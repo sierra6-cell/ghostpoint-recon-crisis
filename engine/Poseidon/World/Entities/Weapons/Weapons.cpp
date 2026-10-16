@@ -586,6 +586,8 @@ WeaponType::WeaponType()
 {
     _shapeRef = 0;
     _shotFromTurret = false;
+    _handling = WeaponHandling::HandlingClass::Rifle;
+    _bipod = false;
 }
 
 void WeaponType::InitShape() const
@@ -761,6 +763,36 @@ void WeaponType::Init(const char* name)
         {
             _muzzles[i]->Init(cls >> muzzle, this);
         }
+    }
+
+    WeaponHandling::WeaponTraits traits;
+    traits.handGun = (_weaponType & MaskSlotHandGun) != 0;
+    traits.launcher = (_weaponType & MaskSlotSecondary) != 0;
+    traits.muzzles = n;
+    for (int i = 0; i < n; i++)
+    {
+        const MuzzleType* muzzle = _muzzles[i];
+        if (i == 0 && muzzle->_typicalMagazine)
+        {
+            traits.magazineAmmo = muzzle->_typicalMagazine->_maxAmmo;
+        }
+        if (muzzle->_optics && muzzle->_opticsZoomMin < traits.minOpticsZoom)
+        {
+            traits.minOpticsZoom = muzzle->_opticsZoomMin;
+        }
+    }
+    _handling = WeaponHandling::Classify(traits);
+    entry = cls.FindEntry("handling");
+    if (entry)
+    {
+        RStringB handling = *entry;
+        WeaponHandling::ParseHandling(handling, _handling);
+    }
+    _bipod = WeaponHandling::HasBipod(traits, _handling);
+    entry = cls.FindEntry("bipod");
+    if (entry)
+    {
+        _bipod = *entry;
     }
 }
 

@@ -1362,6 +1362,47 @@ bool Man::IsPrimaryWeaponInMove() const
     return (actPos == ManPosLying || actPos == ManPosCrouch || actPos == ManPosCombat);
 }
 
+const WeaponType* Man::GetCurrentWeaponType() const
+{
+    if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots())
+    {
+        return nullptr;
+    }
+    return GetMagazineSlot(_currentWeapon)._weapon;
+}
+
+WeaponHandling::Stance Man::GetHandlingStance() const
+{
+    switch (GetActUpDegree())
+    {
+        case ManPosLying:
+        case ManPosHandGunLying:
+        case ManPosLyingNoWeapon:
+        case ManPosBinocLying:
+            return WeaponHandling::Stance::Prone;
+        case ManPosCrouch:
+        case ManPosHandGunCrouch:
+        case ManPosWeapon: // AT launcher stance
+            return WeaponHandling::Stance::Kneeling;
+        default:
+            return WeaponHandling::Stance::Standing;
+    }
+}
+
+void Man::GetFloatZone(float& minTurn, float& maxTurn) const
+{
+    // The soldier type's zone is the outer limit; the weapon's weight narrows it.
+    minTurn = Type()->_minGunTurn;
+    maxTurn = Type()->_maxGunTurn;
+    const WeaponType* weapon = GetCurrentWeaponType();
+    if (weapon)
+    {
+        float zone = WeaponHandling::FloatZone(weapon->_handling);
+        minTurn = floatMax(minTurn, -zone);
+        maxTurn = floatMin(maxTurn, +zone);
+    }
+}
+
 const WeaponModeType* Man::GetCurrentWeaponMode() const
 {
     if (_currentWeapon < 0)

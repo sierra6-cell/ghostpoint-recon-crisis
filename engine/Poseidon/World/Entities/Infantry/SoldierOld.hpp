@@ -11,6 +11,7 @@
 #include <Poseidon/World/Simulation/EnvTracker.hpp>
 #include <Poseidon/World/Entities/Infantry/ManActs.hpp>
 #include <Poseidon/World/Entities/Infantry/Wounds.hpp>
+#include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 
 namespace Poseidon
@@ -796,6 +797,10 @@ class Man: public Person
 
 	void ResetLauncher();
 	const WeaponModeType *GetCurrentWeaponMode() const;
+	// Weight-driven handling (WeaponHandling.hpp) of the selected weapon.
+	const WeaponType *GetCurrentWeaponType() const;
+	WeaponHandling::Stance GetHandlingStance() const;
+	void GetFloatZone(float &minTurn, float &maxTurn) const;
 	bool LauncherReady() const;
 	bool LauncherSelected() const;
 	bool LauncherWanted() const;

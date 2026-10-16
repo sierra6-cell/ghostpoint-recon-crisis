@@ -115,17 +115,19 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         if (internalCamera && input.IsMouseTurnActive() && !input.IsLookAroundEnabled())
         {
             _turnWanted = 0;
-            if (_gunYRotWanted < Type()->_minGunTurn)
+            float minTurn, maxTurn;
+            GetFloatZone(minTurn, maxTurn);
+            if (_gunYRotWanted < minTurn)
             {
                 // force turn right
-                _turnToDo = Type()->_minGunTurn - _gunYRotWanted;
-                _gunYRotWanted = Type()->_minGunTurn;
+                _turnToDo = minTurn - _gunYRotWanted;
+                _gunYRotWanted = minTurn;
             }
-            else if (_gunYRotWanted > Type()->_maxGunTurn)
+            else if (_gunYRotWanted > maxTurn)
             {
                 // force turn left
-                _turnToDo = Type()->_maxGunTurn - _gunYRotWanted;
-                _gunYRotWanted = Type()->_maxGunTurn;
+                _turnToDo = maxTurn - _gunYRotWanted;
+                _gunYRotWanted = maxTurn;
             }
         }
         else
@@ -2049,16 +2051,15 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
         Limit(gunXRotWanted, Type()->_minGunElev * f, Type()->_maxGunElev * f);
         Limit(gunYRotWanted, Type()->_minGunTurnAI * f, Type()->_maxGunTurnAI * f);
 
+        // Follow speed comes from the weapon's weight class, not config dexterity.
         float weaponDexterity = 1;
+        bool instantFollow = false;
 
-        int weapon = SelectedWeapon();
-        if (weapon >= 0 && weapon < NMagazineSlots())
+        const WeaponType* info = GetCurrentWeaponType();
+        if (info)
         {
-            const WeaponType* info = GetMagazineSlot(weapon)._weapon;
-            if (info)
-            {
-                weaponDexterity = info->_dexterity;
-            }
+            weaponDexterity = WeaponHandling::FollowFactor(info->_handling);
+            instantFollow = WeaponHandling::InstantFollow(info->_handling);
         }
 
         // limited acceleration model
@@ -2094,6 +2095,14 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
 
         float gunXRotChange = _gunXSpeed * deltaT;
         float gunYRotChange = _gunYSpeed * deltaT;
+        if (instantFollow)
+        {
+            // pistols and SMGs point wherever the aim is
+            gunXRotChange = gunXRotWanted - _gunXRot;
+            gunYRotChange = gunYRotWanted - _gunYRot;
+            _gunXSpeed = 0;
+            _gunYSpeed = 0;
+        }
 
         if (fabs(gunXRotChange) >= 1e-6)
         {
@@ -2450,6 +2459,11 @@ float Man::RifleInaccuracy() const
     if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotLaser)
     {
         ret *= 0.2f;
+    }
+    const WeaponType* weapon = GetCurrentWeaponType();
+    if (weapon)
+    {
+        ret *= WeaponHandling::SwayFactor(weapon->_handling, GetHandlingStance(), weapon->_bipod);
     }
     return ret * woundFactor;
 }

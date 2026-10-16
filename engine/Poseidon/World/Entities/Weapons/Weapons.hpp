@@ -4,6 +4,7 @@
 #include <Poseidon/IO/ParamFile/LocalizedString.hpp>
 #include <Poseidon/World/Entities/Vehicles/Vehicle.hpp>
 #include <Poseidon/World/Simulation/Animation/Animation.hpp>
+#include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 
 
 namespace Poseidon
@@ -277,6 +278,10 @@ public:
 	float _dexterity;
 	float _value; // used in MP to decide which body to hide
 	RefArray<MuzzleType> _muzzles;
+
+	// Weight-driven aiming: floating zone, follow speed and sway.
+	WeaponHandling::HandlingClass _handling;
+	bool _bipod;
 
 	mutable Ref<LODShapeWithShadow> _model;
 	mutable AnimationAnimatedTexture _animFire;
