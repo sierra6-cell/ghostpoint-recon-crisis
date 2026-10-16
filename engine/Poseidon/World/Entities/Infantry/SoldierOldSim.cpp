@@ -22,6 +22,8 @@
 
 namespace Poseidon
 {
+// Fraction of the normal rate at which fatigue wears off.
+constexpr float TiredRecoveryScale = 0.4f;
 using namespace Foundation;
 
 bool Man::SimulateAnimations(float& turn, float& moveX, float& moveZ, float deltaT, SimulationImportance prec)
@@ -444,6 +446,8 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
         if (duty < 0)
         {
             personality = 1; // recovery rate is uniform across skill levels
+            // get your breath back slowly: laboured breathing and sway linger after a sprint
+            duty *= TiredRecoveryScale;
         }
         // "bad" soldier are tired much faster
         _tired += duty * (1.0f / 20) * personality * deltaT;
@@ -904,9 +908,70 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
         }
     }
 
+    SimulateBreathing(deltaT);
     MoveWeapons(deltaT, change);
 
     base::Simulate(deltaT, prec);
+}
+
+float Man::BreathPlaybackRate() const
+{
+    return Type()->GetMainSound().freq * (_tired + 1.0f) * 0.5f;
+}
+
+void Man::SimulateBreathing(float deltaT)
+{
+    if (_breathSeconds <= 0)
+    {
+        const SoundPars& pars = Type()->GetMainSound();
+        if (GSoundsys && pars.name.GetLength() > 0)
+        {
+            _breathSeconds = GSoundsys->GetWaveDuration(pars.name);
+        }
+        if (_breathSeconds <= 0)
+        {
+            _breathSeconds = WeaponHandling::DefaultBreathSeconds;
+        }
+    }
+    float period = WeaponHandling::BreathPeriod(_breathSeconds, BreathPlaybackRate());
+    _breathPhase = WeaponHandling::AdvanceBreathPhase(_breathPhase, deltaT, period);
+    UpdateBracing();
+}
+
+void Man::UpdateBracing()
+{
+    if (Glob.time < _bracedCheckTime)
+    {
+        return;
+    }
+    _bracedCheckTime = Glob.time + 0.25f;
+    _bracedOnCover = false;
+    if (_isDead || _currentWeapon < 0 || GetHandlingStance() == WeaponHandling::Stance::Prone)
+    {
+        return;
+    }
+    // Something solid just in front of and below the weapon (a wall, rock,
+    // fence or sandbags) to rest the weapon or forearm on.
+    Vector3 dir = GetWeaponDirection(_currentWeapon);
+    dir[1] = 0;
+    if (dir.SquareSize() < 1e-4f)
+    {
+        return;
+    }
+    dir.Normalize();
+    Vector3 beg = PositionModelToWorld(GetWeaponCenter(_currentWeapon)) - VUp * 0.15f;
+    Vector3 end = beg + dir * 0.8f;
+    CollisionBuffer collision;
+    GLandscape->ObjectCollision(collision, this, this, beg, end, 0, ObjIntersectGeom);
+    for (int i = 0; i < collision.Size(); i++)
+    {
+        Object* obj = collision[i].object;
+        if (obj && !dyn_cast<Man>(obj))
+        {
+            _bracedOnCover = true;
+            return;
+        }
+    }
 }
 
 void Man::SetFace(RString name, RString player)
@@ -1246,11 +1311,12 @@ void Man::Sound(bool inside, float deltaT)
         if (!_soundBreath)
         {
             _soundBreath = GSoundScene->OpenAndPlay(pars.name, Position(), Speed());
+            _breathPhase = 0; // keep the sway cycle in step with the sound
         }
         if (_soundBreath)
         {
             float vol = pars.vol * _tired;
-            float freq = pars.freq * (_tired + 1.0f) * 0.5f;
+            float freq = BreathPlaybackRate();
             _soundBreath->SetVolume(vol, freq);
             _soundBreath->SetPosition(absSoundPos, Speed());
         }

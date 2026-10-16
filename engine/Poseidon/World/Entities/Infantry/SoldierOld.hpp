@@ -546,6 +546,12 @@ class Man: public Person
 	bool _handGun;
 
 	float _tired;
+	// weapon sway: breathing cycle (0..1) locked to the breathing sound, and
+	// whether the weapon is resting on nearby cover
+	float _breathPhase;
+	float _breathSeconds; // length of the breathing sound, 0 = not read yet
+	bool _bracedOnCover;
+	Foundation::Time _bracedCheckTime;
 
 	RStringB _soundStepOverride;
 	Foundation::Time _freeFallUntil;
@@ -801,6 +807,9 @@ class Man: public Person
 	const WeaponType *GetCurrentWeaponType() const;
 	WeaponHandling::Stance GetHandlingStance() const;
 	void GetFloatZone(float &minTurn, float &maxTurn) const;
+	float BreathPlaybackRate() const;
+	void SimulateBreathing(float deltaT);
+	void UpdateBracing();
 	bool LauncherReady() const;
 	bool LauncherSelected() const;
 	bool LauncherWanted() const;

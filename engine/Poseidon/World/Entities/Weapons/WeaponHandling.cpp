@@ -1,27 +1,39 @@
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 
 #include <cctype>
+#include <cmath>
 
 namespace Poseidon::WeaponHandling
 {
 namespace
 {
-constexpr float DegToRad = 3.14159265f / 180.0f;
+constexpr float Pi = 3.14159265f;
+constexpr float DegToRad = Pi / 180.0f;
 
 // Tuning table, one row per HandlingClass.
 struct ClassTuning
 {
     float floatZoneDeg;
-    float follow;
-    float sway;
+    float followAccel;  // rad/s^2
+    float sway;         // weight factor kneeling and prone
+    float standingSway; // weight factor standing, where weight shows most
 };
 
 constexpr ClassTuning Tuning[] = {
-    /* Light   */ {0.0f, 1.0f, 0.7f},
-    /* Rifle   */ {3.0f, 1.0f, 1.0f},
-    /* RifleGL */ {5.0f, 0.75f, 1.2f},
-    /* Heavy   */ {8.0f, 0.5f, 1.5f},
+    /* Light    */ {1.0f, 0.0f, 0.7f, 0.8f},
+    /* Rifle    */ {3.0f, 8.0f, 1.0f, 1.3f},
+    /* RifleGL  */ {5.0f, 3.5f, 1.2f, 1.7f},
+    /* Heavy    */ {8.0f, 1.5f, 1.5f, 2.4f},
+    /* Launcher */ {10.0f, 0.7f, 1.8f, 3.0f},
 };
+
+constexpr float KneelingSway = 0.6f;
+constexpr float ProneSway = 0.35f;
+
+// Breathing cycle at rest for a weight factor of 1, and how much a fully
+// tired soldier adds on top.
+constexpr float BreathSwayDeg = 0.2f;
+constexpr float TiredBreathSway = 3.0f;
 
 bool EqualsNoCase(const char* a, const char* b)
 {
@@ -39,18 +51,13 @@ const ClassTuning& Get(HandlingClass handling)
 {
     return Tuning[static_cast<int>(handling)];
 }
-
-constexpr float StandingSway = 1.0f;
-constexpr float KneelingSway = 0.7f;
-constexpr float ProneSway = 0.45f;
-constexpr float BipodSway = 0.35f;
 } // namespace
 
 HandlingClass Classify(const WeaponTraits& traits)
 {
     if (traits.launcher)
     {
-        return HandlingClass::Heavy;
+        return HandlingClass::Launcher;
     }
     if (traits.handGun)
     {
@@ -89,6 +96,10 @@ bool ParseHandling(const char* text, HandlingClass& out)
     {
         out = HandlingClass::Heavy;
     }
+    else if (EqualsNoCase(text, "launcher"))
+    {
+        out = HandlingClass::Launcher;
+    }
     else
     {
         return false;
@@ -98,7 +109,7 @@ bool ParseHandling(const char* text, HandlingClass& out)
 
 bool HasBipod(const WeaponTraits& traits, HandlingClass handling)
 {
-    if (traits.launcher || traits.handGun)
+    if (traits.launcher || traits.handGun || handling == HandlingClass::Launcher)
     {
         return false;
     }
@@ -119,26 +130,108 @@ bool InstantFollow(HandlingClass handling)
     return handling == HandlingClass::Light;
 }
 
-float FollowFactor(HandlingClass handling)
+float FollowAcceleration(HandlingClass handling)
 {
-    return Get(handling).follow;
+    return Get(handling).followAccel;
 }
 
-float SwayFactor(HandlingClass handling, Stance stance, bool bipod)
+float FollowStep(float wanted, float current, float& speed, float gain, float maxAccel, float maxSpeed, float deltaT)
 {
-    float factor = Get(handling).sway;
-    switch (stance)
+    float deltaPos = wanted - current;
+    float distance = std::fabs(deltaPos);
+    float desired = deltaPos * gain;
+    // Never go faster than we can still stop from before reaching the aim
+    // (allowing for braking only taking effect from the next step).
+    float brake = maxAccel * deltaT;
+    float stopSpeed = std::sqrt(2 * maxAccel * distance + 0.25f * brake * brake) - 0.5f * brake;
+    if (stopSpeed < 0)
     {
-        case Stance::Standing:
-            factor *= StandingSway;
-            break;
-        case Stance::Kneeling:
-            factor *= KneelingSway;
-            break;
-        case Stance::Prone:
-            factor *= bipod ? ProneSway * BipodSway : ProneSway;
-            break;
+        stopSpeed = 0;
     }
-    return factor;
+    if (std::fabs(desired) > stopSpeed)
+    {
+        desired = deltaPos < 0 ? -stopSpeed : stopSpeed;
+    }
+    if (std::fabs(desired) * deltaT > distance)
+    {
+        desired = deltaPos / deltaT;
+    }
+    float change = desired - speed;
+    float maxChange = brake;
+    if (change > maxChange)
+    {
+        change = maxChange;
+    }
+    else if (change < -maxChange)
+    {
+        change = -maxChange;
+    }
+    speed += change;
+    if (speed > maxSpeed)
+    {
+        speed = maxSpeed;
+    }
+    else if (speed < -maxSpeed)
+    {
+        speed = -maxSpeed;
+    }
+    return speed * deltaT;
+}
+
+float SwayFactor(HandlingClass handling, Stance stance, bool bipod, bool braced)
+{
+    const ClassTuning& tuning = Get(handling);
+    if (stance == Stance::Prone || braced)
+    {
+        return bipod ? 0.0f : tuning.sway * ProneSway;
+    }
+    if (stance == Stance::Kneeling)
+    {
+        return tuning.sway * KneelingSway;
+    }
+    return tuning.standingSway;
+}
+
+float BreathSwayAmplitude(HandlingClass handling, Stance stance, bool bipod, bool braced, float tired)
+{
+    if (tired < 0)
+    {
+        tired = 0;
+    }
+    else if (tired > 1)
+    {
+        tired = 1;
+    }
+    return BreathSwayDeg * DegToRad * SwayFactor(handling, stance, bipod, braced) * (1 + TiredBreathSway * tired);
+}
+
+float BreathPeriod(float waveSeconds, float playbackRate)
+{
+    if (waveSeconds <= 0)
+    {
+        waveSeconds = DefaultBreathSeconds;
+    }
+    if (playbackRate <= 0.01f)
+    {
+        playbackRate = 0.01f;
+    }
+    return waveSeconds / playbackRate;
+}
+
+float AdvanceBreathPhase(float phase, float deltaT, float period)
+{
+    if (period <= 0)
+    {
+        return phase;
+    }
+    phase += deltaT / period;
+    return phase - std::floor(phase);
+}
+
+void BreathOffset(float phase, float amplitude, float& up, float& side)
+{
+    float angle = 2 * Pi * phase;
+    up = amplitude * std::sin(angle);
+    side = 0.4f * amplitude * std::sin(2 * angle);
 }
 } // namespace Poseidon::WeaponHandling

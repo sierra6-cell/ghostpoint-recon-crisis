@@ -242,6 +242,25 @@ bool Man::AimWeapon(int weapon, Vector3Par direction)
     float inaccX = _aimInaccuracyX * coef;
     float inaccY = _aimInaccuracyY * coef;
 
+    // breathing cycle on top of the random wander
+    const WeaponType* weaponType = GetCurrentWeaponType();
+    if (weaponType)
+    {
+        float amplitude = WeaponHandling::BreathSwayAmplitude(weaponType->_handling, GetHandlingStance(),
+                                                              weaponType->_bipod, _bracedOnCover, _tired);
+        float breathUp, breathSide;
+        WeaponHandling::BreathOffset(_breathPhase, amplitude * GetInvAbility(), breathUp, breathSide);
+        inaccX += breathUp;
+        inaccY += breathSide;
+    }
+    if (QIsManual())
+    {
+        // sway must not leave the floating zone, or it would turn the body
+        float minTurn, maxTurn;
+        GetFloatZone(minTurn, maxTurn);
+        saturate(inaccY, floatMin(0, minTurn - yRotWanted), floatMax(0, maxTurn - yRotWanted));
+    }
+
     _gunXRotWanted = xRotWanted + inaccX;
     _gunYRotWanted = yRotWanted + inaccY;
 

@@ -683,7 +683,8 @@ Man::Man(VehicleType* name, bool fullCreate)
 
       _whenKilled(0), _whenScreamed(TIME_MAX),
 
-      _tired(0), _canMoveFast(true),
+      _tired(0), _breathPhase(0), _breathSeconds(0), _bracedOnCover(false), _bracedCheckTime(Glob.time),
+      _canMoveFast(true),
 
       _showPrimaryWeapon(true), _showSecondaryWeapon(true), _showHead(true), _manScale(1),
 
