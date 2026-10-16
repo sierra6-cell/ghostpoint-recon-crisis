@@ -767,7 +767,8 @@ void WeaponType::Init(const char* name)
 
     WeaponHandling::WeaponTraits traits;
     traits.handGun = (_weaponType & MaskSlotHandGun) != 0;
-    traits.launcher = (_weaponType & MaskSlotSecondary) != 0;
+    // M60 and PK take the primary and secondary slots; they are not launchers
+    traits.launcher = (_weaponType & MaskSlotSecondary) != 0 && (_weaponType & MaskSlotPrimary) == 0;
     traits.muzzles = n;
     for (int i = 0; i < n; i++)
     {
@@ -776,6 +777,7 @@ void WeaponType::Init(const char* name)
         {
             traits.magazineAmmo = muzzle->_typicalMagazine->_maxAmmo;
             traits.magazineSlots = GetItemSlotsCount(muzzle->_typicalMagazine->_magazineType);
+            traits.initSpeed = muzzle->_typicalMagazine->_initSpeed;
         }
         if (muzzle->_optics && muzzle->_opticsZoomMin < traits.minOpticsZoom)
         {

@@ -2451,7 +2451,9 @@ float Man::RifleInaccuracy() const
     float woundFactor = GetHitCont(Type()->_handsHit) * 10 + 1;
     woundFactor += floatMin(_winded * 2, 1) * 6;
     float speedXZ = _speed.SizeXZ();
-    float ret = floatMin(speedXZ * 0.5f, 1) * 0.05f + 0.005f;
+    const WeaponType* weapon = GetCurrentWeaponType();
+    float jitter = weapon ? WeaponHandling::RestingJitter(weapon->_handling) : 0.005f;
+    float ret = floatMin(speedXZ * 0.5f, 1) * 0.05f + jitter;
     const MoveInfo* prim = Type()->GetMoveInfo(_primaryMove.id);
     if (prim)
     {
@@ -2463,7 +2465,6 @@ float Man::RifleInaccuracy() const
     {
         ret *= 0.2f;
     }
-    const WeaponType* weapon = GetCurrentWeaponType();
     if (weapon)
     {
         ret *= WeaponHandling::SwayFactor(weapon->_handling, GetHandlingStance(), weapon->_bipod, _nearCover);

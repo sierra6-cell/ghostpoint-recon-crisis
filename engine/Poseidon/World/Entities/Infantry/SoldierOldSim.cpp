@@ -74,22 +74,59 @@ bool Man::SimulateAnimations(float& turn, float& moveX, float& moveZ, float delt
         change = true;
     }
 
-    if (_turnToDo)
+    ActionMap* map = Type()->GetActionMap(_primaryMove.id);
+    float turnSpeed = map ? map->GetTurnSpeed() : 0;
+
+    const WeaponType* weapon = GetCurrentWeaponType();
+    if (weapon && !WeaponHandling::InstantFollow(weapon->_handling) && (_turnToDo || _bodyTurnSpeed))
     {
-        turn = -fSign(_turnToDo) * 32 * deltaT;
-        if (fabs(turn) >= fabs(_turnToDo))
+        // Turning past the floating zone: the body (and the gun with it) speeds
+        // up and brakes with the weapon's weight, chasing the aim.
+        if (deltaT > 0)
         {
-            turn = -_turnToDo;
-            _turnToDo = 0;
+            // the aim moved by whatever was added to _turnToDo since the last step
+            const float aimSpeedSmoothing = 20;
+            float blend = floatMin(deltaT * aimSpeedSmoothing, 1);
+            _turnAimSpeed += ((_turnToDo - _turnToDoLeft) / deltaT - _turnAimSpeed) * blend;
         }
+        WeaponHandling::FollowLimits limits = WeaponHandling::Follow(weapon->_handling);
+        float turned = 0;
+        WeaponHandling::StepFollow(turned, _bodyTurnSpeed, _turnToDo, _turnAimSpeed, limits, deltaT);
+        turn = -turned;
+        saturate(turn, -turnSpeed * deltaT, +turnSpeed * deltaT);
+        if (deltaT > 0 && fabs(turn) < fabs(turned))
+        {
+            _bodyTurnSpeed = -turn / deltaT;
+        }
+        _turnToDo += turn;
+        if (fabs(_turnToDo) < 1e-5f && fabs(_bodyTurnSpeed) < 1e-3f)
+        {
+            _turnToDo = 0;
+            _bodyTurnSpeed = 0;
+            _turnAimSpeed = 0;
+        }
+        _turnToDoLeft = _turnToDo;
     }
     else
     {
-        turn = -_turnWanted * deltaT;
+        _bodyTurnSpeed = 0;
+        _turnAimSpeed = 0;
+        if (_turnToDo)
+        {
+            turn = -fSign(_turnToDo) * 32 * deltaT;
+            if (fabs(turn) >= fabs(_turnToDo))
+            {
+                turn = -_turnToDo;
+                _turnToDo = 0;
+            }
+        }
+        else
+        {
+            turn = -_turnWanted * deltaT;
+        }
+        _turnToDoLeft = _turnToDo;
     }
 
-    ActionMap* map = Type()->GetActionMap(_primaryMove.id);
-    float turnSpeed = map ? map->GetTurnSpeed() : 0;
     saturate(turn, -turnSpeed * deltaT, +turnSpeed * deltaT);
 
     if (fabs(turn) > 1e-3)
@@ -913,20 +950,12 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
 
 void Man::SimulateBreathing(float deltaT)
 {
-    // Breathing sway keeps time with the breathing sound: follow its playback
-    // position when it is playing, otherwise run the same cycle on our own.
+    // Breathing sway: slow at rest, speeding up to the breathing sound's tempo
+    // when winded.
     const SoundPars& pars = Type()->GetMainSound();
     float length = _soundBreath ? _soundBreath->GetLength() : 0;
-    float offset = _soundBreath ? _soundBreath->GetCurrentOffsetSeconds() : 0;
-    if (length > 0 && offset > 0)
-    {
-        _breathPhase = fmod(offset, length) / length;
-    }
-    else
-    {
-        _breathPhase += deltaT / WeaponHandling::BreathPeriod(length, pars.freq, _winded);
-        _breathPhase -= floor(_breathPhase);
-    }
+    _breathPhase += deltaT / WeaponHandling::BreathPeriod(length, pars.freq, _winded);
+    _breathPhase -= floor(_breathPhase);
 
     if (Glob.time >= _nextCoverCheck)
     {
@@ -1309,7 +1338,7 @@ void Man::Sound(bool inside, float deltaT)
         }
         if (_soundBreath)
         {
-            // keeps time with the breathing sway (WeaponHandling::BreathPeriod)
+            // pants faster when winded; the breathing sway speeds up to match (WeaponHandling::BreathPeriod)
             float vol = pars.vol * _winded;
             float freq = pars.freq * (_winded + 1.0f) * 0.5f;
             _soundBreath->SetVolume(vol, freq);
