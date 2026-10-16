@@ -276,8 +276,41 @@ TEST_CASE("A short sprint already makes sway clearly bigger", "[weapons][handlin
 
 TEST_CASE("Bipods soak up recoil only when resting", "[weapons][handling]")
 {
-    CHECK(RecoilFactor(true, Stance::Prone, false) <= 0.125f);
+    CHECK(RecoilFactor(true, Stance::Prone, false) < 0.2f);
     CHECK(RecoilFactor(true, Stance::Kneeling, true) < 0.5f);
     CHECK(RecoilFactor(true, Stance::Standing, false) == 1.0f);
     CHECK(RecoilFactor(false, Stance::Prone, false) == 1.0f);
+}
+
+TEST_CASE("A quick flick and stop settles without wobbling", "[weapons][handling]")
+{
+    // aim swings 0.3 rad in 0.1 s and stops; the gun must not swing back and forth
+    for (int i = 1; i < NumClasses; i++)
+    {
+        float pos = 0, speed = 0, aim = 0, aimSpeed = 0;
+        const float dt = 1.0f / 60;
+        int reversals = 0;
+        float lastSpeed = 0;
+        for (int frame = 0; frame < 300; frame++)
+        {
+            float newAim = frame < 6 ? aim + 0.05f : aim;
+            // smoothed like Man::MoveWeapons
+            aimSpeed += ((newAim - aim) / dt - aimSpeed) * std::min(dt * 20, 1.0f);
+            aim = newAim;
+            StepFollow(pos, speed, aim, aimSpeed, Follow(ByWeight[i]), dt);
+            if (speed * lastSpeed < 0 && std::fabs(speed) > 0.01f)
+            {
+                reversals++;
+            }
+            lastSpeed = speed;
+        }
+        CHECK(reversals == 0);
+        CHECK(pos == Catch::Approx(0.3f).margin(1e-3));
+    }
+}
+
+TEST_CASE("Infantry machine guns fire a wider cone", "[weapons][handling]")
+{
+    CHECK(MinDispersion(HandlingClass::MachineGun) > 0.0007f);
+    CHECK(MinDispersion(HandlingClass::Rifle) == 0);
 }

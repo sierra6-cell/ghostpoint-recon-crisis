@@ -588,6 +588,7 @@ WeaponType::WeaponType()
     _shotFromTurret = false;
     _handling = WeaponHandling::HandlingClass::Rifle;
     _bipod = false;
+    _minDispersion = 0;
 }
 
 void WeaponType::InitShape() const
@@ -791,6 +792,7 @@ void WeaponType::Init(const char* name)
         RStringB handling = *entry;
         WeaponHandling::ParseHandling(handling, _handling);
     }
+    _minDispersion = (_weaponType & MaskSlotPrimary) ? WeaponHandling::MinDispersion(_handling) : 0;
     _bipod = WeaponHandling::HasBipod(traits, _handling);
     entry = cls.FindEntry("bipod");
     if (entry)

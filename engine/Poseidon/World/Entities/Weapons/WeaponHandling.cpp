@@ -24,7 +24,7 @@ struct ClassTuning
 
 constexpr ClassTuning Tuning[] = {
     /* Light         */ {0.0f, 0.0f, 0.0f, 0.7f, 0.0f, 2.4f},
-    /* Rifle         */ {3.0f, 3.0f, 3.0f, 1.0f, 1.0f, 4.0f},
+    /* Rifle         */ {3.0f, 4.0f, 3.3f, 1.0f, 1.0f, 4.0f},
     /* RifleAttached */ {5.0f, 2.5f, 2.8f, 1.2f, 1.4f, 5.0f},
     /* LightLauncher */ {6.0f, 2.1f, 2.6f, 1.35f, 1.7f, 5.6f},
     /* MachineGun    */ {8.0f, 1.5f, 2.0f, 1.8f, 2.6f, 7.5f},
@@ -70,7 +70,13 @@ constexpr float DefaultBreathLength = 1.16f;
 constexpr float RestingJitterAmount = 0.005f;
 
 // Recoil left when a bipod rests on the ground or on cover.
-constexpr float BipodRecoil = 0.125f;
+constexpr float BipodRecoil = 1.0f / 6;
+
+// Infantry machine gun cone: dispersion is the largest per-axis deviation
+// (rad), with shots bunched towards the middle. 0.00125 gives groups of about
+// 5 MOA, typical for a GPMG on its bipod; the config's 0.0007 shoots about
+// 2.5 MOA, like a rifle.
+constexpr float MachineGunDispersion = 0.00125f;
 
 // Pistol-calibre muzzle velocity: primary weapons below this are SMGs.
 constexpr float SmgMaxInitSpeed = 500;
@@ -200,7 +206,11 @@ void StepFollow(float& pos, float& speed, float target, float targetSpeed, const
         float absError = std::fabs(error);
         // Fastest closing speed from which the gun can still brake to a stop on the aim.
         float closing = std::min(std::sqrt(limits.accel * absError), settle * absError);
-        float wanted = targetSpeed + std::copysign(closing, error);
+        // Matching the aim's speed only while still catching up: once the gun
+        // is on the aim, a stale aim speed (the mouse just stopped) would carry
+        // it past and make it wobble before settling.
+        float lead = targetSpeed * std::min(1.0f, absError / SettleRange);
+        float wanted = lead + std::copysign(closing, error);
         float change = std::clamp(wanted - speed, -limits.accel * dt, limits.accel * dt);
         speed = std::clamp(speed + change, -limits.maxSpeed, limits.maxSpeed);
         pos += speed * dt;
@@ -293,6 +303,11 @@ float UpdateWinded(float winded, float tired, float recovery, float deltaT)
         return tired;
     }
     return std::max(tired, winded - recovery * WindedRecoveryScale * deltaT);
+}
+
+float MinDispersion(HandlingClass handling)
+{
+    return handling == HandlingClass::MachineGun ? MachineGunDispersion : 0.0f;
 }
 
 float RecoilFactor(bool bipod, Stance stance, bool cover)

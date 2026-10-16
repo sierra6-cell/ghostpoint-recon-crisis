@@ -118,6 +118,10 @@ constexpr float WindedRecoveryScale = 0.15f;
 // `recovery` is the per-second rate tiredness is recovering at (>= 0).
 float UpdateWinded(float winded, float tired, float recovery, float deltaT);
 
+// Smallest dispersion an infantry weapon of this class fires with: machine
+// guns get a wider cone than their config's near rifle accuracy.
+float MinDispersion(HandlingClass handling);
+
 // Multiplier on recoil: a bipod resting on the ground or on cover soaks up most of it.
 float RecoilFactor(bool bipod, Stance stance, bool cover);
 } // namespace Poseidon::WeaponHandling
