@@ -2273,6 +2273,7 @@ LSError Man::Serialize(ParamArchive& ar)
         PARAM_CHECK(ar.Serialize("whenScreamed", _whenScreamed, 1, TIME_MAX))
 
         PARAM_CHECK(ar.Serialize("tired", _tired, 1, 0))
+        PARAM_CHECK(ar.Serialize("winded", _winded, 1, 0))
         PARAM_CHECK(ar.Serialize("hideBody", _hideBody, 1, 0))
         PARAM_CHECK(ar.Serialize("hideBodyWanted", _hideBodyWanted, 1, 0))
         PARAM_CHECK(ar.SerializeEnum("unitPos", _unitPos, 1, (UnitPosition)UPAuto))

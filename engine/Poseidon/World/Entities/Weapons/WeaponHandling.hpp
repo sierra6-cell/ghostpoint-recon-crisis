@@ -5,20 +5,24 @@
 // Each weapon falls into a handling class by weight. The class sets:
 // - the floating zone: how far the aim can move left or right before the body
 //   turns (none for pistols and SMGs, widest for machine guns and launchers);
-// - the follow speed: how quickly the gun catches up with the aim (instant
-//   for pistols and SMGs, slowest for machine guns and launchers);
-// - the weight part of weapon sway, which is further scaled by stance and by
-//   a deployed bipod.
+// - the gun's inertia: the aim (cursor) moves freely, and the gun accelerates
+//   towards it and brakes to settle on it. Pistols and SMGs follow instantly;
+//   heavier classes take longer to get up to speed and to slow down;
+// - the weight part of weapon sway. Sway has a breathing part, a slow cycle
+//   timed to the soldier's breathing sound, and a random part. Both shrink
+//   from standing to kneeling to prone or resting on cover, and a bipod removes
+//   them when prone or on cover.
 // These apply the same with and without aiming down sights.
 
 namespace Poseidon::WeaponHandling
 {
 enum class HandlingClass
 {
-    Light,   // pistols, SMGs
-    Rifle,   // rifles, carbines, sniper rifles
-    RifleGL, // rifles with an underslung grenade launcher
-    Heavy,   // machine guns, AT launchers
+    Light,         // pistols, SMGs
+    Rifle,         // rifles, carbines
+    RifleAttached, // rifles with an underslung grenade launcher or a magnified scope
+    MachineGun,    // belt-fed machine guns
+    Launcher,      // AT and AA launchers
 };
 
 enum class Stance
@@ -47,8 +51,9 @@ constexpr float SniperZoomMax = 0.15f;
 // "handling" entry.
 HandlingClass Classify(const WeaponTraits& traits);
 
-// Parses a config "handling" value: "light", "rifle", "rifleGL" or "heavy"
-// (case-insensitive). Returns false and leaves `out` alone otherwise.
+// Parses a config "handling" value: "light", "rifle", "rifleAttached" (or
+// "rifleGL"), "machineGun" (or "heavy") or "launcher", case-insensitive.
+// Returns false and leaves `out` alone otherwise.
 bool ParseHandling(const char* text, HandlingClass& out);
 
 // Machine guns and sniper rifles have a bipod (always deployed for now).
@@ -60,10 +65,44 @@ float FloatZone(HandlingClass handling);
 // Pistols and SMGs track the aim with no lag at all.
 bool InstantFollow(HandlingClass handling);
 
-// Multiplier on the engine's gun-follow speed and acceleration
-// (replaces the old per-weapon "dexterity").
-float FollowFactor(HandlingClass handling);
+// How the gun chases the aim on one axis (elevation or turn).
+struct FollowLimits
+{
+    float accel;    // rad/s^2, both speeding up and braking
+    float maxSpeed; // rad/s
+};
 
-// Multiplier on aiming sway. A deployed bipod steadies the weapon when prone.
-float SwayFactor(HandlingClass handling, Stance stance, bool bipod);
+FollowLimits Follow(HandlingClass handling);
+
+// Advances one gun axis towards `target`, which itself moves at `targetSpeed`.
+// The gun speeds up and brakes within `limits.accel`, so it lags the aim and
+// settles on it without overshooting much.
+void StepFollow(float& pos, float& speed, float target, float targetSpeed, const FollowLimits& limits, float deltaT);
+
+// Multiplier on the random part of aiming sway. Resting on a bipod (prone or
+// on cover) removes it; cover without a bipod steadies like prone.
+float SwayFactor(HandlingClass handling, Stance stance, bool bipod, bool cover = false);
+
+// Breathing sway, in radians, for a breathing cycle at `phase` (0..1).
+// `winded` is 0 when rested and 1 after a full sprint. Returns false (and zero
+// offsets) when the weapon rests on a bipod.
+struct SwayOffset
+{
+    float elevation; // added to the gun's elevation
+    float turn;      // added to the gun's turn
+};
+
+SwayOffset BreathingSway(HandlingClass handling, Stance stance, bool bipod, bool cover, float winded, float phase);
+
+// Seconds per breath. The breathing sound loops `soundLength` seconds of audio
+// and plays faster when winded, so sway keeps time with it.
+float BreathPeriod(float soundLength, float soundFreq, float winded);
+
+// How much slower being winded (laboured breathing and the extra sway) wears
+// off than the stamina that limits running.
+constexpr float WindedRecoveryScale = 0.4f;
+
+// Being winded follows tiredness straight up, then recovers more slowly.
+// `recovery` is the per-second rate tiredness is recovering at (>= 0).
+float UpdateWinded(float winded, float tired, float recovery, float deltaT);
 } // namespace Poseidon::WeaponHandling

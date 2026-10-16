@@ -683,7 +683,7 @@ Man::Man(VehicleType* name, bool fullCreate)
 
       _whenKilled(0), _whenScreamed(TIME_MAX),
 
-      _tired(0), _canMoveFast(true),
+      _tired(0), _winded(0), _breathPhase(0), _nearCover(false), _nextCoverCheck(Glob.time), _canMoveFast(true),
 
       _showPrimaryWeapon(true), _showSecondaryWeapon(true), _showHead(true), _manScale(1),
 
@@ -694,6 +694,7 @@ Man::Man(VehicleType* name, bool fullCreate)
       _correctBankSin(0), _correctBankCos(1), _legTrans(MIdentity),
 
       _gunYRot(0), _gunYRotWanted(0), _gunXRot(0), _gunXRotWanted(0), _gunXSpeed(0), _gunYSpeed(0),
+      _gunXAimSpeed(0), _gunYAimSpeed(0), _gunXAimLast(0), _gunYAimLast(0),
 
       _headYRot(0), _headYRotWanted(0), _headXRot(0), _headXRotWanted(0),
 

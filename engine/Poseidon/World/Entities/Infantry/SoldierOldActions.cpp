@@ -2030,6 +2030,8 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
     {
         _gunXSpeed = 0;
         _gunYSpeed = 0;
+        _gunXAimSpeed = _gunYAimSpeed = 0;
+        _gunXAimLast = _gunYAimLast = 0;
 
         if (fabs(_gunXRot) > 1e-5)
         {
@@ -2048,61 +2050,62 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
         float gunXRotWanted = _gunXRotWanted;
         float gunYRotWanted = _gunYRotWanted;
 
-        Limit(gunXRotWanted, Type()->_minGunElev * f, Type()->_maxGunElev * f);
-        Limit(gunYRotWanted, Type()->_minGunTurnAI * f, Type()->_maxGunTurnAI * f);
-
-        // Follow speed comes from the weapon's weight class, not config dexterity.
-        float weaponDexterity = 1;
-        bool instantFollow = false;
-
+        // Inertia and sway come from the weapon's weight class, not config dexterity.
+        WeaponHandling::HandlingClass handling = WeaponHandling::HandlingClass::Rifle;
+        bool bipod = false;
         const WeaponType* info = GetCurrentWeaponType();
         if (info)
         {
-            weaponDexterity = WeaponHandling::FollowFactor(info->_handling);
-            instantFollow = WeaponHandling::InstantFollow(info->_handling);
+            handling = info->_handling;
+            bipod = info->_bipod;
         }
 
-        // limited acceleration model
-        float delta;
-        float speed;
-        float deltaPos;
+        // breathing sway rides on top of the aim, in time with the breathing sound
+        WeaponHandling::SwayOffset sway =
+            WeaponHandling::BreathingSway(handling, GetHandlingStance(), bipod, _nearCover, _winded, _breathPhase);
+        gunXRotWanted += sway.elevation;
+        gunYRotWanted += sway.turn;
 
-        const float maxV = 5 * ability * weaponDexterity;
-        const float maxA = 20 * weaponDexterity;
+        Limit(gunXRotWanted, Type()->_minGunElev * f, Type()->_maxGunElev * f);
+        Limit(gunYRotWanted, Type()->_minGunTurnAI * f, Type()->_maxGunTurnAI * f);
 
-        deltaPos = gunXRotWanted - _gunXRot;
-        speed = deltaPos * 8 * weaponDexterity;
-        if (fabs(speed) * deltaT > fabs(deltaPos))
+        WeaponHandling::FollowLimits limits = WeaponHandling::Follow(handling);
+        limits.maxSpeed *= ability;
+
+        // How fast the aim is moving, smoothed over a few frames of mouse input.
+        if (deltaT > 0)
         {
-            speed = deltaPos / deltaT;
+            const float aimSpeedSmoothing = 20;
+            float blend = floatMin(deltaT * aimSpeedSmoothing, 1);
+            float aimXSpeed = (gunXRotWanted - _gunXAimLast) / deltaT;
+            float aimYSpeed = (gunYRotWanted - _gunYAimLast) / deltaT;
+            // the gun can never go faster than this anyway; also tames jumps after resets
+            Limit(aimXSpeed, -limits.maxSpeed, +limits.maxSpeed);
+            Limit(aimYSpeed, -limits.maxSpeed, +limits.maxSpeed);
+            _gunXAimSpeed += (aimXSpeed - _gunXAimSpeed) * blend;
+            _gunYAimSpeed += (aimYSpeed - _gunYAimSpeed) * blend;
         }
-        delta = speed - _gunXSpeed;
-        Limit(delta, -maxA * deltaT, +maxA * deltaT);
-        _gunXSpeed += delta;
+        _gunXAimLast = gunXRotWanted;
+        _gunYAimLast = gunYRotWanted;
 
-        deltaPos = gunYRotWanted - _gunYRot;
-        speed = deltaPos * 6 * weaponDexterity;
-        if (fabs(speed) * deltaT > fabs(deltaPos))
-        {
-            speed = deltaPos / deltaT;
-        }
-        delta = speed - _gunYSpeed;
-        Limit(delta, -maxA * deltaT, +maxA * deltaT);
-        _gunYSpeed += delta;
-
-        Limit(_gunXSpeed, -maxV, +maxV);
-        Limit(_gunYSpeed, -maxV, +maxV);
-
-        float gunXRotChange = _gunXSpeed * deltaT;
-        float gunYRotChange = _gunYSpeed * deltaT;
-        if (instantFollow)
+        float gunXRot = _gunXRot;
+        float gunYRot = _gunYRot;
+        if (WeaponHandling::InstantFollow(handling))
         {
             // pistols and SMGs point wherever the aim is
-            gunXRotChange = gunXRotWanted - _gunXRot;
-            gunYRotChange = gunYRotWanted - _gunYRot;
+            gunXRot = gunXRotWanted;
+            gunYRot = gunYRotWanted;
             _gunXSpeed = 0;
             _gunYSpeed = 0;
         }
+        else
+        {
+            // the gun speeds up towards the aim and brakes to settle on it
+            WeaponHandling::StepFollow(gunXRot, _gunXSpeed, gunXRotWanted, _gunXAimSpeed, limits, deltaT);
+            WeaponHandling::StepFollow(gunYRot, _gunYSpeed, gunYRotWanted, _gunYAimSpeed, limits, deltaT);
+        }
+        float gunXRotChange = gunXRot - _gunXRot;
+        float gunYRotChange = gunYRot - _gunYRot;
 
         if (fabs(gunXRotChange) >= 1e-6)
         {
@@ -2446,7 +2449,7 @@ float Man::FireAngleInRange(int weapon, Vector3Par rel) const
 float Man::RifleInaccuracy() const
 {
     float woundFactor = GetHitCont(Type()->_handsHit) * 10 + 1;
-    woundFactor += floatMin(_tired * 2, 1) * 6;
+    woundFactor += floatMin(_winded * 2, 1) * 6;
     float speedXZ = _speed.SizeXZ();
     float ret = floatMin(speedXZ * 0.5f, 1) * 0.05f + 0.005f;
     const MoveInfo* prim = Type()->GetMoveInfo(_primaryMove.id);
@@ -2463,7 +2466,7 @@ float Man::RifleInaccuracy() const
     const WeaponType* weapon = GetCurrentWeaponType();
     if (weapon)
     {
-        ret *= WeaponHandling::SwayFactor(weapon->_handling, GetHandlingStance(), weapon->_bipod);
+        ret *= WeaponHandling::SwayFactor(weapon->_handling, GetHandlingStance(), weapon->_bipod, _nearCover);
     }
     return ret * woundFactor;
 }
