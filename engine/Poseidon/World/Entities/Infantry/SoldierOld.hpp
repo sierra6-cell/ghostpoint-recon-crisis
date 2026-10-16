@@ -495,6 +495,9 @@ class Man: public Person
 	float _gunYRot,_gunYRotWanted;
 	float _gunXRot,_gunXRotWanted;
 	float _gunXSpeed,_gunYSpeed;
+	// How fast the aim itself is moving (gun inertia chases a moving aim).
+	float _gunXAimSpeed,_gunYAimSpeed;
+	float _gunXAimLast,_gunYAimLast;
 
 	float _headYRot,_headYRotWanted;
 	float _headXRot,_headXRotWanted;
@@ -546,12 +549,12 @@ class Man: public Person
 	bool _handGun;
 
 	float _tired;
-	// weapon sway: breathing cycle (0..1) locked to the breathing sound, and
-	// whether the weapon is resting on nearby cover
-	float _breathPhase;
-	float _breathSeconds; // length of the breathing sound, 0 = not read yet
-	bool _bracedOnCover;
-	Foundation::Time _bracedCheckTime;
+	// Laboured breathing and the extra sway it brings: follows _tired up, but
+	// wears off more slowly (WeaponHandling::UpdateWinded).
+	float _winded;
+	float _breathPhase; // 0..1 through the current breath
+	bool _nearCover; // weapon can rest on an obstacle just in front
+	Foundation::Time _nextCoverCheck;
 
 	RStringB _soundStepOverride;
 	Foundation::Time _freeFallUntil;
@@ -807,9 +810,6 @@ class Man: public Person
 	const WeaponType *GetCurrentWeaponType() const;
 	WeaponHandling::Stance GetHandlingStance() const;
 	void GetFloatZone(float &minTurn, float &maxTurn) const;
-	float BreathPlaybackRate() const;
-	void SimulateBreathing(float deltaT);
-	void UpdateBracing();
 	bool LauncherReady() const;
 	bool LauncherSelected() const;
 	bool LauncherWanted() const;
@@ -853,6 +853,9 @@ class Man: public Person
 	void RecalcPositions(const Frame &pos);
   bool MoveHead(float deltaT);
 	void MoveWeapons( float deltaT, bool forceRecalcMatrix );
+	// Breathing rhythm, winded state and cover probe that drive weapon sway.
+	void SimulateBreathing(float deltaT);
+	bool CheckNearCover() const;
 	void OnPositionChanged() override;
 
 	float FireAngleInRange( int weapon, Vector3Par rel ) const override;

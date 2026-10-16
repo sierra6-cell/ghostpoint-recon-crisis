@@ -242,25 +242,6 @@ bool Man::AimWeapon(int weapon, Vector3Par direction)
     float inaccX = _aimInaccuracyX * coef;
     float inaccY = _aimInaccuracyY * coef;
 
-    // breathing cycle on top of the random wander
-    const WeaponType* weaponType = GetCurrentWeaponType();
-    if (weaponType)
-    {
-        float amplitude = WeaponHandling::BreathSwayAmplitude(weaponType->_handling, GetHandlingStance(),
-                                                              weaponType->_bipod, _bracedOnCover, _tired);
-        float breathUp, breathSide;
-        WeaponHandling::BreathOffset(_breathPhase, amplitude * GetInvAbility(), breathUp, breathSide);
-        inaccX += breathUp;
-        inaccY += breathSide;
-    }
-    if (QIsManual())
-    {
-        // sway must not leave the floating zone, or it would turn the body
-        float minTurn, maxTurn;
-        GetFloatZone(minTurn, maxTurn);
-        saturate(inaccY, floatMin(0, minTurn - yRotWanted), floatMax(0, maxTurn - yRotWanted));
-    }
-
     _gunXRotWanted = xRotWanted + inaccX;
     _gunYRotWanted = yRotWanted + inaccY;
 
@@ -975,7 +956,13 @@ bool Soldier::FireWeapon(int weapon, TargetType* target)
 
 float Soldier::GetRecoilFactor() const
 {
-    return GetAimPrecision();
+    float factor = GetAimPrecision();
+    const WeaponType* weapon = GetCurrentWeaponType();
+    if (weapon)
+    {
+        factor *= WeaponHandling::RecoilFactor(GetHandlingStance(), weapon->_bipod);
+    }
+    return factor;
 }
 
 void Soldier::OnRecoilAbort()
@@ -2292,6 +2279,7 @@ LSError Man::Serialize(ParamArchive& ar)
         PARAM_CHECK(ar.Serialize("whenScreamed", _whenScreamed, 1, TIME_MAX))
 
         PARAM_CHECK(ar.Serialize("tired", _tired, 1, 0))
+        PARAM_CHECK(ar.Serialize("winded", _winded, 1, 0))
         PARAM_CHECK(ar.Serialize("hideBody", _hideBody, 1, 0))
         PARAM_CHECK(ar.Serialize("hideBodyWanted", _hideBodyWanted, 1, 0))
         PARAM_CHECK(ar.SerializeEnum("unitPos", _unitPos, 1, (UnitPosition)UPAuto))

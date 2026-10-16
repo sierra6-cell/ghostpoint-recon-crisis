@@ -392,6 +392,8 @@ void Man::SwitchMove(MoveId id, ActionContextBase* context)
     _gunYRotWanted = _gunYRot = 0;
     _gunXSpeed = 0;
     _gunYSpeed = 0;
+    _gunXAimSpeed = _gunYAimSpeed = 0;
+    _gunXAimLast = _gunYAimLast = 0;
     _headXRotWanted = _headXRot = 0;
     _headYRotWanted = _headYRot = 0;
     RecalcGunTransform();
@@ -689,6 +691,7 @@ void Man::ResetMovement(float speed, int action)
     _landContact = false;
     _objectContact = false;
     _tired = 0;
+    _winded = 0;
     _secondaryMove = _primaryMove;
     _primaryTime = _secondaryTime = 0;
     _primaryFactor = 1;
@@ -710,6 +713,8 @@ void Man::ResetMovement(float speed, int action)
     _gunYRotWanted = _gunYRot = 0;
     _gunXSpeed = 0;
     _gunYSpeed = 0;
+    _gunXAimSpeed = _gunYAimSpeed = 0;
+    _gunXAimLast = _gunYAimLast = 0;
     _headXRotWanted = _headXRot = 0;
     _headYRotWanted = _headYRot = 0;
 

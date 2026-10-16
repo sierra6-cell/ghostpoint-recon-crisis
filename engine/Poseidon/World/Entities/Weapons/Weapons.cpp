@@ -769,6 +769,7 @@ void WeaponType::Init(const char* name)
     traits.handGun = (_weaponType & MaskSlotHandGun) != 0;
     traits.launcher = (_weaponType & MaskSlotSecondary) != 0;
     traits.muzzles = n;
+    traits.lightLauncher = WeaponHandling::IsLightLauncherName(name);
     for (int i = 0; i < n; i++)
     {
         const MuzzleType* muzzle = _muzzles[i];
