@@ -1,0 +1,67 @@
+# Roadmap
+
+Every feature from the project brief, grouped into phases, with the upstream
+engine code each one starts from. Paths are relative to `engine/Poseidon/`. Phases are ordered so that work which
+needs no Ghost Recon assets comes first and can be played and tuned on the
+stock Cold War Crisis campaign.
+
+Status: ✅ done · 🔨 in progress · ⬜ not started
+
+## Phase 0: Foundation
+
+| | Item | Notes |
+| --- | --- | --- |
+| ✅ | Import the upstream engine at `ffc6183` | See README, "Building". |
+| ⬜ | Linux and Windows builds in CI | Upstream presets: `linux-x64-clang-rwdi`, `win-x64-clang-rwdi`. |
+| ⬜ | Ghost Recon asset import tool | Reads models, textures, animations and sounds from the local Steam install and converts them to P3D/PAA/OGG under the ignored `packages/` folder. Ghost Recon's file formats need research first. Converters can build on `PoseidonFormats/` (P3D/PAA/PBO/RTM C API). |
+
+## Phase 1: Infantry systems (no Ghost Recon assets needed)
+
+| | Feature | Starting points |
+| --- | --- | --- |
+| ✅ | 6-figure grid references, 100 m squares, origin at the south-west corner; map labels switch between 100 m and 1 km lines with zoom | `UI/Map/UIMap.cpp` (`PositionToAA11`, `CStaticMap::DrawGrid`), callers in `AI/AIRadio*.cpp`. Replaces the config-driven `CfgWorlds >> Grid` format. |
+| ⬜ | Weight-driven aiming: floating-zone size and gun follow speed scale with weapon weight (pistol/SMG none and instant; rifle small; rifle + GL larger; MG/AT largest). Same in and out of ADS | `Input/InfantryController.cpp`, `World/Entities/Infantry/SoldierOld.cpp` (aim direction and inaccuracy state), `UI/InGame/InGameUIDrawCursor.cpp`. New per-weapon config values in `CfgWeapons`. |
+| ⬜ | Weapon sway proportional to weight and stance (standing > kneeling > prone); increased by low morale and breathing | `SoldierOld.cpp` aim inaccuracy (`_aimInaccuracyX/Y`). |
+| ⬜ | Bipods (always deployed for now): large sway reduction prone, or kneeling next to cover (rocks, fences, sandbags, fountains) | Same as sway, plus a short geometry probe for nearby cover. |
+| ⬜ | Sight adjustment for distance (zeroing) | `World/Entities/Weapons/Weapons.cpp`, `Shots.cpp`. Ballistics stay as they are; zeroing only changes the launch angle. |
+| ⬜ | RMB toggles ADS (replaces V); per weapon/optic sight texture | `Input/UserAction.hpp` (optics action), `Input/InfantryController.cpp`, `World/World.cpp`. |
+| ⬜ | Scroll wheel selects weapons; single "use" key runs the context-sensitive action; weapon icons instead of text | `UI/InGame/InGameUIActions.cpp`, `InGameUIMenu*.cpp`, `Input/UserAction.hpp` (`UAPrevAction`/`UANextAction`). |
+| ⬜ | Reload and switch weapons on the move (not prone); MG reload forces kneel if standing; AT launchers fire standing or kneeling and allow normal movement including sprint | `World/Entities/Infantry/SoldierOldMove.cpp`, `SoldierOldActions.cpp`; animation config. |
+| ⬜ | Suppression and morale: near misses lower a morale counter; accuracy scales with morale; panic and flee chance rise as it falls | Group courage and fleeing already exist in `AI/AIGroup.cpp`, `AIGroupImplHealth.cpp`; extend to a per-unit counter driven from `World/Entities/Weapons/Shots.cpp`. |
+| ⬜ | AI reaction to suppression: pop smoke before fleeing or repositioning; skilled units first raise their rate of fire, then bound back under cover fire, then re-engage or flank the last known firing position | `AI/AISubgroupFSM.cpp`, `AI/VehicleAICombat.cpp`, `World/Detection/TargetFire.cpp`. |
+| ⬜ | Player suppression: supersonic snap sound per close pass, brief edge vignette, morale drop (more sway and breathing) | `Shots.cpp` (fly-by), audio via `Audio/`, post effect in `Graphics/`. |
+| ⬜ | Blood at the bullet's actual impact point instead of the general body area | Hit handling in `World/Entities/Infantry/Person.cpp`; blood effect is `CraterBlood` in `Graphics/Rendering/Effects/Smokes.cpp`. |
+| ⬜ | Thicker, more realistic tracers | `Shots.cpp` tracer drawing (around `_tracerColor`). |
+
+## Phase 2: Ghost Recon squad command
+
+| | Feature | Starting points |
+| --- | --- | --- |
+| ⬜ | Switch control between squad members | `selectPlayer` path in `Game/Commands/GameStateExtUi.cpp` and the network messages it uses. |
+| ⬜ | Replace the Cold War Assault command menu with Ghost Recon commands and fire teams | `AI/AIGroupCmd.cpp`, `AI/AISubgroup*.cpp`, `UI/InGame/InGameUIMenu*.cpp`. |
+| ⬜ | Map-screen commands: select fire teams, place waypoints, drag with LMB to set facing, set speed, stance and ROE with map icons. Keep notepad, compass and GPS | `UI/Map/UIMapMain.cpp`, `UIMapDisplayBriefing.cpp`. |
+| ⬜ | Difficulty option to hide squad, friendly and enemy icons on the map stays | `Core/Profile/DifficultyTypes.hpp`, map draw code in `UIMapMain.cpp`. |
+
+## Phase 3: Squad select screen
+
+| | Feature | Starting points |
+| --- | --- | --- |
+| ⬜ | Squad select before each mission, with kit and weapon customisation and weapon attachments | Briefing flow in `UI/Map/UIMapDisplayBriefing.cpp`; attachments need a new weapon-variant config scheme. |
+
+## Phase 4: Ghost Recon content
+
+Needs the Phase 0 import tool.
+
+| | Feature | Notes |
+| --- | --- | --- |
+| ⬜ | Infantry, weapons, animations and vegetation from Ghost Recon | Converted by the import tool; configs remap the campaign's units and weapons. |
+| ⬜ | Per weapon/optic sight textures | Placeholders first (community OFP/CWA mods, licence permitting); later possibly a real through-the-sights camera. |
+| ⬜ | Squad radio voice lines from Ghost Recon, preferred over a Cold War Assault line when both fit | Radio sentences in `AI/AIRadio.cpp` / `AIRadioImpl.cpp`, voices from `CfgVoice`. Needs a mapping table from radio situations to Ghost Recon lines. |
+| ⬜ | Ghost Recon non-radio voice lines for friendlies and enemies (random and situational) | Same, plus triggers from combat state. |
+| ⬜ | Vehicle textures recoloured to the correct unit colours | Texture work plus `CfgVehicles` hiddenSelections. |
+
+## Phase 5: Picture-in-picture scopes
+
+| | Feature | Notes |
+| --- | --- | --- |
+| ⬜ | PIP scope view like Delta Force 2 | Second scene render to a texture in `PoseidonGL33/`, shown on the optic. |

@@ -1832,7 +1832,7 @@ const char* RadioMessageSupportAsk::PrepareSentence(SentenceParams& params)
     }
 
     Vector3Val pos = sender->Position();
-    char buffer[6];
+    char buffer[8];
     PositionToAA11(pos, buffer);
     params.Add(RString(buffer));
 
@@ -1882,7 +1882,7 @@ const char* RadioMessageSupportConfirm::PrepareSentence(SentenceParams& params)
     params.AddWord("", group->GetName());
 
     Vector3Val pos = _from->GetSupportPos();
-    char buffer[6];
+    char buffer[8];
     PositionToAA11(pos, buffer);
     params.Add(RString(buffer));
 
@@ -1919,7 +1919,7 @@ const char* RadioMessageSupportReady::PrepareSentence(SentenceParams& params)
     params.AddWord("", group->GetName());
 
     Vector3Val pos = _from->GetSupportPos();
-    char buffer[6];
+    char buffer[8];
     PositionToAA11(pos, buffer);
     params.Add(RString(buffer));
 
@@ -2129,7 +2129,7 @@ const char* RadioMessageUnitAnswer::PrepareSentence(SentenceParams& params)
         case AI::ReportPosition:
         {
             Vector3Val pos = _from->Position();
-            char buffer[6];
+            char buffer[8];
             PositionToAA11(pos, buffer);
             sentence = "SentReportPosition";
             params.Add(RString(buffer));

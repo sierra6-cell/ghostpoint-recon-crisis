@@ -177,7 +177,7 @@ const char* RadioMessageReportTarget::PrepareSentence(SentenceParams& params)
         ) // far
     {
         // square in map
-        char buffer[6];
+        char buffer[8];
         PositionToAA11(tgt->position, buffer);
         params.Add(RString(buffer));
 
@@ -2526,7 +2526,7 @@ const char* RadioMessageCommand::PrepareSentence(SentenceParams& params)
         break;
         CmdPositionFar:
         {
-            char buffer[6];
+            char buffer[8];
             PositionToAA11(_command._destination, buffer);
             params.Add(RString(buffer));
         }

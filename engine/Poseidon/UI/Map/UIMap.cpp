@@ -3,6 +3,7 @@
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>
+#include <Poseidon/UI/Map/GridReference.hpp>
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 // #include "win.h"
@@ -82,149 +83,11 @@ LSError AbstractOptionsUI::Serialize(ParamArchive& ar)
 
 // Map (generic static control)
 
-#define TO_INT(coef, arg) coef > 0 ? toIntFloor(arg) : toIntCeil(arg)
-
-static void AddChar(BString<32>& buffer, char c)
-{
-    int n = strlen(buffer);
-    if (n < 32 - 1)
-    {
-        buffer[n] = c;
-        buffer[n + 1] = 0;
-    }
-}
-
-static int Modulo(int& i, int base)
-{
-    int d = i >= 0 ? i / base : (i - base + 1) / base;
-    int m = i - d * base;
-    i = d;
-    return m;
-}
-
-void GridFormat(BString<32>& buffer, RString format, int i)
-{
-    const char* first = nullptr;
-    for (const char* p = format; *p != 0; p++)
-    {
-        if (isalnum(*p))
-        {
-            first = p;
-            break;
-        }
-    }
-    if (!first)
-    {
-        return;
-    }
-    BString<32> revert;
-    int cf = 0;
-    const char* p;
-    for (p = format + format.GetLength() - 1; p != first; p--)
-    {
-        if (*p >= '0' && *p <= '9')
-        {
-            int m = Modulo(i, 10) + cf + *p - '0';
-            int cf = m;
-            m = Modulo(cf, 10);
-            AddChar(revert, '0' + m);
-        }
-        else if (*p >= 'A' && *p <= 'J')
-        {
-            int m = Modulo(i, 10) + cf + *p - 'A';
-            int cf = m;
-            m = Modulo(cf, 10);
-            AddChar(revert, 'A' + m);
-        }
-        else if (*p >= 'a' && *p <= 'j')
-        {
-            int m = Modulo(i, 10) + cf + *p - 'a';
-            int cf = m;
-            m = Modulo(cf, 10);
-            AddChar(revert, 'a' + m);
-        }
-        else
-        {
-            AddChar(revert, *p);
-        }
-    }
-    if (*p >= '0' && *p <= '9')
-    {
-        int m = Modulo(i, 10) + cf + *p - '0';
-        int cf = m;
-        m = Modulo(cf, 10);
-        AddChar(revert, '0' + m);
-    }
-    else if (*p >= 'A' && *p <= 'Z')
-    {
-        int m = Modulo(i, 26) + cf + *p - 'A';
-        int cf = m;
-        m = Modulo(cf, 26);
-        AddChar(revert, 'A' + m);
-    }
-    else if (*p >= 'a' && *p <= 'z')
-    {
-        int m = Modulo(i, 26) + cf + *p - 'a';
-        int cf = m;
-        m = Modulo(cf, 26);
-        AddChar(revert, 'a' + m);
-    }
-    p--;
-    for (; p >= (const char*)format; p--)
-    {
-        AddChar(revert, *p);
-    }
-
-    for (const char* p = revert + strlen(revert) - 1; p >= (const char*)revert; p--)
-    {
-        AddChar(buffer, *p);
-    }
-}
-
-static void AddChar(char* buffer, char c)
-{
-    int n = strlen(buffer);
-    buffer[n] = c;
-    buffer[n + 1] = 0;
-}
-
+// Despite the historical name, this now writes a 6-figure numeric grid
+// reference (100 m squares from the south-west corner), e.g. "034071".
 void PositionToAA11(Vector3Val pos, char* buffer)
 {
-    float sizeLand = LandGrid * LandRange;
-
-    const GridInfo* info = GWorld->GetGridInfo(0);
-    if (!info)
-    {
-        return;
-    }
-
-    float offsetX = GWorld->GetGridOffsetX();
-    float offsetY = GWorld->GetGridOffsetY();
-
-    *buffer = 0;
-    for (const char* p = info->format; *p != 0; p++)
-    {
-        if (*p == 'X' || *p == 'x')
-        {
-            float coefX = sizeLand * info->invStepX;
-            int x = TO_INT(coefX, (pos.X() - offsetX) * info->invStepX);
-            BString<32> buf;
-            GridFormat(buf, info->formatX, coefX >= 0 ? x : x - 1);
-            strcat(buffer, buf);
-        }
-        else if (*p == 'Y' || *p == 'y')
-        {
-            float coefY = sizeLand * info->invStepX;
-            int y = TO_INT(coefY, (sizeLand - pos.Z() - offsetY) * info->invStepY);
-            BString<32> buf;
-            GridFormat(buf, info->formatY, coefY >= 0 ? y : y - 1);
-            strcat(buffer, buf);
-        }
-        else
-        {
-            AddChar(buffer, *p);
-        }
-    }
+    GridReference::Format6(pos.X(), pos.Z(), buffer);
 }
 
 void MapTypeInfo::Load(const ParamEntry& cls)
@@ -1970,77 +1833,65 @@ void CStaticMap::DrawCountlines(float x, float y, float xStep, float yStep, int 
 
 void CStaticMap::DrawGrid()
 {
+    // Numeric grid with its origin at the south-west corner: 100 m squares
+    // when zoomed in far enough to label them, 1 km squares otherwise.
     float sizeLand = LandGrid * LandRange;
     float invSizeLand = 1.0f / sizeLand;
 
-    const GridInfo* info = GWorld->GetGridInfo(_scaleX);
-    if (!info)
+    // Screen fraction per metre; world Z grows north, screen Y grows down.
+    float metreToX = _invScaleX * invSizeLand;
+    float metreToY = _invScaleY * invSizeLand;
+    if (metreToX <= 0 || metreToY <= 0)
     {
         return;
     }
 
-    float offsetX = GWorld->GetGridOffsetX();
-    float offsetY = GWorld->GetGridOffsetY();
-
-    float coefX = sizeLand * info->invStepX;
-    float invCoefX = invSizeLand * info->stepX;
-
-    float coefY = sizeLand * info->invStepY;
-    float invCoefY = invSizeLand * info->stepY;
-
-    int xFrom = TO_INT(coefX, (-_mapX * _scaleX * sizeLand - offsetX) * info->invStepX);
-    int zFrom = TO_INT(coefY, (-_mapY * _scaleY * sizeLand - offsetY) * info->invStepY);
-    int xTo = TO_INT(coefX, ((_w - _mapX) * _scaleX * sizeLand - offsetX) * info->invStepX);
-    int zTo = TO_INT(coefY, ((_h - _mapY) * _scaleY * sizeLand - offsetY) * info->invStepY);
-
-    float xBeg = _x + _mapX + (xFrom * info->stepX + offsetX) * _invScaleX * invSizeLand;
-    float zBeg = _y + _mapY + (zFrom * info->stepY + offsetY) * _invScaleY * invSizeLand;
-    float xFld = fabs(_invScaleX * invCoefX);
-    float zFld = fabs(_invScaleY * invCoefY);
-
+    float labelWidth = GEngine->GetTextWidth(_sizeGrid, _fontGrid, "000");
+    float step = GridReference::LineStep(metreToX * _wScreen, 1.5f * labelWidth * _wScreen);
+    float xFld = step * metreToX;
+    float zFld = step * metreToY;
     float h = _sizeGrid;
 
-    float zAct = zBeg;
-    int zSign = coefY > 0 ? 1 : -1;
-    for (int z = zFrom; zSign * (zTo - z) >= 0; z += zSign)
+    auto screenX = [&](float worldX) { return _x + _mapX + worldX * metreToX; };
+    auto screenY = [&](float worldZ) { return _y + _mapY + (sizeLand - worldZ) * metreToY; };
+
+    int xFrom = toIntFloor(-_mapX / metreToX / step);
+    int xTo = toIntCeil((_w - _mapX) / metreToX / step);
+    int zFrom = toIntFloor((sizeLand - (_h - _mapY) / metreToY) / step);
+    int zTo = toIntCeil((sizeLand + _mapY / metreToY) / step);
+
+    char buffer[4];
+    for (int z = zFrom; z <= zTo; z++)
     {
+        float zAct = screenY(z * step);
         if (zAct >= _y && zAct <= _y + _h)
         {
             GLOB_ENGINE->DrawLine(Line2DPixel(_clipRect.x, zAct * _hScreen, _clipRect.x + _clipRect.w, zAct * _hScreen),
                                   _colorGridMap, _colorGridMap);
         }
-        BString<32> buffer;
-        GridFormat(buffer, info->formatY, zSign == 1 ? z : z - 1);
+        // Label the square between this line and the next one north of it.
+        GridReference::FormatAxisLabel(z, step, buffer);
         float width = GEngine->GetTextWidth(_sizeGrid, _fontGrid, buffer);
-        float left = _x;
-        float right = _x + _w - width;
-        float top = zAct + 0.5 * (zFld - h);
-        GLOB_ENGINE->DrawText(Point2DFloat(left, top), _sizeGrid, Rect2DFloat(_x, _y, _w, _h), _fontGrid, _colorGrid,
+        float top = zAct - zFld + 0.5f * (zFld - h);
+        GLOB_ENGINE->DrawText(Point2DFloat(_x, top), _sizeGrid, Rect2DFloat(_x, _y, _w, _h), _fontGrid, _colorGrid,
                               buffer);
-        GLOB_ENGINE->DrawText(Point2DFloat(right, top), _sizeGrid, Rect2DFloat(_x, _y, _w, _h), _fontGrid, _colorGrid,
-                              buffer);
-        zAct += zFld;
+        GLOB_ENGINE->DrawText(Point2DFloat(_x + _w - width, top), _sizeGrid, Rect2DFloat(_x, _y, _w, _h), _fontGrid,
+                              _colorGrid, buffer);
     }
-    float xAct = xBeg;
-    int xSign = coefX > 0 ? 1 : -1;
-    for (int x = xFrom; xSign * (xTo - x) >= 0; x += xSign)
+    for (int x = xFrom; x <= xTo; x++)
     {
+        float xAct = screenX(x * step);
         if (xAct >= _x && xAct <= _x + _w)
         {
             GLOB_ENGINE->DrawLine(Line2DPixel(xAct * _wScreen, _clipRect.y, xAct * _wScreen, _clipRect.y + _clipRect.h),
                                   _colorGridMap, _colorGridMap);
         }
-        BString<32> buffer;
-        GridFormat(buffer, info->formatX, xSign == 1 ? x : x - 1);
-
-        float left = xAct + 0.5 * (xFld - GEngine->GetTextWidth(_sizeGrid, _fontGrid, buffer));
-        float top = _y;
-        float bottom = _y + _h - _sizeGrid;
-        GLOB_ENGINE->DrawText(Point2DFloat(left, top), _sizeGrid, Rect2DFloat(_x, _y, _w, _h), _fontGrid, _colorGrid,
+        GridReference::FormatAxisLabel(x, step, buffer);
+        float left = xAct + 0.5f * (xFld - GEngine->GetTextWidth(_sizeGrid, _fontGrid, buffer));
+        GLOB_ENGINE->DrawText(Point2DFloat(left, _y), _sizeGrid, Rect2DFloat(_x, _y, _w, _h), _fontGrid, _colorGrid,
                               buffer);
-        GLOB_ENGINE->DrawText(Point2DFloat(left, bottom), _sizeGrid, Rect2DFloat(_x, _y, _w, _h), _fontGrid, _colorGrid,
-                              buffer);
-        xAct += xFld;
+        GLOB_ENGINE->DrawText(Point2DFloat(left, _y + _h - _sizeGrid), _sizeGrid, Rect2DFloat(_x, _y, _w, _h),
+                              _fontGrid, _colorGrid, buffer);
     }
 }
 
