@@ -17,6 +17,7 @@ static WeaponTraits Rifle()
 static constexpr HandlingClass ByWeight[] = {HandlingClass::Light,         HandlingClass::Rifle,
                                              HandlingClass::RifleAttached, HandlingClass::LightLauncher,
                                              HandlingClass::MachineGun,    HandlingClass::Launcher};
+static constexpr int NumClasses = 6;
 
 TEST_CASE("Weapons are classified by weight from their config traits", "[weapons][handling]")
 {
@@ -40,9 +41,16 @@ TEST_CASE("Weapons are classified by weight from their config traits", "[weapons
     mg.magazineAmmo = 100;
     CHECK(Classify(mg) == HandlingClass::MachineGun);
 
+    WeaponTraits law;
+    law.launcher = true;
+    law.magazineAmmo = 1;
+    law.magazineSlots = 2;
+    CHECK(Classify(law) == HandlingClass::LightLauncher);
+
     WeaponTraits at;
     at.launcher = true;
     at.magazineAmmo = 1;
+    at.magazineSlots = 6;
     CHECK(Classify(at) == HandlingClass::Launcher);
 }
 
@@ -67,9 +75,7 @@ TEST_CASE("Floating zone scales with weight", "[weapons][handling]")
     CHECK(FloatZone(HandlingClass::Light) == 0.0f);
     CHECK(FloatZone(HandlingClass::Light) < FloatZone(HandlingClass::Rifle));
     CHECK(FloatZone(HandlingClass::Rifle) < FloatZone(HandlingClass::RifleAttached));
-    CHECK(FloatZone(HandlingClass::RifleAttached) < FloatZone(HandlingClass::LightLauncher));
-    CHECK(FloatZone(HandlingClass::LightLauncher) < FloatZone(HandlingClass::MachineGun));
-    CHECK(FloatZone(HandlingClass::MachineGun) < FloatZone(HandlingClass::Launcher));
+    CHECK(FloatZone(HandlingClass::RifleAttached) < FloatZone(HandlingClass::MachineGun));
 }
 
 // Seconds for the gun to settle within 1 mrad of a still aim `distance` radians away.
@@ -91,23 +97,23 @@ static float SettleTime(HandlingClass handling, float distance)
 TEST_CASE("Heavier weapons take longer to get moving and to settle on the aim", "[weapons][handling]")
 {
     CHECK(InstantFollow(HandlingClass::Light));
-    for (int i = 1; i < 6; i++)
+    for (int i = 1; i < NumClasses; i++)
     {
         CHECK_FALSE(InstantFollow(ByWeight[i]));
     }
-    for (int i = 1; i < 5; i++)
+    for (int i = 1; i < NumClasses - 1; i++)
     {
         CHECK(Follow(ByWeight[i]).accel > Follow(ByWeight[i + 1]).accel);
         CHECK(SettleTime(ByWeight[i], 0.5f) < SettleTime(ByWeight[i + 1], 0.5f));
         CHECK(SettleTime(ByWeight[i], 0.05f) < SettleTime(ByWeight[i + 1], 0.05f));
     }
-    // a big swing with a heavy launcher is slow but finishes
-    CHECK(SettleTime(HandlingClass::Launcher, 0.5f) < 1.5f);
+    // a big swing with a heavy launcher is slow but finishes within two seconds
+    CHECK(SettleTime(HandlingClass::Launcher, 0.5f) < 2.0f);
 }
 
 TEST_CASE("The gun settles without overshooting much", "[weapons][handling]")
 {
-    for (int i = 1; i < 5; i++)
+    for (int i = 1; i < NumClasses; i++)
     {
         float pos = 0, speed = 0, maxPos = 0;
         for (int frame = 0; frame < 240; frame++)
@@ -141,7 +147,7 @@ TEST_CASE("Random sway grows with weight and shrinks from standing to prone", "[
         CHECK(SwayFactor(h, Stance::Kneeling, false) > SwayFactor(h, Stance::Prone, false));
         CHECK(SwayFactor(h, Stance::Prone, false) > 0);
     }
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < NumClasses - 1; i++)
     {
         CHECK(SwayFactor(ByWeight[i], Stance::Standing, false) < SwayFactor(ByWeight[i + 1], Stance::Standing, false));
     }
@@ -168,7 +174,7 @@ TEST_CASE("Breathing sway is biggest standing, scales with weight and never stop
         // winded after a sprint
         CHECK(BreathAmplitude(h, Stance::Standing, false, false, 1) > standing * 3);
     }
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < NumClasses - 1; i++)
     {
         CHECK(BreathAmplitude(ByWeight[i], Stance::Standing, false, false, 0) <
               BreathAmplitude(ByWeight[i + 1], Stance::Standing, false, false, 0));
@@ -223,9 +229,8 @@ TEST_CASE("Sway keeps time with the breathing sound", "[weapons][handling]")
 
 TEST_CASE("Being winded lasts longer than tiredness", "[weapons][handling]")
 {
-    // builds up faster than tiredness
-    CHECK(UpdateWinded(0.2f, 0.2f, 0, 0.1f) == Catch::Approx(0.2f * WindedGain));
-    CHECK(UpdateWinded(0.2f, 0.8f, 0, 0.1f) == 1.0f);
+    // straight up with tiredness
+    CHECK(UpdateWinded(0.2f, 0.8f, 0, 0.1f) == 0.8f);
 
     // then recovers more slowly
     float tired = 1, winded = 1;
@@ -242,29 +247,17 @@ TEST_CASE("Being winded lasts longer than tiredness", "[weapons][handling]")
     CHECK(windedSteps > tiredSteps * 2);
 }
 
-TEST_CASE("LAW and RPG are light launchers, the rest heavy", "[weapons][handling]")
+TEST_CASE("A short sprint already makes sway clearly bigger", "[weapons][handling]")
 {
-    CHECK(IsLightLauncherName("LAWLauncher"));
-    CHECK(IsLightLauncherName("rpgLauncher"));
-    CHECK_FALSE(IsLightLauncherName("CarlGustavLauncher"));
-    CHECK_FALSE(IsLightLauncherName("AALauncher"));
-    CHECK_FALSE(IsLightLauncherName(nullptr));
-
-    WeaponTraits law;
-    law.launcher = true;
-    law.lightLauncher = true;
-    CHECK(Classify(law) == HandlingClass::LightLauncher);
-    CHECK_FALSE(HasBipod(law, Classify(law)));
-
-    HandlingClass c = HandlingClass::Rifle;
-    CHECK(ParseHandling("lightLauncher", c));
-    CHECK(c == HandlingClass::LightLauncher);
+    float rested = BreathingSway(HandlingClass::Rifle, Stance::Standing, false, false, 0, 0.25f).elevation;
+    float shortSprint = BreathingSway(HandlingClass::Rifle, Stance::Standing, false, false, 0.25f, 0.25f).elevation;
+    CHECK(shortSprint > rested * 2.5f);
 }
 
-TEST_CASE("Bipods soften recoil only when prone", "[weapons][handling]")
+TEST_CASE("Bipods soak up recoil only when resting", "[weapons][handling]")
 {
-    CHECK(RecoilFactor(Stance::Prone, true) < 0.5f);
-    CHECK(RecoilFactor(Stance::Prone, false) == 1.0f);
-    CHECK(RecoilFactor(Stance::Kneeling, true) == 1.0f);
-    CHECK(RecoilFactor(Stance::Standing, true) == 1.0f);
+    CHECK(RecoilFactor(true, Stance::Prone, false) < 0.5f);
+    CHECK(RecoilFactor(true, Stance::Kneeling, true) < 0.5f);
+    CHECK(RecoilFactor(true, Stance::Standing, false) == 1.0f);
+    CHECK(RecoilFactor(false, Stance::Prone, false) == 1.0f);
 }

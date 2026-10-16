@@ -2449,7 +2449,7 @@ float Man::FireAngleInRange(int weapon, Vector3Par rel) const
 float Man::RifleInaccuracy() const
 {
     float woundFactor = GetHitCont(Type()->_handsHit) * 10 + 1;
-    woundFactor += _winded * 6; // fades out gradually as you get your breath back
+    woundFactor += floatMin(_winded * 2, 1) * 6;
     float speedXZ = _speed.SizeXZ();
     float ret = floatMin(speedXZ * 0.5f, 1) * 0.05f + 0.005f;
     const MoveInfo* prim = Type()->GetMoveInfo(_primaryMove.id);
