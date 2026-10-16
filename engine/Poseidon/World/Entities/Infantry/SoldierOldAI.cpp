@@ -956,7 +956,13 @@ bool Soldier::FireWeapon(int weapon, TargetType* target)
 
 float Soldier::GetRecoilFactor() const
 {
-    return GetAimPrecision();
+    float factor = GetAimPrecision();
+    const WeaponType* weapon = GetCurrentWeaponType();
+    if (weapon)
+    {
+        factor *= WeaponHandling::RecoilFactor(weapon->_bipod, GetHandlingStance(), _nearCover);
+    }
+    return factor;
 }
 
 void Soldier::OnRecoilAbort()

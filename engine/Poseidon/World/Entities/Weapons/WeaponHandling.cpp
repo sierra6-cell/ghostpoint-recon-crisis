@@ -23,10 +23,11 @@ struct ClassTuning
 
 constexpr ClassTuning Tuning[] = {
     /* Light         */ {0.0f, 0.0f, 0.0f, 0.7f, 0.6f},
-    /* Rifle         */ {3.0f, 25.0f, 8.0f, 1.0f, 1.0f},
-    /* RifleAttached */ {5.0f, 15.0f, 6.0f, 1.25f, 1.4f},
-    /* MachineGun    */ {8.0f, 8.0f, 4.5f, 1.6f, 2.0f},
-    /* Launcher      */ {8.0f, 5.0f, 3.5f, 2.0f, 2.6f},
+    /* Rifle         */ {3.0f, 8.0f, 4.5f, 1.0f, 1.0f},
+    /* RifleAttached */ {5.0f, 6.5f, 4.0f, 1.2f, 1.3f},
+    /* LightLauncher */ {6.0f, 5.5f, 3.8f, 1.35f, 1.55f},
+    /* MachineGun    */ {8.0f, 3.5f, 3.0f, 1.8f, 2.2f},
+    /* Launcher      */ {9.0f, 2.5f, 2.5f, 2.2f, 2.8f},
 };
 
 bool EqualsNoCase(const char* a, const char* b)
@@ -53,18 +54,21 @@ constexpr float ProneSway = 0.45f;
 
 // Breathing sway: amplitude of a rested rifleman standing, in radians, and how
 // much stance scales it. Off their feet, weight matters less.
-constexpr float BreathAmplitude = 0.004f;
+constexpr float BreathAmplitude = 0.008f;
 constexpr float KneelingBreath = 0.55f;
 constexpr float ProneBreath = 0.3f;
 constexpr float KneelingWeightSpread = 0.5f;
 constexpr float ProneWeightSpread = 0.3f;
 // Fully winded, breathing sway is this many times the rested amplitude.
-constexpr float WindedBreath = 4.0f;
+constexpr float WindedBreath = 5.0f;
 // Side-to-side part of the figure-of-eight, relative to the up-and-down part.
 constexpr float BreathTurnRatio = 0.45f;
 
 // Used when the breathing sound is not playing (e.g. out of earshot).
 constexpr float DefaultBreathLength = 3.0f;
+
+// Recoil left when a bipod rests on the ground or on cover.
+constexpr float BipodRecoil = 0.25f;
 
 // The gun closes in on the aim no faster than it can brake at half its
 // acceleration (sqrt(accel * error)), leaving room for frame steps. Within
@@ -84,7 +88,8 @@ HandlingClass Classify(const WeaponTraits& traits)
 {
     if (traits.launcher)
     {
-        return HandlingClass::Launcher;
+        bool light = traits.magazineSlots > 0 && traits.magazineSlots <= LightLauncherMaxSlots;
+        return light ? HandlingClass::LightLauncher : HandlingClass::Launcher;
     }
     if (traits.handGun)
     {
@@ -119,6 +124,10 @@ bool ParseHandling(const char* text, HandlingClass& out)
     {
         out = HandlingClass::RifleAttached;
     }
+    else if (EqualsNoCase(text, "lightLauncher"))
+    {
+        out = HandlingClass::LightLauncher;
+    }
     else if (EqualsNoCase(text, "machineGun") || EqualsNoCase(text, "heavy"))
     {
         out = HandlingClass::MachineGun;
@@ -136,7 +145,8 @@ bool ParseHandling(const char* text, HandlingClass& out)
 
 bool HasBipod(const WeaponTraits& traits, HandlingClass handling)
 {
-    if (traits.launcher || traits.handGun || handling == HandlingClass::Launcher)
+    if (traits.launcher || traits.handGun || handling == HandlingClass::Launcher ||
+        handling == HandlingClass::LightLauncher)
     {
         return false;
     }
@@ -238,7 +248,8 @@ SwayOffset BreathingSway(HandlingClass handling, Stance stance, bool bipod, bool
             amplitude *= ProneBreath * (1 + (weight - 1) * ProneWeightSpread);
             break;
     }
-    amplitude *= 1 + (WindedBreath - 1) * std::clamp(winded, 0.0f, 1.0f);
+    // even a short sprint leaves you noticeably out of breath
+    amplitude *= 1 + (WindedBreath - 1) * std::sqrt(std::clamp(winded, 0.0f, 1.0f));
     float angle = 2 * Pi * phase;
     // A slow figure of eight: up and down with each breath, side to side twice.
     return {amplitude * std::sin(angle), amplitude * BreathTurnRatio * std::sin(2 * angle)};
@@ -266,5 +277,10 @@ float UpdateWinded(float winded, float tired, float recovery, float deltaT)
         return tired;
     }
     return std::max(tired, winded - recovery * WindedRecoveryScale * deltaT);
+}
+
+float RecoilFactor(bool bipod, Stance stance, bool cover)
+{
+    return bipod && Rested(stance, cover) == Stance::Prone ? BipodRecoil : 1.0f;
 }
 } // namespace Poseidon::WeaponHandling

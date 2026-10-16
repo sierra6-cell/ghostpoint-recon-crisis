@@ -775,6 +775,7 @@ void WeaponType::Init(const char* name)
         if (i == 0 && muzzle->_typicalMagazine)
         {
             traits.magazineAmmo = muzzle->_typicalMagazine->_maxAmmo;
+            traits.magazineSlots = GetItemSlotsCount(muzzle->_typicalMagazine->_magazineType);
         }
         if (muzzle->_optics && muzzle->_opticsZoomMin < traits.minOpticsZoom)
         {

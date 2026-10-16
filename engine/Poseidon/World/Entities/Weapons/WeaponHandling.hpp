@@ -21,8 +21,9 @@ enum class HandlingClass
     Light,         // pistols, SMGs
     Rifle,         // rifles, carbines
     RifleAttached, // rifles with an underslung grenade launcher or a magnified scope
+    LightLauncher, // light disposable-style AT launchers (LAW, RPG)
     MachineGun,    // belt-fed machine guns
-    Launcher,      // AT and AA launchers
+    Launcher,      // heavier AT and AA launchers (Carl Gustav, AT4, Stinger, Strela)
 };
 
 enum class Stance
@@ -39,6 +40,7 @@ struct WeaponTraits
     bool launcher = false;   // weaponType has the secondary (launcher) slot
     int muzzles = 1;         // number of muzzles; a second one is a grenade launcher
     int magazineAmmo = 0;    // rounds in the first muzzle's typical magazine
+    int magazineSlots = 0;   // inventory slots that magazine takes
     float minOpticsZoom = 1; // smallest opticsZoomMin over the muzzles (smaller = more magnification)
 };
 
@@ -46,14 +48,16 @@ struct WeaponTraits
 constexpr int MachineGunMinAmmo = 75;
 // opticsZoomMin at or below this means a magnified (sniper) scope.
 constexpr float SniperZoomMax = 0.15f;
+// Launcher rounds taking at most this many inventory slots belong to light launchers.
+constexpr int LightLauncherMaxSlots = 2;
 
 // Infers the class from the weapon's traits when its config has no explicit
 // "handling" entry.
 HandlingClass Classify(const WeaponTraits& traits);
 
 // Parses a config "handling" value: "light", "rifle", "rifleAttached" (or
-// "rifleGL"), "machineGun" (or "heavy") or "launcher", case-insensitive.
-// Returns false and leaves `out` alone otherwise.
+// "rifleGL"), "lightLauncher", "machineGun" (or "heavy") or "launcher",
+// case-insensitive. Returns false and leaves `out` alone otherwise.
 bool ParseHandling(const char* text, HandlingClass& out);
 
 // Machine guns and sniper rifles have a bipod (always deployed for now).
@@ -100,9 +104,12 @@ float BreathPeriod(float soundLength, float soundFreq, float winded);
 
 // How much slower being winded (laboured breathing and the extra sway) wears
 // off than the stamina that limits running.
-constexpr float WindedRecoveryScale = 0.4f;
+constexpr float WindedRecoveryScale = 0.15f;
 
 // Being winded follows tiredness straight up, then recovers more slowly.
 // `recovery` is the per-second rate tiredness is recovering at (>= 0).
 float UpdateWinded(float winded, float tired, float recovery, float deltaT);
+
+// Multiplier on recoil: a bipod resting on the ground or on cover soaks up most of it.
+float RecoilFactor(bool bipod, Stance stance, bool cover);
 } // namespace Poseidon::WeaponHandling
