@@ -6,12 +6,14 @@
 // - the floating zone: how far the aim can move left or right before the body
 //   turns (none for pistols and SMGs, widest for machine guns and launchers);
 // - the gun's inertia: the aim (cursor) moves freely, and the gun accelerates
-//   towards it and brakes to settle on it. Pistols and SMGs follow instantly;
-//   heavier classes take longer to get up to speed and to slow down;
-// - the weight part of weapon sway. Sway has a breathing part, a slow cycle
-//   timed to the soldier's breathing sound, and a random part. Both shrink
-//   from standing to kneeling to prone or resting on cover, and a bipod removes
-//   them when prone or on cover.
+//   towards it and brakes to settle on it. This covers both the gun within the
+//   floating zone and the body turning beyond it. Pistols and SMGs follow
+//   instantly; heavier classes take longer to get up to speed and to slow down;
+// - the weight part of weapon sway. Sway has a breathing part (slow when
+//   rested, panting in time with the breathing sound when winded) and a random
+//   part. Pistols and SMGs only sway when winded. Both shrink from standing to
+//   kneeling to prone or resting on cover, and a bipod removes them when prone
+//   or on cover.
 // These apply the same with and without aiming down sights.
 
 namespace Poseidon::WeaponHandling
@@ -37,10 +39,11 @@ enum class Stance
 struct WeaponTraits
 {
     bool handGun = false;    // weaponType has the hand gun slot
-    bool launcher = false;   // weaponType has the secondary (launcher) slot
+    bool launcher = false;   // takes only the secondary (launcher) slot; M60/PK take both
     int muzzles = 1;         // number of muzzles; a second one is a grenade launcher
     int magazineAmmo = 0;    // rounds in the first muzzle's typical magazine
     int magazineSlots = 0;   // inventory slots that magazine takes
+    float initSpeed = 0;     // muzzle velocity of that magazine, m/s
     float minOpticsZoom = 1; // smallest opticsZoomMin over the muzzles (smaller = more magnification)
 };
 
@@ -98,8 +101,13 @@ struct SwayOffset
 
 SwayOffset BreathingSway(HandlingClass handling, Stance stance, bool bipod, bool cover, float winded, float phase);
 
-// Seconds per breath. The breathing sound loops `soundLength` seconds of audio
-// and plays faster when winded, so sway keeps time with it.
+// Random jitter when standing still and rested, before stance and weight
+// scaling. None for pistols and SMGs.
+float RestingJitter(HandlingClass handling);
+
+// Seconds per breath: slow and calm when rested, speeding up to the tempo of
+// the breathing sound (a `soundLength` second loop that plays faster when
+// winded) as the soldier gets out of breath.
 float BreathPeriod(float soundLength, float soundFreq, float winded);
 
 // How much slower being winded (laboured breathing and the extra sway) wears

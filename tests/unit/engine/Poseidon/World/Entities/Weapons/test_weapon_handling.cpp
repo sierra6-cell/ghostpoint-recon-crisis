@@ -107,8 +107,8 @@ TEST_CASE("Heavier weapons take longer to get moving and to settle on the aim", 
         CHECK(SettleTime(ByWeight[i], 0.5f) < SettleTime(ByWeight[i + 1], 0.5f));
         CHECK(SettleTime(ByWeight[i], 0.05f) < SettleTime(ByWeight[i + 1], 0.05f));
     }
-    // a big swing with a heavy launcher is slow but finishes within two seconds
-    CHECK(SettleTime(HandlingClass::Launcher, 0.5f) < 2.0f);
+    // a big swing with a heavy launcher is slow but finishes within two and a half seconds
+    CHECK(SettleTime(HandlingClass::Launcher, 0.5f) < 2.5f);
 }
 
 TEST_CASE("The gun settles without overshooting much", "[weapons][handling]")
@@ -161,8 +161,9 @@ static float BreathAmplitude(HandlingClass h, Stance stance, bool bipod, bool co
 
 TEST_CASE("Breathing sway is biggest standing, scales with weight and never stops", "[weapons][handling]")
 {
-    for (HandlingClass h : ByWeight)
+    for (int i = 1; i < NumClasses; i++)
     {
+        HandlingClass h = ByWeight[i];
         float standing = BreathAmplitude(h, Stance::Standing, false, false, 0);
         float kneeling = BreathAmplitude(h, Stance::Kneeling, false, false, 0);
         float prone = BreathAmplitude(h, Stance::Prone, false, false, 0);
@@ -172,19 +173,36 @@ TEST_CASE("Breathing sway is biggest standing, scales with weight and never stop
         // resting on cover is as steady as prone
         CHECK(BreathAmplitude(h, Stance::Kneeling, false, true, 0) == Catch::Approx(prone));
         // winded after a sprint
-        CHECK(BreathAmplitude(h, Stance::Standing, false, false, 1) > standing * 3);
+        CHECK(BreathAmplitude(h, Stance::Standing, false, false, 1) > standing * 2.5f);
     }
     for (int i = 0; i < NumClasses - 1; i++)
     {
         CHECK(BreathAmplitude(ByWeight[i], Stance::Standing, false, false, 0) <
               BreathAmplitude(ByWeight[i + 1], Stance::Standing, false, false, 0));
+        CHECK(BreathAmplitude(ByWeight[i], Stance::Standing, false, false, 1) <
+              BreathAmplitude(ByWeight[i + 1], Stance::Standing, false, false, 1));
     }
-    // weight spreads standing sway out more than prone sway
-    float standingSpread = BreathAmplitude(HandlingClass::Launcher, Stance::Standing, false, false, 0) /
-                           BreathAmplitude(HandlingClass::Rifle, Stance::Standing, false, false, 0);
-    float proneSpread = BreathAmplitude(HandlingClass::Launcher, Stance::Prone, false, false, 0) /
-                        BreathAmplitude(HandlingClass::Rifle, Stance::Prone, false, false, 0);
-    CHECK(standingSpread > proneSpread);
+    // a machine gun standing sways well over twice as much as a rifle
+    CHECK(BreathAmplitude(HandlingClass::MachineGun, Stance::Standing, false, false, 0) >
+          2 * BreathAmplitude(HandlingClass::Rifle, Stance::Standing, false, false, 0));
+}
+
+TEST_CASE("Pistols and SMGs only sway when winded", "[weapons][handling]")
+{
+    for (Stance s : {Stance::Standing, Stance::Kneeling, Stance::Prone})
+    {
+        CHECK(BreathAmplitude(HandlingClass::Light, s, false, false, 0) == 0);
+        CHECK(BreathAmplitude(HandlingClass::Light, s, false, false, 0.5f) > 0);
+    }
+    CHECK(RestingJitter(HandlingClass::Light) == 0);
+    CHECK(RestingJitter(HandlingClass::Rifle) > 0);
+
+    WeaponTraits smg = Rifle();
+    smg.initSpeed = 400;
+    CHECK(Classify(smg) == HandlingClass::Light);
+    WeaponTraits rifle = Rifle();
+    rifle.initSpeed = 900;
+    CHECK(Classify(rifle) == HandlingClass::Rifle);
 }
 
 TEST_CASE("Bipods remove sway only when prone or resting on cover", "[weapons][handling]")
@@ -216,9 +234,11 @@ TEST_CASE("Bipods remove sway only when prone or resting on cover", "[weapons][h
 
 TEST_CASE("Sway keeps time with the breathing sound", "[weapons][handling]")
 {
-    // the sound plays at half speed when rested, full speed when winded
-    CHECK(BreathPeriod(2.0f, 1.0f, 0) == Catch::Approx(4.0f));
-    CHECK(BreathPeriod(2.0f, 1.0f, 1) == Catch::Approx(2.0f));
+    // slow and calm at rest, panting in time with the breathing loop when winded
+    CHECK(BreathPeriod(1.16f, 1.0f, 0) > 4.0f);
+    CHECK(BreathPeriod(1.16f, 1.0f, 1) == Catch::Approx(1.16f));
+    CHECK(BreathPeriod(1.16f, 1.0f, 0.25f) < BreathPeriod(1.16f, 1.0f, 0));
+    CHECK(BreathPeriod(1.16f, 1.0f, 0.25f) > BreathPeriod(1.16f, 1.0f, 1));
     CHECK(BreathPeriod(0, 1.0f, 1) > 0);
 
     SwayOffset start = BreathingSway(HandlingClass::Rifle, Stance::Standing, false, false, 0.5f, 0);
@@ -251,12 +271,12 @@ TEST_CASE("A short sprint already makes sway clearly bigger", "[weapons][handlin
 {
     float rested = BreathingSway(HandlingClass::Rifle, Stance::Standing, false, false, 0, 0.25f).elevation;
     float shortSprint = BreathingSway(HandlingClass::Rifle, Stance::Standing, false, false, 0.25f, 0.25f).elevation;
-    CHECK(shortSprint > rested * 2.5f);
+    CHECK(shortSprint > rested * 2);
 }
 
 TEST_CASE("Bipods soak up recoil only when resting", "[weapons][handling]")
 {
-    CHECK(RecoilFactor(true, Stance::Prone, false) < 0.5f);
+    CHECK(RecoilFactor(true, Stance::Prone, false) <= 0.125f);
     CHECK(RecoilFactor(true, Stance::Kneeling, true) < 0.5f);
     CHECK(RecoilFactor(true, Stance::Standing, false) == 1.0f);
     CHECK(RecoilFactor(false, Stance::Prone, false) == 1.0f);

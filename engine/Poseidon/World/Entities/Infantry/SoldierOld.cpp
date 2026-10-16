@@ -655,7 +655,7 @@ DEFINE_CASTING(Man)
 Man::Man(VehicleType* name, bool fullCreate)
     : Person(name, fullCreate),
 
-      _turnToDo(0), _walkToggle(false), _inBuilding(false),
+      _turnToDo(0), _bodyTurnSpeed(0), _turnAimSpeed(0), _turnToDoLeft(0), _walkToggle(false), _inBuilding(false),
 
       _doSoundStep(false), _freeFallUntil(Glob.time - 60), _stillMoveQueueEnd(MoveIdNone), _variantTime(Glob.time),
 

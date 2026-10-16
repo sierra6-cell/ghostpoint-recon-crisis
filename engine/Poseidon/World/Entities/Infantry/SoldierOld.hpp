@@ -622,6 +622,10 @@ class Man: public Person
 
 	float _turnWanted;
 	float _turnToDo; // how much turn is reqired from mouse movement
+	// Weight-driven inertia of that turn (WeaponHandling::StepFollow).
+	float _bodyTurnSpeed; // how fast the body is turning to follow the aim
+	float _turnAimSpeed; // how fast the aim is pulling away
+	float _turnToDoLeft; // _turnToDo left over after the last step
 
 	mutable SurroundTracker _surround;
 

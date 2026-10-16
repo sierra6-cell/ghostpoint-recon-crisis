@@ -15,19 +15,20 @@ constexpr float DegToRad = Pi / 180.0f;
 struct ClassTuning
 {
     float floatZoneDeg;
-    float accel;    // rad/s^2
-    float maxSpeed; // rad/s
-    float sway;     // random sway multiplier
-    float breath;   // breathing sway multiplier when standing
+    float accel;        // rad/s^2
+    float maxSpeed;     // rad/s
+    float sway;         // random sway multiplier
+    float breathRested; // breathing sway, in units of BreathAmplitude, when rested
+    float breathWinded; // the same after a full sprint
 };
 
 constexpr ClassTuning Tuning[] = {
-    /* Light         */ {0.0f, 0.0f, 0.0f, 0.7f, 0.6f},
-    /* Rifle         */ {3.0f, 8.0f, 4.5f, 1.0f, 1.0f},
-    /* RifleAttached */ {5.0f, 6.5f, 4.0f, 1.2f, 1.3f},
-    /* LightLauncher */ {6.0f, 5.5f, 3.8f, 1.35f, 1.55f},
-    /* MachineGun    */ {8.0f, 3.5f, 3.0f, 1.8f, 2.2f},
-    /* Launcher      */ {9.0f, 2.5f, 2.5f, 2.2f, 2.8f},
+    /* Light         */ {0.0f, 0.0f, 0.0f, 0.7f, 0.0f, 2.4f},
+    /* Rifle         */ {3.0f, 3.0f, 3.0f, 1.0f, 1.0f, 4.0f},
+    /* RifleAttached */ {5.0f, 2.5f, 2.8f, 1.2f, 1.4f, 5.0f},
+    /* LightLauncher */ {6.0f, 2.1f, 2.6f, 1.35f, 1.7f, 5.6f},
+    /* MachineGun    */ {8.0f, 1.5f, 2.0f, 1.8f, 2.6f, 7.5f},
+    /* Launcher      */ {9.0f, 1.1f, 1.6f, 2.2f, 3.2f, 9.0f},
 };
 
 bool EqualsNoCase(const char* a, const char* b)
@@ -53,22 +54,26 @@ constexpr float KneelingSway = 0.7f;
 constexpr float ProneSway = 0.45f;
 
 // Breathing sway: amplitude of a rested rifleman standing, in radians, and how
-// much stance scales it. Off their feet, weight matters less.
-constexpr float BreathAmplitude = 0.008f;
+// much stance scales it.
+constexpr float BreathAmplitude = 0.0025f;
 constexpr float KneelingBreath = 0.55f;
 constexpr float ProneBreath = 0.3f;
-constexpr float KneelingWeightSpread = 0.5f;
-constexpr float ProneWeightSpread = 0.3f;
-// Fully winded, breathing sway is this many times the rested amplitude.
-constexpr float WindedBreath = 5.0f;
 // Side-to-side part of the figure-of-eight, relative to the up-and-down part.
 constexpr float BreathTurnRatio = 0.45f;
 
-// Used when the breathing sound is not playing (e.g. out of earshot).
-constexpr float DefaultBreathLength = 3.0f;
+// Slow, calm breathing when rested, in seconds per breath.
+constexpr float RestedBreathPeriod = 4.5f;
+// Length of the stock breathing loop (People\breath), used when it isn't playing.
+constexpr float DefaultBreathLength = 1.16f;
+
+// Random jitter at rest. Pistols and SMGs have none; walking still adds some.
+constexpr float RestingJitterAmount = 0.005f;
 
 // Recoil left when a bipod rests on the ground or on cover.
-constexpr float BipodRecoil = 0.25f;
+constexpr float BipodRecoil = 0.125f;
+
+// Pistol-calibre muzzle velocity: primary weapons below this are SMGs.
+constexpr float SmgMaxInitSpeed = 500;
 
 // The gun closes in on the aim no faster than it can brake at half its
 // acceleration (sqrt(accel * error)), leaving room for frame steps. Within
@@ -98,6 +103,10 @@ HandlingClass Classify(const WeaponTraits& traits)
     if (traits.magazineAmmo >= MachineGunMinAmmo)
     {
         return HandlingClass::MachineGun;
+    }
+    if (traits.initSpeed > 0 && traits.initSpeed < SmgMaxInitSpeed)
+    {
+        return HandlingClass::Light; // SMG
     }
     if (traits.muzzles > 1 || traits.minOpticsZoom <= SniperZoomMax)
     {
@@ -234,25 +243,30 @@ SwayOffset BreathingSway(HandlingClass handling, Stance stance, bool bipod, bool
     {
         return {0, 0};
     }
-    float weight = Get(handling).breath;
-    float amplitude = BreathAmplitude;
+    const ClassTuning& tuning = Get(handling);
+    // even a short sprint leaves you noticeably out of breath
+    float breathless = std::sqrt(std::clamp(winded, 0.0f, 1.0f));
+    float amplitude =
+        BreathAmplitude * (tuning.breathRested + (tuning.breathWinded - tuning.breathRested) * breathless);
     switch (stance)
     {
         case Stance::Standing:
-            amplitude *= weight;
             break;
         case Stance::Kneeling:
-            amplitude *= KneelingBreath * (1 + (weight - 1) * KneelingWeightSpread);
+            amplitude *= KneelingBreath;
             break;
         case Stance::Prone:
-            amplitude *= ProneBreath * (1 + (weight - 1) * ProneWeightSpread);
+            amplitude *= ProneBreath;
             break;
     }
-    // even a short sprint leaves you noticeably out of breath
-    amplitude *= 1 + (WindedBreath - 1) * std::sqrt(std::clamp(winded, 0.0f, 1.0f));
     float angle = 2 * Pi * phase;
     // A slow figure of eight: up and down with each breath, side to side twice.
     return {amplitude * std::sin(angle), amplitude * BreathTurnRatio * std::sin(2 * angle)};
+}
+
+float RestingJitter(HandlingClass handling)
+{
+    return handling == HandlingClass::Light ? 0.0f : RestingJitterAmount;
 }
 
 float BreathPeriod(float soundLength, float soundFreq, float winded)
@@ -265,9 +279,11 @@ float BreathPeriod(float soundLength, float soundFreq, float winded)
     {
         soundFreq = 1;
     }
-    // Same playback rate the breathing sound uses (Man::SimulateSound).
-    float rate = soundFreq * (std::clamp(winded, 0.0f, 1.0f) + 1) * 0.5f;
-    return soundLength / rate;
+    winded = std::clamp(winded, 0.0f, 1.0f);
+    // The breathing sound's own tempo (same playback rate as Man::SimulateSound).
+    float soundPeriod = soundLength / (soundFreq * (winded + 1) * 0.5f);
+    // Calm and slow at rest, panting in time with the sound when winded.
+    return RestedBreathPeriod + (soundPeriod - RestedBreathPeriod) * std::sqrt(winded);
 }
 
 float UpdateWinded(float winded, float tired, float recovery, float deltaT)
