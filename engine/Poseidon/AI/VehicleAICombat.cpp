@@ -2040,8 +2040,14 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     }
     gaussX *= 2.0 / gausPassNum;
     gaussY *= 2.0 / gausPassNum;
-    float randomX = (gaussX - 1) * (mode->_dispersion);
-    float randomY = (gaussY - 1) * (mode->_dispersion);
+    // infantry machine guns get a wider cone than their config (WeaponHandling)
+    float dispersion = mode->_dispersion;
+    if (slot._weapon)
+    {
+        dispersion = floatMax(dispersion, slot._weapon->_minDispersion);
+    }
+    float randomX = (gaussX - 1) * dispersion;
+    float randomY = (gaussY - 1) * dispersion;
     if (!QIsManual())
     {
         randomX *= info._aiDispersionCoefX;

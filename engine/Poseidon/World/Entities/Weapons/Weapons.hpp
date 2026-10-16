@@ -282,6 +282,8 @@ public:
 	// Weight-driven aiming: floating zone, follow speed and sway.
 	WeaponHandling::HandlingClass _handling;
 	bool _bipod;
+	// Smallest dispersion any mode fires with (wider cone for infantry MGs).
+	float _minDispersion;
 
 	mutable Ref<LODShapeWithShadow> _model;
 	mutable AnimationAnimatedTexture _animFire;
