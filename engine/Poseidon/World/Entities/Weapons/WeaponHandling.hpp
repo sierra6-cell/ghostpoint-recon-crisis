@@ -203,16 +203,12 @@ float UpdateWinded(float winded, float tired, float recovery, float deltaT);
 float Dispersion(const ClassTuning& params, float configDispersion);
 float Dispersion(HandlingClass handling, float configDispersion);
 
-// Ghost Recon accuracy figures come by movement: stationary, shuffle, walk, run.
-constexpr int AccuracyMotions = 4;
-// Speeds (m/s) the four movements are taken at; in between, the figures are
-// interpolated, and above the last the run figure holds.
-constexpr float AccuracySpeeds[AccuracyMotions] = {0.0f, 1.2f, 2.5f, 4.5f};
-
-// Spread multiplier from a weapon's Ghost Recon accuracy table (movement by
-// stance, bigger = less accurate): the figure for this stance and speed over
-// the weapon's best figure, so the best case shoots its config dispersion.
-float AccuracyFactor(const float table[AccuracyMotions][3], Stance stance, float speed);
+// Spread multiplier from a weapon's Ghost Recon accuracy figures for a
+// stationary shooter standing, crouched and prone (bigger = less accurate):
+// the figure for this stance over the weapon's best, so the best stance shoots
+// its config dispersion. The cone depends on stance only; moving, resting and
+// being winded show up as weapon sway instead.
+float AccuracyFactor(const float stances[3], Stance stance);
 
 // Multiplier on recoil: the stance's factor, and a bipod resting on the ground
 // or on cover soaks up most of it.

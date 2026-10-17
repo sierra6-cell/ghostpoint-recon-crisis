@@ -1656,23 +1656,21 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
             }
         }
 
-        // Accuracy: Ghost Recon's figures by movement (stationary, shuffle,
-        // walk, run) and stance (stand, crouch, prone). The best one sets the
-        // dispersion; the engine scales it by the rest (WeaponType::_accuracy).
-        static const char* motions[] = {"Stationary", "Shuffle", "Walk", "Run"};
+        // Accuracy: Ghost Recon's figures for a stationary shooter standing,
+        // crouched and prone. The best one sets the dispersion; the engine
+        // scales it by the stance's (WeaponType::_accuracy). The cone depends on
+        // stance only: moving shows up as weapon sway, not a wider cone.
         static const char* stances[] = {"Stand", "Crouch", "Prone"};
         std::vector<float> accuracy;
         float best = 0;
-        for (const char* m : motions)
+        for (const char* s : stances)
         {
-            for (const char* s : stances)
+            float a =
+                std::strtof(root.ChildText((std::string("Stationary") + s + "Accuracy").c_str(), "0").c_str(), nullptr);
+            accuracy.push_back(a);
+            if (a > 0 && (best <= 0 || a < best))
             {
-                float a = std::strtof(root.ChildText((std::string(m) + s + "Accuracy").c_str(), "0").c_str(), nullptr);
-                accuracy.push_back(a);
-                if (a > 0 && (best <= 0 || a < best))
-                {
-                    best = a;
-                }
+                best = a;
             }
         }
         std::string dispersion;

@@ -800,18 +800,15 @@ void WeaponType::Init(const char* name)
     {
         _bipod = *entry;
     }
-    // Ghost Recon accuracy: 12 figures, movement (stationary, shuffle, walk,
-    // run) by stance (stand, crouch, prone); bigger is less accurate.
+    // Ghost Recon accuracy of a stationary shooter standing, crouched and
+    // prone; bigger is less accurate.
     _hasAccuracy = false;
     entry = cls.FindEntry("grAccuracy");
-    if (entry && entry->GetSize() == WeaponHandling::AccuracyMotions * 3)
+    if (entry && entry->GetSize() == 3)
     {
-        for (int m = 0; m < WeaponHandling::AccuracyMotions; m++)
+        for (int s = 0; s < 3; s++)
         {
-            for (int s = 0; s < 3; s++)
-            {
-                _accuracy[m][s] = (*entry)[m * 3 + s];
-            }
+            _accuracy[s] = (*entry)[s];
         }
         _hasAccuracy = true;
     }

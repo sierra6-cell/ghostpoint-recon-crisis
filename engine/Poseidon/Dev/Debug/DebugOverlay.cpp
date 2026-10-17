@@ -1746,7 +1746,7 @@ void DrawWeaponsTab()
                     man->IsNearCover() ? ", resting on cover" : "", weapon->_bipod ? ", has bipod" : "",
                     man->GetWinded() * 100);
         if (weapon->_hasAccuracy)
-            ImGui::Text("Ghost Recon accuracy: spread x%.1f (stance and speed)", man->GetDispersionFactor(weapon));
+            ImGui::Text("Ghost Recon accuracy: spread x%.1f for this stance", man->GetDispersionFactor(weapon));
     }
     else
     {

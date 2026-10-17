@@ -972,7 +972,7 @@ float Soldier::GetDispersionFactor(const WeaponType* weapon) const
     {
         return 1;
     }
-    return WeaponHandling::AccuracyFactor(weapon->_accuracy, GetHandlingStance(), _speed.SizeXZ());
+    return WeaponHandling::AccuracyFactor(weapon->_accuracy, GetHandlingStance());
 }
 
 void Soldier::OnRecoilAbort()

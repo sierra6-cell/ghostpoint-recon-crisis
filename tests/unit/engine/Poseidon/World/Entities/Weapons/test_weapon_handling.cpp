@@ -408,18 +408,13 @@ TEST_CASE("A tuning file may list only what it changes", "[weapons][handling][tu
           DefaultTuning().classes[static_cast<int>(HandlingClass::Rifle)].accel);
 }
 
-TEST_CASE("Ghost Recon accuracy scales spread by stance and speed", "[weapons][handling]")
+TEST_CASE("Ghost Recon accuracy sets the cone by stance", "[weapons][handling]")
 {
-    // the M16's figures: stationary, shuffle, walk, run by stand, crouch, prone
-    const float m16[AccuracyMotions][3] = {{10, 8, 5}, {30, 60, 45}, {50, 100, 400}, {500, 750, 400}};
-    CHECK(AccuracyFactor(m16, Stance::Prone, 0) == Catch::Approx(1));
-    CHECK(AccuracyFactor(m16, Stance::Standing, 0) == Catch::Approx(2));
-    CHECK(AccuracyFactor(m16, Stance::Kneeling, 0) == Catch::Approx(1.6f));
-    CHECK(AccuracyFactor(m16, Stance::Standing, AccuracySpeeds[2]) == Catch::Approx(10));
-    CHECK(AccuracyFactor(m16, Stance::Standing, 10) == Catch::Approx(100)); // past running: the run figure
-    // in between two movements it is interpolated
-    float half = (AccuracySpeeds[0] + AccuracySpeeds[1]) / 2;
-    CHECK(AccuracyFactor(m16, Stance::Standing, half) == Catch::Approx(4));
-    const float none[AccuracyMotions][3] = {};
-    CHECK(AccuracyFactor(none, Stance::Standing, 3) == 1);
+    // the M16's stationary figures: stand, crouch, prone
+    const float m16[3] = {10, 8, 5};
+    CHECK(AccuracyFactor(m16, Stance::Prone) == Catch::Approx(1));
+    CHECK(AccuracyFactor(m16, Stance::Standing) == Catch::Approx(2));
+    CHECK(AccuracyFactor(m16, Stance::Kneeling) == Catch::Approx(1.6f));
+    const float none[3] = {};
+    CHECK(AccuracyFactor(none, Stance::Standing) == 1);
 }

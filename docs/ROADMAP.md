@@ -66,4 +66,4 @@ Needs the Phase 0 import tool.
 
 | | Feature | Notes |
 | --- | --- | --- |
-| ⬜ | PIP scope view like Delta Force 2 | Second scene render to a texture in `PoseidonGL33/`, shown on the optic. |
+| ⬜ | Picture-in-picture scopes for scoped weapons (queued) | Two ways, to try in this order. (1) Inverted: the zoomed world at full resolution inside the scope circle, and the unmagnified view around it rendered at lower resolution, with a shorter draw distance and a light blur: the main render plus a cheap low-detail pass, composited under a 2D scope ring. (2) Classic PIP: a second scene render into a texture in `PoseidonGL33/`, shown on a 3D scope model at the eye. Either way a per-weapon magnification (Ghost Recon `<ZoomSettings>`). |
