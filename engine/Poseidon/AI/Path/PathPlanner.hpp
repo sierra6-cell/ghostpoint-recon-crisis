@@ -101,7 +101,9 @@ public:
 };
 
 DEFINE_ENUM_BEG(UnitPosition)
-	UPUp,UPDown,UPAuto,NUnitPositions
+	UPUp,UPDown,UPAuto,
+	UPMiddle, // crouched (added for Ghost Recon stance orders; after UPAuto so saved values keep their meaning)
+	NUnitPositions
 DEFINE_ENUM_END(UnitPosition)
 
 struct FieldPassing

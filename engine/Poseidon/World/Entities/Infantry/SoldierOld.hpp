@@ -1096,6 +1096,7 @@ class Soldier: public Man
 
 	void OnRecoilAbort() override;
 	float GetRecoilFactor() const override;
+	float GetDispersionFactor(const WeaponType *weapon) const override;
 
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 

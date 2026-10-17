@@ -2,6 +2,7 @@
 #include <catch2/catch_test_macros.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconConvert.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconFormats.hpp>
+#include <Poseidon/Asset/Formats/GhostRecon/GhostReconSight.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODLoader.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODWriter.hpp>
 
@@ -465,9 +466,12 @@ Model TestRifle()
     Model m;
     GeometryObject obj;
     obj.name = "Rifle";
-    obj.positions = {{0, -0.2f, 0}, {0, 0.8f, 0.1f}, {0, 0.3f, 0.18f}, {0.01f, 0.2f, 0.05f}};
+    // stock, muzzle, rear sight (carry handle), front sight tip
+    obj.positions = {{0, -0.2f, 0},    {0, 0.8f, 0.1f},      {0, 0.3f, 0.18f},
+                     {0, 0.7f, 0.16f}, {0.02f, 0.5f, 0.05f}, {-0.02f, 0.5f, 0.05f}};
     Mesh mesh;
     mesh.faces.push_back({{0, 1, 2}, {0, 1, 2}});
+    mesh.faces.push_back({{1, 4, 5}, {0, 1, 2}}); // barrel seen from behind
     mesh.normals = {{1, 0, 0}, {1, 0, 0}, {1, 0, 0}};
     mesh.uvs = {{0, 0}, {1, 0}, {0, 1}};
     obj.meshes.push_back(mesh);
@@ -517,7 +521,7 @@ TEST_CASE("Ghost Recon weapons are laid out for the engine's weapon proxies", "[
     std::vector<MLOD::WriterLod> lods = ToWeaponLods(rifle, {});
     const MLOD::WriterLod* visual = FindLod(lods, 1);
     REQUIRE(visual);
-    REQUIRE(visual->points.size() == 4);
+    REQUIRE(visual->points.size() == 6);
     // barrel along file -X, top along +Y, grip at the origin
     CHECK(visual->points[1].x == Approx(-0.8f));
     CHECK(visual->points[1].y == Approx(0.1f));
@@ -534,7 +538,7 @@ TEST_CASE("Ghost Recon weapons are laid out for the engine's weapon proxies", "[
     CHECK(FindSelection(*memory, "nabojniceend"));
     auto eye = NamedPoint(*memory, "pilot");
     CHECK(eye.x > 0);              // behind the grip
-    CHECK(eye.y == Approx(0.18f)); // level with the sights
+    CHECK(eye.y == Approx(0.16f)); // level with the front sight
     CHECK(FindSelection(*memory, "MuzzleFlashPoint"));
 
     std::vector<uint8_t> bytes = MLOD::WriteMlod(lods);
@@ -580,4 +584,25 @@ TEST_CASE("The weapon not in use is slung on the back", "[ghostrecon][rtm]")
     const auto& a = at.phases[0].matrices;
     CHECK_FALSE(same(a[a.size() - 2], a[hand]));
     CHECK(same(a[a.size() - 1], a[hand]));
+}
+
+TEST_CASE("Sight pictures show the weapon from the aiming eye", "[ghostrecon][weapon]")
+{
+    Model rifle = TestRifle();
+    SightPictureOptions options;
+    options.width = options.height = 64;
+    std::vector<uint8_t> rgba = RenderSightPicture(rifle, {}, options);
+    REQUIRE(rgba.size() == 64u * 64u * 4u);
+    auto alpha = [&](int x, int y) { return rgba[(static_cast<size_t>(y) * 64 + x) * 4 + 3]; };
+    // the barrel runs from below the middle of the picture; the top is empty
+    int bottom = 0;
+    for (int y = 33; y < 64; y++)
+    {
+        bottom += alpha(32, y) > 0 || alpha(31, y) > 0;
+    }
+    CHECK(bottom > 0);
+    for (int x = 0; x < 64; x++)
+    {
+        CHECK(alpha(x, 2) == 0);
+    }
 }

@@ -46,6 +46,17 @@ MLOD::WriterLod ToMemoryLod(const Model& model, const ConvertOptions& options);
 // Ghost Recon point or direction to the file frame `options` asks for.
 Vec3 ToFile(const Vec3& v, const ConvertOptions& options, float scale);
 
+// Where a QOB weapon's muzzle, case ejection and aiming eye are, in Ghost Recon
+// space (grip at the origin, barrel +Y, top +Z). The eye sits on the sight
+// line (level with the front sight: the highest point in the bore's vertical
+// plane on the front part of the weapon), 15 cm behind the grip (50 cm for a
+// pistol, held at arm's length).
+struct WeaponPoints
+{
+    Vec3 muzzle, eject, eye;
+};
+WeaponPoints EstimateWeaponPoints(const Model& weapon, float scale = 1);
+
 // A hand-held weapon for the soldier's weapon proxies, from a QOB weapon: the
 // visual LOD in the weapon frame and a memory LOD with the points the engine
 // reads by name: "usti hlavne" / "konec hlavne" (muzzle and a point behind it

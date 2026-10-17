@@ -4,6 +4,7 @@
 
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconConvert.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconFormats.hpp>
+#include <Poseidon/Asset/Formats/GhostRecon/GhostReconSight.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODWriter.hpp>
 #include <Poseidon/Graphics/Textures/Image.hpp>
 #include <Poseidon/Graphics/Textures/ImageContainer.hpp>
@@ -15,7 +16,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cfloat>
-#include <chrono>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -24,7 +24,6 @@
 #include <sstream>
 #include <cmath>
 #include <string>
-#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -502,6 +501,86 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
     }
 }
 
+// The decoded image of each of a model's textures (empty when missing or
+// block compressed).
+std::vector<GR::RsbImage> LoadTextures(const GR::Model& model, const fs::path& source)
+{
+    fs::path root = FindInstallRoot(source);
+    std::vector<GR::RsbImage> images;
+    for (const auto& t : model.textures)
+    {
+        fs::path src = FindTexture(source, root, t.name);
+        images.push_back(src.empty() ? GR::RsbImage{} : GR::ReadRsb(ReadFile(src)));
+    }
+    return images;
+}
+
+// A sight picture as the engine's optics overlay: one 4:3 quad (Draw2D scales
+// it to the screen) showing `texture`.
+std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> SightOverlayLods(const std::string& texture)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    MLOD::WriterLod lod;
+    lod.resolution = 1;
+    lod.points = {{-2, -1.5f, 0, 0}, {2, -1.5f, 0, 0}, {2, 1.5f, 0, 0}, {-2, 1.5f, 0, 0}};
+    lod.normals = {{0, 0, -1}};
+    MLOD::WriterFace face;
+    face.texture = texture;
+    const float uv[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+    for (int i = 0; i < 4; i++)
+    {
+        MLOD::WriterVertex v;
+        v.point = i;
+        v.normal = 0;
+        v.u = uv[i][0];
+        v.v = uv[i][1];
+        face.vertices.push_back(v);
+    }
+    lod.faces.push_back(face);
+    return {lod};
+}
+
+void SetupSight(CLI::App& gr)
+{
+    auto* cmd = gr.add_subcommand("sight", "Render a QOB weapon's sight picture (what aiming down sights shows)");
+    static std::string input, output;
+    static float fov = 0.35f;
+    static int size = 1024;
+    cmd->add_option("input", input, "QOB weapon")->required()->check(CLI::ExistingFile);
+    cmd->add_option("output", output, "Output image (.png, .paa)")->required();
+    cmd->add_option("--fov", fov, "Tangent of half the horizontal field of view (the weapon's opticsZoom)");
+    cmd->add_option("--size", size, "Picture size in pixels (square)");
+    static float clearance = 0.45f;
+    cmd->add_option("--clearance", clearance, "Leave out geometry nearer the eye than this (m); 0.1 for pistols");
+    cmd->callback(
+        []()
+        {
+            try
+            {
+                GR::Model model = GR::ReadQob(ReadFile(input));
+                GR::SightPictureOptions options;
+                options.tanHalfFov = fov;
+                options.width = options.height = size;
+                options.clearance = clearance;
+                auto rgba = GR::RenderSightPicture(model, LoadTextures(model, input), options);
+                auto img = Poseidon::Image::FromRGBA(size, size, rgba);
+                bool ok = Ext(output) == ".paa"
+                              ? Poseidon::PAAEncoder::WritePAA(output, img, Poseidon::PixelFormat::ARGB4444)
+                              : img.Save(output);
+                if (!ok)
+                {
+                    throw std::runtime_error("cannot write " + output);
+                }
+                std::cout << input << " -> " << output << std::endl;
+            }
+            catch (const std::exception& e)
+            {
+                std::cerr << "Error: " << e.what() << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+        });
+}
+
 void SetupSoldier(CLI::App& gr)
 {
     auto* cmd = gr.add_subcommand(
@@ -834,6 +913,220 @@ std::string Trim(const std::string& s)
     return b == std::string::npos ? "" : s.substr(b, e - b + 1);
 }
 
+// Cold War Assault's moves have only empty stubs for the hand-gun states
+// (HandGunStand, HandGunCrouch, HandGunLying), though the engine fully
+// supports pistols. This adds what pistols need to the decompiled CfgMovesMC
+// lines before the Ghost Recon copy is made: an action map per stance, the
+// idle, walk, run and turn states (each derived from its rifle counterpart for
+// speed and step, with its own pistol animation planned from its name), the
+// interpolation groups that connect them, and transitions to and from the
+// rifle stances.
+void AddHandGunMoves(std::vector<std::string>& lines)
+{
+    struct Stance
+    {
+        const char* name;       // HandGunStand
+        const char* rifle;      // its rifle idle state
+        const char* rifleMoves; // prefix of the rifle movement states
+        const char* actions;    // rifle action map
+        const char* walk;       // movement verb in the state names
+        const char* fast;       // fast movement verb
+        int upDegree;           // ManPosHandGunStand...
+        const char* up;
+        const char* down;
+    };
+    // upDegree values are the engine's ManPos numbers (ManPosHandGunLying = 5,
+    // ManPosHandGunCrouch = 7, ManPosHandGunStand = 9).
+    static const Stance stances[] = {
+        {"HandGunStand", "Combat", "Combat", "CombatActions", "Walk", "Run", 9, "HandGunStand", "HandGunCrouch"},
+        {"HandGunCrouch", "Crouch", "Crouch", "CrouchActions", "Walk", "Run", 7, "HandGunStand", "HandGunLying"},
+        {"HandGunLying", "Lying", "Lying", "LyingActions", "Crawl", "Crawl", 5, "HandGunCrouch", "HandGunLying"},
+    };
+    static const char* dirs[] = {"F", "LF", "RF", "L", "R", "LB", "RB", "B"};
+
+    // Locate the blocks inside CfgMovesMC (depth 1 members).
+    size_t begin = lines.size();
+    for (size_t i = 0; i < lines.size(); i++)
+    {
+        if (Trim(lines[i]) == "class CfgMovesMC")
+        {
+            begin = i;
+            break;
+        }
+    }
+    if (begin == lines.size())
+    {
+        throw std::runtime_error("CfgMovesMC not found in the game config");
+    }
+    auto blockEnd = [&](size_t open) // index of the "};" closing the block whose "{" is at `open`
+    {
+        int depth = 0;
+        for (size_t i = open; i < lines.size(); i++)
+        {
+            std::string t = Trim(lines[i]);
+            if (t == "{")
+            {
+                depth++;
+            }
+            else if (t == "};" || t == "}")
+            {
+                if (--depth == 0)
+                {
+                    return i;
+                }
+            }
+        }
+        throw std::runtime_error("unbalanced braces in the game config");
+    };
+    auto member = [&](const std::string& prefix) // a depth-1 member of CfgMovesMC starting with `prefix`
+    {
+        size_t end = blockEnd(begin + 1);
+        int depth = 0;
+        for (size_t i = begin + 1; i < end; i++)
+        {
+            std::string t = Trim(lines[i]);
+            if (t == "{")
+            {
+                depth++;
+            }
+            else if (t == "};" || t == "}")
+            {
+                depth--;
+            }
+            else if (depth == 1 && t.rfind(prefix, 0) == 0)
+            {
+                return i;
+            }
+        }
+        throw std::runtime_error("CfgMovesMC has no " + prefix);
+    };
+
+    // Work from the end of the file backwards so earlier indices stay valid.
+    // transitionsSimple: pistol <-> rifle in each stance, pistol stances among themselves.
+    {
+        size_t at = member("transitionsSimple[]=") + 1; // its "{" line
+        std::vector<std::string> extra;
+        auto pair = [&](const std::string& a, const std::string& b)
+        {
+            extra.push_back("\t\t\"" + a + "\",");
+            extra.push_back("\t\t\"" + b + "\",");
+            extra.push_back("\t\t1,");
+        };
+        for (const auto& s : stances)
+        {
+            pair(s.rifle, s.name);
+            pair(s.name, s.rifle);
+        }
+        pair("HandGunStand", "HandGunCrouch");
+        pair("HandGunCrouch", "HandGunStand");
+        pair("HandGunCrouch", "HandGunLying");
+        pair("HandGunLying", "HandGunCrouch");
+        lines.insert(lines.begin() + at + 1, extra.begin(), extra.end());
+    }
+    // Interpolations: each stance's pistol states blend into each other.
+    {
+        size_t open = member("class Interpolations") + 1;
+        size_t close = blockEnd(open);
+        std::vector<std::string> extra;
+        for (const auto& s : stances)
+        {
+            extra.push_back(std::string("\t\t") + s.name + "Moves[]=");
+            extra.push_back("\t\t{");
+            extra.push_back("\t\t\t1,");
+            std::vector<std::string> names{s.name};
+            for (const char* d : dirs)
+            {
+                names.push_back(std::string(s.name) + s.walk + d);
+                if (std::string(s.fast) != s.walk)
+                {
+                    names.push_back(std::string(s.name) + s.fast + d);
+                }
+            }
+            for (size_t n = 0; n < names.size(); n++)
+            {
+                extra.push_back("\t\t\t\"" + names[n] + "\"" + (n + 1 < names.size() ? "," : ""));
+            }
+            extra.push_back("\t\t};");
+        }
+        lines.insert(lines.begin() + close, extra.begin(), extra.end());
+    }
+    // States: replace the stubs, add the movement states.
+    {
+        size_t open = member("class States") + 1;
+        for (const auto& s : stances)
+        {
+            for (size_t i = open; i < lines.size(); i++)
+            {
+                std::string t = Trim(lines[i]);
+                if (t.rfind(std::string("class ") + s.name + ":", 0) == 0 || t == std::string("class ") + s.name)
+                {
+                    size_t end = blockEnd(i + 1);
+                    lines.erase(lines.begin() + i, lines.begin() + end + 1);
+                    break;
+                }
+            }
+        }
+        size_t close = blockEnd(open);
+        std::vector<std::string> extra;
+        auto state = [&](const std::string& name, const std::string& base, const char* actions)
+        {
+            extra.push_back("\t\tclass " + name + ": " + base);
+            extra.push_back("\t\t{");
+            extra.push_back(std::string("\t\t\tactions=\"") + actions + "\";");
+            extra.push_back("\t\t\tfile=\"\";");
+            extra.push_back("\t\t\tshowHandGun=1;"); // the pistol is drawn in the right hand
+            extra.push_back("\t\t};");
+        };
+        for (const auto& s : stances)
+        {
+            std::string actions = std::string(s.name) + "Actions";
+            state(s.name, s.rifle, actions.c_str());
+            for (const char* d : dirs)
+            {
+                state(std::string(s.name) + s.walk + d, std::string(s.rifleMoves) + s.walk + d, actions.c_str());
+                if (std::string(s.fast) != s.walk)
+                {
+                    state(std::string(s.name) + s.fast + d, std::string(s.rifleMoves) + s.fast + d, actions.c_str());
+                }
+            }
+            for (const char* turn : {"TurnL", "TurnR"})
+            {
+                state(std::string(s.name) + turn, std::string(s.rifleMoves) + turn, actions.c_str());
+            }
+        }
+        lines.insert(lines.begin() + close, extra.begin(), extra.end());
+    }
+    // Action maps, one per stance, on top of the rifle ones.
+    {
+        size_t open = member("class Actions") + 1;
+        size_t close = blockEnd(open);
+        std::vector<std::string> extra;
+        for (const auto& s : stances)
+        {
+            extra.push_back(std::string("\t\tclass ") + s.name + "Actions: " + s.actions);
+            extra.push_back("\t\t{");
+            auto set = [&](const std::string& key, const std::string& value)
+            { extra.push_back("\t\t\t" + key + "=\"" + value + "\";"); };
+            set("stop", s.name);
+            set("default", s.name);
+            set("handGunOn", s.name);
+            set("up", s.up);
+            set("down", s.down);
+            for (const char* d : dirs)
+            {
+                set(std::string("walk") + d, std::string(s.name) + s.walk + d);
+                set(std::string("slow") + d, std::string(s.name) + s.walk + d);
+                set(std::string("fast") + d, std::string(s.name) + s.fast + d);
+            }
+            set("turnL", std::string(s.name) + "TurnL");
+            set("turnR", std::string(s.name) + "TurnR");
+            extra.push_back("\t\t\tupDegree=" + std::to_string(s.upDegree) + ";");
+            extra.push_back("\t\t};");
+        }
+        lines.insert(lines.begin() + close, extra.begin(), extra.end());
+    }
+}
+
 // Copies CfgMovesMC to CfgMovesGR, pointing the infantry states at Ghost Recon
 // animations and the blend lists at Ghost Recon bones.
 // `blendExtra` goes at the end of BlendAnims, `classExtra` at the end of the class.
@@ -1002,36 +1295,43 @@ std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::ma
 }
 
 // Ghost Recon weapons the mod converts, each on the Cold War Assault weapon
-// closest to it: the class keeps that weapon's ammunition, modes, optics and
-// AI behaviour, and takes Ghost Recon's model, magazine size, muzzle velocity
-// and firing sounds.
+// closest to it: the class keeps that weapon's ammunition, recoil and AI
+// behaviour, and takes Ghost Recon's model, magazine size, muzzle velocity,
+// firing modes (rate of fire, burst, full auto), sounds and accuracy.
 struct WeaponPlan
 {
     const char* gun;       // .gun file in Mods/*/Equip
     const char* className; // CfgWeapons class
     const char* base;      // Cold War Assault class it derives from
     const char* displayName;
-    bool ownMagazine; // the class is its own magazine (rifles, MGs)
+    bool ownMagazine; // the class is its own magazine (rifles, MGs, pistols)
+    bool sight;       // iron sights: aiming down sights shows a picture rendered from the model
 };
 
+// Base of the pistols (Cold War Assault has no hand gun), defined by the mod.
+constexpr const char* PistolBase = "GR_PistolBase";
+
 const WeaponPlan WeaponPlans[] = {
-    {"m16.GUN", "GR_M16", "M16", "M16A2", true},
-    {"m4.GUN", "GR_M4", "M4", "M4A1", true},
-    {"sa80.GUN", "GR_SA80", "M16", "SA80", true},
-    {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false},
-    {"ak47.gun", "GR_AK47", "AK47", "AK-47", true},
-    {"ak74.gun", "GR_AK74", "AK74", "AK-74", true},
-    {"AKS74U.GUN", "GR_AKS74U", "AK74SU", "AKS-74U", true},
-    {"ak74gl.gun", "GR_AK74GL", "AK74GrenadeLauncher", "AK-74 / GP-25", false},
-    {"mp5.GUN", "GR_MP5", "HK", "MP5A3", true},
-    {"mp5SD.GUN", "GR_MP5SD", "HK", "MP5SD", true},
-    {"m24.GUN", "GR_M24", "M21", "M24", true},
-    {"Dragunov.GUN", "GR_SVD", "SVDDragunov", "SVD", true},
-    {"m249.GUN", "GR_M249", "M60", "M249 SAW", true},
-    {"RPK74.GUN", "GR_RPK74", "PK", "RPK-74", true},
-    {"MG3.gun", "GR_MG3", "M60", "MG3", true},
-    {"at4.gun", "GR_AT4", "AT4Launcher", "AT4", false},
-    {"russianat4.gun", "GR_RPG29", "RPGLauncher", "RPG-29", false},
+    {"m16.GUN", "GR_M16", "M16", "M16A2", true, true},
+    {"m4.GUN", "GR_M4", "M4", "M4A1", true, true},
+    {"sa80.GUN", "GR_SA80", "M16", "SA80", true, false}, // SUSAT scope: keeps the stock sight
+    {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false, false},
+    {"ak47.gun", "GR_AK47", "AK47", "AK-47", true, true},
+    {"ak74.gun", "GR_AK74", "AK74", "AK-74", true, true},
+    {"AKS74U.GUN", "GR_AKS74U", "AK74SU", "AKS-74U", true, true},
+    {"ak74gl.gun", "GR_AK74GL", "AK74GrenadeLauncher", "AK-74 / GP-25", false, false},
+    {"mp5.GUN", "GR_MP5", "HK", "MP5A3", true, true},
+    {"mp5SD.GUN", "GR_MP5SD", "HK", "MP5SD", true, true},
+    {"m24.GUN", "GR_M24", "M21", "M24", true, false},
+    {"Dragunov.GUN", "GR_SVD", "SVDDragunov", "SVD", true, false},
+    {"m249.GUN", "GR_M249", "M60", "M249 SAW", true, true},
+    {"RPK74.GUN", "GR_RPK74", "PK", "RPK-74", true, true},
+    {"MG3.gun", "GR_MG3", "M60", "MG3", true, true},
+    {"m9.gun", "GR_M9", PistolBase, "M9", true, true},
+    {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, true},
+    {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, true},
+    {"at4.gun", "GR_AT4", "AT4Launcher", "AT4", false, false},
+    {"russianat4.gun", "GR_RPG29", "RPGLauncher", "RPG-29", false, false},
 };
 
 // Ghost Recon soldiers by kit, all on the rifleman's model for now.
@@ -1077,6 +1377,7 @@ const char* const WeaponBases[][2] = {
     {"RPGLauncher", "LAWLauncher"},
     {"CarlGustavLauncher", "LAWLauncher"},
     {"AT4Launcher", "CarlGustavLauncher"},
+    {PistolBase, "Riffle"}, // defined by the mod, not redeclared
 };
 
 fs::path FindInInstall(const fs::path& grDir, const char* folder, const std::string& name)
@@ -1159,8 +1460,111 @@ std::vector<std::string> ConfigClassBody(const std::vector<std::string>& lines, 
     return {};
 }
 
-// Converts every planned weapon into staging/w (models), staging (textures)
-// and staging/s (sounds), and returns its CfgWeapons classes.
+// Dispersion (rad) per unit of Ghost Recon's accuracy figures: the M16's best
+// (stationary prone, 5) gives Cold War Assault's M16 dispersion, 0.0002.
+constexpr float DispersionPerAccuracy = 0.00004f;
+
+// The class a weapon class derives from (WeaponBases), or "" for the top.
+std::string WeaponParent(const std::string& cls)
+{
+    for (const auto& b : WeaponBases)
+    {
+        if (cls == b[0])
+        {
+            return b[1] ? b[1] : "";
+        }
+    }
+    return "";
+}
+
+// A class body of the game's CfgWeapons, looked up along the class's bases
+// (the nearest class that defines `sub`; empty `sub` = the class itself).
+std::vector<std::string> InheritedBody(const std::vector<std::string>& config, std::string cls, const char* sub)
+{
+    for (; !cls.empty(); cls = WeaponParent(cls))
+    {
+        std::vector<std::string> path{"CfgWeapons", cls};
+        if (sub && *sub)
+        {
+            path.push_back(sub);
+        }
+        auto body = ConfigClassBody(config, path);
+        if (!body.empty())
+        {
+            return body;
+        }
+    }
+    return {};
+}
+
+// A value of the game's CfgWeapons class `cls` (or the nearest base that sets it).
+std::string InheritedValue(const std::vector<std::string>& config, std::string cls, const std::string& key)
+{
+    for (; !cls.empty(); cls = WeaponParent(cls))
+    {
+        for (const auto& line : ConfigClassBody(config, {"CfgWeapons", cls}))
+        {
+            if (line.rfind(key + "=", 0) == 0)
+            {
+                std::string v = line.substr(key.size() + 1);
+                if (!v.empty() && v.back() == ';')
+                {
+                    v.pop_back();
+                }
+                return v;
+            }
+        }
+    }
+    return "";
+}
+
+// One firing option of a .gun file's <Selective> list.
+struct FireOption
+{
+    float rateOfFire = 0; // rounds per minute
+    int rounds = 1;       // per trigger pull (3 = burst)
+    bool fullAuto = false;
+    std::string sound; // copied .wav, or ""
+};
+
+// Writes a mode or weapon body: the template's lines with Ghost Recon's
+// values replacing the ones it sets. `values` are written as key=value.
+void WriteBody(std::ostringstream& cfg, const std::vector<std::string>& body,
+               const std::vector<std::pair<std::string, std::string>>& values, const char* indent)
+{
+    std::set<std::string> written;
+    for (size_t i = 0; i < body.size(); i++)
+    {
+        const std::string& line = body[i];
+        std::string key = line.substr(0, line.find('='));
+        if (key.size() > 2 && key.compare(key.size() - 2, 2, "[]") == 0)
+        {
+            key.resize(key.size() - 2);
+        }
+        auto it = std::find_if(values.begin(), values.end(),
+                               [&](const auto& v) { return v.first == key || v.first == key + "[]"; });
+        if (it != values.end())
+        {
+            // skip the template's value (an array runs to its closing "};")
+            if (line.back() != ';')
+            {
+                while (i < body.size() && body[i] != "};")
+                {
+                    i++;
+                }
+            }
+            continue;
+        }
+        cfg << indent << line << "\n";
+    }
+    for (const auto& [key, value] : values)
+    {
+        cfg << indent << key << "=" << value << ";\n";
+    }
+}
+
+// Converts every planned weapon into staging/w (models and sight pictures),
+// staging (textures) and staging/s (sounds), and returns its CfgWeapons classes.
 std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const std::vector<std::string>& gameConfig)
 {
     fs::create_directories(staging / "w");
@@ -1169,8 +1573,22 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
     cfg << "class CfgWeapons\n{\n";
     for (const auto& b : WeaponBases)
     {
+        if (std::string(b[0]) == PistolBase)
+        {
+            continue;
+        }
         cfg << "\tclass " << b[0] << (b[1] ? std::string(": ") + b[1] : std::string()) << "\n\t{\n\t};\n";
     }
+    // Cold War Assault has no hand gun: a base for Ghost Recon's pistols on the
+    // engine's hand gun slot (weaponType 2) with hand gun magazines (32).
+    cfg << "\tclass " << PistolBase << ": Riffle\n\t{\n"
+        << "\t\tscopeWeapon=0;\n\t\tscopeMagazine=0;\n\t\tweaponType=2;\n\t\tmagazineType=32;\n"
+        << "\t\tammo=\"BulletSingleW\";\n\t\tcount=15;\n\t\tinitSpeed=350;\n\t\treloadTime=0.15;\n"
+        << "\t\tmagazineReloadTime=3;\n\t\tdispersion=0.002;\n\t\tautoFire=0;\n\t\tsoundContinuous=0;\n"
+        << "\t\toptics=1;\n\t\topticsZoomMin=0.5;\n\t\topticsZoomMax=0.5;\n\t\tmodelOptics=\"\";\n"
+        << "\t\trecoil=\"riffleSingle\";\n\t\taiRateOfFire=2;\n\t\taiRateOfFireDistance=50;\n"
+        << "\t\tuiPicture=\"\";\n\t};\n";
+
     int converted = 0;
     for (const auto& plan : WeaponPlans)
     {
@@ -1208,44 +1626,110 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
             .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
         ConvertTextures(model, qob, staging.string());
 
-        // Firing sounds: single shot, three-round burst.
-        std::map<std::string, std::string> sounds;
+        // Firing options: rate of fire, rounds per pull, full auto, sound.
+        std::vector<FireOption> fire;
         if (const GR::TextNode* selective = root.Child("Selective"))
         {
             for (const auto& option : selective->children)
             {
-                auto it = option.attributes.find("StartSound");
-                if (it == option.attributes.end())
+                FireOption f;
+                auto attr = [&](const char* name) -> std::string
                 {
-                    continue;
-                }
-                std::string wav = Lower(it->second);
-                fs::path src = FindInInstall(grDir, "Sound", wav);
-                if (src.empty())
+                    auto it = option.attributes.find(name);
+                    return it == option.attributes.end() ? "" : it->second;
+                };
+                f.rateOfFire = std::strtof(attr("RateOfFire").c_str(), nullptr);
+                f.rounds = std::max(1, std::atoi(attr("RoundsPerPull").c_str()));
+                f.fullAuto = attr("IsFullAuto") == "1";
+                std::string wav = Lower(attr("StartSound"));
+                fs::path src = wav.empty() ? fs::path() : FindInInstall(grDir, "Sound", wav);
+                if (!src.empty())
                 {
-                    continue;
+                    // written fresh (a copy would keep the install file's read-only attribute);
+                    // one left from an earlier build is the same file
+                    if (!fs::exists(staging / "s" / wav))
+                    {
+                        auto sound = ReadFile(src);
+                        std::ofstream(staging / "s" / wav, std::ios::binary)
+                            .write(reinterpret_cast<const char*>(sound.data()),
+                                   static_cast<std::streamsize>(sound.size()));
+                    }
+                    f.sound = "{\"\\gr\\s\\" + wav + "\",1,1}";
                 }
-                // a fresh file rather than a copy, which would keep the read-only install file's attributes
-                auto sound = ReadFile(src);
-                std::ofstream(staging / "s" / wav, std::ios::binary)
-                    .write(reinterpret_cast<const char*>(sound.data()), static_cast<std::streamsize>(sound.size()));
-                std::string kind = wav.size() > 7 ? wav.substr(wav.size() - 6, 2) : "";
-                sounds.emplace(kind, wav);
+                fire.push_back(f);
             }
         }
 
-        const std::string capacity = root.ChildText("MagazineCapacity");
-        const std::string velocity = root.ChildText("VelocityCoefficient0");
+        // Accuracy: Ghost Recon's figures by movement (stationary, shuffle,
+        // walk, run) and stance (stand, crouch, prone). The best one sets the
+        // dispersion; the engine scales it by the rest (WeaponType::_accuracy).
+        static const char* motions[] = {"Stationary", "Shuffle", "Walk", "Run"};
+        static const char* stances[] = {"Stand", "Crouch", "Prone"};
+        std::vector<float> accuracy;
+        float best = 0;
+        for (const char* m : motions)
+        {
+            for (const char* s : stances)
+            {
+                float a = std::strtof(root.ChildText((std::string(m) + s + "Accuracy").c_str(), "0").c_str(), nullptr);
+                accuracy.push_back(a);
+                if (a > 0 && (best <= 0 || a < best))
+                {
+                    best = a;
+                }
+            }
+        }
+        std::string dispersion;
+        if (best > 0)
+        {
+            std::ostringstream d;
+            d << best * DispersionPerAccuracy;
+            dispersion = d.str();
+        }
+
+        // Sight picture for aiming down sights (iron-sighted weapons).
+        std::string zoom = InheritedValue(gameConfig, plan.base, "opticsZoomMin");
+        if (std::string(plan.base) == PistolBase)
+        {
+            zoom = "0.5";
+        }
+        if (plan.sight)
+        {
+            GR::SightPictureOptions sight;
+            sight.tanHalfFov = zoom.empty() ? 0.35f : std::strtof(zoom.c_str(), nullptr);
+            if (std::string(plan.base) == PistolBase)
+            {
+                sight.clearance = 0.1f; // a pistol has nothing near the eye
+            }
+            auto rgba = GR::RenderSightPicture(model, LoadTextures(model, qob), sight);
+            auto img = Poseidon::Image::FromRGBA(sight.width, sight.height, rgba);
+            std::string paa = (staging / "w" / (file + "_sight.paa")).string();
+            if (!Poseidon::PAAEncoder::WritePAA(paa, img, Poseidon::PixelFormat::ARGB4444))
+            {
+                throw std::runtime_error("cannot write " + paa);
+            }
+            auto overlay = Poseidon::Asset::Formats::MLOD::WriteMlod(SightOverlayLods("gr\\w\\" + file + "_sight.paa"));
+            std::ofstream(staging / "w" / (file + "_sight.p3d"), std::ios::binary)
+                .write(reinterpret_cast<const char*>(overlay.data()), static_cast<std::streamsize>(overlay.size()));
+        }
+
+        const std::string name = std::string("\"") + plan.displayName + "\"";
         cfg << "\tclass " << plan.className << ": " << plan.base << "\n\t{\n"
             << "\t\tscopeWeapon=2;\n"
             << "\t\tmodel=\"\\gr\\w\\" << file << "\";\n"
-            << "\t\tdisplayName=\"" << plan.displayName << "\";\n";
+            << "\t\tdisplayName=" << name << ";\n";
+        if (plan.sight)
+        {
+            cfg << "\t\tmodelOptics=\"\\gr\\w\\" << file << "_sight\";\n";
+        }
         if (plan.ownMagazine)
         {
             cfg << "\t\tscopeMagazine=2;\n"
-                << "\t\tdisplayNameMagazine=\"" << plan.displayName << "\";\n"
-                << "\t\tshortNameMagazine=\"" << plan.displayName << "\";\n"
+                << "\t\tdisplayNameMagazine=" << name << ";\n"
+                << "\t\tshortNameMagazine=" << name << ";\n"
                 << "\t\tmagazines[]={\"" << plan.className << "\"};\n";
+            std::string capacity = root.ChildText("MagazineCapacity");
+            std::string velocity = root.ChildText("VelocityCoefficient0");
             if (!capacity.empty())
             {
                 cfg << "\t\tcount=" << capacity << ";\n";
@@ -1255,38 +1739,91 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
                 cfg << "\t\tinitSpeed=" << velocity << ";\n";
             }
         }
-        // A firing mode with Ghost Recon's sound: the base weapon's mode copied
-        // whole (the config format has no way to extend an inherited class).
-        auto mode = [&](const char* name, const char* kind)
+        if (best > 0)
         {
-            auto it = sounds.find(kind);
-            std::vector<std::string> body = ConfigClassBody(gameConfig, {"CfgWeapons", plan.base, name});
-            if (it == sounds.end() || body.empty())
+            cfg << "\t\tgrAccuracy[]={";
+            for (size_t i = 0; i < accuracy.size(); i++)
             {
-                return;
+                cfg << (i ? "," : "") << accuracy[i];
             }
-            cfg << "\t\tclass " << name << "\n\t\t{\n";
-            for (size_t i = 0; i < body.size(); i++)
+            cfg << "};\n";
+        }
+
+        // Firing modes from Ghost Recon's options, each on the base weapon's
+        // matching mode (or its first one) for ammunition, recoil and AI.
+        const bool baseHasModes = !InheritedBody(gameConfig, plan.base, "Single").empty();
+        auto modeValues = [&](const FireOption& f, const std::string& label, bool ownSound)
+        {
+            std::vector<std::pair<std::string, std::string>> v;
+            v.push_back({"displayName", "\"" + label + "\""});
+            if (f.rateOfFire > 0)
             {
-                if (body[i] == "sound[]=")
-                {
-                    // skip the base's sound array
-                    while (i < body.size() && body[i] != "};")
-                    {
-                        i++;
-                    }
-                    cfg << "\t\t\tsound[]={\"\\gr\\s\\" << it->second << "\",1,1};\n";
-                    continue;
-                }
-                cfg << "\t\t\t" << body[i] << "\n";
+                std::ostringstream r;
+                r << 60.0f / f.rateOfFire;
+                v.push_back({"reloadTime", r.str()});
             }
-            cfg << "\t\t};\n";
+            if (!dispersion.empty())
+            {
+                v.push_back({"dispersion", dispersion});
+            }
+            if (ownSound && !f.sound.empty())
+            {
+                v.push_back({"sound[]", f.sound});
+                v.push_back({"soundContinuous", f.fullAuto ? "1" : "0"});
+            }
+            return v;
         };
-        mode("Single", "ss");
-        mode("Burst", "ts");
-        if (sounds.count("ss"))
+        if (!plan.ownMagazine)
         {
-            cfg << "\t\tsound[]={\"\\gr\\s\\" << sounds["ss"] << "\",1,1};\n";
+            // launchers and grenade-launcher combos keep the base's firing
+        }
+        else if (baseHasModes && !fire.empty())
+        {
+            std::vector<std::string> names;
+            for (const auto& f : fire)
+            {
+                std::string mode = f.fullAuto ? "FullAuto" : f.rounds > 1 ? "Burst" : "Single";
+                std::string label = plan.displayName;
+                label += f.fullAuto ? " (auto)" : f.rounds > 1 ? " (burst)" : "";
+                std::vector<std::string> body = InheritedBody(gameConfig, plan.base, mode.c_str());
+                for (const char* fallback : {"Single", "Burst", "FullAuto"})
+                {
+                    if (body.empty())
+                    {
+                        body = InheritedBody(gameConfig, plan.base, fallback);
+                    }
+                }
+                std::string cls = mode;
+                for (int n = 2; std::find(names.begin(), names.end(), cls) != names.end(); n++)
+                {
+                    cls = mode + std::to_string(n);
+                }
+                names.push_back(cls);
+                auto values = modeValues(f, label, true);
+                values.push_back({"burst", f.fullAuto ? "1" : std::to_string(f.rounds)});
+                values.push_back({"autoFire", f.fullAuto ? "1" : "0"});
+                cfg << "\t\tclass " << cls << "\n\t\t{\n";
+                WriteBody(cfg, body, values, "\t\t\t");
+                cfg << "\t\t};\n";
+            }
+            cfg << "\t\tmodes[]={";
+            for (size_t i = 0; i < names.size(); i++)
+            {
+                cfg << (i ? "," : "") << "\"" << names[i] << "\"";
+            }
+            cfg << "};\n";
+        }
+        else
+        {
+            // single-mode weapons (machine guns, sniper rifles, pistols)
+            FireOption f = fire.empty() ? FireOption{} : fire.front();
+            for (const auto& [key, value] : modeValues(f, plan.displayName, true))
+            {
+                if (key != "displayName")
+                {
+                    cfg << "\t\t" << key << "=" << value << ";\n";
+                }
+            }
         }
         cfg << "\t};\n";
         converted++;
@@ -1319,10 +1856,13 @@ void WriteTestMission(const fs::path& folder)
     const std::string player = "\t\t\t\t\tplayer=\"PLAYER COMMANDER\";\n\t\t\t\t\tinit=\"removeAllWeapons this; "
                                "this addMagazine \"\"GR_M16\"\"; this addMagazine \"\"GR_M16\"\"; "
                                "this addWeapon \"\"GR_M16\"\"\";\n";
-    const char* crouched = "\t\t\t\t\tinit=\"this setUnitPos \"\"Middle\"\"; this switchMove \"\"Crouch\"\"\";\n";
-    const char* prone = "\t\t\t\t\tinit=\"this setUnitPos \"\"Down\"\"; this switchMove \"\"Lying\"\"\";\n";
+    // "stop" keeps a lone AI leader from wandering off, which would override the
+    // stance it is told to hold ("Middle" = crouched, an engine addition)
+    const char* standing = "\t\t\t\t\tinit=\"this stop true\";\n";
+    const char* crouched = "\t\t\t\t\tinit=\"this stop true; this setUnitPos \"\"Middle\"\"\";\n";
+    const char* prone = "\t\t\t\t\tinit=\"this stop true; this setUnitPos \"\"Down\"\"\";\n";
     const Unit units[] = {
-        {0, 0, 0, "SoldierWB", player.c_str(), false},   {-2.5, 5, 180, "GR_US_Rifleman", "", false},
+        {0, 0, 0, "SoldierWB", player.c_str(), false},   {-2.5, 5, 180, "GR_US_Rifleman", standing, false},
         {-0.8, 5, 180, "GR_US_Sniper", crouched, false}, {0.8, 5, 180, "GR_US_Gunner", prone, false},
         {2.5, 8, 90, "GR_US_Demolitions", "", true},
     };
@@ -1354,9 +1894,9 @@ void WriteTestMission(const fs::path& folder)
     m << "class OutroLoose\n{\n\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n};\n";
 }
 
-// Empties a folder tree. Windows sometimes refuses to remove files or folders
-// for a while after a game run (another process still holding them): files
-// are retried for a few seconds, folders that cannot go yet are left empty.
+// Empties a folder tree. A folder that is open somewhere (an Explorer window,
+// a shell whose working directory is inside it) cannot be removed, so files
+// are deleted and folders that cannot go are left behind, empty.
 void RemoveTree(const fs::path& path)
 {
     std::error_code ec;
@@ -1364,7 +1904,7 @@ void RemoveTree(const fs::path& path)
     {
         return;
     }
-    std::vector<fs::path> dirs, files;
+    std::vector<fs::path> dirs{path}, files;
     for (auto it = fs::recursive_directory_iterator(path, ec); !ec && it != fs::recursive_directory_iterator();
          it.increment(ec))
     {
@@ -1372,21 +1912,17 @@ void RemoveTree(const fs::path& path)
     }
     for (const auto& f : files)
     {
-        fs::permissions(f, fs::perms::owner_write, fs::perm_options::add, ec);
-        // a scanner can hold a just-written file for a few seconds
-        for (int attempt = 0; !fs::remove(f, ec) && ec; attempt++)
+        // Sound files are unchanged copies of the install's and are reused if they
+        // cannot be deleted (Windows can refuse a program deleting media files
+        // in protected folders); anything else must go.
+        if (!fs::remove(f, ec) && ec && Ext(f) != ".wav")
         {
-            if (attempt == 50)
-            {
-                throw fs::filesystem_error("remove", f, ec);
-            }
-            std::this_thread::sleep_for(std::chrono::milliseconds(200));
+            throw fs::filesystem_error("remove", f, ec);
         }
     }
-    dirs.insert(dirs.begin(), path);
     for (auto d = dirs.rbegin(); d != dirs.rend(); ++d)
     {
-        fs::remove(*d, ec); // may fail for now; it is empty either way
+        fs::remove(*d, ec); // may stay; it is empty either way
     }
 }
 
@@ -1471,6 +2007,7 @@ void SetupMod(CLI::App& gr)
                         lines.push_back(line);
                     }
                 }
+                AddHandGunMoves(lines);
                 std::map<std::string, StatePlan> plans;
                 {
                     bool inMoves = false, inStates = false;
@@ -1612,6 +2149,11 @@ void SetupMod(CLI::App& gr)
                     }
                     cfg << "};\n\t\trequiredVersion=1.0;\n\t};\n};\n";
                     cfg << weapons;
+                    // The soldier's hand gun proxy ("beretta"): Cold War Assault has no
+                    // proxy class for hand guns; the engine draws the pistol through it.
+                    cfg << "class CfgNonAIVehicles\n{\n\tclass ProxyHandGun\n\t{\n\t\tautocenter=0;\n\t\tscope=2;\n"
+                           "\t\treversed=0;\n\t\tmodel=\"\\gr\\w\\m9\";\n\t\tsimulation=\"ProxyHandGun\";\n\t};\n"
+                           "\tclass ProxyBeretta: ProxyHandGun\n\t{\n\t};\n};\n";
                     // Classes from the game config are redeclared with empty bodies and
                     // their bases, as stock addons do.
                     cfg << "class CfgManActions\n{\n};\nclass CfgMovesMC\n{\n};\n";
@@ -1629,7 +2171,8 @@ void SetupMod(CLI::App& gr)
                         {
                             cfg << ",\"" << kit.launcher << "\"";
                         }
-                        cfg << ",\"Throw\",\"Put\"};\n\t\tmagazines[]={";
+                        // every kit carries an M9 sidearm
+                        cfg << ",\"GR_M9\",\"Throw\",\"Put\"};\n\t\tmagazines[]={\"GR_M9\",\"GR_M9\",";
                         for (int m = 0; m < kit.magazines; m++)
                         {
                             cfg << "\"" << kit.weapon << "\",";
@@ -1810,6 +2353,7 @@ void GhostReconCommand::Setup(CLI::App& app)
     SetupAnim(*gr);
     SetupMod(*gr);
     SetupPose(*gr);
+    SetupSight(*gr);
 }
 
 } // namespace PoseidonTools

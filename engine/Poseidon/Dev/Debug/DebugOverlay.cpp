@@ -1745,6 +1745,8 @@ void DrawWeaponsTab()
         ImGui::Text("%s%s%s, winded %.0f%%", StanceName(man->GetHandlingStance()),
                     man->IsNearCover() ? ", resting on cover" : "", weapon->_bipod ? ", has bipod" : "",
                     man->GetWinded() * 100);
+        if (weapon->_hasAccuracy)
+            ImGui::Text("Ghost Recon accuracy: spread x%.1f (stance and speed)", man->GetDispersionFactor(weapon));
     }
     else
     {
@@ -1956,7 +1958,8 @@ void Init(SDL_Window* window, void* glContext)
     io.IniFilename = nullptr; // no imgui.ini side-effects
 
     // Weapon handling tuning saved from the Weapons tab applies from the start.
-    s_weaponTuningPath = (std::filesystem::path(GamePaths::Instance().UserContentDir()) / "weapon_tuning.cfg").make_preferred().string();
+    s_weaponTuningPath =
+        (std::filesystem::path(GamePaths::Instance().UserContentDir()) / "weapon_tuning.cfg").make_preferred().string();
     LoadWeaponTuning(false);
     ImGui::StyleColorsDark();
 

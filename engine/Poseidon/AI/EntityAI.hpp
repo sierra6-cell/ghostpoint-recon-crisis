@@ -885,6 +885,8 @@ class EntityAI: public Entity
 
 	//! ask vehicle about recoil factor
 	virtual float GetRecoilFactor() const;
+	// Multiplier on a hand-held weapon's shot spread for how the shooter holds it.
+	virtual float GetDispersionFactor(const WeaponType *weapon) const;
 
 	void OnAddImpulse(Vector3Par force, Vector3Par torque) override;
 

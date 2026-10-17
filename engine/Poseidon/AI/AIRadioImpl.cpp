@@ -1296,7 +1296,7 @@ template <>
 const EnumName* Foundation::GetEnumNames(UnitPosition dummy)
 {
     static const EnumName UnitPosNames[] = {EnumName(UPUp, "Up"), EnumName(UPDown, "Down"), EnumName(UPAuto, "Auto"),
-                                            EnumName()};
+                                            EnumName(UPMiddle, "Middle"), EnumName()};
     return UnitPosNames;
 }
 
@@ -1336,6 +1336,10 @@ const char* RadioMessageUnitPos::PrepareSentence(SentenceParams& params)
             sentence = "SentUnitPosDown";
             break;
         case UPUp:
+            sentence = "SentUnitPosUp";
+            break;
+        case UPMiddle:
+            // no crouch sentence in the stock radio; "stay up" is the nearest
             sentence = "SentUnitPosUp";
             break;
         case UPAuto:
@@ -2512,61 +2516,61 @@ const char* RadioMessageCommand::PrepareSentence(SentenceParams& params)
             Fail("Unknown command.");
             return nullptr;
         CmdPosition:
-        {
-            Vector3 dir = _command._destination - first->Position();
-            int azimut = toInt(0.1 * atan2(dir.X(), dir.Z()) * (180 / H_PI));
-            if (azimut < 0)
             {
-                azimut += 36;
+                Vector3 dir = _command._destination - first->Position();
+                int azimut = toInt(0.1 * atan2(dir.X(), dir.Z()) * (180 / H_PI));
+                if (azimut < 0)
+                {
+                    azimut += 36;
+                }
+                int dist = toInt(0.1 * dir.SizeXZ());
+                params.Add("%02d", azimut);
+                params.Add(dist);
             }
-            int dist = toInt(0.1 * dir.SizeXZ());
-            params.Add("%02d", azimut);
-            params.Add(dist);
-        }
-        break;
+            break;
         CmdPositionFar:
-        {
-            char buffer[8];
-            PositionToAA11(_command._destination, buffer);
-            params.Add(RString(buffer));
-        }
-        break;
-        CmdSupplyTarget:
-        {
-            params.AddWord(tgt->type->GetNameSound(), tgt->type->GetDisplayName());
-            params.AddAzimut(tgt->position);
-            ::ShowGroupDir(_to);
-        }
-        break;
-        CmdTarget:
-        {
-            tgt = _command._targetE;
-            if (!tgt)
             {
-                tgt = _from->FindTarget(_command._target);
+                char buffer[8];
+                PositionToAA11(_command._destination, buffer);
+                params.Add(RString(buffer));
             }
-
-            // check if we should use center
-            if (tgt)
+            break;
+        CmdSupplyTarget:
             {
                 params.AddWord(tgt->type->GetNameSound(), tgt->type->GetDisplayName());
+                params.AddAzimut(tgt->position);
+                ::ShowGroupDir(_to);
             }
-            else
+            break;
+        CmdTarget:
             {
-                // FIX tgt not found - use center database
-                AICenter* center = _from->GetCenter();
-                AITargetInfo* aiTgt = center->FindTargetInfo(_command._target);
-                if (aiTgt)
+                tgt = _command._targetE;
+                if (!tgt)
                 {
-                    params.AddWord(aiTgt->_type->GetNameSound(), aiTgt->_type->GetDisplayName());
+                    tgt = _from->FindTarget(_command._target);
+                }
+
+                // check if we should use center
+                if (tgt)
+                {
+                    params.AddWord(tgt->type->GetNameSound(), tgt->type->GetDisplayName());
                 }
                 else
                 {
-                    params.AddWord("unknown", LocalizeString(IDS_WORD_UNKNOWN));
+                    // FIX tgt not found - use center database
+                    AICenter* center = _from->GetCenter();
+                    AITargetInfo* aiTgt = center->FindTargetInfo(_command._target);
+                    if (aiTgt)
+                    {
+                        params.AddWord(aiTgt->_type->GetNameSound(), aiTgt->_type->GetDisplayName());
+                    }
+                    else
+                    {
+                        params.AddWord("unknown", LocalizeString(IDS_WORD_UNKNOWN));
+                    }
                 }
             }
-        }
-        break;
+            break;
     }
     params.Add(_from->Leader());
 

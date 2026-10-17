@@ -84,6 +84,7 @@ PoseidonTools gr model   <in.qob|chr> <out.p3d> --textures <folder>   model + it
 PoseidonTools gr soldier <in.chr> <out.p3d> --textures <folder>       complete game soldier
 PoseidonTools gr anim    <in.bmf> <out.rtm> --skeleton <character.chr> [--in-place] [--upper <equipment.bmf>]
 PoseidonTools gr pose    <in.chr> <in.bmf> <out.p3d> --time 0.5       debug: CPU-posed mesh
+PoseidonTools gr sight   <in.qob> <out.png|paa> [--fov 0.35] [--clearance 0.45]  sight picture
 PoseidonTools gr mod     <Ghost Recon folder> <CWA data> <mod folder> the playable mod
 ```
 
@@ -99,12 +100,22 @@ Code: readers in `engine/Poseidon/Asset/Formats/GhostRecon/`, the MLOD writer in
 
 ## Weapons
 
-`gr mod` converts 17 Ghost Recon weapons and gives each a `CfgWeapons` class
+`gr mod` converts 20 Ghost Recon weapons and gives each a `CfgWeapons` class
 derived from the closest Cold War Assault weapon. The class keeps that
-weapon's ammunition, firing modes, optics and AI behaviour, and takes Ghost
-Recon's model, magazine size (`<MagazineCapacity>`), muzzle velocity
-(`<VelocityCoefficient0>`) and firing sounds (single shot and three-round
-burst, copied from `Mods/*/Sound`).
+weapon's ammunition, recoil and AI behaviour, and takes from Ghost Recon:
+
+- the model, magazine size (`<MagazineCapacity>`) and muzzle velocity
+  (`<VelocityCoefficient0>`);
+- the firing modes (`<Selective>`): single shot, burst and full auto, at
+  Ghost Recon's rate of fire (`reloadTime` = 60 / `RateOfFire`), each with its
+  own sound (copied from `Mods/*/Sound`) and its own HUD name ("M16A2",
+  "M16A2 (burst)");
+- the accuracy tables (`Stationary/Shuffle/Walk/Run` × `Stand/Crouch/Prone`
+  `Accuracy`): written as `grAccuracy[]`; the best figure sets the dispersion
+  (0.00004 rad per point, so the M16 prone matches the stock M16) and the
+  engine scales each shot's spread by the figure for the shooter's stance and
+  speed (`WeaponHandling::AccuracyFactor`, interpolated between 0, 1.2, 2.5
+  and 4.5 m/s). The Weapons tab of the dev panel shows the current multiplier.
 
 | Class | Ghost Recon | Based on |
 | --- | --- | --- |
@@ -114,12 +125,32 @@ burst, copied from `Mods/*/Sound`).
 | `GR_MP5`, `GR_MP5SD` | MP5A3, MP5SD | `HK` |
 | `GR_M24`, `GR_SVD` | M24, SVD | `M21`, `SVDDragunov` |
 | `GR_M249`, `GR_MG3`, `GR_RPK74` | M249, MG3, RPK-74 | `M60`, `M60`, `PK` |
+| `GR_M9`, `GR_M9SD`, `GR_M1911` | M9, M9 SD, M1911 | `GR_PistolBase` |
 | `GR_AT4`, `GR_RPG29` | AT4, RPG-29 | `AT4Launcher`, `RPGLauncher` |
 
-Rifles and machine guns are their own magazines (Cold War Assault style:
-`magazines[]={"GR_M16"}`); grenade launchers and rocket launchers keep the
-stock ammunition. Pistols are left out: Cold War Assault has no hand gun to
-base them on.
+Rifles, machine guns and pistols are their own magazines (Cold War Assault
+style: `magazines[]={"GR_M16"}`); grenade launchers and rocket launchers keep
+the stock ammunition and firing.
+
+**Pistols.** Cold War Assault has no hand gun, though the engine supports one.
+The mod adds `GR_PistolBase` (hand gun slot, hand gun magazines), the
+`ProxyHandGun`/`ProxyBeretta` proxy classes that draw the pistol in the right
+hand, and the moves: Cold War Assault ships only empty `HandGunStand`,
+`HandGunCrouch` and `HandGunLying` stubs, so `gr mod` adds an action map per
+stance and the idle, walk, run and turn states (each derived from its rifle
+counterpart, with Ghost Recon pistol animations and `showHandGun=1`), their
+interpolation groups and transitions to and from the rifle stances
+(`AddHandGunMoves`). Every kit carries an M9.
+
+**Sights.** The engine draws a weapon's optics (`modelOptics`) as a flat
+picture over the zoomed view. Ghost Recon has no iron-sight views (it draws a
+2D reticle), so `gr mod` renders one per iron-sighted weapon from its own
+model, seen from the aiming eye along the bore (`RenderSightPicture`, a small
+software rasteriser; preview with `gr sight`). Geometry within 45 cm of the
+eye (10 cm for pistols) is left out; when it would have blocked the view (the
+solid rear sight of a carry handle or drum) a blurred peep-sight ring is drawn
+instead. Pictures are made for 16:9 screens. Scoped rifles (M24, SVD, SA80)
+and launchers keep the stock scope and sight views.
 
 **Model.** A QOB weapon has its grip at the origin, the barrel along +Y and
 its top along +Z. The converter lays it out the way the engine's weapon
@@ -127,12 +158,13 @@ proxies expect a weapon: barrel along the file's -X, top +Y, grip at the
 origin (file = (-y, z, x) of Ghost Recon). The memory LOD gets the points the
 engine reads by name: `usti hlavne`/`konec hlavne` (muzzle and bore line,
 from `MuzzleFlashPoint`), `nabojnicestart`/`nabojniceend` (case ejection,
-from `BrassEjectionPoint`) and `pilot` (the eye, on the sight line behind the
-receiver, estimated from the geometry). The same weapon model works on the
+from `BrassEjectionPoint`) and `pilot` (the eye: level with the front sight,
+15 cm behind the grip, 50 cm for pistols). The same weapon model works on the
 Ghost Recon soldier and on stock soldiers.
 
 **Kits.** `GR_US_Rifleman` (M16), `GR_US_Gunner` (M249), `GR_US_Sniper` (M24)
-and `GR_US_Demolitions` (MP5 and AT4), all on the rifleman model for now.
+and `GR_US_Demolitions` (MP5 and AT4), each with an M9, all on the rifleman
+model for now.
 
 **Slung weapons.** The rifle bone (`zbran`) follows the right hand except in
 launcher, pistol and binocular states; the launcher bone (`roura`) follows
@@ -225,19 +257,17 @@ throwing a grenade, in all three stances, from Ghost Recon's own animations.
 
 - Vehicle crew, ladder, salute and other special states have no Ghost Recon
   equivalent yet; they play an upright rifle pose.
-- **Aiming down sights** with a Ghost Recon weapon still shows the base
-  weapon's Cold War Assault sight view, and the HUD shows the base weapon's
-  mode names (e.g. "M16"). Ghost Recon has no iron-sight views of its own,
-  only 2D reticles (`<ReticuleTextureName>`); they belong with the planned
-  per-weapon sight textures.
-- Full-auto modes keep the stock sound; Ghost Recon's looping full-auto
-  sounds (`*_sf.wav` with an end sound) are not wired up.
-- Weight (`<Weight>`), rate of fire and Ghost Recon's accuracy tables are read
-  but not used yet; handling classes still come from the base weapon.
-- **Test mission stances.** The crouched and prone test soldiers stand: their
-  `setUnitPos` / `switchMove` inits have no effect, for stock soldiers too, so
-  this is not the Ghost Recon moves. An earlier screenshot showed one prone,
-  possibly lying dead. To be looked into separately.
+- **Sight pictures** are only as sharp as Ghost Recon's small textures, and
+  the eye height is estimated from the model (level with the front sight).
+  Aiming is unaffected: shots go along the gun, whatever the picture shows.
+- Full-auto modes play Ghost Recon's start sound as a loop; the end sound
+  (`EndSound`) is not used.
+- Ghost Recon's `<Weight>` is not used yet; handling classes still come from
+  the base weapon. Pistols use the 5.56 mm ammunition of the stock rifles.
+- **AI stances.** A soldier left to himself moves about, and that overrides an
+  ordered stance; the test mission uses `stop` to hold them. `setUnitPos
+  "Middle"` (crouched) is an engine addition for Ghost Recon's stance orders.
+  Lying down takes a few seconds (the AI's stance delay).
 - Ghost Recon's fastest walk cycle runs at about 2.5 m/s; sprint plays it 1.6×
   faster (about 4 m/s). Speeds may want tuning.
 - Wounds, the face texture swap and hidden selections are not set up yet.
@@ -255,7 +285,7 @@ throwing a grenade, in all three stances, from Ghost Recon's own animations.
    AT launchers fired standing (needs states for raising a launcher while
    standing, built on the gesture layer).
 2. Weapon part animation (magazines, MG feed tray, Carl Gustav venturi);
-   pistols; kits from `.kit` files; more soldier types (each `.atr` actor),
+   kits from `.kit` files; more soldier types (each `.atr` actor),
    enemies.
 3. Batch conversion of the whole install.
 4. Maps and vegetation study (`.map`, `.sht`).

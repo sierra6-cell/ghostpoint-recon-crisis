@@ -960,9 +960,19 @@ float Soldier::GetRecoilFactor() const
     const WeaponType* weapon = GetCurrentWeaponType();
     if (weapon)
     {
-        factor *= WeaponHandling::RecoilFactor(weapon->HandlingParams(), weapon->_bipod, GetHandlingStance(), _nearCover);
+        factor *=
+            WeaponHandling::RecoilFactor(weapon->HandlingParams(), weapon->_bipod, GetHandlingStance(), _nearCover);
     }
     return factor;
+}
+
+float Soldier::GetDispersionFactor(const WeaponType* weapon) const
+{
+    if (!weapon || !weapon->_hasAccuracy)
+    {
+        return 1;
+    }
+    return WeaponHandling::AccuracyFactor(weapon->_accuracy, GetHandlingStance(), _speed.SizeXZ());
 }
 
 void Soldier::OnRecoilAbort()
@@ -1903,6 +1913,10 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
     else if (_unitPos == UPDown)
     {
         maxPos = ManPosLying;
+    }
+    else if (_unitPos == UPMiddle)
+    {
+        minPos = maxPos = ManPosCrouch;
     }
 
     // check if we would like to use binocular

@@ -607,3 +607,38 @@ float RecoilFactor(HandlingClass handling, bool bipod, Stance stance, bool cover
     return RecoilFactor(Get(handling), bipod, stance, cover);
 }
 } // namespace Poseidon::WeaponHandling
+
+namespace Poseidon::WeaponHandling
+{
+float AccuracyFactor(const float table[AccuracyMotions][3], Stance stance, float speed)
+{
+    float best = 0;
+    for (int m = 0; m < AccuracyMotions; m++)
+    {
+        for (int s = 0; s < 3; s++)
+        {
+            if (table[m][s] > 0 && (best <= 0 || table[m][s] < best))
+            {
+                best = table[m][s];
+            }
+        }
+    }
+    if (best <= 0)
+    {
+        return 1;
+    }
+    const int s = StanceIndex(stance);
+    speed = std::max(speed, 0.0f);
+    float figure = table[AccuracyMotions - 1][s];
+    for (int m = 0; m + 1 < AccuracyMotions; m++)
+    {
+        if (speed <= AccuracySpeeds[m + 1])
+        {
+            float t = (speed - AccuracySpeeds[m]) / (AccuracySpeeds[m + 1] - AccuracySpeeds[m]);
+            figure = table[m][s] + (table[m + 1][s] - table[m][s]) * t;
+            break;
+        }
+    }
+    return figure > 0 ? figure / best : 1;
+}
+} // namespace Poseidon::WeaponHandling

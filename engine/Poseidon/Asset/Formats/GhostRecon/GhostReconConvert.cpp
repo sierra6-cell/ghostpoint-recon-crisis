@@ -632,11 +632,8 @@ MLOD::WriterLod ToMemoryLod(const Model& model, const ConvertOptions& options)
     return lod;
 }
 
-std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions options)
+WeaponPoints EstimateWeaponPoints(const Model& weapon, float scale)
 {
-    options.weaponFrame = true;
-    const float scale = options.scale;
-
     // In Ghost Recon space: grip at the origin, barrel along +Y, up +Z.
     auto point = [&](const char* name, Vec3& out)
     {
@@ -674,21 +671,33 @@ std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions op
     {
         eject = {hi.x, muzzle.y * 0.25f, muzzle.z};
     }
-    // Sight line: the highest point near the bore's vertical plane between the
-    // grip and the muzzle (front sight, carry handle or scope), with the eye
-    // behind the receiver.
+    // Sight line: level with the tip of the front sight, the highest point near
+    // the bore's vertical plane on the front part of the weapon, with the eye
+    // behind the receiver where the cheek rests.
     float sightTop = muzzle.z;
     for (const auto& obj : weapon.objects)
     {
         for (const auto& p : obj.positions)
         {
-            if (std::fabs(p.x - muzzle.x) < 0.012f / scale && p.y > -0.05f / scale && p.y < muzzle.y)
+            if (std::fabs(p.x - muzzle.x) < 0.012f / scale && p.y > muzzle.y * 0.55f && p.y < muzzle.y)
             {
                 sightTop = std::max(sightTop, p.z);
             }
         }
     }
-    const Vec3 eye{muzzle.x, -0.2f / scale, sightTop};
+    // a pistol is held at arm's length; a long gun against the cheek
+    const bool pistol = muzzle.y * scale < 0.3f;
+    const Vec3 eye{muzzle.x, (pistol ? -0.5f : -0.15f) / scale, sightTop};
+    return {muzzle, eject, eye};
+}
+
+std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions options)
+{
+    options.weaponFrame = true;
+    const float scale = options.scale;
+
+    const WeaponPoints points = EstimateWeaponPoints(weapon, scale);
+    const Vec3 muzzle = points.muzzle, eject = points.eject, eye = points.eye;
 
     std::vector<MLOD::WriterLod> lods;
     lods.push_back(ToVisualLod(weapon, options));
