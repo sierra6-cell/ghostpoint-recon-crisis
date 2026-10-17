@@ -236,8 +236,21 @@ void SetupInfo(CLI::App& gr)
                 else if (ext == ".bmf")
                 {
                     auto anim = GR::ReadBmf(data);
-                    std::cout << "Duration " << anim.duration << " s, " << anim.frameCount << " frames, "
-                              << anim.tracks.size() << " bones" << std::endl;
+                    std::cout << "Length " << anim.Seconds() << " s at " << GR::AnimationFps << " fps, "
+                              << anim.frameCount << " frames, " << anim.tracks.size() << " bones" << std::endl;
+                    uint32_t lastTick = 0;
+                    for (const auto& t : anim.tracks)
+                    {
+                        for (const auto& k : t.rotations)
+                        {
+                            lastTick = std::max(lastTick, k.tick);
+                        }
+                        for (const auto& k : t.positions)
+                        {
+                            lastTick = std::max(lastTick, k.tick);
+                        }
+                    }
+                    std::cout << "Last key at tick " << lastTick << std::endl;
                     for (const auto& t : anim.tracks)
                     {
                         std::cout << "  " << t.bone << ": " << t.positions.size() << " position keys, "
@@ -600,7 +613,7 @@ enum class Hands
 // Ghost Recon animation (Data/Motion, without .bmf) per stance and motion.
 const char* LegsAnimation(Stance stance, Motion motion)
 {
-    static const char* upright[] = {"001_tum_base",     "086_tum_w1",      "087_tum_w2",    "088_tum_w3",
+    static const char* upright[] = {"001_tum_base",     "087_tum_w2",      "088_tum_w3",    "088_tum_w3",
                                     "083_tum_wb1",      "009_tum_ssl_1",   "012_tum_ssr_1", "1075_tum_pivot_l",
                                     "1076_tum_pivot_r", "744_tud_torso_f1"};
     static const char* crouch[] = {"300_tcm_base",     "321_tcm_wk1",     "325_tcm_wk2",   "325_tcm_wk2",
@@ -665,6 +678,7 @@ struct StatePlan
     std::string hands;    // BMF for the upper body, or empty
     bool travel = false;  // locomotion: root travel becomes the RTM step
     bool holdEnd = false; // keep only the final pose (dead states)
+    float rate = 1;       // playback speed-up (sprint is the run cycle played faster)
 };
 
 // Picks the Ghost Recon animation for a Cold War Assault move state from its name.
@@ -783,6 +797,7 @@ StatePlan PlanState(const std::string& state)
         const char* upper = HandsAnimation(stance, hands);
         plan.hands = upper ? upper : "";
         plan.travel = motion != Motion::Idle && motion != Motion::TurnLeft && motion != Motion::TurnRight;
+        plan.rate = motion == Motion::Sprint ? 1.6f : 1.0f;
         plan.rtm = std::string(stanceName[static_cast<int>(stance)]) + "_" + handsName[static_cast<int>(hands)] + "_" +
                    motionName[static_cast<int>(motion)];
     }
@@ -815,8 +830,10 @@ std::string Trim(const std::string& s)
 
 // Copies CfgMovesMC to CfgMovesGR, pointing the infantry states at Ghost Recon
 // animations and the blend lists at Ghost Recon bones.
+// `blendExtra` goes at the end of BlendAnims, `classExtra` at the end of the class.
 std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::map<std::string, StatePlan>& plans,
-                            const std::map<std::string, float>& durations, const std::string& animPrefix)
+                            const std::map<std::string, float>& durations, const std::string& animPrefix,
+                            const std::string& blendExtra, const std::string& classExtra)
 {
     size_t begin = lines.size();
     for (size_t i = 0; i < lines.size(); i++)
@@ -879,6 +896,14 @@ std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::ma
                     }
                 }
                 state.clear();
+            }
+            if (depth == 2 && inBlend)
+            {
+                out << blendExtra;
+            }
+            if (depth == 1)
+            {
+                out << classExtra;
             }
             depth--;
             if (depth == 1)
@@ -1183,9 +1208,48 @@ void SetupMod(CLI::App& gr)
                     auto data = GR::WriteRtm(rtm);
                     std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
                         .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-                    durations[plan.rtm] = legs.duration > 0 ? legs.duration : 1;
+                    durations[plan.rtm] = legs.Seconds() / plan.rate;
                 }
                 std::cout << "Moves: " << plans.size() << " states, " << durations.size() << " animations" << std::endl;
+
+                // Upper-body gestures: played over whatever the legs are doing, so a
+                // soldier can reload or throw while walking or running.
+                struct Gesture
+                {
+                    const char* action;
+                    const char* bmf[3]; // upright, crouched, prone
+                };
+                static const Gesture gestureList[] = {
+                    {"ReloadMagazine", {"166_tue_rfl_mag", "405_tce_rfl_mag", "535_tpe_rfl_mag"}},
+                    {"ThrowGrenade", {"150_tue_gre_thr_ovr", "436_tce_gre_thro", "566_tpe_gre_thr"}},
+                };
+                std::ostringstream gestures;
+                gestures << "\tclass Gestures\n\t{\n";
+                for (const auto& g : gestureList)
+                {
+                    static const char* keys[] = {"file", "fileCrouch", "fileProne"};
+                    gestures << "\t\tclass " << g.action << "\n\t\t{\n";
+                    for (int s = 0; s < 3; s++)
+                    {
+                        std::string rtmName = std::string("g_") + Lower(g.action) + "_" + "ucp"[s] + ".rtm";
+                        auto rtm = GR::ToRtm(skeleton, load(g.bmf[s]), GR::CharacterScale, false);
+                        auto data = GR::WriteRtm(rtm);
+                        std::ofstream(staging / "a" / rtmName, std::ios::binary)
+                            .write(reinterpret_cast<const char*>(data.data()),
+                                   static_cast<std::streamsize>(data.size()));
+                        gestures << "\t\t\t" << keys[s] << "=\"\\gr\\a\\" << rtmName << "\";\n";
+                    }
+                    float duration = load(g.bmf[0]).Seconds();
+                    gestures << "\t\t\tspeed=" << -(duration > 0 ? duration : 1) << ";\n"
+                             << "\t\t\tmask=\"upperBody\";\n\t\t\tattach=\"SpineLow\";\n"
+                             << "\t\t\tblendIn=0.15;\n\t\t\tblendOut=0.25;\n\t\t};\n";
+                }
+                gestures << "\t};\n";
+                const std::string upperBody =
+                    "\t\tupperBody[]=\n\t\t{\n\t\t\t\"SpineMid\",1,\"SpineTop\",1,\"Neck2\",1,\"krk\",1,\"hlava\",1,\n"
+                    "\t\t\t\"RBicep\",1,\"RForearm\",1,\"pruka\",1,\"LBicep\",1,\"LForearm\",1,\"lruka\",1,\n"
+                    "\t\t\t\"zbran\",1,\"roura\",1\n\t\t};\n";
+                std::cout << "Gestures: " << (sizeof(gestureList) / sizeof(gestureList[0])) << std::endl;
 
                 // Config.
                 {
@@ -1196,7 +1260,7 @@ void SetupMod(CLI::App& gr)
                     // Classes from the game config are redeclared with empty bodies and
                     // their bases, as stock addons do.
                     cfg << "class CfgManActions\n{\n};\nclass CfgMovesMC\n{\n};\n";
-                    cfg << MakeMovesConfig(lines, plans, durations, "\\gr\\a\\");
+                    cfg << MakeMovesConfig(lines, plans, durations, "\\gr\\a\\", upperBody, gestures.str());
                     cfg << "class CfgVehicles\n{\n\tclass All\n\t{\n\t};\n\tclass AllVehicles: All\n\t{\n\t};\n"
                            "\tclass Land: AllVehicles\n\t{\n\t};\n\tclass Man: Land\n\t{\n\t};\n"
                            "\tclass Soldier: Man\n\t{\n\t};\n\tclass SoldierWB: Soldier\n\t{\n\t};\n"
@@ -1259,7 +1323,7 @@ void SetupAnim(CLI::App& gr)
                     throw std::runtime_error("cannot write " + output);
                 }
                 std::cout << input << " -> " << output << " (" << rtm.phases.size() << " phases, " << rtm.bones.size()
-                          << " bones, step " << rtm.stepZ << " m)" << std::endl;
+                          << " bones, step x " << rtm.stepX << " z " << rtm.stepZ << " m)" << std::endl;
             }
             catch (const std::exception& e)
             {
@@ -1324,6 +1388,32 @@ void SetupPose(CLI::App& gr)
                 std::ofstream f(output, std::ios::binary);
                 f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
                 std::cout << "posed at t=" << phase->time << " -> " << output << std::endl;
+                // where the weapon points in the right hand's frame: towards the left hand
+                auto world = GR::AnimatedPose(model, GR::ReadBmf(ReadFile(anim)), 0);
+                int rh = -1, lh = -1;
+                for (size_t b = 0; b < model.bones.size(); b++)
+                {
+                    rh = model.bones[b].name == "RHand" ? int(b) : rh;
+                    lh = model.bones[b].name == "LHand" ? int(b) : lh;
+                }
+                if (rh >= 0 && lh >= 0)
+                {
+                    GR::Vec3 d{world[lh].m[9] - world[rh].m[9], world[lh].m[10] - world[rh].m[10],
+                               world[lh].m[11] - world[rh].m[11]};
+                    GR::Vec3 fwd = GR::ToBoneLocal(world[rh], d);
+                    GR::Vec3 up = GR::ToBoneLocal(world[rh], {0, 0, 1});
+                    std::cout << "right hand -> left hand, in right hand axes: (" << fwd.x << ", " << fwd.y << ", "
+                              << fwd.z << "); world up in right hand axes: (" << up.x << ", " << up.y << ", " << up.z
+                              << ")" << std::endl;
+                    int rt = -1;
+                    for (size_t b = 0; b < model.bones.size(); b++)
+                    {
+                        rt = model.bones[b].name == "RToe" ? int(b) : rt;
+                    }
+                    std::cout << "world: hands (" << d.x << ", " << d.y << ") toes from root ("
+                              << world[rt].m[9] - world[0].m[9] << ", " << world[rt].m[10] - world[0].m[10] << ")"
+                              << std::endl;
+                }
             }
             catch (const std::exception& e)
             {

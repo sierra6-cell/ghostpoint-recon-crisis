@@ -95,9 +95,10 @@ Skeleton::Skeleton(RStringB name)
 
 int Skeleton::FindBone(RStringB name) const
 {
+    // Bone names come lowercased from RTM files; config lists may use any case.
     for (int i = 0; i < _matrixNames.Size(); i++)
     {
-        if (name == _matrixNames[i])
+        if (!strcmpi(name, _matrixNames[i]))
         {
             return i;
         }

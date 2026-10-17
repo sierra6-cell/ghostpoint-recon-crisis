@@ -683,7 +683,8 @@ Man::Man(VehicleType* name, bool fullCreate)
 
       _whenKilled(0), _whenScreamed(TIME_MAX),
 
-      _tired(0), _winded(0), _breathPhase(0), _nearCover(false), _nextCoverCheck(Glob.time), _canMoveFast(true),
+      _tired(0), _winded(0), _breathPhase(0), _nearCover(false), _nextCoverCheck(Glob.time), _gestureAction(-1),
+      _gestureStance(0), _gestureTime(0), _canMoveFast(true),
 
       _showPrimaryWeapon(true), _showSecondaryWeapon(true), _showHead(true), _manScale(1),
 
@@ -744,6 +745,25 @@ void Man::BlendMatrix(Matrix4& mat, const Matrix4& trans, float factor) const
 void Man::AnimateMatrix(Matrix4& mat, const AnimationRTWeight& wgt) const
 {
     const ManType* type = Type();
+    if (ActiveGesture())
+    {
+        // with a gesture layered on, go through the combined bone matrices
+        MATRIX_4_ARRAY(matrix, 128);
+        PrepareMoveMatrices(matrix);
+        if (matrix.Size() > 0)
+        {
+            Matrix4 res = MZero;
+            for (int i = 0; i < wgt.Size(); i++)
+            {
+                const int bone = wgt[i].GetSel();
+                const float w = wgt[i].GetWeight();
+                res += (bone < matrix.Size() ? matrix[bone] * mat : mat) * w;
+            }
+            res.Orthogonalize();
+            mat = res;
+            return;
+        }
+    }
     Matrix4 res = MZero;
     if (_primaryFactor > 0.01f)
     {
@@ -843,7 +863,27 @@ Vector3 Man::AnimatePoint(int level, int index) const
     const ManType* type = Type();
     Vector3 res = VZero;
     const WeightInfo& rtw = type->GetWeights();
-    if (_primaryFactor > 0.01f)
+    bool layered = false;
+    if (ActiveGesture() && index >= 0)
+    {
+        // with a gesture layered on, go through the combined bone matrices
+        MATRIX_4_ARRAY(matrix, 128);
+        PrepareMoveMatrices(matrix);
+        Shape* shape = _shape->LevelOpaque(level);
+        const AnimationRTWeight& wg = rtw[level][index];
+        if (matrix.Size() > 0 && wg.Size() > 0)
+        {
+            shape->SaveOriginalPos();
+            const Vector3 pos = shape->OrigPos(index);
+            for (int i = 0; i < wg.Size(); i++)
+            {
+                const int bone = wg[i].GetSel();
+                res += (bone < matrix.Size() ? matrix[bone] * pos : pos) * wg[i].GetWeight();
+            }
+            layered = true;
+        }
+    }
+    if (!layered && _primaryFactor > 0.01f)
     {
         AnimationRT* anim = type->GetAnimation(_primaryMove.id);
         if (anim)
@@ -851,7 +891,7 @@ Vector3 Man::AnimatePoint(int level, int index) const
             res = anim->Point(rtw, _shape, level, _primaryTime, index) * _primaryFactor;
         }
     }
-    if (_primaryFactor < 0.99f)
+    if (!layered && _primaryFactor < 0.99f)
     {
         AnimationRT* anim = type->GetAnimation(_secondaryMove.id);
         if (anim)

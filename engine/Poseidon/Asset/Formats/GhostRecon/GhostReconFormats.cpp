@@ -533,6 +533,23 @@ Animation ReadBmf(const std::vector<uint8_t>& data)
     return anim;
 }
 
+float Animation::Seconds() const
+{
+    uint32_t last = 0;
+    for (const auto& t : tracks)
+    {
+        for (const auto& k : t.positions)
+        {
+            last = std::max(last, k.tick);
+        }
+        for (const auto& k : t.rotations)
+        {
+            last = std::max(last, k.tick);
+        }
+    }
+    return last > 0 ? last / AnimationFps : 1 / AnimationFps;
+}
+
 const TextNode* TextNode::Child(const char* name) const
 {
     for (const auto& c : children)

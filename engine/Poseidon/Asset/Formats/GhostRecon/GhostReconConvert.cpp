@@ -152,6 +152,36 @@ Quat SampleRotation(const std::vector<BoneTrack::RotationKey>& keys, uint32_t ti
 }
 } // namespace
 
+std::vector<Affine> AnimatedPose(const Model& model, const Animation& anim, uint32_t tick)
+{
+    std::vector<Affine> world(model.bones.size());
+    for (size_t i = 0; i < model.bones.size(); i++)
+    {
+        const Bone& b = model.bones[i];
+        Vec3 p = b.position;
+        Quat q = b.rotation;
+        for (const auto& t : anim.tracks)
+        {
+            if (t.bone == b.name)
+            {
+                p = SamplePosition(t.positions, tick, p);
+                q = SampleRotation(t.rotations, tick, q);
+            }
+        }
+        Affine local = FromPose(p, q);
+        world[i] = b.parent >= 0 ? Multiply(world[b.parent], local) : local;
+    }
+    return world;
+}
+
+Vec3 ToBoneLocal(const Affine& bone, const Vec3& worldDirection)
+{
+    Affine inv = InverseRigid(bone);
+    return {At(inv, 0, 0) * worldDirection.x + At(inv, 0, 1) * worldDirection.y + At(inv, 0, 2) * worldDirection.z,
+            At(inv, 1, 0) * worldDirection.x + At(inv, 1, 1) * worldDirection.y + At(inv, 1, 2) * worldDirection.z,
+            At(inv, 2, 0) * worldDirection.x + At(inv, 2, 1) * worldDirection.y + At(inv, 2, 2) * worldDirection.z};
+}
+
 std::vector<Affine> BindPose(const Model& model)
 {
     std::vector<Affine> world(model.bones.size());
@@ -298,11 +328,24 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     // engine takes the step back out of the animation (AnimationRT::IntroduceStep)
     // and moves the soldier by it instead. It does so after mirroring the bones
     // into world space (reversed: x and z negated), so the step is given mirrored.
+    // Ghost Recon animates characters facing +X, while the meshes face -Y in
+    // their bind pose: an animated root is turned a quarter round about the
+    // vertical to match the mesh.
+    const bool turnRoot = root >= 0 && main.tracks[root] && !main.tracks[root]->rotations.empty();
+    Affine quarterTurn; // +X -> -Y, +Y -> +X
+    At(quarterTurn, 0, 0) = 0, At(quarterTurn, 1, 0) = -1;
+    At(quarterTurn, 0, 1) = 1, At(quarterTurn, 1, 1) = 0;
+
     if (inPlace && root >= 0 && main.tracks[root])
     {
         Vec3 a = SamplePosition(main.tracks[root]->positions, first, skeleton.bones[root].position);
         Vec3 b = SamplePosition(main.tracks[root]->positions, last, skeleton.bones[root].position);
-        Vec3 travel = ToEngine({b.x - a.x, b.y - a.y, 0}, scale);
+        Vec3 d{b.x - a.x, b.y - a.y, 0};
+        if (turnRoot)
+        {
+            d = {d.y, -d.x, 0};
+        }
+        Vec3 travel = ToEngine(d, scale);
         rtm.stepX = -travel.x;
         rtm.stepZ = -travel.z;
     }
@@ -326,6 +369,10 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
                 q = SampleRotation(track->rotations, at, q);
             }
             Affine local = FromPose(p, q);
+            if (static_cast<int>(b) == root && turnRoot)
+            {
+                local = Multiply(quarterTurn, local);
+            }
             world[b] = bone.parent >= 0 ? Multiply(world[bone.parent], local) : local;
         }
         RtmPhase phase;
@@ -736,11 +783,16 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     const Vec3 handPos = at(Position(hand));
     const Vec3 handForward = ToEngine(Column(hand, 1), 1);
     const Vec3 handUp = ToEngine(Column(hand, 2), 1);
+    // Cold War Assault weapon models lie along their X axis, so the proxy frame
+    // puts model X on the barrel: proxy direction (model Z) = forward x up.
+    const Vec3 proxyDirection{handForward.y * handUp.z - handForward.z * handUp.y,
+                              handForward.z * handUp.x - handForward.x * handUp.z,
+                              handForward.x * handUp.y - handForward.y * handUp.x};
     auto addWeaponProxies = [&](LodBuilder& lod)
     {
-        AddProxy(lod, "proxy:ak_47_v58_proxy.01", WeaponBone, handPos, handForward, handUp);
-        AddProxy(lod, "proxy:rpg7_proxy.01", LauncherBone, handPos, handForward, handUp);
-        AddProxy(lod, "proxy:beretta.01", "pruka", handPos, handForward, handUp);
+        AddProxy(lod, "proxy:ak_47_v58_proxy.01", WeaponBone, handPos, proxyDirection, handUp);
+        AddProxy(lod, "proxy:rpg7_proxy.01", LauncherBone, handPos, proxyDirection, handUp);
+        AddProxy(lod, "proxy:beretta.01", "pruka", handPos, proxyDirection, handUp);
     };
 
     std::vector<MLOD::WriterLod> lods;

@@ -47,6 +47,13 @@ struct Affine
 // in Ghost Recon space.
 std::vector<Affine> BindPose(const Model& model);
 
+// World-space (model) transform of every bone at one frame of an animation,
+// in Ghost Recon space.
+std::vector<Affine> AnimatedPose(const Model& model, const Animation& anim, uint32_t tick);
+
+// A world-space direction expressed in a bone's own axes.
+Vec3 ToBoneLocal(const Affine& bone, const Vec3& worldDirection);
+
 // One RTM phase: normalised time (0..1) and per-bone skin matrices in engine
 // space (bind-pose engine vertex -> animated engine vertex), in `bones` order.
 struct RtmPhase

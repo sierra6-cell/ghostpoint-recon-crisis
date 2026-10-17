@@ -242,12 +242,13 @@ TEST_CASE("A rotated parent carries its child's vertices with it", "[ghostrecon]
     RtmAnimation rtm = ToRtm(m, anim, CharacterScale, false);
     // A vertex at the child joint: GR (0, 0, 10) cm = engine (0, 0.1, 0) m.
     Vec3 joint = Apply(rtm.phases[0].matrices[1], {0, 0.1f, 0});
-    // Rotated to GR (0, 10, 0) cm or (0, -10, 0) depending on sign: engine z = +-0.1, y = 0.
+    // The joint swings down to horizontal (the root is also turned a quarter round, so only check it lies flat).
     CHECK(joint.y == Approx(0).margin(1e-5));
-    CHECK(std::fabs(joint.z) == Approx(0.1f));
+    CHECK(std::sqrt(joint.x * joint.x + joint.z * joint.z) == Approx(0.1f));
     // Both bones agree on the joint, so the skin does not tear there.
     Vec3 viaRoot = Apply(rtm.phases[0].matrices[0], {0, 0.1f, 0});
-    CHECK(viaRoot.z == Approx(joint.z));
+    CHECK(viaRoot.x == Approx(joint.x).margin(1e-5));
+    CHECK(viaRoot.z == Approx(joint.z).margin(1e-5));
 }
 
 TEST_CASE("Walk cycles report their travel as the RTM step", "[ghostrecon][rtm]")
@@ -424,4 +425,34 @@ TEST_CASE("A converted soldier has everything the game needs", "[ghostrecon][sol
     auto model =
         MLODLoader::loadFromBuffer(reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), "s");
     CHECK(model.lodLevels.size() == lods.size());
+}
+
+TEST_CASE("Animation length comes from the key frames, not the file's time field", "[ghostrecon][bmf]")
+{
+    GhostRecon::Animation anim;
+    anim.duration = 2; // every Ghost Recon BMF says 2
+    anim.frameCount = 151;
+    BoneTrack track;
+    track.bone = "Root";
+    track.rotations = {{0, {0, 0, 0, 1}}, {150, {0, 0, 0, 1}}};
+    anim.tracks.push_back(track);
+    CHECK(anim.Seconds() == Approx(150 / AnimationFps));
+}
+
+TEST_CASE("Animated characters walk the way their mesh faces", "[ghostrecon][rtm]")
+{
+    // Ghost Recon animates characters facing +X; a keyed root walking +X must
+    // come out walking the mesh's forward (engine +Z in the file).
+    Model m = TwoBoneSkeleton();
+    GhostRecon::Animation anim;
+    BoneTrack track;
+    track.bone = "Root";
+    track.positions = {{0, {0, 0, 0}}, {30, {100, 0, 0}}};
+    track.rotations = {{0, {0, 0, 0, 1}}, {30, {0, 0, 0, 1}}};
+    anim.tracks.push_back(track);
+    RtmAnimation rtm = ToRtm(m, anim, CharacterScale, true);
+    REQUIRE(rtm.phases.size() == 2);
+    CHECK(rtm.phases[1].matrices[0].m[11] == Approx(1.0f)); // root travels +Z
+    CHECK(rtm.phases[1].matrices[0].m[9] == Approx(0).margin(1e-5));
+    CHECK(rtm.stepZ == Approx(-1.0f));
 }

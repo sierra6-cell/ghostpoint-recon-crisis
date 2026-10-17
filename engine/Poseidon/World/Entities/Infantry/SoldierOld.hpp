@@ -327,11 +327,29 @@ struct MovesTypeName
 	MotionType *motionType;
 };
 
+// Upper-body animation layered over whatever the legs are doing (config class
+// Gestures, one entry per ManAction name). The masked bones follow the gesture,
+// re-based on the attach bone so the upper body stays on the moving hips.
+struct GestureInfo
+{
+	Ref<AnimationRT> anim[3]; // upright, crouched, prone (WeaponHandling::Stance order)
+	float speed = 1;          // cycles per second
+	float blendIn = 0.15f;    // seconds
+	float blendOut = 0.2f;    // seconds
+	Ref<BlendAnimType> mask;  // bones the gesture drives, with weights
+	int attach = -1;          // bone the gesture is re-based on
+
+	bool IsValid() const {return anim[0] != nullptr && mask != nullptr && attach >= 0;}
+	// Layer weight at normalised time t: fades in and out.
+	float Weight(float t) const;
+};
+
 class MovesType: public RefCountWithLinks
 {
 	MovesTypeName _name;
 
 	AutoArray<MoveInfo> _moves;
+	AutoArray<GestureInfo> _gestures; // indexed by ManAction
 	Ref<WeightInfo> _weights;
 
 	public:
@@ -346,6 +364,8 @@ class MovesType: public RefCountWithLinks
 	AnimationRT *GetAnimation( MoveId move ) const;
 	ActionMap *GetActionMap( MoveId move ) const;
 	const MoveInfo *GetMoveInfo( MoveId move ) const;
+	// Upper-body gesture for an action, or nullptr when the action plays a full-body move.
+	const GestureInfo *GetGesture( ManAction action ) const;
 
 	const ActionVehMap &GetActionVehMap() const {return _name.motionType->GetActionVehMap();}
 
@@ -555,6 +575,12 @@ class Man: public Person
 	float _breathPhase; // 0..1 through the current breath
 	bool _nearCover; // weapon can rest on an obstacle just in front
 	Foundation::Time _nextCoverCheck;
+
+	// Upper-body gesture in progress (_gestureAction < 0: none).
+	int _gestureAction;
+	int _gestureStance;
+	float _gestureTime; // 0..1
+	Ref<ActionContextBase> _gestureContext;
 
 	RStringB _soundStepOverride;
 	Foundation::Time _freeFallUntil;
@@ -859,6 +885,13 @@ class Man: public Person
 	void MoveWeapons( float deltaT, bool forceRecalcMatrix );
 	// Breathing rhythm, winded state and cover probe that drive weapon sway.
 	void SimulateBreathing(float deltaT);
+	// Upper-body gesture (GestureInfo) playing over the current move.
+	bool PlayGesture(ManAction action, ActionContextBase *context);
+	void SimulateGesture(float deltaT);
+	const GestureInfo *ActiveGesture() const;
+	// Bone matrices of the current move (primary/secondary blend) with the
+	// gesture layered on; aiming, head and legs adjustments come on top.
+	void PrepareMoveMatrices(Matrix4Array &matrix) const;
 	bool CheckNearCover() const;
 	void OnPositionChanged() override;
 

@@ -414,6 +414,11 @@ void Man::SwitchMove(RStringB move, ActionContextBase* context)
 
 bool Man::PlayAction(ManAction action, ActionContextBase* context)
 {
+    // Actions with an upper-body gesture play over whatever the legs are doing.
+    if (PlayGesture(action, context))
+    {
+        return true;
+    }
     MoveId id = GetMove((ManAction)action);
     if (id == MoveIdNone)
     {
@@ -560,6 +565,10 @@ void Man::StartActionProcessing(const UIAction& action, AIUnit* unit)
 
 bool Man::IsActionInProgress(MoveFinishF action) const
 {
+    if (_gestureAction >= 0 && _gestureContext && _gestureContext->function == action)
+    {
+        return true;
+    }
     if (_primaryMove.context && _primaryMove.context->function == action)
     {
         return true;
@@ -692,6 +701,8 @@ void Man::ResetMovement(float speed, int action)
     _objectContact = false;
     _tired = 0;
     _winded = 0;
+    _gestureAction = -1;
+    _gestureContext = nullptr;
     _secondaryMove = _primaryMove;
     _primaryTime = _secondaryTime = 0;
     _primaryFactor = 1;

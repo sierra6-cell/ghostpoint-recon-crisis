@@ -98,10 +98,15 @@ Code: readers in `engine/Poseidon/Asset/Formats/GhostRecon/`, the MLOD writer in
 ## Conversion rules
 
 - **Axes and units.** Ghost Recon is 3ds Max space: right-handed, Z up,
-  characters face −Y. The engine is left-handed, Y up, and soldiers face +Z in
-  their model files. Engine (x, y, z) = Ghost Recon (−x, z, −y): Y and Z
+  character meshes face −Y. The engine is left-handed, Y up, and soldiers face
+  +Z in their model files. Engine (x, y, z) = Ghost Recon (−x, z, −y): Y and Z
   swapped (which reverses triangle winding) and a half turn. Characters are
   scaled from centimetres to metres.
+- **Animation heading.** Ghost Recon animates characters facing +X, a quarter
+  turn from their meshes; the converter turns every animated root to the
+  mesh's facing, so soldiers walk, aim and hold weapons the way they face.
+- **Animation timing.** BMF keys are timed in frames at 30 fps (the file's
+  time field says 2 seconds for every animation and is not the length).
 - **Origin.** Converted models carry `autocenter = 0`: animations and weapon
   grips are relative to Ghost Recon's origin (pelvis for characters, right-hand
   grip for weapons). The engine would otherwise move the origin to the
@@ -116,6 +121,45 @@ Code: readers in `engine/Poseidon/Asset/Formats/GhostRecon/`, the MLOD writer in
   the game takes it back out and moves the soldier by it.
 - **Layering.** `--upper` takes the spine (from the middle up), neck, head and
   arms from an equipment animation and the rest from a movement animation.
+- **Weapons in hand.** Weapon proxies sit on the right hand's frame (the fore
+  grip lies along the hand's +Y, up along +Z, measured from Ghost Recon's aim
+  poses). Cold War Assault weapon models lie along their X axis, so the proxy
+  puts model X on the barrel.
+
+## Layered (gesture) animation
+
+The engine plays an upper-body **gesture** over whatever move the legs are in.
+A moves class lists them by action name:
+
+```
+class Gestures
+{
+    class ReloadMagazine
+    {
+        file="\gr\a\g_reloadmagazine_u.rtm";   // upright
+        fileCrouch="\gr\a\g_reloadmagazine_c.rtm";
+        fileProne="\gr\a\g_reloadmagazine_p.rtm";
+        speed=-5;           // seconds (negative) or cycles per second
+        mask="upperBody";   // a BlendAnims list: the bones the gesture drives, with weights
+        attach="SpineLow";  // bone the gesture's upper body is re-based on
+        blendIn=0.15;       // seconds
+        blendOut=0.25;
+    };
+};
+```
+
+When an action with a gesture is played (reloading, throwing a grenade), the
+soldier keeps his current move (standing, walking, running, crouched or prone)
+and the gesture runs on the masked bones. Each masked bone becomes
+`legs(attach) · gesture(attach)⁻¹ · gesture(bone)`: the gesture's upper body,
+carried by the legs' hips. The action's end effect (the magazine going in, the
+grenade leaving the hand) happens when the gesture finishes, and weapon use is
+blocked meanwhile, as with the full-body reload. Code: `GestureInfo`,
+`Man::PlayGesture`, `Man::SimulateGesture`, `Man::PrepareMoveMatrices` in
+`World/Entities/Infantry/`. Stock moves have no gestures and behave as before.
+
+`gr mod` gives the Ghost Recon soldier gestures for reloading a magazine and
+throwing a grenade, in all three stances, from Ghost Recon's own animations.
 
 ## Decisions that shape later features
 
@@ -125,10 +169,9 @@ Code: readers in `engine/Poseidon/Asset/Formats/GhostRecon/`, the MLOD writer in
 2. **Ghost Recon animates the upper and lower body separately.** Animation
    names encode it: `t`/`e` = team/enemy, then `u`/`c`/`p` = upright, crouched,
    prone, then `m` = movement (legs), `e` = equipment/upper body, `a` = action,
-   `d` = death, `h` = hit, `w` = wounded. For now the converter bakes fixed
-   pairs into whole-body moves. **Layered animation in the engine** (legs and
-   upper body playing independently) is what unlocks reloading and switching
-   weapons on the move and AT launchers fired standing.
+   `d` = death, `h` = hit, `w` = wounded. Steady poses (aiming while moving)
+   are baked into whole-body moves by the converter; one-off actions (reload,
+   throw) are gestures layered at run time.
 3. **Weapon data comes from `.gun` files**: real weights (kg), magazine sizes,
    rates of fire, muzzle velocity curves, ranges. The weight-driven handling
    classes can read `<Weight>` directly instead of guessing from the config.
@@ -137,8 +180,10 @@ Code: readers in `engine/Poseidon/Asset/Formats/GhostRecon/`, the MLOD writer in
 
 - Vehicle crew, ladder, salute and other special states have no Ghost Recon
   equivalent yet; they play an upright rifle pose.
-- The weapons in their hands are still Cold War Assault's (on the Ghost Recon
-  hand frame). Ghost Recon weapons need their own proxy classes and configs.
+- The weapons in their hands are still Cold War Assault's. Ghost Recon weapons
+  need their own proxy classes and configs.
+- Ghost Recon's fastest walk cycle runs at about 2.5 m/s; sprint plays it 1.6×
+  faster (about 4 m/s). Speeds may want tuning.
 - Wounds, the face texture swap and hidden selections are not set up yet.
 - **Viewer animation.** `PoseidonGame --viewer --model … --anim …` shows torn
   wrists on converted characters, and stock soldier animations look equally
@@ -150,8 +195,9 @@ Code: readers in `engine/Poseidon/Asset/Formats/GhostRecon/`, the MLOD writer in
 
 ## Next steps
 
-1. Engine: layered upper/lower body animation, then reload and weapon switching
-   on the move, and AT launchers fired standing.
+1. More gestures: weapon switching on the move, MG reload forcing a kneel,
+   AT launchers fired standing (needs states for raising a launcher while
+   standing, built on the gesture layer).
 2. Ghost Recon weapons (models, proxies, `.gun` data) and kits; more soldier
    types (each `.atr` actor), enemies.
 3. Batch conversion of the whole install.

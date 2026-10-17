@@ -158,11 +158,17 @@ struct BoneTrack
     std::vector<RotationKey> rotations;
 };
 
+// Keys are timed in frames (ticks are frame numbers) at this rate.
+constexpr float AnimationFps = 30;
+
 struct Animation
 {
-    float duration = 0; // seconds
+    float duration = 0; // the file's time field: 2 in every Ghost Recon BMF, not the length
     uint32_t frameCount = 0;
     std::vector<BoneTrack> tracks;
+
+    // Length in seconds, from the last key frame.
+    float Seconds() const;
 };
 
 Animation ReadBmf(const std::vector<uint8_t>& data);

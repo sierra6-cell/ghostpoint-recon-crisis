@@ -943,6 +943,7 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
     }
 
     SimulateBreathing(deltaT);
+    SimulateGesture(deltaT);
     MoveWeapons(deltaT, change);
 
     base::Simulate(deltaT, prec);

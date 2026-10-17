@@ -1,6 +1,7 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
+#include <algorithm>
 #include <Poseidon/UI/Settings/AspectRatio.hpp>
 #include <Poseidon/Foundation/Algorithms/Qsort.hpp>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
@@ -435,7 +436,7 @@ void Man::DrawNVOptics()
         {
             int phase = toIntFloor(5.0f * GRandGen.RandomValue());
             muzzle->_animFire.SetPhase(oShape, 0, phase);
-            // 4:3 vignette — preserve 4:3 + pillarbox while bars are on, else stretch.
+            // 4:3 vignette â€” preserve 4:3 + pillarbox while bars are on, else stretch.
             const bool preserve4x3 = AspectRatio::ArePillarboxBarsEnabled();
             Draw2D(oShape, 0, PackedWhite, /*preserveAspect4x3*/ preserve4x3);
             Object::DrawWidescreenPillarbox();
@@ -551,7 +552,7 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         muzzle->_animFire.Hide(oShape, 0);
                     }
                     _mGunFireFrames--;
-                    // binoculars are a 4:3 vignette (scopes keep full width) — stretch when bars off.
+                    // binoculars are a 4:3 vignette (scopes keep full width) â€” stretch when bars off.
                     const bool isBinocular = BinocularSelected();
                     const bool preserve4x3 = isBinocular && AspectRatio::ArePillarboxBarsEnabled();
                     Draw2D(oShape, 0, GetOpticsColor(this), /*preserveAspect4x3*/ preserve4x3);
@@ -924,23 +925,7 @@ void Man::Animate(int level)
         return;
     }
     MATRIX_4_ARRAY(matrix, 128);
-
-    if (_primaryFactor > 0.01f)
-    {
-        AnimationRT* anim = type->GetAnimation(_primaryMove.id);
-        if (anim)
-        {
-            anim->PrepareMatrices(matrix, _primaryTime, _primaryFactor);
-        }
-    }
-    if (_primaryFactor < 0.99f)
-    {
-        AnimationRT* anim = type->GetAnimation(_secondaryMove.id);
-        if (anim)
-        {
-            anim->PrepareMatrices(matrix, _secondaryTime, 1 - _primaryFactor);
-        }
-    }
+    PrepareMoveMatrices(matrix);
 
     if (matrix.Size() > 0)
     {
@@ -1067,6 +1052,204 @@ MovesType::MovesType(const MovesTypeName& name)
             _name.motionType->GetSkeleton()->Prepare(shape, GetWeights());
             anim->SetLooped((*entry) >> "looped");
         }
+    }
+
+    // Upper-body gestures, keyed by action name:
+    //   class Gestures { class ReloadMagazine { file=...; fileCrouch=...; fileProne=...;
+    //     speed=-2.5; mask="upperBody"; attach="SpineLow"; blendIn=0.15; blendOut=0.2; }; };
+    _gestures.Realloc(ManActN);
+    _gestures.Resize(ManActN);
+    const ParamEntry* gestures = moves.FindEntry("Gestures");
+    if (gestures)
+    {
+        for (int a = 0; a < ManActN; a++)
+        {
+            const ParamEntry* entry = gestures->FindEntry(Foundation::FindEnumName(ManAction(a)));
+            if (!entry)
+            {
+                continue;
+            }
+            GestureInfo& g = _gestures[a];
+            static const char* files[] = {"file", "fileCrouch", "fileProne"};
+            for (int s = 0; s < 3; s++)
+            {
+                const ParamEntry* file = entry->FindEntry(files[s]);
+                if (!file)
+                {
+                    continue;
+                }
+                AnimationRTName name;
+                name.name = GetAnimationName(RStringB(*file));
+                name.skeleton = _name.motionType->GetSkeleton();
+                g.anim[s] = AnimationRTBank.New(name);
+                if (g.anim[s])
+                {
+                    g.anim[s]->SetLooped(false);
+                }
+            }
+            if (!g.anim[0])
+            {
+                continue;
+            }
+            _name.motionType->GetSkeleton()->Prepare(shape, GetWeights());
+            float speed = (*entry) >> "speed";
+            g.speed = speed < 0 ? -1 / speed : speed;
+            if (entry->FindEntry("blendIn"))
+            {
+                g.blendIn = (*entry) >> "blendIn";
+            }
+            if (entry->FindEntry("blendOut"))
+            {
+                g.blendOut = (*entry) >> "blendOut";
+            }
+            RStringB maskName = (*entry) >> "mask";
+            g.mask = _name.motionType->NewBlendAnimType(moves >> "BlendAnims" >> maskName);
+            RStringB attachName = (*entry) >> "attach";
+            g.attach = _name.motionType->GetSkeleton()->FindBone(attachName);
+            if (!g.IsValid())
+            {
+                RptF("%s: gesture %s is missing its mask or attach bone", (const char*)moves.GetName(),
+                     (const char*)entry->GetName());
+            }
+        }
+    }
+}
+
+float GestureInfo::Weight(float t) const
+{
+    const float duration = speed > 0 ? 1 / speed : 1;
+    float in = blendIn > 0 ? t * duration / blendIn : 1;
+    float out = blendOut > 0 ? (1 - t) * duration / blendOut : 1;
+    return std::clamp(std::min(in, out), 0.0f, 1.0f);
+}
+
+const GestureInfo* MovesType::GetGesture(ManAction action) const
+{
+    if (action < 0 || action >= _gestures.Size() || !_gestures[action].IsValid())
+    {
+        return nullptr;
+    }
+    return &_gestures[action];
+}
+
+const GestureInfo* Man::ActiveGesture() const
+{
+    if (_gestureAction < 0)
+    {
+        return nullptr;
+    }
+    return Type()->_moveType->GetGesture(ManAction(_gestureAction));
+}
+
+bool Man::PlayGesture(ManAction action, ActionContextBase* context)
+{
+    if (_gestureAction >= 0 || _isDead)
+    {
+        return false;
+    }
+    const GestureInfo* gesture = Type()->_moveType->GetGesture(action);
+    if (!gesture)
+    {
+        return false;
+    }
+    int stance = static_cast<int>(GetHandlingStance());
+    if (!gesture->anim[stance])
+    {
+        stance = 0;
+    }
+    _gestureAction = action;
+    _gestureStance = stance;
+    _gestureTime = 0;
+    _gestureContext = context;
+    LOG_DEBUG(Physics, "{}: gesture {} (stance {}) over {}", (const char*)GetDebugName(),
+              (const char*)Foundation::FindEnumName(action), stance, (const char*)Type()->GetMoveName(_primaryMove.id));
+    return true;
+}
+
+void Man::SimulateGesture(float deltaT)
+{
+    const GestureInfo* gesture = ActiveGesture();
+    if (!gesture)
+    {
+        _gestureAction = -1;
+        _gestureContext = nullptr;
+        return;
+    }
+    if (_isDead)
+    {
+        _gestureAction = -1;
+        _gestureContext = nullptr;
+        return;
+    }
+    _gestureTime += deltaT * gesture->speed;
+    if (_gestureTime >= 1)
+    {
+        // finished: do what the action does at its end (reload, throw...)
+        LOG_DEBUG(Physics, "{}: gesture {} done", (const char*)GetDebugName(),
+                  (const char*)Foundation::FindEnumName(ManAction(_gestureAction)));
+        Ref<ActionContextBase> context = _gestureContext;
+        _gestureAction = -1;
+        _gestureContext = nullptr;
+        if (context)
+        {
+            ProcessMoveFunction(context);
+        }
+    }
+}
+
+void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
+{
+    const ManType* type = Type();
+    if (_primaryFactor > 0.01f)
+    {
+        AnimationRT* anim = type->GetAnimation(_primaryMove.id);
+        if (anim)
+        {
+            anim->PrepareMatrices(matrix, _primaryTime, _primaryFactor);
+        }
+    }
+    if (_primaryFactor < 0.99f)
+    {
+        AnimationRT* anim = type->GetAnimation(_secondaryMove.id);
+        if (anim)
+        {
+            anim->PrepareMatrices(matrix, _secondaryTime, 1 - _primaryFactor);
+        }
+    }
+
+    const GestureInfo* gesture = ActiveGesture();
+    if (!gesture || matrix.Size() == 0)
+    {
+        return;
+    }
+    const float weight = gesture->Weight(_gestureTime);
+    AnimationRT* anim = gesture->anim[_gestureStance];
+    if (weight <= 0.001f || !anim)
+    {
+        return;
+    }
+    MATRIX_4_ARRAY(layer, 128);
+    anim->PrepareMatrices(layer, std::min(_gestureTime, 0.999f), 1);
+    const int attach = gesture->attach;
+    if (attach >= matrix.Size() || attach >= layer.Size())
+    {
+        return;
+    }
+    // The gesture's upper body, moved onto the legs' hips: bone = legs(attach) *
+    // gesture(attach)^-1 * gesture(bone).
+    const Matrix4 rebase = matrix[attach] * layer[attach].InverseGeneral();
+    const BlendAnimSelections& mask = *gesture->mask;
+    for (int i = 0; i < mask.Size(); i++)
+    {
+        const BlendAnimInfo& info = mask[i];
+        const int bone = info.matrixIndex;
+        if (bone < 0 || bone >= matrix.Size() || bone >= layer.Size())
+        {
+            continue;
+        }
+        const float f = info.factor * weight;
+        const Matrix4 layered = rebase * layer[bone];
+        matrix[bone] = f >= 0.999f ? layered : matrix[bone] * (1 - f) + layered * f;
     }
 }
 
@@ -1327,7 +1510,7 @@ void ManType::Load(const ParamEntry& par)
     _minGunTurnAI = (float)(par >> "minGunTurnAI") * (H_PI / 180);
     _maxGunTurnAI = (float)(par >> "maxGunTurnAI") * (H_PI / 180);
 
-    // trieder fixed to ±30°/±60° — not config-driven
+    // trieder fixed to Â±30Â°/Â±60Â° â€” not config-driven
     _minTriedrElev = -30 * (H_PI / 180);
     _maxTriedrElev = +60 * (H_PI / 180);
     _minTriedrTurn = -30 * (H_PI / 180);
