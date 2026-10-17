@@ -3,6 +3,9 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
 
 namespace Poseidon::WeaponHandling
 {
@@ -11,25 +14,57 @@ namespace
 constexpr float Pi = 3.14159265f;
 constexpr float DegToRad = Pi / 180.0f;
 
-// Tuning table, one row per HandlingClass.
-struct ClassTuning
-{
-    float floatZoneDeg;
-    float accel;        // rad/s^2
-    float maxSpeed;     // rad/s
-    float sway;         // random sway multiplier
-    float breathRested; // breathing sway, in units of BreathAmplitude, when rested
-    float breathWinded; // the same after a full sprint
-};
+// Length of the stock breathing loop (People\breath), used when it isn't playing.
+constexpr float DefaultBreathLength = 1.16f;
 
-constexpr ClassTuning Tuning[] = {
-    /* Light         */ {0.0f, 0.0f, 0.0f, 0.7f, 0.0f, 2.4f},
-    /* Rifle         */ {3.0f, 4.0f, 3.3f, 1.0f, 1.0f, 4.0f},
-    /* RifleAttached */ {5.0f, 2.5f, 2.8f, 1.2f, 1.4f, 5.0f},
-    /* LightLauncher */ {6.0f, 2.1f, 2.6f, 1.35f, 1.7f, 5.6f},
-    /* MachineGun    */ {8.0f, 1.5f, 2.0f, 1.8f, 2.6f, 7.5f},
-    /* Launcher      */ {9.0f, 1.1f, 1.6f, 2.2f, 3.2f, 9.0f},
+// Pistol-calibre muzzle velocity: primary weapons below this are SMGs.
+constexpr float SmgMaxInitSpeed = 500;
+
+// The gun closes in on the aim no faster than it can brake at half its
+// acceleration (sqrt(accel * error)), leaving room for frame steps. Within
+// SettleRange of the aim it eases in linearly instead, which needs at most
+// full acceleration to follow.
+constexpr float SettleRange = 0.01f;
+constexpr float MaxFollowStep = 1.0f / 60;
+
+// Recoil left when a bipod rests on the ground or on cover.
+constexpr float BipodRecoil = 1.0f / 6;
+
+// Random jitter at rest. Pistols and SMGs have none; walking still adds some.
+constexpr float RestingJitterAmount = 0.005f;
+
+// Infantry machine guns shoot about 5 MOA groups, typical for a GPMG on its
+// bipod; their configs' 0.0007 dispersion shoots about 2.5 MOA, like a rifle.
+constexpr float MachineGunGroupMoa = 5;
+
+// clang-format off
+constexpr Tuning BuiltIn = {
+    {
+        //                   zone accel speed sway  jitter               rested winded  recoil s/k/p       bipod        spread group
+        /* Light         */ {0.0f, 0.0f, 0.0f, 0.7f,  0.0f,                0.0f, 2.4f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, 0.0f},
+        /* Rifle         */ {3.0f, 4.0f, 3.3f, 1.0f,  RestingJitterAmount, 1.0f, 4.0f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, 0.0f},
+        /* RifleAttached */ {5.0f, 2.5f, 2.8f, 1.2f,  RestingJitterAmount, 1.4f, 5.0f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, 0.0f},
+        /* LightLauncher */ {6.0f, 2.1f, 2.6f, 1.35f, RestingJitterAmount, 1.7f, 5.6f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, 0.0f},
+        /* MachineGun    */ {8.0f, 1.5f, 2.0f, 1.8f,  RestingJitterAmount, 2.6f, 7.5f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, MachineGunGroupMoa},
+        /* Launcher      */ {9.0f, 1.1f, 1.6f, 2.2f,  RestingJitterAmount, 3.2f, 9.0f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, 0.0f},
+    },
+    {1.0f, 0.7f, 0.45f}, // random sway by stance
+    {1.0f, 0.55f, 0.3f}, // breathing sway by stance
+    0.0025f,             // breathing amplitude
+    0.45f,               // side-to-side part of the figure of eight
+    4.5f,                // seconds per breath at rest
+    0.15f,               // winded wears off about 6.7x slower than stamina
+    {},
+    0,
 };
+// clang-format on
+
+Tuning Live = BuiltIn;
+
+constexpr const char* ClassNames[HandlingClassCount] = {"light",         "rifle",      "rifleAttached",
+                                                        "lightLauncher", "machineGun", "launcher"};
+constexpr const char* ClassLabels[HandlingClassCount] = {"Pistol / SMG", "Rifle",       "Rifle + GL / scope",
+                                                         "LAW / RPG",    "Machine gun", "Heavy launcher"};
 
 bool EqualsNoCase(const char* a, const char* b)
 {
@@ -45,55 +80,290 @@ bool EqualsNoCase(const char* a, const char* b)
 
 const ClassTuning& Get(HandlingClass handling)
 {
-    return Tuning[static_cast<int>(handling)];
+    return Live.classes[static_cast<int>(handling)];
 }
 
-// Random sway by stance.
-constexpr float StandingSway = 1.0f;
-constexpr float KneelingSway = 0.7f;
-constexpr float ProneSway = 0.45f;
-
-// Breathing sway: amplitude of a rested rifleman standing, in radians, and how
-// much stance scales it.
-constexpr float BreathAmplitude = 0.0025f;
-constexpr float KneelingBreath = 0.55f;
-constexpr float ProneBreath = 0.3f;
-// Side-to-side part of the figure-of-eight, relative to the up-and-down part.
-constexpr float BreathTurnRatio = 0.45f;
-
-// Slow, calm breathing when rested, in seconds per breath.
-constexpr float RestedBreathPeriod = 4.5f;
-// Length of the stock breathing loop (People\breath), used when it isn't playing.
-constexpr float DefaultBreathLength = 1.16f;
-
-// Random jitter at rest. Pistols and SMGs have none; walking still adds some.
-constexpr float RestingJitterAmount = 0.005f;
-
-// Recoil left when a bipod rests on the ground or on cover.
-constexpr float BipodRecoil = 1.0f / 6;
-
-// Infantry machine gun cone: dispersion is the largest per-axis deviation
-// (rad), with shots bunched towards the middle. 0.00125 gives groups of about
-// 5 MOA, typical for a GPMG on its bipod; the config's 0.0007 shoots about
-// 2.5 MOA, like a rifle.
-constexpr float MachineGunDispersion = 0.00125f;
-
-// Pistol-calibre muzzle velocity: primary weapons below this are SMGs.
-constexpr float SmgMaxInitSpeed = 500;
-
-// The gun closes in on the aim no faster than it can brake at half its
-// acceleration (sqrt(accel * error)), leaving room for frame steps. Within
-// SettleRange of the aim it eases in linearly instead, which needs at most
-// full acceleration to follow.
-constexpr float SettleRange = 0.01f;
-constexpr float MaxFollowStep = 1.0f / 60;
+int StanceIndex(Stance stance)
+{
+    return static_cast<int>(stance);
+}
 
 // Prone, or resting the weapon on cover, steadies it the same way.
 Stance Rested(Stance stance, bool cover)
 {
     return cover ? Stance::Prone : stance;
 }
+
+// The tuning file's field names for a row.
+struct Field
+{
+    const char* key;
+    float& (*get)(ClassTuning&);
+};
+
+const Field Fields[] = {
+    {"floatZone", [](ClassTuning& t) -> float& { return t.floatZoneDeg; }},
+    {"accel", [](ClassTuning& t) -> float& { return t.accel; }},
+    {"maxSpeed", [](ClassTuning& t) -> float& { return t.maxSpeed; }},
+    {"sway", [](ClassTuning& t) -> float& { return t.sway; }},
+    {"jitter", [](ClassTuning& t) -> float& { return t.jitter; }},
+    {"breathRested", [](ClassTuning& t) -> float& { return t.breathRested; }},
+    {"breathWinded", [](ClassTuning& t) -> float& { return t.breathWinded; }},
+    {"recoilStanding", [](ClassTuning& t) -> float& { return t.recoil[0]; }},
+    {"recoilKneeling", [](ClassTuning& t) -> float& { return t.recoil[1]; }},
+    {"recoilProne", [](ClassTuning& t) -> float& { return t.recoil[2]; }},
+    {"recoilBipod", [](ClassTuning& t) -> float& { return t.bipodRecoil; }},
+    {"spread", [](ClassTuning& t) -> float& { return t.spread; }},
+    {"minGroupMoa", [](ClassTuning& t) -> float& { return t.minGroupMoa; }},
+};
+
+struct GlobalField
+{
+    const char* key;
+    float& (*get)(Tuning&);
+};
+
+const GlobalField GlobalFields[] = {
+    {"swayStanding", [](Tuning& t) -> float& { return t.swayStance[0]; }},
+    {"swayKneeling", [](Tuning& t) -> float& { return t.swayStance[1]; }},
+    {"swayProne", [](Tuning& t) -> float& { return t.swayStance[2]; }},
+    {"breathStanding", [](Tuning& t) -> float& { return t.breathStance[0]; }},
+    {"breathKneeling", [](Tuning& t) -> float& { return t.breathStance[1]; }},
+    {"breathProne", [](Tuning& t) -> float& { return t.breathStance[2]; }},
+    {"breathAmplitude", [](Tuning& t) -> float& { return t.breathAmplitude; }},
+    {"breathTurnRatio", [](Tuning& t) -> float& { return t.breathTurnRatio; }},
+    {"restedBreathPeriod", [](Tuning& t) -> float& { return t.restedBreathPeriod; }},
+    {"windedRecovery", [](Tuning& t) -> float& { return t.windedRecovery; }},
+};
+
+bool SetField(ClassTuning& row, const char* key, float value)
+{
+    for (const Field& field : Fields)
+    {
+        if (EqualsNoCase(field.key, key))
+        {
+            field.get(row) = value;
+            return true;
+        }
+    }
+    return false;
+}
+
+void WriteRow(std::FILE* file, const char* prefix, const ClassTuning& row)
+{
+    ClassTuning copy = row;
+    for (const Field& field : Fields)
+    {
+        std::fprintf(file, "%s.%s = %g\n", prefix, field.key, field.get(copy));
+    }
+}
+
+WeaponTuning* FindWeapon(Tuning& tuning, const char* weapon)
+{
+    for (int i = 0; i < tuning.weaponCount; i++)
+    {
+        if (EqualsNoCase(tuning.weapons[i].name, weapon))
+        {
+            return &tuning.weapons[i];
+        }
+    }
+    return nullptr;
+}
+
+WeaponTuning* AddWeapon(Tuning& tuning, const char* weapon, const ClassTuning& from)
+{
+    if (WeaponTuning* existing = FindWeapon(tuning, weapon))
+    {
+        return existing;
+    }
+    if (tuning.weaponCount >= MaxWeaponOverrides || std::strlen(weapon) >= sizeof(tuning.weapons[0].name))
+    {
+        return nullptr;
+    }
+    WeaponTuning& entry = tuning.weapons[tuning.weaponCount++];
+    std::strcpy(entry.name, weapon);
+    entry.params = from;
+    return &entry;
+}
+
+char* Trim(char* text)
+{
+    while (std::isspace(static_cast<unsigned char>(*text)))
+    {
+        text++;
+    }
+    char* end = text + std::strlen(text);
+    while (end > text && std::isspace(static_cast<unsigned char>(end[-1])))
+    {
+        *--end = 0;
+    }
+    return text;
+}
 } // namespace
+
+const Tuning& DefaultTuning()
+{
+    return BuiltIn;
+}
+
+Tuning& CurrentTuning()
+{
+    return Live;
+}
+
+const char* HandlingClassName(HandlingClass handling)
+{
+    return ClassNames[static_cast<int>(handling)];
+}
+
+const char* HandlingClassLabel(HandlingClass handling)
+{
+    return ClassLabels[static_cast<int>(handling)];
+}
+
+const ClassTuning& Params(HandlingClass handling, const char* weapon)
+{
+    if (weapon && Live.weaponCount > 0)
+    {
+        if (const WeaponTuning* entry = FindWeapon(Live, weapon))
+        {
+            return entry->params;
+        }
+    }
+    return Get(handling);
+}
+
+ClassTuning* FindOverride(const char* weapon)
+{
+    WeaponTuning* entry = FindWeapon(Live, weapon);
+    return entry ? &entry->params : nullptr;
+}
+
+ClassTuning* AddOverride(const char* weapon, HandlingClass handling)
+{
+    WeaponTuning* entry = AddWeapon(Live, weapon, Get(handling));
+    return entry ? &entry->params : nullptr;
+}
+
+void RemoveOverride(const char* weapon)
+{
+    WeaponTuning* entry = FindWeapon(Live, weapon);
+    if (!entry)
+    {
+        return;
+    }
+    WeaponTuning* last = &Live.weapons[Live.weaponCount - 1];
+    std::copy(entry + 1, last + 1, entry);
+    Live.weaponCount--;
+}
+
+bool SaveTuning(const char* path, const Tuning& tuning)
+{
+    std::FILE* file = std::fopen(path, "w");
+    if (!file)
+    {
+        return false;
+    }
+    Tuning copy = tuning;
+    std::fprintf(file, "# Weapon handling tuning (dev panel, Weapons tab). Lines are key = value;\n"
+                       "# missing keys keep the built-in value. Angles in degrees, inertia in rad/s^2.\n\n");
+    for (const GlobalField& field : GlobalFields)
+    {
+        std::fprintf(file, "global.%s = %g\n", field.key, field.get(copy));
+    }
+    for (int i = 0; i < HandlingClassCount; i++)
+    {
+        std::fprintf(file, "\n");
+        WriteRow(file, ClassNames[i], copy.classes[i]);
+    }
+    for (int i = 0; i < copy.weaponCount; i++)
+    {
+        char prefix[80];
+        std::snprintf(prefix, sizeof(prefix), "weapon.%s", copy.weapons[i].name);
+        std::fprintf(file, "\n");
+        WriteRow(file, prefix, copy.weapons[i].params);
+    }
+    bool ok = std::ferror(file) == 0;
+    ok = std::fclose(file) == 0 && ok;
+    return ok;
+}
+
+bool LoadTuning(const char* path, Tuning& tuning)
+{
+    std::FILE* file = std::fopen(path, "r");
+    if (!file)
+    {
+        return false;
+    }
+    Tuning loaded = BuiltIn;
+    char line[256];
+    while (std::fgets(line, sizeof(line), file))
+    {
+        if (char* comment = std::strchr(line, '#'))
+        {
+            *comment = 0;
+        }
+        char* equals = std::strchr(line, '=');
+        if (!equals)
+        {
+            continue;
+        }
+        *equals = 0;
+        char* key = Trim(line);
+        char* valueText = Trim(equals + 1);
+        char* end = nullptr;
+        float value = std::strtof(valueText, &end);
+        if (end == valueText || !std::isfinite(value))
+        {
+            continue;
+        }
+        char* dot = std::strchr(key, '.');
+        if (!dot)
+        {
+            continue;
+        }
+        *dot = 0;
+        const char* group = key;
+        char* rest = dot + 1;
+        if (EqualsNoCase(group, "global"))
+        {
+            for (const GlobalField& field : GlobalFields)
+            {
+                if (EqualsNoCase(field.key, rest))
+                {
+                    field.get(loaded) = value;
+                }
+            }
+        }
+        else if (EqualsNoCase(group, "weapon"))
+        {
+            // weapon.<class name>.<field>
+            char* fieldDot = std::strrchr(rest, '.');
+            if (!fieldDot)
+            {
+                continue;
+            }
+            *fieldDot = 0;
+            // a weapon row starts from the rifle row; saved files list every field
+            WeaponTuning* entry = AddWeapon(loaded, rest, loaded.classes[static_cast<int>(HandlingClass::Rifle)]);
+            if (entry)
+            {
+                SetField(entry->params, fieldDot + 1, value);
+            }
+        }
+        else
+        {
+            HandlingClass handling;
+            if (ParseHandling(group, handling))
+            {
+                SetField(loaded.classes[static_cast<int>(handling)], rest, value);
+            }
+        }
+    }
+    std::fclose(file);
+    tuning = loaded;
+    return true;
+}
 
 HandlingClass Classify(const WeaponTraits& traits)
 {
@@ -172,19 +442,34 @@ bool HasBipod(const WeaponTraits& traits, HandlingClass handling)
     return traits.minOpticsZoom <= SniperZoomMax;
 }
 
+float FloatZone(const ClassTuning& params)
+{
+    return params.floatZoneDeg * DegToRad;
+}
+
 float FloatZone(HandlingClass handling)
 {
-    return Get(handling).floatZoneDeg * DegToRad;
+    return FloatZone(Get(handling));
+}
+
+bool InstantFollow(const ClassTuning& params)
+{
+    return params.accel <= 0;
 }
 
 bool InstantFollow(HandlingClass handling)
 {
-    return handling == HandlingClass::Light;
+    return InstantFollow(Get(handling));
+}
+
+FollowLimits Follow(const ClassTuning& params)
+{
+    return {params.accel, params.maxSpeed};
 }
 
 FollowLimits Follow(HandlingClass handling)
 {
-    return {Get(handling).accel, Get(handling).maxSpeed};
+    return Follow(Get(handling));
 }
 
 void StepFollow(float& pos, float& speed, float target, float targetSpeed, const FollowLimits& limits, float deltaT)
@@ -223,60 +508,51 @@ void StepFollow(float& pos, float& speed, float target, float targetSpeed, const
     }
 }
 
-float SwayFactor(HandlingClass handling, Stance stance, bool bipod, bool cover)
+float SwayFactor(const ClassTuning& params, Stance stance, bool bipod, bool cover)
 {
     stance = Rested(stance, cover);
     if (bipod && stance == Stance::Prone)
     {
         return 0;
     }
-    float factor = Get(handling).sway;
-    switch (stance)
-    {
-        case Stance::Standing:
-            factor *= StandingSway;
-            break;
-        case Stance::Kneeling:
-            factor *= KneelingSway;
-            break;
-        case Stance::Prone:
-            factor *= ProneSway;
-            break;
-    }
-    return factor;
+    return params.sway * Live.swayStance[StanceIndex(stance)];
 }
 
-SwayOffset BreathingSway(HandlingClass handling, Stance stance, bool bipod, bool cover, float winded, float phase)
+float SwayFactor(HandlingClass handling, Stance stance, bool bipod, bool cover)
+{
+    return SwayFactor(Get(handling), stance, bipod, cover);
+}
+
+SwayOffset BreathingSway(const ClassTuning& params, Stance stance, bool bipod, bool cover, float winded, float phase)
 {
     stance = Rested(stance, cover);
     if (bipod && stance == Stance::Prone)
     {
         return {0, 0};
     }
-    const ClassTuning& tuning = Get(handling);
     // even a short sprint leaves you noticeably out of breath
     float breathless = std::sqrt(std::clamp(winded, 0.0f, 1.0f));
     float amplitude =
-        BreathAmplitude * (tuning.breathRested + (tuning.breathWinded - tuning.breathRested) * breathless);
-    switch (stance)
-    {
-        case Stance::Standing:
-            break;
-        case Stance::Kneeling:
-            amplitude *= KneelingBreath;
-            break;
-        case Stance::Prone:
-            amplitude *= ProneBreath;
-            break;
-    }
+        Live.breathAmplitude * (params.breathRested + (params.breathWinded - params.breathRested) * breathless);
+    amplitude *= Live.breathStance[StanceIndex(stance)];
     float angle = 2 * Pi * phase;
     // A slow figure of eight: up and down with each breath, side to side twice.
-    return {amplitude * std::sin(angle), amplitude * BreathTurnRatio * std::sin(2 * angle)};
+    return {amplitude * std::sin(angle), amplitude * Live.breathTurnRatio * std::sin(2 * angle)};
+}
+
+SwayOffset BreathingSway(HandlingClass handling, Stance stance, bool bipod, bool cover, float winded, float phase)
+{
+    return BreathingSway(Get(handling), stance, bipod, cover, winded, phase);
+}
+
+float RestingJitter(const ClassTuning& params)
+{
+    return params.jitter;
 }
 
 float RestingJitter(HandlingClass handling)
 {
-    return handling == HandlingClass::Light ? 0.0f : RestingJitterAmount;
+    return RestingJitter(Get(handling));
 }
 
 float BreathPeriod(float soundLength, float soundFreq, float winded)
@@ -293,7 +569,8 @@ float BreathPeriod(float soundLength, float soundFreq, float winded)
     // The breathing sound's own tempo (same playback rate as Man::SimulateSound).
     float soundPeriod = soundLength / (soundFreq * (winded + 1) * 0.5f);
     // Calm and slow at rest, panting in time with the sound when winded.
-    return RestedBreathPeriod + (soundPeriod - RestedBreathPeriod) * std::sqrt(winded);
+    float rested = std::max(Live.restedBreathPeriod, 0.1f);
+    return rested + (soundPeriod - rested) * std::sqrt(winded);
 }
 
 float UpdateWinded(float winded, float tired, float recovery, float deltaT)
@@ -302,16 +579,31 @@ float UpdateWinded(float winded, float tired, float recovery, float deltaT)
     {
         return tired;
     }
-    return std::max(tired, winded - recovery * WindedRecoveryScale * deltaT);
+    return std::max(tired, winded - recovery * Live.windedRecovery * deltaT);
 }
 
-float MinDispersion(HandlingClass handling)
+float Dispersion(const ClassTuning& params, float configDispersion)
 {
-    return handling == HandlingClass::MachineGun ? MachineGunDispersion : 0.0f;
+    return std::max(configDispersion * params.spread, params.minGroupMoa * DispersionPerGroupMoa);
 }
 
-float RecoilFactor(bool bipod, Stance stance, bool cover)
+float Dispersion(HandlingClass handling, float configDispersion)
 {
-    return bipod && Rested(stance, cover) == Stance::Prone ? BipodRecoil : 1.0f;
+    return Dispersion(Get(handling), configDispersion);
+}
+
+float RecoilFactor(const ClassTuning& params, bool bipod, Stance stance, bool cover)
+{
+    float factor = params.recoil[StanceIndex(stance)];
+    if (bipod && Rested(stance, cover) == Stance::Prone)
+    {
+        factor *= params.bipodRecoil;
+    }
+    return factor;
+}
+
+float RecoilFactor(HandlingClass handling, bool bipod, Stance stance, bool cover)
+{
+    return RecoilFactor(Get(handling), bipod, stance, cover);
 }
 } // namespace Poseidon::WeaponHandling

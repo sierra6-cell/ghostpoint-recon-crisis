@@ -66,10 +66,88 @@ bool ParseHandling(const char* text, HandlingClass& out);
 // Machine guns and sniper rifles have a bipod (always deployed for now).
 bool HasBipod(const WeaponTraits& traits, HandlingClass handling);
 
+// ---------------------------------------------------------------------------
+// Tuning: every number the functions below use, adjustable while the game runs
+// (dev panel, Weapons tab) and saved to a text file of `key = value` lines.
+// Each class has a row; a weapon can override its class with a row of its own.
+// ---------------------------------------------------------------------------
+
+constexpr int HandlingClassCount = 6;
+
+struct ClassTuning
+{
+    float floatZoneDeg; // free aim either side before the body turns
+    float accel;        // gun inertia, rad/s^2, speeding up and braking (0 = follows the aim instantly)
+    float maxSpeed;     // fastest the gun turns, rad/s
+    float sway;         // random sway multiplier
+    float jitter;       // random jitter standing still and rested
+    float breathRested; // breathing sway, in units of Tuning::breathAmplitude, when rested
+    float breathWinded; // the same after a full sprint
+    float recoil[3];    // recoil multiplier standing, kneeling, prone
+    float bipodRecoil;  // recoil multiplier left on a resting bipod (prone or on cover)
+    float spread;       // multiplier on the config's dispersion
+    float minGroupMoa;  // tightest group the weapon shoots, MOA (0 = none)
+};
+
+struct WeaponTuning
+{
+    char name[64]; // CfgWeapons class
+    ClassTuning params;
+};
+
+constexpr int MaxWeaponOverrides = 64;
+
+struct Tuning
+{
+    ClassTuning classes[HandlingClassCount];
+    float swayStance[3];      // random sway standing, kneeling, prone/cover
+    float breathStance[3];    // breathing sway standing, kneeling, prone/cover
+    float breathAmplitude;    // radians: a rested rifleman standing
+    float breathTurnRatio;    // side-to-side part of the breathing figure of eight
+    float restedBreathPeriod; // seconds per breath at rest
+    float windedRecovery;     // winded wears off at this fraction of the stamina recovery rate
+    WeaponTuning weapons[MaxWeaponOverrides];
+    int weaponCount;
+};
+
+// Built-in values.
+const Tuning& DefaultTuning();
+// The live values every function below reads.
+Tuning& CurrentTuning();
+
+const char* HandlingClassName(HandlingClass handling);  // "rifle", "machineGun"...
+const char* HandlingClassLabel(HandlingClass handling); // "Rifle", "Machine gun"...
+
+// The row a weapon uses: its own override if it has one, else its class's.
+const ClassTuning& Params(HandlingClass handling, const char* weapon = nullptr);
+// The weapon's override row, or null.
+ClassTuning* FindOverride(const char* weapon);
+// Adds an override row for the weapon, starting from its class's values.
+// Returns null when the table is full.
+ClassTuning* AddOverride(const char* weapon, HandlingClass handling);
+void RemoveOverride(const char* weapon);
+
+// Writes / reads the tuning file. Reading starts from the built-in values, so
+// a file may list only what it changes; unknown keys are ignored.
+bool SaveTuning(const char* path, const Tuning& tuning);
+bool LoadTuning(const char* path, Tuning& tuning);
+
+// Group size per unit of dispersion: dispersion is the largest per-axis
+// deviation (rad) with shots bunched towards the middle; 0.00125 gives groups
+// of about 5 MOA.
+constexpr float DispersionPerGroupMoa = 0.00025f;
+
+// ---------------------------------------------------------------------------
+// Each function comes in two forms: with a tuning row (a weapon's Params), and
+// with a class (its class row).
+// ---------------------------------------------------------------------------
+
 // Half-width of the floating zone, in radians.
+float FloatZone(const ClassTuning& params);
 float FloatZone(HandlingClass handling);
 
-// Pistols and SMGs track the aim with no lag at all.
+// Guns with no inertia (pistols and SMGs) track the aim with no lag at all.
+bool InstantFollow(const ClassTuning& params);
 bool InstantFollow(HandlingClass handling);
 
 // How the gun chases the aim on one axis (elevation or turn).
@@ -79,6 +157,7 @@ struct FollowLimits
     float maxSpeed; // rad/s
 };
 
+FollowLimits Follow(const ClassTuning& params);
 FollowLimits Follow(HandlingClass handling);
 
 // Advances one gun axis towards `target`, which itself moves at `targetSpeed`.
@@ -88,21 +167,24 @@ void StepFollow(float& pos, float& speed, float target, float targetSpeed, const
 
 // Multiplier on the random part of aiming sway. Resting on a bipod (prone or
 // on cover) removes it; cover without a bipod steadies like prone.
+float SwayFactor(const ClassTuning& params, Stance stance, bool bipod, bool cover = false);
 float SwayFactor(HandlingClass handling, Stance stance, bool bipod, bool cover = false);
 
 // Breathing sway, in radians, for a breathing cycle at `phase` (0..1).
-// `winded` is 0 when rested and 1 after a full sprint. Returns false (and zero
-// offsets) when the weapon rests on a bipod.
+// `winded` is 0 when rested and 1 after a full sprint. Zero when the weapon
+// rests on a bipod.
 struct SwayOffset
 {
     float elevation; // added to the gun's elevation
     float turn;      // added to the gun's turn
 };
 
+SwayOffset BreathingSway(const ClassTuning& params, Stance stance, bool bipod, bool cover, float winded, float phase);
 SwayOffset BreathingSway(HandlingClass handling, Stance stance, bool bipod, bool cover, float winded, float phase);
 
 // Random jitter when standing still and rested, before stance and weight
 // scaling. None for pistols and SMGs.
+float RestingJitter(const ClassTuning& params);
 float RestingJitter(HandlingClass handling);
 
 // Seconds per breath: slow and calm when rested, speeding up to the tempo of
@@ -110,18 +192,19 @@ float RestingJitter(HandlingClass handling);
 // winded) as the soldier gets out of breath.
 float BreathPeriod(float soundLength, float soundFreq, float winded);
 
-// How much slower being winded (laboured breathing and the extra sway) wears
-// off than the stamina that limits running.
-constexpr float WindedRecoveryScale = 0.15f;
-
-// Being winded follows tiredness straight up, then recovers more slowly.
+// Being winded follows tiredness straight up, then recovers more slowly
+// (Tuning::windedRecovery times the stamina rate).
 // `recovery` is the per-second rate tiredness is recovering at (>= 0).
 float UpdateWinded(float winded, float tired, float recovery, float deltaT);
 
-// Smallest dispersion an infantry weapon of this class fires with: machine
-// guns get a wider cone than their config's near rifle accuracy.
-float MinDispersion(HandlingClass handling);
+// Dispersion a hand-held weapon fires with, from its config dispersion:
+// scaled by the spread and no tighter than the minimum group (machine guns get
+// a wider cone than their config's rifle-like accuracy).
+float Dispersion(const ClassTuning& params, float configDispersion);
+float Dispersion(HandlingClass handling, float configDispersion);
 
-// Multiplier on recoil: a bipod resting on the ground or on cover soaks up most of it.
-float RecoilFactor(bool bipod, Stance stance, bool cover);
+// Multiplier on recoil: the stance's factor, and a bipod resting on the ground
+// or on cover soaks up most of it.
+float RecoilFactor(const ClassTuning& params, bool bipod, Stance stance, bool cover);
+float RecoilFactor(HandlingClass handling, bool bipod, Stance stance, bool cover);
 } // namespace Poseidon::WeaponHandling

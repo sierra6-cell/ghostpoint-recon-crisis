@@ -960,7 +960,7 @@ float Soldier::GetRecoilFactor() const
     const WeaponType* weapon = GetCurrentWeaponType();
     if (weapon)
     {
-        factor *= WeaponHandling::RecoilFactor(weapon->_bipod, GetHandlingStance(), _nearCover);
+        factor *= WeaponHandling::RecoilFactor(weapon->HandlingParams(), weapon->_bipod, GetHandlingStance(), _nearCover);
     }
     return factor;
 }

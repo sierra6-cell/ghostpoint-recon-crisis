@@ -78,7 +78,7 @@ bool Man::SimulateAnimations(float& turn, float& moveX, float& moveZ, float delt
     float turnSpeed = map ? map->GetTurnSpeed() : 0;
 
     const WeaponType* weapon = GetCurrentWeaponType();
-    if (weapon && !WeaponHandling::InstantFollow(weapon->_handling) && (_turnToDo || _bodyTurnSpeed))
+    if (weapon && !WeaponHandling::InstantFollow(weapon->HandlingParams()) && (_turnToDo || _bodyTurnSpeed))
     {
         // Turning past the floating zone: the body (and the gun with it) speeds
         // up and brakes with the weapon's weight, chasing the aim.
@@ -89,7 +89,7 @@ bool Man::SimulateAnimations(float& turn, float& moveX, float& moveZ, float delt
             float blend = floatMin(deltaT * aimSpeedSmoothing, 1);
             _turnAimSpeed += ((_turnToDo - _turnToDoLeft) / deltaT - _turnAimSpeed) * blend;
         }
-        WeaponHandling::FollowLimits limits = WeaponHandling::Follow(weapon->_handling);
+        WeaponHandling::FollowLimits limits = WeaponHandling::Follow(weapon->HandlingParams());
         float turned = 0;
         WeaponHandling::StepFollow(turned, _bodyTurnSpeed, _turnToDo, _turnAimSpeed, limits, deltaT);
         turn = -turned;

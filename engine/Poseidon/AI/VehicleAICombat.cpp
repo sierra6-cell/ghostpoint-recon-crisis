@@ -2040,11 +2040,11 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     }
     gaussX *= 2.0 / gausPassNum;
     gaussY *= 2.0 / gausPassNum;
-    // infantry machine guns get a wider cone than their config (WeaponHandling)
+    // hand-held weapons: spread and minimum group from the handling tuning (MGs get a wider cone)
     float dispersion = mode->_dispersion;
-    if (slot._weapon)
+    if (slot._weapon && slot._weapon->_handheld)
     {
-        dispersion = floatMax(dispersion, slot._weapon->_minDispersion);
+        dispersion = WeaponHandling::Dispersion(slot._weapon->HandlingParams(), dispersion);
     }
     float randomX = (gaussX - 1) * dispersion;
     float randomY = (gaussY - 1) * dispersion;

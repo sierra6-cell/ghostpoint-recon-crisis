@@ -49,6 +49,9 @@
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/WorldInputContext.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+#include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
+#include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
@@ -1596,9 +1599,260 @@ void DrawMouseTab()
         ImGui::SetTooltip("Persist sensitivity + tuning to mouse.cfg (also written for old builds).");
 }
 
+// Weapons tab: live weapon handling tuning (WeaponHandling.hpp). Every slider
+// writes straight into the table the simulation reads, so changes show in the
+// next frame of a running mission. Saved to <user content>/weapon_tuning.cfg,
+// which is loaded at start and reloaded whenever it changes on disk.
+namespace WH = WeaponHandling;
+
+std::string s_weaponTuningPath;
+std::filesystem::file_time_type s_weaponTuningStamp{};
+uint64_t s_weaponTuningNextCheck = 0;
+std::string s_weaponStatus;
+int s_weaponRow = -1; // -1: the player's weapon; else a handling class
+
+std::filesystem::file_time_type WeaponTuningStamp()
+{
+    std::error_code ec;
+    auto stamp = std::filesystem::last_write_time(s_weaponTuningPath, ec);
+    return ec ? std::filesystem::file_time_type{} : stamp;
+}
+
+void LoadWeaponTuning(bool report)
+{
+    s_weaponTuningStamp = WeaponTuningStamp();
+    if (WH::LoadTuning(s_weaponTuningPath.c_str(), WH::CurrentTuning()))
+    {
+        LOG_INFO(Graphics, "Weapon tuning loaded from {}", s_weaponTuningPath);
+        if (report)
+            s_weaponStatus = "Loaded " + s_weaponTuningPath;
+    }
+    else if (report)
+    {
+        s_weaponStatus = "No file yet at " + s_weaponTuningPath;
+    }
+}
+
+void SaveWeaponTuning()
+{
+    if (WH::SaveTuning(s_weaponTuningPath.c_str(), WH::CurrentTuning()))
+        s_weaponStatus = "Saved to " + s_weaponTuningPath;
+    else
+        s_weaponStatus = "Could not write " + s_weaponTuningPath;
+    s_weaponTuningStamp = WeaponTuningStamp();
+}
+
+// Reload the file when another program (a text editor) changes it.
+void CheckWeaponTuningFile()
+{
+    if (s_weaponTuningPath.empty())
+        return;
+    const uint64_t now = SDL_GetTicks();
+    if (now < s_weaponTuningNextCheck)
+        return;
+    s_weaponTuningNextCheck = now + 500;
+    const auto stamp = WeaponTuningStamp();
+    if (stamp != std::filesystem::file_time_type{} && stamp != s_weaponTuningStamp)
+    {
+        LoadWeaponTuning(true);
+        s_weaponStatus += " (changed on disk)";
+    }
+}
+
+const char* StanceName(WH::Stance stance)
+{
+    switch (stance)
+    {
+        case WH::Stance::Standing:
+            return "standing";
+        case WH::Stance::Kneeling:
+            return "kneeling";
+        default:
+            return "prone";
+    }
+}
+
+void Tip(const char* text)
+{
+    if (ImGui::IsItemHovered())
+        ImGui::SetTooltip("%s", text);
+}
+
+void DrawWeaponRow(WH::ClassTuning& row, const WH::ClassTuning& defaults, const WeaponModeType* mode)
+{
+    ImGui::PushItemWidth(-200);
+    if (ImGui::CollapsingHeader("Aiming", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        ImGui::SliderFloat("Floating zone", &row.floatZoneDeg, 0.0f, 20.0f, "%.1f deg");
+        Tip("How far the gun moves left or right on its own before the body turns.");
+        ImGui::SliderFloat("Gun acceleration", &row.accel, 0.0f, 10.0f, "%.2f rad/s2");
+        Tip("Aiming inertia: how fast the gun speeds up towards the aim and brakes on it.\n"
+            "Lower = heavier, laggier weapon. 0 = no inertia, follows the aim instantly.");
+        ImGui::SliderFloat("Max turn speed", &row.maxSpeed, 0.1f, 8.0f, "%.2f rad/s");
+        Tip("Aiming speed: the fastest the gun (and the body, past the floating zone) can swing.");
+    }
+    if (ImGui::CollapsingHeader("Sway", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        ImGui::SliderFloat("Breathing sway at rest", &row.breathRested, 0.0f, 10.0f, "%.2f");
+        Tip("Slow figure-of-eight of a rested soldier, in units of the global breathing amplitude.");
+        ImGui::SliderFloat("Breathing sway after sprint", &row.breathWinded, 0.0f, 20.0f, "%.2f");
+        Tip("The same right after a full sprint; it fades back to the rested value as he gets his breath.");
+        ImGui::SliderFloat("Random sway", &row.sway, 0.0f, 4.0f, "%.2f");
+        Tip("Multiplier on the random wander (wounds, moving, being winded all add to it).");
+        ImGui::SliderFloat("Resting jitter", &row.jitter, 0.0f, 0.03f, "%.4f");
+        Tip("Random jitter when standing still and rested. 0 for pistols/SMGs.");
+    }
+    if (ImGui::CollapsingHeader("Recoil", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        ImGui::SliderFloat("Recoil standing", &row.recoil[0], 0.0f, 3.0f, "%.2f x");
+        ImGui::SliderFloat("Recoil kneeling", &row.recoil[1], 0.0f, 3.0f, "%.2f x");
+        ImGui::SliderFloat("Recoil prone", &row.recoil[2], 0.0f, 3.0f, "%.2f x");
+        ImGui::SliderFloat("Recoil on bipod", &row.bipodRecoil, 0.0f, 1.0f, "%.3f x");
+        Tip("Extra multiplier when a bipod rests on the ground or on cover (MGs, scoped rifles).");
+    }
+    if (ImGui::CollapsingHeader("Spread", ImGuiTreeNodeFlags_DefaultOpen))
+    {
+        ImGui::SliderFloat("Spread multiplier", &row.spread, 0.0f, 5.0f, "%.2f x");
+        Tip("Multiplier on the config's dispersion.");
+        ImGui::SliderFloat("Minimum group", &row.minGroupMoa, 0.0f, 30.0f, "%.1f MOA");
+        Tip("The weapon never shoots tighter than this (0 = no minimum). MGs: about 5 MOA.");
+        if (mode)
+        {
+            const float configMoa = mode->_dispersion / WH::DispersionPerGroupMoa;
+            const float firedMoa = WH::Dispersion(row, mode->_dispersion) / WH::DispersionPerGroupMoa;
+            ImGui::TextDisabled("current mode: config %.1f MOA -> fires %.1f MOA groups", configMoa, firedMoa);
+        }
+    }
+    ImGui::PopItemWidth();
+    if (ImGui::Button("Reset these values"))
+        row = defaults;
+}
+
+void DrawWeaponsTab()
+{
+    WH::Tuning& tuning = WH::CurrentTuning();
+    const WH::Tuning& builtIn = WH::DefaultTuning();
+
+    // ── The player's weapon and what it is doing ─────────────────────
+    Man* man = GWorld ? dynamic_cast<Man*>(GWorld->PlayerOn()) : nullptr;
+    const WeaponType* weapon = man ? man->GetCurrentWeaponType() : nullptr;
+    const WeaponModeType* mode = man ? man->GetCurrentWeaponMode() : nullptr;
+    if (weapon)
+    {
+        const char* name = weapon->GetName();
+        ImGui::Text("Player weapon: %s  (%s%s)", name, WH::HandlingClassLabel(weapon->_handling),
+                    WH::FindOverride(name) ? ", own values" : "");
+        ImGui::Text("%s%s%s, winded %.0f%%", StanceName(man->GetHandlingStance()),
+                    man->IsNearCover() ? ", resting on cover" : "", weapon->_bipod ? ", has bipod" : "",
+                    man->GetWinded() * 100);
+    }
+    else
+    {
+        ImGui::TextDisabled("No player soldier with a weapon (start a mission to see live state).");
+    }
+    ImGui::Separator();
+
+    // ── Which row to edit ────────────────────────────────────────────
+    std::string preview = s_weaponRow < 0 ? std::string("Player's weapon")
+                                          : WH::HandlingClassLabel(static_cast<WH::HandlingClass>(s_weaponRow));
+    if (ImGui::BeginCombo("Edit", preview.c_str()))
+    {
+        if (ImGui::Selectable("Player's weapon", s_weaponRow < 0))
+            s_weaponRow = -1;
+        for (int i = 0; i < WH::HandlingClassCount; i++)
+        {
+            if (ImGui::Selectable(WH::HandlingClassLabel(static_cast<WH::HandlingClass>(i)), s_weaponRow == i))
+                s_weaponRow = i;
+        }
+        ImGui::EndCombo();
+    }
+    Tip("Values are per weapon class (every rifle shares the Rifle row), unless a weapon\n"
+        "gets its own values with the checkbox below.");
+
+    WH::ClassTuning* row = nullptr;
+    const WH::ClassTuning* defaults = nullptr;
+    const WeaponModeType* rowMode = nullptr;
+    if (s_weaponRow < 0)
+    {
+        if (weapon)
+        {
+            const int cls = static_cast<int>(weapon->_handling);
+            const char* name = weapon->GetName();
+            bool own = WH::FindOverride(name) != nullptr;
+            char label[128];
+            snprintf(label, sizeof(label), "Own values for %s only", name);
+            if (ImGui::Checkbox(label, &own))
+            {
+                if (own)
+                    WH::AddOverride(name, weapon->_handling);
+                else
+                    WH::RemoveOverride(name);
+            }
+            Tip("Off: this weapon uses its class's row (shared with similar weapons).\n"
+                "On: it gets a row of its own, starting from the class's values.");
+            row = WH::FindOverride(name);
+            if (!row)
+                row = &tuning.classes[cls];
+            defaults = &builtIn.classes[cls];
+            rowMode = mode;
+        }
+    }
+    else
+    {
+        row = &tuning.classes[s_weaponRow];
+        defaults = &builtIn.classes[s_weaponRow];
+        if (weapon && static_cast<int>(weapon->_handling) == s_weaponRow)
+            rowMode = mode;
+    }
+    if (row)
+        DrawWeaponRow(*row, *defaults, rowMode);
+
+    // ── Global ───────────────────────────────────────────────────────
+    ImGui::Spacing();
+    if (ImGui::CollapsingHeader("All weapons"))
+    {
+        ImGui::PushItemWidth(-200);
+        ImGui::SliderFloat("Random sway standing", &tuning.swayStance[0], 0.0f, 3.0f, "%.2f x");
+        ImGui::SliderFloat("Random sway kneeling", &tuning.swayStance[1], 0.0f, 3.0f, "%.2f x");
+        ImGui::SliderFloat("Random sway prone / cover", &tuning.swayStance[2], 0.0f, 3.0f, "%.2f x");
+        ImGui::SliderFloat("Breathing standing", &tuning.breathStance[0], 0.0f, 3.0f, "%.2f x");
+        ImGui::SliderFloat("Breathing kneeling", &tuning.breathStance[1], 0.0f, 3.0f, "%.2f x");
+        ImGui::SliderFloat("Breathing prone / cover", &tuning.breathStance[2], 0.0f, 3.0f, "%.2f x");
+        float amplitude = tuning.breathAmplitude * 1000;
+        if (ImGui::SliderFloat("Breathing amplitude", &amplitude, 0.0f, 10.0f, "%.2f mrad"))
+            tuning.breathAmplitude = amplitude / 1000;
+        Tip("Breathing sway of a rested rifleman standing; the per-weapon breathing values multiply this.");
+        ImGui::SliderFloat("Breathing side-to-side", &tuning.breathTurnRatio, 0.0f, 2.0f, "%.2f");
+        Tip("Side-to-side part of the figure of eight, relative to up-and-down.");
+        ImGui::SliderFloat("Breath length at rest", &tuning.restedBreathPeriod, 1.0f, 10.0f, "%.1f s");
+        ImGui::SliderFloat("Winded recovery", &tuning.windedRecovery, 0.02f, 1.0f, "%.2f");
+        Tip("How fast laboured breathing (and its sway) wears off after sprinting, relative to\n"
+            "stamina. Lower = stays out of breath longer. 0.15 = about 6.7x slower.");
+        ImGui::PopItemWidth();
+        if (ImGui::Button("Reset all weapons to built-in values"))
+            tuning = builtIn;
+    }
+
+    // ── File ─────────────────────────────────────────────────────────
+    ImGui::Spacing();
+    ImGui::Separator();
+    if (ImGui::Button("Save"))
+        SaveWeaponTuning();
+    Tip("Write every value to the tuning file; it is loaded every time the game starts.");
+    ImGui::SameLine();
+    if (ImGui::Button("Reload file"))
+        LoadWeaponTuning(true);
+    Tip("Throw away unsaved changes and read the file again.");
+    ImGui::TextDisabled("%s", s_weaponTuningPath.c_str());
+    ImGui::TextDisabled("Edits apply instantly. Close the panel (Ctrl+`) to aim and shoot; it keeps your values.\n"
+                        "The file reloads by itself when changed in a text editor.");
+    if (!s_weaponStatus.empty())
+        ImGui::TextWrapped("%s", s_weaponStatus.c_str());
+}
+
 void DrawMainWindow()
 {
-    ImGui::SetNextWindowSize(ImVec2(560, 480), ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(620, 600), ImGuiCond_FirstUseEver);
     ImGui::Begin("Poseidon Dev Panel");
 
     if (ImGui::BeginTabBar("DevPanelTabs"))
@@ -1606,6 +1860,11 @@ void DrawMainWindow()
         if (ImGui::BeginTabItem("Cheats"))
         {
             DrawCheatsTab();
+            ImGui::EndTabItem();
+        }
+        if (ImGui::BeginTabItem("Weapons"))
+        {
+            DrawWeaponsTab();
             ImGui::EndTabItem();
         }
         if (ImGui::BeginTabItem("Mods"))
@@ -1695,6 +1954,10 @@ void Init(SDL_Window* window, void* glContext)
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     io.IniFilename = nullptr; // no imgui.ini side-effects
+
+    // Weapon handling tuning saved from the Weapons tab applies from the start.
+    s_weaponTuningPath = (std::filesystem::path(GamePaths::Instance().UserContentDir()) / "weapon_tuning.cfg").make_preferred().string();
+    LoadWeaponTuning(false);
     ImGui::StyleColorsDark();
 
     if (!ImGui_ImplSDL3_InitForOpenGL(window, glContext))
@@ -1758,6 +2021,7 @@ void NewFrame()
     // after the game render), so we draw our own cursor as part of ImGui's
     // drawlist to stay on top.  When hidden, fall back to the engine cursor.
     ImGui::GetIO().MouseDrawCursor = s_visible;
+    CheckWeaponTuningFile();
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL3_NewFrame();
     ImGui::NewFrame();

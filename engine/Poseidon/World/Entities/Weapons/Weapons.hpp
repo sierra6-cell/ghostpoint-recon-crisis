@@ -282,8 +282,8 @@ public:
 	// Weight-driven aiming: floating zone, follow speed and sway.
 	WeaponHandling::HandlingClass _handling;
 	bool _bipod;
-	// Smallest dispersion any mode fires with (wider cone for infantry MGs).
-	float _minDispersion;
+	// Carried by a soldier (primary or hand gun): its spread is tuned in WeaponHandling.
+	bool _handheld;
 
 	mutable Ref<LODShapeWithShadow> _model;
 	mutable AnimationAnimatedTexture _animFire;
@@ -296,6 +296,8 @@ public:
 	void Init(const char *name);
 	const RStringB &GetName() const {return _parClass->GetName();}
 	bool IsBinocular() const;
+	// The live handling tuning for this weapon (its own row, or its class's).
+	const WeaponHandling::ClassTuning &HandlingParams() const {return WeaponHandling::Params(_handling, GetName());}
 	RStringB GetPictureName() const;
 	Texture *GetPicture() const {return _picture;}
 

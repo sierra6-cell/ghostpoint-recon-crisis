@@ -839,6 +839,9 @@ class Man: public Person
 	// Weight-driven handling (WeaponHandling.hpp) of the selected weapon.
 	const WeaponType *GetCurrentWeaponType() const;
 	WeaponHandling::Stance GetHandlingStance() const;
+	float GetWinded() const {return _winded;}
+	float GetTired() const {return _tired;}
+	bool IsNearCover() const {return _nearCover;}
 	void GetFloatZone(float &minTurn, float &maxTurn) const;
 	bool LauncherReady() const;
 	bool LauncherSelected() const;

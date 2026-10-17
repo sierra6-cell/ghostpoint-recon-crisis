@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <string>
 
 using namespace Poseidon::WeaponHandling;
 
@@ -276,10 +278,10 @@ TEST_CASE("A short sprint already makes sway clearly bigger", "[weapons][handlin
 
 TEST_CASE("Bipods soak up recoil only when resting", "[weapons][handling]")
 {
-    CHECK(RecoilFactor(true, Stance::Prone, false) < 0.2f);
-    CHECK(RecoilFactor(true, Stance::Kneeling, true) < 0.5f);
-    CHECK(RecoilFactor(true, Stance::Standing, false) == 1.0f);
-    CHECK(RecoilFactor(false, Stance::Prone, false) == 1.0f);
+    CHECK(RecoilFactor(HandlingClass::MachineGun, true, Stance::Prone, false) < 0.2f);
+    CHECK(RecoilFactor(HandlingClass::MachineGun, true, Stance::Kneeling, true) < 0.5f);
+    CHECK(RecoilFactor(HandlingClass::MachineGun, true, Stance::Standing, false) == 1.0f);
+    CHECK(RecoilFactor(HandlingClass::MachineGun, false, Stance::Prone, false) == 1.0f);
 }
 
 TEST_CASE("A quick flick and stop settles without wobbling", "[weapons][handling]")
@@ -311,6 +313,97 @@ TEST_CASE("A quick flick and stop settles without wobbling", "[weapons][handling
 
 TEST_CASE("Infantry machine guns fire a wider cone", "[weapons][handling]")
 {
-    CHECK(MinDispersion(HandlingClass::MachineGun) > 0.0007f);
-    CHECK(MinDispersion(HandlingClass::Rifle) == 0);
+    CHECK(Dispersion(HandlingClass::MachineGun, 0.0007f) > 0.0007f);
+    CHECK(Dispersion(HandlingClass::MachineGun, 0.0007f) == Catch::Approx(0.00125f));
+    CHECK(Dispersion(HandlingClass::Rifle, 0.0007f) == 0.0007f);
+}
+
+// Restores the built-in tuning when a test is done with it.
+struct TuningGuard
+{
+    ~TuningGuard() { CurrentTuning() = DefaultTuning(); }
+};
+
+TEST_CASE("Tuning changes apply immediately", "[weapons][handling][tuning]")
+{
+    TuningGuard guard;
+    Tuning& tuning = CurrentTuning();
+    ClassTuning& rifle = tuning.classes[static_cast<int>(HandlingClass::Rifle)];
+
+    rifle.recoil[static_cast<int>(Stance::Kneeling)] = 0.5f;
+    CHECK(RecoilFactor(HandlingClass::Rifle, false, Stance::Kneeling, false) == 0.5f);
+    CHECK(RecoilFactor(HandlingClass::Rifle, false, Stance::Standing, false) == 1.0f);
+
+    rifle.spread = 2;
+    CHECK(Dispersion(HandlingClass::Rifle, 0.001f) == Catch::Approx(0.002f));
+
+    rifle.accel = 0;
+    CHECK(InstantFollow(HandlingClass::Rifle));
+
+    tuning.swayStance[static_cast<int>(Stance::Kneeling)] = 0;
+    CHECK(SwayFactor(HandlingClass::Rifle, Stance::Kneeling, false) == 0);
+}
+
+TEST_CASE("A weapon can have its own tuning row", "[weapons][handling][tuning]")
+{
+    TuningGuard guard;
+    CHECK(FindOverride("M60") == nullptr);
+    CHECK(&Params(HandlingClass::MachineGun, "M60") == &Params(HandlingClass::MachineGun));
+
+    ClassTuning* m60 = AddOverride("M60", HandlingClass::MachineGun);
+    REQUIRE(m60 != nullptr);
+    CHECK(m60->accel == Params(HandlingClass::MachineGun).accel);
+    m60->accel = 0.5f;
+    CHECK(Follow(Params(HandlingClass::MachineGun, "m60")).accel == 0.5f);
+    CHECK(Follow(Params(HandlingClass::MachineGun, "PK")).accel == Follow(HandlingClass::MachineGun).accel);
+
+    RemoveOverride("M60");
+    CHECK(FindOverride("M60") == nullptr);
+}
+
+TEST_CASE("Tuning saves and loads", "[weapons][handling][tuning]")
+{
+    TuningGuard guard;
+    const char* path = "temp_weapon_tuning.cfg";
+    Tuning changed = DefaultTuning();
+    changed.classes[static_cast<int>(HandlingClass::Launcher)].recoil[2] = 0.25f;
+    changed.breathAmplitude = 0.004f;
+    changed.windedRecovery = 0.1f;
+    CurrentTuning() = changed;
+    ClassTuning* own = AddOverride("CarlGustav", HandlingClass::Launcher);
+    REQUIRE(own != nullptr);
+    own->maxSpeed = 0.75f;
+    REQUIRE(SaveTuning(path, CurrentTuning()));
+
+    Tuning loaded = DefaultTuning();
+    REQUIRE(LoadTuning(path, loaded));
+    std::remove(path);
+    CHECK(loaded.classes[static_cast<int>(HandlingClass::Launcher)].recoil[2] == 0.25f);
+    CHECK(loaded.breathAmplitude == Catch::Approx(0.004f));
+    CHECK(loaded.windedRecovery == Catch::Approx(0.1f));
+    REQUIRE(loaded.weaponCount == 1);
+    CHECK(std::string(loaded.weapons[0].name) == "CarlGustav");
+    CHECK(loaded.weapons[0].params.maxSpeed == 0.75f);
+    CHECK(loaded.weapons[0].params.accel == Params(HandlingClass::Launcher).accel);
+    CHECK(LoadTuning("does_not_exist.cfg", loaded) == false);
+}
+
+TEST_CASE("A tuning file may list only what it changes", "[weapons][handling][tuning]")
+{
+    const char* path = "temp_weapon_tuning_partial.cfg";
+    std::FILE* file = std::fopen(path, "w");
+    REQUIRE(file != nullptr);
+    std::fputs("# comment\nmachineGun.recoilProne = 0.5  # trailing\nrifle.nonsense = 3\nbogus line\n"
+               "global.swayKneeling = 0.6\n",
+               file);
+    std::fclose(file);
+    Tuning loaded = DefaultTuning();
+    loaded.classes[0].sway = 99; // reset by the load
+    REQUIRE(LoadTuning(path, loaded));
+    std::remove(path);
+    CHECK(loaded.classes[static_cast<int>(HandlingClass::MachineGun)].recoil[2] == 0.5f);
+    CHECK(loaded.swayStance[1] == 0.6f);
+    CHECK(loaded.classes[0].sway == DefaultTuning().classes[0].sway);
+    CHECK(loaded.classes[static_cast<int>(HandlingClass::Rifle)].accel ==
+          DefaultTuning().classes[static_cast<int>(HandlingClass::Rifle)].accel);
 }

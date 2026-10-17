@@ -1413,7 +1413,7 @@ void Man::GetFloatZone(float& minTurn, float& maxTurn) const
     const WeaponType* weapon = GetCurrentWeaponType();
     if (weapon)
     {
-        float zone = WeaponHandling::FloatZone(weapon->_handling);
+        float zone = WeaponHandling::FloatZone(weapon->HandlingParams());
         minTurn = floatMax(minTurn, -zone);
         maxTurn = floatMin(maxTurn, +zone);
     }

@@ -2051,14 +2051,10 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
         float gunYRotWanted = _gunYRotWanted;
 
         // Inertia and sway come from the weapon's weight class, not config dexterity.
-        WeaponHandling::HandlingClass handling = WeaponHandling::HandlingClass::Rifle;
-        bool bipod = false;
         const WeaponType* info = GetCurrentWeaponType();
-        if (info)
-        {
-            handling = info->_handling;
-            bipod = info->_bipod;
-        }
+        const WeaponHandling::ClassTuning& handling =
+            info ? info->HandlingParams() : WeaponHandling::Params(WeaponHandling::HandlingClass::Rifle);
+        bool bipod = info && info->_bipod;
 
         // breathing sway rides on top of the aim, in time with the breathing sound
         WeaponHandling::SwayOffset sway =
@@ -2452,7 +2448,7 @@ float Man::RifleInaccuracy() const
     woundFactor += floatMin(_winded * 2, 1) * 6;
     float speedXZ = _speed.SizeXZ();
     const WeaponType* weapon = GetCurrentWeaponType();
-    float jitter = weapon ? WeaponHandling::RestingJitter(weapon->_handling) : 0.005f;
+    float jitter = weapon ? WeaponHandling::RestingJitter(weapon->HandlingParams()) : 0.005f;
     float ret = floatMin(speedXZ * 0.5f, 1) * 0.05f + jitter;
     const MoveInfo* prim = Type()->GetMoveInfo(_primaryMove.id);
     if (prim)
@@ -2467,7 +2463,7 @@ float Man::RifleInaccuracy() const
     }
     if (weapon)
     {
-        ret *= WeaponHandling::SwayFactor(weapon->_handling, GetHandlingStance(), weapon->_bipod, _nearCover);
+        ret *= WeaponHandling::SwayFactor(weapon->HandlingParams(), GetHandlingStance(), weapon->_bipod, _nearCover);
     }
     return ret * woundFactor;
 }
