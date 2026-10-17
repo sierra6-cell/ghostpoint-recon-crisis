@@ -665,5 +665,6 @@ void ClearSelectedUnits();
 bool IsEmptySelectedUnits();
 Foundation::PackedBoolArray ListSelectedUnits();
 Team GetTeam(int i);
+void SetTeam(int i, Team team);
 
 } // namespace Poseidon

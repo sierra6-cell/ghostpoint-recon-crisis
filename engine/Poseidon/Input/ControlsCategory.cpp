@@ -9,23 +9,22 @@ namespace
 // list is the order rows appear on the screen (so it's also the
 // control-table order — keep them in sync).
 
-const UserAction kOnFoot[] = {
-    // Movement
-    UAMoveForward, UAMoveBack, UATurnLeft, UATurnRight, UAMoveLeft, UAMoveRight, UAMoveUp, UAMoveDown,
-    UAMoveFastForward, UAMoveSlowForward, UATurbo,
-    UASlow, // "Walk" — the slow-movement toggle (label/default key live in UserActionDesc)
-    // Weapons & combat
-    UAFire, UAReloadMagazine, UAToggleWeapons, UAHandgun, UALockTarget, UALockTargets, UARevealTarget, UAOptics,
-    UAZoomIn, UAZoomOut,
-    // Actions
-    UAAction,
-    // Gamepad aim grouping; hidden on KB&M on-foot rows.
-    UAAimUp, UAAimDown, UAAimLeft, UAAimRight,
-    // View / freelook
-    UALookAround, UALookAroundToggle, UALookCenter, UALookLeft, UALookRight, UALookUp, UALookDown, UALookLeftUp,
-    UALookRightUp, UALookLeftDown, UALookRightDown,
-    // HUD
-    UABinocular, UANightVision, UAN};
+const UserAction kOnFoot[] = {// Movement
+                              UAMoveForward, UAMoveBack, UATurnLeft, UATurnRight, UAMoveLeft, UAMoveRight, UAMoveUp,
+                              UAMoveDown, UAMoveFastForward, UAMoveSlowForward, UATurbo,
+                              UASlow, // "Walk" — the slow-movement toggle (label/default key live in UserActionDesc)
+                              // Weapons & combat
+                              UAFire, UAReloadMagazine, UAToggleWeapons, UAHandgun, UALockTarget, UALockTargets,
+                              UARevealTarget, UAOptics, UAZoomIn, UAZoomOut,
+                              // Actions
+                              UAAction,
+                              // Gamepad aim grouping; hidden on KB&M on-foot rows.
+                              UAAimUp, UAAimDown, UAAimLeft, UAAimRight,
+                              // View / freelook
+                              UALookAround, UALookAroundToggle, UALookCenter, UALookLeft, UALookRight, UALookUp,
+                              UALookDown, UALookLeftUp, UALookRightUp, UALookLeftDown, UALookRightDown,
+                              // HUD
+                              UABinocular, UANightVision, UAN};
 
 const UserAction kVehicles[] = {UAMoveForward,     UAMoveBack,     UAMoveFastForward,
                                 UAMoveSlowForward, UATurbo,        UATurnLeft,
@@ -59,7 +58,9 @@ const UserAction kCommon[] = {UAPrevAction,   UANextAction,
                               UAPrevChannel,  UANextChannel,
                               UANetworkStats, UANetworkPlayers,
                               UAMapZoomIn,    UAMapZoomOut,
-                              UACheatEntry,   UAN};
+                              UACheatEntry,   UASquadNext,
+                              UASquadPrev,    UATeamAlpha,
+                              UATeamBravo,    UAN};
 
 const UserAction* const kCategoryTable[ControlsCategoryCount] = {
     kOnFoot, kVehicles, kPilot, kGunner, kCommon,

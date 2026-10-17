@@ -1270,6 +1270,10 @@ UserActionDesc* InputSubsystem::GetUserActionDesc()
         UserActionDesc("MapZoomIn", IDS_USRACT_MAP_ZOOM_IN, SDL_SCANCODE_KP_PLUS, -1),
         UserActionDesc("MapZoomOut", IDS_USRACT_MAP_ZOOM_OUT, SDL_SCANCODE_KP_MINUS, -1),
         UserActionDesc("CheatEntry", IDS_USRACT_CHEAT_ENTRY, SDL_SCANCODE_KP_MINUS, -1),
+        UserActionDesc("SquadNext", IDS_USRACT_SQUAD_NEXT, SDL_SCANCODE_RIGHTBRACKET, -1),
+        UserActionDesc("SquadPrev", IDS_USRACT_SQUAD_PREV, SDL_SCANCODE_LEFTBRACKET, -1),
+        UserActionDesc("TeamAlpha", IDS_USRACT_TEAM_ALPHA, SDL_SCANCODE_SEMICOLON, -1),
+        UserActionDesc("TeamBravo", IDS_USRACT_TEAM_BRAVO, SDL_SCANCODE_APOSTROPHE, -1),
 #if _ENABLE_CHEATS
         UserActionDesc("Cheat1", IDS_USRACT_CHEAT_1, SDL_SCANCODE_RGUI, -1),
         UserActionDesc("Cheat2", IDS_USRACT_CHEAT_2, SDL_SCANCODE_RALT, -1),

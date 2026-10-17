@@ -9,6 +9,7 @@
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Input/CheatCode.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Rendering/Frame/WorldFrameObserver.hpp>
@@ -432,6 +433,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
     }
     if (!_cameraEffect && IsSimulationEnabled())
     {
+        // Ghost Recon squad keys: take over another soldier, select a fire team
+        Squad::Update();
         if (!HasMap() || _map->IsTopmost())
         {
             if (input.GetActionToDo(UAPersonView))

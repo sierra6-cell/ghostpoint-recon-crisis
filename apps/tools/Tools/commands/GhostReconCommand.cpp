@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cfloat>
+#include <chrono>
 #include <exception>
 #include <filesystem>
 #include <fstream>
@@ -1645,15 +1646,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
                 fs::path src = wav.empty() ? fs::path() : FindInInstall(grDir, "Sound", wav);
                 if (!src.empty())
                 {
-                    // written fresh (a copy would keep the install file's read-only attribute);
-                    // one left from an earlier build is the same file
-                    if (!fs::exists(staging / "s" / wav))
-                    {
-                        auto sound = ReadFile(src);
-                        std::ofstream(staging / "s" / wav, std::ios::binary)
-                            .write(reinterpret_cast<const char*>(sound.data()),
-                                   static_cast<std::streamsize>(sound.size()));
-                    }
+                    // written fresh: a copy would keep the install file's read-only attribute
+                    auto sound = ReadFile(src);
+                    std::ofstream(staging / "s" / wav, std::ios::binary)
+                        .write(reinterpret_cast<const char*>(sound.data()), static_cast<std::streamsize>(sound.size()));
                     f.sound = "{\"\\gr\\s\\" + wav + "\",1,1}";
                 }
                 fire.push_back(f);
@@ -1894,36 +1890,64 @@ void WriteTestMission(const fs::path& folder)
     m << "class OutroLoose\n{\n\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n};\n";
 }
 
-// Empties a folder tree. A folder that is open somewhere (an Explorer window,
-// a shell whose working directory is inside it) cannot be removed, so files
-// are deleted and folders that cannot go are left behind, empty.
-void RemoveTree(const fs::path& path)
+// A squad mission on Everon: the player leads a six-man Ghost Recon squad in
+// one group (three riflemen, a gunner, a sniper, demolitions), split by the
+// engine into Alpha (the first three) and Bravo. Squad keys: [ ] switch
+// soldier, ; ' select Alpha / Bravo for the command menu.
+void WriteSquadMission(const fs::path& folder)
+{
+    fs::create_directories(folder);
+    std::ofstream m(folder / "mission.sqm");
+    const double x = 10880.7, z = 8705.3;
+    const char* types[] = {"GR_US_Rifleman", "GR_US_Rifleman", "GR_US_Rifleman",
+                           "GR_US_Gunner",   "GR_US_Sniper",   "GR_US_Demolitions"};
+    const int count = 6;
+    m << "version=11;\nclass Mission\n{\n\taddOns[]={\"GhostRecon\"};\n\taddOnsAuto[]={\"GhostRecon\"};\n"
+         "\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n\tclass Groups\n\t{\n\t\titems=1;\n"
+         "\t\tclass Item0\n\t\t{\n\t\t\tside=\"WEST\";\n\t\t\tclass Vehicles\n\t\t\t{\n\t\t\t\titems="
+      << count << ";\n";
+    for (int i = 0; i < count; i++)
+    {
+        // a wedge behind the leader
+        double dx = (i % 2 ? -1.0 : 1.0) * 2.5 * ((i + 1) / 2);
+        double dz = -3.0 * ((i + 1) / 2);
+        m << "\t\t\t\tclass Item" << i << "\n\t\t\t\t{\n"
+          << "\t\t\t\t\tposition[]={" << x + dx << ",0," << z + dz << "};\n"
+          << "\t\t\t\t\tazimut=0;\n\t\t\t\t\tid=" << i << ";\n\t\t\t\t\tside=\"WEST\";\n"
+          << "\t\t\t\t\tvehicle=\"" << types[i] << "\";\n"
+          << "\t\t\t\t\ttext=\"gr" << i + 1 << "\";\n"
+          << (i == 0 ? "\t\t\t\t\tleader=1;\n\t\t\t\t\tplayer=\"PLAYER COMMANDER\";\n" : "")
+          << "\t\t\t\t\tskill=0.6;\n\t\t\t\t};\n";
+    }
+    m << "\t\t\t};\n\t\t};\n\t};\n";
+    m << "};\n";
+    m << "class Intro\n{\n\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n};\n";
+    m << "class OutroWin\n{\n\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n};\n";
+    m << "class OutroLoose\n{\n\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n};\n";
+}
+
+// Deletes what it can of a folder tree. Windows can refuse to delete a file
+// for a while after it was written (a virus scanner reading it) or a folder
+// that is open somewhere; whatever is left is tried again next time.
+void RemoveTreeBestEffort(const fs::path& path)
 {
     std::error_code ec;
-    if (!fs::exists(path, ec))
+    fs::remove_all(path, ec);
+    if (!ec)
     {
         return;
     }
-    std::vector<fs::path> dirs{path}, files;
+    std::vector<fs::path> entries;
     for (auto it = fs::recursive_directory_iterator(path, ec); !ec && it != fs::recursive_directory_iterator();
          it.increment(ec))
     {
-        (it->is_directory(ec) ? dirs : files).push_back(it->path());
+        entries.push_back(it->path());
     }
-    for (const auto& f : files)
+    for (auto e = entries.rbegin(); e != entries.rend(); ++e)
     {
-        // Sound files are unchanged copies of the install's and are reused if they
-        // cannot be deleted (Windows can refuse a program deleting media files
-        // in protected folders); anything else must go.
-        if (!fs::remove(f, ec) && ec && Ext(f) != ".wav")
-        {
-            throw fs::filesystem_error("remove", f, ec);
-        }
+        fs::remove(*e, ec);
     }
-    for (auto d = dirs.rbegin(); d != dirs.rend(); ++d)
-    {
-        fs::remove(*d, ec); // may stay; it is empty either way
-    }
+    fs::remove(path, ec);
 }
 
 void SetupMod(CLI::App& gr)
@@ -1943,8 +1967,22 @@ void SetupMod(CLI::App& gr)
             try
             {
                 fs::path mod = fs::absolute(modDir);
-                fs::path staging = mod / "staging" / "gr";
-                RemoveTree(mod / "staging");
+                // Built next to the mod, not in it (the game loads the mod folder and
+                // would take an unpacked addon in it for one of its own), in a new
+                // folder each time: files of the previous build cannot always be
+                // deleted yet, so old builds are cleared as far as possible.
+                fs::path stagingBase = mod.parent_path() / (mod.filename().string() + "_staging");
+                {
+                    std::error_code ec;
+                    for (auto it = fs::directory_iterator(stagingBase, ec); !ec && it != fs::directory_iterator();
+                         it.increment(ec))
+                    {
+                        RemoveTreeBestEffort(it->path());
+                    }
+                }
+                fs::path stagingRoot =
+                    stagingBase / std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
+                fs::path staging = stagingRoot / "gr";
                 fs::create_directories(staging / "a");
                 fs::path chr = fs::path(grDir) / character;
 
@@ -1990,7 +2028,7 @@ void SetupMod(CLI::App& gr)
                 std::cout << "Soldier: " << chr.filename().string() << " (" << lods.size() << " LODs)" << std::endl;
 
                 // Moves: plan every state of the game's CfgMovesMC.
-                fs::path configText = mod / "staging" / "config_cwa.cpp";
+                fs::path configText = stagingRoot / "config_cwa.cpp";
                 if (ConfigCommand::Debin((fs::path(cwaDir) / "BIN" / "CONFIG.BIN").string(), configText.string()) != 0)
                 {
                     throw std::runtime_error("cannot read the game config");
@@ -2130,6 +2168,17 @@ void SetupMod(CLI::App& gr)
                     "\t\t\t\"zbran\",1,\"roura\",1\n\t\t};\n";
                 std::cout << "Gestures: " << (sizeof(gestureList) / sizeof(gestureList[0])) << std::endl;
 
+                // Names of the engine's Ghost Recon key actions (Controls screen),
+                // merged into the game's string table when the addon loads.
+                {
+                    std::ofstream strings(staging / "stringtable.csv");
+                    strings << "LANGUAGE,English\n"
+                               "STR_USRACT_SQUAD_NEXT,Next squad member\n"
+                               "STR_USRACT_SQUAD_PREV,Previous squad member\n"
+                               "STR_USRACT_TEAM_ALPHA,Select Alpha team\n"
+                               "STR_USRACT_TEAM_BRAVO,Select Bravo team\n";
+                }
+
                 // Weapons.
                 const std::string weapons = BuildWeapons(grDir, staging, lines);
 
@@ -2192,6 +2241,7 @@ void SetupMod(CLI::App& gr)
                     throw std::runtime_error("cannot pack gr.pbo");
                 }
                 WriteTestMission(mod / "missions" / "gr_test.Eden");
+                WriteSquadMission(mod / "missions" / "gr_squad.Eden");
                 std::cout << "Mod ready: " << mod.string() << std::endl;
             }
             catch (const CLI::RuntimeError&)

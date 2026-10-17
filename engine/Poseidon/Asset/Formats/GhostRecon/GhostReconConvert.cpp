@@ -989,15 +989,18 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
         lods.push_back(std::move(visual));
     }
 
-    // First-person view: the detailed model without the head and the left arm,
-    // which reaches across the camera to the weapon's fore grip.
+    // First-person view: the detailed model without the head, upper chest, arms and
+    // weapons. Ghost Recon's weapon-ready poses hold the rifle shouldered, right
+    // under the eye, so like Ghost Recon the view shows no weapon (aiming down
+    // sights shows the sight picture); the legs stay for looking down.
     {
         MLOD::WriterLod pilot = lods.front();
         pilot.resolution = MLOD::LodViewPilot;
         std::vector<const MLOD::WriterSelection*> hidden;
         for (const auto& sel : pilot.selections)
         {
-            for (const char* name : {"hlava", "krk", "Neck2", "LBicep", "LForearm", "lruka"})
+            for (const char* name :
+                 {"hlava", "krk", "Neck2", "SpineTop", "LBicep", "LForearm", "lruka", "RBicep", "RForearm", "pruka"})
             {
                 if (sel.name == name)
                 {
@@ -1008,6 +1011,13 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
         std::vector<bool> keep(pilot.faces.size(), true);
         for (size_t f = 0; f < pilot.faces.size(); f++)
         {
+            for (const auto& sel : pilot.selections)
+            {
+                if (sel.name.rfind("proxy:", 0) == 0 && sel.faces[f])
+                {
+                    keep[f] = false; // weapon proxies
+                }
+            }
             for (const auto& v : pilot.faces[f].vertices)
             {
                 for (const auto* sel : hidden)

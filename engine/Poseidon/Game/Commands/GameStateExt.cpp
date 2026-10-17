@@ -776,6 +776,7 @@ GameValue ObjSideChat(const GameState* state, GameValuePar oper1, GameValuePar o
 GameValue ObjSideRadio(const GameState* state, GameValuePar oper1, GameValuePar oper2);
 GameValue ObjStop(const GameState* state, GameValuePar oper1, GameValuePar oper2);
 GameValue ObjSwitchCamera(const GameState* state, GameValuePar oper1, GameValuePar oper2);
+GameValue ObjSelectPlayer(const GameState* state, GameValuePar oper1);
 GameValue ObjSwitchLight(const GameState* state, GameValuePar oper1, GameValuePar oper2);
 GameValue ObjSwitchMove(const GameState* state, GameValuePar oper1, GameValuePar oper2);
 GameValue ObjVehicleChat(const GameState* state, GameValuePar oper1, GameValuePar oper2);
@@ -1019,6 +1020,8 @@ static const GameFunction* GetExtUnary(int& count)
         GameFunction(GameNothing, "unassignVehicle", ObjUnassignVehicle, GameObject),
 
         GameFunction(GameNothing, "removeAllWeapons", ObjRemoveAllWeapons, GameObject),
+        // Ghost Recon squad play: take over a soldier of the player's group
+        GameFunction(GameNothing, "selectPlayer", ObjSelectPlayer, GameObject),
 
         GameFunction(GameNothing, "clearWeaponCargo", ObjClearWeaponCargo, GameObject),
         GameFunction(GameNothing, "clearMagazineCargo", ObjClearMagazineCargo, GameObject),

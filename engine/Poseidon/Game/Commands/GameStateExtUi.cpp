@@ -18,6 +18,7 @@
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/AIRadio.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Vehicles/Ground/Car.hpp>
@@ -2859,5 +2860,17 @@ GameValue GrpAllowFleeing(const GameState* state, GameValuePar oper1, GameValueP
     }
 
     grp->AllowFleeing(oper2);
+    return NOTHING;
+}
+
+// selectPlayer unit: the player takes over `unit`, a living soldier of his own
+// group (Ghost Recon squad play, Squad::SwitchPlayerTo).
+GameValue ObjSelectPlayer(const GameState* state, GameValuePar oper1)
+{
+    Person* person = dyn_cast<Person>(GetObject(oper1));
+    if (person && person->Brain())
+    {
+        Squad::SwitchPlayerTo(person->Brain());
+    }
     return NOTHING;
 }
