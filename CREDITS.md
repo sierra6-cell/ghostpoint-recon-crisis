@@ -52,6 +52,10 @@ in [`thirdparty/README.md`](thirdparty/README.md), and dependencies are declared
 - **RenderDoc** in-application API header (Baldur Karlsson).
 - **Khronos** `khrplatform.h` (The Khronos Group).
 
+**Format documentation**
+
+- **RSE-file-formats** — Red Storm (Ghost Recon) file format templates by Alexander Evdokimov (MIT), <https://github.com/AlexKimov/RSE-file-formats>; the Ghost Recon readers in `engine/Poseidon/Asset/Formats/GhostRecon/` follow its layouts.
+
 **Resolved via vcpkg**
 
 - **SDL3** — windowing, input, and platform abstraction (Sam Lantinga and the SDL team).

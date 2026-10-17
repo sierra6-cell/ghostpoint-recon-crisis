@@ -369,8 +369,13 @@ class MLODLoader
             {
                 if (sel.pointWeights[pointIdx] > 0 && pointIdx < pointToVertices.size())
                 {
+                    // Wire byte b means weight (-b) / 255 (1 = full), as in Shape::LoadTagged.
+                    const uint8_t weight = static_cast<uint8_t>(-sel.pointWeights[pointIdx]);
                     for (uint32_t vertIdx : pointToVertices[pointIdx])
+                    {
                         selection.vertexIndices.push_back(vertIdx);
+                        selection.vertexWeights.push_back(weight);
+                    }
                 }
             }
             size_t triIdx = 0;
