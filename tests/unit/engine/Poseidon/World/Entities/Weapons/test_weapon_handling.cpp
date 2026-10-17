@@ -1,0 +1,316 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace Poseidon::WeaponHandling;
+
+static WeaponTraits Rifle()
+{
+    WeaponTraits t;
+    t.magazineAmmo = 30;
+    return t;
+}
+
+static constexpr HandlingClass ByWeight[] = {HandlingClass::Light,         HandlingClass::Rifle,
+                                             HandlingClass::RifleAttached, HandlingClass::LightLauncher,
+                                             HandlingClass::MachineGun,    HandlingClass::Launcher};
+static constexpr int NumClasses = 6;
+
+TEST_CASE("Weapons are classified by weight from their config traits", "[weapons][handling]")
+{
+    WeaponTraits pistol;
+    pistol.handGun = true;
+    pistol.magazineAmmo = 8;
+    CHECK(Classify(pistol) == HandlingClass::Light);
+
+    CHECK(Classify(Rifle()) == HandlingClass::Rifle);
+
+    WeaponTraits rifleGL = Rifle();
+    rifleGL.muzzles = 2;
+    CHECK(Classify(rifleGL) == HandlingClass::RifleAttached);
+
+    WeaponTraits sniper = Rifle();
+    sniper.magazineAmmo = 5;
+    sniper.minOpticsZoom = 0.07f;
+    CHECK(Classify(sniper) == HandlingClass::RifleAttached);
+
+    WeaponTraits mg = Rifle();
+    mg.magazineAmmo = 100;
+    CHECK(Classify(mg) == HandlingClass::MachineGun);
+
+    WeaponTraits law;
+    law.launcher = true;
+    law.magazineAmmo = 1;
+    law.magazineSlots = 2;
+    CHECK(Classify(law) == HandlingClass::LightLauncher);
+
+    WeaponTraits at;
+    at.launcher = true;
+    at.magazineAmmo = 1;
+    at.magazineSlots = 6;
+    CHECK(Classify(at) == HandlingClass::Launcher);
+}
+
+TEST_CASE("Config handling entry overrides the inferred class", "[weapons][handling]")
+{
+    HandlingClass c = HandlingClass::Rifle;
+    CHECK(ParseHandling("LIGHT", c));
+    CHECK(c == HandlingClass::Light);
+    CHECK(ParseHandling("rifleGL", c));
+    CHECK(c == HandlingClass::RifleAttached);
+    CHECK(ParseHandling("heavy", c));
+    CHECK(c == HandlingClass::MachineGun);
+    CHECK(ParseHandling("launcher", c));
+    CHECK(c == HandlingClass::Launcher);
+    CHECK_FALSE(ParseHandling("medium", c));
+    CHECK(c == HandlingClass::Launcher);
+    CHECK_FALSE(ParseHandling(nullptr, c));
+}
+
+TEST_CASE("Floating zone scales with weight", "[weapons][handling]")
+{
+    CHECK(FloatZone(HandlingClass::Light) == 0.0f);
+    CHECK(FloatZone(HandlingClass::Light) < FloatZone(HandlingClass::Rifle));
+    CHECK(FloatZone(HandlingClass::Rifle) < FloatZone(HandlingClass::RifleAttached));
+    CHECK(FloatZone(HandlingClass::RifleAttached) < FloatZone(HandlingClass::MachineGun));
+}
+
+// Seconds for the gun to settle within 1 mrad of a still aim `distance` radians away.
+static float SettleTime(HandlingClass handling, float distance)
+{
+    float pos = 0, speed = 0;
+    const float dt = 1.0f / 60;
+    for (int frame = 1; frame < 600; frame++)
+    {
+        StepFollow(pos, speed, distance, 0, Follow(handling), dt);
+        if (std::fabs(distance - pos) < 1e-3f && std::fabs(speed) < 0.05f)
+        {
+            return frame * dt;
+        }
+    }
+    return 1e10f;
+}
+
+TEST_CASE("Heavier weapons take longer to get moving and to settle on the aim", "[weapons][handling]")
+{
+    CHECK(InstantFollow(HandlingClass::Light));
+    for (int i = 1; i < NumClasses; i++)
+    {
+        CHECK_FALSE(InstantFollow(ByWeight[i]));
+    }
+    for (int i = 1; i < NumClasses - 1; i++)
+    {
+        CHECK(Follow(ByWeight[i]).accel > Follow(ByWeight[i + 1]).accel);
+        CHECK(SettleTime(ByWeight[i], 0.5f) < SettleTime(ByWeight[i + 1], 0.5f));
+        CHECK(SettleTime(ByWeight[i], 0.05f) < SettleTime(ByWeight[i + 1], 0.05f));
+    }
+    // a big swing with a heavy launcher is slow but finishes within two and a half seconds
+    CHECK(SettleTime(HandlingClass::Launcher, 0.5f) < 2.5f);
+}
+
+TEST_CASE("The gun settles without overshooting much", "[weapons][handling]")
+{
+    for (int i = 1; i < NumClasses; i++)
+    {
+        float pos = 0, speed = 0, maxPos = 0;
+        for (int frame = 0; frame < 240; frame++)
+        {
+            StepFollow(pos, speed, 0.3f, 0, Follow(ByWeight[i]), 1.0f / 60);
+            maxPos = std::max(maxPos, pos);
+        }
+        CHECK(pos == Catch::Approx(0.3f).margin(1e-3));
+        CHECK(maxPos < 0.3f * 1.05f);
+    }
+}
+
+TEST_CASE("A steadily moving aim is matched in speed once the gun catches up", "[weapons][handling]")
+{
+    float pos = 0, speed = 0, aim = 0;
+    const float aimSpeed = 1.0f, dt = 1.0f / 60;
+    for (int frame = 0; frame < 180; frame++)
+    {
+        aim += aimSpeed * dt;
+        StepFollow(pos, speed, aim, aimSpeed, Follow(HandlingClass::MachineGun), dt);
+    }
+    CHECK(speed == Catch::Approx(aimSpeed).margin(0.05));
+    CHECK(aim - pos < 0.02f);
+}
+
+TEST_CASE("Random sway grows with weight and shrinks from standing to prone", "[weapons][handling]")
+{
+    for (HandlingClass h : ByWeight)
+    {
+        CHECK(SwayFactor(h, Stance::Standing, false) > SwayFactor(h, Stance::Kneeling, false));
+        CHECK(SwayFactor(h, Stance::Kneeling, false) > SwayFactor(h, Stance::Prone, false));
+        CHECK(SwayFactor(h, Stance::Prone, false) > 0);
+    }
+    for (int i = 0; i < NumClasses - 1; i++)
+    {
+        CHECK(SwayFactor(ByWeight[i], Stance::Standing, false) < SwayFactor(ByWeight[i + 1], Stance::Standing, false));
+    }
+}
+
+static float BreathAmplitude(HandlingClass h, Stance stance, bool bipod, bool cover, float winded)
+{
+    // phase 0.25 is the top of the breath
+    return BreathingSway(h, stance, bipod, cover, winded, 0.25f).elevation;
+}
+
+TEST_CASE("Breathing sway is biggest standing, scales with weight and never stops", "[weapons][handling]")
+{
+    for (int i = 1; i < NumClasses; i++)
+    {
+        HandlingClass h = ByWeight[i];
+        float standing = BreathAmplitude(h, Stance::Standing, false, false, 0);
+        float kneeling = BreathAmplitude(h, Stance::Kneeling, false, false, 0);
+        float prone = BreathAmplitude(h, Stance::Prone, false, false, 0);
+        CHECK(standing > kneeling);
+        CHECK(kneeling > prone);
+        CHECK(prone > 0);
+        // resting on cover is as steady as prone
+        CHECK(BreathAmplitude(h, Stance::Kneeling, false, true, 0) == Catch::Approx(prone));
+        // winded after a sprint
+        CHECK(BreathAmplitude(h, Stance::Standing, false, false, 1) > standing * 2.5f);
+    }
+    for (int i = 0; i < NumClasses - 1; i++)
+    {
+        CHECK(BreathAmplitude(ByWeight[i], Stance::Standing, false, false, 0) <
+              BreathAmplitude(ByWeight[i + 1], Stance::Standing, false, false, 0));
+        CHECK(BreathAmplitude(ByWeight[i], Stance::Standing, false, false, 1) <
+              BreathAmplitude(ByWeight[i + 1], Stance::Standing, false, false, 1));
+    }
+    // a machine gun standing sways well over twice as much as a rifle
+    CHECK(BreathAmplitude(HandlingClass::MachineGun, Stance::Standing, false, false, 0) >
+          2 * BreathAmplitude(HandlingClass::Rifle, Stance::Standing, false, false, 0));
+}
+
+TEST_CASE("Pistols and SMGs only sway when winded", "[weapons][handling]")
+{
+    for (Stance s : {Stance::Standing, Stance::Kneeling, Stance::Prone})
+    {
+        CHECK(BreathAmplitude(HandlingClass::Light, s, false, false, 0) == 0);
+        CHECK(BreathAmplitude(HandlingClass::Light, s, false, false, 0.5f) > 0);
+    }
+    CHECK(RestingJitter(HandlingClass::Light) == 0);
+    CHECK(RestingJitter(HandlingClass::Rifle) > 0);
+
+    WeaponTraits smg = Rifle();
+    smg.initSpeed = 400;
+    CHECK(Classify(smg) == HandlingClass::Light);
+    WeaponTraits rifle = Rifle();
+    rifle.initSpeed = 900;
+    CHECK(Classify(rifle) == HandlingClass::Rifle);
+}
+
+TEST_CASE("Bipods remove sway only when prone or resting on cover", "[weapons][handling]")
+{
+    WeaponTraits mg = Rifle();
+    mg.magazineAmmo = 100;
+    CHECK(HasBipod(mg, Classify(mg)));
+
+    WeaponTraits sniper = Rifle();
+    sniper.magazineAmmo = 5;
+    sniper.minOpticsZoom = 0.07f;
+    CHECK(HasBipod(sniper, Classify(sniper)));
+
+    CHECK_FALSE(HasBipod(Rifle(), HandlingClass::Rifle));
+    WeaponTraits at;
+    at.launcher = true;
+    CHECK_FALSE(HasBipod(at, Classify(at)));
+
+    const HandlingClass h = HandlingClass::MachineGun;
+    CHECK(SwayFactor(h, Stance::Prone, true) == 0);
+    CHECK(SwayFactor(h, Stance::Kneeling, true, true) == 0);
+    CHECK(BreathAmplitude(h, Stance::Prone, true, false, 1) == 0);
+    CHECK(BreathAmplitude(h, Stance::Standing, true, true, 1) == 0);
+    // bipod not resting on anything: no help
+    CHECK(SwayFactor(h, Stance::Standing, true) == SwayFactor(h, Stance::Standing, false));
+    CHECK(BreathAmplitude(h, Stance::Kneeling, true, false, 0) ==
+          BreathAmplitude(h, Stance::Kneeling, false, false, 0));
+}
+
+TEST_CASE("Sway keeps time with the breathing sound", "[weapons][handling]")
+{
+    // slow and calm at rest, panting in time with the breathing loop when winded
+    CHECK(BreathPeriod(1.16f, 1.0f, 0) > 4.0f);
+    CHECK(BreathPeriod(1.16f, 1.0f, 1) == Catch::Approx(1.16f));
+    CHECK(BreathPeriod(1.16f, 1.0f, 0.25f) < BreathPeriod(1.16f, 1.0f, 0));
+    CHECK(BreathPeriod(1.16f, 1.0f, 0.25f) > BreathPeriod(1.16f, 1.0f, 1));
+    CHECK(BreathPeriod(0, 1.0f, 1) > 0);
+
+    SwayOffset start = BreathingSway(HandlingClass::Rifle, Stance::Standing, false, false, 0.5f, 0);
+    SwayOffset end = BreathingSway(HandlingClass::Rifle, Stance::Standing, false, false, 0.5f, 1);
+    CHECK(start.elevation == Catch::Approx(end.elevation).margin(1e-6));
+    CHECK(start.turn == Catch::Approx(end.turn).margin(1e-6));
+}
+
+TEST_CASE("Being winded lasts longer than tiredness", "[weapons][handling]")
+{
+    // straight up with tiredness
+    CHECK(UpdateWinded(0.2f, 0.8f, 0, 0.1f) == 0.8f);
+
+    // then recovers more slowly
+    float tired = 1, winded = 1;
+    const float recovery = 0.05f, dt = 0.1f;
+    int tiredSteps = 0, windedSteps = 0;
+    for (int i = 0; i < 2000 && winded > 0; i++)
+    {
+        tired = std::max(0.0f, tired - recovery * dt);
+        winded = UpdateWinded(winded, tired, recovery, dt);
+        tiredSteps += tired > 0;
+        windedSteps += winded > 0;
+        CHECK(winded >= tired);
+    }
+    CHECK(windedSteps > tiredSteps * 2);
+}
+
+TEST_CASE("A short sprint already makes sway clearly bigger", "[weapons][handling]")
+{
+    float rested = BreathingSway(HandlingClass::Rifle, Stance::Standing, false, false, 0, 0.25f).elevation;
+    float shortSprint = BreathingSway(HandlingClass::Rifle, Stance::Standing, false, false, 0.25f, 0.25f).elevation;
+    CHECK(shortSprint > rested * 2);
+}
+
+TEST_CASE("Bipods soak up recoil only when resting", "[weapons][handling]")
+{
+    CHECK(RecoilFactor(true, Stance::Prone, false) < 0.2f);
+    CHECK(RecoilFactor(true, Stance::Kneeling, true) < 0.5f);
+    CHECK(RecoilFactor(true, Stance::Standing, false) == 1.0f);
+    CHECK(RecoilFactor(false, Stance::Prone, false) == 1.0f);
+}
+
+TEST_CASE("A quick flick and stop settles without wobbling", "[weapons][handling]")
+{
+    // aim swings 0.3 rad in 0.1 s and stops; the gun must not swing back and forth
+    for (int i = 1; i < NumClasses; i++)
+    {
+        float pos = 0, speed = 0, aim = 0, aimSpeed = 0;
+        const float dt = 1.0f / 60;
+        int reversals = 0;
+        float lastSpeed = 0;
+        for (int frame = 0; frame < 300; frame++)
+        {
+            float newAim = frame < 6 ? aim + 0.05f : aim;
+            // smoothed like Man::MoveWeapons
+            aimSpeed += ((newAim - aim) / dt - aimSpeed) * std::min(dt * 20, 1.0f);
+            aim = newAim;
+            StepFollow(pos, speed, aim, aimSpeed, Follow(ByWeight[i]), dt);
+            if (speed * lastSpeed < 0 && std::fabs(speed) > 0.01f)
+            {
+                reversals++;
+            }
+            lastSpeed = speed;
+        }
+        CHECK(reversals == 0);
+        CHECK(pos == Catch::Approx(0.3f).margin(1e-3));
+    }
+}
+
+TEST_CASE("Infantry machine guns fire a wider cone", "[weapons][handling]")
+{
+    CHECK(MinDispersion(HandlingClass::MachineGun) > 0.0007f);
+    CHECK(MinDispersion(HandlingClass::Rifle) == 0);
+}

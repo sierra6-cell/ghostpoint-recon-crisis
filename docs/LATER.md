@@ -1,0 +1,20 @@
+# Later
+
+Gameplay systems to come back to after the first playable version.
+
+- Correct equipment inaccuracies
+- Rework the healing system and add CASEVAC
+- Radio and supports
+- Pre-plan the movements, actions and behaviours of other squads in a mission, when present
+- Graphical effects
+- More in-depth vehicle and aircraft rework, JTAC system
+- Change the campaign's 1980s references to late 1990s / early 2000s
+- Reworked vehicle damage (for example, .50 cal can penetrate BMPs and BRDMs)
+- Rework damage models and physics
+- Destructible cover
+- Dynamic open world campaign
+- Anti-materiel rifles
+- Crew-served weapons
+- Rework reload animations
+- Consider doubling terrain size
+- Grass, sky, lighting, fog
