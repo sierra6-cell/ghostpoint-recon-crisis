@@ -1,6 +1,7 @@
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconConvert.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
@@ -12,6 +13,23 @@ namespace Poseidon::Asset::Formats::GhostRecon
 {
 namespace
 {
+bool EqualsIgnoreCase(const std::string& a, const char* b)
+{
+    size_t n = std::strlen(b);
+    if (a.size() != n)
+    {
+        return false;
+    }
+    for (size_t i = 0; i < n; i++)
+    {
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i])))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
 // Column c, row r of the 3x3 part.
 float& At(Affine& a, int r, int c)
 {
@@ -274,7 +292,8 @@ std::string EngineBoneName(const std::string& grBone)
     return grBone;
 }
 
-RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace, const Animation* upper)
+RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace, const Animation* upper,
+                   WeaponPlacement weapons)
 {
     RtmAnimation rtm;
     const size_t nBones = skeleton.bones.size();
@@ -306,11 +325,57 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
         top = MatchTracks(skeleton, *upper, nullptr);
     }
 
-    std::vector<Affine> bindInverse = BindPose(skeleton);
+    const std::vector<Affine> bind = BindPose(skeleton);
+    std::vector<Affine> bindInverse = bind;
     for (auto& a : bindInverse)
     {
         a = InverseRigid(a);
     }
+
+    // Slung weapons, in the bind pose (Ghost Recon space: the character faces
+    // -Y, so +Y is behind him and -X his right): diagonally across the back,
+    // the rifle's muzzle over the left shoulder and the launcher's over the
+    // right, the gun's top facing out. A weapon's frame is the right hand's
+    // (grip at the origin, barrel along +Y, top along +Z), so each is given as
+    // the transform from the hand's bind frame to the slung frame.
+    int spine = -1;
+    for (size_t b = 0; b < nBones; b++)
+    {
+        if (skeleton.bones[b].name == "SpineTop")
+        {
+            spine = static_cast<int>(b);
+        }
+    }
+    auto slung = [&](float side, float behind, float gripBack) -> Affine
+    {
+        if (spine < 0 || rightHand < 0)
+        {
+            return {};
+        }
+        const float unit = 0.01f / scale; // centimetres in the skeleton's units
+        Vec3 barrel{side, 0, 1};
+        float len = std::sqrt(barrel.x * barrel.x + barrel.z * barrel.z);
+        barrel = {barrel.x / len, 0, barrel.z / len};
+        const Vec3 top{0, 1, 0};
+        const Vec3 aside{barrel.y * top.z - barrel.z * top.y, barrel.z * top.x - barrel.x * top.z,
+                         barrel.x * top.y - barrel.y * top.x};
+        const Affine& s = bind[spine];
+        Affine frame;
+        for (int r = 0; r < 3; r++)
+        {
+            const float a[3] = {aside.x, aside.y, aside.z}, f[3] = {barrel.x, barrel.y, barrel.z},
+                        t[3] = {top.x, top.y, top.z};
+            At(frame, r, 0) = a[r];
+            At(frame, r, 1) = f[r];
+            At(frame, r, 2) = t[r];
+        }
+        frame.m[9] = s.m[9] - barrel.x * gripBack * unit;
+        frame.m[10] = s.m[10] + behind * unit;
+        frame.m[11] = s.m[11] - barrel.z * gripBack * unit;
+        return Multiply(frame, bindInverse[rightHand]);
+    };
+    const Affine rifleSlung = slung(0.45f, 14, 20);
+    const Affine launcherSlung = slung(-0.45f, 16, 5);
 
     const uint32_t first = main.first;
     const uint32_t last = main.last;
@@ -383,8 +448,17 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
         }
         if (rightHand >= 0)
         {
-            phase.matrices.push_back(phase.matrices[rightHand]);
-            phase.matrices.push_back(phase.matrices[rightHand]);
+            auto place = [&](bool inHands, const Affine& slung)
+            {
+                if (inHands || spine < 0)
+                {
+                    return phase.matrices[rightHand];
+                }
+                // the weapon's bind frame (on the hand) -> slung on the back, carried by the spine
+                return ToEngineSpace(Multiply(Multiply(world[spine], bindInverse[spine]), slung), scale);
+            };
+            phase.matrices.push_back(place(weapons.rifleInHands, rifleSlung));
+            phase.matrices.push_back(place(weapons.launcherInHands, launcherSlung));
         }
         rtm.phases.push_back(std::move(phase));
     }
@@ -438,6 +512,15 @@ Vec3 ToEngine(const Vec3& v, float scale)
             AxisSign[2] * g[AxisSource[2]] * scale};
 }
 
+Vec3 ToFile(const Vec3& v, const ConvertOptions& options, float scale)
+{
+    if (options.weaponFrame)
+    {
+        return {-v.y * scale, v.z * scale, v.x * scale};
+    }
+    return ToEngine(v, scale);
+}
+
 MLOD::WriterLod ToVisualLod(const Model& model, const ConvertOptions& options)
 {
     MLOD::WriterLod lod;
@@ -457,7 +540,7 @@ MLOD::WriterLod ToVisualLod(const Model& model, const ConvertOptions& options)
         objectStart.push_back(lod.points.size());
         for (const auto& p : obj.positions)
         {
-            Vec3 e = ToEngine(p, options.scale);
+            Vec3 e = ToFile(p, options, options.scale);
             lod.points.push_back({e.x, e.y, e.z, 0});
         }
     }
@@ -470,7 +553,7 @@ MLOD::WriterLod ToVisualLod(const Model& model, const ConvertOptions& options)
             size_t normalStart = lod.normals.size();
             for (const auto& n : mesh.normals)
             {
-                Vec3 e = ToEngine(n, 1);
+                Vec3 e = ToFile(n, options, 1);
                 lod.normals.push_back({e.x, e.y, e.z});
             }
             std::string texture;
@@ -535,7 +618,7 @@ MLOD::WriterLod ToMemoryLod(const Model& model, const ConvertOptions& options)
     lod.resolution = MLOD::LodMemory;
     for (const auto& p : model.points)
     {
-        Vec3 e = ToEngine(p.position, options.scale);
+        Vec3 e = ToFile(p.position, options, options.scale);
         lod.points.push_back({e.x, e.y, e.z, 0});
     }
     for (size_t i = 0; i < model.points.size(); i++)
@@ -547,6 +630,91 @@ MLOD::WriterLod ToMemoryLod(const Model& model, const ConvertOptions& options)
         lod.selections.push_back(std::move(sel));
     }
     return lod;
+}
+
+std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions options)
+{
+    options.weaponFrame = true;
+    const float scale = options.scale;
+
+    // In Ghost Recon space: grip at the origin, barrel along +Y, up +Z.
+    auto point = [&](const char* name, Vec3& out)
+    {
+        for (const auto& p : weapon.points)
+        {
+            if (EqualsIgnoreCase(p.name, name))
+            {
+                out = p.position;
+                return true;
+            }
+        }
+        return false;
+    };
+    Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+    for (const auto& obj : weapon.objects)
+    {
+        for (const auto& p : obj.positions)
+        {
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        }
+    }
+    if (weapon.objects.empty())
+    {
+        throw std::runtime_error("the weapon has no geometry");
+    }
+
+    Vec3 muzzle;
+    if (!point("MuzzleFlashPoint", muzzle))
+    {
+        muzzle = {(lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2};
+    }
+    Vec3 eject;
+    if (!point("BrassEjectionPoint", eject))
+    {
+        eject = {hi.x, muzzle.y * 0.25f, muzzle.z};
+    }
+    // Sight line: the highest point near the bore's vertical plane between the
+    // grip and the muzzle (front sight, carry handle or scope), with the eye
+    // behind the receiver.
+    float sightTop = muzzle.z;
+    for (const auto& obj : weapon.objects)
+    {
+        for (const auto& p : obj.positions)
+        {
+            if (std::fabs(p.x - muzzle.x) < 0.012f / scale && p.y > -0.05f / scale && p.y < muzzle.y)
+            {
+                sightTop = std::max(sightTop, p.z);
+            }
+        }
+    }
+    const Vec3 eye{muzzle.x, -0.2f / scale, sightTop};
+
+    std::vector<MLOD::WriterLod> lods;
+    lods.push_back(ToVisualLod(weapon, options));
+
+    MLOD::WriterLod mem = ToMemoryLod(weapon, options);
+    auto add = [&](const char* name, const Vec3& gr)
+    {
+        Vec3 e = ToFile(gr, options, scale);
+        mem.points.push_back({e.x, e.y, e.z, 0});
+        for (auto& sel : mem.selections)
+        {
+            sel.pointWeights.push_back(0);
+        }
+        MLOD::WriterSelection sel;
+        sel.name = name;
+        sel.pointWeights.assign(mem.points.size(), 0.0f);
+        sel.pointWeights.back() = 1;
+        mem.selections.push_back(std::move(sel));
+    };
+    add("usti hlavne", muzzle);
+    add("konec hlavne", {muzzle.x, muzzle.y - 0.4f / scale, muzzle.z});
+    add("nabojnicestart", eject);
+    add("nabojniceend", {eject.x + 0.02f / scale, eject.y, eject.z + 0.005f / scale});
+    add("pilot", eye);
+    lods.push_back(std::move(mem));
+    return lods;
 }
 
 namespace
@@ -785,9 +953,12 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     const Vec3 handUp = ToEngine(Column(hand, 2), 1);
     // Cold War Assault weapon models lie along their X axis, so the proxy frame
     // puts model X on the barrel: proxy direction (model Z) = forward x up.
-    const Vec3 proxyDirection{handForward.y * handUp.z - handForward.z * handUp.y,
-                              handForward.z * handUp.x - handForward.x * handUp.z,
-                              handForward.x * handUp.y - handForward.y * handUp.x};
+    // (The engine frame flips handedness, so the cross product of the engine
+    // vectors is the negated engine image of the Ghost Recon one; negating it
+    // back puts model X along the barrel rather than behind the hand.)
+    const Vec3 proxyDirection{-(handForward.y * handUp.z - handForward.z * handUp.y),
+                              -(handForward.z * handUp.x - handForward.x * handUp.z),
+                              -(handForward.x * handUp.y - handForward.y * handUp.x)};
     auto addWeaponProxies = [&](LodBuilder& lod)
     {
         AddProxy(lod, "proxy:ak_47_v58_proxy.01", WeaponBone, handPos, proxyDirection, handUp);

@@ -456,3 +456,128 @@ TEST_CASE("Animated characters walk the way their mesh faces", "[ghostrecon][rtm
     CHECK(rtm.phases[1].matrices[0].m[9] == Approx(0).margin(1e-5));
     CHECK(rtm.stepZ == Approx(-1.0f));
 }
+
+namespace
+{
+// A rifle-like QOB: grip at the origin, barrel along +Y, top along +Z.
+Model TestRifle()
+{
+    Model m;
+    GeometryObject obj;
+    obj.name = "Rifle";
+    obj.positions = {{0, -0.2f, 0}, {0, 0.8f, 0.1f}, {0, 0.3f, 0.18f}, {0.01f, 0.2f, 0.05f}};
+    Mesh mesh;
+    mesh.faces.push_back({{0, 1, 2}, {0, 1, 2}});
+    mesh.normals = {{1, 0, 0}, {1, 0, 0}, {1, 0, 0}};
+    mesh.uvs = {{0, 0}, {1, 0}, {0, 1}};
+    obj.meshes.push_back(mesh);
+    m.objects.push_back(obj);
+    AttachPoint muzzle;
+    muzzle.name = "MuzzleFlashPoint";
+    muzzle.position = {0, 0.8f, 0.1f};
+    AttachPoint eject;
+    eject.name = "BrassEjectionPoint";
+    eject.position = {0.01f, 0.2f, 0.1f};
+    m.points = {muzzle, eject};
+    return m;
+}
+
+const MLOD::WriterSelection* FindSelection(const MLOD::WriterLod& lod, const char* name)
+{
+    for (const auto& sel : lod.selections)
+    {
+        if (sel.name == name)
+        {
+            return &sel;
+        }
+    }
+    return nullptr;
+}
+
+// Position of a one-point memory selection.
+MLOD::WriterLod::Point NamedPoint(const MLOD::WriterLod& lod, const char* name)
+{
+    const MLOD::WriterSelection* sel = FindSelection(lod, name);
+    REQUIRE(sel);
+    for (size_t i = 0; i < sel->pointWeights.size(); i++)
+    {
+        if (sel->pointWeights[i] > 0)
+        {
+            return lod.points[i];
+        }
+    }
+    FAIL("selection has no point");
+    return {};
+}
+} // namespace
+
+TEST_CASE("Ghost Recon weapons are laid out for the engine's weapon proxies", "[ghostrecon][weapon]")
+{
+    Model rifle = TestRifle();
+    std::vector<MLOD::WriterLod> lods = ToWeaponLods(rifle, {});
+    const MLOD::WriterLod* visual = FindLod(lods, 1);
+    REQUIRE(visual);
+    REQUIRE(visual->points.size() == 4);
+    // barrel along file -X, top along +Y, grip at the origin
+    CHECK(visual->points[1].x == Approx(-0.8f));
+    CHECK(visual->points[1].y == Approx(0.1f));
+    CHECK(visual->points[1].z == Approx(0));
+
+    const MLOD::WriterLod* memory = FindLod(lods, MLOD::LodMemory);
+    REQUIRE(memory);
+    auto muzzle = NamedPoint(*memory, "usti hlavne");
+    auto bore = NamedPoint(*memory, "konec hlavne");
+    CHECK(muzzle.x == Approx(-0.8f));
+    CHECK(bore.x > muzzle.x); // behind the muzzle on the bore line
+    CHECK(bore.y == Approx(muzzle.y));
+    CHECK(FindSelection(*memory, "nabojnicestart"));
+    CHECK(FindSelection(*memory, "nabojniceend"));
+    auto eye = NamedPoint(*memory, "pilot");
+    CHECK(eye.x > 0);              // behind the grip
+    CHECK(eye.y == Approx(0.18f)); // level with the sights
+    CHECK(FindSelection(*memory, "MuzzleFlashPoint"));
+
+    std::vector<uint8_t> bytes = MLOD::WriteMlod(lods);
+    auto model =
+        MLODLoader::loadFromBuffer(reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), "w");
+    CHECK(model.lodLevels.size() == lods.size());
+}
+
+TEST_CASE("The weapon not in use is slung on the back", "[ghostrecon][rtm]")
+{
+    Model m = GhostReconSkeleton();
+    GhostRecon::Animation anim;
+    size_t hand = 0;
+    for (size_t b = 0; b < m.bones.size(); b++)
+    {
+        hand = m.bones[b].name == "RHand" ? b : hand;
+    }
+    auto same = [](const Affine& a, const Affine& b)
+    {
+        for (int i = 0; i < 12; i++)
+        {
+            if (std::fabs(a.m[i] - b.m[i]) > 1e-5f)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+
+    // Rifle states: the rifle (zbran) follows the hand, the launcher (roura) does not.
+    RtmAnimation rifle = ToRtm(m, anim, CharacterScale, false);
+    const auto& r = rifle.phases[0].matrices;
+    REQUIRE(rifle.bones[r.size() - 2] == WeaponBone);
+    REQUIRE(rifle.bones[r.size() - 1] == LauncherBone);
+    CHECK(same(r[r.size() - 2], r[hand]));
+    CHECK_FALSE(same(r[r.size() - 1], r[hand]));
+
+    // Launcher states: the other way round.
+    WeaponPlacement launcher;
+    launcher.rifleInHands = false;
+    launcher.launcherInHands = true;
+    RtmAnimation at = ToRtm(m, anim, CharacterScale, false, nullptr, launcher);
+    const auto& a = at.phases[0].matrices;
+    CHECK_FALSE(same(a[a.size() - 2], a[hand]));
+    CHECK(same(a[a.size() - 1], a[hand]));
+}

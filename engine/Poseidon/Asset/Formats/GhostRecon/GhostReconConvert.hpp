@@ -23,6 +23,12 @@ constexpr float CharacterScale = 0.01f;
 struct ConvertOptions
 {
     float scale = 1;
+    // Weapon frame instead of the engine's model frame: a Ghost Recon weapon
+    // (grip at the origin, barrel along +Y, up +Z) is laid out the way the
+    // engine's weapon proxies expect Cold War Assault weapons: barrel along
+    // the file's -X, up +Y, grip at the origin. File (x, y, z) = (-y, z, x) of
+    // Ghost Recon, which, like the engine frame, flips handedness.
+    bool weaponFrame = false;
     // Engine texture path for a Ghost Recon texture file name (e.g. "m60.rsb"
     // -> "gr\\m60.paa"). Must fit 31 characters.
     std::function<std::string(const std::string&)> texturePath;
@@ -36,6 +42,17 @@ MLOD::WriterLod ToVisualLod(const Model& model, const ConvertOptions& options);
 
 // The memory LOD: one named point per QOB attachment point (empty when none).
 MLOD::WriterLod ToMemoryLod(const Model& model, const ConvertOptions& options);
+
+// Ghost Recon point or direction to the file frame `options` asks for.
+Vec3 ToFile(const Vec3& v, const ConvertOptions& options, float scale);
+
+// A hand-held weapon for the soldier's weapon proxies, from a QOB weapon: the
+// visual LOD in the weapon frame and a memory LOD with the points the engine
+// reads by name: "usti hlavne" / "konec hlavne" (muzzle and a point behind it
+// on the bore line), "nabojnicestart" / "nabojniceend" (case ejection and its
+// direction) and "pilot" (the eye for aiming, estimated on the sight line
+// behind the receiver), plus Ghost Recon's own attachment points.
+std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions options);
 
 // 3x4 affine transform: columns aside (x), up (y), dir (z), then position.
 struct Affine
@@ -91,8 +108,16 @@ bool IsUpperBody(const std::string& grBone);
 // and turns into movement. With
 // `upper`, upper-body bones come from that (equipment) animation instead,
 // stretched over the same cycle: legs from one, weapon handling from the other.
+// `weapons` says which of the rifle (zbran) and launcher (roura) bones follow
+// the right hand; the other is slung across the back, riding on the upper spine.
+struct WeaponPlacement
+{
+    bool rifleInHands = true;
+    bool launcherInHands = false;
+};
+
 RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace,
-                   const Animation* upper = nullptr);
+                   const Animation* upper = nullptr, WeaponPlacement weapons = {});
 
 // A complete soldier model for the engine from a Ghost Recon character and its
 // lower-detail versions (CHR, _a, _b): visual LODs with bone selections and
