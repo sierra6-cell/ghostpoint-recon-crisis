@@ -13,7 +13,7 @@ Status: ✅ done · 🔨 in progress · ⬜ not started
 | --- | --- | --- |
 | ✅ | Import the upstream engine at `ffc6183` | See README, "Building". |
 | ⬜ | Linux and Windows builds in CI | Upstream presets: `linux-x64-clang-rwdi`, `win-x64-clang-rwdi`. |
-| 🔨 | Ghost Recon asset import tool | `PoseidonTools gr`: textures, weapons/props, characters (skeleton + skin) and animations convert; maps, vehicles and batch conversion still to do. See [GHOST-RECON-IMPORT.md](GHOST-RECON-IMPORT.md). |
+| 🔨 | Ghost Recon asset import tool | `PoseidonTools gr`: textures, weapons/props, characters (skeleton + skin) and animations convert; `gr mod` builds a playable Ghost Recon soldier with Ghost Recon animations for every move state. Weapons, more soldiers, maps and vehicles still to do. See [GHOST-RECON-IMPORT.md](GHOST-RECON-IMPORT.md). |
 
 ## Phase 1: Infantry systems (no Ghost Recon assets needed)
 

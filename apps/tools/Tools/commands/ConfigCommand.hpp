@@ -20,9 +20,10 @@ class ConfigCommand
     // `prefix` matches the text after the leading '$' (e.g. "STR" catches $STR/$STRM/$STRN...).
     static void CollectStrings(const ParamClass& cls, const std::string& path, const std::string& prefix,
                                std::vector<std::pair<std::string, std::string>>& out);
+    // Writes a binary (raP) config out as text. Reusable by other commands.
+    static int Debin(const std::string& inputPath, const std::string& outputPath);
 
   private:
-    static int Debin(const std::string& inputPath, const std::string& outputPath);
     static int Bin(const std::string& inputPath, const std::string& outputPath);
     static int Merge(const std::string& basePath, const std::string& overlayPath, const std::string& outputPath,
                      bool forceOverwrite);

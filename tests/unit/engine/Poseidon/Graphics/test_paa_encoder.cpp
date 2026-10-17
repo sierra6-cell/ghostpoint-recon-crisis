@@ -115,6 +115,22 @@ TEST_CASE("PAAEncoder: write ARGB4444 PAA and read back", "[Graphics][PAAEncoder
     REQUIRE(std::string(info.formatName) == "ARGB4444");
 }
 
+// The game reads 16-bit PAA levels LZSS-compressed with a checksum; raw levels
+// fail to load ("LZW Decode error").
+TEST_CASE("PAAEncoder: ARGB4444 PAA decodes like the game reads it", "[Graphics][PAAEncoder]")
+{
+    TempFile tmp("argb4444_rt.paa");
+    auto img = makeGradient(32, 32);
+
+    REQUIRE(PAAEncoder::WritePAA(tmp.path, img, PixelFormat::ARGB4444));
+
+    auto decoded = DecodePAAFile(tmp.path);
+    REQUIRE(decoded.valid());
+    REQUIRE(decoded.width == 32);
+    double psnr = computePSNR(img.data().data(), decoded.rgba.data(), 32 * 32 * 4);
+    REQUIRE(psnr > 25.0); // 4 bits per channel
+}
+
 // --- Write ARGB1555 PAA, read back ---
 
 TEST_CASE("PAAEncoder: write ARGB1555 PAA and read back", "[Graphics][PAAEncoder]")

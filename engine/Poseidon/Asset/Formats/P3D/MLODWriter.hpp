@@ -16,6 +16,7 @@ constexpr float LodMemory = 1e15f;
 constexpr float LodGeometry = 1e13f;
 constexpr float LodFireGeometry = 7e15f;
 constexpr float LodViewGeometry = 6e15f;
+constexpr float LodViewPilot = 1100; // first-person view (VIEW_PILOT)
 
 struct WriterVertex
 {

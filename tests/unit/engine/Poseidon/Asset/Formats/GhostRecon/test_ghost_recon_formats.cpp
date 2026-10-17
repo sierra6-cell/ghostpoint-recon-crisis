@@ -180,12 +180,15 @@ TEST_CASE("MLOD writer rejects texture names the engine cannot store", "[ghostre
     CHECK_THROWS_AS(MLOD::WriteMlod({lod}), std::runtime_error);
 }
 
-TEST_CASE("Ghost Recon Z-up space maps to the engine's Y-up space", "[ghostrecon][convert]")
+TEST_CASE("Ghost Recon Z-up space maps to the engine's Y-up space, turned to face its way", "[ghostrecon][convert]")
 {
     Vec3 e = ToEngine({1, 2, 3}, 0.01f);
-    CHECK(e.x == Approx(0.01f));
+    CHECK(e.x == Approx(-0.01f));
     CHECK(e.y == Approx(0.03f));
-    CHECK(e.z == Approx(0.02f));
+    CHECK(e.z == Approx(-0.02f));
+    // Ghost Recon characters face -Y; soldiers face +Z in engine model files.
+    Vec3 forward = ToEngine({0, -1, 0}, 1);
+    CHECK(forward.z == Approx(1.0f));
 }
 
 namespace
@@ -247,20 +250,178 @@ TEST_CASE("A rotated parent carries its child's vertices with it", "[ghostrecon]
     CHECK(viaRoot.z == Approx(joint.z));
 }
 
-TEST_CASE("Walk cycles can be made to play in place", "[ghostrecon][rtm]")
+TEST_CASE("Walk cycles report their travel as the RTM step", "[ghostrecon][rtm]")
 {
     Model m = TwoBoneSkeleton();
     GhostRecon::Animation anim;
     BoneTrack track;
     track.bone = "Root";
+    // 1.5 m forward (Ghost Recon -Y) over the cycle
     track.positions = {{0, {0, 0, 0}}, {4800, {0, -150, 0}}};
     anim.tracks.push_back(track);
     RtmAnimation rtm = ToRtm(m, anim, CharacterScale, true);
-    CHECK(rtm.stepZ == Approx(1.5f));
     REQUIRE(rtm.phases.size() == 2);
-    // the root does not travel any more
-    CHECK(rtm.phases[1].matrices[0].m[11] == Approx(0).margin(1e-5));
+    // the animation keeps its travel (engine +Z, forward in the file) ...
+    CHECK(rtm.phases[1].matrices[0].m[11] == Approx(1.5f));
+    // ... and the step is that travel mirrored the way the engine mirrors the bones
+    CHECK(rtm.stepZ == Approx(-1.5f));
+    CHECK(rtm.stepX == Approx(0).margin(1e-6));
     std::vector<uint8_t> bytes = WriteRtm(rtm);
     CHECK(std::memcmp(bytes.data(), "RTM_0101", 8) == 0);
     CHECK(bytes.size() == 8 + 12 + 8 + 2 * 32 + 2 * (4 + 2 * (32 + 48)));
+}
+
+namespace
+{
+// A Ghost Recon-like 21-bone skeleton standing in a T pose (centimetres, Z up,
+// facing -Y), with no mesh.
+Model GhostReconSkeleton()
+{
+    struct B
+    {
+        const char* name;
+        int parent;
+        Vec3 position;
+    };
+    static const B bones[] = {
+        {"SpineRoot01", -1, {0, 0, 0}}, {"SpineLow", 0, {0, 0, 7}},  {"SpineMid", 1, {0, 0, 10}},
+        {"SpineTop", 2, {0, 0, 16}},    {"Neck2", 3, {0, 0, 14}},    {"Neck", 4, {0, 0, 6}},
+        {"Head", 5, {0, 0, 6}},         {"RBicep", 3, {-14, 0, 14}}, {"RForearm", 7, {-25, 0, 0}},
+        {"RHand", 8, {-25, 0, 0}},      {"LBicep", 3, {14, 0, 14}},  {"LForearm", 10, {25, 0, 0}},
+        {"LHand", 11, {25, 0, 0}},      {"RThigh", 0, {-9, 0, -5}},  {"RCalf", 13, {0, 0, -42}},
+        {"RFoot", 14, {0, 0, -41}},     {"RToe", 15, {0, -14, -6}},  {"LThigh", 0, {9, 0, -5}},
+        {"LCalf", 17, {0, 0, -42}},     {"LFoot", 18, {0, 0, -41}},  {"LToe", 19, {0, -14, -6}},
+    };
+    Model m;
+    for (const auto& b : bones)
+    {
+        Bone bone;
+        bone.name = b.name;
+        bone.parent = b.parent;
+        bone.position = b.position;
+        m.bones.push_back(bone);
+    }
+    return m;
+}
+
+const MLOD::WriterLod* FindLod(const std::vector<MLOD::WriterLod>& lods, float resolution)
+{
+    for (const auto& lod : lods)
+    {
+        if (lod.resolution == resolution)
+        {
+            return &lod;
+        }
+    }
+    return nullptr;
+}
+
+bool HasSelection(const MLOD::WriterLod& lod, const char* name)
+{
+    for (const auto& sel : lod.selections)
+    {
+        if (sel.name == name)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
+TEST_CASE("Engine-facing bones get the names the game looks up", "[ghostrecon][rtm]")
+{
+    CHECK(EngineBoneName("Head") == "hlava");
+    CHECK(EngineBoneName("Neck") == "krk");
+    CHECK(EngineBoneName("RHand") == "pruka");
+    CHECK(EngineBoneName("LHand") == "lruka");
+    CHECK(EngineBoneName("SpineTop") == "SpineTop");
+
+    Model m = GhostReconSkeleton();
+    RtmAnimation rtm = ToRtm(m, GhostRecon::Animation{}, CharacterScale, false);
+    REQUIRE(rtm.bones.size() == m.bones.size() + 2);
+    CHECK(rtm.bones[m.bones.size()] == WeaponBone);
+    CHECK(rtm.bones[m.bones.size() + 1] == LauncherBone);
+    // weapon bones follow the right hand
+    int hand = 9;
+    REQUIRE(rtm.bones[hand] == "pruka");
+    for (int i = 0; i < 12; i++)
+    {
+        CHECK(rtm.phases[0].matrices[m.bones.size()].m[i] == rtm.phases[0].matrices[hand].m[i]);
+    }
+}
+
+TEST_CASE("Upper-body layering takes the arms from the equipment animation", "[ghostrecon][rtm]")
+{
+    Model m = GhostReconSkeleton();
+    GhostRecon::Animation legs, hands;
+    const float s = std::sqrt(0.5f);
+    BoneTrack thigh{"RThigh", {}, {{0, {s, 0, 0, s}}}};
+    BoneTrack bicep{"RBicep", {}, {{0, {0, s, 0, s}}}};
+    BoneTrack wrongThigh{"RThigh", {}, {{0, {0, 0, s, s}}}};
+    legs.tracks = {thigh};
+    hands.tracks = {bicep, wrongThigh};
+    RtmAnimation layered = ToRtm(m, legs, CharacterScale, false, &hands);
+    RtmAnimation legsOnly = ToRtm(m, legs, CharacterScale, false);
+    RtmAnimation handsOnly = ToRtm(m, hands, CharacterScale, false);
+    auto same = [](const Affine& a, const Affine& b)
+    {
+        for (int i = 0; i < 12; i++)
+        {
+            if (std::fabs(a.m[i] - b.m[i]) > 1e-5f)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    CHECK(same(layered.phases[0].matrices[13], legsOnly.phases[0].matrices[13])); // RThigh from the legs
+    CHECK(same(layered.phases[0].matrices[7], handsOnly.phases[0].matrices[7]));  // RBicep from the hands
+}
+
+TEST_CASE("A converted soldier has everything the game needs", "[ghostrecon][soldier]")
+{
+    Model m = GhostReconSkeleton();
+    ConvertOptions options;
+    options.scale = CharacterScale;
+    std::vector<MLOD::WriterLod> lods = ToSoldierLods({&m}, options);
+
+    const MLOD::WriterLod* visual = FindLod(lods, 1);
+    REQUIRE(visual);
+    for (const char* name : {"proxy:ak_47_v58_proxy.01", "proxy:rpg7_proxy.01", "proxy:beretta.01", "hlava", "pruka",
+                             "lruka", "zbran", "roura"})
+    {
+        INFO(name);
+        CHECK(HasSelection(*visual, name));
+    }
+    REQUIRE(FindLod(lods, MLOD::LodViewPilot));
+
+    const MLOD::WriterLod* memory = FindLod(lods, MLOD::LodMemory);
+    REQUIRE(memory);
+    for (const char* name :
+         {"zamerny", "pilot", "osa mireni", "osa otaceni", "stopaL", "stopaP", "granat", "proxy:ak_47_v58_proxy.01"})
+    {
+        INFO(name);
+        CHECK(HasSelection(*memory, name));
+    }
+
+    for (float res : {MLOD::LodGeometry, MLOD::LodFireGeometry})
+    {
+        const MLOD::WriterLod* geometry = FindLod(lods, res);
+        REQUIRE(geometry);
+        CHECK(HasSelection(*geometry, "Component01"));
+    }
+    const MLOD::WriterLod* fire = FindLod(lods, MLOD::LodFireGeometry);
+    for (const char* zone : {"hlava", "telo", "ruce", "nohy"})
+    {
+        INFO(zone);
+        CHECK(HasSelection(*fire, zone));
+    }
+    CHECK_FALSE(FindLod(lods, MLOD::LodGeometry)->mass.empty());
+
+    // It writes, and the loader reads every LOD back.
+    std::vector<uint8_t> bytes = MLOD::WriteMlod(lods);
+    auto model =
+        MLODLoader::loadFromBuffer(reinterpret_cast<const char*>(bytes.data()), static_cast<int>(bytes.size()), "s");
+    CHECK(model.lodLevels.size() == lods.size());
 }

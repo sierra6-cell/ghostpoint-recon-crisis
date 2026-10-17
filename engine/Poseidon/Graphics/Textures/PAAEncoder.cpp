@@ -1,5 +1,7 @@
 #include <Poseidon/Graphics/Textures/PAAEncoder.hpp>
 #include <Poseidon/Graphics/Textures/DXTCompressor.hpp>
+#include <Poseidon/IO/Streams/QStream.hpp>
+#include <memory>
 #include <cstdio>
 #include <cstring>
 #include <algorithm>
@@ -83,7 +85,26 @@ static std::vector<uint8_t> encodeLevel(const Image& rgbaLevel, PixelFormat fmt)
     size_t dstSize = ComputeDataSize(w, h, fmt);
     std::vector<uint8_t> encoded(dstSize);
     ConvertPixels(rgbaLevel.data().data(), encoded.data(), w, h, PixelFormat::RGBA8888, fmt);
-    return encoded;
+    if (fmt != PixelFormat::ARGB4444 && fmt != PixelFormat::ARGB1555 && fmt != PixelFormat::AI88)
+    {
+        return encoded;
+    }
+    // The game reads 16-bit PAA levels LZSS-compressed, followed by a
+    // checksum of the unpacked bytes summed as signed chars (Pactext.cpp DecodeLZW).
+    auto compressor = std::make_unique<SSCompress>();
+    QOStream packed;
+    compressor->Encode(packed, reinterpret_cast<const char*>(encoded.data()), static_cast<long>(encoded.size()));
+    std::vector<uint8_t> out(packed.str(), packed.str() + packed.pcount());
+    int32_t checksum = 0;
+    for (uint8_t b : encoded)
+    {
+        checksum += static_cast<signed char>(b);
+    }
+    if (out.size() >= sizeof(checksum))
+    {
+        std::memcpy(out.data() + out.size() - sizeof(checksum), &checksum, sizeof(checksum));
+    }
+    return out;
 }
 
 bool WritePAA(const std::string& path, const Image& img, PixelFormat format)

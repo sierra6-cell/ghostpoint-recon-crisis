@@ -2,10 +2,12 @@
 
 // Converts parsed Ghost Recon models to engine (MLOD) LODs.
 //
-// Ghost Recon is authored in 3ds Max: right-handed, Z up, Y forward; weapons
-// and props in metres, characters in centimetres. The engine is left-handed,
-// Y up, Z forward, in metres. Swapping Y and Z converts between the two (and
-// flips handedness, so triangle winding is reversed too).
+// Ghost Recon is authored in 3ds Max: right-handed, Z up; characters face -Y;
+// weapons and props in metres, characters in centimetres. The engine is
+// left-handed, Y up, in metres, and soldiers face +Z in their files (the game
+// turns models round on load). Engine (x, y, z) = (-x, z, -y) of Ghost Recon:
+// Y and Z swapped (which flips handedness, so triangle winding is reversed)
+// and a half turn about the vertical.
 
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconFormats.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODWriter.hpp>
@@ -57,13 +59,40 @@ struct RtmAnimation
 {
     std::vector<std::string> bones;
     std::vector<RtmPhase> phases;
-    float stepZ = 0; // forward movement per cycle, metres (0 = in place)
+    // Root travel per cycle in metres, as the engine wants it (mirrored like the
+    // bones it loads); 0 = the animation stays in place.
+    float stepX = 0;
+    float stepZ = 0;
 };
 
+// Bones the engine looks up by name get its names: Head -> hlava, Neck -> krk,
+// RHand -> pruka, LHand -> lruka. Other Ghost Recon bones keep theirs.
+std::string EngineBoneName(const std::string& grBone);
+
+// Bones that weapon and launcher proxies hang off; RTMs give them the right
+// hand's transform.
+constexpr const char* WeaponBone = "zbran";
+constexpr const char* LauncherBone = "roura";
+
+// Spine from the middle up, neck, head and arms: the part a weapon-holding
+// (equipment) animation drives on top of a movement animation.
+bool IsUpperBody(const std::string& grBone);
+
 // Converts a BMF animation for a character skeleton. Bones the animation does
-// not key keep their bind pose. When `inPlace` is set, the root's horizontal
-// movement over the cycle is taken out and reported as stepZ instead.
-RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace);
+// not key keep their bind pose. With `inPlace`, the root's horizontal travel
+// over the cycle is reported as the RTM step, which the engine plays in place
+// and turns into movement. With
+// `upper`, upper-body bones come from that (equipment) animation instead,
+// stretched over the same cycle: legs from one, weapon handling from the other.
+RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace,
+                   const Animation* upper = nullptr);
+
+// A complete soldier model for the engine from a Ghost Recon character and its
+// lower-detail versions (CHR, _a, _b): visual LODs with bone selections and
+// weapon proxies on the right hand, a memory LOD (eyes, aiming axis, footprints,
+// grenade and resupply points), collision and fire geometry built from boxes
+// around the bones (with the engine's hit zones), hit points and land contact.
+std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visualLods, const ConvertOptions& options);
 
 // Serialises an RTM_0101 file.
 std::vector<uint8_t> WriteRtm(const RtmAnimation& rtm);

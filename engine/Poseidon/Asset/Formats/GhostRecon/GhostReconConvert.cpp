@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <map>
 #include <set>
 #include <stdexcept>
 
@@ -75,18 +77,21 @@ Affine FromPose(const Vec3& p, Quat q)
     return a;
 }
 
-// Ghost Recon space -> engine space: swap Y and Z, scale positions.
+// Engine axis i is Ghost Recon axis AxisSource[i] times AxisSign[i] (see ToEngine).
+constexpr int AxisSource[3] = {0, 2, 1};
+constexpr float AxisSign[3] = {-1, 1, -1};
+
+// Ghost Recon space -> engine space for a transform: C a C^-1, positions scaled.
 Affine ToEngineSpace(const Affine& a, float scale)
 {
-    static const int swap[3] = {0, 2, 1};
     Affine out;
     for (int r = 0; r < 3; r++)
     {
         for (int c = 0; c < 3; c++)
         {
-            At(out, r, c) = At(a, swap[r], swap[c]);
+            At(out, r, c) = AxisSign[r] * AxisSign[c] * At(a, AxisSource[r], AxisSource[c]);
         }
-        out.m[9 + r] = a.m[9 + swap[r]] * scale;
+        out.m[9 + r] = AxisSign[r] * a.m[9 + AxisSource[r]] * scale;
     }
     return out;
 }
@@ -159,7 +164,87 @@ std::vector<Affine> BindPose(const Model& model)
     return world;
 }
 
-RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace)
+namespace
+{
+struct TrackSet
+{
+    std::vector<const BoneTrack*> tracks;
+    uint32_t first = 0, last = 0;
+};
+
+TrackSet MatchTracks(const Model& skeleton, const Animation& anim, std::set<uint32_t>* ticks)
+{
+    TrackSet set;
+    set.tracks.assign(skeleton.bones.size(), nullptr);
+    std::set<uint32_t> local;
+    for (const auto& t : anim.tracks)
+    {
+        for (size_t b = 0; b < skeleton.bones.size(); b++)
+        {
+            if (skeleton.bones[b].name == t.bone)
+            {
+                set.tracks[b] = &t;
+            }
+        }
+        for (const auto& k : t.positions)
+        {
+            local.insert(k.tick);
+        }
+        for (const auto& k : t.rotations)
+        {
+            local.insert(k.tick);
+        }
+    }
+    if (local.empty())
+    {
+        local.insert(0);
+    }
+    set.first = *local.begin();
+    set.last = *local.rbegin();
+    if (ticks)
+    {
+        ticks->insert(local.begin(), local.end());
+    }
+    return set;
+}
+} // namespace
+
+bool IsUpperBody(const std::string& grBone)
+{
+    static const char* upper[] = {"SpineMid", "SpineTop", "Neck2",  "Neck",     "Head", "RBicep",
+                                  "RForearm", "RHand",    "LBicep", "LForearm", "LHand"};
+    for (const char* name : upper)
+    {
+        if (grBone == name)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string EngineBoneName(const std::string& grBone)
+{
+    if (grBone == "Head")
+    {
+        return "hlava";
+    }
+    if (grBone == "Neck")
+    {
+        return "krk";
+    }
+    if (grBone == "RHand")
+    {
+        return "pruka";
+    }
+    if (grBone == "LHand")
+    {
+        return "lruka";
+    }
+    return grBone;
+}
+
+RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace, const Animation* upper)
 {
     RtmAnimation rtm;
     const size_t nBones = skeleton.bones.size();
@@ -167,34 +252,28 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     {
         throw std::runtime_error("the skeleton model has no bones");
     }
-    for (const auto& b : skeleton.bones)
+    int rightHand = -1;
+    for (size_t b = 0; b < nBones; b++)
     {
-        rtm.bones.push_back(b.name);
+        rtm.bones.push_back(EngineBoneName(skeleton.bones[b].name));
+        if (skeleton.bones[b].name == "RHand")
+        {
+            rightHand = static_cast<int>(b);
+        }
+    }
+    // Weapon bones the engine drives weapons and launchers with; they follow the right hand.
+    if (rightHand >= 0)
+    {
+        rtm.bones.push_back(WeaponBone);
+        rtm.bones.push_back(LauncherBone);
     }
 
-    std::vector<const BoneTrack*> tracks(nBones, nullptr);
     std::set<uint32_t> ticks;
-    for (const auto& t : anim.tracks)
+    TrackSet main = MatchTracks(skeleton, anim, &ticks);
+    TrackSet top;
+    if (upper)
     {
-        for (size_t b = 0; b < nBones; b++)
-        {
-            if (skeleton.bones[b].name == t.bone)
-            {
-                tracks[b] = &t;
-            }
-        }
-        for (const auto& k : t.positions)
-        {
-            ticks.insert(k.tick);
-        }
-        for (const auto& k : t.rotations)
-        {
-            ticks.insert(k.tick);
-        }
-    }
-    if (ticks.empty())
-    {
-        ticks.insert(0);
+        top = MatchTracks(skeleton, *upper, nullptr);
     }
 
     std::vector<Affine> bindInverse = BindPose(skeleton);
@@ -203,8 +282,8 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
         a = InverseRigid(a);
     }
 
-    const uint32_t first = *ticks.begin();
-    const uint32_t last = *ticks.rbegin();
+    const uint32_t first = main.first;
+    const uint32_t last = main.last;
     int root = -1;
     for (size_t b = 0; b < nBones; b++)
     {
@@ -215,34 +294,36 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
         }
     }
 
-    // Horizontal root drift over the cycle (Ghost Recon X/Y; Z is up).
-    Vec3 drift;
-    if (inPlace && root >= 0 && tracks[root])
+    // Horizontal root travel over the cycle (Ghost Recon X/Y; Z is up). The
+    // engine takes the step back out of the animation (AnimationRT::IntroduceStep)
+    // and moves the soldier by it instead. It does so after mirroring the bones
+    // into world space (reversed: x and z negated), so the step is given mirrored.
+    if (inPlace && root >= 0 && main.tracks[root])
     {
-        Vec3 a = SamplePosition(tracks[root]->positions, first, skeleton.bones[root].position);
-        Vec3 b = SamplePosition(tracks[root]->positions, last, skeleton.bones[root].position);
-        drift = {b.x - a.x, b.y - a.y, 0};
-        rtm.stepZ = std::sqrt(drift.x * drift.x + drift.y * drift.y) * scale;
+        Vec3 a = SamplePosition(main.tracks[root]->positions, first, skeleton.bones[root].position);
+        Vec3 b = SamplePosition(main.tracks[root]->positions, last, skeleton.bones[root].position);
+        Vec3 travel = ToEngine({b.x - a.x, b.y - a.y, 0}, scale);
+        rtm.stepX = -travel.x;
+        rtm.stepZ = -travel.z;
     }
 
     for (uint32_t tick : ticks)
     {
         float time = last > first ? float(tick - first) / float(last - first) : 0;
+        uint32_t topTick = top.first + static_cast<uint32_t>((top.last - top.first) * time);
         std::vector<Affine> world(nBones);
         for (size_t b = 0; b < nBones; b++)
         {
             const Bone& bone = skeleton.bones[b];
             Vec3 p = bone.position;
             Quat q = bone.rotation;
-            if (tracks[b])
+            bool fromTop = upper && top.tracks[b] && IsUpperBody(bone.name);
+            const BoneTrack* track = fromTop ? top.tracks[b] : main.tracks[b];
+            uint32_t at = fromTop ? topTick : tick;
+            if (track)
             {
-                p = SamplePosition(tracks[b]->positions, tick, p);
-                q = SampleRotation(tracks[b]->rotations, tick, q);
-            }
-            if (static_cast<int>(b) == root)
-            {
-                p.x -= drift.x * time;
-                p.y -= drift.y * time;
+                p = SamplePosition(track->positions, at, p);
+                q = SampleRotation(track->rotations, at, q);
             }
             Affine local = FromPose(p, q);
             world[b] = bone.parent >= 0 ? Multiply(world[bone.parent], local) : local;
@@ -252,6 +333,11 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
         for (size_t b = 0; b < nBones; b++)
         {
             phase.matrices.push_back(ToEngineSpace(Multiply(world[b], bindInverse[b]), scale));
+        }
+        if (rightHand >= 0)
+        {
+            phase.matrices.push_back(phase.matrices[rightHand]);
+            phase.matrices.push_back(phase.matrices[rightHand]);
         }
         rtm.phases.push_back(std::move(phase));
     }
@@ -277,7 +363,7 @@ std::vector<uint8_t> WriteRtm(const RtmAnimation& rtm)
         put(buf, 32);
     };
     put("RTM_0101", 8);
-    float step[3] = {0, 0, rtm.stepZ};
+    float step[3] = {rtm.stepX, 0, rtm.stepZ};
     put(step, sizeof(step));
     int32_t nPhases = static_cast<int32_t>(rtm.phases.size());
     int32_t nBones = static_cast<int32_t>(rtm.bones.size());
@@ -300,7 +386,9 @@ std::vector<uint8_t> WriteRtm(const RtmAnimation& rtm)
 }
 Vec3 ToEngine(const Vec3& v, float scale)
 {
-    return {v.x * scale, v.z * scale, v.y * scale};
+    const float g[3] = {v.x, v.y, v.z};
+    return {AxisSign[0] * g[AxisSource[0]] * scale, AxisSign[1] * g[AxisSource[1]] * scale,
+            AxisSign[2] * g[AxisSource[2]] * scale};
 }
 
 MLOD::WriterLod ToVisualLod(const Model& model, const ConvertOptions& options)
@@ -368,7 +456,7 @@ MLOD::WriterLod ToVisualLod(const Model& model, const ConvertOptions& options)
         std::vector<MLOD::WriterSelection> bones(model.bones.size());
         for (size_t b = 0; b < bones.size(); b++)
         {
-            bones[b].name = model.bones[b].name;
+            bones[b].name = EngineBoneName(model.bones[b].name);
             bones[b].pointWeights.assign(lod.points.size(), 0.0f);
             bones[b].faces.assign(lod.faces.size(), false);
         }
@@ -412,5 +500,417 @@ MLOD::WriterLod ToMemoryLod(const Model& model, const ConvertOptions& options)
         lod.selections.push_back(std::move(sel));
     }
     return lod;
+}
+
+namespace
+{
+// Collects points, faces and weighted selections, then sizes the selection
+// arrays to the finished LOD.
+class LodBuilder
+{
+  public:
+    explicit LodBuilder(float resolution) { _lod.resolution = resolution; }
+
+    int Point(const Vec3& engine, std::initializer_list<std::pair<const char*, float>> selections)
+    {
+        int index = static_cast<int>(_lod.points.size());
+        _lod.points.push_back({engine.x, engine.y, engine.z, 0});
+        for (const auto& [name, weight] : selections)
+        {
+            _points[name][index] = weight;
+        }
+        return index;
+    }
+
+    void Select(const std::string& name, int point, float weight = 1) { _points[name][point] = weight; }
+
+    int Face(const std::vector<int>& points, std::initializer_list<const char*> selections)
+    {
+        MLOD::WriterFace face;
+        for (int p : points)
+        {
+            face.vertices.push_back({p, 0, 0, 0});
+        }
+        int index = static_cast<int>(_lod.faces.size());
+        _lod.faces.push_back(std::move(face));
+        for (const char* name : selections)
+        {
+            _faces[name].push_back(index);
+        }
+        return index;
+    }
+
+    MLOD::WriterLod Finish()
+    {
+        if (_lod.normals.empty())
+        {
+            _lod.normals.push_back({0, 1, 0});
+        }
+        std::set<std::string> names;
+        for (const auto& entry : _points)
+        {
+            names.insert(entry.first);
+        }
+        for (const auto& entry : _faces)
+        {
+            names.insert(entry.first);
+        }
+        for (const auto& name : names)
+        {
+            MLOD::WriterSelection sel;
+            sel.name = name;
+            sel.pointWeights.assign(_lod.points.size(), 0.0f);
+            sel.faces.assign(_lod.faces.size(), false);
+            for (const auto& [point, weight] : _points[name])
+            {
+                sel.pointWeights[point] = weight;
+            }
+            for (int f : _faces[name])
+            {
+                sel.faces[f] = true;
+                for (const auto& v : _lod.faces[f].vertices)
+                {
+                    if (sel.pointWeights[v.point] <= 0)
+                    {
+                        sel.pointWeights[v.point] = 1;
+                    }
+                }
+            }
+            _lod.selections.push_back(std::move(sel));
+        }
+        return std::move(_lod);
+    }
+
+  private:
+    MLOD::WriterLod _lod;
+    std::map<std::string, std::map<int, float>> _points;
+    std::map<std::string, std::vector<int>> _faces;
+};
+
+Vec3 Position(const Affine& a)
+{
+    return {a.m[9], a.m[10], a.m[11]};
+}
+
+Vec3 Column(const Affine& a, int c)
+{
+    return {a.m[c * 3], a.m[c * 3 + 1], a.m[c * 3 + 2]};
+}
+
+Vec3 Add(const Vec3& a, const Vec3& b, float s = 1)
+{
+    return {a.x + b.x * s, a.y + b.y * s, a.z + b.z * s};
+}
+
+Vec3 Normalized(const Vec3& v)
+{
+    float len = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+    return len > 0 ? Vec3{v.x / len, v.y / len, v.z / len} : Vec3{0, 0, 1};
+}
+
+// Proxy triangle the engine reads a frame from: p0 origin, p0->p1 (shortest
+// edge) forward, p0->p2 (second shortest) up.
+void AddProxy(LodBuilder& lod, const char* name, const char* bone, const Vec3& origin, const Vec3& forward,
+              const Vec3& up)
+{
+    int p0 = lod.Point(origin, {{bone, 1.0f}});
+    int p1 = lod.Point(Add(origin, Normalized(forward), 0.02f), {{bone, 1.0f}});
+    int p2 = lod.Point(Add(origin, Normalized(up), 0.05f), {{bone, 1.0f}});
+    lod.Face({p0, p1, p2}, {name});
+}
+
+// Axis-aligned box (engine space): 8 points, 6 quads, one convex component
+// moved by one bone.
+void AddBox(LodBuilder& lod, const Vec3& lo, const Vec3& hi, const std::string& bone, const char* hitZone,
+            int component, std::vector<float>* mass, float boxMass)
+{
+    char componentName[32];
+    std::snprintf(componentName, sizeof(componentName), "Component%02d", component);
+    int c[8];
+    for (int i = 0; i < 8; i++)
+    {
+        Vec3 p{(i & 1) ? hi.x : lo.x, (i & 2) ? hi.y : lo.y, (i & 4) ? hi.z : lo.z};
+        c[i] = lod.Point(p, {});
+        lod.Select(bone, c[i]);
+        lod.Select(componentName, c[i]);
+        if (hitZone)
+        {
+            lod.Select(hitZone, c[i]);
+        }
+        if (mass)
+        {
+            mass->push_back(boxMass / 8);
+        }
+    }
+    static const int quads[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+    for (const auto& q : quads)
+    {
+        lod.Face({c[q[0]], c[q[1]], c[q[2]], c[q[3]]}, {componentName});
+    }
+}
+
+void AppendLod(MLOD::WriterLod& target, const MLOD::WriterLod& extra)
+{
+    const int pointBase = static_cast<int>(target.points.size());
+    const int faceBase = static_cast<int>(target.faces.size());
+    const int normalBase = static_cast<int>(target.normals.size());
+    target.points.insert(target.points.end(), extra.points.begin(), extra.points.end());
+    target.normals.insert(target.normals.end(), extra.normals.begin(), extra.normals.end());
+    for (auto f : extra.faces)
+    {
+        for (auto& v : f.vertices)
+        {
+            v.point += pointBase;
+            v.normal += normalBase;
+        }
+        target.faces.push_back(std::move(f));
+    }
+    for (auto& sel : target.selections)
+    {
+        sel.pointWeights.resize(target.points.size(), 0.0f);
+        sel.faces.resize(target.faces.size(), false);
+    }
+    for (const auto& sel : extra.selections)
+    {
+        MLOD::WriterSelection* merged = nullptr;
+        for (auto& existing : target.selections)
+        {
+            if (existing.name == sel.name)
+            {
+                merged = &existing;
+            }
+        }
+        if (!merged)
+        {
+            MLOD::WriterSelection created;
+            created.name = sel.name;
+            created.pointWeights.assign(target.points.size(), 0.0f);
+            created.faces.assign(target.faces.size(), false);
+            target.selections.push_back(std::move(created));
+            merged = &target.selections.back();
+        }
+        for (size_t p = 0; p < sel.pointWeights.size(); p++)
+        {
+            if (sel.pointWeights[p] > 0)
+            {
+                merged->pointWeights[pointBase + p] = sel.pointWeights[p];
+            }
+        }
+        for (size_t f = 0; f < sel.faces.size(); f++)
+        {
+            if (sel.faces[f])
+            {
+                merged->faces[faceBase + f] = true;
+            }
+        }
+    }
+}
+} // namespace
+
+std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visualLods, const ConvertOptions& options)
+{
+    if (visualLods.empty() || visualLods[0]->bones.empty())
+    {
+        throw std::runtime_error("a soldier needs a CHR character with a skeleton");
+    }
+    const Model& main = *visualLods[0];
+    const float scale = options.scale;
+    const std::vector<Affine> world = BindPose(main);
+    auto bone = [&](const char* name) -> const Affine&
+    {
+        for (size_t i = 0; i < main.bones.size(); i++)
+        {
+            if (main.bones[i].name == name)
+            {
+                return world[i];
+            }
+        }
+        throw std::runtime_error(std::string("the skeleton has no bone ") + name);
+    };
+    auto at = [&](const Vec3& gr) { return ToEngine(gr, scale); };
+    auto pos = [&](const char* name) { return Position(bone(name)); };
+
+    // Weapons hang off the right hand in its own frame: barrel along the hand's
+    // Y axis, up along its Z axis.
+    const Affine& hand = bone("RHand");
+    const Vec3 handPos = at(Position(hand));
+    const Vec3 handForward = ToEngine(Column(hand, 1), 1);
+    const Vec3 handUp = ToEngine(Column(hand, 2), 1);
+    auto addWeaponProxies = [&](LodBuilder& lod)
+    {
+        AddProxy(lod, "proxy:ak_47_v58_proxy.01", WeaponBone, handPos, handForward, handUp);
+        AddProxy(lod, "proxy:rpg7_proxy.01", LauncherBone, handPos, handForward, handUp);
+        AddProxy(lod, "proxy:beretta.01", "pruka", handPos, handForward, handUp);
+    };
+
+    std::vector<MLOD::WriterLod> lods;
+
+    // Visual LODs, most detailed first, each with the weapon proxies.
+    static const float visualResolution[] = {1, 3, 10};
+    for (size_t i = 0; i < visualLods.size() && i < 3; i++)
+    {
+        MLOD::WriterLod visual = ToVisualLod(*visualLods[i], options);
+        visual.resolution = visualResolution[i];
+        LodBuilder proxies(visual.resolution);
+        addWeaponProxies(proxies);
+        AppendLod(visual, proxies.Finish());
+        lods.push_back(std::move(visual));
+    }
+
+    // First-person view: the detailed model without the head and the left arm,
+    // which reaches across the camera to the weapon's fore grip.
+    {
+        MLOD::WriterLod pilot = lods.front();
+        pilot.resolution = MLOD::LodViewPilot;
+        std::vector<const MLOD::WriterSelection*> hidden;
+        for (const auto& sel : pilot.selections)
+        {
+            for (const char* name : {"hlava", "krk", "Neck2", "LBicep", "LForearm", "lruka"})
+            {
+                if (sel.name == name)
+                {
+                    hidden.push_back(&sel);
+                }
+            }
+        }
+        std::vector<bool> keep(pilot.faces.size(), true);
+        for (size_t f = 0; f < pilot.faces.size(); f++)
+        {
+            for (const auto& v : pilot.faces[f].vertices)
+            {
+                for (const auto* sel : hidden)
+                {
+                    if (sel->pointWeights[v.point] >= 0.5f)
+                    {
+                        keep[f] = false;
+                    }
+                }
+            }
+        }
+        MLOD::WriterLod filtered = pilot;
+        filtered.faces.clear();
+        for (size_t f = 0; f < pilot.faces.size(); f++)
+        {
+            if (keep[f])
+            {
+                filtered.faces.push_back(pilot.faces[f]);
+            }
+        }
+        for (auto& sel : filtered.selections)
+        {
+            std::vector<bool> faces;
+            for (size_t f = 0; f < pilot.faces.size(); f++)
+            {
+                if (keep[f])
+                {
+                    faces.push_back(sel.faces[f]);
+                }
+            }
+            sel.faces = std::move(faces);
+        }
+        lods.push_back(std::move(filtered));
+    }
+
+    // Collision and fire geometry: boxes around the bones (bind pose, Ghost
+    // Recon centimetres), each moved by its bone.
+    struct Segment
+    {
+        const char* bone;
+        const char* from;
+        const char* to; // nullptr: reach `extend` cm up from `from`
+        float radius;
+        float extend;
+        const char* hit;
+        float mass;
+    };
+    static const Segment segments[] = {
+        {"SpineMid", "SpineRoot01", "Neck2", 16, 0, "telo", 35},
+        {"Head", "Head", nullptr, 11, 22, "hlava", 5},
+        {"RBicep", "RBicep", "RForearm", 6, 0, "ruce", 3},
+        {"RForearm", "RForearm", "RHand", 5, 0, "ruce", 2},
+        {"LBicep", "LBicep", "LForearm", 6, 0, "ruce", 3},
+        {"LForearm", "LForearm", "LHand", 5, 0, "ruce", 2},
+        {"RThigh", "RThigh", "RCalf", 9, 0, "nohy", 9},
+        {"RCalf", "RCalf", "RFoot", 7, 0, "nohy", 5},
+        {"RFoot", "RFoot", "RToe", 6, 0, "nohy", 1},
+        {"LThigh", "LThigh", "LCalf", 9, 0, "nohy", 9},
+        {"LCalf", "LCalf", "LFoot", 7, 0, "nohy", 5},
+        {"LFoot", "LFoot", "LToe", 6, 0, "nohy", 1},
+    };
+    auto boxes = [&](float resolution, bool hitZones, bool withMass)
+    {
+        LodBuilder lod(resolution);
+        std::vector<float> mass;
+        int component = 1;
+        for (const auto& s : segments)
+        {
+            Vec3 a = pos(s.from);
+            Vec3 b = s.to ? pos(s.to) : Add(a, {0, 0, s.extend});
+            Vec3 lo = at({std::min(a.x, b.x) - s.radius, std::min(a.y, b.y) - s.radius, std::min(a.z, b.z) - s.radius});
+            Vec3 hi = at({std::max(a.x, b.x) + s.radius, std::max(a.y, b.y) + s.radius, std::max(a.z, b.z) + s.radius});
+            Vec3 mn{std::min(lo.x, hi.x), std::min(lo.y, hi.y), std::min(lo.z, hi.z)};
+            Vec3 mx{std::max(lo.x, hi.x), std::max(lo.y, hi.y), std::max(lo.z, hi.z)};
+            AddBox(lod, mn, mx, EngineBoneName(s.bone), hitZones ? s.hit : nullptr, component++,
+                   withMass ? &mass : nullptr, s.mass);
+        }
+        MLOD::WriterLod out = lod.Finish();
+        out.properties.push_back({"autocenter", "0"});
+        if (withMass)
+        {
+            out.mass = mass;
+        }
+        return out;
+    };
+    lods.push_back(boxes(MLOD::LodGeometry, false, true));
+
+    // Memory points the engine looks up by name.
+    {
+        LodBuilder mem(MLOD::LodMemory);
+        const Vec3 head = pos("Head");
+        const Vec3 eyes = Add(head, {0, -9, 9});
+        const Vec3 shoulders = Add(pos("RBicep"), Add(pos("LBicep"), pos("RBicep"), -1), 0.5f);
+        mem.Point(at(eyes), {{"zamerny", 1.0f}, {"hlava", 1.0f}});
+        mem.Point(at(eyes), {{"pilot", 1.0f}, {"hlava", 1.0f}});
+        mem.Point(at(shoulders), {{"osa mireni", 1.0f}, {"SpineTop", 1.0f}});
+        mem.Point(at(pos("Neck")), {{"osa otaceni", 1.0f}, {"krk", 1.0f}});
+        mem.Point(at(pos("LToe")), {{"stopaL", 1.0f}, {"LFoot", 1.0f}});
+        mem.Point(at(pos("RToe")), {{"stopaP", 1.0f}, {"RFoot", 1.0f}});
+        mem.Point(handPos, {{"granat", 1.0f}, {"pruka", 1.0f}});
+        mem.Point(at(pos("LHand")), {{"granat2", 1.0f}, {"lruka", 1.0f}});
+        mem.Point(at(pos("SpineRoot01")), {{"doplnovani", 1.0f}, {"SpineRoot01", 1.0f}});
+        mem.Point(at(pos("SpineTop")), {{"doplnovani2", 1.0f}, {"SpineTop", 1.0f}});
+        addWeaponProxies(mem);
+        lods.push_back(mem.Finish());
+    }
+
+    // Land contact: one point under the feet.
+    {
+        LodBuilder land(2e15f);
+        const float sole = std::min(pos("LToe").z, pos("RToe").z) - 3;
+        land.Point(at({0, 0, sole}), {});
+        lods.push_back(land.Finish());
+    }
+
+    // Hit points: where damage to each zone is measured.
+    {
+        LodBuilder hits(5e15f);
+        hits.Point(at(pos("Head")), {{"hlava", 1.0f}});
+        hits.Point(at(pos("SpineMid")), {{"telo", 1.0f}, {"SpineMid", 1.0f}});
+        for (const char* b : {"RForearm", "LForearm", "RBicep", "LBicep"})
+        {
+            int p = hits.Point(at(pos(b)), {{"ruce", 1.0f}});
+            hits.Select(b, p);
+        }
+        for (const char* b : {"RThigh", "LThigh", "RCalf", "LCalf", "RFoot", "LFoot"})
+        {
+            int p = hits.Point(at(pos(b)), {{"nohy", 1.0f}});
+            hits.Select(b, p);
+        }
+        lods.push_back(hits.Finish());
+    }
+
+    // Fire geometry: the same boxes, tagged with the engine's hit zones.
+    lods.push_back(boxes(MLOD::LodFireGeometry, true, false));
+    return lods;
 }
 } // namespace Poseidon::Asset::Formats::GhostRecon
