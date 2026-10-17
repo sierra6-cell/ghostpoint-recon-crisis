@@ -56,7 +56,7 @@ Needs the Phase 0 import tool.
 
 | | Feature | Notes |
 | --- | --- | --- |
-| ⬜ | Infantry, weapons, animations and vegetation from Ghost Recon | Converted by the import tool; configs remap the campaign's units and weapons. |
+| 🔨 | Infantry, weapons, animations and vegetation from Ghost Recon | US kits and the Russians that replace the Soviet infantry everywhere (stock classes overridden), 20 weapons. Vehicle crews, other sides and vegetation still to do. |
 | ⬜ | Per weapon/optic sight textures | Placeholders first (community OFP/CWA mods, licence permitting); later possibly a real through-the-sights camera. |
 | ⬜ | Squad radio voice lines from Ghost Recon, preferred over a Cold War Assault line when both fit | Radio sentences in `AI/AIRadio.cpp` / `AIRadioImpl.cpp`, voices from `CfgVoice`. Needs a mapping table from radio situations to Ghost Recon lines. |
 | ⬜ | Ghost Recon non-radio voice lines for friendlies and enemies (random and situational) | Same, plus triggers from combat state. |

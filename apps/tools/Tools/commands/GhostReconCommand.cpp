@@ -468,14 +468,17 @@ void SetupModel(CLI::App& gr)
             }
         });
 }
-void ConvertTextures(const GR::Model& model, const fs::path& source, const std::string& folder)
+// `prefix` keeps apart textures of different character sets that share a
+// file name (every set has its own head.rsb).
+void ConvertTextures(const GR::Model& model, const fs::path& source, const std::string& folder,
+                     const std::string& prefix = "")
 {
     fs::path root = FindInstallRoot(source);
     fs::create_directories(folder);
     for (const auto& t : model.textures)
     {
         std::string stem = Lower(fs::path(t.name).stem().string());
-        fs::path dst = fs::path(folder) / (stem + ".paa");
+        fs::path dst = fs::path(folder) / (prefix + stem + ".paa");
         if (fs::exists(dst))
         {
             continue;
@@ -1335,11 +1338,12 @@ const WeaponPlan WeaponPlans[] = {
     {"russianat4.gun", "GR_RPG29", "RPGLauncher", "RPG-29", false, false},
 };
 
-// Ghost Recon soldiers by kit, all on the rifleman's model for now.
+// Ghost Recon soldiers by kit, each on its Ghost Recon character model.
 struct SoldierKit
 {
     const char* className;
     const char* displayName;
+    const char* model;  // p3d in the mod (see the soldier models below)
     const char* weapon; // primary; also its magazine
     int magazines;
     const char* launcher = nullptr;
@@ -1347,10 +1351,79 @@ struct SoldierKit
 };
 
 const SoldierKit SoldierKits[] = {
-    {"GR_US_Rifleman", "Ghost Recon rifleman", "GR_M16", 6},
-    {"GR_US_Gunner", "Ghost Recon gunner", "GR_M249", 3},
-    {"GR_US_Sniper", "Ghost Recon sniper", "GR_M24", 6},
-    {"GR_US_Demolitions", "Ghost Recon demolitions", "GR_MP5", 4, "GR_AT4", "AT4Launcher"},
+    {"GR_US_Rifleman", "Ghost Recon rifleman", "us_rifleman", "GR_M16", 6},
+    {"GR_US_Gunner", "Ghost Recon gunner", "us_support", "GR_M249", 3},
+    {"GR_US_Sniper", "Ghost Recon sniper", "us_sniper", "GR_M24", 6},
+    {"GR_US_Demolitions", "Ghost Recon demolitions", "us_demolition", "GR_MP5", 4, "GR_AT4", "AT4Launcher"},
+};
+
+// Soldier models besides the rifleman (the --character option): the other US
+// kits, and the Russians of Ghost Recon's woodland set that replace Cold War
+// Assault's Soviet infantry. Each character set gets a texture prefix, as every
+// set has its own head.rsb.
+struct ExtraSoldier
+{
+    const char* chr; // relative to the Ghost Recon folder
+    const char* name;
+    const char* texturePrefix;
+};
+
+const ExtraSoldier ExtraSoldiers[] = {
+    {"Mods/Origmiss/Character/Allied/ica_us_support.chr", "us_support", ""},
+    {"Mods/Origmiss/Character/Allied/ica_us_sniper.chr", "us_sniper", ""},
+    {"Mods/Origmiss/Character/Allied/ica_us_demolition.chr", "us_demolition", ""},
+    {"Mods/Origmiss/Character/RS_north/rs_north_ak74.chr", "ru_rifleman", "rn_"},
+    {"Mods/Origmiss/Character/RS_north/rs_north_gp25.chr", "ru_grenadier", "rn_"},
+    {"Mods/Origmiss/Character/RS_north/rs_north_pkm.chr", "ru_gunner", "rn_"},
+    {"Mods/Origmiss/Character/RS_north/rs_north_svd.chr", "ru_sniper", "rn_"},
+    {"Mods/Origmiss/Character/RS_north/rs_north_offa.chr", "ru_officer", "rn_"},
+    {"Mods/Origmiss/Character/RS_north/rs_north_offn.chr", "ru_officer_n", "rn_"},
+    {"Mods/Origmiss/Character/RS_north/rs_north_aks.chr", "ru_aks", "rn_"},
+    {"Mods/Origmiss/Character/RS_north/rs_north_enl.chr", "ru_enlisted", "rn_"},
+};
+
+// Cold War Assault's Soviet infantry, replaced: each class keeps its role,
+// name and AI, and takes a Ghost Recon Russian model, Ghost Recon's moves and
+// Ghost Recon weapons. A null model keeps the stock one (crew, pilots, the
+// general, Angelina: Ghost Recon has no seated or special poses for them), and
+// with it the stock moves, which they would otherwise inherit from SoldierEB.
+struct EastSoldier
+{
+    const char* className;
+    const char* base;
+    const char* model;
+    const char* weapons;   // config array body, or null to keep the stock kit
+    const char* magazines; // likewise
+};
+
+const EastSoldier EastSoldiers[] = {
+    {"SoldierEB", "Soldier", "ru_rifleman", R"("GR_AK74","GR_M9","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_M9","GR_M9","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
+    {"SoldierEG", "SoldierEB", "ru_grenadier", R"("GR_AK74GL","Throw","Put")",
+     R"("AK74","AK74","AK74","AK74","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
+    {"SoldierEMG", "SoldierEB", "ru_gunner", R"("GR_RPK74","Throw","Put")",
+     R"("GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74")"},
+    {"SoldierELAW", "SoldierEB", "ru_rifleman", R"("GR_AK74","GR_RPG29","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","RPGLauncher","RPGLauncher","RPGLauncher")"},
+    {"SoldierEAT", "SoldierELAW", "ru_rifleman", R"("GR_AK74","AT4Launcher","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","AT4Launcher")"},
+    {"SoldierEAA", "SoldierELAW", "ru_rifleman", R"("GR_AK74","9K32Launcher","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","9K32Launcher")"},
+    {"SoldierESniper", "SoldierEB", "ru_sniper", R"("GR_SVD","Throw","Put")", R"("GR_SVD","GR_SVD","GR_SVD","GR_SVD")"},
+    {"SoldierEMedic", "SoldierEB", "ru_enlisted", R"("GR_AK74","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74")"},
+    {"SoldierEMiner", "SoldierEB", "ru_enlisted", R"("GR_AK74","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","MineE","MineE","MineE")"},
+    {"OfficerE", "SoldierEB", "ru_officer", R"("GR_AKS74U","Binocular","GR_M9","Throw","Put")",
+     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_M9","GR_M9","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+    {"OfficerENight", "SoldierEB", "ru_officer_n", R"("GR_AK74GL","Binocular","NVGoggles","Throw","Put")",
+     R"("AK74","AK74","AK74","AK74","HandGrenade","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
+    {"SoldierESaboteur", "SoldierEB", "ru_aks", R"("GR_AKS74U","Throw","Put")",
+     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TimeBomb","TimeBomb","TimeBomb")"},
+    {"SoldierECrew", "SoldierEB", nullptr, nullptr, nullptr},
+    {"SoldierEPilot", "SoldierEB", nullptr, nullptr, nullptr},
+    {"GeneralE", "SoldierEB", nullptr, nullptr, nullptr},
+    {"Angelina", "SoldierEB", nullptr, nullptr, nullptr},
 };
 
 // Cold War Assault weapon classes the plans derive from, with their bases, as
@@ -1888,6 +1961,55 @@ void WriteTestMission(const fs::path& folder)
     m << "class OutroLoose\n{\n\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n};\n";
 }
 
+// Converts a Ghost Recon character (and its _a/_b detail levels) into the
+// soldier model `name`.p3d in the staging folder, with its textures named
+// gr\<prefix><texture>. Returns the most detailed level; every Ghost Recon
+// character shares the same 21-bone skeleton, so its animations fit them all.
+GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::string& prefix, const fs::path& staging)
+{
+    std::vector<GR::Model> models;
+    std::vector<fs::path> sources{chr};
+    for (const char* suffix : {"_a", "_b"})
+    {
+        fs::path lower = chr.parent_path() / (chr.stem().string() + suffix + chr.extension().string());
+        if (fs::exists(lower))
+        {
+            sources.push_back(lower);
+        }
+    }
+    for (const auto& s : sources)
+    {
+        models.push_back(GR::ReadChr(ReadFile(s)));
+    }
+    std::vector<const GR::Model*> lodModels;
+    for (const auto& m : models)
+    {
+        lodModels.push_back(&m);
+    }
+    GR::ConvertOptions options;
+    options.scale = GR::CharacterScale;
+    options.texturePath = [prefix](const std::string& texture)
+    {
+        std::string path = "gr\\" + prefix + Lower(fs::path(texture).stem().string()) + ".paa";
+        if (path.size() > 31)
+        {
+            throw std::runtime_error("texture path longer than 31 characters: " + path);
+        }
+        return path;
+    };
+    auto lods = GR::ToSoldierLods(lodModels, options);
+    auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
+    std::ofstream(staging / (name + ".p3d"), std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    for (size_t i = 0; i < models.size(); i++)
+    {
+        ConvertTextures(models[i], sources[i], staging.string(), prefix);
+    }
+    std::cout << "Soldier: " << chr.filename().string() << " -> " << name << " (" << lods.size() << " LODs)"
+              << std::endl;
+    return models.front();
+}
+
 // A squad mission on Everon: the player leads a six-man Ghost Recon squad in
 // one group (three riflemen, a gunner, a sniper, demolitions), split by the
 // engine into Alpha (the first three) and Bravo. Squad keys: [ ] switch
@@ -1984,46 +2106,13 @@ void SetupMod(CLI::App& gr)
                 fs::create_directories(staging / "a");
                 fs::path chr = fs::path(grDir) / character;
 
-                // Soldier model and textures.
-                std::vector<GR::Model> models;
-                std::vector<fs::path> sources{chr};
-                for (const char* suffix : {"_a", "_b"})
+                // Soldier models and textures: the Ghost Recon US kits, and the
+                // Russians that replace Cold War Assault's Soviet infantry.
+                GR::Model skeleton = BuildSoldier(chr, "us_rifleman", "", staging);
+                for (const auto& c : ExtraSoldiers)
                 {
-                    fs::path lower = chr.parent_path() / (chr.stem().string() + suffix + chr.extension().string());
-                    if (fs::exists(lower))
-                    {
-                        sources.push_back(lower);
-                    }
+                    BuildSoldier(fs::path(grDir) / c.chr, c.name, c.texturePrefix, staging);
                 }
-                for (const auto& s : sources)
-                {
-                    models.push_back(GR::ReadChr(ReadFile(s)));
-                }
-                std::vector<const GR::Model*> lodModels;
-                for (const auto& m : models)
-                {
-                    lodModels.push_back(&m);
-                }
-                GR::ConvertOptions options;
-                options.scale = GR::CharacterScale;
-                options.texturePath = [](const std::string& name)
-                {
-                    std::string path = "gr\\" + Lower(fs::path(name).stem().string()) + ".paa";
-                    if (path.size() > 31)
-                    {
-                        throw std::runtime_error("texture path longer than 31 characters: " + path);
-                    }
-                    return path;
-                };
-                auto lods = GR::ToSoldierLods(lodModels, options);
-                auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
-                std::ofstream(staging / "us_rifleman.p3d", std::ios::binary)
-                    .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-                for (size_t i = 0; i < models.size(); i++)
-                {
-                    ConvertTextures(models[i], sources[i], staging.string());
-                }
-                std::cout << "Soldier: " << chr.filename().string() << " (" << lods.size() << " LODs)" << std::endl;
 
                 // Moves: plan every state of the game's CfgMovesMC.
                 fs::path configText = stagingRoot / "config_cwa.cpp";
@@ -2092,7 +2181,6 @@ void SetupMod(CLI::App& gr)
                 }
 
                 // Convert each distinct animation once.
-                GR::Model skeleton = models.front();
                 std::map<std::string, float> durations;
                 fs::path motion = fs::path(grDir) / "Data" / "Motion";
                 std::map<std::string, GR::Animation> cache;
@@ -2211,7 +2299,8 @@ void SetupMod(CLI::App& gr)
                     for (const auto& kit : SoldierKits)
                     {
                         cfg << "\tclass " << kit.className << ": SoldierWB\n\t{\n"
-                            << "\t\tdisplayName=\"" << kit.displayName << "\";\n\t\tmodel=\"\\gr\\us_rifleman\";\n"
+                            << "\t\tdisplayName=\"" << kit.displayName << "\";\n"
+                            << "\t\tmodel=\"\\gr\\" << kit.model << "\";\n"
                             << "\t\tmoves=\"CfgMovesGR\";\n"
                             << "\t\tweapons[]={\"" << kit.weapon << "\"";
                         if (kit.launcher)
@@ -2230,6 +2319,32 @@ void SetupMod(CLI::App& gr)
                         }
                         cfg << "\"HandGrenade\",\"HandGrenade\"};\n\t};\n";
                     }
+                    // Soviet infantry -> Ghost Recon Russians (stock classes, so every
+                    // mission and the campaign get them; bases come first).
+                    for (const auto& east : EastSoldiers)
+                    {
+                        cfg << "\tclass " << east.className << ": " << east.base << "\n\t{\n";
+                        if (east.model)
+                        {
+                            cfg << "\t\tmodel=\"\\gr\\" << east.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n";
+                        }
+                        else
+                        {
+                            cfg << "\t\tmoves=\"CfgMovesMC\";\n";
+                        }
+                        if (east.weapons)
+                        {
+                            cfg << "\t\tweapons[]={" << east.weapons << "};\n";
+                        }
+                        if (east.magazines)
+                        {
+                            cfg << "\t\tmagazines[]={" << east.magazines << "};\n";
+                        }
+                        cfg << "\t};\n";
+                    }
+                    // The West spy in Soviet uniform wears the Soviet model, now a
+                    // Ghost Recon one, so he needs its moves too.
+                    cfg << "\tclass SoldierWFakeE: SoldierEB\n\t{\n\t\tmoves=\"CfgMovesGR\";\n\t};\n";
                     cfg << "};\n";
                 }
 

@@ -469,8 +469,12 @@ int StringTable::Register(RString name)
     const StringTableItem& item = _tableGlobal[name];
     if (_tableGlobal.IsNull(item))
     {
-        LOG_WARN(Core, "[i18n] key '{}' not found in stringtable; callers will get empty string", (const char*)name);
-        return -1;
+        // Registered anyway, empty: an addon's stringtable, loaded after the
+        // engine registers its strings, can still provide it (Localize looks
+        // the key up again while it is empty).
+        LOG_DEBUG(Core, "[i18n] key '{}' not in the stringtable yet; empty until an addon provides it",
+                  (const char*)name);
+        return _registered.Add(StringTableItem(name, "", false));
     }
     return _registered.Add(item);
 }
@@ -500,7 +504,17 @@ RString StringTable::Localize(int ids)
         return "";
 #endif
     }
-    return _registered[ids].value;
+    StringTableItem& registered = _registered[ids];
+    if (registered.value.GetLength() == 0)
+    {
+        // registered before the stringtable that has it was loaded (an addon's)
+        const StringTableItem& item = _tableGlobal[registered.name];
+        if (!_tableGlobal.IsNull(item))
+        {
+            registered = item;
+        }
+    }
+    return registered.value;
 }
 
 void StringTable::RelocalizeRegistered()

@@ -1,4 +1,4 @@
-// StringtableSystem — opt-in i18n gate.  ParseStringtable flips the
+// StringtableSystem ??? opt-in i18n gate.  ParseStringtable flips the
 // global flag on successful CSV load; apps that ship no stringtable
 // leave the gate false and Localize(int) returns "" silently.
 
@@ -6,6 +6,8 @@
 #include <Poseidon/UI/Locale/StringtableSystem.hpp>
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
+
+#include <string>
 
 using Poseidon::RegisterString;
 
@@ -61,13 +63,13 @@ TEST_CASE("StringtableSystem::IsAvailable mirrors the global flag", "[stringtabl
     CHECK_FALSE(StringtableSystem::Instance().IsAvailable());
 }
 
-TEST_CASE("RegisterString returns -1 when key is absent (gate independent)", "[stringtable][system]")
+TEST_CASE("RegisterString keeps a key that is absent so a later stringtable can fill it", "[stringtable][system]")
 {
-    // RegisterString itself is gate-independent — it always warns +
-    // returns -1 for missing keys.  The actual subsystem gate lives at
-    // INIT_MODULE(StringtableExt) (see engine/poseidon/Locale/
-    // stringtableExt.cpp): when g_stringtableSystemAvailable is false
-    // the eager STRING() registration loop doesn't run at all, so
-    // RegisterString never gets called for IDS_*.
-    CHECK(RegisterString(RString("STR_NEVER_REGISTERED_ANYWHERE")) == -1);
+    // The engine registers its IDS_* strings before addons load their
+    // stringtables, so a key no table has yet is still registered: it reads
+    // empty until a stringtable that has it is loaded (StringTable::Localize
+    // looks the key up again while it is empty).
+    int ids = RegisterString(RString("STR_NEVER_REGISTERED_ANYWHERE"));
+    CHECK(ids >= 0);
+    CHECK(std::string(Poseidon::LocalizeString(ids).Data()).empty());
 }

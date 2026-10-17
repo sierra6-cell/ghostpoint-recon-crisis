@@ -165,8 +165,30 @@ from `BrassEjectionPoint`) and `pilot` (the eye: level with the front sight,
 Ghost Recon soldier and on stock soldiers.
 
 **Kits.** `GR_US_Rifleman` (M16), `GR_US_Gunner` (M249), `GR_US_Sniper` (M24)
-and `GR_US_Demolitions` (MP5 and AT4), each with an M9, all on the rifleman
-model for now.
+and `GR_US_Demolitions` (MP5 and AT4), each with an M9 and on its own Ghost
+Recon character (rifleman, support, sniper, demolition).
+
+## Enemies
+
+The mod replaces Cold War Assault's Soviet infantry with Ghost Recon's
+Russians (the woodland set, `Character/RS_north`, which suits the islands).
+It overrides the stock classes themselves, so every mission and the campaign
+get them without being edited: each keeps its role, name and AI, and takes a
+Ghost Recon model, Ghost Recon's moves and Ghost Recon weapons.
+
+| Class | Model | Weapons |
+| --- | --- | --- |
+| `SoldierEB` (rifleman) | `rs_north_ak74` | AK-74, M9 |
+| `SoldierEG` (grenadier) | `rs_north_gp25` | AK-74 / GP-25 |
+| `SoldierEMG` (machine gunner) | `rs_north_pkm` | RPK-74 |
+| `SoldierELAW`, `SoldierEAT`, `SoldierEAA` | `rs_north_ak74` | AK-74 with RPG-29, stock AT4, stock Strela |
+| `SoldierESniper` | `rs_north_svd` | SVD |
+| `SoldierEMedic`, `SoldierEMiner` | `rs_north_enl` | AK-74 |
+| `OfficerE`, `OfficerENight` | `rs_north_offa`, `rs_north_offn` | AKS-74U, M9 / AK-74 GP-25 |
+| `SoldierESaboteur` (spetsnaz) | `rs_north_aks` | AKS-74U |
+
+Crew, pilots, the general and Angelina keep their stock models and moves:
+Ghost Recon has no seated or special poses for them yet.
 
 **Slung weapons.** The rifle bone (`zbran`) follows the right hand except in
 launcher, pistol and binocular states; the launcher bone (`roura`) follows
@@ -258,7 +280,8 @@ throwing a grenade, in all three stances, from Ghost Recon's own animations.
 ## Known issues
 
 - Vehicle crew, ladder, salute and other special states have no Ghost Recon
-  equivalent yet; they play an upright rifle pose.
+  equivalent yet; they play an upright rifle pose. Russians riding in a
+  truck's cargo, for example, stand in it with their rifles.
 - **Sight pictures** are only as sharp as Ghost Recon's small textures, and
   the eye height is estimated from the model (level with the front sight).
   Aiming is unaffected: shots go along the gun, whatever the picture shows.
