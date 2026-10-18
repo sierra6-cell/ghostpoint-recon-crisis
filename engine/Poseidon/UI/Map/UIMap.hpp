@@ -118,6 +118,11 @@ protected:
 	int _teamDragTeam = 0;
 	int _teamDragIndex = -1;
 	Vector3 _teamDragStart;
+	// the waypoint the squad panel edits (a click on a waypoint, or the one just
+	// placed), or none (index -1): the panel then sets the team's own orders
+	int _teamPointTeam = 0;
+	int _teamPointIndex = -1;
+	size_t _teamPointCount = 0;
 
 public:
 
@@ -167,6 +172,9 @@ protected:
 	void DrawWaypoints(AICenter *center, AIGroup *myGroup);
 	void DrawTeamRoutes(AIGroup *myGroup);
 	bool TeamMapClick(float x, float y);
+	void DrawSquadPanel(AIGroup *myGroup);
+	bool SquadPanelClick(float x, float y);
+	bool TeamPointSelected(); // the selected waypoint still exists
 	DrawCoord GetWaypointPosition(const ArcadeWaypointInfo &wInfo);
 
 	void DrawLabel(struct SignInfo &info, PackedColor color) override;

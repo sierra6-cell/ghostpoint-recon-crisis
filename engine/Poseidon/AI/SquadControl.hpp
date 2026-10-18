@@ -21,6 +21,10 @@ namespace Squad
 {
 constexpr Team Alpha = TeamRed;
 constexpr Team Bravo = TeamGreen;
+constexpr Team Charlie = TeamBlue; // empty until soldiers are put in it (command menu, Team Blue)
+constexpr Team FireTeams[] = {Alpha, Bravo, Charlie};
+
+const char* TeamName(Team team); // "Alpha", "Bravo", "Charlie", "Squad" (TeamMain)
 
 // Moves the player into `target`, a living soldier of the player's own group.
 // Returns false (and changes nothing) when that is not possible.
@@ -48,12 +52,47 @@ enum class Rules
 };
 const char* RulesName(Rules rules);
 
+// Stance a team is ordered to keep (Auto: the soldiers choose).
+enum class Stance
+{
+    Auto,
+    Up,
+    Crouch,
+    Prone,
+};
+const char* StanceName(Stance stance);
+
+// How fast a team moves: walk, the normal pace, or as fast as it can.
+enum class Pace
+{
+    Walk,
+    Normal,
+    Fast,
+};
+const char* PaceName(Pace pace);
+
+// A team's standing orders; each waypoint carries its own, which the team
+// takes up on the leg to it.
+struct Orders
+{
+    Rules rules = Rules::Assault;
+    Stance stance = Stance::Auto;
+    Pace pace = Pace::Normal;
+};
+// The team's current orders (TeamMain: the whole squad's), which new
+// waypoints of the team are given.
+const Orders& TeamOrders(Team team);
+
 // Team orders, to the living soldiers of `team` (TeamMain = the whole squad)
 // other than the player. Each returns false when there is nobody to order.
 bool OrderHold(AIGroup* group, Team team);                            // stop where they are
 bool OrderAdvance(AIGroup* group, Team team, Vector3Par destination); // move there
 bool OrderRegroup(AIGroup* group, Team team);                         // back into formation
 bool OrderRules(AIGroup* group, Team team, Rules rules);
+bool OrderStance(AIGroup* group, Team team, Stance stance);
+bool OrderPace(AIGroup* group, Team team, Pace pace);
+// All three at once, and remembered as the team's orders.
+bool OrderAll(AIGroup* group, Team team, const Orders& orders);
 
 // Bounding overwatch to `destination`: one fire team moves a bound (about
 // 40 m) while the other kneels and covers towards the destination, then they
@@ -71,10 +110,17 @@ struct RoutePoint
 {
     Vector3 position;
     Vector3 facing; // horizontal unit direction, or zero for none
+    Orders orders;  // taken up on the leg to this waypoint
 };
-// The team the order keys (and map clicks) command: Alpha, Bravo, or
-// TeamMain for the whole squad.
+// The team the order keys (and map clicks) command: Alpha, Bravo, Charlie,
+// or TeamMain for the whole squad.
 Team SelectedTeam();
+// Selects the team as its key does (TeamMain: the whole squad). Returns how
+// many soldiers it has.
+int SelectOrderTeam(AIGroup* group, Team team);
+// Changes a waypoint's orders (the leg to it takes them up; the one the team
+// is on now, at once).
+void SetRoutePointOrders(AIGroup* group, Team team, int index, const Orders& orders);
 // Adds a waypoint to the end of the team's route (append) or starts a new
 // route with it. Returns its index, or -1 when the team has nobody left.
 int AddRoutePoint(AIGroup* group, Team team, Vector3Par position, bool append);

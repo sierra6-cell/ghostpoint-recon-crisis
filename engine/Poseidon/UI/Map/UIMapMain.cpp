@@ -463,17 +463,77 @@ void CStaticMapMain::DrawWaypoints(AICenter* center, AIGroup* myGroup)
 // Ghost Recon fire team routes: a line from the team leader through the
 // waypoints still to go, in the team's colour, each labelled (A1, A2, B1...)
 // with an arrow where a facing was set.
+namespace
+{
+PackedColor TeamColor(Team team)
+{
+    return team == Squad::Alpha     ? PackedColor(Color(0.85, 0.12, 0.08, 1))
+           : team == Squad::Bravo   ? PackedColor(Color(0.08, 0.6, 0.12, 1))
+           : team == Squad::Charlie ? PackedColor(Color(0.15, 0.35, 0.95, 1))
+                                    : PackedColor(Color(0.9, 0.9, 0.9, 1));
+}
+
+char TeamLetter(Team team)
+{
+    return team == Squad::Alpha ? 'A' : team == Squad::Bravo ? 'B' : team == Squad::Charlie ? 'C' : 'S';
+}
+
+// A waypoint's orders where they differ from the usual (Assault, stance left
+// to the soldiers, normal pace), e.g. "Recon, Crouch, Walk".
+std::string OrdersNote(const Squad::Orders& orders)
+{
+    std::string note;
+    auto add = [&](const char* part)
+    {
+        if (!note.empty())
+        {
+            note += ", ";
+        }
+        note += part;
+    };
+    if (orders.rules != Squad::Rules::Assault)
+    {
+        add(Squad::RulesName(orders.rules));
+    }
+    if (orders.stance != Squad::Stance::Auto)
+    {
+        add(Squad::StanceName(orders.stance));
+    }
+    if (orders.pace != Squad::Pace::Normal)
+    {
+        add(Squad::PaceName(orders.pace));
+    }
+    return note;
+}
+} // namespace
+
+bool CStaticMapMain::TeamPointSelected()
+{
+    if (_teamPointIndex < 0)
+    {
+        return false;
+    }
+    const std::vector<Squad::RoutePoint>& route = Squad::Route(Team(_teamPointTeam));
+    // a waypoint reached (or the route changed) ends the selection
+    if (route.size() != _teamPointCount || _teamPointIndex >= int(route.size()))
+    {
+        _teamPointIndex = -1;
+        return false;
+    }
+    return true;
+}
+
 void CStaticMapMain::DrawTeamRoutes(AIGroup* myGroup)
 {
-    for (Team team : {Squad::Alpha, Squad::Bravo})
+    const bool selected = TeamPointSelected();
+    for (Team team : Squad::FireTeams)
     {
         const std::vector<Squad::RoutePoint>& route = Squad::Route(team);
         if (route.empty())
         {
             continue;
         }
-        const PackedColor color =
-            team == Squad::Alpha ? PackedColor(Color(0.85, 0.12, 0.08, 1)) : PackedColor(Color(0.08, 0.6, 0.12, 1));
+        const PackedColor color = TeamColor(team);
         DrawCoord prev;
         bool hasPrev = false;
         if (AIUnit* leader = Squad::TeamLeaderOf(myGroup, team))
@@ -491,13 +551,20 @@ void CStaticMapMain::DrawTeamRoutes(AIGroup* myGroup)
                     _clipRect);
             }
             {
-                // a diamond in the team's colour
-                const float cx = pt.x * _wScreen, cy = pt.y * _hScreen, r = 7;
-                const float px[4] = {cx, cx + r, cx, cx - r}, py[4] = {cy - r, cy, cy + r, cy};
-                for (int k = 0; k < 4; k++)
+                // a diamond in the team's colour; the waypoint the panel edits
+                // gets a white one round it
+                const bool editing = selected && _teamPointTeam == team && _teamPointIndex == int(i);
+                const PackedColor white(Color(1, 1, 1, 1));
+                for (float r : editing ? std::initializer_list<float>{7, 11} : std::initializer_list<float>{7})
                 {
-                    GLOB_ENGINE->DrawLine(Line2DPixel(px[k], py[k], px[(k + 1) % 4], py[(k + 1) % 4]), color, color,
-                                          _clipRect);
+                    const PackedColor c = r > 7 ? white : color;
+                    const float cx = pt.x * _wScreen, cy = pt.y * _hScreen;
+                    const float px[4] = {cx, cx + r, cx, cx - r}, py[4] = {cy - r, cy, cy + r, cy};
+                    for (int k = 0; k < 4; k++)
+                    {
+                        GLOB_ENGINE->DrawLine(Line2DPixel(px[k], py[k], px[(k + 1) % 4], py[(k + 1) % 4]), c, c,
+                                              _clipRect);
+                    }
                 }
             }
 
@@ -525,12 +592,21 @@ void CStaticMapMain::DrawTeamRoutes(AIGroup* myGroup)
             }
 
             char label[8];
-            snprintf(label, sizeof(label), "%c%d", team == Squad::Alpha ? 'A' : 'B', int(i) + 1);
+            snprintf(label, sizeof(label), "%c%d", TeamLetter(team), int(i) + 1);
             const float h = _size;
             const float tx = pt.x + 0.012f, ty = pt.y - 0.5f * h;
             if (tx < _x + _w && ty < _y + _h && tx + GEngine->GetTextWidth(h, _font, label) > _x && ty + h > _y)
             {
                 GEngine->DrawText(Point2DFloat(tx, ty), h, Rect2DFloat(_x, _y, _w, _h), _font, color, label);
+                // the waypoint's orders, smaller, after its name
+                const std::string note = OrdersNote(route[i].orders);
+                if (!note.empty())
+                {
+                    const float nh = 0.022f;
+                    GEngine->DrawText(
+                        Point2DFloat(tx + GEngine->GetTextWidth(h, _font, label) + 0.006f, pt.y - 0.5f * nh), nh,
+                        Rect2DFloat(_x, _y, _w, _h), _font, color, note.c_str());
+                }
             }
             prev = pt;
             hasPrev = true;
@@ -544,11 +620,6 @@ void CStaticMapMain::DrawTeamRoutes(AIGroup* myGroup)
 // when the click was used.
 bool CStaticMapMain::TeamMapClick(float x, float y)
 {
-    const Team team = Squad::SelectedTeam();
-    if (team != Squad::Alpha && team != Squad::Bravo)
-    {
-        return false;
-    }
     if (DebugCheats::Cmd_MapTeleport::IsActive())
     {
         return false;
@@ -559,8 +630,34 @@ bool CStaticMapMain::TeamMapClick(float x, float y)
     {
         return false;
     }
-    Vector3 pos = ScreenToWorld(DrawCoord(x, y));
     auto& input = InputSubsystem::Instance();
+    const bool shift = input.IsKeyDown(SDL_SCANCODE_LSHIFT) || input.IsKeyDown(SDL_SCANCODE_RSHIFT);
+    // A click on a waypoint (any team's) selects it for the squad panel, and its team.
+    if (!shift)
+    {
+        for (Team t : Squad::FireTeams)
+        {
+            const std::vector<Squad::RoutePoint>& route = Squad::Route(t);
+            for (size_t i = 0; i < route.size(); i++)
+            {
+                DrawCoord pt = WorldToScreen(route[i].position);
+                if (fabsf((pt.x - x) * _wScreen) <= 10 && fabsf((pt.y - y) * _hScreen) <= 10)
+                {
+                    Squad::SelectOrderTeam(myGroup, t);
+                    _teamPointTeam = t;
+                    _teamPointIndex = int(i);
+                    _teamPointCount = route.size();
+                    return true;
+                }
+            }
+        }
+    }
+    const Team team = Squad::SelectedTeam();
+    if (team != Squad::Alpha && team != Squad::Bravo && team != Squad::Charlie)
+    {
+        return false;
+    }
+    Vector3 pos = ScreenToWorld(DrawCoord(x, y));
     if (input.IsKeyDown(SDL_SCANCODE_LALT) || input.IsKeyDown(SDL_SCANCODE_RALT))
     {
         const std::vector<Squad::RoutePoint>& route = Squad::Route(team);
@@ -571,17 +668,282 @@ bool CStaticMapMain::TeamMapClick(float x, float y)
         Squad::SetRouteFacing(team, int(route.size()) - 1, pos - route.back().position);
         return true;
     }
-    const bool append = input.IsKeyDown(SDL_SCANCODE_LSHIFT) || input.IsKeyDown(SDL_SCANCODE_RSHIFT);
-    const int index = Squad::AddRoutePoint(myGroup, team, pos, append);
+    const int index = Squad::AddRoutePoint(myGroup, team, pos, shift);
     if (index < 0)
     {
         return false;
     }
+    // the new waypoint is the one the panel edits
+    _teamPointTeam = team;
+    _teamPointIndex = index;
+    _teamPointCount = Squad::Route(team).size();
     _teamDrag = true;
     _teamDragTeam = team;
     _teamDragIndex = index;
     _teamDragStart = Squad::Route(team)[index].position;
     return true;
+}
+
+// The squad panel, top right of the map: rows of buttons for the fire team the
+// orders go to, its rules of engagement, stance and pace, and team orders.
+// With a waypoint selected (clicked, or just placed) the rules, stance and
+// pace buttons set that waypoint's orders, which the team takes up on the leg
+// to it; otherwise they order the team now (and its new waypoints get them).
+namespace
+{
+enum class PanelRow
+{
+    Team,
+    Rules,
+    Stance,
+    Pace,
+    Order,
+};
+
+struct PanelButton
+{
+    PanelRow row;
+    int value;
+    const char* label;
+    float x, y, w, h; // screen fractions
+};
+
+// text height of the panel (screen fraction): smaller than the map's own
+constexpr float PanelTextH = 0.024f;
+
+struct PanelLayout
+{
+    float x, y, w, h;     // the panel
+    float titleY, labelW; // the title line, the row names' column
+    float rowH;
+    std::vector<PanelButton> buttons;
+};
+
+struct PanelRowDef
+{
+    PanelRow row;
+    const char* name;
+    std::vector<std::pair<int, const char*>> buttons;
+};
+
+const std::vector<PanelRowDef>& PanelRows()
+{
+    static const std::vector<PanelRowDef> rows = {
+        {PanelRow::Team,
+         "Team",
+         {{Squad::Alpha, "Alpha"}, {Squad::Bravo, "Bravo"}, {Squad::Charlie, "Charlie"}, {TeamMain, "Squad"}}},
+        {PanelRow::Rules,
+         "ROE",
+         {{int(Squad::Rules::Recon), "Recon"},
+          {int(Squad::Rules::Assault), "Assault"},
+          {int(Squad::Rules::Suppress), "Suppress"}}},
+        {PanelRow::Stance,
+         "Stance",
+         {{int(Squad::Stance::Auto), "Auto"},
+          {int(Squad::Stance::Up), "Stand"},
+          {int(Squad::Stance::Crouch), "Crouch"},
+          {int(Squad::Stance::Prone), "Prone"}}},
+        {PanelRow::Pace,
+         "Pace",
+         {{int(Squad::Pace::Walk), "Walk"}, {int(Squad::Pace::Normal), "Normal"}, {int(Squad::Pace::Fast), "Fast"}}},
+        {PanelRow::Order, "Order", {{0, "Hold"}, {1, "Regroup"}, {2, "Clear route"}}},
+    };
+    return rows;
+}
+
+PanelLayout LayoutPanel(float mapX, float mapY, float mapW, float mapH, float textH, Font* font)
+{
+    PanelLayout l;
+    const float padX = 0.006f, padY = 0.004f, gap = 0.003f;
+    l.rowH = textH + 2 * padY;
+    float buttonW = 0;
+    float labelW = 0;
+    for (const auto& row : PanelRows())
+    {
+        labelW = std::max(labelW, GEngine->GetTextWidth(textH, font, row.name));
+        for (const auto& b : row.buttons)
+        {
+            buttonW = std::max(buttonW, GEngine->GetTextWidth(textH, font, b.second));
+        }
+    }
+    buttonW += 2 * padX;
+    l.labelW = labelW + 2 * padX;
+    const float rowW = l.labelW + 4 * (buttonW + gap);
+    l.w = rowW + 2 * gap;
+    l.x = mapX + mapW - l.w - 0.01f;
+    l.y = mapY + mapH - 0.14f - (l.rowH + gap) * (PanelRows().size() + 1); // above the squad bar
+    l.titleY = l.y + gap;
+    float y = l.y + gap + l.rowH + gap;
+    for (const auto& row : PanelRows())
+    {
+        float x = l.x + gap + l.labelW;
+        for (const auto& b : row.buttons)
+        {
+            l.buttons.push_back({row.row, b.first, b.second, x, y, buttonW, l.rowH});
+            x += buttonW + gap;
+        }
+        y += l.rowH + gap;
+    }
+    l.h = y - l.y;
+    return l;
+}
+} // namespace
+
+void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
+{
+    const Team team = Squad::SelectedTeam();
+    const bool point = TeamPointSelected();
+    const Squad::Orders& orders =
+        point ? Squad::Route(Team(_teamPointTeam))[_teamPointIndex].orders : Squad::TeamOrders(team);
+    const float h = PanelTextH;
+    const PanelLayout l = LayoutPanel(_x, _y, _w, _h, h, _font);
+    const float w2 = _wScreen, h2 = _hScreen;
+    MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+    auto box = [&](float x, float y, float w, float bh, PackedColor color)
+    { GEngine->Draw2D(mip, color, Rect2DPixel(x * w2, y * h2, w * w2, bh * h2), _clipRect); };
+    const PackedColor panel(Color(0, 0, 0, 0.6f));
+    const PackedColor idle(Color(0.2f, 0.2f, 0.2f, 0.85f));
+    const PackedColor active(Color(0.85f, 0.7f, 0.2f, 0.95f));
+    const PackedColor text(Color(1, 1, 1, 1));
+    const PackedColor dark(Color(0, 0, 0, 1));
+    box(l.x, l.y, l.w, l.h, panel);
+
+    // the title: what the panel is editing
+    char title[96];
+    if (point)
+    {
+        snprintf(title, sizeof(title), "Waypoint %c%d", TeamLetter(Team(_teamPointTeam)), _teamPointIndex + 1);
+    }
+    else
+    {
+        snprintf(title, sizeof(title), "%s orders", Squad::TeamName(team));
+    }
+    GEngine->DrawText(Point2DFloat(l.x + 0.006f, l.titleY + 0.004f), h, Rect2DFloat(_x, _y, _w, _h), _font,
+                      point ? TeamColor(Team(_teamPointTeam)) : TeamColor(team), title);
+
+    PanelRow lastRow = PanelRow::Order;
+    bool first = true;
+    for (const PanelButton& b : l.buttons)
+    {
+        if (first || b.row != lastRow)
+        {
+            for (const auto& row : PanelRows())
+            {
+                if (row.row == b.row)
+                {
+                    GEngine->DrawText(Point2DFloat(l.x + 0.006f, b.y + 0.004f), h, Rect2DFloat(_x, _y, _w, _h), _font,
+                                      text, row.name);
+                }
+            }
+            first = false;
+            lastRow = b.row;
+        }
+        bool on = false;
+        switch (b.row)
+        {
+            case PanelRow::Team:
+                on = b.value == int(team);
+                break;
+            case PanelRow::Rules:
+                on = b.value == int(orders.rules);
+                break;
+            case PanelRow::Stance:
+                on = b.value == int(orders.stance);
+                break;
+            case PanelRow::Pace:
+                on = b.value == int(orders.pace);
+                break;
+            default:
+                break;
+        }
+        PackedColor fill = on ? active : idle;
+        if (b.row == PanelRow::Team && on)
+        {
+            fill = TeamColor(Team(b.value));
+        }
+        box(b.x, b.y, b.w, b.h, fill);
+        const float tw = GEngine->GetTextWidth(h, _font, b.label);
+        GEngine->DrawText(Point2DFloat(b.x + 0.5f * (b.w - tw), b.y + 0.004f), h, Rect2DFloat(_x, _y, _w, _h), _font,
+                          on && (b.row != PanelRow::Team || b.value == int(TeamMain)) ? dark : text, b.label);
+    }
+}
+
+bool CStaticMapMain::SquadPanelClick(float x, float y)
+{
+    AIUnit* me = GetMyUnit();
+    AIGroup* myGroup = me ? me->GetGroup() : nullptr;
+    if (!myGroup || myGroup->Leader() != me || myGroup->NUnits() <= 1)
+    {
+        return false;
+    }
+    const PanelLayout l = LayoutPanel(_x, _y, _w, _h, PanelTextH, _font);
+    if (x < l.x || x > l.x + l.w || y < l.y || y > l.y + l.h)
+    {
+        return false;
+    }
+    for (const PanelButton& b : l.buttons)
+    {
+        if (x < b.x || x > b.x + b.w || y < b.y || y > b.y + b.h)
+        {
+            continue;
+        }
+        const Team team = Squad::SelectedTeam();
+        if (b.row == PanelRow::Team)
+        {
+            Squad::SelectOrderTeam(myGroup, Team(b.value));
+            _teamPointIndex = -1;
+        }
+        else if (b.row == PanelRow::Order)
+        {
+            _teamPointIndex = -1;
+            if (b.value == 2)
+            {
+                // clear the route(s), and the team holds where it is
+                Squad::StopPlans(team);
+                Squad::OrderHold(myGroup, team);
+            }
+            else
+            {
+                Squad::StopPlans(team);
+                if (b.value == 0)
+                {
+                    Squad::OrderHold(myGroup, team);
+                }
+                else
+                {
+                    Squad::OrderRegroup(myGroup, team);
+                }
+            }
+        }
+        else
+        {
+            const bool point = TeamPointSelected();
+            Squad::Orders orders =
+                point ? Squad::Route(Team(_teamPointTeam))[_teamPointIndex].orders : Squad::TeamOrders(team);
+            if (b.row == PanelRow::Rules)
+            {
+                orders.rules = Squad::Rules(b.value);
+            }
+            else if (b.row == PanelRow::Stance)
+            {
+                orders.stance = Squad::Stance(b.value);
+            }
+            else
+            {
+                orders.pace = Squad::Pace(b.value);
+            }
+            if (point)
+            {
+                Squad::SetRoutePointOrders(myGroup, Team(_teamPointTeam), _teamPointIndex, orders);
+            }
+            else
+            {
+                Squad::OrderAll(myGroup, team, orders);
+            }
+        }
+        return true;
+    }
+    return true; // the panel's background: nothing, but not a map click either
 }
 
 void CStaticMapMain::DrawLabel(struct SignInfo& info, PackedColor color)
@@ -1427,6 +1789,10 @@ void CStaticMapMain::DrawExt(float alpha)
     {
         DrawWaypoints(myCenter, myGroup);
         DrawTeamRoutes(myGroup);
+        if (myGroup->Leader() == me && myGroup->NUnits() > 1)
+        {
+            DrawSquadPanel(myGroup);
+        }
     }
 
     // Dev-panel show-all-units cheat — independent of the legacy
@@ -2189,6 +2555,12 @@ void CStaticMapMain::ProcessCheats()
 void CStaticMapMain::OnLButtonDown(float x, float y)
 {
     _teamClickUsed = false;
+    // the squad panel's buttons
+    if (SquadPanelClick(x, y))
+    {
+        _teamClickUsed = true;
+        return;
+    }
     _infoClick = FindSign(x, y);
     switch (_infoClick._type)
     {

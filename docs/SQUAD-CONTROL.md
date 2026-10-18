@@ -70,10 +70,35 @@ come from the Ghost Recon mod's string table).
   selected there. Unit position has a crouched setting (`setUnitPos
   "Middle"`) besides up and down.
 
+## Squad panel (map)
+
+The map (M) has a squad panel at the bottom right, for the squad leader:
+
+| Row | Buttons |
+| --- | --- |
+| Team | Alpha, Bravo, Charlie, Squad: the team orders and map clicks go to (as `;`, `'` and the Charlie key do) |
+| ROE | Recon, Assault, Suppress |
+| Stance | Auto (the soldiers choose), Stand, Crouch, Prone |
+| Pace | Walk, Normal, Fast |
+| Order | Hold, Regroup, Clear route (the team holds where it is) |
+
+The panel's title says what it edits. With a waypoint selected (a click on
+one, any team's, or the one just placed; it gets a white diamond) the ROE,
+stance and pace buttons set **that waypoint's** orders: the team takes them
+up on the leg to it (at once if it is on that leg now). Otherwise they order
+the team now, and its new waypoints are given them. A waypoint's orders show
+after its name on the map where they differ from Assault, Auto, Normal
+("A2 Recon, Prone, Walk").
+
+**Charlie** is a third fire team (the engine's blue team, "Team Blue" in the
+command menu): empty until soldiers are put in it there. Its select key has
+no default (Controls screen: "Select Charlie team"); the panel's button
+selects it.
+
 ## Map orders
 
-With a fire team selected (`;` or `'`), clicks on the map (M) plan that
-team's route instead of a single move order:
+With a fire team selected (`;`, `'` or the panel), clicks on the map plan
+that team's route instead of a single move order:
 
 | Mouse | Action |
 | --- | --- |
@@ -97,7 +122,7 @@ soldier of the player's group; `teamOrder [team, order, position]` gives a
 team order (team `"Alpha"`, `"Bravo"` or `"Squad"`; order `"hold"`,
 `"advance"` with a position, `"bound"` with a position (the team named moves
 first), `"waypoint"` with a position and optionally a position to face there
-(adds to the team's route), `"regroup"`, `"recon"`, `"assault"` or `"suppress"`), returning true
+(adds to the team's route), `"regroup"`, `"recon"`, `"assault"`, `"suppress"`, stance `"auto"`, `"stand"`, `"crouch"`, `"prone"`, or pace `"walk"`, `"normal"`, `"fast"`), returning true
 when someone was ordered.
 
 ## Code
@@ -116,5 +141,4 @@ when someone was ordered.
 ## Next
 
 - Ghost Recon's radio voices for the orders.
-- Map orders: speed, stance and rules of engagement per waypoint, with map
-  icons (see the roadmap, Phase 2).
+- Assigning soldiers to teams from the map (for now: the command menu's Team items).

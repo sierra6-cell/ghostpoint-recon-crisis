@@ -62,7 +62,7 @@ const UserAction kCommon[] = {UAPrevAction,   UANextAction,
                               UASquadPrev,    UATeamAlpha,
                               UATeamBravo,    UATeamHold,
                               UATeamAdvance,  UATeamRegroup,
-                              UATeamRules,    UATeamBound,    UAN};
+                              UATeamRules,    UATeamBound,    UATeamCharlie, UAN};
 
 const UserAction* const kCategoryTable[ControlsCategoryCount] = {
     kOnFoot, kVehicles, kPilot, kGunner, kCommon,

@@ -34,15 +34,15 @@ AIGroup* PlayerGroup()
     return unit ? unit->GetGroup() : nullptr;
 }
 
-const char* TeamName(Team team)
-{
-    return team == Alpha ? "Alpha" : team == Bravo ? "Bravo" : "";
-}
-
 // The last group fire teams were looked at for, so a group is split once (and
 // a split the player changes in the command menu is kept).
 const AIGroup* GTeamsChecked = nullptr;
 } // namespace
+
+const char* TeamName(Team team)
+{
+    return team == Alpha ? "Alpha" : team == Bravo ? "Bravo" : team == Charlie ? "Charlie" : "Squad";
+}
 
 bool SwitchPlayerTo(AIUnit* target)
 {
@@ -82,10 +82,10 @@ bool SwitchPlayerTo(AIUnit* target)
     {
         GWorld->UI()->ResetVehicle(target->GetVehicle());
         RString hint = RString("Now controlling: ") + person->GetInfo()._name;
-        const char* team = TeamName(GetTeam(target->ID() - 1));
-        if (*team)
+        const Team team = GetTeam(target->ID() - 1);
+        if (team == Alpha || team == Bravo || team == Charlie)
         {
-            hint = hint + " (" + team + ")";
+            hint = hint + " (" + TeamName(team) + ")";
         }
         GWorld->UI()->ShowHint(hint);
     }
@@ -178,17 +178,22 @@ namespace
 // The team the order keys command: TeamMain = the whole squad.
 Team GOrderTeam = TeamMain;
 
-// Rules of engagement per team (Alpha, Bravo, whole squad), cycled by the key.
-Rules GRules[3] = {Rules::Assault, Rules::Assault, Rules::Assault};
+// Standing orders per team (Alpha, Bravo, Charlie, whole squad).
+Orders GOrders[4];
 
-int RulesIndex(Team team)
+int TeamIndex(Team team)
 {
-    return team == Alpha ? 0 : team == Bravo ? 1 : 2;
+    return team == Alpha ? 0 : team == Bravo ? 1 : team == Charlie ? 2 : 3;
+}
+
+bool IsFireTeam(Team team)
+{
+    return team == Alpha || team == Bravo || team == Charlie;
 }
 
 const char* OrderTeamName(Team team)
 {
-    return team == TeamMain ? "Squad" : TeamName(team);
+    return TeamName(team);
 }
 
 // Living soldiers of the team (or the squad), not the player.
@@ -272,6 +277,39 @@ void Hint(const RString& text)
     }
 }
 } // namespace
+
+const char* StanceName(Stance stance)
+{
+    switch (stance)
+    {
+        case Stance::Up:
+            return "Stand";
+        case Stance::Crouch:
+            return "Crouch";
+        case Stance::Prone:
+            return "Prone";
+        default:
+            return "Auto";
+    }
+}
+
+const char* PaceName(Pace pace)
+{
+    switch (pace)
+    {
+        case Pace::Walk:
+            return "Walk";
+        case Pace::Fast:
+            return "Fast";
+        default:
+            return "Normal";
+    }
+}
+
+const Orders& TeamOrders(Team team)
+{
+    return GOrders[TeamIndex(team)];
+}
 
 const char* RulesName(Rules rules)
 {
@@ -357,6 +395,73 @@ bool OrderRules(AIGroup* group, Team team, Rules rules)
             break;
     }
     return true;
+}
+
+bool OrderStance(AIGroup* group, Team team, Stance stance)
+{
+    PackedBoolArray list = TeamList(group, team);
+    if (Empty(list))
+    {
+        return false;
+    }
+    const UnitPosition position = stance == Stance::Up       ? UPUp
+                                  : stance == Stance::Crouch ? UPMiddle
+                                  : stance == Stance::Prone  ? UPDown
+                                                             : UPAuto;
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (list.Get(i))
+        {
+            group->UnitWithID(i + 1)->SetUnitPosition(position);
+        }
+    }
+    return true;
+}
+
+namespace
+{
+SpeedMode PaceSpeed(Pace pace)
+{
+    return pace == Pace::Walk ? SpeedLimited : pace == Pace::Fast ? SpeedFull : SpeedNormal;
+}
+} // namespace
+
+bool OrderPace(AIGroup* group, Team team, Pace pace)
+{
+    PackedBoolArray list = TeamList(group, team);
+    if (Empty(list))
+    {
+        return false;
+    }
+    // the subgroups the team's soldiers are in now (a team moving on its own
+    // gets a new one with each order; UpdateTeamUnits keeps that one's pace)
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (list.Get(i))
+        {
+            if (AISubgroup* subgroup = group->UnitWithID(i + 1)->GetSubgroup())
+            {
+                subgroup->SetSpeedMode(PaceSpeed(pace));
+            }
+        }
+    }
+    return true;
+}
+
+bool OrderAll(AIGroup* group, Team team, const Orders& orders)
+{
+    GOrders[TeamIndex(team)] = orders;
+    if (team == TeamMain)
+    {
+        for (Team t : FireTeams)
+        {
+            GOrders[TeamIndex(t)] = orders; // the whole squad covers every team
+        }
+    }
+    const bool any = OrderRules(group, team, orders.rules);
+    OrderStance(group, team, orders.stance);
+    OrderPace(group, team, orders.pace);
+    return any;
 }
 
 namespace
@@ -642,13 +747,13 @@ void UpdateTeamUnits(AIGroup* group)
         }
         const Team team = GetTeam(i);
         bool covering = false;
-        if ((team == Alpha || team == Bravo) && unit->GetPerson() != GWorld->PlayerOn())
+        if (IsFireTeam(team) && unit->GetPerson() != GWorld->PlayerOn())
         {
-            if (GBound.active)
+            if (GBound.active && team != Charlie)
             {
                 covering = team != GBound.moving;
             }
-            else if (GRules[RulesIndex(team)] == Rules::Suppress && !RouteActive(team))
+            else if (GOrders[TeamIndex(team)].rules == Rules::Suppress && !RouteActive(team))
             {
                 const AISubgroup* subgroup = unit->GetSubgroup();
                 const Command* cmd = subgroup ? subgroup->GetCommand() : nullptr;
@@ -658,7 +763,7 @@ void UpdateTeamUnits(AIGroup* group)
         unit->SetCoveringFire(covering);
     }
 
-    for (Team team : {Alpha, Bravo})
+    for (Team team : FireTeams)
     {
         AIUnit* leader = TeamLeader(group, team);
         AISubgroup* subgroup = leader ? leader->GetSubgroup() : nullptr;
@@ -683,6 +788,12 @@ void UpdateTeamUnits(AIGroup* group)
         if (subgroup->Leader() != leader)
         {
             subgroup->SelectLeader(leader);
+        }
+        // the team's pace (its subgroup is made anew with each order)
+        const SpeedMode speed = PaceSpeed(GOrders[TeamIndex(team)].pace);
+        if (subgroup->GetSpeedMode() != speed)
+        {
+            subgroup->SetSpeedMode(speed);
         }
         const AI::Formation formation = GBound.active ? GBound.formation[team == Alpha ? 0 : 1] : AI::FormNone;
         if (formation != AI::FormNone && subgroup->GetFormation() != formation)
@@ -712,11 +823,11 @@ struct TeamRouteState
     Foundation::Time facingUntil;
     Foundation::Time nextFacing;
 };
-TeamRouteState GRoutes[2];
+TeamRouteState GRoutes[3];
 
 TeamRouteState& RouteOf(Team team)
 {
-    return GRoutes[team == Bravo ? 1 : 0];
+    return GRoutes[team == Bravo ? 1 : team == Charlie ? 2 : 0];
 }
 
 bool RouteActive(Team team)
@@ -738,7 +849,7 @@ void FaceTeam(AIGroup* group, Team team, Vector3Par dir)
 
 void UpdateRoutes(AIGroup* group)
 {
-    for (Team team : {Alpha, Bravo})
+    for (Team team : FireTeams)
     {
         TeamRouteState& route = RouteOf(team);
         AIUnit* leader = TeamLeader(group, team);
@@ -766,6 +877,8 @@ void UpdateRoutes(AIGroup* group)
         }
         if (!route.sent)
         {
+            // the leg takes up the waypoint's orders
+            OrderAll(group, team, route.points[0].orders);
             OrderAdvance(group, team, route.points[0].position);
             route.sent = true;
             LOG_INFO(AI, "Route: {} to [{:.0f}, {:.0f}], {} waypoints to go", TeamName(team),
@@ -805,7 +918,7 @@ void UpdateRoutes(AIGroup* group)
 void CancelPlans(AIGroup* group, Team team)
 {
     EndBound(group, nullptr);
-    for (Team t : {Alpha, Bravo})
+    for (Team t : FireTeams)
     {
         if (team == TeamMain || team == t)
         {
@@ -820,9 +933,44 @@ Team SelectedTeam()
     return GOrderTeam;
 }
 
+int SelectOrderTeam(AIGroup* group, Team team)
+{
+    GOrderTeam = team;
+    if (!group)
+    {
+        return 0;
+    }
+    if (team == TeamMain)
+    {
+        ClearSelectedUnits();
+        PackedBoolArray list = TeamList(group, TeamMain);
+        int n = 0;
+        for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+        {
+            n += list.Get(i) ? 1 : 0;
+        }
+        return n;
+    }
+    return SelectTeam(group, team);
+}
+
+void SetRoutePointOrders(AIGroup* group, Team team, int index, const Orders& orders)
+{
+    TeamRouteState& route = RouteOf(team);
+    if (!IsFireTeam(team) || index < 0 || index >= int(route.points.size()))
+    {
+        return;
+    }
+    route.points[index].orders = orders;
+    if (index == 0 && route.sent && group)
+    {
+        OrderAll(group, team, orders); // the leg the team is on
+    }
+}
+
 int AddRoutePoint(AIGroup* group, Team team, Vector3Par position, bool append)
 {
-    if (!group || (team != Alpha && team != Bravo) || Empty(TeamList(group, team)))
+    if (!group || !IsFireTeam(team) || Empty(TeamList(group, team)))
     {
         return -1;
     }
@@ -840,6 +988,7 @@ int AddRoutePoint(AIGroup* group, Team team, Vector3Par position, bool append)
     point.position = position;
     point.position[1] = GLandscape->SurfaceYAboveWater(position.X(), position.Z());
     point.facing = VZero;
+    point.orders = GOrders[TeamIndex(team)];
     route.points.push_back(point);
     return int(route.points.size()) - 1;
 }
@@ -925,7 +1074,7 @@ void Update()
         GTeamsChecked = nullptr;
         GOrderTeam = TeamMain;
         GBound.active = false;
-        GRoutes[0] = GRoutes[1] = TeamRouteState();
+        GRoutes[0] = GRoutes[1] = GRoutes[2] = TeamRouteState();
         return;
     }
     UpdateBound(group);
@@ -954,21 +1103,21 @@ void Update()
     {
         return;
     }
-    for (Team team : {Alpha, Bravo})
+    for (Team team : FireTeams)
     {
-        if (input.GetActionToDo(team == Alpha ? UATeamAlpha : UATeamBravo))
+        const UserAction key = team == Alpha ? UATeamAlpha : team == Bravo ? UATeamBravo : UATeamCharlie;
+        if (input.GetActionToDo(key))
         {
             // the same key again goes back to the whole squad
-            GOrderTeam = GOrderTeam == team ? TeamMain : team;
-            if (GOrderTeam == TeamMain)
+            const Team selected = GOrderTeam == team ? TeamMain : team;
+            const int n = SelectOrderTeam(group, selected);
+            if (selected == TeamMain)
             {
-                ClearSelectedUnits();
                 Hint("Orders: whole squad");
             }
             else
             {
-                int n = SelectTeam(group, team);
-                Hint(RString("Orders: ") + TeamName(team) + (n > 0 ? " team" : " team (nobody left)"));
+                Hint(RString("Orders: ") + TeamName(team) + (n > 0 ? " team" : " team (nobody in it)"));
             }
         }
     }
@@ -1008,14 +1157,10 @@ void Update()
     }
     if (input.GetActionToDo(UATeamRules))
     {
-        Rules& rules = GRules[RulesIndex(GOrderTeam)];
-        rules = static_cast<Rules>((static_cast<int>(rules) + 1) % 3);
-        if (GOrderTeam == TeamMain)
-        {
-            GRules[0] = GRules[1] = rules; // the whole squad covers both teams
-        }
-        Hint(OrderRules(group, GOrderTeam, rules) ? RString(who) + ": rules of engagement " + RulesName(rules)
-                                                  : RString(who) + ": nobody to order");
+        Orders orders = GOrders[TeamIndex(GOrderTeam)];
+        orders.rules = static_cast<Rules>((static_cast<int>(orders.rules) + 1) % 3);
+        Hint(OrderAll(group, GOrderTeam, orders) ? RString(who) + ": rules of engagement " + RulesName(orders.rules)
+                                                 : RString(who) + ": nobody to order");
     }
 }
 } // namespace Squad

@@ -2876,12 +2876,14 @@ GameValue ObjSelectPlayer(const GameState* state, GameValuePar oper1)
 }
 
 // teamOrder [team, order, position]: a Ghost Recon team order to the player's
-// squad, as the order keys give it. team: "Alpha", "Bravo" or "Squad"; order:
-// "hold", "advance" (needs the position), "regroup", "bound" (needs the
-// position; team = the team that moves first), "waypoint" (Alpha or Bravo:
-// adds the position to the team's map route; [team, "waypoint", position,
-// lookAt] also sets the facing there), or rules of engagement
-// "recon", "assault", "suppress". True when someone was ordered.
+// squad, as the order keys give it. team: "Alpha", "Bravo", "Charlie" or
+// "Squad"; order: "hold", "advance" (needs the position), "regroup", "bound"
+// (needs the position; team = the team that moves first), "waypoint" (a fire
+// team: adds the position to the team's map route, with the team's current
+// orders; [team, "waypoint", position, lookAt] also sets the facing there),
+// rules of engagement "recon", "assault", "suppress", stance "auto", "stand",
+// "crouch", "prone", or pace "walk", "normal", "fast". True when someone was
+// ordered.
 GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
 {
     const GameArrayType& array = oper1;
@@ -2898,9 +2900,10 @@ GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
     }
     GameStringType teamName = array[0];
     GameStringType order = array[1];
-    Team team = stricmp(teamName, "Alpha") == 0   ? Squad::Alpha
-                : stricmp(teamName, "Bravo") == 0 ? Squad::Bravo
-                                                  : TeamMain;
+    Team team = stricmp(teamName, "Alpha") == 0     ? Squad::Alpha
+                : stricmp(teamName, "Bravo") == 0   ? Squad::Bravo
+                : stricmp(teamName, "Charlie") == 0 ? Squad::Charlie
+                                                    : TeamMain;
     if (stricmp(order, "hold") == 0 || stricmp(order, "advance") == 0 || stricmp(order, "regroup") == 0)
     {
         Squad::StopPlans(team);
@@ -2947,11 +2950,30 @@ GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
         }
         return Squad::OrderAdvance(group, team, pos);
     }
+    // standing orders (kept as the team's, and given to its new waypoints)
+    Squad::Orders orders = Squad::TeamOrders(team);
     for (Squad::Rules rules : {Squad::Rules::Recon, Squad::Rules::Assault, Squad::Rules::Suppress})
     {
         if (stricmp(order, Squad::RulesName(rules)) == 0)
         {
-            return Squad::OrderRules(group, team, rules);
+            orders.rules = rules;
+            return Squad::OrderAll(group, team, orders);
+        }
+    }
+    for (Squad::Stance stance : {Squad::Stance::Auto, Squad::Stance::Up, Squad::Stance::Crouch, Squad::Stance::Prone})
+    {
+        if (stricmp(order, Squad::StanceName(stance)) == 0)
+        {
+            orders.stance = stance;
+            return Squad::OrderAll(group, team, orders);
+        }
+    }
+    for (Squad::Pace pace : {Squad::Pace::Walk, Squad::Pace::Normal, Squad::Pace::Fast})
+    {
+        if (stricmp(order, Squad::PaceName(pace)) == 0)
+        {
+            orders.pace = pace;
+            return Squad::OrderAll(group, team, orders);
         }
     }
     return false;

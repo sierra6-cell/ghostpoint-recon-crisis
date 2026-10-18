@@ -3138,7 +3138,8 @@ void SetupMod(CLI::App& gr)
                                "STR_USRACT_TEAM_ADVANCE,Team: advance to where I look\n"
                                "STR_USRACT_TEAM_REGROUP,Team: regroup on me\n"
                                "STR_USRACT_TEAM_RULES,Team: next rules of engagement\n"
-                               "STR_USRACT_TEAM_BOUND,Teams: bound to where I look\n";
+                               "STR_USRACT_TEAM_BOUND,Teams: bound to where I look\n"
+                               "STR_USRACT_TEAM_CHARLIE,Select Charlie team\n";
                 }
 
                 // Weapons.
