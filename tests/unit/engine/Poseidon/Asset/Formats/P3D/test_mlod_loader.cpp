@@ -46,6 +46,61 @@ TEST_CASE("MLODLoader: malformed vertex count is rejected before allocation", "[
         Catch::Matchers::ContainsSubstring("count"));
 }
 
+// MLOD selection bytes store weight = (-byte) / 255: 1 is fully selected, 128 about half.
+// The loader must hand them on as plain 0-255 weights (the Blender add-on reads them).
+TEST_CASE("MLODLoader: selection weights are decoded", "[mlod][loader]")
+{
+    std::vector<char> buf;
+    auto put = [&](const void* p, size_t n) { buf.insert(buf.end(), (const char*)p, (const char*)p + n); };
+    auto put32 = [&](int32_t v) { put(&v, 4); };
+    auto putF = [&](float v) { put(&v, 4); };
+    auto putName = [&](const char* text, size_t size)
+    {
+        std::string s(text);
+        s.resize(size, '\0');
+        put(s.data(), size);
+    };
+    put("MLOD", 4);
+    const uint16_t version[2] = {0x0101, 0};
+    put(version, 4);
+    put32(1); // LODs
+    put("SP3X", 4);
+    for (int32_t v : {28, 0x100, 3, 1, 1, 0}) // head size, version, points, normals, faces, flags
+        put32(v);
+    for (float x : {0.f, 1.f, 0.f})
+    {
+        putF(x), putF(x * 2), putF(0), put32(0);
+    }
+    putF(0), putF(1), putF(0); // normal
+    putName("", 32);
+    put32(3);
+    for (int i = 0; i < 4; ++i)
+    {
+        put32(i < 3 ? i : 0), put32(0), putF(0), putF(0);
+    }
+    put32(0); // face flags
+    put("TAGG", 4);
+    putName("bone", 64);
+    put32(4);
+    const uint8_t bytes[4] = {1, 128, 0, 1}; // points 0..2, then face 0
+    put(bytes, 4);
+    putName("#EndOfFile#", 64);
+    put32(0);
+    putF(1.0f); // resolution
+
+    auto model = Poseidon::Asset::Formats::MLODLoader::loadFromBuffer(buf.data(), static_cast<int>(buf.size()), "w");
+    const auto& mesh = model.lodLevels[0].mesh;
+    REQUIRE(mesh.selections.size() == 1);
+    const auto& sel = mesh.selections[0];
+    REQUIRE(sel.vertexIndices.size() == 2);
+    REQUIRE(sel.vertexWeights.size() == 2);
+    for (size_t i = 0; i < 2; ++i)
+    {
+        float x = mesh.vertices[sel.vertexIndices[i]].position.x;
+        CHECK(sel.vertexWeights[i] == (x == 0.f ? 255 : 128));
+    }
+}
+
 TEST_CASE("MLODLoader: Basic loading - complex_vehicle_mlod.p3d", "[mlod][loader]")
 {
     auto model = Poseidon::Asset::Formats::MLODLoader::load(GET_FIXTURE("mlod/complex_vehicle_mlod.p3d"));

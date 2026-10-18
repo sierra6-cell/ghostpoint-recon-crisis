@@ -369,8 +369,14 @@ class MLODLoader
             {
                 if (sel.pointWeights[pointIdx] > 0 && pointIdx < pointToVertices.size())
                 {
+                    // MLOD stores weight = (-byte) / 255, so 1 means fully selected;
+                    // NamedSelection weights are plain 0-255.
+                    const auto weight = static_cast<uint8_t>(-sel.pointWeights[pointIdx]);
                     for (uint32_t vertIdx : pointToVertices[pointIdx])
+                    {
                         selection.vertexIndices.push_back(vertIdx);
+                        selection.vertexWeights.push_back(weight);
+                    }
                 }
             }
             size_t triIdx = 0;

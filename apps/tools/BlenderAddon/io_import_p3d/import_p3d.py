@@ -1,4 +1,5 @@
 import os
+import struct
 
 import bmesh
 import bpy
@@ -6,7 +7,7 @@ from bpy.props import BoolProperty, EnumProperty, FloatProperty, StringProperty
 from bpy_extras.io_utils import ImportHelper
 from mathutils import Matrix
 
-from . import p3d_lib
+from . import mlod, p3d_lib
 
 
 # CWR: X=right, Y=up, Z=forward → Blender: X=right, Y=forward, Z=up
@@ -308,6 +309,7 @@ def import_lod(context, model, lod_idx, collection, options):
 
     # Named selections → vertex groups (also collect proxy selection geometry)
     proxy_sel_data = []  # (sel_name, vertex_indices) for proxy:* selections
+    vertex_sels = {}  # vertex index → {selection name: weight}, copied onto proxy triangles
     if options.get("import_selections", True):
         sel_count = model.selection_count(lod_idx)
         for si in range(sel_count):
@@ -320,6 +322,8 @@ def import_lod(context, model, lod_idx, collection, options):
                 for idx, wgt in zip(indices, weights):
                     if 0 <= idx < nv:
                         vg.add([idx], wgt, "REPLACE")
+                        if not sel_name.startswith("proxy:"):
+                            vertex_sels.setdefault(idx, {})[sel_name] = wgt
                 # Store centroid before proxy stripping removes vertices
                 if not sel_name.startswith("proxy:"):
                     valid = [i for i in indices if 0 <= i < nv]
@@ -340,12 +344,17 @@ def import_lod(context, model, lod_idx, collection, options):
                 if indices:
                     proxy_sel_data.append((sel_name, list(indices)))
     if options.get("import_proxies", True):
+        # ODOL lists its proxies; MLOD only has the proxy:* selections.
         prx_count = model.proxy_count(lod_idx)
-        if prx_count > 0:
+        n_proxies = max(prx_count, len(proxy_sel_data))
+        if n_proxies > 0:
             prx_col = bpy.data.collections.new(f"{lod_name}_Proxies")
             collection.children.link(prx_col)
-            for pi in range(prx_count):
-                prx_path = model.proxy_path(lod_idx, pi)
+            for pi in range(n_proxies):
+                prx_path = model.proxy_path(lod_idx, pi) if pi < prx_count else ""
+                sel_name = proxy_sel_data[pi][0] if pi < len(proxy_sel_data) else ""
+                if not prx_path:
+                    prx_path = sel_name[len("proxy:") :]
                 prx_name = os.path.basename(prx_path.replace("\\", "/")) if prx_path else f"proxy_{pi}"
 
                 # Build proxy mesh from selection geometry (proxy:* selections match proxy order)
@@ -363,6 +372,12 @@ def import_lod(context, model, lod_idx, collection, options):
                             prx_uv.data[li].uv = (u, v)
                     prx_mesh.update()
                     prx_obj = bpy.data.objects.new(prx_name, prx_mesh)
+                    prx_obj["cwr_proxy_selection"] = sel_name
+                    # Keep the bones the proxy follows (e.g. a weapon on the hand).
+                    for local_i, vi in enumerate(v_indices):
+                        for name, wgt in vertex_sels.get(vi, {}).items():
+                            vg = prx_obj.vertex_groups.get(name) or prx_obj.vertex_groups.new(name=name)
+                            vg.add([local_i], wgt, "REPLACE")
                 else:
                     # Fallback: empty object if no matching selection
                     prx_obj = bpy.data.objects.new(prx_name, None)
@@ -456,6 +471,12 @@ def do_import(context, filepath, options):
     p3d_lib.load()
 
     model = p3d_lib.P3DModel(filepath)
+    # Geometry LOD masses are not in the C API; read them from the file (MLOD only).
+    try:
+        with open(filepath, "rb") as f:
+            lod_masses = mlod.read_lod_masses(f.read())
+    except (OSError, struct.error):
+        lod_masses = []
     base_name = os.path.splitext(os.path.basename(filepath))[0]
     options["base_name"] = base_name
     options["_mat_cache"] = {}
@@ -517,6 +538,8 @@ def do_import(context, filepath, options):
 
         obj = import_lod(context, model, li, lod_col, options)
         if obj:
+            if li < len(lod_masses) and lod_masses[li] > 0:
+                obj["cwr_mass"] = lod_masses[li]
             imported += 1
             print(
                 f"[P3D]   LOD{li}: {group if lod_count > 1 and lod_filter == 'ALL' else '-'}/{label if lod_count > 1 and lod_filter == 'ALL' else '-'} V={nv} F={nf} ✓"
