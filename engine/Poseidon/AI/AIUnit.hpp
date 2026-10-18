@@ -602,6 +602,9 @@ public:
 	RString _param3;
 	Discretion _discretion;
 	Context _context;
+	// Stop: the listed units hold as one subgroup (a Ghost Recon fire team)
+	// instead of one subgroup each
+	bool _keepTogether;
 
 	int _id;
 public:
@@ -617,6 +620,7 @@ public:
 		_param2 = -1;
 		_discretion = Undefined;
 		_context = CtxUndefined;
+		_keepTogether = false;
 		_id = -1;
 	}
 // functions excepted by AbstractAIMachine

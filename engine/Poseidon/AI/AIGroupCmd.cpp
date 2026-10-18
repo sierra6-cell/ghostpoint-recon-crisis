@@ -101,7 +101,8 @@ void AIGroup::IssueCommand(Command& cmd, PackedBoolArray list)
     }
     else if (cmd._message == Command::GetIn || cmd._message == Command::Heal || cmd._message == Command::Repair ||
              cmd._message == Command::Refuel || cmd._message == Command::Rearm || cmd._message == Command::Support ||
-             cmd._message == Command::Stop || cmd._message == Command::Expect || cmd._message == Command::Join)
+             (cmd._message == Command::Stop && !cmd._keepTogether) || cmd._message == Command::Expect ||
+             cmd._message == Command::Join)
     {
         // Get In and supply commands processed by vehicles
         int i;

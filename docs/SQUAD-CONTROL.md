@@ -41,10 +41,17 @@ come from the Ghost Recon mod's string table).
   | `O` | Next rules of engagement: Recon (sneak, fire only when fired upon), Assault (move with purpose, engage what they see), Suppress (careful, fire at will, spread out) |
   | `\` | Bound to the point you are looking at (see below) |
 
+- **Teams are units**: a team ordered on its own moves and holds as one
+  unit (an engine subgroup) led by its team leader, the team's soldier in the
+  lowest slot other than the player; the others keep formation on him. A
+  team on hold stays together round its leader instead of each soldier
+  stopping on his own. While the player is with his own team's soldiers
+  (regroup), they follow him.
 - **Bounding overwatch** (`\`): the teams leapfrog to the point you look at.
   One team moves a bound (40 m, or to the point when that is closer) while
-  the other kneels and watches towards the point; when the moving team is
-  there (or has stopped), it kneels and covers and the other team bounds
+  the other kneels in a line facing the point; the moving team goes in a
+  wedge. When the moving team's leader is there and the team has settled (or
+  the team has stopped), it kneels and covers and the other team bounds
   40 m past it. Alpha keeps 8 m to the left of the line, Bravo 8 m to the
   right. When both teams are within 20 m of the point they stand and hold.
   The selected team moves first (Alpha when the whole squad is selected).
@@ -78,9 +85,6 @@ when someone was ordered.
 
 ## Next
 
-- Teams that move as their own units (one subgroup per fire team), so a team
-  holds position while the other advances and a team order keeps the team
-  together; today each soldier gets the order on his own.
 - Ghost Recon's radio voices for the orders.
 - Map-screen commands: waypoints per team, facing, speed, stance and ROE (see
   the roadmap, Phase 2).

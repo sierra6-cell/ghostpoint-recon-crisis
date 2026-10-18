@@ -207,6 +207,21 @@ PackedBoolArray TeamList(AIGroup* group, Team team)
     return list;
 }
 
+// The fire team's leader: its living soldier in the lowest slot, not the
+// player (whose own team follows him when it is with him).
+AIUnit* TeamLeader(AIGroup* group, Team team)
+{
+    PackedBoolArray list = TeamList(group, team);
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (list.Get(i))
+        {
+            return group->UnitWithID(i + 1);
+        }
+    }
+    return nullptr;
+}
+
 bool Empty(const PackedBoolArray& list)
 {
     for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
@@ -281,6 +296,7 @@ bool OrderHold(AIGroup* group, Team team)
     Command cmd;
     cmd._message = Command::Stop;
     cmd._context = Command::CtxUI;
+    cmd._keepTogether = team != TeamMain; // the team holds as one unit round its leader
     group->SendCommand(cmd, list);
     return true;
 }
@@ -363,6 +379,8 @@ struct BoundState
     Foundation::Time stillSince;
     bool still = false;
     bool underWay = false; // someone in the moving team has set off
+    // formation of each team's subgroup (Alpha, Bravo) while bounding
+    AI::Formation formation[2] = {AI::FormNone, AI::FormNone};
 };
 BoundState GBound;
 
@@ -453,6 +471,9 @@ bool StartBound(AIGroup* group, Team team)
     GBound.started = Glob.time;
     GBound.still = false;
     GBound.underWay = false;
+    // the moving team in a wedge, the covering one in a line facing the destination
+    GBound.formation[team == Alpha ? 0 : 1] = AI::FormWedge;
+    GBound.formation[team == Alpha ? 1 : 0] = AI::FormLine;
     LOG_INFO(AI, "Bound: {} moves to [{:.0f}, {:.0f}], {:.0f} m from the destination", TeamName(team), point.X(),
              point.Z(), point.Distance(to));
     return true;
@@ -498,6 +519,16 @@ bool BoundArrived(AIGroup* group)
         if (speed2 > 1.5f * 1.5f)
         {
             GBound.underWay = true;
+        }
+    }
+    // the team leader is there and the others have settled round him
+    AIUnit* leader = TeamLeader(group, GBound.moving);
+    if (leader && allStill)
+    {
+        Vector3 d = leader->Position() - GBound.boundPoint;
+        if (d.X() * d.X() + d.Z() * d.Z() <= BoundArrive * BoundArrive)
+        {
+            return true;
         }
     }
     if (allThere)
@@ -570,6 +601,50 @@ void UpdateBound(AIGroup* group)
 }
 } // namespace
 
+// Each fire team away from the player moves as one subgroup: keeps it led by
+// the team leader and, while bounding, in the team's formation.
+void UpdateTeamUnits(AIGroup* group)
+{
+    for (Team team : {Alpha, Bravo})
+    {
+        AIUnit* leader = TeamLeader(group, team);
+        AISubgroup* subgroup = leader ? leader->GetSubgroup() : nullptr;
+        if (!subgroup || subgroup == group->MainSubgroup())
+        {
+            continue;
+        }
+        // only a subgroup of this team alone (the command menu can mix them)
+        bool teamOnly = true;
+        for (int i = 0; i < subgroup->NUnits(); i++)
+        {
+            AIUnit* unit = subgroup->GetUnit(i);
+            if (unit && GetTeam(unit->ID() - 1) != team)
+            {
+                teamOnly = false;
+            }
+        }
+        if (!teamOnly)
+        {
+            continue;
+        }
+        if (subgroup->Leader() != leader)
+        {
+            subgroup->SelectLeader(leader);
+        }
+        const AI::Formation formation = GBound.active ? GBound.formation[team == Alpha ? 0 : 1] : AI::FormNone;
+        if (formation != AI::FormNone && subgroup->GetFormation() != formation)
+        {
+            subgroup->SetFormation(formation);
+            Vector3 dir = GBound.destination - leader->Position();
+            dir[1] = 0;
+            if (dir.SquareSize() > 1)
+            {
+                subgroup->SetDirection(dir.Normalized());
+            }
+        }
+    }
+}
+
 bool OrderBound(AIGroup* group, Team first, Vector3Par destination)
 {
     if (!group || Empty(TeamList(group, Alpha)) || Empty(TeamList(group, Bravo)))
@@ -614,6 +689,7 @@ void Update()
         return;
     }
     UpdateBound(group);
+    UpdateTeamUnits(group);
     if (group != GTeamsChecked)
     {
         AssignFireTeams(group);

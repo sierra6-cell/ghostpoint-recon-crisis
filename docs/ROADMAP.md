@@ -40,7 +40,7 @@ Status: ✅ done · 🔨 in progress · ⬜ not started
 | | Feature | Starting points |
 | --- | --- | --- |
 | ✅ | Switch control between squad members | `[` / `]` or `selectPlayer unit`; the player stays group leader. `AI/SquadControl.*`, see [SQUAD-CONTROL.md](SQUAD-CONTROL.md). |
-| 🔨 | Replace the Cold War Assault command menu with Ghost Recon commands and fire teams | Fire teams Alpha/Bravo, team order keys (hold, advance to where you look, regroup, rules of engagement Recon/Assault/Suppress), bounding overwatch (teams leapfrog to a point, one moving while the other kneels and covers) and a crouched unit position. Teams moving as separate units and map-screen orders still to do. `AI/AIGroupCmd.cpp`, `AI/AISubgroup*.cpp`, `UI/InGame/InGameUIMenu*.cpp`. |
+| 🔨 | Replace the Cold War Assault command menu with Ghost Recon commands and fire teams | Fire teams Alpha/Bravo, team order keys (hold, advance to where you look, regroup, rules of engagement Recon/Assault/Suppress), bounding overwatch (teams leapfrog to a point, one moving while the other kneels and covers) and a crouched unit position. Each team moves and holds as one unit under its team leader. Map-screen orders still to do. `AI/AIGroupCmd.cpp`, `AI/AISubgroup*.cpp`, `UI/InGame/InGameUIMenu*.cpp`. |
 | ⬜ | Map-screen commands: select fire teams, place waypoints, drag with LMB to set facing, set speed, stance and ROE with map icons. Keep notepad, compass and GPS | `UI/Map/UIMapMain.cpp`, `UIMapDisplayBriefing.cpp`. |
 | ⬜ | Difficulty option to hide squad, friendly and enemy icons on the map stays | `Core/Profile/DifficultyTypes.hpp`, map draw code in `UIMapMain.cpp`. |
 
