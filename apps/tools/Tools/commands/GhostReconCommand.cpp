@@ -667,43 +667,55 @@ const SightSpec& Sight(GR::SightKind kind)
     throw std::runtime_error("no sight spec");
 }
 
-// How the game's unguided rockets (LAW, and the RPG that derives from it) fly:
-// the engine's Missile simulation for the stock CfgAmmo LAW (launched at the
-// LAWLauncher's 30 m/s, 0.15 s ignition delay, 2000 m/s2 of thrust for 0.2 s,
-// then the engine's air friction, which also damps the rocket's fall to a slow
-// sink). Returns how far below the line of departure it is (m) when it has
-// flown `range` metres, and the time it took.
-std::pair<float, float> RocketDrop(float range)
+// The unguided anti-tank rounds, with their real muzzle velocities: none has
+// a motor burning in flight (the LAW's and RPG-75's burn out in the tube; the
+// Carl Gustav is a recoilless gun), so the mod gives their CfgAmmo no thrust
+// (thrustTime=0) and the engine flies them as free-falling missiles: a
+// ballistic arc, slowed along it by the engine's air friction (the ammo's
+// sideAirFriction scales it).
+struct UnguidedRound
 {
-    const float dt = 0.002f, thrust = 2000, thrustTime = 0.2f;
-    float z = 0, y = 0, vz = 30, vy = 0, t = 0, ignition = 0.15f, burn = thrustTime;
-    while (z < range && t < 30)
+    const char* ammo;     // CfgAmmo class
+    const char* launcher; // CfgWeapons class (its initSpeed is the launch speed)
+    float speed;          // m/s
+    float airFriction;    // sideAirFriction
+};
+const UnguidedRound LawRound{"LAW", "LAWLauncher", 145, 0.15f};           // M72A2 LAW
+const UnguidedRound Rpg75Round{"RPG", "RPGLauncher", 189, 0.12f};         // RPG-75
+const UnguidedRound CarlGustavRound{"CarlGustav", "CarlGustavLauncher", 255, 0.08f}; // M2, FFV 551 HEAT
+
+// Where an unguided round is when it has flown `range` metres: how far below
+// the line of departure (m), and when (s). The engine's free-fall missile
+// (Missile::Simulate with thrustTime 0): gravity, and its friction along the
+// flight path.
+std::pair<float, float> RoundFlight(const UnguidedRound& round, float range)
+{
+    const float dt = 0.002f;
+    float x = 0, y = 0, vx = round.speed, vy = 0, t = 0;
+    while (x < range && t < 30)
     {
-        float az = 0;
-        if (ignition > 0)
-        {
-            ignition -= dt;
-        }
-        else if (burn > 0)
-        {
-            burn -= dt;
-            az = thrust * std::clamp(4 * burn / thrustTime, 0.0f, 1.0f);
-        }
-        float fz = (vz * vz * vz * 1e-5f + 0.01f * vz * std::fabs(vz) + 2 * vz) / 10;
-        float fy = (vy * vy * vy * 5e-4f + 10 * vy * std::fabs(vy) + 10 * vy) / 10;
-        vz += az * dt;
-        vy -= 9.81f * dt;
-        vz = std::fabs(fz * dt) < std::fabs(vz) ? vz - fz * dt : 0;
-        vy = std::fabs(fy * dt) < std::fabs(vy) ? vy - fy * dt : 0;
-        z += vz * dt;
+        float v = std::sqrt(vx * vx + vy * vy);
+        float drag = round.airFriction * (v * v * v * 1e-5f + 0.01f * v * v + 2 * v) / 10;
+        vx -= drag * vx / v * dt;
+        vy -= (drag * vy / v + 9.81f) * dt;
+        x += vx * dt;
         y += vy * dt;
         t += dt;
     }
     return {-y, t};
 }
 
-// Battle range of the unguided launchers' sights (m).
-constexpr float RocketBattleRange = 200;
+// Range marks for a sight: drop and 15 mph lead (mrad) every `step` metres.
+std::vector<GR::RangeMark> RangeMarks(const UnguidedRound& round, float from, float to, float step)
+{
+    std::vector<GR::RangeMark> marks;
+    for (float range = from; range <= to + 0.5f; range += step)
+    {
+        auto [drop, time] = RoundFlight(round, range);
+        marks.push_back({range, drop / range * 1000, 6.7f * time / range * 1000});
+    }
+    return marks;
+}
 
 // Draws a sight picture at `zoom` (tangent of half the 4:3 view).
 std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
@@ -717,9 +729,14 @@ std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
     {
         o.aspect = 4.0f / 3;
     }
-    auto [drop, time] = RocketDrop(RocketBattleRange);
-    o.rocketDrop = drop / RocketBattleRange * 1000;
-    o.rocketLead = 6.7f * time / RocketBattleRange * 1000; // 15 mph crossing
+    switch (kind)
+    {
+        case GR::SightKind::LAW: o.marks = RangeMarks(LawRound, 50, 300, 50); break;
+        case GR::SightKind::RPG75: o.marks = RangeMarks(Rpg75Round, 100, 300, 50); break;
+        case GR::SightKind::CarlGustav: o.marks = RangeMarks(CarlGustavRound, 200, 700, 100); break;
+        case GR::SightKind::PGO: o.marks = RangeMarks(Rpg75Round, 200, 500, 100); break; // the RPG's ammunition
+        default: break;
+    }
     return GR::DrawSightPicture(kind, o);
 }
 
@@ -766,9 +783,17 @@ void SetupSightDraw(CLI::App& gr)
                         std::cerr << "Error: cannot write " << output << std::endl;
                         throw CLI::RuntimeError(1);
                     }
-                    auto [drop, time] = RocketDrop(RocketBattleRange);
-                    std::cout << name << " -> " << output << " (rocket at " << RocketBattleRange << " m: " << drop
-                              << " m below, " << time << " s)" << std::endl;
+                    std::cout << name << " -> " << output << std::endl;
+                    for (const UnguidedRound* round : {&LawRound, &Rpg75Round, &CarlGustavRound})
+                    {
+                        std::cout << "  " << round->ammo << ":";
+                        for (float range : {100.0f, 200.0f, 300.0f, 500.0f})
+                        {
+                            auto [drop, time] = RoundFlight(*round, range);
+                            std::cout << " " << range << " m " << drop << " m/" << time << " s;";
+                        }
+                        std::cout << std::endl;
+                    }
                     return;
                 }
             }
@@ -3636,8 +3661,37 @@ void SetupMod(CLI::App& gr)
                         {
                             stock << "\t\topticsZoomMin=" << zoom << ";\n\t\topticsZoomMax=" << zoom << ";\n";
                         }
+                        // the unguided launchers fire at their real speeds; the Carl
+                        // Gustav no longer locks on (the Spigot, deriving from it, still does)
+                        for (const UnguidedRound* round : {&LawRound, &Rpg75Round, &CarlGustavRound})
+                        {
+                            if (std::string(s.className) == round->launcher)
+                            {
+                                stock << "\t\tinitSpeed=" << round->speed << ";\n\t\tcanLock=0;\n";
+                            }
+                        }
+                        if (std::string(s.className) == "AT4Launcher")
+                        {
+                            stock << "\t\tinitSpeed=30;\n\t\tcanLock=1;\n";
+                        }
                         stock << "\t};\n";
                     }
+                    stock << "};\n";
+                    // Real ballistics for the unguided anti-tank rounds (UnguidedRound):
+                    // no motor in flight, no guidance; the AT-4 Spigot (AT4, deriving
+                    // from the Carl Gustav's) keeps the stock wire guidance.
+                    stock << "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass AT3: Default\n\t{\n\t};\n";
+                    for (const UnguidedRound* round : {&LawRound, &Rpg75Round, &CarlGustavRound})
+                    {
+                        const char* base = round == &Rpg75Round ? "LAW" : "AT3";
+                        stock << "\tclass " << round->ammo << ": " << base << "\n\t{\n"
+                              << "\t\tthrustTime=0;\n\t\tthrust=0;\n\t\tinitTime=0;\n\t\tmaxSpeed=" << round->speed
+                              << ";\n\t\tsideAirFriction=" << round->airFriction
+                              << ";\n\t\tirLock=0;\n\t\tmanualControl=0;\n\t\tmaxControlRange=0;\n\t\tmaneuvrability=0;\n\t};\n";
+                    }
+                    stock << "\tclass AT4: CarlGustav\n\t{\n\t\tthrustTime=1.5;\n\t\tthrust=300;\n\t\tmaxSpeed=200;\n"
+                             "\t\tsideAirFriction=1;\n\t\tirLock=1;\n\t\tmanualControl=1;\n\t\tmaxControlRange=200;\n"
+                             "\t\tmaneuvrability=1;\n\t};\n";
                     stock << "};\n";
                     const fs::path bin = mod / "bin";
                     fs::create_directories(bin);

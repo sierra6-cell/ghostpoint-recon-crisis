@@ -33,13 +33,20 @@ enum class SightKind
     PGO,    // RPG-29 optical sight: PGO-7-style chevrons, lead line, range finder
 };
 
+// Where an unguided round is at a range: how far below the line of sight
+// (milliradians) and the lead for a target crossing at 15 mph (milliradians).
+struct RangeMark
+{
+    float range;
+    float drop;
+    float lead;
+};
+
 struct IronSightOptions : SightPictureOptions
 {
-    // Unguided rockets: how far (milliradians) below the line of sight the
-    // rocket falls at the sight's battle range; the aiming mark goes there.
-    float rocketDrop = 0;
-    // Lead (milliradians) for a target crossing at 15 mph at that range.
-    float rocketLead = 0;
+    // Unguided launchers: the round's flight, for the range marks (LAW, RPG-75,
+    // Carl Gustav, RPG-29 scope), in increasing range.
+    std::vector<RangeMark> marks;
 };
 
 // RGBA8 picture, top row first, transparent where the view is clear.

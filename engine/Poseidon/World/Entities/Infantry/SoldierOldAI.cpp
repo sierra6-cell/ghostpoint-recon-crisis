@@ -400,6 +400,13 @@ bool Man::CalculateAimWeapon(int weapon, Vector3& dir, Target* target)
                 }
                 break;
             case AmmoShotMissile:
+                if (mode->_ammo->thrustTime <= 0)
+                {
+                    // unguided rocket with no motor in flight (LAW, RPG, Carl
+                    // Gustav): a ballistic arc, slowed a little by the air
+                    time *= 1.05f;
+                    break;
+                }
                 time = dist / mode->_ammo->maxSpeed + 0.1f;
                 balFactor *= 0.37f;
                 leadFactor = 1.4f;
@@ -1310,7 +1317,11 @@ float Man::GetAimed(int weapon, Target* target) const
         float time = dist * aInfo->_invInitSpeed;
         float balFactor = 1;
         float leadFactor = 1;
-        if (mode->_ammo->_simulation == AmmoShotMissile)
+        if (mode->_ammo->_simulation == AmmoShotMissile && mode->_ammo->thrustTime <= 0)
+        {
+            time *= 1.05f; // unguided, ballistic (see CalculateAimWeapon)
+        }
+        else if (mode->_ammo->_simulation == AmmoShotMissile)
         {
             time = dist / mode->_ammo->maxSpeed + 0.1f;
             balFactor = 0.35f;

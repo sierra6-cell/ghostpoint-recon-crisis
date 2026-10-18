@@ -254,7 +254,7 @@ void Peep(Picture& p, float hole, float blur, Sdf body)
 // The top of a launcher tube under the sights, out of focus at the bottom of the view.
 Sdf LauncherTube()
 {
-    return Rect(-170, -420, 170, -120, 60);
+    return Rect(-200, -420, 200, -150, 60);
 }
 
 // A telescope's view: black outside the round field.
@@ -378,37 +378,87 @@ void Pistol(Picture& p, float rear, float front, float blade, float notch, float
           Glove, 6);
 }
 
+// A range in hundreds of metres as the sights mark it: "1", "1.5", "2".
+std::string Hundreds(float range)
+{
+    const int tens = static_cast<int>(range / 10 + 0.5f);
+    std::string s = std::to_string(tens / 10);
+    if (tens % 10)
+    {
+        s += "." + std::to_string(tens % 10);
+    }
+    return s;
+}
+
+float LowestMark(const IronSightOptions& o)
+{
+    return o.marks.empty() ? 20 : o.marks.back().drop;
+}
+
 void Law(Picture& p, const IronSightOptions& o)
 {
-    // Front sight 0.65 m from the eye: clear plastic in a flip-up frame, a
-    // range line with an aiming cross where the rocket falls at battle range
-    // and a lead mark either side for a crossing target.
-    const float d = -o.rocketDrop, lead = std::max(o.rocketLead, 12.0f);
-    const float hw = lead + 8, top = 14, bottom = d - 30;
+    // Front sight 0.65 m from the eye: clear plastic in a flip-up frame with a
+    // range ladder down its middle (a line every 50 m, the hundreds numbered)
+    // and lead marks for a target crossing at 15 mph either side of the 100 and
+    // 200 m lines. Hold the line for the range on the target.
+    float hw = 30;
+    for (const RangeMark& m : o.marks)
+    {
+        if (m.range <= 200)
+        {
+            hw = std::max(hw, m.lead + 8);
+        }
+    }
+    const float top = 14, bottom = -LowestMark(o) - 14;
     p.Add(Rect(-hw, bottom, hw, top), Glass);
     const float line = 0.45f;
-    p.Add(Union({Line(0, top, 0, bottom, line), Line(-hw, d, hw, d, line), Line(-3, 0, 3, 0, line),
-                 Line(-lead, d - 4, -lead, d + 4, line), Line(lead, d - 4, lead, d + 4, line),
-                 Line(-lead - 2.5f, d, -lead + 2.5f, d, line * 2), Line(lead - 2.5f, d, lead + 2.5f, d, line * 2),
-                 Line(-2.5f, d - 2.5f, 2.5f, d + 2.5f, line), Line(-2.5f, d + 2.5f, 2.5f, d - 2.5f, line)}),
-          Ink);
+    std::vector<Sdf> ink = {Line(0, top, 0, bottom, line), Line(-3, 0, 3, 0, line)};
+    for (const RangeMark& m : o.marks)
+    {
+        const float y = -m.drop;
+        const bool hundred = static_cast<int>(m.range + 0.5f) % 100 == 0;
+        const float half = hundred ? 7 : 3.5f;
+        ink.push_back(Line(-half, y, half, y, line));
+        if (hundred)
+        {
+            ink.push_back(Text(Hundreds(m.range), -half - 4, y - 1.5f, 3, 0.4f));
+        }
+        if (hundred && m.range <= 200)
+        {
+            ink.push_back(Line(-m.lead, y - 2.5f, -m.lead, y + 2.5f, line));
+            ink.push_back(Line(m.lead, y - 2.5f, m.lead, y + 2.5f, line));
+        }
+    }
+    p.Add(Union(ink), Ink);
     p.Add(Union({Frame(-hw - 3, bottom - 3, hw + 3, top + 3, 3), Rect(-6, -400, 6, bottom - 2)}), FrontMetal);
     // Rear peep on the flip-up sight, 6 cm from the eye, over the tube.
-    Peep(p, 60, 22, Union({Rect(-110, -150, 110, 110, 40), LauncherTube()}));
+    Peep(p, 100, 25, Union({Rect(-150, -170, 150, 140, 50), LauncherTube()}));
 }
 
 void Rpg75(Picture& p, const IronSightOptions& o)
 {
-    // Front sight 0.6 m from the eye: an open frame with the aiming wire
-    // (marked into quarters for leading a crossing target) and, below it,
+    // Front sight 0.6 m from the eye: an open frame with an aiming wire for each
+    // range (marked in hundreds of metres; the 200 m wire across the frame,
+    // marked into quarters for leading a crossing target) and, below them,
     // windows for judging range to a tank 6 m long and 2 m tall at 100, 150 and
     // 200 m.
-    const float d = -o.rocketDrop;
-    const float hw = 36, top = 12, bottom = -70;
-    const float wire = 0.5f;
-    std::vector<Sdf> marks = {Line(-hw, d, hw, d, wire), Line(-hw / 2, d - 3, -hw / 2, d + 3, wire * 2),
-                              Line(hw / 2, d - 3, hw / 2, d + 3, wire * 2), Line(0, d - 2, 0, d + 4, wire * 2)};
-    const float floorY = bottom + 4;
+    const float hw = 36, top = 12, wire = 0.5f;
+    const float floorY = -LowestMark(o) - 30, bottom = floorY - 4;
+    std::vector<Sdf> marks;
+    for (const RangeMark& m : o.marks)
+    {
+        const float y = -m.drop;
+        const bool main = static_cast<int>(m.range + 0.5f) == 200;
+        const float half = main ? hw : 12;
+        marks.push_back(Line(-half, y, half, y, wire));
+        marks.push_back(Text(Hundreds(m.range), half + 1.5f, y - 1.5f, 3, 0.45f));
+        if (main)
+        {
+            marks.push_back(Line(-hw / 2, y - 3, -hw / 2, y + 3, wire * 2));
+            marks.push_back(Line(hw / 2, y - 3, hw / 2, y + 3, wire * 2));
+        }
+    }
+    marks.push_back(Line(0, 4, 0, -LowestMark(o) - 3, wire));
     const struct
     {
         float range;
@@ -421,31 +471,30 @@ void Rpg75(Picture& p, const IronSightOptions& o)
         marks.push_back(Text(w.label, halfLen + 1.5f, floorY + height - 3, 3, 0.45f));
     }
     p.Add(Union(marks), FrontMetal);
-    p.Add(Union({Frame(-hw - 3, bottom - 3, hw + 3, top, 3), Rect(-5, -400, 5, bottom - 2)}), FrontMetal);
-    Peep(p, 58, 22, Union({Rect(-105, -150, 105, 105, 40), LauncherTube()}));
+    p.Add(Union({Frame(-hw - 3, bottom - 3, hw + 9, top, 3), Rect(-5, -400, 5, bottom - 2)}), FrontMetal);
+    Peep(p, 100, 25, Union({Rect(-150, -170, 150, 140, 50), LauncherTube()}));
 }
 
 void CarlGustav(Picture& p, const IronSightOptions& o)
 {
     // 3x telescope: a cross with lead marks every 10 mrad along the horizontal
-    // and the range ladder (hundreds of metres) under the centre.
+    // and the range ladder (hundreds of metres) under the centre, where the
+    // HEAT round falls at each range.
     const float t = 0.3f;
-    std::vector<Sdf> r = {Line(-200, 0, -4, 0, t), Line(4, 0, 200, 0, t), Line(0, 4, 0, 200, t), Line(0, -4, 0, -60, t),
-                          Circle(0, 0, 0.5f)};
+    std::vector<Sdf> r = {Line(-200, 0, -4, 0, t), Line(4, 0, 200, 0, t), Line(0, 4, 0, 200, t),
+                          Line(0, -4, 0, -LowestMark(o) - 6, t), Circle(0, 0, 0.5f)};
     for (int i = 1; i <= 4; i++)
     {
         float x = i * 10.0f, h = i % 2 ? 1.5f : 2.5f;
         r.push_back(Line(-x, -h, -x, h, t));
         r.push_back(Line(x, -h, x, h, t));
     }
-    // HEAT round at 255 m/s: drop below the line of sight at each range.
-    for (int hundreds = 2; hundreds <= 7; hundreds++)
+    for (size_t i = 0; i < o.marks.size(); i++)
     {
-        float range = hundreds * 100.0f;
-        float y = -9.81f * range / (2 * 255.0f * 255.0f) * 1000;
-        float hw = 7 - hundreds * 0.5f;
-        r.push_back(Line(-hw, y, hw, y, t));
-        r.push_back(Text(std::to_string(hundreds), -hw - 4.5f, y - 1.5f, 3, 0.35f));
+        const RangeMark& m = o.marks[i];
+        float hw = std::max(2.0f, 6 - static_cast<float>(i) * 0.5f);
+        r.push_back(Line(-hw, -m.drop, hw, -m.drop, t));
+        r.push_back(Text(Hundreds(m.range), -hw - 4.5f, -m.drop - 1.5f, 3, 0.35f));
     }
     p.Add(Union(r), Ink);
     ScopeField(p, o);
@@ -480,20 +529,31 @@ void At4(Picture& p)
 
 void Pgo(Picture& p, const IronSightOptions& o)
 {
-    // PGO-7-pattern optical sight: the aiming chevron where the rocket falls at
-    // 200 m, the lead line through it with marks every 10 mrad, and the range
-    // finder for a target 2.7 m tall (hundreds of metres).
+    // PGO-7-pattern optical sight: a column of aiming chevrons, one where the
+    // rocket falls at each range (hundreds of metres), the lead line through
+    // the first with marks every 10 mrad, and the range finder for a target
+    // 2.7 m tall (hundreds of metres).
     const float t = 0.35f;
-    const float d = -o.rocketDrop;
-    std::vector<Sdf> r = {Line(-2.5f, d - 2.5f, 0, d, t), Line(0, d, 2.5f, d - 2.5f, t), Line(-40, d, -6, d, t),
-                          Line(6, d, 40, d, t), Line(0, d - 4, 0, d - 30, t), Text("2", 3.5f, d + 1, 3, 0.35f)};
-    for (int i = 1; i <= 4; i++)
+    std::vector<Sdf> r;
+    for (size_t i = 0; i < o.marks.size(); i++)
     {
-        float x = i * 10.0f;
-        r.push_back(Line(-x, d, -x, d - 2.5f, t));
-        r.push_back(Line(x, d, x, d - 2.5f, t));
+        const float d = -o.marks[i].drop;
+        r.push_back(Line(-2.5f, d - 2.5f, 0, d, t));
+        r.push_back(Line(0, d, 2.5f, d - 2.5f, t));
+        r.push_back(Text(Hundreds(o.marks[i].range), 3.5f, d - 2, 3, 0.35f));
+        if (i == 0)
+        {
+            r.push_back(Line(-40, d, -6, d, t));
+            r.push_back(Line(6, d, 40, d, t));
+            for (int k = 1; k <= 4; k++)
+            {
+                r.push_back(Line(-k * 10.0f, d, -k * 10.0f, d - 2.5f, t));
+                r.push_back(Line(k * 10.0f, d, k * 10.0f, d - 2.5f, t));
+            }
+        }
     }
-    const float baseY = -45, x0 = -70;
+    r.push_back(Line(0, -LowestMark(o) - 4, 0, -LowestMark(o) - 20, t));
+    const float baseY = -30, x0 = -80;
     r.push_back(Line(x0, baseY, x0 + 52, baseY, t));
     float px = x0, py = baseY + 2700 / 200.0f;
     for (int hundreds = 2; hundreds <= 10; hundreds += 2)

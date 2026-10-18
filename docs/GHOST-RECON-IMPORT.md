@@ -171,12 +171,12 @@ plus the blur). The point of aim is the middle of the picture.
 | `mg3` | MG3 | V-notch leaf, barleycorn |
 | `m60` | stock M60 | Peep in the folding leaf, blade |
 | `m9`, `m1911` | M9, M9 SD, M1911 | Three-dot notch and blade (M9); small plain notch and blade, gloved hands below |
-| `law` | stock LAW | Peep; clear front sight in its frame, aiming cross at 200 m and 15 mph lead marks |
-| `rpg75` | stock RPG (the RPG-75) | Peep; open frame, aiming wire in quarters, range-finding windows for a 6 m x 2 m tank at 100, 150 and 200 m |
-| `carlgustav` | stock Carl Gustav | 3x telescope: cross, lead marks every 10 mrad, range ladder 200-700 m |
+| `law` | stock LAW | Peep; clear front sight in its frame, range ladder 50-300 m, 15 mph lead marks |
+| `rpg75` | stock RPG (the RPG-75) | Peep; open frame, aiming wires for 100-300 m (the 200 m one in quarters), range-finding windows for a 6 m x 2 m tank at 100, 150 and 200 m |
+| `carlgustav` | stock Carl Gustav | 3x telescope: cross, lead marks every 10 mrad, range ladder 200-700 m (unguided HEAT) |
 | `fagot` | stock AT-4 Spigot (9K111 Fagot) | 10x guidance sight: cross with a 2.5 mrad scale |
 | `at4` | AT4 | Peep, post between guards |
-| `pgo` | RPG-29 | 2.7x PGO-7-pattern scope: aiming chevron at 200 m, lead line, range finder for a 2.7 m target |
+| `pgo` | RPG-29 | 2.7x PGO-7-pattern scope: aiming chevrons for 200-500 m, lead line, range finder for a 2.7 m target |
 
 Iron sights are seen unmagnified (zoom 0.35, about life size; 0.3 for the
 stock MP5's sight, 0.5 for pistols), so the LAW, RPG-75 and AT4 lose the
@@ -185,17 +185,27 @@ stock 2x; telescopes have their real magnification: Carl Gustav 3x, Fagot
 in the mod's `bin\config.bin` (CfgWeapons is read-only to addons, as
 CfgVehicles is).
 
-The LAW and RPG-75 marks follow the game's rocket, not the real one: the
-engine's LAW (and the RPG, which derives from it) leaves at 30 m/s, burns
-2000 m/s² for 0.2 s and flies at about 300 m/s, and the engine's air friction
-damps its fall to a slow sink, so it drops almost in a straight line: 0.84 m at
-100 m, 1.75 m at 200 m (8.7 mrad), 3.05 m at 300 m. `RocketDrop` simulates the
-engine's missile physics; a LAW fired level in game measured the same
-(1.75 m at 200 m). A real range ladder (the M72's runs 100-325 m for a
-145 m/s rocket) would be wrong here, so there is one aiming mark, at 200 m.
-The Carl Gustav and the Fagot are command-guided in Cold War Assault (the
-missile flies to where the sight is held), so aim with the centre; the Carl
-Gustav's ladder is the real sight's, for an unguided round at 255 m/s.
+**Launcher ballistics.** The unguided anti-tank rounds fly with their real
+muzzle velocities and no motor in flight (`UnguidedRound` in the gr tool;
+CfgAmmo and the launchers' `initSpeed` in the mod's `bin\config.bin`): the
+M72A2 LAW at 145 m/s, the RPG-75 at 189 m/s (both burn out in the tube), the
+Carl Gustav M2 (FFV 551 HEAT, a recoilless gun, now unguided) at 255 m/s.
+With `thrustTime=0` the engine flies them as free-falling missiles: a
+ballistic arc slowed along it by its air friction (`sideAirFriction` 0.15,
+0.12 and 0.08). The LAW falls 2.4 m at 100 m, 9.8 m at 200 m, 22.7 m at 300 m;
+the RPG-75 1.4, 5.7 and 13.1 m; the Carl Gustav 0.8, 3.1 and 7.0 m.
+`RoundFlight` simulates the engine's physics for the sights' range marks; a
+LAW fired level in game measured 2.50 m at 101 m after 0.71 s (simulated:
+2.41 m, 0.70 s). The AI aims them like shells (full gravity, the launch
+speed). The AT-4 Spigot (9K111 Fagot) keeps the stock wire guidance, as the
+real one has; the Ghost Recon AT4 still fires the Spigot's missile.
+
+The sights carry range ladders for these flights: the LAW a line every 50 m
+from 50 to 300 m (hundreds numbered) with 15 mph lead marks at 100 and 200 m;
+the RPG-75 wires at 100-300 m marked 1, 1.5, 2, 2.5, 3 (the 200 m wire across
+the frame, in quarters); the Carl Gustav 200-700 m; the RPG-29's chevrons
+200-500 m (it fires the RPG's ammunition). Hold the line for the range on the
+target.
 
 Sights stretch over the whole screen (drawn for 16:9). Magnified scopes
 (zoom 0.15 or less) are drawn 4:3 and round, filling the engine's
