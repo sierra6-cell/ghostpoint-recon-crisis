@@ -1852,8 +1852,8 @@ struct EastSoldier
 };
 
 const EastSoldier EastSoldiers[] = {
-    {"SoldierEB", "Soldier", "ru_rifleman", R"("GR_AK74","GR_M9","Throw","Put")",
-     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_M9","GR_M9","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
+    {"SoldierEB", "Soldier", "ru_rifleman", R"("GR_AK74","Tokarev","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","TokarevMag","TokarevMag","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
     {"SoldierEG", "SoldierEB", "ru_grenadier", R"("GR_AK74GL","Throw","Put")",
      R"("AK74","AK74","AK74","AK74","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
     {"SoldierEMG", "SoldierEB", "ru_gunner", R"("GR_RPK74","Throw","Put")",
@@ -1869,12 +1869,12 @@ const EastSoldier EastSoldiers[] = {
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74")"},
     {"SoldierEMiner", "SoldierEB", "ru_enlisted", R"("GR_AK74","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","MineE","MineE","MineE")"},
-    {"OfficerE", "SoldierEB", "ru_officer", R"("GR_AKS74U","Binocular","GR_M9","Throw","Put")",
-     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_M9","GR_M9","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+    {"OfficerE", "SoldierEB", "ru_officer", R"("GR_AKS74U","Binocular","Tokarev","Throw","Put")",
+     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TokarevMag","TokarevMag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"OfficerENight", "SoldierEB", "ru_officer_n", R"("GR_AK74GL","Binocular","NVGoggles","Throw","Put")",
      R"("AK74","AK74","AK74","AK74","HandGrenade","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
-    {"SoldierESaboteur", "SoldierEB", "ru_aks", R"("GR_AKS74U","GR_M9","Throw","Put")",
-     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_M9","GR_M9","TimeBomb","TimeBomb","TimeBomb")"},
+    {"SoldierESaboteur", "SoldierEB", "ru_aks", R"("GR_AKS74U","Tokarev","Throw","Put")",
+     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TokarevMag","TokarevMag","TimeBomb","TimeBomb","TimeBomb")"},
     {"SoldierECrew", "SoldierEB", nullptr, nullptr, nullptr},
     {"SoldierEPilot", "SoldierEB", nullptr, nullptr, nullptr},
     {"GeneralE", "SoldierEB", nullptr, nullptr, nullptr},
@@ -1932,15 +1932,27 @@ struct GuerrillaSoldier
     const char* className;
     const char* base;
     const char* model;
+    const char* weapons = nullptr; // stock kit with a pistol added, or null to keep it
+    const char* magazines = nullptr;
 };
 
+// (riflemen, medics and officers carry the Resistance expansion's CZ 75)
 const GuerrillaSoldier GuerrillaSoldiers[] = {
-    {"SoldierGB", "Soldier", "res_rebel2"},       {"SoldierGMedic", "SoldierGB", "res_rebel6"},
-    {"SoldierGCrew", "SoldierGB", nullptr},       {"SoldierGPilot", "SoldierGB", nullptr},
-    {"SoldierGG", "SoldierGB", "res_rebel3"},     {"SoldierGMG", "SoldierGB", "res_rebel4"},
-    {"SoldierGLAW", "SoldierGB", "res_rebel5"},   {"SoldierGAT", "SoldierGLAW", "res_rebel6"},
-    {"SoldierGAA", "SoldierGLAW", "res_rebel5"},  {"OfficerG", "SoldierGB", "res_leader"},
-    {"OfficerGNight", "SoldierGB", "res_leader"},
+    {"SoldierGB", "Soldier", "res_rebel2", R"("AK47CZ","CZ75","Throw","Put")",
+     R"("AK47","AK47","AK47","AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
+    {"SoldierGMedic", "SoldierGB", "res_rebel6", R"("AK47CZ","CZ75","Throw","Put")",
+     R"("AK47","AK47","AK47","AK47","CZ75Mag","CZ75Mag")"},
+    {"SoldierGCrew", "SoldierGB", nullptr},
+    {"SoldierGPilot", "SoldierGB", nullptr},
+    {"SoldierGG", "SoldierGB", "res_rebel3"},
+    {"SoldierGMG", "SoldierGB", "res_rebel4"},
+    {"SoldierGLAW", "SoldierGB", "res_rebel5"},
+    {"SoldierGAT", "SoldierGLAW", "res_rebel6"},
+    {"SoldierGAA", "SoldierGLAW", "res_rebel5"},
+    {"OfficerG", "SoldierGB", "res_leader", R"("AK47","Binocular","CZ75","Throw","Put")",
+     R"("AK47","AK47","AK47","AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+    {"OfficerGNight", "SoldierGB", "res_leader", R"("AK47GrenadeLauncher","Binocular","NVGoggles","CZ75","Throw","Put")",
+     R"("AK47","AK47","AK47","AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","Flare","Flare")"},
 };
 
 // Cold War Assault weapon classes the plans derive from, with their bases, as
@@ -3615,6 +3627,11 @@ void SetupMod(CLI::App& gr)
                         {
                             stock << "\t\tmoves=\"CfgMovesMC\";\n";
                         }
+                        if (guer.weapons)
+                        {
+                            stock << "\t\tweapons[]={" << guer.weapons << "};\n\t\tmagazines[]={" << guer.magazines
+                                  << "};\n";
+                        }
                         stock << "\t};\n";
                     }
                     // The West spy in Soviet uniform wears the Soviet model, now a
@@ -3677,6 +3694,12 @@ void SetupMod(CLI::App& gr)
                         stock << "\t};\n";
                     }
                     stock << "};\n";
+                    // The mod's addon, and the Resistance expansion's (its pistols arm
+                    // the replaced soldiers), are active in every mission: stock
+                    // missions list neither, and units with weapons from an addon a
+                    // mission has not activated stop it from starting.
+                    stock << "class CfgAddons\n{\n\tclass PreloadAddons\n\t{\n\t\tclass GhostRecon\n\t\t{\n"
+                             "\t\t\tlist[]={\"GhostRecon\",\"BIS_Resistance\"};\n\t\t};\n\t};\n};\n";
                     // Real ballistics for the unguided anti-tank rounds (UnguidedRound):
                     // no motor in flight, no guidance; the AT-4 Spigot (AT4, deriving
                     // from the Carl Gustav's) keeps the stock wire guidance.

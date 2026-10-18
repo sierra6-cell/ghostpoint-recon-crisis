@@ -133,15 +133,22 @@ Rifles, machine guns and pistols are their own magazines (Cold War Assault
 style: `magazines[]={"GR_M16"}`); grenade launchers and rocket launchers keep
 the stock ammunition and firing.
 
-**Pistols.** Cold War Assault has no hand gun, though the engine supports one.
-The mod adds `GR_PistolBase` (hand gun slot, hand gun magazines), the
+**Pistols.** Cold War Assault's own soldiers carry no hand gun, though the
+Resistance expansion (the `O` addon, CfgPatches `BIS_Resistance`) has five:
+CZ 75, Tokarev TT-33, Beretta 92F, Glock 17 and the Skorpion. The West carries
+Ghost Recon's M9; the East (Spetsnaz too) the Tokarev, the Soviet pistol in
+the game (there is no Makarov); the Resistance riflemen, medics and officers
+the CZ 75, as in the Resistance campaign. The mod preloads its own addon and
+`BIS_Resistance` (CfgAddons >> PreloadAddons in binnfig.bin), as stock
+missions list neither and a unit armed from an addon the mission has not
+activated keeps it from starting. The mod adds `GR_PistolBase` (hand gun slot, hand gun magazines), the
 `ProxyHandGun`/`ProxyBeretta` proxy classes that draw the pistol in the right
 hand, and the moves: Cold War Assault ships only empty `HandGunStand`,
 `HandGunCrouch` and `HandGunLying` stubs, so `gr mod` adds an action map per
 stance and the idle, walk, run and turn states (each derived from its rifle
 counterpart, with Ghost Recon pistol animations and `showHandGun=1`), their
 interpolation groups and transitions to and from the rifle stances
-(`AddHandGunMoves`). Every kit carries an M9.
+(`AddHandGunMoves`).
 
 Switching is two one-shot states each way: the weapon in the hands put away
 (`CombatToHandGunStand`: the rifle onto the back, or the pistol into its thigh
