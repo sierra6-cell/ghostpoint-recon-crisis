@@ -864,6 +864,18 @@ const SpecialState SpecialStates[] = {
     {"StandWalkLB", "924_npc_wlkb3", false, false, true, 1},
     {"StandWalkRB", "924_npc_wlkb3", false, false, true, 1},
     {"StandRunF", "923_npc_wlk3", false, false, true, 1.8f},
+    // crawling: Ghost Recon's ordinary crawl keeps both hands on the rifle,
+    // aimed ahead; its crawl with a grenade in hand pulls with alternate arms,
+    // the rifle carried in the right hand as Cold War Assault's crawl does
+    {"LyingCrawlF", "2115_tpm_mf_grn", true, false, true, 1},
+    {"LyingCrawlLF", "2115_tpm_mf_grn", true, false, true, 1},
+    {"LyingCrawlRF", "2115_tpm_mf_grn", true, false, true, 1},
+    {"LyingCrawlB", "2116_tpm_mb_grn", true, false, true, 1},
+    {"LyingCrawlLB", "2116_tpm_mb_grn", true, false, true, 1},
+    {"LyingCrawlRB", "2116_tpm_mb_grn", true, false, true, 1},
+    {"LyingCrawlL", "2117_tpm_ml_grn", true, false, true, 1},
+    {"LyingCrawlR", "2118_tpm_mr_grn", true, false, true, 1},
+    {"LyingFastCrawlF", "2115_tpm_mf_grn", true, false, true, 1.6f},
     // sprint: the weapon lowered across the body
     {"CombatSprintF", "094_tsm_wf3", true, false, true, 1.6f},
     {"CombatSprintLF", "094_tsm_wf3", true, false, true, 1.6f},
