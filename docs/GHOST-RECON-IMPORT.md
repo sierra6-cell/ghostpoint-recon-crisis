@@ -174,15 +174,17 @@ Recon character (rifleman, support, sniper, demolition).
 
 ## Resistance
 
-The Resistance infantry are Ghost Recon's Georgian rebels (`ice_rebel_georgian_1`
-to `_6`) and the rebel leader, in Swiss Alpenflage (TAZ 83) jackets, three of
-them (rebels 1, 3 and 5) with German Flecktarn trousers. They keep their stock
+The Resistance infantry are Ghost Recon's Georgian rebels (`ice_rebel_georgian_2`
+to `_6`) and the rebel leader, in Swiss Alpenflage (TAZ 83) jackets, two of
+them (rebels 3 and 5) with German Flecktarn trousers. They keep their stock
 classes, weapons and kits; only the model and moves change
-(`GuerrillaSoldiers`: SoldierGB rebel 1, SoldierGMedic 2, SoldierGG 3,
+(`GuerrillaSoldiers`: SoldierGB rebel 2, SoldierGMedic 6, SoldierGG 3,
 SoldierGMG 4, SoldierGLAW and SoldierGAA 5, SoldierGAT 6, OfficerG and
-OfficerGNight the leader). Crews and pilots stay stock. Munz, Henkel, Osadze
-and Tunney are left out: their vests and gear are printed in camouflage too,
-so the repaint cannot tell them from the uniform.
+OfficerGNight the leader), through the mod's `bin\config.bin` like the
+Russians (see Enemies). Crews and pilots stay stock. Rebel 1 is left out (his
+shirt is plain black, not a uniform to repaint), and so are Munz, Henkel,
+Osadze and Tunney: their vests and gear are printed in camouflage too, so the
+repaint cannot tell them from the uniform.
 
 **Re-camouflage** (`GhostReconCamo.cpp`). The body texture is repainted where
 it is uniform fabric, keeping the original's folds and shading (each texel's
@@ -192,8 +194,11 @@ are fabric comes from the character's parts: everything the arm meshes map
 is the jacket's sleeves, everything the leg meshes map the trousers, and torso
 texels are jacket where their surroundings' colours match the sleeves' (the
 rest are vest and gear). The patterns are drawn procedurally, so no texture
-is copied from elsewhere: Alpenflage as small red-brown, greens and black
-blotches on a pale ground, Flecktarn as dense dots of greens, brown and black.
+is copied from elsewhere: Alpenflage as red-brown, greens and black blotches
+on a pale ground, large enough to keep the pale ground and the red at a
+distance; Flecktarn as drifts of round dots, light and dark green, red-brown
+and black, on a light olive ground. Bare skin on the arms (rolled-up sleeves)
+is kept, and a plain-coloured shirt is left as it is.
 `gr camo <chr> <out.png> [--jacket alpenflage|flecktarn|none] [--trousers ...]`
 writes a character's repainted body texture and its uniform mask for checking.
 
@@ -257,6 +262,15 @@ Russians (the woodland set, `Character/RS_north`, which suits the islands).
 It overrides the stock classes themselves, so every mission and the campaign
 get them without being edited: each keeps its role, name and AI, and takes a
 Ghost Recon model, Ghost Recon's moves and Ghost Recon weapons.
+
+An addon cannot change stock soldier classes: `CfgVehicles` is read-only to
+addons (its `All` class has `access=3`, inherited by every vehicle class,
+as in the original game), and the engine silently refuses the change. So the
+changed stock classes are not in `gr.pbo` but in the mod's own
+`bin\config.bin`, which the game reads in place of its own config: `gr mod`
+writes it as the game's `BIN\CONFIG.BIN` with these classes merged in
+(`config merge --force-overwrite`). `gr.pbo` keeps everything new (kits,
+weapons, moves, voices).
 
 | Class | Model | Weapons |
 | --- | --- | --- |

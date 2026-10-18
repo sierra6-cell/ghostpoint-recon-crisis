@@ -1415,9 +1415,8 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/RS_north/rs_north_aks.chr", "ru_aks", "rn_"},
     {"Mods/Origmiss/Character/RS_north/rs_north_enl.chr", "ru_enlisted", "rn_"},
     // the Resistance: Ghost Recon's Georgian rebels and their leader, in Swiss
-    // Alpenflage, some with German Flecktarn trousers (web gear keeps its colours)
-    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_1ver.chr", "res_rebel1", "rb_", GR::CamoPattern::Alpenflage,
-     GR::CamoPattern::Flecktarn, 11},
+    // Alpenflage, some with German Flecktarn trousers (web gear keeps its colours);
+    // rebel 1 is left out: his shirt is plain black, not a uniform to repaint
     {"Mods/Origmiss/Character/GR/ice_rebel_georgian_2ver.chr", "res_rebel2", "rb_", GR::CamoPattern::Alpenflage,
      GR::CamoPattern::Alpenflage, 12},
     {"Mods/Origmiss/Character/GR/ice_rebel_georgian_3ver.chr", "res_rebel3", "rb_", GR::CamoPattern::Alpenflage,
@@ -1488,7 +1487,7 @@ struct GuerrillaSoldier
 };
 
 const GuerrillaSoldier GuerrillaSoldiers[] = {
-    {"SoldierGB", "Soldier", "res_rebel1"},       {"SoldierGMedic", "SoldierGB", "res_rebel2"},
+    {"SoldierGB", "Soldier", "res_rebel2"},       {"SoldierGMedic", "SoldierGB", "res_rebel6"},
     {"SoldierGCrew", "SoldierGB", nullptr},       {"SoldierGPilot", "SoldierGB", nullptr},
     {"SoldierGG", "SoldierGB", "res_rebel3"},     {"SoldierGMG", "SoldierGB", "res_rebel4"},
     {"SoldierGLAW", "SoldierGB", "res_rebel5"},   {"SoldierGAT", "SoldierGLAW", "res_rebel6"},
@@ -3015,50 +3014,71 @@ void SetupMod(CLI::App& gr)
                         }
                         cfg << "\"HandGrenade\",\"HandGrenade\"};\n\t};\n";
                     }
+                    cfg << "};\n";
+
+                    // Stock soldier classes cannot be changed from an addon: CfgVehicles
+                    // is read-only to addons (All has access=3, as in the original game),
+                    // so their changes would be silently refused. They go into the
+                    // mod's own bin\config.bin instead: the game's config with these
+                    // classes merged in, which the game reads in place of its own.
+                    std::ostringstream stock;
+                    // (bases first, or the classes deriving from them are dropped)
+                    stock << "class CfgVehicles\n{\n\tclass All\n\t{\n\t};\n\tclass AllVehicles: All\n\t{\n\t};\n"
+                             "\tclass Land: AllVehicles\n\t{\n\t};\n\tclass Man: Land\n\t{\n\t};\n"
+                             "\tclass Soldier: Man\n\t{\n\t};\n";
                     // Soviet infantry -> Ghost Recon Russians (stock classes, so every
-                    // mission and the campaign get them; bases come first).
+                    // mission and the campaign get them).
                     for (const auto& east : EastSoldiers)
                     {
-                        cfg << "\tclass " << east.className << ": " << east.base << "\n\t{\n";
+                        stock << "\tclass " << east.className << ": " << east.base << "\n\t{\n";
                         if (east.model)
                         {
-                            cfg << "\t\tmodel=\"\\gr\\" << east.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n"
-                                << GRCameraOffset << RussianVoices;
+                            stock << "\t\tmodel=\"\\gr\\" << east.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n"
+                                  << GRCameraOffset << RussianVoices;
                         }
                         else
                         {
-                            cfg << "\t\tmoves=\"CfgMovesMC\";\n";
+                            stock << "\t\tmoves=\"CfgMovesMC\";\n";
                         }
                         if (east.weapons)
                         {
-                            cfg << "\t\tweapons[]={" << east.weapons << "};\n";
+                            stock << "\t\tweapons[]={" << east.weapons << "};\n";
                         }
                         if (east.magazines)
                         {
-                            cfg << "\t\tmagazines[]={" << east.magazines << "};\n";
+                            stock << "\t\tmagazines[]={" << east.magazines << "};\n";
                         }
-                        cfg << "\t};\n";
+                        stock << "\t};\n";
                     }
                     // Resistance -> Ghost Recon's Georgian rebels in Alpenflage (stock
                     // weapons and kits; crew and pilots keep their stock models).
                     for (const auto& guer : GuerrillaSoldiers)
                     {
-                        cfg << "\tclass " << guer.className << ": " << guer.base << "\n\t{\n";
+                        stock << "\tclass " << guer.className << ": " << guer.base << "\n\t{\n";
                         if (guer.model)
                         {
-                            cfg << "\t\tmodel=\"\\gr\\" << guer.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n"
-                                << GRCameraOffset;
+                            stock << "\t\tmodel=\"\\gr\\" << guer.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n"
+                                  << GRCameraOffset;
                         }
                         else
                         {
-                            cfg << "\t\tmoves=\"CfgMovesMC\";\n";
+                            stock << "\t\tmoves=\"CfgMovesMC\";\n";
                         }
-                        cfg << "\t};\n";
+                        stock << "\t};\n";
                     }
                     // The West spy in Soviet uniform wears the Soviet model, now a
                     // Ghost Recon one, so he needs its moves too.
-                    cfg << "\tclass SoldierWFakeE: SoldierEB\n\t{\n\t\tmoves=\"CfgMovesGR\";\n\t};\n";
-                    cfg << "};\n";
+                    stock << "\tclass SoldierWFakeE: SoldierEB\n\t{\n\t\tmoves=\"CfgMovesGR\";\n\t};\n";
+                    stock << "};\n";
+                    const fs::path bin = mod / "bin";
+                    fs::create_directories(bin);
+                    const fs::path overlay = stagingRoot / "stock_classes.cpp";
+                    std::ofstream(overlay) << stock.str();
+                    if (ConfigCommand::Merge((fs::path(cwaDir) / "BIN" / "CONFIG.BIN").string(), overlay.string(),
+                                             (bin / "config.bin").string(), true) != 0)
+                    {
+                        throw std::runtime_error("cannot write the mod's bin\\config.bin");
+                    }
                 }
 
                 fs::create_directories(mod / "AddOns");

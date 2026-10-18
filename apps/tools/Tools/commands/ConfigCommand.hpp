@@ -22,11 +22,13 @@ class ConfigCommand
                                std::vector<std::pair<std::string, std::string>>& out);
     // Writes a binary (raP) config out as text. Reusable by other commands.
     static int Debin(const std::string& inputPath, const std::string& outputPath);
+    // Merges an overlay config into a base one and writes the result as binary.
+    // Reusable by other commands.
+    static int Merge(const std::string& basePath, const std::string& overlayPath, const std::string& outputPath,
+                     bool forceOverwrite);
 
   private:
     static int Bin(const std::string& inputPath, const std::string& outputPath);
-    static int Merge(const std::string& basePath, const std::string& overlayPath, const std::string& outputPath,
-                     bool forceOverwrite);
     static int Remove(const std::string& inputPath, const std::string& outputPath,
                       const std::vector<std::string>& paths, bool forceOverwrite, bool ignoreMissing);
     static int Dump(const std::string& inputPath, const std::string& className);
