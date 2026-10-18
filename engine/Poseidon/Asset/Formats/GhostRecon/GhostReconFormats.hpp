@@ -135,6 +135,10 @@ struct Model
 
 // QOB: static object (weapons, props). CHR: character with skeleton and skin.
 Model ReadQob(const std::vector<uint8_t>& data);
+// A POB (an articulated model, e.g. a vehicle): a QOB model wrapped in
+// BeginPOB ... EndPOB with an object list after it; `objectListAt` gets where
+// that list starts.
+Model ReadPob(const std::vector<uint8_t>& data, size_t* objectListAt = nullptr);
 Model ReadChr(const std::vector<uint8_t>& data);
 // A level (.map): its material and texture lists and every geometry object in
 // it (level geometry, foliage types and their distant versions).

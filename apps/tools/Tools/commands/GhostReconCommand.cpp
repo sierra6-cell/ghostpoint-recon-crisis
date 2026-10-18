@@ -79,15 +79,31 @@ void PrintModel(const GR::Model& m)
                   << " meshes, " << faces << " triangles" << std::endl;
         for (const auto& mesh : o.meshes)
         {
+            GR::Vec3 mlo{FLT_MAX, FLT_MAX, FLT_MAX}, mhi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+            for (const auto& f : mesh.faces)
+            {
+                for (auto i : f.position)
+                {
+                    const GR::Vec3& p = o.positions[i];
+                    mlo = {std::min(mlo.x, p.x), std::min(mlo.y, p.y), std::min(mlo.z, p.z)};
+                    mhi = {std::max(mhi.x, p.x), std::max(mhi.y, p.y), std::max(mhi.z, p.z)};
+                }
+            }
             std::cout << "  mesh: " << mesh.faces.size() << " triangles, material " << mesh.materialIndex << " ("
                       << (mesh.materialIndex < m.materials.size() ? m.materials[mesh.materialIndex].name : "?")
-                      << "), texture " << mesh.textureIndex << std::endl;
+                      << "), texture " << mesh.textureIndex << ", (" << mlo.x << ", " << mlo.y << ", " << mlo.z
+                      << ") - (" << mhi.x << ", " << mhi.y << ", " << mhi.z << ")" << std::endl;
         }
+        GR::Vec3 olo{FLT_MAX, FLT_MAX, FLT_MAX}, ohi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
         for (const auto& p : o.positions)
         {
             lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
             hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            olo = {std::min(olo.x, p.x), std::min(olo.y, p.y), std::min(olo.z, p.z)};
+            ohi = {std::max(ohi.x, p.x), std::max(ohi.y, p.y), std::max(ohi.z, p.z)};
         }
+        std::cout << "  bounds (" << olo.x << ", " << olo.y << ", " << olo.z << ") - (" << ohi.x << ", " << ohi.y
+                  << ", " << ohi.z << ")" << std::endl;
     }
     std::cout << "Bounds: (" << lo.x << ", " << lo.y << ", " << lo.z << ") - (" << hi.x << ", " << hi.y << ", " << hi.z
               << ")" << std::endl;
@@ -243,6 +259,29 @@ void SetupInfo(CLI::App& gr)
                 else if (ext == ".map")
                 {
                     PrintModel(GR::ReadMap(data));
+                }
+                else if (ext == ".pob")
+                {
+                    size_t list = 0;
+                    PrintModel(GR::ReadPob(data, &list));
+                    // the object list, raw (to decode the hierarchy)
+                    std::cout << "Object list at " << list << ", " << data.size() - list << " bytes:" << std::endl;
+                    for (size_t i = list; i < data.size(); i += 16)
+                    {
+                        char line[160];
+                        int n = std::snprintf(line, sizeof(line), "  %6zu ", i);
+                        for (size_t j = i; j < i + 16 && j < data.size(); j++)
+                        {
+                            n += std::snprintf(line + n, sizeof(line) - n, "%02x ", data[j]);
+                        }
+                        n += std::snprintf(line + n, sizeof(line) - n, " ");
+                        for (size_t j = i; j < i + 16 && j < data.size(); j++)
+                        {
+                            line[n++] = data[j] >= 32 && data[j] < 127 ? char(data[j]) : '.';
+                        }
+                        line[n] = 0;
+                        std::cout << line << std::endl;
+                    }
                 }
                 else if (ext == ".bmf")
                 {

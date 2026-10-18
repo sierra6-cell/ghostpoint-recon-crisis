@@ -279,6 +279,14 @@ void ReadGeometryList(Reader& r, Model& model)
     for (uint32_t o = 0; o < objects; o++)
     {
         SectionHeader h = ReadSection(r);
+        // POB models wrap each geometry object in a node (section id 35, the
+        // same name) that ends some bytes after it
+        size_t nodeEnd = 0;
+        if (h.id == 35)
+        {
+            nodeEnd = r.Pos() + h.size;
+            h = ReadSection(r);
+        }
         GeometryObject obj;
         obj.name = h.name;
         if (h.version > 6)
@@ -298,6 +306,10 @@ void ReadGeometryList(Reader& r, Model& model)
             obj.meshes.push_back(ReadMesh(r, h.version, obj.positions.size()));
         }
         model.objects.push_back(std::move(obj));
+        if (nodeEnd)
+        {
+            r.Seek(nodeEnd);
+        }
     }
 }
 
@@ -512,6 +524,32 @@ Model ReadQob(const std::vector<uint8_t>& data)
     ReadModelBody(r, model);
     ReadPoints(r, model);
     r.Expect("EndModel");
+    return model;
+}
+
+Model ReadPob(const std::vector<uint8_t>& data, size_t* objectListAt)
+{
+    Reader r(data);
+    r.Expect("BeginPOB");
+    r.F32("pob version");
+    r.F32("pob value");
+    Model model;
+    ReadModelBody(r, model);
+    // the attach points are laid out differently in POBs: skipped (to EndModel)
+    static const char endModel[] = "EndModel";
+    size_t end = r.Pos();
+    while (end + sizeof(endModel) <= data.size() && std::memcmp(data.data() + end, endModel, sizeof(endModel)) != 0)
+    {
+        end++;
+    }
+    if (end + sizeof(endModel) > data.size())
+    {
+        throw std::runtime_error("POB without EndModel");
+    }
+    if (objectListAt)
+    {
+        *objectListAt = end + sizeof(endModel);
+    }
     return model;
 }
 
