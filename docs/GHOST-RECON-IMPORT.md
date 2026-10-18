@@ -218,18 +218,17 @@ back, carried by the upper spine (`WeaponPlacement` in `ToRtm`).
 ## Conversion rules
 
 - **Axes and units.** Ghost Recon is 3ds Max space: right-handed, Z up,
-  character meshes face −Y. The engine is left-handed, Y up, and soldiers face
-  +Z in their model files. Engine (x, y, z) = Ghost Recon (−x, z, −y): Y and Z
-  swapped (which reverses triangle winding) and a half turn. Characters are
-  scaled from centimetres to metres.
+  character meshes face −Y. The engine is left-handed and Y up. Engine
+  (x, y, z) = Ghost Recon (x, z, y): Y and Z swapped, which reverses the
+  triangle winding of objects (QOB); characters (CHR) are wound the other way
+  round and keep theirs. Soldier models then face −Z in their files like the
+  stock ones: soldier classes are `reversed`, and the engine turns the model
+  and its animations round to face +Z. (Before, characters were converted
+  facing +Z and inside out: in game they faced backwards and looked hollow,
+  and walked backwards.) Characters are scaled from centimetres to metres.
 - **Animation heading.** Ghost Recon animates characters facing +X, a quarter
   turn from their meshes; the converter turns every animated root to the
-  mesh's facing. Every converted pose is then turned half round about the
-  vertical through the root: without it the posed soldier faced backwards in
-  game (the face and rifle towards the camera behind him, the rifle's barrel
-  and the eyes pointing opposite to where the engine walks, aims and looks,
-  so the AI could neither see nor shoot ahead). The root's travel is kept, so
-  the walk still goes forward.
+  mesh's facing.
 - **Animation timing.** BMF keys are timed in frames at 30 fps (the file's
   time field says 2 seconds for every animation and is not the length).
 - **Origin.** Converted models carry `autocenter = 0`: animations and weapon

@@ -97,7 +97,7 @@ Affine FromPose(const Vec3& p, Quat q)
 
 // Engine axis i is Ghost Recon axis AxisSource[i] times AxisSign[i] (see ToEngine).
 constexpr int AxisSource[3] = {0, 2, 1};
-constexpr float AxisSign[3] = {-1, 1, -1};
+constexpr float AxisSign[3] = {1, 1, 1};
 
 // Ghost Recon space -> engine space for a transform: C a C^-1, positions scaled.
 Affine ToEngineSpace(const Affine& a, float scale)
@@ -417,8 +417,9 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
 
     // Horizontal root travel over the cycle (Ghost Recon X/Y; Z is up). The
     // engine takes the step back out of the animation (AnimationRT::IntroduceStep)
-    // and moves the soldier by it instead. It does so after mirroring the bones
-    // into world space (reversed: x and z negated), so the step is given mirrored.
+    // and moves the soldier by it instead (against the step: the step is the
+    // travel of the bones as the engine has them, turned round for reversed
+    // soldier models, which ours are like the stock ones).
     // Ghost Recon animates characters facing +X, while the meshes face -Y in
     // their bind pose: an animated root is turned a quarter round about the
     // vertical to match the mesh.
@@ -426,10 +427,6 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     Affine quarterTurn; // +X -> -Y, +Y -> +X
     At(quarterTurn, 0, 0) = 0, At(quarterTurn, 1, 0) = -1;
     At(quarterTurn, 0, 1) = 1, At(quarterTurn, 1, 1) = 0;
-
-    Affine halfTurn; // about Ghost Recon's vertical (Z): x -> -x, y -> -y
-    At(halfTurn, 0, 0) = -1;
-    At(halfTurn, 1, 1) = -1;
 
     if (inPlace && root >= 0 && main.tracks[root])
     {
@@ -441,8 +438,8 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
             d = {d.y, -d.x, 0};
         }
         Vec3 travel = ToEngine(d, scale);
-        rtm.stepX = -travel.x;
-        rtm.stepZ = -travel.z;
+        rtm.stepX = travel.x;
+        rtm.stepZ = travel.z;
     }
 
     for (uint32_t tick : ticks)
@@ -487,21 +484,6 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
                 {
                     world[b].m[k] = topWorld[b].m[k];
                 }
-            }
-        }
-        // In game the posed character came out facing backwards (away from the
-        // engine's forward, where it walks, aims and fires): turn the whole pose
-        // half round about the vertical through the root, so the root's travel
-        // (the step the engine moves the soldier by) keeps its direction.
-        if (root >= 0)
-        {
-            const float rx = world[root].m[9], ry = world[root].m[10];
-            for (auto& w : world)
-            {
-                Affine turned = Multiply(halfTurn, w);
-                turned.m[9] = 2 * rx - w.m[9];
-                turned.m[10] = 2 * ry - w.m[10];
-                w = turned;
             }
         }
         RtmPhase phase;
@@ -629,8 +611,12 @@ MLOD::WriterLod ToVisualLod(const Model& model, const ConvertOptions& options)
             {
                 MLOD::WriterFace face;
                 face.texture = texture;
-                // reversed winding for the handedness change
-                for (int c : {0, 2, 1})
+                // Winding: the handedness change reverses it, so models' faces are written
+                // reversed; Ghost Recon's characters (CHR) are wound the other way round
+                // from its objects (QOB) and keep theirs.
+                const bool character = !model.bones.empty();
+                const int order[3] = {0, character ? 1 : 2, character ? 2 : 1};
+                for (int c : order)
                 {
                     MLOD::WriterVertex v;
                     v.point = static_cast<int>(objectStart[o] + f.position[c]);

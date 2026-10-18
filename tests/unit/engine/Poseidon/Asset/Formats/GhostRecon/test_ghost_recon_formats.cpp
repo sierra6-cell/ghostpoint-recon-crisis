@@ -181,15 +181,16 @@ TEST_CASE("MLOD writer rejects texture names the engine cannot store", "[ghostre
     CHECK_THROWS_AS(MLOD::WriteMlod({lod}), std::runtime_error);
 }
 
-TEST_CASE("Ghost Recon Z-up space maps to the engine's Y-up space, turned to face its way", "[ghostrecon][convert]")
+TEST_CASE("Ghost Recon Z-up space maps to the engine's Y-up space", "[ghostrecon][convert]")
 {
     Vec3 e = ToEngine({1, 2, 3}, 0.01f);
-    CHECK(e.x == Approx(-0.01f));
+    CHECK(e.x == Approx(0.01f));
     CHECK(e.y == Approx(0.03f));
-    CHECK(e.z == Approx(-0.02f));
-    // Ghost Recon characters face -Y; soldiers face +Z in engine model files.
+    CHECK(e.z == Approx(0.02f));
+    // Ghost Recon characters face -Y; soldier models face -Z in their files, like
+    // the stock (reversed) ones the engine turns round.
     Vec3 forward = ToEngine({0, -1, 0}, 1);
-    CHECK(forward.z == Approx(1.0f));
+    CHECK(forward.z == Approx(-1.0f));
 }
 
 namespace
@@ -215,10 +216,8 @@ Vec3 Apply(const Affine& a, const Vec3& v)
 }
 } // namespace
 
-TEST_CASE("Unkeyed bones keep their bind pose, turned to face the engine's forward", "[ghostrecon][rtm]")
+TEST_CASE("Unkeyed bones stay in their bind pose", "[ghostrecon][rtm]")
 {
-    // Every pose is turned half round about the vertical through the root
-    // (the posed character faced backwards in game): engine x and z negate.
     Model m = TwoBoneSkeleton();
     GhostRecon::Animation anim;
     RtmAnimation rtm = ToRtm(m, anim, CharacterScale, false);
@@ -226,9 +225,9 @@ TEST_CASE("Unkeyed bones keep their bind pose, turned to face the engine's forwa
     for (const auto& mat : rtm.phases[0].matrices)
     {
         Vec3 p = Apply(mat, {0.1f, 0.2f, 0.3f});
-        CHECK(p.x == Approx(-0.1f));
+        CHECK(p.x == Approx(0.1f));
         CHECK(p.y == Approx(0.2f));
-        CHECK(p.z == Approx(-0.3f));
+        CHECK(p.z == Approx(0.3f));
     }
 }
 
@@ -265,9 +264,9 @@ TEST_CASE("Walk cycles report their travel as the RTM step", "[ghostrecon][rtm]"
     anim.tracks.push_back(track);
     RtmAnimation rtm = ToRtm(m, anim, CharacterScale, true);
     REQUIRE(rtm.phases.size() == 2);
-    // the animation keeps its travel (engine +Z, forward in the file) ...
-    CHECK(rtm.phases[1].matrices[0].m[11] == Approx(1.5f));
-    // ... and the step is that travel mirrored the way the engine mirrors the bones
+    // the animation keeps its travel (engine -Z, forward in the file) ...
+    CHECK(rtm.phases[1].matrices[0].m[11] == Approx(-1.5f));
+    // ... and the step is that travel
     CHECK(rtm.stepZ == Approx(-1.5f));
     CHECK(rtm.stepX == Approx(0).margin(1e-6));
     std::vector<uint8_t> bytes = WriteRtm(rtm);
@@ -445,7 +444,7 @@ TEST_CASE("Animation length comes from the key frames, not the file's time field
 TEST_CASE("Animated characters walk the way their mesh faces", "[ghostrecon][rtm]")
 {
     // Ghost Recon animates characters facing +X; a keyed root walking +X must
-    // come out walking the mesh's forward (engine +Z in the file).
+    // come out walking the mesh's forward (engine -Z in the file).
     Model m = TwoBoneSkeleton();
     GhostRecon::Animation anim;
     BoneTrack track;
@@ -455,7 +454,7 @@ TEST_CASE("Animated characters walk the way their mesh faces", "[ghostrecon][rtm
     anim.tracks.push_back(track);
     RtmAnimation rtm = ToRtm(m, anim, CharacterScale, true);
     REQUIRE(rtm.phases.size() == 2);
-    CHECK(rtm.phases[1].matrices[0].m[11] == Approx(1.0f)); // root travels +Z
+    CHECK(rtm.phases[1].matrices[0].m[11] == Approx(-1.0f)); // root travels -Z
     CHECK(rtm.phases[1].matrices[0].m[9] == Approx(0).margin(1e-5));
     CHECK(rtm.stepZ == Approx(-1.0f));
 }
