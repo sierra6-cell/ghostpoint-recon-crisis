@@ -355,6 +355,23 @@ back, carried by the upper spine (`WeaponPlacement` in `ToRtm`).
   out. (Until the weapons came in, the proxy was turned half round; stock
   rifles looked right from the front but pointed backwards.)
 
+## Stance changes, idles, safe stance, sprint, crawl, weapon switching
+
+Cold War Assault's moves have states for these; `gr mod` gives them Ghost
+Recon's own animations (`SpecialStates`):
+
+| States | Ghost Recon animation |
+| --- | --- |
+| `CombatToCrouch`, `CrouchToLying` and the other stance changes | the `tts_*` transitions; their root travel (prone lies ahead of the feet) is the step, so the soldier moves as in Ghost Recon |
+| `CombatToWeapon` / `WeaponToCombat` (launcher), `…ToBinoc…` | draw and holster of the AT4 and binoculars |
+| `CombatToHandGunStand` / `HandGunStandToCombat` and crouched, prone | pistol drawn from the thigh (rifle slung), rifle brought round; states `AddHandGunMoves` adds, in place of direct transitions |
+| `CombatToStand` / `StandToCombat` | the rifle slung on the back / drawn off it |
+| `CombatStillPlayer`, `CombatStillV1`, `LyingStillV1` (idle variants the engine picks now and then) | Ghost Recon's looking-around idles |
+| `CombatRelaxed…` | the lowered-weapon stance (`tsm`) |
+| `Stand…` (safe, careless) | rifle slung, arms free: relaxed stand, Ghost Recon's walk (`npc_wlk3`, about 1.4 m/s; the run is that walk faster) |
+| `CombatSprint…`, `CrouchSprint…` | the lowered-weapon run |
+| `LyingCrawl…` | the crawl with alternate arm pulls (`tpm_m*_grn`, made for a grenade in hand), the rifle in the right hand; the ordinary crawl keeps the rifle aimed ahead |
+
 ## Layered (gesture) animation
 
 The engine plays an upper-body **gesture** over whatever move the legs are in.
