@@ -566,7 +566,13 @@ class Man : public Person
     // wears off more slowly (WeaponHandling::UpdateWinded).
     float _winded;
     float _breathPhase; // 0..1 through the current breath
-    bool _nearCover;    // weapon can rest on an obstacle just in front
+    // Sprinting fills this (0..1) in SprintTime seconds, rest empties it in
+    // SprintRecovery; when it is full the soldier cannot sprint until it has gone
+    // down a little (_sprintBlown). It also winds him (sway, breathing).
+    float _sprintWinded = 0;
+    bool _sprintBlown = false;
+    float _stridePhase = 0; // 0..1 through the gait cycle, for the weapon's bob on the move
+    bool _nearCover;        // weapon can rest on an obstacle just in front
     Foundation::Time _nextCoverCheck;
 
     // Upper-body gesture in progress (_gestureAction < 0: none).

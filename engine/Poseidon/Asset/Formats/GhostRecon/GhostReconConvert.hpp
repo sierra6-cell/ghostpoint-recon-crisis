@@ -153,7 +153,8 @@ struct WeaponPlacement
 float SoldierLift(const Model& skeleton, float scale);
 
 RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace,
-                   const Animation* upper = nullptr, WeaponPlacement weapons = {});
+                   const Animation* upper = nullptr, WeaponPlacement weapons = {}, const Animation* upper2 = nullptr,
+                   float upperMix = 0);
 
 // A complete soldier model for the engine from a Ghost Recon character and its
 // lower-detail versions (CHR, _a, _b): visual LODs with bone selections and

@@ -487,6 +487,38 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
         saturate(_tired, 0, 1);
         _winded = WeaponHandling::UpdateWinded(_winded, _tired, floatMax(-duty, 0) * (1.0f / 20), deltaT);
 
+        // The sprint meter: about 30 s of sprinting fills it, 90 s off the sprint
+        // empties it. Full, the soldier drops back to the run until it has gone
+        // down a little; he can sprint again before it is empty.
+        {
+            constexpr float SprintSpeed = 4.5f;  // m/s: faster than any run is a sprint
+            constexpr float SprintTime = 30;     // s of sprinting to fill it
+            constexpr float SprintRecovery = 90; // s to empty it again
+            constexpr float SprintResume = 0.9f; // full, sprinting again below this
+            const Vector3& v = Speed();
+            const bool sprinting = !_isDead && v.X() * v.X() + v.Z() * v.Z() > SprintSpeed * SprintSpeed;
+            _sprintWinded += deltaT * (sprinting ? 1 / SprintTime : -1 / SprintRecovery);
+            saturate(_sprintWinded, 0, 1);
+            if (_sprintWinded >= 1 && !_sprintBlown)
+            {
+                _sprintBlown = true;
+                if (this == GWorld->PlayerOn())
+                {
+                    LOG_INFO(AI, "{}: out of breath, no more sprinting for now", (const char*)GetDebugName());
+                }
+            }
+            else if (_sprintWinded <= SprintResume && _sprintBlown)
+            {
+                _sprintBlown = false;
+                if (this == GWorld->PlayerOn())
+                {
+                    LOG_INFO(AI, "{}: can sprint again", (const char*)GetDebugName());
+                }
+            }
+            _canMoveFast = !_sprintBlown;
+            saturateMax(_winded, _sprintWinded); // out of breath: more sway
+        }
+
         Vector3 wCenter(NoInit);
         moveTrans.PositionModelToWorld(wCenter, GetCenterOfMass());
 
@@ -957,6 +989,12 @@ void Man::SimulateBreathing(float deltaT)
     float length = _soundBreath ? _soundBreath->GetLength() : 0;
     _breathPhase += deltaT / WeaponHandling::BreathPeriod(length, pars.freq, _winded);
     _breathPhase -= floor(_breathPhase);
+
+    // The gait cycle on the move (a jog about 1.4 cycles a second, a sprint 2.5),
+    // which the weapon bobs with.
+    const float speed = sqrtf(Speed().X() * Speed().X() + Speed().Z() * Speed().Z());
+    _stridePhase += deltaT * (0.6f + 0.33f * speed);
+    _stridePhase -= floor(_stridePhase);
 
     if (Glob.time >= _nextCoverCheck)
     {

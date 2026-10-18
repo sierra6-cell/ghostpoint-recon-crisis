@@ -370,7 +370,8 @@ Recon's own animations (`SpecialStates`):
 | `CombatStillPlayer`, `CombatStillV1`, `LyingStillV1` (idle variants the engine picks now and then) | Ghost Recon's looking-around idles |
 | `CombatRelaxed…` | the lowered-weapon stance (`tsm`) |
 | `Stand…` (safe, careless) | rifle slung, arms free: relaxed stand, Ghost Recon's walk (`npc_wlk3`, about 1.4 m/s; the run is that walk faster) |
-| `CombatSprint…`, `CrouchSprint…` | the lowered-weapon run |
+| `CombatSprint…`, `CrouchSprint…` | Ghost Recon's run played 2.3× faster (about 21 km/h) with the relaxed run's upper body: the weapon lowered across the body |
+| `Combat/CrouchRun…` (the jog) | the run with the aim pose, a third of the way to the lowered stance |
 | `LyingCrawl…` | the crawl with alternate arm pulls (`tpm_m*_grn`, made for a grenade in hand), the rifle in the right hand; the ordinary crawl keeps the rifle aimed ahead |
 
 ## Layered (gesture) animation

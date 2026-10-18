@@ -837,14 +837,21 @@ bool Contains(const std::string& text, const char* part)
     return text.find(part) != std::string::npos;
 }
 
+// How much of the relaxed (lowered-weapon) stance the jog mixes into the aim.
+constexpr float JogLowered = 0.35f;
+// The sprint: Ghost Recon's run (2.55 m/s) played this much faster, about 21 km/h.
+constexpr float SprintRate = 2.3f;
+
 struct StatePlan
 {
-    std::string rtm;             // file name inside the mod, e.g. "u_rifle_walkf.rtm"
-    std::string legs;            // BMF
-    std::string hands;           // BMF for the upper body, or empty
-    bool travel = false;         // locomotion: root travel becomes the RTM step
-    bool holdEnd = false;        // keep only the final pose (dead states)
-    float rate = 1;              // playback speed-up (sprint is the run cycle played faster)
+    std::string rtm;      // file name inside the mod, e.g. "u_rifle_walkf.rtm"
+    std::string legs;     // BMF
+    std::string hands;    // BMF for the upper body, or empty
+    bool travel = false;  // locomotion: root travel becomes the RTM step
+    bool holdEnd = false; // keep only the final pose (dead states)
+    float rate = 1;       // playback speed-up (sprint is the run cycle played faster)
+    std::string hands2;   // BMF mixed into the upper body (handsMix of it), or empty
+    float handsMix = 0;
     GR::WeaponPlacement weapons; // which weapon is in the hands, which slung
 };
 
@@ -859,6 +866,7 @@ struct SpecialState
     bool launcherInHands;
     bool travel;
     float rate;
+    const char* hands = nullptr; // upper body from another animation
 };
 
 const SpecialState SpecialStates[] = {
@@ -928,14 +936,15 @@ const SpecialState SpecialStates[] = {
     {"LyingCrawlL", "2117_tpm_ml_grn", true, false, true, 1},
     {"LyingCrawlR", "2118_tpm_mr_grn", true, false, true, 1},
     {"LyingFastCrawlF", "2115_tpm_mf_grn", true, false, true, 1.6f},
-    // sprint: the weapon lowered across the body
-    {"CombatSprintF", "094_tsm_wf3", true, false, true, 1.6f},
-    {"CombatSprintLF", "094_tsm_wf3", true, false, true, 1.6f},
-    {"CombatSprintRF", "094_tsm_wf3", true, false, true, 1.6f},
-    {"CrouchSprintF", "094_tsm_wf3", true, false, true, 1.6f},
-    {"CrouchSprintLF", "094_tsm_wf3", true, false, true, 1.6f},
-    {"CrouchSprintRF", "094_tsm_wf3", true, false, true, 1.6f},
-    {"CrouchToCrouchSprintF", "094_tsm_wf3", true, false, true, 1.6f},
+    // sprint (about 21 km/h): Ghost Recon's run played faster, the weapon lowered
+    // across the body (the relaxed run's upper body)
+    {"CombatSprintF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
+    {"CombatSprintLF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
+    {"CombatSprintRF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
+    {"CrouchSprintF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
+    {"CrouchSprintLF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
+    {"CrouchSprintRF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
+    {"CrouchToCrouchSprintF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
 };
 
 // Picks the Ghost Recon animation for a Cold War Assault move state from its name.
@@ -947,6 +956,7 @@ StatePlan PlanState(const std::string& state)
         {
             StatePlan plan;
             plan.legs = special.legs;
+            plan.hands = special.hands ? special.hands : "";
             plan.travel = special.travel;
             plan.rate = special.rate;
             plan.weapons.rifleInHands = special.rifleInHands;
@@ -1073,10 +1083,16 @@ StatePlan PlanState(const std::string& state)
         plan.legs = LegsAnimation(stance, motion);
         const char* upper = HandsAnimation(stance, hands);
         plan.hands = upper ? upper : "";
+        // jogging: the rifle a little lowered (some of the relaxed stance mixed in)
+        if (upper && hands == Hands::Rifle && Contains(name, "Run") && stance != Stance::Prone)
+        {
+            plan.hands2 = "089_tsm_base";
+            plan.handsMix = JogLowered;
+        }
         plan.travel = motion != Motion::Idle && motion != Motion::TurnLeft && motion != Motion::TurnRight;
         plan.rate = motion == Motion::Sprint ? 1.6f : 1.0f;
         plan.rtm = std::string(stanceName[static_cast<int>(stance)]) + "_" + handsName[static_cast<int>(hands)] + "_" +
-                   motionName[static_cast<int>(motion)];
+                   motionName[static_cast<int>(motion)] + (plan.hands2.empty() ? "" : "_low");
     }
     plan.rtm += ".rtm";
     return plan;
@@ -3130,7 +3146,8 @@ void SetupMod(CLI::App& gr)
                     }
                     const GR::Animation& legs = load(plan.legs);
                     const GR::Animation* hands = plan.hands.empty() ? nullptr : &load(plan.hands);
-                    auto rtm = GR::ToRtm(skeleton, legs, GR::CharacterScale, plan.travel, hands, plan.weapons);
+                    auto rtm = GR::ToRtm(skeleton, legs, GR::CharacterScale, plan.travel, hands, plan.weapons,
+                                         plan.hands2.empty() ? nullptr : &load(plan.hands2), plan.handsMix);
                     if (plan.holdEnd && rtm.phases.size() > 1)
                     {
                         GR::RtmPhase last = rtm.phases.back();
@@ -3160,7 +3177,8 @@ void SetupMod(CLI::App& gr)
                         }
                         const GR::Animation& legs = load(plan.legs);
                         const GR::Animation* hands = plan.hands.empty() ? nullptr : &load(plan.hands);
-                        auto rtm = GR::ToRtm(skeleton, legs, GR::CharacterScale, plan.travel, hands, plan.weapons);
+                        auto rtm = GR::ToRtm(skeleton, legs, GR::CharacterScale, plan.travel, hands, plan.weapons,
+                                             plan.hands2.empty() ? nullptr : &load(plan.hands2), plan.handsMix);
                         auto data = GR::WriteRtm(rtm);
                         std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
                             .write(reinterpret_cast<const char*>(data.data()),

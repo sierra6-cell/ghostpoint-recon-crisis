@@ -320,9 +320,13 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
     int actPos = GetActUpDegree();
 
     bool wantSlow = false;
+    // Aiming down the sights: the tactical pace, a walk with the weapon up
+    // (no running or sprinting).
+    bool aimingDown = false;
     if (GWorld->FocusOn() == unit)
     {
-        wantSlow = _walkToggle || GWorld->GetCameraTypeWanted() == CamGunner;
+        aimingDown = GWorld->GetCameraTypeWanted() == CamGunner;
+        wantSlow = _walkToggle || aimingDown;
     }
 
     if (input.GetMoveUp() > 0.1f)
@@ -517,7 +521,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 fastFlag = 0;
             }
             fastFlag += 1;
-            if (wantSlow && fastFlag == 1 || !CanRun(slope))
+            if (wantSlow && fastFlag == 1 || !CanRun(slope) || aimingDown)
             {
                 fastFlag = 0;
             }
@@ -545,7 +549,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                     {ManActFastL, ManActStop, ManActFastR},
                     {ManActFastLF, ManActFastF, ManActFastRF},
                 },
-            };
+        };
         selAction = (ManAction)selectAction[fastFlag][fbFlag + 1][rlFlag + 1];
     }
 
@@ -2061,6 +2065,25 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
             WeaponHandling::BreathingSway(handling, GetHandlingStance(), bipod, _nearCover, _winded, _breathPhase);
         gunXRotWanted += sway.elevation;
         gunYRotWanted += sway.turn;
+
+        // On the move the weapon bobs with the stride: a little at a walk or jog,
+        // a lot at a sprint (up and down with each step, side to side each cycle).
+        if (!IsDown())
+        {
+            constexpr float JogSpeed = 2.5f, SprintSpeed = 5.8f; // m/s
+            constexpr float JogBob = 0.012f, SprintBob = 0.045f; // rad
+            const float speed = sqrtf(Speed().X() * Speed().X() + Speed().Z() * Speed().Z());
+            float bob = 0;
+            if (speed > 0.5f)
+            {
+                bob = speed < JogSpeed
+                          ? JogBob * (speed - 0.5f) / (JogSpeed - 0.5f)
+                          : JogBob + (SprintBob - JogBob) * floatMin((speed - JogSpeed) / (SprintSpeed - JogSpeed), 1);
+            }
+            const float angle = 2 * H_PI * _stridePhase;
+            gunXRotWanted += bob * sinf(2 * angle);
+            gunYRotWanted += bob * 0.6f * sinf(angle);
+        }
 
         Limit(gunXRotWanted, Type()->_minGunElev * f, Type()->_maxGunElev * f);
         Limit(gunYRotWanted, Type()->_minGunTurnAI * f, Type()->_maxGunTurnAI * f);

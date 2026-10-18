@@ -170,6 +170,18 @@ Quat SampleRotation(const std::vector<BoneTrack::RotationKey>& keys, uint32_t ti
     }
     return keys.back().rotation;
 }
+
+// a towards b by t (normalised lerp, the shorter way round)
+Quat Blend(const Quat& a, Quat b, float t)
+{
+    if (a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w < 0)
+    {
+        b = {-b.x, -b.y, -b.z, -b.w};
+    }
+    Quat q{a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w + (b.w - a.w) * t};
+    const float len = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    return len > 0 ? Quat{q.x / len, q.y / len, q.z / len, q.w / len} : a;
+}
 } // namespace
 
 std::vector<Affine> AnimatedPose(const Model& model, const Animation& anim, uint32_t tick)
@@ -339,7 +351,7 @@ float SoldierLift(const Model& skeleton, float scale)
 }
 
 RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace, const Animation* upper,
-                   WeaponPlacement weapons)
+                   WeaponPlacement weapons, const Animation* upper2, float upperMix)
 {
     RtmAnimation rtm;
     const size_t nBones = skeleton.bones.size();
@@ -365,10 +377,14 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
 
     std::set<uint32_t> ticks;
     TrackSet main = MatchTracks(skeleton, anim, &ticks);
-    TrackSet top;
+    TrackSet top, top2;
     if (upper)
     {
         top = MatchTracks(skeleton, *upper, nullptr);
+    }
+    if (upper && upper2)
+    {
+        top2 = MatchTracks(skeleton, *upper2, nullptr);
     }
 
     const std::vector<Affine> bind = BindPose(skeleton);
@@ -488,6 +504,7 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     {
         float time = last > first ? float(tick - first) / float(last - first) : 0;
         uint32_t topTick = top.first + static_cast<uint32_t>((top.last - top.first) * time);
+        uint32_t top2Tick = top2.first + static_cast<uint32_t>((top2.last - top2.first) * time);
         // The equipment (upper) animation's own pose, for the upper body's facing.
         std::vector<Affine> topWorld;
         if (upper)
@@ -507,6 +524,11 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
             {
                 p = SamplePosition(track->positions, at, p);
                 q = SampleRotation(track->rotations, at, q);
+            }
+            // a second upper-body animation mixed in (e.g. the rifle a little lowered)
+            if (fromTop && upper2 && top2.tracks[b])
+            {
+                q = Blend(q, SampleRotation(top2.tracks[b]->rotations, top2Tick, q), upperMix);
             }
             if (static_cast<int>(b) == root)
             {
