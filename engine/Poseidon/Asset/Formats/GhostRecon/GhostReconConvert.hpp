@@ -6,7 +6,7 @@
 // weapons and props in metres, characters in centimetres. The engine is
 // left-handed, Y up, in metres, and soldiers face +Z in their files (the game
 // turns models round on load). Engine (x, y, z) = (-x, z, -y) of Ghost Recon:
-// Y and Z swapped (which flips handedness, so triangle winding is reversed)
+// Y and Z swapped (which flips handedness; Ghost Recon's winding is kept, which is right for the engine)
 // and a half turn about the vertical.
 
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconFormats.hpp>

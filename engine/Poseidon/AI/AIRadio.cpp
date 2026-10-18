@@ -1665,6 +1665,10 @@ void RadioChannel::NextMessage()
                 {
                     SayFile(grLine, _actualMsg->GetSender());
                 }
+                else if (GhostReconVoice::IsSilent(_actualMsg->GetSender()))
+                {
+                    // the player's own orders: text only
+                }
                 else
                 {
                     sent.Say(this, _actualMsg->GetSpeaker());

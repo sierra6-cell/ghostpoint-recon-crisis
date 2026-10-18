@@ -611,12 +611,9 @@ MLOD::WriterLod ToVisualLod(const Model& model, const ConvertOptions& options)
             {
                 MLOD::WriterFace face;
                 face.texture = texture;
-                // Winding: the handedness change reverses it, so models' faces are written
-                // reversed; Ghost Recon's characters (CHR) are wound the other way round
-                // from its objects (QOB) and keep theirs.
-                const bool character = !model.bones.empty();
-                const int order[3] = {0, character ? 1 : 2, character ? 2 : 1};
-                for (int c : order)
+                // Winding: Ghost Recon's faces already come out the right way round for the
+                // engine after the handedness change (reversing them turned models inside out)
+                for (int c : {0, 1, 2})
                 {
                     MLOD::WriterVertex v;
                     v.point = static_cast<int>(objectStart[o] + f.position[c]);

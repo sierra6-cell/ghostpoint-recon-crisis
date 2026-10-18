@@ -185,8 +185,8 @@ On the radio a soldier with Ghost Recon voices says the Ghost Recon line for
 a sentence when there is one (`AI/GhostReconVoice.cpp` maps sentences to line
 categories): "Roger" style acknowledgements, "in position" when an order is
 done, can't get there, contact, under fire, enemy down, man down, wounded.
-The radio text stays the stock sentence. The player's own orders keep the
-stock voice: in Ghost Recon the player gives orders silently.
+The radio text stays the stock sentence. The player's own orders, when he is a
+Ghost Recon soldier, are silent (text only), as in Ghost Recon.
 
 ## Enemies
 
@@ -219,13 +219,13 @@ back, carried by the upper spine (`WeaponPlacement` in `ToRtm`).
 
 - **Axes and units.** Ghost Recon is 3ds Max space: right-handed, Z up,
   character meshes face −Y. The engine is left-handed and Y up. Engine
-  (x, y, z) = Ghost Recon (x, z, y): Y and Z swapped, which reverses the
-  triangle winding of objects (QOB); characters (CHR) are wound the other way
-  round and keep theirs. Soldier models then face −Z in their files like the
+  (x, y, z) = Ghost Recon (x, z, y): Y and Z swapped. Ghost Recon's triangle
+  winding is kept: after the swap it is the right way round for the engine.
+  Soldier models then face −Z in their files like the
   stock ones: soldier classes are `reversed`, and the engine turns the model
   and its animations round to face +Z. (Before, characters were converted
-  facing +Z and inside out: in game they faced backwards and looked hollow,
-  and walked backwards.) Characters are scaled from centimetres to metres.
+  facing +Z, and characters and weapons inside out: in game soldiers faced
+  backwards, looked hollow and walked backwards.) Characters are scaled from centimetres to metres.
 - **Animation heading.** Ghost Recon animates characters facing +X, a quarter
   turn from their meshes; the converter turns every animated root to the
   mesh's facing.

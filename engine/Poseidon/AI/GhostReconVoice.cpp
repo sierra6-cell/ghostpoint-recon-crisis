@@ -89,6 +89,11 @@ RString Line(const AIUnit* unit, const char* category)
     return GetSoundName((*lines)[pick < lines->GetSize() ? pick : lines->GetSize() - 1].GetValue());
 }
 
+bool IsSilent(const AIUnit* sender)
+{
+    return sender && sender->IsAnyPlayer() && VoicesOf(sender);
+}
+
 RString LineFor(const char* sentence, const AIUnit* sender)
 {
     if (!sentence || !sender || sender->IsAnyPlayer() || !VoicesOf(sender))
