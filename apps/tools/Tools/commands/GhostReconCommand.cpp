@@ -1342,7 +1342,8 @@ void AddHandGunMoves(std::vector<std::string>& lines)
 // `blendExtra` goes at the end of BlendAnims, `classExtra` at the end of the class.
 std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::map<std::string, StatePlan>& plans,
                             const std::map<std::string, float>& durations, const std::string& animPrefix,
-                            const std::string& blendExtra, const std::string& classExtra)
+                            const std::string& blendExtra, const std::string& classExtra,
+                            const std::string& className = "CfgMovesGR")
 {
     size_t begin = lines.size();
     for (size_t i = 0; i < lines.size(); i++)
@@ -1375,7 +1376,7 @@ std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::ma
         std::string t = Trim(line);
         if (i == begin)
         {
-            out << "class CfgMovesGR: CfgMovesMC\n";
+            out << "class " << className << ": CfgMovesMC\n";
             continue;
         }
         if (t == "{")
@@ -3143,6 +3144,31 @@ void SetupMod(CLI::App& gr)
                 }
                 std::cout << "Moves: " << plans.size() << " states, " << durations.size() << " animations" << std::endl;
 
+                // The West's moves (CfgMovesGRW): the same, but with the pistol out the
+                // rifle hangs across the chest, as Ghost Recon's US soldiers carry it,
+                // instead of on the back.
+                std::map<std::string, StatePlan> westPlans = plans;
+                for (auto& [state, plan] : westPlans)
+                {
+                    if (Contains(state, "HandGun") && !plan.weapons.rifleInHands)
+                    {
+                        plan.weapons.rifleOnChest = true;
+                        plan.rtm = plan.rtm.substr(0, plan.rtm.size() - 4) + "_ch.rtm";
+                        if (durations.count(plan.rtm))
+                        {
+                            continue;
+                        }
+                        const GR::Animation& legs = load(plan.legs);
+                        const GR::Animation* hands = plan.hands.empty() ? nullptr : &load(plan.hands);
+                        auto rtm = GR::ToRtm(skeleton, legs, GR::CharacterScale, plan.travel, hands, plan.weapons);
+                        auto data = GR::WriteRtm(rtm);
+                        std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
+                            .write(reinterpret_cast<const char*>(data.data()),
+                                   static_cast<std::streamsize>(data.size()));
+                        durations[plan.rtm] = legs.Seconds() / plan.rate;
+                    }
+                }
+
                 // Upper-body gestures: played over whatever the legs are doing, so a
                 // soldier can reload or throw while walking or running.
                 struct Gesture
@@ -3230,6 +3256,8 @@ void SetupMod(CLI::App& gr)
                     // their bases, as stock addons do.
                     cfg << "class CfgManActions\n{\n};\nclass CfgMovesMC\n{\n};\n";
                     cfg << MakeMovesConfig(lines, plans, durations, "\\gr\\a\\", upperBody, gestures.str());
+                    cfg << MakeMovesConfig(lines, westPlans, durations, "\\gr\\a\\", upperBody, gestures.str(),
+                                           "CfgMovesGRW");
                     cfg << "class CfgVehicles\n{\n\tclass All\n\t{\n\t};\n\tclass AllVehicles: All\n\t{\n\t};\n"
                            "\tclass Land: AllVehicles\n\t{\n\t};\n\tclass Man: Land\n\t{\n\t};\n"
                            "\tclass Soldier: Man\n\t{\n\t};\n\tclass SoldierWB: Soldier\n\t{\n\t};\n";
@@ -3238,7 +3266,7 @@ void SetupMod(CLI::App& gr)
                         cfg << "\tclass " << kit.className << ": SoldierWB\n\t{\n"
                             << "\t\tdisplayName=\"" << kit.displayName << "\";\n"
                             << "\t\tmodel=\"\\gr\\" << kit.model << "\";\n"
-                            << "\t\tmoves=\"CfgMovesGR\";\n"
+                            << "\t\tmoves=\"CfgMovesGRW\";\n"
                             << GRCameraOffset << USVoices << "\t\tweapons[]={\"" << kit.weapon << "\"";
                         if (kit.launcher)
                         {
@@ -3270,12 +3298,12 @@ void SetupMod(CLI::App& gr)
                              "\tclass Soldier: Man\n\t{\n\t};\n";
                     // Soviet infantry -> Ghost Recon Russians (stock classes, so every
                     // mission and the campaign get them).
-                    auto replace = [&stock](const EastSoldier& soldier, const char* voices)
+                    auto replace = [&stock](const EastSoldier& soldier, const char* voices, const char* moves)
                     {
                         stock << "\tclass " << soldier.className << ": " << soldier.base << "\n\t{\n";
                         if (soldier.model)
                         {
-                            stock << "\t\tmodel=\"\\gr\\" << soldier.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n"
+                            stock << "\t\tmodel=\"\\gr\\" << soldier.model << "\";\n\t\tmoves=\"" << moves << "\";\n"
                                   << GRCameraOffset << voices;
                         }
                         else
@@ -3294,12 +3322,12 @@ void SetupMod(CLI::App& gr)
                     };
                     for (const auto& east : EastSoldiers)
                     {
-                        replace(east, RussianVoices);
+                        replace(east, RussianVoices, "CfgMovesGR");
                     }
                     // US infantry -> Ghost Recon US soldiers.
                     for (const auto& west : WestSoldiers)
                     {
-                        replace(west, USVoices);
+                        replace(west, USVoices, "CfgMovesGRW");
                     }
                     // Resistance -> Ghost Recon's Georgian rebels in Alpenflage (stock
                     // weapons and kits; crew and pilots keep their stock models).

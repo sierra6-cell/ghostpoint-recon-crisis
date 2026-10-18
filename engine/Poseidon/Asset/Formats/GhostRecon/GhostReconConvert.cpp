@@ -392,17 +392,19 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
             spine = static_cast<int>(b);
         }
     }
-    auto slung = [&](float side, float behind, float gripBack) -> Affine
+    // `up` +1: the muzzle up (on the back, the gun's top facing out behind him);
+    // -1: the muzzle down (across the chest, the top facing out in front).
+    auto slung = [&](float side, float behind, float gripBack, float up = 1) -> Affine
     {
         if (spine < 0 || rightHand < 0)
         {
             return {};
         }
         const float unit = 0.01f / scale; // centimetres in the skeleton's units
-        Vec3 barrel{side, 0, 1};
+        Vec3 barrel{side, 0, up};
         float len = std::sqrt(barrel.x * barrel.x + barrel.z * barrel.z);
         barrel = {barrel.x / len, 0, barrel.z / len};
-        const Vec3 top{0, 1, 0};
+        const Vec3 top{0, up, 0};
         const Vec3 aside{barrel.y * top.z - barrel.z * top.y, barrel.z * top.x - barrel.x * top.z,
                          barrel.x * top.y - barrel.y * top.x};
         const Affine& s = bind[spine];
@@ -420,7 +422,9 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
         frame.m[11] = s.m[11] - barrel.z * gripBack * unit;
         return Multiply(frame, bindInverse[rightHand]);
     };
-    const Affine rifleSlung = slung(0.45f, 14, 20);
+    // across the chest instead (WeaponPlacement::rifleOnChest): hanging on its
+    // sling in front, the muzzle down to his right, the grip at the stomach
+    const Affine rifleSlung = weapons.rifleOnChest ? slung(-0.6f, -17, -12, -1) : slung(0.45f, 14, 20);
     const Affine launcherSlung = slung(-0.45f, 16, 5);
 
     const uint32_t first = main.first;

@@ -143,6 +143,7 @@ struct WeaponPlacement
 {
     bool rifleInHands = true;
     bool launcherInHands = false;
+    bool rifleOnChest = false; // a rifle not in the hands hangs across the chest, not on the back
 };
 
 // How far a converted soldier is raised (engine metres) so his boot soles are

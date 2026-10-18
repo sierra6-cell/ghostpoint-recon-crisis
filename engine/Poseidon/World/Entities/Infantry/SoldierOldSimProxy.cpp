@@ -1673,7 +1673,8 @@ void ManType::InitShape()
     // The Ghost Recon mod gives stock soldier classes Ghost Recon's moves; classes
     // derived from them elsewhere (addons, mods) that keep a stock model inherit
     // those moves but have the stock skeleton, so they get the stock moves back.
-    if (!stricmp(moveName, "CfgMovesGR") && strnicmp(_shape->GetName(), "gr\\", 3) != 0 && Pars.FindEntry("CfgMovesMC"))
+    if (strnicmp(moveName, "CfgMovesGR", 10) == 0 && strnicmp(_shape->GetName(), "gr\\", 3) != 0 &&
+        Pars.FindEntry("CfgMovesMC"))
     {
         moveName = "CfgMovesMC";
     }
