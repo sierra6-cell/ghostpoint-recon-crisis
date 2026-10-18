@@ -645,13 +645,186 @@ void UpdateTeamUnits(AIGroup* group)
     }
 }
 
+namespace
+{
+constexpr float RouteArrive = 8;     // the team leader this close to a waypoint is there
+constexpr float RouteFacingTime = 5; // seconds the facing is kept up after arriving
+constexpr size_t MaxRoutePoints = 16;
+
+struct TeamRouteState
+{
+    std::vector<RoutePoint> points; // still to go, the next first
+    bool sent = false;              // the move to points[0] is ordered
+    Vector3 holdFacing = VZero;     // facing held after the last waypoint
+    Foundation::Time facingUntil;
+    Foundation::Time nextFacing;
+};
+TeamRouteState GRoutes[2];
+
+TeamRouteState& RouteOf(Team team)
+{
+    return GRoutes[team == Bravo ? 1 : 0];
+}
+
+void FaceTeam(AIGroup* group, Team team, Vector3Par dir)
+{
+    PackedBoolArray list = TeamList(group, team);
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (list.Get(i))
+        {
+            group->UnitWithID(i + 1)->SetWatchDirection(dir);
+        }
+    }
+}
+
+void UpdateRoutes(AIGroup* group)
+{
+    for (Team team : {Alpha, Bravo})
+    {
+        TeamRouteState& route = RouteOf(team);
+        AIUnit* leader = TeamLeader(group, team);
+        // the facing ordered at the last waypoint, kept up while the hold sets in
+        if (route.holdFacing.SquareSize() > 0 && leader)
+        {
+            if (Glob.time > route.facingUntil)
+            {
+                route.holdFacing = VZero;
+            }
+            else if (Glob.time > route.nextFacing)
+            {
+                FaceTeam(group, team, route.holdFacing);
+                route.nextFacing = Glob.time + 1;
+            }
+        }
+        if (route.points.empty())
+        {
+            continue;
+        }
+        if (!leader)
+        {
+            route.points.clear();
+            continue;
+        }
+        if (!route.sent)
+        {
+            OrderAdvance(group, team, route.points[0].position);
+            route.sent = true;
+            LOG_INFO(AI, "Route: {} to [{:.0f}, {:.0f}], {} waypoints to go", TeamName(team), route.points[0].position.X(),
+                     route.points[0].position.Z(), route.points.size());
+            continue;
+        }
+        Vector3 d = leader->Position() - route.points[0].position;
+        if (d.X() * d.X() + d.Z() * d.Z() > RouteArrive * RouteArrive)
+        {
+            continue;
+        }
+        const RoutePoint reached = route.points[0];
+        route.points.erase(route.points.begin());
+        if (!route.points.empty())
+        {
+            if (reached.facing.SquareSize() > 0)
+            {
+                FaceTeam(group, team, reached.facing);
+            }
+            route.sent = false; // the next leg is ordered on the next update
+            continue;
+        }
+        // the last waypoint: hold there as a team, facing as ordered
+        OrderHold(group, team);
+        if (reached.facing.SquareSize() > 0)
+        {
+            route.holdFacing = reached.facing;
+            route.facingUntil = Glob.time + RouteFacingTime;
+            route.nextFacing = Glob.time;
+        }
+        LOG_INFO(AI, "Route: {} in position", TeamName(team));
+        Hint(RString(TeamName(team)) + ": in position");
+    }
+}
+
+// Ends bounding and the routes of `team` (TeamMain: both teams).
+void CancelPlans(AIGroup* group, Team team)
+{
+    EndBound(group, nullptr);
+    for (Team t : {Alpha, Bravo})
+    {
+        if (team == TeamMain || team == t)
+        {
+            RouteOf(t) = TeamRouteState();
+        }
+    }
+}
+} // namespace
+
+Team SelectedTeam()
+{
+    return GOrderTeam;
+}
+
+int AddRoutePoint(AIGroup* group, Team team, Vector3Par position, bool append)
+{
+    if (!group || (team != Alpha && team != Bravo) || Empty(TeamList(group, team)))
+    {
+        return -1;
+    }
+    EndBound(group, nullptr);
+    TeamRouteState& route = RouteOf(team);
+    if (!append)
+    {
+        route = TeamRouteState();
+    }
+    if (route.points.size() >= MaxRoutePoints)
+    {
+        return -1;
+    }
+    RoutePoint point;
+    point.position = position;
+    point.position[1] = GLandscape->SurfaceYAboveWater(position.X(), position.Z());
+    point.facing = VZero;
+    route.points.push_back(point);
+    return int(route.points.size()) - 1;
+}
+
+void SetRouteFacing(Team team, int index, Vector3Par towards)
+{
+    TeamRouteState& route = RouteOf(team);
+    if (index < 0 || index >= int(route.points.size()))
+    {
+        return;
+    }
+    Vector3 dir(towards.X(), 0, towards.Z());
+    if (dir.SquareSize() < 1e-4f)
+    {
+        route.points[index].facing = VZero;
+        return;
+    }
+    dir.Normalize();
+    route.points[index].facing = dir;
+}
+
+const std::vector<RoutePoint>& Route(Team team)
+{
+    return RouteOf(team).points;
+}
+
+void ClearRoute(Team team)
+{
+    RouteOf(team) = TeamRouteState();
+}
+
+AIUnit* TeamLeaderOf(AIGroup* group, Team team)
+{
+    return group ? TeamLeader(group, team) : nullptr;
+}
+
 bool OrderBound(AIGroup* group, Team first, Vector3Par destination)
 {
     if (!group || Empty(TeamList(group, Alpha)) || Empty(TeamList(group, Bravo)))
     {
         return false;
     }
-    EndBound(group, nullptr);
+    CancelPlans(group, TeamMain);
     GBound = BoundState();
     GBound.active = true;
     GBound.group = group;
@@ -678,6 +851,14 @@ void StopBounding()
     EndBound(PlayerGroup(), nullptr);
 }
 
+void StopPlans(Team team)
+{
+    if (AIGroup* group = PlayerGroup())
+    {
+        CancelPlans(group, team);
+    }
+}
+
 void Update()
 {
     AIGroup* group = PlayerGroup();
@@ -686,10 +867,12 @@ void Update()
         GTeamsChecked = nullptr;
         GOrderTeam = TeamMain;
         GBound.active = false;
+        GRoutes[0] = GRoutes[1] = TeamRouteState();
         return;
     }
     UpdateBound(group);
     UpdateTeamUnits(group);
+    UpdateRoutes(group);
     if (group != GTeamsChecked)
     {
         AssignFireTeams(group);
@@ -735,12 +918,12 @@ void Update()
     const char* who = OrderTeamName(GOrderTeam);
     if (input.GetActionToDo(UATeamHold))
     {
-        EndBound(group, nullptr);
+        CancelPlans(group, GOrderTeam);
         Hint(OrderHold(group, GOrderTeam) ? RString(who) + ": hold position" : RString(who) + ": nobody to order");
     }
     if (input.GetActionToDo(UATeamAdvance))
     {
-        EndBound(group, nullptr);
+        CancelPlans(group, GOrderTeam);
         Vector3 to = LookPoint();
         char text[96];
         Person* player = GWorld->PlayerOn();
@@ -750,7 +933,7 @@ void Update()
     }
     if (input.GetActionToDo(UATeamRegroup))
     {
-        EndBound(group, nullptr);
+        CancelPlans(group, GOrderTeam);
         Hint(OrderRegroup(group, GOrderTeam) ? RString(who) + ": regroup on me" : RString(who) + ": nobody to order");
     }
     if (input.GetActionToDo(UATeamBound))

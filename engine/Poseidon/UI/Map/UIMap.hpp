@@ -111,6 +111,14 @@ protected:
 
 	Ref<Texture> _iconPosition;
 
+	// Ghost Recon fire team routes: a click places a waypoint for the selected
+	// team, dragging from it sets the team's facing there
+	bool _teamDrag = false;
+	bool _teamClickUsed = false;
+	int _teamDragTeam = 0;
+	int _teamDragIndex = -1;
+	Vector3 _teamDragStart;
+
 public:
 
 	CStaticMapMain(ControlsContainer *parent, int idc, const ParamEntry &cls);
@@ -157,6 +165,8 @@ protected:
 	void DrawMarkers();
 	void DrawSensors();
 	void DrawWaypoints(AICenter *center, AIGroup *myGroup);
+	void DrawTeamRoutes(AIGroup *myGroup);
+	bool TeamMapClick(float x, float y);
 	DrawCoord GetWaypointPosition(const ArcadeWaypointInfo &wInfo);
 
 	void DrawLabel(struct SignInfo &info, PackedColor color) override;

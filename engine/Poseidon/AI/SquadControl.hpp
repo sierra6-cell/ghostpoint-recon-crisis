@@ -11,6 +11,8 @@
 
 #include <Poseidon/AI/AIGroup.hpp>
 
+#include <vector>
+
 namespace Poseidon
 {
 class AIUnit;
@@ -60,7 +62,27 @@ bool OrderRules(AIGroup* group, Team team, Rules rules);
 // Any other team order (or a new bound) ends it.
 bool OrderBound(AIGroup* group, Team first, Vector3Par destination);
 bool IsBounding();
-void StopBounding(); // the teams stay where they are
+void StopBounding();       // the teams stay where they are
+void StopPlans(Team team); // bounding and the team's route (TeamMain: both teams)
+
+// Map orders: each fire team follows a route of waypoints, as one unit,
+// and holds at the last one, facing the way it was ordered (if it was).
+struct RoutePoint
+{
+    Vector3 position;
+    Vector3 facing; // horizontal unit direction, or zero for none
+};
+// The team the order keys (and map clicks) command: Alpha, Bravo, or
+// TeamMain for the whole squad.
+Team SelectedTeam();
+// Adds a waypoint to the end of the team's route (append) or starts a new
+// route with it. Returns its index, or -1 when the team has nobody left.
+int AddRoutePoint(AIGroup* group, Team team, Vector3Par position, bool append);
+void SetRouteFacing(Team team, int index, Vector3Par towards);
+const std::vector<RoutePoint>& Route(Team team); // still to go, the next first
+void ClearRoute(Team team);
+// The team's leader: its living soldier in the lowest slot, not the player.
+AIUnit* TeamLeaderOf(AIGroup* group, Team team);
 
 // Per frame, from World::Simulate: the squad keys (next/previous soldier,
 // select Alpha/Bravo, team orders) and fire team assignment for the

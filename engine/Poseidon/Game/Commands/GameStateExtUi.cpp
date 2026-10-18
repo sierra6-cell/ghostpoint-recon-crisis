@@ -2878,7 +2878,9 @@ GameValue ObjSelectPlayer(const GameState* state, GameValuePar oper1)
 // teamOrder [team, order, position]: a Ghost Recon team order to the player's
 // squad, as the order keys give it. team: "Alpha", "Bravo" or "Squad"; order:
 // "hold", "advance" (needs the position), "regroup", "bound" (needs the
-// position; team = the team that moves first), or rules of engagement
+// position; team = the team that moves first), "waypoint" (Alpha or Bravo:
+// adds the position to the team's map route; [team, "waypoint", position,
+// lookAt] also sets the facing there), or rules of engagement
 // "recon", "assault", "suppress". True when someone was ordered.
 GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
 {
@@ -2901,7 +2903,23 @@ GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
                                                   : TeamMain;
     if (stricmp(order, "hold") == 0 || stricmp(order, "advance") == 0 || stricmp(order, "regroup") == 0)
     {
-        Squad::StopBounding();
+        Squad::StopPlans(team);
+    }
+    if (stricmp(order, "waypoint") == 0)
+    {
+        // added to the end of the team's route; a fourth element faces the
+        // team towards that position when it gets there
+        Vector3 pos, look;
+        if (array.Size() < 3 || !GetPos(state, pos, array[2]))
+        {
+            return false;
+        }
+        int index = Squad::AddRoutePoint(group, team, pos, true);
+        if (index >= 0 && array.Size() >= 4 && GetPos(state, look, array[3]))
+        {
+            Squad::SetRouteFacing(team, index, look - pos);
+        }
+        return index >= 0;
     }
     if (stricmp(order, "bound") == 0)
     {

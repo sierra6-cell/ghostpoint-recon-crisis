@@ -63,11 +63,34 @@ come from the Ghost Recon mod's string table).
   selected there. Unit position has a crouched setting (`setUnitPos
   "Middle"`) besides up and down.
 
+## Map orders
+
+With a fire team selected (`;` or `'`), clicks on the map (M) plan that
+team's route instead of a single move order:
+
+| Mouse | Action |
+| --- | --- |
+| Click | A new route: the team moves to that point |
+| Shift+click | Add the next waypoint to the end of the route |
+| Drag from a new waypoint | Face the team that way when it gets there |
+| Alt+click | Face the team at the end of its route towards the click |
+
+The route is drawn in the team's colour (Alpha red, Bravo green): a line from
+the team leader through the waypoints still to go, labelled A1, A2... or B1,
+B2..., with an arrow where a facing is set. The team walks the route as one
+unit; at a waypoint with a facing it looks that way as it passes, and at the
+last one it holds, facing as ordered (hint "Alpha: in position"). Each leg is a
+radio move order. The order keys (hold, advance, regroup, bound) replace the
+route; with the whole squad selected a click is the usual move order.
+
+## Scripts
+
 Scripts can switch too: `selectPlayer unit` takes over `unit`, a living
 soldier of the player's group; `teamOrder [team, order, position]` gives a
 team order (team `"Alpha"`, `"Bravo"` or `"Squad"`; order `"hold"`,
 `"advance"` with a position, `"bound"` with a position (the team named moves
-first), `"regroup"`, `"recon"`, `"assault"` or `"suppress"`), returning true
+first), `"waypoint"` with a position and optionally a position to face there
+(adds to the team's route), `"regroup"`, `"recon"`, `"assault"` or `"suppress"`), returning true
 when someone was ordered.
 
 ## Code
@@ -86,5 +109,5 @@ when someone was ordered.
 ## Next
 
 - Ghost Recon's radio voices for the orders.
-- Map-screen commands: waypoints per team, facing, speed, stance and ROE (see
-  the roadmap, Phase 2).
+- Map orders: speed, stance and rules of engagement per waypoint, with map
+  icons (see the roadmap, Phase 2).

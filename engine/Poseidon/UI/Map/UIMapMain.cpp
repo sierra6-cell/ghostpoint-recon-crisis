@@ -19,6 +19,7 @@
 #include <Poseidon/Dev/Diag/DiagModes.hpp>
 #include <Poseidon/Dev/Debug/DebugCheats.hpp>
 #include <Poseidon/AI/AIRadio.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
 #include <float.h>
 #include <limits.h>
@@ -457,6 +458,130 @@ void CStaticMapMain::DrawWaypoints(AICenter* center, AIGroup* myGroup)
             DrawSign(_iconCamera, _colorCamera, pt, 12, 12, 0);
         }
     }
+}
+
+// Ghost Recon fire team routes: a line from the team leader through the
+// waypoints still to go, in the team's colour, each labelled (A1, A2, B1...)
+// with an arrow where a facing was set.
+void CStaticMapMain::DrawTeamRoutes(AIGroup* myGroup)
+{
+    for (Team team : {Squad::Alpha, Squad::Bravo})
+    {
+        const std::vector<Squad::RoutePoint>& route = Squad::Route(team);
+        if (route.empty())
+        {
+            continue;
+        }
+        const PackedColor color =
+            team == Squad::Alpha ? PackedColor(Color(0.85, 0.12, 0.08, 1)) : PackedColor(Color(0.08, 0.6, 0.12, 1));
+        DrawCoord prev;
+        bool hasPrev = false;
+        if (AIUnit* leader = Squad::TeamLeaderOf(myGroup, team))
+        {
+            prev = WorldToScreen(leader->Position());
+            hasPrev = true;
+        }
+        for (size_t i = 0; i < route.size(); i++)
+        {
+            DrawCoord pt = WorldToScreen(route[i].position);
+            if (hasPrev)
+            {
+                GLOB_ENGINE->DrawLine(
+                    Line2DPixel(prev.x * _wScreen, prev.y * _hScreen, pt.x * _wScreen, pt.y * _hScreen), color, color,
+                    _clipRect);
+            }
+            {
+                // a diamond in the team's colour
+                const float cx = pt.x * _wScreen, cy = pt.y * _hScreen, r = 7;
+                const float px[4] = {cx, cx + r, cx, cx - r}, py[4] = {cy - r, cy, cy + r, cy};
+                for (int k = 0; k < 4; k++)
+                {
+                    GLOB_ENGINE->DrawLine(Line2DPixel(px[k], py[k], px[(k + 1) % 4], py[(k + 1) % 4]), color, color,
+                                          _clipRect);
+                }
+            }
+
+            if (route[i].facing.SquareSize() > 0)
+            {
+                // a fixed-length arrow on screen, whatever the zoom
+                DrawCoord tip = WorldToScreen(route[i].position + route[i].facing * 10.0f);
+                float ax = (tip.x - pt.x) * _wScreen, ay = (tip.y - pt.y) * _hScreen;
+                const float len = sqrtf(ax * ax + ay * ay);
+                if (len > 1e-3f)
+                {
+                    const float arrow = 40, head = 11;
+                    ax /= len;
+                    ay /= len;
+                    const float x0 = pt.x * _wScreen, y0 = pt.y * _hScreen;
+                    const float x1 = x0 + ax * arrow, y1 = y0 + ay * arrow;
+                    GLOB_ENGINE->DrawLine(Line2DPixel(x0, y0, x1, y1), color, color, _clipRect);
+                    for (float side : {-1.0f, 1.0f})
+                    {
+                        const float hx = -ax * 0.87f + side * -ay * 0.5f, hy = -ay * 0.87f + side * ax * 0.5f;
+                        GLOB_ENGINE->DrawLine(Line2DPixel(x1, y1, x1 + hx * head, y1 + hy * head), color, color,
+                                              _clipRect);
+                    }
+                }
+            }
+
+            char label[8];
+            snprintf(label, sizeof(label), "%c%d", team == Squad::Alpha ? 'A' : 'B', int(i) + 1);
+            const float h = _size;
+            const float tx = pt.x + 0.012f, ty = pt.y - 0.5f * h;
+            if (tx < _x + _w && ty < _y + _h && tx + GEngine->GetTextWidth(h, _font, label) > _x && ty + h > _y)
+            {
+                GEngine->DrawText(Point2DFloat(tx, ty), h, Rect2DFloat(_x, _y, _w, _h), _font, color, label);
+            }
+            prev = pt;
+            hasPrev = true;
+        }
+    }
+}
+
+// With a fire team selected (; or '), a click on the map gives that team a
+// waypoint: a new route, or with Shift the next waypoint of its route. Alt
+// faces the team at the end of its route towards the click. Returns true
+// when the click was used.
+bool CStaticMapMain::TeamMapClick(float x, float y)
+{
+    const Team team = Squad::SelectedTeam();
+    if (team != Squad::Alpha && team != Squad::Bravo)
+    {
+        return false;
+    }
+    if (DebugCheats::Cmd_MapTeleport::IsActive())
+    {
+        return false;
+    }
+    AIUnit* me = GetMyUnit();
+    AIGroup* myGroup = me ? me->GetGroup() : nullptr;
+    if (!myGroup || myGroup->Leader() != me)
+    {
+        return false;
+    }
+    Vector3 pos = ScreenToWorld(DrawCoord(x, y));
+    auto& input = InputSubsystem::Instance();
+    if (input.IsKeyDown(SDL_SCANCODE_LALT) || input.IsKeyDown(SDL_SCANCODE_RALT))
+    {
+        const std::vector<Squad::RoutePoint>& route = Squad::Route(team);
+        if (route.empty())
+        {
+            return false; // the usual watch order
+        }
+        Squad::SetRouteFacing(team, int(route.size()) - 1, pos - route.back().position);
+        return true;
+    }
+    const bool append = input.IsKeyDown(SDL_SCANCODE_LSHIFT) || input.IsKeyDown(SDL_SCANCODE_RSHIFT);
+    const int index = Squad::AddRoutePoint(myGroup, team, pos, append);
+    if (index < 0)
+    {
+        return false;
+    }
+    _teamDrag = true;
+    _teamDragTeam = team;
+    _teamDragIndex = index;
+    _teamDragStart = Squad::Route(team)[index].position;
+    return true;
 }
 
 void CStaticMapMain::DrawLabel(struct SignInfo& info, PackedColor color)
@@ -1301,6 +1426,7 @@ void CStaticMapMain::DrawExt(float alpha)
     if (myGroup)
     {
         DrawWaypoints(myCenter, myGroup);
+        DrawTeamRoutes(myGroup);
     }
 
     // Dev-panel show-all-units cheat — independent of the legacy
@@ -2062,6 +2188,7 @@ void CStaticMapMain::ProcessCheats()
 
 void CStaticMapMain::OnLButtonDown(float x, float y)
 {
+    _teamClickUsed = false;
     _infoClick = FindSign(x, y);
     switch (_infoClick._type)
     {
@@ -2100,12 +2227,20 @@ void CStaticMapMain::OnLButtonDown(float x, float y)
     }
 
     //	IssueMove(x, y);
+
+    // a fire team selected: the click is a waypoint of its route (no IssueMove)
+    _teamClickUsed = TeamMapClick(x, y);
 }
 
 extern RString GMapOnSingleClick;
 
 void CStaticMapMain::OnLButtonClick(float x, float y)
 {
+    if (_teamClickUsed)
+    {
+        _teamClickUsed = false;
+        return;
+    }
     if (!_dragging)
     {
         // Click-to-teleport cheat — if active, snap the player's
@@ -2194,6 +2329,7 @@ void CStaticMapMain::OnLButtonDblClick(float x, float y)
 
 void CStaticMapMain::OnLButtonUp(float x, float y)
 {
+    _teamDrag = false;
     if (_dragging)
     {
         _dragging = false;
@@ -2232,6 +2368,15 @@ void CStaticMapMain::OnLButtonUp(float x, float y)
 
 void CStaticMapMain::OnMouseHold(float x, float y, bool active)
 {
+    if (_teamDrag)
+    {
+        // dragging away from the new waypoint: the team faces that way there
+        DrawCoord start = WorldToScreen(_teamDragStart);
+        if (fabs(x - start.x) + fabs(y - start.y) > 0.01f)
+        {
+            Squad::SetRouteFacing(Team(_teamDragTeam), _teamDragIndex, ScreenToWorld(DrawCoord(x, y)) - _teamDragStart);
+        }
+    }
     if (_dragging)
     {
         PoseidonAssert(_infoClick._type == signArcadeWaypoint);
