@@ -26,6 +26,8 @@ constexpr float SmgMaxInitSpeed = 500;
 // full acceleration to follow.
 constexpr float SettleRange = 0.01f;
 constexpr float MaxFollowStep = 1.0f / 60;
+// Braking authority over the acceleration (see StepFollow).
+constexpr float BrakeFactor = 3;
 
 // Recoil left when a bipod rests on the ground or on cover.
 constexpr float BipodRecoil = 1.0f / 6;
@@ -506,9 +508,21 @@ void StepFollow(float& pos, float& speed, float target, float targetSpeed, const
         // it past and make it wobble before settling.
         float lead = targetSpeed * std::min(1.0f, absError / SettleRange);
         float wanted = lead + std::copysign(closing, error);
-        float change = std::clamp(wanted - speed, -limits.accel * dt, limits.accel * dt);
-        speed = std::clamp(speed + change, -limits.maxSpeed, limits.maxSpeed);
-        pos += speed * dt;
+        // Arms stop a gun harder than they swing it: braking gets BrakeFactor
+        // times the acceleration.
+        float change = wanted - speed;
+        bool braking = change * speed < 0;
+        float maxChange = limits.accel * dt * (braking ? BrakeFactor : 1);
+        speed = std::clamp(speed + std::clamp(change, -maxChange, maxChange), -limits.maxSpeed, limits.maxSpeed);
+        float next = pos + speed * dt;
+        // Never past the aim: a gun that would cross it stops on it, keeping
+        // only as much speed as the aim itself has in that direction.
+        if (error * (aim - next) <= 0 && next != pos)
+        {
+            next = aim;
+            speed = speed * targetSpeed > 0 ? std::copysign(std::min(std::fabs(speed), std::fabs(targetSpeed)), speed) : 0;
+        }
+        pos = next;
     }
     // Settled: stop creeping.
     if (std::fabs(target - pos) < 1e-4f && std::fabs(speed - targetSpeed) < limits.accel * deltaT)

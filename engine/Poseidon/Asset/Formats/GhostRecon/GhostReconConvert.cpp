@@ -397,8 +397,8 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     // Slung weapons, in the bind pose (Ghost Recon space: the character faces
     // -Y, so +Y is behind him and -X his right): diagonally across the back,
     // the rifle's muzzle over the left shoulder and the launcher's over the
-    // right, the gun's top facing out. A weapon's frame is the right hand's
-    // (grip at the origin, barrel along +Y, top along +Z), so each is given as
+    // right; the launcher's top facing out, the rifle on its side (its magazine
+    // along the back). A weapon's frame is the right hand's (grip at the origin, barrel along +Y, top along +Z), so each is given as
     // the transform from the hand's bind frame to the slung frame.
     int spine = -1;
     for (size_t b = 0; b < nBones; b++)
@@ -410,7 +410,9 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     }
     // `up` +1: the muzzle up (on the back, the gun's top facing out behind him);
     // -1: the muzzle down (across the chest, the top facing out in front).
-    auto slung = [&](float side, float behind, float gripBack, float up = 1) -> Affine
+    // `rolled`: turned a quarter clockwise about the barrel (seen from the butt),
+    // the top to the gun's right, so a magazine lies along the back, not in it.
+    auto slung = [&](float side, float behind, float gripBack, float up = 1, bool rolled = false) -> Affine
     {
         if (spine < 0 || rightHand < 0)
         {
@@ -420,9 +422,14 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
         Vec3 barrel{side, 0, up};
         float len = std::sqrt(barrel.x * barrel.x + barrel.z * barrel.z);
         barrel = {barrel.x / len, 0, barrel.z / len};
-        const Vec3 top{0, up, 0};
-        const Vec3 aside{barrel.y * top.z - barrel.z * top.y, barrel.z * top.x - barrel.x * top.z,
-                         barrel.x * top.y - barrel.y * top.x};
+        auto cross = [](const Vec3& a, const Vec3& b)
+        { return Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+        Vec3 top{0, up, 0};
+        if (rolled)
+        {
+            top = cross(barrel, top);
+        }
+        const Vec3 aside = cross(barrel, top);
         const Affine& s = bind[spine];
         Affine frame;
         for (int r = 0; r < 3; r++)
@@ -440,7 +447,7 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     };
     // across the chest instead (WeaponPlacement::rifleOnChest): hanging on its
     // sling in front, the muzzle down to his right, the grip at the stomach
-    const Affine rifleSlung = weapons.rifleOnChest ? slung(-0.6f, -17, -12, -1) : slung(0.45f, 14, 20);
+    const Affine rifleSlung = weapons.rifleOnChest ? slung(-0.6f, -17, -12, -1) : slung(0.45f, 14, 20, 1, true);
     const Affine launcherSlung = slung(-0.45f, 16, 5);
 
     const uint32_t first = main.first;

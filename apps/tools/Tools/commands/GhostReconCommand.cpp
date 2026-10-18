@@ -1047,14 +1047,22 @@ const SpecialState SpecialStates[] = {
     {"BinocCrouchToCrouch", "138_tue_binoc_hls", false, false, false, 1},
     {"LyingToBinocLying", "561_tpe_binoc_drw", false, false, false, 1},
     {"BinocLyingToLying", "564_tpe_binoc_hls", false, false, false, 1},
-    // rifle <-> pistol (the draw states AddHandGunMoves makes): the pistol drawn
-    // from the thigh with the rifle slung, or the rifle brought round again
-    {"CombatToHandGunStand", "156_tue_pst_drw_thi", false, false, false, 1},
-    {"CrouchToHandGunCrouch", "2903_tce_pst_draw", false, false, false, 1},
-    {"LyingToHandGunLying", "554_tpe_pst_drw", false, false, false, 1},
-    {"HandGunStandToCombat", "167_tue_rfl_draw", true, false, false, 1},
-    {"HandGunCrouchToCrouch", "2901_tce_rfl_draw", true, false, false, 1},
-    {"HandGunLyingToLying", "530_tpe_rfl_drw", true, false, false, 1},
+    // rifle <-> pistol (the draw states AddHandGunMoves makes), in two steps:
+    // the weapon in the hands put away (the rifle onto the back, the pistol
+    // into its thigh holster), then the other one drawn. The West skips the
+    // first step (WestQuickSwitch): its rifle drops onto the chest.
+    {"CombatToHandGunStand", "169_tue_rfl_hls", true, false, false, 1},
+    {"CombatToHandGunStandDraw", "156_tue_pst_drw_thi", false, false, false, 1},
+    {"CrouchToHandGunCrouch", "2900_tce_rfl_hls", true, false, false, 1},
+    {"CrouchToHandGunCrouchDraw", "2903_tce_pst_draw", false, false, false, 1},
+    {"LyingToHandGunLying", "536_tpe_rfl_hls", true, false, false, 1},
+    {"LyingToHandGunLyingDraw", "554_tpe_pst_drw", false, false, false, 1},
+    {"HandGunStandToCombat", "160_tue_pst_hls_thi", false, false, false, 1},
+    {"HandGunStandToCombatDraw", "167_tue_rfl_draw", true, false, false, 1},
+    {"HandGunCrouchToCrouch", "2902_tce_pst_hls", false, false, false, 1},
+    {"HandGunCrouchToCrouchDraw", "2901_tce_rfl_draw", true, false, false, 1},
+    {"HandGunLyingToLying", "560_tpe_pst_hls", false, false, false, 1},
+    {"HandGunLyingToLyingDraw", "530_tpe_rfl_drw", true, false, false, 1},
     // combat <-> safe: the rifle goes onto the back and comes off it
     {"CombatToStand", "169_tue_rfl_hls", true, false, false, 1},
     {"StandToCombat", "167_tue_rfl_draw", true, false, false, 1},
@@ -1098,6 +1106,12 @@ const SpecialState SpecialStates[] = {
     {"CrouchSprintRF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
     {"CrouchToCrouchSprintF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
 };
+
+// The West's weapon switches skip putting the weapon away: these states hold
+// the draw's first pose for QuickSwitchSeconds instead.
+const char* const WestQuickSwitch[] = {"CombatToHandGunStand", "CrouchToHandGunCrouch", "LyingToHandGunLying",
+                                       "HandGunStandToCombat", "HandGunCrouchToCrouch", "HandGunLyingToLying"};
+constexpr float QuickSwitchSeconds = 0.05f;
 
 // Picks the Ghost Recon animation for a Cold War Assault move state from its name.
 StatePlan PlanState(const std::string& state)
@@ -1449,25 +1463,36 @@ void AddHandGunMoves(std::vector<std::string>& lines)
             {
                 state(std::string(s.name) + turn, std::string(s.rifleMoves) + turn, actions.c_str());
             }
-            // Switching weapons plays a draw: rifle -> pistol (CombatToHandGunStand)
-            // and back (HandGunStandToCombat), each a one-shot state between the two.
+            // Switching weapons plays two one-shot states between the two stances:
+            // the weapon in the hands put away (CombatToHandGunStand), then the
+            // other drawn (CombatToHandGunStandDraw); and back the same way.
             auto draw = [&](const std::string& from, const std::string& to, const std::string& toActions, bool pistol)
             {
-                extra.push_back("\t\tclass " + from + "To" + to + ": Default");
-                extra.push_back("\t\t{");
-                extra.push_back("\t\t\tactions=\"" + toActions + "\";");
-                extra.push_back("\t\t\tfile=\"\";");
-                extra.push_back("\t\t\tspeed=-1;");
-                extra.push_back("\t\t\tlooped=0;");
-                extra.push_back("\t\t\tsoundEnabled=0;");
-                extra.push_back("\t\t\tenableOptics=0;");
-                if (pistol)
+                const std::string away = from + "To" + to;
+                auto oneShot = [&](const std::string& name, bool handGun, const std::string& next)
                 {
-                    extra.push_back("\t\t\tshowHandGun=1;");
-                }
-                extra.push_back("\t\t\tconnectFrom[]={\"" + from + "\",0.5};");
-                extra.push_back("\t\t\tconnectTo[]={\"" + to + "\",0.5};");
-                extra.push_back("\t\t};");
+                    extra.push_back("\t\tclass " + name + ": Default");
+                    extra.push_back("\t\t{");
+                    extra.push_back("\t\t\tactions=\"" + toActions + "\";");
+                    extra.push_back("\t\t\tfile=\"\";");
+                    extra.push_back("\t\t\tspeed=-1;");
+                    extra.push_back("\t\t\tlooped=0;");
+                    extra.push_back("\t\t\tsoundEnabled=0;");
+                    extra.push_back("\t\t\tenableOptics=0;");
+                    if (handGun)
+                    {
+                        extra.push_back("\t\t\tshowHandGun=1;");
+                    }
+                    if (name == away)
+                    {
+                        extra.push_back("\t\t\tconnectFrom[]={\"" + from + "\",0.5};");
+                    }
+                    extra.push_back("\t\t\tconnectTo[]={\"" + next + "\",0.5};");
+                    extra.push_back("\t\t};");
+                };
+                // the pistol shows while it is out: putting it away, or once drawn
+                oneShot(away, !pistol, away + "Draw");
+                oneShot(away + "Draw", pistol, to);
             };
             draw(s.rifle, s.name, actions, true);
             draw(s.name, s.rifle, s.actions, false);
@@ -1823,8 +1848,8 @@ const EastSoldier EastSoldiers[] = {
      R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_M9","GR_M9","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"OfficerENight", "SoldierEB", "ru_officer_n", R"("GR_AK74GL","Binocular","NVGoggles","Throw","Put")",
      R"("AK74","AK74","AK74","AK74","HandGrenade","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
-    {"SoldierESaboteur", "SoldierEB", "ru_aks", R"("GR_AKS74U","Throw","Put")",
-     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TimeBomb","TimeBomb","TimeBomb")"},
+    {"SoldierESaboteur", "SoldierEB", "ru_aks", R"("GR_AKS74U","GR_M9","Throw","Put")",
+     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_M9","GR_M9","TimeBomb","TimeBomb","TimeBomb")"},
     {"SoldierECrew", "SoldierEB", nullptr, nullptr, nullptr},
     {"SoldierEPilot", "SoldierEB", nullptr, nullptr, nullptr},
     {"GeneralE", "SoldierEB", nullptr, nullptr, nullptr},
@@ -3332,6 +3357,32 @@ void SetupMod(CLI::App& gr)
                         durations[plan.rtm] = legs.Seconds() / plan.rate;
                     }
                 }
+                for (const char* away : WestQuickSwitch)
+                {
+                    auto draw = westPlans.find(std::string(away) + "Draw");
+                    if (draw == westPlans.end() || !westPlans.count(away))
+                    {
+                        continue;
+                    }
+                    StatePlan plan = draw->second;
+                    plan.rtm = plan.rtm.substr(0, plan.rtm.size() - 4) + "_f0.rtm";
+                    if (!durations.count(plan.rtm))
+                    {
+                        const GR::Animation& legs = load(plan.legs);
+                        const GR::Animation* hands = plan.hands.empty() ? nullptr : &load(plan.hands);
+                        auto rtm = GR::ToRtm(skeleton, legs, GR::CharacterScale, plan.travel, hands, plan.weapons,
+                                             plan.hands2.empty() ? nullptr : &load(plan.hands2), plan.handsMix);
+                        rtm.phases.resize(1);
+                        rtm.phases[0].time = 0;
+                        rtm.stepX = rtm.stepZ = 0;
+                        auto data = GR::WriteRtm(rtm);
+                        std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
+                            .write(reinterpret_cast<const char*>(data.data()),
+                                   static_cast<std::streamsize>(data.size()));
+                        durations[plan.rtm] = QuickSwitchSeconds;
+                    }
+                    westPlans[away] = plan;
+                }
 
                 // Upper-body gestures: played over whatever the legs are doing, so a
                 // soldier can reload or throw while walking or running.
@@ -3486,7 +3537,10 @@ void SetupMod(CLI::App& gr)
                     };
                     for (const auto& east : EastSoldiers)
                     {
-                        replace(east, RussianVoices, "CfgMovesGR");
+                        // Spetsnaz (the saboteurs) switch weapons the West's way: the
+                        // rifle dropped across the chest, not put on the back
+                        const bool spetsnaz = std::string(east.className) == "SoldierESaboteur";
+                        replace(east, RussianVoices, spetsnaz ? "CfgMovesGRW" : "CfgMovesGR");
                     }
                     // US infantry -> Ghost Recon US soldiers.
                     for (const auto& west : WestSoldiers)

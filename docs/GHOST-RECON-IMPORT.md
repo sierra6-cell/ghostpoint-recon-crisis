@@ -143,6 +143,14 @@ counterpart, with Ghost Recon pistol animations and `showHandGun=1`), their
 interpolation groups and transitions to and from the rifle stances
 (`AddHandGunMoves`). Every kit carries an M9.
 
+Switching is two one-shot states each way: the weapon in the hands put away
+(`CombatToHandGunStand`: the rifle onto the back, or the pistol into its thigh
+holster), then the other drawn (`CombatToHandGunStandDraw`), standing,
+crouched and prone. The West (`CfgMovesGRW`, also the Spetsnaz saboteurs, who
+get an M9) skips putting the rifle away: its first state holds the draw's
+first pose for 0.05 s (`WestQuickSwitch`) and the rifle drops across the
+chest. A rifle on the back lies on its side, its magazine along the back.
+
 **Sights.** The engine draws a weapon's optics (`modelOptics`) as a flat
 picture over the zoomed view. Ghost Recon has no iron-sight views (it draws a
 2D reticle), and its weapon models are too coarse to show their sights from

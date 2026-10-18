@@ -167,7 +167,7 @@ FollowLimits Follow(HandlingClass handling);
 
 // Advances one gun axis towards `target`, which itself moves at `targetSpeed`.
 // The gun speeds up and brakes within `limits.accel`, so it lags the aim and
-// settles on it without overshooting much.
+// settles on it, braking to a stop on it: it never swings past the aim.
 void StepFollow(float& pos, float& speed, float target, float targetSpeed, const FollowLimits& limits, float deltaT);
 
 // Multiplier on the random part of aiming sway. Resting on a bipod (prone or

@@ -113,7 +113,7 @@ TEST_CASE("Heavier weapons take longer to get moving and to settle on the aim", 
     CHECK(SettleTime(HandlingClass::Launcher, 0.5f) < 2.5f);
 }
 
-TEST_CASE("The gun settles without overshooting much", "[weapons][handling]")
+TEST_CASE("The gun settles without overshooting", "[weapons][handling]")
 {
     for (int i = 1; i < NumClasses; i++)
     {
@@ -124,7 +124,7 @@ TEST_CASE("The gun settles without overshooting much", "[weapons][handling]")
             maxPos = std::max(maxPos, pos);
         }
         CHECK(pos == Catch::Approx(0.3f).margin(1e-3));
-        CHECK(maxPos < 0.3f * 1.05f);
+        CHECK(maxPos <= 0.3f);
     }
 }
 
@@ -293,7 +293,7 @@ TEST_CASE("A quick flick and stop settles without wobbling", "[weapons][handling
     // aim swings 0.3 rad in 0.1 s and stops; the gun must not swing back and forth
     for (int i = 1; i < NumClasses; i++)
     {
-        float pos = 0, speed = 0, aim = 0, aimSpeed = 0;
+        float pos = 0, speed = 0, aim = 0, aimSpeed = 0, maxPos = 0;
         const float dt = 1.0f / 60;
         int reversals = 0;
         float lastSpeed = 0;
@@ -304,6 +304,7 @@ TEST_CASE("A quick flick and stop settles without wobbling", "[weapons][handling
             aimSpeed += ((newAim - aim) / dt - aimSpeed) * std::min(dt * 20, 1.0f);
             aim = newAim;
             StepFollow(pos, speed, aim, aimSpeed, Follow(ByWeight[i]), dt);
+            maxPos = std::max(maxPos, pos);
             if (speed * lastSpeed < 0 && std::fabs(speed) > 0.01f)
             {
                 reversals++;
@@ -311,6 +312,7 @@ TEST_CASE("A quick flick and stop settles without wobbling", "[weapons][handling
             lastSpeed = speed;
         }
         CHECK(reversals == 0);
+        CHECK(maxPos <= 0.3f + 1e-6f); // stops on the aim, not past it
         CHECK(pos == Catch::Approx(0.3f).margin(1e-3));
     }
 }

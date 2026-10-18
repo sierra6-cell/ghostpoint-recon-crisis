@@ -27,7 +27,7 @@ its own, starting from its class's values.
 | Group | Slider | Meaning |
 | --- | --- | --- |
 | Aiming | Floating zone | Degrees the gun moves either side before the body turns |
-| | Gun acceleration | Aiming inertia (rad/s²): lower = heavier. 0 = no inertia |
+| | Gun acceleration | Aiming inertia (rad/s²): lower = heavier. 0 = no inertia. The gun brakes at three times this and starts braking in time to stop on the cursor: it never swings past it |
 | | Max turn speed | Aiming speed (rad/s): fastest the gun and body swing |
 | Sway | Breathing sway at rest / after sprint | Breathing figure of eight, in units of the global breathing amplitude |
 | | Random sway | Multiplier on the random wander |
