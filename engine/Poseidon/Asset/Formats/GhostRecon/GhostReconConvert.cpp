@@ -1193,4 +1193,110 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     lods.push_back(boxes(MLOD::LodFireGeometry, true, false));
     return lods;
 }
+
+std::vector<MLOD::WriterLod> ToFoliageLods(const Model& level, const GeometryObject& full,
+                                           const GeometryObject* distant, const ConvertOptions& options,
+                                           const FoliageFit& fit)
+{
+    auto visual = [&](const GeometryObject& object, float resolution)
+    {
+        Model one;
+        one.materials = level.materials;
+        one.textures = level.textures;
+        one.objects = {object};
+        MLOD::WriterLod lod = ToVisualLod(one, options);
+        lod.resolution = resolution;
+        return lod;
+    };
+    std::vector<MLOD::WriterLod> lods;
+    lods.push_back(visual(full, 1));
+    if (distant)
+    {
+        lods.push_back(visual(*distant, 4));
+    }
+
+    // Fit to the model it replaces: the same height, standing on the same base,
+    // centred where it was (the map places that model's origin).
+    Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+    for (const auto& p : lods[0].points)
+    {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    }
+    const float height = std::max(hi.y - lo.y, 0.01f);
+    const float s = fit.height > 0 ? fit.height / height : 1;
+    const float cx = (lo.x + hi.x) / 2, cz = (lo.z + hi.z) / 2;
+    for (auto& lod : lods)
+    {
+        for (auto& p : lod.points)
+        {
+            p.x = (p.x - cx) * s + fit.centerX;
+            p.y = (p.y - lo.y) * s + fit.baseY;
+            p.z = (p.z - cz) * s + fit.centerZ;
+        }
+        // foliage cards are seen from both sides
+        const size_t faces = lod.faces.size();
+        for (size_t f = 0; f < faces; f++)
+        {
+            MLOD::WriterFace back = lod.faces[f];
+            std::reverse(back.vertices.begin(), back.vertices.end());
+            lod.faces.push_back(std::move(back));
+        }
+        for (auto& sel : lod.selections)
+        {
+            if (!sel.faces.empty())
+            {
+                sel.faces.resize(lod.faces.size(), false);
+                for (size_t f = 0; f < faces; f++)
+                {
+                    sel.faces[faces + f] = sel.faces[f];
+                }
+            }
+        }
+    }
+    const float h = height * s;
+    const float halfX = (hi.x - lo.x) / 2 * s, halfZ = (hi.z - lo.z) / 2 * s;
+
+    // Collision, view and fire geometry: boxes. A tree's trunk stops vehicles
+    // and bullets and its crown blocks the view; a bush only hides what is
+    // behind it and is pushed over.
+    auto box = [&](float resolution, const Vec3& boxLo, const Vec3& boxHi, float mass, bool withProperties)
+    {
+        LodBuilder lod(resolution);
+        std::vector<float> masses;
+        AddBox(lod, boxLo, boxHi, "foliage", nullptr, 1, mass > 0 ? &masses : nullptr, mass);
+        MLOD::WriterLod out = lod.Finish();
+        if (mass > 0)
+        {
+            out.mass = masses;
+        }
+        if (withProperties)
+        {
+            out.properties = fit.geometryProperties;
+            out.properties.push_back({"autocenter", "0"});
+        }
+        return out;
+    };
+    const Vec3 base{fit.centerX, fit.baseY, fit.centerZ};
+    if (fit.bush)
+    {
+        const float rx = halfX * 0.6f, rz = halfZ * 0.6f;
+        lods.push_back(box(MLOD::LodGeometry, {base.x - rx, base.y, base.z - rz},
+                           {base.x + rx, base.y + h * 0.6f, base.z + rz}, 100, true));
+        lods.push_back(box(MLOD::LodViewGeometry, {base.x - rx, base.y, base.z - rz},
+                           {base.x + rx, base.y + h * 0.8f, base.z + rz}, 0, false));
+    }
+    else
+    {
+        const float trunk = std::clamp(std::min(halfX, halfZ) * 0.08f, 0.12f, 0.4f);
+        const Vec3 trunkLo{base.x - trunk, base.y, base.z - trunk};
+        const Vec3 trunkHi{base.x + trunk, base.y + h * 0.7f, base.z + trunk};
+        lods.push_back(box(MLOD::LodGeometry, trunkLo, trunkHi, 3000, true));
+        const float rx = halfX * 0.5f, rz = halfZ * 0.5f;
+        lods.push_back(box(MLOD::LodViewGeometry, {base.x - rx, base.y + h * 0.25f, base.z - rz},
+                           {base.x + rx, base.y + h * 0.9f, base.z + rz}, 0, false));
+        lods.push_back(box(MLOD::LodFireGeometry, trunkLo, trunkHi, 0, false));
+    }
+    return lods;
+}
 } // namespace Poseidon::Asset::Formats::GhostRecon

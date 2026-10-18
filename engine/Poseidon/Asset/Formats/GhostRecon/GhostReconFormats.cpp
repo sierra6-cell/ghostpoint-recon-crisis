@@ -16,6 +16,7 @@ class Reader
     explicit Reader(const std::vector<uint8_t>& data) : _data(data) {}
 
     size_t Pos() const { return _pos; }
+    void Seek(size_t pos) { _pos = pos; }
     size_t Remaining() const { return _data.size() - _pos; }
     bool AtEnd() const { return _pos >= _data.size(); }
 
@@ -245,6 +246,30 @@ Mesh ReadMesh(Reader& r, uint32_t objectVersion, size_t positionCount)
         }
     }
     return mesh;
+}
+
+GeometryObject ReadGeometryObject(Reader& r)
+{
+    SectionHeader h = ReadSection(r);
+    GeometryObject obj;
+    obj.name = h.name;
+    if (h.version > 6)
+    {
+        r.U8(); // dark mapped
+        r.U8(); // casts shadows
+    }
+    uint32_t positions = r.Count(12, "vertex");
+    obj.positions.resize(positions);
+    for (auto& p : obj.positions)
+    {
+        p = r.V3();
+    }
+    uint32_t meshes = r.Count(30, "mesh");
+    for (uint32_t m = 0; m < meshes; m++)
+    {
+        obj.meshes.push_back(ReadMesh(r, h.version, obj.positions.size()));
+    }
+    return obj;
 }
 
 void ReadGeometryList(Reader& r, Model& model)
@@ -487,6 +512,48 @@ Model ReadQob(const std::vector<uint8_t>& data)
     ReadModelBody(r, model);
     ReadPoints(r, model);
     r.Expect("EndModel");
+    return model;
+}
+
+Model ReadMap(const std::vector<uint8_t>& data)
+{
+    Reader r(data);
+    Model model;
+    std::string magic = r.String("map tag");
+    if (magic.rfind("BeginMap", 0) != 0)
+    {
+        throw std::runtime_error("not a Ghost Recon map");
+    }
+    r.U32();
+    ReadMaterialList(r, model);
+    // Geometry objects (section id 3) anywhere after the material list: scan
+    // for their headers and keep every one that parses whole.
+    static const char version[] = "Version";
+    const size_t start = r.Pos();
+    for (size_t k = start; k + 24 < data.size();)
+    {
+        uint32_t id, tagLength;
+        std::memcpy(&id, data.data() + k + 4, 4);
+        std::memcpy(&tagLength, data.data() + k + 8, 4);
+        if (id == 3 && tagLength == sizeof(version) && std::memcmp(data.data() + k + 12, version, sizeof(version)) == 0)
+        {
+            try
+            {
+                r.Seek(k);
+                GeometryObject obj = ReadGeometryObject(r);
+                if (!obj.positions.empty() && !obj.meshes.empty())
+                {
+                    model.objects.push_back(std::move(obj));
+                    k = r.Pos();
+                    continue;
+                }
+            }
+            catch (const std::exception&)
+            {
+            }
+        }
+        k++;
+    }
     return model;
 }
 

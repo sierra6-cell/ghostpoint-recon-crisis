@@ -172,6 +172,31 @@ Ghost Recon soldier and on stock soldiers.
 and `GR_US_Demolitions` (MP5 and AT4), each with an M9 and on its own Ghost
 Recon character (rifleman, support, sniper, demolition).
 
+## Vegetation
+
+Ghost Recon's trees and bushes are part of its levels: each `.map` holds one
+geometry object per foliage type (TreePineFull, TreePineA, pinedrooping,
+mossyconifB, TwistedBirch, Bigtree, DecTallNew, DecNewSmall, DecNewWide,
+TreeFiller, Shrub, Tree_Shrub, ...) and its distant version (`++1_...`).
+`gr info <level>.map` lists them (`GR::ReadMap` finds every geometry object
+in the file).
+
+Cold War Assault's maps place trees and bushes from `Data3D.pbo` by file
+name. `gr mod` replaces 34 of them (`FoliagePlans` in the tool: spruces and
+pines from m07 River and m09 Swamp, birches and broadleaf trees and bushes from
+m03 Railroad Bridge) and ships the result as the mod's own `Dta\data3d.pbo`:
+the engine takes a whole bank from the first mod that has it, so the mod
+carries all of Data3D with those models replaced. Each converted model is
+fitted to the stock one it replaces (its height, base and centre, so the
+maps' placements still stand on the ground) and takes its geometry LOD's
+properties (`map`, `dammage`). Foliage cards are two-sided. A tree gets a
+trunk box as collision and fire geometry and a box round its crown as view
+geometry (AI cannot see through it); a bush gets a low box as collision and
+view geometry, and no fire geometry. Textures go to `\gr\f\`.
+
+The forest blocks (`les` models, whole stands of trees in one model) are
+still the stock ones.
+
 ## Radio voices
 
 `gr mod` copies the squad voices' radio lines (`Mods/Origmiss/Sound/M_Voice_1`,

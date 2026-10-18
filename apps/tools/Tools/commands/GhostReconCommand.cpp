@@ -6,6 +6,7 @@
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconFormats.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconSight.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODWriter.hpp>
+#include <Poseidon/Asset/Formats/P3D/ODOLLoader.hpp>
 #include <Poseidon/Graphics/Textures/Image.hpp>
 #include <Poseidon/Graphics/Textures/ImageContainer.hpp>
 #include <Poseidon/Graphics/Textures/PAAEncoder.hpp>
@@ -235,6 +236,10 @@ void SetupInfo(CLI::App& gr)
                 else if (ext == ".chr")
                 {
                     PrintModel(GR::ReadChr(data));
+                }
+                else if (ext == ".map")
+                {
+                    PrintModel(GR::ReadMap(data));
                 }
                 else if (ext == ".bmf")
                 {
@@ -1705,6 +1710,179 @@ void WriteBody(std::ostringstream& cfg, const std::vector<std::string>& body,
 
 // Converts every planned weapon into staging/w (models and sight pictures),
 // staging (textures) and staging/s (sounds), and returns its CfgWeapons classes.
+// Ghost Recon vegetation for Cold War Assault's trees and bushes. The stock
+// maps place models from Data3D.pbo by file name, so the mod ships its own
+// Dta\data3d.pbo (a mod's Dta bank replaces the game's whole bank): the stock
+// files with these models replaced by Ghost Recon foliage from a level, fitted
+// to each stock model's height and base so the maps' placements still fit.
+struct FoliagePlan
+{
+    const char* stock; // model in Data3D.pbo, without ".p3d"
+    const char* level; // Ghost Recon level (Map\<folder>\<file>.map)
+    const char* object;
+    const char* distant; // its distant version in the level, or null
+    bool bush;
+};
+const char* const Conifers = "m07_River/m07_river";
+const char* const Swamp = "m09_Swamp/m09_swamp";
+const char* const Broadleaf = "m03_RRBridge/m03_rrbridge";
+const FoliagePlan FoliagePlans[] = {
+    {"str smrk", Conifers, "TreePineFull", "++1_TreePineFull", false},
+    {"str smrk vysoky", Conifers, "TreePineFull", "++1_TreePineFull", false},
+    {"str smrk dvoj", Conifers, "TreePineA", "++1_pineA", false},
+    {"str smrk ridky", Conifers, "pinedrooping", "++1_pinedrooping", false},
+    {"str smrk_medium", Conifers, "TreePineA", "++1_pineA", false},
+    {"str jedle", Conifers, "pinedrooping", "++1_pinedrooping", false},
+    {"afstr smrk", Conifers, "TreePineFull", "++1_TreePineFull", false},
+    {"afstr smrk ridky", Conifers, "pinedrooping", "++1_pinedrooping", false},
+    {"str borovice", Conifers, "TreePineA", "++1_pineA", false},
+    {"afstr borovice", Conifers, "TreePineA", "++1_pineA", false},
+    {"afstr borovice horska", Swamp, "mossyconifB", "++mossyconifB", false},
+    {"str_smrcicicek", Conifers, "TreePineA", "++1_pineA", false},
+    {"str_smrcicicek_les", Conifers, "TreePineA", "++1_pineA", false},
+    {"str briza", Broadleaf, "TwistedBirch", "++1_twistedbirch", false},
+    {"str_briza_kriva", Broadleaf, "TwistedBirch", "++1_twistedbirch", false},
+    {"str_briza_rovna", Broadleaf, "TwistedBirch", "++1_twistedbirch", false},
+    {"str osika", Broadleaf, "TwistedBirch", "++1_twistedbirch", false},
+    {"str dub", Broadleaf, "Bigtree", "++1_Bigtree", false},
+    {"str dub jiny", Broadleaf, "DecNewWide", "++1_DecNewWide", false},
+    {"str buk", Broadleaf, "DecTallNew", "++1_DecTallNew", false},
+    {"str javor", Broadleaf, "DecNewWide", "++1_DecNewWide", false},
+    {"str kastan", Broadleaf, "Bigtree", "++1_Bigtree", false},
+    {"str habr", Broadleaf, "DecNewSmall", "++1_DecNewSmall", false},
+    {"str_topol2", Broadleaf, "DecTallNew", "++1_DecTallNew", false},
+    {"str vrba", Broadleaf, "DecNewWide", "++1_DecNewWide", false},
+    {"str jerabina", Broadleaf, "DecNewSmall", "++1_DecNewSmall", false},
+    {"str_jablon", Broadleaf, "DecNewSmall", "++1_DecNewSmall", false},
+    {"str trnka", Broadleaf, "TreeFiller", "++1_treefiller", false},
+    {"str krovisko vysoke", Broadleaf, "TreeFiller", "++1_treefiller", false},
+    {"str_fikovnik", Broadleaf, "DecNewSmall", "++1_DecNewSmall", false},
+    {"str_fikovnik2", Broadleaf, "DecNewSmall", "++1_DecNewSmall", false},
+    {"ker buxus", Broadleaf, "Shrub", "++1_Shrub", true},
+    {"ker deravej", Broadleaf, "Tree_Shrub", "++1_Tree_Shrub", true},
+    {"ker s bobulema", Broadleaf, "Shrub", "++1_Shrub", true},
+};
+
+// The fit of a stock model: its first LOD's height, base and centre, and its
+// geometry LOD's named properties.
+GR::FoliageFit StockFit(const fs::path& p3d, bool bush)
+{
+    auto model = Poseidon::Asset::Formats::ODOLLoader::load(p3d.string());
+    GR::FoliageFit fit;
+    fit.bush = bush;
+    if (model.lodLevels.empty() || model.lodLevels[0].mesh.vertices.empty())
+    {
+        throw std::runtime_error("no visual LOD in " + p3d.string());
+    }
+    float lo[3] = {FLT_MAX, FLT_MAX, FLT_MAX}, hi[3] = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (const auto& v : model.lodLevels[0].mesh.vertices)
+    {
+        const float p[3] = {v.position.x, v.position.y, v.position.z};
+        for (int i = 0; i < 3; i++)
+        {
+            lo[i] = std::min(lo[i], p[i]);
+            hi[i] = std::max(hi[i], p[i]);
+        }
+    }
+    fit.height = hi[1] - lo[1];
+    fit.baseY = lo[1];
+    fit.centerX = (lo[0] + hi[0]) / 2;
+    fit.centerZ = (lo[2] + hi[2]) / 2;
+    if (model.geometryIdx >= 0 && model.geometryIdx < static_cast<int>(model.lodLevels.size()))
+    {
+        for (const auto& prop : model.lodLevels[model.geometryIdx].mesh.properties)
+        {
+            fit.geometryProperties.push_back({prop.name, prop.value});
+        }
+    }
+    return fit;
+}
+
+// Builds <mod>\Dta\data3d.pbo; foliage textures go to the gr addon's \f\.
+void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path& stagingRoot, const fs::path& staging,
+                  const fs::path& mod)
+{
+    fs::path base = cwaDir / "DTA" / "Data3D.pbo";
+    if (!fs::exists(base))
+    {
+        std::cerr << "  warning: no " << base.string() << ", vegetation skipped" << std::endl;
+        return;
+    }
+    fs::path data3d = stagingRoot / "data3d";
+    if (PboCommand::Extract(base.string(), data3d.string(), "") != 0)
+    {
+        throw std::runtime_error("cannot extract " + base.string());
+    }
+    std::map<std::string, GR::Model> levels;
+    int replaced = 0;
+    for (const FoliagePlan& plan : FoliagePlans)
+    {
+        fs::path stock = data3d / (std::string(plan.stock) + ".p3d");
+        if (!fs::exists(stock))
+        {
+            continue;
+        }
+        fs::path levelPath = grDir / "Mods" / "Origmiss" / "Map" / (std::string(plan.level) + ".map");
+        auto it = levels.find(plan.level);
+        if (it == levels.end())
+        {
+            it = levels.emplace(plan.level, GR::ReadMap(ReadFile(levelPath))).first;
+        }
+        const GR::Model& level = it->second;
+        const GR::GeometryObject* full = nullptr;
+        const GR::GeometryObject* distant = nullptr;
+        for (const auto& obj : level.objects)
+        {
+            if (!full && obj.name == plan.object)
+            {
+                full = &obj;
+            }
+            if (!distant && plan.distant && obj.name == plan.distant)
+            {
+                distant = &obj;
+            }
+        }
+        if (!full)
+        {
+            std::cerr << "  warning: no " << plan.object << " in " << plan.level << std::endl;
+            continue;
+        }
+        // the level's textures this object uses
+        GR::Model used;
+        used.materials = level.materials;
+        for (const auto* obj : {full, distant})
+        {
+            if (!obj)
+            {
+                continue;
+            }
+            for (const auto& mesh : obj->meshes)
+            {
+                if (mesh.textureIndex >= 0 && mesh.textureIndex < static_cast<int>(level.textures.size()))
+                {
+                    used.textures.push_back(level.textures[mesh.textureIndex]);
+                }
+            }
+        }
+        ConvertTextures(used, levelPath, (staging / "f").string());
+
+        GR::ConvertOptions options;
+        options.texturePath = [](const std::string& name)
+        { return "gr\\f\\" + Lower(fs::path(name).stem().string()) + ".paa"; };
+        auto lods = GR::ToFoliageLods(level, *full, distant, options, StockFit(stock, plan.bush));
+        auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
+        std::ofstream(stock, std::ios::binary | std::ios::trunc)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        replaced++;
+    }
+    fs::create_directories(mod / "Dta");
+    if (PboCommand::Pack(data3d.string(), (mod / "Dta" / "data3d.pbo").string(), false) != 0)
+    {
+        throw std::runtime_error("cannot pack data3d.pbo");
+    }
+    std::cout << "Vegetation: " << replaced << " stock trees and bushes replaced" << std::endl;
+}
+
 // Ghost Recon voices for the radio (engine: AI/GhostReconVoice): each voice's
 // lines of the categories the radio uses, copied to \gr\v\ and listed per
 // category in CfgGhostReconVoices.
@@ -2428,6 +2606,7 @@ void SetupMod(CLI::App& gr)
                 // Weapons.
                 const std::string weapons = BuildWeapons(grDir, staging, lines);
                 const std::string voices = BuildVoices(grDir, staging);
+                BuildFoliage(grDir, cwaDir, stagingRoot, staging, mod);
 
                 // Config.
                 {

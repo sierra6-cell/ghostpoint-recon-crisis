@@ -136,6 +136,9 @@ struct Model
 // QOB: static object (weapons, props). CHR: character with skeleton and skin.
 Model ReadQob(const std::vector<uint8_t>& data);
 Model ReadChr(const std::vector<uint8_t>& data);
+// A level (.map): its material and texture lists and every geometry object in
+// it (level geometry, foliage types and their distant versions).
+Model ReadMap(const std::vector<uint8_t>& data);
 
 // ---------------------------------------------------------------------------
 // BMF animation

@@ -4,10 +4,11 @@
 //
 // Ghost Recon is authored in 3ds Max: right-handed, Z up; characters face -Y;
 // weapons and props in metres, characters in centimetres. The engine is
-// left-handed, Y up, in metres, and soldiers face +Z in their files (the game
-// turns models round on load). Engine (x, y, z) = (-x, z, -y) of Ghost Recon:
-// Y and Z swapped (which flips handedness; Ghost Recon's winding is kept, which is right for the engine)
-// and a half turn about the vertical.
+// left-handed, Y up, in metres; soldier models face -Z in their files like the
+// stock ones (soldier classes are reversed: the game turns them and their
+// animations round). Engine (x, y, z) = (x, z, y) of Ghost Recon: Y and Z
+// swapped, which flips handedness; Ghost Recon's winding is kept, which is the
+// right way round for the engine.
 
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconFormats.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODWriter.hpp>
@@ -136,6 +137,26 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
 // grenade and resupply points), collision and fire geometry built from boxes
 // around the bones (with the engine's hit zones), hit points and land contact.
 std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visualLods, const ConvertOptions& options);
+
+// Where a converted tree or bush must stand to replace a stock model: the stock
+// model's height, base and centre (in its file, after its autocentring), and
+// the named properties of its geometry LOD (dammage, map, ...).
+struct FoliageFit
+{
+    float height = 0; // 0 = keep Ghost Recon's size, standing at the origin
+    float baseY = 0;
+    float centerX = 0, centerZ = 0;
+    bool bush = false;
+    std::vector<std::pair<std::string, std::string>> geometryProperties;
+};
+
+// A tree or bush from a level's foliage object (and its distant version, the
+// level's "++1_" object): visual LODs (two-sided), fitted to it, with box
+// geometry, view geometry and (trees) fire geometry: a trunk that stops
+// vehicles and bullets and a crown that blocks the view.
+std::vector<MLOD::WriterLod> ToFoliageLods(const Model& level, const GeometryObject& full,
+                                           const GeometryObject* distant, const ConvertOptions& options,
+                                           const FoliageFit& fit);
 
 // Serialises an RTM_0101 file.
 std::vector<uint8_t> WriteRtm(const RtmAnimation& rtm);
