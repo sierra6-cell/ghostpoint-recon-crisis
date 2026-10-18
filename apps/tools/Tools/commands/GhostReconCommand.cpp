@@ -495,7 +495,12 @@ void SetupModel(CLI::App& gr)
 std::string ShortStem(const std::string& texture)
 {
     std::string stem = Lower(fs::path(texture).stem().string());
-    for (auto [from, to] : {std::pair<const char*, const char*>{"ice_rebel_georgian_", "geo_"}, {"ice_rebel_", "reb_"}})
+    for (auto [from, to] : {std::pair<const char*, const char*>{"ice_rebel_georgian_", "geo_"},
+                            {"ice_rebel_", "reb_"},
+                            {"jackstone_", "stone_"},
+                            {"jack_stone_", "stone_"},
+                            {"scott_ibrahim_", "ibrahim_"},
+                            {"henry_ramirez_", "ramirez_"}})
     {
         if (stem.rfind(from, 0) == 0)
         {
@@ -1567,6 +1572,10 @@ const ExtraSoldier ExtraSoldiers[] = {
      GR::CamoPattern::Alpenflage, 16},
     {"Mods/Origmiss/Character/GR/ice_rebel_leader_1ver.chr", "res_leader", "rb_", GR::CamoPattern::Alpenflage,
      GR::CamoPattern::Alpenflage, 17},
+    // the Black Ops (saboteurs): Ghost Recon's US specialists
+    {"Mods/Origmiss/Character/Specialists/jack_stone.chr", "bo_stone", "sp_"},
+    {"Mods/Origmiss/Character/Specialists/scott_ibrahim.chr", "bo_ibrahim", "sp_"},
+    {"Mods/Origmiss/Character/Specialists/henry_ramirez.chr", "bo_ramirez", "sp_"},
 };
 
 // Cold War Assault's Soviet infantry, replaced: each class keeps its role,
@@ -1616,8 +1625,8 @@ const EastSoldier EastSoldiers[] = {
 // Cold War Assault's US infantry, replaced the same way by the Ghost Recon US
 // soldiers (rifleman, support, sniper and demolitions characters). Launchers
 // Ghost Recon has no model for stay stock (LAW, Carl Gustav, Stinger). Crews,
-// pilots and the Black Op saboteurs keep their stock models (the captive takes
-// the rifleman's).
+// pilots keep their stock models (the captive takes the rifleman's); the Black
+// Op saboteurs are Ghost Recon's US specialists.
 const EastSoldier WestSoldiers[] = {
     {"SoldierWB", "Soldier", "us_rifleman", R"("GR_M16","GR_M9","Throw","Put")",
      R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M9","GR_M9","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
@@ -1646,7 +1655,13 @@ const EastSoldier WestSoldiers[] = {
      R"("M16","M16","M16","M16","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
     {"SoldierWCrew", "SoldierWB", nullptr, nullptr, nullptr},
     {"SoldierWPilot", "SoldierWB", nullptr, nullptr, nullptr},
-    {"SoldierWSaboteur", "SoldierWB", nullptr, nullptr, nullptr},
+    // the Black Ops: Ghost Recon specialists with suppressed MP5s and M9s
+    {"SoldierWSaboteur", "SoldierWB", "bo_stone", R"("GR_MP5SD","GR_M9SD","Throw","Put")",
+     R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","TimeBomb","TimeBomb","TimeBomb")"},
+    {"SoldierWSaboteurPipe", "SoldierWSaboteur", "bo_ibrahim", R"("GR_MP5SD","GR_M9SD","NVGoggles","Throw","Put")",
+     R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","PipeBomb","PipeBomb","PipeBomb")"},
+    {"SoldierWSaboteurDay", "SoldierWSaboteurPipe", "bo_ramirez", R"("GR_MP5SD","GR_M9SD","Binocular","Throw","Put")",
+     R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","PipeBomb","PipeBomb","PipeBomb")"},
 };
 
 // Cold War Assault's Resistance, replaced: each class keeps its role, kit and

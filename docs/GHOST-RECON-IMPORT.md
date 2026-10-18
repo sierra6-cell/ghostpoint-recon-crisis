@@ -298,8 +298,9 @@ The US infantry is replaced the same way, by the Ghost Recon US soldiers
 | `SoldierWLAW`, `SoldierWAT`, `SoldierWAA` | demolitions | M16A2 with stock LAW, Carl Gustav, Stinger |
 | `SoldierWMiner` | demolitions | M16A2, mines |
 | `SoldierWSniper`, `SoldierWLAWSniper` | sniper | M24 (with M9, or a LAW) |
+| `SoldierWSaboteur`, `…Pipe`, `…Day` (Black Ops) | specialists Jack Stone, Scott Ibrahim, Henry Ramirez | MP5SD, M9SD, their bombs |
 
-Crew, pilots and the Black Op saboteurs keep their stock models; the captive
+Crew and pilots keep their stock models; the captive
 takes the rifleman. Classes derived from the replaced ones elsewhere (addons
 such as the WeaponPack's resistance sniper, or other mods) that keep a stock
 model inherit Ghost Recon's moves; the engine gives a soldier whose model is
