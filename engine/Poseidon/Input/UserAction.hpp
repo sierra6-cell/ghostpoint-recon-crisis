@@ -24,6 +24,7 @@ UAMoveForward, UAMoveBack, UATurnLeft, UATurnRight, UAMoveUp, UAMoveDown, UAMove
     UAMapZoomIn, UAMapZoomOut, UACheatEntry,
     // Ghost Recon squad: switch soldier, select fire team
     UASquadNext, UASquadPrev, UATeamAlpha, UATeamBravo,
+    UATeamHold, UATeamAdvance, UATeamRegroup, UATeamRules,
 #if _ENABLE_CHEATS
     UACheat1, UACheat2,
 #endif

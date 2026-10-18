@@ -37,8 +37,26 @@ void AssignFireTeams(AIGroup* group);
 // Returns how many were selected.
 int SelectTeam(AIGroup* group, Team team);
 
+// Ghost Recon rules of engagement.
+enum class Rules
+{
+    Recon,    // stealthy, fire only when fired upon
+    Assault,  // move with purpose, engage what they see
+    Suppress, // careful, fire at will, spread out
+};
+const char* RulesName(Rules rules);
+
+// Team orders, to the living soldiers of `team` (TeamMain = the whole squad)
+// other than the player. Each returns false when there is nobody to order.
+bool OrderHold(AIGroup* group, Team team);                            // stop where they are
+bool OrderAdvance(AIGroup* group, Team team, Vector3Par destination); // move there
+bool OrderRegroup(AIGroup* group, Team team);                         // back into formation
+bool OrderRules(AIGroup* group, Team team, Rules rules);
+
 // Per frame, from World::Simulate: the squad keys (next/previous soldier,
-// select Alpha/Bravo) and fire team assignment for the player's group.
+// select Alpha/Bravo, team orders) and fire team assignment for the
+// player's group. Orders go to the team last selected with its key (pressing
+// it again goes back to the whole squad).
 void Update();
 } // namespace Squad
 } // namespace Poseidon

@@ -1274,6 +1274,10 @@ UserActionDesc* InputSubsystem::GetUserActionDesc()
         UserActionDesc("SquadPrev", IDS_USRACT_SQUAD_PREV, SDL_SCANCODE_LEFTBRACKET, -1),
         UserActionDesc("TeamAlpha", IDS_USRACT_TEAM_ALPHA, SDL_SCANCODE_SEMICOLON, -1),
         UserActionDesc("TeamBravo", IDS_USRACT_TEAM_BRAVO, SDL_SCANCODE_APOSTROPHE, -1),
+        UserActionDesc("TeamHold", IDS_USRACT_TEAM_HOLD, SDL_SCANCODE_J, -1),
+        UserActionDesc("TeamAdvance", IDS_USRACT_TEAM_ADVANCE, SDL_SCANCODE_K, -1),
+        UserActionDesc("TeamRegroup", IDS_USRACT_TEAM_REGROUP, SDL_SCANCODE_U, -1),
+        UserActionDesc("TeamRules", IDS_USRACT_TEAM_RULES, SDL_SCANCODE_O, -1),
 #if _ENABLE_CHEATS
         UserActionDesc("Cheat1", IDS_USRACT_CHEAT_1, SDL_SCANCODE_RGUI, -1),
         UserActionDesc("Cheat2", IDS_USRACT_CHEAT_2, SDL_SCANCODE_RALT, -1),

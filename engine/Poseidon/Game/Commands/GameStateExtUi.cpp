@@ -2874,3 +2874,53 @@ GameValue ObjSelectPlayer(const GameState* state, GameValuePar oper1)
     }
     return NOTHING;
 }
+
+// teamOrder [team, order, position]: a Ghost Recon team order to the player's
+// squad, as the order keys give it. team: "Alpha", "Bravo" or "Squad"; order:
+// "hold", "advance" (needs the position), "regroup", or rules of engagement
+// "recon", "assault", "suppress". True when someone was ordered.
+GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
+{
+    const GameArrayType& array = oper1;
+    if (array.Size() < 2 || array[0].GetType() != GameString || array[1].GetType() != GameString)
+    {
+        state->SetError(EvalGen);
+        return false;
+    }
+    Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
+    AIGroup* group = player && player->Brain() ? player->Brain()->GetGroup() : nullptr;
+    if (!group)
+    {
+        return false;
+    }
+    GameStringType teamName = array[0];
+    GameStringType order = array[1];
+    Team team = stricmp(teamName, "Alpha") == 0   ? Squad::Alpha
+                : stricmp(teamName, "Bravo") == 0 ? Squad::Bravo
+                                                  : TeamMain;
+    if (stricmp(order, "hold") == 0)
+    {
+        return Squad::OrderHold(group, team);
+    }
+    if (stricmp(order, "regroup") == 0)
+    {
+        return Squad::OrderRegroup(group, team);
+    }
+    if (stricmp(order, "advance") == 0)
+    {
+        Vector3 pos;
+        if (array.Size() < 3 || !GetPos(state, pos, array[2]))
+        {
+            return false;
+        }
+        return Squad::OrderAdvance(group, team, pos);
+    }
+    for (Squad::Rules rules : {Squad::Rules::Recon, Squad::Rules::Assault, Squad::Rules::Suppress})
+    {
+        if (stricmp(order, Squad::RulesName(rules)) == 0)
+        {
+            return Squad::OrderRules(group, team, rules);
+        }
+    }
+    return false;
+}

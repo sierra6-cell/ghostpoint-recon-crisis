@@ -13,7 +13,7 @@ const UserAction kOnFoot[] = {// Movement
                               UAMoveForward, UAMoveBack, UATurnLeft, UATurnRight, UAMoveLeft, UAMoveRight, UAMoveUp,
                               UAMoveDown, UAMoveFastForward, UAMoveSlowForward, UATurbo,
                               UASlow, // "Walk" — the slow-movement toggle (label/default key live in UserActionDesc)
-                              // Weapons & combat
+                                      // Weapons & combat
                               UAFire, UAReloadMagazine, UAToggleWeapons, UAHandgun, UALockTarget, UALockTargets,
                               UARevealTarget, UAOptics, UAZoomIn, UAZoomOut,
                               // Actions
@@ -60,7 +60,9 @@ const UserAction kCommon[] = {UAPrevAction,   UANextAction,
                               UAMapZoomIn,    UAMapZoomOut,
                               UACheatEntry,   UASquadNext,
                               UASquadPrev,    UATeamAlpha,
-                              UATeamBravo,    UAN};
+                              UATeamBravo,    UATeamHold,
+                              UATeamAdvance,  UATeamRegroup,
+                              UATeamRules,    UAN};
 
 const UserAction* const kCategoryTable[ControlsCategoryCount] = {
     kOnFoot, kVehicles, kPilot, kGunner, kCommon,

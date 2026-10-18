@@ -2272,7 +2272,11 @@ void SetupMod(CLI::App& gr)
                                "STR_USRACT_SQUAD_NEXT,Next squad member\n"
                                "STR_USRACT_SQUAD_PREV,Previous squad member\n"
                                "STR_USRACT_TEAM_ALPHA,Select Alpha team\n"
-                               "STR_USRACT_TEAM_BRAVO,Select Bravo team\n";
+                               "STR_USRACT_TEAM_BRAVO,Select Bravo team\n"
+                               "STR_USRACT_TEAM_HOLD,Team: hold position\n"
+                               "STR_USRACT_TEAM_ADVANCE,Team: advance to where I look\n"
+                               "STR_USRACT_TEAM_REGROUP,Team: regroup on me\n"
+                               "STR_USRACT_TEAM_RULES,Team: next rules of engagement\n";
                 }
 
                 // Weapons.
