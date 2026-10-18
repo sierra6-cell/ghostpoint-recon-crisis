@@ -150,9 +150,13 @@ software rasteriser; preview with `gr sight`). Geometry within 45 cm of the
 eye (10 cm for pistols) is left out; when it would have blocked the view (the
 solid rear sight of a carry handle or drum) a blurred peep-sight ring is drawn
 instead. Pictures are made for 16:9 screens. Scoped rifles (M24, SVD, SA80)
-and launchers keep the stock scope and sight views. Magnified scopes are
-picture-in-picture: the scope is drawn round, with a blurred, unmagnified view
-of the surroundings around it (see the roadmap, Phase 5).
+and launchers keep the stock scope and sight views. Scopes have their real
+magnification (not Ghost Recon's zoom levels): M24 10x (Leupold Mark 4 M3A),
+SVD 4x (PSO-1), SA80 4x (SUSAT, with the stock scope view, a plain rifle's
+handling and no bipod), measured against the iron-sight view, which is about
+life size on a monitor (`WeaponScopes`, `UnmagnifiedZoom`). Magnified scopes
+are picture-in-picture: the scope is drawn round, with a blurred, unmagnified
+view of the surroundings around it (see the roadmap, Phase 5).
 
 **Model.** A QOB weapon has its grip at the origin, the barrel along +Y and
 its top along +Z. The converter lays it out the way the engine's weapon

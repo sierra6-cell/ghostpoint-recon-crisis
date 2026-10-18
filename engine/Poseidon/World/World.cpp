@@ -252,8 +252,11 @@ void World::CollectObjectsForDrawing(Object* camInsideVehicle)
 // Man::Draw composites it around the scope.
 void World::DrawScopeSurroundings(Object* camInsideVehicle)
 {
-    // Eye relief: the wide view is what the other eye sees around the scope.
-    constexpr float WideFov = 0.75f;
+    // What the other eye sees around the scope: the unmagnified view, the same
+    // as down iron sights (about life size on a monitor), so the scope's image
+    // is its magnification times larger than its surroundings. The Ghost Recon
+    // mod sets scope zooms from it (UnmagnifiedZoom in the gr tool).
+    constexpr float WideFov = 0.35f;
     constexpr float WideDrawDistance = 500;
     Camera& camera = *_scene.GetCamera();
     const float savedObjectsZ = ENGINE_CONFIG.objectsZ;

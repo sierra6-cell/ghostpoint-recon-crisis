@@ -1541,6 +1541,39 @@ std::vector<std::string> ConfigClassBody(const std::vector<std::string>& lines, 
     return {};
 }
 
+// Optical sights at their real (period) magnification, not Ghost Recon's
+// zoom levels. The zoom (tangent of half the view) is the unmagnified one
+// divided by the magnification; unmagnified is the iron-sight view, which on
+// a typical monitor shows things about life size.
+constexpr float UnmagnifiedZoom = 0.35f;
+
+struct ScopeSpec
+{
+    const char* className;
+    float magnification;
+    const char* modelOptics; // overlay, or null to keep the base weapon's
+    const char* extra;       // more config lines, or null
+};
+
+const ScopeSpec WeaponScopes[] = {
+    {"GR_M24", 10, nullptr, nullptr}, // Leupold Mark 4 M3A, fixed 10x (M24 SWS)
+    {"GR_SVD", 4, nullptr, nullptr},  // PSO-1, 4x
+    // SUSAT, 4x; no bipod and a plain rifle's handling despite the scope
+    {"GR_SA80", 4, "optika_snpierw", "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
+};
+
+const ScopeSpec* WeaponScope(const std::string& className)
+{
+    for (const ScopeSpec& scope : WeaponScopes)
+    {
+        if (className == scope.className)
+        {
+            return &scope;
+        }
+    }
+    return nullptr;
+}
+
 // Dispersion (rad) per MOA of group size, as the engine reads it.
 constexpr float DispersionPerMoa = Poseidon::WeaponHandling::DispersionPerGroupMoa;
 
@@ -1807,6 +1840,20 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         if (plan.sight)
         {
             cfg << "\t\tmodelOptics=\"\\gr\\w\\" << file << "_sight\";\n";
+        }
+        if (const ScopeSpec* scope = WeaponScope(plan.className))
+        {
+            std::ostringstream z;
+            z << UnmagnifiedZoom / scope->magnification;
+            cfg << "\t\topticsZoomMin=" << z.str() << ";\n\t\topticsZoomMax=" << z.str() << ";\n";
+            if (scope->modelOptics)
+            {
+                cfg << "\t\tmodelOptics=\"" << scope->modelOptics << "\";\n";
+            }
+            if (scope->extra)
+            {
+                cfg << scope->extra;
+            }
         }
         if (plan.ownMagazine)
         {
