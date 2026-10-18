@@ -1278,6 +1278,7 @@ UserActionDesc* InputSubsystem::GetUserActionDesc()
         UserActionDesc("TeamAdvance", IDS_USRACT_TEAM_ADVANCE, SDL_SCANCODE_K, -1),
         UserActionDesc("TeamRegroup", IDS_USRACT_TEAM_REGROUP, SDL_SCANCODE_U, -1),
         UserActionDesc("TeamRules", IDS_USRACT_TEAM_RULES, SDL_SCANCODE_O, -1),
+        UserActionDesc("TeamBound", IDS_USRACT_TEAM_BOUND, SDL_SCANCODE_BACKSLASH, -1),
 #if _ENABLE_CHEATS
         UserActionDesc("Cheat1", IDS_USRACT_CHEAT_1, SDL_SCANCODE_RGUI, -1),
         UserActionDesc("Cheat2", IDS_USRACT_CHEAT_2, SDL_SCANCODE_RALT, -1),

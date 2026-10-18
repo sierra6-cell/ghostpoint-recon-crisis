@@ -1,6 +1,8 @@
 #include <Poseidon/AI/SquadControl.hpp>
 
 #include <Poseidon/AI/AI.hpp>
+#include <Poseidon/Core/Global.hpp>
+#include <Poseidon/Foundation/Logging/Logging.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/UI/InGame/InGameUI.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
@@ -341,6 +343,266 @@ bool OrderRules(AIGroup* group, Team team, Rules rules)
     return true;
 }
 
+namespace
+{
+constexpr float BoundLength = 40;   // metres per bound
+constexpr float BoundSpacing = 8;   // each team keeps this far to its side of the line
+constexpr float BoundArrive = 10;   // a soldier this close to his bound point is there
+constexpr float BoundDone = 20;     // both teams this close to the destination: finished
+constexpr float BoundStillTime = 4; // or the whole team has stood still this long
+constexpr float BoundTimeout = 120; // or the bound has taken this long
+
+struct BoundState
+{
+    bool active = false;
+    const AIGroup* group = nullptr;
+    Vector3 destination;
+    Team moving = Alpha;
+    Vector3 boundPoint;
+    Foundation::Time started;
+    Foundation::Time stillSince;
+    bool still = false;
+    bool underWay = false; // someone in the moving team has set off
+};
+BoundState GBound;
+
+Team OtherTeam(Team team)
+{
+    return team == Alpha ? Bravo : Alpha;
+}
+
+// Centre of the team's living soldiers (not the player); false when none.
+bool TeamCentre(AIGroup* group, Team team, Vector3& centre)
+{
+    PackedBoolArray list = TeamList(group, team);
+    Vector3 sum = VZero;
+    int n = 0;
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (list.Get(i))
+        {
+            sum += group->UnitWithID(i + 1)->Position();
+            n++;
+        }
+    }
+    if (n == 0)
+    {
+        return false;
+    }
+    centre = sum / float(n);
+    return true;
+}
+
+// Alpha keeps to the left of the line to the destination, Bravo to the right.
+Vector3 SideOffset(Team team, Vector3Par from, Vector3Par to)
+{
+    Vector3 dir(to.X() - from.X(), 0, to.Z() - from.Z());
+    if (dir.SquareSize() < 1e-4f)
+    {
+        return VZero;
+    }
+    dir.Normalize();
+    Vector3 right(dir.Z(), 0, -dir.X());
+    return right * (team == Alpha ? -BoundSpacing : BoundSpacing);
+}
+
+void SetTeamCovering(AIGroup* group, Team team, bool covering, Vector3Par watch)
+{
+    PackedBoolArray list = TeamList(group, team);
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (!list.Get(i))
+        {
+            continue;
+        }
+        AIUnit* unit = group->UnitWithID(i + 1);
+        unit->SetUnitPosition(covering ? UPMiddle : UPAuto);
+        if (covering)
+        {
+            unit->SetWatchPosition(watch);
+        }
+    }
+}
+
+// Sends `team` on its next bound: a bound past the other team (or to the
+// destination when that is closer). False when the team has nobody left.
+bool StartBound(AIGroup* group, Team team)
+{
+    Vector3 from;
+    if (!TeamCentre(group, OtherTeam(team), from) && !TeamCentre(group, team, from))
+    {
+        return false;
+    }
+    Vector3 to = GBound.destination;
+    Vector3 flat(to.X() - from.X(), 0, to.Z() - from.Z());
+    const float dist = flat.Size();
+    Vector3 point = to;
+    if (dist > BoundLength)
+    {
+        point = from + flat * (BoundLength / dist);
+    }
+    point += SideOffset(team, from, to);
+    point[1] = GLandscape->SurfaceYAboveWater(point.X(), point.Z());
+    if (!OrderAdvance(group, team, point))
+    {
+        return false;
+    }
+    SetTeamCovering(group, team, false, to);
+    GBound.moving = team;
+    GBound.boundPoint = point;
+    GBound.started = Glob.time;
+    GBound.still = false;
+    GBound.underWay = false;
+    LOG_INFO(AI, "Bound: {} moves to [{:.0f}, {:.0f}], {:.0f} m from the destination", TeamName(team), point.X(),
+             point.Z(), point.Distance(to));
+    return true;
+}
+
+void EndBound(AIGroup* group, const char* message)
+{
+    if (GBound.active && group == GBound.group)
+    {
+        SetTeamCovering(group, Alpha, false, GBound.destination);
+        SetTeamCovering(group, Bravo, false, GBound.destination);
+        if (message)
+        {
+            LOG_INFO(AI, "Bound: {}", message);
+            Hint(message);
+        }
+    }
+    GBound.active = false;
+}
+
+// True when the moving team has reached its bound point (or stopped trying).
+bool BoundArrived(AIGroup* group)
+{
+    PackedBoolArray list = TeamList(group, GBound.moving);
+    bool allThere = true, allStill = true;
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (!list.Get(i))
+        {
+            continue;
+        }
+        AIUnit* unit = group->UnitWithID(i + 1);
+        Vector3 d = unit->Position() - GBound.boundPoint;
+        if (d.X() * d.X() + d.Z() * d.Z() > BoundArrive * BoundArrive)
+        {
+            allThere = false;
+        }
+        const float speed2 = unit->GetVehicle()->Speed().SquareSize();
+        if (speed2 > 0.5f * 0.5f)
+        {
+            allStill = false;
+        }
+        if (speed2 > 1.5f * 1.5f)
+        {
+            GBound.underWay = true;
+        }
+    }
+    if (allThere)
+    {
+        return true;
+    }
+    const float elapsed = Glob.time - GBound.started;
+    if (elapsed > BoundTimeout)
+    {
+        return true;
+    }
+    // standing still for a while once under way (the order can take a few
+    // seconds over the radio): as far as they will go
+    if (allStill && (GBound.underWay || elapsed > 30))
+    {
+        if (!GBound.still)
+        {
+            GBound.still = true;
+            GBound.stillSince = Glob.time;
+        }
+        return Glob.time - GBound.stillSince > BoundStillTime;
+    }
+    GBound.still = false;
+    return false;
+}
+
+void UpdateBound(AIGroup* group)
+{
+    if (!GBound.active)
+    {
+        return;
+    }
+    if (group != GBound.group)
+    {
+        GBound.active = false;
+        return;
+    }
+    if (!BoundArrived(group))
+    {
+        return;
+    }
+    Team arrived = GBound.moving, next = OtherTeam(arrived);
+    // the team that is there kneels and covers the next one forward
+    OrderHold(group, arrived);
+    SetTeamCovering(group, arrived, true, GBound.destination);
+
+    Vector3 a, b;
+    const bool hasA = TeamCentre(group, arrived, a), hasB = TeamCentre(group, next, b);
+    auto near = [](Vector3Par p, Vector3Par q)
+    { return (p.X() - q.X()) * (p.X() - q.X()) + (p.Z() - q.Z()) * (p.Z() - q.Z()) < BoundDone * BoundDone; };
+    if ((!hasA || near(a, GBound.destination)) && (!hasB || near(b, GBound.destination)))
+    {
+        EndBound(group, "Bounding: both teams in position");
+        OrderHold(group, TeamMain);
+        return;
+    }
+    // a team with nobody left: the other carries on alone
+    if (!hasB)
+    {
+        next = arrived;
+    }
+    if (!StartBound(group, next))
+    {
+        EndBound(group, "Bounding: nobody left to move");
+        return;
+    }
+    char text[96];
+    snprintf(text, sizeof(text), "Bounding: %s moving, %s covering", TeamName(next), TeamName(OtherTeam(next)));
+    Hint(text);
+}
+} // namespace
+
+bool OrderBound(AIGroup* group, Team first, Vector3Par destination)
+{
+    if (!group || Empty(TeamList(group, Alpha)) || Empty(TeamList(group, Bravo)))
+    {
+        return false;
+    }
+    EndBound(group, nullptr);
+    GBound = BoundState();
+    GBound.active = true;
+    GBound.group = group;
+    GBound.destination = destination;
+    const Team moving = first == Bravo ? Bravo : Alpha;
+    // the other team covers from where it is
+    OrderHold(group, OtherTeam(moving));
+    SetTeamCovering(group, OtherTeam(moving), true, destination);
+    if (!StartBound(group, moving))
+    {
+        GBound.active = false;
+        return false;
+    }
+    return true;
+}
+
+bool IsBounding()
+{
+    return GBound.active;
+}
+
+void StopBounding()
+{
+    EndBound(PlayerGroup(), nullptr);
+}
+
 void Update()
 {
     AIGroup* group = PlayerGroup();
@@ -348,8 +610,10 @@ void Update()
     {
         GTeamsChecked = nullptr;
         GOrderTeam = TeamMain;
+        GBound.active = false;
         return;
     }
+    UpdateBound(group);
     if (group != GTeamsChecked)
     {
         AssignFireTeams(group);
@@ -395,10 +659,12 @@ void Update()
     const char* who = OrderTeamName(GOrderTeam);
     if (input.GetActionToDo(UATeamHold))
     {
+        EndBound(group, nullptr);
         Hint(OrderHold(group, GOrderTeam) ? RString(who) + ": hold position" : RString(who) + ": nobody to order");
     }
     if (input.GetActionToDo(UATeamAdvance))
     {
+        EndBound(group, nullptr);
         Vector3 to = LookPoint();
         char text[96];
         Person* player = GWorld->PlayerOn();
@@ -408,7 +674,20 @@ void Update()
     }
     if (input.GetActionToDo(UATeamRegroup))
     {
+        EndBound(group, nullptr);
         Hint(OrderRegroup(group, GOrderTeam) ? RString(who) + ": regroup on me" : RString(who) + ": nobody to order");
+    }
+    if (input.GetActionToDo(UATeamBound))
+    {
+        // the selected team moves first (Alpha when the whole squad is selected)
+        Vector3 to = LookPoint();
+        char text[96];
+        Person* player = GWorld->PlayerOn();
+        float dist = player ? to.Distance(player->Position()) : 0;
+        const Team first = GOrderTeam == Bravo ? Bravo : Alpha;
+        snprintf(text, sizeof(text), "Bounding (%.0f m): %s moving, %s covering", dist, TeamName(first),
+                 TeamName(OtherTeam(first)));
+        Hint(OrderBound(group, first, to) ? RString(text) : RString("Bounding needs soldiers in both teams"));
     }
     if (input.GetActionToDo(UATeamRules))
     {

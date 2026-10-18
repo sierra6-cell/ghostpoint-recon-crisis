@@ -39,6 +39,17 @@ come from the Ghost Recon mod's string table).
   | `K` | Advance to the point you are looking at (up to 300 m) |
   | `U` | Regroup on me (back into formation) |
   | `O` | Next rules of engagement: Recon (sneak, fire only when fired upon), Assault (move with purpose, engage what they see), Suppress (careful, fire at will, spread out) |
+  | `\` | Bound to the point you are looking at (see below) |
+
+- **Bounding overwatch** (`\`): the teams leapfrog to the point you look at.
+  One team moves a bound (40 m, or to the point when that is closer) while
+  the other kneels and watches towards the point; when the moving team is
+  there (or has stopped), it kneels and covers and the other team bounds
+  40 m past it. Alpha keeps 8 m to the left of the line, Bravo 8 m to the
+  right. When both teams are within 20 m of the point they stand and hold.
+  The selected team moves first (Alpha when the whole squad is selected).
+  Hold, advance or regroup ends the bounding where the teams are. Each bound
+  is a normal radio order ("Team red, move to…", "Team green, halt").
 
   The squad leader's radio voices them as Cold War Assault orders ("Team
   red, halt"). The command menu still works too: the selected team is also
@@ -48,17 +59,19 @@ come from the Ghost Recon mod's string table).
 Scripts can switch too: `selectPlayer unit` takes over `unit`, a living
 soldier of the player's group; `teamOrder [team, order, position]` gives a
 team order (team `"Alpha"`, `"Bravo"` or `"Squad"`; order `"hold"`,
-`"advance"` with a position, `"regroup"`, `"recon"`, `"assault"` or
-`"suppress"`), returning true when someone was ordered.
+`"advance"` with a position, `"bound"` with a position (the team named moves
+first), `"regroup"`, `"recon"`, `"assault"` or `"suppress"`), returning true
+when someone was ordered.
 
 ## Code
 
 - `AI/SquadControl.*`: `Squad::SwitchPlayerTo`, `SwitchToNext`,
   `AssignFireTeams`, `SelectTeam`, the team orders (`OrderHold`,
-  `OrderAdvance`, `OrderRegroup`, `OrderRules`), and `Update` (called every
-  frame from `World::Simulate`, before the camera keys).
+  `OrderAdvance`, `OrderRegroup`, `OrderRules`), bounding (`OrderBound`,
+  stepped by `Update`), and `Update` (called every frame from
+  `World::Simulate`, before the camera keys).
 - Key actions `UASquadNext`, `UASquadPrev`, `UATeamAlpha`, `UATeamBravo`,
-  `UATeamHold`, `UATeamAdvance`, `UATeamRegroup`, `UATeamRules`
+  `UATeamHold`, `UATeamAdvance`, `UATeamRegroup`, `UATeamRules`, `UATeamBound`
   (`Input/UserAction.hpp`, defaults in `InputSubsystem::GetUserActionDesc`).
 - `selectPlayer` and `teamOrder` script commands
   (`Game/Commands/GameStateExtUi.cpp`).

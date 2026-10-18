@@ -53,6 +53,15 @@ bool OrderAdvance(AIGroup* group, Team team, Vector3Par destination); // move th
 bool OrderRegroup(AIGroup* group, Team team);                         // back into formation
 bool OrderRules(AIGroup* group, Team team, Rules rules);
 
+// Bounding overwatch to `destination`: one fire team moves a bound (about
+// 40 m) while the other kneels and covers towards the destination, then they
+// swap, leapfrogging until both are there. `first` is the team that moves
+// first (TeamMain = Alpha). Needs soldiers in both teams; false otherwise.
+// Any other team order (or a new bound) ends it.
+bool OrderBound(AIGroup* group, Team first, Vector3Par destination);
+bool IsBounding();
+void StopBounding(); // the teams stay where they are
+
 // Per frame, from World::Simulate: the squad keys (next/previous soldier,
 // select Alpha/Bravo, team orders) and fire team assignment for the
 // player's group. Orders go to the team last selected with its key (pressing

@@ -2877,7 +2877,8 @@ GameValue ObjSelectPlayer(const GameState* state, GameValuePar oper1)
 
 // teamOrder [team, order, position]: a Ghost Recon team order to the player's
 // squad, as the order keys give it. team: "Alpha", "Bravo" or "Squad"; order:
-// "hold", "advance" (needs the position), "regroup", or rules of engagement
+// "hold", "advance" (needs the position), "regroup", "bound" (needs the
+// position; team = the team that moves first), or rules of engagement
 // "recon", "assault", "suppress". True when someone was ordered.
 GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
 {
@@ -2898,6 +2899,19 @@ GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
     Team team = stricmp(teamName, "Alpha") == 0   ? Squad::Alpha
                 : stricmp(teamName, "Bravo") == 0 ? Squad::Bravo
                                                   : TeamMain;
+    if (stricmp(order, "hold") == 0 || stricmp(order, "advance") == 0 || stricmp(order, "regroup") == 0)
+    {
+        Squad::StopBounding();
+    }
+    if (stricmp(order, "bound") == 0)
+    {
+        Vector3 pos;
+        if (array.Size() < 3 || !GetPos(state, pos, array[2]))
+        {
+            return false;
+        }
+        return Squad::OrderBound(group, team, pos);
+    }
     if (stricmp(order, "hold") == 0)
     {
         return Squad::OrderHold(group, team);
