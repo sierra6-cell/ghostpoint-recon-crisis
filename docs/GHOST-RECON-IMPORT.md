@@ -202,6 +202,12 @@ stays stock: Nogova's is empty). Some Nogova blocks are taller than the stock
 ones, so the maps' placements would sink them; the engine now puts every
 forest block's origin on the ground from below as well as from above
 (`Landscape::ObjectCreate`), which leaves the stock forests where they were.
+Nogova's forest foliage is a little more colourful than the stock forests'
+(the same textures on Everon, Malden and Kolgujev): any Nogova block texture
+more saturated than the stock foliage (mean HSL saturation 0.26) is toned
+down to it, as a copy in `\gr\nfo\`, and the blocks are pointed at the copies
+(`ToneDownNogovaForests`; four textures, the broadleaf canopies most, 0.40 to
+0.26).
 
 ## Radio voices
 

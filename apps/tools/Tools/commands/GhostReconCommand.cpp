@@ -24,6 +24,8 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <set>
+#include <cstring>
 #include <sstream>
 #include <cmath>
 #include <string>
@@ -1798,6 +1800,129 @@ GR::FoliageFit StockFit(const fs::path& p3d, bool bush)
     return fit;
 }
 
+// Mean colour saturation (HSL) of a texture's opaque pixels.
+float MeanSaturation(const std::vector<uint8_t>& rgba)
+{
+    double sum = 0;
+    size_t n = 0;
+    for (size_t i = 0; i + 3 < rgba.size(); i += 4)
+    {
+        if (rgba[i + 3] < 128)
+        {
+            continue;
+        }
+        const float r = rgba[i] / 255.f, g = rgba[i + 1] / 255.f, b = rgba[i + 2] / 255.f;
+        const float mx = std::max({r, g, b}), mn = std::min({r, g, b}), l = (mx + mn) / 2;
+        if (mx > mn)
+        {
+            sum += l <= 0.5f ? (mx - mn) / (mx + mn) : (mx - mn) / (2 - mx - mn);
+        }
+        n++;
+    }
+    return n ? static_cast<float>(sum / n) : 0;
+}
+
+// Nogova's forest textures are a little more colourful than the stock forests'
+// (the same on Everon, Malden and Kolgujev): any that is more saturated than
+// the stock forest foliage is toned down to it, as a copy in the gr addon
+// (\gr\nfo\), and the Nogova blocks in data3d point at the copies. The paths
+// keep their length ("o\tree\x.pac" -> "gr\nfo\x.paa"), so the models' texture
+// names are patched in place.
+template <typename BlockPlan>
+void ToneDownNogovaForests(const fs::path& addon, const fs::path& data3d, const fs::path& stagingRoot,
+                           const fs::path& staging, const BlockPlan* blocks, size_t blockCount)
+{
+    constexpr float StockForestSaturation = 0.26f; // mean of the stock forest foliage textures
+    const std::string from = "o\\tree\\", to = "gr\\nfo\\";
+    fs::path textures = stagingRoot / "otex";
+    if (PboCommand::Extract(addon.string(), textures.string(), "tree\\") != 0)
+    {
+        return;
+    }
+    std::set<std::string> done;
+    int toned = 0;
+    for (size_t i = 0; i < blockCount; i++)
+    {
+        fs::path model = data3d / (std::string(blocks[i].stock) + ".p3d");
+        if (!fs::exists(model))
+        {
+            continue;
+        }
+        auto bytes = ReadFile(model);
+        bool patched = false;
+        for (size_t at = 0; at + from.size() < bytes.size(); at++)
+        {
+            if (std::memcmp(bytes.data() + at, from.data(), from.size()) != 0)
+            {
+                continue;
+            }
+            size_t end = at + from.size();
+            while (end < bytes.size() && bytes[end] != 0 && end - at < 64)
+            {
+                end++;
+            }
+            std::string name(reinterpret_cast<const char*>(bytes.data()) + at, end - at);
+            std::string stem = Lower(fs::path(name.substr(from.size())).stem().string());
+            if (Lower(Ext(name)) != ".pac" && Lower(Ext(name)) != ".paa")
+            {
+                continue;
+            }
+            fs::path copy = staging / "nfo" / (stem + ".paa");
+            if (!done.count(stem))
+            {
+                done.insert(stem);
+                fs::path source = textures / "tree" / fs::path(name.substr(from.size()));
+                auto img = Poseidon::Image::FromFile(source.string());
+                if (!img.valid())
+                {
+                    continue;
+                }
+                auto rgba = img.ToRGBA().data();
+                const float saturation = MeanSaturation(rgba);
+                if (saturation <= StockForestSaturation)
+                {
+                    continue;
+                }
+                const float keep = StockForestSaturation / saturation;
+                bool alpha = false;
+                for (size_t p = 0; p + 3 < rgba.size(); p += 4)
+                {
+                    const float grey = 0.299f * rgba[p] + 0.587f * rgba[p + 1] + 0.114f * rgba[p + 2];
+                    for (int c = 0; c < 3; c++)
+                    {
+                        rgba[p + c] = static_cast<uint8_t>(std::clamp(grey + (rgba[p + c] - grey) * keep, 0.f, 255.f));
+                    }
+                    alpha = alpha || rgba[p + 3] < 255;
+                }
+                fs::create_directories(copy.parent_path());
+                auto out = Poseidon::Image::FromRGBA(img.width(), img.height(), rgba);
+                if (!Poseidon::PAAEncoder::WritePAA(
+                        copy.string(), out, alpha ? Poseidon::PixelFormat::ARGB4444 : Poseidon::PixelFormat::DXT1))
+                {
+                    throw std::runtime_error("cannot write " + copy.string());
+                }
+                std::cout << "  " << name << ": saturation " << saturation << " -> " << StockForestSaturation
+                          << std::endl;
+                toned++;
+            }
+            if (!fs::exists(copy))
+            {
+                continue;
+            }
+            // same length: "o\tree\" -> "gr\nfo\", ".pac" -> ".paa"
+            std::memcpy(bytes.data() + at, to.data(), to.size());
+            std::memcpy(bytes.data() + end - 4, ".paa", 4);
+            patched = true;
+        }
+        if (patched)
+        {
+            std::ofstream(model, std::ios::binary | std::ios::trunc)
+                .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        }
+    }
+    std::cout << "Forest blocks: " << toned << " Nogova textures toned down to the stock forests' colour" << std::endl;
+}
+
 // Builds <mod>\Dta\data3d.pbo; foliage textures go to the gr addon's \f\.
 void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path& stagingRoot, const fs::path& staging,
                   const fs::path& mod)
@@ -1919,6 +2044,10 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
         }
     }
     std::cout << "Forest blocks: " << blocksReplaced << " replaced with Nogova's" << std::endl;
+    if (blocksReplaced > 0)
+    {
+        ToneDownNogovaForests(addon, data3d, stagingRoot, staging, blocks, sizeof(blocks) / sizeof(blocks[0]));
+    }
 
     fs::create_directories(mod / "Dta");
     if (PboCommand::Pack(data3d.string(), (mod / "Dta" / "data3d.pbo").string(), false) != 0)
