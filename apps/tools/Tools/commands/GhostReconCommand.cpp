@@ -843,6 +843,14 @@ const SpecialState SpecialStates[] = {
     {"BinocCrouchToCrouch", "138_tue_binoc_hls", false, false, false, 1},
     {"LyingToBinocLying", "561_tpe_binoc_drw", false, false, false, 1},
     {"BinocLyingToLying", "564_tpe_binoc_hls", false, false, false, 1},
+    // rifle <-> pistol (the draw states AddHandGunMoves makes): the pistol drawn
+    // from the thigh with the rifle slung, or the rifle brought round again
+    {"CombatToHandGunStand", "156_tue_pst_drw_thi", false, false, false, 1},
+    {"CrouchToHandGunCrouch", "2903_tce_pst_draw", false, false, false, 1},
+    {"LyingToHandGunLying", "554_tpe_pst_drw", false, false, false, 1},
+    {"HandGunStandToCombat", "167_tue_rfl_draw", true, false, false, 1},
+    {"HandGunCrouchToCrouch", "2901_tce_rfl_draw", true, false, false, 1},
+    {"HandGunLyingToLying", "530_tpe_rfl_drw", true, false, false, 1},
     // combat <-> safe: the rifle goes onto the back and comes off it
     {"CombatToStand", "169_tue_rfl_hls", true, false, false, 1},
     {"StandToCombat", "167_tue_rfl_draw", true, false, false, 1},
@@ -1152,11 +1160,7 @@ void AddHandGunMoves(std::vector<std::string>& lines)
             extra.push_back("\t\t\"" + b + "\",");
             extra.push_back("\t\t1,");
         };
-        for (const auto& s : stances)
-        {
-            pair(s.rifle, s.name);
-            pair(s.name, s.rifle);
-        }
+        // (rifle <-> pistol goes through the draw states added below)
         pair("HandGunStand", "HandGunCrouch");
         pair("HandGunCrouch", "HandGunStand");
         pair("HandGunCrouch", "HandGunLying");
@@ -1233,6 +1237,28 @@ void AddHandGunMoves(std::vector<std::string>& lines)
             {
                 state(std::string(s.name) + turn, std::string(s.rifleMoves) + turn, actions.c_str());
             }
+            // Switching weapons plays a draw: rifle -> pistol (CombatToHandGunStand)
+            // and back (HandGunStandToCombat), each a one-shot state between the two.
+            auto draw = [&](const std::string& from, const std::string& to, const std::string& toActions, bool pistol)
+            {
+                extra.push_back("\t\tclass " + from + "To" + to + ": Default");
+                extra.push_back("\t\t{");
+                extra.push_back("\t\t\tactions=\"" + toActions + "\";");
+                extra.push_back("\t\t\tfile=\"\";");
+                extra.push_back("\t\t\tspeed=-1;");
+                extra.push_back("\t\t\tlooped=0;");
+                extra.push_back("\t\t\tsoundEnabled=0;");
+                extra.push_back("\t\t\tenableOptics=0;");
+                if (pistol)
+                {
+                    extra.push_back("\t\t\tshowHandGun=1;");
+                }
+                extra.push_back("\t\t\tconnectFrom[]={\"" + from + "\",0.5};");
+                extra.push_back("\t\t\tconnectTo[]={\"" + to + "\",0.5};");
+                extra.push_back("\t\t};");
+            };
+            draw(s.rifle, s.name, actions, true);
+            draw(s.name, s.rifle, s.actions, false);
         }
         lines.insert(lines.begin() + close, extra.begin(), extra.end());
     }
