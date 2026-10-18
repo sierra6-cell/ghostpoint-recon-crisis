@@ -804,9 +804,96 @@ struct StatePlan
     GR::WeaponPlacement weapons; // which weapon is in the hands, which slung
 };
 
+// States with an animation of their own in Ghost Recon: stance changes, raising
+// and lowering launchers and binoculars, idle variants, the relaxed and safe
+// (weapon slung) stances and the sprint.
+struct SpecialState
+{
+    const char* state;
+    const char* legs; // whole-body animation
+    bool rifleInHands;
+    bool launcherInHands;
+    bool travel;
+    float rate;
+};
+
+const SpecialState SpecialStates[] = {
+    // stance changes (rifle); they move the body (prone lies ahead of the feet),
+    // so their travel moves the soldier as in Ghost Recon
+    {"CombatToCrouch", "995_tts_u_c", true, false, true, 1},
+    {"CrouchToCombat", "993_tts_c_u", true, false, true, 1},
+    {"CombatToLying", "994_tts_u_p", true, false, true, 1},
+    {"CombatRunFToLying", "994_tts_u_p", true, false, true, 1},
+    {"LyingToCombat", "996_tts_p_u", true, false, true, 1},
+    {"LyingToCombatRun", "996_tts_p_u", true, false, true, 1},
+    {"CrouchToLying", "999_tts_c_p", true, false, true, 1},
+    {"LyingToCrouch", "997_tts_p_c", true, false, true, 1},
+    // raising and lowering the launcher (kneeling) and binoculars
+    {"CombatToWeapon", "2906_tce_at4_draw", false, true, false, 1},
+    {"CrouchToWeapon", "2906_tce_at4_draw", false, true, false, 1},
+    {"LyingToWeapon", "2906_tce_at4_draw", false, true, false, 1},
+    {"WeaponToCombat", "2907_tce_at4_hls", false, true, false, 1},
+    {"WeaponToCrouch", "2907_tce_at4_hls", false, true, false, 1},
+    {"WeaponToLying", "2907_tce_at4_hls", false, true, false, 1},
+    {"CombatToBinoc", "136_tue_binoc_drw", false, false, false, 1},
+    {"StandToBinocStand", "136_tue_binoc_drw", false, false, false, 1},
+    {"CrouchToBinocCrouch", "136_tue_binoc_drw", false, false, false, 1},
+    {"BinocToCombat", "138_tue_binoc_hls", false, false, false, 1},
+    {"BinocStandToStand", "138_tue_binoc_hls", false, false, false, 1},
+    {"BinocCrouchToCrouch", "138_tue_binoc_hls", false, false, false, 1},
+    {"LyingToBinocLying", "561_tpe_binoc_drw", false, false, false, 1},
+    {"BinocLyingToLying", "564_tpe_binoc_hls", false, false, false, 1},
+    // combat <-> safe: the rifle goes onto the back and comes off it
+    {"CombatToStand", "169_tue_rfl_hls", true, false, false, 1},
+    {"StandToCombat", "167_tue_rfl_draw", true, false, false, 1},
+    // idle variants the engine picks now and then (variantsAI / variantsPlayer)
+    {"CombatStillPlayer", "003_tum_idle6", true, false, false, 1},
+    {"CombatStillV1", "122_tum_idle2", true, false, false, 1},
+    {"LyingStillV1", "503_tpm_idle2", true, false, false, 1},
+    // relaxed (aware, weapon lowered)
+    {"CombatRelaxed", "089_tsm_base", true, false, false, 1},
+    {"CombatRelaxedStill", "089_tsm_idle2", true, false, false, 1},
+    // safe and careless: the rifle slung on the back, arms free (Ghost Recon's
+    // walking pace, about 1.4 m/s; the run is that walk played faster)
+    {"Stand", "1034_tsm_id_bs", false, false, false, 1},
+    {"StandVar2", "089_tsm_idle1", false, false, false, 1},
+    {"StandWalkF", "923_npc_wlk3", false, false, true, 1},
+    {"StandWalkLF", "923_npc_wlk3", false, false, true, 1},
+    {"StandWalkRF", "923_npc_wlk3", false, false, true, 1},
+    {"StandWalkB", "924_npc_wlkb3", false, false, true, 1},
+    {"StandWalkLB", "924_npc_wlkb3", false, false, true, 1},
+    {"StandWalkRB", "924_npc_wlkb3", false, false, true, 1},
+    {"StandRunF", "923_npc_wlk3", false, false, true, 1.8f},
+    // sprint: the weapon lowered across the body
+    {"CombatSprintF", "094_tsm_wf3", true, false, true, 1.6f},
+    {"CombatSprintLF", "094_tsm_wf3", true, false, true, 1.6f},
+    {"CombatSprintRF", "094_tsm_wf3", true, false, true, 1.6f},
+    {"CrouchSprintF", "094_tsm_wf3", true, false, true, 1.6f},
+    {"CrouchSprintLF", "094_tsm_wf3", true, false, true, 1.6f},
+    {"CrouchSprintRF", "094_tsm_wf3", true, false, true, 1.6f},
+    {"CrouchToCrouchSprintF", "094_tsm_wf3", true, false, true, 1.6f},
+};
+
 // Picks the Ghost Recon animation for a Cold War Assault move state from its name.
 StatePlan PlanState(const std::string& state)
 {
+    for (const auto& special : SpecialStates)
+    {
+        if (state == special.state)
+        {
+            StatePlan plan;
+            plan.legs = special.legs;
+            plan.travel = special.travel;
+            plan.rate = special.rate;
+            plan.weapons.rifleInHands = special.rifleInHands;
+            plan.weapons.launcherInHands = special.launcherInHands;
+            // named after the animation (states sharing one share the file)
+            plan.rtm = std::string("g_") + Lower(special.legs) + (special.rifleInHands ? "" : "_s") +
+                       (special.launcherInHands ? "_l" : "") +
+                       (special.rate != 1 ? "_x" + std::to_string(static_cast<int>(special.rate * 10)) : "") + ".rtm";
+            return plan;
+        }
+    }
     std::string name = state;
     // A transition plays the destination's pose.
     size_t to = name.find("To");
