@@ -698,6 +698,66 @@ MLOD::WriterLod ToVisualLod(const Model& model, const ConvertOptions& options)
                 }
             }
         }
+        // A vertex no bone moves (no influence, or only ones below the engine's
+        // 1/128 weight step, which it rounds down) would stay at its bind
+        // position while the rest of the body animates, dragging its faces along
+        // like caught cloth: it is given the weights of the nearest vertex that
+        // has some. Every vertex's weights are then made to add up to 1.
+        constexpr float MinWeight = 1.0f / 128;
+        auto weighted = [&](size_t p)
+        {
+            float total = 0;
+            for (const auto& sel : bones)
+            {
+                total += sel.pointWeights[p] >= MinWeight ? sel.pointWeights[p] : 0;
+            }
+            return total > 0;
+        };
+        std::vector<size_t> loose, anchored;
+        for (size_t p = 0; p < lod.points.size(); p++)
+        {
+            (weighted(p) ? anchored : loose).push_back(p);
+        }
+        for (size_t p : loose)
+        {
+            size_t best = SIZE_MAX;
+            float bestD = 1e30f;
+            for (size_t q : anchored)
+            {
+                const float dx = lod.points[p].x - lod.points[q].x, dy = lod.points[p].y - lod.points[q].y,
+                            dz = lod.points[p].z - lod.points[q].z;
+                const float d = dx * dx + dy * dy + dz * dz;
+                if (d < bestD)
+                {
+                    bestD = d;
+                    best = q;
+                }
+            }
+            if (best == SIZE_MAX)
+            {
+                break;
+            }
+            for (auto& sel : bones)
+            {
+                sel.pointWeights[p] = sel.pointWeights[best];
+            }
+        }
+        for (size_t p = 0; p < lod.points.size(); p++)
+        {
+            float total = 0;
+            for (auto& sel : bones)
+            {
+                if (sel.pointWeights[p] < MinWeight)
+                {
+                    sel.pointWeights[p] = 0;
+                }
+                total += sel.pointWeights[p];
+            }
+            for (auto& sel : bones)
+            {
+                sel.pointWeights[p] = total > 0 ? sel.pointWeights[p] / total : 0;
+            }
+        }
         for (auto& sel : bones)
         {
             lod.selections.push_back(std::move(sel));
