@@ -1,10 +1,11 @@
 #pragma once
 
 // Ghost Recon squad play: the player can take over any soldier of his squad,
-// and the squad is split into two fire teams, Alpha and Bravo.
+// and the squad is split into fire teams, Alpha, Bravo and (big squads) Charlie.
 //
 // Switching moves the player into the other soldier and makes him the group
-// leader, so the player commands the squad from whichever body he is in; the
+// leader, so the player commands the whole squad from whichever body he is in
+// (as in Ghost Recon, where nobody else leads); the
 // soldier he leaves goes back to the AI. Fire teams use the engine's unit
 // teams: Alpha is the red team, Bravo the green one. Selecting a team selects
 // its soldiers for the command menu, so the next order goes to that team.
@@ -33,9 +34,9 @@ bool SwitchPlayerTo(AIUnit* target);
 // Ghost Recon: the mission goes on while the squad lives. Called every frame
 // of a single-player mission: with the player alive it notes his squad; once
 // he is dead it plays a Ghost Recon death sting, lets the death be seen for
-// DeathPause seconds, then puts him in the next living soldier of his squad
-// (who leads it if the dead man did). Returns false when nobody is left: the
-// mission is lost.
+// DeathPause seconds, then puts him in the next living soldier of his fire
+// team (of the squad, when the team is gone), who then commands the squad.
+// Returns false when nobody is left: the mission is lost.
 constexpr float DeathPause = 2.5f;
 void NotePlayerAlive(AIUnit* player);
 bool ContinueAfterDeath();
@@ -46,9 +47,9 @@ bool FightsOn();
 // group, in slot order, wrapping round.
 bool SwitchToNext(int direction);
 
-// Splits a Ghost Recon squad into fire teams when none are assigned: the
-// first half of the slots (the leader's) is Alpha, the rest Bravo. Only
-// groups of Ghost Recon soldiers (class names starting "GR_") are touched.
+// Splits the player's squad (Ghost Recon's or stock) into fire teams when none
+// are assigned, in slot order: up to six men two teams (Alpha, Bravo), more
+// three (and Charlie).
 void AssignFireTeams(AIGroup* group);
 
 // Selects the soldiers of a fire team (not the player) for the command menu.

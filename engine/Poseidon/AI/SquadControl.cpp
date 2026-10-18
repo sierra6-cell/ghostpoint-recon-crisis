@@ -69,8 +69,9 @@ bool SwitchPlayerTo(AIUnit* target)
         return false;
     }
 
-    // The player keeps command of the squad from whichever soldier he is in.
-    const bool lead = group->Leader() == current;
+    // As in Ghost Recon, the player commands the whole squad from whichever
+    // soldier he is in.
+    const bool lead = true;
     // The soldier left behind goes back to the AI, waiting for orders.
     if (IsAlive(current))
     {
@@ -86,7 +87,6 @@ namespace
 // soldier's brain may have left the group).
 OLink<AIGroup> GSquad;
 int GSlot = 0;
-bool GLeading = false;
 bool GDying = false;
 Foundation::Time GDiedAt;
 } // namespace
@@ -95,22 +95,28 @@ void NotePlayerAlive(AIUnit* player)
 {
     GSquad = player->GetGroup();
     GSlot = player->ID();
-    GLeading = GSquad && GSquad->Leader() == player;
     GDying = false;
 }
 
 namespace
 {
 // The next living soldier of the player's squad after his slot, or null.
+// The next living soldier of the player's own fire team after his slot, or,
+// with none left in it, of the whole squad; null when nobody is left.
 AIUnit* NextInSquad()
 {
     AIGroup* group = GSquad;
-    for (int step = 1; group && step < MAX_UNITS_PER_GROUP; step++)
+    const Team team = GSlot > 0 ? GetTeam(GSlot - 1) : TeamMain;
+    for (int pass = team == TeamMain ? 1 : 0; group && pass < 2; pass++)
     {
-        AIUnit* unit = group->UnitWithID((GSlot - 1 + step) % MAX_UNITS_PER_GROUP + 1);
-        if (IsAlive(unit))
+        for (int step = 1; step < MAX_UNITS_PER_GROUP; step++)
         {
-            return unit;
+            const int slot = (GSlot - 1 + step) % MAX_UNITS_PER_GROUP;
+            AIUnit* unit = group->UnitWithID(slot + 1);
+            if (IsAlive(unit) && (pass == 1 || GetTeam(slot) == team))
+            {
+                return unit;
+            }
         }
     }
     return nullptr;
@@ -124,7 +130,6 @@ bool FightsOn()
 
 bool ContinueAfterDeath()
 {
-    AIGroup* group = GSquad;
     AIUnit* next = NextInSquad();
     if (!next)
     {
@@ -148,7 +153,7 @@ bool ContinueAfterDeath()
     {
         return true; // the death is seen first
     }
-    Become(next, GLeading || !IsAlive(group->Leader()));
+    Become(next, true); // the player commands the squad from whoever he is in
     NotePlayerAlive(next);
     return true;
 }
@@ -210,13 +215,7 @@ void AssignFireTeams(AIGroup* group)
     {
         return;
     }
-    // only Ghost Recon squads, and only when nothing is assigned yet
-    AIUnit* leader = group->Leader();
-    EntityAI* vehicle = leader ? leader->GetVehicle() : nullptr;
-    if (!vehicle || std::strncmp(vehicle->GetType()->GetName(), "GR_", 3) != 0)
-    {
-        return;
-    }
+    // any squad (Ghost Recon's or stock), only when nothing is assigned yet
     int slots[MAX_UNITS_PER_GROUP];
     int count = 0;
     for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
@@ -234,10 +233,11 @@ void AssignFireTeams(AIGroup* group)
     {
         return;
     }
-    const int alpha = (count + 1) / 2;
+    // up to six men: two teams (Ghost Recon's); more: three
+    const int teams = count > 6 ? 3 : 2;
     for (int n = 0; n < count; n++)
     {
-        SetTeam(slots[n], n < alpha ? Alpha : Bravo);
+        SetTeam(slots[n], FireTeams[n * teams / count]);
     }
 }
 

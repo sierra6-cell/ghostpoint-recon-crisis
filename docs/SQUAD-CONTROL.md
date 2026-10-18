@@ -21,20 +21,22 @@ Keys can be changed on the Controls screen (Common: "Next squad member",
 come from the Ghost Recon mod's string table).
 
 - **Switching** puts the player in the other soldier and makes him the group
-  leader, so the squad stays under the player's command whichever soldier he
-  is in. The soldier left behind goes back to the AI and waits for orders. A
+  leader (even if he was not leading before), so the whole squad is under the
+  player's command whichever soldier he is in: as in Ghost Recon, nobody else
+  leads. The soldier left behind goes back to the AI and waits for orders. A
   hint names the new soldier and his team.
 - **When the player's soldier dies** (single player), the mission goes on as
   in Ghost Recon: one of Ghost Recon's six death stings plays (`GR_Death1`..`6`
   in the mod's CfgMusic), the death is seen for 2.5 s, then the player is in
-  the next living soldier of the squad (by slot), who takes command if the
-  dead man had it. The stock death camera (`onPlayerKilled.sqs`) does not run
+  the next living soldier of his own fire team (by slot, wrapping round), or of
+  the squad once the team is gone, and commands the squad from there. The stock death camera (`onPlayerKilled.sqs`) does not run
   while the squad fights on. The mission is lost only when the whole squad is
   down. (`Squad::ContinueAfterDeath`, called from the mission-end check.)
 - **Fire teams** use the engine's unit teams: Alpha is red, Bravo green (the
-  colours of the slot numbers in the squad bar). A Ghost Recon squad with no
-  teams assigned is split when the mission starts: the first half of the
-  slots is Alpha, the rest Bravo. The command menu's Team items can reassign
+  colours of the slot numbers in the squad bar), Charlie blue. Any squad
+  (Ghost Recon's or stock, the campaign's included) with no teams assigned is
+  split when the player joins it, in slot order: up to six men into Alpha and
+  Bravo (the first half Alpha), more into thirds, Alpha, Bravo and Charlie. The command menu's Team items can reassign
   soldiers.
 - **Team orders by key**: `;` or `'` picks the team the order keys command
   (pressing the same key again goes back to the whole squad; the hint says
