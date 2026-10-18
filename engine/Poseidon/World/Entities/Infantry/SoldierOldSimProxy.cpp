@@ -507,6 +507,22 @@ int Man::PassNum(int lod)
     return base::PassNum(lod);
 }
 
+// Scope picture-in-picture: the scope's aperture, in fractions of the screen
+// height (the stock scope overlays' clear circle, drawn round, reaches about
+// half the height), and the fade from the scope to the view around it.
+constexpr float ScopeApertureRadius = 0.47f;
+constexpr float ScopeApertureFade = 0.04f;
+
+bool Man::HasMagnifiedScope() const
+{
+    if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots())
+    {
+        return false;
+    }
+    const MuzzleType* muzzle = GetMagazineSlot(_currentWeapon)._muzzle;
+    return muzzle && muzzle->_opticsModel && muzzle->_opticsZoomMin <= WeaponHandling::SniperZoomMax;
+}
+
 void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
 {
     if (level == LOD_INVISIBLE)
@@ -524,6 +540,10 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
 #endif
     if (GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this)
     {
+        if (GWorld->IsDrawingScopeSurroundings())
+        {
+            return; // the wide view around a scope: neither the scope nor the man
+        }
         if (_currentWeapon >= 0)
         {
             WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
@@ -554,8 +574,17 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     _mGunFireFrames--;
                     // binoculars are a 4:3 vignette (scopes keep full width) â€” stretch when bars off.
                     const bool isBinocular = BinocularSelected();
-                    const bool preserve4x3 = isBinocular && AspectRatio::ArePillarboxBarsEnabled();
+                    // Scope picture-in-picture: the scope drawn round, and the
+                    // wide view around it instead of the overlay's black.
+                    const bool pip = GWorld->IsScopePictureInPicture() && !isBinocular;
+                    const bool preserve4x3 = (isBinocular && AspectRatio::ArePillarboxBarsEnabled()) || pip;
                     Draw2D(oShape, 0, GetOpticsColor(this), /*preserveAspect4x3*/ preserve4x3);
+                    if (pip)
+                    {
+                        const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
+                        GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, ScopeApertureRadius,
+                                                     ScopeApertureRadius + ScopeApertureFade);
+                    }
                     if (isBinocular)
                         Object::DrawWidescreenPillarbox();
                 }

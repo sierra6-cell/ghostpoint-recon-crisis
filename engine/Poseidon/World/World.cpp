@@ -10,6 +10,7 @@
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/Input/CheatCode.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Rendering/Frame/WorldFrameObserver.hpp>
@@ -118,6 +119,166 @@ void World_ClearTriViewOverride()
 void World::UpdateInputContext()
 {
     InputSubsystem::Instance().SetContext(ResolveInputContext());
+}
+
+// Puts the landscape's objects in view (of the scene camera) up for drawing.
+void World::CollectObjectsForDrawing(Object* camInsideVehicle)
+{
+    LandBegEnd objBegEnd;
+    Landscape::CalculBoundingRect(objBegEnd, *_scene.GetCamera(), _scene.GetFogMaxRange(), ObjGrid);
+
+    int x, z;
+    int xMin = objBegEnd.xBeg, xMax = objBegEnd.xEnd;
+    int zMin = objBegEnd.zBeg, zMax = objBegEnd.zEnd;
+    if (GScene->GetObjectShadows() || GScene->GetVehicleShadows())
+    {
+#define SHADOW_BORDER 2
+        xMin -= SHADOW_BORDER, xMax += SHADOW_BORDER;
+        zMin -= SHADOW_BORDER, zMax += SHADOW_BORDER;
+    }
+    if (xMin < 0)
+    {
+        xMin = 0;
+    }
+    if (xMin > ObjRange - 1)
+    {
+        xMin = ObjRange - 1;
+    }
+    if (xMax < 0)
+    {
+        xMax = 0;
+    }
+    if (xMax > ObjRange - 1)
+    {
+        xMax = ObjRange - 1;
+    }
+    if (zMin < 0)
+    {
+        zMin = 0;
+    }
+    if (zMin > ObjRange - 1)
+    {
+        zMin = ObjRange - 1;
+    }
+    if (zMax < 0)
+    {
+        zMax = 0;
+    }
+    if (zMax > ObjRange - 1)
+    {
+        zMax = ObjRange - 1;
+    }
+#define RECT_CLIPPERS 1
+    for (z = zMin; z <= zMax; z++)
+    {
+        for (x = xMin; x <= xMax; x++)
+        {
+            // build if necessary
+            const ObjectList& list = GLandscape->GetObjects(z, x);
+            if (list.Null())
+            {
+                continue;
+            }
+            Vector3Val bCenter = list->GetBSphereCenter();
+            float bRadius = list->GetBSphereRadius();
+            // Point3 cPos(VFastTransform,GScene->ScaledInvTransform(),bCenter);
+            const Camera& cam = *GScene->GetCamera();
+#if RECT_CLIPPERS
+            ClipFlags andClip = cam.IsClipped(bCenter, bRadius, 1);
+            if (andClip && list->GetNonStaticCount() <= 0)
+            {
+                continue;
+            }
+#endif
+            ClipFlags orClip = cam.MayBeClipped(bCenter, bRadius, 1);
+            int n = list.Size();
+            for (int i = 0; i < n; i++)
+            {
+                Object* obj = list[i];
+                PoseidonAssert(obj);
+                if (obj->Invisible())
+                {
+                    continue;
+                }
+                ClipFlags clip = orClip;
+#if RECT_CLIPPERS
+                if (obj->Static())
+                {
+                    if (andClip)
+                    {
+                        continue;
+                    }
+                }
+                else
+                {
+                    clip = ClipAll;
+                }
+#endif
+                if (obj == camInsideVehicle)
+                {
+                    _scene.ObjectForDrawing(obj, obj->InsideLOD(_camType), clip);
+#if _ENABLE_CHEATS
+                    if (DiagMode)
+                    {
+                        obj->DrawDiags();
+                    }
+#endif
+                }
+                else
+                {
+                    _scene.ObjectForDrawing(obj, -1, clip);
+#if _ENABLE_CHEATS
+                    if (DiagMode)
+                    {
+                        obj->DrawDiags();
+                    }
+#endif
+                }
+            }
+        }
+    }
+    for (int i = 0; i < NCloudlets(); i++)
+    {
+        _scene.CloudletForDrawing(GetCloudlet(i));
+    }
+    _scene.EndObjects(); // prepare objects for drawing
+
+    GEngine->EnableReorderQueues(true);
+}
+
+// Scope picture-in-picture, the surroundings: the scene drawn wide (the
+// unmagnified field of view), with a shorter draw distance, then captured
+// small and blurred by the engine, which clears the frame for the zoomed pass.
+// Man::Draw composites it around the scope.
+void World::DrawScopeSurroundings(Object* camInsideVehicle)
+{
+    // Eye relief: the wide view is what the other eye sees around the scope.
+    constexpr float WideFov = 0.75f;
+    constexpr float WideDrawDistance = 500;
+    Camera& camera = *_scene.GetCamera();
+    const float savedObjectsZ = ENGINE_CONFIG.objectsZ;
+    _scopeSurroundingsPass = true;
+    const float drawDistance = floatMin(_scene.GetFogMaxRange(), WideDrawDistance);
+    ENGINE_CONFIG.objectsZ = floatMin(savedObjectsZ, drawDistance);
+    _scene.SetFogMaxRangeOverride(drawDistance);
+    camera.SetPerspectiveForView(GEngine, 0.1f, drawDistance, WideFov);
+    camera.Adjust(GEngine);
+
+    _scene.BeginObjects();
+    _scene.SelectActiveLights(camInsideVehicle);
+    CollectObjectsForDrawing(camInsideVehicle);
+    _scene.GetLandscape()->Draw(_scene);
+    GEngine->EnableReorderQueues(false);
+    GEngine->FlushQueues();
+    _scene.ObjectsDrawn(); // the scope overlay is skipped in this pass (Man::Draw)
+    GEngine->FlushQueues();
+    GEngine->CaptureScopeBackground();
+
+    _scene.SetFogMaxRangeOverride(0);
+    _scopeSurroundingsPass = false;
+    ENGINE_CONFIG.objectsZ = savedObjectsZ;
+    camera.SetPerspectiveForView(GEngine, _drawNear, _scene.GetFogMaxRange(), _drawFov);
+    camera.Adjust(GEngine);
 }
 
 void World::Simulate(float deltaT, bool& enableDraw)
@@ -1249,6 +1410,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
         float cNear = 0.067f / fov;
         saturate(cNear, 0.07f, 0.2f);
         camera.SetPerspectiveForView(GEngine, cNear, _scene.GetFogMaxRange(), fov);
+        _drawFov = fov;
+        _drawNear = cNear;
         camera.Adjust(GEngine);
     }
 
@@ -1329,6 +1492,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             GLandscape->OnTimeSkipped();
         }
     }
+    _scopePip = false;
     if (enableDraw)
     {
         enableDraw = GEngine->IsAbleToDraw();
@@ -1342,6 +1506,15 @@ void World::Simulate(float deltaT, bool& enableDraw)
         if (AppConfig::Instance().IsViewerMode())
             color = PackedColor(Color(0.18f, 0.18f, 0.20f, 1.0f));
         GEngine->InitDraw(clear, color);
+        // Scope picture-in-picture: the surroundings are drawn first, wide and
+        // low-detail, captured blurred, then the frame is cleared for the scope.
+        Man* scopeMan = dyn_cast<Man>(CameraOn());
+        _scopePip = scopeMan && _camType == CamGunner && scopeMan == PlayerOn() && scopeMan->HasMagnifiedScope() &&
+                    !_showMap && IsDisplayEnabled() && _scene.GetLandscape() && !_cameraEffect;
+        if (_scopePip)
+        {
+            DrawScopeSurroundings(camInsideVehicle);
+        }
     }
 
     bool doSim = IsSimulationEnabled();
@@ -1382,126 +1555,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             if (!_showMap && IsDisplayEnabled())
             {
                 {
-                    LandBegEnd objBegEnd;
-                    Landscape::CalculBoundingRect(objBegEnd, *_scene.GetCamera(), _scene.GetFogMaxRange(), ObjGrid);
-
-                    int x, z;
-                    int xMin = objBegEnd.xBeg, xMax = objBegEnd.xEnd;
-                    int zMin = objBegEnd.zBeg, zMax = objBegEnd.zEnd;
-                    if (GScene->GetObjectShadows() || GScene->GetVehicleShadows())
-                    {
-#define SHADOW_BORDER 2
-                        xMin -= SHADOW_BORDER, xMax += SHADOW_BORDER;
-                        zMin -= SHADOW_BORDER, zMax += SHADOW_BORDER;
-                    }
-                    if (xMin < 0)
-                    {
-                        xMin = 0;
-                    }
-                    if (xMin > ObjRange - 1)
-                    {
-                        xMin = ObjRange - 1;
-                    }
-                    if (xMax < 0)
-                    {
-                        xMax = 0;
-                    }
-                    if (xMax > ObjRange - 1)
-                    {
-                        xMax = ObjRange - 1;
-                    }
-                    if (zMin < 0)
-                    {
-                        zMin = 0;
-                    }
-                    if (zMin > ObjRange - 1)
-                    {
-                        zMin = ObjRange - 1;
-                    }
-                    if (zMax < 0)
-                    {
-                        zMax = 0;
-                    }
-                    if (zMax > ObjRange - 1)
-                    {
-                        zMax = ObjRange - 1;
-                    }
-#define RECT_CLIPPERS 1
-                    for (z = zMin; z <= zMax; z++)
-                    {
-                        for (x = xMin; x <= xMax; x++)
-                        {
-                            // build if necessary
-                            const ObjectList& list = GLandscape->GetObjects(z, x);
-                            if (list.Null())
-                            {
-                                continue;
-                            }
-                            Vector3Val bCenter = list->GetBSphereCenter();
-                            float bRadius = list->GetBSphereRadius();
-                            // Point3 cPos(VFastTransform,GScene->ScaledInvTransform(),bCenter);
-                            const Camera& cam = *GScene->GetCamera();
-#if RECT_CLIPPERS
-                            ClipFlags andClip = cam.IsClipped(bCenter, bRadius, 1);
-                            if (andClip && list->GetNonStaticCount() <= 0)
-                            {
-                                continue;
-                            }
-#endif
-                            ClipFlags orClip = cam.MayBeClipped(bCenter, bRadius, 1);
-                            int n = list.Size();
-                            for (int i = 0; i < n; i++)
-                            {
-                                Object* obj = list[i];
-                                PoseidonAssert(obj);
-                                if (obj->Invisible())
-                                {
-                                    continue;
-                                }
-                                ClipFlags clip = orClip;
-#if RECT_CLIPPERS
-                                if (obj->Static())
-                                {
-                                    if (andClip)
-                                    {
-                                        continue;
-                                    }
-                                }
-                                else
-                                {
-                                    clip = ClipAll;
-                                }
-#endif
-                                if (obj == camInsideVehicle)
-                                {
-                                    _scene.ObjectForDrawing(obj, obj->InsideLOD(_camType), clip);
-#if _ENABLE_CHEATS
-                                    if (DiagMode)
-                                    {
-                                        obj->DrawDiags();
-                                    }
-#endif
-                                }
-                                else
-                                {
-                                    _scene.ObjectForDrawing(obj, -1, clip);
-#if _ENABLE_CHEATS
-                                    if (DiagMode)
-                                    {
-                                        obj->DrawDiags();
-                                    }
-#endif
-                                }
-                            }
-                        }
-                    }
-                    for (int i = 0; i < NCloudlets(); i++)
-                    {
-                        _scene.CloudletForDrawing(GetCloudlet(i));
-                    }
-                    _scene.EndObjects(); // prepare objects for drawing
-
-                    GEngine->EnableReorderQueues(true);
+                    CollectObjectsForDrawing(camInsideVehicle);
                 }
 
                 perf.Mark(Dev::FrameProfiler::PhaseDrawObjPrep);

@@ -454,6 +454,19 @@ class EngineGL33 : public Engine
     // Latches so an unusable target is not rebuilt every frame.
     bool _gammaUnavailable = false;
 
+    // Scope picture-in-picture (EngineGL33_Scope.cpp).
+    void CaptureScopeBackground() override;
+    void DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius) override;
+    bool PrepareScopeTargets(int w, int h);
+    unsigned int _scopeTex[2] = {0, 0};
+    unsigned int _scopeFbo[2] = {0, 0};
+    unsigned int _scopeVao = 0;
+    unsigned int _scopeBlurProgram = 0;
+    unsigned int _scopeCompositeProgram = 0;
+    int _scopeW = 0;
+    int _scopeH = 0;
+    bool _scopeUnavailable = false;
+
     // GL shader programs.  GL33 always uses shaders — there is no
     // fixed-function path to gate against.
     unsigned int _shaderProgram[NVertexShaders][NPixelShaderSpecular][NPixelShaderModes][NPixelShaders];

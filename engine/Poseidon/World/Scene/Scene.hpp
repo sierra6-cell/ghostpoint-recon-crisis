@@ -190,6 +190,7 @@ class Scene
     float _tacticalVisibility;                    // AI sensors
     float _rainRange;                             // display boundaries main control
     float _fogMaxRange, _fogMinRange;             // display boundaries
+    float _fogMaxRangeOverride = 0;               // SetFogMaxRangeOverride
     float _shadowFogMaxRange, _shadowFogMinRange; // display boundaries
 
     mutable float _lodInvWidth;
@@ -306,7 +307,12 @@ class Scene
     void LoadConfig();
     void SaveConfig() const;
 
-    float GetFogMaxRange() const { return _fogMaxRange; }
+    float GetFogMaxRange() const
+    {
+        return _fogMaxRangeOverride > 0 && _fogMaxRangeOverride < _fogMaxRange ? _fogMaxRangeOverride : _fogMaxRange;
+    }
+    // A shorter draw range for one pass (scope picture-in-picture); 0 = none.
+    void SetFogMaxRangeOverride(float range) { _fogMaxRangeOverride = range; }
     float GetFogMinRange() const { return _fogMinRange; }
     float GetShadowFogMaxRange() const { return _shadowFogMaxRange; }
     float GetShadowFogMinRange() const { return _shadowFogMinRange; }
@@ -386,4 +392,4 @@ extern Scene* GScene;
 #define IS_SHADOW_VEHICLE (GScene ? GScene->GetVehicleShadows() : true)
 #define IS_SHADOW_OBJECT (GScene ? GScene->GetObjectShadows() : true)
 
-}  // namespace Poseidon
+} // namespace Poseidon

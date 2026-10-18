@@ -836,6 +836,17 @@ class Engine : public IGraphicsEngine
     {
     }
 
+    /// Scope picture-in-picture. `CaptureScopeBackground` takes the frame drawn
+    /// so far (the wide, low-detail view rendered for the surroundings of a
+    /// scope), keeps a small blurred copy of it, and clears the frame for the
+    /// zoomed pass. `DrawScopeBackground` then draws that copy over the screen
+    /// outside a circle (centre and radii in fractions of the screen height,
+    /// fading in between the two radii), around the scope.
+    virtual void CaptureScopeBackground() {}
+    virtual void DrawScopeBackground(float /*centreX*/, float /*centreY*/, float /*innerRadius*/, float /*outerRadius*/)
+    {
+    }
+
     /// Read the current shadow depth map back and write it as a grayscale PNG
     /// (top-down) for eyeballing. Returns false if unsupported / nothing rendered.
     virtual bool DumpShadowMap(const char* /*path*/) { return false; }

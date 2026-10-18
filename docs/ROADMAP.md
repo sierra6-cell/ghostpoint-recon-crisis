@@ -66,4 +66,5 @@ Needs the Phase 0 import tool.
 
 | | Feature | Notes |
 | --- | --- | --- |
-| ⬜ | Picture-in-picture scopes for scoped weapons (queued) | Two ways, to try in this order. (1) Inverted: the zoomed world at full resolution inside the scope circle, and the unmagnified view around it rendered at lower resolution, with a shorter draw distance and a light blur: the main render plus a cheap low-detail pass, composited under a 2D scope ring. (2) Classic PIP: a second scene render into a texture in `PoseidonGL33/`, shown on a 3D scope model at the eye. Either way a per-weapon magnification (Ghost Recon `<ZoomSettings>`). |
+| ✅ | Picture-in-picture scopes for scoped weapons (inverted approach) | Through a magnified scope (sniper zoom) the zoomed world is drawn at full resolution inside the scope circle; the unmagnified view around it is rendered first in a cheap pass (draw distance at most 500 m, no player model) which is shrunk to a quarter size, blurred and composited around the round scope ring, darker near the tube. `World::DrawScopeSurroundings`, `PoseidonGL33/EngineGL33_Scope.cpp`, `Man::Draw`. |
+| ⬜ | Classic PIP and per-weapon magnification | A second scene render into a texture, shown on a 3D scope model at the eye; magnification per weapon from Ghost Recon `<ZoomSettings>`. Only if the inverted approach falls short. |

@@ -1,0 +1,248 @@
+// Scope picture-in-picture: the world around a scope, wide, low-detail and
+// blurred, composited around the zoomed scope view (see Engine.hpp).
+//
+// The frame is rendered twice when aiming through a scope: first the wide
+// view (shorter draw distance), which CaptureScopeBackground shrinks into a
+// small texture, blurs and clears away; then the zoomed view as usual. The
+// scope overlay is drawn round, and DrawScopeBackground paints the blurred
+// wide view over everything outside the scope's circle.
+
+#include <PoseidonGL33/EngineGL33.hpp>
+#include <PoseidonGL33/GL33BindCache.hpp>
+#include <glad/gl.h>
+#include <Poseidon/Graphics/Core/GLClear.hpp>
+#include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
+#include <Poseidon/Foundation/Logging/Logging.hpp>
+
+#include <algorithm>
+
+namespace
+{
+// The wide view is kept at this fraction of the frame's size per axis.
+constexpr int ScopeDownscale = 4;
+// Blur passes (horizontal + vertical each) over the small copy.
+constexpr int ScopeBlurPasses = 2;
+
+const char* s_vsScopeGLSL = R"(#version 330 core
+out vec2 vUV;
+void main()
+{
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    vUV = p;
+    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+}
+)";
+
+// Separable 9-tap Gaussian.
+const char* s_psScopeBlurGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D image;
+uniform vec2 step;
+out vec4 fragColor;
+void main()
+{
+    const float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
+    vec3 c = texture(image, vUV).rgb * w[0];
+    for (int i = 1; i < 5; i++)
+    {
+        c += texture(image, vUV + step * float(i)).rgb * w[i];
+        c += texture(image, vUV - step * float(i)).rgb * w[i];
+    }
+    fragColor = vec4(c, 1.0);
+}
+)";
+
+// The blurred wide view outside the scope's circle, darker towards the scope
+// (the eye's own view past the scope tube).
+const char* s_psScopeCompositeGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D image;
+uniform vec2 centre;     // pixels
+uniform vec2 radii;      // inner, outer, pixels
+out vec4 fragColor;
+void main()
+{
+    float d = distance(gl_FragCoord.xy, centre);
+    float a = smoothstep(radii.x, radii.y, d);
+    float shade = mix(0.35, 1.0, smoothstep(radii.y, radii.y * 1.6, d));
+    fragColor = vec4(texture(image, vUV).rgb * shade, a);
+}
+)";
+
+GLuint Compile(GLenum type, const char* source, const char* name)
+{
+    GLuint shader = glCreateShader(type);
+    glShaderSource(shader, 1, &source, nullptr);
+    glCompileShader(shader);
+    GLint ok = 0;
+    glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+    if (!ok)
+    {
+        char log[1024];
+        glGetShaderInfoLog(shader, sizeof(log), nullptr, log);
+        LOG_ERROR(Graphics, "GL33: scope shader {} failed: {}", name, log);
+        glDeleteShader(shader);
+        return 0;
+    }
+    return shader;
+}
+
+GLuint Build(const char* fsSource, const char* name)
+{
+    GLuint vs = Compile(GL_VERTEX_SHADER, s_vsScopeGLSL, name);
+    GLuint fs = Compile(GL_FRAGMENT_SHADER, fsSource, name);
+    GLuint program = 0;
+    if (vs && fs)
+    {
+        program = glCreateProgram();
+        glAttachShader(program, vs);
+        glAttachShader(program, fs);
+        glLinkProgram(program);
+        GLint ok = 0;
+        glGetProgramiv(program, GL_LINK_STATUS, &ok);
+        if (!ok)
+        {
+            LOG_ERROR(Graphics, "GL33: scope program {} failed to link", name);
+            glDeleteProgram(program);
+            program = 0;
+        }
+    }
+    if (vs)
+        glDeleteShader(vs);
+    if (fs)
+        glDeleteShader(fs);
+    if (program)
+    {
+        glUseProgram(program);
+        glUniform1i(glGetUniformLocation(program, "image"), 0);
+    }
+    return program;
+}
+} // namespace
+
+bool EngineGL33::PrepareScopeTargets(int w, int h)
+{
+    if (_scopeUnavailable)
+        return false;
+    if (!_scopeBlurProgram)
+    {
+        _scopeBlurProgram = Build(s_psScopeBlurGLSL, "scopeBlur");
+        _scopeCompositeProgram = Build(s_psScopeCompositeGLSL, "scopeComposite");
+        if (!_scopeBlurProgram || !_scopeCompositeProgram)
+        {
+            _scopeUnavailable = true;
+            return false;
+        }
+        glGenVertexArrays(1, &_scopeVao);
+        glGenTextures(2, _scopeTex);
+        glGenFramebuffers(2, _scopeFbo);
+    }
+    if (w == _scopeW && h == _scopeH)
+        return true;
+    for (int i = 0; i < 2; i++)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, _scopeTex[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, _scopeFbo[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _scopeTex[i], 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            LOG_ERROR(Graphics, "GL33: scope target {}x{} incomplete; scope surroundings disabled", w, h);
+            _scopeUnavailable = true;
+            BindFrameRenderTarget();
+            return false;
+        }
+    }
+    _scopeW = w;
+    _scopeH = h;
+    return true;
+}
+
+void EngineGL33::CaptureScopeBackground()
+{
+    if (!_glContext)
+        return;
+    BeginScreenPass(); // flush the wide pass's queues
+    int w, h;
+    RenderTargetSize(w, h);
+    const int sw = std::max(1, w / ScopeDownscale), sh = std::max(1, h / ScopeDownscale);
+    if (PrepareScopeTargets(sw, sh))
+    {
+        // the frame target, resolved if it is multisampled, shrunk into texture 0
+        GLuint source = SSAAActive() ? _ssaaFbo : 0;
+        if (SSAAActive() && _msaaSamples > 1)
+        {
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, _ssaaFbo);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _ssaaResolveFbo);
+            glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+            source = _ssaaResolveFbo;
+        }
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _scopeFbo[0]);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, sw, sh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+
+        // blur: 0 -> 1 across, 1 -> 0 down
+        Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+        glDisable(GL_BLEND);
+        glDisable(GL_CULL_FACE);
+        glDisable(GL_SCISSOR_TEST);
+        glViewport(0, 0, sw, sh);
+        glUseProgram(_scopeBlurProgram);
+        const GLint stepLoc = glGetUniformLocation(_scopeBlurProgram, "step");
+        glActiveTexture(GL_TEXTURE0);
+        glBindSampler(0, 0);
+        glBindVertexArray(_scopeVao);
+        for (int pass = 0; pass < ScopeBlurPasses; pass++)
+        {
+            glBindFramebuffer(GL_FRAMEBUFFER, _scopeFbo[1]);
+            glBindTexture(GL_TEXTURE_2D, _scopeTex[0]);
+            glUniform2f(stepLoc, 1.0f / sw, 0.0f);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            glBindFramebuffer(GL_FRAMEBUFFER, _scopeFbo[0]);
+            glBindTexture(GL_TEXTURE_2D, _scopeTex[1]);
+            glUniform2f(stepLoc, 0.0f, 1.0f / sh);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
+    }
+
+    // back to the frame, cleared for the zoomed pass (same clear colour as the frame)
+    BindFrameRenderTarget();
+    Poseidon::render::clear::WithMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+}
+
+void EngineGL33::DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius)
+{
+    if (!_glContext || _scopeUnavailable || !_scopeW)
+        return;
+    BeginScreenPass();
+    int w, h;
+    RenderTargetSize(w, h);
+    glBindFramebuffer(GL_FRAMEBUFFER, SSAAActive() ? _ssaaFbo : 0);
+    glViewport(0, 0, w, h);
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(_scopeCompositeProgram);
+    // fractions of the screen height -> target pixels (GL's origin is bottom left)
+    glUniform2f(glGetUniformLocation(_scopeCompositeProgram, "centre"), centreX * h, (1.0f - centreY) * h);
+    glUniform2f(glGetUniformLocation(_scopeCompositeProgram, "radii"), innerRadius * h, outerRadius * h);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _scopeTex[0]);
+    glBindSampler(0, 0);
+    glBindVertexArray(_scopeVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+}
