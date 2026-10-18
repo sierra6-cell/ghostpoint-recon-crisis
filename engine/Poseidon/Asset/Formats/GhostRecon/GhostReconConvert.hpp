@@ -128,6 +128,12 @@ struct WeaponPlacement
     bool launcherInHands = false;
 };
 
+// How far a converted soldier is raised (engine metres) so his boot soles are
+// at the origin, as the stock soldiers' are: Ghost Recon characters have their
+// origin at the hips, and Ghost Recon animates with the ground at 0. Soldier
+// LODs and their animations are both made in the raised frame.
+float SoldierLift(const Model& skeleton, float scale);
+
 RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace,
                    const Animation* upper = nullptr, WeaponPlacement weapons = {});
 

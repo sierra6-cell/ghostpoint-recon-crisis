@@ -286,6 +286,25 @@ weapons, moves, voices).
 Crew, pilots, the general and Angelina keep their stock models and moves:
 Ghost Recon has no seated or special poses for them yet.
 
+The US infantry is replaced the same way, by the Ghost Recon US soldiers
+(`WestSoldiers`):
+
+| Class | Model | Weapons |
+| --- | --- | --- |
+| `SoldierWB`, `SoldierWMedic`, `SoldierWMortar` | rifleman | M16A2 (with M9 for `SoldierWB`) |
+| `SoldierWG`, `OfficerWNight` | rifleman | M16A2 / M203 |
+| `OfficerW` | rifleman | M16A2, M9, binoculars |
+| `SoldierWMG` | support | M249 |
+| `SoldierWLAW`, `SoldierWAT`, `SoldierWAA` | demolitions | M16A2 with stock LAW, Carl Gustav, Stinger |
+| `SoldierWMiner` | demolitions | M16A2, mines |
+| `SoldierWSniper`, `SoldierWLAWSniper` | sniper | M24 (with M9, or a LAW) |
+
+Crew, pilots and the Black Op saboteurs keep their stock models; the captive
+takes the rifleman. Classes derived from the replaced ones elsewhere (addons
+such as the WeaponPack's resistance sniper, or other mods) that keep a stock
+model inherit Ghost Recon's moves; the engine gives a soldier whose model is
+not a Ghost Recon one (outside `gr\`) the stock moves instead.
+
 **Slung weapons.** The rifle bone (`zbran`) follows the right hand except in
 launcher, pistol and binocular states; the launcher bone (`roura`) follows
 it only in launcher states. Otherwise each is slung diagonally across the
@@ -316,9 +335,18 @@ back, carried by the upper spine (`WeaponPlacement` in `ToRtm`).
 - **Animations.** For every key frame the converter rebuilds the skeleton's
   world pose and writes, per bone, the matrix that takes a bind-pose vertex to
   its animated position (what RTM stores). Quaternions are standard (x, y, z, w).
-  With `--in-place` the root's travel stays in the animation and is also
-  written as the RTM step (mirrored the way the engine mirrors bones on load);
-  the game takes it back out and moves the soldier by it.
+  With `--in-place` (and for every walk, run and crawl cycle `gr mod` makes)
+  the root's travel is taken out of the animation and written as the RTM
+  step (mirrored the way the engine mirrors bones on load); the game moves the
+  soldier by the step. The engine never takes a step back out of a soldier's
+  animation (the stock ones are in place), so a cycle that kept its travel
+  slid the body ahead and jumped it back each loop.
+- **Ground.** Ghost Recon characters have their origin at the hips, and
+  Ghost Recon animates with the ground at 0. Converted soldiers are raised so
+  their boot soles are at the origin, as the stock soldiers' are
+  (`SoldierLift`), and their animations are made in that frame. (Before,
+  the animations put the feet about a metre above the land contact point:
+  soldiers floated, and scripts saw them a metre above the ground.)
 - **Layering.** `--upper` takes the spine (from the middle up), neck, head and
   arms from an equipment animation and the rest from a movement animation.
 - **Weapons in hand.** Weapon proxies sit on the right hand's frame (the fore

@@ -98,6 +98,8 @@ Affine FromPose(const Vec3& p, Quat q)
 // Engine axis i is Ghost Recon axis AxisSource[i] times AxisSign[i] (see ToEngine).
 constexpr int AxisSource[3] = {0, 2, 1};
 constexpr float AxisSign[3] = {1, 1, 1};
+// The sole of a character's boot below its toe bones, centimetres.
+constexpr float SoleBelowToes = 3;
 
 // Ghost Recon space -> engine space for a transform: C a C^-1, positions scaled.
 Affine ToEngineSpace(const Affine& a, float scale)
@@ -318,6 +320,24 @@ std::string EngineBoneName(const std::string& grBone)
     return grBone;
 }
 
+float SoldierLift(const Model& skeleton, float scale)
+{
+    const std::vector<Affine> bind = BindPose(skeleton);
+    float toes = 1e9f;
+    for (size_t b = 0; b < skeleton.bones.size(); b++)
+    {
+        if (skeleton.bones[b].name == "LToe" || skeleton.bones[b].name == "RToe")
+        {
+            toes = std::min(toes, bind[b].m[11]);
+        }
+    }
+    if (toes >= 1e9f)
+    {
+        return 0;
+    }
+    return -(toes * scale - SoleBelowToes * 0.01f);
+}
+
 RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace, const Animation* upper,
                    WeaponPlacement weapons)
 {
@@ -416,10 +436,11 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     }
 
     // Horizontal root travel over the cycle (Ghost Recon X/Y; Z is up). The
-    // engine takes the step back out of the animation (AnimationRT::IntroduceStep)
-    // and moves the soldier by it instead (against the step: the step is the
-    // travel of the bones as the engine has them, turned round for reversed
-    // soldier models, which ours are like the stock ones).
+    // engine moves soldiers by their moves' speed and plays their animations in
+    // place (it never takes the step out of a soldier's animation, as the stock
+    // ones have none), so the travel is taken out of the root here: otherwise the
+    // body would slide ahead through each cycle and jump back when it loops. The
+    // step is still written (the travel of the bones as the engine has them).
     // Ghost Recon animates characters facing +X, while the meshes face -Y in
     // their bind pose: an animated root is turned a quarter round about the
     // vertical to match the mesh.
@@ -428,6 +449,7 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     At(quarterTurn, 0, 0) = 0, At(quarterTurn, 1, 0) = -1;
     At(quarterTurn, 0, 1) = 1, At(quarterTurn, 1, 1) = 0;
 
+    Vec3 rootTravel{0, 0, 0};
     if (inPlace && root >= 0 && main.tracks[root])
     {
         Vec3 a = SamplePosition(main.tracks[root]->positions, first, skeleton.bones[root].position);
@@ -440,7 +462,23 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
         Vec3 travel = ToEngine(d, scale);
         rtm.stepX = travel.x;
         rtm.stepZ = travel.z;
+        rootTravel = {b.x - a.x, b.y - a.y, 0};
     }
+
+    // Ghost Recon animates with the ground at height 0, while the characters'
+    // bind pose has its origin at the hips; the converted soldier is raised so
+    // its feet are at the origin, like the stock soldiers (see SoldierLift),
+    // which is the animations' ground: each bone's transform takes the raised
+    // bind pose (rather than the original) to the animated pose.
+    const float lift = SoldierLift(skeleton, scale);
+    auto lifted = [lift](Affine m)
+    {
+        // m * T(lift down)
+        m.m[9] -= lift * m.m[3];
+        m.m[10] -= lift * m.m[4];
+        m.m[11] -= lift * m.m[5];
+        return m;
+    };
 
     for (uint32_t tick : ticks)
     {
@@ -466,11 +504,16 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
                 p = SamplePosition(track->positions, at, p);
                 q = SampleRotation(track->rotations, at, q);
             }
+            if (static_cast<int>(b) == root)
+            {
+                p = {p.x - rootTravel.x * time, p.y - rootTravel.y * time, p.z};
+            }
             Affine local = FromPose(p, q);
             if (static_cast<int>(b) == root && turnRoot)
             {
                 local = Multiply(quarterTurn, local);
             }
+
             world[b] = bone.parent >= 0 ? Multiply(world[bone.parent], local) : local;
             // Where the upper body joins the legs, keep the equipment animation's
             // facing: its hips are often turned (a bladed stance) with the spine
@@ -505,6 +548,10 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
             };
             phase.matrices.push_back(place(weapons.rifleInHands, rifleSlung));
             phase.matrices.push_back(place(weapons.launcherInHands, launcherSlung));
+        }
+        for (auto& m : phase.matrices)
+        {
+            m = lifted(m);
         }
         rtm.phases.push_back(std::move(phase));
     }
@@ -1166,7 +1213,7 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     // Land contact: one point under the feet.
     {
         LodBuilder land(2e15f);
-        const float sole = std::min(pos("LToe").z, pos("RToe").z) - 3;
+        const float sole = std::min(pos("LToe").z, pos("RToe").z) - SoleBelowToes;
         land.Point(at({0, 0, sole}), {});
         lods.push_back(land.Finish());
     }
@@ -1191,6 +1238,17 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
 
     // Fire geometry: the same boxes, tagged with the engine's hit zones.
     lods.push_back(boxes(MLOD::LodFireGeometry, true, false));
+
+    // Raise the soldier so his boot soles are at the origin, as the stock
+    // soldiers' are (Ghost Recon characters have theirs at the hips).
+    const float lift = SoldierLift(main, scale);
+    for (auto& lod : lods)
+    {
+        for (auto& p : lod.points)
+        {
+            p.y += lift;
+        }
+    }
     return lods;
 }
 

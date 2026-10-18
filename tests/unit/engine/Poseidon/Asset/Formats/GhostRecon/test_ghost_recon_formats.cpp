@@ -254,7 +254,7 @@ TEST_CASE("A rotated parent carries its child's vertices with it", "[ghostrecon]
     CHECK(viaRoot.z == Approx(joint.z).margin(1e-5));
 }
 
-TEST_CASE("Walk cycles report their travel as the RTM step", "[ghostrecon][rtm]")
+TEST_CASE("Walk cycles play in place and report their travel as the RTM step", "[ghostrecon][rtm]")
 {
     Model m = TwoBoneSkeleton();
     GhostRecon::Animation anim;
@@ -265,9 +265,10 @@ TEST_CASE("Walk cycles report their travel as the RTM step", "[ghostrecon][rtm]"
     anim.tracks.push_back(track);
     RtmAnimation rtm = ToRtm(m, anim, CharacterScale, true);
     REQUIRE(rtm.phases.size() == 2);
-    // the animation keeps its travel (engine -Z, forward in the file) ...
-    CHECK(rtm.phases[1].matrices[0].m[11] == Approx(-1.5f));
-    // ... and the step is that travel
+    // the travel is taken out of the animation (the engine plays soldiers'
+    // animations in place, or the body would jump back each cycle) ...
+    CHECK(rtm.phases[1].matrices[0].m[11] == Approx(0).margin(1e-5));
+    // ... and the step is that travel (engine -Z, forward in the file)
     CHECK(rtm.stepZ == Approx(-1.5f));
     CHECK(rtm.stepX == Approx(0).margin(1e-6));
     std::vector<uint8_t> bytes = WriteRtm(rtm);
@@ -455,7 +456,8 @@ TEST_CASE("Animated characters walk the way their mesh faces", "[ghostrecon][rtm
     anim.tracks.push_back(track);
     RtmAnimation rtm = ToRtm(m, anim, CharacterScale, true);
     REQUIRE(rtm.phases.size() == 2);
-    CHECK(rtm.phases[1].matrices[0].m[11] == Approx(-1.0f)); // root travels -Z
+    // in place (see above), the travel -Z: forward in the file
+    CHECK(rtm.phases[1].matrices[0].m[11] == Approx(0).margin(1e-5));
     CHECK(rtm.phases[1].matrices[0].m[9] == Approx(0).margin(1e-5));
     CHECK(rtm.stepZ == Approx(-1.0f));
 }

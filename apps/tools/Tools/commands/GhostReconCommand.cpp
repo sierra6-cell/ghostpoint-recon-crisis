@@ -266,6 +266,19 @@ void SetupInfo(CLI::App& gr)
                     {
                         std::cout << "  " << t.bone << ": " << t.positions.size() << " position keys, "
                                   << t.rotations.size() << " rotation keys" << std::endl;
+                        // a keyed position (the root's travel): a few samples
+                        for (size_t k = 0; k < t.positions.size(); k += std::max<size_t>(1, t.positions.size() / 6))
+                        {
+                            const auto& key = t.positions[k];
+                            std::cout << "    tick " << key.tick << ": (" << key.position.x << ", " << key.position.y
+                                      << ", " << key.position.z << ")" << std::endl;
+                        }
+                        if (!t.positions.empty())
+                        {
+                            const auto& key = t.positions.back();
+                            std::cout << "    tick " << key.tick << ": (" << key.position.x << ", " << key.position.y
+                                      << ", " << key.position.z << ")" << std::endl;
+                        }
                     }
                 }
                 else
@@ -1473,6 +1486,42 @@ const EastSoldier EastSoldiers[] = {
     {"SoldierEPilot", "SoldierEB", nullptr, nullptr, nullptr},
     {"GeneralE", "SoldierEB", nullptr, nullptr, nullptr},
     {"Angelina", "SoldierEB", nullptr, nullptr, nullptr},
+};
+
+// Cold War Assault's US infantry, replaced the same way by the Ghost Recon US
+// soldiers (rifleman, support, sniper and demolitions characters). Launchers
+// Ghost Recon has no model for stay stock (LAW, Carl Gustav, Stinger). Crews,
+// pilots and the Black Op saboteurs keep their stock models (the captive takes
+// the rifleman's).
+const EastSoldier WestSoldiers[] = {
+    {"SoldierWB", "Soldier", "us_rifleman", R"("GR_M16","GR_M9","Throw","Put")",
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M9","GR_M9","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
+    {"SoldierWG", "SoldierWB", "us_rifleman", R"("GR_M16GL","Throw","Put")",
+     R"("M16","M16","M16","M16","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
+    {"SoldierWMedic", "SoldierWB", "us_rifleman", R"("GR_M16","Throw","Put")",
+     R"("GR_M16","GR_M16","GR_M16","GR_M16")"},
+    {"SoldierWMG", "SoldierWB", "us_support", R"("GR_M249","Throw","Put")", R"("GR_M249","GR_M249","GR_M249")"},
+    {"SoldierWLAW", "SoldierWB", "us_demolition", R"("GR_M16","LAWLauncher","Throw","Put")",
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","LAWLauncher","LAWLauncher","LAWLauncher")"},
+    {"SoldierWAT", "SoldierWLAW", "us_demolition", R"("GR_M16","CarlGustavLauncher","Throw","Put")",
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","CarlGustavLauncher")"},
+    {"SoldierWAA", "SoldierWLAW", "us_demolition", R"("GR_M16","AALauncher","Throw","Put")",
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","AALauncher")"},
+    {"SoldierWMortar", "SoldierWG", "us_rifleman", R"("GR_M16","Throw","Put")",
+     R"("GR_M16","GR_M16","GR_M16","GR_M16")"},
+    {"SoldierWSniper", "SoldierWB", "us_sniper", R"("GR_M24","GR_M9","Throw","Put")",
+     R"("GR_M24","GR_M24","GR_M24","GR_M24","GR_M24","GR_M24","GR_M9","GR_M9")"},
+    {"SoldierWLAWSniper", "SoldierWSniper", "us_sniper", R"("GR_M24","LAWLauncher","Throw","Put")",
+     R"("GR_M24","GR_M24","GR_M24","GR_M24","LAWLauncher","LAWLauncher")"},
+    {"SoldierWMiner", "SoldierWB", "us_demolition", R"("GR_M16","Binocular","Throw","Put")",
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","Mine","Mine","Mine")"},
+    {"OfficerW", "SoldierWB", "us_rifleman", R"("GR_M16","Binocular","GR_M9","Throw","Put")",
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M9","GR_M9","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+    {"OfficerWNight", "SoldierWB", "us_rifleman", R"("GR_M16GL","Binocular","NVGoggles","Throw","Put")",
+     R"("M16","M16","M16","M16","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
+    {"SoldierWCrew", "SoldierWB", nullptr, nullptr, nullptr},
+    {"SoldierWPilot", "SoldierWB", nullptr, nullptr, nullptr},
+    {"SoldierWSaboteur", "SoldierWB", nullptr, nullptr, nullptr},
 };
 
 // Cold War Assault's Resistance, replaced: each class keeps its role, kit and
@@ -3028,27 +3077,36 @@ void SetupMod(CLI::App& gr)
                              "\tclass Soldier: Man\n\t{\n\t};\n";
                     // Soviet infantry -> Ghost Recon Russians (stock classes, so every
                     // mission and the campaign get them).
-                    for (const auto& east : EastSoldiers)
+                    auto replace = [&stock](const EastSoldier& soldier, const char* voices)
                     {
-                        stock << "\tclass " << east.className << ": " << east.base << "\n\t{\n";
-                        if (east.model)
+                        stock << "\tclass " << soldier.className << ": " << soldier.base << "\n\t{\n";
+                        if (soldier.model)
                         {
-                            stock << "\t\tmodel=\"\\gr\\" << east.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n"
-                                  << GRCameraOffset << RussianVoices;
+                            stock << "\t\tmodel=\"\\gr\\" << soldier.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n"
+                                  << GRCameraOffset << voices;
                         }
                         else
                         {
                             stock << "\t\tmoves=\"CfgMovesMC\";\n";
                         }
-                        if (east.weapons)
+                        if (soldier.weapons)
                         {
-                            stock << "\t\tweapons[]={" << east.weapons << "};\n";
+                            stock << "\t\tweapons[]={" << soldier.weapons << "};\n";
                         }
-                        if (east.magazines)
+                        if (soldier.magazines)
                         {
-                            stock << "\t\tmagazines[]={" << east.magazines << "};\n";
+                            stock << "\t\tmagazines[]={" << soldier.magazines << "};\n";
                         }
                         stock << "\t};\n";
+                    };
+                    for (const auto& east : EastSoldiers)
+                    {
+                        replace(east, RussianVoices);
+                    }
+                    // US infantry -> Ghost Recon US soldiers.
+                    for (const auto& west : WestSoldiers)
+                    {
+                        replace(west, USVoices);
                     }
                     // Resistance -> Ghost Recon's Georgian rebels in Alpenflage (stock
                     // weapons and kits; crew and pilots keep their stock models).
@@ -3179,9 +3237,12 @@ void SetupPose(CLI::App& gr)
                 GR::ConvertOptions options;
                 options.scale = GR::CharacterScale;
                 auto lod = GR::ToVisualLod(model, options);
+                const float lift = GR::SoldierLift(model, GR::CharacterScale); // as the soldier P3D is
+                float bindLow = 1e9f, posedLow = 1e9f;
                 for (size_t v = 0; v < lod.points.size(); v++)
                 {
-                    float in[3] = {lod.points[v].x, lod.points[v].y, lod.points[v].z};
+                    float in[3] = {lod.points[v].x, lod.points[v].y + lift, lod.points[v].z};
+                    bindLow = std::min(bindLow, in[1]);
                     float out[3] = {0, 0, 0};
                     float total = 0;
                     for (size_t b = 0; b < lod.selections.size(); b++)
@@ -3202,7 +3263,9 @@ void SetupPose(CLI::App& gr)
                     {
                         lod.points[v] = {out[0] / total, out[1] / total, out[2] / total, 0};
                     }
+                    posedLow = std::min(posedLow, lod.points[v].y);
                 }
+                std::cout << "lowest point: bind " << bindLow << " m, posed " << posedLow << " m" << std::endl;
                 lod.selections.clear();
                 auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod({lod});
                 std::ofstream f(output, std::ios::binary);
