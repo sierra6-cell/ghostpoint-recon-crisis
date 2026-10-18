@@ -1,0 +1,535 @@
+#include <Poseidon/Asset/Formats/GhostRecon/GhostReconIronSights.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+#include <string>
+
+namespace Poseidon::Asset::Formats::GhostRecon
+{
+namespace
+{
+// Shapes are signed distance fields in milliradians at the eye (x right, y
+// up, 0 = point of aim): negative inside. Real sizes become angles by
+// dividing millimetres by the distance from the eye in metres.
+using Sdf = std::function<float(float x, float y)>;
+
+float Len(float x, float y)
+{
+    return std::sqrt(x * x + y * y);
+}
+
+Sdf Box(float cx, float cy, float hx, float hy, float round = 0)
+{
+    return [=](float x, float y)
+    {
+        float qx = std::fabs(x - cx) - hx + round, qy = std::fabs(y - cy) - hy + round;
+        return Len(std::max(qx, 0.0f), std::max(qy, 0.0f)) + std::min(std::max(qx, qy), 0.0f) - round;
+    };
+}
+
+// Box by its edges.
+Sdf Rect(float left, float bottom, float right, float top, float round = 0)
+{
+    return Box((left + right) / 2, (bottom + top) / 2, (right - left) / 2, (top - bottom) / 2, round);
+}
+
+Sdf Circle(float cx, float cy, float r)
+{
+    return [=](float x, float y) { return Len(x - cx, y - cy) - r; };
+}
+
+Sdf Ring(float cx, float cy, float r, float wall)
+{
+    return [=](float x, float y) { return std::fabs(Len(x - cx, y - cy) - r) - wall / 2; };
+}
+
+// A line `width` wide from (ax, ay) to (bx, by), round-ended.
+Sdf Line(float ax, float ay, float bx, float by, float width)
+{
+    return [=](float x, float y)
+    {
+        float px = x - ax, py = y - ay, dx = bx - ax, dy = by - ay;
+        float h = std::clamp((px * dx + py * dy) / std::max(dx * dx + dy * dy, 1e-9f), 0.0f, 1.0f);
+        return Len(px - dx * h, py - dy * h) - width / 2;
+    };
+}
+
+// Closed polygon (any winding).
+Sdf Polygon(std::vector<std::pair<float, float>> v)
+{
+    return [v](float x, float y)
+    {
+        float d = 1e30f, s = 1;
+        for (size_t i = 0, j = v.size() - 1; i < v.size(); j = i, i++)
+        {
+            float ex = v[j].first - v[i].first, ey = v[j].second - v[i].second;
+            float wx = x - v[i].first, wy = y - v[i].second;
+            float h = std::clamp((wx * ex + wy * ey) / (ex * ex + ey * ey), 0.0f, 1.0f);
+            d = std::min(d, Len(wx - ex * h, wy - ey * h));
+            bool c1 = y >= v[i].second, c2 = y < v[j].second, c3 = ex * wy > ey * wx;
+            if ((c1 && c2 && c3) || (!c1 && !c2 && !c3))
+            {
+                s = -s;
+            }
+        }
+        return s * d;
+    };
+}
+
+Sdf Union(std::vector<Sdf> parts)
+{
+    return [parts](float x, float y)
+    {
+        float d = 1e30f;
+        for (const Sdf& p : parts)
+        {
+            d = std::min(d, p(x, y));
+        }
+        return d;
+    };
+}
+
+Sdf Minus(Sdf a, Sdf b)
+{
+    return [a, b](float x, float y) { return std::max(a(x, y), -b(x, y)); };
+}
+
+Sdf Intersect(Sdf a, Sdf b)
+{
+    return [a, b](float x, float y) { return std::max(a(x, y), b(x, y)); };
+}
+
+Sdf MirrorX(Sdf a)
+{
+    return [a](float x, float y) { return a(std::fabs(x), y); };
+}
+
+// Hollow rectangle: a frame `wall` thick inside the edges.
+Sdf Frame(float left, float bottom, float right, float top, float wall)
+{
+    return Minus(Rect(left, bottom, right, top), Rect(left + wall, bottom + wall, right - wall, top - wall));
+}
+
+// The receiver (or whatever carries the rear sight) under the sights, `halfWidth`
+// wide at `top` and widening toward the eye at the bottom of the view.
+Sdf Toward(float halfWidth, float top)
+{
+    return Polygon({{-halfWidth, top}, {halfWidth, top}, {halfWidth * 2.5f + 60, -400}, {-halfWidth * 2.5f - 60, -400}});
+}
+
+// Text in seven-segment strokes (digits and '.'), `h` tall, bottom left at (x, y).
+Sdf Text(const std::string& text, float x, float y, float h, float stroke)
+{
+    static const unsigned char Segments[10] = {0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F};
+    std::vector<Sdf> parts;
+    const float w = h * 0.5f;
+    for (char c : text)
+    {
+        if (c == '.')
+        {
+            parts.push_back(Circle(x + stroke * 0.6f, y + stroke * 0.6f, stroke * 0.7f));
+            x += stroke * 2.5f;
+            continue;
+        }
+        if (c < '0' || c > '9')
+        {
+            x += w * 1.5f;
+            continue;
+        }
+        unsigned char s = Segments[c - '0'];
+        const float m = y + h / 2, t = y + h;
+        // a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle
+        const float seg[7][4] = {{x, t, x + w, t},         {x + w, t, x + w, m}, {x + w, m, x + w, y}, {x, y, x + w, y},
+                                 {x, m, x, y},             {x, t, x, m},         {x, m, x + w, m}};
+        for (int i = 0; i < 7; i++)
+        {
+            if (s & (1 << i))
+            {
+                parts.push_back(Line(seg[i][0], seg[i][1], seg[i][2], seg[i][3], stroke));
+            }
+        }
+        x += w * 1.6f;
+    }
+    return Union(parts);
+}
+
+struct Color
+{
+    float r, g, b, a;
+};
+// The pictures are stored with 4 bits per channel, so colours sit exactly on
+// its levels (n/15): between levels, dark greys round to tinted ones.
+constexpr float Level(int n)
+{
+    return n / 15.0f;
+}
+// Blued steel (the overlay is drawn lighter than authored, so near black);
+// a rear sight near the eye a shade lighter, blurred.
+constexpr Color FrontMetal{0, 0, 0, 1};
+constexpr Color RearMetal{Level(1), Level(1), Level(1), 1};
+constexpr Color Ink{0, 0, 0, 1};
+constexpr Color WhiteDot{Level(14), Level(14), Level(13), 1};
+constexpr Color Glass{Level(8), Level(10), Level(11), Level(1)}; // a launcher's clear plastic front sight
+constexpr Color Black{0, 0, 0, 1};
+constexpr Color Glove{Level(2), Level(2), Level(1), 1};
+
+struct Layer
+{
+    Sdf shape;
+    Color color;
+    float blur; // half-width of the soft edge (mrad); 0 = as sharp as the pixels allow
+};
+
+class Picture
+{
+public:
+    // Far to near: later layers cover earlier ones.
+    void Add(Sdf shape, Color color, float blur = 0)
+    {
+        _layers.push_back({std::move(shape), color, blur});
+    }
+
+    std::vector<uint8_t> Render(const SightPictureOptions& options) const
+    {
+        const int w = options.width, h = options.height;
+        const float tanY = options.tanHalfFov * 0.75f, tanX = tanY * options.aspect;
+        // A screen pixel's size in mrad (the picture is stretched to the screen,
+        // whose pixels are square: the vertical size is the screen's).
+        const float pixel = 2 * std::atan(tanY) * 1000 / h;
+        std::vector<uint8_t> out(static_cast<size_t>(w) * h * 4, 0);
+        for (int py = 0; py < h; py++)
+        {
+            const float y = std::atan((1 - (py + 0.5f) * 2 / h) * tanY) * 1000;
+            for (int px = 0; px < w; px++)
+            {
+                const float x = std::atan(((px + 0.5f) * 2 / w - 1) * tanX) * 1000;
+                float r = 0, g = 0, b = 0, a = 0; // premultiplied
+                for (const Layer& l : _layers)
+                {
+                    const float soft = std::max(l.blur, pixel * 0.6f);
+                    const float d = l.shape(x, y);
+                    if (d >= soft)
+                    {
+                        continue;
+                    }
+                    float t = std::clamp((soft - d) / (2 * soft), 0.0f, 1.0f);
+                    float cover = t * t * (3 - 2 * t) * l.color.a;
+                    r = l.color.r * cover + r * (1 - cover);
+                    g = l.color.g * cover + g * (1 - cover);
+                    b = l.color.b * cover + b * (1 - cover);
+                    a = cover + a * (1 - cover);
+                }
+                uint8_t* o = &out[(static_cast<size_t>(py) * w + px) * 4];
+                if (a > 0)
+                {
+                    o[0] = static_cast<uint8_t>(std::clamp(r / a, 0.0f, 1.0f) * 255 + 0.5f);
+                    o[1] = static_cast<uint8_t>(std::clamp(g / a, 0.0f, 1.0f) * 255 + 0.5f);
+                    o[2] = static_cast<uint8_t>(std::clamp(b / a, 0.0f, 1.0f) * 255 + 0.5f);
+                    o[3] = static_cast<uint8_t>(std::clamp(a, 0.0f, 1.0f) * 255 + 0.5f);
+                }
+            }
+        }
+        return out;
+    }
+
+private:
+    std::vector<Layer> _layers;
+};
+
+// Millimetres at `metres` from the eye, in mrad.
+constexpr float At(float mm, float metres)
+{
+    return mm / metres;
+}
+
+// A peep (aperture) rear sight close to the eye, as the eye sees it focused on
+// the front sight: a soft dark ring round a bright hole, over the plate and
+// whatever carries it.
+void Peep(Picture& p, float hole, float blur, Sdf body)
+{
+    p.Add(Minus(std::move(body), Circle(0, 0, hole)), RearMetal, blur);
+}
+
+// The top of a launcher tube under the sights, out of focus at the bottom of the view.
+Sdf LauncherTube()
+{
+    return Rect(-170, -420, 170, -120, 60);
+}
+
+// A telescope's view: black outside the round field.
+void ScopeField(Picture& p, const IronSightOptions& options, float fill = 0.94f)
+{
+    const float half = std::atan(options.tanHalfFov * 0.75f) * 1000;
+    const float r = half * fill;
+    p.Add([r](float x, float y) { return r - Len(x, y); }, Black, half * 0.025f);
+}
+
+void M16(Picture& p)
+{
+    // Front sight 0.58 m from the eye (500 mm sight radius): 1.8 mm square post
+    // between the base's triangular protective ears.
+    const float f = 0.58f;
+    p.Add(Union({Rect(-At(0.9f, f), -40, At(0.9f, f), 0),
+                 MirrorX(Polygon({{11.5f, 2}, {14, 2}, {24, -26}, {11.5f, -26}})),
+                 Polygon({{-24, -26}, {24, -26}, {34, -70}, {-34, -70}})}),
+          FrontMetal);
+    // A2 rear sight in the carry handle, 8 cm from the eye: an out-of-focus ring
+    // with its protective ears, over the handle.
+    Peep(p, 34, 16,
+         Union({Rect(-80, -120, 80, 85, 30), MirrorX(Rect(80, -110, 120, 30, 18)), Rect(-120, -400, 120, -95, 20)}));
+}
+
+// AK pattern: front post between round, open-topped ears; U-notch in the
+// tangent leaf. Distances from the eye to the rear and front sights (m).
+void AK(Picture& p, float rear, float front)
+{
+    const float post = At(1.0f, front), earR = At(6.5f, front), wall = At(2.2f, front);
+    const float earTop = At(1.5f, front);
+    p.Add(Union({Rect(-post, -At(14, front), post, 0),
+                 Intersect(Ring(0, -earR * 0.4f, earR + wall / 2, wall),
+                           Rect(-100, -100, 100, earTop)),
+                 Rect(-At(9, front), -At(30, front), At(9, front), -At(10, front))}),
+          FrontMetal);
+    // Leaf 21 mm wide, its notch 2.6 mm wide and 2 mm deep, round-bottomed;
+    // the rear sight block and receiver below it.
+    const float hw = At(10.5f, rear), notch = At(1.3f, rear), depth = At(2.0f, rear);
+    Sdf leaf = Rect(-hw, -At(25, rear), hw, 0);
+    Sdf cut = Union({Rect(-notch, -depth + notch, notch, 10), Circle(0, -depth + notch, notch)});
+    p.Add(Union({Minus(leaf, cut), Toward(At(17, rear), -At(20, rear))}), RearMetal,
+          At(0.6f, rear));
+}
+
+void MP5(Picture& p)
+{
+    // Front ring hood 0.41 m from the eye (340 mm radius plus the drum): a ring
+    // of 11 mm bore round a 1.8 mm post whose tip is the ring's centre.
+    const float f = 0.41f;
+    const float ring = At(6.2f, f), wall = At(1.6f, f);
+    p.Add(Union({Ring(0, 0, ring, wall), Rect(-At(0.9f, f), -ring, At(0.9f, f), 0),
+                 Rect(-At(2.5f, f), -At(14, f), At(2.5f, f), -ring),
+                 Polygon({{-At(6, f), -At(14, f)}, {At(6, f), -At(14, f)}, {At(9, f), -At(30, f)},
+                          {-At(9, f), -At(30, f)}})}),
+          FrontMetal);
+    // Rotary drum 7 cm from the eye between its protective wings; the front
+    // ring sits inside its blurred aperture.
+    Peep(p, 40, 14, Union({Circle(0, -10, 80), MirrorX(Rect(85, -150, 130, 20, 20)), Rect(-135, -400, 135, -70, 25)}));
+}
+
+void M249(Picture& p)
+{
+    const float f = 0.61f;
+    p.Add(Union({Rect(-At(1.1f, f), -At(25, f), At(1.1f, f), 0),
+                 MirrorX(Polygon({{At(6, f), 0}, {At(8, f), 0}, {At(10, f), -At(16, f)}, {At(6, f), -At(16, f)}})),
+                 Rect(-At(10, f), -At(40, f), At(10, f), -At(16, f))}),
+          FrontMetal);
+    // Peep on the feed cover, 12 cm from the eye, over the feed cover.
+    Peep(p, 30, 12, Union({Rect(-65, -110, 65, 55, 15), Rect(-160, -400, 160, -90, 15)}));
+}
+
+void MG3(Picture& p)
+{
+    // Barleycorn 0.78 m from the eye (430 mm radius).
+    const float f = 0.78f;
+    p.Add(Polygon({{0, 0}, {At(2, f), -At(3.5f, f)}, {At(2, f), -At(20, f)}, {-At(2, f), -At(20, f)},
+                   {-At(2, f), -At(3.5f, f)}}),
+          FrontMetal);
+    // V-notch tangent leaf 0.35 m from the eye; the receiver below.
+    const float r = 0.35f;
+    Sdf leaf = Rect(-At(11, r), -At(22, r), At(11, r), 0);
+    Sdf v = Polygon({{0, -At(2.5f, r)}, {At(4, r), 10}, {-At(4, r), 10}});
+    p.Add(Union({Minus(leaf, v), Toward(At(20, r), -At(15, r))}), RearMetal, At(0.6f, r));
+}
+
+void M60(Picture& p)
+{
+    // Blade on the barrel, 0.79 m from the eye.
+    const float f = 0.79f;
+    p.Add(Rect(-At(1.2f, f), -At(18, f), At(1.2f, f), 0), FrontMetal);
+    // Peep in the raised leaf, 0.25 m from the eye, its base and the receiver below.
+    const float r = 0.25f;
+    Peep(p, 16, 7,
+         Union({Rect(-At(7, r), -At(12, r), At(7, r), At(6, r), 6),
+                Rect(-At(9, r), -At(30, r), At(9, r), -At(11, r), 3), Toward(At(22, r), -At(28, r))}));
+}
+
+// Pistols at arm's length: rear sight `rear` m and front sight `front` m from the eye.
+void Pistol(Picture& p, float rear, float front, float blade, float notch, float block, float slide, bool dots)
+{
+    p.Add(Rect(-At(blade / 2, front), -At(6, front), At(blade / 2, front), 0), FrontMetal);
+    if (dots)
+    {
+        p.Add(Circle(0, -At(1.7f, front), At(1.1f, front)), WhiteDot);
+    }
+    Sdf sight = Minus(Rect(-At(block / 2, rear), -At(4, rear), At(block / 2, rear), 0),
+                      Rect(-At(notch / 2, rear), -At(3, rear), At(notch / 2, rear), 5));
+    // the slide's back face and the frame below it
+    Sdf body = Union({Rect(-At(slide / 2, rear), -At(32, rear), At(slide / 2, rear), -At(3, rear), At(2, rear)),
+                      Rect(-At(slide / 2 - 4, rear), -400, At(slide / 2 - 4, rear), -At(30, rear), At(2, rear))});
+    p.Add(Union({sight, body}), RearMetal, At(0.4f, rear));
+    if (dots)
+    {
+        const float dx = At(notch / 2 + 3, rear);
+        p.Add(Union({Circle(-dx, -At(1.8f, rear), At(1.1f, rear)), Circle(dx, -At(1.8f, rear), At(1.1f, rear))}),
+              WhiteDot, At(0.4f, rear));
+    }
+    // gloved hands round the grip, below the slide
+    p.Add(Union({Rect(-80, -400, 80, -At(36, rear), 35), Rect(-At(slide / 2 + 6, rear), -At(60, rear), -At(slide / 2 - 8, rear), -At(30, rear), 8)}),
+          Glove, 6);
+}
+
+void Law(Picture& p, const IronSightOptions& o)
+{
+    // Front sight 0.65 m from the eye: clear plastic in a flip-up frame, a
+    // range line with an aiming cross where the rocket falls at battle range
+    // and a lead mark either side for a crossing target.
+    const float d = -o.rocketDrop, lead = std::max(o.rocketLead, 12.0f);
+    const float hw = lead + 8, top = 14, bottom = d - 30;
+    p.Add(Rect(-hw, bottom, hw, top), Glass);
+    const float line = 0.45f;
+    p.Add(Union({Line(0, top, 0, bottom, line), Line(-hw, d, hw, d, line), Line(-3, 0, 3, 0, line),
+                 Line(-lead, d - 4, -lead, d + 4, line), Line(lead, d - 4, lead, d + 4, line),
+                 Line(-lead - 2.5f, d, -lead + 2.5f, d, line * 2), Line(lead - 2.5f, d, lead + 2.5f, d, line * 2),
+                 Line(-2.5f, d - 2.5f, 2.5f, d + 2.5f, line), Line(-2.5f, d + 2.5f, 2.5f, d - 2.5f, line)}),
+          Ink);
+    p.Add(Union({Frame(-hw - 3, bottom - 3, hw + 3, top + 3, 3), Rect(-6, -400, 6, bottom - 2)}), FrontMetal);
+    // Rear peep on the flip-up sight, 6 cm from the eye, over the tube.
+    Peep(p, 60, 22, Union({Rect(-110, -150, 110, 110, 40), LauncherTube()}));
+}
+
+void Rpg75(Picture& p, const IronSightOptions& o)
+{
+    // Front sight 0.6 m from the eye: an open frame with the aiming wire
+    // (marked into quarters for leading a crossing target) and, below it,
+    // windows for judging range to a tank 6 m long and 2 m tall at 100, 150 and
+    // 200 m.
+    const float d = -o.rocketDrop;
+    const float hw = 36, top = 12, bottom = -70;
+    const float wire = 0.5f;
+    std::vector<Sdf> marks = {Line(-hw, d, hw, d, wire), Line(-hw / 2, d - 3, -hw / 2, d + 3, wire * 2),
+                              Line(hw / 2, d - 3, hw / 2, d + 3, wire * 2), Line(0, d - 2, 0, d + 4, wire * 2)};
+    const float floorY = bottom + 4;
+    const struct
+    {
+        float range;
+        const char* label;
+    } windows[] = {{100, "1"}, {150, "1.5"}, {200, "2"}};
+    for (const auto& w : windows)
+    {
+        float halfLen = 3000 / w.range, height = 2000 / w.range;
+        marks.push_back(Frame(-halfLen, floorY, halfLen, floorY + height, wire));
+        marks.push_back(Text(w.label, halfLen + 1.5f, floorY + height - 3, 3, 0.45f));
+    }
+    p.Add(Union(marks), FrontMetal);
+    p.Add(Union({Frame(-hw - 3, bottom - 3, hw + 3, top, 3), Rect(-5, -400, 5, bottom - 2)}), FrontMetal);
+    Peep(p, 58, 22, Union({Rect(-105, -150, 105, 105, 40), LauncherTube()}));
+}
+
+void CarlGustav(Picture& p, const IronSightOptions& o)
+{
+    // 3x telescope: a cross with lead marks every 10 mrad along the horizontal
+    // and the range ladder (hundreds of metres) under the centre.
+    const float t = 0.3f;
+    std::vector<Sdf> r = {Line(-200, 0, -4, 0, t), Line(4, 0, 200, 0, t), Line(0, 4, 0, 200, t), Line(0, -4, 0, -60, t),
+                          Circle(0, 0, 0.5f)};
+    for (int i = 1; i <= 4; i++)
+    {
+        float x = i * 10.0f, h = i % 2 ? 1.5f : 2.5f;
+        r.push_back(Line(-x, -h, -x, h, t));
+        r.push_back(Line(x, -h, x, h, t));
+    }
+    // HEAT round at 255 m/s: drop below the line of sight at each range.
+    for (int hundreds = 2; hundreds <= 7; hundreds++)
+    {
+        float range = hundreds * 100.0f;
+        float y = -9.81f * range / (2 * 255.0f * 255.0f) * 1000;
+        float hw = 7 - hundreds * 0.5f;
+        r.push_back(Line(-hw, y, hw, y, t));
+        r.push_back(Text(std::to_string(hundreds), -hw - 4.5f, y - 1.5f, 3, 0.35f));
+    }
+    p.Add(Union(r), Ink);
+    ScopeField(p, o);
+}
+
+void Fagot(Picture& p, const IronSightOptions& o)
+{
+    // 9Sh119 10x: a guidance cross with a mil scale; the missile flies to where
+    // the cross is held.
+    const float t = 0.08f;
+    std::vector<Sdf> r = {Line(-60, 0, -1, 0, t), Line(1, 0, 60, 0, t), Line(0, -60, 0, -1, t), Line(0, 1, 0, 8, t)};
+    for (int i = 1; i <= 8; i++)
+    {
+        float x = i * 2.5f, h = i % 2 ? 0.35f : 0.7f;
+        r.push_back(Line(-x, -h, -x, h, t));
+        r.push_back(Line(x, -h, x, h, t));
+        r.push_back(Line(-h, -x, h, -x, t));
+    }
+    p.Add(Union(r), Ink);
+    ScopeField(p, o);
+}
+
+void At4(Picture& p)
+{
+    // Pop-up front sight 0.7 m from the eye: a post between two guards.
+    const float f = 0.7f;
+    p.Add(Union({Rect(-At(1.2f, f), -At(30, f), At(1.2f, f), 0), MirrorX(Rect(At(12, f), -At(30, f), At(15, f), At(3, f))),
+                 Rect(-At(15, f), -At(36, f), At(15, f), -At(30, f))}),
+          FrontMetal);
+    Peep(p, 58, 22, Union({Rect(-105, -150, 105, 110, 40), LauncherTube()}));
+}
+
+void Pgo(Picture& p, const IronSightOptions& o)
+{
+    // PGO-7-pattern optical sight: the aiming chevron where the rocket falls at
+    // 200 m, the lead line through it with marks every 10 mrad, and the range
+    // finder for a target 2.7 m tall (hundreds of metres).
+    const float t = 0.35f;
+    const float d = -o.rocketDrop;
+    std::vector<Sdf> r = {Line(-2.5f, d - 2.5f, 0, d, t), Line(0, d, 2.5f, d - 2.5f, t), Line(-40, d, -6, d, t),
+                          Line(6, d, 40, d, t), Line(0, d - 4, 0, d - 30, t), Text("2", 3.5f, d + 1, 3, 0.35f)};
+    for (int i = 1; i <= 4; i++)
+    {
+        float x = i * 10.0f;
+        r.push_back(Line(-x, d, -x, d - 2.5f, t));
+        r.push_back(Line(x, d, x, d - 2.5f, t));
+    }
+    const float baseY = -45, x0 = -70;
+    r.push_back(Line(x0, baseY, x0 + 52, baseY, t));
+    float px = x0, py = baseY + 2700 / 200.0f;
+    for (int hundreds = 2; hundreds <= 10; hundreds += 2)
+    {
+        float x = x0 + (hundreds - 2) * 6.5f, y = baseY + 2700 / (hundreds * 100.0f);
+        r.push_back(Line(px, py, x, y, t));
+        r.push_back(Line(x, baseY, x, baseY - 1.5f, t));
+        r.push_back(Text(std::to_string(hundreds), x - (hundreds >= 10 ? 2.6f : 0.8f), baseY - 5.5f, 3, 0.35f));
+        px = x;
+        py = y;
+    }
+    p.Add(Union(r), Ink);
+    ScopeField(p, o);
+}
+} // namespace
+
+std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& options)
+{
+    Picture p;
+    switch (kind)
+    {
+        case SightKind::M16: M16(p); break;
+        case SightKind::AK: AK(p, 0.33f, 0.71f); break;
+        case SightKind::MP5: MP5(p); break;
+        case SightKind::M249: M249(p); break;
+        case SightKind::MG3: MG3(p); break;
+        case SightKind::M60: M60(p); break;
+        case SightKind::M9: Pistol(p, 0.6f, 0.76f, 3.3f, 3.8f, 22, 30, true); break;
+        case SightKind::M1911: Pistol(p, 0.6f, 0.75f, 2.8f, 2.8f, 17, 24, false); break;
+        case SightKind::LAW: Law(p, options); break;
+        case SightKind::RPG75: Rpg75(p, options); break;
+        case SightKind::CarlGustav: CarlGustav(p, options); break;
+        case SightKind::Fagot: Fagot(p, options); break;
+        case SightKind::AT4: At4(p); break;
+        case SightKind::PGO: Pgo(p, options); break;
+    }
+    return p.Render(options);
+}
+} // namespace Poseidon::Asset::Formats::GhostRecon

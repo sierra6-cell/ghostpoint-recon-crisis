@@ -3,6 +3,7 @@
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconCamo.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconConvert.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconFormats.hpp>
+#include <Poseidon/Asset/Formats/GhostRecon/GhostReconIronSights.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconSight.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODLoader.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODWriter.hpp>
@@ -609,6 +610,38 @@ TEST_CASE("Sight pictures show the weapon from the aiming eye", "[ghostrecon][we
     {
         CHECK(alpha(x, 2) == 0);
     }
+}
+
+TEST_CASE("Drawn sight pictures put the front sight at the point of aim", "[ghostrecon][weapon]")
+{
+    IronSightOptions options;
+    options.width = options.height = 256;
+    options.tanHalfFov = 0.35f;
+    auto alphaAt = [&](const std::vector<uint8_t>& rgba, int x, int y)
+    { return rgba[(static_cast<size_t>(y) * options.width + x) * 4 + 3]; };
+    const int c = options.width / 2;
+
+    // M16: the post's tip in the middle, seen through the clear peep; the sky above it clear
+    std::vector<uint8_t> m16 = DrawSightPicture(SightKind::M16, options);
+    REQUIRE(m16.size() == 256u * 256u * 4u);
+    CHECK(alphaAt(m16, c, c + 2) > 0);    // front post just under the point of aim
+    CHECK(alphaAt(m16, c, c - 4) == 0);   // clear above it, inside the aperture
+    CHECK(alphaAt(m16, c, 250) > 200);    // the carry handle at the bottom
+    CHECK(alphaAt(m16, c, 2) == 0);       // open sky at the top
+
+    // AK: the leaf's top edge level with the post, the notch open over it
+    std::vector<uint8_t> ak = DrawSightPicture(SightKind::AK, options);
+    CHECK(alphaAt(ak, c + 6, c + 2) > 200);  // leaf beside the notch
+    CHECK(alphaAt(ak, c, c - 3) == 0);       // above the leaf
+    CHECK(alphaAt(ak, c, c + 2) > 0);        // the post in the notch
+
+    // A magnified scope: black outside its round field, clear inside
+    options.aspect = 4.0f / 3;
+    options.tanHalfFov = 0.035f;
+    std::vector<uint8_t> fagot = DrawSightPicture(SightKind::Fagot, options);
+    CHECK(alphaAt(fagot, 2, 2) == 255);
+    CHECK(alphaAt(fagot, c + 40, c + 40) == 0);
+    CHECK(alphaAt(fagot, c, c + 40) > 0); // the vertical line of the guidance cross
 }
 
 TEST_CASE("Re-camouflage repaints only the uniform and keeps its shading", "[ghostrecon][camo]")

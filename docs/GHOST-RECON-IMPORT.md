@@ -84,7 +84,8 @@ PoseidonTools gr model   <in.qob|chr> <out.p3d> --textures <folder>   model + it
 PoseidonTools gr soldier <in.chr> <out.p3d> --textures <folder>       complete game soldier
 PoseidonTools gr anim    <in.bmf> <out.rtm> --skeleton <character.chr> [--in-place] [--upper <equipment.bmf>]
 PoseidonTools gr pose    <in.chr> <in.bmf> <out.p3d> --time 0.5       debug: CPU-posed mesh
-PoseidonTools gr sight   <in.qob> <out.png|paa> [--fov 0.35] [--clearance 0.45]  sight picture
+PoseidonTools gr sight   <in.qob> <out.png|paa> [--fov 0.35] [--clearance 0.45]  sight picture rendered from the model
+PoseidonTools gr sight-draw <sight> <out.png|paa> [--zoom z]  drawn sight picture (m16, ak, mp5, law, ...)
 PoseidonTools gr mod     <Ghost Recon folder> <CWA data> <mod folder> the playable mod
 ```
 
@@ -144,19 +145,64 @@ interpolation groups and transitions to and from the rifle stances
 
 **Sights.** The engine draws a weapon's optics (`modelOptics`) as a flat
 picture over the zoomed view. Ghost Recon has no iron-sight views (it draws a
-2D reticle), so `gr mod` renders one per iron-sighted weapon from its own
-model, seen from the aiming eye along the bore (`RenderSightPicture`, a small
-software rasteriser; preview with `gr sight`). Geometry within 45 cm of the
-eye (10 cm for pistols) is left out; when it would have blocked the view (the
-solid rear sight of a carry handle or drum) a blurred peep-sight ring is drawn
-instead. Pictures are made for 16:9 screens. Scoped rifles (M24, SVD, SA80)
-and launchers keep the stock scope and sight views. Scopes have their real
-magnification (not Ghost Recon's zoom levels): M24 10x (Leupold Mark 4 M3A),
-SVD 4x (PSO-1), SA80 4x (SUSAT, with the stock scope view, a plain rifle's
-handling and no bipod), measured against the iron-sight view, which is about
-life size on a monitor (`WeaponScopes`, `UnmagnifiedZoom`). Magnified scopes
-are picture-in-picture: the scope is drawn round, with a blurred, unmagnified
-view of the surroundings around it (see the roadmap, Phase 5).
+2D reticle), and its weapon models are too coarse to show their sights from
+the eye, so `gr mod` draws each sight picture from the real sight's
+dimensions (`DrawSightPicture`, `GhostReconIronSights.cpp`; preview with
+`gr sight-draw <sight> <out.png>`). Shapes are measured in true angles at the
+eye (millimetres over the distance from the eye): the front sight sharp, a
+rear sight near the eye out of focus, the way the eye sees them focused on the
+front sight; a peep's clear hole is larger than the hole itself (the pupil
+plus the blur). The point of aim is the middle of the picture.
+
+| Sight | Weapons | Picture |
+| --- | --- | --- |
+| `m16` | M16A2, M4A1, M16A2/M203 (rifle), stock M16, M4 | A2 peep in the carry handle; square post between the base's triangular ears |
+| `ak` | AK-47, AK-74, AKS-74U, RPK-74, AK-74/GP-25 (rifle), stock AK47, AK74, AK74SU, AK47CZ, PK | U-notch in the tangent leaf, level with the post between round, open-topped ears |
+| `mp5` | MP5A3, MP5SD, stock HK | Rotary drum aperture; post inside the ring hood (ring in ring) |
+| `m249` | M249 | Peep on the feed cover, post |
+| `mg3` | MG3 | V-notch leaf, barleycorn |
+| `m60` | stock M60 | Peep in the folding leaf, blade |
+| `m9`, `m1911` | M9, M9 SD, M1911 | Three-dot notch and blade (M9); small plain notch and blade, gloved hands below |
+| `law` | stock LAW | Peep; clear front sight in its frame, aiming cross at 200 m and 15 mph lead marks |
+| `rpg75` | stock RPG (the RPG-75) | Peep; open frame, aiming wire in quarters, range-finding windows for a 6 m x 2 m tank at 100, 150 and 200 m |
+| `carlgustav` | stock Carl Gustav | 3x telescope: cross, lead marks every 10 mrad, range ladder 200-700 m |
+| `fagot` | stock AT-4 Spigot (9K111 Fagot) | 10x guidance sight: cross with a 2.5 mrad scale |
+| `at4` | AT4 | Peep, post between guards |
+| `pgo` | RPG-29 | 2.7x PGO-7-pattern scope: aiming chevron at 200 m, lead line, range finder for a 2.7 m target |
+
+Iron sights are seen unmagnified (zoom 0.35, about life size; 0.3 for the
+stock MP5's sight, 0.5 for pistols), so the LAW, RPG-75 and AT4 lose the
+stock 2x; telescopes have their real magnification: Carl Gustav 3x, Fagot
+10x, RPG-29 2.7x (`SightSpecs`). The stock weapons' sights and zooms are set
+in the mod's `bin\config.bin` (CfgWeapons is read-only to addons, as
+CfgVehicles is).
+
+The LAW and RPG-75 marks follow the game's rocket, not the real one: the
+engine's LAW (and the RPG, which derives from it) leaves at 30 m/s, burns
+2000 m/s² for 0.2 s and flies at about 300 m/s, and the engine's air friction
+damps its fall to a slow sink, so it drops almost in a straight line: 0.84 m at
+100 m, 1.75 m at 200 m (8.7 mrad), 3.05 m at 300 m. `RocketDrop` simulates the
+engine's missile physics; a LAW fired level in game measured the same
+(1.75 m at 200 m). A real range ladder (the M72's runs 100-325 m for a
+145 m/s rocket) would be wrong here, so there is one aiming mark, at 200 m.
+The Carl Gustav and the Fagot are command-guided in Cold War Assault (the
+missile flies to where the sight is held), so aim with the centre; the Carl
+Gustav's ladder is the real sight's, for an unguided round at 255 m/s.
+
+Sights stretch over the whole screen (drawn for 16:9). Magnified scopes
+(zoom 0.15 or less) are drawn 4:3 and round, filling the engine's
+picture-in-picture aperture (0.47 of the screen height). The overlay quad is
+mirrored by Draw2D, so its u runs right to left. The pictures are stored as
+ARGB4444, so colours sit on its 4-bit levels (between them dark greys round
+to tinted ones).
+
+Scopes have their real magnification (not Ghost Recon's zoom levels): M24 10x
+(Leupold Mark 4 M3A), SVD 4x (PSO-1), SA80 4x (SUSAT, with the stock scope
+view, a plain rifle's handling and no bipod), measured against the iron-sight
+view, which is about life size on a monitor (`WeaponScopes`,
+`UnmagnifiedZoom`). Magnified scopes are picture-in-picture: the scope is
+drawn round, with a blurred, unmagnified view of the surroundings around it
+(see the roadmap, Phase 5).
 
 **Model.** A QOB weapon has its grip at the origin, the barrel along +Y and
 its top along +Z. The converter lays it out the way the engine's weapon
@@ -429,9 +475,10 @@ throwing a grenade, in all three stances, from Ghost Recon's own animations.
 - Vehicle crew, ladder, salute and other special states have no Ghost Recon
   equivalent yet; they play an upright rifle pose. Russians riding in a
   truck's cargo, for example, stand in it with their rifles.
-- **Sight pictures** are only as sharp as Ghost Recon's small textures, and
-  the eye height is estimated from the model (level with the front sight).
-  Aiming is unaffected: shots go along the gun, whatever the picture shows.
+- **Sight pictures** are drawn for 16:9 screens; on other shapes iron sights
+  stretch a little. With picture-in-picture off, scopes stretch to ovals (as
+  the stock ones do). Aiming is unaffected: shots go along the gun, whatever
+  the picture shows.
 - Full-auto modes play Ghost Recon's start sound as a loop; the end sound
   (`EndSound`) is not used.
 - Ghost Recon's `<Weight>` is not used yet; handling classes still come from

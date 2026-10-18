@@ -5,6 +5,7 @@
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconCamo.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconConvert.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconFormats.hpp>
+#include <Poseidon/Asset/Formats/GhostRecon/GhostReconIronSights.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconSight.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODWriter.hpp>
 #include <Poseidon/Asset/Formats/P3D/ODOLLoader.hpp>
@@ -25,6 +26,7 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+#include <optional>
 #include <set>
 #include <cstring>
 #include <sstream>
@@ -611,7 +613,8 @@ std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> SightOverlayLods(const st
     lod.normals = {{0, 0, -1}};
     MLOD::WriterFace face;
     face.texture = texture;
-    const float uv[4][2] = {{0, 1}, {1, 1}, {1, 0}, {0, 0}};
+    // (u runs right to left: Draw2D mirrors the quad)
+    const float uv[4][2] = {{1, 1}, {0, 1}, {0, 0}, {1, 0}};
     for (int i = 0; i < 4; i++)
     {
         MLOD::WriterVertex v;
@@ -623,6 +626,155 @@ std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> SightOverlayLods(const st
     }
     lod.faces.push_back(face);
     return {lod};
+}
+
+// Drawn sight pictures (GhostReconIronSights) by name, each with the zoom it is
+// seen at: iron sights unmagnified (UnmagnifiedSightZoom), launcher telescopes
+// at their real magnification. 0 = the weapon's own zoom.
+constexpr float UnmagnifiedSightZoom = 0.35f;
+struct SightSpec
+{
+    const char* name;
+    GR::SightKind kind;
+    float zoom;
+};
+const SightSpec SightSpecs[] = {
+    {"m16", GR::SightKind::M16, 0},
+    {"ak", GR::SightKind::AK, 0},
+    {"mp5", GR::SightKind::MP5, 0},
+    {"m249", GR::SightKind::M249, 0},
+    {"mg3", GR::SightKind::MG3, 0},
+    {"m60", GR::SightKind::M60, 0},
+    {"m9", GR::SightKind::M9, 0},
+    {"m1911", GR::SightKind::M1911, 0},
+    {"law", GR::SightKind::LAW, UnmagnifiedSightZoom},
+    {"rpg75", GR::SightKind::RPG75, UnmagnifiedSightZoom},
+    {"carlgustav", GR::SightKind::CarlGustav, UnmagnifiedSightZoom / 3},  // 3x telescope
+    {"fagot", GR::SightKind::Fagot, UnmagnifiedSightZoom / 10},           // 9Sh119, 10x
+    {"at4", GR::SightKind::AT4, UnmagnifiedSightZoom},
+    {"pgo", GR::SightKind::PGO, UnmagnifiedSightZoom / 2.7f},             // RPG-29's 1P38, 2.7x
+};
+
+const SightSpec& Sight(GR::SightKind kind)
+{
+    for (const SightSpec& s : SightSpecs)
+    {
+        if (s.kind == kind)
+        {
+            return s;
+        }
+    }
+    throw std::runtime_error("no sight spec");
+}
+
+// How the game's unguided rockets (LAW, and the RPG that derives from it) fly:
+// the engine's Missile simulation for the stock CfgAmmo LAW (launched at the
+// LAWLauncher's 30 m/s, 0.15 s ignition delay, 2000 m/s2 of thrust for 0.2 s,
+// then the engine's air friction, which also damps the rocket's fall to a slow
+// sink). Returns how far below the line of departure it is (m) when it has
+// flown `range` metres, and the time it took.
+std::pair<float, float> RocketDrop(float range)
+{
+    const float dt = 0.002f, thrust = 2000, thrustTime = 0.2f;
+    float z = 0, y = 0, vz = 30, vy = 0, t = 0, ignition = 0.15f, burn = thrustTime;
+    while (z < range && t < 30)
+    {
+        float az = 0;
+        if (ignition > 0)
+        {
+            ignition -= dt;
+        }
+        else if (burn > 0)
+        {
+            burn -= dt;
+            az = thrust * std::clamp(4 * burn / thrustTime, 0.0f, 1.0f);
+        }
+        float fz = (vz * vz * vz * 1e-5f + 0.01f * vz * std::fabs(vz) + 2 * vz) / 10;
+        float fy = (vy * vy * vy * 5e-4f + 10 * vy * std::fabs(vy) + 10 * vy) / 10;
+        vz += az * dt;
+        vy -= 9.81f * dt;
+        vz = std::fabs(fz * dt) < std::fabs(vz) ? vz - fz * dt : 0;
+        vy = std::fabs(fy * dt) < std::fabs(vy) ? vy - fy * dt : 0;
+        z += vz * dt;
+        y += vy * dt;
+        t += dt;
+    }
+    return {-y, t};
+}
+
+// Battle range of the unguided launchers' sights (m).
+constexpr float RocketBattleRange = 200;
+
+// Draws a sight picture at `zoom` (tangent of half the 4:3 view).
+std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
+{
+    GR::IronSightOptions o;
+    o.width = o.height = size;
+    o.tanHalfFov = zoom;
+    // Magnified scopes are drawn 4:3 (round) inside the engine's scope picture-in-picture;
+    // other sights are stretched over the whole (16:9) screen.
+    if (zoom <= Poseidon::WeaponHandling::SniperZoomMax)
+    {
+        o.aspect = 4.0f / 3;
+    }
+    auto [drop, time] = RocketDrop(RocketBattleRange);
+    o.rocketDrop = drop / RocketBattleRange * 1000;
+    o.rocketLead = 6.7f * time / RocketBattleRange * 1000; // 15 mph crossing
+    return GR::DrawSightPicture(kind, o);
+}
+
+// Writes a sight picture into the mod as w\<file>.paa and its overlay model
+// w\<file>.p3d; returns the modelOptics value for it.
+std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file)
+{
+    auto img = Poseidon::Image::FromRGBA(1024, 1024, DrawSight(kind, zoom));
+    std::string paa = (staging / "w" / (file + ".paa")).string();
+    if (!Poseidon::PAAEncoder::WritePAA(paa, img, Poseidon::PixelFormat::ARGB4444))
+    {
+        throw std::runtime_error("cannot write " + paa);
+    }
+    auto overlay = Poseidon::Asset::Formats::MLOD::WriteMlod(SightOverlayLods("gr\\w\\" + file + ".paa"));
+    std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)
+        .write(reinterpret_cast<const char*>(overlay.data()), static_cast<std::streamsize>(overlay.size()));
+    return "\\gr\\w\\" + file;
+}
+
+void SetupSightDraw(CLI::App& gr)
+{
+    auto* cmd = gr.add_subcommand("sight-draw", "Draw a sight picture (m16, ak, mp5, ..., law, rpg75, carlgustav)");
+    static std::string name, output;
+    static float zoom = 0;
+    static int size = 1024;
+    cmd->add_option("sight", name, "Sight")->required();
+    cmd->add_option("output", output, "Output image (.png, .paa)")->required();
+    cmd->add_option("--zoom", zoom, "Tangent of half the 4:3 view (default: the sight's own, or 0.35)");
+    cmd->add_option("--size", size, "Picture size in pixels (square)");
+    cmd->callback(
+        []()
+        {
+            for (const SightSpec& s : SightSpecs)
+            {
+                if (name == s.name)
+                {
+                    float z = zoom > 0 ? zoom : s.zoom > 0 ? s.zoom : UnmagnifiedSightZoom;
+                    auto img = Poseidon::Image::FromRGBA(size, size, DrawSight(s.kind, z, size));
+                    bool ok = Ext(output) == ".paa"
+                                  ? Poseidon::PAAEncoder::WritePAA(output, img, Poseidon::PixelFormat::ARGB4444)
+                                  : img.Save(output);
+                    if (!ok)
+                    {
+                        std::cerr << "Error: cannot write " << output << std::endl;
+                        throw CLI::RuntimeError(1);
+                    }
+                    auto [drop, time] = RocketDrop(RocketBattleRange);
+                    std::cout << name << " -> " << output << " (rocket at " << RocketBattleRange << " m: " << drop
+                              << " m below, " << time << " s)" << std::endl;
+                    return;
+                }
+            }
+            std::cerr << "Error: unknown sight " << name << std::endl;
+            throw CLI::RuntimeError(1);
+        });
 }
 
 void SetupSight(CLI::App& gr)
@@ -1532,33 +1684,34 @@ struct WeaponPlan
     const char* base;      // Cold War Assault class it derives from
     const char* displayName;
     bool ownMagazine; // the class is its own magazine (rifles, MGs, pistols)
-    bool sight;       // iron sights: aiming down sights shows a picture rendered from the model
+    std::optional<GR::SightKind> sight; // drawn sight picture for aiming down sights (none: the base weapon's)
 };
 
 // Base of the pistols (Cold War Assault has no hand gun), defined by the mod.
 constexpr const char* PistolBase = "GR_PistolBase";
 
 const WeaponPlan WeaponPlans[] = {
-    {"m16.GUN", "GR_M16", "M16", "M16A2", true, true},
-    {"m4.GUN", "GR_M4", "M4", "M4A1", true, true},
-    {"sa80.GUN", "GR_SA80", "M16", "SA80", true, false}, // SUSAT scope: keeps the stock sight
-    {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false, false},
-    {"ak47.gun", "GR_AK47", "AK47", "AK-47", true, true},
-    {"ak74.gun", "GR_AK74", "AK74", "AK-74", true, true},
-    {"AKS74U.GUN", "GR_AKS74U", "AK74SU", "AKS-74U", true, true},
-    {"ak74gl.gun", "GR_AK74GL", "AK74GrenadeLauncher", "AK-74 / GP-25", false, false},
-    {"mp5.GUN", "GR_MP5", "HK", "MP5A3", true, true},
-    {"mp5SD.GUN", "GR_MP5SD", "HK", "MP5SD", true, true},
-    {"m24.GUN", "GR_M24", "M21", "M24", true, false},
-    {"Dragunov.GUN", "GR_SVD", "SVDDragunov", "SVD", true, false},
-    {"m249.GUN", "GR_M249", "M60", "M249 SAW", true, true},
-    {"RPK74.GUN", "GR_RPK74", "PK", "RPK-74", true, true},
-    {"MG3.gun", "GR_MG3", "M60", "MG3", true, true},
-    {"m9.gun", "GR_M9", PistolBase, "M9", true, true},
-    {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, true},
-    {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, true},
-    {"at4.gun", "GR_AT4", "AT4Launcher", "AT4", false, false},
-    {"russianat4.gun", "GR_RPG29", "RPGLauncher", "RPG-29", false, false},
+    {"m16.GUN", "GR_M16", "M16", "M16A2", true, GR::SightKind::M16},
+    {"m4.GUN", "GR_M4", "M4", "M4A1", true, GR::SightKind::M16},
+    {"sa80.GUN", "GR_SA80", "M16", "SA80", true, std::nullopt}, // SUSAT scope: keeps the stock sight
+    // (grenade launchers: the rifle muzzle's sight; the launcher keeps its own)
+    {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false, std::nullopt},
+    {"ak47.gun", "GR_AK47", "AK47", "AK-47", true, GR::SightKind::AK},
+    {"ak74.gun", "GR_AK74", "AK74", "AK-74", true, GR::SightKind::AK},
+    {"AKS74U.GUN", "GR_AKS74U", "AK74SU", "AKS-74U", true, GR::SightKind::AK},
+    {"ak74gl.gun", "GR_AK74GL", "AK74GrenadeLauncher", "AK-74 / GP-25", false, std::nullopt},
+    {"mp5.GUN", "GR_MP5", "HK", "MP5A3", true, GR::SightKind::MP5},
+    {"mp5SD.GUN", "GR_MP5SD", "HK", "MP5SD", true, GR::SightKind::MP5},
+    {"m24.GUN", "GR_M24", "M21", "M24", true, std::nullopt},
+    {"Dragunov.GUN", "GR_SVD", "SVDDragunov", "SVD", true, std::nullopt},
+    {"m249.GUN", "GR_M249", "M60", "M249 SAW", true, GR::SightKind::M249},
+    {"RPK74.GUN", "GR_RPK74", "PK", "RPK-74", true, GR::SightKind::AK},
+    {"MG3.gun", "GR_MG3", "M60", "MG3", true, GR::SightKind::MG3},
+    {"m9.gun", "GR_M9", PistolBase, "M9", true, GR::SightKind::M9},
+    {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, GR::SightKind::M9},
+    {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, GR::SightKind::M1911},
+    {"at4.gun", "GR_AT4", "AT4Launcher", "AT4", false, GR::SightKind::AT4},
+    {"russianat4.gun", "GR_RPG29", "RPGLauncher", "RPG-29", false, GR::SightKind::PGO},
 };
 
 // First-person camera shift for Ghost Recon soldiers (metres: right, up,
@@ -2569,30 +2722,19 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
             dispersion = d.str();
         }
 
-        // Sight picture for aiming down sights (iron-sighted weapons).
+        // Sight picture for aiming down sights, drawn after the real sight.
         std::string zoom = InheritedValue(gameConfig, plan.base, "opticsZoomMin");
         if (std::string(plan.base) == PistolBase)
         {
             zoom = "0.5";
         }
+        std::string optics;
+        float sightZoom = 0;
         if (plan.sight)
         {
-            GR::SightPictureOptions sight;
-            sight.tanHalfFov = zoom.empty() ? 0.35f : std::strtof(zoom.c_str(), nullptr);
-            if (std::string(plan.base) == PistolBase)
-            {
-                sight.clearance = 0.1f; // a pistol has nothing near the eye
-            }
-            auto rgba = GR::RenderSightPicture(model, LoadTextures(model, qob), sight);
-            auto img = Poseidon::Image::FromRGBA(sight.width, sight.height, rgba);
-            std::string paa = (staging / "w" / (file + "_sight.paa")).string();
-            if (!Poseidon::PAAEncoder::WritePAA(paa, img, Poseidon::PixelFormat::ARGB4444))
-            {
-                throw std::runtime_error("cannot write " + paa);
-            }
-            auto overlay = Poseidon::Asset::Formats::MLOD::WriteMlod(SightOverlayLods("gr\\w\\" + file + "_sight.paa"));
-            std::ofstream(staging / "w" / (file + "_sight.p3d"), std::ios::binary)
-                .write(reinterpret_cast<const char*>(overlay.data()), static_cast<std::streamsize>(overlay.size()));
+            sightZoom = Sight(*plan.sight).zoom;
+            float z = sightZoom > 0 ? sightZoom : zoom.empty() ? UnmagnifiedSightZoom : std::strtof(zoom.c_str(), nullptr);
+            optics = WriteSight(staging, *plan.sight, z, file + "_sight");
         }
 
         const std::string name = std::string("\"") + plan.displayName + "\"";
@@ -2600,9 +2742,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
             << "\t\tscopeWeapon=2;\n"
             << "\t\tmodel=\"\\gr\\w\\" << file << "\";\n"
             << "\t\tdisplayName=" << name << ";\n";
-        if (plan.sight)
+        if (!optics.empty())
         {
-            cfg << "\t\tmodelOptics=\"\\gr\\w\\" << file << "_sight\";\n";
+            cfg << "\t\tmodelOptics=\"" << optics << "\";\n";
+        }
+        if (sightZoom > 0)
+        {
+            cfg << "\t\topticsZoomMin=" << sightZoom << ";\n\t\topticsZoomMax=" << sightZoom << ";\n";
         }
         if (const ScopeSpec* scope = WeaponScope(plan.className))
         {
@@ -3367,6 +3513,49 @@ void SetupMod(CLI::App& gr)
                     // Ghost Recon one, so he needs its moves too.
                     stock << "\tclass SoldierWFakeE: SoldierEB\n\t{\n\t\tmoves=\"CfgMovesGR\";\n\t};\n";
                     stock << "};\n";
+                    // The stock weapons' sights drawn the same way (CfgWeapons is
+                    // read-only to addons too): the rifles the replaced soldiers
+                    // carry, and the launchers, whose stock optics are one generic
+                    // scope. Iron-sighted launchers are seen unmagnified, telescopes
+                    // at their real magnification.
+                    stock << "class CfgWeapons\n{\n\tclass Default\n\t{\n\t};\n\tclass MGun: Default\n\t{\n\t};\n"
+                             "\tclass Riffle: MGun\n\t{\n\t};\n\tclass MachineGun7_6: MGun\n\t{\n\t};\n"
+                             "\tclass MachineGun7_6Manual: MachineGun7_6\n\t{\n\t};\n";
+                    const struct
+                    {
+                        const char *className, *base;
+                        GR::SightKind sight;
+                        float zoom; // the stock zoom, when the sight keeps it
+                    } stockSights[] = {
+                        {"M16", "Riffle", GR::SightKind::M16, 0.35f},
+                        {"M4", "Riffle", GR::SightKind::M16, 0.35f},
+                        {"AK47", "Riffle", GR::SightKind::AK, 0.35f},
+                        {"AK74", "Riffle", GR::SightKind::AK, 0.35f},
+                        {"AK74SU", "AK74", GR::SightKind::AK, 0.35f},
+                        {"AK47CZ", "AK47", GR::SightKind::AK, 0.35f},
+                        {"HK", "Riffle", GR::SightKind::MP5, 0.3f},
+                        {"M60", "MachineGun7_6Manual", GR::SightKind::M60, 0.35f},
+                        {"PK", "MachineGun7_6Manual", GR::SightKind::AK, 0.35f},
+                        {"LAWLauncher", "Default", GR::SightKind::LAW, 0},
+                        {"CarlGustavLauncher", "LAWLauncher", GR::SightKind::CarlGustav, 0},
+                        {"RPGLauncher", "LAWLauncher", GR::SightKind::RPG75, 0},
+                        {"AT4Launcher", "CarlGustavLauncher", GR::SightKind::Fagot, 0},
+                    };
+                    for (const auto& s : stockSights)
+                    {
+                        const float zoom = Sight(s.sight).zoom;
+                        // (one picture per sight and zoom; texture paths must fit 31 characters)
+                        std::string file = std::string("sight_") + Sight(s.sight).name + (zoom > 0 || s.zoom == 0.35f ? "" : "_z" + std::to_string(int(s.zoom * 100)));
+                        std::string optics = WriteSight(staging, s.sight, zoom > 0 ? zoom : s.zoom, file);
+                        stock << "\tclass " << s.className << ": " << s.base << "\n\t{\n\t\tmodelOptics=\"" << optics
+                              << "\";\n";
+                        if (zoom > 0)
+                        {
+                            stock << "\t\topticsZoomMin=" << zoom << ";\n\t\topticsZoomMax=" << zoom << ";\n";
+                        }
+                        stock << "\t};\n";
+                    }
+                    stock << "};\n";
                     const fs::path bin = mod / "bin";
                     fs::create_directories(bin);
                     const fs::path overlay = stagingRoot / "stock_classes.cpp";
@@ -3585,6 +3774,7 @@ void GhostReconCommand::Setup(CLI::App& app)
     SetupMod(*gr);
     SetupPose(*gr);
     SetupSight(*gr);
+    SetupSightDraw(*gr);
     SetupCamo(*gr);
 }
 

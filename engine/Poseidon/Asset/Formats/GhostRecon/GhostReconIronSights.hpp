@@ -1,0 +1,47 @@
+#pragma once
+
+// Drawn sight pictures: iron sights and launcher sights as the shooter sees
+// them, from the real sights' dimensions. Ghost Recon's weapon models are too
+// coarse to show their sights from the eye (and Cold War Assault's launcher
+// optics are one generic scope), so each picture is drawn from shapes measured
+// in true angles (milliradians) at the eye: the front sight sharp, a rear sight
+// close to the eye out of focus, the way the eye sees them when it focuses on the
+// front sight. The point of aim is the middle of the picture.
+
+#include <Poseidon/Asset/Formats/GhostRecon/GhostReconSight.hpp>
+
+#include <cstdint>
+#include <vector>
+
+namespace Poseidon::Asset::Formats::GhostRecon
+{
+enum class SightKind
+{
+    M16,    // M16A2 / M4: peep in the carry handle, square post between triangular ears
+    AK,     // AK family, RPK, PK: U-notch on a tangent leaf, post between round ears
+    MP5,    // MP5: drum aperture, post inside a ring hood ("ring in ring")
+    M249,   // M249: peep on the feed cover, post on a tall base
+    MG3,    // MG3: V-notch leaf, barleycorn front sight
+    M60,    // M60: peep in the folding leaf, blade front sight
+    M9,     // M9: three-dot notch and blade
+    M1911,  // M1911A1: small plain notch and blade
+    LAW,    // M72 LAW: peep, clear front reticle with an aiming cross and lead marks
+    RPG75,  // RPG-75: peep, front frame with an aiming wire and range-finding windows
+    CarlGustav, // Carl Gustav 3x telescope: range ladder and lead marks
+    Fagot,  // 9K111 Fagot (the game's AT-4) 9Sh119 10x sight: guidance cross
+    AT4,    // US AT4: peep, front sight post with range bars
+    PGO,    // RPG-29 optical sight: PGO-7-style chevrons, lead line, range finder
+};
+
+struct IronSightOptions : SightPictureOptions
+{
+    // Unguided rockets: how far (milliradians) below the line of sight the
+    // rocket falls at the sight's battle range; the aiming mark goes there.
+    float rocketDrop = 0;
+    // Lead (milliradians) for a target crossing at 15 mph at that range.
+    float rocketLead = 0;
+};
+
+// RGBA8 picture, top row first, transparent where the view is clear.
+std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& options);
+} // namespace Poseidon::Asset::Formats::GhostRecon
