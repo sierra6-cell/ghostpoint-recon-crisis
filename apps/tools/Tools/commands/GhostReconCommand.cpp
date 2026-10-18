@@ -1891,7 +1891,11 @@ GR::FoliageFit StockFit(const fs::path& p3d, bool bush)
         }
     }
     fit.height = hi[1] - lo[1];
-    fit.baseY = lo[1];
+    // ODOL vertices are stored about the model's bounding centre, which the
+    // engine adds back when it places the model (a map object's origin goes on
+    // the ground); the converted model has no such centre, so its base is the
+    // stock model's in the original frame: sunk by the centre's height otherwise.
+    fit.baseY = lo[1] + model.boundingCenter.y;
     fit.centerX = (lo[0] + hi[0]) / 2;
     fit.centerZ = (lo[2] + hi[2]) / 2;
     if (model.geometryIdx >= 0 && model.geometryIdx < static_cast<int>(model.lodLevels.size()))
