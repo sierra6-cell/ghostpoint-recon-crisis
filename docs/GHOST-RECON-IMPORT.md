@@ -195,7 +195,13 @@ geometry (AI cannot see through it); a bush gets a low box as collision and
 view geometry, and no fire geometry. Textures go to `\gr\f\`.
 
 The forest blocks (`les` models, whole stands of trees in one model) are
-still the stock ones.
+Nogova's, copied from the game's `O.pbo` (`tree\les_nw_*`) into the same
+`data3d.pbo`: its conifer blocks for Everon's, Malden's and Kolgujev's spruce
+forests, its broadleaf blocks for their broadleaf ones (the broadleaf thicket
+stays stock: Nogova's is empty). Some Nogova blocks are taller than the stock
+ones, so the maps' placements would sink them; the engine now puts every
+forest block's origin on the ground from below as well as from above
+(`Landscape::ObjectCreate`), which leaves the stock forests where they were.
 
 ## Radio voices
 

@@ -2453,7 +2453,10 @@ Object* Landscape::ObjectCreate(int id, const char* name, const Matrix4& transfo
         Vector3 pos = obj->PositionModelToWorld(-shape->BoundingCenter());
 
         float above = pos[1] - SurfaceY(pos[0], pos[2]);
-        if (above > 0)
+        // Forests stand on the ground: the map placed each block for the model it
+        // was made with, and a replacement block (a mod's) may be taller, so its
+        // origin is put back on the ground from below as well.
+        if (above > 0 || shape->GetPropertyClass() == forestString)
         {
             oPos[1] -= above;
             obj->SetPosition(oPos);

@@ -1875,6 +1875,51 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         replaced++;
     }
+    // Forest blocks (whole stands of trees in one model): Nogova's, from the
+    // game's O.pbo, in place of Everon's, Malden's and Kolgujev's. Both sets
+    // are the same 50 m blocks; the Nogova models reference O.pbo's textures,
+    // which the game always loads.
+    struct BlockPlan
+    {
+        const char* stock;
+        const char* nogova; // in O.pbo
+    };
+    static const BlockPlan blocks[] = {
+        {"les ctverec", "tree\\les_nw_jehl_ctver"},
+        {"les ctverec dark", "tree\\les_nw_jehl_ctver"},
+        {"les ctverec mlazi", "tree\\les_nw_jehl_mlaz"},
+        {"les ctverec pruchozi_t1", "tree\\les_nw_jehl_t1"},
+        {"les ctverec pruchozi_t2", "tree\\les_nw_jehl_t2"},
+        {"les trojuhelnik", "tree\\les_nw_jehl_trojuhelnik"},
+        {"les trojuhelnik pruchozi", "tree\\les_nw_jehl_trojuhelnik"},
+        {"les_su_ctver", "tree\\les_nw_ctver"},
+        {"les_su_ctver_pruhozi", "tree\\les_nw_ctver_pruhozi"},
+        {"les_su_ctver_pruhozi_t1", "tree\\les_nw_ctver_pruhozi_t1"},
+        {"les_su_ctver_pruhozi_t2", "tree\\les_nw_ctver_pruhozi_t2"},
+        {"les_su_trojuhelnik", "tree\\les_nw_trojuhelnik"},
+    };
+    fs::path addon = cwaDir / "AddOns" / "O.pbo";
+    fs::path nogova = stagingRoot / "o";
+    int blocksReplaced = 0;
+    if (fs::exists(addon) && PboCommand::Extract(addon.string(), nogova.string(), "les_nw") == 0)
+    {
+        for (const BlockPlan& block : blocks)
+        {
+            fs::path stock = data3d / (std::string(block.stock) + ".p3d");
+            fs::path source = nogova / (std::string(block.nogova) + ".p3d");
+            if (!fs::exists(stock) || !fs::exists(source))
+            {
+                continue;
+            }
+            const GR::FoliageFit a = StockFit(stock, false), b = StockFit(source, false);
+            std::cout << "  " << block.stock << " (" << a.height << " m high, base " << a.baseY << ") <- "
+                      << block.nogova << " (" << b.height << " m high, base " << b.baseY << ")" << std::endl;
+            fs::copy_file(source, stock, fs::copy_options::overwrite_existing);
+            blocksReplaced++;
+        }
+    }
+    std::cout << "Forest blocks: " << blocksReplaced << " replaced with Nogova's" << std::endl;
+
     fs::create_directories(mod / "Dta");
     if (PboCommand::Pack(data3d.string(), (mod / "Dta" / "data3d.pbo").string(), false) != 0)
     {
