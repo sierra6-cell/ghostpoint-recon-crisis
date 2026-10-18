@@ -1,3 +1,4 @@
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Input/CheatCode.hpp>
 #include <Poseidon/Input/ControllerUiLayout.hpp>
@@ -546,8 +547,17 @@ void World::PerformAI(float deltaT, float noAccDeltaT)
                         AIUnit* unit = veh ? veh->Brain() : nullptr;
                         if (!unit || unit->GetLifeState() == AIUnit::LSDead)
                         {
-                            _endMission = EMKilled;
-                            return;
+                            // Ghost Recon squad play: the player goes on in the next
+                            // soldier of his squad; the mission is lost with the squad.
+                            if (!Squad::ContinueAfterDeath())
+                            {
+                                _endMission = EMKilled;
+                                return;
+                            }
+                        }
+                        else
+                        {
+                            Squad::NotePlayerAlive(unit);
                         }
                     }
                     case GModeIntro:

@@ -2637,6 +2637,33 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
     return cfg.str();
 }
 
+// Ghost Recon's music stings for a fallen soldier, as CfgMusic tracks
+// GR_Death1..6: the game plays one when the player's soldier dies and he goes on
+// in the next one of his squad (Squad::ContinueAfterDeath).
+std::string BuildMusic(const fs::path& grDir, const fs::path& staging)
+{
+    fs::create_directories(staging / "m");
+    std::ostringstream cfg;
+    cfg << "class CfgMusic\n{\n";
+    for (int i = 1; i <= 6; i++)
+    {
+        const std::string name = "death" + std::to_string(i) + ".wav";
+        fs::path src = grDir / "Mods" / "Origmiss" / "Sound" / "Music" / name;
+        if (!fs::exists(src))
+        {
+            continue;
+        }
+        // written fresh: a copy would keep the install file's read-only attribute
+        auto sound = ReadFile(src);
+        std::ofstream(staging / "m" / name, std::ios::binary)
+            .write(reinterpret_cast<const char*>(sound.data()), static_cast<std::streamsize>(sound.size()));
+        cfg << "\tclass GR_Death" << i << "\n\t{\n\t\tname=\"Ghost Recon: fallen soldier " << i
+            << "\";\n\t\tsound[]={\"\\gr\\m\\" << name << "\",1,1};\n\t};\n";
+    }
+    cfg << "};\n";
+    return cfg.str();
+}
+
 std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const std::vector<std::string>& gameConfig)
 {
     fs::create_directories(staging / "w");
@@ -3443,6 +3470,7 @@ void SetupMod(CLI::App& gr)
                 // Weapons.
                 const std::string weapons = BuildWeapons(grDir, staging, lines);
                 const std::string voices = BuildVoices(grDir, staging);
+                const std::string music = BuildMusic(grDir, staging);
                 BuildFoliage(grDir, cwaDir, stagingRoot, staging, mod);
 
                 // Config.
@@ -3462,6 +3490,7 @@ void SetupMod(CLI::App& gr)
                     cfg << "};\n\t\trequiredVersion=1.0;\n\t};\n};\n";
                     cfg << weapons;
                     cfg << voices;
+                    cfg << music;
                     // The soldier's hand gun proxy ("beretta"): Cold War Assault has no
                     // proxy class for hand guns; the engine draws the pistol through it.
                     cfg << "class CfgNonAIVehicles\n{\n\tclass ProxyHandGun\n\t{\n\t\tautocenter=0;\n\t\tscope=2;\n"

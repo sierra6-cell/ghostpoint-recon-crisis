@@ -24,6 +24,13 @@ come from the Ghost Recon mod's string table).
   leader, so the squad stays under the player's command whichever soldier he
   is in. The soldier left behind goes back to the AI and waits for orders. A
   hint names the new soldier and his team.
+- **When the player's soldier dies** (single player), the mission goes on as
+  in Ghost Recon: one of Ghost Recon's six death stings plays (`GR_Death1`..`6`
+  in the mod's CfgMusic), the death is seen for 2.5 s, then the player is in
+  the next living soldier of the squad (by slot), who takes command if the
+  dead man had it. The stock death camera (`onPlayerKilled.sqs`) does not run
+  while the squad fights on. The mission is lost only when the whole squad is
+  down. (`Squad::ContinueAfterDeath`, called from the mission-end check.)
 - **Fire teams** use the engine's unit teams: Alpha is red, Bravo green (the
   colours of the slot numbers in the squad bar). A Ghost Recon squad with no
   teams assigned is split when the mission starts: the first half of the

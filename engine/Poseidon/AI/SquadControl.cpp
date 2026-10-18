@@ -1,6 +1,9 @@
 #include <Poseidon/AI/SquadControl.hpp>
 
 #include <Poseidon/AI/AI.hpp>
+#include <Poseidon/Audio/SoundScene.hpp>
+#include <Poseidon/UI/OptionsUI.hpp>
+#include <Random/randomGen.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
@@ -37,6 +40,10 @@ AIGroup* PlayerGroup()
 // The last group fire teams were looked at for, so a group is split once (and
 // a split the player changes in the command menu is kept).
 const AIGroup* GTeamsChecked = nullptr;
+
+// Puts the player in `target`, a living soldier of his group; with `lead`,
+// `target` takes over the group's command.
+void Become(AIUnit* target, bool lead);
 } // namespace
 
 const char* TeamName(Team team)
@@ -63,16 +70,98 @@ bool SwitchPlayerTo(AIUnit* target)
     }
 
     // The player keeps command of the squad from whichever soldier he is in.
-    if (group->Leader() == current)
-    {
-        group->SelectLeader(target);
-    }
+    const bool lead = group->Leader() == current;
     // The soldier left behind goes back to the AI, waiting for orders.
     if (IsAlive(current))
     {
         current->SetState(AIUnit::Wait);
     }
+    Become(target, lead);
+    return true;
+}
 
+namespace
+{
+// The player's squad and slot while he lives, for when he dies (by then his
+// soldier's brain may have left the group).
+OLink<AIGroup> GSquad;
+int GSlot = 0;
+bool GLeading = false;
+bool GDying = false;
+Foundation::Time GDiedAt;
+} // namespace
+
+void NotePlayerAlive(AIUnit* player)
+{
+    GSquad = player->GetGroup();
+    GSlot = player->ID();
+    GLeading = GSquad && GSquad->Leader() == player;
+    GDying = false;
+}
+
+namespace
+{
+// The next living soldier of the player's squad after his slot, or null.
+AIUnit* NextInSquad()
+{
+    AIGroup* group = GSquad;
+    for (int step = 1; group && step < MAX_UNITS_PER_GROUP; step++)
+    {
+        AIUnit* unit = group->UnitWithID((GSlot - 1 + step) % MAX_UNITS_PER_GROUP + 1);
+        if (IsAlive(unit))
+        {
+            return unit;
+        }
+    }
+    return nullptr;
+}
+} // namespace
+
+bool FightsOn()
+{
+    return NextInSquad() != nullptr;
+}
+
+bool ContinueAfterDeath()
+{
+    AIGroup* group = GSquad;
+    AIUnit* next = NextInSquad();
+    if (!next)
+    {
+        return false; // the whole squad is down
+    }
+    if (!GDying)
+    {
+        GDying = true;
+        GDiedAt = Glob.time;
+        // Ghost Recon's sting for a fallen soldier (CfgMusic GR_Death1..6, in the mod)
+        char track[16];
+        std::snprintf(track, sizeof(track), "GR_Death%d", 1 + toIntFloor(GRandGen.RandomValue() * 5.999f));
+        SoundPars sound;
+        if (GSoundScene && FindMusic(track, sound))
+        {
+            GSoundScene->StartMusicTrack(sound);
+        }
+        return true;
+    }
+    if (Glob.time - GDiedAt < DeathPause)
+    {
+        return true; // the death is seen first
+    }
+    Become(next, GLeading || !IsAlive(group->Leader()));
+    NotePlayerAlive(next);
+    return true;
+}
+
+namespace
+{
+void Become(AIUnit* target, bool lead)
+{
+    AIGroup* group = target->GetGroup();
+    if (lead && group->Leader() != target)
+    {
+        group->SelectLeader(target);
+    }
     Person* person = target->GetPerson();
     GWorld->SwitchCameraTo(target->GetVehicle(), GWorld->GetCameraTypeWanted());
     GWorld->SetPlayerManual(true);
@@ -90,8 +179,8 @@ bool SwitchPlayerTo(AIUnit* target)
         GWorld->UI()->ShowHint(hint);
     }
     ClearSelectedUnits();
-    return true;
 }
+} // namespace
 
 bool SwitchToNext(int direction)
 {

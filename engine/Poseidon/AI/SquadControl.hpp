@@ -30,6 +30,18 @@ const char* TeamName(Team team); // "Alpha", "Bravo", "Charlie", "Squad" (TeamMa
 // Returns false (and changes nothing) when that is not possible.
 bool SwitchPlayerTo(AIUnit* target);
 
+// Ghost Recon: the mission goes on while the squad lives. Called every frame
+// of a single-player mission: with the player alive it notes his squad; once
+// he is dead it plays a Ghost Recon death sting, lets the death be seen for
+// DeathPause seconds, then puts him in the next living soldier of his squad
+// (who leads it if the dead man did). Returns false when nobody is left: the
+// mission is lost.
+constexpr float DeathPause = 2.5f;
+void NotePlayerAlive(AIUnit* player);
+bool ContinueAfterDeath();
+// Whether a soldier of the player's squad other than him still lives.
+bool FightsOn();
+
 // Switches to the next (+1) or previous (-1) living soldier of the player's
 // group, in slot order, wrapping round.
 bool SwitchToNext(int direction);

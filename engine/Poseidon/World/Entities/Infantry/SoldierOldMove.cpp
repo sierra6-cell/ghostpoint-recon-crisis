@@ -1,3 +1,4 @@
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
@@ -1089,7 +1090,10 @@ void Man::KilledBy(EntityAI* owner)
                     GChatList.Clear();
                 }
                 RString name = "onPlayerKilled.sqs";
-                if (QIFStreamB::FileExist(RString("scripts\\") + name))
+                // (no death camera while the squad fights on: the player goes on
+                // in the next soldier, Squad::ContinueAfterDeath)
+                const bool squadFightsOn = GWorld->GetMode() == GModeArcade && Squad::FightsOn();
+                if (!squadFightsOn && QIFStreamB::FileExist(RString("scripts\\") + name))
                 {
                     GWorld->EnableEndDialog(false);
                     GameArrayType arguments;
