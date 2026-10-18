@@ -1509,6 +1509,11 @@ void ManType::Load(const ParamEntry& par)
     _maxGunTurn = (float)(par >> "maxGunTurn") * (H_PI / 180);
     _minGunTurnAI = (float)(par >> "minGunTurnAI") * (H_PI / 180);
     _maxGunTurnAI = (float)(par >> "maxGunTurnAI") * (H_PI / 180);
+    _cameraOffset = VZero;
+    if (const ParamEntry* offset = par.FindEntry("cameraOffset"); offset && offset->GetSize() == 3)
+    {
+        _cameraOffset = Vector3((*offset)[0], (*offset)[1], (*offset)[2]);
+    }
 
     // trieder fixed to Â±30Â°/Â±60Â° â€” not config-driven
     _minTriedrElev = -30 * (H_PI / 180);

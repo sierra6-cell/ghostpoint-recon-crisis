@@ -284,10 +284,6 @@ public:
 	bool _bipod;
 	// Carried by a soldier (primary or hand gun): its spread is tuned in WeaponHandling.
 	bool _handheld;
-	// Ghost Recon accuracy figures by stance (grAccuracy[]: stand, crouch, prone);
-	// the shot spread scales with them (WeaponHandling::AccuracyFactor).
-	bool _hasAccuracy;
-	float _accuracy[3];
 
 	mutable Ref<LODShapeWithShadow> _model;
 	mutable AnimationAnimatedTexture _animFire;

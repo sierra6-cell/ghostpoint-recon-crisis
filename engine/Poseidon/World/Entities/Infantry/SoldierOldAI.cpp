@@ -962,17 +962,18 @@ float Soldier::GetRecoilFactor() const
     {
         factor *=
             WeaponHandling::RecoilFactor(weapon->HandlingParams(), weapon->_bipod, GetHandlingStance(), _nearCover);
+        factor *= WeaponHandling::MovingRecoil(_speed.SizeXZ());
     }
     return factor;
 }
 
-float Soldier::GetDispersionFactor(const WeaponType* weapon) const
+void Soldier::OnRecoilStart(float recoilFactor)
 {
-    if (!weapon || !weapon->_hasAccuracy)
-    {
-        return 1;
-    }
-    return WeaponHandling::AccuracyFactor(weapon->_accuracy, GetHandlingStance());
+    // The kick wears off, but not all the way: the aim is left a little higher
+    // and to one side, and the gun drifts there as the recoil fades.
+    WeaponHandling::AimShift shift = WeaponHandling::RecoilShift(recoilFactor, GRandGen.RandomValue());
+    _gunXRotWanted += shift.elevation;
+    _gunYRotWanted += shift.turn;
 }
 
 void Soldier::OnRecoilAbort()

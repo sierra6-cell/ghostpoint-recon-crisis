@@ -694,8 +694,8 @@ Man::Man(VehicleType* name, bool fullCreate)
 
       _correctBankSin(0), _correctBankCos(1), _legTrans(MIdentity),
 
-      _gunYRot(0), _gunYRotWanted(0), _gunXRot(0), _gunXRotWanted(0), _gunXSpeed(0), _gunYSpeed(0),
-      _gunXAimSpeed(0), _gunYAimSpeed(0), _gunXAimLast(0), _gunYAimLast(0),
+      _gunYRot(0), _gunYRotWanted(0), _gunXRot(0), _gunXRotWanted(0), _gunXSpeed(0), _gunYSpeed(0), _gunXAimSpeed(0),
+      _gunYAimSpeed(0), _gunXAimLast(0), _gunYAimLast(0),
 
       _headYRot(0), _headYRotWanted(0), _headXRot(0), _headXRotWanted(0),
 
@@ -951,7 +951,10 @@ Matrix4 Man::InsideCamera(CameraType camType) const
     Vector3 relUp = WorldToModel().DirectionUp();
 
     transform.SetDirectionAndUp(VForward, relUp);
-    transform.SetPosition(pilotPos);
+    // the soldier type's camera shift, plus the live adjustment (dev panel)
+    const float* tuned = WeaponHandling::CurrentTuning().cameraOffset;
+    Vector3 offset = Type()->_cameraOffset + Vector3(tuned[0], tuned[1], tuned[2]);
+    transform.SetPosition(pilotPos + offset);
     // calculate recoil camera angle
     if (_recoil)
     {

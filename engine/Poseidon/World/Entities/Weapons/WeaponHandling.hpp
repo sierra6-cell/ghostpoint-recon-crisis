@@ -106,6 +106,11 @@ struct Tuning
     float breathTurnRatio;    // side-to-side part of the breathing figure of eight
     float restedBreathPeriod; // seconds per breath at rest
     float windedRecovery;     // winded wears off at this fraction of the stamina recovery rate
+    float recoilMoving;       // recoil multiplier at a run (1 = moving does not matter)
+    float recoilShiftUp;      // aim left higher after each shot, degrees per unit of recoil
+    float recoilShiftSide;    // and to one side, up to this many degrees
+    float cameraOffset[3];    // first-person camera shift, metres: right, up, forward
+                              // (added to the soldier type's cameraOffset[])
     WeaponTuning weapons[MaxWeaponOverrides];
     int weaponCount;
 };
@@ -203,15 +208,23 @@ float UpdateWinded(float winded, float tired, float recovery, float deltaT);
 float Dispersion(const ClassTuning& params, float configDispersion);
 float Dispersion(HandlingClass handling, float configDispersion);
 
-// Spread multiplier from a weapon's Ghost Recon accuracy figures for a
-// stationary shooter standing, crouched and prone (bigger = less accurate):
-// the figure for this stance over the weapon's best, so the best stance shoots
-// its config dispersion. The cone depends on stance only; moving, resting and
-// being winded show up as weapon sway instead.
-float AccuracyFactor(const float stances[3], Stance stance);
+// Recoil multiplier for a shooter moving at `speed` (m/s): 1 standing still,
+// growing to Tuning::recoilMoving at a run (4.5 m/s) and beyond.
+float MovingRecoil(float speed);
 
-// Multiplier on recoil: the stance's factor, and a bipod resting on the ground
-// or on cover soaks up most of it.
+// The part of a shot's kick that stays: after the recoil wears off the aim is
+// left this much higher and to one side (radians; elevation up, turn either
+// way). `recoilFactor` is the shot's recoil multiplier, `random` a number in
+// [0, 1) that picks the side and varies the size.
+struct AimShift
+{
+    float elevation;
+    float turn;
+};
+AimShift RecoilShift(float recoilFactor, float random);
+
+// Multiplier on recoil: the stance's factor, or the bipod's when one rests on
+// the ground or on cover.
 float RecoilFactor(const ClassTuning& params, bool bipod, Stance stance, bool cover);
 float RecoilFactor(HandlingClass handling, bool bipod, Stance stance, bool cover);
 } // namespace Poseidon::WeaponHandling

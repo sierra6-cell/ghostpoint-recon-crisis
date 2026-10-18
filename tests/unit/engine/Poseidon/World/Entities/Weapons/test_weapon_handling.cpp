@@ -281,7 +281,11 @@ TEST_CASE("Bipods soak up recoil only when resting", "[weapons][handling]")
     CHECK(RecoilFactor(HandlingClass::MachineGun, true, Stance::Prone, false) < 0.2f);
     CHECK(RecoilFactor(HandlingClass::MachineGun, true, Stance::Kneeling, true) < 0.5f);
     CHECK(RecoilFactor(HandlingClass::MachineGun, true, Stance::Standing, false) == 1.0f);
-    CHECK(RecoilFactor(HandlingClass::MachineGun, false, Stance::Prone, false) == 1.0f);
+    // without a resting bipod the stance sets it: less recoil kneeling and prone
+    CHECK(RecoilFactor(HandlingClass::MachineGun, false, Stance::Prone, false) < 1.0f);
+    CHECK(RecoilFactor(HandlingClass::MachineGun, false, Stance::Kneeling, false) >
+          RecoilFactor(HandlingClass::MachineGun, false, Stance::Prone, false));
+    CHECK(RecoilFactor(HandlingClass::MachineGun, false, Stance::Standing, false) == 1.0f);
 }
 
 TEST_CASE("A quick flick and stop settles without wobbling", "[weapons][handling]")
@@ -408,13 +412,19 @@ TEST_CASE("A tuning file may list only what it changes", "[weapons][handling][tu
           DefaultTuning().classes[static_cast<int>(HandlingClass::Rifle)].accel);
 }
 
-TEST_CASE("Ghost Recon accuracy sets the cone by stance", "[weapons][handling]")
+TEST_CASE("Moving adds recoil and every shot leaves the aim a little off", "[weapons][handling]")
 {
-    // the M16's stationary figures: stand, crouch, prone
-    const float m16[3] = {10, 8, 5};
-    CHECK(AccuracyFactor(m16, Stance::Prone) == Catch::Approx(1));
-    CHECK(AccuracyFactor(m16, Stance::Standing) == Catch::Approx(2));
-    CHECK(AccuracyFactor(m16, Stance::Kneeling) == Catch::Approx(1.6f));
-    const float none[3] = {};
-    CHECK(AccuracyFactor(none, Stance::Standing) == 1);
+    CHECK(MovingRecoil(0) == Catch::Approx(1));
+    CHECK(MovingRecoil(100) == Catch::Approx(DefaultTuning().recoilMoving));
+    CHECK(MovingRecoil(2) > 1);
+    CHECK(MovingRecoil(2) < MovingRecoil(4));
+
+    // the aim is left higher, to the left or right, more with more recoil
+    AimShift left = RecoilShift(1, 0.0f);
+    AimShift right = RecoilShift(1, 0.99f);
+    CHECK(left.elevation > 0);
+    CHECK(left.turn < 0);
+    CHECK(right.turn > 0);
+    CHECK(RecoilShift(2, 0.0f).elevation == Catch::Approx(2 * left.elevation));
+    CHECK(RecoilShift(0, 0.5f).elevation == 0);
 }

@@ -32,15 +32,31 @@ its own, starting from its class's values.
 | Sway | Breathing sway at rest / after sprint | Breathing figure of eight, in units of the global breathing amplitude |
 | | Random sway | Multiplier on the random wander |
 | | Resting jitter | Random jitter standing still |
-| Recoil | Standing / kneeling / prone | Recoil multiplier per stance |
-| | On bipod | Extra multiplier with a bipod resting prone or on cover |
+| Recoil | Standing / kneeling / prone | Recoil multiplier per stance (rifles and machine guns 1 / 0.8 / 0.6, pistols and launchers 1 / 0.9 / 0.8) |
+| | On bipod | Recoil with a bipod resting prone or on cover, in place of the stance's |
 | Spread | Spread multiplier | Multiplier on the config's dispersion |
 | | Minimum group | The weapon never shoots tighter than this many MOA (machine guns: 5) |
 
 **All weapons** holds the shared values: random sway and breathing per stance,
 the breathing amplitude, its side-to-side part, the length of a calm breath,
-and how fast being winded wears off after sprinting (lower = out of breath
-longer).
+how fast being winded wears off after sprinting (lower = out of breath
+longer), and recoil:
+
+- **Recoil when running**: recoil at a run relative to standing still (1.5);
+  walking is in between.
+- **Recoil shift up / sideways**: each shot leaves the aim a little off once the
+  kick has worn off: 0.25° higher per unit of recoil (scaled by stance, bipod
+  and movement) and up to 0.12° to the left or right. Firing a burst walks the
+  aim up and to the side, to be pulled back down by hand.
+
+The cone of fire is fixed per weapon (see the Ghost Recon import notes);
+**Spread** and **Minimum group** above adjust it.
+
+**First-person camera** moves the camera from where the soldier model puts it
+(right, up, forward, in cm), on top of the soldier class's `cameraOffset[]`.
+Ghost Recon soldiers hold the rifle shouldered right under the eye, so their
+classes carry `cameraOffset[]={-0.06,0.05,-0.05}`: 6 cm left, 5 cm up, 5 cm
+back, with the rifle low on the right.
 
 ## File format
 

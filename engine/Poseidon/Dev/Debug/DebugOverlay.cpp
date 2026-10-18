@@ -1745,8 +1745,6 @@ void DrawWeaponsTab()
         ImGui::Text("%s%s%s, winded %.0f%%", StanceName(man->GetHandlingStance()),
                     man->IsNearCover() ? ", resting on cover" : "", weapon->_bipod ? ", has bipod" : "",
                     man->GetWinded() * 100);
-        if (weapon->_hasAccuracy)
-            ImGui::Text("Ghost Recon accuracy: spread x%.1f for this stance", man->GetDispersionFactor(weapon));
     }
     else
     {
@@ -1830,9 +1828,32 @@ void DrawWeaponsTab()
         ImGui::SliderFloat("Winded recovery", &tuning.windedRecovery, 0.02f, 1.0f, "%.2f");
         Tip("How fast laboured breathing (and its sway) wears off after sprinting, relative to\n"
             "stamina. Lower = stays out of breath longer. 0.15 = about 6.7x slower.");
+        ImGui::SliderFloat("Recoil when running", &tuning.recoilMoving, 1.0f, 3.0f, "%.2f x");
+        Tip("Recoil at a run relative to standing still; walking is in between.");
+        ImGui::SliderFloat("Recoil shift up", &tuning.recoilShiftUp, 0.0f, 1.5f, "%.2f deg");
+        Tip("How much higher the aim stays after each shot, once the kick has worn off\n"
+            "(per unit of recoil: stance, bipod and movement scale it).");
+        ImGui::SliderFloat("Recoil shift sideways", &tuning.recoilShiftSide, 0.0f, 1.0f, "%.2f deg");
+        Tip("Up to this much to the left or right after each shot.");
         ImGui::PopItemWidth();
         if (ImGui::Button("Reset all weapons to built-in values"))
             tuning = builtIn;
+    }
+
+    // ── First-person camera ──────────────────────────────────────────
+    if (ImGui::CollapsingHeader("First-person camera"))
+    {
+        ImGui::PushItemWidth(-200);
+        float cm[3] = {tuning.cameraOffset[0] * 100, tuning.cameraOffset[1] * 100, tuning.cameraOffset[2] * 100};
+        bool changed = ImGui::SliderFloat("Right", &cm[0], -20.0f, 20.0f, "%.1f cm");
+        changed |= ImGui::SliderFloat("Up", &cm[1], -20.0f, 20.0f, "%.1f cm");
+        changed |= ImGui::SliderFloat("Forward", &cm[2], -20.0f, 20.0f, "%.1f cm");
+        if (changed)
+            for (int i = 0; i < 3; i++)
+                tuning.cameraOffset[i] = cm[i] / 100;
+        Tip("Moves the first-person camera from where the soldier model puts it\n"
+            "(its cameraOffset), e.g. to keep the weapon out of the line of sight.");
+        ImGui::PopItemWidth();
     }
 
     // ── File ─────────────────────────────────────────────────────────

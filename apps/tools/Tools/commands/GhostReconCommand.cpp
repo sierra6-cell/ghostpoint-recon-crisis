@@ -9,6 +9,7 @@
 #include <Poseidon/Graphics/Textures/Image.hpp>
 #include <Poseidon/Graphics/Textures/ImageContainer.hpp>
 #include <Poseidon/Graphics/Textures/PAAEncoder.hpp>
+#include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 
 #include <CLI/App.hpp>
 #include <CLI/Option.hpp>
@@ -1338,6 +1339,12 @@ const WeaponPlan WeaponPlans[] = {
     {"russianat4.gun", "GR_RPG29", "RPGLauncher", "RPG-29", false, false},
 };
 
+// First-person camera shift for Ghost Recon soldiers (metres: right, up,
+// forward): their weapon-ready poses hold the rifle shouldered right under the
+// eye, which would fill the view; a little left, up and back, the rifle shows
+// low on the right. Adjustable live in the dev panel's Weapons tab.
+const char* const GRCameraOffset = "\t\tcameraOffset[]={-0.06,0.05,-0.05};\n";
+
 // Ghost Recon soldiers by kit, each on its Ghost Recon character model.
 struct SoldierKit
 {
@@ -1534,9 +1541,35 @@ std::vector<std::string> ConfigClassBody(const std::vector<std::string>& lines, 
     return {};
 }
 
-// Dispersion (rad) per unit of Ghost Recon's accuracy figures: the M16's best
-// (stationary prone, 5) gives Cold War Assault's M16 dispersion, 0.0002.
-constexpr float DispersionPerAccuracy = 0.00004f;
+// Dispersion (rad) per MOA of group size, as the engine reads it.
+constexpr float DispersionPerMoa = Poseidon::WeaponHandling::DispersionPerGroupMoa;
+
+// Group size of each weapon, in MOA, from published figures for the real
+// weapon with service ammunition (rack-grade guns, not match ones): the cone
+// every shot comes from, whatever the stance.
+float WeaponGroupMoa(const std::string& className)
+{
+    static const std::map<std::string, float> moa = {
+        {"GR_M16", 3.0f},    // M16A2, M855
+        {"GR_M4", 3.5f},     // M4A1, shorter barrel
+        {"GR_SA80", 3.0f},   // L85A1
+        {"GR_AK47", 4.5f},   // AKM-pattern, 7.62x39
+        {"GR_AK74", 3.5f},   // AK-74, 5.45x39
+        {"GR_AKS74U", 6.0f}, // short-barrelled AKS-74U
+        {"GR_MP5", 3.5f},    // MP5A3 at short range
+        {"GR_MP5SD", 4.5f},  // integral suppressor, subsonic ammunition
+        {"GR_M24", 0.75f},   // M24 SWS, M118 match
+        {"GR_SVD", 1.25f},   // SVD, 7N1 sniper ammunition
+        {"GR_M249", 5.0f},   // M249 from the bipod
+        {"GR_RPK74", 4.0f},  // RPK-74, heavier barrel than the AK-74
+        {"GR_MG3", 5.0f},    // MG3 from the bipod
+        {"GR_M9", 6.0f},     // M9 pistol
+        {"GR_M9SD", 7.0f},   // M9 with suppressor
+        {"GR_M1911", 7.0f},  // M1911A1
+    };
+    auto it = moa.find(className);
+    return it == moa.end() ? 0.0f : it->second;
+}
 
 // The class a weapon class derives from (WeaponBases), or "" for the top.
 std::string WeaponParent(const std::string& cls)
@@ -1729,28 +1762,14 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
             }
         }
 
-        // Accuracy: Ghost Recon's figures for a stationary shooter standing,
-        // crouched and prone. The best one sets the dispersion; the engine
-        // scales it by the stance's (WeaponType::_accuracy). The cone depends on
-        // stance only: moving shows up as weapon sway, not a wider cone.
-        static const char* stances[] = {"Stand", "Crouch", "Prone"};
-        std::vector<float> accuracy;
-        float best = 0;
-        for (const char* s : stances)
-        {
-            float a =
-                std::strtof(root.ChildText((std::string("Stationary") + s + "Accuracy").c_str(), "0").c_str(), nullptr);
-            accuracy.push_back(a);
-            if (a > 0 && (best <= 0 || a < best))
-            {
-                best = a;
-            }
-        }
+        // Accuracy: a fixed cone, whatever the stance, from the real weapon's
+        // group size (WeaponGroupMoa); stance and movement show in sway and
+        // recoil instead.
         std::string dispersion;
-        if (best > 0)
+        if (float moa = WeaponGroupMoa(plan.className); moa > 0)
         {
             std::ostringstream d;
-            d << best * DispersionPerAccuracy;
+            d << moa * DispersionPerMoa;
             dispersion = d.str();
         }
 
@@ -1805,15 +1824,6 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
             {
                 cfg << "\t\tinitSpeed=" << velocity << ";\n";
             }
-        }
-        if (best > 0)
-        {
-            cfg << "\t\tgrAccuracy[]={";
-            for (size_t i = 0; i < accuracy.size(); i++)
-            {
-                cfg << (i ? "," : "") << accuracy[i];
-            }
-            cfg << "};\n";
         }
 
         // Firing modes from Ghost Recon's options, each on the base weapon's
@@ -2302,7 +2312,7 @@ void SetupMod(CLI::App& gr)
                             << "\t\tdisplayName=\"" << kit.displayName << "\";\n"
                             << "\t\tmodel=\"\\gr\\" << kit.model << "\";\n"
                             << "\t\tmoves=\"CfgMovesGR\";\n"
-                            << "\t\tweapons[]={\"" << kit.weapon << "\"";
+                            << GRCameraOffset << "\t\tweapons[]={\"" << kit.weapon << "\"";
                         if (kit.launcher)
                         {
                             cfg << ",\"" << kit.launcher << "\"";
@@ -2326,7 +2336,8 @@ void SetupMod(CLI::App& gr)
                         cfg << "\tclass " << east.className << ": " << east.base << "\n\t{\n";
                         if (east.model)
                         {
-                            cfg << "\t\tmodel=\"\\gr\\" << east.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n";
+                            cfg << "\t\tmodel=\"\\gr\\" << east.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n"
+                                << GRCameraOffset;
                         }
                         else
                         {
@@ -2415,19 +2426,26 @@ void SetupAnim(CLI::App& gr)
 void SetupPose(CLI::App& gr)
 {
     auto* cmd = gr.add_subcommand("pose", "Debug: write a CHR posed at one frame of a BMF animation as a P3D");
-    static std::string input, anim, output;
+    static std::string input, anim, output, upperAnim;
     static float time = 0.5f;
     cmd->add_option("input", input, "CHR file")->required()->check(CLI::ExistingFile);
     cmd->add_option("anim", anim, "BMF file")->required()->check(CLI::ExistingFile);
     cmd->add_option("output", output, "Output .p3d")->required();
     cmd->add_option("--time", time, "Normalised time 0..1");
+    cmd->add_option("--upper", upperAnim, "Equipment BMF for the upper body");
     cmd->callback(
         []()
         {
             try
             {
                 auto model = GR::ReadChr(ReadFile(input));
-                auto rtm = GR::ToRtm(model, GR::ReadBmf(ReadFile(anim)), GR::CharacterScale, true);
+                GR::Animation upperBmf;
+                if (!upperAnim.empty())
+                {
+                    upperBmf = GR::ReadBmf(ReadFile(upperAnim));
+                }
+                auto rtm = GR::ToRtm(model, GR::ReadBmf(ReadFile(anim)), GR::CharacterScale, true,
+                                     upperAnim.empty() ? nullptr : &upperBmf);
                 const GR::RtmPhase* phase = &rtm.phases.front();
                 for (const auto& p : rtm.phases)
                 {
@@ -2468,6 +2486,32 @@ void SetupPose(CLI::App& gr)
                 std::ofstream f(output, std::ios::binary);
                 f.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
                 std::cout << "posed at t=" << phase->time << " -> " << output << std::endl;
+                // in the converted (engine) frame, where the soldier faces +Z:
+                // the right hand -> left hand line, about where the rifle points
+                {
+                    auto bind = GR::BindPose(model);
+                    auto engineAt = [&](const char* boneName) -> GR::Vec3
+                    {
+                        for (size_t b = 0; b < model.bones.size(); b++)
+                        {
+                            if (model.bones[b].name == boneName)
+                            {
+                                GR::Vec3 p =
+                                    GR::ToEngine({bind[b].m[9], bind[b].m[10], bind[b].m[11]}, GR::CharacterScale);
+                                const float* m = phase->matrices[b].m;
+                                return {m[0] * p.x + m[3] * p.y + m[6] * p.z + m[9],
+                                        m[1] * p.x + m[4] * p.y + m[7] * p.z + m[10],
+                                        m[2] * p.x + m[5] * p.y + m[8] * p.z + m[11]};
+                            }
+                        }
+                        return {};
+                    };
+                    GR::Vec3 r = engineAt("RHand"), l = engineAt("LHand"), h = engineAt("Head"), t = engineAt("RToe");
+                    std::cout << "engine frame (soldier faces +Z): hands (" << l.x - r.x << ", " << l.y - r.y << ", "
+                              << l.z - r.z << "), right hand at (" << r.x << ", " << r.y << ", " << r.z
+                              << "), head at (" << h.x << ", " << h.y << ", " << h.z << "), right toe at (" << t.x
+                              << ", " << t.y << ", " << t.z << ")" << std::endl;
+                }
                 // where the weapon points in the right hand's frame: towards the left hand
                 auto world = GR::AnimatedPose(model, GR::ReadBmf(ReadFile(anim)), 0);
                 int rh = -1, lh = -1;

@@ -432,6 +432,9 @@ class ManType: public EntityAIType, public MotionType
 	int _handGunIndex;
 
 	int _pilotPoint;
+	// First-person camera shift from the "pilot" point (cameraOffset[], metres:
+	// right, up, forward), e.g. to lift it clear of a shouldered rifle.
+	Vector3 _cameraOffset;
 	int _aimingAxisPoint;
 	int _headAxisPoint;
 	int _cameraPoint;
@@ -1096,7 +1099,7 @@ class Soldier: public Man
 
 	void OnRecoilAbort() override;
 	float GetRecoilFactor() const override;
-	float GetDispersionFactor(const WeaponType *weapon) const override;
+	void OnRecoilStart(float recoilFactor) override;
 
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 

@@ -1024,10 +1024,7 @@ float EntityAI::GetRecoilFactor() const
     return 0.5f;
 }
 
-float EntityAI::GetDispersionFactor(const WeaponType* weapon) const
-{
-    return 1;
-}
+void EntityAI::OnRecoilStart(float recoilFactor) {}
 
 void EntityAI::OnAddImpulse(Vector3Par force, Vector3Par torque)
 {
@@ -1066,6 +1063,7 @@ void EntityAI::StartRecoil(RecoilFunction* recoil, float recoilFactor)
     {
         StartRecoilFF();
     }
+    OnRecoilStart(recoilFactor);
 }
 
 void EntityAI::Simulate(float deltaT, SimulationImportance prec)
@@ -2049,8 +2047,7 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     float dispersion = mode->_dispersion;
     if (slot._weapon && slot._weapon->_handheld)
     {
-        dispersion =
-            WeaponHandling::Dispersion(slot._weapon->HandlingParams(), dispersion * GetDispersionFactor(slot._weapon));
+        dispersion = WeaponHandling::Dispersion(slot._weapon->HandlingParams(), dispersion);
     }
     float randomX = (gaussX - 1) * dispersion;
     float randomY = (gaussY - 1) * dispersion;

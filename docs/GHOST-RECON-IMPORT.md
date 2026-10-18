@@ -110,14 +110,12 @@ weapon's ammunition, recoil and AI behaviour, and takes from Ghost Recon:
   Ghost Recon's rate of fire (`reloadTime` = 60 / `RateOfFire`), each with its
   own sound (copied from `Mods/*/Sound`) and its own HUD name ("M16A2",
   "M16A2 (burst)");
-- the accuracy of a stationary shooter (`StationaryStand/Crouch/ProneAccuracy`):
-  written as `grAccuracy[]`; the best figure sets the dispersion (0.00004 rad
-  per point, so the M16 prone matches the stock M16) and the engine scales
-  each shot's spread by the shooter's stance (`WeaponHandling::AccuracyFactor`).
-  The cone is fixed per stance; moving, resting and being out of breath show
-  up as weapon sway, not as a wider cone. Ghost Recon's moving figures
-  (`Shuffle/Walk/Run`) are not used. The Weapons tab of the dev panel shows
-  the current multiplier.
+- accuracy: a fixed cone per weapon, whatever the stance, from published
+  group sizes of the real weapon with service ammunition (`WeaponGroupMoa`:
+  M16A2 3 MOA, M4A1 3.5, AK-74 3.5, AK-47 4.5, AKS-74U 6, MP5 3.5, M24 0.75,
+  SVD 1.25, M249 and MG3 5, RPK-74 4, pistols 6-7). Stance and movement show
+  in weapon sway and recoil instead. Ghost Recon's own accuracy figures are
+  not used.
 
 | Class | Ghost Recon | Based on |
 | --- | --- | --- |

@@ -589,7 +589,6 @@ WeaponType::WeaponType()
     _handling = WeaponHandling::HandlingClass::Rifle;
     _bipod = false;
     _handheld = false;
-    _hasAccuracy = false;
 }
 
 void WeaponType::InitShape() const
@@ -799,18 +798,6 @@ void WeaponType::Init(const char* name)
     if (entry)
     {
         _bipod = *entry;
-    }
-    // Ghost Recon accuracy of a stationary shooter standing, crouched and
-    // prone; bigger is less accurate.
-    _hasAccuracy = false;
-    entry = cls.FindEntry("grAccuracy");
-    if (entry && entry->GetSize() == 3)
-    {
-        for (int s = 0; s < 3; s++)
-        {
-            _accuracy[s] = (*entry)[s];
-        }
-        _hasAccuracy = true;
     }
 }
 

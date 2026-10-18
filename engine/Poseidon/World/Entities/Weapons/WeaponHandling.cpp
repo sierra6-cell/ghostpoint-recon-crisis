@@ -41,12 +41,12 @@ constexpr float MachineGunGroupMoa = 5;
 constexpr Tuning BuiltIn = {
     {
         //                   zone accel speed sway  jitter               rested winded  recoil s/k/p       bipod        spread group
-        /* Light         */ {0.0f, 0.0f, 0.0f, 0.7f,  0.0f,                0.0f, 2.4f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, 0.0f},
-        /* Rifle         */ {3.0f, 4.0f, 3.3f, 1.0f,  RestingJitterAmount, 1.0f, 4.0f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, 0.0f},
-        /* RifleAttached */ {5.0f, 2.5f, 2.8f, 1.2f,  RestingJitterAmount, 1.4f, 5.0f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, 0.0f},
-        /* LightLauncher */ {6.0f, 2.1f, 2.6f, 1.35f, RestingJitterAmount, 1.7f, 5.6f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, 0.0f},
-        /* MachineGun    */ {8.0f, 1.5f, 2.0f, 1.8f,  RestingJitterAmount, 2.6f, 7.5f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, MachineGunGroupMoa},
-        /* Launcher      */ {9.0f, 1.1f, 1.6f, 2.2f,  RestingJitterAmount, 3.2f, 9.0f, {1.0f, 1.0f, 1.0f}, BipodRecoil, 1.0f, 0.0f},
+        /* Light         */ {0.0f, 0.0f, 0.0f, 0.7f,  0.0f,                0.0f, 2.4f, {1.0f, 0.9f, 0.8f}, BipodRecoil, 1.0f, 0.0f},
+        /* Rifle         */ {3.0f, 4.0f, 3.3f, 1.0f,  RestingJitterAmount, 1.0f, 4.0f, {1.0f, 0.8f, 0.6f}, BipodRecoil, 1.0f, 0.0f},
+        /* RifleAttached */ {5.0f, 2.5f, 2.8f, 1.2f,  RestingJitterAmount, 1.4f, 5.0f, {1.0f, 0.8f, 0.6f}, BipodRecoil, 1.0f, 0.0f},
+        /* LightLauncher */ {6.0f, 2.1f, 2.6f, 1.35f, RestingJitterAmount, 1.7f, 5.6f, {1.0f, 0.9f, 0.8f}, BipodRecoil, 1.0f, 0.0f},
+        /* MachineGun    */ {8.0f, 1.5f, 2.0f, 1.8f,  RestingJitterAmount, 2.6f, 7.5f, {1.0f, 0.8f, 0.6f}, BipodRecoil, 1.0f, MachineGunGroupMoa},
+        /* Launcher      */ {9.0f, 1.1f, 1.6f, 2.2f,  RestingJitterAmount, 3.2f, 9.0f, {1.0f, 0.9f, 0.8f}, BipodRecoil, 1.0f, 0.0f},
     },
     {1.0f, 0.7f, 0.45f}, // random sway by stance
     {1.0f, 0.55f, 0.3f}, // breathing sway by stance
@@ -54,6 +54,10 @@ constexpr Tuning BuiltIn = {
     0.45f,               // side-to-side part of the figure of eight
     4.5f,                // seconds per breath at rest
     0.15f,               // winded wears off about 6.7x slower than stamina
+    1.5f,                // recoil at a run, relative to standing still
+    0.25f,               // aim left higher after a shot, degrees per unit of recoil
+    0.12f,               // and to one side, up to
+    {0.0f, 0.0f, 0.0f},  // first-person camera adjustment
     {},
     0,
 };
@@ -134,6 +138,12 @@ const GlobalField GlobalFields[] = {
     {"breathTurnRatio", [](Tuning& t) -> float& { return t.breathTurnRatio; }},
     {"restedBreathPeriod", [](Tuning& t) -> float& { return t.restedBreathPeriod; }},
     {"windedRecovery", [](Tuning& t) -> float& { return t.windedRecovery; }},
+    {"recoilMoving", [](Tuning& t) -> float& { return t.recoilMoving; }},
+    {"recoilShiftUp", [](Tuning& t) -> float& { return t.recoilShiftUp; }},
+    {"recoilShiftSide", [](Tuning& t) -> float& { return t.recoilShiftSide; }},
+    {"cameraRight", [](Tuning& t) -> float& { return t.cameraOffset[0]; }},
+    {"cameraUp", [](Tuning& t) -> float& { return t.cameraOffset[1]; }},
+    {"cameraForward", [](Tuning& t) -> float& { return t.cameraOffset[2]; }},
 };
 
 bool SetField(ClassTuning& row, const char* key, float value)
@@ -594,12 +604,12 @@ float Dispersion(HandlingClass handling, float configDispersion)
 
 float RecoilFactor(const ClassTuning& params, bool bipod, Stance stance, bool cover)
 {
-    float factor = params.recoil[StanceIndex(stance)];
+    // a bipod resting on the ground or on cover takes the place of the stance
     if (bipod && Rested(stance, cover) == Stance::Prone)
     {
-        factor *= params.bipodRecoil;
+        return params.bipodRecoil;
     }
-    return factor;
+    return params.recoil[StanceIndex(stance)];
 }
 
 float RecoilFactor(HandlingClass handling, bool bipod, Stance stance, bool cover)
@@ -610,17 +620,18 @@ float RecoilFactor(HandlingClass handling, bool bipod, Stance stance, bool cover
 
 namespace Poseidon::WeaponHandling
 {
-float AccuracyFactor(const float stances[3], Stance stance)
+float MovingRecoil(float speed)
 {
-    float best = 0;
-    for (int s = 0; s < 3; s++)
-    {
-        if (stances[s] > 0 && (best <= 0 || stances[s] < best))
-        {
-            best = stances[s];
-        }
-    }
-    float figure = stances[StanceIndex(stance)];
-    return best > 0 && figure > 0 ? figure / best : 1;
+    constexpr float RunSpeed = 4.5f;
+    float t = std::clamp(speed / RunSpeed, 0.0f, 1.0f);
+    return 1 + (Live.recoilMoving - 1) * t;
+}
+
+AimShift RecoilShift(float recoilFactor, float random)
+{
+    // bigger or smaller by up to a third, to the left or right
+    float side = random * 2 - 1;
+    float size = recoilFactor * (0.67f + 0.66f * std::fabs(side));
+    return {Live.recoilShiftUp * DegToRad * size, Live.recoilShiftSide * DegToRad * recoilFactor * side};
 }
 } // namespace Poseidon::WeaponHandling

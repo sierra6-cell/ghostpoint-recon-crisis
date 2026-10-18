@@ -1,4 +1,4 @@
-#include <Poseidon/Asset/Formats/GhostRecon/GhostReconConvert.hpp>
+﻿#include <Poseidon/Asset/Formats/GhostRecon/GhostReconConvert.hpp>
 
 #include <algorithm>
 #include <cctype>
@@ -255,6 +255,32 @@ TrackSet MatchTracks(const Model& skeleton, const Animation& anim, std::set<uint
     }
     return set;
 }
+
+// World pose of every bone at one tick of a matched animation; the root is
+// turned by `rootTurn` when the animation keys its rotation (see ToRtm).
+std::vector<Affine> PoseAt(const Model& skeleton, const TrackSet& tracks, uint32_t tick, int root,
+                           const Affine* rootTurn)
+{
+    std::vector<Affine> world(skeleton.bones.size());
+    for (size_t b = 0; b < skeleton.bones.size(); b++)
+    {
+        const Bone& bone = skeleton.bones[b];
+        Vec3 p = bone.position;
+        Quat q = bone.rotation;
+        if (const BoneTrack* track = tracks.tracks[b])
+        {
+            p = SamplePosition(track->positions, tick, p);
+            q = SampleRotation(track->rotations, tick, q);
+        }
+        Affine local = FromPose(p, q);
+        if (static_cast<int>(b) == root && rootTurn && tracks.tracks[b] && !tracks.tracks[b]->rotations.empty())
+        {
+            local = Multiply(*rootTurn, local);
+        }
+        world[b] = bone.parent >= 0 ? Multiply(world[bone.parent], local) : local;
+    }
+    return world;
+}
 } // namespace
 
 bool IsUpperBody(const std::string& grBone)
@@ -419,6 +445,12 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     {
         float time = last > first ? float(tick - first) / float(last - first) : 0;
         uint32_t topTick = top.first + static_cast<uint32_t>((top.last - top.first) * time);
+        // The equipment (upper) animation's own pose, for the upper body's facing.
+        std::vector<Affine> topWorld;
+        if (upper)
+        {
+            topWorld = PoseAt(skeleton, top, topTick, root, &quarterTurn);
+        }
         std::vector<Affine> world(nBones);
         for (size_t b = 0; b < nBones; b++)
         {
@@ -439,6 +471,19 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
                 local = Multiply(quarterTurn, local);
             }
             world[b] = bone.parent >= 0 ? Multiply(world[bone.parent], local) : local;
+            // Where the upper body joins the legs, keep the equipment animation's
+            // facing: its hips are often turned (a bladed stance) with the spine
+            // twisted back to aim ahead, so on the movement animation's square
+            // hips the inherited twist would turn the whole upper body away.
+            const bool parentFromTop =
+                bone.parent >= 0 && upper && top.tracks[bone.parent] && IsUpperBody(skeleton.bones[bone.parent].name);
+            if (fromTop && !parentFromTop && bone.parent >= 0)
+            {
+                for (int k = 0; k < 9; k++)
+                {
+                    world[b].m[k] = topWorld[b].m[k];
+                }
+            }
         }
         RtmPhase phase;
         phase.time = time;
@@ -989,18 +1034,16 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
         lods.push_back(std::move(visual));
     }
 
-    // First-person view: the detailed model without the head, upper chest, arms and
-    // weapons. Ghost Recon's weapon-ready poses hold the rifle shouldered, right
-    // under the eye, so like Ghost Recon the view shows no weapon (aiming down
-    // sights shows the sight picture); the legs stay for looking down.
+    // First-person view: the detailed model without the head (the camera sits in
+    // it). The soldier class's cameraOffset[] moves the camera clear of the rifle
+    // Ghost Recon's weapon-ready poses hold shouldered under the eye.
     {
         MLOD::WriterLod pilot = lods.front();
         pilot.resolution = MLOD::LodViewPilot;
         std::vector<const MLOD::WriterSelection*> hidden;
         for (const auto& sel : pilot.selections)
         {
-            for (const char* name :
-                 {"hlava", "krk", "Neck2", "SpineTop", "LBicep", "LForearm", "lruka", "RBicep", "RForearm", "pruka"})
+            for (const char* name : {"hlava", "krk", "Neck2"})
             {
                 if (sel.name == name)
                 {
@@ -1011,13 +1054,6 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
         std::vector<bool> keep(pilot.faces.size(), true);
         for (size_t f = 0; f < pilot.faces.size(); f++)
         {
-            for (const auto& sel : pilot.selections)
-            {
-                if (sel.name.rfind("proxy:", 0) == 0 && sel.faces[f])
-                {
-                    keep[f] = false; // weapon proxies
-                }
-            }
             for (const auto& v : pilot.faces[f].vertices)
             {
                 for (const auto* sel : hidden)
