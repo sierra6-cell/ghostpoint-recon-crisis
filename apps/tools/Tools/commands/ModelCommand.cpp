@@ -4,6 +4,8 @@
 #include <Poseidon/Asset/Probes/AssetInfo.hpp>
 #include <Poseidon/Asset/Probes/AssetPreview.hpp>
 #include <Poseidon/Asset/Formats/Common/FormatDetector.hpp>
+#include <Poseidon/Asset/Formats/P3D/MLODLoader.hpp>
+#include <Poseidon/Asset/Formats/P3D/ODOLLoader.hpp>
 #include <Poseidon/Graphics/Textures/PAADecoder.hpp>
 #include <iostream>
 #include <iomanip>
@@ -13,6 +15,8 @@
 #include <algorithm>
 #include <cmath>
 #include <set>
+#include <map>
+#include <array>
 #include <stdint.h>
 #include <CLI/App.hpp>
 #include <CLI/Error.hpp>
@@ -371,12 +375,124 @@ static void setupModelShow(CLI::App& model)
         });
 }
 
+static void setupModelProbe(CLI::App& model)
+{
+    auto* cmd = model.add_subcommand(
+        "probe", "Print where things are in a P3D: proxies, and named selections' centres and bounds, per LOD");
+    static std::string inputPath;
+    static std::vector<std::string> selections;
+    cmd->add_option("input", inputPath, "Input P3D file path")->required()->check(CLI::ExistingFile);
+    cmd->add_option("--sel", selections, "Named selections to locate (all proxies are always printed)");
+    static int profileAxis = -1;
+    cmd->add_option("--profile", profileAxis,
+                    "First LOD's extent across the other two axes, in 5 cm slices along this axis (0 x, 1 y, 2 z)");
+    cmd->callback(
+        []()
+        {
+            Poseidon::Model::Model m;
+            try
+            {
+                m = Poseidon::Asset::Formats::ODOLLoader::load(inputPath);
+            }
+            catch (const std::exception&)
+            {
+                m = Poseidon::Asset::Formats::MLODLoader::load(inputPath);
+            }
+            std::cout << std::fixed << std::setprecision(3);
+            if (profileAxis >= 0 && profileAxis < 3 && !m.lodLevels.empty())
+            {
+                // per slice: the low and high of the two other axes
+                std::map<int, std::array<float, 4>> slices;
+                const int a = (profileAxis + 1) % 3, b = (profileAxis + 2) % 3;
+                for (const auto& v : m.lodLevels[0].mesh.vertices)
+                {
+                    const float p[3] = {v.position.x, v.position.y, v.position.z};
+                    const int k = static_cast<int>(std::floor(p[profileAxis] / 0.05f));
+                    auto it = slices.find(k);
+                    if (it == slices.end())
+                        it = slices.emplace(k, std::array<float, 4>{1e9f, -1e9f, 1e9f, -1e9f}).first;
+                    auto& s = it->second;
+                    s[0] = std::min(s[0], p[a]);
+                    s[1] = std::max(s[1], p[a]);
+                    s[2] = std::min(s[2], p[b]);
+                    s[3] = std::max(s[3], p[b]);
+                }
+                const char* names = "xyz";
+                for (const auto& [k, s] : slices)
+                {
+                    std::cout << "  " << names[profileAxis] << " " << k * 0.05f << ".." << (k + 1) * 0.05f << ": "
+                              << names[a] << " " << s[0] << ".." << s[1] << "  " << names[b] << " " << s[2] << ".."
+                              << s[3] << std::endl;
+                }
+            }
+            for (size_t l = 0; l < m.lodLevels.size(); l++)
+            {
+                const auto& mesh = m.lodLevels[l].mesh;
+                bool header = false;
+                auto title = [&]()
+                {
+                    if (!header)
+                    {
+                        std::cout << "LOD " << l << " (resolution " << m.lodLevels[l].resolution << ")" << std::endl;
+                        header = true;
+                    }
+                };
+                for (const auto& p : mesh.proxies)
+                {
+                    title();
+                    const auto& t = p.transform.m;
+                    std::cout << "  " << p.name << " at (" << t[0][3] << ", " << t[1][3] << ", " << t[2][3] << ")  x ("
+                              << t[0][0] << ", " << t[1][0] << ", " << t[2][0] << ")  y (" << t[0][1] << ", " << t[1][1]
+                              << ", " << t[2][1] << ")  z (" << t[0][2] << ", " << t[1][2] << ", " << t[2][2] << ")"
+                              << std::endl;
+                }
+                std::vector<Poseidon::Model::NamedSelection> located = mesh.selections;
+                if (std::find(selections.begin(), selections.end(), "*") != selections.end())
+                {
+                    Poseidon::Model::NamedSelection all("*");
+                    for (uint32_t i = 0; i < mesh.vertices.size(); i++)
+                        all.vertexIndices.push_back(i);
+                    located.push_back(all);
+                }
+                for (const auto& sel : located)
+                {
+                    if (std::find(selections.begin(), selections.end(), sel.name) == selections.end() ||
+                        sel.vertexIndices.empty())
+                    {
+                        continue;
+                    }
+                    title();
+                    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f}, sum[3] = {0, 0, 0};
+                    for (uint32_t i : sel.vertexIndices)
+                    {
+                        if (i >= mesh.vertices.size())
+                            continue;
+                        const auto& p = mesh.vertices[i].position;
+                        const float v[3] = {p.x, p.y, p.z};
+                        for (int a = 0; a < 3; a++)
+                        {
+                            lo[a] = std::min(lo[a], v[a]);
+                            hi[a] = std::max(hi[a], v[a]);
+                            sum[a] += v[a];
+                        }
+                    }
+                    const float n = static_cast<float>(sel.vertexIndices.size());
+                    std::cout << "  " << sel.name << ": " << sel.vertexIndices.size() << " points, centre ("
+                              << sum[0] / n << ", " << sum[1] / n << ", " << sum[2] / n << "), bounds (" << lo[0]
+                              << ", " << lo[1] << ", " << lo[2] << ") - (" << hi[0] << ", " << hi[1] << ", " << hi[2]
+                              << ")" << std::endl;
+                }
+            }
+        });
+}
+
 void ModelCommand::Setup(CLI::App& app)
 {
     auto* model = app.add_subcommand("model", "P3D model operations");
     model->require_subcommand(1);
 
     setupModelInspect(*model);
+    setupModelProbe(*model);
     setupModelConvert(*model);
     setupModelRender(*model);
     setupModelShow(*model);

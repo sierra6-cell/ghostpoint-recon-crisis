@@ -2313,6 +2313,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
             }
             return path;
         };
+        // laid out like the stock weapons of its kind, so stock weapons sit in the
+        // Ghost Recon soldiers' hands as these do (see GR::WeaponLayout)
+        const std::string base = plan.base;
+        options.layout = base == PistolBase                           ? GR::WeaponLayout::Grip
+                         : base.find("Launcher") != std::string::npos ? GR::WeaponLayout::Launcher
+                                                                      : GR::WeaponLayout::Rifle;
         std::string file = Lower(std::string(plan.className).substr(3));
         auto lods = GR::ToWeaponLods(model, options);
         auto data = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);

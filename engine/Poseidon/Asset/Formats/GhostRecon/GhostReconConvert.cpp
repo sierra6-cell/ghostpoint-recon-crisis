@@ -817,6 +817,30 @@ std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions op
     add("nabojniceend", {eject.x + 0.02f / scale, eject.y, eject.z + 0.005f / scale});
     add("pilot", eye);
     lods.push_back(std::move(mem));
+
+    // Lay the weapon out like the stock weapons of its kind (see WeaponLayout).
+    for (auto& lod : lods)
+    {
+        for (auto& p : lod.points)
+        {
+            if (options.layout == WeaponLayout::Rifle)
+            {
+                p = {p.x + StockRifleGrip[0], p.y + StockRifleGrip[1], p.z + StockRifleGrip[2], p.flags};
+            }
+            else if (options.layout == WeaponLayout::Launcher)
+            {
+                // barrel -X -> -Z (a quarter turn about Y)
+                p = {-p.z + StockLauncherGrip[0], p.y + StockLauncherGrip[1], p.x + StockLauncherGrip[2], p.flags};
+            }
+        }
+        if (options.layout == WeaponLayout::Launcher)
+        {
+            for (auto& n : lod.normals)
+            {
+                n = {-n.z, n.y, n.x};
+            }
+        }
+    }
     return lods;
 }
 
@@ -918,6 +942,11 @@ Vec3 Column(const Affine& a, int c)
 Vec3 Add(const Vec3& a, const Vec3& b, float s = 1)
 {
     return {a.x + b.x * s, a.y + b.y * s, a.z + b.z * s};
+}
+
+Vec3 Scale(const Vec3& v, float s)
+{
+    return {v.x * s, v.y * s, v.z * s};
 }
 
 Vec3 Normalized(const Vec3& v)
@@ -1062,10 +1091,20 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     const Vec3 proxyDirection{-(handForward.y * handUp.z - handForward.z * handUp.y),
                               -(handForward.z * handUp.x - handForward.x * handUp.z),
                               -(handForward.x * handUp.y - handForward.y * handUp.x)};
+    // Rifles and launchers are laid out like the stock ones (WeaponLayout): the
+    // proxy origin is where the hand's grip is in such a model. Rifle model axes:
+    // X back along the barrel, Y up, Z = proxyDirection; launchers: Z back along
+    // the tube, Y up, X = -proxyDirection.
+    const Vec3 rifleGrip = Add(Add(Scale(handForward, -StockRifleGrip[0]), Scale(handUp, StockRifleGrip[1])),
+                               Scale(proxyDirection, StockRifleGrip[2]));
+    const Vec3 launcherGrip =
+        Add(Add(Scale(proxyDirection, -StockLauncherGrip[0]), Scale(handUp, StockLauncherGrip[1])),
+            Scale(handForward, -StockLauncherGrip[2]));
+    const Vec3 tubeBack = Scale(handForward, -1);
     auto addWeaponProxies = [&](LodBuilder& lod)
     {
-        AddProxy(lod, "proxy:ak_47_v58_proxy.01", WeaponBone, handPos, proxyDirection, handUp);
-        AddProxy(lod, "proxy:rpg7_proxy.01", LauncherBone, handPos, proxyDirection, handUp);
+        AddProxy(lod, "proxy:ak_47_v58_proxy.01", WeaponBone, Add(handPos, rifleGrip, -1), proxyDirection, handUp);
+        AddProxy(lod, "proxy:rpg7_proxy.01", LauncherBone, Add(handPos, launcherGrip, -1), tubeBack, handUp);
         AddProxy(lod, "proxy:beretta.01", "pruka", handPos, proxyDirection, handUp);
     };
 

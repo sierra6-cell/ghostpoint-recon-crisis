@@ -21,9 +21,26 @@ namespace Poseidon::Asset::Formats::GhostRecon
 // Centimetre-scale Ghost Recon characters.
 constexpr float CharacterScale = 0.01f;
 
+// How a converted weapon model is laid out (weapon frame: barrel along -X, up +Y).
+// Soldiers hold any weapon of a kind by one proxy, so Ghost Recon weapons are
+// laid out like the stock weapons of their kind, which then sit in Ghost Recon
+// soldiers' hands as the Ghost Recon ones do.
+enum class WeaponLayout
+{
+    Grip,     // Ghost Recon's own: the grip at the origin (pistols)
+    Rifle,    // stock rifles and machine guns: the grip StockRifleGrip from the origin
+    Launcher, // stock launchers: the tube along Z, forward -Z, the grip StockLauncherGrip from the origin
+};
+// Where the stock weapons' grips are in their models (metres), measured against
+// Ghost Recon's from the models' magazines, bores and tubes.
+constexpr float StockRifleGrip[3] = {0.25f, -0.03f, 0};
+constexpr float StockLauncherGrip[3] = {0, -0.10f, -0.18f};
+
 struct ConvertOptions
 {
     float scale = 1;
+    // Weapon models (ToWeaponLods) only.
+    WeaponLayout layout = WeaponLayout::Grip;
     // Weapon frame instead of the engine's model frame: a Ghost Recon weapon
     // (grip at the origin, barrel along +Y, up +Z) is laid out the way the
     // engine's weapon proxies expect Cold War Assault weapons: barrel along
