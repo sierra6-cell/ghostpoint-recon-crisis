@@ -35,6 +35,10 @@
 namespace Poseidon
 {
 static const float MinVisibleFire = 0.63f;
+// Covering fire (AIUnit::SetCoveringFire): a target seen lately counts as just
+// visible enough to fire at, and its position may be this far off.
+static const float CoveringFireVisibility = 0.65f;
+static const float CoveringFirePosError = 15.0f;
 static const float TimeToAttack = 5;
 
 static float BestDistance(const AmmoType& aInfo)
@@ -1200,6 +1204,13 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, float ti
         }
     }
 
+    // covering fire: a target out of sight but seen lately is fired at where it
+    // was last seen, as if half visible
+    const bool covering = unit->IsCoveringFire() && target.lastSeen >= Glob.time - AIUnit::CoveringFireMemory;
+    if (covering)
+    {
+        saturateMax(visibility, CoveringFireVisibility);
+    }
     if (visibility < MinVisibleFire)
     {
 #if DIAG_RESULT
@@ -1233,7 +1244,7 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, float ti
             continue;
         }
 
-        if (target.posError.SquareSize() > Square(ammo->indirectHitRange * 2))
+        if (target.posError.SquareSize() > Square(covering ? CoveringFirePosError : ammo->indirectHitRange * 2))
         {
 #if DIAG_RESULT
             LOG_DEBUG(AI, "   pos Error {:.1f}", target.posError.Size());
@@ -1241,7 +1252,7 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, float ti
             continue;
         }
 
-        if (target.lastSeen < Glob.time - 10)
+        if (target.lastSeen < Glob.time - unit->FireMemory(10))
         {
 #if DIAG_RESULT
             LOG_DEBUG(AI, "   lastSeen {:.1f}", Glob.time - 10 - target.lastSeen);
@@ -1322,6 +1333,13 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, int weap
         }
     }
 
+    // covering fire: a target out of sight but seen lately is fired at where it
+    // was last seen, as if half visible
+    const bool covering = unit->IsCoveringFire() && target.lastSeen >= Glob.time - AIUnit::CoveringFireMemory;
+    if (covering)
+    {
+        saturateMax(visibility, CoveringFireVisibility);
+    }
     if (visibility < MinVisibleFire)
     {
 #if DIAG_RESULT
@@ -1353,12 +1371,12 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, int weap
         return false;
     }
 
-    if (target.posError.SquareSize() > Square(ammo->indirectHitRange * 2))
+    if (target.posError.SquareSize() > Square(covering ? CoveringFirePosError : ammo->indirectHitRange * 2))
     {
         return false;
     }
 
-    if (target.lastSeen < Glob.time - 10)
+    if (target.lastSeen < Glob.time - unit->FireMemory(10))
     {
         return false;
     }
@@ -1742,7 +1760,7 @@ void EntityAI::SelectFireWeapon(FireDecision& fire)
             // if we do not know target precision exactly enough
             // target may be very old
             targetMinSubjCost = tgt->subjectiveCost * 0.5;
-            if (!tgt->IsKnownBy(unit) || tgt->lastSeen < Glob.time - 5)
+            if (!tgt->IsKnownBy(unit) || tgt->lastSeen < Glob.time - unit->FireMemory(5))
             {
                 tgt = nullptr;
             }
@@ -1842,7 +1860,7 @@ void EntityAI::SelectFireWeapon(FireDecision& fire)
             {
                 continue;
             }
-            if (tgtI->lastSeen < Glob.time - 5)
+            if (tgtI->lastSeen < Glob.time - unit->FireMemory(5))
             {
                 continue;
             }

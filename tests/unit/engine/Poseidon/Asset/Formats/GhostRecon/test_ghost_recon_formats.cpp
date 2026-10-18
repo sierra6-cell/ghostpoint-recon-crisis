@@ -215,8 +215,10 @@ Vec3 Apply(const Affine& a, const Vec3& v)
 }
 } // namespace
 
-TEST_CASE("Unkeyed bones stay in their bind pose", "[ghostrecon][rtm]")
+TEST_CASE("Unkeyed bones keep their bind pose, turned to face the engine's forward", "[ghostrecon][rtm]")
 {
+    // Every pose is turned half round about the vertical through the root
+    // (the posed character faced backwards in game): engine x and z negate.
     Model m = TwoBoneSkeleton();
     GhostRecon::Animation anim;
     RtmAnimation rtm = ToRtm(m, anim, CharacterScale, false);
@@ -224,9 +226,9 @@ TEST_CASE("Unkeyed bones stay in their bind pose", "[ghostrecon][rtm]")
     for (const auto& mat : rtm.phases[0].matrices)
     {
         Vec3 p = Apply(mat, {0.1f, 0.2f, 0.3f});
-        CHECK(p.x == Approx(0.1f));
+        CHECK(p.x == Approx(-0.1f));
         CHECK(p.y == Approx(0.2f));
-        CHECK(p.z == Approx(0.3f));
+        CHECK(p.z == Approx(-0.3f));
     }
 }
 

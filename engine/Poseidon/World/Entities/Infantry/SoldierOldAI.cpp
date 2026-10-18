@@ -111,6 +111,32 @@ void Man::AimWeaponAI(int weapon, Vector3Par direction, float deltaT)
     {
         xRotWanted -= GrenadeAtan2;
     }
+    else
+    {
+        // The pose can hold the weapon a little off the gun rotation's axis
+        // (Ghost Recon's shouldered rifles sit a couple of degrees off): see
+        // where the barrel points against the rotation the gun has, and take
+        // the difference off what is wanted.
+        Vector3 barrel = GetWeaponRelDirection(weapon);
+        const float barrelY = -atan2(barrel.X(), barrel.Z());
+        const float barrelX = atan2(barrel.Y(), sqrt(Square(barrel.X()) + Square(barrel.Z())));
+        float offsetY = barrelY - _gunYRot;
+        while (offsetY > H_PI)
+        {
+            offsetY -= 2 * H_PI;
+        }
+        while (offsetY < -H_PI)
+        {
+            offsetY += 2 * H_PI;
+        }
+        float offsetX = barrelX - _gunXRot;
+        const float maxOffset = 0.15f; // a pose's own offset, not a gun turned elsewhere
+        if (fabs(offsetY) < maxOffset && fabs(offsetX) < maxOffset)
+        {
+            yRotWanted -= offsetY;
+            xRotWanted -= offsetX;
+        }
+    }
 
     float ability = GetAbility();
     float weaponDexterity = 1;
@@ -1225,12 +1251,20 @@ float Man::GetAimed(int weapon, Target* target) const
         return 0;
     }
     float visible = _visTracker.Value(this, _currentWeapon, target->idExact, 0.9f);
+    // covering fire: at a target out of sight but seen lately, where it was last seen
+    const AIUnit* brain = Brain();
+    const bool covering =
+        brain && brain->IsCoveringFire() && target->lastSeen >= Glob.time - AIUnit::CoveringFireMemory;
+    if (covering)
+    {
+        saturateMax(visible, 0.65f);
+    }
     if (visible < 0.3f)
     {
         return 0;
     }
 
-    if (target->lastSeen < Glob.time - 5)
+    if (target->lastSeen < Glob.time - (covering ? AIUnit::CoveringFireMemory : 5))
     {
         return 0;
     }
@@ -1240,7 +1274,7 @@ float Man::GetAimed(int weapon, Target* target) const
     const WeaponModeType* mode = GetWeaponMode(weapon);
     const AmmoType* ammo = mode ? mode->_ammo : nullptr;
 
-    if (target->posError.SquareSize() > Square(ammo->indirectHitRange * 2))
+    if (target->posError.SquareSize() > Square(covering ? 15.0f : ammo->indirectHitRange * 2))
     {
         return 0;
     }
@@ -1651,6 +1685,15 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
     else if (unit->GetState() == AIUnit::Stopped)
     {
         speedWanted = 0;
+        // holding position, but still turning on the spot to engage (a fire
+        // team on hold or covering would otherwise keep firing the way it
+        // happened to face when it stopped)
+        if (_fire._fireMode >= 0 && _fire._fireTarget && _fire._fireTarget->idExact &&
+            _fire._fireTarget->IsKnownBy(unit) && unit->IsFireEnabled(_fire._fireTarget))
+        {
+            Vector3 aimDir = PositionWorldToModel(_fire._fireTarget->LandAimingPosition());
+            headChange = atan2(aimDir.X(), aimDir.Z());
+        }
     }
     else if (_fire._fireMode >= 0 && (!_fire._firePrepareOnly || !unit->IsKeepingFormation()) &&
              _fireState != FireDone && _fire._fireTarget && _fire._fireTarget->IsKnownBy(unit) &&

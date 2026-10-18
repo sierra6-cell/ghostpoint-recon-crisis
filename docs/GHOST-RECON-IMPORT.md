@@ -208,7 +208,12 @@ back, carried by the upper spine (`WeaponPlacement` in `ToRtm`).
   scaled from centimetres to metres.
 - **Animation heading.** Ghost Recon animates characters facing +X, a quarter
   turn from their meshes; the converter turns every animated root to the
-  mesh's facing, so soldiers walk, aim and hold weapons the way they face.
+  mesh's facing. Every converted pose is then turned half round about the
+  vertical through the root: without it the posed soldier faced backwards in
+  game (the face and rifle towards the camera behind him, the rifle's barrel
+  and the eyes pointing opposite to where the engine walks, aims and looks,
+  so the AI could neither see nor shoot ahead). The root's travel is kept, so
+  the walk still goes forward.
 - **Animation timing.** BMF keys are timed in frames at 30 fps (the file's
   time field says 2 seconds for every animation and is not the length).
 - **Origin.** Converted models carry `autocenter = 0`: animations and weapon

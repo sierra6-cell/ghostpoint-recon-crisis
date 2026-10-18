@@ -56,7 +56,14 @@ come from the Ghost Recon mod's string table).
   right. When both teams are within 20 m of the point they stand and hold.
   The selected team moves first (Alpha when the whole squad is selected).
   Hold, advance or regroup ends the bounding where the teams are. Each bound
-  is a normal radio order ("Team red, move to…", "Team green, halt").
+  is a normal radio order ("Team red, move to…", "Team green, halt"). When
+  two bounds in a row gain less than 5 m (held up by the enemy at the
+  objective), both teams halt where they are.
+- **Covering fire**: the covering team while bounding, and a team on Suppress
+  that is holding, keep firing at enemies for 30 s after losing sight of them,
+  at their last known position (up to 15 m off), instead of only at what they
+  can see at that moment. Rules of engagement still apply: a team on Recon
+  holds fire. Soldiers holding position turn on the spot to engage.
 
   The squad leader's radio voices them as Cold War Assault orders ("Team
   red, halt"). The command menu still works too: the selected team is also

@@ -427,6 +427,10 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     At(quarterTurn, 0, 0) = 0, At(quarterTurn, 1, 0) = -1;
     At(quarterTurn, 0, 1) = 1, At(quarterTurn, 1, 1) = 0;
 
+    Affine halfTurn; // about Ghost Recon's vertical (Z): x -> -x, y -> -y
+    At(halfTurn, 0, 0) = -1;
+    At(halfTurn, 1, 1) = -1;
+
     if (inPlace && root >= 0 && main.tracks[root])
     {
         Vec3 a = SamplePosition(main.tracks[root]->positions, first, skeleton.bones[root].position);
@@ -483,6 +487,21 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
                 {
                     world[b].m[k] = topWorld[b].m[k];
                 }
+            }
+        }
+        // In game the posed character came out facing backwards (away from the
+        // engine's forward, where it walks, aims and fires): turn the whole pose
+        // half round about the vertical through the root, so the root's travel
+        // (the step the engine moves the soldier by) keeps its direction.
+        if (root >= 0)
+        {
+            const float rx = world[root].m[9], ry = world[root].m[10];
+            for (auto& w : world)
+            {
+                Affine turned = Multiply(halfTurn, w);
+                turned.m[9] = 2 * rx - w.m[9];
+                turned.m[10] = 2 * ry - w.m[10];
+                w = turned;
             }
         }
         RtmPhase phase;

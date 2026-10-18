@@ -121,6 +121,7 @@ protected:
 	SRef<Speaker> _speaker;
 	OLink<Transport> _vehicleAssigned;
 	Semaphore _semaphore;
+	bool _coveringFire = false; // see SetCoveringFire
 	FormationPos _formPos;
 	float _formPosCoef;
 	CombatMode _combatModeMajor;
@@ -370,6 +371,14 @@ public:
 	void SetSemaphore(Semaphore status);
 	bool IsHoldingFire() const;
 	bool IsKeepingFormation() const;
+
+	// Covering fire (a Ghost Recon fire team covering the other one): keeps
+	// firing at enemies for CoveringFireMemory seconds after losing sight of
+	// them, at their last known position.
+	static constexpr float CoveringFireMemory = 30;
+	void SetCoveringFire(bool on) {_coveringFire = on;}
+	bool IsCoveringFire() const {return _coveringFire;}
+	float FireMemory(float normal) const {return _coveringFire ? CoveringFireMemory : normal;}
 
 	bool IsFireEnabled(Target *tgt) const; // check if fire enabled at given target
 	bool IsEngageEnabled(Target *tgt) const; // check if fire enabled at given target

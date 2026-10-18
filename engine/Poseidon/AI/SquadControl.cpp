@@ -367,6 +367,7 @@ constexpr float BoundArrive = 10;   // a soldier this close to his bound point i
 constexpr float BoundDone = 20;     // both teams this close to the destination: finished
 constexpr float BoundStillTime = 4; // or the whole team has stood still this long
 constexpr float BoundTimeout = 120; // or the bound has taken this long
+constexpr float BoundMinGain = 5;   // metres a bound must gain towards the destination
 
 struct BoundState
 {
@@ -378,7 +379,9 @@ struct BoundState
     Foundation::Time started;
     Foundation::Time stillSince;
     bool still = false;
-    bool underWay = false; // someone in the moving team has set off
+    float arriveDist[2] = {1e9f, 1e9f}; // each team's distance to the destination after its last bound
+    int stalls = 0;                     // bounds in a row that gained less than BoundMinGain
+    bool underWay = false;              // someone in the moving team has set off
     // formation of each team's subgroup (Alpha, Bravo) while bounding
     AI::Formation formation[2] = {AI::FormNone, AI::FormNone};
 };
@@ -585,6 +588,23 @@ void UpdateBound(AIGroup* group)
         OrderHold(group, TeamMain);
         return;
     }
+    // no headway (held up by the enemy, or the ground): after two bounds that
+    // gained almost nothing, both teams halt where they are
+    if (hasA)
+    {
+        Vector3 d = a - GBound.destination;
+        const float dist = sqrtf(d.X() * d.X() + d.Z() * d.Z());
+        float& last = GBound.arriveDist[arrived == Alpha ? 0 : 1];
+        GBound.stalls = last - dist < BoundMinGain ? GBound.stalls + 1 : 0;
+        last = dist;
+        if (GBound.stalls >= 2)
+        {
+            EndBound(group, "Bounding: halted short of the objective");
+            OrderHold(group, Alpha);
+            OrderHold(group, Bravo);
+            return;
+        }
+    }
     // a team with nobody left: the other carries on alone
     if (!hasB)
     {
@@ -601,10 +621,43 @@ void UpdateBound(AIGroup* group)
 }
 } // namespace
 
+namespace
+{
+bool RouteActive(Team team); // below, with the routes
+} // namespace
+
 // Each fire team away from the player moves as one subgroup: keeps it led by
 // the team leader and, while bounding, in the team's formation.
 void UpdateTeamUnits(AIGroup* group)
 {
+    // Covering fire: the covering team while bounding, and a team on Suppress
+    // that is not on the move, keep firing at enemies they saw lately. Rules
+    // of engagement still apply (Recon holds fire).
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        AIUnit* unit = group->UnitWithID(i + 1);
+        if (!unit)
+        {
+            continue;
+        }
+        const Team team = GetTeam(i);
+        bool covering = false;
+        if ((team == Alpha || team == Bravo) && unit->GetPerson() != GWorld->PlayerOn())
+        {
+            if (GBound.active)
+            {
+                covering = team != GBound.moving;
+            }
+            else if (GRules[RulesIndex(team)] == Rules::Suppress && !RouteActive(team))
+            {
+                const AISubgroup* subgroup = unit->GetSubgroup();
+                const Command* cmd = subgroup ? subgroup->GetCommand() : nullptr;
+                covering = !cmd || cmd->_message != Command::Move;
+            }
+        }
+        unit->SetCoveringFire(covering);
+    }
+
     for (Team team : {Alpha, Bravo})
     {
         AIUnit* leader = TeamLeader(group, team);
@@ -666,6 +719,11 @@ TeamRouteState& RouteOf(Team team)
     return GRoutes[team == Bravo ? 1 : 0];
 }
 
+bool RouteActive(Team team)
+{
+    return !RouteOf(team).points.empty();
+}
+
 void FaceTeam(AIGroup* group, Team team, Vector3Par dir)
 {
     PackedBoolArray list = TeamList(group, team);
@@ -710,8 +768,8 @@ void UpdateRoutes(AIGroup* group)
         {
             OrderAdvance(group, team, route.points[0].position);
             route.sent = true;
-            LOG_INFO(AI, "Route: {} to [{:.0f}, {:.0f}], {} waypoints to go", TeamName(team), route.points[0].position.X(),
-                     route.points[0].position.Z(), route.points.size());
+            LOG_INFO(AI, "Route: {} to [{:.0f}, {:.0f}], {} waypoints to go", TeamName(team),
+                     route.points[0].position.X(), route.points[0].position.Z(), route.points.size());
             continue;
         }
         Vector3 d = leader->Position() - route.points[0].position;
