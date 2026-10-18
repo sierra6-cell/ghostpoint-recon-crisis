@@ -572,7 +572,18 @@ class Man : public Person
     float _sprintWinded = 0;
     bool _sprintBlown = false;
     float _stridePhase = 0; // 0..1 through the gait cycle, for the weapon's bob on the move
-    bool _nearCover;        // weapon can rest on an obstacle just in front
+    // Standing still the aim may twist the torso up to a limit; past it the legs
+    // step round under it: the body turns to face the aim and the twist is taken
+    // back as it does (KeyboardPilot sets it, SimulateAnimations runs it).
+    bool _torsoRealign = false;
+
+  public:
+    // How far the aim may twist the torso of a soldier standing still (radians).
+    static constexpr float TorsoTwistLimit = 50 * 3.14159265f / 180;
+    static constexpr float ProneTorsoTwistLimit = 20 * 3.14159265f / 180;
+
+  protected:
+    bool _nearCover; // weapon can rest on an obstacle just in front
     Foundation::Time _nextCoverCheck;
 
     // Upper-body gesture in progress (_gestureAction < 0: none).

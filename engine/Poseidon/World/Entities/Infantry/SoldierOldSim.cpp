@@ -129,6 +129,13 @@ bool Man::SimulateAnimations(float& turn, float& moveX, float& moveZ, float delt
 
     saturate(turn, -turnSpeed * deltaT, +turnSpeed * deltaT);
 
+    if (_torsoRealign && fabs(_turnToDo) < 1e-3f)
+    {
+        // the legs have stepped round under the torso (the aim, a world direction,
+        // stays where it was: its twist relative to the body is gone)
+        _torsoRealign = false;
+    }
+
     if (fabs(turn) > 1e-3)
     {
         change = true;

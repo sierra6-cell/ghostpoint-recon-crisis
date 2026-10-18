@@ -80,3 +80,14 @@ Code: `World/Entities/Weapons/WeaponHandling.*` (the table, `SaveTuning`,
 - **Sprint meter** (`Man::_sprintWinded`, `SoldierOldSim.cpp`): moving faster than 4.5 m/s fills it in 30 s, anything else empties it in 90 s. Full, the soldier cannot sprint (`_canMoveFast`) until it is down to 90%; he can sprint again before it is empty. It also winds him: `_winded` is at least the meter, so breathing sway grows with it.
 - **Stride bob**: on the move the aim bobs with the gait (`_stridePhase`): up and down with each step, side to side each cycle, from nothing at a standstill to 0.012 rad at a jog (2.5 m/s) and 0.045 rad at a sprint (5.8 m/s).
 - **Tactical pace**: aiming down the sights the player walks, weapon up (no run or sprint).
+
+## Torso twist (standing still)
+
+A soldier standing still (under 0.3 m/s) can twist the torso with the aim up
+to `Man::TorsoTwistLimit` (50°, 20° lying down) instead of the weapon's
+floating zone; the torso follows the gun through the moves' aiming blend.
+Past the limit (or near the cursor's own cap of 1.5 times the AI's 30°) the
+legs step round: the body turns to face the aim and the twist comes off
+(`_torsoRealign`, `KeyboardPilot` / `SimulateAnimations`). The aim, a world
+direction, stays where it was. On the move the floating zone applies, so
+torso and legs keep together.

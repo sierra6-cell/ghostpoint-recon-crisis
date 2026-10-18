@@ -109,6 +109,11 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
     AIUnit* unit = Brain();
     auto& input = InputSubsystem::Instance();
     float turnWanted = 0;
+    // Standing still the aim twists the torso up to TorsoLimit (less lying down);
+    // past it the legs step round to face the aim (see _torsoRealign). On the
+    // move torso and legs keep together (the weapon's floating zone).
+    const bool stationary = Speed().SquareSize() < 0.3f * 0.3f;
+    const float torsoLimit = IsDown() ? ProneTorsoTwistLimit : TorsoTwistLimit;
     if (!_isDead)
     {
         bool internalCamera = IsGunner(GWorld->GetCameraType()) && GWorld->CameraOn() == this;
@@ -117,7 +122,22 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             _turnWanted = 0;
             float minTurn, maxTurn;
             GetFloatZone(minTurn, maxTurn);
-            if (_gunYRotWanted < minTurn)
+            if (stationary)
+            {
+                minTurn = floatMin(minTurn, -torsoLimit);
+                maxTurn = floatMax(maxTurn, +torsoLimit);
+            }
+            if (_torsoRealign)
+            {
+                // the legs are stepping round; the twist comes off as they do
+            }
+            else if (stationary && (_gunYRotWanted < minTurn || _gunYRotWanted > maxTurn))
+            {
+                // past the twist limit: the body turns to face the aim, all of it
+                _turnToDo = -_gunYRotWanted;
+                _torsoRealign = true;
+            }
+            else if (_gunYRotWanted < minTurn)
             {
                 // force turn right
                 _turnToDo = minTurn - _gunYRotWanted;
@@ -181,12 +201,30 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         {
             saturate(_gunYRotWanted, Type()->_minGunTurnAI, Type()->_maxGunTurnAI);
         }
+        else if (_torsoRealign)
+        {
+            // the twist is being taken back by the body's turn
+        }
+        else if (stationary)
+        {
+            saturate(_gunYRotWanted, floatMin(Type()->_minGunTurn, -torsoLimit),
+                     floatMax(Type()->_maxGunTurn, +torsoLimit));
+        }
         else
         {
             saturate(_gunYRotWanted, Type()->_minGunTurn, Type()->_maxGunTurn);
         }
 
         saturate(_turnWanted, -3, +3);
+
+        // The aim follows the cursor's direction (limited to 1.5 times the AI's turn):
+        // past the twist limit, or close to that cap, the legs step round too.
+        const float cursorTwist = floatMin(torsoLimit, Type()->_maxGunTurnAI * 1.5f) * 0.95f;
+        if (stationary && !_torsoRealign && fabs(_gunYRotWanted) > cursorTwist)
+        {
+            _turnToDo = -_gunYRotWanted;
+            _torsoRealign = true;
+        }
     }
 
     ManAction selAction = ManActStop;
@@ -2086,7 +2124,9 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
         }
 
         Limit(gunXRotWanted, Type()->_minGunElev * f, Type()->_maxGunElev * f);
-        Limit(gunYRotWanted, Type()->_minGunTurnAI * f, Type()->_maxGunTurnAI * f);
+        // (the torso of a soldier standing still twists further than the AI's aim turns)
+        Limit(gunYRotWanted, floatMin(Type()->_minGunTurnAI, -TorsoTwistLimit) * f,
+              floatMax(Type()->_maxGunTurnAI, +TorsoTwistLimit) * f);
 
         WeaponHandling::FollowLimits limits = WeaponHandling::Follow(handling);
         limits.maxSpeed *= ability;
@@ -2147,7 +2187,8 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
         _gunYRot += gunYRotChange;
 
         Limit(_gunXRot, Type()->_minGunElev * f, Type()->_maxGunElev * f);
-        Limit(_gunYRot, Type()->_minGunTurnAI * f, Type()->_maxGunTurnAI * f);
+        Limit(_gunYRot, floatMin(Type()->_minGunTurnAI, -TorsoTwistLimit) * f,
+              floatMax(Type()->_maxGunTurnAI, +TorsoTwistLimit) * f);
     }
 
     bool headMoved = MoveHead(deltaT);
