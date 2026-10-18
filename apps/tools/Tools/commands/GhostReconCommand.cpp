@@ -2,6 +2,7 @@
 #include "ConfigCommand.hpp"
 #include "PboCommand.hpp"
 
+#include <Poseidon/Asset/Formats/GhostRecon/GhostReconCamo.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconConvert.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconFormats.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconSight.hpp>
@@ -476,6 +477,21 @@ void SetupModel(CLI::App& gr)
             }
         });
 }
+// A character texture's name in the mod, short enough for the engine's 31-
+// character texture paths (`ice_rebel_georgian_body_1ver` -> `geo_body_1ver`).
+std::string ShortStem(const std::string& texture)
+{
+    std::string stem = Lower(fs::path(texture).stem().string());
+    for (auto [from, to] : {std::pair<const char*, const char*>{"ice_rebel_georgian_", "geo_"}, {"ice_rebel_", "reb_"}})
+    {
+        if (stem.rfind(from, 0) == 0)
+        {
+            return to + stem.substr(std::strlen(from));
+        }
+    }
+    return stem;
+}
+
 // `prefix` keeps apart textures of different character sets that share a
 // file name (every set has its own head.rsb).
 void ConvertTextures(const GR::Model& model, const fs::path& source, const std::string& folder,
@@ -485,7 +501,7 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
     fs::create_directories(folder);
     for (const auto& t : model.textures)
     {
-        std::string stem = Lower(fs::path(t.name).stem().string());
+        std::string stem = ShortStem(t.name);
         fs::path dst = fs::path(folder) / (prefix + stem + ".paa");
         if (fs::exists(dst))
         {
@@ -1380,6 +1396,10 @@ struct ExtraSoldier
     const char* chr; // relative to the Ghost Recon folder
     const char* name;
     const char* texturePrefix;
+    // re-camouflaged uniform (jacket and trousers; None keeps the original)
+    GR::CamoPattern jacket = GR::CamoPattern::None;
+    GR::CamoPattern trousers = GR::CamoPattern::None;
+    uint32_t camoSeed = 0;
 };
 
 const ExtraSoldier ExtraSoldiers[] = {
@@ -1394,6 +1414,22 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/RS_north/rs_north_offn.chr", "ru_officer_n", "rn_"},
     {"Mods/Origmiss/Character/RS_north/rs_north_aks.chr", "ru_aks", "rn_"},
     {"Mods/Origmiss/Character/RS_north/rs_north_enl.chr", "ru_enlisted", "rn_"},
+    // the Resistance: Ghost Recon's Georgian rebels and their leader, in Swiss
+    // Alpenflage, some with German Flecktarn trousers (web gear keeps its colours)
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_1ver.chr", "res_rebel1", "rb_", GR::CamoPattern::Alpenflage,
+     GR::CamoPattern::Flecktarn, 11},
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_2ver.chr", "res_rebel2", "rb_", GR::CamoPattern::Alpenflage,
+     GR::CamoPattern::Alpenflage, 12},
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_3ver.chr", "res_rebel3", "rb_", GR::CamoPattern::Alpenflage,
+     GR::CamoPattern::Flecktarn, 13},
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_4ver.chr", "res_rebel4", "rb_", GR::CamoPattern::Alpenflage,
+     GR::CamoPattern::Alpenflage, 14},
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_5ver.chr", "res_rebel5", "rb_", GR::CamoPattern::Alpenflage,
+     GR::CamoPattern::Flecktarn, 15},
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_6ver.chr", "res_rebel6", "rb_", GR::CamoPattern::Alpenflage,
+     GR::CamoPattern::Alpenflage, 16},
+    {"Mods/Origmiss/Character/GR/ice_rebel_leader_1ver.chr", "res_leader", "rb_", GR::CamoPattern::Alpenflage,
+     GR::CamoPattern::Alpenflage, 17},
 };
 
 // Cold War Assault's Soviet infantry, replaced: each class keeps its role,
@@ -1438,6 +1474,26 @@ const EastSoldier EastSoldiers[] = {
     {"SoldierEPilot", "SoldierEB", nullptr, nullptr, nullptr},
     {"GeneralE", "SoldierEB", nullptr, nullptr, nullptr},
     {"Angelina", "SoldierEB", nullptr, nullptr, nullptr},
+};
+
+// Cold War Assault's Resistance, replaced: each class keeps its role, kit and
+// AI, and takes one of Ghost Recon's Georgian rebels (re-camouflaged) and its
+// moves. A null model keeps the stock one (crew and pilots: Ghost Recon has no
+// seated poses) and the stock moves.
+struct GuerrillaSoldier
+{
+    const char* className;
+    const char* base;
+    const char* model;
+};
+
+const GuerrillaSoldier GuerrillaSoldiers[] = {
+    {"SoldierGB", "Soldier", "res_rebel1"},       {"SoldierGMedic", "SoldierGB", "res_rebel2"},
+    {"SoldierGCrew", "SoldierGB", nullptr},       {"SoldierGPilot", "SoldierGB", nullptr},
+    {"SoldierGG", "SoldierGB", "res_rebel3"},     {"SoldierGMG", "SoldierGB", "res_rebel4"},
+    {"SoldierGLAW", "SoldierGB", "res_rebel5"},   {"SoldierGAT", "SoldierGLAW", "res_rebel6"},
+    {"SoldierGAA", "SoldierGLAW", "res_rebel5"},  {"OfficerG", "SoldierGB", "res_leader"},
+    {"OfficerGNight", "SoldierGB", "res_leader"},
 };
 
 // Cold War Assault weapon classes the plans derive from, with their bases, as
@@ -2468,11 +2524,17 @@ void WriteTestMission(const fs::path& folder)
     m << "class OutroLoose\n{\n\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n};\n";
 }
 
+bool RecamouflagedBody(const GR::Model& character, const fs::path& chr, GR::CamoPattern jacket,
+                       GR::CamoPattern trousers, uint32_t seed, std::string& bodyName, GR::RsbImage& body,
+                       std::vector<GR::UniformPart>* maskOut);
+
 // Converts a Ghost Recon character (and its _a/_b detail levels) into the
 // soldier model `name`.p3d in the staging folder, with its textures named
 // gr\<prefix><texture>. Returns the most detailed level; every Ghost Recon
 // character shares the same 21-bone skeleton, so its animations fit them all.
-GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::string& prefix, const fs::path& staging)
+GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::string& prefix, const fs::path& staging,
+                       GR::CamoPattern jacket = GR::CamoPattern::None, GR::CamoPattern trousers = GR::CamoPattern::None,
+                       uint32_t camoSeed = 0)
 {
     std::vector<GR::Model> models;
     std::vector<fs::path> sources{chr};
@@ -2497,7 +2559,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     options.scale = GR::CharacterScale;
     options.texturePath = [prefix](const std::string& texture)
     {
-        std::string path = "gr\\" + prefix + Lower(fs::path(texture).stem().string()) + ".paa";
+        std::string path = "gr\\" + prefix + ShortStem(texture) + ".paa";
         if (path.size() > 31)
         {
             throw std::runtime_error("texture path longer than 31 characters: " + path);
@@ -2508,6 +2570,22 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
     std::ofstream(staging / (name + ".p3d"), std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    if (jacket != GR::CamoPattern::None || trousers != GR::CamoPattern::None)
+    {
+        // the re-camouflaged body texture goes first; ConvertTextures keeps it
+        std::string bodyName;
+        GR::RsbImage body;
+        if (RecamouflagedBody(models.front(), chr, jacket, trousers, camoSeed, bodyName, body, nullptr))
+        {
+            fs::path dst = staging / (prefix + ShortStem(bodyName) + ".paa");
+            auto img = Poseidon::Image::FromRGBA(body.width, body.height, body.rgba);
+            if (!Poseidon::PAAEncoder::WritePAA(
+                    dst.string(), img, body.bitsAlpha ? Poseidon::PixelFormat::ARGB4444 : Poseidon::PixelFormat::DXT1))
+            {
+                throw std::runtime_error("cannot write " + dst.string());
+            }
+        }
+    }
     for (size_t i = 0; i < models.size(); i++)
     {
         ConvertTextures(models[i], sources[i], staging.string(), prefix);
@@ -2577,6 +2655,108 @@ void RemoveTreeBestEffort(const fs::path& path)
     fs::remove(path, ec);
 }
 
+// The camouflage pattern a name stands for ("alpenflage", "flecktarn", "none").
+GR::CamoPattern ParseCamo(const std::string& name)
+{
+    std::string n = Lower(name);
+    if (n.rfind("alpen", 0) == 0)
+    {
+        return GR::CamoPattern::Alpenflage;
+    }
+    if (n.rfind("fleck", 0) == 0)
+    {
+        return GR::CamoPattern::Flecktarn;
+    }
+    return GR::CamoPattern::None;
+}
+
+// A character's body texture (the one its torso uses) re-camouflaged; empty
+// when it has none or it cannot be read.
+bool RecamouflagedBody(const GR::Model& character, const fs::path& chr, GR::CamoPattern jacket,
+                       GR::CamoPattern trousers, uint32_t seed, std::string& bodyName, GR::RsbImage& body,
+                       std::vector<GR::UniformPart>* maskOut = nullptr)
+{
+    int index = -1;
+    for (const auto& obj : character.objects)
+    {
+        for (const auto& mesh : obj.meshes)
+        {
+            if (mesh.materialIndex < character.materials.size() &&
+                Lower(character.materials[mesh.materialIndex].name).find("torso") != std::string::npos)
+            {
+                index = mesh.textureIndex;
+            }
+        }
+    }
+    if (index < 0 || index >= static_cast<int>(character.textures.size()))
+    {
+        return false;
+    }
+    bodyName = character.textures[index].name;
+    fs::path src = FindTexture(chr, FindInstallRoot(chr), bodyName);
+    if (src.empty())
+    {
+        return false;
+    }
+    body = GR::ReadRsb(ReadFile(src));
+    if (body.rgba.empty())
+    {
+        return false;
+    }
+    auto mask = GR::UniformMask(character, index, body.rgba, body.width, body.height);
+    GR::Recamouflage(body.rgba, body.width, body.height, mask, jacket, trousers, seed);
+    if (maskOut)
+    {
+        *maskOut = std::move(mask);
+    }
+    return true;
+}
+
+void SetupCamo(CLI::App& gr)
+{
+    auto* cmd =
+        gr.add_subcommand("camo", "Debug: re-camouflage a CHR's body texture and write it (and its mask) as PNG");
+    static std::string input, output, jacket = "alpenflage", trousers = "flecktarn";
+    static uint32_t seed = 1;
+    cmd->add_option("input", input, "CHR file")->required()->check(CLI::ExistingFile);
+    cmd->add_option("output", output, "Output .png (the mask goes to <output>_mask.png)")->required();
+    cmd->add_option("--jacket", jacket, "alpenflage, flecktarn or none");
+    cmd->add_option("--trousers", trousers, "alpenflage, flecktarn or none");
+    cmd->add_option("--seed", seed, "Pattern layout");
+    cmd->callback(
+        []()
+        {
+            auto model = GR::ReadChr(ReadFile(input));
+            std::string name;
+            GR::RsbImage body;
+            std::vector<GR::UniformPart> mask;
+            if (!RecamouflagedBody(model, input, ParseCamo(jacket), ParseCamo(trousers), seed, name, body, &mask))
+            {
+                std::cerr << "Error: no body texture" << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+            auto save = [](const std::string& path, int w, int h, const std::vector<uint8_t>& rgba)
+            {
+                auto img = Poseidon::Image::FromRGBA(w, h, rgba);
+                if (!img.Save(path))
+                {
+                    throw std::runtime_error("cannot write " + path);
+                }
+            };
+            save(output, body.width, body.height, body.rgba);
+            std::vector<uint8_t> m(mask.size() * 4, 255);
+            for (size_t i = 0; i < mask.size(); i++)
+            {
+                m[i * 4] = mask[i] == GR::UniformPart::Jacket ? 255 : 0;
+                m[i * 4 + 1] = mask[i] == GR::UniformPart::Trousers ? 255 : 0;
+                m[i * 4 + 2] = 0;
+            }
+            std::string maskPath = fs::path(output).replace_extension().string() + "_mask.png";
+            save(maskPath, body.width, body.height, m);
+            std::cout << name << " -> " << output << ", " << maskPath << std::endl;
+        });
+}
+
 void SetupMod(CLI::App& gr)
 {
     auto* cmd =
@@ -2618,7 +2798,8 @@ void SetupMod(CLI::App& gr)
                 GR::Model skeleton = BuildSoldier(chr, "us_rifleman", "", staging);
                 for (const auto& c : ExtraSoldiers)
                 {
-                    BuildSoldier(fs::path(grDir) / c.chr, c.name, c.texturePrefix, staging);
+                    BuildSoldier(fs::path(grDir) / c.chr, c.name, c.texturePrefix, staging, c.jacket, c.trousers,
+                                 c.camoSeed);
                 }
 
                 // Moves: plan every state of the game's CfgMovesMC.
@@ -2858,6 +3039,22 @@ void SetupMod(CLI::App& gr)
                         }
                         cfg << "\t};\n";
                     }
+                    // Resistance -> Ghost Recon's Georgian rebels in Alpenflage (stock
+                    // weapons and kits; crew and pilots keep their stock models).
+                    for (const auto& guer : GuerrillaSoldiers)
+                    {
+                        cfg << "\tclass " << guer.className << ": " << guer.base << "\n\t{\n";
+                        if (guer.model)
+                        {
+                            cfg << "\t\tmodel=\"\\gr\\" << guer.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n"
+                                << GRCameraOffset;
+                        }
+                        else
+                        {
+                            cfg << "\t\tmoves=\"CfgMovesMC\";\n";
+                        }
+                        cfg << "\t};\n";
+                    }
                     // The West spy in Soviet uniform wears the Soviet model, now a
                     // Ghost Recon one, so he needs its moves too.
                     cfg << "\tclass SoldierWFakeE: SoldierEB\n\t{\n\t\tmoves=\"CfgMovesGR\";\n\t};\n";
@@ -3066,6 +3263,7 @@ void GhostReconCommand::Setup(CLI::App& app)
     SetupMod(*gr);
     SetupPose(*gr);
     SetupSight(*gr);
+    SetupCamo(*gr);
 }
 
 } // namespace PoseidonTools

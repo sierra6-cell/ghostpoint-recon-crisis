@@ -1,5 +1,6 @@
 #include <catch2/catch_approx.hpp>
 #include <catch2/catch_test_macros.hpp>
+#include <Poseidon/Asset/Formats/GhostRecon/GhostReconCamo.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconConvert.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconFormats.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconSight.hpp>
@@ -606,4 +607,76 @@ TEST_CASE("Sight pictures show the weapon from the aiming eye", "[ghostrecon][we
     {
         CHECK(alpha(x, 2) == 0);
     }
+}
+
+TEST_CASE("Re-camouflage repaints only the uniform and keeps its shading", "[ghostrecon][camo]")
+{
+    const int w = 32, h = 32;
+    std::vector<uint8_t> rgba(static_cast<size_t>(w) * h * 4);
+    std::vector<UniformPart> mask(static_cast<size_t>(w) * h, UniformPart::Other);
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            const size_t i = static_cast<size_t>(y) * w + x;
+            const uint8_t shade = static_cast<uint8_t>(x < w / 2 ? 60 : 160); // a fold: dark left, light right
+            rgba[i * 4 + 0] = shade;
+            rgba[i * 4 + 1] = shade;
+            rgba[i * 4 + 2] = shade;
+            rgba[i * 4 + 3] = 200;
+            mask[i] = y < 8 ? UniformPart::Other : (y < 20 ? UniformPart::Jacket : UniformPart::Trousers);
+        }
+    }
+    const std::vector<uint8_t> original = rgba;
+    Recamouflage(rgba, w, h, mask, CamoPattern::Alpenflage, CamoPattern::Flecktarn, 7);
+
+    auto luminance = [&](int x, int y)
+    {
+        const uint8_t* p = &rgba[(static_cast<size_t>(y) * w + x) * 4];
+        return 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
+    };
+    bool repainted = false;
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            const size_t i = (static_cast<size_t>(y) * w + x) * 4;
+            CHECK(rgba[i + 3] == 200); // alpha untouched
+            if (y < 8)
+            {
+                CHECK(std::equal(&rgba[i], &rgba[i + 4], &original[i])); // gear keeps its colours
+            }
+            else if (rgba[i] != rgba[i + 1] || rgba[i + 1] != rgba[i + 2])
+            {
+                repainted = true; // grey fabric now has colour
+            }
+        }
+    }
+    CHECK(repainted);
+    // Folds survive: the dark half of the jacket stays darker than the light half.
+    float dark = 0, light = 0;
+    for (int y = 8; y < 20; y++)
+    {
+        for (int x = 0; x < w / 2; x++)
+        {
+            dark += luminance(x, y);
+            light += luminance(x + w / 2, y);
+        }
+    }
+    CHECK(dark < light);
+}
+
+TEST_CASE("Camouflage patterns are deterministic and distinct", "[ghostrecon][camo]")
+{
+    uint8_t a[3], b[3];
+    int differ = 0;
+    for (int i = 0; i < 64; i++)
+    {
+        CamoColor(CamoPattern::Alpenflage, i * 5, i * 3, 1, a);
+        CamoColor(CamoPattern::Alpenflage, i * 5, i * 3, 1, b);
+        CHECK(std::equal(a, a + 3, b));
+        CamoColor(CamoPattern::Flecktarn, i * 5, i * 3, 1, b);
+        differ += !std::equal(a, a + 3, b);
+    }
+    CHECK(differ > 32);
 }
