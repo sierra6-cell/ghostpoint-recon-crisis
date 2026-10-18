@@ -1,4 +1,5 @@
 #include <Poseidon/AI/AI.hpp>
+#include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/AI/Path/AIDefs.hpp>
 
@@ -1494,6 +1495,37 @@ void RadioChannel::Say(RString waveName, AIUnit* sender, RString senderName, RSt
     }
 }
 
+void RadioChannel::SayFile(RString fileName, AIUnit* sender)
+{
+    if (!sender || fileName.GetLength() == 0)
+    {
+        return;
+    }
+    IWave* wave = GSoundScene->OpenAndPlayOnce2D(fileName, 1, 1, false);
+    if (wave)
+    {
+        wave->SetKind(WaveSpeech);
+    }
+    if (!_saying)
+    {
+        _saying = wave;
+        if (_saying)
+        {
+            _saying->Play();
+        }
+    }
+    else if (wave)
+    {
+        wave->Queue(_saying);
+    }
+    _pauseAfterMessage = 0;
+    _speaker = *sender->GetSpeaker();
+    if (_saying && _speaker.IsSpeakerValid() && _noiseType == RNRadio)
+    {
+        _noise = _speaker.SayNoPitch("loop", true);
+    }
+}
+
 bool IsSpeakingDirect(AIUnit* sender);
 } // namespace Poseidon
 
@@ -1627,7 +1659,16 @@ void RadioChannel::NextMessage()
             SaySentence(sent, _actualMsg->GetLanguage(), clsVariant, params, pauseAfterMessage);
             if (GWorld->GetAcceleratedTime() <= 1)
             {
-                sent.Say(this, _actualMsg->GetSpeaker());
+                // a Ghost Recon soldier says his own line for it when there is one
+                RString grLine = GhostReconVoice::LineFor(sentence, _actualMsg->GetSender());
+                if (grLine.GetLength() > 0)
+                {
+                    SayFile(grLine, _actualMsg->GetSender());
+                }
+                else
+                {
+                    sent.Say(this, _actualMsg->GetSpeaker());
+                }
                 _pauseAfterMessage = 0;
             }
             else

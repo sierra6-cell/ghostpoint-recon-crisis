@@ -142,6 +142,8 @@ class RadioChannel : public RemoveLinks, public SerializeClass
 	bool Done() const;
 	void Say(Speaker *speaker, RString id, float pauseAfter, bool transmit);
 	void Say(RString waveName, AIUnit *sender, RString senderName, RString player, float duration);
+	// plays a sound file as sender's speech (Ghost Recon voices)
+	void SayFile(RString fileName, AIUnit *sender);
 	void Transmit(RadioMessage *msg, int language);
 	void Cancel( RadioMessage *msg );
 	void Replace( RadioMessage *msg, RadioMessage *with );

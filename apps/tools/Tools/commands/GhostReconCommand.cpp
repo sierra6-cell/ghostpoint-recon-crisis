@@ -1705,6 +1705,104 @@ void WriteBody(std::ostringstream& cfg, const std::vector<std::string>& body,
 
 // Converts every planned weapon into staging/w (models and sight pictures),
 // staging (textures) and staging/s (sounds), and returns its CfgWeapons classes.
+// Ghost Recon voices for the radio (engine: AI/GhostReconVoice): each voice's
+// lines of the categories the radio uses, copied to \gr\v\ and listed per
+// category in CfgGhostReconVoices.
+struct VoiceSet
+{
+    const char* folder; // under Mods/Origmiss/Sound
+    const char* prefix; // file prefix, also the voice's name
+};
+const VoiceSet VoiceSets[] = {
+    {"M_Voice_1", "tm1"}, {"M_Voice_2", "tm2"}, {"M_Voice_3", "tmp"}, {"Russian_Voice", "em1"}};
+// Voices soldiers get, by squad slot (engine side): the three men of the US
+// squad, and the Russian.
+const char* const USVoices = "\t\tgrVoices[]={\"tm1\",\"tm2\",\"tmp\"};\n";
+const char* const RussianVoices = "\t\tgrVoices[]={\"em1\"};\n";
+
+std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
+{
+    static const char* categories[] = {"orders_generic",
+                                       "path_new",
+                                       "path_end",
+                                       "path_off",
+                                       "blocked_water",
+                                       "detected",
+                                       "detect_generic",
+                                       "underfire_light",
+                                       "underfire_heavy",
+                                       "enemy_killed_generic",
+                                       "killed_team",
+                                       "wounded_self",
+                                       "grenade",
+                                       "roe_recon",
+                                       "roe_acc",
+                                       "roe_aac",
+                                       "roe_suppress",
+                                       "roe_hold",
+                                       "start",
+                                       "curse",
+                                       "wounded",
+                                       "killed",
+                                       "taunt"};
+    fs::create_directories(staging / "v");
+    std::ostringstream cfg;
+    cfg << "class CfgGhostReconVoices\n{\n";
+    for (const VoiceSet& voice : VoiceSets)
+    {
+        fs::path folder = grDir / "Mods" / "Origmiss" / "Sound" / voice.folder;
+        if (!fs::is_directory(folder))
+        {
+            continue;
+        }
+        std::map<std::string, std::vector<std::string>> lines;
+        std::vector<fs::path> files;
+        for (const auto& entry : fs::directory_iterator(folder))
+        {
+            files.push_back(entry.path());
+        }
+        std::sort(files.begin(), files.end());
+        for (const fs::path& path : files)
+        {
+            std::string name = Lower(path.filename().string());
+            const std::string prefix = std::string(voice.prefix) + "_";
+            if (Ext(name) != ".wav" || name.rfind(prefix, 0) != 0)
+            {
+                continue;
+            }
+            // tm1_orders_generic3.wav -> orders_generic
+            std::string category = name.substr(prefix.size(), name.size() - prefix.size() - 4);
+            while (!category.empty() && (std::isdigit(static_cast<unsigned char>(category.back())) ||
+                                         category.back() == '-' || category.back() == '_'))
+            {
+                category.pop_back();
+            }
+            if (std::find(std::begin(categories), std::end(categories), category) == std::end(categories))
+            {
+                continue;
+            }
+            // written fresh: a copy would keep the install file's read-only attribute
+            auto sound = ReadFile(path);
+            std::ofstream(staging / "v" / name, std::ios::binary)
+                .write(reinterpret_cast<const char*>(sound.data()), static_cast<std::streamsize>(sound.size()));
+            lines[category == "roe_aac" ? "roe_acc" : category].push_back("\\gr\\v\\" + name);
+        }
+        cfg << "\tclass " << voice.prefix << "\n\t{\n";
+        for (const auto& [category, files] : lines)
+        {
+            cfg << "\t\t" << category << "[]={";
+            for (size_t i = 0; i < files.size(); i++)
+            {
+                cfg << (i ? "," : "") << "\"" << files[i] << "\"";
+            }
+            cfg << "};\n";
+        }
+        cfg << "\t};\n";
+    }
+    cfg << "};\n";
+    return cfg.str();
+}
+
 std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const std::vector<std::string>& gameConfig)
 {
     fs::create_directories(staging / "w");
@@ -2329,6 +2427,7 @@ void SetupMod(CLI::App& gr)
 
                 // Weapons.
                 const std::string weapons = BuildWeapons(grDir, staging, lines);
+                const std::string voices = BuildVoices(grDir, staging);
 
                 // Config.
                 {
@@ -2346,6 +2445,7 @@ void SetupMod(CLI::App& gr)
                     }
                     cfg << "};\n\t\trequiredVersion=1.0;\n\t};\n};\n";
                     cfg << weapons;
+                    cfg << voices;
                     // The soldier's hand gun proxy ("beretta"): Cold War Assault has no
                     // proxy class for hand guns; the engine draws the pistol through it.
                     cfg << "class CfgNonAIVehicles\n{\n\tclass ProxyHandGun\n\t{\n\t\tautocenter=0;\n\t\tscope=2;\n"
@@ -2364,7 +2464,7 @@ void SetupMod(CLI::App& gr)
                             << "\t\tdisplayName=\"" << kit.displayName << "\";\n"
                             << "\t\tmodel=\"\\gr\\" << kit.model << "\";\n"
                             << "\t\tmoves=\"CfgMovesGR\";\n"
-                            << GRCameraOffset << "\t\tweapons[]={\"" << kit.weapon << "\"";
+                            << GRCameraOffset << USVoices << "\t\tweapons[]={\"" << kit.weapon << "\"";
                         if (kit.launcher)
                         {
                             cfg << ",\"" << kit.launcher << "\"";
@@ -2389,7 +2489,7 @@ void SetupMod(CLI::App& gr)
                         if (east.model)
                         {
                             cfg << "\t\tmodel=\"\\gr\\" << east.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n"
-                                << GRCameraOffset;
+                                << GRCameraOffset << RussianVoices;
                         }
                         else
                         {

@@ -172,6 +172,22 @@ Ghost Recon soldier and on stock soldiers.
 and `GR_US_Demolitions` (MP5 and AT4), each with an M9 and on its own Ghost
 Recon character (rifleman, support, sniper, demolition).
 
+## Radio voices
+
+`gr mod` copies the squad voices' radio lines (`Mods/Origmiss/Sound/M_Voice_1`,
+`M_Voice_2`, `M_Voice_3` and `Russian_Voice`: acknowledgements, path, contact,
+under fire, kills, casualties, wounded, grenade, rules of engagement, curses)
+to `\gr\v\` and lists them per category in `CfgGhostReconVoices`. Soldier
+classes name their voices (`grVoices[]`: the US kits the three men, the
+Russians the Russian voice); a soldier takes one by squad slot.
+
+On the radio a soldier with Ghost Recon voices says the Ghost Recon line for
+a sentence when there is one (`AI/GhostReconVoice.cpp` maps sentences to line
+categories): "Roger" style acknowledgements, "in position" when an order is
+done, can't get there, contact, under fire, enemy down, man down, wounded.
+The radio text stays the stock sentence. The player's own orders keep the
+stock voice: in Ghost Recon the player gives orders silently.
+
 ## Enemies
 
 The mod replaces Cold War Assault's Soviet infantry with Ghost Recon's
