@@ -320,6 +320,7 @@ class World
     float _drawFov = 0.7f;
     float _drawNear = 0.1f;
     bool _scopePip = false;
+    bool _nvPip = false; // night vision goggles picture-in-picture
     bool _scopeSurroundingsPass = false;
     float _camFOVWanted[MaxCameraType];
     float _camNear[MaxCameraType];    // zoom by going near
@@ -528,8 +529,11 @@ class World
     void CollectObjectsForDrawing(Object* camInsideVehicle);
     // Scope picture-in-picture: the wide, low-detail view drawn (and captured
     // blurred) before the zoomed one when aiming through a magnifying scope.
-    void DrawScopeSurroundings(Object* camInsideVehicle);
+    // `nightVision`: around night vision goggles, the same field of view with
+    // the goggles off (the naked eye at night), instead of a scope's wide view.
+    void DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision = false);
     bool IsScopePictureInPicture() const { return _scopePip; }
+    bool IsNightVisionPictureInPicture() const { return _nvPip; }
     bool IsDrawingScopeSurroundings() const { return _scopeSurroundingsPass; }
     void PerformAI(float deltaT, float noAccDeltaT);
     void ProcessNetwork();

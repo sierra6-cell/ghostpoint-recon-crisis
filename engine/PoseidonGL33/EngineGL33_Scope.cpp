@@ -69,6 +69,49 @@ void main()
 }
 )";
 
+// Looking through a lens: towards the rim the image bends (barrel distortion,
+// the edge shows a little more than it should) and the colours part slightly.
+// Redraws the circle from a copy of the frame; outside it is left alone.
+const char* s_psScopeWarpGLSL = R"(#version 330 core
+uniform sampler2D image;
+uniform vec2 centre; // pixels
+uniform float radius; // pixels
+uniform vec2 size;    // pixels
+uniform float warp;   // how much further out the rim samples (fraction of the radius)
+uniform float noise;  // night vision tube grain (< 0: a scope, no tube)
+uniform float seed;   // changes every frame
+out vec4 fragColor;
+float Hash(vec2 p)
+{
+    return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed) * 43758.5453);
+}
+void main()
+{
+    vec2 d = gl_FragCoord.xy - centre;
+    float t = length(d) / radius;
+    if (t > 1.0)
+        discard;
+    float k = warp * t * t * t * t;
+    float r = texture(image, (centre + d * (1.0 + k * 1.25)) / size).r;
+    float g = texture(image, (centre + d * (1.0 + k)) / size).g;
+    float b = texture(image, (centre + d * (1.0 + k * 0.75)) / size).b;
+    vec3 c = vec3(r, g, b);
+    if (noise >= 0.0)
+    {
+        // the tube: grain over the image (brighter where it is lit), and dimmer
+        // towards the edge of the round screen, black past it
+        float grain = Hash(floor(gl_FragCoord.xy / 1.5)) - 0.5;
+        c += noise * grain * (0.08 + c);
+        c *= 1.0 - smoothstep(0.75, 0.93, t) * 0.6;
+        c *= 1.0 - smoothstep(0.9, 0.97, t);
+    }
+    fragColor = vec4(c, 1.0);
+}
+)";
+
+// Lens warp at the rim (fraction of the radius the edge samples further out).
+constexpr float LensWarp = 0.06f;
+
 GLuint Compile(GLenum type, const char* source, const char* name)
 {
     GLuint shader = glCreateShader(type);
@@ -128,6 +171,7 @@ bool EngineGL33::PrepareScopeTargets(int w, int h)
     {
         _scopeBlurProgram = Build(s_psScopeBlurGLSL, "scopeBlur");
         _scopeCompositeProgram = Build(s_psScopeCompositeGLSL, "scopeComposite");
+        _scopeWarpProgram = Build(s_psScopeWarpGLSL, "scopeWarp"); // optional
         if (!_scopeBlurProgram || !_scopeCompositeProgram)
         {
             _scopeUnavailable = true;
@@ -218,18 +262,82 @@ void EngineGL33::CaptureScopeBackground()
     InvalidatePipelineCache();
 }
 
-void EngineGL33::DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius)
+void EngineGL33::DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
+                                     float tubeNoise)
 {
     if (!_glContext || _scopeUnavailable || !_scopeW)
         return;
     BeginScreenPass();
     int w, h;
     RenderTargetSize(w, h);
-    glBindFramebuffer(GL_FRAMEBUFFER, SSAAActive() ? _ssaaFbo : 0);
-    glViewport(0, 0, w, h);
+    const GLuint frame = SSAAActive() ? _ssaaFbo : 0;
     Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
     glDisable(GL_CULL_FACE);
     glDisable(GL_SCISSOR_TEST);
+
+    // the lens: the view inside the circle bent at its rim
+    if (_scopeWarpProgram)
+    {
+        if (!_scopeFrameTex)
+        {
+            glGenTextures(1, &_scopeFrameTex);
+            glGenFramebuffers(1, &_scopeFrameFbo);
+        }
+        if (_scopeFrameW != w || _scopeFrameH != h)
+        {
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, _scopeFrameTex);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glBindFramebuffer(GL_FRAMEBUFFER, _scopeFrameFbo);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _scopeFrameTex, 0);
+            _scopeFrameW = w;
+            _scopeFrameH = h;
+            if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+            {
+                LOG_ERROR(Graphics, "GL33: lens warp target {}x{} incomplete; no warp", w, h);
+                glDeleteProgram(_scopeWarpProgram);
+                _scopeWarpProgram = 0;
+            }
+        }
+        if (_scopeWarpProgram)
+        {
+            GLuint source = frame;
+            if (SSAAActive() && _msaaSamples > 1)
+            {
+                glBindFramebuffer(GL_READ_FRAMEBUFFER, _ssaaFbo);
+                glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _ssaaResolveFbo);
+                glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+                source = _ssaaResolveFbo;
+            }
+            glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _scopeFrameFbo);
+            glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+
+            glBindFramebuffer(GL_FRAMEBUFFER, frame);
+            glViewport(0, 0, w, h);
+            glDisable(GL_BLEND);
+            glUseProgram(_scopeWarpProgram);
+            glUniform2f(glGetUniformLocation(_scopeWarpProgram, "centre"), centreX * h, (1.0f - centreY) * h);
+            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "radius"), outerRadius * h);
+            glUniform2f(glGetUniformLocation(_scopeWarpProgram, "size"), static_cast<float>(w), static_cast<float>(h));
+            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "warp"), LensWarp);
+            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "noise"), tubeNoise);
+            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "seed"),
+                        static_cast<float>(GetFrameCounter() % 1000) * 0.618f);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, _scopeFrameTex);
+            glBindSampler(0, 0);
+            glBindVertexArray(_scopeVao);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
+    }
+
+    glBindFramebuffer(GL_FRAMEBUFFER, frame);
+    glViewport(0, 0, w, h);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(_scopeCompositeProgram);

@@ -425,6 +425,12 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
     _mGunFireFrames--;
 }
 
+// Scope picture-in-picture: the scope's aperture, in fractions of the screen
+// height (the stock scope overlays' clear circle, drawn round, reaches about
+// half the height), and the fade from the scope to the view around it.
+constexpr float ScopeApertureRadius = 0.47f;
+constexpr float ScopeApertureFade = 0.04f;
+
 void Man::DrawNVOptics()
 {
     if (IsNVEnabled())
@@ -436,9 +442,22 @@ void Man::DrawNVOptics()
         {
             int phase = toIntFloor(5.0f * GRandGen.RandomValue());
             muzzle->_animFire.SetPhase(oShape, 0, phase);
+            // The West's third-generation tubes show much less noise.
+            const bool gen3 = GetTargetSide() == TWest;
+            const PackedColor color = gen3 ? PackedColor(Color(1, 1, 1, 0.35f)) : PackedWhite;
+            if (GWorld->IsNightVisionPictureInPicture())
+            {
+                // The tube's round screen (its edge and grain drawn by the engine, not
+                // the stock overlay, whose clear area is oval), with the naked-eye
+                // night view around it (World::DrawScopeSurroundings).
+                const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
+                GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, ScopeApertureRadius,
+                                             ScopeApertureRadius + ScopeApertureFade, gen3 ? 0.15f : 0.55f);
+                return;
+            }
             // 4:3 vignette â€” preserve 4:3 + pillarbox while bars are on, else stretch.
             const bool preserve4x3 = AspectRatio::ArePillarboxBarsEnabled();
-            Draw2D(oShape, 0, PackedWhite, /*preserveAspect4x3*/ preserve4x3);
+            Draw2D(oShape, 0, color, /*preserveAspect4x3*/ preserve4x3);
             Object::DrawWidescreenPillarbox();
         }
     }
@@ -507,11 +526,6 @@ int Man::PassNum(int lod)
     return base::PassNum(lod);
 }
 
-// Scope picture-in-picture: the scope's aperture, in fractions of the screen
-// height (the stock scope overlays' clear circle, drawn round, reaches about
-// half the height), and the fade from the scope to the view around it.
-constexpr float ScopeApertureRadius = 0.47f;
-constexpr float ScopeApertureFade = 0.04f;
 
 bool Man::HasMagnifiedScope() const
 {

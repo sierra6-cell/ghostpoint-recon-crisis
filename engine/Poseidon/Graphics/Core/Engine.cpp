@@ -309,14 +309,12 @@ void Engine::ReinitCounters()
 
 void Engine::InitDraw(bool clear, PackedColor color)
 {
-    if (_nightVision)
-    {
-        _accomodateEye = Color(0, 8.0, 0);
-    }
-    else
-    {
-        _accomodateEye = HWhite;
-    }
+    UpdateEyeAccommodation();
+}
+
+void Engine::UpdateEyeAccommodation()
+{
+    _accomodateEye = _nightVision ? _nightVisionTint : HWhite;
     _accomodateEye = _accomodateEye * _usrBrightness;
     _accomodateEye.SetA(1);
 }

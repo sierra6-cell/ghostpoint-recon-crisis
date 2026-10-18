@@ -291,6 +291,7 @@ class Engine : public IGraphicsEngine
 
     float _avgBrightness; // average screen brightness
     bool _nightVision;
+    Color _nightVisionTint = Color(0, 8, 0);
     bool _multitexturing;
     render::PassKindHint _passKindHint = render::PassKindHint::None; // explicit cockpit pass routing
     int _showFps;
@@ -329,6 +330,11 @@ class Engine : public IGraphicsEngine
 
     void SetNightVision(bool state) { _nightVision = state; }
     bool GetNightVision() const { return _nightVision; }
+    // The colour night vision multiplies light by (the tube's gain and phosphor).
+    void SetNightVisionTint(ColorVal tint) { _nightVisionTint = tint; }
+    // Recomputes the eye's colour filter (night vision, brightness); InitDraw does
+    // it each frame, a pass drawn with night vision switched does it again.
+    void UpdateEyeAccommodation();
 
     bool IsMultitexturing() const { return _multitexturing; }
     void SetMultitexturing(bool set);
@@ -843,7 +849,11 @@ class Engine : public IGraphicsEngine
     /// outside a circle (centre and radii in fractions of the screen height,
     /// fading in between the two radii), around the scope.
     virtual void CaptureScopeBackground() {}
-    virtual void DrawScopeBackground(float /*centreX*/, float /*centreY*/, float /*innerRadius*/, float /*outerRadius*/)
+    /// The view inside the circle is bent at its rim like a lens's. `tubeNoise`
+    /// >= 0: night vision goggles, whose tube darkens towards its edge and adds
+    /// that much grain (no overlay is drawn for them).
+    virtual void DrawScopeBackground(float /*centreX*/, float /*centreY*/, float /*innerRadius*/, float /*outerRadius*/,
+                                     float /*tubeNoise*/ = -1)
     {
     }
 

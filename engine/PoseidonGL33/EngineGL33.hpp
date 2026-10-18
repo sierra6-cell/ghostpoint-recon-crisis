@@ -456,13 +456,19 @@ class EngineGL33 : public Engine
 
     // Scope picture-in-picture (EngineGL33_Scope.cpp).
     void CaptureScopeBackground() override;
-    void DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius) override;
+    void DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
+                             float tubeNoise = -1) override;
     bool PrepareScopeTargets(int w, int h);
     unsigned int _scopeTex[2] = {0, 0};
     unsigned int _scopeFbo[2] = {0, 0};
     unsigned int _scopeVao = 0;
     unsigned int _scopeBlurProgram = 0;
     unsigned int _scopeCompositeProgram = 0;
+    unsigned int _scopeWarpProgram = 0;
+    unsigned int _scopeFrameTex = 0; // full-size copy of the frame, for the lens warp
+    unsigned int _scopeFrameFbo = 0;
+    int _scopeFrameW = 0;
+    int _scopeFrameH = 0;
     int _scopeW = 0;
     int _scopeH = 0;
     bool _scopeUnavailable = false;

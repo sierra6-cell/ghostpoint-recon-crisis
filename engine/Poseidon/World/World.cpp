@@ -250,7 +250,7 @@ void World::CollectObjectsForDrawing(Object* camInsideVehicle)
 // unmagnified field of view), with a shorter draw distance, then captured
 // small and blurred by the engine, which clears the frame for the zoomed pass.
 // Man::Draw composites it around the scope.
-void World::DrawScopeSurroundings(Object* camInsideVehicle)
+void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision)
 {
     // What the other eye sees around the scope: the unmagnified view, the same
     // as down iron sights (about life size on a monitor), so the scope's image
@@ -264,8 +264,15 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle)
     const float drawDistance = floatMin(_scene.GetFogMaxRange(), WideDrawDistance);
     ENGINE_CONFIG.objectsZ = floatMin(savedObjectsZ, drawDistance);
     _scene.SetFogMaxRangeOverride(drawDistance);
-    camera.SetPerspectiveForView(GEngine, 0.1f, drawDistance, WideFov);
+    camera.SetPerspectiveForView(GEngine, 0.1f, drawDistance, nightVision ? _drawFov : WideFov);
     camera.Adjust(GEngine);
+    if (nightVision)
+    {
+        // the naked eye around the goggles: no gain
+        GEngine->SetNightVision(false);
+        GEngine->UpdateEyeAccommodation();
+        _scene.MainLightChanged();
+    }
 
     _scene.BeginObjects();
     _scene.SelectActiveLights(camInsideVehicle);
@@ -276,6 +283,12 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle)
     _scene.ObjectsDrawn(); // the scope overlay is skipped in this pass (Man::Draw)
     GEngine->FlushQueues();
     GEngine->CaptureScopeBackground();
+    if (nightVision)
+    {
+        GEngine->SetNightVision(true);
+        GEngine->UpdateEyeAccommodation();
+        _scene.MainLightChanged();
+    }
 
     _scene.SetFogMaxRangeOverride(0);
     _scopeSurroundingsPass = false;
@@ -286,7 +299,7 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle)
 
 void World::Simulate(float deltaT, bool& enableDraw)
 {
-    // Frame-phase profiler — feeds the dev panel Perf tab and triPerfStats.
+    // Frame-phase profiler ??? feeds the dev panel Perf tab and triPerfStats.
     Dev::FrameProfiler& perf = Dev::GFrameProfiler();
     perf.BeginFrame();
     float noAccDeltaT = deltaT;
@@ -805,6 +818,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
     }
 
     {
+        // The goggles: the West's AN/PVS-7B (third generation: more gain, a
+        // whiter green, little noise); everyone else's older second-generation
+        // tubes, the stock look.
+        const bool gen3 = person && person->GetTargetSide() == TWest;
+        GEngine->SetNightVisionTint(gen3 ? Color(1.3f, 13.0f, 2.4f) : Color(0, 8.0f, 0));
         if (isNV != wantNV)
         {
             GEngine->SetNightVision(wantNV);
@@ -1487,7 +1505,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
         // Static landscape objects (street lamps) evaluated their on/off state
         // against the world's default daytime clock during InitLandscape, before
         // the mission start time was applied.  Re-broadcast a time-skip on the
-        // first simulated frame so they sync to the actual mission clock — auto
+        // first simulated frame so they sync to the actual mission clock ??? auto
         // lamps would otherwise stay dark until they happened to re-simulate
         // (which is why they only appeared after a mission retry).
         if (GLandscape)
@@ -1496,6 +1514,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
         }
     }
     _scopePip = false;
+    _nvPip = false;
     if (enableDraw)
     {
         enableDraw = GEngine->IsAbleToDraw();
@@ -1504,7 +1523,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
     if (enableDraw)
     {
         PackedColor color(GEngine->FogColor());
-        // Viewer mode: solid charcoal background — no fog-color cast on the model
+        // Viewer mode: solid charcoal background ??? no fog-color cast on the model
         // (same reasoning as Blender/Maya default mid-grey backgrounds).
         if (AppConfig::Instance().IsViewerMode())
             color = PackedColor(Color(0.18f, 0.18f, 0.20f, 1.0f));
@@ -1517,6 +1536,14 @@ void World::Simulate(float deltaT, bool& enableDraw)
         if (_scopePip)
         {
             DrawScopeSurroundings(camInsideVehicle);
+        }
+        // Night vision goggles likewise: the goggles' round view, the night around it.
+        _nvPip = !_scopePip && scopeMan && scopeMan == PlayerOn() && GEngine->GetNightVision() &&
+                 scopeMan->IsNVWanted() && scopeMan->IsNVEnabled() && (_camType == CamInternal || _camType == CamGunner) &&
+                 !_showMap && IsDisplayEnabled() && _scene.GetLandscape() && !_cameraEffect;
+        if (_nvPip)
+        {
+            DrawScopeSurroundings(camInsideVehicle, true);
         }
     }
 
@@ -1571,7 +1598,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 _scene.ObjectsDrawn();
                 GEngine->FlushQueues();
 
-                // Frame validation — ExtractSceneInputs → BuildFrame →
+                // Frame validation ??? ExtractSceneInputs ??? BuildFrame ???
                 // ValidateFrame + runtime checks, after the world's
                 // pixels have landed.  See the matching call below.
                 if (GEngine)
@@ -1603,7 +1630,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             _scene.DrawObjectsAndShadowsPass2();
             _scene.ObjectsDrawn();
 
-            // Frame validation — ExtractSceneInputs → BuildFrame →
+            // Frame validation ??? ExtractSceneInputs ??? BuildFrame ???
             // ValidateFrame + runtime checks.  The wrapper lives in
             // WorldFrameObserver.cpp so this translation unit doesn't
             // need EngineGL33.hpp (which collides with appGlobalsShim's
@@ -1651,7 +1678,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
 
         NetworkGameState state = GetNetworkManager().GetGameState();
         // MP score table: auto-shown at debriefing, and held-to-show during play while the
-        // NetworkStats action (I) is down — the original behaviour. Drawn here inside the
+        // NetworkStats action (I) is down ??? the original behaviour. Drawn here inside the
         // HUD/UI 2D pass; drawing it after the cursor overlay (which ends the UI passes)
         // renders nothing.
         if (state == NGSDebriefing || (state == NGSPlay && input.GetAction(UANetworkStats, false)))
@@ -1689,7 +1716,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             _warningMessage->OnDraw(nullptr, 1);
         }
 
-        // Polymorphic cursor overlay — drawn last so the cursor
+        // Polymorphic cursor overlay ??? drawn last so the cursor
         // sits on top of all UI passes.  ViewerCursorOverlay paints
         // a ring; GameCursorOverlay walks the dialog stack and
         // calls the topmost ControlsContainer's DrawCursor.
