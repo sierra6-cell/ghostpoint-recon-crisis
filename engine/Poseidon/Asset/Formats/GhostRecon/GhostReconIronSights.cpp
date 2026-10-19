@@ -173,6 +173,8 @@ constexpr Color WhiteDot{Level(14), Level(14), Level(13), 1};
 constexpr Color Glass{Level(8), Level(10), Level(11), Level(1)}; // a launcher's clear plastic front sight
 constexpr Color Black{0, 0, 0, 1};
 constexpr Color Glove{Level(2), Level(2), Level(1), 1};
+// Tritium-lit reticle parts (amber, as the ACOG's, the SUSAT's and the reflex's dot).
+constexpr Color Tritium{Level(15), Level(6), Level(1), 1};
 
 struct Layer
 {
@@ -330,7 +332,7 @@ void Reflex(Picture& p)
           FrontMetal);
     const float field = 140; // the tube's clear field, as it fills the view at the cheek
     p.Add(Circle(0, 0, field), Color{Level(7), Level(10), Level(8), Level(1)}); // lens tint
-    p.Add(Circle(0, 0, 1.6f), Color{Level(15), Level(2), Level(1), 1}, 0.5f);   // the dot (4 MOA)
+    p.Add(Circle(0, 0, 1.6f), Tritium, 0.5f); // the dot (4 MOA), amber: the earlier tritium-lit model
     // the tube, its hood and mount, and the receiver under it, all out of focus
     p.Add(Minus(Union({Circle(0, 0, field + 60), Rect(-70, -400, 70, -field, 20), Toward(60, -field - 20)}),
                 Circle(0, 0, field)),
@@ -625,9 +627,6 @@ void Pgo(Picture& p, const IronSightOptions& o)
     p.Add(Union(r), Ink);
     ScopeField(p, o);
 }
-
-// Tritium-lit reticle parts (amber-red, as the ACOG's and the SUSAT's).
-constexpr Color Tritium{Level(15), Level(6), Level(1), 1};
 
 void Acog(Picture& p, const IronSightOptions& o)
 {
