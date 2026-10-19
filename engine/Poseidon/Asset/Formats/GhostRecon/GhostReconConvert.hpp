@@ -54,6 +54,9 @@ struct ConvertOptions
     // Engine texture path for a Ghost Recon texture file name (e.g. "m60.rsb"
     // -> "gr\\m60.paa"). Must fit 31 characters.
     std::function<std::string(const std::string&)> texturePath;
+    // Per texture (by index): whether it has see-through texels; their faces are
+    // drawn after the solid ones.
+    std::vector<bool> textureHasAlpha;
 };
 
 Vec3 ToEngine(const Vec3& v, float scale);

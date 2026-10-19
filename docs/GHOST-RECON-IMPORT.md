@@ -237,8 +237,8 @@ of the surroundings around it (see the roadmap, Phase 5).
 `SoldierWSaboteurXMS`) carry `GR_M4ACOG`: Ghost Recon's M4 and M16 carry a
 Trijicon reflex sight on the rail (drawn as such for `GR_M16` and `GR_M4`: the
 lit dot, amber, over the front sight post, inside the tube); `GR_M4ACOG` is
-Island Thunder's suppressed SOPMOD M4 with its ACOG TA01, on the stock M4
-magazines. Island Thunder (`ModsMp2`) ships its own versions of base-game
+Island Thunder's SOPMOD M4 with its ACOG TA01, the suppressor taken off
+(`StripSuppressor`; the M4's own data and sounds), on the stock M4 magazines. Island Thunder (`ModsMp2`) ships its own versions of base-game
 textures under the same names, so its weapons' textures are converted with an
 `it_` prefix. Telescopes are
 seen through their eyepiece: the field round (the G36's a rounded square, its
@@ -260,6 +260,10 @@ engine applies after every addon, protected classes included
 used in its place on the next `gr mod`. Iron sights are stretched over the
 whole (16:9) screen, so draw them squeezed sideways; magnified scopes are
 shown 4:3 inside the round picture-in-picture aperture.
+
+Faces with see-through textures (the M24's ghillie cover) are written after
+the solid ones (`ConvertOptions::textureHasAlpha`); drawn first, they hid the
+weapon behind them.
 
 **Model.** A QOB weapon has its grip at the origin, the barrel along +Y and
 its top along +Z. The converter lays it out the way the engine's weapon

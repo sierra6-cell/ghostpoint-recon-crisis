@@ -1794,9 +1794,9 @@ const WeaponPlan WeaponPlans[] = {
     {"m16.GUN", "GR_M16", "M16", "M16A4", true, GR::SightKind::Reflex},
     {"m4.GUN", "GR_M4", "M4", "M4A1", true, GR::SightKind::Reflex},
     {"sa80.GUN", "GR_SA80", "M16", "SA80", true, GR::SightKind::SUSAT},
-    // Island Thunder's suppressed SOPMOD M4 with an ACOG TA01 (4x), for the XMS
-    // soldiers; the stock M4 magazines
-    {"sopmodm4.gun", "GR_M4ACOG", "M4", "M4A1 SOPMOD / ACOG", false, GR::SightKind::ACOG},
+    // the M4 with an ACOG TA01 (4x): Island Thunder's SOPMOD model, its suppressor
+    // off (the M4's data and sounds), for the XMS soldiers; the stock M4 magazines
+    {"m4.GUN", "GR_M4ACOG", "M4", "M4A1 / ACOG", false, GR::SightKind::ACOG},
     // (grenade launchers: the rifle muzzle's sight; the launcher keeps its own)
     {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false, std::nullopt},
     {"ak47.gun", "GR_AK47", "AK47", "AK-47", true, GR::SightKind::AK},
@@ -2760,6 +2760,39 @@ std::string BuildMusic(const fs::path& grDir, const fs::path& staging)
     return cfg.str();
 }
 
+// Island Thunder's SOPMOD M4 without its suppressor: the suppressor is the
+// accessory part past the handguard (the barrel and its flash hider stay, in
+// the rifle's own body). Ghost Recon space: grip at the origin, barrel +Y.
+void StripSuppressor(GR::Model& model)
+{
+    for (auto& obj : model.objects)
+    {
+        for (auto& mesh : obj.meshes)
+        {
+            const bool accessory = mesh.textureIndex >= 0 && mesh.textureIndex < static_cast<int>(model.textures.size()) &&
+                                   Lower(model.textures[mesh.textureIndex].name).find("accesor") != std::string::npos;
+            if (!accessory)
+            {
+                continue;
+            }
+            std::vector<GR::Mesh::Face> kept;
+            for (const auto& f : mesh.faces)
+            {
+                float y = 0;
+                for (int k = 0; k < 3; k++)
+                {
+                    y += obj.positions[f.position[k]].y / 3;
+                }
+                if (y < 0.42f)
+                {
+                    kept.push_back(f);
+                }
+            }
+            mesh.faces = kept;
+        }
+    }
+}
+
 std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const std::vector<std::string>& gameConfig)
 {
     fs::create_directories(staging / "w");
@@ -2797,6 +2830,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         GR::TextNode gun = GR::ReadTextFile(std::string(bytes.begin(), bytes.end()));
         const GR::TextNode& root = gun.tag.empty() && !gun.children.empty() ? gun.children.front() : gun;
         std::string modelName = root.ChildText("ModelFileName");
+        // the ACOG M4: the M4's data and sounds, on Island Thunder's SOPMOD
+        // model (its ACOG) without the suppressor (StripSuppressor)
+        const bool sopmod = std::string(plan.className) == "GR_M4ACOG";
+        if (sopmod)
+        {
+            modelName = "iw_rifle_m4_silenced.qob";
+        }
         fs::path qob = FindInInstall(grDir, "Model", modelName);
         if (qob.empty() || Ext(qob) != ".qob")
         {
@@ -2804,6 +2844,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
             continue;
         }
         GR::Model model = GR::ReadQob(ReadFile(qob));
+        if (sopmod)
+        {
+            StripSuppressor(model);
+        }
         GR::ConvertOptions options;
         // Island Thunder (Mp2) ships its own versions of the base game's textures
         // under the same names: its weapons' textures are kept apart (it_)
@@ -2828,6 +2872,16 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
                 ? GR::WeaponLayout::Launcher
                 : GR::WeaponLayout::Rifle;
         std::string file = Lower(std::string(plan.className).substr(3));
+        // see-through textures (a ghillie cover): their faces go after the solid ones
+        for (const auto& image : LoadTextures(model, qob))
+        {
+            bool alpha = false;
+            for (size_t i = 3; i < image.rgba.size() && !alpha; i += 4)
+            {
+                alpha = image.rgba[i] < 250;
+            }
+            options.textureHasAlpha.push_back(alpha);
+        }
         auto lods = GR::ToWeaponLods(model, options);
         auto data = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
         std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)

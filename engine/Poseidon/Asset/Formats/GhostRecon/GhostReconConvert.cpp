@@ -671,11 +671,23 @@ MLOD::WriterLod ToVisualLod(const Model& model, const ConvertOptions& options)
         }
     }
 
+    // Faces with see-through textures (a ghillie cover's, foliage) come after the
+    // solid ones: drawn first, they would hide what is behind them.
+    auto seeThrough = [&](const Mesh& mesh)
+    {
+        return mesh.textureIndex >= 0 && mesh.textureIndex < static_cast<int>(options.textureHasAlpha.size()) &&
+               options.textureHasAlpha[mesh.textureIndex];
+    };
+    for (bool alphaPass : {false, true})
     for (size_t o = 0; o < model.objects.size(); o++)
     {
         const auto& obj = model.objects[o];
         for (const auto& mesh : obj.meshes)
         {
+            if (seeThrough(mesh) != alphaPass)
+            {
+                continue;
+            }
             size_t normalStart = lod.normals.size();
             for (const auto& n : mesh.normals)
             {
