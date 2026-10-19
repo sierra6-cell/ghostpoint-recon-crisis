@@ -8,6 +8,7 @@
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconIronSights.hpp>
 #include <Poseidon/Asset/Formats/GhostRecon/GhostReconSight.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODWriter.hpp>
+#include <Poseidon/Asset/Formats/P3D/OdolToMlod.hpp>
 #include <Poseidon/Asset/Formats/P3D/ODOLLoader.hpp>
 #include <Poseidon/Graphics/Textures/Image.hpp>
 #include <Poseidon/Graphics/Textures/ImageContainer.hpp>
@@ -2587,6 +2588,249 @@ void ToneDownNogovaForests(const fs::path& addon, const fs::path& data3d, const 
     std::cout << "Forest blocks: " << toned << " Nogova textures toned down to the stock forests' colour" << std::endl;
 }
 
+// The T-72 (data3d\t72.p3d, in the mod's Dta bank): the stock model as an
+// editable MLOD (MLOD::OdolToMlod) with Ghost Recon's T-72 turret and gun in
+// place of its own in the outside LODs. The engine turns them about the stock
+// axes of the memory LOD ("osaveze" the turret's, "osahlavne" the gun's): the
+// Ghost Recon turret goes on the turret axis, and the gun axis and the muzzle
+// points ("usti hlavne", "konec hlavne") move to its gun. The stock crew
+// proxies stay, and the inside (view) LODs and the geometries are the stock
+// ones.
+namespace T72
+{
+// Ghost Recon's T-72 against the stock one: scale (the stock tank is a little
+// smaller), and the turret's origin above the stock turret axis point. Ghost
+// Recon's origin sits 0.1 m under its own hull's deck; the stock deck under
+// the turret is 0.12 m below the axis point.
+constexpr float Scale = 0.95f;
+constexpr float Lift = -0.2f;
+// The gun's trunnions in the turret's frame (iv_tank_t72.pob's object list).
+constexpr GR::Vec3 GunPivot{1.511f, 0.0155f, 0.363f};
+// Ghost Recon (X forward, Y left, Z up) to the stock model's file frame (front
+// -Z, left +X, up +Y); like every Ghost Recon conversion it changes handedness,
+// so faces keep their corner order (see GR::ToVisualLod).
+GR::Vec3 ToFile(const GR::Vec3& v)
+{
+    return {v.y, v.z, -v.x};
+}
+} // namespace T72
+
+void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& staging)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    const fs::path stock = data3d / "t72.p3d";
+    const fs::path pob = grDir / "Mods" / "Origmiss" / "Model" / "iv_tank_t72.pob";
+    if (!fs::exists(stock) || !fs::exists(pob))
+    {
+        std::cerr << "  warning: no t72.p3d or iv_tank_t72.pob, the T-72 is left alone" << std::endl;
+        return;
+    }
+    auto lods = MLOD::OdolToMlod(stock.string());
+    const GR::Model gr = GR::ReadPob(ReadFile(pob));
+    const GR::GeometryObject *turret = nullptr, *gun = nullptr;
+    for (const auto& object : gr.objects)
+    {
+        if (object.name.find("<turret>") != std::string::npos)
+        {
+            turret = &object;
+        }
+        else if (object.name.find("<maingun>") != std::string::npos)
+        {
+            gun = &object;
+        }
+    }
+    MLOD::WriterLod* memory = nullptr;
+    for (auto& lod : lods)
+    {
+        if (lod.resolution > 0.9e15f && lod.resolution < 1.1e15f)
+        {
+            memory = &lod;
+        }
+    }
+    auto pointOf = [](MLOD::WriterLod& lod, const char* name) -> MLOD::WriterLod::Point*
+    {
+        for (const auto& sel : lod.selections)
+        {
+            if (sel.name != name)
+            {
+                continue;
+            }
+            for (size_t p = 0; p < sel.pointWeights.size(); p++)
+            {
+                if (sel.pointWeights[p] > 0)
+                {
+                    return &lod.points[p];
+                }
+            }
+        }
+        return nullptr;
+    };
+    MLOD::WriterLod::Point* turretAxis = memory ? pointOf(*memory, "osaveze") : nullptr;
+    MLOD::WriterLod::Point* gunAxis = memory ? pointOf(*memory, "osahlavne") : nullptr;
+    MLOD::WriterLod::Point* muzzle = memory ? pointOf(*memory, "usti hlavne") : nullptr;
+    MLOD::WriterLod::Point* breech = memory ? pointOf(*memory, "konec hlavne") : nullptr;
+    if (!turret || !gun || !turretAxis || !gunAxis || !muzzle || !breech)
+    {
+        std::cerr << "  warning: T-72 turret, gun or axes not found, the T-72 is left alone" << std::endl;
+        return;
+    }
+    const GR::Vec3 base{turretAxis->x, turretAxis->y + T72::Lift, turretAxis->z};
+    auto place = [&](const GR::Vec3& v)
+    {
+        const GR::Vec3 f = T72::ToFile(v);
+        return GR::Vec3{base.x + f.x * T72::Scale, base.y + f.y * T72::Scale, base.z + f.z * T72::Scale};
+    };
+    auto add = [](const GR::Vec3& a, const GR::Vec3& b) { return GR::Vec3{a.x + b.x, a.y + b.y, a.z + b.z}; };
+
+    // the gun axis on Ghost Recon's trunnions, the muzzle points on its muzzle
+    // (the bore along the gun's X), "konec hlavne" as far behind as the stock one
+    float gunLength = 0;
+    for (const auto& p : gun->positions)
+    {
+        gunLength = std::max(gunLength, p.x);
+    }
+    const float behind = std::sqrt((muzzle->x - breech->x) * (muzzle->x - breech->x) +
+                                   (muzzle->y - breech->y) * (muzzle->y - breech->y) +
+                                   (muzzle->z - breech->z) * (muzzle->z - breech->z));
+    const GR::Vec3 pivot = place(T72::GunPivot);
+    const GR::Vec3 tip = place(add(T72::GunPivot, {gunLength, 0, 0}));
+    gunAxis->x = pivot.x, gunAxis->y = pivot.y, gunAxis->z = pivot.z;
+    muzzle->x = tip.x, muzzle->y = tip.y, muzzle->z = tip.z;
+    breech->x = tip.x, breech->y = tip.y, breech->z = tip.z + behind;
+
+    const std::string texture = "gr\\v\\" + ShortStem(gr.textures.empty() ? "" : gr.textures[0].name) + ".paa";
+    int replaced = 0;
+    for (auto& lod : lods)
+    {
+        if (lod.resolution >= 900)
+        {
+            continue; // inside views, geometries, memory...
+        }
+        auto find = [&](const char* name) -> MLOD::WriterSelection*
+        {
+            for (auto& sel : lod.selections)
+            {
+                if (sel.name == name)
+                {
+                    return &sel;
+                }
+            }
+            lod.selections.push_back({name, std::vector<float>(lod.points.size(), 0.0f),
+                                      std::vector<bool>(lod.faces.size(), false)});
+            return &lod.selections.back();
+        };
+        // the stock turret and gun out, but for the crew (proxies) and the flash
+        std::vector<bool> drop(lod.faces.size(), false);
+        for (const char* name : {"otocvez", "otochlaven"})
+        {
+            const MLOD::WriterSelection* sel = find(name);
+            for (size_t f = 0; f < sel->faces.size(); f++)
+            {
+                drop[f] = drop[f] || sel->faces[f];
+            }
+        }
+        for (const auto& sel : lod.selections)
+        {
+            if (sel.name == "zasleh" || sel.name.rfind("proxy:", 0) == 0)
+            {
+                for (size_t f = 0; f < sel.faces.size(); f++)
+                {
+                    drop[f] = drop[f] && !sel.faces[f];
+                }
+            }
+        }
+        std::vector<MLOD::WriterFace> faces;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            if (!drop[f])
+            {
+                faces.push_back(std::move(lod.faces[f]));
+            }
+        }
+        lod.faces = std::move(faces);
+        for (auto& sel : lod.selections)
+        {
+            std::vector<bool> kept;
+            for (size_t f = 0; f < sel.faces.size(); f++)
+            {
+                if (!drop[f])
+                {
+                    kept.push_back(sel.faces[f]);
+                }
+            }
+            sel.faces = std::move(kept);
+        }
+
+        // Ghost Recon's: the turret, and the gun in the gun's selection too
+        for (const GR::GeometryObject* object : {turret, gun})
+        {
+            const GR::Vec3 offset = object == gun ? T72::GunPivot : GR::Vec3{};
+            const size_t pointStart = lod.points.size();
+            const size_t faceStart = lod.faces.size();
+            for (const auto& p : object->positions)
+            {
+                const GR::Vec3 v = place(add(offset, p));
+                lod.points.push_back({v.x, v.y, v.z, 0});
+            }
+            for (const auto& mesh : object->meshes)
+            {
+                if (mesh.textureIndex < 0)
+                {
+                    continue; // untextured: Ghost Recon's own shadow and collision shapes
+                }
+                const size_t normalStart = lod.normals.size();
+                for (const auto& n : mesh.normals)
+                {
+                    const GR::Vec3 e = T72::ToFile(n);
+                    lod.normals.push_back({e.x, e.y, e.z});
+                }
+                for (const auto& f : mesh.faces)
+                {
+                    MLOD::WriterFace face;
+                    face.texture = texture;
+                    for (int c : {0, 1, 2})
+                    {
+                        MLOD::WriterVertex v;
+                        v.point = static_cast<int>(pointStart + f.position[c]);
+                        v.normal = static_cast<int>(normalStart + f.corner[c]);
+                        v.u = mesh.uvs[f.corner[c]].x;
+                        v.v = mesh.uvs[f.corner[c]].y;
+                        face.vertices.push_back(v);
+                    }
+                    lod.faces.push_back(std::move(face));
+                }
+            }
+            for (auto& sel : lod.selections)
+            {
+                sel.pointWeights.resize(lod.points.size(), 0.0f);
+                sel.faces.resize(lod.faces.size(), false);
+            }
+            for (const char* name : {"otocvez", "otochlaven"})
+            {
+                if (object == turret && std::string(name) == "otochlaven")
+                {
+                    continue;
+                }
+                MLOD::WriterSelection* sel = find(name);
+                for (size_t p = pointStart; p < lod.points.size(); p++)
+                {
+                    sel->pointWeights[p] = 1;
+                }
+                for (size_t f = faceStart; f < lod.faces.size(); f++)
+                {
+                    sel->faces[f] = true;
+                }
+            }
+        }
+        replaced++;
+    }
+    ConvertTextures(gr, pob, (staging / "v").string());
+    auto bytes = MLOD::WriteMlod(lods);
+    std::ofstream(stock, std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << "T-72: Ghost Recon's turret and gun in " << replaced << " of " << lods.size() << " LODs" << std::endl;
+}
+
 // Builds <mod>\Dta\data3d.pbo; foliage textures go to the gr addon's \f\.
 void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path& stagingRoot, const fs::path& staging,
                   const fs::path& mod)
@@ -2712,6 +2956,8 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     {
         ToneDownNogovaForests(addon, data3d, stagingRoot, staging, blocks, sizeof(blocks) / sizeof(blocks[0]));
     }
+
+    BuildT72(grDir, data3d, staging);
 
     fs::create_directories(mod / "Dta");
     if (PboCommand::Pack(data3d.string(), (mod / "Dta" / "data3d.pbo").string(), false) != 0)

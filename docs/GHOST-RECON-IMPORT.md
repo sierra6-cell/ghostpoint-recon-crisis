@@ -348,6 +348,38 @@ down to it, as a copy in `\gr\nfo\`, and the blocks are pointed at the copies
 (`ToneDownNogovaForests`; four textures, the broadleaf canopies most, 0.40 to
 0.26).
 
+## Vehicles
+
+The T-72 has Ghost Recon's T-72 turret and gun (`iv_tank_t72.pob`, Origmiss)
+on the stock hull, in the mod's `Dta\data3d.pbo` like the vegetation
+(`BuildT72` in the tool). The stock `t72.p3d` is binarized (ODOL), so it is
+first turned back into an editable MLOD by `MLOD::OdolToMlod`
+(`Asset/Formats/P3D/OdolToMlod.*`; `PoseidonTools model mlod <in> <out>` does
+the same for any binarized model):
+
+- points move back from the bounding-centre origin, faces back into file order
+  (named selections index them so) and back to the MLOD winding (the engine
+  reverses MLOD faces as it loads them, and ODOL faces were reversed when
+  binarized: without this the model is drawn inside out);
+- the per-vertex clip hints and per-face special flags the engine made of the
+  MLOD's flags go back to `POINT_*` and `FACE_*` flags (lighting materials,
+  land contact, fog, shadow, z-bias, hidden);
+- each proxy gets its triangle back from its stored frame (the engine reads
+  the frame from the triangle: shortest edge forward, the next one up), in the
+  selections its points were in (a turret's crew turn with the turret);
+- selection weights, properties and the geometry LOD's mass carry over.
+
+The round trip renders the same as the stock model, crew and lighting
+included. Then, in the six outside LODs, the stock turret's and gun's faces
+(`otocvez`, `otochlaven`, but for the crew proxies and the muzzle flash) make
+way for Ghost Recon's turret and gun, in those selections: the turret's
+origin on the stock turret axis point (`osaveze`), scaled 0.95 and set 0.2 m
+down so it sits on the stock deck. The gun axis (`osahlavne`) moves to Ghost
+Recon's trunnions and the muzzle points (`usti hlavne`, `konec hlavne`) to its
+muzzle. The inside (view) LODs and the collision and fire geometries stay
+stock. The texture goes to `\gr\v\`; it is Ghost Recon's desert sand scheme,
+on the green stock hull.
+
 ## Radio voices
 
 `gr mod` copies the squad voices' radio lines (`Mods/Origmiss/Sound/M_Voice_1`,

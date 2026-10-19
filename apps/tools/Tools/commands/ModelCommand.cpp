@@ -5,6 +5,8 @@
 #include <Poseidon/Asset/Probes/AssetPreview.hpp>
 #include <Poseidon/Asset/Formats/Common/FormatDetector.hpp>
 #include <Poseidon/Asset/Formats/P3D/MLODLoader.hpp>
+#include <Poseidon/Asset/Formats/P3D/MLODWriter.hpp>
+#include <Poseidon/Asset/Formats/P3D/OdolToMlod.hpp>
 #include <Poseidon/Asset/Formats/P3D/ODOLLoader.hpp>
 #include <Poseidon/Graphics/Textures/PAADecoder.hpp>
 #include <iostream>
@@ -265,6 +267,48 @@ static void setupModelConvert(CLI::App& model)
         });
 }
 
+static void setupModelMlod(CLI::App& model)
+{
+    auto* cmd = model.add_subcommand("mlod", "Write a binarized (ODOL) model as an editable MLOD");
+    static std::string inputPath, outputPath;
+    cmd->add_option("input", inputPath, "ODOL P3D")->required()->check(CLI::ExistingFile);
+    cmd->add_option("output", outputPath, "MLOD P3D")->required();
+    cmd->callback(
+        []()
+        {
+            try
+            {
+                auto lods = Poseidon::Asset::Formats::MLOD::OdolToMlod(inputPath);
+                for (const auto& lod : lods)
+                {
+                    size_t untextured = 0, flagged = 0, flaggedPoints = 0;
+                    for (const auto& f : lod.faces)
+                    {
+                        untextured += f.texture.empty();
+                        flagged += f.flags != 0;
+                    }
+                    for (const auto& p : lod.points)
+                    {
+                        flaggedPoints += p.flags != 0;
+                    }
+                    std::cout << "  LOD " << lod.resolution << ": " << lod.points.size() << " points ("
+                              << flaggedPoints << " flagged), "
+                              << lod.faces.size() << " faces (" << untextured << " untextured, " << flagged << " flagged), "
+                              << lod.selections.size() << " selections" << std::endl;
+                }
+                auto data = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
+                std::ofstream(outputPath, std::ios::binary)
+                    .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+                std::cout << inputPath << " -> " << outputPath << " (" << lods.size() << " LODs)" << std::endl;
+            }
+            catch (const std::exception& e)
+            {
+                std::cerr << "Error: " << e.what() << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+        });
+}
+
 static void setupModelRender(CLI::App& model)
 {
     auto* cmd = model.add_subcommand("render", "Render P3D model wireframe to image file");
@@ -494,6 +538,7 @@ void ModelCommand::Setup(CLI::App& app)
     setupModelInspect(*model);
     setupModelProbe(*model);
     setupModelConvert(*model);
+    setupModelMlod(*model);
     setupModelRender(*model);
     setupModelShow(*model);
 }
