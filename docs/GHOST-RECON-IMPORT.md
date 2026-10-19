@@ -371,10 +371,17 @@ the same for any binarized model):
 
 The round trip renders the same as the stock model, crew and lighting
 included. Then, in the six outside LODs, the stock turret's and gun's faces
-(`otocvez`, `otochlaven`, but for the crew proxies and the muzzle flash) make
-way for Ghost Recon's turret and gun, in those selections: the turret's
-origin on the stock turret axis point (`osaveze`), scaled 0.95 and set 0.2 m
-down so it sits on the stock deck. The gun axis (`osahlavne`) moves to Ghost
+(`otocvez`, `otochlaven`, but for the crew proxies, the muzzle flash and the
+turret's interior) make way for Ghost Recon's turret and gun, in those
+selections. The interior (the commander's station and periscopes
+`t72_com_*`, the breech and the gunner's sight `t72_gun_*`, the turret
+ceiling and ring `t72_vez_strop`, `t72_vez_okolo`) stays wherever it is inside
+Ghost Recon's turret shell or below the deck (a point counts as inside when
+most of five rays from it cross the shell an odd number of times); the
+stock pieces that stand higher than Ghost Recon's lower roof (the
+commander's cupola, the gunner's sight head) would poke through it and go.
+The turret's origin goes on the stock turret axis point (`osaveze`), scaled
+0.95 and set 0.2 m down so it sits on the stock deck. The gun axis (`osahlavne`) moves to Ghost
 Recon's trunnions and the muzzle points (`usti hlavne`, `konec hlavne`) to its
 muzzle. The inside (view) LODs and the collision and fire geometries stay
 stock. The texture goes to `\gr\v\`; it is Ghost Recon's desert sand scheme,

@@ -2699,7 +2699,60 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
     breech->x = tip.x, breech->y = tip.y, breech->z = tip.z + behind;
 
     const std::string texture = "gr\\v\\" + ShortStem(gr.textures.empty() ? "" : gr.textures[0].name) + ".paa";
-    int replaced = 0;
+    // Ghost Recon's turret shell, placed: a point is inside it when most rays
+    // from it (up and sideways; the shell is open underneath, and its stowage
+    // boxes are not all closed) cross the shell an odd number of times
+    std::vector<std::array<GR::Vec3, 3>> shell;
+    for (const auto& mesh : turret->meshes)
+    {
+        if (mesh.textureIndex < 0)
+        {
+            continue;
+        }
+        for (const auto& f : mesh.faces)
+        {
+            shell.push_back({place(turret->positions[f.position[0]]), place(turret->positions[f.position[1]]),
+                             place(turret->positions[f.position[2]])});
+        }
+    }
+    auto sub = [](const GR::Vec3& a, const GR::Vec3& b) { return GR::Vec3{a.x - b.x, a.y - b.y, a.z - b.z}; };
+    auto cross = [](const GR::Vec3& a, const GR::Vec3& b)
+    { return GR::Vec3{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+    auto dot = [](const GR::Vec3& a, const GR::Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    auto enclosed = [&](float x, float y, float z)
+    {
+        // slightly skewed, so no ray runs along an edge
+        const GR::Vec3 rays[] = {{0.013f, 1, 0.007f}, {1, 0.011f, 0.017f}, {-1, 0.019f, -0.013f},
+                                 {0.009f, 0.023f, 1}, {-0.015f, 0.021f, -1}};
+        const GR::Vec3 o{x, y, z};
+        int odd = 0;
+        for (const auto& dir : rays)
+        {
+            int crossings = 0;
+            for (const auto& t : shell)
+            {
+                // Moller-Trumbore
+                const GR::Vec3 e1 = sub(t[1], t[0]), e2 = sub(t[2], t[0]);
+                const GR::Vec3 p = cross(dir, e2);
+                const float det = dot(e1, p);
+                if (std::abs(det) < 1e-12f)
+                {
+                    continue;
+                }
+                const GR::Vec3 s = sub(o, t[0]);
+                const float u = dot(s, p) / det;
+                const GR::Vec3 q = cross(s, e1);
+                const float v = dot(dir, q) / det;
+                crossings += u >= 0 && v >= 0 && u + v <= 1 && dot(e2, q) / det > 0;
+            }
+            odd += crossings % 2;
+        }
+        return odd >= 3;
+    };
+    // Ghost Recon's origin sits 0.1 m under its own deck
+    const float deck = base.y + 0.1f * T72::Scale;
+
+    int replaced = 0, keptInside = 0;
     for (auto& lod : lods)
     {
         if (lod.resolution >= 900)
@@ -2719,14 +2772,43 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
                                       std::vector<bool>(lod.faces.size(), false)});
             return &lod.selections.back();
         };
-        // the stock turret and gun out, but for the crew (proxies) and the flash
+        // the stock turret and gun out, but for the crew (proxies), the flash
+        // and the turret's interior: the commander's station and periscopes
+        // (t72_com_*), the breech and the gunner's sight (t72_gun_*), the
+        // turret ceiling and ring (t72_vez_strop, t72_vez_okolo)
+        auto inside = [](const std::string& texture)
+        {
+            const std::string t = Lower(texture);
+            for (const char* prefix : {"data\\t72_com_", "data\\t72_gun_", "data\\t72_vez_strop", "data\\t72_vez_okolo"})
+            {
+                if (t.rfind(prefix, 0) == 0)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
         std::vector<bool> drop(lod.faces.size(), false);
         for (const char* name : {"otocvez", "otochlaven"})
         {
             const MLOD::WriterSelection* sel = find(name);
             for (size_t f = 0; f < sel->faces.size(); f++)
             {
-                drop[f] = drop[f] || sel->faces[f];
+                drop[f] = drop[f] || (sel->faces[f] && !inside(lod.faces[f].texture));
+            }
+        }
+        // interior that would show through Ghost Recon's turret (it is shaped
+        // differently) goes too; below the deck it is inside the hull
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            if (drop[f] || !inside(lod.faces[f].texture))
+            {
+                continue;
+            }
+            for (const auto& v : lod.faces[f].vertices)
+            {
+                const auto& p = lod.points[v.point];
+                drop[f] = drop[f] || (p.y > deck && !enclosed(p.x, p.y, p.z));
             }
         }
         for (const auto& sel : lod.selections)
@@ -2738,6 +2820,10 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
                     drop[f] = drop[f] && !sel.faces[f];
                 }
             }
+        }
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            keptInside += !drop[f] && inside(lod.faces[f].texture);
         }
         std::vector<MLOD::WriterFace> faces;
         for (size_t f = 0; f < lod.faces.size(); f++)
@@ -2828,7 +2914,8 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
     auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(stock, std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    std::cout << "T-72: Ghost Recon's turret and gun in " << replaced << " of " << lods.size() << " LODs" << std::endl;
+    std::cout << "T-72: Ghost Recon's turret and gun in " << replaced << " of " << lods.size() << " LODs, " << keptInside
+              << " stock interior faces kept" << std::endl;
 }
 
 // Builds <mod>\Dta\data3d.pbo; foliage textures go to the gr addon's \f\.
