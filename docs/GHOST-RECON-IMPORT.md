@@ -236,10 +236,11 @@ of the surroundings around it (see the roadmap, Phase 5).
 **Stock addon weapons and soldiers.** The XMS soldiers (`SoldierWXMS`,
 `SoldierWSaboteurXMS`) carry `GR_M4ACOG`: Ghost Recon's M4 and M16 carry a
 Trijicon reflex sight on the rail (drawn as such for `GR_M16` and `GR_M4`: the
-lit dot over the front sight post, inside the tube), and Ghost Recon has no
-rifle with an ACOG, so the mod takes the reflex off the M4 and puts a TA01 on
-the rail, skinned with the scope artwork of the rifle's own accessories
-texture (`AcogInsteadOfReflex`), on the stock M4 magazines. Telescopes are
+lit dot, amber, over the front sight post, inside the tube); `GR_M4ACOG` is
+Island Thunder's suppressed SOPMOD M4 with its ACOG TA01, on the stock M4
+magazines. Island Thunder (`ModsMp2`) ships its own versions of base-game
+textures under the same names, so its weapons' textures are converted with an
+`it_` prefix. Telescopes are
 seen through their eyepiece: the field round (the G36's a rounded square, its
 carry-handle housing), in a dark out-of-focus housing that fades into the
 view around it; the SUSAT's housing shows its emergency sight blade and
