@@ -18,6 +18,7 @@
 #include <CLI/Option.hpp>
 #include <CLI/Validators.hpp>
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cfloat>
 #include <chrono>
@@ -676,6 +677,7 @@ const SightSpec SightSpecs[] = {
     {"susat", GR::SightKind::SUSAT, UnmagnifiedSightZoom / 4},            // SUSAT L9A1, 4x
     {"aug", GR::SightKind::AUG, UnmagnifiedSightZoom / 1.5f},             // Steyr AUG, 1.5x
     {"g36", GR::SightKind::G36, UnmagnifiedSightZoom / 3},                // G36's HKV, 3x
+    {"reflex", GR::SightKind::Reflex, 0},                                 // Trijicon reflex, 1x
 };
 
 const SightSpec& Sight(GR::SightKind kind)
@@ -1789,11 +1791,12 @@ struct WeaponPlan
 constexpr const char* PistolBase = "GR_PistolBase";
 
 const WeaponPlan WeaponPlans[] = {
-    {"m16.GUN", "GR_M16", "M16", "M16A2", true, GR::SightKind::M16},
-    {"m4.GUN", "GR_M4", "M4", "M4A1", true, GR::SightKind::ACOG}, // its model carries an ACOG
+    // (Ghost Recon's M16 and M4 carry a Trijicon reflex sight on the rail)
+    {"m16.GUN", "GR_M16", "M16", "M16A4", true, GR::SightKind::Reflex},
+    {"m4.GUN", "GR_M4", "M4", "M4A1", true, GR::SightKind::Reflex},
     {"sa80.GUN", "GR_SA80", "M16", "SA80", true, GR::SightKind::SUSAT},
-    // Ghost Recon's M4 carries an ACOG on its rail (its accessories texture):
-    // the M4 seen through it at 4x, for the XMS soldiers; the stock M4 magazines
+    // the M4 with an ACOG TA01 in place of its reflex (AcogInsteadOfReflex), seen
+    // through at 4x, for the XMS soldiers; the stock M4 magazines
     {"m4.GUN", "GR_M4ACOG", "M4", "M4A1 / ACOG", false, GR::SightKind::ACOG},
     // (grenade launchers: the rifle muzzle's sight; the launcher keeps its own)
     {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false, std::nullopt},
@@ -2137,8 +2140,7 @@ const ScopeSpec WeaponScopes[] = {
     {"GR_SVD", 4, nullptr, nullptr},  // PSO-1, 4x
     // SUSAT, 4x; no bipod and a plain rifle's handling despite the scope
     {"GR_SA80", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
-    {"GR_M4", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},     // ACOG TA01
-    {"GR_M4ACOG", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"}, // the same
+    {"GR_M4ACOG", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"}, // ACOG TA01, 4x, likewise
 };
 
 const ScopeSpec* WeaponScope(const std::string& className)
@@ -2759,6 +2761,155 @@ std::string BuildMusic(const fs::path& grDir, const fs::path& staging)
     return cfg.str();
 }
 
+// Ghost Recon's M4 with an ACOG in place of its Trijicon reflex sight: the
+// reflex (the rifle's accessory parts above its rail) comes off, and a TA01
+// tube (16 cm, its 3.2 cm objective bell forward) goes on the rail in its
+// place, skinned with the scope artwork of the rifle's own accessories texture.
+// Ghost Recon space: grip at the origin, barrel +Y, top +Z, metres.
+void AcogInsteadOfReflex(GR::Model& model)
+{
+    int accessories = -1;
+    for (size_t t = 0; t < model.textures.size(); t++)
+    {
+        if (Lower(model.textures[t].name).find("accesor") != std::string::npos)
+        {
+            accessories = static_cast<int>(t);
+        }
+    }
+    if (accessories < 0 || model.objects.empty())
+    {
+        throw std::runtime_error("M4 model: no accessories texture for the ACOG");
+    }
+    // the rail: the top of the rifle itself where the reflex sat
+    float railTop = -1;
+    for (const auto& obj : model.objects)
+    {
+        for (const auto& mesh : obj.meshes)
+        {
+            if (mesh.textureIndex == accessories)
+            {
+                continue;
+            }
+            for (const auto& f : mesh.faces)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    const GR::Vec3& p = obj.positions[f.position[k]];
+                    if (p.y > 0.14f && p.y < 0.32f)
+                    {
+                        railTop = std::max(railTop, p.z);
+                    }
+                }
+            }
+        }
+    }
+    // the reflex off: accessory faces above the rail
+    for (auto& obj : model.objects)
+    {
+        for (auto& mesh : obj.meshes)
+        {
+            if (mesh.textureIndex != accessories)
+            {
+                continue;
+            }
+            std::vector<GR::Mesh::Face> kept;
+            for (const auto& f : mesh.faces)
+            {
+                float z = 0;
+                for (int k = 0; k < 3; k++)
+                {
+                    z += obj.positions[f.position[k]].z / 3;
+                }
+                if (z <= railTop + 0.005f)
+                {
+                    kept.push_back(f);
+                }
+            }
+            mesh.faces = kept;
+        }
+    }
+
+    GR::GeometryObject& obj = model.objects.front();
+    GR::Mesh mesh;
+    mesh.textureIndex = accessories;
+    auto vertex = [&](const GR::Vec3& p, const GR::Vec3& n, float u, float v)
+    {
+        obj.positions.push_back(p);
+        mesh.normals.push_back(n);
+        mesh.uvs.push_back({u, v});
+        return std::pair<uint16_t, uint16_t>(static_cast<uint16_t>(obj.positions.size() - 1),
+                                             static_cast<uint16_t>(mesh.uvs.size() - 1));
+    };
+    using V = std::pair<uint16_t, uint16_t>;
+    // both windings: the faces show from either side
+    auto quad = [&](V a, V b, V c, V d)
+    {
+        for (auto tri : {std::array<V, 3>{a, b, c}, {a, c, d}, {a, c, b}, {a, d, c}})
+        {
+            GR::Mesh::Face f;
+            for (int k = 0; k < 3; k++)
+            {
+                f.position[k] = tri[k].first;
+                f.corner[k] = tri[k].second;
+            }
+            mesh.faces.push_back(f);
+        }
+    };
+    const float axisZ = railTop + 0.032f;
+    // along the tube (y, radius) from the eyepiece to the objective bell, and where
+    // that is on the texture's scope picture (u)
+    const float ring[][3] = {{0.13f, 0.016f, 95}, {0.16f, 0.015f, 110}, {0.24f, 0.015f, 158}, {0.255f, 0.021f, 168},
+                             {0.29f, 0.021f, 188}};
+    const int sides = 12, rings = 5;
+    std::vector<V> idx;
+    for (int r = 0; r < rings; r++)
+    {
+        for (int s = 0; s <= sides; s++)
+        {
+            float a = 2 * 3.14159265f * s / sides;
+            GR::Vec3 n{std::cos(a), 0, std::sin(a)};
+            idx.push_back(vertex({ring[r][1] * n.x, ring[r][0], axisZ + ring[r][1] * n.z}, n, ring[r][2] / 256,
+                                 (17 + 12.0f * s / sides) / 256));
+        }
+    }
+    for (int r = 0; r + 1 < rings; r++)
+    {
+        for (int s = 0; s < sides; s++)
+        {
+            int a = r * (sides + 1) + s;
+            int b = (r + 1) * (sides + 1) + s;
+            quad(idx[a], idx[b], idx[b + 1], idx[a + 1]);
+        }
+    }
+    // the lenses: the texture's lens picture on the end caps
+    for (int r : {0, rings - 1})
+    {
+        V centre = vertex({0, ring[r][0], axisZ}, {0, r ? 1.0f : -1.0f, 0}, 159.0f / 256, 92.0f / 256);
+        for (int s = 0; s < sides; s++)
+        {
+            float a0 = 2 * 3.14159265f * s / sides, a1 = 2 * 3.14159265f * (s + 1) / sides;
+            const float rr = ring[r][1];
+            V p0 = vertex({rr * std::cos(a0), ring[r][0], axisZ + rr * std::sin(a0)}, {0, r ? 1.0f : -1.0f, 0},
+                          (159 + 10 * std::cos(a0)) / 256, (92 + 10 * std::sin(a0)) / 256);
+            V p1 = vertex({rr * std::cos(a1), ring[r][0], axisZ + rr * std::sin(a1)}, {0, r ? 1.0f : -1.0f, 0},
+                          (159 + 10 * std::cos(a1)) / 256, (92 + 10 * std::sin(a1)) / 256);
+            quad(centre, p0, p1, centre);
+        }
+    }
+    // the mount: a dark block between the rail and the tube
+    const float x = 0.011f, y0 = 0.17f, y1 = 0.23f, z0 = railTop - 0.002f, z1 = axisZ - 0.012f;
+    const GR::Vec3 box[8] = {{-x, y0, z0}, {x, y0, z0}, {x, y1, z0}, {-x, y1, z0},
+                             {-x, y0, z1}, {x, y0, z1}, {x, y1, z1}, {-x, y1, z1}};
+    const int sidesOfBox[6][4] = {{0, 1, 2, 3}, {4, 5, 6, 7}, {0, 1, 5, 4}, {1, 2, 6, 5}, {2, 3, 7, 6}, {3, 0, 4, 7}};
+    for (const auto& s : sidesOfBox)
+    {
+        GR::Vec3 n{0, 0, 1};
+        quad(vertex(box[s[0]], n, 126.0f / 256, 100.0f / 256), vertex(box[s[1]], n, 134.0f / 256, 100.0f / 256),
+             vertex(box[s[2]], n, 134.0f / 256, 106.0f / 256), vertex(box[s[3]], n, 126.0f / 256, 106.0f / 256));
+    }
+    obj.meshes.push_back(mesh);
+}
+
 std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const std::vector<std::string>& gameConfig)
 {
     fs::create_directories(staging / "w");
@@ -2823,7 +2974,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
                 ? GR::WeaponLayout::Launcher
                 : GR::WeaponLayout::Rifle;
         std::string file = Lower(std::string(plan.className).substr(3));
-        auto lods = GR::ToWeaponLods(model, options);
+        GR::Model visual = model; // what is drawn: the model, with any optic the mod changes
+        if (std::string(plan.className) == "GR_M4ACOG")
+        {
+            AcogInsteadOfReflex(visual);
+        }
+        auto lods = GR::ToWeaponLods(visual, options);
         auto data = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
         std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)
             .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));

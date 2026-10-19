@@ -226,17 +226,24 @@ to tinted ones).
 
 Scopes have their real magnification (not Ghost Recon's zoom levels): M24 10x
 (Leupold Mark 4 M3A), SVD 4x (PSO-1), SA80 4x (the SUSAT, drawn: a tapered
-pointer with a lit tip; a plain rifle's handling and no bipod), the M4 4x
-(Ghost Recon's M4 carries an ACOG on its rail; the TA01's lit chevron and
-bullet-drop post are drawn), measured against the iron-sight view, which is
+pointer with a lit tip; a plain rifle's handling and no bipod), the ACOG M4
+4x (the TA01's lit chevron and bullet-drop post drawn), measured against the iron-sight view, which is
 about life size on a monitor (`WeaponScopes`, `UnmagnifiedZoom`). Every
 magnified optic (zoom under 0.29, `WeaponHandling::ScopeZoomMax`) is
 picture-in-picture: the scope is drawn round, with a blurred, unmagnified view
 of the surroundings around it (see the roadmap, Phase 5).
 
 **Stock addon weapons and soldiers.** The XMS soldiers (`SoldierWXMS`,
-`SoldierWSaboteurXMS`) carry `GR_M4ACOG`, Ghost Recon's M4 with its ACOG, on
-the stock M4 magazines. The Steyr soldier is Nigel Tunney, Ghost Recon's
+`SoldierWSaboteurXMS`) carry `GR_M4ACOG`: Ghost Recon's M4 and M16 carry a
+Trijicon reflex sight on the rail (drawn as such for `GR_M16` and `GR_M4`: the
+lit dot over the front sight post, inside the tube), and Ghost Recon has no
+rifle with an ACOG, so the mod takes the reflex off the M4 and puts a TA01 on
+the rail, skinned with the scope artwork of the rifle's own accessories
+texture (`AcogInsteadOfReflex`), on the stock M4 magazines. Telescopes are
+seen through their eyepiece: the field round (the G36's a rounded square, its
+carry-handle housing), in a dark out-of-focus housing that fades into the
+view around it; the SUSAT's housing shows its emergency sight blade and
+adjusters. The Steyr soldier is Nigel Tunney, Ghost Recon's
 British specialist, with the L85/SUSAT; the G36 soldier Klaus Henkel, the
 German one, with the G36. The Steyr and the G36 stay in the game, their scopes
 drawn (the AUG's 1.5x ring, the G36's 3x ring and range bars) and

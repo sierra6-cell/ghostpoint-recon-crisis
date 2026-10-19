@@ -95,4 +95,6 @@ torso and legs keep together.
 The first-person camera follows the aim through the twist (`_camTwist`): it
 turns just enough to keep the aim within the weapon's floating zone of the
 screen's middle, held still in the world while the legs step round under it,
-and comes back to straight ahead once the soldier moves.
+and stays there when the soldier moves off: the body turns to face it, so he
+walks where he is looking (the legs come round to the view, not the view to
+the legs).

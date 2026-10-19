@@ -190,6 +190,16 @@ public:
         _layers.push_back({std::move(shape), color, blur});
     }
 
+    // Everything drawn so far kept inside `clip` (a telescope's reticle inside its field).
+    void ClipAll(const Sdf& clip)
+    {
+        for (Layer& l : _layers)
+        {
+            Sdf shape = l.shape;
+            l.shape = [shape, clip](float x, float y) { return std::max(shape(x, y), clip(x, y)); };
+        }
+    }
+
     std::vector<uint8_t> Render(const SightPictureOptions& options) const
     {
         const int w = options.width, h = options.height;
@@ -257,12 +267,39 @@ Sdf LauncherTube()
     return Rect(-200, -420, 200, -150, 60);
 }
 
-// A telescope's view: black outside the round field.
-void ScopeField(Picture& p, const IronSightOptions& options, float fill = 0.94f)
+// A telescope's eyepiece, as the eye sees it a few centimetres behind it: the
+// clear field, round (or the rounded square of a sight in a carry handle), in
+// a dark, out-of-focus housing that fades out into the view around it (the
+// engine's picture-in-picture surroundings show past it).
+enum class Eyepiece
+{
+    Round,
+    Square,
+};
+
+void ScopeField(Picture& p, const IronSightOptions& options, Eyepiece shape = Eyepiece::Round, float size = 1)
 {
     const float half = std::atan(options.tanHalfFov * 0.75f) * 1000;
-    const float r = half * fill;
-    p.Add([r](float x, float y) { return r - Len(x, y); }, Black, half * 0.025f);
+    Sdf field;
+    if (shape == Eyepiece::Round)
+    {
+        field = Circle(0, 0, half * 0.84f * size);
+    }
+    else
+    {
+        field = Box(0, 0, half * 0.74f * size, half * 0.68f * size, half * 0.22f * size);
+    }
+    p.ClipAll(field); // the reticle ends at the field's edge
+    // the housing: dark, its inner edge soft, its outer edge softer still
+    const float wall = half * 0.2f;
+    Sdf housing = [field, wall](float x, float y)
+    {
+        const float d = field(x, y);
+        return std::max(-d, d - wall);
+    };
+    p.Add(housing, Color{Level(1), Level(1), Level(1), 1}, half * 0.035f);
+    Sdf rim = [field, wall](float x, float y) { return std::fabs(field(x, y) - wall * 1.25f) - wall * 0.35f; };
+    p.Add(rim, Color{Level(1), Level(1), Level(1), Level(9)}, half * 0.09f);
 }
 
 void M16(Picture& p)
@@ -278,6 +315,26 @@ void M16(Picture& p)
     // with its protective ears, over the handle.
     Peep(p, 34, 16,
          Union({Rect(-80, -120, 80, 85, 30), MirrorX(Rect(80, -110, 120, 30, 18)), Rect(-120, -400, 120, -95, 20)}));
+}
+
+// Trijicon reflex (Ghost Recon's M4 and M16 carry one): through the tube,
+// 15 cm from the eye and out of focus, the front sight post just under the
+// lit dot (lower co-witness), the dot the point of aim; the lens faintly tinted.
+void Reflex(Picture& p)
+{
+    const float f = 0.58f;
+    const float postTop = -3; // the post just under the dot
+    p.Add(Union({Rect(-At(0.9f, f), postTop - 40, At(0.9f, f), postTop),
+                 MirrorX(Polygon({{11.5f, postTop + 2}, {14, postTop + 2}, {24, postTop - 26}, {11.5f, postTop - 26}})),
+                 Polygon({{-24, postTop - 26}, {24, postTop - 26}, {34, postTop - 70}, {-34, postTop - 70}})}),
+          FrontMetal);
+    const float field = 140; // the tube's clear field, as it fills the view at the cheek
+    p.Add(Circle(0, 0, field), Color{Level(7), Level(10), Level(8), Level(1)}); // lens tint
+    p.Add(Circle(0, 0, 1.6f), Color{Level(15), Level(2), Level(1), 1}, 0.5f);   // the dot (4 MOA)
+    // the tube, its hood and mount, and the receiver under it, all out of focus
+    p.Add(Minus(Union({Circle(0, 0, field + 60), Rect(-70, -400, 70, -field, 20), Toward(60, -field - 20)}),
+                Circle(0, 0, field)),
+          RearMetal, 16);
 }
 
 // AK pattern: front post between round, open-topped ears; U-notch in the
@@ -602,7 +659,15 @@ void Susat(Picture& p, const IronSightOptions& o)
     // field, its tip (lit) the point of aim.
     p.Add(Polygon({{0, 0}, {2.2f, -9}, {4.5f, -200}, {-4.5f, -200}, {-2.2f, -9}}), Ink);
     p.Add(Polygon({{0, 0}, {1.3f, -4}, {-1.3f, -4}}), Tritium);
-    ScopeField(p, o);
+    ScopeField(p, o, Eyepiece::Round, 0.78f);
+    // the housing behind the eyepiece: square-cornered, with the emergency iron
+    // sight's blade on top and the adjusters at the sides, all out of focus
+    const float half = std::atan(o.tanHalfFov * 0.75f) * 1000;
+    const Color housing{Level(1), Level(1), Level(1), 1};
+    p.Add(Minus(Union({Rect(-half * 0.2f, half * 0.78f, half * 0.2f, half * 1.05f, half * 0.06f),
+                       MirrorX(Rect(half * 0.8f, -half * 0.45f, half * 1.05f, -half * 0.05f, half * 0.08f))}),
+                Circle(0, half * 0.93f, half * 0.045f)),
+          housing, half * 0.04f);
 }
 
 void Aug(Picture& p, const IronSightOptions& o)
@@ -630,7 +695,7 @@ void G36(Picture& p, const IronSightOptions& o)
         r.push_back(Text(std::to_string(b.hundreds), hw + 1, -b.drop - 1, 2.2f, 0.25f));
     }
     p.Add(Union(r), Ink);
-    ScopeField(p, o);
+    ScopeField(p, o, Eyepiece::Square);
 }
 } // namespace
 
@@ -657,6 +722,7 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::SUSAT: Susat(p, options); break;
         case SightKind::AUG: Aug(p, options); break;
         case SightKind::G36: G36(p, options); break;
+        case SightKind::Reflex: Reflex(p); break;
     }
     return p.Render(options);
 }

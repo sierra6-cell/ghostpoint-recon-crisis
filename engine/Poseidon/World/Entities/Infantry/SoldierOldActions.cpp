@@ -162,13 +162,15 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 const float sense = (Matrix3(MRotationY, 1.0f) * VForward).X() > 0 ? 1.0f : -1.0f;
                 _camTwist = atan2f(sense * rel.X(), rel.Z());
             }
-            if (!stationary)
-            {
-                const float back = 2.0f * deltaT;
-                _camTwist -= floatMax(-back, floatMin(back, _camTwist));
-            }
             saturate(_camTwist, _gunYRotWanted - zoneMax, _gunYRotWanted - zoneMin);
             saturate(_camTwist, -torsoLimit, +torsoLimit);
+            // Moving off with the torso twisted: the body turns to where the camera
+            // looks (the legs come round to the view, not the view to the legs),
+            // so the soldier walks where he is looking.
+            if (!stationary && fabs(_camTwist) > 0.01f)
+            {
+                _turnToDo = -_camTwist;
+            }
             _camTwistWorld = DirectionModelToWorld(Matrix3(MRotationY, _camTwist) * VForward);
         }
         else

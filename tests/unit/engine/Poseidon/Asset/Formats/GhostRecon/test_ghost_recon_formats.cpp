@@ -635,11 +635,13 @@ TEST_CASE("Drawn sight pictures put the front sight at the point of aim", "[ghos
     CHECK(alphaAt(ak, c, c - 3) == 0);       // above the leaf
     CHECK(alphaAt(ak, c, c + 2) > 0);        // the post in the notch
 
-    // A magnified scope: black outside its round field, clear inside
+    // A magnified scope: its round field clear, in a dark eyepiece housing that
+    // fades out into the view around it
     options.aspect = 4.0f / 3;
     options.tanHalfFov = 0.035f;
     std::vector<uint8_t> fagot = DrawSightPicture(SightKind::Fagot, options);
-    CHECK(alphaAt(fagot, 2, 2) == 255);
+    CHECK(alphaAt(fagot, c, c + 118) == 255); // the housing below the field
+    CHECK(alphaAt(fagot, 2, 2) < 64);         // past it, the view around
     CHECK(alphaAt(fagot, c + 40, c + 40) == 0);
     CHECK(alphaAt(fagot, c, c + 40) > 0); // the vertical line of the guidance cross
 }

@@ -35,6 +35,7 @@ enum class SightKind
     SUSAT,  // SUSAT L9A1 4x: tapered pointer with a lit tip
     AUG,    // Steyr AUG 1.5x: ring
     G36,    // G36 3x: ring and range bars
+    Reflex, // Trijicon reflex (Ghost Recon's M4, M16): lit dot over the front sight post
 };
 
 // Where an unguided round is at a range: how far below the line of sight
