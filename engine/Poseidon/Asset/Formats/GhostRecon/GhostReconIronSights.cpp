@@ -322,7 +322,7 @@ void M16(Picture& p)
 // Trijicon reflex (Ghost Recon's M4 and M16 carry one): through the tube,
 // 15 cm from the eye and out of focus, the front sight post just under the
 // lit dot (lower co-witness), the dot the point of aim; the lens faintly tinted.
-void Reflex(Picture& p)
+void Reflex(Picture& p, Color dot)
 {
     const float f = 0.58f;
     const float postTop = -3; // the post just under the dot
@@ -332,7 +332,7 @@ void Reflex(Picture& p)
           FrontMetal);
     const float field = 140; // the tube's clear field, as it fills the view at the cheek
     p.Add(Circle(0, 0, field), Color{Level(7), Level(10), Level(8), Level(1)}); // lens tint
-    p.Add(Circle(0, 0, 1.6f), Tritium, 0.5f); // the dot (4 MOA), amber: the earlier tritium-lit model
+    p.Add(Circle(0, 0, 1.6f), dot, 0.5f); // the dot (4 MOA)
     // the tube, its hood and mount, and the receiver under it, all out of focus
     p.Add(Minus(Union({Circle(0, 0, field + 60), Rect(-70, -400, 70, -field, 20), Toward(60, -field - 20)}),
                 Circle(0, 0, field)),
@@ -721,7 +721,9 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::SUSAT: Susat(p, options); break;
         case SightKind::AUG: Aug(p, options); break;
         case SightKind::G36: G36(p, options); break;
-        case SightKind::Reflex: Reflex(p); break;
+        // the Trijicon's dot amber (the earlier, tritium-lit model), the Aimpoint's red
+        case SightKind::Reflex: Reflex(p, Tritium); break;
+        case SightKind::Aimpoint: Reflex(p, Color{Level(15), Level(1), Level(1), 1}); break;
     }
     return p.Render(options);
 }

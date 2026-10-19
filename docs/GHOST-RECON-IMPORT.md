@@ -234,13 +234,15 @@ picture-in-picture: the scope is drawn round, with a blurred, unmagnified view
 of the surroundings around it (see the roadmap, Phase 5).
 
 **Stock addon weapons and soldiers.** The XMS soldiers (`SoldierWXMS`,
-`SoldierWSaboteurXMS`) carry `GR_M4ACOG`: Ghost Recon's M4 and M16 carry a
+`SoldierWSaboteurXMS`) carry `GR_M4CCO`: Ghost Recon's M4 and M16 carry a
 Trijicon reflex sight on the rail (drawn as such for `GR_M16` and `GR_M4`: the
-lit dot, amber, over the front sight post, inside the tube); `GR_M4ACOG` is
-Island Thunder's SOPMOD M4 with its ACOG TA01, the suppressor taken off
-(`StripSuppressor`; the M4's own data and sounds), on the stock M4 magazines. Island Thunder (`ModsMp2`) ships its own versions of base-game
-textures under the same names, so its weapons' textures are converted with an
-`it_` prefix. Telescopes are
+lit dot, amber, over the front sight post, inside the tube); `GR_M4CCO` is
+Island Thunder's SOPMOD M4 with its Aimpoint red dot (1x, the dot red), the
+suppressor taken off (`StripSuppressor`; the M4's own data and sounds), on
+the stock M4 magazines. Island Thunder (`Mods\Mp2`) ships its own versions of
+base-game textures under the same names, so its weapons' textures are
+converted with an `it_` prefix. `gr obj <model.qob> <out.obj>` exports a model
+(with its .mtl and PNG textures) for any 3D viewer. Telescopes are
 seen through their eyepiece: the field round (the G36's a rounded square, its
 carry-handle housing), in a dark out-of-focus housing that fades into the
 view around it; the SUSAT's housing shows its emergency sight blade and
@@ -254,8 +256,8 @@ engine applies after every addon, protected classes included
 (`ParseConfigFinal`, `ParamClass::UpdateIgnoringAccess`).
 
 **Editing the sight pictures.** `gr mod` writes every drawn sight picture to
-`<mod>sightsdefault<name>.png` (for example `sight_m16.png`,
-`m4acog_sight.png`). A picture saved as `<mod>sights<name>.png` (square,
+`<mod>\sights\default\<name>.png` (for example `sight_m16.png`,
+`m4cco_sight.png`). A picture saved as `<mod>\sights\<name>.png` (square,
 1024 x 1024 or another power of two, transparent where the view is clear) is
 used in its place on the next `gr mod`. Iron sights are stretched over the
 whole (16:9) screen, so draw them squeezed sideways; magnified scopes are

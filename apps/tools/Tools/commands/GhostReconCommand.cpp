@@ -18,6 +18,7 @@
 #include <CLI/Option.hpp>
 #include <CLI/Validators.hpp>
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cfloat>
 #include <chrono>
@@ -677,6 +678,7 @@ const SightSpec SightSpecs[] = {
     {"aug", GR::SightKind::AUG, UnmagnifiedSightZoom / 1.5f},             // Steyr AUG, 1.5x
     {"g36", GR::SightKind::G36, UnmagnifiedSightZoom / 3},                // G36's HKV, 3x
     {"reflex", GR::SightKind::Reflex, 0},                                 // Trijicon reflex, 1x
+    {"aimpoint", GR::SightKind::Aimpoint, 0},                             // Aimpoint (M68 CCO), 1x
 };
 
 const SightSpec& Sight(GR::SightKind kind)
@@ -803,6 +805,90 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)
         .write(reinterpret_cast<const char*>(overlay.data()), static_cast<std::streamsize>(overlay.size()));
     return "\\gr\\w\\" + file;
+}
+
+// Wavefront OBJ of a QOB (with its .mtl and PNG textures next to it), for
+// looking at a model in any 3D viewer (Windows' 3D Viewer included). Y up,
+// metres; Ghost Recon's weapons face +Y, so the barrel points away (-Z).
+void SetupObj(CLI::App& gr)
+{
+    auto* cmd = gr.add_subcommand("obj", "Export a QOB model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
+    static std::string input, output;
+    cmd->add_option("input", input, "QOB model")->required()->check(CLI::ExistingFile);
+    cmd->add_option("output", output, "Output .obj")->required();
+    cmd->callback(
+        []()
+        {
+            try
+            {
+                GR::Model model = GR::ReadQob(ReadFile(input));
+                const fs::path out(output);
+                const fs::path dir = out.parent_path().empty() ? fs::path(".") : out.parent_path();
+                fs::create_directories(dir);
+                const std::string stem = out.stem().string();
+                auto images = LoadTextures(model, input);
+                std::ofstream mtl(dir / (stem + ".mtl"));
+                for (size_t t = 0; t < model.textures.size(); t++)
+                {
+                    const std::string png = stem + "_" + Lower(fs::path(model.textures[t].name).stem().string()) + ".png";
+                    mtl << "newmtl tex" << t << "\nKd 1 1 1\nKa 0 0 0\nKs 0 0 0\nillum 1\n";
+                    if (t < images.size() && !images[t].rgba.empty())
+                    {
+                        Poseidon::Image::FromRGBA(images[t].width, images[t].height, images[t].rgba)
+                            .Save((dir / png).string());
+                        mtl << "map_Kd " << png << "\n";
+                    }
+                    mtl << "\n";
+                }
+                std::ofstream obj(out);
+                obj << "# " << fs::path(input).filename().string() << " (Ghost Recon), exported by PoseidonTools gr obj\n"
+                    << "mtllib " << stem << ".mtl\n";
+                size_t positionBase = 1, uvBase = 1, normalBase = 1;
+                for (const auto& o : model.objects)
+                {
+                    obj << "o " << (o.name.empty() ? "part" : o.name) << "\n";
+                    for (const auto& p : o.positions)
+                    {
+                        obj << "v " << p.x << " " << p.z << " " << -p.y << "\n";
+                    }
+                    for (const auto& mesh : o.meshes)
+                    {
+                        for (const auto& uv : mesh.uvs)
+                        {
+                            obj << "vt " << uv.x << " " << 1 - uv.y << "\n";
+                        }
+                        for (const auto& n : mesh.normals)
+                        {
+                            obj << "vn " << n.x << " " << n.z << " " << -n.y << "\n";
+                        }
+                        obj << "usemtl tex" << std::max(0, mesh.textureIndex) << "\n";
+                        for (const auto& f : mesh.faces)
+                        {
+                            // both windings: shown from either side in any viewer
+                            for (const auto& order : {std::array<int, 3>{0, 1, 2}, std::array<int, 3>{0, 2, 1}})
+                            {
+                                obj << "f";
+                                for (int k : order)
+                                {
+                                    obj << " " << positionBase + f.position[k] << "/" << uvBase + f.corner[k] << "/"
+                                        << normalBase + f.corner[k];
+                                }
+                                obj << "\n";
+                            }
+                        }
+                        uvBase += mesh.uvs.size();
+                        normalBase += mesh.normals.size();
+                    }
+                    positionBase += o.positions.size();
+                }
+                std::cout << input << " -> " << output << std::endl;
+            }
+            catch (const std::exception& e)
+            {
+                std::cerr << "Error: " << e.what() << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+        });
 }
 
 void SetupSightDraw(CLI::App& gr)
@@ -1794,9 +1880,10 @@ const WeaponPlan WeaponPlans[] = {
     {"m16.GUN", "GR_M16", "M16", "M16A4", true, GR::SightKind::Reflex},
     {"m4.GUN", "GR_M4", "M4", "M4A1", true, GR::SightKind::Reflex},
     {"sa80.GUN", "GR_SA80", "M16", "SA80", true, GR::SightKind::SUSAT},
-    // the M4 with an ACOG TA01 (4x): Island Thunder's SOPMOD model, its suppressor
-    // off (the M4's data and sounds), for the XMS soldiers; the stock M4 magazines
-    {"m4.GUN", "GR_M4ACOG", "M4", "M4A1 / ACOG", false, GR::SightKind::ACOG},
+    // the M4 with an Aimpoint red dot (M68 CCO): Island Thunder's SOPMOD model, its
+    // suppressor off (the M4's data and sounds), for the XMS soldiers; the stock M4
+    // magazines
+    {"m4.GUN", "GR_M4CCO", "M4", "M4A1 / Aimpoint", false, GR::SightKind::Aimpoint},
     // (grenade launchers: the rifle muzzle's sight; the launcher keeps its own)
     {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false, std::nullopt},
     {"ak47.gun", "GR_AK47", "AK47", "AK-47", true, GR::SightKind::AK},
@@ -2139,7 +2226,6 @@ const ScopeSpec WeaponScopes[] = {
     {"GR_SVD", 4, nullptr, nullptr},  // PSO-1, 4x
     // SUSAT, 4x; no bipod and a plain rifle's handling despite the scope
     {"GR_SA80", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
-    {"GR_M4ACOG", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"}, // ACOG TA01, 4x, likewise
 };
 
 const ScopeSpec* WeaponScope(const std::string& className)
@@ -2165,7 +2251,7 @@ float WeaponGroupMoa(const std::string& className)
     static const std::map<std::string, float> moa = {
         {"GR_M16", 3.0f},    // M16A2, M855
         {"GR_M4", 3.5f},     // M4A1, shorter barrel
-        {"GR_M4ACOG", 3.5f}, // the same, scoped
+        {"GR_M4CCO", 3.5f},  // the same, with a red dot
         {"GR_SA80", 3.0f},   // L85A1
         {"GR_AK47", 4.5f},   // AKM-pattern, 7.62x39
         {"GR_AK74", 3.5f},   // AK-74, 5.45x39
@@ -2830,9 +2916,9 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         GR::TextNode gun = GR::ReadTextFile(std::string(bytes.begin(), bytes.end()));
         const GR::TextNode& root = gun.tag.empty() && !gun.children.empty() ? gun.children.front() : gun;
         std::string modelName = root.ChildText("ModelFileName");
-        // the ACOG M4: the M4's data and sounds, on Island Thunder's SOPMOD
-        // model (its ACOG) without the suppressor (StripSuppressor)
-        const bool sopmod = std::string(plan.className) == "GR_M4ACOG";
+        // the Aimpoint M4: the M4's data and sounds, on Island Thunder's SOPMOD
+        // model (its Aimpoint) without the suppressor (StripSuppressor)
+        const bool sopmod = std::string(plan.className) == "GR_M4CCO";
         if (sopmod)
         {
             modelName = "iw_rifle_m4_silenced.qob";
@@ -3853,10 +3939,10 @@ void SetupMod(CLI::App& gr)
                                  "\tclass SoldierWSaboteur: SoldierWB\n\t{\n\t};\n"
                                  "\tclass SoldierWSaboteurPipe: SoldierWSaboteur\n\t{\n\t};\n"
                                  "\tclass SoldierWSaboteurDay: SoldierWSaboteurPipe\n\t{\n\t};\n";
-                        // XMS -> the M4 with an ACOG (the soldiers keep their M4 magazines)
-                        final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4ACOG\",\"NVGoggles\",\"Throw\","
+                        // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
+                        final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
                                  "\"Put\"};\n\t};\n"
-                              << "\tclass SoldierWSaboteurXMS: SoldierWSaboteurDay\n\t{\n\t\tweapons[]={\"GR_M4ACOG\","
+                              << "\tclass SoldierWSaboteurXMS: SoldierWSaboteurDay\n\t{\n\t\tweapons[]={\"GR_M4CCO\","
                                  "\"Binocular\",\"Throw\",\"Put\"};\n\t};\n";
                         // Steyr soldier -> Nigel Tunney, the British specialist, with the L85
                         final << "\tclass SoldierWSteyr: SoldierWB\n\t{\n\t\tmodel=\"\\gr\\uk_tunney\";\n"
@@ -4103,6 +4189,7 @@ void GhostReconCommand::Setup(CLI::App& app)
     SetupPose(*gr);
     SetupSight(*gr);
     SetupSightDraw(*gr);
+    SetupObj(*gr);
     SetupCamo(*gr);
 }
 
