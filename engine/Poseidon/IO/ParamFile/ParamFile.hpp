@@ -252,6 +252,9 @@ class ParamClass : public ParamEntry
     void ReserveEntries(int count) override;
 
     void Update(const ParamClass& source);
+    // Update that may also change protected (access-locked) classes: a mod's
+    // final overrides, applied after the addons (binnfig-final).
+    void UpdateIgnoringAccess(const ParamClass& source);
 
     ParamEntry* FindEntry(const RStringB& name, IParamVisibleTest& visible = DefaultAccess) const override;
     ParamEntry* FindEntryNoInheritance(const RStringB& name, IParamVisibleTest& visible = DefaultAccess) const override;

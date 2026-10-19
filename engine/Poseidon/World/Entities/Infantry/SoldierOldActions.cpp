@@ -149,9 +149,32 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 _turnToDo = maxTurn - _gunYRotWanted;
                 _gunYRotWanted = maxTurn;
             }
+            // The camera follows the aim through the twist: the aim stays within
+            // the weapon's own floating zone of the middle of the screen. On the
+            // move (no twist) it comes back to straight ahead.
+            float zoneMin, zoneMax;
+            GetFloatZone(zoneMin, zoneMax);
+            // (held still in the world while the legs turn the body under it)
+            if (_camTwistWorld.SquareSize() > 0)
+            {
+                Vector3 rel = DirectionWorldToModel(_camTwistWorld);
+                // the angle of `rel` about Y, in MRotationY's sense
+                const float sense = (Matrix3(MRotationY, 1.0f) * VForward).X() > 0 ? 1.0f : -1.0f;
+                _camTwist = atan2f(sense * rel.X(), rel.Z());
+            }
+            if (!stationary)
+            {
+                const float back = 2.0f * deltaT;
+                _camTwist -= floatMax(-back, floatMin(back, _camTwist));
+            }
+            saturate(_camTwist, _gunYRotWanted - zoneMax, _gunYRotWanted - zoneMin);
+            saturate(_camTwist, -torsoLimit, +torsoLimit);
+            _camTwistWorld = DirectionModelToWorld(Matrix3(MRotationY, _camTwist) * VForward);
         }
         else
         {
+            _camTwist = 0;
+            _camTwistWorld = VZero;
             turnWanted = (input.GetAction(UAMoveRight) - input.GetAction(UAMoveLeft)) * 1.5f;
 
             if (input.IsLookAroundEnabled())

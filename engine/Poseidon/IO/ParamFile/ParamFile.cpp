@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <cmath>
+#include <vector>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
@@ -1869,6 +1870,35 @@ void ParamClass::Parse(QIStream& in, ParamFile* file)
     _entries.Compact();
     // check access protection mode
     CheckInheritedAccess();
+}
+
+namespace
+{
+// Every class under `cls`, with its access mode, unlocked (for UpdateIgnoringAccess).
+void Unlock(ParamClass* cls, std::vector<std::pair<ParamClass*, ParamAccessMode>>& saved)
+{
+    saved.emplace_back(cls, cls->GetAccessMode());
+    cls->SetAccessMode(PADefault);
+    for (int i = 0; i < cls->GetEntryCount(); i++)
+    {
+        ParamEntry& entry = const_cast<ParamEntry&>(cls->GetEntry(i));
+        if (entry.IsClass())
+        {
+            Unlock(static_cast<ParamClass*>(&entry), saved);
+        }
+    }
+}
+} // namespace
+
+void ParamClass::UpdateIgnoringAccess(const ParamClass& source)
+{
+    std::vector<std::pair<ParamClass*, ParamAccessMode>> saved;
+    Unlock(this, saved);
+    Update(source);
+    for (auto& [cls, access] : saved)
+    {
+        cls->SetAccessMode(access);
+    }
 }
 
 void ParamClass::Update(const ParamClass& source)

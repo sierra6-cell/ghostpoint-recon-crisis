@@ -24,6 +24,8 @@ namespace Poseidon
 bool ParseStringtable(RStringB dir, void* context);
 bool ParseConfig(RStringB dir, void* context);
 bool ParseRemaster(RStringB dir, void* context);
+/// A mod's bin/config-final: overrides applied after the addons, protected classes included.
+bool ParseConfigFinal(RStringB dir, void* context);
 bool ParseResource(RStringB dir, void* context);
 
 /// True when a mod's bin/resource replaced the base menu resource (it won the

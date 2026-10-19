@@ -91,3 +91,8 @@ legs step round: the body turns to face the aim and the twist comes off
 (`_torsoRealign`, `KeyboardPilot` / `SimulateAnimations`). The aim, a world
 direction, stays where it was. On the move the floating zone applies, so
 torso and legs keep together.
+
+The first-person camera follows the aim through the twist (`_camTwist`): it
+turns just enough to keep the aim within the weapon's floating zone of the
+screen's middle, held still in the world while the legs step round under it,
+and comes back to straight ahead once the soldier moves.

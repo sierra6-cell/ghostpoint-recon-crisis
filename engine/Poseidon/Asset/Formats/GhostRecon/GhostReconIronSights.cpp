@@ -568,6 +568,70 @@ void Pgo(Picture& p, const IronSightOptions& o)
     p.Add(Union(r), Ink);
     ScopeField(p, o);
 }
+
+// Tritium-lit reticle parts (amber-red, as the ACOG's and the SUSAT's).
+constexpr Color Tritium{Level(15), Level(6), Level(1), 1};
+
+void Acog(Picture& p, const IronSightOptions& o)
+{
+    // ACOG TA01 4x32: a lit chevron whose tip is the point of aim, a fine post
+    // below it with bullet-drop lines for 400 to 800 m (5.56 mm, numbered in
+    // hundreds), each as wide as a man (19 inches) at that range.
+    const float t = 0.25f;
+    std::vector<Sdf> r = {Line(0, 0, -2.4f, -2.4f, 0.6f), Line(0, 0, 2.4f, -2.4f, 0.6f)};
+    p.Add(Union(r), Tritium);
+    std::vector<Sdf> k = {Line(0, -3, 0, -45, t), Line(-60, 0, -12, 0, t), Line(12, 0, 60, 0, t)};
+    const struct
+    {
+        int hundreds;
+        float drop;
+    } bdc[] = {{4, 2.6f}, {5, 4.6f}, {6, 7.2f}, {7, 10.2f}, {8, 13.5f}}; // M855, mrad below the aim
+    for (const auto& b : bdc)
+    {
+        const float hw = 480.0f / (b.hundreds * 100) / 2; // 19 in (0.48 m) wide at the range
+        k.push_back(Line(-hw, -b.drop, hw, -b.drop, t));
+        k.push_back(Text(std::to_string(b.hundreds), hw + 1, -b.drop - 1, 2, 0.25f));
+    }
+    p.Add(Union(k), Ink);
+    ScopeField(p, o);
+}
+
+void Susat(Picture& p, const IronSightOptions& o)
+{
+    // SUSAT L9A1 4x: a tapered black pointer rising from the bottom of the
+    // field, its tip (lit) the point of aim.
+    p.Add(Polygon({{0, 0}, {2.2f, -9}, {4.5f, -200}, {-4.5f, -200}, {-2.2f, -9}}), Ink);
+    p.Add(Polygon({{0, 0}, {1.3f, -4}, {-1.3f, -4}}), Tritium);
+    ScopeField(p, o);
+}
+
+void Aug(Picture& p, const IronSightOptions& o)
+{
+    // Steyr AUG 1.5x: a black ring; a man (1.8 m) at 300 m fills it.
+    p.Add(Ring(0, 0, 3.3f, 1.4f), Ink);
+    ScopeField(p, o);
+}
+
+void G36(Picture& p, const IronSightOptions& o)
+{
+    // G36 3x: a ring with a centre point for up to 200 m, and range bars for
+    // 400, 600 and 800 m (numbered in hundreds) on the post below it.
+    const float t = 0.3f;
+    std::vector<Sdf> r = {Ring(0, 0, 6, 0.5f), Circle(0, 0, 0.6f), Line(0, -6, 0, -40, t)};
+    const struct
+    {
+        int hundreds;
+        float drop;
+    } bars[] = {{4, 7.5f}, {6, 11}, {8, 16}};
+    for (const auto& b : bars)
+    {
+        const float hw = 500.0f / (b.hundreds * 100);
+        r.push_back(Line(-hw, -b.drop, hw, -b.drop, t));
+        r.push_back(Text(std::to_string(b.hundreds), hw + 1, -b.drop - 1, 2.2f, 0.25f));
+    }
+    p.Add(Union(r), Ink);
+    ScopeField(p, o);
+}
 } // namespace
 
 std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& options)
@@ -589,6 +653,10 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::Fagot: Fagot(p, options); break;
         case SightKind::AT4: At4(p); break;
         case SightKind::PGO: Pgo(p, options); break;
+        case SightKind::ACOG: Acog(p, options); break;
+        case SightKind::SUSAT: Susat(p, options); break;
+        case SightKind::AUG: Aug(p, options); break;
+        case SightKind::G36: G36(p, options); break;
     }
     return p.Render(options);
 }

@@ -576,6 +576,11 @@ class Man : public Person
     // step round under it: the body turns to face the aim and the twist is taken
     // back as it does (KeyboardPilot sets it, SimulateAnimations runs it).
     bool _torsoRealign = false;
+    // First-person camera yaw relative to the body: it follows the aim as the torso
+    // twists, so the aim stays within the weapon's floating zone of the screen's
+    // middle (KeyboardPilot sets it, InsideCamera applies it).
+    float _camTwist = 0;
+    Vector3 _camTwistWorld = VZero; // its direction in the world (zero: none yet), kept while the body turns
 
   public:
     // How far the aim may twist the torso of a soldier standing still (radians).

@@ -51,6 +51,9 @@ struct WeaponTraits
 constexpr int MachineGunMinAmmo = 75;
 // opticsZoomMin at or below this means a magnified (sniper) scope.
 constexpr float SniperZoomMax = 0.15f;
+// opticsZoomMin below this means magnified optics of any power (iron sights are
+// 0.3-0.35): shown picture-in-picture, round, with the unmagnified view around.
+constexpr float ScopeZoomMax = 0.29f;
 // Launcher rounds taking at most this many inventory slots belong to light launchers.
 constexpr int LightLauncherMaxSlots = 2;
 

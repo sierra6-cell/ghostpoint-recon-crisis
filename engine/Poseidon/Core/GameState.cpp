@@ -55,6 +55,10 @@ static bool StringInList(const char* str, const char** list);
 
 namespace Poseidon
 {
+bool ParseConfigFinal(RStringB dir, void* context); // Asset/Addon/ConfigParsers.cpp
+}
+namespace Poseidon
+{
 bool IsAddonMetadataAccepted(const char* product, const char* encryption, const char* formatVersion,
                              bool encryptionRequired, const char** productList)
 {
@@ -276,6 +280,7 @@ void Globals::Init()
         LoadBanksEx("addons", true, true);
         LoadBanksEx("Campaigns", false);
         AddonSystem::ParseAllAddonConfigs();
+        ModSystem::EnumDirectories(ParseConfigFinal, nullptr);
         AddonSystem::ClearAddonConfigs();
         AddonSystem::MarkAllAddonsLockable();
     }

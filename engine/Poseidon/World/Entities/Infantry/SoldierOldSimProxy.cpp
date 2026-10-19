@@ -534,7 +534,7 @@ bool Man::HasMagnifiedScope() const
         return false;
     }
     const MuzzleType* muzzle = GetMagazineSlot(_currentWeapon)._muzzle;
-    return muzzle && muzzle->_opticsModel && muzzle->_opticsZoomMin <= WeaponHandling::SniperZoomMax;
+    return muzzle && muzzle->_opticsModel && muzzle->_opticsZoomMin <= WeaponHandling::ScopeZoomMax;
 }
 
 void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)

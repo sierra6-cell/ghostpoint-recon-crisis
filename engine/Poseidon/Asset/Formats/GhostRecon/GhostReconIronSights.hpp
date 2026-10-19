@@ -31,6 +31,10 @@ enum class SightKind
     Fagot,  // 9K111 Fagot (the game's AT-4) 9Sh119 10x sight: guidance cross
     AT4,    // US AT4: peep, front sight post with range bars
     PGO,    // RPG-29 optical sight: PGO-7-style chevrons, lead line, range finder
+    ACOG,   // ACOG TA01 4x: lit chevron, bullet-drop post
+    SUSAT,  // SUSAT L9A1 4x: tapered pointer with a lit tip
+    AUG,    // Steyr AUG 1.5x: ring
+    G36,    // G36 3x: ring and range bars
 };
 
 // Where an unguided round is at a range: how far below the line of sight

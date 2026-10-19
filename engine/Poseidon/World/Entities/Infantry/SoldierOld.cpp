@@ -951,6 +951,11 @@ Matrix4 Man::InsideCamera(CameraType camType) const
     Vector3 relUp = WorldToModel().DirectionUp();
 
     transform.SetDirectionAndUp(VForward, relUp);
+    // the camera follows the aim through the torso's twist (_camTwist)
+    if (camType == CamInternal && _camTwist != 0)
+    {
+        transform.SetOrientation(transform.Orientation() * Matrix3(MRotationY, _camTwist));
+    }
     // the soldier type's camera shift, plus the live adjustment (dev panel)
     const float* tuned = WeaponHandling::CurrentTuning().cameraOffset;
     Vector3 offset = Type()->_cameraOffset + Vector3(tuned[0], tuned[1], tuned[2]);

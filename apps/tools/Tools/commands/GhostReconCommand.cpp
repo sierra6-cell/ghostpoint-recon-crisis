@@ -252,7 +252,24 @@ void SetupInfo(CLI::App& gr)
                 }
                 else if (ext == ".qob")
                 {
-                    PrintModel(GR::ReadQob(data));
+                    GR::Model qob = GR::ReadQob(data);
+                    PrintModel(qob);
+                    // its height along its length (a weapon: barrel +Y, top +Z), every 2 cm
+                    std::map<int, float> top;
+                    for (const auto& obj : qob.objects)
+                    {
+                        for (const auto& p : obj.positions)
+                        {
+                            int bin = static_cast<int>(std::floor(p.y / 0.02f));
+                            top[bin] = top.count(bin) ? std::max(top[bin], p.z) : p.z;
+                        }
+                    }
+                    std::cout << "Profile (y: top z):";
+                    for (const auto& [bin, z] : top)
+                    {
+                        std::cout << " " << bin * 0.02f << ":" << z;
+                    }
+                    std::cout << std::endl;
                 }
                 else if (ext == ".chr")
                 {
@@ -541,7 +558,9 @@ std::string ShortStem(const std::string& texture)
                             {"jackstone_", "stone_"},
                             {"jack_stone_", "stone_"},
                             {"scott_ibrahim_", "ibrahim_"},
-                            {"henry_ramirez_", "ramirez_"}})
+                            {"henry_ramirez_", "ramirez_"},
+                            {"nigel_tunney_", "tunney_"},
+                            {"klaus_henkel_", "henkel_"}})
     {
         if (stem.rfind(from, 0) == 0)
         {
@@ -653,6 +672,10 @@ const SightSpec SightSpecs[] = {
     {"fagot", GR::SightKind::Fagot, UnmagnifiedSightZoom / 10},           // 9Sh119, 10x
     {"at4", GR::SightKind::AT4, UnmagnifiedSightZoom},
     {"pgo", GR::SightKind::PGO, UnmagnifiedSightZoom / 2.7f},             // RPG-29's 1P38, 2.7x
+    {"acog", GR::SightKind::ACOG, UnmagnifiedSightZoom / 4},              // ACOG TA01, 4x
+    {"susat", GR::SightKind::SUSAT, UnmagnifiedSightZoom / 4},            // SUSAT L9A1, 4x
+    {"aug", GR::SightKind::AUG, UnmagnifiedSightZoom / 1.5f},             // Steyr AUG, 1.5x
+    {"g36", GR::SightKind::G36, UnmagnifiedSightZoom / 3},                // G36's HKV, 3x
 };
 
 const SightSpec& Sight(GR::SightKind kind)
@@ -725,7 +748,7 @@ std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
     o.tanHalfFov = zoom;
     // Magnified scopes are drawn 4:3 (round) inside the engine's scope picture-in-picture;
     // other sights are stretched over the whole (16:9) screen.
-    if (zoom <= Poseidon::WeaponHandling::SniperZoomMax)
+    if (zoom <= Poseidon::WeaponHandling::ScopeZoomMax)
     {
         o.aspect = 4.0f / 3;
     }
@@ -742,9 +765,34 @@ std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
 
 // Writes a sight picture into the mod as w\<file>.paa and its overlay model
 // w\<file>.p3d; returns the modelOptics value for it.
+// Sight pictures the user can edit: `gr mod` writes each drawn picture to
+// <mod>\sights\default\<file>.png, and a picture saved as <mod>\sights\<file>.png
+// (square, a power of two such as 1024; transparent where the view is clear)
+// is used instead. Empty: off.
+fs::path GSightFolder;
+
 std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file)
 {
     auto img = Poseidon::Image::FromRGBA(1024, 1024, DrawSight(kind, zoom));
+    if (!GSightFolder.empty())
+    {
+        fs::create_directories(GSightFolder / "default");
+        img.Save((GSightFolder / "default" / (file + ".png")).string());
+        const fs::path edited = GSightFolder / (file + ".png");
+        if (fs::exists(edited))
+        {
+            Poseidon::Image mine = Poseidon::Image::FromFile(edited.string());
+            if (mine.valid())
+            {
+                img = mine.ToRGBA();
+                std::cout << "  sight " << file << ": using " << edited.string() << std::endl;
+            }
+            else
+            {
+                std::cerr << "  warning: cannot read " << edited.string() << ", using the drawn sight" << std::endl;
+            }
+        }
+    }
     std::string paa = (staging / "w" / (file + ".paa")).string();
     if (!Poseidon::PAAEncoder::WritePAA(paa, img, Poseidon::PixelFormat::ARGB4444))
     {
@@ -1742,8 +1790,11 @@ constexpr const char* PistolBase = "GR_PistolBase";
 
 const WeaponPlan WeaponPlans[] = {
     {"m16.GUN", "GR_M16", "M16", "M16A2", true, GR::SightKind::M16},
-    {"m4.GUN", "GR_M4", "M4", "M4A1", true, GR::SightKind::M16},
-    {"sa80.GUN", "GR_SA80", "M16", "SA80", true, std::nullopt}, // SUSAT scope: keeps the stock sight
+    {"m4.GUN", "GR_M4", "M4", "M4A1", true, GR::SightKind::ACOG}, // its model carries an ACOG
+    {"sa80.GUN", "GR_SA80", "M16", "SA80", true, GR::SightKind::SUSAT},
+    // Ghost Recon's M4 carries an ACOG on its rail (its accessories texture):
+    // the M4 seen through it at 4x, for the XMS soldiers; the stock M4 magazines
+    {"m4.GUN", "GR_M4ACOG", "M4", "M4A1 / ACOG", false, GR::SightKind::ACOG},
     // (grenade launchers: the rifle muzzle's sight; the launcher keeps its own)
     {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false, std::nullopt},
     {"ak47.gun", "GR_AK47", "AK47", "AK-47", true, GR::SightKind::AK},
@@ -1835,6 +1886,10 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/Specialists/jack_stone.chr", "bo_stone", "sp_"},
     {"Mods/Origmiss/Character/Specialists/scott_ibrahim.chr", "bo_ibrahim", "sp_"},
     {"Mods/Origmiss/Character/Specialists/henry_ramirez.chr", "bo_ramirez", "sp_"},
+    // the Steyr soldier: Nigel Tunney, the British (SAS) specialist, with the
+    // L85; the G36 soldier: Klaus Henkel, the German one
+    {"Mods/Origmiss/Character/Specialists/nigel_tunney.chr", "uk_tunney", "sp_"},
+    {"Mods/Origmiss/Character/Specialists/klaus_henkel.chr", "de_henkel", "sp_"},
 };
 
 // Cold War Assault's Soviet infantry, replaced: each class keeps its role,
@@ -2081,7 +2136,9 @@ const ScopeSpec WeaponScopes[] = {
     {"GR_M24", 10, nullptr, nullptr}, // Leupold Mark 4 M3A, fixed 10x (M24 SWS)
     {"GR_SVD", 4, nullptr, nullptr},  // PSO-1, 4x
     // SUSAT, 4x; no bipod and a plain rifle's handling despite the scope
-    {"GR_SA80", 4, "optika_snpierw", "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
+    {"GR_SA80", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
+    {"GR_M4", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},     // ACOG TA01
+    {"GR_M4ACOG", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"}, // the same
 };
 
 const ScopeSpec* WeaponScope(const std::string& className)
@@ -2107,6 +2164,7 @@ float WeaponGroupMoa(const std::string& className)
     static const std::map<std::string, float> moa = {
         {"GR_M16", 3.0f},    // M16A2, M855
         {"GR_M4", 3.5f},     // M4A1, shorter barrel
+        {"GR_M4ACOG", 3.5f}, // the same, scoped
         {"GR_SA80", 3.0f},   // L85A1
         {"GR_AK47", 4.5f},   // AKM-pattern, 7.62x39
         {"GR_AK74", 3.5f},   // AK-74, 5.45x39
@@ -2760,7 +2818,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         // with grenade launchers (M16GrenadeLauncher...) are rifles
         const std::string base = plan.base;
         options.layout =
-            base == PistolBase ? GR::WeaponLayout::Grip
+            base == PistolBase ? GR::WeaponLayout::Pistol
             : base.find("Launcher") != std::string::npos && base.find("GrenadeLauncher") == std::string::npos
                 ? GR::WeaponLayout::Launcher
                 : GR::WeaponLayout::Rifle;
@@ -2841,9 +2899,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         }
         if (const ScopeSpec* scope = WeaponScope(plan.className))
         {
-            std::ostringstream z;
-            z << UnmagnifiedZoom / scope->magnification;
-            cfg << "\t\topticsZoomMin=" << z.str() << ";\n\t\topticsZoomMax=" << z.str() << ";\n";
+            if (sightZoom <= 0) // (a drawn sight has written its zoom)
+            {
+                std::ostringstream z;
+                z << UnmagnifiedZoom / scope->magnification;
+                cfg << "\t\topticsZoomMin=" << z.str() << ";\n\t\topticsZoomMax=" << z.str() << ";\n";
+            }
             if (scope->modelOptics)
             {
                 cfg << "\t\tmodelOptics=\"" << scope->modelOptics << "\";\n";
@@ -3266,6 +3327,7 @@ void SetupMod(CLI::App& gr)
             try
             {
                 fs::path mod = fs::absolute(modDir);
+                GSightFolder = mod / "sights";
                 // Built next to the mod, not in it (the game loads the mod folder and
                 // would take an unpacked addon in it for one of its own), in a new
                 // folder each time: files of the previous build cannot always be
@@ -3718,6 +3780,53 @@ void SetupMod(CLI::App& gr)
                     stock << "};\n";
                     const fs::path bin = mod / "bin";
                     fs::create_directories(bin);
+
+                    // Classes the stock addons define (the XMS, Steyr and G36
+                    // soldiers and weapons): changed in bin\config-final, which the
+                    // engine applies after every addon (an addon redefines its
+                    // classes over bin\config.bin).
+                    {
+                        std::ostringstream final;
+                        final << "// Ghost Recon mod: changes to classes the stock addons define, applied after them.\n"
+                                 "class CfgVehicles\n{\n\tclass All\n\t{\n\t};\n\tclass AllVehicles: All\n\t{\n\t};\n"
+                                 "\tclass Land: AllVehicles\n\t{\n\t};\n\tclass Man: Land\n\t{\n\t};\n"
+                                 "\tclass Soldier: Man\n\t{\n\t};\n\tclass SoldierWB: Soldier\n\t{\n\t};\n"
+                                 "\tclass SoldierWSaboteur: SoldierWB\n\t{\n\t};\n"
+                                 "\tclass SoldierWSaboteurPipe: SoldierWSaboteur\n\t{\n\t};\n"
+                                 "\tclass SoldierWSaboteurDay: SoldierWSaboteurPipe\n\t{\n\t};\n";
+                        // XMS -> the M4 with an ACOG (the soldiers keep their M4 magazines)
+                        final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4ACOG\",\"NVGoggles\",\"Throw\","
+                                 "\"Put\"};\n\t};\n"
+                              << "\tclass SoldierWSaboteurXMS: SoldierWSaboteurDay\n\t{\n\t\tweapons[]={\"GR_M4ACOG\","
+                                 "\"Binocular\",\"Throw\",\"Put\"};\n\t};\n";
+                        // Steyr soldier -> Nigel Tunney, the British specialist, with the L85
+                        final << "\tclass SoldierWSteyr: SoldierWB\n\t{\n\t\tmodel=\"\\gr\\uk_tunney\";\n"
+                                 "\t\tweapons[]={\"GR_SA80\",\"GR_M9\",\"Throw\",\"Put\"};\n"
+                                 "\t\tmagazines[]={\"GR_SA80\",\"GR_SA80\",\"GR_SA80\",\"GR_SA80\",\"GR_SA80\",\"GR_M9\","
+                                 "\"GR_M9\",\"HandGrenade\",\"HandGrenade\",\"HandGrenade\",\"HandGrenade\"};\n\t};\n";
+                        // G36 soldier -> Klaus Henkel, the German specialist, keeping the G36
+                        final << "\tclass SoldierWG36a: SoldierWB\n\t{\n\t\tmodel=\"\\gr\\de_henkel\";\n"
+                                 "\t\tweapons[]={\"G36a\",\"GR_M9\",\"Throw\",\"Put\"};\n"
+                                 "\t\tmagazines[]={\"G36aMag\",\"G36aMag\",\"G36aMag\",\"G36aMag\",\"G36aMag\",\"GR_M9\","
+                                 "\"GR_M9\",\"HandGrenade\",\"HandGrenade\",\"HandGrenade\",\"HandGrenade\"};\n\t};\n";
+                        final << "};\n";
+                        // the Steyr and the G36 keep their models, with their scopes drawn
+                        // and at their real magnifications (picture-in-picture)
+                        final << "class CfgWeapons\n{\n\tclass Default\n\t{\n\t};\n\tclass MGun: Default\n\t{\n\t};\n"
+                                 "\tclass Riffle: MGun\n\t{\n\t};\n";
+                        for (const auto& [cls, kind] : {std::pair<const char*, GR::SightKind>{"SteyrBase", GR::SightKind::AUG},
+                                                        {"G36aBase", GR::SightKind::G36}})
+                        {
+                            const SightSpec& spec = Sight(kind);
+                            const std::string optics =
+                                WriteSight(staging, kind, spec.zoom, std::string("sight_") + spec.name);
+                            final << "\tclass " << cls << ": Riffle\n\t{\n\t\tmodelOptics=\"" << optics
+                                  << "\";\n\t\topticsZoomMin=" << spec.zoom << ";\n\t\topticsZoomMax=" << spec.zoom
+                                  << ";\n\t};\n";
+                        }
+                        final << "};\n";
+                        std::ofstream(bin / "config-final.cpp") << final.str();
+                    }
                     const fs::path overlay = stagingRoot / "stock_classes.cpp";
                     std::ofstream(overlay) << stock.str();
                     if (ConfigCommand::Merge((fs::path(cwaDir) / "BIN" / "CONFIG.BIN").string(), overlay.string(),

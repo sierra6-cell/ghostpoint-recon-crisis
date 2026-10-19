@@ -148,7 +148,10 @@ hand, and the moves: Cold War Assault ships only empty `HandGunStand`,
 stance and the idle, walk, run and turn states (each derived from its rifle
 counterpart, with Ghost Recon pistol animations and `showHandGun=1`), their
 interpolation groups and transitions to and from the rifle stances
-(`AddHandGunMoves`).
+(`AddHandGunMoves`). Pistols are laid out like the stock ones (whose models are
+centred on the gun, the grip 6 cm behind and 4 cm below the middle,
+`StockPistolGrip`), so the Resistance pistols sit in the hand as Ghost Recon's
+do.
 
 Switching is two one-shot states each way: the weapon in the hands put away
 (`CombatToHandGunStand`: the rifle onto the back, or the pistol into its thigh
@@ -222,12 +225,33 @@ ARGB4444, so colours sit on its 4-bit levels (between them dark greys round
 to tinted ones).
 
 Scopes have their real magnification (not Ghost Recon's zoom levels): M24 10x
-(Leupold Mark 4 M3A), SVD 4x (PSO-1), SA80 4x (SUSAT, with the stock scope
-view, a plain rifle's handling and no bipod), measured against the iron-sight
-view, which is about life size on a monitor (`WeaponScopes`,
-`UnmagnifiedZoom`). Magnified scopes are picture-in-picture: the scope is
-drawn round, with a blurred, unmagnified view of the surroundings around it
-(see the roadmap, Phase 5).
+(Leupold Mark 4 M3A), SVD 4x (PSO-1), SA80 4x (the SUSAT, drawn: a tapered
+pointer with a lit tip; a plain rifle's handling and no bipod), the M4 4x
+(Ghost Recon's M4 carries an ACOG on its rail; the TA01's lit chevron and
+bullet-drop post are drawn), measured against the iron-sight view, which is
+about life size on a monitor (`WeaponScopes`, `UnmagnifiedZoom`). Every
+magnified optic (zoom under 0.29, `WeaponHandling::ScopeZoomMax`) is
+picture-in-picture: the scope is drawn round, with a blurred, unmagnified view
+of the surroundings around it (see the roadmap, Phase 5).
+
+**Stock addon weapons and soldiers.** The XMS soldiers (`SoldierWXMS`,
+`SoldierWSaboteurXMS`) carry `GR_M4ACOG`, Ghost Recon's M4 with its ACOG, on
+the stock M4 magazines. The Steyr soldier is Nigel Tunney, Ghost Recon's
+British specialist, with the L85/SUSAT; the G36 soldier Klaus Henkel, the
+German one, with the G36. The Steyr and the G36 stay in the game, their scopes
+drawn (the AUG's 1.5x ring, the G36's 3x ring and range bars) and
+picture-in-picture. The addons define these classes and load after
+`binnfig.bin`, so the changes go in `binnfig-final.cpp`, which the
+engine applies after every addon, protected classes included
+(`ParseConfigFinal`, `ParamClass::UpdateIgnoringAccess`).
+
+**Editing the sight pictures.** `gr mod` writes every drawn sight picture to
+`<mod>sightsdefault<name>.png` (for example `sight_m16.png`,
+`m4acog_sight.png`). A picture saved as `<mod>sights<name>.png` (square,
+1024 x 1024 or another power of two, transparent where the view is clear) is
+used in its place on the next `gr mod`. Iron sights are stretched over the
+whole (16:9) screen, so draw them squeezed sideways; magnified scopes are
+shown 4:3 inside the round picture-in-picture aperture.
 
 **Model.** A QOB weapon has its grip at the origin, the barrel along +Y and
 its top along +Z. The converter lays it out the way the engine's weapon

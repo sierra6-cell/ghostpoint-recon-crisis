@@ -27,7 +27,8 @@ constexpr float CharacterScale = 0.01f;
 // soldiers' hands as the Ghost Recon ones do.
 enum class WeaponLayout
 {
-    Grip,     // Ghost Recon's own: the grip at the origin (pistols)
+    Grip,     // Ghost Recon's own: the grip at the origin
+    Pistol,   // stock pistols (the Resistance expansion's): the grip StockPistolGrip from the origin
     Rifle,    // stock rifles and machine guns: the grip StockRifleGrip from the origin
     Launcher, // stock launchers: the tube along Z, forward -Z, the grip StockLauncherGrip from the origin
 };
@@ -35,6 +36,9 @@ enum class WeaponLayout
 // Ghost Recon's from the models' magazines, bores and tubes.
 constexpr float StockRifleGrip[3] = {0.25f, -0.03f, 0};
 constexpr float StockLauncherGrip[3] = {0, -0.10f, -0.18f};
+// The stock pistols' models are centred on the gun: the grip is behind and
+// below the middle.
+constexpr float StockPistolGrip[3] = {0.06f, -0.04f, 0};
 
 struct ConvertOptions
 {

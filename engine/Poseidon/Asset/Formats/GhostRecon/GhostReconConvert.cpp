@@ -920,6 +920,10 @@ std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions op
             {
                 p = {p.x + StockRifleGrip[0], p.y + StockRifleGrip[1], p.z + StockRifleGrip[2], p.flags};
             }
+            else if (options.layout == WeaponLayout::Pistol)
+            {
+                p = {p.x + StockPistolGrip[0], p.y + StockPistolGrip[1], p.z + StockPistolGrip[2], p.flags};
+            }
             else if (options.layout == WeaponLayout::Launcher)
             {
                 // barrel -X -> -Z (a quarter turn about Y)
@@ -1184,21 +1188,23 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     const Vec3 proxyDirection{-(handForward.y * handUp.z - handForward.z * handUp.y),
                               -(handForward.z * handUp.x - handForward.x * handUp.z),
                               -(handForward.x * handUp.y - handForward.y * handUp.x)};
-    // Rifles and launchers are laid out like the stock ones (WeaponLayout): the
+    // Rifles, pistols and launchers are laid out like the stock ones (WeaponLayout): the
     // proxy origin is where the hand's grip is in such a model. Rifle model axes:
-    // X back along the barrel, Y up, Z = proxyDirection; launchers: Z back along
+    // X back along the barrel, Y up, Z = proxyDirection (pistols too); launchers: Z back along
     // the tube, Y up, X = -proxyDirection.
     const Vec3 rifleGrip = Add(Add(Scale(handForward, -StockRifleGrip[0]), Scale(handUp, StockRifleGrip[1])),
                                Scale(proxyDirection, StockRifleGrip[2]));
     const Vec3 launcherGrip =
         Add(Add(Scale(proxyDirection, -StockLauncherGrip[0]), Scale(handUp, StockLauncherGrip[1])),
             Scale(handForward, -StockLauncherGrip[2]));
+    const Vec3 pistolGrip = Add(Add(Scale(handForward, -StockPistolGrip[0]), Scale(handUp, StockPistolGrip[1])),
+                                Scale(proxyDirection, StockPistolGrip[2]));
     const Vec3 tubeBack = Scale(handForward, -1);
     auto addWeaponProxies = [&](LodBuilder& lod)
     {
         AddProxy(lod, "proxy:ak_47_v58_proxy.01", WeaponBone, Add(handPos, rifleGrip, -1), proxyDirection, handUp);
         AddProxy(lod, "proxy:rpg7_proxy.01", LauncherBone, Add(handPos, launcherGrip, -1), tubeBack, handUp);
-        AddProxy(lod, "proxy:beretta.01", "pruka", handPos, proxyDirection, handUp);
+        AddProxy(lod, "proxy:beretta.01", "pruka", Add(handPos, pistolGrip, -1), proxyDirection, handUp);
     };
 
     std::vector<MLOD::WriterLod> lods;

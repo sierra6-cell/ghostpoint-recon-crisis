@@ -212,6 +212,33 @@ bool ParseConfig(RStringB dir, void* context)
     return true;
 }
 
+bool ParseConfigFinal(RStringB dir, void* context)
+{
+    // A mod's final overrides (bin/config-final.cpp or .bin): applied after every
+    // addon, and allowed to change protected classes, so a mod can adjust classes
+    // the base config locks (CfgVehicles, CfgWeapons) and classes addons define.
+    if (dir.GetLength() == 0)
+        return false;
+    for (bool upperCase : {false, true})
+    {
+        RString binDir = MakeBinDir(dir, upperCase);
+        RString file;
+        RString fileName;
+        ParamFile overrides;
+        if (ResolveFileInDir(binDir, "config-final.cpp", file, fileName))
+            ParseTextFileFromResolvedPath(overrides, file, fileName);
+        else if (ResolveFileInDir(binDir, "config-final.bin", file, fileName))
+            overrides.ParseBin(file);
+        else
+            continue;
+        Pars.UpdateIgnoringAccess(overrides);
+        Pars.SetFile(&Pars);
+        LOG_INFO(Config, "ParseConfigFinal: applied {}", (const char*)file);
+        return true;
+    }
+    return false;
+}
+
 bool ParseRemaster(RStringB dir, void* context)
 {
     for (bool upperCase : {false, true})
