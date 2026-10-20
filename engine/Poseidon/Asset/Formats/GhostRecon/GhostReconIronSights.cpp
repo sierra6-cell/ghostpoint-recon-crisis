@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <atomic>
 #include <functional>
+#include <thread>
 #include <string>
 
 namespace Poseidon::Asset::Formats::GhostRecon
@@ -164,10 +166,11 @@ constexpr float Level(int n)
 {
     return n / 15.0f;
 }
-// Blued steel (the overlay is drawn lighter than authored, so near black);
-// a rear sight near the eye a shade lighter, blurred.
-constexpr Color FrontMetal{0, 0, 0, 1};
-constexpr Color RearMetal{Level(1), Level(1), Level(1), 1};
+// Blued steel: the front sight, sharp, and the rear sight near the eye, out of
+// focus. Not colours but markers (negative red): Picture::Add draws parts in
+// them as bevelled metal lit from above (Bevel).
+constexpr Color FrontMetal{-1, 0, 0, 1};
+constexpr Color RearMetal{-2, 0, 0, 1};
 constexpr Color Ink{0, 0, 0, 1};
 constexpr Color WhiteDot{Level(14), Level(14), Level(13), 1};
 constexpr Color Glass{Level(8), Level(10), Level(11), Level(1)}; // a launcher's clear plastic front sight
@@ -187,12 +190,54 @@ struct Layer
     Shade shade; // when set, the colour at each point (its alpha the coverage)
 };
 
+// Grey of 4-bit level n (fractional levels are dithered between their neighbours).
+Color Grey(float n, float alpha = 1)
+{
+    const float v = std::clamp(n, 0.0f, 15.0f) / 15;
+    return {v, v, v, alpha};
+}
+
+// A metal part lit from above and a little from the left (as the reference
+// photographs mostly are): its face at grey level `base`, and within `width`
+// of its outline the edges lighter where they face the light and darker where
+// they face away (`light` levels at most), so its thickness shows. A part
+// drawn out of focus passes its blur: the band starts inside the soft edge.
+Shade Bevel(Sdf s, float base, float width, float light = 3, float blur = 0)
+{
+    return [s, base, width, light, blur](float x, float y)
+    {
+        const float d = s(x, y);
+        const float e = std::max(width * 0.25f, 0.05f);
+        float gx = s(x + e, y) - s(x - e, y), gy = s(x, y + e) - s(x, y - e);
+        const float gl = Len(gx, gy);
+        if (gl > 0)
+        {
+            gx /= gl, gy /= gl;
+        }
+        const float facing = gx * -0.45f + gy * 0.89f;            // the outward edge toward the light
+        const float edge = std::clamp(1 + (d + blur) / width, 0.0f, 1.0f); // 1 at the outline
+        return Grey(base + light * edge * edge * facing);
+    };
+}
+
 class Picture
 {
 public:
     // Far to near: later layers cover earlier ones.
     void Add(Sdf shape, Color color, float blur = 0)
     {
+        if (color.r == FrontMetal.r)
+        {
+            Shade metal = Bevel(shape, 0.8f, 1.0f, 4.0f, blur);
+            _layers.push_back({std::move(shape), color, blur, std::move(metal)});
+            return;
+        }
+        if (color.r == RearMetal.r)
+        {
+            Shade metal = Bevel(shape, 0.9f, blur * 0.8f + 2, 3.5f, blur);
+            _layers.push_back({std::move(shape), color, blur, std::move(metal)});
+            return;
+        }
         _layers.push_back({std::move(shape), color, blur, nullptr});
     }
 
@@ -200,6 +245,14 @@ public:
     void Add(Sdf shape, Shade shade, float blur = 0)
     {
         _layers.push_back({std::move(shape), Color{0, 0, 0, 1}, blur, std::move(shade)});
+    }
+
+    // The sights brought closer to the eye than they are, drawn k times bigger
+    // about the point of aim (iron sights: true size they are small on a
+    // screen).
+    void BringCloser(float k)
+    {
+        _closer = k;
     }
 
     // Everything drawn so far kept inside `clip` (a telescope's reticle inside its field).
@@ -218,57 +271,74 @@ public:
         const float tanY = options.tanHalfFov * 0.75f, tanX = tanY * options.aspect;
         // A screen pixel's size in mrad (the picture is stretched to the screen,
         // whose pixels are square: the vertical size is the screen's).
-        const float pixel = 2 * std::atan(tanY) * 1000 / h;
+        // (and in the drawing's units, which a sight brought closer magnifies)
+        const float pixel = 2 * std::atan(tanY) * 1000 / h / _closer;
         std::vector<uint8_t> out(static_cast<size_t>(w) * h * 4, 0);
-        for (int py = 0; py < h; py++)
+        // rows shared out over the processor's threads (the shapes are pure functions)
+        std::atomic<int> next{0};
+        auto rows = [&]()
         {
-            const float y = std::atan((1 - (py + 0.5f) * 2 / h) * tanY) * 1000;
-            for (int px = 0; px < w; px++)
+            for (int py = next++; py < h; py = next++)
             {
-                const float x = std::atan(((px + 0.5f) * 2 / w - 1) * tanX) * 1000;
-                float r = 0, g = 0, b = 0, a = 0; // premultiplied
-                for (const Layer& l : _layers)
+                const float y = std::atan((1 - (py + 0.5f) * 2 / h) * tanY) * 1000 / _closer;
+                for (int px = 0; px < w; px++)
                 {
-                    const float soft = std::max(l.blur, pixel * 0.6f);
-                    const float d = l.shape(x, y);
-                    if (d >= soft)
+                    const float x = std::atan(((px + 0.5f) * 2 / w - 1) * tanX) * 1000 / _closer;
+                    float r = 0, g = 0, b = 0, a = 0; // premultiplied
+                    for (const Layer& l : _layers)
                     {
-                        continue;
+                        const float soft = std::max(l.blur, pixel * 0.6f);
+                        const float d = l.shape(x, y);
+                        if (d >= soft)
+                        {
+                            continue;
+                        }
+                        const Color c = l.shade ? l.shade(x, y) : l.color;
+                        float t = std::clamp((soft - d) / (2 * soft), 0.0f, 1.0f);
+                        float cover = t * t * (3 - 2 * t) * c.a;
+                        r = c.r * cover + r * (1 - cover);
+                        g = c.g * cover + g * (1 - cover);
+                        b = c.b * cover + b * (1 - cover);
+                        a = cover + a * (1 - cover);
                     }
-                    const Color c = l.shade ? l.shade(x, y) : l.color;
-                    float t = std::clamp((soft - d) / (2 * soft), 0.0f, 1.0f);
-                    float cover = t * t * (3 - 2 * t) * c.a;
-                    r = c.r * cover + r * (1 - cover);
-                    g = c.g * cover + g * (1 - cover);
-                    b = c.b * cover + b * (1 - cover);
-                    a = cover + a * (1 - cover);
-                }
-                uint8_t* o = &out[(static_cast<size_t>(py) * w + px) * 4];
-                if (a > 0)
-                {
-                    // the 4-bit levels the texture keeps, chosen here with an ordered
-                    // dither (the same on every channel, so greys stay grey): shading
-                    // needs more levels than that, and the dither hides the steps;
-                    // colours on a level stay on it
-                    static const int bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
-                    const float dither = (bayer[py % 4][px % 4] + 0.5f) / 16;
-                    auto level = [dither](float v)
+                    uint8_t* o = &out[(static_cast<size_t>(py) * w + px) * 4];
+                    if (a > 0)
                     {
-                        const int n = static_cast<int>(std::floor(std::clamp(v, 0.0f, 1.0f) * 15 + 1e-4f + dither * 0.999f));
-                        return static_cast<uint8_t>(std::min(n, 15) * 17);
-                    };
-                    o[0] = level(r / a);
-                    o[1] = level(g / a);
-                    o[2] = level(b / a);
-                    o[3] = static_cast<uint8_t>(std::clamp(a, 0.0f, 1.0f) * 255 + 0.5f);
+                        // the 4-bit levels the texture keeps, chosen here with an ordered
+                        // dither (the same on every channel, so greys stay grey): shading
+                        // needs more levels than that, and the dither hides the steps;
+                        // colours on a level stay on it
+                        static const int bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+                        const float dither = (bayer[py % 4][px % 4] + 0.5f) / 16;
+                        auto level = [dither](float v)
+                        {
+                            const int n = static_cast<int>(std::floor(std::clamp(v, 0.0f, 1.0f) * 15 + 1e-4f + dither * 0.999f));
+                            return static_cast<uint8_t>(std::min(n, 15) * 17);
+                        };
+                        o[0] = level(r / a);
+                        o[1] = level(g / a);
+                        o[2] = level(b / a);
+                        o[3] = static_cast<uint8_t>(std::clamp(a, 0.0f, 1.0f) * 255 + 0.5f);
+                    }
                 }
             }
+        };
+        std::vector<std::thread> threads;
+        for (unsigned t = 1; t < std::max(1u, std::thread::hardware_concurrency()); t++)
+        {
+            threads.emplace_back(rows);
+        }
+        rows();
+        for (auto& t : threads)
+        {
+            t.join();
         }
         return out;
     }
 
 private:
     std::vector<Layer> _layers;
+    float _closer = 1;
 };
 
 // Millimetres at `metres` from the eye, in mrad.
@@ -361,65 +431,51 @@ void Reflex(Picture& p, Color dot)
           RearMetal, 16);
 }
 
-// Grey of 4-bit level n (fractional levels are dithered between their neighbours).
-Color Grey(float n, float alpha = 1)
-{
-    const float v = std::clamp(n, 0.0f, 15.0f) / 15;
-    return {v, v, v, alpha};
-}
-
 // AK pattern, as the eye sees it focused on the front sight (from photographs
 // down the sights): the front post between round, open-topped ears, sharp; the
-// rear sight leaf with its U-notch on the rear sight block, out of focus, its
-// top edge catching the light; and the dust cover's rounded top running back
-// to the eye, wide, blurred and shiny along its crown. Distances from the eye
-// to the rear and front sights (m).
+// rear sight leaf with its U-notch on the rear sight block, out of focus; and
+// the dust cover's rounded top running back to the eye, blurred and shiny
+// along its crown. Every part bevelled (Bevel). Distances from the eye to the
+// rear and front sights (m).
 void AK(Picture& p, float rear, float front)
 {
-    // the front sight, sharp: post, ears and base, blued, the ears' rims lit
-    // from above
+    // the front sight, sharp: a 2 mm post with a rounded top between the hood's
+    // ears (13 mm across, 2.2 mm thick, open on top), on the sight base
     const float post = At(1.0f, front), earR = At(6.5f, front), wall = At(2.2f, front);
     const float earTop = At(1.5f, front);
+    Sdf postShape = Union({Rect(-post, -At(14, front), post, -post), Circle(0, -post, post)});
     Sdf ears = Intersect(Ring(0, -earR * 0.4f, earR + wall / 2, wall), Rect(-100, -100, 100, earTop));
-    p.Add(Union({Rect(-post, -At(14, front), post, 0), ears,
-                 Rect(-At(9, front), -At(30, front), At(9, front), -At(10, front))}),
-          [earR](float x, float y)
-          {
-              const float rim = std::clamp((y + earR * 0.2f) / (earR * 0.8f), 0.0f, 1.0f); // up the ears
-              return Grey(1.0f + 2.0f * rim * rim + (x < 0 ? 0.4f : 0.0f));
-          });
-    // the dust cover, from the rear sight block (its front, 22 mm under the
-    // sight line) back past the cheek: its crown half 35 mm wide, widening as
-    // it nears the eye
+    Sdf base = Rect(-At(9, front), -At(30, front), At(9, front), -At(10, front), At(1, front));
+    Sdf frontSight = Union({postShape, ears, base});
+    p.Add(frontSight, Bevel(frontSight, 0.8f, wall * 0.45f, 4.0f));
+
+    // the rear sight block under the leaf, its sloping sides, out of focus
     const float coverTop = -At(22, rear), coverHalf = At(17, rear);
+    const float blockTop = -At(8, rear), blockHalf = At(13, rear);
+    Sdf block = Polygon({{-blockHalf, blockTop}, {blockHalf, blockTop}, {blockHalf * 1.25f, coverTop - 4},
+                         {-blockHalf * 1.25f, coverTop - 4}});
+    p.Add(block, Bevel(block, 1.3f, At(3, rear), 2.0f, At(1.5f, rear)), At(1.5f, rear));
+
+    // the leaf, 21 mm wide and 2 mm thick, its notch 2.6 mm wide and 2 mm deep,
+    // round-bottomed; out of focus, its top face and the notch's walls lit
+    const float hw = At(10.5f, rear), notch = At(1.3f, rear), depth = At(2.0f, rear);
+    Sdf cut = Union({Rect(-notch, -depth + notch, notch, 10), Circle(0, -depth + notch, notch)});
+    Sdf leaf = Minus(Rect(-hw, blockTop - 2, hw, 0, At(0.8f, rear)), cut);
+    p.Add(leaf, Bevel(leaf, 0.9f, At(1.6f, rear), 3.5f, At(1.0f, rear)), At(1.0f, rear));
+
+    // the dust cover, nearest the eye: from the rear sight block (its front
+    // 22 mm under the sight line) back past the cheek, its crown widening as
+    // it nears the eye, shiny along the top
     Sdf cover = Polygon({{-coverHalf, coverTop}, {coverHalf, coverTop}, {coverHalf + 450, coverTop - 600},
                          {-coverHalf - 450, coverTop - 600}});
     Shade coverShade = [coverTop, coverHalf](float x, float y)
     {
         const float half = coverHalf + std::max(coverTop - y, 0.0f) * 0.75f;
-        const float across = x / half;                        // -1..1 over the crown
-        const float sheen = std::exp(-across * across * 9);   // the light along the crown
+        const float across = x / half;                                     // -1..1 over the crown
+        const float sheen = std::exp(-across * across * 9);                // the light along the crown
         const float toward = std::clamp((coverTop - y) / 300, 0.0f, 1.0f); // nearer the eye
-        return Grey(2.2f + 4.5f * sheen * (1 - 0.5f * toward) - 1.2f * std::fabs(across) + 0.6f * toward);
+        return Grey(1.4f + 3.0f * sheen * (1 - 0.5f * toward) - 0.8f * std::fabs(across) + 0.4f * toward);
     };
-
-    // the rear sight block under the leaf, its sloping sides, out of focus
-    const float blockTop = -At(8, rear), blockHalf = At(13, rear);
-    p.Add(Polygon({{-blockHalf, blockTop}, {blockHalf, blockTop}, {blockHalf * 1.25f, coverTop - 4},
-                   {-blockHalf * 1.25f, coverTop - 4}}),
-          [blockTop](float, float y) { return Grey(2.6f - std::clamp((blockTop - y) / 60, 0.0f, 1.0f) * 1.2f); },
-          At(1.5f, rear));
-
-    // the leaf, 21 mm wide, its notch 2.6 mm wide and 2 mm deep, round-bottomed,
-    // dark, the top edge lit
-    const float hw = At(10.5f, rear), notch = At(1.3f, rear), depth = At(2.0f, rear);
-    Sdf leaf = Rect(-hw, blockTop - 2, hw, 0);
-    Sdf cut = Union({Rect(-notch, -depth + notch, notch, 10), Circle(0, -depth + notch, notch)});
-    p.Add(Minus(leaf, cut),
-          [](float, float y) { return Grey(y > -At(2.5f, 0.33f) ? 5.0f : 1.6f + std::clamp(-y / 60, 0.0f, 1.0f)); },
-          At(1.2f, rear));
-
-    // the dust cover, nearest the eye, over the block's foot
     p.Add(cover, coverShade, At(4, 0.18f));
 }
 
@@ -446,8 +502,12 @@ void M249(Picture& p)
                  MirrorX(Polygon({{At(6, f), 0}, {At(8, f), 0}, {At(10, f), -At(16, f)}, {At(6, f), -At(16, f)}})),
                  Rect(-At(10, f), -At(40, f), At(10, f), -At(16, f))}),
           FrontMetal);
-    // Peep on the feed cover, 12 cm from the eye, over the feed cover.
-    Peep(p, 30, 12, Union({Rect(-65, -110, 65, 55, 15), Rect(-160, -400, 160, -90, 15)}));
+    // Peep on the feed cover, 12 cm from the eye, between the tall guard wings
+    // and the windage and elevation drums, over the feed cover.
+    const float r = 0.12f;
+    Peep(p, 30, 12,
+         Union({Rect(-65, -110, 65, 55, 15), MirrorX(Rect(At(17, r), -110, At(21, r), At(13, r), 12)),
+                MirrorX(Box(At(13, r), -At(6, r), At(4, r), At(7, r), 10)), Rect(-160, -400, 160, -90, 15)}));
 }
 
 void MG3(Picture& p)
@@ -521,9 +581,10 @@ float LowestMark(const IronSightOptions& o)
 void Law(Picture& p, const IronSightOptions& o)
 {
     // Front sight 0.65 m from the eye: clear plastic in a flip-up frame with a
-    // range ladder down its middle (a line every 50 m, the hundreds numbered)
-    // and lead marks for a target crossing at 15 mph either side of the 100 and
-    // 200 m lines. Hold the line for the range on the target.
+    // range ladder down its middle printed in red-brown (a line every 50 m,
+    // numbered in metres) and lead crosses for a target crossing at 15 mph
+    // either side of each line from 100 m. Hold the line for the range on the
+    // target.
     float hw = 30;
     for (const RangeMark& m : o.marks)
     {
@@ -540,19 +601,19 @@ void Law(Picture& p, const IronSightOptions& o)
     {
         const float y = -m.drop;
         const bool hundred = static_cast<int>(m.range + 0.5f) % 100 == 0;
-        const float half = hundred ? 7 : 3.5f;
+        const float half = hundred ? 6 : 4;
         ink.push_back(Line(-half, y, half, y, line));
-        if (hundred)
+        ink.push_back(Text(std::to_string(static_cast<int>(m.range + 0.5f)), half + 1.5f, y - 1.2f, 2.4f, 0.35f));
+        if (m.range >= 100 && m.lead < hw - 2)
         {
-            ink.push_back(Text(Hundreds(m.range), -half - 4, y - 1.5f, 3, 0.4f));
-        }
-        if (hundred && m.range <= 200)
-        {
-            ink.push_back(Line(-m.lead, y - 2.5f, -m.lead, y + 2.5f, line));
-            ink.push_back(Line(m.lead, y - 2.5f, m.lead, y + 2.5f, line));
+            for (float side : {-1.0f, 1.0f})
+            {
+                ink.push_back(Line(side * m.lead, y - 2, side * m.lead, y + 2, line));
+                ink.push_back(Line(side * m.lead - 2, y, side * m.lead + 2, y, line));
+            }
         }
     }
-    p.Add(Union(ink), Ink);
+    p.Add(Union(ink), Color{Level(9), Level(4), Level(2), 1}); // red-brown print
     p.Add(Union({Frame(-hw - 3, bottom - 3, hw + 3, top + 3, 3), Rect(-6, -400, 6, bottom - 2)}), FrontMetal);
     // Rear peep on the flip-up sight, 6 cm from the eye, over the tube.
     Peep(p, 100, 25, Union({Rect(-150, -170, 150, 140, 50), LauncherTube()}));
@@ -593,7 +654,7 @@ void Rpg75(Picture& p, const IronSightOptions& o)
         marks.push_back(Frame(-halfLen, floorY, halfLen, floorY + height, wire));
         marks.push_back(Text(w.label, halfLen + 1.5f, floorY + height - 3, 3, 0.45f));
     }
-    p.Add(Union(marks), FrontMetal);
+    p.Add(Union(marks), Ink);
     p.Add(Union({Frame(-hw - 3, bottom - 3, hw + 9, top, 3), Rect(-5, -400, 5, bottom - 2)}), FrontMetal);
     Peep(p, 100, 25, Union({Rect(-150, -170, 150, 140, 50), LauncherTube()}));
 }
@@ -765,6 +826,27 @@ void G36(Picture& p, const IronSightOptions& o)
 std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& options)
 {
     Picture p;
+    // Iron sights drawn 1.6 times their true size, as if the eye were that much
+    // nearer to them: at true size (even in the 2x zoomed aiming view) a front
+    // post is a few pixels on a screen, where the eye sees it in detail. The
+    // world keeps its zoom and the point of aim stays the picture's centre.
+    // Reflex sights keep their true size (their housing, 15 cm from the eye,
+    // already frames the view), and so do launcher sights, their range and lead
+    // marks being angles in the world; telescopes show their reticles at their
+    // magnification.
+    constexpr float IronSightsCloser = 1.6f;
+    switch (kind)
+    {
+        case SightKind::M16:
+        case SightKind::AK:
+        case SightKind::MP5:
+        case SightKind::M249:
+        case SightKind::MG3:
+        case SightKind::M60:
+        case SightKind::M9:
+        case SightKind::M1911: p.BringCloser(IronSightsCloser); break;
+        default: break;
+    }
     switch (kind)
     {
         case SightKind::M16: M16(p); break;

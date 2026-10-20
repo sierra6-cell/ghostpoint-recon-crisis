@@ -773,13 +773,16 @@ std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
 // w\<file>.p3d; returns the modelOptics value for it.
 // Sight pictures the user can edit: `gr mod` writes each drawn picture to
 // <mod>\sights\default\<file>.png, and a picture saved as <mod>\sights\<file>.png
-// (square, a power of two such as 1024; transparent where the view is clear)
+// (square, a power of two such as 2048; transparent where the view is clear)
 // is used instead. Empty: off.
 fs::path GSightFolder;
 
 std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file)
 {
-    auto img = Poseidon::Image::FromRGBA(1024, 1024, DrawSight(kind, zoom));
+    // sights over the whole screen 2048 pixels, about the screen's own (crisp at
+    // 1080p and up); scopes, drawn in the engine's picture-in-picture, 1024
+    const int size = zoom <= Poseidon::WeaponHandling::ScopeZoomMax ? 1024 : 2048;
+    auto img = Poseidon::Image::FromRGBA(size, size, DrawSight(kind, zoom, size));
     if (!GSightFolder.empty())
     {
         fs::create_directories(GSightFolder / "default");

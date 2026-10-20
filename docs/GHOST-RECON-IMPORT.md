@@ -222,7 +222,22 @@ Sights stretch over the whole screen (drawn for 16:9). Magnified scopes
 picture-in-picture aperture (0.47 of the screen height). The overlay quad is
 mirrored by Draw2D, so its u runs right to left. The pictures are stored as
 ARGB4444, so colours sit on its 4-bit levels (between them dark greys round
-to tinted ones).
+to tinted ones); the painter picks the levels itself with an ordered dither,
+the same on every channel, so shading keeps its gradients. Pictures over the
+whole screen are 2048 pixels, scopes 1024.
+
+Iron sights are drawn 1.6 times their true size (`IronSightsCloser`), as if
+the eye were nearer to them: at true size, even in the 2x aiming view (stock:
+`initFov` 0.7, `opticsZoom` 0.35, as ours), a front post is a few pixels on a
+screen. The world keeps its zoom and the point of aim is the picture's
+centre. Reflex sights and launcher sights keep their true size (a launcher's
+range and lead marks are angles in the world). The front and rear sights are
+blued steel, bevelled: lit along the edges facing the light (from above, a
+little from the left) and dark along those facing away (`Bevel`), the rear
+sight out of focus. The AK shows its front post between its ears in the
+leaf's notch, the leaf on its block and the dust cover running back to the
+eye; the M249 its guard wings and drums; the LAW's clear front sight its
+range ladder printed red-brown, numbered in metres, with lead crosses.
 
 Scopes have their real magnification (not Ghost Recon's zoom levels): M24 10x
 (Leupold Mark 4 M3A), SVD 4x (PSO-1), SA80 4x (the SUSAT, drawn: a tapered
@@ -258,7 +273,7 @@ engine applies after every addon, protected classes included
 **Editing the sight pictures.** `gr mod` writes every drawn sight picture to
 `<mod>\sights\default\<name>.png` (for example `sight_m16.png`,
 `m4cco_sight.png`). A picture saved as `<mod>\sights\<name>.png` (square,
-1024 x 1024 or another power of two, transparent where the view is clear) is
+2048 x 2048 or another power of two, transparent where the view is clear) is
 used in its place on the next `gr mod`. Iron sights are stretched over the
 whole (16:9) screen, so draw them squeezed sideways; magnified scopes are
 shown 4:3 inside the round picture-in-picture aperture.
