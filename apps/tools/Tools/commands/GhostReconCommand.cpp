@@ -557,7 +557,14 @@ void SetupModel(CLI::App& gr)
 std::string ShortStem(const std::string& texture)
 {
     std::string stem = Lower(fs::path(texture).stem().string());
+    // Island Thunder's "_body_cuba" textures
+    const std::string cuba = "_body_cuba";
+    if (stem.size() > cuba.size() && stem.compare(stem.size() - cuba.size(), cuba.size(), cuba) == 0)
+    {
+        stem = stem.substr(0, stem.size() - cuba.size()) + "_c";
+    }
     for (auto [from, to] : {std::pair<const char*, const char*>{"ice_rebel_georgian_", "geo_"},
+                            {"buzz_gordon_", "gordon_"},
                             {"ice_rebel_", "reb_"},
                             {"jackstone_", "stone_"},
                             {"jack_stone_", "stone_"},
@@ -581,11 +588,95 @@ std::string ShortStem(const std::string& texture)
 // erased each other and showed the ground through; cut-outs are alpha-tested
 // and occlude, like the stock foliage. The colour of the cleared texels is
 // kept (filtering at the edges blends it in).
-void MakeCutout(std::vector<uint8_t>& rgba)
+void MakeCutout(std::vector<uint8_t>& rgba, int width = 0, int height = 0)
 {
     for (size_t i = 3; i < rgba.size(); i += 4)
     {
         rgba[i] = rgba[i] >= 128 ? 255 : 0;
+    }
+    if (width <= 0 || height <= 0 || static_cast<size_t>(width) * height * 4 != rgba.size())
+    {
+        return;
+    }
+    // the clear texels take the colour of the solid ones next to them (grown
+    // outward a texel at a time, then the rest the mean solid colour): filtering
+    // and the smaller mipmaps mix the clear texels' colour into the edges, and
+    // Ghost Recon leaves it white or grey, which fringed the leaves light
+    std::vector<uint8_t> filled(static_cast<size_t>(width) * height);
+    double sum[3] = {0, 0, 0};
+    size_t solid = 0;
+    for (size_t p = 0; p < filled.size(); p++)
+    {
+        filled[p] = rgba[p * 4 + 3] != 0;
+        if (filled[p])
+        {
+            for (int c = 0; c < 3; c++)
+            {
+                sum[c] += rgba[p * 4 + c];
+            }
+            solid++;
+        }
+    }
+    if (solid == 0 || solid == filled.size())
+    {
+        return;
+    }
+    for (int pass = 0; pass < 16; pass++)
+    {
+        std::vector<uint8_t> next = filled;
+        bool grew = false;
+        for (int y = 0; y < height; y++)
+        {
+            for (int x = 0; x < width; x++)
+            {
+                const size_t p = static_cast<size_t>(y) * width + x;
+                if (filled[p])
+                {
+                    continue;
+                }
+                int acc[3] = {0, 0, 0}, n = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const int nx = (x + dx + width) % width, ny = (y + dy + height) % height;
+                        const size_t q = static_cast<size_t>(ny) * width + nx;
+                        if (filled[q])
+                        {
+                            for (int c = 0; c < 3; c++)
+                            {
+                                acc[c] += rgba[q * 4 + c];
+                            }
+                            n++;
+                        }
+                    }
+                }
+                if (n > 0)
+                {
+                    for (int c = 0; c < 3; c++)
+                    {
+                        rgba[p * 4 + c] = static_cast<uint8_t>(acc[c] / n);
+                    }
+                    next[p] = 1;
+                    grew = true;
+                }
+            }
+        }
+        filled.swap(next);
+        if (!grew)
+        {
+            break;
+        }
+    }
+    for (size_t p = 0; p < filled.size(); p++)
+    {
+        if (!filled[p])
+        {
+            for (int c = 0; c < 3; c++)
+            {
+                rgba[p * 4 + c] = static_cast<uint8_t>(sum[c] / solid);
+            }
+        }
     }
 }
 
@@ -619,7 +710,7 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
         }
         if (cutout && rsb.bitsAlpha)
         {
-            MakeCutout(rsb.rgba);
+            MakeCutout(rsb.rgba, rsb.width, rsb.height);
         }
         auto img = Poseidon::Image::FromRGBA(rsb.width, rsb.height, rsb.rgba);
         auto fmt = rsb.bitsAlpha ? Poseidon::PixelFormat::ARGB4444 : Poseidon::PixelFormat::DXT1;
@@ -2295,6 +2386,63 @@ const ExtraSoldier ExtraSoldiers[] = {
     // L85; the G36 soldier: Klaus Henkel, the German one
     {"Mods/Origmiss/Character/Specialists/nigel_tunney.chr", "uk_tunney", "sp_"},
     {"Mods/Origmiss/Character/Specialists/klaus_henkel.chr", "de_henkel", "sp_"},
+    // variants a class's soldiers are chosen from at random (SoldierModels):
+    // Island Thunder's Ghosts, the plain US soldier, the woodland Russians'
+    // other kits and the southern (summer) Russians; tank crews; the US
+    // officer, Buzz Gordon in Island Thunder's kit
+    {"Mods/Mp2/Character/Allied/ica_us_rifleman_cuba.chr", "us_rifleman_it", "ic_"},
+    {"Mods/Mp2/Character/Allied/ica_us_support_cuba.chr", "us_support_it", "ic_"},
+    {"Mods/Mp2/Character/Allied/ica_us_demolition_cuba.chr", "us_demolition_it", "ic_"},
+    {"Mods/Mp2/Character/Allied/ica_us_sniper_cuba.chr", "us_sniper_it", "ic_"},
+    {"Mods/Origmiss/Character/Allied/npc_us_soldier.chr", "us_soldier", ""},
+    {"Mods/Origmiss/Character/Allied/npc_us_tanker.chr", "us_tanker", ""},
+    {"Mods/Mp2/Character/specialists/buzz_gordon_cuba.chr", "us_gordon", "sc_"},
+    {"Mods/Origmiss/Character/RS_north/rs_north_aksh.chr", "ru_aksh", "rn_"},
+    {"Mods/Origmiss/Character/RS_north/rs_north_garm.chr", "ru_guard", "rn_"},
+    {"Mods/Origmiss/Character/RS_north/rs_north_frad.chr", "ru_radio", "rn_"},
+    {"Mods/Origmiss/Character/RS_north/rs_north_tank.chr", "ru_tanker", "rn_"},
+    {"Mods/Origmiss/Character/RS_south/rs_south_ak74.chr", "rs_rifleman", "rz_"},
+    {"Mods/Origmiss/Character/RS_south/rs_south_aksh.chr", "rs_aksh", "rz_"},
+    {"Mods/Origmiss/Character/RS_south/rs_south_gp25.chr", "rs_grenadier", "rz_"},
+    {"Mods/Origmiss/Character/RS_south/rs_south_pkm.chr", "rs_gunner", "rz_"},
+    {"Mods/Origmiss/Character/RS_south/rs_south_svd.chr", "rs_sniper", "rz_"},
+    {"Mods/Origmiss/Character/RS_south/rs_south_frad.chr", "rs_radio", "rz_"},
+};
+
+// Soldier model pools: a soldier of the class gets one of the models at
+// random when created (the engine's CfgVehicles variants[], VehicleTypes'
+// NewVehicle); the first is the class's own model.
+struct SoldierModels
+{
+    const char* className;
+    std::vector<const char*> models;
+};
+const SoldierModels SoldierModelPools[] = {
+    // US: Ghost Recon's and Island Thunder's Ghosts in the kit for the role, the
+    // riflemen also the plain US soldier
+    {"SoldierWB", {"us_rifleman", "us_rifleman_it", "us_soldier"}},
+    {"SoldierWG", {"us_rifleman", "us_rifleman_it", "us_soldier"}},
+    {"SoldierWMedic", {"us_rifleman", "us_rifleman_it", "us_soldier"}},
+    {"SoldierWMortar", {"us_rifleman", "us_rifleman_it", "us_soldier"}},
+    {"SoldierWMG", {"us_support", "us_support_it"}},
+    {"SoldierWLAW", {"us_demolition", "us_demolition_it"}},
+    {"SoldierWAT", {"us_demolition", "us_demolition_it"}},
+    {"SoldierWAA", {"us_demolition", "us_demolition_it"}},
+    {"SoldierWMiner", {"us_demolition", "us_demolition_it"}},
+    {"SoldierWSniper", {"us_sniper", "us_sniper_it"}},
+    {"SoldierWLAWSniper", {"us_sniper", "us_sniper_it"}},
+    // Russians: woodland (north) or summer (south) kit, with or without a helmet
+    {"SoldierEB", {"ru_rifleman", "ru_aksh", "ru_guard", "rs_rifleman", "rs_aksh"}},
+    {"SoldierELAW", {"ru_rifleman", "ru_aksh", "ru_guard", "rs_rifleman", "rs_aksh"}},
+    {"SoldierEAT", {"ru_rifleman", "ru_aksh", "ru_guard", "rs_rifleman", "rs_aksh"}},
+    {"SoldierEAA", {"ru_rifleman", "ru_aksh", "ru_guard", "rs_rifleman", "rs_aksh"}},
+    {"SoldierEMedic", {"ru_rifleman", "ru_aksh", "ru_guard", "rs_rifleman", "rs_aksh"}},
+    {"SoldierEMiner", {"ru_rifleman", "ru_aksh", "ru_guard", "rs_rifleman", "rs_aksh"}},
+    {"SoldierEG", {"ru_grenadier", "rs_grenadier"}},
+    {"SoldierEMG", {"ru_gunner", "rs_gunner"}},
+    {"SoldierESniper", {"ru_sniper", "rs_sniper"}},
+    {"OfficerE", {"ru_radio", "rs_radio"}},
+    {"OfficerENight", {"ru_radio", "rs_radio"}},
 };
 
 // Cold War Assault's Soviet infantry, replaced: each class keeps its role,
@@ -2325,17 +2473,17 @@ const EastSoldier EastSoldiers[] = {
     {"SoldierEAA", "SoldierELAW", "ru_rifleman", R"("GR_AK74","9K32Launcher","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","9K32Launcher")"},
     {"SoldierESniper", "SoldierEB", "ru_sniper", R"("GR_SVD","Throw","Put")", R"("GR_SVD","GR_SVD","GR_SVD","GR_SVD")"},
-    {"SoldierEMedic", "SoldierEB", "ru_enlisted", R"("GR_AK74","Throw","Put")",
+    {"SoldierEMedic", "SoldierEB", "ru_rifleman", R"("GR_AK74","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74")"},
-    {"SoldierEMiner", "SoldierEB", "ru_enlisted", R"("GR_AK74","Throw","Put")",
+    {"SoldierEMiner", "SoldierEB", "ru_rifleman", R"("GR_AK74","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","MineE","MineE","MineE")"},
-    {"OfficerE", "SoldierEB", "ru_officer", R"("GR_AKS74U","Binocular","Tokarev","Throw","Put")",
+    {"OfficerE", "SoldierEB", "ru_radio", R"("GR_AKS74U","Binocular","Tokarev","Throw","Put")",
      R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TokarevMag","TokarevMag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"OfficerENight", "SoldierEB", "ru_officer_n", R"("GR_AK74GL","Binocular","NVGoggles","Throw","Put")",
+    {"OfficerENight", "SoldierEB", "ru_radio", R"("GR_AK74GL","Binocular","NVGoggles","Throw","Put")",
      R"("AK74","AK74","AK74","AK74","HandGrenade","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
     {"SoldierESaboteur", "SoldierEB", "ru_aks", R"("GR_AKS74U","Tokarev","Throw","Put")",
      R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TokarevMag","TokarevMag","TimeBomb","TimeBomb","TimeBomb")"},
-    {"SoldierECrew", "SoldierEB", nullptr, nullptr, nullptr},
+    {"SoldierECrew", "SoldierEB", "ru_tanker", nullptr, nullptr},
     {"SoldierEPilot", "SoldierEB", nullptr, nullptr, nullptr},
     {"GeneralE", "SoldierEB", nullptr, nullptr, nullptr},
     {"Angelina", "SoldierEB", nullptr, nullptr, nullptr},
@@ -2368,11 +2516,11 @@ const EastSoldier WestSoldiers[] = {
      R"("GR_M24","GR_M24","GR_M24","GR_M24","LAWLauncher","LAWLauncher")"},
     {"SoldierWMiner", "SoldierWB", "us_demolition", R"("GR_M4","Binocular","Throw","Put")",
      R"("GR_M4","GR_M4","GR_M4","GR_M4","Mine","Mine","Mine")"},
-    {"OfficerW", "SoldierWB", "us_rifleman", R"("GR_M4","Binocular","GR_M9","Throw","Put")",
+    {"OfficerW", "SoldierWB", "us_gordon", R"("GR_M4","Binocular","GR_M9","Throw","Put")",
      R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M9","GR_M9","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"OfficerWNight", "SoldierWB", "us_rifleman", R"("GR_M4","Binocular","NVGoggles","Throw","Put")",
+    {"OfficerWNight", "SoldierWB", "us_gordon", R"("GR_M4","Binocular","NVGoggles","Throw","Put")",
      R"("GR_M4","GR_M4","GR_M4","GR_M4","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"SoldierWCrew", "SoldierWB", nullptr, nullptr, nullptr},
+    {"SoldierWCrew", "SoldierWB", "us_tanker", nullptr, nullptr},
     {"SoldierWPilot", "SoldierWB", nullptr, nullptr, nullptr},
     // the Black Ops: Ghost Recon specialists with suppressed MP5s and M9s
     {"SoldierWSaboteur", "SoldierWB", "bo_stone", R"("GR_MP5SD","GR_M9SD","Throw","Put")",
@@ -4348,7 +4496,15 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     std::vector<fs::path> sources{chr};
     for (const char* suffix : {"_a", "_b"})
     {
-        fs::path lower = chr.parent_path() / (chr.stem().string() + suffix + chr.extension().string());
+        // the lower-detail versions: <name>_a.chr; Island Thunder's <name>_a_cuba.chr
+        std::string stem = chr.stem().string();
+        const std::string cuba = "_cuba";
+        std::string lowerStem = stem + suffix;
+        if (stem.size() > cuba.size() && Lower(stem.substr(stem.size() - cuba.size())) == cuba)
+        {
+            lowerStem = stem.substr(0, stem.size() - cuba.size()) + suffix + stem.substr(stem.size() - cuba.size());
+        }
+        fs::path lower = chr.parent_path() / (lowerStem + chr.extension().string());
         if (fs::exists(lower))
         {
             sources.push_back(lower);
@@ -4388,7 +4544,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
             fs::path dst = staging / (prefix + ShortStem(bodyName) + ".paa");
             if (body.bitsAlpha)
             {
-                MakeCutout(body.rgba);
+                MakeCutout(body.rgba, body.width, body.height);
             }
             auto img = Poseidon::Image::FromRGBA(body.width, body.height, body.rgba);
             if (!Poseidon::PAAEncoder::WritePAA(
@@ -5014,7 +5170,36 @@ void SetupMod(CLI::App& gr)
                         {
                             stock << "\t\tmagazines[]={" << soldier.magazines << "};\n";
                         }
+                        // a model pool: the class lists its variants, subclasses differing
+                        // only in the model, and one is created at random in its place
+                        // (typeOf still names the class: variantOf)
+                        const SoldierModels* pool = nullptr;
+                        for (const auto& p : SoldierModelPools)
+                        {
+                            if (std::string(p.className) == soldier.className)
+                            {
+                                pool = &p;
+                            }
+                        }
+                        if (pool && pool->models.size() > 1)
+                        {
+                            stock << "\t\tvariants[]={";
+                            for (size_t i = 0; i < pool->models.size(); i++)
+                            {
+                                stock << (i ? "," : "") << "\"" << soldier.className << "_m" << i << "\"";
+                            }
+                            stock << "};\n";
+                        }
                         stock << "\t};\n";
+                        if (pool && pool->models.size() > 1)
+                        {
+                            for (size_t i = 0; i < pool->models.size(); i++)
+                            {
+                                stock << "\tclass " << soldier.className << "_m" << i << ": " << soldier.className
+                                      << "\n\t{\n\t\tscope=1;\n\t\tvariantOf=\"" << soldier.className
+                                      << "\";\n\t\tmodel=\"\\gr\\" << pool->models[i] << "\";\n\t};\n";
+                            }
+                        }
                     };
                     for (const auto& east : EastSoldiers)
                     {

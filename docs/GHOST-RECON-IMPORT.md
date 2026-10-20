@@ -361,7 +361,11 @@ after its front, as on the ghillie-covered M24. Their see-through textures are c
 solid or clear, `MakeCutout`): the engine draws a texture with partly clear
 texels as glass, not hiding what is behind it, so overlapping leaf cards
 erased each other. Soldier and weapon textures are made cut-outs the same
-way (the Russian sniper's ghillie suit was see-through). Textures go to `\gr\f\`.
+way (the Russian sniper's ghillie suit was see-through). Cut-outs are alpha-tested, not
+blended (`ShapeSetup`: an alpha texture whose alpha is only clear or solid
+gets `IsTransparent`): blended, their mipmaps' averaged edges were partly
+see-through and still wrote depth. Their clear texels take the neighbouring
+solid colour (no light fringe at the edges). Textures go to `\gr\f\`.
 
 The forest blocks (`les` models, whole stands of trees in one model) are
 Nogova's, copied from the game's `O.pbo` (`tree\les_nw_*`) into the same
@@ -689,3 +693,24 @@ throwing a grenade, in all three stances, from Ghost Recon's own animations.
    enemies.
 3. Batch conversion of the whole install.
 4. Maps and vegetation study (`.map`, `.sht`).
+
+## Soldier model variants
+
+A soldier class can list model variants: `variants[]` in its CfgVehicles
+class names subclasses that differ only in `model` (with `variantOf` naming
+the class), and `NewVehicle` creates one of them at random in its place, so a
+squad of riflemen does not all wear the same kit. `typeOf` still returns the
+class (`variantOf`), and `countType` and other kind-of tests see a subclass.
+A class that only inherits a list (its variants are not its own subclasses,
+e.g. an addon soldier deriving from `SoldierWB`) is created as itself.
+`gr mod` writes the pools from `SoldierModelPools`:
+
+- US riflemen (rifleman, grenadier, medic, mortar): Ghost Recon's Ghost,
+  Island Thunder's Ghost, or the plain US soldier; gunners, demolition and
+  snipers: Ghost Recon's or Island Thunder's Ghost of the role.
+- Russian riflemen (and medics and miners): woodland AK-74, woodland AKS with
+  helmet, woodland guard, southern (summer) AK-74 or southern AKS with helmet;
+  grenadiers, gunners and snipers: woodland or southern; officers: the
+  woodland or southern radio operator.
+- Fixed: US officers Buzz Gordon (Island Thunder), tank crews the US tanker
+  and the woodland Russian tank crew. Pilots stay stock.

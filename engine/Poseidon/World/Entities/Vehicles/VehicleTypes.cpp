@@ -10,6 +10,8 @@
 
 #include <Poseidon/World/Entities/Vehicles/AllVehicles.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Random/randomGen.hpp>
+#include <algorithm>
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
 #include <string.h>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
@@ -519,6 +521,25 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
     if (!CheckAccessCreate(type->GetParamEntry()))
     {
         return nullptr;
+    }
+
+    // Model variants: a class listing variants[] (subclasses differing in their
+    // model; the Ghost Recon mod's soldiers) is created as one of them, picked
+    // at random. A class that only inherits the list (its variants are not its
+    // subclasses) is created as itself.
+    {
+        const ParamEntry* variants = type->GetParamEntry().FindEntry("variants");
+        if (variants && variants->IsArray() && variants->GetSize() > 0)
+        {
+            const int n = variants->GetSize();
+            const int pick = std::min(n - 1, static_cast<int>(GRandGen.RandomValue() * n));
+            RString name = (*variants)[pick];
+            EntityAIType* variant = dynamic_cast<EntityAIType*>(VehicleTypes.New(name));
+            if (variant && variant != type && variant->IsKindOf(type))
+            {
+                return NewVehicle(variant, shapeName, fullCreate);
+            }
+        }
     }
 
     RString simName = type->_simName;

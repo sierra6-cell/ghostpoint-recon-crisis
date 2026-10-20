@@ -555,6 +555,11 @@ GameValue ObjGetType(const GameState* state, GameValuePar oper1)
         if (etype)
         {
             type = etype->GetName();
+            // a model variant names the class it stands in for (CfgVehicles variants[])
+            if (const ParamEntry* of = etype->GetParamEntry().FindEntry("variantOf"))
+            {
+                type = *of;
+            }
         }
     }
     return type;

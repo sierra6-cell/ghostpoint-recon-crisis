@@ -727,7 +727,17 @@ float Shape::LoadTagged(QIStream& f, bool reversed, int ver, bool geometryOnly, 
         if (texture)
         {
             texture->LoadHeaders();
-            if (texture->IsAlpha())
+            // An alpha-channel texture whose alpha is only clear or solid (a
+            // cut-out: leaves, ghillie strands) is alpha-tested, not blended:
+            // blended, its mipmaps' averaged edges came out partly see-through
+            // and still wrote depth, hiding what the same model drew behind
+            // them (the body under a ghillie suit, the branches behind a leaf
+            // card) and fringing the edges with the clear texels' colour.
+            if (texture->IsAlpha() && texture->GetAlphaClass() == AlphaStats::Cutout)
+            {
+                spec |= IsTransparent;
+            }
+            else if (texture->IsAlpha())
             {
                 spec |= IsAlpha | IsAlphaOrdered;
             }
