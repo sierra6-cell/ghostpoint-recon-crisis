@@ -400,7 +400,7 @@ included. Then, in the six outside LODs, the stock turret's and gun's faces
 (`otocvez`, `otochlaven`, but for the crew proxies, the muzzle flash and the
 turret's interior and roof fittings) make way for Ghost Recon's turret and
 gun, in those selections. The turret's origin goes on the stock turret axis
-point (`osaveze`), scaled 0.95 and set 0.2 m down so it sits on the stock
+point (`osaveze`), scaled 0.98 (the stock tank against the real one: 3.51 m across the tracks against 3.59 m; Ghost Recon's is near life size) and set 0.2 m down so it sits on the stock
 deck. The gun axis (`osahlavne`) moves to Ghost Recon's trunnions and the
 muzzle points (`usti hlavne`, `konec hlavne`) to its muzzle.
 

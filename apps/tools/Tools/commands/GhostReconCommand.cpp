@@ -2662,11 +2662,12 @@ void ToneDownNogovaForests(const fs::path& addon, const fs::path& data3d, const 
 // geometries are the stock ones.
 namespace T72
 {
-// Ghost Recon's T-72 against the stock one: scale (the stock tank is a little
-// smaller), and the turret's origin above the stock turret axis point. Ghost
-// Recon's origin sits 0.1 m under its own hull's deck; the stock deck under
-// the turret is 0.12 m below the axis point.
-constexpr float Scale = 0.95f;
+// Ghost Recon's T-72 against the stock one: scale, the stock tank's size
+// against the real one's (3.51 m across the tracks against 3.59 m; Ghost
+// Recon's is near life size), and the turret's origin above the stock turret
+// axis point. Ghost Recon's origin sits 0.1 m under its own hull's deck; the
+// stock deck under the turret is 0.12 m below the axis point.
+constexpr float Scale = 0.98f;
 constexpr float Lift = -0.2f;
 // The gun's trunnions in the turret's frame (iv_tank_t72.pob's object list).
 constexpr GR::Vec3 GunPivot{1.511f, 0.0155f, 0.363f};
