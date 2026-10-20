@@ -398,20 +398,43 @@ the same for any binarized model):
 The round trip renders the same as the stock model, crew and lighting
 included. Then, in the six outside LODs, the stock turret's and gun's faces
 (`otocvez`, `otochlaven`, but for the crew proxies, the muzzle flash and the
-turret's interior) make way for Ghost Recon's turret and gun, in those
-selections. The interior (the commander's station and periscopes
-`t72_com_*`, the breech and the gunner's sight `t72_gun_*`, the turret
-ceiling and ring `t72_vez_strop`, `t72_vez_okolo`) stays wherever it is inside
-Ghost Recon's turret shell or below the deck (a point counts as inside when
-most of five rays from it cross the shell an odd number of times); the
-stock pieces that stand higher than Ghost Recon's lower roof (the
-commander's cupola, the gunner's sight head) would poke through it and go.
-The turret's origin goes on the stock turret axis point (`osaveze`), scaled
-0.95 and set 0.2 m down so it sits on the stock deck. The gun axis (`osahlavne`) moves to Ghost
-Recon's trunnions and the muzzle points (`usti hlavne`, `konec hlavne`) to its
-muzzle. The inside (view) LODs and the collision and fire geometries stay
-stock. The texture goes to `\gr\v\`; it is Ghost Recon's desert sand scheme,
-on the green stock hull.
+turret's interior and roof fittings) make way for Ghost Recon's turret and
+gun, in those selections. The turret's origin goes on the stock turret axis
+point (`osaveze`), scaled 0.95 and set 0.2 m down so it sits on the stock
+deck. The gun axis (`osahlavne`) moves to Ghost Recon's trunnions and the
+muzzle points (`usti hlavne`, `konec hlavne`) to its muzzle.
+
+The turret is Ghost Recon's shape with the stock roof, whose hatches fit the
+stock interior and crew. Ghost Recon's turret comes apart into its pieces
+(meshes sharing no vertex): the shell, its roof fittings (cupola, hatches,
+sights, searchlight) and the cupola machine gun. The shell's upper vertices
+are raised to the stock roof where that is higher (Ghost Recon's roof is about
+15 cm lower; at most 20 cm, so the shell keeps its shape). Ghost Recon's roof
+fittings are left out and the stock ones kept: the commander's cupola, which
+turns (`otocvelitele`), with its searchlight and hatch, the gunner's hatch
+(`poklop_gunner`, `poklop_commander` still open and close), and the sight
+head and periscopes on the roof. Ghost Recon's machine gun (a DShK/NSVT) goes
+onto the stock cupola where it stood on Ghost Recon's, facing back as a T-72's
+does while the commander is inside (his sight cannot look where the gun
+points); it turns with the cupola. It does not fire: the engine arms one
+turret.
+
+The interior (the commander's station and periscopes `t72_com_*`, the breech
+and the gunner's sight `t72_gun_*`, the turret ceiling and ring
+`t72_vez_strop`, `t72_vez_okolo`) stays wherever Ghost Recon's turret or the
+stock cupola and hatches cover it, or below the deck (a point counts as inside
+the turret when most of five rays from it cross the shell an odd number of
+times).
+
+The texture (`\gr\v\iv_tank_t72.paa`) is Ghost Recon's repainted in the stock
+T-72's green: each texel keeps its brightness against the texture's mean
+(panel lines, rivets, wear), times the brightness of the stock turret side's
+paint (its light and dark patches), on the stock colour for the height it is
+drawn at (the turret's and gun's faces drawn into the texture give each texel
+its height): darker and bluer near the deck as the hull's skirts are, a
+lighter band below the roof's edge, the roof's green on top (`T72::Shade`,
+from the stock textures' rows). The inside (view) LODs and the collision and
+fire geometries stay stock.
 
 ## Radio voices
 

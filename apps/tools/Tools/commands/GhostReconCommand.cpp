@@ -13,6 +13,7 @@
 #include <Poseidon/Asset/Formats/RTM/RTMReader.hpp>
 #include <Poseidon/Graphics/Textures/Image.hpp>
 #include <Poseidon/Graphics/Textures/ImageContainer.hpp>
+#include <Poseidon/Graphics/Textures/PAADecoder.hpp>
 #include <Poseidon/Graphics/Textures/PAAEncoder.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 
@@ -2652,9 +2653,13 @@ void ToneDownNogovaForests(const fs::path& addon, const fs::path& data3d, const 
 // place of its own in the outside LODs. The engine turns them about the stock
 // axes of the memory LOD ("osaveze" the turret's, "osahlavne" the gun's): the
 // Ghost Recon turret goes on the turret axis, and the gun axis and the muzzle
-// points ("usti hlavne", "konec hlavne") move to its gun. The stock crew
-// proxies stay, and the inside (view) LODs and the geometries are the stock
-// ones.
+// points ("usti hlavne", "konec hlavne") move to its gun. The turret has the
+// stock roof: Ghost Recon's roof raised to the stock one's height, the stock
+// commander's cupola, hatches and sight head instead of Ghost Recon's (they
+// fit the stock interior and crew), and Ghost Recon's machine gun on the
+// stock cupola, facing back. The texture is repainted in the stock green. The
+// stock crew proxies and interior stay, and the inside (view) LODs and the
+// geometries are the stock ones.
 namespace T72
 {
 // Ghost Recon's T-72 against the stock one: scale (the stock tank is a little
@@ -2672,9 +2677,50 @@ GR::Vec3 ToFile(const GR::Vec3& v)
 {
     return {v.y, v.z, -v.x};
 }
+
+// The stock turret's interior: the commander's station and periscopes
+// (t72_com_*), the breech and the gunner's sight (t72_gun_*), the turret
+// ceiling and ring (t72_vez_strop, t72_vez_okolo).
+bool Inside(const std::string& texture)
+{
+    const std::string t = Lower(texture);
+    for (const char* prefix : {"data\\t72_com_", "data\\t72_gun_", "data\\t72_vez_strop", "data\\t72_vez_okolo"})
+    {
+        if (t.rfind(prefix, 0) == 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The stock T-72's colour by height on the turret (0 the deck, 1 the roof),
+// RGB, from the stock textures' rows: darker and bluer low down (as the hull's
+// skirts go), a lighter band below the roof's edge, the roof's green on top.
+void Shade(float height, float rgb[3])
+{
+    struct Stop
+    {
+        float at, r, g, b;
+    };
+    static const Stop stops[] = {{0.0f, 60, 63, 57}, {0.3f, 72, 78, 52}, {0.65f, 98, 104, 66}, {1.0f, 92, 102, 58}};
+    const size_t n = sizeof(stops) / sizeof(stops[0]);
+    height = std::clamp(height, 0.0f, 1.0f);
+    for (size_t i = 1; i < n; i++)
+    {
+        if (height <= stops[i].at || i + 1 == n)
+        {
+            const float t = (height - stops[i - 1].at) / (stops[i].at - stops[i - 1].at);
+            rgb[0] = stops[i - 1].r + t * (stops[i].r - stops[i - 1].r);
+            rgb[1] = stops[i - 1].g + t * (stops[i].g - stops[i - 1].g);
+            rgb[2] = stops[i - 1].b + t * (stops[i].b - stops[i - 1].b);
+            return;
+        }
+    }
+}
 } // namespace T72
 
-void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& staging)
+void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
     const fs::path stock = data3d / "t72.p3d";
@@ -2757,11 +2803,211 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
     muzzle->x = tip.x, muzzle->y = tip.y, muzzle->z = tip.z;
     breech->x = tip.x, breech->y = tip.y, breech->z = tip.z + behind;
 
-    const std::string texture = "gr\\v\\" + ShortStem(gr.textures.empty() ? "" : gr.textures[0].name) + ".paa";
-    // Ghost Recon's turret shell, placed: a point is inside it when most rays
-    // from it (up and sideways; the shell is open underneath, and its stowage
-    // boxes are not all closed) cross the shell an odd number of times
-    std::vector<std::array<GR::Vec3, 3>> shell;
+    // Ghost Recon's turret in its pieces (meshes sharing no vertex), placed: the
+    // shell (the biggest), the fittings on its roof and the cupola machine gun.
+    // Relative to the turret axis point, in the stock file frame (front -Z, left
+    // +X): the machine gun stands on the commander's side (right, -X) behind
+    // the cupola, its barrel pointing back.
+    std::vector<int> partOf(turret->positions.size());
+    for (size_t i = 0; i < partOf.size(); i++)
+    {
+        partOf[i] = static_cast<int>(i);
+    }
+    std::function<int(int)> rootOf = [&](int i) { return partOf[i] == i ? i : partOf[i] = rootOf(partOf[i]); };
+    for (const auto& mesh : turret->meshes)
+    {
+        for (const auto& f : mesh.faces)
+        {
+            partOf[rootOf(f.position[1])] = rootOf(f.position[0]);
+            partOf[rootOf(f.position[2])] = rootOf(f.position[0]);
+        }
+    }
+    struct Part
+    {
+        int tris = 0;
+        GR::Vec3 lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+        GR::Vec3 Centre() const { return {(lo.x + hi.x) / 2, (lo.y + hi.y) / 2, (lo.z + hi.z) / 2}; }
+    };
+    std::vector<GR::Vec3> placed(turret->positions.size());
+    for (size_t i = 0; i < placed.size(); i++)
+    {
+        placed[i] = place(turret->positions[i]);
+    }
+    std::map<int, Part> parts;
+    for (const auto& mesh : turret->meshes)
+    {
+        if (mesh.textureIndex < 0)
+        {
+            continue; // untextured: Ghost Recon's own shadow and collision shapes
+        }
+        for (const auto& f : mesh.faces)
+        {
+            Part& part = parts[rootOf(f.position[0])];
+            part.tris++;
+            for (int c = 0; c < 3; c++)
+            {
+                const GR::Vec3& p = placed[f.position[c]];
+                part.lo = {std::min(part.lo.x, p.x), std::min(part.lo.y, p.y), std::min(part.lo.z, p.z)};
+                part.hi = {std::max(part.hi.x, p.x), std::max(part.hi.y, p.y), std::max(part.hi.z, p.z)};
+            }
+        }
+    }
+    int shell = -1;
+    for (const auto& [r, part] : parts)
+    {
+        if (shell < 0 || part.tris > parts[shell].tris)
+        {
+            shell = r;
+        }
+    }
+    const float shellTop = parts[shell].hi.y;
+    enum class Role
+    {
+        Keep,
+        RoofFitting, // Ghost Recon's cupola, hatches and sights: the stock ones replace them
+        MachineGun,
+    };
+    std::map<int, Role> roles;
+    for (const auto& [r, part] : parts)
+    {
+        const GR::Vec3 c = part.Centre();
+        Role role = Role::Keep;
+        if (r != shell && part.lo.y - base.y > 0.9f && part.lo.z - base.z > 0.5f && part.hi.x - base.x < 0)
+        {
+            role = Role::MachineGun;
+        }
+        else if (r != shell && part.lo.y > shellTop - 0.2f && std::abs(c.x - base.x) < 1.0f && c.z - base.z > -0.6f &&
+                 c.z - base.z < 1.0f)
+        {
+            role = Role::RoofFitting;
+        }
+        roles[r] = role;
+    }
+    auto roleOf = [&](int position) { return roles[rootOf(position)]; };
+
+    // The stock roof (the outside LODs' most detailed), as a height over the
+    // ground plan: its top plate without the cupola and the hatches.
+    const MLOD::WriterLod* detailed = nullptr;
+    for (const auto& lod : lods)
+    {
+        if (lod.resolution < 900 && (!detailed || lod.resolution < detailed->resolution))
+        {
+            detailed = &lod;
+        }
+    }
+    auto inSelection = [](const MLOD::WriterLod& lod, size_t f, const char* name)
+    {
+        for (const auto& sel : lod.selections)
+        {
+            if (sel.name == name && f < sel.faces.size() && sel.faces[f])
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    std::vector<std::array<GR::Vec3, 3>> stockRoof;
+    for (size_t f = 0; detailed && f < detailed->faces.size(); f++)
+    {
+        const auto& face = detailed->faces[f];
+        if (Lower(face.texture) != "data\\t72_vez_top.pac" || !inSelection(*detailed, f, "otocvez") ||
+            inSelection(*detailed, f, "otocvelitele") || inSelection(*detailed, f, "poklop_gunner") ||
+            inSelection(*detailed, f, "poklop_commander"))
+        {
+            continue;
+        }
+        for (size_t k = 1; k + 1 < face.vertices.size(); k++)
+        {
+            std::array<GR::Vec3, 3> t;
+            for (int c = 0; c < 3; c++)
+            {
+                const auto& p = detailed->points[face.vertices[c == 0 ? 0 : k + c - 1].point];
+                t[c] = {p.x, p.y, p.z};
+            }
+            stockRoof.push_back(t);
+        }
+    }
+    // the highest stock roof point over (x, z), or none
+    auto roofAt = [&](float x, float z)
+    {
+        float top = -1e9f;
+        for (const auto& t : stockRoof)
+        {
+            const float d = (t[1].x - t[0].x) * (t[2].z - t[0].z) - (t[2].x - t[0].x) * (t[1].z - t[0].z);
+            if (std::abs(d) < 1e-9f)
+            {
+                continue;
+            }
+            const float u = ((x - t[0].x) * (t[2].z - t[0].z) - (t[2].x - t[0].x) * (z - t[0].z)) / d;
+            const float v = ((t[1].x - t[0].x) * (z - t[0].z) - (x - t[0].x) * (t[1].z - t[0].z)) / d;
+            if (u >= -0.01f && v >= -0.01f && u + v <= 1.01f)
+            {
+                top = std::max(top, t[0].y + u * (t[1].y - t[0].y) + v * (t[2].y - t[0].y));
+            }
+        }
+        return top;
+    };
+    // Ghost Recon's shell with the stock roof: its upper vertices raised to the
+    // stock roof where that is higher (Ghost Recon's roof is lower; the stock
+    // hatches, cupola and interior are built to the stock one), at most 20 cm,
+    // so the shell keeps its shape
+    int raised = 0;
+    for (size_t i = 0; i < placed.size(); i++)
+    {
+        if (rootOf(static_cast<int>(i)) != shell || placed[i].y < shellTop - 0.3f)
+        {
+            continue;
+        }
+        const float roof = roofAt(placed[i].x, placed[i].z);
+        if (roof > placed[i].y)
+        {
+            placed[i].y = std::min(roof, placed[i].y + 0.2f);
+            raised++;
+        }
+    }
+
+    // The machine gun onto the stock cupola, where it stood on Ghost Recon's:
+    // the same place relative to the cupola's centre and top
+    GR::Vec3 mgShift{};
+    {
+        Part grCupola;
+        for (const auto& [r, part] : parts)
+        {
+            if (roles[r] == Role::RoofFitting && part.Centre().x < base.x && part.tris > grCupola.tris)
+            {
+                grCupola = part;
+            }
+        }
+        Part stockCupola;
+        for (size_t f = 0; detailed && f < detailed->faces.size(); f++)
+        {
+            if (!inSelection(*detailed, f, "otocvelitele") ||
+                Lower(detailed->faces[f].texture) != "data\\t72_vez_top.pac")
+            {
+                continue;
+            }
+            stockCupola.tris++;
+            for (const auto& v : detailed->faces[f].vertices)
+            {
+                const auto& p = detailed->points[v.point];
+                stockCupola.lo = {std::min(stockCupola.lo.x, p.x), std::min(stockCupola.lo.y, p.y),
+                                  std::min(stockCupola.lo.z, p.z)};
+                stockCupola.hi = {std::max(stockCupola.hi.x, p.x), std::max(stockCupola.hi.y, p.y),
+                                  std::max(stockCupola.hi.z, p.z)};
+            }
+        }
+        if (grCupola.tris > 0 && stockCupola.tris > 0)
+        {
+            const GR::Vec3 a = grCupola.Centre(), b = stockCupola.Centre();
+            mgShift = {b.x - a.x, stockCupola.hi.y - grCupola.hi.y, b.z - a.z};
+        }
+    }
+
+    // Ghost Recon's kept turret, placed, as the shell a point can be inside: a
+    // point is inside when most rays from it (up and sideways; the shell is
+    // open underneath, and its stowage boxes are not all closed) cross it an
+    // odd number of times
+    std::vector<std::array<GR::Vec3, 3>> shellTris;
     for (const auto& mesh : turret->meshes)
     {
         if (mesh.textureIndex < 0)
@@ -2770,8 +3016,10 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
         }
         for (const auto& f : mesh.faces)
         {
-            shell.push_back({place(turret->positions[f.position[0]]), place(turret->positions[f.position[1]]),
-                             place(turret->positions[f.position[2]])});
+            if (roleOf(f.position[0]) == Role::Keep)
+            {
+                shellTris.push_back({placed[f.position[0]], placed[f.position[1]], placed[f.position[2]]});
+            }
         }
     }
     auto sub = [](const GR::Vec3& a, const GR::Vec3& b) { return GR::Vec3{a.x - b.x, a.y - b.y, a.z - b.z}; };
@@ -2788,7 +3036,7 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
         for (const auto& dir : rays)
         {
             int crossings = 0;
-            for (const auto& t : shell)
+            for (const auto& t : shellTris)
             {
                 // Moller-Trumbore
                 const GR::Vec3 e1 = sub(t[1], t[0]), e2 = sub(t[2], t[0]);
@@ -2811,7 +3059,8 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
     // Ghost Recon's origin sits 0.1 m under its own deck
     const float deck = base.y + 0.1f * T72::Scale;
 
-    int replaced = 0, keptInside = 0;
+    const std::string texture = "gr\\v\\" + ShortStem(gr.textures.empty() ? "" : gr.textures[0].name) + ".paa";
+    int replaced = 0, keptInside = 0, keptRoof = 0;
     for (auto& lod : lods)
     {
         if (lod.resolution >= 900)
@@ -2831,43 +3080,72 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
                                       std::vector<bool>(lod.faces.size(), false)});
             return &lod.selections.back();
         };
-        // the stock turret and gun out, but for the crew (proxies), the flash
-        // and the turret's interior: the commander's station and periscopes
-        // (t72_com_*), the breech and the gunner's sight (t72_gun_*), the
-        // turret ceiling and ring (t72_vez_strop, t72_vez_okolo)
-        auto inside = [](const std::string& texture)
-        {
-            const std::string t = Lower(texture);
-            for (const char* prefix : {"data\\t72_com_", "data\\t72_gun_", "data\\t72_vez_strop", "data\\t72_vez_okolo"})
-            {
-                if (t.rfind(prefix, 0) == 0)
-                {
-                    return true;
-                }
-            }
-            return false;
-        };
+        // The stock turret and gun out, but for the crew (proxies), the flash,
+        // the roof's fittings and the interior.
+        // Roof fittings: the commander's cupola (it turns: otocvelitele) with its
+        // searchlight and hatch, the gunner's hatch, and what stands on the roof
+        // (the gunner's sight head, periscopes: t55_infra, t55_sum, t72_hlaven_s
+        // above the roof).
         std::vector<bool> drop(lod.faces.size(), false);
         for (const char* name : {"otocvez", "otochlaven"})
         {
             const MLOD::WriterSelection* sel = find(name);
             for (size_t f = 0; f < sel->faces.size(); f++)
             {
-                drop[f] = drop[f] || (sel->faces[f] && !inside(lod.faces[f].texture));
+                drop[f] = drop[f] || (sel->faces[f] && !T72::Inside(lod.faces[f].texture));
             }
         }
-        // interior that would show through Ghost Recon's turret (it is shaped
-        // differently) goes too; below the deck it is inside the hull
+        std::vector<bool> roofFitting(lod.faces.size(), false);
+        GR::Vec3 fitLo{1e9f, 1e9f, 1e9f}, fitHi{-1e9f, -1e9f, -1e9f};
         for (size_t f = 0; f < lod.faces.size(); f++)
         {
-            if (drop[f] || !inside(lod.faces[f].texture))
+            if (!inSelection(lod, f, "otocvez") || inSelection(lod, f, "otochlaven") || T72::Inside(lod.faces[f].texture))
+            {
+                continue;
+            }
+            bool fitting = inSelection(lod, f, "otocvelitele") || inSelection(lod, f, "poklop_gunner") ||
+                           inSelection(lod, f, "poklop_commander");
+            const std::string t = Lower(lod.faces[f].texture);
+            if (!fitting && (t == "data\\t55_infra.pac" || t == "data\\t55_sum.pac" || t == "data\\t72_hlaven_s.pac"))
+            {
+                fitting = true;
+                for (const auto& v : lod.faces[f].vertices)
+                {
+                    const auto& p = lod.points[v.point];
+                    const float roof = roofAt(p.x, p.z);
+                    fitting = fitting && roof > -1e8f && p.y >= roof - 0.03f;
+                }
+            }
+            if (fitting)
+            {
+                roofFitting[f] = true;
+                drop[f] = false;
+                keptRoof++;
+                for (const auto& v : lod.faces[f].vertices)
+                {
+                    const auto& p = lod.points[v.point];
+                    fitLo = {std::min(fitLo.x, p.x), std::min(fitLo.y, p.y), std::min(fitLo.z, p.z)};
+                    fitHi = {std::max(fitHi.x, p.x), std::max(fitHi.y, p.y), std::max(fitHi.z, p.z)};
+                }
+            }
+        }
+        // the interior stays where Ghost Recon's turret or the stock cupola and
+        // hatches cover it, or below the deck (inside the hull)
+        auto covered = [&](const MLOD::WriterLod::Point& p)
+        {
+            const bool underFittings = p.x > fitLo.x - 0.02f && p.x < fitHi.x + 0.02f && p.z > fitLo.z - 0.02f &&
+                                       p.z < fitHi.z + 0.02f && p.y < fitHi.y + 0.02f;
+            return p.y <= deck || enclosed(p.x, p.y, p.z) || underFittings;
+        };
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            if (drop[f] || roofFitting[f] || !T72::Inside(lod.faces[f].texture))
             {
                 continue;
             }
             for (const auto& v : lod.faces[f].vertices)
             {
-                const auto& p = lod.points[v.point];
-                drop[f] = drop[f] || (p.y > deck && !enclosed(p.x, p.y, p.z));
+                drop[f] = drop[f] || !covered(lod.points[v.point]);
             }
         }
         for (const auto& sel : lod.selections)
@@ -2882,7 +3160,7 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
         }
         for (size_t f = 0; f < lod.faces.size(); f++)
         {
-            keptInside += !drop[f] && inside(lod.faces[f].texture);
+            keptInside += !drop[f] && T72::Inside(lod.faces[f].texture);
         }
         std::vector<MLOD::WriterFace> faces;
         for (size_t f = 0; f < lod.faces.size(); f++)
@@ -2906,18 +3184,29 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
             sel.faces = std::move(kept);
         }
 
-        // Ghost Recon's: the turret, and the gun in the gun's selection too
-        for (const GR::GeometryObject* object : {turret, gun})
+        // Ghost Recon's: the turret (its roof fittings left out, its machine gun
+        // on the stock cupola, turning with it), and the gun in the gun's
+        // selection too
+        struct Piece
         {
-            const GR::Vec3 offset = object == gun ? T72::GunPivot : GR::Vec3{};
+            const GR::GeometryObject* object;
+            Role role;
+        };
+        for (const Piece& piece : {Piece{turret, Role::Keep}, Piece{turret, Role::MachineGun}, Piece{gun, Role::Keep}})
+        {
+            const bool isGun = piece.object == gun;
             const size_t pointStart = lod.points.size();
             const size_t faceStart = lod.faces.size();
-            for (const auto& p : object->positions)
+            for (size_t i = 0; i < piece.object->positions.size(); i++)
             {
-                const GR::Vec3 v = place(add(offset, p));
+                GR::Vec3 v = isGun ? place(add(T72::GunPivot, piece.object->positions[i])) : placed[i];
+                if (piece.role == Role::MachineGun)
+                {
+                    v = add(v, mgShift);
+                }
                 lod.points.push_back({v.x, v.y, v.z, 0});
             }
-            for (const auto& mesh : object->meshes)
+            for (const auto& mesh : piece.object->meshes)
             {
                 if (mesh.textureIndex < 0)
                 {
@@ -2931,6 +3220,10 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
                 }
                 for (const auto& f : mesh.faces)
                 {
+                    if (!isGun && roleOf(f.position[0]) != piece.role)
+                    {
+                        continue;
+                    }
                     MLOD::WriterFace face;
                     face.texture = texture;
                     for (int c : {0, 1, 2})
@@ -2950,31 +3243,167 @@ void BuildT72(const fs::path& grDir, const fs::path& data3d, const fs::path& sta
                 sel.pointWeights.resize(lod.points.size(), 0.0f);
                 sel.faces.resize(lod.faces.size(), false);
             }
-            for (const char* name : {"otocvez", "otochlaven"})
+            std::vector<const char*> selections = {"otocvez"};
+            if (isGun)
             {
-                if (object == turret && std::string(name) == "otochlaven")
-                {
-                    continue;
-                }
+                selections.push_back("otochlaven");
+            }
+            if (piece.role == Role::MachineGun)
+            {
+                selections.push_back("otocvelitele");
+            }
+            for (const char* name : selections)
+            {
                 MLOD::WriterSelection* sel = find(name);
-                for (size_t p = pointStart; p < lod.points.size(); p++)
-                {
-                    sel->pointWeights[p] = 1;
-                }
                 for (size_t f = faceStart; f < lod.faces.size(); f++)
                 {
                     sel->faces[f] = true;
+                    for (const auto& v : lod.faces[f].vertices)
+                    {
+                        sel->pointWeights[v.point] = 1;
+                    }
                 }
             }
         }
         replaced++;
     }
-    ConvertTextures(gr, pob, (staging / "v").string());
+
+    // The texture, in the stock T-72's green: each texel keeps its brightness
+    // against the texture's mean (Ghost Recon's panel lines, rivets and wear) on
+    // the colour of the stock turret at the height it is drawn at (found by
+    // drawing the turret's and the gun's faces into the texture), darker and
+    // bluer low down as the stock turret and hull are.
+    {
+        const fs::path rsbPath = FindTexture(pob, FindInstallRoot(pob), gr.textures.empty() ? "" : gr.textures[0].name);
+        GR::RsbImage rsb = rsbPath.empty() ? GR::RsbImage{} : GR::ReadRsb(ReadFile(rsbPath));
+        if (rsb.rgba.empty())
+        {
+            std::cerr << "  warning: no T-72 texture, the turret is left untextured" << std::endl;
+        }
+        else
+        {
+            const int w = rsb.width, h = rsb.height;
+            std::vector<float> heightSum(static_cast<size_t>(w) * h, 0), heightCount(static_cast<size_t>(w) * h, 0);
+            const float top = roofAt(base.x, base.z) > -1e8f ? roofAt(base.x, base.z) : shellTop;
+            auto level = [&](float y) { return std::clamp((y - deck) / (top - deck), 0.0f, 1.0f); };
+            for (const GR::GeometryObject* object : {turret, gun})
+            {
+                for (const auto& mesh : object->meshes)
+                {
+                    if (mesh.textureIndex < 0)
+                    {
+                        continue;
+                    }
+                    for (const auto& f : mesh.faces)
+                    {
+                        float px[3], py[3], ph[3];
+                        for (int c = 0; c < 3; c++)
+                        {
+                            const GR::Vec3 p = object == gun ? place(add(T72::GunPivot, object->positions[f.position[c]]))
+                                                             : placed[f.position[c]];
+                            px[c] = mesh.uvs[f.corner[c]].x * w;
+                            py[c] = mesh.uvs[f.corner[c]].y * h;
+                            ph[c] = level(p.y);
+                        }
+                        const int x0 = static_cast<int>(std::floor(std::min({px[0], px[1], px[2]})));
+                        const int x1 = static_cast<int>(std::ceil(std::max({px[0], px[1], px[2]})));
+                        const int y0 = static_cast<int>(std::floor(std::min({py[0], py[1], py[2]})));
+                        const int y1 = static_cast<int>(std::ceil(std::max({py[0], py[1], py[2]})));
+                        const float d = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0]);
+                        if (std::abs(d) < 1e-6f || x1 - x0 > 4 * w || y1 - y0 > 4 * h)
+                        {
+                            continue;
+                        }
+                        for (int y = y0; y <= y1; y++)
+                        {
+                            for (int x = x0; x <= x1; x++)
+                            {
+                                const float cx = x + 0.5f, cy = y + 0.5f;
+                                const float u = ((cx - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (cy - py[0])) / d;
+                                const float v = ((px[1] - px[0]) * (cy - py[0]) - (cx - px[0]) * (py[1] - py[0])) / d;
+                                if (u < -0.02f || v < -0.02f || u + v > 1.02f)
+                                {
+                                    continue;
+                                }
+                                const size_t i = static_cast<size_t>(((y % h) + h) % h) * w + ((x % w) + w) % w;
+                                heightSum[i] += ph[0] + u * (ph[1] - ph[0]) + v * (ph[2] - ph[0]);
+                                heightCount[i] += 1;
+                            }
+                        }
+                    }
+                }
+            }
+            double mean = 0;
+            for (size_t i = 0; i < heightSum.size(); i++)
+            {
+                const uint8_t* p = &rsb.rgba[i * 4];
+                mean += 0.299 * p[0] + 0.587 * p[1] + 0.114 * p[2];
+            }
+            mean /= static_cast<double>(heightSum.size());
+            // the stock turret's mottling (the light and dark patches of its
+            // photographed paint): the brightness of the stock turret side's
+            // painted band, laid over the texture
+            std::vector<float> mottle;
+            int mw = 0, mh = 0;
+            {
+                const fs::path dir = staging.parent_path() / "t72tex";
+                fs::create_directories(dir);
+                PboCommand::Extract((cwaDir / "DTA" / "Data.pbo").string(), dir.string(), "t72_vez_side.pac");
+                const Poseidon::DecodedImage side = Poseidon::DecodePAAFile((dir / "t72_vez_side.pac").string());
+                if (side.valid())
+                {
+                    const int r0 = side.height / 8, r1 = side.height * 7 / 8; // the band, without the background
+                    mw = side.width, mh = r1 - r0;
+                    double sum = 0;
+                    for (int y = r0; y < r1; y++)
+                    {
+                        for (int x = 0; x < mw; x++)
+                        {
+                            const uint8_t* q = &side.rgba[(static_cast<size_t>(y) * side.width + x) * 4];
+                            mottle.push_back(0.299f * q[0] + 0.587f * q[1] + 0.114f * q[2]);
+                            sum += mottle.back();
+                        }
+                    }
+                    const float m = static_cast<float>(sum / mottle.size());
+                    for (auto& v : mottle)
+                    {
+                        v = std::pow(std::clamp(v / m, 0.4f, 1.8f), 0.8f);
+                    }
+                }
+            }
+            for (size_t i = 0; i < heightSum.size(); i++)
+            {
+                uint8_t* p = &rsb.rgba[i * 4];
+                const float at = heightCount[i] > 0 ? heightSum[i] / heightCount[i] : 0.5f;
+                float shade[3];
+                T72::Shade(at, shade);
+                const float lum = 0.299f * p[0] + 0.587f * p[1] + 0.114f * p[2];
+                float ratio = std::clamp(static_cast<float>(lum / mean), 0.25f, 2.2f);
+                if (!mottle.empty())
+                {
+                    const int x = static_cast<int>(i % w) % mw, y = static_cast<int>(i / w) % mh;
+                    ratio *= mottle[static_cast<size_t>(y) * mw + x];
+                }
+                for (int k = 0; k < 3; k++)
+                {
+                    p[k] = static_cast<uint8_t>(std::clamp(shade[k] * ratio, 0.0f, 255.0f));
+                }
+            }
+            fs::create_directories(staging / "v");
+            const fs::path dst = staging / "v" / (ShortStem(gr.textures[0].name) + ".paa");
+            auto img = Poseidon::Image::FromRGBA(w, h, rsb.rgba);
+            if (!Poseidon::PAAEncoder::WritePAA(dst.string(), img, Poseidon::PixelFormat::DXT1))
+            {
+                throw std::runtime_error("cannot write " + dst.string());
+            }
+        }
+    }
     auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(stock, std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    std::cout << "T-72: Ghost Recon's turret and gun in " << replaced << " of " << lods.size() << " LODs, " << keptInside
-              << " stock interior faces kept" << std::endl;
+    std::cout << "T-72: Ghost Recon's turret and gun in " << replaced << " of " << lods.size()
+              << " LODs, its roof raised to the stock roof (" << raised << " vertices), " << keptRoof
+              << " stock cupola, hatch and sight faces and " << keptInside << " stock interior faces kept" << std::endl;
 }
 
 // Builds <mod>\Dta\data3d.pbo; foliage textures go to the gr addon's \f\.
@@ -3103,7 +3532,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
         ToneDownNogovaForests(addon, data3d, stagingRoot, staging, blocks, sizeof(blocks) / sizeof(blocks[0]));
     }
 
-    BuildT72(grDir, data3d, staging);
+    BuildT72(grDir, cwaDir, data3d, staging);
 
     fs::create_directories(mod / "Dta");
     if (PboCommand::Pack(data3d.string(), (mod / "Dta" / "data3d.pbo").string(), false) != 0)
