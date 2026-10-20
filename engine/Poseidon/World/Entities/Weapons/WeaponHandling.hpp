@@ -205,6 +205,19 @@ float BreathPeriod(float soundLength, float soundFreq, float winded);
 // `recovery` is the per-second rate tiredness is recovering at (>= 0).
 float UpdateWinded(float winded, float tired, float recovery, float deltaT);
 
+// Battle zero of a hand-held weapon, from its muzzle velocity (m/s): the range
+// (m) at which the round, fired from under the sights, meets the line of sight
+// again on its way down. Rifles and machine guns 300 m, submachine guns 100 m,
+// pistols 25 m.
+float ZeroRange(float muzzleVelocity);
+
+// The direction (unit, world) to fire a round from `muzzle` so it meets the
+// line of sight from `eye` along `sight` (unit) at `range`, under the engine's
+// bullet flight: gravity times `coefGravity` (G 9.81) and drag
+// `airFriction` * v * |v| (negative). Arrays are x, y (up), z.
+void ZeroedDirection(const float muzzle[3], const float eye[3], const float sight[3], float range,
+                     float muzzleVelocity, float airFriction, float coefGravity, float out[3]);
+
 // Dispersion a hand-held weapon fires with, from its config dispersion:
 // scaled by the spread and no tighter than the minimum group (machine guns get
 // a wider cone than their config's rifle-like accuracy).

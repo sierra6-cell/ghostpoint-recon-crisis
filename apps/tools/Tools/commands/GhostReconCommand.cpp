@@ -922,8 +922,9 @@ void SetupObj(CLI::App& gr)
 // A sight picture from a photograph or a painting of the view down the sights
 // on a white background, framed as the whole (16:9) screen: the white keyed
 // out (transparent, its blurred fringes partly so, the colour unmixed from the
-// white), the point of aim moved to the centre, and the picture resampled to
-// a square 2048 (the engine stretches it back over the screen).
+// white), the point of aim moved to the centre, its height the screen's (its
+// proportions kept, whatever its shape) and the picture resampled to a square
+// 2048 (the engine stretches it back over the screen).
 void SetupSightImport(CLI::App& gr)
 {
     auto* cmd = gr.add_subcommand("sight-import",
@@ -951,10 +952,10 @@ void SetupSightImport(CLI::App& gr)
             const float ax = aim.size() == 2 ? aim[0] : w / 2.0f, ay = aim.size() == 2 ? aim[1] : h / 2.0f;
             auto texel = [&](int x, int y, int c) -> float
             {
-                if (x < 0 || y < 0 || x >= w || y >= h)
-                {
-                    return 255; // white beyond the image: clear
-                }
+                // beyond the image its edges go on (the gun running off the bottom
+                // of the screen); the white around it stays clear
+                x = std::clamp(x, 0, w - 1);
+                y = std::clamp(y, 0, h - 1);
                 return in[(static_cast<size_t>(y) * w + x) * 4 + c];
             };
             std::vector<uint8_t> out(static_cast<size_t>(size) * size * 4, 0);
@@ -962,9 +963,11 @@ void SetupSightImport(CLI::App& gr)
             {
                 for (int ox = 0; ox < size; ox++)
                 {
-                    // the output's centre is the point of aim
-                    const float sx = (ox + 0.5f) / size * w + (ax - w / 2.0f) - 0.5f;
-                    const float sy = (oy + 0.5f) / size * h + (ay - h / 2.0f) - 0.5f;
+                    // the output's centre is the point of aim; the image's height is
+                    // the screen's, its proportions kept (the output is stretched
+                    // over a 16:9 screen)
+                    const float sy = ((oy + 0.5f) / size - 0.5f) * h + ay - 0.5f;
+                    const float sx = ((ox + 0.5f) / size - 0.5f) * h * 16 / 9 + ax - 0.5f;
                     const int x0 = static_cast<int>(std::floor(sx)), y0 = static_cast<int>(std::floor(sy));
                     const float fx = sx - x0, fy = sy - y0;
                     float rgb[3];
@@ -986,8 +989,12 @@ void SetupSightImport(CLI::App& gr)
                     }
                     for (int c = 0; c < 3; c++)
                     {
-                        // unmixed from the white it was blended with
-                        o[c] = static_cast<uint8_t>(std::clamp((rgb[c] - (1 - a) * 255) / a, 0.0f, 255.0f) + 0.5f);
+                        // unmixed from the white it was blended with, then darkened by
+                        // what the engine adds drawing the overlay (measured: black shows
+                        // as 15 of 255, greys about 1.1 times as light), so it shows as
+                        // the image is
+                        const float v = (rgb[c] - (1 - a) * 255) / a;
+                        o[c] = static_cast<uint8_t>(std::clamp((v - 15) / 1.1f, 0.0f, 255.0f) + 0.5f);
                     }
                     o[3] = static_cast<uint8_t>(a * 255 + 0.5f);
                 }

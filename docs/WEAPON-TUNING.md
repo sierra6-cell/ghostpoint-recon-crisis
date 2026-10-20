@@ -98,3 +98,19 @@ screen's middle, held still in the world while the legs step round under it,
 and stays there when the soldier moves off: the body turns to face it, so he
 walks where he is looking (the legs come round to the view, not the view to
 the legs).
+
+## Battle zero
+
+When the player aims a hand-held weapon down its sights, the round goes where
+the sights point: the front post's tip is the centre of the view, and each
+round is fired from the muzzle, under the sights, a little up so that it meets
+the line of sight again at the weapon's battle zero, under the engine's own
+bullet gravity and drag (`WeaponHandling::ZeroRange`, `ZeroedDirection`,
+applied in `EntityAI::FireMGun`; dispersion is added on top). Zero by muzzle
+velocity: 600 m/s and over (rifles, machine guns) 300 m, 330 m/s and over
+(submachine guns) 100 m, pistols 25 m. So, like a real rifle, the round is
+a few centimetres low up close, a few centimetres high between, on at the
+zero and dropping beyond: AK-74 about +4 cm at 100-200 m, -40 cm at 400 m.
+Measured in game (shots flown, dispersion taken out): on the line within 3 cm
+at the zero. Before, rounds followed the weapon model's own axis, 2-4 mrad
+off the sights differently on every weapon. AI and the hip view are unchanged.

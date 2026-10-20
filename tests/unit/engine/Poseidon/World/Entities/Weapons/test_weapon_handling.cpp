@@ -430,3 +430,40 @@ TEST_CASE("Moving adds recoil and every shot leaves the aim a little off", "[wea
     CHECK(RecoilShift(2, 0.0f).elevation == Catch::Approx(2 * left.elevation));
     CHECK(RecoilShift(0, 0.5f).elevation == 0);
 }
+
+TEST_CASE("Rounds fired from under the sights meet the line of sight at the zero", "[weapons][handling]")
+{
+    CHECK(ZeroRange(900) == 300);
+    CHECK(ZeroRange(400) == 100);
+    CHECK(ZeroRange(300) == 25);
+
+    // muzzle 8 cm under the eye, sighting level along +z; a 900 m/s round with
+    // the engine's bullet drag and gravity
+    const float muzzle[3] = {0, -0.08f, 0.6f}, eye[3] = {0, 0, 0}, sight[3] = {0, 0, 1};
+    const float v = 900, drag = -0.0005f;
+    float dir[3];
+    ZeroedDirection(muzzle, eye, sight, 300, v, drag, 1, dir);
+    CHECK(dir[1] > 0);                              // fired a little up
+    CHECK(std::fabs(dir[0]) < 1e-6f);               // not aside
+    // fly it the same way and find it on the line of sight at 300 m
+    float p[3] = {muzzle[0], muzzle[1], muzzle[2]}, s[3] = {dir[0] * v, dir[1] * v, dir[2] * v};
+    float heightAt100 = 0;
+    while (p[2] < 300)
+    {
+        const float speed = std::sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+        const float dt = 0.0005f;
+        float a[3] = {s[0] * speed * drag, s[1] * speed * drag - 9.81f, s[2] * speed * drag};
+        const float before = p[2];
+        for (int k = 0; k < 3; k++)
+        {
+            p[k] += s[k] * dt;
+            s[k] += a[k] * dt;
+        }
+        if (before < 100 && p[2] >= 100)
+        {
+            heightAt100 = p[1];
+        }
+    }
+    CHECK(std::fabs(p[1]) < 0.02f); // on the line at the zero, within 2 cm
+    CHECK(heightAt100 > 0);         // above it on the way (crossed it near the muzzle)
+}

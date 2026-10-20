@@ -2032,6 +2032,29 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     Entity* shell = NewShot(this, type, nullptr);
     Vector3 wDirection(NoInit);
     DirectionModelToWorld(wDirection, direction);
+    // The player aiming a hand-held weapon down its sights: the round goes where
+    // the sights point, the front sight post's tip being the centre of the view.
+    // The bore sits under the sights and the round drops, so it is fired a
+    // little up, to meet the line of sight at the weapon's battle zero
+    // (WeaponHandling::ZeroRange); otherwise it would follow the weapon model's
+    // own axis, a few milliradians off the sights, differently on every weapon.
+    if (QIsManual() && GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && slot._weapon &&
+        slot._weapon->_handheld && GScene && GScene->GetCamera())
+    {
+        if (const ShotShell* round = dyn_cast<ShotShell>(shell))
+        {
+            const Camera& cam = *GScene->GetCamera();
+            const Vector3 muzzle = PositionModelToWorld(offset);
+            const Vector3 eye = cam.Position(), sight = cam.Direction();
+            const float m[3] = {muzzle.X(), muzzle.Y(), muzzle.Z()};
+            const float e[3] = {eye.X(), eye.Y(), eye.Z()};
+            const float s[3] = {sight.X(), sight.Y(), sight.Z()};
+            float d[3];
+            WeaponHandling::ZeroedDirection(m, e, s, WeaponHandling::ZeroRange(aInfo->_initSpeed), aInfo->_initSpeed,
+                                            round->AirFriction(), round->CoefGravity(), d);
+            wDirection = Vector3(d[0], d[1], d[2]);
+        }
+    }
     shell->SetOrient(wDirection, VUp);
     // do random dispersion of projectiles
     const int gausPassNum = 4;

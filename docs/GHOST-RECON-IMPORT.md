@@ -276,9 +276,11 @@ engine applies after every addon, protected classes included
 2048 x 2048 or another power of two, transparent where the view is clear) is
 used in its place on the next `gr mod`. `gr sight-import <image> <out.png> --aim x y` makes one from a
 photograph or painting of the view on a white background, framed as the
-whole 16:9 screen: the white keyed out (blurred edges partly see-through,
-their colour unmixed from the white), the point of aim moved to the centre,
-resampled to 2048. Every picture, edited ones included, is put on the
+whole screen (its height the screen's, its shape kept; the bottom edge runs
+on): the white keyed out (blurred edges partly see-through, their colour
+unmixed from the white), darkened by what the engine adds drawing the overlay
+(black shows as 15/255, greys 1.1 times as light), the point of aim (the
+front post's tip) moved to the centre, resampled to 2048. Every picture, edited ones included, is put on the
 texture's 4-bit levels with an ordered dither, so photographs keep their
 gradients. Iron sights are stretched over the
 whole (16:9) screen, so draw them squeezed sideways; magnified scopes are

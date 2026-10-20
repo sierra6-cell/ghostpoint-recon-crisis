@@ -649,3 +649,67 @@ AimShift RecoilShift(float recoilFactor, float random)
     return {Live.recoilShiftUp * DegToRad * size, Live.recoilShiftSide * DegToRad * recoilFactor * side};
 }
 } // namespace Poseidon::WeaponHandling
+
+namespace Poseidon::WeaponHandling
+{
+float ZeroRange(float muzzleVelocity)
+{
+    return muzzleVelocity >= 600 ? 300.0f : muzzleVelocity >= 330 ? 100.0f : 25.0f;
+}
+
+void ZeroedDirection(const float muzzle[3], const float eye[3], const float sight[3], float range,
+                     float muzzleVelocity, float airFriction, float coefGravity, float out[3])
+{
+    constexpr float G = 9.81f;
+    const float target[3] = {eye[0] + sight[0] * range, eye[1] + sight[1] * range, eye[2] + sight[2] * range};
+    float dir[3] = {target[0] - muzzle[0], target[1] - muzzle[1], target[2] - muzzle[2]};
+    const float length = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+    if (length < 1e-3f || muzzleVelocity <= 0)
+    {
+        out[0] = sight[0], out[1] = sight[1], out[2] = sight[2];
+        return;
+    }
+    const float line[3] = {dir[0] / length, dir[1] / length, dir[2] / length};
+    for (float& d : dir)
+    {
+        d /= length;
+    }
+    // fly the round, then aim off by where it passed the target, a few times
+    for (int pass = 0; pass < 4; pass++)
+    {
+        float p[3] = {muzzle[0], muzzle[1], muzzle[2]};
+        float v[3] = {dir[0] * muzzleVelocity, dir[1] * muzzleVelocity, dir[2] * muzzleVelocity};
+        constexpr float dt = 0.002f;
+        for (int step = 0; step < 20000; step++)
+        {
+            const float along = (p[0] - muzzle[0]) * line[0] + (p[1] - muzzle[1]) * line[1] + (p[2] - muzzle[2]) * line[2];
+            if (along >= length)
+            {
+                break;
+            }
+            const float speed = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            for (int k = 0; k < 3; k++)
+            {
+                float a = v[k] * speed * airFriction;
+                if (k == 1)
+                {
+                    a -= coefGravity * G;
+                }
+                p[k] += v[k] * dt;
+                v[k] += a * dt;
+            }
+        }
+        float aim[3];
+        for (int k = 0; k < 3; k++)
+        {
+            aim[k] = dir[k] * length + (target[k] - p[k]);
+        }
+        const float n = std::sqrt(aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]);
+        for (int k = 0; k < 3; k++)
+        {
+            dir[k] = aim[k] / n;
+        }
+    }
+    out[0] = dir[0], out[1] = dir[1], out[2] = dir[2];
+}
+} // namespace Poseidon::WeaponHandling

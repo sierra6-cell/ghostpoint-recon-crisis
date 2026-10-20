@@ -130,6 +130,8 @@ protected:
 
 public:
 	ShotShell( EntityAI *parent, const AmmoType *type );
+	float AirFriction() const {return _airFriction;}
+	float CoefGravity() const {return _coefGravity;}
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 	bool Invisible() const override;
 	void Sound( bool inside, float deltaT ) override;
