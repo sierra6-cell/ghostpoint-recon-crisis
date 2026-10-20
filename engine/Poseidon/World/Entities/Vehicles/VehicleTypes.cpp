@@ -12,6 +12,8 @@
 #include <Poseidon/World/World.hpp>
 #include <Random/randomGen.hpp>
 #include <algorithm>
+#include <map>
+#include <string>
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
 #include <string.h>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
@@ -524,15 +526,24 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
     }
 
     // Model variants: a class listing variants[] (subclasses differing in their
-    // model; the Ghost Recon mod's soldiers) is created as one of them, picked
-    // at random. A class that only inherits the list (its variants are not its
-    // subclasses) is created as itself.
+    // model; the Ghost Recon mod's soldiers) is created as one of them. The
+    // soldiers of a class go through its variants in turn, from a random first
+    // one, so a squad of them all differ before any repeats. A class that only
+    // inherits the list (its variants are not its subclasses) is created as
+    // itself.
     {
         const ParamEntry* variants = type->GetParamEntry().FindEntry("variants");
         if (variants && variants->IsArray() && variants->GetSize() > 0)
         {
             const int n = variants->GetSize();
-            const int pick = std::min(n - 1, static_cast<int>(GRandGen.RandomValue() * n));
+            static std::map<std::string, int> next;
+            auto [it, fresh] = next.try_emplace(std::string((const char*)type->GetName()), 0);
+            if (fresh)
+            {
+                it->second = std::min(n - 1, static_cast<int>(GRandGen.RandomValue() * n));
+            }
+            const int pick = it->second % n;
+            it->second = (pick + 1) % n;
             RString name = (*variants)[pick];
             EntityAIType* variant = dynamic_cast<EntityAIType*>(VehicleTypes.New(name));
             if (variant && variant != type && variant->IsKindOf(type))

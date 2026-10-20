@@ -955,13 +955,14 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
 // standing legs, 001_tum_base, and the lowered-weapon upper body,
 // 089_tsm_base, first frame), Y up, facing -Z, in metres; its textures as PNG
 // (alpha kept: a ghillie's strands, hair).
-void WriteCharacterObj(const std::string& input, const std::string& output)
+void WriteCharacterObj(const std::string& input, const std::string& output, const std::string& pose = "")
 {
     GR::Model model = GR::ReadChr(ReadFile(input));
     const fs::path motion = FindInstallRoot(input) / "Data" / "Motion";
-    const GR::Animation legs = GR::ReadBmf(ReadFile(motion / "001_tum_base.bmf"));
+    // `pose`: a whole-body animation (Data/Motion, no .bmf) instead of the relaxed stance
+    const GR::Animation legs = GR::ReadBmf(ReadFile(motion / ((pose.empty() ? "001_tum_base" : pose) + ".bmf")));
     const GR::Animation upper = GR::ReadBmf(ReadFile(motion / "089_tsm_base.bmf"));
-    const GR::RtmAnimation rtm = GR::ToRtm(model, legs, GR::CharacterScale, false, &upper);
+    const GR::RtmAnimation rtm = GR::ToRtm(model, legs, GR::CharacterScale, false, pose.empty() ? &upper : nullptr);
     const GR::RtmPhase& phase = rtm.phases.front();
     GR::ConvertOptions options;
     options.scale = GR::CharacterScale;
@@ -1064,8 +1065,9 @@ void WriteCharacterObj(const std::string& input, const std::string& output)
 void SetupObj(CLI::App& gr)
 {
     auto* cmd = gr.add_subcommand("obj", "Export a QOB or CHR model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
-    static std::string input, output;
+    static std::string input, output, pose;
     cmd->add_option("input", input, "QOB model, or CHR character (standing, relaxed)")->required()->check(CLI::ExistingFile);
+    cmd->add_option("--pose", pose, "CHR: posed by this animation (Data/Motion name, first frame)");
     cmd->add_option("output", output, "Output .obj")->required();
     cmd->callback(
         []()
@@ -1074,7 +1076,7 @@ void SetupObj(CLI::App& gr)
             {
                 if (Lower(fs::path(input).extension().string()) == ".chr")
                 {
-                    WriteCharacterObj(input, output);
+                    WriteCharacterObj(input, output, pose);
                     return;
                 }
                 GR::Model model = GR::ReadQob(ReadFile(input));
@@ -1585,8 +1587,10 @@ const SpecialState SpecialStates[] = {
     {"CombatRelaxedStill", "089_tsm_idle2", true, false, false, 1},
     // safe and careless: the rifle slung on the back, arms free (Ghost Recon's
     // walking pace, about 1.4 m/s; the run is that walk played faster)
-    {"Stand", "1034_tsm_id_bs", false, false, false, 1},
-    {"StandVar2", "089_tsm_idle1", false, false, false, 1},
+    // (standing: Ghost Recon's NPC idle and empty-handed stand; its tsm idles hold
+    // a lowered rifle in the hands, which here is on the back)
+    {"Stand", "1035_npc_bs_frm", false, false, false, 1},
+    {"StandVar2", "1004_tue_nada_base", false, false, false, 1},
     {"StandWalkF", "923_npc_wlk3", false, false, true, 1},
     {"StandWalkLF", "923_npc_wlk3", false, false, true, 1},
     {"StandWalkRF", "923_npc_wlk3", false, false, true, 1},
