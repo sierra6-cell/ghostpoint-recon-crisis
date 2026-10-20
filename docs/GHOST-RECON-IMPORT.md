@@ -357,7 +357,11 @@ trunk box as collision and fire geometry and a box round its crown as view
 geometry (AI cannot see through it); a bush gets a low box as collision and
 view geometry, and no fire geometry. Faces with see-through textures (leaves)
 are written after the solid ones (trunks, branches), each card's back right
-after its front, as on the ghillie-covered M24. Textures go to `\gr\f\`.
+after its front, as on the ghillie-covered M24. Their see-through textures are cut-outs (each texel
+solid or clear, `MakeCutout`): the engine draws a texture with partly clear
+texels as glass, not hiding what is behind it, so overlapping leaf cards
+erased each other. Soldier and weapon textures are made cut-outs the same
+way (the Russian sniper's ghillie suit was see-through). Textures go to `\gr\f\`.
 
 The forest blocks (`les` models, whole stands of trees in one model) are
 Nogova's, copied from the game's `O.pbo` (`tree\les_nw_*`) into the same

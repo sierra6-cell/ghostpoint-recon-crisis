@@ -574,10 +574,26 @@ std::string ShortStem(const std::string& texture)
     return stem;
 }
 
+// A see-through texture made a cut-out: each texel fully solid or fully clear
+// (alpha at half). The engine draws a texture with partly clear texels (over 2%)
+// as glass, sorted by object and not blocking what is behind it, so the leaf
+// cards of a tree or the strands of a ghillie suit, overlapping in one model,
+// erased each other and showed the ground through; cut-outs are alpha-tested
+// and occlude, like the stock foliage. The colour of the cleared texels is
+// kept (filtering at the edges blends it in).
+void MakeCutout(std::vector<uint8_t>& rgba)
+{
+    for (size_t i = 3; i < rgba.size(); i += 4)
+    {
+        rgba[i] = rgba[i] >= 128 ? 255 : 0;
+    }
+}
+
 // `prefix` keeps apart textures of different character sets that share a
-// file name (every set has its own head.rsb).
+// file name (every set has its own head.rsb). `cutout`: see-through textures
+// become cut-outs (MakeCutout), for foliage and characters.
 void ConvertTextures(const GR::Model& model, const fs::path& source, const std::string& folder,
-                     const std::string& prefix = "")
+                     const std::string& prefix = "", bool cutout = false)
 {
     fs::path root = FindInstallRoot(source);
     fs::create_directories(folder);
@@ -600,6 +616,10 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
         {
             std::cerr << "  warning: " << t.name << " is block compressed, skipped" << std::endl;
             continue;
+        }
+        if (cutout && rsb.bitsAlpha)
+        {
+            MakeCutout(rsb.rgba);
         }
         auto img = Poseidon::Image::FromRGBA(rsb.width, rsb.height, rsb.rgba);
         auto fmt = rsb.bitsAlpha ? Poseidon::PixelFormat::ARGB4444 : Poseidon::PixelFormat::DXT1;
@@ -3593,7 +3613,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                 }
             }
         }
-        ConvertTextures(used, levelPath, (staging / "f").string());
+        ConvertTextures(used, levelPath, (staging / "f").string(), "", true);
 
         GR::ConvertOptions options;
         options.texturePath = [](const std::string& name)
@@ -3947,7 +3967,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         auto data = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
         std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)
             .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-        ConvertTextures(model, qob, staging.string(), texPrefix);
+        ConvertTextures(model, qob, staging.string(), texPrefix, true);
 
         // Firing options: rate of fire, rounds per pull, full auto, sound.
         std::vector<FireOption> fire;
@@ -4251,6 +4271,10 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         if (RecamouflagedBody(models.front(), chr, jacket, trousers, camoSeed, bodyName, body, nullptr))
         {
             fs::path dst = staging / (prefix + ShortStem(bodyName) + ".paa");
+            if (body.bitsAlpha)
+            {
+                MakeCutout(body.rgba);
+            }
             auto img = Poseidon::Image::FromRGBA(body.width, body.height, body.rgba);
             if (!Poseidon::PAAEncoder::WritePAA(
                     dst.string(), img, body.bitsAlpha ? Poseidon::PixelFormat::ARGB4444 : Poseidon::PixelFormat::DXT1))
@@ -4261,7 +4285,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     }
     for (size_t i = 0; i < models.size(); i++)
     {
-        ConvertTextures(models[i], sources[i], staging.string(), prefix);
+        ConvertTextures(models[i], sources[i], staging.string(), prefix, true);
     }
     std::cout << "Soldier: " << chr.filename().string() << " -> " << name << " (" << lods.size() << " LODs)"
               << std::endl;

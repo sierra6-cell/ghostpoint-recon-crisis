@@ -350,6 +350,120 @@ float SoldierLift(const Model& skeleton, float scale)
     return -(toes * scale - SoleBelowToes * 0.01f);
 }
 
+namespace
+{
+Vec3 Sub(const Vec3& a, const Vec3& b)
+{
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+float Dot(const Vec3& a, const Vec3& b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+Vec3 Cross(const Vec3& a, const Vec3& b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+Vec3 Scaled(const Vec3& a, float s)
+{
+    return {a.x * s, a.y * s, a.z * s};
+}
+Vec3 Unit(const Vec3& a)
+{
+    const float l = std::sqrt(Dot(a, a));
+    return l > 1e-9f ? Scaled(a, 1 / l) : Vec3{0, 0, 0};
+}
+Vec3 Origin(const Affine& a)
+{
+    return {a.m[9], a.m[10], a.m[11]};
+}
+
+// The rotation turning direction `from` onto `to` (shortest arc).
+Affine RotationBetween(const Vec3& from, const Vec3& to)
+{
+    const Vec3 f = Unit(from), t = Unit(to);
+    const Vec3 axis = Cross(f, t);
+    const float s = std::sqrt(Dot(axis, axis)), c = Dot(f, t);
+    Affine r;
+    if (s < 1e-7f)
+    {
+        return r;
+    }
+    const Vec3 k = Scaled(axis, 1 / s);
+    const float kv[3] = {k.x, k.y, k.z};
+    for (int i = 0; i < 3; i++)
+    {
+        for (int j = 0; j < 3; j++)
+        {
+            float v = (1 - c) * kv[i] * kv[j];
+            if (i == j)
+            {
+                v += c;
+            }
+            else
+            {
+                const int sign = ((j - i + 3) % 3 == 1) ? -1 : 1;
+                v += sign * s * kv[3 - i - j];
+            }
+            At(r, i, j) = v;
+        }
+    }
+    return r;
+}
+
+// `w` turned by rotation `r` about point `p`.
+Affine RotatedAbout(const Affine& r, const Vec3& p, const Affine& w)
+{
+    Affine out = Multiply(r, w);
+    const Vec3 d = Sub(Origin(w), p);
+    out.m[9] = At(r, 0, 0) * d.x + At(r, 0, 1) * d.y + At(r, 0, 2) * d.z + p.x;
+    out.m[10] = At(r, 1, 0) * d.x + At(r, 1, 1) * d.y + At(r, 1, 2) * d.z + p.y;
+    out.m[11] = At(r, 2, 0) * d.x + At(r, 2, 1) * d.y + At(r, 2, 2) * d.z + p.z;
+    return out;
+}
+
+// Two-bone reach: the arm (upper arm, forearm, hand bones, world transforms)
+// bent at the shoulder and elbow so the hand is at `goal` (position and
+// orientation); the elbow stays on the side it bends to, the bones keep their
+// lengths (out of reach, the arm points at the goal as far as it goes).
+void ReachLeftHand(std::vector<Affine>& world, const int arm[3], const Affine& goal)
+{
+    const Vec3 s = Origin(world[arm[0]]), e = Origin(world[arm[1]]), h = Origin(world[arm[2]]);
+    const Vec3 t = Origin(goal);
+    const float a = std::sqrt(Dot(Sub(e, s), Sub(e, s))), b = std::sqrt(Dot(Sub(h, e), Sub(h, e)));
+    const Vec3 toGoal = Sub(t, s);
+    float d = std::sqrt(Dot(toGoal, toGoal));
+    if (a < 1e-6f || b < 1e-6f || d < 1e-6f)
+    {
+        return;
+    }
+    d = std::clamp(d, std::fabs(a - b) + 1e-4f, a + b - 1e-4f);
+    const Vec3 u = Unit(toGoal);
+    // the elbow's side: its old offset from the shoulder-goal line
+    Vec3 side = Sub(Sub(e, s), Scaled(u, Dot(Sub(e, s), u)));
+    if (Dot(side, side) < 1e-12f)
+    {
+        side = Cross(u, Vec3{0, 0, 1});
+    }
+    side = Unit(side);
+    const float cosA = std::clamp((a * a + d * d - b * b) / (2 * a * d), -1.0f, 1.0f);
+    const float sinA = std::sqrt(1 - cosA * cosA);
+    const Vec3 elbow{s.x + a * (u.x * cosA + side.x * sinA), s.y + a * (u.y * cosA + side.y * sinA),
+                     s.z + a * (u.z * cosA + side.z * sinA)};
+    const Vec3 hand{s.x + u.x * d, s.y + u.y * d, s.z + u.z * d};
+
+    const Affine r1 = RotationBetween(Sub(e, s), Sub(elbow, s));
+    world[arm[0]] = RotatedAbout(r1, s, world[arm[0]]);
+    Affine fore = RotatedAbout(r1, s, world[arm[1]]);
+    const Vec3 handAfter = Origin(RotatedAbout(r1, s, world[arm[2]]));
+    const Affine r2 = RotationBetween(Sub(handAfter, elbow), Sub(hand, elbow));
+    world[arm[1]] = RotatedAbout(r2, elbow, fore);
+    Affine handPose = goal;
+    handPose.m[9] = hand.x, handPose.m[10] = hand.y, handPose.m[11] = hand.z;
+    world[arm[2]] = handPose;
+}
+} // namespace
+
 RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bool inPlace, const Animation* upper,
                    WeaponPlacement weapons, const Animation* upper2, float upperMix)
 {
@@ -373,6 +487,21 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     {
         rtm.bones.push_back(WeaponBone);
         rtm.bones.push_back(LauncherBone);
+    }
+
+    int leftArm[3] = {-1, -1, -1}; // upper arm, forearm, hand
+    for (size_t b = 0; b < nBones; b++)
+    {
+        const std::string& n = skeleton.bones[b].name;
+        const int i = n == "LBicep" ? 0 : n == "LForearm" ? 1 : n == "LHand" ? 2 : -1;
+        if (i >= 0)
+        {
+            leftArm[i] = static_cast<int>(b);
+        }
+    }
+    if (leftArm[1] < 0 || leftArm[2] < 0)
+    {
+        leftArm[0] = -1;
     }
 
     std::set<uint32_t> ticks;
@@ -561,6 +690,18 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
                     world[b].m[k] = topWorld[b].m[k];
                 }
             }
+        }
+        // A second upper-body animation mixed in (the jog's lowered rifle) turns
+        // both arms part of the way, which moves the hands apart: the rifle
+        // follows the right hand and the left one comes off it. The left arm is
+        // bent back (shoulder and elbow, the elbow kept on its side) so the left
+        // hand holds the rifle where the main animation has it, relative to the
+        // right hand.
+        if (upper && upper2 && leftArm[0] >= 0 && rightHand >= 0)
+        {
+            const Affine rel = Multiply(InverseRigid(topWorld[rightHand]), topWorld[leftArm[2]]);
+            const Affine goal = Multiply(world[rightHand], rel);
+            ReachLeftHand(world, leftArm, goal);
         }
         RtmPhase phase;
         phase.time = time;
