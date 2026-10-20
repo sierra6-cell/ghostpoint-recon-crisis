@@ -176,11 +176,15 @@ constexpr Color Glove{Level(2), Level(2), Level(1), 1};
 // Tritium-lit reticle parts (amber, as the ACOG's, the SUSAT's and the reflex's dot).
 constexpr Color Tritium{Level(15), Level(6), Level(1), 1};
 
+// A colour over the picture (mrad): shaded metal, lit and dark faces.
+using Shade = std::function<Color(float x, float y)>;
+
 struct Layer
 {
     Sdf shape;
     Color color;
-    float blur; // half-width of the soft edge (mrad); 0 = as sharp as the pixels allow
+    float blur;  // half-width of the soft edge (mrad); 0 = as sharp as the pixels allow
+    Shade shade; // when set, the colour at each point (its alpha the coverage)
 };
 
 class Picture
@@ -189,7 +193,13 @@ public:
     // Far to near: later layers cover earlier ones.
     void Add(Sdf shape, Color color, float blur = 0)
     {
-        _layers.push_back({std::move(shape), color, blur});
+        _layers.push_back({std::move(shape), color, blur, nullptr});
+    }
+
+    // Shaded: the colour varies over the shape.
+    void Add(Sdf shape, Shade shade, float blur = 0)
+    {
+        _layers.push_back({std::move(shape), Color{0, 0, 0, 1}, blur, std::move(shade)});
     }
 
     // Everything drawn so far kept inside `clip` (a telescope's reticle inside its field).
@@ -225,19 +235,31 @@ public:
                     {
                         continue;
                     }
+                    const Color c = l.shade ? l.shade(x, y) : l.color;
                     float t = std::clamp((soft - d) / (2 * soft), 0.0f, 1.0f);
-                    float cover = t * t * (3 - 2 * t) * l.color.a;
-                    r = l.color.r * cover + r * (1 - cover);
-                    g = l.color.g * cover + g * (1 - cover);
-                    b = l.color.b * cover + b * (1 - cover);
+                    float cover = t * t * (3 - 2 * t) * c.a;
+                    r = c.r * cover + r * (1 - cover);
+                    g = c.g * cover + g * (1 - cover);
+                    b = c.b * cover + b * (1 - cover);
                     a = cover + a * (1 - cover);
                 }
                 uint8_t* o = &out[(static_cast<size_t>(py) * w + px) * 4];
                 if (a > 0)
                 {
-                    o[0] = static_cast<uint8_t>(std::clamp(r / a, 0.0f, 1.0f) * 255 + 0.5f);
-                    o[1] = static_cast<uint8_t>(std::clamp(g / a, 0.0f, 1.0f) * 255 + 0.5f);
-                    o[2] = static_cast<uint8_t>(std::clamp(b / a, 0.0f, 1.0f) * 255 + 0.5f);
+                    // the 4-bit levels the texture keeps, chosen here with an ordered
+                    // dither (the same on every channel, so greys stay grey): shading
+                    // needs more levels than that, and the dither hides the steps;
+                    // colours on a level stay on it
+                    static const int bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+                    const float dither = (bayer[py % 4][px % 4] + 0.5f) / 16;
+                    auto level = [dither](float v)
+                    {
+                        const int n = static_cast<int>(std::floor(std::clamp(v, 0.0f, 1.0f) * 15 + 1e-4f + dither * 0.999f));
+                        return static_cast<uint8_t>(std::min(n, 15) * 17);
+                    };
+                    o[0] = level(r / a);
+                    o[1] = level(g / a);
+                    o[2] = level(b / a);
                     o[3] = static_cast<uint8_t>(std::clamp(a, 0.0f, 1.0f) * 255 + 0.5f);
                 }
             }
@@ -339,24 +361,66 @@ void Reflex(Picture& p, Color dot)
           RearMetal, 16);
 }
 
-// AK pattern: front post between round, open-topped ears; U-notch in the
-// tangent leaf. Distances from the eye to the rear and front sights (m).
+// Grey of 4-bit level n (fractional levels are dithered between their neighbours).
+Color Grey(float n, float alpha = 1)
+{
+    const float v = std::clamp(n, 0.0f, 15.0f) / 15;
+    return {v, v, v, alpha};
+}
+
+// AK pattern, as the eye sees it focused on the front sight (from photographs
+// down the sights): the front post between round, open-topped ears, sharp; the
+// rear sight leaf with its U-notch on the rear sight block, out of focus, its
+// top edge catching the light; and the dust cover's rounded top running back
+// to the eye, wide, blurred and shiny along its crown. Distances from the eye
+// to the rear and front sights (m).
 void AK(Picture& p, float rear, float front)
 {
+    // the front sight, sharp: post, ears and base, blued, the ears' rims lit
+    // from above
     const float post = At(1.0f, front), earR = At(6.5f, front), wall = At(2.2f, front);
     const float earTop = At(1.5f, front);
-    p.Add(Union({Rect(-post, -At(14, front), post, 0),
-                 Intersect(Ring(0, -earR * 0.4f, earR + wall / 2, wall),
-                           Rect(-100, -100, 100, earTop)),
+    Sdf ears = Intersect(Ring(0, -earR * 0.4f, earR + wall / 2, wall), Rect(-100, -100, 100, earTop));
+    p.Add(Union({Rect(-post, -At(14, front), post, 0), ears,
                  Rect(-At(9, front), -At(30, front), At(9, front), -At(10, front))}),
-          FrontMetal);
-    // Leaf 21 mm wide, its notch 2.6 mm wide and 2 mm deep, round-bottomed;
-    // the rear sight block and receiver below it.
+          [earR](float x, float y)
+          {
+              const float rim = std::clamp((y + earR * 0.2f) / (earR * 0.8f), 0.0f, 1.0f); // up the ears
+              return Grey(1.0f + 2.0f * rim * rim + (x < 0 ? 0.4f : 0.0f));
+          });
+    // the dust cover, from the rear sight block (its front, 22 mm under the
+    // sight line) back past the cheek: its crown half 35 mm wide, widening as
+    // it nears the eye
+    const float coverTop = -At(22, rear), coverHalf = At(17, rear);
+    Sdf cover = Polygon({{-coverHalf, coverTop}, {coverHalf, coverTop}, {coverHalf + 450, coverTop - 600},
+                         {-coverHalf - 450, coverTop - 600}});
+    Shade coverShade = [coverTop, coverHalf](float x, float y)
+    {
+        const float half = coverHalf + std::max(coverTop - y, 0.0f) * 0.75f;
+        const float across = x / half;                        // -1..1 over the crown
+        const float sheen = std::exp(-across * across * 9);   // the light along the crown
+        const float toward = std::clamp((coverTop - y) / 300, 0.0f, 1.0f); // nearer the eye
+        return Grey(2.2f + 4.5f * sheen * (1 - 0.5f * toward) - 1.2f * std::fabs(across) + 0.6f * toward);
+    };
+
+    // the rear sight block under the leaf, its sloping sides, out of focus
+    const float blockTop = -At(8, rear), blockHalf = At(13, rear);
+    p.Add(Polygon({{-blockHalf, blockTop}, {blockHalf, blockTop}, {blockHalf * 1.25f, coverTop - 4},
+                   {-blockHalf * 1.25f, coverTop - 4}}),
+          [blockTop](float, float y) { return Grey(2.6f - std::clamp((blockTop - y) / 60, 0.0f, 1.0f) * 1.2f); },
+          At(1.5f, rear));
+
+    // the leaf, 21 mm wide, its notch 2.6 mm wide and 2 mm deep, round-bottomed,
+    // dark, the top edge lit
     const float hw = At(10.5f, rear), notch = At(1.3f, rear), depth = At(2.0f, rear);
-    Sdf leaf = Rect(-hw, -At(25, rear), hw, 0);
+    Sdf leaf = Rect(-hw, blockTop - 2, hw, 0);
     Sdf cut = Union({Rect(-notch, -depth + notch, notch, 10), Circle(0, -depth + notch, notch)});
-    p.Add(Union({Minus(leaf, cut), Toward(At(17, rear), -At(20, rear))}), RearMetal,
-          At(0.6f, rear));
+    p.Add(Minus(leaf, cut),
+          [](float, float y) { return Grey(y > -At(2.5f, 0.33f) ? 5.0f : 1.6f + std::clamp(-y / 60, 0.0f, 1.0f)); },
+          At(1.2f, rear));
+
+    // the dust cover, nearest the eye, over the block's foot
+    p.Add(cover, coverShade, At(4, 0.18f));
 }
 
 void MP5(Picture& p)
