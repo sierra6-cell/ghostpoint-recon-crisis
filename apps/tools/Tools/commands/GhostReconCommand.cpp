@@ -680,11 +680,74 @@ void MakeCutout(std::vector<uint8_t>& rgba, int width = 0, int height = 0)
     }
 }
 
+// Textures the user can replace (upscaled, repainted): `gr mod` writes each
+// Ghost Recon texture it converts to <mod>\textures\default\<category>\<name>.png
+// (<name>: the texture's file name, prefixed it_ for Island Thunder's weapons),
+// and a picture in <mod>\textures (any subfolder, PNG, any size; "_upscaled"
+// at the end of its name is ignored) whose name is the texture's, or ends with
+// "_" and the texture's (as "ica_us_rifleman_ica_us_rifleman_body_upscaled"),
+// is used instead. Empty: off.
+fs::path GTextureFolder;
+
+std::string NormalisedTextureName(const fs::path& file)
+{
+    std::string n = Lower(file.stem().string());
+    for (const char* tail : {"_upscaled", "-upscaled", " upscaled"})
+    {
+        const std::string t = tail;
+        if (n.size() > t.size() && n.compare(n.size() - t.size(), t.size(), t) == 0)
+        {
+            n = n.substr(0, n.size() - t.size());
+        }
+    }
+    return n;
+}
+
+// The user's picture for a texture (`raw`: its file name without extension,
+// lower case; `prefix`: it_ for Island Thunder's own versions), or empty.
+fs::path TextureOverride(const std::string& raw, const std::string& prefix)
+{
+    if (GTextureFolder.empty() || !fs::exists(GTextureFolder))
+    {
+        return {};
+    }
+    static std::vector<std::pair<std::string, fs::path>> files;
+    static bool listed = false;
+    if (!listed)
+    {
+        listed = true;
+        for (auto it = fs::recursive_directory_iterator(GTextureFolder); it != fs::recursive_directory_iterator();
+             ++it)
+        {
+            const fs::path rel = fs::relative(it->path(), GTextureFolder);
+            if (!it->is_regular_file() || Lower(rel.begin()->string()) == "default" ||
+                Lower(it->path().extension().string()) != ".png")
+            {
+                continue;
+            }
+            files.push_back({NormalisedTextureName(it->path()), it->path()});
+        }
+    }
+    const bool island = prefix == "it_";
+    auto endsWith = [](const std::string& s, const std::string& tail)
+    { return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0; };
+    for (const auto& [name, path] : files)
+    {
+        if (island ? (name == "it_" + raw || endsWith(name, "_it_" + raw))
+                   : (name.rfind("it_", 0) != 0 && (name == raw || endsWith(name, "_" + raw))))
+        {
+            return path;
+        }
+    }
+    return {};
+}
+
 // `prefix` keeps apart textures of different character sets that share a
 // file name (every set has its own head.rsb). `cutout`: see-through textures
-// become cut-outs (MakeCutout), for foliage and characters.
+// become cut-outs (MakeCutout), for foliage and characters. `category`: the
+// subfolder of <mod>\textures\default the textures are exposed in.
 void ConvertTextures(const GR::Model& model, const fs::path& source, const std::string& folder,
-                     const std::string& prefix = "", bool cutout = false)
+                     const std::string& prefix = "", bool cutout = false, const std::string& category = "")
 {
     fs::path root = FindInstallRoot(source);
     fs::create_directories(folder);
@@ -707,6 +770,38 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
         {
             std::cerr << "  warning: " << t.name << " is block compressed, skipped" << std::endl;
             continue;
+        }
+        const std::string raw = Lower(fs::path(t.name).stem().string());
+        if (!GTextureFolder.empty() && !category.empty())
+        {
+            const std::string exposedPrefix = prefix == "it_" ? "it_" : "";
+            const fs::path exposed = GTextureFolder / "default" / category / (exposedPrefix + raw + ".png");
+            if (!fs::exists(exposed))
+            {
+                fs::create_directories(exposed.parent_path());
+                Poseidon::Image::FromRGBA(rsb.width, rsb.height, rsb.rgba).Save(exposed.string());
+            }
+        }
+        if (const fs::path mine = TextureOverride(raw, prefix); !mine.empty())
+        {
+            const Poseidon::Image img = Poseidon::Image::FromFile(mine.string()).ToRGBA();
+            if (img.valid())
+            {
+                rsb.width = img.width();
+                rsb.height = img.height();
+                rsb.rgba = img.data();
+                bool alpha = false;
+                for (size_t i = 3; i < rsb.rgba.size() && !alpha; i += 4)
+                {
+                    alpha = rsb.rgba[i] < 255;
+                }
+                rsb.bitsAlpha = alpha ? 4 : 0;
+                std::cout << "  " << t.name << ": using " << mine.filename().string() << std::endl;
+            }
+            else
+            {
+                std::cerr << "  warning: cannot read " << mine.string() << std::endl;
+            }
         }
         if (cutout && rsb.bitsAlpha)
         {
@@ -3899,7 +3994,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                 }
             }
         }
-        ConvertTextures(used, levelPath, (staging / "f").string(), "", true);
+        ConvertTextures(used, levelPath, (staging / "f").string(), "", true, "foliage");
 
         GR::ConvertOptions options;
         options.texturePath = [](const std::string& name)
@@ -4253,7 +4348,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         auto data = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
         std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)
             .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-        ConvertTextures(model, qob, staging.string(), texPrefix, true);
+        ConvertTextures(model, qob, staging.string(), texPrefix, true, "weapons");
 
         // Firing options: rate of fire, rounds per pull, full auto, sound.
         std::vector<FireOption> fire;
@@ -4579,7 +4674,7 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     }
     for (size_t i = 0; i < models.size(); i++)
     {
-        ConvertTextures(models[i], sources[i], staging.string(), prefix, true);
+        ConvertTextures(models[i], sources[i], staging.string(), prefix, true, "soldiers");
     }
     std::cout << "Soldier: " << chr.filename().string() << " -> " << name << " (" << lods.size() << " LODs)"
               << std::endl;
@@ -4766,6 +4861,7 @@ void SetupMod(CLI::App& gr)
             {
                 fs::path mod = fs::absolute(modDir);
                 GSightFolder = mod / "sights";
+                GTextureFolder = mod / "textures";
                 // Built next to the mod, not in it (the game loads the mod folder and
                 // would take an unpacked addon in it for one of its own), in a new
                 // folder each time: files of the previous build cannot always be
