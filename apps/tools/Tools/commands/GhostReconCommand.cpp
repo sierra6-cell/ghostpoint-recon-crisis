@@ -686,7 +686,7 @@ void MakeCutout(std::vector<uint8_t>& rgba, int width = 0, int height = 0)
 // and a picture in <mod>\textures (any subfolder, PNG, any size; "_upscaled"
 // at the end of its name is ignored) whose name is the texture's, or ends with
 // "_" and the texture's (as "ica_us_rifleman_ica_us_rifleman_body_upscaled"),
-// is used instead. Empty: off.
+// is used instead; of several, the newest. Empty: off.
 fs::path GTextureFolder;
 
 std::string NormalisedTextureName(const fs::path& file)
@@ -731,15 +731,22 @@ fs::path TextureOverride(const std::string& raw, const std::string& prefix)
     const bool island = prefix == "it_";
     auto endsWith = [](const std::string& s, const std::string& tail)
     { return s.size() >= tail.size() && s.compare(s.size() - tail.size(), tail.size(), tail) == 0; };
+    fs::path best;
+    fs::file_time_type bestTime;
     for (const auto& [name, path] : files)
     {
         if (island ? (name == "it_" + raw || endsWith(name, "_it_" + raw))
                    : (name.rfind("it_", 0) != 0 && (name == raw || endsWith(name, "_" + raw))))
         {
-            return path;
+            const auto time = fs::last_write_time(path);
+            if (best.empty() || time > bestTime)
+            {
+                best = path;
+                bestTime = time;
+            }
         }
     }
-    return {};
+    return best;
 }
 
 // `prefix` keeps apart textures of different character sets that share a
