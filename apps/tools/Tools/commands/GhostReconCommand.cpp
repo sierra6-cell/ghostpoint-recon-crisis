@@ -771,10 +771,11 @@ std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
 
 // Writes a sight picture into the mod as w\<file>.paa and its overlay model
 // w\<file>.p3d; returns the modelOptics value for it.
-// Sight pictures the user can edit: `gr mod` writes each drawn picture to
-// <mod>\sights\default\<file>.png, and a picture saved as <mod>\sights\<file>.png
+// Sight pictures the user can edit: a picture saved as <mod>\sights\<file>.png
 // (square, a power of two such as 2048; transparent where the view is clear)
-// is used instead. Empty: off.
+// is used instead of the drawn one. `gr mod` writes each drawn picture to
+// <mod>\sights\default\drawn\<file>.png and the one in use (drawn or edited)
+// to <mod>\sights\default\<file>.png. Empty: off.
 fs::path GSightFolder;
 
 std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file)
@@ -785,8 +786,8 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     auto img = Poseidon::Image::FromRGBA(size, size, DrawSight(kind, zoom, size));
     if (!GSightFolder.empty())
     {
-        fs::create_directories(GSightFolder / "default");
-        img.Save((GSightFolder / "default" / (file + ".png")).string());
+        fs::create_directories(GSightFolder / "default" / "drawn");
+        img.Save((GSightFolder / "default" / "drawn" / (file + ".png")).string());
         const fs::path edited = GSightFolder / (file + ".png");
         if (fs::exists(edited))
         {
@@ -801,6 +802,7 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
                 std::cerr << "  warning: cannot read " << edited.string() << ", using the drawn sight" << std::endl;
             }
         }
+        img.Save((GSightFolder / "default" / (file + ".png")).string()); // the picture in use
     }
     // The texture keeps 4 bits a channel: an edited picture (a photograph, a
     // painting) is put on those levels here with an ordered dither, the same on
@@ -3596,6 +3598,39 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
         GR::ConvertOptions options;
         options.texturePath = [](const std::string& name)
         { return "gr\\f\\" + Lower(fs::path(name).stem().string()) + ".paa"; };
+        // see-through textures (leaves): their faces go after the solid ones
+        // (trunks, branches), as on the ghillie-covered M24, or the leaves hide
+        // the trunk behind them and the ground shows through
+        options.textureHasAlpha.assign(level.textures.size(), false);
+        {
+            static std::map<std::string, bool> alphaOf;
+            const fs::path root = FindInstallRoot(levelPath);
+            for (const auto* obj : {full, distant})
+            {
+                for (size_t m = 0; obj && m < obj->meshes.size(); m++)
+                {
+                    const int t = obj->meshes[m].textureIndex;
+                    if (t < 0 || t >= static_cast<int>(level.textures.size()))
+                    {
+                        continue;
+                    }
+                    const std::string name = Lower(level.textures[t].name);
+                    auto it = alphaOf.find(name);
+                    if (it == alphaOf.end())
+                    {
+                        bool alpha = false;
+                        const fs::path src = FindTexture(levelPath, root, level.textures[t].name);
+                        const GR::RsbImage image = src.empty() ? GR::RsbImage{} : GR::ReadRsb(ReadFile(src));
+                        for (size_t i = 3; i < image.rgba.size() && !alpha; i += 4)
+                        {
+                            alpha = image.rgba[i] < 250;
+                        }
+                        it = alphaOf.emplace(name, alpha).first;
+                    }
+                    options.textureHasAlpha[t] = it->second;
+                }
+            }
+        }
         auto lods = GR::ToFoliageLods(level, *full, distant, options, StockFit(stock, plan.bush));
         auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
         std::ofstream(stock, std::ios::binary | std::ios::trunc)

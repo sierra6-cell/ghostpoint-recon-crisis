@@ -354,7 +354,9 @@ maps' placements still stand on the ground) and takes its geometry LOD's
 properties (`map`, `dammage`). Foliage cards are two-sided. A tree gets a
 trunk box as collision and fire geometry and a box round its crown as view
 geometry (AI cannot see through it); a bush gets a low box as collision and
-view geometry, and no fire geometry. Textures go to `\gr\f\`.
+view geometry, and no fire geometry. Faces with see-through textures (leaves)
+are written after the solid ones (trunks, branches), each card's back right
+after its front, as on the ghillie-covered M24. Textures go to `\gr\f\`.
 
 The forest blocks (`les` models, whole stands of trees in one model) are
 Nogova's, copied from the game's `O.pbo` (`tree\les_nw_*`) into the same

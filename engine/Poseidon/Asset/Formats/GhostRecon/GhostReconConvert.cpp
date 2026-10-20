@@ -1761,25 +1761,33 @@ std::vector<MLOD::WriterLod> ToFoliageLods(const Model& level, const GeometryObj
             p.y = (p.y - lo.y) * s + fit.baseY;
             p.z = (p.z - cz) * s + fit.centerZ;
         }
-        // foliage cards are seen from both sides
-        const size_t faces = lod.faces.size();
-        for (size_t f = 0; f < faces; f++)
+        // foliage cards are seen from both sides: each face's back right after
+        // it, so the see-through faces (ToVisualLod writes them last) stay
+        // after all the solid ones
+        std::vector<MLOD::WriterFace> twoSided;
+        twoSided.reserve(lod.faces.size() * 2);
+        for (const auto& face : lod.faces)
         {
-            MLOD::WriterFace back = lod.faces[f];
+            twoSided.push_back(face);
+            MLOD::WriterFace back = face;
             std::reverse(back.vertices.begin(), back.vertices.end());
-            lod.faces.push_back(std::move(back));
+            twoSided.push_back(std::move(back));
         }
         for (auto& sel : lod.selections)
         {
             if (!sel.faces.empty())
             {
-                sel.faces.resize(lod.faces.size(), false);
-                for (size_t f = 0; f < faces; f++)
+                std::vector<bool> doubled;
+                doubled.reserve(sel.faces.size() * 2);
+                for (bool in : sel.faces)
                 {
-                    sel.faces[faces + f] = sel.faces[f];
+                    doubled.push_back(in);
+                    doubled.push_back(in);
                 }
+                sel.faces = std::move(doubled);
             }
         }
+        lod.faces = std::move(twoSided);
     }
     const float h = height * s;
     const float halfX = (hi.x - lo.x) / 2 * s, halfZ = (hi.z - lo.z) / 2 * s;
