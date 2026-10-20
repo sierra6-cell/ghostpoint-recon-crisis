@@ -63,6 +63,13 @@ public:
 
 	Ref<Texture> _textureOrig;
 
+	// Ghost Recon soldiers: their head (selection "gr_face") wears one of the
+	// class's grFaces[], dealt to its soldiers in turn (a stock face, made
+	// for the stock head, does not fit it)
+	AnimationSection _grFace;
+	AutoArray<Ref<Texture>> _grFaces;
+	mutable int _grFaceNext = -1;
+
 	HeadType();
 	void Load(const ParamEntry &cfg);
 	void InitShape(const ParamEntry &cfg, LODShape *shape);
@@ -105,6 +112,7 @@ public:
 
 	Ref<Texture> _texture;
 	Ref<Texture> _textureWounded;
+	Ref<Texture> _grFaceTexture;
 
 	Vector3 _lBrow, _mBrow, _rBrow;
 	Vector3 _lMouth, _mMouth, _rMouth;

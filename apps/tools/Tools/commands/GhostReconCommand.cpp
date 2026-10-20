@@ -753,35 +753,27 @@ fs::path TextureOverride(const std::string& raw, const std::string& prefix)
 // file name (every set has its own head.rsb). `cutout`: see-through textures
 // become cut-outs (MakeCutout), for foliage and characters. `category`: the
 // subfolder of <mod>\textures\default the textures are exposed in.
-void ConvertTextures(const GR::Model& model, const fs::path& source, const std::string& folder,
-                     const std::string& prefix = "", bool cutout = false, const std::string& category = "")
+// One Ghost Recon texture (`src`, an RSB) as `dst` (PAA), exposed and
+// overridden as ConvertTextures does; `raw`: the name it is exposed and
+// overridden by (empty: its file name).
+void ConvertTextureFile(const fs::path& src, const fs::path& dst, const std::string& prefix, bool cutout,
+                        const std::string& category, std::string raw = "")
 {
-    fs::path root = FindInstallRoot(source);
-    fs::create_directories(folder);
-    for (const auto& t : model.textures)
     {
-        std::string stem = ShortStem(t.name);
-        fs::path dst = fs::path(folder) / (prefix + stem + ".paa");
-        if (fs::exists(dst))
-        {
-            continue;
-        }
-        fs::path src = FindTexture(source, root, t.name);
-        if (src.empty())
-        {
-            std::cerr << "  warning: texture " << t.name << " not found" << std::endl;
-            continue;
-        }
+        const std::string name = src.filename().string();
         auto rsb = GR::ReadRsb(ReadFile(src));
         if (rsb.rgba.empty())
         {
-            std::cerr << "  warning: " << t.name << " is block compressed, skipped" << std::endl;
-            continue;
+            std::cerr << "  warning: " << name << " is block compressed, skipped" << std::endl;
+            return;
         }
         // A one-word name (head) is shared by different pictures in different
         // character folders: it is named after its folder (allied_head), and
         // the same picture found again under another name keeps the first.
-        std::string raw = Lower(fs::path(t.name).stem().string());
+        if (raw.empty())
+        {
+            raw = Lower(src.stem().string());
+        }
         if (raw.find('_') == std::string::npos)
         {
             static std::map<std::vector<uint8_t>, std::string> seen;
@@ -813,7 +805,7 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
                 }
                 rsb.bitsAlpha = alpha ? 4 : 0;
                 overridden = true;
-                std::cout << "  " << t.name << ": using " << mine.filename().string() << std::endl;
+                std::cout << "  " << name << ": using " << mine.filename().string() << std::endl;
             }
             else
             {
@@ -835,6 +827,28 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
             throw std::runtime_error("cannot write " + dst.string());
         }
         std::cout << "  " << src.filename().string() << " -> " << dst.string() << std::endl;
+    }
+}
+
+void ConvertTextures(const GR::Model& model, const fs::path& source, const std::string& folder,
+                     const std::string& prefix = "", bool cutout = false, const std::string& category = "")
+{
+    fs::path root = FindInstallRoot(source);
+    fs::create_directories(folder);
+    for (const auto& t : model.textures)
+    {
+        fs::path dst = fs::path(folder) / (prefix + ShortStem(t.name) + ".paa");
+        if (fs::exists(dst))
+        {
+            continue;
+        }
+        fs::path src = FindTexture(source, root, t.name);
+        if (src.empty())
+        {
+            std::cerr << "  warning: texture " << t.name << " not found" << std::endl;
+            continue;
+        }
+        ConvertTextureFile(src, dst, prefix, cutout, category);
     }
 }
 
@@ -2545,6 +2559,19 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/RS_south/rs_south_pkm.chr", "rs_gunner", "rz_"},
     {"Mods/Origmiss/Character/RS_south/rs_south_svd.chr", "rs_sniper", "rz_"},
     {"Mods/Origmiss/Character/RS_south/rs_south_frad.chr", "rs_radio", "rz_"},
+};
+
+// The faces the Russians wear, dealt to the soldiers of a class in turn (the
+// engine's grFaces[], on their head's "gr_face" selection), as gr\gf_<i>.paa:
+// Ghost Recon's soldier face and others without camouflage paint, all made
+// for the same head.
+const char* const RussianFaces[] = {
+    "Mods/Origmiss/Character/RS_north/head.rsb",
+    "Mods/Origmiss/Character/Refugees/man_young01_head.rsb",
+    "Mods/Origmiss/Character/Refugees/man_young02_head.rsb",
+    "Mods/Origmiss/Character/Specialists/Guram_Osadze_head.rsb",
+    "Mods/Origmiss/Character/Refugees/man_old02_head.rsb",
+    "Mods/Origmiss/Character/GR/ice_rebel_leader_head_2ver.rsb",
 };
 
 // Soldier model pools: a soldier of the class gets one of the models at
@@ -4670,6 +4697,34 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         return path;
     };
     auto lods = GR::ToSoldierLods(lodModels, options);
+    // The faces of the head every Ghost Recon soldier set shares (head.rsb):
+    // the engine dresses it in one of the class's grFaces[]
+    const std::string headTexture = Lower(options.texturePath("head.rsb"));
+    for (auto& lod : lods)
+    {
+        Poseidon::Asset::Formats::MLOD::WriterSelection face;
+        face.name = "gr_face";
+        face.pointWeights.assign(lod.points.size(), 0.0f);
+        face.faces.assign(lod.faces.size(), false);
+        bool any = false;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            if (Lower(lod.faces[f].texture) != headTexture)
+            {
+                continue;
+            }
+            face.faces[f] = true;
+            any = true;
+            for (const auto& v : lod.faces[f].vertices)
+            {
+                face.pointWeights[v.point] = 1;
+            }
+        }
+        if (any)
+        {
+            lod.selections.push_back(std::move(face));
+        }
+    }
     auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
     std::ofstream(staging / (name + ".p3d"), std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -4909,6 +4964,15 @@ void SetupMod(CLI::App& gr)
                 {
                     BuildSoldier(fs::path(grDir) / c.chr, c.name, c.texturePrefix, staging, c.jacket, c.trousers,
                                  c.camoSeed);
+                }
+                for (size_t i = 0; i < std::size(RussianFaces); i++)
+                {
+                    const fs::path src = fs::path(grDir) / RussianFaces[i];
+                    if (!fs::exists(src))
+                    {
+                        throw std::runtime_error("no face texture " + src.string());
+                    }
+                    ConvertTextureFile(src, staging / ("gf_" + std::to_string(i) + ".paa"), "", false, "soldiers");
                 }
 
                 // Moves: plan every state of the game's CfgMovesMC.
@@ -5301,6 +5365,15 @@ void SetupMod(CLI::App& gr)
                         else
                         {
                             stock << "\t\tmoves=\"CfgMovesMC\";\n";
+                        }
+                        if (voices == RussianVoices && soldier.model)
+                        {
+                            stock << "\t\tgrFaces[]={";
+                            for (size_t i = 0; i < std::size(RussianFaces); i++)
+                            {
+                                stock << (i ? "," : "") << "\"gr\\gf_" << i << ".paa\"";
+                            }
+                            stock << "};\n";
                         }
                         if (soldier.weapons)
                         {

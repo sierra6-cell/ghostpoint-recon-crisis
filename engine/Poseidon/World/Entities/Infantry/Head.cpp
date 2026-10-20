@@ -195,6 +195,34 @@ void HeadType::InitShape(const ParamEntry& cfg, LODShape* shape)
     _personality.Init(shape, "osobnost", nullptr);
     _textureOrig = _personality.GetTexture(shape);
 
+    _grFace.Init(shape, "gr_face", nullptr);
+    // (the model was cut into sections when loaded, before this selection was
+    // known to need them: the head, a texture of its own, is one already)
+    for (int level = 0; level < shape->NLevels(); level++)
+    {
+        Shape* lod = shape->Level(level);
+        const int si = _grFace.GetSelection(level);
+        if (lod && si >= 0)
+        {
+            NamedSelection& sel = lod->NamedSel(si);
+            sel.FaceOffsets(lod);
+            sel.RescanSections(lod);
+        }
+    }
+    _grFaces.Clear();
+    if (const ParamEntry* faces = cfg.FindEntry("grFaces"); faces && faces->IsArray())
+    {
+        for (int i = 0; i < faces->GetSize(); i++)
+        {
+            RString name = (*faces)[i];
+            if (Ref<Texture> text = GlobLoadTexture(name))
+            {
+                shape->RegisterTexture(text, _grFace);
+                _grFaces.Add(text);
+            }
+        }
+    }
+
     _glasses.Init(shape, "brejle", nullptr);
 
     _lBrow.Init(shape, "loboci", nullptr);
@@ -303,6 +331,21 @@ void Head::Animate(const HeadType& type, LODShape* lShape, int level, bool isDea
     if (_texture)
     {
         type._personality.SetTexture(lShape, level, _texture);
+    }
+    // (dealt when first drawn: the type may load its faces after making him)
+    if (!_grFaceTexture && type._grFaces.Size() > 0)
+    {
+        const int n = type._grFaces.Size();
+        if (type._grFaceNext < 0)
+        {
+            type._grFaceNext = std::min(n - 1, static_cast<int>(GRandGen.RandomValue() * n));
+        }
+        _grFaceTexture = type._grFaces[type._grFaceNext % n];
+        type._grFaceNext = (type._grFaceNext + 1) % n;
+    }
+    if (_grFaceTexture)
+    {
+        type._grFace.SetTexture(lShape, level, _grFaceTexture);
     }
 
     // glasses
