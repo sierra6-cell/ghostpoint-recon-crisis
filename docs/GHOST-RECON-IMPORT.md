@@ -274,7 +274,13 @@ engine applies after every addon, protected classes included
 `<mod>\sights\default\<name>.png` (for example `sight_m16.png`,
 `m4cco_sight.png`). A picture saved as `<mod>\sights\<name>.png` (square,
 2048 x 2048 or another power of two, transparent where the view is clear) is
-used in its place on the next `gr mod`. Iron sights are stretched over the
+used in its place on the next `gr mod`. `gr sight-import <image> <out.png> --aim x y` makes one from a
+photograph or painting of the view on a white background, framed as the
+whole 16:9 screen: the white keyed out (blurred edges partly see-through,
+their colour unmixed from the white), the point of aim moved to the centre,
+resampled to 2048. Every picture, edited ones included, is put on the
+texture's 4-bit levels with an ordered dither, so photographs keep their
+gradients. Iron sights are stretched over the
 whole (16:9) screen, so draw them squeezed sideways; magnified scopes are
 shown 4:3 inside the round picture-in-picture aperture.
 

@@ -802,6 +802,28 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
             }
         }
     }
+    // The texture keeps 4 bits a channel: an edited picture (a photograph, a
+    // painting) is put on those levels here with an ordered dither, the same on
+    // every channel (greys stay grey, not tinted), alpha too, so its gradients
+    // and soft edges survive instead of banding (drawn pictures are on them
+    // already)
+    {
+        img = img.ToRGBA();
+        std::vector<uint8_t> px = img.data();
+        const int iw = img.width();
+        static const int bayer[4][4] = {{0, 8, 2, 10}, {12, 4, 14, 6}, {3, 11, 1, 9}, {15, 7, 13, 5}};
+        for (size_t i = 0; i < px.size() / 4; i++)
+        {
+            const int x = static_cast<int>(i % iw), y = static_cast<int>(i / iw);
+            const float d = (bayer[y % 4][x % 4] + 0.5f) / 16;
+            for (int c = 0; c < 4; c++)
+            {
+                const int n = static_cast<int>(std::floor(px[i * 4 + c] / 255.0f * 15 + 1e-4f + d * 0.999f));
+                px[i * 4 + c] = static_cast<uint8_t>(std::min(n, 15) * 17);
+            }
+        }
+        img = Poseidon::Image::FromRGBA(img.width(), img.height(), px);
+    }
     std::string paa = (staging / "w" / (file + ".paa")).string();
     if (!Poseidon::PAAEncoder::WritePAA(paa, img, Poseidon::PixelFormat::ARGB4444))
     {
@@ -894,6 +916,92 @@ void SetupObj(CLI::App& gr)
                 std::cerr << "Error: " << e.what() << std::endl;
                 throw CLI::RuntimeError(1);
             }
+        });
+}
+
+// A sight picture from a photograph or a painting of the view down the sights
+// on a white background, framed as the whole (16:9) screen: the white keyed
+// out (transparent, its blurred fringes partly so, the colour unmixed from the
+// white), the point of aim moved to the centre, and the picture resampled to
+// a square 2048 (the engine stretches it back over the screen).
+void SetupSightImport(CLI::App& gr)
+{
+    auto* cmd = gr.add_subcommand("sight-import",
+                                  "Make a sight picture from an image of the view on white (the point of aim given)");
+    static std::string input, output;
+    static std::vector<float> aim;
+    static int size = 2048;
+    cmd->add_option("input", input, "Image of the whole screen's view, on white (PNG, JPG, BMP, TGA)")
+        ->required()
+        ->check(CLI::ExistingFile);
+    cmd->add_option("output", output, "Sight picture (.png, .paa)")->required();
+    cmd->add_option("--aim", aim, "Point of aim in the input, pixels: x y (default: its centre)")->expected(2);
+    cmd->add_option("--size", size, "Picture size in pixels (square)");
+    cmd->callback(
+        []()
+        {
+            const Poseidon::Image src = Poseidon::Image::FromFile(input).ToRGBA();
+            if (!src.valid())
+            {
+                std::cerr << "Error: cannot read " << input << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+            const int w = src.width(), h = src.height();
+            const uint8_t* in = src.data().data();
+            const float ax = aim.size() == 2 ? aim[0] : w / 2.0f, ay = aim.size() == 2 ? aim[1] : h / 2.0f;
+            auto texel = [&](int x, int y, int c) -> float
+            {
+                if (x < 0 || y < 0 || x >= w || y >= h)
+                {
+                    return 255; // white beyond the image: clear
+                }
+                return in[(static_cast<size_t>(y) * w + x) * 4 + c];
+            };
+            std::vector<uint8_t> out(static_cast<size_t>(size) * size * 4, 0);
+            for (int oy = 0; oy < size; oy++)
+            {
+                for (int ox = 0; ox < size; ox++)
+                {
+                    // the output's centre is the point of aim
+                    const float sx = (ox + 0.5f) / size * w + (ax - w / 2.0f) - 0.5f;
+                    const float sy = (oy + 0.5f) / size * h + (ay - h / 2.0f) - 0.5f;
+                    const int x0 = static_cast<int>(std::floor(sx)), y0 = static_cast<int>(std::floor(sy));
+                    const float fx = sx - x0, fy = sy - y0;
+                    float rgb[3];
+                    for (int c = 0; c < 3; c++)
+                    {
+                        rgb[c] = (texel(x0, y0, c) * (1 - fx) + texel(x0 + 1, y0, c) * fx) * (1 - fy) +
+                                 (texel(x0, y0 + 1, c) * (1 - fx) + texel(x0 + 1, y0 + 1, c) * fx) * fy;
+                    }
+                    // the white keyed out: a pixel is the part (anything as dark as
+                    // `Solid` or darker) blended with white, so its cover is how far it
+                    // is from white toward that; near-white is clear
+                    constexpr float Solid = 110;
+                    const float lightest = std::max({rgb[0], rgb[1], rgb[2]});
+                    const float a = lightest > 248 ? 0 : std::clamp((255 - lightest) / (255 - Solid), 0.0f, 1.0f);
+                    uint8_t* o = &out[(static_cast<size_t>(oy) * size + ox) * 4];
+                    if (a <= 0)
+                    {
+                        continue;
+                    }
+                    for (int c = 0; c < 3; c++)
+                    {
+                        // unmixed from the white it was blended with
+                        o[c] = static_cast<uint8_t>(std::clamp((rgb[c] - (1 - a) * 255) / a, 0.0f, 255.0f) + 0.5f);
+                    }
+                    o[3] = static_cast<uint8_t>(a * 255 + 0.5f);
+                }
+            }
+            auto img = Poseidon::Image::FromRGBA(size, size, out);
+            const bool ok = Ext(output) == ".paa"
+                                ? Poseidon::PAAEncoder::WritePAA(output, img, Poseidon::PixelFormat::ARGB4444)
+                                : img.Save(output);
+            if (!ok)
+            {
+                std::cerr << "Error: cannot write " << output << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+            std::cout << input << " -> " << output << " (aim " << ax << ", " << ay << ")" << std::endl;
         });
 }
 
@@ -5108,6 +5216,7 @@ void GhostReconCommand::Setup(CLI::App& app)
     SetupPose(*gr);
     SetupSight(*gr);
     SetupSightDraw(*gr);
+    SetupSightImport(*gr);
     SetupObj(*gr);
     SetupCamo(*gr);
 }
