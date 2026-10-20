@@ -109,11 +109,14 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
     AIUnit* unit = Brain();
     auto& input = InputSubsystem::Instance();
     float turnWanted = 0;
-    // Standing still the aim twists the torso up to TorsoLimit (less lying down);
-    // past it the legs step round to face the aim (see _torsoRealign). On the
-    // move torso and legs keep together (the weapon's floating zone).
+    // Standing still the aim twists the torso up to the realign angle (less lying
+    // down); past it the legs step round to face the aim (see _torsoRealign),
+    // chasing it while it keeps moving, and the torso may twist on up to
+    // TorsoLimit while they catch up, so the aim never stops. On the move torso
+    // and legs keep together (the weapon's floating zone).
     const bool stationary = Speed().SquareSize() < 0.3f * 0.3f;
     const float torsoLimit = IsDown() ? ProneTorsoTwistLimit : TorsoTwistLimit;
+    const float realignAngle = IsDown() ? ProneTorsoRealignAngle : TorsoRealignAngle;
     if (!_isDead)
     {
         bool internalCamera = IsGunner(GWorld->GetCameraType()) && GWorld->CameraOn() == this;
@@ -124,12 +127,14 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             GetFloatZone(minTurn, maxTurn);
             if (stationary)
             {
-                minTurn = floatMin(minTurn, -torsoLimit);
-                maxTurn = floatMax(maxTurn, +torsoLimit);
+                minTurn = floatMin(minTurn, -realignAngle);
+                maxTurn = floatMax(maxTurn, +realignAngle);
             }
             if (_torsoRealign)
             {
-                // the legs are stepping round; the twist comes off as they do
+                // the legs are stepping round to the aim, wherever it has got to;
+                // the twist comes off as they do
+                _turnToDo = -_gunYRotWanted;
             }
             else if (stationary && (_gunYRotWanted < minTurn || _gunYRotWanted > maxTurn))
             {
@@ -150,10 +155,12 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 _gunYRotWanted = maxTurn;
             }
             // The camera follows the aim through the twist: the aim stays within
-            // the weapon's own floating zone of the middle of the screen. On the
+            // half the weapon's floating zone of the middle of the screen. On the
             // move (no twist) it comes back to straight ahead.
             float zoneMin, zoneMax;
             GetFloatZone(zoneMin, zoneMax);
+            zoneMin *= 0.5f;
+            zoneMax *= 0.5f;
             // (held still in the world while the legs turn the body under it)
             if (_camTwistWorld.SquareSize() > 0)
             {
@@ -244,7 +251,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
 
         // The aim follows the cursor's direction (limited to 1.5 times the AI's turn):
         // past the twist limit, or close to that cap, the legs step round too.
-        const float cursorTwist = floatMin(torsoLimit, Type()->_maxGunTurnAI * 1.5f) * 0.95f;
+        const float cursorTwist = floatMin(realignAngle, Type()->_maxGunTurnAI * 1.5f) * 0.95f;
         if (stationary && !_torsoRealign && fabs(_gunYRotWanted) > cursorTwist)
         {
             _turnToDo = -_gunYRotWanted;

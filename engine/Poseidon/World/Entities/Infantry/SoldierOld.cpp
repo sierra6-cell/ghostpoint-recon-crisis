@@ -972,6 +972,12 @@ Matrix4 Man::InsideCamera(CameraType camType) const
 
 Vector3 Man::GetCameraDirection(CameraType cam) const
 {
+    // the third-person camera, like the first-person one, follows the aim
+    // through the torso's twist
+    if (_camTwist != 0)
+    {
+        return DirectionModelToWorld(Matrix3(MRotationY, _camTwist) * VForward);
+    }
     return Direction();
 }
 
