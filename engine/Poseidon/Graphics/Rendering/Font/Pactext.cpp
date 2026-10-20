@@ -1353,8 +1353,9 @@ void PacLevelMem::SetDestFormat(PacFormat dFormat, int align)
             break;
         case PacDXT3:
         case PacDXT4:
-            _pitch = _w;
         case PacDXT5:
+            _pitch = _w;
+            break;
         default:
             Fail("Texture format");
             break;
