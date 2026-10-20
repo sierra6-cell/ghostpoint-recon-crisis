@@ -348,6 +348,32 @@ down to it, as a copy in `\gr\nfo\`, and the blocks are pointed at the copies
 (`ToneDownNogovaForests`; four textures, the broadleaf canopies most, 0.40 to
 0.26).
 
+## Vehicle poses
+
+Ghost Recon has no animations for sitting in vehicles, and the stock ones
+cannot drive the Ghost Recon skeleton, so a Ghost Recon soldier used to sit in
+a vehicle standing in his rifle idle: his head stood out of the roof and the
+first-person views (driver, gunner, commander, passenger) put the eye there,
+outside the vehicle's interior. `gr mod` now retargets every stock vehicle
+pose onto the Ghost Recon skeleton (`GR::RetargetRtm`): the states under
+`Driver` in `CfgMovesMC` (`Cargo` is one) and the crew and passenger deaths,
+253 states from 249 stock animations (`Anim.pbo`), written to `\gr\a\v_*.rtm`
+and set as those states' files in the Ghost Recon moves.
+
+- The stock soldier (`mc vojake2.p3d`, turned back into an MLOD) gives the
+  centre of each bone's vertices in his bind pose, the frame the stock
+  animations work in. There he faces +X; the converted soldier faces -Z, so his
+  bind pose is first turned a quarter round into it, his feet set at the stock
+  feet and his hips over the stock hips.
+- Each Ghost Recon bone takes its stock counterpart's rotation (bricho, zebra,
+  hrudnik, krk, hlava, biceps, loket, ruka, stehno, holen, chodidlo, prsty)
+  after a turn that lays the limb along the stock limb in the bind pose
+  (Ghost Recon binds its arms straight out, the stock soldier along his sides).
+- Positions are chained down the Ghost Recon skeleton from the hips, which go
+  where the stock hips go, so the soldier keeps his proportions; the whole
+  pose is then moved so his head is where the stock head is, the eye the
+  vehicle's view is built around.
+
 ## Vehicles
 
 The T-72 has Ghost Recon's T-72 turret and gun (`iv_tank_t72.pob`, Origmiss)

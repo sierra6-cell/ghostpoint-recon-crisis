@@ -163,6 +163,34 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
                    const Animation* upper = nullptr, WeaponPlacement weapons = {}, const Animation* upper2 = nullptr,
                    float upperMix = 0);
 
+// A Cold War Assault soldier animation (RTM): skin matrices per stock bone
+// (bricho, zebra, hrudnik, krk, hlava, [lp]biceps, [lp]loket, [lp]ruka,
+// [lp]stehno, [lp]holen, [lp]chodidlo, [lp]prsty, ...), file space.
+struct StockAnimation
+{
+    std::vector<std::string> bones;
+    std::vector<RtmPhase> phases;
+    float stepX = 0;
+    float stepZ = 0;
+};
+
+// The stock soldier the stock animations were made for: the centre of each
+// bone's vertices in its bind pose (as MLOD::OdolToMlod has it: the space the
+// stock animations work in).
+struct StockRig
+{
+    std::map<std::string, Vec3> bones;
+};
+
+// A stock animation played by a Ghost Recon character (Ghost Recon has none for
+// sitting in vehicles): each Ghost Recon bone turns as its stock counterpart
+// does, after a turn that lays the bone along the stock one in the bind pose
+// (Ghost Recon binds its arms straight out, the stock soldier along his
+// sides), and the bones are chained down the Ghost Recon skeleton from the
+// hips, which go where the stock hips take them, so the character keeps his
+// own proportions. The weapon bones follow the right hand.
+RtmAnimation RetargetRtm(const Model& character, float scale, const StockAnimation& stock, const StockRig& rig);
+
 // A complete soldier model for the engine from a Ghost Recon character and its
 // lower-detail versions (CHR, _a, _b): visual LODs with bone selections and
 // weapon proxies on the right hand, a memory LOD (eyes, aiming axis, footprints,

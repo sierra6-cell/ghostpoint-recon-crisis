@@ -591,6 +591,325 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     return rtm;
 }
 
+RtmAnimation RetargetRtm(const Model& character, float scale, const StockAnimation& stock, const StockRig& rig)
+{
+    // Ghost Recon bone -> stock bone; the Ghost Recon bones under it in the
+    // chain the bind-pose turn is measured along (child), "" = none
+    struct Match
+    {
+        const char* gr;
+        const char* stock;
+        const char* child;      // Ghost Recon child the bone points at
+        const char* stockChild; // its stock counterpart
+    };
+    static const Match matches[] = {
+        {"SpineRoot01", "bricho", "", ""},     {"SpineLow", "bricho", "", ""},
+        {"SpineMid", "zebra", "", ""},         {"SpineTop", "hrudnik", "", ""},
+        {"Neck2", "krk", "", ""},              {"Neck", "krk", "", ""},
+        {"Head", "hlava", "", ""},             {"RBicep", "pbiceps", "RForearm", "ploket"},
+        {"RForearm", "ploket", "RHand", "pruka"}, {"RHand", "pruka", "", ""},
+        {"LBicep", "lbiceps", "LForearm", "lloket"}, {"LForearm", "lloket", "LHand", "lruka"},
+        {"LHand", "lruka", "", ""},            {"RThigh", "pstehno", "RCalf", "pholen"},
+        {"RCalf", "pholen", "RFoot", "pchodidlo"}, {"RFoot", "pchodidlo", "", ""},
+        {"RToe", "pprsty", "", ""},            {"LThigh", "lstehno", "LCalf", "lholen"},
+        {"LCalf", "lholen", "LFoot", "lchodidlo"}, {"LFoot", "lchodidlo", "", ""},
+        {"LToe", "lprsty", "", ""},
+    };
+    const size_t nBones = character.bones.size();
+    auto boneIndex = [&](const std::string& name)
+    {
+        for (size_t b = 0; b < nBones; b++)
+        {
+            if (character.bones[b].name == name)
+            {
+                return static_cast<int>(b);
+            }
+        }
+        return -1;
+    };
+    const float lift = SoldierLift(character, scale);
+    auto toFile = [&](const Vec3& v)
+    {
+        Vec3 e = ToEngine(v, scale);
+        e.y += lift;
+        return e;
+    };
+    auto sub = [](const Vec3& a, const Vec3& b) { return Vec3{a.x - b.x, a.y - b.y, a.z - b.z}; };
+    auto apply = [](const Affine& m, const Vec3& v)
+    {
+        return Vec3{At(m, 0, 0) * v.x + At(m, 0, 1) * v.y + At(m, 0, 2) * v.z + m.m[9],
+                    At(m, 1, 0) * v.x + At(m, 1, 1) * v.y + At(m, 1, 2) * v.z + m.m[10],
+                    At(m, 2, 0) * v.x + At(m, 2, 1) * v.y + At(m, 2, 2) * v.z + m.m[11]};
+    };
+
+    // bind pose, file space: joints, and the centre of each bone's vertices
+    const std::vector<Affine> bind = BindPose(character);
+    std::vector<Vec3> joint(nBones);
+    for (size_t b = 0; b < nBones; b++)
+    {
+        joint[b] = toFile({bind[b].m[9], bind[b].m[10], bind[b].m[11]});
+    }
+    std::vector<Vec3> centre(nBones, Vec3{});
+    std::vector<float> weight(nBones, 0);
+    {
+        std::vector<Vec3> positions;
+        for (const auto& object : character.objects)
+        {
+            positions.insert(positions.end(), object.positions.begin(), object.positions.end());
+        }
+        for (const auto& [vertex, influences] : character.skin)
+        {
+            if (vertex >= positions.size())
+            {
+                continue;
+            }
+            const Vec3 p = toFile(positions[vertex]);
+            for (const auto& inf : influences)
+            {
+                if (inf.bone >= 0 && static_cast<size_t>(inf.bone) < nBones && inf.weight > 0)
+                {
+                    centre[inf.bone].x += p.x * inf.weight;
+                    centre[inf.bone].y += p.y * inf.weight;
+                    centre[inf.bone].z += p.z * inf.weight;
+                    weight[inf.bone] += inf.weight;
+                }
+            }
+        }
+        for (size_t b = 0; b < nBones; b++)
+        {
+            if (weight[b] > 0)
+            {
+                centre[b] = {centre[b].x / weight[b], centre[b].y / weight[b], centre[b].z / weight[b]};
+            }
+            else
+            {
+                centre[b] = joint[b];
+            }
+        }
+    }
+
+    // The Ghost Recon soldier into the stock soldier's bind frame, which the
+    // stock animations start from: the stock soldier faces +X there (his left
+    // +Z), the converted one -Z (his left +X), a quarter turn about the
+    // vertical; then his feet at the stock soldier's feet and his hips over the
+    // stock hips.
+    Affine toStock;
+    At(toStock, 0, 0) = 0, At(toStock, 0, 2) = -1;
+    At(toStock, 2, 0) = 1, At(toStock, 2, 2) = 0;
+    {
+        auto centreOf = [&](const char* name)
+        {
+            const int b = boneIndex(name);
+            return b >= 0 ? apply(toStock, centre[b]) : Vec3{};
+        };
+        auto stockAt = [&](const char* name)
+        {
+            auto it = rig.bones.find(name);
+            return it == rig.bones.end() ? Vec3{} : it->second;
+        };
+        const Vec3 hips = centreOf("SpineRoot01");
+        const float feet = (centreOf("LFoot").y + centreOf("RFoot").y) / 2;
+        const float stockFeet = (stockAt("lchodidlo").y + stockAt("pchodidlo").y) / 2;
+        toStock.m[9] = stockAt("bricho").x - hips.x;
+        toStock.m[10] = stockFeet - feet;
+        toStock.m[11] = stockAt("bricho").z - hips.z;
+    }
+    for (size_t b = 0; b < nBones; b++)
+    {
+        joint[b] = apply(toStock, joint[b]);
+        centre[b] = apply(toStock, centre[b]);
+    }
+
+    // the turn laying each Ghost Recon limb bone along its stock counterpart
+    // (shortest arc between the directions to the next bone's vertices); hands,
+    // feet and toes take their parent's
+    auto shortestArc = [](Vec3 from, Vec3 to)
+    {
+        auto norm = [](Vec3 v)
+        {
+            const float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+            return l > 0 ? Vec3{v.x / l, v.y / l, v.z / l} : Vec3{0, 1, 0};
+        };
+        from = norm(from), to = norm(to);
+        const Vec3 axis{from.y * to.z - from.z * to.y, from.z * to.x - from.x * to.z, from.x * to.y - from.y * to.x};
+        const float c = from.x * to.x + from.y * to.y + from.z * to.z;
+        const float s = std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+        Affine r;
+        if (s < 1e-6f)
+        {
+            return r;
+        }
+        const Vec3 k{axis.x / s, axis.y / s, axis.z / s};
+        const float t = 1 - c;
+        const float kv[3] = {k.x, k.y, k.z};
+        for (int i = 0; i < 3; i++)
+        {
+            for (int j = 0; j < 3; j++)
+            {
+                float v = t * kv[i] * kv[j];
+                if (i == j)
+                {
+                    v += c;
+                }
+                else
+                {
+                    const int sign = ((j - i + 3) % 3 == 1) ? -1 : 1; // R = cI + s[k]x + t kk^T
+                    v += sign * s * kv[3 - i - j];
+                }
+                At(r, i, j) = v;
+            }
+        }
+        return r;
+    };
+    std::vector<int> match(nBones, -1);
+    std::vector<Affine> lay(nBones);
+    for (size_t b = 0; b < nBones; b++)
+    {
+        for (int m = 0; m < static_cast<int>(sizeof(matches) / sizeof(matches[0])); m++)
+        {
+            if (character.bones[b].name == matches[m].gr)
+            {
+                match[b] = m;
+            }
+        }
+    }
+    for (size_t b = 0; b < nBones; b++)
+    {
+        const int parent = character.bones[b].parent;
+        if (match[b] < 0)
+        {
+            continue;
+        }
+        const Match& m = matches[match[b]];
+        const int child = *m.child ? boneIndex(m.child) : -1;
+        auto s0 = rig.bones.find(m.stock);
+        auto s1 = *m.stockChild ? rig.bones.find(m.stockChild) : rig.bones.end();
+        if (child >= 0 && s0 != rig.bones.end() && s1 != rig.bones.end())
+        {
+            lay[b] = shortestArc(sub(centre[child], centre[b]), sub(s1->second, s0->second));
+        }
+        else if (parent >= 0 && *m.child == 0 && std::string(m.gr).find("Spine") == std::string::npos &&
+                 std::string(m.gr).find("Neck") == std::string::npos && std::string(m.gr) != "Head")
+        {
+            lay[b] = lay[parent]; // hand, foot, toe
+        }
+    }
+
+    // stock bone index per Ghost Recon bone
+    std::vector<int> source(nBones, -1);
+    for (size_t b = 0; b < nBones; b++)
+    {
+        const char* name = match[b] >= 0 ? matches[match[b]].stock : nullptr;
+        for (size_t s = 0; name && s < stock.bones.size(); s++)
+        {
+            std::string lower = stock.bones[s];
+            for (auto& ch : lower)
+            {
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+            if (lower == name)
+            {
+                source[b] = static_cast<int>(s);
+            }
+        }
+    }
+
+    RtmAnimation rtm;
+    int rightHand = boneIndex("RHand");
+    for (size_t b = 0; b < nBones; b++)
+    {
+        rtm.bones.push_back(EngineBoneName(character.bones[b].name));
+    }
+    rtm.bones.push_back(WeaponBone);
+    rtm.bones.push_back(LauncherBone);
+    rtm.stepX = stock.stepX;
+    rtm.stepZ = stock.stepZ;
+    for (const auto& phase : stock.phases)
+    {
+        RtmPhase out;
+        out.time = phase.time;
+        const std::vector<Affine>& moved = phase.matrices;
+        std::vector<Affine> skin(nBones);
+        for (size_t b = 0; b < nBones; b++) // parents come first
+        {
+            const int parent = character.bones[b].parent;
+            int s = source[b];
+            Affine rotation;
+            if (s >= 0 && static_cast<size_t>(s) < moved.size())
+            {
+                rotation = moved[s];
+                rotation.m[9] = rotation.m[10] = rotation.m[11] = 0;
+            }
+            else if (parent >= 0)
+            {
+                rotation = skin[parent];
+                rotation.m[9] = rotation.m[10] = rotation.m[11] = 0;
+            }
+            Affine m = Multiply(rotation, lay[b]);
+            // the joint goes where its parent takes it; the hips where the stock
+            // hips take them
+            Vec3 to;
+            if (parent >= 0)
+            {
+                to = apply(skin[parent], joint[b]);
+            }
+            else if (s >= 0 && static_cast<size_t>(s) < moved.size())
+            {
+                to = apply(moved[s], joint[b]);
+            }
+            else
+            {
+                to = joint[b];
+            }
+            const Vec3 turned = apply(m, joint[b]);
+            m.m[9] = to.x - turned.x;
+            m.m[10] = to.y - turned.y;
+            m.m[11] = to.z - turned.z;
+            skin[b] = m;
+        }
+        // the head where the stock head goes (the vehicle's view is the stock
+        // soldier's eye): the whole pose moved by the difference
+        const int head = boneIndex("Head");
+        auto stockHead = rig.bones.find("hlava");
+        int stockHeadBone = -1;
+        for (size_t s = 0; s < stock.bones.size(); s++)
+        {
+            std::string lower = stock.bones[s];
+            for (auto& ch : lower)
+            {
+                ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+            if (lower == "hlava")
+            {
+                stockHeadBone = static_cast<int>(s);
+            }
+        }
+        if (head >= 0 && stockHead != rig.bones.end() && stockHeadBone >= 0 &&
+            static_cast<size_t>(stockHeadBone) < moved.size())
+        {
+            const Vec3 want = apply(moved[stockHeadBone], stockHead->second);
+            const Vec3 have = apply(skin[head], centre[head]);
+            for (auto& m : skin)
+            {
+                m.m[9] += want.x - have.x;
+                m.m[10] += want.y - have.y;
+                m.m[11] += want.z - have.z;
+            }
+        }
+        // from the Ghost Recon soldier's file space
+        for (auto& m : skin)
+        {
+            m = Multiply(m, toStock);
+        }
+        out.matrices = skin;
+        const Affine hand = rightHand >= 0 ? skin[rightHand] : Affine{};
+        out.matrices.push_back(hand);
+        out.matrices.push_back(hand);
+        rtm.phases.push_back(std::move(out));
+    }
+    return rtm;
+}
+
 std::vector<uint8_t> WriteRtm(const RtmAnimation& rtm)
 {
     std::vector<uint8_t> out;

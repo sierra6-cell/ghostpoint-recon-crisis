@@ -10,6 +10,7 @@
 #include <Poseidon/Asset/Formats/P3D/MLODWriter.hpp>
 #include <Poseidon/Asset/Formats/P3D/OdolToMlod.hpp>
 #include <Poseidon/Asset/Formats/P3D/ODOLLoader.hpp>
+#include <Poseidon/Asset/Formats/RTM/RTMReader.hpp>
 #include <Poseidon/Graphics/Textures/Image.hpp>
 #include <Poseidon/Graphics/Textures/ImageContainer.hpp>
 #include <Poseidon/Graphics/Textures/PAAEncoder.hpp>
@@ -1166,6 +1167,7 @@ struct StatePlan
     std::string hands2;   // BMF mixed into the upper body (handsMix of it), or empty
     float handsMix = 0;
     GR::WeaponPlacement weapons; // which weapon is in the hands, which slung
+    std::string stockRtm;        // a vehicle pose: the stock animation, retargeted (RetargetRtm)
 };
 
 // States with an animation of their own in Ghost Recon: stance changes, raising
@@ -1275,6 +1277,63 @@ const char* const WestQuickSwitch[] = {"CombatToHandGunStand", "CrouchToHandGunC
 constexpr float QuickSwitchSeconds = 0.05f;
 
 // Picks the Ghost Recon animation for a Cold War Assault move state from its name.
+// The stock soldier the stock animations were made for (a binarized P3D): the
+// centre of each bone's vertices in its first LOD.
+GR::StockRig ReadStockRig(const fs::path& p3d)
+{
+    auto lods = Poseidon::Asset::Formats::MLOD::OdolToMlod(p3d.string());
+    if (lods.empty())
+    {
+        throw std::runtime_error("no LODs in " + p3d.string());
+    }
+    const auto& lod = lods.front();
+    GR::StockRig rig;
+    for (const auto& sel : lod.selections)
+    {
+        float total = 0;
+        GR::Vec3 c{};
+        for (size_t p = 0; p < sel.pointWeights.size() && p < lod.points.size(); p++)
+        {
+            const float w = sel.pointWeights[p];
+            c.x += lod.points[p].x * w;
+            c.y += lod.points[p].y * w;
+            c.z += lod.points[p].z * w;
+            total += w;
+        }
+        if (total > 0)
+        {
+            rig.bones[Lower(sel.name)] = {c.x / total, c.y / total, c.z / total};
+        }
+    }
+    return rig;
+}
+
+GR::StockAnimation ReadStockAnimation(const fs::path& rtm)
+{
+    Poseidon::Asset::Formats::RTMAnimation anim;
+    if (!Poseidon::Asset::Formats::readRTMFromFile(rtm.string().c_str(), anim))
+    {
+        throw std::runtime_error("cannot read " + rtm.string());
+    }
+    GR::StockAnimation out;
+    out.bones = anim.boneNames;
+    out.stepX = anim.stepX;
+    out.stepZ = anim.stepZ;
+    for (const auto& phase : anim.phases)
+    {
+        GR::RtmPhase p;
+        p.time = phase.time;
+        for (const auto& t : phase.transforms)
+        {
+            GR::Affine a;
+            std::memcpy(a.m, t.m, sizeof(a.m));
+            p.matrices.push_back(a);
+        }
+        out.phases.push_back(std::move(p));
+    }
+    return out;
+}
+
 StatePlan PlanState(const std::string& state)
 {
     for (const auto& special : SpecialStates)
@@ -3854,9 +3913,11 @@ void SetupMod(CLI::App& gr)
                 }
                 AddHandGunMoves(lines);
                 std::map<std::string, StatePlan> plans;
+                std::map<std::string, std::string> stateBase, stateFile;
                 {
                     bool inMoves = false, inStates = false;
                     int depth = 0;
+                    std::string current;
                     for (const auto& line : lines)
                     {
                         std::string t = Trim(line);
@@ -3896,8 +3957,100 @@ void SetupMod(CLI::App& gr)
                             std::string rest = t.substr(6);
                             std::string state = Trim(rest.substr(0, rest.find_first_of(":")));
                             plans[state] = PlanState(state);
+                            current = state;
+                            if (rest.find(':') != std::string::npos)
+                            {
+                                stateBase[state] = Trim(rest.substr(rest.find(':') + 1));
+                            }
+                        }
+                        if (inStates && depth == 3 && t.rfind("file=", 0) == 0 && !current.empty())
+                        {
+                            std::string v = t.substr(5);
+                            v.erase(std::remove(v.begin(), v.end(), '"'), v.end());
+                            v.erase(std::remove(v.begin(), v.end(), ';'), v.end());
+                            stateFile[current] = Trim(v);
                         }
                     }
+                }
+
+                // Vehicle poses (states under Driver, which Cargo is too, and the
+                // deaths of crew and passengers): Ghost Recon has no animations for
+                // sitting in vehicles, so the stock ones are retargeted onto the Ghost
+                // Recon skeleton (GR::RetargetRtm), from the stock soldier they were
+                // made for.
+                {
+                    auto isVehicle = [&](const std::string& state)
+                    {
+                        std::string s = state;
+                        for (int guard = 0; guard < 32 && !s.empty(); guard++)
+                        {
+                            if (s == "Driver")
+                            {
+                                return true;
+                            }
+                            auto it = stateBase.find(s);
+                            s = it == stateBase.end() ? "" : it->second;
+                        }
+                        if (Contains(state, "Dying") || Contains(state, "Dead"))
+                        {
+                            for (const char* crew : {"Driver", "Gunner", "Commander", "Cargo", "Pilot"})
+                            {
+                                if (Contains(state, crew))
+                                {
+                                    return true;
+                                }
+                            }
+                        }
+                        return false;
+                    };
+                    auto fileOf = [&](const std::string& state)
+                    {
+                        std::string s = state;
+                        for (int guard = 0; guard < 32 && !s.empty(); guard++)
+                        {
+                            auto f = stateFile.find(s);
+                            if (f != stateFile.end() && !f->second.empty())
+                            {
+                                return f->second;
+                            }
+                            auto it = stateBase.find(s);
+                            s = it == stateBase.end() ? "" : it->second;
+                        }
+                        return std::string();
+                    };
+                    fs::path stockDir = stagingRoot / "stockanim";
+                    fs::create_directories(stockDir);
+                    PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Anim.pbo").string(), stockDir.string(), "");
+                    PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), stockDir.string(),
+                                        "mc vojake2.p3d");
+                    const GR::StockRig rig = ReadStockRig(stockDir / "mc vojake2.p3d");
+                    std::set<std::string> written;
+                    int vehicleStates = 0;
+                    for (auto& [state, plan] : plans)
+                    {
+                        if (!isVehicle(state))
+                        {
+                            continue;
+                        }
+                        const std::string file = Lower(fileOf(state));
+                        if (file.empty() || !fs::exists(stockDir / file))
+                        {
+                            continue;
+                        }
+                        plan.stockRtm = file;
+                        plan.rtm = "v_" + file;
+                        vehicleStates++;
+                        if (!written.insert(plan.rtm).second)
+                        {
+                            continue;
+                        }
+                        auto rtm = GR::RetargetRtm(skeleton, GR::CharacterScale, ReadStockAnimation(stockDir / file), rig);
+                        auto data = GR::WriteRtm(rtm);
+                        std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
+                            .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+                    }
+                    std::cout << "Vehicle poses: " << vehicleStates << " states, " << written.size()
+                              << " stock animations retargeted" << std::endl;
                 }
 
                 // Convert each distinct animation once.
@@ -3915,7 +4068,7 @@ void SetupMod(CLI::App& gr)
                 };
                 for (const auto& [state, plan] : plans)
                 {
-                    if (durations.count(plan.rtm))
+                    if (durations.count(plan.rtm) || !plan.stockRtm.empty())
                     {
                         continue;
                     }
