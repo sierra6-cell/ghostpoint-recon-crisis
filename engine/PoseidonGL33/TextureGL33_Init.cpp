@@ -331,7 +331,12 @@ Poseidon::AlphaStats::Kind TextureGL33::ScanTopMipAlphaClass()
     if (!img.valid())
         return Poseidon::AlphaStats::Opaque;
 
-    return Poseidon::ClassifyAlpha(img.rgba.data(), static_cast<size_t>(img.width) * static_cast<size_t>(img.height))
+    // The texture says it has alpha, so even a few clear texels are meant as
+    // holes (a sight aperture, the gaps in a rifle's carry handle): a cut-out
+    // from 0.05% of the texels, not the 2% that tells noise from holes in
+    // textures whose alpha is unknown.
+    return Poseidon::ClassifyAlpha(img.rgba.data(), static_cast<size_t>(img.width) * static_cast<size_t>(img.height),
+                                   2.0, 0.05)
         .kind;
 }
 

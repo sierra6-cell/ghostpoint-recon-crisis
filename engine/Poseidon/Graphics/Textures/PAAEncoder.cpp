@@ -131,7 +131,16 @@ bool WritePAA(const std::string& path, const Image& img, PixelFormat format)
     // 1. Format magic word
     writeU16(f, magic);
 
-    // 2. No TAGG sections (minimal PAA — valid without them)
+    // 2. TAGG sections: the DXT formats with alpha say so in a FLAG tag (the
+    //    other alpha formats imply it), else the game takes them as solid
+    if (format == PixelFormat::DXT3 || format == PixelFormat::DXT5)
+    {
+        const uint32_t alphaFlag = 1;
+        const uint32_t tagSize = sizeof(alphaFlag);
+        fwrite("GGATGALF", 1, 8, f);
+        fwrite(&tagSize, sizeof(tagSize), 1, f);
+        fwrite(&alphaFlag, sizeof(alphaFlag), 1, f);
+    }
 
     // 3. Palette (0 = no palette for non-P8 formats)
     writeU16(f, 0);
