@@ -778,7 +778,15 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
             std::cerr << "  warning: " << t.name << " is block compressed, skipped" << std::endl;
             continue;
         }
-        const std::string raw = Lower(fs::path(t.name).stem().string());
+        // A one-word name (head) is shared by different pictures in different
+        // character folders: it is named after its folder (allied_head), and
+        // the same picture found again under another name keeps the first.
+        std::string raw = Lower(fs::path(t.name).stem().string());
+        if (raw.find('_') == std::string::npos)
+        {
+            static std::map<std::vector<uint8_t>, std::string> seen;
+            raw = seen.try_emplace(rsb.rgba, Lower(src.parent_path().filename().string()) + "_" + raw).first->second;
+        }
         if (!GTextureFolder.empty() && !category.empty())
         {
             const std::string exposedPrefix = prefix == "it_" ? "it_" : "";
@@ -789,6 +797,7 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
                 Poseidon::Image::FromRGBA(rsb.width, rsb.height, rsb.rgba).Save(exposed.string());
             }
         }
+        bool overridden = false;
         if (const fs::path mine = TextureOverride(raw, prefix); !mine.empty())
         {
             const Poseidon::Image img = Poseidon::Image::FromFile(mine.string()).ToRGBA();
@@ -803,6 +812,7 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
                     alpha = rsb.rgba[i] < 255;
                 }
                 rsb.bitsAlpha = alpha ? 4 : 0;
+                overridden = true;
                 std::cout << "  " << t.name << ": using " << mine.filename().string() << std::endl;
             }
             else
@@ -815,7 +825,11 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
             MakeCutout(rsb.rgba, rsb.width, rsb.height);
         }
         auto img = Poseidon::Image::FromRGBA(rsb.width, rsb.height, rsb.rgba);
-        auto fmt = rsb.bitsAlpha ? Poseidon::PixelFormat::ARGB4444 : Poseidon::PixelFormat::DXT1;
+        // ARGB4444 keeps the originals' alpha exactly; a user's picture keeps
+        // its colours in DXT5.
+        auto fmt = !rsb.bitsAlpha ? Poseidon::PixelFormat::DXT1
+                   : overridden   ? Poseidon::PixelFormat::DXT5
+                                  : Poseidon::PixelFormat::ARGB4444;
         if (!Poseidon::PAAEncoder::WritePAA(dst.string(), img, fmt))
         {
             throw std::runtime_error("cannot write " + dst.string());
