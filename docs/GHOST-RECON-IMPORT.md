@@ -271,7 +271,8 @@ engine applies after every addon, protected classes included
 (`ParseConfigFinal`, `ParamClass::UpdateIgnoringAccess`).
 
 **Editing the sight pictures.** `gr mod` writes every drawn sight picture to
-`<mod>\sights\default\<name>.png` (for example `sight_m16.png`,
+`<mod>\sights\default\drawn\<name>.png` and the picture in use (drawn or
+edited) to `<mod>\sights\default\<name>.png` (for example `sight_m16.png`,
 `m4cco_sight.png`). A picture saved as `<mod>\sights\<name>.png` (square,
 2048 x 2048 or another power of two, transparent where the view is clear) is
 used in its place on the next `gr mod`. `gr sight-import <image> <out.png> --aim x y` makes one from a
