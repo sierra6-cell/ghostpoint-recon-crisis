@@ -860,17 +860,132 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
 // Wavefront OBJ of a QOB (with its .mtl and PNG textures next to it), for
 // looking at a model in any 3D viewer (Windows' 3D Viewer included). Y up,
 // metres; Ghost Recon's weapons face +Y, so the barrel points away (-Z).
+// A character (CHR) as OBJ, standing in Ghost Recon's relaxed stance (its
+// standing legs, 001_tum_base, and the lowered-weapon upper body,
+// 089_tsm_base, first frame), Y up, facing -Z, in metres; its textures as PNG
+// (alpha kept: a ghillie's strands, hair).
+void WriteCharacterObj(const std::string& input, const std::string& output)
+{
+    GR::Model model = GR::ReadChr(ReadFile(input));
+    const fs::path motion = FindInstallRoot(input) / "Data" / "Motion";
+    const GR::Animation legs = GR::ReadBmf(ReadFile(motion / "001_tum_base.bmf"));
+    const GR::Animation upper = GR::ReadBmf(ReadFile(motion / "089_tsm_base.bmf"));
+    const GR::RtmAnimation rtm = GR::ToRtm(model, legs, GR::CharacterScale, false, &upper);
+    const GR::RtmPhase& phase = rtm.phases.front();
+    GR::ConvertOptions options;
+    options.scale = GR::CharacterScale;
+    options.texturePath = [&model](const std::string& name)
+    {
+        for (size_t t = 0; t < model.textures.size(); t++)
+        {
+            if (model.textures[t].name == name)
+            {
+                return std::to_string(t);
+            }
+        }
+        return std::string("0");
+    };
+    auto lod = GR::ToVisualLod(model, options);
+    const float lift = GR::SoldierLift(model, GR::CharacterScale);
+    std::vector<GR::Vec3> posed(lod.points.size());
+    for (size_t v = 0; v < lod.points.size(); v++)
+    {
+        const float in[3] = {lod.points[v].x, lod.points[v].y + lift, lod.points[v].z};
+        float out[3] = {0, 0, 0}, total = 0;
+        for (size_t b = 0; b < lod.selections.size() && b < phase.matrices.size(); b++)
+        {
+            const float w = lod.selections[b].pointWeights[v];
+            if (w <= 0)
+            {
+                continue;
+            }
+            const float* m = phase.matrices[b].m;
+            for (int r = 0; r < 3; r++)
+            {
+                out[r] += w * (m[r] * in[0] + m[3 + r] * in[1] + m[6 + r] * in[2] + m[9 + r]);
+            }
+            total += w;
+        }
+        posed[v] = total > 0 ? GR::Vec3{out[0] / total, out[1] / total, out[2] / total}
+                             : GR::Vec3{in[0], in[1], in[2]};
+    }
+    const fs::path out(output);
+    const fs::path dir = out.parent_path().empty() ? fs::path(".") : out.parent_path();
+    fs::create_directories(dir);
+    const std::string stem = out.stem().string();
+    auto images = LoadTextures(model, input);
+    std::ofstream mtl(dir / (stem + ".mtl"));
+    for (size_t t = 0; t < model.textures.size(); t++)
+    {
+        const std::string png = stem + "_" + Lower(fs::path(model.textures[t].name).stem().string()) + ".png";
+        mtl << "newmtl tex" << t << "\nKd 1 1 1\nKa 0 0 0\nKs 0 0 0\nillum 1\n";
+        if (t < images.size() && !images[t].rgba.empty())
+        {
+            Poseidon::Image::FromRGBA(images[t].width, images[t].height, images[t].rgba).Save((dir / png).string());
+            mtl << "map_Kd " << png << "\n";
+            if (images[t].bitsAlpha)
+            {
+                mtl << "map_d " << png << "\n";
+            }
+        }
+        mtl << "\n";
+    }
+    std::ofstream obj(out);
+    obj << "# " << fs::path(input).filename().string() << " (Ghost Recon), exported by PoseidonTools gr obj\n"
+        << "mtllib " << stem << ".mtl\n";
+    for (const auto& p : posed)
+    {
+        obj << "v " << p.x << " " << p.y << " " << p.z << "\n";
+    }
+    for (const auto& n : lod.normals)
+    {
+        obj << "vn " << n.x << " " << n.y << " " << n.z << "\n";
+    }
+    size_t uv = 1;
+    std::string current;
+    for (const auto& f : lod.faces)
+    {
+        if (f.texture != current)
+        {
+            current = f.texture;
+            obj << "usemtl tex" << (current.empty() ? "0" : current) << "\n";
+        }
+        for (const auto& v : f.vertices)
+        {
+            obj << "vt " << v.u << " " << 1 - v.v << "\n";
+        }
+        // both windings: shown from either side in any viewer
+        for (bool back : {false, true})
+        {
+            obj << "f";
+            for (size_t k = 0; k < f.vertices.size(); k++)
+            {
+                const size_t i = back ? f.vertices.size() - 1 - k : k;
+                obj << " " << f.vertices[i].point + 1 << "/" << uv + i << "/" << f.vertices[i].normal + 1;
+            }
+            obj << "\n";
+        }
+        uv += f.vertices.size();
+    }
+    std::cout << input << " -> " << output << std::endl;
+}
+
 void SetupObj(CLI::App& gr)
 {
-    auto* cmd = gr.add_subcommand("obj", "Export a QOB model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
+    auto* cmd = gr.add_subcommand("obj", "Export a QOB or CHR model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
     static std::string input, output;
-    cmd->add_option("input", input, "QOB model")->required()->check(CLI::ExistingFile);
+    cmd->add_option("input", input, "QOB model, or CHR character (standing, relaxed)")->required()->check(CLI::ExistingFile);
     cmd->add_option("output", output, "Output .obj")->required();
     cmd->callback(
         []()
         {
             try
             {
+                if (Lower(fs::path(input).extension().string()) == ".chr")
+                {
+                    WriteCharacterObj(input, output);
+                    return;
+                }
                 GR::Model model = GR::ReadQob(ReadFile(input));
                 const fs::path out(output);
                 const fs::path dir = out.parent_path().empty() ? fs::path(".") : out.parent_path();
