@@ -287,14 +287,29 @@ static void setupModelMlod(CLI::App& model)
                         untextured += f.texture.empty();
                         flagged += f.flags != 0;
                     }
+                    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
                     for (const auto& p : lod.points)
                     {
                         flaggedPoints += p.flags != 0;
                     }
+                    for (const auto& f : lod.faces) // textured faces: not proxies
+                    {
+                        for (const auto& v : f.vertices)
+                        {
+                            const auto& p = lod.points[v.point];
+                            const float c[3] = {p.x, p.y, p.z};
+                            for (int k = 0; k < 3 && !f.texture.empty(); k++)
+                            {
+                                lo[k] = std::min(lo[k], c[k]);
+                                hi[k] = std::max(hi[k], c[k]);
+                            }
+                        }
+                    }
                     std::cout << "  LOD " << lod.resolution << ": " << lod.points.size() << " points ("
                               << flaggedPoints << " flagged), "
                               << lod.faces.size() << " faces (" << untextured << " untextured, " << flagged << " flagged), "
-                              << lod.selections.size() << " selections" << std::endl;
+                              << lod.selections.size() << " selections" << ", bounds (" << lo[0] << " " << lo[1] << " " << lo[2] << ")-(" << hi[0] << " "
+                              << hi[1] << " " << hi[2] << ")" << std::endl;
                 }
                 auto data = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
                 std::ofstream(outputPath, std::ios::binary)
