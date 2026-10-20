@@ -151,6 +151,10 @@ struct WeaponPlacement
     bool rifleInHands = true;
     bool launcherInHands = false;
     bool rifleOnChest = false; // a rifle not in the hands hangs across the chest, not on the back
+    // both arms swung forward about the shoulders by this much (radians), the
+    // weapon in the hands with them: held low (relaxed, jogging), Ghost Recon's
+    // rifle and hands sank into the bulkier kits' pouches
+    float armsForward = 0;
 };
 
 // How far a converted soldier is raised (engine metres) so his boot soles are

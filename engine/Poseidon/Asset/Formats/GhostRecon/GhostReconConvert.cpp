@@ -356,6 +356,10 @@ Vec3 Sub(const Vec3& a, const Vec3& b)
 {
     return {a.x - b.x, a.y - b.y, a.z - b.z};
 }
+Vec3 Plus(const Vec3& a, const Vec3& b)
+{
+    return {a.x + b.x, a.y + b.y, a.z + b.z};
+}
 float Dot(const Vec3& a, const Vec3& b)
 {
     return a.x * b.x + a.y * b.y + a.z * b.z;
@@ -576,8 +580,8 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     };
     // across the chest instead (WeaponPlacement::rifleOnChest): hanging on its
     // sling in front, the muzzle down to his right, the grip at the stomach
-    const Affine rifleSlung = weapons.rifleOnChest ? slung(-0.6f, -17, -12, -1) : slung(0.45f, 14, 20, 1, true);
-    const Affine launcherSlung = slung(-0.45f, 16, 5);
+    const Affine rifleSlung = weapons.rifleOnChest ? slung(-0.6f, -22, -12, -1) : slung(0.45f, 14, 20, 1, true);
+    const Affine launcherSlung = slung(-0.45f, 8, 5); // close to the back
 
     const uint32_t first = main.first;
     const uint32_t last = main.last;
@@ -697,6 +701,66 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
         // bent back (shoulder and elbow, the elbow kept on its side) so the left
         // hand holds the rifle where the main animation has it, relative to the
         // right hand.
+        // arms swung forward about the line through both shoulders (a rigid turn
+        // of both arms, so the hands keep their hold), toward where the hands are
+        int rightArm0 = -1;
+        for (size_t b = 0; b < nBones; b++)
+        {
+            if (skeleton.bones[b].name == "RBicep")
+            {
+                rightArm0 = static_cast<int>(b);
+            }
+        }
+        if (weapons.armsForward != 0 && leftArm[0] >= 0 && rightArm0 >= 0 && spine >= 0)
+        {
+            const Vec3 ls = Origin(world[leftArm[0]]), rs = Origin(world[rightArm0]);
+            const Vec3 axis = Unit(Sub(ls, rs));
+            const Vec3 mid = Scaled(Vec3{ls.x + rs.x, ls.y + rs.y, ls.z + rs.z}, 0.5f);
+            const Vec3 hands = Scaled(Plus(Origin(world[leftArm[2]]), Origin(world[rightHand])), 0.5f);
+            // ahead: where the hands are from the shoulders, level (Ghost Recon: Z up)
+            Vec3 ahead = Sub(hands, mid);
+            ahead.z = 0;
+            auto turn = [&](float angle)
+            {
+                // rotation about `axis` by angle (Rodrigues)
+                const float c = std::cos(angle), s = std::sin(angle), t = 1 - c;
+                const float k[3] = {axis.x, axis.y, axis.z};
+                Affine r;
+                for (int i = 0; i < 3; i++)
+                {
+                    for (int j = 0; j < 3; j++)
+                    {
+                        float v = t * k[i] * k[j] + (i == j ? c : 0);
+                        if (i != j)
+                        {
+                            const int sign = ((j - i + 3) % 3 == 1) ? -1 : 1;
+                            v += sign * s * k[3 - i - j];
+                        }
+                        At(r, i, j) = v;
+                    }
+                }
+                return r;
+            };
+            // the sign that moves the hands further ahead (and up, not down)
+            Affine r = turn(weapons.armsForward);
+            const Vec3 moved = Sub(Origin(RotatedAbout(r, mid, world[rightHand])), Origin(world[rightHand]));
+            if (Dot(moved, ahead) < 0)
+            {
+                r = turn(-weapons.armsForward);
+            }
+            for (int b : {leftArm[0], leftArm[1], leftArm[2], rightArm0})
+            {
+                world[b] = RotatedAbout(r, mid, world[b]);
+            }
+            for (size_t b = 0; b < nBones; b++)
+            {
+                const std::string& n = skeleton.bones[b].name;
+                if (n == "RForearm" || n == "RHand")
+                {
+                    world[b] = RotatedAbout(r, mid, world[b]);
+                }
+            }
+        }
         if (upper && upper2 && leftArm[0] >= 0 && rightHand >= 0)
         {
             const Affine rel = Multiply(InverseRigid(topWorld[rightHand]), topWorld[leftArm[2]]);

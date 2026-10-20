@@ -955,14 +955,18 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
 // standing legs, 001_tum_base, and the lowered-weapon upper body,
 // 089_tsm_base, first frame), Y up, facing -Z, in metres; its textures as PNG
 // (alpha kept: a ghillie's strands, hair).
-void WriteCharacterObj(const std::string& input, const std::string& output, const std::string& pose = "")
+void WriteCharacterObj(const std::string& input, const std::string& output, const std::string& pose = "",
+                       float armsForward = 0)
 {
     GR::Model model = GR::ReadChr(ReadFile(input));
     const fs::path motion = FindInstallRoot(input) / "Data" / "Motion";
     // `pose`: a whole-body animation (Data/Motion, no .bmf) instead of the relaxed stance
     const GR::Animation legs = GR::ReadBmf(ReadFile(motion / ((pose.empty() ? "001_tum_base" : pose) + ".bmf")));
     const GR::Animation upper = GR::ReadBmf(ReadFile(motion / "089_tsm_base.bmf"));
-    const GR::RtmAnimation rtm = GR::ToRtm(model, legs, GR::CharacterScale, false, pose.empty() ? &upper : nullptr);
+    GR::WeaponPlacement placement;
+    placement.armsForward = armsForward;
+    const GR::RtmAnimation rtm =
+        GR::ToRtm(model, legs, GR::CharacterScale, false, pose.empty() ? &upper : nullptr, placement);
     const GR::RtmPhase& phase = rtm.phases.front();
     GR::ConvertOptions options;
     options.scale = GR::CharacterScale;
@@ -1066,8 +1070,10 @@ void SetupObj(CLI::App& gr)
 {
     auto* cmd = gr.add_subcommand("obj", "Export a QOB or CHR model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
     static std::string input, output, pose;
+    static float armsForward = 0;
     cmd->add_option("input", input, "QOB model, or CHR character (standing, relaxed)")->required()->check(CLI::ExistingFile);
     cmd->add_option("--pose", pose, "CHR: posed by this animation (Data/Motion name, first frame)");
+    cmd->add_option("--arms-forward", armsForward, "CHR: arms swung forward at the shoulders (radians)");
     cmd->add_option("output", output, "Output .obj")->required();
     cmd->callback(
         []()
@@ -1076,7 +1082,7 @@ void SetupObj(CLI::App& gr)
             {
                 if (Lower(fs::path(input).extension().string()) == ".chr")
                 {
-                    WriteCharacterObj(input, output, pose);
+                    WriteCharacterObj(input, output, pose, armsForward);
                     return;
                 }
                 GR::Model model = GR::ReadQob(ReadFile(input));
@@ -1443,10 +1449,10 @@ enum class Hands
 const char* LegsAnimation(Stance stance, Motion motion)
 {
     static const char* upright[] = {"001_tum_base",     "087_tum_w2",      "088_tum_w3",    "088_tum_w3",
-                                    "083_tum_wb1",      "009_tum_ssl_1",   "012_tum_ssr_1", "1075_tum_pivot_l",
+                                    "083_tum_wb1",      "011_tum_ssl_2",   "014_tum_ssr_2", "1075_tum_pivot_l",
                                     "1076_tum_pivot_r", "744_tud_torso_f1"};
-    static const char* crouch[] = {"300_tcm_base",     "321_tcm_wk1",     "325_tcm_wk2",   "325_tcm_wk2",
-                                   "322_tcm_wbk_1",    "309_tcm_ssl_1",   "310_tcm_ssr_1", "1089_tcm_pivot_l",
+    static const char* crouch[] = {"300_tcm_base",     "325_tcm_wk2",     "2065_tcm_wlk3", "2065_tcm_wlk3",
+                                   "326_tcm_wbk_2",    "311_tcm_ssl_2",   "312_tcm_ssr_2", "1089_tcm_pivot_l",
                                    "1090_tcm_pivot_r", "633_tcd_torso_f2"};
     static const char* prone[] = {"500_tpm_base", "505_tpm_mf", "505_tpm_mf",   "505_tpm_mf",   "506_tpm_mb",
                                   "507_tpm_ml",   "508_tpm_mr", "500_tpm_base", "500_tpm_base", "586_tpd_head_f"};
@@ -1500,6 +1506,9 @@ bool Contains(const std::string& text, const char* part)
     return text.find(part) != std::string::npos;
 }
 
+// The rifle held low (relaxed, jogging) brought out from the body (arms swung
+// forward at the shoulders), clear of the bulkier kits' pouches.
+constexpr float LoweredArmsForward = 0.17f; // about 10 degrees
 // How much of the relaxed (lowered-weapon) stance the jog mixes into the aim.
 constexpr float JogLowered = 0.35f;
 // The sprint: Ghost Recon's run (2.55 m/s) played this much faster, about 21 km/h.
@@ -1595,6 +1604,10 @@ const SpecialState SpecialStates[] = {
     {"StandWalkLF", "923_npc_wlk3", false, false, true, 1},
     {"StandWalkRF", "923_npc_wlk3", false, false, true, 1},
     {"StandWalkB", "924_npc_wlkb3", false, false, true, 1},
+    // sidestepping, the rifle on the back: the sidestep's legs, the NPC
+    // idle's free arms
+    {"StandWalkL", "011_tum_ssl_2", false, false, true, 1, "1035_npc_bs_frm"},
+    {"StandWalkR", "014_tum_ssr_2", false, false, true, 1, "1035_npc_bs_frm"},
     {"StandWalkLB", "924_npc_wlkb3", false, false, true, 1},
     {"StandWalkRB", "924_npc_wlkb3", false, false, true, 1},
     {"StandRunF", "923_npc_wlk3", false, false, true, 1.8f},
@@ -1698,6 +1711,10 @@ StatePlan PlanState(const std::string& state)
             plan.rate = special.rate;
             plan.weapons.rifleInHands = special.rifleInHands;
             plan.weapons.launcherInHands = special.launcherInHands;
+            if (std::string(special.legs).rfind("089_tsm", 0) == 0)
+            {
+                plan.weapons.armsForward = LoweredArmsForward; // the rifle held low
+            }
             // named after the animation (states sharing one share the file)
             plan.rtm = std::string("g_") + Lower(special.legs) + (special.rifleInHands ? "" : "_s") +
                        (special.launcherInHands ? "_l" : "") +
@@ -1825,6 +1842,7 @@ StatePlan PlanState(const std::string& state)
         {
             plan.hands2 = "089_tsm_base";
             plan.handsMix = JogLowered;
+            plan.weapons.armsForward = LoweredArmsForward;
         }
         plan.travel = motion != Motion::Idle && motion != Motion::TurnLeft && motion != Motion::TurnRight;
         plan.rate = motion == Motion::Sprint ? 1.6f : 1.0f;
@@ -2524,7 +2542,8 @@ const EastSoldier WestSoldiers[] = {
      R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M9","GR_M9","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"OfficerWNight", "SoldierWB", "us_gordon", R"("GR_M4","Binocular","NVGoggles","Throw","Put")",
      R"("GR_M4","GR_M4","GR_M4","GR_M4","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"SoldierWCrew", "SoldierWB", "us_tanker", nullptr, nullptr},
+    {"SoldierWCrew", "SoldierWB", "us_tanker", R"("GR_MP5","Throw","Put")",
+     R"("GR_MP5","GR_MP5","GR_MP5","GR_MP5")"},
     {"SoldierWPilot", "SoldierWB", nullptr, nullptr, nullptr},
     // the Black Ops: Ghost Recon specialists with suppressed MP5s and M9s
     {"SoldierWSaboteur", "SoldierWB", "bo_stone", R"("GR_MP5SD","GR_M9SD","Throw","Put")",

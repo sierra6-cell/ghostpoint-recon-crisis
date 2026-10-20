@@ -2152,7 +2152,13 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
             }
             else if (_posWanted == ManPosCrouch)
             {
-                if (upDegree != ManPosWeapon && upDegree != ManPosHandGunCrouch)
+                // Already crouched with the rifle: the crouched action map's "crouch"
+                // is its own "stop" state (its upDegree is the standing one,
+                // inherited from CombatActions, so the test below alone kept
+                // ordering the crouch every frame and the soldier never walked).
+                const bool crouched = map && map->GetAction(ManActCrouch) != MoveIdNone &&
+                                      map->GetAction(ManActCrouch) == map->GetAction(ManActStop);
+                if (!crouched && upDegree != ManPosWeapon && upDegree != ManPosHandGunCrouch)
                 {
                     if (IsHandGunSelected())
                     {
@@ -2250,6 +2256,12 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
         if (speedWanted < -limitFast)
         {
             selAction = ManActFastB;
+        }
+        // ordered to stay crouched: the crouched sprint stands up to sprint, so
+        // the crouched run is as fast as he goes
+        if (_unitPos == UPMiddle && (selAction == ManActFastF || selAction == ManActFastB))
+        {
+            selAction = selAction == ManActFastF ? ManActSlowF : ManActSlowB;
         }
 
         if (unit->GetCombatMode() == CMAware)
