@@ -1498,8 +1498,9 @@ inline void ShotBullet::DoDraw(int level, ClipFlags clipFlags, const FrameBase& 
 
     // a streak of a set width in metres rather than the stock 3-pixel line
     const float pixelsPerMetre = 0.5f * GEngine->Width() * GScene->GetCamera()->InvLeft();
-    GEngine->SetLine3DWidth(EffectTuning::TracerWidth * pixelsPerMetre, EffectTuning::TracerMinPixels,
-                            EffectTuning::TracerMaxPixels);
+    const float screenHeight = GEngine->Height();
+    GEngine->SetLine3DWidth(EffectTuning::TracerWidth * pixelsPerMetre, EffectTuning::TracerMinScreen * screenHeight,
+                            EffectTuning::TracerMaxScreen * screenHeight);
     DrawLines(level, clipFlags, *this);
     GEngine->ResetLine3DWidth();
 }

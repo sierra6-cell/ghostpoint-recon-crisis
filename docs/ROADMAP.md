@@ -33,8 +33,8 @@ Status: ✅ done · 🔨 in progress · ⬜ not started
 | ⬜ | AI reaction to suppression: pop smoke before fleeing or repositioning; skilled units first raise their rate of fire, then bound back under cover fire, then re-engage or flank the last known firing position | `AI/AISubgroupFSM.cpp`, `AI/VehicleAICombat.cpp`, `World/Detection/TargetFire.cpp`. |
 | ⬜ | Player suppression: supersonic snap sound per close pass, brief edge vignette, morale drop (more sway and breathing) | `Shots.cpp` (fly-by), audio via `Audio/`, post effect in `Graphics/`. |
 | ⬜ | Blood at the bullet's actual impact point instead of the general body area | Hit handling in `World/Entities/Infantry/Person.cpp`; blood effect is `CraterBlood` in `Graphics/Rendering/Effects/Smokes.cpp`. |
-| 🔨 | Thicker, more realistic tracers | Drawn as a 6 cm streak (4.5 to 16 pixels on screen) instead of a fixed 3-pixel line: `ShotBullet::DoDraw` sets `Engine::SetLine3DWidth`. Values in `Graphics/Rendering/Effects/EffectTuning.hpp`. Not yet tuned in game. |
-| 🔨 | Particle effects: bigger, longer-lasting vehicle dust; much bigger, longer-lasting, fainter bullet-impact dust; bigger, fainter blood puffs; more light-blue gun smoke; small muzzle flash for weapons without one (the imported Ghost Recon guns) | Multipliers on the config values, all in `Graphics/Rendering/Effects/EffectTuning.hpp`. Not yet tuned in game. |
+| 🔨 | Thicker, more realistic tracers | Drawn as a 12 cm streak, 0.8% to 3% of the screen height wide (about 9 to 32 pixels at 1080p), instead of a fixed 3-pixel line: `ShotBullet::DoDraw` sets `Engine::SetLine3DWidth`. Values in `Graphics/Rendering/Effects/EffectTuning.hpp`. Not yet tuned in game. |
+| 🔨 | Particle effects: vehicle dust that grows and thins over about 30 s; much bigger, longer-lasting, fainter bullet-impact dust; bigger, fainter blood puffs; more light-blue gun smoke; small muzzle flash for weapons without one (the imported Ghost Recon guns) | Multipliers on the config values, all in `Graphics/Rendering/Effects/EffectTuning.hpp`. Not yet tuned in game. |
 
 ## Phase 2: Ghost Recon squad command
 

@@ -781,7 +781,7 @@ void ApplyCloudletShapeSpecials(LODShapeWithShadow* shape)
 
 // basic element from which smoke trails are built
 Cloudlet::Cloudlet(LODShapeWithShadow* shape, float duration, float loopedDuration)
-    : Smoke(shape, SmokeType(), duration, loopedDuration), _size(1), _growSize(0), _growUpTime(0), _growUpInv(1),
+    : Smoke(shape, SmokeType(), duration, loopedDuration), _size(1), _growSize(0), _growUpTime(0), _growUpInv(1), _growFrom(0),
       _accY(-0.8), _minYSpeed(0), _maxYSpeed(5), _xSpeed0(0), _zSpeed0(0), _xFriction(0), _zFriction(0), _t(0), _dt(0),
       _cloudletColor(HWhite)
 {
@@ -807,7 +807,7 @@ void Cloudlet::Simulate(float deltaT, SimulationImportance prec)
 {
     if (_growUpTime > 0)
     {
-        _growSize = 1 - _growUpTime * _growUpInv;
+        _growSize = _growFrom + (1 - _growFrom) * (1 - _growUpTime * _growUpInv);
         _growUpTime -= deltaT;
     }
     else
@@ -870,6 +870,7 @@ Cloudlet* CloudletSource::Drop(Vector3Par pos, Vector3Par speed)
     Cloudlet* cloudlet = new Cloudlet(_cloudletShape, _cloudletAnimPeriod, _cloudletDuration);
     cloudlet->SetFades(_cloudletFadeIn, _cloudletFadeOut);
     cloudlet->SetGrowUp(_cloudletGrowUp, _cloudletSize * _generalize);
+    cloudlet->SetGrowFrom(_cloudletGrowFrom);
     cloudlet->SetAlpha(_cloudletAlpha);
     cloudlet->SetSpeed(_cloudletSpeed + speed);
     cloudlet->SetClimbRate(_cloudletAccY, _cloudletMinYSpeed, _cloudletMaxYSpeed);
@@ -1383,7 +1384,7 @@ void Crater::Init(float timeToLive, float size, bool smoke, bool blood, bool wat
         _dust.SetSpeed(VUp * 2 * timeSize);
         _dust.SetClimbRate(-3.8, -20 * timeSize, 10 * timeSize);
         _dust.SetSize(20 * size, 2 * size);
-        EffectTuning::TuneImpactDust(_dust);
+        EffectTuning::TuneImpactDust(_dust, timeSize);
     }
 }
 

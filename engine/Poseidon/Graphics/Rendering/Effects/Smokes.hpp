@@ -89,6 +89,7 @@ class Cloudlet: public Smoke
 	float _size; // size of cloudlet
 	float _growSize; // current size (0..1)
 	float _growUp,_growUpTime,_growUpInv;
+	float _growFrom; // size at birth, as a fraction of the full size
 
 	float _accY; // gravity acceleration
 	float _minYSpeed,_maxYSpeed; // max. descent rate
@@ -103,6 +104,7 @@ class Cloudlet: public Smoke
 	public:
 	Cloudlet( LODShapeWithShadow *shape, float duration, float loopedDuration=0 );
 
+	void SetGrowFrom( float fraction ) {_growFrom=fraction;}
 	void SetGrowUp( float growUp, float size )
 	{
 		_size=size;
@@ -160,6 +162,7 @@ class CloudletSource: public SerializeClass
 	float _cloudletSize;
 	float _cloudletAlpha;
 	float _cloudletGrowUp;
+	float _cloudletGrowFrom = 0;
 	float _cloudletFadeIn;
 	float _cloudletFadeOut;
 	float _cloudletAccY;
@@ -183,6 +186,8 @@ class CloudletSource: public SerializeClass
 	void SetShape( LODShapeWithShadow *shape ){_cloudletShape=shape;}
 	void SetAlpha( float alpha ) {_cloudletAlpha=alpha;}
 	void SetSize( float size ) {_cloudletSize=size;}
+	// cloudlets are born at this fraction of their full size and grow from it
+	void SetGrowFrom( float fraction ) {_cloudletGrowFrom=fraction;}
 	void SetTimes( float duration, float animPeriod )
 	{
 		_cloudletDuration=duration;
