@@ -227,11 +227,12 @@ bool ContextControlsConfig::Load(const std::string& path)
     if (auto* e = cfg.FindEntry("contextControlsVersion"))
         version = (int)*e;
 
-    // A file written before newer actions existed has no entries for them. Seed
+    // A file written before newer actions existed has no entries for them
+    // (whatever its version: actions get added without a version bump). Seed
     // each profile with defaults first so those actions come up bound, then let
     // the file override the actions it does list.
-    const bool seedDefaults = version < kContextControlsVersion;
-    migratedOnLoad = seedDefaults;
+    const bool seedDefaults = true;
+    migratedOnLoad = version < kContextControlsVersion;
 
     UserActionDesc* descs = InputSubsystem::GetUserActionDesc();
     for (int c = 0; c < ContextCount; ++c)
