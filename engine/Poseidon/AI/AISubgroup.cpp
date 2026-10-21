@@ -2175,8 +2175,8 @@ void AISubgroup::UpdateFormationPos()
                 fXUnit = unitVehicle->GetFormationX();
                 fZUnit = unitVehicle->GetFormationZ();
             }
-            float factorX = 0.5 * (fXBase + fXUnit);
-            float factorZ = 0.5 * (fZBase + fZUnit);
+            float factorX = 0.5 * (fXBase + fXUnit) * _formationSpacing;
+            float factorZ = 0.5 * (fZBase + fZUnit) * _formationSpacing;
             formPos[j][0] = formPos[info.base][0] + factorX * info.position[0];
             formPos[j][1] = 0;
             formPos[j][2] = formPos[info.base][2] + factorZ * info.position[2];

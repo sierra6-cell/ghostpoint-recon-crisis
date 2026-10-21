@@ -7,6 +7,8 @@
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
+#include <Poseidon/Core/ModSystem.hpp>
+#include <Poseidon/Graphics/Textures/Image.hpp>
 #include <Poseidon/World/World.hpp>
 
 // (Logging.hpp's DebugLog macro would collide with ImGui::DebugLog)
@@ -14,6 +16,11 @@
 #undef DebugLog
 #endif
 #include <imgui.h>
+#include <glad/gl.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <map>
 
 #include <string>
 #include <vector>
@@ -27,15 +34,37 @@ namespace
 // Shown only right at the start of a mission (not after loading a save).
 constexpr float StartWindow = 5; // seconds of mission time
 
-struct Entry
+// The kinds of weapon a soldier picks: his primary weapon, sidearm, launcher.
+struct SlotKind
 {
-    int slot = 0;            // the soldier's ID in the group
-    std::string name;        // "Sgt. Smith"
-    std::string kit;         // "Rifleman"
-    std::string current;     // his primary weapon now
-    std::vector<std::string> weapons; // choices: his own first when not in the pool
+    const char* pool;  // CfgGRWeaponPools list
+    const char* title; // column
+    int mask;          // weapon slot
+    bool optional;     // may be none
+    int magazines;     // magazines when he had none for the old weapon (each muzzle)
+};
+const SlotKind Kinds[] = {
+    {"weapons", "Weapon", MaskSlotPrimary, false, 4},
+    {"pistols", "Sidearm", MaskSlotHandGun, true, 3},
+    {"launchers", "Launcher", MaskSlotSecondary, true, 2},
+};
+constexpr int KindCount = sizeof(Kinds) / sizeof(Kinds[0]);
+
+struct Slot
+{
+    bool shown = false;
+    std::string current;              // the weapon he has ("": none)
+    std::vector<std::string> weapons; // choices ("": none); his own first when not in the pool
     std::vector<std::string> labels;  // their display names
     int choice = 0;
+};
+
+struct Entry
+{
+    int id = 0;       // the soldier's ID in the group
+    std::string name; // "Sgt. Smith"
+    std::string kit;  // "Rifleman"
+    Slot slots[KindCount];
 };
 
 bool s_open = false;
@@ -49,12 +78,14 @@ bool Alive(const AIUnit* unit)
     return unit && unit->GetLifeState() == AIUnit::LSAlive && unit->GetPerson();
 }
 
-const WeaponType* PrimaryWeapon(const EntityAI* ai)
+const WeaponType* WeaponIn(const EntityAI* ai, int mask)
 {
     for (int i = 0; i < ai->NWeaponSystems(); i++)
     {
         const WeaponType* weapon = ai->GetWeaponSystem(i);
-        if (weapon && (weapon->_weaponType & MaskSlotPrimary) != 0)
+        // (a machine gun fills the launcher slot too: it is the primary weapon)
+        if (weapon && (weapon->_weaponType & mask) != 0 &&
+            (mask != MaskSlotSecondary || (weapon->_weaponType & MaskSlotPrimary) == 0))
         {
             return weapon;
         }
@@ -79,6 +110,10 @@ const char* SideName(TargetSide side)
 
 std::string Label(const std::string& weapon)
 {
+    if (weapon.empty())
+    {
+        return "None";
+    }
     const WeaponType* type = WeaponTypes.New(weapon.c_str());
     const RStringB name = type ? type->GetDisplayName() : RStringB();
     return name.GetLength() > 0 ? std::string((const char*)name) : weapon;
@@ -102,41 +137,50 @@ bool LoadsInto(const WeaponType* weapon, const MagazineType* magazine, int& muzz
     return false;
 }
 
-// Swaps the soldier's primary weapon `from` for `to`: as many magazines for the
-// new one as he had for the old (each muzzle: a grenade launcher's rounds
-// too; three when the old weapon had none for it).
-void Swap(EntityAI* ai, const WeaponType* from, const char* to)
+// Swaps the soldier's weapon `from` (null: none) for `to` ("": none). The new
+// one gets as many magazines as he had for the old (each muzzle: a grenade
+// launcher's rounds too; `fresh` when he had none for it), kept even past his
+// inventory slots if the new magazines are bigger.
+void Swap(EntityAI* ai, const WeaponType* from, const std::string& to, int fresh)
 {
-    const WeaponType* weapon = WeaponTypes.New(to);
-    if (!weapon || weapon == from)
+    const WeaponType* weapon = to.empty() ? nullptr : WeaponTypes.New(to.c_str());
+    if (weapon == from)
     {
         return;
     }
-    std::vector<int> counts(from->_muzzles.Size(), 0);
-    std::vector<RStringB> oldMagazines;
-    for (int i = 0; i < ai->NMagazines(); i++)
+    std::vector<int> counts;
+    if (from)
     {
-        const Magazine* magazine = ai->GetMagazine(i);
-        int muzzle = 0;
-        if (magazine && LoadsInto(from, magazine->_type, muzzle))
+        counts.assign(from->_muzzles.Size(), 0);
+        std::vector<RStringB> oldMagazines;
+        for (int i = 0; i < ai->NMagazines(); i++)
         {
-            counts[muzzle]++;
-            bool listed = false;
-            for (const auto& name : oldMagazines)
+            const Magazine* magazine = ai->GetMagazine(i);
+            int muzzle = 0;
+            if (magazine && LoadsInto(from, magazine->_type, muzzle))
             {
-                listed = listed || name == magazine->_type->GetName();
-            }
-            if (!listed)
-            {
-                oldMagazines.push_back(magazine->_type->GetName());
+                counts[muzzle]++;
+                bool listed = false;
+                for (const auto& name : oldMagazines)
+                {
+                    listed = listed || name == magazine->_type->GetName();
+                }
+                if (!listed)
+                {
+                    oldMagazines.push_back(magazine->_type->GetName());
+                }
             }
         }
+        for (const auto& name : oldMagazines)
+        {
+            ai->RemoveMagazines(name);
+        }
+        ai->RemoveWeapon(from->GetName());
     }
-    for (const auto& name : oldMagazines)
+    if (!weapon)
     {
-        ai->RemoveMagazines(name);
+        return;
     }
-    ai->RemoveWeapon(from->GetName());
     ai->AddWeapon(weapon->GetName());
     for (int m = 0; m < weapon->_muzzles.Size(); m++)
     {
@@ -147,27 +191,14 @@ void Swap(EntityAI* ai, const WeaponType* from, const char* to)
         }
         const MagazineType* magazine = muzzle->_typicalMagazine ? muzzle->_typicalMagazine.GetRef()
                                                                  : muzzle->_magazines[0].GetRef();
-        int count = m < static_cast<int>(counts.size()) ? counts[m] : 0;
-        if (count == 0)
-        {
-            count = m == 0 ? 4 : 3;
-        }
+        const int kept = m < static_cast<int>(counts.size()) ? counts[m] : 0;
+        const int count = kept > 0 ? kept : fresh;
         for (int i = 0; i < count; i++)
         {
-            // (a swap keeps his ammunition: past his slots if the new magazines are bigger)
-            if (ai->AddMagazine(magazine->GetName()) < 0)
+            if (ai->AddMagazine(magazine->GetName()) < 0 && i < kept)
             {
                 ai->AddMagazine(magazine->GetName(), true);
             }
-        }
-    }
-    ai->AutoReloadAll();
-    for (int i = 0; i < ai->NMagazineSlots(); i++)
-    {
-        if (ai->GetMagazineSlot(i)._weapon == weapon)
-        {
-            ai->SelectWeapon(i);
-            break;
         }
     }
 }
@@ -178,17 +209,39 @@ void Close(bool apply)
     {
         for (const Entry& entry : s_entries)
         {
-            AIUnit* unit = s_group->UnitWithID(entry.slot);
-            if (!Alive(unit) || entry.weapons[entry.choice] == entry.current)
+            AIUnit* unit = s_group->UnitWithID(entry.id);
+            if (!Alive(unit))
             {
                 continue;
             }
             EntityAI* ai = unit->GetPerson();
-            if (const WeaponType* from = PrimaryWeapon(ai))
+            bool changed = false;
+            for (int k = 0; k < KindCount; k++)
             {
-                Swap(ai, from, entry.weapons[entry.choice].c_str());
-                LOG_INFO(AI, "Weapon select: {} ({}) takes the {}", entry.name, entry.kit,
-                         entry.labels[entry.choice]);
+                const Slot& slot = entry.slots[k];
+                if (!slot.shown || slot.weapons[slot.choice] == slot.current)
+                {
+                    continue;
+                }
+                Swap(ai, WeaponIn(ai, Kinds[k].mask), slot.weapons[slot.choice], Kinds[k].magazines);
+                changed = true;
+                LOG_INFO(AI, "Weapon select: {} ({}) {}: {}", entry.name, entry.kit, Kinds[k].title,
+                         slot.labels[slot.choice]);
+            }
+            if (changed)
+            {
+                ai->AutoReloadAll();
+                if (const WeaponType* primary = WeaponIn(ai, MaskSlotPrimary))
+                {
+                    for (int i = 0; i < ai->NMagazineSlots(); i++)
+                    {
+                        if (ai->GetMagazineSlot(i)._weapon == primary)
+                        {
+                            ai->SelectWeapon(i);
+                            break;
+                        }
+                    }
+                }
             }
         }
     }
@@ -199,16 +252,52 @@ void Close(bool apply)
         GEngine->SetMouseGrab(s_savedGrab);
     }
 }
+
+// Fills a slot from the pool `list` (may be null) and his weapon `own`.
+void FillSlot(Slot& slot, const ParamEntry* list, const WeaponType* own, bool optional)
+{
+    slot.current = own ? (const char*)own->GetName() : "";
+    if (optional)
+    {
+        slot.weapons.push_back("");
+    }
+    bool inPool = slot.current.empty() && optional;
+    for (int i = 0; list && list->IsArray() && i < list->GetSize(); i++)
+    {
+        const RStringB name = (*list)[i];
+        if (!WeaponTypes.New(name))
+        {
+            continue;
+        }
+        inPool = inPool || stricmp(name, slot.current.c_str()) == 0;
+        slot.weapons.push_back((const char*)name);
+    }
+    if (!inPool)
+    {
+        slot.weapons.insert(slot.weapons.begin() + (optional ? 1 : 0), slot.current);
+    }
+    for (size_t i = 0; i < slot.weapons.size(); i++)
+    {
+        slot.labels.push_back(Label(slot.weapons[i]));
+        if (stricmp(slot.weapons[i].c_str(), slot.current.c_str()) == 0)
+        {
+            slot.choice = static_cast<int>(i);
+        }
+    }
+    // nothing to choose: a soldier with no launcher in a kit class without any
+    slot.shown = slot.weapons.size() > 1;
+}
 } // namespace
 
 void Begin(AIGroup* group)
 {
-    if (!group || !GWorld || GWorld->GetMode() == GModeNetware || Glob.time.toFloat() > StartWindow)
+    if (!group || !GWorld || GWorld->GetMode() == GModeNetware || Glob.time.toFloat() > StartWindow ||
+        getenv("GR_SKIP_WEAPON_SELECT")) // (automated tests)
     {
         return;
     }
     Person* player = GWorld->PlayerOn();
-    if (!player || !PrimaryWeapon(player))
+    if (!player || !WeaponIn(player, MaskSlotPrimary))
     {
         return; // an unarmed player picks no weapons
     }
@@ -231,46 +320,25 @@ void Begin(AIGroup* group)
                 continue;
             }
             Person* person = unit->GetPerson();
-            const WeaponType* primary = PrimaryWeapon(person);
             const ParamEntry* kit = person->GetType()->GetParamEntry().FindEntry("grKitClass");
-            if (!primary || !kit)
+            if (!kit || !WeaponIn(person, MaskSlotPrimary))
             {
                 continue;
             }
             const RStringB kitName = *kit;
             const ParamEntry* pool = sidePools->FindEntry(kitName);
-            const ParamEntry* list = pool ? pool->FindEntry("weapons") : nullptr;
-            if (!list || !list->IsArray())
+            if (!pool)
             {
                 continue;
             }
             Entry entry;
-            entry.slot = id;
+            entry.id = id;
             entry.name = (const char*)person->GetInfo()._name;
             entry.kit = (const char*)kitName;
-            entry.current = (const char*)primary->GetName();
-            bool inPool = false;
-            for (int i = 0; i < list->GetSize(); i++)
+            for (int k = 0; k < KindCount; k++)
             {
-                const RStringB name = (*list)[i];
-                if (!WeaponTypes.New(name))
-                {
-                    continue;
-                }
-                inPool = inPool || stricmp(name, primary->GetName()) == 0;
-                entry.weapons.push_back((const char*)name);
-            }
-            if (!inPool)
-            {
-                entry.weapons.insert(entry.weapons.begin(), entry.current);
-            }
-            for (size_t i = 0; i < entry.weapons.size(); i++)
-            {
-                entry.labels.push_back(Label(entry.weapons[i]));
-                if (stricmp(entry.weapons[i].c_str(), entry.current.c_str()) == 0)
-                {
-                    entry.choice = static_cast<int>(i);
-                }
+                FillSlot(entry.slots[k], pool->FindEntry(Kinds[k].pool), WeaponIn(person, Kinds[k].mask),
+                         Kinds[k].optional);
             }
             entries.push_back(std::move(entry));
         }
@@ -296,6 +364,113 @@ bool IsOpen()
     return s_open;
 }
 
+namespace
+{
+// Weapon icons (<mod>\icons\<class>.png, written by the Ghost Recon tool), as
+// GL textures; 0: none.
+struct Icon
+{
+    unsigned int texture = 0;
+    int width = 0, height = 0;
+};
+std::map<std::string, Icon> s_icons;
+int s_selected = 0; // the soldier whose loadout is shown
+
+bool FindIconFile(RStringB dir, void* context)
+{
+    auto* io = static_cast<std::pair<std::string, std::string>*>(context);
+    const std::filesystem::path file = std::filesystem::path((const char*)dir) / "icons" / (io->first + ".png");
+    std::error_code error;
+    if (std::filesystem::exists(file, error))
+    {
+        io->second = file.string();
+        return true;
+    }
+    return false;
+}
+
+const Icon& IconOf(const std::string& weapon)
+{
+    auto [it, fresh] = s_icons.try_emplace(weapon);
+    if (fresh && !weapon.empty())
+    {
+        std::pair<std::string, std::string> io{weapon, ""};
+        ModSystem::EnumDirectories(FindIconFile, &io);
+        const Poseidon::Image image =
+            io.second.empty() ? Poseidon::Image() : Poseidon::Image::FromFile(io.second).ToRGBA();
+        if (image.valid())
+        {
+            GLuint texture = 0;
+            glGenTextures(1, &texture);
+            glBindTexture(GL_TEXTURE_2D, texture);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width(), image.height(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                         image.data().data());
+            glBindTexture(GL_TEXTURE_2D, 0);
+            it->second = {texture, image.width(), image.height()};
+        }
+    }
+    return it->second;
+}
+
+void FreeIcons()
+{
+    for (auto& [name, icon] : s_icons)
+    {
+        if (icon.texture)
+        {
+            GLuint texture = icon.texture;
+            glDeleteTextures(1, &texture);
+        }
+    }
+    s_icons.clear();
+}
+
+// The icon fitted (aspect kept) into the box at `min`, `size`, centred.
+void DrawIcon(ImDrawList* draw, const std::string& weapon, ImVec2 min, ImVec2 size, ImU32 tint)
+{
+    const Icon& icon = IconOf(weapon);
+    if (!icon.texture)
+    {
+        return;
+    }
+    const float scale = std::min(size.x / icon.width, size.y / icon.height);
+    const ImVec2 s(icon.width * scale, icon.height * scale);
+    const ImVec2 a(min.x + (size.x - s.x) * 0.5f, min.y + (size.y - s.y) * 0.5f);
+    draw->AddImage(static_cast<ImTextureID>(icon.texture), a, ImVec2(a.x + s.x, a.y + s.y), ImVec2(0, 0),
+                   ImVec2(1, 1), tint);
+}
+
+const ImU32 Accent = IM_COL32(214, 178, 51, 255); // the selection
+const ImU32 Dim = IM_COL32(140, 140, 140, 255);
+
+// A clickable tile: the weapon's icon over its name; true when clicked.
+bool Tile(const char* id, const std::string& weapon, const std::string& label, bool selected, ImVec2 size)
+{
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 min = ImGui::GetCursorScreenPos();
+    const bool clicked = ImGui::InvisibleButton(id, size);
+    const bool hovered = ImGui::IsItemHovered();
+    const ImVec2 max(min.x + size.x, min.y + size.y);
+    draw->AddRectFilled(min, max,
+                        selected  ? IM_COL32(60, 52, 20, 255)
+                        : hovered ? IM_COL32(38, 38, 38, 255)
+                                  : IM_COL32(22, 22, 22, 255));
+    draw->AddRect(min, max, selected ? Accent : IM_COL32(70, 70, 70, 255), 0, 0, selected ? 2.0f : 1.0f);
+    const float textH = ImGui::GetTextLineHeight();
+    DrawIcon(draw, weapon, ImVec2(min.x + 8, min.y + 6), ImVec2(size.x - 16, size.y - textH - 16),
+             selected ? Accent : IM_COL32(230, 230, 230, 255));
+    const ImVec2 textSize = ImGui::CalcTextSize(label.c_str());
+    draw->AddText(ImVec2(min.x + (size.x - textSize.x) * 0.5f, max.y - textH - 6),
+                  selected ? Accent : IM_COL32(220, 220, 220, 255), label.c_str());
+    return clicked;
+}
+} // namespace
+
 void Draw()
 {
     if (!s_open)
@@ -305,60 +480,137 @@ void Draw()
     if (!s_group)
     {
         Close(false);
+        FreeIcons();
         return;
     }
-    const ImGuiIO& io = ImGui::GetIO();
-    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
-                           ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(620, 0), ImGuiCond_Always);
-    ImGui::Begin("Weapon Select", nullptr,
-                 ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove |
-                     ImGuiWindowFlags_NoSavedSettings);
-    ImGui::TextDisabled("Choose each soldier's weapon. The mission starts when you are ready.");
-    ImGui::Spacing();
-    if (ImGui::BeginTable("squad", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerH))
+    if (s_selected >= static_cast<int>(s_entries.size()))
     {
-        ImGui::TableSetupColumn("Soldier", ImGuiTableColumnFlags_WidthStretch, 1.2f);
-        ImGui::TableSetupColumn("Class", ImGuiTableColumnFlags_WidthFixed, 90);
-        ImGui::TableSetupColumn("Weapon", ImGuiTableColumnFlags_WidthStretch, 1.6f);
-        ImGui::TableHeadersRow();
+        s_selected = 0;
+    }
+    const ImGuiIO& io = ImGui::GetIO();
+    // a screen of its own: black, the game out of sight
+    ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
+    ImGui::SetNextWindowSize(io.DisplaySize, ImGuiCond_Always);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0, 0, 0, 255));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(io.DisplaySize.x * 0.04f, io.DisplaySize.y * 0.05f));
+    ImGui::Begin("##weaponselect", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus);
+    ImGui::SetWindowFontScale(1.6f);
+    ImGui::TextColored(ImColor(Accent), "WEAPON SELECT");
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::TextColored(ImColor(Dim), "Pick each soldier's weapons. The mission waits until you are ready.");
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
+
+    const float footer = ImGui::GetFrameHeightWithSpacing() * 1.8f;
+    const float listW = ImGui::GetContentRegionAvail().x * 0.3f;
+    const float bodyH = ImGui::GetContentRegionAvail().y - footer;
+
+    // the squad
+    ImGui::BeginChild("squad", ImVec2(listW, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    {
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const float rowH = ImGui::GetTextLineHeight() * 2 + 24;
         for (size_t i = 0; i < s_entries.size(); i++)
         {
-            Entry& entry = s_entries[i];
-            ImGui::TableNextRow();
-            ImGui::TableNextColumn();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextUnformatted(entry.name.c_str());
-            ImGui::TableNextColumn();
-            ImGui::TextUnformatted(entry.kit.c_str());
-            ImGui::TableNextColumn();
+            const Entry& entry = s_entries[i];
+            const bool selected = static_cast<int>(i) == s_selected;
+            const ImVec2 min = ImGui::GetCursorScreenPos();
+            const ImVec2 size(ImGui::GetContentRegionAvail().x, rowH);
             ImGui::PushID(static_cast<int>(i));
-            ImGui::SetNextItemWidth(-1);
-            if (ImGui::BeginCombo("##weapon", entry.labels[entry.choice].c_str()))
+            if (ImGui::InvisibleButton("soldier", size))
             {
-                for (size_t w = 0; w < entry.labels.size(); w++)
-                {
-                    const bool selected = static_cast<int>(w) == entry.choice;
-                    if (ImGui::Selectable(entry.labels[w].c_str(), selected))
-                    {
-                        entry.choice = static_cast<int>(w);
-                    }
-                }
-                ImGui::EndCombo();
+                s_selected = static_cast<int>(i);
             }
+            const bool hovered = ImGui::IsItemHovered();
             ImGui::PopID();
+            const ImVec2 max(min.x + size.x, min.y + size.y);
+            draw->AddRectFilled(min, max,
+                                selected  ? IM_COL32(60, 52, 20, 255)
+                                : hovered ? IM_COL32(32, 32, 32, 255)
+                                          : IM_COL32(16, 16, 16, 255));
+            if (selected)
+            {
+                draw->AddRectFilled(min, ImVec2(min.x + 4, max.y), Accent);
+            }
+            const Slot& primary = entry.slots[0];
+            const float iconW = size.x * 0.38f;
+            DrawIcon(draw, primary.weapons[primary.choice], ImVec2(max.x - iconW - 10, min.y + 8),
+                     ImVec2(iconW, size.y - 16), selected ? Accent : IM_COL32(200, 200, 200, 255));
+            draw->AddText(ImVec2(min.x + 14, min.y + 8), IM_COL32(235, 235, 235, 255), entry.name.c_str());
+            draw->AddText(ImVec2(min.x + 14, min.y + 12 + ImGui::GetTextLineHeight()), selected ? Accent : Dim,
+                          entry.kit.c_str());
+            ImGui::Dummy(ImVec2(0, 4));
         }
-        ImGui::EndTable();
     }
+    ImGui::EndChild();
+    ImGui::SameLine(0, ImGui::GetStyle().ItemSpacing.x * 4);
+
+    // his loadout
+    ImGui::BeginChild("loadout", ImVec2(0, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
+    if (!s_entries.empty())
+    {
+        Entry& entry = s_entries[s_selected];
+        ImGui::SetWindowFontScale(1.3f);
+        ImGui::TextUnformatted(entry.name.c_str());
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::SameLine();
+        ImGui::TextColored(ImColor(Dim), "  %s", entry.kit.c_str());
+        ImGui::Spacing();
+        const float tileW = ImGui::GetContentRegionAvail().x / 4 - ImGui::GetStyle().ItemSpacing.x;
+        const float tileH = std::max(84.0f, tileW * 0.42f);
+        for (int k = 0; k < KindCount; k++)
+        {
+            Slot& slot = entry.slots[k];
+            if (!slot.shown)
+            {
+                continue;
+            }
+            ImGui::Spacing();
+            ImGui::TextColored(ImColor(Dim), "%s", Kinds[k].title);
+            ImGui::Separator();
+            ImGui::Spacing();
+            const float right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
+            for (size_t w = 0; w < slot.weapons.size(); w++)
+            {
+                ImGui::PushID(k * 100 + static_cast<int>(w));
+                if (Tile("tile", slot.weapons[w], slot.labels[w], static_cast<int>(w) == slot.choice,
+                         ImVec2(tileW, tileH)))
+                {
+                    slot.choice = static_cast<int>(w);
+                }
+                ImGui::PopID();
+                const float next = ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + tileW;
+                if (w + 1 < slot.weapons.size() && next < right)
+                {
+                    ImGui::SameLine();
+                }
+            }
+        }
+    }
+    ImGui::EndChild();
+
+    // start
+    ImGui::Separator();
     ImGui::Spacing();
-    bool start = ImGui::Button("Start mission", ImVec2(160, 0));
+    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(120, 98, 24, 255));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(160, 132, 36, 255));
+    bool start = ImGui::Button("Start mission", ImVec2(220, ImGui::GetFrameHeight() * 1.3f));
+    ImGui::PopStyleColor(2);
     start = start || ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
     ImGui::SameLine();
-    const bool keep = ImGui::Button("Keep the mission's weapons", ImVec2(220, 0));
+    const bool keep = ImGui::Button("Keep the mission's weapons", ImVec2(260, ImGui::GetFrameHeight() * 1.3f));
     ImGui::End();
+    ImGui::PopStyleVar(2);
+    ImGui::PopStyleColor();
     if (start || keep)
     {
         Close(start);
+        FreeIcons();
+        s_selected = 0;
     }
 }
 } // namespace WeaponSelect

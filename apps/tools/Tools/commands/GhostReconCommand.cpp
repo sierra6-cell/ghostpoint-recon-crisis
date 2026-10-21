@@ -756,12 +756,14 @@ fs::path TextureOverride(const std::string& raw, const std::string& prefix)
 // One Ghost Recon texture (`src`, an RSB) as `dst` (PAA), exposed and
 // overridden as ConvertTextures does; `raw`: the name it is exposed and
 // overridden by (empty: its file name).
+// `image`: the picture instead of the file's (a stand-in for a missing
+// texture: not exposed, only overridden).
 void ConvertTextureFile(const fs::path& src, const fs::path& dst, const std::string& prefix, bool cutout,
-                        const std::string& category, std::string raw = "")
+                        const std::string& category, std::string raw = "", const GR::RsbImage* image = nullptr)
 {
     {
         const std::string name = src.filename().string();
-        auto rsb = GR::ReadRsb(ReadFile(src));
+        auto rsb = image ? *image : GR::ReadRsb(ReadFile(src));
         if (rsb.rgba.empty())
         {
             std::cerr << "  warning: " << name << " is block compressed, skipped" << std::endl;
@@ -779,7 +781,7 @@ void ConvertTextureFile(const fs::path& src, const fs::path& dst, const std::str
             static std::map<std::vector<uint8_t>, std::string> seen;
             raw = seen.try_emplace(rsb.rgba, Lower(src.parent_path().filename().string()) + "_" + raw).first->second;
         }
-        if (!GTextureFolder.empty() && !category.empty())
+        if (!GTextureFolder.empty() && !category.empty() && !image)
         {
             const std::string exposedPrefix = prefix == "it_" ? "it_" : "";
             const fs::path exposed = GTextureFolder / "default" / category / (exposedPrefix + raw + ".png");
@@ -835,8 +837,9 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
 {
     fs::path root = FindInstallRoot(source);
     fs::create_directories(folder);
-    for (const auto& t : model.textures)
+    for (size_t ti = 0; ti < model.textures.size(); ti++)
     {
+        const auto& t = model.textures[ti];
         fs::path dst = fs::path(folder) / (prefix + ShortStem(t.name) + ".paa");
         if (fs::exists(dst))
         {
@@ -846,6 +849,65 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
         if (src.empty())
         {
             std::cerr << "  warning: texture " << t.name << " not found" << std::endl;
+            // A texture the game never shipped (Desert Siege's PKM): a plain
+            // gunmetal stand-in, and the model's UV layout exposed as
+            // <name>_uv.png to paint one on (picked up as <name>.png).
+            const std::string raw = Lower(fs::path(t.name).stem().string());
+            if (!GTextureFolder.empty() && !category.empty())
+            {
+                const int size = 1024;
+                std::vector<uint8_t> uv(size * size * 4, 0);
+                for (size_t p = 0; p < uv.size(); p += 4)
+                {
+                    uv[p] = uv[p + 1] = uv[p + 2] = 40;
+                    uv[p + 3] = 255;
+                }
+                auto plot = [&](float u, float v)
+                {
+                    const int x = static_cast<int>(u * size), y = static_cast<int>(v * size);
+                    if (x >= 0 && y >= 0 && x < size && y < size)
+                    {
+                        uint8_t* px = &uv[(static_cast<size_t>(y) * size + x) * 4];
+                        px[0] = px[1] = px[2] = 230;
+                    }
+                };
+                for (const auto& object : model.objects)
+                {
+                    for (const auto& mesh : object.meshes)
+                    {
+                        if (mesh.textureIndex != static_cast<int>(ti))
+                        {
+                            continue;
+                        }
+                        for (const auto& face : mesh.faces)
+                        {
+                            for (int c = 0; c < 3; c++)
+                            {
+                                const GR::Vec2 a = mesh.uvs[face.corner[c]], b = mesh.uvs[face.corner[(c + 1) % 3]];
+                                const int steps = 2 * size;
+                                for (int s = 0; s <= steps; s++)
+                                {
+                                    const float f = static_cast<float>(s) / steps;
+                                    plot(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f);
+                                }
+                            }
+                        }
+                    }
+                }
+                const fs::path template_ = GTextureFolder / "default" / category / (raw + "_uv.png");
+                fs::create_directories(template_.parent_path());
+                Poseidon::Image::FromRGBA(size, size, uv).Save(template_.string());
+            }
+            GR::RsbImage standIn;
+            standIn.width = standIn.height = 8;
+            standIn.rgba.assign(8 * 8 * 4, 255);
+            for (size_t p = 0; p < standIn.rgba.size(); p += 4)
+            {
+                standIn.rgba[p] = 52;
+                standIn.rgba[p + 1] = 54;
+                standIn.rgba[p + 2] = 56;
+            }
+            ConvertTextureFile(fs::path(t.name), dst, prefix, cutout, category, raw, &standIn);
             continue;
         }
         ConvertTextureFile(src, dst, prefix, cutout, category);
@@ -923,6 +985,7 @@ const SightSpec SightSpecs[] = {
     {"g36", GR::SightKind::G36, UnmagnifiedSightZoom / 3},                // G36's HKV, 3x
     {"reflex", GR::SightKind::Reflex, 0},                                 // Trijicon reflex, 1x
     {"aimpoint", GR::SightKind::Aimpoint, 0},                             // Aimpoint (M68 CCO), 1x
+    {"pvs4", GR::SightKind::PVS4, UnmagnifiedSightZoom / 3.6f},           // AN/PVS-4, 3.6x
 };
 
 const SightSpec& Sight(GR::SightKind kind)
@@ -2429,6 +2492,9 @@ struct WeaponPlan
     const char* displayName;
     bool ownMagazine; // the class is its own magazine (rifles, MGs, pistols)
     std::optional<GR::SightKind> sight; // drawn sight picture for aiming down sights (none: the base weapon's)
+    const char* model = nullptr; // another model than the .gun file's (in Mods/*/Model)
+    const char* strip = nullptr; // meshes textured with this (part of a name) taken off (a scope)
+    const char* extra = nullptr; // more config lines
 };
 
 // Base of the pistols (Cold War Assault has no hand gun), defined by the mod.
@@ -2445,7 +2511,8 @@ const WeaponPlan WeaponPlans[] = {
     {"m4.GUN", "GR_M4CCO", "M4", "M4A1 / Aimpoint", false, GR::SightKind::Aimpoint},
     // (grenade launchers: the rifle muzzle's sight; the launcher keeps its own)
     {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false, std::nullopt},
-    {"ak47.gun", "GR_AK47", "AK47", "AK-47", true, GR::SightKind::AK},
+    // (Desert Siege's AK-47: the base game's model lacks its texture)
+    {"ak47.gun", "GR_AK47", "AK47", "AK-47", true, GR::SightKind::AK, "w_ak47.qob"},
     {"ak74.gun", "GR_AK74", "AK74", "AK-74", true, GR::SightKind::AK},
     {"AKS74U.GUN", "GR_AKS74U", "AK74SU", "AKS-74U", true, GR::SightKind::AK},
     {"ak74gl.gun", "GR_AK74GL", "AK74GrenadeLauncher", "AK-74 / GP-25", false, std::nullopt},
@@ -2456,6 +2523,16 @@ const WeaponPlan WeaponPlans[] = {
     {"m249.GUN", "GR_M249", "M60", "M249 SAW", true, GR::SightKind::M249},
     {"RPK74.GUN", "GR_RPK74", "PK", "RPK-74", true, GR::SightKind::AK},
     {"MG3.gun", "GR_MG3", "M60", "MG3", true, GR::SightKind::MG3},
+    // Island Thunder's M240G: with iron sights (rear aperture leaf, blade front
+    // sight like the M60's), its AN/PVS-4 night sight taken off; and with the
+    // AN/PVS-4 (3.6x, night vision). Machine guns despite the 50-round belts.
+    {"m240.gun", "GR_M240", "M60", "M240G", true, GR::SightKind::M60, nullptr, "accesor",
+     "\t\thandling=\"machineGun\";\n"},
+    {"m240.gun", "GR_M240NV", "M60", "M240G / AN/PVS-4", true, GR::SightKind::PVS4, nullptr, nullptr,
+     "\t\thandling=\"machineGun\";\n\t\topticsNightVision=1;\n"},
+    // the PKM (Desert Siege's model, no texture, on the RPK-74's data: see BuildWeapons)
+    {"RPK74.GUN", "GR_PKM", "PK", "PKM", true, GR::SightKind::AK, "pkm.qob", nullptr,
+     "\t\thandling=\"machineGun\";\n"},
     {"m9.gun", "GR_M9", PistolBase, "M9", true, GR::SightKind::M9},
     {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, GR::SightKind::M9},
     {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, GR::SightKind::M1911},
@@ -2766,21 +2843,30 @@ struct WeaponPool
 {
     const char* side;
     const char* kitClass;
-    const char* weapons; // config array body
+    const char* weapons;   // config array bodies: primary weapons,
+    const char* pistols;   // sidearms,
+    const char* launchers; // launchers (empty: none)
 };
+// sidearms and launchers by faction
+#define GR_WEST_PISTOLS R"("GR_M9","GR_M9SD","GR_M1911")"
+#define GR_EAST_PISTOLS R"("Tokarev","GR_M9")"
+#define GR_RES_PISTOLS R"("CZ75","Tokarev","GR_M1911")"
+#define GR_WEST_LAUNCHERS R"("GR_AT4","LAWLauncher","CarlGustavLauncher","AALauncher")"
+#define GR_EAST_LAUNCHERS R"("GR_RPG29","RPGLauncher","AT4Launcher","9K32Launcher")"
+#define GR_RES_LAUNCHERS R"("RPGLauncher","LAWLauncher","GR_RPG29")"
 const WeaponPool WeaponPools[] = {
-    {"West", "Rifleman", R"("GR_M16","GR_M4","GR_M4CCO","GR_M16GL","GR_SA80","GR_MP5","GR_MP5SD")"},
-    {"West", "Support", R"("GR_M249","GR_MG3")"},
-    {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_MP5","GR_MP5SD")"},
-    {"West", "Sniper", R"("GR_M24","GR_M16","GR_M4CCO")"},
-    {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL")"},
-    {"East", "Support", R"("GR_RPK74")"},
-    {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47")"},
-    {"East", "Sniper", R"("GR_SVD","GR_AK74")"},
-    {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_M16")"},
-    {"Resistance", "Support", R"("GR_RPK74","GR_MG3")"},
-    {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74")"},
-    {"Resistance", "Sniper", R"("GR_SVD","GR_AK47")"},
+    {"West", "Rifleman", R"("GR_M16","GR_M4","GR_M4CCO","GR_M16GL","GR_SA80","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, ""},
+    {"West", "Support", R"("GR_M249","GR_M240","GR_M240NV","GR_MG3")", GR_WEST_PISTOLS, ""},
+    {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, GR_WEST_LAUNCHERS},
+    {"West", "Sniper", R"("GR_M24","GR_M16","GR_M4CCO")", GR_WEST_PISTOLS, ""},
+    {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL")", GR_EAST_PISTOLS, ""},
+    {"East", "Support", R"("GR_PKM","GR_RPK74")", GR_EAST_PISTOLS, ""},
+    {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47")", GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
+    {"East", "Sniper", R"("GR_SVD","GR_AK74")", GR_EAST_PISTOLS, ""},
+    {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_M16")", GR_RES_PISTOLS, ""},
+    {"Resistance", "Support", R"("GR_PKM","GR_RPK74","GR_M240","GR_M240NV","GR_MG3")", GR_RES_PISTOLS, ""},
+    {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74")", GR_RES_PISTOLS, GR_RES_LAUNCHERS},
+    {"Resistance", "Sniper", R"("GR_SVD","GR_AK47")", GR_RES_PISTOLS, ""},
 };
 
 // Cold War Assault weapon classes the plans derive from, with their bases, as
@@ -4357,6 +4443,104 @@ void StripSuppressor(GR::Model& model)
     }
 }
 
+// The weapon select screen's weapon icons: <mod>\icons\<class>.png (empty: none).
+fs::path GIconFolder;
+
+// A weapon's icon, as Ghost Recon's kit pictures draw them: its silhouette
+// from the side (barrel to the right), white, smoothed, `width` pixels wide.
+void WriteWeaponIcon(const GR::Model& model, const fs::path& file, int width = 320)
+{
+    // Ghost Recon weapon space: barrel along +Y, up +Z
+    float minY = 1e9f, maxY = -1e9f, minZ = 1e9f, maxZ = -1e9f;
+    for (const auto& obj : model.objects)
+    {
+        for (const auto& mesh : obj.meshes)
+        {
+            for (const auto& f : mesh.faces)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    const GR::Vec3& p = obj.positions[f.position[k]];
+                    minY = std::min(minY, p.y);
+                    maxY = std::max(maxY, p.y);
+                    minZ = std::min(minZ, p.z);
+                    maxZ = std::max(maxZ, p.z);
+                }
+            }
+        }
+    }
+    if (maxY <= minY || maxZ <= minZ)
+    {
+        return;
+    }
+    const int ss = 4; // supersampling
+    const int margin = 4;
+    const float scale = (width - 2 * margin) * ss / (maxY - minY);
+    const int w = width * ss, h = static_cast<int>((maxZ - minZ) * scale) + 2 * margin * ss;
+    std::vector<uint8_t> mask(static_cast<size_t>(w) * h, 0);
+    for (const auto& obj : model.objects)
+    {
+        for (const auto& mesh : obj.meshes)
+        {
+            for (const auto& f : mesh.faces)
+            {
+                float x[3], y[3];
+                for (int k = 0; k < 3; k++)
+                {
+                    const GR::Vec3& p = obj.positions[f.position[k]];
+                    x[k] = margin * ss + (p.y - minY) * scale;
+                    y[k] = margin * ss + (maxZ - p.z) * scale;
+                }
+                const int x0 = std::max(0, static_cast<int>(std::floor(std::min({x[0], x[1], x[2]}))));
+                const int x1 = std::min(w - 1, static_cast<int>(std::ceil(std::max({x[0], x[1], x[2]}))));
+                const int y0 = std::max(0, static_cast<int>(std::floor(std::min({y[0], y[1], y[2]}))));
+                const int y1 = std::min(h - 1, static_cast<int>(std::ceil(std::max({y[0], y[1], y[2]}))));
+                const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+                if (std::fabs(area) < 1e-6f)
+                {
+                    continue;
+                }
+                for (int py = y0; py <= y1; py++)
+                {
+                    for (int px = x0; px <= x1; px++)
+                    {
+                        const float cx = px + 0.5f, cy = py + 0.5f;
+                        float e[3];
+                        for (int k = 0; k < 3; k++)
+                        {
+                            const int a = k, b = (k + 1) % 3;
+                            e[k] = (x[b] - x[a]) * (cy - y[a]) - (y[b] - y[a]) * (cx - x[a]);
+                        }
+                        if ((e[0] >= 0 && e[1] >= 0 && e[2] >= 0) || (e[0] <= 0 && e[1] <= 0 && e[2] <= 0))
+                        {
+                            mask[static_cast<size_t>(py) * w + px] = 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    const int ow = w / ss, oh = h / ss;
+    std::vector<uint8_t> rgba(static_cast<size_t>(ow) * oh * 4, 255);
+    for (int oy = 0; oy < oh; oy++)
+    {
+        for (int ox = 0; ox < ow; ox++)
+        {
+            int covered = 0;
+            for (int sy = 0; sy < ss; sy++)
+            {
+                for (int sx = 0; sx < ss; sx++)
+                {
+                    covered += mask[static_cast<size_t>(oy * ss + sy) * w + ox * ss + sx];
+                }
+            }
+            rgba[(static_cast<size_t>(oy) * ow + ox) * 4 + 3] = static_cast<uint8_t>(covered * 255 / (ss * ss));
+        }
+    }
+    fs::create_directories(file.parent_path());
+    Poseidon::Image::FromRGBA(ow, oh, rgba).Save(file.string());
+}
+
 std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const std::vector<std::string>& gameConfig)
 {
     fs::create_directories(staging / "w");
@@ -4401,6 +4585,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         {
             modelName = "iw_rifle_m4_silenced.qob";
         }
+        if (plan.model)
+        {
+            modelName = plan.model;
+        }
+        // the PKM (Desert Siege has its model only): the RPK-74's data with a
+        // 100-round belt and the 7.62x54R's muzzle velocity
+        const bool pkm = std::string(plan.className) == "GR_PKM";
         fs::path qob = FindInInstall(grDir, "Model", modelName);
         if (qob.empty() || Ext(qob) != ".qob")
         {
@@ -4411,6 +4602,24 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         if (sopmod)
         {
             StripSuppressor(model);
+        }
+        if (plan.strip)
+        {
+            for (auto& obj : model.objects)
+            {
+                for (auto& mesh : obj.meshes)
+                {
+                    if (mesh.textureIndex >= 0 && mesh.textureIndex < static_cast<int>(model.textures.size()) &&
+                        Lower(model.textures[mesh.textureIndex].name).find(plan.strip) != std::string::npos)
+                    {
+                        mesh.faces.clear();
+                    }
+                }
+            }
+        }
+        if (!GIconFolder.empty())
+        {
+            WriteWeaponIcon(model, GIconFolder / (std::string(plan.className) + ".png"));
         }
         GR::ConvertOptions options;
         // Island Thunder (Mp2) ships its own versions of the base game's textures
@@ -4512,6 +4721,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
             << "\t\tscopeWeapon=2;\n"
             << "\t\tmodel=\"\\gr\\w\\" << file << "\";\n"
             << "\t\tdisplayName=" << name << ";\n";
+        if (plan.extra)
+        {
+            cfg << plan.extra;
+        }
         if (!optics.empty())
         {
             cfg << "\t\tmodelOptics=\"" << optics << "\";\n";
@@ -4537,6 +4750,14 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
                 cfg << scope->extra;
             }
         }
+        // A stock launcher is its own magazine (no magazines[]): one derived from
+        // it would take only rockets of its own name, so it takes the stock
+        // launcher's (the rockets the soldiers carry).
+        if (!plan.ownMagazine && std::string(plan.base).find("Launcher") != std::string::npos &&
+            std::string(plan.base).find("GrenadeLauncher") == std::string::npos)
+        {
+            cfg << "\t\tmagazines[]={\"" << plan.base << "\"};\n";
+        }
         if (plan.ownMagazine)
         {
             cfg << "\t\tscopeMagazine=2;\n"
@@ -4545,6 +4766,11 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
                 << "\t\tmagazines[]={\"" << plan.className << "\"};\n";
             std::string capacity = root.ChildText("MagazineCapacity");
             std::string velocity = root.ChildText("VelocityCoefficient0");
+            if (pkm)
+            {
+                capacity = "100";
+                velocity = "825";
+            }
             if (!capacity.empty())
             {
                 cfg << "\t\tcount=" << capacity << ";\n";
@@ -4992,6 +5218,7 @@ void SetupMod(CLI::App& gr)
                 fs::path mod = fs::absolute(modDir);
                 GSightFolder = mod / "sights";
                 GTextureFolder = mod / "textures";
+                GIconFolder = mod / "icons";
                 // Built next to the mod, not in it (the game loads the mod folder and
                 // would take an unpacked addon in it for one of its own), in a new
                 // folder each time: files of the previous build cannot always be
@@ -5602,7 +5829,8 @@ void SetupMod(CLI::App& gr)
                             if (std::string(pool.side) == side)
                             {
                                 stock << "\t\tclass " << pool.kitClass << "\n\t\t{\n\t\t\tweapons[]={" << pool.weapons
-                                      << "};\n\t\t};\n";
+                                      << "};\n\t\t\tpistols[]={" << pool.pistols << "};\n\t\t\tlaunchers[]={"
+                                      << pool.launchers << "};\n\t\t};\n";
                             }
                         }
                         stock << "\t};\n";

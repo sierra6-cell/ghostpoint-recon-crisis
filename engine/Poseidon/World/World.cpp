@@ -250,7 +250,7 @@ void World::CollectObjectsForDrawing(Object* camInsideVehicle)
 // unmagnified field of view), with a shorter draw distance, then captured
 // small and blurred by the engine, which clears the frame for the zoomed pass.
 // Man::Draw composites it around the scope.
-void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision)
+void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bool noGain)
 {
     // What the other eye sees around the scope: the unmagnified view, the same
     // as down iron sights (about life size on a monitor), so the scope's image
@@ -266,9 +266,9 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision)
     _scene.SetFogMaxRangeOverride(drawDistance);
     camera.SetPerspectiveForView(GEngine, 0.1f, drawDistance, nightVision ? _drawFov : WideFov);
     camera.Adjust(GEngine);
-    if (nightVision)
+    if (nightVision || noGain)
     {
-        // the naked eye around the goggles: no gain
+        // the naked eye around the goggles (or a night sight): no gain
         GEngine->SetNightVision(false);
         GEngine->UpdateEyeAccommodation();
         _scene.MainLightChanged();
@@ -283,7 +283,7 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision)
     _scene.ObjectsDrawn(); // the scope overlay is skipped in this pass (Man::Draw)
     GEngine->FlushQueues();
     GEngine->CaptureScopeBackground();
-    if (nightVision)
+    if (nightVision || noGain)
     {
         GEngine->SetNightVision(true);
         GEngine->UpdateEyeAccommodation();
@@ -607,6 +607,15 @@ void World::Simulate(float deltaT, bool& enableDraw)
     {
         enableNV = person->IsNVEnabled();
         wantNV = person->IsNVWanted();
+        // a weapon's night sight (the M240's AN/PVS-4): night vision while
+        // aiming through it, goggles or not
+        const Man* man = dynamic_cast<const Man*>(person.GetLink());
+        const WeaponType* weapon = man ? man->GetCurrentWeaponType() : nullptr;
+        const ParamEntry* nightSight = weapon ? weapon->_parClass->FindEntry("opticsNightVision") : nullptr;
+        if (nightSight && static_cast<int>(*nightSight) && _camType == CamGunner && CameraOn() == person)
+        {
+            enableNV = wantNV = true;
+        }
     }
     if (!_cameraEffect && IsSimulationEnabled())
     {
@@ -1535,7 +1544,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     !_showMap && IsDisplayEnabled() && _scene.GetLandscape() && !_cameraEffect;
         if (_scopePip)
         {
-            DrawScopeSurroundings(camInsideVehicle);
+            // a night sight (the M240's AN/PVS-4, not goggles): night vision
+            // in the scope only
+            const bool sightOnly = GEngine->GetNightVision() && !scopeMan->IsNVWanted();
+            DrawScopeSurroundings(camInsideVehicle, false, sightOnly);
         }
         // Night vision goggles likewise: the goggles' round view, the night around it.
         _nvPip = !_scopePip && scopeMan && scopeMan == PlayerOn() && GEngine->GetNightVision() &&

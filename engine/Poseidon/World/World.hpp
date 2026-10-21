@@ -531,7 +531,8 @@ class World
     // blurred) before the zoomed one when aiming through a magnifying scope.
     // `nightVision`: around night vision goggles, the same field of view with
     // the goggles off (the naked eye at night), instead of a scope's wide view.
-    void DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision = false);
+    // `noGain`: night vision off for the surroundings (a night sight's, not goggles')
+    void DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision = false, bool noGain = false);
     bool IsScopePictureInPicture() const { return _scopePip; }
     bool IsNightVisionPictureInPicture() const { return _nvPip; }
     bool IsDrawingScopeSurroundings() const { return _scopeSurroundingsPass; }

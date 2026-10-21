@@ -46,6 +46,7 @@ protected:
 	bool _doRefresh;
 
 	float _formationCoef;
+	float _formationSpacing = 1;
 	Foundation::Time _formationCoefChanged;
 
 	Vector3 _direction;
@@ -121,6 +122,9 @@ public:
 		{return (GetCurrent() != nullptr) ? GetCurrent()->_task : nullptr;}
 	Formation GetFormation() const {return _formation;}
 	void SetFormation(Formation f);
+	// how far apart the formation spreads its soldiers (1: the usual)
+	float GetFormationSpacing() const {return _formationSpacing;}
+	void SetFormationSpacing(float spacing) {_formationSpacing = spacing;}
 
 	bool IsAvoidingRefresh() const {return _avoidRefresh;}
 	void AvoidRefresh(bool set = true) {_avoidRefresh = set;}
