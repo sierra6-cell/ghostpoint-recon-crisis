@@ -1250,6 +1250,22 @@ bool OrderBound(AIGroup* group, Team first, Vector3Par destination)
     return true;
 }
 
+bool AdvanceSquad(AIGroup* group, Vector3Par destination, bool* bounding)
+{
+    const bool fast = GOrders[TeamIndex(TeamMain)].pace == Pace::Fast;
+    const bool teams = group && !Empty(TeamList(group, Alpha)) && !Empty(TeamList(group, Bravo));
+    if (bounding)
+    {
+        *bounding = !fast && teams;
+    }
+    if (!fast && teams)
+    {
+        return OrderBound(group, Alpha, destination);
+    }
+    CancelPlans(group, TeamMain);
+    return OrderAdvance(group, TeamMain, destination);
+}
+
 bool IsBounding()
 {
     return GBound.active;
@@ -1353,8 +1369,19 @@ void Update()
         char text[96];
         Person* player = GWorld->PlayerOn();
         float dist = player ? to.Distance(player->Position()) : 0;
-        snprintf(text, sizeof(text), "%s: advance (%.0f m)", who, dist);
-        Hint(OrderAdvance(group, GOrderTeam, to) ? RString(text) : RString(who) + ": nobody to order");
+        if (GOrderTeam == TeamMain)
+        {
+            // the whole squad bounds there unless ordered to move fast
+            bool bounding = false;
+            const bool ok = AdvanceSquad(group, to, &bounding);
+            snprintf(text, sizeof(text), bounding ? "Squad: bounding forward (%.0f m)" : "Squad: advance (%.0f m)", dist);
+            Hint(ok ? RString(text) : RString(who) + ": nobody to order");
+        }
+        else
+        {
+            snprintf(text, sizeof(text), "%s: advance (%.0f m)", who, dist);
+            Hint(OrderAdvance(group, GOrderTeam, to) ? RString(text) : RString(who) + ": nobody to order");
+        }
     }
     if (input.GetActionToDo(UATeamRegroup))
     {

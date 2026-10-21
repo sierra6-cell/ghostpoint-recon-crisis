@@ -133,6 +133,11 @@ bool OrderAll(AIGroup* group, Team team, const Orders& orders);
 // first (TeamMain = Alpha). Needs soldiers in both teams; false otherwise.
 // Any other team order (or a new bound) ends it.
 bool OrderBound(AIGroup* group, Team first, Vector3Par destination);
+// The whole squad to `destination`: by bounding overwatch (Alpha first), at
+// a walk or the normal pace; straight there when ordered to move fast (or a
+// team is empty). Returns false when there is nobody to order; `bounding`
+// says which it was.
+bool AdvanceSquad(AIGroup* group, Vector3Par destination, bool* bounding = nullptr);
 bool IsBounding();
 void StopBounding();       // the teams stay where they are
 void StopPlans(Team team); // bounding and the team's route (TeamMain: both teams)
