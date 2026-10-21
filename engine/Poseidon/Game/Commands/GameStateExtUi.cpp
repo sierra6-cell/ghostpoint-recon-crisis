@@ -2976,5 +2976,24 @@ GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
             return Squad::OrderAll(group, team, orders);
         }
     }
+    for (Squad::Formation formation :
+         {Squad::Formation::File, Squad::Formation::Staggered, Squad::Formation::Wedge, Squad::Formation::Line})
+    {
+        if (stricmp(order, Squad::FormationName(formation)) == 0)
+        {
+            orders.formation = formation;
+            return Squad::OrderAll(group, team, orders);
+        }
+    }
+    // (spacing: "tight", "wide", "spacingNormal": "normal" is the pace)
+    for (Squad::Spacing spacing : {Squad::Spacing::Tight, Squad::Spacing::Normal, Squad::Spacing::Wide})
+    {
+        const std::string name = spacing == Squad::Spacing::Normal ? "spacingNormal" : Squad::SpacingName(spacing);
+        if (stricmp(order, name.c_str()) == 0)
+        {
+            orders.spacing = spacing;
+            return Squad::OrderAll(group, team, orders);
+        }
+    }
     return false;
 }

@@ -503,6 +503,14 @@ std::string OrdersNote(const Squad::Orders& orders)
     {
         add(Squad::PaceName(orders.pace));
     }
+    if (orders.formation != Squad::Formation::Wedge)
+    {
+        add(Squad::FormationName(orders.formation));
+    }
+    if (orders.spacing != Squad::Spacing::Normal)
+    {
+        add(Squad::SpacingName(orders.spacing));
+    }
     return note;
 }
 } // namespace
@@ -697,6 +705,8 @@ enum class PanelRow
     Rules,
     Stance,
     Pace,
+    Formation,
+    Spacing,
     Order,
 };
 
@@ -746,6 +756,15 @@ const std::vector<PanelRowDef>& PanelRows()
         {PanelRow::Pace,
          "Pace",
          {{int(Squad::Pace::Walk), "Walk"}, {int(Squad::Pace::Normal), "Normal"}, {int(Squad::Pace::Fast), "Fast"}}},
+        {PanelRow::Formation,
+         "Formation",
+         {{int(Squad::Formation::File), "File"},
+          {int(Squad::Formation::Staggered), "Staggered"},
+          {int(Squad::Formation::Wedge), "Wedge"},
+          {int(Squad::Formation::Line), "Line"}}},
+        {PanelRow::Spacing,
+         "Spacing",
+         {{int(Squad::Spacing::Tight), "Tight"}, {int(Squad::Spacing::Normal), "Normal"}, {int(Squad::Spacing::Wide), "Wide"}}},
         {PanelRow::Order, "Order", {{0, "Hold"}, {1, "Regroup"}, {2, "Clear route"}}},
     };
     return rows;
@@ -853,6 +872,12 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
             case PanelRow::Pace:
                 on = b.value == int(orders.pace);
                 break;
+            case PanelRow::Formation:
+                on = b.value == int(orders.formation);
+                break;
+            case PanelRow::Spacing:
+                on = b.value == int(orders.spacing);
+                break;
             default:
                 break;
         }
@@ -927,6 +952,14 @@ bool CStaticMapMain::SquadPanelClick(float x, float y)
             else if (b.row == PanelRow::Stance)
             {
                 orders.stance = Squad::Stance(b.value);
+            }
+            else if (b.row == PanelRow::Formation)
+            {
+                orders.formation = Squad::Formation(b.value);
+            }
+            else if (b.row == PanelRow::Spacing)
+            {
+                orders.spacing = Squad::Spacing(b.value);
             }
             else
             {

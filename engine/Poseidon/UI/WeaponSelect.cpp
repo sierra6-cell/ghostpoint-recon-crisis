@@ -284,7 +284,8 @@ void FillSlot(Slot& slot, const ParamEntry* list, const WeaponType* own, bool op
 
 void Begin(AIGroup* group)
 {
-    if (!group || !GWorld || GWorld->GetMode() == GModeNetware || Glob.time.toFloat() > StartWindow)
+    if (!group || !GWorld || GWorld->GetMode() == GModeNetware || Glob.time.toFloat() > StartWindow ||
+        getenv("GR_SKIP_WEAPON_SELECT")) // (automated tests)
     {
         return;
     }

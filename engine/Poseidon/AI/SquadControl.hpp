@@ -84,6 +84,24 @@ enum class Pace
 };
 const char* PaceName(Pace pace);
 
+// How a team moves together: its formation, and how far apart its soldiers keep.
+enum class Formation
+{
+    File,     // one behind the other
+    Staggered, // a staggered column
+    Wedge,
+    Line,
+};
+const char* FormationName(Formation formation);
+enum class Spacing
+{
+    Tight,
+    Normal,
+    Wide,
+};
+const char* SpacingName(Spacing spacing);
+float SpacingFactor(Spacing spacing); // on the formation's usual distances
+
 // A team's standing orders; each waypoint carries its own, which the team
 // takes up on the leg to it.
 struct Orders
@@ -91,6 +109,8 @@ struct Orders
     Rules rules = Rules::Assault;
     Stance stance = Stance::Auto;
     Pace pace = Pace::Normal;
+    Formation formation = Formation::Wedge;
+    Spacing spacing = Spacing::Normal;
 };
 // The team's current orders (TeamMain: the whole squad's), which new
 // waypoints of the team are given.

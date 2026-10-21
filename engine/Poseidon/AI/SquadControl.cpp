@@ -270,6 +270,8 @@ Team GOrderTeam = TeamMain;
 
 // Standing orders per team (Alpha, Bravo, Charlie, whole squad).
 Orders GOrders[4];
+// The squad's formation was ordered (else the leader's own, the mission's, stays).
+bool GSquadFormationSet = false;
 
 int TeamIndex(Team team)
 {
@@ -395,6 +397,49 @@ const char* PaceName(Pace pace)
             return "Normal";
     }
 }
+
+const char* FormationName(Formation formation)
+{
+    switch (formation)
+    {
+        case Formation::File:
+            return "File";
+        case Formation::Staggered:
+            return "Staggered";
+        case Formation::Line:
+            return "Line";
+        default:
+            return "Wedge";
+    }
+}
+
+const char* SpacingName(Spacing spacing)
+{
+    return spacing == Spacing::Tight ? "Tight" : spacing == Spacing::Wide ? "Wide" : "Normal";
+}
+
+float SpacingFactor(Spacing spacing)
+{
+    return spacing == Spacing::Tight ? 0.6f : spacing == Spacing::Wide ? 1.7f : 1.0f;
+}
+
+namespace
+{
+AI::Formation EngineFormation(Formation formation)
+{
+    switch (formation)
+    {
+        case Formation::File:
+            return AI::FormColumn;
+        case Formation::Staggered:
+            return AI::FormStaggeredColumn;
+        case Formation::Line:
+            return AI::FormLine;
+        default:
+            return AI::FormWedge;
+    }
+}
+} // namespace
 
 const Orders& TeamOrders(Team team)
 {
@@ -540,6 +585,10 @@ bool OrderPace(AIGroup* group, Team team, Pace pace)
 
 bool OrderAll(AIGroup* group, Team team, const Orders& orders)
 {
+    if (team == TeamMain && orders.formation != GOrders[TeamIndex(TeamMain)].formation)
+    {
+        GSquadFormationSet = true;
+    }
     GOrders[TeamIndex(team)] = orders;
     if (team == TeamMain)
     {
@@ -920,17 +969,34 @@ void UpdateTeamUnits(AIGroup* group)
         {
             subgroup->SetSpeedMode(speed);
         }
-        const AI::Formation formation = GBound.active ? GBound.formation[team == Alpha ? 0 : 1] : AI::FormNone;
+        // the team's formation and spacing (bounding sets its own formations)
+        const Orders& orders = GOrders[TeamIndex(team)];
+        const AI::Formation formation =
+            GBound.active && team != Charlie ? GBound.formation[team == Alpha ? 0 : 1] : EngineFormation(orders.formation);
         if (formation != AI::FormNone && subgroup->GetFormation() != formation)
         {
             subgroup->SetFormation(formation);
-            Vector3 dir = GBound.destination - leader->Position();
-            dir[1] = 0;
-            if (dir.SquareSize() > 1)
+            if (GBound.active)
             {
-                subgroup->SetDirection(dir.Normalized());
+                Vector3 dir = GBound.destination - leader->Position();
+                dir[1] = 0;
+                if (dir.SquareSize() > 1)
+                {
+                    subgroup->SetDirection(dir.Normalized());
+                }
             }
         }
+        subgroup->SetFormationSpacing(SpacingFactor(orders.spacing));
+    }
+    // the squad's together (following the leader): the squad's orders
+    if (AISubgroup* main = group->MainSubgroup())
+    {
+        const Orders& orders = GOrders[TeamIndex(TeamMain)];
+        if (GSquadFormationSet && main->GetFormation() != EngineFormation(orders.formation))
+        {
+            main->SetFormation(EngineFormation(orders.formation));
+        }
+        main->SetFormationSpacing(SpacingFactor(orders.spacing));
     }
 }
 
@@ -1221,6 +1287,7 @@ void Update()
         AssignFireTeams(group);
         GTeamsChecked = group;
         GOrderTeam = TeamMain;
+        GSquadFormationSet = false;
         WeaponSelect::Begin(group); // the start of a mission: pick the squad's weapons
     }
 
