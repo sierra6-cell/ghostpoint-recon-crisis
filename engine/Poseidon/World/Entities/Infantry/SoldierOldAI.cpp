@@ -1,4 +1,5 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <cmath>
@@ -1057,7 +1058,14 @@ void Soldier::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* 
         case AmmoShotBullet:
         {
             _mGunFireWeapon = slot._weapon;
-            _mGunClouds.Start(0.1f);
+            _mGunClouds.Start(EffectTuning::GunSmokeTime);
+            if (slot._weapon && slot._weapon->_animFire.GetSelection(0) < 0 &&
+                mode->_ammo->visibleFire >= EffectTuning::MuzzleFlashMinVisibleFire)
+            {
+                Vector3 dir = GetWeaponDirection(weapon);
+                Vector3 pos = PositionModelToWorld(GetWeaponPoint(weapon)) + dir * EffectTuning::MuzzleFlashOffset;
+                GLOB_WORLD->AddCloudlet(_muzzleFlash.Drop(pos, Speed()));
+            }
             _mGunFire.Start(0.05f, 0.004f, true);
             _mGunFireFrames = 1;
             _mGunFireTime = Glob.uiTime;

@@ -204,6 +204,16 @@ class CloudletSource: public SerializeClass
 	Color GetColor() const {return _cloudletColor;}
 	void SetColor(ColorVal color) {_cloudletColor = color;}
 
+	float GetAlpha() const {return _cloudletAlpha;}
+	float GetDuration() const {return _cloudletDuration;}
+	float GetAnimPeriod() const {return _cloudletAnimPeriod;}
+	float GetGrowUp() const {return _cloudletGrowUp;}
+	float GetFadeIn() const {return _cloudletFadeIn;}
+	float GetFadeOut() const {return _cloudletFadeOut;}
+	float GetMaxYSpeed() const {return _cloudletMaxYSpeed;}
+	// cloudlets keep the colour set by SetColor all their life
+	void ResetTemperatureTable();
+
 	Cloudlet *Drop( Vector3Par pos, Vector3Par speed );
 	void Simulate
 	(

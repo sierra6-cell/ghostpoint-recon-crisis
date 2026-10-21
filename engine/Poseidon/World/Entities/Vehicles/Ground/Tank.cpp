@@ -1,3 +1,4 @@
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Application.hpp>
 
@@ -69,6 +70,8 @@ Tank::Tank(VehicleType* name, Person* driver)
     _gunFire.Load((*Type()->_par) >> "GunFire");
 
     _fireDust.SetSize(1, 2);
+    EffectTuning::TuneVehicleDust(_leftDust);
+    EffectTuning::TuneVehicleDust(_rightDust);
 
     _head.SetPars("Land");
     _head.Init(Type()->_pilotPos - Vector3(0, 0.2f, 0), Type()->_pilotPos, this);

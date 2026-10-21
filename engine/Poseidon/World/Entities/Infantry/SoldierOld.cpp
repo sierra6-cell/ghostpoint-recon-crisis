@@ -1,4 +1,5 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <limits.h>
@@ -714,6 +715,8 @@ Man::Man(VehicleType* name, bool fullCreate)
 
     _mGunClouds.Load((*Type()->_par) >> "MGunClouds");
     _gunClouds.Load((*Type()->_par) >> "GunClouds");
+    EffectTuning::TuneGunSmoke(_mGunClouds);
+    EffectTuning::SetupMuzzleFlash(_muzzleFlash);
     _mGunFireFrames = 0;
     _mGunFireTime = UITIME_MIN;
     _mGunFirePhase = 0;

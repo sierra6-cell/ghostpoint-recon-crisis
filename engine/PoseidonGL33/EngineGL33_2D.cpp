@@ -420,13 +420,15 @@ void EngineGL33::DrawLine(int beg, int end)
     // direction perpendicular dx, dy
     // 2D line drawing
     float pdx = +dy * invDSize, pdy = -dx * invDSize;
-    float w = 3.0f;
-    x0 -= pdx * (w * 0.5);
-    x1 -= pdx * (w * 0.5);
-    y0 -= pdy * (w * 0.5);
-    y1 -= pdy * (w * 0.5);
-    float x0Side = x0 + pdx * w, y0Side = y0 + pdy * w;
-    float x1Side = x1 + pdx * w, y1Side = y1 + pdy * w;
+    // each end as wide as its depth gives (a fixed 3 pixels unless set otherwise)
+    float wBeg = Line3DPixels(w0);
+    float wEnd = Line3DPixels(w1);
+    x0 -= pdx * (wBeg * 0.5);
+    x1 -= pdx * (wEnd * 0.5);
+    y0 -= pdy * (wBeg * 0.5);
+    y1 -= pdy * (wEnd * 0.5);
+    float x0Side = x0 + pdx * wBeg, y0Side = y0 + pdy * wBeg;
+    float x1Side = x1 + pdx * wEnd, y1Side = y1 + pdy * wEnd;
 
     Vertex2DAbs vertices[4];
     float off = 0.0f;

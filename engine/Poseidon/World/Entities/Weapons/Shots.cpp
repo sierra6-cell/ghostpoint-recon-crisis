@@ -2,6 +2,8 @@
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Random/randomGen.hpp>
 #include <Poseidon/World/World.hpp>
@@ -1494,7 +1496,12 @@ inline void ShotBullet::DoDraw(int level, ClipFlags clipFlags, const FrameBase& 
         return;
     }
 
+    // a streak of a set width in metres rather than the stock 3-pixel line
+    const float pixelsPerMetre = 0.5f * GEngine->Width() * GScene->GetCamera()->InvLeft();
+    GEngine->SetLine3DWidth(EffectTuning::TracerWidth * pixelsPerMetre, EffectTuning::TracerMinPixels,
+                            EffectTuning::TracerMaxPixels);
     DrawLines(level, clipFlags, *this);
+    GEngine->ResetLine3DWidth();
 }
 
 int ShotBullet::PassNum(int lod)

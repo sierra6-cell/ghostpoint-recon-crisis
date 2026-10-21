@@ -1,6 +1,7 @@
 
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -854,6 +855,16 @@ CloudletSource::CloudletSource(LODShapeWithShadow* shape, float interval)
     _cloudletTTable->Set(0).color = HWhite;
 }
 
+void CloudletSource::ResetTemperatureTable()
+{
+    _cloudletTTable = new CloudletTTable();
+    _cloudletTTable->Resize(1);
+    _cloudletTTable->Set(0).maxT = 10000;
+    _cloudletTTable->Set(0).color = HWhite;
+    _cloudletInitT = 0;
+    _cloudletDeltaT = 0;
+}
+
 Cloudlet* CloudletSource::Drop(Vector3Par pos, Vector3Par speed)
 {
     Cloudlet* cloudlet = new Cloudlet(_cloudletShape, _cloudletAnimPeriod, _cloudletDuration);
@@ -1319,6 +1330,7 @@ void Crater::Init(float timeToLive, float size, bool smoke, bool blood, bool wat
         // blood
         _dustTimeToLive = 0.1;
         _dust.Load(Pars >> "CfgCloudlets" >> "CraterBlood");
+        EffectTuning::TuneBlood(_dust);
 
         float angle = 2.0 * H_PI * GRandGen.RandomValue();
         Vector3 dir(sin(angle), 0, cos(angle));
@@ -1371,6 +1383,7 @@ void Crater::Init(float timeToLive, float size, bool smoke, bool blood, bool wat
         _dust.SetSpeed(VUp * 2 * timeSize);
         _dust.SetClimbRate(-3.8, -20 * timeSize, 10 * timeSize);
         _dust.SetSize(20 * size, 2 * size);
+        EffectTuning::TuneImpactDust(_dust);
     }
 }
 
