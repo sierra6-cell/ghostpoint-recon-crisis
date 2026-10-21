@@ -2456,6 +2456,8 @@ const WeaponPlan WeaponPlans[] = {
     {"m249.GUN", "GR_M249", "M60", "M249 SAW", true, GR::SightKind::M249},
     {"RPK74.GUN", "GR_RPK74", "PK", "RPK-74", true, GR::SightKind::AK},
     {"MG3.gun", "GR_MG3", "M60", "MG3", true, GR::SightKind::MG3},
+    // Island Thunder's M240G (rear aperture leaf, blade front sight like the M60's)
+    {"m240.gun", "GR_M240", "M60", "M240G", true, GR::SightKind::M60},
     {"m9.gun", "GR_M9", PistolBase, "M9", true, GR::SightKind::M9},
     {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, GR::SightKind::M9},
     {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, GR::SightKind::M1911},
@@ -2766,21 +2768,30 @@ struct WeaponPool
 {
     const char* side;
     const char* kitClass;
-    const char* weapons; // config array body
+    const char* weapons;   // config array bodies: primary weapons,
+    const char* pistols;   // sidearms,
+    const char* launchers; // launchers (empty: none)
 };
+// sidearms and launchers by faction
+#define GR_WEST_PISTOLS R"("GR_M9","GR_M9SD","GR_M1911")"
+#define GR_EAST_PISTOLS R"("Tokarev","GR_M9")"
+#define GR_RES_PISTOLS R"("CZ75","Tokarev","GR_M1911")"
+#define GR_WEST_LAUNCHERS R"("GR_AT4","LAWLauncher","CarlGustavLauncher","AALauncher")"
+#define GR_EAST_LAUNCHERS R"("GR_RPG29","RPGLauncher","AT4Launcher","9K32Launcher")"
+#define GR_RES_LAUNCHERS R"("RPGLauncher","LAWLauncher","GR_RPG29")"
 const WeaponPool WeaponPools[] = {
-    {"West", "Rifleman", R"("GR_M16","GR_M4","GR_M4CCO","GR_M16GL","GR_SA80","GR_MP5","GR_MP5SD")"},
-    {"West", "Support", R"("GR_M249","GR_MG3")"},
-    {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_MP5","GR_MP5SD")"},
-    {"West", "Sniper", R"("GR_M24","GR_M16","GR_M4CCO")"},
-    {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL")"},
-    {"East", "Support", R"("GR_RPK74")"},
-    {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47")"},
-    {"East", "Sniper", R"("GR_SVD","GR_AK74")"},
-    {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_M16")"},
-    {"Resistance", "Support", R"("GR_RPK74","GR_MG3")"},
-    {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74")"},
-    {"Resistance", "Sniper", R"("GR_SVD","GR_AK47")"},
+    {"West", "Rifleman", R"("GR_M16","GR_M4","GR_M4CCO","GR_M16GL","GR_SA80","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, ""},
+    {"West", "Support", R"("GR_M249","GR_M240","GR_MG3")", GR_WEST_PISTOLS, ""},
+    {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, GR_WEST_LAUNCHERS},
+    {"West", "Sniper", R"("GR_M24","GR_M16","GR_M4CCO")", GR_WEST_PISTOLS, ""},
+    {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL")", GR_EAST_PISTOLS, ""},
+    {"East", "Support", R"("GR_RPK74")", GR_EAST_PISTOLS, ""},
+    {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47")", GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
+    {"East", "Sniper", R"("GR_SVD","GR_AK74")", GR_EAST_PISTOLS, ""},
+    {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_M16")", GR_RES_PISTOLS, ""},
+    {"Resistance", "Support", R"("GR_RPK74","GR_M240","GR_MG3")", GR_RES_PISTOLS, ""},
+    {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74")", GR_RES_PISTOLS, GR_RES_LAUNCHERS},
+    {"Resistance", "Sniper", R"("GR_SVD","GR_AK47")", GR_RES_PISTOLS, ""},
 };
 
 // Cold War Assault weapon classes the plans derive from, with their bases, as
@@ -4537,6 +4548,14 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
                 cfg << scope->extra;
             }
         }
+        // A stock launcher is its own magazine (no magazines[]): one derived from
+        // it would take only rockets of its own name, so it takes the stock
+        // launcher's (the rockets the soldiers carry).
+        if (!plan.ownMagazine && std::string(plan.base).find("Launcher") != std::string::npos &&
+            std::string(plan.base).find("GrenadeLauncher") == std::string::npos)
+        {
+            cfg << "\t\tmagazines[]={\"" << plan.base << "\"};\n";
+        }
         if (plan.ownMagazine)
         {
             cfg << "\t\tscopeMagazine=2;\n"
@@ -5602,7 +5621,8 @@ void SetupMod(CLI::App& gr)
                             if (std::string(pool.side) == side)
                             {
                                 stock << "\t\tclass " << pool.kitClass << "\n\t\t{\n\t\t\tweapons[]={" << pool.weapons
-                                      << "};\n\t\t};\n";
+                                      << "};\n\t\t\tpistols[]={" << pool.pistols << "};\n\t\t\tlaunchers[]={"
+                                      << pool.launchers << "};\n\t\t};\n";
                             }
                         }
                         stock << "\t};\n";
