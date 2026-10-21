@@ -607,6 +607,15 @@ void World::Simulate(float deltaT, bool& enableDraw)
     {
         enableNV = person->IsNVEnabled();
         wantNV = person->IsNVWanted();
+        // a weapon's night sight (the M240's AN/PVS-4): night vision while
+        // aiming through it, goggles or not
+        const Man* man = dynamic_cast<const Man*>(person.GetLink());
+        const WeaponType* weapon = man ? man->GetCurrentWeaponType() : nullptr;
+        const ParamEntry* nightSight = weapon ? weapon->_parClass->FindEntry("opticsNightVision") : nullptr;
+        if (nightSight && static_cast<int>(*nightSight) && _camType == CamGunner && CameraOn() == person)
+        {
+            enableNV = wantNV = true;
+        }
     }
     if (!_cameraEffect && IsSimulationEnabled())
     {

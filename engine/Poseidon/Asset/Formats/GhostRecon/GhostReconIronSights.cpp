@@ -821,6 +821,33 @@ void G36(Picture& p, const IronSightOptions& o)
     p.Add(Union(r), Ink);
     ScopeField(p, o, Eyepiece::Square);
 }
+void Pvs4(Picture& p, const IronSightOptions& o)
+{
+    // AN/PVS-4 3.6x on a machine gun: a fine crosshair broken round a small
+    // centre dot, stadia every 5 mrad on the horizontal, and range bars below
+    // the aim for 400 to 1000 m (7.62 mm NATO, numbered in hundreds).
+    const float t = 0.25f;
+    std::vector<Sdf> r = {Circle(0, 0, 0.5f),          Line(-55, 0, -2.5f, 0, t), Line(2.5f, 0, 55, 0, t),
+                          Line(0, 2.5f, 0, 55, t),     Line(0, -2.5f, 0, -55, t)};
+    for (int s = 5; s <= 25; s += 5)
+    {
+        r.push_back(Line(-s, -1.2f, -s, 1.2f, t));
+        r.push_back(Line(s, -1.2f, s, 1.2f, t));
+    }
+    const struct
+    {
+        int hundreds;
+        float drop;
+    } bars[] = {{4, 2.2f}, {6, 5.0f}, {8, 9.0f}, {10, 14.5f}}; // M80 ball, mrad below the aim
+    for (const auto& b : bars)
+    {
+        const float hw = 1000.0f / (b.hundreds * 100); // a vehicle-wide 2 m at the range
+        r.push_back(Line(-hw, -b.drop, hw, -b.drop, t));
+        r.push_back(Text(std::to_string(b.hundreds), hw + 1, -b.drop - 1, 2, 0.25f));
+    }
+    p.Add(Union(r), Ink);
+    ScopeField(p, o, Eyepiece::Round, 0.9f);
+}
 } // namespace
 
 std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& options)
@@ -867,6 +894,7 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::SUSAT: Susat(p, options); break;
         case SightKind::AUG: Aug(p, options); break;
         case SightKind::G36: G36(p, options); break;
+        case SightKind::PVS4: Pvs4(p, options); break;
         // the Trijicon's dot amber (the earlier, tritium-lit model), the Aimpoint's red
         case SightKind::Reflex: Reflex(p, Tritium); break;
         case SightKind::Aimpoint: Reflex(p, Color{Level(15), Level(1), Level(1), 1}); break;

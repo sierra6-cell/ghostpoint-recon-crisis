@@ -1771,8 +1771,8 @@ void DrawWeaponsTab()
         }
         ImGui::EndCombo();
     }
-    Tip("Values are per weapon class (every rifle shares the Rifle row), unless a weapon\n"
-        "gets its own values with the checkbox below.");
+    Tip("The player's weapon has values of its own, starting from its class's;\n"
+        "a class row is what weapons not yet tuned start from.");
 
     WH::ClassTuning* row = nullptr;
     const WH::ClassTuning* defaults = nullptr;
@@ -1782,19 +1782,17 @@ void DrawWeaponsTab()
         if (weapon)
         {
             const int cls = static_cast<int>(weapon->_handling);
+            // every weapon has values of its own, starting from its class's
             const char* name = weapon->GetName();
-            bool own = WH::FindOverride(name) != nullptr;
-            char label[128];
-            snprintf(label, sizeof(label), "Own values for %s only", name);
-            if (ImGui::Checkbox(label, &own))
+            if (!WH::FindOverride(name))
+                WH::AddOverride(name, weapon->_handling);
+            ImGui::Text("Editing %s only", name);
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Reset to its class's values"))
             {
-                if (own)
-                    WH::AddOverride(name, weapon->_handling);
-                else
-                    WH::RemoveOverride(name);
+                WH::RemoveOverride(name);
+                WH::AddOverride(name, weapon->_handling);
             }
-            Tip("Off: this weapon uses its class's row (shared with similar weapons).\n"
-                "On: it gets a row of its own, starting from the class's values.");
             row = WH::FindOverride(name);
             if (!row)
                 row = &tuning.classes[cls];

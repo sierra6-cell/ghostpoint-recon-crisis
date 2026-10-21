@@ -985,6 +985,7 @@ const SightSpec SightSpecs[] = {
     {"g36", GR::SightKind::G36, UnmagnifiedSightZoom / 3},                // G36's HKV, 3x
     {"reflex", GR::SightKind::Reflex, 0},                                 // Trijicon reflex, 1x
     {"aimpoint", GR::SightKind::Aimpoint, 0},                             // Aimpoint (M68 CCO), 1x
+    {"pvs4", GR::SightKind::PVS4, UnmagnifiedSightZoom / 3.6f},           // AN/PVS-4, 3.6x
 };
 
 const SightSpec& Sight(GR::SightKind kind)
@@ -2491,6 +2492,9 @@ struct WeaponPlan
     const char* displayName;
     bool ownMagazine; // the class is its own magazine (rifles, MGs, pistols)
     std::optional<GR::SightKind> sight; // drawn sight picture for aiming down sights (none: the base weapon's)
+    const char* model = nullptr; // another model than the .gun file's (in Mods/*/Model)
+    const char* strip = nullptr; // meshes textured with this (part of a name) taken off (a scope)
+    const char* extra = nullptr; // more config lines
 };
 
 // Base of the pistols (Cold War Assault has no hand gun), defined by the mod.
@@ -2507,7 +2511,8 @@ const WeaponPlan WeaponPlans[] = {
     {"m4.GUN", "GR_M4CCO", "M4", "M4A1 / Aimpoint", false, GR::SightKind::Aimpoint},
     // (grenade launchers: the rifle muzzle's sight; the launcher keeps its own)
     {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false, std::nullopt},
-    {"ak47.gun", "GR_AK47", "AK47", "AK-47", true, GR::SightKind::AK},
+    // (Desert Siege's AK-47: the base game's model lacks its texture)
+    {"ak47.gun", "GR_AK47", "AK47", "AK-47", true, GR::SightKind::AK, "w_ak47.qob"},
     {"ak74.gun", "GR_AK74", "AK74", "AK-74", true, GR::SightKind::AK},
     {"AKS74U.GUN", "GR_AKS74U", "AK74SU", "AKS-74U", true, GR::SightKind::AK},
     {"ak74gl.gun", "GR_AK74GL", "AK74GrenadeLauncher", "AK-74 / GP-25", false, std::nullopt},
@@ -2518,10 +2523,16 @@ const WeaponPlan WeaponPlans[] = {
     {"m249.GUN", "GR_M249", "M60", "M249 SAW", true, GR::SightKind::M249},
     {"RPK74.GUN", "GR_RPK74", "PK", "RPK-74", true, GR::SightKind::AK},
     {"MG3.gun", "GR_MG3", "M60", "MG3", true, GR::SightKind::MG3},
-    // Island Thunder's M240G (rear aperture leaf, blade front sight like the M60's)
-    {"m240.gun", "GR_M240", "M60", "M240G", true, GR::SightKind::M60},
-    // the PKM (Desert Siege's model on the RPK-74's data: see BuildWeapons)
-    {"RPK74.GUN", "GR_PKM", "PK", "PKM", true, GR::SightKind::AK},
+    // Island Thunder's M240G: with iron sights (rear aperture leaf, blade front
+    // sight like the M60's), its AN/PVS-4 night sight taken off; and with the
+    // AN/PVS-4 (3.6x, night vision). Machine guns despite the 50-round belts.
+    {"m240.gun", "GR_M240", "M60", "M240G", true, GR::SightKind::M60, nullptr, "accesor",
+     "\t\thandling=\"machineGun\";\n"},
+    {"m240.gun", "GR_M240NV", "M60", "M240G / AN/PVS-4", true, GR::SightKind::PVS4, nullptr, nullptr,
+     "\t\thandling=\"machineGun\";\n\t\topticsNightVision=1;\n"},
+    // the PKM (Desert Siege's model, no texture, on the RPK-74's data: see BuildWeapons)
+    {"RPK74.GUN", "GR_PKM", "PK", "PKM", true, GR::SightKind::AK, "pkm.qob", nullptr,
+     "\t\thandling=\"machineGun\";\n"},
     {"m9.gun", "GR_M9", PistolBase, "M9", true, GR::SightKind::M9},
     {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, GR::SightKind::M9},
     {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, GR::SightKind::M1911},
@@ -2845,7 +2856,7 @@ struct WeaponPool
 #define GR_RES_LAUNCHERS R"("RPGLauncher","LAWLauncher","GR_RPG29")"
 const WeaponPool WeaponPools[] = {
     {"West", "Rifleman", R"("GR_M16","GR_M4","GR_M4CCO","GR_M16GL","GR_SA80","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, ""},
-    {"West", "Support", R"("GR_M249","GR_M240","GR_MG3")", GR_WEST_PISTOLS, ""},
+    {"West", "Support", R"("GR_M249","GR_M240","GR_M240NV","GR_MG3")", GR_WEST_PISTOLS, ""},
     {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, GR_WEST_LAUNCHERS},
     {"West", "Sniper", R"("GR_M24","GR_M16","GR_M4CCO")", GR_WEST_PISTOLS, ""},
     {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL")", GR_EAST_PISTOLS, ""},
@@ -2853,7 +2864,7 @@ const WeaponPool WeaponPools[] = {
     {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47")", GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     {"East", "Sniper", R"("GR_SVD","GR_AK74")", GR_EAST_PISTOLS, ""},
     {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_M16")", GR_RES_PISTOLS, ""},
-    {"Resistance", "Support", R"("GR_PKM","GR_RPK74","GR_M240","GR_MG3")", GR_RES_PISTOLS, ""},
+    {"Resistance", "Support", R"("GR_PKM","GR_RPK74","GR_M240","GR_M240NV","GR_MG3")", GR_RES_PISTOLS, ""},
     {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74")", GR_RES_PISTOLS, GR_RES_LAUNCHERS},
     {"Resistance", "Sniper", R"("GR_SVD","GR_AK47")", GR_RES_PISTOLS, ""},
 };
@@ -4476,13 +4487,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         {
             modelName = "iw_rifle_m4_silenced.qob";
         }
-        // the PKM: Desert Siege has its model only; the RPK-74's data, a 100-round
-        // belt and the 7.62x54R's muzzle velocity
-        const bool pkm = std::string(plan.className) == "GR_PKM";
-        if (pkm)
+        if (plan.model)
         {
-            modelName = "pkm.qob";
+            modelName = plan.model;
         }
+        // the PKM (Desert Siege has its model only): the RPK-74's data with a
+        // 100-round belt and the 7.62x54R's muzzle velocity
+        const bool pkm = std::string(plan.className) == "GR_PKM";
         fs::path qob = FindInInstall(grDir, "Model", modelName);
         if (qob.empty() || Ext(qob) != ".qob")
         {
@@ -4493,6 +4504,20 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         if (sopmod)
         {
             StripSuppressor(model);
+        }
+        if (plan.strip)
+        {
+            for (auto& obj : model.objects)
+            {
+                for (auto& mesh : obj.meshes)
+                {
+                    if (mesh.textureIndex >= 0 && mesh.textureIndex < static_cast<int>(model.textures.size()) &&
+                        Lower(model.textures[mesh.textureIndex].name).find(plan.strip) != std::string::npos)
+                    {
+                        mesh.faces.clear();
+                    }
+                }
+            }
         }
         GR::ConvertOptions options;
         // Island Thunder (Mp2) ships its own versions of the base game's textures
@@ -4594,6 +4619,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
             << "\t\tscopeWeapon=2;\n"
             << "\t\tmodel=\"\\gr\\w\\" << file << "\";\n"
             << "\t\tdisplayName=" << name << ";\n";
+        if (plan.extra)
+        {
+            cfg << plan.extra;
+        }
         if (!optics.empty())
         {
             cfg << "\t\tmodelOptics=\"" << optics << "\";\n";

@@ -37,6 +37,7 @@ enum class SightKind
     G36,    // G36 3x: ring and range bars
     Reflex,   // Trijicon reflex (Ghost Recon's M4, M16): amber dot over the front sight post
     Aimpoint, // Aimpoint red dot (M68 CCO): the same, the dot red
+    PVS4,     // AN/PVS-4 night sight 3.6x: crosshair with stadia and range bars for 7.62 mm
 };
 
 // Where an unguided round is at a range: how far below the line of sight
