@@ -4443,6 +4443,104 @@ void StripSuppressor(GR::Model& model)
     }
 }
 
+// The weapon select screen's weapon icons: <mod>\icons\<class>.png (empty: none).
+fs::path GIconFolder;
+
+// A weapon's icon, as Ghost Recon's kit pictures draw them: its silhouette
+// from the side (barrel to the right), white, smoothed, `width` pixels wide.
+void WriteWeaponIcon(const GR::Model& model, const fs::path& file, int width = 320)
+{
+    // Ghost Recon weapon space: barrel along +Y, up +Z
+    float minY = 1e9f, maxY = -1e9f, minZ = 1e9f, maxZ = -1e9f;
+    for (const auto& obj : model.objects)
+    {
+        for (const auto& mesh : obj.meshes)
+        {
+            for (const auto& f : mesh.faces)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    const GR::Vec3& p = obj.positions[f.position[k]];
+                    minY = std::min(minY, p.y);
+                    maxY = std::max(maxY, p.y);
+                    minZ = std::min(minZ, p.z);
+                    maxZ = std::max(maxZ, p.z);
+                }
+            }
+        }
+    }
+    if (maxY <= minY || maxZ <= minZ)
+    {
+        return;
+    }
+    const int ss = 4; // supersampling
+    const int margin = 4;
+    const float scale = (width - 2 * margin) * ss / (maxY - minY);
+    const int w = width * ss, h = static_cast<int>((maxZ - minZ) * scale) + 2 * margin * ss;
+    std::vector<uint8_t> mask(static_cast<size_t>(w) * h, 0);
+    for (const auto& obj : model.objects)
+    {
+        for (const auto& mesh : obj.meshes)
+        {
+            for (const auto& f : mesh.faces)
+            {
+                float x[3], y[3];
+                for (int k = 0; k < 3; k++)
+                {
+                    const GR::Vec3& p = obj.positions[f.position[k]];
+                    x[k] = margin * ss + (p.y - minY) * scale;
+                    y[k] = margin * ss + (maxZ - p.z) * scale;
+                }
+                const int x0 = std::max(0, static_cast<int>(std::floor(std::min({x[0], x[1], x[2]}))));
+                const int x1 = std::min(w - 1, static_cast<int>(std::ceil(std::max({x[0], x[1], x[2]}))));
+                const int y0 = std::max(0, static_cast<int>(std::floor(std::min({y[0], y[1], y[2]}))));
+                const int y1 = std::min(h - 1, static_cast<int>(std::ceil(std::max({y[0], y[1], y[2]}))));
+                const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+                if (std::fabs(area) < 1e-6f)
+                {
+                    continue;
+                }
+                for (int py = y0; py <= y1; py++)
+                {
+                    for (int px = x0; px <= x1; px++)
+                    {
+                        const float cx = px + 0.5f, cy = py + 0.5f;
+                        float e[3];
+                        for (int k = 0; k < 3; k++)
+                        {
+                            const int a = k, b = (k + 1) % 3;
+                            e[k] = (x[b] - x[a]) * (cy - y[a]) - (y[b] - y[a]) * (cx - x[a]);
+                        }
+                        if ((e[0] >= 0 && e[1] >= 0 && e[2] >= 0) || (e[0] <= 0 && e[1] <= 0 && e[2] <= 0))
+                        {
+                            mask[static_cast<size_t>(py) * w + px] = 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    const int ow = w / ss, oh = h / ss;
+    std::vector<uint8_t> rgba(static_cast<size_t>(ow) * oh * 4, 255);
+    for (int oy = 0; oy < oh; oy++)
+    {
+        for (int ox = 0; ox < ow; ox++)
+        {
+            int covered = 0;
+            for (int sy = 0; sy < ss; sy++)
+            {
+                for (int sx = 0; sx < ss; sx++)
+                {
+                    covered += mask[static_cast<size_t>(oy * ss + sy) * w + ox * ss + sx];
+                }
+            }
+            rgba[(static_cast<size_t>(oy) * ow + ox) * 4 + 3] = static_cast<uint8_t>(covered * 255 / (ss * ss));
+        }
+    }
+    fs::create_directories(file.parent_path());
+    Poseidon::Image::FromRGBA(ow, oh, rgba).Save(file.string());
+}
+
 std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const std::vector<std::string>& gameConfig)
 {
     fs::create_directories(staging / "w");
@@ -4518,6 +4616,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
                     }
                 }
             }
+        }
+        if (!GIconFolder.empty())
+        {
+            WriteWeaponIcon(model, GIconFolder / (std::string(plan.className) + ".png"));
         }
         GR::ConvertOptions options;
         // Island Thunder (Mp2) ships its own versions of the base game's textures
@@ -5116,6 +5218,7 @@ void SetupMod(CLI::App& gr)
                 fs::path mod = fs::absolute(modDir);
                 GSightFolder = mod / "sights";
                 GTextureFolder = mod / "textures";
+                GIconFolder = mod / "icons";
                 // Built next to the mod, not in it (the game loads the mod folder and
                 // would take an unpacked addon in it for one of its own), in a new
                 // folder each time: files of the previous build cannot always be
