@@ -783,15 +783,9 @@ void Susat(Picture& p, const IronSightOptions& o)
     // field, its tip (lit) the point of aim.
     p.Add(Polygon({{0, 0}, {2.2f, -9}, {4.5f, -200}, {-4.5f, -200}, {-2.2f, -9}}), Ink);
     p.Add(Polygon({{0, 0}, {1.3f, -4}, {-1.3f, -4}}), Tritium);
-    ScopeField(p, o, Eyepiece::Round, 0.78f);
-    // the housing behind the eyepiece: square-cornered, with the emergency iron
-    // sight's blade on top and the adjusters at the sides, all out of focus
-    const float half = std::atan(o.tanHalfFov * 0.75f) * 1000;
-    const Color housing{Level(1), Level(1), Level(1), 1};
-    p.Add(Minus(Union({Rect(-half * 0.2f, half * 0.78f, half * 0.2f, half * 1.05f, half * 0.06f),
-                       MirrorX(Rect(half * 0.8f, -half * 0.45f, half * 1.05f, -half * 0.05f, half * 0.08f))}),
-                Circle(0, half * 0.93f, half * 0.045f)),
-          housing, half * 0.04f);
+    // (the field as large as the other scopes', the picture-in-picture
+    // aperture's: the surroundings show round it)
+    ScopeField(p, o);
 }
 
 void Aug(Picture& p, const IronSightOptions& o)
@@ -846,7 +840,7 @@ void Pvs4(Picture& p, const IronSightOptions& o)
         r.push_back(Text(std::to_string(b.hundreds), hw + 1, -b.drop - 1, 2, 0.25f));
     }
     p.Add(Union(r), Ink);
-    ScopeField(p, o, Eyepiece::Round, 0.9f);
+    ScopeField(p, o);
 }
 } // namespace
 

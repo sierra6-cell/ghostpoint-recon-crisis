@@ -831,7 +831,26 @@ void World::Simulate(float deltaT, bool& enableDraw)
         // whiter green, little noise); everyone else's older second-generation
         // tubes, the stock look.
         const bool gen3 = person && person->GetTargetSide() == TWest;
-        GEngine->SetNightVisionTint(gen3 ? Color(1.3f, 13.0f, 2.4f) : Color(0, 8.0f, 0));
+        // Looked through (first person: the goggles' round view, a night
+        // sight's scope), the image is drawn monochrome on the phosphor's green
+        // (the scope pass's shader), whatever colour the lights are: the gain
+        // here is neutral, brighter the darker it is, so day or night the
+        // view is a bright green picture.
+        const bool lookedThrough =
+            person && CameraOn() == person && (_camType == CamInternal || _camType == CamGunner);
+        if (lookedThrough)
+        {
+            const LightSun* sun = _scene.MainLight();
+            const Color light = sun ? sun->Diffuse() + sun->Ambient() : Color(1, 1, 1);
+            const float level = 0.3f * light.R() + 0.59f * light.G() + 0.11f * light.B();
+            const float gain = std::clamp(1.2f / std::max(level, 0.01f), 0.75f, gen3 ? 18.0f : 12.0f);
+            GEngine->SetNightVisionTint(Color(gain, gain, gain));
+        }
+        else
+        {
+            GEngine->SetNightVisionTint(gen3 ? Color(1.3f, 13.0f, 2.4f) : Color(0, 8.0f, 0));
+        }
+        GEngine->SetNightVisionScreen(gen3 ? Color(0.55f, 1.0f, 0.42f) : Color(0.3f, 1.0f, 0.18f));
         if (isNV != wantNV)
         {
             GEngine->SetNightVision(wantNV);
