@@ -41,6 +41,7 @@
 #include <Poseidon/Foundation/Types/LLinks.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#include <Poseidon/UI/WeaponSelect.hpp>
 
 class CHTMLContainer;
 extern void AddObjective(CHTMLContainer* html, int src, int dst, int value);
@@ -338,6 +339,7 @@ void DisplayInsertMarker::NextColor()
 
 DisplayGetReady::DisplayGetReady(ControlsContainer* parent) : DisplayMap(parent, "RscDisplayGetReady")
 {
+    WeaponSelect::BriefingShown();
     _enableSimulation = false;
     _enableDisplay = false;
     ShowCompass(false);
@@ -397,6 +399,7 @@ DisplayGetReady::DisplayGetReady(ControlsContainer* parent) : DisplayMap(parent,
 
 DisplayGetReady::DisplayGetReady(ControlsContainer* parent, RString resource) : DisplayMap(parent, resource)
 {
+    WeaponSelect::BriefingShown();
     _enableSimulation = false;
     _enableDisplay = false;
     ShowCompass(false);
@@ -479,6 +482,8 @@ void DisplayGetReady::SwitchBriefingSection(RString section)
     }
     else if (stricmp(section, "equipment") == 0)
     {
+        // Ghost Recon's loadout screen, over the briefing until "Back to briefing"
+        WeaponSelect::OpenFromBriefing();
         if (!_soundGearPlayed)
         {
             PlaySound(GBriefingOnGear);
@@ -532,6 +537,12 @@ void DisplayGetReady::Destroy()
 {
     if (_selectWeapons)
     {
+        // the loadout screen's picks are on the soldiers: the briefing's
+        // own weapon pool takes them, not puts its old ones back
+        if (WeaponSelect::ChangedInBriefing())
+        {
+            UpdateWeaponsInBriefing();
+        }
         RString weapons = GetSaveDirectory() + RString("weapons.cfg");
         _weaponsInfo.Save(weapons);
 

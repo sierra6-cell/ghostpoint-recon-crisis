@@ -77,6 +77,12 @@ OLink<AIGroup> s_group;
 std::string s_side;
 std::vector<Entry> s_entries;
 bool s_savedGrab = false;
+// A briefing was shown for this mission (its gear section opens the screen,
+// so it is not shown again at the start); the screen is open from it; picks
+// were made there.
+bool s_briefing = false;
+bool s_fromBriefing = false;
+bool s_changedInBriefing = false;
 
 bool Alive(const AIUnit* unit)
 {
@@ -277,6 +283,11 @@ void Close(bool apply)
             }
         }
     }
+    if (apply && s_fromBriefing)
+    {
+        s_changedInBriefing = true;
+    }
+    s_fromBriefing = false;
     s_open = false;
     s_entries.clear();
     if (GEngine)
@@ -323,17 +334,55 @@ void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const Weap
 }
 } // namespace
 
+namespace
+{
+bool Open(AIGroup* group, bool fromBriefing);
+}
+
 void Begin(AIGroup* group)
 {
-    if (!group || !GWorld || GWorld->GetMode() == GModeNetware || Glob.time.toFloat() > StartWindow ||
-        getenv("GR_SKIP_WEAPON_SELECT")) // (automated tests)
+    if (s_briefing)
+    {
+        s_briefing = false; // picked in the briefing (its gear section)
+        return;
+    }
+    if (!group || Glob.time.toFloat() > StartWindow || getenv("GR_SKIP_WEAPON_SELECT")) // (automated tests)
     {
         return;
+    }
+    Open(group, false);
+}
+
+void BriefingShown()
+{
+    s_briefing = true;
+    s_changedInBriefing = false;
+}
+
+bool OpenFromBriefing()
+{
+    Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
+    AIUnit* unit = player ? player->Brain() : nullptr;
+    return !s_open && unit && Open(unit->GetGroup(), true);
+}
+
+bool ChangedInBriefing()
+{
+    return s_changedInBriefing;
+}
+
+namespace
+{
+bool Open(AIGroup* group, bool fromBriefing)
+{
+    if (!group || !GWorld || GWorld->GetMode() == GModeNetware)
+    {
+        return false;
     }
     Person* player = GWorld->PlayerOn();
     if (!player || !WeaponIn(player, MaskSlotPrimary))
     {
-        return; // an unarmed player picks no weapons
+        return false; // an unarmed player picks no weapons
     }
     const AICenter* center = group->GetCenter();
     const char* side = center ? SideName(center->GetSide()) : nullptr;
@@ -341,7 +390,7 @@ void Begin(AIGroup* group)
     const ParamEntry* sidePools = side && pools ? pools->FindEntry(side) : nullptr;
     if (!sidePools)
     {
-        return;
+        return false;
     }
     std::vector<Entry> entries;
     for (int pass = 0; pass < 2; pass++) // the player first
@@ -379,19 +428,22 @@ void Begin(AIGroup* group)
     }
     if (entries.empty())
     {
-        return;
+        return false;
     }
     s_entries = std::move(entries);
     s_group = group;
     s_side = side;
     s_open = true;
+    s_fromBriefing = fromBriefing;
     if (GEngine)
     {
         s_savedGrab = GEngine->IsMouseGrabbed();
         GEngine->SetMouseGrab(false);
     }
     LOG_INFO(AI, "Weapon select: {} soldiers ({})", s_entries.size(), s_side);
+    return true;
 }
+} // namespace
 
 bool IsOpen()
 {
@@ -669,11 +721,14 @@ void Draw()
     ImGui::Spacing();
     ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(120, 98, 24, 255));
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(160, 132, 36, 255));
-    bool start = ImGui::Button("Start mission", ImVec2(220, ImGui::GetFrameHeight() * 1.3f));
+    // from the briefing: back to it (the picks kept, or not); at the start: on to the mission
+    bool start = ImGui::Button(s_fromBriefing ? "Back to briefing" : "Start mission",
+                               ImVec2(220, ImGui::GetFrameHeight() * 1.3f));
     ImGui::PopStyleColor(2);
     start = start || ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
     ImGui::SameLine();
-    const bool keep = ImGui::Button("Keep the mission's weapons", ImVec2(260, ImGui::GetFrameHeight() * 1.3f));
+    const bool keep = ImGui::Button(s_fromBriefing ? "Back without changes" : "Keep the mission's weapons",
+                                    ImVec2(260, ImGui::GetFrameHeight() * 1.3f));
     ImGui::End();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
