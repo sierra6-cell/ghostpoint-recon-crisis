@@ -16,7 +16,6 @@
 #undef DebugLog
 #endif
 #include <imgui.h>
-#include <glad/gl.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -57,7 +56,13 @@ struct Slot
     std::vector<std::string> weapons; // choices ("": none); his own first when not in the pool
     std::vector<std::string> labels;  // their display names
     int choice = 0;
+    std::vector<int> currentCounts; // magazines he has for his weapon, per muzzle
+    std::vector<int> counts;        // magazines for the chosen weapon, per muzzle
 };
+
+// Grenade launcher rounds (and the like: a weapon's second muzzle) when he had none.
+constexpr int SecondMuzzleRounds = 6;
+constexpr int MaxMagazines = 20;
 
 struct Entry
 {
@@ -137,21 +142,44 @@ bool LoadsInto(const WeaponType* weapon, const MagazineType* magazine, int& muzz
     return false;
 }
 
-// Swaps the soldier's weapon `from` (null: none) for `to` ("": none). The new
-// one gets as many magazines as he had for the old (each muzzle: a grenade
-// launcher's rounds too; `fresh` when he had none for it), kept even past his
-// inventory slots if the new magazines are bigger.
-void Swap(EntityAI* ai, const WeaponType* from, const std::string& to, int fresh)
+// The magazines `ai` carries for each of `weapon`'s muzzles.
+std::vector<int> CountsOf(const EntityAI* ai, const WeaponType* weapon)
+{
+    std::vector<int> counts(weapon ? weapon->_muzzles.Size() : 0, 0);
+    for (int i = 0; weapon && i < ai->NMagazines(); i++)
+    {
+        const Magazine* magazine = ai->GetMagazine(i);
+        int muzzle = 0;
+        if (magazine && LoadsInto(weapon, magazine->_type, muzzle))
+        {
+            counts[muzzle]++;
+        }
+    }
+    return counts;
+}
+
+// Magazines for `weapon` ("": none) picked instead of a weapon he had `previous`
+// of: as many for its rifle as he had, `fresh` if none; grenade launcher rounds
+// likewise, SecondMuzzleRounds if none.
+std::vector<int> DefaultCounts(const std::string& weapon, const std::vector<int>& previous, int fresh)
+{
+    const WeaponType* type = weapon.empty() ? nullptr : WeaponTypes.New(weapon.c_str());
+    std::vector<int> counts(type ? type->_muzzles.Size() : 0, 0);
+    for (size_t m = 0; m < counts.size(); m++)
+    {
+        const int had = m < previous.size() ? previous[m] : 0;
+        counts[m] = had > 0 ? had : m == 0 ? fresh : SecondMuzzleRounds;
+    }
+    return counts;
+}
+
+// Gives the soldier `to` ("": none) instead of his weapon `from` (null: none),
+// with `counts` magazines for its muzzles (kept even past his inventory slots).
+void Swap(EntityAI* ai, const WeaponType* from, const std::string& to, const std::vector<int>& counts)
 {
     const WeaponType* weapon = to.empty() ? nullptr : WeaponTypes.New(to.c_str());
-    if (weapon == from)
-    {
-        return;
-    }
-    std::vector<int> counts;
     if (from)
     {
-        counts.assign(from->_muzzles.Size(), 0);
         std::vector<RStringB> oldMagazines;
         for (int i = 0; i < ai->NMagazines(); i++)
         {
@@ -159,7 +187,6 @@ void Swap(EntityAI* ai, const WeaponType* from, const std::string& to, int fresh
             int muzzle = 0;
             if (magazine && LoadsInto(from, magazine->_type, muzzle))
             {
-                counts[muzzle]++;
                 bool listed = false;
                 for (const auto& name : oldMagazines)
                 {
@@ -175,13 +202,19 @@ void Swap(EntityAI* ai, const WeaponType* from, const std::string& to, int fresh
         {
             ai->RemoveMagazines(name);
         }
-        ai->RemoveWeapon(from->GetName());
+        if (weapon != from)
+        {
+            ai->RemoveWeapon(from->GetName());
+        }
     }
     if (!weapon)
     {
         return;
     }
-    ai->AddWeapon(weapon->GetName());
+    if (weapon != from)
+    {
+        ai->AddWeapon(weapon->GetName());
+    }
     for (int m = 0; m < weapon->_muzzles.Size(); m++)
     {
         const MuzzleType* muzzle = weapon->_muzzles[m];
@@ -191,11 +224,10 @@ void Swap(EntityAI* ai, const WeaponType* from, const std::string& to, int fresh
         }
         const MagazineType* magazine = muzzle->_typicalMagazine ? muzzle->_typicalMagazine.GetRef()
                                                                  : muzzle->_magazines[0].GetRef();
-        const int kept = m < static_cast<int>(counts.size()) ? counts[m] : 0;
-        const int count = kept > 0 ? kept : fresh;
+        const int count = m < static_cast<int>(counts.size()) ? counts[m] : 0;
         for (int i = 0; i < count; i++)
         {
-            if (ai->AddMagazine(magazine->GetName()) < 0 && i < kept)
+            if (ai->AddMagazine(magazine->GetName()) < 0)
             {
                 ai->AddMagazine(magazine->GetName(), true);
             }
@@ -219,11 +251,11 @@ void Close(bool apply)
             for (int k = 0; k < KindCount; k++)
             {
                 const Slot& slot = entry.slots[k];
-                if (!slot.shown || slot.weapons[slot.choice] == slot.current)
+                if (!slot.shown || (slot.weapons[slot.choice] == slot.current && slot.counts == slot.currentCounts))
                 {
                     continue;
                 }
-                Swap(ai, WeaponIn(ai, Kinds[k].mask), slot.weapons[slot.choice], Kinds[k].magazines);
+                Swap(ai, WeaponIn(ai, Kinds[k].mask), slot.weapons[slot.choice], slot.counts);
                 changed = true;
                 LOG_INFO(AI, "Weapon select: {} ({}) {}: {}", entry.name, entry.kit, Kinds[k].title,
                          slot.labels[slot.choice]);
@@ -254,9 +286,11 @@ void Close(bool apply)
 }
 
 // Fills a slot from the pool `list` (may be null) and his weapon `own`.
-void FillSlot(Slot& slot, const ParamEntry* list, const WeaponType* own, bool optional)
+void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const WeaponType* own, bool optional)
 {
     slot.current = own ? (const char*)own->GetName() : "";
+    slot.currentCounts = CountsOf(ai, own);
+    slot.counts = slot.currentCounts;
     if (optional)
     {
         slot.weapons.push_back("");
@@ -337,7 +371,7 @@ void Begin(AIGroup* group)
             entry.kit = (const char*)kitName;
             for (int k = 0; k < KindCount; k++)
             {
-                FillSlot(entry.slots[k], pool->FindEntry(Kinds[k].pool), WeaponIn(person, Kinds[k].mask),
+                FillSlot(entry.slots[k], pool->FindEntry(Kinds[k].pool), person, WeaponIn(person, Kinds[k].mask),
                          Kinds[k].optional);
             }
             entries.push_back(std::move(entry));
@@ -374,6 +408,8 @@ struct Icon
     int width = 0, height = 0;
 };
 std::map<std::string, Icon> s_icons;
+TextureMaker s_makeTexture = nullptr;
+TextureFreer s_freeTexture = nullptr;
 int s_selected = 0; // the soldier whose loadout is shown
 
 bool FindIconFile(RStringB dir, void* context)
@@ -398,20 +434,10 @@ const Icon& IconOf(const std::string& weapon)
         ModSystem::EnumDirectories(FindIconFile, &io);
         const Poseidon::Image image =
             io.second.empty() ? Poseidon::Image() : Poseidon::Image::FromFile(io.second).ToRGBA();
-        if (image.valid())
+        if (image.valid() && s_makeTexture)
         {
-            GLuint texture = 0;
-            glGenTextures(1, &texture);
-            glBindTexture(GL_TEXTURE_2D, texture);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, image.width(), image.height(), 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                         image.data().data());
-            glBindTexture(GL_TEXTURE_2D, 0);
-            it->second = {texture, image.width(), image.height()};
+            it->second = {s_makeTexture(image.data().data(), image.width(), image.height()), image.width(),
+                          image.height()};
         }
     }
     return it->second;
@@ -421,10 +447,9 @@ void FreeIcons()
 {
     for (auto& [name, icon] : s_icons)
     {
-        if (icon.texture)
+        if (icon.texture && s_freeTexture)
         {
-            GLuint texture = icon.texture;
-            glDeleteTextures(1, &texture);
+            s_freeTexture(icon.texture);
         }
     }
     s_icons.clear();
@@ -470,6 +495,12 @@ bool Tile(const char* id, const std::string& weapon, const std::string& label, b
     return clicked;
 }
 } // namespace
+
+void SetTextureFunctions(TextureMaker make, TextureFreer free)
+{
+    s_makeTexture = make;
+    s_freeTexture = free;
+}
 
 void Draw()
 {
@@ -578,9 +609,13 @@ void Draw()
             {
                 ImGui::PushID(k * 100 + static_cast<int>(w));
                 if (Tile("tile", slot.weapons[w], slot.labels[w], static_cast<int>(w) == slot.choice,
-                         ImVec2(tileW, tileH)))
+                         ImVec2(tileW, tileH)) &&
+                    static_cast<int>(w) != slot.choice)
                 {
                     slot.choice = static_cast<int>(w);
+                    slot.counts = slot.weapons[w] == slot.current
+                                      ? slot.currentCounts
+                                      : DefaultCounts(slot.weapons[w], slot.counts, Kinds[k].magazines);
                 }
                 ImGui::PopID();
                 const float next = ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + tileW;
@@ -588,6 +623,42 @@ void Draw()
                 {
                     ImGui::SameLine();
                 }
+            }
+            // how many magazines (and grenade launcher rounds) he carries for it
+            const WeaponType* chosen =
+                slot.weapons[slot.choice].empty() ? nullptr : WeaponTypes.New(slot.weapons[slot.choice].c_str());
+            for (int m = 0; chosen && m < chosen->_muzzles.Size() && m < static_cast<int>(slot.counts.size()); m++)
+            {
+                const MuzzleType* muzzle = chosen->_muzzles[m];
+                if (!muzzle || muzzle->_magazines.Size() == 0)
+                {
+                    continue;
+                }
+                const MagazineType* magazine = muzzle->_typicalMagazine ? muzzle->_typicalMagazine.GetRef()
+                                                                         : muzzle->_magazines[0].GetRef();
+                const RStringB magazineName = magazine->_displayName;
+                std::string label = m == 0 ? std::string(Kinds[k].mask == MaskSlotSecondary ? "Rockets" : "Magazines")
+                                           : std::string((const char*)RStringB(muzzle->_displayName)) + " rounds";
+                if (magazineName.GetLength() > 0 && m == 0)
+                {
+                    label += std::string(" (") + (const char*)magazineName + ")";
+                }
+                ImGui::PushID(k * 1000 + 500 + m);
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(ImColor(Dim), "%s", label.c_str());
+                ImGui::SameLine(tileW * 1.5f);
+                if (ImGui::Button("-", ImVec2(32, 0)) && slot.counts[m] > 0)
+                {
+                    slot.counts[m]--;
+                }
+                ImGui::SameLine();
+                ImGui::Text("%2d", slot.counts[m]);
+                ImGui::SameLine();
+                if (ImGui::Button("+", ImVec2(32, 0)) && slot.counts[m] < MaxMagazines)
+                {
+                    slot.counts[m]++;
+                }
+                ImGui::PopID();
             }
         }
     }

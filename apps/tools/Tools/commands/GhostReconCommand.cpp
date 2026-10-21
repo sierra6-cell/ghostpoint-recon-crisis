@@ -2871,6 +2871,42 @@ const WeaponPool WeaponPools[] = {
 
 // Cold War Assault weapon classes the plans derive from, with their bases, as
 // the addon config has to redeclare them.
+// Magazines that fit the same weapons (one calibre, one magazine pattern): a
+// weapon takes any of its family's, its own first.
+const std::vector<std::vector<const char*>> MagazineFamilies = {
+    {"GR_M16", "GR_M4", "GR_SA80", "M16", "M4"}, // 5.56 mm STANAG
+    {"GR_AK74", "GR_AKS74U", "GR_RPK74", "AK74"}, // 5.45 mm
+    {"GR_AK47", "AK47"},                          // 7.62x39 mm
+    {"GR_M240", "GR_M240NV", "GR_MG3"},           // 7.62 mm NATO belts
+    {"GR_MP5", "GR_MP5SD"},                       // 9 mm
+    {"GR_M9", "GR_M9SD"},                         // 9 mm pistol
+};
+
+// The magazines[] body for a weapon whose own magazine is `own`.
+std::string MagazineList(const std::string& own)
+{
+    std::string list = "\"" + own + "\"";
+    for (const auto& family : MagazineFamilies)
+    {
+        if (std::find_if(family.begin(), family.end(), [&](const char* m) { return own == m; }) == family.end())
+        {
+            continue;
+        }
+        for (const char* m : family)
+        {
+            if (own != m)
+            {
+                list += std::string(",\"") + m + "\"";
+            }
+        }
+    }
+    if (own == "GR_M249") // the SAW takes rifle magazines too
+    {
+        list += ",\"GR_M16\",\"GR_M4\",\"GR_SA80\",\"M16\",\"M4\"";
+    }
+    return list;
+}
+
 const char* const WeaponBases[][2] = {
     {"Default", nullptr},
     {"MGun", "Default"},
@@ -4758,12 +4794,26 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         {
             cfg << "\t\tmagazines[]={\"" << plan.base << "\"};\n";
         }
+        // the rifles on stock magazines take their calibre's (the M4 CCO, and
+        // the grenade launcher combos' rifle muzzles)
+        if (std::string(plan.className) == "GR_M4CCO")
+        {
+            cfg << "\t\tmagazines[]={" << MagazineList("M4") << "};\n";
+        }
+        if (std::string(plan.base) == "M16GrenadeLauncher")
+        {
+            cfg << "\t\tclass M16Muzzle: M16\n\t\t{\n\t\t\tmagazines[]={" << MagazineList("M16") << "};\n\t\t};\n";
+        }
+        if (std::string(plan.base) == "AK74GrenadeLauncher")
+        {
+            cfg << "\t\tclass AK74Muzzle: AK74\n\t\t{\n\t\t\tmagazines[]={" << MagazineList("AK74") << "};\n\t\t};\n";
+        }
         if (plan.ownMagazine)
         {
             cfg << "\t\tscopeMagazine=2;\n"
                 << "\t\tdisplayNameMagazine=" << name << ";\n"
                 << "\t\tshortNameMagazine=" << name << ";\n"
-                << "\t\tmagazines[]={\"" << plan.className << "\"};\n";
+                << "\t\tmagazines[]={" << MagazineList(plan.className) << "};\n";
             std::string capacity = root.ChildText("MagazineCapacity");
             std::string velocity = root.ChildText("VelocityCoefficient0");
             if (pkm)

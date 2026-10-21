@@ -19,5 +19,10 @@ void Begin(AIGroup* group);
 bool IsOpen();
 // Draws the screen (ImGui, between NewFrame and Render) while it is open.
 void Draw();
+
+// Makes and frees the icons' textures (the game's renderer sets them: GL)
+using TextureMaker = unsigned int (*)(const unsigned char* rgba, int width, int height);
+using TextureFreer = void (*)(unsigned int texture);
+void SetTextureFunctions(TextureMaker make, TextureFreer free);
 } // namespace WeaponSelect
 } // namespace Poseidon
