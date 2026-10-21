@@ -1247,6 +1247,20 @@ void Update()
         {
             // the same key again goes back to the whole squad
             const Team selected = GOrderTeam == team ? TeamMain : team;
+            // As in Ghost Recon, selecting another fire team takes the player
+            // into its leader.
+            if (selected != TeamMain)
+            {
+                Person* player = GWorld->PlayerOn();
+                AIUnit* me = player ? player->Brain() : nullptr;
+                if (me && GetTeam(me->ID() - 1) != team)
+                {
+                    if (AIUnit* lead = TeamLeader(group, team))
+                    {
+                        SwitchPlayerTo(lead);
+                    }
+                }
+            }
             const int n = SelectOrderTeam(group, selected);
             if (selected == TeamMain)
             {
