@@ -555,7 +555,7 @@ bool OrderAll(AIGroup* group, Team team, const Orders& orders)
 
 namespace
 {
-constexpr float BoundLength = 40;   // metres per bound
+constexpr float BoundLength = 20;   // metres per bound
 constexpr float BoundSpacing = 8;   // each team keeps this far to its side of the line
 constexpr float BoundArrive = 10;   // a soldier this close to his bound point is there
 constexpr float BoundDone = 20;     // both teams this close to the destination: finished
@@ -691,6 +691,25 @@ void EndBound(AIGroup* group, const char* message)
     GBound.active = false;
 }
 
+// True when every soldier of `team` is back in the leader's subgroup (following
+// him in formation), or the team has nobody.
+bool TeamFollowsLeader(AIGroup* group, Team team)
+{
+    PackedBoolArray list = TeamList(group, team);
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (list.Get(i))
+        {
+            AIUnit* unit = group->UnitWithID(i + 1);
+            if (unit && unit->GetSubgroup() != group->MainSubgroup())
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
 // True when the moving team has reached its bound point (or stopped trying).
 bool BoundArrived(AIGroup* group)
 {
@@ -761,6 +780,22 @@ void UpdateBound(AIGroup* group)
     if (group != GBound.group)
     {
         GBound.active = false;
+        return;
+    }
+    // Ordered to move fast, the teams just go: no leapfrogging.
+    if (GOrders[TeamIndex(Alpha)].pace == Pace::Fast || GOrders[TeamIndex(Bravo)].pace == Pace::Fast)
+    {
+        const Vector3 to = GBound.destination;
+        EndBound(group, "Bounding: stopped, moving fast");
+        OrderAdvance(group, TeamMain, to);
+        Hint("Moving fast: advancing without bounding");
+        return;
+    }
+    // Ordered to follow (the command menu's formation orders put the soldiers
+    // back with the leader): the bound is over.
+    if (Glob.time - GBound.started > 2 && TeamFollowsLeader(group, Alpha) && TeamFollowsLeader(group, Bravo))
+    {
+        EndBound(group, "Bounding: stopped, following");
         return;
     }
     if (!BoundArrived(group))
@@ -1120,7 +1155,18 @@ bool OrderBound(AIGroup* group, Team first, Vector3Par destination)
     {
         return false;
     }
+    // a team ordered to move fast does not bound: it just advances
+    if (GOrders[TeamIndex(Alpha)].pace == Pace::Fast || GOrders[TeamIndex(Bravo)].pace == Pace::Fast)
+    {
+        CancelPlans(group, TeamMain);
+        return OrderAdvance(group, TeamMain, destination);
+    }
     CancelPlans(group, TeamMain);
+    // a team ordered to move fast does not bound: the squad just advances
+    if (GOrders[TeamIndex(Alpha)].pace == Pace::Fast || GOrders[TeamIndex(Bravo)].pace == Pace::Fast)
+    {
+        return OrderAdvance(group, TeamMain, destination);
+    }
     GBound = BoundState();
     GBound.active = true;
     GBound.group = group;
@@ -1240,8 +1286,15 @@ void Update()
         Person* player = GWorld->PlayerOn();
         float dist = player ? to.Distance(player->Position()) : 0;
         const Team first = GOrderTeam == Bravo ? Bravo : Alpha;
-        snprintf(text, sizeof(text), "Bounding (%.0f m): %s moving, %s covering", dist, TeamName(first),
-                 TeamName(OtherTeam(first)));
+        if (GOrders[TeamIndex(Alpha)].pace == Pace::Fast || GOrders[TeamIndex(Bravo)].pace == Pace::Fast)
+        {
+            snprintf(text, sizeof(text), "Moving fast: advancing (%.0f m) without bounding", dist);
+        }
+        else
+        {
+            snprintf(text, sizeof(text), "Bounding (%.0f m): %s moving, %s covering", dist, TeamName(first),
+                     TeamName(OtherTeam(first)));
+        }
         Hint(OrderBound(group, first, to) ? RString(text) : RString("Bounding needs soldiers in both teams"));
     }
     if (input.GetActionToDo(UATeamRules))
