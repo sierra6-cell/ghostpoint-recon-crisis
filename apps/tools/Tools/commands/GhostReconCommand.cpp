@@ -2729,6 +2729,60 @@ const GuerrillaSoldier GuerrillaSoldiers[] = {
      R"("AK47","AK47","AK47","AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","Flare","Flare")"},
 };
 
+// The weapon select screen at the start of a mission (the engine's
+// WeaponSelect): Ghost Recon's kit classes, each soldier class's kit class
+// (grKitClass), and the primary weapons each faction's kit class may carry
+// (CfgGRWeaponPools >> side >> kit class >> weapons[]).
+const char* KitClass(const std::string& soldierClass)
+{
+    auto ends = [&](const char* tail)
+    {
+        const size_t n = std::strlen(tail);
+        return soldierClass.size() >= n && soldierClass.compare(soldierClass.size() - n, n, tail) == 0;
+    };
+    for (const char* none : {"Crew", "Pilot", "General", "Angelina", "FakeE"})
+    {
+        if (soldierClass.find(none) != std::string::npos)
+        {
+            return nullptr;
+        }
+    }
+    if (soldierClass.find("Sniper") != std::string::npos)
+    {
+        return "Sniper";
+    }
+    if (ends("MG") || ends("Gunner"))
+    {
+        return "Support";
+    }
+    if (ends("LAW") || ends("AT") || ends("AA") || ends("Mortar") || ends("Miner") || ends("Demolitions"))
+    {
+        return "Specialist";
+    }
+    return "Rifleman";
+}
+
+struct WeaponPool
+{
+    const char* side;
+    const char* kitClass;
+    const char* weapons; // config array body
+};
+const WeaponPool WeaponPools[] = {
+    {"West", "Rifleman", R"("GR_M16","GR_M4","GR_M4CCO","GR_M16GL","GR_SA80","GR_MP5","GR_MP5SD")"},
+    {"West", "Support", R"("GR_M249","GR_MG3")"},
+    {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_MP5","GR_MP5SD")"},
+    {"West", "Sniper", R"("GR_M24","GR_M16","GR_M4CCO")"},
+    {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL")"},
+    {"East", "Support", R"("GR_RPK74")"},
+    {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47")"},
+    {"East", "Sniper", R"("GR_SVD","GR_AK74")"},
+    {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_M16")"},
+    {"Resistance", "Support", R"("GR_RPK74","GR_MG3")"},
+    {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74")"},
+    {"Resistance", "Sniper", R"("GR_SVD","GR_AK47")"},
+};
+
 // Cold War Assault weapon classes the plans derive from, with their bases, as
 // the addon config has to redeclare them.
 const char* const WeaponBases[][2] = {
@@ -5323,6 +5377,7 @@ void SetupMod(CLI::App& gr)
                             << "\t\tdisplayName=\"" << kit.displayName << "\";\n"
                             << "\t\tmodel=\"\\gr\\" << kit.model << "\";\n"
                             << "\t\tmoves=\"CfgMovesGRW\";\n"
+                            << "\t\tgrKitClass=\"" << KitClass(kit.className) << "\";\n"
                             << GRCameraOffset << USVoices << "\t\tweapons[]={\"" << kit.weapon << "\"";
                         if (kit.launcher)
                         {
@@ -5357,6 +5412,10 @@ void SetupMod(CLI::App& gr)
                     auto replace = [&stock](const EastSoldier& soldier, const char* voices, const char* moves)
                     {
                         stock << "\tclass " << soldier.className << ": " << soldier.base << "\n\t{\n";
+                        if (const char* kit = KitClass(soldier.className))
+                        {
+                            stock << "\t\tgrKitClass=\"" << kit << "\";\n";
+                        }
                         if (soldier.model)
                         {
                             stock << "\t\tmodel=\"\\gr\\" << soldier.model << "\";\n\t\tmoves=\"" << moves << "\";\n"
@@ -5431,6 +5490,10 @@ void SetupMod(CLI::App& gr)
                     for (const auto& guer : GuerrillaSoldiers)
                     {
                         stock << "\tclass " << guer.className << ": " << guer.base << "\n\t{\n";
+                        if (const char* kit = KitClass(guer.className))
+                        {
+                            stock << "\t\tgrKitClass=\"" << kit << "\";\n";
+                        }
                         if (guer.model)
                         {
                             stock << "\t\tmodel=\"\\gr\\" << guer.model << "\";\n\t\tmoves=\"CfgMovesGR\";\n"
@@ -5528,6 +5591,22 @@ void SetupMod(CLI::App& gr)
                     stock << "\tclass AT4: CarlGustav\n\t{\n\t\tthrustTime=1.5;\n\t\tthrust=300;\n\t\tmaxSpeed=200;\n"
                              "\t\tsideAirFriction=1;\n\t\tirLock=1;\n\t\tmanualControl=1;\n\t\tmaxControlRange=200;\n"
                              "\t\tmaneuvrability=1;\n\t};\n";
+                    stock << "};\n";
+                    // the weapon select screen's pools (see WeaponPools)
+                    stock << "class CfgGRWeaponPools\n{\n";
+                    for (const char* side : {"West", "East", "Resistance"})
+                    {
+                        stock << "\tclass " << side << "\n\t{\n";
+                        for (const auto& pool : WeaponPools)
+                        {
+                            if (std::string(pool.side) == side)
+                            {
+                                stock << "\t\tclass " << pool.kitClass << "\n\t\t{\n\t\t\tweapons[]={" << pool.weapons
+                                      << "};\n\t\t};\n";
+                            }
+                        }
+                        stock << "\t};\n";
+                    }
                     stock << "};\n";
                     const fs::path bin = mod / "bin";
                     fs::create_directories(bin);

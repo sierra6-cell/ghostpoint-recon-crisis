@@ -3,6 +3,7 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/UI/OptionsUI.hpp>
+#include <Poseidon/UI/WeaponSelect.hpp>
 #include <Random/randomGen.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
@@ -1220,6 +1221,7 @@ void Update()
         AssignFireTeams(group);
         GTeamsChecked = group;
         GOrderTeam = TeamMain;
+        WeaponSelect::Begin(group); // the start of a mission: pick the squad's weapons
     }
 
     auto& input = InputSubsystem::Instance();

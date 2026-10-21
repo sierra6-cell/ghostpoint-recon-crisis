@@ -136,6 +136,7 @@ using namespace Dev;
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
 
 #include <Poseidon/Core/resincl.hpp>
+#include <Poseidon/UI/WeaponSelect.hpp>
 
 namespace Poseidon
 {
@@ -211,6 +212,10 @@ bool World::IsSimulationEnabled() const
         if (!_enableSimulation)
         {
             return false;
+        }
+        if (WeaponSelect::IsOpen())
+        {
+            return false; // the squad is picking its weapons
         }
         if (!_simulationFocus)
         {
