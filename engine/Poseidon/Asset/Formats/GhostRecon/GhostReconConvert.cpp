@@ -1622,7 +1622,8 @@ void AddBox(LodBuilder& lod, const Vec3& lo, const Vec3& hi, const std::string& 
             mass->push_back(boxMass / 8);
         }
     }
-    static const int quads[6][4] = {{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}};
+    // Wound so the engine's planes face outward (the inside of every plane is the box).
+    static const int quads[6][4] = {{1, 3, 2, 0}, {6, 7, 5, 4}, {4, 5, 1, 0}, {3, 7, 6, 2}, {2, 6, 4, 0}, {5, 7, 3, 1}};
     for (const auto& q : quads)
     {
         lod.Face({c[q[0]], c[q[1]], c[q[2]], c[q[3]]}, {componentName});
