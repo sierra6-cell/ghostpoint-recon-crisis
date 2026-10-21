@@ -756,12 +756,14 @@ fs::path TextureOverride(const std::string& raw, const std::string& prefix)
 // One Ghost Recon texture (`src`, an RSB) as `dst` (PAA), exposed and
 // overridden as ConvertTextures does; `raw`: the name it is exposed and
 // overridden by (empty: its file name).
+// `image`: the picture instead of the file's (a stand-in for a missing
+// texture: not exposed, only overridden).
 void ConvertTextureFile(const fs::path& src, const fs::path& dst, const std::string& prefix, bool cutout,
-                        const std::string& category, std::string raw = "")
+                        const std::string& category, std::string raw = "", const GR::RsbImage* image = nullptr)
 {
     {
         const std::string name = src.filename().string();
-        auto rsb = GR::ReadRsb(ReadFile(src));
+        auto rsb = image ? *image : GR::ReadRsb(ReadFile(src));
         if (rsb.rgba.empty())
         {
             std::cerr << "  warning: " << name << " is block compressed, skipped" << std::endl;
@@ -779,7 +781,7 @@ void ConvertTextureFile(const fs::path& src, const fs::path& dst, const std::str
             static std::map<std::vector<uint8_t>, std::string> seen;
             raw = seen.try_emplace(rsb.rgba, Lower(src.parent_path().filename().string()) + "_" + raw).first->second;
         }
-        if (!GTextureFolder.empty() && !category.empty())
+        if (!GTextureFolder.empty() && !category.empty() && !image)
         {
             const std::string exposedPrefix = prefix == "it_" ? "it_" : "";
             const fs::path exposed = GTextureFolder / "default" / category / (exposedPrefix + raw + ".png");
@@ -835,8 +837,9 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
 {
     fs::path root = FindInstallRoot(source);
     fs::create_directories(folder);
-    for (const auto& t : model.textures)
+    for (size_t ti = 0; ti < model.textures.size(); ti++)
     {
+        const auto& t = model.textures[ti];
         fs::path dst = fs::path(folder) / (prefix + ShortStem(t.name) + ".paa");
         if (fs::exists(dst))
         {
@@ -846,6 +849,65 @@ void ConvertTextures(const GR::Model& model, const fs::path& source, const std::
         if (src.empty())
         {
             std::cerr << "  warning: texture " << t.name << " not found" << std::endl;
+            // A texture the game never shipped (Desert Siege's PKM): a plain
+            // gunmetal stand-in, and the model's UV layout exposed as
+            // <name>_uv.png to paint one on (picked up as <name>.png).
+            const std::string raw = Lower(fs::path(t.name).stem().string());
+            if (!GTextureFolder.empty() && !category.empty())
+            {
+                const int size = 1024;
+                std::vector<uint8_t> uv(size * size * 4, 0);
+                for (size_t p = 0; p < uv.size(); p += 4)
+                {
+                    uv[p] = uv[p + 1] = uv[p + 2] = 40;
+                    uv[p + 3] = 255;
+                }
+                auto plot = [&](float u, float v)
+                {
+                    const int x = static_cast<int>(u * size), y = static_cast<int>(v * size);
+                    if (x >= 0 && y >= 0 && x < size && y < size)
+                    {
+                        uint8_t* px = &uv[(static_cast<size_t>(y) * size + x) * 4];
+                        px[0] = px[1] = px[2] = 230;
+                    }
+                };
+                for (const auto& object : model.objects)
+                {
+                    for (const auto& mesh : object.meshes)
+                    {
+                        if (mesh.textureIndex != static_cast<int>(ti))
+                        {
+                            continue;
+                        }
+                        for (const auto& face : mesh.faces)
+                        {
+                            for (int c = 0; c < 3; c++)
+                            {
+                                const GR::Vec2 a = mesh.uvs[face.corner[c]], b = mesh.uvs[face.corner[(c + 1) % 3]];
+                                const int steps = 2 * size;
+                                for (int s = 0; s <= steps; s++)
+                                {
+                                    const float f = static_cast<float>(s) / steps;
+                                    plot(a.x + (b.x - a.x) * f, a.y + (b.y - a.y) * f);
+                                }
+                            }
+                        }
+                    }
+                }
+                const fs::path template_ = GTextureFolder / "default" / category / (raw + "_uv.png");
+                fs::create_directories(template_.parent_path());
+                Poseidon::Image::FromRGBA(size, size, uv).Save(template_.string());
+            }
+            GR::RsbImage standIn;
+            standIn.width = standIn.height = 8;
+            standIn.rgba.assign(8 * 8 * 4, 255);
+            for (size_t p = 0; p < standIn.rgba.size(); p += 4)
+            {
+                standIn.rgba[p] = 52;
+                standIn.rgba[p + 1] = 54;
+                standIn.rgba[p + 2] = 56;
+            }
+            ConvertTextureFile(fs::path(t.name), dst, prefix, cutout, category, raw, &standIn);
             continue;
         }
         ConvertTextureFile(src, dst, prefix, cutout, category);
@@ -2458,6 +2520,8 @@ const WeaponPlan WeaponPlans[] = {
     {"MG3.gun", "GR_MG3", "M60", "MG3", true, GR::SightKind::MG3},
     // Island Thunder's M240G (rear aperture leaf, blade front sight like the M60's)
     {"m240.gun", "GR_M240", "M60", "M240G", true, GR::SightKind::M60},
+    // the PKM (Desert Siege's model on the RPK-74's data: see BuildWeapons)
+    {"RPK74.GUN", "GR_PKM", "PK", "PKM", true, GR::SightKind::AK},
     {"m9.gun", "GR_M9", PistolBase, "M9", true, GR::SightKind::M9},
     {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, GR::SightKind::M9},
     {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, GR::SightKind::M1911},
@@ -2785,11 +2849,11 @@ const WeaponPool WeaponPools[] = {
     {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, GR_WEST_LAUNCHERS},
     {"West", "Sniper", R"("GR_M24","GR_M16","GR_M4CCO")", GR_WEST_PISTOLS, ""},
     {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL")", GR_EAST_PISTOLS, ""},
-    {"East", "Support", R"("GR_RPK74")", GR_EAST_PISTOLS, ""},
+    {"East", "Support", R"("GR_PKM","GR_RPK74")", GR_EAST_PISTOLS, ""},
     {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47")", GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     {"East", "Sniper", R"("GR_SVD","GR_AK74")", GR_EAST_PISTOLS, ""},
     {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_M16")", GR_RES_PISTOLS, ""},
-    {"Resistance", "Support", R"("GR_RPK74","GR_M240","GR_MG3")", GR_RES_PISTOLS, ""},
+    {"Resistance", "Support", R"("GR_PKM","GR_RPK74","GR_M240","GR_MG3")", GR_RES_PISTOLS, ""},
     {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74")", GR_RES_PISTOLS, GR_RES_LAUNCHERS},
     {"Resistance", "Sniper", R"("GR_SVD","GR_AK47")", GR_RES_PISTOLS, ""},
 };
@@ -4412,6 +4476,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         {
             modelName = "iw_rifle_m4_silenced.qob";
         }
+        // the PKM: Desert Siege has its model only; the RPK-74's data, a 100-round
+        // belt and the 7.62x54R's muzzle velocity
+        const bool pkm = std::string(plan.className) == "GR_PKM";
+        if (pkm)
+        {
+            modelName = "pkm.qob";
+        }
         fs::path qob = FindInInstall(grDir, "Model", modelName);
         if (qob.empty() || Ext(qob) != ".qob")
         {
@@ -4564,6 +4635,11 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
                 << "\t\tmagazines[]={\"" << plan.className << "\"};\n";
             std::string capacity = root.ChildText("MagazineCapacity");
             std::string velocity = root.ChildText("VelocityCoefficient0");
+            if (pkm)
+            {
+                capacity = "100";
+                velocity = "825";
+            }
             if (!capacity.empty())
             {
                 cfg << "\t\tcount=" << capacity << ";\n";
