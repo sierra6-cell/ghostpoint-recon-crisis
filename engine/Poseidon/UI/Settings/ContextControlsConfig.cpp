@@ -12,7 +12,7 @@ namespace Poseidon
 {
 namespace
 {
-constexpr int kContextControlsVersion = 3;
+constexpr int kContextControlsVersion = 4;
 constexpr int kGamepadButtonA = 0;
 constexpr int kGamepadButtonB = 1;
 constexpr int kGamepadButtonX = 2;
@@ -276,6 +276,25 @@ bool ContextControlsConfig::Load(const std::string& path)
                     scale = (float)(*scaleEntry)[i];
 
                 profile.Bind(static_cast<UserAction>(a), InputBinding(code, modifier, ActivationMode::OnHold, scale));
+            }
+        }
+        // Version 4: [ and ] switch soldier (SquadPrev / SquadNext); files saved
+        // before had them on the action menu, which took the key first.
+        if (version < 4)
+        {
+            const std::pair<UserAction, SDL_Scancode> moved[] = {{UAPrevAction, SDL_SCANCODE_LEFTBRACKET},
+                                                                 {UANextAction, SDL_SCANCODE_RIGHTBRACKET}};
+            for (const auto& [action, key] : moved)
+            {
+                std::vector<InputBinding> kept;
+                for (const InputBinding& b : profile.GetBindingEntries(action))
+                {
+                    if (b.code.raw != InputCode::Key(key).raw)
+                        kept.push_back(b);
+                }
+                profile.ClearBindings(action);
+                for (const InputBinding& b : kept)
+                    profile.Bind(action, b);
             }
         }
     }
