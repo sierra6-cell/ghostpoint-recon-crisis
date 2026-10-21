@@ -4577,6 +4577,46 @@ void WriteWeaponIcon(const GR::Model& model, const fs::path& file, int width = 3
     Poseidon::Image::FromRGBA(ow, oh, rgba).Save(file.string());
 }
 
+// The briefing's gear picture of a weapon (the config's picture): its icon
+// fitted into 128x64, as the stock pictures are.
+bool WriteGearPicture(const fs::path& icon, const fs::path& paa)
+{
+    const Poseidon::Image image = Poseidon::Image::FromFile(icon.string()).ToRGBA();
+    if (!image.valid())
+    {
+        return false;
+    }
+    const int w = 128, h = 64, margin = 4;
+    const float scale = std::min(float(w - 2 * margin) / image.width(), float(h - 2 * margin) / image.height());
+    const int sw = std::max(1, int(image.width() * scale)), sh = std::max(1, int(image.height() * scale));
+    const int x0 = (w - sw) / 2, y0 = (h - sh) / 2;
+    std::vector<uint8_t> rgba(size_t(w) * h * 4, 0);
+    const std::vector<uint8_t>& src = image.data();
+    for (int y = 0; y < sh; y++)
+    {
+        for (int x = 0; x < sw; x++)
+        {
+            // box filter over the source texels this pixel covers
+            const int ax = int(x / scale), bx = std::max(ax + 1, int((x + 1) / scale));
+            const int ay = int(y / scale), by = std::max(ay + 1, int((y + 1) / scale));
+            int sum = 0, n = 0;
+            for (int sy = ay; sy < by && sy < image.height(); sy++)
+            {
+                for (int sx = ax; sx < bx && sx < image.width(); sx++)
+                {
+                    sum += src[(size_t(sy) * image.width() + sx) * 4 + 3];
+                    n++;
+                }
+            }
+            uint8_t* p = &rgba[(size_t(y0 + y) * w + x0 + x) * 4];
+            p[0] = p[1] = p[2] = 255;
+            p[3] = uint8_t(n ? sum / n : 0);
+        }
+    }
+    return Poseidon::PAAEncoder::WritePAA(paa.string(), Poseidon::Image::FromRGBA(w, h, rgba),
+                                          Poseidon::PixelFormat::ARGB4444);
+}
+
 std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const std::vector<std::string>& gameConfig)
 {
     fs::create_directories(staging / "w");
@@ -4681,6 +4721,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
                 ? GR::WeaponLayout::Launcher
                 : GR::WeaponLayout::Rifle;
         std::string file = Lower(std::string(plan.className).substr(3));
+        // the briefing's gear picture, from the icon
+        const bool picture = !GIconFolder.empty() &&
+                             WriteGearPicture(GIconFolder / (std::string(plan.className) + ".png"),
+                                              staging / "w" / (file + "_pic.paa"));
         // see-through textures (a ghillie cover): their faces go after the solid ones
         for (const auto& image : LoadTextures(model, qob))
         {
@@ -4757,6 +4801,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
             << "\t\tscopeWeapon=2;\n"
             << "\t\tmodel=\"\\gr\\w\\" << file << "\";\n"
             << "\t\tdisplayName=" << name << ";\n";
+        if (picture)
+        {
+            cfg << "\t\tpicture=\"\\gr\\w\\" << file << "_pic.paa\";\n";
+        }
         if (plan.extra)
         {
             cfg << plan.extra;
