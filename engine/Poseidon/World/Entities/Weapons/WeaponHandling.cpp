@@ -28,6 +28,8 @@ constexpr float SettleRange = 0.01f;
 constexpr float MaxFollowStep = 1.0f / 60;
 // Braking authority over the acceleration (see StepFollow).
 constexpr float BrakeFactor = 3;
+// The least of its acceleration a gun has, on the aim (see accelRampDeg).
+constexpr float MinRampAccel = 0.25f;
 
 // Recoil left when a bipod rests on the ground or on cover.
 constexpr float BipodRecoil = 1.0f / 6;
@@ -42,13 +44,13 @@ constexpr float MachineGunGroupMoa = 5;
 // clang-format off
 constexpr Tuning BuiltIn = {
     {
-        //                   zone accel speed sway  jitter               rested winded  recoil s/k/p       bipod        spread group
-        /* Light         */ {0.0f, 0.0f, 0.0f, 0.7f,  0.0f,                0.0f, 2.4f, {1.0f, 0.9f, 0.8f}, BipodRecoil, 1.0f, 0.0f},
-        /* Rifle         */ {3.0f, 4.0f, 3.3f, 1.0f,  RestingJitterAmount, 1.0f, 4.0f, {1.0f, 0.8f, 0.6f}, BipodRecoil, 1.0f, 0.0f},
-        /* RifleAttached */ {5.0f, 2.5f, 2.8f, 1.2f,  RestingJitterAmount, 1.4f, 5.0f, {1.0f, 0.8f, 0.6f}, BipodRecoil, 1.0f, 0.0f},
-        /* LightLauncher */ {6.0f, 2.1f, 2.6f, 1.35f, RestingJitterAmount, 1.7f, 5.6f, {1.0f, 0.9f, 0.8f}, BipodRecoil, 1.0f, 0.0f},
-        /* MachineGun    */ {8.0f, 1.5f, 2.0f, 1.8f,  RestingJitterAmount, 2.6f, 7.5f, {1.0f, 0.8f, 0.6f}, BipodRecoil, 1.0f, MachineGunGroupMoa},
-        /* Launcher      */ {9.0f, 1.1f, 1.6f, 2.2f,  RestingJitterAmount, 3.2f, 9.0f, {1.0f, 0.9f, 0.8f}, BipodRecoil, 1.0f, 0.0f},
+        //                   zone accel speed sway  jitter               rested winded  recoil s/k/p       bipod        spread group ramp
+        /* Light         */ {0.0f, 0.0f, 0.0f, 0.7f,  0.0f,                0.0f, 2.4f, {1.0f, 0.9f, 0.8f}, BipodRecoil, 1.0f, 0.0f, 0.0f},
+        /* Rifle         */ {3.0f, 4.0f, 3.3f, 1.0f,  RestingJitterAmount, 1.0f, 4.0f, {1.0f, 0.8f, 0.6f}, BipodRecoil, 1.0f, 0.0f, 3.0f},
+        /* RifleAttached */ {5.0f, 2.5f, 2.8f, 1.2f,  RestingJitterAmount, 1.4f, 5.0f, {1.0f, 0.8f, 0.6f}, BipodRecoil, 1.0f, 0.0f, 3.5f},
+        /* LightLauncher */ {6.0f, 2.1f, 2.6f, 1.35f, RestingJitterAmount, 1.7f, 5.6f, {1.0f, 0.9f, 0.8f}, BipodRecoil, 1.0f, 0.0f, 4.0f},
+        /* MachineGun    */ {8.0f, 1.5f, 2.0f, 1.8f,  RestingJitterAmount, 2.6f, 7.5f, {1.0f, 0.8f, 0.6f}, BipodRecoil, 1.0f, MachineGunGroupMoa, 5.0f},
+        /* Launcher      */ {9.0f, 1.1f, 1.6f, 2.2f,  RestingJitterAmount, 3.2f, 9.0f, {1.0f, 0.9f, 0.8f}, BipodRecoil, 1.0f, 0.0f, 6.0f},
     },
     {1.0f, 0.7f, 0.45f}, // random sway by stance
     {1.0f, 0.55f, 0.3f}, // breathing sway by stance
@@ -60,6 +62,7 @@ constexpr Tuning BuiltIn = {
     0.25f,               // aim left higher after a shot, degrees per unit of recoil
     0.12f,               // and to one side, up to
     {0.0f, 0.0f, 0.0f},  // first-person camera adjustment
+    0.0f,                // stop on both axes when crossing either aim line
     {},
     0,
 };
@@ -121,6 +124,7 @@ const Field Fields[] = {
     {"recoilBipod", [](ClassTuning& t) -> float& { return t.bipodRecoil; }},
     {"spread", [](ClassTuning& t) -> float& { return t.spread; }},
     {"minGroupMoa", [](ClassTuning& t) -> float& { return t.minGroupMoa; }},
+    {"accelRamp", [](ClassTuning& t) -> float& { return t.accelRampDeg; }},
 };
 
 struct GlobalField
@@ -146,6 +150,7 @@ const GlobalField GlobalFields[] = {
     {"cameraRight", [](Tuning& t) -> float& { return t.cameraOffset[0]; }},
     {"cameraUp", [](Tuning& t) -> float& { return t.cameraOffset[1]; }},
     {"cameraForward", [](Tuning& t) -> float& { return t.cameraOffset[2]; }},
+    {"stopBothAxes", [](Tuning& t) -> float& { return t.stopBothAxes; }},
 };
 
 bool SetField(ClassTuning& row, const char* key, float value)
@@ -476,7 +481,7 @@ bool InstantFollow(HandlingClass handling)
 
 FollowLimits Follow(const ClassTuning& params)
 {
-    return {params.accel, params.maxSpeed};
+    return {params.accel, params.maxSpeed, params.accelRampDeg * DegToRad};
 }
 
 FollowLimits Follow(HandlingClass handling)
@@ -494,15 +499,22 @@ void StepFollow(float& pos, float& speed, float target, float targetSpeed, const
     }
     int steps = static_cast<int>(std::ceil(deltaT / MaxFollowStep));
     float dt = deltaT / steps;
-    float settle = std::sqrt(limits.accel / SettleRange);
     for (int i = 0; i < steps; i++)
     {
         // Where the aim will be at the end of this step.
         float aim = target - targetSpeed * dt * (steps - 1 - i);
         float error = aim - pos;
         float absError = std::fabs(error);
+        // Full acceleration far from the aim, less (down to MinRampAccel of it)
+        // as the gun closes in, so it eases onto the aim rather than arriving hard.
+        float accel = limits.accel;
+        if (limits.rampRange > 0)
+        {
+            accel *= std::clamp(absError / limits.rampRange, MinRampAccel, 1.0f);
+        }
+        float settle = std::sqrt(accel / SettleRange);
         // Fastest closing speed from which the gun can still brake to a stop on the aim.
-        float closing = std::min(std::sqrt(limits.accel * absError), settle * absError);
+        float closing = std::min(std::sqrt(accel * absError), settle * absError);
         // Matching the aim's speed only while still catching up: once the gun
         // is on the aim, a stale aim speed (the mouse just stopped) would carry
         // it past and make it wobble before settling.
@@ -512,7 +524,7 @@ void StepFollow(float& pos, float& speed, float target, float targetSpeed, const
         // times the acceleration.
         float change = wanted - speed;
         bool braking = change * speed < 0;
-        float maxChange = limits.accel * dt * (braking ? BrakeFactor : 1);
+        float maxChange = accel * dt * (braking ? BrakeFactor : 1);
         speed = std::clamp(speed + std::clamp(change, -maxChange, maxChange), -limits.maxSpeed, limits.maxSpeed);
         float next = pos + speed * dt;
         // Never past the aim: a gun that would cross it stops on it, keeping

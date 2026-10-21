@@ -2192,8 +2192,25 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
         else
         {
             // the gun speeds up towards the aim and brakes to settle on it
+            const float errorX = gunXRotWanted - gunXRot, errorY = gunYRotWanted - gunYRot;
             WeaponHandling::StepFollow(gunXRot, _gunXSpeed, gunXRotWanted, _gunXAimSpeed, limits, deltaT);
             WeaponHandling::StepFollow(gunYRot, _gunYSpeed, gunYRotWanted, _gunYAimSpeed, limits, deltaT);
+            // Optionally (the tuning panel), the barrel crossing the aim's vertical
+            // or horizontal line stops it on both axes: each axis already stops
+            // on its own line. (Only a real crossing, not the gun sitting on the aim.)
+            if (WeaponHandling::CurrentTuning().stopBothAxes != 0)
+            {
+                constexpr float MinCrossing = 0.002f; // rad
+                const bool crossedX =
+                    std::fabs(errorX) > MinCrossing && errorX * (gunXRotWanted - gunXRot) <= 0;
+                const bool crossedY =
+                    std::fabs(errorY) > MinCrossing && errorY * (gunYRotWanted - gunYRot) <= 0;
+                if (crossedX || crossedY)
+                {
+                    _gunXSpeed = 0;
+                    _gunYSpeed = 0;
+                }
+            }
         }
         float gunXRotChange = gunXRot - _gunXRot;
         float gunYRotChange = gunYRot - _gunYRot;

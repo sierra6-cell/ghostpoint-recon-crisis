@@ -1685,9 +1685,13 @@ void DrawWeaponRow(WH::ClassTuning& row, const WH::ClassTuning& defaults, const 
     {
         ImGui::SliderFloat("Floating zone", &row.floatZoneDeg, 0.0f, 20.0f, "%.1f deg");
         Tip("How far the gun moves left or right on its own before the body turns.");
-        ImGui::SliderFloat("Gun acceleration", &row.accel, 0.0f, 10.0f, "%.2f rad/s2");
-        Tip("Aiming inertia: how fast the gun speeds up towards the aim and brakes on it.\n"
+        ImGui::SliderFloat("Max gun acceleration", &row.accel, 0.0f, 10.0f, "%.2f rad/s2");
+        Tip("Aiming inertia: how fast the gun speeds up towards the aim and brakes on it, at most.\n"
             "Lower = heavier, laggier weapon. 0 = no inertia, follows the aim instantly.");
+        ImGui::SliderFloat("Acceleration ramp", &row.accelRampDeg, 0.0f, 15.0f, "%.1f deg");
+        Tip("Dynamic acceleration: the gun has its full acceleration this far or further from the aim,\n"
+            "and less closer in (a quarter of it on the aim), so it eases onto the aim instead of\n"
+            "overshooting. 0 = full acceleration everywhere.");
         ImGui::SliderFloat("Max turn speed", &row.maxSpeed, 0.1f, 8.0f, "%.2f rad/s");
         Tip("Aiming speed: the fastest the gun (and the body, past the floating zone) can swing.");
     }
@@ -1835,6 +1839,11 @@ void DrawWeaponsTab()
             "(per unit of recoil: stance, bipod and movement scale it).");
         ImGui::SliderFloat("Recoil shift sideways", &tuning.recoilShiftSide, 0.0f, 1.0f, "%.2f deg");
         Tip("Up to this much to the left or right after each shot.");
+        bool stopBoth = tuning.stopBothAxes != 0;
+        if (ImGui::Checkbox("Stop on both axes at the aim", &stopBoth))
+            tuning.stopBothAxes = stopBoth ? 1.0f : 0.0f;
+        Tip("When the barrel crosses the cursor's vertical or horizontal line, its movement on both\n"
+            "axes is cancelled (each axis always stops on its own line).");
         ImGui::PopItemWidth();
         if (ImGui::Button("Reset all weapons to built-in values"))
             tuning = builtIn;

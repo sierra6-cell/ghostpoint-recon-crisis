@@ -90,6 +90,8 @@ struct ClassTuning
     float bipodRecoil;  // recoil multiplier left on a resting bipod (prone or on cover)
     float spread;       // multiplier on the config's dispersion
     float minGroupMoa;  // tightest group the weapon shoots, MOA (0 = none)
+    float accelRampDeg; // how far from the aim the gun gets its full acceleration, degrees; closer in
+                        // it has less (down to a quarter on the aim), so it eases onto it (0 = always full)
 };
 
 struct WeaponTuning
@@ -114,6 +116,8 @@ struct Tuning
     float recoilShiftSide;    // and to one side, up to this many degrees
     float cameraOffset[3];    // first-person camera shift, metres: right, up, forward
                               // (added to the soldier type's cameraOffset[])
+    float stopBothAxes;       // 1: the gun crossing the aim's vertical or horizontal line stops it on
+                              // both (each axis always stops on its own line)
     WeaponTuning weapons[MaxWeaponOverrides];
     int weaponCount;
 };
@@ -163,6 +167,7 @@ struct FollowLimits
 {
     float accel;    // rad/s^2, both speeding up and braking
     float maxSpeed; // rad/s
+    float rampRange; // rad: the distance from the aim with full acceleration (0 = everywhere)
 };
 
 FollowLimits Follow(const ClassTuning& params);

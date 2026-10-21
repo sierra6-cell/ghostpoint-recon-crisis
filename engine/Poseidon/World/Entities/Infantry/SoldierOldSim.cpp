@@ -129,6 +129,15 @@ bool Man::SimulateAnimations(float& turn, float& moveX, float& moveZ, float delt
 
     saturate(turn, -turnSpeed * deltaT, +turnSpeed * deltaT);
 
+    if (_torsoRealign)
+    {
+        // The legs turning under the torso do not swing the gun: it stays where
+        // it points in the world (its angle to the body taken back by the turn),
+        // else the body's turn adds to the gun's own and it overshoots the aim.
+        _gunYRot -= turn;
+        _gunYAimLast -= turn;
+    }
+
     if (_torsoRealign && fabs(_turnToDo) < 1e-3f)
     {
         // the legs have stepped round under the torso (the aim, a world direction,
