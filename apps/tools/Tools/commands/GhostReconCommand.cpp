@@ -2495,6 +2495,10 @@ struct WeaponPlan
     const char* model = nullptr; // another model than the .gun file's (in Mods/*/Model)
     const char* strip = nullptr; // meshes textured with this (part of a name) taken off (a scope)
     const char* extra = nullptr; // more config lines
+    // for a model on another weapon's data: its own magazine size and muzzle
+    // velocity (0: the .gun file's)
+    int capacity = 0;
+    float velocity = 0;
 };
 
 // Base of the pistols (Cold War Assault has no hand gun), defined by the mod.
@@ -2530,14 +2534,59 @@ const WeaponPlan WeaponPlans[] = {
      "\t\thandling=\"machineGun\";\n"},
     {"m240.gun", "GR_M240NV", "M60", "M240G / AN/PVS-4", true, GR::SightKind::PVS4, nullptr, nullptr,
      "\t\thandling=\"machineGun\";\n\t\topticsNightVision=1;\n"},
-    // the PKM (Desert Siege's model, no texture, on the RPK-74's data: see BuildWeapons)
+    // the PKM: Desert Siege's model (which shipped without its texture: the
+    // stock PK's is projected onto it, ProjectTexture) on the RPK-74's data,
+    // with a 100-round belt and the 7.62x54R's muzzle velocity
     {"RPK74.GUN", "GR_PKM", "PK", "PKM", true, GR::SightKind::AK, "pkm.qob", nullptr,
-     "\t\thandling=\"machineGun\";\n"},
+     "\t\thandling=\"machineGun\";\n", 100, 825},
     {"m9.gun", "GR_M9", PistolBase, "M9", true, GR::SightKind::M9},
     {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, GR::SightKind::M9},
     {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, GR::SightKind::M1911},
     {"at4.gun", "GR_AT4", "AT4Launcher", "AT4", false, GR::SightKind::AT4},
     {"russianat4.gun", "GR_RPG29", "RPGLauncher", "RPG-29", false, GR::SightKind::PGO},
+
+    // Ghost Recon's OICW (the XM29's 5.56 mm half, its sight at 3x), also with
+    // its 20 mm launcher (on the M203's grenades)
+    {"oicw.GUN", "GR_OICW", "M16", "OICW", true, std::nullopt},
+    {"OICWGL.gun", "GR_OICWGL", "M16GrenadeLauncher", "OICW / 20 mm", false, std::nullopt},
+    // sniper rifles: the base game's M82A1 and L96A1, Island Thunder's SR-25s
+    {"m82barret.gun", "GR_M82", "M21", "M82A1", true, std::nullopt},
+    {"L96A1.GUN", "GR_L96", "M21", "L96A1", true, std::nullopt},
+    {"sr25.gun", "GR_SR25", "M21", "SR-25", true, std::nullopt},
+    {"sr25SD.gun", "GR_SR25SD", "M21", "SR-25 SD", true, std::nullopt},
+    // Island Thunder's Cuban arsenal
+    {"degtyarev.gun", "GR_DP", "PK", "DP-28", true, GR::SightKind::AK, nullptr, nullptr,
+     "\t\thandling=\"machineGun\";\n"},
+    {"rp46.gun", "GR_RP46", "PK", "RP-46", true, GR::SightKind::AK, nullptr, nullptr,
+     "\t\thandling=\"machineGun\";\n"},
+    {"vz58.gun", "GR_VZ58", "AK47", "vz. 58", true, GR::SightKind::AK},
+    {"sa25.gun", "GR_SA25", "HK", "Sa 25", true, GR::SightKind::AK},
+    {"z84.gun", "GR_Z84", "HK", "Z-84", true, GR::SightKind::M16},
+    {"hk4.gun", "GR_HK4", PistolBase, "HK4", true, GR::SightKind::M1911},
+    {"makarov.gun", "GR_Makarov", PistolBase, "Makarov PM", true, GR::SightKind::M1911},
+    // the MM-1, a 12-shot 40 mm revolver launcher, as a rifle of its own
+    {"mm1.gun", "GR_MM1", "GrenadeLauncher", "MM-1", true, std::nullopt, nullptr, nullptr,
+     "\t\tweaponType=1;\n\t\toptics=1;\n\t\topticsZoomMin=0.35;\n\t\topticsZoomMax=0.35;\n"
+     "\t\tmuzzlePos=\"usti hlavne\";\n\t\tmuzzleEnd=\"konec hlavne\";\n\t\tautoReload=1;\n"
+     "\t\tmagazineReloadTime=8;\n\t\taiRateOfFire=4;\n\t\taiRateOfFireDistance=200;\n",
+     0, 60},
+    // Desert Siege's models, which came without weapon data: each on the data
+    // of the Ghost Recon weapon nearest to it, with its own magazine and
+    // muzzle velocity
+    {"ak74.gun", "GR_AN94", "AK74", "AN-94", true, GR::SightKind::AK, "w_an94.qob"},
+    {"ak74gl.gun", "GR_AN94GL", "AK74GrenadeLauncher", "AN-94 / GP-25", false, std::nullopt, "w_an94_gp25.qob"},
+    {"AKS74U.GUN", "GR_9A91", "AK74SU", "9A-91", true, GR::SightKind::AK, "w_9a91.qob", nullptr, nullptr, 20, 270},
+    {"AKS74U.GUN", "GR_Groza", "AK74SU", "OTs-14 Groza", true, GR::SightKind::AK, "w_groza.qob", nullptr, nullptr,
+     20, 300},
+    {"mp5.GUN", "GR_Bizon", "HK", "PP-19 Bizon", true, GR::SightKind::AK, "w_bizon9mm.qob", nullptr, nullptr, 64,
+     330},
+    {"ak47.gun", "GR_FAL", "AK47", "FN FAL Para", true, GR::SightKind::MP5, "w_fn_fal_para.qob", nullptr, nullptr, 20,
+     810},
+    {"Dragunov.GUN", "GR_PSG1", "SVDDragunov", "PSG-1", true, std::nullopt, "w_psg1.qob", nullptr, nullptr, 20, 868},
+    {"m24.GUN", "GR_M98", "M21", "Barrett M98", true, std::nullopt, "w_barrettm98.qob", nullptr, nullptr, 10, 905},
+    {"m9.gun", "GR_M92FS", PistolBase, "Beretta 92FS", true, GR::SightKind::M9, "iw_pistol_barretta92fs.qob"},
+    {"m9SD.gun", "GR_M92FSSD", PistolBase, "Beretta 92FS SD", true, GR::SightKind::M9,
+     "iw_pistol_barretta92fs_sil.qob"},
 };
 
 // First-person camera shift for Ghost Recon soldiers (metres: right, up,
@@ -2848,25 +2897,35 @@ struct WeaponPool
     const char* launchers; // launchers (empty: none)
 };
 // sidearms and launchers by faction
-#define GR_WEST_PISTOLS R"("GR_M9","GR_M9SD","GR_M1911")"
-#define GR_EAST_PISTOLS R"("Tokarev","GR_M9")"
-#define GR_RES_PISTOLS R"("CZ75","Tokarev","GR_M1911")"
+#define GR_WEST_PISTOLS R"("GR_M9","GR_M9SD","GR_M1911","GR_M92FS","GR_M92FSSD")"
+#define GR_EAST_PISTOLS R"("Tokarev","GR_Makarov","GR_M9")"
+#define GR_RES_PISTOLS R"("CZ75","Tokarev","GR_Makarov","GR_HK4","GR_M1911","GR_M92FS")"
 #define GR_WEST_LAUNCHERS R"("GR_AT4","LAWLauncher","CarlGustavLauncher","AALauncher")"
 #define GR_EAST_LAUNCHERS R"("GR_RPG29","RPGLauncher","AT4Launcher","9K32Launcher")"
 #define GR_RES_LAUNCHERS R"("RPGLauncher","LAWLauncher","GR_RPG29")"
 const WeaponPool WeaponPools[] = {
-    {"West", "Rifleman", R"("GR_M16","GR_M4","GR_M4CCO","GR_M16GL","GR_SA80","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, ""},
-    {"West", "Support", R"("GR_M249","GR_M240","GR_M240NV","GR_MG3")", GR_WEST_PISTOLS, ""},
-    {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS, GR_WEST_LAUNCHERS},
-    {"West", "Sniper", R"("GR_M24","GR_M16","GR_M4CCO")", GR_WEST_PISTOLS, ""},
-    {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL")", GR_EAST_PISTOLS, ""},
-    {"East", "Support", R"("GR_PKM","GR_RPK74")", GR_EAST_PISTOLS, ""},
-    {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47")", GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
-    {"East", "Sniper", R"("GR_SVD","GR_AK74")", GR_EAST_PISTOLS, ""},
-    {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_M16")", GR_RES_PISTOLS, ""},
-    {"Resistance", "Support", R"("GR_PKM","GR_RPK74","GR_M240","GR_M240NV","GR_MG3")", GR_RES_PISTOLS, ""},
-    {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74")", GR_RES_PISTOLS, GR_RES_LAUNCHERS},
-    {"Resistance", "Sniper", R"("GR_SVD","GR_AK47")", GR_RES_PISTOLS, ""},
+    {"West", "Rifleman",
+     R"("GR_M16","GR_M4","GR_M4CCO","GR_M16GL","GR_SA80","GR_OICW","GR_OICWGL","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
+     ""},
+    {"West", "Support", R"("GR_M249","GR_M240","GR_M240NV","GR_M60","GR_MG3")", GR_WEST_PISTOLS, ""},
+    {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_OICW","GR_MP5","GR_MP5SD","GR_MM1")", GR_WEST_PISTOLS,
+     GR_WEST_LAUNCHERS},
+    {"West", "Sniper",
+     R"("GR_M24","GR_M21","GR_SR25","GR_SR25SD","GR_M82","GR_M98","GR_L96","GR_PSG1","GR_M16","GR_M4CCO")",
+     GR_WEST_PISTOLS, ""},
+    {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL","GR_AN94","GR_AN94GL","GR_9A91","GR_Groza")",
+     GR_EAST_PISTOLS, ""},
+    {"East", "Support", R"("GR_PKM","GR_RPK74","GR_DP","GR_RP46")", GR_EAST_PISTOLS, ""},
+    {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47","GR_AN94","GR_9A91","GR_Groza","GR_Bizon")",
+     GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
+    {"East", "Sniper", R"("GR_SVD","GR_SVDS","GR_AK74")", GR_EAST_PISTOLS, ""},
+    {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_VZ58","GR_FAL","GR_M16","GR_SA25","GR_Z84")",
+     GR_RES_PISTOLS, ""},
+    {"Resistance", "Support", R"("GR_PKM","GR_RPK74","GR_DP","GR_RP46","GR_M60","GR_M240","GR_M240NV","GR_MG3")",
+     GR_RES_PISTOLS, ""},
+    {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74","GR_VZ58","GR_SA25","GR_Z84","GR_Bizon","GR_MM1")",
+     GR_RES_PISTOLS, GR_RES_LAUNCHERS},
+    {"Resistance", "Sniper", R"("GR_SVD","GR_SVDS","GR_M21","GR_FAL","GR_AK47")", GR_RES_PISTOLS, ""},
 };
 
 // Cold War Assault weapon classes the plans derive from, with their bases, as
@@ -2874,12 +2933,16 @@ const WeaponPool WeaponPools[] = {
 // Magazines that fit the same weapons (one calibre, one magazine pattern): a
 // weapon takes any of its family's, its own first.
 const std::vector<std::vector<const char*>> MagazineFamilies = {
-    {"GR_M16", "GR_M4", "GR_SA80", "M16", "M4"}, // 5.56 mm STANAG
-    {"GR_AK74", "GR_AKS74U", "GR_RPK74", "AK74"}, // 5.45 mm
-    {"GR_AK47", "AK47"},                          // 7.62x39 mm
-    {"GR_M240", "GR_M240NV", "GR_MG3"},           // 7.62 mm NATO belts
-    {"GR_MP5", "GR_MP5SD"},                       // 9 mm
-    {"GR_M9", "GR_M9SD"},                         // 9 mm pistol
+    {"GR_M16", "GR_M4", "GR_SA80", "GR_OICW", "M16", "M4"}, // 5.56 mm STANAG
+    {"GR_AK74", "GR_AKS74U", "GR_RPK74", "GR_AN94", "AK74"}, // 5.45 mm
+    {"GR_AK47", "AK47"},                                     // 7.62x39 mm
+    {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60"},            // 7.62 mm NATO belts
+    {"GR_MP5", "GR_MP5SD"},                                  // 9 mm
+    {"GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD"},          // 9 mm pistol (Beretta 92 magazines)
+    {"GR_SR25", "GR_SR25SD"},                                // 7.62 mm NATO, 20-round box
+    {"GR_DP", "GR_RP46"},                                    // 7.62x54R pans
+    {"GR_9A91", "GR_Groza"},                                 // 9x39 mm
+    {"GR_SVD", "GR_SVDS", "SVDDragunov"},                    // 7.62x54R, SVD box
 };
 
 // The magazines[] body for a weapon whose own magazine is `own`.
@@ -2926,6 +2989,7 @@ const char* const WeaponBases[][2] = {
     {"PK", "MachineGun7_6Manual"},
     {"M16GrenadeLauncher", nullptr},
     {"AK74GrenadeLauncher", nullptr},
+    {"GrenadeLauncher", "Default"},
     {"LAWLauncher", "Default"},
     {"RPGLauncher", "LAWLauncher"},
     {"CarlGustavLauncher", "LAWLauncher"},
@@ -3032,6 +3096,16 @@ const ScopeSpec WeaponScopes[] = {
     {"GR_SVD", 4, nullptr, nullptr},  // PSO-1, 4x
     // SUSAT, 4x; no bipod and a plain rifle's handling despite the scope
     {"GR_SA80", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
+    // the OICW's day sight, 3x (the sniper sight's reticle), a rifle's handling
+    {"GR_OICW", 3, "optika_snpierw", "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
+    {"GR_M82", 10, nullptr, nullptr},   // Unertl / Leupold 10x
+    {"GR_L96", 6, nullptr, nullptr},    // Schmidt & Bender 6x42 (L13A1)
+    {"GR_SR25", 10, nullptr, nullptr},  // Leupold Mark 4 10x
+    {"GR_SR25SD", 10, nullptr, nullptr},
+    {"GR_PSG1", 6, nullptr, nullptr},   // Hensoldt 6x42
+    {"GR_M98", 10, nullptr, nullptr},
+    {"GR_M21", 9, nullptr, nullptr},    // ART II, 3-9x at 9x
+    {"GR_SVDS", 4, nullptr, nullptr},   // PSO-1, 4x
 };
 
 const ScopeSpec* WeaponScope(const std::string& className)
@@ -3072,6 +3146,33 @@ float WeaponGroupMoa(const std::string& className)
         {"GR_M9", 6.0f},     // M9 pistol
         {"GR_M9SD", 7.0f},   // M9 with suppressor
         {"GR_M1911", 7.0f},  // M1911A1
+        {"GR_OICW", 3.0f},   // XM29's 5.56 mm, M4-length barrel, steadier sight
+        {"GR_M82", 1.5f},    // M82A1 with M33 ball
+        {"GR_L96", 0.75f},   // L96A1, L42 match
+        {"GR_SR25", 1.0f},   // SR-25, M118 match
+        {"GR_SR25SD", 1.25f},
+        {"GR_PSG1", 1.0f},   // PSG-1
+        {"GR_M98", 0.75f},   // Barrett M98, .338 Lapua
+        {"GR_M21", 1.5f},    // M21 (M14 accurized)
+        {"GR_SVDS", 1.25f},  // SVD
+        {"GR_DP", 5.0f},     // DP-28 from the bipod
+        {"GR_RP46", 5.0f},   // RP-46 from the bipod
+        {"GR_M60", 5.0f},    // M60 from the bipod
+        {"GR_PKM", 4.5f},    // PKM from the bipod
+        {"GR_M240", 4.0f},   // M240 from the bipod
+        {"GR_M240NV", 4.0f},
+        {"GR_VZ58", 4.0f},   // vz. 58, 7.62x39
+        {"GR_FAL", 3.5f},    // FAL Para, 7.62 mm NATO, short barrel
+        {"GR_AN94", 2.5f},   // AN-94
+        {"GR_9A91", 5.0f},   // 9A-91, subsonic 9x39
+        {"GR_Groza", 5.0f},  // OTs-14, subsonic 9x39
+        {"GR_Bizon", 5.0f},  // PP-19 Bizon
+        {"GR_SA25", 5.0f},   // Sa 25
+        {"GR_Z84", 5.0f},    // Star Z-84
+        {"GR_HK4", 8.0f},    // HK4, short barrel
+        {"GR_Makarov", 7.0f}, // Makarov PM
+        {"GR_M92FS", 6.0f},  // Beretta 92FS
+        {"GR_M92FSSD", 7.0f},
     };
     auto it = moa.find(className);
     return it == moa.end() ? 0.0f : it->second;
@@ -4617,7 +4718,747 @@ bool WriteGearPicture(const fs::path& icon, const fs::path& paa)
                                           Poseidon::PixelFormat::ARGB4444);
 }
 
-std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const std::vector<std::string>& gameConfig)
+// --- Projected textures and stock weapons ---------------------------------
+//
+// Stock weapon textures are side views laid flat on the model; a texture can
+// be taken from one weapon to another of the same kind by looking at the
+// source from the side and from above (RenderView) and painting each texel of
+// the target's own texture with what those views show at the point of the
+// target the texel lies on (BakeFaces), the two models laid over each other
+// by length (Alignment).
+
+namespace MLODW = Poseidon::Asset::Formats::MLOD;
+
+struct Picture
+{
+    int width = 0, height = 0;
+    std::vector<uint8_t> rgba;
+    bool valid() const { return width > 0 && height > 0 && rgba.size() == size_t(width) * height * 4; }
+};
+
+// Bilinear colour at (u, v), the picture repeated (wrap) or its edge held.
+void SamplePicture(const Picture& p, float u, float v, bool wrap, float out[4])
+{
+    if (wrap)
+    {
+        u -= std::floor(u);
+        v -= std::floor(v);
+    }
+    const float x = u * p.width - 0.5f, y = v * p.height - 0.5f;
+    const int x0 = static_cast<int>(std::floor(x)), y0 = static_cast<int>(std::floor(y));
+    const float fx = x - x0, fy = y - y0;
+    auto at = [&](int xx, int yy)
+    {
+        if (wrap)
+        {
+            xx = ((xx % p.width) + p.width) % p.width;
+            yy = ((yy % p.height) + p.height) % p.height;
+        }
+        else
+        {
+            xx = std::clamp(xx, 0, p.width - 1);
+            yy = std::clamp(yy, 0, p.height - 1);
+        }
+        return &p.rgba[(size_t(yy) * p.width + xx) * 4];
+    };
+    const uint8_t *a = at(x0, y0), *b = at(x0 + 1, y0), *c = at(x0, y0 + 1), *d = at(x0 + 1, y0 + 1);
+    for (int k = 0; k < 4; k++)
+    {
+        out[k] = (a[k] * (1 - fx) + b[k] * fx) * (1 - fy) + (c[k] * (1 - fx) + d[k] * fx) * fy;
+    }
+}
+
+// Fills the empty (alpha 0) pixels with the colour of the nearest filled one
+// (flood outwards, up to `reach` pixels); whatever is still empty then takes
+// the mean colour. All opaque after.
+void FillEmpty(Picture& p, int reach)
+{
+    const int w = p.width, h = p.height;
+    std::vector<int> dist(size_t(w) * h, -1);
+    std::vector<size_t> queue;
+    double mean[3] = {0, 0, 0};
+    for (size_t i = 0; i < dist.size(); i++)
+    {
+        if (p.rgba[i * 4 + 3] > 0)
+        {
+            dist[i] = 0;
+            queue.push_back(i);
+            for (int k = 0; k < 3; k++)
+            {
+                mean[k] += p.rgba[i * 4 + k];
+            }
+        }
+    }
+    const size_t filled = queue.size();
+    for (size_t head = 0; head < queue.size(); head++)
+    {
+        const size_t i = queue[head];
+        if (dist[i] >= reach)
+        {
+            continue;
+        }
+        const int x = int(i % w), y = int(i / w);
+        const int nx[4] = {x - 1, x + 1, x, x}, ny[4] = {y, y, y - 1, y + 1};
+        for (int n = 0; n < 4; n++)
+        {
+            if (nx[n] < 0 || ny[n] < 0 || nx[n] >= w || ny[n] >= h)
+            {
+                continue;
+            }
+            const size_t j = size_t(ny[n]) * w + nx[n];
+            if (dist[j] >= 0)
+            {
+                continue;
+            }
+            dist[j] = dist[i] + 1;
+            std::copy_n(&p.rgba[i * 4], 3, &p.rgba[j * 4]);
+            queue.push_back(j);
+        }
+    }
+    for (size_t i = 0; i < dist.size(); i++)
+    {
+        uint8_t* q = &p.rgba[i * 4];
+        if (dist[i] < 0)
+        {
+            for (int k = 0; k < 3; k++)
+            {
+                q[k] = filled ? uint8_t(mean[k] / filled) : 64;
+            }
+        }
+        q[3] = 255;
+    }
+}
+
+bool IsTextured(const MLODW::WriterFace& face)
+{
+    return !face.texture.empty() && face.vertices.size() >= 3;
+}
+
+// Bounds (file frame) of the LOD's textured faces.
+void TexturedBounds(const MLODW::WriterLod& lod, float lo[3], float hi[3])
+{
+    for (int k = 0; k < 3; k++)
+    {
+        lo[k] = 1e9f, hi[k] = -1e9f;
+    }
+    for (const auto& face : lod.faces)
+    {
+        if (!IsTextured(face))
+        {
+            continue;
+        }
+        for (const auto& v : face.vertices)
+        {
+            const auto& p = lod.points[v.point];
+            const float c[3] = {p.x, p.y, p.z};
+            for (int k = 0; k < 3; k++)
+            {
+                lo[k] = std::min(lo[k], c[k]);
+                hi[k] = std::max(hi[k], c[k]);
+            }
+        }
+    }
+}
+
+// Area-weighted centre of the LOD's textured faces.
+void TexturedCentre(const MLODW::WriterLod& lod, float centre[3])
+{
+    double sum[3] = {0, 0, 0}, total = 0;
+    for (const auto& face : lod.faces)
+    {
+        if (!IsTextured(face))
+        {
+            continue;
+        }
+        for (size_t k = 1; k + 1 < face.vertices.size(); k++)
+        {
+            const auto& a = lod.points[face.vertices[0].point];
+            const auto& b = lod.points[face.vertices[k].point];
+            const auto& c = lod.points[face.vertices[k + 1].point];
+            const float e1[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, e2[3] = {c.x - a.x, c.y - a.y, c.z - a.z};
+            const float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2],
+                                e1[0] * e2[1] - e1[1] * e2[0]};
+            const double area = 0.5 * std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+            sum[0] += area * (a.x + b.x + c.x) / 3;
+            sum[1] += area * (a.y + b.y + c.y) / 3;
+            sum[2] += area * (a.z + b.z + c.z) / 3;
+            total += area;
+        }
+    }
+    for (int k = 0; k < 3; k++)
+    {
+        centre[k] = total > 0 ? float(sum[k] / total) : 0.0f;
+    }
+}
+
+// A view of a model straight from the side (seen from +Z, Y up the picture)
+// or from above (seen from +Y, Z up), file X across; empty background filled
+// from the edges of the model.
+struct OrthoView
+{
+    Picture picture;
+    std::vector<uint8_t> covered; // pixels the model covers
+    int axis = 1;                 // up the picture: 1 (Y, side view) or 2 (Z, top view)
+    float x0 = 0, x1 = 1, a0 = 0, a1 = 1;
+};
+
+using TextureLookup = std::function<const Picture*(const std::string&)>;
+
+OrthoView RenderView(const MLODW::WriterLod& lod, int axis, const TextureLookup& texture, int width)
+{
+    float lo[3], hi[3];
+    TexturedBounds(lod, lo, hi);
+    OrthoView view;
+    view.axis = axis;
+    view.x0 = lo[0], view.x1 = hi[0], view.a0 = lo[axis], view.a1 = hi[axis];
+    const int depthAxis = axis == 1 ? 2 : 1;
+    const int w = width;
+    const int h = std::max(8, static_cast<int>(width * (view.a1 - view.a0) / std::max(1e-3f, view.x1 - view.x0)));
+    view.picture.width = w, view.picture.height = h;
+    view.picture.rgba.assign(size_t(w) * h * 4, 0);
+    view.covered.assign(size_t(w) * h, 0);
+    std::vector<float> depth(size_t(w) * h, -1e9f);
+    for (const auto& face : lod.faces)
+    {
+        if (!IsTextured(face))
+        {
+            continue;
+        }
+        const Picture* tex = texture(face.texture);
+        for (size_t k = 1; k + 1 < face.vertices.size(); k++)
+        {
+            const MLODW::WriterVertex* corner[3] = {&face.vertices[0], &face.vertices[k], &face.vertices[k + 1]};
+            float px[3], py[3], pd[3], pu[3], pv[3];
+            for (int c = 0; c < 3; c++)
+            {
+                const auto& p = lod.points[corner[c]->point];
+                const float at[3] = {p.x, p.y, p.z};
+                px[c] = (at[0] - view.x0) / (view.x1 - view.x0) * w;
+                py[c] = (view.a1 - at[axis]) / (view.a1 - view.a0) * h;
+                pd[c] = at[depthAxis];
+                pu[c] = corner[c]->u, pv[c] = corner[c]->v;
+            }
+            const float area = (px[1] - px[0]) * (py[2] - py[0]) - (px[2] - px[0]) * (py[1] - py[0]);
+            if (std::fabs(area) < 1e-6f)
+            {
+                continue;
+            }
+            const int xa = std::max(0, static_cast<int>(std::floor(std::min({px[0], px[1], px[2]}))));
+            const int xb = std::min(w - 1, static_cast<int>(std::ceil(std::max({px[0], px[1], px[2]}))));
+            const int ya = std::max(0, static_cast<int>(std::floor(std::min({py[0], py[1], py[2]}))));
+            const int yb = std::min(h - 1, static_cast<int>(std::ceil(std::max({py[0], py[1], py[2]}))));
+            for (int y = ya; y <= yb; y++)
+            {
+                for (int x = xa; x <= xb; x++)
+                {
+                    const float sx = x + 0.5f, sy = y + 0.5f;
+                    float b[3];
+                    b[0] = ((px[1] - sx) * (py[2] - sy) - (px[2] - sx) * (py[1] - sy)) / area;
+                    b[1] = ((px[2] - sx) * (py[0] - sy) - (px[0] - sx) * (py[2] - sy)) / area;
+                    b[2] = 1 - b[0] - b[1];
+                    if (b[0] < -1e-4f || b[1] < -1e-4f || b[2] < -1e-4f)
+                    {
+                        continue;
+                    }
+                    const size_t i = size_t(y) * w + x;
+                    const float d = b[0] * pd[0] + b[1] * pd[1] + b[2] * pd[2];
+                    if (d <= depth[i])
+                    {
+                        continue;
+                    }
+                    float colour[4] = {90, 90, 90, 255};
+                    if (tex)
+                    {
+                        SamplePicture(*tex, b[0] * pu[0] + b[1] * pu[1] + b[2] * pu[2],
+                                      b[0] * pv[0] + b[1] * pv[1] + b[2] * pv[2], true, colour);
+                    }
+                    if (colour[3] < 128)
+                    {
+                        continue; // see-through texel
+                    }
+                    depth[i] = d;
+                    uint8_t* q = &view.picture.rgba[i * 4];
+                    q[0] = uint8_t(colour[0]), q[1] = uint8_t(colour[1]), q[2] = uint8_t(colour[2]), q[3] = 255;
+                    view.covered[i] = 1;
+                }
+            }
+        }
+    }
+    FillEmpty(view.picture, 4096); // the whole background, from the model's edges
+    return view;
+}
+
+// Target points to the source's frame: the two laid over each other, front
+// ends together and scaled to the same length, centred alike up and across.
+struct Alignment
+{
+    float k = 1;
+    float tx0 = 0, sx0 = 0;
+    float tc[3] = {0, 0, 0}, sc[3] = {0, 0, 0};
+
+    Alignment(const MLODW::WriterLod& target, const MLODW::WriterLod& source)
+    {
+        float tlo[3], thi[3], slo[3], shi[3];
+        TexturedBounds(target, tlo, thi);
+        TexturedBounds(source, slo, shi);
+        k = (shi[0] - slo[0]) / std::max(1e-3f, thi[0] - tlo[0]);
+        tx0 = tlo[0], sx0 = slo[0];
+        TexturedCentre(target, tc);
+        TexturedCentre(source, sc);
+    }
+    void Map(const float p[3], float out[3]) const
+    {
+        out[0] = sx0 + (p[0] - tx0) * k;
+        out[1] = sc[1] + (p[1] - tc[1]) * k;
+        out[2] = sc[2] + (p[2] - tc[2]) * k;
+    }
+};
+
+// A texture for the target's faces textured `name` (any LOD), `w` by `h`:
+// each texel the colour the source's views show where it lies on the target
+// (faces facing up or down from above, the rest from the side).
+Picture BakeFaces(const std::vector<MLODW::WriterLod>& lods, const std::string& name, int w, int h,
+                  const OrthoView& side, const OrthoView& top, const Alignment& align)
+{
+    Picture out;
+    out.width = w, out.height = h;
+    out.rgba.assign(size_t(w) * h * 4, 0);
+    const std::string wanted = Lower(name);
+    for (const auto& lod : lods)
+    {
+        if (lod.resolution >= 1e4f)
+        {
+            continue; // not a visual LOD
+        }
+        for (const auto& face : lod.faces)
+        {
+            if (!IsTextured(face) || Lower(face.texture) != wanted)
+            {
+                continue;
+            }
+            for (size_t k = 1; k + 1 < face.vertices.size(); k++)
+            {
+                const MLODW::WriterVertex* corner[3] = {&face.vertices[0], &face.vertices[k], &face.vertices[k + 1]};
+                float pu[3], pv[3], pos[3][3];
+                for (int c = 0; c < 3; c++)
+                {
+                    const auto& p = lod.points[corner[c]->point];
+                    pos[c][0] = p.x, pos[c][1] = p.y, pos[c][2] = p.z;
+                    pu[c] = corner[c]->u * w, pv[c] = corner[c]->v * h;
+                }
+                const float e1[3] = {pos[1][0] - pos[0][0], pos[1][1] - pos[0][1], pos[1][2] - pos[0][2]};
+                const float e2[3] = {pos[2][0] - pos[0][0], pos[2][1] - pos[0][1], pos[2][2] - pos[0][2]};
+                const float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2],
+                                    e1[0] * e2[1] - e1[1] * e2[0]};
+                const float len = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+                const OrthoView& view = len > 0 && std::fabs(n[1]) > 0.7f * len ? top : side;
+                const float area = (pu[1] - pu[0]) * (pv[2] - pv[0]) - (pu[2] - pu[0]) * (pv[1] - pv[0]);
+                if (std::fabs(area) < 1e-6f)
+                {
+                    continue;
+                }
+                const int xa = std::max(0, static_cast<int>(std::floor(std::min({pu[0], pu[1], pu[2]}))) - 1);
+                const int xb = std::min(w - 1, static_cast<int>(std::ceil(std::max({pu[0], pu[1], pu[2]}))) + 1);
+                const int ya = std::max(0, static_cast<int>(std::floor(std::min({pv[0], pv[1], pv[2]}))) - 1);
+                const int yb = std::min(h - 1, static_cast<int>(std::ceil(std::max({pv[0], pv[1], pv[2]}))) + 1);
+                for (int y = ya; y <= yb; y++)
+                {
+                    for (int x = xa; x <= xb; x++)
+                    {
+                        const float sx = x + 0.5f, sy = y + 0.5f;
+                        float b[3];
+                        b[0] = ((pu[1] - sx) * (pv[2] - sy) - (pu[2] - sx) * (pv[1] - sy)) / area;
+                        b[1] = ((pu[2] - sx) * (pv[0] - sy) - (pu[0] - sx) * (pv[2] - sy)) / area;
+                        b[2] = 1 - b[0] - b[1];
+                        if (b[0] < -0.02f || b[1] < -0.02f || b[2] < -0.02f)
+                        {
+                            continue; // (a texel's width outside: no seams)
+                        }
+                        float p[3], s[3];
+                        for (int c = 0; c < 3; c++)
+                        {
+                            p[c] = b[0] * pos[0][c] + b[1] * pos[1][c] + b[2] * pos[2][c];
+                        }
+                        align.Map(p, s);
+                        const float u = (s[0] - view.x0) / (view.x1 - view.x0);
+                        const float v = (view.a1 - s[view.axis]) / (view.a1 - view.a0);
+                        float colour[4];
+                        SamplePicture(view.picture, u, v, false, colour);
+                        uint8_t* q = &out.rgba[(size_t(y) * w + x) * 4];
+                        q[0] = uint8_t(colour[0]), q[1] = uint8_t(colour[1]), q[2] = uint8_t(colour[2]), q[3] = 255;
+                    }
+                }
+            }
+        }
+    }
+    FillEmpty(out, 16);
+    return out;
+}
+
+// The LOD without its muzzle flash (the "zasleh" selection's faces made
+// untextured): not part of the weapon's look or length.
+MLODW::WriterLod WithoutFlash(const MLODW::WriterLod& lod)
+{
+    MLODW::WriterLod out = lod;
+    for (const auto& sel : lod.selections)
+    {
+        if (Lower(sel.name) != "zasleh")
+        {
+            continue;
+        }
+        for (size_t f = 0; f < sel.faces.size() && f < out.faces.size(); f++)
+        {
+            if (sel.faces[f])
+            {
+                out.faces[f].texture.clear();
+            }
+        }
+    }
+    return out;
+}
+
+// The first visual LOD (the most detailed).
+const MLODW::WriterLod* FirstVisualLod(const std::vector<MLODW::WriterLod>& lods)
+{
+    for (const auto& lod : lods)
+    {
+        if (lod.resolution < 1e4f)
+        {
+            return &lod;
+        }
+    }
+    return nullptr;
+}
+
+// Textures of the stock models (Data.pbo), by their paths in the models.
+class StockTextures
+{
+  public:
+    StockTextures(const fs::path& cwaDir, const fs::path& dir) : _cwaDir(cwaDir), _dir(dir)
+    {
+        fs::create_directories(dir);
+    }
+    const Picture* Get(const std::string& path)
+    {
+        const std::string key = Lower(path);
+        auto it = _cache.find(key);
+        if (it == _cache.end())
+        {
+            std::string file = key;
+            std::replace(file.begin(), file.end(), '\\', '/');
+            file = fs::path(file).filename().string();
+            fs::path found = Find(file);
+            if (found.empty())
+            {
+                PboCommand::Extract((_cwaDir / "DTA" / "Data.pbo").string(), _dir.string(), file);
+                found = Find(file);
+            }
+            Picture picture;
+            if (!found.empty())
+            {
+                const Poseidon::DecodedImage image = Poseidon::DecodePAAFile(found.string());
+                if (image.valid())
+                {
+                    picture.width = image.width, picture.height = image.height, picture.rgba = image.rgba;
+                }
+            }
+            if (!picture.valid())
+            {
+                std::cerr << "  warning: stock texture " << path << " not found" << std::endl;
+            }
+            it = _cache.emplace(key, std::move(picture)).first;
+        }
+        return it->second.valid() ? &it->second : nullptr;
+    }
+
+  private:
+    fs::path Find(const std::string& file) const
+    {
+        for (auto e = fs::recursive_directory_iterator(_dir); e != fs::recursive_directory_iterator(); ++e)
+        {
+            if (e->is_regular_file() && Lower(e->path().filename().string()) == file)
+            {
+                return e->path();
+            }
+        }
+        return {};
+    }
+    fs::path _cwaDir, _dir;
+    std::map<std::string, Picture> _cache;
+};
+
+// A stock weapon model (Data3D.pbo, without ".p3d") as editable LODs.
+std::vector<MLODW::WriterLod> ReadStockModel(const fs::path& cwaDir, const fs::path& dir, const std::string& name)
+{
+    fs::create_directories(dir);
+    const fs::path file = dir / (name + ".p3d");
+    if (!fs::exists(file))
+    {
+        PboCommand::Extract((cwaDir / "DTA" / "Data3D.pbo").string(), dir.string(), name + ".p3d");
+    }
+    if (!fs::exists(file))
+    {
+        return {};
+    }
+    return MLODW::OdolToMlod(file.string());
+}
+
+// The weapon's side view as its icon (a white silhouette, as WriteWeaponIcon's).
+void WriteViewIcon(const OrthoView& view, const fs::path& file)
+{
+    const int w = view.picture.width / 2, h = view.picture.height / 2;
+    std::vector<uint8_t> rgba(size_t(w) * h * 4, 255);
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            int n = 0;
+            for (int dy = 0; dy < 2; dy++)
+            {
+                for (int dx = 0; dx < 2; dx++)
+                {
+                    n += view.covered[size_t(y * 2 + dy) * view.picture.width + x * 2 + dx];
+                }
+            }
+            rgba[(size_t(y) * w + x) * 4 + 3] = uint8_t(n * 255 / 4);
+        }
+    }
+    fs::create_directories(file.parent_path());
+    Poseidon::Image::FromRGBA(w, h, rgba).Save(file.string());
+}
+
+// A projected texture written as a weapon texture: exposed for editing as
+// <mod>\textures\default\weapons\<raw>.png, the user's picture of that name
+// used instead when there is one.
+void WriteBakedTexture(const Picture& baked, const fs::path& paa, const std::string& raw)
+{
+    Picture picture = baked;
+    if (!GTextureFolder.empty())
+    {
+        const fs::path exposed = GTextureFolder / "default" / "weapons" / (raw + ".png");
+        fs::create_directories(exposed.parent_path());
+        Poseidon::Image::FromRGBA(baked.width, baked.height, baked.rgba).Save(exposed.string());
+    }
+    if (const fs::path mine = TextureOverride(raw, ""); !mine.empty())
+    {
+        const Poseidon::Image img = Poseidon::Image::FromFile(mine.string()).ToRGBA();
+        if (img.valid())
+        {
+            picture.width = img.width(), picture.height = img.height(), picture.rgba = img.data();
+            std::cout << "  " << raw << ": using " << mine.filename().string() << std::endl;
+        }
+    }
+    if (!Poseidon::PAAEncoder::WritePAA(paa.string(), Poseidon::Image::FromRGBA(picture.width, picture.height,
+                                                                              picture.rgba),
+                                        Poseidon::PixelFormat::DXT1))
+    {
+        throw std::runtime_error("cannot write " + paa.string());
+    }
+    std::cout << "  projected texture -> " << paa.string() << std::endl;
+}
+
+// Paints the target LODs' faces textured `name` with the source model's look
+// (BakeFaces), at `w` by `h`.
+Picture ProjectTexture(const std::vector<MLODW::WriterLod>& target, const std::string& name, int w, int h,
+                       const std::vector<MLODW::WriterLod>& source, const TextureLookup& sourceTextures)
+{
+    const MLODW::WriterLod* tl = FirstVisualLod(target);
+    const MLODW::WriterLod* sl = FirstVisualLod(source);
+    if (!tl || !sl)
+    {
+        return {};
+    }
+    const MLODW::WriterLod t = WithoutFlash(*tl), s = WithoutFlash(*sl);
+    const OrthoView side = RenderView(s, 1, sourceTextures, 2048);
+    const OrthoView top = RenderView(s, 2, sourceTextures, 2048);
+    if (const char* debug = std::getenv("GR_PROJECT_DEBUG"))
+    {
+        std::string stem = Lower(name);
+        std::replace(stem.begin(), stem.end(), '\\', '_');
+        Poseidon::Image::FromRGBA(side.picture.width, side.picture.height, side.picture.rgba)
+            .Save((fs::path(debug) / (stem + "_side.png")).string());
+        Poseidon::Image::FromRGBA(top.picture.width, top.picture.height, top.picture.rgba)
+            .Save((fs::path(debug) / (stem + "_top.png")).string());
+    }
+    return BakeFaces(target, name, w, h, side, top, Alignment(t, s));
+}
+
+// Cold War Assault's own weapons, brought back at their real size: the stock
+// models are about half as big again as the weapons, which shows in Ghost
+// Recon's soldiers' hands; each is scaled about its grip (where the hand
+// holds it) to the real weapon's length.
+struct StockWeaponPlan
+{
+    const char* model; // in Data3D.pbo
+    const char* className;
+    const char* base;
+    const char* displayName;
+    float length; // real overall length, metres
+    int count;    // rounds per magazine
+    const char* extra = nullptr;
+    // a Ghost Recon weapon whose look is projected onto the stock model
+    // (its textures replaced), or null to keep the stock textures
+    const char* lookOf = nullptr;
+};
+
+const StockWeaponPlan StockWeaponPlans[] = {
+    {"m21_proxy", "GR_M21", "M21", "M21", 1.118f, 20},
+    {"m60_mg_proxy", "GR_M60", "M60", "M60", 1.105f, 100, "\t\thandling=\"machineGun\";\n"},
+    {"svd_dragunov_proxy", "GR_SVDS", "SVDDragunov", "SVD (classic)", 1.225f, 10, nullptr, "GR_SVD"},
+};
+
+// Looks of converted Ghost Recon weapons (their LODs and textures), for
+// StockWeaponPlan::lookOf.
+struct WeaponLook
+{
+    std::vector<MLODW::WriterLod> lods;
+    std::map<std::string, Picture> textures; // by engine path, lower case
+};
+std::map<std::string, WeaponLook> GWeaponLooks;
+
+std::string BuildStockWeapons(const fs::path& cwaDir, const fs::path& staging)
+{
+    std::ostringstream cfg;
+    const fs::path dir = staging.parent_path() / "stockweapons";
+    StockTextures stockTextures(cwaDir, dir / "tex");
+    for (const auto& plan : StockWeaponPlans)
+    {
+        std::vector<MLODW::WriterLod> lods = ReadStockModel(cwaDir, dir, plan.model);
+        const MLODW::WriterLod* visual = FirstVisualLod(lods);
+        if (!visual)
+        {
+            std::cerr << "  warning: stock model " << plan.model << " not found, skipped" << std::endl;
+            continue;
+        }
+        float lo[3], hi[3];
+        TexturedBounds(WithoutFlash(*visual), lo, hi);
+        const float k = plan.length / std::max(1e-3f, hi[0] - lo[0]);
+        for (auto& lod : lods)
+        {
+            for (auto& p : lod.points)
+            {
+                p.x = GR::StockRifleGrip[0] + (p.x - GR::StockRifleGrip[0]) * k;
+                p.y = GR::StockRifleGrip[1] + (p.y - GR::StockRifleGrip[1]) * k;
+                p.z = GR::StockRifleGrip[2] + (p.z - GR::StockRifleGrip[2]) * k;
+            }
+        }
+        const std::string file = Lower(std::string(plan.className).substr(3)) + "s";
+
+        // another weapon's look: each opaque stock texture of the model
+        // replaced by one projected from it
+        if (plan.lookOf)
+        {
+            auto look = GWeaponLooks.find(plan.lookOf);
+            if (look == GWeaponLooks.end())
+            {
+                std::cerr << "  warning: " << plan.lookOf << " not converted: " << plan.className
+                          << " keeps the stock textures" << std::endl;
+            }
+            else
+            {
+                const TextureLookup source = [&](const std::string& path) -> const Picture*
+                {
+                    auto it = look->second.textures.find(Lower(path));
+                    return it == look->second.textures.end() || !it->second.valid() ? nullptr : &it->second;
+                };
+                std::vector<std::string> names;
+                for (const auto& lod : lods)
+                {
+                    for (const auto& face : lod.faces)
+                    {
+                        if (lod.resolution < 1e4f && IsTextured(face) &&
+                            std::find(names.begin(), names.end(), Lower(face.texture)) == names.end())
+                        {
+                            names.push_back(Lower(face.texture));
+                        }
+                    }
+                }
+                int index = 0;
+                for (const std::string& name : names)
+                {
+                    const Picture* stock = stockTextures.Get(name);
+                    bool seeThrough = false;
+                    for (size_t i = 3; stock && i < stock->rgba.size() && !seeThrough; i += 4)
+                    {
+                        seeThrough = stock->rgba[i] < 250;
+                    }
+                    if (seeThrough)
+                    {
+                        continue; // glass, sights: kept
+                    }
+                    const int w = std::clamp(stock ? stock->width * 2 : 512, 256, 1024);
+                    const int h = std::clamp(stock ? stock->height * 2 : 512, 64, 1024);
+                    const Picture baked = ProjectTexture(lods, name, w, h, look->second.lods, source);
+                    if (!baked.valid())
+                    {
+                        continue;
+                    }
+                    const std::string raw = file + "_" + std::to_string(index++);
+                    WriteBakedTexture(baked, staging / "w" / (raw + ".paa"), raw);
+                    const std::string path = "gr\\w\\" + raw + ".paa";
+                    for (auto& lod : lods)
+                    {
+                        for (auto& face : lod.faces)
+                        {
+                            if (Lower(face.texture) == name)
+                            {
+                                face.texture = path;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        const auto data = MLODW::WriteMlod(lods);
+        std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)
+            .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+
+        // the icon and the briefing's picture, from the side
+        bool picture = false;
+        if (!GIconFolder.empty())
+        {
+            const TextureLookup none = [](const std::string&) -> const Picture* { return nullptr; };
+            const OrthoView side = RenderView(WithoutFlash(*FirstVisualLod(lods)), 1, none, 512);
+            const fs::path icon = GIconFolder / (std::string(plan.className) + ".png");
+            WriteViewIcon(side, icon);
+            picture = WriteGearPicture(icon, staging / "w" / (file + "_pic.paa"));
+        }
+
+        const std::string name = std::string("\"") + plan.displayName + "\"";
+        cfg << "\tclass " << plan.className << ": " << plan.base << "\n\t{\n"
+            << "\t\tscopeWeapon=2;\n\t\tscopeMagazine=2;\n"
+            << "\t\tmodel=\"\\gr\\w\\" << file << "\";\n"
+            << "\t\tdisplayName=" << name << ";\n"
+            << "\t\tdisplayNameMagazine=" << name << ";\n"
+            << "\t\tshortNameMagazine=" << name << ";\n"
+            << "\t\tmagazines[]={" << MagazineList(plan.className) << "};\n"
+            << "\t\tcount=" << plan.count << ";\n";
+        if (picture)
+        {
+            cfg << "\t\tpicture=\"\\gr\\w\\" << file << "_pic.paa\";\n";
+        }
+        if (float moa = WeaponGroupMoa(plan.className); moa > 0)
+        {
+            cfg << "\t\tdispersion=" << moa * DispersionPerMoa << ";\n";
+        }
+        if (const ScopeSpec* scope = WeaponScope(plan.className))
+        {
+            cfg << "\t\topticsZoomMin=" << UnmagnifiedZoom / scope->magnification << ";\n\t\topticsZoomMax="
+                << UnmagnifiedZoom / scope->magnification << ";\n";
+        }
+        if (plan.extra)
+        {
+            cfg << plan.extra;
+        }
+        cfg << "\t};\n";
+        std::cout << "  " << plan.model << " -> " << plan.className << " (scaled " << k << ")" << std::endl;
+    }
+    return cfg.str();
+}
+
+std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs::path& staging,
+                         const std::vector<std::string>& gameConfig)
 {
     fs::create_directories(staging / "w");
     fs::create_directories(staging / "s");
@@ -4665,9 +5506,6 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         {
             modelName = plan.model;
         }
-        // the PKM (Desert Siege has its model only): the RPK-74's data with a
-        // 100-round belt and the 7.62x54R's muzzle velocity
-        const bool pkm = std::string(plan.className) == "GR_PKM";
         fs::path qob = FindInInstall(grDir, "Model", modelName);
         if (qob.empty() || Ext(qob) != ".qob")
         {
@@ -4740,6 +5578,56 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)
             .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
         ConvertTextures(model, qob, staging.string(), texPrefix, true, "weapons");
+
+        // A texture the game never shipped (Desert Siege's PKM and others): the
+        // look of the stock weapon nearest to it projected onto the model's own
+        // UV layout (unless the user has painted one).
+        const std::vector<GR::RsbImage> images = LoadTextures(model, qob);
+        static const std::map<std::string, const char*> stockLooks = {
+            {"GR_PKM", "pk_mg_proxy"},
+            {"GR_AN94", "ak_74_proxy"},
+            {"GR_AN94GL", "ak_74_granatomet_proxy"},
+            {"GR_Groza", "ak_74_su_proxy"},
+            {"GR_Bizon", "ak_74_su_proxy"},
+            {"GR_FAL", "m16_proxy"},   // black furniture
+            {"GR_PSG1", "m16_proxy"},
+            {"GR_M98", "m16_proxy"},
+        };
+        const auto lookIt = stockLooks.find(plan.className);
+        const char* stockLook = lookIt == stockLooks.end() ? nullptr : lookIt->second;
+        for (size_t ti = 0; stockLook && ti < model.textures.size(); ti++)
+        {
+            const std::string raw = Lower(fs::path(model.textures[ti].name).stem().string());
+            if (!images[ti].rgba.empty() || !TextureOverride(raw, texPrefix).empty())
+            {
+                continue;
+            }
+            const fs::path dir = staging.parent_path() / "stockweapons";
+            const std::vector<MLODW::WriterLod> stock = ReadStockModel(cwaDir, dir, stockLook);
+            StockTextures bank(cwaDir, dir / "tex");
+            const TextureLookup lookup = [&](const std::string& path) { return bank.Get(path); };
+            const Picture baked =
+                ProjectTexture(lods, options.texturePath(model.textures[ti].name), 1024, 1024, stock, lookup);
+            if (baked.valid())
+            {
+                WriteBakedTexture(baked, staging / (texPrefix + ShortStem(model.textures[ti].name) + ".paa"),
+                                  texPrefix + raw);
+            }
+        }
+        // kept for stock models given this weapon's look (StockWeaponPlans)
+        for (const auto& stockPlan : StockWeaponPlans)
+        {
+            if (stockPlan.lookOf && std::string(stockPlan.lookOf) == plan.className)
+            {
+                WeaponLook& look = GWeaponLooks[plan.className];
+                look.lods = lods;
+                for (size_t ti = 0; ti < model.textures.size(); ti++)
+                {
+                    Picture& p = look.textures[Lower(options.texturePath(model.textures[ti].name))];
+                    p.width = images[ti].width, p.height = images[ti].height, p.rgba = images[ti].rgba;
+                }
+            }
+        }
 
         // Firing options: rate of fire, rounds per pull, full auto, sound.
         std::vector<FireOption> fire;
@@ -4864,10 +5752,15 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
                 << "\t\tmagazines[]={" << MagazineList(plan.className) << "};\n";
             std::string capacity = root.ChildText("MagazineCapacity");
             std::string velocity = root.ChildText("VelocityCoefficient0");
-            if (pkm)
+            if (plan.capacity > 0)
             {
-                capacity = "100";
-                velocity = "825";
+                capacity = std::to_string(plan.capacity);
+            }
+            if (plan.velocity > 0)
+            {
+                std::ostringstream v;
+                v << plan.velocity;
+                velocity = v.str();
             }
             if (!capacity.empty())
             {
@@ -4960,6 +5853,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& staging, const s
         std::cout << "  " << plan.gun << " -> " << plan.className << " (" << qob.filename().string() << ")"
                   << std::endl;
     }
+    cfg << BuildStockWeapons(cwaDir, staging);
     cfg << "};\n";
     std::cout << "Weapons: " << converted << std::endl;
     return cfg.str();
@@ -5659,7 +6553,7 @@ void SetupMod(CLI::App& gr)
                 }
 
                 // Weapons.
-                const std::string weapons = BuildWeapons(grDir, staging, lines);
+                const std::string weapons = BuildWeapons(grDir, cwaDir, staging, lines);
                 const std::string voices = BuildVoices(grDir, staging);
                 const std::string music = BuildMusic(grDir, staging);
                 BuildFoliage(grDir, cwaDir, stagingRoot, staging, mod);
@@ -5677,6 +6571,10 @@ void SetupMod(CLI::App& gr)
                     for (size_t i = 0; i < sizeof(WeaponPlans) / sizeof(WeaponPlans[0]); i++)
                     {
                         cfg << (i ? "," : "") << "\"" << WeaponPlans[i].className << "\"";
+                    }
+                    for (const auto& stockPlan : StockWeaponPlans)
+                    {
+                        cfg << ",\"" << stockPlan.className << "\"";
                     }
                     cfg << "};\n\t\trequiredVersion=1.0;\n\t};\n};\n";
                     cfg << weapons;
