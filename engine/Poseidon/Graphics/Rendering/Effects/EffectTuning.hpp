@@ -25,13 +25,13 @@ namespace Poseidon::EffectTuning
 // Vehicle dust (cars, motorcycles, tanks). Each cloudlet fades and grows over
 // its whole life: it is born at VehicleDustGrowFrom of its full size, reaches
 // the full size as it fades out, and is gone after about 31 s (stock 1.7 s).
-constexpr float VehicleDustSize = 4.0f;       // x stock full cloudlet size
-constexpr float VehicleDustGrowFrom = 0.15f;  // size at birth, as a share of the full size
+constexpr float VehicleDustSize = 5.0f;       // x stock full cloudlet size
+constexpr float VehicleDustGrowFrom = 0.3f;   // size at birth, as a share of the full size
 constexpr float VehicleDustGrowUp = 30.0f;    // seconds to grow to full size (stock 0.2)
 constexpr float VehicleDustDuration = 0.5f;   // seconds at full strength before fading (stock 0.5)
 constexpr float VehicleDustFadeOut = 30.0f;   // seconds to fade away (stock 1)
-constexpr float VehicleDustAlpha = 0.7f;      // x stock; far more cloudlets overlap now
-constexpr float VehicleDustInterval = 0.2f;   // seconds between cloudlets (stock 0.05); fewer, as each lasts far longer
+constexpr float VehicleDustAlpha = 1.2f;      // x stock
+constexpr float VehicleDustInterval = 0.12f;  // seconds between cloudlets (stock 0.05); fewer, as each lasts far longer
 // Hanging in the air: gravity, fastest fall and fastest rise (stock -2, -3, +3).
 constexpr float VehicleDustAccY = -0.05f;
 constexpr float VehicleDustMaxFall = 0.15f;
