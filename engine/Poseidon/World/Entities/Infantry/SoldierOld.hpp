@@ -752,6 +752,8 @@ class Man : public Person
     int GetProxyComplexity(int level, const FrameBase& pos, float dist2) const override;
     void DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, const Matrix4& invTransform, float dist2,
                      float z2, const LightList& lights) override;
+    void DrawAfterShape(int level, const Matrix4& transform, const Matrix4& invTransform, float z2,
+                        const LightList& lights) override;
     Object* GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform, Matrix4& invTransform,
                      const FrameBase& parentPos, int i) const override;
 

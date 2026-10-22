@@ -383,6 +383,14 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 		float dist2, float z2, const LightList &lights
 	);
 
+	// Drawn just after the object's own shape, while it is still animated (what
+	// lies on its surface, which must not hide the shape it lies on).
+	virtual void DrawAfterShape
+	(
+		int level, const Matrix4 &transform, const Matrix4 &invTransform,
+		float z2, const LightList &lights
+	) {}
+
 	// This is the main function used for object rendering.
 	virtual void Draw( int forceLOD, ClipFlags clipFlags, const FrameBase &pos );
 

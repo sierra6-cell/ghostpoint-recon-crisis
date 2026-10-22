@@ -5460,8 +5460,8 @@ std::string BuildStockWeapons(const fs::path& cwaDir, const fs::path& staging)
 // Bullet wounds (the engine's HitDecals): blood stains laid on a soldier where
 // bullets strike, as Ghost Recon has them. Each is a quad a metre across in its
 // XY plane (scaled down by the engine), seen from both sides, with a stain
-// painted here: a dark entry hole in a ragged patch of blood soaked into the
-// cloth, a few spatters round it. Exposed for editing as
+// painted here: a dark entry hole, wet blood round it, and an irregular patch
+// soaked into the cloth, thin and see-through at its edge. Exposed for editing as
 // <mod>\textures\default\fx\wound<N>.png.
 Picture PaintWound(uint32_t seed)
 {
@@ -5475,73 +5475,94 @@ Picture PaintWound(uint32_t seed)
         state = state * 1664525u + 1013904223u;
         return (state >> 8) / 16777216.0f;
     };
-    // the patch's ragged edge: a radius for each direction (a few waves)
-    float amp[6], phase[6];
-    for (int k = 0; k < 6; k++)
+    // smooth value noise over the picture (a few octaves): the weave the blood
+    // soaks along, breaking up its edge and its depth
+    auto makeGrid = [&](int n)
     {
-        amp[k] = (0.18f / (k + 1)) * (0.5f + random());
-        phase[k] = random() * 6.2832f;
-    }
-    // a run of blood one way (soaking along the cloth)
-    const float runAngle = random() * 6.2832f, runLength = 0.25f + 0.35f * random();
-    struct Spot
+        std::vector<float> g(size_t(n + 1) * (n + 1));
+        for (auto& v : g)
+        {
+            v = random();
+        }
+        return g;
+    };
+    const int octaves[3] = {5, 13, 31};
+    std::vector<float> grids[3] = {makeGrid(octaves[0]), makeGrid(octaves[1]), makeGrid(octaves[2])};
+    auto noise = [&](float u, float v)
+    {
+        float sum = 0, weight = 0, amp = 1;
+        for (int o = 0; o < 3; o++)
+        {
+            const int n = octaves[o];
+            const float x = u * n, y = v * n;
+            const int x0 = std::min(int(x), n - 1), y0 = std::min(int(y), n - 1);
+            float fx = x - x0, fy = y - y0;
+            fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
+            const std::vector<float>& g = grids[o];
+            auto at = [&](int i, int j) { return g[size_t(j) * (n + 1) + i]; };
+            const float a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * fx;
+            const float b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * fx;
+            sum += (a + (b - a) * fy) * amp;
+            weight += amp;
+            amp *= 0.5f;
+        }
+        return sum / weight; // 0..1
+    };
+    // the patch: a main blot and a few lobes round it where the blood ran
+    // further into the cloth
+    struct Blot
     {
         float x, y, r;
     };
-    std::vector<Spot> spots;
-    for (int k = 0; k < 9; k++)
+    std::vector<Blot> blots{{0, 0, 0.2f + 0.05f * random()}};
+    const int lobes = 2 + int(random() * 3);
+    for (int k = 0; k < lobes; k++)
     {
-        const float a = random() * 6.2832f, d = 0.6f + 0.25f * random();
-        spots.push_back({0.5f + std::cos(a) * d * 0.5f, 0.5f + std::sin(a) * d * 0.5f, 0.008f + 0.02f * random()});
-    }
-    // fine mottling of the soaked cloth
-    std::vector<float> grain(size_t(size) * size);
-    for (auto& g : grain)
-    {
-        g = random();
+        const float a = random() * 6.2832f, d = 0.12f + 0.12f * random();
+        blots.push_back({std::cos(a) * d, std::sin(a) * d, 0.06f + 0.07f * random()});
     }
     for (int y = 0; y < size; y++)
     {
         for (int x = 0; x < size; x++)
         {
-            const float u = (x + 0.5f) / size - 0.5f, v = (y + 0.5f) / size - 0.5f;
-            const float r = std::sqrt(u * u + v * v);
-            const float a = std::atan2(v, u);
-            float edge = 0.26f;
-            for (int k = 0; k < 6; k++)
+            const float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            const float cu = u - 0.5f, cv = v - 0.5f;
+            const float r = std::sqrt(cu * cu + cv * cv);
+            const float n = noise(u, v), fine = noise(v * 0.7f + 0.13f, u * 0.7f + 0.29f);
+            // how far inside the patch (positive inside), its edge broken by the weave
+            float inside = -1;
+            for (const Blot& b : blots)
             {
-                edge += 0.26f * amp[k] * std::sin((k + 2) * a + phase[k]);
+                const float d = std::sqrt((cu - b.x) * (cu - b.x) + (cv - b.y) * (cv - b.y));
+                inside = std::max(inside, b.r - d);
             }
-            // stretched along the run
-            float along = std::cos(a - runAngle);
-            if (along > 0)
-            {
-                edge += runLength * 0.26f * std::pow(along, 6.0f);
-            }
-            edge = std::min(edge, 0.47f);
-            float alpha = std::clamp((edge - r) / 0.025f, 0.0f, 1.0f);
-            for (const Spot& s : spots)
-            {
-                const float d = std::sqrt((u + 0.5f - s.x) * (u + 0.5f - s.x) + (v + 0.5f - s.y) * (v + 0.5f - s.y));
-                alpha = std::max(alpha, std::clamp((s.r - d) / 0.006f, 0.0f, 1.0f));
-            }
-            if (alpha <= 0)
+            inside += 0.17f * (n - 0.5f) + 0.07f * (fine - 0.5f);
+            // never past the quad's edge
+            inside = std::min(inside, 0.48f - r);
+            if (inside <= -0.015f)
             {
                 continue;
             }
-            // darker and wetter towards the hole, browner at the dried edge
-            const float wet = std::clamp(1 - r / std::max(0.05f, edge), 0.0f, 1.0f);
-            const float g = 0.85f + 0.3f * (grain[size_t(y) * size + x] - 0.5f);
-            float red = (72 - 36 * wet) * g, green = (9 - 6 * wet) * g, blue = (8 - 5 * wet) * g;
-            if (r < 0.05f) // the hole itself
-            {
-                red = 22, green = 6, blue = 6;
-            }
+            // soaked: thin and soft at the edge, heavier and darker inwards
+            const float soak = std::clamp(inside / 0.12f, 0.0f, 1.0f);
+            const float edge = std::clamp((inside + 0.015f) / 0.025f, 0.0f, 1.0f);
+            float alpha = edge * (0.45f + 0.35f * soak) * (0.75f + 0.5f * fine);
+            float red = 105 - 55 * soak, green = 14 - 9 * soak, blue = 12 - 8 * soak;
+            // the hole, and the wet blood right round it
+            const float hole = std::clamp((0.05f - r) / 0.015f, 0.0f, 1.0f);
+            const float wet = std::clamp((0.11f - r) / 0.06f, 0.0f, 1.0f);
+            alpha = std::max(alpha, 0.75f * wet);
+            red = red + (40 - red) * wet;
+            green = green + (4 - green) * wet;
+            blue = blue + (4 - blue) * wet;
+            alpha = std::max(alpha, 0.95f * hole);
+            red = red + (18 - red) * hole, green = green + (5 - green) * hole, blue = blue + (5 - blue) * hole;
+            const float shade = 0.85f + 0.3f * fine;
             uint8_t* q = &p.rgba[(size_t(y) * size + x) * 4];
-            q[0] = uint8_t(std::clamp(red, 0.0f, 255.0f));
-            q[1] = uint8_t(std::clamp(green, 0.0f, 255.0f));
-            q[2] = uint8_t(std::clamp(blue, 0.0f, 255.0f));
-            q[3] = uint8_t(alpha * (0.85f + 0.15f * wet) * 255);
+            q[0] = uint8_t(std::clamp(red * shade, 0.0f, 255.0f));
+            q[1] = uint8_t(std::clamp(green * shade, 0.0f, 255.0f));
+            q[2] = uint8_t(std::clamp(blue * shade, 0.0f, 255.0f));
+            q[3] = uint8_t(std::clamp(alpha, 0.0f, 1.0f) * 255);
         }
     }
     return p;
@@ -5610,7 +5631,7 @@ std::string BuildWounds(const fs::path& staging)
         models << (n ? "," : "") << "\"\\gr\\fx\\" << raw << "\"";
     }
     std::cout << "Wounds: " << variants << std::endl;
-    return "class CfgGRWounds\n{\n\tmodels[]={" + models.str() + "};\n\tsizeMin=0.12;\n\tsizeMax=0.18;\n};\n";
+    return "class CfgGRWounds\n{\n\tmodels[]={" + models.str() + "};\n\tsizeMin=0.16;\n\tsizeMax=0.24;\n};\n";
 }
 
 std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs::path& staging,

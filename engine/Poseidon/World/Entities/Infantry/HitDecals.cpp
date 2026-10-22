@@ -20,7 +20,7 @@ struct WoundModels
 {
     bool loaded = false;
     std::vector<Ref<LODShapeWithShadow>> shapes;
-    float sizeMin = 0.12f, sizeMax = 0.18f;
+    float sizeMin = 0.16f, sizeMax = 0.24f;
 };
 
 const WoundModels& Models()
@@ -141,7 +141,7 @@ bool IsVisualLevel(const LODShape* shape, int level, int insideView)
 
 namespace
 {
-constexpr size_t MaxTriangles = 96; // per stain and LOD
+constexpr size_t MaxTriangles = 160; // per stain and LOD
 
 // A point being clipped: where it is on its body triangle, and in the stain's
 // plane (s, t: across it, from its centre).
@@ -424,11 +424,29 @@ void HitDecals::Draw(Man& man, int level, const Matrix4& transform, const Matrix
             {
                 continue;
             }
-            // posed from the body as it is now
+            // posed from the body as it is now; lifted along the body's smooth
+            // normals, so the pieces cut from neighbouring triangles meet at
+            // their shared edges (each triangle's own normal would part them)
+            const bool smooth = body->NNorm() == body->NPos();
             for (int i = 0; i < shape->NPos(); i++)
             {
                 const Corner& c = levelMesh.corners[i];
-                const Vector3 n = TriangleNormal(body, c.vertex, c.flip);
+                const Vector3 flat = TriangleNormal(body, c.vertex, c.flip);
+                Vector3 n = flat;
+                if (smooth)
+                {
+                    n = body->Norm(c.vertex[0]) * c.bary[0] + body->Norm(c.vertex[1]) * c.bary[1] +
+                        body->Norm(c.vertex[2]) * c.bary[2];
+                    if (n.SquareSize() < 1e-12f)
+                    {
+                        n = flat;
+                    }
+                    n.Normalize();
+                    if (n * flat < 0)
+                    {
+                        n = -n;
+                    }
+                }
                 shape->SetPos(i) = CornerPos(body, c.vertex, c.bary) + n * Lift;
                 shape->SetNorm(i) = n;
             }

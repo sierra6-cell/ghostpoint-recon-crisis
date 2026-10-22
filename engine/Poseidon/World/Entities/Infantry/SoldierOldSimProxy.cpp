@@ -422,20 +422,27 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         GEngine->SetPassKindHint(savedHint);
     }
 
-    // wounds where bullets struck (the body is animated now)
-    if (!_hitDecals.Empty())
-    {
-        const bool cockpit = level == type->_insideView || GWorld->GetCameraType() == CamGunner;
-        const render::PassKindHint savedHint = GEngine->GetPassKindHint();
-        if (cockpit)
-        {
-            GEngine->SetPassKindHint(render::PassKindHint::Cockpit);
-        }
-        _hitDecals.Draw(*this, level, transform, invTransform, z2, lights, cockpit);
-        GEngine->SetPassKindHint(savedHint);
-    }
-
     _mGunFireFrames--;
+}
+
+// Wounds where bullets struck: after the body (drawn first, the stains' soft
+// edges would keep the body behind them out of the depth buffer and leave
+// holes), while it is still animated.
+void Man::DrawAfterShape(int level, const Matrix4& transform, const Matrix4& invTransform, float z2,
+                         const LightList& lights)
+{
+    if (_hitDecals.Empty())
+    {
+        return;
+    }
+    const bool cockpit = level == Type()->_insideView || GWorld->GetCameraType() == CamGunner;
+    const render::PassKindHint savedHint = GEngine->GetPassKindHint();
+    if (cockpit)
+    {
+        GEngine->SetPassKindHint(render::PassKindHint::Cockpit);
+    }
+    _hitDecals.Draw(*this, level, transform, invTransform, z2, lights, cockpit);
+    GEngine->SetPassKindHint(savedHint);
 }
 
 // Scope picture-in-picture: the scope's aperture, in fractions of the screen

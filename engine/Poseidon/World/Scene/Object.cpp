@@ -939,6 +939,7 @@ void Object::Draw(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
         {
             sShape->Draw(this, lights, clipFlags, special, pos.Transform(), invTransform);
         }
+        DrawAfterShape(forceLOD, pos.Transform(), invTransform, z2, lights);
 
         GScene->SetConstantFog(-1);
     }
