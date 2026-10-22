@@ -30,7 +30,7 @@ constexpr float VehicleDustGrowFrom = 0.4f;   // size at birth, as a share of th
 constexpr float VehicleDustGrowUp = 45.0f;    // seconds to grow to full size (stock 0.2)
 constexpr float VehicleDustDuration = 0.5f;   // seconds at full strength before fading (stock 0.5)
 constexpr float VehicleDustFadeOut = 45.0f;   // seconds to fade away (stock 1)
-constexpr float VehicleDustAlpha = 0.7f;      // x stock; many cloudlets overlap
+constexpr float VehicleDustAlpha = 0.35f;     // x stock; many cloudlets overlap
 constexpr float VehicleDustInterval = 0.06f;  // seconds between cloudlets per side (stock 0.05)
 // Hanging in the air: gravity, fastest fall and fastest rise (stock -2, -3, +3).
 constexpr float VehicleDustAccY = -0.02f;
@@ -39,7 +39,7 @@ constexpr float VehicleDustMaxRise = 0.15f;
 
 // Bullet impact dust: like the vehicle dust, but paler and fainter. Each puff
 // is born at ImpactDustGrowFrom of its size, grows and thins out for 30 s.
-constexpr float ImpactDustSize = 3.0f;        // x stock
+constexpr float ImpactDustSize = 15.0f;       // x stock
 constexpr float ImpactDustSourceSize = 1.5f;  // x stock
 constexpr float ImpactDustAlpha = 0.05f;      // absolute (the vehicle dust is about 0.17)
 inline const Color ImpactDustColor(0.62f, 0.58f, 0.48f); // vehicle dust is (0.51, 0.46, 0.33)
@@ -61,12 +61,12 @@ constexpr float BloodAlpha = 0.12f;           // absolute, per puff
 // Stock CraterBlood drops a puff every 0.005 s for 0.1 s: about 20 stacked
 // puffs, near-opaque whatever each one's alpha. This gives about 3.
 constexpr float BloodInterval = 0.035f;
-constexpr int BloodDropCount = 20;
-constexpr float BloodDropSize = 0.06f;       // metres
-constexpr float BloodDropMinSpeed = 1.5f;    // m/s
-constexpr float BloodDropMaxSpeed = 4.5f;
-constexpr float BloodDropForward = 0.6f;     // how much the spray follows the bullet; the rest is random
-constexpr float BloodDropTime = 0.35f;       // seconds at full strength
+constexpr int BloodDropCount = 8;
+constexpr float BloodDropSize = 0.03f;       // metres
+constexpr float BloodDropMinSpeed = 0.8f;    // m/s
+constexpr float BloodDropMaxSpeed = 2.0f;
+constexpr float BloodDropForward = 3.0f;     // how much the spray follows the bullet against a random unit spread (3: a cone of about 20 degrees)
+constexpr float BloodDropTime = 0.25f;       // seconds at full strength
 constexpr float BloodDropFadeOut = 0.15f;
 inline const Color BloodDropColor(0.3f, 0.0f, 0.0f);
 

@@ -1548,7 +1548,9 @@ bool ShotBullet::IsAnimatedShadow(int level) const
 
 void ShotBullet::Animate(int level)
 {
-    ObjectLine::SetPos(_shape, PositionWorldToModel(TracerTail()), PositionWorldToModel(_end));
+    // The bullet line's face runs from its second point to its first, so the
+    // tail (which DrawLine fades) is set as the second point.
+    ObjectLine::SetPos(_shape, PositionWorldToModel(_end), PositionWorldToModel(TracerTail()));
 }
 
 void ShotBullet::Deanimate(int level)
