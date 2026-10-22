@@ -1,6 +1,7 @@
 
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -780,7 +781,7 @@ void ApplyCloudletShapeSpecials(LODShapeWithShadow* shape)
 
 // basic element from which smoke trails are built
 Cloudlet::Cloudlet(LODShapeWithShadow* shape, float duration, float loopedDuration)
-    : Smoke(shape, SmokeType(), duration, loopedDuration), _size(1), _growSize(0), _growUpTime(0), _growUpInv(1),
+    : Smoke(shape, SmokeType(), duration, loopedDuration), _size(1), _growSize(0), _growUpTime(0), _growUpInv(1), _growFrom(0),
       _accY(-0.8), _minYSpeed(0), _maxYSpeed(5), _xSpeed0(0), _zSpeed0(0), _xFriction(0), _zFriction(0), _t(0), _dt(0),
       _cloudletColor(HWhite)
 {
@@ -806,7 +807,7 @@ void Cloudlet::Simulate(float deltaT, SimulationImportance prec)
 {
     if (_growUpTime > 0)
     {
-        _growSize = 1 - _growUpTime * _growUpInv;
+        _growSize = _growFrom + (1 - _growFrom) * (1 - _growUpTime * _growUpInv);
         _growUpTime -= deltaT;
     }
     else
@@ -854,11 +855,22 @@ CloudletSource::CloudletSource(LODShapeWithShadow* shape, float interval)
     _cloudletTTable->Set(0).color = HWhite;
 }
 
+void CloudletSource::ResetTemperatureTable()
+{
+    _cloudletTTable = new CloudletTTable();
+    _cloudletTTable->Resize(1);
+    _cloudletTTable->Set(0).maxT = 10000;
+    _cloudletTTable->Set(0).color = HWhite;
+    _cloudletInitT = 0;
+    _cloudletDeltaT = 0;
+}
+
 Cloudlet* CloudletSource::Drop(Vector3Par pos, Vector3Par speed)
 {
     Cloudlet* cloudlet = new Cloudlet(_cloudletShape, _cloudletAnimPeriod, _cloudletDuration);
     cloudlet->SetFades(_cloudletFadeIn, _cloudletFadeOut);
     cloudlet->SetGrowUp(_cloudletGrowUp, _cloudletSize * _generalize);
+    cloudlet->SetGrowFrom(_cloudletGrowFrom);
     cloudlet->SetAlpha(_cloudletAlpha);
     cloudlet->SetSpeed(_cloudletSpeed + speed);
     cloudlet->SetClimbRate(_cloudletAccY, _cloudletMinYSpeed, _cloudletMaxYSpeed);
@@ -1319,6 +1331,8 @@ void Crater::Init(float timeToLive, float size, bool smoke, bool blood, bool wat
         // blood
         _dustTimeToLive = 0.1;
         _dust.Load(Pars >> "CfgCloudlets" >> "CraterBlood");
+        EffectTuning::TuneBlood(_dust);
+        EffectTuning::SetupBloodDrops(_bloodDrops);
 
         float angle = 2.0 * H_PI * GRandGen.RandomValue();
         Vector3 dir(sin(angle), 0, cos(angle));
@@ -1371,6 +1385,7 @@ void Crater::Init(float timeToLive, float size, bool smoke, bool blood, bool wat
         _dust.SetSpeed(VUp * 2 * timeSize);
         _dust.SetClimbRate(-3.8, -20 * timeSize, 10 * timeSize);
         _dust.SetSize(20 * size, 2 * size);
+        EffectTuning::TuneImpactDust(_dust);
     }
 }
 
@@ -1381,6 +1396,22 @@ void Crater::Simulate(float deltaT, SimulationImportance prec)
     {
         _delete = true;
         return;
+    }
+    if (_isBlood && !_bloodSprayed)
+    {
+        // drops sprayed out of the wound, mostly onwards along the bullet's path
+        _bloodSprayed = true;
+        for (int i = 0; i < EffectTuning::BloodDropCount; i++)
+        {
+            Vector3 random(GRandGen.RandomValue() * 2 - 1, GRandGen.RandomValue() * 2 - 1,
+                           GRandGen.RandomValue() * 2 - 1);
+            Vector3 dir = Direction() * EffectTuning::BloodDropForward + random;
+            dir.Normalize();
+            float speed = EffectTuning::BloodDropMinSpeed +
+                          (EffectTuning::BloodDropMaxSpeed - EffectTuning::BloodDropMinSpeed) * GRandGen.RandomValue();
+            _bloodDrops.SetSize(EffectTuning::BloodDropSize * (0.6f + 0.8f * GRandGen.RandomValue()));
+            GLOB_WORLD->AddCloudlet(_bloodDrops.Drop(Position(), Speed() + dir * speed));
+        }
     }
     if (_isSmoke)
     {

@@ -33,7 +33,8 @@ Status: ✅ done · 🔨 in progress · ⬜ not started
 | ⬜ | AI reaction to suppression: pop smoke before fleeing or repositioning; skilled units first raise their rate of fire, then bound back under cover fire, then re-engage or flank the last known firing position | `AI/AISubgroupFSM.cpp`, `AI/VehicleAICombat.cpp`, `World/Detection/TargetFire.cpp`. |
 | ⬜ | Player suppression: supersonic snap sound per close pass, brief edge vignette, morale drop (more sway and breathing) | `Shots.cpp` (fly-by), audio via `Audio/`, post effect in `Graphics/`. |
 | ⬜ | Blood at the bullet's actual impact point instead of the general body area | Hit handling in `World/Entities/Infantry/Person.cpp`; blood effect is `CraterBlood` in `Graphics/Rendering/Effects/Smokes.cpp`. |
-| ⬜ | Thicker, more realistic tracers | `Shots.cpp` tracer drawing (around `_tracerColor`). |
+| 🔨 | Thicker, more realistic tracers | A 20 cm streak, 1.3% to 4.5% of the screen height wide, instead of a fixed 3-pixel line (`ShotBullet::DoDraw`, `Engine::SetLine3DWidth`). Tracer rounds: none from pistols, SMGs or sniper rifles, the last 5 of a rifle magazine, every 5th from machine guns (`EffectTuning::IsTracer`, set in `EntityAI::FireMGun`). Values in `Graphics/Rendering/Effects/EffectTuning.hpp`. |
+| 🔨 | Particle effects: vehicle dust that grows and thins over about 45 s; impact dust like it, paler and fainter; blood as a faint cloud with a spray of opaque drops; wide light-blue gun smoke; a small muzzle flash for weapons without one (the imported Ghost Recon guns) | All in `Graphics/Rendering/Effects/EffectTuning.hpp`. |
 
 ## Phase 2: Ghost Recon squad command
 

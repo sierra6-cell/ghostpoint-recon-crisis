@@ -1,0 +1,205 @@
+#pragma once
+
+#include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
+#include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
+
+// Ghostpoint particle and tracer tuning.
+//
+// The stock effects take most of their values from CfgCloudlets and the
+// vehicles' configs, so these work as multipliers on top of whatever the config
+// gives, applied once after the effect is loaded:
+// - dust behind vehicles starts small and keeps growing for 45 s,
+//   thinning out all the while, hanging in the air rather than falling;
+// - dust from bullet impacts behaves like the vehicle dust, paler and fainter;
+// - blood from bullet hits is a wide, faint cloud with a spray of small drops;
+// - infantry guns give off more smoke, like a vehicle's exhaust but a lighter
+//   blue and fainter;
+// - weapons without their own muzzle flash (the imported Ghost Recon guns) get a
+//   small, short flash drawn at the muzzle, smaller than the stock flashes;
+// - tracers are drawn as a streak of a set width in metres, at least a set
+//   share of the screen height wide, not a fixed three-pixel line.
+
+namespace Poseidon::EffectTuning
+{
+// Vehicle dust (cars, motorcycles, tanks). Each cloudlet fades and grows over
+// its whole life: it is born at VehicleDustGrowFrom of its full size, reaches
+// the full size as it fades out, and is gone after about 46 s (stock 1.7 s).
+constexpr float VehicleDustSize = 5.0f;       // x stock full cloudlet size
+constexpr float VehicleDustGrowFrom = 0.4f;   // size at birth, as a share of the full size
+constexpr float VehicleDustGrowUp = 45.0f;    // seconds to grow to full size (stock 0.2)
+constexpr float VehicleDustDuration = 0.5f;   // seconds at full strength before fading (stock 0.5)
+constexpr float VehicleDustFadeOut = 45.0f;   // seconds to fade away (stock 1)
+constexpr float VehicleDustAlpha = 0.35f;     // x stock; many cloudlets overlap
+constexpr float VehicleDustInterval = 0.06f;  // seconds between cloudlets per side (stock 0.05)
+// Hanging in the air: gravity, fastest fall and fastest rise (stock -2, -3, +3).
+constexpr float VehicleDustAccY = -0.02f;
+constexpr float VehicleDustMaxFall = 0.05f;
+constexpr float VehicleDustMaxRise = 0.15f;
+
+// Bullet impact dust: like the vehicle dust, but paler and fainter. Each puff
+// is born at ImpactDustGrowFrom of its size, grows and thins out for 30 s.
+constexpr float ImpactDustSize = 15.0f;       // x stock
+constexpr float ImpactDustSourceSize = 1.5f;  // x stock
+constexpr float ImpactDustAlpha = 0.05f;      // absolute (the vehicle dust is about 0.17)
+inline const Color ImpactDustColor(0.62f, 0.58f, 0.48f); // vehicle dust is (0.51, 0.46, 0.33)
+// Low and settling: initial lift (m/s), gravity, fastest fall and fastest rise.
+// The stock lift of 2 m/s with the vehicle dust's near-zero gravity built a column.
+constexpr float ImpactDustLift = 0.5f;
+constexpr float ImpactDustAccY = -0.3f;
+constexpr float ImpactDustMaxFall = 0.1f;
+constexpr float ImpactDustMaxRise = 0.1f;
+constexpr float ImpactDustGrowFrom = 0.3f;
+constexpr float ImpactDustGrowUp = 30.0f;
+constexpr float ImpactDustDuration = 0.5f;
+constexpr float ImpactDustFadeOut = 30.0f;
+
+// Blood from bullet hits: a wide, faint cloud (multipliers of CfgCloudlets
+// CraterBlood) and a spray of small opaque drops that fall under gravity.
+constexpr float BloodSize = 4.0f;            // x stock
+constexpr float BloodAlpha = 0.12f;           // absolute, per puff
+// Stock CraterBlood drops a puff every 0.005 s for 0.1 s: about 20 stacked
+// puffs, near-opaque whatever each one's alpha. This gives about 3.
+constexpr float BloodInterval = 0.035f;
+constexpr int BloodDropCount = 8;
+constexpr float BloodDropSize = 0.03f;       // metres
+constexpr float BloodDropMinSpeed = 0.8f;    // m/s
+constexpr float BloodDropMaxSpeed = 2.0f;
+constexpr float BloodDropForward = 3.0f;     // how much the spray follows the bullet against a random unit spread (3: a cone of about 20 degrees)
+constexpr float BloodDropTime = 0.25f;       // seconds at full strength
+constexpr float BloodDropFadeOut = 0.15f;
+inline const Color BloodDropColor(0.3f, 0.0f, 0.0f);
+
+// Infantry gun smoke (CfgVehicles Man MGunClouds), absolute values. Each shot
+// gives a few puffs that start at a third of their size and keep growing for
+// two seconds, gone after about 5.5 s.
+constexpr float GunSmokeSize = 0.7f;
+constexpr float GunSmokeSourceSize = 0.1f;
+constexpr float GunSmokeAlpha = 0.12f;       // vehicle exhaust runs 0.03-0.3
+constexpr float GunSmokeGrowFrom = 0.3f;
+constexpr float GunSmokeGrowUp = 2.0f;
+constexpr float GunSmokeDuration = 1.5f;
+constexpr float GunSmokeFadeIn = 0.05f;
+constexpr float GunSmokeFadeOut = 4.0f;
+constexpr float GunSmokeInterval = 0.04f;
+constexpr float GunSmokeTime = 0.12f;       // seconds of smoke per shot (stock 0.1)
+inline const Color GunSmokeColor(0.32f, 0.45f, 0.68f); // exhaust is (0.1, 0.2, 0.35)
+
+// Muzzle flash for weapons whose model has no "zasleh" flash of its own.
+constexpr float MuzzleFlashSize = 0.22f;    // metres; the stock rifle flashes are about 0.4-0.5
+constexpr float MuzzleFlashOffset = 0.08f;  // metres ahead of the muzzle
+constexpr float MuzzleFlashTime = 0.04f;
+constexpr float MuzzleFlashFadeOut = 0.04f;
+constexpr float MuzzleFlashAlpha = 0.9f;
+// Ammunition seen less than this from afar (CfgAmmo visibleFire) is suppressed: no flash.
+constexpr float MuzzleFlashMinVisibleFire = 1.0f;
+
+// Tracers: streak width in metres, held between these shares of the screen
+// height (stock: a fixed 3 pixels, 0.0028 of a 1080-line screen).
+constexpr float TracerWidth = 0.2f;
+constexpr float TracerMinScreen = 0.013f; // about 14 pixels at 1080 lines
+constexpr float TracerMaxScreen = 0.045f; // about 49 pixels at 1080 lines
+// Streak length: TracerLength metres at TracerLengthSpeed m/s, in proportion to
+// the bullet's speed (stock: the distance flown in one frame).
+constexpr float TracerLength = 10.0f;
+constexpr float TracerLengthSpeed = 900.0f;
+constexpr float TracerTailAlpha = 0.0f;
+// Tracer rounds are at least this opaque at the head (stock bullet ammo has
+// about 0.04: the faint line every round drew in cadet mode).
+constexpr float TracerMinAlpha = 0.85f;     // share of the head's alpha left at the tail
+constexpr float TracerRicochetCos = 0.97f;  // a turn sharper than this (about 14 degrees) in one step is a ricochet
+
+// Which rounds are tracers: none from pistols, SMGs and sniper rifles; the last
+// RifleTracerLast rounds of a rifle magazine; every MachineGunTracerEvery-th
+// round of a machine gun's belt, hand-held or on a vehicle.
+constexpr int RifleTracerLast = 5;
+constexpr int MachineGunTracerEvery = 5;
+
+// roundsLeft counts the round being fired; magazineSize is a full magazine.
+inline bool IsTracer(bool handheld, WeaponHandling::HandlingClass handling, bool bipod, int roundsLeft,
+                     int magazineSize)
+{
+    using WeaponHandling::HandlingClass;
+    const int roundIndex = magazineSize - roundsLeft + 1; // 1 for the first round
+    if (!handheld || handling == HandlingClass::MachineGun)
+    {
+        return roundIndex % MachineGunTracerEvery == 0;
+    }
+    switch (handling)
+    {
+        case HandlingClass::Light:
+            return false;
+        case HandlingClass::Rifle:
+        case HandlingClass::RifleAttached:
+            return !bipod && roundsLeft <= RifleTracerLast; // a rifle with a bipod is a sniper rifle
+        default:
+            return true;
+    }
+}
+
+inline void TuneVehicleDust(DustSource& dust)
+{
+    dust.SetSize(dust.GetSize() * VehicleDustSize, dust.GetSourceSize() * VehicleDustSize);
+    dust.SetAlpha(dust.GetAlpha() * VehicleDustAlpha);
+    dust.SetGrowFrom(VehicleDustGrowFrom);
+    dust.SetTimes(VehicleDustDuration, 1.0f);
+    dust.SetFades(VehicleDustGrowUp, 0.2f, VehicleDustFadeOut);
+    dust.SetClimbRate(VehicleDustAccY, -VehicleDustMaxFall, VehicleDustMaxRise);
+    dust.SetInterval(VehicleDustInterval);
+}
+
+// Call after the stock small-explosion setup in Crater::Init.
+inline void TuneImpactDust(DustSource& dust)
+{
+    dust.SetSize(dust.GetSize() * ImpactDustSize, dust.GetSourceSize() * ImpactDustSourceSize);
+    dust.ResetTemperatureTable();
+    dust.SetColor(ImpactDustColor);
+    dust.SetAlpha(ImpactDustAlpha);
+    dust.SetGrowFrom(ImpactDustGrowFrom);
+    dust.SetFades(ImpactDustGrowUp, dust.GetFadeIn(), ImpactDustFadeOut);
+    dust.SetTimes(ImpactDustDuration, dust.GetAnimPeriod());
+    dust.SetClimbRate(ImpactDustAccY, -ImpactDustMaxFall, ImpactDustMaxRise);
+    dust.SetSpeed(VUp * ImpactDustLift);
+}
+
+inline void TuneBlood(DustSource& dust)
+{
+    dust.SetSize(dust.GetSize() * BloodSize, dust.GetSourceSize() * BloodSize);
+    dust.SetAlpha(BloodAlpha);
+    dust.SetInterval(BloodInterval);
+}
+
+inline void SetupBloodDrops(CloudletSource& drops)
+{
+    drops.SetShape(GLOB_SCENE->Preloaded(CloudletBasic));
+    drops.SetColor(BloodDropColor);
+    drops.SetAlpha(1.0f);
+    drops.SetSize(BloodDropSize);
+    drops.SetTimes(BloodDropTime, 1.0f);
+    drops.SetFades(0.0f, 0.0f, BloodDropFadeOut);
+    drops.SetClimbRate(-9.8f, -20.0f, 20.0f);
+}
+
+inline void TuneGunSmoke(WeaponCloudsSource& smoke)
+{
+    smoke.SetShape(GLOB_SCENE->Preloaded(CloudletBasic));
+    smoke.ResetTemperatureTable();
+    smoke.SetColor(GunSmokeColor);
+    smoke.SetAlpha(GunSmokeAlpha);
+    smoke.SetSize(GunSmokeSize, GunSmokeSourceSize);
+    smoke.SetGrowFrom(GunSmokeGrowFrom);
+    smoke.SetTimes(GunSmokeDuration, 1.0f);
+    smoke.SetFades(GunSmokeGrowUp, GunSmokeFadeIn, GunSmokeFadeOut);
+    smoke.SetInterval(GunSmokeInterval);
+}
+
+inline void SetupMuzzleFlash(CloudletSource& flash)
+{
+    flash.SetShape(GLOB_SCENE->Preloaded(CloudletFire));
+    flash.SetAlpha(MuzzleFlashAlpha);
+    flash.SetSize(MuzzleFlashSize);
+    flash.SetTimes(MuzzleFlashTime, 0.1f);
+    flash.SetFades(0.0f, 0.0f, MuzzleFlashFadeOut);
+    flash.SetClimbRate(0, 0, 0);
+}
+} // namespace Poseidon::EffectTuning

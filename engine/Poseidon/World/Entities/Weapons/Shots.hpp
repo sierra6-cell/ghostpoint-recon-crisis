@@ -145,9 +145,29 @@ class ShotBullet: public ShotShell
 	typedef ShotShell base;
 
 	Vector3 _beg,_end; // world space line
+	bool _tracer = true; // drawn as a tracer streak
+	// where the streak may reach back to: the muzzle, or the last ricochet
+	Vector3 _pathStart = VZero;
+	bool _pathStartValid = false;
+
+	// The streak's tail: a set length behind the bullet, scaled by its speed,
+	// never reaching back past the muzzle or the last ricochet.
+	Vector3 TracerTail() const;
 
 	public:
 	ShotBullet( EntityAI *parent, const AmmoType *type );
+
+	// A round that is not a tracer flies unseen.
+	void SetTracer( bool tracer )
+	{
+		_tracer = tracer;
+		if (!tracer)
+		{
+			PackedColor color = GetConstantColor();
+			color.SetA8(0);
+			SetConstantColor(color);
+		}
+	}
 
 	float GetMass() const override {return 0.05;}
 	float GetInvMass() const override {return 1.0/0.05;}
@@ -157,7 +177,7 @@ class ShotBullet: public ShotShell
 	void UnloadSound() override{}
 
 	void StartFrame() override;
-	bool Invisible() const override {return false;}
+	bool Invisible() const override {return !_tracer;}
 
 	int PassNum( int lod ) override;
 

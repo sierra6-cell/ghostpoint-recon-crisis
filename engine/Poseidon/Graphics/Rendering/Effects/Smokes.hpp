@@ -89,6 +89,7 @@ class Cloudlet: public Smoke
 	float _size; // size of cloudlet
 	float _growSize; // current size (0..1)
 	float _growUp,_growUpTime,_growUpInv;
+	float _growFrom; // size at birth, as a fraction of the full size
 
 	float _accY; // gravity acceleration
 	float _minYSpeed,_maxYSpeed; // max. descent rate
@@ -103,6 +104,7 @@ class Cloudlet: public Smoke
 	public:
 	Cloudlet( LODShapeWithShadow *shape, float duration, float loopedDuration=0 );
 
+	void SetGrowFrom( float fraction ) {_growFrom=fraction;}
 	void SetGrowUp( float growUp, float size )
 	{
 		_size=size;
@@ -160,6 +162,7 @@ class CloudletSource: public SerializeClass
 	float _cloudletSize;
 	float _cloudletAlpha;
 	float _cloudletGrowUp;
+	float _cloudletGrowFrom = 0;
 	float _cloudletFadeIn;
 	float _cloudletFadeOut;
 	float _cloudletAccY;
@@ -183,6 +186,8 @@ class CloudletSource: public SerializeClass
 	void SetShape( LODShapeWithShadow *shape ){_cloudletShape=shape;}
 	void SetAlpha( float alpha ) {_cloudletAlpha=alpha;}
 	void SetSize( float size ) {_cloudletSize=size;}
+	// cloudlets are born at this fraction of their full size and grow from it
+	void SetGrowFrom( float fraction ) {_cloudletGrowFrom=fraction;}
 	void SetTimes( float duration, float animPeriod )
 	{
 		_cloudletDuration=duration;
@@ -203,6 +208,16 @@ class CloudletSource: public SerializeClass
 	}
 	Color GetColor() const {return _cloudletColor;}
 	void SetColor(ColorVal color) {_cloudletColor = color;}
+
+	float GetAlpha() const {return _cloudletAlpha;}
+	float GetDuration() const {return _cloudletDuration;}
+	float GetAnimPeriod() const {return _cloudletAnimPeriod;}
+	float GetGrowUp() const {return _cloudletGrowUp;}
+	float GetFadeIn() const {return _cloudletFadeIn;}
+	float GetFadeOut() const {return _cloudletFadeOut;}
+	float GetMaxYSpeed() const {return _cloudletMaxYSpeed;}
+	// cloudlets keep the colour set by SetColor all their life
+	void ResetTemperatureTable();
 
 	Cloudlet *Drop( Vector3Par pos, Vector3Par speed );
 	void Simulate
@@ -454,11 +469,13 @@ class Crater: public Smoke
 	SmokeSource _smoke2;
 	SmokeSource _smoke3;
 	DustSource _dust;
+	CloudletSource _bloodDrops; // drops sprayed from a wound
 	float _dustTimeToLive;
 	float _size;
 	bool _isSmoke;
 	bool _isBlood;
 	bool _isWater;
+	bool _bloodSprayed = false;
 
 public:
 	Crater

@@ -6,6 +6,7 @@
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Audio/Core/WaveLifecycle.hpp>
 #include <float.h>
@@ -2030,6 +2031,15 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     }
 
     Entity* shell = NewShot(this, type, nullptr);
+    if (ShotBullet* bullet = dyn_cast<ShotBullet>(shell))
+    {
+        const WeaponType* weaponType = slot._weapon;
+        const bool handheld = weaponType && weaponType->_handheld;
+        bullet->SetTracer(EffectTuning::IsTracer(handheld,
+                                                 handheld ? weaponType->_handling
+                                                          : WeaponHandling::HandlingClass::MachineGun,
+                                                 handheld && weaponType->_bipod, magazine->_ammo, aInfo->_maxAmmo));
+    }
     Vector3 wDirection(NoInit);
     DirectionModelToWorld(wDirection, direction);
     // The player aiming a hand-held weapon down its sights: the round goes where

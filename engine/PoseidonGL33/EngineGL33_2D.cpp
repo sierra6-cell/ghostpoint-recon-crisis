@@ -404,6 +404,13 @@ void EngineGL33::DrawLine(int beg, int end)
     float w0 = v0.rhw;
     float w1 = v1.rhw;
 
+    // the first vertex's alpha scaled (a tracer fading towards its tail)
+    PackedColor tailColor = v0.color;
+    if (Line3DTailAlpha() < 1)
+    {
+        tailColor.SetA8(toInt(tailColor.A8() * Line3DTailAlpha()));
+    }
+
     // use line texture
     Texture* tex = GPreloadedTextures.New(TextureLine);
     const MipInfo& mip = TextBank()->UseMipmap(tex, 1, 1);
@@ -420,13 +427,15 @@ void EngineGL33::DrawLine(int beg, int end)
     // direction perpendicular dx, dy
     // 2D line drawing
     float pdx = +dy * invDSize, pdy = -dx * invDSize;
-    float w = 3.0f;
-    x0 -= pdx * (w * 0.5);
-    x1 -= pdx * (w * 0.5);
-    y0 -= pdy * (w * 0.5);
-    y1 -= pdy * (w * 0.5);
-    float x0Side = x0 + pdx * w, y0Side = y0 + pdy * w;
-    float x1Side = x1 + pdx * w, y1Side = y1 + pdy * w;
+    // each end as wide as its depth gives (a fixed 3 pixels unless set otherwise)
+    float wBeg = Line3DPixels(w0);
+    float wEnd = Line3DPixels(w1);
+    x0 -= pdx * (wBeg * 0.5);
+    x1 -= pdx * (wEnd * 0.5);
+    y0 -= pdy * (wBeg * 0.5);
+    y1 -= pdy * (wEnd * 0.5);
+    float x0Side = x0 + pdx * wBeg, y0Side = y0 + pdy * wBeg;
+    float x1Side = x1 + pdx * wEnd, y1Side = y1 + pdy * wEnd;
 
     Vertex2DAbs vertices[4];
     float off = 0.0f;
@@ -436,7 +445,7 @@ void EngineGL33::DrawLine(int beg, int end)
     vertices[0].w = w0;
     vertices[0].u = 0;
     vertices[0].v = 0.25;
-    vertices[0].color = v0.color;
+    vertices[0].color = tailColor;
 
     vertices[1].x = x0Side - off;
     vertices[1].y = y0Side - off;
@@ -444,7 +453,7 @@ void EngineGL33::DrawLine(int beg, int end)
     vertices[1].w = w0;
     vertices[1].u = 0;
     vertices[1].v = 1;
-    vertices[1].color = v0.color;
+    vertices[1].color = tailColor;
 
     vertices[2].x = x1Side - off;
     vertices[2].y = y1Side - off;

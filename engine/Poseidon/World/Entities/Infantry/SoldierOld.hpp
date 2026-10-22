@@ -545,6 +545,7 @@ class Man : public Person
     WeaponLightSource _mGunFire;
     WeaponCloudsSource _mGunClouds;
     WeaponCloudsSource _gunClouds;
+    CloudletSource _muzzleFlash; // for weapons without a "zasleh" flash of their own
 
     Ref<IWave> _soundStep;
     Ref<IWave> _soundBreath;

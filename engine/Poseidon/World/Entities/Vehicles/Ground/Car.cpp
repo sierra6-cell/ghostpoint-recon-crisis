@@ -1,3 +1,4 @@
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
@@ -323,6 +324,8 @@ Car::Car(VehicleType* name, Person* driver)
     _rightDust.SetSize(0.35);
     _leftDust.SetAlpha(0.25);
     _rightDust.SetAlpha(0.25);
+    EffectTuning::TuneVehicleDust(_leftDust);
+    EffectTuning::TuneVehicleDust(_rightDust);
 
     _head.SetPars("Land");
     _head.Init(Type()->_pilotPos - Vector3(0, 0.2, 0), Type()->_pilotPos, this);

@@ -297,6 +297,11 @@ class Engine : public IGraphicsEngine
     Color _nightVisionScreen = Color(0.35f, 1.0f, 0.25f);
     bool _multitexturing;
     render::PassKindHint _passKindHint = render::PassKindHint::None; // explicit cockpit pass routing
+    // 3D line width: pixels at 1 m depth (0 = fixed width), held between min and max pixels
+    float _line3DWidthAtUnitDepth = 0;
+    float _line3DMinPixels = 3;
+    float _line3DMaxPixels = 3;
+    float _line3DTailAlpha = 1; // alpha multiplier at a 3D line's first vertex
     int _showFps;
     AspectSettings _aspectSettings;
 
@@ -453,6 +458,37 @@ class Engine : public IGraphicsEngine
     // `NoDropdown` inference.
     render::PassKindHint GetPassKindHint() const { return _passKindHint; }
     void SetPassKindHint(render::PassKindHint hint) { _passKindHint = hint; }
+
+    // Width of the 3D lines drawn by DrawLine(beg, end): widthAtUnitDepth pixels
+    // at 1 m from the camera, shrinking with distance, held between minPixels and
+    // maxPixels. The default is a fixed 3 pixels.
+    void SetLine3DWidth(float widthAtUnitDepth, float minPixels, float maxPixels)
+    {
+        _line3DWidthAtUnitDepth = widthAtUnitDepth;
+        _line3DMinPixels = minPixels;
+        _line3DMaxPixels = maxPixels;
+    }
+    // The line's alpha runs from this share at its first vertex to full at its last.
+    void SetLine3DTailAlpha(float alpha) { _line3DTailAlpha = alpha; }
+    float Line3DTailAlpha() const { return _line3DTailAlpha; }
+    void ResetLine3DWidth()
+    {
+        SetLine3DWidth(0, 3, 3);
+        _line3DTailAlpha = 1;
+    }
+    float Line3DPixels(float rhw) const
+    {
+        float w = _line3DWidthAtUnitDepth * rhw;
+        if (w < _line3DMinPixels)
+        {
+            w = _line3DMinPixels;
+        }
+        if (w > _line3DMaxPixels)
+        {
+            w = _line3DMaxPixels;
+        }
+        return w;
+    }
     void ClearPassKindHint() { _passKindHint = render::PassKindHint::None; }
 
     // Typed form — callers split a legacy int via `render::SplitLegacy` at the
