@@ -35,14 +35,20 @@ constexpr float VehicleDustInterval = 0.06f;  // seconds between cloudlets per s
 // Hanging in the air: gravity, fastest fall and fastest rise (stock -2, -3, +3).
 constexpr float VehicleDustAccY = -0.02f;
 constexpr float VehicleDustMaxFall = 0.05f;
-constexpr float VehicleDustMaxRise = 0.4f;
+constexpr float VehicleDustMaxRise = 0.15f;
 
 // Bullet impact dust: like the vehicle dust, but paler and fainter. Each puff
 // is born at ImpactDustGrowFrom of its size, grows and thins out for 30 s.
 constexpr float ImpactDustSize = 3.0f;        // x stock
 constexpr float ImpactDustSourceSize = 1.5f;  // x stock
-constexpr float ImpactDustAlpha = 0.08f;      // absolute (the vehicle dust is about 0.17)
-inline const Color ImpactDustColor(0.78f, 0.74f, 0.64f); // vehicle dust is (0.51, 0.46, 0.33)
+constexpr float ImpactDustAlpha = 0.05f;      // absolute (the vehicle dust is about 0.17)
+inline const Color ImpactDustColor(0.62f, 0.58f, 0.48f); // vehicle dust is (0.51, 0.46, 0.33)
+// Low and settling: initial lift (m/s), gravity, fastest fall and fastest rise.
+// The stock lift of 2 m/s with the vehicle dust's near-zero gravity built a column.
+constexpr float ImpactDustLift = 0.5f;
+constexpr float ImpactDustAccY = -0.3f;
+constexpr float ImpactDustMaxFall = 0.1f;
+constexpr float ImpactDustMaxRise = 0.1f;
 constexpr float ImpactDustGrowFrom = 0.3f;
 constexpr float ImpactDustGrowUp = 30.0f;
 constexpr float ImpactDustDuration = 0.5f;
@@ -50,8 +56,8 @@ constexpr float ImpactDustFadeOut = 30.0f;
 
 // Blood from bullet hits: a wide, faint cloud (multipliers of CfgCloudlets
 // CraterBlood) and a spray of small opaque drops that fall under gravity.
-constexpr float BloodSize = 2.5f;
-constexpr float BloodAlpha = 0.15f;
+constexpr float BloodSize = 4.0f;            // x stock
+constexpr float BloodAlpha = 0.1f;            // absolute
 constexpr int BloodDropCount = 14;
 constexpr float BloodDropSize = 0.035f;      // metres
 constexpr float BloodDropMinSpeed = 1.5f;    // m/s
@@ -64,16 +70,16 @@ inline const Color BloodDropColor(0.3f, 0.0f, 0.0f);
 // Infantry gun smoke (CfgVehicles Man MGunClouds), absolute values. Each shot
 // gives a few puffs that start at a third of their size and keep growing for
 // two seconds, gone after about 5.5 s.
-constexpr float GunSmokeSize = 0.9f;
+constexpr float GunSmokeSize = 0.7f;
 constexpr float GunSmokeSourceSize = 0.1f;
-constexpr float GunSmokeAlpha = 0.2f;       // vehicle exhaust runs 0.03-0.3
+constexpr float GunSmokeAlpha = 0.12f;       // vehicle exhaust runs 0.03-0.3
 constexpr float GunSmokeGrowFrom = 0.3f;
 constexpr float GunSmokeGrowUp = 2.0f;
 constexpr float GunSmokeDuration = 1.5f;
 constexpr float GunSmokeFadeIn = 0.05f;
 constexpr float GunSmokeFadeOut = 4.0f;
 constexpr float GunSmokeInterval = 0.04f;
-constexpr float GunSmokeTime = 0.25f;       // seconds of smoke per shot (stock 0.1)
+constexpr float GunSmokeTime = 0.12f;       // seconds of smoke per shot (stock 0.1)
 inline const Color GunSmokeColor(0.32f, 0.45f, 0.68f); // exhaust is (0.1, 0.2, 0.35)
 
 // Muzzle flash for weapons whose model has no "zasleh" flash of its own.
@@ -94,7 +100,10 @@ constexpr float TracerMaxScreen = 0.045f; // about 49 pixels at 1080 lines
 // the bullet's speed (stock: the distance flown in one frame).
 constexpr float TracerLength = 10.0f;
 constexpr float TracerLengthSpeed = 900.0f;
-constexpr float TracerTailAlpha = 0.0f;     // share of the head's alpha left at the tail
+constexpr float TracerTailAlpha = 0.0f;
+// Tracer rounds are at least this opaque at the head (stock bullet ammo has
+// about 0.04: the faint line every round drew in cadet mode).
+constexpr float TracerMinAlpha = 0.85f;     // share of the head's alpha left at the tail
 constexpr float TracerRicochetCos = 0.97f;  // a turn sharper than this (about 14 degrees) in one step is a ricochet
 
 // Which rounds are tracers: none from pistols, SMGs and sniper rifles; the last
@@ -146,13 +155,14 @@ inline void TuneImpactDust(DustSource& dust)
     dust.SetGrowFrom(ImpactDustGrowFrom);
     dust.SetFades(ImpactDustGrowUp, dust.GetFadeIn(), ImpactDustFadeOut);
     dust.SetTimes(ImpactDustDuration, dust.GetAnimPeriod());
-    dust.SetClimbRate(VehicleDustAccY, -VehicleDustMaxFall, VehicleDustMaxRise);
+    dust.SetClimbRate(ImpactDustAccY, -ImpactDustMaxFall, ImpactDustMaxRise);
+    dust.SetSpeed(VUp * ImpactDustLift);
 }
 
 inline void TuneBlood(DustSource& dust)
 {
     dust.SetSize(dust.GetSize() * BloodSize, dust.GetSourceSize() * BloodSize);
-    dust.SetAlpha(dust.GetAlpha() * BloodAlpha);
+    dust.SetAlpha(BloodAlpha);
 }
 
 inline void SetupBloodDrops(CloudletSource& drops)

@@ -1485,7 +1485,7 @@ ShotBullet::ShotBullet(EntityAI* parent, const AmmoType* type) : ShotShell(paren
     // at its own strength.
     PackedColor color = type->_tracerColor;
     saturateMax(width, 1);
-    float a8 = color.A8() * width;
+    float a8 = floatMax(color.A8() * width, EffectTuning::TracerMinAlpha * 255);
     saturate(a8, 0, 255);
     color.SetA8(toInt(a8));
     SetConstantColor(color);
