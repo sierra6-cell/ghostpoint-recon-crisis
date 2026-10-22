@@ -204,7 +204,7 @@ void Man::BasicSimulationCore(float deltaT, SimulationImportance prec)
                 _deathMove = chosen;
             }
             MoveId moveWanted = MoveId(_deathMove);
-            if (moveWanted != MoveIdNone)
+            if (moveWanted != MoveIdNone && _primaryMove.id != moveWanted) // (not again once he lies in it)
             {
                 Ref<ActionContextDefault> context = new ActionContextDefault;
                 context->function = MFDead;
@@ -219,6 +219,7 @@ void Man::BasicSimulationCore(float deltaT, SimulationImportance prec)
     else
     {
         _deathMove = -1; // (brought back to life)
+        _deadActionDone = false;
         AIUnit* unit = _brain;
         if (unit)
         {

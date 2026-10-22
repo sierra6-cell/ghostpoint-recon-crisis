@@ -102,6 +102,11 @@ void Man::ProcessMoveFunction(ActionContextBase* context)
         }
         break;
         case MFDead:
+            if (_deadActionDone)
+            {
+                break; // once per death (the dead move may be reached again)
+            }
+            _deadActionDone = true;
             if (ENGINE_CONFIG.blood && GRandGen.RandomValue() <= 0.3f)
             {
                 LODShapeWithShadow* shape = GLOB_SCENE->Preloaded(SlopBlood);
