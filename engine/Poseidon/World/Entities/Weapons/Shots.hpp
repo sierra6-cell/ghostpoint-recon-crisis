@@ -146,6 +146,13 @@ class ShotBullet: public ShotShell
 
 	Vector3 _beg,_end; // world space line
 	bool _tracer = true; // drawn as a tracer streak
+	// where the streak may reach back to: the muzzle, or the last ricochet
+	Vector3 _pathStart = VZero;
+	bool _pathStartValid = false;
+
+	// The streak's tail: a set length behind the bullet, scaled by its speed,
+	// never reaching back past the muzzle or the last ricochet.
+	Vector3 TracerTail() const;
 
 	public:
 	ShotBullet( EntityAI *parent, const AmmoType *type );

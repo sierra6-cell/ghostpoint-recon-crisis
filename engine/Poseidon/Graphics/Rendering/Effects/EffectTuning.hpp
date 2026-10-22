@@ -90,6 +90,12 @@ constexpr float MuzzleFlashMinVisibleFire = 1.0f;
 constexpr float TracerWidth = 0.2f;
 constexpr float TracerMinScreen = 0.013f; // about 14 pixels at 1080 lines
 constexpr float TracerMaxScreen = 0.045f; // about 49 pixels at 1080 lines
+// Streak length: TracerLength metres at TracerLengthSpeed m/s, in proportion to
+// the bullet's speed (stock: the distance flown in one frame).
+constexpr float TracerLength = 10.0f;
+constexpr float TracerLengthSpeed = 900.0f;
+constexpr float TracerTailAlpha = 0.0f;     // share of the head's alpha left at the tail
+constexpr float TracerRicochetCos = 0.97f;  // a turn sharper than this (about 14 degrees) in one step is a ricochet
 
 // Which rounds are tracers: none from pistols, SMGs and sniper rifles; the last
 // RifleTracerLast rounds of a rifle magazine; every MachineGunTracerEvery-th

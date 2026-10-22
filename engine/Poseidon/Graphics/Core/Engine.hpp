@@ -301,6 +301,7 @@ class Engine : public IGraphicsEngine
     float _line3DWidthAtUnitDepth = 0;
     float _line3DMinPixels = 3;
     float _line3DMaxPixels = 3;
+    float _line3DTailAlpha = 1; // alpha multiplier at a 3D line's first vertex
     int _showFps;
     AspectSettings _aspectSettings;
 
@@ -467,7 +468,14 @@ class Engine : public IGraphicsEngine
         _line3DMinPixels = minPixels;
         _line3DMaxPixels = maxPixels;
     }
-    void ResetLine3DWidth() { SetLine3DWidth(0, 3, 3); }
+    // The line's alpha runs from this share at its first vertex to full at its last.
+    void SetLine3DTailAlpha(float alpha) { _line3DTailAlpha = alpha; }
+    float Line3DTailAlpha() const { return _line3DTailAlpha; }
+    void ResetLine3DWidth()
+    {
+        SetLine3DWidth(0, 3, 3);
+        _line3DTailAlpha = 1;
+    }
     float Line3DPixels(float rhw) const
     {
         float w = _line3DWidthAtUnitDepth * rhw;

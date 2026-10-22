@@ -794,8 +794,33 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
 
 void ShotBullet::Simulate(float deltaT, SimulationImportance prec)
 {
+    const Vector3 before = Position();
+    const Vector3 speedBefore = Speed();
+    if (!_pathStartValid)
+    {
+        _pathStart = before;
+        _pathStartValid = true;
+    }
     base::Simulate(deltaT, prec);
+    // a sharp turn is a ricochet: the streak starts again from there
+    if (speedBefore.SquareSize() > 1 && Speed().SquareSize() > 1 &&
+        speedBefore.CosAngle(Speed()) < EffectTuning::TracerRicochetCos)
+    {
+        _pathStart = before;
+    }
     SetEnd(Position());
+}
+
+Vector3 ShotBullet::TracerTail() const
+{
+    const float speed = Speed().Size();
+    if (speed < 1)
+    {
+        return _end;
+    }
+    float length = EffectTuning::TracerLength * speed / EffectTuning::TracerLengthSpeed;
+    saturateMin(length, _end.Distance(_pathStart));
+    return _end - Speed() * (length / speed);
 }
 
 void ShotBullet::Sound(bool inside, float deltaT)
@@ -1455,11 +1480,11 @@ ShotBullet::ShotBullet(EntityAI* parent, const AmmoType* type) : ShotShell(paren
     float width = type->hit * (1.0 / 20);
     saturate(width, 0.1, 2);
 
+    // Which rounds are tracers is decided per shot (EffectTuning::IsTracer), so
+    // tracer rounds use the full tracer colour at every difficulty, at least
+    // at its own strength.
     PackedColor color = type->_tracerColor;
-    if (!USER_CONFIG.IsEnabled(DTTracers))
-    {
-        color = type->_tracerColorR;
-    }
+    saturateMax(width, 1);
     float a8 = color.A8() * width;
     saturate(a8, 0, 255);
     color.SetA8(toInt(a8));
@@ -1491,7 +1516,7 @@ void ShotBullet::StartFrame()
 
 inline void ShotBullet::DoDraw(int level, ClipFlags clipFlags, const FrameBase& pos)
 {
-    if (_beg.Distance2(_end) < 0.1)
+    if (TracerTail().Distance2(_end) < 0.1)
     {
         return;
     }
@@ -1501,6 +1526,7 @@ inline void ShotBullet::DoDraw(int level, ClipFlags clipFlags, const FrameBase& 
     const float screenHeight = GEngine->Height();
     GEngine->SetLine3DWidth(EffectTuning::TracerWidth * pixelsPerMetre, EffectTuning::TracerMinScreen * screenHeight,
                             EffectTuning::TracerMaxScreen * screenHeight);
+    GEngine->SetLine3DTailAlpha(EffectTuning::TracerTailAlpha); // bright at the bullet, fading to the tail
     DrawLines(level, clipFlags, *this);
     GEngine->ResetLine3DWidth();
 }
@@ -1522,7 +1548,7 @@ bool ShotBullet::IsAnimatedShadow(int level) const
 
 void ShotBullet::Animate(int level)
 {
-    ObjectLine::SetPos(_shape, PositionWorldToModel(_beg), PositionWorldToModel(_end));
+    ObjectLine::SetPos(_shape, PositionWorldToModel(TracerTail()), PositionWorldToModel(_end));
 }
 
 void ShotBullet::Deanimate(int level)

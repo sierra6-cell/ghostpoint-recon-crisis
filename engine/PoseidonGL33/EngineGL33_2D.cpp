@@ -404,6 +404,13 @@ void EngineGL33::DrawLine(int beg, int end)
     float w0 = v0.rhw;
     float w1 = v1.rhw;
 
+    // the first vertex's alpha scaled (a tracer fading towards its tail)
+    PackedColor tailColor = v0.color;
+    if (Line3DTailAlpha() < 1)
+    {
+        tailColor.SetA8(toInt(tailColor.A8() * Line3DTailAlpha()));
+    }
+
     // use line texture
     Texture* tex = GPreloadedTextures.New(TextureLine);
     const MipInfo& mip = TextBank()->UseMipmap(tex, 1, 1);
@@ -438,7 +445,7 @@ void EngineGL33::DrawLine(int beg, int end)
     vertices[0].w = w0;
     vertices[0].u = 0;
     vertices[0].v = 0.25;
-    vertices[0].color = v0.color;
+    vertices[0].color = tailColor;
 
     vertices[1].x = x0Side - off;
     vertices[1].y = y0Side - off;
@@ -446,7 +453,7 @@ void EngineGL33::DrawLine(int beg, int end)
     vertices[1].w = w0;
     vertices[1].u = 0;
     vertices[1].v = 1;
-    vertices[1].color = v0.color;
+    vertices[1].color = tailColor;
 
     vertices[2].x = x1Side - off;
     vertices[2].y = y1Side - off;
