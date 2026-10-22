@@ -751,7 +751,9 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                             const Vector3 travel = position - Position();
                             if (travel.SquareSize() > 1e-8f)
                             {
-                                man->AddHitDecal(info.pos, man->DirectionWorldToModel(travel.Normalized()));
+                                const Vector3 modelDir = man->DirectionWorldToModel(travel.Normalized());
+                                man->AddHitDecal(info.pos, modelDir);
+                                man->NoteBulletHit(info.component, info.pos, modelDir);
                             }
                         }
                     }

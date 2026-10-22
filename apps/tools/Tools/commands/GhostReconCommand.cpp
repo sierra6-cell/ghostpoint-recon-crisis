@@ -1804,6 +1804,10 @@ const SpecialState SpecialStates[] = {
     {"StandWalkLB", "924_npc_wlkb3", false, false, true, 1},
     {"StandWalkRB", "924_npc_wlkb3", false, false, true, 1},
     {"StandRunF", "923_npc_wlk3", false, false, true, 1.8f},
+    // turning on the spot, the rifle on the back: the pivot's legs, the NPC
+    // idle's free arms (the combat pivot would bring the rifle round)
+    {"StandTurnL", "1075_tum_pivot_l", false, false, false, 1, "1035_npc_bs_frm"},
+    {"StandTurnR", "1076_tum_pivot_r", false, false, false, 1, "1035_npc_bs_frm"},
     // crawling: Ghost Recon's ordinary crawl keeps both hands on the rifle,
     // aimed ahead; its crawl with a grenade in hand pulls with alternate arms,
     // the rifle carried in the right hand as Cold War Assault's crawl does
@@ -2077,6 +2081,247 @@ std::string Trim(const std::string& s)
 // speed and step, with its own pistol animation planned from its name), the
 // interpolation groups that connect them, and transitions to and from the
 // rifle stances.
+// Ghost Recon's deaths, as it picks them: by stance (upright, running,
+// crouched, prone), by where the bullet struck (head, torso, arm, leg) and
+// the side it came from (f: from the front, the body falls back; b: from
+// behind; l, r: from that side; several letters: any of them). Each becomes
+// a dying move and its held last pose (AddDeathMoves); the engine chooses
+// among them from the killing hit (CfgGRDeaths, Man::ChooseDeathMove).
+struct DeathAnim
+{
+    const char* bmf;
+    const char* stance; // Upright, Run, Crouch, Prone
+    const char* zone;   // head, torso, larm, rarm, lleg, rleg, explosion, any
+    const char* from;   // f, b, l, r (any of the letters given)
+};
+
+const DeathAnim DeathAnims[] = {
+    {"707_tud_head_f3", "Upright", "head", "f"},
+    {"708_tud_head_f4", "Upright", "head", "f"},
+    {"710_tud_head_f6", "Upright", "head", "f"},
+    {"712_tud_head_f8", "Upright", "head", "f"},
+    {"713_tud_head_f9", "Upright", "head", "f"},
+    {"714_tud_head_f10", "Upright", "head", "f"},
+    {"762_tud_face_f1", "Upright", "head", "f"},
+    {"764_tud_face_f2", "Upright", "head", "f"},
+    {"766_tud_head", "Upright", "head", "f"},
+    {"701_tud_head_b2", "Upright", "head", "b"},
+    {"704_tud_head_b5", "Upright", "head", "b"},
+    {"715_tud_head_l1", "Upright", "head", "l"},
+    {"716_tud_head_l2", "Upright", "head", "l"},
+    {"717_tud_head_l3", "Upright", "head", "l"},
+    {"720_tud_head_r1", "Upright", "head", "r"},
+    {"721_tud_head_r2", "Upright", "head", "r"},
+    {"723_tud_head_r4", "Upright", "head", "r"},
+    {"724_tud_head_r5", "Upright", "head", "r"},
+    {"744_tud_torso_f1", "Upright", "torso", "f"},
+    {"745_tud_torso_f2", "Upright", "torso", "f"},
+    {"747_tud_torso_f4", "Upright", "torso", "f"},
+    {"767_tud_guts", "Upright", "torso", "f"},
+    {"740_tud_torso_b2", "Upright", "torso", "b"},
+    {"741_tud_torso_b3", "Upright", "torso", "b"},
+    {"752_tud_torso_l4", "Upright", "torso", "l"},
+    {"754_tud_torso_r1", "Upright", "torso", "r"},
+    {"765_tud_torso_r1", "Upright", "torso", "r"},
+    {"726_tud_larm_2", "Upright", "larm", "fblr"},
+    {"727_tud_larm_3", "Upright", "larm", "fblr"},
+    {"732_tud_rarm_2", "Upright", "rarm", "fblr"},
+    {"733_tud_rarm_3", "Upright", "rarm", "fblr"},
+    {"730_tud_lleg_f", "Upright", "lleg", "f"},
+    {"729_tud_lleg_s", "Upright", "lleg", "blr"},
+    {"737_tud_rleg_f", "Upright", "rleg", "f"},
+    {"736_tud_rleg_b", "Upright", "rleg", "b"},
+    {"738_tud_rleg_s", "Upright", "rleg", "lr"},
+    {"760_tud_exp_f", "Upright", "explosion", "f"},
+    {"759_tud_exp_b", "Upright", "explosion", "b"},
+    {"2012_tud_run_a", "Run", "any", "fblr"},
+    {"2013_tud_run_b", "Run", "any", "fblr"},
+    {"2014_tud_run_c", "Run", "any", "fblr"},
+    {"2015_tud_run_d", "Run", "any", "fblr"},
+    {"2037_tud_run_e", "Run", "any", "fblr"},
+    {"2038_tud_run_f", "Run", "any", "fblr"},
+    {"2009_tud_run_hl_a", "Run", "head", "fblr"},
+    {"2010_tud_run_hl_b", "Run", "head", "fblr"},
+    {"2011_tud_run_hl_c", "Run", "head", "fblr"},
+    {"602_tcd_head_f3", "Crouch", "head", "f"},
+    {"617_tcd_head_b3", "Crouch", "head", "b"},
+    {"619_tcd_head_b5", "Crouch", "head", "b"},
+    {"605_tcd_head_l5", "Crouch", "head", "l"},
+    {"609_tcd_head_l5", "Crouch", "head", "l"},
+    {"614_tcd_head_r5", "Crouch", "head", "r"},
+    {"633_tcd_torso_f2", "Crouch", "torso", "f"},
+    {"637_tcd_torso_b1", "Crouch", "torso", "b"},
+    {"642_tcd_torso_l1", "Crouch", "torso", "l"},
+    {"647_tcd_torso_r1", "Crouch", "torso", "r"},
+    {"620_tcd_larm_f1", "Crouch", "larm", "fblr"},
+    {"626_tcd_rarm_f1", "Crouch", "rarm", "fblr"},
+    {"627_tcd_rarm_f2", "Crouch", "rarm", "fblr"},
+    {"628_tcd_rarm_f3", "Crouch", "rarm", "fblr"},
+    {"623_tcd_lleg_f", "Crouch", "lleg", "fb"},
+    {"624_tcd_lleg_s", "Crouch", "lleg", "lr"},
+    {"629_tcd_rleg_f2", "Crouch", "rleg", "fb"},
+    {"630_tcd_rleg_s", "Crouch", "rleg", "lr"},
+    {"586_tpd_head_f", "Prone", "head", "f"},
+    {"585_tpd_head_b", "Prone", "head", "b"},
+    {"587_tpd_head_l", "Prone", "head", "l"},
+    {"588_tpd_head_r", "Prone", "head", "r"},
+    {"590_tpd_lleg_f", "Prone", "lleg", "fblr"},
+    {"591_tpd_rarm_f", "Prone", "rarm", "fblr"},
+    {"592_tpd_rleg_f", "Prone", "rleg", "fblr"},
+};
+
+std::string DeathDyingState(const DeathAnim& d)
+{
+    return std::string("GRDie_") + d.bmf;
+}
+
+std::string DeathDeadState(const DeathAnim& d)
+{
+    return std::string("GRDead_") + d.bmf;
+}
+
+// The death moves (into CfgMovesMC >> States, before it is copied to the
+// Ghost Recon moves): each death's dying move, reached from its stance as the
+// stock deaths are, and its held last pose, kept (no stock variants).
+void AddDeathMoves(std::vector<std::string>& lines)
+{
+    size_t begin = lines.size();
+    for (size_t i = 0; i < lines.size(); i++)
+    {
+        if (Trim(lines[i]) == "class CfgMovesMC")
+        {
+            begin = i;
+            break;
+        }
+    }
+    if (begin == lines.size())
+    {
+        throw std::runtime_error("CfgMovesMC not found in the game config");
+    }
+    // the States block (a depth-1 member) and its closing brace
+    size_t states = lines.size();
+    int depth = 0;
+    for (size_t i = begin + 1; i < lines.size(); i++)
+    {
+        const std::string t = Trim(lines[i]);
+        if (t == "{")
+        {
+            depth++;
+        }
+        else if (t == "};" || t == "}")
+        {
+            if (--depth == 0)
+            {
+                break;
+            }
+        }
+        else if (depth == 1 && t.rfind("class States", 0) == 0)
+        {
+            states = i;
+            break;
+        }
+    }
+    if (states == lines.size())
+    {
+        throw std::runtime_error("CfgMovesMC has no States");
+    }
+    size_t close = lines.size();
+    depth = 0;
+    for (size_t i = states + 1; i < lines.size(); i++)
+    {
+        const std::string t = Trim(lines[i]);
+        if (t == "{")
+        {
+            depth++;
+        }
+        else if (t == "};" || t == "}")
+        {
+            if (--depth == 0)
+            {
+                close = i;
+                break;
+            }
+        }
+    }
+    std::vector<std::string> extra;
+    for (const DeathAnim& d : DeathAnims)
+    {
+        const std::string stance = d.stance;
+        const char* dyingBase = stance == "Crouch" ? "CrouchDying" : stance == "Prone" ? "LyingDying" : "CombatDying";
+        const char* deadBase = stance == "Crouch" ? "CrouchDead" : stance == "Prone" ? "LyingDead" : "CombatDead";
+        const char* from = stance == "Crouch" ? "Crouch" : stance == "Prone" ? "Lying" : "Combat";
+        const std::string dying = DeathDyingState(d), dead = DeathDeadState(d);
+        extra.push_back("\t\tclass " + dying + ": " + dyingBase);
+        extra.push_back("\t\t{");
+        extra.push_back("\t\t\tfile=\"" + Lower(d.bmf) + ".rtm\";");
+        extra.push_back("\t\t\tspeed=-1;");
+        if (stance == "Run")
+        {
+            extra.push_back("\t\t\tconnectFrom[]={\"Combat\",1};");
+            extra.push_back("\t\t\tinterpolateFrom[]={\"CombatRunF\",1,\"CombatWalkF\",1};");
+        }
+        else
+        {
+            extra.push_back(std::string("\t\t\tconnectFrom[]={\"") + from + "\",1};");
+        }
+        extra.push_back("\t\t\tconnectTo[]={\"" + dead + "\",1};");
+        extra.push_back("\t\t};");
+        extra.push_back("\t\tclass " + dead + ": " + deadBase);
+        extra.push_back("\t\t{");
+        extra.push_back("\t\t\tfile=\"" + Lower(d.bmf) + "_dead.rtm\";");
+        extra.push_back("\t\t\tspeed=10000000000.000000;");
+        extra.push_back("\t\t\tvariantsPlayer[]={};");
+        extra.push_back("\t\t\tvariantsAI[]={};");
+        extra.push_back("\t\t\tequivalentTo=\"" + dead + "\";");
+        extra.push_back("\t\t\tconnectFrom[]={};");
+        extra.push_back("\t\t\tinterpolateFrom[]={};");
+        extra.push_back("\t\t};");
+    }
+    lines.insert(lines.begin() + close, extra.begin(), extra.end());
+}
+
+// The engine's choice of death (Man::ChooseDeathMove): per stance, the dead
+// states for each zone and side (zone_side), each zone (zone) and all (any).
+std::string DeathConfig()
+{
+    std::ostringstream cfg;
+    cfg << "class CfgGRDeaths\n{\n";
+    for (const char* stance : {"Upright", "Run", "Crouch", "Prone"})
+    {
+        std::map<std::string, std::vector<std::string>> lists;
+        for (const DeathAnim& d : DeathAnims)
+        {
+            if (std::string(d.stance) != stance)
+            {
+                continue;
+            }
+            const std::string dead = DeathDeadState(d);
+            if (std::string(d.zone) != "explosion")
+            {
+                lists["any"].push_back(dead);
+            }
+            lists[d.zone].push_back(dead);
+            for (const char* c = d.from; *c; c++)
+            {
+                lists[std::string(d.zone) + "_" + *c].push_back(dead);
+            }
+        }
+        cfg << "\tclass " << stance << "\n\t{\n";
+        for (const auto& [key, states] : lists)
+        {
+            cfg << "\t\t" << key << "[]={";
+            for (size_t i = 0; i < states.size(); i++)
+            {
+                cfg << (i ? "," : "") << "\"" << states[i] << "\"";
+            }
+            cfg << "};\n";
+        }
+        cfg << "\t};\n";
+    }
+    cfg << "};\n";
+    return cfg.str();
+}
+
 void AddHandGunMoves(std::vector<std::string>& lines)
 {
     struct Stance
@@ -6453,6 +6698,7 @@ void SetupMod(CLI::App& gr)
                     }
                 }
                 AddHandGunMoves(lines);
+                AddDeathMoves(lines);
                 std::map<std::string, StatePlan> plans;
                 std::map<std::string, std::string> stateBase, stateFile;
                 {
@@ -6513,6 +6759,20 @@ void SetupMod(CLI::App& gr)
                         }
                     }
                 }
+                // Ghost Recon's deaths (AddDeathMoves): each played whole, its
+                // dead state held at its last pose
+                for (const DeathAnim& d : DeathAnims)
+                {
+                    StatePlan dying;
+                    dying.legs = d.bmf;
+                    dying.weapons.rifleInHands = true;
+                    dying.rtm = "d_" + Lower(d.bmf) + ".rtm";
+                    StatePlan dead = dying;
+                    dead.holdEnd = true;
+                    dead.rtm = "d_" + Lower(d.bmf) + "_dead.rtm";
+                    plans[DeathDyingState(d)] = dying;
+                    plans[DeathDeadState(d)] = dead;
+                }
 
                 // Vehicle poses (states under Driver, which Cargo is too, and the
                 // deaths of crew and passengers): Ghost Recon has no animations for
@@ -6540,6 +6800,13 @@ void SetupMod(CLI::App& gr)
                                 {
                                     return true;
                                 }
+                            }
+                            // deaths with the rifle on the back or no weapon:
+                            // Ghost Recon's all hold the rifle, the stock ones
+                            // fall with free arms
+                            if (state.rfind("Stand", 0) == 0 || state.rfind("Civil", 0) == 0)
+                            {
+                                return true;
                             }
                         }
                         return false;
@@ -6766,6 +7033,7 @@ void SetupMod(CLI::App& gr)
                     cfg << "};\n\t\trequiredVersion=1.0;\n\t};\n};\n";
                     cfg << weapons;
                     cfg << wounds;
+                    cfg << DeathConfig();
                     cfg << voices;
                     cfg << music;
                     // The soldier's hand gun proxy ("beretta"): Cold War Assault has no

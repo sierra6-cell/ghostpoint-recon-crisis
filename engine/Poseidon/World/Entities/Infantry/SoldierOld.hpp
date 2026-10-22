@@ -594,6 +594,15 @@ class Man : public Person
     static constexpr float ProneTorsoRealignAngle = 10 * 3.14159265f / 180;
 
     HitDecals _hitDecals; // where bullets struck him
+    // The last bullet that struck him, for the way he falls (ChooseDeathMove).
+    int _lastHitZone = -1; // 0 head, 1 torso, 2 arm, 3 leg
+    bool _lastHitRight = false; // on his right side
+    char _lastHitFrom = 'f';  // from the front, behind, his left or his right (f, b, l, r)
+    Foundation::Time _lastHitTime;
+    // His death move, fixed when he dies (-1: not yet).
+    int _deathMove = -1;
+    // Ghost Recon's death for the way he was killed (CfgGRDeaths), or MoveIdNone.
+    MoveId ChooseDeathMove() const;
 
   protected:
     bool _nearCover; // weapon can rest on an obstacle just in front
@@ -683,6 +692,9 @@ class Man : public Person
     // A bullet struck him at `modelPos` (model space), travelling along `modelDir`:
     // a wound there (HitDecals).
     void AddHitDecal(Vector3Par modelPos, Vector3Par modelDir) { _hitDecals.Add(*this, modelPos, modelDir); }
+    // A bullet struck fire geometry component `component` at `modelPos`, travelling along
+    // `modelDir` (model space): kept for the way he falls if it kills him.
+    void NoteBulletHit(int component, Vector3Par modelPos, Vector3Par modelDir);
     ~Man() override;
 
     const ManType* Type() const { return static_cast<const ManType*>(GetType()); }

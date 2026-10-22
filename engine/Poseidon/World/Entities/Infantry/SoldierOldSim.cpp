@@ -190,7 +190,20 @@ void Man::BasicSimulationCore(float deltaT, SimulationImportance prec)
         // get which action is it (based on action map)
         if (map)
         {
-            MoveId moveWanted = map->GetAction(ManActDie);
+            // The death is chosen once, when he dies: Ghost Recon's for the way he
+            // was killed, or else the stock one for the move he was in. (Asked
+            // again, a dead state's die action leads on to DeadState, one pose for
+            // every corpse.)
+            if (_deathMove < 0)
+            {
+                MoveId chosen = ChooseDeathMove();
+                if (chosen == MoveIdNone)
+                {
+                    chosen = map->GetAction(ManActDie);
+                }
+                _deathMove = chosen;
+            }
+            MoveId moveWanted = MoveId(_deathMove);
             if (moveWanted != MoveIdNone)
             {
                 Ref<ActionContextDefault> context = new ActionContextDefault;
@@ -205,6 +218,7 @@ void Man::BasicSimulationCore(float deltaT, SimulationImportance prec)
     }
     else
     {
+        _deathMove = -1; // (brought back to life)
         AIUnit* unit = _brain;
         if (unit)
         {

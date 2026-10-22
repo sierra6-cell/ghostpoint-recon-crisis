@@ -1,0 +1,130 @@
+// How a soldier falls, as Ghost Recon has it: by his stance when he is killed,
+// where the bullet struck him and the side it came from. The mod lists Ghost
+// Recon's deaths for each (CfgGRDeaths); without it, the stock deaths.
+#include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Random/randomGen.hpp>
+
+#include <cmath>
+#include <cstring>
+#include <string>
+
+namespace Poseidon
+{
+void Man::NoteBulletHit(int component, Vector3Par modelPos, Vector3Par modelDir)
+{
+    const ManType* type = Type();
+    int zone = -1;
+    if (type->_headHit.IsConnectedCC(component))
+    {
+        zone = 0;
+    }
+    else if (type->_bodyHit.IsConnectedCC(component))
+    {
+        zone = 1;
+    }
+    else if (type->_handsHit.IsConnectedCC(component))
+    {
+        zone = 2;
+    }
+    else if (type->_legsHit.IsConnectedCC(component))
+    {
+        zone = 3;
+    }
+    if (zone < 0)
+    {
+        // a component of no hit zone: by height, as a man stands
+        zone = modelPos.Y() > 1.45f ? 0 : modelPos.Y() < 0.8f ? 3 : 1;
+    }
+    _lastHitZone = zone;
+    _lastHitRight = modelPos.X() > 0;
+    // where it came from, in his own frame (forward +Z, right +X)
+    const float fz = -modelDir.Z(), fx = -modelDir.X();
+    _lastHitFrom = std::fabs(fz) >= std::fabs(fx) ? (fz >= 0 ? 'f' : 'b') : (fx >= 0 ? 'r' : 'l');
+    _lastHitTime = Glob.time;
+}
+
+MoveId Man::ChooseDeathMove() const
+{
+    const ParamEntry* cfg = Pars.FindEntry("CfgGRDeaths");
+    const ActionMap* map = Type()->GetActionMap(_primaryMove.id);
+    if (!cfg || !map)
+    {
+        return MoveIdNone;
+    }
+    const char* stance = nullptr;
+    switch (map->GetUpDegree())
+    {
+        case ManPosCombat:
+        case ManPosHandGunStand:
+        case ManPosBinoc:
+            stance = "Upright";
+            break;
+        case ManPosCrouch:
+        case ManPosHandGunCrouch:
+        case ManPosWeapon:
+            stance = "Crouch";
+            break;
+        case ManPosLying:
+        case ManPosHandGunLying:
+        case ManPosBinocLying:
+            stance = "Prone";
+            break;
+        default:
+            return MoveIdNone; // the rifle on his back, no weapon, a seat: the stock deaths
+    }
+    if (std::strcmp(stance, "Upright") == 0 && Speed().SquareSize() > Square(3.0f))
+    {
+        stance = "Run";
+    }
+    const ParamEntry* list = cfg->FindEntry(stance);
+    if (!list)
+    {
+        return MoveIdNone;
+    }
+
+    // what killed him: the bullet that struck him last, or else a blast
+    const bool bullet = _lastHitZone >= 0 && Glob.time - _lastHitTime < 2;
+    std::string zone = "explosion";
+    if (bullet)
+    {
+        switch (_lastHitZone)
+        {
+            case 0:
+                zone = "head";
+                break;
+            case 2:
+                zone = _lastHitRight ? "rarm" : "larm";
+                break;
+            case 3:
+                zone = _lastHitRight ? "rleg" : "lleg";
+                break;
+            default:
+                zone = "torso";
+                break;
+        }
+    }
+    const char from = bullet ? _lastHitFrom : "fblr"[toIntFloor(GRandGen.RandomValue() * 3.999f)];
+    const std::string side(1, from);
+
+    // the closest Ghost Recon has: that zone from that side, that zone, the
+    // torso or the head from that side, any
+    for (const std::string& key : {zone + "_" + side, zone, "torso_" + side, "head_" + side, std::string("any")})
+    {
+        const ParamEntry* entry = list->FindEntry(key.c_str());
+        if (!entry || !entry->IsArray() || entry->GetSize() <= 0)
+        {
+            continue;
+        }
+        const int n = entry->GetSize();
+        const int pick = toIntFloor(GRandGen.RandomValue() * n) % n;
+        RStringB name = (*entry)[pick];
+        const MoveId move = Type()->GetMoveId(name);
+        if (move != MoveIdNone)
+        {
+            LOG_INFO(AI, "Death: {} ({}, {} from {})", (const char*)name, stance, zone, from);
+            return move;
+        }
+    }
+    return MoveIdNone;
+}
+} // namespace Poseidon
