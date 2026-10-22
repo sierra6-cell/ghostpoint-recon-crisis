@@ -661,11 +661,18 @@ bool CStaticMapMain::TeamMapClick(float x, float y)
         }
     }
     const Team team = Squad::SelectedTeam();
+    Vector3 pos = ScreenToWorld(DrawCoord(x, y));
+    if (team == TeamMain && !input.IsKeyDown(SDL_SCANCODE_LALT) && !input.IsKeyDown(SDL_SCANCODE_RALT))
+    {
+        // the whole squad there: bounding overwatch, or straight there when
+        // ordered to move fast
+        pos[1] = GLandscape->SurfaceYAboveWater(pos.X(), pos.Z());
+        return Squad::AdvanceSquad(myGroup, pos);
+    }
     if (team != Squad::Alpha && team != Squad::Bravo && team != Squad::Charlie)
     {
         return false;
     }
-    Vector3 pos = ScreenToWorld(DrawCoord(x, y));
     if (input.IsKeyDown(SDL_SCANCODE_LALT) || input.IsKeyDown(SDL_SCANCODE_RALT))
     {
         const std::vector<Squad::RoutePoint>& route = Squad::Route(team);

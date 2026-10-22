@@ -578,6 +578,9 @@ public:
 	void SendCommand(Command &cmd, bool channelCenter = false);
 	void SendCommand(Command &cmd, PackedBoolArray list, bool channelCenter = false);
 	void IssueCommand(Command &cmd, PackedBoolArray list);
+	// The command carried out at once, nothing said over the radio, and no
+	// report when it is done.
+	void IssueCommandSilently(Command &cmd, PackedBoolArray list);
 	void SendFormation(Formation f, AISubgroup *to);
 	void SendSemaphore(Semaphore sem, PackedBoolArray list);
 	void SendBehaviour(CombatMode mode, PackedBoolArray list);

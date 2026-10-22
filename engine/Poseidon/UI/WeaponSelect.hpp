@@ -14,10 +14,22 @@ class AIGroup;
 
 namespace WeaponSelect
 {
-// Opens the screen for the player's squad at the start of a mission.
+// Opens the screen for the player's squad at the start of a mission (unless a
+// briefing was shown: its gear section opens it).
 void Begin(AIGroup* group);
+// The briefing: shown (call when it opens); its gear section opens the screen
+// (true when it did); whether picks were made there (its own weapon pool must
+// then be taken from the soldiers before it applies it).
+void BriefingShown();
+bool OpenFromBriefing();
+bool ChangedInBriefing();
 bool IsOpen();
 // Draws the screen (ImGui, between NewFrame and Render) while it is open.
 void Draw();
+
+// Makes and frees the icons' textures (the game's renderer sets them: GL)
+using TextureMaker = unsigned int (*)(const unsigned char* rgba, int width, int height);
+using TextureFreer = void (*)(unsigned int texture);
+void SetTextureFunctions(TextureMaker make, TextureFreer free);
 } // namespace WeaponSelect
 } // namespace Poseidon

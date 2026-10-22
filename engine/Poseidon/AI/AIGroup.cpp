@@ -1588,6 +1588,20 @@ void AIGroup::SendCommand(Command& cmd, PackedBoolArray list, bool channelCenter
     }
 }
 
+void AIGroup::IssueCommandSilently(Command& cmd, PackedBoolArray list)
+{
+    cmd._id = _nextCmdId++;
+    cmd._silent = true;
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (list.Get(i) && !UnitWithID(i + 1))
+        {
+            list.Set(i, false);
+        }
+    }
+    IssueCommand(cmd, list);
+}
+
 Script* AIGroup::GetScript() const
 {
     return _script;

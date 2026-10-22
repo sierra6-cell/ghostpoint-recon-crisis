@@ -128,11 +128,21 @@ bool OrderPace(AIGroup* group, Team team, Pace pace);
 bool OrderAll(AIGroup* group, Team team, const Orders& orders);
 
 // Bounding overwatch to `destination`: one fire team moves a bound (about
-// 40 m) while the other kneels and covers towards the destination, then they
+// 20 m) while the other kneels and covers towards the destination, then they
 // swap, leapfrogging until both are there. `first` is the team that moves
 // first (TeamMain = Alpha). Needs soldiers in both teams; false otherwise.
 // Any other team order (or a new bound) ends it.
 bool OrderBound(AIGroup* group, Team first, Vector3Par destination);
+// The whole squad to `destination`: by bounding overwatch (Alpha first), at
+// a walk or the normal pace; straight there when ordered to move fast (or a
+// team is empty). Returns false when there is nobody to order; `bounding`
+// says which it was.
+bool AdvanceSquad(AIGroup* group, Vector3Par destination, bool* bounding = nullptr);
+// A fire team to `destination`: in two elements (the team leader's and the
+// rest) leapfrogging 20 m bounds, one moving while the other covers; straight
+// there when ordered to move fast or with one man left. Each leg of a team's
+// route goes the same way. TeamMain: AdvanceSquad.
+bool AdvanceTeam(AIGroup* group, Team team, Vector3Par destination, bool* bounding = nullptr);
 bool IsBounding();
 void StopBounding();       // the teams stay where they are
 void StopPlans(Team team); // bounding and the team's route (TeamMain: both teams)

@@ -292,6 +292,9 @@ class Engine : public IGraphicsEngine
     float _avgBrightness; // average screen brightness
     bool _nightVision;
     Color _nightVisionTint = Color(0, 8, 0);
+    // the tube's phosphor: night vision views drawn monochrome in this colour (the
+    // round goggle and night sight views; elsewhere the tint above colours it)
+    Color _nightVisionScreen = Color(0.35f, 1.0f, 0.25f);
     bool _multitexturing;
     render::PassKindHint _passKindHint = render::PassKindHint::None; // explicit cockpit pass routing
     // 3D line width: pixels at 1 m depth (0 = fixed width), held between min and max pixels
@@ -336,6 +339,8 @@ class Engine : public IGraphicsEngine
     bool GetNightVision() const { return _nightVision; }
     // The colour night vision multiplies light by (the tube's gain and phosphor).
     void SetNightVisionTint(ColorVal tint) { _nightVisionTint = tint; }
+    void SetNightVisionScreen(ColorVal screen) { _nightVisionScreen = screen; }
+    ColorVal GetNightVisionScreen() const { return _nightVisionScreen; }
     // Recomputes the eye's colour filter (night vision, brightness); InitDraw does
     // it each frame, a pass drawn with night vision switched does it again.
     void UpdateEyeAccommodation();

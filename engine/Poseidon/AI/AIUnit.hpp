@@ -614,6 +614,9 @@ public:
 	// Stop: the listed units hold as one subgroup (a Ghost Recon fire team)
 	// instead of one subgroup each
 	bool _keepTogether;
+	// given without the radio (a step of a bound): the units do not report
+	// back when it is done
+	bool _silent;
 
 	int _id;
 public:
@@ -630,6 +633,7 @@ public:
 		_discretion = Undefined;
 		_context = CtxUndefined;
 		_keepTogether = false;
+		_silent = false;
 		_id = -1;
 	}
 // functions excepted by AbstractAIMachine
