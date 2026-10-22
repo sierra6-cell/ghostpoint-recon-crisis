@@ -1926,7 +1926,7 @@ void AISubgroup::SendAnswer(Answer answer)
             if (cmd)
             {
                 display = cmd->_context != Command::CtxUndefined && cmd->_context != Command::CtxAutoSilent &&
-                          cmd->_context != Command::CtxJoin;
+                          cmd->_context != Command::CtxJoin && !cmd->_silent;
                 id = cmd->_id;
             }
             if (answer == AI::CommandCompleted || answer == AI::CommandFailed)

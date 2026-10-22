@@ -5855,6 +5855,15 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     }
     cfg << BuildStockWeapons(cwaDir, staging);
     cfg << "};\n";
+    // The stock models' muzzle flash ("zasleh") is hidden between shots by
+    // its own sections, which a model only gets from CfgModels (by file name):
+    // the scaled copies are weapons like their originals.
+    cfg << "class CfgModels\n{\n\tclass Default\n\t{\n\t};\n\tclass Weapon: Default\n\t{\n\t\tsections[]={\"zasleh\"};\n\t};\n";
+    for (const auto& plan : StockWeaponPlans)
+    {
+        cfg << "\tclass " << Lower(std::string(plan.className).substr(3)) << "s: Weapon\n\t{\n\t};\n";
+    }
+    cfg << "};\n";
     std::cout << "Weapons: " << converted << std::endl;
     return cfg.str();
 }

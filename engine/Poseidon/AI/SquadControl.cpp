@@ -459,7 +459,23 @@ const char* RulesName(Rules rules)
     }
 }
 
-bool OrderHold(AIGroup* group, Team team)
+namespace
+{
+// An order over the radio (said, and reported back when done), or, for the
+// steps of a bound after the first, given silently.
+void Give(AIGroup* group, Command& cmd, const PackedBoolArray& list, bool voiced)
+{
+    if (voiced)
+    {
+        group->SendCommand(cmd, list);
+    }
+    else
+    {
+        group->IssueCommandSilently(cmd, list);
+    }
+}
+
+bool HoldTeam(AIGroup* group, Team team, bool voiced)
 {
     PackedBoolArray list = TeamList(group, team);
     if (Empty(list))
@@ -470,11 +486,11 @@ bool OrderHold(AIGroup* group, Team team)
     cmd._message = Command::Stop;
     cmd._context = Command::CtxUI;
     cmd._keepTogether = team != TeamMain; // the team holds as one unit round its leader
-    group->SendCommand(cmd, list);
+    Give(group, cmd, list, voiced);
     return true;
 }
 
-bool OrderAdvance(AIGroup* group, Team team, Vector3Par destination)
+bool MoveTeam(AIGroup* group, Team team, Vector3Par destination, bool voiced)
 {
     PackedBoolArray list = TeamList(group, team);
     if (Empty(list))
@@ -485,8 +501,19 @@ bool OrderAdvance(AIGroup* group, Team team, Vector3Par destination)
     cmd._message = Command::Move;
     cmd._context = Command::CtxUI;
     cmd._destination = destination;
-    group->SendCommand(cmd, list);
+    Give(group, cmd, list, voiced);
     return true;
+}
+} // namespace
+
+bool OrderHold(AIGroup* group, Team team)
+{
+    return HoldTeam(group, team, true);
+}
+
+bool OrderAdvance(AIGroup* group, Team team, Vector3Par destination)
+{
+    return MoveTeam(group, team, destination, true);
 }
 
 bool OrderRegroup(AIGroup* group, Team team)
@@ -726,7 +753,7 @@ void SetTeamCovering(AIGroup* group, Team team, bool covering, Vector3Par watch)
 
 // Sends `team` on its next bound: a bound past the other team (or to the
 // destination when that is closer). False when the team has nobody left.
-bool StartBound(AIGroup* group, Team team)
+bool StartBound(AIGroup* group, Team team, bool voiced)
 {
     Vector3 from;
     if (!TeamCentre(group, OtherTeam(team), from) && !TeamCentre(group, team, from))
@@ -743,7 +770,7 @@ bool StartBound(AIGroup* group, Team team)
     }
     point += SideOffset(team, from, to);
     point[1] = GLandscape->SurfaceYAboveWater(point.X(), point.Z());
-    if (!OrderAdvance(group, team, point))
+    if (!MoveTeam(group, team, point, voiced))
     {
         return false;
     }
@@ -896,7 +923,7 @@ void UpdateBound(AIGroup* group)
     }
     Team arrived = GBound.moving, next = OtherTeam(arrived);
     // the team that is there kneels and covers the next one forward
-    OrderHold(group, arrived);
+    HoldTeam(group, arrived, false);
     SetTeamCovering(group, arrived, true, GBound.destination);
 
     Vector3 a, b;
@@ -906,7 +933,7 @@ void UpdateBound(AIGroup* group)
     if ((!hasA || near(a, GBound.destination)) && (!hasB || near(b, GBound.destination)))
     {
         EndBound(group, "Bounding: both teams in position");
-        OrderHold(group, TeamMain);
+        HoldTeam(group, TeamMain, false);
         return;
     }
     // no headway (held up by the enemy, or the ground): after two bounds that
@@ -921,8 +948,8 @@ void UpdateBound(AIGroup* group)
         if (GBound.stalls >= 2)
         {
             EndBound(group, "Bounding: halted short of the objective");
-            OrderHold(group, Alpha);
-            OrderHold(group, Bravo);
+            HoldTeam(group, Alpha, false);
+            HoldTeam(group, Bravo, false);
             return;
         }
     }
@@ -931,7 +958,7 @@ void UpdateBound(AIGroup* group)
     {
         next = arrived;
     }
-    if (!StartBound(group, next))
+    if (!StartBound(group, next, false))
     {
         EndBound(group, "Bounding: nobody left to move");
         return;
@@ -1004,27 +1031,27 @@ bool ListCentre(AIGroup* group, const PackedBoolArray& list, Vector3& centre)
     return true;
 }
 
-void SendMove(AIGroup* group, const PackedBoolArray& list, Vector3Par destination)
+void SendMove(AIGroup* group, const PackedBoolArray& list, Vector3Par destination, bool voiced)
 {
     Command cmd;
     cmd._message = Command::Move;
     cmd._context = Command::CtxUI;
     cmd._destination = destination;
-    group->SendCommand(cmd, list);
+    Give(group, cmd, list, voiced);
 }
 
-void SendHold(AIGroup* group, const PackedBoolArray& list)
+void SendHold(AIGroup* group, const PackedBoolArray& list, bool voiced)
 {
     Command cmd;
     cmd._message = Command::Stop;
     cmd._context = Command::CtxUI;
     cmd._keepTogether = true;
-    group->SendCommand(cmd, list);
+    Give(group, cmd, list, voiced);
 }
 
 // Sends the element on its next bound: past the other element, or to the
 // destination when that is closer. False when it has nobody left.
-bool StartTeamLeg(AIGroup* group, Team team, int element)
+bool StartTeamLeg(AIGroup* group, Team team, int element, bool voiced)
 {
     TeamBoundState& bound = TeamBoundOf(team);
     const PackedBoolArray list = ElementList(group, team, element);
@@ -1052,7 +1079,7 @@ bool StartTeamLeg(AIGroup* group, Team team, int element)
         point += right * (element == 0 ? -TeamBoundSpacing : TeamBoundSpacing);
     }
     point[1] = GLandscape->SurfaceYAboveWater(point.X(), point.Z());
-    SendMove(group, list, point);
+    SendMove(group, list, point, voiced);
     SetCovering(group, list, team, false, to);
     bound.moving = element;
     StartLeg(bound.leg, point);
@@ -1107,9 +1134,9 @@ bool StartTeamBound(AIGroup* group, Team team, Vector3Par destination)
     }
     // the other element covers from where it is
     const PackedBoolArray covering = ElementList(group, team, 1);
-    SendHold(group, covering);
+    SendHold(group, covering, false);
     SetCovering(group, covering, team, true, destination);
-    if (!StartTeamLeg(group, team, 0))
+    if (!StartTeamLeg(group, team, 0, true))
     {
         bound.active = false;
         return false;
@@ -1139,7 +1166,7 @@ void UpdateTeamBounds(AIGroup* group)
         if (Empty(moving))
         {
             // the moving element is down: the other carries on, if anyone
-            if (!StartTeamLeg(group, team, 1 - bound.moving))
+            if (!StartTeamLeg(group, team, 1 - bound.moving, false))
             {
                 EndTeamBound(group, team);
                 bound.result = TeamBoundResult::Halted;
@@ -1153,7 +1180,7 @@ void UpdateTeamBounds(AIGroup* group)
         const int arrived = bound.moving;
         int next = 1 - arrived;
         // the element that is there kneels and covers the other forward
-        SendHold(group, moving);
+        SendHold(group, moving, false);
         SetCovering(group, moving, team, true, to);
 
         Vector3 a, b;
@@ -1167,7 +1194,7 @@ void UpdateTeamBounds(AIGroup* group)
         if ((!hasA || near(a)) && (!hasB || near(b)))
         {
             EndTeamBound(group, team);
-            OrderHold(group, team); // together again, holding
+            HoldTeam(group, team, false); // together again, holding
             bound.result = TeamBoundResult::Arrived;
             LOG_INFO(AI, "Team bound: {} in position", TeamName(team));
             continue;
@@ -1184,7 +1211,7 @@ void UpdateTeamBounds(AIGroup* group)
             if (bound.stalls >= 2)
             {
                 EndTeamBound(group, team);
-                OrderHold(group, team);
+                HoldTeam(group, team, false);
                 bound.result = TeamBoundResult::Halted;
                 Hint(RString(TeamName(team)) + ": halted short of the objective");
                 continue;
@@ -1194,7 +1221,7 @@ void UpdateTeamBounds(AIGroup* group)
         {
             next = arrived; // nobody left in the other element
         }
-        if (!StartTeamLeg(group, team, next))
+        if (!StartTeamLeg(group, team, next, false))
         {
             EndTeamBound(group, team);
             bound.result = TeamBoundResult::Halted;
@@ -1595,9 +1622,9 @@ bool OrderBound(AIGroup* group, Team first, Vector3Par destination)
     GBound.destination = destination;
     const Team moving = first == Bravo ? Bravo : Alpha;
     // the other team covers from where it is
-    OrderHold(group, OtherTeam(moving));
+    HoldTeam(group, OtherTeam(moving), false);
     SetTeamCovering(group, OtherTeam(moving), true, destination);
-    if (!StartBound(group, moving))
+    if (!StartBound(group, moving, true))
     {
         GBound.active = false;
         return false;
