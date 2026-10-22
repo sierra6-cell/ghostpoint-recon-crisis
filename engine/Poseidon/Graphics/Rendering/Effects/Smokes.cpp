@@ -1332,6 +1332,7 @@ void Crater::Init(float timeToLive, float size, bool smoke, bool blood, bool wat
         _dustTimeToLive = 0.1;
         _dust.Load(Pars >> "CfgCloudlets" >> "CraterBlood");
         EffectTuning::TuneBlood(_dust);
+        EffectTuning::SetupBloodDrops(_bloodDrops);
 
         float angle = 2.0 * H_PI * GRandGen.RandomValue();
         Vector3 dir(sin(angle), 0, cos(angle));
@@ -1384,7 +1385,7 @@ void Crater::Init(float timeToLive, float size, bool smoke, bool blood, bool wat
         _dust.SetSpeed(VUp * 2 * timeSize);
         _dust.SetClimbRate(-3.8, -20 * timeSize, 10 * timeSize);
         _dust.SetSize(20 * size, 2 * size);
-        EffectTuning::TuneImpactDust(_dust, timeSize);
+        EffectTuning::TuneImpactDust(_dust);
     }
 }
 
@@ -1395,6 +1396,22 @@ void Crater::Simulate(float deltaT, SimulationImportance prec)
     {
         _delete = true;
         return;
+    }
+    if (_isBlood && !_bloodSprayed)
+    {
+        // drops sprayed out of the wound, mostly onwards along the bullet's path
+        _bloodSprayed = true;
+        for (int i = 0; i < EffectTuning::BloodDropCount; i++)
+        {
+            Vector3 random(GRandGen.RandomValue() * 2 - 1, GRandGen.RandomValue() * 2 - 1,
+                           GRandGen.RandomValue() * 2 - 1);
+            Vector3 dir = Direction() * EffectTuning::BloodDropForward + random;
+            dir.Normalize();
+            float speed = EffectTuning::BloodDropMinSpeed +
+                          (EffectTuning::BloodDropMaxSpeed - EffectTuning::BloodDropMinSpeed) * GRandGen.RandomValue();
+            _bloodDrops.SetSize(EffectTuning::BloodDropSize * (0.6f + 0.8f * GRandGen.RandomValue()));
+            GLOB_WORLD->AddCloudlet(_bloodDrops.Drop(Position(), Speed() + dir * speed));
+        }
     }
     if (_isSmoke)
     {

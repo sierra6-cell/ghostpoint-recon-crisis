@@ -469,11 +469,13 @@ class Crater: public Smoke
 	SmokeSource _smoke2;
 	SmokeSource _smoke3;
 	DustSource _dust;
+	CloudletSource _bloodDrops; // drops sprayed from a wound
 	float _dustTimeToLive;
 	float _size;
 	bool _isSmoke;
 	bool _isBlood;
 	bool _isWater;
+	bool _bloodSprayed = false;
 
 public:
 	Crater
