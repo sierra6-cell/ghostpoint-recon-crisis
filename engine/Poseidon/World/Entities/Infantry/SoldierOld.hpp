@@ -11,6 +11,7 @@
 #include <Poseidon/World/Simulation/EnvTracker.hpp>
 #include <Poseidon/World/Entities/Infantry/ManActs.hpp>
 #include <Poseidon/World/Entities/Infantry/Wounds.hpp>
+#include <Poseidon/World/Entities/Infantry/HitDecals.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 
@@ -383,6 +384,7 @@ class ManType : public EntityAIType, public MotionType
 {
     typedef EntityAIType base;
     friend class Man;
+    friend class HitDecals;
     friend class Soldier;
 
   protected:
@@ -503,6 +505,7 @@ class Building;
 class Man : public Person
 {
     typedef Person base;
+    friend class HitDecals;
 
   protected:
     float _gunYRot, _gunYRotWanted;
@@ -590,6 +593,8 @@ class Man : public Person
     static constexpr float TorsoRealignAngle = 20 * 3.14159265f / 180;
     static constexpr float ProneTorsoRealignAngle = 10 * 3.14159265f / 180;
 
+    HitDecals _hitDecals; // where bullets struck him
+
   protected:
     bool _nearCover; // weapon can rest on an obstacle just in front
     Foundation::Time _nextCoverCheck;
@@ -675,6 +680,9 @@ class Man : public Person
 
   public:
     Man(VehicleType* name, bool fullCreate = true);
+    // A bullet struck him at `modelPos` (model space), travelling along `modelDir`:
+    // a wound there (HitDecals).
+    void AddHitDecal(Vector3Par modelPos, Vector3Par modelDir) { _hitDecals.Add(*this, modelPos, modelDir); }
     ~Man() override;
 
     const ManType* Type() const { return static_cast<const ManType*>(GetType()); }

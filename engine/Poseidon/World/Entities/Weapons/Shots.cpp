@@ -11,6 +11,7 @@
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/Network/Network.hpp>
 #include <Poseidon/Graphics/Textures/TexturePreload.hpp>
 #include <Poseidon/Graphics/Rendering/Draw/SpecLods.hpp>
@@ -740,6 +741,19 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                         explosion->SetPosition(ePos);
                         GLOB_WORLD->AddAnimal(explosion);
                         GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
+                    }
+                    // a bullet in a soldier: a wound where it went in
+                    Object* struck = info.object;
+                    if (dyn_cast<ShotBullet>(this))
+                    {
+                        if (Man* man = dyn_cast<Man>(struck))
+                        {
+                            const Vector3 travel = position - Position();
+                            if (travel.SquareSize() > 1e-8f)
+                            {
+                                man->AddHitDecal(info.pos, man->DirectionWorldToModel(travel.Normalized()));
+                            }
+                        }
                     }
                     GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type());
                 }

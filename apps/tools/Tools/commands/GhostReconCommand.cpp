@@ -5457,6 +5457,162 @@ std::string BuildStockWeapons(const fs::path& cwaDir, const fs::path& staging)
     return cfg.str();
 }
 
+// Bullet wounds (the engine's HitDecals): blood stains laid on a soldier where
+// bullets strike, as Ghost Recon has them. Each is a quad a metre across in its
+// XY plane (scaled down by the engine), seen from both sides, with a stain
+// painted here: a dark entry hole in a ragged patch of blood soaked into the
+// cloth, a few spatters round it. Exposed for editing as
+// <mod>\textures\default\fx\wound<N>.png.
+Picture PaintWound(uint32_t seed)
+{
+    const int size = 256;
+    Picture p;
+    p.width = p.height = size;
+    p.rgba.assign(size_t(size) * size * 4, 0);
+    uint32_t state = seed * 2654435761u + 12345u;
+    auto random = [&]()
+    {
+        state = state * 1664525u + 1013904223u;
+        return (state >> 8) / 16777216.0f;
+    };
+    // the patch's ragged edge: a radius for each direction (a few waves)
+    float amp[6], phase[6];
+    for (int k = 0; k < 6; k++)
+    {
+        amp[k] = (0.18f / (k + 1)) * (0.5f + random());
+        phase[k] = random() * 6.2832f;
+    }
+    // a run of blood one way (soaking along the cloth)
+    const float runAngle = random() * 6.2832f, runLength = 0.25f + 0.35f * random();
+    struct Spot
+    {
+        float x, y, r;
+    };
+    std::vector<Spot> spots;
+    for (int k = 0; k < 9; k++)
+    {
+        const float a = random() * 6.2832f, d = 0.6f + 0.25f * random();
+        spots.push_back({0.5f + std::cos(a) * d * 0.5f, 0.5f + std::sin(a) * d * 0.5f, 0.008f + 0.02f * random()});
+    }
+    // fine mottling of the soaked cloth
+    std::vector<float> grain(size_t(size) * size);
+    for (auto& g : grain)
+    {
+        g = random();
+    }
+    for (int y = 0; y < size; y++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            const float u = (x + 0.5f) / size - 0.5f, v = (y + 0.5f) / size - 0.5f;
+            const float r = std::sqrt(u * u + v * v);
+            const float a = std::atan2(v, u);
+            float edge = 0.26f;
+            for (int k = 0; k < 6; k++)
+            {
+                edge += 0.26f * amp[k] * std::sin((k + 2) * a + phase[k]);
+            }
+            // stretched along the run
+            float along = std::cos(a - runAngle);
+            if (along > 0)
+            {
+                edge += runLength * 0.26f * std::pow(along, 6.0f);
+            }
+            edge = std::min(edge, 0.47f);
+            float alpha = std::clamp((edge - r) / 0.025f, 0.0f, 1.0f);
+            for (const Spot& s : spots)
+            {
+                const float d = std::sqrt((u + 0.5f - s.x) * (u + 0.5f - s.x) + (v + 0.5f - s.y) * (v + 0.5f - s.y));
+                alpha = std::max(alpha, std::clamp((s.r - d) / 0.006f, 0.0f, 1.0f));
+            }
+            if (alpha <= 0)
+            {
+                continue;
+            }
+            // darker and wetter towards the hole, browner at the dried edge
+            const float wet = std::clamp(1 - r / std::max(0.05f, edge), 0.0f, 1.0f);
+            const float g = 0.85f + 0.3f * (grain[size_t(y) * size + x] - 0.5f);
+            float red = (72 - 36 * wet) * g, green = (9 - 6 * wet) * g, blue = (8 - 5 * wet) * g;
+            if (r < 0.05f) // the hole itself
+            {
+                red = 22, green = 6, blue = 6;
+            }
+            uint8_t* q = &p.rgba[(size_t(y) * size + x) * 4];
+            q[0] = uint8_t(std::clamp(red, 0.0f, 255.0f));
+            q[1] = uint8_t(std::clamp(green, 0.0f, 255.0f));
+            q[2] = uint8_t(std::clamp(blue, 0.0f, 255.0f));
+            q[3] = uint8_t(alpha * (0.85f + 0.15f * wet) * 255);
+        }
+    }
+    return p;
+}
+
+std::string BuildWounds(const fs::path& staging)
+{
+    const int variants = 3;
+    fs::create_directories(staging / "fx");
+    std::ostringstream models;
+    for (int n = 0; n < variants; n++)
+    {
+        const std::string raw = "wound" + std::to_string(n);
+        Picture picture = PaintWound(n + 1);
+        if (!GTextureFolder.empty())
+        {
+            const fs::path exposed = GTextureFolder / "default" / "fx" / (raw + ".png");
+            fs::create_directories(exposed.parent_path());
+            Poseidon::Image::FromRGBA(picture.width, picture.height, picture.rgba).Save(exposed.string());
+        }
+        if (const fs::path mine = TextureOverride(raw, ""); !mine.empty())
+        {
+            const Poseidon::Image img = Poseidon::Image::FromFile(mine.string()).ToRGBA();
+            if (img.valid())
+            {
+                picture.width = img.width(), picture.height = img.height(), picture.rgba = img.data();
+                std::cout << "  " << raw << ": using " << mine.filename().string() << std::endl;
+            }
+        }
+        if (!Poseidon::PAAEncoder::WritePAA((staging / "fx" / (raw + ".paa")).string(),
+                                            Poseidon::Image::FromRGBA(picture.width, picture.height, picture.rgba),
+                                            Poseidon::PixelFormat::ARGB4444))
+        {
+            throw std::runtime_error("cannot write " + raw + ".paa");
+        }
+
+        MLODW::WriterLod lod;
+        lod.resolution = 1;
+        const float c[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+        for (const auto& xy : c)
+        {
+            lod.points.push_back({xy[0], xy[1], 0, 0});
+        }
+        lod.normals.push_back({0, 0, 1});
+        lod.normals.push_back({0, 0, -1});
+        const std::string texture = "gr\\fx\\" + raw + ".paa";
+        for (int side = 0; side < 2; side++)
+        {
+            MLODW::WriterFace face;
+            face.texture = texture;
+            for (int k = 0; k < 4; k++)
+            {
+                const int i = side == 0 ? k : 3 - k;
+                MLODW::WriterVertex v;
+                v.point = i;
+                v.normal = side;
+                v.u = c[i][0] + 0.5f, v.v = 0.5f - c[i][1];
+                face.vertices.push_back(v);
+            }
+            lod.faces.push_back(face);
+        }
+        lod.properties.push_back({"autocenter", "0"});
+        const auto data = MLODW::WriteMlod({lod});
+        std::ofstream(staging / "fx" / (raw + ".p3d"), std::ios::binary)
+            .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+        models << (n ? "," : "") << "\"\\gr\\fx\\" << raw << "\"";
+    }
+    std::cout << "Wounds: " << variants << std::endl;
+    return "class CfgGRWounds\n{\n\tmodels[]={" + models.str() + "};\n\tsizeMin=0.12;\n\tsizeMax=0.18;\n};\n";
+}
+
 std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs::path& staging,
                          const std::vector<std::string>& gameConfig)
 {
@@ -6563,6 +6719,7 @@ void SetupMod(CLI::App& gr)
 
                 // Weapons.
                 const std::string weapons = BuildWeapons(grDir, cwaDir, staging, lines);
+                const std::string wounds = BuildWounds(staging);
                 const std::string voices = BuildVoices(grDir, staging);
                 const std::string music = BuildMusic(grDir, staging);
                 BuildFoliage(grDir, cwaDir, stagingRoot, staging, mod);
@@ -6587,6 +6744,7 @@ void SetupMod(CLI::App& gr)
                     }
                     cfg << "};\n\t\trequiredVersion=1.0;\n\t};\n};\n";
                     cfg << weapons;
+                    cfg << wounds;
                     cfg << voices;
                     cfg << music;
                     // The soldier's hand gun proxy ("beretta"): Cold War Assault has no

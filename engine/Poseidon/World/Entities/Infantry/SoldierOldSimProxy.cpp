@@ -422,6 +422,19 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         GEngine->SetPassKindHint(savedHint);
     }
 
+    // wounds where bullets struck (the body is animated now)
+    if (!_hitDecals.Empty())
+    {
+        const bool cockpit = level == type->_insideView || GWorld->GetCameraType() == CamGunner;
+        const render::PassKindHint savedHint = GEngine->GetPassKindHint();
+        if (cockpit)
+        {
+            GEngine->SetPassKindHint(render::PassKindHint::Cockpit);
+        }
+        _hitDecals.Draw(*this, level, transform, invTransform, z2, lights, cockpit);
+        GEngine->SetPassKindHint(savedHint);
+    }
+
     _mGunFireFrames--;
 }
 
