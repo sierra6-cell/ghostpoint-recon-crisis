@@ -27,12 +27,19 @@ class HitDecals
     // A bullet struck `man` at `modelPos` (model space, in his current pose),
     // travelling along `modelDir` (model space, unit).
     void Add(Man& man, Vector3Par modelPos, Vector3Par modelDir);
+    // A blast at `modelBlast` (model space) reached him, `strength` 0..1: a burn
+    // on the side facing it and its shrapnel's speckles round it.
+    void AddBlast(Man& man, Vector3Par modelBlast, float strength);
     // The stains on the man's LOD `level`, which is animated now.
     void Draw(Man& man, int level, const Matrix4& transform, const Matrix4& invTransform, float z2,
               const LightList& lights, bool cockpit) const;
     bool Empty() const { return _decals.empty(); }
 
   private:
+    // A stain of kind `kind` (0 bullet, 1 burn, 2 speckle) where the line along
+    // `modelDir` through `modelPos` meets the body; false when it does not.
+    bool AddDecal(Man& man, Vector3Par modelPos, Vector3Par modelDir, int kind);
+
     // A point on one of the body's triangles.
     struct Corner
     {

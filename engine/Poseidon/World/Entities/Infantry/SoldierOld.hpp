@@ -600,6 +600,10 @@ class Man : public Person
     bool _lastHitRight = false; // on his right side
     char _lastHitFrom = 'f';  // from the front, behind, his left or his right (f, b, l, r)
     Foundation::Time _lastHitTime;
+    // The last blast that reached him: the side it came from, and when.
+    char _lastBlastFrom = 'f';
+    Foundation::Time _lastBlastTime;
+    bool _blasted = false;
     // His death move, fixed when he dies (-1: not yet).
     int _deathMove = -1;
     // What dying leaves behind (the blood pool) is done.
@@ -698,6 +702,8 @@ class Man : public Person
     // A bullet struck him at `modelPos` (model space), travelling along `modelDir`:
     // a wound there (HitDecals).
     void AddHitDecal(Vector3Par modelPos, Vector3Par modelDir) { _hitDecals.Add(*this, modelPos, modelDir); }
+    // A blast at `worldPos` reached him, `strength` 0..1: its burn and shrapnel wounds.
+    void AddBlastWound(Vector3Par worldPos, float strength);
     // A bullet struck fire geometry component `component` at `modelPos`, travelling along
     // `modelDir` (model space): kept for the way he falls if it kills him.
     void NoteBulletHit(int component, Vector3Par modelPos, Vector3Par modelDir);

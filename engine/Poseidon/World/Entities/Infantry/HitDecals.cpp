@@ -10,17 +10,24 @@ namespace Poseidon
 {
 namespace
 {
-constexpr size_t MaxDecals = 16; // per soldier; the oldest goes first
+constexpr size_t MaxDecals = 48; // per soldier (a blast leaves many); the oldest goes first
 constexpr float RayBack = 0.6f;  // the bullet's line is traced from this far before the hit...
 constexpr float RayAhead = 0.6f; // ...to this far past it (the fire geometry's boxes are not the body)
 constexpr float Lift = 0.004f;   // the stain lies this far off the body
 
-// The stain models (CfgGRWounds >> models[]) and their size range.
+// The stain models (CfgGRWounds) of each kind of wound, and their size range:
+// bullet wounds (models[], sizeMin, sizeMax), a blast's burn on the side
+// facing it (blastModels[]...) and its shrapnel's speckles (speckModels[]...).
+struct WoundKind
+{
+    std::vector<Ref<LODShapeWithShadow>> shapes;
+    float sizeMin = 0, sizeMax = 0;
+    size_t maxTriangles = 160; // per stain and LOD
+};
 struct WoundModels
 {
     bool loaded = false;
-    std::vector<Ref<LODShapeWithShadow>> shapes;
-    float sizeMin = 0.16f, sizeMax = 0.24f;
+    WoundKind kinds[3];
 };
 
 const WoundModels& Models()
@@ -29,23 +36,45 @@ const WoundModels& Models()
     if (!models.loaded)
     {
         models.loaded = true;
-        if (const ParamEntry* cfg = Pars.FindEntry("CfgGRWounds"))
+        static const char* const prefixes[3] = {"", "blast", "speck"};
+        static const float defaults[3][2] = {{0.16f, 0.24f}, {0.7f, 0.9f}, {0.04f, 0.08f}};
+        static const size_t triangles[3] = {160, 900, 40};
+        const ParamEntry* cfg = Pars.FindEntry("CfgGRWounds");
+        for (int k = 0; k < 3; k++)
         {
-            if (const ParamEntry* list = cfg->FindEntry("models"))
+            WoundKind& kind = models.kinds[k];
+            kind.sizeMin = defaults[k][0], kind.sizeMax = defaults[k][1];
+            kind.maxTriangles = triangles[k];
+            if (!cfg)
+            {
+                continue;
+            }
+            const std::string prefix = prefixes[k];
+            auto name = [&](const char* tail)
+            {
+                std::string n = prefix.empty() ? std::string(tail) : prefix + tail;
+                if (!prefix.empty())
+                {
+                    n[prefix.size()] = char(std::toupper(static_cast<unsigned char>(n[prefix.size()])));
+                }
+                return n;
+            };
+            if (const ParamEntry* list = cfg->FindEntry(name("models").c_str()))
             {
                 for (int i = 0; i < list->GetSize(); i++)
                 {
-                    RStringB name = (*list)[i];
-                    if (Ref<LODShapeWithShadow> shape = Shapes.New(::GetShapeName(name), false, false))
+                    RStringB model = (*list)[i];
+                    if (Ref<LODShapeWithShadow> shape = Shapes.New(::GetShapeName(model), false, false))
                     {
-                        models.shapes.push_back(shape);
+                        kind.shapes.push_back(shape);
                     }
                 }
             }
-            if (cfg->FindEntry("sizeMin") && cfg->FindEntry("sizeMax"))
+            const std::string lo = name("sizeMin"), hi = name("sizeMax");
+            if (cfg->FindEntry(lo.c_str()) && cfg->FindEntry(hi.c_str()))
             {
-                models.sizeMin = (*cfg) >> "sizeMin";
-                models.sizeMax = (*cfg) >> "sizeMax";
+                kind.sizeMin = (*cfg) >> lo.c_str();
+                kind.sizeMax = (*cfg) >> hi.c_str();
             }
         }
     }
@@ -141,7 +170,6 @@ bool IsVisualLevel(const LODShape* shape, int level, int insideView)
 
 namespace
 {
-constexpr size_t MaxTriangles = 160; // per stain and LOD
 
 // A point being clipped: where it is on its body triangle, and in the stain's
 // plane (s, t: across it, from its centre).
@@ -201,17 +229,17 @@ Vector3 TriangleNormal(const Shape* body, const VertexIndex v[3], bool flip)
 }
 } // namespace
 
-void HitDecals::Add(Man& man, Vector3Par modelPos, Vector3Par modelDir)
+bool HitDecals::AddDecal(Man& man, Vector3Par modelPos, Vector3Par modelDir, int kindIndex)
 {
-    const WoundModels& models = Models();
+    const WoundKind& models = Models().kinds[kindIndex];
     if (!ENGINE_CONFIG.blood || models.shapes.empty())
     {
-        return;
+        return false;
     }
     LODShapeWithShadow* lodShape = man.GetShape();
     if (!lodShape)
     {
-        return;
+        return false;
     }
     const int insideView = man.Type()->_insideView;
 
@@ -222,7 +250,7 @@ void HitDecals::Add(Man& man, Vector3Par modelPos, Vector3Par modelDir)
     const Shape* look = models.shapes[variant]->LevelOpaque(0);
     if (!look || look->NFaces() <= 0)
     {
-        return;
+        return false;
     }
     const Poly& lookFace = look->Face(look->BeginFaces());
 
@@ -291,7 +319,7 @@ void HitDecals::Add(Man& man, Vector3Par modelPos, Vector3Par modelDir)
         levelMesh.level = level;
         std::vector<std::array<int, 3>> triangles;
         std::vector<std::pair<float, float>> uvs; // per corner
-        for (Offset o = body->BeginFaces(); o < body->EndFaces() && triangles.size() < MaxTriangles; body->NextFace(o))
+        for (Offset o = body->BeginFaces(); o < body->EndFaces() && triangles.size() < models.maxTriangles; body->NextFace(o))
         {
             const Poly& face = body->Face(o);
             for (int k = 1; k + 1 < face.N(); k++)
@@ -386,13 +414,69 @@ void HitDecals::Add(Man& man, Vector3Par modelPos, Vector3Par modelDir)
     }
     if (decal.levels.empty())
     {
-        return;
+        return false;
     }
     if (_decals.size() >= MaxDecals)
     {
         _decals.erase(_decals.begin());
     }
     _decals.push_back(std::move(decal));
+    return true;
+}
+
+void HitDecals::Add(Man& man, Vector3Par modelPos, Vector3Par modelDir)
+{
+    AddDecal(man, modelPos, modelDir, 0);
+}
+
+void HitDecals::AddBlast(Man& man, Vector3Par modelBlast, float strength)
+{
+    if (!ENGINE_CONFIG.blood)
+    {
+        return;
+    }
+    LODShapeWithShadow* lodShape = man.GetShape();
+    Shape* body = lodShape ? lodShape->Level(0) : nullptr;
+    if (!body || body->NPos() <= 0)
+    {
+        return;
+    }
+    // the centre of his body as it is posed now
+    man.Animate(0);
+    Vector3 sum = VZero;
+    for (int i = 0; i < body->NPos(); i++)
+    {
+        sum += body->Pos(i);
+    }
+    man.Deanimate(0);
+    const Vector3 centre = sum / float(body->NPos());
+    Vector3 toward = centre - modelBlast;
+    if (toward.SquareSize() < 1e-4f)
+    {
+        toward = VForward;
+    }
+    toward.Normalize();
+
+    // the burn, on the side facing the blast
+    AddDecal(man, centre, toward, 1);
+
+    // the shrapnel: lines from the blast to points over that side
+    Vector3 across = std::fabs(toward.Y()) < 0.9f ? toward.CrossProduct(VUp) : toward.CrossProduct(VAside);
+    across.Normalize();
+    const Vector3 along = across.CrossProduct(toward);
+    const int specks = 4 + toIntFloor(14 * std::clamp(strength, 0.0f, 1.0f));
+    for (int i = 0; i < specks; i++)
+    {
+        const float a = (GRandGen.RandomValue() - 0.5f) * 0.6f, b = (GRandGen.RandomValue() - 0.5f) * 1.3f;
+        const Vector3 target = centre + across * a + along * b;
+        Vector3 dir = target - modelBlast;
+        if (dir.SquareSize() < 1e-4f)
+        {
+            continue;
+        }
+        dir.Normalize();
+        AddDecal(man, target, dir, 2);
+    }
 }
 
 void HitDecals::Draw(Man& man, int level, const Matrix4& transform, const Matrix4& invTransform, float z2,

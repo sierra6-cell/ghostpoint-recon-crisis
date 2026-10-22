@@ -2132,8 +2132,10 @@ const DeathAnim DeathAnims[] = {
     {"737_tud_rleg_f", "Upright", "rleg", "f"},
     {"736_tud_rleg_b", "Upright", "rleg", "b"},
     {"738_tud_rleg_s", "Upright", "rleg", "lr"},
-    {"760_tud_exp_f", "Upright", "explosion", "f"},
-    {"759_tud_exp_b", "Upright", "explosion", "b"},
+    // (a blast's deaths are named for the way it throws him: _f forward,
+    // from a blast behind him)
+    {"760_tud_exp_f", "Upright", "explosion", "b"},
+    {"759_tud_exp_b", "Upright", "explosion", "f"},
     {"2012_tud_run_a", "Run", "any", "fblr"},
     {"2013_tud_run_b", "Run", "any", "fblr"},
     {"2014_tud_run_c", "Run", "any", "fblr"},
@@ -5813,70 +5815,281 @@ Picture PaintWound(uint32_t seed)
     return p;
 }
 
+// Smooth value noise (a few octaves, 0..1) over the unit square, from a seed.
+class ValueNoise
+{
+  public:
+    ValueNoise(uint32_t seed, std::initializer_list<int> octaves) : _octaves(octaves)
+    {
+        uint32_t state = seed * 2246822519u + 374761393u;
+        for (int n : _octaves)
+        {
+            std::vector<float> g(size_t(n + 1) * (n + 1));
+            for (auto& v : g)
+            {
+                state = state * 1664525u + 1013904223u;
+                v = (state >> 8) / 16777216.0f;
+            }
+            _grids.push_back(std::move(g));
+        }
+    }
+    float operator()(float u, float v) const
+    {
+        float sum = 0, weight = 0, amp = 1;
+        for (size_t o = 0; o < _octaves.size(); o++)
+        {
+            const int n = _octaves[o];
+            const float x = std::clamp(u, 0.0f, 1.0f) * n, y = std::clamp(v, 0.0f, 1.0f) * n;
+            const int x0 = std::min(int(x), n - 1), y0 = std::min(int(y), n - 1);
+            float fx = x - x0, fy = y - y0;
+            fx = fx * fx * (3 - 2 * fx), fy = fy * fy * (3 - 2 * fy);
+            const std::vector<float>& g = _grids[o];
+            auto at = [&](int i, int j) { return g[size_t(j) * (n + 1) + i]; };
+            const float a = at(x0, y0) + (at(x0 + 1, y0) - at(x0, y0)) * fx;
+            const float b = at(x0, y0 + 1) + (at(x0 + 1, y0 + 1) - at(x0, y0 + 1)) * fx;
+            sum += (a + (b - a) * fy) * amp;
+            weight += amp;
+            amp *= 0.5f;
+        }
+        return sum / weight;
+    }
+
+  private:
+    std::vector<int> _octaves;
+    std::vector<std::vector<float>> _grids;
+};
+
+// A blast's burn: a large irregular patch, faint (scorched and bloodied cloth)
+// inside, blackened and charred at its ragged edge, peppered with small dark
+// holes from the shrapnel.
+Picture PaintBurn(uint32_t seed)
+{
+    const int size = 512;
+    Picture p;
+    p.width = p.height = size;
+    p.rgba.assign(size_t(size) * size * 4, 0);
+    uint32_t state = seed * 2654435761u + 977u;
+    auto random = [&]()
+    {
+        state = state * 1664525u + 1013904223u;
+        return (state >> 8) / 16777216.0f;
+    };
+    const ValueNoise shape(seed * 7 + 1, {4, 9, 21}), grain(seed * 7 + 2, {24, 61}), char_(seed * 7 + 3, {11, 29});
+    struct Blot
+    {
+        float x, y, r;
+    };
+    std::vector<Blot> blots{{0, 0, 0.22f + 0.05f * random()}};
+    const int lobes = 4 + int(random() * 4);
+    for (int k = 0; k < lobes; k++)
+    {
+        const float a = random() * 6.2832f, d = 0.1f + 0.15f * random();
+        blots.push_back({std::cos(a) * d, std::sin(a) * d, 0.08f + 0.1f * random()});
+    }
+    struct Hole
+    {
+        float x, y, r;
+    };
+    std::vector<Hole> holes;
+    const int nHoles = 25 + int(random() * 30);
+    for (int k = 0; k < nHoles; k++)
+    {
+        const float a = random() * 6.2832f, d = 0.42f * std::sqrt(random());
+        holes.push_back({0.5f + std::cos(a) * d, 0.5f + std::sin(a) * d, 0.004f + 0.009f * random()});
+    }
+    for (int y = 0; y < size; y++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            const float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            const float cu = u - 0.5f, cv = v - 0.5f;
+            const float r = std::sqrt(cu * cu + cv * cv);
+            float inside = -1;
+            for (const Blot& b : blots)
+            {
+                inside = std::max(inside, b.r - std::sqrt((cu - b.x) * (cu - b.x) + (cv - b.y) * (cv - b.y)));
+            }
+            inside += 0.2f * (shape(u, v) - 0.5f);
+            inside = std::min(inside, 0.48f - r);
+            float red = 0, green = 0, blue = 0, alpha = 0;
+            if (inside > -0.02f)
+            {
+                const float g = grain(u, v);
+                const float edge = std::clamp((inside + 0.02f) / 0.03f, 0.0f, 1.0f);
+                // the charred band along the edge, its width broken up
+                const float band = 0.035f + 0.05f * char_(u, v);
+                const float burnt = std::clamp(1 - inside / band, 0.0f, 1.0f);
+                // inside: faint, blood soaked into scorched cloth
+                red = 68 * (0.8f + 0.4f * g), green = 12 * (0.8f + 0.4f * g), blue = 10 * (0.8f + 0.4f * g);
+                alpha = 0.28f + 0.2f * g;
+                // towards the edge: blackened
+                red = red + (14 - red) * burnt, green = green + (10 - green) * burnt, blue = blue + (8 - blue) * burnt;
+                alpha = alpha + (0.92f - alpha) * burnt * (0.7f + 0.3f * g);
+                alpha *= edge;
+            }
+            // the shrapnel's holes, inside the patch and round it
+            for (const Hole& h : holes)
+            {
+                const float d = std::sqrt((u - h.x) * (u - h.x) + (v - h.y) * (v - h.y));
+                const float hole = std::clamp((h.r - d) / 0.003f, 0.0f, 1.0f);
+                const float ring = std::clamp((h.r * 1.8f - d) / 0.004f, 0.0f, 1.0f) * 0.5f;
+                if (hole > 0 || ring > 0)
+                {
+                    const float a = std::max(hole * 0.95f, ring);
+                    red = red + ((hole > 0 ? 20 : 60) - red) * a;
+                    green = green + (6 - green) * a;
+                    blue = blue + (6 - blue) * a;
+                    alpha = std::max(alpha, a);
+                }
+            }
+            if (alpha <= 0)
+            {
+                continue;
+            }
+            uint8_t* q = &p.rgba[(size_t(y) * size + x) * 4];
+            q[0] = uint8_t(std::clamp(red, 0.0f, 255.0f));
+            q[1] = uint8_t(std::clamp(green, 0.0f, 255.0f));
+            q[2] = uint8_t(std::clamp(blue, 0.0f, 255.0f));
+            q[3] = uint8_t(std::clamp(alpha, 0.0f, 1.0f) * 255);
+        }
+    }
+    return p;
+}
+
+// A shrapnel wound: a small dark puncture, a ragged ring of blood round it.
+Picture PaintSpeck(uint32_t seed)
+{
+    const int size = 64;
+    Picture p;
+    p.width = p.height = size;
+    p.rgba.assign(size_t(size) * size * 4, 0);
+    const ValueNoise rag(seed * 11 + 5, {5, 13});
+    for (int y = 0; y < size; y++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            const float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            const float r = std::sqrt((u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f));
+            const float n = rag(u, v);
+            const float outer = 0.3f + 0.14f * (n - 0.5f);
+            const float hole = std::clamp((0.11f + 0.04f * (n - 0.5f) - r) / 0.03f, 0.0f, 1.0f);
+            const float ring = std::clamp((outer - r) / 0.08f, 0.0f, 1.0f);
+            const float alpha = std::max(hole * 0.95f, ring * 0.6f);
+            if (alpha <= 0)
+            {
+                continue;
+            }
+            uint8_t* q = &p.rgba[(size_t(y) * size + x) * 4];
+            q[0] = uint8_t(55 + (16 - 55) * hole);
+            q[1] = uint8_t(8 + (5 - 8) * hole);
+            q[2] = uint8_t(7 + (5 - 7) * hole);
+            q[3] = uint8_t(alpha * 255);
+        }
+    }
+    return p;
+}
+
+// The wound stains: quads a metre across in their XY plane (scaled down by the
+// engine), seen from both sides. Bullet wounds, a blast's burns and its
+// shrapnel's speckles, listed in CfgGRWounds; each texture exposed for editing
+// as <mod>\textures\default\fx\<name>.png.
 std::string BuildWounds(const fs::path& staging)
 {
-    const int variants = 3;
     fs::create_directories(staging / "fx");
-    std::ostringstream models;
-    for (int n = 0; n < variants; n++)
+    std::ostringstream cfg;
+    cfg << "class CfgGRWounds\n{\n";
+    struct Kind
     {
-        const std::string raw = "wound" + std::to_string(n);
-        Picture picture = PaintWound(n + 1);
-        if (!GTextureFolder.empty())
+        const char* name;   // file name stem
+        const char* prefix; // of the config entries
+        int variants;
+        float sizeMin, sizeMax;
+        Picture (*paint)(uint32_t);
+    };
+    const Kind kinds[] = {
+        {"wound", "", 3, 0.16f, 0.24f, PaintWound},
+        {"burn", "blast", 2, 0.7f, 0.9f, PaintBurn},
+        {"speck", "speck", 3, 0.04f, 0.08f, PaintSpeck},
+    };
+    int written = 0;
+    for (const Kind& kind : kinds)
+    {
+        std::ostringstream models;
+        for (int n = 0; n < kind.variants; n++)
         {
-            const fs::path exposed = GTextureFolder / "default" / "fx" / (raw + ".png");
-            fs::create_directories(exposed.parent_path());
-            Poseidon::Image::FromRGBA(picture.width, picture.height, picture.rgba).Save(exposed.string());
-        }
-        if (const fs::path mine = TextureOverride(raw, ""); !mine.empty())
-        {
-            const Poseidon::Image img = Poseidon::Image::FromFile(mine.string()).ToRGBA();
-            if (img.valid())
+            const std::string raw = kind.name + std::to_string(n);
+            Picture picture = kind.paint(n + 1);
+            if (!GTextureFolder.empty())
             {
-                picture.width = img.width(), picture.height = img.height(), picture.rgba = img.data();
-                std::cout << "  " << raw << ": using " << mine.filename().string() << std::endl;
+                const fs::path exposed = GTextureFolder / "default" / "fx" / (raw + ".png");
+                fs::create_directories(exposed.parent_path());
+                Poseidon::Image::FromRGBA(picture.width, picture.height, picture.rgba).Save(exposed.string());
             }
-        }
-        if (!Poseidon::PAAEncoder::WritePAA((staging / "fx" / (raw + ".paa")).string(),
-                                            Poseidon::Image::FromRGBA(picture.width, picture.height, picture.rgba),
-                                            Poseidon::PixelFormat::ARGB4444))
-        {
-            throw std::runtime_error("cannot write " + raw + ".paa");
-        }
+            if (const fs::path mine = TextureOverride(raw, ""); !mine.empty())
+            {
+                const Poseidon::Image img = Poseidon::Image::FromFile(mine.string()).ToRGBA();
+                if (img.valid())
+                {
+                    picture.width = img.width(), picture.height = img.height(), picture.rgba = img.data();
+                    std::cout << "  " << raw << ": using " << mine.filename().string() << std::endl;
+                }
+            }
+            if (!Poseidon::PAAEncoder::WritePAA((staging / "fx" / (raw + ".paa")).string(),
+                                                Poseidon::Image::FromRGBA(picture.width, picture.height, picture.rgba),
+                                                Poseidon::PixelFormat::ARGB4444))
+            {
+                throw std::runtime_error("cannot write " + raw + ".paa");
+            }
 
-        MLODW::WriterLod lod;
-        lod.resolution = 1;
-        const float c[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
-        for (const auto& xy : c)
-        {
-            lod.points.push_back({xy[0], xy[1], 0, 0});
-        }
-        lod.normals.push_back({0, 0, 1});
-        lod.normals.push_back({0, 0, -1});
-        const std::string texture = "gr\\fx\\" + raw + ".paa";
-        for (int side = 0; side < 2; side++)
-        {
-            MLODW::WriterFace face;
-            face.texture = texture;
-            for (int k = 0; k < 4; k++)
+            MLODW::WriterLod lod;
+            lod.resolution = 1;
+            const float c[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+            for (const auto& xy : c)
             {
-                const int i = side == 0 ? k : 3 - k;
-                MLODW::WriterVertex v;
-                v.point = i;
-                v.normal = side;
-                v.u = c[i][0] + 0.5f, v.v = 0.5f - c[i][1];
-                face.vertices.push_back(v);
+                lod.points.push_back({xy[0], xy[1], 0, 0});
             }
-            lod.faces.push_back(face);
+            lod.normals.push_back({0, 0, 1});
+            lod.normals.push_back({0, 0, -1});
+            const std::string texture = "gr\\fx\\" + raw + ".paa";
+            for (int side = 0; side < 2; side++)
+            {
+                MLODW::WriterFace face;
+                face.texture = texture;
+                for (int k = 0; k < 4; k++)
+                {
+                    const int i = side == 0 ? k : 3 - k;
+                    MLODW::WriterVertex v;
+                    v.point = i;
+                    v.normal = side;
+                    v.u = c[i][0] + 0.5f, v.v = 0.5f - c[i][1];
+                    face.vertices.push_back(v);
+                }
+                lod.faces.push_back(face);
+            }
+            lod.properties.push_back({"autocenter", "0"});
+            const auto data = MLODW::WriteMlod({lod});
+            std::ofstream(staging / "fx" / (raw + ".p3d"), std::ios::binary)
+                .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+            models << (n ? "," : "") << "\"\\gr\\fx\\" << raw << "\"";
+            written++;
         }
-        lod.properties.push_back({"autocenter", "0"});
-        const auto data = MLODW::WriteMlod({lod});
-        std::ofstream(staging / "fx" / (raw + ".p3d"), std::ios::binary)
-            .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-        models << (n ? "," : "") << "\"\\gr\\fx\\" << raw << "\"";
+        const std::string prefix = kind.prefix;
+        auto key = [&](const char* tail)
+        {
+            std::string k = prefix.empty() ? std::string(tail) : prefix + tail;
+            if (!prefix.empty())
+            {
+                k[prefix.size()] = char(std::toupper(static_cast<unsigned char>(k[prefix.size()])));
+            }
+            return k;
+        };
+        cfg << "\t" << key("models") << "[]={" << models.str() << "};\n"
+            << "\t" << key("sizeMin") << "=" << kind.sizeMin << ";\n"
+            << "\t" << key("sizeMax") << "=" << kind.sizeMax << ";\n";
     }
-    std::cout << "Wounds: " << variants << std::endl;
-    return "class CfgGRWounds\n{\n\tmodels[]={" + models.str() + "};\n\tsizeMin=0.16;\n\tsizeMax=0.24;\n};\n";
+    cfg << "};\n";
+    std::cout << "Wounds: " << written << std::endl;
+    return cfg.str();
 }
 
 std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs::path& staging,

@@ -43,6 +43,17 @@ void Man::NoteBulletHit(int component, Vector3Par modelPos, Vector3Par modelDir)
     _lastHitTime = Glob.time;
 }
 
+void Man::AddBlastWound(Vector3Par worldPos, float strength)
+{
+    const Vector3 modelBlast = PositionWorldToModel(worldPos);
+    _hitDecals.AddBlast(*this, modelBlast, strength);
+    // the side it came from, in his own frame (forward +Z, right +X)
+    const float fz = modelBlast.Z(), fx = modelBlast.X();
+    _lastBlastFrom = std::fabs(fz) >= std::fabs(fx) ? (fz >= 0 ? 'f' : 'b') : (fx >= 0 ? 'r' : 'l');
+    _lastBlastTime = Glob.time;
+    _blasted = true;
+}
+
 Vector3 Man::RestingBodyPosition()
 {
     Shape* body = _shape->Level(0);
@@ -101,7 +112,9 @@ MoveId Man::ChooseDeathMove() const
     }
 
     // what killed him: the bullet that struck him last, or else a blast
-    const bool bullet = _lastHitZone >= 0 && Glob.time - _lastHitTime < 2;
+    // (the more recent of the last bullet and the last blast)
+    const bool blast = _blasted && Glob.time - _lastBlastTime < 2;
+    const bool bullet = _lastHitZone >= 0 && Glob.time - _lastHitTime < 2 && (!blast || _lastHitTime > _lastBlastTime);
     std::string zone = "explosion";
     if (bullet)
     {
@@ -121,7 +134,10 @@ MoveId Man::ChooseDeathMove() const
                 break;
         }
     }
-    const char from = bullet ? _lastHitFrom : "fblr"[toIntFloor(GRandGen.RandomValue() * 3.999f)];
+    // a blast's side is its own; nothing known, any
+    const char from = bullet ? _lastHitFrom
+                      : blast ? _lastBlastFrom
+                              : "fblr"[toIntFloor(GRandGen.RandomValue() * 3.999f)];
     const std::string side(1, from);
 
     // the closest Ghost Recon has: that zone from that side, that zone, the

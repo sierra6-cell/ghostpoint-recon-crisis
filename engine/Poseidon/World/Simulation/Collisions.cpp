@@ -34,6 +34,7 @@ using Poseidon::Foundation::MStorage;
 #include <Poseidon/Network/Network.hpp>
 #include <Poseidon/World/Scene/Thing.hpp>
 #include <Poseidon/Dev/Diag/DiagModes.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #define PROFILE_COLLISIONS 1
 
 #if PROFILE_COLLISIONS
@@ -1149,6 +1150,21 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
                 float unshieldedHit = hit * unshielded;
 
                 obj->IndirectDammage(shot, owner, pos, unshieldedHit, type->indirectHitRange);
+                // a blast reaching a soldier: a burn on the side facing it and
+                // shrapnel wounds, by how hard it hit him (the indirect hit's falloff)
+                if (type->explosive && unshielded > 0)
+                {
+                    if (Man* man = dyn_cast<Man>(obj))
+                    {
+                        const float d = floatMax(0.1f, man->Position().Distance(pos));
+                        const float range = floatMax(0.1f, type->indirectHitRange);
+                        const float strength = unshielded * (d < range ? 1 : Square(range / d));
+                        if (strength > 0.4f)
+                        {
+                            man->AddBlastWound(pos, strength);
+                        }
+                    }
+                }
                 Vehicle* veh = dyn_cast<Vehicle>(obj);
                 if (veh && shot)
                 {
