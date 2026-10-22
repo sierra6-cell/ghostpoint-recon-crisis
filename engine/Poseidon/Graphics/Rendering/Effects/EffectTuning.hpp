@@ -57,9 +57,12 @@ constexpr float ImpactDustFadeOut = 30.0f;
 // Blood from bullet hits: a wide, faint cloud (multipliers of CfgCloudlets
 // CraterBlood) and a spray of small opaque drops that fall under gravity.
 constexpr float BloodSize = 4.0f;            // x stock
-constexpr float BloodAlpha = 0.1f;            // absolute
-constexpr int BloodDropCount = 14;
-constexpr float BloodDropSize = 0.035f;      // metres
+constexpr float BloodAlpha = 0.12f;           // absolute, per puff
+// Stock CraterBlood drops a puff every 0.005 s for 0.1 s: about 20 stacked
+// puffs, near-opaque whatever each one's alpha. This gives about 3.
+constexpr float BloodInterval = 0.035f;
+constexpr int BloodDropCount = 20;
+constexpr float BloodDropSize = 0.06f;       // metres
 constexpr float BloodDropMinSpeed = 1.5f;    // m/s
 constexpr float BloodDropMaxSpeed = 4.5f;
 constexpr float BloodDropForward = 0.6f;     // how much the spray follows the bullet; the rest is random
@@ -163,6 +166,7 @@ inline void TuneBlood(DustSource& dust)
 {
     dust.SetSize(dust.GetSize() * BloodSize, dust.GetSourceSize() * BloodSize);
     dust.SetAlpha(BloodAlpha);
+    dust.SetInterval(BloodInterval);
 }
 
 inline void SetupBloodDrops(CloudletSource& drops)
