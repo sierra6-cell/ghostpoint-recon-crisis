@@ -110,12 +110,14 @@ void Man::ProcessMoveFunction(ActionContextBase* context)
                 Matrix4 transform(MIdentity);
                 transform.SetOrientation(Matrix3(MRotationY, azimut));
 
-                Vector3Val pos = Position();
-                float surfY = GLandscape->RoadSurfaceY(pos + VUp * 0.5f);
                 if (!shape)
                 {
                     break;
                 }
+                // under the body where it came to rest (Ghost Recon's deaths
+                // carry it a metre or two from where he stood)
+                const Vector3 pos = RestingBodyPosition();
+                float surfY = GLandscape->RoadSurfaceY(pos + VUp * 0.5f);
 
                 Vector3 offset = transform.Rotate(shape->BoundingCenter());
                 transform.SetPosition(Vector3(pos[0], surfY, pos[2]) + offset);
@@ -123,7 +125,9 @@ void Man::ProcessMoveFunction(ActionContextBase* context)
                 float ttl = 180.0f + 420.0f * GRandGen.RandomValue();
                 Slop* slop = new Slop(shape, VehicleTypes.New("slop"), transform, ttl);
                 slop->SetTransform(transform);
-                slop->SetAlpha(0.7f);
+                // darker (soaked into the ground) and fainter than the stock pool
+                slop->SetConstantColor(PackedColor(Color(0.45f, 0.38f, 0.38f, 1)));
+                slop->SetAlpha(0.45f);
                 GWorld->AddAnimal(slop);
             }
             break;

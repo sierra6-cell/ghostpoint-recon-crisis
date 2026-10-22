@@ -43,6 +43,24 @@ void Man::NoteBulletHit(int component, Vector3Par modelPos, Vector3Par modelDir)
     _lastHitTime = Glob.time;
 }
 
+Vector3 Man::RestingBodyPosition()
+{
+    Shape* body = _shape->Level(0);
+    if (!body || body->NPos() <= 0)
+    {
+        return Position();
+    }
+    Animate(0);
+    Vector3 sum = VZero;
+    for (int i = 0; i < body->NPos(); i++)
+    {
+        sum += body->Pos(i);
+    }
+    const Vector3 centre = PositionModelToWorld(sum / float(body->NPos()));
+    Deanimate(0);
+    return centre;
+}
+
 MoveId Man::ChooseDeathMove() const
 {
     const ParamEntry* cfg = Pars.FindEntry("CfgGRDeaths");

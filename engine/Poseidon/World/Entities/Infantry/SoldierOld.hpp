@@ -604,6 +604,9 @@ class Man : public Person
     int _deathMove = -1;
     // Ghost Recon's death for the way he was killed (CfgGRDeaths), or MoveIdNone.
     MoveId ChooseDeathMove() const;
+    // The centre of his body as it is posed now (a corpse: where it came to rest), in
+    // world space.
+    Vector3 RestingBodyPosition();
 
   protected:
     bool _nearCover; // weapon can rest on an obstacle just in front
