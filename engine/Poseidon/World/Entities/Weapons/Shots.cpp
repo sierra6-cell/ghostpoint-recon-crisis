@@ -814,7 +814,9 @@ void ShotBullet::Simulate(float deltaT, SimulationImportance prec)
 Vector3 ShotBullet::TracerTail() const
 {
     const float speed = Speed().Size();
-    if (speed < 1)
+    // Not simulated yet: no muzzle position known, so no streak (it used to
+    // measure from the world origin and reach a full length behind the gun).
+    if (speed < 1 || !_pathStartValid)
     {
         return _end;
     }
