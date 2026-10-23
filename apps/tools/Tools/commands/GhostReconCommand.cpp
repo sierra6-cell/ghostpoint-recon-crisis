@@ -1804,6 +1804,10 @@ const SpecialState SpecialStates[] = {
     {"StandWalkLB", "924_npc_wlkb3", false, false, true, 1},
     {"StandWalkRB", "924_npc_wlkb3", false, false, true, 1},
     {"StandRunF", "923_npc_wlk3", false, false, true, 1.8f},
+    // the pistol's magazine change (AddHandGunMoves), standing, kneeling, prone
+    {"HandGunStandReloadMagazine", "161_tue_pst_mag", false, false, false, 1},
+    {"HandGunCrouchReloadMagazine", "420_tce_pst_mag", false, false, false, 1},
+    {"HandGunLyingReloadMagazine", "559_tpe_pst_mag", false, false, false, 1},
     // turning on the spot, the rifle on the back: the pivot's legs, the NPC
     // idle's free arms (the combat pivot would bring the rifle round)
     {"StandTurnL", "1075_tum_pivot_l", false, false, false, 1, "1035_npc_bs_frm"},
@@ -2474,6 +2478,11 @@ void AddHandGunMoves(std::vector<std::string>& lines)
             extra.push_back(std::string("\t\t\tactions=\"") + actions + "\";");
             extra.push_back("\t\t\tfile=\"\";");
             extra.push_back("\t\t\tshowHandGun=1;"); // the pistol is drawn in the right hand
+            // not the rifle stance's idle variants (rifle states: the pistol
+            // would be put away for them), nor taken for the rifle stance
+            extra.push_back("\t\t\tvariantsAI[]={};");
+            extra.push_back("\t\t\tvariantsPlayer[]={};");
+            extra.push_back("\t\t\tequivalentTo=\"" + name + "\";");
             extra.push_back("\t\t};");
         };
         for (const auto& s : stances)
@@ -2491,6 +2500,19 @@ void AddHandGunMoves(std::vector<std::string>& lines)
             for (const char* turn : {"TurnL", "TurnR"})
             {
                 state(std::string(s.name) + turn, std::string(s.rifleMoves) + turn, actions.c_str());
+            }
+            // the pistol's magazine change, from the stance and back to it
+            {
+                const std::string reload = std::string(s.name) + "ReloadMagazine";
+                extra.push_back("\t\tclass " + reload + ": " + s.rifle + "ReloadMagazine");
+                extra.push_back("\t\t{");
+                extra.push_back("\t\t\tactions=\"" + actions + "\";");
+                extra.push_back("\t\t\tfile=\"\";");
+                extra.push_back("\t\t\tspeed=-1;");
+                extra.push_back("\t\t\tshowHandGun=1;");
+                extra.push_back(std::string("\t\t\tconnectFrom[]={\"") + s.name + "\",1};");
+                extra.push_back(std::string("\t\t\tconnectTo[]={\"") + s.name + "\",1};");
+                extra.push_back("\t\t};");
             }
             // Switching weapons plays two one-shot states between the two stances:
             // the weapon in the hands put away (CombatToHandGunStand), then the
@@ -2552,6 +2574,13 @@ void AddHandGunMoves(std::vector<std::string>& lines)
             }
             set("turnL", std::string(s.name) + "TurnL");
             set("turnR", std::string(s.name) + "TurnR");
+            // aware (relaxed) soldiers stand and turn with the pistol too: the
+            // rifle's relaxed moves would put it back in their hands
+            set("stopRelaxed", s.name);
+            set("turnLRelaxed", std::string(s.name) + "TurnL");
+            set("turnRRelaxed", std::string(s.name) + "TurnR");
+            // changing the pistol's magazine, not the rifle's
+            set("reloadMagazine", std::string(s.name) + "ReloadMagazine");
             extra.push_back("\t\t\tupDegree=" + std::to_string(s.upDegree) + ";");
             extra.push_back("\t\t};");
         }
@@ -6993,6 +7022,25 @@ void SetupMod(CLI::App& gr)
                 // Recon skeleton (GR::RetargetRtm), from the stock soldier they were
                 // made for.
                 {
+                    // Moves Ghost Recon has nothing like, the rifle on the back:
+                    // sitting down, saluting, gesturing while talking or at
+                    // someone, and the safe stance's idle variant (the stock one
+                    // looks round, Ghost Recon's stand still)
+                    auto isStockWithSlungRifle = [](const std::string& state)
+                    {
+                        if (state == "StandVar2")
+                        {
+                            return true;
+                        }
+                        for (const char* part : {"SitDown", "Salute", "Talk", "StrokeFist"})
+                        {
+                            if (Contains(state, part))
+                            {
+                                return true;
+                            }
+                        }
+                        return false;
+                    };
                     auto isVehicle = [&](const std::string& state)
                     {
                         std::string s = state;
@@ -7022,7 +7070,7 @@ void SetupMod(CLI::App& gr)
                                 return true;
                             }
                         }
-                        return false;
+                        return isStockWithSlungRifle(state);
                     };
                     auto fileOf = [&](const std::string& state)
                     {
@@ -7058,14 +7106,20 @@ void SetupMod(CLI::App& gr)
                         {
                             continue;
                         }
+                        // the rifle on the back unless he sits in a vehicle
+                        const bool slung = state.rfind("Stand", 0) == 0 || state.rfind("Civil", 0) == 0 ||
+                                           isStockWithSlungRifle(state);
                         plan.stockRtm = file;
-                        plan.rtm = "v_" + file;
+                        plan.rtm = (slung ? "s_" : "v_") + file;
                         vehicleStates++;
                         if (!written.insert(plan.rtm).second)
                         {
                             continue;
                         }
-                        auto rtm = GR::RetargetRtm(skeleton, GR::CharacterScale, ReadStockAnimation(stockDir / file), rig);
+                        GR::WeaponPlacement weapons;
+                        weapons.rifleInHands = !slung;
+                        auto rtm = GR::RetargetRtm(skeleton, GR::CharacterScale, ReadStockAnimation(stockDir / file), rig,
+                                                   weapons);
                         auto data = GR::WriteRtm(rtm);
                         std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
                             .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));

@@ -192,8 +192,10 @@ struct StockRig
 // (Ghost Recon binds its arms straight out, the stock soldier along his
 // sides), and the bones are chained down the Ghost Recon skeleton from the
 // hips, which go where the stock hips take them, so the character keeps his
-// own proportions. The weapon bones follow the right hand.
-RtmAnimation RetargetRtm(const Model& character, float scale, const StockAnimation& stock, const StockRig& rig);
+// own proportions. The weapon bones follow the right hand, or, by `weapons`,
+// the weapons not in the hands are slung (on the spine, as ToRtm slings them).
+RtmAnimation RetargetRtm(const Model& character, float scale, const StockAnimation& stock, const StockRig& rig,
+                         WeaponPlacement weapons = {});
 
 // A complete soldier model for the engine from a Ghost Recon character and its
 // lower-detail versions (CHR, _a, _b): visual LODs with bone selections and
