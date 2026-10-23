@@ -1082,6 +1082,13 @@ std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
 // to <mod>\sights\default\<file>.png. Empty: off.
 fs::path GSightFolder;
 
+// Weapon models the user can edit: `gr mod` writes each converted weapon to
+// <mod>\models\default\<file>.p3d (MLOD, every LOD with its selections and
+// memory points: Object Builder, or Blender with the Arma Toolbox) and, for
+// reference, <mod>\models\default\obj\<file>.obj with its textures; a model
+// saved as <mod>\models\<file>.p3d is put in the mod instead. Empty: off.
+fs::path GModelFolder;
+
 std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file)
 {
     // sights over the whole screen 2048 pixels, about the screen's own (crisp at
@@ -1259,6 +1266,71 @@ void WriteCharacterObj(const std::string& input, const std::string& output, cons
     std::cout << input << " -> " << output << std::endl;
 }
 
+// A QOB model as Wavefront OBJ, its .mtl and PNG textures next to it; `bothSides`:
+// every face also wound the other way, shown from either side in any viewer.
+void WriteQobObj(const GR::Model& model, const fs::path& input, const fs::path& output, bool bothSides = true)
+{
+    const fs::path& out = output;
+    const fs::path dir = out.parent_path().empty() ? fs::path(".") : out.parent_path();
+    fs::create_directories(dir);
+    const std::string stem = out.stem().string();
+    auto images = LoadTextures(model, input);
+    std::ofstream mtl(dir / (stem + ".mtl"));
+    for (size_t t = 0; t < model.textures.size(); t++)
+    {
+        const std::string png = stem + "_" + Lower(fs::path(model.textures[t].name).stem().string()) + ".png";
+        mtl << "newmtl tex" << t << "\nKd 1 1 1\nKa 0 0 0\nKs 0 0 0\nillum 1\n";
+        if (t < images.size() && !images[t].rgba.empty())
+        {
+            Poseidon::Image::FromRGBA(images[t].width, images[t].height, images[t].rgba)
+                .Save((dir / png).string());
+            mtl << "map_Kd " << png << "\n";
+        }
+        mtl << "\n";
+    }
+    std::ofstream obj(out);
+    obj << "# " << input.filename().string() << " (Ghost Recon), exported by PoseidonTools gr obj\n"
+        << "mtllib " << stem << ".mtl\n";
+    size_t positionBase = 1, uvBase = 1, normalBase = 1;
+    for (const auto& o : model.objects)
+    {
+        obj << "o " << (o.name.empty() ? "part" : o.name) << "\n";
+        for (const auto& p : o.positions)
+        {
+            obj << "v " << p.x << " " << p.z << " " << -p.y << "\n";
+        }
+        for (const auto& mesh : o.meshes)
+        {
+            for (const auto& uv : mesh.uvs)
+            {
+                obj << "vt " << uv.x << " " << 1 - uv.y << "\n";
+            }
+            for (const auto& n : mesh.normals)
+            {
+                obj << "vn " << n.x << " " << n.z << " " << -n.y << "\n";
+            }
+            obj << "usemtl tex" << std::max(0, mesh.textureIndex) << "\n";
+            for (const auto& f : mesh.faces)
+            {
+                for (int side = 0; side < (bothSides ? 2 : 1); side++)
+                {
+                    const std::array<int, 3> order = side == 0 ? std::array<int, 3>{0, 1, 2} : std::array<int, 3>{0, 2, 1};
+                    obj << "f";
+                    for (int k : order)
+                    {
+                        obj << " " << positionBase + f.position[k] << "/" << uvBase + f.corner[k] << "/"
+                            << normalBase + f.corner[k];
+                    }
+                    obj << "\n";
+                }
+            }
+            uvBase += mesh.uvs.size();
+            normalBase += mesh.normals.size();
+        }
+        positionBase += o.positions.size();
+    }
+}
+
 void SetupObj(CLI::App& gr)
 {
     auto* cmd = gr.add_subcommand("obj", "Export a QOB or CHR model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
@@ -1278,66 +1350,7 @@ void SetupObj(CLI::App& gr)
                     WriteCharacterObj(input, output, pose, armsForward);
                     return;
                 }
-                GR::Model model = GR::ReadQob(ReadFile(input));
-                const fs::path out(output);
-                const fs::path dir = out.parent_path().empty() ? fs::path(".") : out.parent_path();
-                fs::create_directories(dir);
-                const std::string stem = out.stem().string();
-                auto images = LoadTextures(model, input);
-                std::ofstream mtl(dir / (stem + ".mtl"));
-                for (size_t t = 0; t < model.textures.size(); t++)
-                {
-                    const std::string png = stem + "_" + Lower(fs::path(model.textures[t].name).stem().string()) + ".png";
-                    mtl << "newmtl tex" << t << "\nKd 1 1 1\nKa 0 0 0\nKs 0 0 0\nillum 1\n";
-                    if (t < images.size() && !images[t].rgba.empty())
-                    {
-                        Poseidon::Image::FromRGBA(images[t].width, images[t].height, images[t].rgba)
-                            .Save((dir / png).string());
-                        mtl << "map_Kd " << png << "\n";
-                    }
-                    mtl << "\n";
-                }
-                std::ofstream obj(out);
-                obj << "# " << fs::path(input).filename().string() << " (Ghost Recon), exported by PoseidonTools gr obj\n"
-                    << "mtllib " << stem << ".mtl\n";
-                size_t positionBase = 1, uvBase = 1, normalBase = 1;
-                for (const auto& o : model.objects)
-                {
-                    obj << "o " << (o.name.empty() ? "part" : o.name) << "\n";
-                    for (const auto& p : o.positions)
-                    {
-                        obj << "v " << p.x << " " << p.z << " " << -p.y << "\n";
-                    }
-                    for (const auto& mesh : o.meshes)
-                    {
-                        for (const auto& uv : mesh.uvs)
-                        {
-                            obj << "vt " << uv.x << " " << 1 - uv.y << "\n";
-                        }
-                        for (const auto& n : mesh.normals)
-                        {
-                            obj << "vn " << n.x << " " << n.z << " " << -n.y << "\n";
-                        }
-                        obj << "usemtl tex" << std::max(0, mesh.textureIndex) << "\n";
-                        for (const auto& f : mesh.faces)
-                        {
-                            // both windings: shown from either side in any viewer
-                            for (const auto& order : {std::array<int, 3>{0, 1, 2}, std::array<int, 3>{0, 2, 1}})
-                            {
-                                obj << "f";
-                                for (int k : order)
-                                {
-                                    obj << " " << positionBase + f.position[k] << "/" << uvBase + f.corner[k] << "/"
-                                        << normalBase + f.corner[k];
-                                }
-                                obj << "\n";
-                            }
-                        }
-                        uvBase += mesh.uvs.size();
-                        normalBase += mesh.normals.size();
-                    }
-                    positionBase += o.positions.size();
-                }
+                WriteQobObj(GR::ReadQob(ReadFile(input)), input, output);
                 std::cout << input << " -> " << output << std::endl;
             }
             catch (const std::exception& e)
@@ -6239,6 +6252,19 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         }
         auto lods = GR::ToWeaponLods(model, options);
         auto data = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
+        if (!GModelFolder.empty())
+        {
+            fs::create_directories(GModelFolder / "default" / "obj");
+            std::ofstream(GModelFolder / "default" / (file + ".p3d"), std::ios::binary)
+                .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+            WriteQobObj(model, qob, GModelFolder / "default" / "obj" / (file + ".obj"), false);
+            const fs::path edited = GModelFolder / (file + ".p3d");
+            if (fs::exists(edited))
+            {
+                data = ReadFile(edited);
+                std::cout << "  model " << file << ": using " << edited.string() << std::endl;
+            }
+        }
         std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)
             .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
         ConvertTextures(model, qob, staging.string(), texPrefix, true, "weapons");
@@ -6882,6 +6908,7 @@ void SetupMod(CLI::App& gr)
             {
                 fs::path mod = fs::absolute(modDir);
                 GSightFolder = mod / "sights";
+                GModelFolder = mod / "models";
                 GTextureFolder = mod / "textures";
                 GIconFolder = mod / "icons";
                 // Built next to the mod, not in it (the game loads the mod folder and
