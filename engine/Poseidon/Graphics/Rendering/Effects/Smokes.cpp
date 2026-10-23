@@ -277,12 +277,30 @@ void SmokeSourceVehicle::SimulateExplosion()
             float fireTime = type.hit * 0.002;
             saturate(fireSize, 0.25, 1.25);
             saturate(fireTime, 0.25, 1.25);
-            _fire.SetSize(fireSize);
-            _darkFire.SetSize(fireSize);
+            // a larger fireball, its puffs spread wider and fewer (irregular),
+            // more transparent
+            const float bigFire = fireSize * EffectTuning::VehicleFireSize;
+            _fire.SetSize(bigFire, bigFire * EffectTuning::VehicleFireSpread);
+            _darkFire.SetSize(bigFire, bigFire * EffectTuning::VehicleFireSpread);
+            _fire.SetAlpha(EffectTuning::VehicleFireAlpha);
+            _darkFire.SetAlpha(EffectTuning::VehicleFireAlpha);
+            _fire.SetInterval(_fire.GetInterval() * EffectTuning::VehicleFireInterval);
+            _darkFire.SetInterval(_darkFire.GetInterval() * EffectTuning::VehicleFireInterval);
+            _fire.SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
+            _fire.SetColor(EffectTuning::FireTint);
+            _fire.SetTimes(EffectTuning::VehicleFireDuration, _fire.GetAnimPeriod());
+            _darkFire.SetTimes(EffectTuning::VehicleFireDuration, _darkFire.GetAnimPeriod());
             _fire.Start(fireTime);
             _darkFire.Start(fireTime);
+            // then black smoke billowing out of the wreck for minutes
             float rndTime = GRandGen.RandomValue() * 0.4 + 0.8;
-            SetSourceTimes(0, 40 * rndTime, 40 * rndTime);
+            SetSourceTimes(0, EffectTuning::VehicleSmokeLive * rndTime, EffectTuning::VehicleSmokeOut * rndTime);
+            SetColor(EffectTuning::VehicleSmokeColor * (0.8f + 0.4f * GRandGen.RandomValue()));
+            SetDensity(EffectTuning::VehicleSmokeDensity);
+            SmokeSource::SetSize(_size * EffectTuning::VehicleSmokeSize, _sourceSize);
+            SetTimes(4.0f, 3.0f);
+            SetFades(4.0f, 0.5f, 10.0f);
+            SetClimbRate(-0.3f, 0, 4.0f);
             // sound of explosion
             const ParamEntry& par = Pars >> "CfgDestroy" >> "EngineHit";
             SoundPars soundPars;
@@ -1369,6 +1387,13 @@ void Crater::Init(float timeToLive, float size, bool smoke, bool blood, bool wat
         _smoke3.Load(Pars >> "CfgCloudlets" >> "CraterSmoke3");
         _smoke3.SetSize(1.0 * cloudletSize, 1.5 * size);
         _smoke3.SetColor(_smoke3.GetColor() * (0.6 + 0.4 * GRandGen.RandomValue()));
+        // smoke like the guns', lingering; the third source not at all; pale
+        // dust thrown along the ground (simulated below), hanging like the
+        // vehicles' dust
+        EffectTuning::TuneBlastSmoke(_smoke1, cloudletSize);
+        EffectTuning::TuneBlastSmoke(_smoke2, cloudletSize);
+        _smoke3.SetSourceTimes(0, 0, 0);
+        EffectTuning::TuneBlastDust(_dust, size);
     }
     else
     {
@@ -1429,6 +1454,14 @@ void Crater::Simulate(float deltaT, SimulationImportance prec)
         if (!_isSmoke)
         {
             _dust.Simulate(Position(), Speed() + up, density, deltaT);
+        }
+        else
+        {
+            // a blast's dust thrown out along the ground
+            const float angle = GRandGen.RandomValue() * 2 * H_PI;
+            const Vector3 out(cosf(angle) * EffectTuning::BlastDustOutward, 0.5f,
+                              sinf(angle) * EffectTuning::BlastDustOutward);
+            _dust.Simulate(Position(), Speed() + out, density, deltaT);
         }
     }
     Smoke::Simulate(deltaT, prec);
@@ -1866,8 +1899,10 @@ Explosion::Explosion(LODShapeWithShadow* shape, Vehicle* owner, float duration)
     _fire.Load(Pars >> "CfgCloudlets" >> "Explosion");
     _fire.SetSize(_fire.GetSize(), coef * _fire.GetSourceSize());
     _fire.SetInterval(Square(invCoef) * _fire.GetInterval());
-    _fire.Start(duration * 0.05);
-    _minLightTime = 0.2;
+    // a very brief, irregular flash
+    EffectTuning::TuneBlastFlash(_fire);
+    _fire.Start(duration * 0.05 * EffectTuning::BlastFlashTime);
+    _minLightTime = EffectTuning::BlastFlashLight;
 }
 
 Explosion::~Explosion() = default;

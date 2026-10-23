@@ -218,6 +218,8 @@ class CloudletSource: public SerializeClass
 	float GetMaxYSpeed() const {return _cloudletMaxYSpeed;}
 	// cloudlets keep the colour set by SetColor all their life
 	void ResetTemperatureTable();
+	// the temperature (on the loaded table) cloudlets are born at, and its change per second
+	void SetTemperatures( float initT, float deltaT ) {_cloudletInitT=initT; _cloudletDeltaT=deltaT;}
 
 	Cloudlet *Drop( Vector3Par pos, Vector3Par speed );
 	void Simulate
@@ -351,6 +353,8 @@ class SmokeSource: public CloudletSource
 		_outInv=( out>0 ? 1/out :0 );
 		_out=_outTime=out;
 	}
+	// how thick its cloudlets are (their alpha is 0.7 of it)
+	void SetDensity( float density ) {_density=density;}
 	void SetSourceTimes( float in, float live, float out )
 	{
 		_timeToLive=live;

@@ -123,6 +123,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         if (internalCamera && input.IsMouseTurnActive() && !input.IsLookAroundEnabled())
         {
             _turnWanted = 0;
+            float forcedTurn = 0; // the body turn the aim forces past the floating zone
             float minTurn, maxTurn;
             GetFloatZone(minTurn, maxTurn);
             if (stationary)
@@ -145,13 +146,13 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             else if (_gunYRotWanted < minTurn)
             {
                 // force turn right
-                _turnToDo = minTurn - _gunYRotWanted;
+                _turnToDo = forcedTurn = minTurn - _gunYRotWanted;
                 _gunYRotWanted = minTurn;
             }
             else if (_gunYRotWanted > maxTurn)
             {
                 // force turn left
-                _turnToDo = maxTurn - _gunYRotWanted;
+                _turnToDo = forcedTurn = maxTurn - _gunYRotWanted;
                 _gunYRotWanted = maxTurn;
             }
             // The camera follows the aim through the twist: the aim stays within
@@ -174,9 +175,13 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             // Moving off with the torso twisted: the body turns to where the camera
             // looks (the legs come round to the view, not the view to the legs),
             // so the soldier walks where he is looking.
+            // (on top of the turn the aim forced past the floating zone this
+            // frame: replaced by the camera's alone, the mouse's movement past
+            // the zone was dropped and caught up again, a jitter while sprinting
+            // or strafing, whose zones are narrow)
             if (!stationary && fabs(_camTwist) > 0.01f)
             {
-                _turnToDo = -_camTwist;
+                _turnToDo = forcedTurn - _camTwist;
             }
             _camTwistWorld = DirectionModelToWorld(Matrix3(MRotationY, _camTwist) * VForward);
         }

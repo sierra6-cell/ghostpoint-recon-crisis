@@ -202,4 +202,90 @@ inline void SetupMuzzleFlash(CloudletSource& flash)
     flash.SetFades(0.0f, 0.0f, MuzzleFlashFadeOut);
     flash.SetClimbRate(0, 0, 0);
 }
+
+// Explosions (shells, grenades, rockets): a very brief, irregular orange flash,
+// smoke like the guns' (lighter blue, faint) that hangs about for a minute or
+// so, and pale dust thrown along the ground that lingers like the vehicles'.
+constexpr float BlastFlashTime = 0.4f;       // x stock emission time
+constexpr float BlastFlashSourceSize = 2.6f; // x stock spread (an irregular cluster)
+constexpr float BlastFlashInterval = 3.0f;   // x stock (fewer, separate puffs)
+constexpr float BlastFlashDuration = 0.07f;  // seconds each puff lasts (stock 0.2)
+constexpr float BlastFlashFadeOut = 0.1f;    // (stock 0.2)
+constexpr float BlastFlashLight = 0.08f;     // seconds of light (stock 0.2)
+// born orange rather than white hot (the stock table: 2500 white .. 1400 deep orange), cooling slower
+constexpr float FireInitT = 1650.0f;
+constexpr float FireDeltaT = -1500.0f;
+inline const Color FireTint(1.0f, 0.56f, 0.32f); // x the table: it renders yellow
+
+constexpr float BlastSmokeAlpha = 0.14f;     // per cloudlet
+constexpr float BlastSmokeSize = 1.5f;       // x crater size (a cloudlet is 4-6 times this across)
+constexpr float BlastSmokeGrowFrom = 0.3f;
+constexpr float BlastSmokeGrowUp = 40.0f;
+constexpr float BlastSmokeDuration = 20.0f;
+constexpr float BlastSmokeFadeOut = 60.0f;
+constexpr float BlastSmokeInterval = 0.06f;
+constexpr float BlastSmokeEmit = 2.5f;       // seconds the crater gives off smoke, then fading over as long
+// the guns' smoke colour, greyed: massed in a big cloud it reads much bluer
+inline const Color BlastSmokeColor(0.46f, 0.5f, 0.58f);
+
+constexpr float BlastDustAlpha = 0.07f;
+constexpr float BlastDustSize = 3.0f;        // x crater size
+constexpr float BlastDustOutward = 5.0f;     // m/s along the ground
+inline const Color BlastDustColor(0.55f, 0.5f, 0.38f);
+
+// Soldiers and vehicles pushed by a blast: shares of the stock push (soldiers
+// flew 50-100 m from a shell).
+constexpr float BlastPushMan = 0.06f;
+constexpr float BlastPushOther = 0.25f;
+
+// A vehicle blowing up: a larger, more irregular, more transparent fireball,
+// and black smoke billowing from it for about three minutes, fading over two.
+constexpr float VehicleFireSize = 4.0f;      // x stock
+constexpr float VehicleFireSpread = 1.2f;    // x size: the puffs' spread
+constexpr float VehicleFireAlpha = 0.5f;
+constexpr float VehicleFireInterval = 2.0f;  // x stock
+constexpr float VehicleFireDuration = 0.45f;  // seconds a puff burns (stock 0.2)
+constexpr float VehicleSmokeLive = 180.0f;   // seconds
+constexpr float VehicleSmokeOut = 120.0f;
+constexpr float VehicleSmokeDensity = 1.1f;
+constexpr float VehicleSmokeSize = 1.6f;     // x stock
+inline const Color VehicleSmokeColor(0.05f, 0.05f, 0.05f);
+
+inline void TuneBlastFlash(WeaponCloudsSource& fire)
+{
+    fire.SetSize(fire.GetSize(), fire.GetSourceSize() * BlastFlashSourceSize);
+    fire.SetInterval(fire.GetInterval() * BlastFlashInterval);
+    fire.SetTimes(BlastFlashDuration, fire.GetAnimPeriod());
+    fire.SetFades(fire.GetGrowUp(), fire.GetFadeIn(), BlastFlashFadeOut);
+    fire.SetTemperatures(FireInitT, FireDeltaT);
+    fire.SetColor(FireTint);
+}
+
+inline void TuneBlastSmoke(SmokeSource& smoke, float craterSize)
+{
+    smoke.SetShape(GLOB_SCENE->Preloaded(CloudletBasic));
+    smoke.ResetTemperatureTable();
+    smoke.SetColor(BlastSmokeColor);
+    smoke.SetDensity(BlastSmokeAlpha / 0.7f);
+    smoke.SetSize(BlastSmokeSize * craterSize, 1.0f * craterSize);
+    smoke.SetGrowFrom(BlastSmokeGrowFrom);
+    smoke.SetTimes(BlastSmokeDuration, 1.0f);
+    smoke.SetFades(BlastSmokeGrowUp, 0.3f, BlastSmokeFadeOut);
+    smoke.SetClimbRate(-0.03f, -0.05f, 0.2f); // hangs low rather than rising away
+    smoke.SetInterval(BlastSmokeInterval);
+    smoke.SetSourceTimes(0, BlastSmokeEmit, BlastSmokeEmit);
+}
+
+inline void TuneBlastDust(DustSource& dust, float craterSize)
+{
+    dust.ResetTemperatureTable();
+    dust.SetColor(BlastDustColor);
+    dust.SetAlpha(BlastDustAlpha);
+    dust.SetSize(BlastDustSize * craterSize, 1.5f * craterSize);
+    dust.SetGrowFrom(VehicleDustGrowFrom);
+    dust.SetTimes(VehicleDustDuration, 1.0f);
+    dust.SetFades(VehicleDustGrowUp, 0.2f, VehicleDustFadeOut);
+    dust.SetClimbRate(VehicleDustAccY, -VehicleDustMaxFall, VehicleDustMaxRise);
+    dust.SetInterval(0.08f);
+}
 } // namespace Poseidon::EffectTuning

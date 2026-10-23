@@ -35,6 +35,7 @@ using Poseidon::Foundation::MStorage;
 #include <Poseidon/World/Scene/Thing.hpp>
 #include <Poseidon/Dev/Diag/DiagModes.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #define PROFILE_COLLISIONS 1
 
 #if PROFILE_COLLISIONS
@@ -1077,6 +1078,9 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
 
     const float impulseKinScale = 1;
     const float impulseExplScale = 600;
+    // the stock push threw soldiers 50-100 m: a share of it
+    auto BlastPush = [](const Vehicle* v)
+    { return dyn_cast<const Man>(v) ? EffectTuning::BlastPushMan : EffectTuning::BlastPushOther; };
     if (directHit)
     {
         float hitVal = type->hit - type->indirectHit;
@@ -1100,7 +1104,7 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
             Vector3 force = shot->Speed() * (shot->GetMass() * impulseKinScale);
             if (type->explosive)
             {
-                force += relPos.Normalized() * (hitVal * factor * -impulseExplScale);
+                force += relPos.Normalized() * (hitVal * factor * -impulseExplScale * BlastPush(veh));
             }
             veh->AddImpulseNetAware(force, forcePos.CrossProduct(force));
         }
@@ -1182,7 +1186,7 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
                     float minRelDist = Square(type->indirectHitRange);
                     float hitFactor = relDist > minRelDist ? minRelDist / relDist : 1;
                     float hitVal = unshieldedHit * hitFactor;
-                    Vector3 force = relPos.Normalized() * (hitVal * factor * -impulseExplScale);
+                    Vector3 force = relPos.Normalized() * (hitVal * factor * -impulseExplScale * BlastPush(veh));
                     veh->AddImpulseNetAware(force, forcePos.CrossProduct(force));
                 }
             }
