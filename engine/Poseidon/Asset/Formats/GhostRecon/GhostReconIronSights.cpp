@@ -178,6 +178,8 @@ constexpr Color Black{0, 0, 0, 1};
 constexpr Color Glove{Level(2), Level(2), Level(1), 1};
 // Tritium-lit reticle parts (amber, as the ACOG's, the SUSAT's and the reflex's dot).
 constexpr Color Tritium{Level(15), Level(6), Level(1), 1};
+// The night sight's reticle, light green: black would be lost on the dark image.
+constexpr Color NightGreen{Level(8), Level(15), Level(8), 1};
 
 // A colour over the picture (mrad): shaded metal, lit and dark faces.
 using Shade = std::function<Color(float x, float y)>;
@@ -839,7 +841,7 @@ void Pvs4(Picture& p, const IronSightOptions& o)
         r.push_back(Line(-hw, -b.drop, hw, -b.drop, t));
         r.push_back(Text(std::to_string(b.hundreds), hw + 1, -b.drop - 1, 2, 0.25f));
     }
-    p.Add(Union(r), Ink);
+    p.Add(Union(r), NightGreen);
     ScopeField(p, o);
 }
 } // namespace
