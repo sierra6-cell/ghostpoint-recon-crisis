@@ -244,7 +244,7 @@ namespace Poseidon
 
 void PrepareTexture(Texture* texture, float z2, int special, float areaOTex);
 
-void Engine::DrawLine3D(Vector3Par start, Vector3Par end, PackedColor color, int spec)
+void Engine::DrawLine3D(Vector3Par start, Vector3Par end, PackedColor color, int spec, bool exactAlpha)
 {
     static Ref<LODShapeWithShadow> shape;
     static Ref<ObjectColored> obj;
@@ -262,7 +262,7 @@ void Engine::DrawLine3D(Vector3Par start, Vector3Par end, PackedColor color, int
     obj->SetPosition(start);
 
     // apply color thickness factor to maintain DrawLine3D compatibility
-    int a8 = toInt(color.A8() * 1.0 / 10);
+    int a8 = exactAlpha ? color.A8() : toInt(color.A8() * 1.0 / 10);
     // if line width was non-zero, avoid being it zero now
     if (color.A8() > 0 && a8 <= 0)
     {

@@ -93,6 +93,38 @@ constexpr float MuzzleFlashFadeOut = 0.04f;
 constexpr float MuzzleFlashAlpha = 0.9f;
 // Ammunition seen less than this from afar (CfgAmmo visibleFire) is suppressed: no flash.
 constexpr float MuzzleFlashMinVisibleFire = 1.0f;
+// A suppressor on a rifle (CfgWeapons suppressed=1): no flash, a wisp of smoke,
+// and the report heard only near by: the AI's audibleFire times this (a rifle
+// round's 16 becomes about 0.5, still well above the stock silenced pistol
+// rounds' 0.035: supersonic, the bullet itself still cracks).
+constexpr float SuppressedSmoke = 0.35f;
+constexpr float SuppressedVisibleFire = 0.05f;
+constexpr float SuppressedAudibleFire = 0.03f;
+
+// An IR laser (PEQ-2): a thin beam and a dot where it lands, seen only through
+// night vision. AI switch theirs on when the night is at least this dark.
+constexpr float LaserAINight = 0.5f;
+constexpr float LaserRange = 300.0f;    // metres
+constexpr float LaserWidth = 0.008f;    // metres (but at least LaserMinPixels)
+constexpr float LaserMinPixels = 1.0f;
+constexpr float LaserMaxPixels = 3.0f;
+constexpr float LaserAlpha = 0.3f;
+constexpr float LaserDotSize = 0.1f;    // metres
+constexpr float LaserDotAlpha = 0.95f;
+
+// The crack of a supersonic round passing close by (any rifle round, suppressed
+// or not): heard within CrackRadius of where it passed (from CfgGRBullets
+// crack[]), once the round is CrackMinTravel from the gun. AI it passes within
+// CrackAlertRadius of are under fire and learn roughly where it came from
+// (an enemy's, with this accuracy, after this delay).
+constexpr float CrackMinSpeed = 360.0f;  // m/s (sound: 343)
+constexpr float CrackMinTravel = 15.0f;  // metres
+constexpr float CrackRadius = 12.0f;     // metres
+constexpr float CrackVolume = 1.0f;
+constexpr float CrackAlertRadius = 8.0f; // metres
+constexpr float CrackRevealAccuracy = 0.3f;
+constexpr float CrackRevealSide = 0.6f;
+constexpr float CrackRevealDelay = 0.5f; // seconds
 
 // Tracers: streak width in metres, held between these shares of the screen
 // height (stock: a fixed 3 pixels, 0.0028 of a 1080-line screen).

@@ -724,7 +724,9 @@ class Engine : public IGraphicsEngine
     // 3D texture drawing
     void Draw3D(Vector3Par pos, Vector3Par up, Vector3Par dir, ClipFlags clip, PackedColor color, int spec,
                 Texture* tex, float x1c = 0, float y1c = 0, float x2c = 1, float y2c = 1);
-    void DrawLine3D(Vector3Par start, Vector3Par end, PackedColor color, int spec);
+    // (`exactAlpha`: the colour's alpha as given; otherwise a tenth of it, as the
+    // stock thickness factor had it)
+    void DrawLine3D(Vector3Par start, Vector3Par end, PackedColor color, int spec, bool exactAlpha = false);
 
     // text drawing
     Font* LoadFont(FontID id);

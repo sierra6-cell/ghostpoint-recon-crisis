@@ -254,6 +254,9 @@ class EntityAI: public Entity
 	Foundation::Time _lastMovement; //!< When last movement prevented stopping
 
 	float _shootAudible; //!< How much is our weapon firing audible (0 default)
+	// A double magazine (two clamped together): the second has been flipped in,
+	// so the next reload changes the pair (a full one)
+	bool _doubleMagFlipped = false;
 	float _shootVisible; //!< How much is our weapon firing visible (0 default)
 	float _shootTimeRest; //!< How long will current fire visibility last (before returning to 1.0)
 	OLink<TargetType> _shootTarget; //!< What we fired at
@@ -944,6 +947,9 @@ public:
 
 	//! reload implementation
 	bool ReloadMagazineTimed(int s, int m, bool afterAnimation);
+	// Whether reloading slot `s` now is a double magazine's quick flip (no reload
+	// animation: ReloadMagazineTimed times it)
+	bool DoubleMagFlipNext(int s) const;
 
 	//! find magazine - candidate for automatic reload
 	int FindMagazineByType(const MuzzleType *muzzle, const MagazineType *oldMagazineType = nullptr);

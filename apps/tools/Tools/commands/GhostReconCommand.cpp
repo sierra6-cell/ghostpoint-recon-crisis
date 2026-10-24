@@ -1091,6 +1091,8 @@ fs::path GModelFolder;
 // Weapons built from a .blend: their parts (the Blender objects, lower case:
 // named selections the weapon's classes can hide), by weapon class.
 std::map<std::string, std::vector<std::string>> GBlendParts;
+// Each weapon's firing modes as written in its class (variants rewrite them).
+std::map<std::string, std::string> GModeText;
 
 std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file)
 {
@@ -6436,6 +6438,96 @@ std::vector<std::string> HiddenParts(const AttachmentFamily& family, const std::
     return hidden;
 }
 
+// The crack of a supersonic round passing close by (neither Ghost Recon nor the
+// stock game has one): an N-wave (the shock front's sudden rise, a straight fall
+// through zero, and the snap back, under a millisecond), a burst of bright
+// noise ringing off the ground for a few tens of milliseconds, and a faint
+// echo. Each file a little different. Written as 16-bit mono WAV; returns the
+// engine paths (CfgGRBullets crack[]).
+std::vector<std::string> WriteCrackSounds(const fs::path& folder)
+{
+    constexpr int Rate = 44100;
+    std::vector<std::string> names;
+    uint32_t seed = 12345;
+    auto noise = [&seed]()
+    {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / static_cast<float>(1 << 24) * 2 - 1;
+    };
+    for (int v = 0; v < 3; v++)
+    {
+        const float nWave = (0.45f + 0.15f * v) * 1e-3f; // seconds
+        const float ring = 0.025f + 0.01f * v;           // the noise's decay, seconds
+        const float echoAt = 0.045f + 0.02f * v;
+        const int length = static_cast<int>(Rate * 0.25f);
+        std::vector<float> s(length, 0.0f);
+        const int n = std::max(4, static_cast<int>(nWave * Rate));
+        for (int i = 0; i <= n; i++)
+        {
+            s[i] += 1 - 2.0f * i / n; // +1 falling straight to -1, then the snap back to 0
+        }
+        float hp = 0, prev = 0; // the ring: noise, high-passed (bright), decaying
+        for (int i = 0; i < length; i++)
+        {
+            const float t = static_cast<float>(i) / Rate;
+            const float x = noise();
+            hp = 0.92f * (hp + x - prev);
+            prev = x;
+            s[i] += 0.35f * hp * std::exp(-t / ring);
+        }
+        const int echo = static_cast<int>(echoAt * Rate);
+        for (int i = length - 1; i >= echo; i--)
+        {
+            s[i] += 0.18f * s[i - echo];
+        }
+        float peak = 1e-6f;
+        for (float x : s)
+        {
+            peak = std::max(peak, std::fabs(x));
+        }
+        const std::string file = "crack" + std::to_string(v + 1) + ".wav";
+        std::ofstream out(folder / file, std::ios::binary);
+        auto u32 = [&out](uint32_t x) { out.write(reinterpret_cast<const char*>(&x), 4); };
+        auto u16 = [&out](uint16_t x) { out.write(reinterpret_cast<const char*>(&x), 2); };
+        out.write("RIFF", 4);
+        u32(36 + length * 2);
+        out.write("WAVEfmt ", 8);
+        u32(16), u16(1), u16(1), u32(Rate), u32(Rate * 2), u16(2), u16(16);
+        out.write("data", 4);
+        u32(length * 2);
+        for (float x : s)
+        {
+            u16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp(x / peak, -1.0f, 1.0f) * 30000)));
+        }
+        names.push_back("\\gr\\s\\" + file);
+    }
+    return names;
+}
+
+// A foregrip: recoil on full auto times this (recoilAutoCoef).
+constexpr float ForegripRecoil = 0.6f;
+
+// The MasterKey: a 12-gauge pump shotgun under the barrel, 3 shells in its
+// tube and one chambered, firing 00 buckshot (9 pellets of 8.4 mm at about
+// 400 m/s, spreading about 3 cm per metre). Its own class (and magazine), the
+// muzzle of the weapons fitted with it (MasterKeyMuzzle); the Dragunov's report
+// pitched down for the bang.
+const char* MasterKeyConfig =
+    "\tclass GR_MasterKey: Riffle\n\t{\n"
+    "\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n\t\tdisplayName=\"MasterKey\";\n"
+    "\t\tdisplayNameMagazine=\"12 ga 00 buck\";\n\t\tshortNameMagazine=\"12 ga\";\n"
+    "\t\tmagazines[]={\"GR_MasterKey\"};\n\t\tammo=\"GR_Buckshot\";\n\t\tcount=4;\n\t\tinitSpeed=400;\n"
+    "\t\treloadTime=1.1;\n\t\tmagazineReloadTime=6;\n\t\tdispersion=0.004;\n\t\tautoFire=0;\n\t\tburst=1;\n"
+    "\t\tmodes[]={\"this\"};\n\t\tsound[]={\"\\gr\\s\\w_dragunov_ss.wav\",1,0.8};\n\t\tsoundContinuous=0;\n"
+    "\t\trecoil=\"riffleSingle\";\n\t\tmuzzlePos=\"usti masterkey\";\n\t\tmuzzleEnd=\"konec masterkey\";\n"
+    "\t\taiRateOfFire=2;\n\t\taiRateOfFireDistance=40;\n\t\tminRange=1;\n\t\tminRangeProbab=0.8;\n"
+    "\t\tmidRange=15;\n\t\tmidRangeProbab=0.6;\n\t\tmaxRange=50;\n\t\tmaxRangeProbab=0.05;\n\t};\n";
+const char* BuckshotConfig = "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass BulletSingle: Default\n\t{\n\t};\n"
+                             "\tclass BulletSingleW: BulletSingle\n\t{\n\t};\n"
+                             "\tclass GR_Buckshot: BulletSingleW\n\t{\n\t\thit=4;\n\t\tindirectHit=0;\n"
+                             "\t\tpellets=9;\n\t\tpelletSpread=0.03;\n\t\ttracerColor[]={0,0,0,0};\n"
+                             "\t\ttracerColorR[]={0,0,0,0};\n\t};\n};\n";
+
 std::string QuotedList(const std::vector<std::string>& items)
 {
     std::string list;
@@ -6475,6 +6567,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
 {
     std::ostringstream cfg, table;
     table << "class CfgGRAttachments\n{\n";
+    bool masterKey = false;
     for (const auto& family : AttachmentFamilies)
     {
         const auto partsIt = GBlendParts.find(family.weapon);
@@ -6506,7 +6599,11 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 o << "\t\tmodelOptics=\"" << picture << "\";\n\t\topticsZoomMin=" << zoom << ";\n\t\topticsZoomMax=" << zoom
                   << ";\n";
             };
-            if (code == "i")
+            if (code == family.baseOptic)
+            {
+                unmagnified("\\gr\\w\\" + Lower(weapon.substr(3)) + "_sight"); // the weapon's own
+            }
+            else if (code == "i")
             {
                 unmagnified("\\gr\\w\\sight_m16");
             }
@@ -6554,21 +6651,69 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     << "\t\tscopeWeapon=1;\n\t\tscopeMagazine=0;\n"
                     << "\t\tdisplayName=\"" << label << "\";\n"
                     << "\t\thiddenSelections[]={" << QuotedList(HiddenParts(family, pick, parts)) << "};\n";
+                auto chose = [&](const char* code)
+                {
+                    return std::any_of(pick.begin(), pick.end(),
+                                       [&](const AttachmentOption* o) { return std::string(o->code) == code; });
+                };
                 const std::string optic = pick[0]->code;
                 if (optic != family.baseOptic)
                 {
                     cfg << opticLines(optic);
                 }
-                if (codes.find('s') != std::string::npos)
+                // heavier: an underbarrel launcher, a magnified optic or a double magazine
+                if (chose("g") || chose("k") || chose("d") || optic == "a" || optic == "n")
                 {
-                    cfg << "\t\tmuzzlePos=\"usti hlavne sd\";\n\t\tmuzzleEnd=\"konec hlavne sd\";\n";
+                    cfg << "\t\thandling=\"rifleAttached\";\n";
                 }
-                if (codes.find('g') != std::string::npos && !m203.empty())
+                if (chose("s"))
+                {
+                    // fired from the suppressor's end, quietly (the MP5SD's report)
+                    cfg << "\t\tmuzzlePos=\"usti hlavne sd\";\n\t\tmuzzleEnd=\"konec hlavne sd\";\n\t\tsuppressed=1;\n";
+                    std::string modes = GModeText[weapon];
+                    for (const auto& [from, to] : {std::pair<std::string, std::string>{"_ss.wav\",1,1", "_ss.wav\",0.3,1"},
+                                                   {"_sf.wav\",1,1", "_sf.wav\",0.3,1"}})
+                    {
+                        for (size_t at = modes.find(from); at != std::string::npos; at = modes.find(from, at + to.size()))
+                        {
+                            modes.replace(at, from.size(), to);
+                        }
+                    }
+                    for (const auto& [from, to] : {std::pair<std::string, std::string>{"w_m4_ss.wav", "w_smp5_ss.wav"},
+                                                   {"w_m4_sf.wav", "w_smp5_sf.wav"}})
+                    {
+                        for (size_t at = modes.find(from); at != std::string::npos; at = modes.find(from, at + to.size()))
+                        {
+                            modes.replace(at, from.size(), to);
+                        }
+                    }
+                    cfg << modes;
+                }
+                if (chose("f"))
+                {
+                    cfg << "\t\trecoilAutoCoef=" << ForegripRecoil << ";\n";
+                }
+                if (chose("d"))
+                {
+                    cfg << "\t\tdoubleMagazine=1;\n";
+                }
+                if (chose("l"))
+                {
+                    cfg << "\t\tlaser=1;\n";
+                }
+                if (chose("g") && !m203.empty())
                 {
                     cfg << "\t\tmuzzles[]={\"this\",\"M203Muzzle\"};\n\t\tclass M203Muzzle: GrenadeLauncher\n\t\t{\n";
                     WriteBody(cfg, m203, {{"muzzlePos", "\"usti granatometu\""}, {"muzzleEnd", "\"konec granatometu\""}},
                               "\t\t\t");
                     cfg << "\t\t};\n";
+                }
+                if (chose("k"))
+                {
+                    // aimed with the rifle's sights
+                    cfg << "\t\tmuzzles[]={\"this\",\"MasterKeyMuzzle\"};\n\t\tclass MasterKeyMuzzle: GR_MasterKey\n\t\t{\n"
+                        << opticLines(optic) << "\t\t};\n";
+                    masterKey = true;
                 }
                 cfg << "\t};\n";
                 classes++;
@@ -6617,6 +6762,12 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
     }
     table << "};\n";
     menu = table.str();
+    if (masterKey)
+    {
+        // the MasterKey before the classes taking their muzzle from it, and its shot
+        menu += BuckshotConfig;
+        return MasterKeyConfig + cfg.str();
+    }
     return cfg.str();
 }
 
@@ -7112,6 +7263,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             }
         }
 
+        const std::string modesFrom = cfg.str(); // (the modes' text kept for attachment variants)
         // Firing modes from Ghost Recon's options, each on the base weapon's
         // matching mode (or its first one) for ammunition, recoil and AI.
         const bool baseHasModes = !InheritedBody(gameConfig, plan.base, "Single").empty();
@@ -7188,6 +7340,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 }
             }
         }
+        GModeText[plan.className] = cfg.str().substr(modesFrom.size());
         // a weapon with attachments: its parts, and those its own combination hides
         if (const auto parts = GBlendParts.find(plan.className); parts != GBlendParts.end())
         {
@@ -7225,6 +7378,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     }
     cfg << "};\n";
     cfg << attachmentMenu;
+    cfg << "class CfgGRBullets\n{\n\tcrack[]={" << QuotedList(WriteCrackSounds(staging / "s")) << "};\n};\n";
     std::cout << "Weapons: " << converted << std::endl;
     return cfg.str();
 }

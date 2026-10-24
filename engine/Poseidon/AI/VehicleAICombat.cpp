@@ -504,6 +504,19 @@ bool EntityAI::IsMagazineUsed(const Magazine* magazine) const
 \param m index of reloading magazine
 \param afterAnimation true if reload immediatelly (no delay)
 */
+// Seconds to flip a double magazine over to its other half.
+static constexpr float DoubleMagFlipTime = 1.2f;
+
+bool EntityAI::DoubleMagFlipNext(int s) const
+{
+    if (s < 0 || s >= NMagazineSlots())
+    {
+        return false;
+    }
+    const WeaponType* weapon = GetMagazineSlot(s)._weapon;
+    return weapon && weapon->_doubleMagazine && !_doubleMagFlipped;
+}
+
 bool EntityAI::ReloadMagazineTimed(int s, int m, bool afterAnimation)
 {
     if (m >= NMagazines() || s >= NMagazineSlots())
@@ -554,6 +567,20 @@ bool EntityAI::ReloadMagazineTimed(int s, int m, bool afterAnimation)
     // prepare magazine
     magazine->_reloadMagazine =
         afterAnimation ? 0 : muzzle->_magazineReloadTime * GetInvAbility() * GRandGen.PlusMinus(1, 0.2);
+    // a double magazine: the other of the pair is flipped in, quickly; the
+    // reload after it changes the pair
+    if (slot._weapon && slot._weapon->_doubleMagazine)
+    {
+        if (!afterAnimation && DoubleMagFlipNext(s))
+        {
+            magazine->_reloadMagazine = DoubleMagFlipTime * GRandGen.PlusMinus(1, 0.1);
+            _doubleMagFlipped = true;
+        }
+        else
+        {
+            _doubleMagFlipped = false;
+        }
+    }
     const WeaponModeType* mode = magazine->_type->_modes[slot._mode];
 
     // vary reload time depending on skill in range 0..2
@@ -2109,6 +2136,24 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
         // shot created
         GetNetworkManager().CreateVehicle(shell, VLTFast, "", -1);
     }
+    // buckshot: the other pellets of the round, spread about the first in a cone
+    for (int p = 1; p < type->_pellets; p++)
+    {
+        Entity* pellet = NewShot(this, type, nullptr);
+        const float angle = GRandGen.RandomValue() * 2 * H_PI;
+        const float off = sqrtf(GRandGen.RandomValue()) * type->_pelletSpread;
+        Vector3 pelletDir(cosf(angle) * off, sinf(angle) * off, 1);
+        shell->DirectionModelToWorld(pelletDir, pelletDir);
+        pelletDir.Normalize();
+        pellet->SetOrient(pelletDir, shell->DirectionUp());
+        pellet->SetSpeed(_speed + pelletDir * aInfo->_initSpeed);
+        pellet->SetPosition(shell->Position());
+        GLOB_WORLD->AddFastVehicle(pellet);
+        if (GWorld->GetMode() == GModeNetware)
+        {
+            GetNetworkManager().CreateVehicle(pellet, VLTFast, "", -1);
+        }
+    }
 
     AIUnit* unit = CommanderUnit();
     Target* assigned = unit ? unit->GetTargetAssigned() : nullptr;
@@ -2396,6 +2441,13 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
     {
         _shootVisible = type->visibleFire;
         _shootAudible = type->audibleFire;
+        // a suppressor: no flash to see, and the report heard only near by (a
+        // rifle round's still louder than the stock silenced pistol rounds')
+        if (const WeaponType* fired = GetMagazineSlot(weapon)._weapon; fired && fired->_suppressed)
+        {
+            _shootVisible *= EffectTuning::SuppressedVisibleFire;
+            _shootAudible *= EffectTuning::SuppressedAudibleFire;
+        }
         _shootTimeRest = type->visibleFireTime;
         _shootTarget = target;
 // perform cartridge effects

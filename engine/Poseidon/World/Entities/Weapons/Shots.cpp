@@ -825,6 +825,89 @@ void ShotBullet::Simulate(float deltaT, SimulationImportance prec)
         _pathStart = before;
     }
     SetEnd(Position());
+    SupersonicCrack(before);
+}
+
+void ShotBullet::SupersonicCrack(Vector3Par before)
+{
+    if (Speed().SquareSize() < Square(EffectTuning::CrackMinSpeed) ||
+        _pathStart.Distance2(before) < Square(EffectTuning::CrackMinTravel))
+    {
+        return; // subsonic, or still by the gun (its report covers the crack)
+    }
+    const Vector3 seg = Position() - before;
+    const float len2 = seg.SquareSize();
+    if (len2 < 1e-4f)
+    {
+        return;
+    }
+    // the nearest the step came to a point
+    auto nearest = [&](Vector3Par p)
+    {
+        float t = (p - before).DotProduct(seg) / len2;
+        saturate(t, 0, 1);
+        return before + seg * t;
+    };
+
+    // the crack: once, where it passed the listener
+    if (!_cracked && GScene && GSoundScene)
+    {
+        const Vector3 ear = GScene->GetCamera()->Position();
+        const Vector3 at = nearest(ear);
+        const float dist = at.Distance(ear);
+        if (dist < EffectTuning::CrackRadius)
+        {
+            _cracked = true;
+            static AutoArray<RString> sounds;
+            static bool loaded = false;
+            if (!loaded)
+            {
+                loaded = true;
+                if (const ParamEntry* list = (Pars >> "CfgGRBullets").FindEntry("crack"))
+                {
+                    for (int i = 0; i < list->GetSize(); i++)
+                    {
+                        sounds.Add((*list)[i]);
+                    }
+                }
+            }
+            if (sounds.Size() > 0)
+            {
+                const RString& name = sounds[toIntFloor(GRandGen.RandomValue() * sounds.Size()) % sounds.Size()];
+                const float near = 1 - dist / EffectTuning::CrackRadius; // louder the closer
+                GSoundScene->OpenAndPlayOnce(name, at, VZero, EffectTuning::CrackVolume * (0.25f + 0.75f * near),
+                                             GRandGen.PlusMinus(1, 0.08f));
+            }
+        }
+    }
+
+    // the AI it passes close to: under fire, and roughly where from
+    EntityAI* shooter = _parent;
+    for (int i = 0; i < GWorld->NVehicles(); i++)
+    {
+        Man* man = dyn_cast<Man>(GWorld->GetVehicle(i));
+        if (!man || man == shooter || man->IsDammageDestroyed() || man->QIsManual() ||
+            man->Position().Distance2(nearest(man->Position())) > Square(EffectTuning::CrackAlertRadius))
+        {
+            continue;
+        }
+        AIUnit* unit = man->Brain();
+        AIGroup* group = unit ? unit->GetGroup() : nullptr;
+        if (!group)
+        {
+            continue;
+        }
+        if (!unit->IsDanger())
+        {
+            unit->SetDanger();
+        }
+        AICenter* center = group->GetCenter();
+        if (shooter && center && center->IsEnemy(shooter->GetTargetSide()))
+        {
+            group->AddTarget(shooter, EffectTuning::CrackRevealAccuracy, EffectTuning::CrackRevealSide,
+                             EffectTuning::CrackRevealDelay);
+        }
+    }
 }
 
 Vector3 ShotBullet::TracerTail() const

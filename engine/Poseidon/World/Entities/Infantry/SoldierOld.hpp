@@ -778,6 +778,11 @@ class Man : public Person
                      float z2, const LightList& lights) override;
     void DrawAfterShape(int level, const Matrix4& transform, const Matrix4& invTransform, float z2,
                         const LightList& lights) override;
+    // The IR laser of the weapon in hand (a PEQ-2: laser=1), when it is on (the
+    // player: Headlights, L; AI: at night when aware or in combat): where it
+    // starts and the first thing it meets. Seen only through night vision
+    // (World::DrawWeaponLasers).
+    bool LaserBeam(Vector3& from, Vector3& to) const;
     Object* GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform, Matrix4& invTransform,
                      const FrameBase& parentPos, int i) const override;
 

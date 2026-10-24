@@ -11,6 +11,7 @@
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Input/CheatCode.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Rendering/Frame/WorldFrameObserver.hpp>
@@ -250,6 +251,39 @@ void World::CollectObjectsForDrawing(Object* camInsideVehicle)
 // unmagnified field of view), with a shorter draw distance, then captured
 // small and blurred by the engine, which clears the frame for the zoomed pass.
 // Man::Draw composites it around the scope.
+void World::DrawWeaponLasers()
+{
+    // infrared: seen only through night vision (goggles, a night sight)
+    if (!GEngine->GetNightVision() || !_scene.GetCamera() || !GLandscape)
+    {
+        return;
+    }
+    const Camera& cam = *_scene.GetCamera();
+    const float pixelsPerMetre = 0.5f * GEngine->Width() * cam.InvLeft();
+    const PackedColor beam(Color(1, 1, 1, EffectTuning::LaserAlpha));
+    const PackedColor dot(Color(1, 1, 1, EffectTuning::LaserDotAlpha));
+    const int spec = IsAlpha | NoShadow | IsAlphaFog | IsColored;
+    GEngine->SetLine3DTailAlpha(1);
+    for (int i = 0; i < _vehicles.Size(); i++)
+    {
+        const Man* man = dyn_cast<Man>(_vehicles.Get(i));
+        Vector3 from, to;
+        if (!man || man->Position().Distance2(cam.Position()) > Square(2 * EffectTuning::LaserRange) ||
+            !man->LaserBeam(from, to))
+        {
+            continue;
+        }
+        GEngine->SetLine3DWidth(EffectTuning::LaserWidth * pixelsPerMetre, EffectTuning::LaserMinPixels,
+                                EffectTuning::LaserMaxPixels);
+        GEngine->DrawLine3D(from, to, beam, spec, true);
+        // the dot: a short, wide stroke across the view where the beam lands
+        GEngine->SetLine3DWidth(EffectTuning::LaserDotSize * pixelsPerMetre, 2, 24);
+        const Vector3 side = cam.DirectionAside() * (EffectTuning::LaserDotSize * 0.5f);
+        GEngine->DrawLine3D(to - side, to + side, dot, spec, true);
+    }
+    GEngine->ResetLine3DWidth();
+}
+
 void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bool noGain)
 {
     // What the other eye sees around the scope: the unmagnified view, the same
@@ -1621,6 +1655,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
 
                 perf.Mark(Dev::FrameProfiler::PhaseDrawObjPrep);
                 _scene.GetLandscape()->Draw(_scene);
+                DrawWeaponLasers();
                 perf.Mark(Dev::FrameProfiler::PhaseDrawLandscape);
 
                 GEngine->EnableReorderQueues(false);

@@ -404,6 +404,8 @@ class World
     void ReloadViewerTextures();
     void ResetViewer();
     void DrawViewerSceneAddons();
+    // The soldiers' IR lasers (Man::LaserBeam), when the view is through night vision.
+    void DrawWeaponLasers();
     void TickViewerControls(float deltaT);
     Object* GetViewerObject() const;
 

@@ -119,11 +119,149 @@ const char* SideName(TargetSide side)
     }
 }
 
+// Weapons with attachments (CfgGRAttachments >> <weapon>, written by the Ghost
+// Recon tool): one class per combination, <weapon>_<codes> (one option's code
+// from each slot, in order; the weapon itself is the combination baseCodes).
+struct AttachmentSlot
+{
+    std::string name;                 // "Optic"
+    std::vector<std::string> codes;   // one per option ("" for a slot's default)
+    std::vector<std::string> labels;  // "ACOG"
+};
+struct AttachmentFamily
+{
+    std::string base;     // GR_M4
+    std::string baseCodes;
+    std::vector<AttachmentSlot> slots;
+};
+
+const ParamEntry* FamilyEntry(const std::string& base)
+{
+    const ParamEntry* all = Pars.FindEntry("CfgGRAttachments");
+    return all && !base.empty() ? all->FindEntry(base.c_str()) : nullptr;
+}
+
+// The family `weapon` belongs to ("": none): the weapon itself, or a variant of it.
+std::string FamilyBase(const std::string& weapon)
+{
+    if (FamilyEntry(weapon))
+    {
+        return weapon;
+    }
+    const size_t cut = weapon.rfind('_');
+    if (cut != std::string::npos && cut > 0 && FamilyEntry(weapon.substr(0, cut)))
+    {
+        return weapon.substr(0, cut);
+    }
+    return "";
+}
+
+AttachmentFamily LoadFamily(const std::string& base)
+{
+    AttachmentFamily family;
+    family.base = base;
+    const ParamEntry* entry = FamilyEntry(base);
+    if (!entry)
+    {
+        return family;
+    }
+    family.baseCodes = (const char*)RStringB((*entry) >> "baseCodes");
+    const ParamEntry& slots = (*entry) >> "slots";
+    for (int s = 0; s < slots.GetSize(); s++)
+    {
+        AttachmentSlot slot;
+        slot.name = (const char*)RStringB(slots[s]);
+        const ParamEntry& cls = (*entry) >> slot.name.c_str();
+        const ParamEntry& codes = cls >> "codes";
+        const ParamEntry& labels = cls >> "labels";
+        for (int o = 0; o < codes.GetSize() && o < labels.GetSize(); o++)
+        {
+            slot.codes.push_back((const char*)RStringB(codes[o]));
+            slot.labels.push_back((const char*)RStringB(labels[o]));
+        }
+        family.slots.push_back(std::move(slot));
+    }
+    return family;
+}
+
+// Which option of each slot `weapon` (of `family`) has.
+std::vector<int> ChoicesOf(const AttachmentFamily& family, const std::string& weapon)
+{
+    const std::string codes =
+        weapon == family.base ? family.baseCodes : weapon.substr(std::min(weapon.size(), family.base.size() + 1));
+    std::vector<int> choice(family.slots.size(), 0);
+    size_t at = 0;
+    for (size_t s = 0; s < family.slots.size(); s++)
+    {
+        const AttachmentSlot& slot = family.slots[s];
+        int none = 0;
+        bool found = false;
+        for (size_t o = 0; o < slot.codes.size(); o++)
+        {
+            if (slot.codes[o].empty())
+            {
+                none = static_cast<int>(o);
+            }
+            else if (codes.compare(at, slot.codes[o].size(), slot.codes[o]) == 0)
+            {
+                choice[s] = static_cast<int>(o);
+                at += slot.codes[o].size();
+                found = true;
+                break;
+            }
+        }
+        if (!found)
+        {
+            choice[s] = none;
+        }
+    }
+    return choice;
+}
+
+// The class for one option of each slot.
+std::string ClassOf(const AttachmentFamily& family, const std::vector<int>& choice)
+{
+    std::string codes;
+    for (size_t s = 0; s < family.slots.size() && s < choice.size(); s++)
+    {
+        codes += family.slots[s].codes[choice[s]];
+    }
+    return codes == family.baseCodes ? family.base : family.base + "_" + codes;
+}
+
+// "ACOG, Suppressor, M203": the options other than none.
+std::string AttachmentSummary(const std::string& weapon)
+{
+    const std::string base = FamilyBase(weapon);
+    if (base.empty())
+    {
+        return "";
+    }
+    const AttachmentFamily family = LoadFamily(base);
+    const std::vector<int> choice = ChoicesOf(family, weapon);
+    std::string summary;
+    for (size_t s = 0; s < family.slots.size(); s++)
+    {
+        const AttachmentSlot& slot = family.slots[s];
+        if (slot.codes[choice[s]].empty() && slot.name != "Optic")
+        {
+            continue;
+        }
+        summary += (summary.empty() ? "" : ", ") + slot.labels[choice[s]];
+    }
+    return summary;
+}
+
 std::string Label(const std::string& weapon)
 {
     if (weapon.empty())
     {
         return "None";
+    }
+    // a weapon with attachments: its own name (the attachments are listed apart)
+    if (const std::string base = FamilyBase(weapon); !base.empty() && base != weapon)
+    {
+        return Label(base);
     }
     const WeaponType* type = WeaponTypes.New(weapon.c_str());
     const RStringB name = type ? type->GetDisplayName() : RStringB();
@@ -314,8 +452,11 @@ void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const Weap
         {
             continue;
         }
-        inPool = inPool || stricmp(name, slot.current.c_str()) == 0;
-        slot.weapons.push_back((const char*)name);
+        // his weapon with attachments stands in for its family's in the pool
+        const bool his = stricmp(name, slot.current.c_str()) == 0 ||
+                         (!slot.current.empty() && FamilyBase(slot.current) == (const char*)name);
+        inPool = inPool || his;
+        slot.weapons.push_back(his ? slot.current : std::string((const char*)name));
     }
     if (!inPool)
     {
@@ -463,6 +604,10 @@ std::map<std::string, Icon> s_icons;
 TextureMaker s_makeTexture = nullptr;
 TextureFreer s_freeTexture = nullptr;
 int s_selected = 0; // the soldier whose loadout is shown
+// The attachment menu: open (from a click on a weapon with attachments), for
+// which slot kind and choice of the selected soldier.
+bool s_openAttachments = false;
+int s_attachKind = 0, s_attachWeapon = 0;
 
 bool FindIconFile(RStringB dir, void* context)
 {
@@ -479,6 +624,11 @@ bool FindIconFile(RStringB dir, void* context)
 
 const Icon& IconOf(const std::string& weapon)
 {
+    // a weapon with attachments: its family's icon
+    if (const std::string base = FamilyBase(weapon); !base.empty() && base != weapon)
+    {
+        return IconOf(base);
+    }
     auto [it, fresh] = s_icons.try_emplace(weapon);
     if (fresh && !weapon.empty())
     {
@@ -661,13 +811,22 @@ void Draw()
             {
                 ImGui::PushID(k * 100 + static_cast<int>(w));
                 if (Tile("tile", slot.weapons[w], slot.labels[w], static_cast<int>(w) == slot.choice,
-                         ImVec2(tileW, tileH)) &&
-                    static_cast<int>(w) != slot.choice)
+                         ImVec2(tileW, tileH)))
                 {
-                    slot.choice = static_cast<int>(w);
-                    slot.counts = slot.weapons[w] == slot.current
-                                      ? slot.currentCounts
-                                      : DefaultCounts(slot.weapons[w], slot.counts, Kinds[k].magazines);
+                    if (static_cast<int>(w) != slot.choice)
+                    {
+                        slot.choice = static_cast<int>(w);
+                        slot.counts = slot.weapons[w] == slot.current
+                                          ? slot.currentCounts
+                                          : DefaultCounts(slot.weapons[w], slot.counts, Kinds[k].magazines);
+                    }
+                    // a weapon with attachments: its attachment menu
+                    if (!FamilyBase(slot.weapons[w]).empty())
+                    {
+                        s_openAttachments = true;
+                        s_attachKind = k;
+                        s_attachWeapon = static_cast<int>(w);
+                    }
                 }
                 ImGui::PopID();
                 const float next = ImGui::GetItemRectMax().x + ImGui::GetStyle().ItemSpacing.x + tileW;
@@ -675,6 +834,12 @@ void Draw()
                 {
                     ImGui::SameLine();
                 }
+            }
+            // the chosen weapon's attachments
+            if (const std::string summary = AttachmentSummary(slot.weapons[slot.choice]); !summary.empty())
+            {
+                ImGui::TextColored(ImColor(Dim), "Attachments: %s  (click the weapon to change them)",
+                                   summary.c_str());
             }
             // how many magazines (and grenade launcher rounds) he carries for it
             const WeaponType* chosen =
@@ -713,6 +878,88 @@ void Draw()
                 ImGui::PopID();
             }
         }
+
+        // (automated tests: the player's weapon's menu open)
+        static bool testOpened = false;
+        if (!testOpened && getenv("GR_OPEN_ATTACHMENTS") && s_selected == 0 &&
+            !FamilyBase(entry.slots[0].weapons[entry.slots[0].choice]).empty())
+        {
+            testOpened = true;
+            s_openAttachments = true;
+            s_attachKind = 0;
+            s_attachWeapon = entry.slots[0].choice;
+        }
+        // the attachment menu of the weapon clicked: a row of options per slot
+        if (s_openAttachments)
+        {
+            ImGui::OpenPopup("##attachments");
+            s_openAttachments = false;
+        }
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing,
+                                ImVec2(0.5f, 0.5f));
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(14, 14, 14, 250));
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24, 18)); // (not the screen's wide margins)
+        if (ImGui::BeginPopupModal("##attachments", nullptr,
+                                   ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar))
+        {
+            Slot& slot = entry.slots[s_attachKind];
+            std::string& weapon = slot.weapons[s_attachWeapon];
+            const AttachmentFamily family = LoadFamily(FamilyBase(weapon));
+            std::vector<int> choice = ChoicesOf(family, weapon);
+            ImGui::SetWindowFontScale(1.3f);
+            ImGui::TextColored(ImColor(Accent), "%s", Label(weapon).c_str());
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::TextColored(ImColor(Dim), "Attachments");
+            ImGui::Separator();
+            ImGui::Spacing();
+            bool changed = false;
+            const float labelW = ImGui::GetCursorPosX() + ImGui::CalcTextSize("Underbarrel").x + 24;
+            for (size_t s = 0; s < family.slots.size(); s++)
+            {
+                const AttachmentSlot& row = family.slots[s];
+                ImGui::AlignTextToFramePadding();
+                ImGui::TextColored(ImColor(Dim), "%s", row.name.c_str());
+                for (size_t o = 0; o < row.labels.size(); o++)
+                {
+                    ImGui::SameLine(o == 0 ? labelW : 0);
+                    const bool on = choice[s] == static_cast<int>(o);
+                    ImGui::PushStyleColor(ImGuiCol_Button, on ? IM_COL32(120, 98, 24, 255) : IM_COL32(34, 34, 34, 255));
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                                          on ? IM_COL32(160, 132, 36, 255) : IM_COL32(56, 56, 56, 255));
+                    ImGui::PushID(static_cast<int>(s * 100 + o));
+                    if (ImGui::Button(row.labels[o].c_str(), ImVec2(0, 0)) && !on)
+                    {
+                        choice[s] = static_cast<int>(o);
+                        changed = true;
+                    }
+                    ImGui::PopID();
+                    ImGui::PopStyleColor(2);
+                }
+            }
+            if (changed)
+            {
+                // the class for the new combination; magazines for its muzzles
+                // (a second for an underbarrel launcher)
+                weapon = ClassOf(family, choice);
+                slot.labels[s_attachWeapon] = Label(weapon);
+                if (s_attachWeapon == slot.choice)
+                {
+                    slot.counts = weapon == slot.current
+                                      ? slot.currentCounts
+                                      : DefaultCounts(weapon, slot.counts, Kinds[s_attachKind].magazines);
+                }
+            }
+            ImGui::Spacing();
+            ImGui::Separator();
+            if (ImGui::Button("Done", ImVec2(160, ImGui::GetFrameHeight() * 1.2f)) ||
+                ImGui::IsKeyPressed(ImGuiKey_Escape))
+            {
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+        ImGui::PopStyleVar();
+        ImGui::PopStyleColor();
     }
     ImGui::EndChild();
 
@@ -725,7 +972,9 @@ void Draw()
     bool start = ImGui::Button(s_fromBriefing ? "Back to briefing" : "Start mission",
                                ImVec2(220, ImGui::GetFrameHeight() * 1.3f));
     ImGui::PopStyleColor(2);
-    start = start || ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter);
+    // (Enter starts it, but not from the attachment menu)
+    start = start || (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) &&
+                      (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)));
     ImGui::SameLine();
     const bool keep = ImGui::Button(s_fromBriefing ? "Back without changes" : "Keep the mission's weapons",
                                     ImVec2(260, ImGui::GetFrameHeight() * 1.3f));

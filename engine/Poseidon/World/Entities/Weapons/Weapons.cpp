@@ -121,6 +121,14 @@ void AmmoType::Load(const ParamEntry& par)
     GET_PAR(manualControl);
     GET_PAR(explosive);
 
+    if (const ParamEntry* pellets = par.FindEntry("pellets"))
+    {
+        _pellets = std::max(1, static_cast<int>(*pellets));
+    }
+    if (const ParamEntry* spread = par.FindEntry("pelletSpread"))
+    {
+        _pelletSpread = *spread;
+    }
     const ParamEntry* entry = par.FindEntry("defaultMagazine");
     if (entry)
     {
@@ -588,6 +596,10 @@ WeaponType::WeaponType()
     _shotFromTurret = false;
     _handling = WeaponHandling::HandlingClass::Rifle;
     _bipod = false;
+    _suppressed = false;
+    _recoilAutoCoef = 1;
+    _doubleMagazine = false;
+    _laser = false;
     _handheld = false;
 }
 
@@ -777,6 +789,15 @@ void WeaponType::Init(const char* name)
     {
         _canDrop = true;
     }
+
+    entry = cls.FindEntry("suppressed");
+    _suppressed = entry && static_cast<int>(*entry) != 0;
+    entry = cls.FindEntry("recoilAutoCoef");
+    _recoilAutoCoef = entry ? static_cast<float>(*entry) : 1.0f;
+    entry = cls.FindEntry("doubleMagazine");
+    _doubleMagazine = entry && static_cast<int>(*entry) != 0;
+    entry = cls.FindEntry("laser");
+    _laser = entry && static_cast<int>(*entry) != 0;
 
     entry = cls.FindEntry("dexterity");
     if (entry)

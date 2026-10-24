@@ -295,7 +295,13 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 context->param = magazine->_creator;
                 context->param2 = magazine->_id;
                 context->param3 = muzzleID;
-                if (PlayAction(magazine->_type->_reloadAction, context))
+                if (DoubleMagFlipNext(_currentWeapon))
+                {
+                    // the double magazine's other half: flipped in, no full reload
+                    PlayReloadMagazineSound(_currentWeapon, slot._muzzle);
+                    ReloadMagazineTimed(_currentWeapon, best, false);
+                }
+                else if (PlayAction(magazine->_type->_reloadAction, context))
                 {
                     PlayReloadMagazineSound(_currentWeapon, slot._muzzle);
                 }

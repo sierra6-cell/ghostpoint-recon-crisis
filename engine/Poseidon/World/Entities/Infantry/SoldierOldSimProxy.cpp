@@ -1,6 +1,7 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <algorithm>
 #include <Poseidon/UI/Settings/AspectRatio.hpp>
 #include <Poseidon/Foundation/Algorithms/Qsort.hpp>
@@ -453,6 +454,65 @@ void Man::DrawAfterShape(int level, const Matrix4& transform, const Matrix4& inv
     }
     _hitDecals.Draw(*this, level, transform, invTransform, z2, lights, cockpit);
     GEngine->SetPassKindHint(savedHint);
+}
+
+bool Man::LaserBeam(Vector3& from, Vector3& to) const
+{
+    if (_isDead || _currentWeapon < 0 || _currentWeapon >= NMagazineSlots())
+    {
+        return false;
+    }
+    const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+    if (!slot._weapon || !slot._weapon->_laser)
+    {
+        return false;
+    }
+    if (QIsManual())
+    {
+        if (!_pilotLight)
+        {
+            return false;
+        }
+    }
+    else
+    {
+        const AIUnit* unit = Brain();
+        if (!unit || GScene->MainLight()->NightEffect() < EffectTuning::LaserAINight)
+        {
+            return false;
+        }
+        const CombatMode mode = unit->GetCombatMode();
+        if (mode != CMAware && mode != CMCombat)
+        {
+            return false;
+        }
+    }
+    Vector3 dir = GetWeaponDirection(_currentWeapon);
+    dir.Normalize();
+    from = PositionModelToWorld(GetWeaponPoint(_currentWeapon));
+    // the ground, or the nearest object before it (not this soldier)
+    const float range = EffectTuning::LaserRange;
+    Vector3 ground;
+    const float t = GLandscape->IntersectWithGroundOrSea(&ground, from, dir, 0, range);
+    to = t <= range ? ground : from + dir * range;
+    CollisionBuffer collision;
+    GLandscape->ObjectCollision(collision, nullptr, const_cast<Man*>(this), from, to, 0.02f);
+    float nearest = from.Distance2(to);
+    for (int i = 0; i < collision.Size(); i++)
+    {
+        const CollisionInfo& info = collision[i];
+        if (!info.object)
+        {
+            continue;
+        }
+        const Vector3 at = info.object->PositionModelToTop(info.pos);
+        if (from.Distance2(at) < nearest)
+        {
+            nearest = from.Distance2(at);
+            to = at;
+        }
+    }
+    return true;
 }
 
 // Scope picture-in-picture: the scope's aperture, in fractions of the screen

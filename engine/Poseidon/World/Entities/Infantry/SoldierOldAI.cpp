@@ -997,6 +997,17 @@ float Soldier::GetRecoilFactor() const
         factor *=
             WeaponHandling::RecoilFactor(weapon->HandlingParams(), weapon->_bipod, GetHandlingStance(), _nearCover);
         factor *= WeaponHandling::MovingRecoil(_speed.SizeXZ());
+        // a foregrip holds the muzzle down on full auto
+        if (weapon->_recoilAutoCoef != 1 && _currentWeapon >= 0)
+        {
+            const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
+            const Magazine* magazine = slot._magazine;
+            if (magazine && slot._mode >= 0 && slot._mode < magazine->_type->_modes.Size() &&
+                magazine->_type->_modes[slot._mode]->_autoFire)
+            {
+                factor *= weapon->_recoilAutoCoef;
+            }
+        }
     }
     return factor;
 }
@@ -1058,7 +1069,13 @@ void Soldier::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* 
         case AmmoShotBullet:
         {
             _mGunFireWeapon = slot._weapon;
-            _mGunClouds.Start(EffectTuning::GunSmokeTime);
+            // a suppressor: no flash (its light neither), a wisp of smoke
+            const bool suppressed = slot._weapon && slot._weapon->_suppressed;
+            _mGunClouds.Start(EffectTuning::GunSmokeTime * (suppressed ? EffectTuning::SuppressedSmoke : 1.0f));
+            if (suppressed)
+            {
+                break;
+            }
             if (slot._weapon && slot._weapon->_animFire.GetSelection(0) < 0 &&
                 mode->_ammo->visibleFire >= EffectTuning::MuzzleFlashMinVisibleFire)
             {

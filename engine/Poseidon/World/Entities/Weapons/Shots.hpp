@@ -149,6 +149,13 @@ class ShotBullet: public ShotShell
 	// where the streak may reach back to: the muzzle, or the last ricochet
 	Vector3 _pathStart = VZero;
 	bool _pathStartValid = false;
+	// a supersonic round: it has cracked past the listener (once a round)
+	bool _cracked = false;
+
+	// A supersonic round cracks where it passes close to the listener, and the AI
+	// it passes close to know they are under fire (heard or not: suppressed or
+	// far away); its last step ran from `before`.
+	void SupersonicCrack( Vector3Par before );
 
 	// The streak's tail: a set length behind the bullet, scaled by its speed,
 	// never reaching back past the muzzle or the last ricochet.
