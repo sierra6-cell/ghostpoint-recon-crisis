@@ -7874,10 +7874,11 @@ void SetupMod(CLI::App& gr)
                 // Recon skeleton (GR::RetargetRtm), from the stock soldier they were
                 // made for.
                 {
-                    // Moves Ghost Recon has nothing like, the rifle on the back:
-                    // sitting down, saluting, gesturing while talking or at
-                    // someone, and the safe stance's idle variant (the stock one
-                    // looks round, Ghost Recon's stand still)
+                    // Moves Ghost Recon has nothing like: sitting down (the rifle
+                    // in the lap), and with the rifle on the back saluting,
+                    // gesturing while talking or at someone, and the safe
+                    // stance's idle variant (the stock one looks round, Ghost
+                    // Recon's stand still)
                     auto isStockWithSlungRifle = [](const std::string& state)
                     {
                         if (state == "StandVar2")
@@ -7958,9 +7959,11 @@ void SetupMod(CLI::App& gr)
                         {
                             continue;
                         }
-                        // the rifle on the back unless he sits in a vehicle
-                        const bool slung = state.rfind("Stand", 0) == 0 || state.rfind("Civil", 0) == 0 ||
-                                           isStockWithSlungRifle(state);
+                        // the rifle on the back unless he sits in a vehicle, or
+                        // sits down (the stock sitting holds it across the lap)
+                        const bool slung = (state.rfind("Stand", 0) == 0 || state.rfind("Civil", 0) == 0 ||
+                                            isStockWithSlungRifle(state)) &&
+                                           !Contains(state, "SitDown");
                         plan.stockRtm = file;
                         plan.rtm = (slung ? "s_" : "v_") + file;
                         vehicleStates++;
