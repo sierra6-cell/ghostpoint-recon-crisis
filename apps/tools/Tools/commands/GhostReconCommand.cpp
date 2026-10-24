@@ -6379,6 +6379,9 @@ struct AttachmentFamily
     const char* baseOptic;  // its optic's code
     const char* body;       // the part every combination shows
     std::vector<AttachmentSlot> slots;
+    // other classes that are a combination of this weapon's (by its codes):
+    // shown as it in the menus
+    std::vector<std::pair<const char*, const char*>> aliases = {};
 };
 // The M4A1 (the user's M4.blend): the heat shields cover the rails nothing is
 // mounted on (the M203, with its leaf sight on the top front rail, takes both
@@ -6400,7 +6403,30 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"g", "M203", {"att_ub_m203"}},
         {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}}}},
       {"Rail", {{"", "None", {"att_leftbarrel_heatshield"}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
-      {"Magazine", {{"", "Single", {"magazine_stanag"}}, {"d", "Double", {"magazine_doublemag"}}}}}},
+      {"Magazine", {{"", "Single", {"magazine_stanag"}}, {"d", "Double", {"magazine_doublemag"}}}}},
+     {{"GR_M4CCO", "c"}}}, // (Island Thunder's Aimpoint M4)
+};
+
+// Weapons Ghost Recon made in versions with and without an attachment, each its
+// own model and class: one weapon in the menus, its attachment menu choosing
+// between the classes (one option per slot; `classes` the class of each
+// combination, by its codes; the first the weapon's own).
+struct ClassFamily
+{
+    const char* slot;
+    std::vector<std::pair<const char*, const char*>> options; // code, label
+    std::vector<std::pair<const char*, const char*>> classes; // code, class
+};
+const ClassFamily ClassFamilies[] = {
+    {"Underbarrel", {{"", "None"}, {"g", "M203"}}, {{"", "GR_M16"}, {"g", "GR_M16GL"}}},
+    {"Underbarrel", {{"", "None"}, {"g", "20 mm"}}, {{"", "GR_OICW"}, {"g", "GR_OICWGL"}}},
+    {"Underbarrel", {{"", "None"}, {"g", "GP-25"}}, {{"", "GR_AK74"}, {"g", "GR_AK74GL"}}},
+    {"Underbarrel", {{"", "None"}, {"g", "GP-25"}}, {{"", "GR_AN94"}, {"g", "GR_AN94GL"}}},
+    {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_MP5"}, {"s", "GR_MP5SD"}}},
+    {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_SR25"}, {"s", "GR_SR25SD"}}},
+    {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_M9"}, {"s", "GR_M9SD"}}},
+    {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_M92FS"}, {"s", "GR_M92FSSD"}}},
+    {"Optic", {{"", "Iron sights"}, {"n", "AN/PVS-4"}}, {{"", "GR_M240"}, {"n", "GR_M240NV"}}},
 };
 
 const AttachmentFamily* FamilyOf(const std::string& weapon)
@@ -6757,8 +6783,35 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
             table << "\t\tclass " << slot.name << "\n\t\t{\n\t\t\tcodes[]={" << QuotedList(codes)
                   << "};\n\t\t\tlabels[]={" << QuotedList(labels) << "};\n\t\t};\n";
         }
-        table << "\t};\n";
+        // (aliases[]: class, its codes)
+        std::vector<std::string> aliases;
+        for (const auto& [cls, codes] : family.aliases)
+        {
+            aliases.push_back(cls);
+            aliases.push_back(codes);
+        }
+        table << "\t\taliases[]={" << QuotedList(aliases) << "};\n\t};\n";
         std::cout << "  " << weapon << ": " << classes << " attachment combinations" << std::endl;
+    }
+    // the weapons made in versions: classes[] (codes, class) the class of each
+    // combination
+    for (const auto& family : ClassFamilies)
+    {
+        std::vector<std::string> codes, labels, classes;
+        for (const auto& [code, label] : family.options)
+        {
+            codes.push_back(code);
+            labels.push_back(label);
+        }
+        for (const auto& [code, cls] : family.classes)
+        {
+            classes.push_back(code);
+            classes.push_back(cls);
+        }
+        table << "\tclass " << family.classes.front().second << "\n\t{\n\t\tbaseCodes=\"\";\n\t\tslots[]={\""
+              << family.slot << "\"};\n\t\tclass " << family.slot << "\n\t\t{\n\t\t\tcodes[]={" << QuotedList(codes)
+              << "};\n\t\t\tlabels[]={" << QuotedList(labels) << "};\n\t\t};\n\t\tclasses[]={" << QuotedList(classes)
+              << "};\n\t};\n";
     }
     table << "};\n";
     menu = table.str();

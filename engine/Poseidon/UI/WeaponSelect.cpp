@@ -20,6 +20,7 @@
 #include <algorithm>
 #include <filesystem>
 #include <map>
+#include <set>
 
 #include <string>
 #include <vector>
@@ -133,7 +134,28 @@ struct AttachmentFamily
     std::string base;     // GR_M4
     std::string baseCodes;
     std::vector<AttachmentSlot> slots;
+    // a weapon made in versions, each its own class (classes[]: codes, class)
+    std::vector<std::pair<std::string, std::string>> classes;
+    // other classes that are one of its combinations (aliases[]: class, codes)
+    std::vector<std::pair<std::string, std::string>> aliases;
 };
+
+std::string Lower(std::string s)
+{
+    std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    return s;
+}
+
+// Pairs of strings from a config array (a, b, a, b...).
+std::vector<std::pair<std::string, std::string>> Pairs(const ParamEntry* list)
+{
+    std::vector<std::pair<std::string, std::string>> pairs;
+    for (int i = 0; list && list->IsArray() && i + 1 < list->GetSize(); i += 2)
+    {
+        pairs.emplace_back((const char*)RStringB((*list)[i]), (const char*)RStringB((*list)[i + 1]));
+    }
+    return pairs;
+}
 
 const ParamEntry* FamilyEntry(const std::string& base)
 {
@@ -153,7 +175,33 @@ std::string FamilyBase(const std::string& weapon)
     {
         return weapon.substr(0, cut);
     }
-    return "";
+    // one of a family's own classes, or an alias of one of its combinations
+    static std::map<std::string, std::string> members;
+    static bool listed = false;
+    if (!listed)
+    {
+        listed = true;
+        const ParamEntry* all = Pars.FindEntry("CfgGRAttachments");
+        for (int i = 0; all && i < all->GetEntryCount(); i++)
+        {
+            const ParamEntry& family = all->GetEntry(i);
+            if (!family.IsClass())
+            {
+                continue;
+            }
+            const std::string name = (const char*)family.GetName();
+            for (const auto& [codes, cls] : Pairs(family.FindEntry("classes")))
+            {
+                members[Lower(cls)] = name;
+            }
+            for (const auto& [cls, codes] : Pairs(family.FindEntry("aliases")))
+            {
+                members[Lower(cls)] = name;
+            }
+        }
+    }
+    const auto it = members.find(Lower(weapon));
+    return it == members.end() ? "" : it->second;
 }
 
 AttachmentFamily LoadFamily(const std::string& base)
@@ -181,14 +229,30 @@ AttachmentFamily LoadFamily(const std::string& base)
         }
         family.slots.push_back(std::move(slot));
     }
+    family.classes = Pairs(entry->FindEntry("classes"));
+    family.aliases = Pairs(entry->FindEntry("aliases"));
     return family;
 }
 
 // Which option of each slot `weapon` (of `family`) has.
 std::vector<int> ChoicesOf(const AttachmentFamily& family, const std::string& weapon)
 {
-    const std::string codes =
+    std::string codes =
         weapon == family.base ? family.baseCodes : weapon.substr(std::min(weapon.size(), family.base.size() + 1));
+    for (const auto& [code, cls] : family.classes)
+    {
+        if (Lower(cls) == Lower(weapon))
+        {
+            codes = code;
+        }
+    }
+    for (const auto& [cls, code] : family.aliases)
+    {
+        if (Lower(cls) == Lower(weapon))
+        {
+            codes = code;
+        }
+    }
     std::vector<int> choice(family.slots.size(), 0);
     size_t at = 0;
     for (size_t s = 0; s < family.slots.size(); s++)
@@ -225,6 +289,14 @@ std::string ClassOf(const AttachmentFamily& family, const std::vector<int>& choi
     for (size_t s = 0; s < family.slots.size() && s < choice.size(); s++)
     {
         codes += family.slots[s].codes[choice[s]];
+    }
+    // a weapon made in versions: that version's own class
+    for (const auto& [code, cls] : family.classes)
+    {
+        if (code == codes)
+        {
+            return cls;
+        }
     }
     return codes == family.baseCodes ? family.base : family.base + "_" + codes;
 }
@@ -445,6 +517,10 @@ void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const Weap
         slot.weapons.push_back("");
     }
     bool inPool = slot.current.empty() && optional;
+    // a weapon with attachments (or made in versions) once, as its family:
+    // his own version of it if he has one
+    const std::string hisFamily = slot.current.empty() ? "" : Lower(FamilyBase(slot.current));
+    std::set<std::string> families;
     for (int i = 0; list && list->IsArray() && i < list->GetSize(); i++)
     {
         const RStringB name = (*list)[i];
@@ -452,11 +528,15 @@ void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const Weap
         {
             continue;
         }
-        // his weapon with attachments stands in for its family's in the pool
-        const bool his = stricmp(name, slot.current.c_str()) == 0 ||
-                         (!slot.current.empty() && FamilyBase(slot.current) == (const char*)name);
+        const std::string base = FamilyBase((const char*)name);
+        const std::string family = Lower(base.empty() ? std::string((const char*)name) : base);
+        if (!families.insert(family).second)
+        {
+            continue;
+        }
+        const bool his = stricmp(name, slot.current.c_str()) == 0 || family == hisFamily;
         inPool = inPool || his;
-        slot.weapons.push_back(his ? slot.current : std::string((const char*)name));
+        slot.weapons.push_back(his ? slot.current : base.empty() ? std::string((const char*)name) : base);
     }
     if (!inPool)
     {
