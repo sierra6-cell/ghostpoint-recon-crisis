@@ -170,6 +170,11 @@ Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform,
     }
     invTransform = transform.InverseScaled();
 
+    // the attachments this weapon is fitted with (the model is its family's)
+    if (weapon && pshape == weapon->_model)
+    {
+        weapon->ShowParts();
+    }
     shape = pshape;
     return proxy.obj;
 }
@@ -226,6 +231,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
                 weapon = GetWeaponSystem(index);
                 pshape = weapon->_model;
                 animFire = &weapon->_animFire;
+                weapon->ShowParts();
                 if (_currentWeapon >= 0)
                 {
                     const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
@@ -361,6 +367,10 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
             continue;
         }
 
+        if (weapon && pshape == weapon->_model)
+        {
+            weapon->ShowParts(); // the attachments it is fitted with
+        }
         if (animFire)
         {
             if (weapon == _mGunFireWeapon && (_mGunFireFrames > 0 || Glob.uiTime < _mGunFireTime + 0.05f))

@@ -57,6 +57,13 @@ struct ConvertOptions
     // Per texture (by index): whether it has see-through texels; their faces are
     // drawn after the solid ones.
     std::vector<bool> textureHasAlpha;
+    // Each object's points and faces also a named selection after it (lower
+    // case): a weapon's attachments, which its classes hide (hiddenSelections).
+    bool objectSelections = false;
+    // Weapon models: the muzzle, case ejection and eye taken from this model
+    // (the bare weapon) instead of the one converted, whose attachments (a
+    // suppressor, an optic) would move them.
+    const Model* pointsFrom = nullptr;
 };
 
 Vec3 ToEngine(const Vec3& v, float scale);

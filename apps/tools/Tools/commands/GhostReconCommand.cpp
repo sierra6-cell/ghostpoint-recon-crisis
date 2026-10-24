@@ -1088,6 +1088,9 @@ fs::path GSightFolder;
 // reference, <mod>\models\default\obj\<file>.obj with its textures; a model
 // saved as <mod>\models\<file>.p3d is put in the mod instead. Empty: off.
 fs::path GModelFolder;
+// Weapons built from a .blend: their parts (the Blender objects, lower case:
+// named selections the weapon's classes can hide), by weapon class.
+std::map<std::string, std::vector<std::string>> GBlendParts;
 
 std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file)
 {
@@ -1329,6 +1332,225 @@ void WriteQobObj(const GR::Model& model, const fs::path& input, const fs::path& 
         }
         positionBase += o.positions.size();
     }
+}
+
+// Blender, for the user's own models (.blend): GR_BLENDER, else Steam's or the
+// newest Blender Foundation install. Empty when there is none.
+fs::path FindBlender()
+{
+    if (const char* env = std::getenv("GR_BLENDER"); env && *env && fs::exists(env))
+    {
+        return env;
+    }
+    const fs::path steam = "C:\\Program Files (x86)\\Steam\\steamapps\\common\\Blender\\blender.exe";
+    if (fs::exists(steam))
+    {
+        return steam;
+    }
+    fs::path newest;
+    std::error_code ec;
+    for (const char* root : {"C:\\Program Files\\Blender Foundation", "C:\\Program Files (x86)\\Blender Foundation"})
+    {
+        for (const auto& dir : fs::directory_iterator(root, ec))
+        {
+            if (fs::exists(dir.path() / "blender.exe") && (newest.empty() || dir.path() > newest.parent_path()))
+            {
+                newest = dir.path() / "blender.exe";
+            }
+        }
+    }
+    return newest;
+}
+
+// Writes out a .blend's meshes (as the render shows them: modifiers applied,
+// world space) and empties, one per line:
+//   O <object>          a mesh object; then its positions:
+//   V x y z
+//   T <n> <stem>|<path> texture n: the image file's name and full path
+//   F <n> then per corner: <position> u v nx ny nz   (one triangle, texture n)
+//   E <name> x y z      an empty
+// Left out: what the render hides and collections named "ignore".
+const char* BlendDumpScript = R"PY(
+import bpy, os, sys
+out = sys.argv[sys.argv.index("--") + 1]
+dg = bpy.context.evaluated_depsgraph_get()
+def ignored(ob):
+    if ob.hide_render:
+        return True
+    return any(c.hide_render or c.name.lower() == "ignore" for c in ob.users_collection)
+textures = {}
+lines = []
+def texture(mat):
+    if mat and mat.use_nodes:
+        for n in mat.node_tree.nodes:
+            if n.type == 'TEX_IMAGE' and n.image:
+                path = bpy.path.abspath(n.image.filepath) if n.image.filepath else ""
+                stem = os.path.splitext(os.path.basename(path or n.image.name))[0]
+                key = (stem, path)
+                if key not in textures:
+                    textures[key] = len(textures)
+                    lines.append("T %d %s|%s" % (textures[key], stem, path))
+                return textures[key]
+    return -1
+for ob in bpy.context.scene.objects:
+    if ignored(ob):
+        continue
+    m = ob.matrix_world
+    if ob.type == 'EMPTY':
+        p = m.translation
+        lines.append("E %s %r %r %r" % (ob.name.replace(" ", "_"), p.x, p.y, p.z))
+        continue
+    if ob.type != 'MESH':
+        continue
+    ev = ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    me.calc_loop_triangles()
+    nm = m.to_3x3().inverted().transposed()
+    flip = m.determinant() < 0
+    lines.append("O %s" % ob.name)
+    for v in me.vertices:
+        p = m @ v.co
+        lines.append("V %r %r %r" % (p.x, p.y, p.z))
+    uv = me.uv_layers.active.data if me.uv_layers.active else None
+    texs = [texture(s.material) for s in ev.material_slots]
+    for t in me.loop_triangles:
+        loops = list(t.loops)
+        if flip:
+            loops = [loops[0], loops[2], loops[1]]
+        parts = [texs[t.material_index] if t.material_index < len(texs) else -1]
+        for l in loops:
+            u, v = uv[l].uv if uv else (0.0, 0.0)
+            n = (nm @ me.corner_normals[l].vector).normalized()
+            parts += [me.loops[l].vertex_index, u, v, n.x, n.y, n.z]
+        lines.append("F " + " ".join(repr(x) for x in parts))
+    ev.to_mesh_clear()
+with open(out, "w", encoding="utf-8") as f:
+    f.write("\n".join(lines) + "\n")
+)PY";
+
+// A .blend as a Ghost Recon model (one object per Blender object, one mesh per
+// texture; Blender's space is Ghost Recon's, as `gr obj` exports it) and its
+// empties as attachment points. `textures` gets each texture's file name stem
+// and full path, by the model's texture index.
+GR::Model ReadBlend(const fs::path& blend, const fs::path& work,
+                    std::vector<std::pair<std::string, std::string>>& textures)
+{
+    const fs::path blender = FindBlender();
+    if (blender.empty())
+    {
+        throw std::runtime_error("Blender not found (set GR_BLENDER to blender.exe) for " + blend.string());
+    }
+    fs::create_directories(work);
+    const fs::path script = work / "blend_dump.py", dump = work / (blend.stem().string() + ".txt");
+    std::ofstream(script) << BlendDumpScript;
+    fs::remove(dump);
+    const std::string command = "\"\"" + blender.string() + "\" -b \"" + blend.string() + "\" --python \"" +
+                                script.string() + "\" -- \"" + dump.string() + "\" > \"" +
+                                (work / "blender.log").string() + "\" 2>&1\"";
+    if (std::system(command.c_str()) != 0 || !fs::exists(dump))
+    {
+        throw std::runtime_error("Blender could not read " + blend.string() + " (see " +
+                                 (work / "blender.log").string() + ")");
+    }
+    GR::Model model;
+    std::ifstream in(dump);
+    std::string line;
+    std::map<int, std::map<int, size_t>> meshOf; // object, texture -> mesh index
+    while (std::getline(in, line))
+    {
+        std::istringstream s(line.size() > 2 ? line.substr(2) : std::string());
+        if (line.rfind("T ", 0) == 0)
+        {
+            int n = 0;
+            s >> n;
+            std::string rest;
+            std::getline(s >> std::ws, rest);
+            const size_t bar = rest.find('|');
+            textures.resize(std::max<size_t>(textures.size(), n + 1));
+            textures[n] = {rest.substr(0, bar), bar == std::string::npos ? "" : rest.substr(bar + 1)};
+            model.textures.resize(textures.size());
+            model.textures[n].name = textures[n].first + ".png";
+        }
+        else if (line.rfind("O ", 0) == 0)
+        {
+            model.objects.push_back({});
+            model.objects.back().name = line.substr(2);
+        }
+        else if (line.rfind("V ", 0) == 0 && !model.objects.empty())
+        {
+            GR::Vec3 p;
+            s >> p.x >> p.y >> p.z;
+            model.objects.back().positions.push_back(p);
+        }
+        else if (line.rfind("F ", 0) == 0 && !model.objects.empty())
+        {
+            int tex = -1;
+            s >> tex;
+            const int o = static_cast<int>(model.objects.size()) - 1;
+            auto& meshes = model.objects.back().meshes;
+            auto found = meshOf[o].find(tex);
+            if (found == meshOf[o].end())
+            {
+                found = meshOf[o].emplace(tex, meshes.size()).first;
+                meshes.push_back({});
+                meshes.back().textureIndex = tex;
+            }
+            GR::Mesh& mesh = meshes[found->second];
+            GR::Mesh::Face face;
+            for (int c = 0; c < 3; c++)
+            {
+                int position = 0;
+                GR::Vec2 uv;
+                GR::Vec3 n;
+                s >> position >> uv.x >> uv.y >> n.x >> n.y >> n.z;
+                uv.y = 1 - uv.y; // as `gr obj` turned it
+                face.position[c] = static_cast<uint16_t>(position);
+                face.corner[c] = static_cast<uint16_t>(mesh.uvs.size());
+                mesh.uvs.push_back(uv);
+                mesh.normals.push_back(n);
+            }
+            mesh.faces.push_back(face);
+        }
+        else if (line.rfind("E ", 0) == 0)
+        {
+            GR::AttachPoint point;
+            s >> point.name >> point.position.x >> point.position.y >> point.position.z;
+            point.axisX = {1, 0, 0}, point.axisY = {0, 1, 0}, point.axisZ = {0, 0, 1};
+            model.points.push_back(point);
+        }
+    }
+    // vertices no face uses (left over from editing) left out: one stray point
+    // far off would stretch the model's bounds
+    for (auto& obj : model.objects)
+    {
+        std::vector<int> remap(obj.positions.size(), -1);
+        std::vector<GR::Vec3> used;
+        for (auto& mesh : obj.meshes)
+        {
+            for (auto& face : mesh.faces)
+            {
+                for (auto& p : face.position)
+                {
+                    if (p >= remap.size())
+                    {
+                        throw std::runtime_error("vertex out of range in " + obj.name);
+                    }
+                    if (remap[p] < 0)
+                    {
+                        remap[p] = static_cast<int>(used.size());
+                        used.push_back(obj.positions[p]);
+                    }
+                    p = static_cast<uint16_t>(remap[p]);
+                }
+            }
+        }
+        obj.positions = std::move(used);
+    }
+    if (model.objects.empty())
+    {
+        throw std::runtime_error("no meshes in " + blend.string());
+    }
+    return model;
 }
 
 void SetupObj(CLI::App& gr)
@@ -6134,6 +6356,270 @@ std::string BuildWounds(const fs::path& staging)
     return cfg.str();
 }
 
+// A weapon with attachments (its model from a .blend, every attachment a part
+// of it): one class per combination, one option from each slot. The base
+// class (the weapon's own) is the combination of every slot's first option
+// but the optic's `baseOptic`; each other combination is <class>_<codes>.
+struct AttachmentOption
+{
+    const char* code;               // in the class name ("" for a slot's first option)
+    const char* label;              // in the display name and the attachment menu
+    std::vector<const char*> parts; // the parts it shows
+};
+struct AttachmentSlot
+{
+    const char* name; // the attachment menu's row
+    std::vector<AttachmentOption> options;
+};
+struct AttachmentFamily
+{
+    const char* weapon;     // the base class (GR_M4)
+    const char* baseOptic;  // its optic's code
+    const char* body;       // the part every combination shows
+    std::vector<AttachmentSlot> slots;
+};
+// The M4A1 (the user's M4.blend): the heat shields cover the rails nothing is
+// mounted on (the M203, with its leaf sight on the top front rail, takes both
+// the lower and the top front).
+const AttachmentFamily AttachmentFamilies[] = {
+    {"GR_M4",
+     "r",
+     "m4_rifle_body",
+     {{"Optic",
+       {{"i", "Iron sights", {"att_carryhandle"}},
+        {"r", "Reflex", {"att_optic_reflex"}},
+        {"c", "Aimpoint", {"att_optic_cco"}},
+        {"a", "ACOG", {"att_optic_acog"}},
+        {"n", "AN/PVS-4", {"att_optic_anpvs4"}}}},
+      {"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"att_muzzle_sd"}}}},
+      {"Underbarrel",
+       {{"", "None", {"att_ub_heatshield", "att_ob_heatshield"}},
+        {"f", "Foregrip", {"att_ub_foregrip", "att_ob_heatshield"}},
+        {"g", "M203", {"att_ub_m203"}},
+        {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}}}},
+      {"Rail", {{"", "None", {"att_leftbarrel_heatshield"}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
+      {"Magazine", {{"", "Single", {"magazine_stanag"}}, {"d", "Double", {"magazine_doublemag"}}}}}},
+};
+
+const AttachmentFamily* FamilyOf(const std::string& weapon)
+{
+    for (const auto& f : AttachmentFamilies)
+    {
+        if (weapon == f.weapon)
+        {
+            return &f;
+        }
+    }
+    return nullptr;
+}
+
+// The parts a combination hides (of the model's `parts`).
+std::vector<std::string> HiddenParts(const AttachmentFamily& family, const std::vector<const AttachmentOption*>& pick,
+                                     const std::vector<std::string>& parts)
+{
+    std::set<std::string> shown{family.body};
+    for (const AttachmentOption* o : pick)
+    {
+        for (const char* p : o->parts)
+        {
+            shown.insert(p);
+        }
+    }
+    std::vector<std::string> hidden;
+    for (const auto& p : parts)
+    {
+        if (!shown.count(p))
+        {
+            hidden.push_back(p);
+        }
+    }
+    return hidden;
+}
+
+std::string QuotedList(const std::vector<std::string>& items)
+{
+    std::string list;
+    for (const auto& i : items)
+    {
+        list += (list.empty() ? "\"" : ",\"") + i + "\"";
+    }
+    return list;
+}
+
+// Every slot's first option, the base optic for the optic slot.
+std::vector<const AttachmentOption*> BaseCombination(const AttachmentFamily& family)
+{
+    std::vector<const AttachmentOption*> pick;
+    for (const auto& slot : family.slots)
+    {
+        const AttachmentOption* o = &slot.options.front();
+        if (std::string(slot.name) == "Optic")
+        {
+            for (const auto& opt : slot.options)
+            {
+                if (std::string(opt.code) == family.baseOptic)
+                {
+                    o = &opt;
+                }
+            }
+        }
+        pick.push_back(o);
+    }
+    return pick;
+}
+
+// The other combinations' classes (on the base class: its data, magazines and
+// firing modes), and CfgGRAttachments, the attachment menu's table.
+std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<std::string>& gameConfig,
+                                    std::string& menu)
+{
+    std::ostringstream cfg, table;
+    table << "class CfgGRAttachments\n{\n";
+    for (const auto& family : AttachmentFamilies)
+    {
+        const auto partsIt = GBlendParts.find(family.weapon);
+        if (partsIt == GBlendParts.end())
+        {
+            continue; // no .blend: the weapon as Ghost Recon made it
+        }
+        const std::vector<std::string>& parts = partsIt->second;
+        const std::string weapon = family.weapon;
+        const auto base = BaseCombination(family);
+        std::string baseName = InheritedValue(gameConfig, "M4", "displayName");
+        for (const auto& plan : WeaponPlans)
+        {
+            if (weapon == plan.className)
+            {
+                baseName = plan.displayName;
+            }
+        }
+        const std::string zoom = InheritedValue(gameConfig, "M4", "opticsZoomMin");
+        // sight pictures by optic: the iron sights the stock M16's (its carry
+        // handle), the reflex the weapon's own, the Aimpoint the Aimpoint M4's,
+        // the AN/PVS-4 the M240's; the ACOG drawn here
+        const std::string acog = WriteSight(staging, GR::SightKind::ACOG, Sight(GR::SightKind::ACOG).zoom, "m4acog_sight");
+        auto opticLines = [&](const std::string& code)
+        {
+            std::ostringstream o;
+            auto unmagnified = [&](const std::string& picture)
+            {
+                o << "\t\tmodelOptics=\"" << picture << "\";\n\t\topticsZoomMin=" << zoom << ";\n\t\topticsZoomMax=" << zoom
+                  << ";\n";
+            };
+            if (code == "i")
+            {
+                unmagnified("\\gr\\w\\sight_m16");
+            }
+            else if (code == "c")
+            {
+                unmagnified("\\gr\\w\\m4cco_sight");
+            }
+            else if (code == "a" || code == "n")
+            {
+                const GR::SightKind kind = code == "a" ? GR::SightKind::ACOG : GR::SightKind::PVS4;
+                o << "\t\tmodelOptics=\"" << (code == "a" ? acog : std::string("\\gr\\w\\m240nv_sight"))
+                  << "\";\n\t\topticsZoomMin=" << Sight(kind).zoom << ";\n\t\topticsZoomMax=" << Sight(kind).zoom
+                  << ";\n";
+                if (code == "n")
+                {
+                    o << "\t\topticsNightVision=1;\n";
+                }
+            }
+            return o.str();
+        };
+        // the M203: the stock M16/M203's launcher, fired from the M203's tube
+        std::vector<std::string> m203 = InheritedBody(gameConfig, "M16GrenadeLauncher", "M203Muzzle");
+
+        // every combination but the base's
+        int classes = 0;
+        std::vector<size_t> at(family.slots.size(), 0);
+        for (;;)
+        {
+            std::vector<const AttachmentOption*> pick;
+            std::string codes, label = baseName;
+            for (size_t s = 0; s < family.slots.size(); s++)
+            {
+                const AttachmentOption& o = family.slots[s].options[at[s]];
+                pick.push_back(&o);
+                codes += o.code;
+                if (*o.code)
+                {
+                    label += std::string(" / ") + o.label;
+                }
+            }
+            if (pick != base)
+            {
+                const std::string name = weapon + "_" + codes;
+                cfg << "\tclass " << name << ": " << weapon << "\n\t{\n"
+                    << "\t\tscopeWeapon=1;\n\t\tscopeMagazine=0;\n"
+                    << "\t\tdisplayName=\"" << label << "\";\n"
+                    << "\t\thiddenSelections[]={" << QuotedList(HiddenParts(family, pick, parts)) << "};\n";
+                const std::string optic = pick[0]->code;
+                if (optic != family.baseOptic)
+                {
+                    cfg << opticLines(optic);
+                }
+                if (codes.find('s') != std::string::npos)
+                {
+                    cfg << "\t\tmuzzlePos=\"usti hlavne sd\";\n\t\tmuzzleEnd=\"konec hlavne sd\";\n";
+                }
+                if (codes.find('g') != std::string::npos && !m203.empty())
+                {
+                    cfg << "\t\tmuzzles[]={\"this\",\"M203Muzzle\"};\n\t\tclass M203Muzzle: GrenadeLauncher\n\t\t{\n";
+                    WriteBody(cfg, m203, {{"muzzlePos", "\"usti granatometu\""}, {"muzzleEnd", "\"konec granatometu\""}},
+                              "\t\t\t");
+                    cfg << "\t\t};\n";
+                }
+                cfg << "\t};\n";
+                classes++;
+            }
+            size_t s = 0;
+            for (; s < at.size(); s++)
+            {
+                if (++at[s] < family.slots[s].options.size())
+                {
+                    break;
+                }
+                at[s] = 0;
+            }
+            if (s == at.size())
+            {
+                break;
+            }
+        }
+        // the menu's table: per slot, its options' codes and labels (the class
+        // of a choice: <weapon>_<codes in slot order>, the base combination the
+        // weapon itself)
+        table << "\tclass " << weapon << "\n\t{\n\t\tbaseCodes=\"";
+        for (const AttachmentOption* o : base)
+        {
+            table << o->code;
+        }
+        table << "\";\n\t\tslots[]={";
+        for (size_t s = 0; s < family.slots.size(); s++)
+        {
+            table << (s ? "," : "") << "\"" << family.slots[s].name << "\"";
+        }
+        table << "};\n";
+        for (const auto& slot : family.slots)
+        {
+            std::vector<std::string> codes, labels;
+            for (const auto& o : slot.options)
+            {
+                codes.push_back(o.code);
+                labels.push_back(o.label);
+            }
+            table << "\t\tclass " << slot.name << "\n\t\t{\n\t\t\tcodes[]={" << QuotedList(codes)
+                  << "};\n\t\t\tlabels[]={" << QuotedList(labels) << "};\n\t\t};\n";
+        }
+        table << "\t};\n";
+        std::cout << "  " << weapon << ": " << classes << " attachment combinations" << std::endl;
+    }
+    table << "};\n";
+    menu = table.str();
+    return cfg.str();
+}
+
 std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs::path& staging,
                          const std::vector<std::string>& gameConfig)
 {
@@ -6158,6 +6644,39 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         << "\t\toptics=1;\n\t\topticsZoomMin=0.5;\n\t\topticsZoomMax=0.5;\n\t\tmodelOptics=\"\";\n"
         << "\t\trecoil=\"riffleSingle\";\n\t\taiRateOfFire=2;\n\t\taiRateOfFireDistance=50;\n"
         << "\t\tuiPicture=\"\";\n\t};\n";
+
+    // A weapon's texture names in the mod ("it_": Island Thunder's own versions
+    // of the base game's), by the weapon's file name (GR_M4CCO: m4cco)
+    auto texPrefixOf = [&](const std::string& weaponFile) -> std::optional<std::string>
+    {
+        for (const auto& plan : WeaponPlans)
+        {
+            if (Lower(std::string(plan.className).substr(3)) != weaponFile)
+            {
+                continue;
+            }
+            const fs::path gunPath = FindInInstall(grDir, "Equip", plan.gun);
+            if (gunPath.empty())
+            {
+                return std::nullopt;
+            }
+            auto bytes = ReadFile(gunPath);
+            GR::TextNode gun = GR::ReadTextFile(std::string(bytes.begin(), bytes.end()));
+            const GR::TextNode& root = gun.tag.empty() && !gun.children.empty() ? gun.children.front() : gun;
+            std::string modelName = root.ChildText("ModelFileName");
+            if (std::string(plan.className) == "GR_M4CCO")
+            {
+                modelName = "iw_rifle_m4_silenced.qob";
+            }
+            if (plan.model)
+            {
+                modelName = plan.model;
+            }
+            const std::string qob = Lower(FindInInstall(grDir, "Model", modelName).generic_string());
+            return std::string(qob.find("/mods/mp2/") != std::string::npos ? "it_" : "");
+        }
+        return std::nullopt;
+    };
 
     int converted = 0;
     for (const auto& plan : WeaponPlans)
@@ -6263,6 +6782,137 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             {
                 data = ReadFile(edited);
                 std::cout << "  model " << file << ": using " << edited.string() << std::endl;
+            }
+            const fs::path blend = GModelFolder / (file + ".blend");
+            if (fs::exists(blend))
+            {
+                std::vector<std::pair<std::string, std::string>> images;
+                GR::Model mine = ReadBlend(blend, staging.parent_path() / "blend", images);
+                // the textures: those of the Ghost Recon weapons the parts came
+                // from, as `gr obj` named them (<weapon>_<texture>.png), are the
+                // mod's (upscaled where the user has); any other image is converted
+                std::vector<std::string> paths;
+                for (const auto& [stem, path] : images)
+                {
+                    std::string engine;
+                    const std::string lower = Lower(stem);
+                    for (size_t cut = lower.find('_'); cut != std::string::npos && engine.empty();
+                         cut = lower.find('_', cut + 1))
+                    {
+                        if (auto prefix = texPrefixOf(lower.substr(0, cut)))
+                        {
+                            engine = "gr\\" + *prefix + lower.substr(cut + 1) + ".paa";
+                        }
+                    }
+                    if (engine.empty())
+                    {
+                        engine = "gr\\" + file + "_" + lower + ".paa";
+                        const Poseidon::Image img = Poseidon::Image::FromFile(path).ToRGBA();
+                        if (!img.valid())
+                        {
+                            throw std::runtime_error("cannot read " + path + " (" + blend.string() + ")");
+                        }
+                        bool alpha = false;
+                        for (size_t i = 3; i < img.data().size() && !alpha; i += 4)
+                        {
+                            alpha = img.data()[i] < 250;
+                        }
+                        Poseidon::PAAEncoder::WritePAA((staging / (file + "_" + lower + ".paa")).string(), img,
+                                                       alpha ? Poseidon::PixelFormat::DXT5
+                                                             : Poseidon::PixelFormat::DXT1);
+                    }
+                    if (engine.size() > 31)
+                    {
+                        throw std::runtime_error("texture path longer than 31 characters: " + engine);
+                    }
+                    paths.push_back(engine);
+                }
+                GR::ConvertOptions own = options;
+                own.texturePath = [&](const std::string& name)
+                {
+                    for (size_t t = 0; t < mine.textures.size(); t++)
+                    {
+                        if (mine.textures[t].name == name)
+                        {
+                            return paths[t];
+                        }
+                    }
+                    return std::string();
+                };
+                own.textureHasAlpha.assign(mine.textures.size(), false);
+                own.objectSelections = true;
+                own.pointsFrom = &model;
+                // the Ghost Recon model's points, and the .blend's empties
+                std::vector<GR::AttachPoint> empties = mine.points;
+                mine.points = model.points;
+                mine.points.insert(mine.points.end(), empties.begin(), empties.end());
+                // the muzzles the attachments make (the engine's muzzlePos /
+                // muzzleEnd): the suppressor's (its empty, or the front of it),
+                // the M203's and the MasterKey's, each with a point 40 cm back
+                // along the bore
+                auto addMuzzle = [&](const std::string& name, const GR::Vec3& at)
+                {
+                    GR::AttachPoint p;
+                    p.axisX = {1, 0, 0}, p.axisY = {0, 1, 0}, p.axisZ = {0, 0, 1};
+                    p.name = "usti " + name, p.position = at;
+                    mine.points.push_back(p);
+                    p.name = "konec " + name, p.position = {at.x, at.y - 0.4f, at.z};
+                    mine.points.push_back(p);
+                };
+                auto front = [&](const char* object) -> std::optional<GR::Vec3>
+                {
+                    for (const auto& obj : mine.objects)
+                    {
+                        if (Lower(obj.name) != object || obj.positions.empty())
+                        {
+                            continue;
+                        }
+                        float maxY = -1e9f;
+                        for (const auto& p : obj.positions)
+                        {
+                            maxY = std::max(maxY, p.y);
+                        }
+                        GR::Vec3 sum;
+                        int n = 0;
+                        for (const auto& p : obj.positions)
+                        {
+                            if (p.y > maxY - 0.01f)
+                            {
+                                sum = {sum.x + p.x, sum.y + p.y, sum.z + p.z}, n++;
+                            }
+                        }
+                        return GR::Vec3{sum.x / n, sum.y / n, sum.z / n};
+                    }
+                    return std::nullopt;
+                };
+                std::optional<GR::Vec3> sd = front("att_muzzle_sd");
+                for (const auto& e : empties)
+                {
+                    if (Lower(e.name) == "suppressormuzzle")
+                    {
+                        sd = e.position;
+                    }
+                }
+                if (sd)
+                {
+                    addMuzzle("hlavne sd", *sd);
+                }
+                if (auto gl = front("att_ub_m203"))
+                {
+                    addMuzzle("granatometu", *gl);
+                }
+                if (auto mk = front("att_ub_masterkey"))
+                {
+                    addMuzzle("masterkey", *mk);
+                }
+                data = Poseidon::Asset::Formats::MLOD::WriteMlod(GR::ToWeaponLods(mine, own));
+                std::vector<std::string>& parts = GBlendParts[plan.className];
+                for (const auto& obj : mine.objects)
+                {
+                    parts.push_back(Lower(obj.name));
+                }
+                std::cout << "  model " << file << ": " << blend.filename().string() << " (" << mine.objects.size()
+                          << " parts)" << std::endl;
             }
         }
         std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)
@@ -6538,11 +7188,23 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 }
             }
         }
+        // a weapon with attachments: its parts, and those its own combination hides
+        if (const auto parts = GBlendParts.find(plan.className); parts != GBlendParts.end())
+        {
+            cfg << "\t\tpartSelections[]={" << QuotedList(parts->second) << "};\n";
+            if (const AttachmentFamily* family = FamilyOf(plan.className))
+            {
+                cfg << "\t\thiddenSelections[]={"
+                    << QuotedList(HiddenParts(*family, BaseCombination(*family), parts->second)) << "};\n";
+            }
+        }
         cfg << "\t};\n";
         converted++;
         std::cout << "  " << plan.gun << " -> " << plan.className << " (" << qob.filename().string() << ")"
                   << std::endl;
     }
+    std::string attachmentMenu;
+    cfg << BuildAttachmentFamilies(staging, gameConfig, attachmentMenu);
     cfg << BuildStockWeapons(cwaDir, staging);
     cfg << "};\n";
     // The stock models' muzzle flash ("zasleh") is hidden between shots by
@@ -6553,7 +7215,16 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     {
         cfg << "\tclass " << Lower(std::string(plan.className).substr(3)) << "s: Weapon\n\t{\n\t};\n";
     }
+    // the parts of the weapons with attachments: hidden by sections of their own
+    for (const auto& [weapon, parts] : GBlendParts)
+    {
+        std::vector<std::string> sections{"zasleh"};
+        sections.insert(sections.end(), parts.begin(), parts.end());
+        cfg << "\tclass " << Lower(weapon.substr(3)) << ": Weapon\n\t{\n\t\tsections[]={" << QuotedList(sections)
+            << "};\n\t};\n";
+    }
     cfg << "};\n";
+    cfg << attachmentMenu;
     std::cout << "Weapons: " << converted << std::endl;
     return cfg.str();
 }

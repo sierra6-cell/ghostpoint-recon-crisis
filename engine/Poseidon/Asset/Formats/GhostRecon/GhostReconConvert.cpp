@@ -1288,6 +1288,31 @@ MLOD::WriterLod ToVisualLod(const Model& model, const ConvertOptions& options)
         }
     }
 
+    if (options.objectSelections)
+    {
+        // faces were written by mesh, not object: found again by their points
+        for (size_t o = 0; o < model.objects.size(); o++)
+        {
+            const size_t begin = objectStart[o], end = begin + model.objects[o].positions.size();
+            MLOD::WriterSelection sel;
+            sel.name = model.objects[o].name;
+            std::transform(sel.name.begin(), sel.name.end(), sel.name.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            sel.pointWeights.assign(lod.points.size(), 0.0f);
+            sel.faces.assign(lod.faces.size(), false);
+            for (size_t p = begin; p < end; p++)
+            {
+                sel.pointWeights[p] = 1;
+            }
+            for (size_t f = 0; f < lod.faces.size(); f++)
+            {
+                const int p = lod.faces[f].vertices.front().point;
+                sel.faces[f] = static_cast<size_t>(p) >= begin && static_cast<size_t>(p) < end;
+            }
+            lod.selections.push_back(std::move(sel));
+        }
+    }
+
     // Skin: one selection per bone with its vertex weights.
     if (!model.bones.empty())
     {
@@ -1464,7 +1489,7 @@ std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions op
     options.weaponFrame = true;
     const float scale = options.scale;
 
-    const WeaponPoints points = EstimateWeaponPoints(weapon, scale);
+    const WeaponPoints points = EstimateWeaponPoints(options.pointsFrom ? *options.pointsFrom : weapon, scale);
     const Vec3 muzzle = points.muzzle, eject = points.eject, eye = points.eye;
 
     std::vector<MLOD::WriterLod> lods;

@@ -613,6 +613,26 @@ void WeaponType::InitShape() const
 
                 _model->AllowAnimation();
             }
+            if (const ParamEntry* parts = _parClass->FindEntry("partSelections"))
+            {
+                const ParamEntry* hidden = _parClass->FindEntry("hiddenSelections");
+                const int n = parts->GetSize();
+                _parts.Resize(n);
+                _partHidden.Resize(n);
+                for (int i = 0; i < n; i++)
+                {
+                    RStringB name = (*parts)[i];
+                    _parts[i].Init(_model, name, nullptr);
+                    _partHidden[i] = 0;
+                    for (int h = 0; hidden && h < hidden->GetSize(); h++)
+                    {
+                        if (stricmp(RStringB((*hidden)[h]), name) == 0)
+                        {
+                            _partHidden[i] = 1;
+                        }
+                    }
+                }
+            }
         }
     }
     else
@@ -626,6 +646,34 @@ void WeaponType::DeinitShape() const
     _model.Free();
     _animFire.Deinit();
     _revolving.Deinit();
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        _parts[i].Deinit();
+    }
+    _parts.Clear();
+    _partHidden.Clear();
+}
+
+void WeaponType::ShowParts() const
+{
+    if (!_model)
+    {
+        return;
+    }
+    for (int i = 0; i < _parts.Size(); i++)
+    {
+        for (int level = 0; level < _model->NLevels(); level++)
+        {
+            if (_partHidden[i])
+            {
+                _parts[i].Hide(_model, level);
+            }
+            else
+            {
+                _parts[i].Unhide(_model, level);
+            }
+        }
+    }
 }
 
 void WeaponType::ShapeAddRef() const

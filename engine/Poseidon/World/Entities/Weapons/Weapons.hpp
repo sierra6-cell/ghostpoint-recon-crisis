@@ -291,6 +291,13 @@ public:
 
 	mutable AnimationRotation _revolving;
 
+	// The model's parts this weapon is not fitted with, hidden: partSelections[]
+	// names every part a weapon of this model can show or hide (its attachments),
+	// hiddenSelections[] those this one hides. The model is shared by all the
+	// classes of a family, so the parts are set each time it is drawn (ShowParts).
+	mutable AutoArray<AnimationSection> _parts;
+	mutable AutoArray<int> _partHidden;
+
 public:
 	WeaponType();
 	void Init(const char *name);
@@ -310,6 +317,8 @@ public:
 	void ShapeRelease() const;
 	void InitShape() const;
 	void DeinitShape() const;
+	// Shows this weapon's parts in its model and hides the others (every LOD).
+	void ShowParts() const;
 };
 
 const WeaponType *FindBinocularWeapon(const RefArray<WeaponType> &weapons);
