@@ -490,6 +490,13 @@ bool Man::LaserBeam(Vector3& from, Vector3& to) const
     Vector3 dir = GetWeaponDirection(_currentWeapon);
     dir.Normalize();
     from = PositionModelToWorld(GetWeaponPoint(_currentWeapon));
+    // out of the laser itself (the model's LaserOrigin), not the muzzle
+    if (slot._weapon->_hasLaserPos && (slot._weapon->_weaponType & MaskSlotPrimary) && Type()->_priWeaponIndex >= 0)
+    {
+        const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_priWeaponIndex);
+        const Matrix4 weaponFrame = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxy);
+        from = PositionModelToWorld(weaponFrame.FastTransform(slot._weapon->_laserPos));
+    }
     // the ground, or the nearest object before it (not this soldier)
     const float range = EffectTuning::LaserRange;
     Vector3 ground;

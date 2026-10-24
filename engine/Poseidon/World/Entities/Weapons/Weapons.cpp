@@ -616,6 +616,12 @@ void WeaponType::InitShape() const
             _model->SetAutoCenter(false);
             _model->CalculateMinMax();
             _animFire.Init(_model, "zasleh", nullptr);
+            _hasLaserPos = false;
+            if (Shape* mem = _model->MemoryLevel(); mem && mem->PointIndex("laserorigin") >= 0)
+            {
+                _laserPos = mem->NamedPosition("laserorigin");
+                _hasLaserPos = true;
+            }
 
             if (_parClass->FindEntry("revolving") && _parClass->FindEntry("revolvingAxis"))
             {

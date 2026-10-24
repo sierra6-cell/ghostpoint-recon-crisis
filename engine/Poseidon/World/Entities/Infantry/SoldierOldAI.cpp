@@ -258,7 +258,7 @@ bool Man::AimWeapon(int weapon, Vector3Par direction)
     float sizeXZ = sqrt(Square(relDir.X()) + Square(relDir.Z()));
     float xRotWanted = atan2(relDir.Y(), sizeXZ);
 
-    const float coef = 0.25f;
+    const float coef = AimWanderCoef;
     const float invCoef = 1 / coef;
 
     float minInaccY = floatMin(0, (Type()->_minGunTurn - yRotWanted) * invCoef);
@@ -272,16 +272,29 @@ bool Man::AimWeapon(int weapon, Vector3Par direction)
     _gunXRotWanted = xRotWanted + inaccX;
     _gunYRotWanted = yRotWanted + inaccY;
 
+    // The aim wanders (more when moving or out of breath): every 0.2 s a new
+    // point to drift to, reached gradually. A step every 0.2 s jerked the view,
+    // which follows the aim at the edge of the floating zone: a jitter while
+    // turning on the move, worst when winded.
+    constexpr float WanderStep = 0.2f;
     float iTime = Glob.time - _lastInaccuracyTime;
-    while ((iTime -= 0.2f) >= 0)
+    while ((iTime -= WanderStep) >= 0)
     {
         float randX = GRandGen.RandomValue() - 0.5f;
         float randY = GRandGen.RandomValue() - 0.5f;
-        _aimInaccuracyX += randX * inacc;
-        _aimInaccuracyY += randY * inacc;
-        saturate(_aimInaccuracyX, -inacc, +inacc);
-        saturate(_aimInaccuracyY, -inacc, +inacc);
+        _aimWanderX += randX * inacc;
+        _aimWanderY += randY * inacc;
+        saturate(_aimWanderX, -inacc, +inacc);
+        saturate(_aimWanderY, -inacc, +inacc);
         _lastInaccuracyTime = Glob.time;
+    }
+    saturate(_aimWanderY, minInaccY, maxInaccY);
+    {
+        const float elapsed = Glob.time - _aimWanderMoved;
+        _aimWanderMoved = Glob.time;
+        const float k = floatMin(floatMax(elapsed, 0.0f) / WanderStep, 1.0f);
+        _aimInaccuracyX += (_aimWanderX - _aimInaccuracyX) * k;
+        _aimInaccuracyY += (_aimWanderY - _aimInaccuracyY) * k;
     }
     _aimInaccuracyDist = 0;
     if (_forceFireWeapon >= 0)

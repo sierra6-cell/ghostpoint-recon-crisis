@@ -100,6 +100,9 @@ constexpr float MuzzleFlashMinVisibleFire = 1.0f;
 constexpr float SuppressedSmoke = 0.35f;
 constexpr float SuppressedVisibleFire = 0.05f;
 constexpr float SuppressedAudibleFire = 0.03f;
+// A recorded burst (continuous fire sound) is cut this long after a shot's
+// interval past the last shot: the last report and a little of its echo.
+constexpr float BurstSoundTail = 0.15f;
 
 // An IR laser (PEQ-2): a thin beam and a dot where it lands, seen only through
 // night vision. AI switch theirs on when the night is at least this dark.

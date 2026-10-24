@@ -2386,6 +2386,14 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
         }
     }
 
+    // A continuous sound (a recording of a whole burst) stops a shot's interval
+    // after the last shot, and a little: a short burst is not heard as long as
+    // the recording
+    auto burstEnd = [&](IWave* w)
+    {
+        const float interval = mode ? mode->_reloadTime : 0.1f;
+        return std::min(w->GetLength(), interval + EffectTuning::BurstSoundTail);
+    };
     // play sound
     if (sound->name.GetLength() > 0 && !noSound)
     {
@@ -2414,7 +2422,7 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
                 _weaponFired[weapon] = newWave;
                 if (continuous)
                 {
-                    newWave->PlayUntilStopValue(newWave->GetLength());
+                    newWave->PlayUntilStopValue(burstEnd(newWave));
                 }
             }
             _weaponFiredTime[weapon] = Glob.time;
@@ -2431,7 +2439,7 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
             else
             {
                 _weaponFiredTime[weapon] = Glob.time;
-                wave->PlayUntilStopValue(wave->GetLength());
+                wave->PlayUntilStopValue(burstEnd(wave));
             }
         }
     }

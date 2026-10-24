@@ -131,29 +131,34 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 minTurn = floatMin(minTurn, -realignAngle);
                 maxTurn = floatMax(maxTurn, +realignAngle);
             }
+            // where the player aims: the gun's own wander (more on the move and
+            // when winded) left out, so neither the body's turn nor the view
+            // sways with it
+            const float wander = _aimInaccuracyY * AimWanderCoef;
+            const float aim = _gunYRotWanted - wander;
             if (_torsoRealign)
             {
                 // the legs are stepping round to the aim, wherever it has got to;
                 // the twist comes off as they do
-                _turnToDo = -_gunYRotWanted;
+                _turnToDo = -aim;
             }
-            else if (stationary && (_gunYRotWanted < minTurn || _gunYRotWanted > maxTurn))
+            else if (stationary && (aim < minTurn || aim > maxTurn))
             {
                 // past the twist limit: the body turns to face the aim, all of it
-                _turnToDo = -_gunYRotWanted;
+                _turnToDo = -aim;
                 _torsoRealign = true;
             }
-            else if (_gunYRotWanted < minTurn)
+            else if (aim < minTurn)
             {
                 // force turn right
-                _turnToDo = forcedTurn = minTurn - _gunYRotWanted;
-                _gunYRotWanted = minTurn;
+                _turnToDo = forcedTurn = minTurn - aim;
+                _gunYRotWanted = minTurn + wander;
             }
-            else if (_gunYRotWanted > maxTurn)
+            else if (aim > maxTurn)
             {
                 // force turn left
-                _turnToDo = forcedTurn = maxTurn - _gunYRotWanted;
-                _gunYRotWanted = maxTurn;
+                _turnToDo = forcedTurn = maxTurn - aim;
+                _gunYRotWanted = maxTurn + wander;
             }
             // The camera follows the aim through the twist: the aim stays within
             // half the weapon's floating zone of the middle of the screen. On the
@@ -170,7 +175,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 const float sense = (Matrix3(MRotationY, 1.0f) * VForward).X() > 0 ? 1.0f : -1.0f;
                 _camTwist = atan2f(sense * rel.X(), rel.Z());
             }
-            saturate(_camTwist, _gunYRotWanted - zoneMax, _gunYRotWanted - zoneMin);
+            saturate(_camTwist, aim - zoneMax, aim - zoneMin);
             saturate(_camTwist, -torsoLimit, +torsoLimit);
             // Moving off with the torso twisted: the body turns to where the camera
             // looks (the legs come round to the view, not the view to the legs),

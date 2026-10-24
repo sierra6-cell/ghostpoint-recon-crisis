@@ -298,6 +298,9 @@ public:
 	float _recoilAutoCoef;
 	bool _doubleMagazine;
 	bool _laser;
+	// where its laser comes out (the model's LaserOrigin point; else the muzzle)
+	mutable Vector3 _laserPos;
+	mutable bool _hasLaserPos = false;
 
 	mutable Ref<LODShapeWithShadow> _model;
 	mutable AnimationAnimatedTexture _animFire;

@@ -513,17 +513,19 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
         {
             personality = 1; // recovery rate is uniform across skill levels
         }
-        // "bad" soldier are tired much faster
-        _tired += duty * (1.0f / 20) * personality * deltaT;
+        // "bad" soldier are tired much faster; exertion tires at half the stock
+        // rate (soldiers were winded too soon), rest recovers as before
+        constexpr float TiringRate = 0.5f;
+        _tired += duty * (1.0f / 20) * personality * (duty > 0 ? TiringRate : 1.0f) * deltaT;
         saturate(_tired, 0, 1);
         _winded = WeaponHandling::UpdateWinded(_winded, _tired, floatMax(-duty, 0) * (1.0f / 20), deltaT);
 
-        // The sprint meter: about 30 s of sprinting fills it, 90 s off the sprint
+        // The sprint meter: about 45 s of sprinting fills it, 90 s off the sprint
         // empties it. Full, the soldier drops back to the run until it has gone
         // down a little; he can sprint again before it is empty.
         {
             constexpr float SprintSpeed = 4.5f;  // m/s: faster than any run is a sprint
-            constexpr float SprintTime = 30;     // s of sprinting to fill it
+            constexpr float SprintTime = 45;     // s of sprinting to fill it
             constexpr float SprintRecovery = 90; // s to empty it again
             constexpr float SprintResume = 0.9f; // full, sprinting again below this
             const Vector3& v = Speed();

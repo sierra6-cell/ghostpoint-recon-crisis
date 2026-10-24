@@ -571,7 +571,9 @@ std::string ShortStem(const std::string& texture)
                             {"scott_ibrahim_", "ibrahim_"},
                             {"henry_ramirez_", "ramirez_"},
                             {"nigel_tunney_", "tunney_"},
-                            {"klaus_henkel_", "henkel_"}})
+                            {"klaus_henkel_", "henkel_"},
+                            {"will_jacobs_", "jacobs_"},
+                            {"rs_winter_", ""}})
     {
         if (stem.rfind(from, 0) == 0)
         {
@@ -1912,6 +1914,9 @@ const char* HandsAnimation(Stance stance, Hands hands)
     }
 }
 
+// Where in Ghost Recon's throws the hand lets go of the grenade (a fraction).
+constexpr float ThrowRelease = 0.55f;
+
 // Whole-body one-shot animations (their own legs) for actions.
 const char* ActionAnimation(Stance stance, Hands hands)
 {
@@ -1956,6 +1961,8 @@ struct StatePlan
     float handsMix = 0;
     GR::WeaponPlacement weapons; // which weapon is in the hands, which slung
     std::string stockRtm;        // a vehicle pose: the stock animation, retargeted (RetargetRtm)
+    // the part of the animation it plays (fractions; a throw is two states)
+    float from = 0, to = 1;
 };
 
 // States with an animation of their own in Ghost Recon: stance changes, raising
@@ -2106,6 +2113,28 @@ GR::StockRig ReadStockRig(const fs::path& p3d)
         {
             rig.bones[Lower(sel.name)] = {c.x / total, c.y / total, c.z / total};
         }
+        // the rifle's proxy: its triangle's frame
+        if (Lower(sel.name).find("ak_47_v58_proxy") != std::string::npos)
+        {
+            for (size_t f = 0; f < sel.faces.size() && f < lod.faces.size() && !rig.hasRifleProxy; f++)
+            {
+                const auto& v = lod.faces[f].vertices;
+                if (sel.faces[f] && v.size() == 3)
+                {
+                    auto at = [&](int i)
+                    {
+                        const auto& p = lod.points[v[i].point];
+                        return GR::Vec3{p.x, p.y, p.z};
+                    };
+                    rig.rifleProxy = GR::ProxyFrame(at(0), at(1), at(2));
+                    rig.hasRifleProxy = true;
+                }
+            }
+        }
+    }
+    if (!rig.hasRifleProxy)
+    {
+        std::cerr << "  warning: no rifle proxy in " << p3d.filename().string() << std::endl;
     }
     return rig;
 }
@@ -2269,6 +2298,18 @@ StatePlan PlanState(const std::string& state)
     {
         plan.legs = action;
         plan.rtm = std::string(stanceName[static_cast<int>(stance)]) + "_" + handsName[static_cast<int>(hands)];
+        // a throw: its start winds up and lets go (the grenade flies when it
+        // ends), its end follows through
+        if (hands == Hands::Grenade && Contains(name, "Start"))
+        {
+            plan.to = ThrowRelease;
+            plan.rtm += "_a";
+        }
+        else if (hands == Hands::Grenade && Contains(name, "End"))
+        {
+            plan.from = ThrowRelease;
+            plan.rtm += "_b";
+        }
     }
     else
     {
@@ -2825,6 +2866,49 @@ void AddHandGunMoves(std::vector<std::string>& lines)
     }
 }
 
+// Moving (walking, running, crawling, turning) and changing stance play this
+// much faster than Ghost Recon's animations: they felt slow next to the rest.
+constexpr float MoveAnimSpeed = 1.3f;
+
+// Whether a state is a movement or a change of stance (CombatToLying,
+// HandGunStandToCombatDraw), not an action (throwing, reloading, the binoculars).
+bool IsMovementState(const std::string& state)
+{
+    if (Contains(state, "Throw") || Contains(state, "Reload") || Contains(state, "Binoc"))
+    {
+        return false;
+    }
+    for (const char* move : {"Walk", "Run", "Sprint", "Crawl", "Turn"})
+    {
+        if (Contains(state, move))
+        {
+            return true;
+        }
+    }
+    const size_t to = state.find("To");
+    if (to == std::string::npos || to == 0)
+    {
+        return false;
+    }
+    auto stance = [](std::string s)
+    {
+        if (s.size() > 4 && s.compare(s.size() - 4, 4, "Draw") == 0)
+        {
+            s.resize(s.size() - 4);
+        }
+        for (const char* name : {"Stand", "Combat", "Crouch", "Lying", "Civil", "CivilLying", "HandGunStand",
+                                 "HandGunCrouch", "HandGunLying", "Weapon"})
+        {
+            if (s == name)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    return stance(state.substr(0, to)) && stance(state.substr(to + 2));
+}
+
 // Copies CfgMovesMC to CfgMovesGR, pointing the infantry states at Ghost Recon
 // animations and the blend lists at Ghost Recon bones.
 // `blendExtra` goes at the end of BlendAnims, `classExtra` at the end of the class.
@@ -2889,7 +2973,8 @@ std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::ma
                         auto d = durations.find(plan->rtm);
                         if (d != durations.end() && !plan->holdEnd)
                         {
-                            out << indent << "speed=" << -d->second << ";\n";
+                            out << indent << "speed=" << -d->second / (IsMovementState(state) ? MoveAnimSpeed : 1.0f)
+                                << ";\n";
                         }
                     }
                 }
@@ -2949,7 +3034,8 @@ std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::ma
                     auto d = durations.find(plan->rtm);
                     if (std::fabs(speed) < 1e5f && d != durations.end() && !plan->holdEnd)
                     {
-                        out << "\t\t\tspeed=" << -d->second << ";\n";
+                        out << "\t\t\tspeed=" << -d->second / (IsMovementState(state) ? MoveAnimSpeed : 1.0f)
+                            << ";\n";
                     }
                     else
                     {
@@ -3173,6 +3259,21 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/Specialists/jack_stone.chr", "bo_stone", "sp_"},
     {"Mods/Origmiss/Character/Specialists/scott_ibrahim.chr", "bo_ibrahim", "sp_"},
     {"Mods/Origmiss/Character/Specialists/henry_ramirez.chr", "bo_ramirez", "sp_"},
+    {"Mods/Origmiss/Character/Specialists/buzz_gordon.chr", "bo_gordon", "sp_"},
+    {"Mods/Origmiss/Character/Specialists/will_jacobs.chr", "bo_jacobs", "sp_"},
+    // the Spetsnaz (saboteurs): Ghost Recon's winter Russians
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_ak74.chr", "rw_rifleman", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_aks.chr", "rw_aks", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_aksh.chr", "rw_aksh", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_enl.chr", "rw_enlisted", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_foff.chr", "rw_foff", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_frad.chr", "rw_radio", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_gaf.chr", "rw_gaf", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_garm_m11.chr", "rw_guard", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_gnav.chr", "rw_gnav", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_gp25.chr", "rw_grenadier", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_pkm.chr", "rw_gunner", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_svd.chr", "rw_sniper", "rw_"},
     // the Steyr soldier: Nigel Tunney, the British (SAS) specialist, with the
     // L85; the G36 soldier: Klaus Henkel, the German one
     {"Mods/Origmiss/Character/Specialists/nigel_tunney.chr", "uk_tunney", "sp_"},
@@ -3235,6 +3336,14 @@ const SoldierModels SoldierModelPools[] = {
     {"SoldierWMiner", {"us_demolition", "us_demolition_it"}},
     {"SoldierWSniper", {"us_sniper", "us_sniper_it"}},
     {"SoldierWLAWSniper", {"us_sniper", "us_sniper_it"}},
+    // the Black Ops: any of Ghost Recon's US (male) specialists
+    {"SoldierWSaboteur", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
+    {"SoldierWSaboteurPipe", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
+    {"SoldierWSaboteurDay", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
+    // the Spetsnaz: any winter Russian but the officers (little gear) and tank crew
+    {"SoldierESaboteur",
+     {"rw_rifleman", "rw_aks", "rw_aksh", "rw_enlisted", "rw_foff", "rw_radio", "rw_gaf", "rw_guard", "rw_gnav",
+      "rw_grenadier", "rw_gunner", "rw_sniper"}},
     // Russians: woodland (north) or summer (south) kit, with or without a helmet
     {"SoldierEB", {"ru_rifleman", "ru_aksh", "ru_guard", "rs_rifleman", "rs_aksh"}},
     {"SoldierELAW", {"ru_rifleman", "ru_aksh", "ru_guard", "rs_rifleman", "rs_aksh"}},
@@ -6383,28 +6492,27 @@ struct AttachmentFamily
     // shown as it in the menus
     std::vector<std::pair<const char*, const char*>> aliases = {};
 };
-// The M4A1 (the user's M4.blend): the heat shields cover the rails nothing is
-// mounted on (the M203, with its leaf sight on the top front rail, takes both
-// the lower and the top front).
+// The M4A1 and the M16A4 (the user's M4.blend and M16.blend), with the same
+// rails: the heat shields cover those nothing is mounted on (the M203, with its
+// leaf sight on the top front rail, takes both the lower and the top front).
+const std::vector<AttachmentSlot> RifleSlots = {
+    {"Optic",
+     {{"i", "Iron sights", {"att_carryhandle"}},
+      {"r", "Reflex", {"att_optic_reflex"}},
+      {"c", "Aimpoint", {"att_optic_cco"}},
+      {"a", "ACOG", {"att_optic_acog"}},
+      {"n", "AN/PVS-4", {"att_optic_anpvs4"}}}},
+    {"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"att_muzzle_sd"}}}},
+    {"Underbarrel",
+     {{"", "None", {"att_ub_heatshield", "att_ob_heatshield"}},
+      {"f", "Foregrip", {"att_ub_foregrip", "att_ob_heatshield"}},
+      {"g", "M203", {"att_ub_m203"}},
+      {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}}}},
+    {"Rail", {{"", "None", {"att_leftbarrel_heatshield"}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
+    {"Magazine", {{"", "Single", {"magazine_stanag"}}, {"d", "Double", {"magazine_doublemag"}}}}};
 const AttachmentFamily AttachmentFamilies[] = {
-    {"GR_M4",
-     "r",
-     "m4_rifle_body",
-     {{"Optic",
-       {{"i", "Iron sights", {"att_carryhandle"}},
-        {"r", "Reflex", {"att_optic_reflex"}},
-        {"c", "Aimpoint", {"att_optic_cco"}},
-        {"a", "ACOG", {"att_optic_acog"}},
-        {"n", "AN/PVS-4", {"att_optic_anpvs4"}}}},
-      {"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"att_muzzle_sd"}}}},
-      {"Underbarrel",
-       {{"", "None", {"att_ub_heatshield", "att_ob_heatshield"}},
-        {"f", "Foregrip", {"att_ub_foregrip", "att_ob_heatshield"}},
-        {"g", "M203", {"att_ub_m203"}},
-        {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}}}},
-      {"Rail", {{"", "None", {"att_leftbarrel_heatshield"}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
-      {"Magazine", {{"", "Single", {"magazine_stanag"}}, {"d", "Double", {"magazine_doublemag"}}}}},
-     {{"GR_M4CCO", "c"}}}, // (Island Thunder's Aimpoint M4)
+    {"GR_M4", "r", "m4_rifle_body", RifleSlots, {{"GR_M4CCO", "c"}}},     // (Island Thunder's Aimpoint M4)
+    {"GR_M16", "r", "m16_rifle_body", RifleSlots, {{"GR_M16GL", "ig"}}}, // (Ghost Recon's M16A2 / M203)
 };
 
 // Weapons Ghost Recon made in versions with and without an attachment, each its
@@ -6418,7 +6526,6 @@ struct ClassFamily
     std::vector<std::pair<const char*, const char*>> classes; // code, class
 };
 const ClassFamily ClassFamilies[] = {
-    {"Underbarrel", {{"", "None"}, {"g", "M203"}}, {{"", "GR_M16"}, {"g", "GR_M16GL"}}},
     {"Underbarrel", {{"", "None"}, {"g", "20 mm"}}, {{"", "GR_OICW"}, {"g", "GR_OICWGL"}}},
     {"Underbarrel", {{"", "None"}, {"g", "GP-25"}}, {{"", "GR_AK74"}, {"g", "GR_AK74GL"}}},
     {"Underbarrel", {{"", "None"}, {"g", "GP-25"}}, {{"", "GR_AN94"}, {"g", "GR_AN94GL"}}},
@@ -6604,15 +6711,16 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
         const std::vector<std::string>& parts = partsIt->second;
         const std::string weapon = family.weapon;
         const auto base = BaseCombination(family);
-        std::string baseName = InheritedValue(gameConfig, "M4", "displayName");
+        std::string baseName = weapon, baseClass = "M4";
         for (const auto& plan : WeaponPlans)
         {
             if (weapon == plan.className)
             {
                 baseName = plan.displayName;
+                baseClass = plan.base;
             }
         }
-        const std::string zoom = InheritedValue(gameConfig, "M4", "opticsZoomMin");
+        const std::string zoom = InheritedValue(gameConfig, baseClass, "opticsZoomMin");
         // sight pictures by optic: the iron sights the stock M16's (its carry
         // handle), the reflex the weapon's own, the Aimpoint the Aimpoint M4's,
         // the AN/PVS-4 the M240's; the ACOG drawn here
@@ -6696,22 +6804,21 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 {
                     // fired from the suppressor's end, quietly (the MP5SD's report)
                     cfg << "\t\tmuzzlePos=\"usti hlavne sd\";\n\t\tmuzzleEnd=\"konec hlavne sd\";\n\t\tsuppressed=1;\n";
+                    // each mode's report: the MP5SD's single shot or burst, quieter
                     std::string modes = GModeText[weapon];
-                    for (const auto& [from, to] : {std::pair<std::string, std::string>{"_ss.wav\",1,1", "_ss.wav\",0.3,1"},
-                                                   {"_sf.wav\",1,1", "_sf.wav\",0.3,1"}})
+                    const std::string key = "sound[]={\"";
+                    for (size_t at = modes.find(key); at != std::string::npos; at = modes.find(key, at + 1))
                     {
-                        for (size_t at = modes.find(from); at != std::string::npos; at = modes.find(from, at + to.size()))
+                        const size_t from = at + key.size(), end = modes.find("};", from);
+                        if (end == std::string::npos)
                         {
-                            modes.replace(at, from.size(), to);
+                            break;
                         }
-                    }
-                    for (const auto& [from, to] : {std::pair<std::string, std::string>{"w_m4_ss.wav", "w_smp5_ss.wav"},
-                                                   {"w_m4_sf.wav", "w_smp5_sf.wav"}})
-                    {
-                        for (size_t at = modes.find(from); at != std::string::npos; at = modes.find(from, at + to.size()))
-                        {
-                            modes.replace(at, from.size(), to);
-                        }
+                        const std::string old = modes.substr(from, end - from);
+                        const bool burst = old.find("_sf.wav") != std::string::npos;
+                        const std::string sd =
+                            std::string("\\gr\\s\\") + (burst ? "w_smp5_sf.wav" : "w_smp5_ss.wav") + "\",0.3,1";
+                        modes.replace(from, end - from, sd);
                     }
                     cfg << modes;
                 }
@@ -7529,6 +7636,63 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     {
         models.push_back(GR::ReadChr(ReadFile(s)));
     }
+    // A specialist's head is his own, but his model names the soldiers' shared
+    // face (head.rsb), which Ghost Recon swaps for his: his face instead, as
+    // his lower-detail models name it (JackStone_head.rsb), or by his name
+    // (Island Thunder's: Buzz_Gordon_head_cuba.rsb in Textures\faces)
+    if (Lower(chr.parent_path().filename().string()) == "specialists")
+    {
+        std::string face;
+        for (const auto& m : models)
+        {
+            for (const auto& t : m.textures)
+            {
+                const std::string n = Lower(t.name);
+                if (face.empty() && n != "head.rsb" && n.size() > 9 && n.compare(n.size() - 9, 9, "_head.rsb") == 0)
+                {
+                    face = t.name;
+                }
+            }
+        }
+        if (face.empty())
+        {
+            std::string stem = Lower(chr.stem().string()), cuba;
+            if (stem.size() > 5 && stem.compare(stem.size() - 5, 5, "_cuba") == 0)
+            {
+                stem.resize(stem.size() - 5);
+                cuba = "_cuba";
+            }
+            std::string joined = stem;
+            joined.erase(std::remove(joined.begin(), joined.end(), '_'), joined.end());
+            const fs::path mods = chr.parent_path().parent_path().parent_path(); // Mods\<mod>
+            for (const std::string& wanted : {stem + "_head" + cuba + ".rsb", joined + "_head" + cuba + ".rsb"})
+            {
+                std::error_code ec;
+                for (auto it = fs::recursive_directory_iterator(mods, ec);
+                     face.empty() && it != fs::recursive_directory_iterator(); ++it)
+                {
+                    if (it->is_regular_file() && Lower(it->path().filename().string()) == wanted)
+                    {
+                        face = it->path().filename().string();
+                    }
+                }
+            }
+        }
+        if (!face.empty())
+        {
+            for (auto& m : models)
+            {
+                for (auto& t : m.textures)
+                {
+                    if (Lower(t.name) == "head.rsb")
+                    {
+                        t.name = face;
+                    }
+                }
+            }
+            std::cout << "  " << chr.filename().string() << ": face " << face << std::endl;
+        }
+    }
     std::vector<const GR::Model*> lodModels;
     for (const auto& m : models)
     {
@@ -7927,14 +8091,15 @@ void SetupMod(CLI::App& gr)
                 // Recon skeleton (GR::RetargetRtm), from the stock soldier they were
                 // made for.
                 {
-                    // Moves Ghost Recon has nothing like: sitting down (the rifle
-                    // in the lap), and with the rifle on the back saluting,
+                    // Moves Ghost Recon has nothing like: sitting down and the
+                    // campaign's poses (FX: attention, at ease...; the rifle where
+                    // the stock soldier has it), and with the rifle on the back saluting,
                     // gesturing while talking or at someone, and the safe
                     // stance's idle variant (the stock one looks round, Ghost
                     // Recon's stand still)
                     auto isStockWithSlungRifle = [](const std::string& state)
                     {
-                        if (state == "StandVar2")
+                        if (state == "StandVar2" || state.rfind("FX", 0) == 0)
                         {
                             return true;
                         }
@@ -8016,9 +8181,12 @@ void SetupMod(CLI::App& gr)
                         // sits down (the stock sitting holds it across the lap)
                         const bool slung = (state.rfind("Stand", 0) == 0 || state.rfind("Civil", 0) == 0 ||
                                             isStockWithSlungRifle(state)) &&
-                                           !Contains(state, "SitDown");
+                                           !Contains(state, "SitDown") && state.rfind("FX", 0) != 0;
+                        // sitting, and the campaign's poses (attention, at ease...):
+                        // the rifle where the stock soldier has his
+                        const bool sitting = Contains(state, "SitDown") || state.rfind("FX", 0) == 0;
                         plan.stockRtm = file;
-                        plan.rtm = (slung ? "s_" : "v_") + file;
+                        plan.rtm = (slung ? "s_" : sitting ? "t_" : "v_") + file;
                         vehicleStates++;
                         if (!written.insert(plan.rtm).second)
                         {
@@ -8026,6 +8194,7 @@ void SetupMod(CLI::App& gr)
                         }
                         GR::WeaponPlacement weapons;
                         weapons.rifleInHands = !slung;
+                        weapons.rifleAsStock = sitting;
                         auto rtm = GR::RetargetRtm(skeleton, GR::CharacterScale, ReadStockAnimation(stockDir / file), rig,
                                                    weapons);
                         auto data = GR::WriteRtm(rtm);
@@ -8065,10 +8234,27 @@ void SetupMod(CLI::App& gr)
                         last.time = 0;
                         rtm.phases = {last};
                     }
+                    if (plan.from > 0 || plan.to < 1)
+                    {
+                        // a part of it (phase times run 0..1): its frames, retimed
+                        std::vector<GR::RtmPhase> part;
+                        for (const auto& phase : rtm.phases)
+                        {
+                            if (phase.time >= plan.from - 1e-4f && phase.time <= plan.to + 1e-4f)
+                            {
+                                part.push_back(phase);
+                                part.back().time = (phase.time - plan.from) / (plan.to - plan.from);
+                            }
+                        }
+                        if (part.size() >= 2)
+                        {
+                            rtm.phases = std::move(part);
+                        }
+                    }
                     auto data = GR::WriteRtm(rtm);
                     std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
                         .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-                    durations[plan.rtm] = legs.Seconds() / plan.rate;
+                    durations[plan.rtm] = legs.Seconds() * (plan.to - plan.from) / plan.rate;
                 }
                 std::cout << "Moves: " << plans.size() << " states, " << durations.size() << " animations" << std::endl;
 

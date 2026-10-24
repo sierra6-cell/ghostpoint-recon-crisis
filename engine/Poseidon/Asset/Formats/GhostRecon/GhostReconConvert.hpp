@@ -162,6 +162,10 @@ struct WeaponPlacement
     // weapon in the hands with them: held low (relaxed, jogging), Ghost Recon's
     // rifle and hands sank into the bulkier kits' pouches
     float armsForward = 0;
+    // stock animations (RetargetRtm): the rifle where the stock soldier's goes
+    // (the stock weapon bone's motion), not in the right hand: across the lap
+    // when sitting
+    bool rifleAsStock = false;
 };
 
 // How far a converted soldier is raised (engine metres) so his boot soles are
@@ -191,7 +195,15 @@ struct StockAnimation
 struct StockRig
 {
     std::map<std::string, Vec3> bones;
+    // the frame of its rifle proxy (proxy:ak_47_v58_proxy), if found
+    bool hasRifleProxy = false;
+    Affine rifleProxy;
 };
+
+// A proxy's frame from its triangle, as the engine reads one: the corner both
+// shortest edges meet at is the origin, the shortest edge the forward axis (Z),
+// the next the up axis (Y).
+Affine ProxyFrame(const Vec3& a, const Vec3& b, const Vec3& c);
 
 // A stock animation played by a Ghost Recon character (Ghost Recon has none for
 // sitting in vehicles): each Ghost Recon bone turns as its stock counterpart

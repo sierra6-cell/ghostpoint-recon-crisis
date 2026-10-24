@@ -828,6 +828,83 @@ RtmAnimation ToRtm(const Model& skeleton, const Animation& anim, float scale, bo
     return rtm;
 }
 
+namespace
+{
+// A frame: origin, the Z axis along `forward`, Y along `up` (made square to
+// it), X across them.
+Affine FrameAlong(const Vec3& origin, const Vec3& forward, const Vec3& up)
+{
+    auto norm = [](Vec3 v)
+    {
+        const float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        return l > 0 ? Vec3{v.x / l, v.y / l, v.z / l} : Vec3{0, 0, 1};
+    };
+    const Vec3 z = norm(forward);
+    const float d = up.x * z.x + up.y * z.y + up.z * z.z;
+    const Vec3 y = norm({up.x - z.x * d, up.y - z.y * d, up.z - z.z * d});
+    const Vec3 x{y.y * z.z - y.z * z.y, y.z * z.x - y.x * z.z, y.x * z.y - y.y * z.x};
+    Affine f;
+    f.m[0] = x.x, f.m[1] = x.y, f.m[2] = x.z;
+    f.m[3] = y.x, f.m[4] = y.y, f.m[5] = y.z;
+    f.m[6] = z.x, f.m[7] = z.y, f.m[8] = z.z;
+    f.m[9] = origin.x, f.m[10] = origin.y, f.m[11] = origin.z;
+    return f;
+}
+
+// The converted soldier's rifle proxy (ToSoldierLods puts it there), in his
+// file space (raised).
+Affine RifleProxyFile(const Model& character, float scale)
+{
+    const std::vector<Affine> world = BindPose(character);
+    for (size_t b = 0; b < character.bones.size(); b++)
+    {
+        if (character.bones[b].name != "RHand")
+        {
+            continue;
+        }
+        const Affine& hand = world[b];
+        const Vec3 handPos = ToEngine({hand.m[9], hand.m[10], hand.m[11]}, scale);
+        const Vec3 handForward = ToEngine({hand.m[3], hand.m[4], hand.m[5]}, 1);
+        const Vec3 handUp = ToEngine({hand.m[6], hand.m[7], hand.m[8]}, 1);
+        const Vec3 dir{-(handForward.y * handUp.z - handForward.z * handUp.y),
+                       -(handForward.z * handUp.x - handForward.x * handUp.z),
+                       -(handForward.x * handUp.y - handForward.y * handUp.x)};
+        const Vec3 grip{-handForward.x * StockRifleGrip[0] + handUp.x * StockRifleGrip[1] + dir.x * StockRifleGrip[2],
+                        -handForward.y * StockRifleGrip[0] + handUp.y * StockRifleGrip[1] + dir.y * StockRifleGrip[2],
+                        -handForward.z * StockRifleGrip[0] + handUp.z * StockRifleGrip[1] + dir.z * StockRifleGrip[2]};
+        const Vec3 origin{handPos.x - grip.x, handPos.y - grip.y + SoldierLift(character, scale), handPos.z - grip.z};
+        return FrameAlong(origin, dir, handUp);
+    }
+    return Affine{};
+}
+} // namespace
+
+Affine ProxyFrame(const Vec3& a, const Vec3& b, const Vec3& c)
+{
+    const Vec3 p[3] = {a, b, c};
+    auto len2 = [&](int i, int j)
+    {
+        const float dx = p[i].x - p[j].x, dy = p[i].y - p[j].y, dz = p[i].z - p[j].z;
+        return dx * dx + dy * dy + dz * dz;
+    };
+    // edges 01, 12, 20: the origin is the corner shared by the two shortest
+    const float e[3] = {len2(0, 1), len2(1, 2), len2(2, 0)};
+    int longest = 0;
+    for (int i = 1; i < 3; i++)
+    {
+        if (e[i] > e[longest])
+        {
+            longest = i;
+        }
+    }
+    const int origin = (longest + 2) % 3; // the corner opposite the longest edge
+    const int n1 = (origin + 1) % 3, n2 = (origin + 2) % 3;
+    const int forward = len2(origin, n1) <= len2(origin, n2) ? n1 : n2;
+    const int up = forward == n1 ? n2 : n1;
+    return FrameAlong(p[origin], Vec3{p[forward].x - p[origin].x, p[forward].y - p[origin].y, p[forward].z - p[origin].z},
+                      Vec3{p[up].x - p[origin].x, p[up].y - p[origin].y, p[up].z - p[origin].z});
+}
+
 RtmAnimation RetargetRtm(const Model& character, float scale, const StockAnimation& stock, const StockRig& rig,
                          WeaponPlacement weapons)
 {
@@ -1072,6 +1149,20 @@ RtmAnimation RetargetRtm(const Model& character, float scale, const StockAnimati
     }
     rtm.bones.push_back(WeaponBone);
     rtm.bones.push_back(LauncherBone);
+    // the rifle where the stock soldier holds his (WeaponPlacement::rifleAsStock)
+    int stockWeaponBone = -1;
+    for (size_t s = 0; s < stock.bones.size(); s++)
+    {
+        std::string lower = stock.bones[s];
+        std::transform(lower.begin(), lower.end(), lower.begin(),
+                       [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        if (lower == "zbran")
+        {
+            stockWeaponBone = static_cast<int>(s);
+        }
+    }
+    const bool rifleAsStock = weapons.rifleAsStock && rig.hasRifleProxy && stockWeaponBone >= 0;
+    const Affine rifleProxyFile = rifleAsStock ? RifleProxyFile(character, scale) : Affine{};
     rtm.stepX = stock.stepX;
     rtm.stepZ = stock.stepZ;
     for (const auto& phase : stock.phases)
@@ -1134,16 +1225,18 @@ RtmAnimation RetargetRtm(const Model& character, float scale, const StockAnimati
                 stockHeadBone = static_cast<int>(s);
             }
         }
+        Vec3 shift{};
         if (head >= 0 && stockHead != rig.bones.end() && stockHeadBone >= 0 &&
             static_cast<size_t>(stockHeadBone) < moved.size())
         {
             const Vec3 want = apply(moved[stockHeadBone], stockHead->second);
             const Vec3 have = apply(skin[head], centre[head]);
+            shift = sub(want, have);
             for (auto& m : skin)
             {
-                m.m[9] += want.x - have.x;
-                m.m[10] += want.y - have.y;
-                m.m[11] += want.z - have.z;
+                m.m[9] += shift.x;
+                m.m[10] += shift.y;
+                m.m[11] += shift.z;
             }
         }
         // from the Ghost Recon soldier's file space
@@ -1152,7 +1245,16 @@ RtmAnimation RetargetRtm(const Model& character, float scale, const StockAnimati
             m = Multiply(m, toStock);
         }
         out.matrices = skin;
-        const Affine hand = rightHand >= 0 ? skin[rightHand] : Affine{};
+        Affine hand = rightHand >= 0 ? skin[rightHand] : Affine{};
+        if (rifleAsStock && static_cast<size_t>(stockWeaponBone) < moved.size())
+        {
+            // the rifle where the stock one goes: its proxy carried by the
+            // stock weapon bone, the converted soldier's proxy put on it
+            hand = Multiply(Multiply(moved[stockWeaponBone], rig.rifleProxy), InverseRigid(rifleProxyFile));
+            hand.m[9] += shift.x;
+            hand.m[10] += shift.y;
+            hand.m[11] += shift.z;
+        }
         out.matrices.push_back(weapons.rifleInHands || spine < 0 ? hand : Multiply(skin[spine], rifleSlung));
         out.matrices.push_back(weapons.launcherInHands || spine < 0 ? hand : Multiply(skin[spine], launcherSlung));
         rtm.phases.push_back(std::move(out));
