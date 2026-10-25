@@ -209,7 +209,35 @@ void HeadType::InitShape(const ParamEntry& cfg, LODShape* shape)
             sel.RescanSections(lod);
         }
     }
+    // a face's blinking one: its name with "b" before the extension, if there is one
+    auto blinkOf = [&](const Texture* face) -> Ref<Texture>
+    {
+        if (!face)
+        {
+            return nullptr;
+        }
+        const RStringB& name = face->GetName();
+        const char* dot = strrchr(name, '.');
+        if (!dot)
+        {
+            return nullptr;
+        }
+        const RString blink = RString(name, static_cast<int>(dot - (const char*)name)) + RString("b") + RString(dot);
+        if (!QIFStreamB::FileExist(blink))
+        {
+            return nullptr;
+        }
+        Ref<Texture> text = GlobLoadTexture(blink);
+        if (text)
+        {
+            shape->RegisterTexture(text, _grFace);
+        }
+        return text;
+    };
+    _grFaceOrig = _grFace.GetSelection(0) >= 0 ? _grFace.GetTexture(shape) : nullptr;
+    _grFaceOrigBlink = blinkOf(_grFaceOrig);
     _grFaces.Clear();
+    _grFacesBlink.Clear();
     if (const ParamEntry* faces = cfg.FindEntry("grFaces"); faces && faces->IsArray())
     {
         for (int i = 0; i < faces->GetSize(); i++)
@@ -219,6 +247,7 @@ void HeadType::InitShape(const ParamEntry& cfg, LODShape* shape)
             {
                 shape->RegisterTexture(text, _grFace);
                 _grFaces.Add(text);
+                _grFacesBlink.Add(blinkOf(text));
             }
         }
     }
@@ -341,11 +370,33 @@ void Head::Animate(const HeadType& type, LODShape* lShape, int level, bool isDea
             type._grFaceNext = std::min(n - 1, static_cast<int>(GRandGen.RandomValue() * n));
         }
         _grFaceTexture = type._grFaces[type._grFaceNext % n];
+        _grBlinkTexture = type._grFacesBlink[type._grFaceNext % n];
+        _grBlinkKnown = true;
         type._grFaceNext = (type._grFaceNext + 1) % n;
     }
-    if (_grFaceTexture)
+    if (!_grBlinkKnown)
+    {
+        _grBlinkTexture = type._grFaceOrigBlink; // his own face's (a specialist's)
+        _grBlinkKnown = true;
+    }
+    // the eyes shut for the middle of a blink: the face's blinking picture
+    float blink = _forceWinkPhase >= 0 ? 2.0f * _forceWinkPhase : 2.0f * _winkPhase;
+    if (blink > 1)
+    {
+        blink = 2 - blink;
+    }
+    const bool shut = !isDead && _grBlinkTexture && blink > 0.4f;
+    if (shut)
+    {
+        type._grFace.SetTexture(lShape, level, _grBlinkTexture);
+    }
+    else if (_grFaceTexture)
     {
         type._grFace.SetTexture(lShape, level, _grFaceTexture);
+    }
+    else if (_grBlinkTexture && type._grFaceOrig)
+    {
+        type._grFace.SetTexture(lShape, level, type._grFaceOrig); // (shared by every head of the model)
     }
 
     // glasses

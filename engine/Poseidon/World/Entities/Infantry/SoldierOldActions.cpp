@@ -175,7 +175,18 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 const float sense = (Matrix3(MRotationY, 1.0f) * VForward).X() > 0 ? 1.0f : -1.0f;
                 _camTwist = atan2f(sense * rel.X(), rel.Z());
             }
-            saturate(_camTwist, aim - zoneMax, aim - zoneMin);
+            // eased after the aim when it pushes the zone's edge, not clamped to
+            // it: clamped, every uneven step of the mouse and of the body's turn
+            // jerked the view against the cursor
+            {
+                float target = _camTwist;
+                saturate(target, aim - zoneMax, aim - zoneMin);
+                constexpr float CameraFollowTime = 0.07f; // seconds to close most of the gap
+                const float k = 1 - expf(-floatMax(deltaT, 0.0f) / CameraFollowTime);
+                _camTwist += (target - _camTwist) * k;
+                // (but never so far behind the aim that it leaves the zone)
+                saturate(_camTwist, aim - 2 * zoneMax, aim - 2 * zoneMin);
+            }
             saturate(_camTwist, -torsoLimit, +torsoLimit);
             // Moving off with the torso twisted: the body turns to where the camera
             // looks (the legs come round to the view, not the view to the legs),

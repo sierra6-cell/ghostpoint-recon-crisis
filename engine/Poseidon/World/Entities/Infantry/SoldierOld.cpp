@@ -954,10 +954,13 @@ Matrix4 Man::InsideCamera(CameraType camType) const
     Vector3 relUp = WorldToModel().DirectionUp();
 
     transform.SetDirectionAndUp(VForward, relUp);
-    // the camera follows the aim through the torso's twist (_camTwist)
+    // the camera follows the aim through the torso's twist (_camTwist), the
+    // direction held in the world: measured against the body as it is now, which
+    // may have turned since the twist was worked out (else the view jerked by
+    // each frame's turn)
     if (camType == CamInternal && _camTwist != 0)
     {
-        transform.SetOrientation(transform.Orientation() * Matrix3(MRotationY, _camTwist));
+        transform.SetOrientation(transform.Orientation() * Matrix3(MRotationY, CurrentCamTwist()));
     }
     // the soldier type's camera shift, plus the live adjustment (dev panel)
     const float* tuned = WeaponHandling::CurrentTuning().cameraOffset;
@@ -979,9 +982,21 @@ Vector3 Man::GetCameraDirection(CameraType cam) const
     // through the torso's twist
     if (_camTwist != 0)
     {
-        return DirectionModelToWorld(Matrix3(MRotationY, _camTwist) * VForward);
+        return DirectionModelToWorld(Matrix3(MRotationY, CurrentCamTwist()) * VForward);
     }
     return Direction();
+}
+
+float Man::CurrentCamTwist() const
+{
+    if (_camTwistWorld.SquareSize() <= 0)
+    {
+        return _camTwist;
+    }
+    const Vector3 rel = DirectionWorldToModel(_camTwistWorld);
+    // the angle of `rel` about Y, in MRotationY's sense
+    const float sense = (Matrix3(MRotationY, 1.0f) * VForward).X() > 0 ? 1.0f : -1.0f;
+    return atan2f(sense * rel.X(), rel.Z());
 }
 
 Vector3 Man::ExternalCameraPosition(CameraType camType) const

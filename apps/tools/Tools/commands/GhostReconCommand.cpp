@@ -2028,6 +2028,22 @@ const SpecialState SpecialStates[] = {
     {"CombatStillPlayer", "003_tum_idle6", true, false, false, 1},
     {"CombatStillV1", "122_tum_idle2", true, false, false, 1},
     {"LyingStillV1", "503_tpm_idle2", true, false, false, 1},
+    // and Ghost Recon's other idles (IdleVariants)
+    {"GRCombatIdle3", "123_tum_idle3", true, false, false, 1},
+    {"GRCombatIdle7", "003_tum_idle7", true, false, false, 1},
+    {"GRCombatIdle8", "003_tum_idle8", true, false, false, 1},
+    {"GRCrouchIdle3", "305_tcm_idle3", true, false, false, 1},
+    {"GRCrouchIdle4", "305_tcm_idle4", true, false, false, 1},
+    {"GRCrouchIdle5", "305_tcm_idle5", true, false, false, 1},
+    {"GRCrouchIdle6", "305_tcm_idle6", true, false, false, 1},
+    {"GRCrouchIdle7", "305_tcm_idle7", true, false, false, 1},
+    {"GRCrouchIdle8", "305_tcm_idle8", true, false, false, 1},
+    {"GRRelaxedIdle1", "089_tsm_idle1", true, false, false, 1},
+    {"GRHandGunStandIdleB", "2020_tum_idle_pst_b", false, false, false, 1},
+    {"GRHandGunStandIdleD", "2022_tum_idle_pst_d", false, false, false, 1},
+    {"GRHandGunStandIdleE", "2023_tum_idle_pst_e", false, false, false, 1},
+    {"GRHandGunCrouchIdleA", "2069_tcm_idle_pst_a", false, false, false, 1},
+    {"GRHandGunCrouchIdleB", "2070_tcm_idle_pst_b", false, false, false, 1},
     // relaxed (aware, weapon lowered)
     {"CombatRelaxed", "089_tsm_base", true, false, false, 1},
     {"CombatRelaxedStill", "089_tsm_idle2", true, false, false, 1},
@@ -2467,6 +2483,153 @@ std::string DeathDeadState(const DeathAnim& d)
 // The death moves (into CfgMovesMC >> States, before it is copied to the
 // Ghost Recon moves): each death's dying move, reached from its stance as the
 // stock deaths are, and its held last pose, kept (no stock variants).
+// Ghost Recon's idles: variants of a stance the engine plays now and then
+// (variantsAI[] / variantsPlayer[]: the variants and their chances, the rest the
+// stance itself), each a state of its own (in SpecialStates) like the stock
+// CombatStillV1: looped, equivalent to the stance.
+struct IdleVariants
+{
+    const char* stance;
+    std::vector<const char*> variants; // the stock ones the stance had, then Ghost Recon's
+    float aiShare, playerShare;        // of the time, all its variants together
+};
+const IdleVariants IdleSets[] = {
+    {"Combat", {"CombatStillPlayer", "CombatStillV1", "GRCombatIdle3", "GRCombatIdle7", "GRCombatIdle8"}, 0.6f, 0.4f},
+    {"Crouch",
+     {"GRCrouchIdle3", "GRCrouchIdle4", "GRCrouchIdle5", "GRCrouchIdle6", "GRCrouchIdle7", "GRCrouchIdle8"},
+     0.6f,
+     0.4f},
+    {"CombatRelaxed", {"CombatRelaxedStill", "GRRelaxedIdle1"}, 0.8f, 0.5f},
+    {"HandGunStand", {"GRHandGunStandIdleB", "GRHandGunStandIdleD", "GRHandGunStandIdleE"}, 0.5f, 0.4f},
+    {"HandGunCrouch", {"GRHandGunCrouchIdleA", "GRHandGunCrouchIdleB"}, 0.5f, 0.4f},
+};
+
+// Where a States member class's body is (the line of its "{" and of its "};"),
+// in CfgMovesMC; false if there is none.
+bool FindMoveState(const std::vector<std::string>& lines, const std::string& state, size_t& open, size_t& close)
+{
+    bool inMoves = false, inStates = false;
+    int depth = 0;
+    for (size_t i = 0; i < lines.size(); i++)
+    {
+        const std::string t = Trim(lines[i]);
+        if (!inMoves)
+        {
+            inMoves = t == "class CfgMovesMC";
+            continue;
+        }
+        if (t == "{")
+        {
+            depth++;
+            continue;
+        }
+        if (t == "};" || t == "}")
+        {
+            if (--depth == 0)
+            {
+                return false;
+            }
+            if (depth == 1)
+            {
+                inStates = false;
+            }
+            continue;
+        }
+        if (depth == 1 && t.rfind("class States", 0) == 0)
+        {
+            inStates = true;
+        }
+        if (inStates && depth == 2 && t.rfind("class ", 0) == 0 && t.back() != ';')
+        {
+            const std::string rest = t.substr(6);
+            if (Trim(rest.substr(0, rest.find(':'))) != state)
+            {
+                continue;
+            }
+            open = i + 1;
+            int d = 0;
+            for (size_t j = open; j < lines.size(); j++)
+            {
+                const std::string u = Trim(lines[j]);
+                if (u == "{")
+                {
+                    d++;
+                }
+                else if ((u == "};" || u == "}") && --d == 0)
+                {
+                    close = j;
+                    return true;
+                }
+            }
+            return false;
+        }
+    }
+    return false;
+}
+
+void AddIdleMoves(std::vector<std::string>& lines)
+{
+    for (const IdleVariants& set : IdleSets)
+    {
+        size_t open = 0, close = 0;
+        if (!FindMoveState(lines, set.stance, open, close))
+        {
+            throw std::runtime_error(std::string("no move state ") + set.stance);
+        }
+        // the stance's own variant lists out (one line or several), the new ones in
+        for (size_t i = open + 1; i < close;)
+        {
+            const std::string t = Trim(lines[i]);
+            if (t.rfind("variantsAI[]", 0) != 0 && t.rfind("variantsPlayer[]", 0) != 0)
+            {
+                i++;
+                continue;
+            }
+            size_t end = i;
+            if (t.find("};") == std::string::npos)
+            {
+                while (end < close && Trim(lines[end]) != "};")
+                {
+                    end++;
+                }
+            }
+            lines.erase(lines.begin() + i, lines.begin() + end + 1);
+            close -= end + 1 - i;
+        }
+        auto list = [&](const char* key, float share)
+        {
+            std::ostringstream l;
+            l << "\t\t\t" << key << "[]={";
+            for (const char* v : set.variants)
+            {
+                l << "\"" << v << "\"," << share / set.variants.size() << ",";
+            }
+            l << "\"" << set.stance << "\"};";
+            return l.str();
+        };
+        lines.insert(lines.begin() + close, {list("variantsAI", set.aiShare), list("variantsPlayer", set.playerShare)});
+        // Ghost Recon's: states like CombatStillV1 (the stock ones are there)
+        std::vector<std::string> states;
+        for (const char* v : set.variants)
+        {
+            size_t o = 0, c = 0;
+            if (std::string(v).rfind("GR", 0) != 0 || FindMoveState(lines, v, o, c))
+            {
+                continue;
+            }
+            states.push_back(std::string("\t\tclass ") + v + ": " + set.stance);
+            states.push_back("\t\t{");
+            states.push_back("\t\t\tlooped=1;");
+            states.push_back(std::string("\t\t\tequivalentTo=\"") + set.stance + "\";");
+            states.push_back("\t\t\tvariantsAI[]={};");
+            states.push_back("\t\t\tvariantsPlayer[]={};");
+            states.push_back("\t\t};");
+        }
+        FindMoveState(lines, set.stance, open, close);
+        lines.insert(lines.begin() + close + 1, states.begin(), states.end());
+    }
+}
+
 void AddDeathMoves(std::vector<std::string>& lines)
 {
     size_t begin = lines.size();
@@ -3301,18 +3464,56 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/RS_south/rs_south_frad.chr", "rs_radio", "rz_"},
 };
 
-// The faces the Russians wear, dealt to the soldiers of a class in turn (the
-// engine's grFaces[], on their head's "gr_face" selection), as gr\gf_<i>.paa:
-// Ghost Recon's soldier face and others without camouflage paint, all made
-// for the same head.
-const char* const RussianFaces[] = {
-    "Mods/Origmiss/Character/RS_north/head.rsb",
-    "Mods/Origmiss/Character/Refugees/man_young01_head.rsb",
-    "Mods/Origmiss/Character/Refugees/man_young02_head.rsb",
-    "Mods/Origmiss/Character/Specialists/Guram_Osadze_head.rsb",
-    "Mods/Origmiss/Character/Refugees/man_old02_head.rsb",
-    "Mods/Origmiss/Character/GR/ice_rebel_leader_head_2ver.rsb",
+// The faces Ghost Recon deals its soldiers (each with its blinking picture,
+// <face>_blink): the Ghosts' camouflage-painted ones (Textures\Allied, icg_*)
+// for the US soldiers, the Russians' (Textures\RS, ICE_rus_NN) for the
+// Russians; worn on their head's "gr_face" selection (the engine's grFaces[],
+// dealt to a class's soldiers in turn), as gr\<prefix><i>.paa (gr\gu_0.paa,
+// gr\gf_0.paa), the blinking ones gr\<prefix><i>b.paa. Every Ghost Recon face
+// is made for the same head.
+struct FacePool
+{
+    const char* folder; // in the Ghost Recon folder
+    const char* prefix;
+    const char* pattern; // the faces' names begin with this
 };
+const FacePool USFaces{"Mods/Origmiss/Textures/Allied", "gu_", "icg_"};
+const FacePool RussianFaces{"Mods/Origmiss/Textures/RS", "gf_", "ice_rus_"};
+
+// How many faces each pool converted (by prefix).
+std::map<std::string, int> GFaceCounts;
+
+// A soldier class's grFaces[] from a pool.
+std::string GrFacesLine(const FacePool& pool)
+{
+    std::ostringstream line;
+    line << "\t\tgrFaces[]={";
+    const int n = GFaceCounts.count(pool.prefix) ? GFaceCounts[pool.prefix] : 0;
+    for (int i = 0; i < n; i++)
+    {
+        line << (i ? "," : "") << "\"gr\\" << pool.prefix << i << ".paa\"";
+    }
+    line << "};\n";
+    return line.str();
+}
+
+// A pool's faces (not their blinking pictures), sorted.
+std::vector<fs::path> PoolFaces(const fs::path& grDir, const FacePool& pool)
+{
+    std::vector<fs::path> faces;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(grDir / pool.folder, ec))
+    {
+        const std::string name = Lower(entry.path().filename().string());
+        if (name.rfind(pool.pattern, 0) == 0 && name.find("_blink") == std::string::npos &&
+            name.find("leader") == std::string::npos && Ext(entry.path()) == ".rsb")
+        {
+            faces.push_back(entry.path());
+        }
+    }
+    std::sort(faces.begin(), faces.end());
+    return faces;
+}
 
 // Soldier model pools: a soldier of the class gets one of the models at
 // random when created (the engine's CfgVehicles variants[], VehicleTypes'
@@ -7606,6 +7807,21 @@ bool RecamouflagedBody(const GR::Model& character, const fs::path& chr, GR::Camo
                        GR::CamoPattern trousers, uint32_t seed, std::string& bodyName, GR::RsbImage& body,
                        std::vector<GR::UniformPart>* maskOut);
 
+// A Ghost Recon face's blinking picture (<face>_blink.rsb; Island Thunder's
+// <face>_blink_cuba.rsb), looked for as the model's textures are; empty if none.
+fs::path BlinkPicture(const fs::path& model, const std::string& face)
+{
+    std::string stem = fs::path(face).stem().string();
+    const std::string ext = fs::path(face).extension().string();
+    std::string blink = stem + "_blink" + ext;
+    const std::string cuba = "_cuba";
+    if (stem.size() > cuba.size() && Lower(stem.substr(stem.size() - cuba.size())) == cuba)
+    {
+        blink = stem.substr(0, stem.size() - cuba.size()) + "_blink" + cuba + ext;
+    }
+    return FindTexture(model, FindInstallRoot(model), blink);
+}
+
 // Converts a Ghost Recon character (and its _a/_b detail levels) into the
 // soldier model `name`.p3d in the staging folder, with its textures named
 // gr\<prefix><texture>. Returns the most detailed level; every Ghost Recon
@@ -7710,19 +7926,61 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         return path;
     };
     auto lods = GR::ToSoldierLods(lodModels, options);
-    // The faces of the head every Ghost Recon soldier set shares (head.rsb):
-    // the engine dresses it in one of the class's grFaces[]
-    const std::string headTexture = Lower(options.texturePath("head.rsb"));
-    for (auto& lod : lods)
+    // The face (the HEAD material's texture: the soldiers' shared head.rsb, or a
+    // specialist's own face): the engine dresses it in one of the class's
+    // grFaces[], and swaps in its blinking picture while the eyes are shut
+    std::set<std::string> faceTextures;
+    std::vector<std::string> faceFiles;
+    for (const auto& m : models)
     {
+        for (const auto& obj : m.objects)
+        {
+            for (const auto& mesh : obj.meshes)
+            {
+                if (mesh.materialIndex < m.materials.size() && Lower(m.materials[mesh.materialIndex].name) == "head" &&
+                    mesh.textureIndex >= 0 && mesh.textureIndex < static_cast<int>(m.textures.size()))
+                {
+                    const std::string& tex = m.textures[mesh.textureIndex].name;
+                    if (faceTextures.insert(Lower(options.texturePath(tex))).second)
+                    {
+                        faceFiles.push_back(tex);
+                    }
+                }
+            }
+        }
+    }
+    // The mouth, for the engine's lip sync and expressions, found on the face
+    // picture (every Ghost Recon face is laid out alike, the mouth across the
+    // middle at 0.69 of the height): the lower lip and the chin ("spodni ret",
+    // dropped as he speaks) and the mouth's corners ("lkoutek", "pkoutek").
+    struct MouthPart
+    {
+        const char* name;
+        float u0, u1, v0, v1;
+    };
+    static const MouthPart mouthParts[] = {
+        {"spodni ret", 0.42f, 0.58f, 0.70f, 0.86f},
+        {"lkoutek", 0.38f, 0.45f, 0.65f, 0.72f},
+        {"pkoutek", 0.55f, 0.62f, 0.65f, 0.72f},
+    };
+    for (size_t l = 0; l < lods.size(); l++)
+    {
+        auto& lod = lods[l];
         Poseidon::Asset::Formats::MLOD::WriterSelection face;
         face.name = "gr_face";
         face.pointWeights.assign(lod.points.size(), 0.0f);
         face.faces.assign(lod.faces.size(), false);
+        std::vector<Poseidon::Asset::Formats::MLOD::WriterSelection> mouth(std::size(mouthParts));
+        for (size_t p = 0; p < mouth.size(); p++)
+        {
+            mouth[p].name = mouthParts[p].name;
+            mouth[p].pointWeights.assign(lod.points.size(), 0.0f);
+            mouth[p].faces.assign(lod.faces.size(), false);
+        }
         bool any = false;
         for (size_t f = 0; f < lod.faces.size(); f++)
         {
-            if (Lower(lod.faces[f].texture) != headTexture)
+            if (!faceTextures.count(Lower(lod.faces[f].texture)))
             {
                 continue;
             }
@@ -7731,11 +7989,32 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
             for (const auto& v : lod.faces[f].vertices)
             {
                 face.pointWeights[v.point] = 1;
+                for (size_t p = 0; p < mouth.size(); p++)
+                {
+                    const MouthPart& part = mouthParts[p];
+                    if (v.u >= part.u0 && v.u <= part.u1 && v.v >= part.v0 && v.v <= part.v1)
+                    {
+                        mouth[p].pointWeights[v.point] = 1;
+                    }
+                }
             }
         }
         if (any)
         {
             lod.selections.push_back(std::move(face));
+            for (auto& part : mouth)
+            {
+                const auto n = std::count_if(part.pointWeights.begin(), part.pointWeights.end(),
+                                             [](float w) { return w > 0; });
+                if (n > 0)
+                {
+                    if (l == 0)
+                    {
+                        std::cout << "  " << name << ": " << part.name << " " << n << " points" << std::endl;
+                    }
+                    lod.selections.push_back(std::move(part));
+                }
+            }
         }
     }
     auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
@@ -7764,6 +8043,15 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
     for (size_t i = 0; i < models.size(); i++)
     {
         ConvertTextures(models[i], sources[i], staging.string(), prefix, true, "soldiers");
+    }
+    // each face's blinking picture (<face>_blink, Island Thunder's
+    // <face>_blink_cuba) beside it, its name with "b" added (the engine's rule)
+    for (const auto& face : faceFiles)
+    {
+        if (const fs::path blink = BlinkPicture(chr, face); !blink.empty())
+        {
+            ConvertTextureFile(blink, staging / (prefix + ShortStem(face) + "b.paa"), prefix, false, "soldiers");
+        }
     }
     std::cout << "Soldier: " << chr.filename().string() << " -> " << name << " (" << lods.size() << " LODs)"
               << std::endl;
@@ -7980,14 +8268,25 @@ void SetupMod(CLI::App& gr)
                     BuildSoldier(fs::path(grDir) / c.chr, c.name, c.texturePrefix, staging, c.jacket, c.trousers,
                                  c.camoSeed);
                 }
-                for (size_t i = 0; i < std::size(RussianFaces); i++)
+                // the faces dealt to the US soldiers and the Russians, and their blinks
+                for (const FacePool* pool : {&USFaces, &RussianFaces})
                 {
-                    const fs::path src = fs::path(grDir) / RussianFaces[i];
-                    if (!fs::exists(src))
+                    const std::vector<fs::path> faces = PoolFaces(grDir, *pool);
+                    if (faces.empty())
                     {
-                        throw std::runtime_error("no face texture " + src.string());
+                        throw std::runtime_error(std::string("no faces in ") + pool->folder);
                     }
-                    ConvertTextureFile(src, staging / ("gf_" + std::to_string(i) + ".paa"), "", false, "soldiers");
+                    for (size_t i = 0; i < faces.size(); i++)
+                    {
+                        const std::string name = pool->prefix + std::to_string(i);
+                        ConvertTextureFile(faces[i], staging / (name + ".paa"), "", false, "soldiers");
+                        if (const fs::path blink = BlinkPicture(faces[i], faces[i].filename().string()); !blink.empty())
+                        {
+                            ConvertTextureFile(blink, staging / (name + "b.paa"), "", false, "soldiers");
+                        }
+                    }
+                    GFaceCounts[pool->prefix] = static_cast<int>(faces.size());
+                    std::cout << "Faces: " << faces.size() << " from " << pool->folder << std::endl;
                 }
 
                 // Moves: plan every state of the game's CfgMovesMC.
@@ -8009,6 +8308,7 @@ void SetupMod(CLI::App& gr)
                     }
                 }
                 AddHandGunMoves(lines);
+                AddIdleMoves(lines);
                 AddDeathMoves(lines);
                 std::map<std::string, StatePlan> plans;
                 std::map<std::string, std::string> stateBase, stateFile;
@@ -8418,7 +8718,8 @@ void SetupMod(CLI::App& gr)
                             << "\t\tmodel=\"\\gr\\" << kit.model << "\";\n"
                             << "\t\tmoves=\"CfgMovesGRW\";\n"
                             << "\t\tgrKitClass=\"" << KitClass(kit.className) << "\";\n"
-                            << GRCameraOffset << USVoices << "\t\tweapons[]={\"" << kit.weapon << "\"";
+                            << GrFacesLine(USFaces) << GRCameraOffset << USVoices << "\t\tweapons[]={\"" << kit.weapon
+                            << "\"";
                         if (kit.launcher)
                         {
                             cfg << ",\"" << kit.launcher << "\"";
@@ -8465,14 +8766,16 @@ void SetupMod(CLI::App& gr)
                         {
                             stock << "\t\tmoves=\"CfgMovesMC\";\n";
                         }
+                        // Ghost Recon's faces for the Russians and the US soldiers (not the
+                        // specialists: the officer and the Black Ops wear their own)
+                        const std::string model = soldier.model ? soldier.model : "";
                         if (voices == RussianVoices && soldier.model)
                         {
-                            stock << "\t\tgrFaces[]={";
-                            for (size_t i = 0; i < std::size(RussianFaces); i++)
-                            {
-                                stock << (i ? "," : "") << "\"gr\\gf_" << i << ".paa\"";
-                            }
-                            stock << "};\n";
+                            stock << GrFacesLine(RussianFaces);
+                        }
+                        else if (model.rfind("us_", 0) == 0 && model != "us_gordon")
+                        {
+                            stock << GrFacesLine(USFaces);
                         }
                         if (soldier.weapons)
                         {

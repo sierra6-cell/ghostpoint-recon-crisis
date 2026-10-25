@@ -1061,6 +1061,8 @@ class Man : public Person
     Vector3 AnimatePoint(int level, int selIndex) const override;
     Matrix4 InsideCamera(CameraType camType) const override;
     Vector3 GetCameraDirection(CameraType cam) const override;
+    // the camera's twist from the body as the body is now (the view held in the world)
+    float CurrentCamTwist() const;
     Vector3 ExternalCameraPosition(CameraType camType) const override;
     Vector3 GetSpeakerPosition() const override;
 

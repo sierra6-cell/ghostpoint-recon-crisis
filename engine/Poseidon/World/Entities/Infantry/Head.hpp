@@ -68,6 +68,11 @@ public:
 	// for the stock head, does not fit it)
 	AnimationSection _grFace;
 	AutoArray<Ref<Texture>> _grFaces;
+	// and each face's blinking one (Ghost Recon's: the same name with "b"
+	// added, gr\gf_3b.paa), shown while the eyes are shut; the model's own
+	// face's too (the specialists')
+	AutoArray<Ref<Texture>> _grFacesBlink;
+	Ref<Texture> _grFaceOrig, _grFaceOrigBlink;
 	mutable int _grFaceNext = -1;
 
 	HeadType();
@@ -113,6 +118,8 @@ public:
 	Ref<Texture> _texture;
 	Ref<Texture> _textureWounded;
 	Ref<Texture> _grFaceTexture;
+	Ref<Texture> _grBlinkTexture;
+	bool _grBlinkKnown = false;
 
 	Vector3 _lBrow, _mBrow, _rBrow;
 	Vector3 _lMouth, _mMouth, _rMouth;
