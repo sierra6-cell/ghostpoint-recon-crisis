@@ -646,10 +646,27 @@ void World::Simulate(float deltaT, bool& enableDraw)
         const Man* man = dynamic_cast<const Man*>(person.GetLink());
         const WeaponType* weapon = man ? man->GetCurrentWeaponType() : nullptr;
         const ParamEntry* nightSight = weapon ? weapon->_parClass->FindEntry("opticsNightVision") : nullptr;
-        if (nightSight && static_cast<int>(*nightSight) && _camType == CamGunner && CameraOn() == person)
+        const bool aiming = _camType == CamGunner && CameraOn() == person;
+        if (nightSight && static_cast<int>(*nightSight) && aiming)
         {
             enableNV = wantNV = true;
         }
+        else if (aiming && weapon)
+        {
+            // the goggles don't fit an eye to iron sights or a scope's eyepiece:
+            // aimed through either, they're off (on again with the weapon
+            // lowered); a red dot (opticsGoggles) is aimed through them
+            const ParamEntry* goggles = weapon->_parClass->FindEntry("opticsGoggles");
+            if (!goggles || !static_cast<int>(*goggles))
+            {
+                wantNV = false;
+            }
+        }
+        _nvSightOnly = nightSight && static_cast<int>(*nightSight) && aiming;
+    }
+    else
+    {
+        _nvSightOnly = false;
     }
     if (!_cameraEffect && IsSimulationEnabled())
     {
@@ -1597,9 +1614,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     !_showMap && IsDisplayEnabled() && _scene.GetLandscape() && !_cameraEffect;
         if (_scopePip)
         {
-            // a night sight (the M240's AN/PVS-4, not goggles): night vision
-            // in the scope only
-            const bool sightOnly = GEngine->GetNightVision() && !scopeMan->IsNVWanted();
+            // a night sight (the M240's AN/PVS-4; the goggles are off aiming
+            // through it): night vision in the scope only
+            const bool sightOnly = GEngine->GetNightVision() && _nvSightOnly;
             DrawScopeSurroundings(camInsideVehicle, false, sightOnly);
         }
         // Night vision goggles likewise: the goggles' round view, the night around it.

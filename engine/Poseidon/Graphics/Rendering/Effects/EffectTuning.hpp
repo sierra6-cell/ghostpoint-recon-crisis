@@ -3,6 +3,7 @@
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
+#include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 
 // Ghostpoint particle and tracer tuning.
 //
@@ -238,19 +239,35 @@ inline void SetupMuzzleFlash(CloudletSource& flash)
     flash.SetClimbRate(0, 0, 0);
 }
 
-// Explosions (shells, grenades, rockets): a very brief, irregular orange flash,
-// smoke like the guns' (lighter blue, faint) that hangs about for a minute or
-// so, and pale dust thrown along the ground that lingers like the vehicles'.
+// Explosions (shells, grenades, rockets): a brief flash at the blast point, a
+// whitish yellow core among a few orange puffs, smoke like the guns' (lighter
+// blue, faint) that hangs about for a minute or so, and pale dust thrown along
+// the ground that lingers like the vehicles'.
 constexpr float BlastFlashTime = 0.4f;       // x stock emission time
-constexpr float BlastFlashSourceSize = 2.6f; // x stock spread (an irregular cluster)
+constexpr float BlastFlashSize = 1.3f;       // x stock puff size
+constexpr float BlastFlashFullSize = 0.25f;  // explosion size from which the puffs are full size
+constexpr float BlastFlashSourceSize = 0.5f; // x stock spread (2.6 scattered the puffs metres off the blast)
 constexpr float BlastFlashInterval = 3.0f;   // x stock (fewer, separate puffs)
 constexpr float BlastFlashDuration = 0.07f;  // seconds each puff lasts (stock 0.2)
 constexpr float BlastFlashFadeOut = 0.1f;    // (stock 0.2)
-constexpr float BlastFlashLight = 0.08f;     // seconds of light (stock 0.2)
+constexpr float BlastFlashLight = 0.12f;     // seconds of light (stock 0.2)
+constexpr float BlastFlashBrightness = 16.0f; // x the explosion's size (stock 10)
+// the core: one puff right at the blast point, this many times the stock puff
+// size at the largest explosion (half as large at the smallest), white hot
+// cooling to orange
+constexpr float BlastCoreSize = 1.6f;
+constexpr float BlastCoreDuration = 0.1f;
+constexpr float BlastCoreFadeOut = 0.15f;
+constexpr float BlastCoreInitT = 2300.0f;
+constexpr float BlastCoreDeltaT = -3500.0f;
+inline const Color BlastCoreTint(1.0f, 0.95f, 0.8f);
+// the flash's centre at least this share of the core's size above the ground
+constexpr float BlastFlashLift = 0.3f;
 // born orange rather than white hot (the stock table: 2500 white .. 1400 deep orange), cooling slower
 constexpr float FireInitT = 1650.0f;
 constexpr float FireDeltaT = -1500.0f;
 inline const Color FireTint(1.0f, 0.56f, 0.32f); // x the table: it renders yellow
+inline const Color BlastFlashTint(1.0f, 0.66f, 0.38f); // a blast's puffs, a little brighter
 
 constexpr float BlastSmokeAlpha = 0.14f;     // per cloudlet
 constexpr float BlastSmokeSize = 1.5f;       // x crater size (a cloudlet is 4-6 times this across)
@@ -288,12 +305,83 @@ inline const Color VehicleSmokeColor(0.05f, 0.05f, 0.05f);
 
 inline void TuneBlastFlash(WeaponCloudsSource& fire)
 {
-    fire.SetSize(fire.GetSize(), fire.GetSourceSize() * BlastFlashSourceSize);
+    fire.SetSize(fire.GetSize() * BlastFlashSize, fire.GetSourceSize() * BlastFlashSourceSize);
     fire.SetInterval(fire.GetInterval() * BlastFlashInterval);
     fire.SetTimes(BlastFlashDuration, fire.GetAnimPeriod());
     fire.SetFades(fire.GetGrowUp(), fire.GetFadeIn(), BlastFlashFadeOut);
     fire.SetTemperatures(FireInitT, FireDeltaT);
-    fire.SetColor(FireTint);
+    fire.SetColor(BlastFlashTint);
+}
+
+// Rapid-fire cannons' high explosive rounds (explosive bullets: the Shilka's,
+// the Vulcan's, the BMP-2's, the helicopters' and the attack planes'): a
+// smaller flash, and a small puff of smoke that is gone in a few seconds
+// rather than a minute (hundreds of shells' smoke piled up and slowed the game).
+constexpr float CannonFlashSize = 0.12f;     // explosion size (others 0.25 to 1)
+constexpr float CannonSmokeSize = 0.5f;      // x the crater's smoke size
+constexpr float CannonSmokeEmit = 0.25f;     // seconds the crater gives off smoke
+constexpr float CannonSmokeInterval = 0.1f;
+constexpr float CannonSmokeGrowUp = 4.0f;
+constexpr float CannonSmokeDuration = 1.0f;
+constexpr float CannonSmokeFadeOut = 4.0f;
+
+inline bool IsCannonShell(const AmmoType& ammo)
+{
+    return ammo.explosive && ammo._simulation == AmmoShotBullet;
+}
+
+inline void TuneCannonSmoke(SmokeSource& smoke, float craterSize)
+{
+    smoke.SetSize(BlastSmokeSize * CannonSmokeSize * craterSize, CannonSmokeSize * craterSize);
+    smoke.SetTimes(CannonSmokeDuration, 1.0f);
+    smoke.SetFades(CannonSmokeGrowUp, 0.2f, CannonSmokeFadeOut);
+    smoke.SetInterval(CannonSmokeInterval);
+    smoke.SetSourceTimes(0, CannonSmokeEmit, CannonSmokeEmit);
+}
+
+// A vehicle blowing up, after the fireball: flames spewing up out of it and
+// sparks flying (its ammunition cooking off) for a second or two, then the
+// smoke, with flames still licking at its foot for a minute.
+constexpr float CookOffDelay = 0.25f;        // seconds after the fireball starts
+constexpr float CookOffTimeMin = 1.2f;       // seconds
+constexpr float CookOffTimeMax = 2.0f;
+constexpr float CookOffInterval = 0.012f;    // seconds between flames
+constexpr float CookOffSize = 2.6f;          // metres (x the explosion's fire size)
+constexpr float CookOffSpeedMin = 8.0f;      // m/s, upwards in a wide cone
+constexpr float CookOffSpeedMax = 22.0f;
+constexpr float CookOffDuration = 0.4f;      // seconds a flame burns
+constexpr float CookOffFadeOut = 0.35f;
+constexpr float SparkInterval = 0.012f;
+constexpr float SparkSize = 0.3f;            // metres
+constexpr float SparkSpeedMin = 10.0f;
+constexpr float SparkSpeedMax = 26.0f;
+constexpr float SparkTime = 1.2f;            // seconds a spark flies before fading
+// white hot, cooling to orange as they fly (the stock fire's colour table)
+constexpr float SparkInitT = 2400.0f;
+constexpr float SparkDeltaT = -700.0f;
+inline const Color SparkColor(1.0f, 0.9f, 0.65f);
+constexpr float EmberLive = 60.0f;           // seconds the flames at the smoke's foot burn
+constexpr float EmberOut = 30.0f;            // then dying down over this long
+constexpr float EmberInterval = 0.12f;
+constexpr float EmberSize = 1.2f;            // metres
+constexpr float EmberAlpha = 0.8f;
+inline const Color EmberColor(1.0f, 0.55f, 0.2f);
+// the black smoke rising higher: each cloudlet climbs faster and for longer
+constexpr float VehicleSmokeRise = 6.0f;     // m/s, fastest (was 4)
+constexpr float VehicleSmokeLift = 0.15f;    // m/s^2 (was -0.3: slowing)
+constexpr float VehicleSmokeCloudletTime = 8.0f;   // seconds at full strength (was 4)
+constexpr float VehicleSmokeCloudletFade = 16.0f;  // seconds fading (was 10)
+
+// Call after loading the sparks with the stock fire (CfgCloudlets Explosion).
+inline void SetupSparks(CloudletSource& sparks)
+{
+    sparks.SetTemperatures(SparkInitT, SparkDeltaT);
+    sparks.SetColor(SparkColor);
+    sparks.SetAlpha(1.0f);
+    sparks.SetSize(SparkSize);
+    sparks.SetTimes(SparkTime, 0.2f);
+    sparks.SetFades(0.0f, 0.0f, 0.3f);
+    sparks.SetClimbRate(-9.8f, -25.0f, 30.0f);
 }
 
 inline void TuneBlastSmoke(SmokeSource& smoke, float craterSize)

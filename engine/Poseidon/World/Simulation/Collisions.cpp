@@ -1026,13 +1026,18 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
                     new Crater(shape, VehicleTypes.New("crater"), timeToLive, scale * 0.5, true, false, water);
                 crater->SetTransform(transform);
                 crater->SetAlpha(alpha);
+                const bool cannonShell = EffectTuning::IsCannonShell(*type);
+                if (cannonShell)
+                {
+                    crater->SetCannonShell();
+                }
                 GLOB_WORLD->AddAnimal(crater);
 
 #if 1
                 float distance2ToCamera = GScene->GetCamera()->Position().Distance2(transform.Position());
                 if (distance2ToCamera < Square(500))
                 {
-                    int count = toIntFloor(landAlpha * 10);
+                    int count = toIntFloor(landAlpha * (cannonShell ? 3 : 10));
                     while (--count >= 0)
                     {
                         // some ground effects flying out

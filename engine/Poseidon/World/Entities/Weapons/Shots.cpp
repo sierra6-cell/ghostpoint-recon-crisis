@@ -731,13 +731,13 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
 
                     if (Type()->hit > 50)
                     {
+                        // at the point hit (the explosion lifts its flash off the ground)
                         Vector3 ePos = pos;
                         float size = Type()->hit * 0.001;
                         saturate(size, MinExplosion, MaxExplosion);
-                        float minY = GLandscape->RoadSurfaceY(ePos[0], ePos[2]) + 2 * size;
-                        if (ePos[1] < minY)
+                        if (EffectTuning::IsCannonShell(*Type()))
                         {
-                            ePos[1] = minY;
+                            size = EffectTuning::CannonFlashSize;
                         }
                         Explosion* explosion = new Explosion(nullptr, _parent, size);
                         explosion->SetPosition(ePos);
@@ -786,7 +786,10 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                     {
                         float size = Type()->hit * 0.003;
                         saturate(size, MinExplosion, MaxExplosion);
-                        exploPos[1] += 0.5 * size;
+                        if (EffectTuning::IsCannonShell(*Type()))
+                        {
+                            size = EffectTuning::CannonFlashSize;
+                        }
                         Explosion* explosion = new Explosion(nullptr, _parent, size);
                         explosion->SetPosition(exploPos);
                         GLOB_WORLD->AddAnimal(explosion);
@@ -1308,13 +1311,16 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                 float size = Type()->hit * 0.003;
                 saturate(size, MinExplosion, MaxExplosion);
                 Explosion* explosion = new Explosion(nullptr, _parent, size);
+                // the flash just out of what was hit (the explosion lifts it off
+                // the ground); the blast's damage from further back, as it was
+                const Vector3 flashPos = pos - Direction() * 0.3f * size;
                 pos -= Direction() * 2 * size;
                 float minY = GLandscape->RoadSurfaceY(position[0], position[2]) + 3 * size;
                 if (pos[1] < minY)
                 {
                     pos[1] = minY;
                 }
-                explosion->SetPosition(pos);
+                explosion->SetPosition(flashPos);
                 GLOB_WORLD->AddAnimal(explosion);
                 GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
                 GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type());

@@ -321,6 +321,7 @@ class World
     float _drawNear = 0.1f;
     bool _scopePip = false;
     bool _nvPip = false; // night vision goggles picture-in-picture
+    bool _nvSightOnly = false; // night vision from a weapon's night sight, not the goggles
     bool _scopeSurroundingsPass = false;
     float _camFOVWanted[MaxCameraType];
     float _camNear[MaxCameraType];    // zoom by going near

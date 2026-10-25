@@ -1338,6 +1338,76 @@ void WriteQobObj(const GR::Model& model, const fs::path& input, const fs::path& 
     }
 }
 
+// A converted LOD (engine axes: Y up, Z forward, the other handedness) as
+// Wavefront OBJ, its .mtl and PNG textures next to it, each texture found by
+// `textureFile` (empty: none), one OBJ object per texture.
+void WriteMlodObj(const Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::path& output,
+                  const std::function<fs::path(const std::string&)>& textureFile)
+{
+    const fs::path dir = output.parent_path().empty() ? fs::path(".") : output.parent_path();
+    fs::create_directories(dir);
+    const std::string stem = output.stem().string();
+    std::vector<std::string> textures;
+    for (const auto& f : lod.faces)
+    {
+        if (std::find(textures.begin(), textures.end(), f.texture) == textures.end())
+        {
+            textures.push_back(f.texture);
+        }
+    }
+    std::ofstream mtl(dir / (stem + ".mtl"));
+    for (size_t t = 0; t < textures.size(); t++)
+    {
+        mtl << "newmtl tex" << t << "\nKd 1 1 1\nKa 0 0 0\nKs 0 0 0\nillum 1\n";
+        const fs::path src = textures[t].empty() ? fs::path() : textureFile(textures[t]);
+        if (!src.empty() && fs::exists(src))
+        {
+            const Poseidon::DecodedImage image = Poseidon::DecodePAAFile(src.string());
+            if (image.valid())
+            {
+                const std::string png = stem + "_" + Lower(src.stem().string()) + ".png";
+                Poseidon::Image::FromRGBA(image.width, image.height, image.rgba).Save((dir / png).string());
+                mtl << "map_Kd " << png << "\n";
+            }
+        }
+        mtl << "# " << textures[t] << "\n\n";
+    }
+    std::ofstream obj(output);
+    obj << "# exported by PoseidonTools gr mod\nmtllib " << stem << ".mtl\n";
+    // mirrored back (Z negated): the winding comes out right again
+    for (const auto& p : lod.points)
+    {
+        obj << "v " << p.x << " " << p.y << " " << -p.z << "\n";
+    }
+    for (const auto& n : lod.normals)
+    {
+        obj << "vn " << n.x << " " << n.y << " " << -n.z << "\n";
+    }
+    size_t uv = 1;
+    for (size_t t = 0; t < textures.size(); t++)
+    {
+        obj << "o " << (textures[t].empty() ? "untextured" : fs::path(textures[t]).stem().string()) << "\nusemtl tex"
+            << t << "\n";
+        for (const auto& f : lod.faces)
+        {
+            if (f.texture != textures[t])
+            {
+                continue;
+            }
+            for (const auto& v : f.vertices)
+            {
+                obj << "vt " << v.u << " " << 1 - v.v << "\n";
+            }
+            obj << "f";
+            for (const auto& v : f.vertices)
+            {
+                obj << " " << v.point + 1 << "/" << uv++ << "/" << v.normal + 1;
+            }
+            obj << "\n";
+        }
+    }
+}
+
 // Blender, for the user's own models (.blend): GR_BLENDER, else Steam's or the
 // newest Blender Foundation install. Empty when there is none.
 fs::path FindBlender()
@@ -5069,6 +5139,37 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         }
     }
     auto bytes = MLOD::WriteMlod(lods);
+    if (!GModelFolder.empty())
+    {
+        // for editing, like the weapons: <mod>\models\default\t72.p3d (every
+        // LOD), its outside view as OBJ with PNG textures; an edited
+        // <mod>\models\t72.p3d goes into the mod instead
+        fs::create_directories(GModelFolder / "default" / "obj");
+        std::ofstream(GModelFolder / "default" / "t72.p3d", std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        const fs::path stockTextures = staging.parent_path() / "t72tex";
+        PboCommand::Extract((cwaDir / "DTA" / "Data.pbo").string(), stockTextures.string(), "t72");
+        WriteMlodObj(lods.front(), GModelFolder / "default" / "obj" / "t72.obj",
+                     [&](const std::string& texture) -> fs::path
+                     {
+                         const std::string lower = Lower(texture);
+                         if (lower.rfind("data\\", 0) == 0)
+                         {
+                             return stockTextures / texture.substr(5);
+                         }
+                         if (lower.rfind("gr\\", 0) == 0)
+                         {
+                             return staging / texture.substr(3);
+                         }
+                         return {};
+                     });
+        const fs::path edited = GModelFolder / "t72.p3d";
+        if (fs::exists(edited))
+        {
+            bytes = ReadFile(edited);
+            std::cout << "  model t72: using " << edited.string() << std::endl;
+        }
+    }
     std::ofstream(stock, std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     std::cout << "T-72: Ghost Recon's turret and gun in " << replaced << " of " << lods.size()
@@ -6929,6 +7030,8 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
         auto opticLines = [&](const std::string& code)
         {
             std::ostringstream o;
+            // the red dots are aimed through night vision goggles
+            o << "\t\topticsGoggles=" << (code == "r" || code == "c" ? 1 : 0) << ";\n";
             auto unmagnified = [&](const std::string& picture)
             {
                 o << "\t\tmodelOptics=\"" << picture << "\";\n\t\topticsZoomMin=" << zoom << ";\n\t\topticsZoomMax=" << zoom
@@ -7553,6 +7656,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             cfg << "\t\tmodelOptics=\"" << optics << "\";\n";
         }
+        if (plan.sight && (*plan.sight == GR::SightKind::Reflex || *plan.sight == GR::SightKind::Aimpoint))
+        {
+            cfg << "\t\topticsGoggles=1;\n"; // a red dot: aimed through night vision goggles
+        }
         if (sightZoom > 0)
         {
             cfg << "\t\topticsZoomMin=" << sightZoom << ";\n\t\topticsZoomMax=" << sightZoom << ";\n";
@@ -7826,6 +7933,249 @@ fs::path BlinkPicture(const fs::path& model, const std::string& face)
 // soldier model `name`.p3d in the staging folder, with its textures named
 // gr\<prefix><texture>. Returns the most detailed level; every Ghost Recon
 // character shares the same 21-bone skeleton, so its animations fit them all.
+// The helmet's chin strap, which Ghost Recon's US soldiers lack (the
+// specialists have one painted on their faces): a band of webbing from under
+// the helmet's rim at the temples, down the cheeks and under the chin, laid
+// over the face (the points of `faceTextures`' faces) with `segments` lengths.
+// It moves with the head ("hlava") and its chin with the jaw ("spodni ret")
+// when he talks.
+const char* const ChinStrapTexture = "gr\\chinstrap.paa";
+
+void WriteChinStrapTexture(const fs::path& staging)
+{
+    // olive drab webbing, darker at its edges, its weave across
+    const int w = 16, h = 8;
+    std::vector<uint8_t> rgba(w * h * 4);
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            const float edge = (y == 0 || y == h - 1) ? 0.6f : 1.0f;
+            const float weave = (x % 2) ? 0.92f : 1.0f;
+            const float k = edge * weave;
+            uint8_t* p = &rgba[(y * w + x) * 4];
+            p[0] = static_cast<uint8_t>(70 * k);
+            p[1] = static_cast<uint8_t>(68 * k);
+            p[2] = static_cast<uint8_t>(46 * k);
+            p[3] = 255;
+        }
+    }
+    const fs::path dst = staging / "chinstrap.paa";
+    if (!Poseidon::PAAEncoder::WritePAA(dst.string(), Poseidon::Image::FromRGBA(w, h, rgba),
+                                        Poseidon::PixelFormat::DXT1))
+    {
+        throw std::runtime_error("cannot write " + dst.string());
+    }
+}
+
+bool AddChinStrap(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::set<std::string>& faceTextures,
+                  int segments)
+{
+    using Point = Poseidon::Asset::Formats::MLOD::WriterLod::Point;
+    struct V
+    {
+        float x, y, z;
+    };
+    auto sub = [](V a, V b) { return V{a.x - b.x, a.y - b.y, a.z - b.z}; };
+    auto add = [](V a, V b) { return V{a.x + b.x, a.y + b.y, a.z + b.z}; };
+    auto mul = [](V a, float k) { return V{a.x * k, a.y * k, a.z * k}; };
+    auto dot = [](V a, V b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+    auto cross = [](V a, V b) { return V{a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}; };
+    auto norm = [&](V a)
+    {
+        const float l = std::sqrt(dot(a, a));
+        return l > 1e-6f ? mul(a, 1 / l) : a;
+    };
+
+    // the head: the face's points that move with the head bone
+    const Poseidon::Asset::Formats::MLOD::WriterSelection* head = nullptr;
+    const Poseidon::Asset::Formats::MLOD::WriterSelection* jaw = nullptr;
+    for (const auto& s : lod.selections)
+    {
+        if (s.name == "hlava")
+        {
+            head = &s;
+        }
+        if (s.name == "spodni ret")
+        {
+            jaw = &s;
+        }
+    }
+    if (!head || !jaw)
+    {
+        return false;
+    }
+    std::vector<bool> isHead(lod.points.size(), false);
+    for (const auto& f : lod.faces)
+    {
+        if (faceTextures.count(Lower(f.texture)))
+        {
+            for (const auto& v : f.vertices)
+            {
+                isHead[v.point] = head->pointWeights[v.point] >= 0.5f;
+            }
+        }
+    }
+    std::vector<V> pts;
+    V lo{1e9f, 1e9f, 1e9f}, hi{-1e9f, -1e9f, -1e9f};
+    for (size_t i = 0; i < lod.points.size(); i++)
+    {
+        if (isHead[i])
+        {
+            const V p{lod.points[i].x, lod.points[i].y, lod.points[i].z};
+            pts.push_back(p);
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        }
+    }
+    // forward: towards the mouth from the head's middle, along X or Z
+    V mouth{0, 0, 0};
+    int mouthCount = 0;
+    for (size_t i = 0; i < lod.points.size(); i++)
+    {
+        if (jaw->pointWeights[i] > 0 && isHead[i])
+        {
+            mouth = add(mouth, V{lod.points[i].x, lod.points[i].y, lod.points[i].z});
+            mouthCount++;
+        }
+    }
+    if (pts.size() < 20 || mouthCount == 0)
+    {
+        return false;
+    }
+    mouth = mul(mouth, 1.0f / mouthCount);
+    // (a head is about 0.2 m across: far wider, the face's texture covers more
+    // than the head, as Island Thunder's does; measured around the mouth then)
+    const V mid = mul(add(lo, hi), 0.5f);
+    const V toMouth = sub(mouth, mid);
+    const V up{0, 1, 0};
+    const V forward = std::fabs(toMouth.x) > std::fabs(toMouth.z) ? V{toMouth.x > 0 ? 1.0f : -1.0f, 0, 0}
+                                                                  : V{0, 0, toMouth.z > 0 ? 1.0f : -1.0f};
+    const V side = cross(up, forward);
+    const float mouthSide = dot(mouth, side);
+    std::vector<V> near;
+    for (const V& p : pts)
+    {
+        if (std::fabs(dot(p, side) - mouthSide) < 0.12f && std::fabs(dot(sub(p, mouth), forward)) < 0.16f &&
+            p.y < mouth.y + 0.14f)
+        {
+            near.push_back(p);
+        }
+    }
+    // the chin's bottom: the lowest point in front, on the middle line
+    const float mouthForward = dot(mouth, forward);
+    V chin = mouth;
+    for (const V& p : near)
+    {
+        if (std::fabs(dot(p, side) - mouthSide) < 0.025f && dot(p, forward) > mouthForward - 0.04f && p.y < chin.y)
+        {
+            chin = p;
+        }
+    }
+    // the strap's top: under the helmet's rim, a little behind the mouth, 10 cm
+    // above the chin
+    const float topY = chin.y + 0.10f;
+    const V top = add(add(mul(side, mouthSide), mul(forward, mouthForward - 0.075f)), V{0, topY, 0});
+    const V down = norm(sub(chin, top));
+    const V normal = norm(cross(side, down)); // across the strap
+    const float halfWidth = 0.008f;
+    const float lift = 0.004f;                // off the skin
+    // each length's point: as far out from the top's middle as the face is
+    // (the farthest face point near that direction), else on an ellipse
+    std::vector<V> centre(segments + 1);
+    std::vector<V> outward(segments + 1);
+    const float depth = std::sqrt(dot(sub(chin, top), sub(chin, top)));
+    for (int i = 0; i <= segments; i++)
+    {
+        const float a = -1.5708f + 3.14159f * i / segments;
+        const V dir = norm(add(mul(side, std::sin(a)), mul(down, std::cos(a))));
+        float reach = 0;
+        for (const V& p : near)
+        {
+            const V d = sub(p, top);
+            if (std::fabs(dot(d, normal)) > 0.015f)
+            {
+                continue;
+            }
+            const float along = dot(d, dir);
+            const float off = std::sqrt(std::max(dot(d, d) - along * along, 0.0f));
+            if (along > 0 && off < along * 0.2f)
+            {
+                reach = std::max(reach, along);
+            }
+        }
+        if (reach <= 0)
+        {
+            const float ex = 0.08f * std::sin(a), ey = depth * std::cos(a);
+            reach = std::sqrt(ex * ex + ey * ey);
+        }
+        centre[i] = add(top, mul(dir, reach + lift));
+        outward[i] = dir;
+    }
+    // smooth out single-point bumps
+    std::vector<V> smooth = centre;
+    for (int i = 1; i < segments; i++)
+    {
+        smooth[i] = add(mul(centre[i], 0.5f), mul(add(centre[i - 1], centre[i + 1]), 0.25f));
+    }
+
+    const int firstPoint = static_cast<int>(lod.points.size());
+    const int firstNormal = static_cast<int>(lod.normals.size());
+    const size_t firstFace = lod.faces.size();
+    float length = 0;
+    std::vector<float> u(segments + 1, 0);
+    for (int i = 0; i <= segments; i++)
+    {
+        if (i > 0)
+        {
+            const V d = sub(smooth[i], smooth[i - 1]);
+            length += std::sqrt(dot(d, d));
+        }
+        u[i] = length / 0.03f; // the weave repeats every 3 cm
+        for (float s : {-1.0f, 1.0f})
+        {
+            const V p = add(smooth[i], mul(normal, s * halfWidth));
+            lod.points.push_back(Point{p.x, p.y, p.z, 0});
+        }
+        lod.normals.push_back({outward[i].x, outward[i].y, outward[i].z});
+        lod.normals.push_back({-outward[i].x, -outward[i].y, -outward[i].z});
+    }
+    for (int i = 0; i < segments; i++)
+    {
+        const int a = firstPoint + 2 * i, b = a + 1, c = a + 3, d = a + 2;
+        const int out = firstNormal + 2 * i, in = out + 1;
+        using WV = Poseidon::Asset::Formats::MLOD::WriterVertex;
+        Poseidon::Asset::Formats::MLOD::WriterFace face;
+        face.texture = ChinStrapTexture;
+        // both sides (it is seen from outside, whichever way it winds)
+        face.vertices = {WV{a, out, u[i], 0}, WV{b, out, u[i], 1}, WV{c, out + 2, u[i + 1], 1},
+                         WV{d, out + 2, u[i + 1], 0}};
+        lod.faces.push_back(face);
+        face.vertices = {WV{d, in + 2, u[i + 1], 0}, WV{c, in + 2, u[i + 1], 1}, WV{b, in, u[i], 1},
+                         WV{a, in, u[i], 0}};
+        lod.faces.push_back(face);
+    }
+    for (auto& s : lod.selections)
+    {
+        s.pointWeights.resize(lod.points.size(), 0.0f);
+        s.faces.resize(lod.faces.size(), false);
+        if (s.name == "hlava" || s.name == "spodni ret")
+        {
+            for (size_t p = firstPoint; p < lod.points.size(); p++)
+            {
+                // the jaw: the strap under the chin, fading out up the cheeks
+                const float jawWeight = std::clamp((chin.y + 0.035f - lod.points[p].y) / 0.025f, 0.0f, 1.0f);
+                s.pointWeights[p] = s.name == "hlava" ? 1.0f : jawWeight;
+            }
+            if (s.name == "hlava")
+            {
+                std::fill(s.faces.begin() + firstFace, s.faces.end(), true);
+            }
+        }
+    }
+    return true;
+}
+
 GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::string& prefix, const fs::path& staging,
                        GR::CamoPattern jacket = GR::CamoPattern::None, GR::CamoPattern trousers = GR::CamoPattern::None,
                        uint32_t camoSeed = 0)
@@ -8014,6 +8364,22 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                     }
                     lod.selections.push_back(std::move(part));
                 }
+            }
+        }
+    }
+    // the helmeted US soldiers' chin straps, on the visual LODs
+    static const std::set<std::string> helmeted = {"us_rifleman",    "us_support",        "us_demolition",
+                                                   "us_soldier",     "us_rifleman_it",    "us_support_it",
+                                                   "us_demolition_it"};
+    if (helmeted.count(name))
+    {
+        WriteChinStrapTexture(staging);
+        static const int strapSegments[] = {14, 8, 5};
+        for (size_t l = 0; l < lods.size() && l < models.size() && l < std::size(strapSegments); l++)
+        {
+            if (!AddChinStrap(lods[l], faceTextures, strapSegments[l]))
+            {
+                std::cout << "  " << name << ": no chin strap on LOD " << l << std::endl;
             }
         }
     }

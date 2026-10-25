@@ -376,6 +376,16 @@ class SmokeSourceVehicle: public Entity,public SmokeSource
 	float _lightTime;
 	OLink<EntityAI> _owner;
 	WeaponCloudsSource _fire,_darkFire;
+	// the ammunition cooking off after the fireball, and the flames at the
+	// smoke's foot (EffectTuning)
+	CloudletSource _cookOff;
+	CloudletSource _sparks;
+	SmokeSource _embers;
+	float _cookOffDelay = -1; // seconds until it starts (< 0: not coming)
+	float _cookOffTime = 0;   // seconds left
+	float _cookOffNext = 0, _sparkNext = 0;
+	float _cookOffSize = 1;
+	bool _burning = false;    // the flames at the smoke's foot
 	float _minExplosionFactor,_maxExplosionFactor;
 	Poseidon::Foundation::Time _explosionTime;
 	bool _exploded;
@@ -435,6 +445,7 @@ class Explosion: public Vehicle
 
 	float _exSize;
 	WeaponCloudsSource _fire;
+	bool _coreDone = false; // the flash's core drawn (and the flash lifted off the ground)
 	bool _soundDone;
 	Ref<LightPoint> _light;
 	float _minLightTime;
@@ -488,6 +499,8 @@ public:
 		bool smoke = true, bool blood = false, bool water = false
 	);
 	void Simulate( float deltaT, SimulationImportance prec ) override;
+	// a rapid-fire cannon's shell: a small puff of smoke, soon gone
+	void SetCannonShell();
 
 	bool IsAnimated( int level ) const override {return false;} // appearence changed with Animate
 	bool IsAnimatedShadow( int level ) const override {return false;} // shadow changed with Animate

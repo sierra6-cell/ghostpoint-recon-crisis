@@ -195,6 +195,24 @@ SmokeSourceVehicle::SmokeSourceVehicle(LODShapeWithShadow* shape, float density,
     _fire.SetSize(size);
     _darkFire.SetSize(size);
     _darkFire.SetColor(Color(0.15, 0.15, 0.10));
+    // the ammunition cooking off: flames spewing upwards, sparks flying
+    _cookOff.Load(Pars >> "CfgCloudlets" >> "Explosion");
+    _cookOff.SetTimes(EffectTuning::CookOffDuration, _cookOff.GetAnimPeriod());
+    _cookOff.SetFades(0.05f, 0.01f, EffectTuning::CookOffFadeOut);
+    _cookOff.SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
+    _cookOff.SetColor(EffectTuning::FireTint);
+    _cookOff.SetClimbRate(-3.0f, -5.0f, 25.0f);
+    _sparks.Load(Pars >> "CfgCloudlets" >> "Explosion");
+    EffectTuning::SetupSparks(_sparks);
+    // then flames at the smoke's foot
+    _embers.SetShape(GLOB_SCENE->Preloaded(CloudletFire));
+    _embers.ResetTemperatureTable();
+    _embers.SetColor(EffectTuning::EmberColor);
+    _embers.SetDensity(EffectTuning::EmberAlpha / 0.7f);
+    _embers.SetInterval(EffectTuning::EmberInterval);
+    _embers.SetTimes(0.5f, 0.5f);
+    _embers.SetFades(0.2f, 0.05f, 0.4f);
+    _embers.SetClimbRate(0.5f, 0.0f, 3.0f);
 }
 
 void SmokeSourceVehicle::Sound(bool inside, float deltaT) {}
@@ -292,15 +310,24 @@ void SmokeSourceVehicle::SimulateExplosion()
             _darkFire.SetTimes(EffectTuning::VehicleFireDuration, _darkFire.GetAnimPeriod());
             _fire.Start(fireTime);
             _darkFire.Start(fireTime);
-            // then black smoke billowing out of the wreck for minutes
+            // the ammunition cooking off as the fireball dies down
+            _cookOffSize = bigFire;
+            _cookOffDelay = EffectTuning::CookOffDelay;
+            _cookOffTime = EffectTuning::CookOffTimeMin +
+                           (EffectTuning::CookOffTimeMax - EffectTuning::CookOffTimeMin) * GRandGen.RandomValue();
+            // then black smoke billowing out of the wreck for minutes, rising high
             float rndTime = GRandGen.RandomValue() * 0.4 + 0.8;
             SetSourceTimes(0, EffectTuning::VehicleSmokeLive * rndTime, EffectTuning::VehicleSmokeOut * rndTime);
             SetColor(EffectTuning::VehicleSmokeColor * (0.8f + 0.4f * GRandGen.RandomValue()));
             SetDensity(EffectTuning::VehicleSmokeDensity);
             SmokeSource::SetSize(_size * EffectTuning::VehicleSmokeSize, _sourceSize);
-            SetTimes(4.0f, 3.0f);
-            SetFades(4.0f, 0.5f, 10.0f);
-            SetClimbRate(-0.3f, 0, 4.0f);
+            SetTimes(EffectTuning::VehicleSmokeCloudletTime, 3.0f);
+            SetFades(4.0f, 0.5f, EffectTuning::VehicleSmokeCloudletFade);
+            SetClimbRate(EffectTuning::VehicleSmokeLift, 0, EffectTuning::VehicleSmokeRise);
+            // with flames still licking at its foot
+            _burning = true;
+            _embers.SetSize(EffectTuning::EmberSize * 0.2f, 0.5f * _sourceSize);
+            _embers.SetSourceTimes(0, EffectTuning::EmberLive * rndTime, EffectTuning::EmberOut);
             // sound of explosion
             const ParamEntry& par = Pars >> "CfgDestroy" >> "EngineHit";
             SoundPars soundPars;
@@ -330,6 +357,53 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
     {
         canDelete = true;
     }
+    if (_cookOffDelay > 0)
+    {
+        _cookOffDelay -= deltaT;
+    }
+    else if (_cookOffTime > 0)
+    {
+        // the ammunition cooking off: flames spewing up in a wide cone, sparks
+        // flying every way
+        _cookOffTime -= deltaT;
+        const bool visible = ::EnableVisualEffects(Position(), prec);
+        auto upwards = [](float maxTilt)
+        {
+            const float azimuth = GRandGen.RandomValue() * 2 * H_PI;
+            const float tilt = GRandGen.RandomValue() * maxTilt;
+            return Vector3(sinf(tilt) * cosf(azimuth), cosf(tilt), sinf(tilt) * sinf(azimuth));
+        };
+        for (_cookOffNext -= deltaT; _cookOffNext <= 0; _cookOffNext += EffectTuning::CookOffInterval)
+        {
+            if (!visible)
+            {
+                continue;
+            }
+            const float speed = EffectTuning::CookOffSpeedMin +
+                                (EffectTuning::CookOffSpeedMax - EffectTuning::CookOffSpeedMin) * GRandGen.RandomValue();
+            _cookOff.SetSize(EffectTuning::CookOffSize * (0.6f + 0.8f * GRandGen.RandomValue()) *
+                             floatMax(_cookOffSize * 0.4f, 1.0f));
+            Cloudlet* flame = _cookOff.Drop(Position(), Speed() + upwards(0.6f) * speed);
+            flame->SetSideSpeed(0, 0, 4, 4);
+            GLOB_WORLD->AddCloudlet(flame);
+        }
+        for (_sparkNext -= deltaT; _sparkNext <= 0; _sparkNext += EffectTuning::SparkInterval)
+        {
+            if (!visible)
+            {
+                continue;
+            }
+            const float speed = EffectTuning::SparkSpeedMin +
+                                (EffectTuning::SparkSpeedMax - EffectTuning::SparkSpeedMin) * GRandGen.RandomValue();
+            Cloudlet* spark = _sparks.Drop(Position(), Speed() + upwards(1.4f) * speed);
+            spark->SetSideSpeed(0, 0, 0.5f, 0.5f);
+            GLOB_WORLD->AddCloudlet(spark);
+        }
+    }
+    if (_burning && _embers.Simulate(Position(), Speed(), deltaT, prec))
+    {
+        _burning = false;
+    }
     if (_fire.Active() || _darkFire.Active())
     {
         _fire.Simulate(Position(), Speed(), 0.8, deltaT);
@@ -355,11 +429,16 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
     {
         _lightTime += deltaT * 1.0;
         float intensity = (1 - fabs(_lightTime - 1)) * _size;
+        if (_cookOffDelay <= 0 && _cookOffTime > 0)
+        {
+            // flickering with the flames cooking off
+            saturateMax(intensity, (0.4f + 0.6f * GRandGen.RandomValue()) * _size);
+        }
         saturateMax(intensity, 0);
         _light->SetPosition(Position());
         _light->SetDiffuse(ExploColor * intensity);
         _light->SetAmbient(ExploAmbient * intensity);
-        if (_lightTime >= 2.0)
+        if (_lightTime >= 2.0 && _cookOffTime <= 0)
         {
             _light.Free();
         }
@@ -1414,6 +1493,22 @@ void Crater::Init(float timeToLive, float size, bool smoke, bool blood, bool wat
     }
 }
 
+void Crater::SetCannonShell()
+{
+    if (!_isSmoke)
+    {
+        return;
+    }
+    float cloudletSize = _size;
+    saturate(cloudletSize, 0.5, 1.2);
+    EffectTuning::TuneCannonSmoke(_smoke1, cloudletSize);
+    _smoke2.SetSourceTimes(0, 0, 0);
+    // a little dust, settling soon
+    _dustTimeToLive = floatMin(_dustTimeToLive, EffectTuning::CannonSmokeEmit);
+    _dust.SetSize(_dust.GetSize() * EffectTuning::CannonSmokeSize, _dust.GetSourceSize());
+    _dust.SetFades(EffectTuning::CannonSmokeGrowUp, 0.2f, EffectTuning::CannonSmokeFadeOut);
+}
+
 void Crater::Simulate(float deltaT, SimulationImportance prec)
 {
     // consider: server-side simulation?
@@ -1899,8 +1994,11 @@ Explosion::Explosion(LODShapeWithShadow* shape, Vehicle* owner, float duration)
     _fire.Load(Pars >> "CfgCloudlets" >> "Explosion");
     _fire.SetSize(_fire.GetSize(), coef * _fire.GetSourceSize());
     _fire.SetInterval(Square(invCoef) * _fire.GetInterval());
-    // a very brief, irregular flash
+    // a very brief, irregular flash; below the smallest shell's (a cannon's),
+    // smaller in proportion
     EffectTuning::TuneBlastFlash(_fire);
+    const float small = floatMin(_exSize / EffectTuning::BlastFlashFullSize, 1.0f);
+    _fire.SetSize(_fire.GetSize() * small, _fire.GetSourceSize());
     _fire.Start(duration * 0.05 * EffectTuning::BlastFlashTime);
     _minLightTime = EffectTuning::BlastFlashLight;
 }
@@ -1910,6 +2008,38 @@ Explosion::~Explosion() = default;
 void Explosion::Simulate(float deltaT, SimulationImportance prec)
 {
     _minLightTime -= deltaT;
+
+    // the core's size: from half the largest to the largest
+    const float coreSize = _fire.GetSize() * EffectTuning::BlastCoreSize * (0.5f + 0.5f * floatMin(_exSize, 1.0f));
+    if (!_coreDone)
+    {
+        // the flash lifted clear of the ground, its core at the blast point
+        _coreDone = true;
+        Vector3 pos = Position();
+        const float minY = GLandscape->RoadSurfaceY(pos[0], pos[2]) + EffectTuning::BlastFlashLift * coreSize;
+        if (pos[1] < minY)
+        {
+            pos[1] = minY;
+            Move(pos);
+        }
+        if (prec <= SimulateInvisibleNear)
+        {
+            const float duration = _fire.GetDuration(), animPeriod = _fire.GetAnimPeriod();
+            const float growUp = _fire.GetGrowUp(), fadeIn = _fire.GetFadeIn(), fadeOut = _fire.GetFadeOut();
+            const Color tint = _fire.GetColor();
+            _fire.SetTimes(EffectTuning::BlastCoreDuration, animPeriod);
+            _fire.SetFades(growUp, fadeIn, EffectTuning::BlastCoreFadeOut);
+            _fire.SetTemperatures(EffectTuning::BlastCoreInitT, EffectTuning::BlastCoreDeltaT);
+            _fire.SetColor(EffectTuning::BlastCoreTint);
+            Cloudlet* core = _fire.Drop(pos, Speed());
+            core->SetGrowUp(growUp, coreSize);
+            GLOB_WORLD->AddCloudlet(core);
+            _fire.SetTimes(duration, animPeriod);
+            _fire.SetFades(growUp, fadeIn, fadeOut);
+            _fire.SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
+            _fire.SetColor(tint);
+        }
+    }
 
     if (prec > SimulateInvisibleNear)
     {
@@ -1949,7 +2079,7 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
             _light->SetPosition(Position());
             _light->SetDiffuse(ExploColor * intensity);
             _light->SetAmbient(ExploAmbient * intensity);
-            _light->SetBrightness(10 * _exSize);
+            _light->SetBrightness(EffectTuning::BlastFlashBrightness * _exSize);
         }
     }
     else
