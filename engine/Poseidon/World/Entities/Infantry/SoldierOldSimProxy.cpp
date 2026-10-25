@@ -549,7 +549,7 @@ void Man::DrawNVOptics()
                 // night view around it (World::DrawScopeSurroundings).
                 const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
                 GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, ScopeApertureRadius,
-                                             ScopeApertureRadius + ScopeApertureFade, gen3 ? 0.15f : 0.55f);
+                                             ScopeApertureRadius + ScopeApertureFade, gen3 ? 0.12f : 0.45f);
                 return;
             }
             // 4:3 vignette â€” preserve 4:3 + pillarbox while bars are on, else stretch.

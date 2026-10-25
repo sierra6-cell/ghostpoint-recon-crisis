@@ -117,7 +117,7 @@ void main()
         // a night sight (the AN/PVS-4): its tube's grain, a little; the
         // scope's own rim
         float grain = Hash(floor(gl_FragCoord.xy / 1.5)) - 0.5;
-        c += 0.3 * grain * (0.08 + c);
+        c += 0.24 * grain * (0.08 + c);
     }
     fragColor = vec4(c, 1.0);
 }

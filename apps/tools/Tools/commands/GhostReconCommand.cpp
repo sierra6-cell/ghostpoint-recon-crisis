@@ -3548,6 +3548,7 @@ struct FacePool
     const char* pattern; // the faces' names begin with this
 };
 const FacePool USFaces{"Mods/Origmiss/Textures/Allied", "gu_", "icg_"};
+const FacePool USSniperFaces{"Mods/Origmiss/Textures/US_Sniper", "gs_", "icg_"};
 const FacePool RussianFaces{"Mods/Origmiss/Textures/RS", "gf_", "ice_rus_"};
 
 // How many faces each pool converted (by prefix).
@@ -3565,6 +3566,26 @@ std::string GrFacesLine(const FacePool& pool)
     }
     line << "};\n";
     return line.str();
+}
+
+// A US soldier model's faces: the Ghosts' have a helmet's chin strap painted
+// on, so only the helmeted (Ghost Recon's kits, the plain soldier) wear them;
+// those in a boonie hat (Island Thunder's kits) or a ghillie hood (the
+// snipers) the sniper faces, painted without one; the tank crew (a CVC helmet
+// over the ears) the model's own face (an empty grFaces[], overriding what the
+// class inherits)
+std::string USFacesLine(const std::string& model)
+{
+    static const std::set<std::string> helmeted = {"us_rifleman", "us_support", "us_demolition", "us_soldier"};
+    if (helmeted.count(model))
+    {
+        return GrFacesLine(USFaces);
+    }
+    if (model == "us_tanker")
+    {
+        return "\t\tgrFaces[]={};\n";
+    }
+    return GrFacesLine(USSniperFaces);
 }
 
 // A pool's faces (not their blinking pictures), sorted.
@@ -8367,10 +8388,9 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
             }
         }
     }
-    // the helmeted US soldiers' chin straps, on the visual LODs
-    static const std::set<std::string> helmeted = {"us_rifleman",    "us_support",        "us_demolition",
-                                                   "us_soldier",     "us_rifleman_it",    "us_support_it",
-                                                   "us_demolition_it"};
+    // the helmeted US soldiers' chin straps, on the visual LODs (off for now:
+    // their faces, USFaces, have the strap painted on)
+    static const std::set<std::string> helmeted = {};
     if (helmeted.count(name))
     {
         WriteChinStrapTexture(staging);
@@ -8635,7 +8655,7 @@ void SetupMod(CLI::App& gr)
                                  c.camoSeed);
                 }
                 // the faces dealt to the US soldiers and the Russians, and their blinks
-                for (const FacePool* pool : {&USFaces, &RussianFaces})
+                for (const FacePool* pool : {&USFaces, &USSniperFaces, &RussianFaces})
                 {
                     const std::vector<fs::path> faces = PoolFaces(grDir, *pool);
                     if (faces.empty())
@@ -9084,7 +9104,7 @@ void SetupMod(CLI::App& gr)
                             << "\t\tmodel=\"\\gr\\" << kit.model << "\";\n"
                             << "\t\tmoves=\"CfgMovesGRW\";\n"
                             << "\t\tgrKitClass=\"" << KitClass(kit.className) << "\";\n"
-                            << GrFacesLine(USFaces) << GRCameraOffset << USVoices << "\t\tweapons[]={\"" << kit.weapon
+                            << USFacesLine(kit.model) << GRCameraOffset << USVoices << "\t\tweapons[]={\"" << kit.weapon
                             << "\"";
                         if (kit.launcher)
                         {
@@ -9141,7 +9161,7 @@ void SetupMod(CLI::App& gr)
                         }
                         else if (model.rfind("us_", 0) == 0 && model != "us_gordon")
                         {
-                            stock << GrFacesLine(USFaces);
+                            stock << USFacesLine(model);
                         }
                         if (soldier.weapons)
                         {
@@ -9178,7 +9198,15 @@ void SetupMod(CLI::App& gr)
                             {
                                 stock << "\tclass " << soldier.className << "_m" << i << ": " << soldier.className
                                       << "\n\t{\n\t\tscope=1;\n\t\tvariantOf=\"" << soldier.className
-                                      << "\";\n\t\tmodel=\"\\gr\\" << pool->models[i] << "\";\n\t};\n";
+                                      << "\";\n\t\tmodel=\"\\gr\\" << pool->models[i] << "\";\n";
+                                // the faces for this model's headdress (helmet or not)
+                                const std::string variantModel = pool->models[i];
+                                if (voices == USVoices && variantModel.rfind("us_", 0) == 0 &&
+                                    variantModel != "us_gordon")
+                                {
+                                    stock << USFacesLine(variantModel);
+                                }
+                                stock << "\t};\n";
                             }
                         }
                     };

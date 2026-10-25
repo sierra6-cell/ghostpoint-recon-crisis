@@ -1746,7 +1746,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     camAI->DrawCameraCockpit();
                 }
 
-                if (person && person->IsNVWanted())
+                // the goggles' view, when they are in use (not while aiming through
+                // iron sights or a scope, nor through a night sight)
+                if (person && person->IsNVWanted() && GEngine->GetNightVision() && !_nvSightOnly)
                 {
                     person->DrawNVOptics();
                 }
