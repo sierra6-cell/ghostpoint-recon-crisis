@@ -187,7 +187,11 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 // (but never so far behind the aim that it leaves the zone)
                 saturate(_camTwist, aim - 2 * zoneMax, aim - 2 * zoneMin);
             }
-            saturate(_camTwist, -torsoLimit, +torsoLimit);
+            // (not held to the torso's twist limit: turning faster than the legs
+            // step round, the view stalled there while the aim went on past it,
+            // the view fighting the cursor; the torso is limited, the view
+            // follows the aim, the legs catching up)
+            saturate(_camTwist, -CameraTwistLimit, +CameraTwistLimit);
             // Moving off with the torso twisted: the body turns to where the camera
             // looks (the legs come round to the view, not the view to the legs),
             // so the soldier walks where he is looking.
@@ -426,11 +430,26 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         wantSlow = _walkToggle || aimingDown;
     }
 
+    // with the launcher up: up and down that lead to another launcher stance
+    // (standing, kneeling) keep it
+    auto launcherStance = [&](ManAction act)
+    {
+        if (!LauncherSelected() || actPos != ManPosWeapon || !map)
+        {
+            return false;
+        }
+        const MoveId to = map->GetAction(act);
+        const ActionMap* toMap = to != MoveIdNone ? Type()->GetActionMap(to) : nullptr;
+        return toMap && toMap->GetUpDegree() == ManPosWeapon;
+    };
     if (input.GetMoveUp() > 0.1f)
     {
         selAction = ManActUp;
         forceAction = true;
-        UnselectLauncher();
+        if (!launcherStance(ManActUp))
+        {
+            UnselectLauncher();
+        }
         if (IsHandGunSelected() && !IsHandGunInMove())
         {
             if (actPos == ManPosStand)
@@ -447,7 +466,10 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
     {
         selAction = ManActDown;
         forceAction = true;
-        UnselectLauncher();
+        if (!launcherStance(ManActDown))
+        {
+            UnselectLauncher();
+        }
         if (IsHandGunSelected() && !IsHandGunInMove())
         {
             if (actPos == ManPosStand)

@@ -590,6 +590,9 @@ class Man : public Person
     // How far the aim may twist the torso of a soldier standing still (radians).
     static constexpr float TorsoTwistLimit = 50 * 3.14159265f / 180;
     static constexpr float ProneTorsoTwistLimit = 20 * 3.14159265f / 180;
+    // How far the first-person view may turn from the body (it follows the aim
+    // past the torso's limit while the legs catch up).
+    static constexpr float CameraTwistLimit = 120 * 3.14159265f / 180;
     // How far it twists before the legs step round under it (radians).
     static constexpr float TorsoRealignAngle = 20 * 3.14159265f / 180;
     static constexpr float ProneTorsoRealignAngle = 10 * 3.14159265f / 180;

@@ -517,6 +517,49 @@ bool CheckAccessCreate(const ParamEntry& entry)
     return true;
 }
 
+// A class that only inherits a variants[] list and its model (a subclass of
+// the class listing them: SoldierESaboteurPipe, the Bizon addon's
+// SoldierESaboteurBizon) stands in as its own subclass with the variant's
+// model (and faces), made in CfgVehicles the first time: <class>__<variant>.
+static EntityAIType* InheritedVariant(EntityAIType* type, EntityAIType* variant)
+{
+    const RString ownName = RString(type->GetName()) + RString("__") + RString(variant->GetName());
+    ParamEntry* vehiclesEntry = Pars.FindEntry("CfgVehicles");
+    ParamClass* vehicles = vehiclesEntry ? vehiclesEntry->GetClassInterface() : nullptr;
+    const ParamClass* base = type->GetParamEntry().GetClassInterface();
+    if (!vehicles || !base)
+    {
+        return nullptr;
+    }
+    if (!vehicles->FindEntryNoInheritance(ownName))
+    {
+        const ParamAccessMode mode = vehicles->GetAccessMode();
+        vehicles->SetAccessMode(PADefault);
+        ParamClass* own = vehicles->AddClass(ownName, true);
+        vehicles->SetAccessMode(mode);
+        if (!own)
+        {
+            return nullptr;
+        }
+        own->SetBase(base);
+        const ParamEntry& from = variant->GetParamEntry();
+        own->Add("scope", 1);
+        own->Add("variantOf", RStringB(type->GetName()));
+        own->Add("model", RStringB(from >> "model"));
+        if (const ParamEntry* faces = from.FindEntryNoInheritance("grFaces"); faces && faces->IsArray())
+        {
+            if (ParamEntry* copy = own->AddArray("grFaces"))
+            {
+                for (int i = 0; i < faces->GetSize(); i++)
+                {
+                    copy->AddValue(RStringB((*faces)[i]));
+                }
+            }
+        }
+    }
+    return dynamic_cast<EntityAIType*>(VehicleTypes.New(ownName));
+}
+
 EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
 {
     // check if type can be accessed
@@ -529,8 +572,8 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
     // model; the Ghost Recon mod's soldiers) is created as one of them. The
     // soldiers of a class go through its variants in turn, from a random first
     // one, so a squad of them all differ before any repeats. A class that only
-    // inherits the list (its variants are not its subclasses) is created as
-    // itself.
+    // inherits the list (its variants are not its subclasses) is created as its
+    // own subclass with the variant's model (InheritedVariant).
     {
         const ParamEntry* variants = type->GetParamEntry().FindEntry("variants");
         if (variants && variants->IsArray() && variants->GetSize() > 0)
@@ -549,6 +592,17 @@ EntityAI* NewVehicle(EntityAIType* type, RString shapeName, bool fullCreate)
             if (variant && variant != type && variant->IsKindOf(type))
             {
                 return NewVehicle(variant, shapeName, fullCreate);
+            }
+            // (not a variant itself, nor a class with a model of its own: the
+            // officer, a crewman)
+            if (variant && variant != type && !type->GetParamEntry().FindEntry("variantOf") &&
+                !type->GetParamEntry().FindEntryNoInheritance("variants") &&
+                !type->GetParamEntry().FindEntryNoInheritance("model"))
+            {
+                if (EntityAIType* own = InheritedVariant(type, variant))
+                {
+                    return NewVehicle(own, shapeName, fullCreate);
+                }
             }
         }
     }

@@ -1627,6 +1627,521 @@ GR::Model ReadBlend(const fs::path& blend, const fs::path& work,
     return model;
 }
 
+// Soldier animations for editing in Blender (gr mod writes them to
+// <mod>\animations\default\<set>.blend; an edited .blend saved in
+// <mod>\animations replaces the animations its actions are named after). A
+// .blend holds the soldier (Ghost Recon's rifleman, skinned to an armature of
+// the engine's bones) and one action per animation, named after its RTM file,
+// a frame per RTM phase. Blender's space is the engine's with Y and Z
+// swapped (Z up); a bone's pose is its RTM matrix applied to its rest.
+//
+// The data file the export script reads, one item per line:
+//   B <bone> <parent or -> hx hy hz tx ty tz      a bone, head and tail
+//   V x y z                                       a vertex
+//   W <vertex> <bone> <weight>
+//   F a b c u0 v0 u1 v1 u2 v2 <texture>           a triangle
+//   T <n> <png path>                              texture n
+//   A <action> <state>...                         an animation, the states using it
+//   P <time>                                      a phase (0..1)
+//   M <bone> 12 numbers                           its matrix, 3 rows of x y z t
+const char* AnimExportScript = R"PY(
+import bpy, sys, mathutils
+args = sys.argv[sys.argv.index("--") + 1:]
+data, out = args[0], args[1]
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bones, verts, faces, weights, textures, actions = [], [], [], {}, {}, []
+cur = None
+for line in open(data, encoding="utf-8"):
+    p = line.split()
+    if not p:
+        continue
+    k = p[0]
+    if k == "B":
+        bones.append((p[1], p[2], tuple(map(float, p[3:6])), tuple(map(float, p[6:9]))))
+    elif k == "V":
+        verts.append(tuple(map(float, p[1:4])))
+    elif k == "W":
+        weights.setdefault(p[2], []).append((int(p[1]), float(p[3])))
+    elif k == "F":
+        faces.append((tuple(map(int, p[1:4])), tuple(map(float, p[4:10])), int(p[10])))
+    elif k == "T":
+        textures[int(p[1])] = line.split(" ", 2)[2].strip()
+    elif k == "A":
+        cur = {"name": p[1], "states": p[2:], "phases": []}
+        actions.append(cur)
+    elif k == "P":
+        cur["phases"].append((float(p[1]), {}))
+    elif k == "M":
+        cur["phases"][-1][1][p[1]] = [float(x) for x in p[2:14]]
+scene = bpy.context.scene
+arm_data = bpy.data.armatures.new("GR_Soldier")
+arm = bpy.data.objects.new("GR_Soldier", arm_data)
+scene.collection.objects.link(arm)
+bpy.context.view_layer.objects.active = arm
+arm.select_set(True)
+bpy.ops.object.mode_set(mode="EDIT")
+for name, parent, head, tail in bones:
+    eb = arm_data.edit_bones.new(name)
+    eb.head, eb.tail = head, tail
+for name, parent, head, tail in bones:
+    if parent != "-" and parent in arm_data.edit_bones:
+        arm_data.edit_bones[name].parent = arm_data.edit_bones[parent]
+bpy.ops.object.mode_set(mode="OBJECT")
+me = bpy.data.meshes.new("GR_SoldierMesh")
+me.from_pydata(verts, [], [f[0] for f in faces])
+me.update()
+uvl = me.uv_layers.new(name="UV")
+mats = {}
+for t, path in textures.items():
+    mat = bpy.data.materials.new("tex%d" % t)
+    try:
+        mat.use_nodes = True
+        img = bpy.data.images.load(path)
+        node = mat.node_tree.nodes.new("ShaderNodeTexImage")
+        node.image = img
+        bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        mat.node_tree.links.new(node.outputs["Color"], bsdf.inputs["Base Color"])
+    except Exception:
+        pass
+    me.materials.append(mat)
+    mats[t] = len(me.materials) - 1
+for i, poly in enumerate(me.polygons):
+    uv = faces[i][1]
+    for j, li in enumerate(poly.loop_indices):
+        uvl.data[li].uv = (uv[2 * j], 1 - uv[2 * j + 1])
+    poly.material_index = mats.get(faces[i][2], 0)
+ob = bpy.data.objects.new("GR_SoldierMesh", me)
+scene.collection.objects.link(ob)
+for b, ws in weights.items():
+    g = ob.vertex_groups.new(name=b)
+    for vi, w in ws:
+        g.add([vi], w, "REPLACE")
+ob.parent = arm
+ob.modifiers.new("Armature", "ARMATURE").object = arm
+rest = {b.name: b.matrix_local.copy() for b in arm_data.bones}
+parent = {b.name: (b.parent.name if b.parent else None) for b in arm_data.bones}
+arm.animation_data_create()
+def mat(v):
+    return mathutils.Matrix(((v[0], v[1], v[2], v[3]), (v[4], v[5], v[6], v[7]),
+                             (v[8], v[9], v[10], v[11]), (0, 0, 0, 1)))
+for a in actions:
+    act = bpy.data.actions.new(a["name"])
+    act.use_fake_user = True
+    act["gr_states"] = " ".join(a["states"])
+    act["gr_times"] = [t for t, m in a["phases"]]
+    arm.animation_data.action = act
+    for f, (t, ms) in enumerate(a["phases"]):
+        pose = {}
+        for b in arm_data.bones:
+            m = mat(ms[b.name]) if b.name in ms else mathutils.Matrix.Identity(4)
+            # its rotation alone, about where it puts the bone's joint (the
+            # retargeted animations stretch the arms: bones can't)
+            head = rest[b.name].translation
+            rigid = (mathutils.Matrix.Translation(m @ head) @ m.to_3x3().to_quaternion().to_matrix().to_4x4()
+                     @ mathutils.Matrix.Translation(-head))
+            pose[b.name] = rigid @ rest[b.name]
+        for b in arm_data.bones:
+            pb = arm.pose.bones[b.name]
+            par = parent[b.name]
+            if par:
+                basis = rest[b.name].inverted() @ rest[par] @ pose[par].inverted() @ pose[b.name]
+            else:
+                basis = rest[b.name].inverted() @ pose[b.name]
+            loc, rot, sca = basis.decompose()
+            pb.location, pb.rotation_quaternion = loc, rot
+            pb.keyframe_insert("location", frame=f)
+            pb.keyframe_insert("rotation_quaternion", frame=f)
+if actions:
+    arm.animation_data.action = bpy.data.actions[actions[0]["name"]]
+scene.frame_start = 0
+scene.frame_end = max(len(a["phases"]) for a in actions) - 1 if actions else 0
+bpy.ops.wm.save_as_mainfile(filepath=out)
+)PY";
+
+// An edited animations .blend back, every action's pose per frame:
+//   A <action> <frames>, then per frame P <time> and M <bone> 12 numbers (as above)
+const char* AnimDumpScript = R"PY(
+import bpy, sys
+out = sys.argv[sys.argv.index("--") + 1]
+arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
+lines = []
+if arm:
+    if not arm.animation_data:
+        arm.animation_data_create()
+    scene = bpy.context.scene
+    for act in bpy.data.actions:
+        arm.animation_data.action = act
+        if hasattr(act, "slots") and len(act.slots) and hasattr(arm.animation_data, "action_slot"):
+            arm.animation_data.action_slot = act.slots[0]
+        start, end = int(round(act.frame_range[0])), int(round(act.frame_range[1]))
+        n = end - start + 1
+        times = list(act.get("gr_times", []))
+        lines.append("A %s %d" % (act.name, n))
+        for i, f in enumerate(range(start, end + 1)):
+            scene.frame_set(f)
+            t = times[i] if len(times) == n else (i / (n - 1) if n > 1 else 0.0)
+            lines.append("P %r" % t)
+            for pb in arm.pose.bones:
+                m = pb.matrix @ pb.bone.matrix_local.inverted()
+                lines.append("M %s %s" % (pb.name, " ".join(repr(m[r][c]) for r in range(3) for c in range(4))))
+with open(out, "w", encoding="utf-8") as f:
+    f.write("\n".join(lines) + "\n")
+)PY";
+
+// Engine space <-> Blender's (Y and Z swapped): a 3x4 matrix as Blender rows.
+std::array<float, 12> AffineToBlender(const GR::Affine& a)
+{
+    static const int p[3] = {0, 2, 1};
+    std::array<float, 12> rows{};
+    for (int r = 0; r < 3; r++)
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            rows[r * 4 + c] = a.m[p[c] * 3 + p[r]];
+        }
+        rows[r * 4 + 3] = a.m[9 + p[r]];
+    }
+    return rows;
+}
+
+GR::Affine AffineFromBlender(const std::array<float, 12>& rows)
+{
+    static const int p[3] = {0, 2, 1};
+    GR::Affine a;
+    for (int r = 0; r < 3; r++)
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            a.m[p[c] * 3 + p[r]] = rows[r * 4 + c];
+        }
+        a.m[9 + p[r]] = rows[r * 4 + 3];
+    }
+    return a;
+}
+
+// Runs Blender on `blend` (empty: a new file) with a script and its arguments.
+void RunBlender(const fs::path& blend, const char* scriptText, const std::string& scriptName,
+                const std::vector<std::string>& args, const fs::path& work)
+{
+    const fs::path blender = FindBlender();
+    if (blender.empty())
+    {
+        throw std::runtime_error("Blender not found (set GR_BLENDER to blender.exe)");
+    }
+    fs::create_directories(work);
+    const fs::path script = work / scriptName;
+    std::ofstream(script) << scriptText;
+    std::string command = "\"\"" + blender.string() + "\" -b " + (blend.empty() ? "" : "\"" + blend.string() + "\" ") +
+                          "--python \"" + script.string() + "\" --";
+    for (const auto& a : args)
+    {
+        command += " \"" + a + "\"";
+    }
+    command += " > \"" + (work / (scriptName + ".log")).string() + "\" 2>&1\"";
+    if (std::system(command.c_str()) != 0)
+    {
+        throw std::runtime_error("Blender failed running " + scriptName + " (see " +
+                                 (work / (scriptName + ".log")).string() + ")");
+    }
+}
+
+// The soldier and `anims` (by name, with the states using each) as an
+// animations .blend.
+void WriteAnimationsBlend(const GR::Model& soldier, const std::vector<std::pair<std::string, GR::RtmAnimation>>& anims,
+                          const std::map<std::string, std::vector<std::string>>& statesOf, const fs::path& out,
+                          const fs::path& work, const std::function<fs::path(const std::string&)>& texturePng)
+{
+    // (the soldier's file space: engine axes, lifted to stand on the origin,
+    // which the RTMs' matrices apply to)
+    const float lift = GR::SoldierLift(soldier, GR::CharacterScale);
+    auto toBlender = [lift](const GR::Vec3& gr)
+    {
+        const GR::Vec3 e = GR::ToEngine(gr, GR::CharacterScale);
+        return GR::Vec3{e.x, e.z, e.y + lift};
+    };
+    std::ostringstream data;
+    data.precision(7);
+    // bones: the skeleton's (engine names), then the weapons' (off the right hand)
+    const std::vector<GR::Affine> bind = GR::BindPose(soldier);
+    std::vector<std::string> names;
+    std::vector<GR::Vec3> heads;
+    for (size_t i = 0; i < soldier.bones.size(); i++)
+    {
+        names.push_back(GR::EngineBoneName(soldier.bones[i].name));
+        heads.push_back(toBlender({bind[i].m[9], bind[i].m[10], bind[i].m[11]}));
+    }
+    auto boneLine = [&](const std::string& name, const std::string& parent, const GR::Vec3& head, GR::Vec3 tail)
+    {
+        if (std::fabs(tail.x - head.x) + std::fabs(tail.y - head.y) + std::fabs(tail.z - head.z) < 0.01f)
+        {
+            tail = {head.x, head.y, head.z + 0.05f};
+        }
+        data << "B " << name << " " << parent << " " << head.x << " " << head.y << " " << head.z << " " << tail.x
+             << " " << tail.y << " " << tail.z << "\n";
+    };
+    for (size_t i = 0; i < soldier.bones.size(); i++)
+    {
+        GR::Vec3 tail = heads[i];
+        bool found = false;
+        for (size_t j = 0; j < soldier.bones.size() && !found; j++)
+        {
+            if (soldier.bones[j].parent == static_cast<int>(i))
+            {
+                tail = heads[j];
+                found = true;
+            }
+        }
+        const int parent = soldier.bones[i].parent;
+        if (!found && parent >= 0)
+        {
+            // a bone without children (hands, feet, head): on along its parent's line
+            const GR::Vec3& ph = heads[parent];
+            GR::Vec3 d{heads[i].x - ph.x, heads[i].y - ph.y, heads[i].z - ph.z};
+            const float len = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+            if (len > 1e-4f)
+            {
+                tail = {heads[i].x + d.x / len * 0.08f, heads[i].y + d.y / len * 0.08f, heads[i].z + d.z / len * 0.08f};
+            }
+        }
+        boneLine(names[i], parent >= 0 ? names[parent] : "-", heads[i], tail);
+    }
+    GR::Vec3 hand{0, 0, 0};
+    for (size_t i = 0; i < names.size(); i++)
+    {
+        if (names[i] == "pruka")
+        {
+            hand = heads[i];
+        }
+    }
+    std::set<std::string> known(names.begin(), names.end());
+    for (const auto& [name, rtm] : anims)
+    {
+        for (const auto& b : rtm.bones)
+        {
+            if (known.insert(b).second)
+            {
+                boneLine(b, "pruka", hand, {hand.x + 0.1f, hand.y, hand.z});
+            }
+        }
+    }
+    // the mesh, skinned
+    std::map<std::string, int> textureIndex;
+    uint32_t base = 0;
+    for (const auto& obj : soldier.objects)
+    {
+        for (const auto& p : obj.positions)
+        {
+            const GR::Vec3 b = toBlender(p);
+            data << "V " << b.x << " " << b.y << " " << b.z << "\n";
+        }
+        for (const auto& mesh : obj.meshes)
+        {
+            int tex = -1;
+            if (mesh.textureIndex >= 0 && mesh.textureIndex < static_cast<int>(soldier.textures.size()))
+            {
+                const std::string& t = soldier.textures[mesh.textureIndex].name;
+                auto it = textureIndex.find(t);
+                if (it == textureIndex.end())
+                {
+                    it = textureIndex.emplace(t, static_cast<int>(textureIndex.size())).first;
+                    const fs::path png = texturePng(t);
+                    if (!png.empty())
+                    {
+                        data << "T " << it->second << " " << png.string() << "\n";
+                    }
+                }
+                tex = it->second;
+            }
+            for (const auto& f : mesh.faces)
+            {
+                data << "F " << base + f.position[0] << " " << base + f.position[1] << " " << base + f.position[2];
+                for (int c = 0; c < 3; c++)
+                {
+                    const GR::Vec2 uv = f.corner[c] < mesh.uvs.size() ? mesh.uvs[f.corner[c]] : GR::Vec2{0, 0};
+                    data << " " << uv.x << " " << uv.y;
+                }
+                data << " " << tex << "\n";
+            }
+        }
+        base += static_cast<uint32_t>(obj.positions.size());
+    }
+    for (const auto& [vertex, influences] : soldier.skin)
+    {
+        for (const auto& inf : influences)
+        {
+            if (inf.bone >= 0 && inf.bone < static_cast<int>(names.size()) && inf.weight > 0)
+            {
+                data << "W " << vertex << " " << names[inf.bone] << " " << inf.weight << "\n";
+            }
+        }
+    }
+    // the animations
+    for (const auto& [name, rtm] : anims)
+    {
+        data << "A " << name;
+        if (auto it = statesOf.find(name); it != statesOf.end())
+        {
+            for (const auto& s : it->second)
+            {
+                data << " " << s;
+            }
+        }
+        data << "\n";
+        for (const auto& phase : rtm.phases)
+        {
+            data << "P " << phase.time << "\n";
+            for (size_t b = 0; b < rtm.bones.size() && b < phase.matrices.size(); b++)
+            {
+                const auto rows = AffineToBlender(phase.matrices[b]);
+                data << "M " << rtm.bones[b];
+                for (float v : rows)
+                {
+                    data << " " << v;
+                }
+                data << "\n";
+            }
+        }
+    }
+    fs::create_directories(work);
+    fs::create_directories(out.parent_path());
+    const fs::path dataFile = work / (out.stem().string() + "_anim.txt");
+    std::ofstream(dataFile) << data.str();
+    RunBlender({}, AnimExportScript, "anim_export.py", {dataFile.string(), out.string()}, work);
+    if (!fs::exists(out))
+    {
+        throw std::runtime_error("Blender did not write " + out.string());
+    }
+}
+
+// An animations .blend's actions, as RTMs by action name (the bones it has).
+std::map<std::string, GR::RtmAnimation> DumpAnimationBlend(const fs::path& blend, const fs::path& work,
+                                                           const std::string& tag)
+{
+    std::map<std::string, GR::RtmAnimation> anims;
+    {
+        const fs::path dump = work / (blend.stem().string() + "_" + tag + ".txt");
+        fs::remove(dump);
+        RunBlender(blend, AnimDumpScript, "anim_dump.py", {dump.string()}, work);
+        std::ifstream in(dump);
+        std::string line;
+        GR::RtmAnimation* cur = nullptr;
+        while (std::getline(in, line))
+        {
+            std::istringstream s(line.size() > 2 ? line.substr(2) : std::string());
+            if (line.rfind("A ", 0) == 0)
+            {
+                std::string name;
+                s >> name;
+                cur = &anims[name];
+                *cur = {};
+            }
+            else if (line.rfind("P ", 0) == 0 && cur)
+            {
+                GR::RtmPhase phase;
+                s >> phase.time;
+                cur->phases.push_back(phase);
+            }
+            else if (line.rfind("M ", 0) == 0 && cur && !cur->phases.empty())
+            {
+                std::string bone;
+                std::array<float, 12> rows{};
+                s >> bone;
+                for (float& v : rows)
+                {
+                    s >> v;
+                }
+                auto& phase = cur->phases.back();
+                auto at = std::find(cur->bones.begin(), cur->bones.end(), bone);
+                if (at == cur->bones.end())
+                {
+                    cur->bones.push_back(bone);
+                    at = cur->bones.end() - 1;
+                }
+                const size_t index = static_cast<size_t>(at - cur->bones.begin());
+                if (phase.matrices.size() <= index)
+                {
+                    phase.matrices.resize(index + 1);
+                }
+                phase.matrices[index] = AffineFromBlender(rows);
+            }
+        }
+    }
+    return anims;
+}
+
+// The user's edits: every action in the .blend files directly in `folder`
+// against the same action in the untouched export (<folder>\default, the last
+// build's). Blender bones can't hold every skin matrix (the retargeted stock
+// animations stretch limbs: scale, shear), so only what was changed counts: an
+// action identical to the export is left out, and in a changed one a bone's
+// matrix on a frame is the user's only where it differs from the export's
+// (`unchanged` marks the rest, by action, frame and bone; the original
+// animation is kept there). An action whose frame count changed is all the
+// user's.
+std::map<std::string, GR::RtmAnimation> ReadAnimationBlends(
+    const fs::path& folder, const fs::path& work, std::map<std::string, std::vector<std::vector<bool>>>& unchanged)
+{
+    std::map<std::string, GR::RtmAnimation> edited;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(folder, ec))
+    {
+        if (!entry.is_regular_file() || Lower(entry.path().extension().string()) != ".blend")
+        {
+            continue;
+        }
+        auto mine = DumpAnimationBlend(entry.path(), work, "edited");
+        const fs::path original = folder / "default" / entry.path().filename();
+        const auto theirs = fs::exists(original) ? DumpAnimationBlend(original, work, "default")
+                                                 : std::map<std::string, GR::RtmAnimation>{};
+        int changed = 0;
+        for (auto& [name, anim] : mine)
+        {
+            auto it = theirs.find(name);
+            std::vector<std::vector<bool>> same;
+            bool any = it == theirs.end() || it->second.phases.size() != anim.phases.size();
+            if (!any)
+            {
+                const auto& base = it->second;
+                same.resize(anim.phases.size());
+                for (size_t f = 0; f < anim.phases.size(); f++)
+                {
+                    same[f].assign(anim.bones.size(), false);
+                    for (size_t b = 0; b < anim.bones.size(); b++)
+                    {
+                        auto at = std::find(base.bones.begin(), base.bones.end(), anim.bones[b]);
+                        if (at == base.bones.end())
+                        {
+                            any = true;
+                            continue;
+                        }
+                        const size_t bi = static_cast<size_t>(at - base.bones.begin());
+                        if (b >= anim.phases[f].matrices.size() || bi >= base.phases[f].matrices.size())
+                        {
+                            continue;
+                        }
+                        float diff = 0;
+                        for (int k = 0; k < 12; k++)
+                        {
+                            diff = std::max(diff, std::fabs(anim.phases[f].matrices[b].m[k] -
+                                                            base.phases[f].matrices[bi].m[k]));
+                        }
+                        same[f][b] = diff < 1e-4f;
+                        any = any || !same[f][b];
+                    }
+                }
+            }
+            if (any)
+            {
+                edited[name] = anim;
+                unchanged[name] = same;
+                changed++;
+            }
+        }
+        std::cout << "  animations: " << changed << " edited in " << entry.path().filename().string() << std::endl;
+    }
+    return edited;
+}
+
 void SetupObj(CLI::App& gr)
 {
     auto* cmd = gr.add_subcommand("obj", "Export a QOB or CHR model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
@@ -2163,6 +2678,10 @@ const SpecialState SpecialStates[] = {
     {"CrouchSprintLF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
     {"CrouchSprintRF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
     {"CrouchToCrouchSprintF", "088_tum_w3", true, false, true, SprintRate, "094_tsm_wf3"},
+    // and with the launcher on the shoulder (AddLauncherMoves)
+    {"WeaponStandSprintF", "088_tum_w3", false, true, true, SprintRate, "2908_tce_at4_rdy"},
+    {"WeaponStandSprintLF", "088_tum_w3", false, true, true, SprintRate, "2908_tce_at4_rdy"},
+    {"WeaponStandSprintRF", "088_tum_w3", false, true, true, SprintRate, "2908_tce_at4_rdy"},
 };
 
 // The West's weapon switches skip putting the weapon away: these states hold
@@ -2288,6 +2807,10 @@ StatePlan PlanState(const std::string& state)
     if (Contains(name, "Lying") || Contains(name, "Crawl"))
     {
         stance = Stance::Prone;
+    }
+    else if (name.rfind("WeaponStand", 0) == 0)
+    {
+        stance = Stance::Upright; // the launcher standing (AddLauncherMoves)
     }
     else if (name.rfind("Crouch", 0) == 0 || name.rfind("Weapon", 0) == 0 || Contains(name, "HandGunCrouch") ||
              Contains(name, "BinocCrouch"))
@@ -3099,6 +3622,211 @@ void AddHandGunMoves(std::vector<std::string>& lines)
     }
 }
 
+// The launcher standing (WeaponStand): the stock launcher stance (Weapon) is
+// kneeling only, and up or down put the launcher away. This one stands with it
+// on the shoulder (the rifle's standing moves, the AT4's upper body: PlanState),
+// walks, runs and sprints at the rifle's pace, and fires; down kneels with it
+// (Weapon), up from there stands with it again (the engine keeps the launcher
+// when up or down lead to a launcher stance). Raised or put away it blends
+// into the rifle's moves (no stop), and its reload is a gesture (ReloadAT).
+void AddLauncherMoves(std::vector<std::string>& lines)
+{
+    static const char* dirs[] = {"F", "LF", "RF", "L", "R", "LB", "RB", "B"};
+    static const char* sprintDirs[] = {"F", "LF", "RF"};
+    size_t begin = lines.size();
+    for (size_t i = 0; i < lines.size(); i++)
+    {
+        if (Trim(lines[i]) == "class CfgMovesMC")
+        {
+            begin = i;
+            break;
+        }
+    }
+    if (begin == lines.size())
+    {
+        throw std::runtime_error("CfgMovesMC not found in the game config");
+    }
+    auto blockEnd = [&](size_t open)
+    {
+        int depth = 0;
+        for (size_t i = open; i < lines.size(); i++)
+        {
+            const std::string t = Trim(lines[i]);
+            if (t == "{")
+            {
+                depth++;
+            }
+            else if ((t == "};" || t == "}") && --depth == 0)
+            {
+                return i;
+            }
+        }
+        throw std::runtime_error("unbalanced braces in the game config");
+    };
+    auto member = [&](const std::string& prefix)
+    {
+        const size_t end = blockEnd(begin + 1);
+        int depth = 0;
+        for (size_t i = begin + 1; i < end; i++)
+        {
+            const std::string t = Trim(lines[i]);
+            if (t == "{")
+            {
+                depth++;
+            }
+            else if (t == "};" || t == "}")
+            {
+                depth--;
+            }
+            else if (depth == 1 && t.rfind(prefix, 0) == 0)
+            {
+                return i;
+            }
+        }
+        throw std::runtime_error("CfgMovesMC has no " + prefix);
+    };
+    // an action map's member (depth 2 in Actions), set to `value`
+    auto setAction = [&](const std::string& map, const std::string& key, const std::string& value)
+    {
+        const size_t actions = member("class Actions") + 1;
+        const size_t end = blockEnd(actions);
+        for (size_t i = actions; i < end; i++)
+        {
+            const std::string t = Trim(lines[i]);
+            if (t.rfind("class " + map + ":", 0) != 0 && t != "class " + map)
+            {
+                continue;
+            }
+            const size_t close = blockEnd(i + 1);
+            for (size_t j = i + 2; j < close; j++)
+            {
+                if (Trim(lines[j]).rfind(key + "=", 0) == 0)
+                {
+                    lines[j] = "\t\t\t" + key + "=\"" + value + "\";";
+                    return;
+                }
+            }
+            lines.insert(lines.begin() + close, "\t\t\t" + key + "=\"" + value + "\";");
+            return;
+        }
+        throw std::runtime_error("CfgMovesMC has no action map " + map);
+    };
+
+    // Interpolations: the standing launcher's moves among themselves, with the
+    // rifle's (raising it or putting it away on the move) and the kneeling one.
+    {
+        const size_t open = member("class Interpolations") + 1;
+        const size_t close = blockEnd(open);
+        std::vector<std::string> names{"WeaponStand", "WeaponStandTurnL", "WeaponStandTurnR"};
+        std::vector<std::string> rifle{"Combat", "CombatTurnL", "CombatTurnR"};
+        for (const char* d : dirs)
+        {
+            names.push_back(std::string("WeaponStandWalk") + d);
+            names.push_back(std::string("WeaponStandRun") + d);
+            rifle.push_back(std::string("CombatWalk") + d);
+            rifle.push_back(std::string("CombatRun") + d);
+        }
+        for (const char* d : sprintDirs)
+        {
+            names.push_back(std::string("WeaponStandSprint") + d);
+            rifle.push_back(std::string("CombatSprint") + d);
+        }
+        std::vector<std::string> extra;
+        auto group = [&](const std::string& name, const char* speed, const std::vector<std::string>& states)
+        {
+            extra.push_back("\t\t" + name + "[]=");
+            extra.push_back("\t\t{");
+            extra.push_back(std::string("\t\t\t") + speed + ",");
+            for (size_t n = 0; n < states.size(); n++)
+            {
+                extra.push_back("\t\t\t\"" + states[n] + "\"" + (n + 1 < states.size() ? "," : ""));
+            }
+            extra.push_back("\t\t};");
+        };
+        group("WeaponStandMoves", "1", names);
+        std::vector<std::string> both = names;
+        both.insert(both.end(), rifle.begin(), rifle.end());
+        group("WeaponStandSwitch", "0.7", both);
+        group("WeaponStandKneel", "0.8", {"WeaponStand", "Weapon"});
+        lines.insert(lines.begin() + close, extra.begin(), extra.end());
+    }
+    // States, on the rifle's standing ones (their speeds, deaths, transitions).
+    {
+        const size_t open = member("class States") + 1;
+        const size_t close = blockEnd(open);
+        std::vector<std::string> extra;
+        auto state = [&](const std::string& name, const std::string& base, bool fire)
+        {
+            extra.push_back("\t\tclass " + name + ": " + base);
+            extra.push_back("\t\t{");
+            extra.push_back("\t\t\tactions=\"WeaponStandActions\";");
+            extra.push_back("\t\t\tfile=\"\";");
+            extra.push_back("\t\t\tvariantsAI[]={};");
+            extra.push_back("\t\t\tvariantsPlayer[]={};");
+            extra.push_back("\t\t\tequivalentTo=\"" + name + "\";");
+            if (fire)
+            {
+                extra.push_back("\t\t\tenableMissile=1;");
+                extra.push_back("\t\t\tdisableWeapons=0;");
+                extra.push_back("\t\t\trecoilSuffix=\"halffixed\";");
+            }
+            extra.push_back("\t\t};");
+        };
+        state("WeaponStand", "Combat", true);
+        for (const char* d : dirs)
+        {
+            state(std::string("WeaponStandWalk") + d, std::string("CombatWalk") + d, true);
+            state(std::string("WeaponStandRun") + d, std::string("CombatRun") + d, false);
+        }
+        for (const char* d : sprintDirs)
+        {
+            state(std::string("WeaponStandSprint") + d, std::string("CombatSprint") + d, false);
+        }
+        state("WeaponStandTurnL", "CombatTurnL", true);
+        state("WeaponStandTurnR", "CombatTurnR", true);
+        lines.insert(lines.begin() + close, extra.begin(), extra.end());
+    }
+    // The action maps: its own, standing; raised standing from the standing
+    // stances, kneeling from the others; up from kneeling stands with it.
+    {
+        const size_t open = member("class Actions") + 1;
+        const size_t close = blockEnd(open);
+        std::vector<std::string> extra;
+        extra.push_back("\t\tclass WeaponStandActions: WeaponActions");
+        extra.push_back("\t\t{");
+        auto set = [&](const std::string& key, const std::string& value)
+        { extra.push_back("\t\t\t" + key + "=\"" + value + "\";"); };
+        set("stop", "WeaponStand");
+        set("default", "WeaponStand");
+        set("weaponOn", "WeaponStand");
+        set("weaponOff", "Combat");
+        set("handGunOn", "HandGunStand");
+        set("up", "WeaponStand");
+        set("combat", "WeaponStand");
+        set("down", "Weapon");
+        set("crouch", "Weapon");
+        set("die", "CombatDying");
+        for (const char* d : dirs)
+        {
+            set(std::string("walk") + d, std::string("WeaponStandWalk") + d);
+            set(std::string("slow") + d, std::string("WeaponStandRun") + d);
+            // sprinting ahead, as with the rifle; running the other ways
+            const bool sprint = std::find_if(std::begin(sprintDirs), std::end(sprintDirs), [&](const char* s)
+                                             { return std::string(s) == d; }) != std::end(sprintDirs);
+            set(std::string("fast") + d, std::string(sprint ? "WeaponStandSprint" : "WeaponStandRun") + d);
+        }
+        set("turnL", "WeaponStandTurnL");
+        set("turnR", "WeaponStandTurnR");
+        set("reloadAT", "WeaponStand"); // (the reload is a gesture)
+        extra.push_back("\t\t};");
+        lines.insert(lines.begin() + close, extra.begin(), extra.end());
+    }
+    setAction("CombatActions", "weaponOn", "WeaponStand");
+    setAction("StandActions", "weaponOn", "WeaponStand");
+    setAction("WeaponActions", "up", "WeaponStand");
+    setAction("WeaponActions", "combat", "WeaponStand");
+}
+
 // Moving (walking, running, crawling, turning) and changing stance play this
 // much faster than Ghost Recon's animations: they felt slow next to the rest.
 constexpr float MoveAnimSpeed = 1.3f;
@@ -3507,6 +4235,7 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/RS_winter/rs_winter_gp25.chr", "rw_grenadier", "rw_"},
     {"Mods/Origmiss/Character/RS_winter/rs_winter_pkm.chr", "rw_gunner", "rw_"},
     {"Mods/Origmiss/Character/RS_winter/rs_winter_svd.chr", "rw_sniper", "rw_"},
+    {"Mods/Origmiss/Character/RS_winter/rs_winter_tank.chr", "rw_tanker", "rw_"},
     // the Steyr soldier: Nigel Tunney, the British (SAS) specialist, with the
     // L85; the G36 soldier: Klaus Henkel, the German one
     {"Mods/Origmiss/Character/Specialists/nigel_tunney.chr", "uk_tunney", "sp_"},
@@ -3574,18 +4303,23 @@ std::string GrFacesLine(const FacePool& pool)
 // snipers) the sniper faces, painted without one; the tank crew (a CVC helmet
 // over the ears) the model's own face (an empty grFaces[], overriding what the
 // class inherits)
+// Every other US model (the specialists: the officer, the Black Ops) wears its
+// own face, which may be laid out for a head of its own: an empty grFaces[]
+// too, or it would inherit SoldierWB's.
 std::string USFacesLine(const std::string& model)
 {
     static const std::set<std::string> helmeted = {"us_rifleman", "us_support", "us_demolition", "us_soldier"};
+    static const std::set<std::string> unhelmeted = {"us_rifleman_it", "us_support_it", "us_demolition_it",
+                                                     "us_sniper", "us_sniper_it"};
     if (helmeted.count(model))
     {
         return GrFacesLine(USFaces);
     }
-    if (model == "us_tanker")
+    if (unhelmeted.count(model))
     {
-        return "\t\tgrFaces[]={};\n";
+        return GrFacesLine(USSniperFaces);
     }
-    return GrFacesLine(USSniperFaces);
+    return "\t\tgrFaces[]={};\n";
 }
 
 // A pool's faces (not their blinking pictures), sorted.
@@ -3632,10 +4366,11 @@ const SoldierModels SoldierModelPools[] = {
     {"SoldierWSaboteur", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
     {"SoldierWSaboteurPipe", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
     {"SoldierWSaboteurDay", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
-    // the Spetsnaz: any winter Russian but the officers (little gear) and tank crew
+    // the Spetsnaz: one of these winter Russians (their subclasses too, the
+    // engine's InheritedVariant)
     {"SoldierESaboteur",
-     {"rw_rifleman", "rw_aks", "rw_aksh", "rw_enlisted", "rw_foff", "rw_radio", "rw_gaf", "rw_guard", "rw_gnav",
-      "rw_grenadier", "rw_gunner", "rw_sniper"}},
+     {"rw_rifleman", "rw_aks", "rw_aksh", "rw_enlisted", "rw_radio", "rw_guard", "rw_grenadier", "rw_gunner",
+      "rw_tanker"}},
     // Russians: woodland (north) or summer (south) kit, with or without a helmet
     {"SoldierEB", {"ru_rifleman", "ru_aksh", "ru_guard", "rs_rifleman", "rs_aksh"}},
     {"SoldierELAW", {"ru_rifleman", "ru_aksh", "ru_guard", "rs_rifleman", "rs_aksh"}},
@@ -4481,6 +5216,167 @@ void Shade(float height, float rgb[3])
 }
 } // namespace T72
 
+// A model's detailed outside view edited in Blender: its OBJ export (WriteMlodObj,
+// one object per texture, named after it) imported, changed and saved as a
+// .blend. The mesh replaces `lod`'s, each object's faces keeping the texture it
+// is named after (the pictures in the .blend are only for show). What it
+// doesn't hold, which parts move (the named selections: turret, gun, wheels,
+// tracks, proxies), each vertex takes from the original's nearest vertex with
+// the same texture: moved or added geometry goes with what it sits on.
+void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::path& blend, const fs::path& work)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    fs::create_directories(work);
+    const fs::path dump = work / (blend.stem().string() + ".txt");
+    fs::remove(dump);
+    RunBlender(blend, BlendDumpScript, "blend_dump.py", {dump.string()}, work);
+    // the original's textures by name (the OBJ's object names)
+    std::map<std::string, std::string> textureOf;
+    std::map<std::string, int> flagsOf; // (its faces' flags: lighting)
+    for (const auto& f : lod.faces)
+    {
+        textureOf[f.texture.empty() ? "untextured" : Lower(fs::path(f.texture).stem().string())] = f.texture;
+        flagsOf.emplace(f.texture, f.flags);
+    }
+    // the original's vertices, by texture
+    std::map<std::string, std::vector<int>> pointsOf;
+    for (const auto& f : lod.faces)
+    {
+        for (const auto& v : f.vertices)
+        {
+            pointsOf[f.texture].push_back(v.point);
+        }
+    }
+    for (auto& [t, list] : pointsOf)
+    {
+        std::sort(list.begin(), list.end());
+        list.erase(std::unique(list.begin(), list.end()), list.end());
+    }
+    MLOD::WriterLod out;
+    out.resolution = lod.resolution;
+    out.properties = lod.properties;
+    std::vector<int> nearest; // the original point each new one takes its selections from
+    std::ifstream in(dump);
+    std::string line, texture;
+    int objectBase = 0, objectPoints = 0;
+    while (std::getline(in, line))
+    {
+        std::istringstream s(line.size() > 2 ? line.substr(2) : std::string());
+        if (line.rfind("O ", 0) == 0)
+        {
+            std::string name = Lower(line.substr(2));
+            if (const size_t dot = name.rfind('.'); dot != std::string::npos && dot + 4 == name.size() &&
+                                                     std::isdigit(static_cast<unsigned char>(name[dot + 1])))
+            {
+                name.resize(dot); // Blender's duplicate suffix (.001)
+            }
+            auto it = textureOf.find(name);
+            if (it == textureOf.end())
+            {
+                std::cout << "  " << blend.filename().string() << ": object " << name
+                          << " is named after no texture of the model, left out" << std::endl;
+                texture = "\x01";
+            }
+            else
+            {
+                texture = it->second;
+            }
+            objectBase = static_cast<int>(out.points.size());
+            objectPoints = 0;
+        }
+        else if (line.rfind("V ", 0) == 0 && texture != "\x01")
+        {
+            float bx, by, bz;
+            s >> bx >> by >> bz;
+            // Blender's space: the engine's with Y and Z swapped
+            out.points.push_back({bx, bz, by, 0});
+            const auto& candidates = pointsOf[texture];
+            int best = -1;
+            float bestD = 1e30f;
+            for (int p : candidates.empty() ? std::vector<int>() : candidates)
+            {
+                const auto& q = lod.points[p];
+                const float d = (q.x - bx) * (q.x - bx) + (q.y - bz) * (q.y - bz) + (q.z - by) * (q.z - by);
+                if (d < bestD)
+                {
+                    bestD = d;
+                    best = p;
+                }
+            }
+            if (best < 0)
+            {
+                for (size_t p = 0; p < lod.points.size(); p++)
+                {
+                    const auto& q = lod.points[p];
+                    const float d = (q.x - bx) * (q.x - bx) + (q.y - bz) * (q.y - bz) + (q.z - by) * (q.z - by);
+                    if (d < bestD)
+                    {
+                        bestD = d;
+                        best = static_cast<int>(p);
+                    }
+                }
+            }
+            nearest.push_back(best);
+            if (best >= 0)
+            {
+                out.points.back().flags = lod.points[best].flags;
+            }
+            objectPoints++;
+        }
+        else if (line.rfind("F ", 0) == 0 && texture != "\x01")
+        {
+            int tex;
+            s >> tex;
+            MLOD::WriterFace face;
+            face.texture = texture;
+            face.flags = flagsOf[texture];
+            for (int c = 0; c < 3; c++)
+            {
+                int p;
+                float u, v, nx, ny, nz;
+                s >> p >> u >> v >> nx >> ny >> nz;
+                out.normals.push_back({nx, nz, ny});
+                // (the OBJ's v counts up from the bottom)
+                face.vertices.push_back({objectBase + p, static_cast<int>(out.normals.size()) - 1, u, 1 - v});
+            }
+            out.faces.push_back(face);
+        }
+    }
+    if (out.faces.empty())
+    {
+        throw std::runtime_error("no faces read from " + blend.string());
+    }
+    // the selections, from the nearest original vertices; a face is in one if all its corners are
+    for (const auto& sel : lod.selections)
+    {
+        MLOD::WriterSelection copy;
+        copy.name = sel.name;
+        copy.pointWeights.assign(out.points.size(), 0.0f);
+        for (size_t p = 0; p < out.points.size(); p++)
+        {
+            if (nearest[p] >= 0 && static_cast<size_t>(nearest[p]) < sel.pointWeights.size())
+            {
+                copy.pointWeights[p] = sel.pointWeights[nearest[p]];
+            }
+        }
+        copy.faces.assign(out.faces.size(), false);
+        for (size_t f = 0; f < out.faces.size(); f++)
+        {
+            bool all = true;
+            for (const auto& v : out.faces[f].vertices)
+            {
+                all = all && copy.pointWeights[v.point] > 0;
+            }
+            copy.faces[f] = all;
+        }
+        out.selections.push_back(std::move(copy));
+    }
+    std::cout << "  " << blend.filename().string() << ": " << out.faces.size() << " faces, " << out.points.size()
+              << " points in the outside view (was " << lod.faces.size() << ", " << lod.points.size() << ")"
+              << std::endl;
+    lod = std::move(out);
+}
+
 void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
@@ -5159,6 +6055,13 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             }
         }
     }
+    // the outside view edited in Blender (the OBJ imported, <mod>\models\t72.blend)
+    const fs::path editedBlend = GModelFolder.empty() ? fs::path() : GModelFolder / "t72.blend";
+    MLOD::WriterLod exported = lods.front();
+    if (!editedBlend.empty() && fs::exists(editedBlend))
+    {
+        ApplyEditedLod(lods.front(), editedBlend, staging.parent_path() / "t72blend");
+    }
     auto bytes = MLOD::WriteMlod(lods);
     if (!GModelFolder.empty())
     {
@@ -5170,7 +6073,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         const fs::path stockTextures = staging.parent_path() / "t72tex";
         PboCommand::Extract((cwaDir / "DTA" / "Data.pbo").string(), stockTextures.string(), "t72");
-        WriteMlodObj(lods.front(), GModelFolder / "default" / "obj" / "t72.obj",
+        WriteMlodObj(exported, GModelFolder / "default" / "obj" / "t72.obj",
                      [&](const std::string& texture) -> fs::path
                      {
                          const std::string lower = Lower(texture);
@@ -8695,6 +9598,7 @@ void SetupMod(CLI::App& gr)
                 }
                 AddHandGunMoves(lines);
                 AddIdleMoves(lines);
+                AddLauncherMoves(lines);
                 AddDeathMoves(lines);
                 std::map<std::string, StatePlan> plans;
                 std::map<std::string, std::string> stateBase, stateFile;
@@ -8850,6 +9754,37 @@ void SetupMod(CLI::App& gr)
                     PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), stockDir.string(),
                                         "mc vojake2.p3d");
                     const GR::StockRig rig = ReadStockRig(stockDir / "mc vojake2.p3d");
+                    // for editing: these sets as .blend files (WriteAnimationsBlend),
+                    // and the user's edited ones in their place
+                    const fs::path animFolder = GModelFolder.empty() ? fs::path() : GModelFolder.parent_path() / "animations";
+                    auto animSet = [](const std::string& state) -> std::string
+                    {
+                        if (Contains(state, "SitDown"))
+                        {
+                            return "sitting";
+                        }
+                        if (Contains(state, "Talk") || Contains(state, "Salute") || Contains(state, "StrokeFist"))
+                        {
+                            return "talking";
+                        }
+                        if (Contains(state, "Cargo"))
+                        {
+                            return "cargo";
+                        }
+                        if (state.rfind("FX", 0) == 0)
+                        {
+                            return "campaign_poses";
+                        }
+                        return "";
+                    };
+                    std::map<std::string, GR::RtmAnimation> editedAnims;
+                    std::map<std::string, std::vector<std::vector<bool>>> uneditedBones;
+                    if (!animFolder.empty() && fs::exists(animFolder))
+                    {
+                        editedAnims = ReadAnimationBlends(animFolder, stagingRoot / "animblend", uneditedBones);
+                    }
+                    std::map<std::string, std::vector<std::pair<std::string, GR::RtmAnimation>>> animSets;
+                    std::map<std::string, std::vector<std::string>> animStates;
                     std::set<std::string> written;
                     int vehicleStates = 0;
                     for (auto& [state, plan] : plans)
@@ -8874,6 +9809,12 @@ void SetupMod(CLI::App& gr)
                         plan.stockRtm = file;
                         plan.rtm = (slung ? "s_" : sitting ? "t_" : "v_") + file;
                         vehicleStates++;
+                        const std::string set = animSet(state);
+                        const std::string animName = fs::path(plan.rtm).stem().string();
+                        if (!set.empty())
+                        {
+                            animStates[animName].push_back(state);
+                        }
                         if (!written.insert(plan.rtm).second)
                         {
                             continue;
@@ -8883,12 +9824,72 @@ void SetupMod(CLI::App& gr)
                         weapons.rifleAsStock = sitting;
                         auto rtm = GR::RetargetRtm(skeleton, GR::CharacterScale, ReadStockAnimation(stockDir / file), rig,
                                                    weapons);
+                        if (!set.empty())
+                        {
+                            animSets[set].push_back({animName, rtm});
+                        }
+                        if (auto edited = editedAnims.find(animName); edited != editedAnims.end())
+                        {
+                            const auto& mine = edited->second;
+                            const auto& same = uneditedBones[animName];
+                            if (same.empty())
+                            {
+                                // new timing: all the user's
+                                const float stepX = rtm.stepX, stepZ = rtm.stepZ;
+                                rtm = mine;
+                                rtm.stepX = stepX;
+                                rtm.stepZ = stepZ;
+                            }
+                            else
+                            {
+                                // the bones changed, frame by frame
+                                for (size_t f = 0; f < mine.phases.size() && f < rtm.phases.size(); f++)
+                                {
+                                    for (size_t b = 0; b < mine.bones.size(); b++)
+                                    {
+                                        if (f < same.size() && b < same[f].size() && same[f][b])
+                                        {
+                                            continue;
+                                        }
+                                        if (b >= mine.phases[f].matrices.size())
+                                        {
+                                            continue;
+                                        }
+                                        auto at = std::find(rtm.bones.begin(), rtm.bones.end(), mine.bones[b]);
+                                        if (at == rtm.bones.end())
+                                        {
+                                            continue;
+                                        }
+                                        const size_t i = static_cast<size_t>(at - rtm.bones.begin());
+                                        rtm.phases[f].matrices[i] = mine.phases[f].matrices[b];
+                                    }
+                                }
+                            }
+                            std::cout << "  animation " << animName << ": edited (" << rtm.phases.size() << " frames)"
+                                      << std::endl;
+                        }
                         auto data = GR::WriteRtm(rtm);
                         std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
                             .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
                     }
                     std::cout << "Vehicle poses: " << vehicleStates << " states, " << written.size()
                               << " stock animations retargeted" << std::endl;
+                    if (!animFolder.empty() && !FindBlender().empty())
+                    {
+                        for (const auto& [set, anims] : animSets)
+                        {
+                            const fs::path out = animFolder / "default" / (set + ".blend");
+                            WriteAnimationsBlend(
+                                skeleton, anims, animStates, out, stagingRoot / "animblend",
+                                [&](const std::string& texture)
+                                {
+                                    const fs::path png = GTextureFolder / "default" / "soldiers" /
+                                                         (Lower(fs::path(texture).stem().string()) + ".png");
+                                    return fs::exists(png) ? png : fs::path();
+                                });
+                            std::cout << "  " << out.string() << ": " << anims.size() << " animations" << std::endl;
+                        }
+                    }
                 }
 
                 // Convert each distinct animation once.
@@ -9006,6 +10007,9 @@ void SetupMod(CLI::App& gr)
                 static const Gesture gestureList[] = {
                     {"ReloadMagazine", {"166_tue_rfl_mag", "405_tce_rfl_mag", "535_tpe_rfl_mag"}},
                     {"ThrowGrenade", {"150_tue_gre_thr_ovr", "436_tce_gre_thro", "566_tpe_gre_thr"}},
+                    // the launcher's reload (a fresh one off the back), standing or
+                    // kneeling, on the move too
+                    {"ReloadAT", {"2906_tce_at4_draw", "2906_tce_at4_draw", "2906_tce_at4_draw"}},
                 };
                 std::ostringstream gestures;
                 gestures << "\tclass Gestures\n\t{\n";
@@ -9152,14 +10156,14 @@ void SetupMod(CLI::App& gr)
                         {
                             stock << "\t\tmoves=\"CfgMovesMC\";\n";
                         }
-                        // Ghost Recon's faces for the Russians and the US soldiers (not the
-                        // specialists: the officer and the Black Ops wear their own)
+                        // Ghost Recon's faces for the Russians and the US soldiers (the
+                        // specialists, the officer and the Black Ops, their own: USFacesLine)
                         const std::string model = soldier.model ? soldier.model : "";
                         if (voices == RussianVoices && soldier.model)
                         {
                             stock << GrFacesLine(RussianFaces);
                         }
-                        else if (model.rfind("us_", 0) == 0 && model != "us_gordon")
+                        else if (voices == USVoices && soldier.model)
                         {
                             stock << USFacesLine(model);
                         }
@@ -9201,8 +10205,7 @@ void SetupMod(CLI::App& gr)
                                       << "\";\n\t\tmodel=\"\\gr\\" << pool->models[i] << "\";\n";
                                 // the faces for this model's headdress (helmet or not)
                                 const std::string variantModel = pool->models[i];
-                                if (voices == USVoices && variantModel.rfind("us_", 0) == 0 &&
-                                    variantModel != "us_gordon")
+                                if (voices == USVoices)
                                 {
                                     stock << USFacesLine(variantModel);
                                 }

@@ -1411,8 +1411,15 @@ WeaponHandling::Stance Man::GetHandlingStance() const
             return WeaponHandling::Stance::Prone;
         case ManPosCrouch:
         case ManPosHandGunCrouch:
-        case ManPosWeapon: // AT launcher stance
             return WeaponHandling::Stance::Kneeling;
+        case ManPosWeapon: // AT launcher stance: kneeling, or standing (where down kneels with it)
+        {
+            const ActionMap* map = Type()->GetActionMap(_primaryMove.id);
+            const MoveId down = map ? map->GetAction(ManActDown) : MoveIdNone;
+            const ActionMap* below = down != MoveIdNone ? Type()->GetActionMap(down) : nullptr;
+            return below && below->GetUpDegree() == ManPosWeapon ? WeaponHandling::Stance::Standing
+                                                                  : WeaponHandling::Stance::Kneeling;
+        }
         default:
             return WeaponHandling::Stance::Standing;
     }
