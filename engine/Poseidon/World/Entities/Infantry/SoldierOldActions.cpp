@@ -148,17 +148,19 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                 _turnToDo = -aim;
                 _torsoRealign = true;
             }
+            // past the floating zone the body turns after the aim; the aim stays
+            // where the player points it (not set back to the zone's edge, where
+            // it rode the body's turn, uneven on the move: the crosshair jerked
+            // against the view, worst moving diagonally)
             else if (aim < minTurn)
             {
                 // force turn right
                 _turnToDo = forcedTurn = minTurn - aim;
-                _gunYRotWanted = minTurn + wander;
             }
             else if (aim > maxTurn)
             {
                 // force turn left
                 _turnToDo = forcedTurn = maxTurn - aim;
-                _gunYRotWanted = maxTurn + wander;
             }
             // The camera follows the aim through the twist: the aim stays within
             // half the weapon's floating zone of the middle of the screen. On the

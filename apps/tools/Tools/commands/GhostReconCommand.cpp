@@ -9273,6 +9273,152 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
                 }
             }
         }
+        // Faces laid out otherwise (a specialist's own, Island Thunder's
+        // officer's): the mouth found on the head instead, where it is on the
+        // Ghosts' head (measured on the first soldier built, the rifleman), in
+        // proportion to the head (from the chin to the nose tip).
+        if (any)
+        {
+            struct HeadFrame
+            {
+                bool ok = false;
+                float midX = 0, chinY = 0, noseF = 0, size = 1;
+            };
+            static float forwardSign = 0; // the model's forward along Z (+1 or -1)
+            static std::array<std::array<float, 6>, std::size(mouthParts)> box{}; // s0 s1 u0 u1 f0 f1
+            static bool calibrated = false;
+            const Poseidon::Asset::Formats::MLOD::WriterSelection* headBone = nullptr;
+            for (const auto& s : lod.selections)
+            {
+                if (s.name == "hlava")
+                {
+                    headBone = &s;
+                }
+            }
+            std::vector<int> headPoints;
+            for (size_t p = 0; p < lod.points.size(); p++)
+            {
+                if (face.pointWeights[p] > 0 && (!headBone || headBone->pointWeights[p] >= 0.5f))
+                {
+                    headPoints.push_back(static_cast<int>(p));
+                }
+            }
+            auto frame = [&](float sign)
+            {
+                HeadFrame h;
+                if (headPoints.size() < 20 || sign == 0)
+                {
+                    return h;
+                }
+                float sx = 0, sf = 0;
+                for (int p : headPoints)
+                {
+                    sx += lod.points[p].x;
+                    sf += lod.points[p].z * sign;
+                }
+                h.midX = sx / headPoints.size();
+                const float midF = sf / headPoints.size();
+                float noseY = 0;
+                h.noseF = -1e9f;
+                h.chinY = 1e9f;
+                for (int p : headPoints)
+                {
+                    const auto& q = lod.points[p];
+                    if (std::fabs(q.x - h.midX) < 0.02f && q.z * sign > h.noseF)
+                    {
+                        h.noseF = q.z * sign;
+                        noseY = q.y;
+                    }
+                }
+                for (int p : headPoints)
+                {
+                    const auto& q = lod.points[p];
+                    if (std::fabs(q.x - h.midX) < 0.025f && q.z * sign > midF && q.y < h.chinY)
+                    {
+                        h.chinY = q.y;
+                    }
+                }
+                h.size = noseY - h.chinY;
+                h.ok = h.size > 0.02f && h.size < 0.2f;
+                return h;
+            };
+            auto coords = [&](const HeadFrame& h, int p, float sign)
+            {
+                const auto& q = lod.points[p];
+                return std::array<float, 3>{(q.x - h.midX) / h.size, (q.y - h.chinY) / h.size,
+                                            (h.noseF - q.z * sign) / h.size};
+            };
+            if (!calibrated && name == "us_rifleman" && l == 0)
+            {
+                // which way the mouth faces, then each part's extent
+                float mouthF = 0, allF = 0;
+                int nm = 0;
+                for (int p : headPoints)
+                {
+                    allF += lod.points[p].z;
+                    if (mouth[0].pointWeights[p] > 0)
+                    {
+                        mouthF += lod.points[p].z;
+                        nm++;
+                    }
+                }
+                if (nm > 0)
+                {
+                    forwardSign = mouthF / nm > allF / headPoints.size() ? 1.0f : -1.0f;
+                    const HeadFrame h = frame(forwardSign);
+                    calibrated = h.ok;
+                    for (size_t part = 0; part < mouth.size() && calibrated; part++)
+                    {
+                        auto& b = box[part];
+                        b = {1e9f, -1e9f, 1e9f, -1e9f, 1e9f, -1e9f};
+                        for (int p : headPoints)
+                        {
+                            if (mouth[part].pointWeights[p] > 0)
+                            {
+                                const auto c = coords(h, p, forwardSign);
+                                for (int k = 0; k < 3; k++)
+                                {
+                                    b[k * 2] = std::min(b[k * 2], c[k]);
+                                    b[k * 2 + 1] = std::max(b[k * 2 + 1], c[k]);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            const auto found = std::count_if(mouth[0].pointWeights.begin(), mouth[0].pointWeights.end(),
+                                             [](float w) { return w > 0; });
+            if (calibrated && found < 6)
+            {
+                const HeadFrame h = frame(forwardSign);
+                if (h.ok)
+                {
+                    constexpr float Margin = 0.08f; // of the head's size, around each part
+                    for (size_t part = 0; part < mouth.size(); part++)
+                    {
+                        std::fill(mouth[part].pointWeights.begin(), mouth[part].pointWeights.end(), 0.0f);
+                        const auto& b = box[part];
+                        for (int p : headPoints)
+                        {
+                            const auto c = coords(h, p, forwardSign);
+                            bool inside = true;
+                            for (int k = 0; k < 3; k++)
+                            {
+                                inside = inside && c[k] >= b[k * 2] - Margin && c[k] <= b[k * 2 + 1] + Margin;
+                            }
+                            if (inside)
+                            {
+                                mouth[part].pointWeights[p] = 1;
+                            }
+                        }
+                    }
+                    if (l == 0)
+                    {
+                        std::cout << "  " << name << ": mouth found on the head (face laid out otherwise)" << std::endl;
+                    }
+                }
+            }
+        }
         if (any)
         {
             lod.selections.push_back(std::move(face));

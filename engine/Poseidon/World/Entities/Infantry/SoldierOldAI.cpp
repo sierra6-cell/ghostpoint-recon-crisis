@@ -272,11 +272,15 @@ bool Man::AimWeapon(int weapon, Vector3Par direction)
     _gunXRotWanted = xRotWanted + inaccX;
     _gunYRotWanted = yRotWanted + inaccY;
 
-    // The aim wanders (more when moving or out of breath): every 0.2 s a new
-    // point to drift to, reached gradually. A step every 0.2 s jerked the view,
-    // which follows the aim at the edge of the floating zone: a jitter while
-    // turning on the move, worst when winded.
-    constexpr float WanderStep = 0.2f;
+    // The aim wanders (more when moving or out of breath): every WanderStep a
+    // new point to drift to, reached gradually. A step every 0.2 s jerked the
+    // view, which follows the aim at the edge of the floating zone: a jitter
+    // while turning on the move, worst when winded; and gliding straight at
+    // each new point the aim's drift turned sharply every step, the crosshair
+    // jerking about on the move: it glides after a point that glides after the
+    // target, its drift changing direction smoothly.
+    constexpr float WanderStep = 0.35f;
+    constexpr float WanderGlide = 0.12f; // seconds each glide closes most of its gap
     float iTime = Glob.time - _lastInaccuracyTime;
     while ((iTime -= WanderStep) >= 0)
     {
@@ -292,9 +296,11 @@ bool Man::AimWeapon(int weapon, Vector3Par direction)
     {
         const float elapsed = Glob.time - _aimWanderMoved;
         _aimWanderMoved = Glob.time;
-        const float k = floatMin(floatMax(elapsed, 0.0f) / WanderStep, 1.0f);
-        _aimInaccuracyX += (_aimWanderX - _aimInaccuracyX) * k;
-        _aimInaccuracyY += (_aimWanderY - _aimInaccuracyY) * k;
+        const float k = 1 - expf(-floatMin(floatMax(elapsed, 0.0f), 1.0f) / WanderGlide);
+        _aimWanderMidX += (_aimWanderX - _aimWanderMidX) * k;
+        _aimWanderMidY += (_aimWanderY - _aimWanderMidY) * k;
+        _aimInaccuracyX += (_aimWanderMidX - _aimInaccuracyX) * k;
+        _aimInaccuracyY += (_aimWanderMidY - _aimInaccuracyY) * k;
     }
     _aimInaccuracyDist = 0;
     if (_forceFireWeapon >= 0)

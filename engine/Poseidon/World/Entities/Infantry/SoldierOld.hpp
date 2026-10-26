@@ -633,9 +633,10 @@ class Man : public Person
     float _aimInaccuracyX, _aimInaccuracyY;
     Foundation::Time _lastInaccuracyTime;
     // the player's aim wander: where it is drifting to (a new point every
-    // 0.2 s), and when it last moved; it glides there rather than jumping, as the
-    // view follows the aim
+    // WanderStep), a point gliding after that, which the aim glides after in
+    // turn (its speed changes smoothly too), and when it last moved
     float _aimWanderX = 0, _aimWanderY = 0;
+    float _aimWanderMidX = 0, _aimWanderMidY = 0;
     Foundation::Time _aimWanderMoved;
     // how much of _aimInaccuracy the player's aim carries (AimWeapon)
     static constexpr float AimWanderCoef = 0.25f;
