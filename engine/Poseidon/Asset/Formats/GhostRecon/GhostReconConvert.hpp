@@ -64,6 +64,9 @@ struct ConvertOptions
     // (the bare weapon) instead of the one converted, whose attachments (a
     // suppressor, an optic) would move them.
     const Model* pointsFrom = nullptr;
+    // Soldiers (ToSoldierLods): Ghost Recon's pose looking through binoculars,
+    // which places the binoculars' proxy on the left hand (none: no proxy).
+    const Animation* binocularPose = nullptr;
 };
 
 Vec3 ToEngine(const Vec3& v, float scale);

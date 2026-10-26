@@ -1909,11 +1909,62 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     const Vec3 pistolGrip = Add(Add(Scale(handForward, -StockPistolGrip[0]), Scale(handUp, StockPistolGrip[1])),
                                 Scale(proxyDirection, StockPistolGrip[2]));
     const Vec3 tubeBack = Scale(handForward, -1);
+    // Night vision goggles (the engine's nvg_proxy, shown while they are on):
+    // before the eyes, on the head. Ghost Recon's soldier looks along -Y, up +Z.
+    const Affine& head = bone("Head");
+    const Vec3 grForward{0, -1, 0}, grUp{0, 0, 1};
+    const Vec3 eyes = Add(Position(head), {0, -9, 1}); // (centimetres before and above the head bone)
+    const Vec3 gogglesAt = at(Add(eyes, grForward, 6));
+    // Binoculars, on the left hand (the engine shows the binoculars on a proxy
+    // the left hand moves, while they are out): where the hand holds them in
+    // Ghost Recon's pose looking through them, before the eyes, looking ahead.
+    bool binoculars = false;
+    Vec3 binocularsAt{}, binocularsForward{}, binocularsUp{};
+    if (options.binocularPose)
+    {
+        const std::vector<Affine> pose = AnimatedPose(main, *options.binocularPose, 0);
+        int headIndex = -1, handIndex = -1;
+        for (size_t i = 0; i < main.bones.size(); i++)
+        {
+            headIndex = main.bones[i].name == "Head" ? static_cast<int>(i) : headIndex;
+            handIndex = main.bones[i].name == "LHand" ? static_cast<int>(i) : handIndex;
+        }
+        if (headIndex >= 0 && handIndex >= 0)
+        {
+            // the binoculars' frame in the pose: the head's, before its eyes
+            Affine frame = Multiply(pose[headIndex], InverseRigid(head));
+            const Affine eyesFrame = [&]
+            {
+                Affine a;
+                a.m[9] = eyes.x;
+                a.m[10] = eyes.y;
+                a.m[11] = eyes.z;
+                return a;
+            }();
+            frame = Multiply(frame, eyesFrame);
+            const Vec3 ahead = Column(frame, 1);
+            frame.m[9] -= ahead.x * 7;
+            frame.m[10] -= ahead.y * 7;
+            frame.m[11] -= ahead.z * 7;
+            // the same place relative to the hand, in the bind pose
+            const Affine bind =
+                Multiply(world[handIndex], Multiply(InverseRigid(pose[handIndex]), frame));
+            binocularsAt = at(Position(bind));
+            binocularsForward = ToEngine(Scale(Column(bind, 1), -1), 1);
+            binocularsUp = ToEngine(Column(bind, 2), 1);
+            binoculars = true;
+        }
+    }
     auto addWeaponProxies = [&](LodBuilder& lod)
     {
         AddProxy(lod, "proxy:ak_47_v58_proxy.01", WeaponBone, Add(handPos, rifleGrip, -1), proxyDirection, handUp);
         AddProxy(lod, "proxy:rpg7_proxy.01", LauncherBone, Add(handPos, launcherGrip, -1), tubeBack, handUp);
         AddProxy(lod, "proxy:beretta.01", "pruka", Add(handPos, pistolGrip, -1), proxyDirection, handUp);
+        AddProxy(lod, "proxy:nvg_proxy.01", "hlava", gogglesAt, ToEngine(grForward, 1), ToEngine(grUp, 1));
+        if (binoculars)
+        {
+            AddProxy(lod, "proxy:dalekohled_proxy.01", "lruka", binocularsAt, binocularsForward, binocularsUp);
+        }
     };
 
     std::vector<MLOD::WriterLod> lods;

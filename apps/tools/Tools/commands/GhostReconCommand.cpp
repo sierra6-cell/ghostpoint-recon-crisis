@@ -1752,7 +1752,9 @@ for a in actions:
             pb.keyframe_insert("location", frame=f)
             pb.keyframe_insert("rotation_quaternion", frame=f)
 if actions:
-    arm.animation_data.action = bpy.data.actions[actions[0]["name"]]
+    # opened on the talking (not the salute that comes first), where there is one
+    first = next((a for a in actions if any("Talk" in s for s in a["states"])), actions[0])
+    arm.animation_data.action = bpy.data.actions[first["name"]]
 scene.frame_start = 0
 scene.frame_end = max(len(a["phases"]) for a in actions) - 1 if actions else 0
 bpy.ops.wm.save_as_mainfile(filepath=out)
@@ -2584,10 +2586,12 @@ const SpecialState SpecialStates[] = {
     {"WeaponToLying", "2907_tce_at4_hls", false, true, false, 1},
     {"CombatToBinoc", "136_tue_binoc_drw", false, false, false, 1},
     {"StandToBinocStand", "136_tue_binoc_drw", false, false, false, 1},
-    {"CrouchToBinocCrouch", "136_tue_binoc_drw", false, false, false, 1},
+    // (kneeling: the standing draw with the kneeling legs, LegsOf; whole, he
+    // stood up to draw them)
+    {"CrouchToBinocCrouch", "300_tcm_base+136_tue_binoc_drw", false, false, false, 1},
     {"BinocToCombat", "138_tue_binoc_hls", false, false, false, 1},
     {"BinocStandToStand", "138_tue_binoc_hls", false, false, false, 1},
-    {"BinocCrouchToCrouch", "138_tue_binoc_hls", false, false, false, 1},
+    {"BinocCrouchToCrouch", "300_tcm_base+138_tue_binoc_hls", false, false, false, 1},
     {"LyingToBinocLying", "561_tpe_binoc_drw", false, false, false, 1},
     {"BinocLyingToLying", "564_tpe_binoc_hls", false, false, false, 1},
     // rifle <-> pistol (the draw states AddHandGunMoves makes), in two steps:
@@ -2683,6 +2687,39 @@ const SpecialState SpecialStates[] = {
     {"WeaponStandSprintLF", "088_tum_w3", false, true, true, SprintRate, "2908_tce_at4_rdy"},
     {"WeaponStandSprintRF", "088_tum_w3", false, true, true, SprintRate, "2908_tce_at4_rdy"},
 };
+
+// `anim` (its timing, its upper body) with the hips and legs held in `legs`'s
+// first pose: a standing action done kneeling.
+GR::Animation LegsOf(const GR::Animation& legs, GR::Animation anim)
+{
+    static const std::set<std::string> lower = {"SpineRoot01", "RThigh", "RCalf", "RFoot", "RToe",
+                                                "LThigh",      "LCalf",  "LFoot", "LToe"};
+    for (auto& track : anim.tracks)
+    {
+        if (!lower.count(track.bone))
+        {
+            continue;
+        }
+        for (const auto& from : legs.tracks)
+        {
+            if (from.bone != track.bone)
+            {
+                continue;
+            }
+            track.positions.clear();
+            track.rotations.clear();
+            if (!from.positions.empty())
+            {
+                track.positions.push_back({0, from.positions.front().position});
+            }
+            if (!from.rotations.empty())
+            {
+                track.rotations.push_back({0, from.rotations.front().rotation});
+            }
+        }
+    }
+    return anim;
+}
 
 // The West's weapon switches skip putting the weapon away: these states hold
 // the draw's first pose for QuickSwitchSeconds instead.
@@ -2788,7 +2825,11 @@ StatePlan PlanState(const std::string& state)
                 plan.weapons.armsForward = LoweredArmsForward; // the rifle held low
             }
             // named after the animation (states sharing one share the file)
-            plan.rtm = std::string("g_") + Lower(special.legs) + (special.rifleInHands ? "" : "_s") +
+            std::string legsName = Lower(special.legs);
+            std::replace(legsName.begin(), legsName.end(), '+', '_');
+            plan.rtm = std::string("g_") + legsName +
+                       (special.hands ? "_" + Lower(special.hands).substr(0, Lower(special.hands).find('_')) : "") +
+                       (special.rifleInHands ? "" : "_s") +
                        (special.launcherInHands ? "_l" : "") +
                        (special.rate != 1 ? "_x" + std::to_string(static_cast<int>(special.rate * 10)) : "") + ".rtm";
             return plan;
@@ -5221,8 +5262,12 @@ void Shade(float height, float rgb[3])
 // .blend. The mesh replaces `lod`'s, each object's faces keeping the texture it
 // is named after (the pictures in the .blend are only for show). What it
 // doesn't hold, which parts move (the named selections: turret, gun, wheels,
-// tracks, proxies), each vertex takes from the original's nearest vertex with
-// the same texture: moved or added geometry goes with what it sits on.
+// tracks, hatches, proxies), comes from the original: a face still where an
+// original face with its texture is takes that face's corners' points (and so
+// exactly their selections; the original keeps several points in one place for
+// parts that move apart, a hatch's edge on the roof it opens from, which a
+// vertex alone can't tell between); a moved or new face's corners take their
+// nearest original vertex's: they go with what they sit on.
 void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::path& blend, const fs::path& work)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
@@ -5230,21 +5275,20 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
     const fs::path dump = work / (blend.stem().string() + ".txt");
     fs::remove(dump);
     RunBlender(blend, BlendDumpScript, "blend_dump.py", {dump.string()}, work);
-    // the original's textures by name (the OBJ's object names)
+    // the original's textures by name (the OBJ's object names), faces and points by texture
     std::map<std::string, std::string> textureOf;
     std::map<std::string, int> flagsOf; // (its faces' flags: lighting)
-    for (const auto& f : lod.faces)
-    {
-        textureOf[f.texture.empty() ? "untextured" : Lower(fs::path(f.texture).stem().string())] = f.texture;
-        flagsOf.emplace(f.texture, f.flags);
-    }
-    // the original's vertices, by texture
+    std::map<std::string, std::vector<size_t>> facesOf;
     std::map<std::string, std::vector<int>> pointsOf;
-    for (const auto& f : lod.faces)
+    for (size_t f = 0; f < lod.faces.size(); f++)
     {
-        for (const auto& v : f.vertices)
+        const auto& face = lod.faces[f];
+        textureOf[face.texture.empty() ? "untextured" : Lower(fs::path(face.texture).stem().string())] = face.texture;
+        flagsOf.emplace(face.texture, face.flags);
+        facesOf[face.texture].push_back(f);
+        for (const auto& v : face.vertices)
         {
-            pointsOf[f.texture].push_back(v.point);
+            pointsOf[face.texture].push_back(v.point);
         }
     }
     for (auto& [t, list] : pointsOf)
@@ -5252,101 +5296,196 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
         std::sort(list.begin(), list.end());
         list.erase(std::unique(list.begin(), list.end()), list.end());
     }
-    MLOD::WriterLod out;
-    out.resolution = lod.resolution;
-    out.properties = lod.properties;
-    std::vector<int> nearest; // the original point each new one takes its selections from
-    std::ifstream in(dump);
-    std::string line, texture;
-    int objectBase = 0, objectPoints = 0;
-    while (std::getline(in, line))
+    struct Corner
     {
-        std::istringstream s(line.size() > 2 ? line.substr(2) : std::string());
-        if (line.rfind("O ", 0) == 0)
+        int vertex;
+        float u, v, nx, ny, nz;
+    };
+    struct EditedFace
+    {
+        std::string texture;
+        Corner corners[3];
+    };
+    std::vector<MLOD::WriterLod::Point> vertices; // engine space
+    std::vector<EditedFace> faces;
+    {
+        std::ifstream in(dump);
+        std::string line, texture;
+        bool skip = false;
+        int objectBase = 0;
+        while (std::getline(in, line))
         {
-            std::string name = Lower(line.substr(2));
-            if (const size_t dot = name.rfind('.'); dot != std::string::npos && dot + 4 == name.size() &&
-                                                     std::isdigit(static_cast<unsigned char>(name[dot + 1])))
+            std::istringstream s(line.size() > 2 ? line.substr(2) : std::string());
+            if (line.rfind("O ", 0) == 0)
             {
-                name.resize(dot); // Blender's duplicate suffix (.001)
-            }
-            auto it = textureOf.find(name);
-            if (it == textureOf.end())
-            {
-                std::cout << "  " << blend.filename().string() << ": object " << name
-                          << " is named after no texture of the model, left out" << std::endl;
-                texture = "\x01";
-            }
-            else
-            {
-                texture = it->second;
-            }
-            objectBase = static_cast<int>(out.points.size());
-            objectPoints = 0;
-        }
-        else if (line.rfind("V ", 0) == 0 && texture != "\x01")
-        {
-            float bx, by, bz;
-            s >> bx >> by >> bz;
-            // Blender's space: the engine's with Y and Z swapped
-            out.points.push_back({bx, bz, by, 0});
-            const auto& candidates = pointsOf[texture];
-            int best = -1;
-            float bestD = 1e30f;
-            for (int p : candidates.empty() ? std::vector<int>() : candidates)
-            {
-                const auto& q = lod.points[p];
-                const float d = (q.x - bx) * (q.x - bx) + (q.y - bz) * (q.y - bz) + (q.z - by) * (q.z - by);
-                if (d < bestD)
+                std::string name = Lower(line.substr(2));
+                if (const size_t dot = name.rfind('.'); dot != std::string::npos && dot + 4 == name.size() &&
+                                                         std::isdigit(static_cast<unsigned char>(name[dot + 1])))
                 {
-                    bestD = d;
-                    best = p;
+                    name.resize(dot); // Blender's duplicate suffix (.001)
                 }
-            }
-            if (best < 0)
-            {
-                for (size_t p = 0; p < lod.points.size(); p++)
+                auto it = textureOf.find(name);
+                skip = it == textureOf.end();
+                if (skip)
                 {
-                    const auto& q = lod.points[p];
-                    const float d = (q.x - bx) * (q.x - bx) + (q.y - bz) * (q.y - bz) + (q.z - by) * (q.z - by);
-                    if (d < bestD)
-                    {
-                        bestD = d;
-                        best = static_cast<int>(p);
-                    }
+                    std::cout << "  " << blend.filename().string() << ": object " << name
+                              << " is named after no texture of the model, left out" << std::endl;
                 }
+                else
+                {
+                    texture = it->second;
+                }
+                objectBase = static_cast<int>(vertices.size());
             }
-            nearest.push_back(best);
-            if (best >= 0)
+            else if (line.rfind("V ", 0) == 0)
             {
-                out.points.back().flags = lod.points[best].flags;
+                float bx, by, bz;
+                s >> bx >> by >> bz;
+                // Blender's space: the engine's with Y and Z swapped (vertices of
+                // left-out objects too, keeping the indices)
+                vertices.push_back({bx, bz, by, 0});
             }
-            objectPoints++;
-        }
-        else if (line.rfind("F ", 0) == 0 && texture != "\x01")
-        {
-            int tex;
-            s >> tex;
-            MLOD::WriterFace face;
-            face.texture = texture;
-            face.flags = flagsOf[texture];
-            for (int c = 0; c < 3; c++)
+            else if (line.rfind("F ", 0) == 0 && !skip)
             {
-                int p;
-                float u, v, nx, ny, nz;
-                s >> p >> u >> v >> nx >> ny >> nz;
-                out.normals.push_back({nx, nz, ny});
-                // (the OBJ's v counts up from the bottom)
-                face.vertices.push_back({objectBase + p, static_cast<int>(out.normals.size()) - 1, u, 1 - v});
+                int tex;
+                s >> tex;
+                EditedFace face;
+                face.texture = texture;
+                for (auto& c : face.corners)
+                {
+                    int p;
+                    float bnx, bny, bnz;
+                    s >> p >> c.u >> c.v >> bnx >> bny >> bnz;
+                    c.vertex = objectBase + p;
+                    c.v = 1 - c.v; // (the OBJ's v counts up from the bottom)
+                    c.nx = bnx;
+                    c.ny = bnz;
+                    c.nz = bny;
+                }
+                faces.push_back(face);
             }
-            out.faces.push_back(face);
         }
     }
-    if (out.faces.empty())
+    if (faces.empty())
     {
         throw std::runtime_error("no faces read from " + blend.string());
     }
-    // the selections, from the nearest original vertices; a face is in one if all its corners are
+    auto dist2 = [&](const MLOD::WriterLod::Point& a, int p)
+    {
+        const auto& q = lod.points[p];
+        return (q.x - a.x) * (q.x - a.x) + (q.y - a.y) * (q.y - a.y) + (q.z - a.z) * (q.z - a.z);
+    };
+    constexpr float Same = 0.002f * 0.002f; // within 2 mm: where it was
+    constexpr float Moved = 0.06f * 0.06f;  // within 6 cm: moved a little (a hatch lowered), still that face
+    // each corner's original point
+    std::vector<std::array<int, 3>> source(faces.size());
+    int matched = 0;
+    for (size_t f = 0; f < faces.size(); f++)
+    {
+        const auto& face = faces[f];
+        // the original face with this texture whose corners all lie on this one's
+        // (first where it was, else moved a little)
+        int best = -1;
+        for (const float limit : {Same, Moved})
+        {
+            float bestScore = 1e30f;
+            std::array<int, 3> bestPoints{};
+            for (size_t o : facesOf[face.texture])
+            {
+                const auto& orig = lod.faces[o];
+                std::array<int, 3> pts{};
+                float score = 0;
+                bool ok = true;
+                for (int c = 0; c < 3 && ok; c++)
+                {
+                    float d = 1e30f;
+                    for (const auto& v : orig.vertices)
+                    {
+                        const float dd = dist2(vertices[face.corners[c].vertex], v.point);
+                        if (dd < d)
+                        {
+                            d = dd;
+                            pts[c] = v.point;
+                        }
+                    }
+                    ok = d < limit;
+                    score += d;
+                }
+                // (each corner a different one of the face's: not a small face
+                // fitted onto a bigger one's single corner)
+                ok = ok && pts[0] != pts[1] && pts[1] != pts[2] && pts[0] != pts[2];
+                if (ok && score < bestScore)
+                {
+                    bestScore = score;
+                    best = static_cast<int>(o);
+                    bestPoints = pts;
+                }
+            }
+            if (best >= 0)
+            {
+                source[f] = bestPoints;
+                break;
+            }
+        }
+        if (best >= 0)
+        {
+            matched++;
+            continue;
+        }
+        for (int c = 0; c < 3; c++)
+        {
+            const auto& at = vertices[face.corners[c].vertex];
+            int nearest = -1;
+            float d = 1e30f;
+            for (int p : pointsOf[face.texture])
+            {
+                if (dist2(at, p) < d)
+                {
+                    d = dist2(at, p);
+                    nearest = p;
+                }
+            }
+            for (size_t p = 0; nearest < 0 && p < lod.points.size(); p++)
+            {
+                if (dist2(at, static_cast<int>(p)) < d)
+                {
+                    d = dist2(at, static_cast<int>(p));
+                    nearest = static_cast<int>(p);
+                }
+            }
+            source[f][c] = nearest;
+        }
+    }
+    // the points: one per edited vertex and original point it stands for
+    MLOD::WriterLod out;
+    out.resolution = lod.resolution;
+    out.properties = lod.properties;
+    std::map<std::pair<int, int>, int> pointOf;
+    std::vector<int> origin;
+    for (size_t f = 0; f < faces.size(); f++)
+    {
+        MLOD::WriterFace face;
+        face.texture = faces[f].texture;
+        face.flags = flagsOf[face.texture];
+        for (int c = 0; c < 3; c++)
+        {
+            const Corner& corner = faces[f].corners[c];
+            const auto key = std::make_pair(corner.vertex, source[f][c]);
+            auto it = pointOf.find(key);
+            if (it == pointOf.end())
+            {
+                it = pointOf.emplace(key, static_cast<int>(out.points.size())).first;
+                MLOD::WriterLod::Point p = vertices[corner.vertex];
+                p.flags = source[f][c] >= 0 ? lod.points[source[f][c]].flags : 0;
+                out.points.push_back(p);
+                origin.push_back(source[f][c]);
+            }
+            out.normals.push_back({corner.nx, corner.ny, corner.nz});
+            face.vertices.push_back({it->second, static_cast<int>(out.normals.size()) - 1, corner.u, corner.v});
+        }
+        out.faces.push_back(face);
+    }
+    // the selections, from those points; a face is in one if all its corners are
     for (const auto& sel : lod.selections)
     {
         MLOD::WriterSelection copy;
@@ -5354,9 +5493,9 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
         copy.pointWeights.assign(out.points.size(), 0.0f);
         for (size_t p = 0; p < out.points.size(); p++)
         {
-            if (nearest[p] >= 0 && static_cast<size_t>(nearest[p]) < sel.pointWeights.size())
+            if (origin[p] >= 0 && static_cast<size_t>(origin[p]) < sel.pointWeights.size())
             {
-                copy.pointWeights[p] = sel.pointWeights[nearest[p]];
+                copy.pointWeights[p] = sel.pointWeights[origin[p]];
             }
         }
         copy.faces.assign(out.faces.size(), false);
@@ -5371,9 +5510,9 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
         }
         out.selections.push_back(std::move(copy));
     }
-    std::cout << "  " << blend.filename().string() << ": " << out.faces.size() << " faces, " << out.points.size()
-              << " points in the outside view (was " << lod.faces.size() << ", " << lod.points.size() << ")"
-              << std::endl;
+    std::cout << "  " << blend.filename().string() << ": " << out.faces.size() << " faces (" << matched
+              << " where they were), " << out.points.size() << " points in the outside view (was "
+              << lod.faces.size() << ", " << lod.points.size() << ")" << std::endl;
     lod = std::move(out);
 }
 
@@ -6058,6 +6197,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
     // the outside view edited in Blender (the OBJ imported, <mod>\models\t72.blend)
     const fs::path editedBlend = GModelFolder.empty() ? fs::path() : GModelFolder / "t72.blend";
     MLOD::WriterLod exported = lods.front();
+    const auto unedited = MLOD::WriteMlod(lods); // (the export for editing is always the original)
     if (!editedBlend.empty() && fs::exists(editedBlend))
     {
         ApplyEditedLod(lods.front(), editedBlend, staging.parent_path() / "t72blend");
@@ -6070,7 +6210,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         // <mod>\models\t72.p3d goes into the mod instead
         fs::create_directories(GModelFolder / "default" / "obj");
         std::ofstream(GModelFolder / "default" / "t72.p3d", std::ios::binary)
-            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+            .write(reinterpret_cast<const char*>(unedited.data()), static_cast<std::streamsize>(unedited.size()));
         const fs::path stockTextures = staging.parent_path() / "t72tex";
         PboCommand::Extract((cwaDir / "DTA" / "Data.pbo").string(), stockTextures.string(), "t72");
         WriteMlodObj(exported, GModelFolder / "default" / "obj" / "t72.obj",
@@ -9199,6 +9339,19 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
         }
         return path;
     };
+    // Ghost Recon's pose looking through binoculars: where the left hand holds them
+    // (the binoculars' proxy); <Ghost Recon>\Data\Motion, from Mods\<mod>\Character\<set>\<chr>
+    GR::Animation binocularPose;
+    {
+        const fs::path bmf =
+            chr.parent_path().parent_path().parent_path().parent_path().parent_path() / "Data" / "Motion" /
+            "1006_tue_binoc_use_base.bmf";
+        if (fs::exists(bmf))
+        {
+            binocularPose = GR::ReadBmf(ReadFile(bmf));
+            options.binocularPose = &binocularPose;
+        }
+    }
     auto lods = GR::ToSoldierLods(lodModels, options);
     // The face (the HEAD material's texture: the soldiers' shared head.rsb, or a
     // specialist's own face): the engine dresses it in one of the class's
@@ -10047,7 +10200,15 @@ void SetupMod(CLI::App& gr)
                     auto it = cache.find(name);
                     if (it == cache.end())
                     {
-                        it = cache.emplace(name, GR::ReadBmf(ReadFile(motion / (name + ".bmf")))).first;
+                        // "<legs>+<animation>": the animation with the legs' pose (LegsOf)
+                        const size_t plus = name.find('+');
+                        it = cache
+                                 .emplace(name, plus == std::string::npos
+                                                    ? GR::ReadBmf(ReadFile(motion / (name + ".bmf")))
+                                                    : LegsOf(GR::ReadBmf(ReadFile(motion / (name.substr(0, plus) + ".bmf"))),
+                                                             GR::ReadBmf(ReadFile(
+                                                                 motion / (name.substr(plus + 1) + ".bmf")))))
+                                 .first;
                     }
                     return it->second;
                 };

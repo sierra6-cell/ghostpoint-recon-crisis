@@ -264,8 +264,13 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         {
             // the twist is being taken back by the body's turn
         }
-        else if (stationary)
+        else if (stationary || (IsGunner(GWorld->GetCameraType()) && input.IsMouseTurnActive()))
         {
+            // (on the move too, turning with the mouse: held to the gun's own
+            // turn (a few degrees) the aim hit that stop while the body, turning
+            // with the weapon's weight, ran ahead and fell behind it, and down
+            // the sights, where the view is the gun, it lurched; past the
+            // floating zone the body turns after it anyway)
             saturate(_gunYRotWanted, floatMin(Type()->_minGunTurn, -torsoLimit),
                      floatMax(Type()->_maxGunTurn, +torsoLimit));
         }

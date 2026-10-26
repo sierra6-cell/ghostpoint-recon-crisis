@@ -129,13 +129,24 @@ bool Man::SimulateAnimations(float& turn, float& moveX, float& moveZ, float delt
 
     saturate(turn, -turnSpeed * deltaT, +turnSpeed * deltaT);
 
-    if (_torsoRealign)
+    if (_torsoRealign || this == GWorld->PlayerOn())
     {
         // The legs turning under the torso do not swing the gun: it stays where
         // it points in the world (its angle to the body taken back by the turn),
         // else the body's turn adds to the gun's own and it overshoots the aim.
+        // The player's gun likewise whenever the body turns: it follows the aim
+        // (held in the world), not the body, whose turn after the aim goes in
+        // starts and stops (down the sights, where the view is the gun, it
+        // lurched).
         _gunYRot -= turn;
         _gunYAimLast -= turn;
+        if (this == GWorld->PlayerOn())
+        {
+            // (and the aim, a world direction, until it is next worked out
+            // against the turned body: else the gun chased where the aim had
+            // been, each frame by that frame's uneven turn)
+            _gunYRotWanted -= turn;
+        }
     }
 
     if (_torsoRealign && fabs(_turnToDo) < 1e-3f)
