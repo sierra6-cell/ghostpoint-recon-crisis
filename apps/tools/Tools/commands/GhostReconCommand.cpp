@@ -32,6 +32,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <tuple>
 #include <cstring>
 #include <sstream>
 #include <cmath>
@@ -1440,6 +1441,8 @@ fs::path FindBlender()
 // world space) and empties, one per line:
 //   O <object>          a mesh object; then its positions:
 //   V x y z
+//   G <group>\t<group>...  its vertex groups, if it has any; then per vertex in any:
+//   W <vertex> <group> <weight> [<group> <weight>...]
 //   T <n> <stem>|<path> texture n: the image file's name and full path
 //   F <n> then per corner: <position> u v nx ny nz   (one triangle, texture n)
 //   E <name> x y z      an empty
@@ -1485,6 +1488,11 @@ for ob in bpy.context.scene.objects:
     for v in me.vertices:
         p = m @ v.co
         lines.append("V %r %r %r" % (p.x, p.y, p.z))
+    if ob.vertex_groups:
+        lines.append("G " + "\t".join(g.name for g in ob.vertex_groups))
+        for v in me.vertices:
+            if v.groups:
+                lines.append("W %d %s" % (v.index, " ".join("%d %r" % (g.group, g.weight) for g in v.groups)))
     uv = me.uv_layers.active.data if me.uv_layers.active else None
     texs = [texture(s.material) for s in ev.material_slots]
     for t in me.loop_triangles:
@@ -1500,6 +1508,35 @@ for ob in bpy.context.scene.objects:
     ev.to_mesh_clear()
 with open(out, "w", encoding="utf-8") as f:
     f.write("\n".join(lines) + "\n")
+)PY";
+
+// Gives a .blend's meshes vertex groups and saves it, from a file of
+//   O <object> <vertices>   (left alone if it has other than that many vertices)
+//   G <group>\t<group>...
+//   W <vertex> <group> <weight> [<group> <weight>...]
+const char* BlendGroupsScript = R"PY(
+import bpy, sys
+src = sys.argv[sys.argv.index("--") + 1]
+ob = None
+names = []
+for line in open(src, encoding="utf-8").read().splitlines():
+    if line.startswith("O "):
+        name, count = line[2:].rsplit(" ", 1)
+        ob = bpy.data.objects.get(name)
+        if ob is None or ob.type != 'MESH' or len(ob.data.vertices) != int(count):
+            print("left alone:", name)
+            ob = None
+    elif line.startswith("G ") and ob is not None:
+        names = line[2:].split("\t")
+        for n in names:
+            if ob.vertex_groups.get(n) is None:
+                ob.vertex_groups.new(name=n)
+    elif line.startswith("W ") and ob is not None:
+        parts = line[2:].split()
+        v = int(parts[0])
+        for i in range(1, len(parts), 2):
+            ob.vertex_groups[names[int(parts[i])]].add([v], float(parts[i + 1]), 'REPLACE')
+bpy.ops.wm.save_mainfile()
 )PY";
 
 // A .blend as a Ghost Recon model (one object per Blender object, one mesh per
@@ -2927,6 +2964,15 @@ StatePlan PlanState(const std::string& state)
                 motion = run ? Motion::RunForward : Motion::WalkForward;
             }
         }
+    }
+
+    // Standing moves Ghost Recon has nothing for (taking a flag, treating the
+    // wounded, ladders, orders, getting in, civilians...): the relaxed stance,
+    // the rifle lowered, not the combat stance aiming straight ahead.
+    if (stance == Stance::Upright && hands == Hands::Rifle && motion == Motion::Idle && name != "Combat" &&
+        state != "CombatRelaxed")
+    {
+        return PlanState("CombatRelaxed");
     }
 
     static const char* stanceName[] = {"u", "c", "p"};
@@ -5307,17 +5353,45 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
         Corner corners[3];
     };
     std::vector<MLOD::WriterLod::Point> vertices; // engine space
+    std::vector<std::map<std::string, float>> vertexGroups; // each vertex's groups and weights
+    std::vector<std::pair<std::string, int>> objects;      // the meshes and where their vertices start
     std::vector<EditedFace> faces;
     {
         std::ifstream in(dump);
         std::string line, texture;
+        std::vector<std::string> groupNames;
         bool skip = false;
         int objectBase = 0;
         while (std::getline(in, line))
         {
             std::istringstream s(line.size() > 2 ? line.substr(2) : std::string());
-            if (line.rfind("O ", 0) == 0)
+            if (line.rfind("G ", 0) == 0)
             {
+                groupNames.clear();
+                std::istringstream names(line.substr(2));
+                for (std::string n; std::getline(names, n, '\t');)
+                {
+                    groupNames.push_back(n);
+                }
+            }
+            else if (line.rfind("W ", 0) == 0)
+            {
+                int v, g;
+                float w;
+                s >> v;
+                while (s >> g >> w)
+                {
+                    if (g >= 0 && static_cast<size_t>(g) < groupNames.size() &&
+                        static_cast<size_t>(objectBase + v) < vertexGroups.size())
+                    {
+                        vertexGroups[objectBase + v][groupNames[g]] = w;
+                    }
+                }
+            }
+            else if (line.rfind("O ", 0) == 0)
+            {
+                groupNames.clear();
+                objects.push_back({line.substr(2), static_cast<int>(vertices.size())});
                 std::string name = Lower(line.substr(2));
                 if (const size_t dot = name.rfind('.'); dot != std::string::npos && dot + 4 == name.size() &&
                                                          std::isdigit(static_cast<unsigned char>(name[dot + 1])))
@@ -5344,6 +5418,7 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
                 // Blender's space: the engine's with Y and Z swapped (vertices of
                 // left-out objects too, keeping the indices)
                 vertices.push_back({bx, bz, by, 0});
+                vertexGroups.emplace_back();
             }
             else if (line.rfind("F ", 0) == 0 && !skip)
             {
@@ -5456,12 +5531,59 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
             source[f][c] = nearest;
         }
     }
-    // the points: one per edited vertex and original point it stands for
+    // The moving parts the .blend's vertex groups (named after them) hold: a
+    // face is in one if all its corners are in its group. Others come from the
+    // original, as above.
+    std::set<std::string> grouped;
+    for (const auto& sel : lod.selections)
+    {
+        if (sel.name.rfind("proxy:", 0) == 0)
+        {
+            continue;
+        }
+        for (const auto& groups : vertexGroups)
+        {
+            if (groups.count(sel.name))
+            {
+                grouped.insert(sel.name);
+                break;
+            }
+        }
+    }
+    // each face's grouped parts (the same vertex can be a point of several: a
+    // hatch's edge where it meets the roof, a point of each)
+    std::vector<int> partsOf(faces.size(), 0);
+    std::vector<std::set<std::string>> partSets;
+    std::map<std::set<std::string>, int> partSetIndex;
+    for (size_t f = 0; f < faces.size(); f++)
+    {
+        std::set<std::string> parts;
+        for (const auto& name : grouped)
+        {
+            bool all = true;
+            for (const auto& c : faces[f].corners)
+            {
+                auto w = vertexGroups[c.vertex].find(name);
+                all = all && w != vertexGroups[c.vertex].end() && w->second > 0;
+            }
+            if (all)
+            {
+                parts.insert(name);
+            }
+        }
+        auto [it, added] = partSetIndex.emplace(parts, static_cast<int>(partSets.size()));
+        if (added)
+        {
+            partSets.push_back(parts);
+        }
+        partsOf[f] = it->second;
+    }
+    // the points: one per edited vertex, original point it stands for and parts
     MLOD::WriterLod out;
     out.resolution = lod.resolution;
     out.properties = lod.properties;
-    std::map<std::pair<int, int>, int> pointOf;
-    std::vector<int> origin;
+    std::map<std::tuple<int, int, int>, int> pointOf;
+    std::vector<int> origin, pointVertex, pointParts;
     for (size_t f = 0; f < faces.size(); f++)
     {
         MLOD::WriterFace face;
@@ -5470,7 +5592,7 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
         for (int c = 0; c < 3; c++)
         {
             const Corner& corner = faces[f].corners[c];
-            const auto key = std::make_pair(corner.vertex, source[f][c]);
+            const auto key = std::make_tuple(corner.vertex, source[f][c], partsOf[f]);
             auto it = pointOf.find(key);
             if (it == pointOf.end())
             {
@@ -5479,6 +5601,8 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
                 p.flags = source[f][c] >= 0 ? lod.points[source[f][c]].flags : 0;
                 out.points.push_back(p);
                 origin.push_back(source[f][c]);
+                pointVertex.push_back(corner.vertex);
+                pointParts.push_back(partsOf[f]);
             }
             out.normals.push_back({corner.nx, corner.ny, corner.nz});
             face.vertices.push_back({it->second, static_cast<int>(out.normals.size()) - 1, corner.u, corner.v});
@@ -5491,9 +5615,17 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
         MLOD::WriterSelection copy;
         copy.name = sel.name;
         copy.pointWeights.assign(out.points.size(), 0.0f);
+        const bool isGrouped = grouped.count(sel.name) > 0;
         for (size_t p = 0; p < out.points.size(); p++)
         {
-            if (origin[p] >= 0 && static_cast<size_t>(origin[p]) < sel.pointWeights.size())
+            if (isGrouped)
+            {
+                if (partSets[pointParts[p]].count(sel.name))
+                {
+                    copy.pointWeights[p] = vertexGroups[pointVertex[p]].at(sel.name);
+                }
+            }
+            else if (origin[p] >= 0 && static_cast<size_t>(origin[p]) < sel.pointWeights.size())
             {
                 copy.pointWeights[p] = sel.pointWeights[origin[p]];
             }
@@ -5512,7 +5644,74 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
     }
     std::cout << "  " << blend.filename().string() << ": " << out.faces.size() << " faces (" << matched
               << " where they were), " << out.points.size() << " points in the outside view (was "
-              << lod.faces.size() << ", " << lod.points.size() << ")" << std::endl;
+              << lod.faces.size() << ", " << lod.points.size() << "), " << grouped.size()
+              << " parts from its vertex groups" << std::endl;
+    // No groups yet: the parts as worked out go into the .blend as vertex
+    // groups, to put right there what the guess got wrong (a face of the hatch
+    // left on the roof, one of the roof taken along). The .blend as it was is
+    // kept beside it.
+    if (grouped.empty())
+    {
+        std::vector<size_t> named; // the selections that become groups (not the proxies)
+        for (size_t s = 0; s < out.selections.size(); s++)
+        {
+            if (out.selections[s].name.rfind("proxy:", 0) != 0)
+            {
+                named.push_back(s);
+            }
+        }
+        const fs::path groupsFile = work / "groups.txt";
+        {
+            std::ofstream g(groupsFile);
+            for (size_t o = 0; o < objects.size(); o++)
+            {
+                const int begin = objects[o].second;
+                const int end = o + 1 < objects.size() ? objects[o + 1].second : static_cast<int>(vertices.size());
+                g << "O " << objects[o].first << " " << (end - begin) << "\nG ";
+                for (size_t n = 0; n < named.size(); n++)
+                {
+                    g << (n ? "\t" : "") << out.selections[named[n]].name;
+                }
+                g << "\n";
+                // a vertex is in a group if a face of the part has it
+                std::map<int, std::map<int, float>> weights;
+                for (size_t f = 0; f < out.faces.size(); f++)
+                {
+                    for (size_t n = 0; n < named.size(); n++)
+                    {
+                        const auto& sel = out.selections[named[n]];
+                        if (!sel.faces[f])
+                        {
+                            continue;
+                        }
+                        for (const auto& v : out.faces[f].vertices)
+                        {
+                            const int vertex = pointVertex[v.point];
+                            if (vertex >= begin && vertex < end)
+                            {
+                                float& w = weights[vertex - begin][static_cast<int>(n)];
+                                w = std::max(w, sel.pointWeights[v.point]);
+                            }
+                        }
+                    }
+                }
+                for (const auto& [vertex, ws] : weights)
+                {
+                    g << "W " << vertex;
+                    for (const auto& [n, w] : ws)
+                    {
+                        g << " " << n << " " << w;
+                    }
+                    g << "\n";
+                }
+            }
+        }
+        const fs::path kept = blend.parent_path() / (blend.stem().string() + "_before_groups.blend");
+        fs::copy_file(blend, kept, fs::copy_options::overwrite_existing);
+        RunBlender(blend, BlendGroupsScript, "blend_groups.py", {groupsFile.string()}, work);
+        std::cout << "  " << blend.filename().string() << ": the moving parts written into it as vertex groups ("
+                  << kept.filename().string() << " is it as it was)" << std::endl;
+    }
     lod = std::move(out);
 }
 
