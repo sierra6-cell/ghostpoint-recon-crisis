@@ -408,6 +408,16 @@ bool Man::CalculateAimWeapon(int weapon, Vector3& dir, Target* target)
         switch (mode->_ammo->_simulation)
         {
             case AmmoShotBullet:
+                // slowed by the air (its calibre's drag, the speed falling as
+                // exp(k x)): longer in flight, so it falls and leads further
+                if (const ParamEntry* drag = aInfo->_parClass->FindEntry("bulletAirFriction"))
+                {
+                    const float k = -static_cast<float>(*drag);
+                    if (k > 0 && aInfo->_initSpeed > 0)
+                    {
+                        time = (expf(k * dist) - 1) / (k * aInfo->_initSpeed);
+                    }
+                }
                 break;
             case AmmoShotShell:
                 if (aInfo->_initSpeed < 30)

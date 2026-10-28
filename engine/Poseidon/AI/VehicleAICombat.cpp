@@ -2059,6 +2059,14 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     }
 
     Entity* shell = NewShot(this, type, nullptr);
+    // the round's calibre's air drag (its magazine's bulletAirFriction)
+    if (ShotBullet* bullet = dyn_cast<ShotBullet>(shell))
+    {
+        if (const ParamEntry* drag = aInfo->_parClass->FindEntry("bulletAirFriction"))
+        {
+            bullet->SetAirFriction(*drag);
+        }
+    }
     if (ShotBullet* bullet = dyn_cast<ShotBullet>(shell))
     {
         const WeaponType* weaponType = slot._weapon;
@@ -2088,7 +2096,10 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
             const float e[3] = {eye.X(), eye.Y(), eye.Z()};
             const float s[3] = {sight.X(), sight.Y(), sight.Z()};
             float d[3];
-            WeaponHandling::ZeroedDirection(m, e, s, WeaponHandling::ZeroRange(aInfo->_initSpeed), aInfo->_initSpeed,
+            // (the weapon's own zero where its sight has one: zeroRange)
+            const ParamEntry* zero = slot._weapon->_parClass->FindEntry("zeroRange");
+            const float range = zero ? static_cast<float>(*zero) : WeaponHandling::ZeroRange(aInfo->_initSpeed);
+            WeaponHandling::ZeroedDirection(m, e, s, range, aInfo->_initSpeed,
                                             round->AirFriction(), round->CoefGravity(), d);
             wDirection = Vector3(d[0], d[1], d[2]);
         }

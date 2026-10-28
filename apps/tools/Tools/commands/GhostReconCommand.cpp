@@ -2307,16 +2307,15 @@ void SetupSightImport(CLI::App& gr)
 
 // Where a hand-held weapon's rounds strike, seen through its sight: the engine's
 // flight (WeaponHandling::ZeroedDirection: aimed down the sights the round is
-// fired to cross the line of sight at the weapon's battle zero, then falls with
-// the bullets' air friction), as angles below the aim, by range.
-std::vector<GR::RangeMark> BulletImpacts(float muzzleVelocity, float sightHeight, const std::vector<float>& ranges)
+// fired to cross the line of sight at `zero`, then falls, slowed by its
+// calibre's air drag, `airFriction`), as angles below the aim, by range.
+std::vector<GR::RangeMark> BulletImpacts(float muzzleVelocity, float sightHeight, float airFriction, float zero,
+                                         const std::vector<float>& ranges)
 {
-    constexpr float AirFriction = -0.0005f; // every bullet's (ShotShell)
     constexpr float BulletLife = 3;         // s (ShotBullet)
     const float muzzle[3] = {0, 0, 0}, eye[3] = {0, sightHeight, 0}, sight[3] = {0, 0, 1};
     float dir[3];
-    Poseidon::WeaponHandling::ZeroedDirection(muzzle, eye, sight, Poseidon::WeaponHandling::ZeroRange(muzzleVelocity),
-                                              muzzleVelocity, AirFriction, 1, dir);
+    Poseidon::WeaponHandling::ZeroedDirection(muzzle, eye, sight, zero, muzzleVelocity, airFriction, 1, dir);
     std::vector<GR::RangeMark> marks;
     float p[3] = {0, 0, 0}, v[3] = {dir[0] * muzzleVelocity, dir[1] * muzzleVelocity, dir[2] * muzzleVelocity};
     float t = 0;
@@ -2328,7 +2327,7 @@ std::vector<GR::RangeMark> BulletImpacts(float muzzleVelocity, float sightHeight
             const float speed = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
             for (int k = 0; k < 3; k++)
             {
-                float a = v[k] * speed * AirFriction;
+                float a = v[k] * speed * airFriction;
                 if (k == 1)
                 {
                     a -= 9.81f;
@@ -2354,9 +2353,12 @@ void SetupDropChart(CLI::App& gr)
     static std::string name, output;
     static float velocity = 0, height = 0.07f;
     static float magnify = 1;
+    static float drag = -0.0005f, zero = 0;
     static int size = 2048;
     cmd->add_option("sight", name, "Sight (acog, pvs4, pso1, ...)")->required();
     cmd->add_option("--magnify", magnify, "Show the middle this many times larger (to read the marks)");
+    cmd->add_option("--drag", drag, "The round's bulletAirFriction (default: the engine's -0.0005)");
+    cmd->add_option("--zero", zero, "Zero range (m; default: the engine's, by muzzle velocity)");
     cmd->add_option("velocity", velocity, "Muzzle velocity (m/s; the weapon's initSpeed)")->required();
     cmd->add_option("output", output, "Output image (.png)")->required();
     cmd->add_option("--height", height, "Sight above the bore (m)");
@@ -2378,10 +2380,11 @@ void SetupDropChart(CLI::App& gr)
                     o.aspect = 4.0f / 3;
                 }
                 o.tanHalfFov /= magnify;
-                o.impacts = BulletImpacts(velocity, height, {100, 200, 300, 400, 500, 600, 700, 800});
+                const float zeroAt = zero > 0 ? zero : Poseidon::WeaponHandling::ZeroRange(velocity);
+                o.impacts = BulletImpacts(velocity, height, drag, zeroAt, {100, 200, 300, 400, 500, 600, 700, 800});
                 const float half = std::atan(o.tanHalfFov * magnify * 0.75f) * 1000 * 0.84f; // the field's radius
-                std::cout << name << ", " << velocity << " m/s, zeroed at "
-                          << Poseidon::WeaponHandling::ZeroRange(velocity) << " m (field of view "
+                std::cout << name << ", " << velocity << " m/s, drag " << drag << ", zeroed at "
+                          << zeroAt << " m (field of view "
                           << 2 * half << " mrad across):" << std::endl;
                 for (const auto& m : o.impacts)
                 {
@@ -4781,6 +4784,63 @@ const std::vector<std::vector<const char*>> MagazineFamilies = {
     {"GR_9A91", "GR_Groza"},                                 // 9x39 mm
     {"GR_SVD", "GR_SVDS", "SVDDragunov"},                    // 7.62x54R, SVD box
 };
+
+// Each calibre's air drag, as the engine flies bullets (dv/dt = k v|v|, so the
+// speed falls as exp(k x) with distance): k from the real round's speed at the
+// muzzle and downrange (ballistic tables; 500 m for rifles, 100 m for pistol
+// calibres), written to its magazines as bulletAirFriction. Every bullet had
+// the same -0.0005, a third to a half of most rounds' real drag.
+struct Calibre
+{
+    float airFriction;
+    std::vector<const char*> magazines;
+};
+const std::vector<Calibre> Calibres = {
+    // 5.56x45 M855: 948 m/s, 543 m/s at 500 m
+    {-0.00110f, {"GR_M16", "GR_M4", "GR_SA80", "GR_OICW", "GR_M249", "M16", "M4"}},
+    // 5.45x39 7N6: 880 m/s, 520 m/s
+    {-0.00105f, {"GR_AK74", "GR_AKS74U", "GR_RPK74", "GR_AN94", "AK74", "AK74SU"}},
+    // 7.62x39 M43: 715 m/s, 340 m/s
+    {-0.00149f, {"GR_AK47", "GR_VZ58", "AK47", "AK47CZ"}},
+    // 7.62x51 M80 ball: 853 m/s, 540 m/s
+    {-0.00091f, {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "M60"}},
+    // 7.62x51 M118 match (the sniper rifles): 790 m/s, 560 m/s
+    {-0.00069f, {"GR_M24", "GR_M21", "GR_SR25", "GR_SR25SD", "GR_PSG1", "GR_L96", "GR_M98", "M21"}},
+    // 7.62x54R LPS: 830 m/s, 530 m/s
+    {-0.00090f, {"GR_PKM", "GR_DP", "GR_RP46", "PK"}},
+    // 7.62x54R 7N1 sniper (SVD): 823 m/s, 555 m/s
+    {-0.00078f, {"GR_SVD", "GR_SVDS", "SVDDragunov"}},
+    // 9x39 SP-5: 290 m/s, 245 m/s at 300 m
+    {-0.00056f, {"GR_9A91", "GR_Groza"}},
+    // 12.7x99 M33: 890 m/s, 690 m/s
+    {-0.00051f, {"GR_M82"}},
+    // 9x19: 400 m/s, 335 m/s at 100 m
+    {-0.00170f, {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_Z84", "GR_SA25", "HK", "CZ75"}},
+    // 9x18, .380, .45 ACP, 7.62x25: slower, blunter pistol rounds
+    {-0.00180f, {"GR_Makarov", "GR_Bizon", "GR_HK4", "GR_M1911", "Tokarev"}},
+};
+
+// The bulletAirFriction line for magazine class `magazine` ("" if none).
+std::string BulletDragLine(const std::string& magazine)
+{
+    for (const Calibre& c : Calibres)
+    {
+        for (const char* m : c.magazines)
+        {
+            if (magazine == m)
+            {
+                std::ostringstream o;
+                o << "\t\tbulletAirFriction=" << c.airFriction << ";\n";
+                return o.str();
+            }
+        }
+    }
+    return "";
+}
+
+// Weapons zeroed at 100 m (the reticle's centre; ZeroRange otherwise): those
+// whose telescopes mark the drop beyond it (the PSO-1, the AN/PVS-4).
+const char* const ZeroedAt100[] = {"GR_SVD", "GR_SVDS", "GR_M240NV"};
 
 // The magazines[] body for a weapon whose own magazine is `own`.
 std::string MagazineList(const std::string& own)
@@ -8423,6 +8483,8 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 {
                     o << "\t\topticsNightVision=1;\n";
                 }
+                // (their reticles' centre is 100 m, the drop marked below it)
+                o << "\t\tzeroRange=100;\n";
             }
             return o.str();
         };
@@ -9092,6 +9154,14 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             if (!velocity.empty())
             {
                 cfg << "\t\tinitSpeed=" << velocity << ";\n";
+            }
+            cfg << BulletDragLine(plan.className);
+        }
+        for (const char* zeroed : ZeroedAt100)
+        {
+            if (std::string(plan.className) == zeroed)
+            {
+                cfg << "\t\tzeroRange=100;\n";
             }
         }
 
@@ -10897,6 +10967,7 @@ void SetupMod(CLI::App& gr)
                         std::string optics = WriteSight(staging, s.sight, zoom > 0 ? zoom : s.zoom, file);
                         stock << "\tclass " << s.className << ": " << s.base << "\n\t{\n\t\tmodelOptics=\"" << optics
                               << "\";\n";
+                        stock << BulletDragLine(s.className);
                         if (zoom > 0)
                         {
                             stock << "\t\topticsZoomMin=" << zoom << ";\n\t\topticsZoomMax=" << zoom << ";\n";
