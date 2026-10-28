@@ -989,6 +989,7 @@ const SightSpec SightSpecs[] = {
     {"reflex", GR::SightKind::Reflex, 0},                                 // Trijicon reflex, 1x
     {"aimpoint", GR::SightKind::Aimpoint, 0},                             // Aimpoint (M68 CCO), 1x
     {"pvs4", GR::SightKind::PVS4, UnmagnifiedSightZoom / 3.6f},           // AN/PVS-4, 3.6x
+    {"pso1", GR::SightKind::Blank, UnmagnifiedSightZoom / 4},              // PSO-1, 4x (no reticle drawn)
 };
 
 const SightSpec& Sight(GR::SightKind kind)
@@ -2301,6 +2302,104 @@ void SetupSightImport(CLI::App& gr)
                 throw CLI::RuntimeError(1);
             }
             std::cout << input << " -> " << output << " (aim " << ax << ", " << ay << ")" << std::endl;
+        });
+}
+
+// Where a hand-held weapon's rounds strike, seen through its sight: the engine's
+// flight (WeaponHandling::ZeroedDirection: aimed down the sights the round is
+// fired to cross the line of sight at the weapon's battle zero, then falls with
+// the bullets' air friction), as angles below the aim, by range.
+std::vector<GR::RangeMark> BulletImpacts(float muzzleVelocity, float sightHeight, const std::vector<float>& ranges)
+{
+    constexpr float AirFriction = -0.0005f; // every bullet's (ShotShell)
+    constexpr float BulletLife = 3;         // s (ShotBullet)
+    const float muzzle[3] = {0, 0, 0}, eye[3] = {0, sightHeight, 0}, sight[3] = {0, 0, 1};
+    float dir[3];
+    Poseidon::WeaponHandling::ZeroedDirection(muzzle, eye, sight, Poseidon::WeaponHandling::ZeroRange(muzzleVelocity),
+                                              muzzleVelocity, AirFriction, 1, dir);
+    std::vector<GR::RangeMark> marks;
+    float p[3] = {0, 0, 0}, v[3] = {dir[0] * muzzleVelocity, dir[1] * muzzleVelocity, dir[2] * muzzleVelocity};
+    float t = 0;
+    constexpr float dt = 0.0005f;
+    for (float range : ranges)
+    {
+        while (p[2] < range && t < BulletLife)
+        {
+            const float speed = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            for (int k = 0; k < 3; k++)
+            {
+                float a = v[k] * speed * AirFriction;
+                if (k == 1)
+                {
+                    a -= 9.81f;
+                }
+                p[k] += v[k] * dt;
+                v[k] += a * dt;
+            }
+            t += dt;
+        }
+        if (p[2] < range)
+        {
+            break; // the round is gone before it gets there
+        }
+        // below the line of sight, as an angle from the eye
+        marks.push_back({range, std::atan((sightHeight - p[1]) / range) * 1000, 0});
+    }
+    return marks;
+}
+
+void SetupDropChart(CLI::App& gr)
+{
+    auto* cmd = gr.add_subcommand("drop-chart", "Draw a sight picture with where the rounds strike at each range");
+    static std::string name, output;
+    static float velocity = 0, height = 0.07f;
+    static float magnify = 1;
+    static int size = 2048;
+    cmd->add_option("sight", name, "Sight (acog, pvs4, pso1, ...)")->required();
+    cmd->add_option("--magnify", magnify, "Show the middle this many times larger (to read the marks)");
+    cmd->add_option("velocity", velocity, "Muzzle velocity (m/s; the weapon's initSpeed)")->required();
+    cmd->add_option("output", output, "Output image (.png)")->required();
+    cmd->add_option("--height", height, "Sight above the bore (m)");
+    cmd->add_option("--size", size, "Picture size in pixels (square)");
+    cmd->callback(
+        []()
+        {
+            for (const SightSpec& s : SightSpecs)
+            {
+                if (name != s.name)
+                {
+                    continue;
+                }
+                GR::IronSightOptions o;
+                o.width = o.height = size;
+                o.tanHalfFov = s.zoom > 0 ? s.zoom : UnmagnifiedSightZoom;
+                if (o.tanHalfFov <= Poseidon::WeaponHandling::ScopeZoomMax)
+                {
+                    o.aspect = 4.0f / 3;
+                }
+                o.tanHalfFov /= magnify;
+                o.impacts = BulletImpacts(velocity, height, {100, 200, 300, 400, 500, 600, 700, 800});
+                const float half = std::atan(o.tanHalfFov * magnify * 0.75f) * 1000 * 0.84f; // the field's radius
+                std::cout << name << ", " << velocity << " m/s, zeroed at "
+                          << Poseidon::WeaponHandling::ZeroRange(velocity) << " m (field of view "
+                          << 2 * half << " mrad across):" << std::endl;
+                for (const auto& m : o.impacts)
+                {
+                    std::cout << "  " << m.range << " m: " << m.drop << " mrad (" << m.drop * 3.43775f << " MOA) "
+                              << (m.drop >= 0 ? "low" : "high") << (std::fabs(m.drop) > half ? ", outside the view" : "")
+                              << std::endl;
+                }
+                auto img = Poseidon::Image::FromRGBA(size, size, GR::DrawSightPicture(s.kind, o));
+                if (!img.Save(output))
+                {
+                    std::cerr << "Error: cannot write " << output << std::endl;
+                    throw CLI::RuntimeError(1);
+                }
+                std::cout << "  -> " << output << std::endl;
+                return;
+            }
+            std::cerr << "Error: unknown sight " << name << std::endl;
+            throw CLI::RuntimeError(1);
         });
 }
 
@@ -4190,7 +4289,9 @@ const WeaponPlan WeaponPlans[] = {
     {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, GR::SightKind::M9},
     {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, GR::SightKind::M1911},
     {"at4.gun", "GR_AT4", "AT4Launcher", "AT4", false, GR::SightKind::AT4},
-    {"russianat4.gun", "GR_RPG29", "RPGLauncher", "RPG-29", false, GR::SightKind::PGO},
+    // (the RPG-75's rockets, reloadable: the RPG-75 itself is single-shot)
+    {"russianat4.gun", "GR_RPG29", "RPGLauncher", "RPG-29", false, GR::SightKind::PGO, nullptr, nullptr,
+     "\t\tdisposable=0;\n"},
 
     // Ghost Recon's OICW (the XM29's 5.56 mm half, its sight at 3x), also with
     // its 20 mm launcher (on the M203's grenades)
@@ -4494,7 +4595,7 @@ const EastSoldier EastSoldiers[] = {
     {"SoldierEMG", "SoldierEB", "ru_gunner", R"("GR_RPK74","Throw","Put")",
      R"("GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74")"},
     {"SoldierELAW", "SoldierEB", "ru_rifleman", R"("GR_AK74","RPGLauncher","Throw","Put")",
-     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","RPGLauncher","RPGLauncher","RPGLauncher")"},
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","RPGLauncher")"},
     {"SoldierEAT", "SoldierELAW", "ru_rifleman", R"("GR_AK74","AT4Launcher","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","AT4Launcher")"},
     {"SoldierEAA", "SoldierELAW", "ru_rifleman", R"("GR_AK74","9K32Launcher","Throw","Put")",
@@ -4530,7 +4631,7 @@ const EastSoldier WestSoldiers[] = {
      R"("GR_M16","GR_M16","GR_M16","GR_M16")"},
     {"SoldierWMG", "SoldierWB", "us_support", R"("GR_M249","Throw","Put")", R"("GR_M249","GR_M249","GR_M249")"},
     {"SoldierWLAW", "SoldierWB", "us_demolition", R"("GR_M4","LAWLauncher","Throw","Put")",
-     R"("GR_M4","GR_M4","GR_M4","GR_M4","LAWLauncher","LAWLauncher","LAWLauncher")"},
+     R"("GR_M4","GR_M4","GR_M4","GR_M4","LAWLauncher")"},
     {"SoldierWAT", "SoldierWLAW", "us_demolition", R"("GR_M4","CarlGustavLauncher","Throw","Put")",
      R"("GR_M4","GR_M4","GR_M4","GR_M4","CarlGustavLauncher")"},
     {"SoldierWAA", "SoldierWLAW", "us_demolition", R"("GR_M4","AALauncher","Throw","Put")",
@@ -4540,7 +4641,7 @@ const EastSoldier WestSoldiers[] = {
     {"SoldierWSniper", "SoldierWB", "us_sniper", R"("GR_M24","GR_M9","Throw","Put")",
      R"("GR_M24","GR_M24","GR_M24","GR_M24","GR_M24","GR_M24","GR_M9","GR_M9")"},
     {"SoldierWLAWSniper", "SoldierWSniper", "us_sniper", R"("GR_M24","LAWLauncher","Throw","Put")",
-     R"("GR_M24","GR_M24","GR_M24","GR_M24","LAWLauncher","LAWLauncher")"},
+     R"("GR_M24","GR_M24","GR_M24","GR_M24","LAWLauncher")"},
     {"SoldierWMiner", "SoldierWB", "us_demolition", R"("GR_M4","Binocular","Throw","Put")",
      R"("GR_M4","GR_M4","GR_M4","GR_M4","Mine","Mine","Mine")"},
     {"OfficerW", "SoldierWB", "us_gordon", R"("GR_M4","Binocular","GR_M9","Throw","Put")",
@@ -10809,6 +10910,12 @@ void SetupMod(CLI::App& gr)
                                 stock << "\t\tinitSpeed=" << round->speed << ";\n\t\tcanLock=0;\n";
                             }
                         }
+                        // the LAW and the RPG-75 are single-shot: loaded with their one
+                        // rocket, thrown away fired (Man::KeepDisposableLaunchers)
+                        if (std::string(s.className) == "LAWLauncher" || std::string(s.className) == "RPGLauncher")
+                        {
+                            stock << "\t\tdisposable=1;\n";
+                        }
                         if (std::string(s.className) == "AT4Launcher")
                         {
                             stock << "\t\tinitSpeed=30;\n\t\tcanLock=1;\n";
@@ -10838,6 +10945,12 @@ void SetupMod(CLI::App& gr)
                              "\t\tsideAirFriction=1;\n\t\tirLock=1;\n\t\tmanualControl=1;\n\t\tmaxControlRange=200;\n"
                              "\t\tmaneuvrability=1;\n\t};\n";
                     stock << "};\n";
+                    // what a soldier may carry (InventoryRules): magazines for his
+                    // rifle (fewer with an under-barrel grenade launcher or shotgun,
+                    // whose rounds count apart), grenades, a reloadable launcher's rockets
+                    stock << "class CfgGRInventory\n{\n\tprimary=10;\n\tprimaryWithGrenadeLauncher=6;\n"
+                             "\tgrenadeLauncher=6;\n\tprimaryWithShotgun=8;\n\tshotgun=4;\n\tfrag=2;\n\tsmoke=2;\n"
+                             "\trockets=2;\n};\n";
                     // the weapon select screen's pools (see WeaponPools)
                     stock << "class CfgGRWeaponPools\n{\n";
                     for (const char* side : {"West", "East", "Resistance"})
@@ -11121,6 +11234,7 @@ void GhostReconCommand::Setup(CLI::App& app)
     SetupPose(*gr);
     SetupSight(*gr);
     SetupSightDraw(*gr);
+    SetupDropChart(*gr);
     SetupSightImport(*gr);
     SetupObj(*gr);
     SetupCamo(*gr);

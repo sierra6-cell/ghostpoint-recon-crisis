@@ -4,6 +4,7 @@
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/AI/AI.hpp>
+#include <Poseidon/AI/InventoryRules.hpp>
 #include <Poseidon/AI/LicensePlateTextTuning.hpp>
 #include <Poseidon/AI/AIRadio.hpp>
 #include <Poseidon/World/World.hpp>
@@ -452,13 +453,23 @@ void EntityAIType::Load(const ParamEntry& par)
     }
     const ParamEntry& magazineCargo = par >> "TransportMagazines";
     n = magazineCargo.GetEntryCount();
-    _magazineCargo.Resize(n);
+    _magazineCargo.Resize(0);
     for (int i = 0; i < n; i++)
     {
         const ParamEntry& par = magazineCargo.GetEntry(i);
         RStringB magazine = par >> "magazine";
-        _magazineCargo[i].magazine = MagazineTypes.New(magazine);
-        _magazineCargo[i].count = par >> "count";
+        Ref<MagazineType> type = MagazineTypes.New(magazine);
+        // a single-shot launcher's rocket is carried as the launcher, loaded
+        if (InventoryRules::IsDisposable(type))
+        {
+            WeaponCargoItem& item = _weaponCargo[_weaponCargo.Add()];
+            item.weapon = WeaponTypes.New(magazine);
+            item.count = par >> "count";
+            continue;
+        }
+        MagazineCargoItem& item = _magazineCargo[_magazineCargo.Add()];
+        item.magazine = type;
+        item.count = par >> "count";
     }
 
     _minCost = _maxSpeed > 0 ? 3.6 / _maxSpeed : 1e10;
@@ -1640,6 +1651,16 @@ bool EntityAI::CheckMagazine(const Magazine* magazine, AutoArray<Ref<const Magaz
 
     int maxSlots = GetType()->_weaponSlots;
 
+    // the mod's inventory: rifle magazines, grenades and rockets by count
+    // (InventoryRules); the stock slots only for the rest
+    const bool rules = InventoryRules::Active() && (maxSlots & MaskSlotItem) != 0;
+    const WeaponType* primary = rules ? InventoryRules::PrimaryOf(this) : nullptr;
+    if (rules && InventoryRules::KindOf(magazine->_type, primary, InventoryRules::LauncherFor(this, magazine->_type)) !=
+                     InventoryRules::Kind::Other)
+    {
+        return InventoryRules::MayCarry(this, magazine->_type);
+    }
+
     AI_ERROR((slots & (MaskSlotItem | MaskSlotHandGunItem)) == slots);
     const int itemMax = maxSlots & MaskSlotItem;
     const int itemMaxHandGun = maxSlots & MaskSlotHandGunItem;
@@ -1656,6 +1677,11 @@ bool EntityAI::CheckMagazine(const Magazine* magazine, AutoArray<Ref<const Magaz
     for (int i = 0; i < _magazines.Size(); i++)
     {
         const Magazine* magazineI = _magazines[i];
+        if (rules && InventoryRules::KindOf(magazineI->_type, primary, InventoryRules::LauncherFor(this, magazineI->_type)) !=
+                         InventoryRules::Kind::Other)
+        {
+            continue; // (counted by kind)
+        }
         // check slots
         int itemI = magazineI->_type->_magazineType & MaskSlotItem;
         int itemIHandGun = magazineI->_type->_magazineType & MaskSlotHandGunItem;

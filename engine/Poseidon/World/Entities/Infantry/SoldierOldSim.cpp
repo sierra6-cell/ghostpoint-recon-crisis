@@ -1,4 +1,5 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/AI/InventoryRules.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Network/NetworkCustomAssets.hpp>
@@ -349,8 +350,65 @@ void Man::OnPositionChanged()
     RecalcPositions(*this);
 }
 
+void Man::KeepDisposableLaunchers(float deltaT)
+{
+    for (int w = 0; w < NWeaponSystems(); w++)
+    {
+        const WeaponType* weapon = GetWeaponSystem(w);
+        if (!InventoryRules::IsDisposable(weapon))
+        {
+            continue;
+        }
+        for (int s = 0; s < NMagazineSlots(); s++)
+        {
+            const MagazineSlot& slot = GetMagazineSlot(s);
+            if (slot._weapon != weapon || !slot._muzzle)
+            {
+                continue;
+            }
+            if (slot._magazine && slot._magazine->_ammo > 0)
+            {
+                _spentLauncherTime = 0;
+                return;
+            }
+            if (slot._magazine)
+            {
+                // fired: put down once the shot is gone (the launcher lowered
+                // with it, as its tube is thrown away)
+                constexpr float ThrowAwayAfter = 1.5f; // s
+                _spentLauncherTime += deltaT;
+                if (_spentLauncherTime >= ThrowAwayAfter)
+                {
+                    _spentLauncherTime = 0;
+                    Ref<Magazine> spent = slot._magazine;
+                    RemoveWeapon(weapon->GetName(), true);
+                    RemoveMagazine(spent);
+                }
+                return;
+            }
+            // picked up (from a box, a body): his one rocket in the tube
+            int m = FindMagazineByType(slot._muzzle);
+            if (m < 0 && slot._muzzle->_magazines.Size() > 0)
+            {
+                const MagazineType* type = slot._muzzle->_typicalMagazine ? slot._muzzle->_typicalMagazine.GetRef()
+                                                                         : slot._muzzle->_magazines[0].GetRef();
+                m = AddMagazine(type->GetName(), true);
+            }
+            if (m >= 0)
+            {
+                ReloadMagazineTimed(s, m, true);
+            }
+            return;
+        }
+    }
+}
+
 void Man::Simulate(float deltaT, SimulationImportance prec)
 {
+    if (!_isDead && InventoryRules::Active())
+    {
+        KeepDisposableLaunchers(deltaT);
+    }
     if (_ladderBuilding && _ladderIndex >= 0)
     {
         if (IsDammageDestroyed())

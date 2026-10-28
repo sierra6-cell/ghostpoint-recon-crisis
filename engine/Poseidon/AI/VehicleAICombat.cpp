@@ -1,6 +1,7 @@
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/AI/AI.hpp>
+#include <Poseidon/AI/InventoryRules.hpp>
 #include <Poseidon/AI/AIRadio.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
@@ -2581,7 +2582,9 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     // remove magazine
     if (magazine->_ammo <= 0)
     {
-        if (weapon != _currentWeapon)
+        // (a single-shot launcher keeps its spent rocket: it is thrown away
+        // with it, Man::KeepDisposableLaunchers)
+        if (weapon != _currentWeapon && !InventoryRules::IsDisposable(slot._weapon))
         {
             RemoveMagazine(magazine);
         }

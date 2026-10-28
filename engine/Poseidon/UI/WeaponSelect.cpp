@@ -1,6 +1,7 @@
 #include <Poseidon/UI/WeaponSelect.hpp>
 
 #include <Poseidon/AI/AI.hpp>
+#include <Poseidon/AI/InventoryRules.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
@@ -478,6 +479,21 @@ void Close(bool apply)
             }
             if (changed)
             {
+                // the new weapons loaded at once (the player's group's don't
+                // reload by themselves: he started with an empty weapon)
+                for (int s = 0; s < ai->NMagazineSlots();)
+                {
+                    const MagazineSlot& slot = ai->GetMagazineSlot(s);
+                    if (!slot._magazine && slot._muzzle)
+                    {
+                        const int m = ai->FindMagazineByType(slot._muzzle);
+                        if (m >= 0)
+                        {
+                            ai->ReloadMagazineTimed(s, m, true);
+                        }
+                    }
+                    s += slot._muzzle ? std::max(1, slot._muzzle->_nModes) : 1;
+                }
                 ai->AutoReloadAll();
                 if (const WeaponType* primary = WeaponIn(ai, MaskSlotPrimary))
                 {
@@ -875,6 +891,24 @@ void Draw()
         ImGui::Spacing();
         const float tileW = ImGui::GetContentRegionAvail().x / 4 - ImGui::GetStyle().ItemSpacing.x;
         const float tileH = std::max(84.0f, tileW * 0.42f);
+        // the mod's inventory: no launcher with an under-barrel grenade launcher
+        // or shotgun (only in the loadout: one picked up in the field is his)
+        // the weapon chosen for slot `k` (his own when it shows no choice)
+        auto chosenIn = [&](int k) -> const WeaponType*
+        {
+            const Slot& s = entry.slots[k];
+            const std::string& name = s.shown ? s.weapons[s.choice] : s.current;
+            return name.empty() ? nullptr : WeaponTypes.New(name.c_str());
+        };
+        auto changed = [&](int k)
+        {
+            const Slot& s = entry.slots[k];
+            return s.shown && s.weapons[s.choice] != s.current;
+        };
+        const WeaponType* chosenPrimary = chosenIn(0);
+        const WeaponType* chosenLauncher = chosenIn(2);
+        const bool launcherBarred = InventoryRules::Active() && InventoryRules::UnderBarrelOf(chosenPrimary) !=
+                                                                    InventoryRules::UnderBarrel::None;
         for (int k = 0; k < KindCount; k++)
         {
             Slot& slot = entry.slots[k];
@@ -882,8 +916,19 @@ void Draw()
             {
                 continue;
             }
+            const bool launcherSlot = Kinds[k].mask == MaskSlotSecondary;
+            if (launcherSlot && launcherBarred && !slot.weapons[slot.choice].empty() && (changed(0) || changed(k)))
+            {
+                slot.choice = 0; // none
+                slot.counts.clear();
+            }
             ImGui::Spacing();
             ImGui::TextColored(ImColor(Dim), "%s", Kinds[k].title);
+            if (launcherSlot && launcherBarred)
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(ImColor(Accent), "  (none with an M203, GP-25 or MasterKey)");
+            }
             ImGui::Separator();
             ImGui::Spacing();
             const float right = ImGui::GetWindowPos().x + ImGui::GetWindowContentRegionMax().x;
@@ -893,7 +938,11 @@ void Draw()
                 if (Tile("tile", slot.weapons[w], slot.labels[w], static_cast<int>(w) == slot.choice,
                          ImVec2(tileW, tileH)))
                 {
-                    if (static_cast<int>(w) != slot.choice)
+                    if (launcherSlot && launcherBarred && !slot.weapons[w].empty())
+                    {
+                        // (not with his rifle's under-barrel launcher or shotgun)
+                    }
+                    else if (static_cast<int>(w) != slot.choice)
                     {
                         slot.choice = static_cast<int>(w);
                         slot.counts = slot.weapons[w] == slot.current
@@ -940,10 +989,28 @@ void Draw()
                 {
                     label += std::string(" (") + (const char*)magazineName + ")";
                 }
+                // as many as the mod's inventory lets him carry with these weapons
+                int limit = MaxMagazines;
+                if (InventoryRules::Active())
+                {
+                    const WeaponType* primary = launcherSlot ? chosenPrimary : k == 0 ? chosen : chosenPrimary;
+                    const WeaponType* launcher = launcherSlot ? chosen : chosenLauncher;
+                    const InventoryRules::Kind kind = InventoryRules::KindOf(magazine, primary, launcher);
+                    const int rule = InventoryRules::Limit(kind, primary, launcher);
+                    limit = rule >= 0 ? rule : MaxMagazines;
+                }
+                slot.counts[m] = std::min(slot.counts[m], limit);
                 ImGui::PushID(k * 1000 + 500 + m);
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextColored(ImColor(Dim), "%s", label.c_str());
                 ImGui::SameLine(tileW * 1.5f);
+                if (launcherSlot && InventoryRules::IsDisposable(chosen))
+                {
+                    slot.counts[m] = 1;
+                    ImGui::Text(" 1  (single shot, thrown away once fired)");
+                    ImGui::PopID();
+                    continue;
+                }
                 if (ImGui::Button("-", ImVec2(32, 0)) && slot.counts[m] > 0)
                 {
                     slot.counts[m]--;
@@ -951,10 +1018,12 @@ void Draw()
                 ImGui::SameLine();
                 ImGui::Text("%2d", slot.counts[m]);
                 ImGui::SameLine();
-                if (ImGui::Button("+", ImVec2(32, 0)) && slot.counts[m] < MaxMagazines)
+                if (ImGui::Button("+", ImVec2(32, 0)) && slot.counts[m] < limit)
                 {
                     slot.counts[m]++;
                 }
+                ImGui::SameLine();
+                ImGui::TextColored(ImColor(Dim), " max %d", limit);
                 ImGui::PopID();
             }
         }

@@ -38,6 +38,7 @@ enum class SightKind
     Reflex,   // Trijicon reflex (Ghost Recon's M4, M16): amber dot over the front sight post
     Aimpoint, // Aimpoint red dot (M68 CCO): the same, the dot red
     PVS4,     // AN/PVS-4 night sight 3.6x: crosshair with stadia and range bars for 7.62 mm
+    Blank,    // a telescope's field with no reticle (for drawing one over)
 };
 
 // Where an unguided round is at a range: how far below the line of sight
@@ -54,6 +55,9 @@ struct IronSightOptions : SightPictureOptions
     // Unguided launchers: the round's flight, for the range marks (LAW, RPG-75,
     // Carl Gustav, RPG-29 scope), in increasing range.
     std::vector<RangeMark> marks;
+    // Where rounds strike, drawn over the picture: a dot at each range's drop
+    // (`drop` mrad below the aim, `lead` mrad right) and its range in metres.
+    std::vector<RangeMark> impacts;
 };
 
 // RGBA8 picture, top row first, transparent where the view is clear.

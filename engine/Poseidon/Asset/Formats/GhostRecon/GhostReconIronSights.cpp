@@ -891,9 +891,22 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::AUG: Aug(p, options); break;
         case SightKind::G36: G36(p, options); break;
         case SightKind::PVS4: Pvs4(p, options); break;
+        case SightKind::Blank: ScopeField(p, options); break;
         // the Trijicon's dot amber (the earlier, tritium-lit model), the Aimpoint's red
         case SightKind::Reflex: Reflex(p, Tritium); break;
         case SightKind::Aimpoint: Reflex(p, Color{Level(15), Level(1), Level(1), 1}); break;
+    }
+    // (sized to the view: a tenth of a milliradian dot at 4x; labels either side in turn)
+    const float unit = std::atan(options.tanHalfFov * 0.75f) * 1000 / 60;
+    for (size_t i = 0; i < options.impacts.size(); i++)
+    {
+        const RangeMark& m = options.impacts[i];
+        constexpr Color Strike{1, 0, 0, 1};
+        const std::string label = std::to_string(static_cast<int>(m.range + 0.5f));
+        const float h = 0.9f * unit, w = h * 0.75f * label.size();
+        p.Add(Circle(m.lead, -m.drop, 0.18f * unit), Strike);
+        p.Add(Line(m.lead + (i % 2 ? 0.25f : -0.25f) * unit, -m.drop, m.lead + (i % 2 ? 1.2f : -1.2f) * unit, -m.drop, 0.06f * unit), Strike);
+        p.Add(Text(label, i % 2 ? m.lead + 1.4f * unit : m.lead - 1.4f * unit - w, -m.drop - h / 2, h, 0.12f * unit), Strike);
     }
     return p.Render(options);
 }

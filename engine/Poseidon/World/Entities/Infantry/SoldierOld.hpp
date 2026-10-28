@@ -637,6 +637,8 @@ class Man : public Person
     // turn (its speed changes smoothly too), and when it last moved
     float _aimWanderX = 0, _aimWanderY = 0;
     float _aimWanderMidX = 0, _aimWanderMidY = 0;
+    // how long a fired single-shot launcher has been empty (KeepDisposableLaunchers)
+    float _spentLauncherTime = 0;
     Foundation::Time _aimWanderMoved;
     // how much of _aimInaccuracy the player's aim carries (AimWeapon)
     static constexpr float AimWanderCoef = 0.25f;
@@ -899,6 +901,8 @@ class Man : public Person
     bool BinocularSelected() const;
     bool LauncherFire() const;
     void Simulate(float deltaT, SimulationImportance prec) override;
+    // Single-shot launchers: loaded when he gets one, thrown away fired.
+    void KeepDisposableLaunchers(float deltaT);
     void BasicSimulationCore(float deltaT, SimulationImportance prec);                         // also inside vehicle
     void BasicSimulation(float deltaT, SimulationImportance prec, float speedFactor) override; // also inside vehicle
     float GetLegPhase() const override;
