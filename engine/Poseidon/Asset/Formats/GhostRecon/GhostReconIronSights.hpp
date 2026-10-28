@@ -53,7 +53,7 @@ struct RangeMark
 struct IronSightOptions : SightPictureOptions
 {
     // Unguided launchers: the round's flight, for the range marks (LAW, RPG-75,
-    // Carl Gustav, RPG-29 scope), in increasing range.
+    // Carl Gustav, RPG-29 scope); the ACOG's bullet-drop lines; in increasing range.
     std::vector<RangeMark> marks;
     // Where rounds strike, drawn over the picture: a dot at each range's drop
     // (`drop` mrad below the aim, `lead` mrad right) and its range in metres.

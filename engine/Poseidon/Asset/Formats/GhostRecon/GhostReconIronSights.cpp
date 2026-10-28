@@ -759,21 +759,39 @@ void Acog(Picture& p, const IronSightOptions& o)
 {
     // ACOG TA01 4x32: a lit chevron whose tip is the point of aim, a fine post
     // below it with bullet-drop lines for 400 to 800 m (5.56 mm, numbered in
-    // hundreds), each as wide as a man (19 inches) at that range.
+    // hundreds), each as wide as a man (19 inches) at that range: where the
+    // rounds strike (o.marks, the game's flight of the M855, zeroed at 100 m
+    // on the chevron's tip), else the M855's published drops.
     const float t = 0.25f;
     std::vector<Sdf> r = {Line(0, 0, -2.4f, -2.4f, 0.6f), Line(0, 0, 2.4f, -2.4f, 0.6f)};
     p.Add(Union(r), Tritium);
     std::vector<Sdf> k = {Line(0, -3, 0, -45, t), Line(-60, 0, -12, 0, t), Line(12, 0, 60, 0, t)};
-    const struct
+    struct Bdc
     {
         int hundreds;
         float drop;
-    } bdc[] = {{4, 2.6f}, {5, 4.6f}, {6, 7.2f}, {7, 10.2f}, {8, 13.5f}}; // M855, mrad below the aim
+    };
+    std::vector<Bdc> bdc = {{4, 2.6f}, {5, 4.6f}, {6, 7.2f}, {7, 10.2f}, {8, 13.5f}}; // M855, mrad below the aim
+    if (!o.marks.empty())
+    {
+        bdc.clear();
+        for (const RangeMark& m : o.marks)
+        {
+            bdc.push_back({static_cast<int>(m.range / 100 + 0.5f), m.drop});
+        }
+    }
+    // (the numbers no taller than the lines are apart)
+    float gap = 2.4f;
+    for (size_t i = 1; i < bdc.size(); i++)
+    {
+        gap = std::min(gap, bdc[i].drop - bdc[i - 1].drop);
+    }
+    const float digit = std::clamp(gap * 0.85f, 0.6f, 2.0f);
     for (const auto& b : bdc)
     {
         const float hw = 480.0f / (b.hundreds * 100) / 2; // 19 in (0.48 m) wide at the range
         k.push_back(Line(-hw, -b.drop, hw, -b.drop, t));
-        k.push_back(Text(std::to_string(b.hundreds), hw + 1, -b.drop - 1, 2, 0.25f));
+        k.push_back(Text(std::to_string(b.hundreds), hw + 0.6f, -b.drop - digit / 2, digit, std::max(0.15f, 0.125f * digit)));
     }
     p.Add(Union(k), Ink);
     ScopeField(p, o);

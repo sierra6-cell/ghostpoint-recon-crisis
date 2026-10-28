@@ -1054,6 +1054,13 @@ std::vector<GR::RangeMark> RangeMarks(const UnguidedRound& round, float from, fl
     return marks;
 }
 
+// The 5.56 mm M855's air drag (Calibres) and the M4's muzzle velocity (its
+// .gun file's), for the ACOG's bullet-drop lines; BulletImpacts flies them.
+constexpr float M855Drag = -0.00110f;
+constexpr float M4MuzzleVelocity = 930.571f;
+std::vector<GR::RangeMark> BulletImpacts(float muzzleVelocity, float sightHeight, float airFriction, float zero,
+                                         const std::vector<float>& ranges);
+
 // Draws a sight picture at `zoom` (tangent of half the 4:3 view).
 std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
 {
@@ -1072,6 +1079,11 @@ std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
         case GR::SightKind::RPG75: o.marks = RangeMarks(Rpg75Round, 100, 300, 50); break;
         case GR::SightKind::CarlGustav: o.marks = RangeMarks(CarlGustavRound, 200, 700, 100); break;
         case GR::SightKind::PGO: o.marks = RangeMarks(Rpg75Round, 200, 500, 100); break; // the RPG's ammunition
+        // where the M4's rounds strike, zeroed at 100 m on the chevron (the sight
+        // 7 cm above the bore)
+        case GR::SightKind::ACOG:
+            o.marks = BulletImpacts(M4MuzzleVelocity, 0.07f, M855Drag, 100, {400, 500, 600, 700, 800});
+            break;
         default: break;
     }
     return GR::DrawSightPicture(kind, o);
@@ -2380,6 +2392,10 @@ void SetupDropChart(CLI::App& gr)
                     o.aspect = 4.0f / 3;
                 }
                 o.tanHalfFov /= magnify;
+                if (s.kind == GR::SightKind::ACOG)
+                {
+                    o.marks = BulletImpacts(M4MuzzleVelocity, 0.07f, M855Drag, 100, {400, 500, 600, 700, 800}); // (as DrawSight)
+                }
                 const float zeroAt = zero > 0 ? zero : Poseidon::WeaponHandling::ZeroRange(velocity);
                 o.impacts = BulletImpacts(velocity, height, drag, zeroAt, {100, 200, 300, 400, 500, 600, 700, 800});
                 const float half = std::atan(o.tanHalfFov * magnify * 0.75f) * 1000 * 0.84f; // the field's radius
@@ -4797,7 +4813,7 @@ struct Calibre
 };
 const std::vector<Calibre> Calibres = {
     // 5.56x45 M855: 948 m/s, 543 m/s at 500 m
-    {-0.00110f, {"GR_M16", "GR_M4", "GR_SA80", "GR_OICW", "GR_M249", "M16", "M4"}},
+    {M855Drag, {"GR_M16", "GR_M4", "GR_SA80", "GR_OICW", "GR_M249", "M16", "M4"}},
     // 5.45x39 7N6: 880 m/s, 520 m/s
     {-0.00105f, {"GR_AK74", "GR_AKS74U", "GR_RPK74", "GR_AN94", "AK74", "AK74SU"}},
     // 7.62x39 M43: 715 m/s, 340 m/s
