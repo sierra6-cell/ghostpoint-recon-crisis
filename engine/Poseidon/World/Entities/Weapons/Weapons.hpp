@@ -314,6 +314,9 @@ public:
 	// classes of a family, so the parts are set each time it is drawn (ShowParts).
 	mutable AutoArray<AnimationSection> _parts;
 	mutable AutoArray<int> _partHidden;
+	// a bipod's legs (parts named "bipod..."): 1 folded, 2 unfolded ("...open"),
+	// shown as the bipod is (ShowParts); 0 any other part
+	mutable AutoArray<int> _partBipod;
 
 public:
 	WeaponType();
@@ -335,7 +338,7 @@ public:
 	void InitShape() const;
 	void DeinitShape() const;
 	// Shows this weapon's parts in its model and hides the others (every LOD).
-	void ShowParts() const;
+	void ShowParts(bool bipodOpen = false) const;
 };
 
 const WeaponType *FindBinocularWeapon(const RefArray<WeaponType> &weapons);

@@ -891,6 +891,9 @@ class Man : public Person
     float GetWinded() const { return _winded; }
     float GetTired() const { return _tired; }
     bool IsNearCover() const { return _nearCover; }
+    // Whether `weapon`'s bipod is unfolded: the one in his hands, resting (prone
+    // or on cover, where it steadies the weapon).
+    bool BipodOpen(const WeaponType* weapon) const;
     // The current weapon has a magnifying scope (scope picture-in-picture).
     bool HasMagnifiedScope() const;
     void GetFloatZone(float& minTurn, float& maxTurn) const;

@@ -28,6 +28,16 @@ namespace Poseidon
 using namespace Foundation;
 using Foundation::EnumName;
 
+bool Man::BipodOpen(const WeaponType* weapon) const
+{
+    if (!weapon || !weapon->_bipod || _currentWeapon < 0 || _currentWeapon >= NMagazineSlots() ||
+        GetMagazineSlot(_currentWeapon)._weapon != weapon)
+    {
+        return false;
+    }
+    return GetHandlingStance() == WeaponHandling::Stance::Prone || _nearCover;
+}
+
 bool Man::CastProxyShadow(int level, int index) const
 {
     return true;
@@ -174,7 +184,7 @@ Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform,
     // the attachments this weapon is fitted with (the model is its family's)
     if (weapon && pshape == weapon->_model)
     {
-        weapon->ShowParts();
+        weapon->ShowParts(BipodOpen(weapon));
     }
     shape = pshape;
     return proxy.obj;
@@ -232,7 +242,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
                 weapon = GetWeaponSystem(index);
                 pshape = weapon->_model;
                 animFire = &weapon->_animFire;
-                weapon->ShowParts();
+                weapon->ShowParts(BipodOpen(weapon));
                 if (_currentWeapon >= 0)
                 {
                     const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
@@ -370,7 +380,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
 
         if (weapon && pshape == weapon->_model)
         {
-            weapon->ShowParts(); // the attachments it is fitted with
+            weapon->ShowParts(BipodOpen(weapon)); // the attachments it is fitted with, the bipod as it is
         }
         if (animFire)
         {

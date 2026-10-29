@@ -9268,6 +9268,26 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 cfg << "\t\thiddenSelections[]={"
                     << QuotedList(HiddenParts(*family, BaseCombination(*family), parts->second)) << "};\n";
             }
+            else
+            {
+                // no attachment menu: the attachments modelled for it left off
+                // (but the night sight of the night-sight version), and a
+                // suppressor only on the suppressed version
+                const std::string cls = plan.className;
+                const bool suppressed = cls.size() > 2 && cls.compare(cls.size() - 2, 2, "SD") == 0;
+                const bool nightSight = cls.size() > 2 && cls.compare(cls.size() - 2, 2, "NV") == 0;
+                std::vector<std::string> hidden;
+                for (const std::string& part : parts->second)
+                {
+                    const bool attachment = part.rfind("att_", 0) == 0;
+                    if ((attachment && !(nightSight && part == "att_optic_anpvs4")) ||
+                        (part.find("suppressor") != std::string::npos && !suppressed))
+                    {
+                        hidden.push_back(part);
+                    }
+                }
+                cfg << "\t\thiddenSelections[]={" << QuotedList(hidden) << "};\n";
+            }
         }
         cfg << "\t};\n";
         converted++;

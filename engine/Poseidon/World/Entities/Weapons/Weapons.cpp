@@ -637,11 +637,17 @@ void WeaponType::InitShape() const
                 const int n = parts->GetSize();
                 _parts.Resize(n);
                 _partHidden.Resize(n);
+                _partBipod.Resize(n);
                 for (int i = 0; i < n; i++)
                 {
                     RStringB name = (*parts)[i];
                     _parts[i].Init(_model, name, nullptr);
                     _partHidden[i] = 0;
+                    // (the bipod's base stays: only its legs fold)
+                    RString lower = RString(name);
+                    lower.Lower();
+                    const bool bipod = strstr((const char*)lower, "bipod") && !strstr((const char*)lower, "base");
+                    _partBipod[i] = !bipod ? 0 : strstr((const char*)lower, "open") ? 2 : 1;
                     for (int h = 0; hidden && h < hidden->GetSize(); h++)
                     {
                         if (stricmp(RStringB((*hidden)[h]), name) == 0)
@@ -670,9 +676,10 @@ void WeaponType::DeinitShape() const
     }
     _parts.Clear();
     _partHidden.Clear();
+    _partBipod.Clear();
 }
 
-void WeaponType::ShowParts() const
+void WeaponType::ShowParts(bool bipodOpen) const
 {
     if (!_model)
     {
@@ -682,7 +689,8 @@ void WeaponType::ShowParts() const
     {
         for (int level = 0; level < _model->NLevels(); level++)
         {
-            if (_partHidden[i])
+            const bool otherPosition = _partBipod[i] == (bipodOpen ? 1 : 2); // the bipod's legs as it is not
+            if (_partHidden[i] || otherPosition)
             {
                 _parts[i].Hide(_model, level);
             }
