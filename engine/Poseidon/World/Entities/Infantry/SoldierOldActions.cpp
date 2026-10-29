@@ -2633,6 +2633,10 @@ float Man::RifleInaccuracy() const
     if (weapon)
     {
         ret *= WeaponHandling::SwayFactor(weapon->HandlingParams(), GetHandlingStance(), weapon->_bipod, _nearCover);
+        if (!(weapon->_bipod && (GetHandlingStance() == WeaponHandling::Stance::Prone || _nearCover)))
+        {
+            ret *= weapon->_handheldSwayCoef; // (not resting on its bipod)
+        }
     }
     return ret * woundFactor;
 }

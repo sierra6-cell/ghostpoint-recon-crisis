@@ -31,6 +31,7 @@ class TankOrCarType: public TransportType
 	AnimationSection _brakeLights;
 
 	HitPoint _engineHit;
+	Vector3 _enginePos; // where it smokes from when damaged
 
 	bool _outPilotOnTurret;
 	bool _hasExhaust;
@@ -66,6 +67,8 @@ class TankOrCar: public Transport
 	Link<IWave> _gearSound;
 
 	ExhaustSource _exhaust;
+	// the smoke of a damaged engine (a fresh one each time the last runs out)
+	OLink<Entity> _engineSmoke;
 
 	bool _pilotBrake;
 	Foundation::Time _lastPilotBrake; // avoid flashing lights

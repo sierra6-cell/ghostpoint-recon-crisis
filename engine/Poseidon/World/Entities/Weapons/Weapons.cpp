@@ -854,6 +854,10 @@ void WeaponType::Init(const char* name)
     _suppressed = entry && static_cast<int>(*entry) != 0;
     entry = cls.FindEntry("recoilAutoCoef");
     _recoilAutoCoef = entry ? static_cast<float>(*entry) : 1.0f;
+    entry = cls.FindEntry("handheldSwayCoef");
+    _handheldSwayCoef = entry ? static_cast<float>(*entry) : 1.0f;
+    entry = cls.FindEntry("handheldRecoilCoef");
+    _handheldRecoilCoef = entry ? static_cast<float>(*entry) : 1.0f;
     entry = cls.FindEntry("doubleMagazine");
     _doubleMagazine = entry && static_cast<int>(*entry) != 0;
     entry = cls.FindEntry("laser");

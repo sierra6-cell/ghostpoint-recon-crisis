@@ -296,6 +296,8 @@ public:
 	// laser=1: an IR laser (PEQ-2), seen only through night vision.
 	bool _suppressed;
 	float _recoilAutoCoef;
+	// sway and recoil when not resting on its bipod (an attachment's weight or grip)
+	float _handheldSwayCoef = 1, _handheldRecoilCoef = 1;
 	bool _doubleMagazine;
 	bool _laser;
 	// where its laser comes out (the model's LaserOrigin point; else the muzzle)

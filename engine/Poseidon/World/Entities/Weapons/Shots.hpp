@@ -127,9 +127,23 @@ protected:
 	float _initDelay;
 	
 	float _coefGravity;
+	// How much it can still go through (penetration, its magazine's
+	// bulletPenetration): a soldier takes 1, a vehicle its armour / 30; and
+	// what it has just gone through (not hit again on its way out)
+	float _penetration = 0;
+	OLink<Object> _passed;
+
+	// Through `object` (a soldier, a vehicle), if it still can: on, slower and a
+	// little off course, from `pos`; else false.
+	bool PassThrough(Object *object, Vector3Par pos);
+	// What a bullet does to `struck` beyond its damage, as its ammunition says:
+	// knocks it (knockback), a man torn as by a blast (blastWound), sparks off
+	// a vehicle (hitSparks); `travel` its last step.
+	void BulletStrikes(Object *struck, Vector3Par pos, Vector3Par travel);
 
 public:
 	ShotShell( EntityAI *parent, const AmmoType *type );
+	void SetPenetration(float penetration) {_penetration = penetration;}
 	float AirFriction() const {return _airFriction;}
 	void SetAirFriction(float airFriction) {_airFriction = airFriction;}
 	float CoefGravity() const {return _coefGravity;}

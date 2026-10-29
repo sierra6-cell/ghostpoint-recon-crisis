@@ -360,6 +360,25 @@ constexpr float SparkTime = 1.2f;            // seconds a spark flies before fad
 constexpr float SparkInitT = 2400.0f;
 constexpr float SparkDeltaT = -700.0f;
 inline const Color SparkColor(1.0f, 0.9f, 0.65f);
+// a heavy round (12.7 mm and up: hitSparks) striking a vehicle: a quick spray
+// of small sparks thrown back off it
+constexpr int HitSparkCount = 10;
+constexpr float HitSparkSize = 0.06f;       // metres
+constexpr float HitSparkTime = 0.35f;       // seconds
+constexpr float HitSparkSpeedMin = 4.0f;    // m/s
+constexpr float HitSparkSpeedMax = 14.0f;
+// Rounds going through (ShotShell::PassThrough): a soldier takes 1 of a round's
+// penetration, a vehicle its armour / PenetrationArmor; one costing more than
+// PenetrationSoftSkin is armour (the round stops inside, among the crew); out
+// the other side a little off course (radians, about).
+constexpr float PenetrationArmor = 30.0f;
+constexpr float PenetrationSoftSkin = 2.0f;
+constexpr float PenetrationDeflect = 0.08f;
+// An engine damaged this badly (0..1) smokes, for EngineSmokeTime seconds at a
+// time, grey-black
+constexpr float EngineSmokeDamage = 0.5f;
+constexpr float EngineSmokeTime = 120.0f;
+inline const Color EngineSmokeColor(0.2f, 0.2f, 0.18f);
 constexpr float EmberLive = 60.0f;           // seconds the flames at the smoke's foot burn
 constexpr float EmberOut = 30.0f;            // then dying down over this long
 constexpr float EmberInterval = 0.12f;

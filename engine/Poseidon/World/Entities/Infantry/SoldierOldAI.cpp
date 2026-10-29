@@ -1025,6 +1025,10 @@ float Soldier::GetRecoilFactor() const
     {
         factor *=
             WeaponHandling::RecoilFactor(weapon->HandlingParams(), weapon->_bipod, GetHandlingStance(), _nearCover);
+        if (!(weapon->_bipod && (GetHandlingStance() == WeaponHandling::Stance::Prone || _nearCover)))
+        {
+            factor *= weapon->_handheldRecoilCoef; // (not resting on its bipod)
+        }
         factor *= WeaponHandling::MovingRecoil(_speed.SizeXZ());
         // a foregrip holds the muzzle down on full auto
         if (weapon->_recoilAutoCoef != 1 && _currentWeapon >= 0)

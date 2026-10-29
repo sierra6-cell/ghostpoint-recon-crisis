@@ -14,6 +14,9 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+#include <Poseidon/World/Entities/Vehicles/Transport.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
+#include <Poseidon/Foundation/Containers/StaticArray.hpp>
 #include <Poseidon/Network/Network.hpp>
 #include <Poseidon/Graphics/Textures/TexturePreload.hpp>
 #include <Poseidon/Graphics/Rendering/Draw/SpecLods.hpp>
@@ -618,6 +621,11 @@ ShotShell::ShotShell(EntityAI* parent, const AmmoType* type) : base(parent, type
         _coefGravity = *entry;
     }
 
+    if (const ParamEntry* penetration = pars.FindEntry("penetration"))
+    {
+        _penetration = *penetration;
+    }
+
     // support assigning timeToLive attribute in config
     // only support edit shell's as in 2.01. Extend this for other simulations if necessary
     {
@@ -645,6 +653,129 @@ void ShotShell::Sound(bool inside, float deltaT)
         return;
     }
     base::Sound(inside, deltaT);
+}
+
+namespace
+{
+// A heavy round striking metal: a burst of sparks thrown back off it.
+void SparkBurst(Vector3Par pos, Vector3Par travel)
+{
+    // (never freed: a static source would outlive the renderer at exit)
+    static CloudletSource* sparks = nullptr;
+    if (!sparks)
+    {
+        sparks = new CloudletSource();
+        sparks->Load(Pars >> "CfgCloudlets" >> "Explosion");
+        EffectTuning::SetupSparks(*sparks);
+        sparks->SetSize(EffectTuning::HitSparkSize);
+        sparks->SetTimes(EffectTuning::HitSparkTime, 0.1f);
+    }
+    const Vector3 back = travel.SquareSize() > 1e-6f ? -travel.Normalized() : VUp;
+    for (int i = 0; i < EffectTuning::HitSparkCount; i++)
+    {
+        Vector3 dir = back + Vector3(GRandGen.RandomValue() * 2 - 1, GRandGen.RandomValue() * 2 - 1,
+                                     GRandGen.RandomValue() * 2 - 1);
+        dir.Normalize();
+        const float speed = EffectTuning::HitSparkSpeedMin +
+                            (EffectTuning::HitSparkSpeedMax - EffectTuning::HitSparkSpeedMin) * GRandGen.RandomValue();
+        GLOB_WORLD->AddCloudlet(sparks->Drop(pos, dir * speed));
+    }
+}
+
+// A crewman inside `vehicle` hit by a round through its side (or none, by chance).
+void HitCrew(Transport* vehicle, Shot* shot, EntityAI* owner, float hit, float chance)
+{
+    AUTO_STATIC_ARRAY(Person*, crew, 16);
+    for (Person* p : {vehicle->Driver(), vehicle->Gunner(), vehicle->Commander()})
+    {
+        if (p)
+        {
+            crew.Add(p);
+        }
+    }
+    const ManCargo& cargo = vehicle->GetManCargo();
+    for (int i = 0; i < cargo.Size(); i++)
+    {
+        if (cargo[i])
+        {
+            crew.Add(cargo[i]);
+        }
+    }
+    if (crew.Size() == 0 || GRandGen.RandomValue() > chance)
+    {
+        return;
+    }
+    Person* struck = crew[toIntFloor(GRandGen.RandomValue() * crew.Size()) % crew.Size()];
+    struck->DirectDammage(shot, owner, struck->Position(), hit);
+}
+} // namespace
+
+void ShotShell::BulletStrikes(Object* struck, Vector3Par pos, Vector3Par travel)
+{
+    const ParamEntry& par = Type()->GetParamEntry();
+    const Vector3 dir = travel.SquareSize() > 1e-8f ? travel.Normalized() : VForward;
+    // a heavy round knocks what it hits (a man a little)
+    if (const ParamEntry* knockback = par.FindEntry("knockback"))
+    {
+        if (Vehicle* veh = dyn_cast<Vehicle>(struck))
+        {
+            const Vector3 force = dir * static_cast<float>(*knockback);
+            veh->AddImpulseNetAware(force, (pos - veh->COMPosition()).CrossProduct(force));
+        }
+    }
+    Man* man = dyn_cast<Man>(struck);
+    // and tears a man apart like a blast
+    if (man && par.FindEntry("blastWound") && static_cast<int>(par >> "blastWound") != 0)
+    {
+        man->AddBlastWound(pos - dir * 0.5f, 1.0f);
+    }
+    // a heavy round on a vehicle: sparks
+    if (!man && dyn_cast<EntityAI>(struck) && par.FindEntry("hitSparks") && static_cast<int>(par >> "hitSparks") != 0)
+    {
+        SparkBurst(pos, travel);
+    }
+}
+
+bool ShotShell::PassThrough(Object* object, Vector3Par pos)
+{
+    if (_penetration <= 0 || !object)
+    {
+        return false;
+    }
+    // a soldier, or a vehicle by its armour (a car or truck about 1, an APC 6 or
+    // 7, a tank 30); walls, trees, buildings stop it
+    const bool man = dyn_cast<Man>(object) != nullptr;
+    const EntityAI* ai = dyn_cast<EntityAI>(object);
+    if (!ai)
+    {
+        return false;
+    }
+    const float cost = man ? 1.0f : ai->GetType()->GetArmor() / EffectTuning::PenetrationArmor;
+    if (cost > _penetration)
+    {
+        return false;
+    }
+    _penetration -= cost;
+    if (Transport* vehicle = dyn_cast<Transport>(object))
+    {
+        // through its side, into the crew; through armour it stops inside
+        const bool armoured = cost > EffectTuning::PenetrationSoftSkin;
+        HitCrew(vehicle, this, _parent, Type()->hit, armoured ? 0.6f : 0.4f);
+        if (armoured)
+        {
+            return false;
+        }
+    }
+    // on, slower, a little off course
+    const float keep = man ? 0.65f : 0.5f;
+    Vector3 dir = _speed.Normalized() + Vector3(GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f,
+                                                GRandGen.RandomValue() - 0.5f) *
+                                            EffectTuning::PenetrationDeflect;
+    dir.Normalize();
+    _speed = dir * (_speed.Size() * keep);
+    _passed = object;
+    Move(pos + dir * 0.05f);
+    return true;
 }
 
 void ShotShell::Simulate(float deltaT, SimulationImportance prec)
@@ -690,6 +821,10 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                 {
                     continue;
                 }
+                if (info.object && info.object == _passed)
+                {
+                    continue; // (on its way out of what it went through)
+                }
                 if (info.object)
                 {
                     if (minT > info.under)
@@ -712,7 +847,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                     {
                         continue;
                     }
-                    if (!info.object)
+                    if (!info.object || info.object == _passed)
                     {
                         continue;
                     }
@@ -760,6 +895,14 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                         }
                     }
                     GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type());
+                    if (dyn_cast<ShotBullet>(this))
+                    {
+                        BulletStrikes(struck, pos, position - Position());
+                        if (PassThrough(struck, pos))
+                        {
+                            return;
+                        }
+                    }
                 }
                 _delete = true;
                 return;

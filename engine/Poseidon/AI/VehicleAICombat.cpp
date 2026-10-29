@@ -2066,6 +2066,11 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
         {
             bullet->SetAirFriction(*drag);
         }
+        // and what it can go through (bulletPenetration; else its ammunition's)
+        if (const ParamEntry* penetration = aInfo->_parClass->FindEntry("bulletPenetration"))
+        {
+            bullet->SetPenetration(*penetration);
+        }
     }
     if (ShotBullet* bullet = dyn_cast<ShotBullet>(shell))
     {

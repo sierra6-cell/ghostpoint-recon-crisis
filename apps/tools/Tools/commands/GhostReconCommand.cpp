@@ -4804,10 +4804,14 @@ const std::vector<std::vector<const char*>> MagazineFamilies = {
 // muzzle and downrange (ballistic tables; 500 m for rifles, 100 m for pistol
 // calibres), written to its magazines as bulletAirFriction. Every bullet had
 // the same -0.0005, a third to a half of most rounds' real drag.
+// And what each goes through (bulletPenetration; ShotShell::PassThrough): a
+// soldier costs 1, a vehicle its armour / 30. The 7.62s go through a man or a
+// car; the .50 into an APC, among its crew; the small calibres stop.
 struct Calibre
 {
     float airFriction;
     std::vector<const char*> magazines;
+    float penetration = 0;
 };
 const std::vector<Calibre> Calibres = {
     // 5.56x45 M855: 948 m/s, 543 m/s at 500 m
@@ -4815,26 +4819,27 @@ const std::vector<Calibre> Calibres = {
     // 5.45x39 7N6: 880 m/s, 520 m/s
     {-0.00105f, {"GR_AK74", "GR_AKS74U", "GR_RPK74", "GR_AN94", "AK74", "AK74SU"}},
     // 7.62x39 M43: 715 m/s, 340 m/s
-    {-0.00149f, {"GR_AK47", "GR_VZ58", "AK47", "AK47CZ"}},
+    {-0.00149f, {"GR_AK47", "GR_VZ58", "AK47", "AK47CZ"}, 1.2f},
     // 7.62x51 M80 ball: 853 m/s, 540 m/s
-    {-0.00091f, {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "M60"}},
+    {-0.00091f, {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "M60"}, 1.2f},
     // 7.62x51 M118 match (the sniper rifles): 790 m/s, 560 m/s
-    {-0.00069f, {"GR_M24", "GR_M21", "GR_SR25", "GR_PSG1", "GR_L96", "GR_M98", "M21"}},
+    {-0.00069f, {"GR_M24", "GR_M21", "GR_SR25", "GR_PSG1", "GR_L96", "GR_M98", "M21"}, 1.2f},
     // 7.62x54R LPS: 830 m/s, 530 m/s
-    {-0.00090f, {"GR_PKM", "GR_DP", "GR_RP46", "PK"}},
+    {-0.00090f, {"GR_PKM", "GR_DP", "GR_RP46", "PK"}, 1.2f},
     // 7.62x54R 7N1 sniper (SVD): 823 m/s, 555 m/s
-    {-0.00078f, {"GR_SVD", "GR_SVDS", "SVDDragunov"}},
+    {-0.00078f, {"GR_SVD", "GR_SVDS", "SVDDragunov"}, 1.2f},
     // 9x39 SP-5: 290 m/s, 245 m/s at 300 m
     {-0.00056f, {"GR_9A91", "GR_Groza"}},
     // 12.7x99 M33: 890 m/s, 690 m/s
-    {-0.00051f, {"GR_M82"}},
+    {-0.00051f, {"GR_M82"}, 8.0f},
     // 9x19: 400 m/s, 335 m/s at 100 m
     {-0.00170f, {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_Z84", "GR_SA25", "HK", "CZ75"}},
     // 9x18, .380, .45 ACP, 7.62x25: slower, blunter pistol rounds
     {-0.00180f, {"GR_Makarov", "GR_Bizon", "GR_HK4", "GR_M1911", "Tokarev"}},
 };
 
-// The bulletAirFriction line for magazine class `magazine` ("" if none).
+// The bulletAirFriction (and bulletPenetration) lines for magazine class
+// `magazine` ("" if none).
 std::string BulletDragLine(const std::string& magazine)
 {
     for (const Calibre& c : Calibres)
@@ -4845,6 +4850,10 @@ std::string BulletDragLine(const std::string& magazine)
             {
                 std::ostringstream o;
                 o << "\t\tbulletAirFriction=" << c.airFriction << ";\n";
+                if (c.penetration > 0)
+                {
+                    o << "\t\tbulletPenetration=" << c.penetration << ";\n";
+                }
                 return o.str();
             }
         }
@@ -5003,15 +5012,17 @@ struct ScopeSpec
 };
 
 const ScopeSpec WeaponScopes[] = {
-    {"GR_M24", 10, nullptr, nullptr}, // Leupold Mark 4 M3A, fixed 10x (M24 SWS)
+    // Leupold Mark 4 M3A, fixed 10x (M24 SWS); a heavy recoil twists it a little
+    {"GR_M24", 10, nullptr, "\t\trecoilShiftSide=0.4;\n"},
     {"GR_SVD", 4, nullptr, nullptr},  // PSO-1, 4x
     // SUSAT, 4x; no bipod and a plain rifle's handling despite the scope
     {"GR_SA80", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
     // the OICW's day sight, 3x (the sniper sight's reticle), a rifle's handling
     {"GR_OICW", 3, "optika_snpierw", "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
     // Unertl / Leupold 10x; its barrel kicks back an inch on each shot and the
-    // aim is thrown a little to one side
-    {"GR_M82", 10, nullptr, "\t\tbarrelRecoil=0.0254;\n\t\tbarrelReturn=0.1;\n\t\trecoilShiftSide=0.4;\n"},
+    // aim is thrown to one side
+    {"GR_M82", 10, nullptr,
+     "\t\tbarrelRecoil=0.0254;\n\t\tbarrelReturn=0.1;\n\t\trecoilShiftSide=0.8;\n\t\tammo=\"GR_Bullet50\";\n"},
     {"GR_L96", 6, nullptr, nullptr},    // Schmidt & Bender 6x42 (L13A1)
     {"GR_SR25", 10, nullptr, nullptr},  // Leupold Mark 4 10x
     {"GR_PSG1", 6, nullptr, nullptr},   // Hensoldt 6x42
@@ -8216,6 +8227,7 @@ struct AttachmentOption
     const char* code;               // in the class name ("" for a slot's first option)
     const char* label;              // in the display name and the attachment menu
     std::vector<const char*> parts; // the parts it shows
+    const char* config = nullptr;   // more lines for the classes with it (handling)
 };
 struct AttachmentSlot
 {
@@ -8273,7 +8285,13 @@ const AttachmentFamily AttachmentFamilies[] = {
      "scene root",
      {ScopeOptics,
       {"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"suppressor"}}}},
-      {"Underbarrel", {{"", "None", {}}, {"f", "Foregrip", {"att_ub_foregrip"}}}},
+      // the bipod or a foregrip: the bipod steadies it resting (prone, on
+      // cover) and makes it heavier offhand; the foregrip steadies it offhand
+      {"Underbarrel",
+       {{"", "Bipod", {"bipodbase", "bipodleft", "bipodright", "bipodleftopen", "bipodrightopen"},
+         "\t\tbipod=1;\n\t\thandheldSwayCoef=1.2;\n\t\thandheldRecoilCoef=1.15;\n"},
+        {"f", "Foregrip", {"att_ub_foregrip"}, "\t\tbipod=0;\n\t\thandheldSwayCoef=0.85;\n\t\thandheldRecoilCoef=0.85;\n"},
+        {"p", "None", {}, "\t\tbipod=0;\n"}}},
       {"Rail", {{"", "None", {}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
       Covers},
      {},
@@ -8615,6 +8633,13 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                         modes.replace(from, end - from, sd);
                     }
                     cfg << modes;
+                }
+                for (const AttachmentOption* o : pick)
+                {
+                    if (o->config)
+                    {
+                        cfg << o->config;
+                    }
                 }
                 if (chose("f"))
                 {
@@ -9320,6 +9345,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             {
                 cfg << "\t\thiddenSelections[]={"
                     << QuotedList(HiddenParts(*family, BaseCombination(*family), parts->second)) << "};\n";
+                for (const AttachmentOption* o : BaseCombination(*family))
+                {
+                    if (o->config)
+                    {
+                        cfg << o->config;
+                    }
+                }
             }
             else
             {
@@ -11104,6 +11136,18 @@ void SetupMod(CLI::App& gr)
                     stock << "\tclass AT4: CarlGustav\n\t{\n\t\tthrustTime=1.5;\n\t\tthrust=300;\n\t\tmaxSpeed=200;\n"
                              "\t\tsideAirFriction=1;\n\t\tirLock=1;\n\t\tmanualControl=1;\n\t\tmaxControlRange=200;\n"
                              "\t\tmaneuvrability=1;\n\t};\n";
+                    // The heavy rounds (ShotShell::BulletStrikes, PassThrough): the
+                    // machine guns' 7.62 mm through a man or a car; the 12.7 mm (the
+                    // M2, DShK) into an APC and sparking off vehicles, as the cannons'
+                    // 20-30 mm do (the Shilka's, the Vulcan's, the chain guns',
+                    // the helicopters'); and the M82's .50 BMG: a man killed with one
+                    // shot and torn as by a blast, knocked, a big puff of dust
+                    stock << "\tclass BulletSingle: Default\n\t{\n\t};\n"
+                             "\tclass Bullet7_6: BulletSingle\n\t{\n\t\tpenetration=1.2;\n\t};\n"
+                             "\tclass Bullet12_7: Bullet7_6\n\t{\n\t\tpenetration=8;\n\t\thitSparks=1;\n\t};\n"
+                             "\tclass ExplosiveBullet: BulletSingle\n\t{\n\t\thitSparks=1;\n\t};\n"
+                             "\tclass GR_Bullet50: Bullet12_7\n\t{\n\t\thit=45;\n\t\tindirectHit=6;\n"
+                             "\t\tindirectHitRange=0.3;\n\t\tknockback=60;\n\t\tblastWound=1;\n\t\timpactDust=1.5;\n\t};\n";
                     stock << "};\n";
                     // what a soldier may carry (InventoryRules): magazines for his
                     // rifle (fewer with an under-barrel grenade launcher or shotgun,

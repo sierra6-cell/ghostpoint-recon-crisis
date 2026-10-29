@@ -931,7 +931,10 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
         float scale = landAlpha * 0.2 * (GRandGen.RandomValue() * 0.3 + 0.8);
         float alpha = 10 * landAlpha * (GRandGen.RandomValue() * 0.3 + 0.7);
         saturateMin(alpha, 1);
-        saturateMin(scale, 0.05);
+        // (a heavy round throws up more: impactDust times the dust)
+        const ParamEntry* dustEntry = type->GetParamEntry().FindEntry("impactDust");
+        const float dust = dustEntry ? static_cast<float>(*dustEntry) : 1.0f;
+        saturateMin(scale, 0.05f * dust);
 
         float timeToLive = 60 * scale;
         timeToLive *= craterTimeCoef;

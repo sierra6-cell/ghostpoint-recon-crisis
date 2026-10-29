@@ -2,6 +2,9 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Vehicles/TankOrCar.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/World.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Network/Network.hpp>
 #include <Random/randomGen.hpp>
@@ -78,6 +81,23 @@ void TankOrCarType::InitShape()
     _exhaustDir.Normalize();
 
     DEF_HIT_CFG(_shape, _engineHit, par >> "HitEngine", GetArmor());
+
+    // where a damaged engine smokes from: the middle of its hit point (else
+    // the exhaust, else the middle of the vehicle)
+    _enginePos = _hasExhaust ? _exhaustPos : VZero;
+    if (Shape* hitpoints = _shape->HitpointsLevel(); hitpoints && _engineHit.GetSelection() >= 0)
+    {
+        const NamedSelection& sel = hitpoints->NamedSel(_engineHit.GetSelection());
+        if (sel.Size() > 0)
+        {
+            Vector3 sum = VZero;
+            for (int i = 0; i < sel.Size(); i++)
+            {
+                sum += hitpoints->Pos(sel[i]);
+            }
+            _enginePos = sum / static_cast<float>(sel.Size());
+        }
+    }
 }
 
 TankOrCar::TankOrCar(VehicleType* name, Person* driver)
@@ -151,6 +171,22 @@ void TankOrCar::Simulate(float deltaT, SimulationImportance prec)
             smoke->Explode(explosionTime);
         }
         NeverDestroy();
+    }
+    // a damaged engine smokes, thicker the worse it is (till the wreck's own
+    // smoke takes over)
+    else if (GetHit(Type()->_engineHit) >= EffectTuning::EngineSmokeDamage && !_engineSmoke)
+    {
+        const float damage = GetHit(Type()->_engineHit);
+        SmokeSourceVehicle* smoke =
+            new SmokeSourceOnVehicle(GLOB_SCENE->Preloaded(CloudletBasic), damage, 1, nullptr, this, Type()->_enginePos);
+        smoke->SetClimbRate(-0.8f, 0, 3);
+        smoke->SetSourceTimes(0, EffectTuning::EngineSmokeTime, EffectTuning::EngineSmokeTime * 0.3f);
+        smoke->SetColor(EffectTuning::EngineSmokeColor * (0.5f + 0.5f * damage));
+        smoke->SetPosition(PositionModelToWorld(Type()->_enginePos));
+        smoke->SetTimes(0.5f, 3);
+        smoke->SetFades(1.0f, 0.5f, 3);
+        GLOB_WORLD->AddAnimal(smoke);
+        _engineSmoke = smoke;
     }
 
     base::Simulate(deltaT, prec);

@@ -32,7 +32,8 @@ struct WoundModels
 
 const WoundModels& Models()
 {
-    static WoundModels models;
+    // (never freed: destroyed at exit it outlived the renderer its textures are in)
+    static WoundModels& models = *new WoundModels;
     if (!models.loaded)
     {
         models.loaded = true;
