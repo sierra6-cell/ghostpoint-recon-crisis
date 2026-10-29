@@ -29,6 +29,8 @@
 #include <float.h>
 #include <stdint.h>
 #include <cmath>
+#include <map>
+#include <vector>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/StreamArray.hpp>
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
@@ -682,43 +684,167 @@ void SparkBurst(Vector3Par pos, Vector3Par travel)
     }
 }
 
-// The crew of `vehicle` a round crosses on its way in from `entry` along `dir`,
-// up to `depth` metres: each sitting within EffectTuning::CrewHitRadius of its
-// path (his chest, above his seat), nearest first, each a little less hard
-// (`hit` the first).
-void HitCrewOnPath(Transport* vehicle, Vector3Par entry, Vector3Par dir, float depth, Shot* shot, EntityAI* owner,
-                   float hit)
+// A vehicle's armour where a round travelling `modelDir` (model space) strikes
+// it, in mm of steel: CfgGRArmor >> <its class, or the nearest base listed> >>
+// armor[] = {front, sides, rear, top}; else its config armour / 10.
+float FaceArmor(const EntityAI* vehicle, Vector3Par modelDir)
+{
+    const ParamEntry* table = Pars.FindEntry("CfgGRArmor");
+    const ParamEntry* faces = nullptr;
+    const ParamClass* vehicles = (Pars >> "CfgVehicles").GetClassInterface();
+    const ParamClass* cls = vehicle->GetType()->GetParamEntry().GetClassInterface();
+    for (int guard = 0; table && cls && !faces && guard < 32; guard++)
+    {
+        if (const ParamEntry* entry = table->FindEntry(cls->GetName()); entry && entry->FindEntry("armor"))
+        {
+            faces = entry->FindEntry("armor");
+        }
+        const char* base = cls->GetBaseName();
+        cls = base && vehicles ? vehicles->GetClass(base) : nullptr;
+    }
+    if (!faces || faces->GetSize() < 4)
+    {
+        return vehicle->GetType()->GetArmor() / 10;
+    }
+    // the face it comes in by: from above when falling steeply onto it, else
+    // the side or the end it is travelling across or along
+    int face;
+    if (modelDir.Y() < -EffectTuning::ArmorTopAngle)
+    {
+        face = 3;
+    }
+    else if (fabs(modelDir.X()) > fabs(modelDir.Z()))
+    {
+        face = 1;
+    }
+    else
+    {
+        face = modelDir.Z() < 0 ? 0 : 2; // (travelling backwards along it: its front)
+    }
+    return (*faces)[face];
+}
+
+// A vehicle type's hit points as boxes (model space) round their points in the
+// hitpoints LOD, those a round inside can strike: not the hull, which is the
+// whole of it; an engine stops the round.
+struct HitBox
+{
+    int index;
+    Vector3 min, max;
+    bool engine;
+};
+const std::vector<HitBox>& HitBoxes(const EntityAI* vehicle)
+{
+    // (never freed, like the other caches outliving the renderer)
+    static auto& cache = *new std::map<const EntityAIType*, std::vector<HitBox>>;
+    const EntityAIType* type = vehicle->GetType();
+    auto found = cache.find(type);
+    if (found != cache.end())
+    {
+        return found->second;
+    }
+    std::vector<HitBox>& boxes = cache[type];
+    Shape* hitpoints = vehicle->GetShape() ? vehicle->GetShape()->HitpointsLevel() : nullptr;
+    const HitPointList& list = type->GetHitPoints();
+    for (int i = 0; hitpoints && i < list.Size(); i++)
+    {
+        const int selection = list[i]->GetSelection();
+        if (selection < 0)
+        {
+            continue;
+        }
+        const NamedSelection& sel = hitpoints->NamedSel(selection);
+        RString name = sel.Name();
+        name.Lower();
+        const char* n = name;
+        if (sel.Size() == 0 || strstr(n, "telo") || strstr(n, "hull") || strstr(n, "body"))
+        {
+            continue;
+        }
+        HitBox box{i, hitpoints->Pos(sel[0]), hitpoints->Pos(sel[0]), strstr(n, "motor") || strstr(n, "engine")};
+        for (int p = 1; p < sel.Size(); p++)
+        {
+            const Vector3 at = hitpoints->Pos(sel[p]);
+            box.min = Vector3(floatMin(box.min.X(), at.X()), floatMin(box.min.Y(), at.Y()), floatMin(box.min.Z(), at.Z()));
+            box.max = Vector3(floatMax(box.max.X(), at.X()), floatMax(box.max.Y(), at.Y()), floatMax(box.max.Z(), at.Z()));
+        }
+        const Vector3 pad(EffectTuning::HitBoxPad, EffectTuning::HitBoxPad, EffectTuning::HitBoxPad);
+        box.min -= pad;
+        box.max += pad;
+        boxes.push_back(box);
+    }
+    return boxes;
+}
+
+// Where the segment from `from` along `dir` (unit) enters `box`, in metres
+// along it (< 0: it misses).
+float EnterBox(Vector3Par from, Vector3Par dir, Vector3Par min, Vector3Par max, float length)
+{
+    float t0 = 0, t1 = length;
+    for (int k = 0; k < 3; k++)
+    {
+        if (fabs(dir[k]) < 1e-6f)
+        {
+            if (from[k] < min[k] || from[k] > max[k])
+            {
+                return -1;
+            }
+            continue;
+        }
+        float a = (min[k] - from[k]) / dir[k], b = (max[k] - from[k]) / dir[k];
+        if (a > b)
+        {
+            std::swap(a, b);
+        }
+        t0 = floatMax(t0, a);
+        t1 = floatMin(t1, b);
+        if (t0 > t1)
+        {
+            return -1;
+        }
+    }
+    return t0;
+}
+
+// A round inside `vehicle`, in at `entry` along `dir` (unit, world) for up to
+// `depth` metres: the crew it passes within EffectTuning::CrewHitRadius of
+// (their chests, above their seats) and the parts it crosses (their hit boxes),
+// in order, each struck `hit` hard, less for each it has gone through. An
+// engine stops it: true.
+bool TraceInside(Transport* vehicle, Vector3Par entry, Vector3Par dir, float depth, Shot* shot, EntityAI* owner,
+                 float hit)
 {
     struct Struck
     {
-        Person* man;
         float along;
+        Person* man;  // a crewman,
+        int hitPoint; // or a part
+        bool engine;
     };
-    AUTO_STATIC_ARRAY(Struck, struck, 16);
+    AUTO_STATIC_ARRAY(Struck, struck, 32);
+    auto add = [&](const Struck& s)
+    {
+        int at = struck.Size();
+        while (at > 0 && struck[at - 1].along > s.along)
+        {
+            at--;
+        }
+        struck.Insert(at, s);
+    };
     auto consider = [&](Person* p)
     {
-        if (!p)
-        {
-            return;
-        }
         Vector3 seat;
-        if (!vehicle->CrewSeat(p, seat))
+        if (!p || !vehicle->CrewSeat(p, seat))
         {
             return;
         }
         const Vector3 chest = vehicle->PositionModelToWorld(seat) + vehicle->DirectionUp() * EffectTuning::CrewChestHeight;
         const Vector3 rel = chest - entry;
         const float along = rel * dir;
-        if (along < 0 || along > depth || (rel - dir * along).SquareSize() > Square(EffectTuning::CrewHitRadius))
+        if (along >= 0 && along <= depth && (rel - dir * along).SquareSize() <= Square(EffectTuning::CrewHitRadius))
         {
-            return;
+            add({along, p, -1, false});
         }
-        int at = struck.Size();
-        while (at > 0 && struck[at - 1].along > along)
-        {
-            at--;
-        }
-        struck.Insert(at, Struck{p, along});
     };
     for (Person* p : {vehicle->Driver(), vehicle->Gunner(), vehicle->Commander()})
     {
@@ -729,11 +855,36 @@ void HitCrewOnPath(Transport* vehicle, Vector3Par entry, Vector3Par dir, float d
     {
         consider(cargo[i]);
     }
+    const Vector3 from = vehicle->PositionWorldToModel(entry);
+    const Vector3 modelDir = vehicle->DirectionWorldToModel(dir);
+    for (const HitBox& box : HitBoxes(vehicle))
+    {
+        const float along = EnterBox(from, modelDir, box.min, box.max, depth);
+        if (along >= 0)
+        {
+            add({along, nullptr, box.index, box.engine});
+        }
+    }
+    const HitPointList& hitPoints = vehicle->GetType()->GetHitPoints();
     for (int i = 0; i < struck.Size(); i++)
     {
-        struck[i].man->DirectDammage(shot, owner, struck[i].man->Position(), hit);
+        const Struck& s = struck[i];
+        if (s.man)
+        {
+            s.man->DirectDammage(shot, owner, s.man->Position(), hit);
+        }
+        else
+        {
+            const HitPoint& point = *hitPoints[s.hitPoint];
+            vehicle->ChangeHit(s.hitPoint, vehicle->GetHitCont(point) + hit * point.GetInvArmor());
+            if (s.engine)
+            {
+                return true;
+            }
+        }
         hit *= EffectTuning::CrewHitFalloff;
     }
+    return false;
 }
 } // namespace
 
@@ -779,39 +930,47 @@ bool ShotShell::PassThrough(Object* object, Vector3Par pos)
     {
         return false;
     }
-    // a soldier, or a vehicle by its armour (a car or truck about 1, an APC 6 or
-    // 7, a tank 30); walls, trees, buildings stop it
+    // a soldier, or a vehicle by its armour where the round strikes it (in mm
+    // of steel, as the round's penetration); walls, trees, buildings stop it
     const bool man = dyn_cast<Man>(object) != nullptr;
     const EntityAI* ai = dyn_cast<EntityAI>(object);
     if (!ai)
     {
         return false;
     }
-    const float cost = man ? 1.0f : ai->GetType()->GetArmor() / EffectTuning::PenetrationArmor;
-    if (cost > _penetration)
+    Vector3 dir = _speed.Normalized();
+    const float armour = man ? EffectTuning::ManPenetration : FaceArmor(ai, ai->DirectionWorldToModel(dir));
+    // what it can go through now: less as it slows (the air, what it went through)
+    float can = _penetration * EnergyFactor();
+    if (armour > can)
     {
         return false;
     }
-    _penetration -= cost;
-    // on, slower (through armour slower still), a little off course
-    const bool armoured = !man && cost > EffectTuning::PenetrationSoftSkin;
-    const float keep = man ? EffectTuning::PenetrationKeepMan
-                           : armoured ? EffectTuning::PenetrationKeepArmour : EffectTuning::PenetrationKeepSoft;
-    Vector3 dir = _speed.Normalized() + Vector3(GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f,
-                                                GRandGen.RandomValue() - 0.5f) *
-                                            EffectTuning::PenetrationDeflect;
-    dir.Normalize();
-    _speed = dir * (_speed.Size() * keep);
+    // on, slower by what it spent, a little off course
+    auto spend = [&](float mm)
+    {
+        const float keep = sqrtf(floatMax(can - mm, 0.0f) / can);
+        _speed = dir * (_speed.Size() * floatMax(keep, 0.1f));
+        can -= mm;
+    };
+    dir = (dir + Vector3(GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f) *
+                     EffectTuning::PenetrationDeflect)
+              .Normalized();
+    spend(armour);
     if (Transport* vehicle = dyn_cast<Transport>(object))
     {
-        // the crew in its way inside, hit as hard as it still goes; through
-        // armour it stops inside (after crossing the vehicle's middle)
-        const float size = vehicle->GetShape() ? vehicle->GetShape()->GeometrySphere() : 2.0f;
-        HitCrewOnPath(vehicle, pos, dir, armoured ? size : 2 * size, this, _parent, Type()->hit * EnergyFactor());
-        if (armoured)
+        // inside: the crew and parts in its way, as hard as it still goes, till
+        // an engine stops it; then out of the far side if it still can
+        const float depth = 2 * (vehicle->GetShape() ? vehicle->GetShape()->GeometrySphere() : 2.0f);
+        if (TraceInside(vehicle, pos, dir, depth, this, _parent, Type()->hit * EnergyFactor()))
         {
             return false;
         }
+        if (armour > can)
+        {
+            return false; // (spent against the far side)
+        }
+        spend(armour);
     }
     _passed = object;
     Move(pos + dir * 0.05f);

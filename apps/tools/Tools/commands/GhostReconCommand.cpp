@@ -4804,9 +4804,10 @@ const std::vector<std::vector<const char*>> MagazineFamilies = {
 // muzzle and downrange (ballistic tables; 500 m for rifles, 100 m for pistol
 // calibres), written to its magazines as bulletAirFriction. Every bullet had
 // the same -0.0005, a third to a half of most rounds' real drag.
-// And what each goes through (bulletPenetration; ShotShell::PassThrough): a
-// soldier costs 1, a vehicle its armour / 30. The 7.62s go through a man or a
-// car; the .50 into an APC, among its crew; the small calibres stop.
+// And what each goes through (bulletPenetration, mm of steel at the muzzle,
+// less as it slows; ShotShell::PassThrough): a soldier stops 4, a vehicle its
+// armour where struck (CfgGRArmor). The 7.62s go through a man, a car or an
+// aircraft's skin; the .50 through light armour.
 struct Calibre
 {
     float airFriction;
@@ -4815,23 +4816,23 @@ struct Calibre
 };
 const std::vector<Calibre> Calibres = {
     // 5.56x45 M855: 948 m/s, 543 m/s at 500 m
-    {M855Drag, {"GR_M16", "GR_M4", "GR_SA80", "GR_OICW", "GR_M249", "M16", "M4"}},
+    {M855Drag, {"GR_M16", "GR_M4", "GR_SA80", "GR_OICW", "GR_M249", "M16", "M4"}, 4.5f},
     // 5.45x39 7N6: 880 m/s, 520 m/s
-    {-0.00105f, {"GR_AK74", "GR_AKS74U", "GR_RPK74", "GR_AN94", "AK74", "AK74SU"}},
+    {-0.00105f, {"GR_AK74", "GR_AKS74U", "GR_RPK74", "GR_AN94", "AK74", "AK74SU"}, 4.5f},
     // 7.62x39 M43: 715 m/s, 340 m/s
-    {-0.00149f, {"GR_AK47", "GR_VZ58", "AK47", "AK47CZ"}, 1.2f},
+    {-0.00149f, {"GR_AK47", "GR_VZ58", "AK47", "AK47CZ"}, 6.0f},
     // 7.62x51 M80 ball: 853 m/s, 540 m/s
-    {-0.00091f, {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "M60"}, 1.2f},
+    {-0.00091f, {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "M60"}, 9.0f},
     // 7.62x51 M118 match (the sniper rifles): 790 m/s, 560 m/s
-    {-0.00069f, {"GR_M24", "GR_M21", "GR_SR25", "GR_PSG1", "GR_L96", "GR_M98", "M21"}, 1.2f},
+    {-0.00069f, {"GR_M24", "GR_M21", "GR_SR25", "GR_PSG1", "GR_L96", "GR_M98", "M21"}, 9.0f},
     // 7.62x54R LPS: 830 m/s, 530 m/s
-    {-0.00090f, {"GR_PKM", "GR_DP", "GR_RP46", "PK"}, 1.2f},
+    {-0.00090f, {"GR_PKM", "GR_DP", "GR_RP46", "PK"}, 9.0f},
     // 7.62x54R 7N1 sniper (SVD): 823 m/s, 555 m/s
-    {-0.00078f, {"GR_SVD", "GR_SVDS", "SVDDragunov"}, 1.2f},
+    {-0.00078f, {"GR_SVD", "GR_SVDS", "SVDDragunov"}, 9.0f},
     // 9x39 SP-5: 290 m/s, 245 m/s at 300 m
-    {-0.00056f, {"GR_9A91", "GR_Groza"}},
+    {-0.00056f, {"GR_9A91", "GR_Groza"}, 4.0f},
     // 12.7x99 M33: 890 m/s, 690 m/s
-    {-0.00051f, {"GR_M82"}, 8.0f},
+    {-0.00051f, {"GR_M82"}, 20.0f},
     // 9x19: 400 m/s, 335 m/s at 100 m
     {-0.00170f, {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_Z84", "GR_SA25", "HK", "CZ75"}},
     // 9x18, .380, .45 ACP, 7.62x25: slower, blunter pistol rounds
@@ -11142,12 +11143,39 @@ void SetupMod(CLI::App& gr)
                     // 20-30 mm do (the Shilka's, the Vulcan's, the chain guns',
                     // the helicopters'); and the M82's .50 BMG: a man killed with one
                     // shot and torn as by a blast, knocked, a big puff of dust
-                    stock << "\tclass BulletSingle: Default\n\t{\n\t};\n"
-                             "\tclass Bullet7_6: BulletSingle\n\t{\n\t\tpenetration=1.2;\n\t};\n"
-                             "\tclass Bullet12_7: Bullet7_6\n\t{\n\t\tpenetration=8;\n\t\thitSparks=1;\n\t};\n"
+                    // (penetration in mm of steel at the muzzle: the stock rifles'
+                    // 5.56/5.45 mm, the machine guns' 7.62 mm, the 12.7 mm's AP)
+                    stock << "\tclass BulletSingle: Default\n\t{\n\t\tpenetration=4.5;\n\t};\n"
+                             "\tclass Bullet7_6: BulletSingle\n\t{\n\t\tpenetration=9;\n\t};\n"
+                             "\tclass Bullet12_7: Bullet7_6\n\t{\n\t\tpenetration=22;\n\t\thitSparks=1;\n\t};\n"
                              "\tclass ExplosiveBullet: BulletSingle\n\t{\n\t\thitSparks=1;\n\t};\n"
                              "\tclass GR_Bullet50: Bullet12_7\n\t{\n\t\thit=45;\n\t\tindirectHit=6;\n"
                              "\t\tindirectHitRange=0.3;\n\t\tknockback=60;\n\t\tblastWound=1;\n\t\timpactDust=1.5;\n\t};\n";
+                    stock << "};\n";
+                    // Vehicles' armour against rounds going through (ShotShell::
+                    // PassThrough): mm of steel at the front, sides, rear and top, by
+                    // class (or the nearest base listed). A 12.7 mm (22) goes through
+                    // a BRDM or M113 anywhere, a BMP's sides, rear and top, no tank;
+                    // a 7.62 mm (9) through cars, trucks, aircraft, a BRDM's sides.
+                    struct Armour
+                    {
+                        const char* vehicle;
+                        int front, side, rear, top;
+                    };
+                    const Armour armours[] = {
+                        {"Car", 2, 2, 2, 2},       {"Motorcycle", 1, 1, 1, 1}, {"Air", 4, 4, 4, 4},
+                        {"Ship", 3, 3, 3, 3},      {"Tank", 250, 80, 40, 30},  {"APC", 15, 13, 13, 10},
+                        {"M113", 15, 13, 13, 13},  {"Vulcan", 15, 13, 13, 13}, {"M2StaticMG", 3, 3, 3, 3},
+                        {"BMP", 33, 16, 16, 6},    {"BMP2", 33, 16, 16, 6},    {"BRDM", 10, 7, 7, 7},
+                        {"BRDM2", 10, 7, 7, 7},    {"M2A2", 30, 25, 25, 15},   {"Bradley", 30, 25, 25, 15},
+                        {"ZSU", 12, 10, 10, 8},
+                    };
+                    stock << "class CfgGRArmor\n{\n";
+                    for (const Armour& a : armours)
+                    {
+                        stock << "\tclass " << a.vehicle << "\n\t{\n\t\tarmor[]={" << a.front << "," << a.side << ","
+                              << a.rear << "," << a.top << "};\n\t};\n";
+                    }
                     stock << "};\n";
                     // what a soldier may carry (InventoryRules): magazines for his
                     // rifle (fewer with an under-barrel grenade launcher or shotgun,

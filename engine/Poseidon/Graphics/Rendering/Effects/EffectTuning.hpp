@@ -367,19 +367,17 @@ constexpr float HitSparkSize = 0.06f;       // metres
 constexpr float HitSparkTime = 0.35f;       // seconds
 constexpr float HitSparkSpeedMin = 4.0f;    // m/s
 constexpr float HitSparkSpeedMax = 14.0f;
-// Rounds going through (ShotShell::PassThrough): a soldier takes 1 of a round's
-// penetration, a vehicle its armour / PenetrationArmor; one costing more than
-// PenetrationSoftSkin is armour (the round stops inside, among the crew); out
-// the other side a little off course (radians, about).
-constexpr float PenetrationArmor = 30.0f;
-constexpr float PenetrationSoftSkin = 2.0f;
+// Rounds going through (ShotShell::PassThrough), penetration in mm of steel:
+// a soldier stops ManPenetration of it, a vehicle its armour where struck
+// (CfgGRArmor; from above when falling more steeply than ArmorTopAngle, the
+// sine); on a little off course (radians, about), slowed by what it spent
+constexpr float ManPenetration = 4.0f;
+constexpr float ArmorTopAngle = 0.6f;
 constexpr float PenetrationDeflect = 0.08f;
-// the speed a round keeps through a man, a car or truck, armour
-constexpr float PenetrationKeepMan = 0.65f;
-constexpr float PenetrationKeepSoft = 0.5f;
-constexpr float PenetrationKeepArmour = 0.6f;
+// a vehicle's parts struck inside: their hit points' points, this much round them
+constexpr float HitBoxPad = 0.15f; // metres
 // crew inside hit by a round passing within this of their chests (this high
-// above their seats), each after the first a little less hard
+// above their seats), each crewman or part after the first a little less hard
 constexpr float CrewHitRadius = 0.4f;
 constexpr float CrewChestHeight = 0.3f; // (a soldier model's origin is about at his hips)
 constexpr float CrewHitFalloff = 0.7f;
