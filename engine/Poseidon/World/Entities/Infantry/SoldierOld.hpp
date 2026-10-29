@@ -541,6 +541,9 @@ class Man : public Person
     Ref<WeaponType> _mGunFireWeapon;
     int _mGunFireFrames;
     Foundation::UITime _mGunFireTime;
+    // when he last fired a bullet, and from what (a barrel kicked back: KickBarrel)
+    Foundation::UITime _lastBulletTime;
+    const WeaponType* _lastBulletWeapon = nullptr;
     int _mGunFirePhase;
     WeaponLightSource _mGunFire;
     WeaponCloudsSource _mGunClouds;
@@ -894,6 +897,8 @@ class Man : public Person
     // Whether `weapon`'s bipod is unfolded: the one in his hands, resting (prone
     // or on cover, where it steadies the weapon).
     bool BipodOpen(const WeaponType* weapon) const;
+    // How `weapon` is to be drawn: its bipod, the rounds left in it, reloading.
+    WeaponType::PartState PartStateOf(const WeaponType* weapon) const;
     // The current weapon has a magnifying scope (scope picture-in-picture).
     bool HasMagnifiedScope() const;
     void GetFloatZone(float& minTurn, float& maxTurn) const;

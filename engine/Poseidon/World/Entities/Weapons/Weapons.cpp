@@ -2,6 +2,8 @@
 
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
+
+#include <algorithm>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/AI/AI.hpp>
@@ -631,23 +633,52 @@ void WeaponType::InitShape() const
 
                 _model->AllowAnimation();
             }
+            if (_barrelRecoil > 0)
+            {
+                _barrel.Init(_model, "barrel", nullptr);
+                _barrelBack = VZero;
+                Shape* mem = _model->MemoryLevel();
+                if (mem && mem->PointIndex("usti hlavne") >= 0 && mem->PointIndex("konec hlavne") >= 0)
+                {
+                    const Vector3 back = mem->NamedPosition("konec hlavne") - mem->NamedPosition("usti hlavne");
+                    if (back.SquareSize() > 0)
+                    {
+                        _barrelBack = back.Normalized();
+                    }
+                }
+            }
             if (const ParamEntry* parts = _parClass->FindEntry("partSelections"))
             {
                 const ParamEntry* hidden = _parClass->FindEntry("hiddenSelections");
                 const int n = parts->GetSize();
                 _parts.Resize(n);
                 _partHidden.Resize(n);
-                _partBipod.Resize(n);
+                _partKind.Resize(n);
                 for (int i = 0; i < n; i++)
                 {
                     RStringB name = (*parts)[i];
                     _parts[i].Init(_model, name, nullptr);
                     _partHidden[i] = 0;
-                    // (the bipod's base stays: only its legs fold)
                     RString lower = RString(name);
                     lower.Lower();
-                    const bool bipod = strstr((const char*)lower, "bipod") && !strstr((const char*)lower, "base");
-                    _partBipod[i] = !bipod ? 0 : strstr((const char*)lower, "open") ? 2 : 1;
+                    const char* s = lower;
+                    int round = 0;
+                    if (strstr(s, "bipod") && !strstr(s, "base"))
+                    {
+                        _partKind[i] = strstr(s, "open") ? PartBipodOpen : PartBipodFolded;
+                    }
+                    else if (strncmp(s, "ammo_pouch", 10) == 0)
+                    {
+                        _partKind[i] = PartPouch;
+                    }
+                    else if (sscanf(s, "round%d", &round) == 1 && round > 0)
+                    {
+                        _partKind[i] = PartRound + round;
+                    }
+                    else
+                    {
+                        _partKind[i] = PartPlain;
+                    }
                     for (int h = 0; hidden && h < hidden->GetSize(); h++)
                     {
                         if (stricmp(RStringB((*hidden)[h]), name) == 0)
@@ -676,10 +707,11 @@ void WeaponType::DeinitShape() const
     }
     _parts.Clear();
     _partHidden.Clear();
-    _partBipod.Clear();
+    _partKind.Clear();
+    _barrel.Deinit();
 }
 
-void WeaponType::ShowParts(bool bipodOpen) const
+void WeaponType::ShowParts(const PartState& state) const
 {
     if (!_model)
     {
@@ -689,8 +721,11 @@ void WeaponType::ShowParts(bool bipodOpen) const
     {
         for (int level = 0; level < _model->NLevels(); level++)
         {
-            const bool otherPosition = _partBipod[i] == (bipodOpen ? 1 : 2); // the bipod's legs as it is not
-            if (_partHidden[i] || otherPosition)
+            const int kind = _partKind[i];
+            const bool off = (kind == PartBipodFolded && state.bipodOpen) ||
+                             (kind == PartBipodOpen && !state.bipodOpen) || (kind == PartPouch && state.reloading) ||
+                             (kind > PartRound && state.ammo >= 0 && state.ammo < kind - PartRound);
+            if (_partHidden[i] || off)
             {
                 _parts[i].Hide(_model, level);
             }
@@ -700,6 +735,17 @@ void WeaponType::ShowParts(bool bipodOpen) const
             }
         }
     }
+}
+
+void WeaponType::KickBarrel(LODShape* shape, int level, float sinceShot) const
+{
+    if (_barrelRecoil <= 0 || _barrel.GetSelection(level) < 0)
+    {
+        return;
+    }
+    // all the way back at the shot, forward again over barrelReturn
+    const float back = sinceShot >= 0 && sinceShot < _barrelReturn ? _barrelRecoil * (1 - sinceShot / _barrelReturn) : 0;
+    _barrel.Transform(shape, Matrix4(MTranslation, _barrelBack * back), level);
 }
 
 void WeaponType::ShapeAddRef() const
@@ -847,6 +893,19 @@ void WeaponType::Init(const char* name)
         {
             _muzzles[i]->Init(cls >> muzzle, this);
         }
+    }
+
+    if (const ParamEntry* entry = cls.FindEntry("barrelRecoil"))
+    {
+        _barrelRecoil = *entry;
+    }
+    if (const ParamEntry* entry = cls.FindEntry("barrelReturn"))
+    {
+        _barrelReturn = std::max(static_cast<float>(*entry), 0.01f);
+    }
+    if (const ParamEntry* entry = cls.FindEntry("recoilShiftSide"))
+    {
+        _recoilShiftSide = *entry;
     }
 
     WeaponHandling::WeaponTraits traits;

@@ -719,6 +719,7 @@ Man::Man(VehicleType* name, bool fullCreate)
     EffectTuning::SetupMuzzleFlash(_muzzleFlash);
     _mGunFireFrames = 0;
     _mGunFireTime = UITIME_MIN;
+    _lastBulletTime = UITIME_MIN;
     _mGunFirePhase = 0;
 
     _head.SetMimicMode("neutral");

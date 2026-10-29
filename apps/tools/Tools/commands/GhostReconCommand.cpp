@@ -4320,7 +4320,6 @@ const WeaponPlan WeaponPlans[] = {
     {"m82barret.gun", "GR_M82", "M21", "M82A1", true, std::nullopt},
     {"L96A1.GUN", "GR_L96", "M21", "L96A1", true, std::nullopt},
     {"sr25.gun", "GR_SR25", "M21", "SR-25", true, std::nullopt},
-    {"sr25SD.gun", "GR_SR25SD", "M21", "SR-25 SD", true, std::nullopt},
     // Island Thunder's Cuban arsenal
     {"degtyarev.gun", "GR_DP", "PK", "DP-28", true, GR::SightKind::AK, nullptr, nullptr,
      "\t\thandling=\"machineGun\";\n"},
@@ -4767,7 +4766,7 @@ const WeaponPool WeaponPools[] = {
     {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_OICW","GR_MP5","GR_MP5SD","GR_MM1")", GR_WEST_PISTOLS,
      GR_WEST_LAUNCHERS},
     {"West", "Sniper",
-     R"("GR_M24","GR_M21","GR_SR25","GR_SR25SD","GR_M82","GR_M98","GR_L96","GR_PSG1","GR_M16","GR_M4CCO")",
+     R"("GR_M24","GR_M21","GR_SR25","GR_M82","GR_M98","GR_L96","GR_PSG1","GR_M16","GR_M4CCO")",
      GR_WEST_PISTOLS, ""},
     {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL","GR_AN94","GR_AN94GL","GR_9A91","GR_Groza")",
      GR_EAST_PISTOLS, ""},
@@ -4795,7 +4794,6 @@ const std::vector<std::vector<const char*>> MagazineFamilies = {
     {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60"},            // 7.62 mm NATO belts
     {"GR_MP5", "GR_MP5SD"},                                  // 9 mm
     {"GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD"},          // 9 mm pistol (Beretta 92 magazines)
-    {"GR_SR25", "GR_SR25SD"},                                // 7.62 mm NATO, 20-round box
     {"GR_DP", "GR_RP46"},                                    // 7.62x54R pans
     {"GR_9A91", "GR_Groza"},                                 // 9x39 mm
     {"GR_SVD", "GR_SVDS", "SVDDragunov"},                    // 7.62x54R, SVD box
@@ -4821,7 +4819,7 @@ const std::vector<Calibre> Calibres = {
     // 7.62x51 M80 ball: 853 m/s, 540 m/s
     {-0.00091f, {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "M60"}},
     // 7.62x51 M118 match (the sniper rifles): 790 m/s, 560 m/s
-    {-0.00069f, {"GR_M24", "GR_M21", "GR_SR25", "GR_SR25SD", "GR_PSG1", "GR_L96", "GR_M98", "M21"}},
+    {-0.00069f, {"GR_M24", "GR_M21", "GR_SR25", "GR_PSG1", "GR_L96", "GR_M98", "M21"}},
     // 7.62x54R LPS: 830 m/s, 530 m/s
     {-0.00090f, {"GR_PKM", "GR_DP", "GR_RP46", "PK"}},
     // 7.62x54R 7N1 sniper (SVD): 823 m/s, 555 m/s
@@ -5011,10 +5009,11 @@ const ScopeSpec WeaponScopes[] = {
     {"GR_SA80", 4, nullptr, "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
     // the OICW's day sight, 3x (the sniper sight's reticle), a rifle's handling
     {"GR_OICW", 3, "optika_snpierw", "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
-    {"GR_M82", 10, nullptr, nullptr},   // Unertl / Leupold 10x
+    // Unertl / Leupold 10x; its barrel kicks back an inch on each shot and the
+    // aim is thrown a little to one side
+    {"GR_M82", 10, nullptr, "\t\tbarrelRecoil=0.0254;\n\t\tbarrelReturn=0.1;\n\t\trecoilShiftSide=0.4;\n"},
     {"GR_L96", 6, nullptr, nullptr},    // Schmidt & Bender 6x42 (L13A1)
     {"GR_SR25", 10, nullptr, nullptr},  // Leupold Mark 4 10x
-    {"GR_SR25SD", 10, nullptr, nullptr},
     {"GR_PSG1", 6, nullptr, nullptr},   // Hensoldt 6x42
     {"GR_M98", 10, nullptr, nullptr},
     {"GR_M21", 9, nullptr, nullptr},    // ART II, 3-9x at 9x
@@ -5063,7 +5062,6 @@ float WeaponGroupMoa(const std::string& className)
         {"GR_M82", 1.5f},    // M82A1 with M33 ball
         {"GR_L96", 0.75f},   // L96A1, L42 match
         {"GR_SR25", 1.0f},   // SR-25, M118 match
-        {"GR_SR25SD", 1.25f},
         {"GR_PSG1", 1.0f},   // PSG-1
         {"GR_M98", 0.75f},   // Barrett M98, .338 Lapua
         {"GR_M21", 1.5f},    // M21 (M14 accurized)
@@ -8233,6 +8231,12 @@ struct AttachmentFamily
     // other classes that are a combination of this weapon's (by its codes):
     // shown as it in the menus
     std::vector<std::pair<const char*, const char*>> aliases = {};
+    // parts shown only with another (a scope's cover, with that scope)
+    std::vector<std::pair<const char*, const char*>> needs = {};
+    // a magnified optic, an underbarrel launcher or a double magazine makes it
+    // handle heavier (rifleAttached; not the sniper rifles and machine guns,
+    // which handle as they do)
+    bool heavyHandling = true;
 };
 // The M4A1 and the M16A4 (the user's M4.blend and M16.blend), with the same
 // rails: the heat shields cover those nothing is mounted on (the M203, with its
@@ -8252,9 +8256,38 @@ const std::vector<AttachmentSlot> RifleSlots = {
       {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}}}},
     {"Rail", {{"", "None", {"att_leftbarrel_heatshield"}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
     {"Magazine", {{"", "Single", {"magazine_stanag"}}, {"d", "Double", {"magazine_doublemag"}}}}};
+// The scoped rifles and the M240 (the user's M24, SR-25, M82A1 and M240
+// .blends): their own sights or an ACOG or AN/PVS-4; the M24's and SR-25's
+// ghillie covers (cosmetic), the scope's only on their own scope.
+const AttachmentSlot ScopeOptics = {"Optic",
+                                    {{"o", "Scope", {"scope"}},
+                                     {"a", "ACOG", {"att_optic_acog"}},
+                                     {"n", "AN/PVS-4", {"att_optic_anpvs4"}}}};
+const AttachmentSlot Covers = {"Covers", {{"", "None", {}}, {"v", "Covers", {"riflecover", "scopecover"}}}};
 const AttachmentFamily AttachmentFamilies[] = {
     {"GR_M4", "r", "m4_rifle_body", RifleSlots, {{"GR_M4CCO", "c"}}},     // (Island Thunder's Aimpoint M4)
     {"GR_M16", "r", "m16_rifle_body", RifleSlots, {{"GR_M16GL", "ig"}}}, // (Ghost Recon's M16A2 / M203)
+    {"GR_M24", "o", "scene root.001", {ScopeOptics, Covers}, {}, {{"scopecover", "scope"}}, false},
+    {"GR_SR25",
+     "o",
+     "scene root",
+     {ScopeOptics,
+      {"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"suppressor"}}}},
+      {"Underbarrel", {{"", "None", {}}, {"f", "Foregrip", {"att_ub_foregrip"}}}},
+      {"Rail", {{"", "None", {}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
+      Covers},
+     {},
+     {{"scopecover", "scope"}},
+     false},
+    {"GR_M82", "o", "scene root", {ScopeOptics}, {}, {}, false},
+    {"GR_M240",
+     "o",
+     "scene root.001",
+     {{"Optic",
+       {{"o", "Iron sights", {}}, {"a", "ACOG", {"att_optic_acog"}}, {"n", "AN/PVS-4", {"att_optic_anpvs4"}}}}},
+     {{"GR_M240NV", "n"}}, // (Island Thunder's M240G with its night sight)
+     {},
+     false},
 };
 
 // Weapons Ghost Recon made in versions with and without an attachment, each its
@@ -8272,10 +8305,8 @@ const ClassFamily ClassFamilies[] = {
     {"Underbarrel", {{"", "None"}, {"g", "GP-25"}}, {{"", "GR_AK74"}, {"g", "GR_AK74GL"}}},
     {"Underbarrel", {{"", "None"}, {"g", "GP-25"}}, {{"", "GR_AN94"}, {"g", "GR_AN94GL"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_MP5"}, {"s", "GR_MP5SD"}}},
-    {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_SR25"}, {"s", "GR_SR25SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_M9"}, {"s", "GR_M9SD"}}},
     {"Muzzle", {{"", "None"}, {"s", "Suppressor"}}, {{"", "GR_M92FS"}, {"s", "GR_M92FSSD"}}},
-    {"Optic", {{"", "Iron sights"}, {"n", "AN/PVS-4"}}, {{"", "GR_M240"}, {"n", "GR_M240NV"}}},
 };
 
 const AttachmentFamily* FamilyOf(const std::string& weapon)
@@ -8294,6 +8325,16 @@ const AttachmentFamily* FamilyOf(const std::string& weapon)
 std::vector<std::string> HiddenParts(const AttachmentFamily& family, const std::vector<const AttachmentOption*>& pick,
                                      const std::vector<std::string>& parts)
 {
+    // the parts some option shows (the rest, the body, bipods, a belt, always
+    // show; but attachments no option names never do)
+    std::set<std::string> optional;
+    for (const auto& slot : family.slots)
+    {
+        for (const auto& o : slot.options)
+        {
+            optional.insert(o.parts.begin(), o.parts.end());
+        }
+    }
     std::set<std::string> shown{family.body};
     for (const AttachmentOption* o : pick)
     {
@@ -8302,10 +8343,17 @@ std::vector<std::string> HiddenParts(const AttachmentFamily& family, const std::
             shown.insert(p);
         }
     }
+    for (const auto& [part, need] : family.needs)
+    {
+        if (!shown.count(need))
+        {
+            shown.erase(part);
+        }
+    }
     std::vector<std::string> hidden;
     for (const auto& p : parts)
     {
-        if (!shown.count(p))
+        if (!shown.count(p) && (optional.count(p) || p.rfind("att_", 0) == 0))
         {
             hidden.push_back(p);
         }
@@ -8542,7 +8590,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     cfg << opticLines(optic);
                 }
                 // heavier: an underbarrel launcher, a magnified optic or a double magazine
-                if (chose("g") || chose("k") || chose("d") || optic == "a" || optic == "n")
+                if (family.heavyHandling && (chose("g") || chose("k") || chose("d") || optic == "a" || optic == "n"))
                 {
                     cfg << "\t\thandling=\"rifleAttached\";\n";
                 }
@@ -8942,7 +8990,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     }
                     return std::nullopt;
                 };
+                // (a suppressor modelled as its own part: "suppressor")
                 std::optional<GR::Vec3> sd = front("att_muzzle_sd");
+                if (!sd)
+                {
+                    sd = front("suppressor");
+                }
                 for (const auto& e : empties)
                 {
                     if (Lower(e.name) == "suppressormuzzle")

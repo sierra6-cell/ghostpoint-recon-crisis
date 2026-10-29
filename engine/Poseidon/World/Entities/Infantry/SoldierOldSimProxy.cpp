@@ -38,6 +38,27 @@ bool Man::BipodOpen(const WeaponType* weapon) const
     return GetHandlingStance() == WeaponHandling::Stance::Prone || _nearCover;
 }
 
+WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
+{
+    WeaponType::PartState state;
+    state.bipodOpen = BipodOpen(weapon);
+    for (int i = 0; weapon && i < NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = GetMagazineSlot(i);
+        if (slot._weapon != weapon || (weapon->_muzzles.Size() > 0 && slot._muzzle != weapon->_muzzles[0]))
+        {
+            continue;
+        }
+        state.ammo = slot._magazine ? static_cast<int>(slot._magazine->_ammo) : 0;
+        // (putting the new belt in: from the reload's start to the magazine's being ready)
+        state.reloading = (slot._magazine && slot._magazine->_reloadMagazine > 0) ||
+                          (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
+                           GetMagazineSlot(_currentWeapon)._weapon == weapon && IsActionInProgress(MFReload));
+        break;
+    }
+    return state;
+}
+
 bool Man::CastProxyShadow(int level, int index) const
 {
     return true;
@@ -184,7 +205,7 @@ Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform,
     // the attachments this weapon is fitted with (the model is its family's)
     if (weapon && pshape == weapon->_model)
     {
-        weapon->ShowParts(BipodOpen(weapon));
+        weapon->ShowParts(PartStateOf(weapon));
     }
     shape = pshape;
     return proxy.obj;
@@ -242,7 +263,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
                 weapon = GetWeaponSystem(index);
                 pshape = weapon->_model;
                 animFire = &weapon->_animFire;
-                weapon->ShowParts(BipodOpen(weapon));
+                weapon->ShowParts(PartStateOf(weapon));
                 if (_currentWeapon >= 0)
                 {
                     const MagazineSlot& slot = GetMagazineSlot(_currentWeapon);
@@ -380,7 +401,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
 
         if (weapon && pshape == weapon->_model)
         {
-            weapon->ShowParts(BipodOpen(weapon)); // the attachments it is fitted with, the bipod as it is
+            weapon->ShowParts(PartStateOf(weapon)); // the attachments it is fitted with, the bipod as it is
         }
         if (animFire)
         {
@@ -424,6 +445,12 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
                     }
                 }
             }
+        }
+
+        // a barrel that recoils, as it is since his last shot from it
+        if (weapon && pshape == weapon->_model)
+        {
+            weapon->KickBarrel(pshape, pLevel, weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f);
         }
 
         Shape* shape = pshape->LevelOpaque(pLevel);
@@ -562,7 +589,7 @@ void Man::DrawNVOptics()
                                              ScopeApertureRadius + ScopeApertureFade, gen3 ? 0.12f : 0.45f);
                 return;
             }
-            // 4:3 vignette â€” preserve 4:3 + pillarbox while bars are on, else stretch.
+            // 4:3 vignette ???????? preserve 4:3 + pillarbox while bars are on, else stretch.
             const bool preserve4x3 = AspectRatio::ArePillarboxBarsEnabled();
             Draw2D(oShape, 0, color, /*preserveAspect4x3*/ preserve4x3);
             Object::DrawWidescreenPillarbox();
@@ -693,7 +720,7 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         muzzle->_animFire.Hide(oShape, 0);
                     }
                     _mGunFireFrames--;
-                    // binoculars are a 4:3 vignette (scopes keep full width) â€” stretch when bars off.
+                    // binoculars are a 4:3 vignette (scopes keep full width) ???????? stretch when bars off.
                     const bool isBinocular = BinocularSelected();
                     // Scope picture-in-picture: the scope drawn round, and the
                     // wide view around it instead of the overlay's black.
@@ -1665,7 +1692,7 @@ void ManType::Load(const ParamEntry& par)
         _cameraOffset = Vector3((*offset)[0], (*offset)[1], (*offset)[2]);
     }
 
-    // trieder fixed to Â±30Â°/Â±60Â° â€” not config-driven
+    // trieder fixed to ????30????/????60???? ???????? not config-driven
     _minTriedrElev = -30 * (H_PI / 180);
     _maxTriedrElev = +60 * (H_PI / 180);
     _minTriedrTurn = -30 * (H_PI / 180);

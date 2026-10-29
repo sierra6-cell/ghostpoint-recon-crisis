@@ -314,9 +314,21 @@ public:
 	// classes of a family, so the parts are set each time it is drawn (ShowParts).
 	mutable AutoArray<AnimationSection> _parts;
 	mutable AutoArray<int> _partHidden;
-	// a bipod's legs (parts named "bipod..."): 1 folded, 2 unfolded ("...open"),
-	// shown as the bipod is (ShowParts); 0 any other part
-	mutable AutoArray<int> _partBipod;
+	// what decides when a part shows, by its name (ShowParts): PartBipodFolded and
+	// PartBipodOpen a bipod's legs ("bipod...", "bipod...open"; its base stays),
+	// PartPouch an ammunition pouch, put away on reloading ("ammo_pouch..."),
+	// PartRound + N the Nth round of a belt or magazine, shown while N or more
+	// are left ("roundN"); PartPlain any other
+	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartRound};
+	mutable AutoArray<int> _partKind;
+	// The barrel (part "barrel"), kicked back on each shot (barrelRecoil metres,
+	// back in place in barrelReturn seconds): towards the breech, from the muzzle
+	mutable AnimationSection _barrel;
+	mutable Vector3 _barrelBack;
+	float _barrelRecoil = 0, _barrelReturn = 0.1f;
+	// how far (degrees) each shot throws the aim to one side or the other
+	// (recoilShiftSide; the rifle twisting under a heavy recoil)
+	float _recoilShiftSide = 0;
 
 public:
 	WeaponType();
@@ -337,8 +349,18 @@ public:
 	void ShapeRelease() const;
 	void InitShape() const;
 	void DeinitShape() const;
+	// How the weapon is: its bipod, the rounds in its magazine (-1: not known,
+	// every round shown), being reloaded.
+	struct PartState
+	{
+		bool bipodOpen = false;
+		int ammo = -1;
+		bool reloading = false;
+	};
 	// Shows this weapon's parts in its model and hides the others (every LOD).
-	void ShowParts(bool bipodOpen = false) const;
+	void ShowParts(const PartState &state) const;
+	// The barrel moved as it is `sinceShot` seconds after a shot (in `level`).
+	void KickBarrel(LODShape *shape, int level, float sinceShot) const;
 };
 
 const WeaponType *FindBinocularWeapon(const RefArray<WeaponType> &weapons);
