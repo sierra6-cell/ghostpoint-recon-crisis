@@ -2223,6 +2223,68 @@ bool Transport::CastProxyShadow(int level, int i) const
     return proxy && man && castShadow;
 }
 
+bool Transport::CrewSeat(const Person* man, Vector3& modelPos) const
+{
+    if (!man)
+    {
+        return false;
+    }
+    const TransportType* type = Type();
+    // his seat's proxy in `level` (null: none there)
+    auto seatIn = [&](int level) -> const ManProxy*
+    {
+        if (level < 0 || level >= _shape->NLevels())
+        {
+            return nullptr;
+        }
+        const LevelProxies& proxies = type->_proxies[level];
+        const ManProxy* proxy = nullptr;
+        if (man == _driver)
+        {
+            proxy = &proxies._driverProxy;
+        }
+        else if (man == _gunner)
+        {
+            proxy = &proxies._gunnerProxy;
+        }
+        else if (man == _commander)
+        {
+            proxy = &proxies._commanderProxy;
+        }
+        else
+        {
+            for (int i = 0; i < _manCargo.Size() && i < proxies._cargoProxy.Size(); i++)
+            {
+                if (_manCargo[i] == man)
+                {
+                    proxy = &proxies._cargoProxy[i];
+                }
+            }
+        }
+        return proxy && proxy->Present() ? proxy : nullptr;
+    };
+    const bool out = (man == _driver && !IsDriverHidden()) || (man == _gunner && !IsGunnerHidden()) ||
+                     (man == _commander && !IsCommanderHidden());
+    // inside: the views from within, where he sits down in the hull
+    const int inside[] = {_shape->FindLevel(VIEW_PILOT), _shape->FindLevel(VIEW_GUNNER),
+                          _shape->FindLevel(VIEW_COMMANDER), _shape->FindLevel(VIEW_CARGO)};
+    const ManProxy* seat = out ? seatIn(0) : nullptr;
+    for (int i = 0; !seat && i < 4; i++)
+    {
+        seat = seatIn(inside[i]);
+    }
+    if (!seat)
+    {
+        seat = seatIn(0);
+    }
+    if (!seat)
+    {
+        return false;
+    }
+    modelPos = seat->transform.Position();
+    return true;
+}
+
 int Transport::GetProxyCount(int level) const
 {
     const TransportType* type = Type();

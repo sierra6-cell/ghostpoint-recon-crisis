@@ -1043,6 +1043,9 @@ protected:
 	Person *Driver() const {return _driver;}
 	Person *Commander() const {return _commander;}
 	Person *Gunner() const {return _gunner;}
+	// Where `man` sits, in model space: his seat (the inside views' when he's
+	// inside, the outside view's when he's out of his hatch); false if he has none
+	bool CrewSeat(const Person *man, Vector3 &modelPos) const;
 
 	void DriverConstruct( Person *driver );
 

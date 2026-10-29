@@ -374,6 +374,17 @@ constexpr float HitSparkSpeedMax = 14.0f;
 constexpr float PenetrationArmor = 30.0f;
 constexpr float PenetrationSoftSkin = 2.0f;
 constexpr float PenetrationDeflect = 0.08f;
+// the speed a round keeps through a man, a car or truck, armour
+constexpr float PenetrationKeepMan = 0.65f;
+constexpr float PenetrationKeepSoft = 0.5f;
+constexpr float PenetrationKeepArmour = 0.6f;
+// crew inside hit by a round passing within this of their chests (this high
+// above their seats), each after the first a little less hard
+constexpr float CrewHitRadius = 0.4f;
+constexpr float CrewChestHeight = 0.3f; // (a soldier model's origin is about at his hips)
+constexpr float CrewHitFalloff = 0.7f;
+// a bullet's damage never falls below this share however slow it gets
+constexpr float MinBulletEnergy = 0.2f;
 // An engine damaged this badly (0..1) smokes, for EngineSmokeTime seconds at a
 // time, grey-black
 constexpr float EngineSmokeDamage = 0.5f;

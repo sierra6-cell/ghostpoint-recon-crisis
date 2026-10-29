@@ -682,33 +682,70 @@ void SparkBurst(Vector3Par pos, Vector3Par travel)
     }
 }
 
-// A crewman inside `vehicle` hit by a round through its side (or none, by chance).
-void HitCrew(Transport* vehicle, Shot* shot, EntityAI* owner, float hit, float chance)
+// The crew of `vehicle` a round crosses on its way in from `entry` along `dir`,
+// up to `depth` metres: each sitting within EffectTuning::CrewHitRadius of its
+// path (his chest, above his seat), nearest first, each a little less hard
+// (`hit` the first).
+void HitCrewOnPath(Transport* vehicle, Vector3Par entry, Vector3Par dir, float depth, Shot* shot, EntityAI* owner,
+                   float hit)
 {
-    AUTO_STATIC_ARRAY(Person*, crew, 16);
+    struct Struck
+    {
+        Person* man;
+        float along;
+    };
+    AUTO_STATIC_ARRAY(Struck, struck, 16);
+    auto consider = [&](Person* p)
+    {
+        if (!p)
+        {
+            return;
+        }
+        Vector3 seat;
+        if (!vehicle->CrewSeat(p, seat))
+        {
+            return;
+        }
+        const Vector3 chest = vehicle->PositionModelToWorld(seat) + vehicle->DirectionUp() * EffectTuning::CrewChestHeight;
+        const Vector3 rel = chest - entry;
+        const float along = rel * dir;
+        if (along < 0 || along > depth || (rel - dir * along).SquareSize() > Square(EffectTuning::CrewHitRadius))
+        {
+            return;
+        }
+        int at = struck.Size();
+        while (at > 0 && struck[at - 1].along > along)
+        {
+            at--;
+        }
+        struck.Insert(at, Struck{p, along});
+    };
     for (Person* p : {vehicle->Driver(), vehicle->Gunner(), vehicle->Commander()})
     {
-        if (p)
-        {
-            crew.Add(p);
-        }
+        consider(p);
     }
     const ManCargo& cargo = vehicle->GetManCargo();
     for (int i = 0; i < cargo.Size(); i++)
     {
-        if (cargo[i])
-        {
-            crew.Add(cargo[i]);
-        }
+        consider(cargo[i]);
     }
-    if (crew.Size() == 0 || GRandGen.RandomValue() > chance)
+    for (int i = 0; i < struck.Size(); i++)
     {
-        return;
+        struck[i].man->DirectDammage(shot, owner, struck[i].man->Position(), hit);
+        hit *= EffectTuning::CrewHitFalloff;
     }
-    Person* struck = crew[toIntFloor(GRandGen.RandomValue() * crew.Size()) % crew.Size()];
-    struck->DirectDammage(shot, owner, struck->Position(), hit);
 }
 } // namespace
+
+float ShotShell::EnergyFactor() const
+{
+    if (!dyn_cast<const ShotBullet>(this) || _muzzleSpeed <= 0)
+    {
+        return 1;
+    }
+    const float share = Square(_speed.Size() / _muzzleSpeed);
+    return std::clamp(share, EffectTuning::MinBulletEnergy, 1.0f);
+}
 
 void ShotShell::BulletStrikes(Object* struck, Vector3Par pos, Vector3Par travel)
 {
@@ -756,23 +793,26 @@ bool ShotShell::PassThrough(Object* object, Vector3Par pos)
         return false;
     }
     _penetration -= cost;
-    if (Transport* vehicle = dyn_cast<Transport>(object))
-    {
-        // through its side, into the crew; through armour it stops inside
-        const bool armoured = cost > EffectTuning::PenetrationSoftSkin;
-        HitCrew(vehicle, this, _parent, Type()->hit, armoured ? 0.6f : 0.4f);
-        if (armoured)
-        {
-            return false;
-        }
-    }
-    // on, slower, a little off course
-    const float keep = man ? 0.65f : 0.5f;
+    // on, slower (through armour slower still), a little off course
+    const bool armoured = !man && cost > EffectTuning::PenetrationSoftSkin;
+    const float keep = man ? EffectTuning::PenetrationKeepMan
+                           : armoured ? EffectTuning::PenetrationKeepArmour : EffectTuning::PenetrationKeepSoft;
     Vector3 dir = _speed.Normalized() + Vector3(GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f,
                                                 GRandGen.RandomValue() - 0.5f) *
                                             EffectTuning::PenetrationDeflect;
     dir.Normalize();
     _speed = dir * (_speed.Size() * keep);
+    if (Transport* vehicle = dyn_cast<Transport>(object))
+    {
+        // the crew in its way inside, hit as hard as it still goes; through
+        // armour it stops inside (after crossing the vehicle's middle)
+        const float size = vehicle->GetShape() ? vehicle->GetShape()->GeometrySphere() : 2.0f;
+        HitCrewOnPath(vehicle, pos, dir, armoured ? size : 2 * size, this, _parent, Type()->hit * EnergyFactor());
+        if (armoured)
+        {
+            return false;
+        }
+    }
     _passed = object;
     Move(pos + dir * 0.05f);
     return true;
@@ -801,6 +841,10 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
         position += _speed * deltaT;
     }
 
+    if (_muzzleSpeed <= 0)
+    {
+        _muzzleSpeed = _speed.Size();
+    }
     if (deltaT > 0)
     {
         // test collision with objects
@@ -852,8 +896,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                         continue;
                     }
                     // dammage corresponding component (if any)
-                    info.object->DirectLocalHit(info.component, Type()->hit //*info.object->GetInvArmor()
-                    );
+                    info.object->DirectLocalHit(info.component, Type()->hit * EnergyFactor());
                 }
             }
 
@@ -894,7 +937,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                             }
                         }
                     }
-                    GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type());
+                    GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type(), EnergyFactor());
                     if (dyn_cast<ShotBullet>(this))
                     {
                         BulletStrikes(struck, pos, position - Position());

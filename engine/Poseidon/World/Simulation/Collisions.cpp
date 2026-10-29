@@ -1076,7 +1076,7 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
 }
 
 void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit, Vector3Par pos, Vector3Par dir,
-                                 const AmmoType* type)
+                                 const AmmoType* type, float hitScale)
 {
     bool enemyDammage = false;
 
@@ -1091,7 +1091,7 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
     { return dyn_cast<const Man>(v) ? EffectTuning::BlastPushMan : EffectTuning::BlastPushOther; };
     if (directHit)
     {
-        float hitVal = type->hit - type->indirectHit;
+        float hitVal = (type->hit - type->indirectHit) * hitScale;
 
         directHit->DirectDammage(shot, owner, pos, hitVal);
         // if directHit is vehicle, add force impulse
@@ -1118,7 +1118,7 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
         }
     }
     const float maxRadius = type->indirectHitRange * 4;
-    const float hit = type->indirectHit;
+    const float hit = type->indirectHit * hitScale;
     int xMin, xMax, zMin, zMax;
     ObjRadiusRectangle(xMin, xMax, zMin, zMax, pos, pos, maxRadius);
     int x, z;

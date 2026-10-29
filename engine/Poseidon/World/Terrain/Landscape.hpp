@@ -943,7 +943,8 @@ class Landscape: public SerializeClass
 	void ExplosionDammage
 	(
 		EntityAI *owner, Shot *shot,
-		Object *directHit, Vector3Par pos, Vector3Par dir, const AmmoType *type
+		Object *directHit, Vector3Par pos, Vector3Par dir, const AmmoType *type,
+		float hitScale = 1 // (a bullet's damage as its energy is spent: ShotShell::EnergyFactor)
 	);
 	void Disclose
 	(

@@ -132,6 +132,8 @@ protected:
 	// what it has just gone through (not hit again on its way out)
 	float _penetration = 0;
 	OLink<Object> _passed;
+	// its speed leaving the muzzle (its first step), for EnergyFactor
+	float _muzzleSpeed = 0;
 
 	// Through `object` (a soldier, a vehicle), if it still can: on, slower and a
 	// little off course, from `pos`; else false.
@@ -144,6 +146,10 @@ protected:
 public:
 	ShotShell( EntityAI *parent, const AmmoType *type );
 	void SetPenetration(float penetration) {_penetration = penetration;}
+	// A bullet hits as hard as the energy it still has: (speed now / at the
+	// muzzle) squared, slowed by the air or what it went through (never less
+	// than EffectTuning::MinBulletEnergy); anything else 1.
+	float EnergyFactor() const;
 	float AirFriction() const {return _airFriction;}
 	void SetAirFriction(float airFriction) {_airFriction = airFriction;}
 	float CoefGravity() const {return _coefGravity;}
