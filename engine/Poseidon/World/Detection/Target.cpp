@@ -876,15 +876,15 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
         else if (cosFiWep > cosOpt)
         {
-            visibleAccuracy *= GetType()->_sensitivity * opticsZoom * nightAccCoef; // optics
+            visibleAccuracy *= GetType()->_sensitivity * opticsZoom * nightAccCoef * OpticsSight(); // optics
         }
         else if (cosFiEye > cosEyeFocus)
         {
-            visibleAccuracy *= GetType()->_sensitivity * nightAccCoef;
+            visibleAccuracy *= GetType()->_sensitivity * nightAccCoef * EyeSight();
         }
         else if (cosFiEye > cosEyeAdjusted)
         {
-            visibleAccuracy *= GetType()->_sensitivity * 0.5f * nightAccCoef;
+            visibleAccuracy *= GetType()->_sensitivity * 0.5f * nightAccCoef * EyeSight();
         }
         else
         {
@@ -992,14 +992,14 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         else if (cosFiWep > cosOpt)
         {
             float spotOptics = floatMax(opticsZoom * 0.5, 1);
-            spotCoef = movement * spotOptics * GetType()->_sensitivity;
+            spotCoef = movement * spotOptics * GetType()->_sensitivity * OpticsSight();
             spotCoef *= lightCoef;
             spotCoef *= hidden;
             delayCoef = 1.0f;
         }
         else if (cosFiEye > cosEyeAdjusted)
         {
-            spotCoef = movement * GetType()->_sensitivity;
+            spotCoef = movement * GetType()->_sensitivity * EyeSight();
             spotCoef *= lightCoef;
             spotCoef *= hidden;
             delayCoef = 1.5f;

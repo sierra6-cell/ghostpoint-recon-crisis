@@ -890,6 +890,10 @@ class EntityAI: public Entity
 	virtual float GetRecoilFactor() const;
 	// Called when a shot's recoil starts (soldiers: the lasting aim shift).
 	virtual void OnRecoilStart(float recoilFactor);
+	// How well it sees through its gunner's optics, and with its commander's
+	// eyes (1 whole; a destroyed sight less: Transport::HitSights)
+	virtual float OpticsSight() const {return 1;}
+	virtual float EyeSight() const {return 1;}
 
 	void OnAddImpulse(Vector3Par force, Vector3Par torque) override;
 

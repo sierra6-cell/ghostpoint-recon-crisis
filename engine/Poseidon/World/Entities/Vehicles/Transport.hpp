@@ -927,6 +927,17 @@ protected:
 	Texture *GetFlagTexture() override;
 
 	virtual bool GetOpticsCamera(Matrix4 &transf, CameraType camType) const;
+	// The gunner's and commander's sights (their optics' eye points, turning
+	// with the turret): struck from outside within EffectTuning::SightHitRadius,
+	// worn by `hit` (a bullet's damage, by its energy) / SightArmor; a sight
+	// worn through is destroyed: its optics blacked out, its AI aiming or
+	// spotting badly.
+	void HitSights(Vector3Par worldPos, float hit);
+	bool SightDestroyed(const Person *man) const;
+	float OpticsSight() const override;
+	float EyeSight() const override;
+	// (gunner, commander)
+	float _sightHit[2] = {0, 0};
 	bool GetProxyCamera(Matrix4 &transf, CameraType camType) const;
 
 	void PerformFF( FFEffects &effects ) override;

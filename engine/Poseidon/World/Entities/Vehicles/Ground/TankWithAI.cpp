@@ -2,6 +2,7 @@
 #include <Poseidon/Core/Application.hpp>
 
 #include <Poseidon/World/Entities/Vehicles/Ground/Tank.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Entities/Vehicles/Ground/TankNetworkStabilization.hpp>
 #include <Poseidon/AI/AI.hpp>
 
@@ -301,6 +302,20 @@ bool Tank::CalculateAimWeapon(int weapon, Vector3& dir, Target* target)
             speedEst = speedEst.Normalized() * maxSpeedEst;
         }
         tgtPos += speedEst * predTime;
+    }
+    // an AI gunner with his sight destroyed: aimed off, a different way every
+    // few seconds (lining up as best he can through what is left)
+    if (OpticsSight() < 1 && !(Gunner() && Gunner()->QIsManual()))
+    {
+        const int period = toIntFloor(Glob.time.toFloat() / EffectTuning::BlindAimPeriod);
+        uint32_t seed = static_cast<uint32_t>(period) * 2654435761u ^ static_cast<uint32_t>(reinterpret_cast<uintptr_t>(this));
+        auto next = [&seed]()
+        {
+            seed = seed * 1664525u + 1013904223u;
+            return static_cast<float>(seed >> 8) / static_cast<float>(1 << 24) * 2 - 1;
+        };
+        const float range = tgtPos.Distance(myPos) * EffectTuning::BlindAimError;
+        tgtPos += Vector3(next() * range, next() * range * 0.5f, next() * range);
     }
     dir = tgtPos - myPos;
     return true;

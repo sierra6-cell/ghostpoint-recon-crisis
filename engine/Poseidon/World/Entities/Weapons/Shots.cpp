@@ -1097,6 +1097,11 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                         }
                     }
                     GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type(), EnergyFactor());
+                    // a hit on a tank's sight from outside
+                    if (Transport* vehicle = dyn_cast<Transport>(struck))
+                    {
+                        vehicle->HitSights(pos, Type()->hit * EnergyFactor());
+                    }
                     if (dyn_cast<ShotBullet>(this))
                     {
                         BulletStrikes(struck, pos, position - Position());

@@ -376,6 +376,17 @@ constexpr float ArmorTopAngle = 0.6f;
 constexpr float PenetrationDeflect = 0.08f;
 // a vehicle's parts struck inside: their hit points' points, this much round them
 constexpr float HitBoxPad = 0.15f; // metres
+// Tank sights (Transport::HitSights): struck within SightHitRadius of their
+// optics' eye point, worn by a hit / SightArmor (a 7.62 mm 8: two hits; a
+// 12.7 mm 13: one); destroyed, the AI sees that much through the gunner's
+// optics, with the commander's eyes, and its gunner aims off by up to
+// BlindAimError (radians), a new error every BlindAimPeriod seconds
+constexpr float SightHitRadius = 0.25f;
+constexpr float SightArmor = 10.0f;
+constexpr float BlindGunnerSight = 0.25f;
+constexpr float BlindCommanderSight = 0.5f;
+constexpr float BlindAimError = 0.05f;
+constexpr float BlindAimPeriod = 3.0f;
 // crew inside hit by a round passing within this of their chests (this high
 // above their seats), each crewman or part after the first a little less hard
 constexpr float CrewHitRadius = 0.4f;

@@ -1,5 +1,6 @@
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Weapons/ProxyWeapon.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
@@ -2063,6 +2064,11 @@ void Transport::DrawCameraCockpit()
         alpha = floatMin(_gunnerHidden, 1.0 - _gunnerHidden);
     }
 
+    // looking through a destroyed sight: nothing to see
+    if (SightDestroyed(man) && GWorld->GetCameraType() == CamGunner)
+    {
+        alpha = 1;
+    }
     if (alpha <= 0)
     {
         return;
@@ -2644,6 +2650,47 @@ bool Transport::GetOpticsCamera(Matrix4& transf, CameraType camType) const
     transf.SetOrientation(M3Identity);
     AnimateMatrix(transf, _shape->FindMemoryLevel(), index);
     return true;
+}
+
+void Transport::HitSights(Vector3Par worldPos, float hit)
+{
+    const TransportType* type = Type();
+    Shape* memory = _shape->MemoryLevel();
+    if (!memory)
+    {
+        return;
+    }
+    const int optics[2] = {type->_gunnerOpticsPos, type->_commanderOpticsPos};
+    for (int i = 0; i < 2; i++)
+    {
+        if (optics[i] < 0)
+        {
+            continue;
+        }
+        Matrix4 at;
+        at.SetPosition(memory->Pos(memory->NamedSel(optics[i])[0]));
+        at.SetOrientation(M3Identity);
+        AnimateMatrix(at, _shape->FindMemoryLevel(), optics[i]);
+        if (PositionModelToWorld(at.Position()).Distance2(worldPos) <= Square(EffectTuning::SightHitRadius))
+        {
+            _sightHit[i] = floatMin(_sightHit[i] + hit / EffectTuning::SightArmor, 1.0f);
+        }
+    }
+}
+
+bool Transport::SightDestroyed(const Person* man) const
+{
+    return (man && man == _gunner && _sightHit[0] >= 1) || (man && man == _commander && _sightHit[1] >= 1);
+}
+
+float Transport::OpticsSight() const
+{
+    return _sightHit[0] >= 1 ? EffectTuning::BlindGunnerSight : 1.0f;
+}
+
+float Transport::EyeSight() const
+{
+    return _sightHit[1] >= 1 ? EffectTuning::BlindCommanderSight : 1.0f;
 }
 
 bool Transport::GetProxyCamera(Matrix4& transf, CameraType camType) const
