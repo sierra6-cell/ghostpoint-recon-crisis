@@ -217,6 +217,15 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             {
                 saturate(_gunYRotWanted, Type()->_minGunTurnAI, Type()->_maxGunTurnAI);
             }
+            else if (internalCamera)
+            {
+                // (the mouse stopped: the aim stays where it was put, the body
+                // still turning after it; pulled in to the soldier's own gun
+                // turn, a heavy gun, further ahead of its body than that, snapped
+                // back down the sights)
+                saturate(_gunYRotWanted, floatMin(Type()->_minGunTurn, -torsoLimit),
+                         floatMax(Type()->_maxGunTurn, +torsoLimit));
+            }
             else
             {
                 saturate(_gunYRotWanted, Type()->_minGunTurn, Type()->_maxGunTurn);
@@ -264,13 +273,14 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         {
             // the twist is being taken back by the body's turn
         }
-        else if (stationary || (IsGunner(GWorld->GetCameraType()) && input.IsMouseTurnActive()))
+        else if (stationary || IsGunner(GWorld->GetCameraType()))
         {
-            // (on the move too, turning with the mouse: held to the gun's own
-            // turn (a few degrees) the aim hit that stop while the body, turning
-            // with the weapon's weight, ran ahead and fell behind it, and down
-            // the sights, where the view is the gun, it lurched; past the
-            // floating zone the body turns after it anyway)
+            // (on the move too, down the sights: held to the gun's own turn (a
+            // few degrees) the aim hit that stop while the body, turning with
+            // the weapon's weight, ran ahead and fell behind it, and the view,
+            // which is the gun, lurched; nor is it pulled in when the mouse
+            // stops, where a heavy gun, further ahead of its body, snapped
+            // back; past the floating zone the body turns after it anyway)
             saturate(_gunYRotWanted, floatMin(Type()->_minGunTurn, -torsoLimit),
                      floatMax(Type()->_maxGunTurn, +torsoLimit));
         }
