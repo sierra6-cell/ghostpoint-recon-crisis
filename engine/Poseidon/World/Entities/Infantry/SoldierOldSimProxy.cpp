@@ -54,6 +54,20 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         state.reloading = (slot._magazine && slot._magazine->_reloadMagazine > 0) ||
                           (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
                            GetMagazineSlot(_currentWeapon)._weapon == weapon && IsActionInProgress(MFReload));
+        // another weapon's magazine in it (the weapon's own is its muzzle's first)
+        state.foreignMagazine = slot._magazine && slot._muzzle->_magazines.Size() > 0 &&
+                                slot._magazine->_type != slot._muzzle->_magazines[0];
+        // its firing mode: the one it is set to, when it is in his hands
+        const MagazineSlot& set = _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
+                                          GetMagazineSlot(_currentWeapon)._weapon == weapon
+                                      ? GetMagazineSlot(_currentWeapon)
+                                      : slot;
+        if (set._magazine && set._mode >= 0 && set._mode < set._magazine->_type->_modes.Size())
+        {
+            RString mode = set._magazine->_type->_modes[set._mode]->GetName();
+            mode.Lower();
+            state.mode = mode;
+        }
         break;
     }
     return state;

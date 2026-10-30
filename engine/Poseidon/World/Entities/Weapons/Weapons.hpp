@@ -320,9 +320,14 @@ public:
 	// PartBipodOpen a bipod's legs ("bipod...", "bipod...open"; its base stays),
 	// PartPouch an ammunition pouch, put away on reloading ("ammo_pouch..."),
 	// PartRound + N the Nth round of a belt or magazine, shown while N or more
-	// are left ("roundN"); PartPlain any other
-	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartRound};
+	// are left ("roundN") and the weapon's own belt is in; PartAmmoBox its belt's
+	// box ("ammobox..."), PartSpareMagazine a magazine it can take instead
+	// ("emergencymag..."), each shown with what is loaded; PartModeSwitch a
+	// switch showing a firing mode ("gasselector<mode>": `_partMode`, lower
+	// case); PartPlain any other
+	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartRound};
 	mutable AutoArray<int> _partKind;
+	mutable AutoArray<RString> _partMode;
 	// The barrel (part "barrel"), kicked back on each shot (barrelRecoil metres,
 	// back in place in barrelReturn seconds): towards the breech, from the muzzle
 	mutable AnimationSection _barrel;
@@ -358,6 +363,8 @@ public:
 		bool bipodOpen = false;
 		int ammo = -1;
 		bool reloading = false;
+		bool foreignMagazine = false; // another weapon's magazine in it (an M249's STANAG)
+		RString mode;                 // its firing mode's name, lower case ("": not known)
 	};
 	// Shows this weapon's parts in its model and hides the others (every LOD).
 	void ShowParts(const PartState &state) const;

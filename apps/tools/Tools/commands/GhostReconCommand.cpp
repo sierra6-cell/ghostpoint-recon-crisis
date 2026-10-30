@@ -9477,6 +9477,34 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             }
             cfg << "};\n";
         }
+        else if (std::string(plan.className) == "GR_M249")
+        {
+            // The M249's gas regulator for a mode switch: normal (about 750
+            // rounds a minute) and adverse (about 1000, for a fouled or cold
+            // gun); both full auto, on the M16's automatic fire (5.56 mm).
+            // (its GasSelector... parts show the setting: WeaponType::ShowParts)
+            FireOption f = fire.empty() ? FireOption{} : fire.front();
+            f.fullAuto = true;
+            std::vector<std::string> body = InheritedBody(gameConfig, "M16", "FullAuto");
+            const struct
+            {
+                const char* mode;
+                const char* label;
+                float rate;
+            } gas[] = {{"Normal", "M249 SAW (normal gas)", 750}, {"Adverse", "M249 SAW (adverse gas)", 1000}};
+            for (const auto& g : gas)
+            {
+                FireOption setting = f;
+                setting.rateOfFire = g.rate;
+                auto values = modeValues(setting, g.label, true);
+                values.push_back({"burst", "1"});
+                values.push_back({"autoFire", "1"});
+                cfg << "\t\tclass " << g.mode << "\n\t\t{\n";
+                WriteBody(cfg, body, values, "\t\t\t");
+                cfg << "\t\t};\n";
+            }
+            cfg << "\t\tmodes[]={\"Normal\",\"Adverse\"};\n";
+        }
         else
         {
             // single-mode weapons (machine guns, sniper rifles, pistols)

@@ -654,6 +654,7 @@ void WeaponType::InitShape() const
                 _parts.Resize(n);
                 _partHidden.Resize(n);
                 _partKind.Resize(n);
+                _partMode.Resize(n);
                 for (int i = 0; i < n; i++)
                 {
                     RStringB name = (*parts)[i];
@@ -670,6 +671,19 @@ void WeaponType::InitShape() const
                     else if (strncmp(s, "ammo_pouch", 10) == 0)
                     {
                         _partKind[i] = PartPouch;
+                    }
+                    else if (strncmp(s, "ammobox", 7) == 0)
+                    {
+                        _partKind[i] = PartAmmoBox;
+                    }
+                    else if (strncmp(s, "emergencymag", 12) == 0)
+                    {
+                        _partKind[i] = PartSpareMagazine;
+                    }
+                    else if (strncmp(s, "gasselector", 11) == 0 && s[11])
+                    {
+                        _partKind[i] = PartModeSwitch;
+                        _partMode[i] = RString(s + 11);
                     }
                     else if (sscanf(s, "round%d", &round) == 1 && round > 0)
                     {
@@ -708,6 +722,7 @@ void WeaponType::DeinitShape() const
     _parts.Clear();
     _partHidden.Clear();
     _partKind.Clear();
+    _partMode.Clear();
     _barrel.Deinit();
 }
 
@@ -724,7 +739,10 @@ void WeaponType::ShowParts(const PartState& state) const
             const int kind = _partKind[i];
             const bool off = (kind == PartBipodFolded && state.bipodOpen) ||
                              (kind == PartBipodOpen && !state.bipodOpen) || (kind == PartPouch && state.reloading) ||
-                             (kind > PartRound && state.ammo >= 0 && state.ammo < kind - PartRound);
+                             (kind == PartAmmoBox && state.foreignMagazine) ||
+                             (kind == PartSpareMagazine && !state.foreignMagazine) ||
+                             (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
+                             (kind > PartRound && (state.foreignMagazine || (state.ammo >= 0 && state.ammo < kind - PartRound)));
             if (_partHidden[i] || off)
             {
                 _parts[i].Hide(_model, level);
