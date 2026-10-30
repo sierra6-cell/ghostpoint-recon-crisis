@@ -2065,9 +2065,9 @@ void Transport::DrawCameraCockpit()
     }
 
     // looking through a destroyed sight: nothing to see
-    if (SightDestroyed(man) && GWorld->GetCameraType() == CamGunner)
+    if (GWorld->GetCameraType() == CamGunner)
     {
-        alpha = 1;
+        alpha = SightDestroyed(man) ? 1 : 0;
     }
     if (alpha <= 0)
     {

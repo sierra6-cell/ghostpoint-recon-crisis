@@ -1741,7 +1741,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
         {
             if (camAI)
             {
-                if (_camType == CamInternal)
+                // (through the gunner's optics too: a destroyed sight blacks them out)
+                if (_camType == CamInternal || _camType == CamGunner)
                 {
                     camAI->DrawCameraCockpit();
                 }
