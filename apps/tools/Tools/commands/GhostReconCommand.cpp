@@ -11150,7 +11150,7 @@ void SetupMod(CLI::App& gr)
                              "\tclass Bullet12_7: Bullet7_6\n\t{\n\t\tpenetration=22;\n\t\thitSparks=1;\n\t};\n"
                              "\tclass ExplosiveBullet: BulletSingle\n\t{\n\t\thitSparks=1;\n\t};\n"
                              "\tclass GR_Bullet50: Bullet12_7\n\t{\n\t\thit=45;\n\t\tindirectHit=6;\n"
-                             "\t\tindirectHitRange=0.3;\n\t\tknockback=60;\n\t\tblastWound=1;\n\t\timpactDust=1.5;\n\t};\n";
+                             "\t\tindirectHitRange=0.3;\n\t\tknockback=60;\n\t\tblastWound=1;\n\t\timpactDust=1.25;\n\t};\n";
                     stock << "};\n";
                     // Vehicles' armour against rounds going through (ShotShell::
                     // PassThrough): mm of steel at the front, sides, rear and top, by

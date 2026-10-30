@@ -1100,7 +1100,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                     // a hit on a tank's sight from outside
                     if (Transport* vehicle = dyn_cast<Transport>(struck))
                     {
-                        vehicle->HitSights(pos, Type()->hit * EnergyFactor());
+                        vehicle->HitSights(pos, (position - Position()).Normalized(), Type()->hit * EnergyFactor());
                     }
                     if (dyn_cast<ShotBullet>(this))
                     {

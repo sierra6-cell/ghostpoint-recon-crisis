@@ -39,10 +39,12 @@ constexpr float VehicleDustMaxFall = 0.05f;
 constexpr float VehicleDustMaxRise = 0.15f;
 
 // Bullet impact dust: like the vehicle dust, but paler and fainter. Each puff
-// is born at ImpactDustGrowFrom of its size, grows and thins out for 30 s.
-constexpr float ImpactDustSize = 15.0f;       // x stock
+// is born at ImpactDustGrowFrom of its size, grows and thins out for 15 s
+// (smaller, fainter and shorter-lived than they were: a machine gun's burst
+// raised a lasting cloud).
+constexpr float ImpactDustSize = 10.0f;       // x stock
 constexpr float ImpactDustSourceSize = 1.5f;  // x stock
-constexpr float ImpactDustAlpha = 0.05f;      // absolute (the vehicle dust is about 0.17)
+constexpr float ImpactDustAlpha = 0.035f;     // absolute (the vehicle dust is about 0.17)
 inline const Color ImpactDustColor(0.62f, 0.58f, 0.48f); // vehicle dust is (0.51, 0.46, 0.33)
 // Low and settling: initial lift (m/s), gravity, fastest fall and fastest rise.
 // The stock lift of 2 m/s with the vehicle dust's near-zero gravity built a column.
@@ -51,9 +53,9 @@ constexpr float ImpactDustAccY = -0.3f;
 constexpr float ImpactDustMaxFall = 0.1f;
 constexpr float ImpactDustMaxRise = 0.1f;
 constexpr float ImpactDustGrowFrom = 0.3f;
-constexpr float ImpactDustGrowUp = 30.0f;
+constexpr float ImpactDustGrowUp = 15.0f;
 constexpr float ImpactDustDuration = 0.5f;
-constexpr float ImpactDustFadeOut = 30.0f;
+constexpr float ImpactDustFadeOut = 15.0f;
 
 // Blood from bullet hits: a wide, faint cloud (multipliers of CfgCloudlets
 // CraterBlood) and a spray of small opaque drops that fall under gravity.
@@ -381,7 +383,8 @@ constexpr float HitBoxPad = 0.15f; // metres
 // 12.7 mm 13: one); destroyed, the AI sees that much through the gunner's
 // optics, with the commander's eyes, and its gunner aims off by up to
 // BlindAimError (radians), a new error every BlindAimPeriod seconds
-constexpr float SightHitRadius = 0.25f;
+constexpr float SightHitRadius = 0.35f;
+constexpr float SightHitDepth = 0.6f; // (metres along the round's path either side of where it struck)
 constexpr float SightArmor = 10.0f;
 constexpr float BlindGunnerSight = 0.25f;
 constexpr float BlindCommanderSight = 0.5f;

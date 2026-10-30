@@ -2652,7 +2652,7 @@ bool Transport::GetOpticsCamera(Matrix4& transf, CameraType camType) const
     return true;
 }
 
-void Transport::HitSights(Vector3Par worldPos, float hit)
+void Transport::HitSights(Vector3Par worldPos, Vector3Par dir, float hit)
 {
     const TransportType* type = Type();
     Shape* memory = _shape->MemoryLevel();
@@ -2660,7 +2660,7 @@ void Transport::HitSights(Vector3Par worldPos, float hit)
     {
         return;
     }
-    const int optics[2] = {type->_gunnerOpticsPos, type->_commanderOpticsPos};
+    const int optics[2] = {type->_gunnerSightPos, type->_commanderSightPos};
     for (int i = 0; i < 2; i++)
     {
         if (optics[i] < 0)
@@ -2671,7 +2671,12 @@ void Transport::HitSights(Vector3Par worldPos, float hit)
         at.SetPosition(memory->Pos(memory->NamedSel(optics[i])[0]));
         at.SetOrientation(M3Identity);
         AnimateMatrix(at, _shape->FindMemoryLevel(), optics[i]);
-        if (PositionModelToWorld(at.Position()).Distance2(worldPos) <= Square(EffectTuning::SightHitRadius))
+        // (the eye point lies behind the sight's glass and armour: measured to
+        // the round's path through where it struck, not to that point)
+        const Vector3 rel = PositionModelToWorld(at.Position()) - worldPos;
+        float along = rel * dir;
+        saturate(along, -EffectTuning::SightHitDepth, EffectTuning::SightHitDepth);
+        if ((rel - dir * along).SquareSize() <= Square(EffectTuning::SightHitRadius))
         {
             _sightHit[i] = floatMin(_sightHit[i] + hit / EffectTuning::SightArmor, 1.0f);
         }

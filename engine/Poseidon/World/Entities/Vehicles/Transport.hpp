@@ -570,6 +570,10 @@ class TransportType: public VehicleType
 	int _driverOpticsPos;
 	int _gunnerOpticsPos;
 	int _commanderOpticsPos;
+	// where the sights are struck (Transport::HitSights): the model's
+	// "gunnersight" and "commandersight" points, else the optics' eye points
+	int _gunnerSightPos = -1;
+	int _commanderSightPos = -1;
 
 	Ref<LODShapeWithShadow> _driverOpticsModel;
 	Ref<LODShapeWithShadow> _gunnerOpticsModel;
@@ -932,7 +936,7 @@ protected:
 	// worn by `hit` (a bullet's damage, by its energy) / SightArmor; a sight
 	// worn through is destroyed: its optics blacked out, its AI aiming or
 	// spotting badly.
-	void HitSights(Vector3Par worldPos, float hit);
+	void HitSights(Vector3Par worldPos, Vector3Par dir, float hit);
 	bool SightDestroyed(const Person *man) const;
 	float OpticsSight() const override;
 	float EyeSight() const override;
