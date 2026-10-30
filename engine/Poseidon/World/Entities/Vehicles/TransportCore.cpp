@@ -2695,7 +2695,8 @@ float Transport::OpticsSight() const
 
 float Transport::EyeSight() const
 {
-    return _sightHit[1] >= 1 ? EffectTuning::BlindCommanderSight : 1.0f;
+    // (turned out, the commander looks over the hatch rim, not through his sight)
+    return _sightHit[1] >= 1 && IsCommanderHidden() ? EffectTuning::BlindCommanderSight : 1.0f;
 }
 
 bool Transport::GetProxyCamera(Matrix4& transf, CameraType camType) const
