@@ -5501,7 +5501,11 @@ void Shade(float height, float rgb[3])
 // parts that move apart, a hatch's edge on the roof it opens from, which a
 // vertex alone can't tell between); a moved or new face's corners take their
 // nearest original vertex's: they go with what they sit on.
-void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::path& blend, const fs::path& work)
+// Objects named GunnerSight and CommanderSight are sights: kept (each face with
+// its picture's texture, the turret's, or the cupola's too), and their middles
+// returned in `sights` ("gunnersight", "commandersight"; engine space).
+void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::path& blend, const fs::path& work,
+                    std::map<std::string, Poseidon::Asset::Formats::MLOD::WriterLod::Point>* sights = nullptr)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
     fs::create_directories(work);
@@ -5538,10 +5542,12 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
     {
         std::string texture;
         Corner corners[3];
+        std::string sight; // a sight's face ("gunnersight", "commandersight")
     };
     std::vector<MLOD::WriterLod::Point> vertices; // engine space
     std::vector<std::map<std::string, float>> vertexGroups; // each vertex's groups and weights
     std::vector<std::pair<std::string, int>> objects;      // the meshes and where their vertices start
+    std::vector<std::pair<std::string, int>> sightRanges; // the sight objects and where theirs start
     std::vector<EditedFace> faces;
     {
         std::ifstream in(dump);
@@ -5549,10 +5555,20 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
         std::vector<std::string> groupNames;
         bool skip = false;
         int objectBase = 0;
+        std::map<int, std::string> pictureStems; // the dump's texture numbers
+        std::string sight; // the sight object being read ("": none)
         while (std::getline(in, line))
         {
             std::istringstream s(line.size() > 2 ? line.substr(2) : std::string());
-            if (line.rfind("G ", 0) == 0)
+            if (line.rfind("T ", 0) == 0)
+            {
+                int n = -1;
+                s >> n;
+                std::string rest;
+                std::getline(s >> std::ws, rest);
+                pictureStems[n] = Lower(rest.substr(0, rest.find('|')));
+            }
+            else if (line.rfind("G ", 0) == 0)
             {
                 groupNames.clear();
                 std::istringstream names(line.substr(2));
@@ -5586,8 +5602,15 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
                     name.resize(dot); // Blender's duplicate suffix (.001)
                 }
                 auto it = textureOf.find(name);
-                skip = it == textureOf.end();
-                if (skip)
+                sight = name.rfind("gunnersight", 0) == 0      ? "gunnersight"
+                        : name.rfind("commandersight", 0) == 0 ? "commandersight"
+                                                               : "";
+                skip = it == textureOf.end() && sight.empty();
+                if (!sight.empty())
+                {
+                    sightRanges.push_back({sight, static_cast<int>(vertices.size())});
+                }
+                else if (skip)
                 {
                     std::cout << "  " << blend.filename().string() << ": object " << name
                               << " is named after no texture of the model, left out" << std::endl;
@@ -5613,6 +5636,23 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
                 s >> tex;
                 EditedFace face;
                 face.texture = texture;
+                if (!sight.empty())
+                {
+                    // a sight's own picture: the model's texture it shows ("t72_iv_tank_t72"
+                    // as exported: the model's name, then the texture's)
+                    std::string stem = pictureStems.count(tex) ? pictureStems[tex] : "";
+                    auto known = textureOf.find(stem);
+                    if (known == textureOf.end() && stem.find('_') != std::string::npos)
+                    {
+                        known = textureOf.find(stem.substr(stem.find('_') + 1));
+                    }
+                    if (known == textureOf.end())
+                    {
+                        continue;
+                    }
+                    face.texture = known->second;
+                    face.sight = sight;
+                }
                 for (auto& c : face.corners)
                 {
                     int p;
@@ -5632,6 +5672,49 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
     {
         throw std::runtime_error("no faces read from " + blend.string());
     }
+    // the sights: their middles; they turn with the turret (the commander's with
+    // the cupola too), in the vertex groups when the model has them
+    bool hasGroups = false;
+    for (const auto& groups : vertexGroups)
+    {
+        hasGroups = hasGroups || !groups.empty();
+    }
+    for (const auto& [kind, begin] : sightRanges)
+    {
+        int end = static_cast<int>(vertices.size());
+        for (const auto& [name, base] : objects)
+        {
+            if (base > begin && base < end)
+            {
+                end = base;
+            }
+        }
+        if (end <= begin)
+        {
+            continue;
+        }
+        MLOD::WriterLod::Point middle;
+        for (int v = begin; v < end; v++)
+        {
+            middle.x += vertices[v].x / (end - begin);
+            middle.y += vertices[v].y / (end - begin);
+            middle.z += vertices[v].z / (end - begin);
+            if (hasGroups)
+            {
+                vertexGroups[v]["otocvez"] = 1;
+                if (kind == "commandersight")
+                {
+                    vertexGroups[v]["otocvelitele"] = 1;
+                }
+            }
+        }
+        if (sights)
+        {
+            (*sights)[kind] = middle;
+        }
+        std::cout << "  " << blend.filename().string() << ": " << kind << " at " << middle.x << " " << middle.y << " "
+                  << middle.z << std::endl;
+    }
     auto dist2 = [&](const MLOD::WriterLod::Point& a, int p)
     {
         const auto& q = lod.points[p];
@@ -5642,9 +5725,52 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
     // each corner's original point
     std::vector<std::array<int, 3>> source(faces.size());
     int matched = 0;
+    // which original points a sight may take its parts from: the turret's (the
+    // cupola's too for the commander's), not a hatch's, the gun's or a proxy's
+    std::vector<char> onTurret(lod.points.size(), 0), onCupola(lod.points.size(), 0), elsewhere(lod.points.size(), 0);
+    for (const auto& sel : lod.selections)
+    {
+        const std::string n = Lower(sel.name);
+        const bool other = n.rfind("poklop", 0) == 0 || n == "otochlaven" || n.rfind("proxy:", 0) == 0;
+        for (size_t p = 0; p < sel.pointWeights.size() && p < lod.points.size(); p++)
+        {
+            if (sel.pointWeights[p] <= 0)
+            {
+                continue;
+            }
+            onTurret[p] |= n == "otocvez";
+            onCupola[p] |= n == "otocvelitele";
+            elsewhere[p] |= other;
+        }
+    }
     for (size_t f = 0; f < faces.size(); f++)
     {
         const auto& face = faces[f];
+        if (!face.sight.empty())
+        {
+            // a sight: each corner the nearest point that turns as it does
+            const bool commander = face.sight == "commandersight";
+            for (int c = 0; c < 3; c++)
+            {
+                const auto& at = vertices[face.corners[c].vertex];
+                int nearest = -1;
+                float d = 1e30f;
+                for (size_t p = 0; p < lod.points.size(); p++)
+                {
+                    if (!onTurret[p] || elsewhere[p] || onCupola[p] != (commander ? 1 : 0))
+                    {
+                        continue;
+                    }
+                    if (dist2(at, static_cast<int>(p)) < d)
+                    {
+                        d = dist2(at, static_cast<int>(p));
+                        nearest = static_cast<int>(p);
+                    }
+                }
+                source[f][c] = nearest;
+            }
+            continue;
+        }
         // the original face with this texture whose corners all lie on this one's
         // (first where it was, else moved a little)
         int best = -1;
@@ -6586,7 +6712,33 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
     const auto unedited = MLOD::WriteMlod(lods); // (the export for editing is always the original)
     if (!editedBlend.empty() && fs::exists(editedBlend))
     {
-        ApplyEditedLod(lods.front(), editedBlend, staging.parent_path() / "t72blend");
+        std::map<std::string, MLOD::WriterLod::Point> sights;
+        ApplyEditedLod(lods.front(), editedBlend, staging.parent_path() / "t72blend", &sights);
+        // the sights modelled in it: memory points where they are struck
+        // (Transport::HitSights), turning with the turret (and the cupola)
+        for (const auto& [name, at] : sights)
+        {
+            if (!memory)
+            {
+                break;
+            }
+            const size_t index = memory->points.size();
+            memory->points.push_back(at);
+            for (auto& sel : memory->selections)
+            {
+                sel.pointWeights.resize(index + 1, 0.0f);
+                if (sel.name == "otocvez" || (name == "commandersight" && sel.name == "otocvelitele"))
+                {
+                    sel.pointWeights[index] = 1;
+                }
+            }
+            MLOD::WriterSelection point;
+            point.name = name;
+            point.pointWeights.assign(index + 1, 0.0f);
+            point.pointWeights[index] = 1;
+            point.faces.assign(memory->faces.size(), false);
+            memory->selections.push_back(point);
+        }
     }
     auto bytes = MLOD::WriteMlod(lods);
     if (!GModelFolder.empty())
