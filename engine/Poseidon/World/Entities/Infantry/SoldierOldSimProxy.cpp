@@ -611,6 +611,21 @@ void Man::DrawNVOptics()
     }
 }
 
+void Man::DetectControlMode() const
+{
+    // On foot the "turn" actions strafe (Soldier::KeyboardPilot) and only the
+    // "move" left/right ones turn him: strafing is not turning with the keys.
+    // (Counted as such, holding a strafe key took the aim from the mouse each
+    // frame the mouse did not move, and the view jumped back to the body.)
+    static const UserAction moveActions[] = {UAMoveForward, UAMoveBack, UAMoveFastForward, UAMoveSlowForward,
+                                             UATurnLeft,    UATurnRight};
+    static const UserAction turnActions[] = {UAMoveLeft, UAMoveRight};
+    static const UserAction cursorActions[] = {UALookLeftDown, UALookDown, UALookRightDown, UALookLeft,  UALookCenter,
+                                               UALookRight,    UALookLeftUp, UALookUp,      UALookRightUp};
+    DetectControlModeActions(moveActions, std::size(moveActions), turnActions, std::size(turnActions), cursorActions,
+                             std::size(cursorActions), nullptr, 0);
+}
+
 void Man::DrawCameraCockpit()
 {
     const float timeDelay = 0.3f;

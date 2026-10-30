@@ -804,6 +804,7 @@ class Man : public Person
 
     void DrawNVOptics() override;
     void DrawCameraCockpit() override;
+    void DetectControlMode() const override;
 
     int PassNum(int lod) override;
     void Draw(int level, ClipFlags clipFlags, const FrameBase& pos) override;
