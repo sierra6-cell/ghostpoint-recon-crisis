@@ -36,14 +36,27 @@ Missions.
 5. **Debriefing**: what happened, then **End mission**. The campaign is saved
    at once; start `gp_campaign.Eden` again for the next turn.
 
+## The campaign clock
+
+The campaign starts on 17 Jul 1999; the landing goes in at 04:30. Each
+mission is planned 2 hours after the last one ended, then:
+
+- assaults wait for first light rather than go in between 22:00 and 04:30;
+- recons wait for dark (20:30) rather than go in between 06:00 and 19:00.
+
+The mission starts at that date and hour (`setDate`), and the clock moves on
+by the time it actually took, plus 4 hours consolidating after an assault or
+2 hours after a recon. The campaign screen shows the date and each mission's
+start time. Intel fades by the hour: about a sixth less certain every 12
+hours it is not refreshed.
+
 ## What carries over
 
 - Enemy losses, and survivors of a taken site fall back to the nearest
   enemy-held site.
 - Intel: every enemy group the team (or the support squad) saw becomes a
   report with an estimated range (what was seen is a floor; a garrison is
-  always partly out of sight). Reports grow less certain every turn they are
-  not refreshed.
+  always partly out of sight). Reports grow less certain by the hour.
 - Requisition points: 100 for a taken site or 60 for a recon, 10 per enemy
   killed, up to 50 for bringing the team back. Spending them comes in the
   next phase.

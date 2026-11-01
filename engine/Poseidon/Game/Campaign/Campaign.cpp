@@ -77,6 +77,12 @@ bool s_savedGrab = false;
 float s_nextCheck = 0;
 float s_nextWarning = 0;
 float s_clock = 0;
+float s_missionStartTime = 0; // game time (s) at insertion
+
+float GameSeconds()
+{
+    return GWorld && GWorld->GetGameState() ? float(GWorld->GetGameState()->Evaluate("time")) : 0.f;
+}
 
 constexpr int MaxPhysicalEnemy = 48;
 constexpr int MaxGroupSize = 8;
@@ -355,6 +361,10 @@ void BuildMission()
         Exec("createCenter east; east setFriend [west, 0]; west setFriend [east, 0]");
     }
     s_reconSeen = false;
+    // the mission goes in at its hour on the campaign clock
+    const DateTime when = ClockAt(s_state, s_mission.start);
+    GWorld->SetDate(when.year, when.month, when.day, when.hour, when.minute);
+    s_missionStartTime = GameSeconds();
     MoveTeamTo(s_mission.insertion, s_mission.objective);
 
     int budget = MaxPhysicalEnemy;
@@ -479,6 +489,7 @@ void Finish(bool won)
     r.offerId = s_mission.id;
     r.objectiveDone = won;
     r.friendlyStart = int(s_team.size());
+    r.minutes = std::max(0, int((GameSeconds() - s_missionStartTime) / 60));
     r.friendlyLost = r.friendlyStart - CountAlive(s_team);
     for (const Spawned& s : s_spawned)
     {
@@ -900,7 +911,8 @@ void Draw()
     ImGui::SetWindowFontScale(1.6f);
     ImGui::TextColored(ImColor(Accent), "CAMPAIGN: %s", s_state.world.c_str());
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextColored(ImColor(Dim), "Turn %d    Requisition %d    %s", s_state.turn, s_state.requisition,
+    ImGui::TextColored(ImColor(Dim), "%s    Turn %d    Requisition %d    %s",
+                       ClockText(s_state, s_state.minutes).c_str(), s_state.turn, s_state.requisition,
                        s_state.landed ? "Base established" : "Choose where to land");
     ImGui::Separator();
     ImGui::Spacing();
@@ -967,6 +979,11 @@ void Draw()
                 ImGui::Indent();
                 ImGui::PushTextWrapPos();
                 ImGui::TextColored(ImColor(Dim), "%s", o.brief.c_str());
+                ImGui::TextColored(
+                    ImColor(Text), "Goes in %s%s", ClockText(s_state, o.start).c_str(),
+                    o.start > s_state.minutes + 4 * 60
+                        ? (o.type == MissionType::Recon ? " (waiting for dark)" : " (waiting for first light)")
+                        : "");
                 ImGui::TextColored(ImColor(Dim), "Insertion %d m from the objective; mission area %d m across.",
                                    int(Distance(o.insertion, o.objective)), int(o.boundary * 2));
                 ImGui::PopTextWrapPos();

@@ -101,7 +101,8 @@ struct Intel
     int low = 0;  // estimated strength range
     int high = 0;
     int turn = 0;         // when it was last refreshed
-    float confidence = 0; // 0..1; falls every turn it is not refreshed
+    float confidence = 0; // 0..1; falls with every hour it is not refreshed
+    int64_t seenAt = 0;   // campaign clock (minutes) when it was last refreshed
 };
 
 enum class MissionType
@@ -122,6 +123,7 @@ struct MissionOffer
     Pos centre;              // the boundary's centre
     int friendlySupport = 0; // an AI rifle squad sent along (soldiers), 0 = none
     bool landing = false;    // the campaign's first mission: seize the landing zone
+    int64_t start = 0;       // campaign clock (minutes) at insertion
     std::string title;
     std::string brief;
 };
@@ -147,6 +149,7 @@ struct MissionResult
     int friendlyStart = 0; // the player's team at insertion
     int friendlyLost = 0;
     int supportLost = 0;
+    int minutes = 0; // how long the mission took, insertion to the end
     std::vector<EnemyLoss> enemyLosses;
     std::vector<Spotted> spotted;
 };
@@ -158,6 +161,9 @@ struct CampaignState
     uint32_t seed = 0;
     uint32_t rng = 0; // the generator's running state, saved
     int turn = 0;
+    // the campaign clock: minutes since the start date's midnight
+    int startYear = 1999, startMonth = 7, startDay = 17;
+    int64_t minutes = 4 * 60 + 30; // the landing goes in at dawn
     int requisition = 0;
     int nextId = 1;
     int playerUnitId = -1;
@@ -176,6 +182,20 @@ struct CampaignState
     // the living enemy unit holding a site, or null
     const Unit* GarrisonOf(int siteId) const;
 };
+
+// A date and time on the campaign clock.
+struct DateTime
+{
+    int year = 0, month = 0, day = 0, hour = 0, minute = 0;
+};
+DateTime ClockAt(const CampaignState& state, int64_t minutes);
+// "18 Jul 1999 05:10"
+std::string ClockText(const CampaignState& state, int64_t minutes);
+
+// When a mission planned at `ready` actually goes in: assaults wait for
+// first light rather than go in between 22:00 and 04:30; recons wait for
+// dark (20:30) rather than go in between 06:00 and 19:00.
+int64_t StartTime(MissionType type, int64_t ready);
 
 // A fresh campaign on `world` from its sites: NATO lands, the East holds the
 // towns and some hills; the West knows only roughly where the big garrisons

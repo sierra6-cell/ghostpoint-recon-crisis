@@ -117,8 +117,85 @@ constexpr float AssaultMargin = 350;
 constexpr float ReconMargin = 700;
 constexpr int MaxAssaultEstimate = 12; // the player's team plus one AI squad
 constexpr int PlayerTeam = 4;
-constexpr float MaxReach = 3000; // missions go at most this far from a base
+constexpr float MaxReach = 3000;             // missions go at most this far from a base
+constexpr int64_t PlanningMinutes = 120;     // orders, kit and moving up after the last mission
+constexpr int64_t RestAfterAssault = 4 * 60; // consolidating a taken site
+constexpr int64_t RestAfterRecon = 2 * 60;   // debriefing the team
+constexpr float HourlyIntelDecay = 0.985f;   // about a sixth less sure every 12 hours
+
+bool Leap(int year)
+{
+    return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0;
+}
+
+int DaysIn(int year, int month)
+{
+    static const int days[] = {31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31};
+    return month == 2 && Leap(year) ? 29 : days[month - 1];
+}
 } // namespace
+
+DateTime ClockAt(const CampaignState& state, int64_t minutes)
+{
+    DateTime t;
+    t.year = state.startYear;
+    t.month = state.startMonth;
+    t.day = state.startDay;
+    int64_t days = minutes >= 0 ? minutes / 1440 : 0;
+    const int64_t inDay = minutes >= 0 ? minutes % 1440 : 0;
+    t.hour = int(inDay / 60);
+    t.minute = int(inDay % 60);
+    while (days > 0)
+    {
+        if (t.day < DaysIn(t.year, t.month))
+        {
+            t.day++;
+        }
+        else
+        {
+            t.day = 1;
+            if (++t.month > 12)
+            {
+                t.month = 1;
+                t.year++;
+            }
+        }
+        days--;
+    }
+    return t;
+}
+
+std::string ClockText(const CampaignState& state, int64_t minutes)
+{
+    static const char* months[] = {"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"};
+    const DateTime t = ClockAt(state, minutes);
+    char buf[48];
+    snprintf(buf, sizeof buf, "%d %s %d %02d:%02d", t.day, months[t.month - 1], t.year, t.hour, t.minute);
+    return buf;
+}
+
+int64_t StartTime(MissionType type, int64_t ready)
+{
+    const int64_t day = ready / 1440 * 1440;
+    const int64_t m = ready - day;
+    if (type == MissionType::Assault)
+    {
+        if (m >= 22 * 60)
+        {
+            return day + 1440 + 4 * 60 + 30;
+        }
+        if (m < 4 * 60 + 30)
+        {
+            return day + 4 * 60 + 30;
+        }
+        return ready;
+    }
+    if (m >= 6 * 60 && m < 19 * 60)
+    {
+        return day + 20 * 60 + 30;
+    }
+    return ready;
+}
 
 float Distance(Pos a, Pos b)
 {
@@ -339,7 +416,11 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
         }
         s.intel.push_back(i);
     }
-    s.log.push_back("Turn 0: the task force is ready to land on " + world + ".");
+    for (Intel& i : s.intel)
+    {
+        i.seenAt = s.minutes;
+    }
+    s.log.push_back(ClockText(s, s.minutes) + ": the task force is ready to land on " + world + ".");
     return s;
 }
 
@@ -370,6 +451,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             // dropped off on the side away from the capital
             o.insertion = Towards(site->pos, capitalPos, -600);
             Finish(o, AssaultMargin);
+            o.start = state.minutes;
             o.title = "Land at " + site->name;
             o.brief = "Black Hawks drop your team 600 m short of " + site->name +
                       ". Clear the outpost there and hold it: it becomes the task force's base.";
@@ -464,6 +546,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
     for (MissionOffer& o : offers)
     {
         o.id = state.turn * 100 + index++;
+        o.start = StartTime(o.type, state.minutes + PlanningMinutes);
     }
     return offers;
 }
@@ -543,6 +626,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         i->low = std::max(0, i->low);
         i->turn = state.turn + 1;
         i->confidence = 0.85f;
+        i->seenAt = offer.start + result.minutes;
     }
     if (offer.type == MissionType::Recon && site)
     {
@@ -649,16 +733,20 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                       state.units.end());
 
     state.turn++;
+    // the clock: the mission itself, then rest before the next one is planned
+    const int64_t before = state.minutes;
+    const int64_t end = std::max(state.minutes, offer.start) + std::max(0, result.minutes);
+    state.minutes = end + (offer.type == MissionType::Assault ? RestAfterAssault : RestAfterRecon);
+    // reports grow stale by the hour; the ones this mission refreshed count from when they were seen
     for (Intel& i : state.intel)
     {
-        if (i.turn < state.turn)
-        {
-            i.confidence = std::max(0.05f, i.confidence * 0.85f);
-        }
+        const int64_t since = i.turn == state.turn ? state.minutes - i.seenAt : state.minutes - before;
+        i.confidence = std::max(0.05f, i.confidence * std::pow(HourlyIntelDecay, float(since) / 60.f));
     }
+    const std::string stamp = ClockText(state, end);
     for (const std::string& line : lines)
     {
-        state.log.push_back("Turn " + std::to_string(state.turn) + ": " + line);
+        state.log.push_back(stamp + ": " + line);
     }
     return lines;
 }
@@ -672,6 +760,7 @@ std::string Save(const CampaignState& s)
     o << "world " << s.world << "\n";
     o << "seed " << s.seed << " " << s.rng << "\n";
     o << "turn " << s.turn << "\n";
+    o << "clock " << s.startYear << " " << s.startMonth << " " << s.startDay << " " << s.minutes << "\n";
     o << "requisition " << s.requisition << "\n";
     o << "nextid " << s.nextId << "\n";
     o << "player " << s.playerUnitId << "\n";
@@ -695,7 +784,7 @@ std::string Save(const CampaignState& s)
     for (const Intel& i : s.intel)
     {
         o << "intel " << i.unitId << " " << i.pos.x << " " << i.pos.z << " " << int(i.kind) << " " << i.seen << " "
-          << i.low << " " << i.high << " " << i.turn << " " << i.confidence << "\n";
+          << i.low << " " << i.high << " " << i.turn << " " << i.confidence << " " << i.seenAt << "\n";
     }
     for (const std::string& line : s.log)
     {
@@ -746,6 +835,14 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "turn")
         {
             ls >> s.turn;
+        }
+        else if (key == "clock")
+        {
+            ls >> s.startYear >> s.startMonth >> s.startDay >> s.minutes;
+            if (!ls || s.startMonth < 1 || s.startMonth > 12 || s.startDay < 1 || s.startDay > 31)
+            {
+                return false;
+            }
         }
         else if (key == "requisition")
         {
@@ -805,6 +902,10 @@ bool Load(const std::string& text, CampaignState& out)
                 return false;
             }
             i.kind = UnitKind(a);
+            if (!(ls >> i.seenAt))
+            {
+                i.seenAt = 0;
+            }
             s.intel.push_back(i);
         }
         else if (key == "log")

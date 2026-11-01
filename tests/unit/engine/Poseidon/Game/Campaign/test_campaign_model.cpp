@@ -216,3 +216,80 @@ TEST_CASE("Campaign: echelons by strength", "[campaign]")
     CHECK(EchelonFor(30) == Echelon::Platoon);
     CHECK(EchelonFor(80) == Echelon::Company);
 }
+
+TEST_CASE("Campaign: the clock runs through days and months", "[campaign]")
+{
+    CampaignState s;
+    s.startYear = 1999;
+    s.startMonth = 7;
+    s.startDay = 30;
+    CHECK(ClockText(s, 4 * 60 + 30) == "30 Jul 1999 04:30");
+    CHECK(ClockText(s, 2 * 1440 + 23 * 60 + 5) == "1 Aug 1999 23:05");
+    s.startMonth = 12;
+    s.startDay = 31;
+    CHECK(ClockText(s, 1440) == "1 Jan 2000 00:00");
+    s.startYear = 2000;
+    s.startMonth = 2;
+    s.startDay = 28;
+    CHECK(ClockText(s, 1440) == "29 Feb 2000 00:00");
+}
+
+TEST_CASE("Campaign: assaults go in at first light, recons after dark", "[campaign]")
+{
+    const int64_t day = 3 * 1440;
+    CHECK(StartTime(MissionType::Assault, day + 10 * 60) == day + 10 * 60);
+    CHECK(StartTime(MissionType::Assault, day + 23 * 60) == day + 1440 + 4 * 60 + 30);
+    CHECK(StartTime(MissionType::Assault, day + 2 * 60) == day + 4 * 60 + 30);
+    CHECK(StartTime(MissionType::Recon, day + 10 * 60) == day + 20 * 60 + 30);
+    CHECK(StartTime(MissionType::Recon, day + 2 * 60) == day + 2 * 60);
+    CHECK(StartTime(MissionType::Recon, day + 21 * 60) == day + 21 * 60);
+}
+
+TEST_CASE("Campaign: missions move the clock on and stale intel fades by the hour", "[campaign]")
+{
+    CampaignState s = Generate("Eden", Island(), 21);
+    CHECK(ClockText(s, s.minutes) == "17 Jul 1999 04:30");
+    const MissionOffer landing = Offers(s).front();
+    CHECK(landing.start == s.minutes); // the landing goes in at once
+    REQUIRE_FALSE(s.intel.empty());
+    // a report on the capital, not refreshed by this mission
+    int capitalUnit = -1;
+    for (const Unit& u : s.units)
+    {
+        if (u.kind == UnitKind::Headquarters)
+        {
+            capitalUnit = u.id;
+        }
+    }
+    REQUIRE(s.FindIntel(capitalUnit));
+    const float before = s.FindIntel(capitalUnit)->confidence;
+
+    MissionResult r;
+    r.objectiveDone = true;
+    r.friendlyStart = 4;
+    r.minutes = 90;
+    Apply(s, landing, r);
+    // 90 minutes of mission, then 4 hours consolidating
+    CHECK(s.minutes == landing.start + 90 + 4 * 60);
+    REQUIRE(s.FindIntel(capitalUnit));
+    CHECK(s.FindIntel(capitalUnit)->confidence < before);
+
+    // the next missions are planned from there, at their proper hour
+    for (const MissionOffer& o : Offers(s))
+    {
+        CHECK(o.start >= s.minutes + 120);
+        const int64_t m = o.start % 1440;
+        if (o.type == MissionType::Recon)
+        {
+            CHECK((m < 6 * 60 || m >= 19 * 60));
+        }
+        else
+        {
+            CHECK((m >= 4 * 60 + 30 && m < 22 * 60));
+        }
+    }
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(back.minutes == s.minutes);
+    CHECK(Save(back) == Save(s));
+}
