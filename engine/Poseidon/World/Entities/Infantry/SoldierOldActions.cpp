@@ -304,6 +304,16 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
     ManAction selAction = ManActStop;
     bool forceAction = false;
 
+    // the sights' range, 100 m a press
+    if (input.GetActionToDo(UASightRangeUp))
+    {
+        StepSightRange(+1);
+    }
+    if (input.GetActionToDo(UASightRangeDown))
+    {
+        StepSightRange(-1);
+    }
+
     if (input.GetActionToDo(UAReloadMagazine))
     {
         if (DisableWeaponsLong())

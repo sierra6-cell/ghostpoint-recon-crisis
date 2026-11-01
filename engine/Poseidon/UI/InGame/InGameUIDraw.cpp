@@ -1463,6 +1463,13 @@ void InGameUI::DrawUnitInfo(EntityAI* vehicle)
         if (mode)
         {
             displayName = mode->GetDisplayName();
+            // the range its sights are set to, where they can be
+            if (const float range = vehicle->SightRangeFor(slot._weapon); range > 0)
+            {
+                char withRange[256];
+                snprintf(withRange, sizeof(withRange), "%s  %d m", (const char*)displayName, static_cast<int>(range));
+                displayName = withRange;
+            }
             if (mode->_ammo)
             {
                 ammoCur = magazine->_ammo;

@@ -549,6 +549,9 @@ class Man : public Person
     WeaponCloudsSource _mGunClouds;
     WeaponCloudsSource _gunClouds;
     WeaponCloudsSource _ventClouds[2]; // a muzzle brake's side vents (MuzzleType::_ventPos)
+    // the ranges the player has set his weapons' sights to (SightRangeFor)
+    AutoArray<const WeaponType*> _sightRangeWeapon;
+    AutoArray<float> _sightRange;
     CloudletSource _muzzleFlash; // for weapons without a "zasleh" flash of their own
 
     Ref<IWave> _soundStep;
@@ -806,6 +809,9 @@ class Man : public Person
     void DrawNVOptics() override;
     void DrawCameraCockpit() override;
     void DetectControlMode() const override;
+    float SightRangeFor(const WeaponType* weapon) const override;
+    // steps the current weapon's sights 100 m up (+1) or down (-1)
+    void StepSightRange(int step);
 
     int PassNum(int lod) override;
     void Draw(int level, ClipFlags clipFlags, const FrameBase& pos) override;

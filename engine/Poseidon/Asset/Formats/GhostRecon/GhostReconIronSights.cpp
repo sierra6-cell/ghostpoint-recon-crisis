@@ -924,19 +924,88 @@ void Kashtan(Picture& p, const IronSightOptions& o)
     ScopeField(p, o);
 }
 
-// 1PN58 night sight 2.7x: the image intensifier's green field, an aiming
-// chevron (tip the point of aim) with a fine horizontal line broken round it,
-// and the range finder.
+// 1PN58 night sight 2.7x (reticle as the 1PN51's, lit light green over the
+// image intensifier's field): the aiming chevron for 100 m, two smaller marks
+// below it for 200 and 300 m (5.45 mm, zeroed at 100 m), a fine horizontal
+// line broken round them, and stadia for a man's height (1.7 m) at 100 to
+// 1000 m.
 void Pn58(Picture& p, const IronSightOptions& o)
 {
     const float t = 0.3f;
-    std::vector<Sdf> r = {Line(0, 0, -3, -3, 0.5f), Line(0, 0, 3, -3, 0.5f), Line(-60, 0, -8, 0, t),
-                          Line(8, 0, 60, 0, t)};
+    const Color lit{Level(11), Level(15), Level(11), 1};
+    // (each chevron's tip where the round is at its range: nested, apart)
+    std::vector<Sdf> r = {Line(-60, 0, -8, 0, t), Line(8, 0, 60, 0, t)};
+    for (const float drop : {0.0f, 0.75f, 1.6f})
+    {
+        const float w = drop == 0 ? 0.4f : 0.25f;
+        r.push_back(Line(0, -drop, -2.2f, -drop - 1.8f, w));
+        r.push_back(Line(0, -drop, 2.2f, -drop - 1.8f, w));
+    }
     for (Sdf& s : RussianRangeFinder(t, -60, -22))
     {
         r.push_back(std::move(s));
     }
-    p.Add(Union(r), Black);
+    p.Add(Union(r), lit);
+    ScopeField(p, o);
+}
+} // namespace
+
+namespace
+{
+// How big things look through a telescope (o.tanHalfFov its magnification):
+// a soldier (1.8 m tall, 0.5 m across the shoulders) standing at 100 to
+// 1000 m in a row on a common ground line, each over his range in hundreds of
+// metres; above them a 10 cm and a 1 m bar as seen at 100 m (marked in
+// centimetres); with o.moaScale a ruler across the middle, a tick every
+// minute of angle (longer every 5, numbered every 10). All in mrad, to scale.
+void SizeChart(Picture& p, const IronSightOptions& o)
+{
+    const float half = std::atan(o.tanHalfFov * 0.75f) * 1000 * 0.84f; // the field's radius
+    const float digit = half * 0.045f, t = std::max(0.05f, half * 0.004f);
+    std::vector<Sdf> r;
+    const float ground = -half * 0.2f, gap = half * 0.05f;
+    float width = 0;
+    for (int range = 100; range <= 1000; range += 100)
+    {
+        width += 500.0f / range + gap;
+    }
+    float x = -width / 2;
+    for (int range = 100; range <= 1000; range += 100)
+    {
+        const float h = 1800.0f / range, w = 500.0f / range;
+        const float cx = x + w / 2;
+        // a soldier standing: legs, body, head
+        r.push_back(Rect(cx - w * 0.35f, ground, cx + w * 0.35f, ground + h * 0.47f));
+        r.push_back(Rect(cx - w / 2, ground + h * 0.45f, cx + w / 2, ground + h * 0.85f, w * 0.15f));
+        r.push_back(Circle(cx, ground + h * 0.92f, h * 0.075f));
+        r.push_back(Text(std::to_string(range / 100), cx - digit * (range >= 1000 ? 0.7f : 0.3f), ground - digit * 1.6f,
+                         digit, digit * 0.12f));
+        x += w + gap;
+    }
+    r.push_back(Line(-width / 2 - gap, ground, width / 2, ground, t));
+    // 10 cm and 1 m at 100 m: 1 and 10 mrad
+    const float barY = half * 0.75f;
+    r.push_back(Rect(-12, barY, -11, barY + digit * 0.25f));
+    r.push_back(Text("10", -12.5f, barY + digit * 0.6f, digit, digit * 0.12f));
+    r.push_back(Rect(-5, barY, 5, barY + digit * 0.25f));
+    r.push_back(Text("100", -digit * 0.9f, barY + digit * 0.6f, digit, digit * 0.12f));
+    if (o.moaScale)
+    {
+        constexpr float Moa = 0.290888f; // mrad
+        const int n = static_cast<int>(half * 0.8f / Moa);
+        const float y = -half * 0.55f;
+        r.push_back(Line(-n * Moa, y, n * Moa, y, t));
+        for (int i = -n; i <= n; i++)
+        {
+            const float len = i % 10 == 0 ? digit * 0.9f : i % 5 == 0 ? digit * 0.6f : digit * 0.3f;
+            r.push_back(Line(i * Moa, y, i * Moa, y + len, t));
+            if (i % 10 == 0 && i != 0)
+            {
+                r.push_back(Text(std::to_string(std::abs(i)), i * Moa - digit * 0.6f, y + digit * 1.2f, digit, digit * 0.12f));
+            }
+        }
+    }
+    p.Add(Union(r), Ink);
     ScopeField(p, o);
 }
 } // namespace
@@ -989,6 +1058,7 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::OKP7: Okp7(p); break;
         case SightKind::Kashtan: Kashtan(p, options); break;
         case SightKind::PN58: Pn58(p, options); break;
+        case SightKind::SizeChart: SizeChart(p, options); break;
         case SightKind::Blank: ScopeField(p, options); break;
         // the Trijicon's dot amber (the earlier, tritium-lit model), the Aimpoint's red
         case SightKind::Reflex: Reflex(p, Tritium); break;

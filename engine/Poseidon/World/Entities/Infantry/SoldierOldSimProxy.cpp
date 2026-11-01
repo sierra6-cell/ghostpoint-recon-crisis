@@ -611,6 +611,62 @@ void Man::DrawNVOptics()
     }
 }
 
+float Man::SightRangeFor(const WeaponType* weapon) const
+{
+    if (!weapon || weapon->_sightRangeMax <= 0)
+    {
+        return 0;
+    }
+    for (int i = 0; i < _sightRangeWeapon.Size(); i++)
+    {
+        if (_sightRangeWeapon[i] == weapon)
+        {
+            return _sightRange[i];
+        }
+    }
+    // not set yet: its battle zero (zeroRange, else by its round's speed), to
+    // the nearest 100 m
+    float zero = 0;
+    if (const ParamEntry* entry = weapon->_parClass->FindEntry("zeroRange"))
+    {
+        zero = *entry;
+    }
+    for (int i = 0; zero <= 0 && i < NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = GetMagazineSlot(i);
+        if (slot._weapon == weapon && slot._magazine && slot._magazine->_type)
+        {
+            zero = WeaponHandling::ZeroRange(slot._magazine->_type->_initSpeed);
+        }
+    }
+    return std::clamp(std::round(zero / 100) * 100, 100.0f, weapon->_sightRangeMax);
+}
+
+void Man::StepSightRange(int step)
+{
+    if (_currentWeapon < 0 || _currentWeapon >= NMagazineSlots())
+    {
+        return;
+    }
+    const WeaponType* weapon = GetMagazineSlot(_currentWeapon)._weapon;
+    const float now = SightRangeFor(weapon);
+    if (now <= 0)
+    {
+        return;
+    }
+    const float range = std::clamp(now + step * 100.0f, 100.0f, weapon->_sightRangeMax);
+    for (int i = 0; i < _sightRangeWeapon.Size(); i++)
+    {
+        if (_sightRangeWeapon[i] == weapon)
+        {
+            _sightRange[i] = range;
+            return;
+        }
+    }
+    _sightRangeWeapon.Add(weapon);
+    _sightRange.Add(range);
+}
+
 void Man::DetectControlMode() const
 {
     // On foot the "turn" actions strafe (Soldier::KeyboardPilot) and only the

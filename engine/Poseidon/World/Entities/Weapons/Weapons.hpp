@@ -296,6 +296,9 @@ public:
 	bool _bipod;
 	// Carried by a soldier (primary or hand gun): its spread is tuned in WeaponHandling.
 	bool _handheld;
+	// its sights set for range by the player (sightRangeMax in config: the
+	// longest, in metres; 0 not adjustable)
+	float _sightRangeMax = 0;
 
 	// Attachments (a weapon class per combination; see partSelections):
 	// suppressed=1: a quiet shot (AI hear it only close by) and no muzzle flash;

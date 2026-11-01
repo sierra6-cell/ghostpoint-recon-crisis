@@ -2425,6 +2425,37 @@ void SetupDropChart(CLI::App& gr)
         });
 }
 
+void SetupSizeChart(CLI::App& gr)
+{
+    auto* cmd = gr.add_subcommand("size-chart",
+                                  "Draw a telescope's view with a soldier to scale at 100-1000 m (and 10 cm, 1 m at 100 m)");
+    static std::string output;
+    static float magnify = 4;
+    static bool moa = false;
+    static int size = 2048;
+    cmd->add_option("magnification", magnify, "The telescope's magnification (2.8, 4, 10...)")->required();
+    cmd->add_option("output", output, "Output image (.png)")->required();
+    cmd->add_flag("--moa", moa, "A ruler in minutes of angle across the view too");
+    cmd->add_option("--size", size, "Picture size in pixels (square)");
+    cmd->callback(
+        []()
+        {
+            GR::IronSightOptions o;
+            o.width = o.height = size;
+            o.tanHalfFov = UnmagnifiedSightZoom / magnify;
+            o.aspect = 1; // (a chart to read: the field round, true to scale both ways)
+            o.moaScale = moa;
+            auto img = Poseidon::Image::FromRGBA(size, size, GR::DrawSightPicture(GR::SightKind::SizeChart, o));
+            if (!img.Save(output))
+            {
+                std::cerr << "Error: cannot write " << output << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+            std::cout << magnify << "x: a soldier (1.8 m) is " << 18.0f << " mrad tall at 100 m, " << 1.8f
+                      << " at 1000 m -> " << output << std::endl;
+        });
+}
+
 void SetupSightDraw(CLI::App& gr)
 {
     auto* cmd = gr.add_subcommand("sight-draw", "Draw a sight picture (m16, ak, mp5, ..., law, rpg75, carlgustav)");
@@ -8414,16 +8445,22 @@ struct AttachmentFamily
     // subsonic suppressor's: its rounds stay supersonic
     bool supersonicSuppressed = false;
 };
+// An optic's sights set for range by the player (iron sights as far as
+// their rear sight goes, a plain scope 1000 m), or not (the marked optics
+// and red dots)
+const char* const SightRange800 = "\t\tsightRangeMax=800;\n";
+const char* const SightRange1000 = "\t\tsightRangeMax=1000;\n";
+const char* const NoSightRange = "\t\tsightRangeMax=0;\n";
 // The M4A1 and the M16A4 (the user's M4.blend and M16.blend), with the same
 // rails: the heat shields cover those nothing is mounted on (the M203, with its
 // leaf sight on the top front rail, takes both the lower and the top front).
 const std::vector<AttachmentSlot> RifleSlots = {
     {"Optic",
-     {{"i", "Iron sights", {"att_carryhandle"}},
-      {"r", "Reflex", {"att_optic_reflex"}},
-      {"c", "Aimpoint", {"att_optic_cco"}},
-      {"a", "ACOG", {"att_optic_acog"}},
-      {"n", "AN/PVS-4", {"att_optic_anpvs4"}}}},
+     {{"i", "Iron sights", {"att_carryhandle"}, SightRange800},
+      {"r", "Reflex", {"att_optic_reflex"}, NoSightRange},
+      {"c", "Aimpoint", {"att_optic_cco"}, NoSightRange},
+      {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
+      {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}},
     {"Muzzle", {{"", "None", {}}, {"s", "Suppressor", {"att_muzzle_sd"}}}},
     {"Underbarrel",
      {{"", "None", {"att_ub_heatshield", "att_ob_heatshield"}},
@@ -8436,9 +8473,9 @@ const std::vector<AttachmentSlot> RifleSlots = {
 // .blends): their own sights or an ACOG or AN/PVS-4; the M24's and SR-25's
 // ghillie covers (cosmetic), the scope's only on their own scope.
 const AttachmentSlot ScopeOptics = {"Optic",
-                                    {{"o", "Scope", {"scope"}},
-                                     {"a", "ACOG", {"att_optic_acog"}},
-                                     {"n", "AN/PVS-4", {"att_optic_anpvs4"}}}};
+                                    {{"o", "Scope", {"scope"}, SightRange1000},
+                                     {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
+                                     {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}};
 const AttachmentSlot Covers = {"Covers", {{"", "None", {}}, {"v", "Covers", {"riflecover", "scopecover"}}}};
 const AttachmentFamily AttachmentFamilies[] = {
     {"GR_M4", "r", "m4_rifle_body", RifleSlots, {{"GR_M4CCO", "c"}}},     // (Island Thunder's Aimpoint M4)
@@ -8466,7 +8503,9 @@ const AttachmentFamily AttachmentFamilies[] = {
      "o",
      "scene root.001",
      {{"Optic",
-       {{"o", "Iron sights", {}}, {"a", "ACOG", {"att_optic_acog"}}, {"n", "AN/PVS-4", {"att_optic_anpvs4"}}}}},
+       {{"o", "Iron sights", {}, SightRange1000},
+        {"a", "ACOG", {"att_optic_acog"}, NoSightRange},
+        {"n", "AN/PVS-4", {"att_optic_anpvs4"}, NoSightRange}}}},
      {{"GR_M240NV", "n"}}, // (Island Thunder's M240G with its night sight)
      {},
      false},
@@ -8477,10 +8516,10 @@ const AttachmentFamily AttachmentFamilies[] = {
      "i",
      "ak_74_proxy_lod5_1100m",
      {{"Optic",
-       {{"i", "Iron sights", {}},
-        {"r", "OKP-7", {"sight_okp-7"}},
-        {"p", "1P78", {"sight_1p78"}},
-        {"n", "1PN58", {"sight_1pn58"}}}},
+       {{"i", "Iron sights", {}, SightRange1000},
+        {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
+        {"p", "1P78", {"sight_1p78"}, NoSightRange},
+        {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
       {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}},
       {"Underbarrel", {{"", "None", {}}, {"g", "GP-25", {"gp25"}}}},
       {"Furniture",
@@ -8818,10 +8857,15 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 else
                 {
                     o << "\t\tmodelOptics=\"" << picture << "\";\n\t\topticsZoomMin=" << z << ";\n\t\topticsZoomMax=" << z
-                      << ";\n\t\tzeroRange=300;\n";
+                      << ";\n";
+                    // (the 1P78's chevron at 300 m, the 1PN58's main one at 100 m)
                     if (kind == GR::SightKind::PN58)
                     {
-                        o << "\t\topticsNightVision=1;\n";
+                        o << "\t\tzeroRange=100;\n\t\topticsNightVision=1;\n";
+                    }
+                    else
+                    {
+                        o << "\t\tzeroRange=300;\n";
                     }
                 }
             }
@@ -9511,6 +9555,26 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         if (!optics.empty())
         {
             cfg << "\t\tmodelOptics=\"" << optics << "\";\n";
+        }
+        // iron sights the player sets for range (sightRangeMax: as far as the
+        // rear sight goes); a weapon with an attachment menu sets it by optic
+        if (plan.sight && !(FamilyOf(plan.className) && GBlendParts.count(plan.className)))
+        {
+            int rangeMax = 0;
+            switch (*plan.sight)
+            {
+                case GR::SightKind::AK:
+                case GR::SightKind::M249:
+                case GR::SightKind::MG3:
+                case GR::SightKind::M60: rangeMax = 1000; break;
+                case GR::SightKind::M16: rangeMax = 800; break;
+                case GR::SightKind::MP5: rangeMax = 400; break;
+                default: break;
+            }
+            if (rangeMax > 0)
+            {
+                cfg << "\t\tsightRangeMax=" << rangeMax << ";\n";
+            }
         }
         if (plan.sight && (*plan.sight == GR::SightKind::Reflex || *plan.sight == GR::SightKind::Aimpoint))
         {
@@ -11241,7 +11305,9 @@ void SetupMod(CLI::App& gr)
                                "STR_USRACT_TEAM_REGROUP,Team: regroup on me\n"
                                "STR_USRACT_TEAM_RULES,Team: next rules of engagement\n"
                                "STR_USRACT_TEAM_BOUND,Teams: bound to where I look\n"
-                               "STR_USRACT_TEAM_CHARLIE,Select Charlie team\n";
+                               "STR_USRACT_TEAM_CHARLIE,Select Charlie team\n"
+                               "STR_USRACT_SIGHT_RANGE_UP,Sight range up (100 m)\n"
+                               "STR_USRACT_SIGHT_RANGE_DOWN,Sight range down (100 m)\n";
                 }
 
                 // Weapons.
@@ -11856,6 +11922,7 @@ void GhostReconCommand::Setup(CLI::App& app)
     SetupSight(*gr);
     SetupSightDraw(*gr);
     SetupDropChart(*gr);
+    SetupSizeChart(*gr);
     SetupSightImport(*gr);
     SetupObj(*gr);
     SetupCamo(*gr);

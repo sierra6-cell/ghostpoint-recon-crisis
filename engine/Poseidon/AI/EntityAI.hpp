@@ -894,6 +894,9 @@ class EntityAI: public Entity
 	// eyes (1 whole; a destroyed sight less: Transport::HitSights)
 	virtual float OpticsSight() const {return 1;}
 	virtual float EyeSight() const {return 1;}
+	// the range a weapon's sights are set to (iron sights and plain scopes the
+	// player adjusts: Man), 0 where they are not
+	virtual float SightRangeFor(const WeaponType *weapon) const {return 0;}
 
 	void OnAddImpulse(Vector3Par force, Vector3Par torque) override;
 

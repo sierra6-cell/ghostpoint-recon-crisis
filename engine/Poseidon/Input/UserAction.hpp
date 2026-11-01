@@ -25,6 +25,8 @@ UAMoveForward, UAMoveBack, UATurnLeft, UATurnRight, UAMoveUp, UAMoveDown, UAMove
     // Ghost Recon squad: switch soldier, select fire team
     UASquadNext, UASquadPrev, UATeamAlpha, UATeamBravo,
     UATeamHold, UATeamAdvance, UATeamRegroup, UATeamRules, UATeamBound, UATeamCharlie,
+    // the sights' range (iron sights and plain scopes): up or down 100 m
+    UASightRangeUp, UASightRangeDown,
 #if _ENABLE_CHEATS
     UACheat1, UACheat2,
 #endif

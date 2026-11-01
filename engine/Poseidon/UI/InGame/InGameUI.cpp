@@ -2,6 +2,7 @@
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
@@ -271,7 +272,26 @@ void InGameUI::ProcessActions(AIUnit* unit)
     bool visible = age >= protectionTime && age <= dimTime;
 
     float scrollDelta = input.ConsumeCursorScroll();
-    if (input.GetActionToDo(UAPrevAction))
+    // Down the sights of a weapon whose sights set for range, the wheel (and
+    // the action menu's keys) set the range instead: up farther, down nearer
+    Man* man = dyn_cast<Man>(unit->GetPerson());
+    const int weapon = man ? man->SelectedWeapon() : -1;
+    const bool sightRange = man && GWorld->CameraOn() == man && GWorld->GetCameraType() == CamGunner && weapon >= 0 &&
+                            weapon < man->NMagazineSlots() &&
+                            man->SightRangeFor(man->GetMagazineSlot(weapon)._weapon) > 0;
+    if (sightRange)
+    {
+        if (input.GetActionToDo(UAPrevAction) || scrollDelta > 0)
+        {
+            man->StepSightRange(+1);
+        }
+        if (input.GetActionToDo(UANextAction) || scrollDelta < 0)
+        {
+            man->StepSightRange(-1);
+        }
+        scrollDelta = 0;
+    }
+    if (!sightRange && input.GetActionToDo(UAPrevAction))
     {
         _actions.SelectPrev(true);
         _actions.Refresh(true);
@@ -281,7 +301,7 @@ void InGameUI::ProcessActions(AIUnit* unit)
         _actions.SelectPrev(false);
         _actions.Refresh(true);
     }
-    if (input.GetActionToDo(UANextAction))
+    if (!sightRange && input.GetActionToDo(UANextAction))
     {
         _actions.SelectNext(true);
         _actions.Refresh(true);

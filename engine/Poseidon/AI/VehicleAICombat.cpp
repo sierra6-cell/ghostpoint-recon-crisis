@@ -2102,8 +2102,13 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
             const float s[3] = {sight.X(), sight.Y(), sight.Z()};
             float d[3];
             // (the weapon's own zero where its sight has one: zeroRange)
+            // (or the range he has set its sights to)
             const ParamEntry* zero = slot._weapon->_parClass->FindEntry("zeroRange");
-            const float range = zero ? static_cast<float>(*zero) : WeaponHandling::ZeroRange(aInfo->_initSpeed);
+            float range = zero ? static_cast<float>(*zero) : WeaponHandling::ZeroRange(aInfo->_initSpeed);
+            if (const float set = SightRangeFor(slot._weapon); set > 0)
+            {
+                range = set;
+            }
             WeaponHandling::ZeroedDirection(m, e, s, range, aInfo->_initSpeed,
                                             round->AirFriction(), round->CoefGravity(), d);
             wDirection = Vector3(d[0], d[1], d[2]);

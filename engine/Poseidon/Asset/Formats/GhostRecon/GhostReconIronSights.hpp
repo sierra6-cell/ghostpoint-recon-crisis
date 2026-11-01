@@ -41,6 +41,7 @@ enum class SightKind
     OKP7,     // OKP-7 reflex (AK-74): red dot in a wide, square-cornered window
     Kashtan,  // 1P78 Kashtan 2.8x (AK-74): chevron, bullet-drop marks for 400-700 m, range finder
     PN58,     // 1PN58 night sight 2.7x (AK-74): chevron and range finder in the green image
+    SizeChart, // a telescope's field with a soldier to scale at 100 to 1000 m, 10 cm and 1 m at 100 m (IronSightOptions::moaScale: a ruler in minutes of angle)
     Blank,    // a telescope's field with no reticle (for drawing one over)
 };
 
@@ -61,6 +62,8 @@ struct IronSightOptions : SightPictureOptions
     // Where rounds strike, drawn over the picture: a dot at each range's drop
     // (`drop` mrad below the aim, `lead` mrad right) and its range in metres.
     std::vector<RangeMark> impacts;
+    // SizeChart: a ruler in minutes of angle across the field too
+    bool moaScale = false;
 };
 
 // RGBA8 picture, top row first, transparent where the view is clear.

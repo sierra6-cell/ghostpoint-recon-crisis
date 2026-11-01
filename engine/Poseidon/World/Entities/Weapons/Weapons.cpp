@@ -1012,6 +1012,11 @@ void WeaponType::Init(const char* name)
         WeaponHandling::ParseHandling(handling, _handling);
     }
     _handheld = (_weaponType & (MaskSlotPrimary | MaskSlotHandGun)) != 0;
+    _sightRangeMax = 0;
+    if (const ParamEntry* range = cls.FindEntry("sightRangeMax"))
+    {
+        _sightRangeMax = *range;
+    }
     _bipod = WeaponHandling::HasBipod(traits, _handling);
     entry = cls.FindEntry("bipod");
     if (entry)
