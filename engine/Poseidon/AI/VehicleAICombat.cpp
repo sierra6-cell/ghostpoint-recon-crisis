@@ -2395,6 +2395,12 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
     {
         mode = mType->_modes[slot._mode];
         sound = &mode->_sound;
+        // (the weapon's own report for the mode: a suppressed variant firing
+        // the magazine it shares with the plain weapon)
+        if (const SoundPars* own = muzzle ? muzzle->ModeSound(mode->GetName()) : nullptr)
+        {
+            sound = own;
+        }
         continuous = mode->_soundContinuous;
         // sound only on first shot in burst
         if (magazine->_burstLeft > 0)

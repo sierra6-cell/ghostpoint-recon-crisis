@@ -8410,6 +8410,9 @@ struct AttachmentFamily
     const char* launcherMuzzle = "M203Muzzle";
     // optics of its own (by code): the sight picture drawn, and its name
     std::vector<std::pair<const char*, std::pair<GR::SightKind, const char*>>> ownOptics = {};
+    // suppressed, its own report muffled (WriteSuppressedReport) rather than a
+    // subsonic suppressor's: its rounds stay supersonic
+    bool supersonicSuppressed = false;
 };
 // The M4A1 and the M16A4 (the user's M4.blend and M16.blend), with the same
 // rails: the heat shields cover those nothing is mounted on (the M203, with its
@@ -8481,15 +8484,16 @@ const AttachmentFamily AttachmentFamilies[] = {
       {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}},
       {"Underbarrel", {{"", "None", {}}, {"g", "GP-25", {"gp25"}}}},
       {"Furniture",
-       {{"", "AK-74", {"furniture_74wood"}},
-        {"x", "AKS-74", {"furniture_s74wood"}},
-        {"m", "AK-74M", {"furniture_74mpolymer"}}}}},
+       {{"", "AK-74", {"furniture_74wood", "furniture_74wood_mag"}},
+        {"x", "AKS-74", {"furniture_s74wood", "furniture_s74wood_mag"}},
+        {"m", "AK-74M", {"furniture_74mpolymer", "furniture_74mpolymer_mag"}}}}},
      {{"GR_AK74GL", "ig"}}, // (Ghost Recon's AK-74 / GP-25)
      {},
      true,
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
-     {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
+     {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}},
+     true},
 };
 
 // Weapons Ghost Recon made in versions with and without an attachment, each its
@@ -8627,6 +8631,68 @@ std::vector<std::string> WriteCrackSounds(const fs::path& folder)
         names.push_back("\\gr\\s\\" + file);
     }
     return names;
+}
+
+// A suppressed rifle's report from its plain one (16-bit PCM WAV): a suppressor
+// takes the muzzle blast's sharp front and much of its loudness, but a rifle
+// round stays supersonic, its crack still sharp: the recording low-passed
+// (two poles at about 1.5 kHz) under a little of the original. Played at
+// SuppressedRifleVolume, between the plain report and a subsonic suppressor's.
+// False when the file is not a WAV this reads.
+constexpr float SuppressedRifleVolume = 0.6f;
+bool WriteSuppressedReport(const fs::path& in, const fs::path& out)
+{
+    std::vector<uint8_t> data = ReadFile(in);
+    auto u16 = [&](size_t at) { return static_cast<uint32_t>(data[at] | data[at + 1] << 8); };
+    auto u32 = [&](size_t at) { return u16(at) | u16(at + 2) << 16; };
+    if (data.size() < 44 || std::memcmp(data.data(), "RIFF", 4) != 0 || std::memcmp(data.data() + 8, "WAVE", 4) != 0)
+    {
+        return false;
+    }
+    int channels = 0, bits = 0, rate = 0;
+    size_t samples = 0, length = 0;
+    for (size_t at = 12; at + 8 <= data.size();)
+    {
+        const uint32_t size = u32(at + 4);
+        if (std::memcmp(data.data() + at, "fmt ", 4) == 0 && at + 24 <= data.size())
+        {
+            channels = static_cast<int>(u16(at + 10));
+            rate = static_cast<int>(u32(at + 12));
+            bits = static_cast<int>(u16(at + 22));
+            if (u16(at + 8) != 1)
+            {
+                return false; // not PCM
+            }
+        }
+        else if (std::memcmp(data.data() + at, "data", 4) == 0)
+        {
+            samples = at + 8;
+            length = std::min<size_t>(size, data.size() - samples);
+        }
+        at += 8 + size + (size & 1);
+    }
+    if (bits != 16 || channels < 1 || rate <= 0 || samples == 0)
+    {
+        return false;
+    }
+    const float k = 1 - std::exp(-2 * 3.14159265f * 1500.0f / rate);
+    for (int c = 0; c < channels; c++)
+    {
+        float a = 0, b = 0;
+        for (size_t at = samples + c * 2; at + 1 < samples + length; at += channels * 2)
+        {
+            const float x = static_cast<int16_t>(u16(at)) / 32768.0f;
+            a += (x - a) * k;
+            b += (a - b) * k;
+            const float y = std::clamp(0.8f * b + 0.2f * x, -1.0f, 1.0f);
+            const auto s = static_cast<uint16_t>(static_cast<int16_t>(y * 32767));
+            data[at] = static_cast<uint8_t>(s & 0xff);
+            data[at + 1] = static_cast<uint8_t>(s >> 8);
+        }
+    }
+    std::ofstream(out, std::ios::binary).write(reinterpret_cast<const char*>(data.data()),
+                                               static_cast<std::streamsize>(data.size()));
+    return true;
 }
 
 // A foregrip: recoil on full auto times this (recoilAutoCoef).
@@ -8841,8 +8907,23 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                         }
                         const std::string old = modes.substr(from, end - from);
                         const bool burst = old.find("_sf.wav") != std::string::npos;
-                        const std::string sd =
+                        std::string sd =
                             std::string("\\gr\\s\\") + (burst ? "w_smp5_sf.wav" : "w_smp5_ss.wav") + "\",0.3,1";
+                        // a rifle whose rounds stay supersonic: its own report
+                        // muffled, louder than a subsonic suppressor's
+                        const size_t name = old.rfind('\\'), quote = old.find('"');
+                        if (family.supersonicSuppressed && name != std::string::npos && quote != std::string::npos)
+                        {
+                            const std::string wav = old.substr(name + 1, quote - name - 1);
+                            const std::string own = fs::path(wav).stem().string() + "_sd.wav";
+                            if (fs::exists(staging / "s" / own) ||
+                                WriteSuppressedReport(staging / "s" / wav, staging / "s" / own))
+                            {
+                                std::ostringstream v;
+                                v << SuppressedRifleVolume;
+                                sd = "\\gr\\s\\" + own + "\"," + v.str() + ",1";
+                            }
+                        }
                         modes.replace(from, end - from, sd);
                     }
                     cfg << modes;
@@ -9171,12 +9252,27 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                         {
                             throw std::runtime_error("cannot read " + path + " (" + blend.string() + ")");
                         }
-                        bool alpha = false;
-                        for (size_t i = 3; i < img.data().size() && !alpha; i += 4)
+                        // see-through only where a good share of it is: a few
+                        // stray clear pixels (unused corners of a painted
+                        // texture) would have the whole weapon drawn as
+                        // transparent, its faces dropping out by draw order
+                        size_t clear = 0;
+                        for (size_t i = 3; i < img.data().size(); i += 4)
                         {
-                            alpha = img.data()[i] < 250;
+                            clear += img.data()[i] < 128;
                         }
-                        Poseidon::PAAEncoder::WritePAA((staging / (file + "_" + lower + ".paa")).string(), img,
+                        const bool alpha = clear * 4 > img.data().size() / 100 * 2; // over 2% of the pixels
+                        Poseidon::Image solid = img;
+                        if (!alpha)
+                        {
+                            std::vector<uint8_t> px = img.data();
+                            for (size_t i = 3; i < px.size(); i += 4)
+                            {
+                                px[i] = 255;
+                            }
+                            solid = Poseidon::Image::FromRGBA(img.width(), img.height(), px);
+                        }
+                        Poseidon::PAAEncoder::WritePAA((staging / (file + "_" + lower + ".paa")).string(), solid,
                                                        alpha ? Poseidon::PixelFormat::DXT5
                                                              : Poseidon::PixelFormat::DXT1);
                     }
@@ -9585,6 +9681,19 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 FireOption setting = f;
                 setting.rateOfFire = g.rate;
                 auto values = modeValues(setting, g.label, true);
+                // its burst is one recording looped (soundContinuous), at the
+                // rate it was recorded: played faster (and so higher) as the
+                // rate goes up, the adverse setting sounds the faster gun
+                for (auto& [key, value] : values)
+                {
+                    const size_t end = value.rfind('}'), comma = value.rfind(',', end);
+                    if (key == "sound[]" && end != std::string::npos && comma != std::string::npos)
+                    {
+                        std::ostringstream pitch;
+                        pitch << g.rate / gas[0].rate;
+                        value = value.substr(0, comma + 1) + pitch.str() + "}";
+                    }
+                }
                 values.push_back({"burst", "1"});
                 values.push_back({"autoFire", "1"});
                 cfg << "\t\tclass " << g.mode << "\n\t\t{\n";
@@ -9597,8 +9706,20 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             // single-mode weapons (machine guns, sniper rifles, pistols)
             FireOption f = fire.empty() ? FireOption{} : fire.front();
-            for (const auto& [key, value] : modeValues(f, plan.displayName, true))
+            for (auto [key, value] : modeValues(f, plan.displayName, true))
             {
+                // Ghost Recon gave the M240 the M249's burst (one recording
+                // looped, at the M249's 750 rounds a minute): played slower and
+                // so deeper at the M240's own, lower rate
+                const size_t end = value.rfind('}'), comma = value.rfind(',', end);
+                if (key == "sound[]" && value.find("w_m249_sf.wav") != std::string::npos &&
+                    std::string(plan.className) != "GR_M249" && f.rateOfFire > 0 && end != std::string::npos &&
+                    comma != std::string::npos)
+                {
+                    std::ostringstream pitch;
+                    pitch << f.rateOfFire / 750.0f;
+                    value = value.substr(0, comma + 1) + pitch.str() + "}";
+                }
                 if (key != "displayName")
                 {
                     cfg << "\t\t" << key << "=" << value << ";\n";

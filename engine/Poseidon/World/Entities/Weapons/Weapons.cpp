@@ -511,6 +511,36 @@ void MuzzleType::Init(const ParamEntry& cls, const WeaponType* weapon)
     }
 
     _nModes = (cls >> "modes").GetSize();
+
+    // its own firing modes' reports (a suppressed variant's): the modes come
+    // from the magazine, which variants of a weapon share
+    _modeSoundName.Clear();
+    _modeSound.Clear();
+    for (int i = 0; i < _nModes; i++)
+    {
+        RStringB name = (cls >> "modes")[i];
+        const ParamEntry* mode = cls.FindEntry(name);
+        const ParamEntry* sound = mode && mode->IsClass() ? mode->FindEntry("sound") : nullptr;
+        if (sound)
+        {
+            SoundPars pars;
+            GetValue(pars, *sound);
+            _modeSoundName.Add(name);
+            _modeSound.Add(pars);
+        }
+    }
+}
+
+const SoundPars* MuzzleType::ModeSound(const char* mode) const
+{
+    for (int i = 0; i < _modeSoundName.Size(); i++)
+    {
+        if (stricmp(_modeSoundName[i], mode) == 0)
+        {
+            return &_modeSound[i];
+        }
+    }
+    return nullptr;
 }
 
 void MuzzleType::InitShape(const WeaponType* weapon)
@@ -704,6 +734,11 @@ void WeaponType::InitShape() const
                         _partKind[i] = PartModeSwitch;
                         _partMode[i] = RString(s + 11);
                     }
+                    else if (strncmp(s, "magazine", 8) == 0 ||
+                             (strlen(s) > 4 && strcmp(s + strlen(s) - 4, "_mag") == 0))
+                    {
+                        _partKind[i] = PartMagazine;
+                    }
                     else if (sscanf(s, "round%d", &round) == 1 && round > 0)
                     {
                         _partKind[i] = PartRound + round;
@@ -758,8 +793,9 @@ void WeaponType::ShowParts(const PartState& state) const
             const int kind = _partKind[i];
             const bool off = (kind == PartBipodFolded && state.bipodOpen) ||
                              (kind == PartBipodOpen && !state.bipodOpen) || (kind == PartPouch && state.reloading) ||
-                             (kind == PartAmmoBox && state.foreignMagazine) ||
-                             (kind == PartSpareMagazine && !state.foreignMagazine) ||
+                             (kind == PartAmmoBox && (state.foreignMagazine || state.reloading)) ||
+                             (kind == PartSpareMagazine && (!state.foreignMagazine || state.reloading)) ||
+                             (kind == PartMagazine && state.reloading) ||
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
                              (kind > PartRound && (state.foreignMagazine || (state.ammo >= 0 && state.ammo < kind - PartRound)));
             if (_partHidden[i] || off)

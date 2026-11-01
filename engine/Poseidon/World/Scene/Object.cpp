@@ -1039,7 +1039,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
 
     // camera plane clip test
     // perform more distant clipping than normal
-    float nearest = camera.Near() * 10;
+    float nearest = camera.Near() * CloudletClippingCoef();
     if (posp.Z() < nearest)
     {
         return;

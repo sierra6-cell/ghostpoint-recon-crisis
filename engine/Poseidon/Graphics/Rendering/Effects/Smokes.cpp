@@ -892,7 +892,7 @@ SimulationImportance Cloudlet::WorstImportance() const
 
 float Cloudlet::CloudletClippingCoef() const
 {
-    return 10;
+    return _clipCoef;
 }
 
 SimulationImportance Cloudlet::BestImportance() const
@@ -969,6 +969,7 @@ Cloudlet* CloudletSource::Drop(Vector3Par pos, Vector3Par speed)
     cloudlet->SetGrowUp(_cloudletGrowUp, _cloudletSize * _generalize);
     cloudlet->SetGrowFrom(_cloudletGrowFrom);
     cloudlet->SetAlpha(_cloudletAlpha);
+    cloudlet->SetClipCoef(_cloudletClipCoef);
     cloudlet->SetSpeed(_cloudletSpeed + speed);
     cloudlet->SetClimbRate(_cloudletAccY, _cloudletMinYSpeed, _cloudletMaxYSpeed);
     Color colorA0 = _cloudletColor;

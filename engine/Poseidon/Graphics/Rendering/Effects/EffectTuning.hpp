@@ -243,6 +243,9 @@ inline void SetupMuzzleFlash(CloudletSource& flash)
     flash.SetTimes(MuzzleFlashTime, 0.1f);
     flash.SetFades(0.0f, 0.0f, MuzzleFlashFadeOut);
     flash.SetClimbRate(0, 0, 0);
+    // (drawn at the muzzle even close to the eye: in first person a machine
+    // gun's muzzle is under a metre away, inside the smoke's clipping distance)
+    flash.SetClipCoef(1);
 }
 
 // Explosions (shells, grenades, rockets): a brief flash at the blast point, a

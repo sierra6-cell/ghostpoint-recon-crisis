@@ -98,6 +98,7 @@ class Cloudlet: public Smoke
 	float _xFriction,_zFriction; // deceleration until speed0
 
 	float _t, _dt;
+	float _clipCoef = 10; // drawn no nearer the camera than this many times its near plane
 	Ref<CloudletTTable> _cloudletTTable;
 	Color _cloudletColor;
 		
@@ -105,6 +106,7 @@ class Cloudlet: public Smoke
 	Cloudlet( LODShapeWithShadow *shape, float duration, float loopedDuration=0 );
 
 	void SetGrowFrom( float fraction ) {_growFrom=fraction;}
+	void SetClipCoef( float coef ) {_clipCoef=coef;}
 	void SetGrowUp( float growUp, float size )
 	{
 		_size=size;
@@ -161,6 +163,7 @@ class CloudletSource: public SerializeClass
 	float _cloudletAnimPeriod;
 	float _cloudletSize;
 	float _cloudletAlpha;
+	float _cloudletClipCoef = 10;
 	float _cloudletGrowUp;
 	float _cloudletGrowFrom = 0;
 	float _cloudletFadeIn;
@@ -185,6 +188,8 @@ class CloudletSource: public SerializeClass
 	void SetInterval( float interval ){_interval=interval;}
 	void SetShape( LODShapeWithShadow *shape ){_cloudletShape=shape;}
 	void SetAlpha( float alpha ) {_cloudletAlpha=alpha;}
+	// how near the camera its cloudlets are drawn (Cloudlet::SetClipCoef)
+	void SetClipCoef( float coef ) {_cloudletClipCoef=coef;}
 	void SetSize( float size ) {_cloudletSize=size;}
 	// cloudlets are born at this fraction of their full size and grow from it
 	void SetGrowFrom( float fraction ) {_cloudletGrowFrom=fraction;}

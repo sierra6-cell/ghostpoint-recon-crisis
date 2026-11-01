@@ -232,6 +232,9 @@ public:
 	// a muzzle brake's side vents (memory points "smokeleft", "smokeright"): where
 	// its smoke comes out unsuppressed, and which way (across the bore)
 	AutoArray<Vector3> _ventPos, _ventDir;
+	// its own modes' reports, by mode name (ModeSound)
+	AutoArray<RString> _modeSoundName;
+	AutoArray<SoundPars> _modeSound;
 	Vector3 _cartridgeOutPos, _cartridgeOutVel;
 	int _cartridgeOutPosIndex, _cartridgeOutEndIndex;
 
@@ -241,6 +244,8 @@ public:
 
 public:
 	MuzzleType();
+	// the report its own config gives a firing mode (by name), if any
+	const SoundPars* ModeSound(const char* mode) const;
 	~MuzzleType() override;
 
 	void Init(const ParamEntry &cls, const WeaponType *weapon);
@@ -327,8 +332,9 @@ public:
 	// box ("ammobox..."), PartSpareMagazine a magazine it can take instead
 	// ("emergencymag..."), each shown with what is loaded; PartModeSwitch a
 	// switch showing a firing mode ("gasselector<mode>": `_partMode`, lower
-	// case); PartPlain any other
-	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartRound};
+	// case); PartMagazine a magazine, taken out on reloading ("magazine...",
+	// "..._mag"; the belt's box and a spare magazine likewise); PartPlain any other
+	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartRound};
 	mutable AutoArray<int> _partKind;
 	mutable AutoArray<RString> _partMode;
 	// The barrel (part "barrel"), kicked back on each shot (barrelRecoil metres,
