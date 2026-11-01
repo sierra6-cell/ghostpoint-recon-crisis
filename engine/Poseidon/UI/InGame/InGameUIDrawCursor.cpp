@@ -1099,6 +1099,25 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
 
     DrawHint();
 
+    // down the sights of a weapon whose sights set for range: the range, at
+    // the bottom of the view, centred
+    if (cam == CamGunner && !isMap && vehicle == unit->GetPerson())
+    {
+        const int weapon = vehicle->SelectedWeapon();
+        const float range = weapon >= 0 && weapon < vehicle->NMagazineSlots()
+                                ? vehicle->SightRangeFor(vehicle->GetMagazineSlot(weapon)._weapon)
+                                : 0;
+        if (range > 0)
+        {
+            char text[32];
+            snprintf(text, sizeof(text), "%d m", static_cast<int>(range));
+            const float size = 0.035f;
+            const float w = GEngine->GetTextWidth(size, _font24, text);
+            GEngine->DrawText(Point2DFloat(0.5f - 0.5f * w, 0.92f), size, _font24, PackedColor(Color(0.85f, 0.95f, 0.85f, 0.9f)),
+                              text);
+        }
+    }
+
     if (GetNetworkManager().IsControlsPaused())
     {
         float age = GetNetworkManager().GetLastMsgAgeReliable();
