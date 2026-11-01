@@ -32,11 +32,11 @@
 #include <string>
 #include <vector>
 
-namespace Poseidon
-{
-// Game/Commands/GameStateExtWorld.cpp (the createUnit command's worker)
-void CreateUnit(AIGroup* group, RString type, Vector3Par position, RString init, float skill, Rank rank);
-} // namespace Poseidon
+// Game/Commands/GameStateExtWorld.cpp (the createUnit command's worker; it is
+// defined at global scope there, after `using namespace Poseidon`)
+void CreateUnit(Poseidon::AIGroup* group, Poseidon::Foundation::RString type,
+                const Poseidon::Foundation::Vector3P& position, Poseidon::Foundation::RString init, float skill,
+                Poseidon::Rank rank);
 
 namespace Poseidon::Campaign
 {
@@ -305,7 +305,7 @@ Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius,
                             s_state.FindUnit(unitId)->kind == UnitKind::Headquarters)
                                ? "OfficerE"
                                : types[i % 8];
-        CreateUnit(group, type, ToVector(p), "", skill, i == 0 ? RankSergeant : RankPrivate);
+        ::CreateUnit(group, type, ToVector(p), "", skill, i == 0 ? RankSergeant : RankPrivate);
     }
     for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
     {
