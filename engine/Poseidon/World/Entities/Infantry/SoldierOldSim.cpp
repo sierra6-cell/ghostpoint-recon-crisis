@@ -1,5 +1,6 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/AI/InventoryRules.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Network/NetworkCustomAssets.hpp>
@@ -1053,6 +1054,27 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
         _mGunFire.Simulate(gunPos, deltaT);
         _mGunClouds.Simulate(gunPos, Speed() * 0.7f + dir * 5.0f, 0.35f, deltaT);
         _gunClouds.Simulate(gunPos, Speed() * 0.7f + dir * 2.0f, 0.35f, deltaT);
+    }
+    const MuzzleType* ventMuzzle =
+        _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() ? GetMagazineSlot(_currentWeapon)._muzzle : nullptr;
+    for (int v = 0; v < 2; v++)
+    {
+        if (!_ventClouds[v].Active())
+        {
+            continue;
+        }
+        if (!ventMuzzle || v >= ventMuzzle->_ventPos.Size())
+        {
+            continue;
+        }
+        // out across the bore, a little forward
+        const Vector3 at = PositionModelToWorld(GetWeaponPointOf(_currentWeapon, ventMuzzle->_ventPos[v]));
+        const Vector3 out = at - PositionModelToWorld(GetWeaponPointOf(_currentWeapon, ventMuzzle->_muzzlePos));
+        Vector3 side = out - GetWeaponDirection(_currentWeapon) * (out * GetWeaponDirection(_currentWeapon));
+        side = side.SquareSize() > 1e-8f ? side.Normalized() : VZero;
+        _ventClouds[v].Simulate(at, Speed() * 0.7f + side * EffectTuning::VentSmokeSpeed +
+                                        GetWeaponDirection(_currentWeapon) * 1.0f,
+                                0.35f, deltaT);
     }
 
     if (IsLocal())

@@ -548,6 +548,7 @@ class Man : public Person
     WeaponLightSource _mGunFire;
     WeaponCloudsSource _mGunClouds;
     WeaponCloudsSource _gunClouds;
+    WeaponCloudsSource _ventClouds[2]; // a muzzle brake's side vents (MuzzleType::_ventPos)
     CloudletSource _muzzleFlash; // for weapons without a "zasleh" flash of their own
 
     Ref<IWave> _soundStep;
@@ -986,6 +987,8 @@ class Man : public Person
     Vector3 GetEyeDirection() const override;
     Matrix3 GetHeadRelOrientation() const;
     Vector3 GetWeaponPoint(int weapon) const override;
+    // a point of the weapon's model (its memory LOD's space) in the soldier's
+    Vector3 GetWeaponPointOf(int weapon, Vector3Par pos) const;
     bool GetWeaponCartridgePos(int weapon, Matrix4& pos, Vector3& vel) const override;
 
     float GetAimed(int weapon, Target* target) const override;

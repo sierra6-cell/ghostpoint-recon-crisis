@@ -1732,6 +1732,45 @@ AIUnit* AICenter::CreateUnit(const ArcadeUnitInfo& info, ArcadeTemplate& t, bool
     }
 }
 
+// A squad's weapons in one look (CfgGRSquadWeapons, the Ghost Recon mod: each
+// Russian squad's AK-74s with the same furniture): a weapon listed there is
+// swapped for one of its looks[], the same pick for the whole squad.
+static void ApplySquadWeaponLooks(AIGroup* grp)
+{
+    const ParamEntry* table = Pars.FindEntry("CfgGRSquadWeapons");
+    if (!table)
+    {
+        return;
+    }
+    const float pick = GRandGen.RandomValue();
+    for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+    {
+        AIUnit* unit = grp->UnitWithID(id);
+        Person* man = unit ? unit->GetPerson() : nullptr;
+        if (!man)
+        {
+            continue;
+        }
+        for (int w = man->NWeaponSystems() - 1; w >= 0; w--)
+        {
+            const RStringB name = man->GetWeaponSystem(w)->GetName();
+            const ParamEntry* entry = table->FindEntry(name);
+            const ParamEntry* looks = entry ? entry->FindEntry("looks") : nullptr;
+            if (!looks || !looks->IsArray() || looks->GetSize() == 0)
+            {
+                continue;
+            }
+            const int n = looks->GetSize();
+            const RStringB look = (*looks)[std::min(n - 1, static_cast<int>(pick * n))];
+            if (stricmp(look, name) != 0)
+            {
+                man->RemoveWeapon(name);
+                man->AddWeapon(look, true);
+            }
+        }
+    }
+}
+
 void AICenter::BeginArcade(ArcadeTemplate& t, AutoArray<VehicleInitCmd, MemAllocSA>& inits)
 {
     _nSoldier = 0;
@@ -2054,6 +2093,7 @@ void AICenter::BeginArcade(ArcadeTemplate& t, AutoArray<VehicleInitCmd, MemAlloc
             grp->RemoveFromCenter();
             continue;
         }
+        ApplySquadWeaponLooks(grp);
 
         grp->CalculateMaximalStrength();
         if (leaderUnit)

@@ -667,6 +667,15 @@ Vector3 Man::GetWeaponCenter(int weapon) const
 
 Vector3 Man::GetWeaponPoint(int weapon) const
 {
+    if (weapon >= 0 && weapon < NMagazineSlots() && GetMagazineSlot(weapon)._muzzle)
+    {
+        return GetWeaponPointOf(weapon, GetMagazineSlot(weapon)._muzzle->_muzzlePos);
+    }
+    return PositionWorldToModel(AimingPosition());
+}
+
+Vector3 Man::GetWeaponPointOf(int weapon, Vector3Par pos) const
+{
     if (weapon >= 0 && weapon < NMagazineSlots())
     {
         int weaponIndex = -1;
@@ -688,10 +697,6 @@ Vector3 Man::GetWeaponPoint(int weapon) const
             Shape* proxyContainer = _shape->MemoryLevel();
             const ProxyObject& proxy = proxyContainer->Proxy(weaponIndex);
             Matrix4 animTrans = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxy);
-
-            const MuzzleType* muzzle = GetMagazineSlot(weapon)._muzzle;
-            Vector3Val pos = muzzle->_muzzlePos;
-
             return animTrans.FastTransform(pos);
         }
     }
@@ -1132,6 +1137,11 @@ void Soldier::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* 
             if (suppressed)
             {
                 break;
+            }
+            // a muzzle brake's side vents blow smoke out to the sides too
+            for (int v = 0; v < 2 && slot._muzzle && v < slot._muzzle->_ventPos.Size(); v++)
+            {
+                _ventClouds[v].Start(EffectTuning::GunSmokeTime * EffectTuning::VentSmoke);
             }
             if (slot._weapon && slot._weapon->_animFire.GetSelection(0) < 0 &&
                 mode->_ammo->visibleFire >= EffectTuning::MuzzleFlashMinVisibleFire)

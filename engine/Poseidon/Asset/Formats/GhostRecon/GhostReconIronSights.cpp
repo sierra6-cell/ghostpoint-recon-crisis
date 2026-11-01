@@ -862,6 +862,83 @@ void Pvs4(Picture& p, const IronSightOptions& o)
     p.Add(Union(r), NightGreen);
     ScopeField(p, o);
 }
+
+// OKP-7 (AK-74, on the side rail): a red dot in a wide window with square-cut
+// corners, the housing round it 12 cm from the eye and out of focus; through
+// the window the rifle's own front sight below the dot.
+void Okp7(Picture& p)
+{
+    const float f = 0.71f; // the AK's front sight
+    const float post = At(1.0f, f);
+    p.Add(Union({Rect(-post, -At(14, f) - 6, post, -6), Circle(0, -6, post)}), FrontMetal);
+    const float hw = 210, hh = 120; // the window, as it fills the view at the cheek
+    Sdf window = Box(0, 0, hw, hh, 18);
+    p.Add(window, Color{Level(8), Level(9), Level(10), Level(1)}); // lens tint
+    p.Add(Circle(0, 0, 1.4f), Color{Level(15), Level(1), Level(1), 1}, 0.5f);
+    p.Add(Minus(Union({Box(0, 0, hw + 70, hh + 60, 30), Rect(-90, -420, 90, -hh, 20)}), window), RearMetal, 16);
+}
+
+// The AK-74's 5.45 mm round (7N6, zeroed at 300 m on a scope): mrad below the
+// aim at 400, 500, 600 and 700 m.
+const RangeMark AkScopeDrops[] = {{400, 1.8f, 0}, {500, 4.1f, 0}, {600, 6.9f, 0}, {700, 10.4f, 0}};
+
+// A Russian scope's range finder, bottom left: the curve under which a man's
+// height (1.7 m) fits at each range, marked 2 to 10 (hundreds of metres).
+std::vector<Sdf> RussianRangeFinder(float t, float x0, float baseY)
+{
+    std::vector<Sdf> r = {Line(x0, baseY, x0 + 40, baseY, t)};
+    float px = x0, py = baseY + 1700 / 200.0f;
+    for (int hundreds = 2; hundreds <= 10; hundreds += 2)
+    {
+        const float x = x0 + (hundreds - 2) * 5.0f, y = baseY + 1700 / (hundreds * 100.0f);
+        r.push_back(Line(px, py, x, y, t));
+        r.push_back(Line(x, baseY, x, baseY - 1.2f, t));
+        r.push_back(Text(std::to_string(hundreds), x - (hundreds >= 10 ? 2.0f : 0.6f), baseY - 4.5f, 2.4f, 0.28f));
+        px = x, py = y;
+    }
+    return r;
+}
+
+// 1P78 Kashtan 2.8x: an aiming chevron, its tip the point of aim (up to
+// 300 m), short drop bars below it for 400 to 700 m (numbered in hundreds),
+// and the range finder; reticle lit red.
+void Kashtan(Picture& p, const IronSightOptions& o)
+{
+    const float t = 0.35f;
+    const Color lit{Level(14), Level(2), Level(1), 1};
+    // (a small chevron, so the 400 m bar under it stays clear; each bar where
+    // the round is at its range, its number to the left, no taller than the
+    // bars are apart)
+    p.Add(Union({Line(0, 0, -1.4f, -1.2f, 0.4f), Line(0, 0, 1.4f, -1.2f, 0.4f)}), lit);
+    std::vector<Sdf> r;
+    for (const RangeMark& m : AkScopeDrops)
+    {
+        r.push_back(Line(-1.2f, -m.drop, 1.2f, -m.drop, t));
+        r.push_back(Text(Hundreds(m.range), -3.4f, -m.drop - 0.75f, 1.5f, 0.2f));
+    }
+    for (Sdf& s : RussianRangeFinder(t, -60, -22))
+    {
+        r.push_back(std::move(s));
+    }
+    p.Add(Union(r), lit);
+    ScopeField(p, o);
+}
+
+// 1PN58 night sight 2.7x: the image intensifier's green field, an aiming
+// chevron (tip the point of aim) with a fine horizontal line broken round it,
+// and the range finder.
+void Pn58(Picture& p, const IronSightOptions& o)
+{
+    const float t = 0.3f;
+    std::vector<Sdf> r = {Line(0, 0, -3, -3, 0.5f), Line(0, 0, 3, -3, 0.5f), Line(-60, 0, -8, 0, t),
+                          Line(8, 0, 60, 0, t)};
+    for (Sdf& s : RussianRangeFinder(t, -60, -22))
+    {
+        r.push_back(std::move(s));
+    }
+    p.Add(Union(r), Black);
+    ScopeField(p, o);
+}
 } // namespace
 
 std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& options)
@@ -909,6 +986,9 @@ std::vector<uint8_t> DrawSightPicture(SightKind kind, const IronSightOptions& op
         case SightKind::AUG: Aug(p, options); break;
         case SightKind::G36: G36(p, options); break;
         case SightKind::PVS4: Pvs4(p, options); break;
+        case SightKind::OKP7: Okp7(p); break;
+        case SightKind::Kashtan: Kashtan(p, options); break;
+        case SightKind::PN58: Pn58(p, options); break;
         case SightKind::Blank: ScopeField(p, options); break;
         // the Trijicon's dot amber (the earlier, tritium-lit model), the Aimpoint's red
         case SightKind::Reflex: Reflex(p, Tritium); break;

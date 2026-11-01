@@ -38,6 +38,9 @@ enum class SightKind
     Reflex,   // Trijicon reflex (Ghost Recon's M4, M16): amber dot over the front sight post
     Aimpoint, // Aimpoint red dot (M68 CCO): the same, the dot red
     PVS4,     // AN/PVS-4 night sight 3.6x: crosshair with stadia and range bars for 7.62 mm
+    OKP7,     // OKP-7 reflex (AK-74): red dot in a wide, square-cornered window
+    Kashtan,  // 1P78 Kashtan 2.8x (AK-74): chevron, bullet-drop marks for 400-700 m, range finder
+    PN58,     // 1PN58 night sight 2.7x (AK-74): chevron and range finder in the green image
     Blank,    // a telescope's field with no reticle (for drawing one over)
 };
 

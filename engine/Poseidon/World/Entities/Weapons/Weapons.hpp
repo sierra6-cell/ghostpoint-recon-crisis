@@ -229,6 +229,9 @@ public:
 	AnimationAnimatedTexture _animFire;
 
 	Vector3 _muzzlePos, _muzzleDir;
+	// a muzzle brake's side vents (memory points "smokeleft", "smokeright"): where
+	// its smoke comes out unsuppressed, and which way (across the bore)
+	AutoArray<Vector3> _ventPos, _ventDir;
 	Vector3 _cartridgeOutPos, _cartridgeOutVel;
 	int _cartridgeOutPosIndex, _cartridgeOutEndIndex;
 

@@ -990,6 +990,9 @@ const SightSpec SightSpecs[] = {
     {"aimpoint", GR::SightKind::Aimpoint, 0},                             // Aimpoint (M68 CCO), 1x
     {"pvs4", GR::SightKind::PVS4, UnmagnifiedSightZoom / 3.6f},           // AN/PVS-4, 3.6x
     {"pso1", GR::SightKind::Blank, UnmagnifiedSightZoom / 4},              // PSO-1, 4x (no reticle drawn)
+    {"okp7", GR::SightKind::OKP7, 0},                                     // OKP-7 reflex, 1x
+    {"1p78", GR::SightKind::Kashtan, UnmagnifiedSightZoom / 2.8f},        // 1P78 Kashtan, 2.8x
+    {"1pn58", GR::SightKind::PN58, UnmagnifiedSightZoom / 2.7f},          // 1PN58 night sight, 2.7x
 };
 
 const SightSpec& Sight(GR::SightKind kind)
@@ -8402,6 +8405,11 @@ struct AttachmentFamily
     // handle heavier (rifleAttached; not the sniper rifles and machine guns,
     // which handle as they do)
     bool heavyHandling = true;
+    // its underbarrel launcher ("g"): the stock weapon and muzzle class it is fired as
+    const char* launcherWeapon = "M16GrenadeLauncher";
+    const char* launcherMuzzle = "M203Muzzle";
+    // optics of its own (by code): the sight picture drawn, and its name
+    std::vector<std::pair<const char*, std::pair<GR::SightKind, const char*>>> ownOptics = {};
 };
 // The M4A1 and the M16A4 (the user's M4.blend and M16.blend), with the same
 // rails: the heat shields cover those nothing is mounted on (the M203, with its
@@ -8459,6 +8467,29 @@ const AttachmentFamily AttachmentFamilies[] = {
      {{"GR_M240NV", "n"}}, // (Island Thunder's M240G with its night sight)
      {},
      false},
+    // The AK-74 (the user's ak_74.blend): Russian optics on the side rail, the
+    // PBS-1 suppressor, the GP-25, and three sets of furniture (cosmetic:
+    // AK-74 wood, AKS-74 folding stock, AK-74M polymer)
+    {"GR_AK74",
+     "i",
+     "ak_74_proxy_lod5_1100m",
+     {{"Optic",
+       {{"i", "Iron sights", {}},
+        {"r", "OKP-7", {"sight_okp-7"}},
+        {"p", "1P78", {"sight_1p78"}},
+        {"n", "1PN58", {"sight_1pn58"}}}},
+      {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}},
+      {"Underbarrel", {{"", "None", {}}, {"g", "GP-25", {"gp25"}}}},
+      {"Furniture",
+       {{"", "AK-74", {"furniture_74wood"}},
+        {"x", "AKS-74", {"furniture_s74wood"}},
+        {"m", "AK-74M", {"furniture_74mpolymer"}}}}},
+     {{"GR_AK74GL", "ig"}}, // (Ghost Recon's AK-74 / GP-25)
+     {},
+     true,
+     "AK74GrenadeLauncher",
+     "GrenadesMuzzle",
+     {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
 };
 
 // Weapons Ghost Recon made in versions with and without an attachment, each its
@@ -8696,9 +8727,37 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 o << "\t\tmodelOptics=\"" << picture << "\";\n\t\topticsZoomMin=" << zoom << ";\n\t\topticsZoomMax=" << zoom
                   << ";\n";
             };
+            const auto own = std::find_if(family.ownOptics.begin(), family.ownOptics.end(),
+                                          [&](const auto& o) { return code == o.first; });
             if (code == family.baseOptic)
             {
                 unmagnified("\\gr\\w\\" + Lower(weapon.substr(3)) + "_sight"); // the weapon's own
+            }
+            else if (own != family.ownOptics.end())
+            {
+                // drawn for it, named after the sight (its own zoom, or the
+                // weapon's for a red dot)
+                const auto [kind, name] = own->second;
+                const float z = Sight(kind).zoom;
+                static std::map<std::string, std::string> drawn; // (once each)
+                std::string& picture = drawn[name];
+                if (picture.empty())
+                {
+                    picture = WriteSight(staging, kind, z > 0 ? z : std::stof(zoom), std::string(name) + "_sight");
+                }
+                if (z <= 0)
+                {
+                    unmagnified(picture);
+                }
+                else
+                {
+                    o << "\t\tmodelOptics=\"" << picture << "\";\n\t\topticsZoomMin=" << z << ";\n\t\topticsZoomMax=" << z
+                      << ";\n\t\tzeroRange=300;\n";
+                    if (kind == GR::SightKind::PN58)
+                    {
+                        o << "\t\topticsNightVision=1;\n";
+                    }
+                }
             }
             else if (code == "i")
             {
@@ -8724,7 +8783,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
             return o.str();
         };
         // the M203: the stock M16/M203's launcher, fired from the M203's tube
-        std::vector<std::string> m203 = InheritedBody(gameConfig, "M16GrenadeLauncher", "M203Muzzle");
+        std::vector<std::string> m203 = InheritedBody(gameConfig, family.launcherWeapon, family.launcherMuzzle);
 
         // every combination but the base's
         int classes = 0;
@@ -8761,7 +8820,8 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     cfg << opticLines(optic);
                 }
                 // heavier: an underbarrel launcher, a magnified optic or a double magazine
-                if (family.heavyHandling && (chose("g") || chose("k") || chose("d") || optic == "a" || optic == "n"))
+                if (family.heavyHandling && (chose("g") || chose("k") || chose("d") || optic == "a" || optic == "n" ||
+                                             optic == "p"))
                 {
                     cfg << "\t\thandling=\"rifleAttached\";\n";
                 }
@@ -8808,7 +8868,8 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 }
                 if (chose("g") && !m203.empty())
                 {
-                    cfg << "\t\tmuzzles[]={\"this\",\"M203Muzzle\"};\n\t\tclass M203Muzzle: GrenadeLauncher\n\t\t{\n";
+                    cfg << "\t\tmuzzles[]={\"this\",\"" << family.launcherMuzzle << "\"};\n\t\tclass "
+                        << family.launcherMuzzle << ": GrenadeLauncher\n\t\t{\n";
                     WriteBody(cfg, m203, {{"muzzlePos", "\"usti granatometu\""}, {"muzzleEnd", "\"konec granatometu\""}},
                               "\t\t\t");
                     cfg << "\t\t};\n";
@@ -8876,6 +8937,11 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
     // combination
     for (const auto& family : ClassFamilies)
     {
+        // (a weapon now made from the user's .blend: its attachment menu above)
+        if (const std::string first = family.classes.front().second; FamilyOf(first) && GBlendParts.count(first))
+        {
+            continue;
+        }
         std::vector<std::string> codes, labels, classes;
         for (const auto& [code, label] : family.options)
         {
@@ -8893,6 +8959,16 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
               << "};\n\t};\n";
     }
     table << "};\n";
+    // Each Russian squad's AK-74s in one of the three furnitures, picked per
+    // squad at the mission's start (the engine's ApplySquadWeaponLooks): the
+    // AK-74 / GP-25 as the user's AK-74 with its GP-25
+    if (GBlendParts.count("GR_AK74"))
+    {
+        table << "class CfgGRSquadWeapons\n{\n"
+              << "\tclass GR_AK74\n\t{\n\t\tlooks[]={\"GR_AK74\",\"GR_AK74_ix\",\"GR_AK74_im\"};\n\t};\n"
+              << "\tclass GR_AK74GL\n\t{\n\t\tlooks[]={\"GR_AK74_ig\",\"GR_AK74_igx\",\"GR_AK74_igm\"};\n\t};\n"
+              << "};\n";
+    }
     menu = table.str();
     if (masterKey)
     {
@@ -9174,18 +9250,29 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 {
                     sd = front("suppressor");
                 }
+                // (a GP-25 its own part too: "gp25")
+                std::optional<GR::Vec3> gl = front("att_ub_m203");
+                if (!gl)
+                {
+                    gl = front("gp25");
+                }
                 for (const auto& e : empties)
                 {
-                    if (Lower(e.name) == "suppressormuzzle")
+                    const std::string name = Lower(e.name);
+                    if (name == "suppressormuzzle" || name == "suppressor_muzzle")
                     {
                         sd = e.position;
+                    }
+                    else if (name == "gp-25_muzzle" || name == "gp25_muzzle" || name == "launchermuzzle")
+                    {
+                        gl = e.position;
                     }
                 }
                 if (sd)
                 {
                     addMuzzle("hlavne sd", *sd);
                 }
-                if (auto gl = front("att_ub_m203"))
+                if (gl)
                 {
                     addMuzzle("granatometu", *gl);
                 }
@@ -9481,11 +9568,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             // The M249's gas regulator for a mode switch: normal (about 750
             // rounds a minute) and adverse (about 1000, for a fouled or cold
-            // gun); both full auto, on the M16's automatic fire (5.56 mm).
+            // gun); both full auto, on the M4's automatic fire (5.56 mm;
+            // the M16 has none, and a mode without its ammo does not fire).
             // (its GasSelector... parts show the setting: WeaponType::ShowParts)
             FireOption f = fire.empty() ? FireOption{} : fire.front();
             f.fullAuto = true;
-            std::vector<std::string> body = InheritedBody(gameConfig, "M16", "FullAuto");
+            std::vector<std::string> body = InheritedBody(gameConfig, "M4", "FullAuto");
             const struct
             {
                 const char* mode;

@@ -716,6 +716,11 @@ Man::Man(VehicleType* name, bool fullCreate)
     _mGunClouds.Load((*Type()->_par) >> "MGunClouds");
     _gunClouds.Load((*Type()->_par) >> "GunClouds");
     EffectTuning::TuneGunSmoke(_mGunClouds);
+    for (auto& vent : _ventClouds)
+    {
+        vent.Load((*Type()->_par) >> "MGunClouds");
+        EffectTuning::TuneGunSmoke(vent);
+    }
     EffectTuning::SetupMuzzleFlash(_muzzleFlash);
     _mGunFireFrames = 0;
     _mGunFireTime = UITIME_MIN;

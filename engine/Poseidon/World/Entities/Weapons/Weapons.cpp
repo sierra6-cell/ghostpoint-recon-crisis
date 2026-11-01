@@ -557,6 +557,25 @@ void MuzzleType::InitShape(const WeaponType* weapon)
                 _muzzleDir = (_muzzlePos - vEnd);
                 _muzzleDir.Normalize();
             }
+            _ventPos.Clear();
+            _ventDir.Clear();
+            for (const char* vent : {"smokeleft", "smokeright"})
+            {
+                if (mem->PointIndex(vent) < 0)
+                {
+                    continue;
+                }
+                const Vector3 at = mem->NamedPosition(vent);
+                // across the bore, out from its axis through the muzzle
+                Vector3 out = at - _muzzlePos;
+                out -= _muzzleDir * (out * _muzzleDir);
+                if (out.SquareSize() < 1e-8f)
+                {
+                    continue;
+                }
+                _ventPos.Add(at);
+                _ventDir.Add(out.Normalized());
+            }
             {
                 RString pos = cls >> "cartridgePos";
                 RString end = cls >> "cartridgeVel";

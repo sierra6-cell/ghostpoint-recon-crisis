@@ -101,6 +101,10 @@ constexpr float MuzzleFlashMinVisibleFire = 1.0f;
 // round's 16 becomes about 0.5, still well above the stock silenced pistol
 // rounds' 0.035: supersonic, the bullet itself still cracks).
 constexpr float SuppressedSmoke = 0.35f;
+// A muzzle brake's side vents (MuzzleType::_ventPos): each blows this much of the
+// muzzle's smoke, out across the bore at VentSmokeSpeed m/s.
+constexpr float VentSmoke = 0.8f;
+constexpr float VentSmokeSpeed = 4.0f;
 constexpr float SuppressedVisibleFire = 0.05f;
 constexpr float SuppressedAudibleFire = 0.03f;
 // A recorded burst (continuous fire sound) is cut this long after a shot's
