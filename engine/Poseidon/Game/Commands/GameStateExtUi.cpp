@@ -19,6 +19,7 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/AIRadio.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
+#include <Poseidon/Game/Campaign/Campaign.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Vehicles/Ground/Car.hpp>
@@ -2872,6 +2873,14 @@ GameValue ObjSelectPlayer(const GameState* state, GameValuePar oper1)
     {
         Squad::SwitchPlayerTo(person->Brain());
     }
+    return NOTHING;
+}
+
+// gpCampaign: starts or resumes the dynamic campaign on this island (the
+// campaign's template mission calls it from its init.sqs; Campaign.hpp).
+GameValue CampaignStart(const GameState* state)
+{
+    Campaign::Start();
     return NOTHING;
 }
 

@@ -74,3 +74,9 @@ Needs the Phase 0 import tool.
 | ⬜ | PIP-light for unmagnified optics (Aimpoint, reflex) | Lens warp inside the sight's tube and a lighter blur outside it; the same field of view inside and out (a new composite mode for zoom 0.29 and up). |
 | ✅ | Picture-in-picture night vision goggles; lens warp | With goggles on (first person or down the sights), the view is drawn twice like a scope's: first the same field of view with the goggles off (the naked eye at night), captured small and blurred, then the goggles' view inside a round tube, its edge darkening to black, the night around it. The West wears the AN/PVS-7B (third generation: more gain, a whiter green, light grain), East and Resistance older second-generation tubes (the stock tint, heavy grain); Ghost Recon has no goggle models, so they differ only in the picture. The tube's edge and grain are drawn by the engine (`DrawScopeBackground` with `tubeNoise`), not the stock overlay, whose clear area is oval. Scopes and goggles bend the image at the rim like a lens (barrel distortion, 6% at the edge, with a slight colour fringe). `World::DrawScopeSurroundings`, `Man::DrawNVOptics`, `PoseidonGL33/EngineGL33_Scope.cpp`. |
 | ⬜ | Classic PIP | A second scene render into a texture, shown on a 3D scope model at the eye. Only if the inverted approach falls short. |
+
+## Dynamic campaign
+
+| | Feature | Notes |
+| --- | --- | --- |
+| 🔨 | Campaign loop on Everon: generated war state, landing, strategic map with NATO symbols, generated assault and recon missions, results and intel saved back | First milestone. See [CAMPAIGN.md](CAMPAIGN.md). Next: roster, requisition spending, enemy moves, morale. |

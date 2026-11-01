@@ -1,0 +1,207 @@
+#pragma once
+
+// The dynamic campaign's war state and rules, with no engine dependencies
+// (plain C++, unit tested on its own). The campaign director
+// (Campaign.hpp) feeds it the island's sites, turns its mission offers into
+// missions, and hands it back what happened in them.
+//
+// Positions are world metres: x east, z north, as the engine's Vector3 X and
+// Z (script positions [x, z, height]).
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace Poseidon::Campaign
+{
+struct Pos
+{
+    float x = 0;
+    float z = 0;
+};
+
+float Distance(Pos a, Pos b);
+
+enum class Side
+{
+    West,
+    East,
+    Resistance,
+    None,
+};
+
+// What a site is. Towns come from the world's map names (CfgWorlds >> world
+// >> Names: NameCityCapital, NameCity, NameVillage, NameLocal), hills from the
+// landscape's mountain tops.
+enum class SiteKind
+{
+    Capital,
+    City,
+    Village,
+    Local,
+    Hill,
+};
+
+struct Site
+{
+    int id = 0;
+    std::string name;
+    SiteKind kind = SiteKind::Village;
+    Pos pos;
+    Side owner = Side::None;
+    int scoutedTurn = -1; // last turn a recon team looked at it
+};
+
+// A site as the engine reports it at campaign start.
+struct SiteSeed
+{
+    std::string name;
+    SiteKind kind = SiteKind::Village;
+    Pos pos;
+};
+
+enum class UnitKind
+{
+    Infantry, // garrison or rifle unit
+    Recon,    // the player's team
+    Patrol,   // moving infantry
+    Headquarters,
+};
+
+// NATO echelon by strength: team up to 5, squad up to 13, platoon up to 45,
+// company above.
+enum class Echelon
+{
+    Team,
+    Squad,
+    Platoon,
+    Company,
+};
+Echelon EchelonFor(int strength);
+
+struct Unit
+{
+    int id = 0;
+    Side side = Side::East;
+    UnitKind kind = UnitKind::Infantry;
+    int strength = 0;      // soldiers alive
+    int startStrength = 0; // at campaign start
+    Pos pos;
+    int siteId = -1;  // the site it holds, or -1
+    float morale = 1; // 0..1, for later phases
+};
+
+// What one side believes about one enemy unit.
+struct Intel
+{
+    int unitId = 0;
+    Pos pos; // where it was seen (or a rough guess)
+    UnitKind kind = UnitKind::Infantry;
+    int seen = 0; // soldiers actually counted, 0 when only reported
+    int low = 0;  // estimated strength range
+    int high = 0;
+    int turn = 0;         // when it was last refreshed
+    float confidence = 0; // 0..1; falls every turn it is not refreshed
+};
+
+enum class MissionType
+{
+    Assault, // take a site: clear its garrison, then hold it
+    Recon,   // see a site's garrison without being seen, then get out
+};
+
+struct MissionOffer
+{
+    int id = 0;
+    MissionType type = MissionType::Assault;
+    int siteId = -1;
+    int targetUnitId = -1; // the enemy unit there as the intel says (-1: none known)
+    Pos objective;
+    Pos insertion;
+    float boundary = 0;      // radius round the middle of insertion and objective
+    Pos centre;              // the boundary's centre
+    int friendlySupport = 0; // an AI rifle squad sent along (soldiers), 0 = none
+    bool landing = false;    // the campaign's first mission: seize the landing zone
+    std::string title;
+    std::string brief;
+};
+
+// What happened in a mission, as the director collects it.
+struct Spotted
+{
+    int unitId = 0;
+    int seen = 0; // soldiers of it the player's side knew about
+    Pos pos;
+};
+
+struct EnemyLoss
+{
+    int unitId = 0;
+    int killed = 0;
+};
+
+struct MissionResult
+{
+    int offerId = 0;
+    bool objectiveDone = false;
+    int friendlyStart = 0; // the player's team at insertion
+    int friendlyLost = 0;
+    int supportLost = 0;
+    std::vector<EnemyLoss> enemyLosses;
+    std::vector<Spotted> spotted;
+};
+
+struct CampaignState
+{
+    int version = 1;
+    std::string world;
+    uint32_t seed = 0;
+    uint32_t rng = 0; // the generator's running state, saved
+    int turn = 0;
+    int requisition = 0;
+    int nextId = 1;
+    int playerUnitId = -1;
+    bool landed = false;
+    std::vector<int> landingSites; // choices for the first mission
+    std::vector<Site> sites;
+    std::vector<Unit> units;
+    std::vector<Intel> intel; // the West's picture of the East
+    std::vector<std::string> log;
+
+    const Site* FindSite(int id) const;
+    Site* FindSite(int id);
+    const Unit* FindUnit(int id) const;
+    Unit* FindUnit(int id);
+    const Intel* FindIntel(int unitId) const;
+    // the living enemy unit holding a site, or null
+    const Unit* GarrisonOf(int siteId) const;
+};
+
+// A fresh campaign on `world` from its sites: NATO lands, the East holds the
+// towns and some hills; the West knows only roughly where the big garrisons
+// are.
+CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& seeds, uint32_t seed);
+
+// The missions the player can pick now.
+std::vector<MissionOffer> Offers(const CampaignState& state);
+
+// Requisition points a result earns.
+int RequisitionFor(const MissionOffer& offer, const MissionResult& result);
+
+// Strength range estimated from soldiers seen: what was seen is a floor, and
+// part of a site is always out of sight.
+void EstimateFromSeen(int seen, UnitKind kind, int& low, int& high);
+
+// Writes a mission's result into the state and ends the turn: losses,
+// intel, site ownership, requisition, intel ageing. Returns lines for the
+// debriefing.
+std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, const MissionResult& result);
+
+// Text save format (one record per line); Load returns false on a bad file.
+std::string Save(const CampaignState& state);
+bool Load(const std::string& text, CampaignState& state);
+
+const char* SideName(Side side);
+const char* SiteKindName(SiteKind kind);
+const char* EchelonName(Echelon echelon);
+} // namespace Poseidon::Campaign

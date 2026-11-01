@@ -10627,6 +10627,41 @@ void WriteSquadMission(const fs::path& folder)
     m << "class OutroLoose\n{\n\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n};\n";
 }
 
+// The dynamic campaign's template mission on Everon: only the player's
+// 4-man team (two riflemen, a gunner, demolitions); init.sqs starts the
+// campaign (gpCampaign), which moves the team to the chosen mission's
+// insertion point and spawns the enemy from the campaign save.
+void WriteCampaignMission(const fs::path& folder)
+{
+    fs::create_directories(folder);
+    std::ofstream m(folder / "mission.sqm");
+    const double x = 10880.7, z = 8705.3;
+    const char* types[] = {"GR_US_Rifleman", "GR_US_Rifleman", "GR_US_Gunner", "GR_US_Demolitions"};
+    const int count = 4;
+    m << "version=11;\nclass Mission\n{\n\taddOns[]={\"GhostRecon\"};\n\taddOnsAuto[]={\"GhostRecon\"};\n"
+         "\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n\tclass Groups\n\t{\n\t\titems=1;\n"
+         "\t\tclass Item0\n\t\t{\n\t\t\tside=\"WEST\";\n\t\t\tclass Vehicles\n\t\t\t{\n\t\t\t\titems="
+      << count << ";\n";
+    for (int i = 0; i < count; i++)
+    {
+        double dx = (i % 2 ? -1.0 : 1.0) * 2.5 * ((i + 1) / 2);
+        double dz = -3.0 * ((i + 1) / 2);
+        m << "\t\t\t\tclass Item" << i << "\n\t\t\t\t{\n"
+          << "\t\t\t\t\tposition[]={" << x + dx << ",0," << z + dz << "};\n"
+          << "\t\t\t\t\tazimut=0;\n\t\t\t\t\tid=" << i << ";\n\t\t\t\t\tside=\"WEST\";\n"
+          << "\t\t\t\t\tvehicle=\"" << types[i] << "\";\n"
+          << "\t\t\t\t\ttext=\"gr" << i + 1 << "\";\n"
+          << (i == 0 ? "\t\t\t\t\tleader=1;\n\t\t\t\t\tplayer=\"PLAYER COMMANDER\";\n" : "")
+          << "\t\t\t\t\tskill=0.6;\n\t\t\t\t};\n";
+    }
+    m << "\t\t\t};\n\t\t};\n\t};\n";
+    m << "};\n";
+    m << "class Intro\n{\n\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n};\n";
+    m << "class OutroWin\n{\n\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n};\n";
+    m << "class OutroLoose\n{\n\trandomSeed=1;\n\tclass Intel\n\t{\n\t};\n};\n";
+    std::ofstream(folder / "init.sqs") << "gpCampaign\n";
+}
+
 // Deletes what it can of a folder tree. Windows can refuse to delete a file
 // for a while after it was written (a virus scanner reading it) or a folder
 // that is open somewhere; whatever is left is tried again next time.
@@ -11720,6 +11755,7 @@ void SetupMod(CLI::App& gr)
                 }
                 WriteTestMission(mod / "missions" / "gr_test.Eden");
                 WriteSquadMission(mod / "missions" / "gr_squad.Eden");
+                WriteCampaignMission(mod / "missions" / "gp_campaign.Eden");
                 std::cout << "Mod ready: " << mod.string() << std::endl;
             }
             catch (const CLI::RuntimeError&)

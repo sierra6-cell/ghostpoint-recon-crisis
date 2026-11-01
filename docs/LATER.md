@@ -12,7 +12,7 @@ Gameplay systems to come back to after the first playable version.
 - Reworked vehicle damage (for example, .50 cal can penetrate BMPs and BRDMs)
 - Rework damage models and physics
 - Destructible cover
-- Dynamic open world campaign
+- Dynamic open world campaign (started: see [CAMPAIGN.md](CAMPAIGN.md))
 - Anti-materiel rifles
 - Crew-served weapons
 - Rework reload animations

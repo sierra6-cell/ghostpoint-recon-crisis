@@ -137,6 +137,7 @@ using namespace Dev;
 
 #include <Poseidon/Core/resincl.hpp>
 #include <Poseidon/UI/WeaponSelect.hpp>
+#include <Poseidon/Game/Campaign/Campaign.hpp>
 
 namespace Poseidon
 {
@@ -213,9 +214,9 @@ bool World::IsSimulationEnabled() const
         {
             return false;
         }
-        if (WeaponSelect::IsOpen())
+        if (WeaponSelect::IsOpen() || Campaign::IsScreenOpen())
         {
-            return false; // the squad is picking its weapons
+            return false; // the squad is picking its weapons, or the campaign its mission
         }
         if (!_simulationFocus)
         {

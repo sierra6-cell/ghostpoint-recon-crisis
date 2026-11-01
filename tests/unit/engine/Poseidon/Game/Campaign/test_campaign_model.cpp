@@ -1,0 +1,218 @@
+#include <catch2/catch_test_macros.hpp>
+#include <Poseidon/Game/Campaign/CampaignModel.hpp>
+
+#include <algorithm>
+#include <string>
+#include <vector>
+
+using namespace Poseidon::Campaign;
+
+namespace
+{
+// A small island: a capital in the middle, towns, villages and hills round it.
+std::vector<SiteSeed> Island()
+{
+    return {
+        {"Capital", SiteKind::Capital, {6000, 6000}},    {"North Town", SiteKind::City, {6000, 9500}},
+        {"South Town", SiteKind::City, {6200, 2500}},    {"Westend", SiteKind::Village, {1200, 6100}},
+        {"Eastend", SiteKind::Village, {11000, 6000}},   {"Far North", SiteKind::Village, {2000, 11000}},
+        {"Far South", SiteKind::Village, {10500, 1200}}, {"Mill", SiteKind::Local, {3500, 4000}},
+        {"Hill 210", SiteKind::Hill, {1500, 2000}},      {"Hill 305", SiteKind::Hill, {9000, 10500}},
+        {"Hill 150", SiteKind::Hill, {4500, 8000}},
+    };
+}
+
+int Strength(const CampaignState& s, Side side)
+{
+    int n = 0;
+    for (const Unit& u : s.units)
+    {
+        n += u.side == side ? u.strength : 0;
+    }
+    return n;
+}
+} // namespace
+
+TEST_CASE("Campaign: the same seed gives the same war", "[campaign]")
+{
+    const CampaignState a = Generate("Eden", Island(), 42);
+    const CampaignState b = Generate("Eden", Island(), 42);
+    CHECK(Save(a) == Save(b));
+    const CampaignState c = Generate("Eden", Island(), 43);
+    CHECK(Save(a) != Save(c));
+}
+
+TEST_CASE("Campaign: the East holds the capital and towns, NATO is not yet ashore", "[campaign]")
+{
+    const CampaignState s = Generate("Eden", Island(), 7);
+    REQUIRE(s.sites.size() == Island().size());
+    for (const Site& site : s.sites)
+    {
+        if (site.kind == SiteKind::Capital || site.kind == SiteKind::City)
+        {
+            CHECK(site.owner == Side::East);
+            REQUIRE(s.GarrisonOf(site.id));
+            CHECK(s.GarrisonOf(site.id)->strength >= (site.kind == SiteKind::Capital ? 70 : 25));
+        }
+        CHECK(site.owner != Side::West);
+    }
+    CHECK_FALSE(s.landed);
+    REQUIRE(s.FindUnit(s.playerUnitId));
+    CHECK(s.FindUnit(s.playerUnitId)->strength == 4);
+    CHECK(Strength(s, Side::East) > 100);
+}
+
+TEST_CASE("Campaign: up to three landing zones far from the capital, each with a small outpost", "[campaign]")
+{
+    const CampaignState s = Generate("Eden", Island(), 7);
+    REQUIRE(!s.landingSites.empty());
+    CHECK(s.landingSites.size() <= 3);
+    for (int id : s.landingSites)
+    {
+        const Site* site = s.FindSite(id);
+        REQUIRE(site);
+        CHECK(Distance(site->pos, {6000, 6000}) > 3000);
+        REQUIRE(s.GarrisonOf(id));
+        CHECK(s.GarrisonOf(id)->strength <= 5);
+        // known from overflights
+        CHECK(s.FindIntel(s.GarrisonOf(id)->id));
+    }
+    const auto offers = Offers(s);
+    CHECK(offers.size() == s.landingSites.size());
+    for (const MissionOffer& o : offers)
+    {
+        CHECK(o.landing);
+        CHECK(o.type == MissionType::Assault);
+        CHECK(Distance(o.insertion, o.objective) > 500);
+        // the whole route is inside the boundary, with room to spare
+        CHECK(Distance(o.centre, o.insertion) + 300 < o.boundary);
+        CHECK(Distance(o.centre, o.objective) + 300 < o.boundary);
+    }
+}
+
+TEST_CASE("Campaign: a won landing gives a base, intel and points; a lost one changes nothing but the turn",
+          "[campaign]")
+{
+    CampaignState s = Generate("Eden", Island(), 11);
+    const MissionOffer landing = Offers(s).front();
+    const Unit* garrison = s.GarrisonOf(landing.siteId);
+    REQUIRE(garrison);
+    const int garrisonId = garrison->id;
+    const int enemy = garrison->strength;
+
+    CampaignState lost = s;
+    MissionResult fail;
+    fail.offerId = landing.id;
+    fail.friendlyStart = 4;
+    fail.friendlyLost = 4;
+    Apply(lost, landing, fail);
+    CHECK_FALSE(lost.landed);
+    CHECK(lost.turn == 1);
+    CHECK(lost.FindSite(landing.siteId)->owner == Side::East);
+    CHECK(lost.requisition == 0);
+
+    MissionResult win;
+    win.offerId = landing.id;
+    win.objectiveDone = true;
+    win.friendlyStart = 4;
+    win.friendlyLost = 1;
+    win.enemyLosses.push_back({garrisonId, enemy});
+    const auto lines = Apply(s, landing, win);
+    CHECK(s.landed);
+    CHECK(s.FindSite(landing.siteId)->owner == Side::West);
+    CHECK_FALSE(s.GarrisonOf(landing.siteId));
+    CHECK(s.requisition == 100 + 10 * enemy + 50 * 3 / 4);
+    CHECK(s.FindUnit(s.playerUnitId)->strength == 4); // replacements
+    CHECK_FALSE(lines.empty());
+
+    // ashore: new offers come from the base outwards
+    const auto offers = Offers(s);
+    REQUIRE_FALSE(offers.empty());
+    int far = 0;
+    for (const MissionOffer& o : offers)
+    {
+        CHECK_FALSE(o.landing);
+        CHECK(o.siteId != landing.siteId);
+        // beyond 3 km only the two nearest recons, so the war never stalls
+        if (Distance(o.objective, s.FindSite(landing.siteId)->pos) > 3000)
+        {
+            CHECK(o.type == MissionType::Recon);
+            far++;
+        }
+    }
+    CHECK(far <= 2);
+}
+
+TEST_CASE("Campaign: spotted units become estimates, not counts, and intel ages", "[campaign]")
+{
+    int low = 0, high = 0;
+    EstimateFromSeen(5, UnitKind::Infantry, low, high);
+    CHECK(low == 5);
+    CHECK(high > 5);
+    EstimateFromSeen(0, UnitKind::Infantry, low, high);
+    CHECK(high == 0);
+
+    CampaignState s = Generate("Eden", Island(), 5);
+    const MissionOffer landing = Offers(s).front();
+    // a patrol seen on the way in
+    const Unit* patrol = nullptr;
+    for (const Unit& u : s.units)
+    {
+        if (u.kind == UnitKind::Patrol)
+        {
+            patrol = &u;
+        }
+    }
+    REQUIRE(patrol);
+    const int patrolId = patrol->id;
+    REQUIRE_FALSE(s.FindIntel(patrolId));
+    MissionResult r;
+    r.objectiveDone = true;
+    r.friendlyStart = 4;
+    r.spotted.push_back({patrolId, 3, {100, 200}});
+    Apply(s, landing, r);
+    const Intel* i = s.FindIntel(patrolId);
+    REQUIRE(i);
+    CHECK(i->seen == 3);
+    CHECK(i->low == 3);
+    CHECK(i->high >= 4);
+    const float fresh = i->confidence;
+
+    // a turn with nothing seen: the report grows stale
+    const auto offers = Offers(s);
+    REQUIRE_FALSE(offers.empty());
+    MissionResult quiet;
+    quiet.friendlyStart = 4;
+    Apply(s, offers.front(), quiet);
+    REQUIRE(s.FindIntel(patrolId));
+    CHECK(s.FindIntel(patrolId)->confidence < fresh);
+}
+
+TEST_CASE("Campaign: the save file round-trips", "[campaign]")
+{
+    CampaignState s = Generate("Eden", Island(), 99);
+    const MissionOffer landing = Offers(s).front();
+    MissionResult win;
+    win.objectiveDone = true;
+    win.friendlyStart = 4;
+    Apply(s, landing, win);
+    const std::string text = Save(s);
+    CampaignState back;
+    REQUIRE(Load(text, back));
+    CHECK(Save(back) == text);
+    CHECK(back.landed);
+    CHECK(back.sites.size() == s.sites.size());
+    CHECK(back.FindSite(s.sites.front().id)->name == s.sites.front().name);
+
+    CampaignState untouched = s;
+    CHECK_FALSE(Load("not a campaign", untouched));
+    CHECK(Save(untouched) == text);
+}
+
+TEST_CASE("Campaign: echelons by strength", "[campaign]")
+{
+    CHECK(EchelonFor(4) == Echelon::Team);
+    CHECK(EchelonFor(9) == Echelon::Squad);
+    CHECK(EchelonFor(30) == Echelon::Platoon);
+    CHECK(EchelonFor(80) == Echelon::Company);
+}

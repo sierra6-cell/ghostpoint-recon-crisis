@@ -4,6 +4,7 @@
 #include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/UI/OptionsUI.hpp>
 #include <Poseidon/UI/WeaponSelect.hpp>
+#include <Poseidon/Game/Campaign/Campaign.hpp>
 #include <Random/randomGen.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
@@ -1694,6 +1695,7 @@ void StopPlans(Team team)
 
 void Update()
 {
+    Campaign::Update(); // the dynamic campaign's running mission
     AIGroup* group = PlayerGroup();
     if (!group)
     {
