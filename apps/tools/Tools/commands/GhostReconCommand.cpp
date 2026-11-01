@@ -9117,7 +9117,18 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             continue;
         }
-        cfg << "\tclass " << b[0] << (b[1] ? std::string(": ") + b[1] : std::string()) << "\n\t{\n\t};\n";
+        cfg << "\tclass " << b[0] << (b[1] ? std::string(": ") + b[1] : std::string()) << "\n\t{\n";
+        if (std::string(b[0]) == "GrenadeLauncher")
+        {
+            // The 40 mm grenades of the M203 (M406) and the GP-25 (VOG-25)
+            // leave the barrel at 76 m/s and reach about 400 m at most (the
+            // game's 60 m/s and no drag: about 370 m, the curve wrong): their
+            // drag (the engine's v|v| law) brings 76 m/s down to about 410 m
+            // at 42 degrees, 150 m at 8.3 degrees of elevation, as the real
+            // quadrant sights read
+            cfg << "\t\tinitSpeed=76;\n\t\tbulletAirFriction=-0.001;\n";
+        }
+        cfg << "\t};\n";
     }
     // Cold War Assault has no hand gun: a base for Ghost Recon's pistols on the
     // engine's hand gun slot (weaponType 2) with hand gun magazines (32).

@@ -2059,13 +2059,17 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     }
 
     Entity* shell = NewShot(this, type, nullptr);
-    // the round's calibre's air drag (its magazine's bulletAirFriction)
-    if (ShotBullet* bullet = dyn_cast<ShotBullet>(shell))
+    // the round's calibre's air drag (its magazine's bulletAirFriction; a
+    // grenade launcher's grenade as well as a bullet)
+    if (ShotShell* round = dyn_cast<ShotShell>(shell))
     {
         if (const ParamEntry* drag = aInfo->_parClass->FindEntry("bulletAirFriction"))
         {
-            bullet->SetAirFriction(*drag);
+            round->SetAirFriction(*drag);
         }
+    }
+    if (ShotBullet* bullet = dyn_cast<ShotBullet>(shell))
+    {
         // and what it can go through (bulletPenetration; else its ammunition's)
         if (const ParamEntry* penetration = aInfo->_parClass->FindEntry("bulletPenetration"))
         {
