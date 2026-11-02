@@ -20,8 +20,15 @@ Missions.
    estimated strength), and the missions on offer. Pick one to see its
    insertion point, objective and mission area, then **Start mission**.
    **New campaign** starts over (asks first).
-2. **The first mission is the landing**: up to three landing zones far from
-   the capital, each with an outpost of 5 to 8 (tents, sandbagged
+2. **The first mission is the landing**, and where it goes in is the
+   player's choice: up to five landing zones round the main island's coast
+   (within 2 km of the sea, at least 2.5 km from the capital and 2 km from
+   each other; never on an islet). Each says what speaks for and against
+   it, from what intel knows: the way to the capital (shortest, farthest),
+   the enemy within 3 km (a hard fight to hold the base and a counterattack
+   when it is strong; counterattacks themselves come with the enemy's
+   moves), and the small objectives within 3 km to build up requisition
+   on. Each has an outpost of 5 to 8 (tents, sandbagged
    positions, an ammo crate and a car; two sentries walk round it). Two
    Black Hawks fly in from 2.5 km out, one with your team and one with a
    rifle squad, land at their LZs and put you out, then leave; the mission
@@ -87,7 +94,10 @@ plain text.
 - `Game/Campaign/CampaignModel.*`: the rules, no engine code: generation,
   offers, results, save format. Tests: `tests/unit/engine/Poseidon/Game/Campaign/test_campaign_model.cpp`.
 - `Game/Campaign/Campaign.*`: the game side: reads the island's sites
-  (`CfgWorlds >> Eden >> Names`, the landscape's hilltops), the island map
+  (`CfgWorlds >> Eden >> Names`; Cold War Assault's Everon names have no
+  type, so each town is sized by its buildings within 300 m: the biggest
+  the capital, then cities, villages, localities), the landscape's
+  hilltops, which land mass each site is on and how far from the sea, the island map
   texture, the screen (ImGui, drawn after the weapon select), building and
   watching the mission (helicopters, outposts, map markers).
 - `gpCampaign` script command (`Game/Commands/GameStateExtUi.cpp`).

@@ -97,6 +97,7 @@ struct Lift
     Pos lz, exit;
     bool landing = false, unloaded = false, leaving = false;
     float landingAt = 0, nextGetOut = 0, leftAt = 0;
+    float nextNudge = 0; // a stalled pilot is ordered on directly, at most this often
 };
 std::vector<Lift> s_lifts;
 bool s_onGround = true; // the team is on the island: the mission area counts
@@ -277,9 +278,161 @@ Pos Nearest(Pos p, float radius, bool (*ok)(Pos))
 
 // --- the island's sites -----------------------------------------------------
 
+// Houses and other buildings within `radius` of `p`.
+int BuildingsNear(Pos p, float radius)
+{
+    if (!GLandscape)
+    {
+        return 0;
+    }
+    const float grid = LandGrid;
+    const int range = LandRange;
+    int n = 0;
+    for (int cz = std::max(0, int((p.z - radius) / grid)); cz <= std::min(range - 1, int((p.z + radius) / grid)); cz++)
+    {
+        for (int cx = std::max(0, int((p.x - radius) / grid)); cx <= std::min(range - 1, int((p.x + radius) / grid));
+             cx++)
+        {
+            const ObjectList& list = GLandscape->GetObjects(cz, cx);
+            for (int o = 0; o < list.Size(); o++)
+            {
+                const Object* obj = list[o];
+                if (!obj || !obj->GetShape() || Distance(ToPos(obj->Position()), p) > radius)
+                {
+                    continue;
+                }
+                const MapType type = obj->GetShape()->GetMapType();
+                n += type == MapHouse || type == MapBuilding || type == MapChurch || type == MapChapel;
+            }
+        }
+    }
+    return n;
+}
+
+// The land in 50 m squares: which squares belong to the biggest land mass,
+// and how far each is from the sea.
+struct Shore
+{
+    int range = 0;
+    float grid = 50;
+    std::vector<int> mass; // land mass of each square, -1: sea
+    std::vector<int> toSea; // squares to the nearest sea square
+    int mainland = -1;
+
+    void Describe(SiteSeed& seed) const
+    {
+        if (range == 0)
+        {
+            return;
+        }
+        const int cx = std::clamp(int(seed.pos.x / grid), 0, range - 1);
+        const int cz = std::clamp(int(seed.pos.z / grid), 0, range - 1);
+        const size_t k = size_t(cz) * range + cx;
+        seed.mainland = mass[k] == mainland;
+        seed.coast = toSea[k] * grid;
+    }
+};
+
+Shore ReadShore()
+{
+    Shore s;
+    if (!GLandscape)
+    {
+        return s;
+    }
+    s.range = LandRange;
+    s.grid = LandGrid;
+    const int n = s.range;
+    s.mass.assign(size_t(n) * n, -1);
+    s.toSea.assign(size_t(n) * n, 0);
+    std::vector<bool> land(size_t(n) * n);
+    for (int z = 0; z < n; z++)
+    {
+        for (int x = 0; x < n; x++)
+        {
+            land[size_t(z) * n + x] = GLandscape->SurfaceY((x + 0.5f) * s.grid, (z + 0.5f) * s.grid) > 0;
+        }
+    }
+    const int dx[] = {1, -1, 0, 0}, dz[] = {0, 0, 1, -1};
+    // land masses, the biggest the mainland
+    std::vector<int> sizes;
+    std::vector<size_t> queue;
+    for (size_t start = 0; start < land.size(); start++)
+    {
+        if (!land[start] || s.mass[start] >= 0)
+        {
+            continue;
+        }
+        const int id = int(sizes.size());
+        int count = 0;
+        queue.assign(1, start);
+        s.mass[start] = id;
+        while (!queue.empty())
+        {
+            const size_t k = queue.back();
+            queue.pop_back();
+            count++;
+            const int x = int(k % n), z = int(k / n);
+            for (int d = 0; d < 4; d++)
+            {
+                const int nx = x + dx[d], nz = z + dz[d];
+                if (nx < 0 || nz < 0 || nx >= n || nz >= n)
+                {
+                    continue;
+                }
+                const size_t j = size_t(nz) * n + nx;
+                if (land[j] && s.mass[j] < 0)
+                {
+                    s.mass[j] = id;
+                    queue.push_back(j);
+                }
+            }
+        }
+        sizes.push_back(count);
+    }
+    s.mainland = sizes.empty() ? -1 : int(std::max_element(sizes.begin(), sizes.end()) - sizes.begin());
+    // distance to the sea, spreading from every sea square
+    std::vector<size_t> front;
+    std::vector<bool> done(land.size());
+    for (size_t k = 0; k < land.size(); k++)
+    {
+        if (!land[k])
+        {
+            front.push_back(k);
+            done[k] = true;
+        }
+    }
+    for (int step = 1; !front.empty(); step++)
+    {
+        std::vector<size_t> next;
+        for (const size_t k : front)
+        {
+            const int x = int(k % n), z = int(k / n);
+            for (int d = 0; d < 4; d++)
+            {
+                const int nx = x + dx[d], nz = z + dz[d];
+                if (nx < 0 || nz < 0 || nx >= n || nz >= n)
+                {
+                    continue;
+                }
+                const size_t j = size_t(nz) * n + nx;
+                if (!done[j])
+                {
+                    done[j] = true;
+                    s.toSea[j] = step;
+                    next.push_back(j);
+                }
+            }
+        }
+        front.swap(next);
+    }
+    return s;
+}
+
 std::vector<SiteSeed> ReadSites()
 {
     std::vector<SiteSeed> seeds;
+    std::vector<bool> untyped; // a name without a type: sized by its buildings
     const ParamEntry* world = (Pars >> "CfgWorlds").FindEntry(Glob.header.worldname);
     const ParamEntry* names = world ? world->FindEntry("Names") : nullptr;
     for (int i = 0; names && i < names->GetEntryCount(); i++)
@@ -292,7 +445,11 @@ std::vector<SiteSeed> ReadSites()
         const ParamEntry* typeEntry = item.FindEntry("type");
         const std::string type = typeEntry ? (const char*)RString(*typeEntry) : "";
         SiteSeed seed;
-        if (type == "NameCityCapital")
+        if (type.empty())
+        {
+            seed.kind = SiteKind::Local; // sized by its buildings below
+        }
+        else if (type == "NameCityCapital")
         {
             seed.kind = SiteKind::Capital;
         }
@@ -319,6 +476,33 @@ std::vector<SiteSeed> ReadSites()
             continue;
         }
         seeds.push_back(seed);
+        untyped.push_back(type.empty());
+    }
+    // names without a type (Cold War Assault's Everon): the biggest town is
+    // the capital, the next four with 40 buildings or more cities, then
+    // villages (12 or more) and localities
+    {
+        std::vector<std::pair<int, size_t>> bySize;
+        for (size_t k = 0; k < seeds.size(); k++)
+        {
+            if (untyped[k])
+            {
+                bySize.push_back({BuildingsNear(seeds[k].pos, 300), k});
+            }
+        }
+        std::sort(bySize.rbegin(), bySize.rend());
+        const bool haveCapital = std::any_of(seeds.begin(), seeds.end(),
+                                             [](const SiteSeed& s) { return s.kind == SiteKind::Capital; });
+        for (size_t r = 0; r < bySize.size(); r++)
+        {
+            const auto [buildings, k] = bySize[r];
+            seeds[k].kind = r == 0 && !haveCapital    ? SiteKind::Capital
+                            : r <= 4 && buildings >= 40 ? SiteKind::City
+                            : buildings >= 12           ? SiteKind::Village
+                                                        : SiteKind::Local;
+            LOG_INFO(Mission, "Campaign: {} ({} buildings) is a {}", seeds[k].name, buildings,
+                     SiteKindName(seeds[k].kind));
+        }
     }
     // the highest hilltops, at least 1.5 km from each other and from towns
     if (GLandscape)
@@ -354,6 +538,12 @@ std::vector<SiteSeed> ReadSites()
             seeds.push_back(seed);
             hills++;
         }
+    }
+    // on the main island or an islet, and how far from the sea
+    const Shore shore = ReadShore();
+    for (SiteSeed& seed : seeds)
+    {
+        shore.Describe(seed);
     }
     return seeds;
 }
@@ -514,6 +704,53 @@ void Marker(const std::string& name, Pos p, const char* type, const char* color,
          MarkerText(text) + "\"; " + n + " setMarkerSize [" + Num(size) + ", " + Num(size) + "]");
 }
 
+// Where the fixed markers are, so the next one is not drawn on top of them.
+std::vector<Pos> s_markerSpots;
+constexpr float MarkerSpacing = 200; // metres between markers (the text runs east of the icon)
+
+// `want`, or the nearest spot clear of the fixed markers: north and south
+// first (the text runs east), then further out.
+Pos ClearSpot(Pos want)
+{
+    auto clear = [](Pos p)
+    {
+        for (const Pos& q : s_markerSpots)
+        {
+            if (std::fabs(p.x - q.x) < MarkerSpacing * 2.5f && std::fabs(p.z - q.z) < MarkerSpacing)
+            {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (clear(want))
+    {
+        return want;
+    }
+    for (int ring = 1; ring <= 4; ring++)
+    {
+        const float d = MarkerSpacing * ring;
+        const Pos tries[] = {{want.x, want.z + d},     {want.x, want.z - d},         {want.x + 2.5f * d, want.z},
+                             {want.x - 2.5f * d, want.z}, {want.x + 2.5f * d, want.z + d}, {want.x - 2.5f * d, want.z - d}};
+        for (const Pos& p : tries)
+        {
+            if (clear(p))
+            {
+                return p;
+            }
+        }
+    }
+    return want;
+}
+
+// A fixed marker, placed clear of the others.
+void FixedMarker(const std::string& name, Pos p, const char* type, const char* color, const std::string& text)
+{
+    const Pos at = ClearSpot(p);
+    s_markerSpots.push_back(at);
+    Marker(name, at, type, color, text);
+}
+
 void MoveMarker(const std::string& name, Pos p, const std::string& text)
 {
     const std::string n = "\"" + name + "\"";
@@ -528,10 +765,18 @@ void MarkMission()
     const bool assault = s_mission.type == MissionType::Assault;
     const Site* site = s_state.FindSite(s_mission.siteId);
     const std::string name = site ? site->name : "the objective";
-    Marker("gpc_insertion", s_mission.insertion, "Start", "ColorGreen",
-           s_mission.landing ? "LZ" : assault ? "Insertion" : "Insertion and return point");
-    Marker("gpc_objective", s_mission.objective, assault ? "Destroy" : "Unknown", "ColorRed",
-           (assault ? "Objective: take " : "Objective: recon ") + name);
+    s_markerSpots.clear();
+    // the objective first, where it is; what intel says about its garrison
+    // goes in its text rather than in a marker of its own on top of it
+    std::string objective = (assault ? "Objective: take " : "Objective: recon ") + name;
+    if (const Intel* own = s_state.FindIntel(s_mission.targetUnitId))
+    {
+        objective += own->low == own->high ? " (intel: " + std::to_string(own->low) + ")"
+                                           : " (intel: " + std::to_string(own->low) + "-" + std::to_string(own->high) + ")";
+    }
+    FixedMarker("gpc_objective", s_mission.objective, assault ? "Destroy" : "Unknown", "ColorRed", objective);
+    FixedMarker("gpc_insertion", s_mission.insertion, "Start", "ColorGreen",
+                s_mission.landing ? "LZ" : assault ? "Insertion" : "Insertion and return point");
     for (int k = 0; k < 40; k++)
     {
         const float a = k * 6.2831853f / 40;
@@ -552,23 +797,24 @@ void MarkMission()
     }
     if (base)
     {
-        Marker("gpc_base", base->pos, "Flag1", "ColorBlue", "Base: " + base->name);
+        FixedMarker("gpc_base", base->pos, "Flag1", "ColorBlue", "Base: " + base->name);
     }
     if (s_mission.friendlySupport > 0)
     {
-        Marker("gpc_support", s_mission.insertion, "Dot", "ColorBlue", "Rifle squad");
+        // where it starts; it follows the squad's leader from then on
+        Marker("gpc_support", ClearSpot(s_mission.insertion), "Dot", "ColorBlue", "Rifle squad");
     }
     int k = 0;
     for (const Intel& i : s_state.intel)
     {
-        if (Distance(i.pos, s_mission.centre) > s_mission.boundary + 600)
+        if (i.unitId == s_mission.targetUnitId || Distance(i.pos, s_mission.centre) > s_mission.boundary + 600)
         {
             continue;
         }
         const std::string range =
             i.low == i.high ? std::to_string(i.low) : std::to_string(i.low) + "-" + std::to_string(i.high);
-        Marker("gpc_intel" + std::to_string(k++), i.pos, "Warning", "ColorRed",
-               "Enemy " + range + (i.confidence < 0.6f ? " (intel, vague)" : " (intel)"));
+        FixedMarker("gpc_intel" + std::to_string(k++), i.pos, "Warning", "ColorRed",
+                    "Enemy " + range + (i.confidence < 0.6f ? " (intel, vague)" : " (intel)"));
     }
 }
 
@@ -616,7 +862,10 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
     ::CreateUnit(crew, "SoldierWPilot", ToVector(lz), "", 0.7f, RankLieutnant);
     Waypoints(crew, "(leader gpcampgroup) moveInDriver " + h + "; (leader gpcampgroup) setCaptive true; "
                     "gpcampgroup setBehaviour \"CARELESS\"; gpcampgroup setCombatMode \"BLUE\"; " +
-                        h + " flyInHeight 45; gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lz) + ", 0]");
+                        h + " flyInHeight 45; gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lz) +
+                        ", 0]; gpcampwp setWaypointType \"MOVE\"");
+    // (setting the type is what gets a group with no waypoints left going
+    // again: addWaypoint alone leaves it hanging where it is)
     for (const auto& man : cargo)
     {
         if (man)
@@ -663,6 +912,12 @@ void UpdateLifts()
             continue;
         }
         const Pos at = ToPos(lift.heli->Position());
+        // hanging in the air on the way: order the pilot on directly
+        if ((!lift.landing || lift.leaving) && std::fabs(EvalFloat("speed " + h)) < 10 && s_clock >= lift.nextNudge)
+        {
+            Exec("(driver " + h + ") doMove " + ScriptPos(lift.leaving ? lift.exit : lift.lz));
+            lift.nextNudge = s_clock + 8;
+        }
         if (!lift.landing && Distance(at, lift.lz) < 400)
         {
             Exec(h + " land \"GET OUT\"");
@@ -701,7 +956,9 @@ void UpdateLifts()
                 {
                     Waypoints(lift.cargoGroup, lift.afterUnload);
                 }
-                Exec(h + " land \"NONE\"; " + h + " flyInHeight 60; (driver " + h + ") doMove " + ScriptPos(lift.exit));
+                Exec(h + " land \"NONE\"; " + h + " flyInHeight 60");
+                Waypoints(lift.crew, "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lift.exit) +
+                                         ", 0]; gpcampwp setWaypointType \"MOVE\"");
                 lift.leaving = true;
                 lift.leftAt = s_clock;
             }
@@ -909,11 +1166,11 @@ void UpdateSightings()
             if (s.marker < 0)
             {
                 s.marker = s_sightingMarkers++;
-                Marker("gpc_seen" + std::to_string(s.marker), ToPos(s.seenAt), "Dot", "ColorRed", text);
+                Marker("gpc_seen" + std::to_string(s.marker), ClearSpot(ToPos(s.seenAt)), "Dot", "ColorRed", text);
             }
             else
             {
-                MoveMarker("gpc_seen" + std::to_string(s.marker), ToPos(s.seenAt), text);
+                MoveMarker("gpc_seen" + std::to_string(s.marker), ClearSpot(ToPos(s.seenAt)), text);
             }
         }
     }
@@ -1432,17 +1689,50 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
         MapText(d, ImVec2(p.x + 7, p.y - 8), col, site.name.c_str());
     }
 
-    // what the West believes about the enemy
+    // what the West believes about the enemy, and our units. A symbol that
+    // would cover a town's name or another symbol goes a little higher, with
+    // a line down to where it is.
+    struct Box
+    {
+        ImVec2 a, b;
+        bool Overlaps(const Box& o) const { return a.x < o.b.x && o.a.x < b.x && a.y < o.b.y && o.a.y < b.y; }
+    };
+    std::vector<Box> taken; // town names and symbols already drawn
+    for (const Site& site : s_state.sites)
+    {
+        const ImVec2 p = v.To(site.pos);
+        const ImVec2 size = ImGui::CalcTextSize(site.name.c_str());
+        taken.push_back({ImVec2(p.x - 6, p.y - 9), ImVec2(p.x + 8 + size.x, p.y - 7 + size.y)});
+    }
+    auto clearOf = [&](ImVec2 want)
+    {
+        ImVec2 at = want;
+        for (int tries = 0; tries < 8; tries++)
+        {
+            const Box box{ImVec2(at.x - 20, at.y - 28), ImVec2(at.x + 20, at.y + 30)};
+            if (std::none_of(taken.begin(), taken.end(), [&](const Box& r) { return r.Overlaps(box); }))
+            {
+                break;
+            }
+            at.y -= 30;
+        }
+        if (at.y != want.y)
+        {
+            d->AddLine(want, ImVec2(at.x, at.y + 15), IM_COL32(0, 0, 0, 220), 1.5f);
+            d->AddCircleFilled(want, 3, IM_COL32(0, 0, 0, 220));
+        }
+        taken.push_back({ImVec2(at.x - 20, at.y - 28), ImVec2(at.x + 20, at.y + 30)});
+        return at;
+    };
     for (const Intel& i : s_state.intel)
     {
         std::string label =
             i.low == i.high ? std::to_string(i.low) : std::to_string(i.low) + "-" + std::to_string(i.high);
-        Symbol(d, v.To(i.pos), false, i.kind, EchelonFor(i.high), i.confidence < 0.6f, label);
+        Symbol(d, clearOf(v.To(i.pos)), false, i.kind, EchelonFor(i.high), i.confidence < 0.6f, label);
     }
-    // our units
     if (const Unit* team = s_state.FindUnit(s_state.playerUnitId); team && s_state.landed)
     {
-        Symbol(d, v.To(team->pos), true, UnitKind::Recon, EchelonFor(team->strength), false, "You");
+        Symbol(d, clearOf(v.To(team->pos)), true, UnitKind::Recon, EchelonFor(team->strength), false, "You");
     }
 
     if (offer)
@@ -1653,6 +1943,15 @@ void Draw()
                 ImGui::Indent();
                 ImGui::PushTextWrapPos();
                 ImGui::TextColored(ImColor(Dim), "%s", o.brief.c_str());
+                for (const std::string& note : o.notes)
+                {
+                    const char mark = note.empty() ? ' ' : note[0];
+                    const ImU32 col = mark == '+' ? IM_COL32(150, 220, 130, 255)
+                                      : mark == '-' ? Hostile
+                                                    : Text;
+                    ImGui::TextColored(ImColor(col), "%s %s", mark == '+' ? "+" : mark == '-' ? "-" : " ",
+                                       note.size() > 1 ? note.c_str() + 1 : "");
+                }
                 ImGui::TextColored(
                     ImColor(Text), "Goes in %s%s", ClockText(s_state, o.start).c_str(),
                     o.start > s_state.minutes + 4 * 60

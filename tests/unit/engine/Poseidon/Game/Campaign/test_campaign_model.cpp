@@ -62,16 +62,20 @@ TEST_CASE("Campaign: the East holds the capital and towns, NATO is not yet ashor
     CHECK(Strength(s, Side::East) > 100);
 }
 
-TEST_CASE("Campaign: up to three landing zones far from the capital, each with a small outpost", "[campaign]")
+TEST_CASE("Campaign: three to five landing zones spread round the coast, each with an outpost", "[campaign]")
 {
     const CampaignState s = Generate("Eden", Island(), 7);
-    REQUIRE(!s.landingSites.empty());
-    CHECK(s.landingSites.size() <= 3);
+    REQUIRE(s.landingSites.size() >= 3);
+    CHECK(s.landingSites.size() <= 5);
     for (int id : s.landingSites)
     {
         const Site* site = s.FindSite(id);
         REQUIRE(site);
-        CHECK(Distance(site->pos, {6000, 6000}) > 3000);
+        CHECK(Distance(site->pos, {6000, 6000}) >= 2500);
+        for (int other : s.landingSites)
+        {
+            CHECK((other == id || Distance(site->pos, s.FindSite(other)->pos) >= 2000));
+        }
         REQUIRE(s.GarrisonOf(id));
         CHECK(s.GarrisonOf(id)->strength >= 5);
         CHECK(s.GarrisonOf(id)->strength <= 8);
@@ -89,6 +93,43 @@ TEST_CASE("Campaign: up to three landing zones far from the capital, each with a
         CHECK(Distance(o.centre, o.insertion) + 300 < o.boundary);
         CHECK(Distance(o.centre, o.objective) + 300 < o.boundary);
     }
+}
+
+TEST_CASE("Campaign: no landing on an islet or inland; each landing says what speaks for and against it",
+          "[campaign]")
+{
+    auto seeds = Island();
+    for (SiteSeed& seed : seeds)
+    {
+        seed.coast = 3000; // inland
+    }
+    seeds[3].coast = 200;        // Westend: on the coast
+    seeds[5].coast = 100;        // Far North: on the coast
+    seeds[6].coast = 100;        // Far South: on the coast, but an islet
+    seeds[6].mainland = false;
+    const CampaignState s = Generate("Eden", seeds, 7);
+    REQUIRE(s.landingSites.size() == 2);
+    for (int id : s.landingSites)
+    {
+        const std::string& name = s.FindSite(id)->name;
+        CHECK((name == "Westend" || name == "Far North"));
+    }
+    const auto offers = Offers(s);
+    REQUIRE(offers.size() == 2);
+    bool shortest = false, farthest = false;
+    for (const MissionOffer& o : offers)
+    {
+        REQUIRE(o.notes.size() >= 3);
+        for (const std::string& note : o.notes)
+        {
+            REQUIRE_FALSE(note.empty());
+            CHECK((note[0] == '+' || note[0] == '-' || note[0] == ' '));
+            shortest = shortest || note.find("shortest way to Capital") != std::string::npos;
+            farthest = farthest || note.find("farthest from Capital") != std::string::npos;
+        }
+    }
+    CHECK(shortest);
+    CHECK(farthest);
 }
 
 TEST_CASE("Campaign: before the landing the big garrisons are known, roughly", "[campaign]")

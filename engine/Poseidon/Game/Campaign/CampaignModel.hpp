@@ -59,6 +59,8 @@ struct SiteSeed
     std::string name;
     SiteKind kind = SiteKind::Village;
     Pos pos;
+    bool mainland = true; // on the island's largest land mass (not an islet)
+    float coast = 0;      // metres to the sea
 };
 
 enum class UnitKind
@@ -127,6 +129,9 @@ struct MissionOffer
     int64_t start = 0;       // campaign clock (minutes) at insertion
     std::string title;
     std::string brief;
+    // what speaks for and against it (the landing's choices): each starts
+    // with '+' (for), '-' (against) or ' ' (neither)
+    std::vector<std::string> notes;
 };
 
 // What happened in a mission, as the director collects it.

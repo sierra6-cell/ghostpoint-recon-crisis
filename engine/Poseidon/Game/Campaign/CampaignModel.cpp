@@ -123,6 +123,104 @@ constexpr int64_t PlanningMinutes = 120;     // orders, kit and moving up after 
 constexpr int64_t RestAfterAssault = 4 * 60; // consolidating a taken site
 constexpr int64_t RestAfterRecon = 2 * 60;   // debriefing the team
 constexpr float HourlyIntelDecay = 0.985f;   // about a sixth less sure every 12 hours
+constexpr size_t MaxLandings = 5;
+constexpr float MaxLandingCoast = 2000;       // a landing zone this close to the sea at most
+constexpr float MinLandingFromCapital = 2500; // and this far from the capital at least
+constexpr float MinLandingSpacing = 2000;     // landing zones this far apart at least
+constexpr float Vicinity = 3000;              // "near" a landing zone, for its assessment
+
+std::string Km(float metres)
+{
+    char buf[16];
+    snprintf(buf, sizeof buf, "%.1f km", metres / 1000);
+    return buf;
+}
+
+// What speaks for and against each landing zone, from what the West knows:
+// the way to the capital, the enemy round it (and so the fight for the base
+// and the counterattack), and the small objectives to build up on.
+void AssessLandings(const CampaignState& s, std::vector<MissionOffer>& offers, const Site* capital)
+{
+    const Pos capitalPos = capital ? capital->pos : Pos{};
+    float nearest = 1e9f, farthest = 0;
+    for (const MissionOffer& o : offers)
+    {
+        nearest = std::min(nearest, Distance(o.objective, capitalPos));
+        farthest = std::max(farthest, Distance(o.objective, capitalPos));
+    }
+    for (MissionOffer& o : offers)
+    {
+        o.notes.clear();
+        if (const Intel* own = s.FindIntel(o.targetUnitId))
+        {
+            o.notes.push_back(" The outpost at the LZ: about " + RangeText(own->low, own->high) + " (overflights).");
+        }
+        if (capital)
+        {
+            const float d = Distance(o.objective, capitalPos);
+            if (offers.size() > 1 && d <= nearest + 1)
+            {
+                o.notes.push_back("+ The shortest way to " + capital->name + " (" + Km(d) +
+                                  "): the quickest road to winning the war.");
+            }
+            else if (offers.size() > 1 && d >= farthest - 1)
+            {
+                o.notes.push_back("- The farthest from " + capital->name + " (" + Km(d) + "): a long way to go.");
+            }
+            else
+            {
+                o.notes.push_back("  " + Km(d) + " from " + capital->name + ".");
+            }
+        }
+        int low = 0, high = 0;
+        for (const Intel& i : s.intel)
+        {
+            if (i.unitId != o.targetUnitId && Distance(i.pos, o.objective) <= Vicinity)
+            {
+                low += i.low;
+                high += i.high;
+            }
+        }
+        if (high == 0)
+        {
+            o.notes.push_back("+ No enemy garrisons known within 3 km: room to build up before the fight comes to you.");
+        }
+        else if (low >= 15)
+        {
+            o.notes.push_back("- About " + RangeText(low, high) +
+                              " enemy known within 3 km: a hard fight to hold the base, and a counterattack likely.");
+        }
+        else
+        {
+            o.notes.push_back("  About " + RangeText(low, high) + " enemy known within 3 km.");
+        }
+        int small = 0;
+        for (const Site& site : s.sites)
+        {
+            if (site.id == o.siteId || site.owner == Side::West || Distance(site.pos, o.objective) > Vicinity)
+            {
+                continue;
+            }
+            const Unit* garrison = s.GarrisonOf(site.id);
+            const Intel* known = garrison ? s.FindIntel(garrison->id) : nullptr;
+            small += !known || known->high <= MaxAssaultEstimate;
+        }
+        if (small >= 3)
+        {
+            o.notes.push_back("+ " + std::to_string(small) +
+                              " small objectives within 3 km to take or scout and build up requisition.");
+        }
+        else if (small == 0)
+        {
+            o.notes.push_back("- Nothing small within 3 km: the next fights are big ones.");
+        }
+        else
+        {
+            o.notes.push_back("  " + std::to_string(small) + " small objective" + (small > 1 ? "s" : "") +
+                              " within 3 km.");
+        }
+    }
+}
 
 bool Leap(int year)
 {
@@ -296,36 +394,44 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
     const Site* capital = Capital(s);
     const Pos capitalPos = capital ? capital->pos : Pos{};
 
-    // landing zones: small sites far from the capital, at most three
+    // landing zones: up to five sites on the main island's coast (never an
+    // islet: the war is on the main island), not the capital, spread round
+    // the shore so the landing can be anywhere
     std::vector<const Site*> candidates;
-    float farthest = 0;
-    for (const Site& site : s.sites)
+    for (size_t k = 0; k < seeds.size() && k < s.sites.size(); k++)
     {
-        if (site.kind == SiteKind::Village || site.kind == SiteKind::Local || site.kind == SiteKind::Hill)
+        const SiteSeed& seedSite = seeds[k];
+        if (seedSite.mainland && seedSite.coast <= MaxLandingCoast && seedSite.kind != SiteKind::Capital &&
+            Distance(seedSite.pos, capitalPos) >= MinLandingFromCapital)
         {
-            candidates.push_back(&site);
-            farthest = std::max(farthest, Distance(site.pos, capitalPos));
+            candidates.push_back(&s.sites[k]);
         }
     }
-    std::sort(candidates.begin(), candidates.end(), [&](const Site* a, const Site* b)
-              { return Distance(a->pos, capitalPos) > Distance(b->pos, capitalPos); });
     std::vector<int> landing;
-    for (const Site* site : candidates)
+    // the first far from the capital, then each the farthest from those chosen
+    while (landing.size() < MaxLandings && !candidates.empty())
     {
-        if (landing.size() >= 3 || Distance(site->pos, capitalPos) < farthest * 0.5f)
+        const Site* best = nullptr;
+        float bestScore = -1;
+        for (const Site* site : candidates)
+        {
+            float score = Distance(site->pos, capitalPos);
+            for (int id : landing)
+            {
+                score = std::min(score, Distance(s.FindSite(id)->pos, site->pos));
+            }
+            if (score > bestScore)
+            {
+                best = site;
+                bestScore = score;
+            }
+        }
+        if (!best || (!landing.empty() && bestScore < MinLandingSpacing))
         {
             break;
         }
-        // not two landing zones within 1.5 km of each other
-        bool close = false;
-        for (int id : landing)
-        {
-            close = close || Distance(s.FindSite(id)->pos, site->pos) < 1500;
-        }
-        if (!close)
-        {
-            landing.push_back(site->id);
-        }
+        landing.push_back(best->id);
+        candidates.erase(std::find(candidates.begin(), candidates.end(), best));
     }
     s.landingSites = landing;
 
@@ -468,6 +574,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                       ". Clear the outpost there and hold it: it becomes the task force's base.";
             offers.push_back(o);
         }
+        AssessLandings(state, offers, capital);
         return offers;
     }
 
