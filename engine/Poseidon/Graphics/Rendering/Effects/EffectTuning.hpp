@@ -404,6 +404,10 @@ constexpr float CrewChestHeight = 0.3f; // (a soldier model's origin is about at
 constexpr float CrewHitFalloff = 0.7f;
 // a bullet's damage never falls below this share however slow it gets
 constexpr float MinBulletEnergy = 0.2f;
+// A bullet wounds by its speed left, not its energy (a rifle round still
+// kills at 500 m with a third of its energy): its share of the muzzle's
+// speed, never below MinBulletDamage
+constexpr float MinBulletDamage = 0.5f;
 // An engine damaged this badly (0..1) smokes, for EngineSmokeTime seconds at a
 // time, grey-black
 constexpr float EngineSmokeDamage = 0.5f;

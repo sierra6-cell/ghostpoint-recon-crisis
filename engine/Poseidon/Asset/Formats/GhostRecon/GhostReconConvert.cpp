@@ -1906,7 +1906,7 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     const Vec3 launcherGrip =
         Add(Add(Scale(proxyDirection, -StockLauncherGrip[0]), Scale(handUp, StockLauncherGrip[1])),
             Scale(handForward, -StockLauncherGrip[2]));
-    const Vec3 pistolGrip = Add(Add(Scale(handForward, -StockPistolGrip[0]), Scale(handUp, StockPistolGrip[1])),
+    const Vec3 pistolGrip = Add(Add(Scale(handForward, PistolHoldForward - StockPistolGrip[0]), Scale(handUp, StockPistolGrip[1])),
                                 Scale(proxyDirection, StockPistolGrip[2]));
     const Vec3 tubeBack = Scale(handForward, -1);
     // Night vision goggles (the engine's nvg_proxy, shown while they are on):

@@ -39,6 +39,9 @@ constexpr float StockLauncherGrip[3] = {0, -0.10f, -0.18f};
 // The stock pistols' models are centred on the gun: the grip is behind and
 // below the middle.
 constexpr float StockPistolGrip[3] = {0.06f, -0.04f, 0};
+// Pistols sit this much further forward in the hand than that grip (metres):
+// there the guns sat back out of the soldiers' fists.
+constexpr float PistolHoldForward = 0.03f;
 
 struct ConvertOptions
 {

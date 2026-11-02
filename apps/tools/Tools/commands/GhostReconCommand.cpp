@@ -4641,28 +4641,28 @@ struct EastSoldier
 
 const EastSoldier EastSoldiers[] = {
     {"SoldierEB", "Soldier", "ru_rifleman", R"("GR_AK74","Tokarev","Throw","Put")",
-     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","TokarevMag","TokarevMag","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","TokarevMag","TokarevMag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"SoldierEG", "SoldierEB", "ru_grenadier", R"("GR_AK74GL","Throw","Put")",
-     R"("AK74","AK74","AK74","AK74","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
+     R"("AK74","AK74","AK74","AK74","AK74","AK74","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
     {"SoldierEMG", "SoldierEB", "ru_gunner", R"("GR_RPK74","Throw","Put")",
-     R"("GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74")"},
+     R"("GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74")"},
     {"SoldierELAW", "SoldierEB", "ru_rifleman", R"("GR_AK74","RPGLauncher","Throw","Put")",
-     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","RPGLauncher")"},
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","RPGLauncher")"},
     {"SoldierEAT", "SoldierELAW", "ru_rifleman", R"("GR_AK74","AT4Launcher","Throw","Put")",
-     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","AT4Launcher")"},
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","AT4Launcher")"},
     {"SoldierEAA", "SoldierELAW", "ru_rifleman", R"("GR_AK74","9K32Launcher","Throw","Put")",
-     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","9K32Launcher")"},
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","9K32Launcher")"},
     {"SoldierESniper", "SoldierEB", "ru_sniper", R"("GR_SVD","Throw","Put")", R"("GR_SVD","GR_SVD","GR_SVD","GR_SVD")"},
     {"SoldierEMedic", "SoldierEB", "ru_rifleman", R"("GR_AK74","Throw","Put")",
-     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74")"},
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74")"},
     {"SoldierEMiner", "SoldierEB", "ru_rifleman", R"("GR_AK74","Throw","Put")",
-     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","MineE","MineE","MineE")"},
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","MineE","MineE","MineE")"},
     {"OfficerE", "SoldierEB", "ru_radio", R"("GR_AKS74U","Binocular","Tokarev","Throw","Put")",
-     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TokarevMag","TokarevMag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TokarevMag","TokarevMag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"OfficerENight", "SoldierEB", "ru_radio", R"("GR_AK74GL","Binocular","NVGoggles","Throw","Put")",
-     R"("AK74","AK74","AK74","AK74","HandGrenade","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
+     R"("AK74","AK74","AK74","AK74","AK74","AK74","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
     {"SoldierESaboteur", "SoldierEB", "ru_aks", R"("GR_AKS74U","Tokarev","Throw","Put")",
-     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TokarevMag","TokarevMag","TimeBomb","TimeBomb","TimeBomb")"},
+     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TokarevMag","TokarevMag","TimeBomb","TimeBomb","TimeBomb")"},
     {"SoldierECrew", "SoldierEB", "ru_tanker", nullptr, nullptr},
     {"SoldierEPilot", "SoldierEB", nullptr, nullptr, nullptr},
     {"GeneralE", "SoldierEB", nullptr, nullptr, nullptr},
@@ -4676,40 +4676,40 @@ const EastSoldier EastSoldiers[] = {
 // Op saboteurs are Ghost Recon's US specialists.
 const EastSoldier WestSoldiers[] = {
     {"SoldierWB", "Soldier", "us_rifleman", R"("GR_M16","GR_M9","Throw","Put")",
-     R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M9","GR_M9","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M9","GR_M9","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"SoldierWG", "SoldierWB", "us_rifleman", R"("GR_M16GL","Throw","Put")",
-     R"("M16","M16","M16","M16","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
+     R"("M16","M16","M16","M16","M16","M16","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
     {"SoldierWMedic", "SoldierWB", "us_rifleman", R"("GR_M16","Throw","Put")",
-     R"("GR_M16","GR_M16","GR_M16","GR_M16")"},
-    {"SoldierWMG", "SoldierWB", "us_support", R"("GR_M249","Throw","Put")", R"("GR_M249","GR_M249","GR_M249")"},
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16")"},
+    {"SoldierWMG", "SoldierWB", "us_support", R"("GR_M249","Throw","Put")", R"("GR_M249","GR_M249","GR_M249","GR_M249")"},
     {"SoldierWLAW", "SoldierWB", "us_demolition", R"("GR_M4","LAWLauncher","Throw","Put")",
-     R"("GR_M4","GR_M4","GR_M4","GR_M4","LAWLauncher")"},
+     R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","LAWLauncher")"},
     {"SoldierWAT", "SoldierWLAW", "us_demolition", R"("GR_M4","CarlGustavLauncher","Throw","Put")",
-     R"("GR_M4","GR_M4","GR_M4","GR_M4","CarlGustavLauncher")"},
+     R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","CarlGustavLauncher")"},
     {"SoldierWAA", "SoldierWLAW", "us_demolition", R"("GR_M4","AALauncher","Throw","Put")",
-     R"("GR_M4","GR_M4","GR_M4","GR_M4","AALauncher")"},
+     R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","AALauncher")"},
     {"SoldierWMortar", "SoldierWG", "us_rifleman", R"("GR_M16","Throw","Put")",
-     R"("GR_M16","GR_M16","GR_M16","GR_M16")"},
+     R"("GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16","GR_M16")"},
     {"SoldierWSniper", "SoldierWB", "us_sniper", R"("GR_M24","GR_M9","Throw","Put")",
      R"("GR_M24","GR_M24","GR_M24","GR_M24","GR_M24","GR_M24","GR_M9","GR_M9")"},
     {"SoldierWLAWSniper", "SoldierWSniper", "us_sniper", R"("GR_M24","LAWLauncher","Throw","Put")",
      R"("GR_M24","GR_M24","GR_M24","GR_M24","LAWLauncher")"},
     {"SoldierWMiner", "SoldierWB", "us_demolition", R"("GR_M4","Binocular","Throw","Put")",
-     R"("GR_M4","GR_M4","GR_M4","GR_M4","Mine","Mine","Mine")"},
+     R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","Mine","Mine","Mine")"},
     {"OfficerW", "SoldierWB", "us_gordon", R"("GR_M4","Binocular","GR_M9","Throw","Put")",
-     R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M9","GR_M9","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+     R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M9","GR_M9","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"OfficerWNight", "SoldierWB", "us_gordon", R"("GR_M4","Binocular","NVGoggles","Throw","Put")",
-     R"("GR_M4","GR_M4","GR_M4","GR_M4","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+     R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"SoldierWCrew", "SoldierWB", "us_tanker", R"("GR_MP5","Throw","Put")",
-     R"("GR_MP5","GR_MP5","GR_MP5","GR_MP5")"},
+     R"("GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5")"},
     {"SoldierWPilot", "SoldierWB", nullptr, nullptr, nullptr},
     // the Black Ops: Ghost Recon specialists with suppressed MP5s and M9s
     {"SoldierWSaboteur", "SoldierWB", "bo_stone", R"("GR_MP5SD","GR_M9SD","Throw","Put")",
-     R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","TimeBomb","TimeBomb","TimeBomb")"},
+     R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","TimeBomb","TimeBomb","TimeBomb")"},
     {"SoldierWSaboteurPipe", "SoldierWSaboteur", "bo_ibrahim", R"("GR_MP5SD","GR_M9SD","NVGoggles","Throw","Put")",
-     R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","PipeBomb","PipeBomb","PipeBomb")"},
+     R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","PipeBomb","PipeBomb","PipeBomb")"},
     {"SoldierWSaboteurDay", "SoldierWSaboteurPipe", "bo_ramirez", R"("GR_MP5SD","GR_M9SD","Binocular","Throw","Put")",
-     R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","PipeBomb","PipeBomb","PipeBomb")"},
+     R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","PipeBomb","PipeBomb","PipeBomb")"},
 };
 
 // Cold War Assault's Resistance, replaced: each class keeps its role, kit and
@@ -9783,17 +9783,18 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             FireOption f = fire.empty() ? FireOption{} : fire.front();
             for (auto [key, value] : modeValues(f, plan.displayName, true))
             {
-                // Ghost Recon gave the M240 the M249's burst (one recording
-                // looped, at the M249's 750 rounds a minute): played slower and
-                // so deeper at the M240's own, lower rate
-                const size_t end = value.rfind('}'), comma = value.rfind(',', end);
-                if (key == "sound[]" && value.find("w_m249_sf.wav") != std::string::npos &&
-                    std::string(plan.className) != "GR_M249" && f.rateOfFire > 0 && end != std::string::npos &&
-                    comma != std::string::npos)
+                // Ghost Recon gave the M240 the M249's burst: the M240 fires
+                // the stock M60's report instead, a short single shot each
+                // round (so at its own rate), pitched down: deeper and
+                // snappier than the M249's looped burst
+                const bool m240 = std::string(plan.className).rfind("GR_M240", 0) == 0;
+                if (m240 && key == "sound[]")
                 {
-                    std::ostringstream pitch;
-                    pitch << f.rateOfFire / 750.0f;
-                    value = value.substr(0, comma + 1) + pitch.str() + "}";
+                    value = "{\"Weapons\\M60mgun\",3.16228,0.85}";
+                }
+                else if (m240 && key == "soundContinuous")
+                {
+                    value = "0";
                 }
                 if (key != "displayName")
                 {
