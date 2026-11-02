@@ -9,6 +9,7 @@
 // Z (script positions [x, z, height]).
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -204,6 +205,12 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
 
 // The missions the player can pick now.
 std::vector<MissionOffer> Offers(const CampaignState& state);
+
+// Moves each insertion point that `usable` rejects (the game says: sea,
+// forest, buildings, steep ground) to the nearest spot it accepts, at about
+// the same distance from the objective, and reframes the mission area. An
+// offer with no usable spot keeps its point.
+void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<bool(Pos)>& usable);
 
 // Requisition points a result earns.
 int RequisitionFor(const MissionOffer& offer, const MissionResult& result);

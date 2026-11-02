@@ -2005,27 +2005,29 @@ void Init(SDL_Window* window, void* glContext)
     }
 
     s_initialized = true;
-    // the weapon select screen's icons, as GL textures for ImGui
-    WeaponSelect::SetTextureFunctions(
-        [](const unsigned char* rgba, int width, int height) -> unsigned int
-        {
-            GLuint texture = 0;
-            glGenTextures(1, &texture);
-            glBindTexture(GL_TEXTURE_2D, texture);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-            glBindTexture(GL_TEXTURE_2D, 0);
-            return texture;
-        },
-        [](unsigned int texture)
-        {
-            GLuint t = texture;
-            glDeleteTextures(1, &t);
-        });
+    // the weapon select screen's icons and the campaign's island map, as GL
+    // textures for ImGui
+    const WeaponSelect::TextureMaker makeTexture = [](const unsigned char* rgba, int width, int height) -> unsigned int
+    {
+        GLuint texture = 0;
+        glGenTextures(1, &texture);
+        glBindTexture(GL_TEXTURE_2D, texture);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        return texture;
+    };
+    const WeaponSelect::TextureFreer freeTexture = [](unsigned int texture)
+    {
+        GLuint t = texture;
+        glDeleteTextures(1, &t);
+    };
+    WeaponSelect::SetTextureFunctions(makeTexture, freeTexture);
+    Campaign::SetTextureFunctions(makeTexture, freeTexture);
     LOG_INFO(Graphics, "DebugOverlay: ImGui initialized (press Ctrl+` / Ctrl+; to toggle)");
 }
 

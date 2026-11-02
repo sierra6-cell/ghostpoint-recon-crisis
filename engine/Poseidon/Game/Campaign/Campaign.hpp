@@ -28,4 +28,8 @@ bool IsScreenOpen();
 void Draw();
 // The mission ended or was left: forget the running campaign mission.
 void Reset();
+// Makes and frees GL textures for ImGui (the island map); set by the debug
+// overlay, which owns the GL context.
+void SetTextureFunctions(unsigned int (*make)(const unsigned char* rgba, int width, int height),
+                         void (*free)(unsigned int texture));
 } // namespace Poseidon::Campaign

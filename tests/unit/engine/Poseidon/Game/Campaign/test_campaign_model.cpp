@@ -73,7 +73,8 @@ TEST_CASE("Campaign: up to three landing zones far from the capital, each with a
         REQUIRE(site);
         CHECK(Distance(site->pos, {6000, 6000}) > 3000);
         REQUIRE(s.GarrisonOf(id));
-        CHECK(s.GarrisonOf(id)->strength <= 5);
+        CHECK(s.GarrisonOf(id)->strength >= 5);
+        CHECK(s.GarrisonOf(id)->strength <= 8);
         // known from overflights
         CHECK(s.FindIntel(s.GarrisonOf(id)->id));
     }
@@ -88,6 +89,63 @@ TEST_CASE("Campaign: up to three landing zones far from the capital, each with a
         CHECK(Distance(o.centre, o.insertion) + 300 < o.boundary);
         CHECK(Distance(o.centre, o.objective) + 300 < o.boundary);
     }
+}
+
+TEST_CASE("Campaign: before the landing the big garrisons are known, roughly", "[campaign]")
+{
+    const CampaignState s = Generate("Eden", Island(), 7);
+    for (const Unit& u : s.units)
+    {
+        if (u.side != Side::East || u.siteId < 0)
+        {
+            continue;
+        }
+        const Site* site = s.FindSite(u.siteId);
+        if (site->kind == SiteKind::Capital || site->kind == SiteKind::City || u.strength >= 6)
+        {
+            const Intel* i = s.FindIntel(u.id);
+            REQUIRE(i);
+            CHECK(i->low <= u.strength);
+            CHECK(i->high >= u.strength);
+            CHECK(i->confidence < 0.6f); // still worth a recon
+        }
+    }
+}
+
+TEST_CASE("Campaign: insertion points move off ground the game cannot use", "[campaign]")
+{
+    const CampaignState s = Generate("Eden", Island(), 7);
+    auto offers = Offers(s);
+    REQUIRE_FALSE(offers.empty());
+    const auto before = offers;
+    // the sea is east of x = 1300 for this test, and nothing is usable near
+    // the far side of the island
+    const auto dry = [](Pos p) { return p.x < 1300 || (p.x > 2000 && p.x < 10800); };
+    PlaceInsertions(offers, dry);
+    for (size_t k = 0; k < offers.size(); k++)
+    {
+        const MissionOffer& o = offers[k];
+        if (dry(before[k].insertion))
+        {
+            CHECK(o.insertion.x == before[k].insertion.x);
+            CHECK(o.insertion.z == before[k].insertion.z);
+            continue;
+        }
+        if (!dry(o.insertion))
+        {
+            continue; // no usable spot at all: kept as it was
+        }
+        const float d0 = Distance(before[k].insertion, before[k].objective);
+        const float d = Distance(o.insertion, o.objective);
+        CHECK(d >= d0 * 0.6f - 1);
+        CHECK(d <= d0 * 1.3f + 1);
+        CHECK(Distance(o.centre, o.insertion) + 300 < o.boundary);
+        CHECK(Distance(o.centre, o.objective) + 300 < o.boundary);
+    }
+    // nothing usable: unchanged
+    auto stuck = Offers(s);
+    PlaceInsertions(stuck, [](Pos) { return false; });
+    CHECK(stuck.front().insertion.x == before.front().insertion.x);
 }
 
 TEST_CASE("Campaign: a won landing gives a base, intel and points; a lost one changes nothing but the turn",

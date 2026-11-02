@@ -11,22 +11,39 @@ doc in the project. This is the first milestone: the campaign loop on Everon.
 demolitions) and an `init.sqs` that runs `gpCampaign`. Start it from Single
 Missions.
 
-1. **The campaign screen** opens (the mission waits): Everon with its towns
-   and hilltops, NATO symbols for our team and for what intel says about the
-   enemy (red diamonds; dashed when the report is vague; the number is the
+1. **The campaign screen** opens (the mission waits): the map of the island
+   (drawn from the landscape when the screen first opens: sea, land shaded
+   by height with 20 m contours, forests, roads, buildings), its towns and
+   hilltops, NATO symbols (APP-6, as printed: colour-filled frame, black
+   frame and icon) for our team and for what intel says about the enemy
+   (red diamonds; dashed frame when the report is vague; the number is the
    estimated strength), and the missions on offer. Pick one to see its
    insertion point, objective and mission area, then **Start mission**.
    **New campaign** starts over (asks first).
 2. **The first mission is the landing**: up to three landing zones far from
-   the capital, each with a small outpost. Clear one and it becomes the task
-   force's base.
+   the capital, each with an outpost of 5 to 8 (tents, sandbagged
+   positions, an ammo crate and a car; two sentries walk round it). Two
+   Black Hawks fly in from 2.5 km out, one with your team and one with a
+   rifle squad, land at their LZs and put you out, then leave; the mission
+   area counts once you are on the ground. Clear the outpost and it becomes
+   the task force's base. Before the landing the West knows the landing
+   zones (overflights), the capital and towns fairly well, and the village
+   garrisons of a squad or more roughly.
 3. **Later turns** offer assaults on known garrisons small enough for the
    team and one AI rifle squad (which attacks with you when intel says more
    than 5), and recons of sites within 3 km of a base we know little about
    (the two nearest are always offered).
-4. **In the mission** the team starts at the insertion point. Only the enemy
-   at the objective and inside the mission area is on the map (at most 48);
-   everything else stays numbers in the save.
+4. **In the mission** the team starts at the insertion point (later
+   missions) or is flown there (the landing). Insertion points are always
+   on open, dry, gently sloped ground: one in the sea, a forest or among
+   buildings is moved round the objective to the nearest that is. Only the
+   enemy at the objective and inside the mission area is on the map (at
+   most 48); everything else stays numbers in the save. Garrisons on open
+   ground (hills, villages, localities) hold an outpost like the landing's.
+   The in-game map shows the insertion point (or LZ), the objective, the
+   mission area's edge (yellow dots), our nearest base, the rifle squad, the
+   intel reports round the mission, and every enemy group the team has seen
+   (moved to where it was last seen).
    - Assault: done when no defender is left within 250 m of the objective and
      you are within 200 m of it.
    - Recon: see the garrison (or find the site empty), then get back to the
@@ -70,6 +87,7 @@ plain text.
 - `Game/Campaign/CampaignModel.*`: the rules, no engine code: generation,
   offers, results, save format. Tests: `tests/unit/engine/Poseidon/Game/Campaign/test_campaign_model.cpp`.
 - `Game/Campaign/Campaign.*`: the game side: reads the island's sites
-  (`CfgWorlds >> Eden >> Names`, the landscape's hilltops), the screen
-  (ImGui, drawn after the weapon select), building and watching the mission.
+  (`CfgWorlds >> Eden >> Names`, the landscape's hilltops), the island map
+  texture, the screen (ImGui, drawn after the weapon select), building and
+  watching the mission (helicopters, outposts, map markers).
 - `gpCampaign` script command (`Game/Commands/GameStateExtUi.cpp`).

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <sstream>
 
 namespace Poseidon::Campaign
@@ -351,7 +352,7 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
         }
         if (isLanding)
         {
-            strength = RandInt(s, 3, 5); // an outpost to clear on landing
+            strength = RandInt(s, 5, 8); // an outpost (about a squad) to clear on landing
         }
         if (strength > 0)
         {
@@ -382,8 +383,9 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
     // the player's team, not yet on the island
     s.playerUnitId = AddUnit(s, Side::West, UnitKind::Recon, PlayerTeam, {}, -1).id;
 
-    // what the West knows: the big garrisons roughly, the landing zones from
-    // helicopter overflights
+    // what the West knows before the invasion: the landing zones from
+    // helicopter overflights, the capital and towns from earlier reporting
+    // (fair estimates), and the village garrisons of a squad or more roughly
     for (const Unit& u : s.units)
     {
         if (u.side != Side::East || u.siteId < 0)
@@ -392,7 +394,8 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
         }
         const Site* site = s.FindSite(u.siteId);
         const bool isLanding = std::find(landing.begin(), landing.end(), u.siteId) != landing.end();
-        if (site->kind != SiteKind::Capital && site->kind != SiteKind::City && !isLanding)
+        const bool major = site->kind == SiteKind::Capital || site->kind == SiteKind::City;
+        if (!major && !isLanding && u.strength < 6)
         {
             continue;
         }
@@ -403,9 +406,16 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
         if (isLanding)
         {
             i.pos = u.pos;
-            i.low = 2;
-            i.high = 6;
+            i.low = std::max(2, u.strength - 3);
+            i.high = u.strength + 3;
             i.confidence = 0.5f;
+        }
+        else if (major)
+        {
+            i.pos = {u.pos.x + RandInt(s, -150, 150), u.pos.z + RandInt(s, -150, 150)};
+            i.low = std::max(1, int(u.strength * 0.7f));
+            i.high = int(std::ceil(u.strength * 1.3f));
+            i.confidence = 0.45f;
         }
         else
         {
@@ -452,8 +462,9 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             o.insertion = Towards(site->pos, capitalPos, -600);
             Finish(o, AssaultMargin);
             o.start = state.minutes;
+            o.friendlySupport = 6;
             o.title = "Land at " + site->name;
-            o.brief = "Black Hawks drop your team 600 m short of " + site->name +
+            o.brief = "Two Black Hawks put your team and a rifle squad down short of " + site->name +
                       ". Clear the outpost there and hold it: it becomes the task force's base.";
             offers.push_back(o);
         }
@@ -549,6 +560,47 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         o.start = StartTime(o.type, state.minutes + PlanningMinutes);
     }
     return offers;
+}
+
+void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<bool(Pos)>& usable)
+{
+    for (MissionOffer& o : offers)
+    {
+        if (usable(o.insertion))
+        {
+            continue;
+        }
+        const float d = Distance(o.objective, o.insertion);
+        const float heading = std::atan2(o.insertion.x - o.objective.x, o.insertion.z - o.objective.z);
+        bool placed = false;
+        // the same distance first, turned a little more each way, then closer
+        // in, then a little further out
+        for (const float scale : {1.0f, 0.8f, 0.6f, 1.3f})
+        {
+            for (int step = 1; step <= 12 && !placed; step++)
+            {
+                for (const float sign : {1.0f, -1.0f})
+                {
+                    const float a = heading + sign * step * 0.2618f; // 15 degrees
+                    const Pos p{o.objective.x + std::sin(a) * d * scale, o.objective.z + std::cos(a) * d * scale};
+                    if (usable(p))
+                    {
+                        o.insertion = p;
+                        placed = true;
+                        break;
+                    }
+                }
+            }
+            if (placed)
+            {
+                break;
+            }
+        }
+        if (placed)
+        {
+            Finish(o, o.type == MissionType::Assault ? AssaultMargin : ReconMargin);
+        }
+    }
 }
 
 int RequisitionFor(const MissionOffer& offer, const MissionResult& result)

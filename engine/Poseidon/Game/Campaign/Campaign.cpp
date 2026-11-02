@@ -4,6 +4,7 @@
 
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/AICenter.hpp>
+#include <Poseidon/AI/Path/AITypes.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
@@ -13,7 +14,10 @@
 #include <Poseidon/UI/InGame/InGameUI.hpp>
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
+#include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <Poseidon/World/MapTypes.hpp>
+#include <Poseidon/World/Scene/Object.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/World/World.hpp>
 
@@ -59,6 +63,7 @@ struct Spawned
     std::vector<OLink<EntityAI>> soldiers;
     int maxSeen = 0;
     Vector3 seenAt;
+    int marker = -1; // its "enemy seen" map marker (gpc_seen<n>), -1: none yet
 };
 
 Phase s_phase = Phase::Idle;
@@ -78,6 +83,30 @@ float s_nextCheck = 0;
 float s_nextWarning = 0;
 float s_clock = 0;
 float s_missionStartTime = 0; // game time (s) at insertion
+
+// A helicopter flying soldiers in: it lands at `lz`, puts them out, and
+// leaves for `exit`, where it is removed.
+struct Lift
+{
+    int index = 0; // script name gpcampheli<index>
+    OLink<EntityAI> heli;
+    OLink<AIGroup> crew;
+    std::vector<OLink<EntityAI>> cargo;
+    OLink<AIGroup> cargoGroup; // an AI squad carried (null: the player's team)
+    std::string afterUnload;   // run for the cargo group (gpcampgroup) once out
+    Pos lz, exit;
+    bool landing = false, unloaded = false, leaving = false;
+    float landingAt = 0, nextGetOut = 0, leftAt = 0;
+};
+std::vector<Lift> s_lifts;
+bool s_onGround = true; // the team is on the island: the mission area counts
+int s_sightingMarkers = 0;
+OLink<AIGroup> s_supportGroup;
+
+unsigned int (*s_makeTexture)(const unsigned char*, int, int) = nullptr;
+void (*s_freeTexture)(unsigned int) = nullptr;
+unsigned int s_mapTexture = 0; // the island map, for s_mapWorld
+std::string s_mapWorld;
 
 float GameSeconds()
 {
@@ -176,6 +205,74 @@ bool Alive(const EntityAI* ai)
     }
     const AIUnit* unit = ai->CommanderUnit();
     return unit && unit->GetLifeState() == AIUnit::LSAlive;
+}
+
+// --- the ground ---------------------------------------------------------------
+
+// Ground a team and a helicopter can be put down on: dry, open (no forest or
+// buildings in the 50 m square or next to it) and gently sloped.
+bool LandingGround(Pos p)
+{
+    if (!GLandscape)
+    {
+        return true;
+    }
+    const float size = LandSize;
+    if (p.x < 300 || p.z < 300 || p.x > size - 300 || p.z > size - 300)
+    {
+        return false;
+    }
+    const int cx = int(p.x / LandGrid), cz = int(p.z / LandGrid);
+    for (int dz = -1; dz <= 1; dz++)
+    {
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            const GeographyInfo g = GLandscape->GetGeography(cx + dx, cz + dz);
+            if (g.u.waterDepth > 0 || g.u.forestInner || g.u.forestOuter)
+            {
+                return false;
+            }
+            if (dx == 0 && dz == 0 && (g.u.howManyObjects > 0 || g.u.gradient > 2))
+            {
+                return false;
+            }
+        }
+    }
+    return GLandscape->SurfaceY(p.x, p.z) > 1;
+}
+
+// Ground a soldier or a tent can stand on: dry, not a cliff.
+bool StandingGround(Pos p)
+{
+    if (!GLandscape)
+    {
+        return true;
+    }
+    const GeographyInfo g = GLandscape->GetGeography(int(p.x / LandGrid), int(p.z / LandGrid));
+    return g.u.waterDepth == 0 && g.u.gradient <= 4 && GLandscape->SurfaceY(p.x, p.z) > 0.5f;
+}
+
+// `p`, or the nearest spot round it within `radius` that `ok` accepts
+// (`p` itself when there is none).
+Pos Nearest(Pos p, float radius, bool (*ok)(Pos))
+{
+    if (ok(p))
+    {
+        return p;
+    }
+    for (float r = 10; r <= radius; r += 10)
+    {
+        for (int k = 0; k < 12; k++)
+        {
+            const float a = k * 0.5236f + r * 0.01f;
+            const Pos q{p.x + r * std::cos(a), p.z + r * std::sin(a)};
+            if (ok(q))
+            {
+                return q;
+            }
+        }
+    }
+    return p;
 }
 
 // --- the island's sites -----------------------------------------------------
@@ -300,7 +397,8 @@ Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius,
     {
         const float a = 2.399963f * i; // golden angle: an even scatter
         const float r = radius * std::sqrt((i + 0.5f) / count);
-        const Pos p{at.x + r * std::cos(a), at.z + r * std::sin(a)};
+        // never in the water or on a cliff
+        const Pos p = Nearest({at.x + r * std::cos(a), at.z + r * std::sin(a)}, 60, StandingGround);
         const char* type = (side == TEast && i == 0 && unitId >= 0 && s_state.FindUnit(unitId) &&
                             s_state.FindUnit(unitId)->kind == UnitKind::Headquarters)
                                ? "OfficerE"
@@ -352,9 +450,282 @@ void MoveTeamTo(Pos at, Pos facing)
     Exec(script);
 }
 
+float EvalFloat(const std::string& expression)
+{
+    return GWorld && GWorld->GetGameState() ? float(GWorld->GetGameState()->Evaluate(expression.c_str())) : 0.f;
+}
+
+// `from` moved `metres` away from `to`
+Pos Away(Pos from, Pos to, float metres)
+{
+    const float d = std::max(1.f, Distance(from, to));
+    const float size = GLandscape ? float(LandSize) : 12800.f;
+    return {std::clamp(from.x + (from.x - to.x) / d * metres, 100.f, size - 100),
+            std::clamp(from.z + (from.z - to.z) / d * metres, 100.f, size - 100)};
+}
+
+// --- an outpost ---------------------------------------------------------------
+
+// Tents, sandbagged positions, an ammo crate, barrels and a car round a
+// garrison holding open ground (not a town), its fighting positions facing
+// `threat`.
+void BuildOutpost(Pos at, Pos threat)
+{
+    const float dir = std::atan2(threat.x - at.x, threat.z - at.z);
+    const float fx = std::sin(dir), fz = std::cos(dir); // towards the threat
+    const float rx = std::cos(dir), rz = -std::sin(dir); // to its right
+    struct Prop
+    {
+        const char* type;
+        float right, ahead; // metres from the centre
+        float turn;         // degrees from facing the threat
+    };
+    static const Prop props[] = {
+        {"CampEast", -9, -14, 90},   {"CampEast", 9, -14, 90},      {"CampEastC", 0, -26, 0},
+        {"Fortress2", 0, 24, 0},     {"Fortress2", -22, 8, -60},    {"Fortress2", 22, 8, 60},
+        {"ReammoBoxEast", 3, -6, 0}, {"Barrels", -4, -7, 0},        {"UAZ", 18, -22, 160},
+    };
+    for (const Prop& prop : props)
+    {
+        const Pos p{at.x + rx * prop.right + fx * prop.ahead, at.z + rz * prop.right + fz * prop.ahead};
+        if (!StandingGround(p))
+        {
+            continue;
+        }
+        Exec(std::string("gpcampobj = \"") + prop.type + "\" createVehicle " + ScriptPos(p) + "; gpcampobj setDir " +
+             Num(dir * 57.29578f + prop.turn));
+    }
+}
+
+// --- the mission's map markers ------------------------------------------------
+
+std::string MarkerText(std::string text)
+{
+    std::replace(text.begin(), text.end(), '"', '\'');
+    return text;
+}
+
+void Marker(const std::string& name, Pos p, const char* type, const char* color, const std::string& text,
+            float size = 1)
+{
+    const std::string n = "\"" + name + "\"";
+    Exec("deleteMarker " + n + "; createMarker [" + n + ", " + ScriptPos(p) + "]; " + n + " setMarkerShape \"ICON\"; " +
+         n + " setMarkerType \"" + type + "\"; " + n + " setMarkerColor \"" + color + "\"; " + n + " setMarkerText \"" +
+         MarkerText(text) + "\"; " + n + " setMarkerSize [" + Num(size) + ", " + Num(size) + "]");
+}
+
+void MoveMarker(const std::string& name, Pos p, const std::string& text)
+{
+    const std::string n = "\"" + name + "\"";
+    Exec(n + " setMarkerPos " + ScriptPos(p) + "; " + n + " setMarkerText \"" + MarkerText(text) + "\"");
+}
+
+// The insertion point, the objective, the mission area's edge, our base, the
+// support squad and what intel says about the enemy round the mission, on
+// the in-mission map.
+void MarkMission()
+{
+    const bool assault = s_mission.type == MissionType::Assault;
+    const Site* site = s_state.FindSite(s_mission.siteId);
+    const std::string name = site ? site->name : "the objective";
+    Marker("gpc_insertion", s_mission.insertion, "Start", "ColorGreen",
+           s_mission.landing ? "LZ" : assault ? "Insertion" : "Insertion and return point");
+    Marker("gpc_objective", s_mission.objective, assault ? "Destroy" : "Unknown", "ColorRed",
+           (assault ? "Objective: take " : "Objective: recon ") + name);
+    for (int k = 0; k < 40; k++)
+    {
+        const float a = k * 6.2831853f / 40;
+        Marker("gpc_area" + std::to_string(k),
+               {s_mission.centre.x + s_mission.boundary * std::sin(a),
+                s_mission.centre.z + s_mission.boundary * std::cos(a)},
+               "Dot", "ColorYellow", k == 0 ? "Mission area" : "", 0.35f);
+    }
+    // the nearest base
+    const Site* base = nullptr;
+    for (const Site& s : s_state.sites)
+    {
+        if (s.owner == Side::West && s.id != s_mission.siteId &&
+            (!base || Distance(s.pos, s_mission.objective) < Distance(base->pos, s_mission.objective)))
+        {
+            base = &s;
+        }
+    }
+    if (base)
+    {
+        Marker("gpc_base", base->pos, "Flag1", "ColorBlue", "Base: " + base->name);
+    }
+    if (s_mission.friendlySupport > 0)
+    {
+        Marker("gpc_support", s_mission.insertion, "Dot", "ColorBlue", "Rifle squad");
+    }
+    int k = 0;
+    for (const Intel& i : s_state.intel)
+    {
+        if (Distance(i.pos, s_mission.centre) > s_mission.boundary + 600)
+        {
+            continue;
+        }
+        const std::string range =
+            i.low == i.high ? std::to_string(i.low) : std::to_string(i.low) + "-" + std::to_string(i.high);
+        Marker("gpc_intel" + std::to_string(k++), i.pos, "Warning", "ColorRed",
+               "Enemy " + range + (i.confidence < 0.6f ? " (intel, vague)" : " (intel)"));
+    }
+}
+
+// --- helicopters ----------------------------------------------------------------
+
+// A Black Hawk with its pilot in the air at `from`, flying to land at `lz`
+// with `cargo` aboard; it leaves for `exit` once they are out. False when
+// it could not be made.
+bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& cargo, AIGroup* cargoGroup,
+               const std::string& afterUnload)
+{
+    Ref<Entity> veh = NewNonAIVehicle("UH60", nullptr);
+    EntityAI* heli = dyn_cast<EntityAI>(veh.GetRef());
+    AIGroup* crew = heli && GLandscape ? NewGroup(TWest, lz) : nullptr;
+    if (!heli || !crew)
+    {
+        return false;
+    }
+    // as a mission's "flying" vehicle: level, rotors turning, at its height
+    const float dir = std::atan2(lz.x - from.x, lz.z - from.z);
+    Matrix3 orient;
+    orient.SetUpAndDirection(VUp, Vector3(std::sin(dir), 0, std::cos(dir)));
+    Matrix4 transform;
+    transform.SetOrientation(orient);
+    transform.SetPosition(Vector3(from.x, 0, from.z));
+    heli->SetTransform(transform);
+    const float y = GLandscape->SurfaceYAboveWater(from.x, from.z) + heli->MakeAirborne();
+    transform.SetPosition(Vector3(from.x, y, from.z));
+    heli->SetTransform(transform);
+    heli->Init(transform);
+    GWorld->AddVehicle(heli);
+
+    Lift lift;
+    lift.index = int(s_lifts.size());
+    lift.heli = heli;
+    lift.crew = crew;
+    lift.cargo = cargo;
+    lift.cargoGroup = cargoGroup;
+    lift.afterUnload = afterUnload;
+    lift.lz = lz;
+    lift.exit = exit;
+    const std::string h = "gpcampheli" + std::to_string(lift.index);
+    GWorld->GetGameState()->VarSet(h.c_str(), GameValueExt(static_cast<Object*>(heli)));
+    // the pilot is made on the LZ (dry ground) and moved in at once
+    ::CreateUnit(crew, "SoldierWPilot", ToVector(lz), "", 0.7f, RankLieutnant);
+    Waypoints(crew, "(leader gpcampgroup) moveInDriver " + h + "; (leader gpcampgroup) setCaptive true; "
+                    "gpcampgroup setBehaviour \"CARELESS\"; gpcampgroup setCombatMode \"BLUE\"; " +
+                        h + " flyInHeight 45; gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lz) + ", 0]");
+    for (const auto& man : cargo)
+    {
+        if (man)
+        {
+            GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+            Exec("gpcampman moveInCargo " + h);
+        }
+    }
+    Exec("gpcampobj = \"HeliHEmpty\" createVehicle " + ScriptPos(lz));
+    s_lifts.push_back(std::move(lift));
+    return true;
+}
+
+bool Aboard(const OLink<EntityAI>& man)
+{
+    const Person* person = man ? dyn_cast<const Person>(man.GetLink()) : nullptr;
+    const AIUnit* unit = person ? person->Brain() : nullptr;
+    return unit && Alive(man) && !unit->IsFreeSoldier();
+}
+
+// Brings each helicopter in, lands it, puts its soldiers out and sends it
+// away. The team is on the ground (s_onGround) once its helicopter is empty.
+void UpdateLifts()
+{
+    bool teamAboard = false;
+    for (Lift& lift : s_lifts)
+    {
+        if (!lift.heli)
+        {
+            continue;
+        }
+        const std::string h = "gpcampheli" + std::to_string(lift.index);
+        bool aboard = false;
+        for (const auto& man : lift.cargo)
+        {
+            aboard = aboard || Aboard(man);
+        }
+        if (!lift.cargoGroup)
+        {
+            teamAboard = teamAboard || aboard;
+        }
+        if (lift.heli->IsDammageDestroyed())
+        {
+            continue;
+        }
+        const Pos at = ToPos(lift.heli->Position());
+        if (!lift.landing && Distance(at, lift.lz) < 400)
+        {
+            Exec(h + " land \"GET OUT\"");
+            lift.landing = true;
+            lift.landingAt = s_clock;
+        }
+        if (lift.landing && !lift.unloaded)
+        {
+            const float height = EvalFloat("(getPos " + h + ") select 2");
+            const float speed = std::fabs(EvalFloat("speed " + h));
+            // down (or as near as the ground lets it after a minute)
+            if ((height < 2.5f && speed < 8) || (s_clock - lift.landingAt > 60 && height < 8 && speed < 15))
+            {
+                lift.unloaded = true;
+                lift.nextGetOut = s_clock;
+            }
+        }
+        if (lift.unloaded && !lift.leaving)
+        {
+            // out, every few seconds until all are
+            if (aboard && s_clock >= lift.nextGetOut)
+            {
+                for (const auto& man : lift.cargo)
+                {
+                    if (Aboard(man))
+                    {
+                        GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                        Exec("unassignVehicle gpcampman; gpcampman action [\"GETOUT\", " + h + "]");
+                    }
+                }
+                lift.nextGetOut = s_clock + 4;
+            }
+            if (!aboard)
+            {
+                if (lift.cargoGroup && !lift.afterUnload.empty())
+                {
+                    Waypoints(lift.cargoGroup, lift.afterUnload);
+                }
+                Exec(h + " land \"NONE\"; " + h + " flyInHeight 60; (driver " + h + ") doMove " + ScriptPos(lift.exit));
+                lift.leaving = true;
+                lift.leftAt = s_clock;
+            }
+        }
+        if (lift.leaving && !aboard && (Distance(at, lift.exit) < 400 || s_clock - lift.leftAt > 180))
+        {
+            Exec("deleteVehicle (driver " + h + "); deleteVehicle " + h);
+            lift.heli = OLink<EntityAI>();
+        }
+    }
+    if (!s_onGround && !teamAboard)
+    {
+        s_onGround = true;
+        Hint(s_mission.title + ": on the ground. " + s_mission.brief);
+    }
+}
+
 void BuildMission()
 {
     s_spawned.clear();
+    s_lifts.clear();
+    s_onGround = true;
+    s_supportGroup = OLink<AIGroup>();
+    s_sightingMarkers = 0;
     // the template mission has only West units: the East needs its side
     if (!GWorld->GetCenter(TEast))
     {
@@ -365,14 +736,49 @@ void BuildMission()
     const DateTime when = ClockAt(s_state, s_mission.start);
     GWorld->SetDate(when.year, when.month, when.day, when.hour, when.minute);
     s_missionStartTime = GameSeconds();
-    MoveTeamTo(s_mission.insertion, s_mission.objective);
+
+    // the landing is flown in: the Black Hawks come from 2.5 km out, on the
+    // side away from the objective, and leave the same way
+    const Pos from = Away(s_mission.insertion, s_mission.objective, 2500);
+    if (!s_mission.landing || !SpawnLift(from, s_mission.insertion, from, s_team, nullptr, ""))
+    {
+        MoveTeamTo(s_mission.insertion, s_mission.objective);
+    }
+    else
+    {
+        s_onGround = false;
+    }
 
     int budget = MaxPhysicalEnemy;
-    // the objective's garrison, in groups of up to 8 round the site
+    // the objective's garrison: in a town in groups of up to 8 round it; on
+    // open ground an outpost with tents and sandbags, sentries walking round it
     if (const Unit* garrison = s_state.GarrisonOf(s_mission.siteId))
     {
+        const Site* site = s_state.FindSite(s_mission.siteId);
+        const bool outpost = site && site->kind != SiteKind::City && site->kind != SiteKind::Capital;
         int left = std::min(garrison->strength, 24);
         budget -= left;
+        if (outpost)
+        {
+            BuildOutpost(s_mission.objective, s_mission.insertion);
+            if (left >= 4)
+            {
+                Spawned sentries = SpawnGroup(TEast, garrison->id, 2, Away(s_mission.objective, s_mission.insertion, -45),
+                                              4, 0.5f);
+                sentries.atObjective = true;
+                std::string route;
+                for (int k = 0; k < 4; k++)
+                {
+                    const float a = k * 1.5708f;
+                    const Pos p{s_mission.objective.x + 45 * std::sin(a), s_mission.objective.z + 45 * std::cos(a)};
+                    route += "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(p) + ", 5]; ";
+                }
+                Waypoints(sentries.group, route + "gpcampwp setWaypointType \"CYCLE\"; gpcampgroup setBehaviour "
+                                                  "\"SAFE\"; gpcampgroup setSpeedMode \"LIMITED\"");
+                s_spawned.push_back(std::move(sentries));
+                left -= 2;
+            }
+        }
         int g = 0;
         while (left > 0)
         {
@@ -380,8 +786,11 @@ void BuildMission()
             const float a = 2.1f * g;
             const Pos at{s_mission.objective.x + 50.f * g * std::cos(a),
                          s_mission.objective.z + 50.f * g * std::sin(a)};
-            Spawned spawned = SpawnGroup(TEast, garrison->id, n, at, 40, 0.5f);
+            Spawned spawned = SpawnGroup(TEast, garrison->id, n, at, outpost ? 18.f : 40.f, 0.5f);
             spawned.atObjective = true;
+            Waypoints(spawned.group, "gpcampgroup setBehaviour \"SAFE\"; gpcampgroup setFormDir " +
+                                         Num(std::atan2(s_mission.insertion.x - at.x, s_mission.insertion.z - at.z) *
+                                             57.29578f));
             s_spawned.push_back(std::move(spawned));
             left -= n;
             g++;
@@ -411,13 +820,27 @@ void BuildMission()
         }
         s_spawned.push_back(std::move(spawned));
     }
-    // a friendly rifle squad attacking alongside
+    // a friendly rifle squad attacking alongside (on the landing, in the
+    // second Black Hawk, to its own LZ beside the team's)
     if (s_mission.friendlySupport > 0)
     {
-        const Pos at{s_mission.insertion.x + 40, s_mission.insertion.z};
-        Spawned support = SpawnGroup(TWest, -1, s_mission.friendlySupport, at, 10, 0.5f);
-        Waypoints(support.group, "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(s_mission.objective) +
-                                     ", 30]; gpcampwp setWaypointType \"SAD\"");
+        const std::string attack = "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(s_mission.objective) +
+                                   ", 30]; gpcampwp setWaypointType \"SAD\"";
+        const float dir = std::atan2(s_mission.objective.x - s_mission.insertion.x,
+                                     s_mission.objective.z - s_mission.insertion.z);
+        Pos lz = Nearest({s_mission.insertion.x + 80 * std::cos(dir), s_mission.insertion.z - 80 * std::sin(dir)}, 60,
+                         LandingGround);
+        if (Distance(lz, s_mission.insertion) < 40)
+        {
+            lz = {s_mission.insertion.x + 50 * std::cos(dir), s_mission.insertion.z - 50 * std::sin(dir)};
+        }
+        Spawned support = SpawnGroup(TWest, -1, s_mission.friendlySupport, lz, 10, 0.5f);
+        const Pos from2{from.x + (lz.x - s_mission.insertion.x), from.z + (lz.z - s_mission.insertion.z)};
+        if (s_onGround || !SpawnLift(from2, lz, from2, support.soldiers, support.group, attack))
+        {
+            Waypoints(support.group, attack);
+        }
+        s_supportGroup = support.group;
         s_spawned.push_back(std::move(support));
     }
     int enemy = 0;
@@ -425,8 +848,12 @@ void BuildMission()
     {
         enemy += s.unitId >= 0 ? int(s.soldiers.size()) : 0;
     }
-    LOG_INFO(Mission, "Campaign: '{}' built, {} enemy present", s_mission.title, enemy);
-    Hint(s_mission.title + ": " + s_mission.brief);
+    LOG_INFO(Mission, "Campaign: '{}' built, {} enemy present, {} helicopters", s_mission.title, enemy,
+             s_lifts.size());
+    MarkMission();
+    Hint(s_onGround ? s_mission.title + ": " + s_mission.brief
+                    : s_mission.title + ": the Black Hawks are inbound to the LZ. The objective and the mission "
+                                        "area are on your map.");
 }
 
 // --- watching the mission ---------------------------------------------------
@@ -475,6 +902,20 @@ void UpdateSightings()
             }
         }
         s.maxSeen = std::max(s.maxSeen, seen);
+        // where they were last seen, on the map
+        if (seen > 0)
+        {
+            const std::string text = "Enemy seen: " + std::to_string(s.maxSeen);
+            if (s.marker < 0)
+            {
+                s.marker = s_sightingMarkers++;
+                Marker("gpc_seen" + std::to_string(s.marker), ToPos(s.seenAt), "Dot", "ColorRed", text);
+            }
+            else
+            {
+                MoveMarker("gpc_seen" + std::to_string(s.marker), ToPos(s.seenAt), text);
+            }
+        }
     }
 }
 
@@ -557,6 +998,16 @@ void UpdateRunning()
         Finish(false);
         return;
     }
+    UpdateLifts();
+    if (s_supportGroup && s_supportGroup->Leader() && s_supportGroup->Leader()->GetPerson())
+    {
+        MoveMarker("gpc_support", ToPos(s_supportGroup->Leader()->GetPerson()->Position()), "Rifle squad");
+    }
+    // still in the air: the mission area counts from the ground
+    if (!s_onGround)
+    {
+        return;
+    }
     Person* player = GWorld->PlayerOn();
     if (!player)
     {
@@ -636,7 +1087,6 @@ const ImU32 Dim = IM_COL32(140, 140, 140, 255);
 const ImU32 Text = IM_COL32(230, 230, 230, 255);
 const ImU32 Friendly = IM_COL32(128, 224, 255, 255); // NATO friendly: cyan
 const ImU32 Hostile = IM_COL32(255, 128, 128, 255);  // NATO hostile: red
-const ImU32 Grid = IM_COL32(60, 60, 60, 255);
 
 struct MapView
 {
@@ -647,16 +1097,20 @@ struct MapView
     float Metres(float m) const { return m / world * size; }
 };
 
-void DashedRect(ImDrawList* d, ImVec2 a, ImVec2 b, ImU32 c)
+void MapText(ImDrawList* d, ImVec2 at, ImU32 col, const char* text);
+
+// A dashed outline through `corners` (closed): each side in five parts, the
+// first, middle and last drawn, so every corner is drawn and the dashes are
+// the same on every side (APP-6's "suspected" frame).
+void DashedFrame(ImDrawList* d, const ImVec2* corners, int count, ImU32 c)
 {
-    const ImVec2 corners[] = {a, ImVec2(b.x, a.y), b, ImVec2(a.x, b.y), a};
-    for (int s = 0; s < 4; s++)
+    for (int s = 0; s < count; s++)
     {
-        const ImVec2 p = corners[s], q = corners[s + 1];
-        for (int k = 0; k < 6; k += 2)
+        const ImVec2 p = corners[s], q = corners[(s + 1) % count];
+        for (int k = 0; k < 5; k += 2)
         {
-            d->AddLine(ImVec2(p.x + (q.x - p.x) * k / 6, p.y + (q.y - p.y) * k / 6),
-                       ImVec2(p.x + (q.x - p.x) * (k + 1) / 6, p.y + (q.y - p.y) * (k + 1) / 6), c, 1.5f);
+            d->AddLine(ImVec2(p.x + (q.x - p.x) * k / 5, p.y + (q.y - p.y) * k / 5),
+                       ImVec2(p.x + (q.x - p.x) * (k + 1) / 5, p.y + (q.y - p.y) * (k + 1) / 5), c, 2);
         }
     }
 }
@@ -666,108 +1120,316 @@ void DashedRect(ImDrawList* d, ImVec2 a, ImVec2 b, ImU32 c)
 void Symbol(ImDrawList* d, ImVec2 c, bool friendly, UnitKind kind, Echelon echelon, bool suspected,
             const std::string& label)
 {
-    const float w = 13, h = 9;
-    const ImU32 col = friendly ? Friendly : Hostile;
+    // as printed: the frame filled with the affiliation's colour, frame and
+    // icon in black
+    const ImU32 fill = friendly ? Friendly : Hostile;
+    const ImU32 ink = IM_COL32(0, 0, 0, 255);
+    const ImU32 faded = (fill & 0x00ffffff) | (suspected ? 0x90000000 : 0xe0000000);
+    float frameTop, frameBottom, staffX, staffY;
     if (friendly)
     {
-        d->AddRectFilled(ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y + h), (col & 0x00ffffff) | 0x50000000);
+        const float w = 14, h = 10;
+        const ImVec2 q[] = {ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y - h), ImVec2(c.x + w, c.y + h),
+                            ImVec2(c.x - w, c.y + h)};
+        d->AddRectFilled(q[0], q[2], faded);
         if (suspected)
         {
-            DashedRect(d, ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y + h), col);
+            DashedFrame(d, q, 4, ink);
         }
         else
         {
-            d->AddRect(ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y + h), col, 0, 0, 1.5f);
+            d->AddRect(q[0], q[2], ink, 0.f, 0, 2.f);
         }
-        if (kind == UnitKind::Recon)
+        // infantry: corner to corner; recon (cavalry): one diagonal
+        d->AddLine(q[3], q[1], ink, 1.5f);
+        if (kind != UnitKind::Recon)
         {
-            d->AddLine(ImVec2(c.x - w, c.y + h), ImVec2(c.x + w, c.y - h), col, 1.5f);
+            d->AddLine(q[0], q[2], ink, 1.5f);
         }
-        else
-        {
-            d->AddLine(ImVec2(c.x - w, c.y - h), ImVec2(c.x + w, c.y + h), col, 1.5f);
-            d->AddLine(ImVec2(c.x - w, c.y + h), ImVec2(c.x + w, c.y - h), col, 1.5f);
-        }
+        frameTop = c.y - h;
+        frameBottom = c.y + h;
+        staffX = c.x - w;
+        staffY = c.y + h;
     }
     else
     {
-        const float r = 13;
+        const float r = 15;
         const ImVec2 q[] = {ImVec2(c.x, c.y - r), ImVec2(c.x + r, c.y), ImVec2(c.x, c.y + r), ImVec2(c.x - r, c.y)};
-        d->AddConvexPolyFilled(q, 4, (col & 0x00ffffff) | 0x50000000);
+        d->AddConvexPolyFilled(q, 4, faded);
         if (suspected)
         {
-            for (int s = 0; s < 4; s++)
-            {
-                const ImVec2 a = q[s], b = q[(s + 1) % 4];
-                d->AddLine(a, ImVec2((a.x + b.x) / 2, (a.y + b.y) / 2), col, 1.5f);
-            }
+            DashedFrame(d, q, 4, ink);
         }
         else
         {
-            d->AddPolyline(q, 4, col, ImDrawFlags_Closed, 1.5f);
+            d->AddPolyline(q, 4, ink, ImDrawFlags_Closed, 2.f);
         }
-        d->AddLine(ImVec2(c.x - r / 2, c.y - r / 2), ImVec2(c.x + r / 2, c.y + r / 2), col, 1.5f);
-        d->AddLine(ImVec2(c.x - r / 2, c.y + r / 2), ImVec2(c.x + r / 2, c.y - r / 2), col, 1.5f);
+        // infantry: the cross of the square inside the diamond
+        const float s = r * 0.5f;
+        d->AddLine(ImVec2(c.x - s, c.y - s), ImVec2(c.x + s, c.y + s), ink, 1.5f);
+        d->AddLine(ImVec2(c.x - s, c.y + s), ImVec2(c.x + s, c.y - s), ink, 1.5f);
+        frameTop = c.y - r;
+        frameBottom = c.y + r;
+        staffX = c.x - r;
+        staffY = c.y;
     }
+    // headquarters: a staff down from the frame's left
     if (kind == UnitKind::Headquarters)
     {
-        d->AddLine(ImVec2(c.x - w, c.y + h), ImVec2(c.x - w, c.y + h + 12), col, 1.5f);
+        d->AddLine(ImVec2(staffX, staffY), ImVec2(staffX, frameBottom + 12), ink, 2);
     }
-    // echelon: team Ø, squad •, platoon •••, company I
-    const float top = c.y - (friendly ? h : 13) - 6;
+    // echelon above the frame: team Ø, squad •, platoon •••, company I
+    const float top = frameTop - 6;
     switch (echelon)
     {
         case Echelon::Team:
-            d->AddCircle(ImVec2(c.x, top), 3.5f, col, 0, 1.2f);
-            d->AddLine(ImVec2(c.x - 4, top + 4), ImVec2(c.x + 4, top - 4), col, 1.2f);
+            d->AddCircle(ImVec2(c.x, top), 3.5f, ink, 0, 1.5f);
+            d->AddLine(ImVec2(c.x - 4, top + 4), ImVec2(c.x + 4, top - 4), ink, 1.5f);
             break;
         case Echelon::Squad:
-            d->AddCircleFilled(ImVec2(c.x, top), 2.5f, col);
+            d->AddCircleFilled(ImVec2(c.x, top), 2.8f, ink);
             break;
         case Echelon::Platoon:
             for (int i = -1; i <= 1; i++)
             {
-                d->AddCircleFilled(ImVec2(c.x + 6.f * i, top), 2.5f, col);
+                d->AddCircleFilled(ImVec2(c.x + 6.f * i, top), 2.8f, ink);
             }
             break;
         case Echelon::Company:
-            d->AddLine(ImVec2(c.x, top - 4), ImVec2(c.x, top + 3), col, 2);
+            d->AddLine(ImVec2(c.x, top - 4), ImVec2(c.x, top + 3), ink, 2.5f);
             break;
     }
     if (!label.empty())
     {
         const ImVec2 size = ImGui::CalcTextSize(label.c_str());
-        d->AddText(ImVec2(c.x - size.x / 2, c.y + 16), col, label.c_str());
+        MapText(d, ImVec2(c.x - size.x / 2, frameBottom + 2), fill, label.c_str());
     }
+}
+
+// --- the island map -----------------------------------------------------------
+
+// The island as a picture, north up: the sea by depth, the land shaded by
+// height and lit from the north-west with 20 m contours, forests, roads and
+// buildings. Made once per island and kept as a texture.
+constexpr int MapPixels = 1024;
+
+struct Rgb
+{
+    float r, g, b;
+};
+
+void Blend(std::vector<uint8_t>& img, int x, int y, Rgb c, float alpha)
+{
+    if (x < 0 || y < 0 || x >= MapPixels || y >= MapPixels)
+    {
+        return;
+    }
+    uint8_t* p = &img[(size_t(y) * MapPixels + x) * 4];
+    p[0] = uint8_t(p[0] + (c.r - p[0]) * alpha);
+    p[1] = uint8_t(p[1] + (c.g - p[1]) * alpha);
+    p[2] = uint8_t(p[2] + (c.b - p[2]) * alpha);
+}
+
+void BuildIslandMap()
+{
+    const std::string world = (const char*)Glob.header.worldname;
+    if (!GLandscape || !s_makeTexture || (s_mapTexture && s_mapWorld == world))
+    {
+        return;
+    }
+    if (s_mapTexture && s_freeTexture)
+    {
+        s_freeTexture(s_mapTexture);
+    }
+    s_mapTexture = 0;
+    const int n = MapPixels;
+    const float size = LandSize;
+    const float m = size / n; // metres per pixel
+    // pixel (x, y): world (x, size - y), row 0 the north edge
+    std::vector<float> h(size_t(n) * n);
+    for (int y = 0; y < n; y++)
+    {
+        for (int x = 0; x < n; x++)
+        {
+            h[size_t(y) * n + x] = GLandscape->SurfaceY((x + 0.5f) * m, size - (y + 0.5f) * m);
+        }
+    }
+    auto H = [&](int x, int y) { return h[size_t(std::clamp(y, 0, n - 1)) * n + std::clamp(x, 0, n - 1)]; };
+
+    std::vector<uint8_t> img(size_t(n) * n * 4, 255);
+    for (int y = 0; y < n; y++)
+    {
+        for (int x = 0; x < n; x++)
+        {
+            const float height = H(x, y);
+            uint8_t* p = &img[(size_t(y) * n + x) * 4];
+            Rgb c;
+            if (height < 0)
+            {
+                const float t = std::min(1.f, -height / 40);
+                c = {34 - 14 * t, 62 - 26 * t, 88 - 30 * t};
+                // the coast
+                if (H(x - 1, y) >= 0 || H(x + 1, y) >= 0 || H(x, y - 1) >= 0 || H(x, y + 1) >= 0)
+                {
+                    c = {150, 156, 130};
+                }
+            }
+            else
+            {
+                const float t = std::min(1.f, height / 300);
+                c = {84 + 34 * t, 92 + 18 * t, 64 + 18 * t};
+                // lit from the north-west
+                const float east = (H(x + 1, y) - H(x - 1, y)) / (2 * m);
+                const float north = (H(x, y - 1) - H(x, y + 1)) / (2 * m);
+                const float shade = std::clamp(1 - (east - north) * 1.6f, 0.6f, 1.35f);
+                c = {c.r * shade, c.g * shade, c.b * shade};
+                // contours every 20 m, heavier every 100 m
+                auto crosses = [&](float step)
+                {
+                    const int band = int(std::floor(height / step));
+                    return band != int(std::floor(H(x + 1, y) / step)) || band != int(std::floor(H(x, y + 1) / step));
+                };
+                if (crosses(20))
+                {
+                    const float k = crosses(100) ? 0.62f : 0.8f;
+                    c = {c.r * k, c.g * k, c.b * k};
+                }
+            }
+            p[0] = uint8_t(std::clamp(c.r, 0.f, 255.f));
+            p[1] = uint8_t(std::clamp(c.g, 0.f, 255.f));
+            p[2] = uint8_t(std::clamp(c.b, 0.f, 255.f));
+        }
+    }
+
+    // forests, roads and buildings from the landscape's 50 m squares
+    const int range = LandRange;
+    const float grid = LandGrid;
+    const float cell = grid / m; // pixels per square
+    const Rgb forest{40, 70, 38}, road{176, 146, 100}, building{196, 186, 168};
+    for (int cz = 0; cz < range; cz++)
+    {
+        for (int cx = 0; cx < range; cx++)
+        {
+            const GeographyInfo g = GLandscape->GetGeography(cx, cz);
+            if (g.u.forestInner || g.u.forestOuter)
+            {
+                const int x0 = int(cx * cell), y0 = int(n - (cz + 1) * cell);
+                for (int y = y0; y < int(y0 + cell + 0.5f); y++)
+                {
+                    for (int x = x0; x < int(x0 + cell + 0.5f); x++)
+                    {
+                        Blend(img, x, y, forest, g.u.forestInner ? 0.7f : 0.5f);
+                    }
+                }
+            }
+            const ObjectList& list = GLandscape->GetObjects(cz, cx);
+            for (int o = 0; o < list.Size(); o++)
+            {
+                Object* obj = list[o];
+                if (!obj || !obj->GetShape())
+                {
+                    continue;
+                }
+                if (obj->GetType() == Network)
+                {
+                    // a road piece: its centre line, from end to end
+                    auto* shape = obj->GetShape();
+                    const Vector3 b = obj->PositionModelToWorld((shape->MemoryPoint("LB") + shape->MemoryPoint("PB")) * 0.5f);
+                    const Vector3 e = obj->PositionModelToWorld((shape->MemoryPoint("LE") + shape->MemoryPoint("PE")) * 0.5f);
+                    const int steps = std::max(1, int(Distance(ToPos(b), ToPos(e)) / (m * 0.5f)));
+                    for (int s = 0; s <= steps; s++)
+                    {
+                        const float t = float(s) / steps;
+                        const float wx = b.X() + (e.X() - b.X()) * t, wz = b.Z() + (e.Z() - b.Z()) * t;
+                        const int px = int(wx / m), py = int((size - wz) / m);
+                        Blend(img, px, py, road, 0.9f);
+                        Blend(img, px + 1, py, road, 0.5f);
+                        Blend(img, px, py + 1, road, 0.5f);
+                    }
+                    continue;
+                }
+                switch (obj->GetShape()->GetMapType())
+                {
+                    case MapBuilding:
+                    case MapHouse:
+                    case MapChurch:
+                    case MapChapel:
+                    case MapFuelstation:
+                    case MapHospital:
+                    case MapLighthouse:
+                    case MapViewTower:
+                    case MapBunker:
+                    case MapFortress:
+                    {
+                        const Vector3 at = obj->Position();
+                        const int px = int(at.X() / m), py = int((size - at.Z()) / m);
+                        for (int dy = -1; dy <= 1; dy++)
+                        {
+                            for (int dx = -1; dx <= 1; dx++)
+                            {
+                                Blend(img, px + dx, py + dy, building, dx == 0 && dy == 0 ? 1.f : 0.6f);
+                            }
+                        }
+                        break;
+                    }
+                    default:
+                        break;
+                }
+            }
+        }
+    }
+    s_mapTexture = s_makeTexture(img.data(), n, n);
+    s_mapWorld = world;
+    LOG_INFO(Mission, "Campaign: island map of {} made ({} px, {:.1f} m per px)", world, n, m);
+}
+
+// Text with a dark outline, readable on the map.
+void MapText(ImDrawList* d, ImVec2 at, ImU32 col, const char* text)
+{
+    const ImU32 shadow = IM_COL32(0, 0, 0, 200);
+    d->AddText(ImVec2(at.x + 1, at.y + 1), shadow, text);
+    d->AddText(ImVec2(at.x - 1, at.y), shadow, text);
+    d->AddText(at, col, text);
 }
 
 void DrawMap(const MapView& v, const MissionOffer* offer)
 {
     ImDrawList* d = ImGui::GetWindowDrawList();
     const ImVec2 max(v.min.x + v.size, v.min.y + v.size);
-    d->AddRectFilled(v.min, max, IM_COL32(14, 18, 14, 255));
+    if (s_mapTexture)
+    {
+        d->AddImage(static_cast<ImTextureID>(s_mapTexture), v.min, max);
+    }
+    else
+    {
+        d->AddRectFilled(v.min, max, IM_COL32(14, 18, 14, 255));
+    }
     for (float km = 1000; km < v.world; km += 1000)
     {
-        d->AddLine(v.To({km, 0}), v.To({km, v.world}), Grid);
-        d->AddLine(v.To({0, km}), v.To({v.world, km}), Grid);
+        d->AddLine(v.To({km, 0}), v.To({km, v.world}), IM_COL32(0, 0, 0, 60));
+        d->AddLine(v.To({0, km}), v.To({v.world, km}), IM_COL32(0, 0, 0, 60));
     }
     d->AddRect(v.min, max, Dim);
 
-    // sites
+    // sites: towns by size, hilltops as triangles; ours in blue
+    const ImU32 place = IM_COL32(240, 236, 220, 255);
     for (const Site& site : s_state.sites)
     {
         const ImVec2 p = v.To(site.pos);
-        const ImU32 col = site.owner == Side::West ? Friendly : Dim;
+        const ImU32 col = site.owner == Side::West ? Friendly : place;
         if (site.kind == SiteKind::Hill)
         {
-            d->AddTriangle(ImVec2(p.x, p.y - 4), ImVec2(p.x - 4, p.y + 3), ImVec2(p.x + 4, p.y + 3), col);
+            d->AddTriangleFilled(ImVec2(p.x, p.y - 5), ImVec2(p.x - 5, p.y + 4), ImVec2(p.x + 5, p.y + 4),
+                                 IM_COL32(0, 0, 0, 160));
+            d->AddTriangle(ImVec2(p.x, p.y - 5), ImVec2(p.x - 5, p.y + 4), ImVec2(p.x + 5, p.y + 4), col, 1.5f);
         }
         else
         {
-            const float r = site.kind == SiteKind::Capital ? 5.f : site.kind == SiteKind::City ? 4.f : 2.5f;
+            const float r = site.kind == SiteKind::Capital ? 6.f : site.kind == SiteKind::City ? 5.f : 3.5f;
+            d->AddCircleFilled(p, r + 1.5f, IM_COL32(0, 0, 0, 180));
             d->AddCircleFilled(p, r, col);
         }
-        d->AddText(ImVec2(p.x + 6, p.y - 7), col, site.name.c_str());
+        MapText(d, ImVec2(p.x + 7, p.y - 8), col, site.name.c_str());
     }
 
     // what the West believes about the enemy
@@ -790,9 +1452,9 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
         const ImVec2 a = v.To(offer->insertion), b = v.To(offer->objective);
         d->AddLine(a, b, Accent, 1.5f);
         d->AddCircleFilled(a, 5, Friendly);
-        d->AddText(ImVec2(a.x + 7, a.y + 2), Friendly, "Insertion");
+        MapText(d, ImVec2(a.x + 7, a.y + 2), Friendly, offer->landing ? "LZ" : "Insertion");
         d->AddCircle(b, 9, Accent, 0, 2);
-        d->AddText(ImVec2(b.x + 11, b.y + 2), Accent, "Objective");
+        MapText(d, ImVec2(b.x + 11, b.y + 2), Accent, "Objective");
     }
 }
 
@@ -800,6 +1462,9 @@ void OpenScreen()
 {
     s_phase = Phase::Choosing;
     s_offers = Offers(s_state);
+    // never an insertion in the sea, a forest or a village
+    PlaceInsertions(s_offers, LandingGround);
+    BuildIslandMap();
     s_selected = 0;
     s_confirmNew = false;
     s_savedGrab = GEngine && GEngine->IsMouseGrabbed();
@@ -866,7 +1531,16 @@ void Reset()
     s_phase = Phase::Idle;
     s_spawned.clear();
     s_team.clear();
+    s_lifts.clear();
+    s_supportGroup = OLink<AIGroup>();
     s_playerGroup = OLink<AIGroup>();
+}
+
+void SetTextureFunctions(unsigned int (*make)(const unsigned char* rgba, int width, int height),
+                         void (*free)(unsigned int texture))
+{
+    s_makeTexture = make;
+    s_freeTexture = free;
 }
 
 void Update()
