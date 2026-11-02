@@ -377,7 +377,8 @@ std::vector<int> CountsOf(const EntityAI* ai, const WeaponType* weapon)
 
 // Magazines for `weapon` ("": none) picked instead of a weapon he had `previous`
 // of: as many for its rifle as he had, `fresh` if none; grenade launcher rounds
-// likewise, SecondMuzzleRounds if none.
+// likewise, SecondMuzzleRounds if none. A magazine with a loadoutCount (an
+// RPK-74's 45-round magazines or drums) comes that many.
 std::vector<int> DefaultCounts(const std::string& weapon, const std::vector<int>& previous, int fresh)
 {
     const WeaponType* type = weapon.empty() ? nullptr : WeaponTypes.New(weapon.c_str());
@@ -386,6 +387,13 @@ std::vector<int> DefaultCounts(const std::string& weapon, const std::vector<int>
     {
         const int had = m < previous.size() ? previous[m] : 0;
         counts[m] = had > 0 ? had : m == 0 ? fresh : SecondMuzzleRounds;
+        const MuzzleType* muzzle = type->_muzzles[static_cast<int>(m)];
+        const MagazineType* magazine = muzzle && muzzle->_typicalMagazine ? muzzle->_typicalMagazine.GetRef() : nullptr;
+        const ParamEntry* own = magazine ? magazine->_parClass->FindEntry("loadoutCount") : nullptr;
+        if (own)
+        {
+            counts[m] = own->GetInt();
+        }
     }
     return counts;
 }

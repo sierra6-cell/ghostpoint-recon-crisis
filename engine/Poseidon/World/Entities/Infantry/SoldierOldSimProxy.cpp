@@ -57,6 +57,11 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         // another weapon's magazine in it (the weapon's own is its muzzle's first)
         state.foreignMagazine = slot._magazine && slot._muzzle->_magazines.Size() > 0 &&
                                 slot._magazine->_type != slot._muzzle->_magazines[0];
+        if (slot._magazine)
+        {
+            state.magazine = RString(slot._magazine->_type->GetName());
+            state.magazine.Lower();
+        }
         // its firing mode: the one it is set to, when it is in his hands
         const MagazineSlot& set = _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
                                           GetMagazineSlot(_currentWeapon)._weapon == weapon

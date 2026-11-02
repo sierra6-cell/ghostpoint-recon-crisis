@@ -11,6 +11,10 @@
 #include <Poseidon/Asset/Formats/P3D/OdolToMlod.hpp>
 #include <Poseidon/Asset/Formats/P3D/ODOLLoader.hpp>
 #include <Poseidon/Asset/Formats/RTM/RTMReader.hpp>
+#include <Poseidon/Audio/Streaming/WaveStream.hpp>
+// (windows.h's, through WaveStream.hpp: names used here)
+#undef near
+#undef far
 #include <Poseidon/Graphics/Textures/Image.hpp>
 #include <Poseidon/Graphics/Textures/ImageContainer.hpp>
 #include <Poseidon/Graphics/Textures/PAADecoder.hpp>
@@ -4324,7 +4328,11 @@ const WeaponPlan WeaponPlans[] = {
     {"m24.GUN", "GR_M24", "M21", "M24", true, std::nullopt},
     {"Dragunov.GUN", "GR_SVD", "SVDDragunov", "SVD", true, std::nullopt},
     {"m249.GUN", "GR_M249", "M60", "M249 SAW", true, GR::SightKind::M249},
-    {"RPK74.GUN", "GR_RPK74", "PK", "RPK-74", true, GR::SightKind::AK},
+    // the RPK-74 (the user's RPK_74.blend): on the AK-74 for its single shots and
+    // full auto, from the bipod; its 45-round magazines (the drum's GR_RPK74Drum,
+    // RpkDrum), taking the AK-74's 30-round ones picked up
+    {"RPK74.GUN", "GR_RPK74", "AK74", "RPK-74", true, GR::SightKind::AK, nullptr, nullptr,
+     "\t\tbipod=1;\n\t\thandheldSwayCoef=1.2;\n\t\thandheldRecoilCoef=1.1;\n", 45},
     {"MG3.gun", "GR_MG3", "M60", "MG3", true, GR::SightKind::MG3},
     // Island Thunder's M240G: with iron sights (rear aperture leaf, blade front
     // sight like the M60's), its AN/PVS-4 night sight taken off; and with the
@@ -4645,7 +4653,7 @@ const EastSoldier EastSoldiers[] = {
     {"SoldierEG", "SoldierEB", "ru_grenadier", R"("GR_AK74GL","Throw","Put")",
      R"("AK74","AK74","AK74","AK74","AK74","AK74","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
     {"SoldierEMG", "SoldierEB", "ru_gunner", R"("GR_RPK74","Throw","Put")",
-     R"("GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74")"},
+     R"("GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74")"},
     {"SoldierELAW", "SoldierEB", "ru_rifleman", R"("GR_AK74","RPGLauncher","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","RPGLauncher")"},
     {"SoldierEAT", "SoldierELAW", "ru_rifleman", R"("GR_AK74","AT4Launcher","Throw","Put")",
@@ -4922,8 +4930,30 @@ std::string MagazineList(const std::string& own)
     {
         list += ",\"GR_M16\",\"GR_M4\",\"GR_SA80\",\"M16\",\"M4\"";
     }
+    if (own == "GR_RPK74") // and the RPK-74 its drum
+    {
+        list += ",\"GR_RPK74Drum\"";
+    }
     return list;
 }
+
+// The RPK-74's drum (its 45-round magazine's class, GR_RPK74, with more rounds),
+// and how many of each a soldier picking it takes (loadoutCount: WeaponSelect)
+const char* const RpkDrum = "GR_RPK74Drum";
+constexpr int RpkDrumRounds = 93;
+constexpr int RpkMagazines = 6, RpkDrums = 4;
+
+// Magazines shown in the weapon by their own parts (partMagazines[]: part,
+// magazine class; WeaponType::ShowParts): the one loaded shows
+const std::map<std::string, std::vector<std::pair<const char*, const char*>>> MagazineParts = {
+    {"GR_RPK74",
+     {{"magazine45", "GR_RPK74"},
+      {"magdrum75", RpkDrum},
+      {"magazine30", "GR_AK74"},
+      {"magazine30", "GR_AKS74U"},
+      {"magazine30", "GR_AN94"},
+      {"magazine30", "AK74"}}},
+};
 
 const char* const WeaponBases[][2] = {
     {"Default", nullptr},
@@ -5099,7 +5129,7 @@ float WeaponGroupMoa(const std::string& className)
         {"GR_M24", 0.75f},   // M24 SWS, M118 match
         {"GR_SVD", 1.25f},   // SVD, 7N1 sniper ammunition
         {"GR_M249", 5.0f},   // M249 from the bipod
-        {"GR_RPK74", 4.0f},  // RPK-74, heavier barrel than the AK-74
+        {"GR_RPK74", 1.75f}, // RPK-74, heavier and longer barrel (a little wider than the SVD's)
         {"GR_MG3", 5.0f},    // MG3 from the bipod
         {"GR_M9", 6.0f},     // M9 pistol
         {"GR_M9SD", 7.0f},   // M9 with suppressor
@@ -8533,6 +8563,27 @@ const AttachmentFamily AttachmentFamilies[] = {
      "GrenadesMuzzle",
      {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}},
      true},
+    // The RPK-74 (the user's RPK_74.blend): the AK-74's side-rail optics, and
+    // its 45-round magazines or drums (the weapon's own magazine either way:
+    // what is loaded shows, MagazineParts)
+    {"GR_RPK74",
+     "i",
+     "ak_74_proxy_lod5_1100m",
+     {{"Optic",
+       {{"i", "Iron sights", {}, SightRange1000},
+        {"p", "1P78", {"sight_1p78"}, NoSightRange},
+        {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
+      {"Magazine",
+       {{"", "45-round", {}},
+        {"y", "Drum",
+         {},
+         "\t\tmagazines[]={\"GR_RPK74Drum\",\"GR_RPK74\",\"GR_AK74\",\"GR_AKS74U\",\"GR_AN94\",\"AK74\"};\n"}}}},
+     {},
+     {},
+     false,
+     "AK74GrenadeLauncher",
+     "GrenadesMuzzle",
+     {{"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
 };
 
 // Weapons Ghost Recon made in versions with and without an attachment, each its
@@ -8670,6 +8721,93 @@ std::vector<std::string> WriteCrackSounds(const fs::path& folder)
         names.push_back("\\gr\\s\\" + file);
     }
     return names;
+}
+
+// The M240's report from the stock M60's (Sound.pbo's weapons\m60mgun.wss, a
+// tenth of a second): deeper and snappier than the M249's. Played a quarter
+// slower (lower; the length that adds taken back by a faster fall after the
+// blast's front), a short low thump under the front (the heavier round), and
+// driven a little into saturation (punch). Written as 16-bit mono WAV; false
+// when the stock sound is not found. `work` holds the stock file.
+bool WriteHeavyMgReport(const fs::path& cwaDir, const fs::path& work, const fs::path& out)
+{
+    fs::create_directories(work);
+    PboCommand::Extract((cwaDir / "DTA" / "Sound.pbo").string(), work.string(), "m60mgun.wss");
+    fs::path stock;
+    for (auto e = fs::recursive_directory_iterator(work); e != fs::recursive_directory_iterator(); ++e)
+    {
+        if (e->is_regular_file() && Lower(e->path().filename().string()) == "m60mgun.wss")
+        {
+            stock = e->path();
+        }
+    }
+    if (stock.empty())
+    {
+        return false;
+    }
+    const std::vector<uint8_t> file = ReadFile(stock);
+    Poseidon::WaveStream* ws = Poseidon::SoundLoadMemory(file.data(), file.size(), ".wss");
+    if (!ws)
+    {
+        return false;
+    }
+    Poseidon::WAVEFORMATEX format{};
+    ws->GetFormat(format);
+    std::vector<int16_t> in(std::max(0, ws->GetUncompressedSize()) / 2);
+    ws->GetData(in.data(), 0, static_cast<int>(in.size() * 2));
+    delete ws;
+    const int rate = static_cast<int>(format.nSamplesPerSec);
+    if (format.wBitsPerSample != 16 || format.nChannels != 1 || in.empty() || rate <= 0)
+    {
+        return false;
+    }
+    constexpr float Pitch = 0.75f;     // played this fast (lower)
+    constexpr float Front = 0.012f;    // the blast's front, kept whole (seconds)
+    constexpr float Fall = 0.035f;     // then falling this fast (time constant, seconds)
+    constexpr float ThumpHz = 65.0f;   // the low thump: its pitch,
+    constexpr float ThumpLevel = 0.5f; // its share of the peak,
+    constexpr float ThumpFall = 0.03f; // and how fast it dies away
+    constexpr float Drive = 1.8f;      // into saturation
+    const int length = static_cast<int>(in.size() / Pitch);
+    std::vector<float> s(length);
+    float peak = 1e-6f;
+    for (int i = 0; i < length; i++)
+    {
+        const float at = i * Pitch;
+        const int a = static_cast<int>(at);
+        const float f = at - a;
+        const float x = in[a] * (1 - f) + (a + 1 < static_cast<int>(in.size()) ? in[a + 1] : 0) * f;
+        const float t = static_cast<float>(i) / rate;
+        s[i] = x / 32768.0f * (t < Front ? 1 : std::exp(-(t - Front) / Fall));
+        peak = std::max(peak, std::fabs(s[i]));
+    }
+    for (int i = 0; i < length; i++)
+    {
+        const float t = static_cast<float>(i) / rate;
+        const float attack = std::min(1.0f, t / 0.002f); // (no click)
+        s[i] += peak * ThumpLevel * attack * std::exp(-t / ThumpFall) * std::sin(2 * 3.14159265f * ThumpHz * t);
+        s[i] = std::tanh(Drive * s[i] / peak);
+    }
+    float top = 1e-6f;
+    for (float x : s)
+    {
+        top = std::max(top, std::fabs(x));
+    }
+    fs::create_directories(out.parent_path());
+    std::ofstream o(out, std::ios::binary);
+    auto u32 = [&o](uint32_t x) { o.write(reinterpret_cast<const char*>(&x), 4); };
+    auto u16 = [&o](uint16_t x) { o.write(reinterpret_cast<const char*>(&x), 2); };
+    o.write("RIFF", 4);
+    u32(36 + length * 2);
+    o.write("WAVEfmt ", 8);
+    u32(16), u16(1), u16(1), u32(rate), u32(rate * 2), u16(2), u16(16);
+    o.write("data", 4);
+    u32(length * 2);
+    for (float x : s)
+    {
+        u16(static_cast<uint16_t>(static_cast<int16_t>(x / top * 30000)));
+    }
+    return true;
 }
 
 // A suppressed rifle's report from its plain one (16-bit PCM WAV): a suppressor
@@ -9634,12 +9772,18 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             cfg << "\t\tclass AK74Muzzle: AK74\n\t\t{\n\t\t\tmagazines[]={" << MagazineList("AK74") << "};\n\t\t};\n";
         }
+        const bool rpk = std::string(plan.className) == "GR_RPK74";
         if (plan.ownMagazine)
         {
+            const std::string magazineName = rpk ? "\"RPK-74 45-round\"" : name;
             cfg << "\t\tscopeMagazine=2;\n"
-                << "\t\tdisplayNameMagazine=" << name << ";\n"
-                << "\t\tshortNameMagazine=" << name << ";\n"
+                << "\t\tdisplayNameMagazine=" << magazineName << ";\n"
+                << "\t\tshortNameMagazine=" << magazineName << ";\n"
                 << "\t\tmagazines[]={" << MagazineList(plan.className) << "};\n";
+            if (rpk)
+            {
+                cfg << "\t\tloadoutCount=" << RpkMagazines << ";\n";
+            }
             std::string capacity = root.ChildText("MagazineCapacity");
             std::string velocity = root.ChildText("VelocityCoefficient0");
             if (plan.capacity > 0)
@@ -9784,13 +9928,15 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             for (auto [key, value] : modeValues(f, plan.displayName, true))
             {
                 // Ghost Recon gave the M240 the M249's burst: the M240 fires
-                // the stock M60's report instead, a short single shot each
-                // round (so at its own rate), pitched down: deeper and
-                // snappier than the M249's looped burst
+                // the stock M60's report instead (made deeper and snappier,
+                // WriteHeavyMgReport), a short single shot each round (so at
+                // its own rate)
                 const bool m240 = std::string(plan.className).rfind("GR_M240", 0) == 0;
                 if (m240 && key == "sound[]")
                 {
-                    value = "{\"Weapons\\M60mgun\",3.16228,0.85}";
+                    static const bool heavy = WriteHeavyMgReport(cwaDir, staging.parent_path() / "stocksounds",
+                                                                 staging / "s" / "m240_report.wav");
+                    value = heavy ? "{\"\\gr\\s\\m240_report.wav\",3.16228,1}" : "{\"Weapons\\M60mgun\",3.16228,0.85}";
                 }
                 else if (m240 && key == "soundContinuous")
                 {
@@ -9807,6 +9953,19 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         if (const auto parts = GBlendParts.find(plan.className); parts != GBlendParts.end())
         {
             cfg << "\t\tpartSelections[]={" << QuotedList(parts->second) << "};\n";
+            if (const auto shown = MagazineParts.find(plan.className); shown != MagazineParts.end())
+            {
+                std::vector<std::string> pairs;
+                for (const auto& [part, magazine] : shown->second)
+                {
+                    if (std::find(parts->second.begin(), parts->second.end(), part) != parts->second.end())
+                    {
+                        pairs.push_back(part);
+                        pairs.push_back(magazine);
+                    }
+                }
+                cfg << "\t\tpartMagazines[]={" << QuotedList(pairs) << "};\n";
+            }
             if (const AttachmentFamily* family = FamilyOf(plan.className))
             {
                 cfg << "\t\thiddenSelections[]={"
@@ -9841,6 +10000,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             }
         }
         cfg << "\t};\n";
+        if (rpk)
+        {
+            cfg << "\tclass " << RpkDrum << ": " << plan.className << "\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
+                << "\t\tdisplayNameMagazine=\"RPK-74 drum\";\n\t\tshortNameMagazine=\"RPK-74 drum\";\n"
+                << "\t\tcount=" << RpkDrumRounds << ";\n\t\tloadoutCount=" << RpkDrums << ";\n\t};\n";
+        }
         converted++;
         std::cout << "  " << plan.gun << " -> " << plan.className << " (" << qob.filename().string() << ")"
                   << std::endl;

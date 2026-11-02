@@ -340,6 +340,11 @@ public:
 	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartRound};
 	mutable AutoArray<int> _partKind;
 	mutable AutoArray<RString> _partMode;
+	// the magazine classes a part is (partMagazines[]: part, class, part, class...;
+	// here ";class;class;", lower case, "" for a part that is none): shown only
+	// with one of them loaded (with none of the parts' loaded, the weapon's own
+	// first magazine's), and taken out on reloading
+	mutable AutoArray<RString> _partMagazines;
 	// The barrel (part "barrel"), kicked back on each shot (barrelRecoil metres,
 	// back in place in barrelReturn seconds): towards the breech, from the muzzle
 	mutable AnimationSection _barrel;
@@ -377,6 +382,7 @@ public:
 		bool reloading = false;
 		bool foreignMagazine = false; // another weapon's magazine in it (an M249's STANAG)
 		RString mode;                 // its firing mode's name, lower case ("": not known)
+		RString magazine;             // the magazine's class in it, lower case ("": not known)
 	};
 	// Shows this weapon's parts in its model and hides the others (every LOD).
 	void ShowParts(const PartState &state) const;
