@@ -13,6 +13,12 @@ Gameplay systems to come back to after the first playable version.
 - Rework damage models and physics
 - Destructible cover
 - Dynamic open world campaign (started: see [CAMPAIGN.md](CAMPAIGN.md))
+  - Dynamic weather on the campaign clock: not random, but fronts and
+    patterns that pass over time. Weather limits aircraft on both sides, the
+    Russians a bit more than the US.
+  - Aircraft for the player in order: first the Chinook (transport,
+    evacuation), then the UH-60 (transport, more dangerous insertions and
+    extractions, light CAS), then the Apache.
 - Anti-materiel rifles
 - Crew-served weapons
 - Rework reload animations
