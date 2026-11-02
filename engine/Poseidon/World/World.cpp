@@ -11,6 +11,7 @@
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+#include <Poseidon/World/Entities/Infantry/MoveActions.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Input/CheatCode.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
@@ -764,6 +765,13 @@ void World::Simulate(float deltaT, bool& enableDraw)
     if (_cameraEffect)
     {
         _showMap = false;
+    }
+    // reloading takes the rifle off the eye: out of the sights (he aims again
+    // himself once the new magazine is in)
+    if (const Man* man = person ? dynamic_cast<const Man*>(person.GetLink()) : nullptr;
+        man && _camTypeMain == CamGunner && man->IsActionInProgress(MFReload))
+    {
+        _camTypeMain = _cameraExternal ? CamExternal : CamInternal;
     }
 
     bool enableExternal = USER_CONFIG.IsEnabled(DT3rdPersonView);

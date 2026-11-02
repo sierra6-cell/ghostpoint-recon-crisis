@@ -868,7 +868,8 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
         switch (b.row)
         {
             case PanelRow::Team:
-                on = b.value == int(team);
+                // (Squad only when picked: with nobody selected, no button is)
+                on = b.value == int(TeamMain) ? Squad::WholeSquadSelected() : b.value == int(team);
                 break;
             case PanelRow::Rules:
                 on = b.value == int(orders.rules);
@@ -922,7 +923,8 @@ bool CStaticMapMain::SquadPanelClick(float x, float y)
         const Team team = Squad::SelectedTeam();
         if (b.row == PanelRow::Team)
         {
-            Squad::SelectOrderTeam(myGroup, Team(b.value));
+            // pressed again: deselected
+            Squad::ToggleOrderTeam(myGroup, Team(b.value));
             _teamPointIndex = -1;
         }
         else if (b.row == PanelRow::Order)
