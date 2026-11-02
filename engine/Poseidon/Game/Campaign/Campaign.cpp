@@ -96,8 +96,9 @@ struct Lift
     std::string afterUnload;   // run for the cargo group (gpcampgroup) once out
     Pos lz, exit;
     bool landing = false, unloaded = false, leaving = false;
-    float landingAt = 0, nextGetOut = 0, leftAt = 0;
-    float nextNudge = 0; // a stalled pilot is ordered on directly, at most this often
+    float landingAt = 0, unloadedAt = 0, nextGetOut = 0, leftAt = 0;
+    float nextNudge = 0;     // a stalled pilot is ordered on directly, at most this often
+    float nextLandOrder = 0; // and one that has not landed is told to again
 };
 std::vector<Lift> s_lifts;
 bool s_onGround = true; // the team is on the island: the mission area counts
@@ -923,16 +924,35 @@ void UpdateLifts()
             Exec(h + " land \"GET OUT\"");
             lift.landing = true;
             lift.landingAt = s_clock;
+            lift.nextLandOrder = s_clock + 15;
         }
         if (lift.landing && !lift.unloaded)
         {
             const float height = EvalFloat("(getPos " + h + ") select 2");
             const float speed = std::fabs(EvalFloat("speed " + h));
-            // down (or as near as the ground lets it after a minute)
-            if ((height < 2.5f && speed < 8) || (s_clock - lift.landingAt > 60 && height < 8 && speed < 15))
+            if (height < 3 && speed < 8)
             {
                 lift.unloaded = true;
+                lift.unloadedAt = s_clock;
                 lift.nextGetOut = s_clock;
+            }
+            else if (s_clock - lift.landingAt > 60 && Distance(at, lift.lz) < 350)
+            {
+                // a minute hovering near its LZ without getting down (the
+                // pilot found nowhere to land): set it on the ground there
+                const Pos p = Nearest(at, 80, LandingGround);
+                Exec(h + " setPos " + ScriptPos(p));
+                LOG_INFO(Mission, "Campaign: {} could not land; set down at {:.0f}, {:.0f}", h, p.x, p.z);
+                lift.unloaded = true;
+                lift.unloadedAt = s_clock;
+                lift.nextGetOut = s_clock + 1;
+            }
+            else if (s_clock >= lift.nextLandOrder)
+            {
+                // the landing order again (another helicopter, or the ground,
+                // may have put the pilot off)
+                Exec(h + " land \"GET OUT\"");
+                lift.nextLandOrder = s_clock + 15;
             }
         }
         if (lift.unloaded && !lift.leaving)
@@ -945,7 +965,10 @@ void UpdateLifts()
                     if (Aboard(man))
                     {
                         GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
-                        Exec("unassignVehicle gpcampman; gpcampman action [\"GETOUT\", " + h + "]");
+                        // still in after 20 s on the ground: ejected
+                        const char* action = s_clock - lift.unloadedAt > 20 ? "EJECT" : "GETOUT";
+                        Exec("unassignVehicle gpcampman; gpcampman action [\"" + std::string(action) + "\", " + h +
+                             "]");
                     }
                 }
                 lift.nextGetOut = s_clock + 4;
@@ -1085,14 +1108,25 @@ void BuildMission()
                                    ", 30]; gpcampwp setWaypointType \"SAD\"";
         const float dir = std::atan2(s_mission.objective.x - s_mission.insertion.x,
                                      s_mission.objective.z - s_mission.insertion.z);
-        Pos lz = Nearest({s_mission.insertion.x + 80 * std::cos(dir), s_mission.insertion.z - 80 * std::sin(dir)}, 60,
-                         LandingGround);
-        if (Distance(lz, s_mission.insertion) < 40)
+        // its LZ well clear of the team's (two helicopters landing side by
+        // side collide): to the right, the left or behind, 180 m off
+        const float right = std::atan2(1.f, 0.f); // 90 degrees
+        Pos lz{s_mission.insertion.x + 180 * std::cos(dir), s_mission.insertion.z - 180 * std::sin(dir)};
+        for (const float turn : {0.f, 2 * right, -right})
         {
-            lz = {s_mission.insertion.x + 50 * std::cos(dir), s_mission.insertion.z - 50 * std::sin(dir)};
+            const float a = dir + right + turn; // right of the objective's bearing, then left, then behind
+            const Pos want{s_mission.insertion.x + 180 * std::sin(a), s_mission.insertion.z + 180 * std::cos(a)};
+            const Pos p = Nearest(want, 60, LandingGround);
+            if (LandingGround(p) && Distance(p, s_mission.insertion) >= 140)
+            {
+                lz = p;
+                break;
+            }
         }
         Spawned support = SpawnGroup(TWest, -1, s_mission.friendlySupport, lz, 10, 0.5f);
-        const Pos from2{from.x + (lz.x - s_mission.insertion.x), from.z + (lz.z - s_mission.insertion.z)};
+        // and it comes in behind the first, on its own line, so the two
+        // never meet on the approach
+        const Pos from2 = Away(lz, s_mission.objective, 3300);
         if (s_onGround || !SpawnLift(from2, lz, from2, support.soldiers, support.group, attack))
         {
             Waypoints(support.group, attack);
