@@ -535,6 +535,14 @@ bool EntityAI::ReloadMagazineTimed(int s, int m, bool afterAnimation)
     Magazine* oldMagazine = slot._magazine;
     if (oldMagazine == magazine)
     {
+        // the action worked by hand after a round that did not cycle it
+        // (Magazine::_uncycled): the same magazine, its next round chambered
+        if (magazine->_uncycled)
+        {
+            magazine->_uncycled = false;
+            magazine->_reloadMagazine = afterAnimation ? 0 : slot._muzzle->_magazineReloadTime * 0.5f;
+            return true;
+        }
         // FIX: do not reload magazine with itself
         return false;
     }
@@ -1851,6 +1859,10 @@ bool EntityAI::GetWeaponLoaded(int weapon) const
     {
         return false; // not loaded
     }
+    if (magazine->_uncycled)
+    {
+        return false; // the last round did not cycle the action: reload
+    }
     if (IsActionInProgress(MFReload))
     {
         return false; // not loaded
@@ -2113,8 +2125,21 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
             {
                 range = set;
             }
-            WeaponHandling::ZeroedDirection(m, e, s, range, aInfo->_initSpeed,
-                                            round->AirFriction(), round->CoefGravity(), d);
+            // (a magazine of other rounds, subsonic ones, with the sights still
+            // set for the weapon's regular rounds: zeroAs; theirs fall short)
+            float zeroSpeed = aInfo->_initSpeed, zeroFriction = round->AirFriction();
+            if (aInfo->_zeroAs.GetLength() > 0)
+            {
+                if (const Ref<MagazineType> regular = MagazineTypes.New(aInfo->_zeroAs))
+                {
+                    zeroSpeed = regular->_initSpeed;
+                    if (const ParamEntry* friction = regular->_parClass->FindEntry("bulletAirFriction"))
+                    {
+                        zeroFriction = *friction;
+                    }
+                }
+            }
+            WeaponHandling::ZeroedDirection(m, e, s, range, zeroSpeed, zeroFriction, round->CoefGravity(), d);
             wDirection = Vector3(d[0], d[1], d[2]);
         }
     }
@@ -2599,6 +2624,13 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     int burst = mode->_mult;
     saturateMin(burst, magazine->_ammo);
     magazine->_ammo -= burst;
+    // a subsonic round fired without the suppressor: too little gas to cycle
+    // the action, so the next is not chambered until he reloads
+    if (magazine->_type->_cyclesSuppressedOnly && slot._weapon && !slot._weapon->_suppressed && magazine->_ammo > 0)
+    {
+        magazine->_uncycled = true;
+        magazine->_burstLeft = 0;
+    }
     // Infinite ammo cheat — refund the burst we just consumed.  Hook
     // lives here so it covers MGun / shell / missile firing through
     // the single ammo-decrement chokepoint, and stays inactive for AI

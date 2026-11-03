@@ -333,6 +333,15 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             const Magazine* magazine = slot._magazine;
             const MagazineType* mType = magazine ? magazine->_type : nullptr;
             int best = FindMagazineByType(slot._muzzle, mType);
+            // a round that did not cycle the action: the reload works it by hand
+            // on the same magazine
+            for (int i = 0; magazine && magazine->_uncycled && i < NMagazines(); i++)
+            {
+                if (GetMagazine(i) == magazine)
+                {
+                    best = i;
+                }
+            }
             if (best >= 0)
             {
                 const Magazine* magazine = GetMagazine(best);

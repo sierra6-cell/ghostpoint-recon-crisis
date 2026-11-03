@@ -644,6 +644,19 @@ float Man::SightRangeFor(const WeaponType* weapon) const
             zero = WeaponHandling::ZeroRange(slot._magazine->_type->_initSpeed);
         }
     }
+    // a sight with only a few settings: the one nearest
+    if (weapon->_sightRanges.Size() > 0)
+    {
+        float best = weapon->_sightRanges[0];
+        for (int i = 1; i < weapon->_sightRanges.Size(); i++)
+        {
+            if (std::fabs(weapon->_sightRanges[i] - zero) < std::fabs(best - zero))
+            {
+                best = weapon->_sightRanges[i];
+            }
+        }
+        return best;
+    }
     return std::clamp(std::round(zero / 100) * 100, 100.0f, weapon->_sightRangeMax);
 }
 
@@ -659,7 +672,16 @@ void Man::StepSightRange(int step)
     {
         return;
     }
-    const float range = std::clamp(now + step * 100.0f, 100.0f, weapon->_sightRangeMax);
+    float range = std::clamp(now + step * 100.0f, 100.0f, weapon->_sightRangeMax);
+    // a sight with only a few settings: the next of them
+    const AutoArray<float>& settings = weapon->_sightRanges;
+    for (int i = 0; i < settings.Size(); i++)
+    {
+        if (settings[i] == now)
+        {
+            range = settings[std::clamp(i + step, 0, settings.Size() - 1)];
+        }
+    }
     for (int i = 0; i < _sightRangeWeapon.Size(); i++)
     {
         if (_sightRangeWeapon[i] == weapon)

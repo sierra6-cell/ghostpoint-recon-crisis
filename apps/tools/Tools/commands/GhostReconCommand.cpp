@@ -1465,10 +1465,10 @@ fs::path FindBlender()
 //   W <vertex> <group> <weight> [<group> <weight>...]
 //   T <n> <stem>|<path> texture n: the image file's name and full path
 //   F <n> then per corner: <position> u v nx ny nz   (one triangle, texture n)
-//   E <name> x y z      an empty
+//   E <name> x y z      an empty (an arrow: also <name>_end, 2 cm along it)
 // Left out: what the render hides and collections named "ignore".
 const char* BlendDumpScript = R"PY(
-import bpy, os, sys
+import bpy, mathutils, os, sys
 out = sys.argv[sys.argv.index("--") + 1]
 dg = bpy.context.evaluated_depsgraph_get()
 def ignored(ob):
@@ -1496,6 +1496,9 @@ for ob in bpy.context.scene.objects:
     if ob.type == 'EMPTY':
         p = m.translation
         lines.append("E %s %r %r %r" % (ob.name.replace(" ", "_"), p.x, p.y, p.z))
+        if ob.empty_display_type == 'SINGLE_ARROW':
+            e = p + (m.to_3x3() @ mathutils.Vector((0, 0, 1))).normalized() * 0.02
+            lines.append("E %s_end %r %r %r" % (ob.name.replace(" ", "_"), e.x, e.y, e.z))
         continue
     if ob.type != 'MESH':
         continue
@@ -4824,8 +4827,9 @@ const WeaponPool WeaponPools[] = {
     {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47","GR_AN94","GR_9A91","GR_Groza","GR_Bizon")",
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     {"East", "Sniper", R"("GR_SVD","GR_SVDS","GR_AK74")", GR_EAST_PISTOLS, ""},
-    // (GR_AK47 the AKM, as the AKMS here: AttachmentOption::forWho)
-    {"East", "Spetsnaz", R"("GR_AKS74U","GR_AK47","GR_AK74","GR_AN94","GR_9A91","GR_Groza","GR_Bizon")",
+    // (the AKM theirs as the AKMS, its folding stock: GR_AK47_ix; every
+    // attachment theirs, AttachmentOption::forWho)
+    {"East", "Spetsnaz", R"("GR_AKS74U","GR_AK47_ix","GR_AK74","GR_AN94","GR_9A91","GR_Groza","GR_Bizon")",
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     // (the AKM in place of the vz. 58)
     {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_FAL","GR_M16","GR_SA25","GR_Z84")",
@@ -4964,7 +4968,10 @@ constexpr int RpkMagazines = 6, RpkDrums = 4;
 // bullet that slows less and goes through less), so the suppressor leaves only
 // a cough (the MP5SD's report)
 const char* const AkmSubsonic = "GR_AK47SD";
-const char* const AkmSubsonicLines = "\t\tinitSpeed=310;\n\t\tbulletAirFriction=-0.0006;\n\t\tbulletPenetration=3;\n";
+// (fired without the suppressor they do not cycle the action; the sights stay
+// set for the regular rounds, which these fall short of)
+const char* const AkmSubsonicLines = "\t\tinitSpeed=310;\n\t\tbulletAirFriction=-0.0006;\n\t\tbulletPenetration=3;\n"
+                                     "\t\tcyclesSuppressedOnly=1;\n\t\tzeroAs=\"GR_AK47\";\n";
 
 // Magazines shown in the weapon by their own parts (partMagazines[]: part,
 // magazine class; WeaponType::ShowParts): the one loaded shows
@@ -8508,7 +8515,8 @@ struct AttachmentFamily
 const char* const SightRange800 = "\t\tsightRangeMax=800;\n";
 const char* const SightRange1000 = "\t\tsightRangeMax=1000;\n";
 const char* const NoSightRange = "\t\tsightRangeMax=0;\n";
-const char* const SightRange500 = "\t\tsightRangeMax=500;\n"; // (the AKS-74U's flip sight)
+// (the AKS-74U's flip sight: 200 and 400 m, nothing between)
+const char* const AksSightRanges = "\t\tsightRangeMax=400;\n\t\tsightRanges[]={200,400};\n";
 // The M4A1 and the M16A4 (the user's M4.blend and M16.blend), with the same
 // rails: the heat shields cover those nothing is mounted on (the M203, with its
 // leaf sight on the top front rail, takes both the lower and the top front).
@@ -8613,9 +8621,12 @@ const AttachmentFamily AttachmentFamilies[] = {
      "GrenadesMuzzle",
      {{"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
     // The AKM (the user's akm.blend): the AK-74's Russian optics and the SVD's
-    // PSO-1 ("q") on the side rail, the PBS-1 on subsonic rounds, the GP-25,
-    // and the AKMS's folding stock. The Resistance gets only the GP-25 and the
-    // PSO-1, the Spetsnaz the AKMS and the suppressor too.
+    // PSO-1 ("q") on the side rail, the PBS-1, the GP-25, the AKMS's folding
+    // stock, and its rounds: regular or subsonic (AkmSubsonic, with or
+    // without the suppressor). The PBS-1 on regular rounds muffles the report but their crack
+    // still carries; on subsonic ones it is quiet; subsonic rounds without it
+    // do not cycle the action. The Resistance gets only the GP-25 and the
+    // PSO-1, the Spetsnaz everything.
     {"GR_AK47",
      "i",
      "ak_74_proxy_lod5_1100m",
@@ -8625,31 +8636,34 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"p", "1P78", {"sight_1p78"}, NoSightRange, "East"},
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange, "East"},
         {"q", "PSO-1", {"sight_pso-1"}, NoSightRange, "East,Resistance"}}},
-      {"Muzzle",
-       {{"", "None", {}},
-        {"s", "PBS-1", {"suppressor_pbs-1"},
-         "\t\tmagazines[]={\"GR_AK47SD\",\"GR_AK47\",\"AK47\"};\n", "Spetsnaz"}}},
+      {"Muzzle", {{"", "None", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}, nullptr, "Spetsnaz"}}},
       {"Underbarrel", {{"", "None", {}}, {"g", "GP-25", {"gp25"}}}},
-      {"Stock", {{"", "AKM", {"woodenstock"}}, {"x", "AKMS", {"collapsiblestock"}, nullptr, "Spetsnaz"}}}},
+      {"Stock", {{"", "AKM", {"woodenstock"}}, {"x", "AKMS", {"collapsiblestock"}, nullptr, "Spetsnaz"}}},
+      {"Ammunition",
+       {{"", "Regular", {}},
+        {"u", "Subsonic", {}, "\t\tmagazines[]={\"GR_AK47SD\",\"GR_AK47\",\"AK47\"};\n", "Spetsnaz"}}}},
      {},
      {},
      true,
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
      {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
-    // The AKS-74U (the user's aks_74u.blend): the OKP-7 and the PBS-1 (its
-    // rounds stay supersonic: its own report muffled)
+    // The AKS-74U (the user's aks_74u.blend): the OKP-7, the 1PN58 and the
+    // PBS-1 (its rounds stay supersonic: its own report muffled)
     {"GR_AKS74U",
      "i",
      "ak_74_proxy_lod5_1100m",
-     {{"Optic", {{"i", "Iron sights", {}, SightRange500}, {"r", "OKP-7", {"sight_okp-7"}, NoSightRange}}},
+     {{"Optic",
+       {{"i", "Iron sights", {}, AksSightRanges},
+        {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
+        {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
       {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}}},
      {},
      {},
      true,
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
-     {{"r", {GR::SightKind::OKP7, "okp7"}}},
+     {{"r", {GR::SightKind::OKP7, "okp7"}}, {"n", {GR::SightKind::PN58, "1pn58"}}},
      true},
 };
 
@@ -9153,6 +9167,17 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     cfg << "\t\tmuzzlePos=\"usti hlavne sd\";\n\t\tmuzzleEnd=\"konec hlavne sd\";\n\t\tsuppressed=1;\n";
                     // each mode's report: the MP5SD's single shot or burst, quieter
                     std::string modes = GModeText[weapon];
+                    // a weapon with a choice of rounds (the AKM): on its regular,
+                    // supersonic ones the report is muffled like the AK-74's; on
+                    // subsonic ones the MP5SD's, a little louder (a rifle's gas)
+                    const bool roundsChoice = std::any_of(family.slots.begin(), family.slots.end(), [](const auto& s)
+                    {
+                        return std::any_of(s.options.begin(), s.options.end(),
+                                           [](const AttachmentOption& o) { return std::string(o.code) == "u"; });
+                    });
+                    const bool subsonic = chose("u");
+                    const bool muffledOwn = family.supersonicSuppressed || (roundsChoice && !subsonic);
+                    const char* subsonicVolume = subsonic ? "0.45" : "0.3";
                     const std::string key = "sound[]={\"";
                     for (size_t at = modes.find(key); at != std::string::npos; at = modes.find(key, at + 1))
                     {
@@ -9163,12 +9188,12 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                         }
                         const std::string old = modes.substr(from, end - from);
                         const bool burst = old.find("_sf.wav") != std::string::npos;
-                        std::string sd =
-                            std::string("\\gr\\s\\") + (burst ? "w_smp5_sf.wav" : "w_smp5_ss.wav") + "\",0.3,1";
+                        std::string sd = std::string("\\gr\\s\\") + (burst ? "w_smp5_sf.wav" : "w_smp5_ss.wav") + "\"," +
+                                         subsonicVolume + ",1";
                         // a rifle whose rounds stay supersonic: its own report
                         // muffled, louder than a subsonic suppressor's
                         const size_t name = old.rfind('\\'), quote = old.find('"');
-                        if (family.supersonicSuppressed && name != std::string::npos && quote != std::string::npos)
+                        if (muffledOwn && name != std::string::npos && quote != std::string::npos)
                         {
                             const std::string wav = old.substr(name + 1, quote - name - 1);
                             const std::string own = fs::path(wav).stem().string() + "_sd.wav";
@@ -9505,7 +9530,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 {
                     std::string engine;
                     const std::string lower = Lower(stem);
-                    for (size_t cut = lower.find('_'); cut != std::string::npos && engine.empty();
+                    // (only those `gr obj` wrote, in its obj folder: a stock ArmA
+                    // texture can look the same, ak47_v58_mirtopd)
+                    const bool exported = Lower(fs::path(path).parent_path().filename().string()) == "obj";
+                    for (size_t cut = lower.find('_'); exported && cut != std::string::npos && engine.empty();
                          cut = lower.find('_', cut + 1))
                     {
                         if (auto prefix = texPrefixOf(lower.substr(0, cut)))

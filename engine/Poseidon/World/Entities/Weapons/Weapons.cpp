@@ -375,6 +375,10 @@ void MagazineType::Init(const char* name)
     _initSpeed = cls >> "initSpeed";
     _invInitSpeed = 1.0 / _initSpeed;
     _reloadAction = ManAction(int(cls >> "reloadAction"));
+    const ParamEntry* cycles = cls.FindEntry("cyclesSuppressedOnly");
+    _cyclesSuppressedOnly = cycles && static_cast<int>(*cycles) != 0;
+    const ParamEntry* zeroAs = cls.FindEntry("zeroAs");
+    _zeroAs = zeroAs ? RStringB(*zeroAs) : RStringB();
 
     const ParamEntry* entry = cls.FindEntry("valueMagazine");
     if (entry)
@@ -1047,7 +1051,15 @@ void WeaponType::Init(const char* name)
     {
         _sightRangeMax = *range;
     }
-    _bipod = WeaponHandling::HasBipod(traits, _handling);
+    _sightRanges.Clear();
+    if (const ParamEntry* ranges = cls.FindEntry("sightRanges"); ranges && ranges->IsArray() && _sightRangeMax > 0)
+    {
+        for (int i = 0; i < ranges->GetSize(); i++)
+        {
+            _sightRanges.Add(float((*ranges)[i]));
+        }
+    }
+    _bipod =WeaponHandling::HasBipod(traits, _handling);
     entry = cls.FindEntry("bipod");
     if (entry)
     {
