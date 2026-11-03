@@ -124,6 +124,8 @@ struct Squad
     bool woods = false;  // ... in woods (or only out on the flank)
     float nextOrder = 0; // its move order is given again when it stalls
     Pos lastAt;          // its leader when the order was last given
+    Pos leg;             // where its current move order goes
+    bool clearing = false; // at the objective, seeking and destroying
 };
 Squad s_squad;
 
@@ -1580,14 +1582,39 @@ void SquadOrder(const std::string& script)
     Waypoints(s_squad.group, script);
 }
 
+// The squad goes on foot: never into a vehicle. (A group's move over 200 m
+// orders its men into vehicles; the nearest is the Black Hawk that brought
+// them, and they stood waiting to board it while it waited for them.)
+void SquadOnFoot()
+{
+    for (const auto& man : s_squad.soldiers)
+    {
+        Person* person = man ? dyn_cast<Person>(man.GetLink()) : nullptr;
+        if (AIUnit* unit = person ? person->Brain() : nullptr)
+        {
+            unit->AllowGetIn(false);
+            unit->OrderGetIn(false);
+        }
+    }
+}
+
+// The squad's next leg towards `to`: at most 150 m (under the 200 m at
+// which a group's move sends its men looking for vehicles).
+constexpr float SquadLeg = 150;
+void SquadMoveTowards(Pos at, Pos to)
+{
+    const float d = Distance(at, to);
+    s_squad.leg = d <= SquadLeg ? to : Pos{at.x + (to.x - at.x) / d * SquadLeg, at.z + (to.z - at.z) / d * SquadLeg};
+    SquadOnFoot();
+    SquadOrder("gpcampgroup move " + ScriptPos(s_squad.leg));
+}
+
 void SquadAssault(const std::string& why)
 {
     s_squad.phase = SquadPhase::Assault;
-    s_squad.nextOrder = s_clock + 30;
+    s_squad.nextOrder = 0;
     SquadOrder("{_x setUnitPos \"AUTO\"} forEach units gpcampgroup; gpcampgroup setCombatMode \"RED\"; "
-               "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup move " +
-               ScriptPos(s_mission.objective) + "; gpcampwp = gpcampgroup addWaypoint [" +
-               ScriptPos(s_mission.objective) + ", 30]; gpcampwp setWaypointType \"SAD\"");
+               "gpcampgroup setBehaviour \"COMBAT\"");
     // the radio call and the action are spent
     Exec("1 setRadioMsg \"NULL\"; if (gpcampact >= 0) then {player removeAction gpcampact}; gpcampact = -1");
     Hint("Rifle squad: going in (" + why + ").");
@@ -1629,25 +1656,28 @@ void UpdateSquad()
         {
             subgroup->ClearAllCommands();
         }
-        SquadOrder("{[_x] allowGetIn true} forEach units gpcampgroup");
+        SquadOnFoot();
         s_squad.phase = SquadPhase::Flanking;
         s_squad.nextOrder = 0;
         LOG_INFO(Mission, "Campaign: rifle squad out ({} vehicles unassigned), flanking", vehicles);
     }
     if (s_squad.phase == SquadPhase::Assault)
     {
-        if (s_clock >= s_squad.nextOrder && Distance(at, s_mission.objective) > 80)
+        // leg by leg onto the objective, then seek and destroy there
+        const float left = Distance(at, s_mission.objective);
+        if (!s_squad.clearing && left <= SquadLeg)
         {
-            const bool stalled = Distance(at, s_squad.lastAt) < 5;
-            if (stalled && group->MainSubgroup())
-            {
-                group->MainSubgroup()->ClearAllCommands();
-            }
-            LOG_INFO(Mission, "Campaign: rifle squad assaulting, {:.0f} m from the objective{}",
-                     Distance(at, s_mission.objective), stalled ? ", stalled: commands cleared" : "");
-            s_squad.lastAt = at;
-            SquadOrder("gpcampgroup move " + ScriptPos(s_mission.objective));
-            s_squad.nextOrder = s_clock + 30;
+            s_squad.clearing = true;
+            SquadOnFoot();
+            SquadOrder("gpcampgroup move " + ScriptPos(s_mission.objective) + "; gpcampwp = gpcampgroup addWaypoint [" +
+                       ScriptPos(s_mission.objective) + ", 30]; gpcampwp setWaypointType \"SAD\"");
+            LOG_INFO(Mission, "Campaign: rifle squad at the objective, clearing");
+        }
+        else if (!s_squad.clearing && (s_clock >= s_squad.nextOrder || Distance(at, s_squad.leg) < 30))
+        {
+            LOG_INFO(Mission, "Campaign: rifle squad assaulting, {:.0f} m from the objective", left);
+            SquadMoveTowards(at, s_mission.objective);
+            s_squad.nextOrder = s_clock + 25;
         }
         return;
     }
@@ -1714,26 +1744,20 @@ void UpdateSquad()
                  " m from the objective. Radio Alpha (or the action menu) sends it in.");
             LOG_INFO(Mission, "Campaign: rifle squad in position");
         }
-        else if (s_clock >= s_squad.nextOrder)
+        else if (s_squad.nextOrder == 0 || s_clock >= s_squad.nextOrder || Distance(at, s_squad.leg) < 30)
         {
-            // not moved since the last order: whatever holds it is cleared
+            // leg by leg, the next one when it gets there (or every 25 s)
             const bool stalled = s_squad.nextOrder > 0 && Distance(at, s_squad.lastAt) < 5;
-            if (stalled && group->MainSubgroup())
-            {
-                group->MainSubgroup()->ClearAllCommands();
-            }
             LOG_INFO(Mission, "Campaign: rifle squad {:.0f} m from its position{}", Distance(at, s_squad.position),
-                     stalled ? ", stalled: commands cleared" : "");
+                     stalled ? " (has not moved)" : "");
+            if (s_squad.nextOrder == 0)
+            {
+                SquadOrder("gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; gpcampgroup "
+                           "setSpeedMode \"NORMAL\"");
+            }
             s_squad.lastAt = at;
-            SquadOrder("gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; gpcampgroup "
-                       "setSpeedMode \"NORMAL\"; gpcampgroup move " +
-                       ScriptPos(s_squad.position) +
-                       // the first time also as a waypoint, typed (that is what
-                       // gets a group with its waypoints done moving again)
-                       (s_squad.nextOrder == 0 ? "; gpcampwp = gpcampgroup addWaypoint [" +
-                                                     ScriptPos(s_squad.position) + ", 0]; gpcampwp setWaypointType \"MOVE\""
-                                               : std::string()));
-            s_squad.nextOrder = s_clock + 20;
+            SquadMoveTowards(at, s_squad.position);
+            s_squad.nextOrder = s_clock + 25;
         }
     }
 }
