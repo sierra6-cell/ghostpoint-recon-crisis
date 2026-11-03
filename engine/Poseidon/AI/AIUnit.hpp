@@ -275,6 +275,11 @@ public:
 	bool IsGetInOrdered() const {return _getInOrdered;}
 	void AllowGetIn(bool flag);
 	void OrderGetIn(bool flag) {_getInOrdered = flag;}
+	// Out of its vehicle some other way than its own get-out (a script's
+	// action, an ejection): the cargo state goes, which only that get-out
+	// clears, or SetState refuses every new state and the unit takes no more
+	// orders. True if it was stuck so.
+	bool LeftCargo();
 
 	void SetWantedPosition(Vector3Par pos, PlanningMode mode, bool forceReplan = false);
 	Vector3Val GetWantedPosition() const {return _wantedPosition;}

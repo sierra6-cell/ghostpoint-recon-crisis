@@ -2570,6 +2570,18 @@ float AIUnit::GetTimeToLive() const
     return timeToLive;
 }
 
+bool AIUnit::LeftCargo()
+{
+    _getInOrdered = false;
+    if (_state != InCargo || !IsFreeSoldier())
+    {
+        return false;
+    }
+    _state = Wait;
+    ClearOperativePlan();
+    return true;
+}
+
 void AIUnit::AllowGetIn(bool flag)
 {
     _getInAllowed = flag;

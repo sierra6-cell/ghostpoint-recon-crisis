@@ -1007,6 +1007,24 @@ bool Aboard(const OLink<EntityAI>& man)
     return unit && Alive(man) && !unit->IsFreeSoldier();
 }
 
+// The men of `cargo` who are out of the helicopter, freed of its cargo state
+// (put out by an action, they keep it, and with it no order reaches them).
+// Returns how many were stuck so.
+int ReleaseFromCargo(const std::vector<OLink<EntityAI>>& cargo)
+{
+    int released = 0;
+    for (const auto& man : cargo)
+    {
+        Person* person = man ? dyn_cast<Person>(man.GetLink()) : nullptr;
+        AIUnit* unit = person ? person->Brain() : nullptr;
+        if (unit && Alive(man) && unit->IsFreeSoldier())
+        {
+            released += unit->LeftCargo();
+        }
+    }
+    return released;
+}
+
 // Brings each helicopter in, lands it, puts its soldiers out and sends it
 // away. The team is on the ground (s_onGround) once its helicopter is empty.
 void UpdateLifts()
@@ -1074,6 +1092,13 @@ void UpdateLifts()
                 // may have put the pilot off)
                 Exec(h + " land \"GET OUT\"");
                 lift.nextLandOrder = s_clock + 15;
+            }
+        }
+        if (lift.unloaded)
+        {
+            if (const int released = ReleaseFromCargo(lift.cargo))
+            {
+                LOG_INFO(Mission, "Campaign: {}: {} out of the cargo state", h, released);
             }
         }
         if (lift.unloaded && !lift.leaving)
@@ -1594,6 +1619,7 @@ void UpdateSquad()
         // and the order its leader gave to board it again (which, with getting
         // in forbidden, kept the squad standing and every move order waiting
         // behind it) is gone
+        ReleaseFromCargo(s_squad.soldiers);
         const int vehicles = group->NVehicles();
         for (int i = vehicles - 1; i >= 0; i--)
         {
