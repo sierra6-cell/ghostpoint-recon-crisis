@@ -129,6 +129,41 @@ constexpr float MinLandingFromCapital = 2500; // and this far from the capital a
 constexpr float MinLandingSpacing = 2000;     // landing zones this far apart at least
 constexpr float Vicinity = 3000;              // "near" a landing zone, for its assessment
 
+// `target` lies past another enemy-held site intel knows of, on the way from
+// `base`: within 700 m of the line and nearer the base than the target is.
+bool Behind(const CampaignState& s, Pos base, const Site& target)
+{
+    const float dx = target.pos.x - base.x, dz = target.pos.z - base.z;
+    const float length2 = dx * dx + dz * dz;
+    if (length2 < 1)
+    {
+        return false;
+    }
+    for (const Site& other : s.sites)
+    {
+        if (other.id == target.id || other.owner != Side::East)
+        {
+            continue;
+        }
+        const Unit* garrison = s.GarrisonOf(other.id);
+        if (!garrison || !s.FindIntel(garrison->id))
+        {
+            continue;
+        }
+        const float t = ((other.pos.x - base.x) * dx + (other.pos.z - base.z) * dz) / length2;
+        if (t <= 0.05f || t >= 0.95f)
+        {
+            continue;
+        }
+        const Pos closest{base.x + dx * t, base.z + dz * t};
+        if (Distance(closest, other.pos) < 700)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 std::string Km(float metres)
 {
     char buf[16];
@@ -578,76 +613,85 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         return offers;
     }
 
-    // assaults on known garrisons small enough for the team and one AI squad
+    // The front: a mission goes out from our nearest base, and never past an
+    // enemy-held site intel knows of on the way (that one comes first, so the
+    // team does not leave the enemy at its back). Only when that leaves
+    // nothing to do does it go further: the two nearest recons, past anything.
     struct Scored
     {
         MissionOffer offer;
         float distance;
     };
     std::vector<Scored> assaults, recons;
-    for (const Intel& i : state.intel)
+    for (int pass = 0; pass < 2 && assaults.empty() && recons.empty(); pass++)
     {
-        const Unit* u = state.FindUnit(i.unitId);
-        if (!u || u->strength <= 0 || u->siteId < 0 || i.confidence < 0.2f || i.high > MaxAssaultEstimate)
+        const bool front = pass == 0;
+        // assaults on known garrisons small enough for the team and one AI squad
+        for (const Intel& i : state.intel)
         {
-            continue;
+            const Unit* u = state.FindUnit(i.unitId);
+            if (!u || u->strength <= 0 || u->siteId < 0 || i.confidence < 0.2f || i.high > MaxAssaultEstimate)
+            {
+                continue;
+            }
+            const Site* site = state.FindSite(u->siteId);
+            const Site* from = site ? NearestOwned(state, site->pos, Side::West) : nullptr;
+            if (!from)
+            {
+                continue;
+            }
+            MissionOffer o;
+            o.type = MissionType::Assault;
+            o.siteId = site->id;
+            o.targetUnitId = u->id;
+            o.objective = site->pos;
+            const float d = Distance(from->pos, site->pos);
+            if (d > MaxReach || (front && Behind(state, from->pos, *site)))
+            {
+                continue;
+            }
+            o.insertion = Towards(site->pos, from->pos, std::min(600.f, d * 0.8f));
+            o.friendlySupport = i.high > 5 ? 8 : 0;
+            Finish(o, AssaultMargin);
+            o.title = "Assault " + site->name;
+            o.brief = "Intel puts " + RangeText(i.low, i.high) + " enemy at " + site->name + ". Clear it and hold it." +
+                      (o.friendlySupport ? " A rifle squad attacks with you." : "");
+            assaults.push_back({o, d});
         }
-        const Site* site = state.FindSite(u->siteId);
-        const Site* from = site ? NearestOwned(state, site->pos, Side::West) : nullptr;
-        if (!from)
+        // recon of sites near our bases we know little about
+        for (const Site& site : state.sites)
         {
-            continue;
+            if (site.owner == Side::West)
+            {
+                continue;
+            }
+            const Site* from = NearestOwned(state, site.pos, Side::West);
+            if (!from)
+            {
+                continue;
+            }
+            const float d = Distance(from->pos, site.pos);
+            const Unit* garrison = state.GarrisonOf(site.id);
+            const Intel* known = garrison ? state.FindIntel(garrison->id) : nullptr;
+            const bool fresh = site.scoutedTurn >= 0 && state.turn - site.scoutedTurn < 3;
+            if (fresh || (known && known->confidence >= 0.6f) ||
+                (front && (d > MaxReach || Behind(state, from->pos, site))))
+            {
+                continue;
+            }
+            MissionOffer o;
+            o.type = MissionType::Recon;
+            o.siteId = site.id;
+            o.targetUnitId = garrison ? garrison->id : -1;
+            o.objective = site.pos;
+            o.insertion = Towards(site.pos, from->pos, std::min(900.f, d * 0.8f));
+            Finish(o, ReconMargin);
+            o.title = "Recon " + site.name;
+            o.brief = "Find out what holds " + site.name +
+                      ". Avoid contact: see them, stay unseen, and come back to "
+                      "the insertion point.";
+            recons.push_back({o, d});
         }
-        MissionOffer o;
-        o.type = MissionType::Assault;
-        o.siteId = site->id;
-        o.targetUnitId = u->id;
-        o.objective = site->pos;
-        const float d = Distance(from->pos, site->pos);
-        if (d > MaxReach)
-        {
-            continue;
-        }
-        o.insertion = Towards(site->pos, from->pos, std::min(600.f, d * 0.8f));
-        o.friendlySupport = i.high > 5 ? 8 : 0;
-        Finish(o, AssaultMargin);
-        o.title = "Assault " + site->name;
-        o.brief = "Intel puts " + RangeText(i.low, i.high) + " enemy at " + site->name + ". Clear it and hold it." +
-                  (o.friendlySupport ? " A rifle squad attacks with you." : "");
-        assaults.push_back({o, d});
-    }
-    // recon of sites near our bases we know little about
-    for (const Site& site : state.sites)
-    {
-        if (site.owner == Side::West)
-        {
-            continue;
-        }
-        const Site* from = NearestOwned(state, site.pos, Side::West);
-        if (!from)
-        {
-            continue;
-        }
-        const float d = Distance(from->pos, site.pos);
-        const Unit* garrison = state.GarrisonOf(site.id);
-        const Intel* known = garrison ? state.FindIntel(garrison->id) : nullptr;
-        const bool fresh = site.scoutedTurn >= 0 && state.turn - site.scoutedTurn < 3;
-        if (fresh || (known && known->confidence >= 0.6f))
-        {
-            continue;
-        }
-        MissionOffer o;
-        o.type = MissionType::Recon;
-        o.siteId = site.id;
-        o.targetUnitId = garrison ? garrison->id : -1;
-        o.objective = site.pos;
-        o.insertion = Towards(site.pos, from->pos, std::min(900.f, d * 0.8f));
-        Finish(o, ReconMargin);
-        o.title = "Recon " + site.name;
-        o.brief = "Find out what holds " + site.name +
-                  ". Avoid contact: see them, stay unseen, and come back to "
-                  "the insertion point.";
-        recons.push_back({o, d});
     }
     auto byDistance = [](const Scored& a, const Scored& b) { return a.distance < b.distance; };
     std::sort(assaults.begin(), assaults.end(), byDistance);
@@ -656,7 +700,8 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
     {
         offers.push_back(assaults[i].offer);
     }
-    // recon within reach, but always the two nearest so the war never stalls
+    // recon within reach (past the front: the two nearest, so the war never
+    // stalls)
     for (size_t i = 0; i < recons.size() && i < 3 && (i < 2 || recons[i].distance <= MaxReach); i++)
     {
         offers.push_back(recons[i].offer);
@@ -708,6 +753,141 @@ void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<bool
             Finish(o, o.type == MissionType::Assault ? AssaultMargin : ReconMargin);
         }
     }
+}
+
+namespace
+{
+// "north-east" etc. of the way from `from` to `to`
+std::string Bearing(Pos from, Pos to)
+{
+    static const char* names[] = {"north", "north-east", "east", "south-east",
+                                  "south", "south-west", "west", "north-west"};
+    const float a = std::atan2(to.x - from.x, to.z - from.z) * 57.29578f;
+    return names[int(std::lround((a < 0 ? a + 360 : a) / 45)) % 8];
+}
+
+std::string Hours(int64_t minutes)
+{
+    if (minutes < 90)
+    {
+        return "fresh";
+    }
+    return std::to_string(int(minutes / 60)) + " h old";
+}
+} // namespace
+
+Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
+{
+    Orders orders;
+    const Site* site = state.FindSite(offer.siteId);
+    const std::string name = site ? site->name : "the objective";
+    const Site* capital = Capital(state);
+    const Site* base = state.landed ? NearestOwned(state, offer.objective, Side::West) : nullptr;
+    const bool assault = offer.type == MissionType::Assault;
+    const std::string start = ClockText(state, offer.start);
+
+    // situation: enemy
+    if (const Intel* own = state.FindIntel(offer.targetUnitId))
+    {
+        orders.enemy = "Intel puts " + RangeText(own->low, own->high) + " enemy at " + name + " (" +
+                       (own->confidence >= 0.6f ? "a good report" : own->confidence >= 0.3f ? "a fair report" : "a vague report") +
+                       ", " + Hours(state.minutes - own->seenAt) + ").";
+        if (site && site->kind != SiteKind::City && site->kind != SiteKind::Capital)
+        {
+            orders.enemy += " They hold it as an outpost: expect tents, sandbagged positions and sentries.";
+        }
+    }
+    else
+    {
+        orders.enemy = "We have no reliable intel on " + name + ".";
+    }
+    int others = 0;
+    for (const Intel& i : state.intel)
+    {
+        if (i.unitId == offer.targetUnitId || Distance(i.pos, offer.centre) > offer.boundary + 600)
+        {
+            continue;
+        }
+        others++;
+        orders.enemy += " Also in the area: " + RangeText(i.low, i.high) + " enemy " +
+                        Km(Distance(offer.objective, i.pos)) + " " + Bearing(offer.objective, i.pos) + " of " + name +
+                        (i.kind == UnitKind::Patrol ? " (a patrol, moving)." : ".");
+    }
+    if (others == 0)
+    {
+        orders.enemy += " Nothing else is known in the mission area; patrols move between the towns.";
+    }
+
+    // situation: friendly
+    orders.friendly = "Your team: " + std::to_string(PlayerTeam) + " men (two riflemen, a gunner, demolitions).";
+    if (offer.friendlySupport > 0)
+    {
+        orders.friendly += " A rifle squad of " + std::to_string(offer.friendlySupport) +
+                           " attacks with you" + (offer.landing ? ", in the second Black Hawk." : ".");
+    }
+    if (offer.landing)
+    {
+        orders.friendly += " Two UH-60 Black Hawks fly you in and leave once you are out; the task force waits "
+                           "off shore for a base.";
+    }
+    else if (base)
+    {
+        orders.friendly += " Our nearest base is " + base->name + ", " + Km(Distance(base->pos, offer.objective)) +
+                           " " + Bearing(offer.objective, base->pos) + " of the objective.";
+    }
+
+    // mission and intent
+    if (assault)
+    {
+        orders.mission = (offer.landing ? "Land and seize " : "Seize ") + name + " at " + start + " and hold it.";
+        orders.intent = offer.landing
+                            ? "The task force needs a foothold. Take " + name +
+                                  " quickly and with few losses: it becomes our base, and every mission after this "
+                                  "goes out from it."
+                            : "Take " + name + " and hold it as our next base, so the advance on " +
+                                  (capital ? capital->name : std::string("the capital")) +
+                                  " goes on with nothing of the enemy's behind us. Losses we cannot replace count "
+                                  "for more than speed.";
+    }
+    else
+    {
+        orders.mission = "Reconnoitre " + name + " at " + start + " and report what holds it.";
+        orders.intent = "We do not commit to " + name + " until we know what is there. The report is the mission: "
+                        "see them, stay unseen, and bring it back. A fight means we learn less.";
+    }
+
+    // execution
+    const std::string insertion = offer.landing ? "the LZ" : "the insertion point";
+    orders.execution = "Insert at " + insertion + ", " + std::to_string(int(Distance(offer.insertion, offer.objective))) +
+                       " m " + Bearing(offer.objective, offer.insertion) + " of " + name + ". ";
+    orders.execution += assault ? "Move up, clear " + name + " until no enemy is left within 250 m, and be within "
+                                  "200 m of it to hold it."
+                                : "Move up unseen until you have eyes on the garrison (or find the site empty), then "
+                                  "come back to " + insertion + ".";
+    orders.execution += " The mission area is " + std::to_string(int(offer.boundary * 2)) +
+                        " m across (yellow on the map); leaving it fails the mission.";
+
+    orders.support = "No resupply during the mission: what you carry is what you have. Casualties are replaced "
+                     "after it. Requisition: " + std::to_string(state.requisition) + ".";
+    orders.command = "You lead the team. " +
+                     std::string(offer.friendlySupport > 0 ? "The rifle squad fights on its own, towards the "
+                                                             "objective. "
+                                                           : "") +
+                     "Objective, " + insertion + ", intel reports and enemy seen are on your map.";
+
+    // objectives
+    if (assault)
+    {
+        orders.objectives.push_back((offer.landing ? "Land and clear " : "Clear ") + name +
+                                    ": no enemy left within 250 m.");
+        orders.objectives.push_back("Hold " + name + ": be within 200 m of it.");
+    }
+    else
+    {
+        orders.objectives.push_back("Observe the garrison at " + name + " (or find it empty).");
+        orders.objectives.push_back("Return to " + insertion + ".");
+    }
+    return orders;
 }
 
 int RequisitionFor(const MissionOffer& offer, const MissionResult& result)

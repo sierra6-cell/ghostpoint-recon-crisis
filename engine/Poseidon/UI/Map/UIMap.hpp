@@ -366,6 +366,9 @@ public:
 	~DisplayMap() override;
 
 	CStaticMapMain *GetMap() {return _map;}
+	// the mission's briefing.html read again (the dynamic campaign writes one
+	// per mission once the mission is running)
+	void ReloadBriefing() {ReloadBriefingContent();}
 	RString GetRadioTexts();
 
 	bool IsShownMap() const;

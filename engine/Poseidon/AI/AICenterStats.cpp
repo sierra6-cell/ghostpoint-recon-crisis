@@ -999,6 +999,14 @@ AICenter::AICenter(TargetSide side, Mode mode) : _radio(CCSide, this, RNRadio)
     _column = 0;
     _resources = 0;
 
+    // friends with its own side and with civilians until told otherwise (a
+    // mission sets these in BeginArcade; a side made by createCenter had
+    // none, and its soldiers fired on each other)
+    for (int i = 0; i < TSideUnknown; i++)
+    {
+        _friends[i] = i == side || i == TCivilian ? 1.0f : 0.0f;
+    }
+
     if (side < TSideUnknown)
     {
         _map = new AIMap();

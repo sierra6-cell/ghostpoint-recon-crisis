@@ -132,6 +132,101 @@ TEST_CASE("Campaign: no landing on an islet or inland; each landing says what sp
     CHECK(farthest);
 }
 
+namespace
+{
+// A base in the west, an enemy village on the way east, another past it and
+// one off to the side; all three known to intel and small enough to assault.
+CampaignState Front()
+{
+    CampaignState s;
+    s.world = "Test";
+    s.landed = true;
+    s.sites = {{1, "Base", SiteKind::Hill, {1000, 6000}, Side::West},
+               {2, "Near", SiteKind::Village, {2500, 6000}, Side::East},
+               {3, "Far", SiteKind::Village, {3800, 6100}, Side::East},
+               {4, "Side", SiteKind::Village, {1300, 8000}, Side::East},
+               {5, "Capital", SiteKind::Capital, {9000, 6000}, Side::East}};
+    int id = 10;
+    for (int site = 2; site <= 5; site++)
+    {
+        Unit u;
+        u.id = id++;
+        u.strength = u.startStrength = site == 5 ? 80 : 6;
+        u.pos = s.sites[site - 1].pos;
+        u.siteId = site;
+        s.units.push_back(u);
+        Intel i;
+        i.unitId = u.id;
+        i.pos = u.pos;
+        i.low = site == 5 ? 60 : 4;
+        i.high = site == 5 ? 100 : 8;
+        i.confidence = 0.5f;
+        s.intel.push_back(i);
+    }
+    Unit team;
+    team.id = id++;
+    team.side = Side::West;
+    team.kind = UnitKind::Recon;
+    team.strength = 4;
+    team.pos = {1000, 6000};
+    s.units.push_back(team);
+    s.playerUnitId = team.id;
+    s.nextId = id;
+    return s;
+}
+
+bool Offered(const std::vector<MissionOffer>& offers, const std::string& title)
+{
+    return std::any_of(offers.begin(), offers.end(), [&](const MissionOffer& o) { return o.title == title; });
+}
+} // namespace
+
+TEST_CASE("Campaign: missions go out from the base, never past the enemy on the way", "[campaign]")
+{
+    CampaignState s = Front();
+    auto offers = Offers(s);
+    CHECK(Offered(offers, "Assault Near"));
+    CHECK(Offered(offers, "Assault Side"));
+    CHECK_FALSE(Offered(offers, "Assault Far")); // Near is in the way
+    CHECK_FALSE(Offered(offers, "Recon Far"));
+    for (const MissionOffer& o : offers)
+    {
+        // out from the base: the insertion is between the base and the objective
+        CHECK(Distance(o.insertion, {1000, 6000}) < Distance(o.objective, {1000, 6000}));
+    }
+
+    // Near taken (and its garrison gone): Far is next
+    s.sites[1].owner = Side::West;
+    s.units[0].strength = 0;
+    offers = Offers(s);
+    CHECK(Offered(offers, "Assault Far"));
+}
+
+TEST_CASE("Campaign: every mission has orders and objectives", "[campaign]")
+{
+    const CampaignState landing = Generate("Eden", Island(), 3);
+    for (const MissionOffer& o : Offers(landing))
+    {
+        const Orders orders = OrdersFor(landing, o);
+        CHECK_FALSE(orders.enemy.empty());
+        CHECK_FALSE(orders.friendly.empty());
+        CHECK(orders.friendly.find("Black Hawk") != std::string::npos);
+        CHECK(orders.mission.find(landing.FindSite(o.siteId)->name) != std::string::npos);
+        CHECK_FALSE(orders.intent.empty());
+        CHECK_FALSE(orders.execution.empty());
+        CHECK_FALSE(orders.support.empty());
+        CHECK_FALSE(orders.command.empty());
+        CHECK(orders.objectives.size() == 2);
+    }
+    const CampaignState s = Front();
+    for (const MissionOffer& o : Offers(s))
+    {
+        const Orders orders = OrdersFor(s, o);
+        CHECK(orders.friendly.find("Base") != std::string::npos); // our nearest base
+        CHECK(orders.objectives.size() == 2);
+    }
+}
+
 TEST_CASE("Campaign: before the landing the big garrisons are known, roughly", "[campaign]")
 {
     const CampaignState s = Generate("Eden", Island(), 7);

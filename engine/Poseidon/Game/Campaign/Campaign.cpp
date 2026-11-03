@@ -12,6 +12,7 @@
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/UI/InGame/InGameUI.hpp>
+#include <Poseidon/UI/Map/UIMap.hpp>
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
@@ -95,7 +96,7 @@ struct Lift
     OLink<AIGroup> cargoGroup; // an AI squad carried (null: the player's team)
     std::string afterUnload;   // run for the cargo group (gpcampgroup) once out
     Pos lz, exit;
-    bool landing = false, unloaded = false, leaving = false;
+    bool landing = false, unloaded = false, ordered = false, leaving = false;
     float landingAt = 0, unloadedAt = 0, nextGetOut = 0, leftAt = 0;
     float nextNudge = 0;     // a stalled pilot is ordered on directly, at most this often
     float nextLandOrder = 0; // and one that has not landed is told to again
@@ -660,32 +661,125 @@ Pos Away(Pos from, Pos to, float metres)
 // Tents, sandbagged positions, an ammo crate, barrels and a car round a
 // garrison holding open ground (not a town), its fighting positions facing
 // `threat`.
-void BuildOutpost(Pos at, Pos threat)
+// A fighting position: where a man stands, and which way he faces (degrees).
+struct Post
+{
+    Pos at;
+    float dir = 0;
+};
+
+// No building, wall, fence or tree within `radius` of `p`.
+bool ClearOfObjects(Pos p, float radius)
+{
+    if (!GLandscape)
+    {
+        return true;
+    }
+    const float grid = LandGrid;
+    const int range = LandRange;
+    for (int cz = std::max(0, int((p.z - radius) / grid)); cz <= std::min(range - 1, int((p.z + radius) / grid)); cz++)
+    {
+        for (int cx = std::max(0, int((p.x - radius) / grid)); cx <= std::min(range - 1, int((p.x + radius) / grid));
+             cx++)
+        {
+            const ObjectList& list = GLandscape->GetObjects(cz, cx);
+            for (int o = 0; o < list.Size(); o++)
+            {
+                const Object* obj = list[o];
+                if (obj && obj->GetType() == Primary && Distance(ToPos(obj->Position()), p) < radius)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// A static object (tent, sandbags, crate) or an empty vehicle exactly at
+// `p`, facing `degrees` (createVehicle would slide it wherever it found
+// room, which scattered an outpost's layout).
+bool SpawnProp(const char* type, Pos p, float degrees)
+{
+    Ref<Entity> veh = GLandscape ? NewNonAIVehicle(type, nullptr) : nullptr;
+    if (!veh)
+    {
+        return false;
+    }
+    float dx, dz;
+    const float y = GLandscape->SurfaceYAboveWater(p.x, p.z, &dx, &dz);
+    const float a = degrees / 57.29578f;
+    Matrix3 orient;
+    orient.SetUpAndDirection(Vector3(-dx, 1, -dz), Vector3(std::sin(a), 0, std::cos(a)));
+    Matrix4 transform;
+    transform.SetOrientation(orient);
+    transform.SetPosition(Vector3(p.x, y, p.z));
+    EntityAI* ai = dyn_cast<EntityAI>(veh.GetRef());
+    if (ai)
+    {
+        veh->PlaceOnSurface(transform);
+    }
+    veh->SetTransform(transform);
+    veh->Init(transform);
+    if (!ai)
+    {
+        GWorld->AddAnimal(veh);
+    }
+    else if (veh->GetNonAIType()->IsKindOf(GWorld->Preloaded(VTypeStatic)))
+    {
+        GWorld->AddBuilding(veh);
+    }
+    else
+    {
+        GWorld->AddVehicle(veh);
+    }
+    return true;
+}
+
+// An outpost on open ground, laid out as a field position facing `threat`:
+// three sandbagged positions in an arc across the front, two tents side by
+// side behind them, the command tent at the back with the ammo crate and
+// barrels by it, the car parked behind. A piece whose spot is not clear
+// (a house, a wall, a tree, the sea, a cliff) is left out. Returns the
+// sandbagged positions, for the garrison to man.
+std::vector<Post> BuildOutpost(Pos at, Pos threat)
 {
     const float dir = std::atan2(threat.x - at.x, threat.z - at.z);
-    const float fx = std::sin(dir), fz = std::cos(dir); // towards the threat
+    const float facing = dir * 57.29578f;
+    const float fx = std::sin(dir), fz = std::cos(dir);  // towards the threat
     const float rx = std::cos(dir), rz = -std::sin(dir); // to its right
+    auto spot = [&](float right, float ahead) { return Pos{at.x + rx * right + fx * ahead, at.z + rz * right + fz * ahead}; };
     struct Prop
     {
         const char* type;
         float right, ahead; // metres from the centre
         float turn;         // degrees from facing the threat
+        float room;         // metres it needs clear round it
+        bool post;          // a sandbagged position, manned
     };
     static const Prop props[] = {
-        {"CampEast", -9, -14, 90},   {"CampEast", 9, -14, 90},      {"CampEastC", 0, -26, 0},
-        {"Fortress2", 0, 24, 0},     {"Fortress2", -22, 8, -60},    {"Fortress2", 22, 8, 60},
-        {"ReammoBoxEast", 3, -6, 0}, {"Barrels", -4, -7, 0},        {"UAZ", 18, -22, 160},
+        {"Fortress2", 0, 20, 0, 4, true},      {"Fortress2", -12, 16, -35, 4, true},
+        {"Fortress2", 12, 16, 35, 4, true},    {"CampEast", -7, -12, 0, 5, false},
+        {"CampEast", 7, -12, 0, 5, false},     {"CampEastC", 0, -24, 0, 5, false},
+        {"ReammoBoxEast", 4, -19, 0, 1.5f, false}, {"Barrels", -4, -19, 0, 1.5f, false},
+        {"UAZ", 15, -27, 180, 4, false},
     };
+    std::vector<Post> posts;
     for (const Prop& prop : props)
     {
-        const Pos p{at.x + rx * prop.right + fx * prop.ahead, at.z + rz * prop.right + fz * prop.ahead};
-        if (!StandingGround(p))
+        const Pos p = spot(prop.right, prop.ahead);
+        if (!StandingGround(p) || !ClearOfObjects(p, prop.room) || !SpawnProp(prop.type, p, facing + prop.turn))
         {
             continue;
         }
-        Exec(std::string("gpcampobj = \"") + prop.type + "\" createVehicle " + ScriptPos(p) + "; gpcampobj setDir " +
-             Num(dir * 57.29578f + prop.turn));
+        if (prop.post)
+        {
+            // the man stands just behind the sandbags, looking out over them
+            const float a = (facing + prop.turn) / 57.29578f;
+            posts.push_back({{p.x - std::sin(a) * 1.5f, p.z - std::cos(a) * 1.5f}, facing + prop.turn});
+        }
     }
+    return posts;
 }
 
 // --- the mission's map markers ------------------------------------------------
@@ -957,6 +1051,25 @@ void UpdateLifts()
         }
         if (lift.unloaded && !lift.leaving)
         {
+            // once down: no one gets back in (an AI squad leader otherwise
+            // orders his men back aboard the helicopter they were put in, and
+            // it never gets to leave), and the squad gets its orders now
+            if (!lift.ordered)
+            {
+                for (const auto& man : lift.cargo)
+                {
+                    if (man)
+                    {
+                        GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                        Exec("unassignVehicle gpcampman; [gpcampman] allowGetIn false");
+                    }
+                }
+                if (lift.cargoGroup && !lift.afterUnload.empty())
+                {
+                    Waypoints(lift.cargoGroup, lift.afterUnload);
+                }
+                lift.ordered = true;
+            }
             // out, every few seconds until all are
             if (aboard && s_clock >= lift.nextGetOut)
             {
@@ -973,11 +1086,21 @@ void UpdateLifts()
                 }
                 lift.nextGetOut = s_clock + 4;
             }
-            if (!aboard)
+            // gone once all are out (an AI squad: after 40 s at most)
+            if (!aboard || (lift.cargoGroup && s_clock - lift.unloadedAt > 40))
             {
-                if (lift.cargoGroup && !lift.afterUnload.empty())
+                if (!lift.cargoGroup)
                 {
-                    Waypoints(lift.cargoGroup, lift.afterUnload);
+                    // the team may use vehicles again
+                    for (const auto& man : lift.cargo)
+                    {
+                        if (man)
+                        {
+                            GWorld->GetGameState()->VarSet("gpcampman",
+                                                           GameValueExt(static_cast<Object*>(man.GetLink())));
+                            Exec("[gpcampman] allowGetIn true");
+                        }
+                    }
                 }
                 Exec(h + " land \"NONE\"; " + h + " flyInHeight 60");
                 Waypoints(lift.crew, "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lift.exit) +
@@ -986,7 +1109,8 @@ void UpdateLifts()
                 lift.leftAt = s_clock;
             }
         }
-        if (lift.leaving && !aboard && (Distance(at, lift.exit) < 400 || s_clock - lift.leftAt > 180))
+        if (lift.leaving && (Distance(at, lift.exit) < 400 || s_clock - lift.leftAt > 180) &&
+            (!aboard || lift.cargoGroup))
         {
             Exec("deleteVehicle (driver " + h + "); deleteVehicle " + h);
             lift.heli = OLink<EntityAI>();
@@ -999,6 +1123,84 @@ void UpdateLifts()
     }
 }
 
+// --- the in-game map and the briefing --------------------------------------
+
+// The in-game map shown round `p` (it opens where the template mission put
+// the team otherwise, far from the mission).
+void CenterMap(Pos p)
+{
+    auto* display = GWorld ? dynamic_cast<DisplayMap*>(GWorld->Map()) : nullptr;
+    if (CStaticMapMain* map = display ? display->GetMap() : nullptr)
+    {
+        map->CStaticMap::Center(ToVector(p));
+    }
+}
+
+std::string Html(const std::string& text)
+{
+    std::string out;
+    for (const char c : text)
+    {
+        out += c == '<' ? "&lt;" : c == '>' ? "&gt;" : c == '&' ? "&amp;" : std::string(1, c);
+    }
+    return out;
+}
+
+// The mission's orders as its briefing (the map's notes, and its plan with
+// the objectives), written into the template mission and read again.
+void WriteBriefing()
+{
+    const Orders orders = OrdersFor(s_state, s_mission);
+    std::ostringstream h;
+    h << "<html>\n<head>\n<title>" << Html(s_mission.title) << "</title>\n</head>\n<body>\n";
+    h << "<h2><a name=\"Main\"></a>" << Html(s_mission.title) << "</h2>\n<p>\n";
+    const std::pair<const char*, const std::string*> paragraphs[] = {
+        {"1. SITUATION. Enemy forces", &orders.enemy},     {"Friendly forces", &orders.friendly},
+        {"2. MISSION", &orders.mission},                    {"3. EXECUTION. Commander's intent", &orders.intent},
+        {"Concept of operations", &orders.execution},      {"4. SERVICE SUPPORT", &orders.support},
+        {"5. COMMAND AND SIGNAL", &orders.command},
+    };
+    for (const auto& [head, body] : paragraphs)
+    {
+        h << head << "<br>\n" << Html(*body) << "<br><br>\n";
+    }
+    h << "</p>\n<hr>\n<h2><a name=\"plan\"></a></h2>\n<p>\n" << Html(s_mission.brief) << "\n</p>\n<hr>\n";
+    for (size_t k = 0; k < orders.objectives.size(); k++)
+    {
+        h << "<p><a name=\"OBJ_" << k << "\"></a>" << Html(orders.objectives[k]) << "\n</p>\n<hr>\n";
+    }
+    h << "</body>\n</html>\n";
+
+    const std::filesystem::path file = std::filesystem::path((const char*)GetMissionDirectory()) / "briefing.html";
+    {
+        std::ofstream out(file, std::ios::binary);
+        out << h.str();
+    }
+    if (auto* display = GWorld ? dynamic_cast<DisplayMap*>(GWorld->Map()) : nullptr)
+    {
+        display->ReloadBriefing();
+    }
+    LOG_INFO(Mission, "Campaign: briefing written to {}", file.string());
+}
+
+// An objective of the briefing's plan done or failed ("0" objStatus "DONE").
+void ObjectiveStatus(int index, const char* status)
+{
+    Exec("\"" + std::to_string(index) + "\" objStatus \"" + status + "\"");
+}
+
+// Binoculars for a group's leader; at night NVGs for every man in it.
+void Equip(AIGroup* group, bool night)
+{
+    std::string script = "if !((leader gpcampgroup) hasWeapon \"Binocular\") then {(leader gpcampgroup) addWeapon "
+                         "\"Binocular\"}";
+    if (night)
+    {
+        script += "; {if !(_x hasWeapon \"NVGoggles\") then {_x addWeapon \"NVGoggles\"}} forEach units gpcampgroup";
+    }
+    Waypoints(group, script);
+}
+
 void BuildMission()
 {
     s_spawned.clear();
@@ -1006,16 +1208,21 @@ void BuildMission()
     s_onGround = true;
     s_supportGroup = OLink<AIGroup>();
     s_sightingMarkers = 0;
-    // the template mission has only West units: the East needs its side
+    // the template mission has only West units: the East needs its side,
+    // friends with itself (its soldiers shot each other without this)
     if (!GWorld->GetCenter(TEast))
     {
-        Exec("createCenter east; east setFriend [west, 0]; west setFriend [east, 0]");
+        Exec("createCenter east");
     }
+    Exec("east setFriend [east, 1]; east setFriend [civilian, 1]; east setFriend [west, 0]; "
+         "west setFriend [east, 0]; west setFriend [west, 1]");
     s_reconSeen = false;
     // the mission goes in at its hour on the campaign clock
     const DateTime when = ClockAt(s_state, s_mission.start);
     GWorld->SetDate(when.year, when.month, when.day, when.hour, when.minute);
     s_missionStartTime = GameSeconds();
+    const bool night = when.hour >= 20 || when.hour < 6;
+    Equip(s_playerGroup, night);
 
     // the landing is flown in: the Black Hawks come from 2.5 km out, on the
     // side away from the objective, and leave the same way
@@ -1038,9 +1245,10 @@ void BuildMission()
         const bool outpost = site && site->kind != SiteKind::City && site->kind != SiteKind::Capital;
         int left = std::min(garrison->strength, 24);
         budget -= left;
+        std::vector<Post> posts;
         if (outpost)
         {
-            BuildOutpost(s_mission.objective, s_mission.insertion);
+            posts = BuildOutpost(s_mission.objective, s_mission.insertion);
             if (left >= 4)
             {
                 Spawned sentries = SpawnGroup(TEast, garrison->id, 2, Away(s_mission.objective, s_mission.insertion, -45),
@@ -1071,6 +1279,15 @@ void BuildMission()
             Waypoints(spawned.group, "gpcampgroup setBehaviour \"SAFE\"; gpcampgroup setFormDir " +
                                          Num(std::atan2(s_mission.insertion.x - at.x, s_mission.insertion.z - at.z) *
                                              57.29578f));
+            // the first group mans the sandbagged positions (its leader stays
+            // in the middle, the rest round him)
+            for (size_t k = 0; g == 0 && k < posts.size() && k + 1 < spawned.soldiers.size(); k++)
+            {
+                GWorld->GetGameState()->VarSet("gpcampman",
+                                               GameValueExt(static_cast<Object*>(spawned.soldiers[k + 1].GetLink())));
+                Exec("gpcampman setPos " + ScriptPos(posts[k].at) + "; gpcampman setDir " + Num(posts[k].dir) +
+                     "; gpcampman stop true");
+            }
             s_spawned.push_back(std::move(spawned));
             left -= n;
             g++;
@@ -1124,6 +1341,7 @@ void BuildMission()
             }
         }
         Spawned support = SpawnGroup(TWest, -1, s_mission.friendlySupport, lz, 10, 0.5f);
+        Equip(support.group, night);
         // and it comes in behind the first, on its own line, so the two
         // never meet on the approach
         const Pos from2 = Away(lz, s_mission.objective, 3300);
@@ -1142,6 +1360,8 @@ void BuildMission()
     LOG_INFO(Mission, "Campaign: '{}' built, {} enemy present, {} helicopters", s_mission.title, enemy,
              s_lifts.size());
     MarkMission();
+    WriteBriefing();
+    CenterMap(s_mission.centre);
     Hint(s_onGround ? s_mission.title + ": " + s_mission.brief
                     : s_mission.title + ": the Black Hawks are inbound to the LZ. The objective and the mission "
                                         "area are on your map.");
@@ -1251,6 +1471,8 @@ void Finish(bool won)
     }
     s_debrief = Apply(s_state, s_mission, r);
     s_debriefWon = won;
+    ObjectiveStatus(0, won || s_reconSeen ? "DONE" : "FAILED");
+    ObjectiveStatus(1, won ? "DONE" : "FAILED");
     WriteSave();
     for (const std::string& line : s_debrief)
     {
@@ -1361,6 +1583,7 @@ void UpdateRunning()
         if (seen || (!garrison && Distance(at, s_mission.objective) < 150))
         {
             s_reconSeen = true;
+            ObjectiveStatus(0, "DONE");
             Hint(seen ? "Enemy at the objective spotted. Return to the insertion point."
                       : "No enemy at the objective. Return to the insertion point.");
         }
@@ -1798,11 +2021,14 @@ void OpenScreen()
     }
 }
 
-void CloseScreen()
+// Back to the game: into the mission the mouse is the player's view again
+// (grabbed, whatever it was when the screen opened, or the cursor stays and
+// stops the view turning at the screen's edge); otherwise as it was.
+void CloseScreen(bool intoMission = false)
 {
     if (GEngine)
     {
-        GEngine->SetMouseGrab(s_savedGrab);
+        GEngine->SetMouseGrab(intoMission || s_savedGrab);
     }
 }
 
@@ -2022,7 +2248,7 @@ void Draw()
         if (!s_offers.empty() && ImGui::Button("Start mission", ImVec2(w * 0.3f, 0)))
         {
             s_mission = s_offers[s_selected];
-            CloseScreen();
+            CloseScreen(true);
             s_phase = Phase::Running;
             s_nextCheck = s_clock + 2;
             s_nextWarning = 0;

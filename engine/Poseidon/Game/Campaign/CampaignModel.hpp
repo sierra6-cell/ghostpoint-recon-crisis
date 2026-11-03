@@ -217,6 +217,17 @@ std::vector<MissionOffer> Offers(const CampaignState& state);
 // offer with no usable spot keeps its point.
 void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<bool(Pos)>& usable);
 
+// A mission's orders for the briefing, as a five-paragraph order: the
+// situation (enemy, friendly), the mission, the commander's intent, the
+// execution, service support, and command and signal; and its objectives,
+// in order.
+struct Orders
+{
+    std::string enemy, friendly, mission, intent, execution, support, command;
+    std::vector<std::string> objectives;
+};
+Orders OrdersFor(const CampaignState& state, const MissionOffer& offer);
+
 // Requisition points a result earns.
 int RequisitionFor(const MissionOffer& offer, const MissionResult& result);
 

@@ -38,15 +38,29 @@ Missions.
    garrisons of a squad or more roughly.
 3. **Later turns** offer assaults on known garrisons small enough for the
    team and one AI rifle squad (which attacks with you when intel says more
-   than 5), and recons of sites within 3 km of a base we know little about
-   (the two nearest are always offered).
+   than 5), and recons of sites within 3 km of a base we know little about.
+   There is a front: every mission goes out from the nearest base, and a
+   site past another enemy-held site intel knows of (within 700 m of the
+   way) is not offered until that one is taken, so the team never leaves
+   the enemy at its back. Only when that leaves nothing to do are the two
+   nearest recons offered, wherever they are.
 4. **In the mission** the team starts at the insertion point (later
    missions) or is flown there (the landing). Insertion points are always
    on open, dry, gently sloped ground: one in the sea, a forest or among
    buildings is moved round the objective to the nearest that is. Only the
    enemy at the objective and inside the mission area is on the map (at
    most 48); everything else stays numbers in the save. Garrisons on open
-   ground (hills, villages, localities) hold an outpost like the landing's.
+   ground (hills, villages, localities) hold an outpost like the landing's:
+   three sandbagged positions in an arc facing the way the team comes from
+   (manned), two tents behind them, the command tent, ammo and barrels at
+   the back, a car parked behind; a piece whose spot is not clear is left
+   out rather than moved.
+   The briefing (map: notes and plan) is written for each mission as a
+   five-paragraph order: situation (enemy from intel, friendly), mission,
+   commander's intent, concept of operations, service support, command and
+   signal; the plan lists the objectives, ticked off as they are done. Each
+   leader carries binoculars; on night missions (20:00 to 06:00) every
+   friendly soldier has NVGs. The map opens on the mission area.
    The in-game map shows the insertion point (or LZ), the objective, the
    mission area's edge (yellow dots), our nearest base, the rifle squad, the
    intel reports round the mission, and every enemy group the team has seen
