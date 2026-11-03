@@ -9739,6 +9739,44 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 {
                     parts.push_back(Lower(obj.name));
                 }
+                // its icon (and gear picture) from the user's model, as the weapon's
+                // own version shows: not Ghost Recon's model it is built on (the
+                // M60 on the M240's), its attachments off, its bipod folded, only
+                // its own magazine
+                if (!GIconFolder.empty())
+                {
+                    std::set<std::string> off;
+                    if (const AttachmentFamily* family = FamilyOf(plan.className))
+                    {
+                        for (const std::string& p : HiddenParts(*family, BaseCombination(*family), parts))
+                        {
+                            off.insert(p);
+                        }
+                    }
+                    if (const auto shown = MagazineParts.find(plan.className); shown != MagazineParts.end())
+                    {
+                        for (const auto& [part, magazine] : shown->second)
+                        {
+                            if (std::string(magazine) != plan.className)
+                            {
+                                off.insert(part);
+                            }
+                        }
+                    }
+                    GR::Model icon = mine;
+                    icon.objects.erase(std::remove_if(icon.objects.begin(), icon.objects.end(),
+                                                      [&](const GR::GeometryObject& o)
+                                                      {
+                                                          const std::string n = Lower(o.name);
+                                                          return off.count(n) || n.rfind("att_", 0) == 0 ||
+                                                                 (n.find("bipod") != std::string::npos &&
+                                                                  n.find("open") != std::string::npos);
+                                                      }),
+                                       icon.objects.end());
+                    const fs::path iconFile = GIconFolder / (std::string(plan.className) + ".png");
+                    WriteWeaponIcon(icon, iconFile);
+                    WriteGearPicture(iconFile, staging / "w" / (file + "_pic.paa"));
+                }
                 std::cout << "  model " << file << ": " << blend.filename().string() << " (" << mine.objects.size()
                           << " parts)" << std::endl;
             }
