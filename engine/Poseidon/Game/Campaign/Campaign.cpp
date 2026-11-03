@@ -104,6 +104,8 @@ struct Lift
 std::vector<Lift> s_lifts;
 bool s_onGround = true; // the team is on the island: the mission area counts
 int s_sightingMarkers = 0;
+bool s_night = false; // the running mission is at night (NVGs)
+void Equip(AIGroup* group, bool night);
 
 // The rifle squad: flown or walked in, out to its flanking position (the
 // woods nearest the objective), holding its fire there, and in on the radio
@@ -1178,6 +1180,7 @@ void UpdateLifts()
     if (!s_onGround && !teamAboard)
     {
         s_onGround = true;
+        Equip(s_playerGroup, s_night);
         Hint(s_mission.title + ": on the ground. " + s_mission.brief);
     }
 }
@@ -1319,15 +1322,59 @@ std::pair<Pos, bool> FlankPosition(Pos objective, Pos approach)
 }
 
 // Binoculars for a group's leader; at night NVGs for every man in it.
+bool HasWeapon(const EntityAI* ai, const char* name)
+{
+    for (int i = 0; i < ai->NWeaponSystems(); i++)
+    {
+        if (ai->GetWeaponSystem(i) && stricmp(ai->GetWeaponSystem(i)->GetName(), name) == 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Gives `name` to `ai` if he has none; false when it would not go on him.
+bool GiveWeapon(EntityAI* ai, const char* name)
+{
+    if (HasWeapon(ai, name))
+    {
+        return true;
+    }
+    // into its own slot; when that is taken (a mod's kit), past the slots
+    return ai->AddWeapon(name) >= 0 || ai->AddWeapon(name, true) >= 0;
+}
+
+// Binoculars for a group's leader; at night NVGs for every man in it. Done
+// on the soldiers directly (the script version never took), and again once
+// the team is on the ground in case anything (the gear screen) reset them.
 void Equip(AIGroup* group, bool night)
 {
-    std::string script = "if !((leader gpcampgroup) hasWeapon \"Binocular\") then {(leader gpcampgroup) addWeapon "
-                         "\"Binocular\"}";
-    if (night)
+    AIUnit* leader = group ? group->Leader() : nullptr;
+    if (!leader)
     {
-        script += "; {if !(_x hasWeapon \"NVGoggles\") then {_x addWeapon \"NVGoggles\"}} forEach units gpcampgroup";
+        return;
     }
-    Waypoints(group, script);
+    int binoculars = 0, nvgs = 0, failed = 0;
+    for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+    {
+        AIUnit* unit = group->UnitWithID(id);
+        EntityAI* ai = unit ? unit->GetPerson() : nullptr;
+        if (!ai)
+        {
+            continue;
+        }
+        if (unit == leader)
+        {
+            GiveWeapon(ai, "Binocular") ? binoculars++ : failed++;
+        }
+        if (night)
+        {
+            GiveWeapon(ai, "NVGoggles") ? nvgs++ : failed++;
+        }
+    }
+    LOG_INFO(Mission, "Campaign: equipped {} ({} binoculars, {} NVGs{})", (const char*)group->GetName(), binoculars,
+             nvgs, failed ? ", " + std::to_string(failed) + " would not fit" : std::string());
 }
 
 void BuildMission()
@@ -1351,6 +1398,7 @@ void BuildMission()
     GWorld->SetDate(when.year, when.month, when.day, when.hour, when.minute);
     s_missionStartTime = GameSeconds();
     const bool night = when.hour >= 20 || when.hour < 6;
+    s_night = night;
     Equip(s_playerGroup, night);
     // the rifle squad's call: not on offer until it is in position
     Exec("gpcampgo = false; gpcampact = -1; 1 setRadioMsg \"NULL\"");
@@ -1750,6 +1798,20 @@ void UpdateSquad()
             const bool stalled = s_squad.nextOrder > 0 && Distance(at, s_squad.lastAt) < 5;
             LOG_INFO(Mission, "Campaign: rifle squad {:.0f} m from its position{}", Distance(at, s_squad.position),
                      stalled ? " (has not moved)" : "");
+            if (stalled)
+            {
+                // what the leader is up to, for the log
+                AISubgroup* subgroup = group->MainSubgroup();
+                const Command* command = subgroup ? subgroup->GetCommand() : nullptr;
+                LOG_INFO(Mission,
+                         "Campaign: rifle squad leader: state {} mode {} AI {} disabled {} free {} getIn ordered {} "
+                         "allowed {}; subgroup {} command {}; group units {}",
+                         int(leader->GetState()), int(leader->GetMode()), leader->HasAI(), leader->GetAIDisabled(),
+                         leader->IsFreeSoldier(), leader->IsGetInOrdered(), leader->IsGetInAllowed(),
+                         subgroup ? "yes" : "none", command ? int(command->_message) : -1, group->NUnits());
+                // and every man ordered on himself as well
+                SquadOrder("{_x doMove " + ScriptPos(s_squad.leg) + "} forEach units gpcampgroup");
+            }
             if (s_squad.nextOrder == 0)
             {
                 SquadOrder("gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; gpcampgroup "

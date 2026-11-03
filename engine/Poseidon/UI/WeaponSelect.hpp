@@ -23,6 +23,10 @@ void Begin(AIGroup* group);
 void BriefingShown();
 bool OpenFromBriefing();
 bool ChangedInBriefing();
+// The briefing is closing (the mission starts): the screen opened from its
+// gear section closes with it, the picks kept (left open, it came up again
+// in the mission).
+void CloseFromBriefing();
 bool IsOpen();
 // Draws the screen (ImGui, between NewFrame and Render) while it is open.
 void Draw();

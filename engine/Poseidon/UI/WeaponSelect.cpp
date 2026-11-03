@@ -608,6 +608,14 @@ bool ChangedInBriefing()
     return s_changedInBriefing;
 }
 
+void CloseFromBriefing()
+{
+    if (s_open && s_fromBriefing)
+    {
+        Close(true);
+    }
+}
+
 namespace
 {
 bool Open(AIGroup* group, bool fromBriefing)

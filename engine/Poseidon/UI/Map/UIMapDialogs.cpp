@@ -535,6 +535,7 @@ void DisplayGetReady::OnButtonClicked(int idc)
 
 void DisplayGetReady::Destroy()
 {
+    WeaponSelect::CloseFromBriefing();
     if (_selectWeapons)
     {
         // the loadout screen's picks are on the soldiers: the briefing's
