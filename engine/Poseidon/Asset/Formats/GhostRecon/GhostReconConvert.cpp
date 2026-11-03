@@ -1566,6 +1566,11 @@ WeaponPoints EstimateWeaponPoints(const Model& weapon, float scale)
     {
         eject = {hi.x, muzzle.y * 0.25f, muzzle.z};
     }
+    Vec3 ejectEnd;
+    if (!point("BrassEjectionEnd", ejectEnd))
+    {
+        ejectEnd = {eject.x + 0.02f / scale, eject.y, eject.z + 0.005f / scale};
+    }
     // Sight line: level with the tip of the front sight, the highest point near
     // the bore's vertical plane on the front part of the weapon, with the eye
     // behind the receiver where the cheek rests.
@@ -1583,7 +1588,7 @@ WeaponPoints EstimateWeaponPoints(const Model& weapon, float scale)
     // a pistol is held at arm's length; a long gun against the cheek
     const bool pistol = muzzle.y * scale < 0.3f;
     const Vec3 eye{muzzle.x, (pistol ? -0.5f : -0.15f) / scale, sightTop};
-    return {muzzle, eject, eye};
+    return {muzzle, eject, eye, ejectEnd};
 }
 
 std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions options)
@@ -1615,7 +1620,7 @@ std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions op
     add("usti hlavne", muzzle);
     add("konec hlavne", {muzzle.x, muzzle.y - 0.4f / scale, muzzle.z});
     add("nabojnicestart", eject);
-    add("nabojniceend", {eject.x + 0.02f / scale, eject.y, eject.z + 0.005f / scale});
+    add("nabojniceend", points.ejectEnd);
     add("pilot", eye);
     lods.push_back(std::move(mem));
 

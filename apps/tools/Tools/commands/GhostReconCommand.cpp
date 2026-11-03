@@ -9565,7 +9565,35 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 };
                 own.textureHasAlpha.assign(mine.textures.size(), false);
                 own.objectSelections = true;
-                own.pointsFrom = &model;
+                // the muzzle and case ejection the Ghost Recon model's, or the
+                // .blend's own empties' (a model of another make: the PKM's
+                // "Muzzle", and "Ejection_Port" with "Ejection_Port_End" the way
+                // the cases fly)
+                GR::Model pointsModel = model;
+                for (const auto& e : mine.points)
+                {
+                    const std::string name = Lower(e.name);
+                    const char* as = name == "muzzle"              ? "MuzzleFlashPoint"
+                                     : name == "ejection_port"     ? "BrassEjectionPoint"
+                                     : name == "ejection_port_end" ? "BrassEjectionEnd"
+                                                                   : nullptr;
+                    if (!as)
+                    {
+                        continue;
+                    }
+                    auto& points = pointsModel.points;
+                    points.erase(std::remove_if(points.begin(), points.end(),
+                                                [&](const GR::AttachPoint& p) { return Lower(p.name) == Lower(as); }),
+                                 points.end());
+                    GR::AttachPoint p = e;
+                    p.name = as;
+                    points.push_back(p);
+                    if (name == "muzzle")
+                    {
+                        pointsModel.objects = mine.objects; // (its sights, for the eye)
+                    }
+                }
+                own.pointsFrom = &pointsModel;
                 // the Ghost Recon model's points, and the .blend's empties
                 std::vector<GR::AttachPoint> empties = mine.points;
                 mine.points = model.points;

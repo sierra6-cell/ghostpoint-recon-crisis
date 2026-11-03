@@ -88,10 +88,12 @@ Vec3 ToFile(const Vec3& v, const ConvertOptions& options, float scale);
 // space (grip at the origin, barrel +Y, top +Z). The eye sits on the sight
 // line (level with the front sight: the highest point in the bore's vertical
 // plane on the front part of the weapon), 15 cm behind the grip (50 cm for a
-// pistol, held at arm's length).
+// pistol, held at arm's length). The cases fly out towards `ejectEnd` (a
+// "BrassEjectionEnd" point; else to the right and a little up).
 struct WeaponPoints
 {
     Vec3 muzzle, eject, eye;
+    Vec3 ejectEnd;
 };
 WeaponPoints EstimateWeaponPoints(const Model& weapon, float scale = 1);
 
