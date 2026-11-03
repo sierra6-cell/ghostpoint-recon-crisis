@@ -603,7 +603,8 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             o.insertion = Towards(site->pos, capitalPos, -600);
             Finish(o, AssaultMargin);
             o.start = state.minutes;
-            o.friendlySupport = 6;
+            const Intel* known = garrison ? state.FindIntel(garrison->id) : nullptr;
+            o.friendlySupport = std::max(4, SupportFor(known ? known->high : 6));
             o.title = "Land at " + site->name;
             o.brief = "Two Black Hawks put your team and a rifle squad down short of " + site->name +
                       ". Clear the outpost there and hold it: it becomes the task force's base.";
@@ -651,7 +652,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                 continue;
             }
             o.insertion = Towards(site->pos, from->pos, std::min(600.f, d * 0.8f));
-            o.friendlySupport = i.high > 5 ? 8 : 0;
+            o.friendlySupport = SupportFor(i.high);
             Finish(o, AssaultMargin);
             o.title = "Assault " + site->name;
             o.brief = "Intel puts " + RangeText(i.low, i.high) + " enemy at " + site->name + ". Clear it and hold it." +
@@ -712,6 +713,11 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         o.start = StartTime(o.type, state.minutes + PlanningMinutes);
     }
     return offers;
+}
+
+int SupportFor(int enemy)
+{
+    return enemy <= PlayerTeam + 1 ? 0 : std::clamp(enemy - 2, 4, 8);
 }
 
 void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<bool(Pos)>& usable)
@@ -822,8 +828,8 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     orders.friendly = "Your team: " + std::to_string(PlayerTeam) + " men (two riflemen, a gunner, demolitions).";
     if (offer.friendlySupport > 0)
     {
-        orders.friendly += " A rifle squad of " + std::to_string(offer.friendlySupport) +
-                           " attacks with you" + (offer.landing ? ", in the second Black Hawk." : ".");
+        orders.friendly += " A rifle squad of " + std::to_string(offer.friendlySupport) + " attacks with you" +
+                           (offer.landing ? ", in the second Black Hawk." : ".");
     }
     if (offer.landing)
     {
@@ -864,14 +870,20 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
                                   "200 m of it to hold it."
                                 : "Move up unseen until you have eyes on the garrison (or find the site empty), then "
                                   "come back to " + insertion + ".";
+    if (offer.friendlySupport > 0)
+    {
+        orders.execution += " The rifle squad flanks: it takes up a position in the nearest woods within 500 m of " +
+                            name + " (off your line of approach), holding its fire, and goes in on your radio call "
+                            "(Alpha, once it reports in position), when the assault begins, or if it is spotted.";
+    }
     orders.execution += " The mission area is " + std::to_string(int(offer.boundary * 2)) +
                         " m across (yellow on the map); leaving it fails the mission.";
 
     orders.support = "No resupply during the mission: what you carry is what you have. Casualties are replaced "
                      "after it. Requisition: " + std::to_string(state.requisition) + ".";
     orders.command = "You lead the team. " +
-                     std::string(offer.friendlySupport > 0 ? "The rifle squad fights on its own, towards the "
-                                                             "objective. "
+                     std::string(offer.friendlySupport > 0 ? "The rifle squad answers to you by radio: Alpha sends it "
+                                                             "in. "
                                                            : "") +
                      "Objective, " + insertion + ", intel reports and enemy seen are on your map.";
 

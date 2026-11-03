@@ -68,7 +68,20 @@ Missions.
    - Assault: done when no defender is left within 250 m of the objective and
      you are within 200 m of it.
    - Recon: see the garrison (or find the site empty), then get back to the
-     insertion point.
+     insertion point. A man counts as seen once the team (or the rifle
+     squad) has had him in sight, identified or not (at a distance he shows
+     as "unknown").
+   - The rifle squad, when there is one, is sized by what intel expects: none
+     against 5 or fewer, then from a fire team of 4 up to a full squad of 8,
+     two fewer than the enemy estimate (rifleman leader, MG, grenadier,
+     rifleman, AT, rifleman, grenadier, rifleman). Once out of its
+     helicopter it moves, holding its fire, to the nearest woods within
+     500 m of the objective round on the flank (45 to 160 degrees off your
+     line of approach; a spot 250 m out on the flank if there are none), goes
+     prone there, and reports in position: radio Alpha (also in the action
+     menu) sends it in. It goes in by itself once the assault begins (a
+     defender down, or the garrison sees the team), or if it is seen or
+     loses a man.
    - Leaving the mission area gives a warning; 200 m further fails the
      mission. Losing the whole team fails it too.
 5. **Debriefing**: what happened, then **End mission**. The campaign is saved

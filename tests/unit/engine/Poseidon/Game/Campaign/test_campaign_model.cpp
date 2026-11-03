@@ -202,6 +202,25 @@ TEST_CASE("Campaign: missions go out from the base, never past the enemy on the 
     CHECK(Offered(offers, "Assault Far"));
 }
 
+TEST_CASE("Campaign: the rifle squad grows with the enemy", "[campaign]")
+{
+    CHECK(SupportFor(3) == 0);
+    CHECK(SupportFor(5) == 0);
+    CHECK(SupportFor(6) == 4);
+    CHECK(SupportFor(9) == 7);
+    CHECK(SupportFor(12) == 8);
+    CHECK(SupportFor(40) == 8);
+    // offers follow it
+    const CampaignState s = Front(); // Near, Side: intel 4-8
+    for (const MissionOffer& o : Offers(s))
+    {
+        if (o.type == MissionType::Assault)
+        {
+            CHECK(o.friendlySupport == SupportFor(8));
+        }
+    }
+}
+
 TEST_CASE("Campaign: every mission has orders and objectives", "[campaign]")
 {
     const CampaignState landing = Generate("Eden", Island(), 3);
