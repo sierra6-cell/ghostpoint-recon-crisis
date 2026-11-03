@@ -4717,15 +4717,17 @@ const EastSoldier WestSoldiers[] = {
      R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M9","GR_M9","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"OfficerWNight", "SoldierWB", "us_gordon", R"("GR_M4","Binocular","NVGoggles","Throw","Put")",
      R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"SoldierWCrew", "SoldierWB", "us_tanker", R"("GR_MP5","Throw","Put")",
+    // (crews: the MP5 with its collapsible stock, unsuppressed)
+    {"SoldierWCrew", "SoldierWB", "us_tanker", R"("GR_MP5_x","Throw","Put")",
      R"("GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5")"},
     {"SoldierWPilot", "SoldierWB", nullptr, nullptr, nullptr},
-    // the Black Ops: Ghost Recon specialists with suppressed MP5s and M9s
-    {"SoldierWSaboteur", "SoldierWB", "bo_stone", R"("GR_MP5SD","GR_M9SD","Throw","Put")",
+    // the Black Ops: Ghost Recon specialists with suppressed MP5s (the user's,
+    // GR_MP5_s; any combination theirs to pick, the IR laser too) and M9s
+    {"SoldierWSaboteur", "SoldierWB", "bo_stone", R"("GR_MP5_s","GR_M9SD","Throw","Put")",
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","TimeBomb","TimeBomb","TimeBomb")"},
-    {"SoldierWSaboteurPipe", "SoldierWSaboteur", "bo_ibrahim", R"("GR_MP5SD","GR_M9SD","NVGoggles","Throw","Put")",
+    {"SoldierWSaboteurPipe", "SoldierWSaboteur", "bo_ibrahim", R"("GR_MP5_s","GR_M9SD","NVGoggles","Throw","Put")",
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","PipeBomb","PipeBomb","PipeBomb")"},
-    {"SoldierWSaboteurDay", "SoldierWSaboteurPipe", "bo_ramirez", R"("GR_MP5SD","GR_M9SD","Binocular","Throw","Put")",
+    {"SoldierWSaboteurDay", "SoldierWSaboteurPipe", "bo_ramirez", R"("GR_MP5_s","GR_M9SD","Binocular","Throw","Put")",
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","PipeBomb","PipeBomb","PipeBomb")"},
 };
 
@@ -4793,6 +4795,10 @@ const char* KitClass(const std::string& soldierClass)
     {
         return "Spetsnaz"; // (their own weapons and attachments: the AKMS)
     }
+    if (soldierClass.rfind("SoldierWSaboteur", 0) == 0)
+    {
+        return "BlackOps"; // (likewise: the MP5's IR laser)
+    }
     if (ends("MG") || ends("Gunner"))
     {
         return "Support";
@@ -4829,6 +4835,9 @@ const WeaponPool WeaponPools[] = {
     {"West", "Sniper",
      R"("GR_M24","GR_M21","GR_SR25","GR_M82","GR_M98","GR_L96","GR_PSG1","GR_M16","GR_M4CCO")",
      GR_WEST_PISTOLS, ""},
+    // (the Black Ops: the suppressed MP5 first, any of its combinations theirs)
+    {"West", "BlackOps", R"("GR_MP5_s","GR_M4","GR_M4CCO","GR_M16","GR_SR25","GR_OICW")", GR_WEST_PISTOLS,
+     GR_WEST_LAUNCHERS},
     {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL","GR_AN94","GR_AN94GL","GR_9A91","GR_Groza")",
      GR_EAST_PISTOLS, ""},
     {"East", "Support", R"("GR_PKM","GR_RPK74","GR_DP","GR_RP46")", GR_EAST_PISTOLS, ""},
@@ -8672,6 +8681,22 @@ const AttachmentFamily AttachmentFamilies[] = {
      "GrenadesMuzzle",
      {{"r", {GR::SightKind::OKP7, "okp7"}}, {"n", {GR::SightKind::PN58, "1pn58"}}},
      true},
+    // The MP5 (the user's MP-5.blend: the stock ArmA MP5SD6 with Ghost Recon's
+    // fixed stock and barrel): the standard barrel or the integrated
+    // suppressor (the MP5SD's report and subsonic magazines), the fixed or
+    // collapsible stock, and the IR laser (the Black Ops'). Its own iron sights.
+    {"GR_MP5",
+     "",
+     "hkm5_sd6_proxy_lod5_1100m",
+     {{"Barrel",
+       {{"", "Standard", {"standard.001"}, "\t\tsightRangeMax=400;\n"},
+        {"s", "Suppressed", {"integratedsuppressor"},
+         "\t\tsightRangeMax=400;\n\t\tmagazines[]={\"GR_MP5SD\",\"GR_MP5\"};\n"}}},
+      {"Stock", {{"", "Fixed", {"fixed_stock"}}, {"x", "Collapsible", {"collapsible_stock"}}}},
+      {"Rail", {{"", "None", {}}, {"l", "IR laser", {"laser"}, nullptr, "BlackOps"}}}},
+     {{"GR_MP5SD", "s"}}, // (Ghost Recon's MP5SD: as the suppressed MP5 in the menus)
+     {},
+     false},
 };
 
 // Weapons Ghost Recon made in versions with and without an attachment, each its
@@ -9608,7 +9633,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 for (const auto& e : mine.points)
                 {
                     const std::string name = Lower(e.name);
-                    const char* as = name == "muzzle"              ? "MuzzleFlashPoint"
+                    const char* as = name == "muzzle" || name == "muzzlestandard" ? "MuzzleFlashPoint"
                                      : name == "ejection_port"     ? "BrassEjectionPoint"
                                      : name == "ejection_port_end" ? "BrassEjectionEnd"
                                                                    : nullptr;
@@ -9623,7 +9648,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     GR::AttachPoint p = e;
                     p.name = as;
                     points.push_back(p);
-                    if (name == "muzzle")
+                    if (name == "muzzle" || name == "muzzlestandard")
                     {
                         pointsModel.objects = mine.objects; // (its sights, for the eye)
                     }
@@ -9687,7 +9712,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 for (const auto& e : empties)
                 {
                     const std::string name = Lower(e.name);
-                    if (name == "suppressormuzzle" || name == "suppressor_muzzle")
+                    if (name == "suppressormuzzle" || name == "suppressor_muzzle" || name == "muzzlesuppressor")
                     {
                         sd = e.position;
                     }
