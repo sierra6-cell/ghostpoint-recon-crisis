@@ -27,6 +27,9 @@ bool ChangedInBriefing();
 // gear section closes with it, the picks kept (left open, it came up again
 // in the mission).
 void CloseFromBriefing();
+// Opens the screen for `group` now (the dynamic campaign, as its mission is
+// about to start); false when there is nothing to pick or it is open.
+bool OpenFor(AIGroup* group);
 bool IsOpen();
 // Draws the screen (ImGui, between NewFrame and Render) while it is open.
 void Draw();

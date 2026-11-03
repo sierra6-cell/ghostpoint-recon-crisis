@@ -608,6 +608,11 @@ bool ChangedInBriefing()
     return s_changedInBriefing;
 }
 
+bool OpenFor(AIGroup* group)
+{
+    return !s_open && Open(group, false);
+}
+
 void CloseFromBriefing()
 {
     if (s_open && s_fromBriefing)

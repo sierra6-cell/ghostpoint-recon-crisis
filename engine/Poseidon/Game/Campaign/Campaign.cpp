@@ -13,6 +13,7 @@
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/UI/InGame/InGameUI.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>
+#include <Poseidon/UI/WeaponSelect.hpp>
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
@@ -104,7 +105,8 @@ struct Lift
 std::vector<Lift> s_lifts;
 bool s_onGround = true; // the team is on the island: the mission area counts
 int s_sightingMarkers = 0;
-bool s_night = false; // the running mission is at night (NVGs)
+bool s_night = false;   // the running mission is at night (NVGs)
+bool s_gearOpen = false; // the gear screen was opened for the mission
 void Equip(AIGroup* group, bool night);
 
 // The rifle squad: flown or walked in, out to its flanking position (the
@@ -1654,15 +1656,21 @@ void SquadMoveTowards(Pos at, Pos to)
     const float d = Distance(at, to);
     s_squad.leg = d <= SquadLeg ? to : Pos{at.x + (to.x - at.x) / d * SquadLeg, at.z + (to.z - at.z) / d * SquadLeg};
     SquadOnFoot();
-    SquadOrder("gpcampgroup move " + ScriptPos(s_squad.leg));
+    // every man ordered himself: the group's own move order the squad
+    // leader never acted on (in Wait, a move command up, AI on), while
+    // doMove got it going at once
+    SquadOrder("gpcampgroup move " + ScriptPos(s_squad.leg) + "; {_x doMove " + ScriptPos(s_squad.leg) +
+               "} forEach units gpcampgroup");
 }
 
 void SquadAssault(const std::string& why)
 {
     s_squad.phase = SquadPhase::Assault;
     s_squad.nextOrder = 0;
+    // up and moving fast, firing at will; COMBAT (which bounds and crawls)
+    // only once it is on the objective
     SquadOrder("{_x setUnitPos \"AUTO\"} forEach units gpcampgroup; gpcampgroup setCombatMode \"RED\"; "
-               "gpcampgroup setBehaviour \"COMBAT\"");
+               "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"");
     // the radio call and the action are spent
     Exec("1 setRadioMsg \"NULL\"; if (gpcampact >= 0) then {player removeAction gpcampact}; gpcampact = -1");
     Hint("Rifle squad: going in (" + why + ").");
@@ -1717,7 +1725,9 @@ void UpdateSquad()
         {
             s_squad.clearing = true;
             SquadOnFoot();
-            SquadOrder("gpcampgroup move " + ScriptPos(s_mission.objective) + "; gpcampwp = gpcampgroup addWaypoint [" +
+            SquadOrder("gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup move " + ScriptPos(s_mission.objective) +
+                       "; {_x doMove " + ScriptPos(s_mission.objective) +
+                       "} forEach units gpcampgroup; gpcampwp = gpcampgroup addWaypoint [" +
                        ScriptPos(s_mission.objective) + ", 30]; gpcampwp setWaypointType \"SAD\"");
             LOG_INFO(Mission, "Campaign: rifle squad at the objective, clearing");
         }
@@ -2497,6 +2507,12 @@ void Update()
         return;
     }
     s_clock = Now();
+    // the gear screen closed: binoculars and NVGs on again, whatever it swapped
+    if (s_gearOpen && !WeaponSelect::IsOpen())
+    {
+        s_gearOpen = false;
+        Equip(s_playerGroup, s_night);
+    }
     if (s_phase == Phase::Running)
     {
         UpdateRunning();
@@ -2644,6 +2660,8 @@ void Draw()
             s_nextCheck = s_clock + 2;
             s_nextWarning = 0;
             BuildMission();
+            // the team's gear picked now, for this mission (the mission waits)
+            s_gearOpen = WeaponSelect::OpenFor(s_playerGroup);
         }
         ImGui::SameLine();
         if (!s_confirmNew)
