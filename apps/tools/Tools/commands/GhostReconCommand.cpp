@@ -4307,6 +4307,9 @@ struct WeaponPlan
     float velocity = 0;
 };
 
+// The M60's rate of fire (rounds a minute; the M240's data is faster).
+constexpr float M60Rate = 550;
+
 // Base of the pistols (Cold War Assault has no hand gun), defined by the mod.
 constexpr const char* PistolBase = "GR_PistolBase";
 
@@ -4346,6 +4349,11 @@ const WeaponPlan WeaponPlans[] = {
      "\t\thandling=\"machineGun\";\n"},
     {"m240.gun", "GR_M240NV", "M60", "M240G / AN/PVS-4", true, GR::SightKind::PVS4, nullptr, nullptr,
      "\t\thandling=\"machineGun\";\n\t\topticsNightVision=1;\n"},
+    // the M60 (the user's m60_mg.blend, the stock ArmA M60 turned into Ghost
+    // Recon's frame): on the M240's data (Ghost Recon has none), its 100-round
+    // belt, the stock M60's report and its slower rate (M60Rate)
+    {"m240.gun", "GR_M60", "M60", "M60", true, GR::SightKind::M60, nullptr, nullptr, "\t\thandling=\"machineGun\";\n",
+     100},
     // the PKM: Desert Siege's model (which shipped without its texture: the
     // stock PK's is projected onto it, ProjectTexture) on the RPK-74's data,
     // with a 100-round belt and the 7.62x54R's muzzle velocity
@@ -7924,7 +7932,6 @@ struct StockWeaponPlan
 
 const StockWeaponPlan StockWeaponPlans[] = {
     {"m21_proxy", "GR_M21", "M21", "M21", 1.118f, 20},
-    {"m60_mg_proxy", "GR_M60", "M60", "M60", 1.105f, 100, "\t\thandling=\"machineGun\";\n"},
     {"svd_dragunov_proxy", "GR_SVDS", "SVDDragunov", "SVD (classic)", 1.225f, 10, nullptr, "GR_SVD"},
 };
 
@@ -10057,8 +10064,22 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         {
             // single-mode weapons (machine guns, sniper rifles, pistols)
             FireOption f = fire.empty() ? FireOption{} : fire.front();
+            const bool m60 = std::string(plan.className) == "GR_M60";
+            if (m60)
+            {
+                f.rateOfFire = M60Rate;
+            }
             for (auto [key, value] : modeValues(f, plan.displayName, true))
             {
+                // the M60 on the M240's data: the stock M60's own report
+                if (m60 && key == "sound[]")
+                {
+                    value = "{\"Weapons\\M60mgun\",3.16228,1}";
+                }
+                else if (m60 && key == "soundContinuous")
+                {
+                    value = "0";
+                }
                 // Ghost Recon gave the M240 the M249's burst: the M240 fires
                 // the stock M60's report instead (made deeper and snappier,
                 // WriteHeavyMgReport), a short single shot each round (so at
