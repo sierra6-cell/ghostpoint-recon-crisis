@@ -4318,8 +4318,10 @@ const WeaponPlan WeaponPlans[] = {
     {"m4.GUN", "GR_M4CCO", "M4", "M4A1 / Aimpoint", false, GR::SightKind::Aimpoint},
     // (grenade launchers: the rifle muzzle's sight; the launcher keeps its own)
     {"m16gl.gun", "GR_M16GL", "M16GrenadeLauncher", "M16A2 / M203", false, std::nullopt},
-    // (Desert Siege's AK-47: the base game's model lacks its texture)
-    {"ak47.gun", "GR_AK47", "AK47", "AK-47", true, GR::SightKind::AK, "w_ak47.qob"},
+    // the AKM (the user's akm.blend; also the AKMS, its attachments: on Ghost
+    // Recon's AK-47 data, Desert Siege's model for its points), in place of the
+    // AK-47s and vz. 58s; suppressed, on subsonic rounds (AkmSubsonic)
+    {"ak47.gun", "GR_AK47", "AK47", "AKM", true, GR::SightKind::AK, "w_ak47.qob"},
     {"ak74.gun", "GR_AK74", "AK74", "AK-74", true, GR::SightKind::AK},
     {"AKS74U.GUN", "GR_AKS74U", "AK74SU", "AKS-74U", true, GR::SightKind::AK},
     {"ak74gl.gun", "GR_AK74GL", "AK74GrenadeLauncher", "AK-74 / GP-25", false, std::nullopt},
@@ -4449,21 +4451,14 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/RS_north/rs_north_offn.chr", "ru_officer_n", "rn_"},
     {"Mods/Origmiss/Character/RS_north/rs_north_aks.chr", "ru_aks", "rn_"},
     {"Mods/Origmiss/Character/RS_north/rs_north_enl.chr", "ru_enlisted", "rn_"},
-    // the Resistance: Ghost Recon's Georgian rebels and their leader, in Swiss
-    // Alpenflage, some with German Flecktarn trousers (web gear keeps its colours);
-    // rebel 1 is left out: his shirt is plain black, not a uniform to repaint
-    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_2ver.chr", "res_rebel2", "rb_", GR::CamoPattern::Alpenflage,
-     GR::CamoPattern::Alpenflage, 12},
-    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_3ver.chr", "res_rebel3", "rb_", GR::CamoPattern::Alpenflage,
-     GR::CamoPattern::Flecktarn, 13},
-    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_4ver.chr", "res_rebel4", "rb_", GR::CamoPattern::Alpenflage,
-     GR::CamoPattern::Alpenflage, 14},
-    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_5ver.chr", "res_rebel5", "rb_", GR::CamoPattern::Alpenflage,
-     GR::CamoPattern::Flecktarn, 15},
-    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_6ver.chr", "res_rebel6", "rb_", GR::CamoPattern::Alpenflage,
-     GR::CamoPattern::Alpenflage, 16},
-    {"Mods/Origmiss/Character/GR/ice_rebel_leader_1ver.chr", "res_leader", "rb_", GR::CamoPattern::Alpenflage,
-     GR::CamoPattern::Alpenflage, 17},
+    // the Resistance: Ghost Recon's Georgian rebels and their leader, in their
+    // own uniforms (`gr camo` can still repaint one: Alpenflage, Flecktarn)
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_2ver.chr", "res_rebel2", "rb_"},
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_3ver.chr", "res_rebel3", "rb_"},
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_4ver.chr", "res_rebel4", "rb_"},
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_5ver.chr", "res_rebel5", "rb_"},
+    {"Mods/Origmiss/Character/GR/ice_rebel_georgian_6ver.chr", "res_rebel6", "rb_"},
+    {"Mods/Origmiss/Character/GR/ice_rebel_leader_1ver.chr", "res_leader", "rb_"},
     // the Black Ops (saboteurs): Ghost Recon's US specialists
     {"Mods/Origmiss/Character/Specialists/jack_stone.chr", "bo_stone", "sp_"},
     {"Mods/Origmiss/Character/Specialists/scott_ibrahim.chr", "bo_ibrahim", "sp_"},
@@ -4671,8 +4666,11 @@ const EastSoldier EastSoldiers[] = {
      R"("AK74","AK74","AK74","AK74","AK74","AK74","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
     {"SoldierESaboteur", "SoldierEB", "ru_aks", R"("GR_AKS74U","Tokarev","Throw","Put")",
      R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TokarevMag","TokarevMag","TimeBomb","TimeBomb","TimeBomb")"},
-    {"SoldierECrew", "SoldierEB", "ru_tanker", nullptr, nullptr},
-    {"SoldierEPilot", "SoldierEB", nullptr, nullptr, nullptr},
+    // (armour crews and pilots: the user's AKS-74U)
+    {"SoldierECrew", "SoldierEB", "ru_tanker", R"("GR_AKS74U","NVGoggles","Throw","Put")",
+     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U")"},
+    {"SoldierEPilot", "SoldierEB", nullptr, R"("GR_AKS74U","NVGoggles","Throw","Put")",
+     R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U")"},
     {"GeneralE", "SoldierEB", nullptr, nullptr, nullptr},
     {"Angelina", "SoldierEB", nullptr, nullptr, nullptr},
 };
@@ -4733,23 +4731,29 @@ struct GuerrillaSoldier
     const char* magazines = nullptr;
 };
 
-// (riflemen, medics and officers carry the Resistance expansion's CZ 75)
+// (riflemen, medics and officers carry the Resistance expansion's CZ 75; the
+// AK-47s, vz. 58s (AK47CZ) and AK-47 / GP-25s the user's AKM, GR_AK47, and
+// the AKM with its GP-25)
 const GuerrillaSoldier GuerrillaSoldiers[] = {
-    {"SoldierGB", "Soldier", "res_rebel2", R"("AK47CZ","CZ75","Throw","Put")",
-     R"("AK47","AK47","AK47","AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","HandGrenade","HandGrenade")"},
-    {"SoldierGMedic", "SoldierGB", "res_rebel6", R"("AK47CZ","CZ75","Throw","Put")",
-     R"("AK47","AK47","AK47","AK47","CZ75Mag","CZ75Mag")"},
-    {"SoldierGCrew", "SoldierGB", nullptr},
-    {"SoldierGPilot", "SoldierGB", nullptr},
-    {"SoldierGG", "SoldierGB", "res_rebel3"},
+    {"SoldierGB", "Soldier", "res_rebel2", R"("GR_AK47","CZ75","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+    {"SoldierGMedic", "SoldierGB", "res_rebel6", R"("GR_AK47","CZ75","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","CZ75Mag","CZ75Mag")"},
+    {"SoldierGCrew", "SoldierGB", nullptr, R"("GR_AK47","NVGoggles","Throw","Put")", R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47")"},
+    {"SoldierGPilot", "SoldierGB", nullptr, R"("GR_AK47","NVGoggles","Throw","Put")", R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47")"},
+    {"SoldierGG", "SoldierGB", "res_rebel3", R"("GR_AK47_ig","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
     {"SoldierGMG", "SoldierGB", "res_rebel4"},
-    {"SoldierGLAW", "SoldierGB", "res_rebel5"},
-    {"SoldierGAT", "SoldierGLAW", "res_rebel6"},
-    {"SoldierGAA", "SoldierGLAW", "res_rebel5"},
-    {"OfficerG", "SoldierGB", "res_leader", R"("AK47","Binocular","CZ75","Throw","Put")",
-     R"("AK47","AK47","AK47","AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
-    {"OfficerGNight", "SoldierGB", "res_leader", R"("AK47GrenadeLauncher","Binocular","NVGoggles","CZ75","Throw","Put")",
-     R"("AK47","AK47","AK47","AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","Flare","Flare")"},
+    {"SoldierGLAW", "SoldierGB", "res_rebel5", R"("GR_AK47","RPGLauncher","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","RPGLauncher","RPGLauncher","RPGLauncher")"},
+    {"SoldierGAT", "SoldierGLAW", "res_rebel6", R"("GR_AK47","AT4Launcher","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","AT4Launcher")"},
+    {"SoldierGAA", "SoldierGLAW", "res_rebel5", R"("GR_AK47","9K32Launcher","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","9K32Launcher")"},
+    {"OfficerG", "SoldierGB", "res_leader", R"("GR_AK47","Binocular","CZ75","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","CZ75Mag","CZ75Mag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+    {"OfficerGNight", "SoldierGB", "res_leader", R"("GR_AK47_ig","Binocular","NVGoggles","CZ75","Throw","Put")",
+     R"("GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GR_AK47","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","CZ75Mag","CZ75Mag","Flare","Flare")"},
 };
 
 // The weapon select screen at the start of a mission (the engine's
@@ -4773,6 +4777,10 @@ const char* KitClass(const std::string& soldierClass)
     if (soldierClass.find("Sniper") != std::string::npos)
     {
         return "Sniper";
+    }
+    if (soldierClass == "SoldierESaboteur")
+    {
+        return "Spetsnaz"; // (their own weapons and attachments: the AKMS)
     }
     if (ends("MG") || ends("Gunner"))
     {
@@ -4816,11 +4824,15 @@ const WeaponPool WeaponPools[] = {
     {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47","GR_AN94","GR_9A91","GR_Groza","GR_Bizon")",
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     {"East", "Sniper", R"("GR_SVD","GR_SVDS","GR_AK74")", GR_EAST_PISTOLS, ""},
-    {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_VZ58","GR_FAL","GR_M16","GR_SA25","GR_Z84")",
+    // (GR_AK47 the AKM, as the AKMS here: AttachmentOption::forWho)
+    {"East", "Spetsnaz", R"("GR_AKS74U","GR_AK47","GR_AK74","GR_AN94","GR_9A91","GR_Groza","GR_Bizon")",
+     GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
+    // (the AKM in place of the vz. 58)
+    {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_FAL","GR_M16","GR_SA25","GR_Z84")",
      GR_RES_PISTOLS, ""},
     {"Resistance", "Support", R"("GR_PKM","GR_RPK74","GR_DP","GR_RP46","GR_M60","GR_M240","GR_M240NV","GR_MG3")",
      GR_RES_PISTOLS, ""},
-    {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74","GR_VZ58","GR_SA25","GR_Z84","GR_Bizon","GR_MM1")",
+    {"Resistance", "Specialist", R"("GR_AK47","GR_AKS74U","GR_AK74","GR_SA25","GR_Z84","GR_Bizon","GR_MM1")",
      GR_RES_PISTOLS, GR_RES_LAUNCHERS},
     {"Resistance", "Sniper", R"("GR_SVD","GR_SVDS","GR_M21","GR_FAL","GR_AK47")", GR_RES_PISTOLS, ""},
 };
@@ -4934,6 +4946,10 @@ std::string MagazineList(const std::string& own)
     {
         list += ",\"GR_RPK74Drum\"";
     }
+    if (own == "GR_AK47") // and the AKM its subsonic rounds
+    {
+        list += ",\"GR_AK47SD\"";
+    }
     return list;
 }
 
@@ -4942,6 +4958,13 @@ std::string MagazineList(const std::string& own)
 const char* const RpkDrum = "GR_RPK74Drum";
 constexpr int RpkDrumRounds = 93;
 constexpr int RpkMagazines = 6, RpkDrums = 4;
+
+// The suppressed AKM's magazine (the blue-taped one in the user's model): its
+// rounds subsonic (US-made 7.62x39 subsonic loads: about 310 m/s, a heavy
+// bullet that slows less and goes through less), so the suppressor leaves only
+// a cough (the MP5SD's report)
+const char* const AkmSubsonic = "GR_AK47SD";
+const char* const AkmSubsonicLines = "\t\tinitSpeed=310;\n\t\tbulletAirFriction=-0.0006;\n\t\tbulletPenetration=3;\n";
 
 // Magazines shown in the weapon by their own parts (partMagazines[]: part,
 // magazine class; WeaponType::ShowParts): the one loaded shows
@@ -4953,6 +4976,7 @@ const std::map<std::string, std::vector<std::pair<const char*, const char*>>> Ma
       {"magazine30", "GR_AKS74U"},
       {"magazine30", "GR_AN94"},
       {"magazine30", "AK74"}}},
+    {"GR_AK47", {{"magazine", "GR_AK47"}, {"magazine", "AK47"}, {"magazine_subsonic", AkmSubsonic}}},
 };
 
 const char* const WeaponBases[][2] = {
@@ -8445,6 +8469,9 @@ struct AttachmentOption
     const char* label;              // in the display name and the attachment menu
     std::vector<const char*> parts; // the parts it shows
     const char* config = nullptr;   // more lines for the classes with it (handling)
+    // who may pick it in the weapon select ("East,Spetsnaz": sides and kit
+    // classes; null: anyone)
+    const char* forWho = nullptr;
 };
 struct AttachmentSlot
 {
@@ -8481,6 +8508,7 @@ struct AttachmentFamily
 const char* const SightRange800 = "\t\tsightRangeMax=800;\n";
 const char* const SightRange1000 = "\t\tsightRangeMax=1000;\n";
 const char* const NoSightRange = "\t\tsightRangeMax=0;\n";
+const char* const SightRange500 = "\t\tsightRangeMax=500;\n"; // (the AKS-74U's flip sight)
 // The M4A1 and the M16A4 (the user's M4.blend and M16.blend), with the same
 // rails: the heat shields cover those nothing is mounted on (the M203, with its
 // leaf sight on the top front rail, takes both the lower and the top front).
@@ -8584,6 +8612,45 @@ const AttachmentFamily AttachmentFamilies[] = {
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
      {{"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
+    // The AKM (the user's akm.blend): the AK-74's Russian optics and the SVD's
+    // PSO-1 ("q") on the side rail, the PBS-1 on subsonic rounds, the GP-25,
+    // and the AKMS's folding stock. The Resistance gets only the GP-25 and the
+    // PSO-1, the Spetsnaz the AKMS and the suppressor too.
+    {"GR_AK47",
+     "i",
+     "ak_74_proxy_lod5_1100m",
+     {{"Optic",
+       {{"i", "Iron sights", {}, SightRange1000},
+        {"r", "OKP-7", {"sight_okp-7"}, NoSightRange, "East"},
+        {"p", "1P78", {"sight_1p78"}, NoSightRange, "East"},
+        {"n", "1PN58", {"sight_1pn58"}, NoSightRange, "East"},
+        {"q", "PSO-1", {"sight_pso-1"}, NoSightRange, "East,Resistance"}}},
+      {"Muzzle",
+       {{"", "None", {}},
+        {"s", "PBS-1", {"suppressor_pbs-1"},
+         "\t\tmagazines[]={\"GR_AK47SD\",\"GR_AK47\",\"AK47\"};\n", "Spetsnaz"}}},
+      {"Underbarrel", {{"", "None", {}}, {"g", "GP-25", {"gp25"}}}},
+      {"Stock", {{"", "AKM", {"woodenstock"}}, {"x", "AKMS", {"collapsiblestock"}, nullptr, "Spetsnaz"}}}},
+     {},
+     {},
+     true,
+     "AK74GrenadeLauncher",
+     "GrenadesMuzzle",
+     {{"r", {GR::SightKind::OKP7, "okp7"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
+    // The AKS-74U (the user's aks_74u.blend): the OKP-7 and the PBS-1 (its
+    // rounds stay supersonic: its own report muffled)
+    {"GR_AKS74U",
+     "i",
+     "ak_74_proxy_lod5_1100m",
+     {{"Optic", {{"i", "Iron sights", {}, SightRange500}, {"r", "OKP-7", {"sight_okp-7"}, NoSightRange}}},
+      {"Muzzle", {{"", "Muzzle brake", {}}, {"s", "PBS-1", {"suppressor_pbs-1"}}}}},
+     {},
+     {},
+     true,
+     "AK74GrenadeLauncher",
+     "GrenadesMuzzle",
+     {{"r", {GR::SightKind::OKP7, "okp7"}}},
+     true},
 };
 
 // Weapons Ghost Recon made in versions with and without an attachment, each its
@@ -9007,6 +9074,13 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     }
                 }
             }
+            else if (code == "q")
+            {
+                // the PSO-1: the SVD's 4x picture and zoom, its reticle's
+                // centre 100 m (the drop marked below it)
+                o << "\t\tmodelOptics=" << InheritedValue(gameConfig, "SVDDragunov", "modelOptics")
+                  << ";\n\t\topticsZoomMin=0.0875;\n\t\topticsZoomMax=0.0875;\n\t\tzeroRange=100;\n";
+            }
             else if (code == "i")
             {
                 unmagnified("\\gr\\w\\sight_m16");
@@ -9069,7 +9143,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 }
                 // heavier: an underbarrel launcher, a magnified optic or a double magazine
                 if (family.heavyHandling && (chose("g") || chose("k") || chose("d") || optic == "a" || optic == "n" ||
-                                             optic == "p"))
+                                             optic == "p" || optic == "q"))
                 {
                     cfg << "\t\thandling=\"rifleAttached\";\n";
                 }
@@ -9177,14 +9251,16 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
         table << "};\n";
         for (const auto& slot : family.slots)
         {
-            std::vector<std::string> codes, labels;
+            std::vector<std::string> codes, labels, forWho;
             for (const auto& o : slot.options)
             {
                 codes.push_back(o.code);
                 labels.push_back(o.label);
+                forWho.push_back(o.forWho ? o.forWho : "");
             }
             table << "\t\tclass " << slot.name << "\n\t\t{\n\t\t\tcodes[]={" << QuotedList(codes)
-                  << "};\n\t\t\tlabels[]={" << QuotedList(labels) << "};\n\t\t};\n";
+                  << "};\n\t\t\tlabels[]={" << QuotedList(labels) << "};\n\t\t\tallowed[]={" << QuotedList(forWho)
+                  << "};\n\t\t};\n";
         }
         // (aliases[]: class, its codes)
         std::vector<std::string> aliases;
@@ -10005,6 +10081,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             cfg << "\tclass " << RpkDrum << ": " << plan.className << "\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
                 << "\t\tdisplayNameMagazine=\"RPK-74 drum\";\n\t\tshortNameMagazine=\"RPK-74 drum\";\n"
                 << "\t\tcount=" << RpkDrumRounds << ";\n\t\tloadoutCount=" << RpkDrums << ";\n\t};\n";
+        }
+        if (std::string(plan.className) == "GR_AK47")
+        {
+            cfg << "\tclass " << AkmSubsonic << ": " << plan.className << "\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
+                << "\t\tdisplayNameMagazine=\"AKM subsonic\";\n\t\tshortNameMagazine=\"AKM subsonic\";\n"
+                << AkmSubsonicLines << "\t};\n";
         }
         converted++;
         std::cout << "  " << plan.gun << " -> " << plan.className << " (" << qob.filename().string() << ")"
@@ -11656,8 +11738,8 @@ void SetupMod(CLI::App& gr)
                     {
                         replace(west, USVoices, "CfgMovesGRW");
                     }
-                    // Resistance -> Ghost Recon's Georgian rebels in Alpenflage (stock
-                    // weapons and kits; crew and pilots keep their stock models).
+                    // Resistance -> Ghost Recon's Georgian rebels (crew and pilots
+                    // keep their stock models).
                     for (const auto& guer : GuerrillaSoldiers)
                     {
                         stock << "\tclass " << guer.className << ": " << guer.base << "\n\t{\n";
