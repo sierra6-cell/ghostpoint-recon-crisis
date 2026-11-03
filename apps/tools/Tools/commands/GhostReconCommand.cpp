@@ -4840,7 +4840,8 @@ const WeaponPool WeaponPools[] = {
      GR_WEST_LAUNCHERS},
     {"East", "Rifleman", R"("GR_AK74","GR_AK47","GR_AKS74U","GR_AK74GL","GR_AN94","GR_AN94GL","GR_9A91","GR_Groza")",
      GR_EAST_PISTOLS, ""},
-    {"East", "Support", R"("GR_PKM","GR_RPK74","GR_DP","GR_RP46")", GR_EAST_PISTOLS, ""},
+    // (the Russians' own machine guns; the older DP-28 and RP-46 the Resistance's)
+    {"East", "Support", R"("GR_PKM","GR_RPK74")", GR_EAST_PISTOLS, ""},
     {"East", "Specialist", R"("GR_AK74","GR_AKS74U","GR_AK47","GR_AN94","GR_9A91","GR_Groza","GR_Bizon")",
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     {"East", "Sniper", R"("GR_SVD","GR_SVDS","GR_AK74")", GR_EAST_PISTOLS, ""},
