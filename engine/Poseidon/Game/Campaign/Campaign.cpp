@@ -123,6 +123,7 @@ struct Squad
     Pos position;        // where it waits
     bool woods = false;  // ... in woods (or only out on the flank)
     float nextOrder = 0; // its move order is given again when it stalls
+    Pos lastAt;          // its leader when the order was last given
 };
 Squad s_squad;
 
@@ -1589,14 +1590,36 @@ void UpdateSquad()
         {
             return;
         }
+        // free of its helicopter: the group no longer counts it as its own,
+        // and the order its leader gave to board it again (which, with getting
+        // in forbidden, kept the squad standing and every move order waiting
+        // behind it) is gone
+        const int vehicles = group->NVehicles();
+        for (int i = vehicles - 1; i >= 0; i--)
+        {
+            group->UnassignVehicle(group->GetVehicle(i));
+        }
+        if (AISubgroup* subgroup = group->MainSubgroup())
+        {
+            subgroup->ClearAllCommands();
+        }
+        SquadOrder("{[_x] allowGetIn true} forEach units gpcampgroup");
         s_squad.phase = SquadPhase::Flanking;
         s_squad.nextOrder = 0;
-        LOG_INFO(Mission, "Campaign: rifle squad out, flanking");
+        LOG_INFO(Mission, "Campaign: rifle squad out ({} vehicles unassigned), flanking", vehicles);
     }
     if (s_squad.phase == SquadPhase::Assault)
     {
         if (s_clock >= s_squad.nextOrder && Distance(at, s_mission.objective) > 80)
         {
+            const bool stalled = Distance(at, s_squad.lastAt) < 5;
+            if (stalled && group->MainSubgroup())
+            {
+                group->MainSubgroup()->ClearAllCommands();
+            }
+            LOG_INFO(Mission, "Campaign: rifle squad assaulting, {:.0f} m from the objective{}",
+                     Distance(at, s_mission.objective), stalled ? ", stalled: commands cleared" : "");
+            s_squad.lastAt = at;
             SquadOrder("gpcampgroup move " + ScriptPos(s_mission.objective));
             s_squad.nextOrder = s_clock + 30;
         }
@@ -1667,9 +1690,23 @@ void UpdateSquad()
         }
         else if (s_clock >= s_squad.nextOrder)
         {
+            // not moved since the last order: whatever holds it is cleared
+            const bool stalled = s_squad.nextOrder > 0 && Distance(at, s_squad.lastAt) < 5;
+            if (stalled && group->MainSubgroup())
+            {
+                group->MainSubgroup()->ClearAllCommands();
+            }
+            LOG_INFO(Mission, "Campaign: rifle squad {:.0f} m from its position{}", Distance(at, s_squad.position),
+                     stalled ? ", stalled: commands cleared" : "");
+            s_squad.lastAt = at;
             SquadOrder("gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; gpcampgroup "
                        "setSpeedMode \"NORMAL\"; gpcampgroup move " +
-                       ScriptPos(s_squad.position));
+                       ScriptPos(s_squad.position) +
+                       // the first time also as a waypoint, typed (that is what
+                       // gets a group with its waypoints done moving again)
+                       (s_squad.nextOrder == 0 ? "; gpcampwp = gpcampgroup addWaypoint [" +
+                                                     ScriptPos(s_squad.position) + ", 0]; gpcampwp setWaypointType \"MOVE\""
+                                               : std::string()));
             s_squad.nextOrder = s_clock + 20;
         }
     }
