@@ -179,7 +179,6 @@ bool s_alerted = false;
 bool s_collapsed = false; // the patrols near have fallen back on the objective
 bool s_secondaryDone = false; // the checkpoint on the way in cleared
 float s_outroStart = 0;        // the outro began (s_clock)
-constexpr float OutroSeconds = 7, OutroRadius = 70, OutroHeight = 25;
 void ShowDebrief();
 // an outpost's chairs by its TV table, for men off duty
 std::vector<Post> s_seats;
@@ -1478,6 +1477,29 @@ void WriteBriefing()
     }
     // the rifle squad's call from the action menu (UpdateSquad offers it)
     std::ofstream(folder / "gpcampgo.sqs", std::ios::binary) << "gpcampgo = true\n";
+    // the end of a mission, done: the camera once round the objective at
+    // 70 m and 25 m up (gpcampox, gpcampoz), a fade to black and back in,
+    // as the stock missions' outros do it (a script: the campaign's own
+    // update does not run while a camera effect is on)
+    std::ofstream(folder / "gpcampoutro.sqs", std::ios::binary)
+        << "showCinemaBorder false\n"
+           "_c = \"camera\" camCreate [gpcampox, gpcampoz - 70, 25]\n"
+           "_c cameraEffect [\"internal\", \"back\"]\n"
+           "_c camSetTarget [gpcampox, gpcampoz, 2]\n"
+           "_c camSetFOV 0.7\n"
+           "_c camCommit 0\n"
+           "@camCommitted _c\n"
+           "_c camSetPos [gpcampox - 70, gpcampoz, 25]\n"
+           "_c camCommit 3\n"
+           "@camCommitted _c\n"
+           "_c camSetPos [gpcampox, gpcampoz + 70, 25]\n"
+           "_c camCommit 3\n"
+           "titleCut [\"\", \"BLACK OUT\", 2]\n"
+           "@camCommitted _c\n"
+           "player cameraEffect [\"terminate\", \"back\"]\n"
+           "camDestroy _c\n"
+           "titleCut [\"\", \"BLACK IN\", 1]\n"
+           "gpcampoutrodone = true\n";
     if (auto* display = GWorld ? dynamic_cast<DisplayMap*>(GWorld->Map()) : nullptr)
     {
         display->ReloadBriefing();
@@ -2498,13 +2520,12 @@ void Finish(bool won)
     }
     if (won)
     {
-        // a few seconds with the camera circling the objective first
+        // a few seconds with the camera circling the objective first (the
+        // mission's gpcampoutro.sqs, written with its briefing)
         s_phase = Phase::Outro;
         s_outroStart = s_clock;
-        const Pos p{s_mission.objective.x, s_mission.objective.z - OutroRadius};
-        Exec("gpcampcam = \"camera\" camCreate [" + Num(p.x) + ", " + Num(p.z) + ", " + Num(OutroHeight) +
-             "]; gpcampcam cameraEffect [\"internal\", \"back\"]; gpcampcam camSetTarget " +
-             ScriptPos(s_mission.objective) + "; gpcampcam camCommit 0");
+        Exec("gpcampoutrodone = false; gpcampox = " + Num(s_mission.objective.x) + "; gpcampoz = " +
+             Num(s_mission.objective.z) + "; [] exec \"gpcampoutro.sqs\"");
         return;
     }
     ShowDebrief();
@@ -2521,20 +2542,19 @@ void ShowDebrief()
     }
 }
 
-// The outro: the camera round the objective, a quarter turn every few
-// seconds, then back to the player and the debriefing.
+// The outro's script done (or, should it never end, after 30 s): the
+// debriefing.
 void UpdateOutro()
 {
-    const float t = s_clock - s_outroStart;
-    if (t >= OutroSeconds)
+    if (EvalBool("gpcampoutrodone"))
     {
-        Exec("gpcampcam cameraEffect [\"terminate\", \"back\"]; camDestroy gpcampcam");
         ShowDebrief();
-        return;
     }
-    const float a = 3.14159265f + t * 0.25f; // from the south, round to the west
-    const Pos p{s_mission.objective.x + OutroRadius * std::sin(a), s_mission.objective.z + OutroRadius * std::cos(a)};
-    Exec("gpcampcam camSetPos [" + Num(p.x) + ", " + Num(p.z) + ", " + Num(OutroHeight) + "]; gpcampcam camCommit 0.2");
+    else if (s_clock - s_outroStart > 30)
+    {
+        Exec("player cameraEffect [\"terminate\", \"back\"]; titleCut [\"\", \"BLACK IN\", 1]");
+        ShowDebrief();
+    }
 }
 
 void UpdateRunning()
@@ -3265,6 +3285,13 @@ bool IsScreenOpen()
 
 void Draw()
 {
+    // the outro is watched from here as well: Update does not run while its
+    // camera is on, and this does every frame
+    if (s_phase == Phase::Outro)
+    {
+        s_clock = Now();
+        UpdateOutro();
+    }
     if (!IsScreenOpen())
     {
         return;

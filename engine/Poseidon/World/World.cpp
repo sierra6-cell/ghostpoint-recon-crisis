@@ -880,7 +880,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
         }
     }
 
-    if (!IsSimulationEnabled() || _showMap || !enableNV)
+    // (a cutscene's camera is not seen through the player's goggles)
+    if (!IsSimulationEnabled() || _showMap || !enableNV || _cameraEffect)
     {
         wantNV = false;
     }
