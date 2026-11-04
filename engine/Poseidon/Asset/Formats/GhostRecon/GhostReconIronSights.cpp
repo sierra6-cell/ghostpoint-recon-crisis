@@ -583,10 +583,10 @@ float LowestMark(const IronSightOptions& o)
 void Law(Picture& p, const IronSightOptions& o)
 {
     // Front sight 0.65 m from the eye: clear plastic in a flip-up frame with a
-    // range ladder down its middle printed in red-brown (a line every 50 m,
-    // numbered in metres) and lead crosses for a target crossing at 15 mph
-    // either side of each line from 100 m. Hold the line for the range on the
-    // target.
+    // range ladder down its middle printed in red-brown (the M72's: a line every
+    // 25 m, every 50 m numbered in metres) and lead crosses for a target crossing
+    // at 15 mph either side of the numbered lines from 100 m. Hold the line for
+    // the range on the target.
     float hw = 30;
     for (const RangeMark& m : o.marks)
     {
@@ -602,10 +602,15 @@ void Law(Picture& p, const IronSightOptions& o)
     for (const RangeMark& m : o.marks)
     {
         const float y = -m.drop;
-        const bool hundred = static_cast<int>(m.range + 0.5f) % 100 == 0;
-        const float half = hundred ? 6 : 4;
+        const int metres = static_cast<int>(m.range + 0.5f);
+        const bool hundred = metres % 100 == 0, numbered = metres % 50 == 0;
+        const float half = hundred ? 6 : numbered ? 4 : 2.5f;
         ink.push_back(Line(-half, y, half, y, line));
-        ink.push_back(Text(std::to_string(static_cast<int>(m.range + 0.5f)), half + 1.5f, y - 1.2f, 2.4f, 0.35f));
+        if (!numbered)
+        {
+            continue; // (a 25 m line: short, unnumbered)
+        }
+        ink.push_back(Text(std::to_string(metres), half + 1.5f, y - 1.2f, 2.4f, 0.35f));
         if (m.range >= 100 && m.lead < hw - 2)
         {
             for (float side : {-1.0f, 1.0f})
