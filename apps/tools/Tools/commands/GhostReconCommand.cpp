@@ -12000,6 +12000,10 @@ void SetupMod(CLI::App& gr)
                     // The West spy in Soviet uniform wears the Soviet model, now a
                     // Ghost Recon one, so he needs its moves too.
                     stock << "\tclass SoldierWFakeE: SoldierEB\n\t{\n\t\tmoves=\"CfgMovesGR\";\n\t};\n";
+                    // Helicopter passengers sat 10 cm above their seats
+                    // (Transport: cargoProxyOffset; every helicopter inherits it)
+                    stock << "\tclass Air: AllVehicles\n\t{\n\t};\n"
+                             "\tclass Helicopter: Air\n\t{\n\t\tcargoProxyOffset[]={0,-0.1,0};\n\t};\n";
                     stock << "};\n";
                     // The stock weapons' sights drawn the same way (CfgWeapons is
                     // read-only to addons too): the rifles the replaced soldiers
