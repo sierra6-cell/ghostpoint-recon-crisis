@@ -1114,6 +1114,39 @@ bool ReportRight(int reported, int actual)
     return std::abs(reported - actual) <= slack;
 }
 
+int ReportCount(const ReportSnapshot& snapshot, ReportKind kind, Pos middle)
+{
+    const float reach = 50 + ReportSlack; // half a square, and one more
+    return int(std::count_if(snapshot.begin(), snapshot.end(),
+                             [&](const ReportSighting& s)
+                             {
+                                 return s.kind == kind && std::abs(s.pos.x - middle.x) <= reach &&
+                                        std::abs(s.pos.z - middle.z) <= reach;
+                             }));
+}
+
+bool ReportLineRight(const ReportLine& line, const std::vector<ReportSnapshot>& history, int& actual)
+{
+    actual = 0;
+    int bestMiss = -1;
+    for (const ReportSnapshot& snapshot : history)
+    {
+        const int n = ReportCount(snapshot, line.kind, line.pos);
+        if (ReportRight(line.count, n))
+        {
+            actual = n;
+            return true;
+        }
+        // (for the log: the nearest count it was off by)
+        if (bestMiss < 0 || std::abs(n - line.count) < bestMiss)
+        {
+            bestMiss = std::abs(n - line.count);
+            actual = n;
+        }
+    }
+    return false;
+}
+
 namespace
 {
 int ReportRightLines(const MissionResult& result)
@@ -1232,7 +1265,9 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
             float best = ReportReach;
             for (const Unit& u : state.units)
             {
-                const float d = Distance(u.pos, line.pos);
+                // a road patrol from anywhere on its road
+                const float d = u.kind == UnitKind::Patrol ? Distance(ClosestOnRoad(u.pos, u.route, line.pos), line.pos)
+                                                           : Distance(u.pos, line.pos);
                 if (u.side == Side::East && u.strength > 0 && d <= best)
                 {
                     nearest = &u;

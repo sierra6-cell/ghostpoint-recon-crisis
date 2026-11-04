@@ -845,3 +845,62 @@ TEST_CASE("Campaign: the recon report sets the intel and pays for what it got ri
     CHECK(std::any_of(plain.begin(), plain.end(),
                       [](const std::string& l) { return l.find("No recon report") == 0; }));
 }
+
+TEST_CASE("Campaign: a patrol in the report counts where it was seen, and along its road", "[campaign]")
+{
+    // three walking east, a square a snapshot (100 m)
+    std::vector<ReportSnapshot> history;
+    for (int t = 0; t < 5; t++)
+    {
+        ReportSnapshot s;
+        for (int m = 0; m < 3; m++)
+        {
+            s.push_back({ReportKind::Infantry, {2050.f + t * 100 + m * 3, 6050}});
+        }
+        s.push_back({ReportKind::Vehicles, {2500, 6400}});
+        history.push_back(s);
+    }
+    ReportLine seen;
+    seen.count = 3;
+    REQUIRE(ParseGrid("020060", seen.pos)); // where they were at first
+    int actual = 0;
+    CHECK(ReportLineRight(seen, history, actual));
+    CHECK(actual == 3);
+    CHECK(ReportCount(history.back(), ReportKind::Infantry, seen.pos) == 0); // gone on since
+    ReportLine elsewhere = seen;
+    REQUIRE(ParseGrid("030070", elsewhere.pos));
+    CHECK_FALSE(ReportLineRight(elsewhere, history, actual));
+    ReportLine car;
+    car.kind = ReportKind::Vehicles;
+    car.count = 1;
+    REQUIRE(ParseGrid("025064", car.pos));
+    CHECK(ReportLineRight(car, history, actual));
+
+    // intel: a patrol reported halfway along its road is that patrol
+    CampaignState s = Front();
+    Unit patrol;
+    patrol.id = s.nextId++;
+    patrol.kind = UnitKind::Patrol;
+    patrol.strength = 4;
+    patrol.pos = {2500, 7500};
+    patrol.route = {4500, 7500};
+    s.units.push_back(patrol);
+    MissionOffer recon;
+    recon.id = 98;
+    recon.type = MissionType::Recon;
+    recon.siteId = 2;
+    recon.objective = {2500, 6000};
+    MissionResult r;
+    r.offerId = recon.id;
+    r.objectiveDone = true;
+    r.friendlyStart = 4;
+    ReportLine onRoad;
+    onRoad.count = 4;
+    onRoad.pos = {3550, 7550};
+    r.report = {onRoad};
+    Apply(s, recon, r);
+    const Intel* i = s.FindIntel(patrol.id);
+    REQUIRE(i);
+    CHECK(i->low <= 4);
+    CHECK(i->high >= 4);
+}

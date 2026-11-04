@@ -172,10 +172,25 @@ std::string GridText(Pos pos);
 bool ReportRight(int reported, int actual);
 constexpr float ReportSlack = 100;
 // Requisition for each roughly right line (at most ReportPaidLines of them),
-// and how far from a report an enemy unit takes its count into intel.
+// and how far from a report an enemy unit takes its count into intel (a
+// road patrol: from anywhere along its road).
 constexpr int ReportReward = 15;
 constexpr int ReportPaidLines = 6;
 constexpr float ReportReach = 300;
+
+// Where everything a report could name was at one moment (the game keeps
+// one every 15 s of the mission). A line is roughly right when it is right
+// for any of them: a patrol counts in the square it was in when the team saw
+// it, as well as wherever it has walked on to. `actual`: the count in its
+// square at the best of them.
+struct ReportSighting
+{
+    ReportKind kind = ReportKind::Infantry;
+    Pos pos;
+};
+using ReportSnapshot = std::vector<ReportSighting>;
+int ReportCount(const ReportSnapshot& snapshot, ReportKind kind, Pos middle);
+bool ReportLineRight(const ReportLine& line, const std::vector<ReportSnapshot>& history, int& actual);
 
 // What happened in a mission, as the director collects it.
 struct Spotted

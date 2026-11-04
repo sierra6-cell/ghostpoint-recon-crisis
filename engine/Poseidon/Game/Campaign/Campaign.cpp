@@ -99,6 +99,8 @@ bool s_reportGrab = false;
 std::vector<ReportRow> s_reportRows;
 std::string s_reportError;
 std::vector<ReportLine> s_report;
+std::vector<ReportSnapshot> s_history; // where everything was, every 15 s
+float s_nextSnapshot = 0;
 bool s_confirmNew = false;
 bool s_confirmExit = false;
 bool s_savedGrab = false;
@@ -1756,6 +1758,8 @@ void BuildMission()
     s_reportRows.clear();
     s_reportError.clear();
     s_report.clear();
+    s_history.clear();
+    s_nextSnapshot = 0;
     // the recon report: radio Bravo (on the map's radio), and the action menu
     if (s_mission.type == MissionType::Recon)
     {
@@ -2598,30 +2602,27 @@ void UpdateOutro()
 
 // --- the recon report -------------------------------------------------------
 
-// What of `kind` is in the world, alive, within ReportSlack of the reported
-// grid square round `middle`: the enemy's soldiers (the campaign's), and
-// any vehicle not ours (an empty one too: the outpost's car, its ammo).
-int ActualAt(ReportKind kind, Pos middle)
+// Where everything the report could name is now: the enemy's soldiers (the
+// campaign's), and any vehicle not ours (an empty one too: the outpost's
+// car, its ammo).
+ReportSnapshot TakeSnapshot()
 {
-    const float reach = GridReference::SquareSize / 2 + ReportSlack;
-    auto inside = [&](Vector3Par v)
-    { return std::abs(v.X() - middle.x) <= reach && std::abs(v.Z() - middle.z) <= reach; };
-    int n = 0;
-    if (kind == ReportKind::Infantry)
+    ReportSnapshot now;
+    for (const Spawned& s : s_spawned)
     {
-        for (const Spawned& s : s_spawned)
+        for (const auto& ai : s.soldiers)
         {
-            for (const auto& ai : s.soldiers)
+            if (s.unitId >= 0 && Alive(ai))
             {
-                n += s.unitId >= 0 && Alive(ai) && inside(ai->Position());
+                now.push_back({ReportKind::Infantry, ToPos(ai->Position())});
             }
         }
-        return n;
     }
     for (int i = 0; i < GWorld->NVehicles(); i++)
     {
         EntityAI* ai = dyn_cast<EntityAI>(GWorld->GetVehicle(i));
-        if (!ai || ai->IsDammageDestroyed() || !inside(ai->Position()) || ai->GetTargetSide() == TWest)
+        if (!ai || ai->IsDammageDestroyed() || ai->GetTargetSide() == TWest ||
+            Distance(ToPos(ai->Position()), s_mission.centre) > s_mission.boundary + 1000)
         {
             continue;
         }
@@ -2655,9 +2656,29 @@ int ActualAt(ReportKind kind, Pos middle)
         {
             continue; // tents, sandbags, tables
         }
-        n += is == kind;
+        now.push_back({is, ToPos(ai->Position())});
     }
-    return n;
+    return now;
+}
+
+// Every ReportEvery seconds of the mission, where everything was (the last
+// ReportHistory of them kept): a line is checked against each, so a patrol
+// counts in the square it was in when the team saw it, not only the one it
+// has walked on to.
+constexpr float ReportEvery = 15;
+constexpr size_t ReportHistory = 80; // 20 minutes
+void UpdateReportHistory()
+{
+    if (s_clock < s_nextSnapshot)
+    {
+        return;
+    }
+    s_nextSnapshot = s_clock + ReportEvery;
+    s_history.push_back(TakeSnapshot());
+    if (s_history.size() > ReportHistory)
+    {
+        s_history.erase(s_history.begin());
+    }
 }
 
 void OpenReport()
@@ -2690,6 +2711,7 @@ void CloseReport()
 void SendReport()
 {
     std::vector<ReportLine> lines;
+    s_history.push_back(TakeSnapshot()); // and where it all is now
     for (size_t r = 0; r < s_reportRows.size(); r++)
     {
         const ReportRow& row = s_reportRows[r];
@@ -2702,8 +2724,8 @@ void SendReport()
                             (line.count <= 0 ? "how many?" : "the grid is 6 figures, as on the map (034071)");
             return;
         }
-        const int actual = ActualAt(line.kind, line.pos);
-        line.right = ReportRight(line.count, actual);
+        int actual = 0;
+        line.right = ReportLineRight(line, s_history, actual);
         LOG_INFO(Mission, "Campaign: report: {} x{} at {}: {} there{}", ReportKindName(line.kind), line.count,
                  row.grid, actual, line.right ? " (right)" : "");
         lines.push_back(line);
@@ -2732,6 +2754,10 @@ void UpdateRunning()
         Exec("gpcampreport = false");
         OpenReport();
         return;
+    }
+    if (s_mission.type == MissionType::Recon)
+    {
+        UpdateReportHistory();
     }
     UpdateSightings();
     if (CountAlive(s_team) == 0)

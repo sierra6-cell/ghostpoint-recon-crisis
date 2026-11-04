@@ -76,12 +76,15 @@ Missions.
      is open. One line per thing seen: what (infantry, armour, trucks and
      cars, supply trucks and ammo, aircraft), how many, and the 6-figure
      grid of its square ("here" fills in your own). Sending it again
-     replaces it. Each line is checked when it is sent against what is
-     there then (within a square of it, the count within about a third,
-     at least one either way): +15 requisition for each one roughly right,
-     for up to 6. The infantry lines set the intel on the enemy unit
-     nearest each (within 300 m), whatever the team's eyes made of it, so
-     a wrong count gives the wrong support for the assault. With no report
+     replaces it. Each line is checked against where everything was at any
+     moment of the last 20 minutes (noted every 15 s), so a patrol counts in
+     the square it was in when you saw it, not only where it has walked on
+     to. Roughly right: within a square of it, the count within about a
+     third (at least one either way); +15 requisition for each such line,
+     for up to 6. The infantry lines set the intel on the enemy unit nearest
+     each (within 300 m; a road patrol from anywhere along its road),
+     whatever the team's eyes made of it, so a wrong count gives the wrong
+     support for the assault. With no report
      sent, intel goes on what the team saw, as before.
    - Friendly support comes in fire teams of 4 (leader, gunner, grenadier,
      and AT or a rifleman), sized by what intel expects: none against 5 or
