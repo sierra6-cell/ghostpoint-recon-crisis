@@ -620,6 +620,11 @@ void LoadoutsChanged()
     s_changedInBriefing = true;
 }
 
+void SkipStart()
+{
+    s_briefing = true; // as when a briefing was shown: Begin opens nothing
+}
+
 void CloseFromBriefing()
 {
     if (s_open && s_fromBriefing)

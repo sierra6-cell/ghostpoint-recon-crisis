@@ -1253,6 +1253,15 @@ void WriteBriefing()
     LOG_INFO(Mission, "Campaign: briefing written to {}", file.string());
 }
 
+// The mission's orders gone again: with a briefing.html in it, the template
+// mission opens on the pre-mission screen, before a mission is even picked
+// (and showed the last one's orders).
+void RemoveBriefing()
+{
+    std::error_code ec;
+    std::filesystem::remove(std::filesystem::path((const char*)GetMissionDirectory()) / "briefing.html", ec);
+}
+
 // An objective of the briefing's plan done or failed ("0" objStatus "DONE").
 void ObjectiveStatus(int index, const char* status)
 {
@@ -1881,6 +1890,7 @@ void Finish(bool won)
     }
     s_debrief = Apply(s_state, s_mission, r);
     s_debriefWon = won;
+    RemoveBriefing(); // the next start opens on the campaign screen
     ObjectiveStatus(0, won || s_reconSeen ? "DONE" : "FAILED");
     ObjectiveStatus(1, won ? "DONE" : "FAILED");
     WriteSave();
@@ -2484,9 +2494,11 @@ void Start()
         }
     }
     s_clock = Now();
-    // the screen once the briefing has closed: Update runs only when the
-    // mission is under way
+    // the screen once the mission is under way (Update runs only then; after
+    // a briefing, should there be one); the gear screen only once a mission
+    // is picked
     s_phase = Phase::Pending;
+    WeaponSelect::SkipStart();
 }
 
 void Reset()
@@ -2525,10 +2537,7 @@ void Update()
     s_clock = Now();
     if (s_phase == Phase::Pending)
     {
-        // the last mission's orders go (the next briefing would show them);
-        // this one's are written when it is built
-        std::error_code ec;
-        std::filesystem::remove(std::filesystem::path((const char*)GetMissionDirectory()) / "briefing.html", ec);
+        RemoveBriefing();
         OpenScreen();
         return;
     }

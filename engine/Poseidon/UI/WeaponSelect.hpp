@@ -34,6 +34,9 @@ bool OpenFor(AIGroup* group);
 // binoculars and NVGs): the briefing, when it closes, takes them as they
 // are rather than put its own weapon pool back over them.
 void LoadoutsChanged();
+// The mission's start opens no screen (the campaign opens it itself, once
+// its mission is picked).
+void SkipStart();
 bool IsOpen();
 // Draws the screen (ImGui, between NewFrame and Render) while it is open.
 void Draw();
