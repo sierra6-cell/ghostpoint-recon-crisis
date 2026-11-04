@@ -419,6 +419,7 @@ list(APPEND POSEIDON_TEST_SOURCES
     World/Entities/Weapons/test_weapon_displayname_lang_switch.cpp
     World/Entities/Weapons/test_weapon_handling.cpp
     Game/Campaign/test_campaign_model.cpp
+    AI/test_crew_served_model.cpp
 
     # Vehicles tests
     World/Entities/Vehicles/test_ship.cpp

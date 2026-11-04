@@ -1,4 +1,5 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <stdio.h>
@@ -333,6 +334,15 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             const Magazine* magazine = slot._magazine;
             const MagazineType* mType = magazine ? magazine->_type : nullptr;
             int best = FindMagazineByType(slot._muzzle, mType);
+            // a crew-served weapon: the assistant beside him hands over his round first
+            if (!(magazine && magazine->_uncycled))
+            {
+                const int fed = CrewServed::TakeLoaderRound(this, _currentWeapon);
+                if (fed >= 0)
+                {
+                    best = fed;
+                }
+            }
             // a round that did not cycle the action: the reload works it by hand
             // on the same magazine
             for (int i = 0; magazine && magazine->_uncycled && i < NMagazines(); i++)
@@ -1539,6 +1549,8 @@ void Man::GetActions(UIActions& actions, AIUnit* unit, bool now)
                 {
                     actions.Add(ATSitDown, this, 0.1f, 0);
                 }
+                // a crew-served weapon's part in his hands: "Set up"
+                CrewServed::AddOwnActions(this, actions, unit);
                 if (map && map->GetAction(ManActSalute) != MoveIdNone)
                 {
                     actions.Add(ATSalute, this, 0.11f, 0);
@@ -2218,8 +2230,10 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
         // breathing sway rides on top of the aim, in time with the breathing sound
         WeaponHandling::SwayOffset sway =
             WeaponHandling::BreathingSway(handling, GetHandlingStance(), bipod, _nearCover, _winded, _breathPhase);
-        gunXRotWanted += sway.elevation;
-        gunYRotWanted += sway.turn;
+        // (a crew-served weapon's assistant steadying it)
+        const float steady = CrewServed::Steady(this);
+        gunXRotWanted += sway.elevation * steady;
+        gunYRotWanted += sway.turn * steady;
 
         // On the move the weapon bobs with the stride: a little at a walk or jog,
         // a lot at a sprint (up and down with each step, side to side each cycle).
@@ -2667,7 +2681,7 @@ float Man::RifleInaccuracy() const
             ret *= weapon->_handheldSwayCoef; // (not resting on its bipod)
         }
     }
-    return ret * woundFactor;
+    return ret * woundFactor * CrewServed::Steady(this);
 }
 
 } // namespace Poseidon

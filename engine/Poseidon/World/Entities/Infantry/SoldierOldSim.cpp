@@ -1,4 +1,5 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/InventoryRules.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -67,6 +68,12 @@ bool Man::SimulateAnimations(float& turn, float& moveX, float& moveZ, float delt
     turn = 0;
     moveX = 0;
     moveZ = 0;
+
+    // a reload with a crew-served weapon's assistant beside him runs faster
+    if (IsActionInProgress(MFReload))
+    {
+        adjustTimeCoef *= CrewServed::ReloadSpeed(this);
+    }
 
     // adjustTimeCoef also determines speed
     change = AdvanceMoveQueue(deltaT, adjustTimeCoef, moveX, moveZ, prec);

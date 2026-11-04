@@ -71,4 +71,6 @@ DEFINE_ENUM_BEG(UIActionType)
 	ATTakeMine,
 	ATDeactivateMine,
 	ATUseMagazine,
+	ATDeployWeapon, // set up a crew-served weapon (CrewServed)
+	ATPackWeapon,   // pack it up again
 DEFINE_ENUM_END(UIActionType)

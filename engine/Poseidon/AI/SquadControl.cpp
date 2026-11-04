@@ -1,5 +1,7 @@
 #include <Poseidon/AI/SquadControl.hpp>
 
+#include <Poseidon/AI/CrewServed.hpp>
+
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/UI/OptionsUI.hpp>
@@ -1735,6 +1737,7 @@ void StopPlans(Team team)
 void Update()
 {
     Campaign::Update(); // the dynamic campaign's running mission
+    CrewServed::Update(); // assistant gunners, setting up and packing up crew-served weapons
     AIGroup* group = PlayerGroup();
     if (!group)
     {
