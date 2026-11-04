@@ -85,6 +85,10 @@ bool s_savedGrab = false;
 bool s_briefing = false;
 bool s_fromBriefing = false;
 bool s_changedInBriefing = false;
+// which weapons and attachment options may be picked this time (null: all;
+// the campaign's armory)
+WeaponFilter s_allowed = nullptr;
+OptionFilter s_options = nullptr;
 
 bool Alive(const AIUnit* unit)
 {
@@ -552,6 +556,8 @@ void Close(bool apply)
     }
     s_fromBriefing = false;
     s_open = false;
+    s_allowed = nullptr;
+    s_options = nullptr;
     s_entries.clear();
     if (GEngine)
     {
@@ -583,11 +589,16 @@ void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const Weap
         }
         const std::string base = FamilyBase((const char*)name);
         const std::string family = Lower(base.empty() ? std::string((const char*)name) : base);
+        const bool his = stricmp(name, slot.current.c_str()) == 0 || family == hisFamily;
+        // not yet his to pick (the campaign's locked weapons): his own stays
+        if (!his && s_allowed && !s_allowed((const char*)name))
+        {
+            continue;
+        }
         if (!families.insert(family).second)
         {
             continue;
         }
-        const bool his = stricmp(name, slot.current.c_str()) == 0 || family == hisFamily;
         inPool = inPool || his;
         slot.weapons.push_back(his ? slot.current : base.empty() ? std::string((const char*)name) : base);
     }
@@ -645,11 +656,24 @@ bool ChangedInBriefing()
     return s_changedInBriefing;
 }
 
-bool OpenFor(AIGroup* group)
+bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options)
 {
     // as from the briefing: the briefing (still to close) takes the picks
     // from the soldiers rather than put its own loadouts back over them
-    return !s_open && Open(group, true);
+    if (s_open)
+    {
+        return false;
+    }
+    // (for this time only: Close forgets them)
+    s_allowed = allowed;
+    s_options = options;
+    const bool opened = Open(group, true);
+    if (!opened)
+    {
+        s_allowed = nullptr;
+        s_options = nullptr;
+    }
+    return opened;
 }
 
 void LoadoutsChanged()
@@ -1136,7 +1160,8 @@ void Draw()
                     const bool on = choice[s] == static_cast<int>(o);
                     // (the options his side or kit may not pick left out, but
                     // the one his weapon has)
-                    if (!on && !AllowedFor(row.allowed[o], s_side, entry.kit))
+                    if (!on && (!AllowedFor(row.allowed[o], s_side, entry.kit) ||
+                                (s_options && !s_options(row.name.c_str(), row.labels[o].c_str()))))
                     {
                         continue;
                     }

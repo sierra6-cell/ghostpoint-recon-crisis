@@ -28,8 +28,13 @@ bool ChangedInBriefing();
 // in the mission).
 void CloseFromBriefing();
 // Opens the screen for `group` now (the dynamic campaign, as its mission is
-// about to start); false when there is nothing to pick or it is open.
-bool OpenFor(AIGroup* group);
+// about to start), offering only the weapons `allowed` passes and the
+// attachment options `options` passes (by slot and label: "Optic",
+// "AN/PVS-4"; null: all; a soldier keeps what he has whatever they say);
+// false when there is nothing to pick or it is open.
+using WeaponFilter = bool (*)(const char* weaponClass);
+using OptionFilter = bool (*)(const char* slot, const char* label);
+bool OpenFor(AIGroup* group, WeaponFilter allowed = nullptr, OptionFilter options = nullptr);
 // The soldiers' loadouts were changed outside the screen (the campaign's
 // binoculars and NVGs): the briefing, when it closes, takes them as they
 // are rather than put its own weapon pool back over them.

@@ -148,8 +148,15 @@ hours it is not refreshed.
   report with an estimated range (what was seen is a floor; a garrison is
   always partly out of sight). Reports grow less certain by the hour.
 - Requisition points: 100 for a taken site or 60 for a recon, 10 per enemy
-  killed, up to 50 for bringing the team back. Spending them comes in the
-  next phase.
+  killed, up to 50 for bringing the team back, 25 for a command post's
+  documents, 40 for a secondary objective; 25 off when a patrol warned the
+  garrison. They are spent in the **armory** on the campaign screen, each
+  item once the task force holds enough sites: suppressors (120, 1 site),
+  the M240 for the gunners (150, 1), night vision scopes on every weapon
+  that takes them (200, 2), the Carl Gustaf (200, 2), the M82 (250, 3), the
+  Stinger (200, 3), the OICW (300, 4). Until bought, those weapons and
+  attachment options are not on the gear screen (a soldier keeps what he
+  has); everything else is there from the start.
 - For now lost team members are replaced at once; the roster comes next.
 
 Save file: `<user content>/campaign/Eden.gpc` (Documents\Cold War Assault),

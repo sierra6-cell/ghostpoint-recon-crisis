@@ -3142,6 +3142,55 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
     }
 }
 
+// The gear screen's filters for the campaign: what the armory has unlocked.
+bool ArmoryWeapon(const char* weaponClass)
+{
+    return WeaponAllowed(s_state, weaponClass);
+}
+
+bool ArmoryOption(const char*, const char* label)
+{
+    return OptionAllowed(s_state, label);
+}
+
+// The armory on the campaign screen: each item with what it costs, bought
+// with a click (saved at once), or why it cannot be yet.
+void DrawArmory()
+{
+    if (!ImGui::CollapsingHeader(("ARMORY (requisition " + std::to_string(s_state.requisition) + ")").c_str()))
+    {
+        return;
+    }
+    for (const ArmoryItem& item : Armory())
+    {
+        ImGui::PushID(item.id.c_str());
+        const std::string why = CannotUnlock(s_state, item.id);
+        const bool owned = Unlocked(s_state, item.id);
+        ImGui::TextColored(ImColor(owned ? Friendly : Text), "%s", item.name.c_str());
+        ImGui::SameLine();
+        if (owned)
+        {
+            ImGui::TextColored(ImColor(Friendly), "(in the kit)");
+        }
+        else if (why.empty())
+        {
+            if (ImGui::SmallButton(("Requisition: " + std::to_string(item.cost)).c_str()) && Unlock(s_state, item.id))
+            {
+                WriteSave();
+                LOG_INFO(Mission, "Campaign: armory: {} unlocked", item.id);
+            }
+        }
+        else
+        {
+            ImGui::TextColored(ImColor(Dim), "%d (%s)", item.cost, why.c_str());
+        }
+        ImGui::PushTextWrapPos();
+        ImGui::TextColored(ImColor(Dim), "%s", item.description.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopID();
+    }
+}
+
 // The picked mission goes in: built and watched from now.
 void StartRunning()
 {
@@ -3413,6 +3462,9 @@ void Draw()
         }
         ImGui::Spacing();
         ImGui::Separator();
+        DrawArmory();
+        ImGui::Spacing();
+        ImGui::Separator();
         ImGui::TextColored(ImColor(Accent), "LOG");
         const int from = std::max(0, int(s_state.log.size()) - 8);
         for (int i = int(s_state.log.size()) - 1; i >= from; i--)
@@ -3435,7 +3487,7 @@ void Draw()
             // the team's gear picked first (the mission waits), on soldiers
             // still standing where the mission began: built once it closes
             // (picked aboard the Black Hawk, the picks did not stay)
-            s_phase = WeaponSelect::OpenFor(s_playerGroup) ? Phase::Gear : Phase::Running;
+            s_phase = WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption) ? Phase::Gear : Phase::Running;
             if (s_phase == Phase::Running)
             {
                 StartRunning();

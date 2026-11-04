@@ -1,6 +1,7 @@
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <functional>
 #include <sstream>
@@ -1395,6 +1396,10 @@ std::string Save(const CampaignState& s)
         o << "intel " << i.unitId << " " << i.pos.x << " " << i.pos.z << " " << int(i.kind) << " " << i.seen << " "
           << i.low << " " << i.high << " " << i.turn << " " << i.confidence << " " << i.seenAt << "\n";
     }
+    for (const std::string& id : s.unlocked)
+    {
+        o << "unlocked " << id << "\n";
+    }
     for (const std::string& line : s.log)
     {
         o << "log " << line << "\n";
@@ -1526,6 +1531,10 @@ bool Load(const std::string& text, CampaignState& out)
         {
             s.log.push_back(rest(ls));
         }
+        else if (key == "unlocked")
+        {
+            s.unlocked.push_back(rest(ls));
+        }
     }
     if (!header || s.world.empty())
     {
@@ -1582,5 +1591,123 @@ const char* EchelonName(Echelon echelon)
             return "company";
     }
     return "unit";
+}
+
+// --- the armory -------------------------------------------------------------
+
+const std::vector<ArmoryItem>& Armory()
+{
+    static const std::vector<ArmoryItem> items = {
+        {"suppressors", "Suppressors", "Suppressed MP5s and pistols, and the suppressor attachments.", 120, 1,
+         {"GR_MP5SD", "GR_M9SD", "GR_M92FSSD"}, {"Suppress"}},
+        {"m240", "M240 for the gunners", "The M240G in the gunner's kit: 7.62 mm belts, 100 a box.", 150, 1,
+         {"GR_M240"}, {}},
+        {"nvscope", "Night vision scopes", "The AN/PVS-4 on every weapon that takes it (and the M240's).", 200, 2,
+         {"GR_M240NV"}, {"AN/PVS-4"}},
+        {"carlgustaf", "Carl Gustaf", "The 84 mm recoilless rifle for the demolitions man.", 200, 2,
+         {"CarlGustavLauncher"}, {}},
+        {"m82", "M82 heavy sniper rifle", "The .50 calibre M82 for the sniper's kit.", 250, 3, {"GR_M82"}, {}},
+        {"stinger", "Stinger", "Shoulder-fired anti-aircraft missiles.", 200, 3, {"AALauncher"}, {}},
+        {"oicw", "OICW", "The OICW, with its 20 mm launcher.", 300, 4, {"GR_OICW", "GR_OICWGL"}, {}},
+    };
+    return items;
+}
+
+namespace
+{
+const ArmoryItem* FindItem(const std::string& id)
+{
+    for (const ArmoryItem& item : Armory())
+    {
+        if (item.id == id)
+        {
+            return &item;
+        }
+    }
+    return nullptr;
+}
+
+bool SameText(const std::string& a, const std::string& b)
+{
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return std::tolower(x) == std::tolower(y); });
+}
+} // namespace
+
+int SitesHeld(const CampaignState& state)
+{
+    return int(std::count_if(state.sites.begin(), state.sites.end(),
+                             [](const Site& s) { return s.owner == Side::West; }));
+}
+
+bool Unlocked(const CampaignState& state, const std::string& id)
+{
+    return std::find(state.unlocked.begin(), state.unlocked.end(), id) != state.unlocked.end();
+}
+
+std::string CannotUnlock(const CampaignState& state, const std::string& id)
+{
+    const ArmoryItem* item = FindItem(id);
+    if (!item)
+    {
+        return "unknown";
+    }
+    if (Unlocked(state, id))
+    {
+        return "unlocked";
+    }
+    if (SitesHeld(state) < item->sitesHeld)
+    {
+        return "needs " + std::to_string(item->sitesHeld) + (item->sitesHeld == 1 ? " site" : " sites") + " held";
+    }
+    if (state.requisition < item->cost)
+    {
+        return "needs " + std::to_string(item->cost) + " requisition";
+    }
+    return "";
+}
+
+bool Unlock(CampaignState& state, const std::string& id)
+{
+    if (!CannotUnlock(state, id).empty())
+    {
+        return false;
+    }
+    const ArmoryItem* item = FindItem(id);
+    state.requisition -= item->cost;
+    state.unlocked.push_back(id);
+    state.log.push_back(ClockText(state, state.minutes) + ": requisitioned " + item->name + " (-" +
+                        std::to_string(item->cost) + ").");
+    return true;
+}
+
+bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)
+{
+    for (const ArmoryItem& item : Armory())
+    {
+        for (const std::string& w : item.weapons)
+        {
+            if (SameText(w, weaponClass) && !Unlocked(state, item.id))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool OptionAllowed(const CampaignState& state, const std::string& label)
+{
+    for (const ArmoryItem& item : Armory())
+    {
+        for (const std::string& o : item.options)
+        {
+            if (label.find(o) != std::string::npos && !Unlocked(state, item.id))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 } // namespace Poseidon::Campaign

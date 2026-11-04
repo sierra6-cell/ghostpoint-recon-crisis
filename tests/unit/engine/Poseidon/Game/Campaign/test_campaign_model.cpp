@@ -725,3 +725,36 @@ TEST_CASE("Campaign: missions move the clock on and stale intel fades by the hou
     CHECK(back.minutes == s.minutes);
     CHECK(Save(back) == Save(s));
 }
+
+TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow", "[campaign]")
+{
+    CampaignState s = Front(); // one site held: the base
+    s.requisition = 160;
+    // locked: not in the gear screen
+    CHECK_FALSE(WeaponAllowed(s, "GR_M240"));
+    CHECK_FALSE(WeaponAllowed(s, "gr_m240nv"));
+    CHECK_FALSE(OptionAllowed(s, "AN/PVS-4"));
+    CHECK_FALSE(OptionAllowed(s, "Suppressed"));
+    // and the rest there from the start
+    CHECK(WeaponAllowed(s, "GR_M249"));
+    CHECK(WeaponAllowed(s, "GR_M4"));
+    CHECK(OptionAllowed(s, "ACOG"));
+
+    CHECK(CannotUnlock(s, "nvscope") == "needs 2 sites held");
+    CHECK(CannotUnlock(s, "m240").empty());
+    REQUIRE(Unlock(s, "m240"));
+    CHECK(s.requisition == 10);
+    CHECK(WeaponAllowed(s, "GR_M240"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_M240NV")); // the night scope is its own item
+    CHECK(CannotUnlock(s, "m240") == "unlocked");
+    CHECK(CannotUnlock(s, "suppressors") == "needs 120 requisition");
+    CHECK_FALSE(Unlock(s, "suppressors"));
+    CHECK(s.requisition == 10);
+    CHECK(s.log.back().find("requisitioned M240 for the gunners") != std::string::npos);
+
+    // saved
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(Unlocked(back, "m240"));
+    CHECK_FALSE(Unlocked(back, "suppressors"));
+}

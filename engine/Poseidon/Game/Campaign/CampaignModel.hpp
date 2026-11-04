@@ -188,6 +188,7 @@ struct CampaignState
     std::vector<Unit> units;
     std::vector<Intel> intel; // the West's picture of the East
     std::vector<std::string> log;
+    std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
 
     const Site* FindSite(int id) const;
     Site* FindSite(int id);
@@ -276,4 +277,29 @@ bool Load(const std::string& text, CampaignState& state);
 const char* SideName(Side side);
 const char* SiteKindName(SiteKind kind);
 const char* EchelonName(Echelon echelon);
+
+// The armory: what requisition buys. Each item unlocks weapons (classes, in
+// the gear screen) and attachment options (by label: "AN/PVS-4", or part of
+// one: "Suppress"), for so many points, once the task force holds so many
+// sites. Everything not in an item is there from the start.
+struct ArmoryItem
+{
+    std::string id;
+    std::string name;
+    std::string description;
+    int cost = 0;
+    int sitesHeld = 0;
+    std::vector<std::string> weapons;
+    std::vector<std::string> options;
+};
+const std::vector<ArmoryItem>& Armory();
+int SitesHeld(const CampaignState& state);
+bool Unlocked(const CampaignState& state, const std::string& id);
+// Why `id` cannot be bought now ("" when it can).
+std::string CannotUnlock(const CampaignState& state, const std::string& id);
+// Buys `id`: the points paid, a line in the log; false when it cannot be.
+bool Unlock(CampaignState& state, const std::string& id);
+// Whether the gear screen may offer a weapon class / an attachment option.
+bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass);
+bool OptionAllowed(const CampaignState& state, const std::string& label);
 } // namespace Poseidon::Campaign

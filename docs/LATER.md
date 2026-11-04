@@ -23,10 +23,9 @@ Gameplay systems to come back to after the first playable version.
     to call on: armour in the assaults (and the enemy's armour too), the
     player "promoted" with up to 4 more men in the squad, artillery
     support, and the rest (aircraft, CASEVAC, extraction).
-  - Requisition spent on a weapons and equipment tree: unlocking the night
-    vision scope for all weapons, the M240 for the machine gunner, the Carl
-    Gustaf and TOW for AT, calling CAS or artillery during a mission, and so
-    on.
+  - More in the armory (the first items are in: suppressors, the M240,
+    night vision scopes, the Carl Gustaf, the M82, the Stinger, the OICW):
+    the TOW for AT, calling CAS or artillery during a mission, and so on.
   - Logistics: intercepting the enemy's supply to a future objective (the
     assault easier for it), and defending our own supply to new bases deeper
     in enemy territory.
