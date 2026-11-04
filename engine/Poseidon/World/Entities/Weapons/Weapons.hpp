@@ -151,6 +151,12 @@ public:
 	float _maxLeadSpeed;
 	float _initSpeed;
 	float _invInitSpeed;
+	// Its rounds cycle the action only through a suppressor (subsonic loads,
+	// cyclesSuppressedOnly=1): fired without one, each must be reloaded
+	bool _cyclesSuppressedOnly = false;
+	// The magazine whose ballistics the sights are zeroed for, fired from this
+	// one (zeroAs: the weapon's regular rounds), or null for its own
+	RStringB _zeroAs;
 	float _value; // used in MP to decide which body to hide
 	RefArray<WeaponModeType> _modes;
 
@@ -299,6 +305,9 @@ public:
 	// its sights set for range by the player (sightRangeMax in config: the
 	// longest, in metres; 0 not adjustable)
 	float _sightRangeMax = 0;
+	// the only settings its sights have (sightRanges[], metres, increasing; the
+	// AKS-74U's flip sight: 200 and 400), or none: every 100 m to the longest
+	AutoArray<float> _sightRanges;
 
 	// Attachments (a weapon class per combination; see partSelections):
 	// suppressed=1: a quiet shot (AI hear it only close by) and no muzzle flash;
@@ -340,6 +349,11 @@ public:
 	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartRound};
 	mutable AutoArray<int> _partKind;
 	mutable AutoArray<RString> _partMode;
+	// the magazine classes a part is (partMagazines[]: part, class, part, class...;
+	// here ";class;class;", lower case, "" for a part that is none): shown only
+	// with one of them loaded (with none of the parts' loaded, the weapon's own
+	// first magazine's), and taken out on reloading
+	mutable AutoArray<RString> _partMagazines;
 	// The barrel (part "barrel"), kicked back on each shot (barrelRecoil metres,
 	// back in place in barrelReturn seconds): towards the breech, from the muzzle
 	mutable AnimationSection _barrel;
@@ -377,6 +391,7 @@ public:
 		bool reloading = false;
 		bool foreignMagazine = false; // another weapon's magazine in it (an M249's STANAG)
 		RString mode;                 // its firing mode's name, lower case ("": not known)
+		RString magazine;             // the magazine's class in it, lower case ("": not known)
 	};
 	// Shows this weapon's parts in its model and hides the others (every LOD).
 	void ShowParts(const PartState &state) const;

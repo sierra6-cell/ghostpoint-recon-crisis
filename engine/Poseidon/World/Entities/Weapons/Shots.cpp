@@ -898,6 +898,15 @@ float ShotShell::EnergyFactor() const
     return std::clamp(share, EffectTuning::MinBulletEnergy, 1.0f);
 }
 
+float ShotShell::DamageFactor() const
+{
+    if (!dyn_cast<const ShotBullet>(this) || _muzzleSpeed <= 0)
+    {
+        return 1;
+    }
+    return std::clamp(_speed.Size() / _muzzleSpeed, EffectTuning::MinBulletDamage, 1.0f);
+}
+
 void ShotShell::BulletStrikes(Object* struck, Vector3Par pos, Vector3Par travel)
 {
     const ParamEntry& par = Type()->GetParamEntry();
@@ -962,7 +971,7 @@ bool ShotShell::PassThrough(Object* object, Vector3Par pos)
         // inside: the crew and parts in its way, as hard as it still goes, till
         // an engine stops it; then out of the far side if it still can
         const float depth = 2 * (vehicle->GetShape() ? vehicle->GetShape()->GeometrySphere() : 2.0f);
-        if (TraceInside(vehicle, pos, dir, depth, this, _parent, Type()->hit * EnergyFactor()))
+        if (TraceInside(vehicle, pos, dir, depth, this, _parent, Type()->hit * DamageFactor()))
         {
             return false;
         }
@@ -1055,7 +1064,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                         continue;
                     }
                     // dammage corresponding component (if any)
-                    info.object->DirectLocalHit(info.component, Type()->hit * EnergyFactor());
+                    info.object->DirectLocalHit(info.component, Type()->hit * DamageFactor());
                 }
             }
 
@@ -1096,11 +1105,11 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                             }
                         }
                     }
-                    GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type(), EnergyFactor());
+                    GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type(), DamageFactor());
                     // a hit on a tank's sight from outside
                     if (Transport* vehicle = dyn_cast<Transport>(struck))
                     {
-                        vehicle->HitSights(pos, (position - Position()).Normalized(), Type()->hit * EnergyFactor());
+                        vehicle->HitSights(pos, (position - Position()).Normalized(), Type()->hit * DamageFactor());
                     }
                     if (dyn_cast<ShotBullet>(this))
                     {

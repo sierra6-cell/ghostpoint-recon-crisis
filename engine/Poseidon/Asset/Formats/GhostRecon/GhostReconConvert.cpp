@@ -1566,6 +1566,11 @@ WeaponPoints EstimateWeaponPoints(const Model& weapon, float scale)
     {
         eject = {hi.x, muzzle.y * 0.25f, muzzle.z};
     }
+    Vec3 ejectEnd;
+    if (!point("BrassEjectionEnd", ejectEnd))
+    {
+        ejectEnd = {eject.x + 0.02f / scale, eject.y, eject.z + 0.005f / scale};
+    }
     // Sight line: level with the tip of the front sight, the highest point near
     // the bore's vertical plane on the front part of the weapon, with the eye
     // behind the receiver where the cheek rests.
@@ -1583,7 +1588,7 @@ WeaponPoints EstimateWeaponPoints(const Model& weapon, float scale)
     // a pistol is held at arm's length; a long gun against the cheek
     const bool pistol = muzzle.y * scale < 0.3f;
     const Vec3 eye{muzzle.x, (pistol ? -0.5f : -0.15f) / scale, sightTop};
-    return {muzzle, eject, eye};
+    return {muzzle, eject, eye, ejectEnd};
 }
 
 std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions options)
@@ -1615,7 +1620,7 @@ std::vector<MLOD::WriterLod> ToWeaponLods(const Model& weapon, ConvertOptions op
     add("usti hlavne", muzzle);
     add("konec hlavne", {muzzle.x, muzzle.y - 0.4f / scale, muzzle.z});
     add("nabojnicestart", eject);
-    add("nabojniceend", {eject.x + 0.02f / scale, eject.y, eject.z + 0.005f / scale});
+    add("nabojniceend", points.ejectEnd);
     add("pilot", eye);
     lods.push_back(std::move(mem));
 
@@ -1906,15 +1911,16 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     const Vec3 launcherGrip =
         Add(Add(Scale(proxyDirection, -StockLauncherGrip[0]), Scale(handUp, StockLauncherGrip[1])),
             Scale(handForward, -StockLauncherGrip[2]));
-    const Vec3 pistolGrip = Add(Add(Scale(handForward, -StockPistolGrip[0]), Scale(handUp, StockPistolGrip[1])),
+    const Vec3 pistolGrip = Add(Add(Scale(handForward, PistolHoldForward - StockPistolGrip[0]), Scale(handUp, StockPistolGrip[1])),
                                 Scale(proxyDirection, StockPistolGrip[2]));
     const Vec3 tubeBack = Scale(handForward, -1);
-    // Night vision goggles (the engine's nvg_proxy, shown while they are on):
-    // before the eyes, on the head. Ghost Recon's soldier looks along -Y, up +Z.
+    // Night vision goggles (the engine's nvg_proxy: the goggles' own centre,
+    // their eyepieces 5 cm behind it): just before the eyes, on the head.
+    // Ghost Recon's soldier looks along -Y, up +Z.
     const Affine& head = bone("Head");
     const Vec3 grForward{0, -1, 0}, grUp{0, 0, 1};
-    const Vec3 eyes = Add(Position(head), {0, -9, 1}); // (centimetres before and above the head bone)
-    const Vec3 gogglesAt = at(Add(eyes, grForward, 6));
+    const Vec3 eyes = Add(Position(head), {0, -9, 9}); // (centimetres before and above the head bone)
+    const Vec3 gogglesAt = at(Add(eyes, grForward, 2));
     // Binoculars, on the left hand (the engine shows the binoculars on a proxy
     // the left hand moves, while they are out): where the hand holds them in
     // Ghost Recon's pose looking through them, before the eyes, looking ahead.

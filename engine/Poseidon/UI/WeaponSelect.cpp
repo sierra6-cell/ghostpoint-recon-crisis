@@ -129,6 +129,8 @@ struct AttachmentSlot
     std::string name;                 // "Optic"
     std::vector<std::string> codes;   // one per option ("" for a slot's default)
     std::vector<std::string> labels;  // "ACOG"
+    // who may pick each option: sides and kit classes ("East,Spetsnaz"; "": anyone)
+    std::vector<std::string> allowed;
 };
 struct AttachmentFamily
 {
@@ -223,16 +225,43 @@ AttachmentFamily LoadFamily(const std::string& base)
         const ParamEntry& cls = (*entry) >> slot.name.c_str();
         const ParamEntry& codes = cls >> "codes";
         const ParamEntry& labels = cls >> "labels";
+        const ParamEntry* allowed = cls.FindEntry("allowed");
         for (int o = 0; o < codes.GetSize() && o < labels.GetSize(); o++)
         {
             slot.codes.push_back((const char*)RStringB(codes[o]));
             slot.labels.push_back((const char*)RStringB(labels[o]));
+            slot.allowed.push_back(allowed && o < allowed->GetSize() ? (const char*)RStringB((*allowed)[o]) : "");
         }
         family.slots.push_back(std::move(slot));
     }
     family.classes = Pairs(entry->FindEntry("classes"));
     family.aliases = Pairs(entry->FindEntry("aliases"));
     return family;
+}
+
+// Whether a soldier of `side` and kit class `kit` may pick an option allowed to
+// `who` (sides and kit classes, comma-separated; "": anyone).
+bool AllowedFor(const std::string& who, const std::string& side, const std::string& kit)
+{
+    if (who.empty())
+    {
+        return true;
+    }
+    size_t from = 0;
+    for (;;)
+    {
+        const size_t cut = who.find(',', from);
+        const std::string name = who.substr(from, cut == std::string::npos ? std::string::npos : cut - from);
+        if (name == side || name == kit)
+        {
+            return true;
+        }
+        if (cut == std::string::npos)
+        {
+            return false;
+        }
+        from = cut + 1;
+    }
 }
 
 // Which option of each slot `weapon` (of `family`) has.
@@ -377,7 +406,8 @@ std::vector<int> CountsOf(const EntityAI* ai, const WeaponType* weapon)
 
 // Magazines for `weapon` ("": none) picked instead of a weapon he had `previous`
 // of: as many for its rifle as he had, `fresh` if none; grenade launcher rounds
-// likewise, SecondMuzzleRounds if none.
+// likewise, SecondMuzzleRounds if none. A magazine with a loadoutCount (an
+// RPK-74's 45-round magazines or drums) comes that many.
 std::vector<int> DefaultCounts(const std::string& weapon, const std::vector<int>& previous, int fresh)
 {
     const WeaponType* type = weapon.empty() ? nullptr : WeaponTypes.New(weapon.c_str());
@@ -386,6 +416,13 @@ std::vector<int> DefaultCounts(const std::string& weapon, const std::vector<int>
     {
         const int had = m < previous.size() ? previous[m] : 0;
         counts[m] = had > 0 ? had : m == 0 ? fresh : SecondMuzzleRounds;
+        const MuzzleType* muzzle = type->_muzzles[static_cast<int>(m)];
+        const MagazineType* magazine = muzzle && muzzle->_typicalMagazine ? muzzle->_typicalMagazine.GetRef() : nullptr;
+        const ParamEntry* own = magazine ? magazine->_parClass->FindEntry("loadoutCount") : nullptr;
+        if (own)
+        {
+            counts[m] = own->GetInt();
+        }
     }
     return counts;
 }
@@ -1093,10 +1130,18 @@ void Draw()
                 const AttachmentSlot& row = family.slots[s];
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextColored(ImColor(Dim), "%s", row.name.c_str());
+                bool first = true;
                 for (size_t o = 0; o < row.labels.size(); o++)
                 {
-                    ImGui::SameLine(o == 0 ? labelW : 0);
                     const bool on = choice[s] == static_cast<int>(o);
+                    // (the options his side or kit may not pick left out, but
+                    // the one his weapon has)
+                    if (!on && !AllowedFor(row.allowed[o], s_side, entry.kit))
+                    {
+                        continue;
+                    }
+                    ImGui::SameLine(first ? labelW : 0);
+                    first = false;
                     ImGui::PushStyleColor(ImGuiCol_Button, on ? IM_COL32(120, 98, 24, 255) : IM_COL32(34, 34, 34, 255));
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
                                           on ? IM_COL32(160, 132, 36, 255) : IM_COL32(56, 56, 56, 255));

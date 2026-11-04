@@ -375,6 +375,10 @@ void MagazineType::Init(const char* name)
     _initSpeed = cls >> "initSpeed";
     _invInitSpeed = 1.0 / _initSpeed;
     _reloadAction = ManAction(int(cls >> "reloadAction"));
+    const ParamEntry* cycles = cls.FindEntry("cyclesSuppressedOnly");
+    _cyclesSuppressedOnly = cycles && static_cast<int>(*cycles) != 0;
+    const ParamEntry* zeroAs = cls.FindEntry("zeroAs");
+    _zeroAs = zeroAs ? RStringB(*zeroAs) : RStringB();
 
     const ParamEntry* entry = cls.FindEntry("valueMagazine");
     if (entry)
@@ -704,9 +708,22 @@ void WeaponType::InitShape() const
                 _partHidden.Resize(n);
                 _partKind.Resize(n);
                 _partMode.Resize(n);
+                _partMagazines.Resize(n);
+                const ParamEntry* magazines = _parClass->FindEntry("partMagazines");
                 for (int i = 0; i < n; i++)
                 {
                     RStringB name = (*parts)[i];
+                    _partMagazines[i] = RString();
+                    for (int m = 0; magazines && m + 1 < magazines->GetSize(); m += 2)
+                    {
+                        if (stricmp(RStringB((*magazines)[m]), name) == 0)
+                        {
+                            RString cls = RStringB((*magazines)[m + 1]);
+                            cls.Lower();
+                            _partMagazines[i] = (_partMagazines[i].GetLength() > 0 ? _partMagazines[i] : RString(";")) +
+                                                cls + RString(";");
+                        }
+                    }
                     _parts[i].Init(_model, name, nullptr);
                     _partHidden[i] = 0;
                     RString lower = RString(name);
@@ -734,7 +751,7 @@ void WeaponType::InitShape() const
                         _partKind[i] = PartModeSwitch;
                         _partMode[i] = RString(s + 11);
                     }
-                    else if (strncmp(s, "magazine", 8) == 0 ||
+                    else if (strncmp(s, "magazine", 8) == 0 || _partMagazines[i].GetLength() > 0 ||
                              (strlen(s) > 4 && strcmp(s + strlen(s) - 4, "_mag") == 0))
                     {
                         _partKind[i] = PartMagazine;
@@ -777,6 +794,7 @@ void WeaponType::DeinitShape() const
     _partHidden.Clear();
     _partKind.Clear();
     _partMode.Clear();
+    _partMagazines.Clear();
     _barrel.Deinit();
 }
 
@@ -786,8 +804,24 @@ void WeaponType::ShowParts(const PartState& state) const
     {
         return;
     }
+    // the magazine whose part shows: the one loaded, if a part is it; else the
+    // weapon's own (an empty weapon, or another weapon's magazine in it)
+    RString shown = ";" + state.magazine + ";";
+    bool loadedHasPart = false;
+    for (int i = 0; i < _partMagazines.Size() && state.magazine.GetLength() > 0; i++)
+    {
+        loadedHasPart = loadedHasPart || strstr(_partMagazines[i], shown) != nullptr;
+    }
+    if (!loadedHasPart && _muzzles.Size() > 0 && _muzzles[0]->_typicalMagazine)
+    {
+        RString own = RString(_muzzles[0]->_typicalMagazine->GetName());
+        own.Lower();
+        shown = ";" + own + ";";
+    }
     for (int i = 0; i < _parts.Size(); i++)
     {
+        const bool otherMagazine =
+            _partMagazines[i].GetLength() > 0 && strstr(_partMagazines[i], shown) == nullptr;
         for (int level = 0; level < _model->NLevels(); level++)
         {
             const int kind = _partKind[i];
@@ -798,7 +832,7 @@ void WeaponType::ShowParts(const PartState& state) const
                              (kind == PartMagazine && state.reloading) ||
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
                              (kind > PartRound && (state.foreignMagazine || (state.ammo >= 0 && state.ammo < kind - PartRound)));
-            if (_partHidden[i] || off)
+            if (_partHidden[i] || off || otherMagazine)
             {
                 _parts[i].Hide(_model, level);
             }
@@ -1017,7 +1051,15 @@ void WeaponType::Init(const char* name)
     {
         _sightRangeMax = *range;
     }
-    _bipod = WeaponHandling::HasBipod(traits, _handling);
+    _sightRanges.Clear();
+    if (const ParamEntry* ranges = cls.FindEntry("sightRanges"); ranges && ranges->IsArray() && _sightRangeMax > 0)
+    {
+        for (int i = 0; i < ranges->GetSize(); i++)
+        {
+            _sightRanges.Add(float((*ranges)[i]));
+        }
+    }
+    _bipod =WeaponHandling::HasBipod(traits, _handling);
     entry = cls.FindEntry("bipod");
     if (entry)
     {

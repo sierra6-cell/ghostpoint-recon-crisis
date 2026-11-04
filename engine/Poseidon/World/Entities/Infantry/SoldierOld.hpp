@@ -433,6 +433,12 @@ class ManType : public EntityAIType, public MotionType
     int _cameraPoint;
 
     int _nvGogglesProxyIndex[MAX_LOD_LEVELS];
+    // A goggles model with a raised and a deployed part ("pvs-7raised",
+    // "pvs-7deployed": the mod's PVS-7): worn raised whenever carried, deployed
+    // while on (Man::ShowGoggles); the shape they were found on
+    mutable AnimationSection _gogglesRaised, _gogglesDeployed;
+    mutable const LODShape* _gogglesShape = nullptr;
+    mutable bool _gogglesTwoWay = false;
 
     int _aimPoint;
     Vector3 _aimPoint0;
@@ -748,6 +754,10 @@ class Man : public Person
 
     void HideBody() override { _hideBodyWanted = 1; }
     void ScanNVG();
+    // Whether his goggles (the nvg_proxy's `shape`) show, and raised or
+    // deployed (ManType::_gogglesRaised): carried, or only while on for a
+    // goggles model that has no raised state
+    bool ShowGoggles(LODShapeWithShadow* shape) const;
 
     void AddDefaultWeapons() override;
     void MinimalWeapons() override;

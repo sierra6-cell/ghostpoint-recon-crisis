@@ -161,6 +161,12 @@ Team SelectedTeam();
 // Selects the team as its key does (TeamMain: the whole squad). Returns how
 // many soldiers it has.
 int SelectOrderTeam(AIGroup* group, Team team);
+// The map's team buttons: selects the team (TeamMain: the whole squad, its
+// soldiers selected too), or, when it already is, deselects it (nobody
+// selected). Returns how many soldiers are selected.
+int ToggleOrderTeam(AIGroup* group, Team team);
+// The whole squad picked with the Squad button (not just nobody selected).
+bool WholeSquadSelected();
 // Changes a waypoint's orders (the leg to it takes them up; the one the team
 // is on now, at once).
 void SetRoutePointOrders(AIGroup* group, Team team, int index, const Orders& orders);

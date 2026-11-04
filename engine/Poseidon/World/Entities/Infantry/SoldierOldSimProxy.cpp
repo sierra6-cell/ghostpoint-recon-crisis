@@ -57,6 +57,11 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         // another weapon's magazine in it (the weapon's own is its muzzle's first)
         state.foreignMagazine = slot._magazine && slot._muzzle->_magazines.Size() > 0 &&
                                 slot._magazine->_type != slot._muzzle->_magazines[0];
+        if (slot._magazine)
+        {
+            state.magazine = RString(slot._magazine->_type->GetName());
+            state.magazine.Lower();
+        }
         // its firing mode: the one it is set to, when it is in his hands
         const MagazineSlot& set = _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
                                           GetMagazineSlot(_currentWeapon)._weapon == weapon
@@ -78,6 +83,38 @@ bool Man::CastProxyShadow(int level, int index) const
     return true;
 }
 
+bool Man::ShowGoggles(LODShapeWithShadow* shape) const
+{
+    const ManType* type = Type();
+    if (shape && shape != type->_gogglesShape)
+    {
+        type->_gogglesShape = shape;
+        type->_gogglesRaised.Init(shape, "pvs-7raised", nullptr);
+        type->_gogglesDeployed.Init(shape, "pvs-7deployed", nullptr);
+        type->_gogglesTwoWay = type->_gogglesRaised.GetSelection(0) >= 0 && type->_gogglesDeployed.GetSelection(0) >= 0;
+    }
+    const bool on = IsNVWanted() && IsNVEnabled();
+    if (!shape || !type->_gogglesTwoWay)
+    {
+        return on; // (goggles seen only while worn over the eyes)
+    }
+    // raised on the helmet while carried, over the eyes while on
+    for (int level = 0; level < shape->NLevels(); level++)
+    {
+        if (on)
+        {
+            type->_gogglesRaised.Hide(shape, level);
+            type->_gogglesDeployed.Unhide(shape, level);
+        }
+        else
+        {
+            type->_gogglesRaised.Unhide(shape, level);
+            type->_gogglesDeployed.Hide(shape, level);
+        }
+    }
+    return _hasNVG;
+}
+
 Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform, Matrix4& invTransform,
                       const FrameBase& parentPos, int i) const
 {
@@ -90,9 +127,8 @@ Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform,
 
     if (Type()->_nvGogglesProxyIndex[level] == i)
     {
-        // night vision
-        // check if night vision should be shown
-        if (!IsNVWanted() || !IsNVEnabled())
+        // night vision: the goggles, if they show
+        if (!ShowGoggles(sShape->Proxy(i).obj ? sShape->Proxy(i).obj->GetShape() : nullptr))
         {
             return nullptr;
         }
@@ -247,9 +283,8 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
     {
         if (Type()->_nvGogglesProxyIndex[level] == i)
         {
-            // night vision
-            // check if night vision should be shown
-            if (!IsNVWanted() || !IsNVEnabled() || !_showHead)
+            // night vision: the goggles, if they show (not in his own first-person view)
+            if (!_showHead || !ShowGoggles(sShape->Proxy(i).obj ? sShape->Proxy(i).obj->GetShape() : nullptr))
             {
                 continue;
             }
@@ -639,6 +674,19 @@ float Man::SightRangeFor(const WeaponType* weapon) const
             zero = WeaponHandling::ZeroRange(slot._magazine->_type->_initSpeed);
         }
     }
+    // a sight with only a few settings: the one nearest
+    if (weapon->_sightRanges.Size() > 0)
+    {
+        float best = weapon->_sightRanges[0];
+        for (int i = 1; i < weapon->_sightRanges.Size(); i++)
+        {
+            if (std::fabs(weapon->_sightRanges[i] - zero) < std::fabs(best - zero))
+            {
+                best = weapon->_sightRanges[i];
+            }
+        }
+        return best;
+    }
     return std::clamp(std::round(zero / 100) * 100, 100.0f, weapon->_sightRangeMax);
 }
 
@@ -654,7 +702,16 @@ void Man::StepSightRange(int step)
     {
         return;
     }
-    const float range = std::clamp(now + step * 100.0f, 100.0f, weapon->_sightRangeMax);
+    float range = std::clamp(now + step * 100.0f, 100.0f, weapon->_sightRangeMax);
+    // a sight with only a few settings: the next of them
+    const AutoArray<float>& settings = weapon->_sightRanges;
+    for (int i = 0; i < settings.Size(); i++)
+    {
+        if (settings[i] == now)
+        {
+            range = settings[std::clamp(i + step, 0, settings.Size() - 1)];
+        }
+    }
     for (int i = 0; i < _sightRangeWeapon.Size(); i++)
     {
         if (_sightRangeWeapon[i] == weapon)

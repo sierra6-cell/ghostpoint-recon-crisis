@@ -150,6 +150,8 @@ public:
 	// muzzle) squared, slowed by the air or what it went through (never less
 	// than EffectTuning::MinBulletEnergy); anything else 1.
 	float EnergyFactor() const;
+	// its damage as it slows (ShotShell::DamageFactor): the speed it has left
+	float DamageFactor() const;
 	float AirFriction() const {return _airFriction;}
 	void SetAirFriction(float airFriction) {_airFriction = airFriction;}
 	float CoefGravity() const {return _coefGravity;}

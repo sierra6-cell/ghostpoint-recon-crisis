@@ -224,6 +224,9 @@ public:
 	int _burstLeft; // how many shots are there in the burst (auto fired)
 	float _reload;
 	float _reloadMagazine;
+	// a round that does not cycle the action (subsonic, unsuppressed:
+	// MagazineType::_cyclesSuppressedOnly) was fired: no more until reloaded
+	bool _uncycled = false;
 
 	int _creator;
 	int _id;

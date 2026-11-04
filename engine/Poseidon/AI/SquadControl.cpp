@@ -268,6 +268,11 @@ namespace
 {
 // The team the order keys command: TeamMain = the whole squad.
 Team GOrderTeam = TeamMain;
+// The whole squad selected (its soldiers too: the map's Squad button); with
+// TeamMain and not, nobody is.
+bool GSquadPicked = false;
+// The map was open last frame (closing it deselects the teams).
+bool GMapWasOpen = false;
 
 // Standing orders per team (Alpha, Bravo, Charlie, whole squad).
 Orders GOrders[4];
@@ -1505,9 +1510,15 @@ Team SelectedTeam()
     return GOrderTeam;
 }
 
+bool WholeSquadSelected()
+{
+    return GOrderTeam == TeamMain && GSquadPicked;
+}
+
 int SelectOrderTeam(AIGroup* group, Team team)
 {
     GOrderTeam = team;
+    GSquadPicked = false;
     if (!group)
     {
         return 0;
@@ -1524,6 +1535,34 @@ int SelectOrderTeam(AIGroup* group, Team team)
         return n;
     }
     return SelectTeam(group, team);
+}
+
+int ToggleOrderTeam(AIGroup* group, Team team)
+{
+    const bool picked = team == TeamMain ? WholeSquadSelected() : GOrderTeam == team;
+    if (picked || !group)
+    {
+        return SelectOrderTeam(group, TeamMain); // nothing selected
+    }
+    if (team != TeamMain)
+    {
+        return SelectOrderTeam(group, team);
+    }
+    // the whole squad: every soldier but the player selected
+    SelectOrderTeam(group, TeamMain);
+    GSquadPicked = true;
+    int selected = 0;
+    Person* player = GWorld->PlayerOn();
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        AIUnit* unit = group->UnitWithID(i + 1);
+        if (IsAlive(unit) && unit->GetPerson() != player)
+        {
+            SetSelectedUnit(i, unit);
+            selected++;
+        }
+    }
+    return selected;
 }
 
 void SetRoutePointOrders(AIGroup* group, Team team, int index, const Orders& orders)
@@ -1715,9 +1754,17 @@ void Update()
         AssignFireTeams(group);
         GTeamsChecked = group;
         GOrderTeam = TeamMain;
+        GSquadPicked = false;
         GSquadFormationSet = false;
         WeaponSelect::Begin(group); // the start of a mission: pick the squad's weapons
     }
+    // leaving the map: no team selected any more (they were for its orders)
+    const bool mapOpen = GWorld->HasMap();
+    if (GMapWasOpen && !mapOpen && (GOrderTeam != TeamMain || GSquadPicked))
+    {
+        SelectOrderTeam(group, TeamMain);
+    }
+    GMapWasOpen = mapOpen;
 
     auto& input = InputSubsystem::Instance();
     if (input.GetActionToDo(UASquadNext))
