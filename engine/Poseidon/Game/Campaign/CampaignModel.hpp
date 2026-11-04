@@ -156,6 +156,7 @@ struct MissionResult
     int friendlyLost = 0;
     int supportLost = 0;
     int minutes = 0; // how long the mission took, insertion to the end
+    bool documents = false; // the command post's map table and radio searched
     std::vector<EnemyLoss> enemyLosses;
     std::vector<Spotted> spotted;
 };
@@ -211,10 +212,13 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
 // The missions the player can pick now.
 std::vector<MissionOffer> Offers(const CampaignState& state);
 
-// The rifle squad sent with the team against `enemy` (intel's high
-// estimate): none against 5 or fewer, then from a fire team of 4 up to a
-// full squad of 8, two fewer than the enemy (the team makes up the rest).
+// The friendly support sent with the team against `enemy` (intel's high
+// estimate), in fire teams of 4: none against 5 or fewer, one against up to
+// 9, two above that.
+constexpr int FireTeam = 4;
 int SupportFor(int enemy);
+// "a fire team of 4" / "two fire teams of 4"
+std::string SupportText(int soldiers);
 
 // Moves each insertion point that `usable` rejects (the game says: sea,
 // forest, buildings, steep ground) to the nearest spot it accepts, at about

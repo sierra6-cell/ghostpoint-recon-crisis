@@ -19,6 +19,16 @@ Gameplay systems to come back to after the first playable version.
   - Aircraft for the player in order: first the Chinook (transport,
     evacuation), then the UH-60 (transport, more dangerous insertions and
     extractions, light CAS), then the Apache.
+  - A recon report on the map screen during recon missions: what was seen
+    (armour, infantry, aircraft, trucks, support vehicles and ammo) and how
+    many of each, which sets the intel and so the assault's make-up; a
+    grid reference for each, extra requisition when roughly right. The same
+    form later for artillery, extraction, CASEVAC.
+  - More enemy between the towns: checkpoints at crossroads, patrols on the
+    roads between objectives and round them (more at night), soldiers idle
+    round a radio or a TV table in a tent or by a building. If one of them
+    spots the team, the objective is more alert (or reinforced) and the
+    mission pays fewer points.
 - Anti-materiel rifles
 - Crew-served weapons
 - Rework reload animations

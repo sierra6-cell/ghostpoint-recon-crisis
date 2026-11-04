@@ -202,14 +202,16 @@ TEST_CASE("Campaign: missions go out from the base, never past the enemy on the 
     CHECK(Offered(offers, "Assault Far"));
 }
 
-TEST_CASE("Campaign: the rifle squad grows with the enemy", "[campaign]")
+TEST_CASE("Campaign: support comes in fire teams of 4, one or two by the enemy", "[campaign]")
 {
     CHECK(SupportFor(3) == 0);
     CHECK(SupportFor(5) == 0);
     CHECK(SupportFor(6) == 4);
-    CHECK(SupportFor(9) == 7);
-    CHECK(SupportFor(12) == 8);
+    CHECK(SupportFor(9) == 4);
+    CHECK(SupportFor(10) == 8);
     CHECK(SupportFor(40) == 8);
+    CHECK(SupportText(4) == "a fire team of 4");
+    CHECK(SupportText(8) == "two fire teams of 4");
     // offers follow it
     const CampaignState s = Front(); // Near, Side: intel 4-8
     for (const MissionOffer& o : Offers(s))
@@ -219,6 +221,36 @@ TEST_CASE("Campaign: the rifle squad grows with the enemy", "[campaign]")
             CHECK(o.friendlySupport == SupportFor(8));
         }
     }
+}
+
+TEST_CASE("Campaign: the command post's documents pin down the garrisons near it", "[campaign]")
+{
+    CampaignState s = Front();
+    const auto offers = Offers(s);
+    auto near = std::find_if(offers.begin(), offers.end(), [](const MissionOffer& o) { return o.title == "Assault Near"; });
+    REQUIRE(near != offers.end());
+    const int farId = s.units[1].id; // Far: 1.3 km past Near, intel 4-8 at 0.5
+
+    CampaignState with = s;
+    MissionResult r;
+    r.offerId = near->id;
+    r.objectiveDone = true;
+    r.friendlyStart = 4;
+    r.documents = true;
+    const auto lines = Apply(with, *near, r);
+    // (Near's survivors fell back to Far: the documents tell its strength now)
+    const Intel* far = with.FindIntel(farId);
+    REQUIRE(far);
+    const int strength = with.FindUnit(farId)->strength;
+    CHECK(far->low <= strength);
+    CHECK(far->high >= strength);
+    CHECK(far->high - far->low <= 2);
+    CHECK(std::any_of(lines.begin(), lines.end(),
+                      [](const std::string& l) { return l.find("Documents from the command post") == 0; }));
+
+    MissionResult plain = r;
+    plain.documents = false;
+    CHECK(RequisitionFor(*near, r) == RequisitionFor(*near, plain) + 25);
 }
 
 TEST_CASE("Campaign: every mission has orders and objectives", "[campaign]")

@@ -71,17 +71,24 @@ Missions.
      insertion point. A man counts as seen once the team (or the rifle
      squad) has had him in sight, identified or not (at a distance he shows
      as "unknown").
-   - The rifle squad, when there is one, is sized by what intel expects: none
-     against 5 or fewer, then from a fire team of 4 up to a full squad of 8,
-     two fewer than the enemy estimate (rifleman leader, MG, grenadier,
-     rifleman, AT, rifleman, grenadier, rifleman). Once out of its
-     helicopter it moves, holding its fire, to the nearest woods within
-     500 m of the objective round on the flank (45 to 160 degrees off your
-     line of approach; a spot 250 m out on the flank if there are none), goes
-     prone there, and reports in position: radio Alpha (also in the action
-     menu) sends it in. It goes in by itself once the assault begins (a
-     defender down, or the garrison sees the team), or if it is seen or
-     loses a man.
+   - Friendly support comes in fire teams of 4 (leader, gunner, grenadier,
+     and AT or a rifleman), sized by what intel expects: none against 5 or
+     fewer, one up to 9, two above that. Once out of its helicopter each
+     team moves on foot (in legs under 150 m, every man ordered), holding its
+     fire, to its own position: the nearest woods within 500 m of the
+     objective round on the flank (45 to 160 degrees off your line of
+     approach; the second team on the other flank; a spot 250 m out if there
+     are no woods), goes prone there and reports in. Radio Alpha (on the
+     map's radio too, and in the action menu) sends them in. They go in by
+     themselves when you open the assault (a defender down, or the garrison
+     makes your team out), or when one of them is made out by the enemy or
+     loses a man; a glimpse is not enough.
+   - An outpost's command post (a map table and radio by the tents): walk
+     up to it to take its documents, which pin down every garrison within
+     3 km (and pay 25 requisition).
+   - After two minutes round the objective with only one or two defenders
+     left that the team has not found, they are marked on the map.
+   - Only the main island is in the war: the islets' sites are left out.
    - Leaving the mission area gives a warning; 200 m further fails the
      mission. Losing the whole team fails it too.
 5. **Debriefing**: what happened, then **End mission**. The campaign is saved

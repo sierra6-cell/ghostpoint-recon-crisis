@@ -124,6 +124,8 @@ enum class SquadPhase
 };
 struct Squad
 {
+    int index = 0;    // its markers: gpc_support<index>
+    std::string name; // "Fire team 1"
     OLink<AIGroup> group;
     std::vector<OLink<EntityAI>> soldiers;
     SquadPhase phase = SquadPhase::Aboard;
@@ -134,7 +136,16 @@ struct Squad
     Pos leg;             // where its current move order goes
     bool clearing = false; // at the objective, seeking and destroying
 };
-Squad s_squad;
+std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
+bool s_radioOffered = false; // the call to send them in is on the radio
+bool s_assaulting = false;   // the fire teams have been sent in
+// the objective's command post (an outpost's map table): its documents
+Pos s_documentsAt;
+bool s_hasDocuments = false, s_documentsTaken = false;
+// the last defenders shown on the map once the team has been round the
+// objective a while without finding them
+float s_nearObjectiveSince = -1;
+bool s_lastDefendersShown = false;
 
 unsigned int (*s_makeTexture)(const unsigned char*, int, int) = nullptr;
 void (*s_freeTexture)(unsigned int) = nullptr;
@@ -180,7 +191,9 @@ bool ReadSave(const std::string& world, CampaignState& state)
     }
     std::stringstream text;
     text << in.rdbuf();
-    return Load(text.str(), state) && state.world == world;
+    // the world's name comes as "eden" one start and "Eden" the next: the
+    // same campaign (a case-sensitive match started a new one, landing again)
+    return Load(text.str(), state) && stricmp(state.world.c_str(), world.c_str()) == 0;
 }
 
 Pos ToPos(Vector3Par v)
@@ -571,12 +584,19 @@ std::vector<SiteSeed> ReadSites()
             hills++;
         }
     }
-    // on the main island or an islet, and how far from the sea
+    // on the main island or an islet, and how far from the sea; the war is
+    // on the main island only (an islet's hill put a recon's insertion in
+    // the sea)
     const Shore shore = ReadShore();
     for (SiteSeed& seed : seeds)
     {
         shore.Describe(seed);
     }
+    const size_t before = seeds.size();
+    seeds.erase(std::remove_if(seeds.begin(), seeds.end(), [](const SiteSeed& s) { return !s.mainland; }),
+                seeds.end());
+    LOG_INFO(Mission, "Campaign: {} sites on the main island ({} on islets left out)", seeds.size(),
+             before - seeds.size());
     return seeds;
 }
 
@@ -584,8 +604,10 @@ std::vector<SiteSeed> ReadSites()
 
 const char* const EastTypes[] = {"SoldierEB",   "SoldierEB", "SoldierEMG", "SoldierEB",
                                  "SoldierELAW", "SoldierEB", "SoldierEG",  "SoldierEB"};
-const char* const WestTypes[] = {"SoldierWB", "SoldierWMG", "SoldierWG",  "SoldierWB",
-                                 "SoldierWLAW", "SoldierWB", "SoldierWG",  "SoldierWB"};
+// two fire teams: leader, gunner, grenadier, AT; leader, gunner, grenadier,
+// rifleman
+const char* const WestTypes[] = {"SoldierWB", "SoldierWMG", "SoldierWG", "SoldierWLAW",
+                                 "SoldierWB", "SoldierWMG", "SoldierWG", "SoldierWB"};
 
 AIGroup* NewGroup(TargetSide side, Pos at)
 {
@@ -603,8 +625,9 @@ AIGroup* NewGroup(TargetSide side, Pos at)
     return group;
 }
 
-// Spawns `count` soldiers of a side round `at` (spread `radius`) as one group.
-Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius, float skill)
+// Spawns `count` soldiers of a side round `at` (spread `radius`) as one
+// group, their kinds from `firstType` on in the side's list.
+Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius, float skill, int firstType = 0)
 {
     Spawned spawned;
     spawned.unitId = unitId;
@@ -624,7 +647,7 @@ Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius,
         const char* type = (side == TEast && i == 0 && unitId >= 0 && s_state.FindUnit(unitId) &&
                             s_state.FindUnit(unitId)->kind == UnitKind::Headquarters)
                                ? "OfficerE"
-                               : types[i % 8];
+                               : types[(i + firstType) % 8];
         ::CreateUnit(group, type, ToVector(p), "", skill, i == 0 ? RankSergeant : RankPrivate);
     }
     for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
@@ -784,34 +807,57 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
     const float fx = std::sin(dir), fz = std::cos(dir);  // towards the threat
     const float rx = std::cos(dir), rz = -std::sin(dir); // to its right
     auto spot = [&](float right, float ahead) { return Pos{at.x + rx * right + fx * ahead, at.z + rz * right + fz * ahead}; };
+    enum Role
+    {
+        Plain,
+        Manned,   // a sandbagged position, a man behind it
+        Intel,    // the command post's map table: documents to take
+        Covering, // a camo net over what was placed just before it
+    };
     struct Prop
     {
         const char* type;
         float right, ahead; // metres from the centre
         float turn;         // degrees from facing the threat
         float room;         // metres it needs clear round it
-        bool post;          // a sandbagged position, manned
+        Role role;
     };
     static const Prop props[] = {
-        {"Fortress2", 0, 20, 0, 4, true},      {"Fortress2", -12, 16, -35, 4, true},
-        {"Fortress2", 12, 16, 35, 4, true},    {"CampEast", -7, -12, 0, 5, false},
-        {"CampEast", 7, -12, 0, 5, false},     {"CampEastC", 0, -24, 0, 5, false},
-        {"ReammoBoxEast", 4, -19, 0, 1.5f, false}, {"Barrels", -4, -19, 0, 1.5f, false},
-        {"UAZ", 15, -27, 180, 4, false},
+        {"Fortress2", 0, 20, 0, 4, Manned},        {"Fence", -4, 21, 0, 1.5f, Plain},
+        {"Fence", 4, 21, 90, 1.5f, Plain},         {"Fortress2", -12, 16, -35, 4, Manned},
+        {"Fortress2", 12, 16, 35, 4, Manned},      {"CampEast", -7, -12, 0, 5, Plain},
+        {"CampEast", 7, -12, 0, 5, Plain},         {"CampEastC", 0, -24, 0, 5, Plain},
+        {"Tablemap", -4, -18, 0, 2, Intel},        {"Radio", -5.5f, -18, 0, 0, Plain},
+        {"ReammoBoxEast", 5, -19, 0, 1.5f, Plain}, {"ShedSmall", 5, -19, 0, 0, Covering},
+        {"Barrels", 7, -21, 0, 1.5f, Plain},       {"UAZ", 15, -27, 180, 4, Plain},
+        {"Shed", 15, -27, 180, 0, Covering},
     };
     std::vector<Post> posts;
+    bool placed = false; // the last piece went in (a net only goes over it then)
     for (const Prop& prop : props)
     {
         const Pos p = spot(prop.right, prop.ahead);
-        if (!StandingGround(p) || !ClearOfObjects(p, prop.room) || !SpawnProp(prop.type, p, facing + prop.turn))
+        if (prop.role == Covering ? !placed
+                                  : (!StandingGround(p) || (prop.room > 0 && !ClearOfObjects(p, prop.room))))
+        {
+            placed = false;
+            continue;
+        }
+        placed = SpawnProp(prop.type, p, facing + prop.turn);
+        if (!placed)
         {
             continue;
         }
-        if (prop.post)
+        if (prop.role == Manned)
         {
             // the man stands just behind the sandbags, looking out over them
             const float a = (facing + prop.turn) / 57.29578f;
             posts.push_back({{p.x - std::sin(a) * 1.5f, p.z - std::cos(a) * 1.5f}, facing + prop.turn});
+        }
+        if (prop.role == Intel)
+        {
+            s_documentsAt = p;
+            s_hasDocuments = true;
         }
     }
     return posts;
@@ -929,10 +975,14 @@ void MarkMission()
     {
         FixedMarker("gpc_base", base->pos, "Flag1", "ColorBlue", "Base: " + base->name);
     }
-    if (s_mission.friendlySupport > 0)
+    // each fire team where it starts (it follows its leader from then on),
+    // and where it is to wait
+    for (const Squad& squad : s_squads)
     {
-        // where it starts; it follows the squad's leader from then on
-        Marker("gpc_support", ClearSpot(s_mission.insertion), "Dot", "ColorBlue", "Rifle squad");
+        Marker("gpc_support" + std::to_string(squad.index), ClearSpot(s_mission.insertion), "Dot", "ColorBlue",
+               squad.name);
+        FixedMarker("gpc_post" + std::to_string(squad.index), squad.position, "Flag", "ColorBlue",
+                    squad.name + ": position");
     }
     int k = 0;
     for (const Intel& i : s_state.intel)
@@ -1268,14 +1318,23 @@ void ObjectiveStatus(int index, const char* status)
     Exec("\"" + std::to_string(index) + "\" objStatus \"" + status + "\"");
 }
 
-// Where the rifle squad waits to go in: the nearest woods within 500 m of
-// the objective (at least 120 m off), round on the flank from the team's
-// line of approach (45 to 160 degrees from it); with none, a spot out on
-// the flank 250 m off. The bool: it is in woods.
-std::pair<Pos, bool> FlankPosition(Pos objective, Pos approach)
+// A fire team's waiting position, and the flank it is on (+1 or -1).
+struct Flank
+{
+    Pos at;
+    bool woods = false;
+    int side = 1;
+};
+
+// Where a fire team waits to go in: the nearest woods within 500 m of the
+// objective (at least 120 m off), round on the flank from the team's line
+// of approach (45 to 160 degrees from it), on `side` when that is given
+// (+1 or -1), and 150 m or more from the positions `taken`; with none, a
+// spot out on the flank 250 m off.
+Flank FlankPosition(Pos objective, Pos approach, int side = 0, const std::vector<Pos>& taken = {})
 {
     const float approachBearing = std::atan2(approach.x - objective.x, approach.z - objective.z);
-    auto offAxis = [&](Pos p)
+    auto sideOf = [&](Pos p)
     {
         float d = std::atan2(p.x - objective.x, p.z - objective.z) - approachBearing;
         while (d > 3.14159265f)
@@ -1286,8 +1345,17 @@ std::pair<Pos, bool> FlankPosition(Pos objective, Pos approach)
         {
             d += 6.2831853f;
         }
+        return d;
+    };
+    auto offAxis = [&](Pos p)
+    {
+        const float d = sideOf(p);
         const float deg = std::fabs(d) * 57.29578f;
-        return deg >= 45 && deg <= 160;
+        if (deg < 45 || deg > 160 || (side != 0 && (d > 0 ? 1 : -1) != side))
+        {
+            return false;
+        }
+        return std::none_of(taken.begin(), taken.end(), [&](Pos q) { return Distance(p, q) < 150; });
     };
     if (GLandscape)
     {
@@ -1317,22 +1385,23 @@ std::pair<Pos, bool> FlankPosition(Pos objective, Pos approach)
         }
         if (bestD < 1e9f)
         {
-            return {best, true};
+            return {best, true, sideOf(best) > 0 ? 1 : -1};
         }
     }
-    for (const float side : {1.5707963f, -1.5707963f})
+    for (const int s : {side == 0 ? 1 : side, side == 0 ? -1 : side})
     {
-        const float a = approachBearing + side;
+        const float a = approachBearing + s * 1.5707963f;
         const Pos p{objective.x + 250 * std::sin(a), objective.z + 250 * std::cos(a)};
-        if (StandingGround(p))
+        if (StandingGround(p) && std::none_of(taken.begin(), taken.end(), [&](Pos q) { return Distance(p, q) < 150; }))
         {
-            return {p, false};
+            return {p, false, s};
         }
     }
-    return {Nearest({objective.x + 250 * std::sin(approachBearing + 1.5707963f),
-                     objective.z + 250 * std::cos(approachBearing + 1.5707963f)},
+    const int s = side == 0 ? 1 : side;
+    return {Nearest({objective.x + 250 * std::sin(approachBearing + s * 1.5707963f),
+                     objective.z + 250 * std::cos(approachBearing + s * 1.5707963f)},
                     100, StandingGround),
-            false};
+            false, s};
 }
 
 // Binoculars for a group's leader; at night NVGs for every man in it.
@@ -1399,8 +1468,14 @@ void BuildMission()
     s_spawned.clear();
     s_lifts.clear();
     s_onGround = true;
-    s_squad = Squad();
+    s_squads.clear();
+    s_radioOffered = false;
+    s_assaulting = false;
+    s_hasDocuments = s_documentsTaken = false;
+    s_nearObjectiveSince = -1;
+    s_lastDefendersShown = false;
     s_sightingMarkers = 0;
+    Exec("showRadio true"); // the radio on the map: the fire teams' call is on it
     // the template mission has only West units: the East needs its side,
     // friends with itself (its soldiers shot each other without this)
     if (!GWorld->GetCenter(TEast))
@@ -1534,26 +1609,42 @@ void BuildMission()
                 break;
             }
         }
-        Spawned support = SpawnGroup(TWest, -1, s_mission.friendlySupport, lz, 10, 0.5f);
-        Equip(support.group, night);
-        // and it comes in behind the first, on its own line, so the two
-        // never meet on the approach
+        // in fire teams of 4, each its own group with its own position: the
+        // first on the flank nearest woods, the second on the other flank
+        std::vector<OLink<EntityAI>> aboard;
+        std::vector<Pos> taken;
+        int side = 0;
+        const int teams = std::max(1, s_mission.friendlySupport / FireTeam);
+        for (int t = 0; t < teams; t++)
+        {
+            const Pos at{lz.x + 12.f * t, lz.z};
+            Spawned support = SpawnGroup(TWest, -1, FireTeam, at, 6, 0.5f, t * FireTeam);
+            Equip(support.group, night);
+            Squad squad;
+            squad.index = t;
+            squad.name = "Fire team " + std::to_string(t + 1);
+            squad.group = support.group;
+            squad.soldiers = support.soldiers;
+            const Flank flank = FlankPosition(s_mission.objective, s_mission.insertion, -side, taken);
+            squad.position = flank.at;
+            squad.woods = flank.woods;
+            side = side == 0 ? flank.side : side;
+            taken.push_back(flank.at);
+            Waypoints(support.group, "gpcampgroup setCombatMode \"GREEN\"");
+            LOG_INFO(Mission, "Campaign: {} to {:.0f}, {:.0f} ({}, {:.0f} m from the objective)", squad.name,
+                     flank.at.x, flank.at.z, flank.woods ? "woods" : "open flank",
+                     Distance(flank.at, s_mission.objective));
+            aboard.insert(aboard.end(), support.soldiers.begin(), support.soldiers.end());
+            s_squads.push_back(std::move(squad));
+            s_spawned.push_back(std::move(support));
+        }
+        // all in one Black Hawk, coming in behind the first on its own line,
+        // so the two never meet on the approach
         const Pos from2 = Away(lz, s_mission.objective, 3300);
         if (!s_onGround)
         {
-            SpawnLift(from2, lz, from2, support.soldiers, support.group, "");
+            SpawnLift(from2, lz, from2, aboard, s_squads.front().group, "");
         }
-        // then out to the flank (UpdateSquad), holding its fire
-        s_squad.group = support.group;
-        s_squad.soldiers = support.soldiers;
-        const auto [position, woods] = FlankPosition(s_mission.objective, s_mission.insertion);
-        s_squad.position = position;
-        s_squad.woods = woods;
-        Waypoints(support.group, "gpcampgroup setCombatMode \"GREEN\"");
-        LOG_INFO(Mission, "Campaign: rifle squad of {} to {:.0f}, {:.0f} ({}, {:.0f} m from the objective)",
-                 support.soldiers.size(), position.x, position.z, woods ? "woods" : "open flank",
-                 Distance(position, s_mission.objective));
-        s_spawned.push_back(std::move(support));
     }
     int enemy = 0;
     for (const Spawned& s : s_spawned)
@@ -1640,19 +1731,19 @@ void UpdateSightings()
     }
 }
 
-// --- the rifle squad --------------------------------------------------------
+// --- the fire teams ---------------------------------------------------------
 
-void SquadOrder(const std::string& script)
+void SquadOrder(const Squad& squad, const std::string& script)
 {
-    Waypoints(s_squad.group, script);
+    Waypoints(squad.group, script);
 }
 
-// The squad goes on foot: never into a vehicle. (A group's move over 200 m
+// A team goes on foot: never into a vehicle. (A group's move over 200 m
 // orders its men into vehicles; the nearest is the Black Hawk that brought
 // them, and they stood waiting to board it while it waited for them.)
-void SquadOnFoot()
+void SquadOnFoot(const Squad& squad)
 {
-    for (const auto& man : s_squad.soldiers)
+    for (const auto& man : squad.soldiers)
     {
         Person* person = man ? dyn_cast<Person>(man.GetLink()) : nullptr;
         if (AIUnit* unit = person ? person->Brain() : nullptr)
@@ -1663,61 +1754,127 @@ void SquadOnFoot()
     }
 }
 
-// The squad's next leg towards `to`: at most 150 m (under the 200 m at
-// which a group's move sends its men looking for vehicles).
+// A team's next leg towards `to`: at most 150 m (under the 200 m at which
+// a group's move sends its men looking for vehicles).
 constexpr float SquadLeg = 150;
-void SquadMoveTowards(Pos at, Pos to)
+void SquadMoveTowards(Squad& squad, Pos at, Pos to)
 {
     const float d = Distance(at, to);
-    s_squad.leg = d <= SquadLeg ? to : Pos{at.x + (to.x - at.x) / d * SquadLeg, at.z + (to.z - at.z) / d * SquadLeg};
-    SquadOnFoot();
-    // every man ordered himself: the group's own move order the squad
-    // leader never acted on (in Wait, a move command up, AI on), while
-    // doMove got it going at once
-    SquadOrder("gpcampgroup move " + ScriptPos(s_squad.leg) + "; {_x doMove " + ScriptPos(s_squad.leg) +
-               "} forEach units gpcampgroup");
+    squad.leg = d <= SquadLeg ? to : Pos{at.x + (to.x - at.x) / d * SquadLeg, at.z + (to.z - at.z) / d * SquadLeg};
+    SquadOnFoot(squad);
+    // every man ordered himself: the group's own move order the leader
+    // never acted on (in Wait, a move command up, AI on), while doMove got
+    // the team going at once
+    SquadOrder(squad, "gpcampgroup move " + ScriptPos(squad.leg) + "; {_x doMove " + ScriptPos(squad.leg) +
+                          "} forEach units gpcampgroup");
 }
 
-void SquadAssault(const std::string& why)
+// Seen and made out by the enemy: in sight in the last 10 s, its side known
+// (a garrison that only glimpses something does not send the teams in).
+bool IdentifiedBy(AIGroup* group, EntityAI* ai)
 {
-    s_squad.phase = SquadPhase::Assault;
-    s_squad.nextOrder = 0;
+    const Target* t = group ? group->FindTarget(ai) : nullptr;
+    return t && t->IsKnown() && !t->destroyed && Glob.time - t->lastSeen < 10 && t->FadingSideAccuracy() >= 1.0f;
+}
+
+// What sends the fire teams in, or nothing: the radio call, a man of theirs
+// down, one of them made out by the enemy, or the assault opened (a
+// defender down, or the team made out by the garrison).
+std::string AssaultSignal()
+{
+    if (EvalBool("gpcampgo"))
+    {
+        return "on your order";
+    }
+    for (const Squad& squad : s_squads)
+    {
+        if (CountAlive(squad.soldiers) < int(squad.soldiers.size()))
+        {
+            return squad.name + " under fire";
+        }
+    }
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            continue;
+        }
+        for (const Squad& squad : s_squads)
+        {
+            for (const auto& man : squad.soldiers)
+            {
+                if (Alive(man) && IdentifiedBy(s.group, man))
+                {
+                    return squad.name + " spotted";
+                }
+            }
+        }
+        if (s.atObjective)
+        {
+            if (CountAlive(s.soldiers) < int(s.soldiers.size()))
+            {
+                return "you opened the assault";
+            }
+            for (const auto& man : s_team)
+            {
+                if (Alive(man) && IdentifiedBy(s.group, man))
+                {
+                    return "the garrison has seen you";
+                }
+            }
+        }
+    }
+    return {};
+}
+
+void SquadAssault(Squad& squad)
+{
+    squad.phase = SquadPhase::Assault;
+    squad.nextOrder = 0;
     // up and moving fast, firing at will; COMBAT (which bounds and crawls)
     // only once it is on the objective
-    SquadOrder("{_x setUnitPos \"AUTO\"} forEach units gpcampgroup; gpcampgroup setCombatMode \"RED\"; "
-               "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"");
-    // the radio call and the action are spent
-    Exec("1 setRadioMsg \"NULL\"; if (gpcampact >= 0) then {player removeAction gpcampact}; gpcampact = -1");
-    Hint("Rifle squad: going in (" + why + ").");
-    LOG_INFO(Mission, "Campaign: rifle squad assaults ({})", why);
+    SquadOrder(squad, "{_x setUnitPos \"AUTO\"} forEach units gpcampgroup; gpcampgroup setCombatMode \"RED\"; "
+                      "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"");
 }
 
-// The squad's moves, once a second: out of its helicopter, to its position
-// holding its fire (the order given again when it stalls), down in cover
-// there with the radio call on offer, and in: on the call, once the assault
-// begins (a defender down, or the team seen by the garrison), or when it is
-// seen or loses a man.
-void UpdateSquad()
+// Every team goes in (a team still in its helicopter, once it is out).
+void SquadsAssault(const std::string& why)
 {
-    AIGroup* group = s_squad.group;
+    s_assaulting = true;
+    for (Squad& squad : s_squads)
+    {
+        if (squad.phase != SquadPhase::Aboard && squad.phase != SquadPhase::Assault)
+        {
+            SquadAssault(squad);
+        }
+    }
+    // the radio call and the action are spent
+    Exec("1 setRadioMsg \"NULL\"; if (gpcampact >= 0) then {player removeAction gpcampact}; gpcampact = -1");
+    Hint(std::string(s_squads.size() > 1 ? "Fire teams" : "Fire team") + ": going in (" + why + ").");
+    LOG_INFO(Mission, "Campaign: fire teams assault ({})", why);
+}
+
+// One team's moves, once a second: out of its helicopter, to its position
+// holding its fire (leg by leg), down in cover there, and in once sent.
+void UpdateSquad(Squad& squad)
+{
+    AIGroup* group = squad.group;
     AIUnit* leader = group ? group->Leader() : nullptr;
     if (!leader || !leader->GetPerson())
     {
         return;
     }
     const Pos at = ToPos(leader->GetPerson()->Position());
-    MoveMarker("gpc_support", at, "Rifle squad");
-    if (s_squad.phase == SquadPhase::Aboard)
+    MoveMarker("gpc_support" + std::to_string(squad.index), at, squad.name);
+    if (squad.phase == SquadPhase::Aboard)
     {
-        if (std::any_of(s_squad.soldiers.begin(), s_squad.soldiers.end(), Aboard))
+        if (std::any_of(squad.soldiers.begin(), squad.soldiers.end(), Aboard))
         {
             return;
         }
         // free of its helicopter: the group no longer counts it as its own,
-        // and the order its leader gave to board it again (which, with getting
-        // in forbidden, kept the squad standing and every move order waiting
-        // behind it) is gone
-        ReleaseFromCargo(s_squad.soldiers);
+        // and any order to board it again is gone
+        ReleaseFromCargo(squad.soldiers);
         const int vehicles = group->NVehicles();
         for (int i = vehicles - 1; i >= 0; i--)
         {
@@ -1727,125 +1884,93 @@ void UpdateSquad()
         {
             subgroup->ClearAllCommands();
         }
-        SquadOnFoot();
-        s_squad.phase = SquadPhase::Flanking;
-        s_squad.nextOrder = 0;
-        LOG_INFO(Mission, "Campaign: rifle squad out ({} vehicles unassigned), flanking", vehicles);
+        SquadOnFoot(squad);
+        squad.phase = SquadPhase::Flanking;
+        squad.nextOrder = 0;
+        LOG_INFO(Mission, "Campaign: {} out, flanking", squad.name);
+        if (s_assaulting)
+        {
+            SquadAssault(squad);
+        }
     }
-    if (s_squad.phase == SquadPhase::Assault)
+    if (squad.phase == SquadPhase::Assault)
     {
         // leg by leg onto the objective, then seek and destroy there
         const float left = Distance(at, s_mission.objective);
-        if (!s_squad.clearing && left <= SquadLeg)
+        if (!squad.clearing && left <= SquadLeg)
         {
-            s_squad.clearing = true;
-            SquadOnFoot();
-            SquadOrder("gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup move " + ScriptPos(s_mission.objective) +
-                       "; {_x doMove " + ScriptPos(s_mission.objective) +
-                       "} forEach units gpcampgroup; gpcampwp = gpcampgroup addWaypoint [" +
-                       ScriptPos(s_mission.objective) + ", 30]; gpcampwp setWaypointType \"SAD\"");
-            LOG_INFO(Mission, "Campaign: rifle squad at the objective, clearing");
+            squad.clearing = true;
+            SquadOnFoot(squad);
+            SquadOrder(squad, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup move " + ScriptPos(s_mission.objective) +
+                                  "; {_x doMove " + ScriptPos(s_mission.objective) +
+                                  "} forEach units gpcampgroup; gpcampwp = gpcampgroup addWaypoint [" +
+                                  ScriptPos(s_mission.objective) + ", 30]; gpcampwp setWaypointType \"SAD\"");
+            LOG_INFO(Mission, "Campaign: {} at the objective, clearing", squad.name);
         }
-        else if (!s_squad.clearing && (s_clock >= s_squad.nextOrder || Distance(at, s_squad.leg) < 30))
+        else if (!squad.clearing && (s_clock >= squad.nextOrder || Distance(at, squad.leg) < 30))
         {
-            LOG_INFO(Mission, "Campaign: rifle squad assaulting, {:.0f} m from the objective", left);
-            SquadMoveTowards(at, s_mission.objective);
-            s_squad.nextOrder = s_clock + 25;
+            SquadMoveTowards(squad, at, s_mission.objective);
+            squad.nextOrder = s_clock + 25;
         }
         return;
     }
-
-    // what sends it in
-    std::string why;
-    if (EvalBool("gpcampgo"))
+    if (squad.phase == SquadPhase::Flanking)
     {
-        why = "on your order";
-    }
-    const int alive = CountAlive(s_squad.soldiers);
-    if (why.empty() && alive < int(s_squad.soldiers.size()))
-    {
-        why = "under fire";
-    }
-    for (const Spawned& s : s_spawned)
-    {
-        if (!why.empty() || s.unitId < 0)
+        if (Distance(at, squad.position) < 40)
         {
-            continue;
-        }
-        for (const auto& man : s_squad.soldiers)
-        {
-            if (Alive(man) && SeenBy(s.group, man))
+            squad.phase = SquadPhase::InPosition;
+            SquadOrder(squad, "{_x setUnitPos \"DOWN\"} forEach units gpcampgroup; gpcampgroup setBehaviour \"STEALTH\"");
+            if (!s_radioOffered)
             {
-                why = "spotted";
+                // the call: radio Alpha (on the map's radio too), and the
+                // same in the action menu
+                s_radioOffered = true;
+                Exec("gpcamptrig = createTrigger [\"EmptyDetector\", " + ScriptPos(squad.position) +
+                     "]; gpcamptrig setTriggerActivation [\"ALPHA\", \"PRESENT\", false]; gpcamptrig setTriggerText "
+                     "\"Fire teams: assault\"; gpcamptrig setTriggerStatements [\"this\", \"gpcampgo = true\", \"\"]; "
+                     "1 setRadioMsg \"Fire teams: assault\"; gpcampact = player addAction [\"Fire teams: assault\", "
+                     "\"gpcampgo.sqs\"]");
             }
+            Hint(squad.name + ": in position in the " + (squad.woods ? "woods" : "open") + ", " +
+                 std::to_string(int(Distance(squad.position, s_mission.objective))) +
+                 " m from the objective. Radio Alpha (or the action menu) sends the fire teams in.");
+            LOG_INFO(Mission, "Campaign: {} in position", squad.name);
         }
-        if (s.atObjective)
-        {
-            if (CountAlive(s.soldiers) < int(s.soldiers.size()))
-            {
-                why = "the assault has begun";
-            }
-            for (const auto& man : s_team)
-            {
-                if (Alive(man) && SeenBy(s.group, man))
-                {
-                    why = "the assault has begun";
-                }
-            }
-        }
-    }
-    if (!why.empty())
-    {
-        SquadAssault(why);
-        return;
-    }
-
-    if (s_squad.phase == SquadPhase::Flanking)
-    {
-        if (Distance(at, s_squad.position) < 40)
-        {
-            s_squad.phase = SquadPhase::InPosition;
-            SquadOrder("{_x setUnitPos \"DOWN\"} forEach units gpcampgroup; gpcampgroup setBehaviour \"STEALTH\"");
-            // its call: radio Alpha, and the same in the action menu
-            Exec("gpcamptrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_squad.position) +
-                 "]; gpcamptrig setTriggerActivation [\"ALPHA\", \"PRESENT\", false]; gpcamptrig setTriggerText "
-                 "\"Rifle squad: assault\"; gpcamptrig setTriggerStatements [\"this\", \"gpcampgo = true\", \"\"]; "
-                 "1 setRadioMsg \"Rifle squad: assault\"; gpcampact = player addAction [\"Rifle squad: assault\", "
-                 "\"gpcampgo.sqs\"]");
-            Hint(std::string("Rifle squad: in position in the ") + (s_squad.woods ? "woods" : "open") + ", " +
-                 std::to_string(int(Distance(s_squad.position, s_mission.objective))) +
-                 " m from the objective. Radio Alpha (or the action menu) sends it in.");
-            LOG_INFO(Mission, "Campaign: rifle squad in position");
-        }
-        else if (s_squad.nextOrder == 0 || s_clock >= s_squad.nextOrder || Distance(at, s_squad.leg) < 30)
+        else if (squad.nextOrder == 0 || s_clock >= squad.nextOrder || Distance(at, squad.leg) < 30)
         {
             // leg by leg, the next one when it gets there (or every 25 s)
-            const bool stalled = s_squad.nextOrder > 0 && Distance(at, s_squad.lastAt) < 5;
-            LOG_INFO(Mission, "Campaign: rifle squad {:.0f} m from its position{}", Distance(at, s_squad.position),
+            const bool stalled = squad.nextOrder > 0 && Distance(at, squad.lastAt) < 5;
+            LOG_INFO(Mission, "Campaign: {} {:.0f} m from its position{}", squad.name, Distance(at, squad.position),
                      stalled ? " (has not moved)" : "");
-            if (stalled)
+            if (squad.nextOrder == 0)
             {
-                // what the leader is up to, for the log
-                AISubgroup* subgroup = group->MainSubgroup();
-                const Command* command = subgroup ? subgroup->GetCommand() : nullptr;
-                LOG_INFO(Mission,
-                         "Campaign: rifle squad leader: state {} mode {} AI {} disabled {} free {} getIn ordered {} "
-                         "allowed {}; subgroup {} command {}; group units {}",
-                         int(leader->GetState()), int(leader->GetMode()), leader->HasAI(), leader->GetAIDisabled(),
-                         leader->IsFreeSoldier(), leader->IsGetInOrdered(), leader->IsGetInAllowed(),
-                         subgroup ? "yes" : "none", command ? int(command->_message) : -1, group->NUnits());
-                // and every man ordered on himself as well
-                SquadOrder("{_x doMove " + ScriptPos(s_squad.leg) + "} forEach units gpcampgroup");
+                SquadOrder(squad, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; "
+                                  "gpcampgroup setSpeedMode \"NORMAL\"");
             }
-            if (s_squad.nextOrder == 0)
-            {
-                SquadOrder("gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; gpcampgroup "
-                           "setSpeedMode \"NORMAL\"");
-            }
-            s_squad.lastAt = at;
-            SquadMoveTowards(at, s_squad.position);
-            s_squad.nextOrder = s_clock + 25;
+            squad.lastAt = at;
+            SquadMoveTowards(squad, at, squad.position);
+            squad.nextOrder = s_clock + 25;
         }
+    }
+}
+
+void UpdateSquads()
+{
+    if (s_squads.empty())
+    {
+        return;
+    }
+    if (!s_assaulting)
+    {
+        const std::string why = AssaultSignal();
+        if (!why.empty())
+        {
+            SquadsAssault(why);
+        }
+    }
+    for (Squad& squad : s_squads)
+    {
+        UpdateSquad(squad);
     }
 }
 
@@ -1861,6 +1986,7 @@ void Finish(bool won)
     r.objectiveDone = won;
     r.friendlyStart = int(s_team.size());
     r.minutes = std::max(0, int((GameSeconds() - s_missionStartTime) / 60));
+    r.documents = s_documentsTaken;
     r.friendlyLost = r.friendlyStart - CountAlive(s_team);
     for (const Spawned& s : s_spawned)
     {
@@ -1932,7 +2058,7 @@ void UpdateRunning()
         return;
     }
     UpdateLifts();
-    UpdateSquad();
+    UpdateSquads();
     // still in the air: the mission area counts from the ground
     if (!s_onGround)
     {
@@ -1960,9 +2086,24 @@ void UpdateRunning()
         s_nextWarning = now + 5;
     }
 
+    // the command post's documents: anyone of the team at its map table
+    if (s_hasDocuments && !s_documentsTaken)
+    {
+        for (const auto& man : s_team)
+        {
+            if (Alive(man) && Distance(ToPos(man->Position()), s_documentsAt) < 4)
+            {
+                s_documentsTaken = true;
+                Hint("Documents, maps and radio logs taken from the command post.");
+                LOG_INFO(Mission, "Campaign: command post documents taken");
+                break;
+            }
+        }
+    }
+
     if (s_mission.type == MissionType::Assault)
     {
-        int defenders = 0;
+        std::vector<const EntityAI*> left;
         for (const Spawned& s : s_spawned)
         {
             if (!s.atObjective)
@@ -1973,14 +2114,45 @@ void UpdateRunning()
             {
                 if (Alive(ai) && Distance(ToPos(ai->Position()), s_mission.objective) < 250)
                 {
-                    defenders++;
+                    left.push_back(ai);
                 }
             }
         }
-        if (defenders == 0 && Distance(at, s_mission.objective) < 200)
+        if (left.empty() && Distance(at, s_mission.objective) < 200)
         {
             Hint("Objective clear. " + s_mission.title.substr(s_mission.title.find(' ') + 1) + " is ours.");
             Finish(true);
+            return;
+        }
+        // the last one or two holding out somewhere the team has not found
+        // them: after two minutes round the objective they are on the map
+        if (left.size() <= 2 && Distance(at, s_mission.objective) < 250)
+        {
+            if (s_nearObjectiveSince < 0)
+            {
+                s_nearObjectiveSince = now;
+            }
+            if (now - s_nearObjectiveSince > 120)
+            {
+                for (size_t k = 0; k < left.size(); k++)
+                {
+                    const std::string name = "gpc_last" + std::to_string(k);
+                    s_lastDefendersShown ? MoveMarker(name, ToPos(left[k]->Position()), "Last defender")
+                                         : Marker(name, ToPos(left[k]->Position()), "Destroy", "ColorRed",
+                                                  "Last defender");
+                }
+                if (!s_lastDefendersShown)
+                {
+                    s_lastDefendersShown = true;
+                    Hint(std::to_string(left.size()) + (left.size() == 1 ? " defender holds" : " defenders hold") +
+                         " out: marked on your map.");
+                    LOG_INFO(Mission, "Campaign: {} last defenders shown", left.size());
+                }
+            }
+        }
+        else
+        {
+            s_nearObjectiveSince = -1;
         }
         return;
     }
@@ -2511,7 +2683,7 @@ void Reset()
     s_spawned.clear();
     s_team.clear();
     s_lifts.clear();
-    s_squad = Squad();
+    s_squads.clear();
     s_playerGroup = OLink<AIGroup>();
 }
 
