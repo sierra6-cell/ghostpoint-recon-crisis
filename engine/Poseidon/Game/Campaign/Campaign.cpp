@@ -1301,6 +1301,10 @@ void WriteBriefing()
         display->ReloadBriefing();
     }
     LOG_INFO(Mission, "Campaign: briefing written to {}", file.string());
+    // the map has it now; left on disk, the next start (a mission quit
+    // halfway never gets to remove it) opens on the pre-mission screen
+    std::error_code ec;
+    std::filesystem::remove(file, ec);
 }
 
 // The mission's orders gone again: with a briefing.html in it, the template
