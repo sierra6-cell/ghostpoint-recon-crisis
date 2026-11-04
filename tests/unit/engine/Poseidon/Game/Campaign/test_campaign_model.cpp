@@ -223,6 +223,58 @@ TEST_CASE("Campaign: support comes in fire teams of 4, one or two by the enemy",
     }
 }
 
+TEST_CASE("Campaign: patrols on the roads between towns, checkpoints at crossroads out of town", "[campaign]")
+{
+    const std::vector<Pos> crossroads = {
+        {3000, 7000}, // out in the country
+        {3100, 7300}, // too close to the first
+        {6000, 6200}, // in the capital
+    };
+    const CampaignState s = Generate("Eden", Island(), 9, crossroads);
+    int patrols = 0, checkpoints = 0;
+    for (const Unit& u : s.units)
+    {
+        if (u.kind == UnitKind::Patrol)
+        {
+            patrols++;
+            CHECK(u.strength >= 3);
+            CHECK(u.strength <= 5);
+            // from one town to another
+            CHECK(Distance(u.pos, u.route) > 500);
+            CHECK(Distance(u.pos, u.route) <= 3500);
+            CHECK_FALSE(s.FindIntel(u.id));
+        }
+        if (u.kind == UnitKind::Checkpoint)
+        {
+            checkpoints++;
+            CHECK(Distance(u.pos, {3000, 7000}) < 1);
+            CHECK(u.strength >= 3);
+            CHECK(u.strength <= 4);
+            CHECK_FALSE(s.FindIntel(u.id));
+        }
+    }
+    CHECK(patrols >= 3);
+    CHECK(patrols <= 10);
+    CHECK(checkpoints == 1);
+
+    // their routes are saved
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    for (const Unit& u : s.units)
+    {
+        CHECK(Distance(back.FindUnit(u.id)->route, u.route) < 1);
+    }
+
+    // seen by one of them on the way: the garrison warned, fewer points
+    MissionOffer o = Offers(s).front();
+    MissionResult quiet;
+    quiet.objectiveDone = true;
+    quiet.friendlyStart = 4;
+    MissionResult seen = quiet;
+    seen.alerted = true;
+    CHECK(RequisitionFor(o, seen) == RequisitionFor(o, quiet) - 25);
+}
+
 TEST_CASE("Campaign: the command post's documents pin down the garrisons near it", "[campaign]")
 {
     CampaignState s = Front();

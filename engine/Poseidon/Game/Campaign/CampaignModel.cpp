@@ -38,7 +38,7 @@ Unit& AddUnit(CampaignState& s, Side side, UnitKind kind, int strength, Pos pos,
     u.side = side;
     u.kind = kind;
     u.strength = u.startStrength = strength;
-    u.pos = pos;
+    u.pos = u.route = pos;
     u.siteId = siteId;
     s.units.push_back(u);
     return s.units.back();
@@ -137,6 +137,10 @@ constexpr float MaxLandingCoast = 2000;       // a landing zone this close to th
 constexpr float MinLandingFromCapital = 2500; // and this far from the capital at least
 constexpr float MinLandingSpacing = 2000;     // landing zones this far apart at least
 constexpr float Vicinity = 3000;              // "near" a landing zone, for its assessment
+constexpr float MaxPatrolRoad = 3500;         // towns this close have a patrol on the road between
+constexpr size_t MaxRoadPatrols = 10;
+constexpr size_t MaxCheckpoints = 10;
+constexpr int AlertPenalty = 25;              // requisition lost when a patrol warned the objective
 
 // `target` lies past another enemy-held site intel knows of, on the way from
 // `base`: within 700 m of the line and nearer the base than the target is.
@@ -420,7 +424,8 @@ const Unit* CampaignState::GarrisonOf(int siteId) const
     return nullptr;
 }
 
-CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& seeds, uint32_t seed)
+CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& seeds, uint32_t seed,
+                       const std::vector<Pos>& crossroads)
 {
     CampaignState s;
     s.world = world;
@@ -513,7 +518,8 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
                     strength, pos, siteId);
         }
     }
-    // patrols between the towns
+    // patrols on the roads between the towns: from each town to each of its
+    // two nearest neighbours within 3.5 km, every road once, at most 10
     std::vector<Pos> towns;
     for (const Site& site : s.sites)
     {
@@ -522,12 +528,57 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
             towns.push_back(site.pos);
         }
     }
-    for (int i = 0; i < 3 && !towns.empty(); i++)
+    std::vector<std::pair<size_t, size_t>> roads;
+    for (size_t a = 0; a < towns.size(); a++)
     {
-        Pos p = towns[Next(s) % towns.size()];
-        p.x += RandInt(s, -400, 400);
-        p.z += RandInt(s, -400, 400);
-        AddUnit(s, Side::East, UnitKind::Patrol, RandInt(s, 6, 8), p, -1);
+        std::vector<size_t> near;
+        for (size_t b = 0; b < towns.size(); b++)
+        {
+            if (b != a && Distance(towns[a], towns[b]) <= MaxPatrolRoad)
+            {
+                near.push_back(b);
+            }
+        }
+        std::sort(near.begin(), near.end(),
+                  [&](size_t x, size_t y) { return Distance(towns[a], towns[x]) < Distance(towns[a], towns[y]); });
+        for (size_t k = 0; k < near.size() && k < 2; k++)
+        {
+            const std::pair<size_t, size_t> road{std::min(a, near[k]), std::max(a, near[k])};
+            if (std::find(roads.begin(), roads.end(), road) == roads.end())
+            {
+                roads.push_back(road);
+            }
+        }
+    }
+    // a random 10 of them
+    for (size_t i = roads.size(); i > 1; i--)
+    {
+        std::swap(roads[i - 1], roads[Next(s) % i]);
+    }
+    for (size_t i = 0; i < roads.size() && i < MaxRoadPatrols; i++)
+    {
+        const Pos from = towns[roads[i].first], to = towns[roads[i].second];
+        // its ends just out of each town
+        Unit& patrol = AddUnit(s, Side::East, UnitKind::Patrol, RandInt(s, 3, 5), Towards(from, to, 200), -1);
+        patrol.route = Towards(to, from, 200);
+    }
+    // checkpoints at crossroads out of the towns
+    std::vector<Pos> checkpoints;
+    for (const Pos& c : crossroads)
+    {
+        if (checkpoints.size() >= MaxCheckpoints)
+        {
+            break;
+        }
+        const bool inTown = std::any_of(s.sites.begin(), s.sites.end(),
+                                        [&](const Site& site) { return Distance(site.pos, c) < 400; });
+        const bool crowded =
+            std::any_of(checkpoints.begin(), checkpoints.end(), [&](Pos other) { return Distance(other, c) < 800; });
+        if (!inTown && !crowded)
+        {
+            checkpoints.push_back(c);
+            AddUnit(s, Side::East, UnitKind::Checkpoint, RandInt(s, 3, 4), c, -1);
+        }
     }
 
     // the player's team, not yet on the island
@@ -835,12 +886,17 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
         others++;
         orders.enemy += " Also in the area: " + RangeText(i.low, i.high) + " enemy " +
                         Km(Distance(offer.objective, i.pos)) + " " + Bearing(offer.objective, i.pos) + " of " + name +
-                        (i.kind == UnitKind::Patrol ? " (a patrol, moving)." : ".");
+                        (i.kind == UnitKind::Patrol       ? " (a patrol, moving)."
+                         : i.kind == UnitKind::Checkpoint ? " (a checkpoint)."
+                                                          : ".");
     }
     if (others == 0)
     {
-        orders.enemy += " Nothing else is known in the mission area; patrols move between the towns.";
+        orders.enemy += " Nothing else is known in the mission area.";
     }
+    orders.enemy += " Patrols walk the roads between the towns (and round the objective, more at night), and "
+                    "checkpoints hold crossroads: if one of them sees you, the garrison is warned, and may be "
+                    "reinforced.";
 
     // situation: friendly
     orders.friendly = "Your team: " + std::to_string(PlayerTeam) + " men (two riflemen, a gunner, demolitions).";
@@ -944,6 +1000,10 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     if (result.documents)
     {
         points += 25;
+    }
+    if (result.alerted)
+    {
+        points = std::max(0, points - AlertPenalty);
     }
     return points;
 }
@@ -1129,6 +1189,11 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         lines.push_back("Documents from the command post: " + std::to_string(pinned) + " garrison" +
                         (pinned == 1 ? "" : "s") + " within 3 km pinned down.");
     }
+    if (result.alerted)
+    {
+        lines.push_back("A patrol saw the team and warned the garrison (-" + std::to_string(AlertPenalty) +
+                        " requisition).");
+    }
 
     const int points = RequisitionFor(offer, result);
     state.requisition += points;
@@ -1193,7 +1258,8 @@ std::string Save(const CampaignState& s)
     for (const Unit& u : s.units)
     {
         o << "unit " << u.id << " " << int(u.side) << " " << int(u.kind) << " " << u.strength << " " << u.startStrength
-          << " " << u.pos.x << " " << u.pos.z << " " << u.siteId << " " << u.morale << "\n";
+          << " " << u.pos.x << " " << u.pos.z << " " << u.siteId << " " << u.morale << " " << u.route.x << " "
+          << u.route.z << "\n";
     }
     for (const Intel& i : s.intel)
     {
@@ -1305,6 +1371,11 @@ bool Load(const std::string& text, CampaignState& out)
             }
             u.side = Side(a);
             u.kind = UnitKind(b);
+            // a patrol's route (a save from before it: none, so here)
+            if (!(ls >> u.route.x >> u.route.z))
+            {
+                u.route = u.pos;
+            }
             s.units.push_back(u);
         }
         else if (key == "intel")

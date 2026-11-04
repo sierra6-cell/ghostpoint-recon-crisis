@@ -36,6 +36,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 // Game/Commands/GameStateExtWorld.cpp (the createUnit command's worker; it is
@@ -146,6 +147,35 @@ bool s_hasDocuments = false, s_documentsTaken = false;
 // objective a while without finding them
 float s_nearObjectiveSince = -1;
 bool s_lastDefendersShown = false;
+
+// A fighting position (or a seat): where a man is, and which way he faces
+// (degrees).
+struct Post
+{
+    Pos at;
+    float dir = 0;
+};
+
+// A patrol walked by the director round its points, leg by leg, each man
+// ordered (the groups the campaign makes do not act on their waypoints or
+// their group's move order), until it is in contact.
+struct Walker
+{
+    OLink<AIGroup> group;
+    std::vector<OLink<EntityAI>> soldiers;
+    std::vector<Pos> points; // walked in order, round and round
+    size_t next = 0;
+    Pos leg;
+    float nextOrder = 0;
+    bool stopped = false;     // in contact: it fights rather than walks
+    bool reinforcing = false; // sent to the objective by the alarm
+};
+std::vector<Walker> s_walkers;
+// a patrol or checkpoint has seen the team before the assault: the
+// garrison warned, a group sent to reinforce it, fewer points
+bool s_alerted = false;
+// an outpost's chairs by its TV table, for men off duty
+std::vector<Post> s_seats;
 
 unsigned int (*s_makeTexture)(const unsigned char*, int, int) = nullptr;
 void (*s_freeTexture)(unsigned int) = nullptr;
@@ -377,6 +407,79 @@ struct Shore
         seed.coast = toSea[k] * grid;
     }
 };
+
+// The road net's crossroads: where three or more road pieces' ends meet
+// (ends within 6 m count as one; crossroads within 40 m as one).
+std::vector<Pos> ReadCrossroads()
+{
+    std::vector<Pos> crossroads;
+    if (!GLandscape)
+    {
+        return crossroads;
+    }
+    struct End
+    {
+        Pos at;
+        int pieces = 0;
+    };
+    std::vector<End> ends;
+    std::unordered_map<int64_t, std::vector<size_t>> cells; // ends by 6 m cell
+    auto key = [](int x, int z) { return (int64_t(x) << 32) ^ int64_t(uint32_t(z)); };
+    auto addEnd = [&](Pos p)
+    {
+        const int x = int(std::floor(p.x / 6)), z = int(std::floor(p.z / 6));
+        for (int dz = -1; dz <= 1; dz++)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                const auto found = cells.find(key(x + dx, z + dz));
+                if (found == cells.end())
+                {
+                    continue;
+                }
+                for (const size_t e : found->second)
+                {
+                    if (Distance(ends[e].at, p) < 6)
+                    {
+                        ends[e].pieces++;
+                        return;
+                    }
+                }
+            }
+        }
+        cells[key(x, z)].push_back(ends.size());
+        ends.push_back({p, 1});
+    };
+    const int range = LandRange;
+    for (int cz = 0; cz < range; cz++)
+    {
+        for (int cx = 0; cx < range; cx++)
+        {
+            const ObjectList& list = GLandscape->GetObjects(cz, cx);
+            for (int o = 0; o < list.Size(); o++)
+            {
+                Object* obj = list[o];
+                if (!obj || !obj->GetShape() || obj->GetType() != Network)
+                {
+                    continue;
+                }
+                auto* shape = obj->GetShape();
+                addEnd(ToPos(obj->PositionModelToWorld((shape->MemoryPoint("LB") + shape->MemoryPoint("PB")) * 0.5f)));
+                addEnd(ToPos(obj->PositionModelToWorld((shape->MemoryPoint("LE") + shape->MemoryPoint("PE")) * 0.5f)));
+            }
+        }
+    }
+    for (const End& e : ends)
+    {
+        if (e.pieces >= 3 && std::none_of(crossroads.begin(), crossroads.end(),
+                                          [&](Pos c) { return Distance(c, e.at) < 40; }))
+        {
+            crossroads.push_back(e.at);
+        }
+    }
+    LOG_INFO(Mission, "Campaign: {} road ends, {} crossroads", ends.size(), crossroads.size());
+    return crossroads;
+}
 
 Shore ReadShore()
 {
@@ -719,13 +822,6 @@ Pos Away(Pos from, Pos to, float metres)
 // Tents, sandbagged positions, an ammo crate, barrels and a car round a
 // garrison holding open ground (not a town), its fighting positions facing
 // `threat`.
-// A fighting position: where a man stands, and which way he faces (degrees).
-struct Post
-{
-    Pos at;
-    float dir = 0;
-};
-
 // No building, wall, fence or tree within `radius` of `p`.
 bool ClearOfObjects(Pos p, float radius)
 {
@@ -813,6 +909,7 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
         Manned,   // a sandbagged position, a man behind it
         Intel,    // the command post's map table: documents to take
         Covering, // a camo net over what was placed just before it
+        Seat,     // a chair a man off duty sits on, facing the way it does
     };
     struct Prop
     {
@@ -830,7 +927,8 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
         {"Tablemap", -4, -18, 0, 2, Intel},        {"Radio", -5.5f, -18, 0, 0, Plain},
         {"ReammoBoxEast", 5, -19, 0, 1.5f, Plain}, {"ShedSmall", 5, -19, 0, 0, Covering},
         {"Barrels", 7, -21, 0, 1.5f, Plain},       {"UAZ", 15, -27, 180, 4, Plain},
-        {"Shed", 15, -27, 180, 0, Covering},
+        {"Shed", 15, -27, 180, 0, Covering},       {"VideoTable", 12, -14, 180, 1.5f, Plain},
+        {"ChairSmall", 11, -16, 0, 0, Seat},       {"ChairSmall", 13, -16, 0, 0, Seat},
     };
     std::vector<Post> posts;
     bool placed = false; // the last piece went in (a net only goes over it then)
@@ -858,6 +956,10 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
         {
             s_documentsAt = p;
             s_hasDocuments = true;
+        }
+        if (prop.role == Seat)
+        {
+            s_seats.push_back({p, facing + prop.turn});
         }
     }
     return posts;
@@ -1409,6 +1511,44 @@ Flank FlankPosition(Pos objective, Pos approach, int side = 0, const std::vector
 }
 
 // Binoculars for a group's leader; at night NVGs for every man in it.
+// The point on the road from `a` to `b` nearest `p`.
+Pos ClosestOnSegment(Pos a, Pos b, Pos p)
+{
+    const float dx = b.x - a.x, dz = b.z - a.z;
+    const float length2 = dx * dx + dz * dz;
+    const float t = length2 < 1 ? 0 : std::clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / length2, 0.f, 1.f);
+    return {a.x + dx * t, a.z + dz * t};
+}
+
+// `spawned` walks `points` round and round at a walk (UpdateWalkers), on
+// foot.
+void Walk(const Spawned& spawned, std::vector<Pos> points)
+{
+    if (!spawned.group || points.empty())
+    {
+        return;
+    }
+    Walker w;
+    w.group = spawned.group;
+    w.soldiers = spawned.soldiers;
+    w.points = std::move(points);
+    Waypoints(spawned.group, "gpcampgroup setBehaviour \"SAFE\"; gpcampgroup setSpeedMode \"LIMITED\"; {[_x] "
+                             "allowGetIn false} forEach units gpcampgroup");
+    s_walkers.push_back(std::move(w));
+}
+
+// `count` points round `centre`, `radius` out.
+std::vector<Pos> Circle(Pos centre, float radius, int count)
+{
+    std::vector<Pos> points;
+    for (int k = 0; k < count; k++)
+    {
+        const float a = k * 6.2831853f / count;
+        points.push_back(Nearest({centre.x + radius * std::sin(a), centre.z + radius * std::cos(a)}, 40, StandingGround));
+    }
+    return points;
+}
+
 bool HasWeapon(const EntityAI* ai, const char* name)
 {
     for (int i = 0; i < ai->NWeaponSystems(); i++)
@@ -1478,6 +1618,9 @@ void BuildMission()
     s_hasDocuments = s_documentsTaken = false;
     s_nearObjectiveSince = -1;
     s_lastDefendersShown = false;
+    s_walkers.clear();
+    s_alerted = false;
+    s_seats.clear();
     s_sightingMarkers = 0;
     Exec("showRadio true"); // the radio on the map: the fire teams' call is on it
     // the template mission has only West units: the East needs its side,
@@ -1529,18 +1672,21 @@ void BuildMission()
                 Spawned sentries = SpawnGroup(TEast, garrison->id, 2, Away(s_mission.objective, s_mission.insertion, -45),
                                               4, 0.5f);
                 sentries.atObjective = true;
-                std::string route;
-                for (int k = 0; k < 4; k++)
-                {
-                    const float a = k * 1.5708f;
-                    const Pos p{s_mission.objective.x + 45 * std::sin(a), s_mission.objective.z + 45 * std::cos(a)};
-                    route += "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(p) + ", 5]; ";
-                }
-                Waypoints(sentries.group, route + "gpcampwp setWaypointType \"CYCLE\"; gpcampgroup setBehaviour "
-                                                  "\"SAFE\"; gpcampgroup setSpeedMode \"LIMITED\"");
+                Walk(sentries, Circle(s_mission.objective, 45, 4));
                 s_spawned.push_back(std::move(sentries));
                 left -= 2;
             }
+        }
+        // a pair further out round the objective, 150 m: by day for a
+        // garrison of 6 or more, at night for one of 4 or more
+        if (left >= (night ? 4 : 6))
+        {
+            Spawned patrol = SpawnGroup(TEast, garrison->id, 2, Away(s_mission.objective, s_mission.insertion, -150), 4,
+                                        0.5f);
+            patrol.atObjective = true;
+            Walk(patrol, Circle(s_mission.objective, 150, 8));
+            s_spawned.push_back(std::move(patrol));
+            left -= 2;
         }
         int g = 0;
         while (left > 0)
@@ -1563,32 +1709,49 @@ void BuildMission()
                 Exec("gpcampman setPos " + ScriptPos(posts[k].at) + "; gpcampman setDir " + Num(posts[k].dir) +
                      "; gpcampman stop true");
             }
+            // and the next ones sit at the TV table, off duty
+            for (size_t k = 0; g == 0 && k < s_seats.size() && k + 1 + posts.size() < spawned.soldiers.size(); k++)
+            {
+                GWorld->GetGameState()->VarSet(
+                    "gpcampman", GameValueExt(static_cast<Object*>(spawned.soldiers[k + 1 + posts.size()].GetLink())));
+                Exec("gpcampman setPos " + ScriptPos(s_seats[k].at) + "; gpcampman setDir " + Num(s_seats[k].dir) +
+                     "; gpcampman stop true; gpcampman action [\"SITDOWN\", gpcampman]");
+            }
             s_spawned.push_back(std::move(spawned));
             left -= n;
             g++;
         }
     }
-    // other enemy inside the mission area
+    // other enemy in the mission area: checkpoints behind sandbags at their
+    // crossroads; road patrols from where their road comes nearest the
+    // area, walking it between their towns
     for (const Unit& u : s_state.units)
     {
         if (u.side != Side::East || u.strength <= 0 || u.siteId == s_mission.siteId || budget <= 0)
         {
             continue;
         }
-        if (Distance(u.pos, s_mission.centre) > s_mission.boundary)
+        const bool road = u.kind == UnitKind::Patrol && Distance(u.pos, u.route) > 1;
+        const Pos at = road ? ClosestOnSegment(u.pos, u.route, s_mission.centre) : u.pos;
+        if (Distance(at, s_mission.centre) > s_mission.boundary)
         {
             continue;
         }
         const int n = std::min({u.strength, MaxGroupSize, budget});
         budget -= n;
-        Spawned spawned = SpawnGroup(TEast, u.id, n, u.pos, u.kind == UnitKind::Patrol ? 10.f : 40.f, 0.45f);
-        if (u.kind == UnitKind::Patrol)
+        const float spread = u.kind == UnitKind::Patrol ? 10.f : u.kind == UnitKind::Checkpoint ? 5.f : 40.f;
+        Spawned spawned = SpawnGroup(TEast, u.id, n, at, spread, 0.45f);
+        if (u.kind == UnitKind::Checkpoint)
         {
-            const Pos a{u.pos.x + 250, u.pos.z + 150};
-            Waypoints(spawned.group, "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(a) +
-                                         ", 20]; gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(u.pos) +
-                                         ", 20]; gpcampwp setWaypointType \"CYCLE\"; gpcampgroup setBehaviour "
-                                         "\"SAFE\"; gpcampgroup setSpeedMode \"LIMITED\"");
+            const float facing = std::atan2(s_mission.insertion.x - at.x, s_mission.insertion.z - at.z) * 57.29578f;
+            SpawnProp("Fence", {at.x + 5, at.z + 5}, facing);
+            SpawnProp("Fence", {at.x - 5, at.z - 5}, facing + 180);
+            Waypoints(spawned.group, "gpcampgroup setBehaviour \"SAFE\"; gpcampgroup setFormDir " + Num(facing));
+        }
+        else if (u.kind == UnitKind::Patrol)
+        {
+            Walk(spawned, road ? std::vector<Pos>{u.route, u.pos}
+                               : std::vector<Pos>{{u.pos.x + 250, u.pos.z + 150}, u.pos});
         }
         s_spawned.push_back(std::move(spawned));
     }
@@ -1958,6 +2121,132 @@ void UpdateSquad(Squad& squad)
     }
 }
 
+// --- patrols and the alarm --------------------------------------------------
+
+// Each patrol on to its next point, leg by leg at a walk, until it is in
+// contact (a man down, the team made out, or the alarm raised: it fights
+// rather than walks). A group sent to reinforce keeps going until it is
+// hit or makes the team out.
+void UpdateWalkers()
+{
+    for (Walker& w : s_walkers)
+    {
+        AIGroup* group = w.group;
+        AIUnit* leader = group ? group->Leader() : nullptr;
+        if (w.stopped || !leader || !leader->GetPerson())
+        {
+            continue;
+        }
+        bool contact = CountAlive(w.soldiers) < int(w.soldiers.size()) || (s_alerted && !w.reinforcing);
+        for (const auto& man : s_team)
+        {
+            contact = contact || (Alive(man) && IdentifiedBy(group, man));
+        }
+        if (contact)
+        {
+            w.stopped = true;
+            continue;
+        }
+        const Pos at = ToPos(leader->GetPerson()->Position());
+        if (Distance(at, w.points[w.next]) < 25 && w.points.size() > 1)
+        {
+            w.next = (w.next + 1) % w.points.size();
+            w.nextOrder = 0;
+        }
+        if (w.nextOrder == 0 || s_clock >= w.nextOrder || Distance(at, w.leg) < 20)
+        {
+            const Pos to = w.points[w.next];
+            const float d = Distance(at, to);
+            w.leg = d <= 150 ? to : Pos{at.x + (to.x - at.x) / d * 150, at.z + (to.z - at.z) / d * 150};
+            for (const auto& man : w.soldiers)
+            {
+                Person* person = man ? dyn_cast<Person>(man.GetLink()) : nullptr;
+                if (AIUnit* unit = person ? person->Brain() : nullptr)
+                {
+                    unit->AllowGetIn(false);
+                    unit->OrderGetIn(false);
+                }
+            }
+            Waypoints(group, "gpcampgroup move " + ScriptPos(w.leg) + "; {_x doMove " + ScriptPos(w.leg) +
+                                 "} forEach units gpcampgroup");
+            w.nextOrder = s_clock + 30;
+        }
+    }
+}
+
+// A patrol or checkpoint making out the team before the assault has begun
+// raises the alarm: the garrison stands to, the nearest other group within
+// 1.2 km of the objective marches on it, and the mission pays less.
+void UpdateAlarm()
+{
+    if (s_alerted)
+    {
+        return;
+    }
+    const Spawned* spotter = nullptr;
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            continue;
+        }
+        if (s.atObjective && CountAlive(s.soldiers) < int(s.soldiers.size()))
+        {
+            return; // the assault has begun: no alarm to raise
+        }
+        for (const auto& man : s_team)
+        {
+            if (!s.atObjective && !spotter && Alive(man) && IdentifiedBy(s.group, man))
+            {
+                spotter = &s;
+            }
+        }
+    }
+    if (!spotter)
+    {
+        return;
+    }
+    s_alerted = true;
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId >= 0 && s.atObjective)
+        {
+            Waypoints(s.group, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"");
+        }
+    }
+    // the nearest other group comes in
+    const Spawned* reinforcement = nullptr;
+    float best = 1200;
+    for (const Spawned& s : s_spawned)
+    {
+        AIUnit* leader = s.group ? s.group->Leader() : nullptr;
+        if (s.unitId < 0 || s.atObjective || &s == spotter || !leader || !leader->GetPerson())
+        {
+            continue;
+        }
+        const float d = Distance(ToPos(leader->GetPerson()->Position()), s_mission.objective);
+        if (d < best && CountAlive(s.soldiers) > 0)
+        {
+            best = d;
+            reinforcement = &s;
+        }
+    }
+    if (reinforcement)
+    {
+        for (Walker& w : s_walkers)
+        {
+            w.stopped = w.stopped || w.group == reinforcement->group;
+        }
+        Walk(*reinforcement, {s_mission.objective});
+        s_walkers.back().reinforcing = true;
+        Waypoints(reinforcement->group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"");
+    }
+    Hint(std::string("A patrol has seen you and radioed the garrison: it is on alert") +
+         (reinforcement ? ", and more are coming." : "."));
+    LOG_INFO(Mission, "Campaign: the alarm is raised ({} reinforcing, {:.0f} m out)", reinforcement ? 1 : 0,
+             reinforcement ? best : 0.f);
+}
+
 void UpdateSquads()
 {
     if (s_squads.empty())
@@ -1991,6 +2280,7 @@ void Finish(bool won)
     r.friendlyStart = int(s_team.size());
     r.minutes = std::max(0, int((GameSeconds() - s_missionStartTime) / 60));
     r.documents = s_documentsTaken;
+    r.alerted = s_alerted;
     r.friendlyLost = r.friendlyStart - CountAlive(s_team);
     for (const Spawned& s : s_spawned)
     {
@@ -2063,6 +2353,8 @@ void UpdateRunning()
     }
     UpdateLifts();
     UpdateSquads();
+    UpdateWalkers();
+    UpdateAlarm();
     // still in the air: the mission area counts from the ground
     if (!s_onGround)
     {
@@ -2637,7 +2929,7 @@ void NewCampaign()
 {
     const std::string world = (const char*)Glob.header.worldname;
     const uint32_t seed = uint32_t(std::chrono::system_clock::now().time_since_epoch().count());
-    s_state = Generate(world, ReadSites(), seed);
+    s_state = Generate(world, ReadSites(), seed, ReadCrossroads());
     WriteSave();
     LOG_INFO(Mission, "Campaign: new campaign on {}: {} sites, {} units", world, s_state.sites.size(),
              s_state.units.size());

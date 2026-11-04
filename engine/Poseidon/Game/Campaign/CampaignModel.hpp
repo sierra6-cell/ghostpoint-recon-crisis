@@ -69,6 +69,7 @@ enum class UnitKind
     Recon,    // the player's team
     Patrol,   // moving infantry
     Headquarters,
+    Checkpoint, // a few men holding a crossroads
 };
 
 // NATO echelon by strength: team up to 5, squad up to 13, platoon up to 45,
@@ -92,6 +93,7 @@ struct Unit
     Pos pos;
     int siteId = -1;  // the site it holds, or -1
     float morale = 1; // 0..1, for later phases
+    Pos route;        // a road patrol's other end (it walks pos to route and back); = pos otherwise
 };
 
 // What one side believes about one enemy unit.
@@ -157,6 +159,7 @@ struct MissionResult
     int supportLost = 0;
     int minutes = 0; // how long the mission took, insertion to the end
     bool documents = false; // the command post's map table and radio searched
+    bool alerted = false;   // a patrol or checkpoint saw the team before the assault
     std::vector<EnemyLoss> enemyLosses;
     std::vector<Spotted> spotted;
 };
@@ -207,7 +210,13 @@ int64_t StartTime(MissionType type, int64_t ready);
 // A fresh campaign on `world` from its sites: NATO lands, the East holds the
 // towns and some hills; the West knows only roughly where the big garrisons
 // are.
-CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& seeds, uint32_t seed);
+// Between the towns: a patrol of 3 to 5 on the road from each town to each
+// of its two nearest neighbours within 3.5 km (at most 10), and a
+// checkpoint of 3 or 4 at the `crossroads` (the game finds them on the road
+// net) 400 m or more from any site and 800 m from each other (at most 10);
+// none of them known to intel.
+CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& seeds, uint32_t seed,
+                       const std::vector<Pos>& crossroads = {});
 
 // The missions the player can pick now.
 std::vector<MissionOffer> Offers(const CampaignState& state);
