@@ -2122,6 +2122,14 @@ void TransportType::InitShape()
                     }
                     ManProxy& mProxy = proxies._cargoProxy[id - 1];
                     AddProxy(mProxy, proxy, "Cargo");
+                    // the passengers moved (cargoProxyOffset[]: x, y, z metres in
+                    // the model; the helicopters' lowered into their seats)
+                    if (const ParamEntry* offset = _par ? _par->FindEntry("cargoProxyOffset") : nullptr;
+                        offset && offset->IsArray() && offset->GetSize() >= 3)
+                    {
+                        mProxy.transform.SetPosition(mProxy.transform.Position() +
+                                                     Vector3(float((*offset)[0]), float((*offset)[1]), float((*offset)[2])));
+                    }
                 }
                 continue;
             }
