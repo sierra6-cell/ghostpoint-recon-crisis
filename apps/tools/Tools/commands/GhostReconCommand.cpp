@@ -6892,6 +6892,60 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
               << " stock cupola, hatch and sight faces and " << keptInside << " stock interior faces kept" << std::endl;
 }
 
+// The night vision goggles every soldier wears on his nvg_proxy (data3d's
+// nvg_proxy.p3d) from the user's PVS-7 (<mod>\models\pvs7.blend, built in that
+// proxy's frame, Blender's (x, y, z) the file's (x, z, y)): its two states as
+// selections, "pvs-7raised" on the helmet and "pvs-7deployed" over the eyes,
+// shown by the engine as they are carried or on (Man::ShowGoggles; CfgModels
+// nvg_proxy). Its textures go to the gr addon (`staging`). False when there
+// is no PVS-7 (the stock goggles stay).
+bool BuildGoggles(const fs::path& data3d, const fs::path& staging)
+{
+    const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "pvs7.blend";
+    if (blend.empty() || !fs::exists(blend))
+    {
+        return false;
+    }
+    std::vector<std::pair<std::string, std::string>> images;
+    const GR::Model model = ReadBlend(blend, staging.parent_path() / "blend", images);
+    std::vector<std::string> paths;
+    for (const auto& [stem, path] : images)
+    {
+        const std::string engine = "gr\\nvg_" + Lower(stem) + ".paa";
+        if (engine.size() > 31)
+        {
+            throw std::runtime_error("texture path longer than 31 characters: " + engine);
+        }
+        const Poseidon::Image img = Poseidon::Image::FromFile(path).ToRGBA();
+        if (!img.valid())
+        {
+            throw std::runtime_error("cannot read " + path + " (" + blend.string() + ")");
+        }
+        Poseidon::PAAEncoder::WritePAA((staging / ("nvg_" + Lower(stem) + ".paa")).string(), img,
+                                       Poseidon::PixelFormat::DXT1);
+        paths.push_back(engine);
+    }
+    GR::ConvertOptions options;
+    options.objectSelections = true;
+    options.texturePath = [&](const std::string& name)
+    {
+        for (size_t t = 0; t < model.textures.size(); t++)
+        {
+            if (model.textures[t].name == name)
+            {
+                return paths[t];
+            }
+        }
+        return std::string();
+    };
+    options.textureHasAlpha.assign(model.textures.size(), false);
+    const auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod({GR::ToVisualLod(model, options)});
+    std::ofstream(data3d / "nvg_proxy.p3d", std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << "Goggles: " << blend.filename().string() << " (" << model.objects.size() << " parts)" << std::endl;
+    return true;
+}
+
 // Builds <mod>\Dta\data3d.pbo; foliage textures go to the gr addon's \f\.
 void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path& stagingRoot, const fs::path& staging,
                   const fs::path& mod)
@@ -7052,6 +7106,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     }
 
     BuildT72(grDir, cwaDir, data3d, staging);
+    BuildGoggles(data3d, staging);
 
     fs::create_directories(mod / "Dta");
     if (PboCommand::Pack(data3d.string(), (mod / "Dta" / "data3d.pbo").string(), false) != 0)
@@ -10245,6 +10300,8 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     {
         cfg << "\tclass " << Lower(std::string(plan.className).substr(3)) << "s: Weapon\n\t{\n\t};\n";
     }
+    // the goggles' two states, hidden by turns (BuildGoggles)
+    cfg << "\tclass nvg_proxy: Default\n\t{\n\t\tsections[]={\"pvs-7raised\",\"pvs-7deployed\"};\n\t};\n";
     // the parts of the weapons with attachments: hidden by sections of their own
     for (const auto& [weapon, parts] : GBlendParts)
     {

@@ -1914,12 +1914,13 @@ std::vector<MLOD::WriterLod> ToSoldierLods(const std::vector<const Model*>& visu
     const Vec3 pistolGrip = Add(Add(Scale(handForward, PistolHoldForward - StockPistolGrip[0]), Scale(handUp, StockPistolGrip[1])),
                                 Scale(proxyDirection, StockPistolGrip[2]));
     const Vec3 tubeBack = Scale(handForward, -1);
-    // Night vision goggles (the engine's nvg_proxy, shown while they are on):
-    // before the eyes, on the head. Ghost Recon's soldier looks along -Y, up +Z.
+    // Night vision goggles (the engine's nvg_proxy: the goggles' own centre,
+    // their eyepieces 5 cm behind it): just before the eyes, on the head.
+    // Ghost Recon's soldier looks along -Y, up +Z.
     const Affine& head = bone("Head");
     const Vec3 grForward{0, -1, 0}, grUp{0, 0, 1};
-    const Vec3 eyes = Add(Position(head), {0, -9, 1}); // (centimetres before and above the head bone)
-    const Vec3 gogglesAt = at(Add(eyes, grForward, 6));
+    const Vec3 eyes = Add(Position(head), {0, -9, 9}); // (centimetres before and above the head bone)
+    const Vec3 gogglesAt = at(Add(eyes, grForward, 2));
     // Binoculars, on the left hand (the engine shows the binoculars on a proxy
     // the left hand moves, while they are out): where the hand holds them in
     // Ghost Recon's pose looking through them, before the eyes, looking ahead.

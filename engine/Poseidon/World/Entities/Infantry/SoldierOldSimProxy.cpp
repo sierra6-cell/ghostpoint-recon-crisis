@@ -83,6 +83,38 @@ bool Man::CastProxyShadow(int level, int index) const
     return true;
 }
 
+bool Man::ShowGoggles(LODShapeWithShadow* shape) const
+{
+    const ManType* type = Type();
+    if (shape && shape != type->_gogglesShape)
+    {
+        type->_gogglesShape = shape;
+        type->_gogglesRaised.Init(shape, "pvs-7raised", nullptr);
+        type->_gogglesDeployed.Init(shape, "pvs-7deployed", nullptr);
+        type->_gogglesTwoWay = type->_gogglesRaised.GetSelection(0) >= 0 && type->_gogglesDeployed.GetSelection(0) >= 0;
+    }
+    const bool on = IsNVWanted() && IsNVEnabled();
+    if (!shape || !type->_gogglesTwoWay)
+    {
+        return on; // (goggles seen only while worn over the eyes)
+    }
+    // raised on the helmet while carried, over the eyes while on
+    for (int level = 0; level < shape->NLevels(); level++)
+    {
+        if (on)
+        {
+            type->_gogglesRaised.Hide(shape, level);
+            type->_gogglesDeployed.Unhide(shape, level);
+        }
+        else
+        {
+            type->_gogglesRaised.Unhide(shape, level);
+            type->_gogglesDeployed.Hide(shape, level);
+        }
+    }
+    return _hasNVG;
+}
+
 Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform, Matrix4& invTransform,
                       const FrameBase& parentPos, int i) const
 {
@@ -95,9 +127,8 @@ Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform,
 
     if (Type()->_nvGogglesProxyIndex[level] == i)
     {
-        // night vision
-        // check if night vision should be shown
-        if (!IsNVWanted() || !IsNVEnabled())
+        // night vision: the goggles, if they show
+        if (!ShowGoggles(sShape->Proxy(i).obj ? sShape->Proxy(i).obj->GetShape() : nullptr))
         {
             return nullptr;
         }
@@ -252,9 +283,8 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
     {
         if (Type()->_nvGogglesProxyIndex[level] == i)
         {
-            // night vision
-            // check if night vision should be shown
-            if (!IsNVWanted() || !IsNVEnabled() || !_showHead)
+            // night vision: the goggles, if they show (not in his own first-person view)
+            if (!_showHead || !ShowGoggles(sShape->Proxy(i).obj ? sShape->Proxy(i).obj->GetShape() : nullptr))
             {
                 continue;
             }
