@@ -1,0 +1,173 @@
+#include <catch2/catch_approx.hpp>
+#include <catch2/catch_test_macros.hpp>
+#include <Poseidon/AI/UnderFireModel.hpp>
+
+#include <cmath>
+
+using namespace Poseidon::UnderFire;
+using Catch::Approx;
+
+TEST_CASE("Suppression builds with near misses and wears off", "[ai][underfire]")
+{
+    Stress s;
+    CHECK(Suppression(s, 0) == Approx(0).margin(1e-6));
+
+    // a round right past the head
+    AddStress(s, NearMissAmount(0.5f, 0.5f), 10, true);
+    const float one = Suppression(s, 10);
+    CHECK(one > ReactAt);
+    CHECK(one < PinnedSuppression);
+
+    // a burst pins him
+    for (int i = 0; i < 3; i++)
+    {
+        AddStress(s, NearMissAmount(1.0f, 0.5f), 10.2f + i * 0.1f, true);
+    }
+    CHECK(Suppression(s, 10.5f) >= PinnedSuppression);
+    CHECK(s.lastNearMiss == Approx(10.4f));
+
+    // half gone after the half-life, nearly all after 20 s
+    const float pinned = Suppression(s, 10.5f);
+    CHECK(Suppression(s, 10.5f + StressHalfLife) == Approx(pinned / 2).epsilon(0.01));
+    CHECK(Suppression(s, 30.5f) < 0.05f);
+
+    // capped at 1
+    for (int i = 0; i < 20; i++)
+    {
+        AddStress(s, 1, 40, true);
+    }
+    CHECK(Suppression(s, 40) == Approx(1));
+}
+
+TEST_CASE("Closer passes stress more; far ones not at all; the brave less", "[ai][underfire]")
+{
+    CHECK(NearMissAmount(1, 0.5f) > NearMissAmount(4, 0.5f));
+    CHECK(NearMissAmount(NearMissRadius, 0.5f) == 0);
+    CHECK(NearMissAmount(20, 0.5f) == 0);
+    CHECK(NearMissAmount(1, 1.0f) < NearMissAmount(1, 0.2f));
+}
+
+TEST_CASE("The shooter is guessed back along the round's flight", "[ai][underfire]")
+{
+    // fired from (0, 0, 300) towards a man near the origin
+    const Vec pass{0, 1, 0};
+    const Vec flight{0, 0, -900};
+    // middle random numbers: no error
+    Vec e = EstimateOrigin(pass, flight, 300, 0.5f, 0.5f, 0.5f, 0.5f);
+    CHECK(e.x == Approx(0).margin(0.01));
+    CHECK(e.z == Approx(300).margin(0.01));
+
+    // worst case range error: +-50% unskilled, +-15% skilled
+    CHECK(EstimateOrigin(pass, flight, 300, 0, 0.0f, 0.5f, 0.5f).z == Approx(150).margin(0.5));
+    CHECK(EstimateOrigin(pass, flight, 300, 1, 0.0f, 0.5f, 0.5f).z == Approx(255).margin(0.5));
+
+    // side error: 10 degrees unskilled at most, 3 skilled
+    const Vec wide = EstimateOrigin(pass, flight, 300, 0, 0.5f, 0.0f, 0.5f);
+    const Vec tight = EstimateOrigin(pass, flight, 300, 1, 0.5f, 0.0f, 0.5f);
+    CHECK(std::fabs(wide.x) == Approx(300 * std::sin(10 * 3.14159265f / 180)).margin(0.5));
+    CHECK(std::fabs(tight.x) == Approx(300 * std::sin(3 * 3.14159265f / 180)).margin(0.5));
+
+    // no flight direction: nothing better than where it passed
+    const Vec none = EstimateOrigin(pass, Vec{0, -5, 0}, 300, 0.5f, 0.5f, 0.5f, 0.5f);
+    CHECK(none.x == Approx(pass.x));
+    CHECK(none.z == Approx(pass.z));
+}
+
+TEST_CASE("Return fire may be off by more at longer range, within limits", "[ai][underfire]")
+{
+    CHECK(ReturnFireTolerance(30) == Approx(15));
+    CHECK(ReturnFireTolerance(200) == Approx(40));
+    CHECK(ReturnFireTolerance(1000) == Approx(60));
+}
+
+TEST_CASE("Cover sets the ducking and firing stances", "[ai][underfire]")
+{
+    CHECK(DownStance(Cover::Kneel) == Stance::Kneel);
+    CHECK(UpStance(Cover::Kneel) == Stance::Up);
+    CHECK(DownStance(Cover::Prone) == Stance::Prone);
+    CHECK(UpStance(Cover::Prone) == Stance::Kneel);
+    CHECK(DownStance(Cover::None) == Stance::Prone);
+    CHECK(UpStance(Cover::None) == Stance::Prone);
+}
+
+TEST_CASE("Cover nearby beats cover far; no running at the enemy", "[ai][underfire]")
+{
+    CHECK(CoverScore(Cover::None, 2, 0) < 0);
+    CHECK(CoverScore(Cover::Kneel, 2, 0) < CoverScore(Cover::Kneel, 10, 0));
+    CHECK(CoverScore(Cover::Kneel, 5, 0) < CoverScore(Cover::Prone, 5, 0));
+    CHECK(CoverScore(Cover::Kneel, 5, -3) < CoverScore(Cover::Kneel, 5, 3));
+    CHECK(CoverScore(Cover::Kneel, 10, 9) < 0);
+    CHECK(CoverScore(Cover::Kneel, CoverSearchRadius + 1, 0) < 0);
+}
+
+TEST_CASE("Under fire: to cover, then duck and fire in turns, then carry on", "[ai][underfire]")
+{
+    Reaction r;
+    // calm and nothing close: stays calm
+    CHECK(NextPhase(r, 0.05f, 100, 0, false, true) == Phase::Calm);
+    // shot at with cover nearby: runs for it
+    CHECK(NextPhase(r, 0.3f, 0, 0, false, true) == Phase::ToCover);
+    // with no cover: down where he is
+    CHECK(NextPhase(r, 0.5f, 0, 0, false, false) == Phase::Down);
+
+    r.phase = Phase::ToCover;
+    r.phaseUntil = 15;
+    CHECK(NextPhase(r, 0.3f, 1, 5, false, true) == Phase::ToCover);
+    CHECK(NextPhase(r, 0.3f, 1, 5, true, true) == Phase::Down);
+    CHECK(NextPhase(r, 0.3f, 1, 16, false, true) == Phase::Down); // gave up getting there
+
+    r.phase = Phase::Down;
+    r.phaseUntil = 20;
+    CHECK(NextPhase(r, 0.5f, 2, 18, true, true) == Phase::Down);
+    CHECK(NextPhase(r, 0.5f, 2, 21, true, true) == Phase::Up);
+
+    r.phase = Phase::Up;
+    r.phaseUntil = 30;
+    CHECK(NextPhase(r, 0.4f, 3, 25, true, true) == Phase::Up);
+    // pinned and a round just snapped past: ducks at once
+    CHECK(NextPhase(r, 0.8f, 0.2f, 25, true, true) == Phase::Down);
+    CHECK(NextPhase(r, 0.4f, 3, 31, true, true) == Phase::Down);
+    // quiet for a while: carries on
+    CHECK(NextPhase(r, 0.01f, CalmAfter + 1, 26, true, true) == Phase::Calm);
+
+    // harder suppression keeps him down longer and up shorter
+    CHECK(DownTime(0.9f, 0.5f) > DownTime(0.2f, 0.5f));
+    CHECK(UpTime(0.9f, 0.5f) < UpTime(0.2f, 0.5f));
+}
+
+TEST_CASE("A group falls back when losing, or pinned with a man down", "[ai][underfire]")
+{
+    GroupPicture g;
+    g.men = 6;
+    g.hasThreat = true;
+    CHECK_FALSE(ShouldRetreat(g));
+
+    g.wouldFlee = true;
+    CHECK(ShouldRetreat(g));
+
+    g.wouldFlee = false;
+    g.pinned = 3;
+    CHECK_FALSE(ShouldRetreat(g)); // pinned, but nobody lost yet
+    g.lost = 1;
+    CHECK(ShouldRetreat(g));
+    g.pinned = 2;
+    CHECK_FALSE(ShouldRetreat(g));
+
+    // no idea where the enemy is, or one man left: no retreat to make
+    g.wouldFlee = true;
+    g.hasThreat = false;
+    CHECK_FALSE(ShouldRetreat(g));
+    g.hasThreat = true;
+    g.men = 1;
+    CHECK_FALSE(ShouldRetreat(g));
+}
+
+TEST_CASE("Half the men falling back throw smoke; a man alone throws his", "[ai][underfire]")
+{
+    CHECK(SmokeThrowerCount(0) == 0);
+    CHECK(SmokeThrowerCount(1) == 1);
+    CHECK(SmokeThrowerCount(2) == 1);
+    CHECK(SmokeThrowerCount(3) == 2);
+    CHECK(SmokeThrowerCount(4) == 2);
+    CHECK(SmokeThrowerCount(6) == 3);
+}

@@ -1778,7 +1778,22 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
     LOG_DEBUG(Physics, "Fire {} state {} prepare {}", _fireMode, _fireState, _firePrepareOnly);
 #endif
 
-    if (unit->GetState() == AIUnit::Stopping)
+    // under fire: cover, ducking and firing back, a fighting retreat
+    // (AI/UnderFire.cpp) take over from the orders while they last
+    UnderFire::Think(unit);
+    Vector3 underFirePos, underFireWatch;
+    float underFirePrecision = 2;
+    if (!_isDead && UnderFire::Steer(unit, underFirePos, underFireWatch, underFirePrecision))
+    {
+        Vector3 watchDir = underFireWatch - Position();
+        watchDir[1] = 0;
+        if (watchDir.SquareSize() < 1e-4f)
+        {
+            watchDir = Direction();
+        }
+        PositionPilot(speedWanted, headChange, turnPredict, underFirePos, watchDir.Normalized(), underFirePrecision);
+    }
+    else if (unit->GetState() == AIUnit::Stopping)
     {
         unit->SendAnswer(AI::StepCompleted);
         unit = Brain();
@@ -1965,6 +1980,22 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
         // then delay before giving it up
         minPos = ManPosWeapon;
         maxPos = ManPosWeapon;
+    }
+    else if (const UnderFire::Stance underFire = UnderFire::WantedStance(unit); underFire != UnderFire::Stance::Auto)
+    {
+        // ducked behind cover, up to fire back, or running for it
+        switch (underFire)
+        {
+            case UnderFire::Stance::Prone:
+                maxPos = ManPosLying;
+                break;
+            case UnderFire::Stance::Kneel:
+                minPos = maxPos = ManPosCrouch;
+                break;
+            default:
+                minPos = maxPos = ManPosCombat;
+                break;
+        }
     }
     else if (_unitPos == UPAuto)
     {
