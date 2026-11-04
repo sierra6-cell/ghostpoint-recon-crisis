@@ -140,6 +140,43 @@ struct MissionOffer
     std::vector<std::string> notes;
 };
 
+// The recon report (sent from the map's radio on a recon): what was seen,
+// how many, and where (a 6-figure grid reference: 100 m squares).
+enum class ReportKind
+{
+    Infantry,
+    Armour,
+    Vehicles, // trucks and cars
+    Support,  // supply trucks and ammo
+    Aircraft,
+};
+constexpr int ReportKindCount = 5;
+const char* ReportKindName(ReportKind kind);
+
+struct ReportLine
+{
+    ReportKind kind = ReportKind::Infantry;
+    int count = 0;
+    Pos pos;            // the middle of the reported grid square
+    bool right = false; // roughly right (the game checks it against what was there)
+};
+
+// A 6-figure grid reference ("034071": easting 034, northing 071, in 100 m
+// squares from the map's south-west corner) and the middle of its square;
+// false when it is not 6 digits.
+bool ParseGrid(const std::string& text, Pos& middle);
+std::string GridText(Pos pos);
+// Roughly right: something there, the count within about a third (at least
+// one either way). The square is right when what was there is within one
+// square of it (ReportSlack).
+bool ReportRight(int reported, int actual);
+constexpr float ReportSlack = 100;
+// Requisition for each roughly right line (at most ReportPaidLines of them),
+// and how far from a report an enemy unit takes its count into intel.
+constexpr int ReportReward = 15;
+constexpr int ReportPaidLines = 6;
+constexpr float ReportReach = 300;
+
 // What happened in a mission, as the director collects it.
 struct Spotted
 {
@@ -165,6 +202,7 @@ struct MissionResult
     bool documents = false; // the command post's map table and radio searched
     bool alerted = false;   // a patrol or checkpoint saw the team before the assault
     bool secondaryDone = false; // the checkpoint on the way cleared
+    std::vector<ReportLine> report; // a recon's report (the last one sent)
     std::vector<EnemyLoss> enemyLosses;
     std::vector<Spotted> spotted;
 };
@@ -283,7 +321,8 @@ const char* EchelonName(Echelon echelon);
 // one: "Suppress") and kit classes (the gear screen's class choice:
 // "Sniper"), for so many points, once the task force holds so many sites
 // (and has bought the item it `needs` first). Everything not in an item is
-// there from the start, except the OICW, which is out of the campaign for now.
+// there from the start, except the OICW, M98, L96 and PSG1, out of the
+// campaign for now.
 struct ArmoryItem
 {
     std::string id;

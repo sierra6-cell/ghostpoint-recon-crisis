@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <sstream>
 
@@ -1052,6 +1054,74 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     return orders;
 }
 
+const char* ReportKindName(ReportKind kind)
+{
+    switch (kind)
+    {
+        case ReportKind::Infantry:
+            return "Infantry";
+        case ReportKind::Armour:
+            return "Armour";
+        case ReportKind::Vehicles:
+            return "Trucks and cars";
+        case ReportKind::Support:
+            return "Supply trucks and ammo";
+        case ReportKind::Aircraft:
+            return "Aircraft";
+    }
+    return "?";
+}
+
+bool ParseGrid(const std::string& text, Pos& middle)
+{
+    std::string digits;
+    for (char c : text)
+    {
+        if (std::isdigit(static_cast<unsigned char>(c)))
+        {
+            digits += c;
+        }
+        else if (!std::isspace(static_cast<unsigned char>(c)))
+        {
+            return false;
+        }
+    }
+    if (digits.size() != 6)
+    {
+        return false;
+    }
+    middle.x = std::stoi(digits.substr(0, 3)) * 100.f + 50;
+    middle.z = std::stoi(digits.substr(3, 3)) * 100.f + 50;
+    return true;
+}
+
+std::string GridText(Pos pos)
+{
+    char buf[16];
+    const int e = std::clamp(int(std::floor(pos.x / 100)), 0, 999);
+    const int n = std::clamp(int(std::floor(pos.z / 100)), 0, 999);
+    snprintf(buf, sizeof buf, "%03d%03d", e, n);
+    return buf;
+}
+
+bool ReportRight(int reported, int actual)
+{
+    if (actual <= 0 || reported <= 0)
+    {
+        return false;
+    }
+    const int slack = std::max(1, int(std::lround(actual / 3.0)));
+    return std::abs(reported - actual) <= slack;
+}
+
+namespace
+{
+int ReportRightLines(const MissionResult& result)
+{
+    return int(std::count_if(result.report.begin(), result.report.end(), [](const ReportLine& l) { return l.right; }));
+}
+} // namespace
+
 int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
 {
     int points = 0;
@@ -1075,6 +1145,10 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     if (result.secondaryDone && offer.secondaryUnitId >= 0)
     {
         points += SecondaryReward;
+    }
+    if (offer.type == MissionType::Recon)
+    {
+        points += ReportReward * std::min(ReportRightLines(result), ReportPaidLines);
     }
     if (result.alerted)
     {
@@ -1140,6 +1214,74 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         i->turn = state.turn + 1;
         i->confidence = 0.85f;
         i->seenAt = offer.start + result.minutes;
+    }
+    // the recon report: what it says of the infantry is what intel takes
+    // (over what the team's eyes alone made of it), for the enemy unit
+    // nearest each line within ReportReach, right or wrong
+    if (offer.type == MissionType::Recon)
+    {
+        std::vector<std::pair<int, int>> reported; // unit, soldiers
+        std::vector<Pos> where;
+        for (const ReportLine& line : result.report)
+        {
+            if (line.kind != ReportKind::Infantry || line.count <= 0)
+            {
+                continue;
+            }
+            const Unit* nearest = nullptr;
+            float best = ReportReach;
+            for (const Unit& u : state.units)
+            {
+                const float d = Distance(u.pos, line.pos);
+                if (u.side == Side::East && u.strength > 0 && d <= best)
+                {
+                    nearest = &u;
+                    best = d;
+                }
+            }
+            if (!nearest)
+            {
+                continue;
+            }
+            bool added = false;
+            for (auto& r : reported)
+            {
+                if (r.first == nearest->id)
+                {
+                    r.second += line.count;
+                    added = true;
+                }
+            }
+            if (!added)
+            {
+                reported.push_back({nearest->id, line.count});
+                where.push_back(line.pos);
+            }
+        }
+        for (size_t r = 0; r < reported.size(); r++)
+        {
+            const Unit* u = state.FindUnit(reported[r].first);
+            Intel* i = nullptr;
+            for (Intel& item : state.intel)
+            {
+                i = item.unitId == u->id ? &item : i;
+            }
+            if (!i)
+            {
+                state.intel.push_back({});
+                i = &state.intel.back();
+                i->unitId = u->id;
+            }
+            const int n = reported[r].second;
+            const int spread = std::max(1, n / 4);
+            i->kind = u->kind;
+            i->pos = where[r];
+            i->low = std::max(1, n - spread);
+            i->high = n + spread;
+            i->turn = state.turn + 1;
+            i->confidence = 0.95f;
+            i->seenAt = offer.start + result.minutes;
+        }
     }
     if (offer.type == MissionType::Recon && site)
     {
@@ -1270,6 +1412,20 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
         lines.push_back("Documents from the command post: " + std::to_string(pinned) + " garrison" +
                         (pinned == 1 ? "" : "s") + " within 3 km pinned down.");
+    }
+    if (offer.type == MissionType::Recon)
+    {
+        if (result.report.empty())
+        {
+            lines.push_back("No recon report was sent: intel goes on what the team saw.");
+        }
+        else
+        {
+            const int right = ReportRightLines(result);
+            lines.push_back("Recon report: " + std::to_string(right) + " of " +
+                            std::to_string(result.report.size()) + " lines roughly right (+" +
+                            std::to_string(ReportReward * std::min(right, ReportPaidLines)) + " requisition).");
+        }
     }
     if (result.alerted)
     {
@@ -1611,7 +1767,7 @@ const std::vector<ArmoryItem>& Armory()
          {"GR_MP5SD", "GR_M9SD", "GR_M92FSSD"}, {"Suppress"}, {}},
         {"m240", "M240 for the gunners", "The M240G (and the MG3) in the gunner's kit: 7.62 mm belts, 100 a box.",
          150, 1, "", {"GR_M240", "GR_MG3"}, {}, {}},
-        {"sniper", "Snipers", "The sniper class on the gear screen: the M24, M21, M98, L96 and PSG1.", 300, 1, "",
+        {"sniper", "Snipers", "The sniper class on the gear screen: the M24 and the M21.", 300, 1, "",
          {}, {}, {"Sniper"}},
         {"sr25", "SR-25", "The semi-automatic SR-25 for the snipers.", 250, 1, "sniper", {"GR_SR25"}, {}, {}},
         {"m82", "M82 heavy sniper rifle", "The .50 calibre M82 for the snipers.", 300, 2, "sniper", {"GR_M82"}, {},
@@ -1701,7 +1857,7 @@ bool Unlock(CampaignState& state, const std::string& id)
 bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)
 {
     // out of the campaign for now
-    for (const char* withdrawn : {"GR_OICW", "GR_OICWGL"})
+    for (const char* withdrawn : {"GR_OICW", "GR_OICWGL", "GR_M98", "GR_L96", "GR_PSG1"})
     {
         if (SameText(withdrawn, weaponClass))
         {

@@ -71,6 +71,18 @@ Missions.
      insertion point. A man counts as seen once the team (or the rifle
      squad) has had him in sight, identified or not (at a distance he shows
      as "unknown").
+   - The recon report: radio Bravo (on the map's radio, or "Recon report"
+     in the action menu) opens a form over the game, which waits while it
+     is open. One line per thing seen: what (infantry, armour, trucks and
+     cars, supply trucks and ammo, aircraft), how many, and the 6-figure
+     grid of its square ("here" fills in your own). Sending it again
+     replaces it. Each line is checked when it is sent against what is
+     there then (within a square of it, the count within about a third,
+     at least one either way): +15 requisition for each one roughly right,
+     for up to 6. The infantry lines set the intel on the enemy unit
+     nearest each (within 300 m), whatever the team's eyes made of it, so
+     a wrong count gives the wrong support for the assault. With no report
+     sent, intel goes on what the team saw, as before.
    - Friendly support comes in fire teams of 4 (leader, gunner, grenadier,
      and AT or a rifleman), sized by what intel expects: none against 5 or
      fewer, one up to 9, two above that. Once out of its helicopter each
@@ -160,7 +172,8 @@ hours it is not refreshed.
   those weapons, attachment options and the class are not on the gear
   screen (a soldier keeps what he has); everything else is there from the
   start: iron sights and single magazines, the M249 and M60 for the
-  gunners. The OICW is out of the campaign for now.
+  gunners. The OICW, M98, L96 and PSG-1 are out of the campaign for now
+  (the snipers have the M24 and M21, then the SR-25 and M82).
 - The gear screen has a class choice for each soldier (Rifleman, Support,
   Specialist, and Sniper once bought): his weapons are then picked from that
   class's pool (the pool's first weapon is picked for him at once; his own

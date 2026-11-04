@@ -37,13 +37,10 @@ Gameplay systems to come back to after the first playable version.
   - Music by situation: go through the game's music (CfgMusic), sort the
     tracks by feel, and play them where they fit (say Slow Blades and Heroes
     at the start or end of night recons, Flashpoint for big assaults).
-  - A recon report on the map screen during recon missions: what was seen
-    (armour, infantry, aircraft, trucks, support vehicles and ammo) and how
-    many of each, which sets the intel and so the assault's make-up; a
-    grid reference for each, extra requisition when roughly right. Opened
-    from a button on the map's radio (the radio item next to the compass and
-    notebook, where the fire teams' call already is). The same form later
-    for artillery, extraction, CASEVAC.
+  - The recon report is in (see [CAMPAIGN.md](CAMPAIGN.md)). Next: the
+    vehicles it reports feeding the model once the enemy has armour and
+    trucks, and the same form for artillery, extraction and CASEVAC.
+  - The M98, L96 and PSG-1 back in, later.
 - Anti-materiel rifles
 - Crew-served weapons
 - Rework reload animations

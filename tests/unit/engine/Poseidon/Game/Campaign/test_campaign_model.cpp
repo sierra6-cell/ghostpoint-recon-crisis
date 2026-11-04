@@ -786,3 +786,62 @@ TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow",
     CHECK(Unlocked(back, "m240"));
     CHECK_FALSE(Unlocked(back, "suppressors"));
 }
+
+TEST_CASE("Campaign: the recon report sets the intel and pays for what it got right", "[campaign]")
+{
+    Pos p;
+    REQUIRE(ParseGrid("025060", p));
+    CHECK(p.x == 2550);
+    CHECK(p.z == 6050);
+    CHECK(ParseGrid(" 025 060 ", p));
+    CHECK_FALSE(ParseGrid("02506", p));
+    CHECK_FALSE(ParseGrid("Ca52", p));
+    CHECK(GridText({2599, 6001}) == "025060");
+    // roughly right: within about a third, at least one either way
+    CHECK(ReportRight(6, 6));
+    CHECK(ReportRight(5, 6));
+    CHECK(ReportRight(8, 6));
+    CHECK_FALSE(ReportRight(9, 6));
+    CHECK(ReportRight(2, 1));
+    CHECK_FALSE(ReportRight(1, 0)); // nothing there
+
+    CampaignState s = Front();
+    const int nearId = s.units[0].id; // Near: 6 at 2500,6000, intel 4-8
+    MissionOffer recon;
+    recon.id = 99;
+    recon.type = MissionType::Recon;
+    recon.siteId = 2;
+    recon.objective = {2500, 6000};
+    MissionResult r;
+    r.offerId = recon.id;
+    r.objectiveDone = true;
+    r.friendlyStart = 4;
+
+    MissionResult reported = r;
+    ReportLine infantry;
+    infantry.count = 12; // over-reported: intel takes it all the same
+    infantry.pos = {2550, 6050};
+    ReportLine truck;
+    truck.kind = ReportKind::Vehicles;
+    truck.count = 1;
+    truck.pos = {2550, 6050};
+    truck.right = true;
+    reported.report = {infantry, truck};
+    CHECK(RequisitionFor(recon, reported) == RequisitionFor(recon, r) + ReportReward);
+
+    CampaignState with = s;
+    const auto lines = Apply(with, recon, reported);
+    const Intel* near = with.FindIntel(nearId);
+    REQUIRE(near);
+    CHECK(near->low <= 12);
+    CHECK(near->high >= 12);
+    CHECK(near->low > 8);
+    CHECK(std::any_of(lines.begin(), lines.end(),
+                      [](const std::string& l) { return l.find("Recon report: 1 of 2 lines") == 0; }));
+    // with no report: a line says so, and the intel stays as it was
+    CampaignState without = s;
+    const auto plain = Apply(without, recon, r);
+    CHECK(without.FindIntel(nearId)->high == 8);
+    CHECK(std::any_of(plain.begin(), plain.end(),
+                      [](const std::string& l) { return l.find("No recon report") == 0; }));
+}
