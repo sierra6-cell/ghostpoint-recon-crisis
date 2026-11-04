@@ -103,9 +103,11 @@ Missions.
      within 3 km of the objective are 2 stronger, after a mission where the
      team was seen 1 stronger, up to 8; with fewer than 2 there, a new one
      comes out on the road between the two enemy-held towns nearest it.
-     Patrols are spawned when their road comes within 800 m of the mission
-     area, and once an assault begins (a defender down) up to two of them
-     within 1.5 km fall back on the objective and defend it.
+     On an assault the (at most two) patrols whose road comes within 1.5 km
+     of the objective are with its garrison from the start; the rest are on
+     their roads out to 2 km past the mission area, and once the assault
+     begins (a defender down) up to two within 3 km come in to reinforce
+     it, counting as defenders.
    - Insertion points stay on the base's side of the objective (at most 60
      degrees off the way in); a recon's is 100 m or more from roads and
      tracks, as near woods as can be.

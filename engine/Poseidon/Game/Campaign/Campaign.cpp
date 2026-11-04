@@ -1795,6 +1795,7 @@ void BuildMission()
     // other enemy in the mission area: checkpoints behind sandbags at their
     // crossroads; road patrols from where their road comes nearest the
     // area, walking it between their towns
+    int joined = 0; // patrols with the garrison
     for (const Unit& u : s_state.units)
     {
         if (u.side != Side::East || u.strength <= 0 || u.siteId == s_mission.siteId || budget <= 0)
@@ -1802,10 +1803,27 @@ void BuildMission()
             continue;
         }
         const bool road = u.kind == UnitKind::Patrol && Distance(u.pos, u.route) > 1;
-        const Pos at = road ? ClosestOnSegment(u.pos, u.route, s_mission.centre) : u.pos;
-        // a road patrol out to 800 m past the area too (it walks in, and
-        // falls back on the objective when the assault begins)
-        if (Distance(at, s_mission.centre) > s_mission.boundary + (road ? 800.f : 0.f))
+        Pos at = road ? ClosestOnSegment(u.pos, u.route, s_mission.centre) : u.pos;
+        // on an assault, the (at most two) patrols whose road comes within
+        // 1.5 km of the objective are with its garrison when the team comes
+        if (road && s_mission.type == MissionType::Assault && joined < 2 &&
+            Distance(ClosestOnSegment(u.pos, u.route, s_mission.objective), s_mission.objective) < 1500)
+        {
+            const int n = std::min({u.strength, MaxGroupSize, budget});
+            budget -= n;
+            Spawned spawned = SpawnGroup(TEast, u.id, n, Away(s_mission.objective, s_mission.insertion, 60.f * joined - 30),
+                                         15, 0.5f);
+            spawned.atObjective = true;
+            Waypoints(spawned.group, "gpcampgroup setBehaviour \"SAFE\"; {[_x] allowGetIn false} forEach units "
+                                     "gpcampgroup");
+            LOG_INFO(Mission, "Campaign: a patrol of {} is with the garrison", n);
+            s_spawned.push_back(std::move(spawned));
+            joined++;
+            continue;
+        }
+        // a road patrol out to 2 km past the area too (it walks its road, and
+        // comes in to reinforce the objective when the assault begins)
+        if (Distance(at, s_mission.centre) > s_mission.boundary + (road ? 2000.f : 0.f))
         {
             continue;
         }
@@ -2322,9 +2340,10 @@ void UpdateAlarm()
              reinforcement ? best : 0.f);
 }
 
-// Once the assault has begun (a defender down), up to two patrols within
-// 1.5 km of the objective fall back on it to defend it: they walk in at
-// speed and count as defenders from then on.
+// Once the assault has begun (a defender down), up to two of the patrols
+// still on their roads within 3 km of the objective come in to reinforce it
+// (those within 1.5 km are with the garrison from the start): they walk in
+// at speed and count as defenders from then on.
 void UpdateCollapse()
 {
     if (s_collapsed || s_mission.type != MissionType::Assault)
@@ -2349,7 +2368,7 @@ void UpdateCollapse()
             continue;
         }
         const float d = Distance(ToPos(leader->GetPerson()->Position()), s_mission.objective);
-        if (d < 1500)
+        if (d < 3000)
         {
             near.push_back({d, &s});
         }
@@ -2374,11 +2393,12 @@ void UpdateCollapse()
                             "setCombatMode \"RED\"");
         s->atObjective = true;
         falling++;
-        LOG_INFO(Mission, "Campaign: a patrol {:.0f} m out falls back on the objective", d);
+        LOG_INFO(Mission, "Campaign: a patrol {:.0f} m out comes in to reinforce the objective", d);
     }
     if (falling > 0)
     {
-        Hint(std::string(falling == 1 ? "A patrol is" : "Patrols are") + " falling back to defend the objective.");
+        Hint(std::string(falling == 1 ? "An enemy patrol is" : "Enemy patrols are") +
+             " coming in to reinforce the objective.");
     }
 }
 
