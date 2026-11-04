@@ -161,3 +161,13 @@ TEST_CASE("A group falls back when losing, or pinned with a man down", "[ai][und
     g.men = 1;
     CHECK_FALSE(ShouldRetreat(g));
 }
+
+TEST_CASE("Half the men falling back throw smoke; a man alone throws his", "[ai][underfire]")
+{
+    CHECK(SmokeThrowerCount(0) == 0);
+    CHECK(SmokeThrowerCount(1) == 1);
+    CHECK(SmokeThrowerCount(2) == 1);
+    CHECK(SmokeThrowerCount(3) == 2);
+    CHECK(SmokeThrowerCount(4) == 2);
+    CHECK(SmokeThrowerCount(6) == 3);
+}

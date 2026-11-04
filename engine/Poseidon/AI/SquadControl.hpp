@@ -143,6 +143,15 @@ bool AdvanceSquad(AIGroup* group, Vector3Par destination, bool* bounding = nullp
 // there when ordered to move fast or with one man left. Each leg of a team's
 // route goes the same way. TeamMain: AdvanceSquad.
 bool AdvanceTeam(AIGroup* group, Team team, Vector3Par destination, bool* bounding = nullptr);
+// A fighting retreat: the fire team (TeamMain: each fire team) falls back
+// RetreatDistance from the nearest enemy it knows of (or from the way its
+// leader faces) in two elements. Before each bound half the moving element
+// (a man alone: he) throws smoke towards the enemy, and they move once it is
+// up; the other element covers facing the enemy. Then they hold. False when
+// there is nobody to order.
+constexpr float RetreatDistance = 100; // metres
+bool OrderRetreat(AIGroup* group, Team team);
+bool IsRetreating(Team team);
 bool IsBounding();
 void StopBounding();       // the teams stay where they are
 void StopPlans(Team team); // bounding and the team's route (TeamMain: both teams)

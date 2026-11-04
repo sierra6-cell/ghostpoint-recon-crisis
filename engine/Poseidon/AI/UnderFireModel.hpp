@@ -136,4 +136,7 @@ struct GroupPicture
 };
 
 bool ShouldRetreat(const GroupPicture& g);
+// How many of `men` soldiers moving back throw smoke: half, rounded up (a
+// man alone throws his).
+int SmokeThrowerCount(int men);
 } // namespace Poseidon::UnderFire

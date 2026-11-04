@@ -186,4 +186,8 @@ bool ShouldRetreat(const GroupPicture& g)
     }
     return g.wouldFlee || (g.pinned * 2 >= g.men && g.lost >= 1);
 }
+int SmokeThrowerCount(int men)
+{
+    return men <= 0 ? 0 : (men + 1) / 2;
+}
 } // namespace Poseidon::UnderFire

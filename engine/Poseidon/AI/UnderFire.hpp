@@ -18,6 +18,8 @@
 #include <Poseidon/AI/UnderFireModel.hpp>
 #include <Poseidon/Foundation/Math/Math3D.hpp>
 
+#include <vector>
+
 namespace Poseidon
 {
 class AIUnit;
@@ -79,6 +81,13 @@ struct GroupState
 // `pass`, flying along `flight`, fired by `shooter` (may be null). False: he
 // doesn't react this way (a player's squad, a vehicle crew).
 bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance);
+
+// Smoke (SmokeThrowerCount in UnderFireModel.hpp): whether he has a smoke grenade, throw one
+// (false: none), and which of `men` throw (those nearest `enemy` that carry
+// smoke, SmokeThrowerCount of them at most).
+bool CarriesSmoke(const AIUnit* unit);
+bool ThrowSmoke(AIUnit* unit);
+std::vector<AIUnit*> SmokeThrowers(const std::vector<AIUnit*>& men, Vector3Par enemy);
 
 // Per frame, for each AI soldier.
 void Think(AIUnit* unit);

@@ -717,6 +717,10 @@ enum class PanelRow
     Order,
 };
 
+// The ROE row's last button: not a rule but an order, a fighting retreat
+// (Squad::OrderRetreat), lit while the team falls back.
+constexpr int RetreatButton = 100;
+
 struct PanelButton
 {
     PanelRow row;
@@ -753,7 +757,8 @@ const std::vector<PanelRowDef>& PanelRows()
          "ROE",
          {{int(Squad::Rules::Recon), "Recon"},
           {int(Squad::Rules::Assault), "Assault"},
-          {int(Squad::Rules::Suppress), "Suppress"}}},
+          {int(Squad::Rules::Suppress), "Suppress"},
+          {RetreatButton, "Retreat"}}},
         {PanelRow::Stance,
          "Stance",
          {{int(Squad::Stance::Auto), "Auto"},
@@ -872,7 +877,7 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
                 on = b.value == int(TeamMain) ? Squad::WholeSquadSelected() : b.value == int(team);
                 break;
             case PanelRow::Rules:
-                on = b.value == int(orders.rules);
+                on = b.value == RetreatButton ? Squad::IsRetreating(team) : b.value == int(orders.rules);
                 break;
             case PanelRow::Stance:
                 on = b.value == int(orders.stance);
@@ -926,6 +931,12 @@ bool CStaticMapMain::SquadPanelClick(float x, float y)
             // pressed again: deselected
             Squad::ToggleOrderTeam(myGroup, Team(b.value));
             _teamPointIndex = -1;
+        }
+        else if (b.row == PanelRow::Rules && b.value == RetreatButton)
+        {
+            // smoke and a fighting retreat, away from the nearest enemy
+            _teamPointIndex = -1;
+            Squad::OrderRetreat(myGroup, team);
         }
         else if (b.row == PanelRow::Order)
         {

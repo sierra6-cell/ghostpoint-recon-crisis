@@ -285,6 +285,40 @@ int SmokeSlot(EntityAI* veh)
 }
 } // namespace
 
+bool CarriesSmoke(const AIUnit* unit)
+{
+    return unit && unit->GetVehicle() && SmokeSlot(unit->GetVehicle()) >= 0;
+}
+
+bool ThrowSmoke(AIUnit* unit)
+{
+    EntityAI* veh = unit ? unit->GetVehicle() : nullptr;
+    const int slot = veh ? SmokeSlot(veh) : -1;
+    if (slot < 0)
+    {
+        return false;
+    }
+    LOG_INFO(AI, "UnderFire: {} throws smoke", (const char*)unit->GetDebugName());
+    veh->ForceFire(slot);
+    return true;
+}
+
+std::vector<AIUnit*> SmokeThrowers(const std::vector<AIUnit*>& men, Vector3Par enemy)
+{
+    std::vector<AIUnit*> carrying;
+    for (AIUnit* u : men)
+    {
+        if (CarriesSmoke(u))
+        {
+            carrying.push_back(u);
+        }
+    }
+    std::sort(carrying.begin(), carrying.end(),
+              [&](AIUnit* a, AIUnit* b) { return a->Position().Distance2(enemy) < b->Position().Distance2(enemy); });
+    carrying.resize(std::min(carrying.size(), size_t(SmokeThrowerCount(int(men.size())))));
+    return carrying;
+}
+
 bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance)
 {
     if (!Eligible(unit))
@@ -573,19 +607,9 @@ void StartLeg(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men, f
     gs.legStart = now;
     gs.runAt = now;
 
-    // the one nearest the enemy with a smoke grenade throws it first
-    AIUnit* thrower = nullptr;
-    float nearest = 1e10f;
-    for (AIUnit* u : moving)
-    {
-        const float d2 = u->Position().Distance2(gs.threat);
-        if (d2 < nearest && SmokeSlot(u->GetVehicle()) >= 0)
-        {
-            nearest = d2;
-            thrower = u;
-        }
-    }
-
+    // half the moving men (the one, if he is alone), those nearest the enemy
+    // with smoke grenades, throw them first
+    std::vector<AIUnit*> throwers = SmokeThrowers(moving, gs.threat);
     for (AIUnit* u : moving)
     {
         UnitState& st = u->UnderFireState();
@@ -608,11 +632,11 @@ void StartLeg(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men, f
         st.cover = dest;
         st.coverLevel = level;
         st.hasCover = false; // not until he gets there
-        st.throwsSmoke = u == thrower;
+        st.throwsSmoke = std::find(throwers.begin(), throwers.end(), u) != throwers.end();
         st.smokeThrown = false;
         SetCovering(u, st, false);
     }
-    if (thrower)
+    if (!throwers.empty())
     {
         gs.runAt = now + 1.0f + SmokeBloom; // turn, throw, let it bloom
     }
@@ -736,16 +760,7 @@ bool GroupThink(AIGroup* group, bool wouldFlee)
         if (st.throwsSmoke && !st.smokeThrown && now >= gs.legStart + 1.0f)
         {
             st.smokeThrown = true;
-            const int slot = SmokeSlot(u->GetVehicle());
-            if (slot >= 0)
-            {
-                LOG_INFO(AI, "UnderFire: {} throws smoke", (const char*)u->GetDebugName());
-                u->GetVehicle()->ForceFire(slot);
-            }
-            else
-            {
-                gs.runAt = now;
-            }
+            ThrowSmoke(u);
         }
         if (u->Position().DistanceXZ2(st.retreatPoint) > Square(3.0f))
         {
