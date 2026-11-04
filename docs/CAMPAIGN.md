@@ -113,8 +113,12 @@ Missions.
      tracks, as near woods as can be.
    - Leaving the mission area gives a warning; 200 m further fails the
      mission. Losing the whole team fails it too.
-5. **Debriefing**: what happened, then **End mission**. The campaign is saved
-   at once; start `gp_campaign.Eden` again for the next turn.
+5. **Debriefing**: what happened; the campaign is saved at once. **Next
+   mission** starts the campaign mission again (as the pause menu's Retry)
+   and opens on planning the next one; **Exit campaign** goes to the main
+   menu. The campaign screen has an **Exit** button too (it asks first:
+   progress is saved); starting `gp_campaign.Eden` again picks the
+   campaign up where it was.
 
 ## The campaign clock
 

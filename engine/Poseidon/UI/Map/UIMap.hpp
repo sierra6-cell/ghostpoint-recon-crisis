@@ -810,7 +810,17 @@ public:
 
 	void ShowHint(RString hint);
 
+	// The mission started again (as the pause menu's Retry), or left for the
+	// main menu (as its Abort), on the display's next tick: asked for by the
+	// dynamic campaign, which goes from one of its missions to planning the
+	// next without the Single Missions menu.
+	static void RequestRetry() {_retryRequested = true;}
+	static void RequestAbort() {_abortRequested = true;}
+
 protected:
+	static inline bool _retryRequested = false;
+	static inline bool _abortRequested = false;
+
 	void InitUI();
 	void OpenInterrupt();
 	bool RetryMission();

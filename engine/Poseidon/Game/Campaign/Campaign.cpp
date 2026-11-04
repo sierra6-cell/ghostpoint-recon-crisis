@@ -85,6 +85,7 @@ std::vector<std::string> s_debrief;
 bool s_debriefWon = false;
 bool s_reconSeen = false; // recon: the objective has been looked at
 bool s_confirmNew = false;
+bool s_confirmExit = false;
 bool s_savedGrab = false;
 float s_nextCheck = 0;
 float s_nextWarning = 0;
@@ -3241,13 +3242,23 @@ void Draw()
             ImGui::PopTextWrapPos();
         }
         ImGui::Spacing();
-        ImGui::TextColored(ImColor(Dim), "The campaign is saved. Start the campaign mission again for the next turn.");
+        ImGui::TextColored(ImColor(Dim), "The campaign is saved.");
         ImGui::Spacing();
-        if (ImGui::Button("End mission", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
+        const float bw = ImGui::GetContentRegionAvail().x;
+        // straight on to planning the next mission (the campaign mission
+        // started again), or out to the main menu
+        if (ImGui::Button("Next mission", ImVec2(bw * 0.6f, 0)))
         {
             CloseScreen();
             s_phase = Phase::Idle;
-            GWorld->SetEndMode(s_debriefWon ? EMEnd1 : EMLoser);
+            DisplayMission::RequestRetry();
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Exit campaign", ImVec2(0, 0)))
+        {
+            CloseScreen();
+            s_phase = Phase::Idle;
+            DisplayMission::RequestAbort();
         }
     }
     else
@@ -3343,6 +3354,31 @@ void Draw()
             if (ImGui::Button("No", ImVec2(w * 0.1f, 0)))
             {
                 s_confirmNew = false;
+            }
+        }
+        // out to the main menu; everything up to the last mission is in the
+        // save, and the campaign mission picks it up again
+        ImGui::SameLine();
+        if (ImGui::Button("Exit", ImVec2(w * 0.12f, 0)))
+        {
+            s_confirmExit = true;
+        }
+        if (s_confirmExit)
+        {
+            ImGui::SameLine();
+            ImGui::TextColored(ImColor(Text), "Exit to the main menu? Your progress is saved.");
+            ImGui::SameLine();
+            if (ImGui::Button("Exit now"))
+            {
+                s_confirmExit = false;
+                CloseScreen();
+                s_phase = Phase::Idle;
+                DisplayMission::RequestAbort();
+            }
+            ImGui::SameLine();
+            if (ImGui::Button("Stay"))
+            {
+                s_confirmExit = false;
             }
         }
     }

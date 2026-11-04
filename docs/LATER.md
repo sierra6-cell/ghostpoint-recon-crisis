@@ -19,6 +19,10 @@ Gameplay systems to come back to after the first playable version.
   - Aircraft for the player in order: first the Chinook (transport,
     evacuation), then the UH-60 (transport, more dangerous insertions and
     extractions, light CAS), then the Apache.
+  - Progress opens up abilities: the more objectives taken, the more there is
+    to call on: armour in the assaults (and the enemy's armour too), the
+    player "promoted" with up to 4 more men in the squad, artillery
+    support, and the rest (aircraft, CASEVAC, extraction).
   - A recon report on the map screen during recon missions: what was seen
     (armour, infantry, aircraft, trucks, support vehicles and ammo) and how
     many of each, which sets the intel and so the assault's make-up; a

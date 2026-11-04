@@ -910,6 +910,27 @@ DisplayMission::~DisplayMission()
 
 void DisplayMission::OnSimulate(EntityAI* vehicle)
 {
+    // asked for by the dynamic campaign: as the pause menu's Abort and Retry
+    if (_abortRequested)
+    {
+        _abortRequested = _retryRequested = false;
+        GWorld->DestroyMap(IDC_OK);
+        Exit(IDC_MAIN_QUIT);
+        return;
+    }
+    if (_retryRequested)
+    {
+        _retryRequested = false;
+        // from the start, not from an autosave (the campaign's own start
+        // runs again then)
+        ::DeleteFile(GetSaveDirectory() + RString("autosave.fps"));
+        if (!RetryMission())
+        {
+            GWorld->DestroyMap(IDC_OK);
+            Exit(IDC_MAIN_QUIT);
+        }
+        return;
+    }
 #if _ENABLE_CHEATS
     if (InputSubsystem::Instance().GetCheat1ToDo(SDL_SCANCODE_C))
     {
