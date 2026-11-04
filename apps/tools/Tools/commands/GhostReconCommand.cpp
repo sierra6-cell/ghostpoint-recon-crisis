@@ -4344,11 +4344,12 @@ const WeaponPlan WeaponPlans[] = {
     {"MG3.gun", "GR_MG3", "M60", "MG3", true, GR::SightKind::MG3},
     // Island Thunder's M240G: with iron sights (rear aperture leaf, blade front
     // sight like the M60's), its AN/PVS-4 night sight taken off; and with the
-    // AN/PVS-4 (3.6x, night vision). Machine guns despite the 50-round belts.
+    // AN/PVS-4 (3.6x, night vision). 100-round belt boxes (Ghost Recon's
+    // data has 50).
     {"m240.gun", "GR_M240", "M60", "M240G", true, GR::SightKind::M60, nullptr, "accesor",
-     "\t\thandling=\"machineGun\";\n"},
+     "\t\thandling=\"machineGun\";\n", 100},
     {"m240.gun", "GR_M240NV", "M60", "M240G / AN/PVS-4", true, GR::SightKind::PVS4, nullptr, nullptr,
-     "\t\thandling=\"machineGun\";\n\t\topticsNightVision=1;\n"},
+     "\t\thandling=\"machineGun\";\n\t\topticsNightVision=1;\n", 100},
     // the M60 (the user's m60_mg.blend, the stock ArmA M60 turned into Ghost
     // Recon's frame): on the M240's data (Ghost Recon has none), its 100-round
     // belt, the stock M60's report and its slower rate (M60Rate)
