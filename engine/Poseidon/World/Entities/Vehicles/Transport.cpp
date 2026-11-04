@@ -334,6 +334,9 @@ const EnumName* Foundation::GetEnumNames(UIActionType dummy)
 
                                              EnumName(ATUseMagazine, "USE MAGAZINE"),
 
+                                             EnumName(ATDeployWeapon, "DEPLOY WEAPON"),
+                                             EnumName(ATPackWeapon, "PACK WEAPON"),
+
                                              EnumName()};
     return UIActionNames;
 }

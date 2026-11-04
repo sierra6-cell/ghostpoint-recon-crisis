@@ -1,4 +1,5 @@
 #include <Poseidon/AI/SquadControl.hpp>
+#include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
@@ -602,6 +603,15 @@ bool Man::ReloadMagazine(int slotIndex, int iMagazine)
 {
     const MagazineSlot& slot = GetMagazineSlot(slotIndex);
     const MuzzleType* muzzle = slot._muzzle;
+    // a crew-served weapon: the assistant beside him hands over his round first
+    if (!IsActionInProgress(MFReload) && !(slot._magazine && slot._magazine->_uncycled))
+    {
+        const int fed = CrewServed::TakeLoaderRound(this, slotIndex);
+        if (fed >= 0)
+        {
+            iMagazine = fed;
+        }
+    }
 
     bool ret = false;
     if (!IsActionInProgress(MFReload))

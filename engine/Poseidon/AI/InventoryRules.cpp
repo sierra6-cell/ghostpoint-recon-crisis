@@ -180,7 +180,29 @@ bool MayCarry(const EntityAI* ai, const MagazineType* magazine)
     const WeaponType* primary = PrimaryOf(ai);
     const WeaponType* launcher = LauncherFor(ai, magazine);
     const Kind kind = KindOf(magazine, primary, launcher);
-    const int limit = Limit(kind, primary, launcher);
+    int limit = Limit(kind, primary, launcher);
+    // a crew-served weapon's assistant (no launcher of his own) carries its
+    // rounds: as many as his rounds carrier holds
+    if (kind == Kind::Rocket && !launcher)
+    {
+        for (int i = 0; i < ai->NWeaponSystems(); i++)
+        {
+            const WeaponType* weapon = ai->GetWeaponSystem(i);
+            const ParamEntry* cls = weapon ? static_cast<const ParamEntry*>(weapon->_parClass) : nullptr;
+            const ParamEntry* forEntry = cls ? cls->FindEntry("carriesRoundsFor") : nullptr;
+            if (!forEntry)
+            {
+                continue;
+            }
+            const RStringB forName = *forEntry;
+            const Ref<WeaponType> served = WeaponTypes.New(forName);
+            if (served && MuzzleFor(served, magazine) >= 0)
+            {
+                const ParamEntry* count = cls->FindEntry("roundsCarried");
+                limit = count ? count->GetInt() : 3;
+            }
+        }
+    }
     if (limit < 0)
     {
         return true;

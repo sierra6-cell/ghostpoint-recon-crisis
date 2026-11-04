@@ -1,5 +1,6 @@
 
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
@@ -310,6 +311,11 @@ void UIAction::Process(AIUnit* unit) const
     }
 
     EntityAI* veh = target;
+    // crew-served weapons: setting one up, packing it up
+    if (CrewServed::Perform(*this, unit))
+    {
+        return;
+    }
     switch (type)
     {
         case ATGetInCommander:

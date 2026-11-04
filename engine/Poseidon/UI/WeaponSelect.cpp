@@ -388,6 +388,29 @@ bool LoadsInto(const WeaponType* weapon, const MagazineType* magazine, int& muzz
     return false;
 }
 
+// A crew-served weapon's rounds carrier (CfgWeapons carriesRoundsFor: the
+// launcher whose rounds he carries for its gunner, roundsCarried of them):
+// the rounds' magazine and count; null when `weapon` is none.
+const MagazineType* CarriedRounds(const WeaponType* weapon, int& count)
+{
+    const ParamEntry* cls = weapon ? static_cast<const ParamEntry*>(weapon->_parClass) : nullptr;
+    const ParamEntry* forEntry = cls ? cls->FindEntry("carriesRoundsFor") : nullptr;
+    if (!forEntry)
+    {
+        return nullptr;
+    }
+    const RStringB forName = *forEntry;
+    const WeaponType* served = WeaponTypes.New(forName);
+    const MuzzleType* muzzle = served && served->_muzzles.Size() > 0 ? served->_muzzles[0].GetRef() : nullptr;
+    if (!muzzle || muzzle->_magazines.Size() == 0)
+    {
+        return nullptr;
+    }
+    const ParamEntry* countEntry = cls->FindEntry("roundsCarried");
+    count = countEntry ? countEntry->GetInt() : 3;
+    return muzzle->_typicalMagazine ? muzzle->_typicalMagazine.GetRef() : muzzle->_magazines[0].GetRef();
+}
+
 // The magazines `ai` carries for each of `weapon`'s muzzles.
 std::vector<int> CountsOf(const EntityAI* ai, const WeaponType* weapon)
 {
@@ -452,6 +475,11 @@ void Swap(EntityAI* ai, const WeaponType* from, const std::string& to, const std
                 }
             }
         }
+        int carried = 0;
+        if (const MagazineType* rounds = CarriedRounds(from, carried))
+        {
+            oldMagazines.push_back(rounds->GetName()); // the rounds he carried for a gunner
+        }
         for (const auto& name : oldMagazines)
         {
             ai->RemoveMagazines(name);
@@ -468,6 +496,18 @@ void Swap(EntityAI* ai, const WeaponType* from, const std::string& to, const std
     if (weapon != from)
     {
         ai->AddWeapon(weapon->GetName());
+    }
+    // a gunner's rounds carried for him (the assistant's)
+    int carried = 0;
+    if (const MagazineType* rounds = CarriedRounds(weapon, carried))
+    {
+        for (int i = 0; i < carried; i++)
+        {
+            if (ai->AddMagazine(rounds->GetName()) < 0)
+            {
+                ai->AddMagazine(rounds->GetName(), true);
+            }
+        }
     }
     for (int m = 0; m < weapon->_muzzles.Size(); m++)
     {
@@ -1010,6 +1050,19 @@ void Draw()
             // how many magazines (and grenade launcher rounds) he carries for it
             const WeaponType* chosen =
                 slot.weapons[slot.choice].empty() ? nullptr : WeaponTypes.New(slot.weapons[slot.choice].c_str());
+            // a crew-served weapon's rounds or part: what it is for
+            int carried = 0;
+            if (const MagazineType* rounds = CarriedRounds(chosen, carried))
+            {
+                const RStringB roundsName = rounds->_displayName;
+                ImGui::TextColored(ImColor(Dim), "%d rounds (%s) for the gunner: beside him he reloads much faster",
+                                   carried, (const char*)roundsName);
+            }
+            if (const ParamEntry* note = chosen ? chosen->_parClass->FindEntry("crewNote") : nullptr)
+            {
+                const RStringB text = *note;
+                ImGui::TextColored(ImColor(Dim), "%s", (const char*)text);
+            }
             for (int m = 0; chosen && m < chosen->_muzzles.Size() && m < static_cast<int>(slot.counts.size()); m++)
             {
                 const MuzzleType* muzzle = chosen->_muzzles[m];

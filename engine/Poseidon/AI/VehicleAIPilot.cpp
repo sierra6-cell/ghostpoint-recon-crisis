@@ -1,4 +1,5 @@
 #include <Poseidon/Game/Scripting/Scripts.hpp>
+#include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/AI/AI.hpp>
@@ -978,6 +979,10 @@ RString EntityAI::GetActionName(const UIAction& action)
     {
         const EntityAIType* type = GetType();
         return type->_userTypeActions[action.param].displayName;
+    }
+    if (RString crew = CrewServed::ActionName(action); crew.GetLength() > 0)
+    {
+        return crew;
     }
     return RString("Unknown action") + Foundation::FindEnumName(action.type);
 }

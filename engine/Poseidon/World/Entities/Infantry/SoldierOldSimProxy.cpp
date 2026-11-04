@@ -1,4 +1,5 @@
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
@@ -1500,7 +1501,9 @@ void Man::SimulateGesture(float deltaT)
         _gestureContext = nullptr;
         return;
     }
-    _gestureTime += deltaT * gesture->speed;
+    // (a reload with a crew-served weapon's assistant beside him: faster)
+    const bool reload = _gestureContext && _gestureContext->function == MFReload;
+    _gestureTime += deltaT * gesture->speed * (reload ? CrewServed::ReloadSpeed(this) : 1.0f);
     if (_gestureTime >= 1)
     {
         // finished: do what the action does at its end (reload, throw...)

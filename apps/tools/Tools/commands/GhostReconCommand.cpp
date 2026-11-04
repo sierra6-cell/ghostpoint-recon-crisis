@@ -4827,13 +4827,16 @@ struct WeaponPool
 #define GR_WEST_LAUNCHERS R"("GR_AT4","LAWLauncher","CarlGustavLauncher","AALauncher")"
 #define GR_EAST_LAUNCHERS R"("GR_RPG29","RPGLauncher","AT4Launcher","9K32Launcher")"
 #define GR_RES_LAUNCHERS R"("RPGLauncher","LAWLauncher","GR_RPG29")"
+// the crew-served weapons' loads (BuildCrewServedParts): the Carl Gustav
+// assistant's rounds, the M2's three parts
+#define GR_WEST_CREW R"("GR_CarlGustavRounds","GR_M2Receiver","GR_M2Tripod","GR_M2Ammo")"
 const WeaponPool WeaponPools[] = {
     {"West", "Rifleman",
      R"("GR_M16","GR_M4","GR_M4CCO","GR_M16GL","GR_SA80","GR_OICW","GR_OICWGL","GR_MP5","GR_MP5SD")", GR_WEST_PISTOLS,
-     ""},
+     GR_WEST_CREW},
     {"West", "Support", R"("GR_M249","GR_M240","GR_M240NV","GR_M60","GR_MG3")", GR_WEST_PISTOLS, ""},
     {"West", "Specialist", R"("GR_M4","GR_M4CCO","GR_M16","GR_OICW","GR_MP5","GR_MP5SD","GR_MM1")", GR_WEST_PISTOLS,
-     GR_WEST_LAUNCHERS},
+     GR_WEST_LAUNCHERS "," GR_WEST_CREW},
     {"West", "Sniper",
      R"("GR_M24","GR_M21","GR_SR25","GR_M82","GR_M98","GR_L96","GR_PSG1","GR_M16","GR_M4CCO")",
      GR_WEST_PISTOLS, ""},
@@ -9462,6 +9465,32 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
     return cfg.str();
 }
 
+// The crew-served weapons' loads, carried in the launcher slot (the engine's
+// CrewServed): no magazines of their own, so they never fire, and shown
+// even empty, so a soldier can take one in his hands (a part in his hands
+// offers "Set up"). The models are the LAW's for now (stand-ins).
+//  - the Carl Gustav assistant's rounds (carriesRoundsFor: the gunner's
+//    launcher, roundsCarried of its rounds come with it);
+//  - the M2's receiver, tripod with barrel, and ammunition (4 x 100).
+std::string BuildCrewServedParts()
+{
+    std::ostringstream cfg;
+    const char* common = "\t\tscopeWeapon=2;\n\t\tscopeMagazine=0;\n\t\tmagazines[]={};\n\t\tdisposable=0;\n"
+                         "\t\tshowEmpty=1;\n\t\tcanLock=0;\n";
+    cfg << "\tclass GR_CarlGustavRounds: LAWLauncher\n\t{\n"
+        << common << "\t\tdisplayName=\"Carl Gustav rounds (assistant gunner)\";\n"
+        << "\t\tcarriesRoundsFor=\"CarlGustavLauncher\";\n\t\troundsCarried=3;\n\t};\n";
+    cfg << "\tclass GR_M2Receiver: LAWLauncher\n\t{\n"
+        << common << "\t\tdisplayName=\"M2 receiver\";\n"
+        << "\t\tcrewNote=\"M2 team: with the tripod's carrier near, take it in your hands to set up the gun (you "
+           "are its gunner)\";\n\t};\n";
+    cfg << "\tclass GR_M2Tripod: GR_M2Receiver\n\t{\n\t\tdisplayName=\"M2 tripod and barrel\";\n\t};\n";
+    cfg << "\tclass GR_M2Ammo: GR_M2Receiver\n\t{\n\t\tdisplayName=\"M2 ammunition (4 x 100)\";\n"
+        << "\t\tcrewNote=\"M2 team: four 100-round boxes for the gun (without them it has the one on the "
+           "receiver)\";\n\t};\n";
+    return cfg.str();
+}
+
 std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs::path& staging,
                          const std::vector<std::string>& gameConfig)
 {
@@ -10322,6 +10351,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     std::string attachmentMenu;
     cfg << BuildAttachmentFamilies(staging, gameConfig, attachmentMenu);
     cfg << BuildStockWeapons(cwaDir, staging);
+    cfg << BuildCrewServedParts();
     cfg << "};\n";
     // The stock models' muzzle flash ("zasleh") is hidden between shots by
     // its own sections, which a model only gets from CfgModels (by file name):

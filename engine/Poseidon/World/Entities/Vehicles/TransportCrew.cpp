@@ -1,4 +1,5 @@
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
+#include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Weapons/ProxyWeapon.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
@@ -382,6 +383,8 @@ void Transport::GetActions(UIActions& actions, AIUnit* unit, bool now)
     {
         return;
     }
+    // a set-up crew-served weapon: "Pack up"
+    CrewServed::AddVehicleActions(this, actions, unit);
 
     if (unit->IsFreeSoldier())
     {

@@ -1,4 +1,5 @@
 #include <Poseidon/Core/Application.hpp>
+#include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/InventoryRules.hpp>
@@ -574,8 +575,10 @@ bool EntityAI::ReloadMagazineTimed(int s, int m, bool afterAnimation)
     }
 
     // prepare magazine
-    magazine->_reloadMagazine =
-        afterAnimation ? 0 : muzzle->_magazineReloadTime * GetInvAbility() * GRandGen.PlusMinus(1, 0.2);
+    // (faster with a crew-served weapon's assistant: CrewServed)
+    magazine->_reloadMagazine = afterAnimation ? 0
+                                               : muzzle->_magazineReloadTime * GetInvAbility() *
+                                                     GRandGen.PlusMinus(1, 0.2) * CrewServed::ReloadTimeFactor(this);
     // a double magazine: the other of the pair is flipped in, quickly; the
     // reload after it changes the pair
     if (slot._weapon && slot._weapon->_doubleMagazine)
