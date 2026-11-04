@@ -23,6 +23,16 @@ Gameplay systems to come back to after the first playable version.
     to call on: armour in the assaults (and the enemy's armour too), the
     player "promoted" with up to 4 more men in the squad, artillery
     support, and the rest (aircraft, CASEVAC, extraction).
+  - Requisition spent on a weapons and equipment tree: unlocking the night
+    vision scope for all weapons, the M240 for the machine gunner, the Carl
+    Gustaf and TOW for AT, calling CAS or artillery during a mission, and so
+    on.
+  - Secondary objectives: a road checkpoint or observation post spotted on a
+    recon becomes a secondary objective on the way to the main one in the
+    assault that follows.
+  - Logistics: intercepting the enemy's supply to a future objective (the
+    assault easier for it), and defending our own supply to new bases deeper
+    in enemy territory.
   - A recon report on the map screen during recon missions: what was seen
     (armour, infantry, aircraft, trucks, support vehicles and ammo) and how
     many of each, which sets the intel and so the assault's make-up; a
