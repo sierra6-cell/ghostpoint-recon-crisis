@@ -89,6 +89,15 @@ Missions.
    - After two minutes round the objective with only one or two defenders
      left that the team has not found, they are marked on the map.
    - Only the main island is in the war: the islets' sites are left out.
+   - Between the towns: a patrol of 3 to 5 on the road from each town to its
+     two nearest neighbours within 3.5 km (at most 10), and checkpoints of 3
+     or 4 behind sandbags at crossroads out of town (read from the road net,
+     at most 10); none known to intel at the start. Round the objective a
+     pair walks a 150 m loop (by day for a garrison of 6 or more, at night
+     of 4 or more), and two men sit at an outpost's TV table. If a patrol or
+     checkpoint makes the team out before the assault, the garrison goes on
+     alert, the nearest other group within 1.2 km comes to reinforce it, and
+     the mission pays 25 less requisition.
    - Leaving the mission area gives a warning; 200 m further fails the
      mission. Losing the whole team fails it too.
 5. **Debriefing**: what happened, then **End mission**. The campaign is saved
