@@ -234,6 +234,12 @@ std::string SupportText(int soldiers);
 // the same distance from the objective, and reframes the mission area. An
 // offer with no usable spot keeps its point.
 void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<bool(Pos)>& usable);
+// The same, picking the spot `cost` scores lowest (InsertionUnusable or more:
+// not usable), and never more than 60 degrees off the way from the base
+// (the offer's first insertion is on it), so the team goes in from the base's
+// side: the landing, with no base, anywhere round the objective.
+constexpr float InsertionUnusable = 1e9f;
+void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<float(const MissionOffer&, Pos)>& cost);
 
 // A mission's orders for the briefing, as a five-paragraph order: the
 // situation (enemy, friendly), the mission, the commander's intent, the

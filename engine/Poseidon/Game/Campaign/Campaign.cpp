@@ -174,6 +174,7 @@ std::vector<Walker> s_walkers;
 // a patrol or checkpoint has seen the team before the assault: the
 // garrison warned, a group sent to reinforce it, fewer points
 bool s_alerted = false;
+bool s_collapsed = false; // the patrols near have fallen back on the objective
 // an outpost's chairs by its TV table, for men off duty
 std::vector<Post> s_seats;
 
@@ -328,6 +329,57 @@ bool StandingGround(Pos p)
     return g.u.waterDepth == 0 && g.u.gradient <= 4 && GLandscape->SurfaceY(p.x, p.z) > 0.5f;
 }
 
+// A road or track in the 50 m squares within `radius` of `p`.
+bool NearRoad(Pos p, float radius)
+{
+    if (!GLandscape)
+    {
+        return false;
+    }
+    const float grid = LandGrid;
+    const int r = int(std::ceil(radius / grid));
+    const int cx = int(p.x / grid), cz = int(p.z / grid);
+    for (int dz = -r; dz <= r; dz++)
+    {
+        for (int dx = -r; dx <= r; dx++)
+        {
+            const GeographyInfo g = GLandscape->GetGeography(cx + dx, cz + dz);
+            if ((g.u.road || g.u.track) &&
+                Distance(p, {(cx + dx + 0.5f) * grid, (cz + dz + 0.5f) * grid}) <= radius + grid * 0.5f)
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Metres from `p` to the nearest woods (a forest square), `cap` if none
+// within it.
+float WoodsDistance(Pos p, float cap)
+{
+    if (!GLandscape)
+    {
+        return cap;
+    }
+    const float grid = LandGrid;
+    const int r = int(std::ceil(cap / grid));
+    const int cx = int(p.x / grid), cz = int(p.z / grid);
+    float best = cap;
+    for (int dz = -r; dz <= r; dz++)
+    {
+        for (int dx = -r; dx <= r; dx++)
+        {
+            const GeographyInfo g = GLandscape->GetGeography(cx + dx, cz + dz);
+            if (g.u.forestInner || g.u.forestOuter)
+            {
+                best = std::min(best, Distance(p, {(cx + dx + 0.5f) * grid, (cz + dz + 0.5f) * grid}));
+            }
+        }
+    }
+    return best;
+}
+
 // `p`, or the nearest spot round it within `radius` that `ok` accepts
 // (`p` itself when there is none).
 Pos Nearest(Pos p, float radius, bool (*ok)(Pos))
@@ -349,6 +401,23 @@ Pos Nearest(Pos p, float radius, bool (*ok)(Pos))
         }
     }
     return p;
+}
+
+// What a spot costs as a mission's insertion point (PlaceInsertions takes
+// the cheapest): for the landing and an assault, open, dry, gently sloped
+// ground or nothing; for a recon, dry ground 100 m or more off the roads
+// and tracks, the nearer woods the better (metres to them).
+float InsertionCost(const MissionOffer& o, Pos p)
+{
+    if (o.type != MissionType::Recon)
+    {
+        return LandingGround(p) ? 0.f : InsertionUnusable;
+    }
+    if (!StandingGround(p) || NearRoad(p, 100))
+    {
+        return InsertionUnusable;
+    }
+    return WoodsDistance(p, 400);
 }
 
 // --- the island's sites -----------------------------------------------------
@@ -1620,6 +1689,7 @@ void BuildMission()
     s_lastDefendersShown = false;
     s_walkers.clear();
     s_alerted = false;
+    s_collapsed = false;
     s_seats.clear();
     s_sightingMarkers = 0;
     Exec("showRadio true"); // the radio on the map: the fire teams' call is on it
@@ -1733,7 +1803,9 @@ void BuildMission()
         }
         const bool road = u.kind == UnitKind::Patrol && Distance(u.pos, u.route) > 1;
         const Pos at = road ? ClosestOnSegment(u.pos, u.route, s_mission.centre) : u.pos;
-        if (Distance(at, s_mission.centre) > s_mission.boundary)
+        // a road patrol out to 800 m past the area too (it walks in, and
+        // falls back on the objective when the assault begins)
+        if (Distance(at, s_mission.centre) > s_mission.boundary + (road ? 800.f : 0.f))
         {
             continue;
         }
@@ -2194,9 +2266,12 @@ void UpdateAlarm()
         {
             return; // the assault has begun: no alarm to raise
         }
+        // a patrol or checkpoint; on a recon the garrison too (the team
+        // compromised)
+        const bool watching = !s.atObjective || s_mission.type == MissionType::Recon;
         for (const auto& man : s_team)
         {
-            if (!s.atObjective && !spotter && Alive(man) && IdentifiedBy(s.group, man))
+            if (watching && !spotter && Alive(man) && IdentifiedBy(s.group, man))
             {
                 spotter = &s;
             }
@@ -2245,6 +2320,66 @@ void UpdateAlarm()
          (reinforcement ? ", and more are coming." : "."));
     LOG_INFO(Mission, "Campaign: the alarm is raised ({} reinforcing, {:.0f} m out)", reinforcement ? 1 : 0,
              reinforcement ? best : 0.f);
+}
+
+// Once the assault has begun (a defender down), up to two patrols within
+// 1.5 km of the objective fall back on it to defend it: they walk in at
+// speed and count as defenders from then on.
+void UpdateCollapse()
+{
+    if (s_collapsed || s_mission.type != MissionType::Assault)
+    {
+        return;
+    }
+    const bool begun = std::any_of(s_spawned.begin(), s_spawned.end(), [](const Spawned& s)
+                                   { return s.atObjective && CountAlive(s.soldiers) < int(s.soldiers.size()); });
+    if (!begun)
+    {
+        return;
+    }
+    s_collapsed = true;
+    std::vector<std::pair<float, Spawned*>> near;
+    for (Spawned& s : s_spawned)
+    {
+        AIUnit* leader = s.group ? s.group->Leader() : nullptr;
+        const Unit* unit = s.unitId >= 0 ? s_state.FindUnit(s.unitId) : nullptr;
+        if (s.atObjective || !unit || unit->kind != UnitKind::Patrol || !leader || !leader->GetPerson() ||
+            CountAlive(s.soldiers) == 0)
+        {
+            continue;
+        }
+        const float d = Distance(ToPos(leader->GetPerson()->Position()), s_mission.objective);
+        if (d < 1500)
+        {
+            near.push_back({d, &s});
+        }
+    }
+    std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+    int falling = 0;
+    for (const auto& [d, s] : near)
+    {
+        if (falling == 2)
+        {
+            break;
+        }
+        for (Walker& w : s_walkers)
+        {
+            w.stopped = w.stopped || w.group == s->group;
+        }
+        AIUnit* leader = s->group->Leader();
+        const Pos at = ToPos(leader->GetPerson()->Position());
+        Walk(*s, {Nearest(Away(s_mission.objective, at, -80), 40, StandingGround)});
+        s_walkers.back().reinforcing = true;
+        Waypoints(s->group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"; gpcampgroup "
+                            "setCombatMode \"RED\"");
+        s->atObjective = true;
+        falling++;
+        LOG_INFO(Mission, "Campaign: a patrol {:.0f} m out falls back on the objective", d);
+    }
+    if (falling > 0)
+    {
+        Hint(std::string(falling == 1 ? "A patrol is" : "Patrols are") + " falling back to defend the objective.");
+    }
 }
 
 void UpdateSquads()
@@ -2355,6 +2490,7 @@ void UpdateRunning()
     UpdateSquads();
     UpdateWalkers();
     UpdateAlarm();
+    UpdateCollapse();
     // still in the air: the mission area counts from the ground
     if (!s_onGround)
     {
@@ -2902,8 +3038,9 @@ void OpenScreen()
 {
     s_phase = Phase::Choosing;
     s_offers = Offers(s_state);
-    // never an insertion in the sea, a forest or a village
-    PlaceInsertions(s_offers, LandingGround);
+    // never an insertion in the sea, a forest or a village; on the base's
+    // side of the objective; a recon's off the roads, by woods
+    PlaceInsertions(s_offers, InsertionCost);
     BuildIslandMap();
     s_selected = 0;
     s_confirmNew = false;

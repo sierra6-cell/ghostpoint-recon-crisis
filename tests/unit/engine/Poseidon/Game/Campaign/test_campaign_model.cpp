@@ -275,6 +275,95 @@ TEST_CASE("Campaign: patrols on the roads between towns, checkpoints at crossroa
     CHECK(RequisitionFor(o, seen) == RequisitionFor(o, quiet) - 25);
 }
 
+TEST_CASE("Campaign: commotion brings more and bigger patrols round the objective", "[campaign]")
+{
+    CampaignState s = Front();
+    // one patrol of 4 on a road east of Far: within 3 km of Near, not of Side
+    Unit patrol;
+    patrol.id = 90;
+    patrol.kind = UnitKind::Patrol;
+    patrol.strength = patrol.startStrength = 4;
+    patrol.pos = {4500, 6000};
+    patrol.route = {5500, 6000};
+    s.units.push_back(patrol);
+    const auto offers = Offers(s);
+    const auto near = std::find_if(offers.begin(), offers.end(), [](const MissionOffer& o) { return o.title == "Assault Near"; });
+    const auto recon = std::find_if(offers.begin(), offers.end(), [](const MissionOffer& o) { return o.title == "Recon Side"; });
+    REQUIRE(near != offers.end());
+    REQUIRE(recon != offers.end());
+    auto patrols = [](const CampaignState& c)
+    {
+        return std::count_if(c.units.begin(), c.units.end(),
+                             [](const Unit& u) { return u.kind == UnitKind::Patrol && u.strength > 0; });
+    };
+
+    // a quiet recon: nothing changes
+    CampaignState quiet = s;
+    MissionResult r;
+    r.friendlyStart = 4;
+    r.objectiveDone = true;
+    Apply(quiet, *recon, r);
+    CHECK(quiet.FindUnit(90)->strength == 4);
+
+    // a recon that was seen: +1
+    CampaignState seen = s;
+    MissionResult spotted = r;
+    spotted.alerted = true;
+    Apply(seen, *recon, spotted);
+    CHECK(seen.FindUnit(90)->strength == 4); // Side is 2 km off its road: no
+    CampaignState seenNear = s;
+    MissionOffer reconNear = *near;
+    reconNear.type = MissionType::Recon;
+    Apply(seenNear, reconNear, spotted);
+    CHECK(seenNear.FindUnit(90)->strength == 5);
+
+    // assaults: +2 each, up to 8; and with only the one patrol round, a new
+    // one comes out between the nearest enemy towns
+    CampaignState hot = s;
+    const auto before = patrols(hot);
+    const auto lines = Apply(hot, *near, r);
+    CHECK(hot.FindUnit(90)->strength == 6);
+    CHECK(patrols(hot) == before + 1);
+    CHECK(std::any_of(lines.begin(), lines.end(),
+                      [](const std::string& l) { return l.find("stepped up its patrols") != std::string::npos; }));
+    for (int i = 0; i < 3; i++)
+    {
+        Apply(hot, *near, r);
+    }
+    CHECK(hot.FindUnit(90)->strength == 8);
+}
+
+TEST_CASE("Campaign: insertions stay between the base and the objective", "[campaign]")
+{
+    CampaignState s = Front();
+    auto offers = Offers(s);
+    const Pos base{1000, 6000};
+    // nothing usable within 1 km of the line from the base, except well round
+    // the far side of each objective
+    PlaceInsertions(offers,
+                    [&](const MissionOffer& o, Pos p)
+                    {
+                        return Distance(p, base) > Distance(o.objective, base) ? 0.f : InsertionUnusable;
+                    });
+    for (const MissionOffer& o : offers)
+    {
+        // kept where they were (nothing usable on the base's side): never
+        // moved round behind the objective
+        CHECK(Distance(o.insertion, base) < Distance(o.objective, base));
+    }
+    // a spot near woods wins over the first one
+    auto woods = Offers(s);
+    const MissionOffer first = woods.front();
+    PlaceInsertions(woods, [&](const MissionOffer& o, Pos p)
+                    { return o.id == first.id ? Distance(p, {first.objective.x, first.objective.z + 400}) : 0.f; });
+    CHECK(Distance(woods.front().insertion, {first.objective.x, first.objective.z + 400}) <
+          Distance(first.insertion, {first.objective.x, first.objective.z + 400}));
+    const float off = std::fabs(std::atan2(woods.front().insertion.x - first.objective.x,
+                                           woods.front().insertion.z - first.objective.z) -
+                                std::atan2(first.insertion.x - first.objective.x, first.insertion.z - first.objective.z));
+    CHECK(off <= 1.05f); // at most 60 degrees round
+}
+
 TEST_CASE("Campaign: the command post's documents pin down the garrisons near it", "[campaign]")
 {
     CampaignState s = Front();

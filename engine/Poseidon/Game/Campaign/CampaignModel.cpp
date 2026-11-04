@@ -141,6 +141,16 @@ constexpr float MaxPatrolRoad = 3500;         // towns this close have a patrol 
 constexpr size_t MaxRoadPatrols = 10;
 constexpr size_t MaxCheckpoints = 10;
 constexpr int AlertPenalty = 25;              // requisition lost when a patrol warned the objective
+constexpr int MaxPatrolStrength = 8;          // what commotion can build a patrol up to
+
+// The point on the road from `a` to `b` nearest `p`.
+Pos ClosestOnRoad(Pos a, Pos b, Pos p)
+{
+    const float dx = b.x - a.x, dz = b.z - a.z;
+    const float length2 = dx * dx + dz * dz;
+    const float t = length2 < 1 ? 0 : std::clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / length2, 0.f, 1.f);
+    return {a.x + dx * t, a.z + dz * t};
+}
 
 // `target` lies past another enemy-held site intel knows of, on the way from
 // `base`: within 700 m of the line and nearer the base than the target is.
@@ -789,40 +799,52 @@ std::string SupportText(int soldiers)
 
 void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<bool(Pos)>& usable)
 {
+    PlaceInsertions(offers, [&](const MissionOffer&, Pos p) { return usable(p) ? 0.f : InsertionUnusable; });
+}
+
+void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<float(const MissionOffer&, Pos)>& cost)
+{
     for (MissionOffer& o : offers)
     {
-        if (usable(o.insertion))
-        {
-            continue;
-        }
         const float d = Distance(o.objective, o.insertion);
         const float heading = std::atan2(o.insertion.x - o.objective.x, o.insertion.z - o.objective.z);
-        bool placed = false;
-        // the same distance first, turned a little more each way, then closer
-        // in, then a little further out
+        // from the base the insertion is on the way in: turned at most 60
+        // degrees off it (anywhere round for the landing, with no base yet)
+        const int steps = o.landing ? 12 : 4;
+        Pos best = o.insertion;
+        float bestCost = InsertionUnusable;
+        // the same distance, turned a little more each way, closer in, a
+        // little further out; a little extra cost for each turn and change of
+        // distance, so a spot as good nearer the first one wins
         for (const float scale : {1.0f, 0.8f, 0.6f, 1.3f})
         {
-            for (int step = 1; step <= 12 && !placed; step++)
+            for (int step = 0; step <= steps; step++)
             {
                 for (const float sign : {1.0f, -1.0f})
                 {
+                    if (step == 0 && sign < 0)
+                    {
+                        continue;
+                    }
                     const float a = heading + sign * step * 0.2618f; // 15 degrees
                     const Pos p{o.objective.x + std::sin(a) * d * scale, o.objective.z + std::cos(a) * d * scale};
-                    if (usable(p))
+                    const float c = cost(o, p);
+                    if (c >= InsertionUnusable)
                     {
-                        o.insertion = p;
-                        placed = true;
-                        break;
+                        continue;
+                    }
+                    const float total = c + step * 2.f + std::fabs(1 - scale) * 20.f;
+                    if (total < bestCost)
+                    {
+                        best = p;
+                        bestCost = total;
                     }
                 }
             }
-            if (placed)
-            {
-                break;
-            }
         }
-        if (placed)
+        if (bestCost < InsertionUnusable && Distance(best, o.insertion) > 1)
         {
+            o.insertion = best;
             Finish(o, o.type == MissionType::Assault ? AssaultMargin : ReconMargin);
         }
     }
@@ -1191,8 +1213,56 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     }
     if (result.alerted)
     {
-        lines.push_back("A patrol saw the team and warned the garrison (-" + std::to_string(AlertPenalty) +
+        lines.push_back("The team was seen and the garrison warned (-" + std::to_string(AlertPenalty) +
                         " requisition).");
+    }
+
+    // the commotion: the patrols on the roads round the objective are
+    // reinforced (by 2 after an assault, by 1 when the team was seen, up to
+    // 8), and with fewer than 2 of them a new one comes out on the road
+    // between the two enemy-held towns nearest the objective
+    const int stepUp = offer.type == MissionType::Assault ? 2 : result.alerted ? 1 : 0;
+    if (stepUp > 0)
+    {
+        int nearby = 0;
+        bool stepped = false;
+        for (Unit& u : state.units)
+        {
+            if (u.side != Side::East || u.kind != UnitKind::Patrol || u.strength <= 0 ||
+                Distance(ClosestOnRoad(u.pos, u.route, offer.objective), offer.objective) > Vicinity)
+            {
+                continue;
+            }
+            nearby++;
+            const int before = u.strength;
+            u.strength = std::min(MaxPatrolStrength, u.strength + stepUp);
+            stepped = stepped || u.strength > before;
+        }
+        if (nearby < 2)
+        {
+            std::vector<const Site*> held;
+            for (const Site& site : state.sites)
+            {
+                if (site.owner == Side::East && site.kind != SiteKind::Hill && site.id != offer.siteId &&
+                    Distance(site.pos, offer.objective) <= Vicinity)
+                {
+                    held.push_back(&site);
+                }
+            }
+            std::sort(held.begin(), held.end(), [&](const Site* a, const Site* b)
+                      { return Distance(a->pos, offer.objective) < Distance(b->pos, offer.objective); });
+            if (held.size() >= 2 && Distance(held[0]->pos, held[1]->pos) <= MaxPatrolRoad)
+            {
+                const Pos from = held[0]->pos, to = held[1]->pos;
+                Unit& patrol = AddUnit(state, Side::East, UnitKind::Patrol, RandInt(state, 4, 6), Towards(from, to, 200), -1);
+                patrol.route = Towards(to, from, 200);
+                stepped = true;
+            }
+        }
+        if (stepped)
+        {
+            lines.push_back("The enemy has stepped up its patrols round " + siteName + ".");
+        }
     }
 
     const int points = RequisitionFor(offer, result);
