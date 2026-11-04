@@ -31,10 +31,14 @@ void CloseFromBriefing();
 // about to start), offering only the weapons `allowed` passes and the
 // attachment options `options` passes (by slot and label: "Optic",
 // "AN/PVS-4"; null: all; a soldier keeps what he has whatever they say);
-// false when there is nothing to pick or it is open.
+// and with `kits`, each soldier's class may be changed there (the pool of
+// another kit class the filter passes; his own always); false when there is
+// nothing to pick or it is open.
 using WeaponFilter = bool (*)(const char* weaponClass);
 using OptionFilter = bool (*)(const char* slot, const char* label);
-bool OpenFor(AIGroup* group, WeaponFilter allowed = nullptr, OptionFilter options = nullptr);
+using KitFilter = bool (*)(const char* kit);
+bool OpenFor(AIGroup* group, WeaponFilter allowed = nullptr, OptionFilter options = nullptr,
+             KitFilter kits = nullptr);
 // The soldiers' loadouts were changed outside the screen (the campaign's
 // binoculars and NVGs): the briefing, when it closes, takes them as they
 // are rather than put its own weapon pool back over them.

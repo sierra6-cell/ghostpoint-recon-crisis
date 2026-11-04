@@ -70,7 +70,8 @@ struct Entry
 {
     int id = 0;       // the soldier's ID in the group
     std::string name; // "Sgt. Smith"
-    std::string kit;  // "Rifleman"
+    std::string kit;    // "Rifleman" (the one picked for him)
+    std::string ownKit; // his soldier class's
     Slot slots[KindCount];
 };
 
@@ -89,6 +90,10 @@ bool s_changedInBriefing = false;
 // the campaign's armory)
 WeaponFilter s_allowed = nullptr;
 OptionFilter s_options = nullptr;
+// the soldier classes he may be changed to (null: his own only), and the
+// side's pools they come from
+KitFilter s_kits = nullptr;
+const ParamEntry* s_sidePools = nullptr;
 
 bool Alive(const AIUnit* unit)
 {
@@ -558,6 +563,8 @@ void Close(bool apply)
     s_open = false;
     s_allowed = nullptr;
     s_options = nullptr;
+    s_kits = nullptr;
+    s_sidePools = nullptr;
     s_entries.clear();
     if (GEngine)
     {
@@ -565,8 +572,11 @@ void Close(bool apply)
     }
 }
 
-// Fills a slot from the pool `list` (may be null) and his weapon `own`.
-void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const WeaponType* own, bool optional)
+// Fills a slot from the pool `list` (may be null) and his weapon `own`; with
+// `fromPool` (a new class for him), his own weapon when it is not in the pool
+// stays a choice but the pool's first (or none) is picked, with `magazines`.
+void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const WeaponType* own, bool optional,
+              bool fromPool = false, int magazines = 0)
 {
     slot.current = own ? (const char*)own->GetName() : "";
     slot.currentCounts = CountsOf(ai, own);
@@ -602,6 +612,7 @@ void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const Weap
         inPool = inPool || his;
         slot.weapons.push_back(his ? slot.current : base.empty() ? std::string((const char*)name) : base);
     }
+    const size_t poolCount = slot.weapons.size() - (optional ? 1 : 0);
     if (!inPool)
     {
         slot.weapons.insert(slot.weapons.begin() + (optional ? 1 : 0), slot.current);
@@ -613,6 +624,13 @@ void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const Weap
         {
             slot.choice = static_cast<int>(i);
         }
+    }
+    if (fromPool && !inPool && (optional || poolCount > 0))
+    {
+        // none (optional), or the pool's first (after his own)
+        slot.choice = optional ? 0 : 1;
+        slot.counts = slot.weapons[slot.choice].empty() ? std::vector<int>()
+                                                         : DefaultCounts(slot.weapons[slot.choice], {}, magazines);
     }
     // nothing to choose: a soldier with no launcher in a kit class without any
     slot.shown = slot.weapons.size() > 1;
@@ -656,7 +674,7 @@ bool ChangedInBriefing()
     return s_changedInBriefing;
 }
 
-bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options)
+bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options, KitFilter kits)
 {
     // as from the briefing: the briefing (still to close) takes the picks
     // from the soldiers rather than put its own loadouts back over them
@@ -667,11 +685,13 @@ bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options)
     // (for this time only: Close forgets them)
     s_allowed = allowed;
     s_options = options;
+    s_kits = kits;
     const bool opened = Open(group, true);
     if (!opened)
     {
         s_allowed = nullptr;
         s_options = nullptr;
+        s_kits = nullptr;
     }
     return opened;
 }
@@ -741,6 +761,7 @@ bool Open(AIGroup* group, bool fromBriefing)
             entry.id = id;
             entry.name = (const char*)person->GetInfo()._name;
             entry.kit = (const char*)kitName;
+            entry.ownKit = entry.kit;
             for (int k = 0; k < KindCount; k++)
             {
                 FillSlot(entry.slots[k], pool->FindEntry(Kinds[k].pool), person, WeaponIn(person, Kinds[k].mask),
@@ -756,6 +777,7 @@ bool Open(AIGroup* group, bool fromBriefing)
     s_entries = std::move(entries);
     s_group = group;
     s_side = side;
+    s_sidePools = sidePools;
     s_open = true;
     s_fromBriefing = fromBriefing;
     if (GEngine)
@@ -974,6 +996,54 @@ void Draw()
         ImGui::SetWindowFontScale(1.0f);
         ImGui::SameLine();
         ImGui::TextColored(ImColor(Dim), "  %s", entry.kit.c_str());
+        // his class (the campaign): another kit class's pool for him
+        if (s_kits && s_sidePools && s_group)
+        {
+            ImGui::TextColored(ImColor(Dim), "Class:");
+            for (int c = 0; c < s_sidePools->GetEntryCount(); c++)
+            {
+                const ParamEntry& kitPool = s_sidePools->GetEntry(c);
+                if (!kitPool.IsClass() || !kitPool.FindEntry(Kinds[0].pool))
+                {
+                    continue;
+                }
+                const std::string kitName = (const char*)kitPool.GetName();
+                const bool mine = stricmp(kitName.c_str(), entry.ownKit.c_str()) == 0;
+                if (!mine && !s_kits(kitName.c_str()))
+                {
+                    continue;
+                }
+                const bool on = stricmp(kitName.c_str(), entry.kit.c_str()) == 0;
+                ImGui::SameLine();
+                ImGui::PushID(c);
+                if (on)
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Button, Accent);
+                    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(16, 16, 16, 255));
+                }
+                const bool clicked = ImGui::SmallButton(kitName.c_str());
+                if (on)
+                {
+                    ImGui::PopStyleColor(2);
+                }
+                ImGui::PopID();
+                AIUnit* unit = s_group->UnitWithID(entry.id);
+                if (clicked && !on && Alive(unit))
+                {
+                    // his slots again, from the new class's pools
+                    Person* person = unit->GetPerson();
+                    entry.kit = kitName;
+                    for (int k = 0; k < KindCount; k++)
+                    {
+                        entry.slots[k] = Slot();
+                        FillSlot(entry.slots[k], kitPool.FindEntry(Kinds[k].pool), person,
+                                 WeaponIn(person, Kinds[k].mask), Kinds[k].optional, !mine, Kinds[k].magazines);
+                    }
+                    s_openAttachments = false;
+                    LOG_INFO(AI, "Weapon select: {} now {}", entry.name, entry.kit);
+                }
+            }
+        }
         ImGui::Spacing();
         const float tileW = ImGui::GetContentRegionAvail().x / 4 - ImGui::GetStyle().ItemSpacing.x;
         const float tileH = std::max(84.0f, tileW * 0.42f);

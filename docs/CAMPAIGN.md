@@ -151,12 +151,21 @@ hours it is not refreshed.
   killed, up to 50 for bringing the team back, 25 for a command post's
   documents, 40 for a secondary objective; 25 off when a patrol warned the
   garrison. They are spent in the **armory** on the campaign screen, each
-  item once the task force holds enough sites: suppressors (120, 1 site),
-  the M240 for the gunners (150, 1), night vision scopes on every weapon
-  that takes them (200, 2), the Carl Gustaf (200, 2), the M82 (250, 3), the
-  Stinger (200, 3), the OICW (300, 4). Until bought, those weapons and
-  attachment options are not on the gear screen (a soldier keeps what he
-  has); everything else is there from the start.
+  item once the task force holds enough sites: double magazines (100, no
+  site), reflex sights (100, 1 site), the Aimpoint (and the M4 CCO; 150, 1),
+  the ACOG (200, 2), suppressors (300, 1), the M240 and MG3 for the gunners
+  (150, 1), the sniper class (300, 1), then the SR-25 (250 more, 1) and the
+  M82 (300 more, 2), night vision scopes on every weapon that takes them
+  (200, 2), the Carl Gustaf (200, 2), the Stinger (200, 3). Until bought,
+  those weapons, attachment options and the class are not on the gear
+  screen (a soldier keeps what he has); everything else is there from the
+  start: iron sights and single magazines, the M249 and M60 for the
+  gunners. The OICW is out of the campaign for now.
+- The gear screen has a class choice for each soldier (Rifleman, Support,
+  Specialist, and Sniper once bought): his weapons are then picked from that
+  class's pool (the pool's first weapon is picked for him at once; his own
+  stays a choice). It holds for the mission: the next starts from the
+  template's classes again.
 - For now lost team members are replaced at once; the roster comes next.
 
 Save file: `<user content>/campaign/Eden.gpc` (Documents\Cold War Assault),

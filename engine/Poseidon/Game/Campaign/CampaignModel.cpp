@@ -1597,18 +1597,30 @@ const char* EchelonName(Echelon echelon)
 
 const std::vector<ArmoryItem>& Armory()
 {
+    // {id, name, description, cost, sites held, needs (another item first),
+    //  weapons, attachment options (label or part of one), kit classes}
     static const std::vector<ArmoryItem> items = {
-        {"suppressors", "Suppressors", "Suppressed MP5s and pistols, and the suppressor attachments.", 120, 1,
-         {"GR_MP5SD", "GR_M9SD", "GR_M92FSSD"}, {"Suppress"}},
-        {"m240", "M240 for the gunners", "The M240G in the gunner's kit: 7.62 mm belts, 100 a box.", 150, 1,
-         {"GR_M240"}, {}},
-        {"nvscope", "Night vision scopes", "The AN/PVS-4 on every weapon that takes it (and the M240's).", 200, 2,
-         {"GR_M240NV"}, {"AN/PVS-4"}},
-        {"carlgustaf", "Carl Gustaf", "The 84 mm recoilless rifle for the demolitions man.", 200, 2,
-         {"CarlGustavLauncher"}, {}},
-        {"m82", "M82 heavy sniper rifle", "The .50 calibre M82 for the sniper's kit.", 250, 3, {"GR_M82"}, {}},
-        {"stinger", "Stinger", "Shoulder-fired anti-aircraft missiles.", 200, 3, {"AALauncher"}, {}},
-        {"oicw", "OICW", "The OICW, with its 20 mm launcher.", 300, 4, {"GR_OICW", "GR_OICWGL"}, {}},
+        {"doublemags", "Double magazines", "Two magazines taped together: the second one in at once.", 100, 0, "",
+         {}, {"Double"}, {}},
+        {"reflex", "Reflex sights", "A red dot sight for the rifles.", 100, 1, "", {}, {"Reflex"}, {}},
+        {"aimpoint", "Aimpoint", "The Aimpoint sight for the rifles, and the M4 with its CCO.", 150, 1, "",
+         {"GR_M4CCO"}, {"Aimpoint"}, {}},
+        {"acog", "ACOG", "The 4x ACOG for the rifles, the M240 and the sniper rifles.", 200, 2, "", {}, {"ACOG"},
+         {}},
+        {"suppressors", "Suppressors", "Suppressed MP5s and pistols, and the suppressor attachments.", 300, 1, "",
+         {"GR_MP5SD", "GR_M9SD", "GR_M92FSSD"}, {"Suppress"}, {}},
+        {"m240", "M240 for the gunners", "The M240G (and the MG3) in the gunner's kit: 7.62 mm belts, 100 a box.",
+         150, 1, "", {"GR_M240", "GR_MG3"}, {}, {}},
+        {"sniper", "Snipers", "The sniper class on the gear screen: the M24, M21, M98, L96 and PSG1.", 300, 1, "",
+         {}, {}, {"Sniper"}},
+        {"sr25", "SR-25", "The semi-automatic SR-25 for the snipers.", 250, 1, "sniper", {"GR_SR25"}, {}, {}},
+        {"m82", "M82 heavy sniper rifle", "The .50 calibre M82 for the snipers.", 300, 2, "sniper", {"GR_M82"}, {},
+         {}},
+        {"nvscope", "Night vision scopes", "The AN/PVS-4 on every weapon that takes it (and the M240's).", 200, 2, "",
+         {"GR_M240NV"}, {"AN/PVS-4"}, {}},
+        {"carlgustaf", "Carl Gustaf", "The 84 mm recoilless rifle for the demolitions man.", 200, 2, "",
+         {"CarlGustavLauncher"}, {}, {}},
+        {"stinger", "Stinger", "Shoulder-fired anti-aircraft missiles.", 200, 3, "", {"AALauncher"}, {}, {}},
     };
     return items;
 }
@@ -1656,6 +1668,11 @@ std::string CannotUnlock(const CampaignState& state, const std::string& id)
     {
         return "unlocked";
     }
+    if (!item->needs.empty() && !Unlocked(state, item->needs))
+    {
+        const ArmoryItem* first = FindItem(item->needs);
+        return "needs " + (first ? first->name : item->needs) + " first";
+    }
     if (SitesHeld(state) < item->sitesHeld)
     {
         return "needs " + std::to_string(item->sitesHeld) + (item->sitesHeld == 1 ? " site" : " sites") + " held";
@@ -1683,6 +1700,14 @@ bool Unlock(CampaignState& state, const std::string& id)
 
 bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)
 {
+    // out of the campaign for now
+    for (const char* withdrawn : {"GR_OICW", "GR_OICWGL"})
+    {
+        if (SameText(withdrawn, weaponClass))
+        {
+            return false;
+        }
+    }
     for (const ArmoryItem& item : Armory())
     {
         for (const std::string& w : item.weapons)
@@ -1703,6 +1728,21 @@ bool OptionAllowed(const CampaignState& state, const std::string& label)
         for (const std::string& o : item.options)
         {
             if (label.find(o) != std::string::npos && !Unlocked(state, item.id))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool KitAllowed(const CampaignState& state, const std::string& kit)
+{
+    for (const ArmoryItem& item : Armory())
+    {
+        for (const std::string& k : item.kits)
+        {
+            if (SameText(k, kit) && !Unlocked(state, item.id))
             {
                 return false;
             }

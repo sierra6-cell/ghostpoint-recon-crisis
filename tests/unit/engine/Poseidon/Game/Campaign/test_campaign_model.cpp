@@ -735,22 +735,50 @@ TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow",
     CHECK_FALSE(WeaponAllowed(s, "gr_m240nv"));
     CHECK_FALSE(OptionAllowed(s, "AN/PVS-4"));
     CHECK_FALSE(OptionAllowed(s, "Suppressed"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_M4CCO"));
+    CHECK_FALSE(OptionAllowed(s, "Reflex"));
+    CHECK_FALSE(OptionAllowed(s, "Aimpoint"));
+    CHECK_FALSE(OptionAllowed(s, "ACOG"));
+    CHECK_FALSE(OptionAllowed(s, "Double"));
+    CHECK_FALSE(KitAllowed(s, "Sniper"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_SR25"));
+    // the OICW: not at all
+    CHECK_FALSE(WeaponAllowed(s, "GR_OICW"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_OICWGL"));
     // and the rest there from the start
     CHECK(WeaponAllowed(s, "GR_M249"));
+    CHECK(WeaponAllowed(s, "GR_M60"));
     CHECK(WeaponAllowed(s, "GR_M4"));
-    CHECK(OptionAllowed(s, "ACOG"));
+    CHECK(WeaponAllowed(s, "GR_M24"));
+    CHECK(OptionAllowed(s, "Iron sights"));
+    CHECK(OptionAllowed(s, "Single"));
+    CHECK(OptionAllowed(s, "Scope"));
+    CHECK(KitAllowed(s, "Rifleman"));
+    CHECK(KitAllowed(s, "Support"));
 
     CHECK(CannotUnlock(s, "nvscope") == "needs 2 sites held");
+    CHECK(CannotUnlock(s, "sr25") == "needs Snipers first");
     CHECK(CannotUnlock(s, "m240").empty());
     REQUIRE(Unlock(s, "m240"));
     CHECK(s.requisition == 10);
     CHECK(WeaponAllowed(s, "GR_M240"));
     CHECK_FALSE(WeaponAllowed(s, "GR_M240NV")); // the night scope is its own item
     CHECK(CannotUnlock(s, "m240") == "unlocked");
-    CHECK(CannotUnlock(s, "suppressors") == "needs 120 requisition");
+    CHECK(WeaponAllowed(s, "GR_MG3"));
+    CHECK(CannotUnlock(s, "suppressors") == "needs 300 requisition");
     CHECK_FALSE(Unlock(s, "suppressors"));
     CHECK(s.requisition == 10);
     CHECK(s.log.back().find("requisitioned M240 for the gunners") != std::string::npos);
+
+    // the snipers, then the SR-25 on top
+    s.requisition = 550;
+    REQUIRE(Unlock(s, "sniper"));
+    CHECK(KitAllowed(s, "sniper"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_SR25"));
+    CHECK(CannotUnlock(s, "sr25").empty());
+    REQUIRE(Unlock(s, "sr25"));
+    CHECK(WeaponAllowed(s, "GR_SR25"));
+    CHECK(s.requisition == 0);
 
     // saved
     CampaignState back;

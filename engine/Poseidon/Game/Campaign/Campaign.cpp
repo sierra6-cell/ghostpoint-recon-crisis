@@ -3148,6 +3148,11 @@ bool ArmoryWeapon(const char* weaponClass)
     return WeaponAllowed(s_state, weaponClass);
 }
 
+bool ArmoryKit(const char* kit)
+{
+    return KitAllowed(s_state, kit);
+}
+
 bool ArmoryOption(const char*, const char* label)
 {
     return OptionAllowed(s_state, label);
@@ -3487,7 +3492,7 @@ void Draw()
             // the team's gear picked first (the mission waits), on soldiers
             // still standing where the mission began: built once it closes
             // (picked aboard the Black Hawk, the picks did not stay)
-            s_phase = WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption) ? Phase::Gear : Phase::Running;
+            s_phase = WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption, ArmoryKit) ? Phase::Gear : Phase::Running;
             if (s_phase == Phase::Running)
             {
                 StartRunning();

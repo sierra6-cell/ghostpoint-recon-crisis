@@ -280,8 +280,10 @@ const char* EchelonName(Echelon echelon);
 
 // The armory: what requisition buys. Each item unlocks weapons (classes, in
 // the gear screen) and attachment options (by label: "AN/PVS-4", or part of
-// one: "Suppress"), for so many points, once the task force holds so many
-// sites. Everything not in an item is there from the start.
+// one: "Suppress") and kit classes (the gear screen's class choice:
+// "Sniper"), for so many points, once the task force holds so many sites
+// (and has bought the item it `needs` first). Everything not in an item is
+// there from the start, except the OICW, which is out of the campaign for now.
 struct ArmoryItem
 {
     std::string id;
@@ -289,8 +291,10 @@ struct ArmoryItem
     std::string description;
     int cost = 0;
     int sitesHeld = 0;
+    std::string needs; // an item bought first ("": none)
     std::vector<std::string> weapons;
     std::vector<std::string> options;
+    std::vector<std::string> kits;
 };
 const std::vector<ArmoryItem>& Armory();
 int SitesHeld(const CampaignState& state);
@@ -299,7 +303,9 @@ bool Unlocked(const CampaignState& state, const std::string& id);
 std::string CannotUnlock(const CampaignState& state, const std::string& id);
 // Buys `id`: the points paid, a line in the log; false when it cannot be.
 bool Unlock(CampaignState& state, const std::string& id);
-// Whether the gear screen may offer a weapon class / an attachment option.
+// Whether the gear screen may offer a weapon class / an attachment option /
+// a soldier class (kit).
 bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass);
 bool OptionAllowed(const CampaignState& state, const std::string& label);
+bool KitAllowed(const CampaignState& state, const std::string& kit);
 } // namespace Poseidon::Campaign
