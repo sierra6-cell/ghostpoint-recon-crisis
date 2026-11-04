@@ -610,7 +610,14 @@ bool ChangedInBriefing()
 
 bool OpenFor(AIGroup* group)
 {
-    return !s_open && Open(group, false);
+    // as from the briefing: the briefing (still to close) takes the picks
+    // from the soldiers rather than put its own loadouts back over them
+    return !s_open && Open(group, true);
+}
+
+void LoadoutsChanged()
+{
+    s_changedInBriefing = true;
 }
 
 void CloseFromBriefing()

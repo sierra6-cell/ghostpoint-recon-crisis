@@ -51,6 +51,9 @@ namespace
 enum class Phase
 {
     Idle,
+    Pending,  // started by the mission's init, during its briefing: the screen
+              // opens once the briefing has closed (it would put its own
+              // loadouts back over the gear picked after it otherwise)
     Choosing, // the campaign screen: pick a mission
     Gear,     // the gear screen for the picked mission; built once it closes
     Running,  // the mission is being played
@@ -1377,6 +1380,9 @@ void Equip(AIGroup* group, bool night)
     }
     LOG_INFO(Mission, "Campaign: equipped {} ({} binoculars, {} NVGs{})", (const char*)group->GetName(), binoculars,
              nvgs, failed ? ", " + std::to_string(failed) + " would not fit" : std::string());
+    // the briefing (it closes after the campaign has built the mission)
+    // must not put its own loadouts back over these
+    WeaponSelect::LoadoutsChanged();
 }
 
 void BuildMission()
@@ -2478,7 +2484,9 @@ void Start()
         }
     }
     s_clock = Now();
-    OpenScreen();
+    // the screen once the briefing has closed: Update runs only when the
+    // mission is under way
+    s_phase = Phase::Pending;
 }
 
 void Reset()
@@ -2515,6 +2523,15 @@ void Update()
         return;
     }
     s_clock = Now();
+    if (s_phase == Phase::Pending)
+    {
+        // the last mission's orders go (the next briefing would show them);
+        // this one's are written when it is built
+        std::error_code ec;
+        std::filesystem::remove(std::filesystem::path((const char*)GetMissionDirectory()) / "briefing.html", ec);
+        OpenScreen();
+        return;
+    }
     // the gear picked: now the mission is built
     if (s_phase == Phase::Gear && !WeaponSelect::IsOpen())
     {
