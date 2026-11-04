@@ -1082,7 +1082,8 @@ std::vector<uint8_t> DrawSight(GR::SightKind kind, float zoom, int size = 1024)
     }
     switch (kind)
     {
-        case GR::SightKind::LAW: o.marks = RangeMarks(LawRound, 50, 300, 50); break;
+        // (the M72's range line: 50 to 350 m every 25 m)
+        case GR::SightKind::LAW: o.marks = RangeMarks(LawRound, 50, 350, 25); break;
         case GR::SightKind::RPG75: o.marks = RangeMarks(Rpg75Round, 100, 300, 50); break;
         case GR::SightKind::CarlGustav: o.marks = RangeMarks(CarlGustavRound, 200, 700, 100); break;
         case GR::SightKind::PGO: o.marks = RangeMarks(Rpg75Round, 200, 500, 100); break; // the RPG's ammunition
