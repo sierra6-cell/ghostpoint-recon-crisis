@@ -36,6 +36,9 @@ Gameplay systems to come back to after the first playable version.
   - A few seconds between the objectives being done and the mission
     ending, so it is less abrupt: the camera circling the objective, say.
     Later, the campaign's cutscenes reworked to make it more immersive.
+  - Music by situation: go through the game's music (CfgMusic), sort the
+    tracks by feel, and play them where they fit (say Slow Blades and Heroes
+    at the start or end of night recons, Flashpoint for big assaults).
   - A recon report on the map screen during recon missions: what was seen
     (armour, infantry, aircraft, trucks, support vehicles and ammo) and how
     many of each, which sets the intel and so the assault's make-up; a
