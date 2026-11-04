@@ -364,6 +364,52 @@ TEST_CASE("Campaign: insertions stay between the base and the objective", "[camp
     CHECK(off <= 1.05f); // at most 60 degrees round
 }
 
+TEST_CASE("Campaign: a checkpoint known on the way in is an assault's secondary objective", "[campaign]")
+{
+    CampaignState s = Front();
+    // a checkpoint by the road into Near, known to intel (seen on a recon)
+    Unit checkpoint;
+    checkpoint.id = 91;
+    checkpoint.kind = UnitKind::Checkpoint;
+    checkpoint.strength = checkpoint.startStrength = 3;
+    checkpoint.pos = {2000, 6250};
+    s.units.push_back(checkpoint);
+    Intel seen;
+    seen.unitId = 91;
+    seen.kind = UnitKind::Checkpoint;
+    seen.pos = checkpoint.pos;
+    seen.low = seen.high = 3;
+    seen.confidence = 0.8f;
+    s.intel.push_back(seen);
+
+    const auto offers = Offers(s);
+    const auto near = std::find_if(offers.begin(), offers.end(), [](const MissionOffer& o) { return o.title == "Assault Near"; });
+    const auto side = std::find_if(offers.begin(), offers.end(), [](const MissionOffer& o) { return o.title == "Assault Side"; });
+    REQUIRE(near != offers.end());
+    REQUIRE(side != offers.end());
+    CHECK(near->secondaryUnitId == 91);
+    CHECK(side->secondaryUnitId == -1); // far off its way in
+    CHECK(Distance(near->centre, near->secondary) + 250 < near->boundary); // inside the mission area
+    CHECK(OrdersFor(s, *near).objectives.size() == 3);
+
+    MissionResult r;
+    r.objectiveDone = true;
+    r.friendlyStart = 4;
+    MissionResult cleared = r;
+    cleared.secondaryDone = true;
+    CHECK(RequisitionFor(*near, cleared) == RequisitionFor(*near, r) + 40);
+    // the insertion moved: the secondary still inside
+    auto moved = offers;
+    PlaceInsertions(moved, [](const MissionOffer& o, Pos p) { return o.secondaryUnitId >= 0 ? Distance(p, {1900, 5700}) : 0.f; });
+    for (const MissionOffer& o : moved)
+    {
+        if (o.secondaryUnitId >= 0)
+        {
+            CHECK(Distance(o.centre, o.secondary) + 250 < o.boundary);
+        }
+    }
+}
+
 TEST_CASE("Campaign: the command post's documents pin down the garrisons near it", "[campaign]")
 {
     CampaignState s = Front();

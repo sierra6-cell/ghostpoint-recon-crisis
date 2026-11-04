@@ -113,7 +113,13 @@ Missions.
      tracks, as near woods as can be.
    - Leaving the mission area gives a warning; 200 m further fails the
      mission. Losing the whole team fails it too.
-5. **Debriefing**: what happened; the campaign is saved at once. **Next
+   - Secondary objective: a checkpoint intel knows of (seen on a recon,
+     say) within 500 m of an assault's way in, and 250 m or more short of
+     the objective, is the assault's secondary objective: on the map and in
+     the plan, the mission area taken out to it, +40 requisition when no one
+     of it is left within 150 m.
+5. **Debriefing**: once the objective is done, 7 seconds of the camera
+   circling it first. Then what happened; the campaign is saved at once. **Next
    mission** starts the campaign mission again (as the pause menu's Retry)
    and opens on planning the next one; **Exit campaign** goes to the main
    menu. The campaign screen has an **Exit** button too (it asks first:

@@ -58,6 +58,7 @@ enum class Phase
     Choosing, // the campaign screen: pick a mission
     Gear,     // the gear screen for the picked mission; built once it closes
     Running,  // the mission is being played
+    Outro,    // done: a few seconds of the camera round the objective
     Debrief,  // the result is shown; ending the mission next
 };
 
@@ -176,6 +177,10 @@ std::vector<Walker> s_walkers;
 // garrison warned, a group sent to reinforce it, fewer points
 bool s_alerted = false;
 bool s_collapsed = false; // the patrols near have fallen back on the objective
+bool s_secondaryDone = false; // the checkpoint on the way in cleared
+float s_outroStart = 0;        // the outro began (s_clock)
+constexpr float OutroSeconds = 7, OutroRadius = 70, OutroHeight = 25;
+void ShowDebrief();
 // an outpost's chairs by its TV table, for men off duty
 std::vector<Post> s_seats;
 
@@ -1125,6 +1130,10 @@ void MarkMission()
     FixedMarker("gpc_objective", s_mission.objective, assault ? "Destroy" : "Unknown", "ColorRed", objective);
     FixedMarker("gpc_insertion", s_mission.insertion, "Start", "ColorGreen",
                 s_mission.landing ? "LZ" : assault ? "Insertion" : "Insertion and return point");
+    if (s_mission.secondaryUnitId >= 0)
+    {
+        FixedMarker("gpc_secondary", s_mission.secondary, "Destroy", "ColorYellow", "Secondary: checkpoint");
+    }
     for (int k = 0; k < 40; k++)
     {
         const float a = k * 6.2831853f / 40;
@@ -1159,7 +1168,8 @@ void MarkMission()
     int k = 0;
     for (const Intel& i : s_state.intel)
     {
-        if (i.unitId == s_mission.targetUnitId || Distance(i.pos, s_mission.centre) > s_mission.boundary + 600)
+        if (i.unitId == s_mission.targetUnitId || i.unitId == s_mission.secondaryUnitId ||
+            Distance(i.pos, s_mission.centre) > s_mission.boundary + 600)
         {
             continue;
         }
@@ -1691,6 +1701,7 @@ void BuildMission()
     s_walkers.clear();
     s_alerted = false;
     s_collapsed = false;
+    s_secondaryDone = false;
     s_seats.clear();
     s_sightingMarkers = 0;
     Exec("showRadio true"); // the radio on the map: the fire teams' call is on it
@@ -2437,6 +2448,7 @@ void Finish(bool won)
     r.minutes = std::max(0, int((GameSeconds() - s_missionStartTime) / 60));
     r.documents = s_documentsTaken;
     r.alerted = s_alerted;
+    r.secondaryDone = s_secondaryDone;
     r.friendlyLost = r.friendlyStart - CountAlive(s_team);
     for (const Spawned& s : s_spawned)
     {
@@ -2469,6 +2481,10 @@ void Finish(bool won)
     RemoveBriefing(); // the next start opens on the campaign screen
     ObjectiveStatus(0, won || s_reconSeen ? "DONE" : "FAILED");
     ObjectiveStatus(1, won ? "DONE" : "FAILED");
+    if (s_mission.secondaryUnitId >= 0 && !s_secondaryDone)
+    {
+        ObjectiveStatus(2, "FAILED");
+    }
     WriteSave();
     for (const std::string& line : s_debrief)
     {
@@ -2480,12 +2496,45 @@ void Finish(bool won)
         s_phase = Phase::Idle;
         return;
     }
+    if (won)
+    {
+        // a few seconds with the camera circling the objective first
+        s_phase = Phase::Outro;
+        s_outroStart = s_clock;
+        const Pos p{s_mission.objective.x, s_mission.objective.z - OutroRadius};
+        Exec("gpcampcam = \"camera\" camCreate [" + Num(p.x) + ", " + Num(p.z) + ", " + Num(OutroHeight) +
+             "]; gpcampcam cameraEffect [\"internal\", \"back\"]; gpcampcam camSetTarget " +
+             ScriptPos(s_mission.objective) + "; gpcampcam camCommit 0");
+        return;
+    }
+    ShowDebrief();
+}
+
+// The debriefing's screen up (the mouse free for it).
+void ShowDebrief()
+{
     s_phase = Phase::Debrief;
     s_savedGrab = GEngine && GEngine->IsMouseGrabbed();
     if (GEngine)
     {
         GEngine->SetMouseGrab(false);
     }
+}
+
+// The outro: the camera round the objective, a quarter turn every few
+// seconds, then back to the player and the debriefing.
+void UpdateOutro()
+{
+    const float t = s_clock - s_outroStart;
+    if (t >= OutroSeconds)
+    {
+        Exec("gpcampcam cameraEffect [\"terminate\", \"back\"]; camDestroy gpcampcam");
+        ShowDebrief();
+        return;
+    }
+    const float a = 3.14159265f + t * 0.25f; // from the south, round to the west
+    const Pos p{s_mission.objective.x + OutroRadius * std::sin(a), s_mission.objective.z + OutroRadius * std::cos(a)};
+    Exec("gpcampcam camSetPos [" + Num(p.x) + ", " + Num(p.z) + ", " + Num(OutroHeight) + "]; gpcampcam camCommit 0.2");
 }
 
 void UpdateRunning()
@@ -2537,6 +2586,32 @@ void UpdateRunning()
         Hint("You are leaving the mission area. Turn back within " + std::to_string(int(OutsideFail - out)) +
              " m or the mission fails.");
         s_nextWarning = now + 5;
+    }
+
+    // the secondary objective: no one of its checkpoint left alive within
+    // 150 m of it
+    if (s_mission.secondaryUnitId >= 0 && !s_secondaryDone)
+    {
+        bool here = false, holding = false; // (not spawned: never done)
+        for (const Spawned& s : s_spawned)
+        {
+            if (s.unitId != s_mission.secondaryUnitId)
+            {
+                continue;
+            }
+            here = true;
+            for (const auto& ai : s.soldiers)
+            {
+                holding = holding || (Alive(ai) && Distance(ToPos(ai->Position()), s_mission.secondary) < 150);
+            }
+        }
+        if (here && !holding)
+        {
+            s_secondaryDone = true;
+            ObjectiveStatus(2, "DONE");
+            Hint("Secondary objective: the checkpoint is cleared.");
+            LOG_INFO(Mission, "Campaign: secondary objective done");
+        }
     }
 
     // the command post's documents: anyone of the team at its map table
@@ -3176,6 +3251,10 @@ void Update()
     if (s_phase == Phase::Running)
     {
         UpdateRunning();
+    }
+    else if (s_phase == Phase::Outro)
+    {
+        UpdateOutro();
     }
 }
 

@@ -121,6 +121,10 @@ void Finish(MissionOffer& o, float margin)
 {
     o.centre = Mid(o.insertion, o.objective);
     o.boundary = Distance(o.insertion, o.objective) / 2 + margin;
+    if (o.secondaryUnitId >= 0)
+    {
+        o.boundary = std::max(o.boundary, Distance(o.centre, o.secondary) + 300); // the secondary inside
+    }
 }
 
 constexpr float AssaultMargin = 350;
@@ -150,6 +154,37 @@ Pos ClosestOnRoad(Pos a, Pos b, Pos p)
     const float length2 = dx * dx + dz * dz;
     const float t = length2 < 1 ? 0 : std::clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / length2, 0.f, 1.f);
     return {a.x + dx * t, a.z + dz * t};
+}
+
+constexpr float SecondaryReach = 500;   // a checkpoint this near the way in is on it
+constexpr int SecondaryReward = 40;     // requisition for clearing it
+
+// An assault's secondary objective: the checkpoint intel knows of nearest
+// the way from the insertion to the objective (within 500 m of it, and
+// 250 m or more short of the objective), the mission area grown to take
+// it in.
+void AddSecondary(const CampaignState& s, MissionOffer& o)
+{
+    float best = SecondaryReach;
+    for (const Intel& i : s.intel)
+    {
+        const Unit* u = s.FindUnit(i.unitId);
+        if (!u || u->kind != UnitKind::Checkpoint || u->strength <= 0 || Distance(i.pos, o.objective) < 250)
+        {
+            continue;
+        }
+        const float d = Distance(ClosestOnRoad(o.insertion, o.objective, i.pos), i.pos);
+        if (d < best)
+        {
+            best = d;
+            o.secondaryUnitId = u->id;
+            o.secondary = i.pos;
+        }
+    }
+    if (o.secondaryUnitId >= 0)
+    {
+        Finish(o, AssaultMargin);
+    }
 }
 
 // `target` lies past another enemy-held site intel knows of, on the way from
@@ -725,10 +760,12 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             o.insertion = Towards(site->pos, from->pos, std::min(600.f, d * 0.8f));
             o.friendlySupport = SupportFor(i.high);
             Finish(o, AssaultMargin);
+            AddSecondary(state, o);
             o.title = "Assault " + site->name;
             o.brief = "Intel puts " + RangeText(i.low, i.high) + " enemy at " + site->name + ". Clear it and hold it." +
                       (o.friendlySupport ? " " + Capitalised(SupportText(o.friendlySupport)) + " attacks with you."
-                                         : std::string());
+                                         : std::string()) +
+                      (o.secondaryUnitId >= 0 ? " Secondary: the checkpoint on the way in." : "");
             assaults.push_back({o, d});
         }
         // recon of sites near our bases we know little about
@@ -994,6 +1031,17 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
         orders.objectives.push_back((offer.landing ? "Land and clear " : "Clear ") + name +
                                     ": no enemy left within 250 m.");
         orders.objectives.push_back("Hold " + name + ": be within 200 m of it.");
+        if (offer.secondaryUnitId >= 0)
+        {
+            orders.objectives.push_back("Secondary: clear the checkpoint " +
+                                        Km(Distance(offer.objective, offer.secondary)) + " " +
+                                        Bearing(offer.objective, offer.secondary) + " of " + name + " (+" +
+                                        std::to_string(SecondaryReward) + " requisition).");
+            orders.execution += " On the way in, a checkpoint intel knows of holds the road " +
+                                Km(Distance(offer.objective, offer.secondary)) + " " +
+                                Bearing(offer.objective, offer.secondary) + " of " + name +
+                                ": take it out if you can, before it sees you.";
+        }
     }
     else
     {
@@ -1022,6 +1070,10 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     if (result.documents)
     {
         points += 25;
+    }
+    if (result.secondaryDone && offer.secondaryUnitId >= 0)
+    {
+        points += SecondaryReward;
     }
     if (result.alerted)
     {
@@ -1174,6 +1226,13 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
             const Site* base = NearestOwned(state, offer.objective, Side::West);
             team->pos = base ? base->pos : offer.insertion;
         }
+    }
+
+    if (offer.secondaryUnitId >= 0)
+    {
+        lines.push_back(result.secondaryDone ? "The checkpoint on the way in is cleared (+" +
+                                                   std::to_string(SecondaryReward) + " requisition)."
+                                             : "The checkpoint on the way in still holds.");
     }
 
     // the command post's documents and radio logs: every garrison within 3 km

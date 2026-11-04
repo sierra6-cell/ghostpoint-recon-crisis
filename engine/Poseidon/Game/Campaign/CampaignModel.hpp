@@ -127,6 +127,10 @@ struct MissionOffer
     float boundary = 0;      // radius round the middle of insertion and objective
     Pos centre;              // the boundary's centre
     int friendlySupport = 0; // an AI rifle squad sent along (soldiers), 0 = none
+    // an assault's secondary objective: a checkpoint intel knows of on the
+    // way in (-1: none), and where intel puts it
+    int secondaryUnitId = -1;
+    Pos secondary;
     bool landing = false;    // the campaign's first mission: seize the landing zone
     int64_t start = 0;       // campaign clock (minutes) at insertion
     std::string title;
@@ -160,6 +164,7 @@ struct MissionResult
     int minutes = 0; // how long the mission took, insertion to the end
     bool documents = false; // the command post's map table and radio searched
     bool alerted = false;   // a patrol or checkpoint saw the team before the assault
+    bool secondaryDone = false; // the checkpoint on the way cleared
     std::vector<EnemyLoss> enemyLosses;
     std::vector<Spotted> spotted;
 };

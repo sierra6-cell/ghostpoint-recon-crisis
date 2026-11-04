@@ -27,15 +27,11 @@ Gameplay systems to come back to after the first playable version.
     vision scope for all weapons, the M240 for the machine gunner, the Carl
     Gustaf and TOW for AT, calling CAS or artillery during a mission, and so
     on.
-  - Secondary objectives: a road checkpoint or observation post spotted on a
-    recon becomes a secondary objective on the way to the main one in the
-    assault that follows.
   - Logistics: intercepting the enemy's supply to a future objective (the
     assault easier for it), and defending our own supply to new bases deeper
     in enemy territory.
-  - A few seconds between the objectives being done and the mission
-    ending, so it is less abrupt: the camera circling the objective, say.
-    Later, the campaign's cutscenes reworked to make it more immersive.
+  - The campaign's cutscenes reworked to make it more immersive.
+  - Observation posts (as well as checkpoints) as secondary objectives.
   - Music by situation: go through the game's music (CfgMusic), sort the
     tracks by feel, and play them where they fit (say Slow Blades and Heroes
     at the start or end of night recons, Flashpoint for big assaults).
