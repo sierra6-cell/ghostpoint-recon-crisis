@@ -1248,8 +1248,14 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
     for (int i = 0; i < GWorld->NVehicles(); i++)
     {
         Man* man = dyn_cast<Man>(GWorld->GetVehicle(i));
-        if (!man || man == shooter || man->IsDammageDestroyed() || man->QIsManual() ||
-            man->Position().Distance2(nearest(man->Position())) > Square(EffectTuning::CrackAlertRadius))
+        if (!man || man == shooter || man->IsDammageDestroyed() || man->QIsManual())
+        {
+            continue;
+        }
+        const Vector3 body = man->AimingPosition();
+        const Vector3 passed = nearest(body);
+        const float passDistance = body.Distance(passed);
+        if (passDistance > EffectTuning::CrackAlertRadius)
         {
             continue;
         }
@@ -1262,6 +1268,12 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
         if (!unit->IsDanger())
         {
             unit->SetDanger();
+        }
+        // AI soldiers on foot: suppression, cover, and a guess at the shooter
+        // they can fire back at (AI/UnderFire.cpp)
+        if (UnderFire::NearMiss(unit, shooter, passed, seg, passDistance))
+        {
+            continue;
         }
         AICenter* center = group->GetCenter();
         if (shooter && center && center->IsEnemy(shooter->GetTargetSide()))

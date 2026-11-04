@@ -1226,11 +1226,14 @@ bool AIGroup::Think()
     }
     else
     {
+        const bool wouldFlee = leaderAlive && ActualStrength() < (1.0 - _courage) * _maxStrength;
+        // a fighting retreat (AI/UnderFire.cpp) before running: the group
+        // falls back in two halves behind smoke, then holds a while
+        const bool fallingBack = !_flee && UnderFire::GroupThink(this, wouldFlee);
         // flee only when leader is alive
-        if (leaderAlive)
+        if (leaderAlive && !fallingBack)
         {
-            float strength = ActualStrength();
-            if (strength < (1.0 - _courage) * _maxStrength)
+            if (wouldFlee)
             {
                 if (!_flee)
                 {

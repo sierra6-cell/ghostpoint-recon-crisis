@@ -36,9 +36,9 @@ namespace Poseidon
 {
 static const float MinVisibleFire = 0.63f;
 // Covering fire (AIUnit::SetCoveringFire): a target seen lately counts as just
-// visible enough to fire at, and its position may be this far off.
+// visible enough to fire at, and its position may be off by up to
+// AIUnit::CoveringFireTolerance (15 m; more when returning fire at a guess).
 static const float CoveringFireVisibility = 0.65f;
-static const float CoveringFirePosError = 15.0f;
 static const float TimeToAttack = 5;
 
 static float BestDistance(const AmmoType& aInfo)
@@ -1244,7 +1244,7 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, float ti
             continue;
         }
 
-        if (target.posError.SquareSize() > Square(covering ? CoveringFirePosError : ammo->indirectHitRange * 2))
+        if (target.posError.SquareSize() > Square(covering ? unit->CoveringFireTolerance() : ammo->indirectHitRange * 2))
         {
 #if DIAG_RESULT
             LOG_DEBUG(AI, "   pos Error {:.1f}", target.posError.Size());
@@ -1371,7 +1371,7 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, int weap
         return false;
     }
 
-    if (target.posError.SquareSize() > Square(covering ? CoveringFirePosError : ammo->indirectHitRange * 2))
+    if (target.posError.SquareSize() > Square(covering ? unit->CoveringFireTolerance() : ammo->indirectHitRange * 2))
     {
         return false;
     }

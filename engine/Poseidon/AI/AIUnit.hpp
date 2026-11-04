@@ -8,6 +8,7 @@
 namespace Poseidon { class Speaker; }
 #include <Poseidon/AI/Path/PathSteer.hpp>
 #include <Poseidon/AI/Path/PathPlanner.hpp>
+#include <Poseidon/AI/UnderFire.hpp>
 
 namespace Poseidon
 {
@@ -122,6 +123,8 @@ protected:
 	OLink<Transport> _vehicleAssigned;
 	Semaphore _semaphore;
 	bool _coveringFire = false; // see SetCoveringFire
+	float _coveringFireTolerance = 15; // see CoveringFireTolerance
+	UnderFire::UnitState _underFire; // see AI/UnderFire.hpp
 	FormationPos _formPos;
 	float _formPosCoef;
 	CombatMode _combatModeMajor;
@@ -384,6 +387,16 @@ public:
 	void SetCoveringFire(bool on) {_coveringFire = on;}
 	bool IsCoveringFire() const {return _coveringFire;}
 	float FireMemory(float normal) const {return _coveringFire ? CoveringFireMemory : normal;}
+	// How far off a remembered position may be and still be fired at
+	// (covering fire): 15 m, more when returning fire at a guess from a
+	// distant shooter (AI/UnderFire.cpp).
+	static constexpr float CoveringFireDefaultTolerance = 15;
+	void SetCoveringFireTolerance(float metres) {_coveringFireTolerance = metres;}
+	float CoveringFireTolerance() const {return _coveringFireTolerance;}
+
+	// How he is reacting to being shot at (AI/UnderFire.hpp)
+	UnderFire::UnitState& UnderFireState() {return _underFire;}
+	const UnderFire::UnitState& UnderFireState() const {return _underFire;}
 
 	bool IsFireEnabled(Target *tgt) const; // check if fire enabled at given target
 	bool IsEngageEnabled(Target *tgt) const; // check if fire enabled at given target
