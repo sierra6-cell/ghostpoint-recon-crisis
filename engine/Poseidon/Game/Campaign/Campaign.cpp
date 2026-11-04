@@ -52,6 +52,7 @@ enum class Phase
 {
     Idle,
     Choosing, // the campaign screen: pick a mission
+    Gear,     // the gear screen for the picked mission; built once it closes
     Running,  // the mission is being played
     Debrief,  // the result is shown; ending the mission next
 };
@@ -105,8 +106,7 @@ struct Lift
 std::vector<Lift> s_lifts;
 bool s_onGround = true; // the team is on the island: the mission area counts
 int s_sightingMarkers = 0;
-bool s_night = false;   // the running mission is at night (NVGs)
-bool s_gearOpen = false; // the gear screen was opened for the mission
+bool s_night = false; // the running mission is at night (NVGs)
 void Equip(AIGroup* group, bool night);
 
 // The rifle squad: flown or walked in, out to its flanking position (the
@@ -2406,6 +2406,14 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
     }
 }
 
+// The picked mission goes in: built and watched from now.
+void StartRunning()
+{
+    s_nextCheck = s_clock + 2;
+    s_nextWarning = 0;
+    BuildMission();
+}
+
 void OpenScreen()
 {
     s_phase = Phase::Choosing;
@@ -2507,11 +2515,11 @@ void Update()
         return;
     }
     s_clock = Now();
-    // the gear screen closed: binoculars and NVGs on again, whatever it swapped
-    if (s_gearOpen && !WeaponSelect::IsOpen())
+    // the gear picked: now the mission is built
+    if (s_phase == Phase::Gear && !WeaponSelect::IsOpen())
     {
-        s_gearOpen = false;
-        Equip(s_playerGroup, s_night);
+        s_phase = Phase::Running;
+        StartRunning();
     }
     if (s_phase == Phase::Running)
     {
@@ -2656,12 +2664,14 @@ void Draw()
         {
             s_mission = s_offers[s_selected];
             CloseScreen(true);
-            s_phase = Phase::Running;
-            s_nextCheck = s_clock + 2;
-            s_nextWarning = 0;
-            BuildMission();
-            // the team's gear picked now, for this mission (the mission waits)
-            s_gearOpen = WeaponSelect::OpenFor(s_playerGroup);
+            // the team's gear picked first (the mission waits), on soldiers
+            // still standing where the mission began: built once it closes
+            // (picked aboard the Black Hawk, the picks did not stay)
+            s_phase = WeaponSelect::OpenFor(s_playerGroup) ? Phase::Gear : Phase::Running;
+            if (s_phase == Phase::Running)
+            {
+                StartRunning();
+            }
         }
         ImGui::SameLine();
         if (!s_confirmNew)
