@@ -37,8 +37,10 @@ Gameplay systems to come back to after the first playable version.
   - A recon report on the map screen during recon missions: what was seen
     (armour, infantry, aircraft, trucks, support vehicles and ammo) and how
     many of each, which sets the intel and so the assault's make-up; a
-    grid reference for each, extra requisition when roughly right. The same
-    form later for artillery, extraction, CASEVAC.
+    grid reference for each, extra requisition when roughly right. Opened
+    from a button on the map's radio (the radio item next to the compass and
+    notebook, where the fire teams' call already is). The same form later
+    for artillery, extraction, CASEVAC.
 - Anti-materiel rifles
 - Crew-served weapons
 - Rework reload animations
