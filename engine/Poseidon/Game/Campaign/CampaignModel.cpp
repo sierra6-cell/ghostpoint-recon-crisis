@@ -1,7 +1,10 @@
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
 #include <functional>
 #include <sstream>
 
@@ -121,6 +124,10 @@ void Finish(MissionOffer& o, float margin)
 {
     o.centre = Mid(o.insertion, o.objective);
     o.boundary = Distance(o.insertion, o.objective) / 2 + margin;
+    if (o.secondaryUnitId >= 0)
+    {
+        o.boundary = std::max(o.boundary, Distance(o.centre, o.secondary) + 300); // the secondary inside
+    }
 }
 
 constexpr float AssaultMargin = 350;
@@ -150,6 +157,37 @@ Pos ClosestOnRoad(Pos a, Pos b, Pos p)
     const float length2 = dx * dx + dz * dz;
     const float t = length2 < 1 ? 0 : std::clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / length2, 0.f, 1.f);
     return {a.x + dx * t, a.z + dz * t};
+}
+
+constexpr float SecondaryReach = 500;   // a checkpoint this near the way in is on it
+constexpr int SecondaryReward = 40;     // requisition for clearing it
+
+// An assault's secondary objective: the checkpoint intel knows of nearest
+// the way from the insertion to the objective (within 500 m of it, and
+// 250 m or more short of the objective), the mission area grown to take
+// it in.
+void AddSecondary(const CampaignState& s, MissionOffer& o)
+{
+    float best = SecondaryReach;
+    for (const Intel& i : s.intel)
+    {
+        const Unit* u = s.FindUnit(i.unitId);
+        if (!u || u->kind != UnitKind::Checkpoint || u->strength <= 0 || Distance(i.pos, o.objective) < 250)
+        {
+            continue;
+        }
+        const float d = Distance(ClosestOnRoad(o.insertion, o.objective, i.pos), i.pos);
+        if (d < best)
+        {
+            best = d;
+            o.secondaryUnitId = u->id;
+            o.secondary = i.pos;
+        }
+    }
+    if (o.secondaryUnitId >= 0)
+    {
+        Finish(o, AssaultMargin);
+    }
 }
 
 // `target` lies past another enemy-held site intel knows of, on the way from
@@ -725,10 +763,12 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             o.insertion = Towards(site->pos, from->pos, std::min(600.f, d * 0.8f));
             o.friendlySupport = SupportFor(i.high);
             Finish(o, AssaultMargin);
+            AddSecondary(state, o);
             o.title = "Assault " + site->name;
             o.brief = "Intel puts " + RangeText(i.low, i.high) + " enemy at " + site->name + ". Clear it and hold it." +
                       (o.friendlySupport ? " " + Capitalised(SupportText(o.friendlySupport)) + " attacks with you."
-                                         : std::string());
+                                         : std::string()) +
+                      (o.secondaryUnitId >= 0 ? " Secondary: the checkpoint on the way in." : "");
             assaults.push_back({o, d});
         }
         // recon of sites near our bases we know little about
@@ -994,6 +1034,17 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
         orders.objectives.push_back((offer.landing ? "Land and clear " : "Clear ") + name +
                                     ": no enemy left within 250 m.");
         orders.objectives.push_back("Hold " + name + ": be within 200 m of it.");
+        if (offer.secondaryUnitId >= 0)
+        {
+            orders.objectives.push_back("Secondary: clear the checkpoint " +
+                                        Km(Distance(offer.objective, offer.secondary)) + " " +
+                                        Bearing(offer.objective, offer.secondary) + " of " + name + " (+" +
+                                        std::to_string(SecondaryReward) + " requisition).");
+            orders.execution += " On the way in, a checkpoint intel knows of holds the road " +
+                                Km(Distance(offer.objective, offer.secondary)) + " " +
+                                Bearing(offer.objective, offer.secondary) + " of " + name +
+                                ": take it out if you can, before it sees you.";
+        }
     }
     else
     {
@@ -1002,6 +1053,107 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     }
     return orders;
 }
+
+const char* ReportKindName(ReportKind kind)
+{
+    switch (kind)
+    {
+        case ReportKind::Infantry:
+            return "Infantry";
+        case ReportKind::Armour:
+            return "Armour";
+        case ReportKind::Vehicles:
+            return "Trucks and cars";
+        case ReportKind::Support:
+            return "Supply trucks and ammo";
+        case ReportKind::Aircraft:
+            return "Aircraft";
+    }
+    return "?";
+}
+
+bool ParseGrid(const std::string& text, Pos& middle)
+{
+    std::string digits;
+    for (char c : text)
+    {
+        if (std::isdigit(static_cast<unsigned char>(c)))
+        {
+            digits += c;
+        }
+        else if (!std::isspace(static_cast<unsigned char>(c)))
+        {
+            return false;
+        }
+    }
+    if (digits.size() != 6)
+    {
+        return false;
+    }
+    middle.x = std::stoi(digits.substr(0, 3)) * 100.f + 50;
+    middle.z = std::stoi(digits.substr(3, 3)) * 100.f + 50;
+    return true;
+}
+
+std::string GridText(Pos pos)
+{
+    char buf[16];
+    const int e = std::clamp(int(std::floor(pos.x / 100)), 0, 999);
+    const int n = std::clamp(int(std::floor(pos.z / 100)), 0, 999);
+    snprintf(buf, sizeof buf, "%03d%03d", e, n);
+    return buf;
+}
+
+bool ReportRight(int reported, int actual)
+{
+    if (actual <= 0 || reported <= 0)
+    {
+        return false;
+    }
+    const int slack = std::max(1, int(std::lround(actual / 3.0)));
+    return std::abs(reported - actual) <= slack;
+}
+
+int ReportCount(const ReportSnapshot& snapshot, ReportKind kind, Pos middle)
+{
+    const float reach = 50 + ReportSlack; // half a square, and one more
+    return int(std::count_if(snapshot.begin(), snapshot.end(),
+                             [&](const ReportSighting& s)
+                             {
+                                 return s.kind == kind && std::abs(s.pos.x - middle.x) <= reach &&
+                                        std::abs(s.pos.z - middle.z) <= reach;
+                             }));
+}
+
+bool ReportLineRight(const ReportLine& line, const std::vector<ReportSnapshot>& history, int& actual)
+{
+    actual = 0;
+    int bestMiss = -1;
+    for (const ReportSnapshot& snapshot : history)
+    {
+        const int n = ReportCount(snapshot, line.kind, line.pos);
+        if (ReportRight(line.count, n))
+        {
+            actual = n;
+            return true;
+        }
+        // (for the log: the nearest count it was off by)
+        if (bestMiss < 0 || std::abs(n - line.count) < bestMiss)
+        {
+            bestMiss = std::abs(n - line.count);
+            actual = n;
+        }
+    }
+    return false;
+}
+
+namespace
+{
+int ReportRightLines(const MissionResult& result)
+{
+    return int(std::count_if(result.report.begin(), result.report.end(), [](const ReportLine& l) { return l.right; }));
+}
+} // namespace
 
 int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
 {
@@ -1022,6 +1174,14 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     if (result.documents)
     {
         points += 25;
+    }
+    if (result.secondaryDone && offer.secondaryUnitId >= 0)
+    {
+        points += SecondaryReward;
+    }
+    if (offer.type == MissionType::Recon)
+    {
+        points += ReportReward * std::min(ReportRightLines(result), ReportPaidLines);
     }
     if (result.alerted)
     {
@@ -1087,6 +1247,76 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         i->turn = state.turn + 1;
         i->confidence = 0.85f;
         i->seenAt = offer.start + result.minutes;
+    }
+    // the recon report: what it says of the infantry is what intel takes
+    // (over what the team's eyes alone made of it), for the enemy unit
+    // nearest each line within ReportReach, right or wrong
+    if (offer.type == MissionType::Recon)
+    {
+        std::vector<std::pair<int, int>> reported; // unit, soldiers
+        std::vector<Pos> where;
+        for (const ReportLine& line : result.report)
+        {
+            if (line.kind != ReportKind::Infantry || line.count <= 0)
+            {
+                continue;
+            }
+            const Unit* nearest = nullptr;
+            float best = ReportReach;
+            for (const Unit& u : state.units)
+            {
+                // a road patrol from anywhere on its road
+                const float d = u.kind == UnitKind::Patrol ? Distance(ClosestOnRoad(u.pos, u.route, line.pos), line.pos)
+                                                           : Distance(u.pos, line.pos);
+                if (u.side == Side::East && u.strength > 0 && d <= best)
+                {
+                    nearest = &u;
+                    best = d;
+                }
+            }
+            if (!nearest)
+            {
+                continue;
+            }
+            bool added = false;
+            for (auto& r : reported)
+            {
+                if (r.first == nearest->id)
+                {
+                    r.second += line.count;
+                    added = true;
+                }
+            }
+            if (!added)
+            {
+                reported.push_back({nearest->id, line.count});
+                where.push_back(line.pos);
+            }
+        }
+        for (size_t r = 0; r < reported.size(); r++)
+        {
+            const Unit* u = state.FindUnit(reported[r].first);
+            Intel* i = nullptr;
+            for (Intel& item : state.intel)
+            {
+                i = item.unitId == u->id ? &item : i;
+            }
+            if (!i)
+            {
+                state.intel.push_back({});
+                i = &state.intel.back();
+                i->unitId = u->id;
+            }
+            const int n = reported[r].second;
+            const int spread = std::max(1, n / 4);
+            i->kind = u->kind;
+            i->pos = where[r];
+            i->low = std::max(1, n - spread);
+            i->high = n + spread;
+            i->turn = state.turn + 1;
+            i->confidence = 0.95f;
+            i->seenAt = offer.start + result.minutes;
+        }
     }
     if (offer.type == MissionType::Recon && site)
     {
@@ -1176,6 +1406,13 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
     }
 
+    if (offer.secondaryUnitId >= 0)
+    {
+        lines.push_back(result.secondaryDone ? "The checkpoint on the way in is cleared (+" +
+                                                   std::to_string(SecondaryReward) + " requisition)."
+                                             : "The checkpoint on the way in still holds.");
+    }
+
     // the command post's documents and radio logs: every garrison within 3 km
     // of the objective pinned down (its strength known to a couple of men)
     if (result.documents)
@@ -1210,6 +1447,20 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
         lines.push_back("Documents from the command post: " + std::to_string(pinned) + " garrison" +
                         (pinned == 1 ? "" : "s") + " within 3 km pinned down.");
+    }
+    if (offer.type == MissionType::Recon)
+    {
+        if (result.report.empty())
+        {
+            lines.push_back("No recon report was sent: intel goes on what the team saw.");
+        }
+        else
+        {
+            const int right = ReportRightLines(result);
+            lines.push_back("Recon report: " + std::to_string(right) + " of " +
+                            std::to_string(result.report.size()) + " lines roughly right (+" +
+                            std::to_string(ReportReward * std::min(right, ReportPaidLines)) + " requisition).");
+        }
     }
     if (result.alerted)
     {
@@ -1335,6 +1586,10 @@ std::string Save(const CampaignState& s)
     {
         o << "intel " << i.unitId << " " << i.pos.x << " " << i.pos.z << " " << int(i.kind) << " " << i.seen << " "
           << i.low << " " << i.high << " " << i.turn << " " << i.confidence << " " << i.seenAt << "\n";
+    }
+    for (const std::string& id : s.unlocked)
+    {
+        o << "unlocked " << id << "\n";
     }
     for (const std::string& line : s.log)
     {
@@ -1467,6 +1722,10 @@ bool Load(const std::string& text, CampaignState& out)
         {
             s.log.push_back(rest(ls));
         }
+        else if (key == "unlocked")
+        {
+            s.unlocked.push_back(rest(ls));
+        }
     }
     if (!header || s.world.empty())
     {
@@ -1523,5 +1782,163 @@ const char* EchelonName(Echelon echelon)
             return "company";
     }
     return "unit";
+}
+
+// --- the armory -------------------------------------------------------------
+
+const std::vector<ArmoryItem>& Armory()
+{
+    // {id, name, description, cost, sites held, needs (another item first),
+    //  weapons, attachment options (label or part of one), kit classes}
+    static const std::vector<ArmoryItem> items = {
+        {"doublemags", "Double magazines", "Two magazines taped together: the second one in at once.", 100, 0, "",
+         {}, {"Double"}, {}},
+        {"reflex", "Reflex sights", "A red dot sight for the rifles.", 100, 1, "", {}, {"Reflex"}, {}},
+        {"aimpoint", "Aimpoint", "The Aimpoint sight for the rifles, and the M4 with its CCO.", 150, 1, "",
+         {"GR_M4CCO"}, {"Aimpoint"}, {}},
+        {"acog", "ACOG", "The 4x ACOG for the rifles, the M240 and the sniper rifles.", 200, 2, "", {}, {"ACOG"},
+         {}},
+        {"suppressors", "Suppressors", "Suppressed MP5s and pistols, and the suppressor attachments.", 300, 1, "",
+         {"GR_MP5SD", "GR_M9SD", "GR_M92FSSD"}, {"Suppress"}, {}},
+        {"m240", "M240 for the gunners", "The M240G (and the MG3) in the gunner's kit: 7.62 mm belts, 100 a box.",
+         150, 1, "", {"GR_M240", "GR_MG3"}, {}, {}},
+        {"sniper", "Snipers", "The sniper class on the gear screen: the M24 and the M21.", 300, 1, "",
+         {}, {}, {"Sniper"}},
+        {"sr25", "SR-25", "The semi-automatic SR-25 for the snipers.", 250, 1, "sniper", {"GR_SR25"}, {}, {}},
+        {"m82", "M82 heavy sniper rifle", "The .50 calibre M82 for the snipers.", 300, 2, "sniper", {"GR_M82"}, {},
+         {}},
+        {"nvscope", "Night vision scopes", "The AN/PVS-4 on every weapon that takes it (and the M240's).", 200, 2, "",
+         {"GR_M240NV"}, {"AN/PVS-4"}, {}},
+        {"carlgustaf", "Carl Gustaf", "The 84 mm recoilless rifle for the demolitions man.", 200, 2, "",
+         {"CarlGustavLauncher"}, {}, {}},
+        {"stinger", "Stinger", "Shoulder-fired anti-aircraft missiles.", 200, 3, "", {"AALauncher"}, {}, {}},
+    };
+    return items;
+}
+
+namespace
+{
+const ArmoryItem* FindItem(const std::string& id)
+{
+    for (const ArmoryItem& item : Armory())
+    {
+        if (item.id == id)
+        {
+            return &item;
+        }
+    }
+    return nullptr;
+}
+
+bool SameText(const std::string& a, const std::string& b)
+{
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) { return std::tolower(x) == std::tolower(y); });
+}
+} // namespace
+
+int SitesHeld(const CampaignState& state)
+{
+    return int(std::count_if(state.sites.begin(), state.sites.end(),
+                             [](const Site& s) { return s.owner == Side::West; }));
+}
+
+bool Unlocked(const CampaignState& state, const std::string& id)
+{
+    return std::find(state.unlocked.begin(), state.unlocked.end(), id) != state.unlocked.end();
+}
+
+std::string CannotUnlock(const CampaignState& state, const std::string& id)
+{
+    const ArmoryItem* item = FindItem(id);
+    if (!item)
+    {
+        return "unknown";
+    }
+    if (Unlocked(state, id))
+    {
+        return "unlocked";
+    }
+    if (!item->needs.empty() && !Unlocked(state, item->needs))
+    {
+        const ArmoryItem* first = FindItem(item->needs);
+        return "needs " + (first ? first->name : item->needs) + " first";
+    }
+    if (SitesHeld(state) < item->sitesHeld)
+    {
+        return "needs " + std::to_string(item->sitesHeld) + (item->sitesHeld == 1 ? " site" : " sites") + " held";
+    }
+    if (state.requisition < item->cost)
+    {
+        return "needs " + std::to_string(item->cost) + " requisition";
+    }
+    return "";
+}
+
+bool Unlock(CampaignState& state, const std::string& id)
+{
+    if (!CannotUnlock(state, id).empty())
+    {
+        return false;
+    }
+    const ArmoryItem* item = FindItem(id);
+    state.requisition -= item->cost;
+    state.unlocked.push_back(id);
+    state.log.push_back(ClockText(state, state.minutes) + ": requisitioned " + item->name + " (-" +
+                        std::to_string(item->cost) + ").");
+    return true;
+}
+
+bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)
+{
+    // out of the campaign for now
+    for (const char* withdrawn : {"GR_OICW", "GR_OICWGL", "GR_M98", "GR_L96", "GR_PSG1"})
+    {
+        if (SameText(withdrawn, weaponClass))
+        {
+            return false;
+        }
+    }
+    for (const ArmoryItem& item : Armory())
+    {
+        for (const std::string& w : item.weapons)
+        {
+            if (SameText(w, weaponClass) && !Unlocked(state, item.id))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool OptionAllowed(const CampaignState& state, const std::string& label)
+{
+    for (const ArmoryItem& item : Armory())
+    {
+        for (const std::string& o : item.options)
+        {
+            if (label.find(o) != std::string::npos && !Unlocked(state, item.id))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool KitAllowed(const CampaignState& state, const std::string& kit)
+{
+    for (const ArmoryItem& item : Armory())
+    {
+        for (const std::string& k : item.kits)
+        {
+            if (SameText(k, kit) && !Unlocked(state, item.id))
+            {
+                return false;
+            }
+        }
+    }
+    return true;
 }
 } // namespace Poseidon::Campaign

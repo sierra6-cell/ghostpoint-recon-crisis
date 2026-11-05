@@ -1,0 +1,106 @@
+#pragma once
+
+// AI soldiers under fire: they take cover, return fire at where they think the
+// fire comes from, and a group that is losing falls back in a fighting retreat
+// behind smoke. The rules are in UnderFireModel.hpp; this applies them.
+//
+// Only AI groups without a player in them react this way (the player's squad
+// has its own orders, AI/SquadControl.*). Soldiers in vehicles are left alone.
+//
+// Hooks:
+// - ShotBullet::SupersonicCrack calls NearMiss for each soldier a supersonic
+//   round passes close to.
+// - Soldier::AIPilot calls Think every frame, steers to Steer's point when it
+//   gives one (instead of the formation / command move), and applies
+//   WantedStance.
+// - AIGroup::Think calls GroupThink before its flee check.
+
+#include <Poseidon/AI/UnderFireModel.hpp>
+#include <Poseidon/Foundation/Math/Math3D.hpp>
+
+#include <vector>
+
+namespace Poseidon
+{
+class AIUnit;
+class AIGroup;
+class EntityAI;
+
+namespace UnderFire
+{
+enum class RetreatRole
+{
+    None,
+    Cover, // the half that stays and fires
+    Move,  // the half that throws smoke and runs back
+};
+
+// Kept on each AIUnit.
+struct UnitState
+{
+    Stress stress;
+    Reaction reaction;
+
+    // where he thinks the fire comes from, and when he last had a round past
+    Vector3 threat = VZero;
+    float threatTime = -1e9f;
+    float threatRange = 0;
+
+    // the cover he is using or making for
+    Vector3 cover = VZero;
+    Cover coverLevel = Cover::None;
+    bool hasCover = false;
+    float coverSearched = -1e9f;
+
+    bool coveringSet = false; // covering fire switched on by this
+
+    RetreatRole role = RetreatRole::None;
+    Vector3 retreatPoint = VZero;
+    bool throwsSmoke = false;
+    bool smokeThrown = false;
+
+    float nextThink = 0;
+};
+
+// Kept on each AIGroup.
+struct GroupState
+{
+    bool retreating = false;
+    int leg = 0;
+    int movingHalf = 0; // 0 or 1: which half of the men (by order) runs this leg
+    float legStart = 0;
+    float runAt = 0; // the moving half starts running (after the smoke)
+    float cooldownUntil = -1e9f;
+    int maxMen = 0;
+    Vector3 away = VZero; // flat, unit length: the way back
+    Vector3 threat = VZero;
+    float nextThink = 0;
+};
+
+// A supersonic round passed `passDistance` metres from `unit`'s soldier, at
+// `pass`, flying along `flight`, fired by `shooter` (may be null). False: he
+// doesn't react this way (a player's squad, a vehicle crew).
+bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance);
+
+// Smoke (SmokeThrowerCount in UnderFireModel.hpp): whether he has a smoke grenade, throw one
+// (false: none), and which of `men` throw (those nearest `enemy` that carry
+// smoke, SmokeThrowerCount of them at most).
+bool CarriesSmoke(const AIUnit* unit);
+bool ThrowSmoke(AIUnit* unit);
+std::vector<AIUnit*> SmokeThrowers(const std::vector<AIUnit*>& men, Vector3Par enemy);
+
+// Per frame, for each AI soldier.
+void Think(AIUnit* unit);
+
+// Where the soldier should go now instead of his orders, the way he should
+// face, and how close counts as there. False: follow his orders.
+bool Steer(AIUnit* unit, Vector3& pos, Vector3& watch, float& precision);
+
+// The stance he should take now, or Stance::Auto.
+Stance WantedStance(const AIUnit* unit);
+
+// Per think of the group. `wouldFlee`: the stock courage check says flee.
+// True: a fighting retreat is on (or just ended), so the group must not flee.
+bool GroupThink(AIGroup* group, bool wouldFlee);
+} // namespace UnderFire
+} // namespace Poseidon

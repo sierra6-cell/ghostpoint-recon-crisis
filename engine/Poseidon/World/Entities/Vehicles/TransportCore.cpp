@@ -2111,7 +2111,14 @@ void Transport::DrawCrewMember(int level, ClipFlags clipFlags, const Matrix4& tr
 
     if (insidePlayer)
     {
-        pLevel = 0;
+        // his own first-person model, as on foot: without the head, and so
+        // without a helmet or hat the head's sections leave (the Ghost Recon
+        // soldiers' headgear)
+        pLevel = man->InsideLOD(camType);
+        if (pLevel == LOD_INVISIBLE)
+        {
+            pLevel = 0;
+        }
     }
     else
     {
@@ -2163,7 +2170,11 @@ int Transport::GetCrewMemberComplexity(int level, const FrameBase& pos, float di
 
     if (insidePlayer)
     {
-        pLevel = 0;
+        pLevel = man->InsideLOD(camType); // (as DrawCrewMember draws him)
+        if (pLevel == LOD_INVISIBLE)
+        {
+            pLevel = 0;
+        }
     }
     else
     {

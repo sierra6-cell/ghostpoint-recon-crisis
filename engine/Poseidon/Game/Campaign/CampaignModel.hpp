@@ -127,6 +127,10 @@ struct MissionOffer
     float boundary = 0;      // radius round the middle of insertion and objective
     Pos centre;              // the boundary's centre
     int friendlySupport = 0; // an AI rifle squad sent along (soldiers), 0 = none
+    // an assault's secondary objective: a checkpoint intel knows of on the
+    // way in (-1: none), and where intel puts it
+    int secondaryUnitId = -1;
+    Pos secondary;
     bool landing = false;    // the campaign's first mission: seize the landing zone
     int64_t start = 0;       // campaign clock (minutes) at insertion
     std::string title;
@@ -135,6 +139,58 @@ struct MissionOffer
     // with '+' (for), '-' (against) or ' ' (neither)
     std::vector<std::string> notes;
 };
+
+// The recon report (sent from the map's radio on a recon): what was seen,
+// how many, and where (a 6-figure grid reference: 100 m squares).
+enum class ReportKind
+{
+    Infantry,
+    Armour,
+    Vehicles, // trucks and cars
+    Support,  // supply trucks and ammo
+    Aircraft,
+};
+constexpr int ReportKindCount = 5;
+const char* ReportKindName(ReportKind kind);
+
+struct ReportLine
+{
+    ReportKind kind = ReportKind::Infantry;
+    int count = 0;
+    Pos pos;            // the middle of the reported grid square
+    bool right = false; // roughly right (the game checks it against what was there)
+};
+
+// A 6-figure grid reference ("034071": easting 034, northing 071, in 100 m
+// squares from the map's south-west corner) and the middle of its square;
+// false when it is not 6 digits.
+bool ParseGrid(const std::string& text, Pos& middle);
+std::string GridText(Pos pos);
+// Roughly right: something there, the count within about a third (at least
+// one either way). The square is right when what was there is within one
+// square of it (ReportSlack).
+bool ReportRight(int reported, int actual);
+constexpr float ReportSlack = 100;
+// Requisition for each roughly right line (at most ReportPaidLines of them),
+// and how far from a report an enemy unit takes its count into intel (a
+// road patrol: from anywhere along its road).
+constexpr int ReportReward = 15;
+constexpr int ReportPaidLines = 6;
+constexpr float ReportReach = 300;
+
+// Where everything a report could name was at one moment (the game keeps
+// one every 15 s of the mission). A line is roughly right when it is right
+// for any of them: a patrol counts in the square it was in when the team saw
+// it, as well as wherever it has walked on to. `actual`: the count in its
+// square at the best of them.
+struct ReportSighting
+{
+    ReportKind kind = ReportKind::Infantry;
+    Pos pos;
+};
+using ReportSnapshot = std::vector<ReportSighting>;
+int ReportCount(const ReportSnapshot& snapshot, ReportKind kind, Pos middle);
+bool ReportLineRight(const ReportLine& line, const std::vector<ReportSnapshot>& history, int& actual);
 
 // What happened in a mission, as the director collects it.
 struct Spotted
@@ -160,6 +216,8 @@ struct MissionResult
     int minutes = 0; // how long the mission took, insertion to the end
     bool documents = false; // the command post's map table and radio searched
     bool alerted = false;   // a patrol or checkpoint saw the team before the assault
+    bool secondaryDone = false; // the checkpoint on the way cleared
+    std::vector<ReportLine> report; // a recon's report (the last one sent)
     std::vector<EnemyLoss> enemyLosses;
     std::vector<Spotted> spotted;
 };
@@ -183,6 +241,7 @@ struct CampaignState
     std::vector<Unit> units;
     std::vector<Intel> intel; // the West's picture of the East
     std::vector<std::string> log;
+    std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
 
     const Site* FindSite(int id) const;
     Site* FindSite(int id);
@@ -271,4 +330,36 @@ bool Load(const std::string& text, CampaignState& state);
 const char* SideName(Side side);
 const char* SiteKindName(SiteKind kind);
 const char* EchelonName(Echelon echelon);
+
+// The armory: what requisition buys. Each item unlocks weapons (classes, in
+// the gear screen) and attachment options (by label: "AN/PVS-4", or part of
+// one: "Suppress") and kit classes (the gear screen's class choice:
+// "Sniper"), for so many points, once the task force holds so many sites
+// (and has bought the item it `needs` first). Everything not in an item is
+// there from the start, except the OICW, M98, L96 and PSG1, out of the
+// campaign for now.
+struct ArmoryItem
+{
+    std::string id;
+    std::string name;
+    std::string description;
+    int cost = 0;
+    int sitesHeld = 0;
+    std::string needs; // an item bought first ("": none)
+    std::vector<std::string> weapons;
+    std::vector<std::string> options;
+    std::vector<std::string> kits;
+};
+const std::vector<ArmoryItem>& Armory();
+int SitesHeld(const CampaignState& state);
+bool Unlocked(const CampaignState& state, const std::string& id);
+// Why `id` cannot be bought now ("" when it can).
+std::string CannotUnlock(const CampaignState& state, const std::string& id);
+// Buys `id`: the points paid, a line in the log; false when it cannot be.
+bool Unlock(CampaignState& state, const std::string& id);
+// Whether the gear screen may offer a weapon class / an attachment option /
+// a soldier class (kit).
+bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass);
+bool OptionAllowed(const CampaignState& state, const std::string& label);
+bool KitAllowed(const CampaignState& state, const std::string& kit);
 } // namespace Poseidon::Campaign

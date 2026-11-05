@@ -364,6 +364,52 @@ TEST_CASE("Campaign: insertions stay between the base and the objective", "[camp
     CHECK(off <= 1.05f); // at most 60 degrees round
 }
 
+TEST_CASE("Campaign: a checkpoint known on the way in is an assault's secondary objective", "[campaign]")
+{
+    CampaignState s = Front();
+    // a checkpoint by the road into Near, known to intel (seen on a recon)
+    Unit checkpoint;
+    checkpoint.id = 91;
+    checkpoint.kind = UnitKind::Checkpoint;
+    checkpoint.strength = checkpoint.startStrength = 3;
+    checkpoint.pos = {2000, 6250};
+    s.units.push_back(checkpoint);
+    Intel seen;
+    seen.unitId = 91;
+    seen.kind = UnitKind::Checkpoint;
+    seen.pos = checkpoint.pos;
+    seen.low = seen.high = 3;
+    seen.confidence = 0.8f;
+    s.intel.push_back(seen);
+
+    const auto offers = Offers(s);
+    const auto near = std::find_if(offers.begin(), offers.end(), [](const MissionOffer& o) { return o.title == "Assault Near"; });
+    const auto side = std::find_if(offers.begin(), offers.end(), [](const MissionOffer& o) { return o.title == "Assault Side"; });
+    REQUIRE(near != offers.end());
+    REQUIRE(side != offers.end());
+    CHECK(near->secondaryUnitId == 91);
+    CHECK(side->secondaryUnitId == -1); // far off its way in
+    CHECK(Distance(near->centre, near->secondary) + 250 < near->boundary); // inside the mission area
+    CHECK(OrdersFor(s, *near).objectives.size() == 3);
+
+    MissionResult r;
+    r.objectiveDone = true;
+    r.friendlyStart = 4;
+    MissionResult cleared = r;
+    cleared.secondaryDone = true;
+    CHECK(RequisitionFor(*near, cleared) == RequisitionFor(*near, r) + 40);
+    // the insertion moved: the secondary still inside
+    auto moved = offers;
+    PlaceInsertions(moved, [](const MissionOffer& o, Pos p) { return o.secondaryUnitId >= 0 ? Distance(p, {1900, 5700}) : 0.f; });
+    for (const MissionOffer& o : moved)
+    {
+        if (o.secondaryUnitId >= 0)
+        {
+            CHECK(Distance(o.centre, o.secondary) + 250 < o.boundary);
+        }
+    }
+}
+
 TEST_CASE("Campaign: the command post's documents pin down the garrisons near it", "[campaign]")
 {
     CampaignState s = Front();
@@ -678,4 +724,183 @@ TEST_CASE("Campaign: missions move the clock on and stale intel fades by the hou
     REQUIRE(Load(Save(s), back));
     CHECK(back.minutes == s.minutes);
     CHECK(Save(back) == Save(s));
+}
+
+TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow", "[campaign]")
+{
+    CampaignState s = Front(); // one site held: the base
+    s.requisition = 160;
+    // locked: not in the gear screen
+    CHECK_FALSE(WeaponAllowed(s, "GR_M240"));
+    CHECK_FALSE(WeaponAllowed(s, "gr_m240nv"));
+    CHECK_FALSE(OptionAllowed(s, "AN/PVS-4"));
+    CHECK_FALSE(OptionAllowed(s, "Suppressed"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_M4CCO"));
+    CHECK_FALSE(OptionAllowed(s, "Reflex"));
+    CHECK_FALSE(OptionAllowed(s, "Aimpoint"));
+    CHECK_FALSE(OptionAllowed(s, "ACOG"));
+    CHECK_FALSE(OptionAllowed(s, "Double"));
+    CHECK_FALSE(KitAllowed(s, "Sniper"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_SR25"));
+    // the OICW: not at all
+    CHECK_FALSE(WeaponAllowed(s, "GR_OICW"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_OICWGL"));
+    // and the rest there from the start
+    CHECK(WeaponAllowed(s, "GR_M249"));
+    CHECK(WeaponAllowed(s, "GR_M60"));
+    CHECK(WeaponAllowed(s, "GR_M4"));
+    CHECK(WeaponAllowed(s, "GR_M24"));
+    CHECK(OptionAllowed(s, "Iron sights"));
+    CHECK(OptionAllowed(s, "Single"));
+    CHECK(OptionAllowed(s, "Scope"));
+    CHECK(KitAllowed(s, "Rifleman"));
+    CHECK(KitAllowed(s, "Support"));
+
+    CHECK(CannotUnlock(s, "nvscope") == "needs 2 sites held");
+    CHECK(CannotUnlock(s, "sr25") == "needs Snipers first");
+    CHECK(CannotUnlock(s, "m240").empty());
+    REQUIRE(Unlock(s, "m240"));
+    CHECK(s.requisition == 10);
+    CHECK(WeaponAllowed(s, "GR_M240"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_M240NV")); // the night scope is its own item
+    CHECK(CannotUnlock(s, "m240") == "unlocked");
+    CHECK(WeaponAllowed(s, "GR_MG3"));
+    CHECK(CannotUnlock(s, "suppressors") == "needs 300 requisition");
+    CHECK_FALSE(Unlock(s, "suppressors"));
+    CHECK(s.requisition == 10);
+    CHECK(s.log.back().find("requisitioned M240 for the gunners") != std::string::npos);
+
+    // the snipers, then the SR-25 on top
+    s.requisition = 550;
+    REQUIRE(Unlock(s, "sniper"));
+    CHECK(KitAllowed(s, "sniper"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_SR25"));
+    CHECK(CannotUnlock(s, "sr25").empty());
+    REQUIRE(Unlock(s, "sr25"));
+    CHECK(WeaponAllowed(s, "GR_SR25"));
+    CHECK(s.requisition == 0);
+
+    // saved
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(Unlocked(back, "m240"));
+    CHECK_FALSE(Unlocked(back, "suppressors"));
+}
+
+TEST_CASE("Campaign: the recon report sets the intel and pays for what it got right", "[campaign]")
+{
+    Pos p;
+    REQUIRE(ParseGrid("025060", p));
+    CHECK(p.x == 2550);
+    CHECK(p.z == 6050);
+    CHECK(ParseGrid(" 025 060 ", p));
+    CHECK_FALSE(ParseGrid("02506", p));
+    CHECK_FALSE(ParseGrid("Ca52", p));
+    CHECK(GridText({2599, 6001}) == "025060");
+    // roughly right: within about a third, at least one either way
+    CHECK(ReportRight(6, 6));
+    CHECK(ReportRight(5, 6));
+    CHECK(ReportRight(8, 6));
+    CHECK_FALSE(ReportRight(9, 6));
+    CHECK(ReportRight(2, 1));
+    CHECK_FALSE(ReportRight(1, 0)); // nothing there
+
+    CampaignState s = Front();
+    const int nearId = s.units[0].id; // Near: 6 at 2500,6000, intel 4-8
+    MissionOffer recon;
+    recon.id = 99;
+    recon.type = MissionType::Recon;
+    recon.siteId = 2;
+    recon.objective = {2500, 6000};
+    MissionResult r;
+    r.offerId = recon.id;
+    r.objectiveDone = true;
+    r.friendlyStart = 4;
+
+    MissionResult reported = r;
+    ReportLine infantry;
+    infantry.count = 12; // over-reported: intel takes it all the same
+    infantry.pos = {2550, 6050};
+    ReportLine truck;
+    truck.kind = ReportKind::Vehicles;
+    truck.count = 1;
+    truck.pos = {2550, 6050};
+    truck.right = true;
+    reported.report = {infantry, truck};
+    CHECK(RequisitionFor(recon, reported) == RequisitionFor(recon, r) + ReportReward);
+
+    CampaignState with = s;
+    const auto lines = Apply(with, recon, reported);
+    const Intel* near = with.FindIntel(nearId);
+    REQUIRE(near);
+    CHECK(near->low <= 12);
+    CHECK(near->high >= 12);
+    CHECK(near->low > 8);
+    CHECK(std::any_of(lines.begin(), lines.end(),
+                      [](const std::string& l) { return l.find("Recon report: 1 of 2 lines") == 0; }));
+    // with no report: a line says so, and the intel stays as it was
+    CampaignState without = s;
+    const auto plain = Apply(without, recon, r);
+    CHECK(without.FindIntel(nearId)->high == 8);
+    CHECK(std::any_of(plain.begin(), plain.end(),
+                      [](const std::string& l) { return l.find("No recon report") == 0; }));
+}
+
+TEST_CASE("Campaign: a patrol in the report counts where it was seen, and along its road", "[campaign]")
+{
+    // three walking east, a square a snapshot (100 m)
+    std::vector<ReportSnapshot> history;
+    for (int t = 0; t < 5; t++)
+    {
+        ReportSnapshot s;
+        for (int m = 0; m < 3; m++)
+        {
+            s.push_back({ReportKind::Infantry, {2050.f + t * 100 + m * 3, 6050}});
+        }
+        s.push_back({ReportKind::Vehicles, {2500, 6400}});
+        history.push_back(s);
+    }
+    ReportLine seen;
+    seen.count = 3;
+    REQUIRE(ParseGrid("020060", seen.pos)); // where they were at first
+    int actual = 0;
+    CHECK(ReportLineRight(seen, history, actual));
+    CHECK(actual == 3);
+    CHECK(ReportCount(history.back(), ReportKind::Infantry, seen.pos) == 0); // gone on since
+    ReportLine elsewhere = seen;
+    REQUIRE(ParseGrid("030070", elsewhere.pos));
+    CHECK_FALSE(ReportLineRight(elsewhere, history, actual));
+    ReportLine car;
+    car.kind = ReportKind::Vehicles;
+    car.count = 1;
+    REQUIRE(ParseGrid("025064", car.pos));
+    CHECK(ReportLineRight(car, history, actual));
+
+    // intel: a patrol reported halfway along its road is that patrol
+    CampaignState s = Front();
+    Unit patrol;
+    patrol.id = s.nextId++;
+    patrol.kind = UnitKind::Patrol;
+    patrol.strength = 4;
+    patrol.pos = {2500, 7500};
+    patrol.route = {4500, 7500};
+    s.units.push_back(patrol);
+    MissionOffer recon;
+    recon.id = 98;
+    recon.type = MissionType::Recon;
+    recon.siteId = 2;
+    recon.objective = {2500, 6000};
+    MissionResult r;
+    r.offerId = recon.id;
+    r.objectiveDone = true;
+    r.friendlyStart = 4;
+    ReportLine onRoad;
+    onRoad.count = 4;
+    onRoad.pos = {3550, 7550};
+    r.report = {onRoad};
+    Apply(s, recon, r);
+    const Intel* i = s.FindIntel(patrol.id);
+    REQUIRE(i);
+    CHECK(i->low <= 4);
+    CHECK(i->high >= 4);
 }

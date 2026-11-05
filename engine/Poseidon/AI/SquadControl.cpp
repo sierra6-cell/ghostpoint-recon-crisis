@@ -3,6 +3,7 @@
 #include <Poseidon/AI/CrewServed.hpp>
 
 #include <Poseidon/AI/AI.hpp>
+#include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/UI/OptionsUI.hpp>
 #include <Poseidon/UI/WeaponSelect.hpp>
@@ -995,8 +996,25 @@ struct TeamBoundState
     float arriveDist[2] = {1e9f, 1e9f}; // each element's distance to the destination after its last bound
     int stalls = 0;
     TeamBoundResult result = TeamBoundResult::None;
+    // a fighting retreat (OrderRetreat): the covering element faces the
+    // enemy, and before each bound half the moving element throws smoke
+    // towards him, then they wait for it to bloom
+    bool retreat = false;
+    Vector3 enemy;
+    bool pending = false; // the moving element waiting for its smoke
+    bool thrown = false;
+    float throwAt = 0, moveAt = 0;
+    Vector3 pendingPoint;
+    PackedBoolArray throwers;
 };
 TeamBoundState GTeamBounds[3];
+
+// Where a fire team's covering element watches: the enemy when falling
+// back, the destination otherwise.
+Vector3 CoverWatch(const TeamBoundState& bound)
+{
+    return bound.retreat ? bound.enemy : bound.destination;
+}
 
 TeamBoundState& TeamBoundOf(Team team)
 {
@@ -1087,13 +1105,54 @@ bool StartTeamLeg(AIGroup* group, Team team, int element, bool voiced)
         point += right * (element == 0 ? -TeamBoundSpacing : TeamBoundSpacing);
     }
     point[1] = GLandscape->SurfaceYAboveWater(point.X(), point.Z());
+    bound.moving = element;
+    if (bound.retreat)
+    {
+        // falling back: the element turns to the enemy, half of it throws
+        // smoke, and it moves once the smoke is up
+        SendHold(group, list, voiced);
+        SetCovering(group, list, team, true, bound.enemy);
+        std::vector<AIUnit*> men;
+        for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+        {
+            if (list.Get(i))
+            {
+                men.push_back(group->UnitWithID(i + 1));
+            }
+        }
+        bound.throwers = PackedBoolArray();
+        const std::vector<AIUnit*> throwers = UnderFire::SmokeThrowers(men, bound.enemy);
+        for (AIUnit* u : throwers)
+        {
+            bound.throwers.Set(u->ID() - 1, true);
+        }
+        const float now = Glob.time.toFloat();
+        bound.pending = true;
+        bound.thrown = false;
+        bound.throwAt = now + 1.0f;
+        bound.moveAt = throwers.empty() ? now : now + 1.0f + UnderFire::SmokeBloom;
+        bound.pendingPoint = point;
+        LOG_INFO(AI, "Team retreat: {} element {}: {} smoke, then back to [{:.0f}, {:.0f}]", TeamName(team), element,
+                 int(throwers.size()), point.X(), point.Z());
+        return true;
+    }
     SendMove(group, list, point, voiced);
     SetCovering(group, list, team, false, to);
-    bound.moving = element;
     StartLeg(bound.leg, point);
     LOG_INFO(AI, "Team bound: {} element {} moves to [{:.0f}, {:.0f}], {:.0f} m from the destination",
              TeamName(team), element, point.X(), point.Z(), point.Distance(to));
     return true;
+}
+
+// A retreating element whose smoke is up: on its way.
+void SendPendingLeg(AIGroup* group, Team team)
+{
+    TeamBoundState& bound = TeamBoundOf(team);
+    const PackedBoolArray list = ElementList(group, team, bound.moving);
+    bound.pending = false;
+    SendMove(group, list, bound.pendingPoint, false);
+    SetCovering(group, list, team, false, bound.enemy);
+    StartLeg(bound.leg, bound.pendingPoint);
 }
 
 void EndTeamBound(AIGroup* group, Team team)
@@ -1110,10 +1169,12 @@ void EndTeamBound(AIGroup* group, Team team)
 }
 
 // The fire team to `destination` by bounds; false (nothing ordered) when it
-// is to move fast or has fewer than two soldiers.
-bool StartTeamBound(AIGroup* group, Team team, Vector3Par destination)
+// is to move fast or has fewer than two soldiers. `retreat`: a fighting
+// retreat away from `enemy` (any pace, even one man).
+bool StartTeamBound(AIGroup* group, Team team, Vector3Par destination, bool retreat = false,
+                    Vector3Par enemy = VZero)
 {
-    if (!IsFireTeam(team) || GOrders[TeamIndex(team)].pace == Pace::Fast)
+    if (!IsFireTeam(team) || (!retreat && GOrders[TeamIndex(team)].pace == Pace::Fast))
     {
         return false;
     }
@@ -1123,7 +1184,7 @@ bool StartTeamBound(AIGroup* group, Team team, Vector3Par destination)
     {
         count += members.Get(i) ? 1 : 0;
     }
-    if (count < 2)
+    if (count < (retreat ? 1 : 2))
     {
         return false;
     }
@@ -1131,6 +1192,8 @@ bool StartTeamBound(AIGroup* group, Team team, Vector3Par destination)
     bound = TeamBoundState();
     bound.active = true;
     bound.destination = destination;
+    bound.retreat = retreat;
+    bound.enemy = enemy;
     // alternate soldiers by slot: the leader, the third...; the second, the fourth...
     int n = 0;
     for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
@@ -1142,8 +1205,11 @@ bool StartTeamBound(AIGroup* group, Team team, Vector3Par destination)
     }
     // the other element covers from where it is
     const PackedBoolArray covering = ElementList(group, team, 1);
-    SendHold(group, covering, false);
-    SetCovering(group, covering, team, true, destination);
+    if (!Empty(covering))
+    {
+        SendHold(group, covering, false);
+        SetCovering(group, covering, team, true, CoverWatch(bound));
+    }
     if (!StartTeamLeg(group, team, 0, true))
     {
         bound.active = false;
@@ -1162,8 +1228,8 @@ void UpdateTeamBounds(AIGroup* group)
             continue;
         }
         const Vector3 to = bound.destination;
-        // ordered to move fast: the team just goes
-        if (GOrders[TeamIndex(team)].pace == Pace::Fast)
+        // ordered to move fast: the team just goes (a retreat still bounds)
+        if (!bound.retreat && GOrders[TeamIndex(team)].pace == Pace::Fast)
         {
             EndTeamBound(group, team);
             OrderAdvance(group, team, to);
@@ -1181,15 +1247,37 @@ void UpdateTeamBounds(AIGroup* group)
             }
             continue;
         }
+        if (bound.pending)
+        {
+            // falling back: the smoke first, then off once it is up
+            const float now = Glob.time.toFloat();
+            if (!bound.thrown && now >= bound.throwAt)
+            {
+                bound.thrown = true;
+                for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+                {
+                    if (bound.throwers.Get(i) && moving.Get(i))
+                    {
+                        UnderFire::ThrowSmoke(group->UnitWithID(i + 1));
+                    }
+                }
+            }
+            if (now >= bound.moveAt)
+            {
+                SendPendingLeg(group, team);
+            }
+            continue;
+        }
         if (!LegArrived(group, moving, bound.leg))
         {
             continue;
         }
         const int arrived = bound.moving;
         int next = 1 - arrived;
-        // the element that is there kneels and covers the other forward
+        // the element that is there kneels and covers the other forward (or
+        // faces the enemy, falling back)
         SendHold(group, moving, false);
-        SetCovering(group, moving, team, true, to);
+        SetCovering(group, moving, team, true, CoverWatch(bound));
 
         Vector3 a, b;
         const bool hasA = ListCentre(group, moving, a);
@@ -1714,6 +1802,109 @@ bool AdvanceTeam(AIGroup* group, Team team, Vector3Par destination, bool* boundi
         return true;
     }
     return OrderAdvance(group, team, destination);
+}
+
+namespace
+{
+// The nearest enemy the group knows of near `centre` (seen in the last two
+// minutes); false if none.
+bool NearestEnemy(AIGroup* group, Vector3Par centre, Vector3& enemy)
+{
+    AICenter* center = group->GetCenter();
+    if (!center)
+    {
+        return false;
+    }
+    float best = 1e10f;
+    const TargetList& targets = group->GetTargetList();
+    for (int i = 0; i < targets.Size(); i++)
+    {
+        const Target* t = targets[i];
+        if (!t || !t->idExact || t->destroyed || !t->IsKnown() || !center->IsEnemy(t->side) ||
+            Glob.time - t->lastSeen > 120)
+        {
+            continue;
+        }
+        const float d2 = t->AimingPosition().DistanceXZ2(centre);
+        if (d2 < best)
+        {
+            best = d2;
+            enemy = t->AimingPosition();
+        }
+    }
+    return best < 1e9f;
+}
+} // namespace
+
+bool OrderRetreat(AIGroup* group, Team team)
+{
+    if (!group)
+    {
+        return false;
+    }
+    if (team == TeamMain)
+    {
+        bool any = false;
+        for (Team t : FireTeams)
+        {
+            any = OrderRetreat(group, t) || any;
+        }
+        return any;
+    }
+    if (!IsFireTeam(team))
+    {
+        return false;
+    }
+    Vector3 centre;
+    if (!ListCentre(group, TeamList(group, team), centre))
+    {
+        return false;
+    }
+    CancelPlans(group, team);
+    Vector3 enemy;
+    if (!NearestEnemy(group, centre, enemy))
+    {
+        // nobody known: back the way the team leader is not facing
+        AIUnit* leader = TeamLeader(group, team);
+        enemy = centre + leader->GetVehicle()->Direction() * RetreatDistance;
+    }
+    Vector3 away(centre.X() - enemy.X(), 0, centre.Z() - enemy.Z());
+    if (away.SquareSize() < 1e-4f)
+    {
+        away = Vector3(0, 0, -1);
+    }
+    away.Normalize();
+    Vector3 destination = centre + away * RetreatDistance;
+    destination[1] = GLandscape->SurfaceYAboveWater(destination.X(), destination.Z());
+    if (!StartTeamBound(group, team, destination, true, enemy))
+    {
+        return false;
+    }
+    Hint(RString(TeamName(team)) + ": smoke, falling back");
+    LOG_INFO(AI, "Team retreat: {} falls back {:.0f} m from the enemy at [{:.0f}, {:.0f}]", TeamName(team),
+             RetreatDistance, enemy.X(), enemy.Z());
+    return true;
+}
+
+bool IsRetreating(Team team)
+{
+    if (team == TeamMain)
+    {
+        for (Team t : FireTeams)
+        {
+            if (IsRetreating(t))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+    if (!IsFireTeam(team))
+    {
+        return false;
+    }
+    const TeamBoundState& bound = TeamBoundOf(team);
+    return bound.active && bound.retreat;
 }
 
 bool IsBounding()

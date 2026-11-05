@@ -428,6 +428,7 @@ protected:
 	float _forceCourage;
 	float _courage;
 	bool _flee;
+	UnderFire::GroupState _underFire; // fighting retreat, see AI/UnderFire.hpp
 
 	// threshold for randomization
 	float _threshold;
@@ -691,6 +692,8 @@ public:
 	float GetCost() const;  						// cost of all group
 	float EstimateTime(Vector3Val pos) const; // in minutes
 	bool GetFlee() const {return _flee;}
+	UnderFire::GroupState& UnderFireState() {return _underFire;}
+	const UnderFire::GroupState& UnderFireState() const {return _underFire;}
 	void AllowFleeing(float allow = 1.0f) {_courage = _forceCourage = 1.0f - allow;}
 
 	void CalculateMaximalStrength();

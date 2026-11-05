@@ -23,27 +23,24 @@ Gameplay systems to come back to after the first playable version.
     to call on: armour in the assaults (and the enemy's armour too), the
     player "promoted" with up to 4 more men in the squad, artillery
     support, and the rest (aircraft, CASEVAC, extraction).
-  - Requisition spent on a weapons and equipment tree: unlocking the night
-    vision scope for all weapons, the M240 for the machine gunner, the Carl
-    Gustaf and TOW for AT, calling CAS or artillery during a mission, and so
-    on.
-  - Secondary objectives: a road checkpoint or observation post spotted on a
-    recon becomes a secondary objective on the way to the main one in the
-    assault that follows.
+  - More in the armory (the first items are in: sights, double magazines,
+    suppressors, the M240, the sniper class and its rifles, night vision
+    scopes, the Carl Gustaf, the Stinger): the TOW for AT, calling CAS or
+    artillery during a mission, and so on. The OICW back in, later.
+  - The soldiers' classes and loadouts kept from mission to mission (the
+    roster).
   - Logistics: intercepting the enemy's supply to a future objective (the
     assault easier for it), and defending our own supply to new bases deeper
     in enemy territory.
-  - A few seconds between the objectives being done and the mission
-    ending, so it is less abrupt: the camera circling the objective, say.
-    Later, the campaign's cutscenes reworked to make it more immersive.
+  - The campaign's cutscenes reworked to make it more immersive.
+  - Observation posts (as well as checkpoints) as secondary objectives.
   - Music by situation: go through the game's music (CfgMusic), sort the
     tracks by feel, and play them where they fit (say Slow Blades and Heroes
     at the start or end of night recons, Flashpoint for big assaults).
-  - A recon report on the map screen during recon missions: what was seen
-    (armour, infantry, aircraft, trucks, support vehicles and ammo) and how
-    many of each, which sets the intel and so the assault's make-up; a
-    grid reference for each, extra requisition when roughly right. The same
-    form later for artillery, extraction, CASEVAC.
+  - The recon report is in (see [CAMPAIGN.md](CAMPAIGN.md)). Next: the
+    vehicles it reports feeding the model once the enemy has armour and
+    trucks, and the same form for artillery, extraction and CASEVAC.
+  - The M98, L96 and PSG-1 back in, later.
 - Anti-materiel rifles
 - Crew-served weapons
 - Rework reload animations

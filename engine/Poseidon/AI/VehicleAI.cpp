@@ -551,6 +551,25 @@ void EntityAIType::Load(const ParamEntry& par)
     {
         AddMagazine(magazines[i].GetValue());
     }
+    // every soldier (anyone who can throw) carries two smoke grenades: AI
+    // groups fall back behind them (AI/UnderFire.cpp, the Retreat order)
+    bool throws = false;
+    for (int i = 0; i < _weapons.Size(); i++)
+    {
+        throws = throws || (_weapons[i] && stricmp(_weapons[i]->GetName(), "Throw") == 0);
+    }
+    if (throws)
+    {
+        int smoke = 0;
+        for (int i = 0; i < _magazines.Size(); i++)
+        {
+            smoke += _magazines[i] && strnicmp(_magazines[i]->GetName(), "SmokeShell", 10) == 0 ? 1 : 0;
+        }
+        for (; smoke < 2; smoke++)
+        {
+            AddMagazine("SmokeShell");
+        }
+    }
     _magazines.Compact();
 
     // threat

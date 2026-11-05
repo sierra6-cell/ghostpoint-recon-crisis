@@ -12,6 +12,7 @@
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/UI/InGame/InGameUI.hpp>
+#include <Poseidon/UI/Map/GridReference.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>
 #include <Poseidon/UI/WeaponSelect.hpp>
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
@@ -58,6 +59,7 @@ enum class Phase
     Choosing, // the campaign screen: pick a mission
     Gear,     // the gear screen for the picked mission; built once it closes
     Running,  // the mission is being played
+    Outro,    // done: a few seconds of the camera round the objective
     Debrief,  // the result is shown; ending the mission next
 };
 
@@ -84,6 +86,21 @@ OLink<AIGroup> s_playerGroup;
 std::vector<std::string> s_debrief;
 bool s_debriefWon = false;
 bool s_reconSeen = false; // recon: the objective has been looked at
+// the recon report: its form open (from the map's radio, Bravo), the lines
+// being written, and the last report sent (scored when it was sent)
+struct ReportRow
+{
+    int kind = 0;
+    int count = 1;
+    char grid[8] = {};
+};
+bool s_reportOpen = false;
+bool s_reportGrab = false;
+std::vector<ReportRow> s_reportRows;
+std::string s_reportError;
+std::vector<ReportLine> s_report;
+std::vector<ReportSnapshot> s_history; // where everything was, every 15 s
+float s_nextSnapshot = 0;
 bool s_confirmNew = false;
 bool s_confirmExit = false;
 bool s_savedGrab = false;
@@ -176,6 +193,9 @@ std::vector<Walker> s_walkers;
 // garrison warned, a group sent to reinforce it, fewer points
 bool s_alerted = false;
 bool s_collapsed = false; // the patrols near have fallen back on the objective
+bool s_secondaryDone = false; // the checkpoint on the way in cleared
+float s_outroStart = 0;        // the outro began (s_clock)
+void ShowDebrief();
 // an outpost's chairs by its TV table, for men off duty
 std::vector<Post> s_seats;
 
@@ -1125,6 +1145,10 @@ void MarkMission()
     FixedMarker("gpc_objective", s_mission.objective, assault ? "Destroy" : "Unknown", "ColorRed", objective);
     FixedMarker("gpc_insertion", s_mission.insertion, "Start", "ColorGreen",
                 s_mission.landing ? "LZ" : assault ? "Insertion" : "Insertion and return point");
+    if (s_mission.secondaryUnitId >= 0)
+    {
+        FixedMarker("gpc_secondary", s_mission.secondary, "Destroy", "ColorYellow", "Secondary: checkpoint");
+    }
     for (int k = 0; k < 40; k++)
     {
         const float a = k * 6.2831853f / 40;
@@ -1159,7 +1183,8 @@ void MarkMission()
     int k = 0;
     for (const Intel& i : s_state.intel)
     {
-        if (i.unitId == s_mission.targetUnitId || Distance(i.pos, s_mission.centre) > s_mission.boundary + 600)
+        if (i.unitId == s_mission.targetUnitId || i.unitId == s_mission.secondaryUnitId ||
+            Distance(i.pos, s_mission.centre) > s_mission.boundary + 600)
         {
             continue;
         }
@@ -1468,6 +1493,31 @@ void WriteBriefing()
     }
     // the rifle squad's call from the action menu (UpdateSquad offers it)
     std::ofstream(folder / "gpcampgo.sqs", std::ios::binary) << "gpcampgo = true\n";
+    // the recon report's form from the action menu
+    std::ofstream(folder / "gpcampreport.sqs", std::ios::binary) << "gpcampreport = true\n";
+    // the end of a mission, done: the camera once round the objective at
+    // 70 m and 25 m up (gpcampox, gpcampoz), a fade to black and back in,
+    // as the stock missions' outros do it (a script: the campaign's own
+    // update does not run while a camera effect is on)
+    std::ofstream(folder / "gpcampoutro.sqs", std::ios::binary)
+        << "showCinemaBorder false\n"
+           "_c = \"camera\" camCreate [gpcampox, gpcampoz - 70, 25]\n"
+           "_c cameraEffect [\"internal\", \"back\"]\n"
+           "_c camSetTarget [gpcampox, gpcampoz, 2]\n"
+           "_c camSetFOV 0.7\n"
+           "_c camCommit 0\n"
+           "@camCommitted _c\n"
+           "_c camSetPos [gpcampox - 70, gpcampoz, 25]\n"
+           "_c camCommit 3\n"
+           "@camCommitted _c\n"
+           "_c camSetPos [gpcampox, gpcampoz + 70, 25]\n"
+           "_c camCommit 3\n"
+           "titleCut [\"\", \"BLACK OUT\", 2]\n"
+           "@camCommitted _c\n"
+           "player cameraEffect [\"terminate\", \"back\"]\n"
+           "camDestroy _c\n"
+           "titleCut [\"\", \"BLACK IN\", 1]\n"
+           "gpcampoutrodone = true\n";
     if (auto* display = GWorld ? dynamic_cast<DisplayMap*>(GWorld->Map()) : nullptr)
     {
         display->ReloadBriefing();
@@ -1691,6 +1741,7 @@ void BuildMission()
     s_walkers.clear();
     s_alerted = false;
     s_collapsed = false;
+    s_secondaryDone = false;
     s_seats.clear();
     s_sightingMarkers = 0;
     Exec("showRadio true"); // the radio on the map: the fire teams' call is on it
@@ -1703,6 +1754,24 @@ void BuildMission()
     Exec("east setFriend [east, 1]; east setFriend [civilian, 1]; east setFriend [west, 0]; "
          "west setFriend [east, 0]; west setFriend [west, 1]");
     s_reconSeen = false;
+    s_reportOpen = false;
+    s_reportRows.clear();
+    s_reportError.clear();
+    s_report.clear();
+    s_history.clear();
+    s_nextSnapshot = 0;
+    // the recon report: radio Bravo (on the map's radio), and the action menu
+    if (s_mission.type == MissionType::Recon)
+    {
+        Exec("gpcampreport = false; gpcamprtrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
+             "]; gpcamprtrig setTriggerActivation [\"BRAVO\", \"PRESENT\", true]; gpcamprtrig setTriggerText "
+             "\"Recon report\"; gpcamprtrig setTriggerStatements [\"this\", \"gpcampreport = true\", \"\"]; "
+             "2 setRadioMsg \"Recon report\"; player addAction [\"Recon report\", \"gpcampreport.sqs\"]");
+    }
+    else
+    {
+        Exec("gpcampreport = false; 2 setRadioMsg \"NULL\"");
+    }
     // the mission goes in at its hour on the campaign clock
     const DateTime when = ClockAt(s_state, s_mission.start);
     GWorld->SetDate(when.year, when.month, when.day, when.hour, when.minute);
@@ -2423,6 +2492,8 @@ void UpdateSquads()
     }
 }
 
+void CloseReport();
+
 void Finish(bool won)
 {
     if (s_phase != Phase::Running)
@@ -2437,6 +2508,12 @@ void Finish(bool won)
     r.minutes = std::max(0, int((GameSeconds() - s_missionStartTime) / 60));
     r.documents = s_documentsTaken;
     r.alerted = s_alerted;
+    r.secondaryDone = s_secondaryDone;
+    r.report = s_report;
+    if (s_reportOpen)
+    {
+        CloseReport();
+    }
     r.friendlyLost = r.friendlyStart - CountAlive(s_team);
     for (const Spawned& s : s_spawned)
     {
@@ -2469,6 +2546,10 @@ void Finish(bool won)
     RemoveBriefing(); // the next start opens on the campaign screen
     ObjectiveStatus(0, won || s_reconSeen ? "DONE" : "FAILED");
     ObjectiveStatus(1, won ? "DONE" : "FAILED");
+    if (s_mission.secondaryUnitId >= 0 && !s_secondaryDone)
+    {
+        ObjectiveStatus(2, "FAILED");
+    }
     WriteSave();
     for (const std::string& line : s_debrief)
     {
@@ -2480,12 +2561,179 @@ void Finish(bool won)
         s_phase = Phase::Idle;
         return;
     }
+    if (won)
+    {
+        // a few seconds with the camera circling the objective first (the
+        // mission's gpcampoutro.sqs, written with its briefing)
+        s_phase = Phase::Outro;
+        s_outroStart = s_clock;
+        Exec("gpcampoutrodone = false; gpcampox = " + Num(s_mission.objective.x) + "; gpcampoz = " +
+             Num(s_mission.objective.z) + "; [] exec \"gpcampoutro.sqs\"");
+        return;
+    }
+    ShowDebrief();
+}
+
+// The debriefing's screen up (the mouse free for it).
+void ShowDebrief()
+{
     s_phase = Phase::Debrief;
     s_savedGrab = GEngine && GEngine->IsMouseGrabbed();
     if (GEngine)
     {
         GEngine->SetMouseGrab(false);
     }
+}
+
+// The outro's script done (or, should it never end, after 30 s): the
+// debriefing.
+void UpdateOutro()
+{
+    if (EvalBool("gpcampoutrodone"))
+    {
+        ShowDebrief();
+    }
+    else if (s_clock - s_outroStart > 30)
+    {
+        Exec("player cameraEffect [\"terminate\", \"back\"]; titleCut [\"\", \"BLACK IN\", 1]");
+        ShowDebrief();
+    }
+}
+
+// --- the recon report -------------------------------------------------------
+
+// Where everything the report could name is now: the enemy's soldiers (the
+// campaign's), and any vehicle not ours (an empty one too: the outpost's
+// car, its ammo).
+ReportSnapshot TakeSnapshot()
+{
+    ReportSnapshot now;
+    for (const Spawned& s : s_spawned)
+    {
+        for (const auto& ai : s.soldiers)
+        {
+            if (s.unitId >= 0 && Alive(ai))
+            {
+                now.push_back({ReportKind::Infantry, ToPos(ai->Position())});
+            }
+        }
+    }
+    for (int i = 0; i < GWorld->NVehicles(); i++)
+    {
+        EntityAI* ai = dyn_cast<EntityAI>(GWorld->GetVehicle(i));
+        if (!ai || ai->IsDammageDestroyed() || ai->GetTargetSide() == TWest ||
+            Distance(ToPos(ai->Position()), s_mission.centre) > s_mission.boundary + 1000)
+        {
+            continue;
+        }
+        const EntityAIType* type = ai->GetType();
+        if (type->IsKindOf(GWorld->Preloaded(VTypeMan)))
+        {
+            continue;
+        }
+        std::string name = (const char*)type->GetName();
+        std::transform(name.begin(), name.end(), name.begin(), [](char c) { return char(std::tolower(c)); });
+        const bool supply = name.find("ammo") != std::string::npos || name.find("fuel") != std::string::npos ||
+                            name.find("repair") != std::string::npos;
+        ReportKind is;
+        if (supply)
+        {
+            is = ReportKind::Support;
+        }
+        else if (type->IsKindOf(GWorld->Preloaded(VTypeAir)))
+        {
+            is = ReportKind::Aircraft;
+        }
+        else if (type->IsKindOf(GWorld->Preloaded(VTypeTank)))
+        {
+            is = ReportKind::Armour;
+        }
+        else if (type->IsKindOf(GWorld->Preloaded(VTypeCar)))
+        {
+            is = ReportKind::Vehicles;
+        }
+        else
+        {
+            continue; // tents, sandbags, tables
+        }
+        now.push_back({is, ToPos(ai->Position())});
+    }
+    return now;
+}
+
+// Every ReportEvery seconds of the mission, where everything was (the last
+// ReportHistory of them kept): a line is checked against each, so a patrol
+// counts in the square it was in when the team saw it, not only the one it
+// has walked on to.
+constexpr float ReportEvery = 15;
+constexpr size_t ReportHistory = 80; // 20 minutes
+void UpdateReportHistory()
+{
+    if (s_clock < s_nextSnapshot)
+    {
+        return;
+    }
+    s_nextSnapshot = s_clock + ReportEvery;
+    s_history.push_back(TakeSnapshot());
+    if (s_history.size() > ReportHistory)
+    {
+        s_history.erase(s_history.begin());
+    }
+}
+
+void OpenReport()
+{
+    s_reportOpen = true;
+    s_reportError.clear();
+    if (s_reportRows.empty())
+    {
+        s_reportRows.push_back({});
+    }
+    s_reportGrab = GEngine && GEngine->IsMouseGrabbed();
+    if (GEngine)
+    {
+        GEngine->SetMouseGrab(false);
+    }
+    LOG_INFO(Mission, "Campaign: recon report form open");
+}
+
+void CloseReport()
+{
+    s_reportOpen = false;
+    if (GEngine)
+    {
+        GEngine->SetMouseGrab(s_reportGrab);
+    }
+}
+
+// The form's lines sent: each scored against what was there, the report
+// kept for the mission's result (a later one replaces it).
+void SendReport()
+{
+    std::vector<ReportLine> lines;
+    s_history.push_back(TakeSnapshot()); // and where it all is now
+    for (size_t r = 0; r < s_reportRows.size(); r++)
+    {
+        const ReportRow& row = s_reportRows[r];
+        ReportLine line;
+        line.kind = ReportKind(row.kind);
+        line.count = row.count;
+        if (line.count <= 0 || !ParseGrid(row.grid, line.pos))
+        {
+            s_reportError = "Line " + std::to_string(r + 1) + ": " +
+                            (line.count <= 0 ? "how many?" : "the grid is 6 figures, as on the map (034071)");
+            return;
+        }
+        int actual = 0;
+        line.right = ReportLineRight(line, s_history, actual);
+        LOG_INFO(Mission, "Campaign: report: {} x{} at {}: {} there{}", ReportKindName(line.kind), line.count,
+                 row.grid, actual, line.right ? " (right)" : "");
+        lines.push_back(line);
+    }
+    s_report = std::move(lines);
+    CloseReport();
+    Hint("Recon report sent: " + std::to_string(s_report.size()) + (s_report.size() == 1 ? " line." : " lines.") +
+         (s_reconSeen ? " Get back to the insertion point." : ""));
 }
 
 void UpdateRunning()
@@ -2501,6 +2749,16 @@ void UpdateRunning()
         return;
     }
     s_nextCheck = now + 1;
+    if (s_mission.type == MissionType::Recon && EvalBool("gpcampreport"))
+    {
+        Exec("gpcampreport = false");
+        OpenReport();
+        return;
+    }
+    if (s_mission.type == MissionType::Recon)
+    {
+        UpdateReportHistory();
+    }
     UpdateSightings();
     if (CountAlive(s_team) == 0)
     {
@@ -2537,6 +2795,32 @@ void UpdateRunning()
         Hint("You are leaving the mission area. Turn back within " + std::to_string(int(OutsideFail - out)) +
              " m or the mission fails.");
         s_nextWarning = now + 5;
+    }
+
+    // the secondary objective: no one of its checkpoint left alive within
+    // 150 m of it
+    if (s_mission.secondaryUnitId >= 0 && !s_secondaryDone)
+    {
+        bool here = false, holding = false; // (not spawned: never done)
+        for (const Spawned& s : s_spawned)
+        {
+            if (s.unitId != s_mission.secondaryUnitId)
+            {
+                continue;
+            }
+            here = true;
+            for (const auto& ai : s.soldiers)
+            {
+                holding = holding || (Alive(ai) && Distance(ToPos(ai->Position()), s_mission.secondary) < 150);
+            }
+        }
+        if (here && !holding)
+        {
+            s_secondaryDone = true;
+            ObjectiveStatus(2, "DONE");
+            Hint("Secondary objective: the checkpoint is cleared.");
+            LOG_INFO(Mission, "Campaign: secondary objective done");
+        }
     }
 
     // the command post's documents: anyone of the team at its map table
@@ -2626,8 +2910,9 @@ void UpdateRunning()
         {
             s_reconSeen = true;
             ObjectiveStatus(0, "DONE");
-            Hint(seen ? "Enemy at the objective spotted. Return to the insertion point."
-                      : "No enemy at the objective. Return to the insertion point.");
+            Hint(std::string(seen ? "Enemy at the objective spotted." : "No enemy at the objective.") +
+                 " Send your recon report (radio Bravo, on the map's radio, or the action menu) and return to the "
+                 "insertion point.");
         }
     }
     else if (Distance(at, s_mission.insertion) < 75)
@@ -3047,6 +3332,152 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
     }
 }
 
+// The gear screen's filters for the campaign: what the armory has unlocked.
+bool ArmoryWeapon(const char* weaponClass)
+{
+    return WeaponAllowed(s_state, weaponClass);
+}
+
+bool ArmoryKit(const char* kit)
+{
+    return KitAllowed(s_state, kit);
+}
+
+bool ArmoryOption(const char*, const char* label)
+{
+    return OptionAllowed(s_state, label);
+}
+
+// The armory on the campaign screen: each item with what it costs, bought
+// with a click (saved at once), or why it cannot be yet.
+void DrawArmory()
+{
+    if (!ImGui::CollapsingHeader(("ARMORY (requisition " + std::to_string(s_state.requisition) + ")").c_str()))
+    {
+        return;
+    }
+    for (const ArmoryItem& item : Armory())
+    {
+        ImGui::PushID(item.id.c_str());
+        const std::string why = CannotUnlock(s_state, item.id);
+        const bool owned = Unlocked(s_state, item.id);
+        ImGui::TextColored(ImColor(owned ? Friendly : Text), "%s", item.name.c_str());
+        ImGui::SameLine();
+        if (owned)
+        {
+            ImGui::TextColored(ImColor(Friendly), "(in the kit)");
+        }
+        else if (why.empty())
+        {
+            if (ImGui::SmallButton(("Requisition: " + std::to_string(item.cost)).c_str()) && Unlock(s_state, item.id))
+            {
+                WriteSave();
+                LOG_INFO(Mission, "Campaign: armory: {} unlocked", item.id);
+            }
+        }
+        else
+        {
+            ImGui::TextColored(ImColor(Dim), "%d (%s)", item.cost, why.c_str());
+        }
+        ImGui::PushTextWrapPos();
+        ImGui::TextColored(ImColor(Dim), "%s", item.description.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopID();
+    }
+}
+
+// The recon report's form, over the map: a line for each thing seen (what,
+// how many, the grid square), sent or put away.
+void DrawReport()
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y / 2), ImGuiCond_Always,
+                            ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(io.DisplaySize.x - 40, 720.f), 0), ImGuiCond_Always);
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(12, 14, 10, 240));
+    ImGui::Begin("##reconreport", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::SetWindowFontScale(1.3f);
+    ImGui::TextColored(ImColor(Accent), "RECON REPORT");
+    ImGui::SetWindowFontScale(1.0f);
+    const Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
+    ImGui::TextColored(ImColor(Dim), "What you saw, how many, and where: a 6-figure grid, as on the map (034071).");
+    if (player)
+    {
+        ImGui::TextColored(ImColor(Dim), "You are at %s. The objective is at %s.",
+                           GridText(ToPos(player->Position())).c_str(), GridText(s_mission.objective).c_str());
+    }
+    if (!s_report.empty())
+    {
+        ImGui::TextColored(ImColor(Friendly), "A report of %d lines is in: sending again replaces it.",
+                           int(s_report.size()));
+    }
+    ImGui::Separator();
+    const char* kinds[ReportKindCount];
+    for (int k = 0; k < ReportKindCount; k++)
+    {
+        kinds[k] = ReportKindName(ReportKind(k));
+    }
+    int remove = -1;
+    for (size_t r = 0; r < s_reportRows.size(); r++)
+    {
+        ReportRow& row = s_reportRows[r];
+        ImGui::PushID(int(r));
+        ImGui::SetNextItemWidth(230);
+        ImGui::Combo("##kind", &row.kind, kinds, ReportKindCount);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(110);
+        if (ImGui::InputInt("##count", &row.count))
+        {
+            row.count = std::clamp(row.count, 1, 99);
+        }
+        ImGui::SameLine();
+        ImGui::TextColored(ImColor(Dim), "at");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(110);
+        ImGui::InputTextWithHint("##grid", "grid", row.grid, 7, ImGuiInputTextFlags_CharsDecimal);
+        ImGui::SameLine();
+        if (player && ImGui::SmallButton("here"))
+        {
+            snprintf(row.grid, sizeof row.grid, "%s", GridText(ToPos(player->Position())).c_str());
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton("remove"))
+        {
+            remove = int(r);
+        }
+        ImGui::PopID();
+    }
+    if (remove >= 0)
+    {
+        s_reportRows.erase(s_reportRows.begin() + remove);
+    }
+    if (s_reportRows.size() < 10 && ImGui::Button("Add a line"))
+    {
+        s_reportRows.push_back({});
+    }
+    if (!s_reportError.empty())
+    {
+        ImGui::TextColored(ImColor(Hostile), "%s", s_reportError.c_str());
+    }
+    ImGui::Separator();
+    ImGui::TextColored(ImColor(Dim), "Infantry counts set the intel on what is there; each line roughly right (count "
+                                     "and square) pays %d requisition.",
+                       ReportReward);
+    if (ImGui::Button("Send report") && !s_reportRows.empty())
+    {
+        SendReport();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Close"))
+    {
+        CloseReport();
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
+}
+
 // The picked mission goes in: built and watched from now.
 void StartRunning()
 {
@@ -3139,6 +3570,7 @@ void Reset()
     s_lifts.clear();
     s_squads.clear();
     s_playerGroup = OLink<AIGroup>();
+    s_reportOpen = false;
 }
 
 void SetTextureFunctions(unsigned int (*make)(const unsigned char* rgba, int width, int height),
@@ -3177,15 +3609,31 @@ void Update()
     {
         UpdateRunning();
     }
+    else if (s_phase == Phase::Outro)
+    {
+        UpdateOutro();
+    }
 }
 
 bool IsScreenOpen()
 {
-    return s_phase == Phase::Choosing || s_phase == Phase::Debrief;
+    return s_phase == Phase::Choosing || s_phase == Phase::Debrief || s_reportOpen;
 }
 
 void Draw()
 {
+    // the outro is watched from here as well: Update does not run while its
+    // camera is on, and this does every frame
+    if (s_phase == Phase::Outro)
+    {
+        s_clock = Now();
+        UpdateOutro();
+    }
+    if (s_reportOpen)
+    {
+        DrawReport();
+        return;
+    }
     if (!IsScreenOpen())
     {
         return;
@@ -3307,6 +3755,9 @@ void Draw()
         }
         ImGui::Spacing();
         ImGui::Separator();
+        DrawArmory();
+        ImGui::Spacing();
+        ImGui::Separator();
         ImGui::TextColored(ImColor(Accent), "LOG");
         const int from = std::max(0, int(s_state.log.size()) - 8);
         for (int i = int(s_state.log.size()) - 1; i >= from; i--)
@@ -3329,7 +3780,7 @@ void Draw()
             // the team's gear picked first (the mission waits), on soldiers
             // still standing where the mission began: built once it closes
             // (picked aboard the Black Hawk, the picks did not stay)
-            s_phase = WeaponSelect::OpenFor(s_playerGroup) ? Phase::Gear : Phase::Running;
+            s_phase = WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption, ArmoryKit) ? Phase::Gear : Phase::Running;
             if (s_phase == Phase::Running)
             {
                 StartRunning();

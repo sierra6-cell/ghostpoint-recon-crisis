@@ -71,6 +71,21 @@ Missions.
      insertion point. A man counts as seen once the team (or the rifle
      squad) has had him in sight, identified or not (at a distance he shows
      as "unknown").
+   - The recon report: radio Bravo (on the map's radio, or "Recon report"
+     in the action menu) opens a form over the game, which waits while it
+     is open. One line per thing seen: what (infantry, armour, trucks and
+     cars, supply trucks and ammo, aircraft), how many, and the 6-figure
+     grid of its square ("here" fills in your own). Sending it again
+     replaces it. Each line is checked against where everything was at any
+     moment of the last 20 minutes (noted every 15 s), so a patrol counts in
+     the square it was in when you saw it, not only where it has walked on
+     to. Roughly right: within a square of it, the count within about a
+     third (at least one either way); +15 requisition for each such line,
+     for up to 6. The infantry lines set the intel on the enemy unit nearest
+     each (within 300 m; a road patrol from anywhere along its road),
+     whatever the team's eyes made of it, so a wrong count gives the wrong
+     support for the assault. With no report
+     sent, intel goes on what the team saw, as before.
    - Friendly support comes in fire teams of 4 (leader, gunner, grenadier,
      and AT or a rifleman), sized by what intel expects: none against 5 or
      fewer, one up to 9, two above that. Once out of its helicopter each
@@ -113,7 +128,13 @@ Missions.
      tracks, as near woods as can be.
    - Leaving the mission area gives a warning; 200 m further fails the
      mission. Losing the whole team fails it too.
-5. **Debriefing**: what happened; the campaign is saved at once. **Next
+   - Secondary objective: a checkpoint intel knows of (seen on a recon,
+     say) within 500 m of an assault's way in, and 250 m or more short of
+     the objective, is the assault's secondary objective: on the map and in
+     the plan, the mission area taken out to it, +40 requisition when no one
+     of it is left within 150 m.
+5. **Debriefing**: once the objective is done, 7 seconds of the camera
+   circling it first. Then what happened; the campaign is saved at once. **Next
    mission** starts the campaign mission again (as the pause menu's Retry)
    and opens on planning the next one; **Exit campaign** goes to the main
    menu. The campaign screen has an **Exit** button too (it asks first:
@@ -142,8 +163,25 @@ hours it is not refreshed.
   report with an estimated range (what was seen is a floor; a garrison is
   always partly out of sight). Reports grow less certain by the hour.
 - Requisition points: 100 for a taken site or 60 for a recon, 10 per enemy
-  killed, up to 50 for bringing the team back. Spending them comes in the
-  next phase.
+  killed, up to 50 for bringing the team back, 25 for a command post's
+  documents, 40 for a secondary objective; 25 off when a patrol warned the
+  garrison. They are spent in the **armory** on the campaign screen, each
+  item once the task force holds enough sites: double magazines (100, no
+  site), reflex sights (100, 1 site), the Aimpoint (and the M4 CCO; 150, 1),
+  the ACOG (200, 2), suppressors (300, 1), the M240 and MG3 for the gunners
+  (150, 1), the sniper class (300, 1), then the SR-25 (250 more, 1) and the
+  M82 (300 more, 2), night vision scopes on every weapon that takes them
+  (200, 2), the Carl Gustaf (200, 2), the Stinger (200, 3). Until bought,
+  those weapons, attachment options and the class are not on the gear
+  screen (a soldier keeps what he has); everything else is there from the
+  start: iron sights and single magazines, the M249 and M60 for the
+  gunners. The OICW, M98, L96 and PSG-1 are out of the campaign for now
+  (the snipers have the M24 and M21, then the SR-25 and M82).
+- The gear screen has a class choice for each soldier (Rifleman, Support,
+  Specialist, and Sniper once bought): his weapons are then picked from that
+  class's pool (the pool's first weapon is picked for him at once; his own
+  stays a choice). It holds for the mission: the next starts from the
+  template's classes again.
 - For now lost team members are replaced at once; the roster comes next.
 
 Save file: `<user content>/campaign/Eden.gpc` (Documents\Cold War Assault),
