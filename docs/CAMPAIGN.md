@@ -145,6 +145,19 @@ Missions.
    progress is saved); starting `gp_campaign.Eden` again picks the
    campaign up where it was.
 
+## Music
+
+The game's tracks, sorted by feel, at the moments that fit (one of each set,
+varying from mission to mission):
+
+- the landing goes in to the Main Theme;
+- a night recon starts to Slow Blades, Heroes or Secret, a day recon to
+  Secret or Hunt; an assault to Decisions or Walk;
+- when the assault opens: the Main Theme, March Hell or Suppression for a
+  big one (the landing, two fire teams), Suppression or Hunt otherwise;
+- at the end: Heroes or Slow Blades after a recon, Heroes or Amen after a
+  won assault, The Fallen or Casualties Of War after a failed mission.
+
 ## The campaign clock
 
 The campaign starts on 17 Jul 1999; the landing goes in at 04:30. Each

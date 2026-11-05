@@ -37,9 +37,6 @@ Gameplay systems to come back to after the first playable version.
     in enemy territory.
   - The campaign's cutscenes reworked to make it more immersive.
   - Observation posts (as well as checkpoints) as secondary objectives.
-  - Music by situation: go through the game's music (CfgMusic), sort the
-    tracks by feel, and play them where they fit (say Slow Blades and Heroes
-    at the start or end of night recons, Flashpoint for big assaults).
   - The recon report is in (see [CAMPAIGN.md](CAMPAIGN.md)). Next: the
     vehicles it reports feeding the model once the enemy has armour and
     trucks, and the same form for artillery, extraction and CASEVAC.

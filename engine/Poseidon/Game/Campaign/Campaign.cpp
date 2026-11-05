@@ -158,6 +158,7 @@ struct Squad
 std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
 bool s_radioOffered = false; // the call to send them in is on the radio
 bool s_assaulting = false;   // the fire teams have been sent in
+bool s_assaultMusic = false; // the assault's track has played
 // the objective's command post (an outpost's map table): its documents
 Pos s_documentsAt;
 bool s_hasDocuments = false, s_documentsTaken = false;
@@ -1746,6 +1747,7 @@ void BuildMission()
     s_squads.clear();
     s_radioOffered = false;
     s_assaulting = false;
+    s_assaultMusic = false;
     s_hasDocuments = s_documentsTaken = false;
     s_nearObjectiveSince = -1;
     s_lastDefendersShown = false;
@@ -2210,6 +2212,30 @@ std::string AssaultSignal()
     return {};
 }
 
+// --- music by situation -----------------------------------------------------
+// The game's tracks (CfgMusic) sorted by feel: one of a set played at the
+// moments that fit, the pick varying from mission to mission.
+const std::vector<const char*> MusicLanding = {"Track1"};                      // Main Theme
+const std::vector<const char*> MusicNightRecon = {"Track3", "Track7", "Track5"}; // Slow Blades, Heroes, Secret
+const std::vector<const char*> MusicDayRecon = {"Track5", "Track11"};            // Secret, Hunt
+const std::vector<const char*> MusicAssaultStart = {"Track9", "Track2"};          // Decisions, Walk
+const std::vector<const char*> MusicBigAssault = {"Track1", "Track10", "Track13"}; // Main Theme, March Hell, Suppression
+const std::vector<const char*> MusicSmallAssault = {"Track13", "Track11"};       // Suppression, Hunt
+const std::vector<const char*> MusicReconDone = {"Track7", "Track3"};             // Heroes, Slow Blades
+const std::vector<const char*> MusicVictory = {"Track7", "Track16"};              // Heroes, Amen
+const std::vector<const char*> MusicDefeat = {"Track4", "Track12"};               // The Fallen, Casualties Of War
+
+void PlayMusic(const std::vector<const char*>& tracks, int salt)
+{
+    if (tracks.empty())
+    {
+        return;
+    }
+    const size_t pick = size_t(std::abs(s_mission.id * 7 + s_state.turn * 3 + salt)) % tracks.size();
+    Exec(std::string("playMusic \"") + tracks[pick] + "\"");
+    LOG_INFO(Mission, "Campaign: music {}", tracks[pick]);
+}
+
 void SquadAssault(Squad& squad)
 {
     squad.phase = SquadPhase::Assault;
@@ -2224,6 +2250,11 @@ void SquadAssault(Squad& squad)
 void SquadsAssault(const std::string& why)
 {
     s_assaulting = true;
+    if (!s_assaultMusic)
+    {
+        s_assaultMusic = true;
+        PlayMusic(s_mission.landing || s_mission.friendlySupport > FireTeam ? MusicBigAssault : MusicSmallAssault, 1);
+    }
     for (Squad& squad : s_squads)
     {
         if (squad.phase != SquadPhase::Aboard && squad.phase != SquadPhase::Assault)
@@ -2532,6 +2563,12 @@ void UpdateSquads()
 {
     if (s_squads.empty())
     {
+        // the team alone: the assault's track once it opens all the same
+        if (s_mission.type == MissionType::Assault && !s_assaultMusic && !AssaultSignal().empty())
+        {
+            s_assaultMusic = true;
+            PlayMusic(s_mission.landing ? MusicBigAssault : MusicSmallAssault, 1);
+        }
         return;
     }
     if (!s_assaulting)
@@ -2613,6 +2650,7 @@ void Finish(bool won)
             }
         }
     }
+    PlayMusic(!won ? MusicDefeat : s_mission.type == MissionType::Recon ? MusicReconDone : MusicVictory, 2);
     s_debrief = Apply(s_state, s_mission, r);
     s_debriefWon = won;
     RemoveBriefing(); // the next start opens on the campaign screen
@@ -3556,6 +3594,13 @@ void StartRunning()
     s_nextCheck = s_clock + 2;
     s_nextWarning = 0;
     BuildMission();
+    // the mission's opening track
+    const DateTime when = ClockAt(s_state, s_mission.start);
+    const bool night = when.hour >= 20 || when.hour < 6;
+    PlayMusic(s_mission.landing                       ? MusicLanding
+              : s_mission.type == MissionType::Recon ? (night ? MusicNightRecon : MusicDayRecon)
+                                                      : MusicAssaultStart,
+              0);
 }
 
 void OpenScreen()
