@@ -932,3 +932,33 @@ TEST_CASE("Campaign: a patrol in the report counts where it was seen, and along 
     CHECK(i->low <= 4);
     CHECK(i->high >= 4);
 }
+
+TEST_CASE("Campaign: the weather comes in fronts on the clock, not at random", "[campaign]")
+{
+    CampaignState s;
+    s.seed = 12345;
+    // the same hour, the same weather
+    const Weather a = WeatherAt(s, 3000), b = WeatherAt(s, 3000);
+    CHECK(a.overcast == b.overcast);
+    CHECK(a.fog == b.fog);
+    // over two weeks: clear spells and rain both, changing slowly
+    bool clear = false, rain = false;
+    float steepest = 0;
+    Weather last = WeatherAt(s, 0);
+    for (int64_t m = 60; m < 14 * 24 * 60; m += 60)
+    {
+        const Weather w = WeatherAt(s, m);
+        CHECK(w.overcast >= 0);
+        CHECK(w.overcast <= 1);
+        CHECK(w.fog <= 0.6f);
+        clear = clear || w.overcast < 0.3f;
+        rain = rain || w.rain > 0.5f;
+        steepest = std::max(steepest, std::abs(w.overcast - last.overcast));
+        last = w;
+    }
+    CHECK(clear);
+    CHECK(rain);
+    CHECK(steepest < 0.15f); // never from clear to storm in an hour
+    CHECK(WeatherText({0.1f, 0, 0}) == "clear");
+    CHECK(WeatherText({0.9f, 0.3f, 0.8f}) == "rain, mist");
+}

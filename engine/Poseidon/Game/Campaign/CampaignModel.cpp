@@ -369,6 +369,41 @@ std::string ClockText(const CampaignState& state, int64_t minutes)
     return buf;
 }
 
+Weather WeatherAt(const CampaignState& state, int64_t minutes)
+{
+    constexpr float Tau = 6.2831853f;
+    const double hours = double(minutes) / 60.0;
+    // the campaign's own fronts: where in their cycle it starts
+    const float p1 = float(state.seed % 1000) / 1000.f * Tau;
+    const float p2 = float((state.seed / 1000) % 1000) / 1000.f * Tau;
+    // a front every 60 hours or so, and smaller changes on top of it
+    const float front = 0.5f + 0.5f * float(std::sin(Tau * hours / 60.0 + p1));
+    const float ripple = float(std::sin(Tau * hours / 17.0 + p2));
+    Weather w;
+    w.overcast = std::clamp(0.1f + 0.75f * std::pow(front, 1.5f) + 0.12f * ripple, 0.f, 1.f);
+    // rain under the thick of it
+    w.rain = std::clamp((w.overcast - 0.75f) / 0.25f, 0.f, 1.f);
+    // mist at dawn after a clear night, and some under the rain
+    const double hourOfDay = std::fmod(hours, 24.0);
+    const float dawn = float(std::max(0.0, 1.0 - std::abs(hourOfDay - 5.5) / 2.5));
+    w.fog = std::clamp(std::max(0.f, 0.45f - w.overcast) * 1.2f * dawn + 0.25f * w.rain, 0.f, 0.6f);
+    return w;
+}
+
+std::string WeatherText(const Weather& weather)
+{
+    std::string text = weather.overcast < 0.3f   ? "clear"
+                       : weather.overcast < 0.6f ? "partly cloudy"
+                       : weather.rain > 0.5f     ? "rain"
+                       : weather.rain > 0        ? "overcast, showers"
+                                                 : "overcast";
+    if (weather.fog >= 0.25f)
+    {
+        text += ", mist";
+    }
+    return text;
+}
+
 int64_t StartTime(MissionType type, int64_t ready)
 {
     const int64_t day = ready / 1440 * 1440;

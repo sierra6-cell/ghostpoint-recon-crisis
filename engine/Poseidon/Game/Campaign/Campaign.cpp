@@ -1788,6 +1788,13 @@ void BuildMission()
     // the mission goes in at its hour on the campaign clock
     const DateTime when = ClockAt(s_state, s_mission.start);
     GWorld->SetDate(when.year, when.month, when.day, when.hour, when.minute);
+    // the weather on the campaign clock, and how it turns over the next hour
+    const Weather sky = WeatherAt(s_state, s_mission.start);
+    const Weather later = WeatherAt(s_state, s_mission.start + 60);
+    Exec("0 setOvercast " + Num(sky.overcast) + "; 0 setFog " + Num(sky.fog) + "; 0 setRain " + Num(sky.rain) +
+         "; 3600 setOvercast " + Num(later.overcast) + "; 3600 setFog " + Num(later.fog));
+    LOG_INFO(Mission, "Campaign: weather {} (overcast {:.2f}, fog {:.2f}, rain {:.2f})", WeatherText(sky), sky.overcast,
+             sky.fog, sky.rain);
     s_missionStartTime = GameSeconds();
     const bool night = when.hour >= 20 || when.hour < 6;
     s_night = night;
@@ -3855,7 +3862,8 @@ void Draw()
                                        note.size() > 1 ? note.c_str() + 1 : "");
                 }
                 ImGui::TextColored(
-                    ImColor(Text), "Goes in %s%s", ClockText(s_state, o.start).c_str(),
+                    ImColor(Text), "Goes in %s, %s%s", ClockText(s_state, o.start).c_str(),
+                    WeatherText(WeatherAt(s_state, o.start)).c_str(),
                     o.start > s_state.minutes + 4 * 60
                         ? (o.type == MissionType::Recon ? " (waiting for dark)" : " (waiting for first light)")
                         : "");

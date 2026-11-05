@@ -267,6 +267,21 @@ std::string ClockText(const CampaignState& state, int64_t minutes);
 // dark (20:30) rather than go in between 06:00 and 19:00.
 int64_t StartTime(MissionType type, int64_t ready);
 
+// The weather on the campaign clock: not random from mission to mission, but
+// fronts passing over the island (one every two or three days, the sky
+// clouding over ahead of each, rain under the thick of it, clearing behind),
+// with morning mist in the valleys on clear nights. The same for a campaign
+// (its seed) at the same hour.
+struct Weather
+{
+    float overcast = 0; // 0..1
+    float fog = 0;      // 0..1
+    float rain = 0;     // 0..1
+};
+Weather WeatherAt(const CampaignState& state, int64_t minutes);
+// "clear", "overcast, rain", "fog"...
+std::string WeatherText(const Weather& weather);
+
 // A fresh campaign on `world` from its sites: NATO lands, the East holds the
 // towns and some hills; the West knows only roughly where the big garrisons
 // are.

@@ -145,6 +145,16 @@ Missions.
    progress is saved); starting `gp_campaign.Eden` again picks the
    campaign up where it was.
 
+## Weather
+
+Not random from mission to mission but on the campaign clock: a front over
+the island every two to three days (the sky clouding over ahead of it, rain
+under the thick of it, clearing behind) and smaller changes on top, with
+mist at dawn after a clear night. Each mission starts in the weather of its
+hour and turns towards the next hour's. The campaign screen gives each
+offer's weather with its start time. (The same campaign, the same hour,
+the same sky.)
+
 ## Music
 
 The game's tracks, sorted by feel, at the moments that fit (one of each set,
