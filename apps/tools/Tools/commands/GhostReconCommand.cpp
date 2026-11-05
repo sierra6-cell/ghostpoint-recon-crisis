@@ -1115,6 +1115,9 @@ fs::path GModelFolder;
 // Weapons built from a .blend: their parts (the Blender objects, lower case:
 // named selections the weapon's classes can hide), by weapon class.
 std::map<std::string, std::vector<std::string>> GBlendParts;
+// The medium-mount M2's seated gunner (BuildM2Medium): his state's class, which
+// MakeMovesConfig writes among the stock M2 gunner's ("" none).
+std::string GM2MediumMoves;
 // Each weapon's firing modes as written in its class (variants rewrite them).
 std::map<std::string, std::string> GModeText;
 
@@ -4215,6 +4218,10 @@ std::string MakeMovesConfig(const std::vector<std::string>& lines, const std::ma
         if (depth == 1 && t.rfind("class BlendAnims", 0) == 0)
         {
             inBlend = true;
+        }
+        if (inStates && depth == 2 && t.rfind("class M2GunnerV1", 0) == 0)
+        {
+            out << GM2MediumMoves; // (after the stock M2 gunner it derives from)
         }
         if (inStates && depth == 2 && t.rfind("class ", 0) == 0)
         {
@@ -9465,29 +9472,1255 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
     return cfg.str();
 }
 
+// ---------------------------------------------------------------------------
+// The M2 in the medium mount (GR_M2Medium), the gun the crew-served M2 team sets
+// up: the user's model (<mod>\models\m2_low_mount.blend, the stock m2_mg as the
+// P3D importer brings it into Blender, its gunner's view LOD, "ViewGunner",
+// edited: the gun lowered on a shorter tripod, the empties GripLeft, GripRight
+// and EjectionPort, belt rounds beside the import's collections) over the stock
+// model, and its gunner sitting cross-legged behind it. From the edited LOD:
+// every visual LOD (decimated in Blender for the distant ones) and the gunner's
+// view; geometry and fire geometry as convex hulls of its tripod, cradle and
+// gun; the stock memory points moved with the gun; the stock muzzle flash and
+// gunner proxy moved to the gun and the seat.
+
+// A .blend's meshes for the M2 (or one of its carried parts), Blender's space:
+//   L <level>                        a LOD: 0 as modelled, then decimated
+//   O <object>, V x y z, G <group>\t..., W <vertex> <group> <weight>...
+//   F <texture> then per corner: <vertex> u v nx ny nz
+//   T <n> <name>|<path>              a texture: its image's name and file
+//   H <part>, HV x y z, HF a b c     a convex hull (tripod, cradle, gun)
+//   E <name> x y z dx dy dz          an empty and its Z axis
+// argv: out, "gun" (the cockpit LOD and the objects beside the import's
+// collections, decimated LODs, hulls) or "part" (every mesh, as modelled).
+const char* M2DumpScript = R"PY(
+import bpy, bmesh, mathutils, os, sys
+args = sys.argv[sys.argv.index("--") + 1:]
+out, mode = args[0], args[1]
+scene = bpy.context.scene
+def shown(ob):
+    if ob.hide_render or ob.get("cwr_proxy_path") is not None:
+        return False
+    if any(c.hide_render or c.name.lower() == "ignore" for c in ob.users_collection):
+        return False
+    if mode == "gun":
+        return any(c.name == "ViewGunner" or c == scene.collection for c in ob.users_collection)
+    return True
+meshes = [ob for ob in scene.objects if ob.type == 'MESH' and shown(ob)]
+lines, textures = [], {}
+def texture(mat):
+    name, path = (mat.name if mat else ""), ""
+    if mat and mat.use_nodes:
+        for n in mat.node_tree.nodes:
+            if n.type == 'TEX_IMAGE' and n.image:
+                name = n.image.name
+                path = os.path.normpath(bpy.path.abspath(n.image.filepath, library=n.image.library)) if n.image.filepath else ""
+                break
+    key = (name, path)
+    if key not in textures:
+        textures[key] = len(textures)
+        lines.append("T %d %s|%s" % (textures[key], name, path))
+    return textures[key]
+GROUPS = ("otocvez", "otochlaven")
+# objects with none of the moving groups (rounds added to the belt) go with
+# what they sit on: the groups of the nearest grouped vertex
+own = {ob.name: any(g.name in GROUPS for g in ob.vertex_groups) for ob in meshes}
+grouped = []
+for ob in meshes:
+    if not own[ob.name]:
+        continue
+    names = {g.index: g.name for g in ob.vertex_groups}
+    for v in ob.data.vertices:
+        gs = {names[g.group]: g.weight for g in v.groups if names.get(g.group) in GROUPS and g.weight > 0}
+        grouped.append((ob.matrix_world @ v.co, gs, ob.name))
+def inherited(ob):
+    c = ob.matrix_world @ (sum((v.co for v in ob.data.vertices), mathutils.Vector()) / max(1, len(ob.data.vertices)))
+    best = min(grouped, key=lambda g: (g[0] - c).length, default=None)
+    return best[1] if best else {}
+levels = [(0, 1.0, 0.0)] if mode == "part" else [(0, 1.0, 0.0), (1, 0.6, 0.0), (2, 0.35, 0.15), (3, 0.2, 0.25)]
+for level, ratio, smallest in levels:
+    lines.append("L %d" % level)
+    for ob in meshes:
+        size = max(ob.dimensions)
+        if size < smallest:
+            continue
+        mod = None
+        if ratio < 1.0 and len(ob.data.polygons) > 12:
+            mod = ob.modifiers.new("lod", 'DECIMATE')
+            mod.ratio = ratio
+        dg = bpy.context.evaluated_depsgraph_get()
+        ev = ob.evaluated_get(dg)
+        me = ev.to_mesh()
+        me.calc_loop_triangles()
+        m = ob.matrix_world
+        nm = m.to_3x3().inverted().transposed()
+        flip = m.determinant() < 0
+        lines.append("O %s" % ob.name)
+        for v in me.vertices:
+            p = m @ v.co
+            lines.append("V %r %r %r" % (p.x, p.y, p.z))
+        if own[ob.name]:
+            names = [g.name for g in ob.vertex_groups]
+            lines.append("G " + "\t".join(names))
+            for v in me.vertices:
+                ws = [(g.group, g.weight) for g in v.groups if g.weight > 0]
+                if ws:
+                    lines.append("W %d %s" % (v.index, " ".join("%d %r" % w for w in ws)))
+        elif mode == "gun":
+            gs = inherited(ob)
+            if gs:
+                names = list(gs.keys())
+                lines.append("G " + "\t".join(names))
+                for v in me.vertices:
+                    lines.append("W %d %s" % (v.index, " ".join("%d %r" % (i, gs[n]) for i, n in enumerate(names))))
+        uv = me.uv_layers.active.data if me.uv_layers.active else None
+        texs = [texture(s.material) for s in ev.material_slots]
+        for t in me.loop_triangles:
+            loops = list(t.loops)
+            if flip:
+                loops = [loops[0], loops[2], loops[1]]
+            parts = [texs[t.material_index] if t.material_index < len(texs) else -1]
+            for l in loops:
+                u, v = uv[l].uv if uv else (0.0, 0.0)
+                n = (nm @ me.corner_normals[l].vector).normalized()
+                parts += [me.loops[l].vertex_index, u, v, n.x, n.y, n.z]
+            lines.append("F " + " ".join(repr(x) for x in parts))
+        ev.to_mesh_clear()
+        if mod:
+            ob.modifiers.remove(mod)
+if mode == "gun":
+    parts = {"tripod": [], "cradle": [], "gun": []}
+    for p, gs, name in grouped:
+        parts["gun" if gs.get("otochlaven", 0) > 0 else "cradle" if gs.get("otocvez", 0) > 0 else "tripod"].append(p)
+    for ob in meshes:
+        if not own[ob.name]:
+            gs = inherited(ob)
+            for v in ob.data.vertices:
+                parts["gun" if gs.get("otochlaven", 0) > 0 else "cradle" if gs.get("otocvez", 0) > 0 else "tripod"].append(ob.matrix_world @ v.co)
+    for name, pts in parts.items():
+        if len(pts) < 4:
+            continue
+        bm = bmesh.new()
+        for p in pts:
+            bm.verts.new(p)
+        res = bmesh.ops.convex_hull(bm, input=bm.verts)
+        for v in [v for v in res["geom_interior"] + res["geom_unused"] if isinstance(v, bmesh.types.BMVert)]:
+            if v.is_valid:
+                bm.verts.remove(v)
+        bmesh.ops.triangulate(bm, faces=bm.faces)
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        bm.verts.index_update()
+        lines.append("H %s" % name)
+        for v in bm.verts:
+            lines.append("HV %r %r %r" % (v.co.x, v.co.y, v.co.z))
+        for f in bm.faces:
+            lines.append("HF %d %d %d" % tuple(v.index for v in f.verts))
+        bm.free()
+for ob in scene.objects:
+    if ob.type == 'EMPTY' and not ob.hide_render:
+        p = ob.matrix_world.translation
+        d = (ob.matrix_world.to_3x3() @ mathutils.Vector((0, 0, 1))).normalized()
+        lines.append("E %s %r %r %r %r %r %r" % (ob.name.replace(" ", "_"), p.x, p.y, p.z, d.x, d.y, d.z))
+with open(out, "w", encoding="utf-8") as f:
+    f.write("\n".join(lines) + "\n")
+)PY";
+
+// A mesh read from M2DumpScript, in the engine's space (Blender's with Y and Z
+// swapped, then `offset` added: the P3D importer centres each LOD on its box).
+struct M2Mesh
+{
+    struct Tri
+    {
+        int texture = -1;
+        int vertex[3] = {0, 0, 0};
+        float u[3] = {0, 0, 0}, v[3] = {0, 0, 0};
+        GR::Vec3 normal[3];
+    };
+    std::vector<GR::Vec3> points;
+    std::vector<std::map<std::string, float>> groups; // per point
+    std::vector<Tri> tris;
+};
+
+struct M2Dump
+{
+    std::map<int, M2Mesh> levels;
+    std::map<int, std::pair<std::string, std::string>> textures; // image name, file
+    std::map<std::string, M2Mesh> hulls;
+    std::map<std::string, std::pair<GR::Vec3, GR::Vec3>> empties; // lower-case name: position, Z axis
+};
+
+M2Dump ReadM2Dump(const fs::path& blend, const std::string& mode, const fs::path& work, const GR::Vec3& offset)
+{
+    const fs::path dump = work / (blend.stem().string() + "_" + mode + ".txt");
+    fs::remove(dump);
+    RunBlender(blend, M2DumpScript, "m2_dump.py", {dump.string(), mode}, work);
+    M2Dump out;
+    auto toEngine = [&](float bx, float by, float bz)
+    { return GR::Vec3{bx + offset.x, bz + offset.y, by + offset.z}; };
+    std::ifstream in(dump);
+    std::string line;
+    M2Mesh* mesh = nullptr;
+    int base = 0;
+    std::vector<std::string> groupNames;
+    while (std::getline(in, line))
+    {
+        std::istringstream s(line.size() > 2 ? line.substr(2) : std::string());
+        const std::string key = line.substr(0, line.find(' '));
+        if (key == "L")
+        {
+            int level = 0;
+            s >> level;
+            mesh = &out.levels[level];
+        }
+        else if (key == "O" && mesh)
+        {
+            base = static_cast<int>(mesh->points.size());
+            groupNames.clear();
+        }
+        else if (key == "V" && mesh)
+        {
+            float x, y, z;
+            s >> x >> y >> z;
+            mesh->points.push_back(toEngine(x, y, z));
+            mesh->groups.emplace_back();
+        }
+        else if (key == "G")
+        {
+            groupNames.clear();
+            std::istringstream names(line.substr(2));
+            for (std::string n; std::getline(names, n, '\t');)
+            {
+                groupNames.push_back(n);
+            }
+        }
+        else if (key == "W" && mesh)
+        {
+            int v, g;
+            float w;
+            s >> v;
+            while (s >> g >> w)
+            {
+                if (g >= 0 && static_cast<size_t>(g) < groupNames.size() &&
+                    static_cast<size_t>(base + v) < mesh->groups.size())
+                {
+                    mesh->groups[base + v][groupNames[g]] = w;
+                }
+            }
+        }
+        else if (key == "F" && mesh)
+        {
+            M2Mesh::Tri t;
+            s >> t.texture;
+            for (int c = 0; c < 3; c++)
+            {
+                int p;
+                float nx, ny, nz;
+                s >> p >> t.u[c] >> t.v[c] >> nx >> ny >> nz;
+                t.vertex[c] = base + p;
+                t.v[c] = 1 - t.v[c];
+                t.normal[c] = {nx, nz, ny};
+            }
+            mesh->tris.push_back(t);
+        }
+        else if (key == "T")
+        {
+            int n = -1;
+            s >> n;
+            std::string rest;
+            std::getline(s >> std::ws, rest);
+            const size_t bar = rest.find('|');
+            out.textures[n] = {rest.substr(0, bar), bar == std::string::npos ? "" : rest.substr(bar + 1)};
+        }
+        else if (key == "H")
+        {
+            std::string name;
+            s >> name;
+            mesh = &out.hulls[name];
+        }
+        else if (key == "HV" && mesh)
+        {
+            std::istringstream hs(line.substr(3));
+            float x, y, z;
+            hs >> x >> y >> z;
+            mesh->points.push_back(toEngine(x, y, z));
+            mesh->groups.emplace_back();
+        }
+        else if (key == "HF" && mesh)
+        {
+            std::istringstream hs(line.substr(3));
+            M2Mesh::Tri t;
+            hs >> t.vertex[0] >> t.vertex[1] >> t.vertex[2];
+            mesh->tris.push_back(t);
+        }
+        else if (key == "E")
+        {
+            std::string name;
+            float x, y, z, dx, dy, dz;
+            s >> name >> x >> y >> z >> dx >> dy >> dz;
+            out.empties[Lower(name)] = {toEngine(x, y, z), GR::Vec3{dx, dz, dy}};
+        }
+    }
+    return out;
+}
+
+GR::Vec3 Add(const GR::Vec3& a, const GR::Vec3& b)
+{
+    return {a.x + b.x, a.y + b.y, a.z + b.z};
+}
+GR::Vec3 Sub(const GR::Vec3& a, const GR::Vec3& b)
+{
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+GR::Vec3 Scale(const GR::Vec3& a, float s)
+{
+    return {a.x * s, a.y * s, a.z * s};
+}
+float Dot(const GR::Vec3& a, const GR::Vec3& b)
+{
+    return a.x * b.x + a.y * b.y + a.z * b.z;
+}
+GR::Vec3 Cross(const GR::Vec3& a, const GR::Vec3& b)
+{
+    return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x};
+}
+float Length(const GR::Vec3& a)
+{
+    return std::sqrt(Dot(a, a));
+}
+GR::Vec3 Unit(const GR::Vec3& a)
+{
+    const float l = Length(a);
+    return l > 1e-8f ? Scale(a, 1 / l) : GR::Vec3{0, 0, 0};
+}
+
+// A skin matrix applied to a point.
+GR::Vec3 Apply(const GR::Affine& a, const GR::Vec3& p)
+{
+    return {a.m[0] * p.x + a.m[3] * p.y + a.m[6] * p.z + a.m[9], a.m[1] * p.x + a.m[4] * p.y + a.m[7] * p.z + a.m[10],
+            a.m[2] * p.x + a.m[5] * p.y + a.m[8] * p.z + a.m[11]};
+}
+
+// The turn taking unit `from` to unit `to` (row-major 3x3).
+std::array<float, 9> TurnBetween(const GR::Vec3& from, const GR::Vec3& to)
+{
+    const GR::Vec3 axis = Cross(from, to);
+    const float s = Length(axis), c = std::clamp(Dot(from, to), -1.0f, 1.0f);
+    if (s < 1e-7f)
+    {
+        return {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    }
+    const GR::Vec3 k = Scale(axis, 1 / s);
+    const float t = 1 - c;
+    return {t * k.x * k.x + c,       t * k.x * k.y - s * k.z, t * k.x * k.z + s * k.y,
+            t * k.x * k.y + s * k.z, t * k.y * k.y + c,       t * k.y * k.z - s * k.x,
+            t * k.x * k.z - s * k.y, t * k.y * k.z + s * k.x, t * k.z * k.z + c};
+}
+
+// `a` turned by `r` about `centre` (the turn after the matrix).
+GR::Affine TurnAbout(const GR::Affine& a, const std::array<float, 9>& r, const GR::Vec3& centre)
+{
+    auto turn = [&](float x, float y, float z) -> GR::Vec3
+    { return {r[0] * x + r[1] * y + r[2] * z, r[3] * x + r[4] * y + r[5] * z, r[6] * x + r[7] * y + r[8] * z}; };
+    GR::Affine out;
+    for (int c = 0; c < 3; c++)
+    {
+        const GR::Vec3 col = turn(a.m[c * 3], a.m[c * 3 + 1], a.m[c * 3 + 2]);
+        out.m[c * 3] = col.x;
+        out.m[c * 3 + 1] = col.y;
+        out.m[c * 3 + 2] = col.z;
+    }
+    const GR::Vec3 p = Add(turn(a.m[9] - centre.x, a.m[10] - centre.y, a.m[11] - centre.z), centre);
+    out.m[9] = p.x;
+    out.m[10] = p.y;
+    out.m[11] = p.z;
+    return out;
+}
+
+// The seated M2 gunner (GR_M2MediumGunner): the legs of the sitting idle
+// (`sit`), the upper body of the stock M2 gunner (`gun`) brought down onto the
+// sitting hips (moved as SpineMid is), and both arms turned at the shoulder
+// and elbow (two-bone IK, keeping the bend's plane) so the hands go `reach`
+// further than the standing gunner's: to the lowered gun's grips. Returns the
+// pose (one frame) and in `drop` where the upper body went.
+GR::RtmAnimation SeatedM2Gunner(const GR::Model& skeleton, const GR::RtmAnimation& gun, const GR::RtmAnimation& sit,
+                                const std::function<GR::Vec3(const GR::Vec3&)>& reachOf, GR::Vec3& drop,
+                                GR::Vec3& reached)
+{
+    // the joints in the animations' space (the soldier's file, raised to stand on the origin)
+    const float lift = GR::SoldierLift(skeleton, GR::CharacterScale);
+    const std::vector<GR::Affine> bind = GR::BindPose(skeleton);
+    std::map<std::string, GR::Vec3> joint;
+    std::map<std::string, std::string> grName;
+    std::map<std::string, int> index;
+    for (size_t i = 0; i < skeleton.bones.size(); i++)
+    {
+        const std::string e = GR::EngineBoneName(skeleton.bones[i].name);
+        GR::Vec3 p = GR::ToEngine({bind[i].m[9], bind[i].m[10], bind[i].m[11]}, GR::CharacterScale);
+        p.y += lift;
+        joint[e] = p;
+        grName[e] = skeleton.bones[i].name;
+        index[skeleton.bones[i].name] = static_cast<int>(i);
+    }
+    // a bone is upper body if it or a bone above it is (fingers with the hands)
+    auto under = [&](const std::string& grBone, const std::function<bool(const std::string&)>& test)
+    {
+        for (int i = index.count(grBone) ? index[grBone] : -1, guard = 0; i >= 0 && guard < 64; guard++)
+        {
+            if (test(skeleton.bones[i].name))
+            {
+                return true;
+            }
+            i = skeleton.bones[i].parent;
+        }
+        return false;
+    };
+    auto matrixOf = [](const GR::RtmAnimation& a, const std::string& bone) -> const GR::Affine*
+    {
+        auto at = std::find(a.bones.begin(), a.bones.end(), bone);
+        if (at == a.bones.end() || a.phases.empty())
+        {
+            return nullptr;
+        }
+        const size_t i = static_cast<size_t>(at - a.bones.begin());
+        return i < a.phases[0].matrices.size() ? &a.phases[0].matrices[i] : nullptr;
+    };
+    GR::RtmAnimation pose;
+    pose.bones = gun.bones;
+    pose.phases.resize(1);
+    pose.phases[0].time = 0;
+    const std::string anchor = GR::EngineBoneName("SpineMid");
+    const GR::Affine* gunAnchor = matrixOf(gun, anchor);
+    const GR::Affine* sitAnchor = matrixOf(sit, anchor);
+    if (!gunAnchor || !sitAnchor || !joint.count(anchor))
+    {
+        throw std::runtime_error("the M2 gunner or the sitting pose has no " + anchor);
+    }
+    drop = Sub(Apply(*sitAnchor, joint[anchor]), Apply(*gunAnchor, joint[anchor]));
+    std::vector<bool> upper(pose.bones.size());
+    for (size_t b = 0; b < pose.bones.size(); b++)
+    {
+        const std::string& name = pose.bones[b];
+        upper[b] = name == GR::WeaponBone || name == GR::LauncherBone ||
+                   (grName.count(name) && under(grName[name], GR::IsUpperBody));
+        const GR::Affine* g = matrixOf(gun, name);
+        const GR::Affine* s = matrixOf(sit, name);
+        GR::Affine m = upper[b] || !s ? (g ? *g : GR::Affine{}) : *s;
+        if (upper[b])
+        {
+            m.m[9] += drop.x;
+            m.m[10] += drop.y;
+            m.m[11] += drop.z;
+        }
+        pose.phases[0].matrices.push_back(m);
+    }
+    // the arms: shoulder (bicep), elbow (forearm), wrist (hand)
+    auto bone = [&](const std::string& name) -> GR::Affine&
+    {
+        const size_t i = static_cast<size_t>(std::find(pose.bones.begin(), pose.bones.end(), name) - pose.bones.begin());
+        return pose.phases[0].matrices.at(i);
+    };
+    reached = {0, 0, 0};
+    for (const char* side : {"R", "L"})
+    {
+        const std::string bicep = GR::EngineBoneName(std::string(side) + "Bicep"),
+                          forearm = GR::EngineBoneName(std::string(side) + "Forearm"),
+                          hand = GR::EngineBoneName(std::string(side) + "Hand");
+        if (!joint.count(bicep) || !joint.count(forearm) || !joint.count(hand))
+        {
+            continue;
+        }
+        const GR::Vec3 S = Apply(bone(bicep), joint[bicep]), E = Apply(bone(forearm), joint[forearm]),
+                       W = Apply(bone(hand), joint[hand]);
+        const GR::Vec3 target = Add(W, reachOf(W));
+        const float a = Length(Sub(E, S)), b = Length(Sub(W, E));
+        GR::Vec3 toTarget = Sub(target, S);
+        float c = Length(toTarget);
+        c = std::clamp(c, std::fabs(a - b) + 1e-3f, a + b - 1e-3f);
+        const GR::Vec3 t = Unit(toTarget);
+        // the elbow on the side it bends to now
+        GR::Vec3 side2 = Sub(Sub(E, S), Scale(t, Dot(Sub(E, S), t)));
+        if (Length(side2) < 1e-4f)
+        {
+            side2 = {0, -1, 0};
+        }
+        side2 = Unit(side2);
+        const float cosA = std::clamp((a * a + c * c - b * b) / (2 * a * c), -1.0f, 1.0f);
+        const GR::Vec3 E2 = Add(S, Add(Scale(t, a * cosA), Scale(side2, a * std::sqrt(1 - cosA * cosA))));
+        const GR::Vec3 W2 = Add(S, Scale(t, c));
+        const auto r1 = TurnBetween(Unit(Sub(E, S)), Unit(Sub(E2, S)));
+        // the wrist where the first turn takes it, then the elbow's turn
+        auto turned = [&](const GR::Vec3& p)
+        {
+            const GR::Vec3 q = Sub(p, S);
+            return Add(S, GR::Vec3{r1[0] * q.x + r1[1] * q.y + r1[2] * q.z, r1[3] * q.x + r1[4] * q.y + r1[5] * q.z,
+                                   r1[6] * q.x + r1[7] * q.y + r1[8] * q.z});
+        };
+        const auto r2 = TurnBetween(Unit(Sub(turned(W), E2)), Unit(Sub(W2, E2)));
+        for (size_t i = 0; i < pose.bones.size(); i++)
+        {
+            const std::string& name = pose.bones[i];
+            const bool belowBicep =
+                grName.count(name) && under(grName[name], [&](const std::string& g) { return GR::EngineBoneName(g) == bicep; });
+            const bool belowElbow = (grName.count(name) && under(grName[name], [&](const std::string& g)
+                                                                 { return GR::EngineBoneName(g) == forearm; })) ||
+                                    (std::string(side) == "R" && name == GR::WeaponBone);
+            if (!belowBicep && !belowElbow)
+            {
+                continue;
+            }
+            GR::Affine& m = pose.phases[0].matrices[i];
+            m = TurnAbout(m, r1, S);
+            if (belowElbow)
+            {
+                m = TurnAbout(m, r2, E2);
+            }
+        }
+        reached = Add(reached, Scale(Sub(Apply(bone(hand), joint[hand]), W), 0.5f));
+    }
+    return pose;
+}
+
+// What the build knows of the medium mount: the stock model, the user's, and
+// how they fit (engine space, the stock model's file).
+struct M2MediumPlan
+{
+    std::vector<MLODW::WriterLod> stock;
+    M2Dump mine;
+    GR::Vec3 gunShift;  // the gun, from the stock's place to the user's (its grips' texture)
+    GR::Vec3 seatShift; // the gunner, from the stock's seat to the seated one's
+    fs::path work;
+};
+std::optional<M2MediumPlan> GM2Medium;
+
+constexpr const char* M2MediumGunnerState = "GR_M2MediumGunner";
+constexpr const char* M2MediumGunnerRtm = "v_m2medium.rtm";
+
+// The user's medium-mount M2, if the mod has it, read against the stock model.
+std::optional<M2MediumPlan> ReadM2Medium(const fs::path& cwaDir, const fs::path& work)
+{
+    fs::path blend;
+    for (const char* name : {"m2_medium.blend", "m2_low_mount.blend"})
+    {
+        std::error_code ec;
+        for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+        {
+            if (Lower(entry.path().filename().string()) == name)
+            {
+                blend = entry.path();
+            }
+        }
+        if (!blend.empty())
+        {
+            break;
+        }
+    }
+    if (blend.empty() || FindBlender().empty())
+    {
+        return std::nullopt;
+    }
+    M2MediumPlan plan;
+    plan.work = work;
+    plan.stock = ReadStockModel(cwaDir, work / "stock", "m2_mg");
+    if (plan.stock.size() < 5)
+    {
+        std::cerr << "  warning: no stock m2_mg.p3d, the medium-mount M2 is left out" << std::endl;
+        return std::nullopt;
+    }
+    // the stock gunner's view LOD, which the user edited
+    const MLODW::WriterLod* view = nullptr;
+    for (const auto& lod : plan.stock)
+    {
+        if (std::fabs(lod.resolution - 1000) < 1)
+        {
+            view = &lod;
+        }
+    }
+    if (!view)
+    {
+        return std::nullopt;
+    }
+    // the importer's centring of the gunner's view LOD: the box of its faces
+    // but the proxies' (here: its textured faces, as the converted ODOL keeps
+    // its proxies' triangles untextured)
+    GR::Vec3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (size_t f = 0; f < view->faces.size(); f++)
+    {
+        if (view->faces[f].texture.empty())
+        {
+            continue;
+        }
+        for (const auto& v : view->faces[f].vertices)
+        {
+            const auto& p = view->points[v.point];
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        }
+    }
+    const GR::Vec3 offset = Scale(Add(lo, hi), 0.5f);
+    plan.mine = ReadM2Dump(blend, "gun", work, offset);
+    if (!plan.mine.levels.count(0) || plan.mine.levels[0].tris.empty())
+    {
+        std::cerr << "  warning: " << blend.string() << " has no gunner's view LOD (ViewGunner), left out" << std::endl;
+        return std::nullopt;
+    }
+    // the gun's move: its grips' faces (m2mg_rukojet), stock and the user's
+    auto gripsOf = [](const std::vector<GR::Vec3>& corners)
+    {
+        GR::Vec3 sum{0, 0, 0};
+        for (const auto& p : corners)
+        {
+            sum = Add(sum, p);
+        }
+        return corners.empty() ? sum : Scale(sum, 1.0f / corners.size());
+    };
+    std::vector<GR::Vec3> stockGrips, myGrips;
+    for (const auto& face : view->faces)
+    {
+        if (Lower(fs::path(face.texture).stem().string()) == "m2mg_rukojet")
+        {
+            for (const auto& v : face.vertices)
+            {
+                stockGrips.push_back({view->points[v.point].x, view->points[v.point].y, view->points[v.point].z});
+            }
+        }
+    }
+    const M2Mesh& l0 = plan.mine.levels[0];
+    for (const auto& t : l0.tris)
+    {
+        const auto tex = plan.mine.textures.find(t.texture);
+        if (tex != plan.mine.textures.end() && Lower(fs::path(tex->second.first).stem().string()) == "m2mg_rukojet")
+        {
+            for (int c = 0; c < 3; c++)
+            {
+                myGrips.push_back(l0.points[t.vertex[c]]);
+            }
+        }
+    }
+    if (stockGrips.empty() || myGrips.empty())
+    {
+        std::cerr << "  warning: no grips (m2mg_rukojet) in " << blend.string() << ", the gun taken as not moved"
+                  << std::endl;
+    }
+    else
+    {
+        plan.gunShift = Sub(gripsOf(myGrips), gripsOf(stockGrips));
+    }
+    std::cout << "  M2 (medium mount): " << blend.filename().string() << ", the gun moved " << plan.gunShift.x << " "
+              << plan.gunShift.y << " " << plan.gunShift.z << " m" << std::endl;
+    return plan;
+}
+
+// The point of `lod`'s first selection named `name` (null: none).
+MLODW::WriterLod::Point* SelectedPoint(MLODW::WriterLod& lod, const std::string& name, size_t which = 0)
+{
+    for (const auto& sel : lod.selections)
+    {
+        if (Lower(sel.name) != name)
+        {
+            continue;
+        }
+        for (size_t p = 0; p < sel.pointWeights.size(); p++)
+        {
+            if (sel.pointWeights[p] > 0 && which-- == 0)
+            {
+                return &lod.points[p];
+            }
+        }
+    }
+    return nullptr;
+}
+
+// Adds `mesh` to `lod` (its groups as named selections, `textureOf` its
+// textures' paths in the game, "" for none), moved by `shift`.
+void AddMesh(MLODW::WriterLod& lod, const M2Mesh& mesh, const std::function<std::string(int)>& textureOf,
+             const GR::Vec3& shift = {})
+{
+    const int base = static_cast<int>(lod.points.size());
+    const size_t firstFace = lod.faces.size();
+    for (const auto& p : mesh.points)
+    {
+        lod.points.push_back({p.x + shift.x, p.y + shift.y, p.z + shift.z, 0});
+    }
+    for (const auto& t : mesh.tris)
+    {
+        MLODW::WriterFace face;
+        face.texture = textureOf(t.texture);
+        for (int c = 0; c < 3; c++)
+        {
+            MLODW::WriterVertex v;
+            v.point = base + t.vertex[c];
+            v.u = t.u[c];
+            v.v = t.v[c];
+            v.normal = static_cast<int>(lod.normals.size());
+            const GR::Vec3 n = Unit(t.normal[c]);
+            lod.normals.push_back({n.x, n.y, n.z});
+            face.vertices.push_back(v);
+        }
+        lod.faces.push_back(face);
+    }
+    for (auto& sel : lod.selections)
+    {
+        sel.pointWeights.resize(lod.points.size(), 0.0f);
+        sel.faces.resize(lod.faces.size(), false);
+    }
+    std::set<std::string> names;
+    for (const auto& g : mesh.groups)
+    {
+        for (const auto& [n, w] : g)
+        {
+            names.insert(n);
+        }
+    }
+    for (const std::string& name : names)
+    {
+        MLODW::WriterSelection* sel = nullptr;
+        for (auto& s : lod.selections)
+        {
+            if (s.name == name)
+            {
+                sel = &s;
+            }
+        }
+        if (!sel)
+        {
+            lod.selections.push_back({name, std::vector<float>(lod.points.size(), 0.0f),
+                                      std::vector<bool>(lod.faces.size(), false)});
+            sel = &lod.selections.back();
+        }
+        for (size_t p = 0; p < mesh.groups.size(); p++)
+        {
+            if (auto it = mesh.groups[p].find(name); it != mesh.groups[p].end() && it->second > 0)
+            {
+                sel->pointWeights[base + p] = std::min(1.0f, it->second);
+            }
+        }
+        for (size_t f = firstFace; f < lod.faces.size(); f++)
+        {
+            bool all = true;
+            for (const auto& v : lod.faces[f].vertices)
+            {
+                all = all && sel->pointWeights[v.point] > 0;
+            }
+            sel->faces[f] = all;
+        }
+    }
+}
+
+// Copies the faces of `from` in its selection `selection` (with their points and
+// those points' other selections) into `to`, moved by `shift`.
+void CopySelected(MLODW::WriterLod& to, const MLODW::WriterLod& from, const std::string& selection,
+                  const GR::Vec3& shift)
+{
+    const MLODW::WriterSelection* sel = nullptr;
+    for (const auto& s : from.selections)
+    {
+        if (Lower(s.name) == selection)
+        {
+            sel = &s;
+        }
+    }
+    if (!sel)
+    {
+        return;
+    }
+    std::map<int, int> pointMap;
+    std::vector<size_t> faces;
+    for (size_t f = 0; f < from.faces.size(); f++)
+    {
+        // (in the selection by its flag, or by all its points)
+        bool all = !from.faces[f].vertices.empty();
+        for (const auto& v : from.faces[f].vertices)
+        {
+            all = all && static_cast<size_t>(v.point) < sel->pointWeights.size() && sel->pointWeights[v.point] > 0;
+        }
+        if (all || (f < sel->faces.size() && sel->faces[f]))
+        {
+            faces.push_back(f);
+        }
+    }
+    for (size_t p = 0; p < sel->pointWeights.size(); p++)
+    {
+        if (sel->pointWeights[p] > 0)
+        {
+            pointMap[static_cast<int>(p)] = -1;
+        }
+    }
+    for (auto& [src, dst] : pointMap)
+    {
+        dst = static_cast<int>(to.points.size());
+        auto p = from.points[src];
+        p.x += shift.x;
+        p.y += shift.y;
+        p.z += shift.z;
+        to.points.push_back(p);
+    }
+    const size_t firstFace = to.faces.size();
+    for (size_t f : faces)
+    {
+        MLODW::WriterFace face = from.faces[f];
+        for (auto& v : face.vertices)
+        {
+            const auto n = from.normals.at(v.normal);
+            v.normal = static_cast<int>(to.normals.size());
+            to.normals.push_back(n);
+            v.point = pointMap.count(v.point) ? pointMap[v.point] : 0;
+        }
+        to.faces.push_back(face);
+    }
+    for (auto& s : to.selections)
+    {
+        s.pointWeights.resize(to.points.size(), 0.0f);
+        s.faces.resize(to.faces.size(), false);
+    }
+    for (const auto& s : from.selections)
+    {
+        MLODW::WriterSelection* mine = nullptr;
+        bool any = false;
+        for (const auto& [src, dst] : pointMap)
+        {
+            any = any || (static_cast<size_t>(src) < s.pointWeights.size() && s.pointWeights[src] > 0);
+        }
+        if (!any)
+        {
+            continue;
+        }
+        for (auto& t : to.selections)
+        {
+            if (Lower(t.name) == Lower(s.name))
+            {
+                mine = &t;
+            }
+        }
+        if (!mine)
+        {
+            to.selections.push_back(
+                {s.name, std::vector<float>(to.points.size(), 0.0f), std::vector<bool>(to.faces.size(), false)});
+            mine = &to.selections.back();
+        }
+        for (const auto& [src, dst] : pointMap)
+        {
+            if (static_cast<size_t>(src) < s.pointWeights.size())
+            {
+                mine->pointWeights[dst] = std::max(mine->pointWeights[dst], s.pointWeights[src]);
+            }
+        }
+        for (size_t i = 0; i < faces.size(); i++)
+        {
+            if (faces[i] < s.faces.size() && s.faces[faces[i]])
+            {
+                mine->faces[firstFace + i] = true;
+            }
+        }
+    }
+}
+
+// Writes the medium-mount M2 (\gr\w\m2_medium.p3d) from GM2Medium; returns its
+// config (CfgVehicles classes, after M2StaticMG's chain).
+std::string M2MediumConfig(bool built)
+{
+    std::ostringstream cfg;
+    cfg << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n\tclass APC: Tank\n\t{\n\t};\n"
+        << "\tclass M113: APC\n\t{\n\t};\n\tclass M2StaticMG: M113\n\t{\n\t};\n"
+        << "\tclass GR_M2Medium: M2StaticMG\n\t{\n";
+    // (without the user's model the class is the stock M2, its gunner standing)
+    if (built)
+    {
+        cfg << "\t\tscope=2;\n\t\tmodel=\"\\gr\\w\\m2_medium\";\n\t\tdisplayName=\"M2 (medium mount)\";\n"
+            << "\t\tgunnerAction=\"ManActGRM2MediumGunner\";\n\t\tgunnerInAction=\"ManActGRM2MediumGunner\";\n";
+    }
+    cfg << "\t};\n";
+    return cfg.str();
+}
+
+std::string BuildM2Medium(const fs::path& staging)
+{
+    if (!GM2Medium)
+    {
+        return M2MediumConfig(false);
+    }
+    const M2MediumPlan& plan = *GM2Medium;
+    fs::create_directories(staging / "w");
+    // textures: the stock model's by name; the user's own pictures converted
+    std::map<std::string, std::string> stockTexture;
+    for (const auto& lod : plan.stock)
+    {
+        for (const auto& face : lod.faces)
+        {
+            if (!face.texture.empty())
+            {
+                stockTexture[Lower(fs::path(face.texture).stem().string())] = face.texture;
+            }
+        }
+    }
+    std::map<int, std::string> textureCache;
+    auto textureOf = [&](int n) -> std::string
+    {
+        if (auto c = textureCache.find(n); c != textureCache.end())
+        {
+            return c->second;
+        }
+        std::string result;
+        const auto it = plan.mine.textures.find(n);
+        if (it != plan.mine.textures.end())
+        {
+            const std::string stem = Lower(fs::path(it->second.first).stem().string());
+            if (auto s = stockTexture.find(stem); s != stockTexture.end())
+            {
+                result = s->second;
+            }
+            else
+            {
+                // the user's picture: next to the .blend, or where the .blend points
+                fs::path png = it->second.second;
+                if (png.empty() || !fs::exists(png))
+                {
+                    png = GModelFolder / fs::path(it->second.first).filename();
+                }
+                if (fs::exists(png))
+                {
+                    std::string name = "m2m_" + stem;
+                    name.erase(std::remove_if(name.begin(), name.end(), [](char ch)
+                                              { return !std::isalnum(static_cast<unsigned char>(ch)) && ch != '_'; }),
+                               name.end());
+                    name = name.substr(0, 31 - std::string("gr\\w\\.paa").size());
+                    const Poseidon::Image img = Poseidon::Image::FromFile(png.string()).ToRGBA();
+                    if (Poseidon::PAAEncoder::WritePAA((staging / "w" / (name + ".paa")).string(), img,
+                                                       Poseidon::PixelFormat::DXT1))
+                    {
+                        result = "gr\\w\\" + name + ".paa";
+                    }
+                }
+                if (result.empty())
+                {
+                    std::cerr << "  warning: M2 texture " << it->second.first << " not found, left untextured"
+                              << std::endl;
+                }
+            }
+        }
+        textureCache[n] = result;
+        return result;
+    };
+    float stockMass = 0;
+    for (const auto& lod : plan.stock)
+    {
+        for (float m : lod.mass)
+        {
+            stockMass += m;
+        }
+    }
+    if (stockMass <= 0)
+    {
+        stockMass = 300;
+    }
+    std::vector<MLODW::WriterLod> lods;
+    int visual = 0;
+    for (const auto& stock : plan.stock)
+    {
+        MLODW::WriterLod lod;
+        lod.resolution = stock.resolution;
+        lod.properties = stock.properties;
+        const bool isVisual = stock.resolution < 900;
+        const bool isView = std::fabs(stock.resolution - 1000) < 1;
+        const bool isGeometry = std::fabs(stock.resolution - MLODW::LodGeometry) < 1e10f;
+        const bool isFire = std::fabs(stock.resolution - MLODW::LodFireGeometry) < 1e13f;
+        const bool isMemory = std::fabs(stock.resolution - MLODW::LodMemory) < 1e12f;
+        if (isVisual || isView)
+        {
+            int level = isView ? 0 : std::min(visual++, 3);
+            while (level > 0 && !plan.mine.levels.count(level))
+            {
+                level--;
+            }
+            AddMesh(lod, plan.mine.levels.at(level), textureOf);
+            CopySelected(lod, stock, "zasleh", plan.gunShift);
+            CopySelected(lod, stock, "proxy:m2gunner.01", plan.seatShift);
+        }
+        else if (isGeometry || isFire)
+        {
+            int component = 1;
+            size_t hullPoints = 0;
+            for (const auto& [name, hull] : plan.mine.hulls)
+            {
+                hullPoints += hull.points.size();
+            }
+            for (const char* part : {"tripod", "cradle", "gun"})
+            {
+                auto it = plan.mine.hulls.find(part);
+                if (it == plan.mine.hulls.end())
+                {
+                    continue;
+                }
+                M2Mesh hull = it->second;
+                char componentName[16];
+                std::snprintf(componentName, sizeof(componentName), "Component%02d", component++);
+                for (auto& g : hull.groups)
+                {
+                    g[componentName] = 1;
+                    if (std::string(part) != "tripod")
+                    {
+                        g["otocvez"] = 1;
+                    }
+                    if (std::string(part) == "gun")
+                    {
+                        g["otochlaven"] = 1;
+                    }
+                }
+                AddMesh(lod, hull, [](int) { return std::string(); });
+                if (isGeometry)
+                {
+                    lod.mass.resize(lod.points.size(), stockMass / std::max<size_t>(1, hullPoints));
+                }
+            }
+            CopySelected(lod, stock, "proxy:m2gunner.01", plan.seatShift);
+            if (isGeometry)
+            {
+                lod.mass.resize(lod.points.size(), 0.0f);
+            }
+        }
+        else
+        {
+            lod = stock;
+            if (isMemory)
+            {
+                auto inSel = [&](size_t p, const char* name)
+                {
+                    for (const auto& sel : lod.selections)
+                    {
+                        if (Lower(sel.name) == name && p < sel.pointWeights.size() && sel.pointWeights[p] > 0)
+                        {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                // the turret's axis through the cradle
+                GR::Vec3 cradle{0, 0, 0};
+                if (auto it = plan.mine.hulls.find("cradle"); it != plan.mine.hulls.end() && !it->second.points.empty())
+                {
+                    for (const auto& p : it->second.points)
+                    {
+                        cradle = Add(cradle, Scale(p, 1.0f / it->second.points.size()));
+                    }
+                }
+                const MLODW::WriterLod::Point stockStart =
+                    SelectedPoint(lod, "nabojnicestart") ? *SelectedPoint(lod, "nabojnicestart") : MLODW::WriterLod::Point{};
+                const MLODW::WriterLod::Point stockEnd =
+                    SelectedPoint(lod, "nabojniceend") ? *SelectedPoint(lod, "nabojniceend") : MLODW::WriterLod::Point{};
+                for (size_t p = 0; p < lod.points.size(); p++)
+                {
+                    auto& pt = lod.points[p];
+                    if (inSel(p, "osaveze"))
+                    {
+                        if (plan.mine.hulls.count("cradle"))
+                        {
+                            pt.x = cradle.x;
+                            pt.z = cradle.z;
+                        }
+                    }
+                    else if (inSel(p, "otocvez") || inSel(p, "otochlaven"))
+                    {
+                        pt.x += plan.gunShift.x;
+                        pt.y += plan.gunShift.y;
+                        pt.z += plan.gunShift.z;
+                    }
+                    else if (inSel(p, "pos driver"))
+                    {
+                        pt.x += plan.seatShift.x;
+                        pt.z += plan.seatShift.z;
+                    }
+                }
+                if (auto port = plan.mine.empties.find("ejectionport"); port != plan.mine.empties.end())
+                {
+                    if (auto* start = SelectedPoint(lod, "nabojnicestart"))
+                    {
+                        start->x = port->second.first.x;
+                        start->y = port->second.first.y;
+                        start->z = port->second.first.z;
+                    }
+                    if (auto* end = SelectedPoint(lod, "nabojniceend"))
+                    {
+                        end->x = port->second.first.x + (stockEnd.x - stockStart.x);
+                        end->y = port->second.first.y + (stockEnd.y - stockStart.y);
+                        end->z = port->second.first.z + (stockEnd.z - stockStart.z);
+                    }
+                }
+            }
+        }
+        lods.push_back(std::move(lod));
+    }
+    const auto bytes = MLODW::WriteMlod(lods);
+    std::ofstream(staging / "w" / "m2_medium.p3d", std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << "  M2 (medium mount): \\gr\\w\\m2_medium.p3d, " << lods.size() << " LODs ("
+              << plan.mine.levels.at(0).tris.size() << " triangles), the gunner seated "
+              << plan.seatShift.x << " " << plan.seatShift.y << " " << plan.seatShift.z << " m from the stock seat"
+              << std::endl;
+    return M2MediumConfig(true);
+}
+
+// The medium-mount M2's carried parts (<mod>\models: m2_receiver.blend,
+// m2_collapsed_tripod.blend, m2_barrel_bag.blend; Blender's space as the P3D
+// importer has it) as launchers in the LAW's place: each laid along the LAW's
+// tube (its length on Z), centred where the LAW's is. Returns the part
+// classes' models by CfgWeapons class.
+std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs::path& staging, const fs::path& work)
+{
+    std::map<std::string, std::string> models;
+    if (GModelFolder.empty() || FindBlender().empty())
+    {
+        return models;
+    }
+    const std::vector<MLODW::WriterLod> law = ReadStockModel(cwaDir, work / "stock", "law_proxy");
+    if (law.empty())
+    {
+        return models;
+    }
+    // the LAW's visual middle and its length's axis
+    GR::Vec3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (const auto& p : law.front().points)
+    {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    }
+    const GR::Vec3 lawMiddle = Scale(Add(lo, hi), 0.5f);
+    static const struct
+    {
+        const char* blend;
+        const char* weapon;
+        const char* file;
+    } parts[] = {{"m2_receiver.blend", "GR_M2Receiver", "m2_receiver"},
+                 {"m2_collapsed_tripod.blend", "GR_M2Tripod", "m2_tripod"},
+                 {"m2_barrel_bag.blend", "GR_M2Ammo", "m2_barrelbag"}};
+    std::error_code ec;
+    for (const auto& part : parts)
+    {
+        fs::path blend;
+        for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+        {
+            if (Lower(entry.path().filename().string()) == part.blend)
+            {
+                blend = entry.path();
+            }
+        }
+        if (blend.empty())
+        {
+            continue;
+        }
+        M2Dump dump = ReadM2Dump(blend, "part", work, {0, 0, 0});
+        if (!dump.levels.count(0) || dump.levels[0].tris.empty())
+        {
+            continue;
+        }
+        M2Mesh mesh = dump.levels[0];
+        mesh.groups.assign(mesh.points.size(), {});
+        GR::Vec3 mlo{FLT_MAX, FLT_MAX, FLT_MAX}, mhi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+        for (const auto& p : mesh.points)
+        {
+            mlo = {std::min(mlo.x, p.x), std::min(mlo.y, p.y), std::min(mlo.z, p.z)};
+            mhi = {std::max(mhi.x, p.x), std::max(mhi.y, p.y), std::max(mhi.z, p.z)};
+        }
+        const GR::Vec3 shift = Sub(lawMiddle, Scale(Add(mlo, mhi), 0.5f));
+        std::map<int, std::string> cache;
+        auto textureOf = [&](int n) -> std::string
+        {
+            if (auto c = cache.find(n); c != cache.end())
+            {
+                return c->second;
+            }
+            std::string result;
+            const auto it = dump.textures.find(n);
+            if (it != dump.textures.end())
+            {
+                const std::string stem = Lower(fs::path(it->second.first).stem().string());
+                if (stem.rfind("m2mg_", 0) == 0 || stem == "blck_sum")
+                {
+                    result = "data\\" + stem + ".pac";
+                }
+                else
+                {
+                    fs::path picture = it->second.second;
+                    if (picture.empty() || !fs::exists(picture))
+                    {
+                        picture = GModelFolder / fs::path(it->second.first).filename();
+                    }
+                    std::string name = std::string(part.file) + "_" + std::to_string(n);
+                    if (fs::exists(picture))
+                    {
+                        const Poseidon::Image img = Poseidon::Image::FromFile(picture.string()).ToRGBA();
+                        if (Poseidon::PAAEncoder::WritePAA((staging / "w" / (name + ".paa")).string(), img,
+                                                           Poseidon::PixelFormat::DXT1))
+                        {
+                            result = "gr\\w\\" + name + ".paa";
+                        }
+                    }
+                    else
+                    {
+                        // no picture yet: the canvas of the stock ammunition box
+                        result = "data\\m2mg_ammobox.pac";
+                        std::cout << "  " << blend.filename().string() << ": no picture for " << it->second.first
+                                  << ", the M2 ammunition box's for now" << std::endl;
+                    }
+                }
+            }
+            cache[n] = result;
+            return result;
+        };
+        std::vector<MLODW::WriterLod> lods = law;
+        for (auto& lod : lods)
+        {
+            if (lod.resolution >= 1e12f)
+            {
+                continue; // geometry, memory: the LAW's
+            }
+            MLODW::WriterLod mine;
+            mine.resolution = lod.resolution;
+            mine.properties = lod.properties;
+            AddMesh(mine, mesh, textureOf, shift);
+            lod = std::move(mine);
+        }
+        fs::create_directories(staging / "w");
+        const auto bytes = MLODW::WriteMlod(lods);
+        std::ofstream(staging / "w" / (std::string(part.file) + ".p3d"), std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        models[part.weapon] = std::string("\\gr\\w\\") + part.file;
+        std::cout << "  " << part.weapon << ": " << blend.filename().string() << " (" << mesh.tris.size()
+                  << " triangles, " << (mhi.z - mlo.z) << " m long)" << std::endl;
+    }
+    return models;
+}
+std::map<std::string, std::string> GM2PartModels; // CfgWeapons class -> model
+
 // The crew-served weapons' loads, carried in the launcher slot (the engine's
 // CrewServed): no magazines of their own, so they never fire, and shown
 // even empty, so a soldier can take one in his hands (a part in his hands
-// offers "Set up"). The models are the LAW's for now (stand-ins).
+// offers "Set up"). The M2's are the user's models where the mod has them
+// (BuildM2Parts), the LAW's otherwise (stand-ins).
 //  - the Carl Gustav assistant's rounds (carriesRoundsFor: the gunner's
 //    launcher, roundsCarried of its rounds come with it);
-//  - the M2's receiver, tripod with barrel, and ammunition (4 x 100).
+//  - the M2's receiver, tripod, and the spare barrel in its bag with the
+//    ammunition (4 x 100).
 std::string BuildCrewServedParts()
 {
     std::ostringstream cfg;
     const char* common = "\t\tscopeWeapon=2;\n\t\tscopeMagazine=0;\n\t\tmagazines[]={};\n\t\tdisposable=0;\n"
                          "\t\tshowEmpty=1;\n\t\tcanLock=0;\n";
+    auto model = [](const char* weapon) -> std::string
+    {
+        const auto it = GM2PartModels.find(weapon);
+        return it == GM2PartModels.end() ? std::string() : "\t\tmodel=\"" + it->second + "\";\n";
+    };
     cfg << "\tclass GR_CarlGustavRounds: LAWLauncher\n\t{\n"
         << common << "\t\tdisplayName=\"Carl Gustav rounds (assistant gunner)\";\n"
         << "\t\tcarriesRoundsFor=\"CarlGustavLauncher\";\n\t\troundsCarried=3;\n\t};\n";
     cfg << "\tclass GR_M2Receiver: LAWLauncher\n\t{\n"
-        << common << "\t\tdisplayName=\"M2 receiver\";\n"
+        << common << model("GR_M2Receiver") << "\t\tdisplayName=\"M2 receiver\";\n"
         << "\t\tcrewNote=\"M2 team: with the tripod's carrier near, take it in your hands to set up the gun (you "
            "are its gunner)\";\n\t};\n";
-    cfg << "\tclass GR_M2Tripod: GR_M2Receiver\n\t{\n\t\tdisplayName=\"M2 tripod and barrel\";\n\t};\n";
-    cfg << "\tclass GR_M2Ammo: GR_M2Receiver\n\t{\n\t\tdisplayName=\"M2 ammunition (4 x 100)\";\n"
-        << "\t\tcrewNote=\"M2 team: four 100-round boxes for the gun (without them it has the one on the "
-           "receiver)\";\n\t};\n";
+    cfg << "\tclass GR_M2Tripod: GR_M2Receiver\n\t{\n" << model("GR_M2Tripod") << "\t\tdisplayName=\"M2 tripod\";\n\t};\n";
+    cfg << "\tclass GR_M2Ammo: GR_M2Receiver\n\t{\n" << model("GR_M2Ammo")
+        << "\t\tdisplayName=\"M2 barrel bag and ammunition (4 x 100)\";\n"
+        << "\t\tcrewNote=\"M2 team: the spare barrel and four 100-round boxes for the gun (without them it has the "
+           "one on the receiver)\";\n\t};\n";
     return cfg.str();
 }
 
@@ -10351,6 +11584,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     std::string attachmentMenu;
     cfg << BuildAttachmentFamilies(staging, gameConfig, attachmentMenu);
     cfg << BuildStockWeapons(cwaDir, staging);
+    GM2PartModels = BuildM2Parts(cwaDir, staging, staging.parent_path() / "m2parts");
     cfg << BuildCrewServedParts();
     cfg << "};\n";
     // The stock models' muzzle flash ("zasleh") is hidden between shots by
@@ -10363,6 +11597,8 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     }
     // the goggles' two states, hidden by turns (BuildGoggles)
     cfg << "\tclass nvg_proxy: Default\n\t{\n\t\tsections[]={\"pvs-7raised\",\"pvs-7deployed\"};\n\t};\n";
+    // the medium-mount M2 (BuildM2Medium): a vehicle's sections, its muzzle flash among them
+    cfg << "\tclass Vehicle: Default\n\t{\n\t};\n\tclass m2_medium: Vehicle\n\t{\n\t};\n";
     // the parts of the weapons with attachments: hidden by sections of their own
     for (const auto& [weapon, parts] : GBlendParts)
     {
@@ -11548,6 +12784,51 @@ void SetupMod(CLI::App& gr)
                     std::map<std::string, std::vector<std::pair<std::string, GR::RtmAnimation>>> animSets;
                     std::map<std::string, std::vector<std::string>> animStates;
                     std::set<std::string> written;
+                    // the user's edits to an animation (its action in an edited .blend), over the made one
+                    auto applyEdits = [&](const std::string& animName, GR::RtmAnimation& rtm)
+                    {
+                        if (auto edited = editedAnims.find(animName); edited != editedAnims.end())
+                        {
+                            const auto& mine = edited->second;
+                            const auto& same = uneditedBones[animName];
+                            if (same.empty())
+                            {
+                                // new timing: all the user's
+                                const float stepX = rtm.stepX, stepZ = rtm.stepZ;
+                                rtm = mine;
+                                rtm.stepX = stepX;
+                                rtm.stepZ = stepZ;
+                            }
+                            else
+                            {
+                                // the bones changed, frame by frame
+                                for (size_t f = 0; f < mine.phases.size() && f < rtm.phases.size(); f++)
+                                {
+                                    for (size_t b = 0; b < mine.bones.size(); b++)
+                                    {
+                                        if (f < same.size() && b < same[f].size() && same[f][b])
+                                        {
+                                            continue;
+                                        }
+                                        if (b >= mine.phases[f].matrices.size())
+                                        {
+                                            continue;
+                                        }
+                                        auto at = std::find(rtm.bones.begin(), rtm.bones.end(), mine.bones[b]);
+                                        if (at == rtm.bones.end())
+                                        {
+                                            continue;
+                                        }
+                                        const size_t i = static_cast<size_t>(at - rtm.bones.begin());
+                                        rtm.phases[f].matrices[i] = mine.phases[f].matrices[b];
+                                    }
+                                }
+                            }
+                            std::cout << "  animation " << animName << ": edited (" << rtm.phases.size() << " frames)"
+                                      << std::endl;
+                        }
+                    };
+                    std::map<std::string, GR::RtmAnimation> made; // by RTM file
                     int vehicleStates = 0;
                     for (auto& [state, plan] : plans)
                     {
@@ -11590,52 +12871,65 @@ void SetupMod(CLI::App& gr)
                         {
                             animSets[set].push_back({animName, rtm});
                         }
-                        if (auto edited = editedAnims.find(animName); edited != editedAnims.end())
-                        {
-                            const auto& mine = edited->second;
-                            const auto& same = uneditedBones[animName];
-                            if (same.empty())
-                            {
-                                // new timing: all the user's
-                                const float stepX = rtm.stepX, stepZ = rtm.stepZ;
-                                rtm = mine;
-                                rtm.stepX = stepX;
-                                rtm.stepZ = stepZ;
-                            }
-                            else
-                            {
-                                // the bones changed, frame by frame
-                                for (size_t f = 0; f < mine.phases.size() && f < rtm.phases.size(); f++)
-                                {
-                                    for (size_t b = 0; b < mine.bones.size(); b++)
-                                    {
-                                        if (f < same.size() && b < same[f].size() && same[f][b])
-                                        {
-                                            continue;
-                                        }
-                                        if (b >= mine.phases[f].matrices.size())
-                                        {
-                                            continue;
-                                        }
-                                        auto at = std::find(rtm.bones.begin(), rtm.bones.end(), mine.bones[b]);
-                                        if (at == rtm.bones.end())
-                                        {
-                                            continue;
-                                        }
-                                        const size_t i = static_cast<size_t>(at - rtm.bones.begin());
-                                        rtm.phases[f].matrices[i] = mine.phases[f].matrices[b];
-                                    }
-                                }
-                            }
-                            std::cout << "  animation " << animName << ": edited (" << rtm.phases.size() << " frames)"
-                                      << std::endl;
-                        }
+                        applyEdits(animName, rtm);
+                        made[plan.rtm] = rtm;
                         auto data = GR::WriteRtm(rtm);
                         std::ofstream(staging / "a" / plan.rtm, std::ios::binary)
                             .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
                     }
                     std::cout << "Vehicle poses: " << vehicleStates << " states, " << written.size()
                               << " stock animations retargeted" << std::endl;
+                    // The medium-mount M2's gunner, sitting cross-legged behind
+                    // the lowered gun (SeatedM2Gunner): the stock gunner's arms
+                    // reach the gun's grips where they moved, less what his seat
+                    // did; the seat moves with the upper body sideways and along
+                    // the gun, so his arms reach up (or down), and a little on
+                    GM2Medium = ReadM2Medium(cwaDir, stagingRoot / "m2medium");
+                    {
+                        const auto gunPlan = plans.find("M2Gunner"), sitPlan = plans.find("EffectStandSitDown");
+                        const auto gun = gunPlan == plans.end() ? made.end() : made.find(gunPlan->second.rtm);
+                        const auto sit = sitPlan == plans.end() ? made.end() : made.find(sitPlan->second.rtm);
+                        if (GM2Medium && (gun == made.end() || sit == made.end()))
+                        {
+                            std::cerr << "  warning: no M2 gunner or sitting pose, the medium-mount M2 is left out"
+                                      << std::endl;
+                            GM2Medium.reset();
+                        }
+                        if (GM2Medium)
+                        {
+                            // (the seat: under the upper body as the standing gunner
+                            // has his, sideways and along the gun; the arms then
+                            // reach the grips' height, and M2GripReach on: seated, the
+                            // Ghost Recon soldier's wrists stop short of the grips,
+                            // his forearms upright, as seen in the game)
+                            GR::Vec3 drop, reached;
+                            const GR::Vec3 gunShift = GM2Medium->gunShift;
+                            constexpr float M2GripReach = 0.12f; // m, forward (the soldier's -Z)
+                            auto pose = SeatedM2Gunner(
+                                skeleton, gun->second, sit->second,
+                                [&](const GR::Vec3&) { return GR::Vec3{gunShift.x, gunShift.y - drop.y, -M2GripReach}; },
+                                drop, reached);
+                            GM2Medium->seatShift = {-drop.x, 0, gunShift.z - drop.z};
+                            const std::string animName = fs::path(M2MediumGunnerRtm).stem().string();
+                            animSets["sitting"].push_back({animName, pose});
+                            animStates[animName].push_back(M2MediumGunnerState);
+                            applyEdits(animName, pose);
+                            auto data = GR::WriteRtm(pose);
+                            std::ofstream(staging / "a" / M2MediumGunnerRtm, std::ios::binary)
+                                .write(reinterpret_cast<const char*>(data.data()),
+                                       static_cast<std::streamsize>(data.size()));
+                            std::ostringstream state;
+                            state << "\t\tclass " << M2MediumGunnerState << ": M2Gunner\n\t\t{\n\t\t\tfile=\"\\gr\\a\\"
+                                  << M2MediumGunnerRtm << "\";\n\t\t\tvariantsAI[]={\"" << M2MediumGunnerState
+                                  << "\",1};\n\t\t\tinterpolateWith[]={};\n\t\t\tequivalentTo=\"" << M2MediumGunnerState
+                                  << "\";\n\t\t};\n";
+                            GM2MediumMoves = state.str();
+                            std::cout << "  M2 (medium mount) gunner: seated, his upper body " << drop.y
+                                      << " m lower, his hands reaching " << reached.x << " " << reached.y << " "
+                                      << reached.z << " m (wanted " << gunShift.x << " " << gunShift.y - drop.y
+                                      << " " << -M2GripReach << ")" << std::endl;
+                        }
+                    }
                     if (!animFolder.empty() && !FindBlender().empty())
                     {
                         for (const auto& [set, anims] : animSets)
@@ -11867,12 +13161,20 @@ void SetupMod(CLI::App& gr)
                     // Classes from the game config are redeclared with empty bodies and
                     // their bases, as stock addons do.
                     cfg << "class CfgManActions\n{\n};\nclass CfgMovesMC\n{\n};\n";
+                    // the medium-mount M2's gunner action (ManActGRM2MediumGunner),
+                    // a move only the Ghost Recon moves have
+                    if (!GM2MediumMoves.empty())
+                    {
+                        cfg << "class CfgVehicleActions\n{\n\tGRM2MediumGunner=\"" << M2MediumGunnerState << "\";\n};\n";
+                    }
                     cfg << MakeMovesConfig(lines, plans, durations, "\\gr\\a\\", upperBody, gestures.str());
                     cfg << MakeMovesConfig(lines, westPlans, durations, "\\gr\\a\\", upperBody, gestures.str(),
                                            "CfgMovesGRW");
                     cfg << "class CfgVehicles\n{\n\tclass All\n\t{\n\t};\n\tclass AllVehicles: All\n\t{\n\t};\n"
                            "\tclass Land: AllVehicles\n\t{\n\t};\n\tclass Man: Land\n\t{\n\t};\n"
                            "\tclass Soldier: Man\n\t{\n\t};\n\tclass SoldierWB: Soldier\n\t{\n\t};\n";
+                    // the crew-served M2's gun (its gunner's move above, in the moves)
+                    cfg << BuildM2Medium(staging);
                     for (const auto& kit : SoldierKits)
                     {
                         cfg << "\tclass " << kit.className << ": SoldierWB\n\t{\n"
