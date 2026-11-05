@@ -672,6 +672,182 @@ Shore ReadShore()
     return s;
 }
 
+// --- strategic points --------------------------------------------------------
+
+// The island's strategic points, found by their buildings: the airfield (its
+// watchtowers, two or more together, not at the military base), the military
+// base (its repair shop), the port (its concrete pier), the castle, the
+// hospitals and the fuel stations. Each goes to the site within 300 m of it
+// (a town, or one already made for another point), or becomes a site of its
+// own; and a town standing 35 m or more above the land round it (Montignac)
+// is high ground.
+void AddStrategicPoints(std::vector<SiteSeed>& seeds)
+{
+    if (!GLandscape)
+    {
+        return;
+    }
+    std::vector<Pos> towers, repair, piers, castles, hospitals, fuel;
+    for (int cz = 0; cz < LandRange; cz++)
+    {
+        for (int cx = 0; cx < LandRange; cx++)
+        {
+            const ObjectList& list = GLandscape->GetObjects(cz, cx);
+            for (int o = 0; o < list.Size(); o++)
+            {
+                const Object* obj = list[o];
+                if (!obj || !obj->GetShape())
+                {
+                    continue;
+                }
+                std::string name = (const char*)obj->GetShape()->GetName();
+                std::transform(name.begin(), name.end(), name.begin(), [](char c) { return char(std::tolower(c)); });
+                const size_t slash = name.find_last_of("\/");
+                name = slash == std::string::npos ? name : name.substr(slash + 1);
+                const Pos p = ToPos(obj->Position());
+                if (name == "hlaska.p3d")
+                {
+                    towers.push_back(p);
+                }
+                else if (name == "repair_center.p3d")
+                {
+                    repair.push_back(p);
+                }
+                else if (name == "molo_beton.p3d")
+                {
+                    piers.push_back(p);
+                }
+                else if (name == "helfenburk.p3d")
+                {
+                    castles.push_back(p);
+                }
+                else if (name == "hospital.p3d")
+                {
+                    hospitals.push_back(p);
+                }
+                else if (name.rfind("fuelstation", 0) == 0)
+                {
+                    fuel.push_back(p);
+                }
+            }
+        }
+    }
+    auto nearestTown = [&](Pos p)
+    {
+        std::string best;
+        float d = 1e9f;
+        for (const SiteSeed& s : seeds)
+        {
+            if (s.kind != SiteKind::Hill && !s.features && Distance(s.pos, p) < d)
+            {
+                d = Distance(s.pos, p);
+                best = s.name;
+            }
+        }
+        return best;
+    };
+    auto add = [&](Pos p, uint32_t feature, const std::string& name, SiteKind kind = SiteKind::Local)
+    {
+        SiteSeed* at = nullptr;
+        for (SiteSeed& s : seeds)
+        {
+            if (s.kind != SiteKind::Hill && Distance(s.pos, p) <= 300 && (!at || Distance(s.pos, p) < Distance(at->pos, p)))
+            {
+                at = &s;
+            }
+        }
+        if (at)
+        {
+            at->features |= feature;
+            LOG_INFO(Mission, "Campaign: {} has a {}", at->name, FeatureText(feature));
+            return;
+        }
+        SiteSeed seed;
+        seed.kind = kind;
+        seed.pos = p;
+        seed.features = feature;
+        seed.name = name;
+        for (const SiteSeed& s : seeds)
+        {
+            if (s.name == seed.name)
+            {
+                seed.name = name + " (" + nearestTown(p) + ")";
+            }
+        }
+        LOG_INFO(Mission, "Campaign: {} ({}) at {:.0f},{:.0f}", seed.name, FeatureText(feature), p.x, p.z);
+        seeds.push_back(seed);
+    };
+    // the airfield: watchtowers in twos, not at the base
+    std::vector<Pos> airfield;
+    for (const Pos& t : towers)
+    {
+        const bool atBase =
+            std::any_of(repair.begin(), repair.end(), [&](const Pos& r) { return Distance(r, t) < 400; });
+        const int pair = int(std::count_if(towers.begin(), towers.end(), [&](const Pos& o) { return Distance(o, t) < 250; }));
+        if (!atBase && pair >= 2)
+        {
+            airfield.push_back(t);
+        }
+    }
+    if (!airfield.empty())
+    {
+        Pos mid{};
+        for (const Pos& t : airfield)
+        {
+            mid.x += t.x / airfield.size();
+            mid.z += t.z / airfield.size();
+        }
+        add(mid, FeatureAirfield, "Airfield");
+    }
+    for (const Pos& r : repair)
+    {
+        add(r, FeatureMilitaryBase, "Military base");
+    }
+    for (const Pos& p : piers)
+    {
+        add(p, FeaturePort, "Port");
+    }
+    for (const Pos& c : castles)
+    {
+        add(c, FeatureHighGround, "Castle", SiteKind::Hill);
+    }
+    for (const Pos& h : hospitals)
+    {
+        add(h, FeatureHospital, "Hospital");
+    }
+    for (const Pos& p : fuel)
+    {
+        add(p, FeatureFuel, "Fuel station");
+    }
+    // towns on high ground: 35 m or more above the land 1.2 km round them
+    for (SiteSeed& s : seeds)
+    {
+        if (s.kind == SiteKind::Hill || (s.features & FeatureHighGround))
+        {
+            continue;
+        }
+        float ring = 0;
+        int samples = 0;
+        for (int k = 0; k < 16; k++)
+        {
+            const float a = k * 6.2831853f / 16;
+            const float x = s.pos.x + 1200 * std::sin(a), z = s.pos.z + 1200 * std::cos(a);
+            const float y = GLandscape->SurfaceY(x, z);
+            if (y > 0)
+            {
+                ring += y;
+                samples++;
+            }
+        }
+        const float above = samples ? GLandscape->SurfaceY(s.pos.x, s.pos.z) - ring / samples : 0;
+        if (samples >= 8 && above >= 35)
+        {
+            s.features |= FeatureHighGround;
+            LOG_INFO(Mission, "Campaign: {} is high ground ({:.0f} m above the land round it)", s.name, above);
+        }
+    }
+}
+
 std::vector<SiteSeed> ReadSites()
 {
     std::vector<SiteSeed> seeds;
@@ -782,6 +958,8 @@ std::vector<SiteSeed> ReadSites()
             hills++;
         }
     }
+    // the strategic points (before the shore: one on an islet is left out)
+    AddStrategicPoints(seeds);
     // on the main island or an islet, and how far from the sea; the war is
     // on the main island only (an islet's hill put a recon's insertion in
     // the sea)
@@ -3392,6 +3570,12 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
             d->AddCircleFilled(p, r + 1.5f, IM_COL32(0, 0, 0, 180));
             d->AddCircleFilled(p, r, col);
         }
+        // a strategic point: a gold ring round it
+        if (site.features)
+        {
+            d->AddCircle(p, 9, IM_COL32(0, 0, 0, 200), 0, 3.5f);
+            d->AddCircle(p, 9, Accent, 0, 2);
+        }
         MapText(d, ImVec2(p.x + 7, p.y - 8), col, site.name.c_str());
     }
 
@@ -3500,6 +3684,42 @@ void KeepRoster()
 
 // The armory on the campaign screen: each item with what it costs, bought
 // with a click (saved at once), or why it cannot be yet.
+// The island's strategic points: who holds each, what it gives.
+void DrawStrategic()
+{
+    if (!ImGui::CollapsingHeader("STRATEGIC POINTS"))
+    {
+        return;
+    }
+    static const std::pair<uint32_t, const char*> gives[] = {
+        {FeatureAirfield, "precision strikes, parachute insertions (to come)"},
+        {FeatureMilitaryBase, "+10 manpower a turn; heavier armour (to come)"},
+        {FeaturePort, "+15 requisition, +5 manpower a turn"},
+        {FeatureFuel, "heavier armour (to come)"},
+        {FeatureHospital, "men lost cost 3 manpower, not 5"},
+        {FeatureHighGround, "every garrison within 3 km observed each turn; artillery range (to come)"},
+    };
+    for (const Site& site : s_state.sites)
+    {
+        if (!site.features)
+        {
+            continue;
+        }
+        ImGui::TextColored(ImColor(site.owner == Side::West ? Friendly : Hostile), "%s", site.name.c_str());
+        ImGui::SameLine(190);
+        ImGui::TextColored(ImColor(Text), "%s", FeatureText(site.features).c_str());
+        ImGui::SameLine(400);
+        ImGui::TextColored(ImColor(Dim), "%s", site.owner == Side::West ? "ours" : "enemy");
+        for (const auto& [flag, text] : gives)
+        {
+            if (site.features & flag)
+            {
+                ImGui::TextColored(ImColor(Dim), "    %s", text);
+            }
+        }
+    }
+}
+
 // The task force's teams by callsign: missions gone out on, men lost.
 void DrawCasualties()
 {
@@ -3719,7 +3939,16 @@ void Start()
         return;
     }
     const std::string world = (const char*)Glob.header.worldname;
-    if (!ReadSave(world, s_state))
+    if (ReadSave(world, s_state))
+    {
+        // a campaign begun before the strategic points: added now
+        if (const int added = AddFeatures(s_state, ReadSites()); added > 0)
+        {
+            LOG_INFO(Mission, "Campaign: {} strategic points added to the campaign", added);
+            WriteSave();
+        }
+    }
+    else
     {
         NewCampaign();
     }
@@ -3940,6 +4169,7 @@ void Draw()
         ImGui::Spacing();
         ImGui::Separator();
         DrawArmory();
+        DrawStrategic();
         DrawCasualties();
         ImGui::Spacing();
         ImGui::Separator();

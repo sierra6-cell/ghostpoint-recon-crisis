@@ -1037,3 +1037,65 @@ TEST_CASE("Campaign: each callsign's losses are kept over the campaign", "[campa
     CHECK(back.teams[1].lost == 3);
     CHECK(back.teams[1].missions == 2);
 }
+
+TEST_CASE("Campaign: strategic points are held in strength, worth more, and give while held", "[campaign]")
+{
+    CHECK(SiteValue(0) == 100);
+    CHECK(SiteValue(FeatureAirfield) == 250);
+    CHECK(SiteManpower(FeaturePort) == ManpowerForSite + 30);
+    CHECK(FeatureText(FeatureAirfield | FeatureFuel) == "airfield, fuel station");
+    // generated: always held, more strongly
+    std::vector<SiteSeed> seeds = {{"Capital", SiteKind::Capital, {9000, 6000}},
+                                   {"Town", SiteKind::Village, {3000, 6000}},
+                                   {"Airfield", SiteKind::Local, {5000, 9000}, true, 3000, FeatureAirfield}};
+    const CampaignState g = Generate("Test", seeds, 7);
+    const Site* airfield = nullptr;
+    for (const Site& s : g.sites)
+    {
+        airfield = s.name == "Airfield" ? &s : airfield;
+    }
+    REQUIRE(airfield);
+    CHECK(airfield->features == FeatureAirfield);
+    REQUIRE(g.GarrisonOf(airfield->id));
+    CHECK(g.GarrisonOf(airfield->id)->strength >= 4 + GarrisonFor(FeatureAirfield));
+    // saved
+    CampaignState back;
+    REQUIRE(Load(Save(g), back));
+    CHECK(back.FindSite(airfield->id)->features == FeatureAirfield);
+
+    // an older campaign: the points added (a town's feature, a new site)
+    CampaignState s = Front();
+    const int before = int(s.sites.size());
+    const int nearStrength = s.units[0].strength;
+    std::vector<SiteSeed> later = {{"Near", SiteKind::Village, {2500, 6000}, true, 3000, FeatureFuel},
+                                   {"Port", SiteKind::Local, {5000, 5000}, true, 100, FeaturePort}};
+    CHECK(AddFeatures(s, later) == 2);
+    CHECK(AddFeatures(s, later) == 0); // (once)
+    CHECK(int(s.sites.size()) == before + 1);
+    CHECK(s.units[0].strength == nearStrength + GarrisonFor(FeatureFuel));
+
+    // held: the port pays every turn; a hospital makes losses cheaper
+    for (Site& site : s.sites)
+    {
+        if (site.name == "Port")
+        {
+            site.owner = Side::West;
+        }
+    }
+    const auto offers = Offers(s);
+    REQUIRE(!offers.empty());
+    const MissionOffer o = offers.front();
+    CHECK(o.lossCost == SupportLossCost);
+    MissionResult r;
+    r.offerId = o.id;
+    r.friendlyStart = 4;
+    const int req = s.requisition, man = s.manpower;
+    Apply(s, o, r);
+    CHECK(s.manpower >= man + PortManpower - (o.landing ? 0 : o.friendlySupport / FireTeam * SupportTeamCost));
+    CHECK(s.requisition >= req + PortRequisition);
+    s.sites[0].features |= FeatureHospital; // the base
+    for (const MissionOffer& next : Offers(s))
+    {
+        CHECK(next.lossCost == HospitalLossCost);
+    }
+}

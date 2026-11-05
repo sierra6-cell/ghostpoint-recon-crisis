@@ -43,6 +43,40 @@ enum class SiteKind
     Hill,
 };
 
+// Strategic points (key terrain, in doctrine's terms): what the game finds
+// on the island (the airfield's hangars and towers, the military base, the
+// port's pier and cranes, the hospitals, the fuel stations, the castle and
+// the towns on high ground) and what holding each gives:
+// - airfield: precision strikes and parachute insertions (to come);
+// - military base: manpower every turn; heavier armour (to come);
+// - port: requisition and manpower every turn;
+// - fuel: heavier armour (to come);
+// - hospital: men lost cost less manpower (some of the wounded come back);
+// - high ground: fresh intel every turn on every garrison within 3 km;
+//   artillery called from further (to come).
+// Each makes a site worth more (requisition, manpower) and more strongly held.
+enum Feature : uint32_t
+{
+    FeatureAirfield = 1,
+    FeaturePort = 2,
+    FeatureMilitaryBase = 4,
+    FeatureFuel = 8,
+    FeatureHospital = 16,
+    FeatureHighGround = 32,
+};
+// "airfield, fuel station"
+std::string FeatureText(uint32_t features);
+// Requisition for taking a site with these features (100 for one with none).
+int SiteValue(uint32_t features);
+// Manpower it brings in when taken (ManpowerForSite for one with none).
+int SiteManpower(uint32_t features);
+// Soldiers its garrison has on top of what its kind gives it.
+int GarrisonFor(uint32_t features);
+// How far a site on high ground sees, and the trickles every turn
+constexpr float HighGroundView = 3000;
+constexpr int PortRequisition = 15, PortManpower = 5, BaseManpower = 10;
+constexpr int HospitalLossCost = 3;
+
 struct Site
 {
     int id = 0;
@@ -51,6 +85,7 @@ struct Site
     Pos pos;
     Side owner = Side::None;
     int scoutedTurn = -1; // last turn a recon team looked at it
+    uint32_t features = 0; // strategic features (Feature flags)
 };
 
 // A site as the engine reports it at campaign start.
@@ -61,6 +96,7 @@ struct SiteSeed
     Pos pos;
     bool mainland = true; // on the island's largest land mass (not an islet)
     float coast = 0;      // metres to the sea
+    uint32_t features = 0; // strategic features (Feature flags) the game found there
 };
 
 enum class UnitKind
@@ -128,6 +164,8 @@ struct MissionOffer
     Pos centre;              // the boundary's centre
     int friendlySupport = 0; // an AI rifle squad sent along (soldiers), 0 = none
     int supportWanted = 0;   // what intel calls for (more than friendlySupport: not paid for)
+    uint32_t siteFeatures = 0; // the objective's strategic features (an assault: what taking it gives)
+    int lossCost = 5;          // manpower a man lost costs (less with a hospital held)
     // an assault's secondary objective: a checkpoint intel knows of on the
     // way in (-1: none), and where intel puts it
     int secondaryUnitId = -1;
@@ -330,6 +368,12 @@ std::string WeatherText(const Weather& weather);
 // none of them known to intel.
 CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& seeds, uint32_t seed,
                        const std::vector<Pos>& crossroads = {});
+// A campaign begun before the strategic points: each seed's features on its
+// site (by name), and a site added (held by the East, garrisoned) for each
+// strategic point not at one. Returns the sites changed or added.
+int AddFeatures(CampaignState& state, const std::vector<SiteSeed>& seeds);
+// Whether the West holds a site with `feature`.
+bool HeldFeature(const CampaignState& state, uint32_t feature);
 
 // The missions the player can pick now.
 std::vector<MissionOffer> Offers(const CampaignState& state);

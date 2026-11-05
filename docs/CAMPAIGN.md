@@ -145,6 +145,29 @@ Missions.
    progress is saved); starting `gp_campaign.Eden` again picks the
    campaign up where it was.
 
+## Strategic points
+
+Key terrain, found on the island by its buildings when a campaign starts (or
+added to one begun before): the airfield (its paired watchtowers, north of
+the island), the military base (its repair shop, south of Levie), the port
+(its concrete pier, on the east coast), the castle by Saint Pierre, the two
+hospitals and the fuel stations. Each goes to the town within 300 m of it,
+or is a site of its own; and a town 35 m or more above the land 1.2 km
+round it (Montignac) is high ground. A gold ring marks them on the campaign
+map; the STRATEGIC POINTS section lists who holds each and what it gives.
+
+- Always held, and more strongly: the airfield +20, the base +18, the port
+  +12, high ground +8, a hospital +6, a fuel station +4 on its garrison.
+- Worth more when taken: 100 requisition, +150 the airfield, +100 the base,
+  +75 the port, +50 high ground, +25 a hospital or fuel station; 60 manpower
+  instead of 30 for the airfield, base or port.
+- Held, every turn: the port +15 requisition and +5 manpower; the base +10
+  manpower; from high ground every enemy unit within 3 km observed (its
+  strength to a man or two). A hospital held makes every man lost cost 3
+  manpower, not 5.
+- To come: the airfield's precision strikes and parachute insertions, fuel
+  and the base's heavier armour, artillery's range from high ground.
+
 ## Weather
 
 Not random from mission to mission but on the campaign clock: a front over

@@ -521,6 +521,7 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
         site.name = seedSite.name;
         site.kind = seedSite.kind;
         site.pos = seedSite.pos;
+        site.features = seedSite.features;
         s.sites.push_back(site);
     }
     const Site* capital = Capital(s);
@@ -533,8 +534,9 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
     for (size_t k = 0; k < seeds.size() && k < s.sites.size(); k++)
     {
         const SiteSeed& seedSite = seeds[k];
+        // (never at a strategic point: those are held in strength)
         if (seedSite.mainland && seedSite.coast <= MaxLandingCoast && seedSite.kind != SiteKind::Capital &&
-            Distance(seedSite.pos, capitalPos) >= MinLandingFromCapital)
+            !seedSite.features && Distance(seedSite.pos, capitalPos) >= MinLandingFromCapital)
         {
             candidates.push_back(&s.sites[k]);
         }
@@ -591,6 +593,11 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
         if (isLanding)
         {
             strength = RandInt(s, 5, 8); // an outpost (about a squad) to clear on landing
+        }
+        // a strategic point is always held, and in strength
+        if (site.features && !isLanding)
+        {
+            strength = std::max(strength, RandInt(s, 4, 6)) + GarrisonFor(site.features);
         }
         if (strength > 0)
         {
@@ -867,8 +874,117 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
     {
         o.id = state.turn * 100 + index++;
         o.start = StartTime(o.type, state.minutes + PlanningMinutes);
+        // what the objective is worth, and what a man lost costs
+        const Site* site = state.FindSite(o.siteId);
+        o.siteFeatures = site ? site->features : 0;
+        o.lossCost = HeldFeature(state, FeatureHospital) ? HospitalLossCost : SupportLossCost;
+        if (o.siteFeatures && o.type == MissionType::Assault)
+        {
+            o.brief += " Strategic: " + FeatureText(o.siteFeatures) + " (" + std::to_string(SiteValue(o.siteFeatures)) +
+                       " requisition, " + std::to_string(SiteManpower(o.siteFeatures)) + " manpower).";
+        }
     }
     return offers;
+}
+
+int AddFeatures(CampaignState& state, const std::vector<SiteSeed>& seeds)
+{
+    int changed = 0;
+    for (const SiteSeed& seed : seeds)
+    {
+        if (!seed.features)
+        {
+            continue;
+        }
+        Site* site = nullptr;
+        for (Site& s : state.sites)
+        {
+            site = s.name == seed.name ? &s : site;
+        }
+        if (site)
+        {
+            const uint32_t added = seed.features & ~site->features;
+            if (!added)
+            {
+                continue;
+            }
+            site->features |= added;
+            // an East-held one is held more strongly now
+            for (Unit& u : state.units)
+            {
+                if (u.side == Side::East && u.siteId == site->id && u.strength > 0)
+                {
+                    u.strength += GarrisonFor(added);
+                    break;
+                }
+            }
+            changed++;
+            continue;
+        }
+        Site s;
+        s.id = state.nextId++;
+        s.name = seed.name;
+        s.kind = seed.kind;
+        s.pos = seed.pos;
+        s.features = seed.features;
+        s.owner = Side::East;
+        state.sites.push_back(s);
+        AddUnit(state, Side::East, UnitKind::Infantry, RandInt(state, 4, 6) + GarrisonFor(seed.features), s.pos, s.id);
+        changed++;
+    }
+    return changed;
+}
+
+bool HeldFeature(const CampaignState& state, uint32_t feature)
+{
+    return std::any_of(state.sites.begin(), state.sites.end(),
+                       [&](const Site& s) { return s.owner == Side::West && (s.features & feature); });
+}
+
+std::string FeatureText(uint32_t features)
+{
+    static const std::pair<uint32_t, const char*> names[] = {
+        {FeatureAirfield, "airfield"}, {FeatureMilitaryBase, "military base"}, {FeaturePort, "port"},
+        {FeatureFuel, "fuel station"}, {FeatureHospital, "hospital"},           {FeatureHighGround, "high ground"},
+    };
+    std::string text;
+    for (const auto& [flag, name] : names)
+    {
+        if (features & flag)
+        {
+            text += (text.empty() ? "" : ", ") + std::string(name);
+        }
+    }
+    return text;
+}
+
+int SiteValue(uint32_t features)
+{
+    int value = 100;
+    value += features & FeatureAirfield ? 150 : 0;
+    value += features & FeatureMilitaryBase ? 100 : 0;
+    value += features & FeaturePort ? 75 : 0;
+    value += features & FeatureHighGround ? 50 : 0;
+    value += features & FeatureFuel ? 25 : 0;
+    value += features & FeatureHospital ? 25 : 0;
+    return value;
+}
+
+int SiteManpower(uint32_t features)
+{
+    return ManpowerForSite + (features & (FeatureAirfield | FeatureMilitaryBase | FeaturePort) ? 30 : 0);
+}
+
+int GarrisonFor(uint32_t features)
+{
+    int extra = 0;
+    extra += features & FeatureAirfield ? 20 : 0;
+    extra += features & FeatureMilitaryBase ? 18 : 0;
+    extra += features & FeaturePort ? 12 : 0;
+    extra += features & FeatureHighGround ? 8 : 0;
+    extra += features & FeatureHospital ? 6 : 0;
+    extra += features & FeatureFuel ? 4 : 0;
+    return extra;
 }
 
 int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
@@ -878,10 +994,10 @@ int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
     {
         delta -= offer.friendlySupport / FireTeam * SupportTeamCost;
     }
-    delta -= (std::max(0, result.supportLost) + std::max(0, result.friendlyLost)) * SupportLossCost;
+    delta -= (std::max(0, result.supportLost) + std::max(0, result.friendlyLost)) * offer.lossCost;
     if (result.objectiveDone && offer.type == MissionType::Assault)
     {
-        delta += ManpowerForSite;
+        delta += SiteManpower(offer.siteFeatures);
     }
     return delta;
 }
@@ -1226,7 +1342,7 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     int points = 0;
     if (result.objectiveDone)
     {
-        points += offer.type == MissionType::Assault ? 100 : 60;
+        points += offer.type == MissionType::Assault ? SiteValue(offer.siteFeatures) : 60;
     }
     for (const EnemyLoss& loss : result.enemyLosses)
     {
@@ -1505,12 +1621,12 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
         if (const int lost = result.supportLost + result.friendlyLost; lost > 0)
         {
-            why += (why.empty() ? "" : ", ") + std::to_string(lost * SupportLossCost) + " for " + std::to_string(lost) +
+            why += (why.empty() ? "" : ", ") + std::to_string(lost * offer.lossCost) + " for " + std::to_string(lost) +
                    (lost == 1 ? " man" : " men") + " lost";
         }
         if (result.objectiveDone && offer.type == MissionType::Assault)
         {
-            why += (why.empty() ? "" : ", ") + std::string("+") + std::to_string(ManpowerForSite) + " for " +
+            why += (why.empty() ? "" : ", ") + std::string("+") + std::to_string(SiteManpower(offer.siteFeatures)) + " for " +
                    siteName;
         }
         if (!why.empty())
@@ -1639,6 +1755,64 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
     }
 
+    // the strategic points held: the port's and the base's trickle, and what
+    // is seen from the high ground (every garrison within 3 km observed)
+    for (const Site& held : state.sites)
+    {
+        if (held.owner != Side::West || !held.features)
+        {
+            continue;
+        }
+        if (held.features & FeaturePort)
+        {
+            state.requisition += PortRequisition;
+            state.manpower += PortManpower;
+            lines.push_back("The port at " + held.name + ": +" + std::to_string(PortRequisition) + " requisition, +" +
+                            std::to_string(PortManpower) + " manpower.");
+        }
+        if (held.features & FeatureMilitaryBase)
+        {
+            state.manpower += BaseManpower;
+            lines.push_back("The military base at " + held.name + ": +" + std::to_string(BaseManpower) +
+                            " manpower.");
+        }
+        if (held.features & FeatureHighGround)
+        {
+            int observed = 0;
+            for (const Unit& u : state.units)
+            {
+                if (u.side != Side::East || u.strength <= 0 || Distance(u.pos, held.pos) > HighGroundView)
+                {
+                    continue;
+                }
+                Intel* i = nullptr;
+                for (Intel& existing : state.intel)
+                {
+                    i = existing.unitId == u.id ? &existing : i;
+                }
+                if (!i)
+                {
+                    state.intel.push_back(Intel{});
+                    i = &state.intel.back();
+                    i->unitId = u.id;
+                }
+                i->kind = u.kind;
+                i->pos = u.pos;
+                i->low = std::max(1, u.strength - 1 - u.strength / 6);
+                i->high = u.strength + 1 + u.strength / 6;
+                i->turn = state.turn + 1;
+                i->confidence = std::max(i->confidence, 0.8f);
+                i->seenAt = offer.start + result.minutes;
+                observed++;
+            }
+            if (observed > 0)
+            {
+                lines.push_back("Observed from " + held.name + ": " + std::to_string(observed) + " enemy unit" +
+                                (observed == 1 ? "" : "s") + " within 3 km.");
+            }
+        }
+    }
+
     const int points = RequisitionFor(offer, result);
     state.requisition += points;
     state.requisition = std::max(0, state.requisition);
@@ -1701,6 +1875,10 @@ std::string Save(const CampaignState& s)
     {
         o << "site " << site.id << " " << int(site.kind) << " " << int(site.owner) << " " << site.pos.x << " "
           << site.pos.z << " " << site.scoutedTurn << " " << site.name << "\n";
+        if (site.features)
+        {
+            o << "feature " << site.id << " " << site.features << "\n";
+        }
     }
     for (const Unit& u : s.units)
     {
@@ -1835,6 +2013,18 @@ bool Load(const std::string& text, CampaignState& out)
                 return false;
             }
             s.sites.push_back(site);
+        }
+        else if (key == "feature")
+        {
+            int id = 0;
+            uint32_t flags = 0;
+            if (ls >> id >> flags)
+            {
+                for (Site& site : s.sites)
+                {
+                    site.features = site.id == id ? flags : site.features;
+                }
+            }
         }
         else if (key == "unit")
         {
