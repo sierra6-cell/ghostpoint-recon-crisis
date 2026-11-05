@@ -212,9 +212,12 @@ hours it is not refreshed.
 - The gear screen has a class choice for each soldier (Rifleman, Support,
   Specialist, and Sniper once bought): his weapons are then picked from that
   class's pool (the pool's first weapon is picked for him at once; his own
-  stays a choice). It holds for the mission: the next starts from the
-  template's classes again.
-- For now lost team members are replaced at once; the roster comes next.
+  stays a choice).
+- The roster: each man's class and weapons (attachments and magazines too)
+  are kept from mission to mission: the gear screen starts him on what he
+  ended with last time (a weapon no longer on offer: the screen's first
+  instead). Lost team members are replaced at once, the replacement taking
+  the same class and kit.
 
 Save file: `<user content>/campaign/Eden.gpc` (Documents\Cold War Assault),
 plain text.

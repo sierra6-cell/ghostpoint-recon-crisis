@@ -1657,6 +1657,22 @@ std::string Save(const CampaignState& s)
     {
         o << "unlocked " << id << "\n";
     }
+    // roster <id> <kit> <slots>, then each slot's <weapon or -> <n> <magazines...>
+    for (const RosterEntry& r : s.roster)
+    {
+        o << "roster " << r.id << " " << (r.kit.empty() ? "-" : r.kit) << " " << r.weapons.size();
+        for (size_t k = 0; k < r.weapons.size(); k++)
+        {
+            const std::vector<int> none;
+            const std::vector<int>& counts = k < r.counts.size() ? r.counts[k] : none;
+            o << " " << (r.weapons[k].empty() ? "-" : r.weapons[k]) << " " << counts.size();
+            for (int c : counts)
+            {
+                o << " " << c;
+            }
+        }
+        o << "\n";
+    }
     for (const std::string& line : s.log)
     {
         o << "log " << line << "\n";
@@ -1791,6 +1807,34 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "unlocked")
         {
             s.unlocked.push_back(rest(ls));
+        }
+        else if (key == "roster")
+        {
+            RosterEntry r;
+            size_t slots = 0;
+            if (!(ls >> r.id >> r.kit >> slots) || slots > 8)
+            {
+                continue;
+            }
+            r.kit = r.kit == "-" ? "" : r.kit;
+            bool ok = true;
+            for (size_t k = 0; k < slots && ok; k++)
+            {
+                std::string weapon;
+                size_t n = 0;
+                ok = bool(ls >> weapon >> n) && n <= 8;
+                std::vector<int> counts(ok ? n : 0);
+                for (int& c : counts)
+                {
+                    ok = ok && bool(ls >> c);
+                }
+                r.weapons.push_back(weapon == "-" ? "" : weapon);
+                r.counts.push_back(counts);
+            }
+            if (ok)
+            {
+                s.roster.push_back(std::move(r));
+            }
         }
     }
     if (!header || s.world.empty())

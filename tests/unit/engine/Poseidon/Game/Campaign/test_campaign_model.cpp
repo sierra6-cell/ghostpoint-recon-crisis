@@ -962,3 +962,21 @@ TEST_CASE("Campaign: the weather comes in fronts on the clock, not at random", "
     CHECK(WeatherText({0.1f, 0, 0}) == "clear");
     CHECK(WeatherText({0.9f, 0.3f, 0.8f}) == "rain, mist");
 }
+
+TEST_CASE("Campaign: the roster's classes and loadouts are saved", "[campaign]")
+{
+    CampaignState s = Front();
+    s.roster.push_back({1, "Sniper", {"GR_M24_v", "GR_M9", ""}, {{5}, {3}, {}}});
+    s.roster.push_back({3, "", {"GR_M249", "", "GR_AT4"}, {{4}, {}, {2}}});
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    REQUIRE(back.roster.size() == 2);
+    CHECK(back.roster[0].kit == "Sniper");
+    CHECK(back.roster[0].weapons[0] == "GR_M24_v");
+    CHECK(back.roster[0].weapons[2].empty());
+    CHECK(back.roster[0].counts[0] == std::vector<int>{5});
+    CHECK(back.roster[1].kit.empty());
+    CHECK(back.roster[1].weapons[1].empty());
+    CHECK(back.roster[1].counts[2] == std::vector<int>{2});
+    CHECK(Save(back) == Save(s));
+}

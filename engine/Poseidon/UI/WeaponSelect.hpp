@@ -8,6 +8,9 @@
 // It is not shown when the player has no primary weapon, or none of the squad
 // has a kit class.
 
+#include <string>
+#include <vector>
+
 namespace Poseidon
 {
 class AIGroup;
@@ -39,6 +42,20 @@ using OptionFilter = bool (*)(const char* slot, const char* label);
 using KitFilter = bool (*)(const char* kit);
 bool OpenFor(AIGroup* group, WeaponFilter allowed = nullptr, OptionFilter options = nullptr,
              KitFilter kits = nullptr);
+// A soldier's picks, by his ID in the group: his class, and for each slot
+// (weapon, sidearm, launcher) the weapon ("": none) and its magazines.
+struct Loadout
+{
+    int id = 0;
+    std::string kit;
+    std::vector<std::string> weapons;
+    std::vector<std::vector<int>> counts;
+};
+// The next OpenFor starts each soldier on these (his class, as the kit
+// filter allows; each weapon still on offer, with its attachments).
+void StartWith(std::vector<Loadout> loadouts);
+// What each soldier ended with when the screen last closed with its picks.
+const std::vector<Loadout>& LastLoadouts();
 // The soldiers' loadouts were changed outside the screen (the campaign's
 // binoculars and NVGs): the briefing, when it closes, takes them as they
 // are rather than put its own weapon pool back over them.

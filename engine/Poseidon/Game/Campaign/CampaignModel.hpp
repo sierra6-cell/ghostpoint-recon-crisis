@@ -223,6 +223,17 @@ struct MissionResult
     std::vector<Spotted> spotted;
 };
 
+// A man of the team (by his ID in the group): the class picked for him on
+// the gear screen and his weapons, one per slot (weapon, sidearm, launcher;
+// "": none), with their magazines. A replacement takes the same.
+struct RosterEntry
+{
+    int id = 0;
+    std::string kit;
+    std::vector<std::string> weapons;
+    std::vector<std::vector<int>> counts;
+};
+
 struct CampaignState
 {
     int version = 1;
@@ -243,6 +254,7 @@ struct CampaignState
     std::vector<Intel> intel; // the West's picture of the East
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
+    std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
 
     const Site* FindSite(int id) const;
     Site* FindSite(int id);

@@ -3465,6 +3465,34 @@ bool ArmoryOption(const char*, const char* label)
     return OptionAllowed(s_state, label);
 }
 
+// The roster: the gear screen starts each man on what he had last mission,
+// and what he ends with there is kept (saved at once).
+std::vector<WeaponSelect::Loadout> RosterLoadouts()
+{
+    std::vector<WeaponSelect::Loadout> loadouts;
+    for (const RosterEntry& r : s_state.roster)
+    {
+        loadouts.push_back({r.id, r.kit, r.weapons, r.counts});
+    }
+    return loadouts;
+}
+
+void KeepRoster()
+{
+    const auto& picks = WeaponSelect::LastLoadouts();
+    if (picks.empty())
+    {
+        return;
+    }
+    s_state.roster.clear();
+    for (const WeaponSelect::Loadout& l : picks)
+    {
+        s_state.roster.push_back({l.id, l.kit, l.weapons, l.counts});
+    }
+    WriteSave();
+    LOG_INFO(Mission, "Campaign: roster kept ({} men)", s_state.roster.size());
+}
+
 // The armory on the campaign screen: each item with what it costs, bought
 // with a click (saved at once), or why it cannot be yet.
 void DrawArmory()
@@ -3727,6 +3755,7 @@ void Update()
     if (s_phase == Phase::Gear && !WeaponSelect::IsOpen())
     {
         s_phase = Phase::Running;
+        KeepRoster();
         StartRunning();
     }
     if (s_phase == Phase::Running)
@@ -3905,6 +3934,8 @@ void Draw()
             // the team's gear picked first (the mission waits), on soldiers
             // still standing where the mission began: built once it closes
             // (picked aboard the Black Hawk, the picks did not stay)
+            // (each man starts on his class and weapons from the last mission)
+            WeaponSelect::StartWith(RosterLoadouts());
             s_phase = WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption, ArmoryKit) ? Phase::Gear : Phase::Running;
             if (s_phase == Phase::Running)
             {
