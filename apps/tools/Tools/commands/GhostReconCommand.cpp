@@ -8741,8 +8741,8 @@ const AttachmentFamily AttachmentFamilies[] = {
      true},
     // The SVD (the user's svd_dragunov_proxy.blend, the stock ArmA SVD): its
     // PSO-1 (the rifle's own sight), its iron sights (to 1200 m), the AK-74's
-    // 1P78 and 1PN58 on the side rail; and a bipod (steadier resting, heavier
-    // offhand)
+    // 1P78 and 1PN58 on the side rail; a bipod (steadier resting, heavier
+    // offhand); and covers (cosmetic), the scope's only on the PSO-1
     {"GR_SVD",
      "q",
      "rifle",
@@ -8753,9 +8753,10 @@ const AttachmentFamily AttachmentFamilies[] = {
         {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
       {"Underbarrel",
        {{"", "None", {}, "\t\tbipod=0;\n"},
-        {"b", "Bipod", {"bipod", "bipodopen"}, "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n"}}}},
+        {"b", "Bipod", {"bipod", "bipodopen"}, "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n"}}},
+      Covers},
      {},
-     {},
+     {{"scopecover", "pso-1"}},
      false,
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
