@@ -215,8 +215,8 @@ hours it is not refreshed.
   stays a choice).
 - The roster: each man's class and weapons (attachments and magazines too)
   are kept from mission to mission: the gear screen starts him on what he
-  ended with last time (a weapon no longer on offer: the screen's first
-  instead). Lost team members are replaced at once, the replacement taking
+  ended with last time (a weapon no longer on offer: his class's usual
+  one instead). Lost team members are replaced at once, the replacement taking
   the same class and kit.
 
 Save file: `<user content>/campaign/Eden.gpc` (Documents\Cold War Assault),
