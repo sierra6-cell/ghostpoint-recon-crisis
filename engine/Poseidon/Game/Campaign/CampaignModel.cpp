@@ -1882,6 +1882,10 @@ bool Load(const std::string& text, CampaignState& out)
             if (ls >> t.missions >> t.lost)
             {
                 t.callsign = rest(ls);
+                if (t.callsign == "Ghost")
+                {
+                    t.callsign = PlayerCallsign; // (the team's first callsign)
+                }
                 if (!t.callsign.empty())
                 {
                     s.teams.push_back(t);

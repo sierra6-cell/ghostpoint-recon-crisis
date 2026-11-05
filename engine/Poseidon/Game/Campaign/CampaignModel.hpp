@@ -238,7 +238,7 @@ constexpr int ManpowerForSite = 30;
 // Callsigns: the player's team, and the fire teams sent with it (the first
 // "Hammer 1", the second "Hammer 2"), each with its record over the
 // campaign: missions gone out on, men lost (killed; each replaced).
-constexpr const char* PlayerCallsign = "Ghost";
+constexpr const char* PlayerCallsign = "Rapier";
 std::string FireTeamCallsign(int index);
 struct TeamRecord
 {

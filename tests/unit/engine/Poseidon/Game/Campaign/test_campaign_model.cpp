@@ -1015,7 +1015,7 @@ TEST_CASE("Campaign: each callsign's losses are kept over the campaign", "[campa
     r.fireTeamLost = {2, 1};
     const auto lines = Apply(s, assault, r);
     CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l == "Hammer 1: 2 killed (2 in 1 mission)."; }));
-    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("Ghost: 1 killed") == 0; }));
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("Rapier: 1 killed") == 0; }));
     // and again, one team: the totals add up
     assault.friendlySupport = 4;
     r.friendlyLost = 0;
@@ -1023,7 +1023,7 @@ TEST_CASE("Campaign: each callsign's losses are kept over the campaign", "[campa
     r.fireTeamLost = {}; // (the game did not say whose: the first's)
     Apply(s, assault, r);
     REQUIRE(s.teams.size() == 3);
-    CHECK(s.teams[0].callsign == "Ghost");
+    CHECK(s.teams[0].callsign == "Rapier");
     CHECK(s.teams[0].missions == 2);
     CHECK(s.teams[0].lost == 1);
     CHECK(s.teams[1].callsign == "Hammer 1");
