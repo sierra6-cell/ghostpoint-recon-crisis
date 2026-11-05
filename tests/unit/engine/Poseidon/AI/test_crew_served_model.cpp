@@ -62,7 +62,8 @@ TEST_CASE("Crew served: the M2 is set up from its receiver and tripod", "[crewse
     int part = -1;
     CHECK(FindByPart("gr_m2tripod", &part) == m2);
     CHECK(part == 1);
-    CHECK(FindByVehicle("M2StaticMG") == m2);
+    CHECK(FindByVehicle("GR_M2Medium") == m2);
+    CHECK(FindByVehicle("M2StaticMG") == nullptr); // the stock gun stays the stock one
     CHECK(FindByPart("GR_M4") == nullptr);
 
     const std::vector<Carrier> team = {

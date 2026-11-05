@@ -9,10 +9,10 @@
 // and the reload runs much faster; the gunner holds it steadier. Without him
 // the gunner reloads his own rounds at the normal pace.
 //
-// The M2: three parts in the launcher slot (receiver, tripod and barrel,
+// The M2: three parts in the launcher slot (receiver, tripod, barrel bag and
 // ammunition). With the receiver's and the tripod's carriers near, switching
 // to a part offers "Set up M2": the team goes to its spots round the gun and
-// sets it up (CfgVehicles M2StaticMG), the one who chose it its gunner, the
+// sets it up (CfgVehicles GR_M2Medium, the medium mount), the one who chose it its gunner, the
 // assistant prone at its left changing belts much faster, the ammunition
 // bearer behind them. "Pack up M2" takes it down into its parts again.
 //
