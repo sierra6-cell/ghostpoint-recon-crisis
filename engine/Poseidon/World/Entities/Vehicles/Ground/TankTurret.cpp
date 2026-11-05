@@ -97,24 +97,17 @@ void TankType::InitShape()
 
     _animFire.Init(_shape, "zasleh", nullptr);
 
-    // the recoiling barrel (the M2's), back along the bore: muzzle to breech
-    _barrelRecoil = 0;
-    if (const ParamEntry* entry = par.FindEntry("barrelRecoil"))
+    if (const ParamEntry* sel = par.FindEntry("barrelRecoilSelection"))
     {
-        _barrelRecoil = *entry;
-    }
-    if (const ParamEntry* entry = par.FindEntry("barrelReturn"))
-    {
-        _barrelReturn = std::max(static_cast<float>(*entry), 0.01f);
-    }
-    _barrelBack = VZero;
-    if (_barrelRecoil > 0)
-    {
-        _barrel.Init(_shape, "barrel", nullptr);
-        const Vector3 back = _shape->MemoryPoint("konec hlavne") - _shape->MemoryPoint("usti hlavne");
-        if (back.SquareSize() > 0)
+        const RStringB name = *sel;
+        _barrelRecoil.Init(_shape, name, nullptr);
+        if (const ParamEntry* d = par.FindEntry("barrelRecoil"))
         {
-            _barrelBack = back.Normalized();
+            _barrelRecoilDistance = *d;
+        }
+        if (const ParamEntry* t = par.FindEntry("barrelRecoilTime"))
+        {
+            _barrelRecoilTime = std::max(0.01f, static_cast<float>(*t));
         }
     }
 

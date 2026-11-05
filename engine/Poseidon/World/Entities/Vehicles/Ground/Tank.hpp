@@ -43,12 +43,12 @@ class TankType: public TankOrCarType
 	Hatch _hatchDriver, _hatchCommander, _hatchGunner;
 
 	AnimationAnimatedTexture _animFire;
-	// a barrel recoiling on each machine gun shot (the selection "barrel", in the
-	// gun: the M2's): back along the bore by barrelRecoil m, forward again over
-	// barrelReturn s (the config's; none without barrelRecoil)
-	Animation _barrel;
-	Vector3 _barrelBack = VZero;
-	float _barrelRecoil = 0, _barrelReturn = 0.1f;
+	// The barrel recoiling when the machine gun fires: the selection named by
+	// barrelRecoilSelection slides barrelRecoil m back along the bore and
+	// returns in barrelRecoilTime s (none: no such selection or no distance).
+	Animation _barrelRecoil;
+	float _barrelRecoilDistance = 0;
+	float _barrelRecoilTime = 0.1f;
 
 	// wheels movement animation
 	// some wheels move up/down
@@ -97,6 +97,7 @@ class Tank: public TankOrCar
 	int _mGunFireFrames;
 	Foundation::UITime _mGunFireTime;
 	int _mGunFirePhase;
+	Foundation::UITime _barrelRecoilStart; // the last shot's recoil
 	WeaponCloudsSource _mGunClouds;
 
 	float _phaseL,_phaseR; // texture animation

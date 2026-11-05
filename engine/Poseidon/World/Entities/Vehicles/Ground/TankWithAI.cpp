@@ -169,6 +169,7 @@ void Tank::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* tar
                     _mGunFire.Start(0.1f, 0.4f, true);
                     _mGunFireFrames = 1;
                     _mGunFireTime = Glob.uiTime;
+                    _barrelRecoilStart = Glob.uiTime;
                     int newPhase;
                     while ((newPhase = toIntFloor(GRandGen.RandomValue() * 3)) == _mGunFirePhase)
                     {

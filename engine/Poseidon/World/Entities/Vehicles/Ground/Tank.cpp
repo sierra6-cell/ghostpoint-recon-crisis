@@ -65,6 +65,7 @@ Tank::Tank(VehicleType* name, Person* driver)
     _mGunFireFrames = 0;
     _mGunFireTime = UITIME_MIN;
     _mGunFirePhase = 0;
+    _barrelRecoilStart = UITIME_MIN;
 
     _gunClouds.Load((*Type()->_par) >> "GunClouds");
     _gunFire.Load((*Type()->_par) >> "GunFire");
@@ -1612,19 +1613,22 @@ void Tank::Animate(int level)
     _mainTurret.Animate(type->_mainTurret, this, level);
     _comTurret.Animate(type->_comTurret, this, level);
 
-    // the recoiling barrel: all the way back at a machine gun shot, forward again
-    // over barrelReturn, carried by the gun as the rest of it is
-    if (type->_barrelRecoil > 0)
+    // the barrel recoiling (already moved with the gun): a quick slide back
+    // along the bore, then forward again. Only what is drawn: the geometry
+    // levels stay put, so the barrel never collides with its own gun.
+    const bool drawnLevel = level != _shape->FindGeometryLevel() && level != _shape->FindFireGeometryLevel() &&
+                            level != _shape->FindViewGeometryLevel() && level != _shape->FindMemoryLevel() &&
+                            level != _shape->FindLandContactLevel();
+    if (drawnLevel && type->_barrelRecoilDistance > 0 && type->_barrelRecoil.GetSelection(level) >= 0)
     {
-        if (const int sel = type->_barrel.GetSelection(level); sel >= 0)
+        const float t = (Glob.uiTime - _barrelRecoilStart) / type->_barrelRecoilTime;
+        if (t >= 0 && t < 1)
         {
-            const float sinceShot = Glob.uiTime - _mGunFireTime;
-            const float back = sinceShot >= 0 && sinceShot < type->_barrelReturn
-                                   ? type->_barrelRecoil * (1 - sinceShot / type->_barrelReturn)
-                                   : 0;
-            Matrix4 mat = MIdentity;
-            AnimateMatrix(mat, level, sel);
-            type->_barrel.Transform(_shape, mat * Matrix4(MTranslation, type->_barrelBack * back), level);
+            const float back = t < 0.25f ? t / 0.25f : (1 - t) / 0.75f;
+            const Vector3 bore = GunTurretTransform().Rotate(type->_gunDir);
+            shape->SaveOriginalPos();
+            type->_barrelRecoil.TransformOver(_shape, Matrix4(MTranslation, bore * (-back * type->_barrelRecoilDistance)),
+                                              level);
         }
     }
 
@@ -1754,12 +1758,9 @@ void Tank::Deanimate(int level)
     base::Deanimate(level);
     const TankType* type = Type();
 
-    if (type->_barrel.GetSelection(level) >= 0)
-    {
-        type->_barrel.Restore(_shape, level);
-    }
     _mainTurret.Deanimate(type->_mainTurret, _shape, level);
     _comTurret.Deanimate(type->_comTurret, _shape, level);
+    type->_barrelRecoil.Restore(_shape, level);
 
     type->_hatchDriver.Restore(_shape, level);
     type->_hatchCommander.Restore(_shape, level);
