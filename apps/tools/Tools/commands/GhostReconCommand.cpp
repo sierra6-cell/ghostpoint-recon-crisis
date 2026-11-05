@@ -8605,7 +8605,8 @@ const std::vector<AttachmentSlot> RifleSlots = {
      {{"", "None", {"att_ub_heatshield", "att_ob_heatshield"}},
       {"f", "Foregrip", {"att_ub_foregrip", "att_ob_heatshield"}},
       {"g", "M203", {"att_ub_m203"}},
-      {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}}}},
+      // (special forces only)
+      {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}, nullptr, "BlackOps"}}},
     {"Rail", {{"", "None", {"att_leftbarrel_heatshield"}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
     {"Magazine", {{"", "Single", {"magazine_stanag"}}, {"d", "Double", {"magazine_doublemag"}}}}};
 // The scoped rifles and the M240 (the user's M24, SR-25, M82A1 and M240

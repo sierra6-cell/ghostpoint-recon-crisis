@@ -1914,6 +1914,11 @@ bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)
 
 bool OptionAllowed(const CampaignState& state, const std::string& label)
 {
+    // special forces only (the team is not; the mod also keeps it to Black Ops)
+    if (label.find("MasterKey") != std::string::npos)
+    {
+        return false;
+    }
     for (const ArmoryItem& item : Armory())
     {
         for (const std::string& o : item.options)
@@ -1929,6 +1934,12 @@ bool OptionAllowed(const CampaignState& state, const std::string& label)
 
 bool KitAllowed(const CampaignState& state, const std::string& kit)
 {
+    // the special forces: not a class the team picks (theirs are missions of
+    // their own, later)
+    if (SameText(kit, "BlackOps"))
+    {
+        return false;
+    }
     for (const ArmoryItem& item : Armory())
     {
         for (const std::string& k : item.kits)

@@ -745,6 +745,8 @@ TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow",
     // the OICW: not at all
     CHECK_FALSE(WeaponAllowed(s, "GR_OICW"));
     CHECK_FALSE(WeaponAllowed(s, "GR_OICWGL"));
+    CHECK_FALSE(OptionAllowed(s, "MasterKey"));
+    CHECK_FALSE(KitAllowed(s, "BlackOps"));
     // and the rest there from the start
     CHECK(WeaponAllowed(s, "GR_M249"));
     CHECK(WeaponAllowed(s, "GR_M60"));
