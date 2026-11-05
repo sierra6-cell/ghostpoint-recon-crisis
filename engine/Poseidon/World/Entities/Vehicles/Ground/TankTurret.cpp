@@ -97,6 +97,20 @@ void TankType::InitShape()
 
     _animFire.Init(_shape, "zasleh", nullptr);
 
+    if (const ParamEntry* sel = par.FindEntry("barrelRecoilSelection"))
+    {
+        const RStringB name = *sel;
+        _barrelRecoil.Init(_shape, name, nullptr);
+        if (const ParamEntry* d = par.FindEntry("barrelRecoil"))
+        {
+            _barrelRecoilDistance = *d;
+        }
+        if (const ParamEntry* t = par.FindEntry("barrelRecoilTime"))
+        {
+            _barrelRecoilTime = std::max(0.01f, static_cast<float>(*t));
+        }
+    }
+
     // weapon directions and positions
     Point3 beg, end;
     beg = _shape->MemoryPoint("spice rakety", "usti hlavne");
