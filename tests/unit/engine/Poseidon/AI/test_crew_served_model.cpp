@@ -87,12 +87,11 @@ TEST_CASE("Crew served: the M2 is set up from its receiver and tripod", "[crewse
     noReceiver[1].alive = false;
     noReceiver[4].alive = false;
     CHECK_FALSE(CanSetUp(*m2, FindCarriers(*m2, {0, 0}, noReceiver, 1)));
-    // without the ammunition it still goes up (with the box on the receiver)
-    std::vector<Carrier> noAmmo = {team[0], team[1]};
-    carriers = FindCarriers(*m2, {0, 0}, noAmmo, 1);
-    CHECK(CanSetUp(*m2, carriers));
+    // without the barrel bag (the barrel and the ammunition) it doesn't go up
+    std::vector<Carrier> noBarrel = {team[0], team[1]};
+    carriers = FindCarriers(*m2, {0, 0}, noBarrel, 1);
     CHECK(carriers.carrier[2] == -1);
-    CHECK(AssignRoles(carriers, 1)[static_cast<int>(Role::AmmoBearer)] == -1);
+    CHECK_FALSE(CanSetUp(*m2, carriers));
 }
 
 TEST_CASE("Crew served: one man carries one part", "[crewserved]")

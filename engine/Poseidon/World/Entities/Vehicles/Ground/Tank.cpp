@@ -65,6 +65,7 @@ Tank::Tank(VehicleType* name, Person* driver)
     _mGunFireFrames = 0;
     _mGunFireTime = UITIME_MIN;
     _mGunFirePhase = 0;
+    _barrelRecoilStart = UITIME_MIN;
 
     _gunClouds.Load((*Type()->_par) >> "GunClouds");
     _gunFire.Load((*Type()->_par) >> "GunFire");
@@ -1612,6 +1613,21 @@ void Tank::Animate(int level)
     _mainTurret.Animate(type->_mainTurret, this, level);
     _comTurret.Animate(type->_comTurret, this, level);
 
+    // the barrel recoiling (already moved with the gun): a quick slide back
+    // along the bore, then forward again
+    if (type->_barrelRecoilDistance > 0 && type->_barrelRecoil.GetSelection(level) >= 0)
+    {
+        const float t = (Glob.uiTime - _barrelRecoilStart) / type->_barrelRecoilTime;
+        if (t >= 0 && t < 1)
+        {
+            const float back = t < 0.25f ? t / 0.25f : (1 - t) / 0.75f;
+            const Vector3 bore = GunTurretTransform().Rotate(type->_gunDir);
+            shape->SaveOriginalPos();
+            type->_barrelRecoil.TransformOver(_shape, Matrix4(MTranslation, bore * (-back * type->_barrelRecoilDistance)),
+                                              level);
+        }
+    }
+
     float value = 0.5f * Glob.time.toFloat();
     value = value - toIntFloor(value);
     Type()->_radarIndicator.SetValue(_shape, level, value);
@@ -1740,6 +1756,7 @@ void Tank::Deanimate(int level)
 
     _mainTurret.Deanimate(type->_mainTurret, _shape, level);
     _comTurret.Deanimate(type->_comTurret, _shape, level);
+    type->_barrelRecoil.Restore(_shape, level);
 
     type->_hatchDriver.Restore(_shape, level);
     type->_hatchCommander.Restore(_shape, level);

@@ -142,8 +142,8 @@ const std::vector<DeployedWeapon>& DeployedWeapons()
 {
     // The M2 on its M3 tripod, in the medium mount (the mod's GR_M2Medium,
     // its gunner sitting behind it): the receiver (38 kg with the barrel
-    // off: here the gunner's), the tripod, and the spare barrel in its bag
-    // with the ammunition (100-round boxes). Setting it up takes a drilled
+    // off: here the gunner's), the tripod, and the barrel in its bag with
+    // the ammunition (100-round boxes): all three to set it up. Setting it up takes a drilled
     // crew about a quarter of a minute once at the spot; a belt change with
     // the assistant feeding it a few seconds.
     static const std::vector<DeployedWeapon> weapons = {
@@ -151,7 +151,7 @@ const std::vector<DeployedWeapon>& DeployedWeapons()
          "M2",
          "GR_M2Medium",
          {"GR_M2Receiver", "GR_M2Tripod", "GR_M2Ammo"},
-         2,
+         3,
          "GR_M2Ammo",
          4,
          1,

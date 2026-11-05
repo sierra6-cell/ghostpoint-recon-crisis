@@ -75,7 +75,7 @@ struct DeployedWeapon
     const char* displayName;        // "M2" (actions: "Set up M2", "Pack up M2")
     const char* vehicle;            // CfgVehicles class of the set-up gun
     std::vector<std::string> parts; // CfgWeapons classes, one per man; the first is the gun itself
-    int partsNeeded;                // the first this many must be there to set it up (receiver, tripod)
+    int partsNeeded;                // the first this many must be there to set it up (receiver, tripod, barrel)
     const char* ammoPart;           // the part that brings the ammunition ("" none)
     int ammoBoxes;                  // boxes the ammunition part holds when issued
     int readyBoxes;                 // boxes the gun has without the ammunition part (on the receiver)

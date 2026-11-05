@@ -9529,15 +9529,21 @@ for level, ratio, smallest in levels:
         for v in me.vertices:
             p = m @ v.co
             lines.append("V %r %r %r" % (p.x, p.y, p.z))
+        # the gun's barrel (an object named so) also recoils when it fires
+        recoil = mode == "gun" and "barrel" in ob.name.lower()
         if own[ob.name]:
             names = [g.name for g in ob.vertex_groups]
-            lines.append("G " + "\t".join(names))
+            lines.append("G " + "\t".join(names + (["recoil"] if recoil else [])))
             for v in me.vertices:
                 ws = [(g.group, g.weight) for g in v.groups if g.weight > 0]
+                if recoil:
+                    ws.append((len(names), 1.0))
                 if ws:
                     lines.append("W %d %s" % (v.index, " ".join("%d %r" % w for w in ws)))
         elif mode == "gun":
             gs = inherited(ob)
+            if recoil:
+                gs = dict(gs, recoil=1.0)
             if gs:
                 names = list(gs.keys())
                 lines.append("G " + "\t".join(names))
@@ -10296,7 +10302,10 @@ std::string M2MediumConfig(bool built)
     if (built)
     {
         cfg << "\t\tscope=2;\n\t\tmodel=\"\\gr\\w\\m2_medium\";\n\t\tdisplayName=\"M2 (medium mount)\";\n"
-            << "\t\tgunnerAction=\"ManActGRM2MediumGunner\";\n\t\tgunnerInAction=\"ManActGRM2MediumGunner\";\n";
+            << "\t\tgunnerAction=\"ManActGRM2MediumGunner\";\n\t\tgunnerInAction=\"ManActGRM2MediumGunner\";\n"
+            // the barrel (and its extension) recoils about an inch a shot, at
+            // its rate of fire
+            << "\t\tbarrelRecoilSelection=\"recoil\";\n\t\tbarrelRecoil=0.025;\n\t\tbarrelRecoilTime=0.1;\n";
     }
     cfg << "\t};\n";
     return cfg.str();
@@ -10684,13 +10693,13 @@ std::string BuildCrewServedParts()
         << "\t\tcarriesRoundsFor=\"CarlGustavLauncher\";\n\t\troundsCarried=3;\n\t};\n";
     cfg << "\tclass GR_M2Receiver: LAWLauncher\n\t{\n"
         << common << model("GR_M2Receiver") << "\t\tdisplayName=\"M2 receiver\";\n"
-        << "\t\tcrewNote=\"M2 team: with the tripod's carrier near, take it in your hands to set up the gun (you "
-           "are its gunner)\";\n\t};\n";
+        << "\t\tcrewNote=\"M2 team: with the tripod's and the barrel bag's carriers near, take it in your hands to "
+           "set up the gun (you are its gunner)\";\n\t};\n";
     cfg << "\tclass GR_M2Tripod: GR_M2Receiver\n\t{\n" << model("GR_M2Tripod") << "\t\tdisplayName=\"M2 tripod\";\n\t};\n";
     cfg << "\tclass GR_M2Ammo: GR_M2Receiver\n\t{\n" << model("GR_M2Ammo")
         << "\t\tdisplayName=\"M2 barrel bag and ammunition (4 x 100)\";\n"
-        << "\t\tcrewNote=\"M2 team: the spare barrel and four 100-round boxes for the gun (without them it has the "
-           "one on the receiver)\";\n\t};\n";
+        << "\t\tcrewNote=\"M2 team: the barrel and four 100-round boxes for the gun (it cannot be set up "
+           "without them)\";\n\t};\n";
     return cfg.str();
 }
 
