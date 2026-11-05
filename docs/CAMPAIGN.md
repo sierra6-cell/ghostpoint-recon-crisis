@@ -195,6 +195,22 @@ landing):
   (the objective's own garrison aside). Like a patrol, a line that makes the
   team out warns the garrison.
 
+## Our side
+
+What the task force holds is there in the missions that come near it (in
+the mission area or within 300 m of it; not on the landing):
+
+- The main base (the landing's site) is a camp in the treeline nearest it,
+  looking out towards the nearest enemy-held site: two sandbagged positions
+  at the edge of the woods with four men prone behind them, two tents and an
+  A-tent deeper in, a fire (out at night), and a pair walking round it.
+- A sniper pair (two SoldierWSniper, one with binoculars) on the hill
+  nearest the base within 2 km, prone, holding fire, watching towards the
+  enemy.
+- A patrol of 4 walking a 120 m loop round each town of ours (at most 3).
+
+Their losses cost manpower like the fire teams' (5 a man, 3 with a hospital).
+
 ## Weather
 
 Not random from mission to mission but on the campaign clock: a front over

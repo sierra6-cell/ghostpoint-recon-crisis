@@ -254,6 +254,7 @@ struct MissionResult
     int friendlyStart = 0; // the player's team at insertion
     int friendlyLost = 0;
     int supportLost = 0;
+    int garrisonLost = 0; // our own base and towns' men lost
     int minutes = 0; // how long the mission took, insertion to the end
     bool documents = false; // the command post's map table and radio searched
     bool alerted = false;   // a patrol or checkpoint saw the team before the assault

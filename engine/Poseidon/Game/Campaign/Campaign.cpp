@@ -81,6 +81,9 @@ std::vector<MissionOffer> s_offers;
 int s_selected = 0;
 MissionOffer s_mission;
 std::vector<Spawned> s_spawned;
+// a Spawned group of our own garrison (the base, a town of ours): not the
+// fire teams (-1), not the enemy (its unit's id)
+constexpr int OurGarrison = -2;
 std::vector<OLink<EntityAI>> s_team; // the player's team at insertion
 OLink<AIGroup> s_playerGroup;
 std::vector<std::string> s_debrief;
@@ -702,7 +705,7 @@ void AddStrategicPoints(std::vector<SiteSeed>& seeds)
                 }
                 std::string name = (const char*)obj->GetShape()->GetName();
                 std::transform(name.begin(), name.end(), name.begin(), [](char c) { return char(std::tolower(c)); });
-                const size_t slash = name.find_last_of("\/");
+                const size_t slash = name.find_last_of("\\/");
                 name = slash == std::string::npos ? name : name.substr(slash + 1);
                 const Pos p = ToPos(obj->Position());
                 if (name == "hlaska.p3d")
@@ -1003,7 +1006,8 @@ AIGroup* NewGroup(TargetSide side, Pos at)
 
 // Spawns `count` soldiers of a side round `at` (spread `radius`) as one
 // group, their kinds from `firstType` on in the side's list.
-Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius, float skill, int firstType = 0)
+Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius, float skill, int firstType = 0,
+                   const char* only = nullptr) // (every man of this type)
 {
     Spawned spawned;
     spawned.unitId = unitId;
@@ -1023,7 +1027,8 @@ Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius,
         const char* type = (side == TEast && i == 0 && unitId >= 0 && s_state.FindUnit(unitId) &&
                             s_state.FindUnit(unitId)->kind == UnitKind::Headquarters)
                                ? "OfficerE"
-                               : types[(i + firstType) % 8];
+                               : only ? only
+                                      : types[(i + firstType) % 8];
         ::CreateUnit(group, type, ToVector(p), "", skill, i == 0 ? RankSergeant : RankPrivate);
     }
     for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
@@ -2088,6 +2093,112 @@ int BuildStrongpoints(const Unit& garrison, int count, int men)
     return used;
 }
 
+// --- our own presence ----------------------------------------------------------
+
+// What the task force has round the mission, where it falls in the mission
+// area (or near it): the main base as a camp in the treeline (sandbags, tents,
+// a fire, its guard and a pair walking round it), a sniper pair on the hill
+// nearest it watching towards the enemy, and a patrol in each town of ours.
+// Their losses cost manpower like any other.
+void SpawnOurPresence()
+{
+    const float reach = s_mission.boundary + 300;
+    auto inArea = [&](Pos p) { return Distance(p, s_mission.centre) <= reach; };
+    const Site* base = nullptr;
+    for (const Site& site : s_state.sites)
+    {
+        // the main base: the landing's site
+        if (site.owner == Side::West &&
+            std::find(s_state.landingSites.begin(), s_state.landingSites.end(), site.id) != s_state.landingSites.end())
+        {
+            base = &site;
+            break;
+        }
+    }
+    const Site* enemy = nullptr; // the enemy-held site nearest the base
+    for (const Site& site : s_state.sites)
+    {
+        if (base && site.owner == Side::East &&
+            (!enemy || Distance(site.pos, base->pos) < Distance(enemy->pos, base->pos)))
+        {
+            enemy = &site;
+        }
+    }
+    if (base && inArea(base->pos) && base->id != s_mission.siteId)
+    {
+        const Treeline camp = TreelineNear(base->pos, enemy ? enemy->pos : s_mission.objective);
+        // looking out of the woods towards the enemy
+        const float a = camp.facing / 57.29578f;
+        const Pos ahead{std::sin(a), std::cos(a)}, right{std::cos(a), -std::sin(a)};
+        auto at = [&](float r, float f) { return Pos{camp.edge.x + right.x * r + ahead.x * f, camp.edge.z + right.z * r + ahead.z * f}; };
+        SpawnProp("Fortress2", at(-8, 1.5f), camp.facing);
+        SpawnProp("Fortress2", at(8, 1.5f), camp.facing);
+        for (const Pos& t : {at(-10, -25), at(10, -25)})
+        {
+            if (StandingGround(t))
+            {
+                SpawnProp("Camp", t, camp.facing + 180);
+            }
+        }
+        if (StandingGround(at(0, -35)))
+        {
+            SpawnProp("ACamp", at(0, -35), camp.facing + 180);
+        }
+        const Pos fire = at(0, -22);
+        Exec("gpcampfire = \"Fire\" createVehicle " + ScriptPos(fire) + "; gpcampfire setPos " + ScriptPos(fire) +
+             "; gpcampfire inflame " + (s_night ? "false" : "true"));
+        Spawned guard = SpawnGroup(TWest, OurGarrison, 4, at(0, -1), 6, 0.5f);
+        Waypoints(guard.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setFormDir " + Num(camp.facing) +
+                                   "; {_x setUnitPos \"DOWN\"; _x stop true} forEach units gpcampgroup");
+        s_spawned.push_back(std::move(guard));
+        Spawned round = SpawnGroup(TWest, OurGarrison, 2, at(30, -10), 3, 0.5f, 1);
+        Walk(round, Circle(at(0, -15), 90, 6));
+        s_spawned.push_back(std::move(round));
+        LOG_INFO(Mission, "Campaign: our base camp at {} in the treeline{}", base->name, camp.woods ? "" : " (no woods: open)");
+
+        // the sniper pair: the nearest hill within 2 km
+        const Site* hill = nullptr;
+        for (const Site& h : s_state.sites)
+        {
+            if (h.kind == SiteKind::Hill && h.owner != Side::East && Distance(h.pos, base->pos) <= 2000 &&
+                (!hill || Distance(h.pos, base->pos) < Distance(hill->pos, base->pos)))
+            {
+                hill = &h;
+            }
+        }
+        if (hill && inArea(hill->pos))
+        {
+            const Pos spot = Nearest(hill->pos, 60, StandingGround);
+            const Pos watch = enemy ? enemy->pos : s_mission.objective;
+            const float facing = std::atan2(watch.x - spot.x, watch.z - spot.z) * 57.29578f;
+            Spawned snipers = SpawnGroup(TWest, OurGarrison, 2, spot, 3, 0.7f, 0, "SoldierWSniper");
+            Waypoints(snipers.group, "gpcampgroup setBehaviour \"STEALTH\"; gpcampgroup setCombatMode \"GREEN\"; "
+                                     "gpcampgroup setFormDir " +
+                                         Num(facing) + "; {_x setUnitPos \"DOWN\"; _x stop true} forEach units gpcampgroup");
+            if (!snipers.soldiers.empty() && snipers.soldiers.back())
+            {
+                GiveWeapon(snipers.soldiers.back().GetLink(), "Binocular");
+            }
+            s_spawned.push_back(std::move(snipers));
+            LOG_INFO(Mission, "Campaign: our sniper pair on {}", hill->name);
+        }
+    }
+    // a patrol in each town of ours in the area
+    int patrols = 0;
+    for (const Site& site : s_state.sites)
+    {
+        if (site.owner != Side::West || site.kind == SiteKind::Hill || (base && site.id == base->id) ||
+            site.id == s_mission.siteId || !inArea(site.pos) || patrols >= 3)
+        {
+            continue;
+        }
+        Spawned patrol = SpawnGroup(TWest, OurGarrison, 4, Away(site.pos, s_mission.objective, 60), 5, 0.5f);
+        Walk(patrol, Circle(site.pos, 120, 6));
+        s_spawned.push_back(std::move(patrol));
+        patrols++;
+    }
+}
+
 void BuildMission()
 {
     s_spawned.clear();
@@ -2339,6 +2450,11 @@ void BuildMission()
                                : std::vector<Pos>{{u.pos.x + 250, u.pos.z + 150}, u.pos});
         }
         s_spawned.push_back(std::move(spawned));
+    }
+    // ours round the mission: the base camp, its snipers, our towns' patrols
+    if (!s_mission.landing)
+    {
+        SpawnOurPresence();
     }
     // a friendly rifle squad attacking alongside (on the landing, in the
     // second Black Hawk, to its own LZ beside the team's)
@@ -2978,6 +3094,11 @@ void Finish(bool won)
     for (const Spawned& s : s_spawned)
     {
         const int dead = int(s.soldiers.size()) - CountAlive(s.soldiers);
+        if (s.unitId == OurGarrison)
+        {
+            r.garrisonLost += dead;
+            continue;
+        }
         if (s.unitId < 0)
         {
             r.supportLost += dead;

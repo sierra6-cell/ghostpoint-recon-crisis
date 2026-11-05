@@ -1022,7 +1022,8 @@ int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
     {
         delta -= offer.friendlySupport / FireTeam * SupportTeamCost;
     }
-    delta -= (std::max(0, result.supportLost) + std::max(0, result.friendlyLost)) * offer.lossCost;
+    delta -= (std::max(0, result.supportLost) + std::max(0, result.friendlyLost) + std::max(0, result.garrisonLost)) *
+             offer.lossCost;
     if (result.objectiveDone && offer.type == MissionType::Assault)
     {
         delta += SiteManpower(offer.siteFeatures);
@@ -1648,7 +1649,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         {
             why += std::to_string(offer.friendlySupport / FireTeam * SupportTeamCost) + " to send the fire teams";
         }
-        if (const int lost = result.supportLost + result.friendlyLost; lost > 0)
+        if (const int lost = result.supportLost + result.friendlyLost + result.garrisonLost; lost > 0)
         {
             why += (why.empty() ? "" : ", ") + std::to_string(lost * offer.lossCost) + " for " + std::to_string(lost) +
                    (lost == 1 ? " man" : " men") + " lost";
