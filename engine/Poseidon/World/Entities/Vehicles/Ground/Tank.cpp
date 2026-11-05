@@ -1614,8 +1614,12 @@ void Tank::Animate(int level)
     _comTurret.Animate(type->_comTurret, this, level);
 
     // the barrel recoiling (already moved with the gun): a quick slide back
-    // along the bore, then forward again
-    if (type->_barrelRecoilDistance > 0 && type->_barrelRecoil.GetSelection(level) >= 0)
+    // along the bore, then forward again. Only what is drawn: the geometry
+    // levels stay put, so the barrel never collides with its own gun.
+    const bool drawnLevel = level != _shape->FindGeometryLevel() && level != _shape->FindFireGeometryLevel() &&
+                            level != _shape->FindViewGeometryLevel() && level != _shape->FindMemoryLevel() &&
+                            level != _shape->FindLandContactLevel();
+    if (drawnLevel && type->_barrelRecoilDistance > 0 && type->_barrelRecoil.GetSelection(level) >= 0)
     {
         const float t = (Glob.uiTime - _barrelRecoilStart) / type->_barrelRecoilTime;
         if (t >= 0 && t < 1)
