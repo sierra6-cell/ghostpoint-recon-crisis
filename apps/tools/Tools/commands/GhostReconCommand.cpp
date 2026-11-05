@@ -8739,6 +8739,27 @@ const AttachmentFamily AttachmentFamilies[] = {
      "GrenadesMuzzle",
      {{"r", {GR::SightKind::OKP7, "okp7"}}, {"n", {GR::SightKind::PN58, "1pn58"}}},
      true},
+    // The SVD (the user's svd_dragunov_proxy.blend, the stock ArmA SVD): its
+    // PSO-1 (the rifle's own sight), its iron sights (to 1200 m), the AK-74's
+    // 1P78 and 1PN58 on the side rail; and a bipod (steadier resting, heavier
+    // offhand)
+    {"GR_SVD",
+     "q",
+     "rifle",
+     {{"Optic",
+       {{"q", "PSO-1", {"pso-1"}, SightRange1000},
+        {"i", "Iron sights", {}, "\t\tsightRangeMax=1200;\n"},
+        {"p", "1P78", {"sight_1p78"}, NoSightRange},
+        {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
+      {"Underbarrel",
+       {{"", "None", {}, "\t\tbipod=0;\n"},
+        {"b", "Bipod", {"bipod", "bipodopen"}, "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n"}}}},
+     {},
+     {},
+     false,
+     "AK74GrenadeLauncher",
+     "GrenadesMuzzle",
+     {{"i", {GR::SightKind::AK, "svdiron"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
     // The MP5 (the user's MP-5.blend: the stock ArmA MP5SD6 with Ghost Recon's
     // fixed stock and barrel): the standard barrel or the integrated
     // suppressor (the MP5SD's report and subsonic magazines), the fixed or
@@ -9126,7 +9147,14 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 baseClass = plan.base;
             }
         }
-        const std::string zoom = InheritedValue(gameConfig, baseClass, "opticsZoomMin");
+        std::string zoom = InheritedValue(gameConfig, baseClass, "opticsZoomMin");
+        // (a scoped base, the SVD's: its iron sights and red dots unmagnified)
+        if (!zoom.empty() && std::stof(zoom) <= Poseidon::WeaponHandling::ScopeZoomMax)
+        {
+            std::ostringstream z;
+            z << UnmagnifiedSightZoom;
+            zoom = z.str();
+        }
         // sight pictures by optic: the iron sights the stock M16's (its carry
         // handle), the reflex the weapon's own, the Aimpoint the Aimpoint M4's,
         // the AN/PVS-4 the M240's; the ACOG drawn here
