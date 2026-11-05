@@ -29,6 +29,11 @@ Gameplay systems to come back to after the first playable version.
     artillery during a mission, and so on. The OICW back in, later.
   - The soldiers' classes and loadouts kept from mission to mission (the
     roster).
+  - A resource system, so an inflated recon report has a price: the
+    battlefield commander's forces come out of a pool. Every fire team sent
+    costs from it, every soldier lost costs (the AI teams' too, not only the
+    player's), and every objective taken pays into it. Requisition (the
+    armory's points) and this pool might be one currency or two.
   - Logistics: intercepting the enemy's supply to a future objective (the
     assault easier for it), and defending our own supply to new bases deeper
     in enemy territory.
