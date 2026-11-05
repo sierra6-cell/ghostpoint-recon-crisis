@@ -41,6 +41,12 @@ Gameplay systems to come back to after the first playable version.
     vehicles it reports feeding the model once the enemy has armour and
     trucks, and the same form for artillery, extraction and CASEVAC.
   - The M98, L96 and PSG-1 back in, later.
+  - Black Ops: not a class the team picks (the MasterKey is theirs alone),
+    but missions of their own once the campaign has gone far enough:
+    infiltration and sabotage, assassinating HVTs, blowing up fuel depots,
+    "active" recon (calling in airstrikes and artillery, with the laser
+    designator they carry or an 8-figure grid reference on the radio), and
+    leading resistance squads into deep assaults.
 - Anti-materiel rifles
 - Crew-served weapons
 - Rework reload animations
