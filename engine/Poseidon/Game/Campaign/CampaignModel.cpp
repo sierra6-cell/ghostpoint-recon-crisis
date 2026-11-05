@@ -796,21 +796,21 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                 continue;
             }
             o.insertion = Towards(site->pos, from->pos, std::min(600.f, d * 0.8f));
-            // what intel calls for, as far as requisition pays for it
+            // what intel calls for, as far as manpower allows
             o.supportWanted = SupportFor(i.high);
             o.friendlySupport =
-                std::min(o.supportWanted, std::max(0, state.requisition) / SupportTeamCost * FireTeam);
+                std::min(o.supportWanted, std::max(0, state.manpower) / SupportTeamCost * FireTeam);
             Finish(o, AssaultMargin);
             AddSecondary(state, o);
             o.title = "Assault " + site->name;
             o.brief = "Intel puts " + RangeText(i.low, i.high) + " enemy at " + site->name + ". Clear it and hold it." +
                       (o.friendlySupport ? " " + Capitalised(SupportText(o.friendlySupport)) + " attacks with you (" +
                                                std::to_string(o.friendlySupport / FireTeam * SupportTeamCost) +
-                                               " requisition)."
+                                               " manpower)."
                                          : std::string()) +
                       (o.supportWanted > o.friendlySupport
-                           ? " Intel calls for " + SupportText(o.supportWanted) + ": requisition " +
-                                 (o.friendlySupport ? "pays for only one." : "pays for none.")
+                           ? " Intel calls for " + SupportText(o.supportWanted) + ": manpower allows " +
+                                 (o.friendlySupport ? "only one." : "none.")
                                          : std::string()) +
                       (o.secondaryUnitId >= 0 ? " Secondary: the checkpoint on the way in." : "");
             assaults.push_back({o, d});
@@ -871,13 +871,19 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
     return offers;
 }
 
-int SupportCost(const MissionOffer& offer, int supportLost)
+int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
 {
-    if (offer.landing)
+    int delta = 0;
+    if (!offer.landing)
     {
-        return 0;
+        delta -= offer.friendlySupport / FireTeam * SupportTeamCost;
     }
-    return offer.friendlySupport / FireTeam * SupportTeamCost + std::max(0, supportLost) * SupportLossCost;
+    delta -= (std::max(0, result.supportLost) + std::max(0, result.friendlyLost)) * SupportLossCost;
+    if (result.objectiveDone && offer.type == MissionType::Assault)
+    {
+        delta += ManpowerForSite;
+    }
+    return delta;
 }
 
 int SupportFor(int enemy)
@@ -1240,8 +1246,7 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     {
         points = std::max(0, points - AlertPenalty);
     }
-    // the fire teams sent, and the men of theirs lost
-    return points - SupportCost(offer, result.supportLost);
+    return points;
 }
 
 void EstimateFromSeen(int seen, UnitKind kind, int& low, int& high)
@@ -1450,15 +1455,30 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     {
         lines.push_back(std::to_string(result.friendlyLost) + " of the team lost; replacements arrive.");
     }
-    if (const int cost = SupportCost(offer, result.supportLost); cost > 0)
+    // manpower: the fire teams sent, every man lost, the site taken
     {
-        lines.push_back("The fire teams: " + std::to_string(offer.friendlySupport / FireTeam * SupportTeamCost) +
-                        " requisition to send" +
-                        (result.supportLost > 0 ? ", " + std::to_string(result.supportLost * SupportLossCost) +
-                                                      " for the " + std::to_string(result.supportLost) +
-                                                      " of theirs lost"
-                                                : std::string()) +
-                        " (-" + std::to_string(cost) + ").");
+        const int delta = ManpowerFor(offer, result);
+        state.manpower = std::max(0, state.manpower + delta);
+        std::string why;
+        if (offer.friendlySupport > 0 && !offer.landing)
+        {
+            why += std::to_string(offer.friendlySupport / FireTeam * SupportTeamCost) + " to send the fire teams";
+        }
+        if (const int lost = result.supportLost + result.friendlyLost; lost > 0)
+        {
+            why += (why.empty() ? "" : ", ") + std::to_string(lost * SupportLossCost) + " for " + std::to_string(lost) +
+                   (lost == 1 ? " man" : " men") + " lost";
+        }
+        if (result.objectiveDone && offer.type == MissionType::Assault)
+        {
+            why += (why.empty() ? "" : ", ") + std::string("+") + std::to_string(ManpowerForSite) + " for " +
+                   siteName;
+        }
+        if (!why.empty())
+        {
+            lines.push_back("Manpower " + std::string(delta >= 0 ? "+" : "") + std::to_string(delta) + " (" + why +
+                            "; total " + std::to_string(state.manpower) + ").");
+        }
     }
     if (Unit* team = state.FindUnit(state.playerUnitId))
     {
@@ -1628,6 +1648,7 @@ std::string Save(const CampaignState& s)
     o << "turn " << s.turn << "\n";
     o << "clock " << s.startYear << " " << s.startMonth << " " << s.startDay << " " << s.minutes << "\n";
     o << "requisition " << s.requisition << "\n";
+    o << "manpower " << s.manpower << "\n";
     o << "nextid " << s.nextId << "\n";
     o << "player " << s.playerUnitId << "\n";
     o << "landed " << (s.landed ? 1 : 0) << "\n";
@@ -1730,6 +1751,10 @@ bool Load(const std::string& text, CampaignState& out)
             {
                 return false;
             }
+        }
+        else if (key == "manpower")
+        {
+            ls >> s.manpower;
         }
         else if (key == "requisition")
         {

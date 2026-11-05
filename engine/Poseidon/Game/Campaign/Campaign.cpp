@@ -3803,8 +3803,8 @@ void Draw()
     ImGui::SetWindowFontScale(1.6f);
     ImGui::TextColored(ImColor(Accent), "CAMPAIGN: %s", s_state.world.c_str());
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextColored(ImColor(Dim), "%s    Turn %d    Requisition %d    %s",
-                       ClockText(s_state, s_state.minutes).c_str(), s_state.turn, s_state.requisition,
+    ImGui::TextColored(ImColor(Dim), "%s    Turn %d    Requisition %d    Manpower %d    %s",
+                       ClockText(s_state, s_state.minutes).c_str(), s_state.turn, s_state.requisition, s_state.manpower,
                        s_state.landed ? "Base established" : "Choose where to land");
     ImGui::Separator();
     ImGui::Spacing();

@@ -212,9 +212,10 @@ TEST_CASE("Campaign: support comes in fire teams of 4, one or two by the enemy",
     CHECK(SupportFor(40) == 8);
     CHECK(SupportText(4) == "a fire team of 4");
     CHECK(SupportText(8) == "two fire teams of 4");
-    // offers follow it, as far as requisition pays for it
+    // offers follow it, as far as manpower allows (requisition has no say)
     CampaignState s = Front(); // Near, Side: intel 4-8
-    s.requisition = 100;
+    s.requisition = 0;
+    s.manpower = 50;
     for (const MissionOffer& o : Offers(s))
     {
         if (o.type == MissionType::Assault)
@@ -223,28 +224,42 @@ TEST_CASE("Campaign: support comes in fire teams of 4, one or two by the enemy",
             CHECK(o.supportWanted == SupportFor(8));
         }
     }
-    // none paid for: none sent, and the offer says so
-    s.requisition = 20;
+    // no manpower to spare: none sent, and the offer says so
+    s.requisition = 500;
+    s.manpower = 10;
     for (const MissionOffer& o : Offers(s))
     {
         if (o.type == MissionType::Assault)
         {
             CHECK(o.friendlySupport == 0);
-            CHECK(o.brief.find("pays for none") != std::string::npos);
+            CHECK(o.brief.find("manpower allows none") != std::string::npos);
         }
     }
-    // sending a team and losing two of it costs; the landing's is free
+    // a team sent and two of it lost, one of the player's: manpower, not
+    // requisition; a site taken brings it back; the landing's sending is free
     MissionOffer assault;
     assault.type = MissionType::Assault;
     assault.friendlySupport = 4;
-    CHECK(SupportCost(assault, 2) == SupportTeamCost + 2 * SupportLossCost);
     MissionResult r;
     r.friendlyStart = 4;
     MissionResult lost = r;
     lost.supportLost = 2;
-    CHECK(RequisitionFor(assault, lost) == RequisitionFor(assault, r) - 2 * SupportLossCost);
+    lost.friendlyLost = 1;
+    CHECK(ManpowerFor(assault, lost) == -SupportTeamCost - 3 * SupportLossCost);
+    // (requisition only as before: less for not bringing the whole team back)
+    CHECK(RequisitionFor(assault, lost) == RequisitionFor(assault, r) - (50 - 50 * 3 / 4));
+    MissionResult won = r;
+    won.objectiveDone = true;
+    CHECK(ManpowerFor(assault, won) == ManpowerForSite - SupportTeamCost);
     assault.landing = true;
-    CHECK(SupportCost(assault, 2) == 0);
+    CHECK(ManpowerFor(assault, r) == 0);
+
+    // saved
+    CampaignState back;
+    s.manpower = 37;
+    REQUIRE(Load(Save(s), back));
+    CHECK(back.manpower == 37);
+    CHECK(CampaignState{}.manpower == ManpowerStart);
 }
 
 TEST_CASE("Campaign: patrols on the roads between towns, checkpoints at crossroads out of town", "[campaign]")

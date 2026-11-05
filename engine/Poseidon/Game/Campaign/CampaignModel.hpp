@@ -223,6 +223,17 @@ struct MissionResult
     std::vector<Spotted> spotted;
 };
 
+// Manpower: the forces the task force can send with the team, a pool of its
+// own (apart from requisition, which is the armory's). Sending a fire team
+// costs SupportTeamCost (the landing's are free), every man lost costs
+// SupportLossCost (the fire teams' and the team's own, who are replaced from
+// it), and every site taken brings in ManpowerForSite. An assault gets the
+// fire teams manpower allows, up to what intel calls for.
+constexpr int ManpowerStart = 60;
+constexpr int SupportTeamCost = 15;
+constexpr int SupportLossCost = 5;
+constexpr int ManpowerForSite = 30;
+
 // A man of the team (by his ID in the group): the class picked for him on
 // the gear screen and his weapons, one per slot (weapon, sidearm, launcher;
 // "": none), with their magazines. A replacement takes the same.
@@ -245,6 +256,7 @@ struct CampaignState
     int startYear = 1999, startMonth = 7, startDay = 17;
     int64_t minutes = 4 * 60 + 30; // the landing goes in at dawn
     int requisition = 0;
+    int manpower = ManpowerStart; // for the support sent with the team (ManpowerFor)
     int nextId = 1;
     int playerUnitId = -1;
     bool landed = false;
@@ -313,12 +325,8 @@ std::vector<MissionOffer> Offers(const CampaignState& state);
 // 9, two above that.
 constexpr int FireTeam = 4;
 int SupportFor(int enemy);
-// The support is paid for out of requisition: SupportTeamCost a fire team
-// sent (an assault gets what requisition pays for, up to what intel calls
-// for), SupportLossCost a man of theirs lost; the landing's is free.
-constexpr int SupportTeamCost = 30;
-constexpr int SupportLossCost = 10;
-int SupportCost(const MissionOffer& offer, int supportLost);
+// What a mission's result does to manpower (less what it cost).
+int ManpowerFor(const MissionOffer& offer, const MissionResult& result);
 // "a fire team of 4" / "two fire teams of 4"
 std::string SupportText(int soldiers);
 

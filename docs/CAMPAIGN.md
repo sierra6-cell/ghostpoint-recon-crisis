@@ -192,12 +192,8 @@ hours it is not refreshed.
 - Requisition points: 100 for a taken site or 60 for a recon, 10 per enemy
   killed, up to 50 for bringing the team back, 25 for a command post's
   documents, 40 for a secondary objective; 25 off when a patrol warned the
-  garrison; 15 a recon report line roughly right. The fire teams sent with
-  an assault are paid for too: 30 a team, 10 a man of theirs lost (the
-  landing's are free), and an assault gets only what requisition pays
-  for, up to what intel calls for (the offer says when it falls short), so
-  an inflated recon report costs. They are spent in the **armory** on the
-  campaign screen, each
+  garrison; 15 a recon report line roughly right. Requisition is spent in
+  the **armory** on the campaign screen, each
   item once the task force holds enough sites: double magazines (100, no
   site), reflex sights (100, 1 site), the Aimpoint (and the M4 CCO; 150, 1),
   the ACOG (200, 2), suppressors (300, 1), the M240 and MG3 for the gunners
@@ -213,6 +209,13 @@ hours it is not refreshed.
   Specialist, and Sniper once bought): his weapons are then picked from that
   class's pool (the pool's first weapon is picked for him at once; his own
   stays a choice).
+- Manpower, a pool of its own (60 at the start, on the campaign screen
+  beside requisition), pays for the forces: 15 a fire team sent with an
+  assault (the landing's are free), 5 every man lost, the fire teams' and
+  the team's own (replaced from it); every site taken brings in 30. An
+  assault gets the fire teams manpower allows, up to what intel calls for
+  (the offer says when it falls short), so an inflated recon report costs
+  manpower, and the debriefing gives the reckoning.
 - The roster: each man's class and weapons (attachments and magazines too)
   are kept from mission to mission: the gear screen starts him on what he
   ended with last time (a weapon no longer on offer: his class's usual

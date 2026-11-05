@@ -26,9 +26,6 @@ Gameplay systems to come back to after the first playable version.
     suppressors, the M240, the sniper class and its rifles, night vision
     scopes, the Carl Gustaf, the Stinger): the TOW for AT, calling CAS or
     artillery during a mission, and so on. The OICW back in, later.
-  - Resources: support is paid for out of requisition now (see
-    CAMPAIGN.md). Later perhaps a second pool (manpower) apart from the
-    armory's, and the player's own losses priced the same way.
   - Logistics: intercepting the enemy's supply to a future objective (the
     assault easier for it), and defending our own supply to new bases deeper
     in enemy territory.
