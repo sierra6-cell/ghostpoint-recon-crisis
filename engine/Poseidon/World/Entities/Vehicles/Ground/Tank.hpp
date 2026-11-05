@@ -43,6 +43,12 @@ class TankType: public TankOrCarType
 	Hatch _hatchDriver, _hatchCommander, _hatchGunner;
 
 	AnimationAnimatedTexture _animFire;
+	// a barrel recoiling on each machine gun shot (the selection "barrel", in the
+	// gun: the M2's): back along the bore by barrelRecoil m, forward again over
+	// barrelReturn s (the config's; none without barrelRecoil)
+	Animation _barrel;
+	Vector3 _barrelBack = VZero;
+	float _barrelRecoil = 0, _barrelReturn = 0.1f;
 
 	// wheels movement animation
 	// some wheels move up/down

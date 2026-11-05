@@ -905,6 +905,10 @@ Affine ProxyFrame(const Vec3& a, const Vec3& b, const Vec3& c)
                       Vec3{p[up].x - p[origin].x, p[up].y - p[origin].y, p[up].z - p[origin].z});
 }
 
+// The quarter turn each forearm (and hand) is twisted by in the stock poses
+// (RetargetRtm), radians: the right one this way, the left one mirrored.
+constexpr float ForearmTwist = 1.5707963f;
+
 RtmAnimation RetargetRtm(const Model& character, float scale, const StockAnimation& stock, const StockRig& rig,
                          WeaponPlacement weapons)
 {
@@ -1076,6 +1080,36 @@ RtmAnimation RetargetRtm(const Model& character, float scale, const StockAnimati
         }
         return r;
     };
+    // the turn by `angle` (radians) about `axis`
+    auto turnAbout = [](Vec3 axis, float angle)
+    {
+        const float l = std::sqrt(axis.x * axis.x + axis.y * axis.y + axis.z * axis.z);
+        Affine r;
+        if (l <= 0)
+        {
+            return r;
+        }
+        const float kv[3] = {axis.x / l, axis.y / l, axis.z / l};
+        const float c = std::cos(angle), s = std::sin(angle), t = 1 - c;
+        for (int i = 0; i < 3; i++)
+        {
+            for (int j = 0; j < 3; j++)
+            {
+                float v = t * kv[i] * kv[j];
+                if (i == j)
+                {
+                    v += c;
+                }
+                else
+                {
+                    const int sign = ((j - i + 3) % 3 == 1) ? -1 : 1; // as shortestArc's
+                    v += sign * s * kv[3 - i - j];
+                }
+                At(r, i, j) = v;
+            }
+        }
+        return r;
+    };
     std::vector<int> match(nBones, -1);
     std::vector<Affine> lay(nBones);
     for (size_t b = 0; b < nBones; b++)
@@ -1102,6 +1136,16 @@ RtmAnimation RetargetRtm(const Model& character, float scale, const StockAnimati
         if (child >= 0 && s0 != rig.bones.end() && s1 != rig.bones.end())
         {
             lay[b] = shortestArc(sub(centre[child], centre[b]), sub(s1->second, s0->second));
+            // the forearms also turned about their own length: the shortest arc
+            // leaves their twist as the bind poses have it (Ghost Recon's arms
+            // straight out, the stock soldier's down his sides), the hands a
+            // quarter turn outward on the grips and wheels; the hands take it
+            const std::string gr = m.gr;
+            if (weapons.forearmTwist && (gr == "RForearm" || gr == "LForearm"))
+            {
+                const float angle = (gr[0] == 'R' ? 1.0f : -1.0f) * ForearmTwist;
+                lay[b] = Multiply(lay[b], turnAbout(sub(centre[child], centre[b]), angle));
+            }
         }
         else if (parent >= 0 && *m.child == 0 && std::string(m.gr).find("Spine") == std::string::npos &&
                  std::string(m.gr).find("Neck") == std::string::npos && std::string(m.gr) != "Head")

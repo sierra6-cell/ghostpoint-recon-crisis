@@ -1612,6 +1612,22 @@ void Tank::Animate(int level)
     _mainTurret.Animate(type->_mainTurret, this, level);
     _comTurret.Animate(type->_comTurret, this, level);
 
+    // the recoiling barrel: all the way back at a machine gun shot, forward again
+    // over barrelReturn, carried by the gun as the rest of it is
+    if (type->_barrelRecoil > 0)
+    {
+        if (const int sel = type->_barrel.GetSelection(level); sel >= 0)
+        {
+            const float sinceShot = Glob.uiTime - _mGunFireTime;
+            const float back = sinceShot >= 0 && sinceShot < type->_barrelReturn
+                                   ? type->_barrelRecoil * (1 - sinceShot / type->_barrelReturn)
+                                   : 0;
+            Matrix4 mat = MIdentity;
+            AnimateMatrix(mat, level, sel);
+            type->_barrel.Transform(_shape, mat * Matrix4(MTranslation, type->_barrelBack * back), level);
+        }
+    }
+
     float value = 0.5f * Glob.time.toFloat();
     value = value - toIntFloor(value);
     Type()->_radarIndicator.SetValue(_shape, level, value);
@@ -1738,6 +1754,10 @@ void Tank::Deanimate(int level)
     base::Deanimate(level);
     const TankType* type = Type();
 
+    if (type->_barrel.GetSelection(level) >= 0)
+    {
+        type->_barrel.Restore(_shape, level);
+    }
     _mainTurret.Deanimate(type->_mainTurret, _shape, level);
     _comTurret.Deanimate(type->_comTurret, _shape, level);
 

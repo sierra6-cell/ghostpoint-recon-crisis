@@ -9531,9 +9531,15 @@ for level, ratio, smallest in levels:
             lines.append("V %r %r %r" % (p.x, p.y, p.z))
         if own[ob.name]:
             names = [g.name for g in ob.vertex_groups]
+            # the barrel (an object named Barrel...): its own selection, which recoils
+            barrel = mode == "gun" and ob.name.lower().startswith("barrel")
+            if barrel:
+                names.append("barrel")
             lines.append("G " + "\t".join(names))
             for v in me.vertices:
                 ws = [(g.group, g.weight) for g in v.groups if g.weight > 0]
+                if barrel:
+                    ws.append((len(names) - 1, 1.0))
                 if ws:
                     lines.append("W %d %s" % (v.index, " ".join("%d %r" % w for w in ws)))
         elif mode == "gun":
@@ -9561,6 +9567,10 @@ for level, ratio, smallest in levels:
 if mode == "gun":
     parts = {"tripod": [], "cradle": [], "gun": []}
     for p, gs, name in grouped:
+        # (not the barrel: the shots leave from its muzzle, which inside the gun's
+        # hull would hit the gun itself, as the stock M2's geometry leaves it out)
+        if name.lower().startswith("barrel"):
+            continue
         parts["gun" if gs.get("otochlaven", 0) > 0 else "cradle" if gs.get("otocvez", 0) > 0 else "tripod"].append(p)
     for ob in meshes:
         if not own[ob.name]:
@@ -10286,7 +10296,7 @@ void CopySelected(MLODW::WriterLod& to, const MLODW::WriterLod& from, const std:
 
 // Writes the medium-mount M2 (\gr\w\m2_medium.p3d) from GM2Medium; returns its
 // config (CfgVehicles classes, after M2StaticMG's chain).
-std::string M2MediumConfig(bool built)
+std::string M2MediumConfig(bool built, const std::string& optics = "")
 {
     std::ostringstream cfg;
     cfg << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n\tclass APC: Tank\n\t{\n\t};\n"
@@ -10296,7 +10306,15 @@ std::string M2MediumConfig(bool built)
     if (built)
     {
         cfg << "\t\tscope=2;\n\t\tmodel=\"\\gr\\w\\m2_medium\";\n\t\tdisplayName=\"M2 (medium mount)\";\n"
-            << "\t\tgunnerAction=\"ManActGRM2MediumGunner\";\n\t\tgunnerInAction=\"ManActGRM2MediumGunner\";\n";
+            << "\t\tgunnerAction=\"ManActGRM2MediumGunner\";\n\t\tgunnerInAction=\"ManActGRM2MediumGunner\";\n"
+            // the barrel (and its extension) recoil about an inch in the
+            // receiver on each shot, back before the next (Tank::Animate)
+            << "\t\tbarrelRecoil=0.0254;\n\t\tbarrelReturn=0.08;\n";
+        if (!optics.empty())
+        {
+            // the gunner's aim through the iron sights (the leaf, the front post)
+            cfg << "\t\tgunnerOpticsModel=\"" << optics << "\";\n";
+        }
     }
     cfg << "\t};\n";
     return cfg.str();
@@ -10525,7 +10543,9 @@ std::string BuildM2Medium(const fs::path& staging)
               << plan.mine.levels.at(0).tris.size() << " triangles), the gunner seated "
               << plan.seatShift.x << " " << plan.seatShift.y << " " << plan.seatShift.z << " m from the stock seat"
               << std::endl;
-    return M2MediumConfig(true);
+    // its iron sights: the user's picture (<mod>\sights\m2hb_sight.png), else a drawn one
+    const std::string optics = WriteSight(staging, GR::SightKind::M60, UnmagnifiedSightZoom, "m2hb_sight");
+    return M2MediumConfig(true, optics);
 }
 
 // The medium-mount M2's carried parts (<mod>\models: m2_receiver.blend,
@@ -12870,6 +12890,9 @@ void SetupMod(CLI::App& gr)
                         GR::WeaponPlacement weapons;
                         weapons.rifleInHands = !slung;
                         weapons.rifleAsStock = sitting;
+                        // the user's edited animations stay as they were made: on
+                        // the retarget they were edited over (no forearm twist)
+                        weapons.forearmTwist = !editedAnims.count(animName);
                         auto rtm = GR::RetargetRtm(skeleton, GR::CharacterScale, ReadStockAnimation(stockDir / file), rig,
                                                    weapons);
                         if (!set.empty())
