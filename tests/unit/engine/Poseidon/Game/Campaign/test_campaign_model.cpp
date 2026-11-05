@@ -210,8 +210,8 @@ TEST_CASE("Campaign: support comes in fire teams of 4, one or two by the enemy",
     CHECK(SupportFor(9) == 4);
     CHECK(SupportFor(10) == 8);
     CHECK(SupportFor(40) == 8);
-    CHECK(SupportText(4) == "a fire team of 4");
-    CHECK(SupportText(8) == "two fire teams of 4");
+    CHECK(SupportText(4) == "a fire team of 4 (Hammer 1)");
+    CHECK(SupportText(8) == "two fire teams of 4 (Hammer 1 and 2)");
     // offers follow it, as far as manpower allows (requisition has no say)
     CampaignState s = Front(); // Near, Side: intel 4-8
     s.requisition = 0;
@@ -994,4 +994,46 @@ TEST_CASE("Campaign: the roster's classes and loadouts are saved", "[campaign]")
     CHECK(back.roster[1].weapons[1].empty());
     CHECK(back.roster[1].counts[2] == std::vector<int>{2});
     CHECK(Save(back) == Save(s));
+}
+
+TEST_CASE("Campaign: each callsign's losses are kept over the campaign", "[campaign]")
+{
+    CHECK(FireTeamCallsign(0) == "Hammer 1");
+    CHECK(FireTeamCallsign(1) == "Hammer 2");
+    CampaignState s = Front();
+    MissionOffer assault;
+    assault.id = 97;
+    assault.type = MissionType::Assault;
+    assault.siteId = 2;
+    assault.objective = {2500, 6000};
+    assault.friendlySupport = 8;
+    MissionResult r;
+    r.offerId = assault.id;
+    r.friendlyStart = 4;
+    r.friendlyLost = 1;
+    r.supportLost = 3;
+    r.fireTeamLost = {2, 1};
+    const auto lines = Apply(s, assault, r);
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l == "Hammer 1: 2 killed (2 in 1 mission)."; }));
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("Ghost: 1 killed") == 0; }));
+    // and again, one team: the totals add up
+    assault.friendlySupport = 4;
+    r.friendlyLost = 0;
+    r.supportLost = 1;
+    r.fireTeamLost = {}; // (the game did not say whose: the first's)
+    Apply(s, assault, r);
+    REQUIRE(s.teams.size() == 3);
+    CHECK(s.teams[0].callsign == "Ghost");
+    CHECK(s.teams[0].missions == 2);
+    CHECK(s.teams[0].lost == 1);
+    CHECK(s.teams[1].callsign == "Hammer 1");
+    CHECK(s.teams[1].lost == 3);
+    CHECK(s.teams[2].missions == 1);
+    // saved
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    REQUIRE(back.teams.size() == 3);
+    CHECK(back.teams[1].callsign == "Hammer 1");
+    CHECK(back.teams[1].lost == 3);
+    CHECK(back.teams[1].missions == 2);
 }

@@ -218,6 +218,7 @@ struct MissionResult
     bool documents = false; // the command post's map table and radio searched
     bool alerted = false;   // a patrol or checkpoint saw the team before the assault
     bool secondaryDone = false; // the checkpoint on the way cleared
+    std::vector<int> fireTeamLost; // men lost by each fire team sent, in order (Hammer 1, 2)
     std::vector<ReportLine> report; // a recon's report (the last one sent)
     std::vector<EnemyLoss> enemyLosses;
     std::vector<Spotted> spotted;
@@ -233,6 +234,18 @@ constexpr int ManpowerStart = 60;
 constexpr int SupportTeamCost = 15;
 constexpr int SupportLossCost = 5;
 constexpr int ManpowerForSite = 30;
+
+// Callsigns: the player's team, and the fire teams sent with it (the first
+// "Hammer 1", the second "Hammer 2"), each with its record over the
+// campaign: missions gone out on, men lost (killed; each replaced).
+constexpr const char* PlayerCallsign = "Ghost";
+std::string FireTeamCallsign(int index);
+struct TeamRecord
+{
+    std::string callsign;
+    int missions = 0;
+    int lost = 0;
+};
 
 // A man of the team (by his ID in the group): the class picked for him on
 // the gear screen and his weapons, one per slot (weapon, sidearm, launcher;
@@ -267,6 +280,7 @@ struct CampaignState
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
     std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
+    std::vector<TeamRecord> teams;     // each callsign's missions and men lost
 
     const Site* FindSite(int id) const;
     Site* FindSite(int id);

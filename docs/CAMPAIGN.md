@@ -209,6 +209,11 @@ hours it is not refreshed.
   Specialist, and Sniper once bought): his weapons are then picked from that
   class's pool (the pool's first weapon is picked for him at once; his own
   stays a choice).
+- Callsigns: your team is Ghost; the fire teams sent with it Hammer 1 and
+  Hammer 2 (in the briefing, the hints, the radio call "Hammer: assault").
+  Each callsign's record is kept over the campaign: missions gone out on and
+  men killed (each replaced). The debriefing gives each team's losses and
+  its total; the campaign screen's CASUALTIES section the roll.
 - Manpower, a pool of its own (60 at the start, on the campaign screen
   beside requisition), pays for the forces: 15 a fire team sent with an
   assault (the landing's are free), 5 every man lost, the fire teams' and

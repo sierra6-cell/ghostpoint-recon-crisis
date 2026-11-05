@@ -144,7 +144,7 @@ enum class SquadPhase
 struct Squad
 {
     int index = 0;    // its markers: gpc_support<index>
-    std::string name; // "Fire team 1"
+    std::string name; // its callsign: "Hammer 1"
     OLink<AIGroup> group;
     std::vector<OLink<EntityAI>> soldiers;
     SquadPhase phase = SquadPhase::Aboard;
@@ -2014,7 +2014,7 @@ void BuildMission()
             Equip(support.group, night);
             Squad squad;
             squad.index = t;
-            squad.name = "Fire team " + std::to_string(t + 1);
+            squad.name = FireTeamCallsign(t);
             squad.group = support.group;
             squad.soldiers = support.soldiers;
             const Flank flank = FlankPosition(s_mission.objective, s_mission.insertion, -side, taken);
@@ -2271,7 +2271,7 @@ void SquadsAssault(const std::string& why)
     }
     // the radio call and the action are spent
     Exec("1 setRadioMsg \"NULL\"; if (gpcampact >= 0) then {player removeAction gpcampact}; gpcampact = -1");
-    Hint(std::string(s_squads.size() > 1 ? "Fire teams" : "Fire team") + ": going in (" + why + ").");
+    Hint(std::string(s_squads.size() > 1 ? "Hammer 1 and 2" : "Hammer 1") + ": going in (" + why + ").");
     LOG_INFO(Mission, "Campaign: fire teams assault ({})", why);
 }
 
@@ -2348,13 +2348,13 @@ void UpdateSquad(Squad& squad)
                 s_radioOffered = true;
                 Exec("gpcamptrig = createTrigger [\"EmptyDetector\", " + ScriptPos(squad.position) +
                      "]; gpcamptrig setTriggerActivation [\"ALPHA\", \"PRESENT\", false]; gpcamptrig setTriggerText "
-                     "\"Fire teams: assault\"; gpcamptrig setTriggerStatements [\"this\", \"gpcampgo = true\", \"\"]; "
-                     "1 setRadioMsg \"Fire teams: assault\"; gpcampact = player addAction [\"Fire teams: assault\", "
+                     "\"Hammer: assault\"; gpcamptrig setTriggerStatements [\"this\", \"gpcampgo = true\", \"\"]; "
+                     "1 setRadioMsg \"Hammer: assault\"; gpcampact = player addAction [\"Hammer: assault\", "
                      "\"gpcampgo.sqs\"]");
             }
             Hint(squad.name + ": in position in the " + (squad.woods ? "woods" : "open") + ", " +
                  std::to_string(int(Distance(squad.position, s_mission.objective))) +
-                 " m from the objective. Radio Alpha (or the action menu) sends the fire teams in.");
+                 " m from the objective. Radio Alpha (or the action menu) sends Hammer in.");
             LOG_INFO(Mission, "Campaign: {} in position", squad.name);
         }
         else if (squad.nextOrder == 0 || s_clock >= squad.nextOrder || Distance(at, squad.leg) < 30)
@@ -2656,6 +2656,11 @@ void Finish(bool won)
                 same->seen += s.maxSeen;
             }
         }
+    }
+    // each fire team's own losses, by its callsign's order
+    for (const Squad& squad : s_squads)
+    {
+        r.fireTeamLost.push_back(int(squad.soldiers.size()) - CountAlive(squad.soldiers));
     }
     PlayMusic(!won ? MusicDefeat : s_mission.type == MissionType::Recon ? MusicReconDone : MusicVictory, 2);
     s_debrief = Apply(s_state, s_mission, r);
@@ -3495,6 +3500,31 @@ void KeepRoster()
 
 // The armory on the campaign screen: each item with what it costs, bought
 // with a click (saved at once), or why it cannot be yet.
+// The task force's teams by callsign: missions gone out on, men lost.
+void DrawCasualties()
+{
+    if (!ImGui::CollapsingHeader("CASUALTIES"))
+    {
+        return;
+    }
+    if (s_state.teams.empty())
+    {
+        ImGui::TextColored(ImColor(Dim), "No missions yet.");
+        return;
+    }
+    int total = 0;
+    for (const TeamRecord& t : s_state.teams)
+    {
+        ImGui::TextColored(ImColor(Friendly), "%-10s", t.callsign.c_str());
+        ImGui::SameLine(110);
+        ImGui::TextColored(ImColor(t.lost > 0 ? Hostile : Text), "%d killed", t.lost);
+        ImGui::SameLine(200);
+        ImGui::TextColored(ImColor(Dim), "%d %s", t.missions, t.missions == 1 ? "mission" : "missions");
+        total += t.lost;
+    }
+    ImGui::TextColored(ImColor(Dim), "%d killed in all; each replaced.", total);
+}
+
 void DrawArmory()
 {
     if (!ImGui::CollapsingHeader(("ARMORY (requisition " + std::to_string(s_state.requisition) + ")").c_str()))
@@ -3910,6 +3940,7 @@ void Draw()
         ImGui::Spacing();
         ImGui::Separator();
         DrawArmory();
+        DrawCasualties();
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::TextColored(ImColor(Accent), "LOG");

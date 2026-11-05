@@ -891,9 +891,14 @@ int SupportFor(int enemy)
     return enemy <= PlayerTeam + 1 ? 0 : enemy <= 9 ? FireTeam : 2 * FireTeam;
 }
 
+std::string FireTeamCallsign(int index)
+{
+    return "Hammer " + std::to_string(index + 1);
+}
+
 std::string SupportText(int soldiers)
 {
-    return soldiers > FireTeam ? "two fire teams of 4" : "a fire team of 4";
+    return soldiers > FireTeam ? "two fire teams of 4 (Hammer 1 and 2)" : "a fire team of 4 (Hammer 1)";
 }
 
 void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<bool(Pos)>& usable)
@@ -1081,10 +1086,12 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
 
     orders.support = "No resupply during the mission: what you carry is what you have. Casualties are replaced "
                      "after it. Requisition: " + std::to_string(state.requisition) + ".";
-    orders.command = "You lead the team. " +
-                     std::string(offer.friendlySupport > 0 ? "The fire teams answer to you by radio (the radio on your "
-                                                             "map, or 0-0): Alpha sends them in. "
-                                                           : "") +
+    orders.command = std::string("You lead the team, callsign ") + PlayerCallsign + ". " +
+                     (offer.friendlySupport > 0
+                          ? std::string(offer.friendlySupport > FireTeam ? "Hammer 1 and Hammer 2 answer"
+                                                                         : "Hammer 1 answers") +
+                                " to you by radio (the radio on your map, or 0-0): Alpha sends them in. "
+                          : std::string()) +
                      "Objective, " + insertion + ", intel reports and enemy seen are on your map.";
 
     // objectives
@@ -1455,6 +1462,38 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     {
         lines.push_back(std::to_string(result.friendlyLost) + " of the team lost; replacements arrive.");
     }
+    // the callsigns' records: the team, and each fire team sent
+    {
+        auto record = [&](const std::string& callsign, int lost)
+        {
+            auto t = std::find_if(state.teams.begin(), state.teams.end(),
+                                  [&](const TeamRecord& r) { return r.callsign == callsign; });
+            if (t == state.teams.end())
+            {
+                state.teams.push_back({callsign});
+                t = state.teams.end() - 1;
+            }
+            t->missions++;
+            t->lost += std::max(0, lost);
+            lines.push_back(callsign + ": " + (lost > 0 ? std::to_string(lost) + " killed" : std::string("no losses")) +
+                            " (" + std::to_string(t->lost) + " in " + std::to_string(t->missions) +
+                            (t->missions == 1 ? " mission" : " missions") + ").");
+        };
+        record(PlayerCallsign, result.friendlyLost);
+        const int teams = offer.friendlySupport / FireTeam;
+        int unassigned = result.supportLost;
+        for (int i = 0; i < int(result.fireTeamLost.size()) && i < teams; i++)
+        {
+            unassigned -= result.fireTeamLost[i];
+        }
+        for (int i = 0; i < teams; i++)
+        {
+            // (losses the game did not put to a team: the first)
+            const int lost = (i < int(result.fireTeamLost.size()) ? result.fireTeamLost[i] : 0) +
+                             (i == 0 ? std::max(0, unassigned) : 0);
+            record(FireTeamCallsign(i), lost);
+        }
+    }
     // manpower: the fire teams sent, every man lost, the site taken
     {
         const int delta = ManpowerFor(offer, result);
@@ -1679,6 +1718,10 @@ std::string Save(const CampaignState& s)
         o << "unlocked " << id << "\n";
     }
     // roster <id> <kit> <slots>, then each slot's <weapon or -> <n> <magazines...>
+    for (const TeamRecord& t : s.teams)
+    {
+        o << "team " << t.missions << " " << t.lost << " " << t.callsign << "\n";
+    }
     for (const RosterEntry& r : s.roster)
     {
         o << "roster " << r.id << " " << (r.kit.empty() ? "-" : r.kit) << " " << r.weapons.size();
@@ -1832,6 +1875,18 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "unlocked")
         {
             s.unlocked.push_back(rest(ls));
+        }
+        else if (key == "team")
+        {
+            TeamRecord t;
+            if (ls >> t.missions >> t.lost)
+            {
+                t.callsign = rest(ls);
+                if (!t.callsign.empty())
+                {
+                    s.teams.push_back(t);
+                }
+            }
         }
         else if (key == "roster")
         {
