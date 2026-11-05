@@ -172,7 +172,8 @@ void AddSecondary(const CampaignState& s, MissionOffer& o)
     for (const Intel& i : s.intel)
     {
         const Unit* u = s.FindUnit(i.unitId);
-        if (!u || u->kind != UnitKind::Checkpoint || u->strength <= 0 || Distance(i.pos, o.objective) < 250)
+        if (!u || (u->kind != UnitKind::Checkpoint && u->kind != UnitKind::DefenceLine) || u->strength <= 0 ||
+            Distance(i.pos, o.objective) < 250)
         {
             continue;
         }
@@ -804,7 +805,16 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             }
             o.insertion = Towards(site->pos, from->pos, std::min(600.f, d * 0.8f));
             // what intel calls for, as far as manpower allows
-            o.supportWanted = SupportFor(i.high);
+            // (with the defence lines intel knows of round it)
+            int lines = 0;
+            for (const Intel& known : state.intel)
+            {
+                const Unit* line = state.FindUnit(known.unitId);
+                lines += line && line->kind == UnitKind::DefenceLine && line->guards == site->id && line->strength > 0
+                             ? known.high
+                             : 0;
+            }
+            o.supportWanted = SupportFor(i.high + lines);
             o.friendlySupport =
                 std::min(o.supportWanted, std::max(0, state.manpower) / SupportTeamCost * FireTeam);
             Finish(o, AssaultMargin);
@@ -819,7 +829,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                            ? " Intel calls for " + SupportText(o.supportWanted) + ": manpower allows " +
                                  (o.friendlySupport ? "only one." : "none.")
                                          : std::string()) +
-                      (o.secondaryUnitId >= 0 ? " Secondary: the checkpoint on the way in." : "");
+                      (o.secondaryUnitId >= 0 ? " Secondary: the " + SecondaryName(state, o) + " on the way in." : std::string());
             assaults.push_back({o, d});
         }
         // recon of sites near our bases we know little about
@@ -933,6 +943,24 @@ int AddFeatures(CampaignState& state, const std::vector<SiteSeed>& seeds)
         changed++;
     }
     return changed;
+}
+
+std::string SecondaryName(const CampaignState& state, const MissionOffer& offer)
+{
+    const Unit* u = state.FindUnit(offer.secondaryUnitId);
+    return u && u->kind == UnitKind::DefenceLine ? "defence line" : "checkpoint";
+}
+
+int EnemyPosture(const CampaignState& state)
+{
+    // the sites taken since the landing (the base is the first)
+    const int taken = SitesHeld(state) - (state.landed ? 1 : 0);
+    return taken >= 4 ? 2 : taken >= 2 ? 1 : 0;
+}
+
+bool DefenceAlert(const CampaignState& state, Pos at, int64_t now)
+{
+    return state.lastFightAt >= 0 && now - state.lastFightAt < 24 * 60 && Distance(state.lastFight, at) <= Vicinity;
 }
 
 bool HeldFeature(const CampaignState& state, uint32_t feature)
@@ -1129,7 +1157,8 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
         orders.enemy += " Also in the area: " + RangeText(i.low, i.high) + " enemy " +
                         Km(Distance(offer.objective, i.pos)) + " " + Bearing(offer.objective, i.pos) + " of " + name +
                         (i.kind == UnitKind::Patrol       ? " (a patrol, moving)."
-                         : i.kind == UnitKind::Checkpoint ? " (a checkpoint)."
+                         : i.kind == UnitKind::Checkpoint  ? " (a checkpoint)."
+                         : i.kind == UnitKind::DefenceLine ? " (dug in at the treeline)."
                                                           : ".");
     }
     if (others == 0)
@@ -1218,11 +1247,11 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
         orders.objectives.push_back("Hold " + name + ": be within 200 m of it.");
         if (offer.secondaryUnitId >= 0)
         {
-            orders.objectives.push_back("Secondary: clear the checkpoint " +
+            orders.objectives.push_back("Secondary: clear the " + SecondaryName(state, offer) + " " +
                                         Km(Distance(offer.objective, offer.secondary)) + " " +
                                         Bearing(offer.objective, offer.secondary) + " of " + name + " (+" +
                                         std::to_string(SecondaryReward) + " requisition).");
-            orders.execution += " On the way in, a checkpoint intel knows of holds the road " +
+            orders.execution += " On the way in, a " + SecondaryName(state, offer) + " intel knows of holds the way " +
                                 Km(Distance(offer.objective, offer.secondary)) + " " +
                                 Bearing(offer.objective, offer.secondary) + " of " + name +
                                 ": take it out if you can, before it sees you.";
@@ -1647,9 +1676,9 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
 
     if (offer.secondaryUnitId >= 0)
     {
-        lines.push_back(result.secondaryDone ? "The checkpoint on the way in is cleared (+" +
+        lines.push_back(result.secondaryDone ? "The " + SecondaryName(state, offer) + " on the way in is cleared (+" +
                                                    std::to_string(SecondaryReward) + " requisition)."
-                                             : "The checkpoint on the way in still holds.");
+                                             : "The " + SecondaryName(state, offer) + " on the way in still holds.");
     }
 
     // the command post's documents and radio logs: every garrison within 3 km
@@ -1752,6 +1781,95 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         if (stepped)
         {
             lines.push_back("The enemy has stepped up its patrols round " + siteName + ".");
+        }
+    }
+
+    // the East's defences: the lines round a town taken fall back with its
+    // garrison; commotion strengthens those near the fight; and with the
+    // war going against it (posture 2) every town held in strength digs in
+    // in its treelines, towards our nearest base
+    if (offer.type == MissionType::Assault || result.alerted)
+    {
+        state.lastFight = offer.objective;
+        state.lastFightAt = offer.start + result.minutes;
+    }
+    {
+        Unit* refuge = nullptr;
+        for (Unit& u : state.units)
+        {
+            const Site* guarded = u.kind == UnitKind::DefenceLine ? state.FindSite(u.guards) : nullptr;
+            if (u.kind != UnitKind::DefenceLine || u.strength <= 0)
+            {
+                continue;
+            }
+            if (!guarded || guarded->owner != Side::East)
+            {
+                // to the nearest East garrison
+                float best = 1e9f;
+                refuge = nullptr;
+                for (Unit& g : state.units)
+                {
+                    if (g.side == Side::East && g.strength > 0 && g.siteId >= 0 && Distance(g.pos, u.pos) < best)
+                    {
+                        best = Distance(g.pos, u.pos);
+                        refuge = &g;
+                    }
+                }
+                if (refuge)
+                {
+                    refuge->strength += u.strength;
+                }
+                u.strength = 0;
+                continue;
+            }
+            if (stepUp > 0 && Distance(u.pos, offer.objective) <= Vicinity)
+            {
+                u.strength = std::min(MaxDefenceLine, u.strength + stepUp / 2 + 1);
+            }
+        }
+    }
+    if (EnemyPosture(state) >= 2)
+    {
+        int dug = 0;
+        const size_t count = state.units.size();
+        for (size_t k = 0; k < count; k++)
+        {
+            const Unit garrison = state.units[k];
+            const Site* site = garrison.siteId >= 0 ? state.FindSite(garrison.siteId) : nullptr;
+            if (garrison.side != Side::East || garrison.strength < 8 || !site || site->kind == SiteKind::Hill)
+            {
+                continue;
+            }
+            const bool has = std::any_of(state.units.begin(), state.units.end(), [&](const Unit& u)
+                                         { return u.kind == UnitKind::DefenceLine && u.guards == site->id && u.strength > 0; });
+            if (has)
+            {
+                continue;
+            }
+            // towards the nearest of our sites; a city, the capital or a
+            // strategic point holds two lines, either side of that
+            const Site* ours = NearestOwned(state, site->pos, Side::West);
+            const float toward = ours ? std::atan2(ours->pos.x - site->pos.x, ours->pos.z - site->pos.z) : 0.f;
+            const bool big = site->kind == SiteKind::City || site->kind == SiteKind::Capital || site->features;
+            const int lines2 = big ? 2 : 1;
+            for (int l = 0; l < lines2; l++)
+            {
+                const int n = RandInt(state, 3, 4);
+                if (state.units[k].strength - n < 4)
+                {
+                    break;
+                }
+                const float a = toward + (lines2 == 1 ? 0.f : (l == 0 ? -0.6f : 0.6f));
+                const Pos at{site->pos.x + DefenceLineOut * std::sin(a), site->pos.z + DefenceLineOut * std::cos(a)};
+                state.units[k].strength -= n;
+                Unit& line = AddUnit(state, Side::East, UnitKind::DefenceLine, n, at, -1);
+                line.guards = site->id;
+                dug++;
+            }
+        }
+        if (dug > 0)
+        {
+            lines.push_back("Word is the enemy is digging in: defence lines in the treelines round its towns.");
         }
     }
 
@@ -1860,6 +1978,10 @@ std::string Save(const CampaignState& s)
     o << "seed " << s.seed << " " << s.rng << "\n";
     o << "turn " << s.turn << "\n";
     o << "clock " << s.startYear << " " << s.startMonth << " " << s.startDay << " " << s.minutes << "\n";
+    if (s.lastFightAt >= 0)
+    {
+        o << "fight " << s.lastFight.x << " " << s.lastFight.z << " " << s.lastFightAt << "\n";
+    }
     o << "requisition " << s.requisition << "\n";
     o << "manpower " << s.manpower << "\n";
     o << "nextid " << s.nextId << "\n";
@@ -1884,7 +2006,7 @@ std::string Save(const CampaignState& s)
     {
         o << "unit " << u.id << " " << int(u.side) << " " << int(u.kind) << " " << u.strength << " " << u.startStrength
           << " " << u.pos.x << " " << u.pos.z << " " << u.siteId << " " << u.morale << " " << u.route.x << " "
-          << u.route.z << "\n";
+          << u.route.z << " " << u.guards << "\n";
     }
     for (const Intel& i : s.intel)
     {
@@ -1973,6 +2095,10 @@ bool Load(const std::string& text, CampaignState& out)
                 return false;
             }
         }
+        else if (key == "fight")
+        {
+            ls >> s.lastFight.x >> s.lastFight.z >> s.lastFightAt;
+        }
         else if (key == "manpower")
         {
             ls >> s.manpower;
@@ -2040,6 +2166,11 @@ bool Load(const std::string& text, CampaignState& out)
             if (!(ls >> u.route.x >> u.route.z))
             {
                 u.route = u.pos;
+            }
+            // a defence line's town (a save from before them: none)
+            if (!(ls >> u.guards))
+            {
+                u.guards = -1;
             }
             s.units.push_back(u);
         }

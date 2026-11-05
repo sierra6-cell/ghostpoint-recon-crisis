@@ -1337,7 +1337,8 @@ void MarkMission()
                 s_mission.landing ? "LZ" : assault ? "Insertion" : "Insertion and return point");
     if (s_mission.secondaryUnitId >= 0)
     {
-        FixedMarker("gpc_secondary", s_mission.secondary, "Destroy", "ColorYellow", "Secondary: checkpoint");
+        FixedMarker("gpc_secondary", s_mission.secondary, "Destroy", "ColorYellow",
+                    "Secondary: " + SecondaryName(s_state, s_mission));
     }
     for (int k = 0; k < 40; k++)
     {
@@ -1742,6 +1743,22 @@ struct Flank
     int side = 1;
 };
 
+// Intel puts an enemy unit (a living one, not the objective's garrison:
+// further than 200 m from `objective`) within `radius` of `p`.
+bool KnownEnemyNear(Pos p, Pos objective, float radius)
+{
+    for (const Intel& i : s_state.intel)
+    {
+        const Unit* u = s_state.FindUnit(i.unitId);
+        if (u && u->side == Side::East && u->strength > 0 && Distance(i.pos, objective) > 200 &&
+            Distance(i.pos, p) <= radius)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Where a fire team waits to go in: the nearest woods within 500 m of the
 // objective (at least 120 m off), round on the flank from the team's line
 // of approach (45 to 160 degrees from it), on `side` when that is given
@@ -1768,6 +1785,12 @@ Flank FlankPosition(Pos objective, Pos approach, int side = 0, const std::vector
         const float d = sideOf(p);
         const float deg = std::fabs(d) * 57.29578f;
         if (deg < 45 || deg > 160 || (side != 0 && (d > 0 ? 1 : -1) != side))
+        {
+            return false;
+        }
+        // never in (or by) woods intel knows the enemy holds: a defence line
+        // or any other enemy seen or reported there, the objective's own aside
+        if (KnownEnemyNear(p, objective, 300))
         {
             return false;
         }
@@ -1917,6 +1940,154 @@ void Equip(AIGroup* group, bool night)
     WeaponSelect::LoadoutsChanged();
 }
 
+// --- the East's defences -----------------------------------------------------
+
+bool Woods(Pos p)
+{
+    if (!GLandscape)
+    {
+        return false;
+    }
+    const GeographyInfo g = GLandscape->GetGeography(int(p.x / LandGrid), int(p.z / LandGrid));
+    return g.u.forestInner || g.u.forestOuter;
+}
+
+// The edge of the woods nearest `want` (within 250 m): a woods square next to
+// open ground, and the way out of the woods there (degrees). None found: `want`
+// itself, facing away from `town`.
+struct Treeline
+{
+    Pos edge;
+    float facing = 0;
+    bool woods = false;
+};
+Treeline TreelineNear(Pos want, Pos town)
+{
+    Treeline best{want, std::atan2(want.x - town.x, want.z - town.z) * 57.29578f, false};
+    float bestD = 1e9f;
+    const float grid = LandGrid;
+    for (float dz = -250; dz <= 250; dz += grid)
+    {
+        for (float dx = -250; dx <= 250; dx += grid)
+        {
+            const Pos p{(std::floor((want.x + dx) / grid) + 0.5f) * grid, (std::floor((want.z + dz) / grid) + 0.5f) * grid};
+            const float d = Distance(p, want);
+            if (d > 250 || d >= bestD || !Woods(p))
+            {
+                continue;
+            }
+            // open ground next to it: the way out (towards the town's side
+            // first, where the line looks out)
+            const Pos out[] = {{p.x + grid, p.z}, {p.x - grid, p.z}, {p.x, p.z + grid}, {p.x, p.z - grid}};
+            const Pos* open = nullptr;
+            for (const Pos& o : out)
+            {
+                if (!Woods(o) && (!open || Distance(o, town) < Distance(*open, town)))
+                {
+                    open = &o;
+                }
+            }
+            if (!open)
+            {
+                continue;
+            }
+            // the line itself just inside the trees, on standing ground
+            const Pos edge{p.x + (open->x - p.x) * 0.35f, p.z + (open->z - p.z) * 0.35f};
+            if (!StandingGround(edge))
+            {
+                continue;
+            }
+            best = {edge, std::atan2(open->x - p.x, open->z - p.z) * 57.29578f, true};
+            bestD = d;
+        }
+    }
+    return best;
+}
+
+// A defence line in the treeline: sandbags at the edge of the woods, its men
+// prone behind them looking out, a tent (an A-tent) and a fire deeper in
+// (lit when it is not on alert), and a pair walking the edge.
+void SpawnDefenceLine(const Unit& u, int& budget)
+{
+    const Site* town = s_state.FindSite(u.guards);
+    const Pos townPos = town ? town->pos : s_mission.objective;
+    const Treeline line = TreelineNear(u.pos, townPos);
+    const float a = line.facing / 57.29578f;
+    const Pos ahead{std::sin(a), std::cos(a)}, right{std::cos(a), -std::sin(a)};
+    auto at = [&](float r, float f) { return Pos{line.edge.x + right.x * r + ahead.x * f, line.edge.z + right.z * r + ahead.z * f}; };
+    SpawnProp("Fortress2", at(0, 1.5f), line.facing);
+    SpawnProp("Fence", at(-5, 1), line.facing);
+    SpawnProp("Fence", at(5, 1), line.facing + 90);
+    // deeper in: the tent and the fire
+    const Pos tent = at(4, -30), fire = at(-2, -25);
+    if (StandingGround(tent))
+    {
+        SpawnProp("ACamp", tent, line.facing + 180);
+    }
+    const bool lit = !DefenceAlert(s_state, u.pos, s_mission.start);
+    Exec("gpcampfire = \"Fire\" createVehicle " + ScriptPos(fire) + "; gpcampfire setPos " + ScriptPos(fire) +
+         "; gpcampfire inflame " + (lit ? "true" : "false"));
+
+    int n = std::min({u.strength, MaxGroupSize, budget});
+    budget -= n;
+    const int walkers = n >= 4 ? 2 : 0;
+    Spawned post = SpawnGroup(TEast, u.id, n - walkers, line.edge, 4, 0.5f);
+    Waypoints(post.group, std::string("gpcampgroup setBehaviour \"") + (lit ? "SAFE" : "AWARE") +
+                              "\"; gpcampgroup setFormDir " + Num(line.facing) +
+                              "; {_x setUnitPos \"DOWN\"; _x stop true} forEach units gpcampgroup");
+    if (!post.soldiers.empty() && post.soldiers[0])
+    {
+        GiveWeapon(post.soldiers[0].GetLink(), "Binocular");
+    }
+    s_spawned.push_back(std::move(post));
+    if (walkers > 0)
+    {
+        Spawned pair = SpawnGroup(TEast, u.id, walkers, at(30, -3), 3, 0.5f);
+        Walk(pair, {at(-60, -3), at(60, -3)});
+        s_spawned.push_back(std::move(pair));
+    }
+    LOG_INFO(Mission, "Campaign: a defence line of {} {} m from {} ({}, fire {})", n,
+             int(Distance(line.edge, townPos)), town ? town->name : "the objective",
+             line.woods ? "in the treeline" : "no woods: in the open", lit ? "lit" : "out");
+}
+
+// A town on guard (posture 1 and up): sandbagged strongpoints at its edge
+// facing the way in, two men in each, the first with an emplaced machine gun.
+// Returns the men they took.
+int BuildStrongpoints(const Unit& garrison, int count, int men)
+{
+    const float toward = std::atan2(s_mission.insertion.x - s_mission.objective.x,
+                                    s_mission.insertion.z - s_mission.objective.z);
+    int used = 0;
+    for (int k = 0; k < count && used + 2 <= men; k++)
+    {
+        const float a = toward + (k - (count - 1) * 0.5f) * 0.55f;
+        const Pos want{s_mission.objective.x + 100 * std::sin(a), s_mission.objective.z + 100 * std::cos(a)};
+        const Pos p = Nearest(want, 40, StandingGround);
+        if (!StandingGround(p) || !ClearOfObjects(p, 3))
+        {
+            continue;
+        }
+        const float facing = a * 57.29578f;
+        SpawnProp("Fortress2", {p.x + std::sin(a) * 1.5f, p.z + std::cos(a) * 1.5f}, facing);
+        Spawned pair = SpawnGroup(TEast, garrison.id, 2, {p.x - std::sin(a) * 1.5f, p.z - std::cos(a) * 1.5f}, 2, 0.5f);
+        pair.atObjective = true; // (defenders of the town)
+        Waypoints(pair.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setFormDir " + Num(facing) +
+                                  "; {_x stop true} forEach units gpcampgroup");
+        if (k == 0 && !pair.soldiers.empty() && pair.soldiers[0])
+        {
+            // the machine gun beside the sandbags, the first man on it
+            const Pos mg{p.x + std::cos(a) * 3, p.z - std::sin(a) * 3};
+            GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(pair.soldiers[0].GetLink())));
+            Exec("gpcampmg = \"M2StaticMGE\" createVehicle " + ScriptPos(mg) + "; gpcampmg setPos " + ScriptPos(mg) +
+                 "; gpcampmg setDir " + Num(facing) + "; gpcampman moveInGunner gpcampmg");
+        }
+        s_spawned.push_back(std::move(pair));
+        used += 2;
+    }
+    return used;
+}
+
 void BuildMission()
 {
     s_spawned.clear();
@@ -2060,6 +2231,12 @@ void BuildMission()
                 left -= 3;
             }
         }
+        // a town on guard (2 towns or more taken): strongpoints at its edge
+        if (site && site->kind != SiteKind::Hill && EnemyPosture(s_state) >= 1 && left >= 6)
+        {
+            const bool big = site->kind == SiteKind::City || site->kind == SiteKind::Capital || site->features;
+            left -= BuildStrongpoints(*garrison, big ? 3 : 2, std::min(left - 4, big ? 6 : 4));
+        }
         // a pair further out round the objective, 150 m: by day for a
         // garrison of 6 or more, at night for one of 4 or more
         if (left >= (night ? 4 : 6))
@@ -2138,6 +2315,11 @@ void BuildMission()
         // comes in to reinforce the objective when the assault begins)
         if (Distance(at, s_mission.centre) > s_mission.boundary + (road ? 2000.f : 0.f))
         {
+            continue;
+        }
+        if (u.kind == UnitKind::DefenceLine)
+        {
+            SpawnDefenceLine(u, budget);
             continue;
         }
         const int n = std::min({u.strength, MaxGroupSize, budget});
@@ -3118,7 +3300,7 @@ void UpdateRunning()
         {
             s_secondaryDone = true;
             ObjectiveStatus(2, "DONE");
-            Hint("Secondary objective: the checkpoint is cleared.");
+            Hint("Secondary objective: the " + SecondaryName(s_state, s_mission) + " is cleared.");
             LOG_INFO(Mission, "Campaign: secondary objective done");
         }
     }

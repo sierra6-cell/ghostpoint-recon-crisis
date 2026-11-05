@@ -1099,3 +1099,85 @@ TEST_CASE("Campaign: strategic points are held in strength, worth more, and give
         CHECK(next.lossCost == HospitalLossCost);
     }
 }
+
+TEST_CASE("Campaign: the enemy digs in as towns fall: strongpoints, then treeline defence lines", "[campaign]")
+{
+    CampaignState s = Front(); // the base, Near/Far/Side (6 each), the capital (80)
+    CHECK(EnemyPosture(s) == 0);
+    // towns taken since the landing
+    auto take = [&](const std::string& name, Pos at)
+    {
+        Site site;
+        site.id = s.nextId++;
+        site.name = name;
+        site.kind = SiteKind::Village;
+        site.pos = at;
+        site.owner = Side::West;
+        s.sites.push_back(site);
+    };
+    take("A", {1000, 4000});
+    take("B", {1000, 3000});
+    CHECK(EnemyPosture(s) == 1);
+    take("C", {1000, 2000});
+    take("D", {1000, 1000});
+    CHECK(EnemyPosture(s) == 2);
+
+    const int capitalUnit = s.units[3].id; // 80 at the capital
+    const int nearUnit = s.units[0].id;    // 6 at Near: too few to dig in
+    MissionOffer recon;
+    recon.id = 96;
+    recon.type = MissionType::Recon;
+    recon.siteId = 3; // Far
+    recon.objective = {3800, 6100};
+    MissionResult r;
+    r.offerId = recon.id;
+    r.friendlyStart = 4;
+    const auto lines = Apply(s, recon, r);
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("digging in") != std::string::npos; }));
+    std::vector<const Unit*> dug;
+    for (const Unit& u : s.units)
+    {
+        if (u.kind == UnitKind::DefenceLine && u.strength > 0)
+        {
+            dug.push_back(&u);
+        }
+    }
+    REQUIRE(dug.size() == 2); // the capital's two (the villages are too weak)
+    for (const Unit* u : dug)
+    {
+        CHECK(u->guards == 5);
+        CHECK(u->siteId == -1);
+        CHECK(u->strength >= 3);
+        CHECK(std::abs(Distance(u->pos, {9000, 6000}) - DefenceLineOut) < 1);
+    }
+    CHECK(s.FindUnit(capitalUnit)->strength == 80 - dug[0]->strength - dug[1]->strength);
+    CHECK(s.FindUnit(nearUnit)->strength == 6);
+    // saved
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(Save(back) == Save(s));
+
+    // the capital taken: its lines fall back with it (to the nearest garrison)
+    for (Site& site : s.sites)
+    {
+        if (site.id == 5)
+        {
+            site.owner = Side::West;
+        }
+    }
+    s.units[3].strength = 0;
+    Apply(s, recon, r);
+    for (const Unit& u : s.units)
+    {
+        if (u.kind == UnitKind::DefenceLine && u.guards == 5) // (the men gone to another town may dig in there)
+        {
+            CHECK(u.strength == 0);
+        }
+    }
+    // alert: within 3 km of a fight in the last day
+    s.lastFight = {3800, 6100};
+    s.lastFightAt = 1000;
+    CHECK(DefenceAlert(s, {4000, 6000}, 1500));
+    CHECK_FALSE(DefenceAlert(s, {4000, 6000}, 1000 + 25 * 60));
+    CHECK_FALSE(DefenceAlert(s, {9000, 6000}, 1500));
+}

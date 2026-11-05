@@ -106,6 +106,7 @@ enum class UnitKind
     Patrol,   // moving infantry
     Headquarters,
     Checkpoint, // a few men holding a crossroads
+    DefenceLine, // dug in at a treeline covering a town
 };
 
 // NATO echelon by strength: team up to 5, squad up to 13, platoon up to 45,
@@ -130,6 +131,7 @@ struct Unit
     int siteId = -1;  // the site it holds, or -1
     float morale = 1; // 0..1, for later phases
     Pos route;        // a road patrol's other end (it walks pos to route and back); = pos otherwise
+    int guards = -1;  // a defence line: the site whose approaches it holds
 };
 
 // What one side believes about one enemy unit.
@@ -319,6 +321,9 @@ struct CampaignState
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
     std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
     std::vector<TeamRecord> teams;     // each callsign's missions and men lost
+    // the last fight (an assault, or the team seen): what puts the lines on alert
+    Pos lastFight;
+    int64_t lastFightAt = -1;
 
     const Site* FindSite(int id) const;
     Site* FindSite(int id);
@@ -374,6 +379,22 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
 int AddFeatures(CampaignState& state, const std::vector<SiteSeed>& seeds);
 // Whether the West holds a site with `feature`.
 bool HeldFeature(const CampaignState& state, uint32_t feature);
+// An offer's secondary objective: "checkpoint" or "defence line".
+std::string SecondaryName(const CampaignState& state, const MissionOffer& offer);
+// The East's posture, as the war goes against it: at first its garrisons sit
+// in the town squares, not expecting attack (0); with 2 or more towns taken
+// it fortifies the towns (sandbagged strongpoints, emplaced machine guns at
+// their edges) (1); with 4 or more it also holds defence lines in the
+// treelines round them (2): DefenceLine units of 3 to 6 (more with
+// commotion), sandbagged at the edge of the woods 250 to 400 m out towards
+// us, a tent and a fire deeper in, a pair walking the edge. A town's line
+// falls back with its garrison when the town is taken.
+int EnemyPosture(const CampaignState& state);
+constexpr float DefenceLineOut = 320;
+constexpr int MaxDefenceLine = 6;
+// A defence line on alert (a fight within 3 km in the last day): its fires
+// are out.
+bool DefenceAlert(const CampaignState& state, Pos at, int64_t now);
 
 // The missions the player can pick now.
 std::vector<MissionOffer> Offers(const CampaignState& state);

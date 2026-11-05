@@ -168,6 +168,33 @@ map; the STRATEGIC POINTS section lists who holds each and what it gives.
 - To come: the airfield's precision strikes and parachute insertions, fuel
   and the base's heavier armour, artillery's range from high ground.
 
+## The enemy digs in
+
+At first the East's garrisons sit in the town squares, not expecting attack.
+As the war goes against it, it digs in (counting the sites taken since the
+landing):
+
+- 2 or more: its towns are on guard: sandbagged strongpoints at a town's
+  edge facing the way in, 100 m out (2, or 3 for a city, the capital or a
+  strategic point), two of the garrison in each, the first with an emplaced
+  machine gun.
+- 4 or more: also defence lines in the treelines round every town held by 8
+  or more (two round a city, the capital or a strategic point), 320 m out
+  towards our nearest site, each 3 or 4 of the garrison: sandbags just
+  inside the edge of the woods, the men prone behind them (the leader with
+  binoculars), an A-tent and a fire 25 to 30 m deeper in, and a pair
+  walking the edge. The fire is lit unless the line is on alert (a fight
+  within 3 km in the last day: then out, and the men awake). Commotion
+  makes the lines near the fight stronger (up to 6); a town taken, its
+  lines fall back to the nearest garrison.
+- A defence line is a unit of its own: seen on a recon or reported by grid
+  (as infantry), it is in intel. One known on the way in is the assault's
+  secondary objective (like a checkpoint); the lines known round the
+  objective count towards the support intel calls for; and the fire teams
+  never take their waiting position within 300 m of an enemy intel knows of
+  (the objective's own garrison aside). Like a patrol, a line that makes the
+  team out warns the garrison.
+
 ## Weather
 
 Not random from mission to mission but on the campaign clock: a front over
