@@ -169,7 +169,12 @@ hours it is not refreshed.
 - Requisition points: 100 for a taken site or 60 for a recon, 10 per enemy
   killed, up to 50 for bringing the team back, 25 for a command post's
   documents, 40 for a secondary objective; 25 off when a patrol warned the
-  garrison. They are spent in the **armory** on the campaign screen, each
+  garrison; 15 a recon report line roughly right. The fire teams sent with
+  an assault are paid for too: 30 a team, 10 a man of theirs lost (the
+  landing's are free), and an assault gets only what requisition pays
+  for, up to what intel calls for (the offer says when it falls short), so
+  an inflated recon report costs. They are spent in the **armory** on the
+  campaign screen, each
   item once the task force holds enough sites: double magazines (100, no
   site), reflex sights (100, 1 site), the Aimpoint (and the M4 CCO; 150, 1),
   the ACOG (200, 2), suppressors (300, 1), the M240 and MG3 for the gunners
@@ -179,7 +184,7 @@ hours it is not refreshed.
   those weapons, attachment options and the class are not on the gear
   screen (a soldier keeps what he has); everything else is there from the
   start: iron sights and single magazines, the M249 and M60 for the
-  gunners. The OICW, M98, L96 and PSG-1 are out of the campaign for now
+  gunners. The OICW, M98, L96, PSG-1, SA80 and MM1 are out of the campaign for now
   (the snipers have the M24 and M21, then the SR-25 and M82).
 - The gear screen has a class choice for each soldier (Rifleman, Support,
   Specialist, and Sniper once bought): his weapons are then picked from that

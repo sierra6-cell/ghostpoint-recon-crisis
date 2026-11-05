@@ -761,12 +761,21 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                 continue;
             }
             o.insertion = Towards(site->pos, from->pos, std::min(600.f, d * 0.8f));
-            o.friendlySupport = SupportFor(i.high);
+            // what intel calls for, as far as requisition pays for it
+            o.supportWanted = SupportFor(i.high);
+            o.friendlySupport =
+                std::min(o.supportWanted, std::max(0, state.requisition) / SupportTeamCost * FireTeam);
             Finish(o, AssaultMargin);
             AddSecondary(state, o);
             o.title = "Assault " + site->name;
             o.brief = "Intel puts " + RangeText(i.low, i.high) + " enemy at " + site->name + ". Clear it and hold it." +
-                      (o.friendlySupport ? " " + Capitalised(SupportText(o.friendlySupport)) + " attacks with you."
+                      (o.friendlySupport ? " " + Capitalised(SupportText(o.friendlySupport)) + " attacks with you (" +
+                                               std::to_string(o.friendlySupport / FireTeam * SupportTeamCost) +
+                                               " requisition)."
+                                         : std::string()) +
+                      (o.supportWanted > o.friendlySupport
+                           ? " Intel calls for " + SupportText(o.supportWanted) + ": requisition " +
+                                 (o.friendlySupport ? "pays for only one." : "pays for none.")
                                          : std::string()) +
                       (o.secondaryUnitId >= 0 ? " Secondary: the checkpoint on the way in." : "");
             assaults.push_back({o, d});
@@ -825,6 +834,15 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         o.start = StartTime(o.type, state.minutes + PlanningMinutes);
     }
     return offers;
+}
+
+int SupportCost(const MissionOffer& offer, int supportLost)
+{
+    if (offer.landing)
+    {
+        return 0;
+    }
+    return offer.friendlySupport / FireTeam * SupportTeamCost + std::max(0, supportLost) * SupportLossCost;
 }
 
 int SupportFor(int enemy)
@@ -1187,7 +1205,8 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     {
         points = std::max(0, points - AlertPenalty);
     }
-    return points;
+    // the fire teams sent, and the men of theirs lost
+    return points - SupportCost(offer, result.supportLost);
 }
 
 void EstimateFromSeen(int seen, UnitKind kind, int& low, int& high)
@@ -1396,6 +1415,16 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     {
         lines.push_back(std::to_string(result.friendlyLost) + " of the team lost; replacements arrive.");
     }
+    if (const int cost = SupportCost(offer, result.supportLost); cost > 0)
+    {
+        lines.push_back("The fire teams: " + std::to_string(offer.friendlySupport / FireTeam * SupportTeamCost) +
+                        " requisition to send" +
+                        (result.supportLost > 0 ? ", " + std::to_string(result.supportLost * SupportLossCost) +
+                                                      " for the " + std::to_string(result.supportLost) +
+                                                      " of theirs lost"
+                                                : std::string()) +
+                        " (-" + std::to_string(cost) + ").");
+    }
     if (Unit* team = state.FindUnit(state.playerUnitId))
     {
         team->strength = PlayerTeam;
@@ -1518,7 +1547,9 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
 
     const int points = RequisitionFor(offer, result);
     state.requisition += points;
-    lines.push_back("Requisition +" + std::to_string(points) + " (total " + std::to_string(state.requisition) + ").");
+    state.requisition = std::max(0, state.requisition);
+    lines.push_back("Requisition " + std::string(points >= 0 ? "+" : "") + std::to_string(points) + " (total " +
+                    std::to_string(state.requisition) + ").");
 
     // destroyed units leave the war and the intel
     state.intel.erase(std::remove_if(state.intel.begin(), state.intel.end(),
@@ -1892,7 +1923,7 @@ bool Unlock(CampaignState& state, const std::string& id)
 bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)
 {
     // out of the campaign for now
-    for (const char* withdrawn : {"GR_OICW", "GR_OICWGL", "GR_M98", "GR_L96", "GR_PSG1"})
+    for (const char* withdrawn : {"GR_OICW", "GR_OICWGL", "GR_M98", "GR_L96", "GR_PSG1", "GR_SA80", "GR_MM1"})
     {
         if (SameText(withdrawn, weaponClass))
         {

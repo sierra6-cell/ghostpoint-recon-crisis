@@ -127,6 +127,7 @@ struct MissionOffer
     float boundary = 0;      // radius round the middle of insertion and objective
     Pos centre;              // the boundary's centre
     int friendlySupport = 0; // an AI rifle squad sent along (soldiers), 0 = none
+    int supportWanted = 0;   // what intel calls for (more than friendlySupport: not paid for)
     // an assault's secondary objective: a checkpoint intel knows of on the
     // way in (-1: none), and where intel puts it
     int secondaryUnitId = -1;
@@ -285,6 +286,12 @@ std::vector<MissionOffer> Offers(const CampaignState& state);
 // 9, two above that.
 constexpr int FireTeam = 4;
 int SupportFor(int enemy);
+// The support is paid for out of requisition: SupportTeamCost a fire team
+// sent (an assault gets what requisition pays for, up to what intel calls
+// for), SupportLossCost a man of theirs lost; the landing's is free.
+constexpr int SupportTeamCost = 30;
+constexpr int SupportLossCost = 10;
+int SupportCost(const MissionOffer& offer, int supportLost);
 // "a fire team of 4" / "two fire teams of 4"
 std::string SupportText(int soldiers);
 
@@ -336,7 +343,7 @@ const char* EchelonName(Echelon echelon);
 // one: "Suppress") and kit classes (the gear screen's class choice:
 // "Sniper"), for so many points, once the task force holds so many sites
 // (and has bought the item it `needs` first). Everything not in an item is
-// there from the start, except the OICW, M98, L96 and PSG1, out of the
+// there from the start, except the OICW, M98, L96, PSG1, SA80 and MM1, out of the
 // campaign for now.
 struct ArmoryItem
 {

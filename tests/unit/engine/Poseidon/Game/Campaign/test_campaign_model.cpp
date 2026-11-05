@@ -212,15 +212,39 @@ TEST_CASE("Campaign: support comes in fire teams of 4, one or two by the enemy",
     CHECK(SupportFor(40) == 8);
     CHECK(SupportText(4) == "a fire team of 4");
     CHECK(SupportText(8) == "two fire teams of 4");
-    // offers follow it
-    const CampaignState s = Front(); // Near, Side: intel 4-8
+    // offers follow it, as far as requisition pays for it
+    CampaignState s = Front(); // Near, Side: intel 4-8
+    s.requisition = 100;
     for (const MissionOffer& o : Offers(s))
     {
         if (o.type == MissionType::Assault)
         {
             CHECK(o.friendlySupport == SupportFor(8));
+            CHECK(o.supportWanted == SupportFor(8));
         }
     }
+    // none paid for: none sent, and the offer says so
+    s.requisition = 20;
+    for (const MissionOffer& o : Offers(s))
+    {
+        if (o.type == MissionType::Assault)
+        {
+            CHECK(o.friendlySupport == 0);
+            CHECK(o.brief.find("pays for none") != std::string::npos);
+        }
+    }
+    // sending a team and losing two of it costs; the landing's is free
+    MissionOffer assault;
+    assault.type = MissionType::Assault;
+    assault.friendlySupport = 4;
+    CHECK(SupportCost(assault, 2) == SupportTeamCost + 2 * SupportLossCost);
+    MissionResult r;
+    r.friendlyStart = 4;
+    MissionResult lost = r;
+    lost.supportLost = 2;
+    CHECK(RequisitionFor(assault, lost) == RequisitionFor(assault, r) - 2 * SupportLossCost);
+    assault.landing = true;
+    CHECK(SupportCost(assault, 2) == 0);
 }
 
 TEST_CASE("Campaign: patrols on the roads between towns, checkpoints at crossroads out of town", "[campaign]")
@@ -746,6 +770,8 @@ TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow",
     CHECK_FALSE(WeaponAllowed(s, "GR_OICW"));
     CHECK_FALSE(WeaponAllowed(s, "GR_OICWGL"));
     CHECK_FALSE(OptionAllowed(s, "MasterKey"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_SA80"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_MM1"));
     CHECK_FALSE(KitAllowed(s, "BlackOps"));
     // and the rest there from the start
     CHECK(WeaponAllowed(s, "GR_M249"));
