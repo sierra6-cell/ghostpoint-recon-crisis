@@ -198,6 +198,10 @@ float s_outroStart = 0;        // the outro began (s_clock)
 void ShowDebrief();
 // an outpost's chairs by its TV table, for men off duty
 std::vector<Post> s_seats;
+// a town's observation post: on a hill this far from it, this much higher
+constexpr float ObservationPostNear = 300;
+constexpr float ObservationPostFar = 1500;
+constexpr float ObservationPostAbove = 25;
 
 unsigned int (*s_makeTexture)(const unsigned char*, int, int) = nullptr;
 void (*s_freeTexture)(unsigned int) = nullptr;
@@ -999,7 +1003,7 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
         Manned,   // a sandbagged position, a man behind it
         Intel,    // the command post's map table: documents to take
         Covering, // a camo net over what was placed just before it
-        Seat,     // a chair a man off duty sits on, facing the way it does
+        Seat,     // a spot on the ground a man off duty sits on (no prop), facing the way it does
     };
     struct Prop
     {
@@ -1017,21 +1021,28 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
         {"Tablemap", -4, -18, 0, 2, Intel},        {"Radio", -5.5f, -18, 0, 0, Plain},
         {"ReammoBoxEast", 5, -19, 0, 1.5f, Plain}, {"ShedSmall", 5, -19, 0, 0, Covering},
         {"Barrels", 7, -21, 0, 1.5f, Plain},       {"UAZ", 15, -27, 180, 4, Plain},
-        {"Shed", 15, -27, 180, 0, Covering},       {"VideoTable", 12, -14, 180, 1.5f, Plain},
-        {"ChairSmall", 11, -16, 0, 0, Seat},       {"ChairSmall", 13, -16, 0, 0, Seat},
+        {"Shed", 15, -27, 180, 0, Covering},       {"VideoTable", 12, -14, 0, 1.5f, Plain},
+        // (the TV's screen is on the side its model faces away from: turned
+        // to the threat, it faces the two sitting on the ground behind it)
+        {nullptr, 11, -16.5f, 0, 0, Seat},         {nullptr, 13, -16.5f, 0, 0, Seat},
+        // the chairs by the command tent, out of the way
+        {"ChairSmall", -9, -27, 160, 1, Plain},    {"ChairSmall", -10.5f, -26, 200, 1, Plain},
     };
     std::vector<Post> posts;
     bool placed = false; // the last piece went in (a net only goes over it then)
     for (const Prop& prop : props)
     {
         const Pos p = spot(prop.right, prop.ahead);
+        // (a net only over the piece before it; a seat only by the TV, the
+        // piece before the seats)
         if (prop.role == Covering ? !placed
-                                  : (!StandingGround(p) || (prop.room > 0 && !ClearOfObjects(p, prop.room))))
+                                  : ((prop.role == Seat && !placed) || !StandingGround(p) ||
+                                     (prop.room > 0 && !ClearOfObjects(p, prop.room))))
         {
             placed = false;
             continue;
         }
-        placed = SpawnProp(prop.type, p, facing + prop.turn);
+        placed = !prop.type || SpawnProp(prop.type, p, facing + prop.turn);
         if (!placed)
         {
             continue;
@@ -1817,6 +1828,51 @@ void BuildMission()
                 left -= 2;
             }
         }
+        // a town's observation post, on a hill overlooking it: by chance
+        // (half the time, the same for a town on the same turn) when there is
+        // one, 3 of the garrison prone behind sandbags watching the way in;
+        // if they make the team out, the garrison is warned
+        if (site && site->kind != SiteKind::Hill)
+        {
+            const Pos* hill = nullptr;
+            const float townY = GLandscape->SurfaceY(s_mission.objective.x, s_mission.objective.z);
+            float best = 0;
+            for (const Site& h : s_state.sites)
+            {
+                const float d = Distance(h.pos, s_mission.objective);
+                if (h.kind != SiteKind::Hill || h.id == s_mission.siteId || d < ObservationPostNear ||
+                    d > ObservationPostFar || h.owner == Side::West || s_state.GarrisonOf(h.id))
+                {
+                    continue;
+                }
+                const float above = GLandscape->SurfaceY(h.pos.x, h.pos.z) - townY;
+                if (above >= ObservationPostAbove && (!hill || d < best))
+                {
+                    hill = &h.pos;
+                    best = d;
+                }
+            }
+            const uint32_t roll =
+                (s_state.seed ^ uint32_t(s_mission.siteId) * 2654435761u ^ uint32_t(s_state.turn) * 40503u) >> 7;
+            if (hill && left >= 6 && roll % 2 == 0)
+            {
+                const Pos at = Nearest(*hill, 60, StandingGround);
+                const float facing = std::atan2(s_mission.insertion.x - at.x, s_mission.insertion.z - at.z) * 57.29578f;
+                const float a = facing / 57.29578f;
+                SpawnProp("Fortress2", {at.x + std::sin(a) * 1.5f, at.z + std::cos(a) * 1.5f}, facing);
+                Spawned post = SpawnGroup(TEast, garrison->id, 3, at, 3, 0.5f);
+                Waypoints(post.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setFormDir " + Num(facing) +
+                                          "; {_x setUnitPos \"DOWN\"; _x stop true} forEach units gpcampgroup");
+                if (!post.soldiers.empty() && post.soldiers[0])
+                {
+                    GiveWeapon(post.soldiers[0].GetLink(), "Binocular");
+                }
+                LOG_INFO(Mission, "Campaign: an observation post on the hill {:.0f} m from the objective",
+                         Distance(at, s_mission.objective));
+                s_spawned.push_back(std::move(post));
+                left -= 3;
+            }
+        }
         // a pair further out round the objective, 150 m: by day for a
         // garrison of 6 or more, at night for one of 4 or more
         if (left >= (night ? 4 : 6))
@@ -1855,7 +1911,7 @@ void BuildMission()
                 GWorld->GetGameState()->VarSet(
                     "gpcampman", GameValueExt(static_cast<Object*>(spawned.soldiers[k + 1 + posts.size()].GetLink())));
                 Exec("gpcampman setPos " + ScriptPos(s_seats[k].at) + "; gpcampman setDir " + Num(s_seats[k].dir) +
-                     "; gpcampman stop true; gpcampman action [\"SITDOWN\", gpcampman]");
+                     "; gpcampman stop true; gpcampman switchMove \"EffectStandSitDown\"");
             }
             s_spawned.push_back(std::move(spawned));
             left -= n;
@@ -2538,7 +2594,23 @@ void Finish(bool won)
         }
         if (s.maxSeen > 0)
         {
-            r.spotted.push_back({s.unitId, s.maxSeen, ToPos(s.seenAt)});
+            // one unit in several groups (a garrison, its sentries, its
+            // observation post): what was seen of each, added up, where the
+            // most of it was
+            auto same = std::find_if(r.spotted.begin(), r.spotted.end(),
+                                     [&](const Spotted& sp) { return sp.unitId == s.unitId; });
+            if (same == r.spotted.end())
+            {
+                r.spotted.push_back({s.unitId, s.maxSeen, ToPos(s.seenAt)});
+            }
+            else
+            {
+                if (s.maxSeen > same->seen)
+                {
+                    same->pos = ToPos(s.seenAt);
+                }
+                same->seen += s.maxSeen;
+            }
         }
     }
     s_debrief = Apply(s_state, s_mission, r);

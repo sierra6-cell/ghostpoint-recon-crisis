@@ -109,8 +109,12 @@ Missions.
      or 4 behind sandbags at crossroads out of town (read from the road net,
      at most 10); none known to intel at the start. Round the objective a
      pair walks a 150 m loop (by day for a garrison of 6 or more, at night
-     of 4 or more), and two men sit at an outpost's TV table. If a patrol or
-     checkpoint makes the team out before the assault, the garrison goes on
+     of 4 or more), and two men sit on the ground watching an outpost's TV
+     (its chairs by the command tent). A town garrison of 6 or more has, half
+     the time, an observation post of 3 on the nearest hill 300 m to 1.5 km
+     from it and 25 m or more above it, prone behind sandbags with
+     binoculars, watching the way in. If a patrol, checkpoint or observation
+     post makes the team out before the assault, the garrison goes on
      alert, the nearest other group within 1.2 km comes to reinforce it, and
      the mission pays 25 less requisition. On a recon the garrison making
      the team out counts the same.
