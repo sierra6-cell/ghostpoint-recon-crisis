@@ -709,6 +709,7 @@ void WeaponType::InitShape() const
                 _partKind.Resize(n);
                 _partMode.Resize(n);
                 _partMagazines.Resize(n);
+                _casingPart = -1;
                 const ParamEntry* magazines = _parClass->FindEntry("partMagazines");
                 for (int i = 0; i < n; i++)
                 {
@@ -751,6 +752,27 @@ void WeaponType::InitShape() const
                         _partKind[i] = PartModeSwitch;
                         _partMode[i] = RString(s + 11);
                     }
+                    else if (strcmp(s, "charginghandleforward") == 0)
+                    {
+                        _partKind[i] = PartChargingForward;
+                    }
+                    else if (strcmp(s, "charginghandlerear") == 0)
+                    {
+                        _partKind[i] = PartChargingRear;
+                    }
+                    else if (_loadSequence && strcmp(s, "venturiclosed") == 0)
+                    {
+                        _partKind[i] = PartVenturiClosed;
+                    }
+                    else if (_loadSequence && strcmp(s, "venturiopen") == 0)
+                    {
+                        _partKind[i] = PartVenturiOpen;
+                    }
+                    else if (_loadSequence && strcmp(s, "casing") == 0)
+                    {
+                        _partKind[i] = PartCasing;
+                        _casingPart = i;
+                    }
                     else if (strncmp(s, "magazine", 8) == 0 || _partMagazines[i].GetLength() > 0 ||
                              (strlen(s) > 4 && strcmp(s + strlen(s) - 4, "_mag") == 0))
                     {
@@ -790,6 +812,18 @@ void WeaponType::InitShape() const
                         }
                     }
                 }
+                // a loaded weapon's venturi's hinge and its spent case's way out
+                if (_loadSequence)
+                {
+                    _venturi.Init(_model, "venturiclosed", nullptr, "osa venturi", nullptr, true);
+                    _casingOut = VZero;
+                    Shape* mem = _model->MemoryLevel();
+                    if (mem && mem->PointIndex("casing start") >= 0 && mem->PointIndex("casing end") >= 0)
+                    {
+                        _casingOut = mem->NamedPosition("casing end") - mem->NamedPosition("casing start");
+                    }
+                    _model->AllowAnimation();
+                }
             }
         }
     }
@@ -814,7 +848,72 @@ void WeaponType::DeinitShape() const
     _partMode.Clear();
     _partMagazines.Clear();
     _barrel.Deinit();
+    _venturi.Deinit();
     _beltRounds.Clear();
+}
+
+namespace
+{
+// A loaded weapon's reload (loadSequence), by its progress 0 to 1: the venturi
+// swung open (to LoadOpened), the spent case slid out (LoadEjectFrom to
+// LoadEjectTo), the new round through its places 1 to 4 (from LoadRoundFrom,
+// LoadRoundEach apart), seated in the last (LoadSeat), the venturi swung shut
+// (from LoadClosing)
+constexpr float LoadOpened = 0.15f;
+constexpr float LoadEjectFrom = 0.15f;
+constexpr float LoadEjectTo = 0.35f;
+constexpr float LoadRoundFrom = 0.35f;
+constexpr float LoadRoundEach = 0.12f;
+constexpr int LoadSeat = 4;
+constexpr float LoadClosing = 0.8f;
+
+// the new round's place (1 to LoadSeat; 0: not yet in)
+int LoadRoundPlace(float p)
+{
+    if (p < LoadRoundFrom)
+    {
+        return 0;
+    }
+    return std::min(LoadSeat, 1 + static_cast<int>((p - LoadRoundFrom) / LoadRoundEach));
+}
+
+// how far open the venturi is (0 shut, 1 open)
+float LoadVenturiOpen(float p)
+{
+    if (p < 0 || p >= 1)
+    {
+        return 0;
+    }
+    if (p < LoadOpened)
+    {
+        return p / LoadOpened;
+    }
+    if (p < LoadClosing)
+    {
+        return 1;
+    }
+    return (1 - p) / (1 - LoadClosing);
+}
+} // namespace
+
+void WeaponType::AnimateLoad(LODShape* shape, int level, float progress) const
+{
+    if (!_loadSequence || !shape)
+    {
+        return;
+    }
+    // (always: a shut venturi and the case in place put the model back)
+    if (_venturi.GetSelection(level) >= 0)
+    {
+        _venturi.Rotate(shape, _venturiAngle * LoadVenturiOpen(progress), level);
+    }
+    if (_casingPart >= 0 && _casingPart < _parts.Size() && _parts[_casingPart].GetSelection(level) >= 0)
+    {
+        const float out = progress >= LoadEjectFrom && progress < LoadEjectTo
+                              ? (progress - LoadEjectFrom) / (LoadEjectTo - LoadEjectFrom)
+                              : 0.0f;
+        _parts[_casingPart].Transform(shape, Matrix4(MTranslation, _casingOut * out), level);
+    }
 }
 
 void WeaponType::ShowParts(const PartState& state) const
@@ -837,6 +936,18 @@ void WeaponType::ShowParts(const PartState& state) const
         own.Lower();
         shown = ";" + own + ";";
     }
+    // a charging handle: pulled back at the reload's start, the magazine out
+    // only after it is (ChargingMagazineOut of the reload's animation) and in
+    // again before its end, when the handle goes forward
+    constexpr float ChargingMagazineOut = 0.15f, ChargingMagazineIn = 0.85f;
+    bool charging = false;
+    for (int i = 0; i < _partKind.Size(); i++)
+    {
+        charging = charging || _partKind[i] == PartChargingForward;
+    }
+    const bool magazineOut =
+        state.reloading && (!charging || state.reloadPhase < 0 ||
+                            (state.reloadPhase >= ChargingMagazineOut && state.reloadPhase < ChargingMagazineIn));
     for (int i = 0; i < _parts.Size(); i++)
     {
         const bool otherMagazine =
@@ -848,9 +959,41 @@ void WeaponType::ShowParts(const PartState& state) const
                              (kind == PartBipodOpen && !state.bipodOpen) || (kind == PartPouch && state.reloading) ||
                              (kind == PartAmmoBox && (state.foreignMagazine || state.reloading)) ||
                              (kind == PartSpareMagazine && (!state.foreignMagazine || state.reloading)) ||
-                             (kind == PartMagazine && state.reloading) ||
+                             (kind == PartMagazine && magazineOut) ||
+                             (kind == PartChargingForward && state.reloading) ||
+                             (kind == PartChargingRear && !state.reloading) ||
                              (kind == PartModeSwitch && state.mode.GetLength() > 0 && stricmp(state.mode, _partMode[i]) != 0) ||
                              (kind > PartRound && (state.foreignMagazine || (state.ammo >= 0 && state.ammo < kind - PartRound)));
+            if (_loadSequence)
+            {
+                // a loaded weapon's reload's stages (LoadStage)
+                const float p = state.loadProgress;
+                const bool loading = p >= 0 && p < 1;
+                bool hide = false;
+                if (kind == PartVenturiOpen)
+                {
+                    hide = true; // (the closed one turned open instead)
+                }
+                else if (kind == PartCasing)
+                {
+                    hide = !loading || p < LoadEjectFrom || p >= LoadEjectTo;
+                }
+                else if (kind > PartRound)
+                {
+                    // the new round in its place, the last its seat: there loaded
+                    const int place = kind - PartRound;
+                    hide = loading ? LoadRoundPlace(p) != place : !(place == LoadSeat && state.ammo > 0);
+                }
+                if (_partHidden[i] || hide)
+                {
+                    _parts[i].Hide(_model, level);
+                }
+                else
+                {
+                    _parts[i].Unhide(_model, level);
+                }
+                continue;
+            }
             if (_partHidden[i] || off || otherMagazine)
             {
                 _parts[i].Hide(_model, level);
@@ -860,6 +1003,11 @@ void WeaponType::ShowParts(const PartState& state) const
                 _parts[i].Unhide(_model, level);
             }
         }
+    }
+    // a loaded weapon's venturi and spent case, as far as its reload is
+    for (int level = 0; _loadSequence && level < _model->NLevels(); level++)
+    {
+        AnimateLoad(_model, level, state.loadProgress);
     }
 }
 
@@ -1048,6 +1196,15 @@ void WeaponType::Init(const char* name)
     if (const ParamEntry* entry = cls.FindEntry("recoilShiftSide"))
     {
         _recoilShiftSide = *entry;
+    }
+    _loadSequence = false;
+    if (const ParamEntry* entry = cls.FindEntry("loadSequence"))
+    {
+        _loadSequence = static_cast<int>(*entry) != 0;
+    }
+    if (const ParamEntry* entry = cls.FindEntry("venturiAngle"))
+    {
+        _venturiAngle = *entry;
     }
 
     WeaponHandling::WeaponTraits traits;

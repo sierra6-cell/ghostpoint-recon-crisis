@@ -55,6 +55,12 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
         state.reloading = (slot._magazine && slot._magazine->_reloadMagazine > 0) ||
                           (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
                            GetMagazineSlot(_currentWeapon)._weapon == weapon && IsActionInProgress(MFReload));
+        // (how far his reload animation is, with the weapon in his hands)
+        if (_gestureContext && _gestureContext->function == MFReload && _currentWeapon >= 0 &&
+            _currentWeapon < NMagazineSlots() && GetMagazineSlot(_currentWeapon)._weapon == weapon)
+        {
+            state.reloadPhase = std::clamp(_gestureTime, 0.0f, 1.0f);
+        }
         // another weapon's magazine in it (the weapon's own is its muzzle's first)
         state.foreignMagazine = slot._magazine && slot._muzzle->_magazines.Size() > 0 &&
                                 slot._magazine->_type != slot._muzzle->_magazines[0];
@@ -73,6 +79,39 @@ WeaponType::PartState Man::PartStateOf(const WeaponType* weapon) const
             RString mode = set._magazine->_type->_modes[set._mode]->GetName();
             mode.Lower();
             state.mode = mode;
+        }
+        // a loaded weapon's reload, how far through: alone, his reload's
+        // animation the first part of it (as long as it is against the hold
+        // after it, CrewServed::AloneHold), the hold the rest; with his
+        // assistant loading it, the reload's time alone
+        if (weapon->LoadSequence())
+        {
+            const GestureInfo* gesture = ActiveGesture();
+            const bool inHands = _currentWeapon >= 0 && _currentWeapon < NMagazineSlots() &&
+                                 GetMagazineSlot(_currentWeapon)._weapon == weapon;
+            if (inHands && gesture && gesture->speed > 0 && _gestureContext && _gestureContext->function == MFReload)
+            {
+                const float animation = 1 / gesture->speed;
+                const float hold = std::max(CrewServed::AloneHold(this, weapon) * GetInvAbility(), 0.01f);
+                _loadFrom = animation / (animation + hold);
+                _loadMagazine = nullptr;
+                state.loadProgress = std::clamp(_gestureTime, 0.0f, 1.0f) * _loadFrom;
+            }
+            else if (slot._magazine && slot._magazine->_reloadMagazine > 0)
+            {
+                const float left = slot._magazine->_reloadMagazine;
+                if (slot._magazine.GetRef() != _loadMagazine || left > _loadTotal)
+                {
+                    _loadMagazine = slot._magazine.GetRef();
+                    _loadTotal = left;
+                }
+                state.loadProgress = _loadFrom + (1 - _loadFrom) * (1 - left / std::max(_loadTotal, 0.01f));
+            }
+            else
+            {
+                _loadMagazine = nullptr;
+                _loadFrom = 0;
+            }
         }
         break;
     }

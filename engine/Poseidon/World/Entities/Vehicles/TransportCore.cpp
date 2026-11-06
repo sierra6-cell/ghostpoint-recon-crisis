@@ -2440,7 +2440,11 @@ void Transport::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& trans
         DrawCrewMember(level, clipFlags, transform, invTransform, dist2, z2, lights, proxies._driverProxy, _driver,
                        Type()->_hideWeaponsDriver);
     }
-    if (_gunner && proxies._gunnerProxy.Present() &&
+    // (not the gunner himself, looking through his sight: his hands and head
+    // would be in the way, a static gun's gunner's above all)
+    const bool ownSight = GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner &&
+                          _gunner == GWorld->PlayerOn();
+    if (_gunner && proxies._gunnerProxy.Present() && !ownSight &&
         (!external || !IsGunnerHidden() || type->GetViewGunnerInExternal()))
     {
         DrawCrewMember(level, clipFlags, transform, invTransform, dist2, z2, lights, proxies._gunnerProxy, _gunner,

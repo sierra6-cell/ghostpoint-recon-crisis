@@ -346,7 +346,14 @@ public:
 	// switch showing a firing mode ("gasselector<mode>": `_partMode`, lower
 	// case); PartMagazine a magazine, taken out on reloading ("magazine...",
 	// "..._mag"; the belt's box and a spare magazine likewise); PartPlain any other
-	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartRound};
+	// (a loaded weapon's reload, loadSequence: PartVenturiClosed and PartVenturiOpen
+	// its venturi, "venturiclosed", "venturiopen"; PartCasing its spent case,
+	// "casing"; and its roundN the new round's Nth place going in: AnimateLoad;
+	// PartChargingForward and PartChargingRear a charging handle forward and
+	// pulled back on reloading, "charginghandleforward", "charginghandlerear":
+	// with one, the magazine is out only after the handle is back, and in again
+	// before it goes forward)
+	enum {PartPlain, PartBipodFolded, PartBipodOpen, PartPouch, PartAmmoBox, PartSpareMagazine, PartModeSwitch, PartMagazine, PartVenturiClosed, PartVenturiOpen, PartCasing, PartChargingForward, PartChargingRear, PartRound};
 	mutable AutoArray<int> _partKind;
 	mutable AutoArray<RString> _partMode;
 	// the magazine classes a part is (partMagazines[]: part, class, part, class...;
@@ -364,6 +371,15 @@ public:
 	// how far (degrees) each shot throws the aim to one side or the other
 	// (recoilShiftSide; the rifle twisting under a heavy recoil)
 	float _recoilShiftSide = 0;
+	// A weapon loaded at its breech (the Carl Gustav, loadSequence=1): in its
+	// reload the venturi opens (the closed one turned venturiAngle radians about
+	// "osa venturi"), the spent case slides out ("casing start" to "casing end"),
+	// the new round goes in (round1 to round4), the venturi closes (AnimateLoad)
+	bool _loadSequence = false;
+	float _venturiAngle = 0;
+	mutable AnimationRotation _venturi;
+	mutable Vector3 _casingOut;
+	mutable int _casingPart = -1;
 
 public:
 	WeaponType();
@@ -394,6 +410,8 @@ public:
 		bool foreignMagazine = false; // another weapon's magazine in it (an M249's STANAG)
 		RString mode;                 // its firing mode's name, lower case ("": not known)
 		RString magazine;             // the magazine's class in it, lower case ("": not known)
+		float loadProgress = -1;      // a loaded weapon's reload, 0 to 1 (-1: none): loadSequence
+		float reloadPhase = -1;       // how far his reload animation is, 0 to 1 (-1: none, or not known)
 	};
 	// Shows this weapon's parts in its model and hides the others (every LOD).
 	void ShowParts(const PartState &state) const;
@@ -402,6 +420,10 @@ public:
 	// its belt's rounds pulled one round towards the feed by a shot (sinceShot
 	// seconds ago; less than 0: none), over BeltPullTime (Poseidon::ShiftBelt)
 	void ShiftBelt(LODShape *shape, int level, float sinceShot) const;
+	// a loaded weapon's venturi and spent case as they are `progress` through
+	// its reload (0 to 1; -1: none, closed), in `level`
+	void AnimateLoad(LODShape *shape, int level, float progress) const;
+	bool LoadSequence() const {return _loadSequence;}
 };
 
 const WeaponType *FindBinocularWeapon(const RefArray<WeaponType> &weapons);

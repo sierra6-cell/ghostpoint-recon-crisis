@@ -9693,6 +9693,11 @@ def shown(ob):
         return False
     if any(c.hide_render or c.name.lower() == "ignore" for c in ob.users_collection):
         return False
+    if mode == "weapon":
+        # the user's parts, and of the stock LODs imported beside them only the
+        # first (its box gives the stock model's frame: C++ drops its faces)
+        n = ob.name.lower()
+        return "_proxy_lod" not in n or n.endswith("_lod0_0m")
     if mode == "gun":
         return any(c.name == "ViewGunner" or c == scene.collection for c in ob.users_collection)
     return True
@@ -9713,8 +9718,11 @@ def texture(mat):
     return textures[key]
 GROUPS = ("otocvez", "otochlaven")
 def belt_round(ob):
-    # "Round4" -> "round4" (a belt's round, its selection); "" for any other
+    # "Round4" -> "round4" (a belt's round, its selection), "AmmoBox" -> "ammobox"
+    # (its box, hidden while it is changed); "" for any other
     n = ob.name.lower()
+    if "ammobox" in n or "beltbox" in n:
+        return "ammobox" # (the AGS-17's AGS17_BeltBox)
     return n if n.startswith("round") and n[5:].isdigit() else ""
 # objects with none of the moving groups (rounds added to the belt) go with
 # what they sit on: the groups of the nearest grouped vertex
@@ -9731,7 +9739,7 @@ def inherited(ob):
     c = ob.matrix_world @ (sum((v.co for v in ob.data.vertices), mathutils.Vector()) / max(1, len(ob.data.vertices)))
     best = min(grouped, key=lambda g: (g[0] - c).length, default=None)
     return best[1] if best else {}
-levels = [(0, 1.0, 0.0)] if mode == "part" else [(0, 1.0, 0.0), (1, 0.6, 0.0), (2, 0.35, 0.15), (3, 0.2, 0.25)]
+levels = [(0, 1.0, 0.0)] if mode in ("part", "weapon") else [(0, 1.0, 0.0), (1, 0.6, 0.0), (2, 0.35, 0.15), (3, 0.2, 0.25)]
 for level, ratio, smallest in levels:
     lines.append("L %d" % level)
     for ob in meshes:
@@ -9765,6 +9773,12 @@ for level, ratio, smallest in levels:
                     ws.append((len(names), 1.0))
                 if ws:
                     lines.append("W %d %s" % (v.index, " ".join("%d %r" % w for w in ws)))
+        elif mode == "weapon":
+            # each object its own selection, by its name (the stock LOD: stocklod0)
+            n = ob.name.lower()
+            lines.append("G " + ("stocklod0" if "_proxy_lod" in n else n.replace(" ", "_")))
+            for v in me.vertices:
+                lines.append("W %d 0 1.0" % v.index)
         elif mode == "static":
             # all but the tripod turn and elevate (the gun and its cradle); a belt's
             # rounds (Round4, Round5...) also a selection each, pulled along when
@@ -9849,6 +9863,21 @@ for ob in scene.objects:
         p = xf(ob.matrix_world.translation, False)
         d = xfn((ob.matrix_world.to_3x3() @ mathutils.Vector((0, 0, 1))).normalized())
         lines.append("E %s %r %r %r %r %r %r" % (ob.name.replace(" ", "_"), p.x, p.y, p.z, d.x, d.y, d.z))
+# a part modelled closed and open (VenturiClosed, VenturiOpen, the same mesh
+# turned about its origin): the hinge, as empties: "<part>_hinge" at the
+# origin with the turn's axis, "<part>_angle" its angle (radians) as its
+# axis's x
+if mode == "weapon":
+    objects = {ob.name.lower(): ob for ob in scene.objects}
+    for name, closed in objects.items():
+        if not name.endswith("closed") or (name[:-6] + "open") not in objects:
+            continue
+        opened = objects[name[:-6] + "open"]
+        q = opened.matrix_world.to_quaternion() @ closed.matrix_world.to_quaternion().inverted()
+        axis, angle = q.to_axis_angle()
+        p = closed.matrix_world.translation
+        lines.append("E %s_hinge %r %r %r %r %r %r" % (name[:-6], p.x, p.y, p.z, axis.x, axis.y, axis.z))
+        lines.append("E %s_angle 0 0 0 %r 0 0" % (name[:-6], angle))
 with open(out, "w", encoding="utf-8") as f:
     f.write("\n".join(lines) + "\n")
 )PY";
@@ -11219,6 +11248,208 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
 }
 std::map<std::string, std::string> GM2PartModels; // CfgWeapons class -> model
 
+// The Carl Gustav from the user's model (<mod>\models\carlgustaf84.blend: the
+// stock carlgustav84_proxy imported, with the user's parts beside its LODs):
+// the parts its first LOD, each a selection by its object's name (CarlG_Body,
+// VenturiClosed and VenturiOpen, Casing, Round1 to Round4: the reload's
+// stages, WeaponType::AnimateLoad), in the stock model's frame (the stock
+// first LOD's box, which the import centred, put back where the stock model
+// has it); the stock model's other LODs and memory points, with the venturi's
+// hinge ("osa venturi": the closed one turned about it, venturiAngle far,
+// opens it) and the spent case's way out ("casing start", "casing end": the
+// user's Casing_ejection_direction, 0.6 m along it). Its CfgWeapons lines
+// (the model, its parts), "" without the .blend.
+std::string GCarlGustafConfig;
+std::vector<std::string> GCarlGustafParts;
+std::string BuildCarlGustaf(const fs::path& cwaDir, const fs::path& staging, const fs::path& work)
+{
+    if (GModelFolder.empty() || FindBlender().empty())
+    {
+        return "";
+    }
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == "carlgustaf84.blend")
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty())
+    {
+        return "";
+    }
+    std::vector<MLODW::WriterLod> lods = ReadStockModel(cwaDir, work / "stock", "carlgustav84_proxy");
+    const MLODW::WriterLod* stockVisual = FirstVisualLod(lods);
+    M2Dump dump = ReadM2Dump(blend, "weapon", work, {0, 0, 0});
+    if (!stockVisual || !dump.levels.count(0))
+    {
+        return "";
+    }
+    const M2Mesh& all = dump.levels[0];
+    // the frame: the stock first LOD's box here and in the stock model
+    GR::Vec3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (size_t p = 0; p < all.points.size(); p++)
+    {
+        if (all.groups[p].count("stocklod0"))
+        {
+            lo = {std::min(lo.x, all.points[p].x), std::min(lo.y, all.points[p].y), std::min(lo.z, all.points[p].z)};
+            hi = {std::max(hi.x, all.points[p].x), std::max(hi.y, all.points[p].y), std::max(hi.z, all.points[p].z)};
+        }
+    }
+    GR::Vec3 slo{FLT_MAX, FLT_MAX, FLT_MAX}, shi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (const auto& face : stockVisual->faces)
+    {
+        for (const auto& v : face.vertices)
+        {
+            const auto& p = stockVisual->points[v.point];
+            slo = {std::min(slo.x, p.x), std::min(slo.y, p.y), std::min(slo.z, p.z)};
+            shi = {std::max(shi.x, p.x), std::max(shi.y, p.y), std::max(shi.z, p.z)};
+        }
+    }
+    if (lo.x > hi.x || slo.x > shi.x)
+    {
+        return "";
+    }
+    const GR::Vec3 shift = Sub(Scale(Add(slo, shi), 0.5f), Scale(Add(lo, hi), 0.5f));
+    // the user's parts (not the stock LOD's faces)
+    M2Mesh mesh = all;
+    mesh.tris.clear();
+    for (const auto& t : all.tris)
+    {
+        if (!all.groups[t.vertex[0]].count("stocklod0"))
+        {
+            mesh.tris.push_back(t);
+        }
+    }
+    std::set<std::string> parts;
+    for (auto& g : mesh.groups)
+    {
+        g.erase("stocklod0");
+        for (const auto& [name, w] : g)
+        {
+            parts.insert(name);
+        }
+    }
+    auto textureOf = [&](int n) -> std::string
+    {
+        const auto it = dump.textures.find(n);
+        if (it == dump.textures.end())
+        {
+            return "";
+        }
+        const std::string image = Lower(it->second.first);
+        if (image.size() > 4 &&
+            (image.compare(image.size() - 4, 4, ".pac") == 0 || image.compare(image.size() - 4, 4, ".paa") == 0))
+        {
+            return "data\\" + image; // the stock model's own
+        }
+        // a picture of the user's (the round's): converted
+        fs::path picture = it->second.second;
+        if (picture.empty() || !fs::exists(picture))
+        {
+            picture = GModelFolder / fs::path(it->second.first).filename();
+        }
+        const std::string name = "carlgustaf84_" + std::to_string(n);
+        if (fs::exists(picture))
+        {
+            const Poseidon::Image img = Poseidon::Image::FromFile(picture.string()).ToRGBA();
+            if (Poseidon::PAAEncoder::WritePAA((staging / "w" / (name + ".paa")).string(), img,
+                                               Poseidon::PixelFormat::DXT1))
+            {
+                return "gr\\w\\" + name + ".paa";
+            }
+        }
+        return "";
+    };
+    fs::create_directories(staging / "w");
+    // its first LOD the user's
+    for (auto& lod : lods)
+    {
+        if (&lod == stockVisual)
+        {
+            MLODW::WriterLod mine;
+            mine.resolution = lod.resolution;
+            mine.properties = lod.properties;
+            AddMesh(mine, mesh, textureOf, shift);
+            lod = std::move(mine);
+            break;
+        }
+    }
+    MLODW::WriterLod* memory = nullptr;
+    for (auto& lod : lods)
+    {
+        if (lod.resolution > 9e14f && lod.resolution < 2e15f)
+        {
+            memory = &lod;
+        }
+    }
+    // a point added to the memory, in its selection
+    auto addPoint = [&](const std::string& selection, const GR::Vec3& p)
+    {
+        memory->points.push_back({p.x, p.y, p.z, 0});
+        for (auto& s : memory->selections)
+        {
+            s.pointWeights.resize(memory->points.size(), 0.0f);
+        }
+        MLODW::WriterSelection* sel = nullptr;
+        for (auto& s : memory->selections)
+        {
+            sel = s.name == selection ? &s : sel;
+        }
+        if (!sel)
+        {
+            memory->selections.push_back({selection, std::vector<float>(memory->points.size(), 0.0f),
+                                          std::vector<bool>(memory->faces.size(), false)});
+            sel = &memory->selections.back();
+        }
+        sel->pointWeights.back() = 1;
+    };
+    std::ostringstream cfg;
+    if (memory)
+    {
+        const auto hinge = dump.empties.find("venturi_hinge");
+        const auto angle = dump.empties.find("venturi_angle");
+        if (hinge != dump.empties.end() && angle != dump.empties.end())
+        {
+            const GR::Vec3 at = Add(hinge->second.first, shift);
+            addPoint("osa venturi", at);
+            addPoint("osa venturi", Add(at, Scale(Unit(hinge->second.second), 0.1f)));
+            // (the dump's axis is Y/Z swapped like the points: a turn's sense
+            // flips with the handedness)
+            cfg << "\t\tventuriAngle=" << -angle->second.second.x << ";\n";
+        }
+        const auto eject = dump.empties.find("casing_ejection_direction");
+        if (eject != dump.empties.end())
+        {
+            const GR::Vec3 at = Add(eject->second.first, shift);
+            addPoint("casing start", at);
+            addPoint("casing end", Add(at, Scale(Unit(eject->second.second), 0.6f)));
+        }
+    }
+    const auto bytes = MLODW::WriteMlod(lods);
+    std::ofstream(staging / "w" / "carlgustaf84.p3d", std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    GCarlGustafParts.assign(parts.begin(), parts.end());
+    cfg << "\t\tmodel=\"\\gr\\w\\carlgustaf84\";\n\t\tloadSequence=1;\n\t\tpartSelections[]={";
+    bool first = true;
+    for (const auto& p : GCarlGustafParts)
+    {
+        cfg << (first ? "" : ",") << "\"" << p << "\"";
+        first = false;
+    }
+    cfg << "};\n";
+    std::cout << "  CarlGustavLauncher: " << blend.filename().string() << " (" << mesh.tris.size()
+              << " triangles, parts";
+    for (const auto& p : GCarlGustafParts)
+    {
+        std::cout << " " << p;
+    }
+    std::cout << ")" << std::endl;
+    return cfg.str();
+}
+
 // The crew-served weapons' loads, carried in the launcher slot (the engine's
 // CrewServed): no magazines of their own, so they never fire, and shown
 // even empty, so a soldier can take one in his hands (a part in his hands
@@ -11472,10 +11703,26 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                             engine = "gr\\" + *prefix + lower.substr(cut + 1) + ".paa";
                         }
                     }
+                    // a stock ArmA texture whose picture isn't beside the model here
+                    // (the user's copy of the stock ones, next to the .blend where
+                    // it was made): the game's own (data\<name>.pac)
+                    // (the mod's own upscaled copy first, textures\<file>_<name>.png)
+                    std::string picture = path;
+                    if (const fs::path upscaled = GModelFolder / "textures" / (file + "_" + lower + ".png");
+                        engine.empty() && !fs::exists(path) && fs::exists(upscaled))
+                    {
+                        picture = upscaled.string();
+                    }
+                    if (engine.empty() && !fs::exists(picture))
+                    {
+                        engine = "data\\" + lower + ".pac";
+                        std::cout << "  " << blend.filename().string() << ": " << path << " not found, the stock "
+                                  << engine << std::endl;
+                    }
                     if (engine.empty())
                     {
                         engine = "gr\\" + file + "_" + lower + ".paa";
-                        const Poseidon::Image img = Poseidon::Image::FromFile(path).ToRGBA();
+                        const Poseidon::Image img = Poseidon::Image::FromFile(picture).ToRGBA();
                         if (!img.valid())
                         {
                             throw std::runtime_error("cannot read " + path + " (" + blend.string() + ")");
@@ -12135,6 +12382,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     cfg << BuildAttachmentFamilies(staging, gameConfig, attachmentMenu);
     cfg << BuildStockWeapons(cwaDir, staging);
     GM2PartModels = BuildM2Parts(cwaDir, staging, staging.parent_path() / "m2parts");
+    GCarlGustafConfig = BuildCarlGustaf(cwaDir, staging, staging.parent_path() / "carlgustaf");
     cfg << BuildCrewServedParts();
     cfg << "};\n";
     // The stock models' muzzle flash ("zasleh") is hidden between shots by
@@ -12147,8 +12395,28 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     }
     // the goggles' two states, hidden by turns (BuildGoggles)
     cfg << "\tclass nvg_proxy: Default\n\t{\n\t\tsections[]={\"pvs-7raised\",\"pvs-7deployed\"};\n\t};\n";
+    // the Carl Gustav's parts, shown by turns as it is reloaded (BuildCarlGustaf)
+    if (!GCarlGustafParts.empty())
+    {
+        cfg << "\tclass carlgustaf84: Weapon\n\t{\n\t\tsections[]={\"zasleh\"";
+        for (const auto& p : GCarlGustafParts)
+        {
+            cfg << ",\"" << p << "\"";
+        }
+        cfg << "};\n\t};\n";
+    }
     // the medium-mount M2 (BuildM2Medium): a vehicle's sections, its muzzle flash among them
-    cfg << "\tclass Vehicle: Default\n\t{\n\t};\n\tclass m2_medium: Vehicle\n\t{\n\t};\n\tclass nsv: Vehicle\n\t{\n\t};\n\tclass ags17: Vehicle\n\t{\n\t};\n";
+    // (the belt-fed guns' box and belt rounds too: hidden as the belt runs out
+    // and while a box is changed, Tank::Animate)
+    std::string beltSections = "\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\","
+                               "\"L svetlo\",\"P svetlo\",\"zasleh\",\"ammobox\"";
+    for (int n = 1; n <= 20; n++)
+    {
+        beltSections += ",\"round" + std::to_string(n) + "\"";
+    }
+    cfg << "\tclass Vehicle: Default\n\t{\n\t};\n\tclass m2_medium: Vehicle\n\t{\n\t\tsections[]={" << beltSections
+        << "};\n\t};\n\tclass nsv: Vehicle\n\t{\n\t\tsections[]={" << beltSections
+        << "};\n\t};\n\tclass ags17: Vehicle\n\t{\n\t\tsections[]={" << beltSections << "};\n\t};\n";
     // the parts of the weapons with attachments: hidden by sections of their own
     for (const auto& [weapon, parts] : GBlendParts)
     {
@@ -14148,11 +14416,14 @@ void SetupMod(CLI::App& gr)
                         // thrown away; the Spigot derives from it)
                         if (std::string(s.className) == "CarlGustavLauncher")
                         {
-                            stock << "\t\tdisposable=0;\n";
+                            // (and the user's model with its reload's parts: BuildCarlGustaf)
+                            stock << "\t\tdisposable=0;\n" << GCarlGustafConfig;
                         }
                         if (std::string(s.className) == "AT4Launcher")
                         {
                             stock << "\t\tinitSpeed=30;\n\t\tcanLock=1;\n";
+                            // (none of the Carl Gustav's reload's parts: its own model)
+                            stock << "\t\tloadSequence=0;\n\t\tpartSelections[]={};\n";
                         }
                         stock << "\t};\n";
                     }

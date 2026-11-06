@@ -51,7 +51,11 @@ class TankType: public TankOrCarType
 	float _barrelRecoilTime = 0.1f;
 	// A belt's rounds (selections round1, round2...: from the feed outward),
 	// pulled one round towards the feed by each shot (Poseidon::ShiftBelt)
-	AutoArray<Animation> _beltRounds;
+	AutoArray<AnimationSection> _beltRounds;
+	AutoArray<int> _beltRoundNumber; // (its N, for each)
+	// its belt's box ("ammobox"), hidden while a box is changed, and the
+	// belt's rounds as the belt runs out (roundN while N or more are left)
+	AnimationSection _ammoBox;
 
 	// wheels movement animation
 	// some wheels move up/down
