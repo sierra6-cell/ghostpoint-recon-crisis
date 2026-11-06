@@ -1934,8 +1934,29 @@ bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, 
     Entity* shot = NewShot(this, type, target);
     Vector3 wDirection(NoInit);
     DirectionModelToWorld(wDirection, direction.Normalized());
+    Vector3 wSpeed = DirectionModelToWorld(initSpeed);
+    // An unguided rocket from the player's launcher whose sight is set for range
+    // (the AT4's): fired at the point the sight's centre covers at that range,
+    // raised by what the rocket drops on its way there (no motor: free fall),
+    // so that it comes down onto the sight line there
+    const MagazineSlot& slot = GetMagazineSlot(weapon);
+    const float sightRange = slot._weapon ? SightRangeFor(slot._weapon) : 0;
+    if (type && !type->irLock && !type->laserLock && !type->manualControl && sightRange > 0 && QIsManual() &&
+        GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && GScene && GScene->GetCamera())
+    {
+        const float speed = std::max(wSpeed.Size(), 1.0f);
+        const float flight = sightRange / speed;
+        const Camera& cam = *GScene->GetCamera();
+        const Vector3 aim = cam.Position() + cam.Direction() * sightRange + VUp * (0.5f * G_CONST * flight * flight);
+        const Vector3 toAim = aim - PositionModelToWorld(offset);
+        if (toAim.SquareSize() > 1)
+        {
+            wDirection = toAim.Normalized();
+            wSpeed = wDirection * speed;
+        }
+    }
     shot->SetOrient(wDirection, VUp);
-    shot->SetSpeed(_speed + DirectionModelToWorld(initSpeed));
+    shot->SetSpeed(_speed + wSpeed);
     shot->SetPosition(PositionModelToWorld(offset));
     GLOB_WORLD->AddFastVehicle(shot);
 

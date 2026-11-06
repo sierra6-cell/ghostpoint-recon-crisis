@@ -1027,6 +1027,7 @@ struct UnguidedRound
 const UnguidedRound LawRound{"LAW", "LAWLauncher", 145, 0.15f};           // M72A2 LAW
 const UnguidedRound Rpg75Round{"RPG", "RPGLauncher", 189, 0.12f};         // RPG-75
 const UnguidedRound CarlGustavRound{"CarlGustav", "CarlGustavLauncher", 255, 0.08f}; // M2, FFV 551 HEAT
+const UnguidedRound M136Round{"GR_M136", "GR_AT4", 285, 0.08f};                  // AT4 (M136), HEAT
 
 // Where an unguided round is when it has flown `range` metres: how far below
 // the line of departure (m), and when (s). The engine's free-fall missile
@@ -4394,7 +4395,12 @@ const WeaponPlan WeaponPlans[] = {
     {"m9.gun", "GR_M9", PistolBase, "M9", true, GR::SightKind::M9},
     {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, GR::SightKind::M9},
     {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, GR::SightKind::M1911},
-    {"at4.gun", "GR_AT4", "AT4Launcher", "AT4", false, GR::SightKind::AT4},
+    // the AT4 (M136): single-shot like the LAW, its unguided HEAT rocket (M136Round),
+    // its rear sight set for range (50 m steps to 500 m, the rocket fired up to it)
+    {"at4.gun", "GR_AT4", "LAWLauncher", "AT4 (M136)", true, GR::SightKind::AT4, nullptr, nullptr,
+     "\t\tammo=\"GR_M136\";\n\t\tcanLock=0;\n\t\tdisposable=1;\n"
+     "\t\tsightRangeMax=500;\n\t\tsightRanges[]={50,100,150,200,250,300,350,400,450,500};\n\t\tzeroRange=200;\n",
+     1, 285},
     // (the RPG-75's rockets, reloadable: the RPG-75 itself is single-shot)
     {"russianat4.gun", "GR_RPG29", "RPGLauncher", "RPG-29", false, GR::SightKind::PGO, nullptr, nullptr,
      "\t\tdisposable=0;\n"},
@@ -4464,7 +4470,7 @@ const SoldierKit SoldierKits[] = {
     {"GR_US_Rifleman", "Ghost Recon rifleman", "us_rifleman", "GR_M16", 6},
     {"GR_US_Gunner", "Ghost Recon gunner", "us_support", "GR_M249", 3},
     {"GR_US_Sniper", "Ghost Recon sniper", "us_sniper", "GR_M24", 6},
-    {"GR_US_Demolitions", "Ghost Recon demolitions", "us_demolition", "GR_M4", 6, "GR_AT4", "AT4Launcher"},
+    {"GR_US_Demolitions", "Ghost Recon demolitions", "us_demolition", "GR_M4", 6, "GR_AT4", "GR_AT4"},
 };
 
 // Soldier models besides the rifleman (the --character option): the other US
@@ -14312,9 +14318,12 @@ void SetupMod(CLI::App& gr)
                     // no motor in flight, no guidance; the AT-4 Spigot (AT4, deriving
                     // from the Carl Gustav's) keeps the stock wire guidance.
                     stock << "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass AT3: Default\n\t{\n\t};\n";
-                    for (const UnguidedRound* round : {&LawRound, &Rpg75Round, &CarlGustavRound})
+                    for (const UnguidedRound* round : {&LawRound, &Rpg75Round, &CarlGustavRound, &M136Round})
                     {
-                        const char* base = round == &Rpg75Round ? "LAW" : "AT3";
+                        // (the AT4's M136: the Carl Gustav's warhead, its own flight)
+                        const char* base = round == &Rpg75Round   ? "LAW"
+                                           : round == &M136Round ? "CarlGustav"
+                                                                 : "AT3";
                         stock << "\tclass " << round->ammo << ": " << base << "\n\t{\n"
                               << "\t\tthrustTime=0;\n\t\tthrust=0;\n\t\tinitTime=0;\n\t\tmaxSpeed=" << round->speed
                               << ";\n\t\tsideAirFriction=" << round->airFriction
