@@ -10789,8 +10789,9 @@ std::string BuildNsv(const fs::path& staging)
     return cfg.str();
 }
 
-// The medium-mount M2's carried parts (<mod>\models: m2_receiver.blend,
-// m2_collapsed_tripod.blend, m2_barrel_bag.blend; Blender's space as the P3D
+// The crew-served weapons' carried parts (<mod>\models: m2_receiver.blend,
+// m2_collapsed_tripod.blend, m2_barrel_bag.blend, the Carl Gustav assistant's
+// carlgammo.blend; Blender's space as the P3D
 // importer has it) as launchers in the LAW's place: each laid along the LAW's
 // tube (its length on Z), centred where the LAW's is. Returns the part
 // classes' models by CfgWeapons class.
@@ -10821,7 +10822,9 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
         const char* file;
     } parts[] = {{"m2_receiver.blend", "GR_M2Receiver", "m2_receiver"},
                  {"m2_collapsed_tripod.blend", "GR_M2Tripod", "m2_tripod"},
-                 {"m2_barrel_bag.blend", "GR_M2Ammo", "m2_barrelbag"}};
+                 {"m2_barrel_bag.blend", "GR_M2Ammo", "m2_barrelbag"},
+                 // (and the Carl Gustav assistant's rounds case)
+                 {"carlgammo.blend", "GR_CarlGustavRounds", "cg_rounds"}};
     std::error_code ec;
     for (const auto& part : parts)
     {
@@ -10863,9 +10866,15 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
             if (it != dump.textures.end())
             {
                 const std::string stem = Lower(fs::path(it->second.first).stem().string());
+                const std::string image = Lower(it->second.first);
                 if (stem.rfind("m2mg_", 0) == 0 || stem == "blck_sum")
                 {
                     result = "data\\" + stem + ".pac";
+                }
+                else if (image.size() > 4 && (image.compare(image.size() - 4, 4, ".pac") == 0 ||
+                                              image.compare(image.size() - 4, 4, ".paa") == 0))
+                {
+                    result = "data\\" + image; // another stock model's (the LAW's)
                 }
                 else
                 {
@@ -10941,7 +10950,7 @@ std::string BuildCrewServedParts()
         return it == GM2PartModels.end() ? std::string() : "\t\tmodel=\"" + it->second + "\";\n";
     };
     cfg << "\tclass GR_CarlGustavRounds: LAWLauncher\n\t{\n"
-        << common << "\t\tdisplayName=\"Carl Gustav rounds (assistant gunner)\";\n"
+        << common << model("GR_CarlGustavRounds") << "\t\tdisplayName=\"Carl Gustav rounds (assistant gunner)\";\n"
         << "\t\tcarriesRoundsFor=\"CarlGustavLauncher\";\n\t\troundsCarried=3;\n\t};\n";
     cfg << "\tclass GR_M2Receiver: LAWLauncher\n\t{\n"
         << common << model("GR_M2Receiver") << "\t\tdisplayName=\"M2 receiver\";\n"
