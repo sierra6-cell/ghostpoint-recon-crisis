@@ -1334,6 +1334,28 @@ void AddVehicleActions(EntityAI* vehicle, UIActions& actions, AIUnit* unit)
     actions.Add(ActionPackUp, vehicle, 0.45f, 0, true, true);
 }
 
+bool SetUp(Man* man)
+{
+    if (!man || !SetupOffer(man, nullptr))
+    {
+        return false;
+    }
+    StartSetup(man);
+    return true;
+}
+
+bool OnGun(const EntityAI* ai)
+{
+    for (const Emplacement& e : s_guns)
+    {
+        if (e.role[static_cast<int>(Role::Gunner)] == ai && e.gun)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Perform(const UIAction& action, AIUnit* unit)
 {
     if (action.type == ActionSetUp)

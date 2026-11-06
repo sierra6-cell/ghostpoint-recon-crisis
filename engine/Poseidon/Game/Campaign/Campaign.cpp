@@ -4,6 +4,7 @@
 
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/AICenter.hpp>
+#include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/Path/AITypes.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
@@ -19,6 +20,7 @@
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/MapTypes.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -35,6 +37,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -84,6 +87,7 @@ std::vector<Spawned> s_spawned;
 // a Spawned group of our own garrison (the base, a town of ours): not the
 // fire teams (-1), not the enemy (its unit's id)
 constexpr int OurGarrison = -2;
+constexpr int M2Group = -3; // the M2 team (Delta)
 std::vector<OLink<EntityAI>> s_team; // the player's team at insertion
 OLink<AIGroup> s_playerGroup;
 std::vector<std::string> s_debrief;
@@ -147,7 +151,7 @@ enum class SquadPhase
 struct Squad
 {
     int index = 0;    // its markers: gpc_support<index>
-    std::string name; // its callsign: "Hammer 1"
+    std::string name; // its callsign: "Bravo"
     OLink<AIGroup> group;
     std::vector<OLink<EntityAI>> soldiers;
     SquadPhase phase = SquadPhase::Aboard;
@@ -157,11 +161,32 @@ struct Squad
     Pos lastAt;          // its leader when the order was last given
     Pos leg;             // where its current move order goes
     bool clearing = false; // at the objective, seeking and destroying
+    bool lostCalled = false; // all down: the player has called it on the radio
 };
 std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
+// the M2 team (Delta): see SpawnM2Team
+enum class M2Phase
+{
+    None,
+    Moving,
+    SettingUp,
+    Up,
+};
+Squad s_m2;
+M2Phase s_m2Phase = M2Phase::None;
+float s_m2Facing = 0;     // degrees, towards the objective
+float s_m2SetupSince = 0; // when it got there (it gives up trying after a minute)
+bool s_m2Firing = false;
+void SpawnM2Team();
 bool s_radioOffered = false; // the call to send them in is on the radio
 bool s_assaulting = false;   // the fire teams have been sent in
 bool s_assaultMusic = false; // the assault's track has played
+// the radio (stock lines): the opening calls due (-1: none), HQ's "hold your
+// position" sent, the player's word to himself leaving the area said, the
+// enemy's next chatter close by not before
+float s_radioStartAt = -1;
+bool s_radioHoldSent = false, s_warnedOut = false, s_radioAloneSent = false;
+float s_nextChatter = 0;
 // the objective's command post (an outpost's map table): its documents
 Pos s_documentsAt;
 bool s_hasDocuments = false, s_documentsTaken = false;
@@ -296,6 +321,75 @@ void Hint(const std::string& text)
     }
 }
 
+// --- the radio: stock Cold War Assault lines --------------------------------
+// The GP_* classes gr mod writes into its config (CfgRadio, CfgSounds), the
+// stock campaigns' own recordings. The radio queues its messages: lines sent
+// together play one after another.
+
+// HQ (Papa Bear)
+void RadioHq(const char* line)
+{
+    if (!*line)
+    {
+        return;
+    }
+    Exec(std::string("[west, \"HQ\"] sideRadio \"") + line + "\"");
+}
+
+// `who` on the side's radio, or (group) on his own group's
+void RadioFrom(EntityAI* who, const char* line, bool group = false)
+{
+    if (!who || !*line || !GWorld || !GWorld->GetGameState())
+    {
+        return;
+    }
+    GWorld->GetGameState()->VarSet("gpcampradio", GameValueExt(who));
+    Exec(std::string("gpcampradio ") + (group ? "groupRadio" : "sideRadio") + " \"" + line + "\"");
+}
+
+// `who` says it aloud (CfgSounds)
+void SayAloud(EntityAI* who, const char* line)
+{
+    if (!who || !GWorld || !GWorld->GetGameState())
+    {
+        return;
+    }
+    GWorld->GetGameState()->VarSet("gpcampradio", GameValueExt(who));
+    Exec(std::string("gpcampradio say \"") + line + "\"");
+}
+
+// One of several lines for the same moment, in turn (each set goes round from
+// a random start, kept over the session's missions): never the same twice in
+// a row, all of them heard before any again, and not the line another set
+// just gave. "" is a turn with nothing said (for a moment that comes every
+// mission and has only one line).
+const char* PickLine(std::initializer_list<const char*> lines)
+{
+    static std::map<std::string, size_t> next;
+    static std::string last;
+    std::string key;
+    for (const char* line : lines)
+    {
+        key += line;
+        key += '|';
+    }
+    auto it = next.find(key);
+    if (it == next.end())
+    {
+        it = next.emplace(key, size_t(std::rand())).first;
+    }
+    const char* line = lines.begin()[it->second++ % lines.size()];
+    if (lines.size() > 1 && *line && last == line)
+    {
+        line = lines.begin()[it->second++ % lines.size()];
+    }
+    if (*line)
+    {
+        last = line;
+    }
+    return line;
+}
+
 AIGroup* PlayerGroup()
 {
     Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
@@ -311,6 +405,37 @@ bool Alive(const EntityAI* ai)
     }
     const AIUnit* unit = ai->CommanderUnit();
     return unit && unit->GetLifeState() == AIUnit::LSAlive;
+}
+
+// A man of the player's team other than the player (the player himself if he
+// is alone): the one who calls a contact.
+EntityAI* TeamVoice()
+{
+    const Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
+    EntityAI* alone = nullptr;
+    for (const auto& man : s_team)
+    {
+        if (!Alive(man))
+        {
+            continue;
+        }
+        if (man.GetLink() == player)
+        {
+            alone = man.GetLink();
+            continue;
+        }
+        return man.GetLink();
+    }
+    return alone;
+}
+
+// A fire team's leader (who answers on the radio for it), or null.
+EntityAI* SquadVoice(const Squad& squad)
+{
+    AIGroup* group = squad.group;
+    AIUnit* leader = group ? group->Leader() : nullptr;
+    EntityAI* man = leader ? leader->GetPerson() : nullptr;
+    return Alive(man) ? man : nullptr;
 }
 
 // --- the ground ---------------------------------------------------------------
@@ -1630,6 +1755,7 @@ void UpdateLifts()
         s_onGround = true;
         Equip(s_playerGroup, s_night);
         Hint(s_mission.title + ": on the ground. " + s_mission.brief);
+        s_radioStartAt = s_clock + 3;
     }
 }
 
@@ -2212,6 +2338,8 @@ void BuildMission()
     s_lifts.clear();
     s_onGround = true;
     s_squads.clear();
+    s_m2Phase = M2Phase::None;
+    s_m2 = Squad();
     s_radioOffered = false;
     s_assaulting = false;
     s_assaultMusic = false;
@@ -2224,7 +2352,13 @@ void BuildMission()
     s_secondaryDone = false;
     s_seats.clear();
     s_sightingMarkers = 0;
+    s_radioStartAt = -1;
+    s_radioHoldSent = s_warnedOut = s_radioAloneSent = false;
+    s_nextChatter = 0;
     Exec("showRadio true"); // the radio on the map: the fire teams' call is on it
+    // the stock callsigns, which the radio lines name: the team Alpha (the
+    // player Alpha One), the fire teams Bravo and Charlie
+    Exec(std::string("group player setGroupId [\"") + PlayerCallsign + "\", \"GroupColor0\"]");
     // the template mission has only West units: the East needs its side,
     // friends with itself (its soldiers shot each other without this)
     if (!GWorld->GetCenter(TEast))
@@ -2505,7 +2639,8 @@ void BuildMission()
             squad.woods = flank.woods;
             side = side == 0 ? flank.side : side;
             taken.push_back(flank.at);
-            Waypoints(support.group, "gpcampgroup setCombatMode \"GREEN\"");
+            Waypoints(support.group, "gpcampgroup setCombatMode \"GREEN\"; gpcampgroup setGroupId [\"" + squad.name +
+                                         "\", \"GroupColor0\"]");
             LOG_INFO(Mission, "Campaign: {} to {:.0f}, {:.0f} ({}, {:.0f} m from the objective)", squad.name,
                      flank.at.x, flank.at.z, flank.woods ? "woods" : "open flank",
                      Distance(flank.at, s_mission.objective));
@@ -2521,6 +2656,12 @@ void BuildMission()
             SpawnLift(from2, lz, from2, aboard, s_squads.front().group, "");
         }
     }
+    // the M2 team, when the player chose to send it (after the fire teams:
+    // its position clear of theirs)
+    if (s_mission.m2Team)
+    {
+        SpawnM2Team();
+    }
     int enemy = 0;
     for (const Spawned& s : s_spawned)
     {
@@ -2534,6 +2675,42 @@ void BuildMission()
     Hint(s_onGround ? s_mission.title + ": " + s_mission.brief
                     : s_mission.title + ": the Black Hawks are inbound to the LZ. The objective and the mission "
                                         "area are on your map.");
+    // on the ground already: the opening calls in a few seconds (a landing's
+    // at its touchdown)
+    s_radioStartAt = s_onGround ? s_clock + 4 : -1;
+}
+
+// The opening calls: Alpha checks in with Papa Bear (or Papa Bear asks), then
+// the player's orders to the fire teams and their answers.
+void RadioStart()
+{
+    EntityAI* player = GWorld->PlayerOn();
+    // (a recon team is not there to engage)
+    if (s_mission.type == MissionType::Recon || PickLine({"hq", "player"})[0] == 'h')
+    {
+        RadioHq(PickLine({"GP_HqReport", "GP_HqRadioCheck", "GP_HqPositions"}));
+        RadioFrom(player, PickLine({"GP_InPosition", "GP_AlphaAwaiting"}));
+    }
+    else
+    {
+        RadioFrom(player, "GP_CallHq");
+        RadioHq("GP_HqStatus");
+        RadioFrom(player, "GP_ReadyToEngage");
+    }
+    RadioHq(s_mission.type == MissionType::Recon ? PickLine({"GP_HqBeCareful", "GP_HqUnderstood"})
+                                                 : PickLine({"GP_HqGoodLuck", "GP_HqBeCareful", "GP_HqUnderstood"}));
+    // (every other mission: the orders to the fire teams are the same words)
+    const char* order = s_squads.empty() ? "" : PickLine({"GP_PlanA", ""});
+    if (!*order)
+    {
+        return;
+    }
+    RadioFrom(player, order);
+    for (size_t i = 0; i < s_squads.size(); i++)
+    {
+        RadioFrom(SquadVoice(s_squads[i]), i == 0 ? PickLine({"GP_WilcoOnWay", "GP_Wilco", "GP_Roger", "GP_Acknowledged"})
+                                                  : PickLine({"GP_Wilco", "GP_Roger2", "GP_YesSir"}));
+    }
 }
 
 // --- watching the mission ---------------------------------------------------
@@ -2596,6 +2773,11 @@ void UpdateSightings()
             if (s.marker < 0)
             {
                 s.marker = s_sightingMarkers++;
+                // the first enemy the team sees, unseen itself yet
+                if (s.marker == 0 && !s_alerted && s_onGround)
+                {
+                    RadioFrom(TeamVoice(), PickLine({"GP_GuardAhead", ""}), true);
+                }
                 Marker("gpc_seen" + std::to_string(s.marker), ClearSpot(ToPos(s.seenAt)), "Dot", "ColorRed", text);
             }
             else
@@ -2754,7 +2936,29 @@ void SquadsAssault(const std::string& why)
     }
     // the radio call and the action are spent
     Exec("1 setRadioMsg \"NULL\"; if (gpcampact >= 0) then {player removeAction gpcampact}; gpcampact = -1");
-    Hint(std::string(s_squads.size() > 1 ? "Hammer 1 and 2" : "Hammer 1") + ": going in (" + why + ").");
+    Hint(std::string(s_squads.size() > 1 ? "Bravo and Charlie" : "Bravo") + ": going in (" + why + ").");
+    if (EvalBool("gpcampgo"))
+    {
+        // the player's call, and the teams' answers
+        RadioFrom(GWorld->PlayerOn(), s_squads.size() > 1 ? PickLine({"GP_WeaponsFree", "GP_MoveOut"})
+                                                         : PickLine({"GP_EngageWhenReady", "GP_MoveOut"}));
+        for (size_t i = 0; i < s_squads.size(); i++)
+        {
+            RadioFrom(SquadVoice(s_squads[i]), i == 0 ? PickLine({"GP_BravoAttacking", "GP_Wilco"})
+                                                  : PickLine({"GP_Wilco", "GP_YesSir", "GP_Acknowledged"}));
+        }
+    }
+    else if (!s_squads.empty())
+    {
+        // the team seen or shot at (why: "Charlie spotted") calls it
+        const Squad* caller = &s_squads[0];
+        for (const Squad& squad : s_squads)
+        {
+            caller = why.rfind(squad.name + " ", 0) == 0 ? &squad : caller;
+        }
+        RadioFrom(SquadVoice(*caller), caller->index == 0 ? PickLine({"GP_BravoContacts", "GP_BravoCampAhead", "GP_Ruskies"})
+                                                          : PickLine({"GP_Ruskies", "GP_PatrolContact"}));
+    }
     LOG_INFO(Mission, "Campaign: fire teams assault ({})", why);
 }
 
@@ -2831,13 +3035,15 @@ void UpdateSquad(Squad& squad)
                 s_radioOffered = true;
                 Exec("gpcamptrig = createTrigger [\"EmptyDetector\", " + ScriptPos(squad.position) +
                      "]; gpcamptrig setTriggerActivation [\"ALPHA\", \"PRESENT\", false]; gpcamptrig setTriggerText "
-                     "\"Hammer: assault\"; gpcamptrig setTriggerStatements [\"this\", \"gpcampgo = true\", \"\"]; "
-                     "1 setRadioMsg \"Hammer: assault\"; gpcampact = player addAction [\"Hammer: assault\", "
+                     "\"Fire teams: assault\"; gpcamptrig setTriggerStatements [\"this\", \"gpcampgo = true\", \"\"]; "
+                     "1 setRadioMsg \"Fire teams: assault\"; gpcampact = player addAction [\"Fire teams: assault\", "
                      "\"gpcampgo.sqs\"]");
             }
+            RadioFrom(SquadVoice(squad), squad.index == 0 ? PickLine({"GP_BravoInPosition", "GP_BravoAwaiting", "GP_BravoReady"})
+                                                          : PickLine({"GP_CharlieReady", "GP_CharlieInPlace"}));
             Hint(squad.name + ": in position in the " + (squad.woods ? "woods" : "open") + ", " +
                  std::to_string(int(Distance(squad.position, s_mission.objective))) +
-                 " m from the objective. Radio Alpha (or the action menu) sends Hammer in.");
+                 " m from the objective. Radio Alpha (or the action menu) sends the fire teams in.");
             LOG_INFO(Mission, "Campaign: {} in position", squad.name);
         }
         else if (squad.nextOrder == 0 || s_clock >= squad.nextOrder || Distance(at, squad.leg) < 30)
@@ -2983,6 +3189,9 @@ void UpdateAlarm()
     }
     Hint(std::string("A patrol has seen you and radioed the garrison: it is on alert") +
          (reinforcement ? ", and more are coming." : "."));
+    RadioFrom(TeamVoice(), PickLine({"GP_PatrolContact", "GP_Ruskies"}), true);
+    RadioFrom(GWorld->PlayerOn(), "GP_HostilesSpotted");
+    RadioHq(PickLine({"GP_HqBeCareful", "GP_HqUnderstood"}));
     LOG_INFO(Mission, "Campaign: the alarm is raised ({} reinforcing, {:.0f} m out)", reinforcement ? 1 : 0,
              reinforcement ? best : 0.f);
 }
@@ -3022,6 +3231,7 @@ void UpdateCollapse()
     }
     std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
     int falling = 0;
+    bool fromNorth = false; // the first of them north of the objective (HQ says so)
     for (const auto& [d, s] : near)
     {
         if (falling == 2)
@@ -3039,6 +3249,7 @@ void UpdateCollapse()
         Waypoints(s->group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"; gpcampgroup "
                             "setCombatMode \"RED\"");
         s->atObjective = true;
+        fromNorth = fromNorth || (falling == 0 && at.z - s_mission.objective.z > std::fabs(at.x - s_mission.objective.x));
         falling++;
         LOG_INFO(Mission, "Campaign: a patrol {:.0f} m out comes in to reinforce the objective", d);
     }
@@ -3046,6 +3257,204 @@ void UpdateCollapse()
     {
         Hint(std::string(falling == 1 ? "An enemy patrol is" : "Enemy patrols are") +
              " coming in to reinforce the objective.");
+        if (fromNorth)
+        {
+            RadioHq("GP_HqContactsNorth");
+        }
+        RadioFrom(TeamVoice(), PickLine({"GP_MoreRussians", "GP_Ruskies"}), true);
+    }
+}
+
+// --- the M2 team (Delta) -------------------------------------------------------
+
+// The M2 team sent with an assault: three men with the gun in its parts
+// (receiver, tripod, barrel bag and ammunition), on foot leg by leg to its
+// support-by-fire position, where it sets the gun up (CrewServed::SetUp, as
+// the "Set up M2" action does); it holds its fire until the assault opens,
+// then fires on the objective.
+
+// How much of the objective the gun at `from` sees: the objective's middle
+// and six points 40 m round it (where its defenders are), each a man's
+// height up, seen from the gun's height (sitting behind the medium mount)
+// over the ground, the trees and the buildings between, as the AI's own
+// sight is (Landscape::Visible). The count of those seen.
+constexpr int ObjectiveViewPoints = 7;
+int ViewOfObjective(Pos from, Pos objective)
+{
+    if (!GLandscape)
+    {
+        return ObjectiveViewPoints;
+    }
+    const Vector3 eye = ToVector(from) + Vector3(0, 1.1f, 0);
+    int seen = 0;
+    for (int k = 0; k < ObjectiveViewPoints; k++)
+    {
+        const float a = k * 6.2831853f / (ObjectiveViewPoints - 1);
+        const Pos p = k == 0 ? objective : Pos{objective.x + 40 * std::sin(a), objective.z + 40 * std::cos(a)};
+        const Vector3 target = ToVector(p) + Vector3(0, 1.5f, 0);
+        seen += GLandscape->Visible(eye, target, 0.3f, nullptr, nullptr, ObjIntersectView) >= 0.5f;
+    }
+    return seen;
+}
+
+// The support-by-fire position: 300 to 600 m from the objective, 20 to 110
+// degrees off the team's line of approach, out of the woods but by them
+// when it can, never within 300 m of an enemy intel knows of nor on a fire
+// team's position; and above all with a view of the objective (at least 3
+// of its 7 points seen; the most seen first, then higher ground, the woods
+// by it, 450 m out). None with that view: the one that sees the most.
+Pos SupportByFirePosition(Pos objective, Pos approach, int* viewOut = nullptr)
+{
+    const float bearing = std::atan2(approach.x - objective.x, approach.z - objective.z);
+    const float objectiveY = GLandscape ? GLandscape->SurfaceY(objective.x, objective.z) : 0;
+    Pos best = Away(objective, approach, -400); // (none at all: towards the approach, 400 m out)
+    float bestScore = -1e9f;
+    int bestView = 0;
+    for (float r = 300; r <= 600; r += 50)
+    {
+        for (int k = -14; k <= 14; k++)
+        {
+            const float off = k * 7.5f / 57.29578f;
+            const float deg = std::fabs(off) * 57.29578f;
+            if (deg < 20 || deg > 110)
+            {
+                continue;
+            }
+            const float a = bearing + off;
+            const Pos p{objective.x + r * std::sin(a), objective.z + r * std::cos(a)};
+            if (!StandingGround(p) || Woods(p) || KnownEnemyNear(p, objective, 300))
+            {
+                continue;
+            }
+            bool taken = false;
+            for (const Squad& squad : s_squads)
+            {
+                taken = taken || Distance(squad.position, p) < 150;
+            }
+            if (taken)
+            {
+                continue;
+            }
+            const int view = ViewOfObjective(p, objective);
+            const float height = GLandscape ? GLandscape->SurfaceY(p.x, p.z) - objectiveY : 0;
+            const float score = (view >= 3 ? 1000.f : 0.f) + view * 40.f + height +
+                                (WoodsDistance(p, 60) < 60 ? 15.f : 0.f) - std::fabs(r - 450) * 0.02f;
+            if (score > bestScore)
+            {
+                best = p;
+                bestScore = score;
+                bestView = view;
+            }
+        }
+    }
+    if (viewOut)
+    {
+        *viewOut = bestView;
+    }
+    return best;
+}
+
+void SpawnM2Team()
+{
+    s_m2 = Squad();
+    s_m2Phase = M2Phase::None;
+    s_m2Firing = false;
+    const Pos at = Away(s_mission.insertion, s_mission.objective, -30);
+    Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.6f, 0, "SoldierWB");
+    if (team.soldiers.size() < 3)
+    {
+        LOG_WARN(Mission, "Campaign: the M2 team could not be made");
+        return;
+    }
+    // the gun in its parts: the receiver (the gunner's), the tripod, the
+    // barrel bag and the ammunition
+    const char* parts[] = {"GR_M2Receiver", "GR_M2Tripod", "GR_M2Ammo"};
+    for (int k = 0; k < 3; k++)
+    {
+        GiveWeapon(team.soldiers[k].GetLink(), parts[k]);
+    }
+    s_m2.index = 9;
+    s_m2.name = M2Callsign;
+    s_m2.group = team.group;
+    s_m2.soldiers = team.soldiers;
+    int view = 0;
+    s_m2.position = SupportByFirePosition(s_mission.objective, s_mission.insertion, &view);
+    s_m2Facing = std::atan2(s_mission.objective.x - s_m2.position.x, s_mission.objective.z - s_m2.position.z) * 57.29578f;
+    s_m2Phase = M2Phase::Moving;
+    s_spawned.push_back(std::move(team));
+    FixedMarker("gpc_m2", s_m2.position, "Dot", "ColorBlue", std::string(M2Callsign) + " (M2): support by fire");
+    LOG_INFO(Mission, "Campaign: {} (the M2 team) to its support-by-fire position {:.0f} m from the objective (sees {} of {} points of it)",
+             M2Callsign, Distance(s_m2.position, s_mission.objective), view, ObjectiveViewPoints);
+}
+
+void UpdateM2Team()
+{
+    if (s_m2Phase == M2Phase::None)
+    {
+        return;
+    }
+    EntityAI* gunner = s_m2.soldiers.empty() ? nullptr : s_m2.soldiers[0].GetLink();
+    Person* person = gunner ? dyn_cast<Person>(gunner) : nullptr;
+    if (CountAlive(s_m2.soldiers) == 0)
+    {
+        s_m2Phase = M2Phase::None;
+        return;
+    }
+    const Pos at = person && Alive(person) ? ToPos(person->Position()) : s_m2.position;
+    if (s_m2Phase == M2Phase::Moving)
+    {
+        if (Distance(at, s_m2.position) < 12)
+        {
+            // there: the gun down facing the objective
+            s_m2Phase = M2Phase::SettingUp;
+            s_m2SetupSince = s_clock;
+            SquadOrder(s_m2, "{doStop _x} forEach units gpcampgroup");
+            GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(gunner)));
+            Exec("gpcampman setDir " + Num(s_m2Facing) + "; gpcampman selectWeapon \"GR_M2Receiver\"");
+            Hint(std::string(M2Callsign) + ": in position, setting up the M2.");
+        }
+        else if (s_m2.nextOrder == 0 || s_clock >= s_m2.nextOrder || Distance(at, s_m2.leg) < 30)
+        {
+            if (s_m2.nextOrder == 0)
+            {
+                SquadOrder(s_m2, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; "
+                                 "gpcampgroup setSpeedMode \"NORMAL\"");
+            }
+            SquadMoveTowards(s_m2, at, s_m2.position);
+            s_m2.nextOrder = s_clock + 25;
+        }
+        return;
+    }
+    if (s_m2Phase == M2Phase::SettingUp)
+    {
+        // the part in his hands (selectWeapon takes a moment), the others by
+        // him: set up; or it is up already (CrewServed put him in the gun)
+        if (CrewServed::OnGun(gunner))
+        {
+            s_m2Phase = M2Phase::Up;
+            SquadOrder(s_m2, "gpcampgroup setCombatMode \"GREEN\"");
+            Hint(std::string(M2Callsign) + ": M2 up, " + std::to_string(int(Distance(s_m2.position, s_mission.objective))) +
+                 " m from the objective. Holding fire until the assault opens.");
+            LOG_INFO(Mission, "Campaign: {} M2 up", M2Callsign);
+            return;
+        }
+        Man* man = gunner ? dyn_cast<Man>(gunner) : nullptr;
+        if (man && Alive(gunner) && s_clock - s_m2SetupSince < 60)
+        {
+            CrewServed::SetUp(man);
+            if (s_clock - s_m2SetupSince > 4)
+            {
+                Exec("gpcampman setDir " + Num(s_m2Facing) + "; gpcampman selectWeapon \"GR_M2Receiver\"");
+            }
+        }
+        return;
+    }
+    // up: fires once the assault opens
+    if (!s_m2Firing && (s_assaulting || s_assaultMusic || !AssaultSignal().empty()))
+    {
+        s_m2Firing = true;
+        SquadOrder(s_m2, "gpcampgroup setCombatMode \"RED\"; gpcampgroup setBehaviour \"COMBAT\"");
+        Hint(std::string(M2Callsign) + ": firing on the objective.");
     }
 }
 
@@ -3101,6 +3510,11 @@ void Finish(bool won)
     for (const Spawned& s : s_spawned)
     {
         const int dead = int(s.soldiers.size()) - CountAlive(s.soldiers);
+        if (s.unitId == M2Group)
+        {
+            r.m2Lost += dead;
+            continue;
+        }
         if (s.unitId == OurGarrison)
         {
             r.garrisonLost += dead;
@@ -3344,6 +3758,95 @@ void SendReport()
     CloseReport();
     Hint("Recon report sent: " + std::to_string(s_report.size()) + (s_report.size() == 1 ? " line." : " lines.") +
          (s_reconSeen ? " Get back to the insertion point." : ""));
+    RadioHq(s_reconSeen ? "GP_HqComeBack" : "GP_HqUnderstood");
+}
+
+// The radio, once a second: the opening calls when due, a fire team lost, the
+// player left alone of his team, HQ's word when half the men (the team and
+// its fire teams) are down, and the enemy's chatter close by while they are
+// at ease.
+void UpdateRadio()
+{
+    if (s_radioStartAt >= 0 && s_clock >= s_radioStartAt)
+    {
+        s_radioStartAt = -1;
+        RadioStart();
+    }
+    EntityAI* me = GWorld->PlayerOn();
+    for (Squad& squad : s_squads)
+    {
+        if (!squad.lostCalled && !squad.soldiers.empty() && CountAlive(squad.soldiers) == 0)
+        {
+            squad.lostCalled = true;
+            RadioFrom(me, squad.index == 0 ? "GP_BravoDown" : "GP_CharlieDown");
+            LOG_INFO(Mission, "Campaign: {} lost", squad.name);
+        }
+    }
+    if (!s_radioAloneSent && s_team.size() >= 3 && CountAlive(s_team) == 1 && Alive(me))
+    {
+        s_radioAloneSent = s_radioHoldSent = true;
+        RadioFrom(me, "GP_Bloodbath");
+        RadioHq("GP_HqHold");
+    }
+    if (!s_radioHoldSent)
+    {
+        int men = int(s_team.size()), alive = CountAlive(s_team);
+        for (const Squad& squad : s_squads)
+        {
+            men += int(squad.soldiers.size());
+            alive += CountAlive(squad.soldiers);
+        }
+        if (men >= 4 && alive > 0 && alive * 2 <= men)
+        {
+            s_radioHoldSent = true;
+            RadioHq("GP_HqHold");
+        }
+    }
+    Person* player = GWorld->PlayerOn();
+    if (s_alerted || !player || s_clock < s_nextChatter)
+    {
+        return;
+    }
+    const Pos at = ToPos(player->Position());
+    // the nearest within 35 m with a comrade of his within 8 m to talk to
+    EntityAI* talker = nullptr;
+    float best = 35;
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            continue;
+        }
+        for (const auto& ai : s.soldiers)
+        {
+            const float d = Alive(ai) ? Distance(ToPos(ai->Position()), at) : best;
+            if (d >= best)
+            {
+                continue;
+            }
+            const bool company = std::any_of(s.soldiers.begin(), s.soldiers.end(), [&](const OLink<EntityAI>& other)
+                                             { return other.GetLink() != ai.GetLink() && Alive(other) &&
+                                                      Distance(ToPos(other->Position()), ToPos(ai->Position())) < 8; });
+            if (company)
+            {
+                best = d;
+                talker = ai.GetLink();
+            }
+        }
+    }
+    if (!talker)
+    {
+        return;
+    }
+    GWorld->GetGameState()->VarSet("gpcampradio", GameValueExt(talker));
+    if (EvalBool("(behaviour gpcampradio) == \"COMBAT\" || (behaviour gpcampradio) == \"STEALTH\""))
+    {
+        return;
+    }
+    SayAloud(talker, PickLine({"GP_Rus1", "GP_Rus2", "GP_Rus3", "GP_Rus4", "GP_Rus5", "GP_Rus6", "GP_Rus7",
+                               "GP_Rus8", "GP_Rus9", "GP_Rus10", "GP_Rus11", "GP_Rus12", "GP_Rus13"}));
+    s_nextChatter = s_clock + 40 + float(int(s_clock * 13) % 40);
+    LOG_INFO(Mission, "Campaign: an enemy soldier {:.0f} m away talks", best);
 }
 
 void UpdateRunning()
@@ -3377,9 +3880,11 @@ void UpdateRunning()
     }
     UpdateLifts();
     UpdateSquads();
+    UpdateM2Team();
     UpdateWalkers();
     UpdateAlarm();
     UpdateCollapse();
+    UpdateRadio();
     // still in the air: the mission area counts from the ground
     if (!s_onGround)
     {
@@ -3402,6 +3907,13 @@ void UpdateRunning()
     }
     if (out > 0 && now >= s_nextWarning)
     {
+        if (!s_warnedOut)
+        {
+            s_warnedOut = true;
+            // Papa Bear sees it, or he does himself
+            const char* line = PickLine({"hq", "GP_CheckPlan", "GP_CheckMap"});
+            line[0] == 'h' ? RadioHq("GP_HqOffCourse") : SayAloud(player, line);
+        }
         Hint("You are leaving the mission area. Turn back within " + std::to_string(int(OutsideFail - out)) +
              " m or the mission fails.");
         s_nextWarning = now + 5;
@@ -3429,6 +3941,8 @@ void UpdateRunning()
             s_secondaryDone = true;
             ObjectiveStatus(2, "DONE");
             Hint("Secondary objective: the " + SecondaryName(s_state, s_mission) + " is cleared.");
+            RadioFrom(player, "GP_FirstObjective");
+            RadioHq(PickLine({"GP_HqUnderstood", "GP_HqBeCareful"}));
             LOG_INFO(Mission, "Campaign: secondary objective done");
         }
     }
@@ -3468,6 +3982,22 @@ void UpdateRunning()
         if (left.empty() && Distance(at, s_mission.objective) < 200)
         {
             Hint("Objective clear. " + s_mission.title.substr(s_mission.title.find(' ') + 1) + " is ours.");
+            // a word from the team, Bravo's (or the player's, on a hill),
+            // then Papa Bear's
+            RadioFrom(TeamVoice(), PickLine({"GP_BitesTheDust", "", ""}), true);
+            const Site* site = s_state.FindSite(s_mission.siteId);
+            EntityAI* bravo = s_squads.empty() ? nullptr : SquadVoice(s_squads[0]);
+            if (site && site->kind == SiteKind::Hill && bravo)
+            {
+                RadioFrom(player, "GP_HoldTheHill");
+            }
+            else if (bravo)
+            {
+                RadioFrom(bravo, PickLine({"GP_BravoAreaSecure", ""}));
+            }
+            const bool town = site && (site->kind == SiteKind::Capital || site->kind == SiteKind::City ||
+                                       site->kind == SiteKind::Village);
+            RadioHq(town ? PickLine({"GP_HqTownSeized", "GP_HqGreatWork"}) : "GP_HqGreatWork");
             Finish(true);
             return;
         }
@@ -3491,6 +4021,7 @@ void UpdateRunning()
                 if (!s_lastDefendersShown)
                 {
                     s_lastDefendersShown = true;
+                    RadioHq("GP_HqHurry");
                     Hint(std::to_string(left.size()) + (left.size() == 1 ? " defender holds" : " defenders hold") +
                          " out: marked on your map.");
                     LOG_INFO(Mission, "Campaign: {} last defenders shown", left.size());
@@ -3527,6 +4058,7 @@ void UpdateRunning()
     }
     else if (Distance(at, s_mission.insertion) < 75)
     {
+        RadioHq(s_night ? "GP_HqIntoTheTrees" : "GP_HqGreatWork");
         Finish(true);
     }
 }
@@ -4467,6 +4999,18 @@ void Draw()
                         : "");
                 ImGui::TextColored(ImColor(Dim), "Insertion %d m from the objective; mission area %d m across.",
                                    int(Distance(o.insertion, o.objective)), int(o.boundary * 2));
+                // the M2 team, sent for this mission only
+                if (o.m2Available)
+                {
+                    bool m2 = o.m2Team;
+                    const std::string label = std::string("Send ") + M2Callsign + ", the M2 team (" +
+                                              std::to_string(M2TeamCost) +
+                                              " manpower): support by fire from a position overlooking the objective";
+                    if (ImGui::Checkbox(label.c_str(), &m2))
+                    {
+                        s_offers[i].m2Team = m2;
+                    }
+                }
                 ImGui::PopTextWrapPos();
                 ImGui::Unindent();
                 ImGui::Spacing();

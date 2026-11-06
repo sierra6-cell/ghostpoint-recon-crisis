@@ -888,6 +888,10 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         const Site* site = state.FindSite(o.siteId);
         o.siteFeatures = site ? site->features : 0;
         o.lossCost = HeldFeature(state, FeatureHospital) ? HospitalLossCost : SupportLossCost;
+        // the M2 team: once 2 sites are held, for an assault, when manpower
+        // allows it on top of the fire teams
+        o.m2Available = o.type == MissionType::Assault && !o.landing && SitesHeld(state) >= M2TeamSites &&
+                        state.manpower >= o.friendlySupport / FireTeam * SupportTeamCost + M2TeamCost;
         if (o.siteFeatures && o.type == MissionType::Assault)
         {
             o.brief += " Strategic: " + FeatureText(o.siteFeatures) + " (" + std::to_string(SiteValue(o.siteFeatures)) +
@@ -1021,8 +1025,10 @@ int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
     if (!offer.landing)
     {
         delta -= offer.friendlySupport / FireTeam * SupportTeamCost;
+        delta -= offer.m2Team ? M2TeamCost : 0;
     }
-    delta -= (std::max(0, result.supportLost) + std::max(0, result.friendlyLost) + std::max(0, result.garrisonLost)) *
+    delta -= (std::max(0, result.supportLost) + std::max(0, result.friendlyLost) + std::max(0, result.garrisonLost) +
+              std::max(0, result.m2Lost)) *
              offer.lossCost;
     if (result.objectiveDone && offer.type == MissionType::Assault)
     {
@@ -1038,12 +1044,12 @@ int SupportFor(int enemy)
 
 std::string FireTeamCallsign(int index)
 {
-    return "Hammer " + std::to_string(index + 1);
+    return index == 0 ? "Bravo" : index == 1 ? "Charlie" : "Delta";
 }
 
 std::string SupportText(int soldiers)
 {
-    return soldiers > FireTeam ? "two fire teams of 4 (Hammer 1 and 2)" : "a fire team of 4 (Hammer 1)";
+    return soldiers > FireTeam ? "two fire teams of 4 (Bravo and Charlie)" : "a fire team of 4 (Bravo)";
 }
 
 void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<bool(Pos)>& usable)
@@ -1232,11 +1238,11 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
 
     orders.support = "No resupply during the mission: what you carry is what you have. Casualties are replaced "
                      "after it. Requisition: " + std::to_string(state.requisition) + ".";
-    orders.command = std::string("You lead the team, callsign ") + PlayerCallsign + ". " +
+    orders.command = std::string("You lead the team, callsign ") + PlayerCallsign + " (you are " + PlayerCallsign +
+                     " One); HQ is Papa Bear. " +
                      (offer.friendlySupport > 0
-                          ? std::string(offer.friendlySupport > FireTeam ? "Hammer 1 and Hammer 2 answer"
-                                                                         : "Hammer 1 answers") +
-                                " to you by radio (the radio on your map, or 0-0): Alpha sends them in. "
+                          ? std::string(offer.friendlySupport > FireTeam ? "Bravo and Charlie answer" : "Bravo answers") +
+                                " to you by radio (the radio on your map, or 0-0): its first call sends them in. "
                           : std::string()) +
                      "Objective, " + insertion + ", intel reports and enemy seen are on your map.";
 
@@ -1626,6 +1632,10 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                             (t->missions == 1 ? " mission" : " missions") + ").");
         };
         record(PlayerCallsign, result.friendlyLost);
+        if (offer.m2Team)
+        {
+            record(M2Callsign, result.m2Lost);
+        }
         const int teams = offer.friendlySupport / FireTeam;
         int unassigned = result.supportLost;
         for (int i = 0; i < int(result.fireTeamLost.size()) && i < teams; i++)
@@ -1649,7 +1659,11 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         {
             why += std::to_string(offer.friendlySupport / FireTeam * SupportTeamCost) + " to send the fire teams";
         }
-        if (const int lost = result.supportLost + result.friendlyLost + result.garrisonLost; lost > 0)
+        if (offer.m2Team && !offer.landing)
+        {
+            why += (why.empty() ? "" : ", ") + std::to_string(M2TeamCost) + " to send " + M2Callsign + " (the M2 team)";
+        }
+        if (const int lost = result.supportLost + result.friendlyLost + result.garrisonLost + result.m2Lost; lost > 0)
         {
             why += (why.empty() ? "" : ", ") + std::to_string(lost * offer.lossCost) + " for " + std::to_string(lost) +
                    (lost == 1 ? " man" : " men") + " lost";
@@ -2204,9 +2218,15 @@ bool Load(const std::string& text, CampaignState& out)
             if (ls >> t.missions >> t.lost)
             {
                 t.callsign = rest(ls);
-                if (t.callsign == "Ghost")
+                // the callsigns of earlier saves: the team's first two, the
+                // fire teams' first
+                if (t.callsign == "Ghost" || t.callsign == "Rapier")
                 {
-                    t.callsign = PlayerCallsign; // (the team's first callsign)
+                    t.callsign = PlayerCallsign;
+                }
+                else if (t.callsign == "Hammer 1" || t.callsign == "Hammer 2")
+                {
+                    t.callsign = FireTeamCallsign(t.callsign.back() - '1');
                 }
                 if (!t.callsign.empty())
                 {

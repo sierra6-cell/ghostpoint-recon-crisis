@@ -20,7 +20,7 @@ Gameplay systems to come back to after the first playable version.
     extractions, light CAS), then the Apache.
   - Progress opens up abilities: the more objectives taken, the more there is
     to call on: armour in the assaults (and the enemy's armour too), the
-    player "promoted" with up to 4 more men in the squad, artillery
+    player "promoted" with up to 4 more men in the squad (an M2 team among them: the M2 team is a single mission's support for now), artillery
     support, and the rest (aircraft, CASEVAC, extraction).
   - More in the armory (the first items are in: sights, double magazines,
     suppressors, the M240, the sniper class and its rifles, night vision
