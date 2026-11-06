@@ -287,8 +287,12 @@ hours it is not refreshed.
   ammunition) go on foot, leg by leg, to a support-by-fire position with a
   view of the objective (its middle and six points 40 m round it checked
   from the gun's height over the ground, the trees and the buildings, as the
-  AI's own sight is: 3 of the 7 at least, the most first): 300 to
-  600 m from the objective, 20 to 110 degrees off your line of approach, out
+  AI's own sight is: 3 of the 7 at least, the most first), from an angle of
+  its own: 45 to 135 degrees off your line of approach (square to it best)
+  and 40 degrees or more off each fire team's, so its fire crosses the
+  objective rather than going over the heads of the men going in (any
+  angle only when the fire teams leave none): 300 to
+  600 m from the objective, out
   of the woods but by them,
   higher ground first, never within 300 m of an enemy intel knows
   of nor on a fire team's position (on your map). On the way it keeps 300 m

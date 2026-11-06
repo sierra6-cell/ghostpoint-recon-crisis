@@ -3297,30 +3297,63 @@ int ViewOfObjective(Pos from, Pos objective)
     return seen;
 }
 
-// The support-by-fire position: 300 to 600 m from the objective, 20 to 110
-// degrees off the team's line of approach, out of the woods but by them
-// when it can, never within 300 m of an enemy intel knows of nor on a fire
-// team's position; and above all with a view of the objective (at least 3
-// of its 7 points seen; the most seen first, then higher ground, the woods
-// by it, 450 m out). None with that view: the one that sees the most.
+// Degrees between two bearings (radians), 0 to 180.
+float AngleBetween(float a, float b)
+{
+    float d = std::fabs(a - b) * 57.29578f;
+    while (d > 360)
+    {
+        d -= 360;
+    }
+    return d > 180 ? 360 - d : d;
+}
+
+// The support-by-fire position: 300 to 600 m from the objective, on its own
+// angle: 45 to 135 degrees off the team's line of approach (square to it
+// best), and 40 degrees or more off each fire team's (its fire crosses the
+// objective, not over the heads of the men going in, and it fires longer
+// before they mask it); out of the woods but by them when it can, never
+// within 300 m of an enemy intel knows of nor on a fire team's position; and
+// above all with a view of the objective (at least 3 of its 7 points seen;
+// the most seen first, then the widest angle off every assault, higher
+// ground, the woods by it, 450 m out). None with that view: the one that
+// sees the most.
 Pos SupportByFirePosition(Pos objective, Pos approach, int* viewOut = nullptr)
 {
     const float bearing = std::atan2(approach.x - objective.x, approach.z - objective.z);
     const float objectiveY = GLandscape ? GLandscape->SurfaceY(objective.x, objective.z) : 0;
+    // the ways the assault goes in: the team's, and each fire team's
+    std::vector<float> assaults = {bearing};
+    for (const Squad& squad : s_squads)
+    {
+        assaults.push_back(std::atan2(squad.position.x - objective.x, squad.position.z - objective.z));
+    }
     Pos best = Away(objective, approach, -400); // (none at all: towards the approach, 400 m out)
     float bestScore = -1e9f;
     int bestView = 0;
+    // (a second pass, any angle, when the fire teams leave none 40 degrees
+    // off them all)
+    for (int pass = 0; pass < 2 && bestScore == -1e9f; pass++)
     for (float r = 300; r <= 600; r += 50)
     {
-        for (int k = -14; k <= 14; k++)
+        for (int k = -18; k <= 18; k++)
         {
             const float off = k * 7.5f / 57.29578f;
             const float deg = std::fabs(off) * 57.29578f;
-            if (deg < 20 || deg > 110)
+            if (deg < 45 || deg > 135)
             {
                 continue;
             }
             const float a = bearing + off;
+            float separation = 180;
+            for (float b : assaults)
+            {
+                separation = std::min(separation, AngleBetween(a, b));
+            }
+            if (pass == 0 && separation < 40)
+            {
+                continue;
+            }
             const Pos p{objective.x + r * std::sin(a), objective.z + r * std::cos(a)};
             if (!StandingGround(p) || Woods(p) || KnownEnemyNear(p, objective, 300))
             {
@@ -3337,7 +3370,8 @@ Pos SupportByFirePosition(Pos objective, Pos approach, int* viewOut = nullptr)
             }
             const int view = ViewOfObjective(p, objective);
             const float height = GLandscape ? GLandscape->SurfaceY(p.x, p.z) - objectiveY : 0;
-            const float score = (view >= 3 ? 1000.f : 0.f) + view * 40.f + height +
+            const float score = (view >= 3 ? 1000.f : 0.f) + view * 40.f + separation * 0.6f -
+                                std::fabs(deg - 90) * 0.3f + height +
                                 (WoodsDistance(p, 60) < 60 ? 15.f : 0.f) - std::fabs(r - 450) * 0.02f;
             if (score > bestScore)
             {
