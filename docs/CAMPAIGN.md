@@ -291,7 +291,11 @@ hours it is not refreshed.
   600 m from the objective, 20 to 110 degrees off your line of approach, out
   of the woods but by them,
   higher ground first, never within 300 m of an enemy intel knows
-  of nor on a fire team's position (on your map). There they set the M2 up
+  of nor on a fire team's position (on your map). On the way it keeps 300 m
+  from the objective and every enemy intel knows of (its route bent round
+  them), and an enemy it sees within 300 m stops it: down, still, holding
+  its fire, until it has been clear for 20 s, then on by a new way round
+  where it saw them. There they set the M2 up
   (as its own "Set up M2" does: the gunner on it, the assistant at his
   left, the ammunition bearer behind), report in, and hold their fire until
   the assault opens; then they fire on the objective. Its losses cost

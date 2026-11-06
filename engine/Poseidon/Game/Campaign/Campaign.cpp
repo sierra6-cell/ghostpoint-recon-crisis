@@ -177,6 +177,13 @@ M2Phase s_m2Phase = M2Phase::None;
 float s_m2Facing = 0;     // degrees, towards the objective
 float s_m2SetupSince = 0; // when it got there (it gives up trying after a minute)
 bool s_m2Firing = false;
+// its way there (round the objective and every enemy known, 300 m off them),
+// the point it is making for, and holding still while enemy is close
+std::vector<Pos> s_m2Route;
+size_t s_m2Next = 0;
+bool s_m2Holding = false;
+float s_m2ClearSince = 0;
+std::vector<Pos> s_m2Threats; // enemy it has seen close on the way
 void SpawnM2Team();
 bool s_radioOffered = false; // the call to send them in is on the radio
 bool s_assaulting = false;   // the fire teams have been sent in
@@ -3347,11 +3354,101 @@ Pos SupportByFirePosition(Pos objective, Pos approach, int* viewOut = nullptr)
     return best;
 }
 
+// The M2 team keeps this far from the enemy on its way (slow, laden, three
+// men: no fight it can win), and the enemy it holds still for.
+constexpr float M2Standoff = 300;
+
+// Where the M2 team must not pass within M2Standoff of: the objective, every
+// enemy intel knows of, and what it has seen on the way.
+std::vector<Pos> M2Threats()
+{
+    std::vector<Pos> threats = {s_mission.objective};
+    for (const Intel& i : s_state.intel)
+    {
+        const Unit* u = s_state.FindUnit(i.unitId);
+        if (u && u->side == Side::East && u->strength > 0)
+        {
+            threats.push_back(i.pos);
+        }
+    }
+    threats.insert(threats.end(), s_m2Threats.begin(), s_m2Threats.end());
+    return threats;
+}
+
+// From `from` to `to`, round every threat: a leg passing within the standoff
+// of one is bent out through a point 350 m from it, on the side the leg
+// passes it (on open ground), up to 8 times.
+std::vector<Pos> M2Route(Pos from, Pos to)
+{
+    const std::vector<Pos> threats = M2Threats();
+    std::vector<Pos> route = {from, to};
+    for (int tries = 0; tries < 8; tries++)
+    {
+        bool bent = false;
+        for (size_t k = 0; k + 1 < route.size() && !bent; k++)
+        {
+            for (const Pos& t : threats)
+            {
+                // (the end, the position itself, is clear of them already)
+                const Pos c = ClosestOnSegment(route[k], route[k + 1], t);
+                const float d = Distance(c, t);
+                if (d >= M2Standoff || Distance(t, to) < M2Standoff * 0.9f)
+                {
+                    continue;
+                }
+                // out from the threat through the leg's nearest point (or
+                // square to the leg when it runs right over it)
+                Pos out{c.x - t.x, c.z - t.z};
+                if (d < 1)
+                {
+                    const float lx = route[k + 1].x - route[k].x, lz = route[k + 1].z - route[k].z;
+                    out = {-lz, lx};
+                }
+                const float len = std::sqrt(out.x * out.x + out.z * out.z);
+                const Pos bend = Nearest({t.x + out.x / len * 350, t.z + out.z / len * 350}, 60, StandingGround);
+                route.insert(route.begin() + k + 1, bend);
+                bent = true;
+                break;
+            }
+        }
+        if (!bent)
+        {
+            break;
+        }
+    }
+    route.erase(route.begin()); // (where it is)
+    return route;
+}
+
+// Enemy close to the M2 team that it knows of (seen by it, within the
+// standoff), or null.
+const EntityAI* M2Contact(Pos at)
+{
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            continue;
+        }
+        for (const auto& man : s.soldiers)
+        {
+            if (Alive(man) && Distance(ToPos(man->Position()), at) < M2Standoff &&
+                SeenBy(s_m2.group, man.GetLink()))
+            {
+                return man.GetLink();
+            }
+        }
+    }
+    return nullptr;
+}
+
 void SpawnM2Team()
 {
     s_m2 = Squad();
     s_m2Phase = M2Phase::None;
     s_m2Firing = false;
+    s_m2Holding = false;
+    s_m2Threats.clear();
     const Pos at = Away(s_mission.insertion, s_mission.objective, -30);
     Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.6f, 0, "SoldierWB");
     if (team.soldiers.size() < 3)
@@ -3373,6 +3470,9 @@ void SpawnM2Team()
     int view = 0;
     s_m2.position = SupportByFirePosition(s_mission.objective, s_mission.insertion, &view);
     s_m2Facing = std::atan2(s_mission.objective.x - s_m2.position.x, s_mission.objective.z - s_m2.position.z) * 57.29578f;
+    // its way there, 300 m clear of the objective and every enemy known
+    s_m2Route = M2Route(at, s_m2.position);
+    s_m2Next = 0;
     s_m2Phase = M2Phase::Moving;
     s_spawned.push_back(std::move(team));
     FixedMarker("gpc_m2", s_m2.position, "Dot", "ColorBlue", std::string(M2Callsign) + " (M2): support by fire");
@@ -3405,15 +3505,52 @@ void UpdateM2Team()
             GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(gunner)));
             Exec("gpcampman setDir " + Num(s_m2Facing) + "; gpcampman selectWeapon \"GR_M2Receiver\"");
             Hint(std::string(M2Callsign) + ": in position, setting up the M2.");
+            return;
         }
-        else if (s_m2.nextOrder == 0 || s_clock >= s_m2.nextOrder || Distance(at, s_m2.leg) < 30)
+        // enemy close that it has seen: down and still, holding its fire,
+        // until it has been clear for 20 s; then on round it
+        if (const EntityAI* contact = M2Contact(at))
         {
-            if (s_m2.nextOrder == 0)
+            s_m2ClearSince = s_clock;
+            if (!s_m2Holding)
             {
-                SquadOrder(s_m2, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; "
-                                 "gpcampgroup setSpeedMode \"NORMAL\"");
+                s_m2Holding = true;
+                s_m2Threats.push_back(ToPos(contact->Position()));
+                SquadOrder(s_m2, "{doStop _x; _x setUnitPos \"DOWN\"} forEach units gpcampgroup; "
+                                 "gpcampgroup setBehaviour \"STEALTH\"; gpcampgroup setCombatMode \"GREEN\"");
+                Hint(std::string(M2Callsign) + ": enemy " + std::to_string(int(Distance(ToPos(contact->Position()), at))) +
+                     " m from us, holding still.");
+                LOG_INFO(Mission, "Campaign: {} holds: enemy {:.0f} m off", M2Callsign,
+                         Distance(ToPos(contact->Position()), at));
             }
-            SquadMoveTowards(s_m2, at, s_m2.position);
+            return;
+        }
+        if (s_m2Holding)
+        {
+            if (s_clock - s_m2ClearSince < 20)
+            {
+                return;
+            }
+            // clear: a new way round what it saw
+            s_m2Holding = false;
+            s_m2Route = M2Route(at, s_m2.position);
+            s_m2Next = 0;
+            s_m2.nextOrder = 0;
+            SquadOrder(s_m2, "{_x setUnitPos \"AUTO\"} forEach units gpcampgroup");
+            Hint(std::string(M2Callsign) + ": clear, moving on round them.");
+        }
+        // on along its route, point by point
+        while (s_m2Next + 1 < s_m2Route.size() && Distance(at, s_m2Route[s_m2Next]) < 25)
+        {
+            s_m2Next++;
+            s_m2.nextOrder = 0;
+        }
+        const Pos target = s_m2Next < s_m2Route.size() ? s_m2Route[s_m2Next] : s_m2.position;
+        if (s_m2.nextOrder == 0 || s_clock >= s_m2.nextOrder || Distance(at, s_m2.leg) < 30)
+        {
+            SquadOrder(s_m2, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; "
+                             "gpcampgroup setSpeedMode \"NORMAL\"");
+            SquadMoveTowards(s_m2, at, target);
             s_m2.nextOrder = s_clock + 25;
         }
         return;
