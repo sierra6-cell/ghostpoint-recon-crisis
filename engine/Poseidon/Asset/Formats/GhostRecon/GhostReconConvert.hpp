@@ -174,6 +174,10 @@ struct WeaponPlacement
     // (the stock weapon bone's motion), not in the right hand: across the lap
     // when sitting
     bool rifleAsStock = false;
+    // stock animations (RetargetRtm): the forearms and hands given the quarter
+    // twist the bind poses leave out (off: as before, for animations the user
+    // has edited on that footing)
+    bool forearmTwist = true;
 };
 
 // How far a converted soldier is raised (engine metres) so his boot soles are
