@@ -2081,10 +2081,17 @@ int BuildStrongpoints(const Unit& garrison, int count, int men)
                                   "; {_x stop true} forEach units gpcampgroup");
         if (k == 0 && !pair.soldiers.empty() && pair.soldiers[0])
         {
-            // the machine gun beside the sandbags (the NSV: the mod's GR_NSV), the first man on it
+            // the gun beside the sandbags, the first man on it: the NSV (the mod's
+            // GR_NSV), and as the war goes on more and more often the AGS-17
+            // grenade launcher (GR_AGS17: from the third turn, at most three
+            // nests in four), the same for the same garrison and turn
+            const float agsChance = std::clamp((s_state.turn - 2) * 0.15f, 0.0f, 0.75f);
+            const uint32_t roll = (static_cast<uint32_t>(garrison.id) * 2654435761u) ^
+                                  (static_cast<uint32_t>(s_state.turn) * 40503u);
+            const char* gunClass = (roll % 1000) / 1000.0f < agsChance ? "GR_AGS17" : "GR_NSV";
             const Pos mg{p.x + std::cos(a) * 3, p.z - std::sin(a) * 3};
             GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(pair.soldiers[0].GetLink())));
-            Exec("gpcampmg = \"GR_NSV\" createVehicle " + ScriptPos(mg) + "; gpcampmg setPos " + ScriptPos(mg) +
+            Exec(std::string("gpcampmg = \"") + gunClass + "\" createVehicle " + ScriptPos(mg) + "; gpcampmg setPos " + ScriptPos(mg) +
                  "; gpcampmg setDir " + Num(facing) + "; gpcampman moveInGunner gpcampmg");
         }
         s_spawned.push_back(std::move(pair));

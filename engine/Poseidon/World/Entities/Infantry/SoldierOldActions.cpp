@@ -367,6 +367,13 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
                     PlayReloadMagazineSound(_currentWeapon, slot._muzzle);
                     ReloadMagazineTimed(_currentWeapon, best, false);
                 }
+                else if (CrewServed::Assisted(this))
+                {
+                    // his assistant loads it, kept on his shoulder: timed, no
+                    // animation of his own
+                    PlayReloadMagazineSound(_currentWeapon, slot._muzzle);
+                    ReloadMagazineTimed(_currentWeapon, best, false);
+                }
                 else if (PlayAction(magazine->_type->_reloadAction, context))
                 {
                     PlayReloadMagazineSound(_currentWeapon, slot._muzzle);

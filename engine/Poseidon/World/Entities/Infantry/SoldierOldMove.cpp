@@ -88,6 +88,12 @@ void Man::ProcessMoveFunction(ActionContextBase* context)
             }
 
             ReloadMagazineTimed(iSlot, iMagazine, true);
+            // a loaded weapon he loads alone: shouldered again only after this
+            const MagazineSlot& loaded = GetMagazineSlot(iSlot);
+            if (const float hold = CrewServed::AloneHold(this, loaded._weapon); hold > 0 && loaded._magazine)
+            {
+                loaded._magazine->_reloadMagazine = hold * GetInvAbility() * GRandGen.PlusMinus(1, 0.15);
+            }
         }
         break;
         case MFThrowGrenade:
@@ -618,7 +624,8 @@ bool Man::ReloadMagazine(int slotIndex, int iMagazine)
     {
         bool reloadOk = false;
         AIUnit* unit = CommanderUnit();
-        if (unit && !muzzle->_autoReload)
+        // (his assistant loading it: timed, no animation of his own)
+        if (unit && !muzzle->_autoReload && !CrewServed::Assisted(this))
         {
             const Magazine* magazine = GetMagazine(iMagazine);
             RString muzzleID = slot._weapon->GetName() + RString("|") + slot._muzzle->GetName();

@@ -127,6 +127,10 @@ protected:
 	float _initDelay;
 	
 	float _coefGravity;
+	// The fuze arms this far from the muzzle (its ammo's armDistance, metres);
+	// short of it the round is a dud: it strikes (its hit) but does not explode
+	float _armDistance = 0;
+	float _travelled = 0;
 	// How much it can still go through (penetration, its magazine's
 	// bulletPenetration): a soldier takes 1, a vehicle its armour / 30; and
 	// what it has just gone through (not hit again on its way out)

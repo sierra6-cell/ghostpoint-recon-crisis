@@ -3,6 +3,7 @@
 #include <Poseidon/AI/CrewServedModel.hpp>
 
 #include <Poseidon/AI/AI.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
 #include <Poseidon/Game/Commands/GameStateExt.hpp>
@@ -194,8 +195,13 @@ struct Pair
     int stance = -1; // the stance he was last told (UnitPosition)
     float nextOrder = 0;
     float nextFeed = 0;
+    float lastKeep = 0; // when KeepLoaderBeside last ran
 };
 std::vector<Pair> s_pairs;
+// The AI's move orders stop a soldier within a couple of metres; the
+// assistant covers the last of it to the gunner's side at a walk
+constexpr float CloseInRange = 4.5f; // m
+constexpr float CloseInSpeed = 1.5f; // m/s
 OLink<AIGroup> s_pairsGroup;
 bool s_feeding = false; // FeedGunner reloading the round it handed over
 
@@ -227,9 +233,10 @@ void ReleaseLoader(Pair& p)
     p.stance = -1;
 }
 
-// The assistant keeps at the gunner's left while the gunner has the weapon
-// in his hands: ordered there himself (a team's move order the AI can sit
-// on; a soldier's own goes at once), kneeling, or lying when he lies.
+// The assistant keeps close at the gunner's right while the gunner has the
+// weapon in his hands: ordered there himself (a team's move order the AI can
+// sit on; a soldier's own goes at once), in the gunner's stance (standing,
+// kneeling or lying with him).
 void KeepLoaderBeside(Pair& p, float now)
 {
     EntityAI* gunner = p.gunner;
@@ -252,9 +259,25 @@ void KeepLoaderBeside(Pair& p, float now)
     {
         return;
     }
-    if (off > 1.5f && now >= p.nextOrder)
+    const float dt = std::clamp(now - p.lastKeep, 0.0f, 0.2f);
+    p.lastKeep = now;
+    const bool gunnerStill = std::hypot(gunner->Speed().X(), gunner->Speed().Z()) < 0.3f;
+    if (off > 0.2f && off <= CloseInRange && gunnerStill)
     {
-        Script(loader, nullptr, "gpcsman doMove " + ScriptPos(spot));
+        // the last of the way to his spot at the gunner's shoulder
+        const Vec2 at = Flat(loader->Position());
+        const float step = std::min(off, CloseInSpeed * dt);
+        const Vec2 to{at.x + (spot.x - at.x) / off * step, at.z + (spot.z - at.z) / off * step};
+        // (at his height over the ground, as he stood)
+        loader->Move(Vector3(to.x, loader->Position().Y() + Ground(to).Y() - Ground(at).Y(), to.z));
+        p.held = true;
+    }
+    if (off > CloseInRange && now >= p.nextOrder)
+    {
+        // (aimed a little past his spot: the order stops him short of it)
+        const Vec2 at = Flat(loader->Position());
+        const Vec2 past{spot.x + (spot.x - at.x) / off * 2, spot.z + (spot.z - at.z) / off * 2};
+        Script(loader, nullptr, "gpcsman doMove " + ScriptPos(past));
         p.nextOrder = now + 2;
         p.held = true;
         if (p.stanceSet && off > 5)
@@ -271,8 +294,10 @@ void KeepLoaderBeside(Pair& p, float now)
     if (off <= 2.5f)
     {
         const Man* man = dyn_cast<Man>(gunner);
-        const bool prone = man && man->GetHandlingStance() == WeaponHandling::Stance::Prone;
-        const UnitPosition stance = prone ? UPDown : UPMiddle;
+        const WeaponHandling::Stance his = man ? man->GetHandlingStance() : WeaponHandling::Stance::Kneeling;
+        const UnitPosition stance = his == WeaponHandling::Stance::Prone      ? UPDown
+                                    : his == WeaponHandling::Stance::Standing ? UPUp
+                                                                              : UPMiddle;
         if (p.stance != stance)
         {
             unit->SetUnitPosition(stance);
@@ -588,19 +613,14 @@ const DeployedWeapon* SetupOffer(Man* man, PartCarriers* carriersOut)
     return w;
 }
 
-void StartSetup(Man* man)
+// The team (`man`, who becomes its gunner, and the carriers of the parts) to
+// their spots round a gun just ahead of him, facing `facing`.
+void BeginSetup(EntityAI* man, AIUnit* unit, AIGroup* group, const DeployedWeapon* w, const PartCarriers& carriers,
+                Vec2 facing)
 {
-    PartCarriers carriers;
-    const DeployedWeapon* w = SetupOffer(man, &carriers);
-    AIUnit* unit = man->Brain();
-    AIGroup* group = unit ? unit->GetGroup() : nullptr;
-    if (!w || !group)
-    {
-        return;
-    }
     Setup s;
     s.weapon = w;
-    s.facing = Unit(Flat(man->Direction()));
+    s.facing = Unit(facing);
     const Vec2 at = Flat(man->Position());
     s.gun = {at.x + s.facing.x * 0.9f, at.z + s.facing.z * 0.9f}; // he is at the gunner's spot already
     const std::vector<int> roles = AssignRoles(carriers, unit->ID());
@@ -631,6 +651,19 @@ void StartSetup(Man* man)
              s.gun.x, s.gun.z);
     Hint(std::string("Setting up the ") + w->displayName + ": the team is moving to the gun.");
     s_setups.push_back(std::move(s));
+}
+
+void StartSetup(Man* man)
+{
+    PartCarriers carriers;
+    const DeployedWeapon* w = SetupOffer(man, &carriers);
+    AIUnit* unit = man->Brain();
+    AIGroup* group = unit ? unit->GetGroup() : nullptr;
+    if (!w || !group)
+    {
+        return;
+    }
+    BeginSetup(man, unit, group, w, carriers, Flat(man->Direction()));
 }
 
 // The gun put down at the spot, its belts the team's boxes, its gunner in it.
@@ -931,6 +964,146 @@ void StartPacking(EntityAI* vehicle, AIUnit* unit)
     Hint(std::string("Packing up the ") + e->weapon->displayName + ".");
 }
 
+// --- a fire team's gun, ordered from the map -----------------------------------
+
+bool InTeam(const EntityAI* ai, Team team)
+{
+    const AIUnit* unit = BrainOf(ai);
+    return Alive(ai) && unit && unit->GetGroup() == PlayerGroup() && GetTeam(unit->ID() - 1) == team;
+}
+
+// The team's soldier (not the player) to set its gun up, its gunner: the one
+// with the gun itself (the receiver), else any with a part; null: none.
+EntityAI* TeamCarrier(AIGroup* group, Team team, const DeployedWeapon** weapon)
+{
+    EntityAI* best = nullptr;
+    int bestPart = 1 << 20;
+    ForEachMember(group,
+                  [&](int id, AIUnit* unit, Person* person)
+                  {
+                      if (GetTeam(id - 1) != team || IsPlayer(person) || !Alive(person) || !unit->IsFreeSoldier() ||
+                          BusyWithSetup(person))
+                      {
+                          return;
+                      }
+                      for (int i = 0; i < person->NWeaponSystems(); i++)
+                      {
+                          const WeaponType* wt = person->GetWeaponSystem(i);
+                          int part = 0;
+                          const DeployedWeapon* w = wt ? FindByPart((const char*)wt->GetName(), &part) : nullptr;
+                          if (w && part < bestPart)
+                          {
+                              best = person;
+                              bestPart = part;
+                              *weapon = w;
+                          }
+                      }
+                  });
+    return best;
+}
+
+Emplacement* TeamEmplacement(Team team)
+{
+    for (Emplacement& e : s_guns)
+    {
+        for (const auto& r : e.role)
+        {
+            if (InTeam(r, team))
+            {
+                return &e;
+            }
+        }
+    }
+    return nullptr;
+}
+
+bool TeamSettingUp(Team team)
+{
+    for (const Setup& s : s_setups)
+    {
+        for (const auto& r : s.role)
+        {
+            if (InTeam(r, team))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// "Deploy": once the team is at the end of its route (or at once, with none)
+// and has stopped, its carrier sets the gun up there, facing the way the
+// route's end was ordered to face (or the way he faces).
+struct PendingDeploy
+{
+    Team team;
+    Vec2 facing; // zero: his own
+    float since = 0;
+    bool gathering = false; // the other carriers ordered to him
+};
+std::vector<PendingDeploy> s_deploys;
+constexpr float DeployGiveUp = 120; // s
+
+bool DeployPending(Team team)
+{
+    return std::any_of(s_deploys.begin(), s_deploys.end(), [&](const PendingDeploy& d) { return d.team == team; });
+}
+
+void UpdateDeploys(AIGroup* group, float now)
+{
+    for (size_t i = 0; i < s_deploys.size();)
+    {
+        PendingDeploy& d = s_deploys[i];
+        const DeployedWeapon* w = nullptr;
+        EntityAI* man = TeamCarrier(group, d.team, &w);
+        bool done = !man || now - d.since > DeployGiveUp;
+        if (!man)
+        {
+            Hint(std::string(Squad::TeamName(d.team)) + " has nobody left to set up its gun.");
+        }
+        else if (done)
+        {
+            Hint(std::string(Squad::TeamName(d.team)) + " could not set up the " + w->displayName +
+                 ": its parts are not together.");
+        }
+        else if (Squad::Route(d.team).empty() && std::hypot(man->Speed().X(), man->Speed().Z()) < 0.5f)
+        {
+            AIUnit* unit = BrainOf(man);
+            const PartCarriers carriers = FindCarriers(*w, Flat(man->Position()), Carriers(group), unit->ID());
+            if (CanSetUp(*w, carriers))
+            {
+                const Vec2 facing = d.facing.x != 0 || d.facing.z != 0 ? d.facing : Flat(man->Direction());
+                BeginSetup(man, unit, group, w, carriers, facing);
+                done = true;
+            }
+            else if (!d.gathering)
+            {
+                // the rest of the parts to him (whoever in the squad has them)
+                for (const std::string& part : w->parts)
+                {
+                    ForEachMember(group,
+                                  [&](int, AIUnit* u, Person* person)
+                                  {
+                                      if (person != man && !IsPlayer(person) && Alive(person) && u->IsFreeSoldier() &&
+                                          HasWeapon(person, part))
+                                      {
+                                          Script(person, nullptr, "gpcsman doMove " + ScriptPos(Flat(man->Position())));
+                                      }
+                                  });
+                }
+                d.gathering = true;
+            }
+        }
+        if (done)
+        {
+            s_deploys.erase(s_deploys.begin() + static_cast<std::ptrdiff_t>(i));
+            continue;
+        }
+        i++;
+    }
+}
+
 // --- actions ------------------------------------------------------------------
 
 // The engine's action types for these (after the stock ones: saved values
@@ -951,19 +1124,95 @@ void Update()
     AIGroup* group = PlayerGroup();
     if (!group || !GWorld || GWorld->GetMode() == GModeNetware)
     {
-        if (!s_pairs.empty() || !s_setups.empty() || !s_guns.empty())
+        if (!s_pairs.empty() || !s_setups.empty() || !s_guns.empty() || !s_deploys.empty())
         {
             s_pairs.clear();
             s_setups.clear();
             s_guns.clear();
             s_ammo.clear();
+            s_deploys.clear();
         }
         s_pairsGroup = nullptr;
         return;
     }
     UpdatePairs(group, now);
+    UpdateDeploys(group, now);
     UpdateSetups(now, dt);
     UpdateGuns(now, dt);
+}
+
+TeamGunState TeamGun(Team team)
+{
+    AIGroup* group = PlayerGroup();
+    if (!group || team == TeamMain)
+    {
+        return TeamGunState::None;
+    }
+    if (DeployPending(team) || TeamSettingUp(team))
+    {
+        return TeamGunState::Busy;
+    }
+    if (const Emplacement* e = TeamEmplacement(team))
+    {
+        return e->packing ? TeamGunState::Busy : TeamGunState::Deployed;
+    }
+    const DeployedWeapon* w = nullptr;
+    return TeamCarrier(group, team, &w) ? TeamGunState::Parts : TeamGunState::None;
+}
+
+bool OrderDeploy(Team team)
+{
+    if (TeamGun(team) != TeamGunState::Parts)
+    {
+        return false;
+    }
+    PendingDeploy d;
+    d.team = team;
+    d.since = GameNow();
+    const std::vector<Squad::RoutePoint>& route = Squad::Route(team);
+    if (!route.empty())
+    {
+        d.facing = Flat(route.back().facing);
+    }
+    s_deploys.push_back(d);
+    Hint(std::string(Squad::TeamName(team)) +
+         (route.empty() ? ": setting up the gun here." : ": setting up the gun at the end of its route."));
+    return true;
+}
+
+bool OrderPackUp(Team team)
+{
+    Emplacement* e = TeamEmplacement(team);
+    if (!e || e->packing)
+    {
+        return false;
+    }
+    // (the assistant packs it, the gunner getting out to help; else whoever is left)
+    EntityAI* packer = nullptr;
+    for (int r :
+         {static_cast<int>(Role::Assistant), static_cast<int>(Role::AmmoBearer), static_cast<int>(Role::Gunner)})
+    {
+        if (!packer && InTeam(e->role[r], team))
+        {
+            packer = e->role[r];
+        }
+    }
+    AIUnit* unit = packer ? BrainOf(packer) : nullptr;
+    if (!unit)
+    {
+        return false;
+    }
+    StartPacking(e->gun, unit);
+    return true;
+}
+
+bool CancelDeploy(Team team)
+{
+    const size_t before = s_deploys.size();
+    s_deploys.erase(
+        std::remove_if(s_deploys.begin(), s_deploys.end(), [&](const PendingDeploy& d) { return d.team == team; }),
+        s_deploys.end());
+    return s_deploys.size() != before;
 }
 
 float ReloadSpeed(const EntityAI* man)
@@ -1007,7 +1256,25 @@ float Steady(const EntityAI* man)
         return 1;
     }
     const WeaponType* hands = InHands(man);
-    return hands && stricmp(hands->GetName(), p->weapon->weapon) == 0 ? p->weapon->steady : 1;
+    const EntityAI* loader = p->loader;
+    const bool holding =
+        Alive(loader) && Distance(Flat(loader->Position()), Flat(man->Position())) <= p->weapon->holdRange;
+    return holding && hands && stricmp(hands->GetName(), p->weapon->weapon) == 0 ? p->weapon->steady : 1;
+}
+
+bool Assisted(const EntityAI* man)
+{
+    return ReloadSpeed(man) != 1;
+}
+
+float AloneHold(const EntityAI* man, const WeaponType* weapon)
+{
+    if (!weapon || Assisted(man))
+    {
+        return 0;
+    }
+    const LoadedWeapon* w = FindLoaded(static_cast<const char*>(weapon->GetName()));
+    return w ? w->aloneHold : 0;
 }
 
 int TakeLoaderRound(EntityAI* gunner, int slotIndex)

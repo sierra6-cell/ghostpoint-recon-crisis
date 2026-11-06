@@ -5,8 +5,8 @@
 //
 // Two kinds:
 //  - a loaded weapon (the Carl Gustav): shoulder-fired, but with his
-//    assistant gunner at his side the gunner reloads much faster, from the
-//    assistant's rounds first, and holds it steadier;
+//    assistant gunner at his side the assistant loads it (faster, from his
+//    rounds first) and holds the gunner steadier;
 //  - a deployed weapon (the M2): carried in parts by a team, set up on the
 //    ground as a crewed gun (a vehicle), the assistant beside it changing
 //    belts much faster; packed up again into its parts.
@@ -33,10 +33,16 @@ Vec2 Unit(Vec2 dir);
 
 struct LoadedWeapon
 {
-    const char* weapon;   // CfgWeapons class the gunner carries
-    float reloadSpeed;    // how many times faster he reloads with the assistant beside him
-    float steady;         // his sway and aim jitter times this, the assistant holding it
-    float loaderRange;    // metres: the assistant this close is beside him
+    const char* weapon; // CfgWeapons class the gunner carries
+    // With the assistant beside him the assistant loads it, the gunner keeping
+    // it on his shoulder: its magazineReloadTime divided by this
+    float reloadSpeed;
+    // Alone: seconds after his reload animation before it fires again (he
+    // takes it off his shoulder, loads it and shoulders it again)
+    float aloneHold;
+    float steady;         // his sway and aim jitter times this, the assistant holding him
+    float holdRange;      // metres: the assistant this close holds him (steady)
+    float loaderRange;    // metres: the assistant this close is beside him (loads)
     float blastLength;    // metres behind the muzzle nobody may stand (back-blast)
     float blastHalfAngle; // degrees either side of straight back
 };
@@ -44,8 +50,8 @@ const std::vector<LoadedWeapon>& LoadedWeapons();
 // null: not a loaded weapon
 const LoadedWeapon* FindLoaded(const std::string& weapon);
 
-// Where the assistant kneels beside a gunner at `gunner` facing `facing`:
-// 1.5 m to his left, a little forward, out of the back-blast.
+// Where the assistant keeps beside a gunner at `gunner` facing `facing`: close
+// at his right shoulder (holding him), out of the back-blast.
 Vec2 LoaderSpot(Vec2 gunner, Vec2 facing);
 // Whether `p` is in the back-blast behind a gunner at `gunner` facing `facing`.
 bool InBackBlast(const LoadedWeapon& w, Vec2 gunner, Vec2 facing, Vec2 p);
