@@ -35,6 +35,7 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <map>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -311,13 +312,17 @@ void Hint(const std::string& text)
 // HQ (Papa Bear)
 void RadioHq(const char* line)
 {
+    if (!*line)
+    {
+        return;
+    }
     Exec(std::string("[west, \"HQ\"] sideRadio \"") + line + "\"");
 }
 
 // `who` on the side's radio, or (group) on his own group's
 void RadioFrom(EntityAI* who, const char* line, bool group = false)
 {
-    if (!who || !GWorld || !GWorld->GetGameState())
+    if (!who || !*line || !GWorld || !GWorld->GetGameState())
     {
         return;
     }
@@ -336,12 +341,36 @@ void SayAloud(EntityAI* who, const char* line)
     Exec(std::string("gpcampradio say \"") + line + "\"");
 }
 
-// One of several lines, varied from call to call.
+// One of several lines for the same moment, in turn (each set goes round from
+// a random start, kept over the session's missions): never the same twice in
+// a row, all of them heard before any again, and not the line another set
+// just gave. "" is a turn with nothing said (for a moment that comes every
+// mission and has only one line).
 const char* PickLine(std::initializer_list<const char*> lines)
 {
-    static unsigned turn = 0;
-    turn = turn * 1103515245u + 12345u + unsigned(s_clock * 10);
-    return lines.begin()[(turn >> 8) % lines.size()];
+    static std::map<std::string, size_t> next;
+    static std::string last;
+    std::string key;
+    for (const char* line : lines)
+    {
+        key += line;
+        key += '|';
+    }
+    auto it = next.find(key);
+    if (it == next.end())
+    {
+        it = next.emplace(key, size_t(std::rand())).first;
+    }
+    const char* line = lines.begin()[it->second++ % lines.size()];
+    if (lines.size() > 1 && *line && last == line)
+    {
+        line = lines.begin()[it->second++ % lines.size()];
+    }
+    if (*line)
+    {
+        last = line;
+    }
+    return line;
 }
 
 AIGroup* PlayerGroup()
@@ -2627,8 +2656,8 @@ void RadioStart()
     // (a recon team is not there to engage)
     if (s_mission.type == MissionType::Recon || PickLine({"hq", "player"})[0] == 'h')
     {
-        RadioHq(PickLine({"GP_HqReport", "GP_HqRadioCheck"}));
-        RadioFrom(player, "GP_InPosition");
+        RadioHq(PickLine({"GP_HqReport", "GP_HqRadioCheck", "GP_HqPositions"}));
+        RadioFrom(player, PickLine({"GP_InPosition", "GP_AlphaAwaiting"}));
     }
     else
     {
@@ -2636,15 +2665,19 @@ void RadioStart()
         RadioHq("GP_HqStatus");
         RadioFrom(player, "GP_ReadyToEngage");
     }
-    RadioHq(s_mission.type == MissionType::Recon ? "GP_HqBeCareful" : "GP_HqGoodLuck");
-    if (s_squads.empty())
+    RadioHq(s_mission.type == MissionType::Recon ? PickLine({"GP_HqBeCareful", "GP_HqUnderstood"})
+                                                 : PickLine({"GP_HqGoodLuck", "GP_HqBeCareful", "GP_HqUnderstood"}));
+    // (every other mission: the orders to the fire teams are the same words)
+    const char* order = s_squads.empty() ? "" : PickLine({"GP_PlanA", ""});
+    if (!*order)
     {
         return;
     }
-    RadioFrom(player, "GP_PlanA");
+    RadioFrom(player, order);
     for (size_t i = 0; i < s_squads.size(); i++)
     {
-        RadioFrom(SquadVoice(s_squads[i]), i == 0 ? "GP_WilcoOnWay" : "GP_Wilco");
+        RadioFrom(SquadVoice(s_squads[i]), i == 0 ? PickLine({"GP_WilcoOnWay", "GP_Wilco", "GP_Roger", "GP_Acknowledged"})
+                                                  : PickLine({"GP_Wilco", "GP_Roger2", "GP_YesSir"}));
     }
 }
 
@@ -2711,7 +2744,7 @@ void UpdateSightings()
                 // the first enemy the team sees, unseen itself yet
                 if (s.marker == 0 && !s_alerted && s_onGround)
                 {
-                    RadioFrom(TeamVoice(), "GP_GuardAhead", true);
+                    RadioFrom(TeamVoice(), PickLine({"GP_GuardAhead", ""}), true);
                 }
                 Marker("gpc_seen" + std::to_string(s.marker), ClearSpot(ToPos(s.seenAt)), "Dot", "ColorRed", text);
             }
@@ -2875,10 +2908,12 @@ void SquadsAssault(const std::string& why)
     if (EvalBool("gpcampgo"))
     {
         // the player's call, and the teams' answers
-        RadioFrom(GWorld->PlayerOn(), s_squads.size() > 1 ? "GP_WeaponsFree" : "GP_EngageWhenReady");
+        RadioFrom(GWorld->PlayerOn(), s_squads.size() > 1 ? PickLine({"GP_WeaponsFree", "GP_MoveOut"})
+                                                         : PickLine({"GP_EngageWhenReady", "GP_MoveOut"}));
         for (size_t i = 0; i < s_squads.size(); i++)
         {
-            RadioFrom(SquadVoice(s_squads[i]), i == 0 ? "GP_BravoAttacking" : PickLine({"GP_Wilco", "GP_YesSir"}));
+            RadioFrom(SquadVoice(s_squads[i]), i == 0 ? PickLine({"GP_BravoAttacking", "GP_Wilco"})
+                                                  : PickLine({"GP_Wilco", "GP_YesSir", "GP_Acknowledged"}));
         }
     }
     else if (!s_squads.empty())
@@ -2889,8 +2924,8 @@ void SquadsAssault(const std::string& why)
         {
             caller = why.rfind(squad.name + " ", 0) == 0 ? &squad : caller;
         }
-        RadioFrom(SquadVoice(*caller), caller->index == 0 ? PickLine({"GP_BravoContacts", "GP_BravoCampAhead"})
-                                                          : "GP_Ruskies");
+        RadioFrom(SquadVoice(*caller), caller->index == 0 ? PickLine({"GP_BravoContacts", "GP_BravoCampAhead", "GP_Ruskies"})
+                                                          : PickLine({"GP_Ruskies", "GP_PatrolContact"}));
     }
     LOG_INFO(Mission, "Campaign: fire teams assault ({})", why);
 }
@@ -2972,7 +3007,7 @@ void UpdateSquad(Squad& squad)
                      "1 setRadioMsg \"Fire teams: assault\"; gpcampact = player addAction [\"Fire teams: assault\", "
                      "\"gpcampgo.sqs\"]");
             }
-            RadioFrom(SquadVoice(squad), squad.index == 0 ? PickLine({"GP_BravoInPosition", "GP_BravoAwaiting"})
+            RadioFrom(SquadVoice(squad), squad.index == 0 ? PickLine({"GP_BravoInPosition", "GP_BravoAwaiting", "GP_BravoReady"})
                                                           : PickLine({"GP_CharlieReady", "GP_CharlieInPlace"}));
             Hint(squad.name + ": in position in the " + (squad.woods ? "woods" : "open") + ", " +
                  std::to_string(int(Distance(squad.position, s_mission.objective))) +
@@ -3122,9 +3157,9 @@ void UpdateAlarm()
     }
     Hint(std::string("A patrol has seen you and radioed the garrison: it is on alert") +
          (reinforcement ? ", and more are coming." : "."));
-    RadioFrom(TeamVoice(), "GP_PatrolContact", true);
+    RadioFrom(TeamVoice(), PickLine({"GP_PatrolContact", "GP_Ruskies"}), true);
     RadioFrom(GWorld->PlayerOn(), "GP_HostilesSpotted");
-    RadioHq("GP_HqBeCareful");
+    RadioHq(PickLine({"GP_HqBeCareful", "GP_HqUnderstood"}));
     LOG_INFO(Mission, "Campaign: the alarm is raised ({} reinforcing, {:.0f} m out)", reinforcement ? 1 : 0,
              reinforcement ? best : 0.f);
 }
@@ -3194,7 +3229,7 @@ void UpdateCollapse()
         {
             RadioHq("GP_HqContactsNorth");
         }
-        RadioFrom(TeamVoice(), "GP_MoreRussians", true);
+        RadioFrom(TeamVoice(), PickLine({"GP_MoreRussians", "GP_Ruskies"}), true);
     }
 }
 
@@ -3676,7 +3711,7 @@ void UpdateRunning()
             ObjectiveStatus(2, "DONE");
             Hint("Secondary objective: the " + SecondaryName(s_state, s_mission) + " is cleared.");
             RadioFrom(player, "GP_FirstObjective");
-            RadioHq("GP_HqUnderstood");
+            RadioHq(PickLine({"GP_HqUnderstood", "GP_HqBeCareful"}));
             LOG_INFO(Mission, "Campaign: secondary objective done");
         }
     }
@@ -3718,7 +3753,7 @@ void UpdateRunning()
             Hint("Objective clear. " + s_mission.title.substr(s_mission.title.find(' ') + 1) + " is ours.");
             // a word from the team, Bravo's (or the player's, on a hill),
             // then Papa Bear's
-            RadioFrom(TeamVoice(), "GP_BitesTheDust", true);
+            RadioFrom(TeamVoice(), PickLine({"GP_BitesTheDust", "", ""}), true);
             const Site* site = s_state.FindSite(s_mission.siteId);
             EntityAI* bravo = s_squads.empty() ? nullptr : SquadVoice(s_squads[0]);
             if (site && site->kind == SiteKind::Hill && bravo)
@@ -3727,11 +3762,11 @@ void UpdateRunning()
             }
             else if (bravo)
             {
-                RadioFrom(bravo, "GP_BravoAreaSecure");
+                RadioFrom(bravo, PickLine({"GP_BravoAreaSecure", ""}));
             }
             const bool town = site && (site->kind == SiteKind::Capital || site->kind == SiteKind::City ||
                                        site->kind == SiteKind::Village);
-            RadioHq(town ? "GP_HqTownSeized" : "GP_HqGreatWork");
+            RadioHq(town ? PickLine({"GP_HqTownSeized", "GP_HqGreatWork"}) : "GP_HqGreatWork");
             Finish(true);
             return;
         }
