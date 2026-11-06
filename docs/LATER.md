@@ -9,7 +9,7 @@ Gameplay systems to come back to after the first playable version.
 - Graphical effects
 - More in-depth vehicle and aircraft rework, JTAC system
 - Change the campaign's 1980s references to late 1990s / early 2000s
-- Reworked vehicle damage (for example, .50 cal can penetrate BMPs and BRDMs)
+- Reworked vehicle damage (for example, .50 cal can penetrate BMPs and BRDMs): penetration by armour face is in; more to come
 - Rework damage models and physics
 - Destructible cover
 - Dynamic open world campaign (started: see [CAMPAIGN.md](CAMPAIGN.md))
@@ -41,8 +41,8 @@ Gameplay systems to come back to after the first playable version.
     "active" recon (calling in airstrikes and artillery, with the laser
     designator they carry or an 8-figure grid reference on the radio), and
     leading resistance squads into deep assaults.
-- Anti-materiel rifles
-- Crew-served weapons
+- Anti-materiel rifles (the M82 is in)
+- Crew-served weapons (in: see ROADMAP.md, Crew-served weapons)
 - Rework reload animations
 - Consider doubling terrain size
 - Grass, sky, lighting, fog
