@@ -55,5 +55,12 @@ void AddVehicleActions(EntityAI* vehicle, UIActions& actions, AIUnit* unit);
 bool Perform(const UIAction& action, AIUnit* unit);
 // The action's text when it is one of these ("" otherwise).
 RString ActionName(const UIAction& action);
+// Sets up the deployed weapon whose part `man` has in his hands, facing the
+// way he faces, as "Set up M2" does (an AI crew of any group: the dynamic
+// campaign's M2 team); false when it can't be set up here (his part not in
+// his hands, the other carriers not within reach, set up already).
+bool SetUp(Man* man);
+// `ai` is in a set-up gun (its gunner).
+bool OnGun(const EntityAI* ai);
 } // namespace CrewServed
 } // namespace Poseidon

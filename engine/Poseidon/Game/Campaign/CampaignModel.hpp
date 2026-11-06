@@ -168,6 +168,8 @@ struct MissionOffer
     int supportWanted = 0;   // what intel calls for (more than friendlySupport: not paid for)
     uint32_t siteFeatures = 0; // the objective's strategic features (an assault: what taking it gives)
     int lossCost = 5;          // manpower a man lost costs (less with a hospital held)
+    bool m2Available = false;  // the M2 team may go with it (the player chooses)
+    bool m2Team = false;       // ... and goes
     // an assault's secondary objective: a checkpoint intel knows of on the
     // way in (-1: none), and where intel puts it
     int secondaryUnitId = -1;
@@ -255,6 +257,7 @@ struct MissionResult
     int friendlyLost = 0;
     int supportLost = 0;
     int garrisonLost = 0; // our own base and towns' men lost
+    int m2Lost = 0;       // the M2 team's men lost
     int minutes = 0; // how long the mission took, insertion to the end
     bool documents = false; // the command post's map table and radio searched
     bool alerted = false;   // a patrol or checkpoint saw the team before the assault
@@ -281,6 +284,13 @@ constexpr int ManpowerForSite = 30;
 // name; HQ is Papa Bear), each with its record over the
 // campaign: missions gone out on, men lost (killed; each replaced).
 constexpr const char* PlayerCallsign = "Alpha"; // the player is Alpha One
+// The M2 team (3 men, the gun in parts: receiver, tripod, barrel and
+// ammunition): sent with an assault for M2TeamCost manpower, once
+// M2TeamSites sites are held; it sets the gun up on a support-by-fire
+// position overlooking the objective and fires on it once the assault opens.
+constexpr const char* M2Callsign = "Delta";
+constexpr int M2TeamCost = 12;
+constexpr int M2TeamSites = 2;
 std::string FireTeamCallsign(int index);
 struct TeamRecord
 {

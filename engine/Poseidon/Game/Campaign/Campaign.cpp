@@ -4,6 +4,7 @@
 
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/AICenter.hpp>
+#include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/Path/AITypes.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
@@ -19,6 +20,7 @@
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/MapTypes.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -85,6 +87,7 @@ std::vector<Spawned> s_spawned;
 // a Spawned group of our own garrison (the base, a town of ours): not the
 // fire teams (-1), not the enemy (its unit's id)
 constexpr int OurGarrison = -2;
+constexpr int M2Group = -3; // the M2 team (Delta)
 std::vector<OLink<EntityAI>> s_team; // the player's team at insertion
 OLink<AIGroup> s_playerGroup;
 std::vector<std::string> s_debrief;
@@ -161,6 +164,20 @@ struct Squad
     bool lostCalled = false; // all down: the player has called it on the radio
 };
 std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
+// the M2 team (Delta): see SpawnM2Team
+enum class M2Phase
+{
+    None,
+    Moving,
+    SettingUp,
+    Up,
+};
+Squad s_m2;
+M2Phase s_m2Phase = M2Phase::None;
+float s_m2Facing = 0;     // degrees, towards the objective
+float s_m2SetupSince = 0; // when it got there (it gives up trying after a minute)
+bool s_m2Firing = false;
+void SpawnM2Team();
 bool s_radioOffered = false; // the call to send them in is on the radio
 bool s_assaulting = false;   // the fire teams have been sent in
 bool s_assaultMusic = false; // the assault's track has played
@@ -2314,6 +2331,8 @@ void BuildMission()
     s_lifts.clear();
     s_onGround = true;
     s_squads.clear();
+    s_m2Phase = M2Phase::None;
+    s_m2 = Squad();
     s_radioOffered = false;
     s_assaulting = false;
     s_assaultMusic = false;
@@ -2573,6 +2592,11 @@ void BuildMission()
     }
     // a friendly rifle squad attacking alongside (on the landing, in the
     // second Black Hawk, to its own LZ beside the team's)
+    // the M2 team, when the player chose to send it
+    if (s_mission.m2Team)
+    {
+        SpawnM2Team();
+    }
     if (s_mission.friendlySupport > 0)
     {
         const float dir = std::atan2(s_mission.objective.x - s_mission.insertion.x,
@@ -3233,6 +3257,186 @@ void UpdateCollapse()
     }
 }
 
+// --- the M2 team (Delta) -------------------------------------------------------
+
+// The M2 team sent with an assault: three men with the gun in its parts
+// (receiver, tripod, barrel bag and ammunition), on foot leg by leg to its
+// support-by-fire position, where it sets the gun up (CrewServed::SetUp, as
+// the "Set up M2" action does); it holds its fire until the assault opens,
+// then fires on the objective.
+
+// Terrain between `from` (the gun, 1.2 m up) and `to` (a man, 1.5 m up) never
+// above the line between them.
+bool SeesOver(Pos from, Pos to)
+{
+    if (!GLandscape)
+    {
+        return true;
+    }
+    const float y0 = GLandscape->SurfaceY(from.x, from.z) + 1.2f, y1 = GLandscape->SurfaceY(to.x, to.z) + 1.5f;
+    for (int k = 1; k < 20; k++)
+    {
+        const float t = k / 20.f;
+        const float x = from.x + (to.x - from.x) * t, z = from.z + (to.z - from.z) * t;
+        if (GLandscape->SurfaceY(x, z) > y0 + (y1 - y0) * t)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// The support-by-fire position: 300 to 600 m from the objective, 20 to 110
+// degrees off the team's line of approach, out of the woods but by them
+// when it can, with a view of the objective over the ground between, never
+// within 300 m of an enemy intel knows of, nor on a fire team's position;
+// higher ground first.
+Pos SupportByFirePosition(Pos objective, Pos approach)
+{
+    const float bearing = std::atan2(approach.x - objective.x, approach.z - objective.z);
+    const float objectiveY = GLandscape ? GLandscape->SurfaceY(objective.x, objective.z) : 0;
+    Pos best = Away(objective, approach, -400); // (none better: towards the approach, 400 m out)
+    float bestScore = -1e9f;
+    for (float r = 300; r <= 600; r += 50)
+    {
+        for (int k = -14; k <= 14; k++)
+        {
+            const float off = k * 7.5f / 57.29578f;
+            const float deg = std::fabs(off) * 57.29578f;
+            if (deg < 20 || deg > 110)
+            {
+                continue;
+            }
+            const float a = bearing + off;
+            const Pos p{objective.x + r * std::sin(a), objective.z + r * std::cos(a)};
+            if (!StandingGround(p) || Woods(p) || KnownEnemyNear(p, objective, 300) || !SeesOver(p, objective))
+            {
+                continue;
+            }
+            bool taken = false;
+            for (const Squad& squad : s_squads)
+            {
+                taken = taken || Distance(squad.position, p) < 150;
+            }
+            if (taken)
+            {
+                continue;
+            }
+            const float height = GLandscape ? GLandscape->SurfaceY(p.x, p.z) - objectiveY : 0;
+            const float score = height + (WoodsDistance(p, 60) < 60 ? 15.f : 0.f) - std::fabs(r - 450) * 0.02f;
+            if (score > bestScore)
+            {
+                best = p;
+                bestScore = score;
+            }
+        }
+    }
+    return best;
+}
+
+void SpawnM2Team()
+{
+    s_m2 = Squad();
+    s_m2Phase = M2Phase::None;
+    s_m2Firing = false;
+    const Pos at = Away(s_mission.insertion, s_mission.objective, -30);
+    Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.6f, 0, "SoldierWB");
+    if (team.soldiers.size() < 3)
+    {
+        LOG_WARN(Mission, "Campaign: the M2 team could not be made");
+        return;
+    }
+    // the gun in its parts: the receiver (the gunner's), the tripod, the
+    // barrel bag and the ammunition
+    const char* parts[] = {"GR_M2Receiver", "GR_M2Tripod", "GR_M2Ammo"};
+    for (int k = 0; k < 3; k++)
+    {
+        GiveWeapon(team.soldiers[k].GetLink(), parts[k]);
+    }
+    s_m2.index = 9;
+    s_m2.name = M2Callsign;
+    s_m2.group = team.group;
+    s_m2.soldiers = team.soldiers;
+    s_m2.position = SupportByFirePosition(s_mission.objective, s_mission.insertion);
+    s_m2Facing = std::atan2(s_mission.objective.x - s_m2.position.x, s_mission.objective.z - s_m2.position.z) * 57.29578f;
+    s_m2Phase = M2Phase::Moving;
+    s_spawned.push_back(std::move(team));
+    FixedMarker("gpc_m2", s_m2.position, "Dot", "ColorBlue", std::string(M2Callsign) + " (M2): support by fire");
+    LOG_INFO(Mission, "Campaign: {} (the M2 team) to its support-by-fire position {:.0f} m from the objective",
+             M2Callsign, Distance(s_m2.position, s_mission.objective));
+}
+
+void UpdateM2Team()
+{
+    if (s_m2Phase == M2Phase::None)
+    {
+        return;
+    }
+    EntityAI* gunner = s_m2.soldiers.empty() ? nullptr : s_m2.soldiers[0].GetLink();
+    Person* person = gunner ? dyn_cast<Person>(gunner) : nullptr;
+    if (CountAlive(s_m2.soldiers) == 0)
+    {
+        s_m2Phase = M2Phase::None;
+        return;
+    }
+    const Pos at = person && Alive(person) ? ToPos(person->Position()) : s_m2.position;
+    if (s_m2Phase == M2Phase::Moving)
+    {
+        if (Distance(at, s_m2.position) < 12)
+        {
+            // there: the gun down facing the objective
+            s_m2Phase = M2Phase::SettingUp;
+            s_m2SetupSince = s_clock;
+            SquadOrder(s_m2, "{doStop _x} forEach units gpcampgroup");
+            GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(gunner)));
+            Exec("gpcampman setDir " + Num(s_m2Facing) + "; gpcampman selectWeapon \"GR_M2Receiver\"");
+            Hint(std::string(M2Callsign) + ": in position, setting up the M2.");
+        }
+        else if (s_m2.nextOrder == 0 || s_clock >= s_m2.nextOrder || Distance(at, s_m2.leg) < 30)
+        {
+            if (s_m2.nextOrder == 0)
+            {
+                SquadOrder(s_m2, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; "
+                                 "gpcampgroup setSpeedMode \"NORMAL\"");
+            }
+            SquadMoveTowards(s_m2, at, s_m2.position);
+            s_m2.nextOrder = s_clock + 25;
+        }
+        return;
+    }
+    if (s_m2Phase == M2Phase::SettingUp)
+    {
+        // the part in his hands (selectWeapon takes a moment), the others by
+        // him: set up; or it is up already (CrewServed put him in the gun)
+        if (CrewServed::OnGun(gunner))
+        {
+            s_m2Phase = M2Phase::Up;
+            SquadOrder(s_m2, "gpcampgroup setCombatMode \"GREEN\"");
+            Hint(std::string(M2Callsign) + ": M2 up, " + std::to_string(int(Distance(s_m2.position, s_mission.objective))) +
+                 " m from the objective. Holding fire until the assault opens.");
+            LOG_INFO(Mission, "Campaign: {} M2 up", M2Callsign);
+            return;
+        }
+        Man* man = gunner ? dyn_cast<Man>(gunner) : nullptr;
+        if (man && Alive(gunner) && s_clock - s_m2SetupSince < 60)
+        {
+            CrewServed::SetUp(man);
+            if (s_clock - s_m2SetupSince > 4)
+            {
+                Exec("gpcampman setDir " + Num(s_m2Facing) + "; gpcampman selectWeapon \"GR_M2Receiver\"");
+            }
+        }
+        return;
+    }
+    // up: fires once the assault opens
+    if (!s_m2Firing && (s_assaulting || s_assaultMusic || !AssaultSignal().empty()))
+    {
+        s_m2Firing = true;
+        SquadOrder(s_m2, "gpcampgroup setCombatMode \"RED\"; gpcampgroup setBehaviour \"COMBAT\"");
+        Hint(std::string(M2Callsign) + ": firing on the objective.");
+    }
+}
+
 void UpdateSquads()
 {
     if (s_squads.empty())
@@ -3285,6 +3489,11 @@ void Finish(bool won)
     for (const Spawned& s : s_spawned)
     {
         const int dead = int(s.soldiers.size()) - CountAlive(s.soldiers);
+        if (s.unitId == M2Group)
+        {
+            r.m2Lost += dead;
+            continue;
+        }
         if (s.unitId == OurGarrison)
         {
             r.garrisonLost += dead;
@@ -3650,6 +3859,7 @@ void UpdateRunning()
     }
     UpdateLifts();
     UpdateSquads();
+    UpdateM2Team();
     UpdateWalkers();
     UpdateAlarm();
     UpdateCollapse();
@@ -4768,6 +4978,18 @@ void Draw()
                         : "");
                 ImGui::TextColored(ImColor(Dim), "Insertion %d m from the objective; mission area %d m across.",
                                    int(Distance(o.insertion, o.objective)), int(o.boundary * 2));
+                // the M2 team, sent for this mission only
+                if (o.m2Available)
+                {
+                    bool m2 = o.m2Team;
+                    const std::string label = std::string("Send ") + M2Callsign + ", the M2 team (" +
+                                              std::to_string(M2TeamCost) +
+                                              " manpower): support by fire from a position overlooking the objective";
+                    if (ImGui::Checkbox(label.c_str(), &m2))
+                    {
+                        s_offers[i].m2Team = m2;
+                    }
+                }
                 ImGui::PopTextWrapPos();
                 ImGui::Unindent();
                 ImGui::Spacing();

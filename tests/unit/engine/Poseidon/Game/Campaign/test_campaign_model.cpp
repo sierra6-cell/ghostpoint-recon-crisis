@@ -1198,3 +1198,46 @@ TEST_CASE("Campaign: the enemy digs in as towns fall: strongpoints, then treelin
     CHECK_FALSE(DefenceAlert(s, {4000, 6000}, 1000 + 25 * 60));
     CHECK_FALSE(DefenceAlert(s, {9000, 6000}, 1500));
 }
+
+TEST_CASE("Campaign: the M2 team goes with an assault for manpower, once two sites are held", "[campaign]")
+{
+    CampaignState s = Front(); // one site held: the base
+    s.manpower = 100;
+    for (const MissionOffer& o : Offers(s))
+    {
+        CHECK_FALSE(o.m2Available);
+    }
+    Site taken;
+    taken.id = s.nextId++;
+    taken.name = "Taken";
+    taken.pos = {1000, 4000};
+    taken.owner = Side::West;
+    s.sites.push_back(taken);
+    bool any = false;
+    for (const MissionOffer& o : Offers(s))
+    {
+        CHECK(o.m2Available == (o.type == MissionType::Assault));
+        any = any || o.m2Available;
+    }
+    CHECK(any);
+    // sent: its cost, its losses, its own record (Delta)
+    MissionOffer assault;
+    assault.id = 95;
+    assault.type = MissionType::Assault;
+    assault.siteId = 2;
+    assault.objective = {2500, 6000};
+    assault.m2Team = true;
+    MissionResult r;
+    r.offerId = assault.id;
+    r.friendlyStart = 4;
+    r.m2Lost = 1;
+    CHECK(ManpowerFor(assault, r) == -M2TeamCost - SupportLossCost);
+    const auto lines = Apply(s, assault, r);
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l == "Delta: 1 killed (1 in 1 mission)."; }));
+    // too little manpower: not on offer
+    s.manpower = M2TeamCost - 1;
+    for (const MissionOffer& o : Offers(s))
+    {
+        CHECK_FALSE(o.m2Available);
+    }
+}
