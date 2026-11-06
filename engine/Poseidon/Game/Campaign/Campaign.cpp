@@ -2081,10 +2081,10 @@ int BuildStrongpoints(const Unit& garrison, int count, int men)
                                   "; {_x stop true} forEach units gpcampgroup");
         if (k == 0 && !pair.soldiers.empty() && pair.soldiers[0])
         {
-            // the machine gun beside the sandbags, the first man on it
+            // the machine gun beside the sandbags (the NSV: the mod's GR_NSV), the first man on it
             const Pos mg{p.x + std::cos(a) * 3, p.z - std::sin(a) * 3};
             GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(pair.soldiers[0].GetLink())));
-            Exec("gpcampmg = \"M2StaticMGE\" createVehicle " + ScriptPos(mg) + "; gpcampmg setPos " + ScriptPos(mg) +
+            Exec("gpcampmg = \"GR_NSV\" createVehicle " + ScriptPos(mg) + "; gpcampmg setPos " + ScriptPos(mg) +
                  "; gpcampmg setDir " + Num(facing) + "; gpcampman moveInGunner gpcampmg");
         }
         s_spawned.push_back(std::move(pair));

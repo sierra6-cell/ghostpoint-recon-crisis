@@ -1982,6 +1982,10 @@ void TransportType::Load(const ParamEntry& par)
 
     _driverOpticsColor = GetPackedColor(par >> "driverOpticsColor");
     _gunnerOpticsColor = GetPackedColor(par >> "gunnerOpticsColor");
+    if (const ParamEntry* entry = par.FindEntry("gunnerOpticsWide"))
+    {
+        _gunnerOpticsWide = static_cast<int>(*entry) != 0;
+    }
     _commanderOpticsColor = GetPackedColor(par >> "commanderOpticsColor");
 
     _viewCommander.Load(par >> "ViewCommander");
