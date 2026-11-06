@@ -1038,12 +1038,12 @@ int SupportFor(int enemy)
 
 std::string FireTeamCallsign(int index)
 {
-    return "Hammer " + std::to_string(index + 1);
+    return index == 0 ? "Bravo" : index == 1 ? "Charlie" : "Delta";
 }
 
 std::string SupportText(int soldiers)
 {
-    return soldiers > FireTeam ? "two fire teams of 4 (Hammer 1 and 2)" : "a fire team of 4 (Hammer 1)";
+    return soldiers > FireTeam ? "two fire teams of 4 (Bravo and Charlie)" : "a fire team of 4 (Bravo)";
 }
 
 void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<bool(Pos)>& usable)
@@ -1232,11 +1232,11 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
 
     orders.support = "No resupply during the mission: what you carry is what you have. Casualties are replaced "
                      "after it. Requisition: " + std::to_string(state.requisition) + ".";
-    orders.command = std::string("You lead the team, callsign ") + PlayerCallsign + ". " +
+    orders.command = std::string("You lead the team, callsign ") + PlayerCallsign + " (you are " + PlayerCallsign +
+                     " One); HQ is Papa Bear. " +
                      (offer.friendlySupport > 0
-                          ? std::string(offer.friendlySupport > FireTeam ? "Hammer 1 and Hammer 2 answer"
-                                                                         : "Hammer 1 answers") +
-                                " to you by radio (the radio on your map, or 0-0): Alpha sends them in. "
+                          ? std::string(offer.friendlySupport > FireTeam ? "Bravo and Charlie answer" : "Bravo answers") +
+                                " to you by radio (the radio on your map, or 0-0): its first call sends them in. "
                           : std::string()) +
                      "Objective, " + insertion + ", intel reports and enemy seen are on your map.";
 
@@ -2204,9 +2204,15 @@ bool Load(const std::string& text, CampaignState& out)
             if (ls >> t.missions >> t.lost)
             {
                 t.callsign = rest(ls);
-                if (t.callsign == "Ghost")
+                // the callsigns of earlier saves: the team's first two, the
+                // fire teams' first
+                if (t.callsign == "Ghost" || t.callsign == "Rapier")
                 {
-                    t.callsign = PlayerCallsign; // (the team's first callsign)
+                    t.callsign = PlayerCallsign;
+                }
+                else if (t.callsign == "Hammer 1" || t.callsign == "Hammer 2")
+                {
+                    t.callsign = FireTeamCallsign(t.callsign.back() - '1');
                 }
                 if (!t.callsign.empty())
                 {

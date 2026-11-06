@@ -7262,7 +7262,9 @@ std::string BuildMusic(const fs::path& grDir, const fs::path& staging)
 // Campaigns\resistance.pbo every session (as campaigns\1985\ and
 // campaigns\resistance\), and a leading backslash names a full bank path. The
 // subtitles are written out here: the campaigns' $STRM_ keys are only loaded in
-// their own campaigns. Only lines that name no callsign but HQ's (Papa Bear).
+// their own campaigns. Only lines that name no callsign but the campaign's own
+// (the stock campaign's): the team Alpha (the player Alpha One), the fire teams
+// Bravo and Charlie, HQ Papa Bear.
 struct StockLine
 {
     const char* className;
@@ -7280,7 +7282,63 @@ const StockLine StockRadio[] = {
      "Bear out."},
     {"GP_HqTownSeized", "resistance/missions/16chaseforrabbit.noe/sound/m16r17.ogg",
      "All units. It looks like we've seized the town. Congratulations, everyone. Well done. Out."},
+    {"GP_HqStatus", "1985/missions/36reddawn.cain/sound/36r19.ogg", "Alpha One, this is Papa Bear. What's your status, over?"},
+    {"GP_HqGoodLuck", "1985/missions/19turningthetide.abel/sound/19r05.ogg", "Received, Alpha One. Good luck, boys. Out."},
+    {"GP_HqBeCareful", "1985/missions/13pathfinder.abel/sound/13r04c.ogg",
+     "Received, Alpha One. Be careful now. Papa Bear out."},
+    {"GP_HqUnderstood", "1985/missions/18scouting.abel/sound/18r06.ogg", "Understood, Alpha One. Papa Bear out."},
+    {"GP_HqComeBack", "1985/missions/18scouting.abel/sound/18r08.ogg",
+     "Received, Alpha One. Do not engage. Get yourselves back here. Papa Bear out."},
+    {"GP_HqOffCourse", "1985/missions/19turningthetide.abel/sound/19r08.ogg",
+     "Alpha One, this is Papa Bear. Are you sure you're reading your map right? Looks like you're way off the "
+     "mission plan."},
+    {"GP_HqHurry", "1985/missions/04montignacmustfall.eden/sound/04r11.ogg",
+     "Alpha, eliminate them quickly, time is running out! Out."},
+    {"GP_HqContactsNorth", "1985/missions/32counterstrike.cain/sound/32r06.ogg",
+     "Alpha, this is Papa Bear. Heads up! Recon reports multiple infantry contacts closing on your position from "
+     "the north."},
+    {"GP_HqGreatWork", "1985/missions/36reddawn.cain/sound/36r13.ogg", "Great work, Alpha One. Great work. Papa Bear out."},
+    {"GP_HqIntoTheTrees", "1985/missions/30wakeupcall.cain/sound/30r07.ogg",
+     "Copy that, Alpha One. Nice going. Now get yourself into the trees before the sun comes up. We'll contact you "
+     "later with further orders. Out."},
+    // the player (Alpha One) to HQ
+    {"GP_CallHq", "1985/missions/36reddawn.cain/sound/36r18.ogg", "Papa Bear, this is Alpha One, come in Papa Bear, over."},
+    {"GP_InPosition", "1985/missions/30wakeupcall.cain/sound/30r01.ogg", "Papa Bear, this is Alpha One. We're in position. Over."},
+    {"GP_ReadyToEngage", "1985/missions/32counterstrike.cain/sound/32r15.ogg",
+     "Alpha One here. Alpha is in position and ready to engage."},
+    {"GP_HostilesSpotted", "1985/missions/03acamping.eden/sound/03ar4.ogg",
+     "Papa Bear, come in. Alpha squad reporting in. Hostiles spotted, over."},
+    {"GP_FirstObjective", "1985/missions/32counterstrike.cain/sound/32r08.ogg",
+     "Papa Bear, this is Alpha. We've taken our first objective. What are our orders?"},
+    {"GP_HoldTheHill", "1985/missions/22returntoeden.eden/sound/22r02.ogg",
+     "This is Alpha One. Looks like we got 'em all. Just a load of dead Ruskies up here. Bravo, cover us while we "
+     "hold the hill. Out."},
+    {"GP_Bloodbath", "1985/missions/05bstrangemeeting.eden/sound/05br24.ogg",
+     "Papa Bear, come in. This is Alpha. It's a bloodbath! The team's been wiped out! I'm the only one left. Over."},
+    {"GP_BravoDown", "1985/missions/22returntoeden.eden/sound/22r33.ogg",
+     "Alpha to Bravo, Alpha to Bravo, do you copy? Bravo, come in, over? ... Damn, Bravo's down."},
+    {"GP_CharlieDown", "1985/missions/22returntoeden.eden/sound/22r34.ogg",
+     "Alpha to Charlie, come in, over? Alpha to Charlie, do you copy? ... Hell, we've lost Charlie squad."},
     // the player's orders to the fire teams
+    {"GP_EngageWhenReady", "1985/missions/19turningthetide.abel/sound/19r02.ogg",
+     "Alpha One to Bravo One, engage when ready. Engage when ready. Do you copy?"},
+    {"GP_WeaponsFree", "1985/missions/22returntoeden.eden/sound/22r32.ogg",
+     "Alpha to Bravo and Charlie. You are weapons free. Kill them all! Go! Go! Go!"},
+    // the fire teams
+    {"GP_BravoInPosition", "1985/missions/22returntoeden.eden/sound/22r30.ogg", "Bravo to Alpha. We are in position."},
+    {"GP_BravoAwaiting", "1985/missions/19turningthetide.abel/sound/19r01.ogg",
+     "Bravo One to Alpha One. We are in position. Awaiting your signal to go."},
+    {"GP_CharlieReady", "1985/missions/22returntoeden.eden/sound/22r31.ogg", "Charlie to Alpha. Ready for attack."},
+    {"GP_CharlieInPlace", "1985/missions/32counterstrike.cain/sound/32r11.ogg",
+     "This is Charlie. We're in place. Ready to engage."},
+    {"GP_BravoAttacking", "1985/missions/19turningthetide.abel/sound/19r03.ogg",
+     "We copy you, Alpha. Commencing attack. See you round the campfire. Bravo out."},
+    {"GP_BravoContacts", "1985/missions/18scouting.abel/sound/18r03.ogg",
+     "This is Bravo. I've got multiple infantry contacts. All units, engage!"},
+    {"GP_BravoCampAhead", "1985/missions/19turningthetide.abel/sound/19r09.ogg", "Bravo to Alpha. Enemy camp ahead. Attacking!"},
+    {"GP_BravoAreaSecure", "1985/missions/18scouting.abel/sound/18r04.ogg",
+     "Alpha One, this is Bravo. Nice going, boys. The area's secure. Thanks for your assistance, lieutenant."},
+    // the player's orders to the fire teams (no callsign)
     {"GP_PlanA", "resistance/missions/05scrap.noe/sound/m05r01.ogg",
      "All units. We're proceeding with plan A. Get into position and wait for my orders. Out."},
     {"GP_MoveOut", "resistance/missions/05scrap.noe/sound/m05r03.ogg", "All units. Move out. Repeat: move, move, move!"},

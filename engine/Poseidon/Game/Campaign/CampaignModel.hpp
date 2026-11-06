@@ -259,7 +259,7 @@ struct MissionResult
     bool documents = false; // the command post's map table and radio searched
     bool alerted = false;   // a patrol or checkpoint saw the team before the assault
     bool secondaryDone = false; // the checkpoint on the way cleared
-    std::vector<int> fireTeamLost; // men lost by each fire team sent, in order (Hammer 1, 2)
+    std::vector<int> fireTeamLost; // men lost by each fire team sent, in order (Bravo, Charlie)
     std::vector<ReportLine> report; // a recon's report (the last one sent)
     std::vector<EnemyLoss> enemyLosses;
     std::vector<Spotted> spotted;
@@ -277,9 +277,10 @@ constexpr int SupportLossCost = 5;
 constexpr int ManpowerForSite = 30;
 
 // Callsigns: the player's team, and the fire teams sent with it (the first
-// "Hammer 1", the second "Hammer 2"), each with its record over the
+// "Bravo", the second "Charlie": the stock campaign's, which its radio lines
+// name; HQ is Papa Bear), each with its record over the
 // campaign: missions gone out on, men lost (killed; each replaced).
-constexpr const char* PlayerCallsign = "Rapier";
+constexpr const char* PlayerCallsign = "Alpha"; // the player is Alpha One
 std::string FireTeamCallsign(int index);
 struct TeamRecord
 {

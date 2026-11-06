@@ -210,8 +210,8 @@ TEST_CASE("Campaign: support comes in fire teams of 4, one or two by the enemy",
     CHECK(SupportFor(9) == 4);
     CHECK(SupportFor(10) == 8);
     CHECK(SupportFor(40) == 8);
-    CHECK(SupportText(4) == "a fire team of 4 (Hammer 1)");
-    CHECK(SupportText(8) == "two fire teams of 4 (Hammer 1 and 2)");
+    CHECK(SupportText(4) == "a fire team of 4 (Bravo)");
+    CHECK(SupportText(8) == "two fire teams of 4 (Bravo and Charlie)");
     // offers follow it, as far as manpower allows (requisition has no say)
     CampaignState s = Front(); // Near, Side: intel 4-8
     s.requisition = 0;
@@ -998,8 +998,8 @@ TEST_CASE("Campaign: the roster's classes and loadouts are saved", "[campaign]")
 
 TEST_CASE("Campaign: each callsign's losses are kept over the campaign", "[campaign]")
 {
-    CHECK(FireTeamCallsign(0) == "Hammer 1");
-    CHECK(FireTeamCallsign(1) == "Hammer 2");
+    CHECK(FireTeamCallsign(0) == "Bravo");
+    CHECK(FireTeamCallsign(1) == "Charlie");
     CampaignState s = Front();
     MissionOffer assault;
     assault.id = 97;
@@ -1014,8 +1014,8 @@ TEST_CASE("Campaign: each callsign's losses are kept over the campaign", "[campa
     r.supportLost = 3;
     r.fireTeamLost = {2, 1};
     const auto lines = Apply(s, assault, r);
-    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l == "Hammer 1: 2 killed (2 in 1 mission)."; }));
-    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("Rapier: 1 killed") == 0; }));
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l == "Bravo: 2 killed (2 in 1 mission)."; }));
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("Alpha: 1 killed") == 0; }));
     // and again, one team: the totals add up
     assault.friendlySupport = 4;
     r.friendlyLost = 0;
@@ -1023,19 +1023,36 @@ TEST_CASE("Campaign: each callsign's losses are kept over the campaign", "[campa
     r.fireTeamLost = {}; // (the game did not say whose: the first's)
     Apply(s, assault, r);
     REQUIRE(s.teams.size() == 3);
-    CHECK(s.teams[0].callsign == "Rapier");
+    CHECK(s.teams[0].callsign == "Alpha");
     CHECK(s.teams[0].missions == 2);
     CHECK(s.teams[0].lost == 1);
-    CHECK(s.teams[1].callsign == "Hammer 1");
+    CHECK(s.teams[1].callsign == "Bravo");
     CHECK(s.teams[1].lost == 3);
     CHECK(s.teams[2].missions == 1);
     // saved
     CampaignState back;
     REQUIRE(Load(Save(s), back));
     REQUIRE(back.teams.size() == 3);
-    CHECK(back.teams[1].callsign == "Hammer 1");
+    CHECK(back.teams[1].callsign == "Bravo");
     CHECK(back.teams[1].lost == 3);
     CHECK(back.teams[1].missions == 2);
+    // a save from before the stock callsigns: Rapier, Hammer 1 and 2
+    std::string old = Save(s);
+    auto rename = [&](const std::string& from, const std::string& to)
+    {
+        const size_t at = old.find(" " + from + "\n");
+        REQUIRE(at != std::string::npos);
+        old.replace(at + 1, from.size(), to);
+    };
+    rename("Alpha", "Rapier");
+    rename("Bravo", "Hammer 1");
+    rename("Charlie", "Hammer 2");
+    CampaignState earlier;
+    REQUIRE(Load(old, earlier));
+    REQUIRE(earlier.teams.size() == 3);
+    CHECK(earlier.teams[0].callsign == "Alpha");
+    CHECK(earlier.teams[1].callsign == "Bravo");
+    CHECK(earlier.teams[2].callsign == "Charlie");
 }
 
 TEST_CASE("Campaign: strategic points are held in strength, worth more, and give while held", "[campaign]")

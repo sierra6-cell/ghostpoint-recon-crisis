@@ -275,8 +275,9 @@ hours it is not refreshed.
   Specialist, and Sniper once bought): his weapons are then picked from that
   class's pool (the pool's first weapon is picked for him at once; his own
   stays a choice).
-- Callsigns: your team is Rapier; the fire teams sent with it Hammer 1 and
-  Hammer 2 (in the briefing, the hints, the radio call "Hammer: assault").
+- Callsigns (the stock campaign's, which its radio lines name): your team is Alpha
+  (you Alpha One), HQ Papa Bear; the fire teams sent with it Bravo and
+  Charlie (in the briefing, the hints, the radio call "Fire teams: assault").
   Each callsign's record is kept over the campaign: missions gone out on and
   men killed (each replaced). The debriefing gives each team's losses and
   its total; the campaign screen's CASUALTIES section the roll.
