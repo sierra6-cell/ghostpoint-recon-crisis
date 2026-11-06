@@ -12,6 +12,7 @@
 
 #include <Poseidon/Foundation/Common/Filenames.hpp>
 #include <stdio.h>
+#include <algorithm>
 #include <string.h>
 #include <cmath>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
@@ -1430,4 +1431,69 @@ void AnimationInstance::AdvanceTime()
     _phase += offset;
 }
 
+} // namespace Poseidon
+
+namespace Poseidon
+{
+namespace
+{
+// the middle of an animation's points in a level, as they are drawn now
+// (`current`) or in the model
+bool SelectionMiddle(LODShape* shape, int level, const Animation& anim, bool current, Vector3& middle)
+{
+    const int index = anim.GetSelection(level);
+    Shape* lShape = index >= 0 ? shape->Level(level) : nullptr;
+    if (!lShape)
+    {
+        return false;
+    }
+    const NamedSelection& sel = lShape->NamedSel(index);
+    if (sel.Size() <= 0)
+    {
+        return false;
+    }
+    Vector3 sum = VZero;
+    for (int i = 0; i < sel.Size(); i++)
+    {
+        sum += current || !lShape->OriginalPosValid() ? Vector3(lShape->Pos(sel[i])) : Vector3(lShape->OrigPos(sel[i]));
+    }
+    middle = sum / static_cast<float>(sel.Size());
+    return true;
+}
+} // namespace
+
+void ShiftBelt(LODShape* shape, int level, const Animation* const* rounds, int count, float progress, bool over)
+{
+    if (!shape || count < 2 || level < 0 || level >= shape->NLevels())
+    {
+        return;
+    }
+    const float back = progress >= 0 && progress < 1 ? 1 - progress : 0;
+    if (over && back <= 0)
+    {
+        return; // (nothing moved: the level as animated already)
+    }
+    Vector3 middle[64];
+    count = std::min(count, 64);
+    for (int i = 0; i < count; i++)
+    {
+        if (!rounds[i] || !SelectionMiddle(shape, level, *rounds[i], over, middle[i]))
+        {
+            return;
+        }
+    }
+    for (int i = 0; i < count; i++)
+    {
+        const Vector3 next = i + 1 < count ? middle[i + 1] : middle[i] + (middle[i] - middle[i - 1]);
+        const Matrix4 shift(MTranslation, (next - middle[i]) * back);
+        if (over)
+        {
+            rounds[i]->TransformOver(shape, shift, level);
+        }
+        else
+        {
+            rounds[i]->Transform(shape, shift, level);
+        }
+    }
+}
 } // namespace Poseidon

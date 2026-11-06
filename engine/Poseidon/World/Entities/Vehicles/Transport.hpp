@@ -943,6 +943,12 @@ protected:
 	bool SightDestroyed(const Person *man) const;
 	float OpticsSight() const override;
 	float EyeSight() const override;
+	// the range its gunner has set a weapon's sights to (CfgWeapons
+	// sightRangeMax: the static guns' leaf sights), as a soldier's (Man)
+	float SightRangeFor(const WeaponType *weapon) const override;
+	void StepSightRange(int step) override;
+	AutoArray<const WeaponType *> _sightRangeWeapon;
+	AutoArray<float> _sightRange;
 	// (gunner, commander)
 	float _sightHit[2] = {0, 0};
 	bool GetProxyCamera(Matrix4 &transf, CameraType camType) const;

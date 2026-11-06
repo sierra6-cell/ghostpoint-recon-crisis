@@ -890,7 +890,7 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
             Vector3 smokePos(VFastTransform, toWorld, tur._pos + 0.6f * tur._dir);
             Vector3 gunPos(VFastTransform, toWorld, Type()->_gunPos);
             _gunFire.Simulate(firePos, Speed() * 0.85f + dir * 20, 0.8f, deltaT);
-            _gunClouds.Simulate(smokePos, Speed() * 0.7f + dir * 5, 0.7f, deltaT);
+            _gunClouds.Simulate(smokePos, Speed() * 0.7f + dir * _gunCloudsSpeed, 0.7f, deltaT);
             _mGunClouds.Simulate(gunPos, Speed() * 0.7f + dir * 0.1f, 0.35f, deltaT);
             _mGunFire.Simulate(gunPos, deltaT);
         }
@@ -1631,6 +1631,23 @@ void Tank::Animate(int level)
                                               level);
         }
     }
+    // its belt pulled one round in by each shot (drawn levels only, as the barrel)
+    if (drawnLevel && type->_beltRounds.Size() >= 2)
+    {
+        constexpr float BeltPullTime = 0.05f; // (quicker than the gun fires)
+        const float progress = (Glob.uiTime - _barrelRecoilStart) / BeltPullTime;
+        if (progress >= 0 && progress < 1)
+        {
+            const Animation* rounds[64];
+            const int count = std::min(type->_beltRounds.Size(), 64);
+            for (int i = 0; i < count; i++)
+            {
+                rounds[i] = &type->_beltRounds[i];
+            }
+            shape->SaveOriginalPos();
+            ShiftBelt(_shape, level, rounds, count, progress, true);
+        }
+    }
 
     float value = 0.5f * Glob.time.toFloat();
     value = value - toIntFloor(value);
@@ -1761,6 +1778,10 @@ void Tank::Deanimate(int level)
     _mainTurret.Deanimate(type->_mainTurret, _shape, level);
     _comTurret.Deanimate(type->_comTurret, _shape, level);
     type->_barrelRecoil.Restore(_shape, level);
+    for (int i = 0; i < type->_beltRounds.Size(); i++)
+    {
+        type->_beltRounds[i].Restore(_shape, level);
+    }
 
     type->_hatchDriver.Restore(_shape, level);
     type->_hatchCommander.Restore(_shape, level);

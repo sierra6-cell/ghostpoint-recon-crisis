@@ -500,7 +500,10 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         // a barrel that recoils, as it is since his last shot from it
         if (weapon && pshape == weapon->_model)
         {
-            weapon->KickBarrel(pshape, pLevel, weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f);
+            const float sinceShot = weapon == _lastBulletWeapon ? Glob.uiTime - _lastBulletTime : -1.0f;
+            weapon->KickBarrel(pshape, pLevel, sinceShot);
+            // (and a belt pulled into it)
+            weapon->ShiftBelt(pshape, pLevel, sinceShot);
         }
 
         Shape* shape = pshape->LevelOpaque(pLevel);

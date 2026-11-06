@@ -9711,6 +9711,10 @@ def texture(mat):
         lines.append("T %d %s|%s" % (textures[key], name, path))
     return textures[key]
 GROUPS = ("otocvez", "otochlaven")
+def belt_round(ob):
+    # "Round4" -> "round4" (a belt's round, its selection); "" for any other
+    n = ob.name.lower()
+    return n if n.startswith("round") and n[5:].isdigit() else ""
 # objects with none of the moving groups (rounds added to the belt) go with
 # what they sit on: the groups of the nearest grouped vertex
 own = {ob.name: any(g.name in GROUPS for g in ob.vertex_groups) for ob in meshes}
@@ -9761,15 +9765,20 @@ for level, ratio, smallest in levels:
                 if ws:
                     lines.append("W %d %s" % (v.index, " ".join("%d %r" % w for w in ws)))
         elif mode == "static":
-            # all but the tripod turn and elevate (the gun and its cradle)
+            # all but the tripod turn and elevate (the gun and its cradle); a belt's
+            # rounds (Round4, Round5...) also a selection each, pulled along when
+            # the gun fires (Tank's beltRounds)
             if not tri:
-                lines.append("G otocvez\totochlaven")
+                rnd = belt_round(ob)
+                lines.append("G otocvez\totochlaven" + ("\t" + rnd if rnd else ""))
                 for v in me.vertices:
-                    lines.append("W %d 0 1.0 1 1.0" % v.index)
+                    lines.append("W %d 0 1.0 1 1.0" % v.index + (" 2 1.0" if rnd else ""))
         elif mode == "gun":
             gs = inherited(ob)
             if recoil:
                 gs = dict(gs, recoil=1.0)
+            if belt_round(ob):
+                gs = dict(gs, **{belt_round(ob): 1.0})
             if gs:
                 names = list(gs.keys())
                 lines.append("G " + "\t".join(names))
@@ -10997,12 +11006,35 @@ std::optional<M2MediumPlan> ReadStaticGun(const fs::path& cwaDir, const fs::path
     return plan;
 }
 
+// The AGS-17's look when it fires (its weapon's gunCloudsTime, gunFireTime,
+// gunFireDust): a puff of gun smoke larger and a little denser than a rifle's
+// (EffectTuning's GunSmoke), hanging at the muzzle, gone in a few seconds, and
+// no flash to speak of (GunFire, unused: gunFireTime 0); not a tank gun's cloud
+// and fireball. Its sight: the stock M2's
+// (looking over the gun, not through a scope).
+const char* AgsFireEffects =
+    "\t\tclass GunClouds\n\t\t{\n\t\t\taccess=3;\n\t\t\tcloudletDuration=0.6;\n\t\t\tcloudletAnimPeriod=1;\n"
+    "\t\t\tcloudletSize=1;\n\t\t\tcloudletAlpha=0.1;\n\t\t\tcloudletGrowUp=1.5;\n\t\t\tcloudletFadeIn=0.05;\n"
+    "\t\t\tcloudletFadeOut=2.5;\n\t\t\tcloudletAccY=0.15;\n\t\t\tcloudletMinYSpeed=0;\n\t\t\tcloudletMaxYSpeed=0.5;\n"
+    "\t\t\tcloudletShape=\"cl_basic\";\n\t\t\tcloudletColor[]={0.8,0.8,0.78,0};\n\t\t\tinterval=0.05;\n"
+    "\t\t\tsize=1.1;\n\t\t\tsourceSize=0.15;\n\t\t\ttimeToLive=0;\n\t\t\tinitT=0;\n\t\t\tdeltaT=0;\n"
+    "\t\t\tclass Table\n\t\t\t{\n\t\t\t\tclass T0\n\t\t\t\t{\n\t\t\t\t\tmaxT=0;\n"
+    "\t\t\t\t\tcolor[]={0.8,0.8,0.78,0};\n\t\t\t\t};\n\t\t\t};\n\t\t};\n"
+    "\t\tclass GunFire\n\t\t{\n\t\t\taccess=3;\n\t\t\tcloudletDuration=0.05;\n\t\t\tcloudletAnimPeriod=1;\n"
+    "\t\t\tcloudletSize=1;\n\t\t\tcloudletAlpha=0.9;\n\t\t\tcloudletGrowUp=0.03;\n\t\t\tcloudletFadeIn=0;\n"
+    "\t\t\tcloudletFadeOut=0.05;\n\t\t\tcloudletAccY=0;\n\t\t\tcloudletMinYSpeed=-100;\n\t\t\tcloudletMaxYSpeed=100;\n"
+    "\t\t\tcloudletShape=\"cl_fired\";\n\t\t\tcloudletColor[]={1,0.85,0.55,0};\n\t\t\tinterval=0.01;\n"
+    "\t\t\tsize=0.35;\n\t\t\tsourceSize=0.02;\n\t\t\ttimeToLive=0;\n\t\t\tinitT=0;\n\t\t\tdeltaT=0;\n"
+    "\t\t\tclass Table\n\t\t\t{\n\t\t\t\tclass T0\n\t\t\t\t{\n\t\t\t\t\tmaxT=0;\n"
+    "\t\t\t\t\tcolor[]={1,0.85,0.55,0};\n\t\t\t\t};\n\t\t\t};\n\t\t};\n";
+
 // A static gun's class (after M2StaticMGE), its model written: `weapon` in
 // `boxes` magazines, its gunner seated (`state`, if his pose was made) behind
-// the PKM's iron sights for now (its own when there is a picture of them).
+// `optics` (a sight picture; null: the stock M2's view over the gun), with
+// `extra` lines of its own (AgsFireEffects).
 std::string BuildStaticGun(const std::optional<M2MediumPlan>& plan, const fs::path& staging, const char* file,
                            const char* cls, const char* displayName, const char* weapon, int boxes,
-                           const char* state, const char* action)
+                           const char* state, const char* action, const char* optics, const char* extra)
 {
     if (!plan)
     {
@@ -11021,7 +11053,12 @@ std::string BuildStaticGun(const std::optional<M2MediumPlan>& plan, const fs::pa
     {
         cfg << "\t\tgunnerAction=\"ManAct" << action << "\";\n\t\tgunnerInAction=\"ManAct" << action << "\";\n";
     }
-    cfg << "\t\tgunnerOpticsModel=\"\\gr\\w\\pkm_sight\";\n\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n\t};\n";
+    // (its sight a picture of its own, else the stock M2's view over the gun)
+    if (optics)
+    {
+        cfg << "\t\tgunnerOpticsModel=\"" << optics << "\";\n";
+    }
+    cfg << "\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n" << extra << "\t};\n";
     return cfg.str();
 }
 
@@ -11035,9 +11072,9 @@ std::string BuildEastGuns(const fs::path& staging)
     }
     return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" +
            BuildStaticGun(GNsv, staging, "nsv", "GR_NSV", "NSV (12.7 mm)", "GR_NSVMG", 6, NsvGunnerState,
-                          "GRNSVGunner") +
+                          "GRNSVGunner", "\\gr\\w\\pkm_sight", "") +
            BuildStaticGun(GAgs, staging, "ags17", "GR_AGS17", "AGS-17 (30 mm)", "GR_AGS17GL", 4, AgsGunnerState,
-                          "GRAGSGunner");
+                          "GRAGSGunner", nullptr, AgsFireEffects);
 }
 
 // The crew-served weapons' carried parts (<mod>\models: m2_receiver.blend,
@@ -11216,9 +11253,11 @@ std::string BuildCrewServedParts()
     // beside the gun makes it faster), not the stock M2's one 500-round belt.
     // The M2HB's 100-round box; the NSV's 50-round one (its 6T7 tripod's).
     cfg << "\tclass GR_M2HB: Browning\n\t{\n\t\tdisplayName=\"M2HB\";\n\t\tdisplayNameMagazine=\"M2 box (100)\";\n"
-        << "\t\tshortNameMagazine=\"M2 box\";\n\t\tcount=100;\n\t\tmagazineReloadTime=8;\n\t};\n";
+        << "\t\tshortNameMagazine=\"M2 box\";\n\t\tcount=100;\n\t\tmagazineReloadTime=8;\n"
+        << "\t\tsightRangeMax=1800;\n\t};\n"; // (its leaf sight, set by its gunner: Transport::SightRangeFor)
     cfg << "\tclass GR_NSVMG: Browning\n\t{\n\t\tdisplayName=\"NSV\";\n\t\tdisplayNameMagazine=\"NSV box (50)\";\n"
-        << "\t\tshortNameMagazine=\"NSV box\";\n\t\tcount=50;\n\t\treloadTime=0.087;\n\t\tmagazineReloadTime=6;\n\t};\n";
+        << "\t\tshortNameMagazine=\"NSV box\";\n\t\tcount=50;\n\t\treloadTime=0.087;\n\t\tmagazineReloadTime=6;\n"
+        << "\t\tsightRangeMax=2000;\n\t};\n";
     // The AGS-17's 30 mm grenades in automatic bursts (about 400 a minute) from
     // 29-round belts, at 185 m/s (with the launchers' drag); fired from the gun's
     // own muzzle (not the rifle's grenade launcher's points), loud
@@ -11228,6 +11267,7 @@ std::string BuildCrewServedParts()
         << "\t\tcount=29;\n\t\tautoFire=1;\n"
         << "\t\treloadTime=0.15;\n\t\tmagazineReloadTime=10;\n\t\tautoReload=1;\n\t\tinitSpeed=185;\n"
         << "\t\tdispersion=0.006;\n\t\taiRateOfFire=1;\n\t\taiRateOfFireDistance=500;\n"
+        << "\t\tgunCloudsTime=0.12;\n\t\tgunCloudsSpeed=1.5;\n\t\tgunFireTime=0;\n\t\tgunFireDust=0;\n" // (AgsFireEffects)
         << "\t\tmuzzlePos=\"usti hlavne\";\n\t\tmuzzleEnd=\"konec hlavne\";\n"
         << "\t\tsound[]={\"Weapons\\grenade_launch\",0.1,1};\n\t};\n";
     return cfg.str();
@@ -14220,7 +14260,7 @@ void SetupMod(CLI::App& gr)
                         // sights, not a periscope: no bars at the sides)
                         final << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n"
                                  "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t};\n"
-                                 "\tclass M2StaticMG: M113\n\t{\n\t\tgunnerOpticsWide=1;\n\t};\n";
+                                 "\tclass M2StaticMG: M113\n\t{\n\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n\t};\n";
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
                                  "\"Put\"};\n\t};\n"

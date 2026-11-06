@@ -32,6 +32,16 @@ class Animation
 
 };
 
+// A belt's rounds pulled into the gun by a shot: `rounds` ordered from the
+// feed outward (the first the next to be fired), each drawn `1 - progress` of
+// the way back from its own place towards where the next round out sits
+// (the last, as far again beyond it), so that from the shot (progress 0) to
+// progress 1 the belt seems to move one round towards the feed. `over`: on
+// top of what the level's points are animated to already (a gun's turret);
+// else from the model's own positions. Progress 1 (or more) leaves them in
+// place, as unshifted: call it every time the level is drawn.
+void ShiftBelt(LODShape* shape, int level, const Animation* const* rounds, int count, float progress, bool over);
+
 class AnimationSection: public Animation
 {
 	protected:

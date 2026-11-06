@@ -772,6 +772,24 @@ void WeaponType::InitShape() const
                         }
                     }
                 }
+                // a belt (its rounds fed from a box or a pouch, not a magazine's):
+                // its rounds from the feed outward, for ShiftBelt
+                _beltRounds.Clear();
+                bool belt = false;
+                for (int i = 0; i < n; i++)
+                {
+                    belt = belt || _partKind[i] == PartAmmoBox || _partKind[i] == PartPouch;
+                }
+                for (int next = PartRound + 1; belt && next < PartRound + 1000 && _beltRounds.Size() < 64; next++)
+                {
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (_partKind[i] == next)
+                        {
+                            _beltRounds.Add(&_parts[i]);
+                        }
+                    }
+                }
             }
         }
     }
@@ -796,6 +814,7 @@ void WeaponType::DeinitShape() const
     _partMode.Clear();
     _partMagazines.Clear();
     _barrel.Deinit();
+    _beltRounds.Clear();
 }
 
 void WeaponType::ShowParts(const PartState& state) const
@@ -853,6 +872,18 @@ void WeaponType::KickBarrel(LODShape* shape, int level, float sinceShot) const
     // all the way back at the shot, forward again over barrelReturn
     const float back = sinceShot >= 0 && sinceShot < _barrelReturn ? _barrelRecoil * (1 - sinceShot / _barrelReturn) : 0;
     _barrel.Transform(shape, Matrix4(MTranslation, _barrelBack * back), level);
+}
+
+void WeaponType::ShiftBelt(LODShape* shape, int level, float sinceShot) const
+{
+    if (_beltRounds.Size() < 2)
+    {
+        return;
+    }
+    // (quicker than the fastest gun fires: each round in place before the next shot)
+    constexpr float BeltPullTime = 0.05f;
+    const float progress = sinceShot >= 0 ? sinceShot / BeltPullTime : 1.0f;
+    Poseidon::ShiftBelt(shape, level, _beltRounds.Data(), _beltRounds.Size(), progress, false);
 }
 
 void WeaponType::ShapeAddRef() const
