@@ -287,11 +287,19 @@ hours it is not refreshed.
   ammunition) go on foot, leg by leg, to a support-by-fire position with a
   view of the objective (its middle and six points 40 m round it checked
   from the gun's height over the ground, the trees and the buildings, as the
-  AI's own sight is: 3 of the 7 at least, the most first): 300 to
-  600 m from the objective, 20 to 110 degrees off your line of approach, out
+  AI's own sight is: 3 of the 7 at least, the most first), from an angle of
+  its own: 45 to 135 degrees off your line of approach (square to it best)
+  and 40 degrees or more off each fire team's, so its fire crosses the
+  objective rather than going over the heads of the men going in (any
+  angle only when the fire teams leave none): 300 to
+  600 m from the objective, out
   of the woods but by them,
   higher ground first, never within 300 m of an enemy intel knows
-  of nor on a fire team's position (on your map). There they set the M2 up
+  of nor on a fire team's position (on your map). On the way it keeps 300 m
+  from the objective and every enemy intel knows of (its route bent round
+  them), and an enemy it sees within 300 m stops it: down, still, holding
+  its fire, until it has been clear for 20 s, then on by a new way round
+  where it saw them. There they set the M2 up
   (as its own "Set up M2" does: the gunner on it, the assistant at his
   left, the ammunition bearer behind), report in, and hold their fire until
   the assault opens; then they fire on the objective. Its losses cost
