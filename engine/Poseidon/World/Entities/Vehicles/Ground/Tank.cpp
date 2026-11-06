@@ -1648,6 +1648,36 @@ void Tank::Animate(int level)
             ShiftBelt(_shape, level, rounds, count, progress, true);
         }
     }
+    // its belt's box gone while it is changed, the belt's rounds as it runs out
+    if (drawnLevel && (type->_beltRounds.Size() > 0 || type->_ammoBox.GetSelection(level) >= 0))
+    {
+        const int selected = SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
+        const Magazine* magazine = selected < NMagazineSlots() ? GetMagazineSlot(selected)._magazine.GetRef() : nullptr;
+        const bool changing = !magazine || magazine->_reloadMagazine > 0;
+        const int left = magazine ? static_cast<int>(magazine->_ammo) : 0;
+        if (type->_ammoBox.GetSelection(level) >= 0)
+        {
+            if (changing)
+            {
+                type->_ammoBox.Hide(_shape, level);
+            }
+            else
+            {
+                type->_ammoBox.Unhide(_shape, level);
+            }
+        }
+        for (int i = 0; i < type->_beltRounds.Size(); i++)
+        {
+            if (changing || left < type->_beltRoundNumber[i])
+            {
+                type->_beltRounds[i].Hide(_shape, level);
+            }
+            else
+            {
+                type->_beltRounds[i].Unhide(_shape, level);
+            }
+        }
+    }
 
     float value = 0.5f * Glob.time.toFloat();
     value = value - toIntFloor(value);

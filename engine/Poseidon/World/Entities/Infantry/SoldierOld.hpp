@@ -558,6 +558,12 @@ class Man : public Person
     // the ranges the player has set his weapons' sights to (SightRangeFor)
     AutoArray<const WeaponType*> _sightRangeWeapon;
     AutoArray<float> _sightRange;
+    // a loaded weapon's reload as PartStateOf follows it: the magazine being
+    // made ready, its time to be at the start, where its part of the reload
+    // begins (after his own reload animation)
+    mutable const Magazine* _loadMagazine = nullptr;
+    mutable float _loadTotal = 0;
+    mutable float _loadFrom = 0;
     CloudletSource _muzzleFlash; // for weapons without a "zasleh" flash of their own
 
     Ref<IWave> _soundStep;

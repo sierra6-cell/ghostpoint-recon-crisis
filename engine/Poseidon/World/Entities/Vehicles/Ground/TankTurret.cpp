@@ -97,19 +97,22 @@ void TankType::InitShape()
 
     _animFire.Init(_shape, "zasleh", nullptr);
 
-    // a belt's rounds, in their order from the feed
+    // a belt's rounds, in their order from the feed, and its box
     _beltRounds.Clear();
+    _beltRoundNumber.Clear();
     for (int n = 1; n <= 64; n++)
     {
         char name[16];
         snprintf(name, sizeof(name), "round%d", n);
-        Animation round;
+        AnimationSection round;
         round.Init(_shape, name, nullptr);
         if (!round.IsEmpty())
         {
             _beltRounds.Add(round);
+            _beltRoundNumber.Add(n);
         }
     }
+    _ammoBox.Init(_shape, "ammobox", nullptr);
 
     if (const ParamEntry* sel = par.FindEntry("barrelRecoilSelection"))
     {
