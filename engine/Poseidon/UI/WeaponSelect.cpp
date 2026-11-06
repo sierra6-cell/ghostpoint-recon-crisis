@@ -94,6 +94,9 @@ OptionFilter s_options = nullptr;
 // side's pools they come from
 KitFilter s_kits = nullptr;
 const ParamEntry* s_sidePools = nullptr;
+// the loadouts the next screen starts from, and what the last one ended with
+std::vector<Loadout> s_startWith;
+std::vector<Loadout> s_lastLoadouts;
 
 bool Alive(const AIUnit* unit)
 {
@@ -540,6 +543,23 @@ void Swap(EntityAI* ai, const WeaponType* from, const std::string& to, const std
 
 void Close(bool apply)
 {
+    if (apply)
+    {
+        s_lastLoadouts.clear();
+        for (const Entry& entry : s_entries)
+        {
+            Loadout l;
+            l.id = entry.id;
+            l.kit = entry.kit;
+            for (int k = 0; k < KindCount; k++)
+            {
+                const Slot& slot = entry.slots[k];
+                l.weapons.push_back(slot.shown ? slot.weapons[slot.choice] : slot.current);
+                l.counts.push_back(slot.shown ? slot.counts : slot.currentCounts);
+            }
+            s_lastLoadouts.push_back(std::move(l));
+        }
+    }
     if (apply && s_group)
     {
         for (const Entry& entry : s_entries)
@@ -727,6 +747,7 @@ bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options, KitFilt
     s_options = options;
     s_kits = kits;
     const bool opened = Open(group, true);
+    s_startWith.clear();
     if (!opened)
     {
         s_allowed = nullptr;
@@ -734,6 +755,16 @@ bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options, KitFilt
         s_kits = nullptr;
     }
     return opened;
+}
+
+void StartWith(std::vector<Loadout> loadouts)
+{
+    s_startWith = std::move(loadouts);
+}
+
+const std::vector<Loadout>& LastLoadouts()
+{
+    return s_lastLoadouts;
 }
 
 void LoadoutsChanged()
@@ -802,10 +833,52 @@ bool Open(AIGroup* group, bool fromBriefing)
             entry.name = (const char*)person->GetInfo()._name;
             entry.kit = (const char*)kitName;
             entry.ownKit = entry.kit;
+            // his loadout from before (the campaign's roster): his class from
+            // it, when it may still be picked
+            const Loadout* before = nullptr;
+            for (const Loadout& l : s_startWith)
+            {
+                before = l.id == id ? &l : before;
+            }
+            if (before && !before->kit.empty() && stricmp(before->kit.c_str(), entry.kit.c_str()) != 0 && s_kits &&
+                s_kits(before->kit.c_str()))
+            {
+                if (const ParamEntry* theirs = sidePools->FindEntry(before->kit.c_str()))
+                {
+                    pool = theirs;
+                    entry.kit = before->kit;
+                }
+            }
+            const bool otherKit = entry.kit != entry.ownKit;
             for (int k = 0; k < KindCount; k++)
             {
                 FillSlot(entry.slots[k], pool->FindEntry(Kinds[k].pool), person, WeaponIn(person, Kinds[k].mask),
-                         Kinds[k].optional);
+                         Kinds[k].optional, otherKit, Kinds[k].magazines);
+                // and his weapons from it, each where it is still on offer
+                // (as a version of one of the slot's weapons: its attachments)
+                Slot& slot = entry.slots[k];
+                if (!before || k >= int(before->weapons.size()) || !slot.shown)
+                {
+                    continue;
+                }
+                const std::string& want = before->weapons[k];
+                const std::string wantFamily = Lower(FamilyBase(want).empty() ? want : FamilyBase(want));
+                for (size_t w = 0; w < slot.weapons.size(); w++)
+                {
+                    const std::string& have = slot.weapons[w];
+                    const std::string family = Lower(FamilyBase(have).empty() ? have : FamilyBase(have));
+                    if (family != wantFamily)
+                    {
+                        continue;
+                    }
+                    slot.weapons[w] = want;
+                    slot.labels[w] = Label(want);
+                    slot.choice = static_cast<int>(w);
+                    slot.counts = want == slot.current               ? slot.currentCounts
+                                  : k < int(before->counts.size()) && !want.empty() ? before->counts[k]
+                                                                    : std::vector<int>();
+                    break;
+                }
             }
             entries.push_back(std::move(entry));
         }

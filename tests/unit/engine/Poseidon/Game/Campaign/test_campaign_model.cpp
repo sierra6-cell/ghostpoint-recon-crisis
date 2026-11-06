@@ -210,17 +210,56 @@ TEST_CASE("Campaign: support comes in fire teams of 4, one or two by the enemy",
     CHECK(SupportFor(9) == 4);
     CHECK(SupportFor(10) == 8);
     CHECK(SupportFor(40) == 8);
-    CHECK(SupportText(4) == "a fire team of 4");
-    CHECK(SupportText(8) == "two fire teams of 4");
-    // offers follow it
-    const CampaignState s = Front(); // Near, Side: intel 4-8
+    CHECK(SupportText(4) == "a fire team of 4 (Hammer 1)");
+    CHECK(SupportText(8) == "two fire teams of 4 (Hammer 1 and 2)");
+    // offers follow it, as far as manpower allows (requisition has no say)
+    CampaignState s = Front(); // Near, Side: intel 4-8
+    s.requisition = 0;
+    s.manpower = 50;
     for (const MissionOffer& o : Offers(s))
     {
         if (o.type == MissionType::Assault)
         {
             CHECK(o.friendlySupport == SupportFor(8));
+            CHECK(o.supportWanted == SupportFor(8));
         }
     }
+    // no manpower to spare: none sent, and the offer says so
+    s.requisition = 500;
+    s.manpower = 10;
+    for (const MissionOffer& o : Offers(s))
+    {
+        if (o.type == MissionType::Assault)
+        {
+            CHECK(o.friendlySupport == 0);
+            CHECK(o.brief.find("manpower allows none") != std::string::npos);
+        }
+    }
+    // a team sent and two of it lost, one of the player's: manpower, not
+    // requisition; a site taken brings it back; the landing's sending is free
+    MissionOffer assault;
+    assault.type = MissionType::Assault;
+    assault.friendlySupport = 4;
+    MissionResult r;
+    r.friendlyStart = 4;
+    MissionResult lost = r;
+    lost.supportLost = 2;
+    lost.friendlyLost = 1;
+    CHECK(ManpowerFor(assault, lost) == -SupportTeamCost - 3 * SupportLossCost);
+    // (requisition only as before: less for not bringing the whole team back)
+    CHECK(RequisitionFor(assault, lost) == RequisitionFor(assault, r) - (50 - 50 * 3 / 4));
+    MissionResult won = r;
+    won.objectiveDone = true;
+    CHECK(ManpowerFor(assault, won) == ManpowerForSite - SupportTeamCost);
+    assault.landing = true;
+    CHECK(ManpowerFor(assault, r) == 0);
+
+    // saved
+    CampaignState back;
+    s.manpower = 37;
+    REQUIRE(Load(Save(s), back));
+    CHECK(back.manpower == 37);
+    CHECK(CampaignState{}.manpower == ManpowerStart);
 }
 
 TEST_CASE("Campaign: patrols on the roads between towns, checkpoints at crossroads out of town", "[campaign]")
@@ -745,6 +784,10 @@ TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow",
     // the OICW: not at all
     CHECK_FALSE(WeaponAllowed(s, "GR_OICW"));
     CHECK_FALSE(WeaponAllowed(s, "GR_OICWGL"));
+    CHECK_FALSE(OptionAllowed(s, "MasterKey"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_SA80"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_MM1"));
+    CHECK_FALSE(KitAllowed(s, "BlackOps"));
     // and the rest there from the start
     CHECK(WeaponAllowed(s, "GR_M249"));
     CHECK(WeaponAllowed(s, "GR_M60"));
@@ -903,4 +946,238 @@ TEST_CASE("Campaign: a patrol in the report counts where it was seen, and along 
     REQUIRE(i);
     CHECK(i->low <= 4);
     CHECK(i->high >= 4);
+}
+
+TEST_CASE("Campaign: the weather comes in fronts on the clock, not at random", "[campaign]")
+{
+    CampaignState s;
+    s.seed = 12345;
+    // the same hour, the same weather
+    const Weather a = WeatherAt(s, 3000), b = WeatherAt(s, 3000);
+    CHECK(a.overcast == b.overcast);
+    CHECK(a.fog == b.fog);
+    // over two weeks: clear spells and rain both, changing slowly
+    bool clear = false, rain = false;
+    float steepest = 0;
+    Weather last = WeatherAt(s, 0);
+    for (int64_t m = 60; m < 14 * 24 * 60; m += 60)
+    {
+        const Weather w = WeatherAt(s, m);
+        CHECK(w.overcast >= 0);
+        CHECK(w.overcast <= 1);
+        CHECK(w.fog <= 0.6f);
+        clear = clear || w.overcast < 0.3f;
+        rain = rain || w.rain > 0.5f;
+        steepest = std::max(steepest, std::abs(w.overcast - last.overcast));
+        last = w;
+    }
+    CHECK(clear);
+    CHECK(rain);
+    CHECK(steepest < 0.15f); // never from clear to storm in an hour
+    CHECK(WeatherText({0.1f, 0, 0}) == "clear");
+    CHECK(WeatherText({0.9f, 0.3f, 0.8f}) == "rain, mist");
+}
+
+TEST_CASE("Campaign: the roster's classes and loadouts are saved", "[campaign]")
+{
+    CampaignState s = Front();
+    s.roster.push_back({1, "Sniper", {"GR_M24_v", "GR_M9", ""}, {{5}, {3}, {}}});
+    s.roster.push_back({3, "", {"GR_M249", "", "GR_AT4"}, {{4}, {}, {2}}});
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    REQUIRE(back.roster.size() == 2);
+    CHECK(back.roster[0].kit == "Sniper");
+    CHECK(back.roster[0].weapons[0] == "GR_M24_v");
+    CHECK(back.roster[0].weapons[2].empty());
+    CHECK(back.roster[0].counts[0] == std::vector<int>{5});
+    CHECK(back.roster[1].kit.empty());
+    CHECK(back.roster[1].weapons[1].empty());
+    CHECK(back.roster[1].counts[2] == std::vector<int>{2});
+    CHECK(Save(back) == Save(s));
+}
+
+TEST_CASE("Campaign: each callsign's losses are kept over the campaign", "[campaign]")
+{
+    CHECK(FireTeamCallsign(0) == "Hammer 1");
+    CHECK(FireTeamCallsign(1) == "Hammer 2");
+    CampaignState s = Front();
+    MissionOffer assault;
+    assault.id = 97;
+    assault.type = MissionType::Assault;
+    assault.siteId = 2;
+    assault.objective = {2500, 6000};
+    assault.friendlySupport = 8;
+    MissionResult r;
+    r.offerId = assault.id;
+    r.friendlyStart = 4;
+    r.friendlyLost = 1;
+    r.supportLost = 3;
+    r.fireTeamLost = {2, 1};
+    const auto lines = Apply(s, assault, r);
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l == "Hammer 1: 2 killed (2 in 1 mission)."; }));
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("Rapier: 1 killed") == 0; }));
+    // and again, one team: the totals add up
+    assault.friendlySupport = 4;
+    r.friendlyLost = 0;
+    r.supportLost = 1;
+    r.fireTeamLost = {}; // (the game did not say whose: the first's)
+    Apply(s, assault, r);
+    REQUIRE(s.teams.size() == 3);
+    CHECK(s.teams[0].callsign == "Rapier");
+    CHECK(s.teams[0].missions == 2);
+    CHECK(s.teams[0].lost == 1);
+    CHECK(s.teams[1].callsign == "Hammer 1");
+    CHECK(s.teams[1].lost == 3);
+    CHECK(s.teams[2].missions == 1);
+    // saved
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    REQUIRE(back.teams.size() == 3);
+    CHECK(back.teams[1].callsign == "Hammer 1");
+    CHECK(back.teams[1].lost == 3);
+    CHECK(back.teams[1].missions == 2);
+}
+
+TEST_CASE("Campaign: strategic points are held in strength, worth more, and give while held", "[campaign]")
+{
+    CHECK(SiteValue(0) == 100);
+    CHECK(SiteValue(FeatureAirfield) == 250);
+    CHECK(SiteManpower(FeaturePort) == ManpowerForSite + 30);
+    CHECK(FeatureText(FeatureAirfield | FeatureFuel) == "airfield, fuel station");
+    // generated: always held, more strongly
+    std::vector<SiteSeed> seeds = {{"Capital", SiteKind::Capital, {9000, 6000}},
+                                   {"Town", SiteKind::Village, {3000, 6000}},
+                                   {"Airfield", SiteKind::Local, {5000, 9000}, true, 3000, FeatureAirfield}};
+    const CampaignState g = Generate("Test", seeds, 7);
+    const Site* airfield = nullptr;
+    for (const Site& s : g.sites)
+    {
+        airfield = s.name == "Airfield" ? &s : airfield;
+    }
+    REQUIRE(airfield);
+    CHECK(airfield->features == FeatureAirfield);
+    REQUIRE(g.GarrisonOf(airfield->id));
+    CHECK(g.GarrisonOf(airfield->id)->strength >= 4 + GarrisonFor(FeatureAirfield));
+    // saved
+    CampaignState back;
+    REQUIRE(Load(Save(g), back));
+    CHECK(back.FindSite(airfield->id)->features == FeatureAirfield);
+
+    // an older campaign: the points added (a town's feature, a new site)
+    CampaignState s = Front();
+    const int before = int(s.sites.size());
+    const int nearStrength = s.units[0].strength;
+    std::vector<SiteSeed> later = {{"Near", SiteKind::Village, {2500, 6000}, true, 3000, FeatureFuel},
+                                   {"Port", SiteKind::Local, {5000, 5000}, true, 100, FeaturePort}};
+    CHECK(AddFeatures(s, later) == 2);
+    CHECK(AddFeatures(s, later) == 0); // (once)
+    CHECK(int(s.sites.size()) == before + 1);
+    CHECK(s.units[0].strength == nearStrength + GarrisonFor(FeatureFuel));
+
+    // held: the port pays every turn; a hospital makes losses cheaper
+    for (Site& site : s.sites)
+    {
+        if (site.name == "Port")
+        {
+            site.owner = Side::West;
+        }
+    }
+    const auto offers = Offers(s);
+    REQUIRE(!offers.empty());
+    const MissionOffer o = offers.front();
+    CHECK(o.lossCost == SupportLossCost);
+    MissionResult r;
+    r.offerId = o.id;
+    r.friendlyStart = 4;
+    const int req = s.requisition, man = s.manpower;
+    Apply(s, o, r);
+    CHECK(s.manpower >= man + PortManpower - (o.landing ? 0 : o.friendlySupport / FireTeam * SupportTeamCost));
+    CHECK(s.requisition >= req + PortRequisition);
+    s.sites[0].features |= FeatureHospital; // the base
+    for (const MissionOffer& next : Offers(s))
+    {
+        CHECK(next.lossCost == HospitalLossCost);
+    }
+}
+
+TEST_CASE("Campaign: the enemy digs in as towns fall: strongpoints, then treeline defence lines", "[campaign]")
+{
+    CampaignState s = Front(); // the base, Near/Far/Side (6 each), the capital (80)
+    CHECK(EnemyPosture(s) == 0);
+    // towns taken since the landing
+    auto take = [&](const std::string& name, Pos at)
+    {
+        Site site;
+        site.id = s.nextId++;
+        site.name = name;
+        site.kind = SiteKind::Village;
+        site.pos = at;
+        site.owner = Side::West;
+        s.sites.push_back(site);
+    };
+    take("A", {1000, 4000});
+    take("B", {1000, 3000});
+    CHECK(EnemyPosture(s) == 1);
+    take("C", {1000, 2000});
+    take("D", {1000, 1000});
+    CHECK(EnemyPosture(s) == 2);
+
+    const int capitalUnit = s.units[3].id; // 80 at the capital
+    const int nearUnit = s.units[0].id;    // 6 at Near: too few to dig in
+    MissionOffer recon;
+    recon.id = 96;
+    recon.type = MissionType::Recon;
+    recon.siteId = 3; // Far
+    recon.objective = {3800, 6100};
+    MissionResult r;
+    r.offerId = recon.id;
+    r.friendlyStart = 4;
+    const auto lines = Apply(s, recon, r);
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("digging in") != std::string::npos; }));
+    std::vector<const Unit*> dug;
+    for (const Unit& u : s.units)
+    {
+        if (u.kind == UnitKind::DefenceLine && u.strength > 0)
+        {
+            dug.push_back(&u);
+        }
+    }
+    REQUIRE(dug.size() == 2); // the capital's two (the villages are too weak)
+    for (const Unit* u : dug)
+    {
+        CHECK(u->guards == 5);
+        CHECK(u->siteId == -1);
+        CHECK(u->strength >= 3);
+        CHECK(std::abs(Distance(u->pos, {9000, 6000}) - DefenceLineOut) < 1);
+    }
+    CHECK(s.FindUnit(capitalUnit)->strength == 80 - dug[0]->strength - dug[1]->strength);
+    CHECK(s.FindUnit(nearUnit)->strength == 6);
+    // saved
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(Save(back) == Save(s));
+
+    // the capital taken: its lines fall back with it (to the nearest garrison)
+    for (Site& site : s.sites)
+    {
+        if (site.id == 5)
+        {
+            site.owner = Side::West;
+        }
+    }
+    s.units[3].strength = 0;
+    Apply(s, recon, r);
+    for (const Unit& u : s.units)
+    {
+        if (u.kind == UnitKind::DefenceLine && u.guards == 5) // (the men gone to another town may dig in there)
+        {
+            CHECK(u.strength == 0);
+        }
+    }
+    // alert: within 3 km of a fight in the last day
+    s.lastFight = {3800, 6100};
+    s.lastFightAt = 1000;
+    CHECK(DefenceAlert(s, {4000, 6000}, 1500));
+    CHECK_FALSE(DefenceAlert(s, {4000, 6000}, 1000 + 25 * 60));
+    CHECK_FALSE(DefenceAlert(s, {9000, 6000}, 1500));
 }

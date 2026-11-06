@@ -109,8 +109,12 @@ Missions.
      or 4 behind sandbags at crossroads out of town (read from the road net,
      at most 10); none known to intel at the start. Round the objective a
      pair walks a 150 m loop (by day for a garrison of 6 or more, at night
-     of 4 or more), and two men sit at an outpost's TV table. If a patrol or
-     checkpoint makes the team out before the assault, the garrison goes on
+     of 4 or more), and two men sit on the ground watching an outpost's TV
+     (its chairs by the command tent). A town garrison of 6 or more has, half
+     the time, an observation post of 3 on the nearest hill 300 m to 1.5 km
+     from it and 25 m or more above it, prone behind sandbags with
+     binoculars, watching the way in. If a patrol, checkpoint or observation
+     post makes the team out before the assault, the garrison goes on
      alert, the nearest other group within 1.2 km comes to reinforce it, and
      the mission pays 25 less requisition. On a recon the garrison making
      the team out counts the same.
@@ -141,6 +145,95 @@ Missions.
    progress is saved); starting `gp_campaign.Eden` again picks the
    campaign up where it was.
 
+## Strategic points
+
+Key terrain, found on the island by its buildings when a campaign starts (or
+added to one begun before): the airfield (its paired watchtowers, north of
+the island), the military base (its repair shop, south of Levie), the port
+(its concrete pier, on the east coast), the castle by Saint Pierre, the two
+hospitals and the fuel stations. Each goes to the town within 300 m of it,
+or is a site of its own; and a town 35 m or more above the land 1.2 km
+round it (Montignac) is high ground. A gold ring marks them on the campaign
+map; the STRATEGIC POINTS section lists who holds each and what it gives.
+
+- Always held, and more strongly: the airfield +20, the base +18, the port
+  +12, high ground +8, a hospital +6, a fuel station +4 on its garrison.
+- Worth more when taken: 100 requisition, +150 the airfield, +100 the base,
+  +75 the port, +50 high ground, +25 a hospital or fuel station; 60 manpower
+  instead of 30 for the airfield, base or port.
+- Held, every turn: the port +15 requisition and +5 manpower; the base +10
+  manpower; from high ground every enemy unit within 3 km observed (its
+  strength to a man or two). A hospital held makes every man lost cost 3
+  manpower, not 5.
+- To come: the airfield's precision strikes and parachute insertions, fuel
+  and the base's heavier armour, artillery's range from high ground.
+
+## The enemy digs in
+
+At first the East's garrisons sit in the town squares, not expecting attack.
+As the war goes against it, it digs in (counting the sites taken since the
+landing):
+
+- 2 or more: its towns are on guard: sandbagged strongpoints at a town's
+  edge facing the way in, 100 m out (2, or 3 for a city, the capital or a
+  strategic point), two of the garrison in each, the first with an emplaced
+  machine gun.
+- 4 or more: also defence lines in the treelines round every town held by 8
+  or more (two round a city, the capital or a strategic point), 320 m out
+  towards our nearest site, each 3 or 4 of the garrison: sandbags just
+  inside the edge of the woods, the men prone behind them (the leader with
+  binoculars), an A-tent and a fire 25 to 30 m deeper in, and a pair
+  walking the edge. The fire is lit unless the line is on alert (a fight
+  within 3 km in the last day: then out, and the men awake). Commotion
+  makes the lines near the fight stronger (up to 6); a town taken, its
+  lines fall back to the nearest garrison.
+- A defence line is a unit of its own: seen on a recon or reported by grid
+  (as infantry), it is in intel. One known on the way in is the assault's
+  secondary objective (like a checkpoint); the lines known round the
+  objective count towards the support intel calls for; and the fire teams
+  never take their waiting position within 300 m of an enemy intel knows of
+  (the objective's own garrison aside). Like a patrol, a line that makes the
+  team out warns the garrison.
+
+## Our side
+
+What the task force holds is there in the missions that come near it (in
+the mission area or within 300 m of it; not on the landing):
+
+- The main base (the landing's site) is a camp in the treeline nearest it,
+  looking out towards the nearest enemy-held site: two sandbagged positions
+  at the edge of the woods with four men prone behind them, two tents and an
+  A-tent deeper in, a fire (out at night), and a pair walking round it.
+- A sniper pair (two SoldierWSniper, one with binoculars) on the hill
+  nearest the base within 2 km, prone, holding fire, watching towards the
+  enemy.
+- A patrol of 4 walking a 120 m loop round each town of ours (at most 3).
+
+Their losses cost manpower like the fire teams' (5 a man, 3 with a hospital).
+
+## Weather
+
+Not random from mission to mission but on the campaign clock: a front over
+the island every two to three days (the sky clouding over ahead of it, rain
+under the thick of it, clearing behind) and smaller changes on top, with
+mist at dawn after a clear night. Each mission starts in the weather of its
+hour and turns towards the next hour's. The campaign screen gives each
+offer's weather with its start time. (The same campaign, the same hour,
+the same sky.)
+
+## Music
+
+The game's tracks, sorted by feel, at the moments that fit (one of each set,
+varying from mission to mission):
+
+- the landing goes in to the Main Theme;
+- a night recon starts to Slow Blades, Heroes or Secret, a day recon to
+  Secret or Hunt; an assault to Decisions or Walk;
+- when the assault opens: the Main Theme, March Hell or Suppression for a
+  big one (the landing, two fire teams), Suppression or Hunt otherwise;
+- at the end: Heroes or Slow Blades after a recon, Heroes or Amen after a
+  won assault, The Fallen or Casualties Of War after a failed mission.
+
 ## The campaign clock
 
 The campaign starts on 17 Jul 1999; the landing goes in at 04:30. Each
@@ -165,7 +258,8 @@ hours it is not refreshed.
 - Requisition points: 100 for a taken site or 60 for a recon, 10 per enemy
   killed, up to 50 for bringing the team back, 25 for a command post's
   documents, 40 for a secondary objective; 25 off when a patrol warned the
-  garrison. They are spent in the **armory** on the campaign screen, each
+  garrison; 15 a recon report line roughly right. Requisition is spent in
+  the **armory** on the campaign screen, each
   item once the task force holds enough sites: double magazines (100, no
   site), reflex sights (100, 1 site), the Aimpoint (and the M4 CCO; 150, 1),
   the ACOG (200, 2), suppressors (300, 1), the M240 and MG3 for the gunners
@@ -175,14 +269,29 @@ hours it is not refreshed.
   those weapons, attachment options and the class are not on the gear
   screen (a soldier keeps what he has); everything else is there from the
   start: iron sights and single magazines, the M249 and M60 for the
-  gunners. The OICW, M98, L96 and PSG-1 are out of the campaign for now
+  gunners. The OICW, M98, L96, PSG-1, SA80 and MM1 are out of the campaign for now
   (the snipers have the M24 and M21, then the SR-25 and M82).
 - The gear screen has a class choice for each soldier (Rifleman, Support,
   Specialist, and Sniper once bought): his weapons are then picked from that
   class's pool (the pool's first weapon is picked for him at once; his own
-  stays a choice). It holds for the mission: the next starts from the
-  template's classes again.
-- For now lost team members are replaced at once; the roster comes next.
+  stays a choice).
+- Callsigns: your team is Rapier; the fire teams sent with it Hammer 1 and
+  Hammer 2 (in the briefing, the hints, the radio call "Hammer: assault").
+  Each callsign's record is kept over the campaign: missions gone out on and
+  men killed (each replaced). The debriefing gives each team's losses and
+  its total; the campaign screen's CASUALTIES section the roll.
+- Manpower, a pool of its own (60 at the start, on the campaign screen
+  beside requisition), pays for the forces: 15 a fire team sent with an
+  assault (the landing's are free), 5 every man lost, the fire teams' and
+  the team's own (replaced from it); every site taken brings in 30. An
+  assault gets the fire teams manpower allows, up to what intel calls for
+  (the offer says when it falls short), so an inflated recon report costs
+  manpower, and the debriefing gives the reckoning.
+- The roster: each man's class and weapons (attachments and magazines too)
+  are kept from mission to mission: the gear screen starts him on what he
+  ended with last time (a weapon no longer on offer: his class's usual
+  one instead). Lost team members are replaced at once, the replacement taking
+  the same class and kit.
 
 Save file: `<user content>/campaign/Eden.gpc` (Documents\Cold War Assault),
 plain text.

@@ -43,6 +43,40 @@ enum class SiteKind
     Hill,
 };
 
+// Strategic points (key terrain, in doctrine's terms): what the game finds
+// on the island (the airfield's hangars and towers, the military base, the
+// port's pier and cranes, the hospitals, the fuel stations, the castle and
+// the towns on high ground) and what holding each gives:
+// - airfield: precision strikes and parachute insertions (to come);
+// - military base: manpower every turn; heavier armour (to come);
+// - port: requisition and manpower every turn;
+// - fuel: heavier armour (to come);
+// - hospital: men lost cost less manpower (some of the wounded come back);
+// - high ground: fresh intel every turn on every garrison within 3 km;
+//   artillery called from further (to come).
+// Each makes a site worth more (requisition, manpower) and more strongly held.
+enum Feature : uint32_t
+{
+    FeatureAirfield = 1,
+    FeaturePort = 2,
+    FeatureMilitaryBase = 4,
+    FeatureFuel = 8,
+    FeatureHospital = 16,
+    FeatureHighGround = 32,
+};
+// "airfield, fuel station"
+std::string FeatureText(uint32_t features);
+// Requisition for taking a site with these features (100 for one with none).
+int SiteValue(uint32_t features);
+// Manpower it brings in when taken (ManpowerForSite for one with none).
+int SiteManpower(uint32_t features);
+// Soldiers its garrison has on top of what its kind gives it.
+int GarrisonFor(uint32_t features);
+// How far a site on high ground sees, and the trickles every turn
+constexpr float HighGroundView = 3000;
+constexpr int PortRequisition = 15, PortManpower = 5, BaseManpower = 10;
+constexpr int HospitalLossCost = 3;
+
 struct Site
 {
     int id = 0;
@@ -51,6 +85,7 @@ struct Site
     Pos pos;
     Side owner = Side::None;
     int scoutedTurn = -1; // last turn a recon team looked at it
+    uint32_t features = 0; // strategic features (Feature flags)
 };
 
 // A site as the engine reports it at campaign start.
@@ -61,6 +96,7 @@ struct SiteSeed
     Pos pos;
     bool mainland = true; // on the island's largest land mass (not an islet)
     float coast = 0;      // metres to the sea
+    uint32_t features = 0; // strategic features (Feature flags) the game found there
 };
 
 enum class UnitKind
@@ -70,6 +106,7 @@ enum class UnitKind
     Patrol,   // moving infantry
     Headquarters,
     Checkpoint, // a few men holding a crossroads
+    DefenceLine, // dug in at a treeline covering a town
 };
 
 // NATO echelon by strength: team up to 5, squad up to 13, platoon up to 45,
@@ -94,6 +131,7 @@ struct Unit
     int siteId = -1;  // the site it holds, or -1
     float morale = 1; // 0..1, for later phases
     Pos route;        // a road patrol's other end (it walks pos to route and back); = pos otherwise
+    int guards = -1;  // a defence line: the site whose approaches it holds
 };
 
 // What one side believes about one enemy unit.
@@ -127,6 +165,9 @@ struct MissionOffer
     float boundary = 0;      // radius round the middle of insertion and objective
     Pos centre;              // the boundary's centre
     int friendlySupport = 0; // an AI rifle squad sent along (soldiers), 0 = none
+    int supportWanted = 0;   // what intel calls for (more than friendlySupport: not paid for)
+    uint32_t siteFeatures = 0; // the objective's strategic features (an assault: what taking it gives)
+    int lossCost = 5;          // manpower a man lost costs (less with a hospital held)
     // an assault's secondary objective: a checkpoint intel knows of on the
     // way in (-1: none), and where intel puts it
     int secondaryUnitId = -1;
@@ -213,13 +254,49 @@ struct MissionResult
     int friendlyStart = 0; // the player's team at insertion
     int friendlyLost = 0;
     int supportLost = 0;
+    int garrisonLost = 0; // our own base and towns' men lost
     int minutes = 0; // how long the mission took, insertion to the end
     bool documents = false; // the command post's map table and radio searched
     bool alerted = false;   // a patrol or checkpoint saw the team before the assault
     bool secondaryDone = false; // the checkpoint on the way cleared
+    std::vector<int> fireTeamLost; // men lost by each fire team sent, in order (Hammer 1, 2)
     std::vector<ReportLine> report; // a recon's report (the last one sent)
     std::vector<EnemyLoss> enemyLosses;
     std::vector<Spotted> spotted;
+};
+
+// Manpower: the forces the task force can send with the team, a pool of its
+// own (apart from requisition, which is the armory's). Sending a fire team
+// costs SupportTeamCost (the landing's are free), every man lost costs
+// SupportLossCost (the fire teams' and the team's own, who are replaced from
+// it), and every site taken brings in ManpowerForSite. An assault gets the
+// fire teams manpower allows, up to what intel calls for.
+constexpr int ManpowerStart = 60;
+constexpr int SupportTeamCost = 15;
+constexpr int SupportLossCost = 5;
+constexpr int ManpowerForSite = 30;
+
+// Callsigns: the player's team, and the fire teams sent with it (the first
+// "Hammer 1", the second "Hammer 2"), each with its record over the
+// campaign: missions gone out on, men lost (killed; each replaced).
+constexpr const char* PlayerCallsign = "Rapier";
+std::string FireTeamCallsign(int index);
+struct TeamRecord
+{
+    std::string callsign;
+    int missions = 0;
+    int lost = 0;
+};
+
+// A man of the team (by his ID in the group): the class picked for him on
+// the gear screen and his weapons, one per slot (weapon, sidearm, launcher;
+// "": none), with their magazines. A replacement takes the same.
+struct RosterEntry
+{
+    int id = 0;
+    std::string kit;
+    std::vector<std::string> weapons;
+    std::vector<std::vector<int>> counts;
 };
 
 struct CampaignState
@@ -233,6 +310,7 @@ struct CampaignState
     int startYear = 1999, startMonth = 7, startDay = 17;
     int64_t minutes = 4 * 60 + 30; // the landing goes in at dawn
     int requisition = 0;
+    int manpower = ManpowerStart; // for the support sent with the team (ManpowerFor)
     int nextId = 1;
     int playerUnitId = -1;
     bool landed = false;
@@ -242,6 +320,11 @@ struct CampaignState
     std::vector<Intel> intel; // the West's picture of the East
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
+    std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
+    std::vector<TeamRecord> teams;     // each callsign's missions and men lost
+    // the last fight (an assault, or the team seen): what puts the lines on alert
+    Pos lastFight;
+    int64_t lastFightAt = -1;
 
     const Site* FindSite(int id) const;
     Site* FindSite(int id);
@@ -266,6 +349,21 @@ std::string ClockText(const CampaignState& state, int64_t minutes);
 // dark (20:30) rather than go in between 06:00 and 19:00.
 int64_t StartTime(MissionType type, int64_t ready);
 
+// The weather on the campaign clock: not random from mission to mission, but
+// fronts passing over the island (one every two or three days, the sky
+// clouding over ahead of each, rain under the thick of it, clearing behind),
+// with morning mist in the valleys on clear nights. The same for a campaign
+// (its seed) at the same hour.
+struct Weather
+{
+    float overcast = 0; // 0..1
+    float fog = 0;      // 0..1
+    float rain = 0;     // 0..1
+};
+Weather WeatherAt(const CampaignState& state, int64_t minutes);
+// "clear", "overcast, rain", "fog"...
+std::string WeatherText(const Weather& weather);
+
 // A fresh campaign on `world` from its sites: NATO lands, the East holds the
 // towns and some hills; the West knows only roughly where the big garrisons
 // are.
@@ -276,6 +374,28 @@ int64_t StartTime(MissionType type, int64_t ready);
 // none of them known to intel.
 CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& seeds, uint32_t seed,
                        const std::vector<Pos>& crossroads = {});
+// A campaign begun before the strategic points: each seed's features on its
+// site (by name), and a site added (held by the East, garrisoned) for each
+// strategic point not at one. Returns the sites changed or added.
+int AddFeatures(CampaignState& state, const std::vector<SiteSeed>& seeds);
+// Whether the West holds a site with `feature`.
+bool HeldFeature(const CampaignState& state, uint32_t feature);
+// An offer's secondary objective: "checkpoint" or "defence line".
+std::string SecondaryName(const CampaignState& state, const MissionOffer& offer);
+// The East's posture, as the war goes against it: at first its garrisons sit
+// in the town squares, not expecting attack (0); with 2 or more towns taken
+// it fortifies the towns (sandbagged strongpoints, emplaced machine guns at
+// their edges) (1); with 4 or more it also holds defence lines in the
+// treelines round them (2): DefenceLine units of 3 to 6 (more with
+// commotion), sandbagged at the edge of the woods 250 to 400 m out towards
+// us, a tent and a fire deeper in, a pair walking the edge. A town's line
+// falls back with its garrison when the town is taken.
+int EnemyPosture(const CampaignState& state);
+constexpr float DefenceLineOut = 320;
+constexpr int MaxDefenceLine = 6;
+// A defence line on alert (a fight within 3 km in the last day): its fires
+// are out.
+bool DefenceAlert(const CampaignState& state, Pos at, int64_t now);
 
 // The missions the player can pick now.
 std::vector<MissionOffer> Offers(const CampaignState& state);
@@ -285,6 +405,8 @@ std::vector<MissionOffer> Offers(const CampaignState& state);
 // 9, two above that.
 constexpr int FireTeam = 4;
 int SupportFor(int enemy);
+// What a mission's result does to manpower (less what it cost).
+int ManpowerFor(const MissionOffer& offer, const MissionResult& result);
 // "a fire team of 4" / "two fire teams of 4"
 std::string SupportText(int soldiers);
 
@@ -336,7 +458,7 @@ const char* EchelonName(Echelon echelon);
 // one: "Suppress") and kit classes (the gear screen's class choice:
 // "Sniper"), for so many points, once the task force holds so many sites
 // (and has bought the item it `needs` first). Everything not in an item is
-// there from the start, except the OICW, M98, L96 and PSG1, out of the
+// there from the start, except the OICW, M98, L96, PSG1, SA80 and MM1, out of the
 // campaign for now.
 struct ArmoryItem
 {

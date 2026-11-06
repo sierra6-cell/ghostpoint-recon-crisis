@@ -81,6 +81,9 @@ std::vector<MissionOffer> s_offers;
 int s_selected = 0;
 MissionOffer s_mission;
 std::vector<Spawned> s_spawned;
+// a Spawned group of our own garrison (the base, a town of ours): not the
+// fire teams (-1), not the enemy (its unit's id)
+constexpr int OurGarrison = -2;
 std::vector<OLink<EntityAI>> s_team; // the player's team at insertion
 OLink<AIGroup> s_playerGroup;
 std::vector<std::string> s_debrief;
@@ -144,7 +147,7 @@ enum class SquadPhase
 struct Squad
 {
     int index = 0;    // its markers: gpc_support<index>
-    std::string name; // "Fire team 1"
+    std::string name; // its callsign: "Hammer 1"
     OLink<AIGroup> group;
     std::vector<OLink<EntityAI>> soldiers;
     SquadPhase phase = SquadPhase::Aboard;
@@ -158,6 +161,7 @@ struct Squad
 std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
 bool s_radioOffered = false; // the call to send them in is on the radio
 bool s_assaulting = false;   // the fire teams have been sent in
+bool s_assaultMusic = false; // the assault's track has played
 // the objective's command post (an outpost's map table): its documents
 Pos s_documentsAt;
 bool s_hasDocuments = false, s_documentsTaken = false;
@@ -198,6 +202,10 @@ float s_outroStart = 0;        // the outro began (s_clock)
 void ShowDebrief();
 // an outpost's chairs by its TV table, for men off duty
 std::vector<Post> s_seats;
+// a town's observation post: on a hill this far from it, this much higher
+constexpr float ObservationPostNear = 300;
+constexpr float ObservationPostFar = 1500;
+constexpr float ObservationPostAbove = 25;
 
 unsigned int (*s_makeTexture)(const unsigned char*, int, int) = nullptr;
 void (*s_freeTexture)(unsigned int) = nullptr;
@@ -667,6 +675,182 @@ Shore ReadShore()
     return s;
 }
 
+// --- strategic points --------------------------------------------------------
+
+// The island's strategic points, found by their buildings: the airfield (its
+// watchtowers, two or more together, not at the military base), the military
+// base (its repair shop), the port (its concrete pier), the castle, the
+// hospitals and the fuel stations. Each goes to the site within 300 m of it
+// (a town, or one already made for another point), or becomes a site of its
+// own; and a town standing 35 m or more above the land round it (Montignac)
+// is high ground.
+void AddStrategicPoints(std::vector<SiteSeed>& seeds)
+{
+    if (!GLandscape)
+    {
+        return;
+    }
+    std::vector<Pos> towers, repair, piers, castles, hospitals, fuel;
+    for (int cz = 0; cz < LandRange; cz++)
+    {
+        for (int cx = 0; cx < LandRange; cx++)
+        {
+            const ObjectList& list = GLandscape->GetObjects(cz, cx);
+            for (int o = 0; o < list.Size(); o++)
+            {
+                const Object* obj = list[o];
+                if (!obj || !obj->GetShape())
+                {
+                    continue;
+                }
+                std::string name = (const char*)obj->GetShape()->GetName();
+                std::transform(name.begin(), name.end(), name.begin(), [](char c) { return char(std::tolower(c)); });
+                const size_t slash = name.find_last_of("\\/");
+                name = slash == std::string::npos ? name : name.substr(slash + 1);
+                const Pos p = ToPos(obj->Position());
+                if (name == "hlaska.p3d")
+                {
+                    towers.push_back(p);
+                }
+                else if (name == "repair_center.p3d")
+                {
+                    repair.push_back(p);
+                }
+                else if (name == "molo_beton.p3d")
+                {
+                    piers.push_back(p);
+                }
+                else if (name == "helfenburk.p3d")
+                {
+                    castles.push_back(p);
+                }
+                else if (name == "hospital.p3d")
+                {
+                    hospitals.push_back(p);
+                }
+                else if (name.rfind("fuelstation", 0) == 0)
+                {
+                    fuel.push_back(p);
+                }
+            }
+        }
+    }
+    auto nearestTown = [&](Pos p)
+    {
+        std::string best;
+        float d = 1e9f;
+        for (const SiteSeed& s : seeds)
+        {
+            if (s.kind != SiteKind::Hill && !s.features && Distance(s.pos, p) < d)
+            {
+                d = Distance(s.pos, p);
+                best = s.name;
+            }
+        }
+        return best;
+    };
+    auto add = [&](Pos p, uint32_t feature, const std::string& name, SiteKind kind = SiteKind::Local)
+    {
+        SiteSeed* at = nullptr;
+        for (SiteSeed& s : seeds)
+        {
+            if (s.kind != SiteKind::Hill && Distance(s.pos, p) <= 300 && (!at || Distance(s.pos, p) < Distance(at->pos, p)))
+            {
+                at = &s;
+            }
+        }
+        if (at)
+        {
+            at->features |= feature;
+            LOG_INFO(Mission, "Campaign: {} has a {}", at->name, FeatureText(feature));
+            return;
+        }
+        SiteSeed seed;
+        seed.kind = kind;
+        seed.pos = p;
+        seed.features = feature;
+        seed.name = name;
+        for (const SiteSeed& s : seeds)
+        {
+            if (s.name == seed.name)
+            {
+                seed.name = name + " (" + nearestTown(p) + ")";
+            }
+        }
+        LOG_INFO(Mission, "Campaign: {} ({}) at {:.0f},{:.0f}", seed.name, FeatureText(feature), p.x, p.z);
+        seeds.push_back(seed);
+    };
+    // the airfield: watchtowers in twos, not at the base
+    std::vector<Pos> airfield;
+    for (const Pos& t : towers)
+    {
+        const bool atBase =
+            std::any_of(repair.begin(), repair.end(), [&](const Pos& r) { return Distance(r, t) < 400; });
+        const int pair = int(std::count_if(towers.begin(), towers.end(), [&](const Pos& o) { return Distance(o, t) < 250; }));
+        if (!atBase && pair >= 2)
+        {
+            airfield.push_back(t);
+        }
+    }
+    if (!airfield.empty())
+    {
+        Pos mid{};
+        for (const Pos& t : airfield)
+        {
+            mid.x += t.x / airfield.size();
+            mid.z += t.z / airfield.size();
+        }
+        add(mid, FeatureAirfield, "Airfield");
+    }
+    for (const Pos& r : repair)
+    {
+        add(r, FeatureMilitaryBase, "Military base");
+    }
+    for (const Pos& p : piers)
+    {
+        add(p, FeaturePort, "Port");
+    }
+    for (const Pos& c : castles)
+    {
+        add(c, FeatureHighGround, "Castle", SiteKind::Hill);
+    }
+    for (const Pos& h : hospitals)
+    {
+        add(h, FeatureHospital, "Hospital");
+    }
+    for (const Pos& p : fuel)
+    {
+        add(p, FeatureFuel, "Fuel station");
+    }
+    // towns on high ground: 35 m or more above the land 1.2 km round them
+    for (SiteSeed& s : seeds)
+    {
+        if (s.kind == SiteKind::Hill || (s.features & FeatureHighGround))
+        {
+            continue;
+        }
+        float ring = 0;
+        int samples = 0;
+        for (int k = 0; k < 16; k++)
+        {
+            const float a = k * 6.2831853f / 16;
+            const float x = s.pos.x + 1200 * std::sin(a), z = s.pos.z + 1200 * std::cos(a);
+            const float y = GLandscape->SurfaceY(x, z);
+            if (y > 0)
+            {
+                ring += y;
+                samples++;
+            }
+        }
+        const float above = samples ? GLandscape->SurfaceY(s.pos.x, s.pos.z) - ring / samples : 0;
+        if (samples >= 8 && above >= 35)
+        {
+            s.features |= FeatureHighGround;
+            LOG_INFO(Mission, "Campaign: {} is high ground ({:.0f} m above the land round it)", s.name, above);
+        }
+    }
+}
+
 std::vector<SiteSeed> ReadSites()
 {
     std::vector<SiteSeed> seeds;
@@ -777,6 +961,8 @@ std::vector<SiteSeed> ReadSites()
             hills++;
         }
     }
+    // the strategic points (before the shore: one on an islet is left out)
+    AddStrategicPoints(seeds);
     // on the main island or an islet, and how far from the sea; the war is
     // on the main island only (an islet's hill put a recon's insertion in
     // the sea)
@@ -820,7 +1006,8 @@ AIGroup* NewGroup(TargetSide side, Pos at)
 
 // Spawns `count` soldiers of a side round `at` (spread `radius`) as one
 // group, their kinds from `firstType` on in the side's list.
-Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius, float skill, int firstType = 0)
+Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius, float skill, int firstType = 0,
+                   const char* only = nullptr) // (every man of this type)
 {
     Spawned spawned;
     spawned.unitId = unitId;
@@ -840,7 +1027,8 @@ Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius,
         const char* type = (side == TEast && i == 0 && unitId >= 0 && s_state.FindUnit(unitId) &&
                             s_state.FindUnit(unitId)->kind == UnitKind::Headquarters)
                                ? "OfficerE"
-                               : types[(i + firstType) % 8];
+                               : only ? only
+                                      : types[(i + firstType) % 8];
         ::CreateUnit(group, type, ToVector(p), "", skill, i == 0 ? RankSergeant : RankPrivate);
     }
     for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
@@ -999,7 +1187,7 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
         Manned,   // a sandbagged position, a man behind it
         Intel,    // the command post's map table: documents to take
         Covering, // a camo net over what was placed just before it
-        Seat,     // a chair a man off duty sits on, facing the way it does
+        Seat,     // a spot on the ground a man off duty sits on (no prop), facing the way it does
     };
     struct Prop
     {
@@ -1017,21 +1205,28 @@ std::vector<Post> BuildOutpost(Pos at, Pos threat)
         {"Tablemap", -4, -18, 0, 2, Intel},        {"Radio", -5.5f, -18, 0, 0, Plain},
         {"ReammoBoxEast", 5, -19, 0, 1.5f, Plain}, {"ShedSmall", 5, -19, 0, 0, Covering},
         {"Barrels", 7, -21, 0, 1.5f, Plain},       {"UAZ", 15, -27, 180, 4, Plain},
-        {"Shed", 15, -27, 180, 0, Covering},       {"VideoTable", 12, -14, 180, 1.5f, Plain},
-        {"ChairSmall", 11, -16, 0, 0, Seat},       {"ChairSmall", 13, -16, 0, 0, Seat},
+        {"Shed", 15, -27, 180, 0, Covering},       {"VideoTable", 12, -14, 0, 1.5f, Plain},
+        // (the TV's screen is on the side its model faces away from: turned
+        // to the threat, it faces the two sitting on the ground behind it)
+        {nullptr, 11, -16.5f, 0, 0, Seat},         {nullptr, 13, -16.5f, 0, 0, Seat},
+        // the chairs by the command tent, out of the way
+        {"ChairSmall", -9, -27, 160, 1, Plain},    {"ChairSmall", -10.5f, -26, 200, 1, Plain},
     };
     std::vector<Post> posts;
     bool placed = false; // the last piece went in (a net only goes over it then)
     for (const Prop& prop : props)
     {
         const Pos p = spot(prop.right, prop.ahead);
+        // (a net only over the piece before it; a seat only by the TV, the
+        // piece before the seats)
         if (prop.role == Covering ? !placed
-                                  : (!StandingGround(p) || (prop.room > 0 && !ClearOfObjects(p, prop.room))))
+                                  : ((prop.role == Seat && !placed) || !StandingGround(p) ||
+                                     (prop.room > 0 && !ClearOfObjects(p, prop.room))))
         {
             placed = false;
             continue;
         }
-        placed = SpawnProp(prop.type, p, facing + prop.turn);
+        placed = !prop.type || SpawnProp(prop.type, p, facing + prop.turn);
         if (!placed)
         {
             continue;
@@ -1147,7 +1342,8 @@ void MarkMission()
                 s_mission.landing ? "LZ" : assault ? "Insertion" : "Insertion and return point");
     if (s_mission.secondaryUnitId >= 0)
     {
-        FixedMarker("gpc_secondary", s_mission.secondary, "Destroy", "ColorYellow", "Secondary: checkpoint");
+        FixedMarker("gpc_secondary", s_mission.secondary, "Destroy", "ColorYellow",
+                    "Secondary: " + SecondaryName(s_state, s_mission));
     }
     for (int k = 0; k < 40; k++)
     {
@@ -1552,6 +1748,22 @@ struct Flank
     int side = 1;
 };
 
+// Intel puts an enemy unit (a living one, not the objective's garrison:
+// further than 200 m from `objective`) within `radius` of `p`.
+bool KnownEnemyNear(Pos p, Pos objective, float radius)
+{
+    for (const Intel& i : s_state.intel)
+    {
+        const Unit* u = s_state.FindUnit(i.unitId);
+        if (u && u->side == Side::East && u->strength > 0 && Distance(i.pos, objective) > 200 &&
+            Distance(i.pos, p) <= radius)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // Where a fire team waits to go in: the nearest woods within 500 m of the
 // objective (at least 120 m off), round on the flank from the team's line
 // of approach (45 to 160 degrees from it), on `side` when that is given
@@ -1578,6 +1790,12 @@ Flank FlankPosition(Pos objective, Pos approach, int side = 0, const std::vector
         const float d = sideOf(p);
         const float deg = std::fabs(d) * 57.29578f;
         if (deg < 45 || deg > 160 || (side != 0 && (d > 0 ? 1 : -1) != side))
+        {
+            return false;
+        }
+        // never in (or by) woods intel knows the enemy holds: a defence line
+        // or any other enemy seen or reported there, the objective's own aside
+        if (KnownEnemyNear(p, objective, 300))
         {
             return false;
         }
@@ -1727,6 +1945,260 @@ void Equip(AIGroup* group, bool night)
     WeaponSelect::LoadoutsChanged();
 }
 
+// --- the East's defences -----------------------------------------------------
+
+bool Woods(Pos p)
+{
+    if (!GLandscape)
+    {
+        return false;
+    }
+    const GeographyInfo g = GLandscape->GetGeography(int(p.x / LandGrid), int(p.z / LandGrid));
+    return g.u.forestInner || g.u.forestOuter;
+}
+
+// The edge of the woods nearest `want` (within 250 m): a woods square next to
+// open ground, and the way out of the woods there (degrees). None found: `want`
+// itself, facing away from `town`.
+struct Treeline
+{
+    Pos edge;
+    float facing = 0;
+    bool woods = false;
+};
+Treeline TreelineNear(Pos want, Pos town)
+{
+    Treeline best{want, std::atan2(want.x - town.x, want.z - town.z) * 57.29578f, false};
+    float bestD = 1e9f;
+    const float grid = LandGrid;
+    for (float dz = -250; dz <= 250; dz += grid)
+    {
+        for (float dx = -250; dx <= 250; dx += grid)
+        {
+            const Pos p{(std::floor((want.x + dx) / grid) + 0.5f) * grid, (std::floor((want.z + dz) / grid) + 0.5f) * grid};
+            const float d = Distance(p, want);
+            if (d > 250 || d >= bestD || !Woods(p))
+            {
+                continue;
+            }
+            // open ground next to it: the way out (towards the town's side
+            // first, where the line looks out)
+            const Pos out[] = {{p.x + grid, p.z}, {p.x - grid, p.z}, {p.x, p.z + grid}, {p.x, p.z - grid}};
+            const Pos* open = nullptr;
+            for (const Pos& o : out)
+            {
+                if (!Woods(o) && (!open || Distance(o, town) < Distance(*open, town)))
+                {
+                    open = &o;
+                }
+            }
+            if (!open)
+            {
+                continue;
+            }
+            // the line itself just inside the trees, on standing ground
+            const Pos edge{p.x + (open->x - p.x) * 0.35f, p.z + (open->z - p.z) * 0.35f};
+            if (!StandingGround(edge))
+            {
+                continue;
+            }
+            best = {edge, std::atan2(open->x - p.x, open->z - p.z) * 57.29578f, true};
+            bestD = d;
+        }
+    }
+    return best;
+}
+
+// A defence line in the treeline: sandbags at the edge of the woods, its men
+// prone behind them looking out, a tent (an A-tent) and a fire deeper in
+// (lit when it is not on alert), and a pair walking the edge.
+void SpawnDefenceLine(const Unit& u, int& budget)
+{
+    const Site* town = s_state.FindSite(u.guards);
+    const Pos townPos = town ? town->pos : s_mission.objective;
+    const Treeline line = TreelineNear(u.pos, townPos);
+    const float a = line.facing / 57.29578f;
+    const Pos ahead{std::sin(a), std::cos(a)}, right{std::cos(a), -std::sin(a)};
+    auto at = [&](float r, float f) { return Pos{line.edge.x + right.x * r + ahead.x * f, line.edge.z + right.z * r + ahead.z * f}; };
+    SpawnProp("Fortress2", at(0, 1.5f), line.facing);
+    SpawnProp("Fence", at(-5, 1), line.facing);
+    SpawnProp("Fence", at(5, 1), line.facing + 90);
+    // deeper in: the tent and the fire
+    const Pos tent = at(4, -30), fire = at(-2, -25);
+    if (StandingGround(tent))
+    {
+        SpawnProp("ACamp", tent, line.facing + 180);
+    }
+    const bool lit = !DefenceAlert(s_state, u.pos, s_mission.start);
+    Exec("gpcampfire = \"Fire\" createVehicle " + ScriptPos(fire) + "; gpcampfire setPos " + ScriptPos(fire) +
+         "; gpcampfire inflame " + (lit ? "true" : "false"));
+
+    int n = std::min({u.strength, MaxGroupSize, budget});
+    budget -= n;
+    const int walkers = n >= 4 ? 2 : 0;
+    Spawned post = SpawnGroup(TEast, u.id, n - walkers, line.edge, 4, 0.5f);
+    Waypoints(post.group, std::string("gpcampgroup setBehaviour \"") + (lit ? "SAFE" : "AWARE") +
+                              "\"; gpcampgroup setFormDir " + Num(line.facing) +
+                              "; {_x setUnitPos \"DOWN\"; _x stop true} forEach units gpcampgroup");
+    if (!post.soldiers.empty() && post.soldiers[0])
+    {
+        GiveWeapon(post.soldiers[0].GetLink(), "Binocular");
+    }
+    s_spawned.push_back(std::move(post));
+    if (walkers > 0)
+    {
+        Spawned pair = SpawnGroup(TEast, u.id, walkers, at(30, -3), 3, 0.5f);
+        Walk(pair, {at(-60, -3), at(60, -3)});
+        s_spawned.push_back(std::move(pair));
+    }
+    LOG_INFO(Mission, "Campaign: a defence line of {} {} m from {} ({}, fire {})", n,
+             int(Distance(line.edge, townPos)), town ? town->name : "the objective",
+             line.woods ? "in the treeline" : "no woods: in the open", lit ? "lit" : "out");
+}
+
+// A town on guard (posture 1 and up): sandbagged strongpoints at its edge
+// facing the way in, two men in each, the first with an emplaced machine gun.
+// Returns the men they took.
+int BuildStrongpoints(const Unit& garrison, int count, int men)
+{
+    const float toward = std::atan2(s_mission.insertion.x - s_mission.objective.x,
+                                    s_mission.insertion.z - s_mission.objective.z);
+    int used = 0;
+    for (int k = 0; k < count && used + 2 <= men; k++)
+    {
+        const float a = toward + (k - (count - 1) * 0.5f) * 0.55f;
+        const Pos want{s_mission.objective.x + 100 * std::sin(a), s_mission.objective.z + 100 * std::cos(a)};
+        const Pos p = Nearest(want, 40, StandingGround);
+        if (!StandingGround(p) || !ClearOfObjects(p, 3))
+        {
+            continue;
+        }
+        const float facing = a * 57.29578f;
+        SpawnProp("Fortress2", {p.x + std::sin(a) * 1.5f, p.z + std::cos(a) * 1.5f}, facing);
+        Spawned pair = SpawnGroup(TEast, garrison.id, 2, {p.x - std::sin(a) * 1.5f, p.z - std::cos(a) * 1.5f}, 2, 0.5f);
+        pair.atObjective = true; // (defenders of the town)
+        Waypoints(pair.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setFormDir " + Num(facing) +
+                                  "; {_x stop true} forEach units gpcampgroup");
+        if (k == 0 && !pair.soldiers.empty() && pair.soldiers[0])
+        {
+            // the machine gun beside the sandbags, the first man on it
+            const Pos mg{p.x + std::cos(a) * 3, p.z - std::sin(a) * 3};
+            GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(pair.soldiers[0].GetLink())));
+            Exec("gpcampmg = \"M2StaticMGE\" createVehicle " + ScriptPos(mg) + "; gpcampmg setPos " + ScriptPos(mg) +
+                 "; gpcampmg setDir " + Num(facing) + "; gpcampman moveInGunner gpcampmg");
+        }
+        s_spawned.push_back(std::move(pair));
+        used += 2;
+    }
+    return used;
+}
+
+// --- our own presence ----------------------------------------------------------
+
+// What the task force has round the mission, where it falls in the mission
+// area (or near it): the main base as a camp in the treeline (sandbags, tents,
+// a fire, its guard and a pair walking round it), a sniper pair on the hill
+// nearest it watching towards the enemy, and a patrol in each town of ours.
+// Their losses cost manpower like any other.
+void SpawnOurPresence()
+{
+    const float reach = s_mission.boundary + 300;
+    auto inArea = [&](Pos p) { return Distance(p, s_mission.centre) <= reach; };
+    const Site* base = nullptr;
+    for (const Site& site : s_state.sites)
+    {
+        // the main base: the landing's site
+        if (site.owner == Side::West &&
+            std::find(s_state.landingSites.begin(), s_state.landingSites.end(), site.id) != s_state.landingSites.end())
+        {
+            base = &site;
+            break;
+        }
+    }
+    const Site* enemy = nullptr; // the enemy-held site nearest the base
+    for (const Site& site : s_state.sites)
+    {
+        if (base && site.owner == Side::East &&
+            (!enemy || Distance(site.pos, base->pos) < Distance(enemy->pos, base->pos)))
+        {
+            enemy = &site;
+        }
+    }
+    if (base && inArea(base->pos) && base->id != s_mission.siteId)
+    {
+        const Treeline camp = TreelineNear(base->pos, enemy ? enemy->pos : s_mission.objective);
+        // looking out of the woods towards the enemy
+        const float a = camp.facing / 57.29578f;
+        const Pos ahead{std::sin(a), std::cos(a)}, right{std::cos(a), -std::sin(a)};
+        auto at = [&](float r, float f) { return Pos{camp.edge.x + right.x * r + ahead.x * f, camp.edge.z + right.z * r + ahead.z * f}; };
+        SpawnProp("Fortress2", at(-8, 1.5f), camp.facing);
+        SpawnProp("Fortress2", at(8, 1.5f), camp.facing);
+        for (const Pos& t : {at(-10, -25), at(10, -25)})
+        {
+            if (StandingGround(t))
+            {
+                SpawnProp("Camp", t, camp.facing + 180);
+            }
+        }
+        if (StandingGround(at(0, -35)))
+        {
+            SpawnProp("ACamp", at(0, -35), camp.facing + 180);
+        }
+        const Pos fire = at(0, -22);
+        Exec("gpcampfire = \"Fire\" createVehicle " + ScriptPos(fire) + "; gpcampfire setPos " + ScriptPos(fire) +
+             "; gpcampfire inflame " + (s_night ? "false" : "true"));
+        Spawned guard = SpawnGroup(TWest, OurGarrison, 4, at(0, -1), 6, 0.5f);
+        Waypoints(guard.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setFormDir " + Num(camp.facing) +
+                                   "; {_x setUnitPos \"DOWN\"; _x stop true} forEach units gpcampgroup");
+        s_spawned.push_back(std::move(guard));
+        Spawned round = SpawnGroup(TWest, OurGarrison, 2, at(30, -10), 3, 0.5f, 1);
+        Walk(round, Circle(at(0, -15), 90, 6));
+        s_spawned.push_back(std::move(round));
+        LOG_INFO(Mission, "Campaign: our base camp at {} in the treeline{}", base->name, camp.woods ? "" : " (no woods: open)");
+
+        // the sniper pair: the nearest hill within 2 km
+        const Site* hill = nullptr;
+        for (const Site& h : s_state.sites)
+        {
+            if (h.kind == SiteKind::Hill && h.owner != Side::East && Distance(h.pos, base->pos) <= 2000 &&
+                (!hill || Distance(h.pos, base->pos) < Distance(hill->pos, base->pos)))
+            {
+                hill = &h;
+            }
+        }
+        if (hill && inArea(hill->pos))
+        {
+            const Pos spot = Nearest(hill->pos, 60, StandingGround);
+            const Pos watch = enemy ? enemy->pos : s_mission.objective;
+            const float facing = std::atan2(watch.x - spot.x, watch.z - spot.z) * 57.29578f;
+            Spawned snipers = SpawnGroup(TWest, OurGarrison, 2, spot, 3, 0.7f, 0, "SoldierWSniper");
+            Waypoints(snipers.group, "gpcampgroup setBehaviour \"STEALTH\"; gpcampgroup setCombatMode \"GREEN\"; "
+                                     "gpcampgroup setFormDir " +
+                                         Num(facing) + "; {_x setUnitPos \"DOWN\"; _x stop true} forEach units gpcampgroup");
+            if (!snipers.soldiers.empty() && snipers.soldiers.back())
+            {
+                GiveWeapon(snipers.soldiers.back().GetLink(), "Binocular");
+            }
+            s_spawned.push_back(std::move(snipers));
+            LOG_INFO(Mission, "Campaign: our sniper pair on {}", hill->name);
+        }
+    }
+    // a patrol in each town of ours in the area
+    int patrols = 0;
+    for (const Site& site : s_state.sites)
+    {
+        if (site.owner != Side::West || site.kind == SiteKind::Hill || (base && site.id == base->id) ||
+            site.id == s_mission.siteId || !inArea(site.pos) || patrols >= 3)
+        {
+            continue;
+        }
+        Spawned patrol = SpawnGroup(TWest, OurGarrison, 4, Away(site.pos, s_mission.objective, 60), 5, 0.5f);
+        Walk(patrol, Circle(site.pos, 120, 6));
+        s_spawned.push_back(std::move(patrol));
+        patrols++;
+    }
+}
+
 void BuildMission()
 {
     s_spawned.clear();
@@ -1735,6 +2207,7 @@ void BuildMission()
     s_squads.clear();
     s_radioOffered = false;
     s_assaulting = false;
+    s_assaultMusic = false;
     s_hasDocuments = s_documentsTaken = false;
     s_nearObjectiveSince = -1;
     s_lastDefendersShown = false;
@@ -1775,6 +2248,13 @@ void BuildMission()
     // the mission goes in at its hour on the campaign clock
     const DateTime when = ClockAt(s_state, s_mission.start);
     GWorld->SetDate(when.year, when.month, when.day, when.hour, when.minute);
+    // the weather on the campaign clock, and how it turns over the next hour
+    const Weather sky = WeatherAt(s_state, s_mission.start);
+    const Weather later = WeatherAt(s_state, s_mission.start + 60);
+    Exec("0 setOvercast " + Num(sky.overcast) + "; 0 setFog " + Num(sky.fog) + "; 0 setRain " + Num(sky.rain) +
+         "; 3600 setOvercast " + Num(later.overcast) + "; 3600 setFog " + Num(later.fog));
+    LOG_INFO(Mission, "Campaign: weather {} (overcast {:.2f}, fog {:.2f}, rain {:.2f})", WeatherText(sky), sky.overcast,
+             sky.fog, sky.rain);
     s_missionStartTime = GameSeconds();
     const bool night = when.hour >= 20 || when.hour < 6;
     s_night = night;
@@ -1817,6 +2297,57 @@ void BuildMission()
                 left -= 2;
             }
         }
+        // a town's observation post, on a hill overlooking it: by chance
+        // (half the time, the same for a town on the same turn) when there is
+        // one, 3 of the garrison prone behind sandbags watching the way in;
+        // if they make the team out, the garrison is warned
+        if (site && site->kind != SiteKind::Hill)
+        {
+            const Pos* hill = nullptr;
+            const float townY = GLandscape->SurfaceY(s_mission.objective.x, s_mission.objective.z);
+            float best = 0;
+            for (const Site& h : s_state.sites)
+            {
+                const float d = Distance(h.pos, s_mission.objective);
+                if (h.kind != SiteKind::Hill || h.id == s_mission.siteId || d < ObservationPostNear ||
+                    d > ObservationPostFar || h.owner == Side::West || s_state.GarrisonOf(h.id))
+                {
+                    continue;
+                }
+                const float above = GLandscape->SurfaceY(h.pos.x, h.pos.z) - townY;
+                if (above >= ObservationPostAbove && (!hill || d < best))
+                {
+                    hill = &h.pos;
+                    best = d;
+                }
+            }
+            const uint32_t roll =
+                (s_state.seed ^ uint32_t(s_mission.siteId) * 2654435761u ^ uint32_t(s_state.turn) * 40503u) >> 7;
+            if (hill && left >= 6 && roll % 2 == 0)
+            {
+                const Pos at = Nearest(*hill, 60, StandingGround);
+                const float facing = std::atan2(s_mission.insertion.x - at.x, s_mission.insertion.z - at.z) * 57.29578f;
+                const float a = facing / 57.29578f;
+                SpawnProp("Fortress2", {at.x + std::sin(a) * 1.5f, at.z + std::cos(a) * 1.5f}, facing);
+                Spawned post = SpawnGroup(TEast, garrison->id, 3, at, 3, 0.5f);
+                Waypoints(post.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setFormDir " + Num(facing) +
+                                          "; {_x setUnitPos \"DOWN\"; _x stop true} forEach units gpcampgroup");
+                if (!post.soldiers.empty() && post.soldiers[0])
+                {
+                    GiveWeapon(post.soldiers[0].GetLink(), "Binocular");
+                }
+                LOG_INFO(Mission, "Campaign: an observation post on the hill {:.0f} m from the objective",
+                         Distance(at, s_mission.objective));
+                s_spawned.push_back(std::move(post));
+                left -= 3;
+            }
+        }
+        // a town on guard (2 towns or more taken): strongpoints at its edge
+        if (site && site->kind != SiteKind::Hill && EnemyPosture(s_state) >= 1 && left >= 6)
+        {
+            const bool big = site->kind == SiteKind::City || site->kind == SiteKind::Capital || site->features;
+            left -= BuildStrongpoints(*garrison, big ? 3 : 2, std::min(left - 4, big ? 6 : 4));
+        }
         // a pair further out round the objective, 150 m: by day for a
         // garrison of 6 or more, at night for one of 4 or more
         if (left >= (night ? 4 : 6))
@@ -1855,7 +2386,7 @@ void BuildMission()
                 GWorld->GetGameState()->VarSet(
                     "gpcampman", GameValueExt(static_cast<Object*>(spawned.soldiers[k + 1 + posts.size()].GetLink())));
                 Exec("gpcampman setPos " + ScriptPos(s_seats[k].at) + "; gpcampman setDir " + Num(s_seats[k].dir) +
-                     "; gpcampman stop true; gpcampman action [\"SITDOWN\", gpcampman]");
+                     "; gpcampman stop true; gpcampman switchMove \"EffectStandSitDown\"");
             }
             s_spawned.push_back(std::move(spawned));
             left -= n;
@@ -1897,6 +2428,11 @@ void BuildMission()
         {
             continue;
         }
+        if (u.kind == UnitKind::DefenceLine)
+        {
+            SpawnDefenceLine(u, budget);
+            continue;
+        }
         const int n = std::min({u.strength, MaxGroupSize, budget});
         budget -= n;
         const float spread = u.kind == UnitKind::Patrol ? 10.f : u.kind == UnitKind::Checkpoint ? 5.f : 40.f;
@@ -1914,6 +2450,11 @@ void BuildMission()
                                : std::vector<Pos>{{u.pos.x + 250, u.pos.z + 150}, u.pos});
         }
         s_spawned.push_back(std::move(spawned));
+    }
+    // ours round the mission: the base camp, its snipers, our towns' patrols
+    if (!s_mission.landing)
+    {
+        SpawnOurPresence();
     }
     // a friendly rifle squad attacking alongside (on the landing, in the
     // second Black Hawk, to its own LZ beside the team's)
@@ -1949,7 +2490,7 @@ void BuildMission()
             Equip(support.group, night);
             Squad squad;
             squad.index = t;
-            squad.name = "Fire team " + std::to_string(t + 1);
+            squad.name = FireTeamCallsign(t);
             squad.group = support.group;
             squad.soldiers = support.soldiers;
             const Flank flank = FlankPosition(s_mission.objective, s_mission.insertion, -side, taken);
@@ -2154,6 +2695,30 @@ std::string AssaultSignal()
     return {};
 }
 
+// --- music by situation -----------------------------------------------------
+// The game's tracks (CfgMusic) sorted by feel: one of a set played at the
+// moments that fit, the pick varying from mission to mission.
+const std::vector<const char*> MusicLanding = {"Track1"};                      // Main Theme
+const std::vector<const char*> MusicNightRecon = {"Track3", "Track7", "Track5"}; // Slow Blades, Heroes, Secret
+const std::vector<const char*> MusicDayRecon = {"Track5", "Track11"};            // Secret, Hunt
+const std::vector<const char*> MusicAssaultStart = {"Track9", "Track2"};          // Decisions, Walk
+const std::vector<const char*> MusicBigAssault = {"Track1", "Track10", "Track13"}; // Main Theme, March Hell, Suppression
+const std::vector<const char*> MusicSmallAssault = {"Track13", "Track11"};       // Suppression, Hunt
+const std::vector<const char*> MusicReconDone = {"Track7", "Track3"};             // Heroes, Slow Blades
+const std::vector<const char*> MusicVictory = {"Track7", "Track16"};              // Heroes, Amen
+const std::vector<const char*> MusicDefeat = {"Track4", "Track12"};               // The Fallen, Casualties Of War
+
+void PlayMusic(const std::vector<const char*>& tracks, int salt)
+{
+    if (tracks.empty())
+    {
+        return;
+    }
+    const size_t pick = size_t(std::abs(s_mission.id * 7 + s_state.turn * 3 + salt)) % tracks.size();
+    Exec(std::string("playMusic \"") + tracks[pick] + "\"");
+    LOG_INFO(Mission, "Campaign: music {}", tracks[pick]);
+}
+
 void SquadAssault(Squad& squad)
 {
     squad.phase = SquadPhase::Assault;
@@ -2168,6 +2733,11 @@ void SquadAssault(Squad& squad)
 void SquadsAssault(const std::string& why)
 {
     s_assaulting = true;
+    if (!s_assaultMusic)
+    {
+        s_assaultMusic = true;
+        PlayMusic(s_mission.landing || s_mission.friendlySupport > FireTeam ? MusicBigAssault : MusicSmallAssault, 1);
+    }
     for (Squad& squad : s_squads)
     {
         if (squad.phase != SquadPhase::Aboard && squad.phase != SquadPhase::Assault)
@@ -2177,7 +2747,7 @@ void SquadsAssault(const std::string& why)
     }
     // the radio call and the action are spent
     Exec("1 setRadioMsg \"NULL\"; if (gpcampact >= 0) then {player removeAction gpcampact}; gpcampact = -1");
-    Hint(std::string(s_squads.size() > 1 ? "Fire teams" : "Fire team") + ": going in (" + why + ").");
+    Hint(std::string(s_squads.size() > 1 ? "Hammer 1 and 2" : "Hammer 1") + ": going in (" + why + ").");
     LOG_INFO(Mission, "Campaign: fire teams assault ({})", why);
 }
 
@@ -2254,13 +2824,13 @@ void UpdateSquad(Squad& squad)
                 s_radioOffered = true;
                 Exec("gpcamptrig = createTrigger [\"EmptyDetector\", " + ScriptPos(squad.position) +
                      "]; gpcamptrig setTriggerActivation [\"ALPHA\", \"PRESENT\", false]; gpcamptrig setTriggerText "
-                     "\"Fire teams: assault\"; gpcamptrig setTriggerStatements [\"this\", \"gpcampgo = true\", \"\"]; "
-                     "1 setRadioMsg \"Fire teams: assault\"; gpcampact = player addAction [\"Fire teams: assault\", "
+                     "\"Hammer: assault\"; gpcamptrig setTriggerStatements [\"this\", \"gpcampgo = true\", \"\"]; "
+                     "1 setRadioMsg \"Hammer: assault\"; gpcampact = player addAction [\"Hammer: assault\", "
                      "\"gpcampgo.sqs\"]");
             }
             Hint(squad.name + ": in position in the " + (squad.woods ? "woods" : "open") + ", " +
                  std::to_string(int(Distance(squad.position, s_mission.objective))) +
-                 " m from the objective. Radio Alpha (or the action menu) sends the fire teams in.");
+                 " m from the objective. Radio Alpha (or the action menu) sends Hammer in.");
             LOG_INFO(Mission, "Campaign: {} in position", squad.name);
         }
         else if (squad.nextOrder == 0 || s_clock >= squad.nextOrder || Distance(at, squad.leg) < 30)
@@ -2476,6 +3046,12 @@ void UpdateSquads()
 {
     if (s_squads.empty())
     {
+        // the team alone: the assault's track once it opens all the same
+        if (s_mission.type == MissionType::Assault && !s_assaultMusic && !AssaultSignal().empty())
+        {
+            s_assaultMusic = true;
+            PlayMusic(s_mission.landing ? MusicBigAssault : MusicSmallAssault, 1);
+        }
         return;
     }
     if (!s_assaulting)
@@ -2518,6 +3094,11 @@ void Finish(bool won)
     for (const Spawned& s : s_spawned)
     {
         const int dead = int(s.soldiers.size()) - CountAlive(s.soldiers);
+        if (s.unitId == OurGarrison)
+        {
+            r.garrisonLost += dead;
+            continue;
+        }
         if (s.unitId < 0)
         {
             r.supportLost += dead;
@@ -2538,9 +3119,31 @@ void Finish(bool won)
         }
         if (s.maxSeen > 0)
         {
-            r.spotted.push_back({s.unitId, s.maxSeen, ToPos(s.seenAt)});
+            // one unit in several groups (a garrison, its sentries, its
+            // observation post): what was seen of each, added up, where the
+            // most of it was
+            auto same = std::find_if(r.spotted.begin(), r.spotted.end(),
+                                     [&](const Spotted& sp) { return sp.unitId == s.unitId; });
+            if (same == r.spotted.end())
+            {
+                r.spotted.push_back({s.unitId, s.maxSeen, ToPos(s.seenAt)});
+            }
+            else
+            {
+                if (s.maxSeen > same->seen)
+                {
+                    same->pos = ToPos(s.seenAt);
+                }
+                same->seen += s.maxSeen;
+            }
         }
     }
+    // each fire team's own losses, by its callsign's order
+    for (const Squad& squad : s_squads)
+    {
+        r.fireTeamLost.push_back(int(squad.soldiers.size()) - CountAlive(squad.soldiers));
+    }
+    PlayMusic(!won ? MusicDefeat : s_mission.type == MissionType::Recon ? MusicReconDone : MusicVictory, 2);
     s_debrief = Apply(s_state, s_mission, r);
     s_debriefWon = won;
     RemoveBriefing(); // the next start opens on the campaign screen
@@ -2818,7 +3421,7 @@ void UpdateRunning()
         {
             s_secondaryDone = true;
             ObjectiveStatus(2, "DONE");
-            Hint("Secondary objective: the checkpoint is cleared.");
+            Hint("Secondary objective: the " + SecondaryName(s_state, s_mission) + " is cleared.");
             LOG_INFO(Mission, "Campaign: secondary objective done");
         }
     }
@@ -3270,6 +3873,12 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
             d->AddCircleFilled(p, r + 1.5f, IM_COL32(0, 0, 0, 180));
             d->AddCircleFilled(p, r, col);
         }
+        // a strategic point: a gold ring round it
+        if (site.features)
+        {
+            d->AddCircle(p, 9, IM_COL32(0, 0, 0, 200), 0, 3.5f);
+            d->AddCircle(p, 9, Accent, 0, 2);
+        }
         MapText(d, ImVec2(p.x + 7, p.y - 8), col, site.name.c_str());
     }
 
@@ -3348,8 +3957,97 @@ bool ArmoryOption(const char*, const char* label)
     return OptionAllowed(s_state, label);
 }
 
+// The roster: the gear screen starts each man on what he had last mission,
+// and what he ends with there is kept (saved at once).
+std::vector<WeaponSelect::Loadout> RosterLoadouts()
+{
+    std::vector<WeaponSelect::Loadout> loadouts;
+    for (const RosterEntry& r : s_state.roster)
+    {
+        loadouts.push_back({r.id, r.kit, r.weapons, r.counts});
+    }
+    return loadouts;
+}
+
+void KeepRoster()
+{
+    const auto& picks = WeaponSelect::LastLoadouts();
+    if (picks.empty())
+    {
+        return;
+    }
+    s_state.roster.clear();
+    for (const WeaponSelect::Loadout& l : picks)
+    {
+        s_state.roster.push_back({l.id, l.kit, l.weapons, l.counts});
+    }
+    WriteSave();
+    LOG_INFO(Mission, "Campaign: roster kept ({} men)", s_state.roster.size());
+}
+
 // The armory on the campaign screen: each item with what it costs, bought
 // with a click (saved at once), or why it cannot be yet.
+// The island's strategic points: who holds each, what it gives.
+void DrawStrategic()
+{
+    if (!ImGui::CollapsingHeader("STRATEGIC POINTS"))
+    {
+        return;
+    }
+    static const std::pair<uint32_t, const char*> gives[] = {
+        {FeatureAirfield, "precision strikes, parachute insertions (to come)"},
+        {FeatureMilitaryBase, "+10 manpower a turn; heavier armour (to come)"},
+        {FeaturePort, "+15 requisition, +5 manpower a turn"},
+        {FeatureFuel, "heavier armour (to come)"},
+        {FeatureHospital, "men lost cost 3 manpower, not 5"},
+        {FeatureHighGround, "every garrison within 3 km observed each turn; artillery range (to come)"},
+    };
+    for (const Site& site : s_state.sites)
+    {
+        if (!site.features)
+        {
+            continue;
+        }
+        ImGui::TextColored(ImColor(site.owner == Side::West ? Friendly : Hostile), "%s", site.name.c_str());
+        ImGui::SameLine(190);
+        ImGui::TextColored(ImColor(Text), "%s", FeatureText(site.features).c_str());
+        ImGui::SameLine(400);
+        ImGui::TextColored(ImColor(Dim), "%s", site.owner == Side::West ? "ours" : "enemy");
+        for (const auto& [flag, text] : gives)
+        {
+            if (site.features & flag)
+            {
+                ImGui::TextColored(ImColor(Dim), "    %s", text);
+            }
+        }
+    }
+}
+
+// The task force's teams by callsign: missions gone out on, men lost.
+void DrawCasualties()
+{
+    if (!ImGui::CollapsingHeader("CASUALTIES"))
+    {
+        return;
+    }
+    if (s_state.teams.empty())
+    {
+        ImGui::TextColored(ImColor(Dim), "No missions yet.");
+        return;
+    }
+    int total = 0;
+    for (const TeamRecord& t : s_state.teams)
+    {
+        ImGui::TextColored(ImColor(Friendly), "%-10s", t.callsign.c_str());
+        ImGui::SameLine(110);
+        ImGui::TextColored(ImColor(t.lost > 0 ? Hostile : Text), "%d killed", t.lost);
+        ImGui::SameLine(200);
+        ImGui::TextColored(ImColor(Dim), "%d %s", t.missions, t.missions == 1 ? "mission" : "missions");
+        total += t.lost;
+    }
+    ImGui::TextColored(ImColor(Dim), "%d killed in all; each replaced.", total);
+}
+
 void DrawArmory()
 {
     if (!ImGui::CollapsingHeader(("ARMORY (requisition " + std::to_string(s_state.requisition) + ")").c_str()))
@@ -3484,6 +4182,13 @@ void StartRunning()
     s_nextCheck = s_clock + 2;
     s_nextWarning = 0;
     BuildMission();
+    // the mission's opening track
+    const DateTime when = ClockAt(s_state, s_mission.start);
+    const bool night = when.hour >= 20 || when.hour < 6;
+    PlayMusic(s_mission.landing                       ? MusicLanding
+              : s_mission.type == MissionType::Recon ? (night ? MusicNightRecon : MusicDayRecon)
+                                                      : MusicAssaultStart,
+              0);
 }
 
 void OpenScreen()
@@ -3537,7 +4242,16 @@ void Start()
         return;
     }
     const std::string world = (const char*)Glob.header.worldname;
-    if (!ReadSave(world, s_state))
+    if (ReadSave(world, s_state))
+    {
+        // a campaign begun before the strategic points: added now
+        if (const int added = AddFeatures(s_state, ReadSites()); added > 0)
+        {
+            LOG_INFO(Mission, "Campaign: {} strategic points added to the campaign", added);
+            WriteSave();
+        }
+    }
+    else
     {
         NewCampaign();
     }
@@ -3603,6 +4317,7 @@ void Update()
     if (s_phase == Phase::Gear && !WeaponSelect::IsOpen())
     {
         s_phase = Phase::Running;
+        KeepRoster();
         StartRunning();
     }
     if (s_phase == Phase::Running)
@@ -3650,8 +4365,8 @@ void Draw()
     ImGui::SetWindowFontScale(1.6f);
     ImGui::TextColored(ImColor(Accent), "CAMPAIGN: %s", s_state.world.c_str());
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextColored(ImColor(Dim), "%s    Turn %d    Requisition %d    %s",
-                       ClockText(s_state, s_state.minutes).c_str(), s_state.turn, s_state.requisition,
+    ImGui::TextColored(ImColor(Dim), "%s    Turn %d    Requisition %d    Manpower %d    %s",
+                       ClockText(s_state, s_state.minutes).c_str(), s_state.turn, s_state.requisition, s_state.manpower,
                        s_state.landed ? "Base established" : "Choose where to land");
     ImGui::Separator();
     ImGui::Spacing();
@@ -3738,7 +4453,8 @@ void Draw()
                                        note.size() > 1 ? note.c_str() + 1 : "");
                 }
                 ImGui::TextColored(
-                    ImColor(Text), "Goes in %s%s", ClockText(s_state, o.start).c_str(),
+                    ImColor(Text), "Goes in %s, %s%s", ClockText(s_state, o.start).c_str(),
+                    WeatherText(WeatherAt(s_state, o.start)).c_str(),
                     o.start > s_state.minutes + 4 * 60
                         ? (o.type == MissionType::Recon ? " (waiting for dark)" : " (waiting for first light)")
                         : "");
@@ -3756,6 +4472,8 @@ void Draw()
         ImGui::Spacing();
         ImGui::Separator();
         DrawArmory();
+        DrawStrategic();
+        DrawCasualties();
         ImGui::Spacing();
         ImGui::Separator();
         ImGui::TextColored(ImColor(Accent), "LOG");
@@ -3780,6 +4498,8 @@ void Draw()
             // the team's gear picked first (the mission waits), on soldiers
             // still standing where the mission began: built once it closes
             // (picked aboard the Black Hawk, the picks did not stay)
+            // (each man starts on his class and weapons from the last mission)
+            WeaponSelect::StartWith(RosterLoadouts());
             s_phase = WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption, ArmoryKit) ? Phase::Gear : Phase::Running;
             if (s_phase == Phase::Running)
             {

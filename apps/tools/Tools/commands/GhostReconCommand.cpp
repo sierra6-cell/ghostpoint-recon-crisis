@@ -2209,7 +2209,7 @@ std::map<std::string, GR::RtmAnimation> ReadAnimationBlends(
 
 void SetupObj(CLI::App& gr)
 {
-    auto* cmd = gr.add_subcommand("obj", "Export a QOB or CHR model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
+    auto* cmd = gr.add_subcommand("obj", "Export a QOB, POB or CHR model as Wavefront OBJ (+ .mtl, PNG textures) for viewing");
     static std::string input, output, pose;
     static float armsForward = 0;
     cmd->add_option("input", input, "QOB model, or CHR character (standing, relaxed)")->required()->check(CLI::ExistingFile);
@@ -2226,7 +2226,9 @@ void SetupObj(CLI::App& gr)
                     WriteCharacterObj(input, output, pose, armsForward);
                     return;
                 }
-                WriteQobObj(GR::ReadQob(ReadFile(input)), input, output);
+                // (a POB too: a vehicle or an emplaced weapon)
+                const bool pob = Lower(fs::path(input).extension().string()) == ".pob";
+                WriteQobObj(pob ? GR::ReadPob(ReadFile(input)) : GR::ReadQob(ReadFile(input)), input, output);
                 std::cout << input << " -> " << output << std::endl;
             }
             catch (const std::exception& e)
@@ -8615,7 +8617,8 @@ const std::vector<AttachmentSlot> RifleSlots = {
      {{"", "None", {"att_ub_heatshield", "att_ob_heatshield"}},
       {"f", "Foregrip", {"att_ub_foregrip", "att_ob_heatshield"}},
       {"g", "M203", {"att_ub_m203"}},
-      {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}}}},
+      // (special forces only)
+      {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}, nullptr, "BlackOps"}}},
     {"Rail", {{"", "None", {"att_leftbarrel_heatshield"}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
     {"Magazine", {{"", "Single", {"magazine_stanag"}}, {"d", "Double", {"magazine_doublemag"}}}}};
 // The scoped rifles and the M240 (the user's M24, SR-25, M82A1 and M240
