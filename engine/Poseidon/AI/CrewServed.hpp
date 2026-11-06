@@ -3,11 +3,11 @@
 // Crew-served weapons in the game (the rules: CrewServedModel.hpp).
 //
 // The Carl Gustav: the gunner's assistant (a soldier of his squad carrying
-// its rounds, issued as "Carl Gustav rounds" in the launcher slot) keeps at
-// his left while he has it in his hands, kneeling or lying with him. Beside
-// him the assistant loads it: once it is fired he hands the next round over
-// and the reload runs much faster; the gunner holds it steadier. Without him
-// the gunner reloads his own rounds at the normal pace.
+// its rounds, issued as "Carl Gustav rounds" in the launcher slot) keeps
+// close at his right while he has it in his hands, in his stance. Beside him
+// the assistant loads it: once it is fired he hands the next round over and
+// loads it while the gunner keeps it shouldered (faster); holding the gunner
+// he steadies him. Without him the gunner takes it down and loads his own.
 //
 // The M2: three parts in the launcher slot (receiver, tripod, barrel bag and
 // ammunition). With all three carriers near, switching
@@ -19,6 +19,7 @@
 // Only the player's squad plays this (the enemy's crews keep the stock
 // behaviour).
 
+#include <Poseidon/AI/AIGroup.hpp>
 #include <Poseidon/Foundation/Strings/RString.hpp>
 
 class UIAction;
@@ -29,14 +30,21 @@ namespace Poseidon
 class AIUnit;
 class EntityAI;
 class Man;
+class WeaponType;
 
 namespace CrewServed
 {
 // Every frame of a mission (from Squad::Update).
 void Update();
 
-// How many times faster `man`'s reload animation runs (1: no help).
+// How many times faster `man`'s reload is (1: no help).
 float ReloadSpeed(const EntityAI* man);
+// Whether `man`'s assistant beside him loads his weapon in hands: no reload
+// animation of his own, the weapon kept on his shoulder, its reload timed.
+bool Assisted(const EntityAI* man);
+// Seconds after `man`'s reload animation of `weapon` before it fires again,
+// alone (a loaded weapon he loads himself); 0 for any other.
+float AloneHold(const EntityAI* man, const WeaponType* weapon);
 // A magazine's reload time times this for `ai` (a soldier with his
 // assistant beside him; a set-up gun with its assistant at it).
 float ReloadTimeFactor(const EntityAI* ai);
@@ -46,6 +54,26 @@ float Steady(const EntityAI* man);
 // he is beside him and has one, into the gunner's magazines; its index
 // there, -1 when there was none (he reloads his own).
 int TakeLoaderRound(EntityAI* gunner, int slot);
+
+// A fire team's gun, ordered from the map's squad panel: carried in parts
+// (Parts: it can be deployed), set up (Deployed: it can be packed up), being
+// set up or packed up or waiting to be (Busy), or none.
+enum class TeamGunState
+{
+    None,
+    Parts,
+    Deployed,
+    Busy,
+};
+TeamGunState TeamGun(Team team);
+// Deploy: the team sets its gun up once it has reached the end of its route
+// and stopped (at once with none), facing the way its last waypoint was
+// ordered to face (else the way its gunner faces). False when it can't.
+bool OrderDeploy(Team team);
+// Pack up: the team takes its set-up gun down into its parts again.
+bool OrderPackUp(Team team);
+// A deploy not yet begun called off (true when there was one).
+bool CancelDeploy(Team team);
 
 // The actions: a soldier's own (his part in his hands: "Set up M2"), and a
 // set-up gun's ("Pack up M2").

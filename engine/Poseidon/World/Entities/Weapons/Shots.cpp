@@ -627,6 +627,20 @@ ShotShell::ShotShell(EntityAI* parent, const AmmoType* type) : base(parent, type
     {
         _penetration = *penetration;
     }
+    // armDistance[]={min, max}: each fuze arms somewhere between (a real one's spread)
+    if (const ParamEntry* arm = pars.FindEntry("armDistance"))
+    {
+        if (arm->IsArray() && arm->GetSize() >= 2)
+        {
+            const float lo = (*arm)[0];
+            const float hi = (*arm)[1];
+            _armDistance = lo + (hi - lo) * GRandGen.RandomValue();
+        }
+        else if (!arm->IsArray())
+        {
+            _armDistance = *arm;
+        }
+    }
 
     // support assigning timeToLive attribute in config
     // only support edit shell's as in 2.01. Extend this for other simulations if necessary
@@ -1074,6 +1088,12 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                 {
                     CollisionInfo& info = collision[minI];
                     Point3 pos = info.object->PositionModelToTop(info.pos);
+                    if (_travelled + (pos - Position()).Size() < _armDistance)
+                    {
+                        // not armed yet: a dud, its strike (above) and no more
+                        _delete = true;
+                        return;
+                    }
 
                     if (Type()->hit > 50)
                     {
@@ -1138,7 +1158,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
             {
                 position = isect;
 
-                if (IsLocal())
+                if (IsLocal() && _travelled + (position - lPos).Size() >= _armDistance)
                 {
                     Vector3 exploPos = position;
                     if (Type()->explosive)
@@ -1167,6 +1187,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
         _speed += accel * deltaT;
     }
 
+    _travelled += (position - Position()).Size();
     Move(position);
 }
 

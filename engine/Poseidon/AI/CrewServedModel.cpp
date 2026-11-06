@@ -64,11 +64,14 @@ Vec2 Unit(Vec2 dir)
 
 const std::vector<LoadedWeapon>& LoadedWeapons()
 {
-    // The Carl Gustav: the loader opens the venturi, loads and taps the
-    // gunner's helmet; alone the gunner takes the tube off his shoulder to do
-    // it. Its back-blast: 30 m behind, a 60 degree cone (the danger area).
+    // The Carl Gustav: the loader, pressed against the gunner's right side,
+    // opens the venturi, loads and taps the gunner's helmet, about 5.5 s (its
+    // 12 s magazineReloadTime / 2.2), the tube kept on the shoulder; alone the
+    // gunner takes it off his shoulder to do it: the reload animation (2 s) and
+    // 8 s more. The loader holding him halves his sway. Its back-blast: 30 m
+    // behind, a 60 degree cone (the danger area).
     static const std::vector<LoadedWeapon> weapons = {
-        {"CarlGustavLauncher", 2.5f, 0.75f, 3.0f, 30.0f, 30.0f},
+        {"CarlGustavLauncher", 2.2f, 8.0f, 0.5f, 1.3f, 3.0f, 30.0f, 30.0f},
     };
     return weapons;
 }
@@ -89,7 +92,9 @@ Vec2 LoaderSpot(Vec2 gunner, Vec2 facing)
 {
     const Vec2 f = Unit(facing);
     const Vec2 l = Left(facing);
-    return {gunner.x + l.x * 1.5f + f.x * 0.3f, gunner.z + l.z * 1.5f + f.z * 0.3f};
+    // (0.7 m to the right, a hand on his shoulder; a little behind him, clear
+    // of the back-blast's cone, which starts 0.3 m back)
+    return {gunner.x - l.x * 0.7f - f.x * 0.15f, gunner.z - l.z * 0.7f - f.z * 0.15f};
 }
 
 bool InBackBlast(const LoadedWeapon& w, Vec2 gunner, Vec2 facing, Vec2 p)

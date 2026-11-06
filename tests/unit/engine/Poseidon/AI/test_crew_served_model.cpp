@@ -16,15 +16,18 @@ TEST_CASE("Crew served: the Carl Gustav is a loaded weapon", "[crewserved]")
     CHECK(FindLoaded("AT4Launcher") == nullptr);
 }
 
-TEST_CASE("Crew served: the loader kneels at the gunner's left, out of the back-blast", "[crewserved]")
+TEST_CASE("Crew served: the loader keeps close at the gunner's right, out of the back-blast", "[crewserved]")
 {
     const LoadedWeapon& cg = *FindLoaded("CarlGustavLauncher");
     const Vec2 gunner{100, 100};
     const Vec2 north{0, 1};
     const Vec2 spot = LoaderSpot(gunner, north);
-    CHECK(spot.x == Approx(98.5f)); // left of north is west
-    CHECK(spot.z > 100);
-    CHECK(Distance(spot, gunner) < cg.loaderRange);
+    CHECK(spot.x == Approx(100.7f)); // right of north is east
+    CHECK(spot.z <= 100);
+    CHECK(spot.z > 99.7f);
+    CHECK(Distance(spot, gunner) < cg.holdRange);
+    CHECK(cg.holdRange < cg.loaderRange);
+    CHECK(cg.aloneHold > 0);
     CHECK_FALSE(InBackBlast(cg, gunner, north, spot));
     CHECK(InBackBlast(cg, gunner, north, {100, 90}));        // straight behind
     CHECK(InBackBlast(cg, gunner, north, {103, 90}));        // a little off the line

@@ -20,6 +20,7 @@
 #include <Poseidon/Dev/Debug/DebugCheats.hpp>
 #include <Poseidon/AI/AIRadio.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
+#include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
 #include <float.h>
 #include <limits.h>
@@ -717,6 +718,24 @@ enum class PanelRow
     Order,
 };
 
+// The Order row's last button: the selected fire team's M2 (CrewServed),
+// deployed where its route ends or packed up again; lit while it is busy.
+constexpr int GunButton = 3;
+const char* GunButtonLabel(CrewServed::TeamGunState state)
+{
+    switch (state)
+    {
+        case CrewServed::TeamGunState::Parts:
+            return "Deploy M2";
+        case CrewServed::TeamGunState::Deployed:
+            return "Pack up M2";
+        case CrewServed::TeamGunState::Busy:
+            return "M2 ...";
+        default:
+            return "M2";
+    }
+}
+
 struct PanelButton
 {
     PanelRow row;
@@ -772,7 +791,8 @@ const std::vector<PanelRowDef>& PanelRows()
         {PanelRow::Spacing,
          "Spacing",
          {{int(Squad::Spacing::Tight), "Tight"}, {int(Squad::Spacing::Normal), "Normal"}, {int(Squad::Spacing::Wide), "Wide"}}},
-        {PanelRow::Order, "Order", {{0, "Hold"}, {1, "Regroup"}, {2, "Clear route"}}},
+        // (the last: a fire team's M2, deployed or packed up: its label as it stands, GunButtonLabel)
+        {PanelRow::Order, "Order", {{0, "Hold"}, {1, "Regroup"}, {2, "Clear route"}, {GunButton, "Pack up M2"}}},
     };
     return rows;
 }
@@ -889,15 +909,26 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
             default:
                 break;
         }
+        const char* label = b.label;
+        PackedColor labelColor = on && (b.row != PanelRow::Team || b.value == int(TeamMain)) ? dark : text;
+        if (b.row == PanelRow::Order && b.value == GunButton)
+        {
+            const CrewServed::TeamGunState gun = CrewServed::TeamGun(team);
+            label = GunButtonLabel(gun);
+            on = gun == CrewServed::TeamGunState::Busy;
+            labelColor = on                                      ? dark
+                         : gun == CrewServed::TeamGunState::None ? PackedColor(Color(0.5f, 0.5f, 0.5f, 1))
+                                                                 : text;
+        }
         PackedColor fill = on ? active : idle;
         if (b.row == PanelRow::Team && on)
         {
             fill = TeamColor(Team(b.value));
         }
         box(b.x, b.y, b.w, b.h, fill);
-        const float tw = GEngine->GetTextWidth(h, _font, b.label);
+        const float tw = GEngine->GetTextWidth(h, _font, label);
         GEngine->DrawText(Point2DFloat(b.x + 0.5f * (b.w - tw), b.y + 0.004f), h, Rect2DFloat(_x, _y, _w, _h), _font,
-                          on && (b.row != PanelRow::Team || b.value == int(TeamMain)) ? dark : text, b.label);
+                          labelColor, label);
     }
 }
 
@@ -926,6 +957,26 @@ bool CStaticMapMain::SquadPanelClick(float x, float y)
             // pressed again: deselected
             Squad::ToggleOrderTeam(myGroup, Team(b.value));
             _teamPointIndex = -1;
+        }
+        else if (b.row == PanelRow::Order && b.value == GunButton)
+        {
+            // the fire team's M2: deployed where its route ends (or here), or
+            // packed up; a deploy not yet begun called off
+            _teamPointIndex = -1;
+            switch (CrewServed::TeamGun(team))
+            {
+                case CrewServed::TeamGunState::Parts:
+                    CrewServed::OrderDeploy(team);
+                    break;
+                case CrewServed::TeamGunState::Deployed:
+                    CrewServed::OrderPackUp(team);
+                    break;
+                case CrewServed::TeamGunState::Busy:
+                    CrewServed::CancelDeploy(team);
+                    break;
+                default:
+                    break;
+            }
         }
         else if (b.row == PanelRow::Order)
         {

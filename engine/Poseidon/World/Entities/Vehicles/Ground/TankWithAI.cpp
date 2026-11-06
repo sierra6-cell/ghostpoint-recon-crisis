@@ -84,10 +84,14 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
             Vector3Val dir = shootTrans.Rotate(Type()->_mainTurret._dir);
             fired = FireShell(weapon, pos, dir, target);
 
-            // add impulse
-            Vector3 force = DirectionModelToWorld(-dir * GetMass() * 2);
-            Vector3 forcePos = DirectionModelToWorld(pos - _shape->CenterOfMass());
-            AddImpulseNetAware(force, forcePos.CrossProduct(force));
+            // add impulse (not to a static gun, the AGS-17 on its tripod: a 2 m/s
+            // jolt a shot throws a light gun about, smashing it against the ground)
+            if (Type()->GetMaxSpeed() > 2)
+            {
+                Vector3 force = DirectionModelToWorld(-dir * GetMass() * 2);
+                Vector3 forcePos = DirectionModelToWorld(pos - _shape->CenterOfMass());
+                AddImpulseNetAware(force, forcePos.CrossProduct(force));
+            }
         }
         break;
         case AmmoShotBullet:
