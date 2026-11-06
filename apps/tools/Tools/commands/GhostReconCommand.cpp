@@ -7256,6 +7256,111 @@ std::string BuildMusic(const fs::path& grDir, const fs::path& staging)
     return cfg.str();
 }
 
+// The dynamic campaign's radio: stock Cold War Assault radio lines, as CfgRadio
+// (sent with sideRadio / groupRadio) and CfgSounds (said aloud) classes GP_*.
+// The sounds stay where they are: the game mounts Campaigns\1985.pbo and
+// Campaigns\resistance.pbo every session (as campaigns\1985\ and
+// campaigns\resistance\), and a leading backslash names a full bank path. The
+// subtitles are written out here: the campaigns' $STRM_ keys are only loaded in
+// their own campaigns. Only lines that name no callsign but HQ's (Papa Bear).
+struct StockLine
+{
+    const char* className;
+    const char* sound; // under \campaigns\ (forward slashes, written as backslashes)
+    const char* title; // empty: none (the enemy's Russian)
+};
+const StockLine StockRadio[] = {
+    // HQ
+    {"GP_HqReport", "1985/missions/35searchanddestroy.cain/sound/35r01.ogg",
+     "Papa Bear to all units. Please report. Over."},
+    {"GP_HqRadioCheck", "resistance/missions/16chaseforrabbit.noe/sound/m16r01.ogg",
+     "All units, this is Papa Bear. Radio check. You ready? Over."},
+    {"GP_HqHold", "1985/missions/07holdmalden.abel/sound/07r10.ogg",
+     "Hold your position, soldier. We can beat these guys, but we need every man to give it all he's got. Papa "
+     "Bear out."},
+    {"GP_HqTownSeized", "resistance/missions/16chaseforrabbit.noe/sound/m16r17.ogg",
+     "All units. It looks like we've seized the town. Congratulations, everyone. Well done. Out."},
+    // the player's orders to the fire teams
+    {"GP_PlanA", "resistance/missions/05scrap.noe/sound/m05r01.ogg",
+     "All units. We're proceeding with plan A. Get into position and wait for my orders. Out."},
+    {"GP_MoveOut", "resistance/missions/05scrap.noe/sound/m05r03.ogg", "All units. Move out. Repeat: move, move, move!"},
+    // the fire teams' answers
+    {"GP_WilcoOnWay", "resistance/missions/03bsecondservice.noe/sound/m03br18.ogg", "Wilco. On way. Out."},
+    {"GP_Wilco", "resistance/missions/18firefight.noe/sound/m18r04.ogg", "Wilco. Out."},
+    {"GP_Roger", "resistance/missions/04ammolow.noe/sound/m04r11.ogg", "Roger. Out."},
+    {"GP_Roger2", "resistance/missions/16chaseforrabbit.noe/sound/m16r15.ogg", "Roger. Out."},
+    {"GP_YesSir", "1985/missions/10battleofhoudan.abel/sound/10r14.ogg", "Yes, sir."},
+    // contact
+    {"GP_Ruskies", "1985/missions/05bstrangemeeting.eden/sound/05br23.ogg", "Here come the damn Ruskies. Kill 'em all!"},
+    {"GP_PatrolContact", "1985/missions/03acamping.eden/sound/03ar3.ogg",
+     "Three, no, four infantry contacts ahead. Looks like a Russian patrol. All units, return fire!"},
+    {"GP_GuardAhead", "1985/missions/06bundercover.eden/sound/06br16.ogg", "Look out! Russian guard ahead!"},
+    {"GP_MoreRussians", "1985/missions/06arescue.eden/sound/06ar07.ogg", "Damn! More Russians. Attack!"},
+    {"GP_BitesTheDust", "1985/missions/11interdiction.abel/sound/11r05.ogg",
+     "Another bunch of bad guys bites the dust. Am I good, or am I good?"},
+};
+const StockLine StockSounds[] = {
+    // the player to himself, leaving the mission area
+    {"GP_CheckPlan", "1985/dtaext/sound/l06.ogg", "This is all wrong. I really should check my mission plan..."},
+    {"GP_CheckMap", "resistance/dtaext/sound/playeraway.ogg", "Damn, where am I going? I should check my map."},
+    // Soviet soldiers chatting (33 Escape's camp), heard close by
+    {"GP_Rus1", "1985/missions/33escape.cain/sound/x33_110.ogg", ""},
+    {"GP_Rus2", "1985/missions/33escape.cain/sound/x33_111.ogg", ""},
+    {"GP_Rus3", "1985/missions/33escape.cain/sound/x33_112.ogg", ""},
+    {"GP_Rus4", "1985/missions/33escape.cain/sound/x33_113.ogg", ""},
+    {"GP_Rus5", "1985/missions/33escape.cain/sound/x33_115.ogg", ""},
+    {"GP_Rus6", "1985/missions/33escape.cain/sound/x33_116.ogg", ""},
+    {"GP_Rus7", "1985/missions/33escape.cain/sound/x33_117.ogg", ""},
+    {"GP_Rus8", "1985/missions/33escape.cain/sound/x33_118.ogg", ""},
+    {"GP_Rus9", "1985/missions/33escape.cain/sound/x33_120.ogg", ""},
+    {"GP_Rus10", "1985/missions/33escape.cain/sound/x33_121.ogg", ""},
+    {"GP_Rus11", "1985/missions/33escape.cain/sound/x33_133.ogg", ""},
+    {"GP_Rus12", "1985/missions/33escape.cain/sound/x33_134.ogg", ""},
+    {"GP_Rus13", "1985/missions/33escape.cain/sound/x33_136.ogg", ""},
+};
+
+std::string BuildRadio()
+{
+    auto bank = [](const char* path)
+    {
+        std::string s = "\\campaigns\\";
+        for (const char* c = path; *c; c++)
+        {
+            s += *c == '/' ? '\\' : *c;
+        }
+        return s;
+    };
+    auto quoted = [](const char* text)
+    {
+        std::string s;
+        for (const char* c = text; *c; c++)
+        {
+            s += *c == '"' ? std::string("\"\"") : std::string(1, *c);
+        }
+        return s;
+    };
+    std::ostringstream cfg;
+    cfg << "class CfgRadio\n{\n";
+    for (const StockLine& line : StockRadio)
+    {
+        cfg << "\tclass " << line.className << "\n\t{\n\t\tname=\"\";\n\t\tsound[]={\"" << bank(line.sound)
+            << "\",db-40,1.0};\n\t\ttitle=\"" << quoted(line.title) << "\";\n\t};\n";
+    }
+    cfg << "};\nclass CfgSounds\n{\n";
+    for (const StockLine& line : StockSounds)
+    {
+        cfg << "\tclass " << line.className << "\n\t{\n\t\tname=\"\";\n\t\tsound[]={\"" << bank(line.sound)
+            << "\",db-5,1.0};\n\t\ttitles[]={";
+        if (*line.title)
+        {
+            cfg << "0,\"" << quoted(line.title) << "\"";
+        }
+        cfg << "};\n\t};\n";
+    }
+    cfg << "};\n";
+    return cfg.str();
+}
+
 // Island Thunder's SOPMOD M4 without its suppressor: the suppressor is the
 // accessory part past the handguard (the barrel and its flash hider stay, in
 // the rifle's own body). Ghost Recon space: grip at the origin, barrel +Y.
@@ -13516,6 +13621,7 @@ void SetupMod(CLI::App& gr)
                     cfg << DeathConfig();
                     cfg << voices;
                     cfg << music;
+                    cfg << BuildRadio();
                     // The soldier's hand gun proxy ("beretta"): Cold War Assault has no
                     // proxy class for hand guns; the engine draws the pistol through it.
                     cfg << "class CfgNonAIVehicles\n{\n\tclass ProxyHandGun\n\t{\n\t\tautocenter=0;\n\t\tscope=2;\n"

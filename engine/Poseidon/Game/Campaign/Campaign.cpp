@@ -162,6 +162,12 @@ std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
 bool s_radioOffered = false; // the call to send them in is on the radio
 bool s_assaulting = false;   // the fire teams have been sent in
 bool s_assaultMusic = false; // the assault's track has played
+// the radio (stock lines): the opening calls due (-1: none), HQ's "hold your
+// position" sent, the player's word to himself leaving the area said, the
+// enemy's next chatter close by not before
+float s_radioStartAt = -1;
+bool s_radioHoldSent = false, s_warnedOut = false;
+float s_nextChatter = 0;
 // the objective's command post (an outpost's map table): its documents
 Pos s_documentsAt;
 bool s_hasDocuments = false, s_documentsTaken = false;
@@ -296,6 +302,47 @@ void Hint(const std::string& text)
     }
 }
 
+// --- the radio: stock Cold War Assault lines --------------------------------
+// The GP_* classes gr mod writes into its config (CfgRadio, CfgSounds), the
+// stock campaigns' own recordings. The radio queues its messages: lines sent
+// together play one after another.
+
+// HQ (Papa Bear)
+void RadioHq(const char* line)
+{
+    Exec(std::string("[west, \"HQ\"] sideRadio \"") + line + "\"");
+}
+
+// `who` on the side's radio, or (group) on his own group's
+void RadioFrom(EntityAI* who, const char* line, bool group = false)
+{
+    if (!who || !GWorld || !GWorld->GetGameState())
+    {
+        return;
+    }
+    GWorld->GetGameState()->VarSet("gpcampradio", GameValueExt(who));
+    Exec(std::string("gpcampradio ") + (group ? "groupRadio" : "sideRadio") + " \"" + line + "\"");
+}
+
+// `who` says it aloud (CfgSounds)
+void SayAloud(EntityAI* who, const char* line)
+{
+    if (!who || !GWorld || !GWorld->GetGameState())
+    {
+        return;
+    }
+    GWorld->GetGameState()->VarSet("gpcampradio", GameValueExt(who));
+    Exec(std::string("gpcampradio say \"") + line + "\"");
+}
+
+// One of several lines, varied from call to call.
+const char* PickLine(std::initializer_list<const char*> lines)
+{
+    static unsigned turn = 0;
+    turn = turn * 1103515245u + 12345u + unsigned(s_clock * 10);
+    return lines.begin()[(turn >> 8) % lines.size()];
+}
+
 AIGroup* PlayerGroup()
 {
     Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
@@ -311,6 +358,37 @@ bool Alive(const EntityAI* ai)
     }
     const AIUnit* unit = ai->CommanderUnit();
     return unit && unit->GetLifeState() == AIUnit::LSAlive;
+}
+
+// A man of the player's team other than the player (the player himself if he
+// is alone): the one who calls a contact.
+EntityAI* TeamVoice()
+{
+    const Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
+    EntityAI* alone = nullptr;
+    for (const auto& man : s_team)
+    {
+        if (!Alive(man))
+        {
+            continue;
+        }
+        if (man.GetLink() == player)
+        {
+            alone = man.GetLink();
+            continue;
+        }
+        return man.GetLink();
+    }
+    return alone;
+}
+
+// A fire team's leader (who answers on the radio for it), or null.
+EntityAI* SquadVoice(const Squad& squad)
+{
+    AIGroup* group = squad.group;
+    AIUnit* leader = group ? group->Leader() : nullptr;
+    EntityAI* man = leader ? leader->GetPerson() : nullptr;
+    return Alive(man) ? man : nullptr;
 }
 
 // --- the ground ---------------------------------------------------------------
@@ -1630,6 +1708,7 @@ void UpdateLifts()
         s_onGround = true;
         Equip(s_playerGroup, s_night);
         Hint(s_mission.title + ": on the ground. " + s_mission.brief);
+        s_radioStartAt = s_clock + 3;
     }
 }
 
@@ -2217,6 +2296,9 @@ void BuildMission()
     s_secondaryDone = false;
     s_seats.clear();
     s_sightingMarkers = 0;
+    s_radioStartAt = -1;
+    s_radioHoldSent = s_warnedOut = false;
+    s_nextChatter = 0;
     Exec("showRadio true"); // the radio on the map: the fire teams' call is on it
     // the template mission has only West units: the East needs its side,
     // friends with itself (its soldiers shot each other without this)
@@ -2527,6 +2609,27 @@ void BuildMission()
     Hint(s_onGround ? s_mission.title + ": " + s_mission.brief
                     : s_mission.title + ": the Black Hawks are inbound to the LZ. The objective and the mission "
                                         "area are on your map.");
+    // on the ground already: the opening calls in a few seconds (a landing's
+    // at its touchdown)
+    s_radioStartAt = s_onGround ? s_clock + 4 : -1;
+}
+
+// The opening calls: HQ's radio check, then the player's orders and the fire
+// teams' answers (or, alone, his own).
+void RadioStart()
+{
+    RadioHq(PickLine({"GP_HqReport", "GP_HqRadioCheck"}));
+    EntityAI* player = GWorld->PlayerOn();
+    if (s_squads.empty())
+    {
+        RadioFrom(player, PickLine({"GP_Roger", "GP_Roger2"}));
+        return;
+    }
+    RadioFrom(player, "GP_PlanA");
+    for (size_t i = 0; i < s_squads.size(); i++)
+    {
+        RadioFrom(SquadVoice(s_squads[i]), i == 0 ? "GP_WilcoOnWay" : "GP_Wilco");
+    }
 }
 
 // --- watching the mission ---------------------------------------------------
@@ -2589,6 +2692,11 @@ void UpdateSightings()
             if (s.marker < 0)
             {
                 s.marker = s_sightingMarkers++;
+                // the first enemy the team sees, unseen itself yet
+                if (s.marker == 0 && !s_alerted && s_onGround)
+                {
+                    RadioFrom(TeamVoice(), "GP_GuardAhead", true);
+                }
                 Marker("gpc_seen" + std::to_string(s.marker), ClearSpot(ToPos(s.seenAt)), "Dot", "ColorRed", text);
             }
             else
@@ -2748,6 +2856,25 @@ void SquadsAssault(const std::string& why)
     // the radio call and the action are spent
     Exec("1 setRadioMsg \"NULL\"; if (gpcampact >= 0) then {player removeAction gpcampact}; gpcampact = -1");
     Hint(std::string(s_squads.size() > 1 ? "Hammer 1 and 2" : "Hammer 1") + ": going in (" + why + ").");
+    if (EvalBool("gpcampgo"))
+    {
+        // the player's call, and the teams' answers
+        RadioFrom(GWorld->PlayerOn(), "GP_MoveOut");
+        for (size_t i = 0; i < s_squads.size(); i++)
+        {
+            RadioFrom(SquadVoice(s_squads[i]), i == 0 ? "GP_YesSir" : "GP_Wilco");
+        }
+    }
+    else if (!s_squads.empty())
+    {
+        // the team seen or shot at (why: "Hammer 2 spotted") calls it
+        const Squad* caller = &s_squads[0];
+        for (const Squad& squad : s_squads)
+        {
+            caller = why.rfind(squad.name + " ", 0) == 0 ? &squad : caller;
+        }
+        RadioFrom(SquadVoice(*caller), "GP_Ruskies");
+    }
     LOG_INFO(Mission, "Campaign: fire teams assault ({})", why);
 }
 
@@ -2976,6 +3103,7 @@ void UpdateAlarm()
     }
     Hint(std::string("A patrol has seen you and radioed the garrison: it is on alert") +
          (reinforcement ? ", and more are coming." : "."));
+    RadioFrom(TeamVoice(), "GP_PatrolContact", true);
     LOG_INFO(Mission, "Campaign: the alarm is raised ({} reinforcing, {:.0f} m out)", reinforcement ? 1 : 0,
              reinforcement ? best : 0.f);
 }
@@ -3039,6 +3167,7 @@ void UpdateCollapse()
     {
         Hint(std::string(falling == 1 ? "An enemy patrol is" : "Enemy patrols are") +
              " coming in to reinforce the objective.");
+        RadioFrom(TeamVoice(), "GP_MoreRussians", true);
     }
 }
 
@@ -3339,6 +3468,77 @@ void SendReport()
          (s_reconSeen ? " Get back to the insertion point." : ""));
 }
 
+// The radio, once a second: the opening calls when due, HQ's word when half
+// the men (the team and its fire teams) are down, and the enemy's chatter
+// close by while they are at ease.
+void UpdateRadio()
+{
+    if (s_radioStartAt >= 0 && s_clock >= s_radioStartAt)
+    {
+        s_radioStartAt = -1;
+        RadioStart();
+    }
+    if (!s_radioHoldSent)
+    {
+        int men = int(s_team.size()), alive = CountAlive(s_team);
+        for (const Squad& squad : s_squads)
+        {
+            men += int(squad.soldiers.size());
+            alive += CountAlive(squad.soldiers);
+        }
+        if (men >= 4 && alive > 0 && alive * 2 <= men)
+        {
+            s_radioHoldSent = true;
+            RadioHq("GP_HqHold");
+        }
+    }
+    Person* player = GWorld->PlayerOn();
+    if (s_alerted || !player || s_clock < s_nextChatter)
+    {
+        return;
+    }
+    const Pos at = ToPos(player->Position());
+    // the nearest within 35 m with a comrade of his within 8 m to talk to
+    EntityAI* talker = nullptr;
+    float best = 35;
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            continue;
+        }
+        for (const auto& ai : s.soldiers)
+        {
+            const float d = Alive(ai) ? Distance(ToPos(ai->Position()), at) : best;
+            if (d >= best)
+            {
+                continue;
+            }
+            const bool company = std::any_of(s.soldiers.begin(), s.soldiers.end(), [&](const OLink<EntityAI>& other)
+                                             { return other.GetLink() != ai.GetLink() && Alive(other) &&
+                                                      Distance(ToPos(other->Position()), ToPos(ai->Position())) < 8; });
+            if (company)
+            {
+                best = d;
+                talker = ai.GetLink();
+            }
+        }
+    }
+    if (!talker)
+    {
+        return;
+    }
+    GWorld->GetGameState()->VarSet("gpcampradio", GameValueExt(talker));
+    if (EvalBool("(behaviour gpcampradio) == \"COMBAT\" || (behaviour gpcampradio) == \"STEALTH\""))
+    {
+        return;
+    }
+    SayAloud(talker, PickLine({"GP_Rus1", "GP_Rus2", "GP_Rus3", "GP_Rus4", "GP_Rus5", "GP_Rus6", "GP_Rus7",
+                               "GP_Rus8", "GP_Rus9", "GP_Rus10", "GP_Rus11", "GP_Rus12", "GP_Rus13"}));
+    s_nextChatter = s_clock + 40 + float(int(s_clock * 13) % 40);
+    LOG_INFO(Mission, "Campaign: an enemy soldier {:.0f} m away talks", best);
+}
+
 void UpdateRunning()
 {
     if (GWorld->GetEndMode() != EMContinue)
@@ -3373,6 +3573,7 @@ void UpdateRunning()
     UpdateWalkers();
     UpdateAlarm();
     UpdateCollapse();
+    UpdateRadio();
     // still in the air: the mission area counts from the ground
     if (!s_onGround)
     {
@@ -3395,6 +3596,11 @@ void UpdateRunning()
     }
     if (out > 0 && now >= s_nextWarning)
     {
+        if (!s_warnedOut)
+        {
+            s_warnedOut = true;
+            SayAloud(player, PickLine({"GP_CheckPlan", "GP_CheckMap"}));
+        }
         Hint("You are leaving the mission area. Turn back within " + std::to_string(int(OutsideFail - out)) +
              " m or the mission fails.");
         s_nextWarning = now + 5;
@@ -3461,6 +3667,13 @@ void UpdateRunning()
         if (left.empty() && Distance(at, s_mission.objective) < 200)
         {
             Hint("Objective clear. " + s_mission.title.substr(s_mission.title.find(' ') + 1) + " is ours.");
+            RadioFrom(TeamVoice(), "GP_BitesTheDust", true);
+            const Site* site = s_state.FindSite(s_mission.siteId);
+            if (site && (site->kind == SiteKind::Capital || site->kind == SiteKind::City ||
+                         site->kind == SiteKind::Village))
+            {
+                RadioHq("GP_HqTownSeized");
+            }
             Finish(true);
             return;
         }
