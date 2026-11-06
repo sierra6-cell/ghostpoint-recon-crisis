@@ -465,6 +465,22 @@ void SetBoxes(EntityAI* carrier, int boxes)
     s_ammo.push_back({carrier, boxes});
 }
 
+// A team member's work at a gun (setting it up, packing it up): the medic's,
+// kneeling over it with both hands (the stock moves, retargeted for the Ghost
+// Recon soldiers), or back up from it. (Not the player: he moves himself.)
+// `move`: "CombatToMedic" to start, "Medic" (its loop) to keep at it,
+// "MedicToCombat" to stop.
+void AtWork(EntityAI* man, const char* move)
+{
+    if (Alive(man) && !IsPlayer(man) && OnFoot(man))
+    {
+        Script(man, nullptr, std::string("gpcsman playMove \"") + move + "\"");
+    }
+}
+// While working, the loop given again this often (s): the AI's own stance
+// would otherwise stand him up between its loops
+constexpr float WorkMoveEvery = 3;
+
 struct Setup
 {
     const DeployedWeapon* weapon = nullptr;
@@ -474,6 +490,7 @@ struct Setup
     std::vector<OLink<EntityAI>> carrier; // per part
     SetupClock clock;
     float nextHint = 0;
+    float nextWork = 0; // when the work's move is given again
 };
 std::vector<Setup> s_setups;
 
@@ -682,7 +699,12 @@ void FinishSetup(Setup& s)
     }
     e.carrier = s.carrier;
 
-    // the gunner in; the assistant prone at its left, the bearer behind
+    // up from the work; then the gunner in, the assistant prone at its left, the
+    // bearer behind
+    for (const auto& r : s.role)
+    {
+        AtWork(r, "MedicToCombat");
+    }
     EntityAI* gunner = s.role[static_cast<int>(Role::Gunner)];
     if (Alive(gunner))
     {
@@ -723,6 +745,10 @@ void UpdateSetups(float now, float dt)
             Hint(std::string("Setting up the ") + s.weapon->displayName + " stopped.");
             for (const auto& r : s.role)
             {
+                if (Working(s.clock))
+                {
+                    AtWork(r, "MedicToCombat");
+                }
                 if (Alive(r) && !IsPlayer(r))
                 {
                     Script(r, nullptr, "gpcsman doFollow (leader gpcsman)");
@@ -747,19 +773,14 @@ void UpdateSetups(float now, float dt)
         }
         const bool wasWorking = Working(s.clock);
         Advance(s.clock, dt, allThere);
-        if (Working(s.clock) && !wasWorking)
+        if (Working(s.clock) && (!wasWorking || now >= s.nextWork))
         {
-            // kneeling at the work
+            // kneeling at the work, as a medic over a wounded man
             for (const auto& r : s.role)
             {
-                if (Alive(r) && !IsPlayer(r))
-                {
-                    if (AIUnit* u = BrainOf(r))
-                    {
-                        u->SetUnitPosition(UPMiddle);
-                    }
-                }
+                AtWork(r, wasWorking ? "Medic" : "CombatToMedic");
             }
+            s.nextWork = now + WorkMoveEvery;
         }
         if (Working(s.clock) && now >= s.nextHint && IsPlayer(gunner))
         {
@@ -826,6 +847,7 @@ void FinishPacking(Emplacement& e)
     }
     for (const auto& r : e.role)
     {
+        AtWork(r, "MedicToCombat");
         if (Alive(r) && !IsPlayer(r))
         {
             Script(r, nullptr, "gpcsman doFollow (leader gpcsman)");
@@ -901,16 +923,10 @@ void StartPacking(EntityAI* vehicle, AIUnit* unit)
     {
         Script(gunner, gun, "gpcsman action [\"GETOUT\", gpcsveh]");
     }
-    // the rest of the team kneels at it to help
+    // the rest of the team kneels at it to help, as a medic over a wounded man
     for (const auto& r : e->role)
     {
-        if (Alive(r) && !IsPlayer(r) && OnFoot(r))
-        {
-            if (AIUnit* u = BrainOf(r))
-            {
-                u->SetUnitPosition(UPMiddle);
-            }
-        }
+        AtWork(r, "CombatToMedic");
     }
     Hint(std::string("Packing up the ") + e->weapon->displayName + ".");
 }

@@ -583,6 +583,9 @@ class TransportType: public VehicleType
 
 	PackedColor _driverOpticsColor;
 	PackedColor _gunnerOpticsColor;
+	// the gunner's optics drawn across the whole screen, as a weapon's iron sights
+	// are (gunnerOpticsWide; else a 4:3 vignette with bars at the sides)
+	bool _gunnerOpticsWide = false;
 	PackedColor _commanderOpticsColor;
 
 	int _maxManCargo;

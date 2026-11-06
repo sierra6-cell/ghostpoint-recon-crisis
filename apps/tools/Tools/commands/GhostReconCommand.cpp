@@ -5030,6 +5030,8 @@ const char* const WeaponBases[][2] = {
     {"M21", "SniperRiffle"},
     {"SVDDragunov", "SniperRiffle"},
     {"MachineGun7_6", "MGun"},
+    {"MachineGun12_7", "MachineGun7_6"},
+    {"Browning", "MachineGun12_7"}, // (the static M2's)
     {"MachineGun7_6Manual", "MachineGun7_6"},
     {"M60", "MachineGun7_6Manual"},
     {"PK", "MachineGun7_6Manual"},
@@ -9492,11 +9494,28 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
 //   H <part>, HV x y z, HF a b c     a convex hull (tripod, cradle, gun)
 //   E <name> x y z dx dy dz          an empty and its Z axis
 // argv: out, "gun" (the cockpit LOD and the objects beside the import's
-// collections, decimated LODs, hulls) or "part" (every mesh, as modelled).
+// collections, decimated LODs, hulls), "static" (a gun modelled on its own, the
+// NSV: every mesh, decimated LODs, hulls; then the lift, below) or "part" (every
+// mesh, as modelled).
 const char* M2DumpScript = R"PY(
 import bpy, bmesh, mathutils, os, sys
 args = sys.argv[sys.argv.index("--") + 1:]
 out, mode = args[0], args[1]
+# "static": a gun modelled on its own (the NSV): every mesh, the tripod (objects
+# named tripod...) stretched up by args[2] m, its feet staying on the ground,
+# the rest lifted as much, the whole turned about the vertical so the muzzle
+# points -Y as the stock M2's does (the user models it pointing +Y)
+lift = float(args[2]) if len(args) > 2 else 0.0
+def is_tripod(ob):
+    return mode == "static" and ob.name.lower().startswith("tripod")
+top = max([(ob.matrix_world @ v.co).z for ob in bpy.context.scene.objects if ob.type == 'MESH' and is_tripod(ob) for v in ob.data.vertices] or [1.0])
+def xf(p, tripod):
+    if mode != "static":
+        return p
+    z = p.z * (top + lift) / top if tripod and top > 0 else p.z + lift
+    return mathutils.Vector((-p.x, -p.y, z))
+def xfn(n):
+    return mathutils.Vector((-n.x, -n.y, n.z)) if mode == "static" else n
 scene = bpy.context.scene
 def shown(ob):
     if ob.hide_render or ob.get("cwr_proxy_path") is not None:
@@ -9556,8 +9575,9 @@ for level, ratio, smallest in levels:
         nm = m.to_3x3().inverted().transposed()
         flip = m.determinant() < 0
         lines.append("O %s" % ob.name)
+        tri = is_tripod(ob)
         for v in me.vertices:
-            p = m @ v.co
+            p = xf(m @ v.co, tri)
             lines.append("V %r %r %r" % (p.x, p.y, p.z))
         # the gun's barrel (an object named so) also recoils when it fires
         recoil = mode == "gun" and "barrel" in ob.name.lower()
@@ -9570,6 +9590,12 @@ for level, ratio, smallest in levels:
                     ws.append((len(names), 1.0))
                 if ws:
                     lines.append("W %d %s" % (v.index, " ".join("%d %r" % w for w in ws)))
+        elif mode == "static":
+            # all but the tripod turn and elevate (the gun and its cradle)
+            if not tri:
+                lines.append("G otocvez\totochlaven")
+                for v in me.vertices:
+                    lines.append("W %d 0 1.0 1 1.0" % v.index)
         elif mode == "gun":
             gs = inherited(ob)
             if recoil:
@@ -9588,7 +9614,7 @@ for level, ratio, smallest in levels:
             parts = [texs[t.material_index] if t.material_index < len(texs) else -1]
             for l in loops:
                 u, v = uv[l].uv if uv else (0.0, 0.0)
-                n = (nm @ me.corner_normals[l].vector).normalized()
+                n = xfn((nm @ me.corner_normals[l].vector).normalized())
                 parts += [me.loops[l].vertex_index, u, v, n.x, n.y, n.z]
             lines.append("F " + " ".join(repr(x) for x in parts))
         ev.to_mesh_clear()
@@ -9607,6 +9633,18 @@ if mode == "gun":
             gs = inherited(ob)
             for v in ob.data.vertices:
                 parts["gun" if gs.get("otochlaven", 0) > 0 else "cradle" if gs.get("otocvez", 0) > 0 else "tripod"].append(ob.matrix_world @ v.co)
+if mode == "static":
+    # the tripod, and the gun but its barrel's length (its rear 0.65 m: the shots
+    # leave from the muzzle, which must be outside the gun's hull)
+    parts = {"tripod": [], "gun": []}
+    for ob in meshes:
+        tri = is_tripod(ob)
+        for v in ob.data.vertices:
+            parts["tripod" if tri else "gun"].append(xf(ob.matrix_world @ v.co, tri))
+    if parts["gun"]:
+        rear = max(p.y for p in parts["gun"])
+        parts["gun"] = [p for p in parts["gun"] if p.y > rear - 0.65]
+if mode in ("gun", "static"):
     for name, pts in parts.items():
         if len(pts) < 4:
             continue
@@ -9628,8 +9666,8 @@ if mode == "gun":
         bm.free()
 for ob in scene.objects:
     if ob.type == 'EMPTY' and not ob.hide_render:
-        p = ob.matrix_world.translation
-        d = (ob.matrix_world.to_3x3() @ mathutils.Vector((0, 0, 1))).normalized()
+        p = xf(ob.matrix_world.translation, False)
+        d = xfn((ob.matrix_world.to_3x3() @ mathutils.Vector((0, 0, 1))).normalized())
         lines.append("E %s %r %r %r %r %r %r" % (ob.name.replace(" ", "_"), p.x, p.y, p.z, d.x, d.y, d.z))
 with open(out, "w", encoding="utf-8") as f:
     f.write("\n".join(lines) + "\n")
@@ -9659,11 +9697,12 @@ struct M2Dump
     std::map<std::string, std::pair<GR::Vec3, GR::Vec3>> empties; // lower-case name: position, Z axis
 };
 
-M2Dump ReadM2Dump(const fs::path& blend, const std::string& mode, const fs::path& work, const GR::Vec3& offset)
+M2Dump ReadM2Dump(const fs::path& blend, const std::string& mode, const fs::path& work, const GR::Vec3& offset,
+                  float lift = 0)
 {
     const fs::path dump = work / (blend.stem().string() + "_" + mode + ".txt");
     fs::remove(dump);
-    RunBlender(blend, M2DumpScript, "m2_dump.py", {dump.string(), mode}, work);
+    RunBlender(blend, M2DumpScript, "m2_dump.py", {dump.string(), mode, std::to_string(lift)}, work);
     M2Dump out;
     auto toEngine = [&](float bx, float by, float bz)
     { return GR::Vec3{bx + offset.x, bz + offset.y, by + offset.z}; };
@@ -9850,11 +9889,12 @@ GR::Affine TurnAbout(const GR::Affine& a, const std::array<float, 9>& r, const G
 // (`sit`), the upper body of the stock M2 gunner (`gun`) brought down onto the
 // sitting hips (moved as SpineMid is), and both arms turned at the shoulder
 // and elbow (two-bone IK, keeping the bend's plane) so the hands go `reach`
-// further than the standing gunner's: to the lowered gun's grips. Returns the
+// further than the standing gunner's (`reachOf`: right hand or left, its wrist):
+// to the lowered gun's grips; `wrists` gets where they were (right, left). Returns the
 // pose (one frame) and in `drop` where the upper body went.
 GR::RtmAnimation SeatedM2Gunner(const GR::Model& skeleton, const GR::RtmAnimation& gun, const GR::RtmAnimation& sit,
-                                const std::function<GR::Vec3(const GR::Vec3&)>& reachOf, GR::Vec3& drop,
-                                GR::Vec3& reached)
+                                const std::function<GR::Vec3(bool, const GR::Vec3&)>& reachOf, GR::Vec3& drop,
+                                GR::Vec3& reached, std::array<GR::Vec3, 2>* wrists = nullptr)
 {
     // the joints in the animations' space (the soldier's file, raised to stand on the origin)
     const float lift = GR::SoldierLift(skeleton, GR::CharacterScale);
@@ -9941,7 +9981,12 @@ GR::RtmAnimation SeatedM2Gunner(const GR::Model& skeleton, const GR::RtmAnimatio
         }
         const GR::Vec3 S = Apply(bone(bicep), joint[bicep]), E = Apply(bone(forearm), joint[forearm]),
                        W = Apply(bone(hand), joint[hand]);
-        const GR::Vec3 target = Add(W, reachOf(W));
+        const bool right = std::string(side) == "R";
+        if (wrists)
+        {
+            (*wrists)[right ? 0 : 1] = W; // (before the turn)
+        }
+        const GR::Vec3 target = Add(W, reachOf(right, W));
         const float a = Length(Sub(E, S)), b = Length(Sub(W, E));
         GR::Vec3 toTarget = Sub(target, S);
         float c = Length(toTarget);
@@ -9999,6 +10044,9 @@ struct M2MediumPlan
     GR::Vec3 gunShift;  // the gun, from the stock's place to the user's (its grips' texture)
     GR::Vec3 seatShift; // the gunner, from the stock's seat to the seated one's
     fs::path work;
+    // a gun turning on its tripod's head, not on a cradle (the NSV): the axes there
+    bool hasPivot = false;
+    GR::Vec3 pivot;
 };
 std::optional<M2MediumPlan> GM2Medium;
 
@@ -10331,7 +10379,10 @@ std::string M2MediumConfig(bool built, const std::string& optics = "")
     std::ostringstream cfg;
     cfg << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n\tclass APC: Tank\n\t{\n\t};\n"
         << "\tclass M113: APC\n\t{\n\t};\n\tclass M2StaticMG: M113\n\t{\n\t};\n"
-        << "\tclass GR_M2Medium: M2StaticMG\n\t{\n";
+        << "\tclass GR_M2Medium: M2StaticMG\n\t{\n"
+        // 100-round boxes (a mission's gun has five; the team's, theirs: CrewServed)
+        << "\t\tweapons[]={\"GR_M2HB\"};\n\t\tmagazines[]={\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\","
+           "\"GR_M2HB\"};\n";
     // (without the user's model the class is the stock M2, its gunner standing)
     if (built)
     {
@@ -10344,19 +10395,20 @@ std::string M2MediumConfig(bool built, const std::string& optics = "")
         {
             // the gunner's aim through the iron sights (the leaf, the front post)
             cfg << "\t\tgunnerOpticsModel=\"" << optics << "\";\n";
+            // (as a weapon's iron sights: full width, not the tank's red vignette)
+            cfg << "\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n";
         }
     }
     cfg << "\t};\n";
     return cfg.str();
 }
 
-std::string BuildM2Medium(const fs::path& staging)
+// Writes a static gun's model (\gr\w\<file>.p3d) from `plan`: the user's mesh in
+// every visual LOD and the gunner's view, hulls for geometry and fire geometry,
+// the stock M2's memory points, muzzle flash and gunner proxy moved to it.
+void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std::string& file,
+                   const std::string& label)
 {
-    if (!GM2Medium)
-    {
-        return M2MediumConfig(false);
-    }
-    const M2MediumPlan& plan = *GM2Medium;
     fs::create_directories(staging / "w");
     // textures: the stock model's by name; the user's own pictures converted
     std::map<std::string, std::string> stockTexture;
@@ -10382,9 +10434,15 @@ std::string BuildM2Medium(const fs::path& staging)
         if (it != plan.mine.textures.end())
         {
             const std::string stem = Lower(fs::path(it->second.first).stem().string());
+            const std::string image = Lower(it->second.first);
             if (auto s = stockTexture.find(stem); s != stockTexture.end())
             {
                 result = s->second;
+            }
+            else if (image.size() > 4 && (image.compare(image.size() - 4, 4, ".pac") == 0 ||
+                                          image.compare(image.size() - 4, 4, ".paa") == 0))
+            {
+                result = "data\\" + image; // another stock model's (the PK's ammunition box)
             }
             else
             {
@@ -10410,7 +10468,7 @@ std::string BuildM2Medium(const fs::path& staging)
                 }
                 if (result.empty())
                 {
-                    std::cerr << "  warning: M2 texture " << it->second.first << " not found, left untextured"
+                    std::cerr << "  warning: " << label << " texture " << it->second.first << " not found, left untextured"
                               << std::endl;
                 }
             }
@@ -10529,11 +10587,22 @@ std::string BuildM2Medium(const fs::path& staging)
                     auto& pt = lod.points[p];
                     if (inSel(p, "osaveze"))
                     {
-                        if (plan.mine.hulls.count("cradle"))
+                        if (plan.hasPivot)
+                        {
+                            pt.x = plan.pivot.x;
+                            pt.z = plan.pivot.z;
+                        }
+                        else if (plan.mine.hulls.count("cradle"))
                         {
                             pt.x = cradle.x;
                             pt.z = cradle.z;
                         }
+                    }
+                    else if (plan.hasPivot && inSel(p, "osahlavne"))
+                    {
+                        // the gun elevates on the tripod's head
+                        pt.y = plan.pivot.y;
+                        pt.z = plan.pivot.z;
                     }
                     else if (inSel(p, "otocvez") || inSel(p, "otochlaven"))
                     {
@@ -10567,15 +10636,157 @@ std::string BuildM2Medium(const fs::path& staging)
         lods.push_back(std::move(lod));
     }
     const auto bytes = MLODW::WriteMlod(lods);
-    std::ofstream(staging / "w" / "m2_medium.p3d", std::ios::binary)
+    std::ofstream(staging / "w" / (file + ".p3d"), std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    std::cout << "  M2 (medium mount): \\gr\\w\\m2_medium.p3d, " << lods.size() << " LODs ("
+    std::cout << "  " << label << ": \\gr\\w\\" << file << ".p3d, " << lods.size() << " LODs ("
               << plan.mine.levels.at(0).tris.size() << " triangles), the gunner seated "
               << plan.seatShift.x << " " << plan.seatShift.y << " " << plan.seatShift.z << " m from the stock seat"
               << std::endl;
+}
+
+std::string BuildM2Medium(const fs::path& staging)
+{
+    if (!GM2Medium)
+    {
+        return M2MediumConfig(false);
+    }
+    WriteGunModel(*GM2Medium, staging, "m2_medium", "M2 (medium mount)");
     // its iron sights: the user's picture (<mod>\sights\m2hb_sight.png), else a drawn one
     const std::string optics = WriteSight(staging, GR::SightKind::M60, UnmagnifiedSightZoom, "m2hb_sight");
     return M2MediumConfig(true, optics);
+}
+
+// The East's static machine gun (GR_NSV, the campaign's in place of the stock
+// M2): the user's NSV on its tripod (<mod>\models\nsv_mg.blend, modelled on its
+// own, the muzzle +Y, the empties Grip and Stock), the tripod stretched NsvLift
+// higher (a seated gunner's reach: the low 6T7 is fired lying down), the gun
+// turning and elevating on the tripod's head; the stock M2's memory points and
+// muzzle flash moved with it (its muzzle on the NSV's), its gunner seated behind
+// it as the M2's, his right hand on the grip, his left on the stock.
+constexpr float NsvLift = 0.30f;
+std::optional<M2MediumPlan> GNsv;
+constexpr const char* NsvGunnerState = "GR_NSVGunner";
+constexpr const char* NsvGunnerRtm = "v_nsv.rtm";
+
+std::optional<M2MediumPlan> ReadNsv(const fs::path& cwaDir, const fs::path& work)
+{
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == "nsv_mg.blend")
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty() || FindBlender().empty())
+    {
+        return std::nullopt;
+    }
+    M2MediumPlan plan;
+    plan.work = work;
+    plan.stock = ReadStockModel(cwaDir, work / "stock", "m2_mg");
+    MLODW::WriterLod* memory = nullptr;
+    for (auto& lod : plan.stock)
+    {
+        if (std::fabs(lod.resolution - MLODW::LodMemory) < 1e12f)
+        {
+            memory = &lod;
+        }
+    }
+    const MLODW::WriterLod::Point* stockMuzzle = memory ? SelectedPoint(*memory, "usti hlavne") : nullptr;
+    if (!stockMuzzle)
+    {
+        std::cerr << "  warning: no stock m2_mg.p3d, the NSV is left out" << std::endl;
+        return std::nullopt;
+    }
+    plan.mine = ReadM2Dump(blend, "static", work, {0, 0, 0}, NsvLift);
+    // (the stock PK ammunition box it borrows carries the PK's muzzle flash: off)
+    for (auto& [level, mesh] : plan.mine.levels)
+    {
+        mesh.tris.erase(std::remove_if(mesh.tris.begin(), mesh.tris.end(),
+                                       [&](const M2Mesh::Tri& t)
+                                       {
+                                           const auto tex = plan.mine.textures.find(t.texture);
+                                           return tex != plan.mine.textures.end() &&
+                                                  Lower(tex->second.first).rfind("zasleh", 0) == 0;
+                                       }),
+                        mesh.tris.end());
+    }
+    if (!plan.mine.levels.count(0) || plan.mine.levels[0].tris.empty() || !plan.mine.hulls.count("tripod"))
+    {
+        std::cerr << "  warning: " << blend.string() << " has no gun or no tripod, the NSV is left out" << std::endl;
+        return std::nullopt;
+    }
+    // the muzzle: the gun's foremost points (-Z), the middle of them
+    const M2Mesh& l0 = plan.mine.levels[0];
+    float front = FLT_MAX;
+    for (size_t p = 0; p < l0.points.size(); p++)
+    {
+        if (l0.groups[p].count("otochlaven"))
+        {
+            front = std::min(front, l0.points[p].z);
+        }
+    }
+    GR::Vec3 muzzle{0, 0, 0};
+    int n = 0;
+    for (size_t p = 0; p < l0.points.size(); p++)
+    {
+        if (l0.groups[p].count("otochlaven") && l0.points[p].z < front + 0.02f)
+        {
+            muzzle = Add(muzzle, l0.points[p]);
+            n++;
+        }
+    }
+    muzzle = Scale(muzzle, 1.0f / std::max(n, 1));
+    plan.gunShift = Sub(muzzle, GR::Vec3{stockMuzzle->x, stockMuzzle->y, stockMuzzle->z});
+    // the tripod's head: the middle of its top
+    const M2Mesh& tripod = plan.mine.hulls.at("tripod");
+    float top = -FLT_MAX;
+    for (const auto& p : tripod.points)
+    {
+        top = std::max(top, p.y);
+    }
+    GR::Vec3 head{0, 0, 0};
+    n = 0;
+    for (const auto& p : tripod.points)
+    {
+        if (p.y > top - 0.05f)
+        {
+            head = Add(head, p);
+            n++;
+        }
+    }
+    plan.pivot = Scale(head, 1.0f / std::max(n, 1));
+    plan.pivot.y = top;
+    plan.hasPivot = true;
+    std::cout << "  NSV: " << blend.filename().string() << ", the tripod " << NsvLift << " m higher, its head at "
+              << plan.pivot.x << " " << plan.pivot.y << " " << plan.pivot.z << ", the muzzle at " << muzzle.x << " "
+              << muzzle.y << " " << muzzle.z << std::endl;
+    return plan;
+}
+
+std::string BuildNsv(const fs::path& staging)
+{
+    if (!GNsv)
+    {
+        return "";
+    }
+    WriteGunModel(*GNsv, staging, "nsv", "NSV");
+    std::ostringstream cfg;
+    cfg << "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n"
+        << "\tclass GR_NSV: M2StaticMGE\n\t{\n\t\tscope=2;\n\t\tmodel=\"\\gr\\w\\nsv\";\n"
+        << "\t\tdisplayName=\"NSV (12.7 mm)\";\n"
+        // six 50-round boxes
+        << "\t\tweapons[]={\"GR_NSVMG\"};\n\t\tmagazines[]={\"GR_NSVMG\",\"GR_NSVMG\",\"GR_NSVMG\",\"GR_NSVMG\","
+           "\"GR_NSVMG\",\"GR_NSVMG\"};\n";
+    if (GM2MediumMoves.find(NsvGunnerState) != std::string::npos)
+    {
+        cfg << "\t\tgunnerAction=\"ManActGRNSVGunner\";\n\t\tgunnerInAction=\"ManActGRNSVGunner\";\n";
+    }
+    // the PKM's iron sights for now (its own when there is a picture of them)
+    cfg << "\t\tgunnerOpticsModel=\"\\gr\\w\\pkm_sight\";\n\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n\t};\n";
+    return cfg.str();
 }
 
 // The medium-mount M2's carried parts (<mod>\models: m2_receiver.blend,
@@ -10741,6 +10952,13 @@ std::string BuildCrewServedParts()
         << "\t\tdisplayName=\"M2 barrel bag and ammunition (4 x 100)\";\n"
         << "\t\tcrewNote=\"M2 team: the barrel and four 100-round boxes for the gun (it cannot be set up "
            "without them)\";\n\t};\n";
+    // The set-up guns' own: in boxes, a belt change between them (the assistant
+    // beside the gun makes it faster), not the stock M2's one 500-round belt.
+    // The M2HB's 100-round box; the NSV's 50-round one (its 6T7 tripod's).
+    cfg << "\tclass GR_M2HB: Browning\n\t{\n\t\tdisplayName=\"M2HB\";\n\t\tdisplayNameMagazine=\"M2 box (100)\";\n"
+        << "\t\tshortNameMagazine=\"M2 box\";\n\t\tcount=100;\n\t\tmagazineReloadTime=8;\n\t};\n";
+    cfg << "\tclass GR_NSVMG: Browning\n\t{\n\t\tdisplayName=\"NSV\";\n\t\tdisplayNameMagazine=\"NSV box (50)\";\n"
+        << "\t\tshortNameMagazine=\"NSV box\";\n\t\tcount=50;\n\t\treloadTime=0.087;\n\t\tmagazineReloadTime=6;\n\t};\n";
     return cfg.str();
 }
 
@@ -11618,7 +11836,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     // the goggles' two states, hidden by turns (BuildGoggles)
     cfg << "\tclass nvg_proxy: Default\n\t{\n\t\tsections[]={\"pvs-7raised\",\"pvs-7deployed\"};\n\t};\n";
     // the medium-mount M2 (BuildM2Medium): a vehicle's sections, its muzzle flash among them
-    cfg << "\tclass Vehicle: Default\n\t{\n\t};\n\tclass m2_medium: Vehicle\n\t{\n\t};\n";
+    cfg << "\tclass Vehicle: Default\n\t{\n\t};\n\tclass m2_medium: Vehicle\n\t{\n\t};\n\tclass nsv: Vehicle\n\t{\n\t};\n";
     // the parts of the weapons with attachments: hidden by sections of their own
     for (const auto& [weapon, parts] : GBlendParts)
     {
@@ -12702,16 +12920,18 @@ void SetupMod(CLI::App& gr)
                     // Moves Ghost Recon has nothing like: sitting down and the
                     // campaign's poses (FX: attention, at ease...; the rifle where
                     // the stock soldier has it), and with the rifle on the back saluting,
-                    // gesturing while talking or at someone, and the safe
-                    // stance's idle variant (the stock one looks round, Ghost
-                    // Recon's stand still)
+                    // gesturing while talking or at someone, the medic's work
+                    // over a wounded man (CombatToMedic, Medic, MedicToCombat: the
+                    // crew-served team's at its gun too), and the safe stance's
+                    // idle variant (the stock one looks round, Ghost Recon's
+                    // stand still)
                     auto isStockWithSlungRifle = [](const std::string& state)
                     {
                         if (state == "StandVar2" || state.rfind("FX", 0) == 0)
                         {
                             return true;
                         }
-                        for (const char* part : {"SitDown", "Salute", "Talk", "StrokeFist"})
+                        for (const char* part : {"SitDown", "Salute", "Talk", "StrokeFist", "Medic"})
                         {
                             if (Contains(state, part))
                             {
@@ -12928,11 +13148,47 @@ void SetupMod(CLI::App& gr)
                             GR::Vec3 drop, reached;
                             const GR::Vec3 gunShift = GM2Medium->gunShift;
                             constexpr float M2GripReach = 0.12f; // m, forward (the soldier's -Z)
+                            // with the GripRight and GripLeft empties: each wrist just
+                            // behind and outside its grip (a hand round a spade grip)
+                            const auto gripR = GM2Medium->mine.empties.find("gripright");
+                            const auto gripL = GM2Medium->mine.empties.find("gripleft");
+                            const bool grips =
+                                gripR != GM2Medium->mine.empties.end() && gripL != GM2Medium->mine.empties.end();
+                            GR::Vec3 seat0{0, 0, 0}; // the stock seat (the proxy's origin)
+                            for (auto& lod : GM2Medium->stock)
+                            {
+                                if (std::fabs(lod.resolution - 1000) < 1)
+                                {
+                                    if (const auto* p = SelectedPoint(lod, "proxy:m2gunner.01", 0))
+                                    {
+                                        seat0 = {p->x, p->y, p->z};
+                                    }
+                                }
+                            }
+                            std::array<GR::Vec3, 2> wrists{};
+                            GR::Vec3 seat{0, 0, 0}, right{0, 0, 0}, left{0, 0, 0};
+                            if (grips)
+                            {
+                                // (the soldier's left is +X)
+                                right = Add(gripR->second.first, GR::Vec3{-0.02f, 0.05f, 0.12f});
+                                left = Add(gripL->second.first, GR::Vec3{0.02f, 0.05f, 0.12f});
+                                SeatedM2Gunner(
+                                    skeleton, gun->second, sit->second, [](bool, const GR::Vec3&) { return GR::Vec3{}; },
+                                    drop, reached, &wrists);
+                                seat = {seat0.x - drop.x, seat0.y, 0};
+                                // (no hand more than M2GripReach further forward than he holds it)
+                                seat.z = std::min(right.z - wrists[0].z, left.z - wrists[1].z) + M2GripReach;
+                            }
                             auto pose = SeatedM2Gunner(
                                 skeleton, gun->second, sit->second,
-                                [&](const GR::Vec3&) { return GR::Vec3{gunShift.x, gunShift.y - drop.y, -M2GripReach}; },
+                                [&](bool r, const GR::Vec3&)
+                                {
+                                    return grips ? Sub(r ? right : left, Add(seat, wrists[r ? 0 : 1]))
+                                                 : GR::Vec3{gunShift.x, gunShift.y - drop.y, -M2GripReach};
+                                },
                                 drop, reached);
-                            GM2Medium->seatShift = {-drop.x, 0, gunShift.z - drop.z};
+                            GM2Medium->seatShift =
+                                grips ? Sub(seat, seat0) : GR::Vec3{-drop.x, 0, gunShift.z - drop.z};
                             const std::string animName = fs::path(M2MediumGunnerRtm).stem().string();
                             animSets["sitting"].push_back({animName, pose});
                             animStates[animName].push_back(M2MediumGunnerState);
@@ -12951,6 +13207,73 @@ void SetupMod(CLI::App& gr)
                                       << " m lower, his hands reaching " << reached.x << " " << reached.y << " "
                                       << reached.z << " m (wanted " << gunShift.x << " " << gunShift.y - drop.y
                                       << " " << -M2GripReach << ")" << std::endl;
+                        }
+                        // The NSV's gunner (ReadNsv), seated as the M2's: his upper
+                        // body centred as the standing gunner's, the seat along the
+                        // gun so his hands reach a little on, his right wrist just
+                        // behind the grip, his left on the stock's left side
+                        GNsv = ReadNsv(cwaDir, stagingRoot / "nsv");
+                        if (GNsv && gun != made.end() && sit != made.end())
+                        {
+                            GR::Vec3 seat0{0, 0, 0}; // the stock seat (the proxy's origin)
+                            for (auto& lod : GNsv->stock)
+                            {
+                                if (std::fabs(lod.resolution - 1000) < 1)
+                                {
+                                    if (const auto* p = SelectedPoint(lod, "proxy:m2gunner.01", 0))
+                                    {
+                                        seat0 = {p->x, p->y, p->z};
+                                    }
+                                }
+                            }
+                            auto emptyAt = [&](const char* name)
+                            {
+                                const auto it = GNsv->mine.empties.find(name);
+                                return it == GNsv->mine.empties.end() ? std::optional<GR::Vec3>()
+                                                                      : std::optional<GR::Vec3>(it->second.first);
+                            };
+                            const auto grip = emptyAt("grip"), stock = emptyAt("stock");
+                            if (!grip || !stock)
+                            {
+                                std::cerr << "  warning: the NSV has no Grip or Stock empty, its gunner stands"
+                                          << std::endl;
+                            }
+                            else
+                            {
+                                const GR::Vec3 right = Add(*grip, GR::Vec3{0, 0.03f, 0.10f}); // (the wrist: the hand reaches on from it)
+                                const GR::Vec3 left = Add(*stock, GR::Vec3{0.07f, 0, 0});
+                                GR::Vec3 drop, reached;
+                                std::array<GR::Vec3, 2> wrists{};
+                                SeatedM2Gunner(
+                                    skeleton, gun->second, sit->second, [](bool, const GR::Vec3&) { return GR::Vec3{}; },
+                                    drop, reached, &wrists);
+                                GR::Vec3 seat{seat0.x - drop.x, seat0.y, 0};
+                                // (neither hand more than 0.12 m further forward than he holds it)
+                                seat.z = std::min(right.z - wrists[0].z, left.z - wrists[1].z) + 0.12f;
+                                auto pose = SeatedM2Gunner(
+                                    skeleton, gun->second, sit->second,
+                                    [&](bool r, const GR::Vec3&)
+                                    { return Sub(r ? right : left, Add(seat, wrists[r ? 0 : 1])); },
+                                    drop, reached);
+                                GNsv->seatShift = Sub(seat, seat0);
+                                const std::string animName = fs::path(NsvGunnerRtm).stem().string();
+                                animSets["sitting"].push_back({animName, pose});
+                                animStates[animName].push_back(NsvGunnerState);
+                                applyEdits(animName, pose);
+                                auto data = GR::WriteRtm(pose);
+                                std::ofstream(staging / "a" / NsvGunnerRtm, std::ios::binary)
+                                    .write(reinterpret_cast<const char*>(data.data()),
+                                           static_cast<std::streamsize>(data.size()));
+                                std::ostringstream state;
+                                state << "\t\tclass " << NsvGunnerState << ": M2Gunner\n\t\t{\n\t\t\tfile=\"\\gr\\a\\"
+                                      << NsvGunnerRtm << "\";\n\t\t\tvariantsAI[]={\"" << NsvGunnerState
+                                      << "\",1};\n\t\t\tinterpolateWith[]={};\n\t\t\tequivalentTo=\"" << NsvGunnerState
+                                      << "\";\n\t\t};\n";
+                                GM2MediumMoves += state.str();
+                                std::cout << "  NSV gunner: seated " << GNsv->seatShift.x << " " << GNsv->seatShift.y
+                                          << " " << GNsv->seatShift.z << " m from the stock seat, his hands reaching "
+                                          << reached.x << " " << reached.y << " " << reached.z << " m" << std::endl;
+                            }
                         }
                     }
                     if (!animFolder.empty() && !FindBlender().empty())
@@ -13184,11 +13507,21 @@ void SetupMod(CLI::App& gr)
                     // Classes from the game config are redeclared with empty bodies and
                     // their bases, as stock addons do.
                     cfg << "class CfgManActions\n{\n};\nclass CfgMovesMC\n{\n};\n";
-                    // the medium-mount M2's gunner action (ManActGRM2MediumGunner),
-                    // a move only the Ghost Recon moves have
+                    // the medium-mount M2's and the NSV's gunner actions
+                    // (ManActGRM2MediumGunner, ManActGRNSVGunner), moves only the
+                    // Ghost Recon moves have
                     if (!GM2MediumMoves.empty())
                     {
-                        cfg << "class CfgVehicleActions\n{\n\tGRM2MediumGunner=\"" << M2MediumGunnerState << "\";\n};\n";
+                        cfg << "class CfgVehicleActions\n{\n";
+                        if (GM2MediumMoves.find(M2MediumGunnerState) != std::string::npos)
+                        {
+                            cfg << "\tGRM2MediumGunner=\"" << M2MediumGunnerState << "\";\n";
+                        }
+                        if (GM2MediumMoves.find(NsvGunnerState) != std::string::npos)
+                        {
+                            cfg << "\tGRNSVGunner=\"" << NsvGunnerState << "\";\n";
+                        }
+                        cfg << "};\n";
                     }
                     cfg << MakeMovesConfig(lines, plans, durations, "\\gr\\a\\", upperBody, gestures.str());
                     cfg << MakeMovesConfig(lines, westPlans, durations, "\\gr\\a\\", upperBody, gestures.str(),
@@ -13196,8 +13529,10 @@ void SetupMod(CLI::App& gr)
                     cfg << "class CfgVehicles\n{\n\tclass All\n\t{\n\t};\n\tclass AllVehicles: All\n\t{\n\t};\n"
                            "\tclass Land: AllVehicles\n\t{\n\t};\n\tclass Man: Land\n\t{\n\t};\n"
                            "\tclass Soldier: Man\n\t{\n\t};\n\tclass SoldierWB: Soldier\n\t{\n\t};\n";
-                    // the crew-served M2's gun (its gunner's move above, in the moves)
+                    // the crew-served M2's gun and the East's static NSV (their
+                    // gunners' moves above, in the moves)
                     cfg << BuildM2Medium(staging);
+                    cfg << BuildNsv(staging);
                     for (const auto& kit : SoldierKits)
                     {
                         cfg << "\tclass " << kit.className << ": SoldierWB\n\t{\n"
@@ -13518,6 +13853,11 @@ void SetupMod(CLI::App& gr)
                                  "\tclass SoldierWSaboteur: SoldierWB\n\t{\n\t};\n"
                                  "\tclass SoldierWSaboteurPipe: SoldierWSaboteur\n\t{\n\t};\n"
                                  "\tclass SoldierWSaboteurDay: SoldierWSaboteurPipe\n\t{\n\t};\n";
+                        // the stock static M2's gunner view across the whole screen (iron
+                        // sights, not a periscope: no bars at the sides)
+                        final << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n"
+                                 "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t};\n"
+                                 "\tclass M2StaticMG: M113\n\t{\n\t\tgunnerOpticsWide=1;\n\t};\n";
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
                                  "\"Put\"};\n\t};\n"

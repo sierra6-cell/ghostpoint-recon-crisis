@@ -1889,10 +1889,15 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
             LODShapeWithShadow* oShape = GetOpticsModel(person);
             if (oShape)
             {
-                // vehicle gunner optics are a 4:3 vignette — stretch when bars off.
-                const bool preserve4x3 = AspectRatio::ArePillarboxBarsEnabled();
+                // vehicle gunner optics are a 4:3 vignette — stretch when bars off;
+                // a gun's iron sights (gunnerOpticsWide) across the whole screen
+                const bool wide = person == _gunner && Type()->_gunnerOpticsWide;
+                const bool preserve4x3 = !wide && AspectRatio::ArePillarboxBarsEnabled();
                 Draw2D(oShape, 0, GetOpticsColor(person), /*preserveAspect4x3*/ preserve4x3);
-                Object::DrawWidescreenPillarbox();
+                if (!wide)
+                {
+                    Object::DrawWidescreenPillarbox();
+                }
             }
         }
     }
