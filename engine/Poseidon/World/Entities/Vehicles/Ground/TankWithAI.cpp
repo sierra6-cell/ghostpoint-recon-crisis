@@ -154,11 +154,41 @@ void Tank::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* tar
                 break;
             case AmmoShotShell:
             {
-                _gunClouds.Start(1.5f);
-                _gunFire.Start(0.1f, 1, false);
-                const float time = 1;
-                _fireDustTimeLeft = time;
-                _invFireDustTimeTotal = 1 / time;
+                // a tank gun's; a weapon's own (CfgWeapons gunCloudsTime,
+                // gunFireTime, gunFireDust, gunCloudsSpeed: a grenade launcher's light gun,
+                // the AGS-17, a puff of smoke and next to no flash)
+                float cloudsTime = 1.5f, fireTime = 0.1f, dustTime = 1;
+                _gunCloudsSpeed = 5;
+                if (const ParamEntry* cls =
+                        slot._weapon ? static_cast<const ParamEntry*>(slot._weapon->_parClass) : nullptr)
+                {
+                    if (const ParamEntry* e = cls->FindEntry("gunCloudsTime"))
+                    {
+                        cloudsTime = *e;
+                    }
+                    if (const ParamEntry* e = cls->FindEntry("gunFireTime"))
+                    {
+                        fireTime = *e;
+                    }
+                    if (const ParamEntry* e = cls->FindEntry("gunCloudsSpeed"))
+                    {
+                        _gunCloudsSpeed = *e;
+                    }
+                    if (const ParamEntry* e = cls->FindEntry("gunFireDust"))
+                    {
+                        dustTime = *e;
+                    }
+                }
+                _gunClouds.Start(cloudsTime);
+                if (fireTime > 0)
+                {
+                    _gunFire.Start(fireTime, 1, false);
+                }
+                if (dustTime > 0)
+                {
+                    _fireDustTimeLeft = dustTime;
+                    _invFireDustTimeTotal = 1 / dustTime;
+                }
             }
             break;
             case AmmoShotBullet:

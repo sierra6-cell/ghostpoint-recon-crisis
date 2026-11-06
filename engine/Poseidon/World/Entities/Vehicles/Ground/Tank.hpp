@@ -49,6 +49,9 @@ class TankType: public TankOrCarType
 	Animation _barrelRecoil;
 	float _barrelRecoilDistance = 0;
 	float _barrelRecoilTime = 0.1f;
+	// A belt's rounds (selections round1, round2...: from the feed outward),
+	// pulled one round towards the feed by each shot (Poseidon::ShiftBelt)
+	AutoArray<Animation> _beltRounds;
 
 	// wheels movement animation
 	// some wheels move up/down
@@ -92,6 +95,7 @@ class Tank: public TankOrCar
 		
 	WeaponFireSource _gunFire;
 	WeaponCloudsSource _gunClouds;
+	float _gunCloudsSpeed = 5; // m/s along the bore (the weapon's gunCloudsSpeed)
 
 	WeaponLightSource _mGunFire;
 	int _mGunFireFrames;

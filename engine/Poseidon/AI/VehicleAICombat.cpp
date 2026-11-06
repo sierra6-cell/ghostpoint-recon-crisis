@@ -2108,8 +2108,10 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     // little up, to meet the line of sight at the weapon's battle zero
     // (WeaponHandling::ZeroRange); otherwise it would follow the weapon model's
     // own axis, a few milliradians off the sights, differently on every weapon.
+    // A gun with sights set for range (its gunner's view: a static gun's leaf
+    // sight, Transport::SightRangeFor) likewise.
     if (QIsManual() && GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && slot._weapon &&
-        slot._weapon->_handheld && GScene && GScene->GetCamera())
+        (slot._weapon->_handheld || SightRangeFor(slot._weapon) > 0) && GScene && GScene->GetCamera())
     {
         if (const ShotShell* round = dyn_cast<ShotShell>(shell))
         {

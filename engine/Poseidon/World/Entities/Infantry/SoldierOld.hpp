@@ -821,7 +821,7 @@ class Man : public Person
     void DetectControlMode() const override;
     float SightRangeFor(const WeaponType* weapon) const override;
     // steps the current weapon's sights 100 m up (+1) or down (-1)
-    void StepSightRange(int step);
+    void StepSightRange(int step) override;
 
     int PassNum(int lod) override;
     void Draw(int level, ClipFlags clipFlags, const FrameBase& pos) override;

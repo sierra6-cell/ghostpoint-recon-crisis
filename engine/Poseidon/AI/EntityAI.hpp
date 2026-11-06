@@ -897,6 +897,9 @@ class EntityAI: public Entity
 	// the range a weapon's sights are set to (iron sights and plain scopes the
 	// player adjusts: Man), 0 where they are not
 	virtual float SightRangeFor(const WeaponType *weapon) const {return 0;}
+	// steps the selected weapon's sights 100 m up (+1) or down (-1) (Man; a
+	// gun's gunner, Transport)
+	virtual void StepSightRange(int step) {}
 
 	void OnAddImpulse(Vector3Par force, Vector3Par torque) override;
 

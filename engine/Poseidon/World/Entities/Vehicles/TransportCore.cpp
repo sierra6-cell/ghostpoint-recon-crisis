@@ -3,6 +3,7 @@
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Weapons/ProxyWeapon.hpp>
+#include <Poseidon/World/Entities/Weapons/WeaponHandling.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/UI/Settings/AspectRatio.hpp>
 #include <Poseidon/Core/Global.hpp>
@@ -2713,6 +2714,63 @@ float Transport::EyeSight() const
 {
     // (turned out, the commander looks over the hatch rim, not through his sight)
     return _sightHit[1] >= 1 && IsCommanderHidden() ? EffectTuning::BlindCommanderSight : 1.0f;
+}
+
+float Transport::SightRangeFor(const WeaponType* weapon) const
+{
+    if (!weapon || weapon->_sightRangeMax <= 0)
+    {
+        return 0;
+    }
+    for (int i = 0; i < _sightRangeWeapon.Size(); i++)
+    {
+        if (_sightRangeWeapon[i] == weapon)
+        {
+            return _sightRange[i];
+        }
+    }
+    // not set yet: its battle zero (zeroRange, else by its round's speed), to
+    // the nearest 100 m
+    float zero = 0;
+    if (const ParamEntry* entry = weapon->_parClass->FindEntry("zeroRange"))
+    {
+        zero = *entry;
+    }
+    for (int i = 0; zero <= 0 && i < NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = GetMagazineSlot(i);
+        if (slot._weapon == weapon && slot._magazine && slot._magazine->_type)
+        {
+            zero = WeaponHandling::ZeroRange(slot._magazine->_type->_initSpeed);
+        }
+    }
+    return std::clamp(std::round(zero / 100) * 100, 100.0f, weapon->_sightRangeMax);
+}
+
+void Transport::StepSightRange(int step)
+{
+    const int selected = SelectedWeapon();
+    if (selected < 0 || selected >= NMagazineSlots())
+    {
+        return;
+    }
+    const WeaponType* weapon = GetMagazineSlot(selected)._weapon;
+    const float now = SightRangeFor(weapon);
+    if (now <= 0)
+    {
+        return;
+    }
+    const float range = std::clamp(now + step * 100.0f, 100.0f, weapon->_sightRangeMax);
+    for (int i = 0; i < _sightRangeWeapon.Size(); i++)
+    {
+        if (_sightRangeWeapon[i] == weapon)
+        {
+            _sightRange[i] = range;
+            return;
+        }
+    }
+    _sightRangeWeapon.Add(weapon);
+    _sightRange.Add(range);
 }
 
 bool Transport::GetProxyCamera(Matrix4& transf, CameraType camType) const

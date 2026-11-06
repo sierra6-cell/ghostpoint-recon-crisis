@@ -2,6 +2,7 @@
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
@@ -274,20 +275,39 @@ void InGameUI::ProcessActions(AIUnit* unit)
     float scrollDelta = input.ConsumeCursorScroll();
     // Down the sights of a weapon whose sights set for range, the wheel (and
     // the action menu's keys) set the range instead: up farther, down nearer
+    // (a soldier's own weapon, or the gun he is the gunner of: its sights)
     Man* man = dyn_cast<Man>(unit->GetPerson());
-    const int weapon = man ? man->SelectedWeapon() : -1;
-    const bool sightRange = man && GWorld->CameraOn() == man && GWorld->GetCameraType() == CamGunner && weapon >= 0 &&
-                            weapon < man->NMagazineSlots() &&
-                            man->SightRangeFor(man->GetMagazineSlot(weapon)._weapon) > 0;
+    EntityAI* aimer = man;
+    if (man && GWorld->CameraOn() != man)
+    {
+        Transport* vehicle = dyn_cast<Transport>(unit->GetVehicleIn());
+        aimer = vehicle && vehicle->Gunner() == man ? vehicle : nullptr;
+    }
+    const int weapon = aimer ? aimer->SelectedWeapon() : -1;
+    const bool sightRange = aimer && GWorld->CameraOn() == aimer && GWorld->GetCameraType() == CamGunner &&
+                            weapon >= 0 && weapon < aimer->NMagazineSlots() &&
+                            aimer->SightRangeFor(aimer->GetMagazineSlot(weapon)._weapon) > 0;
     if (sightRange)
     {
         if (input.GetActionToDo(UAPrevAction) || scrollDelta > 0)
         {
-            man->StepSightRange(+1);
+            aimer->StepSightRange(+1);
         }
         if (input.GetActionToDo(UANextAction) || scrollDelta < 0)
         {
-            man->StepSightRange(-1);
+            aimer->StepSightRange(-1);
+        }
+        // (on foot the soldier's own keys do it: Soldier::KeyboardPilot)
+        if (aimer != man)
+        {
+            if (input.GetActionToDo(UASightRangeUp))
+            {
+                aimer->StepSightRange(+1);
+            }
+            if (input.GetActionToDo(UASightRangeDown))
+            {
+                aimer->StepSightRange(-1);
+            }
         }
         scrollDelta = 0;
     }

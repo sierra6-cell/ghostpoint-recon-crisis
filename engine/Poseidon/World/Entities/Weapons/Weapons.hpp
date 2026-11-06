@@ -358,6 +358,8 @@ public:
 	// back in place in barrelReturn seconds): towards the breech, from the muzzle
 	mutable AnimationSection _barrel;
 	mutable Vector3 _barrelBack;
+	// a belt's round parts from the feed outward (round4, round5...: ShiftBelt)
+	mutable AutoArray<const Animation *> _beltRounds;
 	float _barrelRecoil = 0, _barrelReturn = 0.1f;
 	// how far (degrees) each shot throws the aim to one side or the other
 	// (recoilShiftSide; the rifle twisting under a heavy recoil)
@@ -397,6 +399,9 @@ public:
 	void ShowParts(const PartState &state) const;
 	// The barrel moved as it is `sinceShot` seconds after a shot (in `level`).
 	void KickBarrel(LODShape *shape, int level, float sinceShot) const;
+	// its belt's rounds pulled one round towards the feed by a shot (sinceShot
+	// seconds ago; less than 0: none), over BeltPullTime (Poseidon::ShiftBelt)
+	void ShiftBelt(LODShape *shape, int level, float sinceShot) const;
 };
 
 const WeaponType *FindBinocularWeapon(const RefArray<WeaponType> &weapons);
