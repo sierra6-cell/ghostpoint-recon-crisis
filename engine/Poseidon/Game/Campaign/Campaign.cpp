@@ -2592,11 +2592,6 @@ void BuildMission()
     }
     // a friendly rifle squad attacking alongside (on the landing, in the
     // second Black Hawk, to its own LZ beside the team's)
-    // the M2 team, when the player chose to send it
-    if (s_mission.m2Team)
-    {
-        SpawnM2Team();
-    }
     if (s_mission.friendlySupport > 0)
     {
         const float dir = std::atan2(s_mission.objective.x - s_mission.insertion.x,
@@ -2653,6 +2648,12 @@ void BuildMission()
         {
             SpawnLift(from2, lz, from2, aboard, s_squads.front().group, "");
         }
+    }
+    // the M2 team, when the player chose to send it (after the fire teams:
+    // its position clear of theirs)
+    if (s_mission.m2Team)
+    {
+        SpawnM2Team();
     }
     int enemy = 0;
     for (const Spawned& s : s_spawned)
@@ -3265,38 +3266,43 @@ void UpdateCollapse()
 // the "Set up M2" action does); it holds its fire until the assault opens,
 // then fires on the objective.
 
-// Terrain between `from` (the gun, 1.2 m up) and `to` (a man, 1.5 m up) never
-// above the line between them.
-bool SeesOver(Pos from, Pos to)
+// How much of the objective the gun at `from` sees: the objective's middle
+// and six points 40 m round it (where its defenders are), each a man's
+// height up, seen from the gun's height (sitting behind the medium mount)
+// over the ground, the trees and the buildings between, as the AI's own
+// sight is (Landscape::Visible). The count of those seen.
+constexpr int ObjectiveViewPoints = 7;
+int ViewOfObjective(Pos from, Pos objective)
 {
     if (!GLandscape)
     {
-        return true;
+        return ObjectiveViewPoints;
     }
-    const float y0 = GLandscape->SurfaceY(from.x, from.z) + 1.2f, y1 = GLandscape->SurfaceY(to.x, to.z) + 1.5f;
-    for (int k = 1; k < 20; k++)
+    const Vector3 eye = ToVector(from) + Vector3(0, 1.1f, 0);
+    int seen = 0;
+    for (int k = 0; k < ObjectiveViewPoints; k++)
     {
-        const float t = k / 20.f;
-        const float x = from.x + (to.x - from.x) * t, z = from.z + (to.z - from.z) * t;
-        if (GLandscape->SurfaceY(x, z) > y0 + (y1 - y0) * t)
-        {
-            return false;
-        }
+        const float a = k * 6.2831853f / (ObjectiveViewPoints - 1);
+        const Pos p = k == 0 ? objective : Pos{objective.x + 40 * std::sin(a), objective.z + 40 * std::cos(a)};
+        const Vector3 target = ToVector(p) + Vector3(0, 1.5f, 0);
+        seen += GLandscape->Visible(eye, target, 0.3f, nullptr, nullptr, ObjIntersectView) >= 0.5f;
     }
-    return true;
+    return seen;
 }
 
 // The support-by-fire position: 300 to 600 m from the objective, 20 to 110
 // degrees off the team's line of approach, out of the woods but by them
-// when it can, with a view of the objective over the ground between, never
-// within 300 m of an enemy intel knows of, nor on a fire team's position;
-// higher ground first.
-Pos SupportByFirePosition(Pos objective, Pos approach)
+// when it can, never within 300 m of an enemy intel knows of nor on a fire
+// team's position; and above all with a view of the objective (at least 3
+// of its 7 points seen; the most seen first, then higher ground, the woods
+// by it, 450 m out). None with that view: the one that sees the most.
+Pos SupportByFirePosition(Pos objective, Pos approach, int* viewOut = nullptr)
 {
     const float bearing = std::atan2(approach.x - objective.x, approach.z - objective.z);
     const float objectiveY = GLandscape ? GLandscape->SurfaceY(objective.x, objective.z) : 0;
-    Pos best = Away(objective, approach, -400); // (none better: towards the approach, 400 m out)
+    Pos best = Away(objective, approach, -400); // (none at all: towards the approach, 400 m out)
     float bestScore = -1e9f;
+    int bestView = 0;
     for (float r = 300; r <= 600; r += 50)
     {
         for (int k = -14; k <= 14; k++)
@@ -3309,7 +3315,7 @@ Pos SupportByFirePosition(Pos objective, Pos approach)
             }
             const float a = bearing + off;
             const Pos p{objective.x + r * std::sin(a), objective.z + r * std::cos(a)};
-            if (!StandingGround(p) || Woods(p) || KnownEnemyNear(p, objective, 300) || !SeesOver(p, objective))
+            if (!StandingGround(p) || Woods(p) || KnownEnemyNear(p, objective, 300))
             {
                 continue;
             }
@@ -3322,14 +3328,21 @@ Pos SupportByFirePosition(Pos objective, Pos approach)
             {
                 continue;
             }
+            const int view = ViewOfObjective(p, objective);
             const float height = GLandscape ? GLandscape->SurfaceY(p.x, p.z) - objectiveY : 0;
-            const float score = height + (WoodsDistance(p, 60) < 60 ? 15.f : 0.f) - std::fabs(r - 450) * 0.02f;
+            const float score = (view >= 3 ? 1000.f : 0.f) + view * 40.f + height +
+                                (WoodsDistance(p, 60) < 60 ? 15.f : 0.f) - std::fabs(r - 450) * 0.02f;
             if (score > bestScore)
             {
                 best = p;
                 bestScore = score;
+                bestView = view;
             }
         }
+    }
+    if (viewOut)
+    {
+        *viewOut = bestView;
     }
     return best;
 }
@@ -3357,13 +3370,14 @@ void SpawnM2Team()
     s_m2.name = M2Callsign;
     s_m2.group = team.group;
     s_m2.soldiers = team.soldiers;
-    s_m2.position = SupportByFirePosition(s_mission.objective, s_mission.insertion);
+    int view = 0;
+    s_m2.position = SupportByFirePosition(s_mission.objective, s_mission.insertion, &view);
     s_m2Facing = std::atan2(s_mission.objective.x - s_m2.position.x, s_mission.objective.z - s_m2.position.z) * 57.29578f;
     s_m2Phase = M2Phase::Moving;
     s_spawned.push_back(std::move(team));
     FixedMarker("gpc_m2", s_m2.position, "Dot", "ColorBlue", std::string(M2Callsign) + " (M2): support by fire");
-    LOG_INFO(Mission, "Campaign: {} (the M2 team) to its support-by-fire position {:.0f} m from the objective",
-             M2Callsign, Distance(s_m2.position, s_mission.objective));
+    LOG_INFO(Mission, "Campaign: {} (the M2 team) to its support-by-fire position {:.0f} m from the objective (sees {} of {} points of it)",
+             M2Callsign, Distance(s_m2.position, s_mission.objective), view, ObjectiveViewPoints);
 }
 
 void UpdateM2Team()

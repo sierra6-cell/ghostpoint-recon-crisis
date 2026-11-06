@@ -284,10 +284,13 @@ hours it is not refreshed.
 - The M2 team (Delta): once 2 sites are held, an assault's offer can send
   it, for that mission only (12 manpower, a tick on the campaign screen).
   Three men with the gun in its parts (receiver, tripod, barrel bag and
-  ammunition) go on foot, leg by leg, to a support-by-fire position: 300 to
+  ammunition) go on foot, leg by leg, to a support-by-fire position with a
+  view of the objective (its middle and six points 40 m round it checked
+  from the gun's height over the ground, the trees and the buildings, as the
+  AI's own sight is: 3 of the 7 at least, the most first): 300 to
   600 m from the objective, 20 to 110 degrees off your line of approach, out
-  of the woods but by them, with a view of the objective over the ground
-  between, higher ground first, never within 300 m of an enemy intel knows
+  of the woods but by them,
+  higher ground first, never within 300 m of an enemy intel knows
   of nor on a fire team's position (on your map). There they set the M2 up
   (as its own "Set up M2" does: the gunner on it, the assistant at his
   left, the ammunition bearer behind), report in, and hold their fire until
