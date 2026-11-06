@@ -564,6 +564,8 @@ class Man : public Person
     mutable const Magazine* _loadMagazine = nullptr;
     mutable float _loadTotal = 0;
     mutable float _loadFrom = 0;
+    bool _loadCaseThrown = false; // (its spent case thrown out in this reload: ThrowLoadedCase)
+    void ThrowLoadedCase();
     CloudletSource _muzzleFlash; // for weapons without a "zasleh" flash of their own
 
     Ref<IWave> _soundStep;

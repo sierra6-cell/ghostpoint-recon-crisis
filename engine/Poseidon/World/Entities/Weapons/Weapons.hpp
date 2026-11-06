@@ -380,6 +380,10 @@ public:
 	mutable AnimationRotation _venturi;
 	mutable Vector3 _casingOut;
 	mutable int _casingPart = -1;
+	// the spent case thrown out (CfgVehicles loadCasing: a thing falling to the
+	// ground) from "casing start", along to "casing end"; none: it slides out
+	mutable Ref<VehicleType> _loadCasing;
+	mutable Vector3 _casingStart;
 
 public:
 	WeaponType();
@@ -424,6 +428,12 @@ public:
 	// its reload (0 to 1; -1: none, closed), in `level`
 	void AnimateLoad(LODShape *shape, int level, float progress) const;
 	bool LoadSequence() const {return _loadSequence;}
+	// its spent case's thing (null: none), where it leaves the model and its way
+	// out (model space), and how far through the reload it is thrown
+	VehicleType *LoadCasing() const {return _loadCasing;}
+	Vector3 CasingStart() const {return _casingStart;}
+	Vector3 CasingOut() const {return _casingOut;}
+	static float LoadEjectProgress();
 };
 
 const WeaponType *FindBinocularWeapon(const RefArray<WeaponType> &weapons);

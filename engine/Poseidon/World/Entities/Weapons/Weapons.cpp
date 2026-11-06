@@ -820,7 +820,20 @@ void WeaponType::InitShape() const
                     Shape* mem = _model->MemoryLevel();
                     if (mem && mem->PointIndex("casing start") >= 0 && mem->PointIndex("casing end") >= 0)
                     {
-                        _casingOut = mem->NamedPosition("casing end") - mem->NamedPosition("casing start");
+                        _casingStart = mem->NamedPosition("casing start");
+                        _casingOut = mem->NamedPosition("casing end") - _casingStart;
+                    }
+                    // (thrown out as a thing of its own, where it has one)
+                    _loadCasing.Free();
+                    const RStringB casing = _parClass->FindEntry("loadCasing") ? RStringB((*_parClass) >> "loadCasing")
+                                                                               : RStringB();
+                    if (casing.GetLength() > 0 && _casingOut.SquareSize() > 0)
+                    {
+                        if (VehicleType* type = dynamic_cast<VehicleType*>(VehicleTypes.New(casing)))
+                        {
+                            _loadCasing = type;
+                            _loadCasing->VehicleAddRef();
+                        }
                     }
                     _model->AllowAnimation();
                 }
@@ -849,6 +862,11 @@ void WeaponType::DeinitShape() const
     _partMagazines.Clear();
     _barrel.Deinit();
     _venturi.Deinit();
+    if (_loadCasing)
+    {
+        _loadCasing->VehicleRelease();
+        _loadCasing.Free();
+    }
     _beltRounds.Clear();
 }
 
@@ -859,7 +877,7 @@ namespace
 // LoadEjectTo), the new round through its places 1 to 4 (from LoadRoundFrom,
 // LoadRoundEach apart), seated in the last (LoadSeat), the venturi swung shut
 // (from LoadClosing)
-constexpr float LoadOpened = 0.15f;
+constexpr float LoadOpened = 0.12f;
 constexpr float LoadEjectFrom = 0.15f;
 constexpr float LoadEjectTo = 0.35f;
 constexpr float LoadRoundFrom = 0.35f;
@@ -895,6 +913,11 @@ float LoadVenturiOpen(float p)
     return (1 - p) / (1 - LoadClosing);
 }
 } // namespace
+
+float WeaponType::LoadEjectProgress()
+{
+    return LoadEjectFrom;
+}
 
 void WeaponType::AnimateLoad(LODShape* shape, int level, float progress) const
 {
@@ -976,7 +999,11 @@ void WeaponType::ShowParts(const PartState& state) const
                 }
                 else if (kind == PartCasing)
                 {
-                    hide = !loading || p < LoadEjectFrom || p >= LoadEjectTo;
+                    // the spent case in the tube from the shot until the venturi is
+                    // open; then thrown out as a thing of its own (Man), or slid out
+                    const bool inTube = loading ? p < LoadEjectFrom : state.ammo == 0;
+                    const bool sliding = _loadCasing.GetRef() == nullptr && loading && p >= LoadEjectFrom && p < LoadEjectTo;
+                    hide = !inTube && !sliding;
                 }
                 else if (kind > PartRound)
                 {

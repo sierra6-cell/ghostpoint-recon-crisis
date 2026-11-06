@@ -11260,6 +11260,7 @@ std::map<std::string, std::string> GM2PartModels; // CfgWeapons class -> model
 // user's Casing_ejection_direction, 0.6 m along it). Its CfgWeapons lines
 // (the model, its parts), "" without the .blend.
 std::string GCarlGustafConfig;
+std::string GCarlGustafCasing; // CfgVehicles: its spent case, thrown out
 std::vector<std::string> GCarlGustafParts;
 std::string BuildCarlGustaf(const fs::path& cwaDir, const fs::path& staging, const fs::path& work)
 {
@@ -11424,8 +11425,60 @@ std::string BuildCarlGustaf(const fs::path& cwaDir, const fs::path& staging, con
         if (eject != dump.empties.end())
         {
             const GR::Vec3 at = Add(eject->second.first, shift);
+            const GR::Vec3 dir = Unit(eject->second.second);
             addPoint("casing start", at);
-            addPoint("casing end", Add(at, Scale(Unit(eject->second.second), 0.6f)));
+            addPoint("casing end", Add(at, Scale(dir, 0.6f)));
+            // the spent case on its own, thrown out to fall to the ground
+            // (Man::ThrowLoadedCase): in the frame it leaves the weapon in,
+            // "casing start" its origin, along `dir` its Z (the engine's
+            // SetDirectionAndUp: up as near the vertical, aside up x dir)
+            GR::Vec3 up = Sub(GR::Vec3{0, 1, 0}, Scale(dir, Dot(GR::Vec3{0, 1, 0}, dir)));
+            up = Unit(up);
+            const GR::Vec3 aside = Cross(up, dir);
+            auto toCase = [&](const GR::Vec3& v) { return GR::Vec3{Dot(v, aside), Dot(v, up), Dot(v, dir)}; };
+            M2Mesh casing;
+            std::map<int, int> remap;
+            for (const auto& t : mesh.tris)
+            {
+                if (!mesh.groups[t.vertex[0]].count("casing"))
+                {
+                    continue;
+                }
+                M2Mesh::Tri c = t;
+                for (int k = 0; k < 3; k++)
+                {
+                    auto [it, added] = remap.try_emplace(t.vertex[k], static_cast<int>(casing.points.size()));
+                    if (added)
+                    {
+                        casing.points.push_back(toCase(Sub(Add(mesh.points[t.vertex[k]], shift), at)));
+                        casing.groups.emplace_back();
+                    }
+                    c.vertex[k] = it->second;
+                    c.normal[k] = toCase(t.normal[k]);
+                }
+                casing.tris.push_back(c);
+            }
+            if (!casing.tris.empty())
+            {
+                MLODW::WriterLod visual;
+                visual.resolution = stockVisual->resolution;
+                AddMesh(visual, casing, textureOf);
+                // its geometry (its own shape, a kilogram: the physics it falls by)
+                MLODW::WriterLod geometry;
+                geometry.resolution = MLODW::LodGeometry;
+                AddMesh(geometry, casing, [](int) { return std::string(); });
+                geometry.mass.assign(geometry.points.size(), 1.0f / std::max<size_t>(1, geometry.points.size()));
+                const auto caseBytes = MLODW::WriteMlod({visual, geometry});
+                std::ofstream(staging / "w" / "cg_casing.p3d", std::ios::binary)
+                    .write(reinterpret_cast<const char*>(caseBytes.data()),
+                           static_cast<std::streamsize>(caseBytes.size()));
+                cfg << "\t\tloadCasing=\"GR_CGCasing\";\n";
+                GCarlGustafCasing = "\tclass Thing: All\n\t{\n\t};\n\tclass ThingEffect: Thing\n\t{\n\t};\n"
+                                    "\tclass FxCartridge: ThingEffect\n\t{\n\t};\n"
+                                    "\tclass GR_CGCasing: FxCartridge\n\t{\n\t\tmodel=\"\\gr\\w\\cg_casing\";\n"
+                                    "\t\tdisplayName=\"Carl Gustav case\";\n\t\ttimeToLive=30;\n"
+                                    "\t\tdisappearAtContact=0;\n\t};\n";
+            }
         }
     }
     const auto bytes = MLODW::WriteMlod(lods);
@@ -14199,6 +14252,7 @@ void SetupMod(CLI::App& gr)
                     // gunners' moves above, in the moves)
                     cfg << BuildM2Medium(staging);
                     cfg << BuildEastGuns(staging);
+                    cfg << GCarlGustafCasing; // (the Carl Gustav's spent case: BuildCarlGustaf)
                     for (const auto& kit : SoldierKits)
                     {
                         cfg << "\tclass " << kit.className << ": SoldierWB\n\t{\n"

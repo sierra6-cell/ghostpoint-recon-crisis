@@ -22,6 +22,7 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
 #include <Random/randomGen.hpp>
+#include <Poseidon/World/Scene/Thing.hpp>
 
 namespace Poseidon
 {
@@ -411,11 +412,58 @@ void Man::KeepDisposableLaunchers(float deltaT)
     }
 }
 
+// A loaded weapon's spent case, thrown out once its reload gets so far
+// (WeaponType::LoadEjectProgress): its thing (loadCasing) leaving the weapon's
+// "casing start" along to "casing end", as the weapon is held (or carried),
+// to fall to the ground.
+void Man::ThrowLoadedCase()
+{
+    const int weaponIndex = Type()->_secWeaponIndex;
+    const WeaponType* weapon = nullptr;
+    for (int i = 0; i < NMagazineSlots() && !weapon; i++)
+    {
+        const WeaponType* w = GetMagazineSlot(i)._weapon;
+        weapon = w && w->LoadSequence() && w->LoadCasing() ? w : nullptr;
+    }
+    if (!weapon || weaponIndex < 0)
+    {
+        return;
+    }
+    const float progress = PartStateOf(weapon).loadProgress;
+    if (progress < 0 || progress >= 1)
+    {
+        _loadCaseThrown = false;
+        return;
+    }
+    if (_loadCaseThrown || progress < WeaponType::LoadEjectProgress() || !EnableVisualEffects(SimulateVisibleNear))
+    {
+        return;
+    }
+    _loadCaseThrown = true;
+    Shape* proxies = _shape->MemoryLevel();
+    if (!proxies || weaponIndex >= proxies->NProxies())
+    {
+        return;
+    }
+    const Matrix4 held = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxies->Proxy(weaponIndex));
+    const Vector3 out = weapon->CasingOut().Normalized();
+    Matrix4 at;
+    at.SetDirectionAndUp(out, VUp);
+    at.SetPosition(weapon->CasingStart());
+    const Matrix4 pos = Transform() * held * at;
+    const Vector3 vel = Speed() + Transform().Rotate(held.Rotate(out * (1.5f + GRandGen.RandomValue())));
+    CreateThing(weapon->LoadCasing(), pos, vel);
+}
+
 void Man::Simulate(float deltaT, SimulationImportance prec)
 {
     if (!_isDead && InventoryRules::Active())
     {
         KeepDisposableLaunchers(deltaT);
+    }
+    if (!_isDead)
+    {
+        ThrowLoadedCase();
     }
     if (_ladderBuilding && _ladderIndex >= 0)
     {
