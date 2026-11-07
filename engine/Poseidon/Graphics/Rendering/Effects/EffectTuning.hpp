@@ -376,6 +376,18 @@ constexpr float HitSparkSize = 0.06f;       // metres
 constexpr float HitSparkTime = 0.35f;       // seconds
 constexpr float HitSparkSpeedMin = 4.0f;    // m/s
 constexpr float HitSparkSpeedMax = 14.0f;
+// ... more sparks where it goes through (MetalStrikePierced: few where it does
+// not), and grey smoke off the metal rather than dust (Crater::SetMetalStrike),
+// more where it does not go through
+constexpr float HitSparksPierced = 1.6f;   // x HitSparkCount
+constexpr float HitSparksStopped = 0.5f;
+constexpr float MetalStrikeSmokePierced = 0.5f;
+constexpr float MetalStrikeSmokeStopped = 1.0f;
+constexpr float MetalStrikeSmokeAlpha = 0.045f;   // absolute (the impact dust 0.035)
+inline const Color MetalStrikeSmokeColor(0.48f, 0.48f, 0.47f); // a neutral grey
+constexpr float MetalStrikeSmokeRise = 0.25f;     // m/s at most
+constexpr float MetalStrikeSmokeSize = 0.5f; // x the dust's size
+constexpr float MetalStrikeSmokeTime = 5.0f; // seconds each puff takes to fade
 // Rounds going through (ShotShell::PassThrough), penetration in mm of steel:
 // a soldier stops ManPenetration of it, a vehicle its armour where struck
 // (CfgGRArmor; from above when falling more steeply than ArmorTopAngle, the

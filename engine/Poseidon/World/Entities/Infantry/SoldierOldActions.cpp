@@ -495,7 +495,15 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
         const ActionMap* toMap = to != MoveIdNone ? Type()->GetActionMap(to) : nullptr;
         return toMap && toMap->GetUpDegree() == ManPosWeapon;
     };
-    if (input.GetMoveUp() > 0.1f)
+    // A launcher or binoculars up: their changes of stance are quick blends, so
+    // one press makes one change (the key held on, or pressed while one is under
+    // way, does not go on to the next, which would undo it or put them away).
+    const bool upKey = input.GetMoveUp() > 0.1f;
+    const bool downKey = input.GetMoveDown() > 0.1f;
+    const bool heldUp = LauncherSelected() || BinocularSelected();
+    const bool settling = heldUp && (_stanceKeyHeld || _queueMove.Size() > 0);
+    _stanceKeyHeld = upKey || downKey;
+    if (upKey && !settling)
     {
         selAction = ManActUp;
         forceAction = true;
@@ -515,7 +523,7 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
             }
         }
     }
-    else if (input.GetMoveDown() > 0.1f)
+    else if (downKey && !settling)
     {
         selAction = ManActDown;
         forceAction = true;
@@ -537,7 +545,8 @@ void Soldier::KeyboardPilot(float deltaT, SimulationImportance prec)
     }
     else if (BinocularSelected())
     {
-        selAction = ManActBinocOn;
+        // (from the launcher's stances, put away first: they have no binoculars)
+        selAction = actPos == ManPosWeapon ? ManActWeaponOff : ManActBinocOn;
     }
     else if (IsBinocularInMove())
     {

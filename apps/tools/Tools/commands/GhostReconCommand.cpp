@@ -4004,6 +4004,11 @@ void AddLauncherMoves(std::vector<std::string>& lines)
         // (no blend with the rifle's: raised and put away through the draw,
         // CombatToWeaponStand, and the stow, WeaponStandToCombat)
         group("WeaponStandKneel", "0.8", {"WeaponStand", "Weapon"});
+        // the binoculars kept up from one stance to another (BinocActions'
+        // up and down below)
+        group("BinocStandKneel", "0.6", {"Binoc", "BinocCrouch"});
+        group("BinocKneelProne", "0.5", {"BinocCrouch", "BinocLying"});
+        group("BinocStandProne", "0.4", {"Binoc", "BinocLying"});
         lines.insert(lines.begin() + close, extra.begin(), extra.end());
     }
     // States, on the rifle's standing ones (their speeds, deaths, transitions).
@@ -4074,9 +4079,10 @@ void AddLauncherMoves(std::vector<std::string>& lines)
         set("weaponOn", "WeaponStand");
         set("weaponOff", "Combat");
         set("handGunOn", "HandGunStand");
-        set("up", "WeaponStand");
+        // (as with the rifle: up kneels, with the launcher; down lies, putting it away)
+        set("up", "Weapon");
         set("combat", "WeaponStand");
-        set("down", "Weapon");
+        set("down", "Lying");
         set("crouch", "Weapon");
         set("die", "CombatDying");
         for (const char* d : dirs)
@@ -4098,6 +4104,15 @@ void AddLauncherMoves(std::vector<std::string>& lines)
     setAction("StandActions", "weaponOn", "WeaponStand");
     setAction("WeaponActions", "up", "WeaponStand");
     setAction("WeaponActions", "combat", "WeaponStand");
+    // the binoculars kept up through a change of stance, as the rifle's keys
+    // change it: up from standing kneels, up from kneeling or lying stands,
+    // down lies (BinocStandKneel...)
+    setAction("BinocActions", "up", "BinocCrouch");
+    setAction("BinocActions", "down", "BinocLying");
+    setAction("BinocCrouchActions", "up", "Binoc");
+    setAction("BinocCrouchActions", "down", "BinocLying");
+    setAction("BinocLyingActions", "up", "Binoc");
+    setAction("BinocLyingActions", "down", "BinocLying");
 }
 
 // Moving (walking, running, crawling, turning) and changing stance play this
@@ -9740,6 +9755,14 @@ if mode == "weapon":
         p = closed.matrix_world.translation
         lines.append("E %s_hinge %r %r %r %r %r %r" % (name[:-6], p.x, p.y, p.z, axis.x, axis.y, axis.z))
         lines.append("E %s_angle 0 0 0 %r 0 0" % (name[:-6], angle))
+    # a round's places (Round1 to Round4, the same round placed by turns): each
+    # one's origin with its X axis, "roundN_fx", and with its Y, "roundN_fy"
+    for name, ob in objects.items():
+        if ob.type == 'MESH' and name.startswith("round") and name[5:].isdigit():
+            p = ob.matrix_world.translation
+            r = ob.matrix_world.to_3x3().normalized()
+            for axis, v in (("fx", r.col[0]), ("fy", r.col[1])):
+                lines.append("E %s_%s %r %r %r %r %r %r" % (name, axis, p.x, p.y, p.z, v.x, v.y, v.z))
 with open(out, "w", encoding="utf-8") as f:
     f.write("\n".join(lines) + "\n")
 )PY";
@@ -11282,6 +11305,23 @@ std::string BuildCarlGustaf(const fs::path& cwaDir, const fs::path& staging, con
             // (the dump's axis is Y/Z swapped like the points: a turn's sense
             // flips with the handedness)
             cfg << "\t\tventuriAngle=" << -angle->second.second.x << ";\n";
+        }
+        // the new round's places, as frames for it to slide through
+        // ("load roundN" its origin, "load roundN x" and "load roundN y" 10 cm
+        // along its axes: WeaponType::AnimateLoad)
+        for (int n = 1; n <= 4; n++)
+        {
+            const std::string round = "round" + std::to_string(n);
+            const auto fx = dump.empties.find(round + "_fx");
+            const auto fy = dump.empties.find(round + "_fy");
+            if (fx == dump.empties.end() || fy == dump.empties.end())
+            {
+                continue;
+            }
+            const GR::Vec3 o = Add(fx->second.first, shift);
+            addPoint("load " + round, o);
+            addPoint("load " + round + " x", Add(o, Scale(Unit(fx->second.second), 0.1f)));
+            addPoint("load " + round + " y", Add(o, Scale(Unit(fy->second.second), 0.1f)));
         }
         const auto eject = dump.empties.find("casing_ejection_direction");
         if (eject != dump.empties.end())
@@ -14339,10 +14379,11 @@ void SetupMod(CLI::App& gr)
                     // the helicopters'); and the M82's .50 BMG: a man killed with one
                     // shot and torn as by a blast, knocked, a big puff of dust
                     // (penetration in mm of steel at the muzzle: the stock rifles'
-                    // 5.56/5.45 mm, the machine guns' 7.62 mm, the 12.7 mm's AP)
+                    // 5.56/5.45 mm, the machine guns' 7.62 mm, the 12.7 mm's AP;
+                    // every 12.7 mm, the M2's and NSV's too, wounds as the M82's)
                     stock << "\tclass BulletSingle: Default\n\t{\n\t\tpenetration=4.5;\n\t};\n"
                              "\tclass Bullet7_6: BulletSingle\n\t{\n\t\tpenetration=9;\n\t};\n"
-                             "\tclass Bullet12_7: Bullet7_6\n\t{\n\t\tpenetration=22;\n\t\thitSparks=1;\n\t};\n"
+                             "\tclass Bullet12_7: Bullet7_6\n\t{\n\t\tpenetration=22;\n\t\thitSparks=1;\n\t\tblastWound=1;\n\t};\n"
                              "\tclass ExplosiveBullet: BulletSingle\n\t{\n\t\thitSparks=1;\n\t};\n"
                              "\tclass GR_Bullet50: Bullet12_7\n\t{\n\t\thit=45;\n\t\tindirectHit=6;\n"
                              "\t\tindirectHitRange=0.3;\n\t\tknockback=60;\n\t\tblastWound=1;\n\t\timpactDust=1.25;\n\t};\n";

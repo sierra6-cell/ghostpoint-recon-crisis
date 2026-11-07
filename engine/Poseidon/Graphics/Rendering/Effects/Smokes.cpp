@@ -1510,6 +1510,22 @@ void Crater::SetCannonShell()
     _dust.SetFades(EffectTuning::CannonSmokeGrowUp, 0.2f, EffectTuning::CannonSmokeFadeOut);
 }
 
+void Crater::SetMetalStrike(float smoke)
+{
+    if (_isSmoke || _isBlood || _isWater)
+    {
+        return;
+    }
+    // a thin grey haze off the metal, smaller than dust and drifting slowly up,
+    // as much as `smoke` makes it
+    _dust.SetColor(EffectTuning::MetalStrikeSmokeColor);
+    _dust.SetAlpha(EffectTuning::MetalStrikeSmokeAlpha * smoke);
+    _dust.SetSize(_dust.GetSize() * EffectTuning::MetalStrikeSmokeSize * (0.6f + 0.4f * smoke), _dust.GetSourceSize());
+    _dust.SetSpeed(VUp * EffectTuning::MetalStrikeSmokeRise);
+    _dust.SetClimbRate(0.0f, 0.0f, EffectTuning::MetalStrikeSmokeRise);
+    _dust.SetFades(_dust.GetGrowUp(), _dust.GetFadeIn(), EffectTuning::MetalStrikeSmokeTime);
+}
+
 void Crater::Simulate(float deltaT, SimulationImportance prec)
 {
     // consider: server-side simulation?

@@ -506,6 +506,9 @@ public:
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 	// a rapid-fire cannon's shell: a small puff of smoke, soon gone
 	void SetCannonShell();
+	// a heavy round (12.7 mm) on a vehicle's armour: a puff of grey smoke off
+	// the metal rather than dust, `smoke` as much (more where it does not go through)
+	void SetMetalStrike(float smoke);
 
 	bool IsAnimated( int level ) const override {return false;} // appearence changed with Animate
 	bool IsAnimatedShadow( int level ) const override {return false;} // shadow changed with Animate

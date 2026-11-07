@@ -565,6 +565,7 @@ class Man : public Person
     mutable float _loadTotal = 0;
     mutable float _loadFrom = 0;
     bool _loadCaseThrown = false; // (its spent case thrown out in this reload: ThrowLoadedCase)
+    bool _stanceKeyHeld = false;  // up or down held (a launcher's or binoculars' one change a press)
     void ThrowLoadedCase();
     CloudletSource _muzzleFlash; // for weapons without a "zasleh" flash of their own
 

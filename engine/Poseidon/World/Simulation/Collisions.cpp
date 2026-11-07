@@ -955,6 +955,16 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
                 CraterOnVehicle* cov = new CraterOnVehicle(shape, VehicleTypes.New("crateronvehicle"), timeToLive,
                                                            scale * 0.5, directHit, rPos, rDir);
                 crater = cov;
+                // a heavy round (hitSparks) on a vehicle: grey smoke off the
+                // metal, not dust; more where it is stopped, less where it goes on
+                const ParamEntry* sparks = type->GetParamEntry().FindEntry("hitSparks");
+                const ShotShell* shell = dyn_cast<ShotShell>(shot);
+                if (sparks && static_cast<int>(*sparks) != 0 && !dyn_cast<Man>(directHit) &&
+                    dyn_cast<EntityAI>(directHit))
+                {
+                    cov->SetMetalStrike(shell && shell->Piercing() ? EffectTuning::MetalStrikeSmokePierced
+                                                                   : EffectTuning::MetalStrikeSmokeStopped);
+                }
             }
             else
             {

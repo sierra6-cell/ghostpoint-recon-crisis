@@ -384,6 +384,11 @@ public:
 	// ground) from "casing start", along to "casing end"; none: it slides out
 	mutable Ref<VehicleType> _loadCasing;
 	mutable Vector3 _casingStart;
+	// the new round's places, round1 to round4 ("load roundN": its origin and
+	// two axes), the seated round (round4, `_seatPart`) slid through them
+	mutable Vector3 _loadFrames[4][3];
+	mutable bool _loadFramesValid = false;
+	mutable int _seatPart = -1;
 
 public:
 	WeaponType();
