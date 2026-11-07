@@ -5,6 +5,7 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/AICenter.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
+#include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/AI/Path/AITypes.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
@@ -21,6 +22,7 @@
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+#include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Poseidon/World/MapTypes.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -30,6 +32,7 @@
 #ifdef DebugLog
 #undef DebugLog
 #endif
+#include <Random/randomGen.hpp>
 #include <imgui.h>
 
 #include <algorithm>
@@ -76,6 +79,8 @@ struct Spawned
     int maxSeen = 0;
     Vector3 seenAt;
     int marker = -1; // its "enemy seen" map marker (gpc_seen<n>), -1: none yet
+    std::vector<char> down; // each soldier seen dead already (UpdateEnemyAlert)
+    bool onAlert = false;   // put on alert by a man of theirs killed near it
 };
 
 Phase s_phase = Phase::Idle;
@@ -162,6 +167,8 @@ struct Squad
     Pos leg;             // where its current move order goes
     bool clearing = false; // at the objective, seeking and destroying
     bool lostCalled = false; // all down: the player has called it on the radio
+    int smokes = 0;          // smoke grenades thrown in the assault (SquadSmoke)
+    int aliveAtSmoke = 0;    // its men alive at the last one
 };
 std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
 // the M2 team (Delta): see SpawnM2Team
@@ -228,6 +235,9 @@ std::vector<Walker> s_walkers;
 // a patrol or checkpoint has seen the team before the assault: the
 // garrison warned, a group sent to reinforce it, fewer points
 bool s_alerted = false;
+bool s_playerEngaged = false;        // the player has fired on the objective's defenders
+float s_nextShare = 0;               // the sides' sightings passed round next (UpdateKnowledge)
+float s_playerFireHandled = -1e9f;   // the player's last round looked at
 bool s_collapsed = false; // the patrols near have fallen back on the objective
 bool s_secondaryDone = false; // the checkpoint on the way in cleared
 float s_outroStart = 0;        // the outro began (s_clock)
@@ -272,6 +282,28 @@ void WriteSave()
     std::ofstream out(path, std::ios::binary);
     out << Save(s_state);
     LOG_INFO(Mission, "Campaign: saved turn {} to {}", s_state.turn, path.string());
+}
+
+// The campaign as it stood when the running mission began (its save copied
+// aside, <world>.gpc.start): a restart of the mission puts it back, so nothing
+// that happened in it counts (men lost, the alarm, the turn). s_canRestart:
+// that copy is the running (or just ended) mission's.
+bool s_canRestart = false;
+int s_restartOffer = -1; // the mission restarted: picked again on the screen
+
+std::filesystem::path StartPath(const std::string& world)
+{
+    auto path = SavePath(world);
+    path += ".start";
+    return path;
+}
+
+void KeepStart()
+{
+    std::error_code ec;
+    std::filesystem::copy_file(SavePath(s_state.world), StartPath(s_state.world),
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    s_canRestart = !ec;
 }
 
 bool ReadSave(const std::string& world, CampaignState& state)
@@ -2003,9 +2035,28 @@ void Walk(const Spawned& spawned, std::vector<Pos> points)
     w.group = spawned.group;
     w.soldiers = spawned.soldiers;
     w.points = std::move(points);
-    Waypoints(spawned.group, "gpcampgroup setBehaviour \"SAFE\"; gpcampgroup setSpeedMode \"LIMITED\"; {[_x] "
-                             "allowGetIn false} forEach units gpcampgroup");
+    // at a walk; where there has been fighting lately (the lines on alert
+    // there), weapons up and watchful
+    const bool wary = DefenceAlert(s_state, w.points.front(), s_mission.start);
+    Waypoints(spawned.group, std::string("gpcampgroup setBehaviour \"") + (wary ? "AWARE" : "SAFE") +
+                                 "\"; gpcampgroup setSpeedMode \"LIMITED\"; {[_x] allowGetIn false} forEach units "
+                                 "gpcampgroup");
     s_walkers.push_back(std::move(w));
+}
+
+// Each man's own pace: a man sent with doMove leads a subgroup of his own,
+// which keeps the default speed (a run, a sprint) whatever the group's.
+void PaceOf(const std::vector<OLink<EntityAI>>& soldiers, SpeedMode speed)
+{
+    for (const auto& man : soldiers)
+    {
+        Person* person = man ? dyn_cast<Person>(man.GetLink()) : nullptr;
+        AIUnit* unit = person ? person->Brain() : nullptr;
+        if (AISubgroup* subgroup = unit ? unit->GetSubgroup() : nullptr)
+        {
+            subgroup->SetSpeedMode(speed);
+        }
+    }
 }
 
 // `count` points round `centre`, `radius` out.
@@ -2355,6 +2406,9 @@ void BuildMission()
     s_lastDefendersShown = false;
     s_walkers.clear();
     s_alerted = false;
+    s_playerEngaged = false;
+    s_nextShare = 0;
+    s_playerFireHandled = Glob.time.toFloat();
     s_collapsed = false;
     s_secondaryDone = false;
     s_seats.clear();
@@ -2634,7 +2688,8 @@ void BuildMission()
         for (int t = 0; t < teams; t++)
         {
             const Pos at{lz.x + 12.f * t, lz.z};
-            Spawned support = SpawnGroup(TWest, -1, FireTeam, at, 6, 0.5f, t * FireTeam);
+            // (sharper than the enemy's 0.5: they see and react sooner)
+            Spawned support = SpawnGroup(TWest, -1, FireTeam, at, 6, 0.7f, t * FireTeam);
             Equip(support.group, night);
             Squad squad;
             squad.index = t;
@@ -2795,6 +2850,287 @@ void UpdateSightings()
     }
 }
 
+// --- what each side knows, passed on -------------------------------------------
+// Our teams tell each other over the radio what any of them sees (the fire
+// teams, the M2 team, a garrison of ours and the player's own soldiers); the
+// enemy's groups within reach of each other do the same. A sighting is passed
+// on as it was (where, and a little older than it is), so passing it round
+// never keeps a target known longer than its sighting.
+constexpr float OurShareRange = 3000;  // m: the operation's net
+constexpr float TheirShareRange = 700; // m: their patrols and posts in reach of each other
+constexpr float ShareFresh = 20;       // s: a sighting this recent is passed on
+constexpr float SharedOlder = 4;       // s: what is passed on is this much older
+constexpr float AlertRadius = 200;     // m: a man of theirs killed puts every group this near on alert
+constexpr float FiredOnArea = 30;      // m round where the player's rounds land: enemy there are known
+constexpr float SmokeContact = 150;    // m: a team in the assault smokes at contact this close
+
+std::vector<AIGroup*> SideGroups(bool ours)
+{
+    std::vector<AIGroup*> groups;
+    auto add = [&](AIGroup* g)
+    {
+        if (g && g->Leader() && std::find(groups.begin(), groups.end(), g) == groups.end())
+        {
+            groups.push_back(g);
+        }
+    };
+    if (ours)
+    {
+        add(PlayerGroup());
+    }
+    for (const Spawned& s : s_spawned)
+    {
+        if ((s.unitId < 0) == ours)
+        {
+            add(s.group);
+        }
+    }
+    return groups;
+}
+
+Target* TargetIn(AIGroup* group, const EntityAI* ai)
+{
+    const TargetList& list = group->GetTargetList();
+    for (int i = 0; i < list.Size(); i++)
+    {
+        Target* t = list[i];
+        if (t && t->idExact == ai)
+        {
+            return t;
+        }
+    }
+    return nullptr;
+}
+
+// `to` learns of `ai` at `pos`, seen at `seen` (unless it knows better).
+void PassOn(AIGroup* to, EntityAI* ai, Vector3Par pos, Foundation::Time seen)
+{
+    Target* t = TargetIn(to, ai);
+    if (t && t->IsKnown() && !t->destroyed && t->lastSeen >= seen)
+    {
+        return;
+    }
+    if (!t || !t->IsKnown())
+    {
+        t = to->AddTarget(ai, 1, 1, 0, &pos);
+    }
+    if (!t)
+    {
+        return;
+    }
+    t->position = pos;
+    t->lastSeen = seen;
+}
+
+void ShareSightings(bool ours)
+{
+    const std::vector<AIGroup*> groups = SideGroups(ours);
+    const float range = ours ? OurShareRange : TheirShareRange;
+    for (AIGroup* from : groups)
+    {
+        AICenter* center = from->GetCenter();
+        const Vector3 at = from->Leader()->Position();
+        const TargetList& list = from->GetTargetList();
+        for (int i = 0; center && i < list.Size(); i++)
+        {
+            Target* t = list[i];
+            EntityAI* ai = t ? t->idExact.GetLink() : nullptr;
+            if (!ai || !t->IsKnown() || t->destroyed || Glob.time - t->lastSeen > ShareFresh ||
+                !center->IsEnemy(t->side))
+            {
+                continue;
+            }
+            for (AIGroup* to : groups)
+            {
+                if (to != from && to->Leader()->Position().Distance(at) <= range)
+                {
+                    PassOn(to, ai, t->position, t->lastSeen - SharedOlder);
+                }
+            }
+        }
+    }
+}
+
+// The player firing: enemy where his rounds land are known to every team of
+// ours (roughly where they are), and fire on the objective's defenders sends
+// the fire teams in.
+void UpdatePlayerFire()
+{
+    Vector3 at;
+    float when = 0;
+    if (!LastPlayerImpact(at, when) || when <= s_playerFireHandled || Glob.time.toFloat() - when > 3)
+    {
+        return;
+    }
+    s_playerFireHandled = when;
+    const std::vector<AIGroup*> ours = SideGroups(true);
+    int found = 0;
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            continue;
+        }
+        for (const auto& man : s.soldiers)
+        {
+            if (!Alive(man) || man->Position().DistanceXZ(at) > FiredOnArea)
+            {
+                continue;
+            }
+            found++;
+            const Vector3 guess = man->Position() + Vector3(GRandGen.RandomValue() * 12 - 6, 0,
+                                                            GRandGen.RandomValue() * 12 - 6);
+            for (AIGroup* g : ours)
+            {
+                PassOn(g, man.GetLink(), guess, Glob.time);
+            }
+            if (s.atObjective && !s_playerEngaged)
+            {
+                s_playerEngaged = true;
+                LOG_INFO(Mission, "Campaign: the player is firing on the objective's defenders");
+            }
+        }
+    }
+    if (found > 0)
+    {
+        LOG_DEBUG(Mission, "Campaign: the player's fire marks {} enemy for the teams", found);
+    }
+}
+
+// A man of theirs killed: every group of theirs within AlertRadius goes on
+// alert (combat, weapons free); a patrol stops walking to fight.
+void AlertNear(Vector3Par where)
+{
+    int alerted = 0;
+    for (Spawned& g : s_spawned)
+    {
+        AIUnit* leader = g.group ? g.group->Leader() : nullptr;
+        if (g.unitId < 0 || g.onAlert || !leader || leader->Position().DistanceXZ(where) > AlertRadius)
+        {
+            continue;
+        }
+        g.onAlert = true;
+        alerted++;
+        Waypoints(g.group, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"");
+        for (Walker& w : s_walkers)
+        {
+            w.stopped = w.stopped || (w.group == g.group && !w.reinforcing);
+        }
+    }
+    if (alerted > 0)
+    {
+        LOG_INFO(Mission, "Campaign: a man of theirs down: {} groups near him on alert", alerted);
+    }
+}
+
+void UpdateEnemyAlert()
+{
+    for (Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            continue;
+        }
+        s.down.resize(s.soldiers.size(), 0);
+        for (size_t i = 0; i < s.soldiers.size(); i++)
+        {
+            if (!s.down[i] && s.soldiers[i] && !Alive(s.soldiers[i]))
+            {
+                s.down[i] = 1;
+                AlertNear(s.soldiers[i]->Position());
+            }
+        }
+    }
+}
+
+void UpdateKnowledge()
+{
+    UpdatePlayerFire();
+    UpdateEnemyAlert();
+    if (s_clock < s_nextShare)
+    {
+        return;
+    }
+    s_nextShare = s_clock + 2;
+    ShareSightings(true);
+    ShareSightings(false);
+}
+
+// A team in the assault throws smoke towards the enemy: at its first contact
+// (an enemy known within SmokeContact) and again when a man of it goes down,
+// one grenade each time, from the man nearest the enemy who carries one.
+void SquadSmoke(Squad& squad)
+{
+    AIGroup* group = squad.group;
+    AIUnit* leader = group ? group->Leader() : nullptr;
+    AICenter* center = group ? group->GetCenter() : nullptr;
+    if (squad.smokes >= 2 || !leader || !center)
+    {
+        return;
+    }
+    const int alive = CountAlive(squad.soldiers);
+    if (squad.smokes > 0 && alive >= squad.aliveAtSmoke)
+    {
+        return;
+    }
+    const Vector3 at = leader->Position();
+    Vector3 enemy;
+    float best = SmokeContact;
+    const TargetList& list = group->GetTargetList();
+    for (int i = 0; i < list.Size(); i++)
+    {
+        const Target* t = list[i];
+        if (!t || !t->idExact || !t->IsKnown() || t->destroyed || Glob.time - t->lastSeen > 15 ||
+            !center->IsEnemy(t->side))
+        {
+            continue;
+        }
+        const float d = t->position.DistanceXZ(at);
+        if (d < best)
+        {
+            best = d;
+            enemy = t->position;
+        }
+    }
+    if (best >= SmokeContact)
+    {
+        return;
+    }
+    std::vector<AIUnit*> men;
+    for (const auto& man : squad.soldiers)
+    {
+        Person* person = Alive(man) ? dyn_cast<Person>(man.GetLink()) : nullptr;
+        if (AIUnit* unit = person ? person->Brain() : nullptr)
+        {
+            men.push_back(unit);
+        }
+    }
+    const std::vector<AIUnit*> throwers = UnderFire::SmokeThrowers(men, enemy);
+    if (!throwers.empty() && UnderFire::ThrowSmoke(throwers.front()))
+    {
+        squad.smokes++;
+        squad.aliveAtSmoke = alive;
+        LOG_INFO(Mission, "Campaign: {} throws smoke ({:.0f} m from the enemy{})", squad.name, best,
+                 squad.smokes > 1 ? ", a man down" : "");
+    }
+}
+
+// A man of the team pinned down or near missed hard: the team is under fire.
+bool SquadUnderFire(const Squad& squad)
+{
+    const float now = Glob.time.toFloat();
+    for (const auto& man : squad.soldiers)
+    {
+        Person* person = Alive(man) ? dyn_cast<Person>(man.GetLink()) : nullptr;
+        AIUnit* unit = person ? person->Brain() : nullptr;
+        if (unit && UnderFire::Suppression(unit->UnderFireState().stress, now) >= UnderFire::ReactAt)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 // --- the fire teams ---------------------------------------------------------
 
 void SquadOrder(const Squad& squad, const std::string& script)
@@ -2850,9 +3186,13 @@ std::string AssaultSignal()
     {
         return "on your order";
     }
+    if (s_playerEngaged)
+    {
+        return "you opened fire";
+    }
     for (const Squad& squad : s_squads)
     {
-        if (CountAlive(squad.soldiers) < int(squad.soldiers.size()))
+        if (CountAlive(squad.soldiers) < int(squad.soldiers.size()) || SquadUnderFire(squad))
         {
             return squad.name + " under fire";
         }
@@ -3010,6 +3350,7 @@ void UpdateSquad(Squad& squad)
     }
     if (squad.phase == SquadPhase::Assault)
     {
+        SquadSmoke(squad);
         // leg by leg onto the objective, then seek and destroy there
         const float left = Distance(at, s_mission.objective);
         if (!squad.clearing && left <= SquadLeg)
@@ -3103,6 +3444,8 @@ void UpdateWalkers()
             w.next = (w.next + 1) % w.points.size();
             w.nextOrder = 0;
         }
+        // (each man at a walk: one doMove sent leads a subgroup of his own, at a run)
+        PaceOf(w.soldiers, w.reinforcing ? SpeedFull : SpeedLimited);
         if (w.nextOrder == 0 || s_clock >= w.nextOrder || Distance(at, w.leg) < 20)
         {
             const Pos to = w.points[w.next];
@@ -3491,7 +3834,7 @@ void SpawnM2Team()
     s_m2Holding = false;
     s_m2Threats.clear();
     const Pos at = Away(s_mission.insertion, s_mission.objective, -30);
-    Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.6f, 0, "SoldierWB");
+    Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.7f, 0, "SoldierWB");
     if (team.soldiers.size() < 3)
     {
         LOG_WARN(Mission, "Campaign: the M2 team could not be made");
@@ -4044,6 +4387,7 @@ void UpdateRunning()
         UpdateReportHistory();
     }
     UpdateSightings();
+    UpdateKnowledge(); // sightings shared, the player's fire, their alerts
     if (CountAlive(s_team) == 0)
     {
         Finish(false);
@@ -4891,6 +5235,7 @@ void StartRunning()
 {
     s_nextCheck = s_clock + 2;
     s_nextWarning = 0;
+    KeepStart(); // (a restart puts the campaign back as it is now)
     BuildMission();
     // the mission's opening track
     const DateTime when = ClockAt(s_state, s_mission.start);
@@ -4910,6 +5255,12 @@ void OpenScreen()
     PlaceInsertions(s_offers, InsertionCost);
     BuildIslandMap();
     s_selected = 0;
+    // the mission restarted: picked again
+    for (size_t i = 0; i < s_offers.size(); i++)
+    {
+        s_selected = s_offers[i].id == s_restartOffer ? int(i) : s_selected;
+    }
+    s_restartOffer = -1;
     s_confirmNew = false;
     s_savedGrab = GEngine && GEngine->IsMouseGrabbed();
     if (GEngine)
@@ -4978,6 +5329,7 @@ void Start()
     // the screen once the mission is under way (Update runs only then; after
     // a briefing, should there be one); the gear screen only once a mission
     // is picked
+    s_canRestart = false;
     s_phase = Phase::Pending;
     WeaponSelect::SkipStart();
 }
@@ -4995,6 +5347,25 @@ void Reset()
     s_squads.clear();
     s_playerGroup = OLink<AIGroup>();
     s_reportOpen = false;
+}
+
+void Retry()
+{
+    if (!s_canRestart)
+    {
+        return;
+    }
+    s_canRestart = false;
+    std::error_code ec;
+    std::filesystem::copy_file(StartPath(s_state.world), SavePath(s_state.world),
+                               std::filesystem::copy_options::overwrite_existing, ec);
+    if (ec)
+    {
+        LOG_WARN(Mission, "Campaign: the mission restarted, but its start could not be put back ({})", ec.message());
+        return;
+    }
+    s_restartOffer = s_mission.id;
+    LOG_INFO(Mission, "Campaign: '{}' restarted: the campaign is as it was when it began", s_mission.title);
 }
 
 void SetTextureFunctions(unsigned int (*make)(const unsigned char* rgba, int width, int height),
@@ -5124,6 +5495,7 @@ void Draw()
         {
             CloseScreen();
             s_phase = Phase::Idle;
+            s_canRestart = false; // (the result stands: the next mission)
             DisplayMission::RequestRetry();
         }
         ImGui::SameLine();
@@ -5131,6 +5503,7 @@ void Draw()
         {
             CloseScreen();
             s_phase = Phase::Idle;
+            s_canRestart = false; // (the result stands)
             DisplayMission::RequestAbort();
         }
     }

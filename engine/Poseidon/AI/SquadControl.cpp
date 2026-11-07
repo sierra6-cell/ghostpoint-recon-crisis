@@ -15,6 +15,7 @@
 #include <Poseidon/UI/InGame/InGameUI.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
@@ -23,6 +24,7 @@
 #include <cstdio>
 
 #include <cstring>
+#include <vector>
 
 namespace Poseidon
 {
@@ -56,6 +58,71 @@ const char* TeamName(Team team)
     return team == Alpha ? "Alpha" : team == Bravo ? "Bravo" : team == Charlie ? "Charlie" : "Squad";
 }
 
+namespace
+{
+// The stance a soldier is in now, as a unit position (UPAuto: none to hold,
+// e.g. with a launcher up, whose stances it does not tell apart).
+UnitPosition StanceNow(AIUnit* unit)
+{
+    Man* man = unit ? dyn_cast<Man>(unit->GetPerson()) : nullptr;
+    if (!man)
+    {
+        return UPAuto;
+    }
+    switch (man->StanceUpDegree())
+    {
+        case ManPosBinocLying:
+        case ManPosLyingNoWeapon:
+        case ManPosLying:
+        case ManPosHandGunLying:
+            return UPDown;
+        case ManPosCrouch:
+        case ManPosHandGunCrouch:
+            return UPMiddle;
+        case ManPosCombat:
+        case ManPosHandGunStand:
+        case ManPosStand:
+        case ManPosNoWeapon:
+        case ManPosBinoc:
+        case ManPosBinocStand:
+            return UPUp;
+        default:
+            return UPAuto;
+    }
+}
+
+// The soldiers the player put in a stance and left (switching to another):
+// they keep it until they are given an order, or a stance.
+std::vector<OLink<AIUnit>> GHeldStance;
+// The stance of the soldier the player is in, when he got into him.
+UnitPosition GStanceTaken = UPAuto;
+} // namespace
+
+void ReleaseHeldStance(AIUnit* unit, bool ordered)
+{
+    for (size_t i = 0; i < GHeldStance.size(); i++)
+    {
+        if (GHeldStance[i].GetLink() != unit)
+        {
+            continue;
+        }
+        GHeldStance.erase(GHeldStance.begin() + i);
+        if (ordered && IsAlive(unit))
+        {
+            // back to his team's ordered stance (Auto: his own choice)
+            const Team team = GetTeam(unit->ID() - 1);
+            const bool fireTeam = team == Alpha || team == Bravo || team == Charlie;
+            const Stance stance = TeamOrders(fireTeam ? team : TeamMain).stance;
+            unit->SetUnitPosition(stance == Stance::Up       ? UPUp
+                                  : stance == Stance::Crouch ? UPMiddle
+                                  : stance == Stance::Prone  ? UPDown
+                                                             : UPAuto);
+            LOG_INFO(AI, "Squad: {} no longer holds his stance (an order)", (const char*)unit->GetDebugName());
+        }
+        return;
+    }
+}
+
 bool SwitchPlayerTo(AIUnit* target)
 {
     if (!GWorld || !IsAlive(target))
@@ -77,10 +144,20 @@ bool SwitchPlayerTo(AIUnit* target)
     // As in Ghost Recon, the player commands the whole squad from whichever
     // soldier he is in.
     const bool lead = true;
-    // The soldier left behind goes back to the AI, waiting for orders.
+    // The soldier left behind goes back to the AI, waiting for orders; put
+    // in another stance than he was in when the player took him over, he
+    // keeps it until he is ordered on (ReleaseHeldStance).
     if (IsAlive(current))
     {
         current->SetState(AIUnit::Wait);
+        const UnitPosition now = StanceNow(current);
+        if (now != UPAuto && now != GStanceTaken)
+        {
+            ReleaseHeldStance(current, false);
+            GHeldStance.push_back(OLink<AIUnit>(current));
+            current->SetUnitPosition(now);
+            LOG_INFO(AI, "Squad: {} holds the stance he was left in", (const char*)current->GetDebugName());
+        }
     }
     Become(target, lead);
     return true;
@@ -173,6 +250,7 @@ void Become(AIUnit* target, bool lead)
         group->SelectLeader(target);
     }
     Person* person = target->GetPerson();
+    GStanceTaken = StanceNow(target);
     GWorld->SwitchCameraTo(target->GetVehicle(), GWorld->GetCameraTypeWanted());
     GWorld->SetPlayerManual(true);
     GWorld->SwitchPlayerTo(person);
@@ -474,6 +552,14 @@ namespace
 // steps of a bound after the first, given silently.
 void Give(AIGroup* group, Command& cmd, const PackedBoolArray& list, bool voiced)
 {
+    // (said, the radio message releases a held stance; silent, here)
+    for (int i = 0; !voiced && i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (list.Get(i))
+        {
+            ReleaseHeldStance(group->UnitWithID(i + 1), true);
+        }
+    }
     if (voiced)
     {
         group->SendCommand(cmd, list);
@@ -583,6 +669,7 @@ bool OrderStance(AIGroup* group, Team team, Stance stance)
     {
         if (list.Get(i))
         {
+            ReleaseHeldStance(group->UnitWithID(i + 1), false);
             group->UnitWithID(i + 1)->SetUnitPosition(position);
         }
     }

@@ -334,4 +334,9 @@ public:
 
 Shot *NewShot( EntityAI *parent, const AmmoType *type, Object *target );
 
+// Where the player's last round struck (the ground or something), and when
+// (Glob.time): what he is firing at, for the campaign's fire teams.
+void NotePlayerImpact(const EntityAI* shooter, Vector3Par pos);
+bool LastPlayerImpact(Vector3& pos, float& time);
+
 }  // namespace Poseidon

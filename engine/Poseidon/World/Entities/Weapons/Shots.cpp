@@ -1138,6 +1138,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                         }
                     }
                     _piercing = dyn_cast<ShotBullet>(this) && WillPierce(struck);
+                    NotePlayerImpact(_parent, pos);
                     GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type(), DamageFactor());
                     // a hit on a tank's sight from outside
                     if (Transport* vehicle = dyn_cast<Transport>(struck))
@@ -1187,6 +1188,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                         GLOB_WORLD->AddAnimal(explosion);
                         GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
                     }
+                    NotePlayerImpact(_parent, position);
                     GLandscape->ExplosionDammage(_parent, this, nullptr, position, VUp, Type());
                 }
                 _delete = true;
@@ -2105,6 +2107,28 @@ void ShotBullet::DrawAlpha(int level, ClipFlags clipFlags, const FrameBase& pos)
 
 namespace Poseidon
 {
+namespace
+{
+Vector3 GPlayerImpact = VZero;
+float GPlayerImpactTime = -1e9f;
+} // namespace
+
+void NotePlayerImpact(const EntityAI* shooter, Vector3Par pos)
+{
+    if (shooter && GWorld && shooter == GWorld->PlayerOn())
+    {
+        GPlayerImpact = pos;
+        GPlayerImpactTime = Glob.time.toFloat();
+    }
+}
+
+bool LastPlayerImpact(Vector3& pos, float& time)
+{
+    pos = GPlayerImpact;
+    time = GPlayerImpactTime;
+    return GPlayerImpactTime > -1e8f;
+}
+
 Shot* NewShot(EntityAI* parent, const AmmoType* type, Object* target)
 {
     Shot* v = nullptr;

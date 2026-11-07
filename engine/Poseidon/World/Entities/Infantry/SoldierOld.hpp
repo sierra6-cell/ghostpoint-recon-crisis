@@ -1021,6 +1021,8 @@ class Man : public Person
     bool IsDead() const;
     bool ShadowPoseFrozen() const override;
     bool IsDown() const;
+    // his stance (ManPos..., GetActUpDegree), for those outside
+    int StanceUpDegree() const { return GetActUpDegree(); }
     bool IsLaunchDown() const;
 
     bool IsBinocularInMove() const;

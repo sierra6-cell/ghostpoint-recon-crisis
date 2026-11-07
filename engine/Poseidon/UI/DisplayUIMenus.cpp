@@ -1,3 +1,4 @@
+#include <Poseidon/Game/Campaign/Campaign.hpp>
 #include <Poseidon/UI/Map/UIMap.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
@@ -1123,6 +1124,7 @@ void DisplayMission::OnChildDestroyed(int idd, int exit)
             Display::OnChildDestroyed(idd, exit);
             if (exit == IDC_ME_RETRY)
             {
+                Campaign::Retry(); // (a campaign mission's results undone)
                 if (!RetryMission())
                 {
                     // end mission
@@ -1155,6 +1157,7 @@ void DisplayMission::OnChildDestroyed(int idd, int exit)
             }
             else if (exit == IDC_INT_RETRY)
             {
+                Campaign::Retry(); // (a campaign mission's results undone)
                 if (!RetryMission())
                 {
                     // abort mission

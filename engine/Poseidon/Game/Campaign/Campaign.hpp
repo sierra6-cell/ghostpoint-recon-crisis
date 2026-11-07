@@ -26,6 +26,10 @@ void Update();
 bool IsScreenOpen();
 // Draws the screen (ImGui, between NewFrame and Render) while it is open.
 void Draw();
+// The player restarts the mission (its end screen's or the pause menu's Retry):
+// the campaign is put back as it was when the mission began, its results
+// undone, and the same mission is picked again on the screen.
+void Retry();
 // The mission ended or was left: forget the running campaign mission.
 void Reset();
 // Makes and frees GL textures for ImGui (the island map); set by the debug
