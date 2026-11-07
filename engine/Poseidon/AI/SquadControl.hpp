@@ -31,6 +31,11 @@ const char* TeamName(Team team); // "Alpha", "Bravo", "Charlie", "Squad" (TeamMa
 // Returns false (and changes nothing) when that is not possible.
 bool SwitchPlayerTo(AIUnit* target);
 
+// A soldier the player put in a stance and switched away from keeps it until
+// he is given an order (`ordered`: back to his team's ordered stance) or a
+// stance (not). Called for each soldier an order or a stance is given to.
+void ReleaseHeldStance(AIUnit* unit, bool ordered);
+
 // Ghost Recon: the mission goes on while the squad lives. Called every frame
 // of a single-player mission: with the player alive it notes his squad; once
 // he is dead it plays a Ghost Recon death sting, lets the death be seen for

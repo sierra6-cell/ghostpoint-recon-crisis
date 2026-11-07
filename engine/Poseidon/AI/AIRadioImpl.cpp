@@ -3,6 +3,7 @@
 #include <Poseidon/AI/Path/AIDefs.hpp>
 
 #include <Poseidon/AI/AIRadio.hpp>
+#include <Poseidon/AI/SquadControl.hpp>
 
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -1361,6 +1362,7 @@ void RadioMessageUnitPos::Transmitted()
         AIUnit* unit = _to[i];
         if (unit)
         {
+            Squad::ReleaseHeldStance(unit, false);
             unit->SetUnitPosition(_state);
         }
     }
@@ -2579,6 +2581,14 @@ const char* RadioMessageCommand::PrepareSentence(SentenceParams& params)
 
 void RadioMessageCommand::Transmitted()
 {
+    // the player's order: a stance he left a soldier in is his no longer
+    if (_command._context == Command::CtxUI || _command._context == Command::CtxUIWithJoin)
+    {
+        for (int i = 0; i < _to.Size(); i++)
+        {
+            Squad::ReleaseHeldStance(_to[i], true);
+        }
+    }
     if (!_transmit)
     {
         return;
