@@ -11964,9 +11964,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 fire.push_back(f);
             }
         }
-        // the AKs fire single shots or full auto, no burst (Ghost Recon gave
-        // the AKS-74U one)
-        if (std::string(plan.className).rfind("GR_AK", 0) == 0 && fire.size() > 1)
+        // the AKs and the PP-19 Bizon fire single shots or full auto, no burst
+        // (Ghost Recon gave the AKS-74U and the Bizon one)
+        const std::string firing = plan.className;
+        if ((firing.rfind("GR_AK", 0) == 0 || firing.rfind("GR_Bizon", 0) == 0) && fire.size() > 1)
         {
             fire.erase(std::remove_if(fire.begin(), fire.end(),
                                       [](const FireOption& f) { return f.rounds > 1 && !f.fullAuto; }),
