@@ -329,8 +329,38 @@ bool Man::AimWeapon(int weapon, Vector3Par direction)
     return true;
 }
 
+bool Man::AreaFiring() const
+{
+    return Glob.time.toFloat() < _areaFireUntil;
+}
+
+int Man::PrimaryFireSlot() const
+{
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = GetMagazineSlot(i);
+        const WeaponModeType* mode = GetWeaponMode(i);
+        if (slot._weapon && (slot._weapon->_weaponType & MaskSlotPrimary) != 0 && slot._magazine &&
+            slot._magazine->_ammo > 0 && mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
 bool Man::AimWeaponForceFire(int weapon)
 {
+    // firing at a point (SetAreaFire): his rifle at it, not into the air
+    if (AreaFiring() && weapon >= 0 && weapon == PrimaryFireSlot())
+    {
+        Vector3 at = _areaFireAt - (Position() + VUp * 1.4f);
+        if (at.SquareSize() > 1)
+        {
+            AimWeapon(weapon, at.Normalized());
+            return true;
+        }
+    }
     Vector3 dir = Direction();
     dir[1] = 10;
     // different direction depending on weapon type
@@ -1624,6 +1654,20 @@ void Soldier::AIFire(float deltaT)
     SelectFireWeapon();
     if (!GetFireTarget() || !GetFireTarget()->idExact)
     {
+        // firing at a point (SetAreaFire): his rifle held on it between rounds
+        const int areaSlot = AreaFiring() ? PrimaryFireSlot() : -1;
+        if (areaSlot >= 0)
+        {
+            const Vector3 at = _areaFireAt - (Position() + VUp * 1.4f);
+            if (at.SquareSize() > 1)
+            {
+                SelectWeapon(areaSlot);
+                AimWeaponAI(areaSlot, at.Normalized(), deltaT);
+                AimHeadAI(at.Normalized(), deltaT);
+                _laserTargetOn = false;
+                return;
+            }
+        }
         if (_forceFireWeapon < 0)
         {
             _gunXRotWanted = 0;
@@ -2409,7 +2453,7 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
         if (fabs(_turnWanted) > 0.5f)
         {
             selAction = _turnWanted < 0 ? ManActTurnL : ManActTurnR;
-            if (unit->GetCombatMode() == CMAware)
+            if (unit->GetCombatMode() == CMAware && !AreaFiring()) // (firing at a point: rifle up)
             {
                 ManAction relAction = _turnWanted < 0 ? ManActTurnLRelaxed : ManActTurnRRelaxed;
                 if (map->GetAction(relAction) != MoveIdNone)
@@ -2418,7 +2462,7 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
                 }
             }
         }
-        else if (unit->GetCombatMode() == CMAware)
+        else if (unit->GetCombatMode() == CMAware && !AreaFiring())
         {
             if (map->GetAction(ManActStopRelaxed) != MoveIdNone)
             {

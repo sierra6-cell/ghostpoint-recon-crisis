@@ -566,6 +566,8 @@ class Man : public Person
     mutable float _loadFrom = 0;
     bool _loadCaseThrown = false; // (its spent case thrown out in this reload: ThrowLoadedCase)
     bool _stanceKeyHeld = false;  // up or down held (a launcher's or binoculars' one change a press)
+    Vector3 _areaFireAt = VZero; // SetAreaFire
+    float _areaFireUntil = -1;
     void ThrowLoadedCase();
     CloudletSource _muzzleFlash; // for weapons without a "zasleh" flash of their own
 
@@ -1023,6 +1025,13 @@ class Man : public Person
     bool IsDown() const;
     // his stance (ManPos..., GetActUpDegree), for those outside
     int StanceUpDegree() const { return GetActUpDegree(); }
+    // Fire at a point (a Suppress order): his rifle aimed at `at` (with his
+    // usual aim error) until `until` (Glob.time); ForceFire there then fires at
+    // it, not into the air. PrimaryFireSlot: his rifle's magazine slot loaded
+    // with bullets, or -1.
+    void SetAreaFire(Vector3Par at, float until) { _areaFireAt = at; _areaFireUntil = until; }
+    bool AreaFiring() const;
+    int PrimaryFireSlot() const;
     bool IsLaunchDown() const;
 
     bool IsBinocularInMove() const;

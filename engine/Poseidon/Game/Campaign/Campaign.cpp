@@ -187,6 +187,12 @@ M2Phase s_m2Phase = M2Phase::None;
 float s_m2Facing = 0;     // degrees, towards the objective
 float s_m2SetupSince = 0; // when it got there (it gives up trying after a minute)
 bool s_m2Firing = false;
+// its fire on the objective: ordered over the radio (Charlie: the player's
+// call over its own), in bursts at points round it, buildings and all
+bool s_m2Ordered = false;
+bool s_m2RadioOffered = false;
+float s_m2BurstUntil = 0;
+float s_m2NextBurst = 0;
 // its way there (round the objective and every enemy known, 300 m off them),
 // the point it is making for, and holding still while enemy is close
 std::vector<Pos> s_m2Route;
@@ -1860,6 +1866,8 @@ void WriteBriefing()
     }
     // the rifle squad's call from the action menu (UpdateSquad offers it)
     std::ofstream(folder / "gpcampgo.sqs", std::ios::binary) << "gpcampgo = true\n";
+    // the M2 team's call (open fire, cease fire) from the action menu
+    std::ofstream(folder / "gpcampm2.sqs", std::ios::binary) << "gpcampm2call = true\n";
     // the recon report's form from the action menu
     std::ofstream(folder / "gpcampreport.sqs", std::ios::binary) << "gpcampreport = true\n";
     // the end of a mission, done: the camera once round the objective at
@@ -3960,6 +3968,10 @@ void SpawnM2Team()
     s_m2Phase = M2Phase::None;
     s_m2Firing = false;
     s_m2Holding = false;
+    s_m2Ordered = false;
+    s_m2RadioOffered = false;
+    s_m2BurstUntil = 0;
+    s_m2NextBurst = 0;
     s_m2Threats.clear();
     const Pos at = Away(s_mission.insertion, s_mission.objective, -30);
     Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.7f, 0, "SoldierWB");
@@ -4076,7 +4088,7 @@ void UpdateM2Team()
             s_m2Phase = M2Phase::Up;
             SquadOrder(s_m2, "gpcampgroup setCombatMode \"GREEN\"");
             Hint(std::string(M2Callsign) + ": M2 up, " + std::to_string(int(Distance(s_m2.position, s_mission.objective))) +
-                 " m from the objective. Holding fire until the assault opens.");
+                 " m from the objective. Holding fire until the assault opens (radio Charlie: open fire).");
             LOG_INFO(Mission, "Campaign: {} M2 up", M2Callsign);
             return;
         }
@@ -4091,12 +4103,82 @@ void UpdateM2Team()
         }
         return;
     }
-    // up: fires once the assault opens
-    if (!s_m2Firing && (s_assaulting || s_assaultMusic || !AssaultSignal().empty()))
+    // up: the radio call to open or cease fire (Charlie, on the map's radio
+    // too, and the action menu)
+    if (!s_m2RadioOffered)
     {
-        s_m2Firing = true;
-        SquadOrder(s_m2, "gpcampgroup setCombatMode \"RED\"; gpcampgroup setBehaviour \"COMBAT\"");
-        Hint(std::string(M2Callsign) + ": firing on the objective.");
+        s_m2RadioOffered = true;
+        Exec("gpcampm2call = false; gpcampm2trig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_m2.position) +
+             "]; gpcampm2trig setTriggerActivation [\"CHARLIE\", \"PRESENT\", true]; gpcampm2trig setTriggerText "
+             "\"Delta: open fire\"; gpcampm2trig setTriggerStatements [\"this\", \"gpcampm2call = true\", \"\"]; "
+             "3 setRadioMsg \"Delta: open fire\"; gpcampm2act = player addAction [\"Delta: open fire\", "
+             "\"gpcampm2.sqs\"]");
+    }
+    bool open = s_m2Firing;
+    if (EvalBool("gpcampm2call"))
+    {
+        Exec("gpcampm2call = false");
+        s_m2Ordered = true;
+        open = !s_m2Firing;
+        if (open)
+        {
+            RadioFrom(GWorld->PlayerOn(), PickLine({"GP_WeaponsFree", "GP_EngageWhenReady"}));
+        }
+        RadioFrom(SquadVoice(s_m2), PickLine({"GP_Wilco", "GP_YesSir", "GP_Acknowledged"}));
+    }
+    // ... and by itself once the assault opens (unless told to cease)
+    else if (!s_m2Ordered && !s_m2Firing && (s_assaulting || s_assaultMusic || !AssaultSignal().empty()))
+    {
+        open = true;
+    }
+    if (open != s_m2Firing)
+    {
+        s_m2Firing = open;
+        s_m2NextBurst = s_clock;
+        const char* label = open ? "Delta: cease fire" : "Delta: open fire";
+        SquadOrder(s_m2, open ? "gpcampgroup setCombatMode \"RED\"; gpcampgroup setBehaviour \"COMBAT\""
+                              : "gpcampgroup setCombatMode \"GREEN\"");
+        Exec(std::string("3 setRadioMsg \"") + label + "\"; gpcampm2trig setTriggerText \"" + label +
+             "\"; player removeAction gpcampm2act; gpcampm2act = player addAction [\"" + label +
+             "\", \"gpcampm2.sqs\"]");
+        Hint(std::string(M2Callsign) + (open ? ": firing on the objective." : ": ceasing fire."));
+        LOG_INFO(Mission, "Campaign: {} {}", M2Callsign, open ? "opens fire on the objective" : "ceases fire");
+    }
+}
+
+// Every frame: the M2 firing on the objective in bursts, at points round it
+// (buildings and all, the defenders inside them), whatever its gunner sees:
+// a burst of BurstLength s every BurstEvery s, at a new point each time.
+void UpdateM2AreaFire()
+{
+    constexpr float BurstLength = 2.5f, BurstEvery = 5.0f, AreaRadius = 25.0f;
+    if (s_m2Phase != M2Phase::Up || !s_m2Firing || s_m2.soldiers.empty())
+    {
+        return;
+    }
+    EntityAI* gunner = s_m2.soldiers[0].GetLink();
+    Person* person = gunner && Alive(gunner) ? dyn_cast<Person>(gunner) : nullptr;
+    AIUnit* unit = person ? person->Brain() : nullptr;
+    EntityAI* gun = unit ? unit->GetVehicle() : nullptr;
+    if (!gun || gun == gunner || !CrewServed::OnGun(gunner))
+    {
+        return;
+    }
+    if (s_clock >= s_m2NextBurst)
+    {
+        s_m2NextBurst = s_clock + BurstEvery;
+        s_m2BurstUntil = s_clock + BurstLength;
+        const float a = GRandGen.RandomValue() * 6.2831853f;
+        const float r = std::sqrt(GRandGen.RandomValue()) * AreaRadius;
+        const float h = 1.0f + GRandGen.RandomValue() * 3.0f; // windows, walls, the ground floor and the one above
+        const Pos p{s_mission.objective.x + r * std::sin(a), s_mission.objective.z + r * std::cos(a)};
+        GWorld->GetGameState()->VarSet("gpcampm2gun", GameValueExt(static_cast<Object*>(gun)));
+        Exec("gpcampm2gun doWatch [" + Num(p.x) + "," + Num(p.z) + "," + Num(h) + "]");
+    }
+    if (s_clock < s_m2BurstUntil)
+    {
+        GWorld->GetGameState()->VarSet("gpcampm2gun", GameValueExt(static_cast<Object*>(gun)));
+        Exec("gpcampm2gun fire (weapons gpcampm2gun select 0)");
     }
 }
 
@@ -4498,6 +4580,7 @@ void UpdateRunning()
         Finish(false);
         return;
     }
+    UpdateM2AreaFire(); // (every frame: its bursts)
     const float now = s_clock;
     if (now < s_nextCheck)
     {
