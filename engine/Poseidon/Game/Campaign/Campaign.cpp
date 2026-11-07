@@ -233,6 +233,9 @@ struct Walker
     float nextOrder = 0;
     bool stopped = false;     // in contact: it fights rather than walks
     bool reinforcing = false; // sent to the objective by the alarm
+    bool holding = false;     // reinforcing: holding to win the firefight first (FirefightWon)
+    float holdSince = 0;
+    float noHoldUntil = 0;    // pressing on regardless till then
 };
 std::vector<Walker> s_walkers;
 // a patrol or checkpoint has seen the team before the assault: the
@@ -3119,13 +3122,13 @@ void SquadSmoke(Squad& squad)
     }
 }
 
-// Section attack: a team closes in only once the firefight is won, the enemy
+// Section attack: a group (a fire team of ours, a counterattack of theirs)
+// closes in only once the firefight is won, the enemy
 // it knows of near it (seen in the last 20 s, within 400 m) suppressed enough
 // (their mean suppression at UnderFire::WonFirefight or above) to give little
 // fire back. True: won, or no enemy known near; `mean`: their suppression.
-bool FirefightWon(const Squad& squad, float& mean)
+bool FirefightWon(AIGroup* group, float& mean)
 {
-    AIGroup* group = squad.group;
     AIUnit* leader = group ? group->Leader() : nullptr;
     AICenter* center = group ? group->GetCenter() : nullptr;
     mean = 0;
@@ -3400,7 +3403,7 @@ void UpdateSquad(Squad& squad)
         if (!squad.clearing)
         {
             float mean = 0;
-            const bool won = FirefightWon(squad, mean);
+            const bool won = FirefightWon(squad.group, mean);
             if (!won && s_clock >= squad.noHoldUntil)
             {
                 if (!squad.holding)
@@ -3508,17 +3511,62 @@ void UpdateWalkers()
         {
             continue;
         }
-        bool contact = CountAlive(w.soldiers) < int(w.soldiers.size()) || (s_alerted && !w.reinforcing);
-        for (const auto& man : s_team)
-        {
-            contact = contact || (Alive(man) && IdentifiedBy(group, man));
-        }
-        if (contact)
-        {
-            w.stopped = true;
-            continue;
-        }
         const Pos at = ToPos(leader->GetPerson()->Position());
+        if (w.reinforcing)
+        {
+            // a counterattack: there, it defends; on the way, in contact, it
+            // holds and fights until it has won the firefight (FirefightWon),
+            // then comes on (pressing on after FirefightHoldMax regardless)
+            if (Distance(at, w.points.back()) < 30)
+            {
+                w.stopped = true;
+                continue;
+            }
+            float mean = 0;
+            const bool won = FirefightWon(group, mean);
+            if (!won && s_clock >= w.noHoldUntil)
+            {
+                if (!w.holding)
+                {
+                    w.holding = true;
+                    w.holdSince = s_clock;
+                    Waypoints(group, "gpcampgroup setBehaviour \"COMBAT\"; {doStop _x} forEach units gpcampgroup");
+                    LOG_INFO(Mission, "Campaign: a counterattack holds to win the firefight (our suppression {:.2f})",
+                             mean);
+                }
+                if (s_clock - w.holdSince < FirefightHoldMax)
+                {
+                    continue;
+                }
+                w.noHoldUntil = s_clock + 60;
+                LOG_INFO(Mission, "Campaign: a counterattack has held {:.0f} s, pressing on", FirefightHoldMax);
+            }
+            if (w.holding)
+            {
+                w.holding = false;
+                w.nextOrder = 0;
+                w.noHoldUntil = std::max(w.noHoldUntil, s_clock + 10);
+                Waypoints(group, "gpcampgroup setBehaviour \"AWARE\"");
+                if (won)
+                {
+                    LOG_INFO(Mission, "Campaign: a counterattack won the firefight (our suppression {:.2f}), coming on",
+                             mean);
+                }
+            }
+        }
+        else
+        {
+            bool contact = CountAlive(w.soldiers) < int(w.soldiers.size()) || s_alerted;
+            for (const auto& man : s_team)
+            {
+                contact = contact || (Alive(man) && IdentifiedBy(group, man));
+            }
+            if (contact)
+            {
+                w.stopped = true;
+                continue;
+            }
+        }
         if (Distance(at, w.points[w.next]) < 25 && w.points.size() > 1)
         {
             w.next = (w.next + 1) % w.points.size();
