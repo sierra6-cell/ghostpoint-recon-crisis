@@ -835,6 +835,28 @@ void WeaponType::InitShape() const
                             _loadCasing->VehicleAddRef();
                         }
                     }
+                    // the new round's places (round1 to round4) and the seated one's part
+                    _loadFramesValid = mem != nullptr;
+                    for (int n = 0; n < 4 && _loadFramesValid; n++)
+                    {
+                        char name[3][24];
+                        snprintf(name[0], sizeof(name[0]), "load round%d", n + 1);
+                        snprintf(name[1], sizeof(name[1]), "load round%d x", n + 1);
+                        snprintf(name[2], sizeof(name[2]), "load round%d y", n + 1);
+                        for (int k = 0; k < 3 && _loadFramesValid; k++)
+                        {
+                            _loadFramesValid = mem->PointIndex(name[k]) >= 0;
+                            if (_loadFramesValid)
+                            {
+                                _loadFrames[n][k] = mem->NamedPosition(name[k]);
+                            }
+                        }
+                    }
+                    _seatPart = -1;
+                    for (int i = 0; i < n; i++)
+                    {
+                        _seatPart = _partKind[i] == PartRound + 4 ? i : _seatPart;
+                    }
                     _model->AllowAnimation();
                 }
             }
@@ -937,6 +959,39 @@ void WeaponType::AnimateLoad(LODShape* shape, int level, float progress) const
                               : 0.0f;
         _parts[_casingPart].Transform(shape, Matrix4(MTranslation, _casingOut * out), level);
     }
+    // the new round slid from its first place through the others into its seat
+    if (_loadFramesValid && _seatPart >= 0 && _seatPart < _parts.Size() &&
+        _parts[_seatPart].GetSelection(level) >= 0)
+    {
+        // a place's frame: its origin, its axes from the points along them
+        auto frameOf = [](const Vector3& o, const Vector3& x, const Vector3& y)
+        {
+            const Vector3 aside = (x - o).Normalized();
+            Vector3 up = y - o;
+            up = (up - aside * (up * aside)).Normalized();
+            Matrix4 m(MIdentity);
+            m.SetDirectionAside(aside);
+            m.SetDirectionUp(up);
+            m.SetDirection(aside.CrossProduct(up));
+            m.SetPosition(o);
+            return m;
+        };
+        const float span = LoadRoundEach * (LoadSeat - 1);
+        const float along = progress >= LoadRoundFrom && progress < 1
+                                ? std::clamp((progress - LoadRoundFrom) / span, 0.0f, 1.0f) * (LoadSeat - 1)
+                                : static_cast<float>(LoadSeat - 1);
+        const int from = std::min(static_cast<int>(along), LoadSeat - 2);
+        const float f = along - from;
+        Vector3 at[3];
+        for (int k = 0; k < 3; k++)
+        {
+            at[k] = _loadFrames[from][k] + (_loadFrames[from + 1][k] - _loadFrames[from][k]) * f;
+        }
+        const Matrix4 seat =
+            frameOf(_loadFrames[LoadSeat - 1][0], _loadFrames[LoadSeat - 1][1], _loadFrames[LoadSeat - 1][2]);
+        const Matrix4 now = frameOf(at[0], at[1], at[2]);
+        _parts[_seatPart].Transform(shape, now * seat.InverseGeneral(), level);
+    }
 }
 
 void WeaponType::ShowParts(const PartState& state) const
@@ -1010,6 +1065,12 @@ void WeaponType::ShowParts(const PartState& state) const
                     // the new round in its place, the last its seat: there loaded
                     const int place = kind - PartRound;
                     hide = loading ? LoadRoundPlace(p) != place : !(place == LoadSeat && state.ammo > 0);
+                    // (with its places known, the seated round alone, slid through
+                    // them from the first: AnimateLoad)
+                    if (_loadFramesValid)
+                    {
+                        hide = place != LoadSeat || (loading ? p < LoadRoundFrom : state.ammo <= 0);
+                    }
                 }
                 if (_partHidden[i] || hide)
                 {

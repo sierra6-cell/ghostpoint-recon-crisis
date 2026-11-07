@@ -136,6 +136,10 @@ protected:
 	// what it has just gone through (not hit again on its way out)
 	float _penetration = 0;
 	OLink<Object> _passed;
+	// whether it goes through what it is striking now (WillPierce, before its
+	// damage: its sparks and the smoke off the metal by it)
+	bool _piercing = false;
+	bool WillPierce(Object *object) const;
 	// its speed leaving the muzzle (its first step), for EnergyFactor
 	float _muzzleSpeed = 0;
 
@@ -150,6 +154,7 @@ protected:
 public:
 	ShotShell( EntityAI *parent, const AmmoType *type );
 	void SetPenetration(float penetration) {_penetration = penetration;}
+	bool Piercing() const {return _piercing;}
 	// A bullet hits as hard as the energy it still has: (speed now / at the
 	// muzzle) squared, slowed by the air or what it went through (never less
 	// than EffectTuning::MinBulletEnergy); anything else 1.

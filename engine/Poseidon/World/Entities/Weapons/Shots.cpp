@@ -674,7 +674,7 @@ void ShotShell::Sound(bool inside, float deltaT)
 namespace
 {
 // A heavy round striking metal: a burst of sparks thrown back off it.
-void SparkBurst(Vector3Par pos, Vector3Par travel)
+void SparkBurst(Vector3Par pos, Vector3Par travel, float count)
 {
     // (never freed: a static source would outlive the renderer at exit)
     static CloudletSource* sparks = nullptr;
@@ -687,7 +687,8 @@ void SparkBurst(Vector3Par pos, Vector3Par travel)
         sparks->SetTimes(EffectTuning::HitSparkTime, 0.1f);
     }
     const Vector3 back = travel.SquareSize() > 1e-6f ? -travel.Normalized() : VUp;
-    for (int i = 0; i < EffectTuning::HitSparkCount; i++)
+    const int n = toInt(EffectTuning::HitSparkCount * count);
+    for (int i = 0; i < n; i++)
     {
         Vector3 dir = back + Vector3(GRandGen.RandomValue() * 2 - 1, GRandGen.RandomValue() * 2 - 1,
                                      GRandGen.RandomValue() * 2 - 1);
@@ -940,11 +941,22 @@ void ShotShell::BulletStrikes(Object* struck, Vector3Par pos, Vector3Par travel)
     {
         man->AddBlastWound(pos - dir * 0.5f, 1.0f);
     }
-    // a heavy round on a vehicle: sparks
+    // a heavy round on a vehicle: sparks, more where it goes through
     if (!man && dyn_cast<EntityAI>(struck) && par.FindEntry("hitSparks") && static_cast<int>(par >> "hitSparks") != 0)
     {
-        SparkBurst(pos, travel);
+        SparkBurst(pos, travel, _piercing ? EffectTuning::HitSparksPierced : EffectTuning::HitSparksStopped);
     }
+}
+
+bool ShotShell::WillPierce(Object* object) const
+{
+    const EntityAI* ai = dyn_cast<EntityAI>(object);
+    if (_penetration <= 0 || !ai || dyn_cast<Man>(object) || _speed.SquareSize() < 1e-6f)
+    {
+        return false;
+    }
+    // its face's armour against what it can go through now (as PassThrough)
+    return FaceArmor(ai, ai->DirectionWorldToModel(_speed.Normalized())) <= _penetration * EnergyFactor();
 }
 
 bool ShotShell::PassThrough(Object* object, Vector3Par pos)
@@ -1125,6 +1137,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                             }
                         }
                     }
+                    _piercing = dyn_cast<ShotBullet>(this) && WillPierce(struck);
                     GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type(), DamageFactor());
                     // a hit on a tank's sight from outside
                     if (Transport* vehicle = dyn_cast<Transport>(struck))
