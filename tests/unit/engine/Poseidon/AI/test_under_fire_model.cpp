@@ -171,3 +171,15 @@ TEST_CASE("Half the men falling back throw smoke; a man alone throws his", "[ai]
     CHECK(SmokeThrowerCount(4) == 2);
     CHECK(SmokeThrowerCount(6) == 3);
 }
+
+TEST_CASE("Suppression throws a man's aim wider, less for the skilled", "[ai][underfire]")
+{
+    CHECK(AimSpread(0, 0.5f) == Approx(1));
+    CHECK(AimSpread(1, 0) == Approx(1 + SuppressedSpread));
+    CHECK(AimSpread(1, 1) == Approx(1 + SuppressedSpread * 0.5f));
+    // more suppressed, wider; more skilled, steadier
+    CHECK(AimSpread(0.7f, 0.5f) > AimSpread(0.3f, 0.5f));
+    CHECK(AimSpread(0.7f, 0.9f) < AimSpread(0.7f, 0.3f));
+    // out of range values clamped
+    CHECK(AimSpread(2, -1) == Approx(1 + SuppressedSpread));
+}

@@ -49,6 +49,11 @@ void AddStress(Stress& s, float amount, float now, bool nearMiss)
     }
 }
 
+float AimSpread(float suppression, float ability)
+{
+    return 1.0f + SuppressedSpread * Clamp01(suppression) * (1.0f - 0.5f * Clamp01(ability));
+}
+
 Vec EstimateOrigin(Vec pass, Vec flight, float range, float skill, float r1, float r2, float r3)
 {
     skill = Clamp01(skill);

@@ -48,6 +48,12 @@ float NearMissAmount(float passDistance, float courage);
 // Add stress (capped at 1) at `now`.
 void AddStress(Stress& s, float amount, float now, bool nearMiss);
 
+// How much wider his aim wanders under `suppression` (his aim error times
+// this): 1 calm, up to 1 + SuppressedSpread pinned, less for the skilled
+// (`ability` 0..1: half as much at full skill).
+constexpr float SuppressedSpread = 3.0f;
+float AimSpread(float suppression, float ability);
+
 // --- the shooter -----------------------------------------------------------
 
 // Where a soldier thinks a round came from. `pass` is where it passed him,

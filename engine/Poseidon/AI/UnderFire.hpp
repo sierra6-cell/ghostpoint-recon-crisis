@@ -99,6 +99,16 @@ bool Steer(AIUnit* unit, Vector3& pos, Vector3& watch, float& precision);
 // The stance he should take now, or Stance::Auto.
 Stance WantedStance(const AIUnit* unit);
 
+// His aim error times this: wider the more he is suppressed (AimSpread); 1
+// for those it does not apply to (the player's squad, crews).
+float AimSpreadOf(const AIUnit* unit);
+
+// Alert: his group in combat (COMBAT behaviour) and free to fire. An alert
+// soldier engages farther (AlertRangeFactor times the range) and, calm, keeps
+// up fire on enemy lately seen where they went to ground (covering fire).
+constexpr float AlertRangeFactor = 1.4f;
+bool IsAlert(const AIUnit* unit);
+
 // Per think of the group. `wouldFlee`: the stock courage check says flee.
 // True: a fighting retreat is on (or just ended), so the group must not flee.
 bool GroupThink(AIGroup* group, bool wouldFlee);

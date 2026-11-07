@@ -1,3 +1,4 @@
+#include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -96,7 +97,8 @@ void Man::AimWeaponAI(int weapon, Vector3Par direction, float deltaT)
     // calculate current gun direction
     // compensate for neutral gun position
 
-    float inacc = RifleInaccuracy() * GetInvAbility();
+    // (wider under fire: UnderFire::AimSpreadOf)
+    float inacc = RifleInaccuracy() * GetInvAbility() * UnderFire::AimSpreadOf(Brain());
 
     // calculate actual neutral rotation
     // for this: animate gun points as necessary
@@ -252,7 +254,8 @@ bool Man::AimWeapon(int weapon, Vector3Par direction)
     const WeaponModeType* mode = weapon >= 0 ? GetWeaponMode(weapon) : nullptr;
     const AmmoType* aType = mode ? mode->_ammo : nullptr;
 
-    float inacc = RifleInaccuracy() * GetInvAbility();
+    // (wider under fire: UnderFire::AimSpreadOf)
+    float inacc = RifleInaccuracy() * GetInvAbility() * UnderFire::AimSpreadOf(Brain());
 
     float yRotWanted = -atan2(relDir.X(), relDir.Z());
     float sizeXZ = sqrt(Square(relDir.X()) + Square(relDir.Z()));

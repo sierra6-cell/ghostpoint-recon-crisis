@@ -1,3 +1,4 @@
+#include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 
@@ -895,6 +896,10 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
 
         // real side can only be recognized at accuracy >= 1.5; hearing alone never reaches it
         float audibleSideAccuracy = floatMin(audibleAccuracy * 0.5f, 1.4f);
+        // alert (UnderFire::IsAlert): watching for the enemy, he makes them out
+        // farther (about AlertRangeFactor times as far, as he engages)
+        const float alertSpot = UnderFire::IsAlert(CommanderUnit()) ? Square(UnderFire::AlertRangeFactor) : 1.0f;
+        visibleAccuracy *= alertSpot;
         float visibleSideAccuracy = floatMin(visibleAccuracy * 0.15f, 4);
 
         saturateMin(visibleAccuracy, 4);
@@ -1011,6 +1016,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
 
         actSpotabilityEye *= spotCoef;
+        actSpotabilityEye *= alertSpot;
         actSpotabilityEar *= aiAudible * sensitivityEar;
 
         float actSpotability = actSpotabilityEye;
@@ -1579,7 +1585,12 @@ bool EntityAI::WhatShootResult(FireResult& result, const Target& target, int wea
         return false;
     }
 
-    if (dist > aInfo->maxRange || dist < aInfo->minRange)
+    // alert (UnderFire::IsAlert): his weapon reaches farther, as if the
+    // target were nearer (its range and hit probability); otherwise as it is
+    const float range = UnderFire::IsAlert(CommanderUnit()) && dist > aInfo->midRange
+                            ? floatMax(dist / UnderFire::AlertRangeFactor, aInfo->midRange)
+                            : dist;
+    if (range > aInfo->maxRange || dist < aInfo->minRange)
     {
 #if DIAG_SHOOT_RESULT
         LOG_DEBUG(AI, "    x: distance ({:.1f} <> {:.1f}..{:.1f})", dist, aInfo->minRange, aInfo->maxRange);
@@ -1602,7 +1613,7 @@ bool EntityAI::WhatShootResult(FireResult& result, const Target& target, int wea
     saturateMin(timeToShoot, 2 * 60);
 
     result.loan = timeToAim * mySecondCost;
-    float hitProbab = HitProbability(dist, *aInfo);
+    float hitProbab = HitProbability(range, *aInfo);
     if (visible < MinVisibleFire)
     {
 #if DIAG_SHOOT_RESULT

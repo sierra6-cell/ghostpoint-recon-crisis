@@ -401,6 +401,25 @@ void Think(AIUnit* unit)
         return;
     }
 
+    // not under fire himself, but alert: he keeps up fire on enemy lately seen
+    // where they went to ground (suppressing them), not only on those in sight
+    if (st.reaction.phase == Phase::Calm)
+    {
+        if (IsAlert(unit))
+        {
+            if (!unit->IsCoveringFire())
+            {
+                unit->SetCoveringFireTolerance(AIUnit::CoveringFireDefaultTolerance);
+                unit->SetCoveringFire(true);
+                st.coveringSet = true;
+            }
+        }
+        else
+        {
+            SetCovering(unit, st, false);
+        }
+    }
+
     bool arrived = st.hasCover && pos.DistanceXZ2(st.cover) < Square(Arrived);
     bool found = false;
     if (st.reaction.phase == Phase::Calm && supp >= ReactAt && ThreatFresh(st, now) && now - st.coverSearched > 2.0f)
@@ -490,6 +509,20 @@ bool Steer(AIUnit* unit, Vector3& pos, Vector3& watch, float& precision)
         return true;
     }
     return false;
+}
+
+float AimSpreadOf(const AIUnit* unit)
+{
+    if (!Eligible(unit))
+    {
+        return 1.0f;
+    }
+    return AimSpread(Suppression(unit->UnderFireState().stress, Now()), unit->GetAbility());
+}
+
+bool IsAlert(const AIUnit* unit)
+{
+    return Eligible(unit) && unit->GetCombatMode() == CMCombat && !unit->IsHoldingFire();
 }
 
 Stance WantedStance(const AIUnit* unit)
