@@ -60,6 +60,11 @@ struct UnitState
     bool smokeThrown = false;
 
     float nextThink = 0;
+
+    // where his attention is drawn (AttentionCoef): the way the fire comes
+    // from, his own or a man's near him, and how strongly (0..1)
+    Vector3 attentionAt = VZero;
+    float attention = 0;
 };
 
 // Kept on each AIGroup.
@@ -108,6 +113,15 @@ float AimSpreadOf(const AIUnit* unit);
 // up fire on enemy lately seen where they went to ground (covering fire).
 constexpr float AlertRangeFactor = 1.4f;
 bool IsAlert(const AIUnit* unit);
+
+// How suppressed a soldier is now (0 calm .. 1 pinned): any soldier, the
+// player and his squad too (all of them note the rounds past them), so each
+// side can tell how far it has won the firefight.
+float SuppressionOf(const EntityAI* soldier);
+
+// How much more (or less) readily `unit` makes out something at `target`,
+// his attention drawn the way fire comes from (AttentionFactor); 1 calm.
+float AttentionCoef(const AIUnit* unit, Vector3Par target);
 
 // Per think of the group. `wouldFlee`: the stock courage check says flee.
 // True: a fighting retreat is on (or just ended), so the group must not flee.

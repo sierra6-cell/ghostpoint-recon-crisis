@@ -54,6 +54,23 @@ void AddStress(Stress& s, float amount, float now, bool nearMiss);
 constexpr float SuppressedSpread = 3.0f;
 float AimSpread(float suppression, float ability);
 
+// --- attention ---------------------------------------------------------------
+// Fire from one way draws a soldier's eyes that way: what he makes out there
+// he makes out more readily, the rest less, as much as `attention` (his own
+// suppression, or a man near him's at NearbyAttention of it). `cosToFire`: the
+// cosine of the angle between where he looks for a target and where the fire
+// comes from; within AttentionCone it counts as that way.
+constexpr float NearbyAttention = 0.5f;  // a man near him suppressed: this much of it
+constexpr float NearbyRadius = 40.0f;    // m
+constexpr float AttentionCone = 0.82f;   // cos 35 degrees
+constexpr float AttentionToward = 1.0f;  // that way: up to 1 + this
+constexpr float AttentionAway = 0.6f;    // elsewhere: down to 1 - this
+float AttentionFactor(float attention, float cosToFire);
+
+// The enemy he faces suppressed (the mean suppression of those known to be
+// there): at or above WonFirefight, the firefight is won and a team may close.
+constexpr float WonFirefight = 0.35f;
+
 // --- the shooter -----------------------------------------------------------
 
 // Where a soldier thinks a round came from. `pass` is where it passed him,
@@ -91,7 +108,7 @@ Stance UpStance(Cover c);
 // shooter it is than he is now (negative = further away).
 float CoverScore(Cover c, float distance, float closer);
 
-constexpr float CoverSearchRadius = 25.0f; // m
+constexpr float CoverSearchRadius = 35.0f; // m (far enough to leave the open for)
 constexpr float CoverRecheck = 8.0f;       // s between cover searches
 
 // --- the reaction ----------------------------------------------------------
@@ -104,7 +121,7 @@ enum class Phase
     Up,      // returning fire from cover
 };
 
-constexpr float ReactAt = 0.15f;      // suppression that starts a reaction
+constexpr float ReactAt = 0.08f;      // suppression that starts a reaction (a round a few metres off)
 constexpr float CalmAfter = 20.0f;    // s without a near miss to carry on
 constexpr float CoverTimeout = 15.0f; // s to reach cover before giving up
 

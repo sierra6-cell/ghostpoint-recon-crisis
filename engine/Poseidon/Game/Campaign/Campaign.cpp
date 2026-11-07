@@ -169,6 +169,9 @@ struct Squad
     bool lostCalled = false; // all down: the player has called it on the radio
     int smokes = 0;          // smoke grenades thrown in the assault (SquadSmoke)
     int aliveAtSmoke = 0;    // its men alive at the last one
+    bool holding = false;    // in the assault, holding to win the firefight first (FirefightWon)
+    float holdSince = 0;
+    float noHoldUntil = 0;   // pressing on regardless till then
 };
 std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
 // the M2 team (Delta): see SpawnM2Team
@@ -2863,6 +2866,7 @@ constexpr float SharedOlder = 4;       // s: what is passed on is this much olde
 constexpr float AlertRadius = 200;     // m: a man of theirs killed puts every group this near on alert
 constexpr float FiredOnArea = 30;      // m round where the player's rounds land: enemy there are known
 constexpr float SmokeContact = 150;    // m: a team in the assault smokes at contact this close
+constexpr float FirefightHoldMax = 180; // s a team holds to win a firefight before pressing on anyway
 
 std::vector<AIGroup*> SideGroups(bool ours)
 {
@@ -3115,6 +3119,44 @@ void SquadSmoke(Squad& squad)
     }
 }
 
+// Section attack: a team closes in only once the firefight is won, the enemy
+// it knows of near it (seen in the last 20 s, within 400 m) suppressed enough
+// (their mean suppression at UnderFire::WonFirefight or above) to give little
+// fire back. True: won, or no enemy known near; `mean`: their suppression.
+bool FirefightWon(const Squad& squad, float& mean)
+{
+    AIGroup* group = squad.group;
+    AIUnit* leader = group ? group->Leader() : nullptr;
+    AICenter* center = group ? group->GetCenter() : nullptr;
+    mean = 0;
+    if (!leader || !center)
+    {
+        return true;
+    }
+    const Vector3 at = leader->Position();
+    int known = 0;
+    float sum = 0;
+    const TargetList& list = group->GetTargetList();
+    for (int i = 0; i < list.Size(); i++)
+    {
+        const Target* t = list[i];
+        EntityAI* ai = t ? t->idExact.GetLink() : nullptr;
+        if (!ai || !t->IsKnown() || t->destroyed || !Alive(ai) || Glob.time - t->lastSeen > 20 ||
+            !center->IsEnemy(t->side) || t->position.DistanceXZ(at) > 400)
+        {
+            continue;
+        }
+        known++;
+        sum += UnderFire::SuppressionOf(ai);
+    }
+    if (known == 0)
+    {
+        return true;
+    }
+    mean = sum / float(known);
+    return mean >= UnderFire::WonFirefight;
+}
+
 // A man of the team pinned down or near missed hard: the team is under fire.
 bool SquadUnderFire(const Squad& squad)
 {
@@ -3351,6 +3393,44 @@ void UpdateSquad(Squad& squad)
     if (squad.phase == SquadPhase::Assault)
     {
         SquadSmoke(squad);
+        // win the firefight before closing in (a section attack): while the
+        // enemy it knows of near it is not suppressed enough, it holds where it
+        // is and fights them (COMBAT: in cover, keeping up its fire); then on.
+        // Held FirefightHoldMax without winning, it presses on a while anyway.
+        if (!squad.clearing)
+        {
+            float mean = 0;
+            const bool won = FirefightWon(squad, mean);
+            if (!won && s_clock >= squad.noHoldUntil)
+            {
+                if (!squad.holding)
+                {
+                    squad.holding = true;
+                    squad.holdSince = s_clock;
+                    SquadOrder(squad, "gpcampgroup setBehaviour \"COMBAT\"; {doStop _x} forEach units gpcampgroup");
+                    LOG_INFO(Mission, "Campaign: {} holds to win the firefight (enemy suppression {:.2f})", squad.name,
+                             mean);
+                }
+                if (s_clock - squad.holdSince < FirefightHoldMax)
+                {
+                    return;
+                }
+                squad.noHoldUntil = s_clock + 60;
+                LOG_INFO(Mission, "Campaign: {} has held {:.0f} s, pressing on", squad.name, FirefightHoldMax);
+            }
+            if (squad.holding)
+            {
+                squad.holding = false;
+                squad.nextOrder = 0;
+                squad.noHoldUntil = std::max(squad.noHoldUntil, s_clock + 10);
+                SquadOrder(squad, "gpcampgroup setBehaviour \"AWARE\"");
+                if (won)
+                {
+                    LOG_INFO(Mission, "Campaign: {} won the firefight (enemy suppression {:.2f}), closing in",
+                             squad.name, mean);
+                }
+            }
+        }
         // leg by leg onto the objective, then seek and destroy there
         const float left = Distance(at, s_mission.objective);
         if (!squad.clearing && left <= SquadLeg)

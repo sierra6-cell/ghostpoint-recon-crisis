@@ -49,6 +49,12 @@ void AddStress(Stress& s, float amount, float now, bool nearMiss)
     }
 }
 
+float AttentionFactor(float attention, float cosToFire)
+{
+    attention = Clamp01(attention);
+    return cosToFire >= AttentionCone ? 1.0f + AttentionToward * attention : 1.0f - AttentionAway * attention;
+}
+
 float AimSpread(float suppression, float ability)
 {
     return 1.0f + SuppressedSpread * Clamp01(suppression) * (1.0f - 0.5f * Clamp01(ability));

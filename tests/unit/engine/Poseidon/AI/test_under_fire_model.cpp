@@ -183,3 +183,16 @@ TEST_CASE("Suppression throws a man's aim wider, less for the skilled", "[ai][un
     // out of range values clamped
     CHECK(AimSpread(2, -1) == Approx(1 + SuppressedSpread));
 }
+
+TEST_CASE("Fire from one way draws attention that way, from the rest", "[ai][underfire]")
+{
+    CHECK(AttentionFactor(0, 1) == Approx(1));
+    CHECK(AttentionFactor(0, -1) == Approx(1));
+    CHECK(AttentionFactor(1, 1) == Approx(1 + AttentionToward));
+    CHECK(AttentionFactor(1, 0) == Approx(1 - AttentionAway));
+    // half the suppression, half the shift
+    CHECK(AttentionFactor(0.5f, 0.9f) == Approx(1 + AttentionToward * 0.5f));
+    CHECK(AttentionFactor(0.5f, 0.5f) == Approx(1 - AttentionAway * 0.5f));
+    // never blind the other way
+    CHECK(AttentionFactor(5, -1) > 0);
+}

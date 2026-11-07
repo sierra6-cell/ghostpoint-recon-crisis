@@ -899,7 +899,9 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         // alert (UnderFire::IsAlert): watching for the enemy, he makes them out
         // farther (about AlertRangeFactor times as far, as he engages)
         const float alertSpot = UnderFire::IsAlert(CommanderUnit()) ? Square(UnderFire::AlertRangeFactor) : 1.0f;
-        visibleAccuracy *= alertSpot;
+        // and his eyes drawn the way fire comes from (UnderFire::AttentionCoef)
+        const float attend = UnderFire::AttentionCoef(CommanderUnit(), ai->Position());
+        visibleAccuracy *= alertSpot * attend;
         float visibleSideAccuracy = floatMin(visibleAccuracy * 0.15f, 4);
 
         saturateMin(visibleAccuracy, 4);
@@ -1016,7 +1018,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
 
         actSpotabilityEye *= spotCoef;
-        actSpotabilityEye *= alertSpot;
+        actSpotabilityEye *= alertSpot * attend;
         actSpotabilityEar *= aiAudible * sensitivityEar;
 
         float actSpotability = actSpotabilityEye;

@@ -32,7 +32,7 @@ constexpr float KneelHeight = 1.0f;       // m: the chest of a kneeling man
 constexpr float ProneHeight = 0.35f;      // m: the head of a man lying down
 constexpr float HiddenBelow = 0.3f;       // visibility under this = covered
 constexpr float Arrived = 2.0f;           // m from a point counts as there
-constexpr float HoldInOpenAt = 0.4f;      // suppression that pins a man with no cover
+constexpr float HoldInOpenAt = 0.15f;     // suppression that puts a man with no cover near down where he is
 constexpr float ReturnFireRange = 400.0f; // m: beyond this, no fire back at a guess
 
 float Now()
@@ -283,6 +283,35 @@ int SmokeSlot(EntityAI* veh)
     }
     return -1;
 }
+
+// His attention drawn the way fire comes from: his own suppression that way,
+// or (NearbyAttention of it) the most suppressed man of his group near him,
+// his way.
+void UpdateAttention(AIUnit* unit, UnitState& st, float now)
+{
+    float best = ThreatFresh(st, now) ? Suppression(st.stress, now) : 0.0f;
+    Vector3 at = st.threat;
+    AIGroup* group = unit->GetGroup();
+    const Vector3 pos = unit->Position();
+    for (int i = 1; group && i <= MAX_UNITS_PER_GROUP; i++)
+    {
+        const AIUnit* other = group->UnitWithID(i);
+        if (!other || other == unit || other->GetLifeState() != AIUnit::LSAlive ||
+            other->Position().DistanceXZ2(pos) > Square(NearbyRadius))
+        {
+            continue;
+        }
+        const UnitState& os = other->UnderFireState();
+        const float s = ThreatFresh(os, now) ? Suppression(os.stress, now) * NearbyAttention : 0.0f;
+        if (s > best)
+        {
+            best = s;
+            at = os.threat;
+        }
+    }
+    st.attention = best;
+    st.attentionAt = at;
+}
 } // namespace
 
 bool CarriesSmoke(const AIUnit* unit)
@@ -321,20 +350,23 @@ std::vector<AIUnit*> SmokeThrowers(const std::vector<AIUnit*>& men, Vector3Par e
 
 bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance)
 {
-    if (!Eligible(unit))
+    AIGroup* group = unit ? unit->GetGroup() : nullptr;
+    if (!group || unit->GetLifeState() != AIUnit::LSAlive)
     {
         return false;
     }
-    AIGroup* group = unit->GetGroup();
+    // every soldier's suppression is noted, the player's and his squad's too
+    // (SuppressionOf: the enemy can tell how far it has won the firefight);
+    // the reactions below are the AI's alone
     UnitState& st = unit->UnderFireState();
     const float now = Now();
-
     AddStress(st.stress, NearMissAmount(passDistance, unit->GetAbility()), now, true);
+    const bool reacts = Eligible(unit);
 
     AICenter* center = group->GetCenter();
     if (!shooter || !center || !center->IsEnemy(shooter->GetTargetSide()))
     {
-        return true;
+        return reacts;
     }
 
     // where he thinks it came from
@@ -349,9 +381,14 @@ bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par fligh
     st.threat = estimate;
     st.threatTime = now;
     st.threatRange = range;
+    if (!reacts)
+    {
+        return false; // (the player's squad: the stock reveal)
+    }
 
-    // the group knows of the shooter, as far off as the guess is
-    Target* target = group->AddTarget(shooter, 0.3f, 0.6f, 0.5f, &estimate);
+    // the group knows of the shooter, as far off as the guess is, and that
+    // he is the enemy (he is shooting at them): fired back at, seen or not
+    Target* target = group->AddTarget(shooter, 0.3f, 1.5f, 0.5f, &estimate);
     if (target)
     {
         const Vector3 error = estimate - target->ExactAimingPosition();
@@ -372,17 +409,24 @@ void Think(AIUnit* unit)
         return;
     }
     UnitState& st = unit->UnderFireState();
+    const float now = Now();
     if (!Eligible(unit))
     {
         Reset(unit, st);
+        // (the player's soldiers: their eyes drawn to the fire all the same)
+        if (now >= st.nextThink && !unit->IsAnyPlayer())
+        {
+            st.nextThink = now + ThinkEvery;
+            UpdateAttention(unit, st, now);
+        }
         return;
     }
-    const float now = Now();
     if (now < st.nextThink)
     {
         return;
     }
     st.nextThink = now + ThinkEvery;
+    UpdateAttention(unit, st, now);
 
     // a retreat whose group stopped thinking (its leader died, it fled)
     const GroupState& gs = unit->GetGroup()->UnderFireState();
@@ -401,15 +445,19 @@ void Think(AIUnit* unit)
         return;
     }
 
-    // not under fire himself, but alert: he keeps up fire on enemy lately seen
-    // where they went to ground (suppressing them), not only on those in sight
+    // not ducked or running for cover: fire back at where fire comes from,
+    // the shooter seen or not (as near as the guess goes); and alert, keep up
+    // fire on enemy lately seen where they went to ground (suppressing them)
     if (st.reaction.phase == Phase::Calm)
     {
-        if (IsAlert(unit))
+        const bool shotAt = ThreatFresh(st, now) && st.threatRange < ReturnFireRange;
+        if ((IsAlert(unit) || shotAt) && !unit->IsHoldingFire())
         {
+            unit->SetCoveringFireTolerance(shotAt ? std::max(AIUnit::CoveringFireDefaultTolerance,
+                                                             ReturnFireTolerance(st.threatRange))
+                                                  : AIUnit::CoveringFireDefaultTolerance);
             if (!unit->IsCoveringFire())
             {
-                unit->SetCoveringFireTolerance(AIUnit::CoveringFireDefaultTolerance);
                 unit->SetCoveringFire(true);
                 st.coveringSet = true;
             }
@@ -523,6 +571,30 @@ float AimSpreadOf(const AIUnit* unit)
 bool IsAlert(const AIUnit* unit)
 {
     return Eligible(unit) && unit->GetCombatMode() == CMCombat && !unit->IsHoldingFire();
+}
+
+float SuppressionOf(const EntityAI* soldier)
+{
+    const Person* person = dyn_cast<const Person>(soldier);
+    const AIUnit* unit = person ? person->Brain() : nullptr;
+    return unit ? Suppression(unit->UnderFireState().stress, Now()) : 0.0f;
+}
+
+float AttentionCoef(const AIUnit* unit, Vector3Par target)
+{
+    const UnitState* st = unit ? &unit->UnderFireState() : nullptr;
+    if (!st || st->attention < 0.02f)
+    {
+        return 1.0f;
+    }
+    const Vector3 pos = unit->Position();
+    const Vector3 toTarget = Flat(target - pos);
+    const Vector3 toFire = Flat(st->attentionAt - pos);
+    if (toTarget.SquareSize() < 1e-4f || toFire.SquareSize() < 1e-4f)
+    {
+        return 1.0f;
+    }
+    return AttentionFactor(st->attention, toTarget.CosAngle(toFire));
 }
 
 Stance WantedStance(const AIUnit* unit)

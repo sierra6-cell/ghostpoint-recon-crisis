@@ -1284,13 +1284,22 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
     for (int i = 0; i < GWorld->NVehicles(); i++)
     {
         Man* man = dyn_cast<Man>(GWorld->GetVehicle(i));
-        if (!man || man == shooter || man->IsDammageDestroyed() || man->QIsManual())
+        if (!man || man == shooter || man->IsDammageDestroyed())
         {
             continue;
         }
         const Vector3 body = man->AimingPosition();
         const Vector3 passed = nearest(body);
         const float passDistance = body.Distance(passed);
+        if (man->QIsManual())
+        {
+            // the player: only how suppressed he is noted (UnderFire::SuppressionOf)
+            if (passDistance <= EffectTuning::CrackAlertRadius)
+            {
+                UnderFire::NearMiss(man->Brain(), shooter, passed, seg, passDistance);
+            }
+            continue;
+        }
         if (passDistance > EffectTuning::CrackAlertRadius)
         {
             continue;
