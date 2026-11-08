@@ -555,9 +555,25 @@ void CStaticMapMain::DrawTeamRoutes(AIGroup* myGroup)
             DrawCoord pt = WorldToScreen(route[i].position);
             if (hasPrev)
             {
-                GLOB_ENGINE->DrawLine(
-                    Line2DPixel(prev.x * _wScreen, prev.y * _hScreen, pt.x * _wScreen, pt.y * _hScreen), color, color,
-                    _clipRect);
+                const float x0 = prev.x * _wScreen, y0 = prev.y * _hScreen;
+                const float x1 = pt.x * _wScreen, y1 = pt.y * _hScreen;
+                if (route[i].orders.rules == Squad::Rules::Suppress)
+                {
+                    // fired at, not gone to: a dotted line
+                    const float len = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+                    const float dash = 4, gap = 5;
+                    for (float s = 0; s < len; s += dash + gap)
+                    {
+                        const float e = floatMin(s + dash, len);
+                        GLOB_ENGINE->DrawLine(Line2DPixel(x0 + (x1 - x0) * s / len, y0 + (y1 - y0) * s / len,
+                                                          x0 + (x1 - x0) * e / len, y0 + (y1 - y0) * e / len),
+                                              color, color, _clipRect);
+                    }
+                }
+                else
+                {
+                    GLOB_ENGINE->DrawLine(Line2DPixel(x0, y0, x1, y1), color, color, _clipRect);
+                }
             }
             {
                 // a diamond in the team's colour; the waypoint the panel edits
@@ -776,6 +792,7 @@ const std::vector<PanelRowDef>& PanelRows()
          "ROE",
          {{int(Squad::Rules::Recon), "Recon"},
           {int(Squad::Rules::Assault), "Assault"},
+          {int(Squad::Rules::Aggressive), "Aggressive"},
           {int(Squad::Rules::Suppress), "Suppress"},
           {RetreatButton, "Retreat"}}},
         {PanelRow::Stance,
@@ -1014,6 +1031,15 @@ bool CStaticMapMain::SquadPanelClick(float x, float y)
         else
         {
             const bool point = TeamPointSelected();
+            if (b.row == PanelRow::Rules && Squad::Rules(b.value) == Squad::Rules::Suppress && !point)
+            {
+                // Suppress is a waypoint's: the team fires at it from where it is
+                if (GWorld->UI())
+                {
+                    GWorld->UI()->ShowHint("Suppress: place (or pick) a waypoint to fire at first");
+                }
+                return true;
+            }
             Squad::Orders orders =
                 point ? Squad::Route(Team(_teamPointTeam))[_teamPointIndex].orders : Squad::TeamOrders(team);
             if (b.row == PanelRow::Rules)

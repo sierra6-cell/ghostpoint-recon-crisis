@@ -98,6 +98,11 @@ std::vector<OLink<AIUnit>> GHeldStance;
 UnitPosition GStanceTaken = UPAuto;
 } // namespace
 
+namespace
+{
+void ApplyTeamRulesTo(AIUnit* unit); // below, with the rules of engagement
+} // namespace
+
 void ReleaseHeldStance(AIUnit* unit, bool ordered)
 {
     for (size_t i = 0; i < GHeldStance.size(); i++)
@@ -158,6 +163,9 @@ bool SwitchPlayerTo(AIUnit* target)
             current->SetUnitPosition(now);
             LOG_INFO(AI, "Squad: {} holds the stance he was left in", (const char*)current->GetDebugName());
         }
+        // ... and his team's rules of engagement, given while the player was
+        // in him (his fire held or free as theirs)
+        ApplyTeamRulesTo(current);
     }
     Become(target, lead);
     return true;
@@ -539,12 +547,70 @@ const char* RulesName(Rules rules)
     {
         case Rules::Recon:
             return "Recon";
+        case Rules::Aggressive:
+            return "Aggressive";
         case Rules::Suppress:
             return "Suppress";
         default:
             return "Assault";
     }
 }
+
+namespace
+{
+// The rules of engagement on the soldiers of `list`: their behaviour and
+// fire discipline (Suppress fires as Aggressive does).
+void ApplyRules(AIGroup* group, const PackedBoolArray& list, Rules rules)
+{
+    switch (rules)
+    {
+        case Rules::Recon:
+            // sneak, fire only when fired upon
+            group->SendBehaviour(CMStealth, list);
+            group->SendSemaphore(AI::SemaphoreGreen, list);
+            break;
+        case Rules::Assault:
+            // move with purpose, engage what they see
+            group->SendBehaviour(CMAware, list);
+            group->SendSemaphore(AI::SemaphoreYellow, list);
+            break;
+        case Rules::Aggressive:
+        case Rules::Suppress:
+            // take cover, fire at will, spread out
+            group->SendBehaviour(CMCombat, list);
+            group->SendSemaphore(AI::SemaphoreRed, list);
+            break;
+    }
+}
+
+// One soldier given his fire team's (or the squad's) rules of engagement.
+void ApplyTeamRulesTo(AIUnit* unit)
+{
+    AIGroup* group = unit ? unit->GetGroup() : nullptr;
+    if (!group)
+    {
+        return;
+    }
+    const Team team = GetTeam(unit->ID() - 1);
+    // (set on him silently, as he already heard them given)
+    switch (GOrders[TeamIndex(IsFireTeam(team) ? team : TeamMain)].rules)
+    {
+        case Rules::Recon:
+            unit->SetCombatModeMajor(CMStealth);
+            unit->SetSemaphore(AI::SemaphoreGreen);
+            break;
+        case Rules::Assault:
+            unit->SetCombatModeMajor(CMAware);
+            unit->SetSemaphore(AI::SemaphoreYellow);
+            break;
+        case Rules::Aggressive:
+        case Rules::Suppress:
+            unit->SetCombatModeMajor(CMCombat);
+            unit->SetSemaphore(AI::SemaphoreRed);
+            break;
+    }
+}
+} // namespace
 
 namespace
 {
@@ -633,24 +699,7 @@ bool OrderRules(AIGroup* group, Team team, Rules rules)
     {
         return false;
     }
-    switch (rules)
-    {
-        case Rules::Recon:
-            // sneak, fire only when fired upon
-            group->SendBehaviour(CMStealth, list);
-            group->SendSemaphore(AI::SemaphoreGreen, list);
-            break;
-        case Rules::Assault:
-            // move with purpose, engage what they see
-            group->SendBehaviour(CMAware, list);
-            group->SendSemaphore(AI::SemaphoreYellow, list);
-            break;
-        case Rules::Suppress:
-            // take cover, fire at will, spread out
-            group->SendBehaviour(CMCombat, list);
-            group->SendSemaphore(AI::SemaphoreRed, list);
-            break;
-    }
+    ApplyRules(group, list, rules);
     return true;
 }
 
@@ -712,12 +761,19 @@ bool OrderAll(AIGroup* group, Team team, const Orders& orders)
     {
         GSquadFormationSet = true;
     }
-    GOrders[TeamIndex(team)] = orders;
+    // (a Suppress waypoint's orders kept as Aggressive: the team's next
+    // waypoints are not Suppress ones)
+    Orders kept = orders;
+    if (kept.rules == Rules::Suppress)
+    {
+        kept.rules = Rules::Aggressive;
+    }
+    GOrders[TeamIndex(team)] = kept;
     if (team == TeamMain)
     {
         for (Team t : FireTeams)
         {
-            GOrders[TeamIndex(t)] = orders; // the whole squad covers every team
+            GOrders[TeamIndex(t)] = kept; // the whole squad covers every team
         }
     }
     const bool any = OrderRules(group, team, orders.rules);
@@ -1416,6 +1472,7 @@ void UpdateTeamBounds(AIGroup* group)
 namespace
 {
 bool RouteActive(Team team); // below, with the routes
+bool RouteSuppressing(Team team); // ... its next waypoint a Suppress one
 } // namespace
 
 // Each fire team away from the player moves as one subgroup: keeps it led by
@@ -1444,7 +1501,11 @@ void UpdateTeamUnits(AIGroup* group)
             {
                 covering = !TeamBoundOf(team).element[TeamBoundOf(team).moving].Get(i);
             }
-            else if (GOrders[TeamIndex(team)].rules == Rules::Suppress && !RouteActive(team))
+            else if (RouteSuppressing(team))
+            {
+                covering = true; // (and firing at the waypoint: UpdateRoutes)
+            }
+            else if (GOrders[TeamIndex(team)].rules == Rules::Aggressive && !RouteActive(team))
             {
                 const AISubgroup* subgroup = unit->GetSubgroup();
                 const Command* cmd = subgroup ? subgroup->GetCommand() : nullptr;
@@ -1552,6 +1613,9 @@ struct TeamRouteState
     Vector3 holdFacing = VZero;     // facing held after the last waypoint
     Foundation::Time facingUntil;
     Foundation::Time nextFacing;
+    // firing at a Suppress waypoint: each man's bursts (Glob.time), by slot
+    float burstUntil[MAX_UNITS_PER_GROUP] = {};
+    float nextBurst[MAX_UNITS_PER_GROUP] = {};
 };
 TeamRouteState GRoutes[3];
 
@@ -1563,6 +1627,44 @@ TeamRouteState& RouteOf(Team team)
 bool RouteActive(Team team)
 {
     return !RouteOf(team).points.empty();
+}
+
+bool RouteSuppressing(Team team)
+{
+    const TeamRouteState& route = RouteOf(team);
+    return !route.points.empty() && route.points[0].orders.rules == Rules::Suppress;
+}
+
+// A team on a Suppress waypoint: where it is, each man (not the player) his
+// rifle on the waypoint (a metre up), firing at it in bursts of 1.5-3 s with
+// pauses as long, each at his own time; any enemy known there they engage
+// as well (covering fire, UpdateTeamUnits).
+void SuppressFire(AIGroup* group, Team team, TeamRouteState& route)
+{
+    const Vector3 at = route.points[0].position + VUp * 1.0f;
+    const float now = Glob.time.toFloat();
+    PackedBoolArray list = TeamList(group, team);
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        AIUnit* unit = list.Get(i) ? group->UnitWithID(i + 1) : nullptr;
+        Man* man = unit ? dyn_cast<Man>(unit->GetPerson()) : nullptr;
+        if (!man || !IsAlive(unit))
+        {
+            continue;
+        }
+        man->SetAreaFire(at, now + 0.5f);
+        unit->SetWatchPosition(at);
+        if (now >= route.nextBurst[i])
+        {
+            route.burstUntil[i] = now + 1.5f + 1.5f * GRandGen.RandomValue();
+            route.nextBurst[i] = route.burstUntil[i] + 1.5f + 1.5f * GRandGen.RandomValue();
+        }
+        const int slot = man->PrimaryFireSlot();
+        if (now < route.burstUntil[i] && slot >= 0)
+        {
+            man->ForceFire(slot); // (as fast as the rifle fires)
+        }
+    }
 }
 
 void FaceTeam(AIGroup* group, Team team, Vector3Par dir)
@@ -1603,6 +1705,23 @@ void UpdateRoutes(AIGroup* group)
         if (!leader)
         {
             route.points.clear();
+            continue;
+        }
+        if (route.points[0].orders.rules == Rules::Suppress)
+        {
+            // a Suppress waypoint: not gone to; the team holds where it is
+            // and fires at it, till it is given another order
+            if (!route.sent)
+            {
+                EndTeamBound(group, team);
+                OrderAll(group, team, route.points[0].orders);
+                OrderHold(group, team);
+                route.sent = true;
+                LOG_INFO(AI, "Route: {} suppressing [{:.0f}, {:.0f}]", TeamName(team), route.points[0].position.X(),
+                         route.points[0].position.Z());
+                Hint(RString(TeamName(team)) + ": suppressing");
+            }
+            SuppressFire(group, team, route);
             continue;
         }
         if (!route.sent)
@@ -1749,10 +1868,23 @@ void SetRoutePointOrders(AIGroup* group, Team team, int index, const Orders& ord
     {
         return;
     }
+    const bool wasSuppress = route.points[index].orders.rules == Rules::Suppress;
+    const bool suppress = orders.rules == Rules::Suppress;
     route.points[index].orders = orders;
+    if (suppress)
+    {
+        route.points.resize(index + 1); // nothing follows a Suppress waypoint
+    }
     if (index == 0 && route.sent && group)
     {
-        OrderAll(group, team, orders); // the leg the team is on
+        if (suppress != wasSuppress)
+        {
+            route.sent = false; // from going there to firing at it, or back
+        }
+        else
+        {
+            OrderAll(group, team, orders); // the leg the team is on
+        }
     }
 }
 
@@ -1770,9 +1902,10 @@ int AddRoutePoint(AIGroup* group, Team team, Vector3Par position, bool append)
         EndTeamBound(group, team);
         TeamBoundOf(team).result = TeamBoundResult::None;
     }
-    if (route.points.size() >= MaxRoutePoints)
+    if (route.points.size() >= MaxRoutePoints ||
+        (!route.points.empty() && route.points.back().orders.rules == Rules::Suppress))
     {
-        return -1;
+        return -1; // (nothing follows a Suppress waypoint)
     }
     RoutePoint point;
     point.position = position;

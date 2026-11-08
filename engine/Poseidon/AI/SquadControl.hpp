@@ -66,7 +66,9 @@ enum class Rules
 {
     Recon,    // stealthy, fire only when fired upon
     Assault,  // move with purpose, engage what they see
-    Suppress, // careful, fire at will, spread out
+    Aggressive, // careful, fire at will (covering fire), spread out
+    Suppress,   // a waypoint's only: the team stays where it is and fires at the
+                // waypoint (and enemy known there); nothing follows it
 };
 const char* RulesName(Rules rules);
 

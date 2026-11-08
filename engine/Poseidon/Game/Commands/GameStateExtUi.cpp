@@ -2890,7 +2890,9 @@ GameValue CampaignStart(const GameState* state)
 // (needs the position; team = the team that moves first), "waypoint" (a fire
 // team: adds the position to the team's map route, with the team's current
 // orders; [team, "waypoint", position, lookAt] also sets the facing there),
-// rules of engagement "recon", "assault", "suppress", stance "auto", "stand",
+// "suppress" with a position (a fire team: fires at it from where it is, a
+// Suppress waypoint), rules of engagement "recon", "assault", "aggressive"
+// ("suppress" without a position, its old name), stance "auto", "stand",
 // "crouch", "prone", or pace "walk", "normal", "fast". True when someone was
 // ordered.
 GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
@@ -2933,6 +2935,25 @@ GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
         }
         return index >= 0;
     }
+    if (stricmp(order, "suppress") == 0 && array.Size() >= 3)
+    {
+        // a fire team fires at the position from where it is (a Suppress
+        // waypoint, its route's only one)
+        Vector3 pos;
+        if (!GetPos(state, pos, array[2]))
+        {
+            return false;
+        }
+        const int index = Squad::AddRoutePoint(group, team, pos, false);
+        if (index < 0)
+        {
+            return false;
+        }
+        Squad::Orders orders = Squad::Route(team)[index].orders;
+        orders.rules = Squad::Rules::Suppress;
+        Squad::SetRoutePointOrders(group, team, index, orders);
+        return true;
+    }
     if (stricmp(order, "bound") == 0)
     {
         Vector3 pos;
@@ -2961,7 +2982,13 @@ GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
     }
     // standing orders (kept as the team's, and given to its new waypoints)
     Squad::Orders orders = Squad::TeamOrders(team);
-    for (Squad::Rules rules : {Squad::Rules::Recon, Squad::Rules::Assault, Squad::Rules::Suppress})
+    // ("Suppress", the old name, as Aggressive: Suppress itself is a waypoint's)
+    if (stricmp(order, "Suppress") == 0)
+    {
+        orders.rules = Squad::Rules::Aggressive;
+        return Squad::OrderAll(group, team, orders);
+    }
+    for (Squad::Rules rules : {Squad::Rules::Recon, Squad::Rules::Assault, Squad::Rules::Aggressive})
     {
         if (stricmp(order, Squad::RulesName(rules)) == 0)
         {
