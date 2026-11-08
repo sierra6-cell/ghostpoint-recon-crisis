@@ -182,6 +182,11 @@ void StepFollow(float& pos, float& speed, float target, float targetSpeed, const
 // on cover) removes it; cover without a bipod steadies like prone.
 float SwayFactor(const ClassTuning& params, Stance stance, bool bipod, bool cover = false);
 float SwayFactor(HandlingClass handling, Stance stance, bool bipod, bool cover = false);
+// Heavy weapons (the machine guns, the M82: WeaponType::_heavySway) keep
+// their standing sway at HeavyStandingSway (what swayStanding was) when the
+// others' was lowered: the factor to put on SwayFactor for them standing.
+constexpr float HeavyStandingSway = 1.0f;
+float HeavyStandingFactor();
 
 // Breathing sway, in radians, for a breathing cycle at `phase` (0..1).
 // `winded` is 0 when rested and 1 after a full sprint. Zero when the weapon

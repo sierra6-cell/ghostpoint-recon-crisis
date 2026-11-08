@@ -371,6 +371,9 @@ public:
 	// how far (degrees) each shot throws the aim to one side or the other
 	// (recoilShiftSide; the rifle twisting under a heavy recoil)
 	float _recoilShiftSide = 0;
+	// a heavy weapon (the machine guns, the M82; config heavySway): its sway
+	// standing kept at WeaponHandling::HeavyStandingSway
+	bool _heavySway = false;
 	// A weapon loaded at its breech (the Carl Gustav, loadSequence=1): in its
 	// reload the venturi opens (the closed one turned venturiAngle radians about
 	// "osa venturi"), the spent case slides out ("casing start" to "casing end"),

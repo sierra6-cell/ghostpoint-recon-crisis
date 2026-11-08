@@ -1341,6 +1341,11 @@ void WeaponType::Init(const char* name)
     {
         _bipod = *entry;
     }
+    _heavySway = _handling == WeaponHandling::HandlingClass::MachineGun;
+    if (const ParamEntry* heavy = cls.FindEntry("heavySway"))
+    {
+        _heavySway = *heavy;
+    }
 }
 
 LSError WeaponType::Serialize(ParamArchive& ar)

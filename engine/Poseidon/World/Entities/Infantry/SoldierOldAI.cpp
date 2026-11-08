@@ -1,3 +1,4 @@
+#include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -959,6 +960,8 @@ bool Soldier::FireWeapon(int weapon, TargetType* target)
                         context->function = MFThrowGrenade;
                         context->param = weapon;
                         _forceMove = MotionPathItem(moveWanted, context);
+                        // a frag going out: he calls it
+                        GhostReconVoice::Say(Brain(), Position() + VUp * 1.6f, GhostReconVoice::Bark::Grenade);
                     }
                 }
                 break;
