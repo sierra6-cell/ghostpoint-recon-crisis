@@ -8,6 +8,7 @@
 // written by the Ghost Recon mod (PoseidonTools gr mod).
 
 #include <Poseidon/Foundation/Strings/RString.hpp>
+#include <Poseidon/Foundation/Math/Math3D.hpp>
 
 namespace Poseidon
 {
@@ -27,5 +28,21 @@ bool IsSilent(const AIUnit* sender);
 // The sound file of one of `unit`'s lines of `category` ("roe_recon", ...),
 // or empty when the unit has no Ghost Recon voice or no such line.
 RString Line(const AIUnit* unit, const char* category);
+
+// A soldier calling out, heard where he is (not over the radio), in his Ghost
+// Recon voice (the Russians in theirs): under fire, pinned, hit, dying, a man
+// of his down, a grenade thrown, the enemy spotted. A man says one every few
+// seconds at most (dying always), and not two men at once.
+enum class Bark
+{
+    UnderFire,
+    Pinned,
+    Wounded,
+    Dying,
+    ManDown,
+    Grenade,
+    Spotted,
+};
+void Say(const AIUnit* unit, Vector3Par at, Bark bark);
 } // namespace GhostReconVoice
 } // namespace Poseidon

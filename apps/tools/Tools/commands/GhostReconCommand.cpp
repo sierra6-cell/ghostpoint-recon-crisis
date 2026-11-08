@@ -5194,9 +5194,10 @@ const ScopeSpec WeaponScopes[] = {
     // the OICW's day sight, 3x (the sniper sight's reticle), a rifle's handling
     {"GR_OICW", 3, "optika_snpierw", "\t\thandling=\"rifle\";\n\t\tbipod=0;\n"},
     // Unertl / Leupold 10x; its barrel kicks back an inch on each shot and the
-    // aim is thrown to one side
+    // aim is thrown to one side; heavy to hold standing (heavySway)
     {"GR_M82", 10, nullptr,
-     "\t\tbarrelRecoil=0.0254;\n\t\tbarrelReturn=0.1;\n\t\trecoilShiftSide=0.8;\n\t\tammo=\"GR_Bullet50\";\n"},
+     "\t\tbarrelRecoil=0.0254;\n\t\tbarrelReturn=0.1;\n\t\trecoilShiftSide=0.8;\n\t\tammo=\"GR_Bullet50\";\n"
+     "\t\theavySway=1;\n"},
     {"GR_L96", 6, nullptr, nullptr},    // Schmidt & Bender 6x42 (L13A1)
     {"GR_SR25", 10, nullptr, nullptr},  // Leupold Mark 4 10x
     {"GR_PSG1", 6, nullptr, nullptr},   // Hensoldt 6x42
@@ -7181,15 +7182,19 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
 // category in CfgGhostReconVoices.
 struct VoiceSet
 {
-    const char* folder; // under Mods/Origmiss/Sound
+    const char* mod;    // under Mods: Origmiss, Mp2 (Desert Siege)
+    const char* folder; // under its Sound
     const char* prefix; // file prefix, also the voice's name
 };
-const VoiceSet VoiceSets[] = {
-    {"M_Voice_1", "tm1"}, {"M_Voice_2", "tm2"}, {"M_Voice_3", "tmp"}, {"Russian_Voice", "em1"}};
+const VoiceSet VoiceSets[] = {{"Origmiss", "M_Voice_1", "tm1"},
+                              {"Origmiss", "M_Voice_2", "tm2"},
+                              {"Origmiss", "M_Voice_3", "tmp"},
+                              {"Origmiss", "Russian_Voice", "em1"},
+                              {"Mp2", "Russian_voice", "ec1"}};
 // Voices soldiers get, by squad slot (engine side): the three men of the US
 // squad, and the Russian.
 const char* const USVoices = "\t\tgrVoices[]={\"tm1\",\"tm2\",\"tmp\"};\n";
-const char* const RussianVoices = "\t\tgrVoices[]={\"em1\"};\n";
+const char* const RussianVoices = "\t\tgrVoices[]={\"em1\",\"ec1\"};\n";
 
 std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
 {
@@ -7215,13 +7220,16 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
                                        "curse",
                                        "wounded",
                                        "killed",
-                                       "taunt"};
+                                       "taunt",
+                                       "suppressed",
+                                       "killed_self",
+                                       "detect_guard"};
     fs::create_directories(staging / "v");
     std::ostringstream cfg;
     cfg << "class CfgGhostReconVoices\n{\n";
     for (const VoiceSet& voice : VoiceSets)
     {
-        fs::path folder = grDir / "Mods" / "Origmiss" / "Sound" / voice.folder;
+        fs::path folder = grDir / "Mods" / voice.mod / "Sound" / voice.folder;
         if (!fs::is_directory(folder))
         {
             continue;

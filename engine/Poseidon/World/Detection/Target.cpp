@@ -1,3 +1,4 @@
+#include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
@@ -1057,7 +1058,15 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
 
         if (newSideAccuracy > fadingSideAccuracy)
         {
+            const bool wasChecked = target->sideChecked;
             target->side = ai->GetTargetSide(newSideAccuracy);
+            // the enemy made out: he calls it (out loud; the player's squad
+            // reports it over the radio, in its Ghost Recon voices)
+            if (!wasChecked && !target->destroyed && !group->IsAnyPlayerGroup() && group->GetCenter() &&
+                group->GetCenter()->IsEnemy(target->side))
+            {
+                GhostReconVoice::Say(unit, Position() + VUp * 1.6f, GhostReconVoice::Bark::Spotted);
+            }
             target->sideChecked = true;
             target->sideAccuracy = newSideAccuracy;
             target->sideAccuracyTime = Glob.time;

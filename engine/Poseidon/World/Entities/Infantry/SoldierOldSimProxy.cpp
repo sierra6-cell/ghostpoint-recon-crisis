@@ -786,7 +786,7 @@ void Man::DrawCameraCockpit()
 {
     const float timeDelay = 0.3f;
     const float timePlus = 0.3f;
-    const float timeMinus = 2;
+    const float timeMinus = 6; // (the red fades slowly: was 2 s)
     if (_whenScreamed < Glob.time + timeDelay && _whenScreamed >= Glob.time - (timeDelay + timePlus + timeMinus))
     {
         float redTime = Glob.time - _whenScreamed - timeDelay;

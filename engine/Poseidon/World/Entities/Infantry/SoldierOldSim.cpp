@@ -1,3 +1,4 @@
+#include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/InventoryRules.hpp>
@@ -1647,8 +1648,40 @@ void Man::ShowDammage(int part)
 
 void Man::HitBy(EntityAI* owner, float howMuch, RString ammo)
 {
+    AIUnit* brain = Brain();
+    const bool wasAlive = !IsDammageDestroyed();
     base::HitBy(owner, howMuch, ammo);
 
+    // his cry, hit or dying; and a man of his near him calls him down
+    if (wasAlive && brain && howMuch > 0)
+    {
+        const Vector3 head = Position() + VUp * 1.6f;
+        if (IsDammageDestroyed())
+        {
+            GhostReconVoice::Say(brain, head, GhostReconVoice::Bark::Dying);
+            AIGroup* group = brain->GetGroup();
+            const AIUnit* nearest = nullptr;
+            float best = Square(40.0f);
+            for (int i = 1; group && i <= MAX_UNITS_PER_GROUP; i++)
+            {
+                const AIUnit* other = group->UnitWithID(i);
+                if (other && other != brain && other->GetLifeState() == AIUnit::LSAlive &&
+                    other->Position().Distance2(Position()) < best)
+                {
+                    best = other->Position().Distance2(Position());
+                    nearest = other;
+                }
+            }
+            if (nearest)
+            {
+                GhostReconVoice::Say(nearest, nearest->Position() + VUp * 1.6f, GhostReconVoice::Bark::ManDown);
+            }
+        }
+        else
+        {
+            GhostReconVoice::Say(brain, head, GhostReconVoice::Bark::Wounded);
+        }
+    }
     ReactToDammage();
 }
 

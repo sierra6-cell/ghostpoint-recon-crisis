@@ -7,8 +7,10 @@
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Random/randomGen.hpp>
+#include <Poseidon/Audio/SoundScene.hpp>
 
 #include <cstring>
+#include <unordered_map>
 
 namespace Poseidon
 {
@@ -89,9 +91,64 @@ RString Line(const AIUnit* unit, const char* category)
     return GetSoundName((*lines)[pick < lines->GetSize() ? pick : lines->GetSize() - 1].GetValue());
 }
 
+void Say(const AIUnit* unit, Vector3Par at, Bark bark)
+{
+    if (!unit || unit->IsAnyPlayer() || !VoicesOf(unit) || !GSoundScene)
+    {
+        return;
+    }
+    // the categories for it, the first his voice has (the Russians' are
+    // fewer: curses for most)
+    static const char* const UnderFireLines[] = {"underfire_light", "curse", nullptr};
+    static const char* const PinnedLines[] = {"suppressed", "underfire_heavy", "curse", nullptr};
+    static const char* const WoundedLines[] = {"wounded_self", "wounded", nullptr};
+    static const char* const DyingLines[] = {"killed_self", "killed", nullptr};
+    static const char* const ManDownLines[] = {"killed_team", "curse", nullptr};
+    static const char* const GrenadeLines[] = {"grenade", nullptr};
+    static const char* const SpottedLines[] = {"detect_generic", "detected", "detect_guard", nullptr};
+    const char* const* lines = bark == Bark::UnderFire ? UnderFireLines
+                               : bark == Bark::Pinned  ? PinnedLines
+                               : bark == Bark::Wounded ? WoundedLines
+                               : bark == Bark::Dying   ? DyingLines
+                               : bark == Bark::ManDown ? ManDownLines
+                               : bark == Bark::Grenade ? GrenadeLines
+                                                       : SpottedLines;
+    // a man every few seconds at most, and one man at a time (his dying
+    // breath always)
+    static std::unordered_map<const AIUnit*, float> last;
+    static float anyone = -1e9f;
+    const float now = Glob.time.toFloat();
+    if (bark != Bark::Dying)
+    {
+        auto it = last.find(unit);
+        if ((it != last.end() && now - it->second < 6.0f) || now - anyone < 1.2f)
+        {
+            return;
+        }
+    }
+    if (last.size() > 512)
+    {
+        last.clear();
+    }
+    for (int i = 0; lines[i]; i++)
+    {
+        RString file = Line(unit, lines[i]);
+        if (file.GetLength() == 0)
+        {
+            continue;
+        }
+        last[unit] = now;
+        anyone = now;
+        GSoundScene->OpenAndPlayOnce(file, at, VZero, 1.0f, GRandGen.PlusMinus(1, 0.03f));
+        return;
+    }
+}
+
 bool IsSilent(const AIUnit* sender)
 {
-    return sender && sender->IsAnyPlayer() && VoicesOf(sender);
+    // (the player's own orders are spoken too now, as Yev asked: with no Ghost
+    // Recon line for them, the stock radio voice says them)
+    return false;
 }
 
 RString LineFor(const char* sentence, const AIUnit* sender)

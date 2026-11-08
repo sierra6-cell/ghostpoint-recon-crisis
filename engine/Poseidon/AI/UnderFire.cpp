@@ -1,3 +1,4 @@
+#include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
 
 #include <Poseidon/AI/AI.hpp>
@@ -361,8 +362,23 @@ bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par fligh
     // the reactions below are the AI's alone
     UnitState& st = unit->UnderFireState();
     const float now = Now();
+    const float before = Suppression(st.stress, now);
     AddStress(st.stress, NearMissAmount(passDistance, unit->GetAbility()) * caliber, now, true);
     const bool reacts = Eligible(unit);
+    // he calls it (his squad's AI and the player's alike; never the player):
+    // taking fire, then pinned
+    {
+        const float after = Suppression(st.stress, now);
+        const Vector3 head = unit->Position() + VUp * 1.6f;
+        if (before < PinnedSuppression && after >= PinnedSuppression)
+        {
+            GhostReconVoice::Say(unit, head, GhostReconVoice::Bark::Pinned);
+        }
+        else if (before < ReactAt * 2 && after >= ReactAt * 2)
+        {
+            GhostReconVoice::Say(unit, head, GhostReconVoice::Bark::UnderFire);
+        }
+    }
 
     AICenter* center = group->GetCenter();
     if (!shooter || !center || !center->IsEnemy(shooter->GetTargetSide()))

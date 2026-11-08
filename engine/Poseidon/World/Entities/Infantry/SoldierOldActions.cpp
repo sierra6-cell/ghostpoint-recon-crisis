@@ -2692,6 +2692,10 @@ float Man::RifleInaccuracy() const
     if (weapon)
     {
         ret *= WeaponHandling::SwayFactor(weapon->HandlingParams(), GetHandlingStance(), weapon->_bipod, _nearCover);
+        if (weapon->_heavySway && GetHandlingStance() == WeaponHandling::Stance::Standing && !_nearCover)
+        {
+            ret *= WeaponHandling::HeavyStandingFactor(); // (standing, as heavy as it was)
+        }
         if (!(weapon->_bipod && (GetHandlingStance() == WeaponHandling::Stance::Prone || _nearCover)))
         {
             ret *= weapon->_handheldSwayCoef; // (not resting on its bipod)

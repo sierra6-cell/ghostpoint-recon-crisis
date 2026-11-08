@@ -52,7 +52,7 @@ constexpr Tuning BuiltIn = {
         /* MachineGun    */ {8.0f, 1.5f, 2.0f, 1.8f,  RestingJitterAmount, 2.6f, 7.5f, {1.0f, 0.8f, 0.6f}, BipodRecoil, 1.0f, MachineGunGroupMoa, 5.0f},
         /* Launcher      */ {9.0f, 1.1f, 1.6f, 2.2f,  RestingJitterAmount, 3.2f, 9.0f, {1.0f, 0.9f, 0.8f}, BipodRecoil, 1.0f, 0.0f, 6.0f},
     },
-    {1.0f, 0.7f, 0.45f}, // random sway by stance
+    {0.85f, 0.6f, 0.38f}, // random sway by stance (a little less than it was)
     {1.0f, 0.55f, 0.3f}, // breathing sway by stance
     0.0025f,             // breathing amplitude
     0.45f,               // side-to-side part of the figure of eight
@@ -552,6 +552,12 @@ float SwayFactor(const ClassTuning& params, Stance stance, bool bipod, bool cove
         return 0;
     }
     return params.sway * Live.swayStance[StanceIndex(stance)];
+}
+
+float HeavyStandingFactor()
+{
+    const float standing = Live.swayStance[StanceIndex(Stance::Standing)];
+    return standing > 1e-4f ? HeavyStandingSway / standing : 1.0f;
 }
 
 float SwayFactor(HandlingClass handling, Stance stance, bool bipod, bool cover)
