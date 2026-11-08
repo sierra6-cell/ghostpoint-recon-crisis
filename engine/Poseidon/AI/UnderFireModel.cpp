@@ -216,4 +216,19 @@ int SmokeThrowerCount(int men)
 {
     return men <= 0 ? 0 : (men + 1) / 2;
 }
+
+RetreatMode ChooseRetreat(const GroupPicture& g, float threatDistance)
+{
+    const int formed = g.men + g.lost;
+    const bool badlyHurt = g.lost * 2 >= formed;
+    if ((g.pinned * 3 >= g.men * 2 && badlyHurt) || (g.wouldFlee && g.lost >= 1 && g.pinned * 2 >= g.men))
+    {
+        return RetreatMode::Panic;
+    }
+    if (g.men <= PeelMaxMen && threatDistance <= PeelMaxRange)
+    {
+        return RetreatMode::Peel;
+    }
+    return RetreatMode::Bound;
+}
 } // namespace Poseidon::UnderFire

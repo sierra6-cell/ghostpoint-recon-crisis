@@ -208,3 +208,28 @@ TEST_CASE("Heavier rounds suppress and shake more", "[ai][underfire]")
     CHECK(FlinchStrength(FlinchRadius * 0.5f, 2) == Approx(1));
     CHECK(FlinchStrength(FlinchRadius + 1, 2) == Approx(0));
 }
+
+TEST_CASE("A group falls back as the situation calls for", "[ai][underfire]")
+{
+    GroupPicture g;
+    g.men = 6;
+    g.pinned = 3;
+    g.lost = 1;
+    g.hasThreat = true;
+    // a big group: by bounds; a few men close to the enemy: a peel
+    CHECK(ChooseRetreat(g, 100) == RetreatMode::Bound);
+    g.men = 4;
+    CHECK(ChooseRetreat(g, 100) == RetreatMode::Peel);
+    CHECK(ChooseRetreat(g, PeelMaxRange + 50) == RetreatMode::Bound);
+    // pinned and badly hurt: panic
+    g.men = 3;
+    g.pinned = 2;
+    g.lost = 3;
+    CHECK(ChooseRetreat(g, 100) == RetreatMode::Panic);
+    // told to flee by the stock check, with a man lost and half pinned
+    g.men = 4;
+    g.pinned = 2;
+    g.lost = 1;
+    g.wouldFlee = true;
+    CHECK(ChooseRetreat(g, 300) == RetreatMode::Panic);
+}

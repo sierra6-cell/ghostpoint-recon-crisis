@@ -1871,6 +1871,15 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
             watchDir = Direction();
         }
         PositionPilot(speedWanted, headChange, turnPredict, underFirePos, watchDir.Normalized(), underFirePrecision);
+        // falling back: turned to his point and running, not backing off
+        const Vector3 run = underFirePos - Position();
+        if (UnderFire::Sprinting(unit) && run.SquareSize() > Square(3.0f))
+        {
+            const Vector3 rel = DirectionWorldToModel(run);
+            headChange = atan2(rel.X(), rel.Z());
+            turnPredict = headChange;
+            speedWanted = 10; // (a sprint, as fast as he can)
+        }
     }
     else if (unit->GetState() == AIUnit::Stopping)
     {

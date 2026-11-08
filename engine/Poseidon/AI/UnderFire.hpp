@@ -58,6 +58,9 @@ struct UnitState
     Vector3 retreatPoint = VZero;
     bool throwsSmoke = false;
     bool smokeThrown = false;
+    // laying down fire on the enemy (a covering man in a retreat): his bursts
+    float burstUntil = 0;
+    float nextBurst = 0;
 
     float nextThink = 0;
 
@@ -71,6 +74,8 @@ struct UnitState
 struct GroupState
 {
     bool retreating = false;
+    RetreatMode mode = RetreatMode::Bound; // how (ChooseRetreat)
+    int anchor = -1;                       // a peel: the man firing (his ID)
     int leg = 0;
     int movingHalf = 0; // 0 or 1: which half of the men (by order) runs this leg
     float legStart = 0;
@@ -102,6 +107,10 @@ void Think(AIUnit* unit);
 // Where the soldier should go now instead of his orders, the way he should
 // face, and how close counts as there. False: follow his orders.
 bool Steer(AIUnit* unit, Vector3& pos, Vector3& watch, float& precision);
+
+// Falling back at a run (a retreat's moving man, his smoke thrown): he faces
+// and sprints to Steer's point rather than backing off towards it.
+bool Sprinting(const AIUnit* unit);
 
 // The stance he should take now, or Stance::Auto.
 Stance WantedStance(const AIUnit* unit);

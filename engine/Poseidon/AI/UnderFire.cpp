@@ -8,6 +8,7 @@
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Random/randomGen.hpp>
 
@@ -549,6 +550,28 @@ bool Steer(AIUnit* unit, Vector3& pos, Vector3& watch, float& precision)
     if (st.role == RetreatRole::Cover)
     {
         pos = st.hasCover ? st.cover : st.retreatPoint;
+        // laying down fire on the enemy while the others go back: bursts at
+        // where the group thinks they are (a peel's man as fast as he can)
+        const GroupState& gs = unit->GetGroup()->UnderFireState();
+        Man* man = dyn_cast<Man>(unit->GetPerson());
+        if (man && gs.retreating && !unit->IsHoldingFire())
+        {
+            UnitState& fire = unit->UnderFireState();
+            const float now = Now();
+            const bool peel = gs.mode == RetreatMode::Peel;
+            if (now >= fire.nextBurst)
+            {
+                fire.burstUntil = now + (peel ? 3.0f : 1.5f + GRandGen.RandomValue());
+                fire.nextBurst = fire.burstUntil + (peel ? 0.5f : 1.0f + GRandGen.RandomValue());
+            }
+            const Vector3 at = gs.threat + VUp * 0.5f;
+            man->SetAreaFire(at, now + 0.5f);
+            const int slot = man->PrimaryFireSlot();
+            if (now < fire.burstUntil && slot >= 0)
+            {
+                man->ForceFire(slot);
+            }
+        }
         return true;
     }
     if (st.reaction.phase != Phase::Calm && st.hasCover)
@@ -557,6 +580,17 @@ bool Steer(AIUnit* unit, Vector3& pos, Vector3& watch, float& precision)
         return true;
     }
     return false;
+}
+
+bool Sprinting(const AIUnit* unit)
+{
+    if (!unit || !unit->GetGroup())
+    {
+        return false;
+    }
+    const UnitState& st = unit->UnderFireState();
+    const GroupState& gs = unit->GetGroup()->UnderFireState();
+    return st.role == RetreatRole::Move && gs.retreating && Now() >= gs.runAt;
 }
 
 float AimSpreadOf(const AIUnit* unit)
@@ -695,8 +729,122 @@ Vector3 Centre(const std::vector<AIUnit*>& list)
     return list.empty() ? sum : sum / float(list.size());
 }
 
+// A man of a retreat sent back to `dest` (cover near it, if any), throwing
+// his smoke first if `smoke`.
+void SendBack(AIUnit* u, const GroupState& gs, Vector3 dest, bool smoke)
+{
+    UnitState& st = u->UnderFireState();
+    Vector3 cover;
+    Cover level = Cover::None;
+    if (FindCover(u, dest, 10.0f, gs.threat, cover, level))
+    {
+        dest = cover;
+    }
+    else
+    {
+        u->FindNearestEmpty(dest);
+    }
+    st.role = RetreatRole::Move;
+    st.retreatPoint = dest;
+    st.cover = dest;
+    st.coverLevel = level;
+    st.hasCover = false; // not until he gets there
+    st.throwsSmoke = smoke;
+    st.smokeThrown = false;
+    SetCovering(u, st, false);
+}
+
+// A man of a retreat staying to lay down fire on the enemy (Steer: bursts
+// at where the group thinks they are) while the others go back.
+void KeepCovering(AIUnit* u, const GroupState& gs, float now)
+{
+    UnitState& st = u->UnderFireState();
+    st.role = RetreatRole::Cover;
+    st.throwsSmoke = false;
+    if (!st.hasCover)
+    {
+        st.cover = u->Position();
+        st.coverLevel = CoverAt(st.cover, gs.threat, u->GetVehicle());
+        st.hasCover = true;
+    }
+    st.retreatPoint = st.cover;
+    if (st.threatTime < now - ThreatMemory)
+    {
+        st.threat = gs.threat; // fire where the group thinks they are
+        st.threatTime = now;
+        st.threatRange = st.cover.Distance(gs.threat);
+    }
+    st.nextBurst = now;
+    EnterPhase(u, st, Phase::Up, now);
+}
+
 void StartLeg(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men, float now)
 {
+    gs.legStart = now;
+    gs.runAt = now;
+    // the way back, sideways: men going back the same way keep apart
+    const Vector3 side(gs.away.Z(), 0, -gs.away.X());
+
+    if (gs.mode == RetreatMode::Panic)
+    {
+        // all at once: their smoke, then a sprint away together
+        const std::vector<AIUnit*> throwers = SmokeThrowers(men, gs.threat);
+        const Vector3 centre = Centre(men);
+        for (size_t k = 0; k < men.size(); k++)
+        {
+            const float across = (float(k) - 0.5f * float(men.size() - 1)) * 5.0f;
+            SendBack(men[k], gs, OnGround(centre + gs.away * PanicDistance + side * across),
+                     std::find(throwers.begin(), throwers.end(), men[k]) != throwers.end());
+        }
+        if (!throwers.empty())
+        {
+            gs.runAt = now + 1.0f + SmokeBloom;
+        }
+        return;
+    }
+
+    if (gs.mode == RetreatMode::Peel)
+    {
+        // the man furthest back fires; the rest run past him, PeelGap behind
+        // him, side by side
+        AIUnit* anchor = nullptr;
+        float back = -1e10f;
+        for (AIUnit* u : men)
+        {
+            const float d = (u->Position() - gs.threat).DotProduct(gs.away);
+            if (d > back)
+            {
+                back = d;
+                anchor = u;
+            }
+        }
+        gs.anchor = anchor ? anchor->ID() : -1;
+        if (anchor)
+        {
+            KeepCovering(anchor, gs, now);
+        }
+        const Vector3 behind = anchor ? anchor->Position() + gs.away * PeelGap : Centre(men) + gs.away * PeelGap;
+        int k = 0;
+        const int runners = int(men.size()) - 1;
+        for (AIUnit* u : men)
+        {
+            if (u == anchor)
+            {
+                continue;
+            }
+            const float across = (float(k++) - 0.5f * float(runners - 1)) * 4.0f;
+            // (the first leg behind smoke, from the man nearest the enemy)
+            const bool smoke = gs.leg == 0 && k == 1 && CarriesSmoke(u);
+            SendBack(u, gs, OnGround(behind + side * across), smoke);
+            if (smoke)
+            {
+                gs.runAt = now + 1.0f + SmokeBloom;
+            }
+        }
+        return;
+    }
+
+    // bounding back in halves
     std::vector<AIUnit*> moving, covering;
     for (AIUnit* u : men)
     {
@@ -709,62 +857,24 @@ void StartLeg(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men, f
     }
     const Vector3 coverCentre = covering.empty() ? Centre(moving) : Centre(covering);
 
-    gs.legStart = now;
-    gs.runAt = now;
-
     // half the moving men (the one, if he is alone), those nearest the enemy
     // with smoke grenades, throw them first
     std::vector<AIUnit*> throwers = SmokeThrowers(moving, gs.threat);
     for (AIUnit* u : moving)
     {
-        UnitState& st = u->UnderFireState();
         const Vector3 at = u->Position();
         // back past the covering half
         const float behind = std::max(0.0f, (coverCentre - at).DotProduct(gs.away));
-        Vector3 dest = OnGround(at + gs.away * (behind + RetreatLeg));
-        Vector3 cover;
-        Cover level = Cover::None;
-        if (FindCover(u, dest, 10.0f, gs.threat, cover, level))
-        {
-            dest = cover;
-        }
-        else
-        {
-            u->FindNearestEmpty(dest);
-        }
-        st.role = RetreatRole::Move;
-        st.retreatPoint = dest;
-        st.cover = dest;
-        st.coverLevel = level;
-        st.hasCover = false; // not until he gets there
-        st.throwsSmoke = std::find(throwers.begin(), throwers.end(), u) != throwers.end();
-        st.smokeThrown = false;
-        SetCovering(u, st, false);
+        SendBack(u, gs, OnGround(at + gs.away * (behind + RetreatLeg)),
+                 std::find(throwers.begin(), throwers.end(), u) != throwers.end());
     }
     if (!throwers.empty())
     {
         gs.runAt = now + 1.0f + SmokeBloom; // turn, throw, let it bloom
     }
-
     for (AIUnit* u : covering)
     {
-        UnitState& st = u->UnderFireState();
-        st.role = RetreatRole::Cover;
-        st.throwsSmoke = false;
-        if (!st.hasCover)
-        {
-            st.cover = u->Position();
-            st.coverLevel = CoverAt(st.cover, gs.threat, u->GetVehicle());
-            st.hasCover = true;
-        }
-        st.retreatPoint = st.cover;
-        if (st.threatTime < now - ThreatMemory)
-        {
-            st.threat = gs.threat; // fire where the group thinks they are
-            st.threatTime = now;
-            st.threatRange = st.cover.Distance(gs.threat);
-        }
-        EnterPhase(u, st, Phase::Up, now);
+        KeepCovering(u, gs, now);
     }
 }
 
@@ -829,7 +939,11 @@ bool GroupThink(AIGroup* group, bool wouldFlee)
         {
             return false;
         }
-        LOG_INFO(AI, "UnderFire: {} falls back ({} men, {} pinned, {} lost{})", (const char*)group->GetDebugName(),
+        gs.mode = ChooseRetreat(pic, Centre(men).DistanceXZ(threat));
+        LOG_INFO(AI, "UnderFire: {} falls back{} ({} men, {} pinned, {} lost{})", (const char*)group->GetDebugName(),
+                 gs.mode == RetreatMode::Panic  ? " in a panic, behind smoke"
+                 : gs.mode == RetreatMode::Peel ? " peeling"
+                                                : " by bounds",
                  pic.men, pic.pinned, pic.lost, pic.wouldFlee ? ", would flee" : "");
         gs.retreating = true;
         gs.threat = threat;
@@ -876,7 +990,8 @@ bool GroupThink(AIGroup* group, bool wouldFlee)
     if ((allThere && now > gs.runAt) || now > gs.legStart + RetreatLegTimeout)
     {
         gs.leg++;
-        if (gs.leg >= RetreatLegs || quiet > RetreatQuiet)
+        const int legs = gs.mode == RetreatMode::Panic ? 1 : gs.mode == RetreatMode::Peel ? PeelLegs : RetreatLegs;
+        if (gs.leg >= legs || quiet > RetreatQuiet)
         {
             EndRetreat(gs, men, now);
             return true;

@@ -152,7 +152,7 @@ Phase NextPhase(const Reaction& r, float suppression, float sinceNearMiss, float
 
 // --- fighting retreat ------------------------------------------------------
 
-constexpr float RetreatLeg = 25.0f;        // m a bound goes back past the covering half
+constexpr float RetreatLeg = 35.0f;        // m a bound goes back past the covering half (sprinted)
 constexpr int RetreatLegs = 4;             // bounds before it ends
 constexpr float RetreatLegTimeout = 25.0f; // s for the moving half to get there
 constexpr float SmokeBloom = 2.5f;         // s from the throw to running
@@ -172,4 +172,28 @@ bool ShouldRetreat(const GroupPicture& g);
 // How many of `men` soldiers moving back throw smoke: half, rounded up (a
 // man alone throws his).
 int SmokeThrowerCount(int men);
+
+// How a group falls back:
+// - Bound: in two halves, one sprinting RetreatLeg back while the other lays
+//   down fire on the enemy, then they swap (RetreatLegs bounds).
+// - Peel: an Australian peel, for a few men close to the enemy: the man
+//   furthest back fires on them as fast as he can while the rest run PeelGap
+//   past him; then the man now furthest back does the same (PeelLegs).
+// - Panic: pinned and badly hurt, they throw their smoke and sprint
+//   PanicDistance away together, once.
+enum class RetreatMode
+{
+    Bound,
+    Peel,
+    Panic,
+};
+constexpr int PeelMaxMen = 5;            // a peel with this many men at most
+constexpr float PeelMaxRange = 200.0f;   // m: ... and the enemy this close
+constexpr float PeelGap = 15.0f;         // m each runs past the man firing
+constexpr int PeelLegs = 6;
+constexpr float PanicDistance = 80.0f;   // m
+// Panic: most of them pinned and half the group lost (or the stock courage
+// check says flee and they have lost a man). `threatDistance`: to where the
+// enemy is thought to be.
+RetreatMode ChooseRetreat(const GroupPicture& g, float threatDistance);
 } // namespace Poseidon::UnderFire
