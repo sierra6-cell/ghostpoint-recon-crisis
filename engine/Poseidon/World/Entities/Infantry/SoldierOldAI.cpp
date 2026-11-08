@@ -1083,6 +1083,38 @@ float Soldier::GetRecoilFactor() const
     return factor;
 }
 
+float Man::BreathingHard() const
+{
+    return floatMax(_winded, UnderFire::SuppressionOf(this) * UnderFire::SuppressedSway);
+}
+
+void Man::Flinch(float strength)
+{
+    if (strength <= 0 || IsDammageDestroyed())
+    {
+        return;
+    }
+    // to one side, a little up or down: up to 1.5 by 1 degrees a full flinch
+    constexpr float MaxTurn = 1.5f * H_PI / 180, MaxElev = 1.0f * H_PI / 180;
+    const float side = (GRandGen.RandomValue() < 0.5f ? -1.0f : 1.0f) * (0.5f + 0.5f * GRandGen.RandomValue());
+    const float turn = MaxTurn * strength * side;
+    const float elev = MaxElev * strength * (GRandGen.RandomValue() * 2 - 1);
+    if (QIsManual() && GWorld->UI() && this == GWorld->PlayerOn())
+    {
+        AbstractUI* ui = GWorld->UI();
+        Vector3 dir = Matrix3(MRotationY, turn) * ui->GetCursorDirection();
+        dir[1] += elev;
+        ui->SetCursorDirection(dir.Normalized());
+        return;
+    }
+    // an AI's gun thrown off its aim (he brings it back as he aims), and his
+    // aim the less steady for it
+    _gunYRotWanted += turn;
+    _gunXRotWanted += elev;
+    _aimInaccuracyY += turn * 0.5f;
+    _aimInaccuracyX += elev * 0.5f;
+}
+
 void Soldier::OnRecoilStart(float recoilFactor)
 {
     // The kick wears off, but not all the way: the aim is left a little higher

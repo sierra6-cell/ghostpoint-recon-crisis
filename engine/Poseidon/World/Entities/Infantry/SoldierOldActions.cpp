@@ -2245,7 +2245,7 @@ void Man::MoveWeapons(float deltaT, bool forceRecalcMatrix)
 
         // breathing sway rides on top of the aim, in time with the breathing sound
         WeaponHandling::SwayOffset sway =
-            WeaponHandling::BreathingSway(handling, GetHandlingStance(), bipod, _nearCover, _winded, _breathPhase);
+            WeaponHandling::BreathingSway(handling, GetHandlingStance(), bipod, _nearCover, BreathingHard(), _breathPhase);
         // (a crew-served weapon's assistant steadying it)
         const float steady = CrewServed::Steady(this);
         gunXRotWanted += sway.elevation * steady;

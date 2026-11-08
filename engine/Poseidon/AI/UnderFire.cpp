@@ -348,7 +348,7 @@ std::vector<AIUnit*> SmokeThrowers(const std::vector<AIUnit*>& men, Vector3Par e
     return carrying;
 }
 
-bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance)
+bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance, float caliber)
 {
     AIGroup* group = unit ? unit->GetGroup() : nullptr;
     if (!group || unit->GetLifeState() != AIUnit::LSAlive)
@@ -360,7 +360,7 @@ bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par fligh
     // the reactions below are the AI's alone
     UnitState& st = unit->UnderFireState();
     const float now = Now();
-    AddStress(st.stress, NearMissAmount(passDistance, unit->GetAbility()), now, true);
+    AddStress(st.stress, NearMissAmount(passDistance, unit->GetAbility()) * caliber, now, true);
     const bool reacts = Eligible(unit);
 
     AICenter* center = group->GetCenter();

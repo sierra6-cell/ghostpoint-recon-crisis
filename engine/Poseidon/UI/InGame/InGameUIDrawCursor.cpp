@@ -5,6 +5,7 @@
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
+#include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/World/Terrain/Visibility.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -1041,8 +1042,45 @@ void InGameUI::DrawHUDNonAI(const Camera& camera, Entity* vehicle, CameraType ca
     }
 }
 
+namespace
+{
+// The player under fire: the edges of his view darken (tunnel vision) as he
+// is suppressed, a soft band at each edge, no blur.
+void DrawSuppressionVignette()
+{
+    Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
+    const float supp = player ? UnderFire::SuppressionOf(player) : 0.0f;
+    if (supp < 0.03f)
+    {
+        return;
+    }
+    const float w = float(GEngine->Width()), h = float(GEngine->Height());
+    const float band = 0.2f * floatMin(w, h) * (0.6f + 0.4f * supp);
+    const PackedColor dark(Color(0, 0, 0, floatMin(0.5f * supp, 0.5f))), clear(Color(0, 0, 0, 0));
+    Draw2DPars pars;
+    pars.mip = GEngine->TextBank()->UseMipmap(GScene->Preloaded(TextureWhite), 0, 0);
+    pars.spec = NoZBuf | IsAlpha | NoClamp | IsAlphaFog;
+    pars.SetU(0, 1);
+    pars.SetV(0, 1);
+    auto edge = [&](const Rect2DAbs& rect, PackedColor tl, PackedColor tr, PackedColor bl, PackedColor br)
+    {
+        pars.colorTL = tl;
+        pars.colorTR = tr;
+        pars.colorBL = bl;
+        pars.colorBR = br;
+        GEngine->Draw2D(pars, rect);
+    };
+    edge(Rect2DAbs(0, 0, w, band), dark, dark, clear, clear);          // top
+    edge(Rect2DAbs(0, h - band, w, band), clear, clear, dark, dark);   // bottom
+    edge(Rect2DAbs(0, 0, band, h), dark, clear, dark, clear);          // left
+    edge(Rect2DAbs(w - band, 0, band, h), clear, dark, clear, dark);   // right
+}
+} // namespace
+
 void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
 {
+    // under fire: the player's view darkens at its edges (under the HUD)
+    DrawSuppressionVignette();
     // draw overlay - called before FinishDraw
     // draw global information
     Texture* texture;

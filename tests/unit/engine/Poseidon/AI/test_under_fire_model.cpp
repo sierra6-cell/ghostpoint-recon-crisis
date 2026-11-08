@@ -196,3 +196,15 @@ TEST_CASE("Fire from one way draws attention that way, from the rest", "[ai][und
     // never blind the other way
     CHECK(AttentionFactor(5, -1) > 0);
 }
+
+TEST_CASE("Heavier rounds suppress and shake more", "[ai][underfire]")
+{
+    CHECK(CaliberScale(9) == Approx(1));
+    CHECK(CaliberScale(36) == Approx(2));
+    CHECK(CaliberScale(1) == Approx(0.7f));   // pistols: at the floor
+    CHECK(CaliberScale(500) == Approx(2.2f)); // at the ceiling
+    CHECK(FlinchStrength(FlinchRadius, 1) == Approx(0));
+    CHECK(FlinchStrength(0, 1) == Approx(1));
+    CHECK(FlinchStrength(FlinchRadius * 0.5f, 2) == Approx(1));
+    CHECK(FlinchStrength(FlinchRadius + 1, 2) == Approx(0));
+}

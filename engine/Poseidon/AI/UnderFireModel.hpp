@@ -52,6 +52,16 @@ void AddStress(Stress& s, float amount, float now, bool nearMiss);
 // this): 1 calm, up to 1 + SuppressedSpread pinned, less for the skilled
 // (`ability` 0..1: half as much at full skill).
 constexpr float SuppressedSpread = 3.0f;
+
+// How heavy a round is, as its suppression, flinch and crack go: its hit
+// (CfgAmmo) against a 5.56 mm round's, sqrt, within 0.7 (pistols) .. 2.2 (.50).
+float CaliberScale(float hit);
+// A man flinching from a round past him within FlinchRadius: how hard (0 .. 1
+// for a rifle round past the ear, more for heavier ones).
+constexpr float FlinchRadius = 3.0f; // m
+float FlinchStrength(float passDistance, float caliber);
+// Suppression makes a man breathe hard: his sway as if this winded at full.
+constexpr float SuppressedSway = 0.8f;
 float AimSpread(float suppression, float ability);
 
 // --- attention ---------------------------------------------------------------

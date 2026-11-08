@@ -85,7 +85,9 @@ struct GroupState
 // A supersonic round passed `passDistance` metres from `unit`'s soldier, at
 // `pass`, flying along `flight`, fired by `shooter` (may be null). False: he
 // doesn't react this way (a player's squad, a vehicle crew).
-bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance);
+// `caliber` (CaliberScale): how heavy the round is, its stress times it.
+bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance,
+              float caliber = 1.0f);
 
 // Smoke (SmokeThrowerCount in UnderFireModel.hpp): whether he has a smoke grenade, throw one
 // (false: none), and which of `men` throw (those nearest `enemy` that carry

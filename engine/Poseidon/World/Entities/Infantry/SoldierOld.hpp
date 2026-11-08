@@ -1032,6 +1032,12 @@ class Man : public Person
     void SetAreaFire(Vector3Par at, float until) { _areaFireAt = at; _areaFireUntil = until; }
     bool AreaFiring() const;
     int PrimaryFireSlot() const;
+    // A round close past him: his aim jerked aside (the player's cursor, an AI's
+    // gun), as hard as `strength` (UnderFire::FlinchStrength).
+    void Flinch(float strength);
+    // How hard he is breathing (0 .. 1), as his sway goes: winded, or suppressed
+    // (adrenaline: UnderFire::SuppressedSway of his suppression), whichever more.
+    float BreathingHard() const;
     bool IsLaunchDown() const;
 
     bool IsBinocularInMove() const;

@@ -49,6 +49,21 @@ void AddStress(Stress& s, float amount, float now, bool nearMiss)
     }
 }
 
+float CaliberScale(float hit)
+{
+    return std::clamp(std::sqrt(std::max(hit, 0.0f) / 9.0f), 0.7f, 2.2f);
+}
+
+float FlinchStrength(float passDistance, float caliber)
+{
+    if (passDistance >= FlinchRadius)
+    {
+        return 0;
+    }
+    const float closeness = 1 - std::max(passDistance, 0.0f) / FlinchRadius;
+    return closeness * caliber;
+}
+
 float AttentionFactor(float attention, float cosToFire)
 {
     attention = Clamp01(attention);

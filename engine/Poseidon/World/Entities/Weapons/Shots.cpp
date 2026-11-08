@@ -1247,6 +1247,8 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
         return before + seg * t;
     };
 
+    // how heavy the round is: its crack, the suppression and flinch it causes
+    const float caliber = UnderFire::CaliberScale(Type()->hit);
     // the crack: once, where it passed the listener
     if (!_cracked && GScene && GSoundScene)
     {
@@ -1273,7 +1275,7 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
             {
                 const RString& name = sounds[toIntFloor(GRandGen.RandomValue() * sounds.Size()) % sounds.Size()];
                 const float near = 1 - dist / EffectTuning::CrackRadius; // louder the closer
-                GSoundScene->OpenAndPlayOnce(name, at, VZero, EffectTuning::CrackVolume * (0.25f + 0.75f * near),
+                GSoundScene->OpenAndPlayOnce(name, at, VZero, EffectTuning::CrackVolume * caliber * (0.25f + 0.75f * near),
                                              GRandGen.PlusMinus(1, 0.08f));
             }
         }
@@ -1291,12 +1293,14 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
         const Vector3 body = man->AimingPosition();
         const Vector3 passed = nearest(body);
         const float passDistance = body.Distance(passed);
+        // close past him: a flinch, the player's aim and an AI's alike
+        man->Flinch(UnderFire::FlinchStrength(passDistance, caliber));
         if (man->QIsManual())
         {
             // the player: only how suppressed he is noted (UnderFire::SuppressionOf)
             if (passDistance <= EffectTuning::CrackAlertRadius)
             {
-                UnderFire::NearMiss(man->Brain(), shooter, passed, seg, passDistance);
+                UnderFire::NearMiss(man->Brain(), shooter, passed, seg, passDistance, caliber);
             }
             continue;
         }
@@ -1316,7 +1320,7 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
         }
         // AI soldiers on foot: suppression, cover, and a guess at the shooter
         // they can fire back at (AI/UnderFire.cpp)
-        if (UnderFire::NearMiss(unit, shooter, passed, seg, passDistance))
+        if (UnderFire::NearMiss(unit, shooter, passed, seg, passDistance, caliber))
         {
             continue;
         }

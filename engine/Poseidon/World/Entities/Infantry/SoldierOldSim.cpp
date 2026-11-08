@@ -674,7 +674,7 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
                 }
             }
             _canMoveFast = !_sprintBlown;
-            saturateMax(_winded, _sprintWinded); // out of breath: more sway
+            saturateMax(_winded, _sprintWinded * 0.7f); // out of breath: more sway (less than it was)
         }
 
         Vector3 wCenter(NoInit);
@@ -1166,7 +1166,7 @@ void Man::SimulateBreathing(float deltaT)
     // when winded.
     const SoundPars& pars = Type()->GetMainSound();
     float length = _soundBreath ? _soundBreath->GetLength() : 0;
-    _breathPhase += deltaT / WeaponHandling::BreathPeriod(length, pars.freq, _winded);
+    _breathPhase += deltaT / WeaponHandling::BreathPeriod(length, pars.freq, BreathingHard());
     _breathPhase -= floor(_breathPhase);
 
     // The gait cycle on the move (a jog about 1.4 cycles a second, a sprint 2.5),
