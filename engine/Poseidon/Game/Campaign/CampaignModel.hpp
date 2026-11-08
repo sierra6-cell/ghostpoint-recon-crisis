@@ -325,6 +325,7 @@ struct CampaignState
     int nextId = 1;
     int playerUnitId = -1;
     bool landed = false;
+    int mostTaken = 0; // the most sites taken since the landing held at any time (EnemyPosture)
     std::vector<int> landingSites; // choices for the first mission
     std::vector<Site> sites;
     std::vector<Unit> units;
@@ -400,7 +401,10 @@ std::string SecondaryName(const CampaignState& state, const MissionOffer& offer)
 // treelines round them (2): DefenceLine units of 3 to 6 (more with
 // commotion), sandbagged at the edge of the woods 250 to 400 m out towards
 // us, a tent and a fire deeper in, a pair walking the edge. A town's line
-// falls back with its garrison when the town is taken.
+// falls back with its garrison when the town is taken. It goes by the most
+// sites taken at any time (mostTaken), so a site won back does not make the
+// enemy relax.
+int SitesTaken(const CampaignState& state);
 int EnemyPosture(const CampaignState& state);
 constexpr float DefenceLineOut = 320;
 constexpr int MaxDefenceLine = 6;

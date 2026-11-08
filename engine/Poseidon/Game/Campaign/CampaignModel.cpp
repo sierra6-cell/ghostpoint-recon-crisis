@@ -955,10 +955,15 @@ std::string SecondaryName(const CampaignState& state, const MissionOffer& offer)
     return u && u->kind == UnitKind::DefenceLine ? "defence line" : "checkpoint";
 }
 
+int SitesTaken(const CampaignState& state)
+{
+    // the sites held now that were taken since the landing (the base is the first)
+    return std::max(0, SitesHeld(state) - (state.landed ? 1 : 0));
+}
+
 int EnemyPosture(const CampaignState& state)
 {
-    // the sites taken since the landing (the base is the first)
-    const int taken = SitesHeld(state) - (state.landed ? 1 : 0);
+    const int taken = std::max(SitesTaken(state), state.mostTaken);
     return taken >= 4 ? 2 : taken >= 2 ? 1 : 0;
 }
 
@@ -1843,6 +1848,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
             }
         }
     }
+    state.mostTaken = std::max(state.mostTaken, SitesTaken(state));
     if (EnemyPosture(state) >= 2)
     {
         int dug = 0;
@@ -2002,6 +2008,7 @@ std::string Save(const CampaignState& s)
     o << "nextid " << s.nextId << "\n";
     o << "player " << s.playerUnitId << "\n";
     o << "landed " << (s.landed ? 1 : 0) << "\n";
+    o << "mosttaken " << s.mostTaken << "\n";
     o << "landing";
     for (int id : s.landingSites)
     {
@@ -2134,6 +2141,10 @@ bool Load(const std::string& text, CampaignState& out)
         {
             ls >> a;
             s.landed = a != 0;
+        }
+        else if (key == "mosttaken")
+        {
+            ls >> s.mostTaken;
         }
         else if (key == "landing")
         {

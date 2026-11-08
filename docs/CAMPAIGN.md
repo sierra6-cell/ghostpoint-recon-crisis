@@ -171,8 +171,8 @@ map; the STRATEGIC POINTS section lists who holds each and what it gives.
 ## The enemy digs in
 
 At first the East's garrisons sit in the town squares, not expecting attack.
-As the war goes against it, it digs in (counting the sites taken since the
-landing):
+As the war goes against it, it digs in (counting the most sites taken since the
+landing that we have held at once: a site won back does not make it relax):
 
 - 2 or more: its towns are on guard: sandbagged strongpoints at a town's
   edge facing the way in, 100 m out (2, or 3 for a city, the capital or a

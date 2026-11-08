@@ -1197,6 +1197,22 @@ TEST_CASE("Campaign: the enemy digs in as towns fall: strongpoints, then treelin
     CHECK(DefenceAlert(s, {4000, 6000}, 1500));
     CHECK_FALSE(DefenceAlert(s, {4000, 6000}, 1000 + 25 * 60));
     CHECK_FALSE(DefenceAlert(s, {9000, 6000}, 1500));
+
+    // sites won back by the enemy: it goes by the most ever taken, and stays dug in
+    CHECK(s.mostTaken >= 4);
+    for (Site& site : s.sites)
+    {
+        if (site.name == "C" || site.name == "D" || site.id == 5)
+        {
+            site.owner = Side::East;
+        }
+    }
+    CHECK(SitesTaken(s) == 2);
+    CHECK(EnemyPosture(s) == 2);
+    CampaignState reloaded;
+    REQUIRE(Load(Save(s), reloaded));
+    CHECK(reloaded.mostTaken == s.mostTaken);
+    CHECK(EnemyPosture(reloaded) == 2);
 }
 
 TEST_CASE("Campaign: the M2 team goes with an assault for manpower, once two sites are held", "[campaign]")
