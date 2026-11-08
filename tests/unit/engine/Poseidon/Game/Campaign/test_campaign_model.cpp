@@ -2,6 +2,7 @@
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 #include <vector>
 
@@ -1256,4 +1257,189 @@ TEST_CASE("Campaign: the M2 team goes with an assault for manpower, once two sit
     {
         CHECK_FALSE(o.m2Available);
     }
+}
+
+namespace
+{
+// Front(), with Near taken (ours), the main base at the Hill, and Far's
+// garrison big enough to spare men; Side at its ceiling, so the only move
+// left to the East is the counterattack.
+CampaignState Counterattackable()
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    s.sites[1].owner = Side::West;
+    s.units[0].strength = 0;
+    s.units[1].strength = s.units[1].startStrength = 20; // Far
+    s.units[2].strength = ReinforceCap;                  // Side
+    return s;
+}
+
+bool Says(const std::vector<std::string>& lines, const std::string& text)
+{
+    return std::any_of(lines.begin(), lines.end(), [&](const std::string& l) { return l.find(text) != std::string::npos; });
+}
+} // namespace
+
+TEST_CASE("Enemy turn: a counterattack forms up, is known, and is offered to defend", "[campaign]")
+{
+    CampaignState s = Counterattackable();
+    const auto lines = EnemyTurn(s);
+    CHECK(Says(lines, "retake Near"));
+    const Unit* attack = PendingCounterattack(s);
+    REQUIRE(attack);
+    CHECK(attack->guards == 2);
+    CHECK(attack->side == Side::East);
+    CHECK(attack->siteId == -1);
+    CHECK(attack->strength == 14);                    // 12 + 2 for the site taken
+    CHECK(s.GarrisonOf(3)->strength == 10); // Far keeps half
+    CHECK(s.GarrisonOf(4)->strength == 6); // Side's spare makes up the rest
+    CHECK(std::abs(Distance(attack->pos, {2500, 6000}) - CounterattackFormUp) < 1);
+    REQUIRE(s.FindIntel(attack->id));
+    CHECK(s.FindIntel(attack->id)->high >= attack->strength);
+
+    const auto offers = Offers(s);
+    REQUIRE_FALSE(offers.empty());
+    CHECK(offers[0].type == MissionType::Defend);
+    CHECK(offers[0].siteId == 2);
+    CHECK(offers[0].targetUnitId == attack->id);
+    CHECK(offers[0].title == "Defend Near");
+    CHECK(offers[0].start == s.minutes + 120); // the enemy does not wait for first light
+    CHECK(offers[0].friendlySupport == 2 * FireTeam);
+    const Orders orders = OrdersFor(s, offers[0]);
+    CHECK(orders.mission.find("Hold Near") != std::string::npos);
+    CHECK(orders.objectives.size() == 2);
+
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(Save(back) == Save(s));
+    CHECK(PendingCounterattack(back));
+    CHECK(back.baseSiteId == 1);
+    CHECK(back.lastCounterattackTurn == s.lastCounterattackTurn);
+
+    // only one at a time, and not again for a while
+    const int id = attack->id;
+    EnemyTurn(s); // (unanswered: it goes in)
+    CHECK(s.FindSite(2)->owner == Side::East);
+    REQUIRE(s.GarrisonOf(2));
+    CHECK(s.GarrisonOf(2)->id == id);
+    CHECK(s.GarrisonOf(2)->kind == UnitKind::Infantry);
+    CHECK(s.manpower == ManpowerStart - CounterattackHolders * SupportLossCost);
+    CHECK_FALSE(PendingCounterattack(s));
+}
+
+TEST_CASE("Enemy turn: the main base is never counterattacked", "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    for (Unit& u : s.units)
+    {
+        u.strength = u.startStrength = 40;
+    }
+    EnemyTurn(s);
+    CHECK_FALSE(PendingCounterattack(s));
+}
+
+TEST_CASE("Enemy turn: a counterattack defended", "[campaign]")
+{
+    CampaignState s = Counterattackable();
+    EnemyTurn(s);
+    const Unit* attack = PendingCounterattack(s);
+    REQUIRE(attack);
+    const int men = attack->strength, id = attack->id;
+    MissionOffer o = Offers(s)[0];
+    MissionResult r;
+    r.offerId = o.id;
+    r.friendlyStart = 4;
+
+    SECTION("held: the survivors fall back, the site stays ours")
+    {
+        const int before = s.requisition;
+        const int far = s.GarrisonOf(3)->strength;
+        r.objectiveDone = true;
+        r.enemyLosses.push_back({id, men - 3});
+        const auto lines = Apply(s, o, r);
+        CHECK(Says(lines, "Near held"));
+        CHECK(s.FindSite(2)->owner == Side::West);
+        CHECK_FALSE(PendingCounterattack(s));
+        CHECK_FALSE(s.FindUnit(id));
+        CHECK(s.GarrisonOf(3)->strength == far + 3); // Far, the nearest
+        CHECK(s.requisition - before >= DefendReward + 10 * (men - 3));
+    }
+    SECTION("lost: they are its garrison")
+    {
+        r.objectiveDone = false;
+        r.enemyLosses.push_back({id, 2});
+        const auto lines = Apply(s, o, r);
+        CHECK(Says(lines, "in enemy hands"));
+        CHECK(s.FindSite(2)->owner == Side::East);
+        REQUIRE(s.GarrisonOf(2));
+        CHECK(s.GarrisonOf(2)->id == id);
+        CHECK(s.GarrisonOf(2)->strength == men - 2);
+        CHECK(s.FindIntel(id));
+        CHECK_FALSE(PendingCounterattack(s));
+    }
+}
+
+TEST_CASE("Enemy turn: the front is reinforced from the rear, unseen unless watched", "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    s.lastCounterattackTurn = 0; // (no counterattack this turn)
+
+    SECTION("out of sight: intel does not change")
+    {
+        s.units[0].strength = ReinforceCap; // Near
+        s.units[2].strength = ReinforceCap; // Side
+        const Intel before = *s.FindIntel(s.units[1].id);
+        const auto lines = EnemyTurn(s);
+        CHECK(lines.empty());
+        CHECK(s.units[1].strength == ReinforceCap); // Far: 6 + 4
+        CHECK(s.units[3].strength == 76);           // from the capital
+        CHECK(s.FindIntel(s.units[1].id)->high == before.high);
+    }
+    SECTION("watched from a site of ours: reported")
+    {
+        s.units[1].strength = ReinforceCap; // Far
+        s.units[2].strength = ReinforceCap; // Side
+        const auto lines = EnemyTurn(s);
+        CHECK(Says(lines, "move into Near"));
+        CHECK(s.units[0].strength == ReinforceCap);
+        CHECK(s.FindIntel(s.units[0].id)->low == ReinforceCap - 2);
+    }
+    SECTION("never past the ceiling")
+    {
+        for (int k = 0; k < 8; k++)
+        {
+            EnemyTurn(s);
+        }
+        for (int k = 0; k < 3; k++)
+        {
+            CHECK(s.units[k].strength <= ReinforceCap);
+        }
+    }
+}
+
+TEST_CASE("Enemy turn: a town that cannot be held is given up, a rearguard left", "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    s.lastCounterattackTurn = 0;
+    s.units[0].startStrength = 12;
+    s.units[0].strength = 5;            // Near: half gone, the base 1.5 km off
+    s.units[1].strength = ReinforceCap; // Far
+    s.units[2].strength = ReinforceCap; // Side
+    Unit line;
+    line.id = 77;
+    line.kind = UnitKind::DefenceLine;
+    line.strength = 3;
+    line.pos = {2300, 6000};
+    line.guards = 2;
+    s.units.push_back(line);
+    const auto lines = EnemyTurn(s);
+    CHECK(Says(lines, "pulling out of Near"));
+    CHECK(s.units[0].strength == Rearguard);
+    CHECK(s.FindSite(2)->owner == Side::East);
+    CHECK(s.units[1].strength == ReinforceCap + 3 + 3); // to Far: the garrison's three and the line's
+    CHECK_FALSE(s.FindUnit(77));
 }

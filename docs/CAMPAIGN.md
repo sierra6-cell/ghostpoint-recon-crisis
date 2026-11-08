@@ -195,6 +195,45 @@ landing that we have held at once: a site won back does not make it relax):
   (the objective's own garrison aside). Like a patrol, a line that makes the
   team out warns the garrison.
 
+## The enemy's turn
+
+After each mission (its result written first) the East moves. A
+counterattack nobody came to stop goes in first and retakes its site (4 of
+ours lost with it: 20 manpower, 12 with a hospital). Then it makes one move,
+two once it is on guard (2 or more sites taken), the best of these by force
+ratio and what the ground is worth:
+
+- **Counterattack** a site of ours (never the main base, and at most one
+  every 3 turns): the garrisons within 3.5 km send what they can spare (each
+  keeps half its starting strength, at least 4), 8 at least, 12 + 2 for each
+  site taken at most (up to 24), and it forms up 1.3 km from the site on the
+  side they come from. Papa Bear reports it at once, with a rough count.
+- **Reinforce** a garrison within 3 km of a site of ours, from the nearest
+  garrison with men to spare at least 4 km from any site of ours: up to 6
+  men, up to 10 (or the strength it started with).
+- **Give up** a town it cannot hold (no strategic point, 6 men or fewer, ours
+  within 2.5 km, and either two of ours that close or the garrison half
+  gone): a rearguard of 2 stays, the rest and its treeline lines go to the
+  nearest other garrison.
+
+Intel only hears of a reinforcement or a withdrawal if a site of ours is
+within 1.5 km of it (3 km from high ground); otherwise the old report stands
+until a recon or the fight shows otherwise.
+
+**Defend**: with a counterattack forming up, the first offer is to defend
+the site (at once, day or night; the fire teams intel calls for, as manpower
+allows). The team starts 150 m behind the site; its own squad is behind
+sandbags 90 m out on the way the enemy will come, the fire teams on its
+flanks, already in position, fire free. The enemy comes in groups of up to
+8, on its axis and off to each side, winning the firefight before closing
+in, and goes through the site. The attack is broken when two-thirds of them
+are down (or none has been within 400 m for three minutes, after the first
+eight): the site stays ours, 100 requisition, the survivors go back to the
+nearest garrison. The site is lost if three or more of them are on it (within
+120 m) with none of ours within 150 m for 30 s, or the team is lost: then the
+attackers are its garrison and it can be retaken. Pick another mission and
+the site falls.
+
 ## Our side
 
 What the task force holds is there in the missions that come near it (in

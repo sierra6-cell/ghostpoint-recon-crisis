@@ -204,6 +204,13 @@ void SpawnM2Team();
 bool s_radioOffered = false; // the call to send them in is on the radio
 bool s_assaulting = false;   // the fire teams have been sent in
 bool s_assaultMusic = false; // the assault's track has played
+// the defence of a site (UpdateDefend)
+int s_defendStart = 0;        // attackers put on the map
+float s_defendSince = 0;      // the mission's start (s_clock)
+float s_lastAttackerNear = 0; // an attacker last within 400 m
+float s_objectiveLostSince = -1; // they on it, none of ours round it
+constexpr float DefendPatience = 480; // s, before a quiet defence can end
+constexpr float DefendQuiet = 180;    // s, with no attacker near
 // the radio (stock lines): the opening calls due (-1: none), HQ's "hold your
 // position" sent, the player's word to himself leaving the area said, the
 // enemy's next chatter close by not before
@@ -1507,15 +1514,22 @@ void MarkMission()
     s_markerSpots.clear();
     // the objective first, where it is; what intel says about its garrison
     // goes in its text rather than in a marker of its own on top of it
-    std::string objective = (assault ? "Objective: take " : "Objective: recon ") + name;
+    const bool defend = s_mission.type == MissionType::Defend;
+    std::string objective = (defend ? "Objective: hold " : assault ? "Objective: take " : "Objective: recon ") + name;
     if (const Intel* own = s_state.FindIntel(s_mission.targetUnitId))
     {
         objective += own->low == own->high ? " (intel: " + std::to_string(own->low) + ")"
                                            : " (intel: " + std::to_string(own->low) + "-" + std::to_string(own->high) + ")";
     }
-    FixedMarker("gpc_objective", s_mission.objective, assault ? "Destroy" : "Unknown", "ColorRed", objective);
+    FixedMarker("gpc_objective", s_mission.objective, assault ? "Destroy" : defend ? "Flag1" : "Unknown",
+                defend ? "ColorBlue" : "ColorRed", objective);
     FixedMarker("gpc_insertion", s_mission.insertion, "Start", "ColorGreen",
-                s_mission.landing ? "LZ" : assault ? "Insertion" : "Insertion and return point");
+                s_mission.landing ? "LZ" : defend ? "Start" : assault ? "Insertion" : "Insertion and return point");
+    if (const Intel* attack = defend ? s_state.FindIntel(s_mission.targetUnitId) : nullptr)
+    {
+        FixedMarker("gpc_formingup", attack->pos, "Destroy", "ColorRed",
+                    "Enemy forming up (intel: " + std::to_string(attack->low) + "-" + std::to_string(attack->high) + ")");
+    }
     if (s_mission.secondaryUnitId >= 0)
     {
         FixedMarker("gpc_secondary", s_mission.secondary, "Destroy", "ColorYellow",
@@ -2404,9 +2418,74 @@ void SpawnOurPresence()
     }
 }
 
+// The defence of a site of ours: its own squad behind sandbags 90 m out on the
+// way the enemy will come, the fire teams on its flanks, already there; and
+// the counterattack, in groups of up to 8, formed up on its axis, each a
+// little further back and off to a side, coming on at speed with fire free
+// (UpdateWalkers: they win the firefight before closing in).
+void SpawnDefence(int& budget, bool night)
+{
+    const Unit* attack = s_state.FindUnit(s_mission.targetUnitId);
+    if (!attack)
+    {
+        return;
+    }
+    const Pos objective = s_mission.objective;
+    const float axis = std::atan2(attack->pos.x - objective.x, attack->pos.z - objective.z);
+    auto position = [&](float a, int unitId, const std::string& callsign, int firstType, float skill)
+    {
+        const Pos want{objective.x + 90 * std::sin(a), objective.z + 90 * std::cos(a)};
+        const Pos p = Nearest(want, 50, StandingGround);
+        const float facing = a * 57.29578f;
+        if (StandingGround(p) && ClearOfObjects(p, 3))
+        {
+            SpawnProp("Fortress2", {p.x + std::sin(a) * 1.5f, p.z + std::cos(a) * 1.5f}, facing);
+        }
+        Spawned men = SpawnGroup(TWest, unitId, FireTeam, {p.x - std::sin(a) * 2.f, p.z - std::cos(a) * 2.f}, 4, skill, firstType);
+        Equip(men.group, night);
+        Waypoints(men.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"RED\"; gpcampgroup "
+                             "setFormDir " +
+                                 Num(facing) + "; {_x stop true} forEach units gpcampgroup" +
+                                 (callsign.empty() ? std::string()
+                                                   : "; gpcampgroup setGroupId [\"" + callsign + "\", \"GroupColor0\"]"));
+        s_spawned.push_back(std::move(men));
+    };
+    position(axis, OurGarrison, "", 1, 0.5f);
+    const int teams = s_mission.friendlySupport / FireTeam;
+    for (int t = 0; t < teams; t++)
+    {
+        position(axis + (t == 0 ? -0.8f : 0.8f), -1, FireTeamCallsign(t), t * FireTeam, 0.7f);
+    }
+
+    int left = std::min(attack->strength, budget);
+    budget -= left;
+    int g = 0;
+    while (left > 0)
+    {
+        const int n = std::min(left, MaxGroupSize);
+        const float a = axis + (g % 3 == 1 ? -0.4f : g % 3 == 2 ? 0.4f : 0.f);
+        const float d = std::max(1000.f, Distance(attack->pos, objective)) + 150.f * g;
+        const Pos at = Nearest({objective.x + d * std::sin(a), objective.z + d * std::cos(a)}, 150, StandingGround);
+        Spawned group = SpawnGroup(TEast, attack->id, n, at, 15, 0.5f);
+        group.atObjective = true;
+        Walk(group, {Nearest(Away(objective, at, -80), 40, StandingGround)});
+        s_walkers.back().reinforcing = true;
+        Waypoints(group.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"; gpcampgroup "
+                               "setCombatMode \"RED\"");
+        s_defendStart += n;
+        LOG_INFO(Mission, "Campaign: a counterattack group of {} at {:.0f}, {:.0f} ({:.0f} m out)", n, at.x, at.z, d);
+        s_spawned.push_back(std::move(group));
+        left -= n;
+        g++;
+    }
+}
+
 void BuildMission()
 {
     s_spawned.clear();
+    s_defendStart = 0;
+    s_defendSince = s_lastAttackerNear = s_clock;
+    s_objectiveLostSince = -1;
     s_lifts.clear();
     s_onGround = true;
     s_squads.clear();
@@ -2609,13 +2688,18 @@ void BuildMission()
             g++;
         }
     }
+    if (s_mission.type == MissionType::Defend)
+    {
+        SpawnDefence(budget, night);
+    }
     // other enemy in the mission area: checkpoints behind sandbags at their
     // crossroads; road patrols from where their road comes nearest the
     // area, walking it between their towns
     int joined = 0; // patrols with the garrison
     for (const Unit& u : s_state.units)
     {
-        if (u.side != Side::East || u.strength <= 0 || u.siteId == s_mission.siteId || budget <= 0)
+        if (u.side != Side::East || u.strength <= 0 || u.siteId == s_mission.siteId || budget <= 0 ||
+            u.kind == UnitKind::Counterattack)
         {
             continue;
         }
@@ -2674,7 +2758,7 @@ void BuildMission()
     }
     // a friendly rifle squad attacking alongside (on the landing, in the
     // second Black Hawk, to its own LZ beside the team's)
-    if (s_mission.friendlySupport > 0)
+    if (s_mission.friendlySupport > 0 && s_mission.type != MissionType::Defend)
     {
         const float dir = std::atan2(s_mission.objective.x - s_mission.insertion.x,
                                      s_mission.objective.z - s_mission.insertion.z);
@@ -3528,6 +3612,12 @@ void UpdateWalkers()
             if (Distance(at, w.points.back()) < 30)
             {
                 w.stopped = true;
+                // (defending the site, it is ours to clear: they go through it)
+                if (s_mission.type == MissionType::Defend)
+                {
+                    Waypoints(group, "gpcampgroup setBehaviour \"COMBAT\"; gpcampwp = gpcampgroup addWaypoint [" +
+                                         ScriptPos(s_mission.objective) + ", 60]; gpcampwp setWaypointType \"SAD\"");
+                }
                 continue;
             }
             float mean = 0;
@@ -3608,7 +3698,7 @@ void UpdateWalkers()
 // 1.2 km of the objective marches on it, and the mission pays less.
 void UpdateAlarm()
 {
-    if (s_alerted)
+    if (s_alerted || s_mission.type == MissionType::Defend)
     {
         return;
     }
@@ -4290,6 +4380,11 @@ void Finish(bool won)
     }
     PlayMusic(!won ? MusicDefeat : s_mission.type == MissionType::Recon ? MusicReconDone : MusicVictory, 2);
     s_debrief = Apply(s_state, s_mission, r);
+    // the enemy's turn: what it did that we could see
+    {
+        const std::vector<std::string> moves = EnemyTurn(s_state);
+        s_debrief.insert(s_debrief.end(), moves.begin(), moves.end());
+    }
     s_debriefWon = won;
     RemoveBriefing(); // the next start opens on the campaign screen
     ObjectiveStatus(0, won || s_reconSeen ? "DONE" : "FAILED");
@@ -4573,6 +4668,78 @@ void UpdateRadio()
     LOG_INFO(Mission, "Campaign: an enemy soldier {:.0f} m away talks", best);
 }
 
+// The defence: broken when two-thirds of the attackers are down, or when
+// none has been near for three minutes (once they have had time to come); the
+// site lost when they are on it with none of ours within 150 m for 30 s.
+void UpdateDefend(float now)
+{
+    int alive = 0, near = 0, onSite = 0;
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0 || !s.atObjective)
+        {
+            continue;
+        }
+        for (const auto& ai : s.soldiers)
+        {
+            if (Alive(ai))
+            {
+                const float d = Distance(ToPos(ai->Position()), s_mission.objective);
+                alive++;
+                near += d < 400;
+                onSite += d < 120;
+            }
+        }
+    }
+    const Site* site = s_state.FindSite(s_mission.siteId);
+    const std::string name = site ? site->name : "the site";
+    if (near > 0)
+    {
+        s_lastAttackerNear = now;
+        if (!s_assaultMusic)
+        {
+            s_assaultMusic = true;
+            PlayMusic(MusicBigAssault, 1);
+            RadioFrom(TeamVoice(), PickLine({"GP_MoreRussians", "GP_Ruskies"}), true);
+            LOG_INFO(Mission, "Campaign: the counterattack is here ({} of {} left)", alive, s_defendStart);
+        }
+    }
+    if (alive * 3 <= s_defendStart ||
+        (now - s_defendSince > DefendPatience && now - s_lastAttackerNear > DefendQuiet))
+    {
+        Hint("The counterattack is broken. " + name + " holds.");
+        LOG_INFO(Mission, "Campaign: the counterattack is broken ({} of {} left)", alive, s_defendStart);
+        RadioHq(PickLine({"GP_HqGreatWork", "GP_HqUnderstood"}));
+        Finish(true);
+        return;
+    }
+    bool ours = false;
+    auto here = [&](const OLink<EntityAI>& man)
+    { ours = ours || (Alive(man) && Distance(ToPos(man->Position()), s_mission.objective) < 150); };
+    std::for_each(s_team.begin(), s_team.end(), here);
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            std::for_each(s.soldiers.begin(), s.soldiers.end(), here);
+        }
+    }
+    if (ours || onSite < 3)
+    {
+        s_objectiveLostSince = -1;
+    }
+    else if (s_objectiveLostSince < 0)
+    {
+        s_objectiveLostSince = now;
+    }
+    else if (now - s_objectiveLostSince > 30)
+    {
+        Hint(name + " has fallen. Mission failed.");
+        LOG_INFO(Mission, "Campaign: {} lost to the counterattack", name);
+        Finish(false);
+    }
+}
+
 void UpdateRunning()
 {
     if (GWorld->GetEndMode() != EMContinue)
@@ -4688,6 +4855,11 @@ void UpdateRunning()
         }
     }
 
+    if (s_mission.type == MissionType::Defend)
+    {
+        UpdateDefend(now);
+        return;
+    }
     if (s_mission.type == MissionType::Assault)
     {
         std::vector<const EntityAI*> left;

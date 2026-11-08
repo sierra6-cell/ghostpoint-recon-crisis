@@ -107,6 +107,7 @@ enum class UnitKind
     Headquarters,
     Checkpoint, // a few men holding a crossroads
     DefenceLine, // dug in at a treeline covering a town
+    Counterattack, // forming up to retake a site of ours (`guards`), until it goes in
 };
 
 // NATO echelon by strength: team up to 5, squad up to 13, platoon up to 45,
@@ -152,6 +153,7 @@ enum class MissionType
 {
     Assault, // take a site: clear its garrison, then hold it
     Recon,   // see a site's garrison without being seen, then get out
+    Defend,  // hold a site of ours against a counterattack (targetUnitId)
 };
 
 struct MissionOffer
@@ -326,6 +328,8 @@ struct CampaignState
     int playerUnitId = -1;
     bool landed = false;
     int mostTaken = 0; // the most sites taken since the landing held at any time (EnemyPosture)
+    int baseSiteId = -1; // the main base (the landing's site): the enemy never counterattacks it
+    int lastCounterattackTurn = -100;
     std::vector<int> landingSites; // choices for the first mission
     std::vector<Site> sites;
     std::vector<Unit> units;
@@ -459,6 +463,33 @@ void EstimateFromSeen(int seen, UnitKind kind, int& low, int& high);
 // intel, site ownership, requisition, intel ageing. Returns lines for the
 // debriefing.
 std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, const MissionResult& result);
+
+// The enemy's turn, after each mission (once Apply has written its result):
+// first a counterattack the player did not answer goes in and retakes its
+// site; then the East makes one move, two once it is on guard (EnemyPosture
+// 1 or more), the best of these by force ratio and the worth of the ground:
+// - counterattack a site of ours (never the main base): men spared by the
+//   garrisons within reach form up 1.3 km from it. It is known at once, and
+//   the next offers include defending the site; go elsewhere and it falls;
+// - reinforce a garrison on the front from the quiet rear, up to
+//   ReinforceCap (or the strength it started with);
+// - give up a town it cannot hold (weak and with ours close round it): a
+//   rearguard of 2 stays, the rest go to the nearest other garrison.
+// Intel only hears of a reinforcement or a withdrawal when a site of ours is
+// close enough to see it. Returns lines for the debriefing.
+constexpr int CounterattackMin = 8;          // what it takes to go at a site at all
+constexpr int CounterattackMax = 24;         // ... at most (less early on)
+constexpr int CounterattackCooldown = 3;     // turns from one to the next
+constexpr float CounterattackReach = 3500;   // garrisons this near send men
+constexpr float CounterattackFormUp = 1300;  // how far from the site it forms up
+constexpr int CounterattackHolders = 4;      // ours lost when a site falls with no one sent
+constexpr int ReinforceCap = 10;             // (assaults are only offered on what intel puts at 12 or less)
+constexpr float RearDistance = 4000;         // a garrison this far from any site of ours is in the rear
+constexpr int GiveUpMax = 6;                 // only a garrison this weak gives up its town
+constexpr int Rearguard = 2;
+constexpr int DefendReward = 100;            // requisition for holding a site
+const Unit* PendingCounterattack(const CampaignState& state);
+std::vector<std::string> EnemyTurn(CampaignState& state);
 
 // Text save format (one record per line); Load returns false on a bad file.
 std::string Save(const CampaignState& state);

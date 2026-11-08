@@ -88,4 +88,4 @@ Needs the Phase 0 import tool.
 
 | | Feature | Notes |
 | --- | --- | --- |
-| 🔨 | Campaign loop on Everon: generated war state, landing, strategic map with NATO symbols, generated assault and recon missions, results and intel saved back | First milestone. See [CAMPAIGN.md](CAMPAIGN.md). Next: roster, requisition spending, enemy moves, morale. |
+| 🔨 | Campaign loop on Everon: generated war state, landing, strategic map with NATO symbols, generated assault and recon missions, results and intel saved back | First milestone. See [CAMPAIGN.md](CAMPAIGN.md). In: roster, requisition spending, the enemy's turn (counterattack, reinforce, give up) and the Defend mission. Next: morale. |
