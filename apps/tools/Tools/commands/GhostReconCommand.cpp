@@ -4788,7 +4788,7 @@ const EastSoldier EastSoldiers[] = {
     {"SoldierEB", "Soldier", "ru_rifleman", R"("GR_AK74","Tokarev","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","TokarevMag","TokarevMag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"SoldierEG", "SoldierEB", "ru_grenadier", R"("GR_AK74GL","Throw","Put")",
-     R"("AK74","AK74","AK74","AK74","AK74","AK74","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
     {"SoldierEMG", "SoldierEB", "ru_gunner", R"("GR_RPK74","Throw","Put")",
      R"("GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74","GR_RPK74")"},
     {"SoldierELAW", "SoldierEB", "ru_rifleman", R"("GR_AK74","RPGLauncher","Throw","Put")",
@@ -4805,7 +4805,7 @@ const EastSoldier EastSoldiers[] = {
     {"OfficerE", "SoldierEB", "ru_radio", R"("GR_AKS74U","Binocular","Tokarev","Throw","Put")",
      R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TokarevMag","TokarevMag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"OfficerENight", "SoldierEB", "ru_radio", R"("GR_AK74GL","Binocular","NVGoggles","Throw","Put")",
-     R"("AK74","AK74","AK74","AK74","AK74","AK74","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","HandGrenade","HandGrenade","Flare","Flare","Flare")"},
     {"SoldierESaboteur", "SoldierEB", "ru_aks", R"("GR_AKS74U","Tokarev","Throw","Put")",
      R"("GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","GR_AKS74U","TokarevMag","TokarevMag","TimeBomb","TimeBomb","TimeBomb")"},
     // (armour crews and pilots: the user's AKS-74U)
@@ -9371,8 +9371,12 @@ std::string WriteEchoSounds(const fs::path& cwaDir, const fs::path& work, const 
         for (int v = 0; v < count; v++)
         {
             const std::string file = std::string(key) + std::to_string(v + 1) + ".wav";
-            WriteMonoWav(folder / file, rate,
-                         EchoOf(dry, rate, seconds + 0.2f * v, first + 0.03f * v, hz, 90001u * (v + 1) + dry.size()));
+            std::vector<float> echo = EchoOf(dry, rate, seconds + 0.2f * v, first + 0.03f * v, hz, 90001u * (v + 1) + dry.size());
+            for (float& x : echo)
+            {
+                x = std::tanh(x * 3.0f);
+            }
+            WriteMonoWav(folder / file, rate, echo);
             names.push_back("\\gr\\s\\" + file);
         }
         cfg << "\t" << key << "[]={";
@@ -9382,6 +9386,7 @@ std::string WriteEchoSounds(const fs::path& cwaDir, const fs::path& work, const 
         }
         cfg << "};\n";
     };
+    // (driven, to hold its level through the tail)
     write("echoShot", report, 3, 1.7f, 0.12f, 2200.0f);
     write("echoHeavy", heavy, 2, 2.4f, 0.14f, 1500.0f);
     write("echoBoom", boom, 3, 3.4f, 0.16f, 800.0f);

@@ -419,7 +419,7 @@ void SoundScene::PlayDistantEcho(Vector3Par pos, float strength, bool explosion)
     }
     next = now + EchoEvery;
     const int pick = toIntFloor(GRandGen.RandomValue() * list->GetSize()) % list->GetSize();
-    const RString name = (*list)[pick];
+    const RString name = GetSoundName((*list)[pick]);
     IWave* wave = OpenAndPlayOnce2D(name, volume, GRandGen.PlusMinus(1, 0.06f), true);
     if (wave)
     {

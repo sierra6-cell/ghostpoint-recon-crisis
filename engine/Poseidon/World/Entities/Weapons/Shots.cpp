@@ -1275,7 +1275,7 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
                 {
                     for (int i = 0; i < list->GetSize(); i++)
                     {
-                        sounds.Add((*list)[i]);
+                        sounds.Add(GetSoundName((*list)[i]));
                     }
                 }
             }
@@ -1285,7 +1285,10 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
                 // louder the closer, full from half the radius in
                 const float halfWay = EffectTuning::CrackRadius * 0.5f;
                 const float near = std::clamp((EffectTuning::CrackRadius - dist) / halfWay, 0.0f, 1.0f);
-                GSoundScene->OpenAndPlayOnce(name, at, VZero, EffectTuning::CrackVolume * caliber * (0.15f + 0.85f * near),
+                const Vector3 from = dist > EffectTuning::CrackEarDistance
+                                         ? ear + (at - ear) * (EffectTuning::CrackEarDistance / dist)
+                                         : at;
+                GSoundScene->OpenAndPlayOnce(name, from, VZero, EffectTuning::CrackVolume * caliber * (0.15f + 0.85f * near),
                                              GRandGen.PlusMinus(1, 0.08f));
             }
         }
