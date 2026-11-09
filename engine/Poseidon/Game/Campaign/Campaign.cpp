@@ -263,6 +263,7 @@ std::vector<Walker> s_walkers;
 bool s_alerted = false;
 bool s_playerEngaged = false;        // the player has fired on the objective's defenders
 float s_flareSpotted = -1;            // when the enemy first made out one of ours at night (UpdateFlares)
+float s_flareSuspected = -1;          // ... when a grenadier first had something to light
 float s_nextFlare = 0;
 int s_flaresCalled = 0;
 std::vector<OLink<EntityAI>> s_flaresFired; // the grenadiers who have fired theirs
@@ -2512,6 +2513,7 @@ void BuildMission()
     s_alerted = false;
     s_playerEngaged = false;
     s_flareSpotted = -1;
+    s_flareSuspected = -1;
     s_nextFlare = 0;
     s_flaresCalled = 0;
     s_flaresFired.clear();
@@ -3663,10 +3665,11 @@ void UpdateSquad(Squad& squad)
 }
 
 // --- flares at night -------------------------------------------------------
-// Once the enemy has made out one of ours in the dark: its grenadiers put up a
-// white flare each, one at a time, over what they have seen; when there is no
-// grenadier left with one, from FlareCallIn s after, flares are called in (put
-// up from behind them), FlareCallsMax at most.
+// At night, when the enemy knows of something of ours near it, made out or only
+// suspected: its grenadiers put up a white flare each, one at a time, above
+// where they think it is. With no grenadier left with one, and one of ours made
+// out for certain, from FlareCallIn s after flares are called in (put up from
+// behind them, one at a time), FlareCallsMax at most.
 constexpr float FlareBurn = 20;     // s between flares (each burns 15: one at a time)
 constexpr float FlareFirst = 4;     // s after we are seen
 constexpr float FlareCallIn = 30;   // s after we are seen
@@ -3721,45 +3724,15 @@ void UpdateFlares()
     {
         return;
     }
-    // who of ours the enemy has made out, and who has
-    std::vector<OLink<EntityAI>> ours = s_team;
+    // a grenadier with his flare still, and something near him his group knows
+    // of (made out, or only suspected): it bursts over where they think it is
+    EntityAI* grenadier = nullptr;
+    Pos over;
+    bool flareLeft = false;
     for (const Spawned& s : s_spawned)
     {
-        if (s.unitId < 0)
-        {
-            ours.insert(ours.end(), s.soldiers.begin(), s.soldiers.end());
-        }
-    }
-    const Spawned* spotter = nullptr;
-    EntityAI* seen = nullptr;
-    for (const Spawned& s : s_spawned)
-    {
-        for (const auto& man : ours)
-        {
-            if (s.unitId >= 0 && !seen && Alive(man) && IdentifiedBy(s.group, man))
-            {
-                spotter = &s;
-                seen = man.GetLink();
-            }
-        }
-    }
-    if (s_flareSpotted < 0)
-    {
-        if (!seen)
-        {
-            return;
-        }
-        s_flareSpotted = s_clock;
-        s_nextFlare = s_clock + FlareFirst;
-    }
-    if (s_clock < s_nextFlare || !seen)
-    {
-        return;
-    }
-    // a grenadier who has not fired his, within reach of one of ours his group has made out
-    for (const Spawned& s : s_spawned)
-    {
-        if (s.unitId < 0)
+        AICenter* center = s.group ? s.group->GetCenter() : nullptr;
+        if (s.unitId < 0 || !center)
         {
             continue;
         }
@@ -3770,34 +3743,80 @@ void UpdateFlares()
             {
                 continue;
             }
-            for (const auto& target : ours)
+            flareLeft = true;
+            const TargetList& list = s.group->GetTargetList();
+            for (int i = 0; !grenadier && i < list.Size(); i++)
             {
-                if (Alive(target) && IdentifiedBy(s.group, target) &&
-                    man->Position().Distance(target->Position()) < FlareRange)
+                const Target* t = list[i];
+                EntityAI* contact = t ? t->idExact.GetLink() : nullptr;
+                if (contact && t->IsKnown() && !t->destroyed && Glob.time - t->lastSeen < 15 &&
+                    center->IsEnemy(contact->GetTargetSide()) && man->Position().Distance(t->position) < FlareRange)
                 {
-                    s_flaresFired.push_back(man);
-                    LaunchFlare(man.GetLink(), man->Position() + VUp * 1.6f, ToPos(target->Position()));
-                    s_nextFlare = s_clock + FlareBurn;
-                    LOG_INFO(Mission, "Campaign: a grenadier puts up a flare ({} so far)", s_flaresFired.size());
-                    return;
+                    grenadier = man.GetLink();
+                    over = ToPos(t->position);
                 }
             }
         }
     }
-    // none left: called in, a little after we were seen
-    if (s_clock - s_flareSpotted >= FlareCallIn && s_flaresCalled < FlareCallsMax && spotter)
+    if (grenadier && s_flareSuspected < 0)
+    {
+        s_flareSuspected = s_clock;
+        s_nextFlare = std::max(s_nextFlare, s_clock + FlareFirst);
+    }
+
+    // one of ours made out for certain, and where they think he is
+    const Spawned* spotter = nullptr;
+    Pos seenAt;
+    std::vector<OLink<EntityAI>> ours = s_team;
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            ours.insert(ours.end(), s.soldiers.begin(), s.soldiers.end());
+        }
+    }
+    for (const Spawned& s : s_spawned)
+    {
+        for (const auto& man : ours)
+        {
+            if (s.unitId >= 0 && !spotter && Alive(man) && IdentifiedBy(s.group, man))
+            {
+                const Target* t = TargetIn(s.group, man.GetLink());
+                spotter = &s;
+                seenAt = ToPos(t ? t->position : man->Position());
+            }
+        }
+    }
+    if (spotter && s_flareSpotted < 0)
+    {
+        s_flareSpotted = s_clock;
+    }
+
+    if (s_clock < s_nextFlare)
+    {
+        return;
+    }
+    if (grenadier)
+    {
+        s_flaresFired.push_back(OLink<EntityAI>(grenadier));
+        LaunchFlare(grenadier, grenadier->Position() + VUp * 1.6f, over);
+        s_nextFlare = s_clock + FlareBurn;
+        LOG_INFO(Mission, "Campaign: a grenadier puts up a flare ({} so far)", s_flaresFired.size());
+        return;
+    }
+    // no grenadier with one left: called in, but only for what they have made
+    // out, and a little after
+    if (!flareLeft && spotter && s_clock - s_flareSpotted >= FlareCallIn && s_flaresCalled < FlareCallsMax)
     {
         AIUnit* leader = spotter->group ? spotter->group->Leader() : nullptr;
-        if (!leader || !leader->GetPerson())
+        if (leader && leader->GetPerson())
         {
-            return;
+            const Pos from = Away(ToPos(leader->GetPerson()->Position()), seenAt, 150);
+            s_flaresCalled++;
+            s_nextFlare = s_clock + FlareBurn;
+            LaunchFlare(leader->GetPerson(), ToVector(from) + VUp * 1.5f, seenAt);
+            LOG_INFO(Mission, "Campaign: a flare called in ({} of {})", s_flaresCalled, FlareCallsMax);
         }
-        const Pos target = ToPos(seen->Position());
-        const Pos from = Away(ToPos(leader->GetPerson()->Position()), target, 150);
-        s_flaresCalled++;
-        s_nextFlare = s_clock + FlareBurn;
-        LaunchFlare(leader->GetPerson(), ToVector(from) + VUp * 1.5f, target);
-        LOG_INFO(Mission, "Campaign: a flare called in ({} of {})", s_flaresCalled, FlareCallsMax);
     }
 }
 
@@ -4719,6 +4738,11 @@ ReportSnapshot TakeSnapshot()
         if (supply)
         {
             is = ReportKind::Support;
+        }
+        else if (type->IsKindOf(VehicleTypes.New("M2StaticMG")))
+        {
+            // (the M2, the NSV, the AGS: tanks to the engine, derived from the M113)
+            is = ReportKind::StaticWeapon;
         }
         else if (type->IsKindOf(GWorld->Preloaded(VTypeAir)))
         {
