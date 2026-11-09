@@ -70,6 +70,9 @@ std::string FeatureText(uint32_t features);
 int SiteValue(uint32_t features);
 // Manpower it brings in when taken (ManpowerForSite for one with none).
 int SiteManpower(uint32_t features);
+// Manpower it brings in every turn it is held, by its worth (1 for one with
+// no features; a port and a base have their own, larger, trickle on top).
+int SiteManpowerPerTurn(uint32_t features);
 // Soldiers its garrison has on top of what its kind gives it.
 int GarrisonFor(uint32_t features);
 // How far a site on high ground sees, and the trickles every turn
@@ -220,6 +223,10 @@ constexpr float ReportSlack = 100;
 // Requisition for each roughly right line (at most ReportPaidLines of them),
 // and how far from a report an enemy unit takes its count into intel (a
 // road patrol: from anywhere along its road).
+// Requisition for each enemy killed, and for bringing the whole team back (a
+// share of it for part of the team).
+constexpr int RequisitionPerKill = 5;
+constexpr int RequisitionTeamBack = 25;
 constexpr int ReportReward = 15;
 constexpr int ReportPaidLines = 6;
 constexpr float ReportReach = 300;
@@ -274,13 +281,19 @@ struct MissionResult
 // Manpower: the forces the task force can send with the team, a pool of its
 // own (apart from requisition, which is the armory's). Sending a fire team
 // costs SupportTeamCost (the landing's are free), every man lost costs
-// SupportLossCost (the fire teams' and the team's own, who are replaced from
-// it), and every site taken brings in ManpowerForSite. An assault gets the
+// SupportLossCost (the team's own; a bit less for the other squads', who are replaced
+// from it), every site taken brings in ManpowerForSite, and ManpowerPerTurn comes
+// in as replacements every turn, whatever the mission was. An assault gets the
 // fire teams manpower allows, up to what intel calls for.
 constexpr int ManpowerStart = 60;
-constexpr int SupportTeamCost = 15;
+constexpr int SupportTeamCost = 10;
 constexpr int SupportLossCost = 5;
-constexpr int ManpowerForSite = 30;
+constexpr int ManpowerForSite = 40;
+constexpr int ManpowerPerTurn = 3;
+// A recon done brings in ReconManpower, and every roughly right line of its
+// report more (ReportLineManpower), up to ReportManpowerMax in all.
+constexpr int ReconManpower = 5;
+constexpr int ReportManpowerMax = 18;
 
 // Callsigns: the player's team, and the fire teams sent with it (the first
 // "Bravo", the second "Charlie": the stock campaign's, which its radio lines
@@ -292,7 +305,7 @@ constexpr const char* PlayerCallsign = "Alpha"; // the player is Alpha One
 // M2TeamSites sites are held; it sets the gun up on a support-by-fire
 // position overlooking the objective and fires on it once the assault opens.
 constexpr const char* M2Callsign = "Delta";
-constexpr int M2TeamCost = 12;
+constexpr int M2TeamCost = 8;
 constexpr int M2TeamSites = 2;
 std::string FireTeamCallsign(int index);
 struct TeamRecord
@@ -426,7 +439,18 @@ std::vector<MissionOffer> Offers(const CampaignState& state);
 constexpr int FireTeam = 4;
 int SupportFor(int enemy);
 // What a mission's result does to manpower (less what it cost).
+// What a man costs from a squad the player does not lead (fire teams, the M2
+// team, garrisons): a bit less than one of his own (lossCost).
+int OtherSquadLossCost(int lossCost);
+// Manpower for all the men a mission lost.
+int LossManpower(const MissionOffer& offer, const MissionResult& result);
 int ManpowerFor(const MissionOffer& offer, const MissionResult& result);
+// What a line of the report is worth when it is right: 3 for something big
+// (armour, aircraft, a platoon or more on foot), 2 for vehicles, support,
+// static weapons or a squad, 1 for a few men.
+int ReportLineManpower(const ReportLine& line);
+// All the right lines of a recon's report together.
+int ReportManpower(const MissionResult& result);
 // "a fire team of 4" / "two fire teams of 4"
 std::string SupportText(int soldiers);
 

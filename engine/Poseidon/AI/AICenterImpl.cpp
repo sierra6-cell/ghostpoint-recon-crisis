@@ -1735,7 +1735,7 @@ AIUnit* AICenter::CreateUnit(const ArcadeUnitInfo& info, ArcadeTemplate& t, bool
 // A squad's weapons in one look (CfgGRSquadWeapons, the Ghost Recon mod: each
 // Russian squad's AK-74s with the same furniture): a weapon listed there is
 // swapped for one of its looks[], the same pick for the whole squad.
-static void ApplySquadWeaponLooks(AIGroup* grp)
+void ApplySquadWeaponLooks(AIGroup* grp)
 {
     const ParamEntry* table = Pars.FindEntry("CfgGRSquadWeapons");
     if (!table)

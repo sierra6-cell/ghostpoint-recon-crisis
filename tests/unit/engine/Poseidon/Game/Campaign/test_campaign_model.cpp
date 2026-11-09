@@ -227,7 +227,7 @@ TEST_CASE("Campaign: support comes in fire teams of 4, one or two by the enemy",
     }
     // no manpower to spare: none sent, and the offer says so
     s.requisition = 500;
-    s.manpower = 10;
+    s.manpower = SupportTeamCost - 1;
     for (const MissionOffer& o : Offers(s))
     {
         if (o.type == MissionType::Assault)
@@ -246,9 +246,11 @@ TEST_CASE("Campaign: support comes in fire teams of 4, one or two by the enemy",
     MissionResult lost = r;
     lost.supportLost = 2;
     lost.friendlyLost = 1;
-    CHECK(ManpowerFor(assault, lost) == -SupportTeamCost - 3 * SupportLossCost);
+    CHECK(ManpowerFor(assault, lost) == -SupportTeamCost - SupportLossCost - 2 * OtherSquadLossCost(SupportLossCost));
+    CHECK(OtherSquadLossCost(SupportLossCost) < SupportLossCost);
+    CHECK(OtherSquadLossCost(HospitalLossCost) < HospitalLossCost);
     // (requisition only as before: less for not bringing the whole team back)
-    CHECK(RequisitionFor(assault, lost) == RequisitionFor(assault, r) - (50 - 50 * 3 / 4));
+    CHECK(RequisitionFor(assault, lost) == RequisitionFor(assault, r) - (RequisitionTeamBack - RequisitionTeamBack * 3 / 4));
     MissionResult won = r;
     won.objectiveDone = true;
     CHECK(ManpowerFor(assault, won) == ManpowerForSite - SupportTeamCost);
@@ -593,7 +595,7 @@ TEST_CASE("Campaign: a won landing gives a base, intel and points; a lost one ch
     CHECK(s.landed);
     CHECK(s.FindSite(landing.siteId)->owner == Side::West);
     CHECK_FALSE(s.GarrisonOf(landing.siteId));
-    CHECK(s.requisition == 100 + 10 * enemy + 50 * 3 / 4);
+    CHECK(s.requisition == 100 + RequisitionPerKill * enemy + RequisitionTeamBack * 3 / 4);
     CHECK(s.FindUnit(s.playerUnitId)->strength == 4); // replacements
     CHECK_FALSE(lines.empty());
 
@@ -872,6 +874,17 @@ TEST_CASE("Campaign: the recon report sets the intel and pays for what it got ri
     truck.right = true;
     reported.report = {infantry, truck};
     CHECK(RequisitionFor(recon, reported) == RequisitionFor(recon, r) + ReportReward);
+    // manpower too: the recon itself, and the right line by how big it is
+    CHECK(ManpowerFor(recon, r) == ReconManpower);
+    CHECK(ManpowerFor(recon, reported) == ReconManpower + 2);
+    ReportLine tanks;
+    tanks.kind = ReportKind::Armour;
+    CHECK(ReportLineManpower(tanks) == 3);
+    ReportLine few;
+    few.count = 3;
+    CHECK(ReportLineManpower(few) == 1);
+    few.count = 12;
+    CHECK(ReportLineManpower(few) == 3);
 
     CampaignState with = s;
     const auto lines = Apply(with, recon, reported);
@@ -1059,8 +1072,10 @@ TEST_CASE("Campaign: each callsign's losses are kept over the campaign", "[campa
 TEST_CASE("Campaign: strategic points are held in strength, worth more, and give while held", "[campaign]")
 {
     CHECK(SiteValue(0) == 100);
-    CHECK(SiteValue(FeatureAirfield) == 250);
+    CHECK(SiteValue(FeatureAirfield) == 200);
     CHECK(SiteManpower(FeaturePort) == ManpowerForSite + 30);
+    CHECK(SiteManpowerPerTurn(0) == 1);
+    CHECK(SiteManpowerPerTurn(FeatureAirfield) > SiteManpowerPerTurn(FeatureFuel));
     CHECK(FeatureText(FeatureAirfield | FeatureFuel) == "airfield, fuel station");
     // generated: always held, more strongly
     std::vector<SiteSeed> seeds = {{"Capital", SiteKind::Capital, {9000, 6000}},
@@ -1248,7 +1263,7 @@ TEST_CASE("Campaign: the M2 team goes with an assault for manpower, once two sit
     r.offerId = assault.id;
     r.friendlyStart = 4;
     r.m2Lost = 1;
-    CHECK(ManpowerFor(assault, r) == -M2TeamCost - SupportLossCost);
+    CHECK(ManpowerFor(assault, r) == -M2TeamCost - OtherSquadLossCost(SupportLossCost));
     const auto lines = Apply(s, assault, r);
     CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l == "Delta: 1 killed (1 in 1 mission)."; }));
     // too little manpower: not on offer
@@ -1324,7 +1339,7 @@ TEST_CASE("Enemy turn: a counterattack forms up, is known, and is offered to def
     REQUIRE(s.GarrisonOf(2));
     CHECK(s.GarrisonOf(2)->id == id);
     CHECK(s.GarrisonOf(2)->kind == UnitKind::Infantry);
-    CHECK(s.manpower == ManpowerStart - CounterattackHolders * SupportLossCost);
+    CHECK(s.manpower == ManpowerStart - CounterattackHolders * OtherSquadLossCost(SupportLossCost));
     CHECK_FALSE(PendingCounterattack(s));
 }
 
@@ -1364,7 +1379,7 @@ TEST_CASE("Enemy turn: a counterattack defended", "[campaign]")
         CHECK_FALSE(PendingCounterattack(s));
         CHECK_FALSE(s.FindUnit(id));
         CHECK(s.GarrisonOf(3)->strength == far + 3); // Far, the nearest
-        CHECK(s.requisition - before >= DefendReward + 10 * (men - 3));
+        CHECK(s.requisition - before >= DefendReward + RequisitionPerKill * (men - 3));
     }
     SECTION("lost: they are its garrison")
     {
