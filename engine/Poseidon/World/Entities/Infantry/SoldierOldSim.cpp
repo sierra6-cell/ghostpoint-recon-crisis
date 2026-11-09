@@ -218,23 +218,24 @@ void Man::BasicSimulationCore(float deltaT, SimulationImportance prec)
             // every corpse.)
             if (_deathMove < 0)
             {
-                MoveId chosen = ChooseDeathMove();
+                MoveId dying = MoveIdNone;
+                MoveId chosen = ChooseDeathMove(dying);
                 if (chosen == MoveIdNone)
                 {
                     chosen = map->GetAction(ManActDie);
                 }
                 _deathMove = chosen;
-                // straight into it, whatever he was in the middle of: a quick
-                // blend, not the motion graph's way there through other stances
-                if (chosen != MoveIdNone && _primaryMove.id != chosen)
+                // he starts to fall at once, whatever he was in the middle of
+                // (binoculars, a stance change): a quick blend from where he is
+                // to the first frame of the fall, not the motion graph's way
+                // there. Its last pose follows from the fall, below.
+                if (dying != MoveIdNone && _primaryMove.id != dying)
                 {
-                    Ref<ActionContextDefault> context = new ActionContextDefault;
-                    context->function = MFDead;
                     _queueMove.Clear();
                     _stillMoveQueueEnd = MoveIdNone;
                     _secondaryMove = _primaryMove;
                     _secondaryTime = _primaryTime;
-                    SetPrimaryMove(MotionPathItem(chosen, context));
+                    SetPrimaryMove(MotionPathItem(dying));
                     _primaryTime = 0;
                     _primaryFactor = 0;
                 }
@@ -255,6 +256,10 @@ void Man::BasicSimulationCore(float deltaT, SimulationImportance prec)
     else
     {
         _deathMove = -1; // (brought back to life)
+        if (_queueMove.Size() == 0 && _primaryFactor >= 0.99f)
+        {
+            _settledUpDegree = GetActUpDegree();
+        }
         _deadActionDone = false;
         AIUnit* unit = _brain;
         if (unit)

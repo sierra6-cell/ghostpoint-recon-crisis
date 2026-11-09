@@ -633,10 +633,13 @@ class Man : public Person
     bool _blasted = false;
     // His death move, fixed when he dies (-1: not yet).
     int _deathMove = -1;
+    // the stance he last stood settled in (a change of stance under way: from this)
+    int _settledUpDegree = -1;
     // What dying leaves behind (the blood pool) is done.
     bool _deadActionDone = false;
     // Ghost Recon's death for the way he was killed (CfgGRDeaths), or MoveIdNone.
-    MoveId ChooseDeathMove() const;
+    MoveId ChooseDeathMove(MoveId& dying) const;
+    int DeathUpDegree() const;
     // The centre of his body as it is posed now (a corpse: where it came to rest), in
     // world space.
     Vector3 RestingBodyPosition();
