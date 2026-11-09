@@ -915,11 +915,12 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     PackedColor opticsColor = GetOpticsColor(this);
                     const WeaponType* nightSight = GetCurrentWeaponType();
                     const ParamEntry* isNight = nightSight ? nightSight->_parClass->FindEntry("opticsNightVision") : nullptr;
-                    if (isNight && static_cast<int>(*isNight) && GEngine->GetNightVision())
+                    const bool glowing = isNight && static_cast<int>(*isNight) && GEngine->GetNightVision();
+                    if (glowing)
                     {
                         opticsColor = PackedColor(GEngine->GetNightVisionScreen());
                     }
-                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3);
+                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing);
                     if (pip)
                     {
                         const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());

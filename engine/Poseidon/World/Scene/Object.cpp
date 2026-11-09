@@ -1142,7 +1142,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
     Deanimate(forceLOD);
 }
 
-void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserveAspect4x3)
+void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserveAspect4x3, bool selfLit)
 {
     LightSun* sun = GScene->MainLight();
     TLMaterial mat;
@@ -1157,6 +1157,10 @@ void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserve
     Color colorI = sun->FullResult(0.5);
     ColorVal accom = GEngine->GetAccomodateEye();
     colorI = colorI * accom;
+    if (selfLit)
+    {
+        colorI = HWhite; // (its own light: neither the night nor the tube's gain on it)
+    }
     colorI.SetA(1);
     colorI = colorI * (ColorVal)cColor;
     PackedColor color(colorI);

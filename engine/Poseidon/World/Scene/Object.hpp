@@ -413,7 +413,7 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 	// viewports) instead of being stretched to fill the full width. Used by the optic
 	// overlays (binocular / scope / gunsight); the lateral strips it leaves are filled
 	// by DrawWidescreenPillarbox. Default false keeps the full-width fill (cinema border).
-	static void Draw2D( LODShape *lShape, int lod, PackedColor cColor, bool preserveAspect4x3 = false );
+	static void Draw2D( LODShape *lShape, int lod, PackedColor cColor, bool preserveAspect4x3 = false, bool selfLit = false );
 
 	// Paint solid-black pillarbox bars outside the central 4:3 area for
 	// 4:3-authored overlays. By default this is gated to gameplay so menu
