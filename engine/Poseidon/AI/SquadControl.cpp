@@ -1326,7 +1326,7 @@ void EndTeamBound(AIGroup* group, Team team)
 // is to move fast or has fewer than two soldiers. `retreat`: a fighting
 // retreat away from `enemy` (any pace, even one man).
 bool StartTeamBound(AIGroup* group, Team team, Vector3Par destination, bool retreat = false,
-                    Vector3Par enemy = VZero)
+                    Vector3Par enemy = VZero, bool voiced = true)
 {
     if (!IsFireTeam(team) || (!retreat && GOrders[TeamIndex(team)].pace == Pace::Fast))
     {
@@ -1364,7 +1364,7 @@ bool StartTeamBound(AIGroup* group, Team team, Vector3Par destination, bool retr
         SendHold(group, covering, false);
         SetCovering(group, covering, team, true, CoverWatch(bound));
     }
-    if (!StartTeamLeg(group, team, 0, true))
+    if (!StartTeamLeg(group, team, 0, voiced))
     {
         bound.active = false;
         return false;
@@ -1621,6 +1621,7 @@ struct TeamRouteState
     std::vector<RoutePoint> points; // still to go, the next first
     bool sent = false;              // the move to points[0] is ordered
     bool bounding = false;          // ... and the team bounds there
+    bool said = false;              // its first order has gone over the radio; the rest are silent
     Vector3 holdFacing = VZero;     // facing held after the last waypoint
     Foundation::Time facingUntil;
     Foundation::Time nextFacing;
@@ -1638,6 +1639,27 @@ TeamRouteState& RouteOf(Team team)
 bool RouteActive(Team team)
 {
     return !RouteOf(team).points.empty();
+}
+
+// A later waypoint's orders, taken up without a word on the radio.
+void OrdersSilently(AIGroup* group, Team team, const Orders& orders)
+{
+    Orders kept = orders;
+    if (kept.rules == Rules::Suppress)
+    {
+        kept.rules = Rules::Aggressive;
+    }
+    GOrders[TeamIndex(team)] = kept;
+    const PackedBoolArray list = TeamList(group, team);
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (list.Get(i))
+        {
+            ApplyTeamRulesTo(group->UnitWithID(i + 1));
+        }
+    }
+    OrderStance(group, team, kept.stance);
+    OrderPace(group, team, kept.pace);
 }
 
 bool RouteSuppressing(Team team)
@@ -1725,7 +1747,15 @@ void UpdateRoutes(AIGroup* group)
             if (!route.sent)
             {
                 EndTeamBound(group, team);
-                OrderAll(group, team, route.points[0].orders);
+                if (route.said)
+                {
+                    OrdersSilently(group, team, route.points[0].orders);
+                }
+                else
+                {
+                    OrderAll(group, team, route.points[0].orders);
+                }
+                route.said = true;
                 HoldTeam(group, team, false); // (silently)
                 route.sent = true;
                 LOG_INFO(AI, "Route: {} suppressing [{:.0f}, {:.0f}]", TeamName(team), route.points[0].position.X(),
@@ -1737,14 +1767,24 @@ void UpdateRoutes(AIGroup* group)
         }
         if (!route.sent)
         {
-            // the leg takes up the waypoint's orders
-            OrderAll(group, team, route.points[0].orders);
+            // the leg takes up the waypoint's orders (only the first leg of a
+            // route goes over the radio)
+            const bool voiced = !route.said;
+            route.said = true;
+            if (voiced)
+            {
+                OrderAll(group, team, route.points[0].orders);
+            }
+            else
+            {
+                OrdersSilently(group, team, route.points[0].orders);
+            }
             // by bounds, unless the leg is to be run fast (or one man is left)
-            route.bounding = StartTeamBound(group, team, route.points[0].position);
+            route.bounding = StartTeamBound(group, team, route.points[0].position, false, VZero, voiced);
             if (!route.bounding)
             {
                 EndTeamBound(group, team);
-                OrderAdvance(group, team, route.points[0].position);
+                MoveTeam(group, team, route.points[0].position, voiced);
             }
             route.sent = true;
             LOG_INFO(AI, "Route: {} to [{:.0f}, {:.0f}]{}, {} waypoints to go", TeamName(team),
