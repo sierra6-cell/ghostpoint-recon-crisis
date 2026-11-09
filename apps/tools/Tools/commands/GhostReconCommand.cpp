@@ -9090,6 +9090,30 @@ std::vector<std::string> HiddenParts(const AttachmentFamily& family, const std::
     return hidden;
 }
 
+// A mono sound as a 16-bit WAV, at full level.
+void WriteMonoWav(const fs::path& path, int rate, const std::vector<float>& s)
+{
+    float peak = 1e-6f;
+    for (float x : s)
+    {
+        peak = std::max(peak, std::fabs(x));
+    }
+    std::ofstream out(path, std::ios::binary);
+    auto u32 = [&out](uint32_t x) { out.write(reinterpret_cast<const char*>(&x), 4); };
+    auto u16 = [&out](uint16_t x) { out.write(reinterpret_cast<const char*>(&x), 2); };
+    const uint32_t bytes = static_cast<uint32_t>(s.size() * 2);
+    out.write("RIFF", 4);
+    u32(36 + bytes);
+    out.write("WAVEfmt ", 8);
+    u32(16), u16(1), u16(1), u32(rate), u32(rate * 2), u16(2), u16(16);
+    out.write("data", 4);
+    u32(bytes);
+    for (float x : s)
+    {
+        u16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp(x / peak, -1.0f, 1.0f) * 30000)));
+    }
+}
+
 // The crack of a supersonic round passing close by (neither Ghost Recon nor the
 // stock game has one): an N-wave (the shock front's sudden rise, a straight fall
 // through zero, and the snap back, under a millisecond), a burst of bright
@@ -9108,52 +9132,184 @@ std::vector<std::string> WriteCrackSounds(const fs::path& folder)
     };
     for (int v = 0; v < 3; v++)
     {
-        const float nWave = (0.45f + 0.15f * v) * 1e-3f; // seconds
-        const float ring = 0.025f + 0.01f * v;           // the noise's decay, seconds
-        const float echoAt = 0.045f + 0.02f * v;
-        const int length = static_cast<int>(Rate * 0.25f);
+        const int length = static_cast<int>(Rate * 0.14f);
         std::vector<float> s(length, 0.0f);
-        const int n = std::max(4, static_cast<int>(nWave * Rate));
-        for (int i = 0; i <= n; i++)
+        // the N-wave, and the same off the ground a few milliseconds later
+        const auto nWave = [&](int start, int samples, float gain)
         {
-            s[i] += 1 - 2.0f * i / n; // +1 falling straight to -1, then the snap back to 0
-        }
-        float hp = 0, prev = 0; // the ring: noise, high-passed (bright), decaying
+            for (int i = 0; i <= samples && start + i < length; i++)
+            {
+                s[start + i] += gain * (1 - 2.0f * i / samples);
+            }
+        };
+        const int n = std::max(8, static_cast<int>((0.30f + 0.12f * v) * 1e-3f * Rate));
+        nWave(0, n, 1.0f);
+        nWave(static_cast<int>((0.0032f + 0.0014f * v) * Rate), n + 3, 0.55f);
+        // what makes it a snap: the bright ring of the shock, a little body
+        // under it, and a hiss dying away in tens of milliseconds
+        float hp = 0, prev = 0;
         for (int i = 0; i < length; i++)
         {
             const float t = static_cast<float>(i) / Rate;
             const float x = noise();
-            hp = 0.92f * (hp + x - prev);
+            hp = 0.85f * (hp + x - prev);
             prev = x;
-            s[i] += 0.35f * hp * std::exp(-t / ring);
+            s[i] += 0.55f * std::sin(6.2831853f * (3200.0f + 350.0f * v) * t) * std::exp(-t / 0.0035f);
+            s[i] += 0.3f * std::sin(6.2831853f * (5600.0f - 300.0f * v) * t) * std::exp(-t / 0.0022f);
+            s[i] += 0.35f * std::sin(6.2831853f * (1050.0f + 120.0f * v) * t) * std::exp(-t / 0.009f);
+            s[i] += 0.3f * hp * std::exp(-t / (0.014f + 0.004f * v));
         }
-        const int echo = static_cast<int>(echoAt * Rate);
-        for (int i = length - 1; i >= echo; i--)
+        for (float& x : s)
         {
-            s[i] += 0.18f * s[i - echo];
-        }
-        float peak = 1e-6f;
-        for (float x : s)
-        {
-            peak = std::max(peak, std::fabs(x));
+            x = std::tanh(x * 2.2f); // driven hard: it is the loudest thing for a moment
         }
         const std::string file = "crack" + std::to_string(v + 1) + ".wav";
-        std::ofstream out(folder / file, std::ios::binary);
-        auto u32 = [&out](uint32_t x) { out.write(reinterpret_cast<const char*>(&x), 4); };
-        auto u16 = [&out](uint16_t x) { out.write(reinterpret_cast<const char*>(&x), 2); };
-        out.write("RIFF", 4);
-        u32(36 + length * 2);
-        out.write("WAVEfmt ", 8);
-        u32(16), u16(1), u16(1), u32(Rate), u32(Rate * 2), u16(2), u16(16);
-        out.write("data", 4);
-        u32(length * 2);
-        for (float x : s)
-        {
-            u16(static_cast<uint16_t>(static_cast<int16_t>(std::clamp(x / peak, -1.0f, 1.0f) * 30000)));
-        }
+        WriteMonoWav(folder / file, Rate, s);
         names.push_back("\\gr\\s\\" + file);
     }
     return names;
+}
+
+// One echo: what was heard (`dry`) come back off the hills and tree lines:
+// a few distinct reflections, then many fainter ones dying away over
+// `seconds`, the high frequencies gone (they do not carry).
+std::vector<float> EchoOf(const std::vector<float>& dry, int rate, float seconds, float firstTap, float lowpassHz,
+                          uint32_t seed)
+{
+    auto random = [&seed]()
+    {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / static_cast<float>(1 << 24);
+    };
+    const int length = static_cast<int>(rate * seconds);
+    std::vector<float> out(length, 0.0f);
+    const auto tap = [&](float at, float gain)
+    {
+        const int start = static_cast<int>(at * rate);
+        for (size_t i = 0; i < dry.size() && start + static_cast<int>(i) < length; i++)
+        {
+            out[start + i] += gain * dry[i];
+        }
+    };
+    float at = firstTap;
+    float gain = 1.0f;
+    for (int k = 0; k < 7 && at < seconds; k++)
+    {
+        tap(at, gain * (0.7f + 0.3f * random()));
+        at += 0.09f + 0.22f * random();
+        gain *= 0.72f;
+    }
+    for (int k = 0; k < 260; k++)
+    {
+        const float when = firstTap + random() * (seconds - firstTap);
+        const float fall = std::exp(-(when - firstTap) / (seconds * 0.28f));
+        tap(when, 0.12f * fall * (random() * 2 - 1));
+    }
+    const float a = 1 - std::exp(-6.2831853f * lowpassHz / rate);
+    float low = 0, lower = 0;
+    float peak = 1e-6f;
+    for (int i = 0; i < length; i++)
+    {
+        low += a * (out[i] - low);
+        lower += a * (low - lower);
+        out[i] = lower;
+        peak = std::max(peak, std::fabs(out[i]));
+    }
+    const int fade = rate / 5; // (no click at the end)
+    for (int i = 0; i < length; i++)
+    {
+        out[i] /= peak;
+        if (i > length - fade)
+        {
+            out[i] *= static_cast<float>(length - i) / fade;
+        }
+    }
+    return out;
+}
+
+// The echoes heard behind distant shots and explosions (CfgGRBullets), from
+// the stock M60's report, slowed for the heavy guns; a burst of low noise for
+// explosions. Written as 16-bit mono WAV; `work` holds the stock file.
+std::string WriteEchoSounds(const fs::path& cwaDir, const fs::path& work, const fs::path& folder)
+{
+    std::vector<float> report;
+    int rate = 44100;
+    fs::create_directories(work);
+    PboCommand::Extract((cwaDir / "DTA" / "Sound.pbo").string(), work.string(), "m60mgun.wss");
+    for (auto e = fs::recursive_directory_iterator(work); e != fs::recursive_directory_iterator(); ++e)
+    {
+        if (!e->is_regular_file() || Lower(e->path().filename().string()) != "m60mgun.wss")
+        {
+            continue;
+        }
+        const std::vector<uint8_t> file = ReadFile(e->path());
+        if (Poseidon::WaveStream* ws = Poseidon::SoundLoadMemory(file.data(), file.size(), ".wss"))
+        {
+            Poseidon::WAVEFORMATEX format{};
+            ws->GetFormat(format);
+            std::vector<int16_t> in(std::max(0, ws->GetUncompressedSize()) / 2);
+            ws->GetData(in.data(), 0, static_cast<int>(in.size() * 2));
+            delete ws;
+            if (format.wBitsPerSample == 16 && format.nChannels == 1 && !in.empty())
+            {
+                rate = static_cast<int>(format.nSamplesPerSec);
+                for (int16_t x : in)
+                {
+                    report.push_back(x / 32768.0f);
+                }
+            }
+        }
+        break;
+    }
+    uint32_t seed = 4242;
+    auto noise = [&seed]()
+    {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / static_cast<float>(1 << 24) * 2 - 1;
+    };
+    if (report.empty())
+    {
+        std::cerr << "  warning: no stock report for the echoes, using noise" << std::endl;
+        for (int i = 0; i < rate / 10; i++)
+        {
+            report.push_back(noise() * std::exp(-static_cast<float>(i) / rate / 0.02f));
+        }
+    }
+    std::vector<float> heavy; // a quarter slower: lower
+    for (float at = 0; at + 1 < report.size(); at += 0.75f)
+    {
+        const size_t a = static_cast<size_t>(at);
+        heavy.push_back(report[a] + (report[a + 1] - report[a]) * (at - a));
+    }
+    std::vector<float> boom;
+    float low = 0;
+    for (int i = 0; i < rate / 4; i++)
+    {
+        low += 0.03f * (noise() - low);
+        boom.push_back(low * 12 * std::exp(-static_cast<float>(i) / rate / 0.09f));
+    }
+    std::ostringstream cfg;
+    const auto write = [&](const char* key, const std::vector<float>& dry, int count, float seconds, float first, float hz)
+    {
+        std::vector<std::string> names;
+        for (int v = 0; v < count; v++)
+        {
+            const std::string file = std::string(key) + std::to_string(v + 1) + ".wav";
+            WriteMonoWav(folder / file, rate,
+                         EchoOf(dry, rate, seconds + 0.2f * v, first + 0.03f * v, hz, 90001u * (v + 1) + dry.size()));
+            names.push_back("\\gr\\s\\" + file);
+        }
+        cfg << "\t" << key << "[]={";
+        for (size_t n = 0; n < names.size(); n++)
+        {
+            cfg << (n ? ",\"" : "\"") << names[n] << "\"";
+        }
+        cfg << "};\n";
+    };
+    write("echoShot", report, 3, 1.7f, 0.12f, 2200.0f);
+    write("echoHeavy", heavy, 2, 2.4f, 0.14f, 1500.0f);
+    write("echoBoom", boom, 3, 3.4f, 0.16f, 800.0f);
+    return cfg.str();
 }
 
 // The M240's report from the stock M60's (Sound.pbo's weapons\m60mgun.wss, a
@@ -12593,7 +12749,8 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         attachmentMenu += ammoHead + arming + "};\n";
     }
     cfg << attachmentMenu;
-    cfg << "class CfgGRBullets\n{\n\tcrack[]={" << QuotedList(WriteCrackSounds(staging / "s")) << "};\n};\n";
+    cfg << "class CfgGRBullets\n{\n\tcrack[]={" << QuotedList(WriteCrackSounds(staging / "s")) << "};\n"
+        << WriteEchoSounds(cwaDir, staging.parent_path() / "stocksounds", staging / "s") << "};\n";
     std::cout << "Weapons: " << converted << std::endl;
     return cfg.str();
 }

@@ -1247,6 +1247,14 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
         return before + seg * t;
     };
 
+    // (0 .. 1 along this step: it is here that the round comes nearest `p`,
+    // so a pass is counted once, at its closest)
+    auto passesHere = [&](Vector3Par p)
+    {
+        const float t = (p - before).DotProduct(seg) / len2;
+        return t >= 0 && t < 1;
+    };
+
     // how heavy the round is: its crack, the suppression and flinch it causes
     const float caliber = UnderFire::CaliberScale(Type()->hit);
     // the crack: once, where it passed the listener
@@ -1255,7 +1263,7 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
         const Vector3 ear = GScene->GetCamera()->Position();
         const Vector3 at = nearest(ear);
         const float dist = at.Distance(ear);
-        if (dist < EffectTuning::CrackRadius)
+        if (dist < EffectTuning::CrackRadius && passesHere(ear))
         {
             _cracked = true;
             static AutoArray<RString> sounds;
@@ -1274,8 +1282,10 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
             if (sounds.Size() > 0)
             {
                 const RString& name = sounds[toIntFloor(GRandGen.RandomValue() * sounds.Size()) % sounds.Size()];
-                const float near = 1 - dist / EffectTuning::CrackRadius; // louder the closer
-                GSoundScene->OpenAndPlayOnce(name, at, VZero, EffectTuning::CrackVolume * caliber * (0.25f + 0.75f * near),
+                // louder the closer, full from half the radius in
+                const float halfWay = EffectTuning::CrackRadius * 0.5f;
+                const float near = std::clamp((EffectTuning::CrackRadius - dist) / halfWay, 0.0f, 1.0f);
+                GSoundScene->OpenAndPlayOnce(name, at, VZero, EffectTuning::CrackVolume * caliber * (0.15f + 0.85f * near),
                                              GRandGen.PlusMinus(1, 0.08f));
             }
         }
@@ -1291,6 +1301,10 @@ void ShotBullet::SupersonicCrack(Vector3Par before)
             continue;
         }
         const Vector3 body = man->AimingPosition();
+        if (!passesHere(body))
+        {
+            continue;
+        }
         const Vector3 passed = nearest(body);
         const float passDistance = body.Distance(passed);
         // close past him: a flinch, the player's aim and an AI's alike
@@ -2144,6 +2158,11 @@ bool LastPlayerImpact(Vector3& pos, float& time)
 
 Shot* NewShot(EntityAI* parent, const AmmoType* type, Object* target)
 {
+    // heard from afar it echoes (no echo for a suppressed round)
+    if (parent && GSoundScene && type->audibleFire >= EffectTuning::EchoMinAudible)
+    {
+        GSoundScene->PlayDistantEcho(parent->Position(), UnderFire::CaliberScale(type->hit), false);
+    }
     Shot* v = nullptr;
     type->VehicleAddRef();
     switch (type->_simulation)

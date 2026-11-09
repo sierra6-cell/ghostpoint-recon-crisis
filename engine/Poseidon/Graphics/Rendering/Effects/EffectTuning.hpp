@@ -124,14 +124,27 @@ constexpr float LaserDotAlpha = 0.95f;
 
 // The crack of a supersonic round passing close by (any rifle round, suppressed
 // or not): heard within CrackRadius of where it passed (from CfgGRBullets
-// crack[]), once the round is CrackMinTravel from the gun. AI it passes within
+// crack[]), at full strength within half of that, once the round is
+// CrackMinTravel from the gun. AI it passes within
 // CrackAlertRadius of are under fire and learn roughly where it came from
 // (an enemy's, with this accuracy, after this delay).
 constexpr float CrackMinSpeed = 360.0f;  // m/s (sound: 343)
 constexpr float CrackMinTravel = 15.0f;  // metres
-constexpr float CrackRadius = 12.0f;     // metres
+constexpr float CrackRadius = 30.0f;     // metres
 constexpr float CrackVolume = 1.0f;
-constexpr float CrackAlertRadius = 8.0f; // metres
+constexpr float CrackAlertRadius = 12.0f; // metres
+// The echo of a shot or explosion heard from afar (SoundScene::PlayDistantEcho,
+// CfgGRBullets echoShot[], echoHeavy[], echoBoom[]): none closer than
+// EchoMinDistance, full at EchoFullDistance, then fading with EchoFarDistance
+// (half as loud there). At most one every EchoEvery seconds of each kind, so
+// automatic fire does not pile up.
+constexpr float EchoMinDistance = 60.0f;  // metres
+constexpr float EchoFullDistance = 250.0f;
+constexpr float EchoFarDistance = 900.0f;
+constexpr float EchoVolume = 0.8f;
+constexpr float EchoEvery = 0.3f;         // seconds
+constexpr float EchoMinAudible = 4.0f;    // a round quieter than this (audibleFire: suppressed) has none
+constexpr float EchoHeavyCaliber = 1.5f;  // from this (CaliberScale) the heavy echo
 constexpr float CrackRevealAccuracy = 0.3f;
 constexpr float CrackRevealSide = 0.6f;
 constexpr float CrackRevealDelay = 0.5f; // seconds
