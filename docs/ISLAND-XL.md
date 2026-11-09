@@ -20,13 +20,13 @@ Goal: room for vehicles, logistics and aircraft. Bigger towns, more roads, hamle
 
 ## Steps on the PC (step 1)
 
-Not tried yet. The first run will show whether the paths and model names guessed here hold.
+Checked on the real Everon with the tool only. The island has not been loaded in the game yet.
 
-1. Find Everon's island file. CWA keeps worlds in `Worlds\eden.wrp` or inside a PBO (unpack it with `Tools pbo`). Then run `python -m gpisland inspect eden.wrp`.
+1. Everon is the loose file `Worlds\eden.wrp` in the CWA folder (OPRW v2). Run `python -m gpisland inspect eden.wrp`.
 2. Get the config as text: `Tools config debin <CWA>\bin\config.bin -o config.cpp`.
 3. `python -m gpisland classify eden.wrp > classes.txt`, and check that houses, roads and woods were recognised. Fix anything misread with a rules file.
 4. `python -m gpisland enlarge eden.wrp --config config.cpp --world Eden --name EdenXL -o out --preview`. Look at `out\edenxl_preview.png` and `out\edenxl_report.txt` (towns found, radii, what happened to each kind of object).
-5. Install (to verify): `edenxl.wrp` goes where the game looks for `worlds\edenxl.wrp`, and `edenxl_cfgworlds.cpp` gets merged into the mod's `bin\config.bin` (`Tools config merge`). A campaign template mission named `gp_campaign.EdenXL` lets the campaign start there.
+5. Install (to verify): `edenxl.wrp` goes where the game looks for `worlds\edenxl.wrp`, and `edenxl_cfgworlds.cpp` gets merged into the mod's `bin\config.bin` (`Tools config merge`, without `--force-overwrite`, which would let the empty stock class stubs in the file strip the stock classes' inheritance). A campaign template mission named `gp_campaign.EdenXL` lets the campaign start there.
 
 ## Known rough edges of the scale test
 

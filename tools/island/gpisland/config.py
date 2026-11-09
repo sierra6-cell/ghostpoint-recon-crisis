@@ -8,8 +8,9 @@ import re
 from dataclasses import dataclass, field
 
 TOKEN = re.compile(
-    r'\s*(?:(//[^\n]*)|(/\*.*?\*/)|("(?:[^"]|"")*")|([A-Za-z_][A-Za-z0-9_]*)|'
-    r"([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)|(\[\])|(.))",
+    r'\s*(?:(//[^\n]*)|(/\*.*?\*/)|("(?:[^"]|"")*")|'
+    r"([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?(?![A-Za-z0-9_]))|"  # a number, unless letters follow (class 6g30)
+    r"([A-Za-z0-9_]+)|(\[\])|(.))",
     re.S,
 )
 
@@ -34,7 +35,7 @@ class ConfigClass:
 
 def _tokens(text: str):
     for m in TOKEN.finditer(text):
-        comment1, comment2, string, ident, number, brackets, other = m.groups()
+        comment1, comment2, string, number, ident, brackets, other = m.groups()
         if comment1 or comment2:
             continue
         if string is not None:

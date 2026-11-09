@@ -18,6 +18,8 @@ G = 50.0
 
 CONFIG = r"""
 class CfgPatches { class Base { units[]={}; }; };
+class 6g30 { };
+class 5TDriverV1: 6g30 { };
 class CfgWorlds
 {
 	class DefaultWorld { description="x"; };
@@ -28,7 +30,8 @@ class CfgWorlds
 		centerPosition[]={6400,6400,300};
 		ilsPosition[]={9000,3000};
 		ilsDirection[]={1,0.08,0};
-		ilsTaxiIn[]={9100,3000,9100,3100};
+		ilsTaxiIn[]={"9000+100",3000,9100,"3000+100"};
+		seagullPos[]={4000,5000};
 		class Names
 		{
 			class Westown { name="Westown"; position[]={3000,6400}; type=""; };
@@ -144,7 +147,9 @@ class ClassifyTests(unittest.TestCase):
         self.assertEqual(c.kind(r"data3d\str_smrk_maly.p3d"), "tree")
         self.assertEqual(c.kind(r"data3d\most_stred.p3d"), "bridge")
         self.assertEqual(c.kind(r"data3d\kolna.p3d"), "other")
-        self.assertEqual(road_length(r"data3d\asfaltka12.p3d"), 12.0)
+        self.assertEqual(road_length(r"data3d\asfaltka25.p3d"), 25.0)
+        self.assertEqual(road_length(r"data3d\asfaltka12.p3d"), 12.5)
+        self.assertEqual(road_length(r"data3d\silnice6.p3d"), 6.25)
         self.assertIsNone(road_length(r"data3d\asfaltka10 75.p3d"))
         self.assertIsNone(road_length(r"data3d\asfaltka6konec.p3d"))
 
@@ -162,6 +167,7 @@ class ConfigTests(unittest.TestCase):
         root = config.parse(CONFIG)
         again = config.parse(config.emit(root.get("CfgWorlds")))
         self.assertEqual(again.get("CfgWorlds", "Eden", "Names", "Westown", "position"), [3000, 6400])
+        self.assertEqual(root.get("5TDriverV1").base, "6g30")  # class names may start with a digit
 
 
 class EnlargeTests(unittest.TestCase):
@@ -237,6 +243,12 @@ class EnlargeTests(unittest.TestCase):
         self.assertEqual(xl.get("centerPosition"), [12800, 12800, 300])
         self.assertEqual(transform_point(self.blocks, 6400, 6400), (12800, 12800))
         self.assertEqual(xl.get("ilsTaxiIn"), [18200, 6000, 18200, 6200])  # no airfield block in this test
+        self.assertEqual(xl.get("seagullPos"), [8000, 10000])
+        self.assertEqual(xl.get("worldName"), "edenxl.wrp")
+        self.assertNotIn("class Eden;", text)  # the engine's parser stops at forward declarations
+        self.assertEqual(root.get("CfgWorlds", "Eden").base, "DefaultWorld")
+        self.assertFalse(root.get("CfgWorlds", "Eden").forward)
+        self.assertIsNotNone(root.get("CfgWorldList", "EdenXL"))
 
     def test_file_round_trip_and_preview(self):
         with tempfile.TemporaryDirectory() as d:

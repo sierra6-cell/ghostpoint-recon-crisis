@@ -67,12 +67,17 @@ def load_rules(path: str | Path) -> list[tuple[str, str]]:
 
 ROAD_LENGTH = re.compile(r"(\d+)")
 
+# The short pieces are named for rounded lengths: on Everon, consecutive asfaltka12
+# pieces are 12.5 m apart and asfaltka6 6.25 m.
+ROAD_TRUE_LENGTH = {6: 6.25, 12: 12.5}
+
 
 def road_length(name: str) -> float | None:
-    """Length of a straight stock road piece from its name (asfaltka12 -> 12 m).
+    """Length of a straight stock road piece from its name (asfaltka25 -> 25 m).
     Curves (two numbers, e.g. 'asfaltka10 75') and ends return None."""
     b = Classifier.base(name)
     nums = ROAD_LENGTH.findall(b)
     if len(nums) != 1 or "konec" in b or "kriz" in b:
         return None
-    return float(nums[0])
+    n = int(nums[0])
+    return float(ROAD_TRUE_LENGTH.get(n, n))
