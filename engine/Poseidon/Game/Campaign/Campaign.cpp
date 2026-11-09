@@ -6,6 +6,7 @@
 #include <Poseidon/AI/AICenter.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
+#include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/AI/Path/AITypes.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
@@ -172,6 +173,10 @@ struct Squad
     bool holding = false;    // in the assault, holding to win the firefight first (FirefightWon)
     float holdSince = 0;
     float noHoldUntil = 0;   // pressing on regardless till then
+    bool wasRetreating = false; // fell back (UnderFire), to come again from another side
+    int reengaged = 0;
+    bool flanking = false; // ... by way of `via` first
+    Pos via;
 };
 std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
 // the M2 team (Delta): see SpawnM2Team
@@ -246,6 +251,8 @@ struct Walker
     float nextOrder = 0;
     bool stopped = false;     // in contact: it fights rather than walks
     bool reinforcing = false; // sent to the objective by the alarm
+    bool wasRetreating = false; // reinforcing: fell back (UnderFire), to come again from another side
+    int reengaged = 0;
     bool holding = false;     // reinforcing: holding to win the firefight first (FirefightWon)
     float holdSince = 0;
     float noHoldUntil = 0;    // pressing on regardless till then
@@ -255,6 +262,11 @@ std::vector<Walker> s_walkers;
 // garrison warned, a group sent to reinforce it, fewer points
 bool s_alerted = false;
 bool s_playerEngaged = false;        // the player has fired on the objective's defenders
+float s_flareSpotted = -1;            // when the enemy first made out one of ours at night (UpdateFlares)
+float s_flareSuspected = -1;          // ... when a grenadier first had something to light
+float s_nextFlare = 0;
+int s_flaresCalled = 0;
+std::vector<OLink<EntityAI>> s_flaresFired; // the grenadiers who have fired theirs
 float s_nextShare = 0;               // the sides' sightings passed round next (UpdateKnowledge)
 float s_playerFireHandled = -1e9f;   // the player's last round looked at
 bool s_collapsed = false; // the patrols near have fallen back on the objective
@@ -2500,6 +2512,11 @@ void BuildMission()
     s_walkers.clear();
     s_alerted = false;
     s_playerEngaged = false;
+    s_flareSpotted = -1;
+    s_flareSuspected = -1;
+    s_nextFlare = 0;
+    s_flaresCalled = 0;
+    s_flaresFired.clear();
     s_nextShare = 0;
     s_playerFireHandled = Glob.time.toFloat();
     s_collapsed = false;
@@ -3252,6 +3269,39 @@ bool FirefightWon(AIGroup* group, float& mean)
     return mean >= UnderFire::WonFirefight;
 }
 
+// A group beaten back comes at the objective again from another side: a point
+// about 70 degrees round it from where the group is, at least 200 m out, on
+// whichever side is further from the enemy it knows of.
+Pos FlankRound(AIGroup* group, Pos at, Pos objective)
+{
+    const float radius = std::max(Distance(at, objective), 200.f);
+    const float bearing = std::atan2(at.x - objective.x, at.z - objective.z);
+    AICenter* center = group ? group->GetCenter() : nullptr;
+    Pos best = at;
+    float bestClear = -1;
+    for (float side : {-1.f, 1.f})
+    {
+        const float a = bearing + side * 1.22f;
+        const Pos p = Nearest({objective.x + radius * std::sin(a), objective.z + radius * std::cos(a)}, 60, StandingGround);
+        float clear = 1e9f;
+        const TargetList* list = group ? &group->GetTargetList() : nullptr;
+        for (int i = 0; center && list && i < list->Size(); i++)
+        {
+            const Target* t = (*list)[i];
+            if (t && t->idExact && t->IsKnown() && !t->destroyed && center->IsEnemy(t->side))
+            {
+                clear = std::min(clear, Distance(p, ToPos(t->position)));
+            }
+        }
+        if (clear > bestClear)
+        {
+            bestClear = clear;
+            best = p;
+        }
+    }
+    return best;
+}
+
 // A man of the team pinned down or near missed hard: the team is under fire.
 bool SquadUnderFire(const Squad& squad)
 {
@@ -3487,6 +3537,33 @@ void UpdateSquad(Squad& squad)
     }
     if (squad.phase == SquadPhase::Assault)
     {
+        // beaten back: once it has fallen back, it comes on again round the side
+        if (group->UnderFireState().retreating)
+        {
+            squad.wasRetreating = true;
+            squad.holding = false;
+            return;
+        }
+        if (squad.wasRetreating)
+        {
+            squad.wasRetreating = false;
+            if (squad.reengaged < 2)
+            {
+                squad.reengaged++;
+                squad.via = FlankRound(group, at, s_mission.objective);
+                squad.flanking = true;
+                squad.clearing = false;
+                squad.nextOrder = 0;
+                squad.noHoldUntil = s_clock + 30;
+                SquadOrder(squad, "gpcampgroup setBehaviour \"AWARE\"");
+                LOG_INFO(Mission, "Campaign: {}, beaten back, comes again by [{:.0f}, {:.0f}]", squad.name, squad.via.x, squad.via.z);
+            }
+        }
+        if (squad.flanking && Distance(at, squad.via) < 40)
+        {
+            squad.flanking = false;
+            squad.nextOrder = 0;
+        }
         SquadSmoke(squad);
         // win the firefight before closing in (a section attack): while the
         // enemy it knows of near it is not suppressed enough, it holds where it
@@ -3528,7 +3605,7 @@ void UpdateSquad(Squad& squad)
         }
         // leg by leg onto the objective, then seek and destroy there
         const float left = Distance(at, s_mission.objective);
-        if (!squad.clearing && left <= SquadLeg)
+        if (!squad.clearing && !squad.flanking && left <= SquadLeg)
         {
             squad.clearing = true;
             SquadOnFoot(squad);
@@ -3540,7 +3617,7 @@ void UpdateSquad(Squad& squad)
         }
         else if (!squad.clearing && (s_clock >= squad.nextOrder || Distance(at, squad.leg) < 30))
         {
-            SquadMoveTowards(squad, at, s_mission.objective);
+            SquadMoveTowards(squad, at, squad.flanking ? squad.via : s_mission.objective);
             squad.nextOrder = s_clock + 25;
         }
         return;
@@ -3587,6 +3664,162 @@ void UpdateSquad(Squad& squad)
     }
 }
 
+// --- flares at night -------------------------------------------------------
+// At night, when the enemy knows of something of ours near it, made out or only
+// suspected: its grenadiers put up a white flare each, one at a time, above
+// where they think it is. With no grenadier left with one, and one of ours made
+// out for certain, from FlareCallIn s after flares are called in (put up from
+// behind them, one at a time), FlareCallsMax at most.
+constexpr float FlareBurn = 20;     // s between flares (each burns 15: one at a time)
+constexpr float FlareFirst = 4;     // s after we are seen
+constexpr float FlareCallIn = 30;   // s after we are seen
+constexpr int FlareCallsMax = 6;
+constexpr float FlareRange = 350;   // m a grenadier fires one at
+constexpr float FlareHeight = 130;  // m it bursts at
+constexpr float FlareFuse = 2;      // s to burst (IlluminatingShell: ILL_EXPL)
+
+bool HasGrenadeLauncher(const EntityAI* ai)
+{
+    for (int i = 0; ai && i < ai->NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = ai->GetMagazineSlot(i);
+        const WeaponModeType* mode = ai->GetWeaponMode(i);
+        if (slot._magazine && mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotShell &&
+            slot._magazine->_type->_initSpeed >= 30)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A white flare from `from`, to burst over `over`.
+void LaunchFlare(EntityAI* owner, Vector3Par from, Pos over)
+{
+    Ref<MagazineType> flare = MagazineTypes.New("Flare");
+    const AmmoType* ammo = flare && flare->_modes.Size() > 0 ? flare->_modes[0]->_ammo.GetRef() : nullptr;
+    if (!ammo)
+    {
+        LOG_WARN(Mission, "Campaign: no flare ammunition");
+        return;
+    }
+    // over them, FlareHeight up, as its fuse runs out
+    const Vector3 speed((over.x - from.X()) / FlareFuse, FlareHeight / FlareFuse + 9.8f * FlareFuse * 0.5f,
+                        (over.z - from.Z()) / FlareFuse);
+    const Vector3 dir = speed.Normalized();
+    Entity* shot = NewShot(owner, ammo, nullptr);
+    shot->SetOrient(dir, std::fabs(dir.Y()) > 0.95f ? VForward : VUp);
+    shot->SetSpeed(speed);
+    shot->SetPosition(from);
+    GLOB_WORLD->AddFastVehicle(shot);
+    if (GSoundScene)
+    {
+        GSoundScene->OpenAndPlayOnce("weapons\M16GrenadeLaunch", from, VZero, 1.0f, 1.0f);
+    }
+}
+
+void UpdateFlares()
+{
+    if (!s_night)
+    {
+        return;
+    }
+    // a grenadier with his flare still, and something near him his group knows
+    // of (made out, or only suspected): it bursts over where they think it is
+    EntityAI* grenadier = nullptr;
+    Pos over;
+    bool flareLeft = false;
+    for (const Spawned& s : s_spawned)
+    {
+        AICenter* center = s.group ? s.group->GetCenter() : nullptr;
+        if (s.unitId < 0 || !center)
+        {
+            continue;
+        }
+        for (const auto& man : s.soldiers)
+        {
+            if (!Alive(man) || !HasGrenadeLauncher(man) ||
+                std::find(s_flaresFired.begin(), s_flaresFired.end(), man) != s_flaresFired.end())
+            {
+                continue;
+            }
+            flareLeft = true;
+            const TargetList& list = s.group->GetTargetList();
+            for (int i = 0; !grenadier && i < list.Size(); i++)
+            {
+                const Target* t = list[i];
+                EntityAI* contact = t ? t->idExact.GetLink() : nullptr;
+                if (contact && t->IsKnown() && !t->destroyed && Glob.time - t->lastSeen < 15 &&
+                    center->IsEnemy(contact->GetTargetSide()) && man->Position().Distance(t->position) < FlareRange)
+                {
+                    grenadier = man.GetLink();
+                    over = ToPos(t->position);
+                }
+            }
+        }
+    }
+    if (grenadier && s_flareSuspected < 0)
+    {
+        s_flareSuspected = s_clock;
+        s_nextFlare = std::max(s_nextFlare, s_clock + FlareFirst);
+    }
+
+    // one of ours made out for certain, and where they think he is
+    const Spawned* spotter = nullptr;
+    Pos seenAt;
+    std::vector<OLink<EntityAI>> ours = s_team;
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            ours.insert(ours.end(), s.soldiers.begin(), s.soldiers.end());
+        }
+    }
+    for (const Spawned& s : s_spawned)
+    {
+        for (const auto& man : ours)
+        {
+            if (s.unitId >= 0 && !spotter && Alive(man) && IdentifiedBy(s.group, man))
+            {
+                const Target* t = TargetIn(s.group, man.GetLink());
+                spotter = &s;
+                seenAt = ToPos(t ? t->position : man->Position());
+            }
+        }
+    }
+    if (spotter && s_flareSpotted < 0)
+    {
+        s_flareSpotted = s_clock;
+    }
+
+    if (s_clock < s_nextFlare)
+    {
+        return;
+    }
+    if (grenadier)
+    {
+        s_flaresFired.push_back(OLink<EntityAI>(grenadier));
+        LaunchFlare(grenadier, grenadier->Position() + VUp * 1.6f, over);
+        s_nextFlare = s_clock + FlareBurn;
+        LOG_INFO(Mission, "Campaign: a grenadier puts up a flare ({} so far)", s_flaresFired.size());
+        return;
+    }
+    // no grenadier with one left: called in, but only for what they have made
+    // out, and a little after
+    if (!flareLeft && spotter && s_clock - s_flareSpotted >= FlareCallIn && s_flaresCalled < FlareCallsMax)
+    {
+        AIUnit* leader = spotter->group ? spotter->group->Leader() : nullptr;
+        if (leader && leader->GetPerson())
+        {
+            const Pos from = Away(ToPos(leader->GetPerson()->Position()), seenAt, 150);
+            s_flaresCalled++;
+            s_nextFlare = s_clock + FlareBurn;
+            LaunchFlare(leader->GetPerson(), ToVector(from) + VUp * 1.5f, seenAt);
+            LOG_INFO(Mission, "Campaign: a flare called in ({} of {})", s_flaresCalled, FlareCallsMax);
+        }
+    }
+}
+
 // --- patrols and the alarm --------------------------------------------------
 
 // Each patrol on to its next point, leg by leg at a walk, until it is in
@@ -3606,6 +3839,29 @@ void UpdateWalkers()
         const Pos at = ToPos(leader->GetPerson()->Position());
         if (w.reinforcing)
         {
+            // beaten back: once it has fallen back, it comes on again round the side
+            if (group->UnderFireState().retreating)
+            {
+                w.wasRetreating = true;
+                w.holding = false;
+                continue;
+            }
+            if (w.wasRetreating)
+            {
+                w.wasRetreating = false;
+                if (w.reengaged < 2)
+                {
+                    w.reengaged++;
+                    const Pos target = w.points.back();
+                    const Pos round = FlankRound(group, at, target);
+                    w.points = {round, target};
+                    w.next = 0;
+                    w.nextOrder = 0;
+                    w.noHoldUntil = s_clock + 30;
+                    Waypoints(group, "gpcampgroup setBehaviour \"AWARE\"");
+                    LOG_INFO(Mission, "Campaign: a counterattack, beaten back, comes again by [{:.0f}, {:.0f}]", round.x, round.z);
+                }
+            }
             // a counterattack: there, it defends; on the way, in contact, it
             // holds and fights until it has won the firefight (FirefightWon),
             // then comes on (pressing on after FirefightHoldMax regardless)
@@ -4483,6 +4739,11 @@ ReportSnapshot TakeSnapshot()
         {
             is = ReportKind::Support;
         }
+        else if (type->IsKindOf(VehicleTypes.New("M2StaticMG")))
+        {
+            // (the M2, the NSV, the AGS: tanks to the engine, derived from the M113)
+            is = ReportKind::StaticWeapon;
+        }
         else if (type->IsKindOf(GWorld->Preloaded(VTypeAir)))
         {
             is = ReportKind::Aircraft;
@@ -4766,6 +5027,7 @@ void UpdateRunning()
     }
     UpdateSightings();
     UpdateKnowledge(); // sightings shared, the player's fire, their alerts
+    UpdateFlares();
     if (CountAlive(s_team) == 0)
     {
         Finish(false);

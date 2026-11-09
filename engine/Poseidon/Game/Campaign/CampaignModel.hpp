@@ -194,8 +194,9 @@ enum class ReportKind
     Vehicles, // trucks and cars
     Support,  // supply trucks and ammo
     Aircraft,
+    StaticWeapon, // machine guns and grenade launchers on mounts
 };
-constexpr int ReportKindCount = 5;
+constexpr int ReportKindCount = 6;
 const char* ReportKindName(ReportKind kind);
 
 struct ReportLine

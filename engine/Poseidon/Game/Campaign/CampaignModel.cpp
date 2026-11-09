@@ -1364,6 +1364,8 @@ const char* ReportKindName(ReportKind kind)
             return "Supply trucks and ammo";
         case ReportKind::Aircraft:
             return "Aircraft";
+        case ReportKind::StaticWeapon:
+            return "Static weapons (MG, AGS)";
     }
     return "?";
 }
