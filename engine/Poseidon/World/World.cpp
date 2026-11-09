@@ -332,6 +332,14 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     camera.Adjust(GEngine);
 }
 
+// The player sees from the camera: it is on him, or on the vehicle he is in.
+static bool PlayerLooksFromCamera(Person* person)
+{
+    AIUnit* unit = person ? person->Brain() : nullptr;
+    Object* camera = GWorld->CameraOn();
+    return person && camera && (camera == person || (unit && camera == unit->GetVehicle()));
+}
+
 void World::Simulate(float deltaT, bool& enableDraw)
 {
     // Frame-phase profiler ??? feeds the dev panel Perf tab and triPerfStats.
@@ -881,7 +889,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
     }
 
     // (a cutscene's camera is not seen through the player's goggles)
-    if (!IsSimulationEnabled() || _showMap || !enableNV || _cameraEffect)
+    // (and only looked through: not from outside him, on foot or in a vehicle)
+    const bool firstPerson = _camType == CamInternal || _camType == CamGunner;
+    if (!IsSimulationEnabled() || _showMap || !enableNV || _cameraEffect || !firstPerson)
     {
         wantNV = false;
     }
@@ -896,14 +906,17 @@ void World::Simulate(float deltaT, bool& enableDraw)
         // (the scope pass's shader), whatever colour the lights are: the gain
         // here is neutral, brighter the darker it is, so day or night the
         // view is a bright green picture.
-        const bool lookedThrough =
-            person && CameraOn() == person && (_camType == CamInternal || _camType == CamGunner);
+        const bool lookedThrough = person && firstPerson && PlayerLooksFromCamera(person);
         if (lookedThrough)
         {
             const LightSun* sun = _scene.MainLight();
             const Color light = sun ? sun->Diffuse() + sun->Ambient() : Color(1, 1, 1);
             const float level = 0.3f * light.R() + 0.59f * light.G() + 0.11f * light.B();
-            const float gain = std::clamp(1.2f / std::max(level, 0.01f), 0.75f, gen3 ? 18.0f : 12.0f);
+            // Unlit ground comes to about NightVisionHeadroom of full: lighting is capped
+            // at 1, so more gain would leave what a flare, headlight or street lamp
+            // lights no brighter than the rest. The goggles' shader brings the picture
+            // back up by the same factor (ScopeWarp's tube gain).
+            const float gain = std::clamp(0.95f / std::max(level, 0.01f), 0.75f, gen3 ? 18.0f : 12.0f) * NightVisionHeadroom;
             GEngine->SetNightVisionTint(Color(gain, gain, gain));
         }
         else
@@ -1629,9 +1642,12 @@ void World::Simulate(float deltaT, bool& enableDraw)
             DrawScopeSurroundings(camInsideVehicle, false, sightOnly);
         }
         // Night vision goggles likewise: the goggles' round view, the night around it.
-        _nvPip = !_scopePip && scopeMan && scopeMan == PlayerOn() && GEngine->GetNightVision() &&
-                 scopeMan->IsNVWanted() && scopeMan->IsNVEnabled() && (_camType == CamInternal || _camType == CamGunner) &&
-                 !_showMap && IsDisplayEnabled() && _scene.GetLandscape() && !_cameraEffect;
+        {
+            Person* looker = PlayerOn();
+            _nvPip = !_scopePip && looker && PlayerLooksFromCamera(looker) && GEngine->GetNightVision() &&
+                     looker->IsNVWanted() && looker->IsNVEnabled() && (_camType == CamInternal || _camType == CamGunner) &&
+                     !_showMap && IsDisplayEnabled() && _scene.GetLandscape() && !_cameraEffect;
+        }
         if (_nvPip)
         {
             DrawScopeSurroundings(camInsideVehicle, true);

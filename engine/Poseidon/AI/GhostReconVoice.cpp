@@ -10,6 +10,7 @@
 #include <Poseidon/Audio/SoundScene.hpp>
 
 #include <cstring>
+#include <iterator>
 #include <unordered_map>
 
 namespace Poseidon
@@ -46,6 +47,27 @@ const SentenceLines Table[] = {
     {"SentObjectDestroyedUnknown", {"enemy_killed_generic"}},
     {"SentUnitKilled", {"killed_team", "curse"}},
     {"SentHealthCritical", {"wounded_self", "wounded"}},
+    {"SentDammageCritical", {"wounded_self", "wounded"}},
+    {"SentClear", {"enemy_killed_all", "enemy_killed_generic"}},
+    {"SentSupportDone", {"path_end"}},
+    {"SentSupportReady", {"orders_generic"}},
+    {"SentFireReady", {"orders_generic"}},
+};
+
+// The player's own sentences that have a Ghost Recon line: the rules of
+// engagement and "go" (Ghost Recon has no lines naming a place or a team, so
+// the rest stay in the stock radio voice).
+const SentenceLines CommanderTable[] = {
+    {"SentBehaviourStealth", {"roe_recon"}},
+    {"SentBehaviourAware", {"roe_acc"}},
+    {"SentBehaviourCombat", {"roe_suppress"}},
+    {"SentHoldFire", {"roe_hold"}},
+    {"SentHoldFireInCombat", {"roe_hold"}},
+    {"SentCeaseFire", {"roe_hold"}},
+    {"SentCeaseFireInsideGroup", {"roe_hold"}},
+    {"SentOpenFire", {"roe_suppress"}},
+    {"SentOpenFireInCombat", {"roe_suppress"}},
+    {"SentEngageNoTarget", {"rock_and_roll", "lock_and_load"}},
 };
 
 const ParamEntry* VoicesOf(const AIUnit* unit)
@@ -153,12 +175,16 @@ bool IsSilent(const AIUnit* sender)
 
 RString LineFor(const char* sentence, const AIUnit* sender)
 {
-    if (!sentence || !sender || sender->IsAnyPlayer() || !VoicesOf(sender))
+    if (!sentence || !sender || !VoicesOf(sender))
     {
         return RString();
     }
-    for (const SentenceLines& entry : Table)
+    const bool player = sender->IsAnyPlayer();
+    const SentenceLines* begin = player ? std::begin(CommanderTable) : std::begin(Table);
+    const SentenceLines* end = player ? std::end(CommanderTable) : std::end(Table);
+    for (const SentenceLines* it = begin; it != end; ++it)
     {
+        const SentenceLines& entry = *it;
         if (std::strcmp(entry.sentence, sentence) != 0)
         {
             continue;

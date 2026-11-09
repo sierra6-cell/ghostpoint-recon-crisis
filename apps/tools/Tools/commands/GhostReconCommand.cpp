@@ -7222,6 +7222,9 @@ std::string BuildVoices(const fs::path& grDir, const fs::path& staging)
                                        "killed",
                                        "taunt",
                                        "suppressed",
+                                       "enemy_killed_all",
+                                       "rock_and_roll",
+                                       "lock_and_load",
                                        "killed_self",
                                        "detect_guard"};
     fs::create_directories(staging / "v");

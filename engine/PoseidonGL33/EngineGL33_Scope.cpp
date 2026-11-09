@@ -81,6 +81,7 @@ uniform float warp;   // how much further out the rim samples (fraction of the r
 uniform float noise;  // night vision tube grain (< 0: a scope, no tube)
 uniform float seed;   // changes every frame
 uniform vec3 phosphor; // night vision: drawn monochrome in this colour (zero: not)
+uniform float tubeGain; // night vision: the tube's gain on the picture (NightVisionHeadroom)
 out vec4 fragColor;
 float Hash(vec2 p)
 {
@@ -100,8 +101,8 @@ void main()
     if (phosphor != vec3(0.0))
     {
         // an image intensifier: brightness only, on the phosphor's green
-        float l = dot(c, vec3(0.30, 0.59, 0.11));
-        c = phosphor * l;
+        float l = dot(c, vec3(0.30, 0.59, 0.11)) * tubeGain;
+        c = phosphor * min(l, 1.0);
     }
     if (noise >= 0.0)
     {
@@ -342,6 +343,7 @@ void EngineGL33::DrawScopeBackground(float centreX, float centreY, float innerRa
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "noise"), tubeNoise);
             const Color screen = GetNightVision() ? GetNightVisionScreen() : Color(0, 0, 0);
             glUniform3f(glGetUniformLocation(_scopeWarpProgram, "phosphor"), screen.R(), screen.G(), screen.B());
+            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "tubeGain"), 1.0f / NightVisionHeadroom);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "seed"),
                         static_cast<float>(GetFrameCounter() % 1000) * 0.618f);
             glActiveTexture(GL_TEXTURE0);

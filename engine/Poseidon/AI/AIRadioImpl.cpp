@@ -2142,7 +2142,22 @@ const char* RadioMessageCommand::PrepareSentence(SentenceParams& params)
             return nullptr;
         }
         bool wholeCrew = _command._message != Command::GetIn && _command._message != Command::GetOut;
-        params.Add(_to, wholeCrew);
+        if (_command._sayTeam == Squad::Alpha)
+        {
+            params.AddWord("alpha", "Alpha");
+        }
+        else if (_command._sayTeam == Squad::Bravo)
+        {
+            params.AddWord("bravo", "Bravo");
+        }
+        else if (_command._sayTeam == Squad::Charlie)
+        {
+            params.AddWord("charlie", "Charlie");
+        }
+        else
+        {
+            params.Add(_to, wholeCrew);
+        }
         first = _to[0];
 
         SetPlayerMsg(IsTo(GWorld->FocusOn()));
@@ -2191,7 +2206,7 @@ const char* RadioMessageCommand::PrepareSentence(SentenceParams& params)
                 sentence = "SentCmdMoveTo";
                 goto CmdSupplyTarget;
             }
-            else if (_command._destination.Distance2(_from->Leader()->Position()) > Square(400))
+            else if (_command._sayTeam >= 0 || _command._destination.Distance2(_from->Leader()->Position()) > Square(400))
             {
                 sentence = "SentCmdMoveFar";
                 goto CmdPositionFar;

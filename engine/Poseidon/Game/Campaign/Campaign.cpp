@@ -172,6 +172,10 @@ struct Squad
     bool holding = false;    // in the assault, holding to win the firefight first (FirefightWon)
     float holdSince = 0;
     float noHoldUntil = 0;   // pressing on regardless till then
+    bool wasRetreating = false; // fell back (UnderFire), to come again from another side
+    int reengaged = 0;
+    bool flanking = false; // ... by way of `via` first
+    Pos via;
 };
 std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
 // the M2 team (Delta): see SpawnM2Team
@@ -246,6 +250,8 @@ struct Walker
     float nextOrder = 0;
     bool stopped = false;     // in contact: it fights rather than walks
     bool reinforcing = false; // sent to the objective by the alarm
+    bool wasRetreating = false; // reinforcing: fell back (UnderFire), to come again from another side
+    int reengaged = 0;
     bool holding = false;     // reinforcing: holding to win the firefight first (FirefightWon)
     float holdSince = 0;
     float noHoldUntil = 0;    // pressing on regardless till then
@@ -3252,6 +3258,39 @@ bool FirefightWon(AIGroup* group, float& mean)
     return mean >= UnderFire::WonFirefight;
 }
 
+// A group beaten back comes at the objective again from another side: a point
+// about 70 degrees round it from where the group is, at least 200 m out, on
+// whichever side is further from the enemy it knows of.
+Pos FlankRound(AIGroup* group, Pos at, Pos objective)
+{
+    const float radius = std::max(Distance(at, objective), 200.f);
+    const float bearing = std::atan2(at.x - objective.x, at.z - objective.z);
+    AICenter* center = group ? group->GetCenter() : nullptr;
+    Pos best = at;
+    float bestClear = -1;
+    for (float side : {-1.f, 1.f})
+    {
+        const float a = bearing + side * 1.22f;
+        const Pos p = Nearest({objective.x + radius * std::sin(a), objective.z + radius * std::cos(a)}, 60, StandingGround);
+        float clear = 1e9f;
+        const TargetList* list = group ? &group->GetTargetList() : nullptr;
+        for (int i = 0; center && list && i < list->Size(); i++)
+        {
+            const Target* t = (*list)[i];
+            if (t && t->idExact && t->IsKnown() && !t->destroyed && center->IsEnemy(t->side))
+            {
+                clear = std::min(clear, Distance(p, ToPos(t->position)));
+            }
+        }
+        if (clear > bestClear)
+        {
+            bestClear = clear;
+            best = p;
+        }
+    }
+    return best;
+}
+
 // A man of the team pinned down or near missed hard: the team is under fire.
 bool SquadUnderFire(const Squad& squad)
 {
@@ -3487,6 +3526,33 @@ void UpdateSquad(Squad& squad)
     }
     if (squad.phase == SquadPhase::Assault)
     {
+        // beaten back: once it has fallen back, it comes on again round the side
+        if (group->UnderFireState().retreating)
+        {
+            squad.wasRetreating = true;
+            squad.holding = false;
+            return;
+        }
+        if (squad.wasRetreating)
+        {
+            squad.wasRetreating = false;
+            if (squad.reengaged < 2)
+            {
+                squad.reengaged++;
+                squad.via = FlankRound(group, at, s_mission.objective);
+                squad.flanking = true;
+                squad.clearing = false;
+                squad.nextOrder = 0;
+                squad.noHoldUntil = s_clock + 30;
+                SquadOrder(squad, "gpcampgroup setBehaviour \"AWARE\"");
+                LOG_INFO(Mission, "Campaign: {}, beaten back, comes again by [{:.0f}, {:.0f}]", squad.name, squad.via.x, squad.via.z);
+            }
+        }
+        if (squad.flanking && Distance(at, squad.via) < 40)
+        {
+            squad.flanking = false;
+            squad.nextOrder = 0;
+        }
         SquadSmoke(squad);
         // win the firefight before closing in (a section attack): while the
         // enemy it knows of near it is not suppressed enough, it holds where it
@@ -3528,7 +3594,7 @@ void UpdateSquad(Squad& squad)
         }
         // leg by leg onto the objective, then seek and destroy there
         const float left = Distance(at, s_mission.objective);
-        if (!squad.clearing && left <= SquadLeg)
+        if (!squad.clearing && !squad.flanking && left <= SquadLeg)
         {
             squad.clearing = true;
             SquadOnFoot(squad);
@@ -3540,7 +3606,7 @@ void UpdateSquad(Squad& squad)
         }
         else if (!squad.clearing && (s_clock >= squad.nextOrder || Distance(at, squad.leg) < 30))
         {
-            SquadMoveTowards(squad, at, s_mission.objective);
+            SquadMoveTowards(squad, at, squad.flanking ? squad.via : s_mission.objective);
             squad.nextOrder = s_clock + 25;
         }
         return;
@@ -3606,6 +3672,29 @@ void UpdateWalkers()
         const Pos at = ToPos(leader->GetPerson()->Position());
         if (w.reinforcing)
         {
+            // beaten back: once it has fallen back, it comes on again round the side
+            if (group->UnderFireState().retreating)
+            {
+                w.wasRetreating = true;
+                w.holding = false;
+                continue;
+            }
+            if (w.wasRetreating)
+            {
+                w.wasRetreating = false;
+                if (w.reengaged < 2)
+                {
+                    w.reengaged++;
+                    const Pos target = w.points.back();
+                    const Pos round = FlankRound(group, at, target);
+                    w.points = {round, target};
+                    w.next = 0;
+                    w.nextOrder = 0;
+                    w.noHoldUntil = s_clock + 30;
+                    Waypoints(group, "gpcampgroup setBehaviour \"AWARE\"");
+                    LOG_INFO(Mission, "Campaign: a counterattack, beaten back, comes again by [{:.0f}, {:.0f}]", round.x, round.z);
+                }
+            }
             // a counterattack: there, it defends; on the way, in contact, it
             // holds and fights until it has won the firefight (FirefightWon),
             // then comes on (pressing on after FirefightHoldMax regardless)
