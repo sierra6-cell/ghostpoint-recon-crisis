@@ -393,7 +393,8 @@ static int WholeTeam(AIGroup* grp, PackedBoolArray list, bool wholeCrew)
     {
         return -1;
     }
-    if (list.GetCount() <= 1)
+    // (one man can be a whole fire team: the one besides the player in it)
+    if (list.GetCount() < 1)
     {
         return -1;
     }
@@ -494,7 +495,7 @@ static int WholeTeam(AIGroup* grp, PackedBoolArray list, bool wholeCrew)
 
     if (all > 0)
     {
-        if (main == all && mainOut == 0)
+        if (all > 1 && main == all && mainOut == 0)
         {
             return TeamMain;
         }
@@ -922,13 +923,13 @@ static void SaySentence(RadioSentence& sentence, int language, const ParamEntry&
                                         sentence.Add("whiteTeam", PAUSE_AFTER_UNIT_LIST);
                                         break;
                                     case TeamRed:
-                                        sentence.Add("redTeam", PAUSE_AFTER_UNIT_LIST);
+                                        sentence.Add("alpha", PAUSE_AFTER_UNIT_LIST);
                                         break;
                                     case TeamGreen:
-                                        sentence.Add("greenTeam", PAUSE_AFTER_UNIT_LIST);
+                                        sentence.Add("bravo", PAUSE_AFTER_UNIT_LIST);
                                         break;
                                     case TeamBlue:
-                                        sentence.Add("blueTeam", PAUSE_AFTER_UNIT_LIST);
+                                        sentence.Add("charlie", PAUSE_AFTER_UNIT_LIST);
                                         break;
                                     case TeamYellow:
                                         sentence.Add("yellowTeam", PAUSE_AFTER_UNIT_LIST);
@@ -1085,13 +1086,13 @@ static RString WriteSentence(RString format, SentenceParams& params)
                                     strcpy(dst, LocalizeString(IDS_WORD_TEAM_MAIN));
                                     break;
                                 case TeamRed:
-                                    strcpy(dst, LocalizeString(IDS_WORD_TEAM_RED));
+                                    strcpy(dst, "Alpha");
                                     break;
                                 case TeamGreen:
-                                    strcpy(dst, LocalizeString(IDS_WORD_TEAM_GREEN));
+                                    strcpy(dst, "Bravo");
                                     break;
                                 case TeamBlue:
-                                    strcpy(dst, LocalizeString(IDS_WORD_TEAM_BLUE));
+                                    strcpy(dst, "Charlie");
                                     break;
                                 case TeamYellow:
                                     strcpy(dst, LocalizeString(IDS_WORD_TEAM_YELLOW));

@@ -618,6 +618,17 @@ namespace
 // steps of a bound after the first, given silently.
 void Give(AIGroup* group, Command& cmd, const PackedBoolArray& list, bool voiced)
 {
+    // all of one fire team (the whole of it or an element): the radio names it
+    int said = -1;
+    for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
+    {
+        if (list.Get(i))
+        {
+            const int team = GetTeam(i);
+            said = said == -1 || said == team ? team : -2;
+        }
+    }
+    cmd._sayTeam = said == Alpha || said == Bravo || said == Charlie ? said : -1;
     // (said, the radio message releases a held stance; silent, here)
     for (int i = 0; !voiced && i < MAX_UNITS_PER_GROUP; i++)
     {
@@ -1715,7 +1726,7 @@ void UpdateRoutes(AIGroup* group)
             {
                 EndTeamBound(group, team);
                 OrderAll(group, team, route.points[0].orders);
-                OrderHold(group, team);
+                HoldTeam(group, team, false); // (silently)
                 route.sent = true;
                 LOG_INFO(AI, "Route: {} suppressing [{:.0f}, {:.0f}]", TeamName(team), route.points[0].position.X(),
                          route.points[0].position.Z());
@@ -1772,8 +1783,16 @@ void UpdateRoutes(AIGroup* group)
             route.sent = false; // the next leg is ordered on the next update
             continue;
         }
-        // the last waypoint: hold there as a team, facing as ordered
-        OrderHold(group, team);
+        // the last waypoint: hold there as a team, facing as ordered (silently:
+        // it is the team that reports, "in position")
+        HoldTeam(group, team, false);
+        if (AISubgroup* subgroup = leader->GetSubgroup())
+        {
+            Command done;
+            done._message = Command::Move;
+            group->GetRadio().Transmit(new RadioMessageSubgroupAnswer(subgroup, group, AI::CommandCompleted, &done, true, leader),
+                                       group->GetCenter()->GetLanguage());
+        }
         if (reached.facing.SquareSize() > 0)
         {
             route.holdFacing = reached.facing;

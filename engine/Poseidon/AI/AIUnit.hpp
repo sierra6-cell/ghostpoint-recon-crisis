@@ -632,6 +632,8 @@ public:
 	// Stop: the listed units hold as one subgroup (a Ghost Recon fire team)
 	// instead of one subgroup each
 	bool _keepTogether;
+	// a fire team's order (Team; -1 not): the radio names the team and a grid
+	int _sayTeam = -1;
 	// given without the radio (a step of a bound): the units do not report
 	// back when it is done
 	bool _silent;

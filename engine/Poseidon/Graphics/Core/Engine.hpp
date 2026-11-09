@@ -28,6 +28,10 @@
 
 namespace Poseidon
 {
+// Night vision: where unlit ground sits (of full brightness) before the
+// goggles' shader brings the picture up by 1 / this, the room left for lights.
+constexpr float NightVisionHeadroom = 0.42f;
+
 
 // Per-frame draw-call counter — incremented at the GL emission seams,
 // consumed + reset by World::Simulate's FrameProfiler EndFrame.

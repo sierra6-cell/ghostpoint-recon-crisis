@@ -177,7 +177,8 @@ void Scene::DrawFlare(ColorVal color, Vector3Par lightPos, bool secondary)
         Vector3 lightPos(project(0, 2) + project(0, 0) * pos[0] * invW, project(1, 2) + project(1, 1) * pos[1] * invW,
                          1);
 
-        float size = 0.1f;
+        // (through night vision a lamp blooms: bigger)
+        float size = GEngine->GetNightVision() ? 0.16f : 0.1f;
         float sizeX = +project(0, 0) * size * GetCamera()->InvLeft();
         float sizeY = -project(1, 1) * size * GetCamera()->InvTop();
 
@@ -323,10 +324,12 @@ void Scene::DrawFlares()
             if (visLand > 0)
             {
                 Color lightColor = light->GetObjectColor();
-                float a = visLand * intensity * 2;
+                // (through night vision, far brighter: and seen much further off)
+                const bool nv = GEngine->GetNightVision();
+                float a = visLand * intensity * (nv ? 12.0f : 2.0f);
                 float occ = GetOcclusions()->TestSphereWSpace(light->Position(), 0.4);
                 a *= occ;
-                saturateMin(a, 0.5);
+                saturateMin(a, nv ? 1.0f : 0.5f);
                 lightColor.SetA(a);
                 DrawFlare(lightColor, light->Position(), false);
             }
