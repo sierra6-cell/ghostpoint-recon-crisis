@@ -179,6 +179,8 @@ struct Squad
     int reengaged = 0;
     bool flanking = false; // ... by way of `via` first
     Pos via;
+    bool pastGate = false; // on the last leg in to its step-off point (PlanFlank)
+    Pos flankTarget;       // the next point of its way there
 };
 std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
 // the M2 team (Delta): see SpawnM2Team
@@ -193,6 +195,10 @@ Squad s_m2;
 M2Phase s_m2Phase = M2Phase::None;
 float s_m2Facing = 0;     // degrees, towards the objective
 float s_m2SetupSince = 0; // when it got there (it gives up trying after a minute)
+float s_m2MoveSince = 0;  // when it set out (it sets up where it is, after a while)
+float s_m2HoldSince = 0;  // when it went to ground for an enemy close by
+bool s_m2Wanted = false;  // told to fire, or the assault has opened (fires once up)
+bool s_m2Told = false;    // the player has been told it is on its way
 bool s_m2Firing = false;
 // its fire on the objective: ordered over the radio (Charlie: the player's
 // call over its own), in bursts at points round it, buildings and all
@@ -3385,6 +3391,125 @@ void SquadOnFoot(const Squad& squad)
     }
 }
 
+// How far the fire teams keep from the objective and every enemy they know of
+// on their way to the step-off point.
+constexpr float FlankStandoff = 500;
+
+// From `from` to `to`, `standoff` clear of every threat (but those that close
+// to `to` itself): a leg passing too near one is bent out through a point
+// beyond the standoff, on the side the leg passes it, on land. A threat with
+// no land to go round it on (the sea beyond) is passed as it comes.
+std::vector<Pos> RouteRound(Pos from, Pos to, float standoff, const std::vector<Pos>& threats)
+{
+    std::vector<Pos> route = {from, to};
+    std::vector<char> noWayRound(threats.size(), 0);
+    for (int tries = 0; tries < 12; tries++)
+    {
+        bool bent = false;
+        for (size_t k = 0; k + 1 < route.size() && !bent; k++)
+        {
+            for (size_t i = 0; i < threats.size(); i++)
+            {
+                const Pos& t = threats[i];
+                const Pos c = ClosestOnSegment(route[k], route[k + 1], t);
+                const float d = Distance(c, t);
+                if (noWayRound[i] || d >= standoff || Distance(t, to) < standoff)
+                {
+                    continue;
+                }
+                // out from the threat through the leg's nearest point (or
+                // square to the leg when it runs right over it)
+                Pos out{c.x - t.x, c.z - t.z};
+                if (d < 1)
+                {
+                    const float lx = route[k + 1].x - route[k].x, lz = route[k + 1].z - route[k].z;
+                    out = {-lz, lx};
+                }
+                const float len = std::sqrt(out.x * out.x + out.z * out.z);
+                if (len < 1)
+                {
+                    continue;
+                }
+                const float reach = standoff * 1.17f;
+                const Pos bend = Nearest({t.x + out.x / len * reach, t.z + out.z / len * reach}, 150, StandingGround);
+                if (!StandingGround(bend))
+                {
+                    noWayRound[i] = 1;
+                    continue;
+                }
+                route.insert(route.begin() + k + 1, bend);
+                bent = true;
+                break;
+            }
+        }
+        if (!bent)
+        {
+            break;
+        }
+    }
+    route.erase(route.begin()); // (where it is)
+    return route;
+}
+
+// What a fire team keeps away from: the objective, the enemy intel knows of,
+// and every enemy it knows of itself (seen, or passed on to it, lately).
+std::vector<Pos> FlankThreats(const Squad& squad)
+{
+    std::vector<Pos> threats = {s_mission.objective};
+    for (const Intel& i : s_state.intel)
+    {
+        const Unit* u = s_state.FindUnit(i.unitId);
+        if (u && u->side == Side::East && u->strength > 0)
+        {
+            threats.push_back(i.pos);
+        }
+    }
+    AIGroup* group = squad.group;
+    AICenter* center = group ? group->GetCenter() : nullptr;
+    if (center)
+    {
+        const TargetList& list = group->GetTargetList();
+        for (int i = 0; i < list.Size(); i++)
+        {
+            const Target* t = list[i];
+            EntityAI* contact = t ? t->idExact.GetLink() : nullptr;
+            if (contact && t->IsKnown() && !t->destroyed && Glob.time - t->lastSeen < 120 &&
+                center->IsEnemy(contact->GetTargetSide()))
+            {
+                threats.push_back(ToPos(t->position));
+            }
+        }
+    }
+    return threats;
+}
+
+// The next point of a fire team's way to its step-off point: round the
+// objective and the enemy at FlankStandoff, to the point straight out from the
+// objective behind the step-off point (the gate), and only from there in.
+void PlanFlank(Squad& squad, Pos at)
+{
+    const Pos objective = s_mission.objective;
+    const Pos to = squad.position;
+    const std::vector<Pos> threats = FlankThreats(squad);
+    const float out = std::max(1.f, Distance(to, objective));
+    if (!squad.pastGate && out < FlankStandoff && Distance(at, objective) >= FlankStandoff)
+    {
+        const float k = FlankStandoff * 1.1f / out;
+        const Pos gate = Nearest({objective.x + (to.x - objective.x) * k, objective.z + (to.z - objective.z) * k}, 100,
+                                 StandingGround);
+        if (Distance(at, gate) < 40)
+        {
+            squad.pastGate = true;
+        }
+        else if (StandingGround(gate))
+        {
+            squad.flankTarget = RouteRound(at, gate, FlankStandoff, threats).front();
+            return;
+        }
+    }
+    squad.flankTarget = RouteRound(at, to, FlankStandoff, threats).front();
+}
+
 // A team's next leg towards `to`: at most 150 m (under the 200 m at which
 // a group's move sends its men looking for vehicles).
 constexpr float SquadLeg = 150;
@@ -3702,7 +3827,8 @@ void UpdateSquad(Squad& squad)
                                   "gpcampgroup setSpeedMode \"NORMAL\"");
             }
             squad.lastAt = at;
-            SquadMoveTowards(squad, at, squad.position);
+            PlanFlank(squad, at);
+            SquadMoveTowards(squad, at, squad.flankTarget);
             squad.nextOrder = s_clock + 25;
         }
     }
@@ -4267,6 +4393,8 @@ Pos SupportByFirePosition(Pos objective, Pos approach, int* viewOut = nullptr)
 // The M2 team keeps this far from the enemy on its way (slow, laden, three
 // men: no fight it can win), and the enemy it holds still for.
 constexpr float M2Standoff = 300;
+constexpr float M2HoldRange = 150;  // it goes to ground only for enemy this close
+constexpr float M2SetUpWithin = 900; // no further from the objective than this to set up where it is
 
 // Where the M2 team must not pass within M2Standoff of: the objective, every
 // enemy intel knows of, and what it has seen on the way.
@@ -4285,53 +4413,14 @@ std::vector<Pos> M2Threats()
     return threats;
 }
 
-// From `from` to `to`, round every threat: a leg passing within the standoff
-// of one is bent out through a point 350 m from it, on the side the leg
-// passes it (on open ground), up to 8 times.
+// From `from` to `to`, round every threat at the standoff.
 std::vector<Pos> M2Route(Pos from, Pos to)
 {
-    const std::vector<Pos> threats = M2Threats();
-    std::vector<Pos> route = {from, to};
-    for (int tries = 0; tries < 8; tries++)
-    {
-        bool bent = false;
-        for (size_t k = 0; k + 1 < route.size() && !bent; k++)
-        {
-            for (const Pos& t : threats)
-            {
-                // (the end, the position itself, is clear of them already)
-                const Pos c = ClosestOnSegment(route[k], route[k + 1], t);
-                const float d = Distance(c, t);
-                if (d >= M2Standoff || Distance(t, to) < M2Standoff * 0.9f)
-                {
-                    continue;
-                }
-                // out from the threat through the leg's nearest point (or
-                // square to the leg when it runs right over it)
-                Pos out{c.x - t.x, c.z - t.z};
-                if (d < 1)
-                {
-                    const float lx = route[k + 1].x - route[k].x, lz = route[k + 1].z - route[k].z;
-                    out = {-lz, lx};
-                }
-                const float len = std::sqrt(out.x * out.x + out.z * out.z);
-                const Pos bend = Nearest({t.x + out.x / len * 350, t.z + out.z / len * 350}, 60, StandingGround);
-                route.insert(route.begin() + k + 1, bend);
-                bent = true;
-                break;
-            }
-        }
-        if (!bent)
-        {
-            break;
-        }
-    }
-    route.erase(route.begin()); // (where it is)
-    return route;
+    return RouteRound(from, to, M2Standoff, M2Threats());
 }
 
-// Enemy close to the M2 team that it knows of (seen by it, within the
-// standoff), or null.
+// Enemy close to the M2 team that it knows of (seen by it, within
+// M2HoldRange), or null.
 const EntityAI* M2Contact(Pos at)
 {
     for (const Spawned& s : s_spawned)
@@ -4342,7 +4431,7 @@ const EntityAI* M2Contact(Pos at)
         }
         for (const auto& man : s.soldiers)
         {
-            if (Alive(man) && Distance(ToPos(man->Position()), at) < M2Standoff &&
+            if (Alive(man) && Distance(ToPos(man->Position()), at) < M2HoldRange &&
                 SeenBy(s_m2.group, man.GetLink()))
             {
                 return man.GetLink();
@@ -4363,7 +4452,18 @@ void SpawnM2Team()
     s_m2BurstUntil = 0;
     s_m2NextBurst = 0;
     s_m2Threats.clear();
-    const Pos at = Away(s_mission.insertion, s_mission.objective, -30);
+    s_m2Wanted = false;
+    s_m2Told = false;
+    s_m2MoveSince = s_clock;
+    int view = 0;
+    const Pos position = SupportByFirePosition(s_mission.objective, s_mission.insertion, &view);
+    // it starts a short walk behind its position, not with the team: laden
+    // and slow, it would be caught on the way and never get the gun up
+    Pos at = Nearest(Away(position, s_mission.objective, 150), 100, StandingGround);
+    if (!StandingGround(at) || KnownEnemyNear(at, s_mission.objective, M2Standoff))
+    {
+        at = Away(s_mission.insertion, s_mission.objective, -30);
+    }
     Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.7f, 0, "SoldierWB");
     if (team.soldiers.size() < 3)
     {
@@ -4381,8 +4481,7 @@ void SpawnM2Team()
     s_m2.name = M2Callsign;
     s_m2.group = team.group;
     s_m2.soldiers = team.soldiers;
-    int view = 0;
-    s_m2.position = SupportByFirePosition(s_mission.objective, s_mission.insertion, &view);
+    s_m2.position = position;
     s_m2Facing = std::atan2(s_mission.objective.x - s_m2.position.x, s_mission.objective.z - s_m2.position.z) * 57.29578f;
     // its way there, 300 m clear of the objective and every enemy known
     s_m2Route = M2Route(at, s_m2.position);
@@ -4405,20 +4504,88 @@ void UpdateM2Team()
     if (CountAlive(s_m2.soldiers) == 0)
     {
         s_m2Phase = M2Phase::None;
+        if (s_m2RadioOffered)
+        {
+            Exec("3 setRadioMsg \"NULL\"; player removeAction gpcampm2act");
+        }
         return;
     }
     const Pos at = person && Alive(person) ? ToPos(person->Position()) : s_m2.position;
+    // the radio call to open or cease fire (Charlie, on the map's radio too,
+    // and the action menu), from the start: it holds till the gun is up
+    const auto callLabel = [] { return s_m2Wanted ? "Delta: cease fire" : "Delta: open fire"; };
+    if (!s_m2RadioOffered)
+    {
+        s_m2RadioOffered = true;
+        const std::string label = callLabel();
+        Exec("gpcampm2call = false; gpcampm2trig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_m2.position) +
+             "]; gpcampm2trig setTriggerActivation [\"CHARLIE\", \"PRESENT\", true]; gpcampm2trig setTriggerText \"" + label +
+             "\"; gpcampm2trig setTriggerStatements [\"this\", \"gpcampm2call = true\", \"\"]; 3 setRadioMsg \"" + label +
+             "\"; gpcampm2act = player addAction [\"" + label + "\", \"gpcampm2.sqs\"]");
+    }
+    if (!s_m2Told)
+    {
+        s_m2Told = true;
+        Hint(std::string(M2Callsign) + ": moving to the support-by-fire position, " +
+             std::to_string(int(Distance(at, s_m2.position))) + " m to go. Radio Charlie (or the action menu) to open fire.");
+    }
+    const bool wasWanted = s_m2Wanted;
+    if (EvalBool("gpcampm2call"))
+    {
+        Exec("gpcampm2call = false");
+        s_m2Ordered = true;
+        s_m2Wanted = !s_m2Wanted;
+        if (s_m2Wanted)
+        {
+            RadioFrom(GWorld->PlayerOn(), PickLine({"GP_WeaponsFree", "GP_EngageWhenReady"}));
+        }
+        RadioFrom(SquadVoice(s_m2), PickLine({"GP_Wilco", "GP_YesSir", "GP_Acknowledged"}));
+        if (s_m2Phase != M2Phase::Up)
+        {
+            Hint(std::string(M2Callsign) + (s_m2Wanted ? ": will open fire as soon as the gun is up."
+                                                        : ": will hold fire when the gun is up."));
+        }
+    }
+    // ... and by itself once the assault opens (unless told otherwise)
+    else if (!s_m2Ordered && !s_m2Wanted && (s_assaulting || s_assaultMusic || !AssaultSignal().empty()))
+    {
+        s_m2Wanted = true;
+    }
+    if (s_m2Wanted != wasWanted)
+    {
+        const std::string label = callLabel();
+        Exec("3 setRadioMsg \"" + label + "\"; gpcampm2trig setTriggerText \"" + label +
+             "\"; player removeAction gpcampm2act; gpcampm2act = player addAction [\"" + label + "\", \"gpcampm2.sqs\"]");
+    }
     if (s_m2Phase == M2Phase::Moving)
     {
-        if (Distance(at, s_m2.position) < 12)
+        // the gun down facing the objective, here
+        const auto setUp = [&](const std::string& news)
         {
-            // there: the gun down facing the objective
+            s_m2.position = at;
+            s_m2Facing = std::atan2(s_mission.objective.x - at.x, s_mission.objective.z - at.z) * 57.29578f;
             s_m2Phase = M2Phase::SettingUp;
             s_m2SetupSince = s_clock;
-            SquadOrder(s_m2, "{doStop _x} forEach units gpcampgroup");
+            s_m2Holding = false;
+            SquadOrder(s_m2, "{doStop _x; _x setUnitPos \"AUTO\"} forEach units gpcampgroup; gpcampgroup setCombatMode \"GREEN\"");
             GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(gunner)));
             Exec("gpcampman setDir " + Num(s_m2Facing) + "; gpcampman selectWeapon \"GR_M2Receiver\"");
-            Hint(std::string(M2Callsign) + ": in position, setting up the M2.");
+            Hint(std::string(M2Callsign) + news);
+            LOG_INFO(Mission, "Campaign: {} setting up, {:.0f} m from the objective", M2Callsign,
+                     Distance(at, s_mission.objective));
+        };
+        if (Distance(at, s_m2.position) < 15)
+        {
+            setUp(": in position, setting up the M2.");
+            return;
+        }
+        // kept from its position too long (it took a long way round, or
+        // keeps going to ground): the gun up where it is, if the objective is
+        // in reach from there
+        const bool nearEnough = Distance(at, s_mission.objective) < M2SetUpWithin;
+        if (nearEnough && s_clock - s_m2MoveSince > 150)
+        {
+            setUp(": can't get to the position, setting up the M2 here.");
             return;
         }
         // enemy close that it has seen: down and still, holding its fire,
@@ -4429,6 +4596,7 @@ void UpdateM2Team()
             if (!s_m2Holding)
             {
                 s_m2Holding = true;
+                s_m2HoldSince = s_clock;
                 s_m2Threats.push_back(ToPos(contact->Position()));
                 SquadOrder(s_m2, "{doStop _x; _x setUnitPos \"DOWN\"} forEach units gpcampgroup; "
                                  "gpcampgroup setBehaviour \"STEALTH\"; gpcampgroup setCombatMode \"GREEN\"");
@@ -4436,6 +4604,10 @@ void UpdateM2Team()
                      " m from us, holding still.");
                 LOG_INFO(Mission, "Campaign: {} holds: enemy {:.0f} m off", M2Callsign,
                          Distance(ToPos(contact->Position()), at));
+            }
+            else if (nearEnough && s_clock - s_m2HoldSince > 40)
+            {
+                setUp(": pinned short of the position, setting up the M2 here.");
             }
             return;
         }
@@ -4493,46 +4665,15 @@ void UpdateM2Team()
         }
         return;
     }
-    // up: the radio call to open or cease fire (Charlie, on the map's radio
-    // too, and the action menu)
-    if (!s_m2RadioOffered)
+    // up: firing or not, as called (the call itself is above)
+    if (s_m2Wanted != s_m2Firing)
     {
-        s_m2RadioOffered = true;
-        Exec("gpcampm2call = false; gpcampm2trig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_m2.position) +
-             "]; gpcampm2trig setTriggerActivation [\"CHARLIE\", \"PRESENT\", true]; gpcampm2trig setTriggerText "
-             "\"Delta: open fire\"; gpcampm2trig setTriggerStatements [\"this\", \"gpcampm2call = true\", \"\"]; "
-             "3 setRadioMsg \"Delta: open fire\"; gpcampm2act = player addAction [\"Delta: open fire\", "
-             "\"gpcampm2.sqs\"]");
-    }
-    bool open = s_m2Firing;
-    if (EvalBool("gpcampm2call"))
-    {
-        Exec("gpcampm2call = false");
-        s_m2Ordered = true;
-        open = !s_m2Firing;
-        if (open)
-        {
-            RadioFrom(GWorld->PlayerOn(), PickLine({"GP_WeaponsFree", "GP_EngageWhenReady"}));
-        }
-        RadioFrom(SquadVoice(s_m2), PickLine({"GP_Wilco", "GP_YesSir", "GP_Acknowledged"}));
-    }
-    // ... and by itself once the assault opens (unless told to cease)
-    else if (!s_m2Ordered && !s_m2Firing && (s_assaulting || s_assaultMusic || !AssaultSignal().empty()))
-    {
-        open = true;
-    }
-    if (open != s_m2Firing)
-    {
-        s_m2Firing = open;
+        s_m2Firing = s_m2Wanted;
         s_m2NextBurst = s_clock;
-        const char* label = open ? "Delta: cease fire" : "Delta: open fire";
-        SquadOrder(s_m2, open ? "gpcampgroup setCombatMode \"RED\"; gpcampgroup setBehaviour \"COMBAT\""
-                              : "gpcampgroup setCombatMode \"GREEN\"");
-        Exec(std::string("3 setRadioMsg \"") + label + "\"; gpcampm2trig setTriggerText \"" + label +
-             "\"; player removeAction gpcampm2act; gpcampm2act = player addAction [\"" + label +
-             "\", \"gpcampm2.sqs\"]");
-        Hint(std::string(M2Callsign) + (open ? ": firing on the objective." : ": ceasing fire."));
-        LOG_INFO(Mission, "Campaign: {} {}", M2Callsign, open ? "opens fire on the objective" : "ceases fire");
+        SquadOrder(s_m2, s_m2Firing ? "gpcampgroup setCombatMode \"RED\"; gpcampgroup setBehaviour \"COMBAT\""
+                                    : "gpcampgroup setCombatMode \"GREEN\"");
+        Hint(std::string(M2Callsign) + (s_m2Firing ? ": firing on the objective." : ": ceasing fire."));
+        LOG_INFO(Mission, "Campaign: {} {}", M2Callsign, s_m2Firing ? "opens fire on the objective" : "ceases fire");
     }
 }
 

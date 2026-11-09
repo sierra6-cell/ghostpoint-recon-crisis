@@ -224,6 +224,20 @@ void Man::BasicSimulationCore(float deltaT, SimulationImportance prec)
                     chosen = map->GetAction(ManActDie);
                 }
                 _deathMove = chosen;
+                // straight into it, whatever he was in the middle of: a quick
+                // blend, not the motion graph's way there through other stances
+                if (chosen != MoveIdNone && _primaryMove.id != chosen)
+                {
+                    Ref<ActionContextDefault> context = new ActionContextDefault;
+                    context->function = MFDead;
+                    _queueMove.Clear();
+                    _stillMoveQueueEnd = MoveIdNone;
+                    _secondaryMove = _primaryMove;
+                    _secondaryTime = _primaryTime;
+                    SetPrimaryMove(MotionPathItem(chosen, context));
+                    _primaryTime = 0;
+                    _primaryFactor = 0;
+                }
             }
             MoveId moveWanted = MoveId(_deathMove);
             if (moveWanted != MoveIdNone && _primaryMove.id != moveWanted) // (not again once he lies in it)

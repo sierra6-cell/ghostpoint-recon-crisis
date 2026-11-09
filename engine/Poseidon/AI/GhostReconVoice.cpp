@@ -54,9 +54,10 @@ const SentenceLines Table[] = {
     {"SentFireReady", {"orders_generic"}},
 };
 
-// The player's own sentences that have a Ghost Recon line: the rules of
-// engagement and "go" (Ghost Recon has no lines naming a place or a team, so
-// the rest stay in the stock radio voice).
+// The player's own sentences with a Ghost Recon line of their own: the rules
+// of engagement and "go", and the campaign's calls of his (radio classes). The
+// other orders take the nearest thing Ghost Recon has (PlayerFallback):
+// Ghost Recon has no lines naming a place or a team.
 const SentenceLines CommanderTable[] = {
     {"SentBehaviourStealth", {"roe_recon"}},
     {"SentBehaviourAware", {"roe_acc"}},
@@ -68,7 +69,51 @@ const SentenceLines CommanderTable[] = {
     {"SentOpenFire", {"roe_suppress"}},
     {"SentOpenFireInCombat", {"roe_suppress"}},
     {"SentEngageNoTarget", {"rock_and_roll", "lock_and_load"}},
+    {"GP_CallHq", {"orders_generic"}},
+    {"GP_InPosition", {"path_end"}},
+    {"GP_AlphaAwaiting", {"path_end"}},
+    {"GP_ReadyToEngage", {"lock_and_load", "orders_generic"}},
+    {"GP_PlanA", {"path_new"}},
+    {"GP_WeaponsFree", {"roe_suppress"}},
+    {"GP_EngageWhenReady", {"roe_suppress", "rock_and_roll"}},
+    {"GP_MoveOut", {"path_new"}},
+    {"GP_HostilesSpotted", {"detect_generic", "detected"}},
+    {"GP_FirstObjective", {"path_end"}},
+    {"GP_HoldTheHill", {"orders_generic"}},
 };
+
+bool StartsWith(const char* text, const char* prefix)
+{
+    return std::strncmp(text, prefix, std::strlen(prefix)) == 0;
+}
+
+// The categories for one of the player's orders with no line of its own: so
+// none of his orders is in the stock voice.
+const SentenceLines& PlayerFallback(const char* sentence)
+{
+    static const SentenceLines Moving = {"", {"path_new"}};
+    static const SentenceLines Fight = {"", {"roe_suppress", "rock_and_roll", "lock_and_load"}};
+    static const SentenceLines Other = {"", {"orders_generic"}};
+    for (const char* prefix : {"SentCmdMove", "SentCmdFollow", "SentCmdGetIn", "SentCmdGetOut", "SentForm",
+                               "SentReturnToFormation", "SentKeepFormation", "SentLooseFormation"})
+    {
+        if (StartsWith(sentence, prefix))
+        {
+            return Moving;
+        }
+    }
+    for (const char* prefix : {"SentCmdAttack", "SentCmdFire", "SentEngage", "SentFire", "SentAttack"})
+    {
+        if (StartsWith(sentence, prefix))
+        {
+            return Fight;
+        }
+    }
+    return Other;
+}
+
+// A line from one of these categories, those this voice has, at random.
+RString PickLine(const SentenceLines& entry, const AIUnit* sender);
 
 const ParamEntry* VoicesOf(const AIUnit* unit)
 {
@@ -173,6 +218,32 @@ bool IsSilent(const AIUnit* sender)
     return false;
 }
 
+namespace
+{
+RString PickLine(const SentenceLines& entry, const AIUnit* sender)
+{
+    RString found[3];
+    int n = 0;
+    for (const char* category : entry.categories)
+    {
+        if (category)
+        {
+            RString line = Line(sender, category);
+            if (line.GetLength() > 0)
+            {
+                found[n++] = line;
+            }
+        }
+    }
+    if (n == 0)
+    {
+        return RString();
+    }
+    const int pick = toIntFloor(GRandGen.RandomValue() * n);
+    return found[pick < n ? pick : n - 1];
+}
+} // namespace
+
 RString LineFor(const char* sentence, const AIUnit* sender)
 {
     if (!sentence || !sender || !VoicesOf(sender))
@@ -184,33 +255,13 @@ RString LineFor(const char* sentence, const AIUnit* sender)
     const SentenceLines* end = player ? std::end(CommanderTable) : std::end(Table);
     for (const SentenceLines* it = begin; it != end; ++it)
     {
-        const SentenceLines& entry = *it;
-        if (std::strcmp(entry.sentence, sentence) != 0)
+        if (std::strcmp(it->sentence, sentence) == 0)
         {
-            continue;
+            return PickLine(*it, sender);
         }
-        // the categories this voice has, one at random
-        RString found[3];
-        int n = 0;
-        for (const char* category : entry.categories)
-        {
-            if (category)
-            {
-                RString line = Line(sender, category);
-                if (line.GetLength() > 0)
-                {
-                    found[n++] = line;
-                }
-            }
-        }
-        if (n == 0)
-        {
-            return RString();
-        }
-        const int pick = toIntFloor(GRandGen.RandomValue() * n);
-        return found[pick < n ? pick : n - 1];
     }
-    return RString();
+    // (radio classes other than his own calls keep their sound)
+    return player && StartsWith(sentence, "Sent") ? PickLine(PlayerFallback(sentence), sender) : RString();
 }
 } // namespace GhostReconVoice
 } // namespace Poseidon

@@ -287,6 +287,7 @@ bool Man::AdvanceMoveQueue(float deltaT, float adjustSpeed, float& moveX, float&
     if (_primaryFactor < 0.99f)
     {
         float interpolSpeed = GetInterpolSpeed();
+        saturateMax(interpolSpeed, _isDead ? 6.0f : 0.0f); // (the fall starts in a fraction of a second)
         _primaryFactor += deltaT * interpolSpeed;
         saturateMin(_primaryFactor, 1);
         return true;
