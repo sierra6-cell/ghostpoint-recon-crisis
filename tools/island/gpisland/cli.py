@@ -1,0 +1,173 @@
+"""gpisland: build bigger islands for Ghostpoint Recon Crisis.
+
+    python -m gpisland inspect   eden.wrp
+    python -m gpisland classify  eden.wrp [--rules rules.txt]
+    python -m gpisland enlarge   eden.wrp --config config.cpp --world Eden --name EdenXL -o out\\
+    python -m gpisland heightmap-export edenxl.wrp edenxl_height.png
+    python -m gpisland heightmap-import edenxl.wrp edenxl_height.png -o edenxl.wrp
+    python -m gpisland preview   edenxl.wrp edenxl.png
+"""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from collections import Counter
+from pathlib import Path
+
+from . import config, heightmap, preview, world_config, wrp
+from .classify import Classifier, load_rules
+from .enlarge import Options, enlarge
+
+
+def _classifier(args) -> Classifier:
+    return Classifier(load_rules(args.rules) if getattr(args, "rules", None) else None)
+
+
+def cmd_inspect(args) -> int:
+    isl = wrp.read(args.input, args.grid)
+    hs = isl.heights
+    print(f"Format:   {isl.source_format}")
+    print(f"Grid:     {isl.grid} x {isl.grid} cells, {isl.grid * args.grid / 1000:.1f} km across at {args.grid:g} m")
+    print(f"Heights:  {min(hs):.1f} .. {max(hs):.1f} m")
+    print(f"Textures: {sum(1 for t in isl.textures if t)}")
+    print(f"Objects:  {len(isl.objects)} (max id {isl.max_object_id()})")
+    return 0
+
+
+def cmd_classify(args) -> int:
+    isl = wrp.read(args.input, args.grid)
+    cls = _classifier(args)
+    counts = Counter(cls.base(o.name) for o in isl.objects)
+    rows = sorted(counts.items(), key=lambda kv: (cls.kind(kv[0]), -kv[1]))
+    for name, n in rows:
+        print(f"{cls.kind(name):9} {n:7}  {name}")
+    totals = Counter()
+    for name, n in counts.items():
+        totals[cls.kind(name)] += n
+    print("\n" + ", ".join(f"{k} {v}" for k, v in sorted(totals.items())), file=sys.stderr)
+    return 0
+
+
+def cmd_enlarge(args) -> int:
+    isl = wrp.read(args.input, args.grid)
+    world_cls = None
+    anchors = []
+    if args.config:
+        root = config.parse(Path(args.config).read_text(encoding="latin-1"))
+        world_cls = world_config.find_world(root, args.world)
+        anchors = world_config.anchors_from_names(world_cls)
+        if args.airfield_radius > 0:
+            a = world_config.airfield_anchor(world_cls, args.airfield_radius)
+            if a:
+                anchors.append(a)
+    for path in args.anchors or []:
+        anchors += world_config.load_anchor_file(path)
+    if not anchors:
+        print("warning: no towns given (--config or --anchors): everything is stretched", file=sys.stderr)
+    opt = Options(
+        land_grid=args.grid,
+        height_scale=args.height_scale,
+        detail=args.detail,
+        seed=args.seed,
+        blend=args.blend,
+    )
+    big, blocks, report = enlarge(isl, anchors, opt, _classifier(args))
+    out = Path(args.output)
+    out.mkdir(parents=True, exist_ok=True)
+    wrp_path = out / f"{args.name.lower()}.wrp"
+    wrp.write(big, wrp_path)
+    print(f"Wrote {wrp_path}: {big.grid} x {big.grid} cells, {len(big.objects)} objects")
+    if world_cls is not None:
+        text, changed = world_config.new_world_class(world_cls, args.name, blocks, args.description or f"{world_cls.get('description') or args.world} XL")
+        cfg_path = out / f"{args.name.lower()}_cfgworlds.cpp"
+        cfg_path.write_text(text, encoding="latin-1")
+        print(f"Wrote {cfg_path} (moved: {', '.join(changed) or 'nothing'})")
+    rep_path = out / f"{args.name.lower()}_report.txt"
+    rep_path.write_text(report.text() + "\n", encoding="utf-8")
+    print(report.text())
+    if args.preview:
+        pv = out / f"{args.name.lower()}_preview.png"
+        preview.render(big, pv, args.grid, args.preview_size, [(b.new_x, b.new_z, b.radius) for b in blocks])
+        print(f"Wrote {pv}")
+    return 0
+
+
+def cmd_hexport(args) -> int:
+    isl = wrp.read(args.input, args.grid)
+    lo, hi = heightmap.export_png(isl, args.png, args.min, args.max)
+    print(f"Wrote {args.png}: {isl.grid} x {isl.grid}, {lo:.2f} .. {hi:.2f} m")
+    return 0
+
+
+def cmd_himport(args) -> int:
+    isl = wrp.read(args.input, args.grid)
+    heightmap.import_png(isl, args.png, args.grid, args.min, args.max)
+    wrp.write(isl, args.output)
+    print(f"Wrote {args.output}")
+    return 0
+
+
+def cmd_preview(args) -> int:
+    isl = wrp.read(args.input, args.grid)
+    preview.render(isl, args.png, args.grid, args.size, cls=_classifier(args))
+    print(f"Wrote {args.png}")
+    return 0
+
+
+def main(argv=None) -> int:
+    p = argparse.ArgumentParser(prog="gpisland", description="Build bigger islands for Ghostpoint Recon Crisis")
+    p.add_argument("--grid", type=float, default=50.0, help="cell size in metres (CfgWorlds LandGrid, default 50)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s = sub.add_parser("inspect", help="summarise an island file")
+    s.add_argument("input")
+    s.set_defaults(func=cmd_inspect)
+
+    s = sub.add_parser("classify", help="list every model and how enlarge treats it")
+    s.add_argument("input")
+    s.add_argument("--rules", help="classification rules file (see classify.py)")
+    s.set_defaults(func=cmd_classify)
+
+    s = sub.add_parser("enlarge", help="double the island's width (4x area)")
+    s.add_argument("input")
+    s.add_argument("--config", help="text config with the island's CfgWorlds class (Tools config debin)")
+    s.add_argument("--world", default="Eden", help="CfgWorlds class of the input island")
+    s.add_argument("--name", default="EdenXL", help="CfgWorlds class / file name of the new island")
+    s.add_argument("--description", help="name shown in the game")
+    s.add_argument("--anchors", action="append", help="extra places to move whole: lines 'name, x, z[, radius]'")
+    s.add_argument("--airfield-radius", type=float, default=1200.0, help="keep this much around the ILS point whole (0: off)")
+    s.add_argument("--height-scale", type=float, default=1.0, help="make land this many times taller")
+    s.add_argument("--detail", type=float, default=1.5, help="metres of small-scale relief added to stretched land")
+    s.add_argument("--blend", type=float, default=150.0, help="metres to blend a town's ground into stretched land")
+    s.add_argument("--seed", type=int, default=1)
+    s.add_argument("--rules", help="classification rules file")
+    s.add_argument("--preview", action="store_true", help="also draw a preview PNG")
+    s.add_argument("--preview-size", type=int, default=1024)
+    s.add_argument("-o", "--output", default=".", help="output folder")
+    s.set_defaults(func=cmd_enlarge)
+
+    s = sub.add_parser("heightmap-export", help="write the heights as a 16-bit PNG")
+    s.add_argument("input")
+    s.add_argument("png")
+    s.add_argument("--min", type=float)
+    s.add_argument("--max", type=float)
+    s.set_defaults(func=cmd_hexport)
+
+    s = sub.add_parser("heightmap-import", help="replace the heights from an edited PNG")
+    s.add_argument("input")
+    s.add_argument("png")
+    s.add_argument("-o", "--output", required=True)
+    s.add_argument("--min", type=float)
+    s.add_argument("--max", type=float)
+    s.set_defaults(func=cmd_himport)
+
+    s = sub.add_parser("preview", help="draw a top-down picture of an island")
+    s.add_argument("input")
+    s.add_argument("png")
+    s.add_argument("--size", type=int, default=1024)
+    s.add_argument("--rules")
+    s.set_defaults(func=cmd_preview)
+
+    args = p.parse_args(argv)
+    return args.func(args)

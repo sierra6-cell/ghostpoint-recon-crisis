@@ -1,0 +1,36 @@
+# Everon XL: a twice-as-wide island for the campaign
+
+Goal: room for vehicles, logistics and aircraft. Bigger towns, more roads, hamlets between towns and more strategic points. The stock Everon stays as it is for the stock campaign and missions, which refer to its object ids. The big island is a separate world, `EdenXL`.
+
+## Engine limits (checked in the code)
+
+- `Landscape::Dim`: islands are square, and the grid is a power of two. The heightmap grid equals the object/texture grid (asserted). Cell size is CfgWorlds `LandGrid`. Stock islands are 256 cells of 50 m (12.8 km). The next size is 512 (25.6 km, 4x the area). Three times the width is impossible at 50 m. 1024 is 51 km.
+- AI path planning is built at run time from the grid (`PathPlanner`, `FieldsRange = LandRange / 8`). There is no baked navigation data.
+- At most 512 ground textures. Heights are stored in 4.5 cm steps (±1474 m). The view distance setting caps at 5 km (`GameSettingsConfig::kMaxViewDistance`).
+- RVW4 object positions are absolute, so changing `LandGrid` alone would stretch the hills but leave every object where it was.
+- The campaign reads town positions from `Names` and finds strategic points by building model. Its map uses `LandSize`. Nothing in it assumes 12.8 km. (`coefAa11` in the AI radio is a 128 m report square, not the map size.)
+
+## Plan
+
+1. **Scale test (built, not yet tried in game).** `tools/island` (`gpisland enlarge`) makes `edenxl.wrp` and its CfgWorlds class: towns and the airfield moved whole, land, fields and woods stretched, straight roads doubled.
+2. **Island build tools.** Heightmap PNG round trip: built. Still to come: ground texture map round trip, object placement export/import for Blender, and a `gr mod` step that installs the island and the campaign template mission.
+3. **Roads and woods.** A road tool that lays stock road pieces along curves between towns (fixing the scale test's gaps at bends) and fills woods from the texture map.
+4. **Towns, hamlets, strategic points.** Grow towns from building templates, scatter farms and hamlets along the new roads, and add new sites (bridges, depots, radar, quarries). New `Names` entries make them campaign sites automatically.
+5. **Campaign retune** for the distances: the 700 m front gate, 3 km high-ground reveal, 2 km sniper hill, helicopter insertion ranges, and transport between objectives.
+
+## Steps on the PC (step 1)
+
+Not tried yet. The first run will show whether the paths and model names guessed here hold.
+
+1. Find Everon's island file. CWA keeps worlds in `Worlds\eden.wrp` or inside a PBO (unpack it with `Tools pbo`). Then run `python -m gpisland inspect eden.wrp`.
+2. Get the config as text: `Tools config debin <CWA>\bin\config.bin -o config.cpp`.
+3. `python -m gpisland classify eden.wrp > classes.txt`, and check that houses, roads and woods were recognised. Fix anything misread with a rules file.
+4. `python -m gpisland enlarge eden.wrp --config config.cpp --world Eden --name EdenXL -o out --preview`. Look at `out\edenxl_preview.png` and `out\edenxl_report.txt` (towns found, radii, what happened to each kind of object).
+5. Install (to verify): `edenxl.wrp` goes where the game looks for `worlds\edenxl.wrp`, and `edenxl_cfgworlds.cpp` gets merged into the mod's `bin\config.bin` (`Tools config merge`). A campaign template mission named `gp_campaign.EdenXL` lets the campaign start there.
+
+## Known rough edges of the scale test
+
+- Gaps in roads at curves and town edges. AI drivers follow road objects, so convoys may leave the road there until step 3.
+- A visible ring where a town's copied ground meets the stretched land on steep ground. Smooth it in the heightmap round trip.
+- Lone buildings, fences and bridges outside towns are moved but not rotated or re-fitted. Bridges will probably miss their rivers' new banks.
+- The airfield is kept whole within 1.2 km of the ILS point. Check on the preview that the whole runway is inside the ring.

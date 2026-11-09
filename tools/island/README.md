@@ -1,0 +1,36 @@
+# gpisland: bigger islands
+
+Python 3.10+ only, no packages to install. Run from this folder (`tools\island`):
+
+```
+python -m gpisland <command> ...
+python -m unittest discover -s tests      # the tests (synthetic islands, no game data)
+```
+
+| Command | What it does |
+|---|---|
+| `inspect eden.wrp` | Format, grid, height range, texture and object counts. |
+| `classify eden.wrp [--rules r.txt]` | Every model on the island, how many, and what `enlarge` will do with it (forest, tree, bush, road, bridge, building, fence, other). |
+| `enlarge eden.wrp --config config.cpp --world Eden --name EdenXL -o out --preview` | Builds the island at twice the width (see below). Writes `edenxl.wrp`, `edenxl_cfgworlds.cpp`, `edenxl_report.txt` and, with `--preview`, `edenxl_preview.png`. |
+| `heightmap-export edenxl.wrp h.png` | Heights as a 16-bit grayscale PNG, one pixel per grid point, north up. The height range is stored in the PNG. |
+| `heightmap-import edenxl.wrp h.png -o edenxl.wrp` | Reads an edited PNG back. Every object keeps its height above the ground. Pass `--min/--max` if the editor dropped the range. |
+| `preview edenxl.wrp out.png` | Top-down picture: relief, sea, buildings (red), roads (dark), woods (green). |
+
+`--grid` (before the command) is the cell size in metres, CfgWorlds `LandGrid`, 50 on the stock islands.
+
+## What `enlarge` does
+
+The engine needs square, power-of-two grids, so 256 cells become 512 at the same 50 m: 12.8 km becomes 25.6 km, 4x the area.
+
+- **Towns are moved whole.** The town list comes from CfgWorlds `Names` (from `--config`), plus `--anchors` files (`name, x, z[, radius]` per line) and the airfield (kept whole within `--airfield-radius` of `ilsPosition`, because the runway is ground texture and would otherwise come out twice as wide). A town's radius comes from its buildings. Names with fewer than 4 buildings nearby (hills, woods) are only moved. The ground under a town is copied cell for cell, so buildings sit exactly as before. It blends into the stretched land over `--blend` metres.
+- **Land between towns is stretched.** Heights are spline-upsampled. `--height-scale` makes hills taller, since stretched hills are otherwise half as steep. `--detail` adds a little relief so the slopes aren't glassy. Each ground texture cell becomes 2x2.
+- **Woods are copied onto the 2x2 cells**, so they stay as dense as before. Single trees and bushes get some jitter and a random turn.
+- **Straight road pieces become two pieces end to end.** Curves and road ends are only moved, so expect gaps at bends. Re-laying roads properly is the road tool's job, a later step.
+- **Everything else outside towns is moved to twice its position.**
+- Objects keep their ids. Copies get new ids above the old maximum.
+
+## Model names
+
+The rules in `gpisland/classify.py` guess from the stock Czech model names (`les*` woods, `asfaltka*`/`cesta*` roads, `dum*` houses...). Check `classify` on the real island first. A rules file takes lines `kind regex` (first match wins) to correct it.
+
+Formats read: RVW v2/v3/v4 and OPRW v2/v3, which covers everything the engine reads. Format written: RVW v4, the one the engine's own `Landscape::SaveData` writes.
