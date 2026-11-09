@@ -666,6 +666,18 @@ void WeaponType::InitShape() const
     {
         bool shadow = true;
         _model = Shapes.New(GetShapeName(wModelName), false, shadow);
+        // (modelCollapsedFor: classes deriving from this one, with models of their own, have no collapsed form)
+        const ParamEntry* collapsed = _parClass->FindEntry("modelCollapsed");
+        const ParamEntry* collapsedFor = _parClass->FindEntry("modelCollapsedFor");
+        if (collapsed && collapsedFor && !stricmp(static_cast<RStringB>(*collapsedFor), wModelName))
+        {
+            _modelCollapsed = Shapes.New(GetShapeName(static_cast<RStringB>(*collapsed)), false, shadow);
+            if (_modelCollapsed)
+            {
+                _modelCollapsed->SetAutoCenter(false);
+                _modelCollapsed->CalculateMinMax();
+            }
+        }
         if (_model)
         {
             _model->SetAutoCenter(false);
@@ -871,6 +883,7 @@ void WeaponType::InitShape() const
 void WeaponType::DeinitShape() const
 {
     _model.Free();
+    _modelCollapsed.Free();
     _animFire.Deinit();
     _revolving.Deinit();
     for (int i = 0; i < _parts.Size(); i++)
