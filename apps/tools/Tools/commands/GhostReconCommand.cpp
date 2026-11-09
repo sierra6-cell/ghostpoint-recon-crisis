@@ -9439,7 +9439,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     // (the 1P78's chevron at 300 m, the 1PN58's main one at 100 m)
                     if (kind == GR::SightKind::PN58)
                     {
-                        o << "\t\tzeroRange=100;\n\t\topticsNightVision=1;\n";
+                        o << "\t\tzeroRange=100;\n\t\topticsNightVision=1;\n\t\topticsLens[]={0.16,0.004};\n";
                     }
                     else
                     {

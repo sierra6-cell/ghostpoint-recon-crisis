@@ -82,6 +82,7 @@ uniform float noise;  // night vision tube grain (< 0: a scope, no tube)
 uniform float seed;   // changes every frame
 uniform vec3 phosphor; // night vision: drawn monochrome in this colour (zero: not)
 uniform float tubeGain; // night vision: the tube's gain on the picture (NightVisionHeadroom)
+uniform float blur;     // softness, pixels at the rim (a few percent of it at the centre)
 out vec4 fragColor;
 float Hash(vec2 p)
 {
@@ -98,6 +99,18 @@ void main()
     float g = texture(image, (centre + d * (1.0 + k)) / size).g;
     float b = texture(image, (centre + d * (1.0 + k * 0.75)) / size).b;
     vec3 c = vec3(r, g, b);
+    if (blur > 0.0)
+    {
+        // eight taps round the point, wider towards the rim
+        float reach = blur * (0.15 + 0.85 * t * t);
+        vec3 sum = c * 2.0;
+        for (int i = 0; i < 8; i++)
+        {
+            float a = float(i) * 0.7853982;
+            sum += texture(image, (centre + d * (1.0 + k) + reach * vec2(cos(a), sin(a))) / size).rgb;
+        }
+        c = sum / 10.0;
+    }
     if (phosphor != vec3(0.0))
     {
         // an image intensifier: brightness only, on the phosphor's green
@@ -278,7 +291,7 @@ void EngineGL33::CaptureScopeBackground()
 }
 
 void EngineGL33::DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
-                                     float tubeNoise)
+                                     float tubeNoise, float lensWarp, float edgeBlur)
 {
     if (!_glContext || _scopeUnavailable || !_scopeW)
         return;
@@ -339,7 +352,8 @@ void EngineGL33::DrawScopeBackground(float centreX, float centreY, float innerRa
             glUniform2f(glGetUniformLocation(_scopeWarpProgram, "centre"), centreX * h, (1.0f - centreY) * h);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "radius"), outerRadius * h);
             glUniform2f(glGetUniformLocation(_scopeWarpProgram, "size"), static_cast<float>(w), static_cast<float>(h));
-            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "warp"), LensWarp);
+            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "warp"), lensWarp >= 0 ? lensWarp : LensWarp);
+            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "blur"), edgeBlur * h);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "noise"), tubeNoise);
             const Color screen = GetNightVision() ? GetNightVisionScreen() : Color(0, 0, 0);
             glUniform3f(glGetUniformLocation(_scopeWarpProgram, "phosphor"), screen.R(), screen.G(), screen.B());

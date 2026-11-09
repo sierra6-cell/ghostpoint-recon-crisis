@@ -1432,6 +1432,11 @@ void RadioChannel::Say(RString waveName, AIUnit* sender, RString senderName, RSt
 
         if (cls)
         {
+            // (the player's own campaign calls in his Ghost Recon voice)
+            if (RString grLine = GhostReconVoice::LineFor(waveName, sender); grLine.GetLength() > 0)
+            {
+                pars.name = grLine;
+            }
             if (sender)
             {
                 GChatList.Add(_chatChannel, sender, *cls >> "title", false, false);

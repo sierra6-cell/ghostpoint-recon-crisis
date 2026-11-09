@@ -915,8 +915,17 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     if (pip)
                     {
                         const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
+                        // a sight's own glass (opticsLens[]: warp at the rim, softness)
+                        float lensWarp = -1, edgeBlur = 0;
+                        const WeaponType* sight = GetCurrentWeaponType();
+                        const ParamEntry* lens = sight ? sight->_parClass->FindEntry("opticsLens") : nullptr;
+                        if (lens && lens->IsArray() && lens->GetSize() >= 2)
+                        {
+                            lensWarp = (*lens)[0];
+                            edgeBlur = (*lens)[1];
+                        }
                         GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, ScopeApertureRadius,
-                                                     ScopeApertureRadius + ScopeApertureFade);
+                                                     ScopeApertureRadius + ScopeApertureFade, -1, lensWarp, edgeBlur);
                     }
                     if (isBinocular)
                         Object::DrawWidescreenPillarbox();

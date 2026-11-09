@@ -900,7 +900,7 @@ class Engine : public IGraphicsEngine
     /// >= 0: night vision goggles, whose tube darkens towards its edge and adds
     /// that much grain (no overlay is drawn for them).
     virtual void DrawScopeBackground(float /*centreX*/, float /*centreY*/, float /*innerRadius*/, float /*outerRadius*/,
-                                     float /*tubeNoise*/ = -1)
+                                     float /*tubeNoise*/ = -1, float /*lensWarp*/ = -1, float /*edgeBlur*/ = 0)
     {
     }
 

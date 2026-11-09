@@ -457,7 +457,7 @@ class EngineGL33 : public Engine
     // Scope picture-in-picture (EngineGL33_Scope.cpp).
     void CaptureScopeBackground() override;
     void DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
-                             float tubeNoise = -1) override;
+                             float tubeNoise = -1, float lensWarp = -1, float edgeBlur = 0) override;
     bool PrepareScopeTargets(int w, int h);
     unsigned int _scopeTex[2] = {0, 0};
     unsigned int _scopeFbo[2] = {0, 0};
