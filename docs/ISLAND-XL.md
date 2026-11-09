@@ -12,9 +12,9 @@ Goal: room for vehicles, logistics and aircraft. Bigger towns, more roads, hamle
 
 ## Plan
 
-1. **Scale test (built, not yet tried in game).** `tools/island` (`gpisland enlarge`) makes `edenxl.wrp` and its CfgWorlds class: towns and the airfield moved whole, land, fields and woods stretched, straight roads doubled.
+1. **Scale test (built, not yet tried in game).** `tools/island` (`gpisland enlarge`) makes `edenxl.wrp` and its CfgWorlds class: towns and the airfield moved whole, land, fields and woods stretched, country roads re-laid.
 2. **Island build tools.** Heightmap PNG round trip: built. Still to come: ground texture map round trip, object placement export/import for Blender, and a `gr mod` step that installs the island and the campaign template mission.
-3. **Roads and woods.** A road tool that lays stock road pieces along curves between towns (fixing the scale test's gaps at bends) and fills woods from the texture map.
+3. **Roads and woods.** Roads: built (`gpisland/roads.py`), stock pieces laid in continuous chains between towns and crossings. Still to come: filling woods from the texture map.
 4. **Towns, hamlets, strategic points.** Grow towns from building templates, scatter farms and hamlets along the new roads, and add new sites (bridges, depots, radar, quarries). New `Names` entries make them campaign sites automatically.
 5. **Campaign retune** for the distances: the 700 m front gate, 3 km high-ground reveal, 2 km sniper hill, helicopter insertion ranges, and transport between objectives.
 
@@ -30,7 +30,8 @@ Checked on the real Everon with the tool only. The island has not been loaded in
 
 ## Known rough edges of the scale test
 
-- Gaps in roads at curves and town edges. AI drivers follow road objects, so convoys may leave the road there until step 3.
+- A road leaving a town runs straight across the empty band around it, where the stretched land has no objects. Step 4 can put hamlets and bends there.
+- Road pieces are not fitted to the ground. Stock pieces are flat and sit up to 6 m off it, because the models are drawn on the terrain surface, so the heightmap is not flattened under them.
 - A visible ring where a town's copied ground meets the stretched land on steep ground. Smooth it in the heightmap round trip.
 - Lone buildings, fences and bridges outside towns are moved but not rotated or re-fitted. Bridges will probably miss their rivers' new banks.
 - The airfield is kept whole within 1.2 km of the ILS point. Check on the preview that the whole runway is inside the ring.

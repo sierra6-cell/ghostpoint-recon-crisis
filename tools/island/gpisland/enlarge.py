@@ -13,9 +13,9 @@ What happens to each part:
 - Woods, trees and bushes outside towns are copied 4 times on the 2x2 cells, so
   forests stay as dense as before. Forest blocks keep their orientation; single trees
   and bushes get a little jitter and a random turn.
-- Straight road pieces outside towns become two pieces end to end, so a road keeps
-  running. Curves and road ends are only moved (gaps there are expected: the road
-  tool, a later step, re-lays roads properly).
+- Roads outside towns are re-laid as continuous chains of stock pieces (roads.py).
+  Crossings are moved like other objects. A straight piece that cannot be re-laid
+  becomes two pieces end to end, and a curve is only moved.
 - Everything else outside towns (lone buildings, fences, signs, poles, bridges) is
   moved to twice its position.
 - Every object keeps its height above the ground it stood on.
@@ -31,6 +31,9 @@ from array import array
 from dataclasses import dataclass, field
 
 from .classify import Classifier, road_length
+from .roads import Stats as RoadStats
+from .roads import centreline
+from .roads import relay as relay_roads
 from .wrp import Island, WorldObject
 
 SCALE = 2
@@ -69,6 +72,8 @@ class Options:
     search_radius: float = 700.0  # how far from a town centre to look for its buildings
     min_radius: float = 120.0
     max_radius: float = 650.0
+    relay_roads: bool = True  # lay continuous chains of road pieces outside towns
+    road_clearance: float = 5.0  # metres kept free of trees and bushes either side of a new road
 
 
 @dataclass
@@ -79,6 +84,7 @@ class Report:
     kinds: dict[str, int] = field(default_factory=dict)
     objects_in: int = 0
     objects_out: int = 0
+    roads: RoadStats | None = None
 
     def count(self, key: str, n: int = 1) -> None:
         self.actions[key] = self.actions.get(key, 0) + n
@@ -87,6 +93,8 @@ class Report:
         lines = [f"Objects: {self.objects_in} in, {self.objects_out} out"]
         lines.append("Kinds: " + ", ".join(f"{k} {v}" for k, v in sorted(self.kinds.items())))
         lines.append("Actions: " + ", ".join(f"{k} {v}" for k, v in sorted(self.actions.items())))
+        if self.roads is not None:
+            lines.append(self.roads.text())
         lines.append(f"Towns moved whole ({len(self.blocks)}):")
         for b in self.blocks:
             extra = f" (with {', '.join(b.merged)})" if b.merged else ""
@@ -320,10 +328,40 @@ def enlarge(
     def in_new_town(x: float, z: float) -> bool:
         return any(math.hypot(x - b.new_x, z - b.new_z) <= b.radius for b in blocks)
 
+    replaced: set[int] = set()
+    road_names: dict[str, str] = {}
+    road_points: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    cell = 10.0
+    if opt.relay_roads:
+        replaced, new_roads, report.roads = relay_roads(
+            island, lambda x, z: _block_of(blocks, x, z), cls, SCALE, land
+        )
+        road_names = {cls.base(o.name): o.name for o in island.objects if cls.kind(o.name) == "road"}
+        for p in new_roads:
+            ca, sa = math.cos(p.angle), math.sin(p.angle)
+            name = road_names.get(p.base, f"data3d\\{p.base}.p3d")
+            matrix = [ca, 0.0, -sa, 0.0, 1.0, 0.0, sa, 0.0, ca, p.x, big.height_at(p.x, p.z, g), p.z]
+            out.append(WorldObject(next_id, name, matrix))
+            next_id += 1
+            for x, z in centreline(p):
+                road_points.setdefault((int(x // cell), int(z // cell)), []).append((x, z))
+        report.count("road pieces laid", len(new_roads))
+
+    def on_road(x: float, z: float) -> bool:
+        cx, cz = int(x // cell), int(z // cell)
+        for ax in range(cx - 1, cx + 2):
+            for az in range(cz - 1, cz + 2):
+                for px, pz in road_points.get((ax, az), ()):
+                    if math.hypot(px - x, pz - z) < opt.road_clearance:
+                        return True
+        return False
+
     half = g / 2
     for o in island.objects:
         kind = cls.kind(o.name)
         report.kinds[kind] = report.kinds.get(kind, 0) + 1
+        if id(o) in replaced:
+            continue
         b = _block_of(blocks, o.x, o.z)
         if b:
             out.append(place(o, o.x + b.shift[0], o.z + b.shift[1], False))
@@ -344,6 +382,9 @@ def enlarge(
                     continue
                 if big.height_at(x, z, g) < 0.3 <= island.height_at(o.x, o.z, g):
                     report.count("vegetation dropped in water")
+                    continue
+                if kind != "forest" and on_road(x, z):
+                    report.count("vegetation dropped on road")
                     continue
                 p = place(src, x, z, not first)
                 if p:

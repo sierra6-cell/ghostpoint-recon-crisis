@@ -20,14 +20,23 @@ DEFAULT_RULES: list[tuple[str, str]] = [
     ("bridge", r"^most|bridge"),
     ("road", r"^(asfaltka|asfatlka|asf|silnice|cesta|road|kr_|dlazba)"),
     ("forest", r"^les|forest"),
-    ("tree", r"^(str|strom|smrk|dub|buk|briza|bor|jablon|hruska|tree|vrba|lipa|jasan|kastan|topol|palma)"),
+    (
+        "tree",
+        r"^(str|strom|smrk|dub|buk|briza|bor|jablon|hruska|hrusen|oliva|sakura|tree|vrba|lipa|jasan|kastan|topol|palma)",
+    ),
     ("bush", r"^(ker|krovi|bush|krovisko|trn)"),
-    ("fence", r"^(plot|zed|zidka|fence|wall|ohrada|branka|brana)"),
+    # before buildings: farm walls and gates are statek_*
+    (
+        "fence",
+        r"^(statek_plot|statek_brana|plot|zed|zidka|fence|wall|ohrada|branka|brana|vrata|pletivo|newplot|plutek|"
+        r"helfenburk_zed|zavora|uzaverka)",
+    ),
     (
         "building",
-        r"^(dum|domek|domy|hospoda|kostel|kaple|statek|stodola|hangar|budova|garaz|"
-        r"kasarna|nemocnice|hotel|obchod|skola|posta|radnice|mlyn|majak|hrad|"
-        r"panelak|kancelar|fabrika|tovarna|sklad|stan|bunkr|vez|house|building|barn|church)",
+        r"^(dum|domek|domy|hospoda|hospital|kostel|kaple|statek|stodola|hangar|budova|garaz|"
+        r"kasarna|nemocnice|hotel|obchod|skola|posta|radnice|mlyn|majak|hrad|helfenburk|"
+        r"panelak|kancelar|fabrika|tovarna|sklad|stan|bunkr|vez|house|building|barn|church|"
+        r"mesto_dum|bouda|ryb_domek|zvonice|fuelstation|repair_center|hlaska)",
     ),
 ]
 

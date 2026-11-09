@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from gpisland import config, heightmap, lzss, preview, world_config, wrp  # noqa: E402
+from gpisland import config, heightmap, lzss, preview, roads, world_config, wrp  # noqa: E402
 from gpisland.classify import Classifier, road_length  # noqa: E402
 from gpisland.enlarge import Anchor, Options, enlarge, transform_point  # noqa: E402
 
@@ -80,6 +80,11 @@ def synthetic_island() -> wrp.Island:
         objs.append(wrp.WorldObject(oid, r"data3d\asfaltka25.p3d", m))
         oid += 1
     objs.append(wrp.WorldObject(oid, r"data3d\kolna.p3d", ident(7000, isl.height_at(7000, 7000, G) + 0.5, 7000)))
+    oid += 1
+    for k in range(40):  # trees beside the road, whose copies would land on the doubled road
+        x, z = 5000 + 6 * k, 8010.0 + (k % 3) * 8
+        objs.append(wrp.WorldObject(oid, r"data3d\str smrk.p3d", ident(x, isl.height_at(x, z, G), z)))
+        oid += 1
     isl.objects = objs
     return isl
 
@@ -223,6 +228,13 @@ class EnlargeTests(unittest.TestCase):
         self.assertEqual(len(road), 20)
         gaps = [b.x - a.x for a, b in zip(road, road[1:])]
         self.assertTrue(all(abs(g - 25) < 1e-3 for g in gaps), gaps)
+        road_line = [(o.x + t, o.z) for o in road for t in (-12.5, 0.0, 12.5)]
+        trees = [o for o in self.big.objects if "smrk" in o.name]
+        self.assertGreater(len(trees), 40)
+        for tree in trees:
+            for x, z in road_line:
+                self.assertGreater(math.hypot(tree.x - x, tree.z - z), 4.0)
+        self.assertGreater(self.report.actions.get("vegetation dropped on road", 0), 0)
         ids = [o.id for o in self.big.objects]
         self.assertEqual(len(ids), len(set(ids)))
 
@@ -259,6 +271,114 @@ class EnlargeTests(unittest.TestCase):
             self.assertEqual(again.grid, 512)
             preview.render(again, Path(d) / "p.png", G, 128, [(b.new_x, b.new_z, b.radius) for b in self.blocks])
             self.assertTrue((Path(d) / "p.png").stat().st_size > 1000)
+
+
+def road_object(oid, placed, island):
+    """A placed piece as a world object on `island`."""
+    ca, sa = math.cos(placed.angle), math.sin(placed.angle)
+    matrix = [ca, 0, -sa, 0, 1, 0, sa, 0, ca, placed.x, island.height_at(placed.x, placed.z, G), placed.z]
+    return wrp.WorldObject(oid, f"data3d\\{placed.base}.p3d", matrix)
+
+
+def lay_stock_road(island, x, z, a, bases, oid=0):
+    """Pieces end to end from a pose, as the stock island has them. `bases` entries are
+    model names, with a leading '-' for a piece driven through backwards."""
+    objs = []
+    for base in bases:
+        reverse = base.startswith("-")
+        p = roads._piece(base.lstrip("-"), reverse)
+        objs.append(road_object(oid, roads._place(p, x, z, a), island))
+        oid += 1
+        x, z, a = roads._exit(p, x, z, a)
+    return objs, x, z, a
+
+
+def joined(objects, tolerance=1.0):
+    """Connection points with no partner on another piece within `tolerance`."""
+    cls = Classifier()
+    ends = [(x, z, id(o)) for o in objects for x, z, _, _ in roads._world_conns(o, cls.base(o.name))]
+    loose = []
+    for e in ends:
+        if not any(f[2] != e[2] and math.hypot(e[0] - f[0], e[1] - f[1]) < tolerance for f in ends):
+            loose.append(e[:2])
+    return loose
+
+
+class RoadTests(unittest.TestCase):
+    CHAIN = (
+        ["silnice25"] * 6 + ["silnice10 100"] * 4 + ["silnice12"] * 3 + ["-silnice10 50"] * 5
+        + ["silnice25"] * 3 + ["cesta25"] * 4 + ["cesta10 25"] * 3 + ["cesta25"] * 2
+    )
+
+    def test_catalogue(self):
+        self.assertEqual(roads.road_type("asfatlka10 100"), "asfaltka")
+        self.assertEqual(roads.road_type("kr_asfaltka_cesta_t", 0), "asfaltka")
+        self.assertEqual(roads.road_type("kr_asfaltka_cesta_t", 2), "cesta")
+        begin, end = roads.connections("asfaltka25")
+        self.assertEqual(begin, (0.0, -12.5, 0.0, -1.0))
+        self.assertEqual(end, (0.0, 12.5, 0.0, 1.0))
+        side = roads.connections("kr_silnicexsilnice")
+        self.assertEqual([(c[2], c[3]) for c in side[2:]], [(-1.0, 0.0), (1.0, 0.0)])
+        right = roads._piece("silnice10 100", False)
+        left = roads._piece("silnice10 100", True)
+        self.assertAlmostEqual(math.degrees(right.turn), 10.0, places=1)
+        self.assertAlmostEqual(math.degrees(left.turn), -10.0, places=1)
+        self.assertAlmostEqual(right.length, 2 * 100 * math.sin(math.radians(5)), delta=0.05)
+
+    def test_pieces_chain_end_to_end(self):
+        isl = wrp.Island.flat(256, 10.0)
+        objs, *_ = lay_stock_road(isl, 2000.0, 2000.0, 0.3, self.CHAIN)
+        self.assertEqual(joined(objs)[2:], [])  # only the two free ends
+
+    def test_free_chain_is_continuous(self):
+        isl = wrp.Island.flat(256, 10.0)
+        isl.objects, x, z, _ = lay_stock_road(isl, 2000.0, 2000.0, 0.3, self.CHAIN)
+        replaced, placed, stats = roads.relay(isl, lambda x, z: None, Classifier())
+        self.assertEqual(len(replaced), len(self.CHAIN))
+        self.assertEqual((stats.chains, stats.failed), (1, 0))
+        out = [road_object(i, p, isl) for i, p in enumerate(placed)]
+        self.assertEqual(len(joined(out, 0.1)), 2)  # the two free ends
+        self.assertLess(stats.worst_off_line, 8.0)
+        self.assertTrue(any(p.base.startswith("cesta") for p in placed))  # the road type changes on the way
+        self.assertTrue(any(p.base.startswith("silnice") for p in placed))
+
+    def test_chain_joins_town_street_to_crossing(self):
+        """The far end is a crossing doubled with the land, the near end a street moved
+        with its town: the new road must meet both within the engine's link distance."""
+        isl = wrp.Island.flat(256, 10.0)
+        town = Anchor("Town", 2000.0, 2000.0, 150.0, shift=(2000.0, 2000.0))
+        street, x, z, a = lay_stock_road(isl, 2000.0, 2000.0, 0.3, ["silnice25"] * 8)
+        road, x, z, a = lay_stock_road(isl, x, z, a, self.CHAIN[:14], oid=len(street))
+        # a crossing whose first connection meets the end of the road, heading along it
+        cross_conn = roads.connections("kr_silnice_silnice_t")[0]
+        angle = a + math.pi - roads._heading(cross_conn[2], cross_conn[3])
+        ox, oz = roads._rot(cross_conn[0], cross_conn[1], angle)
+        cross = road_object(len(street) + len(road), roads.Placed("kr_silnice_silnice_t", x - ox, z - oz, angle), isl)
+        isl.objects = street + road + [cross]
+
+        def block_of(px, pz):
+            return town if math.hypot(px - town.x, pz - town.z) <= town.radius else None
+
+        replaced, placed, stats = roads.relay(isl, block_of, Classifier())
+        self.assertEqual(stats.failed, 0)
+        self.assertEqual(stats.joints_over_link, 0)
+        moved = []
+        for o in isl.objects:
+            if id(o) in replaced:
+                continue
+            b = block_of(o.x, o.z)
+            moved.append(o.moved(o.x + b.shift[0], o.y, o.z + b.shift[1]) if b else o.moved(2 * o.x, o.y, 2 * o.z))
+        out = moved + [road_object(1000 + i, p, isl) for i, p in enumerate(placed)]
+        loose = joined(out)
+        # free: the street's start, and the crossing's two other arms
+        self.assertEqual(len(loose), 3, loose)
+
+    def test_end_cap_is_kept(self):
+        isl = wrp.Island.flat(256, 10.0)
+        isl.objects, *_ = lay_stock_road(isl, 2000.0, 2000.0, 0.0, ["asfaltka25"] * 6 + ["asfaltka6konec"])
+        _, placed, _ = roads.relay(isl, lambda x, z: None, Classifier())
+        self.assertEqual(placed[-1].base, "asfaltka6konec")
+        self.assertEqual(sum("konec" in p.base for p in placed), 1)
 
 
 class HeightmapTests(unittest.TestCase):
