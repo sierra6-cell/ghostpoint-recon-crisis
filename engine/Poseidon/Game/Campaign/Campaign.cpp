@@ -6,6 +6,7 @@
 #include <Poseidon/AI/AICenter.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
+#include <Poseidon/Audio/SoundScene.hpp>
 #include <Poseidon/AI/Path/AITypes.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
@@ -261,6 +262,10 @@ std::vector<Walker> s_walkers;
 // garrison warned, a group sent to reinforce it, fewer points
 bool s_alerted = false;
 bool s_playerEngaged = false;        // the player has fired on the objective's defenders
+float s_flareSpotted = -1;            // when the enemy first made out one of ours at night (UpdateFlares)
+float s_nextFlare = 0;
+int s_flaresCalled = 0;
+std::vector<OLink<EntityAI>> s_flaresFired; // the grenadiers who have fired theirs
 float s_nextShare = 0;               // the sides' sightings passed round next (UpdateKnowledge)
 float s_playerFireHandled = -1e9f;   // the player's last round looked at
 bool s_collapsed = false; // the patrols near have fallen back on the objective
@@ -2506,6 +2511,10 @@ void BuildMission()
     s_walkers.clear();
     s_alerted = false;
     s_playerEngaged = false;
+    s_flareSpotted = -1;
+    s_nextFlare = 0;
+    s_flaresCalled = 0;
+    s_flaresFired.clear();
     s_nextShare = 0;
     s_playerFireHandled = Glob.time.toFloat();
     s_collapsed = false;
@@ -3650,6 +3659,145 @@ void UpdateSquad(Squad& squad)
             SquadMoveTowards(squad, at, squad.position);
             squad.nextOrder = s_clock + 25;
         }
+    }
+}
+
+// --- flares at night -------------------------------------------------------
+// Once the enemy has made out one of ours in the dark: its grenadiers put up a
+// white flare each, one at a time, over what they have seen; when there is no
+// grenadier left with one, from FlareCallIn s after, flares are called in (put
+// up from behind them), FlareCallsMax at most.
+constexpr float FlareBurn = 20;     // s between flares (each burns 15: one at a time)
+constexpr float FlareFirst = 4;     // s after we are seen
+constexpr float FlareCallIn = 30;   // s after we are seen
+constexpr int FlareCallsMax = 6;
+constexpr float FlareRange = 350;   // m a grenadier fires one at
+constexpr float FlareHeight = 130;  // m it bursts at
+constexpr float FlareFuse = 2;      // s to burst (IlluminatingShell: ILL_EXPL)
+
+bool HasGrenadeLauncher(const EntityAI* ai)
+{
+    for (int i = 0; ai && i < ai->NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = ai->GetMagazineSlot(i);
+        const WeaponModeType* mode = ai->GetWeaponMode(i);
+        if (slot._magazine && mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotShell &&
+            slot._magazine->_type->_initSpeed >= 30)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A white flare from `from`, to burst over `over`.
+void LaunchFlare(EntityAI* owner, Vector3Par from, Pos over)
+{
+    Ref<MagazineType> flare = MagazineTypes.New("Flare");
+    const AmmoType* ammo = flare && flare->_modes.Size() > 0 ? flare->_modes[0]->_ammo.GetRef() : nullptr;
+    if (!ammo)
+    {
+        LOG_WARN(Mission, "Campaign: no flare ammunition");
+        return;
+    }
+    // over them, FlareHeight up, as its fuse runs out
+    const Vector3 speed((over.x - from.X()) / FlareFuse, FlareHeight / FlareFuse + 9.8f * FlareFuse * 0.5f,
+                        (over.z - from.Z()) / FlareFuse);
+    const Vector3 dir = speed.Normalized();
+    Entity* shot = NewShot(owner, ammo, nullptr);
+    shot->SetOrient(dir, std::fabs(dir.Y()) > 0.95f ? VForward : VUp);
+    shot->SetSpeed(speed);
+    shot->SetPosition(from);
+    GLOB_WORLD->AddFastVehicle(shot);
+    if (GSoundScene)
+    {
+        GSoundScene->OpenAndPlayOnce("weapons\M16GrenadeLaunch", from, VZero, 1.0f, 1.0f);
+    }
+}
+
+void UpdateFlares()
+{
+    if (!s_night)
+    {
+        return;
+    }
+    // who of ours the enemy has made out, and who has
+    std::vector<OLink<EntityAI>> ours = s_team;
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            ours.insert(ours.end(), s.soldiers.begin(), s.soldiers.end());
+        }
+    }
+    const Spawned* spotter = nullptr;
+    EntityAI* seen = nullptr;
+    for (const Spawned& s : s_spawned)
+    {
+        for (const auto& man : ours)
+        {
+            if (s.unitId >= 0 && !seen && Alive(man) && IdentifiedBy(s.group, man))
+            {
+                spotter = &s;
+                seen = man.GetLink();
+            }
+        }
+    }
+    if (s_flareSpotted < 0)
+    {
+        if (!seen)
+        {
+            return;
+        }
+        s_flareSpotted = s_clock;
+        s_nextFlare = s_clock + FlareFirst;
+    }
+    if (s_clock < s_nextFlare || !seen)
+    {
+        return;
+    }
+    // a grenadier who has not fired his, within reach of one of ours his group has made out
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            continue;
+        }
+        for (const auto& man : s.soldiers)
+        {
+            if (!Alive(man) || !HasGrenadeLauncher(man) ||
+                std::find(s_flaresFired.begin(), s_flaresFired.end(), man) != s_flaresFired.end())
+            {
+                continue;
+            }
+            for (const auto& target : ours)
+            {
+                if (Alive(target) && IdentifiedBy(s.group, target) &&
+                    man->Position().Distance(target->Position()) < FlareRange)
+                {
+                    s_flaresFired.push_back(man);
+                    LaunchFlare(man.GetLink(), man->Position() + VUp * 1.6f, ToPos(target->Position()));
+                    s_nextFlare = s_clock + FlareBurn;
+                    LOG_INFO(Mission, "Campaign: a grenadier puts up a flare ({} so far)", s_flaresFired.size());
+                    return;
+                }
+            }
+        }
+    }
+    // none left: called in, a little after we were seen
+    if (s_clock - s_flareSpotted >= FlareCallIn && s_flaresCalled < FlareCallsMax && spotter)
+    {
+        AIUnit* leader = spotter->group ? spotter->group->Leader() : nullptr;
+        if (!leader || !leader->GetPerson())
+        {
+            return;
+        }
+        const Pos target = ToPos(seen->Position());
+        const Pos from = Away(ToPos(leader->GetPerson()->Position()), target, 150);
+        s_flaresCalled++;
+        s_nextFlare = s_clock + FlareBurn;
+        LaunchFlare(leader->GetPerson(), ToVector(from) + VUp * 1.5f, target);
+        LOG_INFO(Mission, "Campaign: a flare called in ({} of {})", s_flaresCalled, FlareCallsMax);
     }
 }
 
@@ -4855,6 +5003,7 @@ void UpdateRunning()
     }
     UpdateSightings();
     UpdateKnowledge(); // sightings shared, the player's fire, their alerts
+    UpdateFlares();
     if (CountAlive(s_team) == 0)
     {
         Finish(false);
