@@ -72,8 +72,29 @@ Vector3 Man::RestingBodyPosition()
     return centre;
 }
 
-MoveId Man::ChooseDeathMove() const
+// His stance for the way he falls: the one he is in; if he is changing stance,
+// the one he is going to once he is halfway through the move, else the one he
+// is leaving.
+int Man::DeathUpDegree() const
 {
+    const ActionMap* map = Type()->GetActionMap(_primaryMove.id);
+    const int now = map ? map->GetUpDegree() : ManPosStand;
+    if (_queueMove.Size() == 0 || _settledUpDegree < 0)
+    {
+        return now;
+    }
+    const ActionMap* last = Type()->GetActionMap(_queueMove[_queueMove.Size() - 1].id);
+    const int going = last ? last->GetUpDegree() : now;
+    if (going == _settledUpDegree)
+    {
+        return going;
+    }
+    return _primaryTime >= 0.5f ? going : _settledUpDegree;
+}
+
+MoveId Man::ChooseDeathMove(MoveId& dying) const
+{
+    dying = MoveIdNone;
     const ParamEntry* cfg = Pars.FindEntry("CfgGRDeaths");
     const ActionMap* map = Type()->GetActionMap(_primaryMove.id);
     if (!cfg || !map)
@@ -81,7 +102,7 @@ MoveId Man::ChooseDeathMove() const
         return MoveIdNone;
     }
     const char* stance = nullptr;
-    switch (map->GetUpDegree())
+    switch (DeathUpDegree())
     {
         case ManPosCombat:
         case ManPosHandGunStand:
@@ -156,6 +177,13 @@ MoveId Man::ChooseDeathMove() const
         if (move != MoveIdNone)
         {
             LOG_INFO(AI, "Death: {} ({}, {} from {})", (const char*)name, stance, zone, from);
+            // the listed move is his last pose; the fall that leads to it
+            // is its GRDie_ partner
+            const std::string dead = static_cast<const char*>(name);
+            if (dead.rfind("GRDead_", 0) == 0)
+            {
+                dying = Type()->GetMoveId(RStringB(("GRDie_" + dead.substr(7)).c_str()));
+            }
             return move;
         }
     }

@@ -911,7 +911,15 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     // wide view around it instead of the overlay's black.
                     const bool pip = GWorld->IsScopePictureInPicture() && !isBinocular;
                     const bool preserve4x3 = (isBinocular && AspectRatio::ArePillarboxBarsEnabled()) || pip;
-                    Draw2D(oShape, 0, GetOpticsColor(this), /*preserveAspect4x3*/ preserve4x3);
+                    // a night sight's reticle glows in the tube's own colour
+                    PackedColor opticsColor = GetOpticsColor(this);
+                    const WeaponType* nightSight = GetCurrentWeaponType();
+                    const ParamEntry* isNight = nightSight ? nightSight->_parClass->FindEntry("opticsNightVision") : nullptr;
+                    if (isNight && static_cast<int>(*isNight) && GEngine->GetNightVision())
+                    {
+                        opticsColor = PackedColor(GEngine->GetNightVisionScreen());
+                    }
+                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3);
                     if (pip)
                     {
                         const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());

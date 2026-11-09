@@ -1122,6 +1122,73 @@ std::string GM2MediumMoves;
 // Each weapon's firing modes as written in its class (variants rewrite them).
 std::map<std::string, std::string> GModeText;
 
+// A reticle as white light on the clear glass, its colour taken away (the mask
+// round the view stays black), and a soft halo round its lines.
+Poseidon::Image GlowingReticle(const Poseidon::Image& rgba)
+{
+    const int w = rgba.width(), h = rgba.height();
+    std::vector<uint8_t> px = rgba.data();
+    std::vector<float> glow(static_cast<size_t>(w) * h, 0.0f), line(glow.size(), 0.0f);
+    for (int i = 0; i < w * h; i++)
+    {
+        const float v = std::max({px[4 * i], px[4 * i + 1], px[4 * i + 2]}) / 255.0f;
+        glow[i] = v * px[4 * i + 3] / 255.0f;
+        px[4 * i] = px[4 * i + 1] = px[4 * i + 2] = static_cast<uint8_t>(v * 255);
+    }
+    constexpr int Reach = 5;
+    for (int pass = 0; pass < 2; pass++)
+    {
+        for (int y = 0; y < h; y++)
+        {
+            float sum = 0;
+            for (int x = -Reach; x < w; x++)
+            {
+                if (x + Reach < w)
+                {
+                    sum += glow[static_cast<size_t>(y) * w + x + Reach];
+                }
+                if (x - Reach - 1 >= 0)
+                {
+                    sum -= glow[static_cast<size_t>(y) * w + x - Reach - 1];
+                }
+                if (x >= 0)
+                {
+                    line[static_cast<size_t>(y) * w + x] = sum / (2 * Reach + 1);
+                }
+            }
+        }
+        for (int x = 0; x < w; x++)
+        {
+            float sum = 0;
+            for (int y = -Reach; y < h; y++)
+            {
+                if (y + Reach < h)
+                {
+                    sum += line[static_cast<size_t>(y + Reach) * w + x];
+                }
+                if (y - Reach - 1 >= 0)
+                {
+                    sum -= line[static_cast<size_t>(y - Reach - 1) * w + x];
+                }
+                if (y >= 0)
+                {
+                    glow[static_cast<size_t>(y) * w + x] = sum / (2 * Reach + 1);
+                }
+            }
+        }
+    }
+    for (int i = 0; i < w * h; i++)
+    {
+        const int halo = static_cast<int>(std::min(1.0f, glow[i] * 2.2f) * 150);
+        if (px[4 * i + 3] < 128 && halo > px[4 * i + 3])
+        {
+            px[4 * i] = px[4 * i + 1] = px[4 * i + 2] = 255;
+            px[4 * i + 3] = static_cast<uint8_t>(halo);
+        }
+    }
+    return Poseidon::Image::FromRGBA(w, h, std::move(px));
+}
+
 std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file)
 {
     // sights over the whole screen 2048 pixels, about the screen's own (crisp at
@@ -1146,6 +1213,15 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
                 std::cerr << "  warning: cannot read " << edited.string() << ", using the drawn sight" << std::endl;
             }
         }
+    }
+    // a night sight's reticle is drawn in the tube's colour by the engine: the
+    // picture holds only how bright it is, with a soft glow round it
+    if (kind == GR::SightKind::PN58 || kind == GR::SightKind::PVS4)
+    {
+        img = GlowingReticle(img.ToRGBA());
+    }
+    if (!GSightFolder.empty())
+    {
         img.Save((GSightFolder / "default" / (file + ".png")).string()); // the picture in use
     }
     // The texture keeps 4 bits a channel: an edited picture (a photograph, a
@@ -9595,7 +9671,7 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                     // (the 1P78's chevron at 300 m, the 1PN58's main one at 100 m)
                     if (kind == GR::SightKind::PN58)
                     {
-                        o << "\t\tzeroRange=100;\n\t\topticsNightVision=1;\n\t\topticsLens[]={0.16,0.004};\n";
+                        o << "\t\tzeroRange=100;\n\t\topticsNightVision=1;\n\t\topticsLens[]={0.16,0.008};\n";
                     }
                     else
                     {
