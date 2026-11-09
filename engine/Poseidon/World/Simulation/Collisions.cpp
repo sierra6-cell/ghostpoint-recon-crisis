@@ -922,6 +922,10 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
 
     // small/big explosion
     bool smallExplosion = !type->explosive;
+    if (!smallExplosion && GSoundScene)
+    {
+        GSoundScene->PlayDistantEcho(pos, std::clamp(std::sqrt(type->hit / 100.0f), 0.6f, 2.0f), true);
+    }
     bool water = pos.Y() < _seaLevelWave + 0.01;
     const float craterTimeCoef = 5;
     if (smallExplosion)

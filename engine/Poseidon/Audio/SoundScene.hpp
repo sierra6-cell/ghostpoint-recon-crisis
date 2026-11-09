@@ -82,6 +82,8 @@ class SoundScene
 		bool accomodate=true
 	);
 	void SimulateSpeedOfSound(IWave *sound);
+	// The echo of a shot or an explosion at `pos`, heard from afar (EffectTuning).
+	void PlayDistantEcho(Vector3Par pos, float strength, bool explosion);
 
 	void AddSound( IWave *wave ); // global sounds (Ref is in SoundScene)
 	void DeleteSound( IWave *wave );

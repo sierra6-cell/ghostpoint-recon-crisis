@@ -27,7 +27,7 @@ struct Vec
 // --- suppression -----------------------------------------------------------
 
 constexpr float StressHalfLife = 4.0f;    // seconds
-constexpr float NearMissRadius = 8.0f;    // a pass within this counts (m)
+constexpr float NearMissRadius = 12.0f;    // a pass within this counts (m)
 constexpr float NearMissStress = 0.35f;   // a round right past the head
 constexpr float HitNearbyStress = 0.5f;   // a man hit within HitNearbyRadius
 constexpr float HitNearbyRadius = 10.0f;  // m

@@ -362,6 +362,10 @@ IWave* SoundScene::OpenAndPlayOnce(const char* filename, Vector3Par pos, Vector3
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/World/World.hpp>
+#include <Random/randomGen.hpp>
+#include <algorithm>
 namespace Poseidon
 {
 
@@ -378,6 +382,50 @@ void SoundScene::SimulateSpeedOfSound(IWave* sound)
     if (skip < 0)
     {
         sound->Skip(skip);
+    }
+}
+
+void SoundScene::PlayDistantEcho(Vector3Par pos, float strength, bool explosion)
+{
+    if (!GScene || !GScene->GetCamera() || GWorld->GetAcceleratedTime() > 1)
+    {
+        return;
+    }
+    using namespace EffectTuning;
+    const float distance = pos.Distance(GScene->GetCamera()->Position());
+    if (distance < EchoMinDistance)
+    {
+        return;
+    }
+    static float nextShot = 0, nextBoom = 0;
+    float& next = explosion ? nextBoom : nextShot;
+    const float now = Glob.time.toFloat();
+    if (now < next && now > next - 2 * EchoEvery) // (a restarted clock does not silence it)
+    {
+        return;
+    }
+    const float nearby = std::clamp((distance - EchoMinDistance) / (EchoFullDistance - EchoMinDistance), 0.0f, 1.0f);
+    const float volume = EchoVolume * strength * nearby / (1 + Square(distance / EchoFarDistance));
+    if (volume < 0.01f)
+    {
+        return;
+    }
+    const ParamEntry* config = Pars.FindEntry("CfgGRBullets");
+    const char* kind = explosion ? "echoBoom" : strength >= EchoHeavyCaliber ? "echoHeavy" : "echoShot";
+    const ParamEntry* list = config ? config->FindEntry(kind) : nullptr;
+    if (!list || list->GetSize() == 0)
+    {
+        return;
+    }
+    next = now + EchoEvery;
+    const int pick = toIntFloor(GRandGen.RandomValue() * list->GetSize()) % list->GetSize();
+    const RString name = (*list)[pick];
+    IWave* wave = OpenAndPlayOnce2D(name, volume, GRandGen.PlusMinus(1, 0.06f), true);
+    if (wave)
+    {
+        // after the sound itself has come this far
+        wave->Skip(-distance * InvSpeedOfSound);
+        AddSound(wave);
     }
 }
 
