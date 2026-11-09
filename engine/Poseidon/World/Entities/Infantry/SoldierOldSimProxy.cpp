@@ -206,6 +206,10 @@ Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform,
                     }
                 }
             }
+            if (LODShapeWithShadow* carried = LauncherModel(weapon))
+            {
+                pshape = carried;
+            }
             weapon = nullptr; // store only primary weapon
         }
     }
@@ -365,6 +369,10 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
                             animFire = &slot._magazine->_type->_animFire;
                         }
                     }
+                }
+                if (LODShapeWithShadow* carried = LauncherModel(weapon))
+                {
+                    pshape = carried;
                 }
                 weapon = nullptr; // store only primary weapon
             }
@@ -656,6 +664,41 @@ bool Man::LaserBeam(Vector3& from, Vector3& to) const
 // half the height), and the fade from the scope to the view around it.
 constexpr float ScopeApertureRadius = 0.47f;
 constexpr float ScopeApertureFade = 0.04f;
+
+// The model of a launcher that has a collapsed form, as his is now (null: it has none).
+LODShapeWithShadow* Man::LauncherModel(const WeaponType* launcher) const
+{
+    if (!launcher || !launcher->_modelCollapsed)
+    {
+        return nullptr;
+    }
+    return _launcherExtended ? launcher->_model : launcher->_modelCollapsed;
+}
+
+// The carried launcher opens out once it is in his hands, ready, and stays
+// open; a new one (none carried in between) starts collapsed.
+void Man::UpdateLauncherExtended()
+{
+    const int index = FindWeaponType(MaskSlotSecondary, MaskSlotPrimary);
+    const WeaponType* launcher = index >= 0 ? GetWeaponSystem(index) : nullptr;
+    if (!launcher || !launcher->_modelCollapsed)
+    {
+        _launcherExtended = false;
+        return;
+    }
+    if (!_launcherExtended && _currentWeapon >= 0 && GetMagazineSlot(_currentWeapon)._weapon == launcher &&
+        _queueMove.Size() == 0 && _primaryFactor >= 0.99f && GetActUpDegree() == ManPosWeapon)
+    {
+        _launcherExtended = true;
+    }
+}
+
+bool Man::CanExtendLauncher() const
+{
+    const int index = FindWeaponType(MaskSlotSecondary, MaskSlotPrimary);
+    const WeaponType* launcher = index >= 0 ? GetWeaponSystem(index) : nullptr;
+    return launcher && launcher->_modelCollapsed && !_launcherExtended;
+}
 
 void Man::DrawNVOptics()
 {

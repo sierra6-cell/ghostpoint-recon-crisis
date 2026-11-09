@@ -325,6 +325,8 @@ public:
 	mutable bool _hasLaserPos = false;
 
 	mutable Ref<LODShapeWithShadow> _model;
+	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)
+	mutable Ref<LODShapeWithShadow> _modelCollapsed;
 	mutable AnimationAnimatedTexture _animFire;
 	mutable int _shapeRef;
 

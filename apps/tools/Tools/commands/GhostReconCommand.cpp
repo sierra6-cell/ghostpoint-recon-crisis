@@ -9998,6 +9998,8 @@ def shown(ob):
         return "_proxy_lod" not in n or n.endswith("_lod0_0m")
     if mode == "gun":
         return any(c.name == "ViewGunner" or c == scene.collection for c in ob.users_collection)
+    if mode.startswith("only_"):
+        return ob.name == mode[5:]
     return True
 meshes = [ob for ob in scene.objects if ob.type == 'MESH' and shown(ob)]
 lines, textures = [], {}
@@ -10037,7 +10039,7 @@ def inherited(ob):
     c = ob.matrix_world @ (sum((v.co for v in ob.data.vertices), mathutils.Vector()) / max(1, len(ob.data.vertices)))
     best = min(grouped, key=lambda g: (g[0] - c).length, default=None)
     return best[1] if best else {}
-levels = [(0, 1.0, 0.0)] if mode in ("part", "weapon") else [(0, 1.0, 0.0), (1, 0.6, 0.0), (2, 0.35, 0.15), (3, 0.2, 0.25)]
+levels = [(0, 1.0, 0.0)] if mode in ("part", "weapon") or mode.startswith("only_") else [(0, 1.0, 0.0), (1, 0.6, 0.0), (2, 0.35, 0.15), (3, 0.2, 0.25)]
 for level, ratio, smallest in levels:
     lines.append("L %d" % level)
     for ob in meshes:
@@ -11554,6 +11556,92 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
 }
 std::map<std::string, std::string> GM2PartModels; // CfgWeapons class -> model
 
+// The M72 LAW from the user's model (<mod>\models\law_updated.blend: the stock
+// law_proxy imported, with LAW_Extended and LAW_Collapsed in its first-person
+// LOD): extended, the stock model with that LOD the user's; collapsed, the
+// user's mesh in every visual LOD. Its CfgWeapons lines, "" without the .blend.
+std::string GLawConfig;
+std::string BuildLaw(const fs::path& cwaDir, const fs::path& staging, const fs::path& work)
+{
+    if (GModelFolder.empty() || FindBlender().empty())
+    {
+        return "";
+    }
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == "law_updated.blend")
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty())
+    {
+        return "";
+    }
+    const std::vector<MLODW::WriterLod> law = ReadStockModel(cwaDir, work / "stock", "law_proxy");
+    M2Dump extended = ReadM2Dump(blend, "only_LAW_Extended", work, {0, 0, 0});
+    M2Dump collapsed = ReadM2Dump(blend, "only_LAW_Collapsed", work, {0, 0, 0});
+    if (law.empty() || !extended.levels.count(0) || !collapsed.levels.count(0) || extended.levels[0].tris.empty() ||
+        collapsed.levels[0].tris.empty())
+    {
+        std::cerr << "  warning: " << blend.filename().string() << " has no LAW_Extended and LAW_Collapsed" << std::endl;
+        return "";
+    }
+    const auto box = [](const auto& points, GR::Vec3& lo, GR::Vec3& hi)
+    {
+        lo = {FLT_MAX, FLT_MAX, FLT_MAX};
+        hi = {-FLT_MAX, -FLT_MAX, -FLT_MAX};
+        for (const auto& p : points)
+        {
+            lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+            hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+        }
+    };
+    GR::Vec3 sLo, sHi, eLo, eHi;
+    box(law.front().points, sLo, sHi);
+    box(extended.levels[0].points, eLo, eHi);
+    // (one shift for both: the collapsed one keeps its place on the tube)
+    const GR::Vec3 shift = Sub(Scale(Add(sLo, sHi), 0.5f), Scale(Add(eLo, eHi), 0.5f));
+    const auto textureOf = [](const M2Dump& dump)
+    {
+        return [&dump](int n) -> std::string
+        {
+            const auto it = dump.textures.find(n);
+            return it == dump.textures.end() ? std::string() : "data\\" + Lower(it->second.first);
+        };
+    };
+    extended.levels[0].groups.assign(extended.levels[0].points.size(), {});
+    collapsed.levels[0].groups.assign(collapsed.levels[0].points.size(), {});
+    fs::create_directories(staging / "w");
+    const auto write = [&](const char* file, bool folded)
+    {
+        std::vector<MLODW::WriterLod> lods = law;
+        for (auto& lod : lods)
+        {
+            const bool firstPerson = std::fabs(lod.resolution - 1100.0f) < 1.0f;
+            if (lod.resolution >= 1e12f || (!folded && !firstPerson))
+            {
+                continue;
+            }
+            MLODW::WriterLod mine;
+            mine.resolution = lod.resolution;
+            mine.properties = lod.properties;
+            const M2Dump& from = folded ? collapsed : extended;
+            AddMesh(mine, from.levels.at(0), textureOf(from), shift);
+            lod = std::move(mine);
+        }
+        const auto bytes = MLODW::WriteMlod(lods);
+        std::ofstream(staging / "w" / (std::string(file) + ".p3d"), std::ios::binary)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+    write("law_ext", false);
+    write("law_col", true);
+    std::cout << "  LAW: " << blend.filename().string() << " (extended and collapsed)" << std::endl;
+    return "\t\tmodel=\"\\gr\\w\\law_ext\";\n\t\tmodelCollapsed=\"\\gr\\w\\law_col\";\n\t\tmodelCollapsedFor=\"\\gr\\w\\law_ext\";\n";
+}
+
 // The Carl Gustav from the user's model (<mod>\models\carlgustaf84.blend: the
 // stock carlgustav84_proxy imported, with the user's parts beside its LODs):
 // the parts its first LOD, each a selection by its object's name (CarlG_Body,
@@ -12768,6 +12856,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     cfg << BuildStockWeapons(cwaDir, staging);
     GM2PartModels = BuildM2Parts(cwaDir, staging, staging.parent_path() / "m2parts");
     GCarlGustafConfig = BuildCarlGustaf(cwaDir, staging, staging.parent_path() / "carlgustaf");
+    GLawConfig = BuildLaw(cwaDir, staging, staging.parent_path() / "law");
     cfg << BuildCrewServedParts();
     cfg << "};\n";
     // The stock models' muzzle flash ("zasleh") is hidden between shots by
@@ -14798,6 +14887,10 @@ void SetupMod(CLI::App& gr)
                         if (std::string(s.className) == "LAWLauncher" || std::string(s.className) == "RPGLauncher")
                         {
                             stock << "\t\tdisposable=1;\n";
+                        }
+                        if (std::string(s.className) == "LAWLauncher")
+                        {
+                            stock << GLawConfig; // (the user's, extended and collapsed: BuildLaw)
                         }
                         // (the Carl Gustav, deriving from the LAW, is reloaded, not
                         // thrown away; the Spigot derives from it)
