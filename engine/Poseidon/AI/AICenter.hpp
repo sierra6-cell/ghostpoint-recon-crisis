@@ -587,4 +587,7 @@ inline bool IsCampaign() {return CurrentBattle && CurrentBattle.GetLength() > 0;
 
 LSError AIGlobalSerialize(ParamArchive &ar);
 
+// Every man of a squad with the weapons listed in CfgGRSquadWeapons in one look.
+void ApplySquadWeaponLooks(AIGroup* grp);
+
 }  // namespace Poseidon

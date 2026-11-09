@@ -26,7 +26,9 @@
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Poseidon/World/MapTypes.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
+#include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/World/Terrain/LandscapeShared.hpp>
 #include <Poseidon/World/World.hpp>
 
 // (Logging.hpp's DebugLog macro would collide with ImGui::DebugLog)
@@ -510,6 +512,21 @@ EntityAI* SquadVoice(const Squad& squad)
 
 // --- the ground ---------------------------------------------------------------
 
+// The height the sea can reach this mission: the tide as the game works it
+// out (the sun and the moon, up to several metres at midday), with room for
+// the waves and for the tide coming in while the mission lasts.
+float HighWater()
+{
+    const LightSun* sun = GScene ? GScene->MainLight() : nullptr;
+    if (!sun)
+    {
+        return maxTide + maxWave;
+    }
+    Vector3Val sunDir = sun->SunDirection();
+    Vector3Val moonDir = sun->MoonDirection();
+    return maxTide * (sunDir[1] * sunDir[1] + moonDir[1] * moonDir[1]) * 0.5f + maxWave + 1.25f;
+}
+
 // Ground a team and a helicopter can be put down on: dry, open (no forest or
 // buildings in the 50 m square or next to it) and gently sloped.
 bool LandingGround(Pos p)
@@ -539,18 +556,25 @@ bool LandingGround(Pos p)
             }
         }
     }
-    return GLandscape->SurfaceY(p.x, p.z) > 1;
+    return GLandscape->SurfaceY(p.x, p.z) > HighWater();
 }
 
-// Ground a soldier or a tent can stand on: dry, not a cliff.
-bool StandingGround(Pos p)
+// Land, not sea, for as long as a mission lasts.
+bool DryLand(Pos p)
 {
     if (!GLandscape)
     {
         return true;
     }
     const GeographyInfo g = GLandscape->GetGeography(int(p.x / LandGrid), int(p.z / LandGrid));
-    return g.u.waterDepth == 0 && g.u.gradient <= 4 && GLandscape->SurfaceY(p.x, p.z) > 0.5f;
+    return g.u.waterDepth == 0 && GLandscape->SurfaceY(p.x, p.z) > HighWater();
+}
+
+// Ground a soldier or a tent can stand on: dry, not a cliff.
+bool StandingGround(Pos p)
+{
+    return DryLand(p) &&
+           (!GLandscape || GLandscape->GetGeography(int(p.x / LandGrid), int(p.z / LandGrid)).u.gradient <= 4);
 }
 
 // A road or track in the 50 m squares within `radius` of `p`.
@@ -1212,13 +1236,18 @@ Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius,
         return spawned;
     }
     spawned.group = group;
+    at = Nearest(at, 500, StandingGround); // (never in the sea, whatever asked for it)
     const char* const* types = side == TWest ? WestTypes : EastTypes;
     for (int i = 0; i < count && i < MaxGroupSize; i++)
     {
         const float a = 2.399963f * i; // golden angle: an even scatter
         const float r = radius * std::sqrt((i + 0.5f) / count);
         // never in the water or on a cliff
-        const Pos p = Nearest({at.x + r * std::cos(a), at.z + r * std::sin(a)}, 60, StandingGround);
+        Pos p = Nearest({at.x + r * std::cos(a), at.z + r * std::sin(a)}, 60, StandingGround);
+        if (!StandingGround(p))
+        {
+            p = at;
+        }
         const char* type = (side == TEast && i == 0 && unitId >= 0 && s_state.FindUnit(unitId) &&
                             s_state.FindUnit(unitId)->kind == UnitKind::Headquarters)
                                ? "OfficerE"
@@ -1226,6 +1255,7 @@ Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius,
                                       : types[(i + firstType) % 8];
         ::CreateUnit(group, type, ToVector(p), "", skill, i == 0 ? RankSergeant : RankPrivate);
     }
+    ApplySquadWeaponLooks(group); // (the Russians' AK-74s, as in a placed mission)
     for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
     {
         if (AIUnit* unit = group->UnitWithID(id))
@@ -1263,7 +1293,7 @@ void MoveTeamTo(Pos at, Pos facing)
         // a wedge behind the leader
         const float side = (i % 2 ? -1.f : 1.f) * 3.f * float((i + 1) / 2);
         const float back = -4.f * float((i + 1) / 2);
-        const Pos p{at.x + rx * side + fx * back, at.z + rz * side + fz * back};
+        const Pos p = Nearest({at.x + rx * side + fx * back, at.z + rz * side + fz * back}, 60, StandingGround);
         GWorld->GetGameState()->VarSet(("gpcampman" + std::to_string(i)).c_str(), GameValueExt(s_team[i].GetLink()));
         script += "gpcampman" + std::to_string(i) + " setPos " + ScriptPos(p) + "; gpcampman" + std::to_string(i) +
                   " setDir " + Num(dir) + "; ";
@@ -1328,6 +1358,10 @@ bool ClearOfObjects(Pos p, float radius)
 // room, which scattered an outpost's layout).
 bool SpawnProp(const char* type, Pos p, float degrees)
 {
+    if (!DryLand(p))
+    {
+        return false;
+    }
     Ref<Entity> veh = GLandscape ? NewNonAIVehicle(type, nullptr) : nullptr;
     if (!veh)
     {
@@ -1897,7 +1931,7 @@ void WriteBriefing()
     // the recon report's form from the action menu
     std::ofstream(folder / "gpcampreport.sqs", std::ios::binary) << "gpcampreport = true\n";
     // the end of a mission, done: the camera once round the objective at
-    // 70 m and 25 m up (gpcampox, gpcampoz), a fade to black and back in,
+    // 70 m and 25 m up, 16 s (long enough for the last radio calls) (gpcampox, gpcampoz), a fade to black and back in,
     // as the stock missions' outros do it (a script: the campaign's own
     // update does not run while a camera effect is on)
     std::ofstream(folder / "gpcampoutro.sqs", std::ios::binary)
@@ -1908,13 +1942,14 @@ void WriteBriefing()
            "_c camSetFOV 0.7\n"
            "_c camCommit 0\n"
            "@camCommitted _c\n"
-           "_c camSetPos [gpcampox - 70, gpcampoz, 25]\n"
-           "_c camCommit 3\n"
+           "_a = 180\n"
+           "#orbit\n"
+           "_a = _a + 45\n"
+           "?_a == 540: titleCut [\"\", \"BLACK OUT\", 2]\n"
+           "_c camSetPos [gpcampox + 70 * (sin _a), gpcampoz + 70 * (cos _a), 25]\n"
+           "_c camCommit 2\n"
            "@camCommitted _c\n"
-           "_c camSetPos [gpcampox, gpcampoz + 70, 25]\n"
-           "_c camCommit 3\n"
-           "titleCut [\"\", \"BLACK OUT\", 2]\n"
-           "@camCommitted _c\n"
+           "?_a < 540: goto \"orbit\"\n"
            "player cameraEffect [\"terminate\", \"back\"]\n"
            "camDestroy _c\n"
            "titleCut [\"\", \"BLACK IN\", 1]\n"
@@ -2254,8 +2289,11 @@ void SpawnDefenceLine(const Unit& u, int& budget)
         SpawnProp("ACamp", tent, line.facing + 180);
     }
     const bool lit = !DefenceAlert(s_state, u.pos, s_mission.start);
-    Exec("gpcampfire = \"Fire\" createVehicle " + ScriptPos(fire) + "; gpcampfire setPos " + ScriptPos(fire) +
-         "; gpcampfire inflame " + (lit ? "true" : "false"));
+    if (DryLand(fire))
+    {
+        Exec("gpcampfire = \"Fire\" createVehicle " + ScriptPos(fire) + "; gpcampfire setPos " + ScriptPos(fire) +
+             "; gpcampfire inflame " + (lit ? "true" : "false"));
+    }
 
     int n = std::min({u.strength, MaxGroupSize, budget});
     budget -= n;
@@ -2314,9 +2352,12 @@ int BuildStrongpoints(const Unit& garrison, int count, int men)
                                   (static_cast<uint32_t>(s_state.turn) * 40503u);
             const char* gunClass = (roll % 1000) / 1000.0f < agsChance ? "GR_AGS17" : "GR_NSV";
             const Pos mg{p.x + std::cos(a) * 3, p.z - std::sin(a) * 3};
-            GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(pair.soldiers[0].GetLink())));
-            Exec(std::string("gpcampmg = \"") + gunClass + "\" createVehicle " + ScriptPos(mg) + "; gpcampmg setPos " + ScriptPos(mg) +
-                 "; gpcampmg setDir " + Num(facing) + "; gpcampman moveInGunner gpcampmg");
+            if (DryLand(mg))
+            {
+                GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(pair.soldiers[0].GetLink())));
+                Exec(std::string("gpcampmg = \"") + gunClass + "\" createVehicle " + ScriptPos(mg) + "; gpcampmg setPos " +
+                     ScriptPos(mg) + "; gpcampmg setDir " + Num(facing) + "; gpcampman moveInGunner gpcampmg");
+            }
         }
         s_spawned.push_back(std::move(pair));
         used += 2;
@@ -2376,8 +2417,11 @@ void SpawnOurPresence()
             SpawnProp("ACamp", at(0, -35), camp.facing + 180);
         }
         const Pos fire = at(0, -22);
-        Exec("gpcampfire = \"Fire\" createVehicle " + ScriptPos(fire) + "; gpcampfire setPos " + ScriptPos(fire) +
-             "; gpcampfire inflame " + (s_night ? "false" : "true"));
+        if (DryLand(fire))
+        {
+            Exec("gpcampfire = \"Fire\" createVehicle " + ScriptPos(fire) + "; gpcampfire setPos " + ScriptPos(fire) +
+                 "; gpcampfire inflame " + (s_night ? "false" : "true"));
+        }
         Spawned guard = SpawnGroup(TWest, OurGarrison, 4, at(0, -1), 6, 0.5f);
         Waypoints(guard.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setFormDir " + Num(camp.facing) +
                                    "; {_x setUnitPos \"DOWN\"; _x stop true} forEach units gpcampgroup");

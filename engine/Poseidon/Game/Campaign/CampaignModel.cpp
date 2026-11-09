@@ -1037,18 +1037,28 @@ std::string FeatureText(uint32_t features)
 int SiteValue(uint32_t features)
 {
     int value = 100;
-    value += features & FeatureAirfield ? 150 : 0;
-    value += features & FeatureMilitaryBase ? 100 : 0;
-    value += features & FeaturePort ? 75 : 0;
-    value += features & FeatureHighGround ? 50 : 0;
-    value += features & FeatureFuel ? 25 : 0;
-    value += features & FeatureHospital ? 25 : 0;
+    value += features & FeatureAirfield ? 100 : 0;
+    value += features & FeatureMilitaryBase ? 75 : 0;
+    value += features & FeaturePort ? 50 : 0;
+    value += features & FeatureHighGround ? 25 : 0;
+    value += features & FeatureFuel ? 15 : 0;
+    value += features & FeatureHospital ? 15 : 0;
     return value;
 }
 
 int SiteManpower(uint32_t features)
 {
     return ManpowerForSite + (features & (FeatureAirfield | FeatureMilitaryBase | FeaturePort) ? 30 : 0);
+}
+
+int SiteManpowerPerTurn(uint32_t features)
+{
+    int value = 1;
+    value += features & FeatureAirfield ? 3 : 0;
+    value += features & FeatureHighGround ? 1 : 0;
+    value += features & FeatureFuel ? 1 : 0;
+    value += features & FeatureHospital ? 1 : 0;
+    return value;
 }
 
 int GarrisonFor(uint32_t features)
@@ -1063,6 +1073,40 @@ int GarrisonFor(uint32_t features)
     return extra;
 }
 
+int ReportLineManpower(const ReportLine& line)
+{
+    if (line.kind == ReportKind::Armour || line.kind == ReportKind::Aircraft)
+    {
+        return 3;
+    }
+    if (line.kind != ReportKind::Infantry)
+    {
+        return 2;
+    }
+    return line.count >= 10 ? 3 : line.count >= 4 ? 2 : 1;
+}
+
+int ReportManpower(const MissionResult& result)
+{
+    int total = 0;
+    for (const ReportLine& line : result.report)
+    {
+        total += line.right ? ReportLineManpower(line) : 0;
+    }
+    return std::min(total, ReportManpowerMax);
+}
+
+int OtherSquadLossCost(int lossCost)
+{
+    return lossCost - lossCost * 2 / 5; // 5: 3, with a hospital 3: 2
+}
+
+int LossManpower(const MissionOffer& offer, const MissionResult& result)
+{
+    const int others = std::max(0, result.supportLost) + std::max(0, result.garrisonLost) + std::max(0, result.m2Lost);
+    return std::max(0, result.friendlyLost) * offer.lossCost + others * OtherSquadLossCost(offer.lossCost);
+}
+
 int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
 {
     int delta = 0;
@@ -1071,12 +1115,14 @@ int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
         delta -= offer.friendlySupport / FireTeam * SupportTeamCost;
         delta -= offer.m2Team ? M2TeamCost : 0;
     }
-    delta -= (std::max(0, result.supportLost) + std::max(0, result.friendlyLost) + std::max(0, result.garrisonLost) +
-              std::max(0, result.m2Lost)) *
-             offer.lossCost;
+    delta -= LossManpower(offer, result);
     if (result.objectiveDone && offer.type == MissionType::Assault)
     {
         delta += SiteManpower(offer.siteFeatures);
+    }
+    if (offer.type == MissionType::Recon)
+    {
+        delta += (result.objectiveDone ? ReconManpower : 0) + ReportManpower(result);
     }
     return delta;
 }
@@ -1464,12 +1510,12 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     }
     for (const EnemyLoss& loss : result.enemyLosses)
     {
-        points += 10 * loss.killed;
+        points += RequisitionPerKill * loss.killed;
     }
     if (result.friendlyStart > 0)
     {
         const int alive = std::max(0, result.friendlyStart - result.friendlyLost);
-        points += 50 * alive / result.friendlyStart;
+        points += RequisitionTeamBack * alive / result.friendlyStart;
     }
     if (result.documents)
     {
@@ -1835,13 +1881,24 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
         if (const int lost = result.supportLost + result.friendlyLost + result.garrisonLost + result.m2Lost; lost > 0)
         {
-            why += (why.empty() ? "" : ", ") + std::to_string(lost * offer.lossCost) + " for " + std::to_string(lost) +
+            why += (why.empty() ? "" : ", ") + std::to_string(LossManpower(offer, result)) + " for " + std::to_string(lost) +
                    (lost == 1 ? " man" : " men") + " lost";
         }
         if (result.objectiveDone && offer.type == MissionType::Assault)
         {
             why += (why.empty() ? "" : ", ") + std::string("+") + std::to_string(SiteManpower(offer.siteFeatures)) + " for " +
                    siteName;
+        }
+        if (offer.type == MissionType::Recon)
+        {
+            if (result.objectiveDone)
+            {
+                why += (why.empty() ? "" : ", ") + std::string("+") + std::to_string(ReconManpower) + " for the recon";
+            }
+            if (const int fromReport = ReportManpower(result); fromReport > 0)
+            {
+                why += (why.empty() ? "" : ", ") + std::string("+") + std::to_string(fromReport) + " for the report";
+            }
         }
         if (!why.empty())
         {
@@ -2057,6 +2114,17 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         {
             lines.push_back("Word is the enemy is digging in: defence lines in the treelines round its towns.");
         }
+    }
+
+    {
+        int fromSites = 0;
+        for (const Site& held : state.sites)
+        {
+            fromSites += held.owner == Side::West ? SiteManpowerPerTurn(held.features) : 0;
+        }
+        state.manpower += ManpowerPerTurn + fromSites;
+        lines.push_back("Replacements have come in: +" + std::to_string(ManpowerPerTurn + fromSites) + " manpower (" +
+                        std::to_string(fromSites) + " from the sites held).");
     }
 
     // the strategic points held: the port's and the base's trickle, and what
@@ -2347,7 +2415,7 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
             attack.strength = std::max(Rearguard, attack.strength - RandInt(state, 1, 3));
             const std::string name = site->name;
             Occupy(state, attack, *site);
-            const int cost = CounterattackHolders * lossCost;
+            const int cost = CounterattackHolders * OtherSquadLossCost(lossCost);
             state.manpower = std::max(0, state.manpower - cost);
             lines.push_back("With no one sent to hold it, " + name + " has fallen to the counterattack (-" +
                             std::to_string(cost) + " manpower).");
