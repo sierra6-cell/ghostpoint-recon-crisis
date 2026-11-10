@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from gpisland import config, heightmap, lzss, preview, roads, world_config, wrp  # noqa: E402
+from gpisland import catalogue, config, heightmap, lzss, preview, roads, settle, world_config, wrp  # noqa: E402
 from gpisland.classify import Classifier, road_length  # noqa: E402
 from gpisland.enlarge import Anchor, Options, enlarge, transform_point  # noqa: E402
 
@@ -379,6 +379,133 @@ class RoadTests(unittest.TestCase):
         _, placed, _ = roads.relay(isl, lambda x, z: None, Classifier())
         self.assertEqual(placed[-1].base, "asfaltka6konec")
         self.assertEqual(sum("konec" in p.base for p in placed), 1)
+
+
+HOUSES = {
+    "o\\hous\\domek_sedy.p3d": catalogue.Building("o\\hous\\domek_sedy.p3d", "small house", 10.2, 5.9, 7.5, 1, 7, "house", "Dum05", 0.0, -3.0),
+    "o\\hous\\domek_zluty.p3d": catalogue.Building("o\\hous\\domek_zluty.p3d", "small house", 12.8, 7.7, 7.8, 1, 10, "house", "Dum07", 0.0, 3.9),
+    "o\\hous\\stodola2.p3d": catalogue.Building("o\\hous\\stodola2.p3d", "barn", 10.2, 6.6, 7.9, 3, 7, "house", "Bar", 5.1, 0.0),
+    "data3d\\ryb_domek.p3d": catalogue.Building("data3d\\ryb_domek.p3d", "shed", 6.8, 6.3, 6.1, 1, 4, "house", "Ryb", 0.0, -3.1),
+    "data3d\\statek_hl_bud.p3d": catalogue.Building("data3d\\statek_hl_bud.p3d", "small house", 8.35, 13.28, 10.3, 0, 0, "house", "Hl"),
+    "data3d\\statek_kulna.p3d": catalogue.Building("data3d\\statek_kulna.p3d", "shed", 6.6, 6.3, 7.8, 0, 0, "house", "Ku"),
+    "data3d\\hospital.p3d": catalogue.Building("data3d\\hospital.p3d", "landmark", 20.9, 29.8, 6.8, 0, 0, "house", "Ho"),
+    "data3d\\bouda2.p3d": catalogue.Building("data3d\\bouda2.p3d", "shed", 5.9, 5.4, 3.9, 0, 0, "", "Bo"),
+    "data3d\\ohrada_sama.p3d": catalogue.Building("data3d\\ohrada_sama.p3d", "fence", 4.0, 0.4, 1.2, 0, 0, "", ""),
+}
+
+
+class CatalogueTests(unittest.TestCase):
+    def test_enterable_needs_everything(self):
+        self.assertTrue(HOUSES["o\\hous\\domek_sedy.p3d"].enterable)
+        self.assertFalse(HOUSES["data3d\\statek_kulna.p3d"].enterable)
+        no_class = catalogue.Building("x.p3d", "small house", 5, 5, 5, 1, 2, "house", "")
+        self.assertFalse(no_class.enterable)  # without a CfgVehicles class it is a plain object
+
+    def test_parsing_tool_output(self):
+        self.assertEqual(catalogue.shape_name("\\O\\Hous\\Domek_sedy"), "o\\hous\\domek_sedy.p3d")
+        self.assertEqual(catalogue.shape_name("dum01"), "data3d\\dum01.p3d")
+        text = "LOD 1 (Resolution: 4e+15)\n  [0] in1 (1 points)\n  [1] pos1 (1 points)\n  [2] pos2 (1 points)\nLOD 2 (Resolution: 1e+13)\n  [0] in2 (1 points)\n"
+        self.assertEqual(catalogue.parse_inspect(text), (1, 2))
+        self.assertEqual(catalogue.parse_profile("  x -1.00..-0.50: y 0.00..3.00  z -2.00..4.00\n  x 2.00..2.50: y 1.00..5.00  z 0.00..1.00\n"), (3.5, 6.0, 5.0))
+
+    def test_vehicle_classes(self):
+        got = catalogue.vehicle_classes(['class CfgVehicles { class Dum05 { model="\\O\\Hous\\Domek_sedy"; }; class Plain; };'])
+        self.assertEqual(got, {"o\\hous\\domek_sedy.p3d": "Dum05"})
+
+
+class SettleTests(unittest.TestCase):
+    def test_auto_swaps(self):
+        placed = {m: 1 for m in HOUSES if m.startswith("data3d") and "ohrada" not in m}
+        table, skipped = settle.auto_swaps(HOUSES, placed)
+        self.assertEqual(table["data3d\\statek_hl_bud.p3d"], "o\\hous\\domek_zluty.p3d")  # the biggest that fits, turned
+        self.assertEqual(table["data3d\\statek_kulna.p3d"], "data3d\\ryb_domek.p3d")
+        self.assertIn("landmark", skipped["data3d\\hospital.p3d"])
+        self.assertIn("fits", skipped["data3d\\bouda2.p3d"])
+        self.assertNotIn("data3d\\ryb_domek.p3d", table)
+
+    def test_swap_table_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "s.txt"
+            settle.save_swaps({"a.p3d": "b.p3d"}, {"c.p3d": "no"}, p)
+            self.assertEqual(settle.load_swaps(p), {"a.p3d": "b.p3d"})
+
+    def test_rects(self):
+        a = settle.Rect(0, 0, 5, 2, 1, 0)
+        turned = settle.Rect(0, 6, 5, 2, math.cos(math.pi / 2), math.sin(math.pi / 2))
+        self.assertTrue(a.overlaps(turned))
+        self.assertFalse(a.overlaps(settle.Rect(0, 6, 5, 2, 1, 0)))
+        self.assertFalse(a.overlaps(settle.Rect(12, 0, 5, 2, 1, 0)))
+
+    def _world(self):
+        isl = wrp.Island.flat(256, 20.0)
+        road, x, z, a = lay_stock_road(isl, 2000.0, 2000.0, math.pi / 2, ["silnice25"] * 16)
+        far, *_ = lay_stock_road(isl, 3000.0, 6000.0, math.pi / 2, ["silnice25"] * 60, oid=500)
+        oid = 900
+        houses = []
+        for i in range(10):  # a street of non-enterable farmhouses
+            for side in (-1, 1):
+                h = wrp.WorldObject(oid, r"data3d\statek_hl_bud.p3d", ident(2030 + 34 * i, 30, 2000 + side * 20))
+                houses.append(h)
+                oid += 1
+        isl.objects = road + far + houses
+        town = Anchor("Town", 2200.0, 2000.0, 300.0, shift=(0.0, 0.0))
+        town.buildings = len(houses)
+        return isl, town, road + far
+
+    def test_settle(self):
+        isl, town, relaid = self._world()
+        table = {"data3d\\statek_hl_bud.p3d": "o\\hous\\domek_zluty.p3d"}
+        before = {id(o): (o.x, o.z) for o in isl.objects if "statek" in o.name}
+        rep = settle.settle(isl, [town], HOUSES, table, Classifier(), G, settle.SettleOptions(growth=0.75, hamlet_spacing=(300.0, 500.0)), relaid=relaid[16:])
+        swapped = [o for o in isl.objects if "domek_zluty" in o.name and id(o) in before]
+        self.assertEqual(len(swapped), 20)
+        for o in swapped:  # same place, turned a quarter, and high enough for the engine to drop it
+            self.assertEqual((o.x, o.z), before[id(o)])
+            self.assertAlmostEqual(abs(o.matrix[6]), 1.0, places=6)
+            self.assertGreater(o.y, 20.0)
+        self.assertEqual((rep.buildings_before, rep.enterable_before), (20, 0))
+        self.assertEqual(rep.towns[0][:2], ("Town", 20))
+        self.assertGreaterEqual(rep.towns[0][2], 10)
+        self.assertGreater(rep.streets, 0)
+        self.assertGreater(len(rep.hamlets), 0)
+        self.assertGreater(rep.enterable_after, 20)
+        # every road joins up, apart from free road ends
+        road = [o for o in isl.objects if Classifier().kind(o.name) == "road"]
+        loose = joined(road)
+        arms = sum(len(roads.ROAD_MODELS[Classifier().base(o.name)]) > 2 for o in road)
+        ends = sum("konec" in o.name for o in road)
+        self.assertLessEqual(len(loose), 2 * 2 + ends + arms)
+        for h in rep.hamlets:
+            near = [o for o in isl.objects if Classifier().kind(o.name) == "building" and math.hypot(o.x - h.x, o.z - h.z) < 45]
+            self.assertEqual(len(near), h.buildings)
+            self.assertGreaterEqual(h.buildings, 3)
+
+    def test_doors_face_the_given_way(self):
+        for b in HOUSES.values():
+            if not b.entries:
+                continue
+            for fx, fz in ((1.0, 0.0), (0.0, -1.0), (-0.6, 0.8)):
+                angle, _, _ = settle._facing(b, fx, fz)
+                dx, dz = roads._rot(b.door_x, b.door_z, angle)
+                self.assertGreater((dx * fx + dz * fz) / math.hypot(dx, dz), 0.99)
+
+    def test_nothing_overlaps(self):
+        isl, town, relaid = self._world()
+        settle.settle(isl, [town], HOUSES, {}, Classifier(), G, settle.SettleOptions(growth=1.0), relaid=relaid[16:])
+        cls = Classifier()
+        rects = [settle.object_rect(o, HOUSES[o.name.lower()].width / 2, HOUSES[o.name.lower()].depth / 2)
+                 for o in isl.objects if cls.kind(o.name) == "building"]
+        for i, a in enumerate(rects):
+            for b in rects[i + 1:]:
+                self.assertFalse(a.overlaps(b))
+
+    def test_hamlets_named_in_config(self):
+        eden = world_config.find_world(config.parse(CONFIG), "Eden")
+        big, blocks, _ = enlarge(synthetic_island(), world_config.anchors_from_names(eden), Options(detail=0.0))
+        text, _ = world_config.new_world_class(eden, "EdenXL", blocks, "Everon XL", [settle.Hamlet("Beaumont", 100.0, 200.0, 4)])
+        place = config.parse(text).get("CfgWorlds", "EdenXL", "Names", "Hamlet01")
+        self.assertEqual(place.get("name"), "Beaumont")
+        self.assertEqual(place.get("position"), [100, 200, 30])
 
 
 class HeightmapTests(unittest.TestCase):

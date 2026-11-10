@@ -34,6 +34,7 @@ from .classify import Classifier, road_length
 from .roads import Stats as RoadStats
 from .roads import centreline
 from .roads import relay as relay_roads
+from .settle import SettleOptions, SettleReport, settle
 from .wrp import Island, WorldObject
 
 SCALE = 2
@@ -67,13 +68,17 @@ class Options:
     height_scale: float = 1.0  # multiplies land above sea level
     detail: float = 1.5  # metres of noise added to stretched land
     seed: int = 1
-    blend: float = 150.0  # metres over which a town's copied ground blends into the stretched land
+    blend: float = 300.0  # metres over which a town's copied ground blends into the stretched land
+    merge_margin: float = 150.0  # towns closer than this after moving become one block
     min_buildings: int = 4  # fewer buildings than this near a name: not moved whole
     search_radius: float = 700.0  # how far from a town centre to look for its buildings
     min_radius: float = 120.0
     max_radius: float = 650.0
     relay_roads: bool = True  # lay continuous chains of road pieces outside towns
     road_clearance: float = 5.0  # metres kept free of trees and bushes either side of a new road
+    catalogue: dict | None = None  # building catalogue: with one, buildings are swapped and towns grown
+    swaps: dict | None = None  # old model -> enterable replacement
+    settle: SettleOptions | None = None
 
 
 @dataclass
@@ -85,6 +90,7 @@ class Report:
     objects_in: int = 0
     objects_out: int = 0
     roads: RoadStats | None = None
+    settle: SettleReport | None = None
 
     def count(self, key: str, n: int = 1) -> None:
         self.actions[key] = self.actions.get(key, 0) + n
@@ -95,6 +101,8 @@ class Report:
         lines.append("Actions: " + ", ".join(f"{k} {v}" for k, v in sorted(self.actions.items())))
         if self.roads is not None:
             lines.append(self.roads.text())
+        if self.settle is not None:
+            lines.append(self.settle.text())
         lines.append(f"Towns moved whole ({len(self.blocks)}):")
         for b in self.blocks:
             extra = f" (with {', '.join(b.merged)})" if b.merged else ""
@@ -134,7 +142,7 @@ def _size_blocks(island: Island, anchors: list[Anchor], cls: Classifier, opt: Op
             for j in range(i + 1, len(blocks)):
                 a, b = blocks[i], blocks[j]
                 d = math.hypot(a.x - b.x, a.z - b.z)
-                if SCALE * d < a.radius + b.radius + 2 * opt.blend:
+                if SCALE * d < a.radius + b.radius + 2 * opt.merge_margin:
                     wa, wb = max(a.buildings, 1), max(b.buildings, 1)
                     cx = (a.x * wa + b.x * wb) / (wa + wb)
                     cz = (a.z * wa + b.z * wb) / (wa + wb)
@@ -331,6 +339,7 @@ def enlarge(
     replaced: set[int] = set()
     road_names: dict[str, str] = {}
     road_points: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    relaid: list[WorldObject] = []
     cell = 10.0
     if opt.relay_roads:
         replaced, new_roads, report.roads = relay_roads(
@@ -341,7 +350,8 @@ def enlarge(
             ca, sa = math.cos(p.angle), math.sin(p.angle)
             name = road_names.get(p.base, f"data3d\\{p.base}.p3d")
             matrix = [ca, 0.0, -sa, 0.0, 1.0, 0.0, sa, 0.0, ca, p.x, big.height_at(p.x, p.z, g), p.z]
-            out.append(WorldObject(next_id, name, matrix))
+            relaid.append(WorldObject(next_id, name, matrix))
+            out.append(relaid[-1])
             next_id += 1
             for x, z in centreline(p):
                 road_points.setdefault((int(x // cell), int(z // cell)), []).append((x, z))
@@ -411,5 +421,8 @@ def enlarge(
                 out.append(p)
             report.count(f"{kind} moved")
     big.objects = [o for o in out if o is not None]
+    if opt.catalogue is not None:
+        names = {a.name.lower() for a in anchors}
+        report.settle = settle(big, blocks, opt.catalogue, opt.swaps or {}, cls, g, opt.settle, relaid, names)
     report.objects_out = len(big.objects)
     return big, blocks, report

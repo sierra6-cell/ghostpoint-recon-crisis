@@ -110,7 +110,7 @@ def _move_positions(cls: config.ConfigClass, blocks, changed: list[str], path: s
             changed.append(here)
 
 
-def new_world_class(world_cls: config.ConfigClass, new_name: str, blocks, description: str) -> tuple[str, list[str]]:
+def new_world_class(world_cls: config.ConfigClass, new_name: str, blocks, description: str, hamlets=()) -> tuple[str, list[str]]:
     """CfgWorlds text for the enlarged island: derives from the stock island and
     overrides its file name and whatever moved (every *Position entry, including
     Names, and the airfield taxi paths). A CfgWorldList entry puts it in the game's
@@ -122,6 +122,12 @@ def new_world_class(world_cls: config.ConfigClass, new_name: str, blocks, descri
     for path in changed:
         top = path.split(".", 1)[0]
         moved.entries[top] = body.entries[top]
+    names = moved.entries.get("Names")
+    for i, h in enumerate(hamlets, 1):
+        place = config.ConfigClass(f"Hamlet{i:02d}")
+        place.entries["name"] = h.name
+        place.entries["position"] = [round(h.x, 2), round(h.z, 2), 30]
+        names.entries[place.name] = place
     moved.entries["worldName"] = f"{new_name.lower()}.wrp"  # otherwise inherited: the stock island would load
     moved.entries["description"] = description
     root = config.ConfigClass("CfgWorlds")

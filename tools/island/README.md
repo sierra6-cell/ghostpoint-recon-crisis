@@ -12,6 +12,8 @@ python -m unittest discover -s tests      # the tests (synthetic islands, no gam
 | `inspect eden.wrp` | Format, grid, height range, texture and object counts. |
 | `classify eden.wrp [--rules r.txt]` | Every model on the island, how many, and what `enlarge` will do with it (forest, tree, bush, road, bridge, building, fence, other). |
 | `enlarge eden.wrp --config config.cpp --world Eden --name EdenXL -o out --preview` | Builds the island at twice the width (see below). Writes `edenxl.wrp`, `edenxl_cfgworlds.cpp`, `edenxl_report.txt` and, with `--preview`, `edenxl_preview.png`. |
+| `buildings --tools T --models prefix=folder --config c.cpp -o buildings.tsv` | Catalogues the game's building models from extracted files: size, role, door, and whether soldiers can enter. See `docs/ISLAND-XL.md`. |
+| `swaps eden.wrp --catalogue buildings.tsv -o swaps.txt` | Writes an editable table of enterable replacements for an island's buildings. |
 | `heightmap-export edenxl.wrp h.png` | Heights as a 16-bit grayscale PNG, one pixel per grid point, north up. The height range is stored in the PNG. |
 | `heightmap-import edenxl.wrp h.png -o edenxl.wrp` | Reads an edited PNG back. Every object keeps its height above the ground. Pass `--min/--max` if the editor dropped the range. |
 | `preview edenxl.wrp out.png` | Top-down picture: relief, sea, buildings (red), roads (dark), woods (green). |
@@ -27,6 +29,7 @@ The engine needs square, power-of-two grids, so 256 cells become 512 at the same
 - **Woods are copied onto the 2x2 cells**, so they stay as dense as before. Single trees and bushes get some jitter and a random turn.
 - **Roads outside towns are re-laid (`gpisland/roads.py`).** Town streets move with their towns and crossings move like other objects. Each run of road between them gets a new chain of stock pieces along its doubled centreline, in the original road type. The pieces join where the engine joins them (connection points from the models' memory points, within 1 m), and a leftover gap at the far end is spread over all the joints. Trees and bushes are kept 5 m off the new roads. A chain that can't be laid is listed in the report and falls back to doubled straights and moved curves.
 - **Everything else outside towns is moved to twice its position.**
+- **With `--catalogue`:** non-enterable buildings are swapped per the `--swaps` table (same footprint, door to the road). Each town grows by `--growth` (0.75) with new streets joined to its roads by real junction pieces, and lots with fences and fruit trees. Farm hamlets of 3 to 8 buildings go along the country roads, on flat open ground, every 1.5 to 3 km, each with a `Names` entry.
 - Objects keep their ids. Copies and re-laid road pieces get new ids above the old maximum.
 
 ## Model names

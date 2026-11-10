@@ -15,7 +15,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import config, heightmap, preview, world_config, wrp
+from . import catalogue, config, heightmap, preview, settle, world_config, wrp
 from .classify import Classifier, load_rules
 from .enlarge import Options, enlarge
 
@@ -72,6 +72,10 @@ def cmd_enlarge(args) -> int:
         seed=args.seed,
         blend=args.blend,
     )
+    if args.catalogue:
+        opt.catalogue = catalogue.load(args.catalogue)
+        opt.swaps = settle.load_swaps(args.swaps) if args.swaps else {}
+        opt.settle = settle.SettleOptions(growth=args.growth, seed=args.seed)
     big, blocks, report = enlarge(isl, anchors, opt, _classifier(args))
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
@@ -79,7 +83,10 @@ def cmd_enlarge(args) -> int:
     wrp.write(big, wrp_path)
     print(f"Wrote {wrp_path}: {big.grid} x {big.grid} cells, {len(big.objects)} objects")
     if world_cls is not None:
-        text, changed = world_config.new_world_class(world_cls, args.name, blocks, args.description or f"{world_cls.get('description') or args.world} XL")
+        hamlets = report.settle.hamlets if report.settle else ()
+        text, changed = world_config.new_world_class(
+            world_cls, args.name, blocks, args.description or f"{world_cls.get('description') or args.world} XL", hamlets
+        )
         cfg_path = out / f"{args.name.lower()}_cfgworlds.cpp"
         cfg_path.write_text(text, encoding="latin-1")
         print(f"Wrote {cfg_path} (moved: {', '.join(changed) or 'nothing'})")
@@ -90,6 +97,25 @@ def cmd_enlarge(args) -> int:
         pv = out / f"{args.name.lower()}_preview.png"
         preview.render(big, pv, args.grid, args.preview_size, [(b.new_x, b.new_z, b.radius) for b in blocks])
         print(f"Wrote {pv}")
+    return 0
+
+
+def cmd_buildings(args) -> int:
+    roots = dict(pair.split("=", 1) for pair in args.models)
+    texts = [Path(c).read_text(encoding="latin-1") for c in args.config]
+    items = catalogue.build(args.tools, roots, texts)
+    catalogue.save(items, args.output)
+    print(f"Wrote {args.output}: {len(items)} models, {sum(b.enterable for b in items)} enterable")
+    return 0
+
+
+def cmd_swaps(args) -> int:
+    isl = wrp.read(args.input, args.grid)
+    cls = _classifier(args)
+    placed = Counter(o.name.lower() for o in isl.objects if cls.kind(o.name) == "building")
+    table, skipped = settle.auto_swaps(catalogue.load(args.catalogue), placed)
+    settle.save_swaps(table, skipped, args.output)
+    print(f"Wrote {args.output}: {len(table)} models swapped, {len(skipped)} left as they are")
     return 0
 
 
@@ -139,13 +165,29 @@ def main(argv=None) -> int:
     s.add_argument("--airfield-radius", type=float, default=1200.0, help="keep this much around the ILS point whole (0: off)")
     s.add_argument("--height-scale", type=float, default=1.0, help="make land this many times taller")
     s.add_argument("--detail", type=float, default=1.5, help="metres of small-scale relief added to stretched land")
-    s.add_argument("--blend", type=float, default=150.0, help="metres to blend a town's ground into stretched land")
+    s.add_argument("--blend", type=float, default=300.0, help="metres to blend a town's ground into stretched land")
+    s.add_argument("--catalogue", help="building catalogue (gpisland buildings): swap buildings, grow towns, add hamlets")
+    s.add_argument("--swaps", help="old model / enterable replacement table (gpisland swaps)")
+    s.add_argument("--growth", type=float, default=0.75, help="new buildings per existing building in a town")
     s.add_argument("--seed", type=int, default=1)
     s.add_argument("--rules", help="classification rules file")
     s.add_argument("--preview", action="store_true", help="also draw a preview PNG")
     s.add_argument("--preview-size", type=int, default=1024)
     s.add_argument("-o", "--output", default=".", help="output folder")
     s.set_defaults(func=cmd_enlarge)
+
+    s = sub.add_parser("buildings", help="catalogue the game's building models")
+    s.add_argument("--tools", required=True, help="path of PoseidonTools.exe")
+    s.add_argument("--models", action="append", required=True, help="game prefix=folder of extracted .p3d, e.g. o\\hous=out\\hous")
+    s.add_argument("--config", action="append", required=True, help="a config as text, with CfgVehicles (repeatable)")
+    s.add_argument("-o", "--output", required=True)
+    s.set_defaults(func=cmd_buildings)
+
+    s = sub.add_parser("swaps", help="write an editable table of building swaps for an island")
+    s.add_argument("input")
+    s.add_argument("--catalogue", required=True)
+    s.add_argument("-o", "--output", required=True)
+    s.set_defaults(func=cmd_swaps)
 
     s = sub.add_parser("heightmap-export", help="write the heights as a 16-bit PNG")
     s.add_argument("input")
