@@ -5450,6 +5450,33 @@ void WriteBody(std::ostringstream& cfg, const std::vector<std::string>& body,
     }
 }
 
+// A grenade launcher's sight, the user's picture for each range
+// (<mod>\sights\<prefix>_050.png ... _250.png): the lines for its muzzle, none
+// without the pictures.
+std::vector<std::pair<std::string, std::string>> GrenadeSightValues(const fs::path& staging, const std::string& prefix)
+{
+    if (GSightFolder.empty() || !fs::exists(GSightFolder / (prefix + "_050.png")))
+    {
+        return {};
+    }
+    std::string ranges, models, first;
+    for (int range = 50; range <= 250; range += 50)
+    {
+        char file[32];
+        std::snprintf(file, sizeof(file), "%s_%03d", prefix.c_str(), range);
+        const std::string picture = WriteSight(staging, GR::SightKind::AK, UnmagnifiedSightZoom, file);
+        first = first.empty() ? picture : first;
+        ranges += (ranges.empty() ? "" : ",") + std::to_string(range);
+        models += (models.empty() ? "\"" : ",\"") + picture + "\"";
+    }
+    return {{"optics", "1"},
+            {"opticsZoomMin", "0.35"},
+            {"opticsZoomMax", "0.35"},
+            {"modelOptics", "\"" + first + "\""},
+            {"opticsRanges[]", "{" + ranges + "}"},
+            {"modelOpticsRanges[]", "{" + models + "}"}};
+}
+
 // Converts every planned weapon into staging/w (models and sight pictures),
 // staging (textures) and staging/s (sounds), and returns its CfgWeapons classes.
 // Ghost Recon vegetation for Cold War Assault's trees and bushes. The stock
@@ -9828,8 +9855,11 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                 {
                     cfg << "\t\tmuzzles[]={\"this\",\"" << family.launcherMuzzle << "\"};\n\t\tclass "
                         << family.launcherMuzzle << ": GrenadeLauncher\n\t\t{\n";
-                    WriteBody(cfg, m203, {{"muzzlePos", "\"usti granatometu\""}, {"muzzleEnd", "\"konec granatometu\""}},
-                              "\t\t\t");
+                    std::vector<std::pair<std::string, std::string>> launcherValues = {
+                        {"muzzlePos", "\"usti granatometu\""}, {"muzzleEnd", "\"konec granatometu\""}};
+                    const auto sight = GrenadeSightValues(staging, std::string(family.launcherWeapon) == "AK74GrenadeLauncher" ? "GP25" : "M203");
+                    launcherValues.insert(launcherValues.end(), sight.begin(), sight.end());
+                    WriteBody(cfg, m203, launcherValues, "\t\t\t");
                     cfg << "\t\t};\n";
                 }
                 if (chose("k"))

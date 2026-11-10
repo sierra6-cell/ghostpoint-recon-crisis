@@ -635,6 +635,7 @@ class Man : public Person
     int _deathMove = -1;
     // the stance he last stood settled in (a change of stance under way: from this)
     int _settledUpDegree = -1;
+    float _launcherSightRange = 0;  // his grenade launcher's sight, as set (0: not yet: 100 m)
     bool _launcherExtended = false; // his LAW opened out (it stays so: UpdateLauncherExtended)
     // What dying leaves behind (the blood pool) is done.
     bool _deadActionDone = false;

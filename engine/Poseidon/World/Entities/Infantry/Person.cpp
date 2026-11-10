@@ -97,6 +97,10 @@ LODShapeWithShadow* Person::GetOpticsModel(Person* person)
     {
         return nullptr;
     }
+    if (muzzle->_opticsRanges.Size() > 0)
+    {
+        return muzzle->OpticsModelAt(SightRangeFor(GetMagazineSlot(_currentWeapon)._weapon));
+    }
     return muzzle->_opticsModel;
 }
 
