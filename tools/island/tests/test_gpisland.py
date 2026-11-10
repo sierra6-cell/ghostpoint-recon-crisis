@@ -671,6 +671,54 @@ class ForestFillTests(unittest.TestCase):
         self.assertEqual(rep.forest_added, 0)
 
 
+CITY_HOUSES = dict(HOUSES)
+CITY_HOUSES["data3d\\dum_mesto_in.p3d"] = catalogue.Building("data3d\\dum_mesto_in.p3d", "big house", 14.0, 11.3, 9.1, 1, 36, "house", "Hm", 0.0, -5.5)
+
+
+class CountryTests(unittest.TestCase):
+    def _island(self):
+        """Flat land with a road round the edge of a big empty middle."""
+        isl = wrp.Island.flat(256, 20.0)
+        road, *_ = lay_stock_road(isl, 1500.0, 1500.0, math.pi / 2, ["silnice25"] * 400)
+        other, *_ = lay_stock_road(isl, 1500.0, 9000.0, math.pi / 2, ["silnice25"] * 400, oid=1000)
+        isl.objects = road + other
+        return isl
+
+    def test_city_and_farms(self):
+        isl = self._island()
+        opt = settle.SettleOptions(city=True, city_buildings=120, farms=4, hamlet_spacing=(1e9, 1e9))
+        rep = settle.settle(isl, [], CITY_HOUSES, {}, Classifier(), G, opt)
+        self.assertIsNotNone(rep.city)
+        self.assertGreaterEqual(rep.city.buildings, 60)
+        self.assertGreater(rep.city_streets, 2)
+        self.assertEqual(rep.city.kind, "")
+        self.assertGreater(len(rep.farms), 0)
+        cls = Classifier()
+        road = [o for o in isl.objects if cls.kind(o.name) == "road"]
+        loose = joined(road)
+        caps = sum("konec" in o.name for o in road)
+        arms = sum(len(roads.ROAD_MODELS[cls.base(o.name)]) > 2 for o in road)
+        self.assertLessEqual(len(loose), 4 + caps + arms)  # the two test roads' ends, road ends, unused arms
+        houses = [o for o in isl.objects if cls.kind(o.name) == "building"]
+        rects = [settle.object_rect(o, CITY_HOUSES[o.name.lower()].width / 2, CITY_HOUSES[o.name.lower()].depth / 2) for o in houses]
+        for i, a in enumerate(rects):
+            for b in rects[i + 1:]:
+                self.assertFalse(a.overlaps(b))
+
+    def test_capital_switch(self):
+        eden = world_config.find_world(config.parse(CONFIG), "Eden")
+        big, blocks, _ = enlarge(synthetic_island(), world_config.anchors_from_names(eden), Options(detail=0.0))
+        city = settle.Hamlet("Bellerive", 5000.0, 6000.0, 200, "NameCity")
+        text, _ = world_config.new_world_class(eden, "EdenXL", blocks, "Everon XL", [], city, "Westown")
+        names = config.parse(text).get("CfgWorlds", "EdenXL", "Names")
+        self.assertEqual(names.get("City01", "type"), "NameCity")
+        self.assertEqual(names.get("Westown", "type"), "NameCityCapital")
+        text, _ = world_config.new_world_class(eden, "EdenXL", blocks, "Everon XL", [], settle.Hamlet("Bellerive", 1, 2, 200))
+        names = config.parse(text).get("CfgWorlds", "EdenXL", "Names")
+        self.assertIsNone(names.get("City01", "type"))
+        self.assertFalse(names.get("Westown", "type"))
+
+
 class InstallTests(unittest.TestCase):
     def _folders(self, d):
         game, mod = Path(d) / "game", Path(d) / "mod"

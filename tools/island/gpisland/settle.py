@@ -22,7 +22,8 @@ HOUSE_ROLES = ("small house", "big house", "barn", "shed")
 FIT_MARGIN = 0.3  # a replacement may stick out of the old footprint by this much
 THROUGH_ROADS = {"silnice25": "silnice", "asfaltka25": "asfaltka"}
 SIDE_ROAD = {("silnice", "asfaltka"): "kr_silnice_asfaltka_t", ("silnice", "cesta"): "kr_silnice_cesta_t",
-             ("asfaltka", "asfaltka"): "kr_asfaltka_asfaltka_t", ("asfaltka", "cesta"): "kr_asfaltka_cesta_t"}
+             ("silnice", "silnice"): "kr_silnice_silnice_t", ("asfaltka", "asfaltka"): "kr_asfaltka_asfaltka_t",
+             ("asfaltka", "cesta"): "kr_asfaltka_cesta_t", ("asfaltka", "silnice"): "kr_asfaltka_sil_t"}
 ORCHARD = (r"data3d\str_jablon.p3d", r"data3d\oliva.p3d", r"data3d\hrusen.p3d")
 FOREST_BLOCKS = (r"data3d\les ctverec pruchozi_t1.p3d", r"data3d\les ctverec pruchozi_t2.p3d")
 FOREST_HALF = 25.0  # a forest block is one 50 m cell
@@ -40,6 +41,10 @@ class SettleOptions:
     near_town: float = 120.0  # new lots stay this close to an existing building
     hamlet_spacing: tuple[float, float] = (1500.0, 3000.0)
     seed: int = 1
+    city: bool = False  # a new city on the biggest flat empty land
+    city_buildings: int = 300
+    farms: int = 0  # farmsteads with fields on empty farmland
+    keep_capital: str | None = None  # a Names entry that stays the campaign's capital over a bigger new city
 
 
 @dataclass
@@ -48,6 +53,7 @@ class Hamlet:
     x: float
     z: float
     buildings: int
+    kind: str = ""  # Names type; "" lets the campaign size it by its buildings
 
 
 @dataclass
@@ -64,6 +70,11 @@ class SettleReport:
     trees_cleared: int = 0
     forest_added: int = 0
     forest_blocked: int = 0  # forest floor with a road or building in the way of a block
+    city: Hamlet | None = None
+    city_streets: int = 0
+    city_forest_cleared: int = 0
+    farms: list[Hamlet] = field(default_factory=list)
+    fields: int = 0  # field cells
     buildings_after: int = 0
     enterable_after: int = 0
 
@@ -75,6 +86,13 @@ class SettleReport:
         lines += [f"  not swapped, {m}: {why}" for m, why in sorted(self.skipped.items())]
         lines.append(f"Town growth: {self.streets} new streets, {self.junctions} new junctions, {self.trees_cleared} trees and bushes cleared")
         lines += [f"  {name}: {n} buildings, {added} added" for name, n, added in self.towns]
+        if self.city:
+            c = self.city
+            lines.append(f"City: {c.name} at ({c.x:.0f}, {c.z:.0f}), {c.buildings} buildings on {self.city_streets} streets, "
+                         f"{self.city_forest_cleared} forest blocks cleared for it{', Names type ' + c.kind if c.kind else ''}")
+        if self.farms:
+            lines.append(f"Farmland: {len(self.farms)} farms, {self.fields} field cells")
+            lines += [f"  farm: {f.buildings} buildings at ({f.x:.0f}, {f.z:.0f})" for f in self.farms]
         lines.append(f"Forest floor: {self.forest_added} forest blocks added, {self.forest_blocked} cells left bare by a road or building")
         lines.append(f"Hamlets ({len(self.hamlets)}):")
         lines += [f"  {h.name}: {h.buildings} buildings at ({h.x:.0f}, {h.z:.0f})" for h in self.hamlets]
@@ -203,8 +221,59 @@ class World:
         self.new: list[WorldObject] = []
         self.report = SettleReport()
         self.journal: list = []
+        self.forest_rects: dict[int, Rect] = {}
+        self.paint: dict[int, str] = {}  # cell -> ground type, applied by apply_paint
         for o in island.objects:
             self._index(o)
+
+    def clear_forest(self, x: float, z: float, r: float) -> int:
+        """Take out the forest blocks within r of (x, z), and mark their ground as grass."""
+        cleared = 0
+        for o in self.island.objects:
+            if id(o) in self.forest_rects and id(o) not in self.gone and math.hypot(o.x - x, o.z - z) <= r:
+                self.remove(o)
+                rect = self.forest_rects[id(o)]
+                for c in self._cells(rect):
+                    if rect in self.solid.get(c, ()):
+                        self.solid[c].remove(rect)
+                self.paint[int(o.z // self.g) * self.island.grid + int(o.x // self.g)] = ""
+                cleared += 1
+        return cleared
+
+    def apply_paint(self) -> None:
+        """Give the marked cells a new ground type ("" for the bridge type, grass), keeping
+        every border on a stock tile."""
+        if not self.paint:
+            return
+        isl = self.island
+        m = isl.grid
+        tiles = ground.Tiles(isl.textures)
+        if not tiles.has_transitions:
+            return
+        vertices = ground.vertex_types(tiles, isl.tex, m)
+        bridge = ground.bridge_type(tiles)
+        side = m + 1
+        touched = set()
+        for cell, kind in self.paint.items():
+            z, x = divmod(cell, m)
+            for dx, dz in ((0, 0), (1, 0), (0, 1), (1, 1)):
+                vertices[(z + dz) * side + x + dx] = kind or bridge
+            for cz in range(z - 1, z + 2):
+                for cx in range(x - 1, x + 2):
+                    if 0 <= cx < m and 0 <= cz < m:
+                        touched.add(cz * m + cx)
+        special = {i for i in range(m * m) if tiles.corners(isl.tex[i]) is None}
+        ground.relax(vertices, m, tiles, special, Counter(vertices))
+        for i in range(m * m):
+            if i in special:
+                continue
+            z, x = divmod(i, m)
+            c = tuple(vertices[(z + dz) * side + x + dx] for dx, dz in ((0, 0), (1, 0), (0, 1), (1, 1)))
+            if i in touched or tiles.tile(c) != isl.tex[i]:
+                found = tiles.tile(c)
+                if found is not None:
+                    isl.tex[i] = found
+        self.paint.clear()
 
     def _cells(self, r: Rect):
         rad = r.radius
@@ -221,7 +290,9 @@ class World:
         if kind in ("tree", "bush"):
             self.plants.setdefault((int(o.x // self.CELL), int(o.z // self.CELL)), []).append(o)
         elif kind == "forest":
-            self._add_solid(object_rect(o, 25.0, 25.0))
+            rect = object_rect(o, 25.0, 25.0)
+            self.forest_rects[id(o)] = rect
+            self._add_solid(rect)
         elif kind == "road":
             self._add_solid(road_rect(o, self.cls))
         elif kind in ("building", "fence", "bridge"):
@@ -417,6 +488,32 @@ def _street(world: World, start, length: float, kind: str, wiggle: float = 8.0):
     ex, ez, ea = roads._exit(*laid[-1])
     cap = roads._piece(f"{'asfaltka' if kind == 'asfaltka' else 'cesta'}6konec", False)
     _road_object(world, roads._place(cap, ex, ez, ea))
+    return path
+
+
+def _close_road(world: World, start, end, via: list[tuple[float, float]], kind: str):
+    """A road from one side arm to another through the given points, its pieces fitted so
+    it meets both arms. Returns its path, or None if the way is blocked."""
+    x, z, a = start
+    ex, ez, ea = end
+    ux, uz = math.sin(a), math.cos(a)
+    vx, vz = math.sin(ea), math.cos(ea)
+    raw = [(x, z, kind), (x + 14 * ux, z + 14 * uz, kind)]
+    raw += [(px, pz, kind) for px, pz in via]
+    raw += [(ex + 14 * vx, ez + 14 * vz, kind), (ex, ez, kind)]
+    pts, kinds = roads._densify(raw)
+    roads._smooth(pts, 3, 3)
+    path = roads._Path(pts, kinds)
+    for i in range(2, len(path.x) - 3, 2):
+        r = Rect(path.x[i], path.z[i], 6.0, 7.0, math.cos(path.ang[i]), math.sin(path.ang[i]))
+        if not world.ground_ok(r, spread=3.5) or world.hits(r):
+            return None
+    found = roads._lay(path, x, z, a, (ex, ez, ea + math.pi))
+    if not found:
+        return None
+    laid = roads._close(found[0], (ex, ez, ea + math.pi))
+    for p, px, pz, pa in laid:
+        _road_object(world, roads._place(p, px, pz, pa))
     return path
 
 
@@ -651,13 +748,44 @@ def _flat_clear(world: World, x: float, z: float, r: float) -> bool:
     return not world.hits(Rect(x, z, r, r, 1.0, 0.0))
 
 
-def place_hamlets(world: World, blocks, road_objects: list[WorldObject], taken_names: set[str]) -> None:
+def farmstead(world: World, hx: float, hz: float, ux: float, uz: float) -> int:
+    """Farm buildings round a yard at (hx, hz), doors to the yard, a paddock fence and
+    trees; (ux, uz) points from the road to the yard. Returns the buildings placed."""
     rng = world.rng
     cat = world.catalogue
     pick = lambda role: [b for b in cat.values() if b.usable and b.role == role and b.positions >= 2]
     houses, barns, sheds = pick("small house"), pick("barn"), pick("shed")
-    names = [n for n in HAMLET_NAMES if n.lower() not in taken_names]
+    if not houses:
+        return 0
+    plan = [rng.choice(houses)] + rng.sample(houses, k=min(len(houses), rng.randint(0, 2)))
+    plan += [rng.choice(barns) for _ in range(rng.randint(1, 2))] if barns else []
+    plan += [rng.choice(sheds) for _ in range(rng.randint(1, 3))] if sheds else []
+    count = 0
+    turn = rng.uniform(0, 2 * math.pi)
+    for k, b in enumerate(plan):
+        for attempt in range(6):
+            a = turn + 2 * math.pi * (k + attempt / 6) / len(plan)
+            r = rng.uniform(19.0, 30.0)
+            bx, bz = hx + r * math.sin(a), hz + r * math.cos(a)
+            angle, _, _ = _facing(b, hx - bx, hz - bz)
+            if world.building(b, bx, bz, angle, margin=2.5):
+                count += 1
+                break
+    if count < 3:
+        return count
     fence = next((f for f in cat.values() if f.base == "ohrada_sama"), None)
+    if fence is not None:  # a paddock round the yard; the lane leaves a gap in it
+        corners = [(hx - 40, hz - 40), (hx + 40, hz - 40), (hx + 40, hz + 40), (hx - 40, hz + 40)]
+        for (ax, az), (bx, bz) in zip(corners, corners[1:] + corners[:1]):
+            _fence(world, fence, ax, az, bx, bz)
+    _trees(world, hx, hz, rng.randint(2, 4))
+    _trees(world, hx + ux * 32, hz + uz * 32, rng.randint(1, 3))
+    return count
+
+
+def place_hamlets(world: World, blocks, road_objects: list[WorldObject], taken_names: set[str]) -> None:
+    rng = world.rng
+    names = [n for n in HAMLET_NAMES if n.lower() not in taken_names]
     low, high = world.opt.hamlet_spacing
     travelled, due = 0.0, rng.uniform(low, high)
     sites: list[tuple[float, float]] = []
@@ -687,29 +815,10 @@ def place_hamlets(world: World, blocks, road_objects: list[WorldObject], taken_n
             if path is None:
                 world.undo(mark)
                 continue
-            plan = [rng.choice(houses)] * 1 + rng.sample(houses, k=min(len(houses), rng.randint(0, 2)))
-            plan += [rng.choice(barns) for _ in range(rng.randint(1, 2))]
-            plan += [rng.choice(sheds) for _ in range(rng.randint(1, 3))]
-            count = 0
-            turn = rng.uniform(0, 2 * math.pi)
-            for k, b in enumerate(plan):
-                for attempt in range(6):
-                    a = turn + 2 * math.pi * (k + attempt / 6) / len(plan)
-                    r = rng.uniform(19.0, 30.0)
-                    bx, bz = hx + r * math.sin(a), hz + r * math.cos(a)
-                    angle, _, _ = _facing(b, hx - bx, hz - bz)
-                    if world.building(b, bx, bz, angle, margin=2.5):
-                        count += 1
-                        break
+            count = farmstead(world, hx, hz, ux, uz)
             if count < 3:
                 world.undo(mark)
                 continue
-            if fence is not None:  # a paddock round the yard; the lane leaves a gap in it
-                corners = [(hx - 40, hz - 40), (hx + 40, hz - 40), (hx + 40, hz + 40), (hx - 40, hz + 40)]
-                for (ax, az), (bx, bz) in zip(corners, corners[1:] + corners[:1]):
-                    _fence(world, fence, ax, az, bx, bz)
-            _trees(world, hx, hz, rng.randint(2, 4))
-            _trees(world, hx + ux * 32, hz + uz * 32, rng.randint(1, 3))
             sites.append((hx, hz))
             world.report.junctions += 1
             name = names.pop(0) if names else f"Farm {len(sites)}"
@@ -745,8 +854,17 @@ def settle(island: Island, blocks, catalogue, table, cls: Classifier, land_grid:
     world.journal.clear()
     place_hamlets(world, blocks, relaid or [], taken_names or set())
     world.journal.clear()
+    from . import country  # city and farmland use the pieces above
+
+    if opt.city:
+        country.build_city(world, blocks, taken_names or set())
+        world.journal.clear()
+    if opt.farms:
+        country.place_farms(world, blocks)
+        world.journal.clear()
+    world.apply_paint()
     fill_forests(world)
-    island.objects = [o for o in island.objects if id(o) not in world.gone] + world.new
+    island.objects = [o for o in island.objects if id(o) not in world.gone] + [o for o in world.new if id(o) not in world.gone]
     rep = world.report
     for o in island.objects:
         if cls.kind(o.name) == "building":

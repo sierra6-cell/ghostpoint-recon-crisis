@@ -28,6 +28,12 @@ Checked on the real Everon with the tool only. The island has not been loaded in
 4. `python -m gpisland enlarge eden.wrp --config config.cpp --world Eden --name EdenXL -o out --preview`. Look at `out\edenxl_preview.png` and `out\edenxl_report.txt` (towns found, radii, what happened to each kind of object).
 5. Install: `python -m gpisland install out\edenxl.wrp --config out\edenxl_cfgworlds.cpp --mod <mod> --tools PoseidonTools.exe`. Everything goes in the mod, so the game folder is not touched. It copies the island to `<mod>\islands\`, merges its config into the mod's `bin\config.bin` (keeping the old one as `config.bin.before-edenxl`), and writes the mission `gp_campaign.EdenXL`. `gr mod` merges every `.cpp` in `<mod>\islands\` into the `bin\config.bin` it writes, so the island survives a rebuild. The campaign keeps a separate save per island (`campaign\EdenXL.gpc`).
 
+## Empty land
+
+`--city` builds a city (`gpisland/country.py`) on the flattest empty 2 km of land, away from towns: a main road joined to the network at both ends where it can, side streets off it on junction pieces, up to 300 enterable buildings filled from the middle out, a town hall and a church. Its `Names` entry (`City01`) makes it a campaign site. The campaign makes the biggest town the capital, so the city becomes it; `--keep-capital "Saint Phillippe"` keeps that town the capital instead (it gets `type="NameCityCapital"` and the city `NameCity`).
+
+`--farms N` puts up to N farmsteads on flat empty land, each on a dirt lane from the nearest road, with blocks of the stock field texture round it.
+
 ## Buildings
 
 A placed building is a real AI building only if its model has the `house` or `church` class property, a `CfgVehicles` class names exactly that model, and its Paths LOD has `In` and `Pos` points. Otherwise soldiers can't enter it.
