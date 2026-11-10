@@ -607,6 +607,70 @@ class GroundTests(unittest.TestCase):
             self.assertAlmostEqual(o.matrix[7], 0.0, places=3)
 
 
+class BorderTileTests(unittest.TestCase):
+    NAMES = [r"eden\tn.paa", r"eden\sz.paa", r"eden\pl.paa"]
+    for a, b in (("sz", "tn"), ("pl", "tn")):
+        for corners in ((a, a, a, b), (a, a, b, a), (a, b, a, a), (b, a, a, a), (a, a, b, b), (b, b, a, a), (a, b, a, b), (b, a, b, a),
+                        (a, b, b, b), (b, a, b, b), (b, b, a, b), (b, b, b, a), (a, b, b, a), (b, a, a, b)):
+            NAMES.append("eden\\" + "".join(corners) + ".paa")
+
+    def test_sand_meets_forest_through_grass(self):
+        tiles = ground.Tiles(self.NAMES)
+        m = 4
+        side = m + 1
+        vertices = ["sz" if x < 2 else "pl" for z in range(side) for x in range(side)]
+        changed = ground.relax(vertices, m, tiles, set(), {"sz": 1, "pl": 1, "tn": 9})
+        self.assertGreater(changed, 0)
+        for z in range(m):
+            for x in range(m):
+                c = tuple(vertices[(z + dz) * side + x + dx] for dx, dz in ((0, 0), (1, 0), (0, 1), (1, 1)))
+                self.assertIn(c, tiles.by_corners)
+        self.assertIn("tn", vertices)
+        self.assertEqual(ground.bridge_type(tiles), "tn")
+
+    def test_no_border_without_a_tile_on_the_big_map(self):
+        isl = wrp.Island.flat(8, 10.0)
+        isl.textures = list(self.NAMES)
+        name = {n: i for i, n in enumerate(self.NAMES)}
+        for z in range(8):
+            for x in range(8):
+                isl.tex[z * 8 + x] = name[r"eden\sz.paa"] if x < 4 else name[r"eden\pl.paa"]
+        big, _, _ = enlarge(isl, [], Options(detail=0.0))
+        tiles = ground.Tiles(big.textures)
+        for z in range(big.grid - 1):
+            for x in range(big.grid - 1):
+                a, e, n = tiles.corners(big.t(x, z)), tiles.corners(big.t(x + 1, z)), tiles.corners(big.t(x, z + 1))
+                self.assertEqual((a[1], a[3]), (e[0], e[2]))
+                self.assertEqual((a[2], a[3]), (n[0], n[1]))
+
+
+class ForestFillTests(unittest.TestCase):
+    def test_bare_forest_floor_gets_forest(self):
+        isl = wrp.Island.flat(16, 10.0)
+        isl.textures = [r"eden\tn.paa", r"eden\pl.paa"]
+        for z in range(16):
+            for x in range(16):
+                isl.tex[z * 16 + x] = 1 if z < 2 else 0
+        block = r"data3d\les ctverec pruchozi_t1.p3d"
+        isl.objects = [wrp.WorldObject(i, block, ident(x * G + 25, 10, 25.0)) for i, x in enumerate(range(16))]  # a row of forest
+        road, *_ = lay_stock_road(isl, 25.0, 75.0, math.pi / 2, ["silnice25"] * 3, oid=100)
+        isl.objects += road
+        rep = settle.settle(isl, [], HOUSES, {}, Classifier(), G)
+        forests = [o for o in isl.objects if "les " in o.name]
+        self.assertGreater(rep.forest_added, 10)
+        self.assertEqual(len(forests), 16 + rep.forest_added)
+        self.assertGreater(rep.forest_blocked, 0)
+        ground_cells = {(int(o.x // G), int(o.z // G)) for o in forests}
+        self.assertNotIn((1, 1), ground_cells)  # the road runs through this cell
+
+    def test_no_forest_floor_means_nothing_is_added(self):
+        isl = wrp.Island.flat(16, 10.0)
+        isl.textures = [r"eden\tn.paa"]
+        isl.objects = []
+        rep = settle.settle(isl, [], HOUSES, {}, Classifier(), G)
+        self.assertEqual(rep.forest_added, 0)
+
+
 class InstallTests(unittest.TestCase):
     def _folders(self, d):
         game, mod = Path(d) / "game", Path(d) / "mod"
