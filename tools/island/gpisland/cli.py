@@ -75,7 +75,14 @@ def cmd_enlarge(args) -> int:
     if args.catalogue:
         opt.catalogue = catalogue.load(args.catalogue)
         opt.swaps = settle.load_swaps(args.swaps) if args.swaps else {}
-        opt.settle = settle.SettleOptions(growth=args.growth, seed=args.seed)
+        town_growth = {}
+        for item in args.town_growth or []:
+            name, _, value = item.rpartition("=")
+            town_growth[name.strip().lower()] = float(value)
+        opt.settle = settle.SettleOptions(
+            growth=args.growth, seed=args.seed, city=args.city, farms=args.farms, keep_capital=args.keep_capital,
+            town_growth=town_growth,
+        )
     big, blocks, report = enlarge(isl, anchors, opt, _classifier(args))
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
@@ -84,8 +91,10 @@ def cmd_enlarge(args) -> int:
     print(f"Wrote {wrp_path}: {big.grid} x {big.grid} cells, {len(big.objects)} objects")
     if world_cls is not None:
         hamlets = report.settle.hamlets if report.settle else ()
+        city = report.settle.city if report.settle else None
         text, changed = world_config.new_world_class(
-            world_cls, args.name, blocks, args.description or f"{world_cls.get('description') or args.world} XL", hamlets
+            world_cls, args.name, blocks, args.description or f"{world_cls.get('description') or args.world} XL", hamlets,
+            city, args.keep_capital if city else None,
         )
         cfg_path = out / f"{args.name.lower()}_cfgworlds.cpp"
         cfg_path.write_text(text, encoding="latin-1")
@@ -175,6 +184,10 @@ def main(argv=None) -> int:
     s.add_argument("--catalogue", help="building catalogue (gpisland buildings): swap buildings, grow towns, add hamlets")
     s.add_argument("--swaps", help="old model / enterable replacement table (gpisland swaps)")
     s.add_argument("--growth", type=float, default=0.75, help="new buildings per existing building in a town")
+    s.add_argument("--city", action="store_true", help="build a city on the biggest flat empty land")
+    s.add_argument("--farms", type=int, default=0, help="farms with fields to put on empty farmland")
+    s.add_argument("--keep-capital", help="a town (its Names name) that stays the campaign's capital over the new city")
+    s.add_argument("--town-growth", action="append", help="one town's own growth, e.g. \"Saint Phillippe=1.2\" (repeatable)")
     s.add_argument("--seed", type=int, default=1)
     s.add_argument("--rules", help="classification rules file")
     s.add_argument("--preview", action="store_true", help="also draw a preview PNG")
