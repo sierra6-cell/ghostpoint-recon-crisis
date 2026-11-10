@@ -28,6 +28,14 @@ Checked on the real Everon with the tool only. The island has not been loaded in
 4. `python -m gpisland enlarge eden.wrp --config config.cpp --world Eden --name EdenXL -o out --preview`. Look at `out\edenxl_preview.png` and `out\edenxl_report.txt` (towns found, radii, what happened to each kind of object).
 5. Install: `python -m gpisland install out\edenxl.wrp --config out\edenxl_cfgworlds.cpp --mod <mod> --tools PoseidonTools.exe`. Everything goes in the mod, so the game folder is not touched. It copies the island to `<mod>\islands\`, merges its config into the mod's `bin\config.bin` (keeping the old one as `config.bin.before-edenxl`), and writes the mission `gp_campaign.EdenXL`. `gr mod` merges every `.cpp` in `<mod>\islands\` into the `bin\config.bin` it writes, so the island survives a rebuild. The campaign keeps a separate save per island (`campaign\EdenXL.gpc`).
 
+## Empty land
+
+`--city` builds a city (`gpisland/country.py`) on the flattest empty 2 km of land, away from towns: a main road joined to the network at both ends where it can, side streets off it on junction pieces, up to 300 enterable buildings filled from the middle out, a town hall and a church. Its `Names` entry (`City01`) makes it a campaign site. The campaign makes the biggest town the capital, so the city becomes it; `--keep-capital "Saint Phillippe"` keeps that town the capital instead (it gets `type="NameCityCapital"` and the city `NameCity`).
+
+`--town-growth "Saint Phillippe=1.2"` gives one town its own growth (and more new streets) in place of `--growth`.
+
+`--farms N` puts up to N farmsteads on flat empty land, each on a dirt lane from the nearest road, with blocks of the stock field texture round it.
+
 ## Buildings
 
 A placed building is a real AI building only if its model has the `house` or `church` class property, a `CfgVehicles` class names exactly that model, and its Paths LOD has `In` and `Pos` points. Otherwise soldiers can't enter it.
@@ -48,6 +56,6 @@ Models the campaign finds by name (hospital, fuel stations, castle, repair centr
 - Towns stand on the stretched land, so a town's hill is half as steep as before. Only the runway keeps its old ground, in a circle round the strip.
 - Some swapped or hamlet buildings look out of place, such as a military vehicle shed on a farm. Low priority: edit `swaps.txt` and the role lists.
 - The Saint Pierre castle is close to the town. Later: move it further out with denser forest between.
-- Sea patches with a straight edge: the engine draws no sea bed under a 400 m terrain segment that is all deeper than 5.25 m (`LandscapeRender.cpp`, `_onlyWater`), so the water looks different there than over a segment with any shallower ground. The stretched shelf makes this show more often than on stock Everon. It needs an engine change, not an island one.
+- Sea patches with a straight edge: the engine drew no sea bed under a 400 m terrain segment that was all deeper than 5.25 m (`LandscapeRender.cpp`, `_onlyWater`), so the water looked different there than over a segment with any shallower ground. The weapons branch now draws the sea bed under every segment on the map.
 - Lone buildings, fences and bridges outside towns are moved but not rotated or re-fitted. Bridges will probably miss their rivers' new banks.
 - The airfield's objects are kept whole within 1.2 km of the ILS point.

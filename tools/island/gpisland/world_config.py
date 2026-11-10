@@ -128,7 +128,8 @@ def _move_positions(cls: config.ConfigClass, blocks, changed: list[str], path: s
             changed.append(here)
 
 
-def new_world_class(world_cls: config.ConfigClass, new_name: str, blocks, description: str, hamlets=()) -> tuple[str, list[str]]:
+def new_world_class(world_cls: config.ConfigClass, new_name: str, blocks, description: str, hamlets=(),
+                    city=None, capital: str | None = None) -> tuple[str, list[str]]:
     """CfgWorlds text for the enlarged island: derives from the stock island and
     overrides its file name and whatever moved (every *Position entry, including
     Names, and the airfield taxi paths). A CfgWorldList entry puts it in the game's
@@ -146,6 +147,20 @@ def new_world_class(world_cls: config.ConfigClass, new_name: str, blocks, descri
         place.entries["name"] = h.name
         place.entries["position"] = [round(h.x, 2), round(h.z, 2), 30]
         names.entries[place.name] = place
+    if city is not None:
+        place = config.ConfigClass("City01")
+        place.entries["name"] = city.name
+        place.entries["position"] = [round(city.x, 2), round(city.z, 2), 300]
+        if city.kind:
+            place.entries["type"] = city.kind
+        names.entries[place.name] = place
+    if capital:
+        # the campaign makes the biggest town the capital unless a name says otherwise
+        old = next((c for c in names.entries.values()
+                    if isinstance(c, config.ConfigClass) and str(c.get("name") or "").lower() == capital.lower()), None)
+        if old is None:
+            raise ValueError(f"no Names entry called {capital!r} to keep as the capital")
+        old.entries["type"] = "NameCityCapital"
     moved.entries["worldName"] = f"{new_name.lower()}.wrp"  # otherwise inherited: the stock island would load
     moved.entries["description"] = description
     root = config.ConfigClass("CfgWorlds")
