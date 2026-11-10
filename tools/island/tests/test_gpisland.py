@@ -512,6 +512,12 @@ class SettleTests(unittest.TestCase):
             self.assertEqual(len(near), h.buildings)
             self.assertGreaterEqual(h.buildings, 3)
 
+    def test_one_town_grows_more(self):
+        isl, town, relaid = self._world()
+        opt = settle.SettleOptions(growth=0.5, town_growth={"town": 1.0}, hamlet_spacing=(1e9, 1e9))
+        rep = settle.settle(isl, [town], HOUSES, {}, Classifier(), G, opt)
+        self.assertGreater(rep.towns[0][2], 13)  # well over half of its 20 houses
+
     def test_doors_face_the_given_way(self):
         for b in HOUSES.values():
             if not b.entries:

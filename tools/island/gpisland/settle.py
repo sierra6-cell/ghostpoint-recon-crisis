@@ -45,6 +45,7 @@ class SettleOptions:
     city_buildings: int = 300
     farms: int = 0  # farmsteads with fields on empty farmland
     keep_capital: str | None = None  # a Names entry that stays the campaign's capital over a bigger new city
+    town_growth: dict = field(default_factory=dict)  # town name -> its own growth, in place of `growth`
 
 
 @dataclass
@@ -603,7 +604,9 @@ def grow_towns(world: World, blocks) -> None:
                   and (b := world.catalogue.get(o.name.lower())) and b.role in HOUSE_ROLES]
         if len(houses) < 4:
             continue
-        target = int(round(len(houses) * world.opt.growth))
+        growth = world.opt.town_growth.get(block.name.lower(), world.opt.growth)
+        target = int(round(len(houses) * growth))
+        street_limit = max(world.opt.streets_per_town, int(round(world.opt.streets_per_town * growth / max(world.opt.growth, 0.01))))
         fences = [world.catalogue.get(o.name.lower()) for o in inside if world.cls.kind(o.name) == "fence"]
         fences = [f for f in fences if f and f.role == "fence" and max(f.width, f.depth) >= 1.5]
         fence = max(fences, key=lambda f: fences.count(f)) if fences else None
@@ -635,7 +638,7 @@ def grow_towns(world: World, blocks) -> None:
         streets = 0
         taken: list[tuple[float, float]] = []
         for piece in pieces:
-            if streets >= world.opt.streets_per_town or placed >= target:
+            if streets >= street_limit or placed >= target:
                 break
             if id(piece) in world.gone or not close(piece.x, piece.z):
                 continue

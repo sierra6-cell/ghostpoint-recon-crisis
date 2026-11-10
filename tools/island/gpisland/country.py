@@ -165,7 +165,7 @@ def build_city(world: World, blocks, taken: set[str]) -> None:
             while s < path.length - 8.0 and placed < world.opt.city_buildings:
                 i = min(int(s / roads.PATH_STEP), len(path.ang) - 1)
                 px, pz = path.x[i], path.z[i]
-                if math.hypot(px - cx, pz - cz) > CITY_RADIUS * 0.55:
+                if math.hypot(px - cx, pz - cz) > CITY_RADIUS * 0.75:
                     s += 10.0
                     continue
                 tx, tz = math.sin(path.ang[i]), math.cos(path.ang[i])
@@ -179,10 +179,18 @@ def build_city(world: World, blocks, taken: set[str]) -> None:
     spine = [o for o in world.new if id(o) not in world.gone and world.cls.base(o.name) in THROUGH_ROADS
              and math.hypot(o.x - cx, o.z - cz) < CITY_RADIUS * 0.7]
     spine.sort(key=lambda o: math.hypot(o.x - cx, o.z - cz))
-    # streets leave the main road on both sides, every 60 m or so; a piece can take one
+    # houses along the main road through the middle first
+    limit = CITY_RADIUS * 0.75
+    full = world.opt.city_buildings
+    world.opt.city_buildings = full // 4
+    houses_along(main, 300.0)
+    world.opt.city_buildings = full
+    # then streets off the main road on both sides, every 60 m or so, from the middle
+    # outwards, each one only while the city still wants houses
     taken_at: dict[int, list[tuple[float, float]]] = {1: [], -1: []}
-    streets = []
     for k, piece in enumerate(spine):
+        if placed >= full:
+            break
         side = 1 if k % 2 == 0 else -1
         for side in (side, -side):
             if id(piece) in world.gone:
@@ -198,15 +206,17 @@ def build_city(world: World, blocks, taken: set[str]) -> None:
             if path is None:
                 world.undo(mark)
                 continue
-            streets.append(path)
+            before = placed
+            houses_along(path, 250.0)
+            if placed == before:
+                world.undo(mark)  # nobody would live on it
+                continue
             rep.city_streets += 1
             rep.junctions += 1
             taken_at[side].append((piece.x, piece.z))
             break
-    # houses go up from the middle outwards: the streets nearest the centre first
-    order = sorted([main] + streets, key=lambda p: min(math.hypot(x - cx, z - cz) for x, z in zip(p.x, p.z)))
-    for path in order:
-        houses_along(path, 300.0)
+    houses_along(main, 300.0)
+    del limit
     # the town hall and the church by the middle of the main road
     for base in ("domek_radnice", "kostelin"):
         b = next((v for v in world.catalogue.values() if v.base == base and v.enterable), None)
