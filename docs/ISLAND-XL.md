@@ -32,6 +32,10 @@ Checked on the real Everon with the tool only. The island has not been loaded in
 
 `--city` builds a city (`gpisland/country.py`) on the flattest empty 2 km of land, away from towns: a main road joined to the network at both ends where it can, side streets off it on junction pieces, up to 300 enterable buildings filled from the middle out, a town hall and a church. Its `Names` entry (`City01`) makes it a campaign site. The campaign makes the biggest town the capital, so the city becomes it; `--keep-capital "Saint Phillippe"` keeps that town the capital instead (it gets `type="NameCityCapital"` and the city `NameCity`).
 
+Bellerive is laid out round a main square beside its main road: the ground there is levelled and paved in the Resistance concrete slabs (`o\beton.pac`; the game has no cobblestone ground texture), with a fountain, benches and street lamps; arcaded houses (`dum_podloubi`, made to stand in a row) wall to wall along its back, the town hall at one end, the church and the pub (benches behind it) at the other, stone walls behind them. Town houses are near the square, farms on the edge, two streets of flats, streets off the main road at both ends of the square, a hospital with a fuel station on its own street, and a factory with sheds, a repair yard and the fire station on another. Bigger towns get a radio mast on high ground nearby.
+
+New streets get power poles, street lamps (`lampazel`, which the engine lights at night: there are no window lights), trees and a give-way sign at the junction. Two dead ends within 45 m of each other are joined into one road. Buildings are set with their base on the lowest ground under them, using how high each model's origin stands above flat ground where the stock islands place it (`gpisland offsets buildings.tsv eden.wrp noe.wrp`). Corner forest blocks keep one straight diagonal edge when copied.
+
 `--town-growth "Saint Phillippe=1.2"` gives one town its own growth (and more new streets) in place of `--growth`.
 
 `--farms N` puts up to N farmsteads on flat empty land, each on a dirt lane from the nearest road, with blocks of the stock field texture round it.

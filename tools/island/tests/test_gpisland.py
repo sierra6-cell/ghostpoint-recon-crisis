@@ -744,6 +744,39 @@ class CountryTests(unittest.TestCase):
         self.assertFalse(names.get("Westown", "type"))
 
 
+class ForestCornerTests(unittest.TestCase):
+    def test_corner_block_copies_keep_one_diagonal(self):
+        """A corner block with whole blocks east (+aside) and north (+dir) of it: of its four
+        copies the north-east one becomes whole, the south-west one goes, two stay corners."""
+        isl = wrp.Island.flat(256, 10.0)
+        tri = r"data3d\les trojuhelnik pruchozi.p3d"
+        sq = r"data3d\les ctverec pruchozi_t1.p3d"
+        isl.objects = [
+            wrp.WorldObject(1, tri, ident(5025.0, 10.0, 5025.0)),
+            wrp.WorldObject(2, sq, ident(5075.0, 10.0, 5025.0)),
+            wrp.WorldObject(3, sq, ident(5025.0, 10.0, 5075.0)),
+        ]
+        big, _, report = enlarge(isl, [], Options(detail=0.0))
+        near = [o for o in big.objects if abs(o.x - 10050.0) <= 25.1 and abs(o.z - 10050.0) <= 25.1]
+        kinds = {(o.x > 10050.0, o.z > 10050.0): ("tri" if "trojuhelnik" in o.name else "sq") for o in near}
+        self.assertEqual(kinds, {(True, True): "sq", (True, False): "tri", (False, True): "tri"})
+        self.assertEqual(report.actions.get("forest corner copies left out"), 1)
+
+
+class RoadEndTests(unittest.TestCase):
+    def test_two_close_dead_ends_are_joined(self):
+        isl = wrp.Island.flat(256, 10.0)
+        a, *_ = lay_stock_road(isl, 2000.0, 2000.0, math.pi / 2, ["asfaltka25"] * 4 + ["asfaltka6konec"])
+        b, *_ = lay_stock_road(isl, 2240.0, 2000.0, -math.pi / 2, ["asfaltka25"] * 4 + ["asfaltka6konec"], oid=100)
+        isl.objects = a + b  # the two roads end 40 m apart, facing each other
+        world = settle.World(isl, HOUSES, Classifier(), G, settle.SettleOptions())
+        settle.join_road_ends(world)
+        self.assertEqual(world.report.road_ends_joined, 1)
+        objs = [o for o in isl.objects + world.new if id(o) not in world.gone]
+        self.assertFalse(any("konec" in o.name for o in objs))
+        self.assertEqual(len(joined(objs)), 2)  # one road: only its two far ends are free
+
+
 class InstallTests(unittest.TestCase):
     def _folders(self, d):
         game, mod = Path(d) / "game", Path(d) / "mod"

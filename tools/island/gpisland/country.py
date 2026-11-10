@@ -1,4 +1,4 @@
-"""New settlements on the empty land of an enlarged island: a city, and farms with fields.
+﻿"""New settlements on the empty land of an enlarged island: a city, and farms with fields.
 
 The city goes on the biggest flat stretch of land far from everything. A main road runs
 through it, joining the road network at both ends where it can, with side streets off
@@ -26,9 +26,13 @@ from .settle import (
     _lot,
     _street,
     _tee,
+    HOSPITAL_SIGN,
+    _fence,
     farmstead,
+    lamps,
     pave,
     poles,
+    sign,
     street_trees,
 )
 
@@ -163,7 +167,9 @@ def build_city(world: World, blocks, taken: set[str]) -> None:
     farm = [b for b in cat if b.usable and b.role in ("barn", "small house") and b.base in FARMHOUSES] or small
     fence = next((f for f in cat if f.base == "zed_kamenna"), None)
     placed = 0
+    world.square_streets = []
     sx, sz = _square(world, main, cx, cz)
+    world.square_xz = (sx, sz)
     cx, cz = sx, sz  # the city is built round its square
 
     def houses_along(path, mode: str = "") -> None:
@@ -205,6 +211,28 @@ def build_city(world: World, blocks, taken: set[str]) -> None:
     houses_along(main)
     world.opt.city_buildings = full
     flat_streets = 0
+    # streets off the main road at both ends of the square, along its sides
+    for ex, ez in world.square_streets:
+        piece = min((o for o in world.new if id(o) not in world.gone and world.cls.base(o.name) in THROUGH_ROADS),
+                    key=lambda o: math.hypot(o.x - ex, o.z - ez), default=None)
+        if piece is None or math.hypot(piece.x - ex, piece.z - ez) > 25.0:
+            continue
+        ux, uz = sx - piece.x, sz - piece.z
+        conn = roads._world_conns(piece, world.cls.base(piece.name))
+        dx, dz = conn[1][0] - conn[0][0], conn[1][1] - conn[0][1]
+        dd = math.hypot(dx, dz) or 1.0
+        side = 1 if (dz / dd) * ux - (dx / dd) * uz > 0 else -1
+        mark = len(world.journal)
+        arm2 = _tee(world, piece, (side * dz / dd, -side * dx / dd), "asfaltka")
+        path = _street(world, arm2, rng.uniform(200.0, 300.0), "asfaltka", wiggle=2.0) if arm2 else None
+        if path is None:
+            world.undo(mark)
+            continue
+        houses_along(path)
+        street_trees(world, path)
+        lamps(world, path)
+        poles(world, path)
+        rep.city_streets += 1
     # then streets off the main road on both sides, every 60 m or so, from the middle
     # outwards, each one only while the city still wants houses
     taken_at: dict[int, list[tuple[float, float]]] = {1: [], -1: []}
@@ -236,6 +264,7 @@ def build_city(world: World, blocks, taken: set[str]) -> None:
                 continue
             flat_streets += mode == "flats"
             street_trees(world, path)
+            lamps(world, path)
             poles(world, path)
             rep.city_streets += 1
             rep.junctions += 1
@@ -243,7 +272,13 @@ def build_city(world: World, blocks, taken: set[str]) -> None:
             break
     houses_along(main)
     street_trees(world, main, offset=10.0)
+    lamps(world, main, offset=8.0)
     poles(world, main, offset=11.0)
+    _hospital(world, main, cx, cz)
+    _industry(world, main, cx, cz)
+    from .settle import radio_mast
+
+    radio_mast(world, cx, cz, CITY_RADIUS * 0.75)
     del limit
     placed += _fuel_station(world, main, cx, cz)
     if placed < 20:
@@ -269,42 +304,119 @@ def _last_house(world: World, b) -> tuple:
     return o.x, o.z, b.width / 2 + 6.0, b.depth / 2 + 6.0, o.matrix[0], -o.matrix[2]
 
 
+SLABS = r"o\beton.pac"  # the Resistance concrete slabs: the game has no cobblestone ground
+ROW_HOUSES = ("dum_podloubi", "dum_podloubi02", "dum_podloubi03")  # arcaded town houses, built to stand in a row
+BENCH = r"o\misc\lavicka_1.p3d"
+
+
 def _square(world: World, main, cx: float, cz: float) -> tuple[float, float]:
-    """The main square beside the main road nearest the middle: paved, a fountain in the
-    middle, the town hall, church, pub and fire station round it facing in."""
+    """The main square beside the main road nearest the middle: the ground levelled and
+    paved, a fountain, benches and lamps, arcaded houses wall to wall along its back, the
+    town hall and church on its ends, a pub with benches behind it."""
     centre = min(range(len(main.ang)), key=lambda k: math.hypot(main.x[k] - cx, main.z[k] - cz))
     square = None
-    # beside the main road, as near the middle as the ground allows
     for i in sorted(range(len(main.ang)), key=lambda k: abs(k - centre))[:60]:
         ux, uz = math.sin(main.ang[i]), math.cos(main.ang[i])
         for side in (1, -1):
             px, pz = main.x[i] + side * uz * (SQUARE + 12.0), main.z[i] - side * ux * (SQUARE + 12.0)
-            r = Rect(px, pz, SQUARE, SQUARE, math.cos(main.ang[i]), math.sin(main.ang[i]))
-            if world.ground_ok(r, spread=6.0) and not world.hits(r):
-                square = (px, pz, main.ang[i])
+            r = Rect(px, pz, SQUARE + 5, SQUARE + 5, math.cos(main.ang[i]), math.sin(main.ang[i]))
+            if world.ground_ok(r, spread=8.0) and not world.hits(r):
+                square = (px, pz, main.ang[i], side)
                 break
         if square:
             break
     if square is None:
         return cx, cz
-    px, pz, angle = square
-    world.clear_plants(Rect(px, pz, SQUARE, SQUARE, math.cos(angle), math.sin(angle)), 0.0)
-    pave(world, px, pz, SQUARE + 8.0, SQUARE + 8.0, math.cos(angle), math.sin(angle))
+    px, pz, angle, side = square
+    ca, sa = math.cos(angle), math.sin(angle)
+    tx, tz = math.sin(angle), math.cos(angle)  # along the main road
+    nx, nz = side * tz, -side * tx  # away from the main road, into the square
+    world.flatten(px, pz, SQUARE + 30.0)
+    world.clear_plants(Rect(px, pz, SQUARE + 25, SQUARE + 25, ca, sa), 0.0)
+    pave(world, px, pz, SQUARE + 35.0, SQUARE + 35.0, ca, sa, SLABS)
     world.add(FOUNTAIN, px, pz, angle, 10.0, Rect(px, pz, 3.0, 3.0, 1.0, 0.0))
-    world._add_solid(Rect(px, pz, SQUARE - 14.0, SQUARE - 14.0, math.cos(angle), math.sin(angle)))  # keep the square open
-    for k, base in enumerate(SQUARE_BUILDINGS):
-        b = next((v for v in world.catalogue.values() if v.base == base and v.enterable), None)
+    for k in range(4):  # benches round the fountain, facing it
+        a = angle + k * math.pi / 2 + math.pi / 4
+        bx, bz = px + 9.0 * math.sin(a), pz + 9.0 * math.cos(a)
+        world.add(BENCH, bx, bz, a, 3.0, Rect(bx, bz, 1.2, 0.5, 1.0, 0.0))
+    cat = {b.base: b for b in world.catalogue.values() if b.enterable}
+    row = [cat[n] for n in ROW_HOUSES if n in cat]
+    wall = next((f for f in world.catalogue.values() if f.base == "zed_kamenna"), None)
+    built = []
+
+    def put(b, along: float, out: float, face) -> bool:
+        x, z = px + tx * along + nx * out, pz + tz * along + nz * out
+        facing, _, _ = _facing(b, face[0], face[1])
+        r = Rect(x, z, b.width / 2, b.depth / 2, math.cos(facing), math.sin(facing))
+        # houses in a row touch: check a little inside the walls
+        if world.hits(Rect(x, z, b.width / 2 - 0.3, b.depth / 2 - 0.3, r.ca, r.sa)):
+            return False
+        world.clear_plants(r)
+        o = world.add(b.model, x, z, facing, b.height + 5.0, r)
+        world.seat(o, b, r)
+        built.append((o, b, face))
+        world.report.square.append(b.base)
+        return True
+
+    # the back of the square: arcaded houses wall to wall, doors to the square
+    if row:
+        width = min(min(b.width, b.depth) for b in row)
+        x = -SQUARE
+        k = 0
+        while x + width <= SQUARE + 0.01:
+            b = row[k % len(row)]
+            _, along, across = _facing(b, -nx, -nz)
+            if put(b, x + across, SQUARE + along, (-nx, -nz)):
+                x += 2 * across
+            else:
+                x += 4.0
+            k += 1
+    # the ends: the town hall on one, the church and the pub on the other
+    for name, along, out in (("domek_radnice", -1, 0.0), ("kostelin", 1, -SQUARE / 2), ("hospoda_mesto", 1, SQUARE / 2)):
+        b = cat.get(name)
         if b is None:
             continue
-        for step in range(16):
-            a = angle + math.pi / 2 * k + step * math.pi / 8
-            r = SQUARE - 2.0 + max(b.width, b.depth) / 2
-            bx, bz = px + r * math.sin(a), pz + r * math.cos(a)
-            facing, _, _ = _facing(b, px - bx, pz - bz)
-            if world.building(b, bx, bz, facing, margin=3.0):
-                world.report.square.append(b.base)
+        _, depth, _ = _facing(b, -along * tx, -along * tz)
+        for shift in (0.0, 10.0, -10.0, 20.0):
+            if put(b, along * (SQUARE + depth + 2.0), out + shift, (-along * tx, -along * tz)):
                 break
+    # stone walls behind them, benches in the pub's yard
+    row_built = [(o, b, face) for o, b, face in built if b.base in ROW_HOUSES]
+    if wall is not None and row_built:
+        _, depth, _ = _facing(row_built[0][1], -nx, -nz)
+        ends = sorted(((o.x - px) * tx + (o.z - pz) * tz) for o, _, _ in row_built)
+        _, _, half = _facing(row_built[0][1], -nx, -nz)
+        back = SQUARE + 2 * depth + 3.0
+        a, b2 = ends[0] - half, ends[-1] + half
+        _fence(world, wall, px + tx * a + nx * back, pz + tz * a + nz * back, px + tx * b2 + nx * back, pz + tz * b2 + nz * back)
+    for o, b, face in built:
+        if wall is None:
+            break
+        if b.base in ROW_HOUSES:
+            continue
+        _, depth, width = _facing(b, *face)
+        bx, bz = o.x - face[0] * (depth + 4.0), o.z - face[1] * (depth + 4.0)
+        px2, pz2 = -face[1], face[0]
+        _fence(world, wall, bx - px2 * width, bz - pz2 * width, bx + px2 * width, bz + pz2 * width)
+        if b.base == "hospoda_mesto":
+            for k in range(4):
+                gx = o.x - face[0] * (depth + 2.0) + px2 * (k - 1.5) * 3.0
+                gz = o.z - face[1] * (depth + 2.0) + pz2 * (k - 1.5) * 3.0
+                if not world.hits(Rect(gx, gz, 1.2, 0.5, 1.0, 0.0)):
+                    world.add(BENCH, gx, gz, roads._heading(face[0], face[1]), 3.0, Rect(gx, gz, 1.2, 0.5, 1.0, 0.0))
+    # lamps round the edge, the middle kept open
+    for k in range(16):
+        a = k * math.pi / 8
+        lx, lz = px + (SQUARE - 4.0) * math.sin(a), pz + (SQUARE - 4.0) * math.cos(a)
+        if not world.hits(Rect(lx, lz, 0.5, 0.5, 1.0, 0.0), 0.5):
+            world.add(LAMP_POST, lx, lz, a, 8.0, Rect(lx, lz, 0.3, 0.3, 1.0, 0.0))
+            world.report.lamps += 1
+    world._add_solid(Rect(px, pz, SQUARE - 6.0, SQUARE - 6.0, ca, sa))
+    world.square_streets = [(px + tx * (SQUARE + 6.0) * k, pz + tz * (SQUARE + 6.0) * k) for k in (-1, 1)]
     return px, pz
+
+
+LAMP_POST = r"data3d\lampazel.p3d"
 
 
 def _fuel_station(world: World, main, cx: float, cz: float) -> int:
@@ -322,6 +434,102 @@ def _fuel_station(world: World, main, cx: float, cz: float) -> int:
                 world.report.square.append("fuelstation_new")
                 return 1
     return 0
+
+
+def _district(world: World, main, cx: float, cz: float, near: float, far: float, avoid_side: int | None, length: float):
+    """A street off the main road between `near` and `far` metres from the centre, on any
+    side but `avoid_side` of the road. Returns (path, arm) or None."""
+    for i in range(0, len(main.ang), 2):
+        d = math.hypot(main.x[i] - cx, main.z[i] - cz)
+        if not near < d < far:
+            continue
+        piece = min((o for o in world.new if id(o) not in world.gone and world.cls.base(o.name) in THROUGH_ROADS),
+                    key=lambda o: math.hypot(o.x - main.x[i], o.z - main.z[i]), default=None)
+        if piece is None or math.hypot(piece.x - main.x[i], piece.z - main.z[i]) > 15.0:
+            continue
+        conn = roads._world_conns(piece, world.cls.base(piece.name))
+        dx, dz = conn[1][0] - conn[0][0], conn[1][1] - conn[0][1]
+        dd = math.hypot(dx, dz) or 1.0
+        for side in (1, -1):
+            ux, uz = side * dz / dd, -side * dx / dd
+            if avoid_side is not None and (ux * (world.square_xz[0] - piece.x) + uz * (world.square_xz[1] - piece.z)) > 0:
+                continue  # that is the square's side
+            mark = len(world.journal)
+            arm = _tee(world, piece, (ux, uz), "asfaltka")
+            path = _street(world, arm, length, "asfaltka", wiggle=2.0) if arm else None
+            if path is None:
+                world.undo(mark)
+                continue
+            return path, arm
+    return None
+
+
+def _along(world: World, path, b, start: float = 20.0) -> bool:
+    """One big building on either side of a street, as near its start as fits, on ground
+    levelled for it."""
+    s = start
+    while s < path.length - 10.0:
+        i = min(int(s / roads.PATH_STEP), len(path.ang) - 1)
+        ux, uz = math.sin(path.ang[i]), math.cos(path.ang[i])
+        for side in (1, -1):
+            nx, nz = side * uz, -side * ux
+            _, along, across = _facing(b, -nx, -nz)
+            centre = (path.x[i] + nx * (12.0 + along), path.z[i] + nz * (12.0 + along))
+            # its plot, lined up with the street: across the street the building's depth, along it its width
+            probe = Rect(centre[0], centre[1], along + 3.0, across + 3.0, math.cos(path.ang[i]), math.sin(path.ang[i]))
+            if world.hits(probe) or not world.ground_ok(probe, spread=10.0):
+                continue
+            world.flatten(centre[0], centre[1], max(along, across) + 10.0, fade=40.0)
+            facing, _, _ = _facing(b, -nx, -nz)
+            if world.building(b, centre[0], centre[1], facing, margin=3.0):
+                return True
+        s += 10.0
+    return False
+
+
+def _hospital(world: World, main, cx: float, cz: float) -> None:
+    cat = {b.base: b for b in world.catalogue.values()}
+    found = _district(world, main, cx, cz, 250.0, 900.0, None, 220.0)
+    if found is None or "hospital" not in cat:
+        return
+    path, arm = found
+    if _along(world, path, cat["hospital"], 40.0):
+        world.report.square.append("hospital")
+        sign(world, arm, HOSPITAL_SIGN, back=12.0)
+        if "fuelstation_new" in cat and _along(world, path, cat["fuelstation_new"], 15.0):
+            world.report.square.append("fuelstation_new (by the hospital)")
+    street_trees(world, path)
+    lamps(world, path)
+    poles(world, path)
+
+
+INDUSTRY = ("tovarna1", "garaz", "garaz_bez_tanku", "repair_center", "hasic_zbroj")
+
+
+def _industry(world: World, main, cx: float, cz: float) -> None:
+    """A factory with sheds and a repair yard on its own street, walled in."""
+    cat = {b.base: b for b in world.catalogue.values()}
+    found = _district(world, main, cx, cz, 500.0, 1100.0, 1, 320.0)
+    if found is None:
+        return
+    path, _ = found
+    wall = cat.get("zed2")
+    for name in INDUSTRY:
+        b = cat.get(name)
+        if b is None:
+            continue
+        before = len(world.new)
+        if _along(world, path, b, 25.0):
+            world.report.square.append(name)
+            o = next(x for x in reversed(world.new[before:]) if x.name.lower() == b.model)
+            if name == "tovarna1" and wall is not None:  # a wall round the factory yard
+                w, d = b.width / 2 + 8.0, b.depth / 2 + 8.0
+                ax, az, dx, dz = o.matrix[0], o.matrix[2], o.matrix[6], o.matrix[8]
+                corners = [(o.x + i * w * ax + j * d * dx, o.z + i * w * az + j * d * dz) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+                for (x1, z1), (x2, z2) in zip(corners, corners[1:] + corners[:1]):
+                    _fence(world, wall, x1, z1, x2, z2)
+    lamps(world, path)
+    poles(world, path)
 
 
 def place_farms(world: World, blocks) -> None:
