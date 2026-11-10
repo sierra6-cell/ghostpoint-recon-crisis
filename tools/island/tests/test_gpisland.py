@@ -680,6 +680,20 @@ class ForestFillTests(unittest.TestCase):
 
 CITY_HOUSES = dict(HOUSES)
 CITY_HOUSES["data3d\\dum_mesto_in.p3d"] = catalogue.Building("data3d\\dum_mesto_in.p3d", "big house", 14.0, 11.3, 9.1, 1, 36, "house", "Hm", 0.0, -5.5)
+CITY_HOUSES["o\\hous\\kostelin.p3d"] = catalogue.Building("o\\hous\\kostelin.p3d", "church", 11.8, 16.3, 19.6, 1, 4, "church", "Ch", 0.0, -8.0)
+
+
+class FenceTests(unittest.TestCase):
+    def test_panels_meet(self):
+        isl = wrp.Island.flat(64, 10.0)
+        isl.objects = []
+        world = settle.World(isl, HOUSES, Classifier(), G, settle.SettleOptions())
+        panel = HOUSES["data3d\\ohrada_sama.p3d"]
+        settle._fence(world, panel, 100.0, 100.0, 140.0, 100.0)
+        xs = sorted(o.x for o in world.new)
+        self.assertEqual(len(xs), int(40 / (panel.width - settle.FENCE_OVERLAP)))  # every panel, no gaps
+        gaps = [b - a for a, b in zip(xs, xs[1:])]
+        self.assertTrue(all(abs(g - (panel.width - settle.FENCE_OVERLAP)) < 1e-6 for g in gaps), gaps)
 
 
 class CountryTests(unittest.TestCase):
@@ -700,7 +714,11 @@ class CountryTests(unittest.TestCase):
         self.assertGreater(rep.city_streets, 2)
         self.assertEqual(rep.city.kind, "")
         self.assertGreater(len(rep.farms), 0)
+        self.assertGreater(rep.poles, 10)
         cls = Classifier()
+        fountain = [o for o in isl.objects if "kasna" in o.name]
+        self.assertEqual(len(fountain), 1)
+        self.assertGreater(len(rep.square), 0)
         road = [o for o in isl.objects if cls.kind(o.name) == "road"]
         loose = joined(road)
         caps = sum("konec" in o.name for o in road)
