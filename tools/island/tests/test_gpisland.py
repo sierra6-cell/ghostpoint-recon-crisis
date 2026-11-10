@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from gpisland import catalogue, config, heightmap, lzss, preview, roads, settle, world_config, wrp  # noqa: E402
+from gpisland import catalogue, config, heightmap, install, lzss, preview, roads, settle, world_config, wrp  # noqa: E402
 from gpisland.classify import Classifier, road_length  # noqa: E402
 from gpisland.enlarge import Anchor, Options, enlarge, transform_point  # noqa: E402
 
@@ -205,9 +205,10 @@ class EnlargeTests(unittest.TestCase):
             b = self.blocks[0] if abs(o.x - self.blocks[0].x) < 500 else self.blocks[1]
             self.assertAlmostEqual(n.x - o.x, b.shift[0], places=3)
             self.assertAlmostEqual(n.z - o.z, b.shift[1], places=3)
-            # same ground under it, same height above it
-            self.assertAlmostEqual(self.big.height_at(n.x, n.z, G), self.src.height_at(o.x, o.z, G), places=3)
-            self.assertAlmostEqual(n.y, o.y, places=3)
+            # on the stretched land, the same height above it as before
+            self.assertAlmostEqual(self.big.height_at(n.x, n.z, G), self.src.height_at(n.x / 2, n.z / 2, G), delta=1.0)
+            above = o.y - self.src.height_at(o.x, o.z, G)
+            self.assertAlmostEqual(n.y - self.big.height_at(n.x, n.z, G), above, places=3)
 
     def test_stretched_land(self):
         # far from towns, the new ground at 2p follows the old ground at p (plus noise)
@@ -218,6 +219,37 @@ class EnlargeTests(unittest.TestCase):
         # textures: 2x2 cells per old cell
         self.assertEqual(self.big.t(2 * 121, 2 * 80), self.src.t(121, 80))
         self.assertEqual(self.big.t(2 * 121 + 1, 2 * 80 + 1), self.src.t(121, 80))
+
+    def test_no_step_at_town_edges(self):
+        """The land keeps its stretched shape straight through a town."""
+        for b in self.blocks:
+            for k in range(36):
+                a = k * math.pi / 18
+                for r in (b.radius - 10, b.radius + 10, b.radius + 200):
+                    x, z = b.new_x + r * math.cos(a), b.new_z + r * math.sin(a)
+                    self.assertAlmostEqual(self.big.height_at(x, z, G), self.src.height_at(x / 2, z / 2, G), delta=2.0)
+
+    def test_buildings_on_slopes_get_levelled(self):
+        isl = wrp.Island.flat(256, 10.0)
+        for z in range(256):
+            for x in range(256):
+                isl.heights[z * 256 + x] = 10.0 + x * 1.5  # a steady slope
+        isl.objects = [wrp.WorldObject(1, r"data3d\dum01.p3d", ident(3000, isl.height_at(3000, 3000, G), 3000))]
+        big, _, report = enlarge(isl, [], Options(detail=0.0))
+        self.assertIn("Levelling", report.level)
+        x, z = 6000.0, 6000.0
+        hs = [big.height_at(x + i * 6, z + j * 6, G) for i in (-1, 1) for j in (-1, 1)]
+        self.assertLess(max(hs) - min(hs), 1.0)
+        self.assertEqual(big.objects[0].y, big.height_at(x, z, G))
+
+    def test_runway_keeps_its_ground(self):
+        eden = world_config.find_world(config.parse(CONFIG), "Eden")
+        airfield = world_config.airfield_anchor(eden, 900)
+        self.assertEqual(airfield.ground, (9000.0 - 575.0, 3000.0, 650.0))
+        big, blocks, _ = enlarge(self.src, world_config.anchors_from_names(eden) + [airfield], Options(detail=0.0))
+        strip = next(b for b in blocks if b.ground)
+        x, z = strip.ground[0] + 100.0, strip.ground[1] + 50.0
+        self.assertAlmostEqual(big.height_at(x + strip.shift[0], z + strip.shift[1], G), self.src.height_at(x, z, G), places=2)
 
     def test_forest_and_road(self):
         forest = [o for o in self.big.objects if "les" in o.name]
@@ -506,6 +538,53 @@ class SettleTests(unittest.TestCase):
         place = config.parse(text).get("CfgWorlds", "EdenXL", "Names", "Hamlet01")
         self.assertEqual(place.get("name"), "Beaumont")
         self.assertEqual(place.get("position"), [100, 200, 30])
+
+
+class InstallTests(unittest.TestCase):
+    def _folders(self, d):
+        game, mod = Path(d) / "game", Path(d) / "mod"
+        (game / "Worlds").mkdir(parents=True)
+        (mod / "bin").mkdir(parents=True)
+        (mod / "bin" / "config.bin").write_bytes(b"old config")
+        m = mod / "missions" / "gp_campaign.Eden"
+        m.mkdir(parents=True)
+        (m / "mission.sqm").write_text("position[]={100.5,0,200};\nname=1;\n", encoding="latin-1")
+        (m / "init.sqs").write_text("gpCampaign\n", encoding="latin-1")
+        wrp_file = Path(d) / "edenxl.wrp"
+        wrp_file.write_bytes(b"island")
+        cfg = Path(d) / "edenxl_cfgworlds.cpp"
+        cfg.write_text("class CfgWorlds {};\n")
+        return game, mod, wrp_file, cfg
+
+    @staticmethod
+    def _fake_merge(cmd, **kwargs):
+        out = Path(cmd[cmd.index("-o") + 1])
+        out.write_bytes(Path(cmd[3]).read_bytes() + b"+world")
+        import subprocess as sp
+        return sp.CompletedProcess(cmd, 0, "", "")
+
+    def test_install(self):
+        with tempfile.TemporaryDirectory() as d:
+            game, mod, w, cfg = self._folders(d)
+            install.install(str(w), str(cfg), str(game), str(mod), "tools", run=self._fake_merge)
+            self.assertEqual((game / "Worlds" / "edenxl.wrp").read_bytes(), b"island")
+            self.assertEqual((mod / "bin" / "config.bin").read_bytes(), b"old config+world")
+            self.assertEqual((mod / "bin" / "config.bin.before-edenxl").read_bytes(), b"old config")
+            mission = mod / "missions" / "gp_campaign.EdenXL"
+            self.assertIn("position[]={201,0,400};", (mission / "mission.sqm").read_text())
+            self.assertEqual((mission / "init.sqs").read_text(), "gpCampaign\n")
+            # running it again merges into the original config, not on top of itself
+            install.install(str(w), str(cfg), str(game), str(mod), "tools", run=self._fake_merge)
+            self.assertEqual((mod / "bin" / "config.bin").read_bytes(), b"old config+world")
+
+    def test_never_replaces_a_game_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            game, mod, w, cfg = self._folders(d)
+            (game / "Worlds" / "edenxl.wrp").write_bytes(b"something else")
+            with self.assertRaises(FileExistsError):
+                install.install(str(w), str(cfg), str(game), str(mod), "tools", run=self._fake_merge)
+            self.assertEqual((game / "Worlds" / "edenxl.wrp").read_bytes(), b"something else")
+            self.assertEqual((mod / "bin" / "config.bin").read_bytes(), b"old config")
 
 
 class HeightmapTests(unittest.TestCase):

@@ -26,7 +26,7 @@ Checked on the real Everon with the tool only. The island has not been loaded in
 2. Get the config as text: `Tools config debin <CWA>\bin\config.bin -o config.cpp`.
 3. `python -m gpisland classify eden.wrp > classes.txt`, and check that houses, roads and woods were recognised. Fix anything misread with a rules file.
 4. `python -m gpisland enlarge eden.wrp --config config.cpp --world Eden --name EdenXL -o out --preview`. Look at `out\edenxl_preview.png` and `out\edenxl_report.txt` (towns found, radii, what happened to each kind of object).
-5. Install (to verify): `edenxl.wrp` goes where the game looks for `worlds\edenxl.wrp`, and `edenxl_cfgworlds.cpp` gets merged into the mod's `bin\config.bin` (`Tools config merge`, without `--force-overwrite`, which would let the empty stock class stubs in the file strip the stock classes' inheritance). A campaign template mission named `gp_campaign.EdenXL` lets the campaign start there.
+5. Install: `python -m gpisland install out\edenxl.wrp --config out\edenxl_cfgworlds.cpp --game <CWA> --mod <mod> --tools PoseidonTools.exe`. It adds `Worlds\edenxl.wrp` (a new file only: a different file of that name stops it), merges the island's config into the mod's `bin\config.bin` (keeping the old one as `config.bin.before-edenxl`), and writes the mission `gp_campaign.EdenXL`. `gr mod` rewrites `bin\config.bin`, so run this again after `gr mod`. To change the island after that, delete `Worlds\edenxl.wrp` by hand first. The campaign keeps a separate save per island (`campaign\EdenXL.gpc`).
 
 ## Buildings
 
@@ -45,6 +45,6 @@ Models the campaign finds by name (hospital, fuel stations, castle, repair centr
 - A road leaving a town can run straight across the empty band around it, where the stretched land has no objects.
 - New buildings are checked on the map only: footprints, ground slope and door direction. How they look and how the AI uses them needs the game.
 - Road pieces are not fitted to the ground. Stock pieces are flat and sit up to 6 m off it, because the models are drawn on the terrain surface, so the heightmap is not flattened under them.
-- A visible ring where a town's copied ground meets the stretched land on steep ground. Smooth it in the heightmap round trip.
+- Towns stand on the stretched land, so a town's hill is half as steep as before. Only the runway keeps its old ground, in a circle round the strip.
 - Lone buildings, fences and bridges outside towns are moved but not rotated or re-fitted. Bridges will probably miss their rivers' new banks.
-- The airfield is kept whole within 1.2 km of the ILS point. Check on the preview that the whole runway is inside the ring.
+- The airfield's objects are kept whole within 1.2 km of the ILS point.

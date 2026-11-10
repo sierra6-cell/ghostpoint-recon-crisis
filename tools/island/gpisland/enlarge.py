@@ -3,9 +3,10 @@
 What happens to each part:
 
 - Towns (and any extra anchors, such as the airfield) are moved whole. Every object
-  within a town's radius keeps its exact spacing, and the ground under the town is
-  copied cell for cell from the original, so buildings sit as they did. The town's
-  centre moves to twice its old position, rounded to a whole cell.
+  within a town's radius keeps its exact spacing and stands on the stretched land, and
+  the ground texture under the town is copied cell for cell. The town's centre moves
+  to twice its old position, rounded to a whole cell. Only a runway keeps its ground
+  heights at the old size.
 - The land between towns is stretched to twice its size: heights are upsampled with a
   Catmull-Rom spline (hills become twice as wide; `height_scale` makes them taller
   too), with optional small-scale noise so the stretched slopes are not glassy, and
@@ -52,6 +53,7 @@ class Anchor:
     shift: tuple[float, float] = (0.0, 0.0)
     buildings: int = 0
     merged: list[str] = field(default_factory=list)
+    ground: tuple[float, float, float] | None = None  # x, z, radius of ground to keep at its old size (a runway)
 
     @property
     def new_x(self) -> float:
@@ -68,8 +70,10 @@ class Options:
     height_scale: float = 1.0  # multiplies land above sea level
     detail: float = 1.5  # metres of noise added to stretched land
     seed: int = 1
-    blend: float = 300.0  # metres over which a town's copied ground blends into the stretched land
+    blend: float = 150.0  # metres over which a town's ground texture gives way to the stretched land's
+    runway_blend: float = 600.0  # metres over which the runway's kept ground blends into the stretched land
     merge_margin: float = 150.0  # towns closer than this after moving become one block
+    level_spread: float = 1.0  # buildings on ground that varies more than this get it levelled
     min_buildings: int = 4  # fewer buildings than this near a name: not moved whole
     search_radius: float = 700.0  # how far from a town centre to look for its buildings
     min_radius: float = 120.0
@@ -91,6 +95,7 @@ class Report:
     objects_out: int = 0
     roads: RoadStats | None = None
     settle: SettleReport | None = None
+    level: str = ""
 
     def count(self, key: str, n: int = 1) -> None:
         self.actions[key] = self.actions.get(key, 0) + n
@@ -99,6 +104,8 @@ class Report:
         lines = [f"Objects: {self.objects_in} in, {self.objects_out} out"]
         lines.append("Kinds: " + ", ".join(f"{k} {v}" for k, v in sorted(self.kinds.items())))
         lines.append("Actions: " + ", ".join(f"{k} {v}" for k, v in sorted(self.actions.items())))
+        if self.level:
+            lines.append(self.level)
         if self.roads is not None:
             lines.append(self.roads.text())
         if self.settle is not None:
@@ -149,6 +156,7 @@ def _size_blocks(island: Island, anchors: list[Anchor], cls: Classifier, opt: Op
                     r = max(math.hypot(a.x - cx, a.z - cz) + a.radius, math.hypot(b.x - cx, b.z - cz) + b.radius)
                     keep, gone = (a, b) if a.buildings >= b.buildings else (b, a)
                     keep.merged += [gone.name] + gone.merged
+                    keep.ground = keep.ground or gone.ground
                     keep.x, keep.z, keep.radius = cx, cz, r
                     keep.buildings = a.buildings + b.buildings
                     blocks.remove(gone)
@@ -237,14 +245,14 @@ def _smoothstep(e0: float, e1: float, x: float) -> float:
     return t * t * (3 - 2 * t)
 
 
-def _block_weights(blocks: list[Anchor], m: int, g: float, opt: Options, centre: float):
+def _block_weights(blocks: list[Anchor], m: int, g: float, blend: float, centre: float):
     """Per vertex (centre=0) or cell (centre=0.5): the block whose copied ground is
     used there, and how much (1 inside the town, fading to 0 over `blend`)."""
     weight = array("f", [0.0]) * (m * m)
     owner = array("i", [-1]) * (m * m)
     for k, b in enumerate(blocks):
         inner = b.radius + g
-        outer = inner + opt.blend
+        outer = inner + blend
         x0 = max(int((b.new_x - outer) / g) - 1, 0)
         x1 = min(int((b.new_x + outer) / g) + 2, m)
         z0 = max(int((b.new_z - outer) / g) - 1, 0)
@@ -270,7 +278,10 @@ def _terrain(island: Island, blocks: list[Anchor], opt: Options) -> tuple[array,
         return h * hs if h > 0 else h
 
     stretched = _upsample(island.heights, n)
-    weight, owner = _block_weights(blocks, m, g, opt, 0.0)
+    # towns stand on the stretched land; only a runway keeps its ground at the old size
+    kept = [Anchor("ground", b.ground[0], b.ground[1], b.ground[2], shift=b.shift) for b in blocks if b.ground]
+    weight, owner = _block_weights(kept, m, g, opt.runway_blend, 0.0)
+    town, _ = _block_weights(blocks, m, g, opt.blend, 0.0)
     noise = _noise(opt.seed) if opt.detail > 0 else None
     heights = array("f", [0.0]) * (m * m)
     for z in range(m):
@@ -279,15 +290,15 @@ def _terrain(island: Island, blocks: list[Anchor], opt: Options) -> tuple[array,
             h = lift(stretched[i])
             if noise is not None and h > 0:
                 land = min(h / 5.0, 1.0)  # no noise at the waterline: no new puddles
-                h += opt.detail * land * (1.0 - weight[i]) * noise(x * g, z * g)
+                h += opt.detail * land * (1.0 - town[i]) * noise(x * g, z * g)
             w = weight[i]
             if w > 0:
-                b = blocks[owner[i]]
+                b = kept[owner[i]]
                 hb = lift(island.h(x - int(round(b.shift[0] / g)), z - int(round(b.shift[1] / g))))
                 h = w * hb + (1 - w) * h
             heights[i] = h
 
-    cw, co = _block_weights(blocks, m, g, opt, 0.5)
+    cw, co = _block_weights(blocks, m, g, opt.blend, 0.5)
     tex = array("h", [0]) * (m * m)
     for z in range(m):
         for x in range(m):
@@ -298,6 +309,53 @@ def _terrain(island: Island, blocks: list[Anchor], opt: Options) -> tuple[array,
             else:
                 tex[i] = island.t(x // SCALE, z // SCALE)
     return heights, tex
+
+
+def _level_buildings(island: Island, big: Island, blocks: list[Anchor], cls: Classifier, opt: Options) -> str:
+    """Even out the ground under buildings that landed on a slope. The grid is 50 m, so
+    this moves the corners of the cells a building stands in: a low, wide pad."""
+    g = opt.land_grid
+    m = big.grid
+    before = list(big.heights)
+    kept = [(b.ground[0] + b.shift[0], b.ground[1] + b.shift[1], b.ground[2] + g + opt.runway_blend) for b in blocks if b.ground]
+    catalogue = opt.catalogue or {}
+    pads = []
+    for o in island.objects:
+        if cls.kind(o.name) != "building":
+            continue
+        b = _block_of(blocks, o.x, o.z)
+        x, z = (o.x + b.shift[0], o.z + b.shift[1]) if b else (SCALE * o.x, SCALE * o.z)
+        info = catalogue.get(o.name.lower())
+        hw, hd = (info.width / 2, info.depth / 2) if info else (6.0, 6.0)
+        ax, az, dx, dz = o.matrix[0], o.matrix[2], o.matrix[6], o.matrix[8]
+        corners = [(x + i * hw * ax + j * hd * dx, z + i * hw * az + j * hd * dz) for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        if not any(math.hypot(x - kx, z - kz) < kr for kx, kz, kr in kept):
+            pads.append(corners)
+
+    def spread(corners) -> float:
+        hs = [big.height_at(cx, cz, g) for cx, cz in corners]
+        return max(hs) - min(hs)
+
+    start = max(map(spread, pads), default=0.0)
+    levelled = 0
+    for _ in range(3):
+        for corners in pads:
+            if spread(corners) <= opt.level_spread:
+                continue
+            levelled += 1
+            xs = [c[0] for c in corners]
+            zs = [c[1] for c in corners]
+            verts = [(vz * m + vx) for vz in range(int(min(zs) // g), int(max(zs) // g) + 2)
+                     for vx in range(int(min(xs) // g), int(max(xs) // g) + 2) if 0 <= vx < m and 0 <= vz < m]
+            verts = [v for v in verts if big.heights[v] > 2.0]
+            if not verts:
+                continue
+            mean = sum(big.heights[v] for v in verts) / len(verts)
+            for v in verts:
+                big.heights[v] += 0.7 * (mean - big.heights[v])
+    moved = max((abs(a - b) for a, b in zip(before, big.heights)), default=0.0)
+    return (f"Levelling: worst ground difference under a building {start:.1f} m before, "
+            f"{max(map(spread, pads), default=0.0):.1f} m after; ground moved at most {moved:.1f} m")
 
 
 # ---------------------------------------------------------------- objects
@@ -318,6 +376,7 @@ def enlarge(
 
     heights, tex = _terrain(island, blocks, opt)
     big = Island(SCALE * island.grid, heights, tex, list(island.textures), source_format="RVW v4")
+    report.level = _level_buildings(island, big, blocks, cls, opt)
     rng = random.Random(opt.seed)
     next_id = island.max_object_id() + 1
     out: list[WorldObject] = []

@@ -15,7 +15,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import catalogue, config, heightmap, preview, settle, world_config, wrp
+from . import catalogue, config, heightmap, install, preview, settle, world_config, wrp
 from .classify import Classifier, load_rules
 from .enlarge import Options, enlarge
 
@@ -119,6 +119,12 @@ def cmd_swaps(args) -> int:
     return 0
 
 
+def cmd_install(args) -> int:
+    for line in install.install(args.wrp, args.config, args.game, args.mod, args.tools, args.name):
+        print(line)
+    return 0
+
+
 def cmd_hexport(args) -> int:
     isl = wrp.read(args.input, args.grid)
     lo, hi = heightmap.export_png(isl, args.png, args.min, args.max)
@@ -165,7 +171,7 @@ def main(argv=None) -> int:
     s.add_argument("--airfield-radius", type=float, default=1200.0, help="keep this much around the ILS point whole (0: off)")
     s.add_argument("--height-scale", type=float, default=1.0, help="make land this many times taller")
     s.add_argument("--detail", type=float, default=1.5, help="metres of small-scale relief added to stretched land")
-    s.add_argument("--blend", type=float, default=300.0, help="metres to blend a town's ground into stretched land")
+    s.add_argument("--blend", type=float, default=150.0, help="metres over which a town's ground texture gives way to the stretched land's")
     s.add_argument("--catalogue", help="building catalogue (gpisland buildings): swap buildings, grow towns, add hamlets")
     s.add_argument("--swaps", help="old model / enterable replacement table (gpisland swaps)")
     s.add_argument("--growth", type=float, default=0.75, help="new buildings per existing building in a town")
@@ -188,6 +194,15 @@ def main(argv=None) -> int:
     s.add_argument("--catalogue", required=True)
     s.add_argument("-o", "--output", required=True)
     s.set_defaults(func=cmd_swaps)
+
+    s = sub.add_parser("install", help="add the island to the game folder and the mod, for a test (run after gr mod)")
+    s.add_argument("wrp")
+    s.add_argument("--config", required=True, help="the island's CfgWorlds text (edenxl_cfgworlds.cpp)")
+    s.add_argument("--game", required=True, help="the game folder (with Worlds)")
+    s.add_argument("--mod", required=True, help="the mod folder")
+    s.add_argument("--tools", required=True, help="path of PoseidonTools.exe")
+    s.add_argument("--name", default="EdenXL")
+    s.set_defaults(func=cmd_install)
 
     s = sub.add_parser("heightmap-export", help="write the heights as a 16-bit PNG")
     s.add_argument("input")

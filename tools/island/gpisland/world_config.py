@@ -40,8 +40,26 @@ def airfield_anchor(world_cls: config.ConfigClass, radius: float) -> Anchor | No
     ILS point (the runway threshold) or it would come out twice as wide."""
     ils = world_cls.get("ilsPosition")
     if isinstance(ils, list) and len(ils) >= 2:
-        return Anchor("Airfield (ILS)", float(ils[0]), float(ils[-1]), radius, "airfield")
+        anchor = Anchor("Airfield (ILS)", float(ils[0]), float(ils[1]), radius, "airfield")
+        anchor.ground = _runway_ground(world_cls, anchor.x, anchor.z)
+        return anchor
     return None
+
+
+RUNWAY_LENGTH = 1150.0  # metres of runway beyond the ILS point (Everon's is 1127)
+RUNWAY_MARGIN = 75.0
+
+
+def _runway_ground(world_cls: config.ConfigClass, x: float, z: float) -> tuple[float, float, float]:
+    """The circle of ground that must keep its size: the runway runs from the ILS point
+    against the landing direction."""
+    d = world_cls.get("ilsDirection")
+    dx, dz = float(d[0]), float(d[-1]) if isinstance(d, list) and len(d) >= 3 else (0.0, 0.0)
+    norm = (dx * dx + dz * dz) ** 0.5
+    half = RUNWAY_LENGTH / 2
+    if norm == 0:
+        return x, z, RUNWAY_LENGTH + RUNWAY_MARGIN
+    return x - dx / norm * half, z - dz / norm * half, half + RUNWAY_MARGIN
 
 
 def load_anchor_file(path: str | Path) -> list[Anchor]:
