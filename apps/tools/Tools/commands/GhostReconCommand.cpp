@@ -5451,7 +5451,7 @@ void WriteBody(std::ostringstream& cfg, const std::vector<std::string>& body,
 }
 
 // A grenade launcher's sight, the user's picture for each range
-// (<mod>\sights\<prefix>_050.png ... _250.png): the lines for its muzzle, none
+// (<mod>\sights\<prefix>_050.png, _100.png and on, every 50 m): the lines for its muzzle, none
 // without the pictures.
 std::vector<std::pair<std::string, std::string>> GrenadeSightValues(const fs::path& staging, const std::string& prefix)
 {
@@ -5460,10 +5460,14 @@ std::vector<std::pair<std::string, std::string>> GrenadeSightValues(const fs::pa
         return {};
     }
     std::string ranges, models, first;
-    for (int range = 50; range <= 250; range += 50)
+    for (int range = 50; range <= 400; range += 50)
     {
         char file[32];
         std::snprintf(file, sizeof(file), "%s_%03d", prefix.c_str(), range);
+        if (!fs::exists(GSightFolder / (std::string(file) + ".png")))
+        {
+            break; // (as far as the user has drawn them)
+        }
         const std::string picture = WriteSight(staging, GR::SightKind::AK, UnmagnifiedSightZoom, file);
         first = first.empty() ? picture : first;
         ranges += (ranges.empty() ? "" : ",") + std::to_string(range);
