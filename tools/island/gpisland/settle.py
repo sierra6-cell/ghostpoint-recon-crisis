@@ -1,4 +1,4 @@
-"""Buildings on an enlarged island: swap in enterable models, grow towns, add hamlets.
+﻿"""Buildings on an enlarged island: swap in enterable models, grow towns, add hamlets.
 
 Everything here works from the building catalogue (catalogue.py), made from the game's
 files. Placed Y is set a little high on purpose: on load the engine drops any object
@@ -72,6 +72,10 @@ class SettleReport:
     forest_added: int = 0
     forest_blocked: int = 0  # forest floor with a road or building in the way of a block
     poles: int = 0
+    signs: int = 0
+    lamps: int = 0
+    road_ends_joined: int = 0
+    masts: int = 0
     paved: int = 0  # ground cells given the town-square paving
     square: list[str] = field(default_factory=list)  # what stands round the city's main square
     joined: list[str] = field(default_factory=list)  # towns whose parts got joined by new streets
@@ -101,7 +105,8 @@ class SettleReport:
             lines.append(f"Farmland: {len(self.farms)} farms, {self.fields} field cells")
             lines += [f"  farm: {f.buildings} buildings at ({f.x:.0f}, {f.z:.0f})" for f in self.farms]
         lines.append(f"Forest floor: {self.forest_added} forest blocks added, {self.forest_blocked} cells left bare by a road or building")
-        lines.append(f"Power poles: {self.poles}; paved ground cells: {self.paved}")
+        lines.append(f"Power poles: {self.poles}; street lamps: {self.lamps}; road signs: {self.signs}; "
+                     f"radio masts: {self.masts}; road ends joined: {self.road_ends_joined}; paved ground cells: {self.paved}")
         if self.joined:
             lines.append("Towns joined into one by new streets: " + ", ".join(self.joined))
         lines.append(f"Hamlets ({len(self.hamlets)}):")
@@ -232,10 +237,23 @@ class World:
         self.report = SettleReport()
         self.journal: list = []
         self.forest_rects: dict[int, Rect] = {}
+        self.road_rects: dict[int, Rect] = {}
         self.paint: dict[int, str] = {}  # cell -> ground type, applied by apply_paint
-        self.paving: set[int] = set()  # cells for the town-square texture, applied by apply_paint
+        self.paving: dict[int, str] = {}  # cell -> paving texture, applied by apply_paint
         for o in island.objects:
             self._index(o)
+
+    def texture_index(self, name: str) -> int | None:
+        """The island's texture for a name (a stem like zbh, or a full path such as
+        o\\beton.pac from the Resistance addon), added to its table if need be."""
+        textures = self.island.textures
+        for i, t in enumerate(textures):
+            if t and (t.lower() == name.lower() or ground.stem(t) == name.lower()):
+                return i
+        if "\\" not in name or len(textures) >= 512:
+            return None
+        textures.append(name)
+        return len(textures) - 1
 
     def clear_forest(self, x: float, z: float, r: float) -> int:
         """Take out the forest blocks within r of (x, z), and mark their ground as grass."""
@@ -256,12 +274,11 @@ class World:
         every border on a stock tile; then lay the paving, which like the stock squares is
         a texture of its own with a plain edge."""
         isl = self.island
-        paving = next((i for i, t in enumerate(isl.textures) if t and ground.stem(t) == PAVING), None)
-        if paving is not None:
-            for cell in self.paving:
-                if ground.corners_of(isl.textures[isl.tex[cell]]) is not None:
-                    isl.tex[cell] = paving
-                    self.report.paved += 1
+        for cell, name in self.paving.items():
+            index = self.texture_index(name)
+            if index is not None and ground.corners_of(isl.textures[isl.tex[cell]]) is not None:
+                isl.tex[cell] = index
+                self.report.paved += 1
         self.paving.clear()
         if not self.paint:
             return
@@ -313,7 +330,9 @@ class World:
             self.forest_rects[id(o)] = rect
             self._add_solid(rect)
         elif kind == "road":
-            self._add_solid(road_rect(o, self.cls))
+            rect = road_rect(o, self.cls)
+            self.road_rects[id(o)] = rect
+            self._add_solid(rect)
         elif kind in ("building", "fence", "bridge"):
             b = self.catalogue.get(o.name.lower())
             hw, hd = (b.width / 2, b.depth / 2) if b else (5.0, 5.0) if kind != "fence" else (2.0, 0.5)
@@ -368,6 +387,8 @@ class World:
             elif what == "solid":
                 for c in self._cells(item):
                     self.solid[c].remove(item)
+            elif what == "unsolid":
+                self._add_solid(item)
 
     def building(self, b: Building, x: float, z: float, angle: float, margin: float = 3.0) -> WorldObject | None:
         """Add a building if the ground and the space allow it."""
@@ -376,11 +397,58 @@ class World:
         if not self.ground_ok(r) or self.hits(r, margin):
             return None
         self.clear_plants(r)
-        return self.add(b.model, x, z, angle, b.height + 5.0, r)
+        o = self.add(b.model, x, z, angle, b.height + 5.0, r)
+        self.seat(o, b, r)
+        return o
+
+    def seat(self, o: WorldObject, b: Building, r: Rect) -> None:
+        """Set a building's base on the lowest ground under it (the uphill side goes into the
+        slope, as on stock islands), when the stock islands tell how high its origin sits.
+        Otherwise it stays high and the engine drops its origin onto the ground on load."""
+        if math.isnan(b.ground_offset):
+            return
+        low = min(self.island.height_at(cx, cz, self.g) for cx, cz in r.corners() + [(r.x, r.z)])
+        o.matrix[10] = low + b.ground_offset
 
     def remove(self, o: WorldObject) -> None:
         self.gone.add(id(o))
         self.journal.append(("gone", id(o)))
+
+    def remove_road(self, o: WorldObject) -> None:
+        """Take out a road piece and the space it held."""
+        self.remove(o)
+        rect = self.road_rects.pop(id(o), None)
+        if rect is not None:
+            for c in self._cells(rect):
+                if rect in self.solid.get(c, ()):
+                    self.solid[c].remove(rect)
+            self.journal.append(("unsolid", rect))
+
+    def flatten(self, x: float, z: float, r: float, fade: float = 60.0) -> float:
+        """Level the ground within r of (x, z) to its mean, fading out over `fade` metres,
+        keeping everything standing there at its height above the ground. Returns the level."""
+        isl = self.island
+        g = self.g
+        m = isl.grid
+        near = [o for o in isl.objects + self.new if id(o) not in self.gone and math.hypot(o.x - x, o.z - z) < r + fade + g]
+        before = [isl.height_at(o.x, o.z, g) for o in near]
+        verts = [(i, j) for j in range(max(int((z - r - fade) // g), 0), min(int((z + r + fade) // g) + 2, m))
+                 for i in range(max(int((x - r - fade) // g), 0), min(int((x + r + fade) // g) + 2, m))]
+        inner = [isl.heights[j * m + i] for i, j in verts if math.hypot(i * g - x, j * g - z) <= r]
+        if not inner:
+            return isl.height_at(x, z, g)
+        level = sum(inner) / len(inner)
+        for i, j in verts:
+            w = 1.0 - _smoothstep(r, r + fade, math.hypot(i * g - x, j * g - z))
+            isl.heights[j * m + i] += w * (level - isl.heights[j * m + i])
+        for o, h in zip(near, before):
+            o.matrix[10] += isl.height_at(o.x, o.z, g) - h
+        return level
+
+
+def _smoothstep(e0: float, e1: float, v: float) -> float:
+    t = min(max((v - e0) / (e1 - e0), 0.0), 1.0)
+    return t * t * (3 - 2 * t)
 
 
 def road_rect(o: WorldObject, cls: Classifier) -> Rect:
@@ -432,6 +500,7 @@ def apply_swaps(world: World, table: dict[str, str], road_near) -> None:
         o.name = new.model
         o.matrix[0], o.matrix[2], o.matrix[6], o.matrix[8] = ca, -sa, sa, ca
         o.matrix[10] = world.island.height_at(o.x, o.z, world.g) + new.height + 5.0
+        world.seat(o, new, object_rect(o, new.width / 2, new.depth / 2))
         got = rep.swapped.get(name, (new.model, 0))
         rep.swapped[name] = (new.model, got[1] + 1)
 
@@ -444,8 +513,10 @@ def _road_object(world: World, p: roads.Placed, rect: bool = True) -> WorldObjec
     ca, sa = math.cos(p.angle), math.sin(p.angle)
     o = world.add(name, p.x, p.z, p.angle)
     if rect:
-        world._add_solid(road_rect(o, world.cls))
-        world.journal.append(("solid", road_rect(o, world.cls)))
+        r = road_rect(o, world.cls)
+        world.road_rects[id(o)] = r
+        world._add_solid(r)
+        world.journal.append(("solid", r))
     return o
 
 
@@ -475,7 +546,24 @@ def _tee(world: World, piece: WorldObject, u: tuple[float, float], side: str):
     ex, ez, ea = roads._exit(p, x, z, travel)
     straight = roads._piece(f"{through}12", False)
     _road_object(world, roads._place(straight, ex, ez, ea), rect=False)
-    return arm[0], arm[1], roads._heading(arm[2], arm[3])
+    heading = roads._heading(arm[2], arm[3])
+    sign(world, (arm[0], arm[1], heading), GIVE_WAY)
+    return arm[0], arm[1], heading
+
+
+GIVE_WAY = r"data3d\znacka_prednost.p3d"
+HOSPITAL_SIGN = r"data3d\znacka_hospital.p3d"
+
+
+def sign(world: World, arm, model: str, back: float = 6.0, side: float = 7.5) -> None:
+    """A road sign on a side road, on the right as you drive towards the junction."""
+    x, z, a = arm
+    ux, uz = math.sin(a), math.cos(a)
+    rx, rz = -math.cos(a), math.sin(a)  # right of a car driving in towards the junction
+    sx, sz = x + ux * back + rx * side, z + uz * back + rz * side
+    if not world.hits(Rect(sx, sz, 0.4, 0.4, 1.0, 0.0), 0.3):
+        world.add(model, sx, sz, a, 5.0, Rect(sx, sz, 0.3, 0.3, 1.0, 0.0))
+        world.report.signs += 1
 
 
 def _street(world: World, start, length: float, kind: str, wiggle: float = 8.0):
@@ -557,9 +645,9 @@ FENCE_OVERLAP = 0.04  # stock fences are laid a few cm shorter than a panel, so 
 def _fence(world: World, panel: Building, ax: float, az: float, bx: float, bz: float) -> None:
     length = math.hypot(bx - ax, bz - az)
     size = max(panel.width, panel.depth) - FENCE_OVERLAP
-    if size < 0.5 or length < size:
+    if size < 0.5 or length < size - 0.01:
         return
-    n = int(length / size)
+    n = int(length / size + 0.01)
     ux, uz = (bx - ax) / length, (bz - az) / length
     heading = roads._heading(ux, uz) + (math.pi / 2 if panel.width > panel.depth else 0.0)
     ca, sa = math.cos(heading), math.sin(heading)
@@ -616,15 +704,39 @@ def poles(world: World, path, offset: float = 9.0) -> None:
         s += POLE_SPACING
 
 
-def pave(world: World, x: float, z: float, hw: float, hd: float, ca: float = 1.0, sa: float = 0.0) -> None:
-    """Mark the ground cells under a rectangle for the town square's paving."""
+LAMP = r"data3d\lampazel.p3d"  # StreetLampMetal: lights up at night
+
+
+def lamps(world: World, path, offset: float = 6.5, every: float = 30.0) -> None:
+    """Street lamps along a town street, on alternate sides."""
+    s, side = every / 3, -1
+    while s < path.length - 6.0:
+        i = min(int(s / roads.PATH_STEP), len(path.ang) - 1)
+        ux, uz = math.sin(path.ang[i]), math.cos(path.ang[i])
+        lx, lz = path.x[i] + side * uz * offset, path.z[i] - side * ux * offset
+        if world.island.height_at(lx, lz, world.g) > 1 and not world.hits(Rect(lx, lz, 0.6, 0.6, 1.0, 0.0), 0.5):
+            world.add(LAMP, lx, lz, path.ang[i] + side * math.pi / 2, 8.0, Rect(lx, lz, 0.3, 0.3, 1.0, 0.0))
+            world.report.lamps += 1
+        s += every
+        side = -side
+
+
+def pave(world: World, x: float, z: float, hw: float, hd: float, ca: float = 1.0, sa: float = 0.0,
+         texture: str = "") -> None:
+    """Mark the ground cells under a rectangle for paving: Morton's square, or another
+    texture by name."""
     r = Rect(x, z, hw, hd, ca, sa)
     g = world.g
     n = world.island.grid
-    for cx, cz in r.corners() + [(x, z)]:
+    step = g / 2
+    (ax, az), (dx, dz) = r.axes()
+    points = [(x + i * step * ax + j * step * dx, z + i * step * az + j * step * dz)
+              for i in range(-int(hw // step), int(hw // step) + 1) for j in range(-int(hd // step), int(hd // step) + 1)]
+    for cx, cz in r.corners() + points:
         i, j = int(cx // g), int(cz // g)
         if 0 <= i < n and 0 <= j < n and world.island.height_at((i + 0.5) * g, (j + 0.5) * g, g) > 2:
-            world.paving.add(j * n + i)
+            if texture or j * n + i not in world.paving:
+                world.paving[j * n + i] = texture or PAVING
 
 
 def _trees(world: World, x: float, z: float, n: int) -> None:
@@ -648,14 +760,16 @@ def _lot(world: World, b: Building, x: float, z: float, nx: float, nz: float, fe
         if world.rng.random() < 0.6:
             _bushes(world, cx + tx * side * (across + 3.0), cz + tz * side * (across + 3.0), world.rng.randint(1, 2), 2.0)
     if fence is not None and world.rng.random() < 0.7:
-        tx, tz = -nz, nx
-        wide = across + 4.0
+        # whole panels on every side, so the sides end exactly at the back corners
+        size = max(fence.width, fence.depth) - FENCE_OVERLAP
+        wide = math.ceil(2 * (across + 4.0) / size) * size / 2
         back = setback + along + 6.0
+        front = back - math.ceil((along * 2 + 8.0) / size) * size
         bx, bz = x + nx * back, z + nz * back
         _fence(world, fence, bx - tx * wide, bz - tz * wide, bx + tx * wide, bz + tz * wide)
         for side in (-1, 1):
-            fx, fz = cx + tx * side * wide, cz + tz * side * wide
-            _fence(world, fence, fx - nx * (along + 2), fz - nz * (along + 2), bx + tx * side * wide, bz + tz * side * wide)
+            fx, fz = x + nx * front + tx * side * wide, z + nz * front + tz * side * wide
+            _fence(world, fence, fx, fz, bx + tx * side * wide, bz + tz * side * wide)
         _trees(world, bx - nx * 4, bz - nz * 4, world.rng.randint(0, 2))
     return 2 * across
 
@@ -759,6 +873,8 @@ def grow_towns(world: World, blocks) -> None:
                 build_along(path)
                 street_trees(world, path)
                 poles(world, path)
+                if len(houses) >= LARGE_TOWN // 2:
+                    lamps(world, path)
                 break
 
         # then houses along roads the town already has
@@ -778,8 +894,9 @@ def grow_towns(world: World, blocks) -> None:
                 if placed < target and _lot(world, rng.choice(mix), mx, mz, side * uz / n, -side * ux / n, fence):
                     placed += 1
         world.report.towns.append((block.name, len(houses), placed))
-        # bigger towns: paved ground round their houses, as in the middle of Morton
+        # bigger towns: paved ground round their houses, as in the middle of Morton, and a mast
         if len(houses) + placed >= LARGE_TOWN:
+            radio_mast(world, cx, cz, ring)
             reach = ring + 450.0
             for o in [h for h in houses] + world.new:
                 b = world.catalogue.get(o.name.lower())
@@ -789,6 +906,30 @@ def grow_towns(world: World, blocks) -> None:
 
 
 LARGE_TOWN = 30  # houses, counting the new ones
+MAST = "vysilac_fm"
+
+
+def radio_mast(world: World, cx: float, cz: float, ring: float) -> bool:
+    """A radio mast on the highest open ground just outside a town, near a road."""
+    b = next((v for v in world.catalogue.values() if v.base == MAST), None)
+    if b is None:
+        return False
+    spots = []
+    for k in range(24):
+        a = k * math.pi / 12
+        for r in (ring + 60.0, ring + 140.0, ring + 240.0):
+            x, z = cx + r * math.sin(a), cz + r * math.cos(a)
+            spots.append((world.island.height_at(x, z, world.g), x, z))
+    for _, x, z in sorted(spots, reverse=True):
+        rect = Rect(x, z, b.width / 2 + 3, b.depth / 2 + 3, 1.0, 0.0)
+        if not world.ground_ok(rect, spread=3.0, sea=5.0) or world.hits(rect):
+            continue
+        if not any(math.hypot(r.x - x, r.z - z) < 250.0 for r in world.road_rects.values()):
+            continue
+        if world.building(b, x, z, world.rng.uniform(0, math.pi), margin=3.0):
+            world.report.masts += 1
+            return True
+    return False
 
 
 def _join_parts(world: World, houses: list, build_along) -> int:
@@ -842,6 +983,7 @@ def _join_parts(world: World, houses: list, build_along) -> int:
                 build_along(path, anywhere=True)
                 street_trees(world, path)
                 poles(world, path)
+                lamps(world, path)
                 world.report.streets += 1
                 world.report.junctions += 2
                 joined += 1
@@ -852,6 +994,46 @@ def _join_parts(world: World, houses: list, build_along) -> int:
     if joined:
         world.report.joined.append("?")
     return extra
+
+
+def join_road_ends(world: World, reach: float = 45.0) -> None:
+    """Where two dead ends are close, take out both end pieces and lay a road between."""
+    cls = world.cls
+    pieces = [o for o in world.island.objects + world.new if id(o) not in world.gone and cls.kind(o.name) == "road"
+              and cls.base(o.name) in roads.ROAD_MODELS]
+    grid: dict[tuple[int, int], list] = {}
+    for o in pieces:
+        for x, z, _, _ in roads._world_conns(o, cls.base(o.name)):
+            grid.setdefault((int(x // 10), int(z // 10)), []).append((id(o), x, z))
+    ends = []
+    for o in pieces:
+        base = cls.base(o.name)
+        if "konec" not in base:
+            continue
+        for x, z, hx, hz in roads._world_conns(o, base):
+            linked = any(i != id(o) and math.hypot(x - px, z - pz) < 1.5
+                         for ax in range(int(x // 10) - 1, int(x // 10) + 2)
+                         for az in range(int(z // 10) - 1, int(z // 10) + 2)
+                         for i, px, pz in grid.get((ax, az), ()))
+            if linked:  # the end the road comes in at: drive on from there, into the dead end
+                ends.append((o, (x, z, roads._heading(-hx, -hz)), roads.road_type(base)))
+                break
+    pairs = sorted((math.hypot(a[1][0] - b[1][0], a[1][1] - b[1][1]), i, j)
+                   for i, a in enumerate(ends) for j, b in enumerate(ends) if i < j)
+    used: set[int] = set()
+    for d, i, j in pairs:
+        if d > reach or i in used or j in used:
+            continue
+        (a, arm_a, kind), (b, arm_b, _) = ends[i], ends[j]
+        mark = len(world.journal)
+        world.remove_road(a)
+        world.remove_road(b)
+        mid = ((arm_a[0] + arm_b[0]) / 2, (arm_a[1] + arm_b[1]) / 2)
+        if _close_road(world, arm_a, arm_b, [mid], "cesta" if kind == "cesta" else "asfaltka") is None:
+            world.undo(mark)
+            continue
+        used |= {i, j}
+        world.report.road_ends_joined += 1
 
 
 # ---------------------------------------------------------------- hamlets
@@ -946,7 +1128,9 @@ def farmstead(world: World, hx: float, hz: float, ux: float, uz: float) -> int:
         return count
     fence = next((f for f in cat.values() if f.base == "ohrada_sama"), None)
     if fence is not None:  # a paddock round the yard; the lane leaves a gap in it
-        corners = [(hx - 40, hz - 40), (hx + 40, hz - 40), (hx + 40, hz + 40), (hx - 40, hz + 40)]
+        size = max(fence.width, fence.depth) - FENCE_OVERLAP
+        h = math.ceil(80.0 / size) * size / 2
+        corners = [(hx - h, hz - h), (hx + h, hz - h), (hx + h, hz + h), (hx - h, hz + h)]
         for (ax, az), (bx, bz) in zip(corners, corners[1:] + corners[:1]):
             _fence(world, fence, ax, az, bx, bz)
     _trees(world, hx, hz, rng.randint(2, 4))
@@ -1034,6 +1218,8 @@ def settle(island: Island, blocks, catalogue, table, cls: Classifier, land_grid:
     if opt.farms:
         country.place_farms(world, blocks)
         world.journal.clear()
+    join_road_ends(world)
+    world.journal.clear()
     world.apply_paint()
     fill_forests(world)
     island.objects = [o for o in island.objects if id(o) not in world.gone] + [o for o in world.new if id(o) not in world.gone]

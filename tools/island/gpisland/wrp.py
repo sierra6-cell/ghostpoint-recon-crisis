@@ -64,6 +64,9 @@ class WorldObject:
         m[9], m[10], m[11] = x, y, z
         return WorldObject(self.id if new_id is None else new_id, self.name, m)
 
+    def renamed(self, name: str) -> "WorldObject":
+        return WorldObject(self.id, name, list(self.matrix))
+
     def rotated_y(self, angle: float) -> "WorldObject":
         """Turn the object about the vertical axis by `angle` radians."""
         c, s = math.cos(angle), math.sin(angle)
