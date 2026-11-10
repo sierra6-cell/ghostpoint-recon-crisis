@@ -559,7 +559,7 @@ class InstallTests(unittest.TestCase):
     @staticmethod
     def _fake_merge(cmd, **kwargs):
         out = Path(cmd[cmd.index("-o") + 1])
-        out.write_bytes(Path(cmd[3]).read_bytes() + b"+world")
+        out.write_bytes(Path(cmd[3]).read_bytes() + b"+world edenxl.wrp")
         import subprocess as sp
         return sp.CompletedProcess(cmd, 0, "", "")
 
@@ -568,14 +568,16 @@ class InstallTests(unittest.TestCase):
             game, mod, w, cfg = self._folders(d)
             install.install(str(w), str(cfg), str(game), str(mod), "tools", run=self._fake_merge)
             self.assertEqual((game / "Worlds" / "edenxl.wrp").read_bytes(), b"island")
-            self.assertEqual((mod / "bin" / "config.bin").read_bytes(), b"old config+world")
+            self.assertEqual((mod / "bin" / "config.bin").read_bytes(), b"old config+world edenxl.wrp")
             self.assertEqual((mod / "bin" / "config.bin.before-edenxl").read_bytes(), b"old config")
             mission = mod / "missions" / "gp_campaign.EdenXL"
             self.assertIn("position[]={201,0,400};", (mission / "mission.sqm").read_text())
             self.assertEqual((mission / "init.sqs").read_text(), "gpCampaign\n")
-            # running it again merges into the original config, not on top of itself
+            # after `gr mod` rewrites the config, a new install merges into the new one
+            (mod / "bin" / "config.bin").write_bytes(b"new config")
             install.install(str(w), str(cfg), str(game), str(mod), "tools", run=self._fake_merge)
-            self.assertEqual((mod / "bin" / "config.bin").read_bytes(), b"old config+world")
+            self.assertEqual((mod / "bin" / "config.bin").read_bytes(), b"new config+world edenxl.wrp")
+            self.assertEqual((mod / "bin" / "config.bin.before-edenxl").read_bytes(), b"new config")
 
     def test_never_replaces_a_game_file(self):
         with tempfile.TemporaryDirectory() as d:

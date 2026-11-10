@@ -56,14 +56,15 @@ def add_mission(mod: Path, world: str, template: str = "gp_campaign.Eden") -> st
 
 
 def merge_config(tools: str, cfg: Path, mod: Path, world: str, run=subprocess.run) -> str:
-    """Merge the island's config into the mod's, keeping the old file once as a backup."""
+    """Merge the island's config into the mod's current one (`gr mod` may have just
+    rewritten it), first keeping a copy of it if it doesn't have this island yet."""
     bin_dir = next(d for d in mod.iterdir() if d.is_dir() and d.name.lower() == "bin")
     target = next(f for f in bin_dir.iterdir() if f.name.lower() == "config.bin")
     backup = target.with_name(f"{target.name}.before-{world.lower()}")
-    if not backup.exists():
+    if f"{world.lower()}.wrp".encode() not in target.read_bytes():
         shutil.copyfile(target, backup)
     temp = target.with_name(f"{target.name}.new")
-    result = run([tools, "config", "merge", str(backup), str(cfg), "-o", str(temp)], capture_output=True, text=True)
+    result = run([tools, "config", "merge", str(target), str(cfg), "-o", str(temp)], capture_output=True, text=True)
     if result.returncode != 0:
         raise RuntimeError(f"config merge failed: {result.stderr}")
     temp.replace(target)
