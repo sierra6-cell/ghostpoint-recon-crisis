@@ -423,10 +423,11 @@ void Landscape::GenerateSegmentInto(LandSegment* seg, const LandBegEnd& rect, bo
         {
             seg->_someWater = true;
         }
-        if (lMax >= -(maxTide + maxWave))
-        {
-            seg->_onlyWater = false;
-        }
+        // The sea bed is drawn under every segment on the map. Skipping it where a whole
+        // segment was deeper than the tide left a straight-edged patch of different-looking
+        // water wherever such a segment met one with shallower ground.
+        (void)lMax;
+        seg->_onlyWater = false;
     }
     else
     {
