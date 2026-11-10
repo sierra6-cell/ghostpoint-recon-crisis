@@ -118,6 +118,14 @@ def cmd_buildings(args) -> int:
     return 0
 
 
+def cmd_offsets(args) -> int:
+    items = catalogue.load(args.catalogue)
+    n = catalogue.ground_offsets(items, [wrp.read(p, args.grid) for p in args.islands], args.grid)
+    catalogue.save(sorted(items.values(), key=lambda b: (b.role, b.model)), args.catalogue)
+    print(f"Wrote {args.catalogue}: ground offsets for {n} models")
+    return 0
+
+
 def cmd_swaps(args) -> int:
     isl = wrp.read(args.input, args.grid)
     cls = _classifier(args)
@@ -201,6 +209,11 @@ def main(argv=None) -> int:
     s.add_argument("--config", action="append", required=True, help="a config as text, with CfgVehicles (repeatable)")
     s.add_argument("-o", "--output", required=True)
     s.set_defaults(func=cmd_buildings)
+
+    s = sub.add_parser("offsets", help="measure how high each catalogued model stands, from stock islands")
+    s.add_argument("catalogue")
+    s.add_argument("islands", nargs="+", help="stock island files that place the models (eden.wrp, noe.wrp)")
+    s.set_defaults(func=cmd_offsets)
 
     s = sub.add_parser("swaps", help="write an editable table of building swaps for an island")
     s.add_argument("input")

@@ -64,6 +64,8 @@ class Building:
     vehicle_class: str  # CfgVehicles class with this model, "" if none
     door_x: float = 0.0  # the first way in, in model space
     door_z: float = 0.0
+    # where its origin sits above flat ground, from the stock islands (nan: unknown)
+    ground_offset: float = float("nan")
 
     @property
     def enterable(self) -> bool:
@@ -228,5 +230,26 @@ def load(path: str | Path) -> dict[str, Building]:
         out[v["model"].lower()] = Building(
             v["model"], v["role"], float(v["width"]), float(v["depth"]), float(v["height"]), int(v["entries"]),
             int(v["positions"]), v["class_property"], v["vehicle_class"], float(v["door_x"]), float(v["door_z"]),
+            float(v.get("ground_offset", "nan")),
         )
     return out
+
+
+def ground_offsets(items: dict[str, Building], islands, land_grid: float = 50.0) -> int:
+    """How high each model's origin sits above flat ground where the stock islands place
+    it, so a new one can be set with its base on the ground. Returns models measured."""
+    import statistics
+
+    found: dict[str, list[float]] = {}
+    for isl in islands:
+        for o in isl.objects:
+            name = o.name.lower()
+            if name not in items:
+                continue
+            h = isl.height_at(o.x, o.z, land_grid)
+            around = [isl.height_at(o.x + dx, o.z + dz, land_grid) for dx, dz in ((8, 0), (-8, 0), (0, 8), (0, -8))]
+            if max(abs(a - h) for a in around) < 0.3:  # flat: the stock editor put it straight on the ground
+                found.setdefault(name, []).append(o.y - h)
+    for name, values in found.items():
+        items[name].ground_offset = round(statistics.median(values), 3)
+    return len(found)

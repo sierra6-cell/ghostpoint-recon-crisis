@@ -362,6 +362,42 @@ def _ground_textures(island: Island, blocks: list[Anchor], m: int, opt: Options)
     return tex
 
 
+TRIANGLE = "les trojuhelnik"
+SQUARE_BLOCK = r"data3d\les ctverec pruchozi_t1.p3d"
+
+
+def _local_side(o: WorldObject, dx: float, dz: float) -> tuple[int, int]:
+    """Which quarter (sign along aside, sign along dir) a world offset is in, for a block."""
+    a = math.hypot(o.matrix[0], o.matrix[2]) or 1.0
+    d = math.hypot(o.matrix[6], o.matrix[8]) or 1.0
+    lx = (dx * o.matrix[0] + dz * o.matrix[2]) / a
+    lz = (dx * o.matrix[6] + dz * o.matrix[8]) / d
+    return (1 if lx > 0 else -1, 1 if lz > 0 else -1)
+
+
+def _triangle_full_side(island: Island, cls: Classifier) -> tuple[int, int] | None:
+    """Which corner of the corner-forest model is forest, learnt from the stock island:
+    the side where its neighbouring cells hold whole forest blocks."""
+    # stock blocks sit a little off the cell centres, two layers each: match by cell
+    cell = lambda x, z: (int(x // 50.0), int(z // 50.0))
+    squares = {cell(o.x, o.z) for o in island.objects if cls.kind(o.name) == "forest" and TRIANGLE not in o.name.lower()}
+    votes = Counter()
+    for o in island.objects:
+        if TRIANGLE not in o.name.lower():
+            continue
+        a = math.hypot(o.matrix[0], o.matrix[2]) or 1.0
+        d = math.hypot(o.matrix[6], o.matrix[8]) or 1.0
+        for axis, (ux, uz) in enumerate(((o.matrix[0] / a, o.matrix[2] / a), (o.matrix[6] / d, o.matrix[8] / d))):
+            for sign in (-1, 1):
+                if cell(o.x + sign * 50 * ux, o.z + sign * 50 * uz) in squares:
+                    votes[(axis, sign)] += 1
+    if not votes:
+        return None
+    sx = 1 if votes[(0, 1)] >= votes[(0, -1)] else -1
+    sz = 1 if votes[(1, 1)] >= votes[(1, -1)] else -1
+    return (sx, sz)
+
+
 def _level_buildings(island: Island, big: Island, blocks: list[Anchor], cls: Classifier, opt: Options) -> str:
     """Even out the ground under buildings that landed on a slope. The grid is 50 m, so
     this moves the corners of the cells a building stands in: a low, wide pad."""
@@ -480,6 +516,7 @@ def enlarge(
         return False
 
     half = g / 2
+    full_side = _triangle_full_side(island, cls)
     for o in island.objects:
         kind = cls.kind(o.name)
         report.kinds[kind] = report.kinds.get(kind, 0) + 1
@@ -493,9 +530,20 @@ def enlarge(
         cx, cz = SCALE * o.x, SCALE * o.z
         if kind in ("forest", "tree", "bush"):
             first = True
+            triangle = TRIANGLE in o.name.lower()
             for dx, dz in ((-half, -half), (half, -half), (-half, half), (half, half)):
                 src = o
                 x, z = cx + dx, cz + dz
+                if triangle and full_side:
+                    # the four copies of a corner block: the one on its full side is a whole
+                    # block, the one on its empty side is left out, the two on the diagonal
+                    # stay corners, so the forest edge stays one straight diagonal
+                    side = _local_side(o, dx, dz)
+                    if side == full_side:
+                        src = o.renamed(SQUARE_BLOCK)
+                    elif side == (-full_side[0], -full_side[1]):
+                        report.count("forest corner copies left out")
+                        continue
                 if kind != "forest":
                     x += rng.uniform(-g / 4, g / 4)
                     z += rng.uniform(-g / 4, g / 4)
