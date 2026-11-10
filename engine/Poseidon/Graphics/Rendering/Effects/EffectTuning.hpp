@@ -131,7 +131,7 @@ constexpr float LaserDotAlpha = 0.95f;
 constexpr float CrackMinSpeed = 360.0f;  // m/s (sound: 343)
 constexpr float CrackMinTravel = 15.0f;  // metres
 constexpr float CrackRadius = 30.0f;     // metres
-constexpr float CrackVolume = 8.0f;
+constexpr float CrackVolume = 14.0f;
 constexpr float CrackEarDistance = 3.0f; // metres: played this far off in its direction (so the range does not quieten it twice)
 constexpr float CrackAlertRadius = 12.0f; // metres
 // The echo of a shot or explosion heard from afar (SoundScene::PlayDistantEcho,
@@ -145,6 +145,11 @@ constexpr float EchoMinDistance = 60.0f;  // metres
 constexpr float EchoFullDistance = 250.0f;
 constexpr float EchoFarDistance = 900.0f;
 constexpr float EchoVolume = 2.5f;
+// A helicopter heard from afar (Helicopter::Sound): from HeliFarStart its own
+// sound fades into a distant one, all distant by HeliFarFull, then HeliFarVolume
+// falling with HeliFarFade.
+constexpr float HeliFarStart = 450.0f, HeliFarFull = 850.0f, HeliFarFade = 2500.0f; // metres
+constexpr float HeliFarVolume = 1.6f;
 constexpr float EchoEvery = 0.3f;         // seconds
 constexpr float EchoMinAudible = 4.0f;    // a round quieter than this (audibleFire: suppressed) has none
 constexpr float EchoPistolHit = 7.0f, EchoRifleHit = 10.5f, EchoMediumHit = 16.0f, EchoHeavyHit = 80.0f;

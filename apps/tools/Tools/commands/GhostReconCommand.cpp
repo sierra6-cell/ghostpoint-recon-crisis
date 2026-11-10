@@ -9564,6 +9564,24 @@ std::string WriteEchoSounds(const fs::path& cwaDir, const fs::path& work, const 
         {
             recut(set, "");
         }
+        // a helicopter from afar: a stretch of the user's, its ends blended to loop
+        {
+            int srcRate = 44100;
+            const std::vector<float> heli = ReadMonoWav(dir / "freesound_community-003007_la-distant-news-helicopter-02wav-52559.wav", srcRate);
+            const size_t length = static_cast<size_t>(srcRate * 14), blend = static_cast<size_t>(srcRate * 1.5f);
+            if (heli.size() > srcRate * 25)
+            {
+                const size_t from = heli.size() / 2 - length / 2;
+                std::vector<float> loop(length);
+                for (size_t i = 0; i < length; i++)
+                {
+                    const float in = i < blend ? static_cast<float>(i) / blend : 1.0f;
+                    loop[i] = heli[from + i] * in + (i < blend ? heli[from + length + i] * (1 - in) : 0.0f);
+                }
+                WriteMonoWav(folder / "heli_far.wav", srcRate, loop);
+                fromFiles << "\theliFar=\"\\gr\\s\\heli_far.wav\";\n";
+            }
+        }
         if (written > 0)
         {
             std::cout << "  Echoes: " << written << " sounds from " << dir.string() << std::endl;

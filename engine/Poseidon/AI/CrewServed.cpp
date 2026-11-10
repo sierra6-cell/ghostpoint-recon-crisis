@@ -1109,7 +1109,6 @@ void UpdateDeploys(AIGroup* group, float now)
 // The engine's action types for these (after the stock ones: saved values
 // keep their meaning).
 const UIActionType ActionSetUp = ATDeployWeapon;
-const int ActionParamExtend = 1; // (the same action: "Extend launcher")
 const UIActionType ActionPackUp = ATPackWeapon;
 } // namespace
 
@@ -1317,10 +1316,6 @@ void AddOwnActions(Man* man, UIActions& actions, AIUnit* unit)
         (void)w;
         actions.Add(ActionSetUp, man, 0.6f, 0, true, true);
     }
-    if (man->CanExtendLauncher())
-    {
-        actions.Add(ActionSetUp, man, 0.59f, ActionParamExtend, true, true);
-    }
 }
 
 void AddVehicleActions(EntityAI* vehicle, UIActions& actions, AIUnit* unit)
@@ -1367,14 +1362,7 @@ bool Perform(const UIAction& action, AIUnit* unit)
     {
         if (Man* man = dyn_cast<Man>(action.target.GetLink()))
         {
-            if (action.param == ActionParamExtend)
-            {
-                man->ExtendLauncher();
-            }
-            else
-            {
-                StartSetup(man);
-            }
+            StartSetup(man);
         }
         return true;
     }
@@ -1388,10 +1376,6 @@ bool Perform(const UIAction& action, AIUnit* unit)
 
 RString ActionName(const UIAction& action)
 {
-    if (action.type == ActionSetUp && action.param == ActionParamExtend)
-    {
-        return RString("Extend launcher");
-    }
     if (action.type == ActionSetUp)
     {
         EntityAI* target = action.target.GetLink();

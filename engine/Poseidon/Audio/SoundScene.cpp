@@ -402,9 +402,9 @@ void SoundScene::PlayDistantEcho(Vector3Par pos, float hit, bool explosion)
         const char* name;
         float loudness;
     };
-    static const Kind Kinds[] = {{"echoPistol", 0.5f},    {"echoRifle", 1.0f},     {"echoMedium", 1.25f},
-                                 {"echoHeavy", 1.6f},     {"echoCannon", 2.2f},    {"echoBoomSmall", 1.2f},
-                                 {"echoBoomLarge", 2.2f}};
+    static const Kind Kinds[] = {{"echoPistol", 1.0f},    {"echoRifle", 1.6f},     {"echoMedium", 2.0f},
+                                 {"echoHeavy", 2.6f},     {"echoCannon", 3.0f},    {"echoBoomSmall", 1.8f},
+                                 {"echoBoomLarge", 3.0f}};
     const int index = explosion ? (hit < EchoBigBoomHit ? 5 : 6)
                       : hit < EchoPistolHit ? 0
                       : hit < EchoRifleHit  ? 1

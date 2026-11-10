@@ -646,10 +646,6 @@ class Man : public Person
     int _moveActionHeld = -1;     // the walk, run or sprint he is settled in, for a moment
     float _moveActionSince = 0;
     void UpdateLauncherExtended();
-  public:
-    bool CanExtendLauncher() const;
-    void ExtendLauncher() { _launcherExtended = true; }
-  private:
     int DeathUpDegree() const;
     // The centre of his body as it is posed now (a corpse: where it came to rest), in
     // world space.

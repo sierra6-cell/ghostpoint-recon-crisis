@@ -147,6 +147,8 @@ class Helicopter: public Transport
 	void UnloadSound() override;
 
 	float GetEngineVol( float &freq ) const override;
+	float DistantShare() const; // 0: its own sound .. 1: the distant one
+	Ref<IWave> _distantRotor;
 	float GetEnvironVol( float &freq ) const override;
 
 	Texture *GetCursorTexture(Person *person) override;

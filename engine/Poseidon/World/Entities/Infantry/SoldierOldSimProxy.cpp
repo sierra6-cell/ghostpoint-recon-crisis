@@ -709,13 +709,6 @@ void Man::UpdateLauncherExtended()
     }
 }
 
-bool Man::CanExtendLauncher() const
-{
-    const int index = FindWeaponType(MaskSlotSecondary, MaskSlotPrimary);
-    const WeaponType* launcher = index >= 0 ? GetWeaponSystem(index) : nullptr;
-    return launcher && launcher->_modelCollapsed && !_launcherExtended;
-}
-
 void Man::DrawNVOptics()
 {
     if (IsNVEnabled())

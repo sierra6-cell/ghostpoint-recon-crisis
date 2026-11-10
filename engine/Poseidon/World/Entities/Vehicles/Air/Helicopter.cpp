@@ -6,6 +6,9 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/Scene/Camera/Camera.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
@@ -833,10 +836,21 @@ void HelicopterAuto::StopRotor()
     base::EngineOff();
 }
 
+float Helicopter::DistantShare() const
+{
+    if (!GScene || !GScene->GetCamera())
+    {
+        return 0;
+    }
+    using namespace EffectTuning;
+    const float d = Position().Distance(GScene->GetCamera()->Position());
+    return std::clamp((d - HeliFarStart) / (HeliFarFull - HeliFarStart), 0.0f, 1.0f);
+}
+
 float Helicopter::GetEngineVol(float& freq) const
 {
     freq = _rndFrequency * _rotorSpeed * (1 - _mainRotor * 0.1);
-    return 1;
+    return 1 - DistantShare();
 }
 
 float Helicopter::GetEnvironVol(float& freq) const
@@ -864,10 +878,33 @@ void Helicopter::Sound(bool inside, float deltaT)
 {
     _turret.Sound(Type()->_turret, inside, deltaT, *this, Speed());
     base::Sound(inside, deltaT);
+    // from afar: the sound of a distant helicopter in place of its own
+    const float share = inside ? 0 : DistantShare();
+    const float rotor = std::min(_rotorSpeed, 1.0f);
+    const ParamEntry* config = Pars.FindEntry("CfgGRBullets");
+    const ParamEntry* farEntry = config ? config->FindEntry("heliFar") : nullptr;
+    if (farEntry && share > 0.01f && rotor > 0.2f && GScene && GScene->GetCamera())
+    {
+        using namespace EffectTuning;
+        if (!_distantRotor)
+        {
+            _distantRotor = GSoundScene->OpenAndPlay2D(GetSoundName(RString(*farEntry)), 0, 1);
+        }
+        if (_distantRotor)
+        {
+            const float d = Position().Distance(GScene->GetCamera()->Position());
+            _distantRotor->SetVolume(HeliFarVolume * share * rotor / (1 + Square(d / HeliFarFade)), 1);
+        }
+    }
+    else
+    {
+        _distantRotor.Free();
+    }
 }
 
 void Helicopter::UnloadSound()
 {
+    _distantRotor.Free();
     base::UnloadSound();
     _turret.UnloadSound();
 }
