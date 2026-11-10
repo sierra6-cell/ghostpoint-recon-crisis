@@ -364,7 +364,7 @@ float AnimationRTCache::Priority()
 }
 
 const int MaxAnimationRTItemCount = 4 * 1024;
-const int MaxAnimationRTMatrixCount = 32000;
+const int MaxAnimationRTMatrixCount = 400000; // (Ghost Recon's are 30 fps: the stock 32000 held only a dozen)
 
 size_t AnimationRTCache::BudgetBytes() const
 {

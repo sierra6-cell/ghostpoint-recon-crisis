@@ -547,9 +547,41 @@ const SoundPars* MuzzleType::ModeSound(const char* mode) const
     return nullptr;
 }
 
+LODShapeWithShadow* MuzzleType::OpticsModelAt(float range) const
+{
+    for (int i = 0; i < _opticsRanges.Size(); i++)
+    {
+        if (_opticsRanges[i] == range && _opticsRanged[i])
+        {
+            return _opticsRanged[i];
+        }
+    }
+    return _opticsModel;
+}
+
 void MuzzleType::InitShape(const WeaponType* weapon)
 {
     const ParamEntry& cls = *_parClass;
+
+    _opticsRanges.Clear();
+    {
+        const ParamEntry* ranges = cls.FindEntry("opticsRanges");
+        const ParamEntry* models = cls.FindEntry("modelOpticsRanges");
+        if (ranges && models && ranges->IsArray() && models->IsArray())
+        {
+            const int n = std::min({ranges->GetSize(), models->GetSize(), 8});
+            for (int i = 0; i < n; i++)
+            {
+                _opticsRanged[i] = Shapes.New(GetShapeName(RStringB((*models)[i])), true, false);
+                if (_opticsRanged[i] && _opticsRanged[i]->NLevels() > 0)
+                {
+                    _opticsRanged[i]->LevelOpaque(0)->MakeCockpit();
+                    _opticsRanged[i]->OrSpecial(BestMipmap | NoDropdown);
+                }
+                _opticsRanges.Add(float((*ranges)[i]));
+            }
+        }
+    }
 
     RStringB oModelName = cls >> "modelOptics";
     _opticsModel = oModelName.GetLength() > 0 ? Shapes.New(GetShapeName(oModelName), true, false) : nullptr;
@@ -628,6 +660,11 @@ void MuzzleType::InitShape(const WeaponType* weapon)
 void MuzzleType::DeinitShape()
 {
     _opticsModel.Free();
+    for (Ref<LODShapeWithShadow>& ranged : _opticsRanged)
+    {
+        ranged.Free();
+    }
+    _opticsRanges.Clear();
     _cursorTexture.Free();
     _cursorAimTexture.Free();
     _animFire.Deinit();

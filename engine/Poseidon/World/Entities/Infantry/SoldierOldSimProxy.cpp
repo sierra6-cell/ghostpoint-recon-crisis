@@ -734,6 +734,27 @@ void Man::DrawNVOptics()
 
 float Man::SightRangeFor(const WeaponType* weapon) const
 {
+    // a grenade launcher's own sight (its muzzle's, apart from the rifle's)
+    if (_currentWeapon >= 0 && _currentWeapon < NMagazineSlots())
+    {
+        const MagazineSlot& held = GetMagazineSlot(_currentWeapon);
+        if (held._weapon == weapon && held._muzzle && held._muzzle->_opticsRanges.Size() > 0)
+        {
+            const AutoArray<float>& ranges = held._muzzle->_opticsRanges;
+            if (_launcherSightRange > 0)
+            {
+                return _launcherSightRange;
+            }
+            for (int i = 0; i < ranges.Size(); i++)
+            {
+                if (ranges[i] >= 100)
+                {
+                    return ranges[i];
+                }
+            }
+            return ranges[0];
+        }
+    }
     if (!weapon || weapon->_sightRangeMax <= 0)
     {
         return 0;
@@ -786,6 +807,18 @@ void Man::StepSightRange(int step)
     const float now = SightRangeFor(weapon);
     if (now <= 0)
     {
+        return;
+    }
+    if (const MuzzleType* launcher = GetMagazineSlot(_currentWeapon)._muzzle; launcher && launcher->_opticsRanges.Size() > 0)
+    {
+        const AutoArray<float>& ranges = launcher->_opticsRanges;
+        for (int i = 0; i < ranges.Size(); i++)
+        {
+            if (ranges[i] == now)
+            {
+                _launcherSightRange = ranges[std::clamp(i + step, 0, ranges.Size() - 1)];
+            }
+        }
         return;
     }
     float range = std::clamp(now + step * 100.0f, 100.0f, weapon->_sightRangeMax);

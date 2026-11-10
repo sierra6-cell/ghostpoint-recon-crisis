@@ -229,6 +229,11 @@ public:
 	float _distanceZoomMin,_distanceZoomMax;
 
 	Ref<LODShapeWithShadow> _opticsModel;
+	// a launcher's sight, one picture for each range it is set to (opticsRanges[],
+	// modelOpticsRanges[]); empty for any other muzzle
+	AutoArray<float> _opticsRanges;
+	Ref<LODShapeWithShadow> _opticsRanged[8];
+	LODShapeWithShadow* OpticsModelAt(float range) const;
 	Ref<Texture> _cursorTexture;
 	Ref<Texture> _cursorAimTexture;
 
