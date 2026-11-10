@@ -15,7 +15,7 @@ import sys
 from collections import Counter
 from pathlib import Path
 
-from . import catalogue, config, heightmap, install, preview, settle, world_config, wrp
+from . import catalogue, config, edits, heightmap, install, preview, settle, world_config, wrp
 from .classify import Classifier, load_rules
 from .enlarge import Options, enlarge
 
@@ -84,6 +84,9 @@ def cmd_enlarge(args) -> int:
             town_growth=town_growth,
         )
     big, blocks, report = enlarge(isl, anchors, opt, _classifier(args))
+    if args.edits:
+        applied = edits.apply(big, edits.load(args.edits), args.grid)
+        print(applied.text())
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
     wrp_path = out / f"{args.name.lower()}.wrp"
@@ -142,6 +145,42 @@ def cmd_install(args) -> int:
     return 0
 
 
+BLENDER = r"C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe"
+EDITOR = Path(__file__).resolve().parent.parent / "blender" / "gpisland_edit.py"
+REPO = Path(__file__).resolve().parents[3]
+
+
+def _blender(args, blend: str | None, script_args: list[str]) -> int:
+    import subprocess
+
+    cmd = [args.blender, "-b"] + ([blend] if blend else ["--factory-startup"]) + ["--python", str(EDITOR), "--"] + script_args
+    return subprocess.run(cmd).returncode
+
+
+def cmd_blender_export(args) -> int:
+    return _blender(args, None, [
+        "export", "--island", str(Path(args.island).resolve()), "--at", str(args.at[0]), str(args.at[1]),
+        "--size", str(args.size), "--out", str(Path(args.out).resolve()), "--edits", str(Path(args.edits).resolve()),
+        "--game", args.game, "--catalogue", str(Path(args.catalogue).resolve()) if args.catalogue else "", "--repo", str(REPO),
+    ])
+
+
+def cmd_blender_import(args) -> int:
+    extra = ["--edits", str(Path(args.edits).resolve())] if args.edits else []
+    if args.script:
+        extra += ["--script", str(Path(args.script).resolve())]
+    return _blender(args, str(Path(args.blend).resolve()), ["save"] + extra)
+
+
+def cmd_mission_import(args) -> int:
+    data = edits.load(args.edits)
+    texts = [Path(c).read_text(encoding="latin-1") for c in args.config]
+    n, skipped = edits.import_mission(data, args.mission, texts)
+    edits.save(data, args.edits)
+    print(f"Wrote {args.edits}: {n} objects from {args.mission}" + (f"; not static, left out: {', '.join(skipped)}" if skipped else ""))
+    return 0
+
+
 def cmd_hexport(args) -> int:
     isl = wrp.read(args.input, args.grid)
     lo, hi = heightmap.export_png(isl, args.png, args.min, args.max)
@@ -196,6 +235,7 @@ def main(argv=None) -> int:
     s.add_argument("--farms", type=int, default=0, help="farms with fields to put on empty farmland")
     s.add_argument("--keep-capital", help="a town (its Names name) that stays the campaign's capital over the new city")
     s.add_argument("--town-growth", action="append", help="one town's own growth, e.g. \"Saint Phillippe=1.2\" (repeatable)")
+    s.add_argument("--edits", help="hand edits to apply last (gpisland blender-import, mission-import)")
     s.add_argument("--seed", type=int, default=1)
     s.add_argument("--rules", help="classification rules file")
     s.add_argument("--preview", action="store_true", help="also draw a preview PNG")
@@ -228,6 +268,30 @@ def main(argv=None) -> int:
     s.add_argument("--tools", required=True, help="path of PoseidonTools.exe")
     s.add_argument("--name", default="EdenXL")
     s.set_defaults(func=cmd_install)
+
+    s = sub.add_parser("blender-export", help="write a .blend of an area of the island to edit")
+    s.add_argument("island")
+    s.add_argument("--at", nargs=2, type=float, required=True, metavar=("X", "Z"), help="the area's centre, metres east and north")
+    s.add_argument("--size", type=float, default=600.0, help="the area's side, metres")
+    s.add_argument("-o", "--out", required=True, help="the .blend to write")
+    s.add_argument("--edits", required=True, help="the edits file the .blend saves to")
+    s.add_argument("--game", default="", help="the game folder, to show the real models (else boxes)")
+    s.add_argument("--catalogue", default="", help="building catalogue, for box sizes")
+    s.add_argument("--blender", default=BLENDER)
+    s.set_defaults(func=cmd_blender_export)
+
+    s = sub.add_parser("blender-import", help="save the edits made in a .blend from blender-export")
+    s.add_argument("blend")
+    s.add_argument("--edits", help="edits file (default: the one the .blend was made for)")
+    s.add_argument("--script", help=argparse.SUPPRESS)
+    s.add_argument("--blender", default=BLENDER)
+    s.set_defaults(func=cmd_blender_import)
+
+    s = sub.add_parser("mission-import", help="add the objects an editor mission placed to the edits file")
+    s.add_argument("mission", help="mission folder or mission.sqm")
+    s.add_argument("--edits", required=True)
+    s.add_argument("--config", action="append", required=True, help="configs as text with CfgVehicles (repeatable)")
+    s.set_defaults(func=cmd_mission_import)
 
     s = sub.add_parser("heightmap-export", help="write the heights as a 16-bit PNG")
     s.add_argument("input")

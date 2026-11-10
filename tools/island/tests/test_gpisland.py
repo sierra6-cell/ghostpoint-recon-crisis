@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from gpisland import catalogue, config, ground, heightmap, install, lzss, preview, roads, settle, world_config, wrp  # noqa: E402
+from gpisland import catalogue, config, edits, ground, heightmap, install, lzss, preview, roads, settle, world_config, wrp  # noqa: E402
 from gpisland.classify import Classifier, road_length  # noqa: E402
 from gpisland.enlarge import Anchor, Options, enlarge, transform_point  # noqa: E402
 
@@ -775,6 +775,71 @@ class RoadEndTests(unittest.TestCase):
         objs = [o for o in isl.objects + world.new if id(o) not in world.gone]
         self.assertFalse(any("konec" in o.name for o in objs))
         self.assertEqual(len(joined(objs)), 2)  # one road: only its two far ends are free
+
+
+class EditsTests(unittest.TestCase):
+    def _island(self):
+        isl = wrp.Island.flat(64, 10.0)
+        isl.objects = [wrp.WorldObject(5, r"data3d\dum01.p3d", ident(500.0, 12.0, 500.0)),
+                       wrp.WorldObject(6, r"data3d\dum01.p3d", ident(700.0, 12.0, 700.0)),
+                       wrp.WorldObject(7, r"data3d\kolna.p3d", ident(900.0, 10.0, 900.0))]
+        return isl
+
+    def test_round_trip_and_apply(self):
+        data = edits.empty()
+        edits.record_move(data, 5, r"data3d\dum01.p3d", (500.0, 500.0), ident(520.0, 15.0, 510.0), 10.0)
+        edits.record_delete(data, 7, r"data3d\kolna.p3d", (900.0, 900.0))
+        edits.record_new(data, r"data3d\stodola.p3d", ident(300.0, 11.0, 300.0), 10.0)
+        with tempfile.TemporaryDirectory() as d:
+            edits.save(data, Path(d) / "e.json")
+            data = edits.load(Path(d) / "e.json")
+        isl = self._island()
+        for i in range(isl.grid * isl.grid):
+            isl.heights[i] = 20.0  # the land was rebuilt 10 m higher: edits keep their height above it
+        out = edits.apply(isl, data, G)
+        self.assertEqual((out.moved, out.deleted, out.added, out.unmatched), (1, 1, 1, []))
+        moved = next(o for o in isl.objects if o.id == 5)
+        self.assertEqual((moved.x, moved.y, moved.z), (520.0, 25.0, 510.0))
+        self.assertFalse(any("kolna" in o.name for o in isl.objects))
+        new = next(o for o in isl.objects if "stodola" in o.name)
+        self.assertEqual((new.y, new.id), (21.0, 8))
+
+    def test_ids_that_moved_are_found_by_model_and_place(self):
+        data = edits.empty()
+        edits.record_delete(data, 99, r"data3d\dum01.p3d", (701.0, 699.0))  # the id changed in a rebuild
+        edits.record_delete(data, 98, r"data3d\dum01.p3d", (100.0, 100.0))  # nothing there any more
+        isl = self._island()
+        out = edits.apply(isl, data, G)
+        self.assertEqual(out.deleted, 1)
+        self.assertEqual(len(out.unmatched), 1)
+        self.assertEqual([o.id for o in isl.objects], [5, 7])
+
+    def test_editing_an_added_object_updates_its_entry(self):
+        data = edits.empty()
+        edits.record_new(data, r"data3d\stodola.p3d", ident(300.0, 11.0, 300.0), 10.0)
+        edits.record_move(data, 1234, r"data3d\stodola.p3d", (300.0, 300.0), ident(330.0, 11.0, 300.0), 10.0)
+        self.assertEqual(data["objects"], {})
+        self.assertEqual(data["new"][0]["matrix"][9], 330.0)
+        edits.record_delete(data, 1234, r"data3d\stodola.p3d", (330.0, 300.0))
+        self.assertEqual(data["new"], [])
+
+    def test_mission_import(self):
+        cfg = """class CfgVehicles { class All { simulation=""; }; class House: All { simulation="house"; };
+                 class Land_Barn: House { model="\\o\\hous\\stodola2"; }; class Car: All { simulation="car"; model="jeep"; }; };"""
+        sqm = """version=11; class Mission { class Vehicles { items=2;
+                 class Item0 { position[]={1200.5,0.2,3400}; azimut=90; vehicle="Land_Barn"; };
+                 class Item1 { position[]={10,0,10}; vehicle="Car"; }; }; };"""
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / "test.EdenXL"
+            folder.mkdir()
+            (folder / "mission.sqm").write_text(sqm, encoding="latin-1")
+            data = edits.empty()
+            n, skipped = edits.import_mission(data, folder, [cfg])
+            self.assertEqual((n, skipped), (1, ["car"]))
+            self.assertEqual(data["new"][0]["model"], "o\\hous\\stodola2.p3d")
+            self.assertAlmostEqual(data["new"][0]["matrix"][6], 1.0)  # facing east
+            edits.import_mission(data, folder, [cfg])
+            self.assertEqual(len(data["new"]), 1)  # imported again: replaced, not doubled
 
 
 class InstallTests(unittest.TestCase):
