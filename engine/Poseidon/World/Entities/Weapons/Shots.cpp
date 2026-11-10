@@ -2164,7 +2164,7 @@ Shot* NewShot(EntityAI* parent, const AmmoType* type, Object* target)
     // heard from afar it echoes (no echo for a suppressed round)
     if (parent && GSoundScene && type->audibleFire >= EffectTuning::EchoMinAudible)
     {
-        GSoundScene->PlayDistantEcho(parent->Position(), UnderFire::CaliberScale(type->hit), false);
+        GSoundScene->PlayDistantEcho(parent->Position(), type->hit, false);
     }
     Shot* v = nullptr;
     type->VehicleAddRef();

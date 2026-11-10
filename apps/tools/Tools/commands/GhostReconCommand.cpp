@@ -4785,8 +4785,8 @@ struct EastSoldier
 };
 
 const EastSoldier EastSoldiers[] = {
-    {"SoldierEB", "Soldier", "ru_rifleman", R"("GR_AK74","Tokarev","Throw","Put")",
-     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","TokarevMag","TokarevMag","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
+    {"SoldierEB", "Soldier", "ru_rifleman", R"("GR_AK74","Throw","Put")",
+     R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     {"SoldierEG", "SoldierEB", "ru_grenadier", R"("GR_AK74GL","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher","GrenadeLauncher")"},
     {"SoldierEMG", "SoldierEB", "ru_gunner", R"("GR_RPK74","Throw","Put")",
@@ -4797,7 +4797,7 @@ const EastSoldier EastSoldiers[] = {
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","AT4Launcher")"},
     {"SoldierEAA", "SoldierELAW", "ru_rifleman", R"("GR_AK74","9K32Launcher","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","9K32Launcher")"},
-    {"SoldierESniper", "SoldierEB", "ru_sniper", R"("GR_SVD","Throw","Put")", R"("GR_SVD","GR_SVD","GR_SVD","GR_SVD")"},
+    {"SoldierESniper", "SoldierEB", "ru_sniper", R"("GR_SVD","Tokarev","Throw","Put")", R"("GR_SVD","GR_SVD","GR_SVD","GR_SVD")"},
     {"SoldierEMedic", "SoldierEB", "ru_rifleman", R"("GR_AK74","Throw","Put")",
      R"("GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74","GR_AK74")"},
     {"SoldierEMiner", "SoldierEB", "ru_rifleman", R"("GR_AK74","Throw","Put")",
@@ -9227,10 +9227,103 @@ void WriteMonoWav(const fs::path& path, int rate, const std::vector<float>& s)
 // noise ringing off the ground for a few tens of milliseconds, and a faint
 // echo. Each file a little different. Written as 16-bit mono WAV; returns the
 // engine paths (CfgGRBullets crack[]).
+// A 16-bit mono WAV's samples, or none.
+std::vector<float> ReadMonoWav(const fs::path& path, int& rate)
+{
+    const std::vector<uint8_t> file = fs::exists(path) ? ReadFile(path) : std::vector<uint8_t>();
+    std::vector<float> out;
+    for (size_t at = 12; at + 8 <= file.size();)
+    {
+        const uint32_t size = file[at + 4] | file[at + 5] << 8 | file[at + 6] << 16 | static_cast<uint32_t>(file[at + 7]) << 24;
+        if (!std::memcmp(&file[at], "fmt ", 4) && at + 16 <= file.size())
+        {
+            rate = file[at + 12] | file[at + 13] << 8 | file[at + 14] << 16;
+        }
+        if (!std::memcmp(&file[at], "data", 4))
+        {
+            for (size_t i = at + 8; i + 1 < at + 8 + size && i + 1 < file.size(); i += 2)
+            {
+                out.push_back(static_cast<int16_t>(file[i] | file[i + 1] << 8) / 32768.0f);
+            }
+            break;
+        }
+        at += 8 + size + (size & 1);
+    }
+    return out;
+}
+
+// `s` played `speed` times as fast.
+std::vector<float> Pitched(const std::vector<float>& s, float speed)
+{
+    std::vector<float> out;
+    for (float at = 0; at + 1 < s.size(); at += speed)
+    {
+        const size_t a = static_cast<size_t>(at);
+        out.push_back(s[a] + (s[a + 1] - s[a]) * (at - a));
+    }
+    return out;
+}
+
+// The sample index the sound starts at (a little before it passes a fifth of its peak).
+size_t OnsetOf(const std::vector<float>& s, int rate)
+{
+    float peak = 1e-6f;
+    for (float x : s)
+    {
+        peak = std::max(peak, std::fabs(x));
+    }
+    for (size_t i = 0; i < s.size(); i++)
+    {
+        if (std::fabs(s[i]) > peak * 0.2f)
+        {
+            return i > static_cast<size_t>(rate / 200) ? i - rate / 200 : 0;
+        }
+    }
+    return 0;
+}
+
+// A whip or bullet crack made harder and snappier: from its first moment, no
+// low end, a very fast fall, driven hard.
+std::vector<float> SnapFrom(const std::vector<float>& dry, int rate)
+{
+    const size_t from = OnsetOf(dry, rate);
+    const size_t n = std::min(dry.size() - from, static_cast<size_t>(rate * 0.09f));
+    std::vector<float> out(n);
+    const float a = std::exp(-6.2831853f * 1300.0f / rate);
+    float low = 0;
+    for (size_t i = 0; i < n; i++)
+    {
+        low = a * low + (1 - a) * dry[from + i];
+        const float t = static_cast<float>(i) / rate;
+        out[i] = std::tanh((dry[from + i] - low) * std::exp(-t / 0.016f) * 7.0f);
+    }
+    return out;
+}
+
 std::vector<std::string> WriteCrackSounds(const fs::path& folder)
 {
     constexpr int Rate = 44100;
     std::vector<std::string> names;
+    // the user's examples, if they are there (<mod>\Sounds\wav)
+    if (!GSightFolder.empty())
+    {
+        const fs::path dir = GSightFolder.parent_path() / "Sounds" / "wav";
+        int rate = Rate;
+        const std::vector<float> crack = ReadMonoWav(dir / "freesound_community-bullet-crack-80190.wav", rate);
+        const std::vector<float> whip = ReadMonoWav(dir / "koiroylers-crackling-whip-356003.wav", rate);
+        if (!crack.empty() && !whip.empty())
+        {
+            const std::vector<std::vector<float>> snaps = {SnapFrom(crack, rate), SnapFrom(whip, rate),
+                                                           SnapFrom(Pitched(whip, 1.2f), rate), SnapFrom(Pitched(crack, 1.15f), rate)};
+            for (size_t v = 0; v < snaps.size(); v++)
+            {
+                const std::string file = "crack" + std::to_string(v + 1) + ".wav";
+                WriteMonoWav(folder / file, rate, snaps[v]);
+                names.push_back("\\gr\\s\\" + file);
+            }
+            return names;
+        }
+    }
     uint32_t seed = 12345;
     auto noise = [&seed]()
     {
@@ -9368,6 +9461,115 @@ std::string WriteEchoSounds(const fs::path& cwaDir, const fs::path& work, const 
         }
         break;
     }
+    // the user's distant sounds (<mod>\Sounds\wav), recut: from their start, as
+    // long as they ring, quiet ones brought up
+    {
+        struct Source
+        {
+            const char* file;
+            float speed;
+            float maxSeconds;
+        };
+        struct Set
+        {
+            const char* key;
+            std::vector<Source> sources;
+        };
+        const std::string Gun = "freesound_community-distant-gunshot-";
+        const Set sets[] = {
+            {"echoPistol", {{"3-80287", 1.15f, 1.0f}, {"1-101939", 1.2f, 1.0f}}},
+            {"echoRifle", {{"1-101939", 1.0f, 1.3f}, {"3-80287", 1.0f, 1.1f}}},
+            {"echoMedium", {{"2-mono-80285", 1.0f, 1.5f}, {"4-mono-80286", 1.0f, 1.5f}}},
+            {"echoHeavy", {{"2-mono-80285", 0.78f, 2.0f}, {"4-mono-80286", 0.78f, 2.0f}}},
+        };
+        const Set others[] = {
+            {"echoCannon",
+             {{"freesound_community-artillery-gunfire-14607", 1.0f, 3.5f},
+              {"flutie8211-loud-bang-and-echo-559147", 1.0f, 3.5f},
+              {"freesound_community-distant-cannon-fire-simulated-36464", 1.0f, 2.0f}}},
+            {"echoBoomSmall",
+             {{"biww-quick-explosion-pop-sound-effect-561895", 1.0f, 1.2f},
+              {"biww-small-explosion-blast-impact-561896", 1.0f, 1.2f},
+              {"biww-sharp-explosion-impact-hit-561897", 1.0f, 1.0f}}},
+            {"echoBoomLarge",
+             {{"freesound_community-distant-explosion-47562", 1.0f, 5.0f},
+              {"freesound_community-distant-explosion-90743", 1.0f, 4.0f},
+              {"flutie8211-bomb-and-echo-2-540400", 1.0f, 4.0f},
+              {"flutie8211-bomb-and-echo-3-590449", 1.0f, 4.5f},
+              {"youssefmizani-echo-of-a-distant-explosion-510623", 1.0f, 5.0f},
+              {"biww-massive-explosion-sound-effect-561903", 1.0f, 3.0f}}},
+        };
+        const fs::path dir = GSightFolder.empty() ? fs::path() : GSightFolder.parent_path() / "Sounds" / "wav";
+        std::ostringstream fromFiles;
+        int written = 0;
+        const auto recut = [&](const Set& set, const std::string& prefix)
+        {
+            std::vector<std::string> names;
+            int v = 0;
+            for (const Source& source : set.sources)
+            {
+                int srcRate = 44100;
+                std::vector<float> dry = ReadMonoWav(dir / (prefix + source.file + ".wav"), srcRate);
+                if (dry.empty())
+                {
+                    continue;
+                }
+                if (source.speed != 1.0f)
+                {
+                    dry = Pitched(dry, source.speed);
+                }
+                const size_t from = OnsetOf(dry, srcRate);
+                float peak = 1e-6f;
+                for (float x : dry)
+                {
+                    peak = std::max(peak, std::fabs(x));
+                }
+                size_t last = from;
+                for (size_t i = from; i < dry.size(); i++)
+                {
+                    if (std::fabs(dry[i]) > peak * 0.03f)
+                    {
+                        last = i;
+                    }
+                }
+                const size_t length =
+                    std::min(last - from + srcRate / 8, static_cast<size_t>(source.maxSeconds * srcRate));
+                std::vector<float> out(std::min(length, dry.size() - from));
+                const size_t fade = out.size() * 3 / 10;
+                for (size_t i = 0; i < out.size(); i++)
+                {
+                    const float tail = i + fade > out.size() ? static_cast<float>(out.size() - i) / fade : 1.0f;
+                    out[i] = std::tanh(dry[from + i] / peak * 1.8f) * tail;
+                }
+                const std::string file = std::string(set.key) + std::to_string(++v) + ".wav";
+                WriteMonoWav(folder / file, srcRate, out);
+                names.push_back("\\gr\\s\\" + file);
+                written++;
+            }
+            if (!names.empty())
+            {
+                fromFiles << "\t" << set.key << "[]={";
+                for (size_t n = 0; n < names.size(); n++)
+                {
+                    fromFiles << (n ? ",\"" : "\"") << names[n] << "\"";
+                }
+                fromFiles << "};\n";
+            }
+        };
+        for (const Set& set : sets)
+        {
+            recut(set, Gun);
+        }
+        for (const Set& set : others)
+        {
+            recut(set, "");
+        }
+        if (written > 0)
+        {
+            std::cout << "  Echoes: " << written << " sounds from " << dir.string() << std::endl;
+            return fromFiles.str();
+        }
+    }
     uint32_t seed = 4242;
     auto noise = [&seed]()
     {
@@ -9418,9 +9620,9 @@ std::string WriteEchoSounds(const fs::path& cwaDir, const fs::path& work, const 
         cfg << "};\n";
     };
     // (driven, to hold its level through the tail)
-    write("echoShot", report, 3, 1.7f, 0.12f, 2200.0f);
+    write("echoRifle", report, 3, 1.7f, 0.12f, 2200.0f);
     write("echoHeavy", heavy, 2, 2.4f, 0.14f, 1500.0f);
-    write("echoBoom", boom, 3, 3.4f, 0.16f, 800.0f);
+    write("echoBoomLarge", boom, 3, 3.4f, 0.16f, 800.0f);
     return cfg.str();
 }
 
@@ -9956,6 +10158,15 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
     // Each Russian squad's AK-74s in one of the three furnitures, picked per
     // squad at the mission's start (the engine's ApplySquadWeaponLooks): the
     // AK-74 / GP-25 as the user's AK-74 with its GP-25
+    if (GBlendParts.count("GR_AKS74U") && GBlendParts.count("GR_AK47"))
+    {
+        // the Spetsnaz: AKS-74Us and AKMS; sights by day, always suppressed at
+        // night, some with a night sight
+        table << "class CfgGRSpetsnaz\n{\n"
+              << "\tday[]={\"GR_AKS74U\",\"GR_AKS74U_r\",\"GR_AKS74U\",\"GR_AK47_ix\",\"GR_AK47_rx\",\"GR_AK47_px\"};\n"
+              << "\tnight[]={\"GR_AKS74U_is\",\"GR_AKS74U_rs\",\"GR_AKS74U_ns\",\"GR_AK47_isx\",\"GR_AK47_rsx\",\"GR_AK47_nsx\"};\n"
+              << "};\n";
+    }
     if (GBlendParts.count("GR_AK74"))
     {
         table << "class CfgGRSquadWeapons\n{\n"

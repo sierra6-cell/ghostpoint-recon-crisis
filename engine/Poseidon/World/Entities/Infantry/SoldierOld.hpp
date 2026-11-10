@@ -642,6 +642,9 @@ class Man : public Person
     // Ghost Recon's death for the way he was killed (CfgGRDeaths), or MoveIdNone.
     MoveId ChooseDeathMove(MoveId& dying) const;
     LODShapeWithShadow* LauncherModel(const WeaponType* launcher) const;
+    Matrix4 HandForward(const LODShapeWithShadow* shape) const;
+    int _moveActionHeld = -1;     // the walk, run or sprint he is settled in, for a moment
+    float _moveActionSince = 0;
     void UpdateLauncherExtended();
   public:
     bool CanExtendLauncher() const;

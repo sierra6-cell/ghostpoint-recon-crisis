@@ -330,6 +330,8 @@ public:
 	mutable bool _hasLaserPos = false;
 
 	mutable Ref<LODShapeWithShadow> _model;
+	// forward of where the soldier's hand proxy puts it (m): the Russian pistols
+	float _handForward = 0;
 	// a launcher carried collapsed until it is first in his hands (Man::LauncherModel)
 	mutable Ref<LODShapeWithShadow> _modelCollapsed;
 	mutable AnimationAnimatedTexture _animFire;

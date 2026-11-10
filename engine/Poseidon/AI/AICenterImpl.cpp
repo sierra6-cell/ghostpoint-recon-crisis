@@ -1735,8 +1735,62 @@ AIUnit* AICenter::CreateUnit(const ArcadeUnitInfo& info, ArcadeTemplate& t, bool
 // A squad's weapons in one look (CfgGRSquadWeapons, the Ghost Recon mod: each
 // Russian squad's AK-74s with the same furniture): a weapon listed there is
 // swapped for one of its looks[], the same pick for the whole squad.
+// The Spetsnaz' weapons (CfgGRSpetsnaz day[], night[]): each man's own pick,
+// its magazines his (AKM: GR_AK47, AKS-74U: GR_AKS74U).
+static void ApplySpetsnazWeapon(Person* man)
+{
+    const ParamEntry* table = Pars.FindEntry("CfgGRSpetsnaz");
+    const auto* spetsnaz = VehicleTypes.New("SoldierESaboteur");
+    if (!table || !spetsnaz || !man->GetType()->IsKindOf(spetsnaz))
+    {
+        return;
+    }
+    const bool night = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.5f;
+    const ParamEntry* list = table->FindEntry(night ? "night" : "day");
+    if (!list || list->GetSize() == 0)
+    {
+        return;
+    }
+    const int n = list->GetSize();
+    const RStringB weapon = (*list)[std::min(n - 1, static_cast<int>(GRandGen.RandomValue() * n))];
+    const RStringB magazine = strnicmp(weapon, "GR_AK47", 7) ? "GR_AKS74U" : "GR_AK47";
+    int count = 0;
+    for (int w = man->NWeaponSystems() - 1; w >= 0; w--)
+    {
+        const WeaponType* held = man->GetWeaponSystem(w);
+        if (held->_weaponType & MaskSlotPrimary)
+        {
+            man->RemoveWeapon(held);
+        }
+    }
+    for (int m = man->NMagazines() - 1; m >= 0; m--)
+    {
+        Magazine* magazineHeld = man->GetMagazine(m);
+        const char* name = magazineHeld && magazineHeld->_type ? (const char*)magazineHeld->_type->GetName() : "";
+        if (!strnicmp(name, "GR_AK", 5) || !stricmp(name, "AK74") || !stricmp(name, "AK47") || !strnicmp(name, "GR_Bizon", 8) ||
+            !strnicmp(name, "Bizon", 5))
+        {
+            man->RemoveMagazine(magazineHeld);
+            count++;
+        }
+    }
+    for (int m = 0; m < std::max(count, 8); m++)
+    {
+        man->AddMagazine(magazine, true);
+    }
+    man->AddWeapon(weapon, true);
+}
+
 void ApplySquadWeaponLooks(AIGroup* grp)
 {
+    for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+    {
+        AIUnit* unit = grp->UnitWithID(id);
+        if (Person* man = unit ? unit->GetPerson() : nullptr)
+        {
+            ApplySpetsnazWeapon(man);
+        }
+    }
     const ParamEntry* table = Pars.FindEntry("CfgGRSquadWeapons");
     if (!table)
     {

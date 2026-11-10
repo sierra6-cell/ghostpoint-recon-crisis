@@ -2016,6 +2016,27 @@ bool EntityAI::FireShell(int weapon, Vector3Par offset, Vector3Par direction, Ta
     Entity* shot = NewShot(this, type, nullptr);
     Vector3 wDirection(NoInit);
     DirectionModelToWorld(wDirection, direction);
+    // a grenade launcher's sight set for range, the player looking through it:
+    // the grenade goes up as far as it takes to come down at the centre of the
+    // view at that range
+    {
+        const MagazineSlot& held = GetMagazineSlot(weapon);
+        const ShotShell* round = dyn_cast<ShotShell>(shot);
+        if (round && held._muzzle && held._muzzle->_opticsRanges.Size() > 0 && QIsManual() && GWorld->CameraOn() == this &&
+            GWorld->GetCameraType() == CamGunner && GScene && GScene->GetCamera())
+        {
+            const Camera& cam = *GScene->GetCamera();
+            const Vector3 muzzle = PositionModelToWorld(offset);
+            const Vector3 eye = cam.Position(), sight = cam.Direction();
+            const float m[3] = {muzzle.X(), muzzle.Y(), muzzle.Z()};
+            const float e[3] = {eye.X(), eye.Y(), eye.Z()};
+            const float s[3] = {sight.X(), sight.Y(), sight.Z()};
+            float d[3];
+            WeaponHandling::ZeroedDirection(m, e, s, SightRangeFor(held._weapon), aInfo->_initSpeed, round->AirFriction(),
+                                            round->CoefGravity(), d);
+            wDirection = Vector3(d[0], d[1], d[2]);
+        }
+    }
     shot->SetOrient(wDirection, VUp);
     // do random dispersion of projectiles
     const int gausPassNum = 4;

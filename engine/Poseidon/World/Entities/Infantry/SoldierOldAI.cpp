@@ -2471,6 +2471,26 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
         {
             selAction = ManActFastB;
         }
+        // walk, run or sprint: held for a moment, so a soldier whose wanted speed
+        // hovers at a limit does not change gait (and restart the blend) every
+        // frame, which looks like the animation stepping
+        if (selAction == ManActWalkF || selAction == ManActSlowF || selAction == ManActFastF)
+        {
+            const float now = Glob.time.toFloat();
+            if (_moveActionHeld >= 0 && selAction != _moveActionHeld && now - _moveActionSince < 0.5f)
+            {
+                selAction = static_cast<ManAction>(_moveActionHeld);
+            }
+            else if (selAction != _moveActionHeld)
+            {
+                _moveActionHeld = selAction;
+                _moveActionSince = now;
+            }
+        }
+        else
+        {
+            _moveActionHeld = -1;
+        }
         // ordered to stay crouched: the crouched sprint stands up to sprint, so
         // the crouched run is as fast as he goes
         if (_unitPos == UPMiddle && (selAction == ManActFastF || selAction == ManActFastB))

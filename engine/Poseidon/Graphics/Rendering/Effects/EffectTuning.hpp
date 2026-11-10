@@ -138,14 +138,17 @@ constexpr float CrackAlertRadius = 12.0f; // metres
 // CfgGRBullets echoShot[], echoHeavy[], echoBoom[]): none closer than
 // EchoMinDistance, full at EchoFullDistance, then fading with EchoFarDistance
 // (half as loud there). At most one every EchoEvery seconds of each kind, so
-// automatic fire does not pile up.
+// automatic fire does not pile up. Each calibre has its own sounds (its ammo's
+// hit: pistols under EchoPistolHit, 5.56/5.45 under EchoRifleHit, 7.62 under
+// EchoMediumHit, a heavy machine gun under EchoHeavyHit, above it a cannon).
 constexpr float EchoMinDistance = 60.0f;  // metres
 constexpr float EchoFullDistance = 250.0f;
 constexpr float EchoFarDistance = 900.0f;
 constexpr float EchoVolume = 2.5f;
 constexpr float EchoEvery = 0.3f;         // seconds
 constexpr float EchoMinAudible = 4.0f;    // a round quieter than this (audibleFire: suppressed) has none
-constexpr float EchoHeavyCaliber = 1.5f;  // from this (CaliberScale) the heavy echo
+constexpr float EchoPistolHit = 7.0f, EchoRifleHit = 10.5f, EchoMediumHit = 16.0f, EchoHeavyHit = 80.0f;
+constexpr float EchoBigBoomHit = 150.0f; // explosions: above this, the large echo
 constexpr float CrackRevealAccuracy = 0.3f;
 constexpr float CrackRevealSide = 0.6f;
 constexpr float CrackRevealDelay = 0.5f; // seconds

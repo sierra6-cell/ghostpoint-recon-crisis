@@ -294,6 +294,7 @@ Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform,
         Matrix4 swapM(MScale, -1, +1, -1);
         transform = transform * swapM;
     }
+    transform = transform * HandForward(pshape);
     invTransform = transform.InverseScaled();
 
     // the attachments this weapon is fitted with (the model is its family's)
@@ -475,6 +476,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
             Matrix4 swapM(MScale, -1, +1, -1);
             pTransform = pTransform * swapM;
         }
+        pTransform = pTransform * HandForward(pshape);
         Matrix4Val invPTransform = pTransform.InverseScaled();
 
         int pLevel = -1;
@@ -664,6 +666,20 @@ bool Man::LaserBeam(Vector3& from, Vector3& to) const
 // half the height), and the fade from the scope to the view around it.
 constexpr float ScopeApertureRadius = 0.47f;
 constexpr float ScopeApertureFade = 0.04f;
+
+// How far a pistol sits forward of the hand proxy (the Russian pistols' models).
+Matrix4 Man::HandForward(const LODShapeWithShadow* shape) const
+{
+    for (int i = 0; i < NWeaponSystems(); i++)
+    {
+        const WeaponType* weapon = GetWeaponSystem(i);
+        if (weapon && weapon->_model == shape && weapon->_handForward != 0)
+        {
+            return Matrix4(MTranslation, Vector3(0, 0, weapon->_handForward));
+        }
+    }
+    return MIdentity;
+}
 
 // The model of a launcher that has a collapsed form, as his is now (null: it has none).
 LODShapeWithShadow* Man::LauncherModel(const WeaponType* launcher) const

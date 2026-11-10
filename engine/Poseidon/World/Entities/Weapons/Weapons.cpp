@@ -698,6 +698,8 @@ WeaponType::WeaponType()
 void WeaponType::InitShape() const
 {
     RStringB wModelName = (*_parClass) >> "model";
+    const_cast<WeaponType*>(this)->_handForward =
+        !stricmp(GetName(), "Tokarev") || !stricmp(GetName(), "GR_Makarov") ? 0.10f : 0.0f;
 
     if (wModelName.GetLength() > 0)
     {

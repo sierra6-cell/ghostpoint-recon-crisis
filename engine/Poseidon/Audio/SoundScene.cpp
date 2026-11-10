@@ -385,7 +385,7 @@ void SoundScene::SimulateSpeedOfSound(IWave* sound)
     }
 }
 
-void SoundScene::PlayDistantEcho(Vector3Par pos, float strength, bool explosion)
+void SoundScene::PlayDistantEcho(Vector3Par pos, float hit, bool explosion)
 {
     if (!GScene || !GScene->GetCamera() || GWorld->GetAcceleratedTime() > 1)
     {
@@ -397,21 +397,35 @@ void SoundScene::PlayDistantEcho(Vector3Par pos, float strength, bool explosion)
     {
         return;
     }
-    static float nextShot = 0, nextBoom = 0;
-    float& next = explosion ? nextBoom : nextShot;
+    struct Kind
+    {
+        const char* name;
+        float loudness;
+    };
+    static const Kind Kinds[] = {{"echoPistol", 0.5f},    {"echoRifle", 1.0f},     {"echoMedium", 1.25f},
+                                 {"echoHeavy", 1.6f},     {"echoCannon", 2.2f},    {"echoBoomSmall", 1.2f},
+                                 {"echoBoomLarge", 2.2f}};
+    const int index = explosion ? (hit < EchoBigBoomHit ? 5 : 6)
+                      : hit < EchoPistolHit ? 0
+                      : hit < EchoRifleHit  ? 1
+                      : hit < EchoMediumHit ? 2
+                      : hit < EchoHeavyHit  ? 3
+                                            : 4;
+    static float nextOf[std::size(Kinds)] = {};
+    float& next = nextOf[index];
     const float now = Glob.time.toFloat();
     if (now < next && now > next - 2 * EchoEvery) // (a restarted clock does not silence it)
     {
         return;
     }
     const float nearby = std::clamp((distance - EchoMinDistance) / (EchoFullDistance - EchoMinDistance), 0.0f, 1.0f);
-    const float volume = EchoVolume * strength * nearby / (1 + Square(distance / EchoFarDistance));
+    const float volume = EchoVolume * Kinds[index].loudness * nearby / (1 + Square(distance / EchoFarDistance));
     if (volume < 0.01f)
     {
         return;
     }
     const ParamEntry* config = Pars.FindEntry("CfgGRBullets");
-    const char* kind = explosion ? "echoBoom" : strength >= EchoHeavyCaliber ? "echoHeavy" : "echoShot";
+    const char* kind = Kinds[index].name;
     const ParamEntry* list = config ? config->FindEntry(kind) : nullptr;
     if (!list || list->GetSize() == 0)
     {
