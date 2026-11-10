@@ -47,5 +47,7 @@ Models the campaign finds by name (hospital, fuel stations, castle, repair centr
 - Road pieces are not fitted to the ground. Stock pieces are flat and sit up to 6 m off it, because the models are drawn on the terrain surface, so the heightmap is not flattened under them.
 - Towns stand on the stretched land, so a town's hill is half as steep as before. Only the runway keeps its old ground, in a circle round the strip.
 - Some swapped or hamlet buildings look out of place, such as a military vehicle shed on a farm. Low priority: edit `swaps.txt` and the role lists.
+- The Saint Pierre castle is close to the town. Later: move it further out with denser forest between.
+- Sea patches with a straight edge: the engine draws no sea bed under a 400 m terrain segment that is all deeper than 5.25 m (`LandscapeRender.cpp`, `_onlyWater`), so the water looks different there than over a segment with any shallower ground. The stretched shelf makes this show more often than on stock Everon. It needs an engine change, not an island one.
 - Lone buildings, fences and bridges outside towns are moved but not rotated or re-fitted. Bridges will probably miss their rivers' new banks.
 - The airfield's objects are kept whole within 1.2 km of the ILS point.

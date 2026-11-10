@@ -92,6 +92,51 @@ def vertex_types(tiles: Tiles, tex, n: int) -> list[str]:
     return out
 
 
+def bridge_type(tiles: Tiles) -> str:
+    """The ground type with border tiles to the most other types (grass, on Everon)."""
+    partners: Counter = Counter()
+    for c in tiles.by_corners:
+        kinds = set(c)
+        if len(kinds) == 2:
+            for k in kinds:
+                partners[k] += 1
+    return partners.most_common(1)[0][0]
+
+
+def relax(vertices: list[str], m: int, tiles: Tiles, skip: set[int], common: dict[str, int]) -> int:
+    """Make every cell's corners a combination the island has a tile for, by turning the
+    odd corners into the bridge type (sand and forest floor have almost no border tiles
+    of their own, so they meet through a strip of grass). Returns the corners changed."""
+    side = m + 1
+    bridge = bridge_type(tiles)
+    corner = ((0, 0), (1, 0), (0, 1), (1, 1))
+
+    def corners(x: int, z: int) -> tuple:
+        return tuple(vertices[(z + dz) * side + x + dx] for dx, dz in corner)
+
+    work = [(x, z) for z in range(m) for x in range(m)]
+    changed = 0
+    while work:
+        x, z = work.pop()
+        if z * m + x in skip:
+            continue
+        c = corners(x, z)
+        if c in tiles.by_corners:
+            continue
+        count = Counter(c)
+        options = [k for k in range(4) if c[k] != bridge]
+        k = min(options, key=lambda i: (count[c[i]], common.get(c[i], 0)))
+        dx, dz = corner[k]
+        vertices[(z + dz) * side + x + dx] = bridge
+        changed += 1
+        vx, vz = x + dx, z + dz
+        for cz in (vz - 1, vz):
+            for cx in (vx - 1, vx):
+                if 0 <= cx < m and 0 <= cz < m:
+                    work.append((cx, cz))
+    return changed
+
+
 def pick(types: list[str], common: dict[str, int]) -> str:
     """One type for a new vertex between old ones: the majority, else the commonest,
     so a straight border stays one straight border."""
