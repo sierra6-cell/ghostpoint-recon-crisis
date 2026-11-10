@@ -289,6 +289,7 @@ class EnlargeTests(unittest.TestCase):
         self.assertEqual(xl.get("ilsTaxiIn"), [18200, 6000, 18200, 6200])  # no airfield block in this test
         self.assertEqual(xl.get("seagullPos"), [8000, 10000])
         self.assertEqual(xl.get("worldName"), "edenxl.wrp")
+        self.assertEqual(xl.get("access"), 0)  # so a rebuilt island can be merged over it
         self.assertNotIn("class Eden;", text)  # the engine's parser stops at forward declarations
         self.assertEqual(root.get("CfgWorlds", "Eden").base, "DefaultWorld")
         self.assertFalse(root.get("CfgWorlds", "Eden").forward)
