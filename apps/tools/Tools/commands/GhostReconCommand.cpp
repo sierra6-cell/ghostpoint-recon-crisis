@@ -24658,11 +24658,11 @@ void WriteSquadMission(const fs::path& folder)
 // 4-man team (two riflemen, a gunner, demolitions); init.sqs starts the
 // campaign (gpCampaign), which moves the team to the chosen mission's
 // insertion point and spawns the enemy from the campaign save.
-void WriteCampaignMission(const fs::path& folder)
+void WriteCampaignMission(const fs::path& folder, double scale = 1.0)
 {
     fs::create_directories(folder);
     std::ofstream m(folder / "mission.sqm");
-    const double x = 10880.7, z = 8705.3;
+    const double x = 10880.7 * scale, z = 8705.3 * scale;
     const char* types[] = {"GR_US_Rifleman", "GR_US_Rifleman", "GR_US_Gunner", "GR_US_Demolitions"};
     const int count = 4;
     m << "version=11;\nclass Mission\n{\n\taddOns[]={\"GhostRecon\"};\n\taddOnsAuto[]={\"GhostRecon\"};\n"
@@ -27406,6 +27406,25 @@ void SetupMod(CLI::App& gr)
                 WriteTestMission(mod / "missions" / "gr_test.Eden");
                 WriteSquadMission(mod / "missions" / "gr_squad.Eden");
                 WriteCampaignMission(mod / "missions" / "gp_campaign.Eden");
+                // islands built with tools/island (gpisland install): each <World>.cpp in the
+                // mod's islands folder goes back into the config this rebuild just wrote
+                std::error_code noIslands;
+                for (const auto& island : fs::directory_iterator(mod / "islands", noIslands))
+                {
+                    if (island.path().extension() != ".cpp")
+                    {
+                        continue;
+                    }
+                    const std::string config = (mod / "bin" / "config.bin").string();
+                    if (ConfigCommand::Merge(config, island.path().string(), config, false) != 0)
+                    {
+                        throw std::runtime_error("cannot add the island " + island.path().stem().string() +
+                                                 " to the mod's bin\\config.bin");
+                    }
+                    // the enlarged islands are twice as wide: the same start, at twice the position
+                    WriteCampaignMission(mod / "missions" / ("gp_campaign." + island.path().stem().string()), 2.0);
+                    std::cout << "Island added: " << island.path().stem().string() << std::endl;
+                }
                 std::cout << "Mod ready: " << mod.string() << std::endl;
             }
             catch (const CLI::RuntimeError&)

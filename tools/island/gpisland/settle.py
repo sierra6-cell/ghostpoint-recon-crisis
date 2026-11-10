@@ -1,0 +1,693 @@
+"""Buildings on an enlarged island: swap in enterable models, grow towns, add hamlets.
+
+Everything here works from the building catalogue (catalogue.py), made from the game's
+files. Placed Y is set a little high on purpose: on load the engine drops any object
+above the ground onto it (Landscape::ObjectCreate), which is exact for any model.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from dataclasses import dataclass, field
+from pathlib import Path
+
+from . import roads
+from .catalogue import LANDMARKS, Building
+from .classify import Classifier
+from .wrp import Island, WorldObject
+
+HOUSE_ROLES = ("small house", "big house", "barn", "shed")
+FIT_MARGIN = 0.3  # a replacement may stick out of the old footprint by this much
+THROUGH_ROADS = {"silnice25": "silnice", "asfaltka25": "asfaltka"}
+SIDE_ROAD = {("silnice", "asfaltka"): "kr_silnice_asfaltka_t", ("silnice", "cesta"): "kr_silnice_cesta_t",
+             ("asfaltka", "asfaltka"): "kr_asfaltka_asfaltka_t", ("asfaltka", "cesta"): "kr_asfaltka_cesta_t"}
+ORCHARD = (r"data3d\str_jablon.p3d", r"data3d\oliva.p3d", r"data3d\hrusen.p3d")
+HAMLET_NAMES = (
+    "Beaumont", "La Croix", "Saint Martin", "Les Granges", "Vauclair", "Montfort", "Bellevue", "Le Pre", "Les Ormes",
+    "La Ferte", "Sainte Anne", "Valmont", "Les Saules", "Le Moulin", "Fontenay", "La Roche", "Saint Remy", "Les Aulnes",
+    "Bonneval", "Le Clos", "Rochefort", "La Garenne", "Saint Denis", "Les Tilleuls", "Mirabel", "Le Vivier",
+)
+
+
+@dataclass
+class SettleOptions:
+    growth: float = 0.75  # new buildings per existing building in a town
+    streets_per_town: int = 4
+    near_town: float = 120.0  # new lots stay this close to an existing building
+    hamlet_spacing: tuple[float, float] = (1500.0, 3000.0)
+    seed: int = 1
+
+
+@dataclass
+class Hamlet:
+    name: str
+    x: float
+    z: float
+    buildings: int
+
+
+@dataclass
+class SettleReport:
+    buildings_before: int = 0
+    enterable_before: int = 0
+    swapped: dict[str, tuple[str, int]] = field(default_factory=dict)
+    skipped: dict[str, str] = field(default_factory=dict)
+    kept: dict[str, int] = field(default_factory=dict)
+    towns: list[tuple[str, int, int]] = field(default_factory=list)  # name, buildings, added
+    hamlets: list[Hamlet] = field(default_factory=list)
+    streets: int = 0
+    junctions: int = 0
+    trees_cleared: int = 0
+    buildings_after: int = 0
+    enterable_after: int = 0
+
+    def text(self) -> str:
+        lines = [f"Buildings: {self.buildings_before} before ({self.enterable_before} enterable), "
+                 f"{self.buildings_after} after ({self.enterable_after} enterable)"]
+        lines.append(f"Swaps: {sum(n for _, n in self.swapped.values())} buildings")
+        lines += [f"  {old} -> {new}: {n}" for old, (new, n) in sorted(self.swapped.items())]
+        lines += [f"  not swapped, {m}: {why}" for m, why in sorted(self.skipped.items())]
+        lines.append(f"Town growth: {self.streets} new streets, {self.junctions} new junctions, {self.trees_cleared} trees and bushes cleared")
+        lines += [f"  {name}: {n} buildings, {added} added" for name, n, added in self.towns]
+        lines.append(f"Hamlets ({len(self.hamlets)}):")
+        lines += [f"  {h.name}: {h.buildings} buildings at ({h.x:.0f}, {h.z:.0f})" for h in self.hamlets]
+        return "\n".join(lines)
+
+
+# ---------------------------------------------------------------- swaps
+
+
+def fits(old: Building, new: Building) -> tuple[bool, bool]:
+    """Whether `new` fits in `old`'s footprint as it is, and turned a quarter."""
+    straight = new.width <= old.width + FIT_MARGIN and new.depth <= old.depth + FIT_MARGIN
+    turned = new.depth <= old.width + FIT_MARGIN and new.width <= old.depth + FIT_MARGIN
+    return straight, turned
+
+
+def auto_swaps(catalogue: dict[str, Building], placed: dict[str, int]) -> tuple[dict[str, str], dict[str, str]]:
+    """A swap table for the models placed on an island: (old -> new, old -> why not)."""
+    table, skipped = {}, {}
+    usable = [b for b in catalogue.values() if b.usable and b.role in HOUSE_ROLES]
+    for model in placed:
+        old = catalogue.get(model)
+        if old is None:
+            continue
+        if old.enterable:
+            continue
+        if LANDMARKS.search(old.base):
+            skipped[model] = "landmark: the campaign or map depends on it"
+            continue
+        if old.role in ("ruin", "church", "other", "fence", "landmark"):
+            skipped[model] = f"kept as a {old.role}"
+            continue
+        group = HOUSE_ROLES[:2] if old.role in HOUSE_ROLES[:2] else (old.role, "small house") if old.role == "shed" else (old.role,)
+        if old.role in ("industrial", "military"):
+            group = HOUSE_ROLES[:2]
+        options = [b for b in usable if b.role in group and any(fits(old, b)) and b.model != model and b.area >= 0.4 * old.area]
+        if not options:
+            skipped[model] = f"nothing enterable fits {old.width:.1f} x {old.depth:.1f} m"
+            continue
+
+        def score(b: Building) -> tuple:
+            # the model's own family first (budova4 -> budova4_in), then Resistance, then the biggest
+            return (b.base[:6] == old.base[:6], b.resistance and b.area >= 0.5 * old.area, b.area, b.positions)
+
+        table[model] = max(options, key=score).model
+    return table, skipped
+
+
+def save_swaps(table: dict[str, str], skipped: dict[str, str], path: str | Path) -> None:
+    lines = ["# old model -> enterable replacement. Edit freely; first column may be just the model's name.", ""]
+    lines += [f"{old}  {new}" for old, new in sorted(table.items())]
+    lines += ["", "# not swapped:"] + [f"# {m}: {why}" for m, why in sorted(skipped.items())]
+    Path(path).write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def load_swaps(path: str | Path) -> dict[str, str]:
+    table = {}
+    for line in Path(path).read_text(encoding="utf-8").splitlines():
+        line = line.split("#", 1)[0].strip()
+        if line:
+            old, new = line.split()[:2] if " " in line or "\t" in line else (line, "")
+            if new:
+                table[old.lower()] = new.lower()
+    return table
+
+
+# ---------------------------------------------------------------- what is where
+
+
+@dataclass
+class Rect:
+    x: float
+    z: float
+    hw: float  # half size along the local x axis
+    hd: float  # along z
+    ca: float
+    sa: float
+
+    @property
+    def radius(self) -> float:
+        return math.hypot(self.hw, self.hd)
+
+    def axes(self):
+        return (self.ca, -self.sa), (self.sa, self.ca)
+
+    def corners(self):
+        (ax, az), (dx, dz) = self.axes()
+        return [(self.x + i * self.hw * ax + j * self.hd * dx, self.z + i * self.hw * az + j * self.hd * dz)
+                for i, j in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+
+    def overlaps(self, o: "Rect", margin: float = 0.0) -> bool:
+        if math.hypot(self.x - o.x, self.z - o.z) > self.radius + o.radius + 2 * margin:
+            return False
+        dx, dz = o.x - self.x, o.z - self.z
+        (a1x, a1z), (b1x, b1z) = self.axes()
+        (a2x, a2z), (b2x, b2z) = o.axes()
+        for ux, uz in ((a1x, a1z), (b1x, b1z), (a2x, a2z), (b2x, b2z)):
+            distance = abs(dx * ux + dz * uz)
+            r1 = self.hw * abs(a1x * ux + a1z * uz) + self.hd * abs(b1x * ux + b1z * uz)
+            r2 = o.hw * abs(a2x * ux + a2z * uz) + o.hd * abs(b2x * ux + b2z * uz)
+            if distance > r1 + r2 + margin:
+                return False
+        return True
+
+
+def object_rect(o: WorldObject, hw: float, hd: float) -> Rect:
+    return Rect(o.x, o.z, hw, hd, o.matrix[0], -o.matrix[2])
+
+
+class World:
+    """The objects of the new island, indexed for placing more."""
+
+    CELL = 25.0
+
+    def __init__(self, island: Island, catalogue: dict[str, Building], cls: Classifier, land_grid: float, opt: SettleOptions):
+        self.island = island
+        self.catalogue = catalogue
+        self.cls = cls
+        self.g = land_grid
+        self.opt = opt
+        self.rng = random.Random(opt.seed)
+        self.solid: dict[tuple[int, int], list[Rect]] = {}
+        self.plants: dict[tuple[int, int], list[WorldObject]] = {}
+        self.gone: set[int] = set()
+        self.next_id = island.max_object_id() + 1
+        self.new: list[WorldObject] = []
+        self.report = SettleReport()
+        self.journal: list = []
+        for o in island.objects:
+            self._index(o)
+
+    def _cells(self, r: Rect):
+        rad = r.radius
+        for x in range(int((r.x - rad) // self.CELL), int((r.x + rad) // self.CELL) + 1):
+            for z in range(int((r.z - rad) // self.CELL), int((r.z + rad) // self.CELL) + 1):
+                yield (x, z)
+
+    def _add_solid(self, r: Rect) -> None:
+        for c in self._cells(r):
+            self.solid.setdefault(c, []).append(r)
+
+    def _index(self, o: WorldObject) -> None:
+        kind = self.cls.kind(o.name)
+        if kind in ("tree", "bush"):
+            self.plants.setdefault((int(o.x // self.CELL), int(o.z // self.CELL)), []).append(o)
+        elif kind == "forest":
+            self._add_solid(object_rect(o, 25.0, 25.0))
+        elif kind == "road":
+            self._add_solid(road_rect(o, self.cls))
+        elif kind in ("building", "fence", "bridge"):
+            b = self.catalogue.get(o.name.lower())
+            hw, hd = (b.width / 2, b.depth / 2) if b else (5.0, 5.0) if kind != "fence" else (2.0, 0.5)
+            self._add_solid(object_rect(o, hw, hd))
+
+    def hits(self, r: Rect, margin: float = 0.0) -> bool:
+        seen = set()
+        for c in self._cells(Rect(r.x, r.z, r.hw + margin, r.hd + margin, r.ca, r.sa)):
+            for s in self.solid.get(c, ()):
+                if id(s) not in seen:
+                    seen.add(id(s))
+                    if r.overlaps(s, margin):
+                        return True
+        return False
+
+    def ground_ok(self, r: Rect, spread: float = 2.0, sea: float = 3.0) -> bool:
+        hs = [self.island.height_at(x, z, self.g) for x, z in r.corners()] + [self.island.height_at(r.x, r.z, self.g)]
+        return min(hs) >= sea and max(hs) - min(hs) <= spread
+
+    def clear_plants(self, r: Rect, margin: float = 2.5) -> None:
+        grown = Rect(r.x, r.z, r.hw + margin, r.hd + margin, r.ca, r.sa)
+        for x in range(int((r.x - grown.radius) // self.CELL), int((r.x + grown.radius) // self.CELL) + 1):
+            for z in range(int((r.z - grown.radius) // self.CELL), int((r.z + grown.radius) // self.CELL) + 1):
+                for o in self.plants.get((x, z), ()):
+                    if id(o) not in self.gone and grown.overlaps(Rect(o.x, o.z, 0.5, 0.5, 1.0, 0.0)):
+                        self.gone.add(id(o))
+                        self.journal.append(("plant", o))
+                        self.report.trees_cleared += 1
+
+    def add(self, name: str, x: float, z: float, angle: float, lift: float = 0.0, rect: Rect | None = None) -> WorldObject:
+        ca, sa = math.cos(angle), math.sin(angle)
+        y = self.island.height_at(x, z, self.g) + lift
+        o = WorldObject(self.next_id, name, [ca, 0.0, -sa, 0.0, 1.0, 0.0, sa, 0.0, ca, x, y, z])
+        self.next_id += 1
+        self.new.append(o)
+        self.journal.append(("object", o))
+        if rect is not None:
+            self._add_solid(rect)
+            self.journal.append(("solid", rect))
+        return o
+
+    def undo(self, mark: int) -> None:
+        while len(self.journal) > mark:
+            what, item = self.journal.pop()
+            if what == "object":
+                self.new.remove(item)
+            elif what == "plant":
+                self.gone.discard(id(item))
+                self.report.trees_cleared -= 1
+            elif what == "gone":
+                self.gone.discard(item)
+            elif what == "solid":
+                for c in self._cells(item):
+                    self.solid[c].remove(item)
+
+    def building(self, b: Building, x: float, z: float, angle: float, margin: float = 3.0) -> WorldObject | None:
+        """Add a building if the ground and the space allow it."""
+        ca, sa = math.cos(angle), math.sin(angle)
+        r = Rect(x, z, b.width / 2, b.depth / 2, ca, sa)
+        if not self.ground_ok(r) or self.hits(r, margin):
+            return None
+        self.clear_plants(r)
+        return self.add(b.model, x, z, angle, b.height + 5.0, r)
+
+    def remove(self, o: WorldObject) -> None:
+        self.gone.add(id(o))
+        self.journal.append(("gone", id(o)))
+
+
+def road_rect(o: WorldObject, cls: Classifier) -> Rect:
+    base = cls.base(o.name)
+    if base not in roads.ROAD_MODELS:
+        return object_rect(o, 5.0, 12.5)
+    conns = roads._world_conns(o, base)
+    (ax, az, _, _), (bx, bz, _, _) = conns[:2]
+    half = math.hypot(ax - bx, az - bz) / 2
+    a = roads._heading(bx - ax, bz - az)
+    return Rect((ax + bx) / 2, (az + bz) / 2, 5.0, half, math.cos(a), math.sin(a))
+
+
+# ---------------------------------------------------------------- swaps, applied
+
+
+def apply_swaps(world: World, table: dict[str, str], road_near) -> None:
+    rep = world.report
+    for o in world.island.objects:
+        name = o.name.lower()
+        if world.cls.kind(name) != "building":
+            continue
+        rep.buildings_before += 1
+        old = world.catalogue.get(name)
+        if old and old.enterable:
+            rep.enterable_before += 1
+        target = table.get(name) or table.get(world.cls.base(name))
+        if not target:
+            continue
+        new = world.catalogue.get(target)
+        if old is None or new is None or not new.enterable:
+            rep.skipped[name] = f"replacement {target} is not an enterable model in the catalogue"
+            continue
+        straight, turned = fits(old, new)
+        if not (straight or turned):
+            rep.skipped[name] = f"{target} does not fit its footprint"
+            continue
+        turns = (0.0, math.pi) if straight else (math.pi / 2, -math.pi / 2)
+        angle = roads._heading(o.matrix[6], o.matrix[8])
+        best = angle + turns[0]
+        tx, tz = road_near(o.x, o.z)
+        if tx is not None and (new.door_x or new.door_z):
+            def score(a: float) -> float:
+                dx, dz = roads._rot(new.door_x, new.door_z, a)
+                return dx * (tx - o.x) + dz * (tz - o.z)
+
+            best = max((angle + t for t in turns), key=score)
+        ca, sa = math.cos(best), math.sin(best)
+        o.name = new.model
+        o.matrix[0], o.matrix[2], o.matrix[6], o.matrix[8] = ca, -sa, sa, ca
+        o.matrix[10] = world.island.height_at(o.x, o.z, world.g) + new.height + 5.0
+        got = rep.swapped.get(name, (new.model, 0))
+        rep.swapped[name] = (new.model, got[1] + 1)
+
+
+# ---------------------------------------------------------------- laying new roads
+
+
+def _road_object(world: World, p: roads.Placed, rect: bool = True) -> WorldObject:
+    name = f"data3d\\{p.base}.p3d"
+    ca, sa = math.cos(p.angle), math.sin(p.angle)
+    o = world.add(name, p.x, p.z, p.angle)
+    if rect:
+        world._add_solid(road_rect(o, world.cls))
+        world.journal.append(("solid", road_rect(o, world.cls)))
+    return o
+
+
+def _tee(world: World, piece: WorldObject, u: tuple[float, float], side: str):
+    """Turn a 25 m straight into a junction and a 12.5 m straight. Returns the side
+    arm as (x, z, heading), or None if this piece can't take one."""
+    base = world.cls.base(piece.name)
+    through = THROUGH_ROADS.get(base)
+    kr = SIDE_ROAD.get((through, side)) if through else None
+    if not kr:
+        return None
+    conn = roads._world_conns(piece, base)
+    x, z = conn[0][0], conn[0][1]
+    travel = roads._heading(-conn[0][2], -conn[0][3])
+    for reverse in (False, True):
+        p = roads._piece(kr, reverse)
+        placed = roads._place(p, x, z, travel)
+        ca, sa = math.cos(placed.angle), math.sin(placed.angle)
+        probe = WorldObject(-1, f"data3d\\{kr}.p3d", [ca, 0, -sa, 0, 1, 0, sa, 0, ca, placed.x, 0, placed.z])
+        arm = roads._world_conns(probe, kr)[2]
+        if arm[2] * u[0] + arm[3] * u[1] > 0:
+            break
+    else:
+        return None
+    world.remove(piece)
+    _road_object(world, placed, rect=False)
+    ex, ez, ea = roads._exit(p, x, z, travel)
+    straight = roads._piece(f"{through}12", False)
+    _road_object(world, roads._place(straight, ex, ez, ea), rect=False)
+    return arm[0], arm[1], roads._heading(arm[2], arm[3])
+
+
+def _street(world: World, start, length: float, kind: str, wiggle: float = 8.0):
+    """Lay a road from a side arm, ending in a road end piece. Returns its path or None."""
+    x, z, a = start
+    ux, uz = math.sin(a), math.cos(a)
+    vx, vz = uz, -ux
+    n = max(2, int(length // 25))
+    raw = [(x, z, kind), (x + 14 * ux, z + 14 * uz, kind)]
+    amp = world.rng.uniform(-wiggle, wiggle)
+    for i in range(1, n + 1):
+        s = length * i / n
+        off = amp * math.sin(math.pi * s / length)
+        raw.append((x + s * ux + off * vx, z + s * uz + off * vz, kind))
+    pts, kinds = roads._densify(raw)
+    roads._smooth(pts, 3, 0)
+    path = roads._Path(pts, kinds)
+    for i in range(2, len(path.x) - 1, 2):  # clear ground all the way
+        r = Rect(path.x[i], path.z[i], 6.0, 7.0, math.cos(path.ang[i]), math.sin(path.ang[i]))
+        if not world.ground_ok(r, spread=3.5) or world.hits(r):
+            return None
+    found = roads._lay(path, x, z, a, None)
+    if not found:
+        return None
+    laid, _ = found
+    for p, px, pz, pa in laid:
+        placed = roads._place(p, px, pz, pa)
+        _road_object(world, placed)
+    ex, ez, ea = roads._exit(*laid[-1])
+    cap = roads._piece(f"{'asfaltka' if kind == 'asfaltka' else 'cesta'}6konec", False)
+    _road_object(world, roads._place(cap, ex, ez, ea))
+    return path
+
+
+# ---------------------------------------------------------------- lots
+
+
+def _facing(b: Building, fx: float, fz: float) -> tuple[float, float, float]:
+    """Model angle that points the door along (fx, fz), and the building's half sizes
+    along and across that direction."""
+    if abs(b.door_x) > abs(b.door_z):
+        axis = math.pi / 2 if b.door_x > 0 else -math.pi / 2
+        along, across = b.width / 2, b.depth / 2
+    else:
+        axis = 0.0 if b.door_z >= 0 else math.pi
+        along, across = b.depth / 2, b.width / 2
+    return roads._heading(fx, fz) - axis, along, across
+
+
+def _fence(world: World, panel: Building, ax: float, az: float, bx: float, bz: float) -> None:
+    length = math.hypot(bx - ax, bz - az)
+    size = max(panel.width, panel.depth)
+    if size < 0.5 or length < size:
+        return
+    n = int(length / size)
+    ux, uz = (bx - ax) / length, (bz - az) / length
+    heading = roads._heading(ux, uz) + (math.pi / 2 if panel.width > panel.depth else 0.0)
+    ca, sa = math.cos(heading), math.sin(heading)
+    for i in range(n):
+        s = (i + 0.5) * size + (length - n * size) / 2
+        x, z = ax + ux * s, az + uz * s
+        r = Rect(x, z, panel.width / 2, panel.depth / 2, ca, sa)
+        if not world.hits(r, 0.3):
+            world.add(panel.model, x, z, heading, panel.height + 5.0, r)
+
+
+def _trees(world: World, x: float, z: float, n: int) -> None:
+    for _ in range(n):
+        tx, tz = x + world.rng.uniform(-9, 9), z + world.rng.uniform(-9, 9)
+        if world.island.height_at(tx, tz, world.g) > 3 and not world.hits(Rect(tx, tz, 1.5, 1.5, 1.0, 0.0), 1.0):
+            world.add(world.rng.choice(ORCHARD), tx, tz, world.rng.uniform(0, 2 * math.pi), 40.0, None)
+
+
+def _lot(world: World, b: Building, x: float, z: float, nx: float, nz: float, fence: Building | None) -> float:
+    """A building set back from a road point on side (nx, nz), door to the road, with a
+    fence behind it and fruit trees. Returns the room it took along the road, 0 if none."""
+    angle, along, across = _facing(b, -nx, -nz)
+    setback = 5.0 + along + world.rng.uniform(4.0, 9.0)
+    cx, cz = x + nx * setback, z + nz * setback
+    if world.building(b, cx, cz, angle) is None:
+        return 0.0
+    if fence is not None and world.rng.random() < 0.7:
+        tx, tz = -nz, nx
+        wide = across + 4.0
+        back = setback + along + 6.0
+        bx, bz = x + nx * back, z + nz * back
+        _fence(world, fence, bx - tx * wide, bz - tz * wide, bx + tx * wide, bz + tz * wide)
+        for side in (-1, 1):
+            fx, fz = cx + tx * side * wide, cz + tz * side * wide
+            _fence(world, fence, fx - nx * (along + 2), fz - nz * (along + 2), bx + tx * side * wide, bz + tz * side * wide)
+        _trees(world, bx - nx * 4, bz - nz * 4, world.rng.randint(0, 2))
+    return 2 * across
+
+
+def _mix(world: World, near: list[WorldObject]) -> list[Building]:
+    """The town's own mix of enterable buildings."""
+    out = []
+    for o in near:
+        b = world.catalogue.get(o.name.lower())
+        if b and b.usable and b.role in HOUSE_ROLES and b.role != "barn":
+            out.append(b)
+    if not out:
+        out = [b for b in world.catalogue.values() if b.usable and b.role == "small house"]
+    return out
+
+
+# ---------------------------------------------------------------- towns
+
+
+def grow_towns(world: World, blocks) -> None:
+    objects = world.island.objects
+    rng = world.rng
+    for block in blocks:
+        ring = block.radius
+        cx, cz = block.new_x, block.new_z
+        inside = [o for o in objects if id(o) not in world.gone and math.hypot(o.x - cx, o.z - cz) <= ring]
+        houses = [o for o in inside if world.cls.kind(o.name) == "building"
+                  and (b := world.catalogue.get(o.name.lower())) and b.role in HOUSE_ROLES]
+        if len(houses) < 4:
+            continue
+        target = int(round(len(houses) * world.opt.growth))
+        fences = [world.catalogue.get(o.name.lower()) for o in inside if world.cls.kind(o.name) == "fence"]
+        fences = [f for f in fences if f and f.role == "fence" and max(f.width, f.depth) >= 1.5]
+        fence = max(fences, key=lambda f: fences.count(f)) if fences else None
+        mix = _mix(world, houses)
+        placed = 0
+
+        def close(x: float, z: float) -> bool:
+            return min(math.hypot(h.x - x, h.z - z) for h in houses) <= world.opt.near_town
+
+        def build_along(path, sides=(-1, 1), start: float = 15.0) -> None:
+            nonlocal placed
+            for side in sides:
+                s = start
+                while s < path.length - 8.0 and placed < target:
+                    i = min(int(s / roads.PATH_STEP), len(path.ang) - 1)
+                    px, pz = path.x[i], path.z[i]
+                    ux, uz = math.sin(path.ang[i]), math.cos(path.ang[i])
+                    b = rng.choice(mix)
+                    used = 0.0
+                    if close(px, pz):
+                        used = _lot(world, b, px, pz, side * uz, -side * ux, fence)
+                    placed += used > 0
+                    s += used + rng.uniform(9.0, 16.0) if used else 8.0
+
+        # new streets off the town's straight roads, outermost first
+        pieces = [o for o in inside if world.cls.base(o.name) in THROUGH_ROADS]
+        rng.shuffle(pieces)
+        pieces.sort(key=lambda o: -math.hypot(o.x - cx, o.z - cz))
+        streets = 0
+        taken: list[tuple[float, float]] = []
+        for piece in pieces:
+            if streets >= world.opt.streets_per_town or placed >= target:
+                break
+            if id(piece) in world.gone or not close(piece.x, piece.z):
+                continue
+            if any(math.hypot(piece.x - x, piece.z - z) < 90.0 for x, z in taken):
+                continue
+            conn = roads._world_conns(piece, world.cls.base(piece.name))
+            dx, dz = conn[1][0] - conn[0][0], conn[1][1] - conn[0][1]
+            d = math.hypot(dx, dz) or 1.0
+            for side in (1, -1):
+                ux, uz = side * dz / d, -side * dx / d
+                if ux * (piece.x - cx) + uz * (piece.z - cz) < 0:
+                    continue
+                mark = len(world.journal)
+                arm = _tee(world, piece, (ux, uz), "asfaltka")
+                if arm is None:
+                    world.undo(mark)
+                    continue
+                path = _street(world, arm, rng.uniform(110.0, 220.0), "asfaltka")
+                if path is None:
+                    world.undo(mark)
+                    continue
+                streets += 1
+                world.report.streets += 1
+                world.report.junctions += 1
+                taken.append((piece.x, piece.z))
+                build_along(path)
+                break
+
+        # then houses along roads the town already has
+        frontage = [o for o in objects if world.cls.kind(o.name) == "road" and id(o) not in world.gone
+                    and math.hypot(o.x - cx, o.z - cz) <= ring + 400.0 and world.cls.base(o.name) in roads.ROAD_MODELS]
+        rng.shuffle(frontage)
+        for piece in frontage:
+            if placed >= target:
+                break
+            if not close(piece.x, piece.z):
+                continue
+            conn = roads._world_conns(piece, world.cls.base(piece.name))
+            mx, mz = (conn[0][0] + conn[1][0]) / 2, (conn[0][1] + conn[1][1]) / 2
+            ux, uz = conn[1][0] - conn[0][0], conn[1][1] - conn[0][1]
+            n = math.hypot(ux, uz) or 1.0
+            for side in (1, -1):
+                if placed < target and _lot(world, rng.choice(mix), mx, mz, side * uz / n, -side * ux / n, fence):
+                    placed += 1
+        world.report.towns.append((block.name, len(houses), placed))
+
+
+# ---------------------------------------------------------------- hamlets
+
+
+def _flat_clear(world: World, x: float, z: float, r: float) -> bool:
+    if not world.ground_ok(Rect(x, z, r, r, 1.0, 0.0), spread=4.0, sea=4.0):
+        return False
+    return not world.hits(Rect(x, z, r, r, 1.0, 0.0))
+
+
+def place_hamlets(world: World, blocks, road_objects: list[WorldObject], taken_names: set[str]) -> None:
+    rng = world.rng
+    cat = world.catalogue
+    pick = lambda role: [b for b in cat.values() if b.usable and b.role == role and b.positions >= 2]
+    houses, barns, sheds = pick("small house"), pick("barn"), pick("shed")
+    names = [n for n in HAMLET_NAMES if n.lower() not in taken_names]
+    fence = next((f for f in cat.values() if f.base == "ohrada_sama"), None)
+    low, high = world.opt.hamlet_spacing
+    travelled, due = 0.0, rng.uniform(low, high)
+    sites: list[tuple[float, float]] = []
+    last = None
+    for piece in road_objects:
+        if id(piece) in world.gone:
+            continue
+        if last is not None:
+            travelled += min(math.hypot(piece.x - last.x, piece.z - last.z), 60.0)
+        last = piece
+        if travelled < due or world.cls.base(piece.name) not in THROUGH_ROADS:
+            continue
+        if any(math.hypot(piece.x - b.new_x, piece.z - b.new_z) < b.radius + 250.0 for b in blocks):
+            continue
+        conn = roads._world_conns(piece, world.cls.base(piece.name))
+        dx, dz = conn[1][0] - conn[0][0], conn[1][1] - conn[0][1]
+        d = math.hypot(dx, dz) or 1.0
+        for side in (1, -1):
+            ux, uz = side * dz / d, -side * dx / d
+            lane = rng.uniform(55.0, 85.0)
+            hx, hz = piece.x + ux * (lane + 22.0), piece.z + uz * (lane + 22.0)
+            if any(math.hypot(hx - x, hz - z) < 900.0 for x, z in sites) or not _flat_clear(world, hx, hz, 42.0):
+                continue
+            mark = len(world.journal)
+            arm = _tee(world, piece, (ux, uz), "cesta")
+            path = _street(world, arm, lane, "cesta", wiggle=3.0) if arm else None
+            if path is None:
+                world.undo(mark)
+                continue
+            plan = [rng.choice(houses)] * 1 + rng.sample(houses, k=min(len(houses), rng.randint(0, 2)))
+            plan += [rng.choice(barns) for _ in range(rng.randint(1, 2))]
+            plan += [rng.choice(sheds) for _ in range(rng.randint(1, 3))]
+            count = 0
+            turn = rng.uniform(0, 2 * math.pi)
+            for k, b in enumerate(plan):
+                for attempt in range(6):
+                    a = turn + 2 * math.pi * (k + attempt / 6) / len(plan)
+                    r = rng.uniform(19.0, 30.0)
+                    bx, bz = hx + r * math.sin(a), hz + r * math.cos(a)
+                    angle, _, _ = _facing(b, hx - bx, hz - bz)
+                    if world.building(b, bx, bz, angle, margin=2.5):
+                        count += 1
+                        break
+            if count < 3:
+                world.undo(mark)
+                continue
+            if fence is not None:  # a paddock round the yard; the lane leaves a gap in it
+                corners = [(hx - 40, hz - 40), (hx + 40, hz - 40), (hx + 40, hz + 40), (hx - 40, hz + 40)]
+                for (ax, az), (bx, bz) in zip(corners, corners[1:] + corners[:1]):
+                    _fence(world, fence, ax, az, bx, bz)
+            _trees(world, hx, hz, rng.randint(2, 4))
+            _trees(world, hx + ux * 32, hz + uz * 32, rng.randint(1, 3))
+            sites.append((hx, hz))
+            world.report.junctions += 1
+            name = names.pop(0) if names else f"Farm {len(sites)}"
+            world.report.hamlets.append(Hamlet(name, hx, hz, count))
+            travelled, due = 0.0, rng.uniform(low, high)
+            break
+
+
+# ---------------------------------------------------------------- the whole pass
+
+
+def settle(island: Island, blocks, catalogue, table, cls: Classifier, land_grid: float, opt: SettleOptions | None = None,
+           relaid: list[WorldObject] | None = None, taken_names: set[str] | None = None) -> SettleReport:
+    """Swap buildings, grow towns and add hamlets, in place on the new island."""
+    opt = opt or SettleOptions()
+    world = World(island, catalogue, cls, land_grid, opt)
+
+    def road_near(x: float, z: float):
+        cx, cz = int(x // World.CELL), int(z // World.CELL)
+        best = (None, None, 45.0)
+        for ax in range(cx - 1, cx + 2):
+            for az in range(cz - 1, cz + 2):
+                for r in world.solid.get((ax, az), ()):
+                    if r.hw == 5.0:  # road rectangles
+                        d = math.hypot(r.x - x, r.z - z)
+                        if d < best[2]:
+                            best = (r.x, r.z, d)
+        return best[0], best[1]
+
+    apply_swaps(world, table, road_near)
+    world.journal.clear()
+    grow_towns(world, blocks)
+    world.journal.clear()
+    place_hamlets(world, blocks, relaid or [], taken_names or set())
+    island.objects = [o for o in island.objects if id(o) not in world.gone] + world.new
+    rep = world.report
+    for o in island.objects:
+        if cls.kind(o.name) == "building":
+            rep.buildings_after += 1
+            b = catalogue.get(o.name.lower())
+            if b and b.enterable:
+                rep.enterable_after += 1
+    return rep
