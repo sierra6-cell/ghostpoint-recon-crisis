@@ -120,7 +120,7 @@ def cmd_swaps(args) -> int:
 
 
 def cmd_install(args) -> int:
-    for line in install.install(args.wrp, args.config, args.game, args.mod, args.tools, args.name):
+    for line in install.install(args.wrp, args.config, args.mod, args.tools, args.name):
         print(line)
     return 0
 
@@ -195,10 +195,9 @@ def main(argv=None) -> int:
     s.add_argument("-o", "--output", required=True)
     s.set_defaults(func=cmd_swaps)
 
-    s = sub.add_parser("install", help="add the island to the game folder and the mod, for a test (run after gr mod)")
+    s = sub.add_parser("install", help="add the island to a mod, for a test (the game folder is not touched)")
     s.add_argument("wrp")
     s.add_argument("--config", required=True, help="the island's CfgWorlds text (edenxl_cfgworlds.cpp)")
-    s.add_argument("--game", required=True, help="the game folder (with Worlds)")
     s.add_argument("--mod", required=True, help="the mod folder")
     s.add_argument("--tools", required=True, help="path of PoseidonTools.exe")
     s.add_argument("--name", default="EdenXL")

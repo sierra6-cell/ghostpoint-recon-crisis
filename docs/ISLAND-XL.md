@@ -26,7 +26,7 @@ Checked on the real Everon with the tool only. The island has not been loaded in
 2. Get the config as text: `Tools config debin <CWA>\bin\config.bin -o config.cpp`.
 3. `python -m gpisland classify eden.wrp > classes.txt`, and check that houses, roads and woods were recognised. Fix anything misread with a rules file.
 4. `python -m gpisland enlarge eden.wrp --config config.cpp --world Eden --name EdenXL -o out --preview`. Look at `out\edenxl_preview.png` and `out\edenxl_report.txt` (towns found, radii, what happened to each kind of object).
-5. Install: `python -m gpisland install out\edenxl.wrp --config out\edenxl_cfgworlds.cpp --game <CWA> --mod <mod> --tools PoseidonTools.exe`. It adds `Worlds\edenxl.wrp` (a new file only: a different file of that name stops it), merges the island's config into the mod's `bin\config.bin` (keeping the old one as `config.bin.before-edenxl`), and writes the mission `gp_campaign.EdenXL`. `gr mod` rewrites `bin\config.bin`, so run this again after `gr mod`. To change the island after that, delete `Worlds\edenxl.wrp` by hand first. The campaign keeps a separate save per island (`campaign\EdenXL.gpc`).
+5. Install: `python -m gpisland install out\edenxl.wrp --config out\edenxl_cfgworlds.cpp --mod <mod> --tools PoseidonTools.exe`. Everything goes in the mod, so the game folder is not touched. It copies the island to `<mod>\islands\`, merges its config into the mod's `bin\config.bin` (keeping the old one as `config.bin.before-edenxl`), and writes the mission `gp_campaign.EdenXL`. `gr mod` merges every `.cpp` in `<mod>\islands\` into the `bin\config.bin` it writes, so the island survives a rebuild. The campaign keeps a separate save per island (`campaign\EdenXL.gpc`).
 
 ## Buildings
 
@@ -46,5 +46,6 @@ Models the campaign finds by name (hospital, fuel stations, castle, repair centr
 - New buildings are checked on the map only: footprints, ground slope and door direction. How they look and how the AI uses them needs the game.
 - Road pieces are not fitted to the ground. Stock pieces are flat and sit up to 6 m off it, because the models are drawn on the terrain surface, so the heightmap is not flattened under them.
 - Towns stand on the stretched land, so a town's hill is half as steep as before. Only the runway keeps its old ground, in a circle round the strip.
+- Some swapped or hamlet buildings look out of place, such as a military vehicle shed on a farm. Low priority: edit `swaps.txt` and the role lists.
 - Lone buildings, fences and bridges outside towns are moved but not rotated or re-fitted. Bridges will probably miss their rivers' new banks.
 - The airfield's objects are kept whole within 1.2 km of the ILS point.

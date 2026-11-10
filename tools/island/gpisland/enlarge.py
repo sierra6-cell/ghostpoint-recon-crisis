@@ -32,6 +32,7 @@ from array import array
 from dataclasses import dataclass, field
 
 from .classify import Classifier, road_length
+from .ground import Tiles, stem, stretched_vertices, vertex_types
 from .roads import Stats as RoadStats
 from .roads import centreline
 from .roads import relay as relay_roads
@@ -298,17 +299,79 @@ def _terrain(island: Island, blocks: list[Anchor], opt: Options) -> tuple[array,
                 h = w * hb + (1 - w) * h
             heights[i] = h
 
+    return heights, _ground_textures(island, blocks, m, opt)
+
+
+def _ground_textures(island: Island, blocks: list[Anchor], m: int, opt: Options) -> array:
+    """The new texture map: towns' cells copied one for one, the land stretched. Border
+    tiles are rebuilt from their corners, so a stretched border is drawn once."""
+    n = island.grid
+    g = opt.land_grid
     cw, co = _block_weights(blocks, m, g, opt.blend, 0.5)
+
+    def source(x: int, z: int) -> tuple[int, int, Anchor | None]:
+        i = z * m + x
+        if cw[i] >= 0.5:
+            b = blocks[co[i]]
+            return x - int(round(b.shift[0] / g)), z - int(round(b.shift[1] / g)), b
+        return x // SCALE, z // SCALE, None
+
+    tiles = Tiles(island.textures)
     tex = array("h", [0]) * (m * m)
+    if not tiles.has_transitions:
+        for z in range(m):
+            for x in range(m):
+                sx, sz, _ = source(x, z)
+                tex[z * m + x] = island.t(sx, sz)
+        return tex
+
+    old = vertex_types(tiles, island.tex, n)
+    vertices = stretched_vertices(old, n)
+    side = m + 1
+    # inside towns the corners come straight from the town's old cells
     for z in range(m):
         for x in range(m):
-            i = z * m + x
-            if cw[i] >= 0.5:
-                b = blocks[co[i]]
-                tex[i] = island.t(x - int(round(b.shift[0] / g)), z - int(round(b.shift[1] / g)))
-            else:
-                tex[i] = island.t(x // SCALE, z // SCALE)
-    return heights, tex
+            sx, sz, b = source(x, z)
+            if b is None or not (0 <= sx < n and 0 <= sz < n):
+                continue
+            for dx, dz in ((0, 0), (1, 0), (0, 1), (1, 1)):
+                vertices[(z + dz) * side + x + dx] = old[(sz + dz) * (n + 1) + sx + dx]
+    for z in range(m):
+        for x in range(m):
+            sx, sz, b = source(x, z)
+            original = island.t(sx, sz)
+            name = island.textures[original] if 0 <= original < len(island.textures) else ""
+            special = tiles.corners(original) is None
+            # runway pieces exist only where the runway was kept: a stretched copy would be a second airfield
+            keep = special and (b is not None or not stem(name).startswith("rw"))
+            if keep:
+                tex[z * m + x] = original
+                continue
+            at = lambda dx, dz: vertices[(z + dz) * side + x + dx]
+            corners = (at(0, 0), at(1, 0), at(0, 1), at(1, 1))
+            found = tiles.tile(corners)
+            tex[z * m + x] = original if found is None else found
+    return tex
+
+
+FOREST_HALF = 25.0  # a forest block is one 50 m cell
+
+
+def _forest_slope(o: WorldObject, big: Island, g: float) -> tuple[float, float]:
+    """The ground's rise per metre along a forest block's aside and dir axes."""
+    a = math.hypot(o.matrix[0], o.matrix[2]) or 1.0
+    d = math.hypot(o.matrix[6], o.matrix[8]) or 1.0
+    ax, az, dx, dz = o.matrix[0] / a, o.matrix[2] / a, o.matrix[6] / d, o.matrix[8] / d
+    h = lambda ux, uz: big.height_at(o.x + ux * FOREST_HALF, o.z + uz * FOREST_HALF, g)
+    return (h(ax, az) - h(-ax, -az)) / (2 * FOREST_HALF), (h(dx, dz) - h(-dx, -dz)) / (2 * FOREST_HALF)
+
+
+def _fit_forest(o: WorldObject, big: Island, g: float) -> None:
+    """Forest blocks are sheared to lie on the slope under them (the engine leaves their
+    matrices alone): give each one the slope of its new ground."""
+    slope_a, slope_d = _forest_slope(o, big, g)
+    o.matrix[1] = slope_a * (math.hypot(o.matrix[0], o.matrix[2]) or 1.0)
+    o.matrix[7] = slope_d * (math.hypot(o.matrix[6], o.matrix[8]) or 1.0)
 
 
 def _level_buildings(island: Island, big: Island, blocks: list[Anchor], cls: Classifier, opt: Options) -> str:
@@ -390,7 +453,10 @@ def enlarge(
         oid = None
         if new:
             oid, next_id = next_id, next_id + 1
-        return o.moved(x, y, z, oid)
+        moved = o.moved(x, y, z, oid)
+        if cls.kind(o.name) == "forest":
+            _fit_forest(moved, big, g)
+        return moved
 
     def in_new_town(x: float, z: float) -> bool:
         return any(math.hypot(x - b.new_x, z - b.new_z) <= b.radius for b in blocks)

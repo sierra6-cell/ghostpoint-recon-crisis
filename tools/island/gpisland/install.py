@@ -1,11 +1,13 @@
 """Put an enlarged island where the game finds it, for a test.
 
-- worlds\\<name>.wrp goes in the game folder. It is only ever added: a different file of
-  that name stops the install, because that folder holds the stock game.
-- The island's CfgWorlds text is merged into the mod's bin\\config.bin. `gr mod` rewrites
-  that file, so run this again after `gr mod`.
-- The campaign template mission is copied for the new world, with the team's start
-  moved to the matching place on the bigger island.
+Everything goes in the mod, so the game folder is not touched:
+- <mod>\\islands\\<name>.wrp, the island. Config can name a file in an enabled mod's folder
+  as \\<mod folder>\\... (QBStream.cpp, ResolveModRootAlias).
+- <mod>\\islands\\<World>.cpp, the island's CfgWorlds text. `gr mod` merges every .cpp in
+  that folder into the bin\\config.bin it writes and writes a campaign mission for it,
+  so the island survives a rebuild.
+- That merge and the campaign template mission are also done here, so the island works
+  without running `gr mod`.
 
 Merging runs PoseidonTools (without --force-overwrite: the stock world classes in the
 island's text are empty stubs, which that option would let strip their inheritance).
@@ -21,17 +23,24 @@ from pathlib import Path
 POSITION = re.compile(r"(position\[\]=\{)(-?[\d.]+),(-?[\d.]+),(-?[\d.]+)(\};)")
 
 
-def add_world(wrp: Path, game: Path, name: str) -> str:
-    worlds = next((d for d in game.iterdir() if d.is_dir() and d.name.lower() == "worlds"), game / "Worlds")
-    target = worlds / f"{name}.wrp"
-    data = wrp.read_bytes()
-    if target.exists():
-        if target.read_bytes() == data:
-            return f"{target} is already this island"
-        raise FileExistsError(f"{target} exists and is different: nothing in the game folder is replaced")
-    with open(target, "xb") as out:  # refuses to open an existing file
-        out.write(data)
-    return f"added {target}"
+def add_world(wrp: Path, mod: Path, name: str) -> Path:
+    folder = mod / "islands"
+    folder.mkdir(exist_ok=True)
+    target = folder / f"{name}.wrp"
+    shutil.copyfile(wrp, target)
+    return target
+
+
+def island_config(cfg: Path, mod: Path, name: str, world: str) -> Path:
+    """The island's config, pointing at its file in the mod's islands folder."""
+    text = cfg.read_text(encoding="latin-1")
+    world_name = f'worldName="{name}.wrp"'
+    if world_name not in text:
+        raise ValueError(f"{cfg} has no {world_name}")
+    text = text.replace(world_name, f'worldName="\\{mod.resolve().name}\\islands\\{name}.wrp"')
+    target = mod / "islands" / f"{world}.cpp"
+    target.write_text(text, encoding="latin-1")
+    return target
 
 
 def double_positions(text: str, scale: int = 2) -> str:
@@ -71,10 +80,9 @@ def merge_config(tools: str, cfg: Path, mod: Path, world: str, run=subprocess.ru
     return f"merged {cfg.name} into {target} (old file kept as {backup.name})"
 
 
-def install(wrp: str, cfg: str, game: str, mod: str, tools: str, world: str = "EdenXL", run=subprocess.run) -> list[str]:
-    game_dir, mod_dir = Path(game), Path(mod)
-    return [
-        add_world(Path(wrp), game_dir, world.lower()),
-        merge_config(tools, Path(cfg), mod_dir, world, run),
-        add_mission(mod_dir, world),
-    ]
+def install(wrp: str, cfg: str, mod: str, tools: str, world: str = "EdenXL", run=subprocess.run) -> list[str]:
+    mod_dir = Path(mod)
+    name = world.lower()
+    target = add_world(Path(wrp), mod_dir, name)
+    config_text = island_config(Path(cfg), mod_dir, name, world)
+    return [f"copied {target}", merge_config(tools, config_text, mod_dir, world, run), add_mission(mod_dir, world)]
