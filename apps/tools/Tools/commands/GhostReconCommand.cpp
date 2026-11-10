@@ -10039,7 +10039,7 @@ def inherited(ob):
     c = ob.matrix_world @ (sum((v.co for v in ob.data.vertices), mathutils.Vector()) / max(1, len(ob.data.vertices)))
     best = min(grouped, key=lambda g: (g[0] - c).length, default=None)
     return best[1] if best else {}
-levels = [(0, 1.0, 0.0)] if mode in ("part", "weapon") or mode.startswith("only_") else [(0, 1.0, 0.0), (1, 0.6, 0.0), (2, 0.35, 0.15), (3, 0.2, 0.25)]
+levels = [(0, 1.0, 0.0)] if mode in ("part", "weapon") else [(0, 1.0, 0.0), (1, 0.6, 0.0), (2, 0.35, 0.15), (3, 0.2, 0.25)]
 for level, ratio, smallest in levels:
     lines.append("L %d" % level)
     for ob in meshes:
@@ -11558,8 +11558,9 @@ std::map<std::string, std::string> GM2PartModels; // CfgWeapons class -> model
 
 // The M72 LAW from the user's model (<mod>\models\law_updated.blend: the stock
 // law_proxy imported, with LAW_Extended and LAW_Collapsed in its first-person
-// LOD): extended, the stock model with that LOD the user's; collapsed, the
-// user's mesh in every visual LOD. Its CfgWeapons lines, "" without the .blend.
+// LOD): each its own model, the visual LODs reduced from the user's mesh (the
+// first-person LOD whole), the stock geometry and memory points. Its CfgWeapons
+// lines, "" without the .blend.
 std::string GLawConfig;
 std::string BuildLaw(const fs::path& cwaDir, const fs::path& staging, const fs::path& work)
 {
@@ -11612,24 +11613,37 @@ std::string BuildLaw(const fs::path& cwaDir, const fs::path& staging, const fs::
             return it == dump.textures.end() ? std::string() : "data\\" + Lower(it->second.first);
         };
     };
-    extended.levels[0].groups.assign(extended.levels[0].points.size(), {});
-    collapsed.levels[0].groups.assign(collapsed.levels[0].points.size(), {});
+    for (M2Dump* dump : {&extended, &collapsed})
+    {
+        for (auto& [level, mesh] : dump->levels)
+        {
+            mesh.groups.assign(mesh.points.size(), {});
+        }
+    }
     fs::create_directories(staging / "w");
     const auto write = [&](const char* file, bool folded)
     {
         std::vector<MLODW::WriterLod> lods = law;
+        const M2Dump& from = folded ? collapsed : extended;
+        int visual = 0;
         for (auto& lod : lods)
         {
-            const bool firstPerson = std::fabs(lod.resolution - 1100.0f) < 1.0f;
-            if (lod.resolution >= 1e12f || (!folded && !firstPerson))
+            if (lod.resolution >= 1e12f)
             {
-                continue;
+                continue; // geometry, memory: the stock LAW's
+            }
+            // (the first-person LOD whole; the others coarser and coarser, the
+            // last level for any beyond it)
+            const bool firstPerson = std::fabs(lod.resolution - 1100.0f) < 1.0f;
+            int level = firstPerson ? 0 : visual++;
+            if (!from.levels.count(level))
+            {
+                level = from.levels.rbegin()->first;
             }
             MLODW::WriterLod mine;
             mine.resolution = lod.resolution;
             mine.properties = lod.properties;
-            const M2Dump& from = folded ? collapsed : extended;
-            AddMesh(mine, from.levels.at(0), textureOf(from), shift);
+            AddMesh(mine, from.levels.at(level), textureOf(from), shift);
             lod = std::move(mine);
         }
         const auto bytes = MLODW::WriteMlod(lods);
