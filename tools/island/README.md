@@ -38,3 +38,63 @@ The engine needs square, power-of-two grids, so 256 cells become 512 at the same
 The rules in `gpisland/classify.py` guess from the stock Czech model names (`les*` woods, `asfaltka*`/`cesta*` roads, `dum*` houses...). Check `classify` on the real island first. A rules file takes lines `kind regex` (first match wins) to correct it.
 
 Formats read: RVW v2/v3/v4 and OPRW v2/v3, which covers everything the engine reads. Format written: RVW v4, the one the engine's own `Landscape::SaveData` writes.
+
+## Editing objects by hand (Blender)
+
+Move, turn, delete or add objects on the built island in Blender. The changes go into an
+edits file, which every rebuild applies last, so they survive rebuilds.
+
+The edits file lives outside git, e.g. `packages\islands\edenxl_edits.json` in the repository.
+Add `--edits packages\islands\edenxl_edits.json` to the `enlarge` command and the edits are
+applied after everything else. An edit names its object by id, model and position; if a
+rebuild moved that object a little or changed its id, it is still found (nearest of the
+same model within 4 m). Edits that match nothing any more are listed in the report.
+
+**1. Open an area in Blender** (from `tools\island`, with Blender's Python as before):
+
+```
+python -m gpisland blender-export ..\..\packages\GhostRecon\islands\edenxl.wrp --at 8583 10647 --size 600 -o area.blend --edits ..\..\packages\islands\edenxl_edits.json --game ..\..\packages\CWA --catalogue <out>\buildings.tsv
+```
+
+`--at` is the area's centre (metres east, metres north: the town coordinates in the
+report), `--size` its side. This takes a minute or two, then open `area.blend` in Blender.
+
+- `Island ground` is the terrain (it can't be selected, so it doesn't get in the way).
+- `Island area` holds the island's objects, each one the game's real model (a wire box if
+  a model can't be read). Bushes are left out.
+- `Island library`, just north of the area, has one of every model in the area and every
+  house in the catalogue. Shift+D one of them to add a new object, then move it into place.
+- The area is at its real position, kilometres from Blender's origin: press Home in the 3D
+  view to see it all.
+
+Move (G), rotate about the vertical (R Z), delete (X) or duplicate (Shift+D) objects. Only
+turn about the vertical; tilting is kept but looks odd. Height doesn't matter much: on
+load the game drops anything above the ground onto it.
+
+**2. Save the edits**: `python -m gpisland blender-import area.blend` (it writes to the
+edits file the area was made for), or, with the add-on below, press **Save edits**.
+Saving again from the same session replaces that session's additions, so it is safe to
+save as often as you like.
+
+**3. Rebuild** the island with `--edits` and install it (`gpisland install`).
+
+**The add-on** (buttons instead of commands): in Blender, Edit > Preferences > Add-ons >
+Install from Disk, pick `tools\island\blender\gpisland_edit.py` and tick it. The sidebar
+(N) of the 3D view then has an **Island** tab: set the island file, the edits file, the
+game folder (`packages\CWA`), the repository folder, the area's centre and size, and press
+**Load island area**, edit, then **Save edits**. The repository folder is needed for the
+model importer (`apps\tools\BlenderAddon`) and its `dist\x64-win-rwdi\PoseidonFormats.dll`.
+
+## Objects placed in an editor mission
+
+Objects you place as empty objects in a mission on the big island (houses, walls, props:
+anything whose class is a building or a thing, not vehicles or units) can be added to the
+island the same way:
+
+```
+python -m gpisland mission-import <mission folder> --edits ..\..\packages\islands\edenxl_edits.json --config <out>\config.cpp --config <addon config.txt>...
+```
+
+The configs are the game's and the addons' as text (`buildings` uses the same ones) and
+tell which model each class is. Units, waypoints and triggers are left alone. Importing
+the same mission again replaces what it added before. Then rebuild with `--edits`.
