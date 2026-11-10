@@ -9,10 +9,11 @@ from __future__ import annotations
 
 import math
 import random
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import roads
+from . import ground, roads
 from .catalogue import LANDMARKS, Building
 from .classify import Classifier
 from .wrp import Island, WorldObject
@@ -23,6 +24,8 @@ THROUGH_ROADS = {"silnice25": "silnice", "asfaltka25": "asfaltka"}
 SIDE_ROAD = {("silnice", "asfaltka"): "kr_silnice_asfaltka_t", ("silnice", "cesta"): "kr_silnice_cesta_t",
              ("asfaltka", "asfaltka"): "kr_asfaltka_asfaltka_t", ("asfaltka", "cesta"): "kr_asfaltka_cesta_t"}
 ORCHARD = (r"data3d\str_jablon.p3d", r"data3d\oliva.p3d", r"data3d\hrusen.p3d")
+FOREST_BLOCKS = (r"data3d\les ctverec pruchozi_t1.p3d", r"data3d\les ctverec pruchozi_t2.p3d")
+FOREST_HALF = 25.0  # a forest block is one 50 m cell
 HAMLET_NAMES = (
     "Beaumont", "La Croix", "Saint Martin", "Les Granges", "Vauclair", "Montfort", "Bellevue", "Le Pre", "Les Ormes",
     "La Ferte", "Sainte Anne", "Valmont", "Les Saules", "Le Moulin", "Fontenay", "La Roche", "Saint Remy", "Les Aulnes",
@@ -59,6 +62,8 @@ class SettleReport:
     streets: int = 0
     junctions: int = 0
     trees_cleared: int = 0
+    forest_added: int = 0
+    forest_blocked: int = 0  # forest floor with a road or building in the way of a block
     buildings_after: int = 0
     enterable_after: int = 0
 
@@ -70,6 +75,7 @@ class SettleReport:
         lines += [f"  not swapped, {m}: {why}" for m, why in sorted(self.skipped.items())]
         lines.append(f"Town growth: {self.streets} new streets, {self.junctions} new junctions, {self.trees_cleared} trees and bushes cleared")
         lines += [f"  {name}: {n} buildings, {added} added" for name, n, added in self.towns]
+        lines.append(f"Forest floor: {self.forest_added} forest blocks added, {self.forest_blocked} cells left bare by a road or building")
         lines.append(f"Hamlets ({len(self.hamlets)}):")
         lines += [f"  {h.name}: {h.buildings} buildings at ({h.x:.0f}, {h.z:.0f})" for h in self.hamlets]
         return "\n".join(lines)
@@ -583,6 +589,62 @@ def grow_towns(world: World, blocks) -> None:
 # ---------------------------------------------------------------- hamlets
 
 
+def fit_forest(o: WorldObject, island: Island, g: float) -> None:
+    """Forest blocks are sheared to lie on the slope under them (the engine leaves their
+    matrices alone): give each one the slope of its new ground."""
+    a = math.hypot(o.matrix[0], o.matrix[2]) or 1.0
+    d = math.hypot(o.matrix[6], o.matrix[8]) or 1.0
+    ax, az, dx, dz = o.matrix[0] / a, o.matrix[2] / a, o.matrix[6] / d, o.matrix[8] / d
+    h = lambda ux, uz: island.height_at(o.x + ux * FOREST_HALF, o.z + uz * FOREST_HALF, g)
+    o.matrix[1] = (h(ax, az) - h(-ax, -az)) / (2 * FOREST_HALF) * a
+    o.matrix[7] = (h(dx, dz) - h(-dx, -dz)) / (2 * FOREST_HALF) * d
+
+
+def _forest_floor(world: World) -> int | None:
+    """The base texture forests stand on: the one most of whose cells have a forest."""
+    isl = world.island
+    n = isl.grid
+    forests = {(int(o.x // world.g), int(o.z // world.g)) for o in isl.objects if world.cls.kind(o.name) == "forest"}
+    tiles = ground.Tiles(isl.textures)
+    total: Counter = Counter()
+    wooded: Counter = Counter()
+    for z in range(n):
+        for x in range(n):
+            t = isl.t(x, z)
+            c = tiles.corners(t)
+            if c and len(set(c)) == 1 and isl.h(x, z) > 1:
+                total[t] += 1
+                wooded[t] += (x, z) in forests
+    best = max(total, key=lambda t: wooded[t] / total[t], default=None)
+    return best if best is not None and wooded[best] / total[best] >= 0.5 else None
+
+
+def fill_forests(world: World) -> None:
+    """A forest block on every cell of forest floor that has none. Land moved with a town
+    leaves forest floor around the town where the forest itself went with the town."""
+    floor = _forest_floor(world)
+    if floor is None:
+        return
+    isl = world.island
+    g = world.g
+    n = isl.grid
+    have = {(int(o.x // g), int(o.z // g)) for o in isl.objects if world.cls.kind(o.name) == "forest" and id(o) not in world.gone}
+    rep = world.report
+    for z in range(n):
+        for x in range(n):
+            if isl.t(x, z) != floor or (x, z) in have or isl.h(x, z) <= 1:
+                continue
+            wx, wz = (x + 0.5) * g, (z + 0.5) * g
+            rect = Rect(wx, wz, FOREST_HALF, FOREST_HALF, 1.0, 0.0)
+            # a block's edge only just touches its neighbours
+            if world.hits(Rect(wx, wz, FOREST_HALF - 1.0, FOREST_HALF - 1.0, 1.0, 0.0)):
+                rep.forest_blocked += 1
+                continue
+            o = world.add(world.rng.choice(FOREST_BLOCKS), wx, wz, 0.0, 40.0, rect)
+            fit_forest(o, isl, g)
+            rep.forest_added += 1
+
+
 def _flat_clear(world: World, x: float, z: float, r: float) -> bool:
     if not world.ground_ok(Rect(x, z, r, r, 1.0, 0.0), spread=4.0, sea=4.0):
         return False
@@ -682,6 +744,8 @@ def settle(island: Island, blocks, catalogue, table, cls: Classifier, land_grid:
     grow_towns(world, blocks)
     world.journal.clear()
     place_hamlets(world, blocks, relaid or [], taken_names or set())
+    world.journal.clear()
+    fill_forests(world)
     island.objects = [o for o in island.objects if id(o) not in world.gone] + world.new
     rep = world.report
     for o in island.objects:

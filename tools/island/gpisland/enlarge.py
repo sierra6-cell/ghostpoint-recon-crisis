@@ -29,14 +29,15 @@ from __future__ import annotations
 import math
 import random
 from array import array
+from collections import Counter
 from dataclasses import dataclass, field
 
 from .classify import Classifier, road_length
-from .ground import Tiles, stem, stretched_vertices, vertex_types
+from .ground import Tiles, relax, stem, stretched_vertices, vertex_types
 from .roads import Stats as RoadStats
 from .roads import centreline
 from .roads import relay as relay_roads
-from .settle import SettleOptions, SettleReport, settle
+from .settle import SettleOptions, SettleReport, fit_forest, settle
 from .wrp import Island, WorldObject
 
 SCALE = 2
@@ -336,15 +337,22 @@ def _ground_textures(island: Island, blocks: list[Anchor], m: int, opt: Options)
                 continue
             for dx, dz in ((0, 0), (1, 0), (0, 1), (1, 1)):
                 vertices[(z + dz) * side + x + dx] = old[(sz + dz) * (n + 1) + sx + dx]
+
+    def kept(sx: int, sz: int, b) -> bool:
+        # runway pieces exist only where the runway was kept: a stretched copy would be a second airfield
+        original = island.t(sx, sz)
+        if tiles.corners(original) is not None:
+            return False
+        name = island.textures[original] if 0 <= original < len(island.textures) else ""
+        return b is not None or not stem(name).startswith("rw")
+
+    skip = {z * m + x for z in range(m) for x in range(m) if kept(*source(x, z))}
+    relax(vertices, m, tiles, skip, Counter(old))
     for z in range(m):
         for x in range(m):
             sx, sz, b = source(x, z)
             original = island.t(sx, sz)
-            name = island.textures[original] if 0 <= original < len(island.textures) else ""
-            special = tiles.corners(original) is None
-            # runway pieces exist only where the runway was kept: a stretched copy would be a second airfield
-            keep = special and (b is not None or not stem(name).startswith("rw"))
-            if keep:
+            if z * m + x in skip:
                 tex[z * m + x] = original
                 continue
             at = lambda dx, dz: vertices[(z + dz) * side + x + dx]
@@ -352,26 +360,6 @@ def _ground_textures(island: Island, blocks: list[Anchor], m: int, opt: Options)
             found = tiles.tile(corners)
             tex[z * m + x] = original if found is None else found
     return tex
-
-
-FOREST_HALF = 25.0  # a forest block is one 50 m cell
-
-
-def _forest_slope(o: WorldObject, big: Island, g: float) -> tuple[float, float]:
-    """The ground's rise per metre along a forest block's aside and dir axes."""
-    a = math.hypot(o.matrix[0], o.matrix[2]) or 1.0
-    d = math.hypot(o.matrix[6], o.matrix[8]) or 1.0
-    ax, az, dx, dz = o.matrix[0] / a, o.matrix[2] / a, o.matrix[6] / d, o.matrix[8] / d
-    h = lambda ux, uz: big.height_at(o.x + ux * FOREST_HALF, o.z + uz * FOREST_HALF, g)
-    return (h(ax, az) - h(-ax, -az)) / (2 * FOREST_HALF), (h(dx, dz) - h(-dx, -dz)) / (2 * FOREST_HALF)
-
-
-def _fit_forest(o: WorldObject, big: Island, g: float) -> None:
-    """Forest blocks are sheared to lie on the slope under them (the engine leaves their
-    matrices alone): give each one the slope of its new ground."""
-    slope_a, slope_d = _forest_slope(o, big, g)
-    o.matrix[1] = slope_a * (math.hypot(o.matrix[0], o.matrix[2]) or 1.0)
-    o.matrix[7] = slope_d * (math.hypot(o.matrix[6], o.matrix[8]) or 1.0)
 
 
 def _level_buildings(island: Island, big: Island, blocks: list[Anchor], cls: Classifier, opt: Options) -> str:
@@ -455,7 +443,7 @@ def enlarge(
             oid, next_id = next_id, next_id + 1
         moved = o.moved(x, y, z, oid)
         if cls.kind(o.name) == "forest":
-            _fit_forest(moved, big, g)
+            fit_forest(moved, big, g)
         return moved
 
     def in_new_town(x: float, z: float) -> bool:
