@@ -357,6 +357,12 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
     if (!_isStopped && !CheckPredictionFrozen())
     {
         saturateMin(_rotorSpeedWanted, 1 - GetHit(Type()->_engineHit));
+        // the tail rotor gone: the engine has to come back, to keep the spin down
+        const float tailLoss = TailRotorLoss();
+        if (tailLoss >= 0.9f)
+        {
+            saturateMin(_rotorSpeedWanted, 0.45f);
+        }
         // main engine
         delta = _rotorSpeedWanted - _rotorSpeed;
         float brakeRotor = _mainRotor;
@@ -377,7 +383,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
         _mainRotor += delta;
         Limit(_mainRotor, -0.2, _rotorSpeed);
 
-        delta = _backRotorWanted - _backRotor;
+        delta = _backRotorWanted * (1 - tailLoss) - _backRotor;
         Limit(delta, -10 * deltaT, +10 * deltaT);
         _backRotor += delta;
         Limit(_backRotor, -1, +1);
@@ -439,7 +445,10 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
         float fastTurn = fabs(speed[2] - 3) * FAST_COEF;
         Limit(fastTurn, 0, 1); // back rotor has always some significance
         float sizeFactor = backRadius * (1.0 / 12);
-        pForce = Vector3((bank * 10 * fastTurn + _backRotor * 4 * floatMax(1 - fastTurn, 0.1)) *
+        // with the tail rotor failing, the main rotor's torque turns the body the
+        // other way, less so the faster it flies (the fin holds it straight)
+        const float tailSpin = tailLoss * _mainRotor * 5 * (1 - 0.6f * fastTurn);
+        pForce = Vector3(((bank * 10 * fastTurn + _backRotor * 4 * floatMax(1 - fastTurn, 0.1)) * (1 - tailLoss) + tailSpin) *
                              (_rotorSpeed * _rotorSpeed * GetMass() * sizeFactor),
                          0, 0);
         pCenter = Vector3(0, +backRadius * 0.08, -backRadius);
@@ -452,7 +461,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
         DirectionModelToWorld(torque, torque);
         DirectionModelToWorld(force, force);
 
-        torqueFriction = _angMomentum * (0.2 + _rotorSpeed * _rotorSpeed * 2);
+        torqueFriction = _angMomentum * (0.2 + _rotorSpeed * _rotorSpeed * 2) * (1 - 0.6f * tailLoss);
 
         Matrix4 movePos;
         ApplySpeed(movePos, deltaT);
@@ -834,6 +843,11 @@ void HelicopterAuto::StopRotor()
 {
     _rotorSpeedWanted = 0;
     base::EngineOff();
+}
+
+float Helicopter::TailRotorLoss() const
+{
+    return Type()->_maxMainRotorDive <= 0.01f ? GetHitCont(Type()->_rotorVHit) : 0.0f;
 }
 
 float Helicopter::DistantShare() const
@@ -1242,7 +1256,7 @@ bool Helicopter::IsPossibleToGetIn() const
 
 bool Helicopter::IsAbleToMove() const
 {
-    if (GetHit(Type()->_engineHit) >= 0.5)
+    if (GetHit(Type()->_engineHit) >= 0.5 || TailRotorLoss() >= 0.9f)
     {
         return false;
     }

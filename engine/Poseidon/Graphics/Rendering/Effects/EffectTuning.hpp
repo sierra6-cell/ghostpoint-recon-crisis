@@ -144,6 +144,8 @@ constexpr float CrackAlertRadius = 12.0f; // metres
 constexpr float EchoMinDistance = 60.0f;  // metres
 constexpr float EchoFullDistance = 250.0f;
 constexpr float EchoFarDistance = 900.0f;
+// The most smoke and dust particles at a time (a large battle: World::SimulateCloudlets).
+constexpr int MaxCloudlets = 4000;
 constexpr float EchoVolume = 2.5f;
 // A helicopter heard from afar (Helicopter::Sound): from HeliFarStart its own
 // sound fades into a distant one, all distant by HeliFarFull, then HeliFarVolume

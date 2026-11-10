@@ -12,6 +12,7 @@
 #include <Poseidon/UI/UIActiveDisplay.hpp>
 #include <Poseidon/UI/OptionsUICommon.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
@@ -716,6 +717,12 @@ void World::SimulateFastVehicles(float deltaT, VehicleSimulation simul)
 
 void World::SimulateCloudlets(float deltaT)
 {
+    // a large battle: only so many at a time, the oldest going first
+    const int excess = _cloudlets.Size() - EffectTuning::MaxCloudlets;
+    for (int i = 0; i < excess; i++)
+    {
+        _cloudlets.Delete(0);
+    }
     SimulationImportance prec = SimulateVisibleFar;
 
     for (int i = 0; i < _cloudlets.Size();)

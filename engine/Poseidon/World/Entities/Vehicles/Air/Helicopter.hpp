@@ -148,6 +148,8 @@ class Helicopter: public Transport
 
 	float GetEngineVol( float &freq ) const override;
 	float DistantShare() const; // 0: its own sound .. 1: the distant one
+	// how far its tail rotor has failed, 0 .. 1 (a single main rotor only: nothing else holds it straight)
+	float TailRotorLoss() const;
 	Ref<IWave> _distantRotor;
 	float GetEnvironVol( float &freq ) const override;
 

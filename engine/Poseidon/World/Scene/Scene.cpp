@@ -954,6 +954,10 @@ void Scene::CloudletForDrawing(Object* obj)
     }
 
     float dist2 = _camera->Position().Distance2Inline(pos);
+    if (dist2 > Square(ENGINE_CONFIG.objectsZ))
+    {
+        return;
+    }
 
     // estimate area
     float size2 = Square(radius * GEngine->Width() * _camera->InvLeft());

@@ -23,6 +23,12 @@
 using namespace Poseidon;
 namespace Poseidon
 {
+// How much slower smoke and dust sources run with this many particles about.
+static float ParticleCrowding()
+{
+    return GWorld ? 1.0f + 3.0f * float(GWorld->NCloudlets()) / EffectTuning::MaxCloudlets : 1.0f;
+}
+
 using Poseidon::Foundation::Time;
 
 #define DEBUG_NAME(x) (x) ? (const char*)(x)->GetDebugName() : "<null>"
@@ -101,7 +107,7 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
             _generalize = dist * invZoom * GScene->GetSmokeGeneralization();
 
             saturate(_generalize, MinGeneralize, 3);
-            _nextTime += _interval * _generalize * _generalize;
+            _nextTime += _interval * _generalize * _generalize * ParticleCrowding();
             float size05 = 0.5 * _sourceSize;
             Vector3Val windSpeed = GLandscape->GetWind() * 0.5;
             Vector3 speed(GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05) + _speed[0],
@@ -1183,7 +1189,7 @@ void DustSource::Simulate(Vector3Par pos, Vector3Par speed, float density, float
         _generalize = dist * invZoom * GScene->GetSmokeGeneralization();
 
         saturate(_generalize, MinGeneralize, _maxGeneralize);
-        _nextTime += _interval * _generalize * _generalize;
+        _nextTime += _interval * _generalize * _generalize * ParticleCrowding();
         const float size2 = 2 * _size;
         const float size05 = 0.5 * _size;
         Vector3Val windSpeed = GLandscape->GetWind() * _windCoef;
@@ -1249,7 +1255,7 @@ void WeaponCloudsSource::Simulate(Vector3Par pos, Vector3Par speed, float densit
         _generalize = dist * invZoom * GScene->GetSmokeGeneralization();
 
         saturate(_generalize, MinGeneralize, _maxGeneralize);
-        _nextTime += _interval * _generalize * _generalize;
+        _nextTime += _interval * _generalize * _generalize * ParticleCrowding();
 
         const float size = GetSize();
         const float size2 = 2 * size;
