@@ -135,6 +135,9 @@ def new_world_class(world_cls: config.ConfigClass, new_name: str, blocks, descri
     Names, and the airfield taxi paths). A CfgWorldList entry puts it in the game's
     island lists."""
     moved = config.ConfigClass(new_name, world_cls.name)
+    # The stock world is read-only (access=3) and the new class would inherit that, so a
+    # later merge of a rebuilt island could not update it.
+    moved.entries["access"] = 0
     changed: list[str] = []
     body = copy.deepcopy(world_cls)
     _move_positions(body, blocks, changed, "")
