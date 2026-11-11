@@ -14,6 +14,7 @@
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Random/randomGen.hpp>
+#include <map>
 
 #include <Poseidon/Foundation/Framework/DebugLog.hpp>
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
@@ -1189,6 +1190,46 @@ bool DrillThrow(AIUnit* u, Vector3Par at, bool structure)
     return true;
 }
 
+// A grenadier suppressing: a round from his under-barrel launcher at `at`
+// when it is in its range (LauncherSuppressMin to LauncherSuppressMax), one
+// every LauncherSuppressEvery s or so (from where he is: he does not go
+// forward for it).
+constexpr float LauncherSuppressMin = 40, LauncherSuppressMax = 350, LauncherSuppressEvery = 8;
+std::map<const AIUnit*, float> s_nextLauncher;
+
+void DrillLauncher(AIUnit* u, Vector3Par at, float now)
+{
+    float& next = s_nextLauncher[u];
+    if (now < next || u->IsHoldingFire())
+    {
+        return;
+    }
+    Man* man = dyn_cast<Man>(u->GetPerson());
+    EntityAI* veh = u->GetVehicle();
+    const float range = u->Position().DistanceXZ(at);
+    if (!man || !veh || range < LauncherSuppressMin || range > LauncherSuppressMax)
+    {
+        return;
+    }
+    for (int i = 0; i < veh->NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = veh->GetMagazineSlot(i);
+        const Magazine* mag = slot._magazine;
+        const WeaponModeType* mode = veh->GetWeaponMode(i);
+        if (!mag || mag->_ammo <= 0 || !mode || !mode->_ammo || mode->_ammo->_simulation != AmmoShotShell ||
+            mag->_type->_initSpeed < 30 || mag->_type->_initSpeed >= 150 || !mode->_ammo->explosive)
+        {
+            continue;
+        }
+        man->SetAreaFire(at + VUp * 0.5f, now + 3.0f);
+        veh->ForceFire(i);
+        next = now + LauncherSuppressEvery + GRandGen.RandomValue() * 6;
+        LOG_INFO(AI, "UnderFire: {} suppresses with his launcher at {:.0f} m", (const char*)u->GetDebugName(), range);
+        return;
+    }
+    next = now + 30; // (none: looked at again later)
+}
+
 void ClearDrill(const std::vector<AIUnit*>& men)
 {
     for (AIUnit* u : men)
@@ -1291,6 +1332,7 @@ void DrillThink(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men,
             for (AIUnit* u : men)
             {
                 u->UnderFireState().drillFire = true;
+                DrillLauncher(u, gs.drillEnemy, now);
             }
             // far more of us than of those firing on us: a short burst of fire,
             // smoke in front, and in by bounds (pinned men or not)
@@ -1341,6 +1383,10 @@ void DrillThink(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men,
                 UnitState& st = men[i]->UnderFireState();
                 const bool moves = (i % 2) == gs.drillHalf;
                 st.drillFire = !moves;
+                if (!moves)
+                {
+                    DrillLauncher(men[i], gs.drillEnemy, now); // (the half covering the move)
+                }
                 if (moves && !st.drillMove)
                 {
                     const float leg = std::min(DrillLeg, toEnemy - DrillCloseAt + 5);
