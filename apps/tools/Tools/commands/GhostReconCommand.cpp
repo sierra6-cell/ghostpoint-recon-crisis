@@ -4752,6 +4752,7 @@ const SoldierModels SoldierModelPools[] = {
     {"SoldierWMiner", {"us_demolition", "us_demolition_it"}},
     {"SoldierWSniper", {"us_sniper", "us_sniper_it"}},
     {"SoldierWPilot", {"us_pilot1", "us_pilot2", "us_pilot3"}},
+    {"GR_SoldierWJetPilot", {"us_pilot1", "us_pilot2", "us_pilot3"}},
     {"SoldierWLAWSniper", {"us_sniper", "us_sniper_it"}},
     // the Black Ops: any of Ghost Recon's US (male) specialists
     {"SoldierWSaboteur", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
@@ -4857,8 +4858,13 @@ const EastSoldier WestSoldiers[] = {
     // (crews: the MP5 with its collapsible stock, unsuppressed)
     {"SoldierWCrew", "SoldierWB", "us_tanker", R"("GR_MP5_x","Throw","Put")",
      R"("GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5")"},
-    // (pilots: Ghost Recon's, with the stock pilot's helmet, their stock kit)
-    {"SoldierWPilot", "SoldierWB", "us_pilot1", nullptr, nullptr},
+    // (pilots: Ghost Recon's, with the stock pilot's helmet)
+    // (helicopter pilots: the crews' MP5 with its collapsible stock, unsuppressed;
+    // the A-10's pilot, his own class: a pistol only)
+    {"SoldierWPilot", "SoldierWB", "us_pilot1", R"("GR_MP5_x","Throw","Put")",
+     R"("GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5")"},
+    {"GR_SoldierWJetPilot", "SoldierWPilot", "us_pilot1", R"("GR_M9","Throw","Put")",
+     R"("GR_M9","GR_M9","GR_M9","GR_M9")"},
     // the Black Ops: Ghost Recon specialists with suppressed MP5s (the user's,
     // GR_MP5_s; any combination theirs to pick, the IR laser too) and M9s
     {"SoldierWSaboteur", "SoldierWB", "bo_stone", R"("GR_MP5_s","GR_M9SD","Throw","Put")",
@@ -15836,6 +15842,8 @@ void SetupMod(CLI::App& gr)
                     // (Transport: cargoProxyOffset; every helicopter inherits it)
                     stock << "\tclass Air: AllVehicles\n\t{\n\t};\n"
                              "\tclass Helicopter: Air\n\t{\n\t\tcargoProxyOffset[]={0,-0.1,0};\n\t};\n";
+                    // the A-10's pilot: a pistol only (GR_SoldierWJetPilot)
+                    stock << "\tclass Plane: Air\n\t{\n\t};\n\tclass A10: Plane\n\t{\n\t\tcrew=\"GR_SoldierWJetPilot\";\n\t};\n";
                     stock << "};\n";
                     // The stock weapons' sights drawn the same way (CfgWeapons is
                     // read-only to addons too): the rifles the replaced soldiers
