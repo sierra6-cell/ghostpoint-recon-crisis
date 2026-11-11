@@ -2398,6 +2398,41 @@ Object* Landscape::AddObject(Vector3Par pos, float head, LODShapeWithShadow* sha
     return obj;
 }
 
+// Islands built by tools/island (Everon XL) raise a few building models a little: their
+// own ground point leaves them looking sunk on level ground. The world's CfgWorlds class
+// names them in keepBuildingHeights[] (model paths as the island file has them); one of
+// those standing up to KeepBuildingRise above its ground point keeps its height instead
+// of being dropped onto it. Every other object is placed as before.
+static constexpr float KeepBuildingRise = 2.5f;
+
+static bool KeepBuildingHeight(const char* model)
+{
+    static char cached[sizeof(Glob.header.worldname)] = {};
+    static std::vector<RStringB> models;
+    if (strcmp(cached, Glob.header.worldname) != 0)
+    {
+        strncpy(cached, Glob.header.worldname, sizeof(cached) - 1);
+        models.clear();
+        const ParamEntry* world = (Pars >> "CfgWorlds").FindEntry(Glob.header.worldname);
+        const ParamEntry* list = world ? world->FindEntry("keepBuildingHeights") : nullptr;
+        if (list && list->IsArray())
+        {
+            for (int i = 0; i < list->GetSize(); i++)
+            {
+                models.push_back((*list)[i].GetValue());
+            }
+        }
+    }
+    for (const RStringB& m : models)
+    {
+        if (_stricmp(m, model) == 0)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 Object* Landscape::ObjectCreate(int id, const char* name, const Matrix4& transform, int* x, int* z,
                                 bool avoidRecalculation)
 {
@@ -2456,7 +2491,8 @@ Object* Landscape::ObjectCreate(int id, const char* name, const Matrix4& transfo
         // Forests stand on the ground: the map placed each block for the model it
         // was made with, and a replacement block (a mod's) may be taller, so its
         // origin is put back on the ground from below as well.
-        if (above > 0 || shape->GetPropertyClass() == forestString)
+        bool keep = above > 0 && above <= KeepBuildingRise && KeepBuildingHeight(name);
+        if ((above > 0 && !keep) || shape->GetPropertyClass() == forestString)
         {
             oPos[1] -= above;
             obj->SetPosition(oPos);
