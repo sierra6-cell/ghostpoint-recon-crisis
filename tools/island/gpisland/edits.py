@@ -83,6 +83,8 @@ class Applied:
     heights: int = 0
     unchanged: int = 0
     unmatched: list[str] = field(default_factory=list)
+    touched: set = field(default_factory=set)  # ids of the objects the edits moved
+    added_ids: set = field(default_factory=set)  # ids given to the objects they added
 
     def text(self) -> str:
         line = (f"Hand edits: {self.moved} moved, {self.deleted} deleted, {self.added} added, "
@@ -148,6 +150,7 @@ def apply(island: Island, data: dict, land_grid: float = 50.0, place=None) -> Ap
             o.matrix[:] = from_stored(m, island.height_at(m[9], m[11], land_grid))
             if place is not None:
                 place(o)
+            out.touched.add(o.id)
             out.moved += 1
     if gone:
         island.objects = [o for o in island.objects if id(o) not in gone]
@@ -156,6 +159,7 @@ def apply(island: Island, data: dict, land_grid: float = 50.0, place=None) -> Ap
         island.objects.append(WorldObject(next_id, entry["model"], from_stored(m, island.height_at(m[9], m[11], land_grid))))
         if place is not None:
             place(island.objects[-1])
+        out.added_ids.add(next_id)
         next_id += 1
         out.added += 1
     return out
@@ -391,12 +395,12 @@ def placer(island: Island, catalogue: dict | None = None, land_grid: float = 50.
         if "\\les " in name or name.startswith("les "):
             return
         b = catalogue.get(name) if catalogue else None
-        if b is not None and not math.isnan(b.ground_offset):
+        if b is not None and not math.isnan(b.seat_offset):
             from .settle import object_rect
 
             r = object_rect(o, b.width / 2, b.depth / 2)
             pts = r.corners() + [(o.x, o.z)]
-            o.matrix[10] = min(island.height_at(x, z, land_grid) for x, z in pts) + b.ground_offset
+            o.matrix[10] = min(island.height_at(x, z, land_grid) for x, z in pts) + b.seat_offset
             return
         ground = island.height_at(o.x, o.z, land_grid)
         rel = typical.get(name, o.y - ground)

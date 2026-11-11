@@ -14,6 +14,7 @@ from __future__ import annotations
 import re
 import subprocess
 from concurrent.futures import ThreadPoolExecutor
+import math
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
@@ -66,6 +67,16 @@ class Building:
     door_z: float = 0.0
     # where its origin sits above flat ground, from the stock islands (nan: unknown)
     ground_offset: float = float("nan")
+    # the model's bounding centre height: the game sets the model's own origin on the
+    # ground, so this is how high a placed object's position is above it (nan: unknown)
+    centre_y: float = float("nan")
+
+    @property
+    def seat_offset(self) -> float:
+        """The height to set its origin above the lowest ground under it: as on the stock
+        islands, else from the model's centre, plus any correction seen in game."""
+        base = self.ground_offset if not math.isnan(self.ground_offset) else self.centre_y
+        return base + HEIGHT_FIX.get(self.model.lower(), 0.0)
 
     @property
     def enterable(self) -> bool:
@@ -230,9 +241,33 @@ def load(path: str | Path) -> dict[str, Building]:
         out[v["model"].lower()] = Building(
             v["model"], v["role"], float(v["width"]), float(v["depth"]), float(v["height"]), int(v["entries"]),
             int(v["positions"]), v["class_property"], v["vehicle_class"], float(v["door_x"]), float(v["door_z"]),
-            float(v.get("ground_offset", "nan")),
+            float(v.get("ground_offset", "nan")), float(v.get("centre_y", "nan")),
         )
     return out
+
+
+# Corrections seen in game (metres, + raises): stock heights that leave a model looking
+# sunk or floating where it stands on level ground.
+HEIGHT_FIX = {
+    r"o\hous\domek_radnice.p3d": -0.5,  # town hall
+    r"o\hous\kostelin.p3d": 1.0,  # church
+    r"data3d\hospoda_mesto.p3d": 0.5,  # town hotel / bar
+    r"o\hous\domek_hospoda.p3d": 0.3,  # village pub
+    r"o\hous\tovarna1.p3d": 1.0,  # factory: its ground floor doors were half buried
+    r"data3d\garaz.p3d": -0.3,  # fire station garage row
+}
+
+
+def centres(items: dict[str, Building], read_model) -> int:
+    """Each model's bounding centre height, from `read_model(model) -> (x, y, z) | None`
+    (the game's own model reader). Returns models measured."""
+    n = 0
+    for name, b in items.items():
+        c = read_model(name)
+        if c is not None:
+            b.centre_y = round(float(c[1]), 3)
+            n += 1
+    return n
 
 
 def ground_offsets(items: dict[str, Building], islands, land_grid: float = 50.0) -> int:

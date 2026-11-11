@@ -164,6 +164,11 @@ def new_world_class(world_cls: config.ConfigClass, new_name: str, blocks, descri
         if old is None:
             raise ValueError(f"no Names entry called {capital!r} to keep as the capital")
         old.entries["type"] = "NameCityCapital"
+    # models the island raises a little above where the game would drop them (see
+    # catalogue.HEIGHT_FIX; the engine keeps their height only when they are listed)
+    from .catalogue import HEIGHT_FIX
+
+    moved.entries["keepBuildingHeights"] = sorted(m for m, fix in HEIGHT_FIX.items() if fix > 0)
     moved.entries["worldName"] = f"{new_name.lower()}.wrp"  # otherwise inherited: the stock island would load
     moved.entries["description"] = description
     root = config.ConfigClass("CfgWorlds")
