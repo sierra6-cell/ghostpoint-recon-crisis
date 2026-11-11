@@ -1102,6 +1102,8 @@ public:
 	virtual float GetAimed( int weapon, Target *target ) const;
 	//! Safety check to avoid friendly fire
 	virtual bool CheckFriendlyFire( int weapon, Target *target ) const;
+	// a weapon the commander fires (his own machine gun), not the gunner
+	virtual bool CommandersWeapon(int weapon) const {return false;}
 	// a friend on the line of fire to `at` (or just past it)
 	bool FriendlyInLine(Vector3Par at) const;
 	//! Check if target is in weapon fire angle

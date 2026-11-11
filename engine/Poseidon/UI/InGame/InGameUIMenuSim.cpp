@@ -930,7 +930,18 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             }
         }
 
-        if (!isGunner && transport)
+        // the commander out at his own machine gun (the T-72's NSVT): the fire
+        // button fires it, where he looks
+        if (!isGunner && transport && unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0 &&
+            !transport->IsCommanderHidden())
+        {
+            if ((input.GetAction(UAFire) > 0 || input.GetFire() || input.GetMouseL()) && !GWorld->HasMap() &&
+                !ModeIsStrategy(_mode))
+            {
+                transport->FireWeapon(transport->CommanderGunSlot(), _lockTarget.IdExact());
+            }
+        }
+        else if (!isGunner && transport)
         {
             if (transport->IsManualFire())
             {

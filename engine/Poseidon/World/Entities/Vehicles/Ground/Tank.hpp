@@ -57,6 +57,16 @@ class TankType: public TankOrCarType
 	// belt's rounds as the belt runs out (roundN while N or more are left)
 	AnimationSection _ammoBox;
 
+	// the commander's own machine gun (config commanderWeapon: the T-72's NSVT
+	// on its cupola), fired from "usti nsv" along "konec nsv" to "usti nsv",
+	// turning and elevating with the commander's turret
+	RStringB _commanderWeapon;
+	Vector3 _comGunPos = VZero, _comGunDir = VForward;
+	// infrared searchlights: "ir commander" (on the cupola) and "ir gunner" (by
+	// the gun), seen only through night vision
+	bool _irCommander = false, _irGunner = false;
+	Vector3 _irCommanderPos = VZero, _irGunnerPos = VZero;
+
 	// wheels movement animation
 	// some wheels move up/down
 	// all rotate around the X-axis
@@ -116,6 +126,14 @@ class Tank: public TankOrCar
 	Turret _comTurret;
 
 	Ref<LightPointOnVehicle> _cargoLight;
+	// the infrared searchlights (TankType::_irCommander, _irGunner)
+	RefArray<LightReflectorOnVehicle> _irLights;
+	// the AI commander at his machine gun: the helicopter he fires on, when he
+	// last looked, until when he stays out, his bursts
+	OLink<EntityAI> _comGunTarget;
+	float _comGunThink = 0, _comGunUntil = 0, _comBurstUntil = 0, _comNextBurst = 0;
+	void CommanderGunThink(AIUnit* unit, float deltaT);
+	void SimulateIRLights();
 
 	// thrust is relative, in range (-1.0,1.0)
 	float _thrustLWanted,_thrustRWanted; // accelerate (left), accelerate (right)
@@ -232,6 +250,9 @@ class Tank: public TankOrCar
 
 	float GetAimed( int weapon, Target *target ) const override;
 	Vector3 GetWeaponDirection( int weapon ) const override;
+	int CommanderGunSlot() const override;
+	bool CommanderMansGun() const override;
+	bool CommandersWeapon(int weapon) const override {return weapon >= 0 && weapon == CommanderGunSlot();}
 	Vector3 GetWeaponCenter( int weapon ) const override;
 
 	Vector3 GetEyeDirection() const override;

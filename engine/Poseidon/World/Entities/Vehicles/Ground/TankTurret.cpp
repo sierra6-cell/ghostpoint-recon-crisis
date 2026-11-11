@@ -50,6 +50,10 @@ void TankType::Load(const ParamEntry& par)
 
     _mainTurret.Load(par >> "Turret");
     _comTurret.Load(par >> "ComTurret");
+    if (const ParamEntry* weapon = par.FindEntry("commanderWeapon"))
+    {
+        _commanderWeapon = *weapon;
+    }
 }
 
 void TankType::InitShape()
@@ -113,6 +117,18 @@ void TankType::InitShape()
         }
     }
     _ammoBox.Init(_shape, "ammobox", nullptr);
+
+    // the commander's machine gun's muzzle and bore; the infrared searchlights
+    if (_shape->MemoryPointExists("usti nsv") && _shape->MemoryPointExists("konec nsv"))
+    {
+        const Vector3 beg = _shape->MemoryPoint("usti nsv"), end = _shape->MemoryPoint("konec nsv");
+        _comGunPos = beg;
+        _comGunDir = (beg - end).Normalized();
+    }
+    _irCommander = _shape->MemoryPointExists("ir commander");
+    _irGunner = _shape->MemoryPointExists("ir gunner");
+    _irCommanderPos = _irCommander ? _shape->MemoryPoint("ir commander") : VZero;
+    _irGunnerPos = _irGunner ? _shape->MemoryPoint("ir gunner") : VZero;
 
     if (const ParamEntry* sel = par.FindEntry("barrelRecoilSelection"))
     {

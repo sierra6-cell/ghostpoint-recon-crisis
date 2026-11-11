@@ -369,6 +369,7 @@ void Tank::MoveWeapons(float deltaT)
             {
                 _comTurret._gunStabilized = true;
             }
+            CommanderGunThink(unit, deltaT);
             _comTurret.MoveWeapons(Type()->_comTurret, unit, deltaT);
         }
     }
@@ -785,6 +786,7 @@ static Vector3 AddFriction(Vector3Val force, Vector3Val friction)
 
 void Tank::Simulate(float deltaT, SimulationImportance prec)
 {
+    SimulateIRLights();
     if (!_cargoLight && Type()->_cargoLightPos.Size() > 0)
     {
         LODShapeWithShadow* shape = GLOB_SCENE->Preloaded(Marker);

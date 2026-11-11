@@ -67,6 +67,21 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
     {
         return false;
     }
+    // the commander's own machine gun: from his turret's
+    if (weapon == CommanderGunSlot())
+    {
+        if (mode->_ammo->_simulation != AmmoShotBullet)
+        {
+            return false;
+        }
+        Matrix4Val obs = ObsGunTurretTransform();
+        if (FireMGun(weapon, obs.FastTransform(Type()->_comGunPos), obs.Rotate(Type()->_comGunDir), target))
+        {
+            VehicleWithAI::FireWeapon(weapon, target);
+            return true;
+        }
+        return false;
+    }
     bool fired = false;
     switch (mode->_ammo->_simulation)
     {
@@ -145,7 +160,7 @@ void Tank::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* tar
         return;
     }
 
-    if (EnableVisualEffects(SimulateVisibleNear))
+    if (EnableVisualEffects(SimulateVisibleNear) && weapon != CommanderGunSlot())
     {
         switch (mode->_ammo->_simulation)
         {
@@ -398,12 +413,167 @@ Vector3 Tank::GetEyeDirection() const
     return Transform().Rotate(ObsGunTurretTransform().Direction());
 }
 
+int Tank::CommanderGunSlot() const
+{
+    const RStringB& name = Type()->_commanderWeapon;
+    if (name.GetLength() == 0)
+    {
+        return -1;
+    }
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const WeaponType* w = GetMagazineSlot(i)._weapon;
+        if (w && stricmp(w->GetName(), name) == 0)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
+bool Tank::CommanderMansGun() const
+{
+    return _comGunTarget != nullptr;
+}
+
+// The AI commander and his machine gun: out at it only for a known enemy
+// helicopter in reach (EffectTuning::ComGun*), the cupola laid on it with
+// lead, bursts once it is on.
+void Tank::CommanderGunThink(AIUnit* unit, float deltaT)
+{
+    using namespace EffectTuning;
+    const int slot = CommanderGunSlot();
+    if (slot < 0 || !unit || !unit->GetGroup() || !unit->GetGroup()->GetCenter() || unit->GetPerson()->QIsManual() ||
+        _isDead)
+    {
+        _comGunTarget = nullptr;
+        return;
+    }
+    const float now = Glob.time.toFloat();
+    if (now >= _comGunThink)
+    {
+        _comGunThink = now + 1;
+        static const EntityType* heli = VehicleTypes.New("Helicopter");
+        static const EntityType* chute = VehicleTypes.New("ParachuteBase");
+        AICenter* center = unit->GetGroup()->GetCenter();
+        const TargetList& targets = unit->GetGroup()->GetTargetList();
+        EntityAI* best = nullptr;
+        float bestD2 = Square(ComGunRange);
+        for (int i = 0; i < targets.Size(); i++)
+        {
+            const Target* t = targets[i];
+            EntityAI* who = t && t->idExact ? t->idExact.GetLink() : nullptr;
+            if (!who || t->destroyed || who->IsDammageDestroyed() || !t->IsKnown() || !center->IsEnemy(t->side) ||
+                Glob.time - t->lastSeen > ComGunSeen || !heli || !who->GetType()->IsKindOf(heli) ||
+                (chute && who->GetType()->IsKindOf(chute)))
+            {
+                continue;
+            }
+            const Vector3 at = who->Position();
+            if (at.Y() < GLandscape->SurfaceYAboveWater(at.X(), at.Z()) + 5)
+            {
+                continue; // landed
+            }
+            const float d2 = at.Distance2(Position());
+            if (d2 < bestD2)
+            {
+                bestD2 = d2;
+                best = who;
+            }
+        }
+        if (best)
+        {
+            if (_comGunTarget != best)
+            {
+                LOG_INFO(AI, "{}: the commander takes the NSV to {} at {:.0f} m", (const char*)GetDebugName(),
+                         (const char*)best->GetDebugName(), std::sqrt(bestD2));
+            }
+            _comGunTarget = best;
+            _comGunUntil = now + ComGunStay;
+        }
+        else if (now > _comGunUntil)
+        {
+            _comGunTarget = nullptr;
+        }
+    }
+    EntityAI* target = _comGunTarget;
+    if (!target || target->IsDammageDestroyed())
+    {
+        return;
+    }
+    const Magazine* magazine = GetMagazineSlot(slot)._magazine;
+    Matrix4Val obs = ObsGunTurretTransform();
+    const Vector3 muzzle = PositionModelToWorld(obs.FastTransform(Type()->_comGunPos));
+    const float speed = magazine && magazine->_type ? std::max(magazine->_type->_initSpeed, 300.0f) : 850.0f;
+    const Vector3 at = target->AimingPosition();
+    const float time = at.Distance(muzzle) / speed;
+    Vector3 lead = at + target->Speed() * time;
+    lead[1] += 0.5f * G_CONST * time * time;
+    const Vector3 dir = (lead - muzzle).Normalized();
+    AimObserver(dir);
+    if (IsCommanderHidden() || !magazine || magazine->_ammo <= 0)
+    {
+        return;
+    }
+    const Vector3 gunDir = DirectionModelToWorld(obs.Rotate(Type()->_comGunDir));
+    if (gunDir.DotProduct(dir) < 0.996f)
+    {
+        return;
+    }
+    if (now >= _comNextBurst)
+    {
+        _comBurstUntil = now + 0.6f + GRandGen.RandomValue() * 0.8f;
+        _comNextBurst = _comBurstUntil + 0.8f + GRandGen.RandomValue() * 1.2f;
+    }
+    if (now < _comBurstUntil)
+    {
+        FireWeapon(slot, target);
+    }
+}
+
+// The infrared searchlights: on at night, the headlights off, the crew in;
+// seen only through night vision (the viewer's).
+void Tank::SimulateIRLights()
+{
+    using namespace EffectTuning;
+    const TankType* type = Type();
+    if (!type->_irCommander && !type->_irGunner)
+    {
+        return;
+    }
+    if (_irLights.Size() == 0)
+    {
+        LODShapeWithShadow* shape = GLOB_SCENE->Preloaded(CobraLight);
+        for (int i = 0; i < 2; i++)
+        {
+            LightReflectorOnVehicle* light = new LightReflectorOnVehicle(
+                shape, Color(0.9f, 0.9f, 0.85f), Color(0.05f, 0.05f, 0.05f), this, VZero, VForward, IRAngle);
+            light->SetBrightness(IRBrightness);
+            light->Switch(false);
+            GScene->AddLight(light);
+            _irLights.Add(light);
+        }
+    }
+    const bool night = GScene->MainLight()->NightEffect() > IRNight && !_pilotLight && !_isDead &&
+                       GEngine->GetNightVision();
+    Matrix4Val obs = ObsGunTurretTransform();
+    Matrix4Val gun = GunTurretTransform();
+    _irLights[0]->SetAttachedPos(obs.FastTransform(type->_irCommanderPos), obs.Rotate(type->_mainTurret._dir));
+    _irLights[0]->Switch(night && type->_irCommander && Commander() && GetHit(type->_turretHit) < 0.9f);
+    _irLights[1]->SetAttachedPos(gun.FastTransform(type->_irGunnerPos), gun.Rotate(type->_mainTurret._dir));
+    _irLights[1]->Switch(night && type->_irGunner && Gunner() && GetHit(type->_gunHit) < 0.9f);
+}
+
 Vector3 Tank::GetWeaponDirection(int weapon) const
 {
     Vector3 dir = Type()->_mainTurret._dir;
     if (weapon < 0 || weapon >= NMagazineSlots())
     {
         return Direction();
+    }
+    if (weapon == CommanderGunSlot())
+    {
+        return Transform().Rotate(ObsGunTurretTransform().Rotate(Type()->_comGunDir));
     }
     const WeaponModeType* mode = GetWeaponMode(weapon);
     const AmmoType* ammo = mode ? mode->_ammo : nullptr;

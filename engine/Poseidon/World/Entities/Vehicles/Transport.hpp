@@ -1041,6 +1041,10 @@ protected:
 	virtual bool IsStopped() const;
 	// no getting out (or ejecting) now: a helicopter in the air
 	virtual bool StaysAboard() const {return false;}
+	// the commander's own machine gun's slot (-1: none), and whether the AI
+	// commander is out at it
+	virtual int CommanderGunSlot() const {return -1;}
+	virtual bool CommanderMansGun() const {return false;}
 	bool CanCancelStop() const override;
 
 	Foundation::Time GetGetOutTime() const {return _getoutTime;}

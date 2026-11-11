@@ -1295,6 +1295,10 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, float ti
 bool EntityAI::WhatFireResult(FireResult& result, const Target& target, int weapon, float timeToShoot) const
 {
     result.weapon = weapon;
+    if (CommandersWeapon(weapon))
+    {
+        return false; // (the commander's own: not the gunner's to fire)
+    }
 #if DIAG_RESULT
     LOG_DEBUG(AI, "WhatFireResult {} to {} (using {})", (const char*)GetDebugName(),
               (const char*)target.type->GetDisplayName(), weapon);
@@ -1991,7 +1995,7 @@ void EntityAI::SelectFireWeapon(FireDecision& fire)
                     const MagazineSlot& slot = GetMagazineSlot(i);
                     const MuzzleType* muzzle = slot._muzzle;
                     float fov = muzzle->_opticsZoomMax;
-                    if (minFov > fov)
+                    if (minFov > fov && !CommandersWeapon(i))
                     {
                         minFov = fov;
                         weapon = i;

@@ -6649,6 +6649,163 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
     const float deck = base.y + 0.1f * T72::Scale;
 
     const std::string texture = "gr\\v\\" + ShortStem(gr.textures.empty() ? "" : gr.textures[0].name) + ".paa";
+    // The commander's NSV and the infrared searchlights, from the user's edited
+    // outside view (<mod>\models\t72.blend: objects AAMG, MG_Mount, AmmoBox and
+    // Round4.., empties IR_light_Commander and IR_light_turret). The gun stands
+    // at the back of the cupola pointing back: turned half round on the cupola,
+    // it points where the commander, out of his hatch behind it, looks (the
+    // commander's turret aims its forward). Its own textures go to gr\v.
+    struct NsvTri
+    {
+        MLOD::WriterLod::Point p[3];
+        MLOD::WriterLod::Normal n[3];
+        float u[3], v[3];
+        std::string texture;
+        bool elevates; // with the gun (not its mount)
+    };
+    std::vector<NsvTri> nsvTris;
+    MLOD::WriterLod::Point nsvMuzzle{}, nsvPivot{}, irCommander{}, irGunner{};
+    bool hasIrCommander = false, hasIrGunner = false;
+    {
+        const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "t72.blend";
+        MLOD::WriterLod::Point* cupola = memory ? pointOf(*memory, "osavelitele") : nullptr;
+        if (!blend.empty() && fs::exists(blend) && cupola)
+        {
+            std::vector<std::pair<std::string, std::string>> images;
+            const GR::Model parts = ReadBlend(blend, staging.parent_path() / "t72parts", images);
+            std::map<int, std::string> textureOf;
+            auto partTexture = [&](int index) -> std::string
+            {
+                if (textureOf.count(index))
+                {
+                    return textureOf[index];
+                }
+                std::string result;
+                if (index >= 0 && static_cast<size_t>(index) < images.size())
+                {
+                    fs::path path = images[index].second;
+                    if (path.empty() || !fs::exists(path))
+                    {
+                        path = GModelFolder / fs::path(images[index].second).filename();
+                    }
+                    const std::string stem = Lower(fs::path(images[index].second).stem().string());
+                    const Poseidon::Image img = fs::exists(path) ? Poseidon::Image::FromFile(path.string()).ToRGBA()
+                                                                 : Poseidon::Image();
+                    if (img.valid())
+                    {
+                        fs::create_directories(staging / "v");
+                        Poseidon::PAAEncoder::WritePAA((staging / "v" / ("t72_" + stem + ".paa")).string(), img,
+                                                       Poseidon::PixelFormat::DXT1);
+                        result = std::string(R"(gr\v\t72_)") + stem + ".paa";
+                    }
+                    else
+                    {
+                        std::cerr << "  warning: T-72 NSV texture " << path.string() << " not found" << std::endl;
+                    }
+                }
+                textureOf[index] = result;
+                return result;
+            };
+            const float cx = cupola->x, cz = cupola->z;
+            auto turn = [&](const GR::Vec3& b) // Blender's (x, y, z) -> the file's (x, z, y), half round
+            { return MLOD::WriterLod::Point{2 * cx - b.x, b.z, 2 * cz - b.y, 0}; };
+            float muzzleZ = 1e9f;
+            float mountLo[3] = {1e9f, 1e9f, 1e9f}, mountHi[3] = {-1e9f, -1e9f, -1e9f};
+            for (const auto& object : parts.objects)
+            {
+                std::string name = Lower(object.name);
+                if (const size_t dot = name.rfind('.'); dot != std::string::npos && dot + 4 == name.size())
+                {
+                    name.resize(dot);
+                }
+                const bool gun = name == "aamg", mount = name == "mg_mount";
+                if (!gun && !mount && name != "ammobox" && name.rfind("round", 0) != 0)
+                {
+                    continue;
+                }
+                for (const auto& p : object.positions)
+                {
+                    const MLOD::WriterLod::Point e = turn(p);
+                    if (gun)
+                    {
+                        muzzleZ = std::min(muzzleZ, e.z);
+                    }
+                    if (mount)
+                    {
+                        const float c[3] = {e.x, e.y, e.z};
+                        for (int k = 0; k < 3; k++)
+                        {
+                            mountLo[k] = std::min(mountLo[k], c[k]);
+                            mountHi[k] = std::max(mountHi[k], c[k]);
+                        }
+                    }
+                }
+                for (const auto& mesh : object.meshes)
+                {
+                    const std::string texture = partTexture(mesh.textureIndex);
+                    if (texture.empty())
+                    {
+                        continue;
+                    }
+                    for (const auto& f : mesh.faces)
+                    {
+                        NsvTri tri;
+                        tri.texture = texture;
+                        tri.elevates = !mount;
+                        for (int c = 0; c < 3; c++)
+                        {
+                            tri.p[c] = turn(object.positions[f.position[c]]);
+                            const GR::Vec3& n = mesh.normals[f.corner[c]];
+                            tri.n[c] = {-n.x, n.z, -n.y};
+                            tri.u[c] = mesh.uvs[f.corner[c]].x;
+                            tri.v[c] = mesh.uvs[f.corner[c]].y;
+                        }
+                        nsvTris.push_back(tri);
+                    }
+                }
+            }
+            if (!nsvTris.empty() && muzzleZ < 1e8f && mountLo[0] < 1e8f)
+            {
+                // the muzzle: the middle of the gun's front end; the pivot: the
+                // top of its mount
+                float sx = 0, sy = 0;
+                int n = 0;
+                for (const auto& tri : nsvTris)
+                {
+                    for (const auto& p : tri.p)
+                    {
+                        if (tri.elevates && p.z < muzzleZ + 0.02f)
+                        {
+                            sx += p.x, sy += p.y, n++;
+                        }
+                    }
+                }
+                nsvMuzzle = {sx / std::max(n, 1), sy / std::max(n, 1), muzzleZ, 0};
+                nsvPivot = {(mountLo[0] + mountHi[0]) / 2, mountHi[1], (mountLo[2] + mountHi[2]) / 2, 0};
+            }
+            else
+            {
+                nsvTris.clear();
+            }
+            for (const auto& point : parts.points)
+            {
+                const std::string name = Lower(point.name);
+                const MLOD::WriterLod::Point e{point.position.x, point.position.z, point.position.y, 0};
+                if (name == "ir_light_commander")
+                {
+                    irCommander = e, hasIrCommander = true;
+                }
+                else if (name == "ir_light_turret")
+                {
+                    irGunner = e, hasIrGunner = true;
+                }
+            }
+            std::cout << "  T-72: the commander's NSV (" << nsvTris.size() << " triangles)"
+                      << (hasIrCommander ? ", the commander's IR light" : "")
+                      << (hasIrGunner ? ", the gunner's IR light" : "") << std::endl;
+        }
+    }
+
     int replaced = 0, keptInside = 0, keptRoof = 0;
     for (auto& lod : lods)
     {
@@ -6783,6 +6940,10 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         };
         for (const Piece& piece : {Piece{turret, Role::Keep}, Piece{turret, Role::MachineGun}, Piece{gun, Role::Keep}})
         {
+            if (piece.role == Role::MachineGun && !nsvTris.empty())
+            {
+                continue; // (the user's NSV in its place)
+            }
             const bool isGun = piece.object == gun;
             const size_t pointStart = lod.points.size();
             const size_t faceStart = lod.faces.size();
@@ -7019,6 +7180,107 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             point.pointWeights[index] = 1;
             point.faces.assign(memory->faces.size(), false);
             memory->selections.push_back(point);
+        }
+    }
+    // the NSV in every outside view (on the turret, turning with the cupola, the
+    // gun but not its mount elevating with the commander's turret's gun)
+    for (auto& lod : lods)
+    {
+        if (nsvTris.empty() || lod.resolution >= 900)
+        {
+            continue;
+        }
+        auto sel = [&](const char* name) -> MLOD::WriterSelection&
+        {
+            for (auto& s : lod.selections)
+            {
+                if (s.name == name)
+                {
+                    return s;
+                }
+            }
+            lod.selections.push_back({name, std::vector<float>(lod.points.size(), 0.0f),
+                                      std::vector<bool>(lod.faces.size(), false)});
+            return lod.selections.back();
+        };
+        sel("otocvez"), sel("otocvelitele"), sel("otochlavenvelitele");
+        for (const auto& tri : nsvTris)
+        {
+            MLOD::WriterFace face;
+            face.texture = tri.texture;
+            for (int c = 0; c < 3; c++)
+            {
+                MLOD::WriterVertex v;
+                v.point = static_cast<int>(lod.points.size());
+                v.normal = static_cast<int>(lod.normals.size());
+                v.u = tri.u[c];
+                v.v = tri.v[c];
+                lod.points.push_back(tri.p[c]);
+                lod.normals.push_back(tri.n[c]);
+                face.vertices.push_back(v);
+            }
+            lod.faces.push_back(face);
+            for (auto& s : lod.selections)
+            {
+                const bool in = s.name == "otocvez" || s.name == "otocvelitele" ||
+                                (tri.elevates && s.name == "otochlavenvelitele");
+                s.pointWeights.resize(lod.points.size(), 0.0f);
+                s.faces.resize(lod.faces.size(), false);
+                if (in)
+                {
+                    s.faces.back() = true;
+                    for (size_t k = lod.points.size() - 3; k < lod.points.size(); k++)
+                    {
+                        s.pointWeights[k] = 1;
+                    }
+                }
+            }
+        }
+    }
+    // the memory points: the NSV's muzzle and bore ("usti nsv", "konec nsv"),
+    // the commander's gun's elevation on its mount ("osahlavnevelitele"), the
+    // searchlights ("ir commander", "ir gunner")
+    if (memory)
+    {
+        auto addPoint = [&](const char* name, const MLOD::WriterLod::Point& at, std::initializer_list<const char*> with)
+        {
+            const size_t index = memory->points.size();
+            memory->points.push_back(at);
+            for (auto& s : memory->selections)
+            {
+                s.pointWeights.resize(index + 1, 0.0f);
+                for (const char* w : with)
+                {
+                    if (s.name == w)
+                    {
+                        s.pointWeights[index] = 1;
+                    }
+                }
+            }
+            MLOD::WriterSelection point;
+            point.name = name;
+            point.pointWeights.assign(index + 1, 0.0f);
+            point.pointWeights[index] = 1;
+            point.faces.assign(memory->faces.size(), false);
+            memory->selections.push_back(point);
+        };
+        if (!nsvTris.empty())
+        {
+            addPoint("usti nsv", nsvMuzzle, {"otocvez", "otocvelitele", "otochlavenvelitele"});
+            addPoint("konec nsv", {nsvMuzzle.x, nsvMuzzle.y, nsvMuzzle.z + 0.8f, 0},
+                     {"otocvez", "otocvelitele", "otochlavenvelitele"});
+            if (MLOD::WriterLod::Point* axis = pointOf(*memory, "osahlavnevelitele"))
+            {
+                *axis = nsvPivot;
+            }
+        }
+        if (hasIrCommander)
+        {
+            addPoint("ir commander", irCommander, {"otocvez", "otocvelitele", "otochlavenvelitele"});
+        }
+        if (hasIrGunner)
+        {
+            addPoint("ir gunner", irGunner, {"otocvez", "otochlaven"});
         }
     }
     auto bytes = MLOD::WriteMlod(lods);
@@ -12251,6 +12513,9 @@ std::string BuildCrewServedParts()
     cfg << "\tclass GR_NSVMG: Browning\n\t{\n\t\tdisplayName=\"NSV\";\n\t\tdisplayNameMagazine=\"NSV box (50)\";\n"
         << "\t\tshortNameMagazine=\"NSV box\";\n\t\tcount=50;\n\t\treloadTime=0.087;\n\t\tmagazineReloadTime=6;\n"
         << "\t\tsightRangeMax=2000;\n\t};\n";
+    // the T-72 commander's NSVT on his cupola (CfgVehicles T72 commanderWeapon)
+    cfg << "\tclass GR_NSVT: GR_NSVMG\n\t{\n\t\tdisplayName=\"NSVT\";\n\t\tdisplayNameMagazine=\"NSVT box (50)\";\n"
+        << "\t\tshortNameMagazine=\"NSVT box\";\n\t\tmagazineReloadTime=8;\n\t};\n";
     // The AGS-17's 30 mm grenades in automatic bursts (about 400 a minute) from
     // 29-round belts, at 185 m/s (with the launchers' drag); fired from the gun's
     // own muzzle (not the rifle's grenade launcher's points), loud
@@ -15124,6 +15389,21 @@ void SetupMod(CLI::App& gr)
                     // The West spy in Soviet uniform wears the Soviet model, now a
                     // Ghost Recon one, so he needs its moves too.
                     stock << "\tclass SoldierWFakeE: SoldierEB\n\t{\n\t\tmoves=\"CfgMovesGR\";\n\t};\n";
+                    // The T-72's commander's NSVT (Tank::CommanderGunSlot): his own, on
+                    // the cupola, six 50-round boxes; the cupola raised to 60 degrees
+                    // for helicopters (its other settings as the stock Tank's)
+                    stock << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n"
+                             "\tclass RussianTank: Tank\n\t{\n\t};\n"
+                             "\tclass T72: RussianTank\n\t{\n\t\tweapons[]={\"Gun120\",\"MachineGun7_6\",\"GR_NSVT\"};\n"
+                             "\t\tmagazines[]={\"Heat120\",\"Shell120\",\"MachineGun7_6\",\"GR_NSVT\",\"GR_NSVT\","
+                             "\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\"};\n"
+                             "\t\tcommanderWeapon=\"GR_NSVT\";\n"
+                             "\t\tclass ComTurret\n\t\t{\n\t\t\tturretAxis=\"OsaVelitele\";\n"
+                             "\t\t\tgunAxis=\"OsaHlavneVelitele\";\n"
+                             "\t\t\tsoundServo[]={\"Vehicles\\gun_elevate\",0.000316228,1.2};\n"
+                             "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n"
+                             "\t\t\tminElev=-6;\n\t\t\tmaxElev=60;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
+                             "\t\t\tbody=\"OtocVelitele\";\n\t\t\tgun=\"OtocHlavenVelitele\";\n\t\t};\n\t};\n";
                     // Helicopter passengers sat 10 cm above their seats
                     // (Transport: cargoProxyOffset; every helicopter inherits it)
                     stock << "\tclass Air: AllVehicles\n\t{\n\t};\n"

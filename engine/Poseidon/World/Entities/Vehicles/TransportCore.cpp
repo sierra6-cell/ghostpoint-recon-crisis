@@ -875,7 +875,11 @@ void Transport::AICommander(AIUnit* unit, float deltaT)
 
     if (Type()->_hideProxyInCombat)
     {
-        if (unit->GetCombatMode() >= CMCombat || Type()->_forceHideCommander)
+        if (CommanderMansGun())
+        {
+            HidePerson(unit->GetPerson(), 0); // out at his machine gun
+        }
+        else if (unit->GetCombatMode() >= CMCombat || Type()->_forceHideCommander)
         {
             Person* person = unit->GetPerson();
             HidePerson(person, 1);
@@ -1063,7 +1067,8 @@ bool Transport::SimulateUnits(float deltaT)
             AIGunner(gunnerUnit, deltaT);
             if (gunnerUnit && gunnerUnit != commanderUnit)
             {
-                HidePerson(gunnerUnit->GetPerson(), isCommanderHidden || Type()->_forceHideGunner ? 1 : 0);
+                HidePerson(gunnerUnit->GetPerson(),
+                           isCommanderHidden || CommanderMansGun() || Type()->_forceHideGunner ? 1 : 0);
             }
         }
     }

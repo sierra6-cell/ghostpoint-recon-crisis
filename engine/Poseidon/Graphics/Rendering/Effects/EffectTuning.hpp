@@ -193,6 +193,14 @@ constexpr float AircraftDamageToMen = 0.5f;
 // engine or the avionics at HeliRetreatDamage or more.
 constexpr float AirDefenceStrong = 0.8f, AirDefenceStrongRange = 1000.0f;
 constexpr float HeliRetreatDamage = 0.3f, HeliRetreatFor = 600.0f;
+// A tank commander's own machine gun (the T-72's NSVT): an AI commander turns
+// out for it only to fire on a known enemy helicopter within ComGunRange m,
+// seen in the last ComGunSeen s, staying out ComGunStay s after the last one.
+constexpr float ComGunRange = 1200.0f, ComGunSeen = 10.0f, ComGunStay = 15.0f;
+// Infrared searchlights (memory points "ir commander", "ir gunner"): on at
+// night (NightEffect over IRNight) with the headlights off, seen only through
+// night vision.
+constexpr float IRNight = 0.5f, IRBrightness = 1.2f, IRAngle = 0.35f;
 // A shouldered seeker (Stinger, Strela): it locks by itself onto an aircraft
 // held within SeekerCircle degrees of the sight's centre, in range (the
 // missile's guidance range), for SeekerLockTime seconds; a lock holds while it

@@ -1398,6 +1398,10 @@ int EntityAI::NextWeapon(int weapon) const
         {
             weapon = 0;
         }
+        if (CommandersWeapon(weapon))
+        {
+            continue;
+        }
         const MagazineSlot& slot = GetMagazineSlot(weapon);
         if (slot._muzzle->_primary < maxPrimary)
         {
