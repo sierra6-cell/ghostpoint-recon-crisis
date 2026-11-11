@@ -18,6 +18,7 @@
 #include <Poseidon/Foundation/Time/Time.hpp>
 #include <Poseidon/Foundation/Types/LLinks.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 
 using namespace Poseidon;
 void UpdateWeaponsInBriefing();
@@ -2521,6 +2522,20 @@ float Man::VisibleMovement() const
     }
 
     return vis;
+}
+
+void Man::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo)
+{
+    // an aircraft's guns and rockets: less deadly to men on the ground
+    if (owner && owner != this)
+    {
+        const EntityType* air = GWorld->Preloaded(VTypeAir);
+        if (air && owner->GetType()->IsKindOf(air))
+        {
+            val *= EffectTuning::AircraftDamageToMen;
+        }
+    }
+    base::DoDammage(owner, pos, val, valRange, ammo);
 }
 
 float Man::StanceSize() const

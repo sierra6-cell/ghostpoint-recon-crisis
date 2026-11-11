@@ -34,6 +34,7 @@
 #include <Poseidon/Foundation/Types/LLinks.hpp>
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 
 namespace Poseidon
 {
@@ -1323,6 +1324,67 @@ void HelicopterAuto::FindStopPosition()
     _stopPosition = bestPos;
 }
 
+bool HelicopterAuto::StandOff(AIUnit* unit)
+{
+    using namespace EffectTuning;
+    const float now = Glob.time.toFloat();
+    // taking heavy fire: off, away from whoever is at it
+    if (now >= _breakOffUntil && RecentHits(HeliBreakOffWindow) >= HeliBreakOffHits)
+    {
+        _breakOffs++;
+        _breakOffAway = Position() - _lastAttacker;
+        _breakOffUntil = now + (_breakOffs >= HeliBreakOffsToLeave ? 600.0f : HeliBreakOffFor);
+        LOG_INFO(AI, "{}: breaks off under fire ({} times)", (const char*)GetDebugName(), _breakOffs);
+    }
+    // air defence it knows of: not that close
+    if (now >= _breakOffUntil && now >= _airDefenceCheck && unit->GetGroup() && unit->GetGroup()->GetCenter())
+    {
+        _airDefenceCheck = now + 1;
+        AICenter* center = unit->GetGroup()->GetCenter();
+        const TargetList& targets = unit->GetGroup()->GetTargetList();
+        for (int i = 0; i < targets.Size(); i++)
+        {
+            const Target* t = targets[i];
+            EntityAI* who = t && t->idExact ? t->idExact.GetLink() : nullptr;
+            if (!who || t->destroyed || !t->IsKnown() || !center->IsEnemy(t->side) || Glob.time - t->lastSeen > 60)
+            {
+                continue;
+            }
+            const float air = who->GetType()->GetThreat()[VAir];
+            const float range = air >= AirDefenceStrong ? AirDefenceStrongRange : air >= AirDefenceWeak ? AirDefenceWeakRange : 0;
+            if (range > 0 && t->AimingPosition().DistanceXZ2(Position()) < Square(range))
+            {
+                _breakOffAway = Position() - t->AimingPosition();
+                _breakOffUntil = now + 15;
+                LOG_INFO(AI, "{}: keeps away from air defence {:.0f} m off", (const char*)GetDebugName(),
+                         t->AimingPosition().DistanceXZ(Position()));
+                break;
+            }
+        }
+    }
+    if (now >= _breakOffUntil)
+    {
+        return false;
+    }
+    // flying away, low and fast
+    _sweepTarget = nullptr;
+    Vector3 away = _breakOffAway;
+    away[1] = 0;
+    if (away.SquareSize() < 1)
+    {
+        away = Direction();
+        away[1] = 0;
+    }
+    away.Normalize();
+    _pilotHeading = atan2(away.X(), away.Z());
+    _pilotSpeedHelper = true;
+    _pilotDirHelper = true;
+    _pilotHeightHelper = true;
+    _pilotSpeed = Vector3(0, 0, Type()->GetMaxSpeedMs() * 0.8f);
+    _pilotHeight = 40;
+    return true;
+}
+
 void HelicopterAuto::AIPilot(AIUnit* unit, float deltaT)
 {
     PoseidonAssert(unit);
@@ -1394,6 +1456,11 @@ void HelicopterAuto::AIPilot(AIUnit* unit, float deltaT)
         {
             _sweepTarget = nullptr;
         }
+    }
+
+    if (StandOff(unit))
+    {
+        return;
     }
 
     _forceDive = 1;

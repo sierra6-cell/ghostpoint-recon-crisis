@@ -1106,6 +1106,7 @@ class Man : public Person
 
     float VisibleMovement() const override;
     float StanceSize() const override;
+    void DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo) override;
     float Audible() const override;
     float GetHidden() const override;
 

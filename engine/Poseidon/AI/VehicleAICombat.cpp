@@ -1966,6 +1966,21 @@ bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, 
             wSpeed = wDirection * speed;
         }
     }
+    // an unguided rocket wanders off the line (a player's less)
+    if (type && !type->irLock && !type->laserLock && !type->manualControl && type->maxControlRange < 1)
+    {
+        const float spread = QIsManual() ? EffectTuning::RocketSpreadPlayer : EffectTuning::RocketSpreadAI;
+        const float speed = wSpeed.Size();
+        Vector3 aside = wDirection.CrossProduct(VUp);
+        if (aside.SquareSize() < 1e-4f)
+        {
+            aside = VAside;
+        }
+        aside.Normalize();
+        const Vector3 up = aside.CrossProduct(wDirection).Normalized();
+        wDirection = (wDirection + aside * GRandGen.Gauss(-spread, 0, spread) * 2 + up * GRandGen.Gauss(-spread, 0, spread) * 2).Normalized();
+        wSpeed = wDirection * speed;
+    }
     shot->SetOrient(wDirection, VUp);
     shot->SetSpeed(_speed + wSpeed);
     shot->SetPosition(PositionModelToWorld(offset));

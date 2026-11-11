@@ -156,6 +156,16 @@ class Helicopter: public Transport
 	// a crash it rides out (HeliSurvivableImpact): wrecked, no explosion, its crew hurt
 	void SurviveCrash(float impact);
 	bool _crashLanded = false;
+	// hits taken lately (HeliBreakOffHits), and where from
+	float _hitTimes[8] = {};
+	int _hitNext = 0;
+	Vector3 _lastAttacker = VZero;
+	// breaking off: flying away along _breakOffAway until then
+	float _breakOffUntil = 0;
+	Vector3 _breakOffAway = VZero;
+	int _breakOffs = 0;
+	float _airDefenceCheck = 0;
+	int RecentHits(float window) const;
 	float _ammoHitSeen = 0; // its ammunition's damage already taken out of its magazines
 	SmokeSource _leakSmoke, _damageSmoke;
 	bool _trailsReady = false;
@@ -212,6 +222,8 @@ class Helicopter: public Transport
 class HelicopterAuto: public Helicopter
 {
 	typedef Helicopter base;
+	// breaking off (heavy fire, air defence near): true while flying away
+	bool StandOff(AIUnit* unit);
 
 	enum StopMode
 	{

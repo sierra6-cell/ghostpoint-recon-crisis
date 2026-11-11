@@ -15116,7 +15116,10 @@ void SetupMod(CLI::App& gr)
                     // at their real magnification.
                     stock << "class CfgWeapons\n{\n\tclass Default\n\t{\n\t};\n\tclass MGun: Default\n\t{\n\t};\n"
                              "\tclass Riffle: MGun\n\t{\n\t};\n\tclass MachineGun7_6: MGun\n\t{\n\t};\n"
-                             "\tclass MachineGun7_6Manual: MachineGun7_6\n\t{\n\t};\n";
+                             "\tclass MachineGun7_6Manual: MachineGun7_6\n\t{\n\t};\n"
+                             // (the YakB-12.7's rate)
+                             "\tclass MachineGun30: MachineGun7_6\n\t{\n\t};\n"
+                             "\tclass MachineGun30E: MachineGun30\n\t{\n\t\treloadTime=0.05;\n\t};\n";
                     const struct
                     {
                         const char *className, *base;
@@ -15223,7 +15226,12 @@ void SetupMod(CLI::App& gr)
                              "\tclass Bullet12_7: Bullet7_6\n\t{\n\t\tpenetration=22;\n\t\thitSparks=1;\n\t\tblastWound=1;\n\t};\n"
                              "\tclass ExplosiveBullet: BulletSingle\n\t{\n\t\thitSparks=1;\n\t};\n"
                              "\tclass GR_Bullet50: Bullet12_7\n\t{\n\t\thit=45;\n\t\tindirectHit=6;\n"
-                             "\t\tindirectHitRange=0.3;\n\t\tknockback=60;\n\t\tblastWound=1;\n\t\timpactDust=1.25;\n\t};\n";
+                             "\t\tindirectHitRange=0.3;\n\t\tknockback=60;\n\t\tblastWound=1;\n\t\timpactDust=1.25;\n\t};\n"
+                             // the Mi-24's nose gun: the YakB-12.7, a 12.7 mm (not the stock
+                             // 30 mm with its blast)
+                             "\tclass Bullet30: ExplosiveBullet\n\t{\n\t};\n"
+                             "\tclass Bullet30E: Bullet30\n\t{\n\t\thit=15;\n\t\tindirectHit=1;\n\t\tindirectHitRange=0.2;\n"
+                             "\t\texplosive=0;\n\t\tpenetration=22;\n\t\tblastWound=1;\n\t};\n";
                     stock << "};\n";
                     // Vehicles' armour against rounds going through (ShotShell::
                     // PassThrough): mm of steel at the front, sides, rear and top, by
