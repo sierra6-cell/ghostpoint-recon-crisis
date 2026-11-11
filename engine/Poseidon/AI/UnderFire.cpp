@@ -352,6 +352,36 @@ std::vector<AIUnit*> SmokeThrowers(const std::vector<AIUnit*>& men, Vector3Par e
     return carrying;
 }
 
+int RecentShooters(const GroupState& gs, float now)
+{
+    int n = 0;
+    for (int i = 0; i < 8; i++)
+    {
+        n += gs.shooters[i] && now - gs.shotAt[i] < ShooterMemory ? 1 : 0;
+    }
+    return n;
+}
+
+namespace
+{
+// `shooter` fired at the group now: noted (one entry each, the oldest given up)
+void NoteShooter(GroupState& gs, const void* shooter, float now)
+{
+    int oldest = 0;
+    for (int i = 0; i < 8; i++)
+    {
+        if (gs.shooters[i] == shooter)
+        {
+            gs.shotAt[i] = now;
+            return;
+        }
+        oldest = gs.shotAt[i] < gs.shotAt[oldest] ? i : oldest;
+    }
+    gs.shooters[oldest] = shooter;
+    gs.shotAt[oldest] = now;
+}
+} // namespace
+
 bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance, float caliber)
 {
     AIGroup* group = unit ? unit->GetGroup() : nullptr;
@@ -387,6 +417,7 @@ bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par fligh
     {
         return reacts;
     }
+    NoteShooter(group->UnderFireState(), shooter, now);
 
     // where he thinks it came from
     const float range = shooter->Position().Distance(pass);
@@ -650,7 +681,9 @@ bool Sprinting(const AIUnit* unit)
     }
     const UnitState& st = unit->UnderFireState();
     const GroupState& gs = unit->GetGroup()->UnderFireState();
-    return st.role == RetreatRole::Move && gs.retreating && Now() >= gs.runAt;
+    // falling back, or bounding forward and rushing in (the drill's movers)
+    return (st.role == RetreatRole::Move && gs.retreating && Now() >= gs.runAt) ||
+           (st.drillMove && (gs.drill == Drill::Bound || gs.drill == Drill::Rush));
 }
 
 float AimSpreadOf(const AIUnit* unit)
@@ -947,6 +980,7 @@ void StartLeg(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men, f
 
 constexpr float DrillRange = 350.0f;     // m: an enemy made out this close starts it
 constexpr float DrillSuppress = 8.0f;    // s of fire before deciding
+constexpr float DrillSuppressOvermatch = 4.0f; // ... when far more of us than of those firing
 constexpr float DrillOdds = 1.5f;        // men to the enemy's to close in
 constexpr float DrillLeg = 25.0f;        // m a bound goes
 constexpr float DrillCloseAt = 45.0f;    // m: grenades from here
@@ -1253,11 +1287,16 @@ void DrillThink(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men,
             return;
 
         case Drill::Suppress:
+        {
             for (AIUnit* u : men)
             {
                 u->UnderFireState().drillFire = true;
             }
-            if (inPhase < DrillSuppress)
+            // far more of us than of those firing on us: a short burst of fire,
+            // smoke in front, and in by bounds (pinned men or not)
+            const int shooters = RecentShooters(gs, now);
+            const bool overmatch = n >= 2 * std::max({1, shooters, enemies});
+            if (inPhase < (overmatch ? DrillSuppressOvermatch : DrillSuppress))
             {
                 return;
             }
@@ -1265,8 +1304,19 @@ void DrillThink(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men,
             {
                 EnterDrill(group, gs, Drill::Search, men, now);
             }
-            else if (n - pinned >= DrillOdds * std::max(1, enemies) && pinned * 2 < n)
+            else if (overmatch || (n - pinned >= DrillOdds * std::max(1, enemies) && pinned * 2 < n))
             {
+                if (overmatch && toEnemy > DrillCloseAt)
+                {
+                    std::vector<AIUnit*> smoke = SmokeThrowers(men, gs.drillEnemy);
+                    smoke.resize(std::min(smoke.size(), size_t(n >= 6 ? 2 : 1)));
+                    for (AIUnit* u : smoke)
+                    {
+                        ThrowSmoke(u);
+                    }
+                    LOG_INFO(AI, "UnderFire: {} ({} men) against {} firing: smoke, and in", (const char*)group->GetDebugName(),
+                             n, std::max(shooters, enemies));
+                }
                 EnterDrill(group, gs, toEnemy > DrillCloseAt ? Drill::Bound : Drill::Close, men, now);
             }
             else
@@ -1274,6 +1324,7 @@ void DrillThink(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men,
                 gs.drillSince = now; // weaker: keep firing, look again soon
             }
             return;
+        }
 
         case Drill::Bound:
         {
@@ -1591,6 +1642,7 @@ bool GroupThink(AIGroup* group, bool wouldFlee)
         pic.hasThreat = GroupThreat(group, men, now, threat);
         Vector3 vehicleThreat = VZero;
         SizeUp(group, men, pic, vehicleThreat);
+        pic.shooters = RecentShooters(gs, now);
         if (pic.helplessVsAir || pic.helplessVsArmour)
         {
             threat = OnGround(vehicleThreat, 0);

@@ -221,6 +221,12 @@ bool ShouldRetreat(const GroupPicture& g)
     {
         return true;
     }
+    // twice or more the men of those firing on it: it fights (however heavy
+    // one man's fire, it does not drive off a squad)
+    if (g.shooters > 0 && g.men >= 2 * g.shooters && g.enemies < g.men)
+    {
+        return false;
+    }
     return g.wouldFlee || (g.pinned * 2 >= g.men && g.lost >= 1);
 }
 int SmokeThrowerCount(int men)

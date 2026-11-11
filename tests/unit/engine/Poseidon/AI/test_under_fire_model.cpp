@@ -260,3 +260,24 @@ TEST_CASE("UnderFire: a group falls back when it is outmatched", "[underfire]")
     h.helplessVsArmour = true;
     CHECK(ShouldRetreat(h));
 }
+
+TEST_CASE("A squad does not fall back from a much smaller number firing on it", "[ai][underfire]")
+{
+    GroupPicture g;
+    g.men = 8;
+    g.hasThreat = true;
+    g.pinned = 5;
+    g.lost = 1;
+    g.wouldFlee = true;
+    g.enemies = 1;
+    g.shooters = 1; // one man's fire, however heavy
+    CHECK_FALSE(ShouldRetreat(g));
+    g.shooters = 5; // as many as half of it: it may go
+    CHECK(ShouldRetreat(g));
+    g.shooters = 1;
+    g.enemies = 9; // but known to be outnumbered: it goes
+    CHECK(ShouldRetreat(g));
+    g.enemies = 1;
+    g.helplessVsAir = true; // and an aircraft it cannot fight: it goes
+    CHECK(ShouldRetreat(g));
+}

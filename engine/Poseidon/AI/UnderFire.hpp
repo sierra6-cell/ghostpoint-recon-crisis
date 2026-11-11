@@ -118,7 +118,13 @@ struct GroupState
     int drillStep = 0;          // searching: the leg it is on
     float drillRest = -1e9f;    // no investigating before then
     float laserRest = -1e9f;    // no going after a laser seen (through night vision) before then
+    // the enemies who fired at it lately (only told apart, never followed) and when
+    const void* shooters[8] = {};
+    float shotAt[8] = {};
 };
+// How many enemies have fired at the group in the last ShooterMemory s.
+constexpr float ShooterMemory = 15.0f;
+int RecentShooters(const GroupState& gs, float now);
 
 // A supersonic round passed `passDistance` metres from `unit`'s soldier, at
 // `pass`, flying along `flight`, fired by `shooter` (may be null). False: he

@@ -168,6 +168,7 @@ struct GroupPicture
     bool hasThreat = false; // some idea where the enemy is
     int enemies = 0;        // enemy soldiers it knows of near it
     int enemyLost = 0;      // ... and of them seen dead
+    int shooters = 0;       // enemies firing at it lately (told apart)
     bool helplessVsAir = false;    // an aircraft at it, and no machine gun or air defence to answer
     bool helplessVsArmour = false; // armour coming, and no armour of its own, a couple of rockets at most
 };
