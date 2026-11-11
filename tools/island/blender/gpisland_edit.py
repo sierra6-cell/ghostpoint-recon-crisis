@@ -343,6 +343,9 @@ def load_area(scene) -> str:
         inst["gp_model"] = model
         inst["gp_name"] = inst.name
         inst["gp_matrix"] = json.dumps([round(v, 4) for v in o.matrix])
+        # what Blender made of it: a forest block's slanted (sheared) matrix can't be held
+        # exactly, so an untouched block is compared with this, not with the island's matrix
+        inst["gp_seen"] = json.dumps([round(v, 4) for v in blender_to_engine(inst.matrix_world, offset)])
         loaded.append([o.id, model, round(o.x, 3), round(o.z, 3)])
     # a library to duplicate from: every model in the area, plus the catalogue's houses
     models = sorted({m for _, m, _, _ in loaded} | {m for m in sizes if "hous" in m or m.startswith("data3d\\dum")})
@@ -389,7 +392,8 @@ def save_edits(scene, edits_path: str | None = None) -> str:
             oid = int(obj["gp_id"])
             seen.add(oid)
             before = json.loads(obj["gp_matrix"])
-            if max(abs(a - b) for a, b in zip(m, before)) > 1e-3:
+            seen_as = json.loads(obj["gp_seen"]) if "gp_seen" in obj else before
+            if max(abs(a - b) for a, b in zip(m, seen_as)) > 1e-3:
                 gp.edits.record_move(data, oid, obj["gp_model"], (before[9], before[11]), m, ground)
                 moved += 1
         else:
