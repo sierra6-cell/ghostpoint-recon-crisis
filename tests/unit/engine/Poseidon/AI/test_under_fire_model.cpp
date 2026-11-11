@@ -233,3 +233,30 @@ TEST_CASE("A group falls back as the situation calls for", "[ai][underfire]")
     g.wouldFlee = true;
     CHECK(ChooseRetreat(g, 300) == RetreatMode::Panic);
 }
+
+TEST_CASE("UnderFire: a group falls back when it is outmatched", "[underfire]")
+{
+    GroupPicture g;
+    g.men = 6;
+    g.hasThreat = true;
+    CHECK_FALSE(ShouldRetreat(g));
+    // twice its number against it
+    g.enemies = 12;
+    CHECK(ShouldRetreat(g));
+    g.enemies = 4;
+    CHECK_FALSE(ShouldRetreat(g));
+    // losing men twice as fast as it kills
+    g.lost = 3;
+    g.enemyLost = 1;
+    CHECK(ShouldRetreat(g));
+    g.enemyLost = 2;
+    CHECK_FALSE(ShouldRetreat(g));
+    // nothing to fight an aircraft or armour with: off, threat known or not
+    GroupPicture h;
+    h.men = 1;
+    h.helplessVsAir = true;
+    CHECK(ShouldRetreat(h));
+    h.helplessVsAir = false;
+    h.helplessVsArmour = true;
+    CHECK(ShouldRetreat(h));
+}

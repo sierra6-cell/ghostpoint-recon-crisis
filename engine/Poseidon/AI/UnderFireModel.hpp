@@ -166,6 +166,10 @@ struct GroupPicture
     int lost = 0;           // dead or out since the group was formed
     bool wouldFlee = false; // the stock courage check says flee
     bool hasThreat = false; // some idea where the enemy is
+    int enemies = 0;        // enemy soldiers it knows of near it
+    int enemyLost = 0;      // ... and of them seen dead
+    bool helplessVsAir = false;    // an aircraft at it, and no machine gun or air defence to answer
+    bool helplessVsArmour = false; // armour coming, and no armour of its own, a couple of rockets at most
 };
 
 bool ShouldRetreat(const GroupPicture& g);

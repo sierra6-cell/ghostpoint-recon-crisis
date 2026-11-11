@@ -1372,6 +1372,110 @@ void DrillThink(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men,
     }
 }
 
+// What the group is up against and what it has to answer with (GroupPicture):
+// enemy soldiers near and how many of them it has seen dead; an aircraft or
+// armour it cannot fight, and where (for the way back).
+void SizeUp(AIGroup* group, const std::vector<AIUnit*>& men, GroupPicture& pic, Vector3& vehicleThreat)
+{
+    AICenter* center = group->GetCenter();
+    if (!center || men.empty())
+    {
+        return;
+    }
+    const Vector3 centre = Centre(men);
+    const EntityType* air = GWorld->Preloaded(VTypeAir);
+    const EntityType* armour = GWorld->Preloaded(VTypeTank);
+    const EntityType* staticGun = VehicleTypes.New("M2StaticMG");
+    bool airNear = false, armourNear = false;
+    const TargetList& targets = group->GetTargetList();
+    for (int i = 0; i < targets.Size(); i++)
+    {
+        const Target* t = targets[i];
+        EntityAI* who = t && t->idExact ? t->idExact.GetLink() : nullptr;
+        if (!who || !t->IsKnown() || !center->IsEnemy(t->side) || Glob.time - t->lastSeen > 30)
+        {
+            continue;
+        }
+        const float d2 = t->AimingPosition().DistanceXZ2(centre);
+        if (t->destroyed)
+        {
+            pic.enemyLost += d2 < Square(400.0f) ? 1 : 0;
+            continue;
+        }
+        const EntityType* type = who->GetType();
+        if (air && type->IsKindOf(air) && d2 < Square(800.0f) && who->Position().Y() > GLandscape->SurfaceY(who->Position().X(), who->Position().Z()) + 5)
+        {
+            airNear = true;
+            vehicleThreat = t->AimingPosition();
+        }
+        else if (armour && type->IsKindOf(armour) && !(staticGun && type->IsKindOf(staticGun)) && d2 < Square(500.0f))
+        {
+            armourNear = true;
+            vehicleThreat = t->AimingPosition();
+        }
+        else if (d2 < Square(400.0f))
+        {
+            pic.enemies++;
+        }
+    }
+    if (!airNear && !armourNear)
+    {
+        return;
+    }
+    // what it has: machine guns, anti-air missiles, rockets
+    bool machineGun = false, antiAir = false;
+    int rockets = 0;
+    for (AIUnit* u : men)
+    {
+        EntityAI* veh = u->GetVehicle();
+        for (int i = 0; veh && i < veh->NMagazineSlots(); i++)
+        {
+            const MagazineSlot& slot = veh->GetMagazineSlot(i);
+            const WeaponModeType* mode = veh->GetWeaponMode(i);
+            if (!slot._weapon || !slot._magazine || slot._magazine->_ammo <= 0 || !mode || !mode->_ammo)
+            {
+                continue;
+            }
+            if (slot._weapon->_handling == WeaponHandling::HandlingClass::MachineGun)
+            {
+                machineGun = true;
+            }
+            if (mode->_ammo->airLock)
+            {
+                antiAir = true;
+            }
+            else if (mode->_ammo->_simulation == AmmoShotMissile)
+            {
+                rockets += slot._magazine->_ammo;
+            }
+        }
+        for (int m = 0; veh && m < veh->NMagazines(); m++)
+        {
+            const Magazine* mag = veh->GetMagazine(m);
+            if (mag && mag->_ammo > 0 && mag->_type && mag->_type->_modes.Size() > 0 && mag->_type->_modes[0]->_ammo &&
+                mag->_type->_modes[0]->_ammo->_simulation == AmmoShotMissile && !mag->_type->_modes[0]->_ammo->airLock)
+            {
+                rockets++;
+            }
+        }
+    }
+    // friendly armour (its machine guns) or a static gun near: something to answer with
+    bool support = false;
+    for (int i = 0; i < GWorld->NVehicles() && !support; i++)
+    {
+        EntityAI* veh = dyn_cast<EntityAI>(GWorld->GetVehicle(i));
+        if (!veh || veh->IsDammageDestroyed() || !center->IsFriendly(veh->GetTargetSide()))
+        {
+            continue;
+        }
+        const float d2 = veh->Position().DistanceXZ2(centre);
+        const EntityType* type = veh->GetType();
+        support = (armour && type->IsKindOf(armour) && d2 < Square(800.0f)) || (staticGun && type->IsKindOf(staticGun) && d2 < Square(100.0f));
+    }
+    pic.helplessVsAir = airNear && !machineGun && !antiAir && !support;
+    pic.helplessVsArmour = armourNear && rockets <= 2 && !support;
+}
+
 void EndRetreat(GroupState& gs, const std::vector<AIUnit*>& men, float now)
 {
     LOG_INFO(AI, "UnderFire: fell back {} bounds, holding", gs.leg);
@@ -1429,6 +1533,13 @@ bool GroupThink(AIGroup* group, bool wouldFlee)
         }
         Vector3 threat;
         pic.hasThreat = GroupThreat(group, men, now, threat);
+        Vector3 vehicleThreat = VZero;
+        SizeUp(group, men, pic, vehicleThreat);
+        if (pic.helplessVsAir || pic.helplessVsArmour)
+        {
+            threat = OnGround(vehicleThreat, 0);
+            pic.hasThreat = true;
+        }
         if (!ShouldRetreat(pic))
         {
             DrillThink(group, gs, men, pic.pinned, now);

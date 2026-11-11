@@ -206,9 +206,20 @@ Phase NextPhase(const Reaction& r, float suppression, float sinceNearMiss, float
 
 bool ShouldRetreat(const GroupPicture& g)
 {
+    // nothing it can fight: off, whatever else
+    if (g.men >= 1 && (g.helplessVsAir || g.helplessVsArmour))
+    {
+        return true;
+    }
     if (g.men < 2 || !g.hasThreat)
     {
         return false;
+    }
+    // overwhelmed: twice its number against it, or losing men twice as fast
+    // as it kills
+    if (g.enemies > 0 && (g.enemies >= 2 * g.men || (g.lost >= 2 && g.lost > 2 * g.enemyLost)))
+    {
+        return true;
     }
     return g.wouldFlee || (g.pinned * 2 >= g.men && g.lost >= 1);
 }
