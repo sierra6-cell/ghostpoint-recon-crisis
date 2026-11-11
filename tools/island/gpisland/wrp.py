@@ -123,6 +123,22 @@ class Island:
     def max_object_id(self) -> int:
         return max((o.id for o in self.objects), default=-1)
 
+    def unique_ids(self) -> int:
+        """Give every object an id of its own. Stock Everon has some 2,270 ids used twice
+        (the game reports "Duplicite object id" and only one of each pair can be looked up
+        by id). The first object with an id keeps it, the others get new ones in file
+        order, so the result is the same on every build. Returns how many were changed."""
+        seen: set[int] = set()
+        next_id = self.max_object_id() + 1
+        changed = 0
+        for o in self.objects:
+            if o.id in seen:
+                o.id = next_id
+                next_id += 1
+                changed += 1
+            seen.add(o.id)
+        return changed
+
 
 # ---------------------------------------------------------------- reading
 
