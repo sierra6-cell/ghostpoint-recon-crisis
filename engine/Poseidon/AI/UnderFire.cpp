@@ -590,6 +590,48 @@ bool Steer(AIUnit* unit, Vector3& pos, Vector3& watch, float& precision)
         }
         return true;
     }
+    const GroupState& drill = unit->GetGroup()->UnderFireState();
+    if (st.drillFire || st.drillMove || st.drillHold)
+    {
+        watch = drill.drillEnemy;
+        if (st.drillFire && !unit->IsHoldingFire())
+        {
+            if (Man* man = dyn_cast<Man>(unit->GetPerson()))
+            {
+                UnitState& fire = unit->UnderFireState();
+                const float now = Now();
+                if (now >= fire.nextBurst)
+                {
+                    fire.burstUntil = now + 1.0f + GRandGen.RandomValue();
+                    fire.nextBurst = fire.burstUntil + 1.5f + GRandGen.RandomValue() * 2;
+                }
+                man->SetAreaFire(drill.drillEnemy + VUp * 0.5f, now + 0.5f);
+                const int slot = man->PrimaryFireSlot();
+                if (now < fire.burstUntil && slot >= 0)
+                {
+                    man->ForceFire(slot);
+                }
+            }
+        }
+        if (st.drillHold)
+        {
+            // holding: looking round in turn, a quarter every few seconds
+            const float turn = std::floor(Now() / 6.0f) * 1.5707963f + unit->ID();
+            watch = st.drillPos + Vector3(std::sin(turn), 0, std::cos(turn)) * 50;
+        }
+        // pinned, he stays down where he is
+        if (st.drillMove && Suppression(st.stress, Now()) < PinnedSuppression)
+        {
+            pos = st.drillPos;
+            precision = 2.0f;
+            return true;
+        }
+        if (st.drillHold)
+        {
+            pos = st.drillPos;
+            return true;
+        }
+    }
     if (st.reaction.phase != Phase::Calm && st.hasCover)
     {
         pos = st.cover;
@@ -658,6 +700,11 @@ Stance WantedStance(const AIUnit* unit)
     {
         const GroupState& gs = unit->GetGroup()->UnderFireState();
         return Now() < gs.runAt && !st.throwsSmoke ? Stance::Kneel : Stance::Up;
+    }
+    // holding after the drill: down, kneeling or lying by turns
+    if (st.drillHold)
+    {
+        return unit->ID() % 2 ? Stance::Kneel : Stance::Prone;
     }
     switch (st.reaction.phase)
     {
@@ -894,6 +941,404 @@ void StartLeg(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men, f
     }
 }
 
+// --- the contact drill -----------------------------------------------------
+
+constexpr float DrillRange = 350.0f;     // m: an enemy made out this close starts it
+constexpr float DrillSuppress = 8.0f;    // s of fire before deciding
+constexpr float DrillOdds = 1.5f;        // men to the enemy's to close in
+constexpr float DrillLeg = 25.0f;        // m a bound goes
+constexpr float DrillCloseAt = 45.0f;    // m: grenades from here
+constexpr float DrillSpacing = 7.0f;     // m between men abreast
+constexpr float DrillSearchFor = 150.0f; // s
+constexpr float DrillHoldFor = 240.0f;   // s
+
+// The enemy the group knows of near it: how many, about where the nearest
+// knot of them is, and how long since one was last seen.
+int KnownEnemies(AIGroup* group, Vector3Par from, Vector3& at, float& lastSeen)
+{
+    AICenter* center = group->GetCenter();
+    if (!center)
+    {
+        return 0;
+    }
+    const TargetList& targets = group->GetTargetList();
+    float best = 1e10f;
+    for (int i = 0; i < targets.Size(); i++)
+    {
+        const Target* t = targets[i];
+        if (!t || !t->idExact || t->destroyed || !t->IsKnown() || !center->IsEnemy(t->side) ||
+            Glob.time - t->lastSeen > 30)
+        {
+            continue;
+        }
+        const float d2 = t->AimingPosition().DistanceXZ2(from);
+        if (d2 < best && d2 < Square(DrillRange))
+        {
+            best = d2;
+            at = OnGround(t->AimingPosition(), 0);
+        }
+    }
+    if (best >= 1e9f)
+    {
+        return 0;
+    }
+    int n = 0;
+    lastSeen = 1e10f;
+    for (int i = 0; i < targets.Size(); i++)
+    {
+        const Target* t = targets[i];
+        if (t && t->idExact && !t->destroyed && t->IsKnown() && center->IsEnemy(t->side) &&
+            Glob.time - t->lastSeen <= 30 && t->AimingPosition().DistanceXZ2(at) < Square(80.0f))
+        {
+            n++;
+            lastSeen = std::min(lastSeen, float(Glob.time - t->lastSeen));
+        }
+    }
+    return n;
+}
+
+// The i-th of n men in a line abreast across `toward` (flat, unit) at `centre`.
+Vector3 Abreast(Vector3Par centre, Vector3Par toward, int i, int n)
+{
+    const Vector3 across(toward.Z(), 0, -toward.X());
+    return OnGround(centre + across * ((i - (n - 1) * 0.5f) * DrillSpacing), 0);
+}
+
+// A building, sandbags or other structure the enemy may be in or behind.
+bool StructureNear(Vector3Par at)
+{
+    if (!GLandscape)
+    {
+        return false;
+    }
+    const float grid = LandGrid, radius = 12.0f;
+    for (int cz = std::max(0, int((at.Z() - radius) / grid)); cz <= std::min(LandRange - 1, int((at.Z() + radius) / grid)); cz++)
+    {
+        for (int cx = std::max(0, int((at.X() - radius) / grid)); cx <= std::min(LandRange - 1, int((at.X() + radius) / grid)); cx++)
+        {
+            const ObjectList& list = GLandscape->GetObjects(cz, cx);
+            for (int o = 0; o < list.Size(); o++)
+            {
+                const Object* obj = list[o];
+                if (obj && obj->GetType() == Primary && obj->Position().DistanceXZ2(at) < Square(radius))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    for (int i = 0; i < GWorld->NVehicles(); i++)
+    {
+        const Entity* veh = GWorld->GetVehicle(i);
+        if (veh && veh->Position().DistanceXZ2(at) < Square(radius) &&
+            !strnicmp(veh->GetNonAIType()->GetName(), "Fortress", 8))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// His grenade, launcher round or rocket at `at`: true when he has one and uses it.
+bool DrillThrow(AIUnit* u, Vector3Par at, bool structure)
+{
+    Man* man = dyn_cast<Man>(u->GetPerson());
+    EntityAI* veh = u->GetVehicle();
+    if (!man || !veh || u->IsHoldingFire())
+    {
+        return false;
+    }
+    const float range = u->Position().DistanceXZ(at);
+    int pick = -1;
+    for (int i = 0; i < veh->NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = veh->GetMagazineSlot(i);
+        const Magazine* mag = slot._magazine;
+        const WeaponModeType* mode = veh->GetWeaponMode(i);
+        if (!mag || mag->_ammo <= 0 || !mode || !mode->_ammo)
+        {
+            continue;
+        }
+        const AmmoSimulation sim = mode->_ammo->_simulation;
+        const float speed = mag->_type->_initSpeed;
+        // a launcher's rocket: only at a structure
+        if (structure && (sim == AmmoShotMissile) && slot._weapon && (slot._weapon->_weaponType & MaskSlotSecondary))
+        {
+            pick = i;
+            break;
+        }
+        // the under-barrel launcher
+        if (sim == AmmoShotShell && speed >= 30 && speed < 150 && range < 300)
+        {
+            pick = i;
+        }
+        // a hand grenade, close enough to throw
+        if (pick < 0 && sim == AmmoShotShell && speed < 30 && range < 40)
+        {
+            pick = i;
+        }
+    }
+    if (pick < 0)
+    {
+        return false;
+    }
+    man->SetAreaFire(at + VUp * 0.5f, Now() + 3.0f);
+    veh->ForceFire(pick);
+    LOG_INFO(AI, "UnderFire: {} {} at {:.0f} m", (const char*)u->GetDebugName(),
+             structure ? "fires on the position" : "throws a grenade", range);
+    return true;
+}
+
+void ClearDrill(const std::vector<AIUnit*>& men)
+{
+    for (AIUnit* u : men)
+    {
+        UnitState& st = u->UnderFireState();
+        st.drillMove = st.drillFire = st.drillHold = st.drillThrown = false;
+    }
+}
+
+void EnterDrill(AIGroup* group, GroupState& gs, Drill phase, const std::vector<AIUnit*>& men, float now)
+{
+    static const char* const names[] = {"done", "suppresses", "bounds forward", "closes in", "rushes the position",
+                                        "searches", "goes back", "holds"};
+    LOG_INFO(AI, "UnderFire: {} {}", (const char*)group->GetDebugName(), names[int(phase)]);
+    gs.drill = phase;
+    gs.drillSince = now;
+    gs.drillStep = 0;
+    ClearDrill(men);
+}
+
+// Each think of a group not falling back: the contact drill.
+void DrillThink(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men, int pinned, float now)
+{
+    if (men.empty())
+    {
+        return;
+    }
+    const Vector3 centre = Centre(men);
+    Vector3 enemy = gs.drillEnemy;
+    float lastSeen = 1e10f;
+    const int enemies = KnownEnemies(group, centre, enemy, lastSeen);
+    Vector3 threat;
+    const bool firedOn = GroupThreat(group, men, now, threat) && men.front()->UnderFireState().threatTime > now - 10;
+    if (enemies > 0 && lastSeen < 10)
+    {
+        gs.drillSeen = now;
+        gs.drillEnemy = enemy;
+    }
+    else if (firedOn)
+    {
+        gs.drillSeen = now;
+        gs.drillEnemy = OnGround(threat, 0);
+    }
+    const bool contact = now - gs.drillSeen < 10;
+    const float inPhase = now - gs.drillSince;
+    const float toEnemy = centre.DistanceXZ(gs.drillEnemy);
+    const Vector3 toward = Flat(gs.drillEnemy - centre);
+    const int n = int(men.size());
+
+    switch (gs.drill)
+    {
+        case Drill::None:
+        case Drill::Hold:
+            if (contact && toEnemy < DrillRange)
+            {
+                if (gs.drill == Drill::None)
+                {
+                    gs.drillHome = centre;
+                }
+                EnterDrill(group, gs, Drill::Suppress, men, now);
+            }
+            else if (gs.drill == Drill::Hold && inPhase > DrillHoldFor)
+            {
+                EnterDrill(group, gs, Drill::None, men, now);
+            }
+            else if (gs.drill == Drill::Hold)
+            {
+                for (AIUnit* u : men)
+                {
+                    u->UnderFireState().drillHold = true;
+                }
+            }
+            return;
+
+        case Drill::Suppress:
+            for (AIUnit* u : men)
+            {
+                u->UnderFireState().drillFire = true;
+            }
+            if (inPhase < DrillSuppress)
+            {
+                return;
+            }
+            if (!contact && now - gs.drillSeen > 20)
+            {
+                EnterDrill(group, gs, Drill::Search, men, now);
+            }
+            else if (n - pinned >= DrillOdds * std::max(1, enemies) && pinned * 2 < n)
+            {
+                EnterDrill(group, gs, toEnemy > DrillCloseAt ? Drill::Bound : Drill::Close, men, now);
+            }
+            else
+            {
+                gs.drillSince = now; // weaker: keep firing, look again soon
+            }
+            return;
+
+        case Drill::Bound:
+        {
+            if (toEnemy <= DrillCloseAt)
+            {
+                EnterDrill(group, gs, Drill::Close, men, now);
+                return;
+            }
+            // half goes forward abreast, half fires; then the other way about
+            bool arrived = true;
+            int moving = 0;
+            for (int i = 0; i < n; i++)
+            {
+                UnitState& st = men[i]->UnderFireState();
+                const bool moves = (i % 2) == gs.drillHalf;
+                st.drillFire = !moves;
+                if (moves && !st.drillMove)
+                {
+                    const float leg = std::min(DrillLeg, toEnemy - DrillCloseAt + 5);
+                    st.drillPos = Abreast(centre + toward * leg, toward, moving, (n + 1) / 2);
+                    st.drillMove = true;
+                }
+                if (moves)
+                {
+                    moving++;
+                    arrived = arrived && men[i]->Position().DistanceXZ(st.drillPos) < 3;
+                }
+                else
+                {
+                    st.drillMove = false;
+                }
+            }
+            if (arrived || inPhase > 20)
+            {
+                gs.drillHalf ^= 1;
+                gs.drillSince = now;
+                for (AIUnit* u : men)
+                {
+                    u->UnderFireState().drillMove = false;
+                }
+            }
+            return;
+        }
+
+        case Drill::Close:
+        {
+            // grenades and launchers; rockets at a structure they are in
+            const bool structure = StructureNear(gs.drillEnemy);
+            for (AIUnit* u : men)
+            {
+                UnitState& st = u->UnderFireState();
+                st.drillFire = true;
+                if (!st.drillThrown && inPhase > 1 + u->ID() * 0.4f)
+                {
+                    st.drillThrown = true;
+                    DrillThrow(u, gs.drillEnemy, structure);
+                }
+            }
+            if (inPhase > 6)
+            {
+                EnterDrill(group, gs, Drill::Rush, men, now);
+            }
+            return;
+        }
+
+        case Drill::Rush:
+        {
+            bool arrived = true;
+            for (int i = 0; i < n; i++)
+            {
+                UnitState& st = men[i]->UnderFireState();
+                if (!st.drillMove)
+                {
+                    st.drillPos = Abreast(gs.drillEnemy, toward, i, n);
+                    st.drillMove = true;
+                }
+                arrived = arrived && men[i]->Position().DistanceXZ(st.drillPos) < 4;
+            }
+            if (arrived || inPhase > 25)
+            {
+                // still there: at them again; gone or dead: search
+                EnterDrill(group, gs, contact && lastSeen < 5 ? Drill::Suppress : Drill::Search, men, now);
+            }
+            return;
+        }
+
+        case Drill::Search:
+        {
+            if (contact && lastSeen < 5)
+            {
+                EnterDrill(group, gs, Drill::Suppress, men, now);
+                return;
+            }
+            if (inPhase > DrillSearchFor)
+            {
+                EnterDrill(group, gs, Drill::Return, men, now);
+                return;
+            }
+            // enough men: spread out round where they were; few: together, a
+            // box round it corner by corner
+            const int leg = int(inPhase / 30.0f);
+            if (leg != gs.drillStep || !men.front()->UnderFireState().drillMove)
+            {
+                gs.drillStep = leg;
+                for (int i = 0; i < n; i++)
+                {
+                    UnitState& st = men[i]->UnderFireState();
+                    if (n >= 6)
+                    {
+                        const float a = (i + 0.5f * leg) * 6.2831853f / n;
+                        const float r = 20.0f + 15.0f * ((i + leg) % 3);
+                        st.drillPos = OnGround(gs.drillEnemy + Vector3(std::sin(a), 0, std::cos(a)) * r, 0);
+                    }
+                    else
+                    {
+                        static const float cx[] = {1, 1, -1, -1}, cz[] = {1, -1, -1, 1};
+                        const Vector3 corner = gs.drillEnemy + Vector3(cx[leg % 4], 0, cz[leg % 4]) * 25.0f;
+                        st.drillPos = Abreast(corner, Flat(corner - gs.drillEnemy), i, n);
+                    }
+                    st.drillMove = true;
+                }
+            }
+            return;
+        }
+
+        case Drill::Return:
+        {
+            bool arrived = true;
+            const Vector3 back = Flat(gs.drillHome - gs.drillEnemy);
+            for (int i = 0; i < n; i++)
+            {
+                UnitState& st = men[i]->UnderFireState();
+                if (!st.drillMove)
+                {
+                    st.drillPos = Abreast(gs.drillHome, back, i, n);
+                    st.drillMove = true;
+                }
+                arrived = arrived && men[i]->Position().DistanceXZ(st.drillPos) < 4;
+            }
+            if (arrived || inPhase > 90)
+            {
+                EnterDrill(group, gs, Drill::Hold, men, now);
+                for (AIUnit* u : men)
+                {
+                    UnitState& st = u->UnderFireState();
+                    st.drillPos = u->Position();
+                    st.drillHold = true;
+                }
+            }
+            return;
+        }
+    }
+}
+
 void EndRetreat(GroupState& gs, const std::vector<AIUnit*>& men, float now)
 {
     LOG_INFO(AI, "UnderFire: fell back {} bounds, holding", gs.leg);
@@ -953,7 +1398,13 @@ bool GroupThink(AIGroup* group, bool wouldFlee)
         pic.hasThreat = GroupThreat(group, men, now, threat);
         if (!ShouldRetreat(pic))
         {
+            DrillThink(group, gs, men, pic.pinned, now);
             return false;
+        }
+        if (gs.drill != Drill::None)
+        {
+            gs.drill = Drill::None;
+            ClearDrill(men);
         }
         gs.mode = ChooseRetreat(pic, Centre(men).DistanceXZ(threat));
         LOG_INFO(AI, "UnderFire: {} falls back{} ({} men, {} pinned, {} lost{})", (const char*)group->GetDebugName(),

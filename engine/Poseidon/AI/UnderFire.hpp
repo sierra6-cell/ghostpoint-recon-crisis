@@ -68,6 +68,29 @@ struct UnitState
     // from, his own or a man's near him, and how strongly (0..1)
     Vector3 attentionAt = VZero;
     float attention = 0;
+
+    // the squad's contact drill (GroupState::drill): going to drillPos,
+    // firing on the enemy, or holding a defensive position looking round
+    bool drillMove = false;
+    bool drillFire = false;
+    bool drillHold = false;
+    bool drillThrown = false; // his grenade, launcher round or rocket used this close
+    Vector3 drillPos = VZero;
+};
+
+// A squad that has made contact: fire on them, then (stronger) close by
+// bounds, grenades and rockets, rush the position, search for survivors,
+// go back and hold.
+enum class Drill
+{
+    None,
+    Suppress,
+    Bound,
+    Close,
+    Rush,
+    Search,
+    Return,
+    Hold,
 };
 
 // Kept on each AIGroup.
@@ -85,6 +108,14 @@ struct GroupState
     Vector3 away = VZero; // flat, unit length: the way back
     Vector3 threat = VZero;
     float nextThink = 0;
+
+    Drill drill = Drill::None;
+    float drillSince = 0;   // the phase began
+    float drillSeen = -1e9f; // an enemy last made out (or fire taken)
+    Vector3 drillEnemy = VZero;
+    Vector3 drillHome = VZero; // where the squad was: it goes back there
+    int drillHalf = 0;          // bounding: which half moves
+    int drillStep = 0;          // searching: the leg it is on
 };
 
 // A supersonic round passed `passDistance` metres from `unit`'s soldier, at

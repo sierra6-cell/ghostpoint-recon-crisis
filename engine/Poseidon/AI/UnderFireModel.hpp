@@ -118,7 +118,7 @@ Stance UpStance(Cover c);
 // shooter it is than he is now (negative = further away).
 float CoverScore(Cover c, float distance, float closer);
 
-constexpr float CoverSearchRadius = 35.0f; // m (far enough to leave the open for)
+constexpr float CoverSearchRadius = 15.0f; // m (near enough to stay with the squad: never more than 20 m apart)
 constexpr float CoverRecheck = 8.0f;       // s between cover searches
 
 // --- the reaction ----------------------------------------------------------
