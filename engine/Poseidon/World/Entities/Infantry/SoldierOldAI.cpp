@@ -330,6 +330,37 @@ bool Man::AimWeapon(int weapon, Vector3Par direction)
     return true;
 }
 
+// Where a soldier's rifle fires from (lying, it is near the ground: aiming from
+// head height would put his rounds in the dirt in front of him).
+static Vector3 AreaAimFrom(const Man* man, int weapon)
+{
+    const Vector3 centre = weapon >= 0 ? man->GetWeaponCenter(weapon) : VZero;
+    return centre.SquareSize() > 0 ? man->PositionModelToWorld(centre) : man->Position() + VUp * 1.4f;
+}
+
+// The ground in the way of a round from `from` toward `at` before it gets
+// near there (a bank, a crest in front of him).
+static bool GroundInTheWay(Vector3Par from, Vector3Par at)
+{
+    const Vector3 to = at - from;
+    const float dist = to.Size();
+    if (dist < 2)
+    {
+        return false;
+    }
+    const Vector3 dir = to / dist;
+    const float upTo = std::min(dist - 8.0f, 80.0f);
+    for (float d = 1.5f; d < upTo; d += 2.0f)
+    {
+        const Vector3 p = from + dir * d;
+        if (p.Y() < GLandscape->SurfaceY(p.X(), p.Z()) + 0.05f)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Man::AreaFiring() const
 {
     return Glob.time.toFloat() < _areaFireUntil;
@@ -355,12 +386,28 @@ bool Man::AimWeaponForceFire(int weapon)
     // firing at a point (SetAreaFire): his rifle at it, not into the air
     if (AreaFiring() && weapon >= 0 && weapon == PrimaryFireSlot())
     {
-        Vector3 at = _areaFireAt - (Position() + VUp * 1.4f);
+        Vector3 at = _areaFireAt - AreaAimFrom(this, PrimaryFireSlot());
         if (at.SquareSize() > 1)
         {
-            AimWeapon(weapon, at.Normalized());
-            return true;
+            const Vector3 dir = at.Normalized();
+            AimWeapon(weapon, dir);
+            // a round only once the rifle is on it (not while it swings round,
+            // into the ground or the sky), and none with a friend in the way
+            const float now = Glob.time.toFloat();
+            if (now >= _areaClearCheck)
+            {
+                _areaClearCheck = now + 0.5f;
+                _areaClear = !FriendlyInLine(_areaFireAt) && !GroundInTheWay(AreaAimFrom(this, weapon), _areaFireAt);
+            }
+            return _areaClear && GetWeaponDirection(weapon).DotProduct(dir) > 0.996f;
         }
+    }
+    // a burst at a point that has run out: no rounds into the air after it
+    if (weapon >= 0 && weapon == PrimaryFireSlot() && _areaFireUntil > 0 &&
+        Glob.time.toFloat() - _areaFireUntil < 5.0f && !QIsManual())
+    {
+        _forceFireWeapon = -1;
+        return false;
     }
     Vector3 dir = Direction();
     dir[1] = 10;
@@ -1693,7 +1740,7 @@ void Soldier::AIFire(float deltaT)
         const int areaSlot = AreaFiring() ? PrimaryFireSlot() : -1;
         if (areaSlot >= 0)
         {
-            const Vector3 at = _areaFireAt - (Position() + VUp * 1.4f);
+            const Vector3 at = _areaFireAt - AreaAimFrom(this, PrimaryFireSlot());
             if (at.SquareSize() > 1)
             {
                 SelectWeapon(areaSlot);
@@ -2186,6 +2233,14 @@ void Soldier::AIPilot(float deltaT, SimulationImportance prec)
     else if (_unitPos == UPMiddle)
     {
         minPos = maxPos = ManPosCrouch;
+    }
+
+    // crawling only when pinned down or keeping out of sight: on the move
+    // otherwise he goes crouched (lying down where he stops)
+    if (_unitPos == UPAuto && maxPos == ManPosLying && fabs(speedWanted) > 0.5f && unit->GetCombatMode() != CMStealth &&
+        !_hideBehind && UnderFire::SuppressionOf(this) < UnderFire::PinnedSuppression && IsAbleToStand())
+    {
+        minPos = maxPos = ManPosCombat;
     }
 
     // check if we would like to use binocular

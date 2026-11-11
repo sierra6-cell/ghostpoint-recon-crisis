@@ -1579,6 +1579,19 @@ static void CheckNearFriendlies(EntityAIList& res, const EntityAI* from, const E
     }
 }
 
+bool EntityAI::FriendlyInLine(Vector3Par at) const
+{
+    AUTO_STATIC_ARRAY(OLink<EntityAI>, nearFriendlies, 32);
+    const Vector3 to = at - Position();
+    const float dist = to.Size();
+    if (dist < 1)
+    {
+        return false;
+    }
+    CheckNearFriendlies(nearFriendlies, this, nullptr, to / dist, std::min(dist + 15.0f, 250.0f), 2.5f);
+    return nearFriendlies.Size() > 0;
+}
+
 bool EntityAI::CheckFriendlyFire(int weapon, Target* target) const
 {
     const WeaponModeType* mode = GetWeaponMode(weapon);

@@ -568,6 +568,8 @@ class Man : public Person
     bool _stanceKeyHeld = false;  // up or down held (a launcher's or binoculars' one change a press)
     Vector3 _areaFireAt = VZero; // SetAreaFire
     float _areaFireUntil = -1;
+    float _areaClearCheck = -1; // the line of fire to it checked for friends then
+    bool _areaClear = true;
     void ThrowLoadedCase();
     CloudletSource _muzzleFlash; // for weapons without a "zasleh" flash of their own
 
