@@ -13607,6 +13607,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     cfg << "\tclass Vehicle: Default\n\t{\n\t};\n\tclass m2_medium: Vehicle\n\t{\n\t\tsections[]={" << beltSections
         << "};\n\t};\n\tclass nsv: Vehicle\n\t{\n\t\tsections[]={" << beltSections
         << "};\n\t};\n\tclass ags17: Vehicle\n\t{\n\t\tsections[]={" << beltSections << "};\n\t};\n";
+    // the T-72: its commander's NSV and cupola, stowed or turned round with him
+    // out (Tank::Animate shows the one for his hatch)
+    cfg << "\tclass Tank: Vehicle\n\t{\n\t};\n\tclass t72: Tank\n\t{\n\t\tsectionsInherit=\"Tank\";\n"
+           "\t\tsections[]={\"nsv_in\",\"nsv_out\",\"cupola_in\",\"cupola_out\"};\n\t};\n";
     // the parts of the weapons with attachments: hidden by sections of their own
     for (const auto& [weapon, parts] : GBlendParts)
     {
