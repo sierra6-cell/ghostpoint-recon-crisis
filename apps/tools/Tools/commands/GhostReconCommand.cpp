@@ -4635,6 +4635,10 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Mp2/Character/Allied/ica_us_sniper_cuba.chr", "us_sniper_it", "ic_"},
     {"Mods/Origmiss/Character/Allied/npc_us_soldier.chr", "us_soldier", ""},
     {"Mods/Origmiss/Character/Allied/npc_us_tanker.chr", "us_tanker", ""},
+    // the US pilots (each its own head picture), the stock pilot's helmet put on
+    {"Mods/Origmiss/Character/Allied/npc_us_pilots_1ver.chr", "us_pilot1", "p1_"},
+    {"Mods/Origmiss/Character/Allied/npc_us_pilots_2ver.chr", "us_pilot2", "p2_"},
+    {"Mods/Origmiss/Character/Allied/npc_us_pilots_3ver.chr", "us_pilot3", "p3_"},
     {"Mods/Mp2/Character/specialists/buzz_gordon_cuba.chr", "us_gordon", "sc_"},
     {"Mods/Origmiss/Character/RS_north/rs_north_aksh.chr", "ru_aksh", "rn_"},
     {"Mods/Origmiss/Character/RS_north/rs_north_garm.chr", "ru_guard", "rn_"},
@@ -4746,6 +4750,7 @@ const SoldierModels SoldierModelPools[] = {
     {"SoldierWAA", {"us_demolition", "us_demolition_it"}},
     {"SoldierWMiner", {"us_demolition", "us_demolition_it"}},
     {"SoldierWSniper", {"us_sniper", "us_sniper_it"}},
+    {"SoldierWPilot", {"us_pilot1", "us_pilot2", "us_pilot3"}},
     {"SoldierWLAWSniper", {"us_sniper", "us_sniper_it"}},
     // the Black Ops: any of Ghost Recon's US (male) specialists
     {"SoldierWSaboteur", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
@@ -4851,7 +4856,8 @@ const EastSoldier WestSoldiers[] = {
     // (crews: the MP5 with its collapsible stock, unsuppressed)
     {"SoldierWCrew", "SoldierWB", "us_tanker", R"("GR_MP5_x","Throw","Put")",
      R"("GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5")"},
-    {"SoldierWPilot", "SoldierWB", nullptr, nullptr, nullptr},
+    // (pilots: Ghost Recon's, with the stock pilot's helmet, their stock kit)
+    {"SoldierWPilot", "SoldierWB", "us_pilot1", nullptr, nullptr},
     // the Black Ops: Ghost Recon specialists with suppressed MP5s (the user's,
     // GR_MP5_s; any combination theirs to pick, the IR laser too) and M9s
     {"SoldierWSaboteur", "SoldierWB", "bo_stone", R"("GR_MP5_s","GR_M9SD","Throw","Put")",
@@ -13959,6 +13965,212 @@ bool AddChinStrap(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::set
     return true;
 }
 
+// The stock US pilot's flight helmet and visor (data3d\mc pilotw2.p3d, its
+// most detailed LOD: the head's faces with the helmet's and the visor's
+// textures), for the Ghost Recon pilots (AddPilotHelmet), and the stock head's
+// face (its xicht texture) it is fitted by.
+struct PilotHelmet
+{
+    std::vector<Poseidon::Asset::Formats::MLOD::WriterFace> faces;
+    std::vector<Poseidon::Asset::Formats::MLOD::WriterLod::Point> points;
+    std::vector<Poseidon::Asset::Formats::MLOD::WriterLod::Normal> normals;
+    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f}; // the stock face
+    float forward = 1; // the stock head's forward along Z (where the visor is)
+};
+PilotHelmet GPilotHelmet;
+
+void LoadPilotHelmet(const fs::path& cwaDir, const fs::path& work)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    GPilotHelmet = PilotHelmet();
+    const fs::path out = work / "pilothelmet";
+    fs::create_directories(out);
+    PboCommand::Extract((cwaDir / "Dta" / "Data3D.pbo").string(), out.string(), "mc pilotw2");
+    const fs::path model = out / "mc pilotw2.p3d";
+    if (!fs::exists(model))
+    {
+        std::cerr << "  warning: no stock pilot model, the Ghost Recon pilots go bare-headed" << std::endl;
+        return;
+    }
+    auto lods = MLOD::OdolToMlod(model.string());
+    const MLOD::WriterLod* detailed = nullptr;
+    for (const auto& lod : lods)
+    {
+        if (lod.resolution < 900 && (!detailed || lod.resolution < detailed->resolution))
+        {
+            detailed = &lod;
+        }
+    }
+    if (!detailed)
+    {
+        return;
+    }
+    const MLOD::WriterSelection* head = nullptr;
+    for (const auto& s : detailed->selections)
+    {
+        head = s.name == "hlava" ? &s : head;
+    }
+    if (!head)
+    {
+        return;
+    }
+    std::map<int, int> copied;
+    float visorZ = 0, midZ = 0;
+    int visorN = 0, faceN = 0;
+    for (size_t f = 0; f < detailed->faces.size(); f++)
+    {
+        const auto& face = detailed->faces[f];
+        bool inHead = f < head->faces.size() && head->faces[f];
+        for (const auto& v : face.vertices)
+        {
+            inHead = inHead && head->pointWeights[v.point] >= 0.5f;
+        }
+        if (!inHead)
+        {
+            continue;
+        }
+        const std::string t = Lower(fs::path(face.texture).stem().string());
+        if (t.find("xicht") != std::string::npos)
+        {
+            for (const auto& v : face.vertices)
+            {
+                const auto& p = detailed->points[v.point];
+                const float c[3] = {p.x, p.y, p.z};
+                for (int k = 0; k < 3; k++)
+                {
+                    GPilotHelmet.lo[k] = std::min(GPilotHelmet.lo[k], c[k]);
+                    GPilotHelmet.hi[k] = std::max(GPilotHelmet.hi[k], c[k]);
+                }
+                midZ += p.z;
+                faceN++;
+            }
+            continue;
+        }
+        if (t != "00002mc_pilotw2" && t != "00000mc_pilotw2" && t != "civilista_bryle")
+        {
+            continue;
+        }
+        MLOD::WriterFace copy = face;
+        for (auto& v : copy.vertices)
+        {
+            auto it = copied.find(v.point);
+            if (it == copied.end())
+            {
+                it = copied.emplace(v.point, static_cast<int>(GPilotHelmet.points.size())).first;
+                GPilotHelmet.points.push_back(detailed->points[v.point]);
+            }
+            if (t == "civilista_bryle")
+            {
+                visorZ += detailed->points[v.point].z;
+                visorN++;
+            }
+            v.point = it->second;
+            GPilotHelmet.normals.push_back(detailed->normals[v.normal]);
+            v.normal = static_cast<int>(GPilotHelmet.normals.size()) - 1;
+        }
+        GPilotHelmet.faces.push_back(copy);
+    }
+    if (faceN > 0 && visorN > 0)
+    {
+        GPilotHelmet.forward = visorZ / visorN > midZ / faceN ? 1.0f : -1.0f;
+    }
+    std::cout << "  the stock pilot's helmet: " << GPilotHelmet.faces.size() << " faces" << std::endl;
+}
+
+// The stock pilot's helmet on a Ghost Recon head: its face (`faceTextures`,
+// on the head bone) and the stock one lined up (middle, size across, which
+// way it faces), the helmet a little larger than that so the hair stays in.
+bool AddPilotHelmet(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::set<std::string>& faceTextures)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    const PilotHelmet& h = GPilotHelmet;
+    if (h.faces.empty() || h.hi[0] <= h.lo[0])
+    {
+        return false;
+    }
+    int head = -1, lip = -1;
+    for (size_t k = 0; k < lod.selections.size(); k++)
+    {
+        head = lod.selections[k].name == "hlava" ? static_cast<int>(k) : head;
+        lip = lod.selections[k].name == "spodni ret" ? static_cast<int>(k) : lip;
+    }
+    if (head < 0)
+    {
+        return false;
+    }
+    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    float lipZ = 0;
+    int lipN = 0, n = 0;
+    for (size_t f = 0; f < lod.faces.size(); f++)
+    {
+        if (!faceTextures.count(Lower(lod.faces[f].texture)))
+        {
+            continue;
+        }
+        for (const auto& v : lod.faces[f].vertices)
+        {
+            if (lod.selections[head].pointWeights[v.point] < 0.5f)
+            {
+                continue;
+            }
+            const auto& p = lod.points[v.point];
+            const float c[3] = {p.x, p.y, p.z};
+            for (int k = 0; k < 3; k++)
+            {
+                lo[k] = std::min(lo[k], c[k]);
+                hi[k] = std::max(hi[k], c[k]);
+            }
+            n++;
+            if (lip >= 0 && lod.selections[lip].pointWeights[v.point] > 0)
+            {
+                lipZ += p.z;
+                lipN++;
+            }
+        }
+    }
+    if (n < 20)
+    {
+        return false;
+    }
+    const float mid[3] = {(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+    const float smid[3] = {(h.lo[0] + h.hi[0]) / 2, (h.lo[1] + h.hi[1]) / 2, (h.lo[2] + h.hi[2]) / 2};
+    const float forward = lipN > 0 ? (lipZ / lipN > mid[2] ? 1.0f : -1.0f) : h.forward;
+    const float turn = forward == h.forward ? 1.0f : -1.0f; // half round about the vertical
+    const float scale = (hi[0] - lo[0]) / (h.hi[0] - h.lo[0]) * 1.04f;
+    const int firstPoint = static_cast<int>(lod.points.size());
+    const int firstNormal = static_cast<int>(lod.normals.size());
+    for (const auto& p : h.points)
+    {
+        lod.points.push_back({mid[0] + (p.x - smid[0]) * scale * turn, mid[1] + (p.y - smid[1]) * scale,
+                              mid[2] + (p.z - smid[2]) * scale * turn, 0});
+    }
+    for (const auto& nn : h.normals)
+    {
+        lod.normals.push_back({nn.x * turn, nn.y, nn.z * turn});
+    }
+    const size_t firstFace = lod.faces.size();
+    for (MLOD::WriterFace face : h.faces)
+    {
+        for (auto& v : face.vertices)
+        {
+            v.point += firstPoint;
+            v.normal += firstNormal;
+        }
+        lod.faces.push_back(face);
+    }
+    for (auto& s : lod.selections)
+    {
+        s.pointWeights.resize(lod.points.size(), 0.0f);
+        s.faces.resize(lod.faces.size(), false);
+        if (s.name == "hlava")
+        {
+            std::fill(s.pointWeights.begin() + firstPoint, s.pointWeights.end(), 1.0f);
+            std::fill(s.faces.begin() + firstFace, s.faces.end(), true);
+        }
+    }
+    return true;
+}
+
 GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::string& prefix, const fs::path& staging,
                        GR::CamoPattern jacket = GR::CamoPattern::None, GR::CamoPattern trousers = GR::CamoPattern::None,
                        uint32_t camoSeed = 0)
@@ -14324,6 +14536,16 @@ GR::Model BuildSoldier(const fs::path& chr, const std::string& name, const std::
             }
         }
     }
+    // the Ghost Recon pilots: the stock pilot's flight helmet on (the visual LODs)
+    if (name.rfind("us_pilot", 0) == 0)
+    {
+        int on = 0;
+        for (auto& lod : lods)
+        {
+            on += lod.resolution < 900 && AddPilotHelmet(lod, faceTextures) ? 1 : 0;
+        }
+        std::cout << "  " << name << ": the stock pilot's helmet on " << on << " LODs" << std::endl;
+    }
     auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod(lods);
     std::ofstream(staging / (name + ".p3d"), std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -14604,6 +14826,7 @@ void SetupMod(CLI::App& gr)
 
                 // Soldier models and textures: the Ghost Recon US kits, and the
                 // Russians that replace Cold War Assault's Soviet infantry.
+                LoadPilotHelmet(cwaDir, stagingRoot); // (for the pilots among the extra soldiers)
                 GR::Model skeleton = BuildSoldier(chr, "us_rifleman", "", staging);
                 for (const auto& c : ExtraSoldiers)
                 {
