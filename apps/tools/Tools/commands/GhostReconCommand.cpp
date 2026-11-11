@@ -14161,6 +14161,9 @@ bool AddPilotHelmet(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::s
             v.point += firstPoint;
             v.normal += firstNormal;
         }
+        // (the binarized stock model's faces wind the other way round from an
+        // editable one's: as they came, the helmet showed only from inside)
+        std::reverse(face.vertices.begin(), face.vertices.end());
         lod.faces.push_back(face);
     }
     for (auto& s : lod.selections)
