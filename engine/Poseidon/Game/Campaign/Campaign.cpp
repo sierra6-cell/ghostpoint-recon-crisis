@@ -141,6 +141,43 @@ struct Lift
     float nextLandOrder = 0; // and one that has not landed is told to again
 };
 std::vector<Lift> s_lifts;
+
+// The air war in a mission: the helicopters sent (our Cobra with an assault,
+// a defence, a rescue or as a hunt's spotter; their Hind to a strategic site
+// or after our downed crew), whether each was lost and where, and its crew
+// (alive on the ground at the end: a crew down, CampaignModel's Downed).
+struct Aircraft
+{
+    OLink<EntityAI> heli;
+    OLink<AIGroup> crew;
+    std::vector<OLink<EntityAI>> men;
+    bool ours = true;
+    std::string name; // "Cobra", "Hind"
+    bool spotter = false;
+    bool lost = false;
+    Pos wreck;
+};
+std::vector<Aircraft> s_aircraft;
+float s_ourAirAt = -1, s_enemyAirAt = -1; // when each comes in (-1: not yet due, or come)
+bool s_ourAirSent = false, s_enemyAirSent = false;
+// a rescue's or a hunt's crew on the ground, each man's state
+enum class CrewState
+{
+    Free,      // hiding (ours) or making for their lines (theirs)
+    WithUs,    // ours: following the team
+    GaveUp,    // theirs: hands up, waiting to be taken
+    Taken,     // theirs: prisoner
+    Escaped,   // theirs: back with their own
+};
+std::vector<OLink<EntityAI>> s_crew;
+std::vector<CrewState> s_crewState;
+Pos s_crewGoal;          // a hunt's: the garrison they make for
+float s_nextSighting = 0; // a hunt's spotter: its next call
+void BuildRescue();
+void BuildHunt();
+int CrewCount(CrewState state, bool alive = true);
+int CrewDead();
+float s_missionStartClock = 0; // (s_clock when it was built)
 bool s_onGround = true; // the team is on the island: the mission area counts
 int s_sightingMarkers = 0;
 bool s_night = false; // the running mission is at night (NVGs)
@@ -1572,7 +1609,9 @@ void MarkMission()
     // the objective first, where it is; what intel says about its garrison
     // goes in its text rather than in a marker of its own on top of it
     const bool defend = s_mission.type == MissionType::Defend;
-    std::string objective = (defend ? "Objective: hold " : assault ? "Objective: take " : "Objective: recon ") + name;
+    std::string objective = s_mission.type == MissionType::Rescue ? std::string("Objective: the crash site, the crew near it")
+                            : s_mission.type == MissionType::Hunt ? std::string("The crash site (the crew left it)")
+                            : (defend ? "Objective: hold " : assault ? "Objective: take " : "Objective: recon ") + name;
     if (const Intel* own = s_state.FindIntel(s_mission.targetUnitId))
     {
         objective += own->low == own->high ? " (intel: " + std::to_string(own->low) + ")"
@@ -2556,6 +2595,12 @@ void BuildMission()
     s_defendSince = s_lastAttackerNear = s_clock;
     s_objectiveLostSince = -1;
     s_lifts.clear();
+    s_aircraft.clear();
+    s_ourAirAt = s_enemyAirAt = -1;
+    s_ourAirSent = s_enemyAirSent = false;
+    s_crew.clear();
+    s_crewState.clear();
+    s_missionStartClock = s_clock;
     s_onGround = true;
     s_squads.clear();
     s_m2Phase = M2Phase::None;
@@ -2897,6 +2942,15 @@ void BuildMission()
     if (s_mission.m2Team)
     {
         SpawnM2Team();
+    }
+    // a rescue's crew and the search for them; a hunt's crew on the run
+    if (s_mission.type == MissionType::Rescue)
+    {
+        BuildRescue();
+    }
+    else if (s_mission.type == MissionType::Hunt)
+    {
+        BuildHunt();
     }
     int enemy = 0;
     for (const Spawned& s : s_spawned)
@@ -4840,6 +4894,31 @@ void Finish(bool won)
     {
         r.fireTeamLost.push_back(int(squad.soldiers.size()) - CountAlive(squad.soldiers));
     }
+    // the air war: each aircraft lost and its crew alive at the end; a
+    // rescue's crew brought out, a hunt's taken
+    for (const Aircraft& air : s_aircraft)
+    {
+        if (!air.lost)
+        {
+            continue;
+        }
+        int alive = 0;
+        for (const auto& man : air.men)
+        {
+            alive += Alive(man) ? 1 : 0;
+        }
+        r.aircraftDown.push_back({air.ours ? Side::West : Side::East, air.wreck, alive, air.name});
+    }
+    if (s_mission.type == MissionType::Rescue)
+    {
+        r.crewRescued = CrewCount(CrewState::WithUs);
+        r.crewKilled = CrewDead();
+    }
+    else if (s_mission.type == MissionType::Hunt)
+    {
+        r.crewCaptured = CrewCount(CrewState::Taken) + CrewCount(CrewState::GaveUp);
+        r.crewKilled = CrewDead();
+    }
     PlayMusic(!won ? MusicDefeat : s_mission.type == MissionType::Recon ? MusicReconDone : MusicVictory, 2);
     s_debrief = Apply(s_state, s_mission, r);
     // the enemy's turn: what it did that we could see
@@ -5282,6 +5361,442 @@ void UpdateDefend(float now)
     }
 }
 
+// --- the air war --------------------------------------------------------------
+
+// `metres` from `from` towards `to`.
+Pos Towards(Pos from, Pos to, float metres)
+{
+    return Away(from, to, -metres);
+}
+
+// The nearest site `side` holds (but `except`).
+const Site* NearestOwnedSite(Pos p, Side side, int except = -1)
+{
+    const Site* best = nullptr;
+    for (const Site& site : s_state.sites)
+    {
+        if (site.owner == side && site.id != except && (!best || Distance(site.pos, p) < Distance(best->pos, p)))
+        {
+            best = &site;
+        }
+    }
+    return best;
+}
+
+// The game's class for an aircraft's name.
+const char* AircraftClass(const std::string& name)
+{
+    return name == "Hind" ? "Mi24" : name == "Black Hawk" ? "UH60" : "Cobra";
+}
+
+// A helicopter flying in from `from` to `over`: its crew of two (pilot and
+// gunner) made on dry ground near and moved in, to search and destroy there
+// (a spotter: circling it, holding its fire).
+void SpawnAircraft(bool ours, Pos from, Pos over, bool spotter)
+{
+    const std::string name = ours ? "Cobra" : "Hind";
+    Ref<Entity> veh = NewNonAIVehicle(AircraftClass(name), nullptr);
+    EntityAI* heli = dyn_cast<EntityAI>(veh.GetRef());
+    AIGroup* crew = heli && GLandscape ? NewGroup(ours ? TWest : TEast, from) : nullptr;
+    if (!heli || !crew)
+    {
+        return;
+    }
+    const float dir = std::atan2(over.x - from.x, over.z - from.z);
+    Matrix3 orient;
+    orient.SetUpAndDirection(VUp, Vector3(std::sin(dir), 0, std::cos(dir)));
+    Matrix4 transform;
+    transform.SetOrientation(orient);
+    transform.SetPosition(Vector3(from.x, 0, from.z));
+    heli->SetTransform(transform);
+    const float y = GLandscape->SurfaceYAboveWater(from.x, from.z) + heli->MakeAirborne() + 40;
+    transform.SetPosition(Vector3(from.x, y, from.z));
+    heli->SetTransform(transform);
+    heli->Init(transform);
+    GWorld->AddVehicle(heli);
+
+    Aircraft air;
+    air.heli = heli;
+    air.crew = crew;
+    air.ours = ours;
+    air.name = name;
+    air.spotter = spotter;
+    const std::string h = "gpcampair" + std::to_string(s_aircraft.size());
+    GWorld->GetGameState()->VarSet(h.c_str(), GameValueExt(static_cast<Object*>(heli)));
+    const Pos ground = Nearest(over, 1500, StandingGround);
+    const char* pilot = ours ? "SoldierWPilot" : "SoldierEPilot";
+    ::CreateUnit(crew, pilot, ToVector(ground), "", ours ? 0.7f : 0.6f, RankLieutnant);
+    ::CreateUnit(crew, pilot, ToVector(ground), "", ours ? 0.7f : 0.6f, RankSergeant);
+    std::string orders = "((units gpcampgroup) select 0) moveInDriver " + h + "; ((units gpcampgroup) select 1) moveInGunner " +
+                         h + "; ";
+    if (spotter)
+    {
+        // round the area at 250 m, holding its fire
+        orders += "gpcampgroup setBehaviour \"CARELESS\"; gpcampgroup setCombatMode \"BLUE\"; " + h + " flyInHeight 250";
+        const std::vector<Pos> round = Circle(over, 700, 6);
+        for (const Pos& p : round)
+        {
+            orders += "; gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(p) + ", 0]; gpcampwp setWaypointType \"MOVE\"";
+        }
+        orders += "; gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(round.front()) +
+                  ", 0]; gpcampwp setWaypointType \"CYCLE\"";
+    }
+    else
+    {
+        orders += "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"; " + h +
+                  " flyInHeight 60; gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(over) +
+                  ", 100]; gpcampwp setWaypointType \"SAD\"";
+    }
+    Waypoints(crew, orders);
+    for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+    {
+        if (AIUnit* unit = crew->UnitWithID(id))
+        {
+            air.men.push_back(OLink<EntityAI>(unit->GetPerson()));
+        }
+    }
+    LOG_INFO(Mission, "Campaign: {} {} comes in from {:.0f} m{}", ours ? "our" : "an enemy", name,
+             Distance(from, over), spotter ? " (spotting)" : "");
+    s_aircraft.push_back(std::move(air));
+}
+
+// The air war each second: the helicopters due come in (ours when the
+// assault opens, or a minute in; theirs a few minutes after), and each one
+// lost is noted where it came down.
+void UpdateAir()
+{
+    Person* player = GWorld->PlayerOn();
+    const Pos at = player ? ToPos(player->Position()) : s_mission.objective;
+    const bool assault = s_mission.type == MissionType::Assault;
+    if (s_mission.airSupport && !s_ourAirSent && s_ourAirAt < 0 && s_onGround && (!assault || s_assaulting))
+    {
+        s_ourAirAt = s_clock + (assault ? 45 : 60);
+    }
+    if (s_ourAirAt >= 0 && s_clock >= s_ourAirAt && !s_ourAirSent)
+    {
+        s_ourAirSent = true;
+        const Site* base = NearestOwnedSite(s_mission.objective, Side::West);
+        const Pos from = base ? Towards(s_mission.objective, base->pos, 3000) : Away(s_mission.objective, s_mission.insertion, -3000);
+        SpawnAircraft(true, from, s_mission.type == MissionType::Hunt ? s_mission.objective : s_mission.objective,
+                      s_mission.type == MissionType::Hunt);
+        if (s_mission.type != MissionType::Hunt)
+        {
+            Hint("Our Cobra is inbound to the objective.");
+        }
+    }
+    if (s_mission.enemyAir && !s_enemyAirSent && s_enemyAirAt < 0 && s_onGround &&
+        (assault ? s_assaulting : s_clock - s_missionStartClock > 240))
+    {
+        s_enemyAirAt = s_clock + 120 + 120 * float(GRandGen.RandomValue());
+    }
+    if (s_enemyAirAt >= 0 && s_clock >= s_enemyAirAt && !s_enemyAirSent)
+    {
+        s_enemyAirSent = true;
+        const Site* theirs = NearestOwnedSite(s_mission.objective, Side::East, s_mission.siteId);
+        const Pos from = theirs ? Towards(s_mission.objective, theirs->pos, 3500) : Away(s_mission.objective, s_mission.insertion, 3500);
+        SpawnAircraft(false, from, at, false);
+        RadioHq("GP_HqBeCareful");
+        Hint("Enemy helicopter inbound.");
+    }
+    for (Aircraft& air : s_aircraft)
+    {
+        EntityAI* heli = air.heli;
+        if (air.lost)
+        {
+            continue;
+        }
+        bool down = !heli || heli->IsDammageDestroyed();
+        if (!down)
+        {
+            const Vector3 p = heli->Position();
+            const bool landed = p.Y() - GLandscape->SurfaceYAboveWater(p.X(), p.Z()) < 4;
+            down = landed && (!heli->IsAbleToMove() || heli->GetTotalDammage() > 0.6f);
+        }
+        if (!down)
+        {
+            continue;
+        }
+        air.lost = true;
+        air.wreck = heli ? ToPos(heli->Position()) : s_mission.objective;
+        int alive = 0;
+        for (const auto& man : air.men)
+        {
+            alive += Alive(man) ? 1 : 0;
+        }
+        LOG_INFO(Mission, "Campaign: {} {} down at {} ({} of its crew alive)", air.ours ? "our" : "the enemy", air.name,
+                 GridText(air.wreck), alive);
+        Hint(air.ours ? "Our " + air.name + " is down at " + GridText(air.wreck) + "."
+                      : "The enemy " + air.name + " is down at " + GridText(air.wreck) + ".");
+        if (air.ours)
+        {
+            RadioHq("GP_HqBeCareful");
+        }
+    }
+}
+
+// A rescue: the wreck, its crew hiding near it, and the enemy out looking
+// for them (from the nearest garrisons, the far side of the wreck).
+void BuildRescue()
+{
+    const Downed* downed = FindDowned(s_state, s_mission.downedId);
+    const int crew = downed ? std::max(1, downed->crew) : 2;
+    const std::string name = downed ? downed->aircraft : "Cobra";
+    const Pos wreck = s_mission.objective;
+    Exec("gpcampobj = \"" + std::string(AircraftClass(name)) + "\" createVehicle " + ScriptPos(wreck) +
+         "; gpcampobj setDamage 1");
+    // the crew in the nearest cover, 40-80 m from the wreck
+    Pos hide = Nearest(Away(wreck, s_mission.insertion, 60), 120, StandingGround);
+    for (float r = 40; r <= 120; r += 20)
+    {
+        const Pos p = Nearest(Away(wreck, s_mission.insertion, r), 60, StandingGround);
+        if (Woods(p))
+        {
+            hide = p;
+            break;
+        }
+    }
+    AIGroup* group = NewGroup(TWest, hide);
+    s_crew.clear();
+    s_crewState.clear();
+    if (group)
+    {
+        for (int i = 0; i < crew; i++)
+        {
+            ::CreateUnit(group, "SoldierWPilot", ToVector({hide.x + 2.f * i, hide.z}), "", 0.6f,
+                         i == 0 ? RankLieutnant : RankSergeant);
+        }
+        Waypoints(group, "gpcampgroup setBehaviour \"STEALTH\"; gpcampgroup setCombatMode \"GREEN\"; "
+                         "{_x setUnitPos \"DOWN\"; _x stop true} forEach units gpcampgroup");
+        for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+        {
+            if (AIUnit* unit = group->UnitWithID(id))
+            {
+                s_crew.push_back(OLink<EntityAI>(unit->GetPerson()));
+                s_crewState.push_back(CrewState::Free);
+            }
+        }
+    }
+    // the search: a squad from the nearest garrison, from the far side, and
+    // a second once the enemy is on guard
+    const Unit* garrison = nullptr;
+    float best = 1e10f;
+    for (const Unit& u : s_state.units)
+    {
+        if (u.side == Side::East && u.strength > 0 && u.siteId >= 0 && Distance(u.pos, wreck) < best)
+        {
+            garrison = &u;
+            best = Distance(u.pos, wreck);
+        }
+    }
+    const int parties = EnemyPosture(s_state) >= 1 ? 2 : 1;
+    for (int k = 0; k < parties; k++)
+    {
+        const Pos from = k == 0 ? Away(wreck, s_mission.insertion, 900)
+                                : Nearest(Away(wreck, {wreck.x + (wreck.z - s_mission.insertion.z), wreck.z - (wreck.x - s_mission.insertion.x)}, 800),
+                                          200, StandingGround);
+        if (!garrison)
+        {
+            break; // (no garrison left to send anyone)
+        }
+        Spawned search = SpawnGroup(TEast, garrison->id, k == 0 ? 6 : 4, from, 12, 0.5f);
+        Waypoints(search.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"; "
+                                "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(wreck) +
+                                    ", 30]; gpcampwp setWaypointType \"SAD\"");
+        s_spawned.push_back(std::move(search));
+    }
+    LOG_INFO(Mission, "Campaign: rescue: {} crew hiding {:.0f} m from the {} wreck, {} search part{}", s_crew.size(),
+             Distance(hide, wreck), name, parties, parties == 1 ? "y" : "ies");
+}
+
+// A hunt: the crew, moved on from the wreck towards the nearest garrison as
+// far as the time since allows (at most 500 m), making for it.
+void BuildHunt()
+{
+    const Downed* downed = FindDowned(s_state, s_mission.downedId);
+    const int crew = downed ? std::max(1, downed->crew) : 2;
+    const Pos wreck = s_mission.objective;
+    const Site* home = NearestOwnedSite(wreck, Side::East);
+    s_crewGoal = home ? home->pos : Away(wreck, s_mission.insertion, 3000);
+    const float walked = std::min(500.f, float(std::max<int64_t>(0, s_mission.start - (downed ? downed->at : s_mission.start))) * 40);
+    const Pos start = Nearest(Towards(wreck, s_crewGoal, std::min(walked, Distance(wreck, s_crewGoal) * 0.5f)), 100,
+                              StandingGround);
+    AIGroup* group = NewGroup(TEast, start);
+    s_crew.clear();
+    s_crewState.clear();
+    if (group)
+    {
+        for (int i = 0; i < crew; i++)
+        {
+            ::CreateUnit(group, "SoldierEPilot", ToVector({start.x + 2.f * i, start.z}), "", 0.5f,
+                         i == 0 ? RankLieutnant : RankSergeant);
+        }
+        Waypoints(group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"NORMAL\"; "
+                         "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(s_crewGoal) +
+                             ", 0]; gpcampwp setWaypointType \"MOVE\"");
+        for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+        {
+            if (AIUnit* unit = group->UnitWithID(id))
+            {
+                s_crew.push_back(OLink<EntityAI>(unit->GetPerson()));
+                s_crewState.push_back(CrewState::Free);
+            }
+        }
+    }
+    s_nextSighting = s_clock + 60;
+    LOG_INFO(Mission, "Campaign: hunt: {} crew {:.0f} m from the wreck, making for {:.0f} m off", s_crew.size(),
+             Distance(start, wreck), Distance(start, s_crewGoal));
+}
+
+int CrewCount(CrewState state, bool alive)
+{
+    int n = 0;
+    for (size_t i = 0; i < s_crew.size(); i++)
+    {
+        n += s_crewState[i] == state && (!alive || Alive(s_crew[i])) ? 1 : 0;
+    }
+    return n;
+}
+
+int CrewDead()
+{
+    int n = 0;
+    for (const auto& man : s_crew)
+    {
+        n += Alive(man) ? 0 : 1;
+    }
+    return n;
+}
+
+// A rescue each second: the crew joins the team when it reaches them, and
+// the mission is done when they are back at the insertion point with it.
+void UpdateRescue(Pos at)
+{
+    for (size_t i = 0; i < s_crew.size(); i++)
+    {
+        EntityAI* man = s_crew[i];
+        if (!Alive(man) || s_crewState[i] != CrewState::Free || Distance(ToPos(man->Position()), at) > 25)
+        {
+            continue;
+        }
+        s_crewState[i] = CrewState::WithUs;
+        GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));
+        Exec("gpcampman stop false; gpcampman setUnitPos \"AUTO\"; [gpcampman] join player");
+        if (CrewCount(CrewState::WithUs) == 1)
+        {
+            ObjectiveStatus(0, "DONE");
+            Hint("You have the crew: bring them back to the insertion point.");
+            RadioHq("GP_HqUnderstood");
+        }
+    }
+    const int alive = int(s_crew.size()) - CrewDead();
+    if (alive == 0)
+    {
+        Hint("The crew is dead. Mission failed.");
+        Finish(false);
+        return;
+    }
+    if (CrewCount(CrewState::WithUs) == alive && Distance(at, s_mission.insertion) < 75)
+    {
+        bool all = true;
+        for (size_t i = 0; i < s_crew.size(); i++)
+        {
+            all = all && (!Alive(s_crew[i]) || Distance(ToPos(s_crew[i]->Position()), s_mission.insertion) < 100);
+        }
+        if (all)
+        {
+            RadioHq("GP_HqGreatWork");
+            Finish(true);
+        }
+    }
+}
+
+// A hunt each second: the spotter's calls (a grid, no marker), a man
+// pinned down with none of his own within 150 m giving up, taken when the
+// team reaches him, and those who reach their lines (or leave the area)
+// getting away. Done when none is left to find.
+void UpdateHunt(Pos at)
+{
+    const Aircraft* spotter = nullptr;
+    for (const Aircraft& air : s_aircraft)
+    {
+        spotter = air.spotter && !air.lost && air.heli ? &air : spotter;
+    }
+    if (spotter && s_clock >= s_nextSighting)
+    {
+        s_nextSighting = s_clock + 90;
+        for (size_t i = 0; i < s_crew.size(); i++)
+        {
+            if (Alive(s_crew[i]) && s_crewState[i] == CrewState::Free)
+            {
+                const Pos p = ToPos(s_crew[i]->Position());
+                const Pos seen{p.x + float(GRandGen.RandomValue() - 0.5f) * 200, p.z + float(GRandGen.RandomValue() - 0.5f) * 200};
+                Hint("Overhead: the crew sighted near " + GridText(seen) + ".");
+                LOG_INFO(Mission, "Campaign: hunt: sighting at {} ({:.0f} m off)", GridText(seen), Distance(seen, p));
+                break;
+            }
+        }
+    }
+    AICenter* east = GWorld->GetCenter(TEast);
+    for (size_t i = 0; i < s_crew.size(); i++)
+    {
+        EntityAI* man = s_crew[i];
+        if (!Alive(man))
+        {
+            continue;
+        }
+        const Pos p = ToPos(man->Position());
+        if (s_crewState[i] == CrewState::Free)
+        {
+            if (Distance(p, s_crewGoal) < 150 || Distance(p, s_mission.centre) > s_mission.boundary + 300)
+            {
+                s_crewState[i] = CrewState::Escaped;
+                GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));
+                Exec("deleteVehicle gpcampman");
+                Hint("One of the crew got away.");
+                LOG_INFO(Mission, "Campaign: hunt: one of the crew got away");
+                continue;
+            }
+            if (UnderFire::SuppressionOf(man) >= UnderFire::PinnedSuppression)
+            {
+                bool help = false;
+                for (const Spawned& s : s_spawned)
+                {
+                    for (const auto& ai : s.soldiers)
+                    {
+                        help = help || (s.unitId >= 0 && Alive(ai) && Distance(ToPos(ai->Position()), p) < 150);
+                    }
+                }
+                if (!help)
+                {
+                    s_crewState[i] = CrewState::GaveUp;
+                    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));
+                    Exec("gpcampman setCaptive true; removeAllWeapons gpcampman; gpcampman stop true; "
+                         "gpcampman setUnitPos \"UP\"");
+                    Hint("One of the crew gives up.");
+                    LOG_INFO(Mission, "Campaign: hunt: one of the crew gives up");
+                }
+            }
+        }
+        if (s_crewState[i] == CrewState::GaveUp && Distance(p, at) < 10)
+        {
+            s_crewState[i] = CrewState::Taken;
+            Hint("Prisoner taken.");
+            RadioHq("GP_HqUnderstood");
+        }
+    }
+    (void)east;
+    const int pending = CrewCount(CrewState::Free) + CrewCount(CrewState::GaveUp);
+    if (pending == 0)
+    {
+        const int taken = CrewCount(CrewState::Taken), dead = CrewDead();
+        if (taken + dead > 0)
+        {
+            RadioHq("GP_HqGreatWork");
+        }
+        Finish(taken + dead > 0);
+    }
+}
+
 void UpdateRunning()
 {
     if (GWorld->GetEndMode() != EMContinue)
@@ -5322,6 +5837,7 @@ void UpdateRunning()
     UpdateCollapse();
     UpdateRadio();
     UpdateFallBack();
+    UpdateAir();
     if (s_phase != Phase::Running)
     {
         return;
@@ -5481,6 +5997,16 @@ void UpdateRunning()
         return;
     }
 
+    if (s_mission.type == MissionType::Rescue)
+    {
+        UpdateRescue(at);
+        return;
+    }
+    if (s_mission.type == MissionType::Hunt)
+    {
+        UpdateHunt(at);
+        return;
+    }
     // recon: see the garrison (or that there is none), then get back out
     if (!s_reconSeen)
     {
@@ -5980,7 +6506,7 @@ void DrawStrategic()
         return;
     }
     static const std::pair<uint32_t, const char*> gives[] = {
-        {FeatureAirfield, "precision strikes, parachute insertions (to come)"},
+        {FeatureAirfield, "two more helicopters for the side holding it"},
         {FeatureMilitaryBase, "+10 manpower a turn; heavier armour (to come)"},
         {FeaturePort, "+15 requisition, +5 manpower a turn"},
         {FeatureFuel, "heavier armour (to come)"},
@@ -6005,6 +6531,28 @@ void DrawStrategic()
                 ImGui::TextColored(ImColor(Dim), "    %s", text);
             }
         }
+    }
+}
+
+// The air war: our helicopters, theirs as far as we know, our aircrew held.
+void DrawAir()
+{
+    if (!ImGui::CollapsingHeader("AIR"))
+    {
+        return;
+    }
+    ImGui::TextColored(ImColor(Friendly), "Cobras with the task force: %d of %d", s_state.westAir,
+                       AirCap(s_state, Side::West));
+    ImGui::TextColored(ImColor(Hostile), "Enemy Hinds: about %d", s_state.eastAir);
+    for (const Prisoners& p : s_state.prisoners)
+    {
+        const Site* site = s_state.FindSite(p.siteId);
+        ImGui::TextColored(ImColor(Text), "%d of our aircrew held prisoner at %s (freed when it is taken)", p.count,
+                           site ? site->name.c_str() : "an enemy site");
+    }
+    if (s_state.turn < s_state.eastAlertUntil)
+    {
+        ImGui::TextColored(ImColor(Dim), "The enemy is on alert from what its crews saw.");
     }
 }
 
@@ -6486,6 +7034,18 @@ void Draw()
                         s_offers[i].m2Team = m2;
                     }
                 }
+                // a Cobra, sent for this mission only
+                if (o.airAvailable)
+                {
+                    bool air = o.airSupport;
+                    const std::string label = "Send a Cobra (" + std::to_string(AirSupportCost) + " manpower; " +
+                                              std::to_string(s_state.westAir) +
+                                              " with the task force): it comes in when the assault opens";
+                    if (ImGui::Checkbox(label.c_str(), &air))
+                    {
+                        s_offers[i].airSupport = air;
+                    }
+                }
                 ImGui::PopTextWrapPos();
                 ImGui::Unindent();
                 ImGui::Spacing();
@@ -6499,6 +7059,7 @@ void Draw()
         ImGui::Separator();
         DrawArmory();
         DrawStrategic();
+        DrawAir();
         DrawCasualties();
         ImGui::Spacing();
         ImGui::Separator();
