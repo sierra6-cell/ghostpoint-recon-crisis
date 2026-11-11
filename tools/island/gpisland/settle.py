@@ -75,6 +75,8 @@ class SettleReport:
     signs: int = 0
     lamps: int = 0
     road_ends_joined: int = 0
+    road_ends_looped: int = 0  # joined to another dead end further off
+    road_ends_capped: int = 0  # given a house or a farm at the end
     masts: int = 0
     paved: int = 0  # ground cells given the town-square paving
     square: list[str] = field(default_factory=list)  # what stands round the city's main square
@@ -106,7 +108,7 @@ class SettleReport:
             lines += [f"  farm: {f.buildings} buildings at ({f.x:.0f}, {f.z:.0f})" for f in self.farms]
         lines.append(f"Forest floor: {self.forest_added} forest blocks added, {self.forest_blocked} cells left bare by a road or building")
         lines.append(f"Power poles: {self.poles}; street lamps: {self.lamps}; road signs: {self.signs}; "
-                     f"radio masts: {self.masts}; road ends joined: {self.road_ends_joined}; paved ground cells: {self.paved}")
+                     f"radio masts: {self.masts}; road ends joined: {self.road_ends_joined}, looped: {self.road_ends_looped}, ended at a house or farm: {self.road_ends_capped}; paved ground cells: {self.paved}")
         if self.joined:
             lines.append("Towns joined into one by new streets: " + ", ".join(self.joined))
         lines.append(f"Hamlets ({len(self.hamlets)}):")
@@ -405,10 +407,10 @@ class World:
         """Set a building's base on the lowest ground under it (the uphill side goes into the
         slope, as on stock islands), when the stock islands tell how high its origin sits.
         Otherwise it stays high and the engine drops its origin onto the ground on load."""
-        if math.isnan(b.ground_offset):
+        if math.isnan(b.seat_offset):
             return
         low = min(self.island.height_at(cx, cz, self.g) for cx, cz in r.corners() + [(r.x, r.z)])
-        o.matrix[10] = low + b.ground_offset
+        o.matrix[10] = low + b.seat_offset
 
     def remove(self, o: WorldObject) -> None:
         self.gone.add(id(o))
@@ -1034,6 +1036,68 @@ def join_road_ends(world: World, reach: float = 45.0) -> None:
             continue
         used |= {i, j}
         world.report.road_ends_joined += 1
+    # further apart, two dead ends that point at each other make a loop
+    for d, i, j in pairs:
+        if d <= reach or d > LOOP_REACH or i in used or j in used:
+            continue
+        (a, arm_a, kind), (b, arm_b, _) = ends[i], ends[j]
+        if not (_facing_point(arm_a, arm_b[0], arm_b[1]) and _facing_point(arm_b, arm_a[0], arm_a[1])):
+            continue
+        mark = len(world.journal)
+        world.remove_road(a)
+        world.remove_road(b)
+        mid = ((arm_a[0] + arm_b[0]) / 2, (arm_a[1] + arm_b[1]) / 2)
+        if _close_road(world, arm_a, arm_b, [mid], "cesta" if kind == "cesta" else "asfaltka") is None:
+            world.undo(mark)
+            continue
+        used |= {i, j}
+        world.report.road_ends_looped += 1
+    # the rest end at something: a house in town, a farm out in the country
+    for k, (o, arm, kind) in enumerate(ends):
+        if k in used or id(o) in world.gone:
+            continue
+        if _end_at_something(world, arm):
+            world.report.road_ends_capped += 1
+
+
+LOOP_REACH = 220.0  # metres between two dead ends that may be joined into a loop
+END_REACH = 40.0  # a dead end with a building this close already ends at something
+
+
+def _facing_point(arm, x: float, z: float, within: float = math.radians(60)) -> bool:
+    ax, az, a = arm
+    b = roads._heading(x - ax, z - az)
+    return abs(roads._wrap(b - a)) <= within
+
+
+def _end_at_something(world: World, arm) -> bool:
+    """A house facing the end of a town street, or a farm at the end of a country road.
+    False if there is already a building at the end, or no room."""
+    x, z, a = arm
+    ux, uz = math.sin(a), math.cos(a)
+    ex, ez = x + ux * 6.25, z + uz * 6.25
+    cat = world.catalogue
+    near = 0
+    for o in world.island.objects + world.new:
+        if id(o) in world.gone or world.cls.kind(o.name) != "building":
+            continue
+        d = math.hypot(o.x - ex, o.z - ez)
+        if d < END_REACH:
+            return False
+        if d < 150.0:
+            near += 1
+    mark = len(world.journal)
+    if near >= 3:  # in town: a house at the end of the street, door to it
+        houses = [b for b in cat.values() if b.usable and b.role in ("small house", "big house")]
+        for b in world.rng.sample(houses, k=min(4, len(houses))):
+            if _lot(world, b, ex, ez, ux, uz, None):
+                return True
+        world.undo(mark)
+        return False
+    if farmstead(world, ex + ux * 45.0, ez + uz * 45.0, ux, uz) >= 3:
+        return True
+    world.undo(mark)
+    return False
 
 
 # ---------------------------------------------------------------- hamlets
