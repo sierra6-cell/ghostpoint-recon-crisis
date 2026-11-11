@@ -64,6 +64,10 @@ class TankType: public TankOrCarType
 	Vector3 _comGunPos = VZero, _comGunDir = VForward;
 	// infrared searchlights: "ir commander" (on the cupola) and "ir gunner" (by
 	// the gun), seen only through night vision
+	// its two looks: "nsv_in" stowed pointing back (the commander in, his
+	// sights forward: not to be fired), "nsv_out" turned round with him out
+	// at it (the one that elevates and fires)
+	AnimationSection _nsvIn, _nsvOut;
 	bool _irCommander = false, _irGunner = false;
 	Vector3 _irCommanderPos = VZero, _irGunnerPos = VZero;
 

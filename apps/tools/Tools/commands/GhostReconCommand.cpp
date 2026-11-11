@@ -6662,6 +6662,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         float u[3], v[3];
         std::string texture;
         bool elevates; // with the gun (not its mount)
+        bool out;      // the turned-out one (half round, working), else the stowed one (as modelled)
     };
     std::vector<NsvTri> nsvTris;
     MLOD::WriterLod::Point nsvMuzzle{}, nsvPivot{}, irCommander{}, irGunner{};
@@ -6749,18 +6750,26 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                     }
                     for (const auto& f : mesh.faces)
                     {
-                        NsvTri tri;
-                        tri.texture = texture;
-                        tri.elevates = !mount;
-                        for (int c = 0; c < 3; c++)
+                        // twice: stowed as modelled (pointing back, the
+                        // commander's sights forward, turned in) and turned
+                        // half round for the commander out at it
+                        for (const bool out : {false, true})
                         {
-                            tri.p[c] = turn(object.positions[f.position[c]]);
-                            const GR::Vec3& n = mesh.normals[f.corner[c]];
-                            tri.n[c] = {-n.x, n.z, -n.y};
-                            tri.u[c] = mesh.uvs[f.corner[c]].x;
-                            tri.v[c] = mesh.uvs[f.corner[c]].y;
+                            NsvTri tri;
+                            tri.texture = texture;
+                            tri.elevates = !mount && out;
+                            tri.out = out;
+                            for (int c = 0; c < 3; c++)
+                            {
+                                const GR::Vec3& b = object.positions[f.position[c]];
+                                tri.p[c] = out ? turn(b) : MLOD::WriterLod::Point{b.x, b.z, b.y, 0};
+                                const GR::Vec3& n = mesh.normals[f.corner[c]];
+                                tri.n[c] = out ? MLOD::WriterLod::Normal{-n.x, n.z, -n.y} : MLOD::WriterLod::Normal{n.x, n.z, n.y};
+                                tri.u[c] = mesh.uvs[f.corner[c]].x;
+                                tri.v[c] = mesh.uvs[f.corner[c]].y;
+                            }
+                            nsvTris.push_back(tri);
                         }
-                        nsvTris.push_back(tri);
                     }
                 }
             }
@@ -7203,7 +7212,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                                       std::vector<bool>(lod.faces.size(), false)});
             return lod.selections.back();
         };
-        sel("otocvez"), sel("otocvelitele"), sel("otochlavenvelitele");
+        sel("otocvez"), sel("otocvelitele"), sel("otochlavenvelitele"), sel("nsv_in"), sel("nsv_out");
         for (const auto& tri : nsvTris)
         {
             MLOD::WriterFace face;
@@ -7223,7 +7232,8 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             for (auto& s : lod.selections)
             {
                 const bool in = s.name == "otocvez" || s.name == "otocvelitele" ||
-                                (tri.elevates && s.name == "otochlavenvelitele");
+                                (tri.elevates && s.name == "otochlavenvelitele") ||
+                                s.name == (tri.out ? "nsv_out" : "nsv_in");
                 s.pointWeights.resize(lod.points.size(), 0.0f);
                 s.faces.resize(lod.faces.size(), false);
                 if (in)

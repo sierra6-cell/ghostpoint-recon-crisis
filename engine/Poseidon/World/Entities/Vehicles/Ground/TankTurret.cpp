@@ -125,6 +125,8 @@ void TankType::InitShape()
         _comGunPos = beg;
         _comGunDir = (beg - end).Normalized();
     }
+    _nsvIn.Init(_shape, "nsv_in", nullptr);
+    _nsvOut.Init(_shape, "nsv_out", nullptr);
     _irCommander = _shape->MemoryPointExists("ir commander");
     _irGunner = _shape->MemoryPointExists("ir gunner");
     _irCommanderPos = _irCommander ? _shape->MemoryPoint("ir commander") : VZero;

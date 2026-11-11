@@ -1651,6 +1651,13 @@ void Tank::Animate(int level)
         }
     }
     // its belt's box gone while it is changed, the belt's rounds as it runs out
+    // the commander's NSV: stowed while he is in, turned round with him out at it
+    if (type->_nsvOut.GetSelection(level) >= 0 || type->_nsvIn.GetSelection(level) >= 0)
+    {
+        const bool out = !IsCommanderHidden() && Commander();
+        out ? type->_nsvIn.Hide(_shape, level) : type->_nsvIn.Unhide(_shape, level);
+        out ? type->_nsvOut.Unhide(_shape, level) : type->_nsvOut.Hide(_shape, level);
+    }
     if (drawnLevel && (type->_beltRounds.Size() > 0 || type->_ammoBox.GetSelection(level) >= 0))
     {
         const int selected = SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
