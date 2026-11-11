@@ -100,6 +100,56 @@ def _hide_sources() -> None:
         bpy.data.objects.remove(cube)
 
 
+PAINTABLE = ("pol", "zbh", "o\\beton.pac")  # field, Morton's paving, the Resistance concrete slabs
+NAMES = {"tn": "grass", "pl": "forest floor", "sz": "sand", "ps": "sea bed", "st": "rock", "ss": "gravel",
+         "sp": "dry grass", "tv": "meadow", "pol": "field", "zbh": "paving (Morton)", "o\\beton.pac": "concrete slabs",
+         "rwr": "runway", "rw5": "runway", "rwn": "runway end", "rwb": "runway", "rwe": "runway", "rw1": "runway",
+         "rw2": "runway", "rw3": "runway", "me1": "town ground", "bpl": "yard", "hlp": "helipad"}
+COLOURS = {"tn": (0.36, 0.48, 0.22), "pl": (0.16, 0.28, 0.13), "sz": (0.86, 0.78, 0.55), "ps": (0.42, 0.40, 0.33),
+           "st": (0.52, 0.50, 0.46), "ss": (0.70, 0.66, 0.52), "sp": (0.62, 0.60, 0.40), "tv": (0.30, 0.52, 0.30),
+           "pol": (0.70, 0.62, 0.30), "zbh": (0.48, 0.42, 0.33), "o\\beton.pac": (0.62, 0.62, 0.62)}
+
+
+def ground_key(isl, tiles, t, groundlib) -> str:
+    """A square's ground type: its base type (for a border tile, the commonest corner), or
+    its own texture's name."""
+    c = tiles.corners(t)
+    if c is not None:
+        from collections import Counter
+
+        return Counter(c).most_common(1)[0][0]
+    name = isl.textures[t] if 0 <= t < len(isl.textures) else ""
+    stem = groundlib.stem(name)
+    return name.lower() if "\\" in name and not name.lower().startswith(("eden\\", "landtext\\")) else stem
+
+
+def _ground_material(key, isl, groundlib, importer):
+    name = f"ground: {NAMES.get(key, key)} [{key}]"
+    mat = bpy.data.materials.get(name)
+    if mat is not None:
+        return mat
+    mat = bpy.data.materials.new(name)
+    mat["gp_ground"] = key
+    colour = COLOURS.get(key, (0.75, 0.3, 0.3) if key.startswith("rw") else (0.55, 0.5, 0.45))
+    mat.diffuse_color = (*colour, 1.0)
+    # the game's own texture for the material preview, where it can be read
+    path = next((t for t in isl.textures if t and (groundlib.stem(t) == key or t.lower() == key)), key if "\\" in key else None)
+    if path and importer.p3d is not None:
+        try:
+            import_p3d, _ = importer.p3d
+            img = import_p3d._load_paa_as_blender_image(None, os.path.basename(path), vfs_path=path)
+            if img is not None:
+                mat.use_nodes = True
+                nodes, links = mat.node_tree.nodes, mat.node_tree.links
+                bsdf = next(nd for nd in nodes if nd.type == "BSDF_PRINCIPLED")
+                tex = nodes.new("ShaderNodeTexImage")
+                tex.image = img
+                links.new(tex.outputs["Color"], bsdf.inputs["Base Color"])
+        except Exception as e:
+            print(f"[island] texture {path}: {e}")
+    return mat
+
+
 def _frame(scene, size: float) -> None:
     """Every 3D view: see far enough, and look at the loaded area."""
     for screen in bpy.data.screens:
@@ -253,14 +303,32 @@ def load_area(scene) -> str:
     faces = [(j * nx + i, j * nx + i + 1, (j + 1) * nx + i + 1, (j + 1) * nx + i) for j in range(z1 - z0) for i in range(nx - 1)]
     mesh = bpy.data.meshes.new("Island ground")
     mesh.from_pydata(verts, [], faces)
-    mat = bpy.data.materials.get("Island ground") or bpy.data.materials.new("Island ground")
-    mat.diffuse_color = (0.32, 0.42, 0.22, 1.0)
-    mesh.materials.append(mat)
+    importer = _Importer(scene, sizes)
+    # each 50 m square shows its ground type, so it can be painted
+    import gpisland.ground as groundlib
+
+    tiles = groundlib.Tiles(isl.textures)
+    keys = []
+    for j in range(z1 - z0):
+        for i in range(nx - 1):
+            keys.append(ground_key(isl, tiles, isl.t(x0 + i, z0 + j), groundlib))
+    palette = sorted({c[0] for c in tiles.by_corners if len(set(c)) == 1}) + [k for k in PAINTABLE if k not in keys] + sorted(set(keys))
+    palette = list(dict.fromkeys(palette))
+    scene["gp_palette"] = json.dumps(palette)
+    slot = {}
+    for k in palette:
+        mesh.materials.append(_ground_material(k, isl, groundlib, importer))
+        slot[k] = len(mesh.materials) - 1
+    uv = mesh.uv_layers.new(name="cells")
+    for f, poly in enumerate(mesh.polygons):
+        poly.material_index = slot[keys[f]]
+        for corner, li in zip(((0, 0), (1, 0), (1, 1), (0, 1)), poly.loop_indices):
+            uv.data[li].uv = corner
     ground = bpy.data.objects.new("Island ground", mesh)
-    ground.hide_select = True
+    ground.lock_location = ground.lock_rotation = ground.lock_scale = (True, True, True)
+    ground["gp_cells"] = json.dumps({"x0": x0, "z0": z0, "w": nx - 1, "h": z1 - z0, "keys": keys})
     area.objects.link(ground)
     # the objects
-    importer = _Importer(scene, sizes)
     loaded = []
     for o in isl.objects:
         if abs(o.x - cx) > half or abs(o.z - cz) > half or cls.kind(o.name) in SKIP_KINDS:
@@ -332,8 +400,77 @@ def save_edits(scene, edits_path: str | None = None) -> str:
         if oid not in seen:
             gp.edits.record_delete(data, oid, row[1], (row[2], row[3]))
             deleted += 1
+    painted, raised = _save_ground(scene, isl, data, offset)
     gp.edits.save(data, path)
-    return f"saved {path}: {moved} moved, {deleted} deleted, {added} added"
+    return f"saved {path}: {moved} moved, {deleted} deleted, {added} added, {painted} squares painted, {raised} heights changed"
+
+
+def _save_ground(scene, isl, data, offset) -> tuple[int, int]:
+    """Squares whose ground type was changed, and grid points that were raised or lowered."""
+    ground = bpy.data.objects.get("Island ground")
+    if ground is None or "gp_cells" not in ground:
+        return 0, 0
+    if ground.mode == "EDIT":
+        ground.update_from_editmode()
+    info = json.loads(ground["gp_cells"])
+    x0, z0, w = info["x0"], info["z0"], info["w"]
+    painted = 0
+    for f, poly in enumerate(ground.data.polygons):
+        mat = ground.data.materials[poly.material_index]
+        key = mat.get("gp_ground") if mat else None
+        cell = f"{x0 + f % w},{z0 + f // w}"
+        if key and key != info["keys"][f]:
+            data["ground"][cell] = key
+            painted += 1
+    raised = 0
+    nx = w + 1
+    for k, v in enumerate(ground.data.vertices):
+        i, j = x0 + k % nx, z0 + k // nx
+        h = v.co.z + offset[1]
+        if abs(h - isl.h(i, j)) > 0.05:
+            data["heights"][f"{i},{j}"] = round(h, 3)
+            raised += 1
+    return painted, raised
+
+
+_PALETTE = []  # Blender needs the list kept alive between calls
+
+
+def _palette_items(self, context):
+    keys = json.loads(context.scene.get("gp_palette", "[]")) if context and context.scene else []
+    items = [(k, f"{NAMES.get(k, k)} [{k}]", "") for k in keys] or [("tn", "grass [tn]", "")]
+    if items != _PALETTE:
+        _PALETTE[:] = items
+    return _PALETTE
+
+
+class GP_OT_paint(bpy.types.Operator):
+    """Give the selected squares of the ground (Edit Mode, face select) the chosen ground type"""
+
+    bl_idname = "gpisland.paint"
+    bl_label = "Paint selected squares"
+
+    def execute(self, context):
+        import bmesh
+
+        ground = bpy.data.objects.get("Island ground")
+        if ground is None or ground.mode != "EDIT":
+            self.report({"ERROR"}, "Select squares of 'Island ground' in Edit Mode (Tab, then face select) first")
+            return {"CANCELLED"}
+        key = context.scene.gp_ground_type
+        slot = next((i for i, m in enumerate(ground.data.materials) if m and m.get("gp_ground") == key), None)
+        if slot is None:
+            self.report({"ERROR"}, f"No material for {key}: load the area again")
+            return {"CANCELLED"}
+        bm = bmesh.from_edit_mesh(ground.data)
+        n = 0
+        for face in bm.faces:
+            if face.select:
+                face.material_index = slot
+                n += 1
+        bmesh.update_edit_mesh(ground.data)
+        self.report({"INFO"}, f"{n} squares are now {NAMES.get(key, key)}")
+        return {"FINISHED"}
 
 
 # ---------------------------------------------------------------- the panel
@@ -374,13 +511,19 @@ class GP_PT_island(bpy.types.Panel):
     def draw(self, context):
         s = context.scene
         col = self.layout.column()
-        for prop in ("gp_island", "gp_edits", "gp_game", "gp_catalogue", "gp_repo", "gp_x", "gp_z", "gp_size"):
+        for prop in ("gp_island", "gp_edits", "gp_game", "gp_catalogue", "gp_repo", "gp_x", "gp_z", "gp_size"):  # where
             col.prop(s, prop)
         col.operator("gpisland.load_area")
+        col.separator()
+        col.label(text="Ground: select squares of Island ground in Edit Mode")
+        col.prop(s, "gp_ground_type")
+        col.operator("gpisland.paint")
+        col.separator()
         col.operator("gpisland.save_edits")
 
 
 PROPS = {
+    "gp_ground_type": bpy.props.EnumProperty(name="Ground type", items=_palette_items),
     "gp_island": bpy.props.StringProperty(name="Island file", subtype="FILE_PATH"),
     "gp_edits": bpy.props.StringProperty(name="Edits file", subtype="FILE_PATH"),
     "gp_game": bpy.props.StringProperty(name="Game folder", subtype="DIR_PATH"),
@@ -390,7 +533,7 @@ PROPS = {
     "gp_z": bpy.props.FloatProperty(name="Centre Z (north)", default=10600.0),
     "gp_size": bpy.props.FloatProperty(name="Size (m)", default=600.0, min=50.0, max=4000.0),
 }
-CLASSES = (GP_OT_load_area, GP_OT_save_edits, GP_PT_island)
+CLASSES = (GP_OT_load_area, GP_OT_save_edits, GP_OT_paint, GP_PT_island)
 
 
 def register():

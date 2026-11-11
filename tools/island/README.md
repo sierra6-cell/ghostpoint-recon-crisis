@@ -59,7 +59,7 @@ python -m gpisland blender-export ..\..\packages\GhostRecon\islands\edenxl.wrp -
 `--at` is the area's centre (metres east, metres north: the town coordinates in the
 report), `--size` its side. This takes a minute or two, then open `area.blend` in Blender.
 
-- `Island ground` is the terrain (it can't be selected, so it doesn't get in the way).
+- `Island ground` is the terrain, one face per 50 m square (it is locked in place).
 - `Island area` holds the island's objects, each one the game's real model (a wire box if
   a model can't be read). Bushes are left out.
 - `Island library`, just north of the area, has one of every model in the area and every
@@ -70,6 +70,17 @@ report), `--size` its side. This takes a minute or two, then open `area.blend` i
 Move (G), rotate about the vertical (R Z), delete (X) or duplicate (Shift+D) objects. Only
 turn about the vertical; tilting is kept but looks odd. Height doesn't matter much: on
 load the game drops anything above the ground onto it.
+
+**Ground types and heights** (add-on only): each 50 m square of `Island ground` shows its
+ground type (Solid shading shows colours; Material Preview, Z, shows the game's textures).
+Select the ground, press Tab, switch to face select (3), and click or box-select squares.
+Then pick a **Ground type** in the Island tab and press **Paint selected squares**. The
+list has the island's base types (grass, forest floor, sand, rock and so on), plus a field,
+Morton's paving and the concrete slabs. In vertex select (1) you can also move grid points
+up or down (G Z) to shape the land; objects there keep their height above it. **Save
+edits** stores both: `ground` for squares, `heights` for grid points. On the rebuild,
+painted base types get proper border tiles to their neighbours. A field, paving or slabs
+square has no borders: it is a texture of its own.
 
 **2. Save the edits**: `python -m gpisland blender-import area.blend` (it writes to the
 edits file the area was made for), or, with the add-on below, press **Save edits**.
