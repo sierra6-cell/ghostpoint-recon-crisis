@@ -832,6 +832,39 @@ class EditsTests(unittest.TestCase):
         self.assertEqual(isl.textures[isl.t(8, 8)], "eden\\pol.pac")
         self.assertEqual(tiles.corners(isl.t(9, 8)), ("tn",) * 4)  # a texture of its own needs no border
 
+    def test_resaved_but_unmoved_objects_are_left_alone(self):
+        isl = self._island()
+        isl.objects[0].matrix[1] = 0.09  # a slanted (sheared) block
+        data = edits.empty()
+        m = ident(500.0, 3.0, 500.0)  # same place and heading, slant lost
+        edits.record_move(data, 5, r"data3d\dum01.p3d", (500.0, 500.0), m, 10.0)
+        out = edits.apply(isl, data, G)
+        self.assertEqual((out.moved, out.unchanged), (0, 1))
+        self.assertEqual(isl.objects[0].matrix[1], 0.09)
+
+    def test_placer_sets_heights_as_the_build_does(self):
+        isl = self._island()
+        for i in range(isl.grid):
+            for j in range(isl.grid):
+                isl.heights[j * isl.grid + i] = 10.0 + i  # a slope rising 1 m per 50 m east
+        house = catalogue.Building(r"data3d\dum01.p3d", "house", 20.0, 10.0, 6.0, 1, 1, "house", "")
+        house.ground_offset = 2.5
+        lamps = [wrp.WorldObject(20 + k, r"data3d\lampazel.p3d", ident(100.0 * k, 0.0, 100.0)) for k in range(3)]
+        for o in lamps:
+            o.matrix[10] = isl.height_at(o.x, o.z, G) + 4.0
+        isl.objects += lamps
+        data = edits.empty()
+        edits.record_move(data, 5, r"data3d\dum01.p3d", (500.0, 500.0), ident(600.0, 50.0, 500.0), 10.0)
+        edits.record_new(data, r"data3d\lampazel.p3d", ident(800.0, 0.0, 800.0), 10.0)  # saved under the ground
+        edits.record_new(data, r"data3d\other.p3d", ident(900.0, 5.0, 900.0), 10.0)  # saved 5 m under
+        edits.apply(isl, data, G, edits.placer(isl, {r"data3d\dum01.p3d": house}, G))
+        moved = next(o for o in isl.objects if o.id == 5)
+        self.assertAlmostEqual(moved.y, isl.height_at(590.0, 500.0, G) + 2.5)  # lowest corner, west side
+        lamp = next(o for o in isl.objects if "lampazel" in o.name and o.x == 800.0)
+        self.assertAlmostEqual(lamp.y, isl.height_at(800.0, 800.0, G) + 4.0)
+        other = next(o for o in isl.objects if "other" in o.name)
+        self.assertAlmostEqual(other.y, isl.height_at(900.0, 900.0, G))
+
     def test_ids_that_moved_are_found_by_model_and_place(self):
         data = edits.empty()
         edits.record_delete(data, 99, r"data3d\dum01.p3d", (701.0, 699.0))  # the id changed in a rebuild
