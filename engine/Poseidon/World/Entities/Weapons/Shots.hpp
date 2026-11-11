@@ -263,6 +263,11 @@ private:
 	EngineState _engine;
 	LockState _lock;
 	OLink<Object> _target;
+	float _decoyChecked = 0; // the flares it has been tested against, until then
+	public:
+	Object* Target() const {return _target;}
+	bool HeatSeeking() const;
+	protected:
 
 	Vector3 _controlDirection;
 	bool _controlDirectionSet;
@@ -333,6 +338,8 @@ public:
 };
 
 Shot *NewShot( EntityAI *parent, const AmmoType *type, Object *target );
+// sparks off metal where a round struck
+void HitSparks(Vector3Par pos, Vector3Par travel, float count);
 
 // Where the player's last round struck (the ground or something), and when
 // (Glob.time): what he is firing at, for the campaign's fire teams.

@@ -150,6 +150,27 @@ class Helicopter: public Transport
 	float DistantShare() const; // 0: its own sound .. 1: the distant one
 	// how far its tail rotor has failed, 0 .. 1 (a single main rotor only: nothing else holds it straight)
 	float TailRotorLoss() const;
+	float MainRotorLoss() const;
+	float AvionicsLoss() const;
+	bool EngineLost() const;
+	// a crash it rides out (HeliSurvivableImpact): wrecked, no explosion, its crew hurt
+	void SurviveCrash(float impact);
+	bool _crashLanded = false;
+	float _ammoHitSeen = 0; // its ammunition's damage already taken out of its magazines
+	SmokeSource _leakSmoke, _damageSmoke;
+	bool _trailsReady = false;
+	void SimulateTrails(float deltaT, SimulationImportance prec);
+	// flares (EffectTuning::HeliFlares)
+	int _flaresLeft = -1;
+	float _flareReady = 0, _decoysUntil = 0, _missileCheck = 0;
+	public:
+	bool DecoysActive() const;
+	void DropFlares();
+	protected:
+	void WatchForMissiles();
+	void DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo) override;
+	float MissileLaunchCone() const override;
+	float MissileGuidanceCone() const override;
 	Ref<IWave> _distantRotor;
 	float GetEnvironVol( float &freq ) const override;
 

@@ -2300,7 +2300,8 @@ float EntityAI::VisibleMovement() const
     float vis = camouflage;
 
     saturateMax(vis, _shootVisible); // firing target is better visible
-    float rSpeed = fabs(ModelSpeed().Z()) * 3;
+    // moving any way, crossing the view included
+    float rSpeed = std::sqrt(Square(ModelSpeed().X()) + Square(ModelSpeed().Z())) * 3;
     if (rSpeed > vis * GetRadius())
     { // moving target is better visible
         float relSpeed = rSpeed / GetRadius();

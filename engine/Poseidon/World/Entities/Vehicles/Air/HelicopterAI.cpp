@@ -433,7 +433,13 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
         float surfaceY = GLOB_LAND->SurfaceYAboveWater(position[0], position[2]);
         float curHeight = position.Y() - surfaceY;
         const float predictTime = 2.0;
-        float moveUp = input.GetAction(ctx, UAMoveUp);
+        // flying by mouse: W and S work the collective, Q drops flares
+        const bool mouseFlight = IsGunner(GWorld->GetCameraType()) && input.IsMouseTurnActive() && !input.IsLookAroundEnabled();
+        if (mouseFlight && input.GetAction(ctx, UAMoveUp) > 0.5f)
+        {
+            DropFlares();
+        }
+        float moveUp = mouseFlight ? input.GetAction(ctx, UAMoveForward) : input.GetAction(ctx, UAMoveUp);
         if (moveUp)
         {
             if (!EngineIsOn())
@@ -454,7 +460,7 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
                 _pilotHeight = curHeight + _speed[1] * predictTime, _pressedUp = false;
             }
         }
-        float moveDown = input.GetAction(ctx, UAMoveDown);
+        float moveDown = mouseFlight ? input.GetAction(ctx, UAMoveBack) : input.GetAction(ctx, UAMoveDown);
         if (moveDown)
         {
             if (!_pressedDown)
@@ -499,10 +505,16 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
         bool internalCamera = IsGunner(GWorld->GetCameraType());
         if (internalCamera && input.IsMouseTurnActive() && !input.IsLookAroundEnabled())
         {
-            _pilotHeading = atan2(_mouseDirWanted[0], _mouseDirWanted[2]);
-
-            _pilotDirHelper = true;
+            // the mouse is the cyclic: across it banks, towards where it points
+            // (the bank turns the helicopter), up and down it pitches; A and D
+            // are the pedals
+            const float wanted = atan2(_mouseDirWanted[0], _mouseDirWanted[2]);
+            float off = wanted - atan2(Direction()[0], Direction()[2]);
+            off = off - 2 * H_PI * std::floor((off + H_PI) / (2 * H_PI));
+            _pilotDirHelper = false;
             _avoidBankJitter = false;
+            _bankWanted = -std::clamp(off * 1.5f, -0.5f, 0.5f);
+            _backRotorWanted = std::clamp(input.GetAction(ctx, UATurnLeft) - input.GetAction(ctx, UATurnRight), -1.0f, 1.0f);
 
             if (!_hoveringAutopilot)
             {
@@ -1324,6 +1336,19 @@ void HelicopterAuto::AIPilot(AIUnit* unit, float deltaT)
     _pilotSpeedHelper = true;
     _pilotDirHelper = true;
     _pilotHeightHelper = true;
+
+    // the engine gone, in the air: autorotation. Collective down, flying on at
+    // a steady speed to keep the blades turning, then the flare: the descent
+    // checked on the rotor's stored energy just over the ground.
+    if (EngineLost() && !_landContact && !_isDead)
+    {
+        const float agl = Position().Y() - GLOB_LAND->SurfaceYAboveWater(Position()[0], Position()[2]);
+        _pilotDirHelper = false;
+        _backRotorWanted = 0;
+        _pilotSpeed = Vector3(0, 0, agl > 30 ? 20.0f : agl > 8 ? agl * 0.6f : 0.0f);
+        _pilotHeight = agl > 10 ? 0.0f : std::max(0.0f, agl - 1.5f);
+        return;
+    }
 
     _dirCompensate = 1;
     _avoidBankJitter = false;

@@ -28,6 +28,7 @@
 
 namespace Poseidon
 {
+static float GroupConspicuity(EntityAI* ai);
 using namespace Foundation;
 
 #if _ENABLE_CHEATS
@@ -702,7 +703,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
     float opticsFov = 0.30;
     float opticsZoom = 1;
     float cosOpt = 0.95393920142;       // no optics - cos 17 deg
-    float cosEye = 0.7f;                // cos 45 deg
+    float cosEye = Searching() ? 0.17f : 0.7f; // cos 45 deg (searching, looking all round: cos 80 deg)
     float cosEyeFocus = 0.96592582629f; // cos 15 deg (r-button zoom ability)
 
     if (canSee & CanSeeOptics)
@@ -899,7 +900,8 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         float audibleSideAccuracy = floatMin(audibleAccuracy * 0.5f, 1.4f);
         // alert (UnderFire::IsAlert): watching for the enemy, he makes them out
         // farther (about AlertRangeFactor times as far, as he engages)
-        const float alertSpot = UnderFire::IsAlert(CommanderUnit()) ? Square(UnderFire::AlertRangeFactor) : 1.0f;
+        const float alertSpot =
+            UnderFire::IsAlert(CommanderUnit()) || Searching() ? Square(UnderFire::AlertRangeFactor) : 1.0f;
         // and his eyes drawn the way fire comes from (UnderFire::AttentionCoef)
         const float attend = UnderFire::AttentionCoef(CommanderUnit(), ai->Position());
         visibleAccuracy *= alertSpot * attend;
@@ -1020,6 +1022,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
 
         actSpotabilityEye *= spotCoef;
         actSpotabilityEye *= alertSpot * attend;
+        actSpotabilityEye *= GroupConspicuity(ai);
         actSpotabilityEar *= aiAudible * sensitivityEar;
 
         float actSpotability = actSpotabilityEye;
@@ -1053,6 +1056,11 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
                 {
                     unit->SetDanger();
                 }
+            }
+            // gunfire: searching for whoever is at it
+            if (group != ai->GetGroup())
+            {
+                _searchUntil = std::max(_searchUntil, Glob.time.toFloat() + 45);
             }
         }
 
@@ -1324,6 +1332,34 @@ void EntityAI::TrackNearTargets(TargetList& res)
     _trackNearTargetsTime = Glob.time;
 }
 
+bool EntityAI::Searching() const
+{
+    return Glob.time.toFloat() < _searchUntil;
+}
+
+// A group seen together is easier to make out: the more of it close round the
+// one in view, the more conspicuous (up to twice: about 1.4 times the range).
+static float GroupConspicuity(EntityAI* ai)
+{
+    AIUnit* unit = ai ? ai->CommanderUnit() : nullptr;
+    AIGroup* group = unit ? unit->GetGroup() : nullptr;
+    if (!group)
+    {
+        return 1;
+    }
+    int close = 0;
+    for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+    {
+        AIUnit* other = group->UnitWithID(id);
+        EntityAI* body = other && other != unit ? other->GetVehicle() : nullptr;
+        if (body && body != ai && body->Position().Distance2(ai->Position()) < Square(15.0f))
+        {
+            close++;
+        }
+    }
+    return std::min(2.0f, 1.0f + 0.15f * close);
+}
+
 void EntityAI::WhatIsVisible(TargetList& res, bool initialize)
 {
     if (initialize)
@@ -1341,7 +1377,12 @@ void EntityAI::WhatIsVisible(TargetList& res, bool initialize)
 
     float newTargetsPeriod = 1.0;
     float trackTargetsPeriod = 1.0;
-    if (GetType()->_irScanRangeMax <= 0)
+    // an enemy known near: searching for more of them
+    if (unit->GetNearestEnemyDist2() < Square(600.0f))
+    {
+        _searchUntil = std::max(_searchUntil, Glob.time.toFloat() + 30);
+    }
+    if (GetType()->_irScanRangeMax <= 0 && !Searching())
     {
         newTargetsPeriod = 5.0;
     }

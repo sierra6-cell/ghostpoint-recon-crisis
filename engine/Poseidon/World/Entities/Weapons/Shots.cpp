@@ -15,6 +15,7 @@
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
 #include <Poseidon/Network/Network.hpp>
@@ -1596,6 +1597,40 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
     {
         _lock = Lost;
     }
+    // a heat-seeker after a helicopter dropping flares: likely drawn off
+    if (_lock == Locked && HeatSeeking())
+    {
+        if (const Helicopter* heli = dyn_cast<Helicopter>(_target.GetLink()); heli && heli->DecoysActive())
+        {
+            const float now = Glob.time.toFloat();
+            if (now >= _decoyChecked)
+            {
+                _decoyChecked = now + EffectTuning::HeliFlareBurn;
+                if (GRandGen.RandomValue() < EffectTuning::HeliFlareDecoyChance)
+                {
+                    _lock = Lost;
+                }
+            }
+        }
+    }
+    // steered from an aircraft whose sight turns only so far: off its nose
+    // more and more likely to go astray, lost beyond the limit
+    if (_lock == Locked && _parent)
+    {
+        if (const float cone = _parent->MissileGuidanceCone(); cone > 0)
+        {
+            Vector3 fromLauncher = Position() - _parent->Position();
+            if (fromLauncher.SquareSize() > 4)
+            {
+                const float off = std::acos(std::clamp(fromLauncher.Normalized().DotProduct(_parent->Direction()), -1.0f, 1.0f));
+                const float safe = cone / 3;
+                if (off > cone || (off > safe && GRandGen.RandomValue() < deltaT * 0.6f * (off - safe) / (cone - safe)))
+                {
+                    _lock = Lost;
+                }
+            }
+        }
+    }
     bool forceExplosion = false;
     if (_lock == Locked)
     {
@@ -2209,4 +2244,15 @@ Shot* NewShot(EntityAI* parent, const AmmoType* type, Object* target)
 EntityAI* Shot::GetOwner() const
 {
     return _parent;
+}
+
+// Sparks off metal where a round struck (other entities: a helicopter part hit).
+bool Poseidon::Missile::HeatSeeking() const
+{
+    return Type()->irLock;
+}
+
+void Poseidon::HitSparks(Vector3Par pos, Vector3Par travel, float count)
+{
+    SparkBurst(pos, travel, count);
 }

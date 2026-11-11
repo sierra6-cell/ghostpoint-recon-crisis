@@ -1917,6 +1917,16 @@ bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, 
     const WeaponModeType* mode = GetWeaponMode(weapon);
     const AmmoType* type = mode ? mode->_ammo : nullptr;
 
+    // a launcher fixed to the airframe: only with the target near the nose
+    if (const float cone = MissileLaunchCone(); cone > 0 && target)
+    {
+        Vector3 toTarget = target->AimingPosition() - Position();
+        if (toTarget.SquareSize() > 1 && toTarget.Normalized().DotProduct(Direction()) < std::cos(cone))
+        {
+            return false;
+        }
+    }
+
     _fire._nextWeaponSwitch = Glob.time + GetInvAbility() * 0.5;
 
     if (!EffectiveGunnerUnit()->GetPerson()->IsLocal())

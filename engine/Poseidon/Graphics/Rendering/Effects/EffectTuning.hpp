@@ -152,6 +152,36 @@ constexpr float EchoVolume = 2.5f;
 // falling with HeliFarFade.
 constexpr float HeliFarStart = 450.0f, HeliFarFull = 850.0f, HeliFarFade = 2500.0f; // metres
 constexpr float HeliFarVolume = 1.6f;
+// Helicopter damage. Hits the hull, engine, rotors and the rest take, by the
+// round's hit: up to HeliRifleHit (5.56, 5.45) times HeliRifleScale, up to
+// HeliMediumHit (7.62) times HeliMediumScale, up to HeliHeavyHit (12.7)
+// times HeliHeavyScale. A Stinger or Strela (HeliAAAmmo) does HeliAAStructural
+// of its damage to the whole and wrecks the nearest parts instead.
+constexpr float HeliRifleHit = 10.5f, HeliMediumHit = 16.0f, HeliHeavyHit = 60.0f;
+constexpr float HeliRifleScale = 0.8f, HeliMediumScale = 1.4f, HeliHeavyScale = 2.5f;
+constexpr float HeliAAStructural = 0.25f;  // a direct hit: about half its health
+constexpr float HeliAANearest = 0.9f, HeliAASecond = 0.45f; // the nearest part's damage, the next one's
+constexpr float HeliTailRotorFragility = 2.0f; // the tail rotor's damage counts double
+// A crash slower than this is ridden out: the helicopter wrecked but no
+// explosion, its crew hurt by how hard it came down.
+constexpr float HeliSurvivableImpact = 15.0f; // m/s
+constexpr float HeliCrashMaxDammage = 0.85f;
+// Smoke: a fuel leak trails white, a part damaged past HeliSmokeFrom black
+// (faint at first).
+constexpr float HeliSmokeFrom = 0.3f;
+// A Mi-24's missiles: launched within HeliMissileLaunchCone of the nose (the
+// Cobra's too), guided only within HeliMissileGuideCone, more likely to go
+// astray the further out they are.
+constexpr float HeliMissileLaunchCone = 12.0f; // degrees
+constexpr float HeliMissileGuideCone = 60.0f;  // degrees
+// Flares: HeliFlares carried, HeliFlaresPerDrop at a time, at most one drop
+// every HeliFlareEvery seconds; a heat-seeking missile coming at it while they
+// burn (HeliFlareBurn) loses its lock with HeliFlareDecoyChance. The AI drops
+// them for a missile within HeliFlareWarnRange.
+constexpr int HeliFlares = 32, HeliFlaresPerDrop = 2;
+constexpr float HeliFlareEvery = 1.5f, HeliFlareBurn = 3.0f; // seconds
+constexpr float HeliFlareDecoyChance = 0.7f;
+constexpr float HeliFlareWarnRange = 1500.0f; // metres
 constexpr float EchoEvery = 0.3f;         // seconds
 constexpr float EchoMinAudible = 4.0f;    // a round quieter than this (audibleFire: suppressed) has none
 constexpr float EchoPistolHit = 7.0f, EchoRifleHit = 10.5f, EchoMediumHit = 16.0f, EchoHeavyHit = 80.0f;

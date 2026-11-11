@@ -348,6 +348,12 @@ class EntityAI: public Entity
 	Foundation::Time _trackTargetsTime;
 	//! Time when function EntityAI::NewTargets was last performed
 	Foundation::Time _newTargetsTime;
+	// searching for the enemy (gunfire heard or seen, an enemy known near): until
+	// then he looks all round, picks up new contacts sooner and sees farther
+	float _searchUntil = -1e9f;
+	public:
+	bool Searching() const;
+	protected:
 	//! Time when function EntityAI::TrackNearTargets was last performed
 	Foundation::Time _trackNearTargetsTime;
 
@@ -617,6 +623,10 @@ class EntityAI: public Entity
 
 	//! Check if can move (if not dammaged to much)
 	virtual bool IsAbleToMove() const;
+	// its guided missiles: launched only within this angle of its nose, steered
+	// only within the other (radians; 0: no limit)
+	virtual float MissileLaunchCone() const {return 0;}
+	virtual float MissileGuidanceCone() const {return 0;}
 	//! Check if can move (if not dammaged to much or out of ammo)
 	virtual bool IsAbleToFire() const;
 

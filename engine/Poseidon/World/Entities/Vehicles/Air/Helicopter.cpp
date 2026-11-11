@@ -305,6 +305,23 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
     }
 
     ConsumeFuel(deltaT * GetHit(Type()->_hullHit) * 0.2);
+    SimulateTrails(deltaT, prec);
+    WatchForMissiles();
+    // its ammunition struck: rounds and missiles lost with it (no cook-off),
+    // all its weapons out once it is wrecked
+    if (const float ammoHit = GetHitCont(Type()->_missiles); ammoHit > _ammoHitSeen + 0.05f)
+    {
+        const float lost = ammoHit >= 0.9f ? 1.0f : (ammoHit - _ammoHitSeen) * 1.2f;
+        _ammoHitSeen = ammoHit;
+        for (int i = 0; i < NMagazines(); i++)
+        {
+            Magazine* magazine = GetMagazine(i);
+            if (magazine)
+            {
+                magazine->_ammo = std::max(0, magazine->_ammo - static_cast<int>(std::ceil(magazine->_ammo * std::min(1.0f, lost))));
+            }
+        }
+    }
 
     Vector3Val speed = ModelSpeed();
     Vector3 force(VZero), friction(VZero);
@@ -413,6 +430,13 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
         }
         if (rotorSpeed > 0.2)
         {
+            // a damaged main rotor: less lift, and a wobble that grows with the damage
+            if (const float mainLoss = MainRotorLoss(); mainLoss > 0.05f)
+            {
+                rotorSpeed *= 1 - 0.45f * mainLoss;
+                torque += Vector3(std::sin(_rotorPosition * 0.5f), 0, std::cos(_rotorPosition * 0.37f)) *
+                          (GetMass() * 3.0f * mainLoss * _rotorSpeed);
+            }
             float massCoef = GetMass() * (1.0 / 3000);
             saturate(massCoef, 1, 3);
             pForce =
@@ -724,8 +748,20 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
                     _crashVolume = crash;
                     saturateMax(_crashVolume, crash);
 
-                    CrashDammage(crash);
-                    if (IsLocal() && crash > 5)
+                    // how fast it struck (crash: (v^2 - 25) / 30)
+                    const float impact = std::sqrt(crash * 30 + 25);
+                    if (IsLocal() && !_isDead && impact < EffectTuning::HeliSurvivableImpact)
+                    {
+                        if (impact > 8 && !_crashLanded)
+                        {
+                            SurviveCrash(impact);
+                        }
+                    }
+                    else
+                    {
+                        CrashDammage(crash);
+                    }
+                    if (IsLocal() && crash > 5 && !(_crashLanded && impact < EffectTuning::HeliSurvivableImpact))
                     {
                         float maxTime = 5 - crash * 0.2f;
                         saturate(maxTime, 0.5f, 3);
@@ -847,7 +883,233 @@ void HelicopterAuto::StopRotor()
 
 float Helicopter::TailRotorLoss() const
 {
-    return Type()->_maxMainRotorDive <= 0.01f ? GetHitCont(Type()->_rotorVHit) : 0.0f;
+    return Type()->_maxMainRotorDive <= 0.01f
+               ? std::min(1.0f, GetHitCont(Type()->_rotorVHit) * EffectTuning::HeliTailRotorFragility)
+               : 0.0f;
+}
+
+float Helicopter::MainRotorLoss() const
+{
+    return GetHitCont(Type()->_rotorHHit);
+}
+
+float Helicopter::AvionicsLoss() const
+{
+    return GetHitCont(Type()->_avionicsHit);
+}
+
+bool Helicopter::EngineLost() const
+{
+    return GetHit(Type()->_engineHit) >= 0.9f || _fuel <= 0 || _crashLanded;
+}
+
+float Helicopter::MissileLaunchCone() const
+{
+    const auto* mi24 = VehicleTypes.New("Mi24");
+    const auto* cobra = VehicleTypes.New("Cobra");
+    const bool fixed = (mi24 && GetType()->IsKindOf(mi24)) || (cobra && GetType()->IsKindOf(cobra));
+    return fixed ? EffectTuning::HeliMissileLaunchCone * (H_PI / 180) : 0.0f;
+}
+
+float Helicopter::MissileGuidanceCone() const
+{
+    const auto* mi24 = VehicleTypes.New("Mi24");
+    float cone = mi24 && GetType()->IsKindOf(mi24) ? EffectTuning::HeliMissileGuideCone * (H_PI / 180) : 0.0f;
+    // its avionics damaged: the sight wanders, the cone narrows
+    if (const float loss = AvionicsLoss(); loss > 0.3f)
+    {
+        cone = (cone > 0 ? cone : H_PI) * (1.3f - loss);
+    }
+    return cone;
+}
+
+void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo)
+{
+    using namespace EffectTuning;
+    const bool aa = !stricmp(ammo, "AA") || !stricmp(ammo, "9K32");
+    float scale = 1;
+    if (aa)
+    {
+        scale = HeliAAStructural;
+    }
+    else if (ammo.GetLength() > 0)
+    {
+        // a round's calibre: rifles little, heavy machine guns much
+        const ParamEntry* cls = (Pars >> "CfgAmmo").FindEntry(ammo);
+        const ParamEntry* sim = cls ? cls->FindEntry("simulation") : nullptr;
+        if (sim && !stricmp(RStringB(*sim), "shotBullet"))
+        {
+            const float hit = (*cls) >> "hit";
+            scale = hit <= HeliRifleHit ? HeliRifleScale : hit <= HeliMediumHit ? HeliMediumScale
+                    : hit <= HeliHeavyHit                ? HeliHeavyScale
+                                                         : 1.0f;
+        }
+    }
+    const float before = GetTotalDammage();
+    base::DoDammage(owner, pos, val * scale, valRange, ammo);
+    // a part damaged: a spark where it was struck
+    if (!aa && val * scale > 0 && GetTotalDammage() > before && GScene)
+    {
+        HitSparks(PositionModelToWorld(pos), DirectionUp(), 0.35f);
+    }
+    if (!aa || !_shape->HitpointsLevel())
+    {
+        return;
+    }
+    // the missile's blast and fragments: the parts nearest it wrecked
+    Shape* hitShape = _shape->HitpointsLevel();
+    const HitPointList& hitpoints = GetType()->GetHitPoints();
+    int first = -1, second = -1;
+    float firstD = 1e10f, secondD = 1e10f;
+    for (int i = 0; i < hitpoints.Size(); i++)
+    {
+        const int index = hitpoints[i]->GetSelection();
+        if (index < 0)
+        {
+            continue;
+        }
+        const NamedSelection& sel = hitShape->NamedSel(index);
+        float nearest = 1e10f;
+        for (int j = 0; j < sel.Size(); j++)
+        {
+            nearest = std::min(nearest, hitShape->Pos(sel[j]).Distance2(pos));
+        }
+        if (nearest < firstD)
+        {
+            second = first, secondD = firstD;
+            first = i, firstD = nearest;
+        }
+        else if (nearest < secondD)
+        {
+            second = i, secondD = nearest;
+        }
+    }
+    if (first >= 0)
+    {
+        ChangeHit(first, std::min(1.0f, _hit[first] + HeliAANearest));
+    }
+    if (second >= 0)
+    {
+        ChangeHit(second, std::min(1.0f, _hit[second] + HeliAASecond));
+    }
+}
+
+bool Helicopter::DecoysActive() const
+{
+    return Glob.time.toFloat() < _decoysUntil;
+}
+
+void Helicopter::DropFlares()
+{
+    using namespace EffectTuning;
+    if (_flaresLeft < 0)
+    {
+        _flaresLeft = HeliFlares;
+    }
+    const float now = Glob.time.toFloat();
+    if (_flaresLeft <= 0 || now < _flareReady || IsDammageDestroyed())
+    {
+        return;
+    }
+    _flaresLeft = std::max(0, _flaresLeft - HeliFlaresPerDrop);
+    _flareReady = now + HeliFlareEvery;
+    _decoysUntil = now + HeliFlareBurn;
+    // white-hot, thrown out on either side and falling behind
+    for (int side = -1; side <= 1; side += 2)
+    {
+        const Vector3 at = PositionModelToWorld(Vector3(side * GetRadius() * 0.25f, -GetRadius() * 0.1f, -GetRadius() * 0.2f));
+        HitSparks(at, DirectionAside() * float(side) - VUp * 0.5f, 3.0f);
+    }
+}
+
+// a missile coming at it: flares (an AI pilot; the player drops his own)
+void Helicopter::WatchForMissiles()
+{
+    using namespace EffectTuning;
+    const float now = Glob.time.toFloat();
+    if (now < _missileCheck || !Driver() || Driver()->QIsManual() || IsDammageDestroyed())
+    {
+        return;
+    }
+    _missileCheck = now + 0.25f;
+    for (int i = 0; i < GWorld->NFastVehicles(); i++)
+    {
+        const Missile* missile = dyn_cast<Missile>(GWorld->GetFastVehicle(i));
+        if (missile && missile->Target() == this && missile->HeatSeeking() &&
+            missile->Position().Distance2(Position()) < Square(HeliFlareWarnRange))
+        {
+            DropFlares();
+            return;
+        }
+    }
+}
+
+void Helicopter::SurviveCrash(float impact)
+{
+    using namespace EffectTuning;
+    _crashLanded = true;
+    EngineOffAction();
+    _rotorSpeedWanted = 0;
+    // wrecked, not destroyed
+    const float hard = std::clamp((impact - 4) / (HeliSurvivableImpact - 4), 0.0f, 1.0f);
+    SetTotalDammage(std::max(GetTotalDammage(), std::min(HeliCrashMaxDammage, 0.4f + 0.45f * hard)));
+    // the crew: hurt by how hard it came down
+    const auto hurt = [&](EntityAI* man)
+    {
+        if (man && !man->IsDammageDestroyed())
+        {
+            const float injury = hard * (0.3f + 0.4f * GRandGen.RandomValue());
+            man->SetTotalDammage(std::min(0.85f, man->GetTotalDammage() + injury));
+        }
+    };
+    hurt(Driver());
+    hurt(Gunner());
+    hurt(Commander());
+    for (int i = 0; i < GetManCargo().Size(); i++)
+    {
+        hurt(GetManCargo()[i]);
+    }
+    LOG_INFO(Physics, "{}: crash survived at {:.1f} m/s", (const char*)GetDebugName(), impact);
+}
+
+void Helicopter::SimulateTrails(float deltaT, SimulationImportance prec)
+{
+    using namespace EffectTuning;
+    if (!EnableVisualEffects(prec) || IsDammageDestroyed())
+    {
+        return;
+    }
+    if (!_trailsReady)
+    {
+        _trailsReady = true;
+        for (SmokeSource* smoke : {&_leakSmoke, &_damageSmoke})
+        {
+            smoke->SetShape(GScene->Preloaded(CloudletBasic));
+            smoke->SetInterval(0.06f);
+            smoke->SetClimbRate(0.2f, -0.5f, 2.0f);
+            smoke->SetTimes(4.0f, 2.0f);
+            smoke->SetFades(1.5f, 0.2f, 3.0f);
+        }
+        _leakSmoke.SetColor(Color(0.85f, 0.85f, 0.85f, 0.35f));
+        _leakSmoke.SetSize(0.8f, 0.3f);
+        _damageSmoke.SetColor(Color(0.08f, 0.08f, 0.08f, 0.6f));
+        _damageSmoke.SetSize(1.2f, 0.5f);
+    }
+    // a fuel leak: white
+    if (GetHitCont(Type()->_hullHit) > 0.05f && _fuel > 0)
+    {
+        _leakSmoke.SetDensity(std::min(1.0f, GetHitCont(Type()->_hullHit) * 1.5f));
+        _leakSmoke.Simulate(PositionModelToWorld(Vector3(0, 0, -GetRadius() * 0.3f)), Speed() * 0.6f, deltaT, prec);
+    }
+    // a part damaged past HeliSmokeFrom: black, thicker the worse
+    const float worst = std::max({GetHitCont(Type()->_engineHit), MainRotorLoss(), GetHitCont(Type()->_rotorVHit),
+                                  AvionicsLoss(), GetHitCont(Type()->_missiles)});
+    if (worst > HeliSmokeFrom)
+    {
+        _damageSmoke.SetDensity((worst - HeliSmokeFrom) / (1 - HeliSmokeFrom));
+        _damageSmoke.Simulate(PositionModelToWorld(Vector3(0, GetRadius() * 0.1f, -GetRadius() * 0.1f)), Speed() * 0.6f,
+                              deltaT, prec);
+    }
 }
 
 float Helicopter::DistantShare() const
@@ -1256,7 +1518,7 @@ bool Helicopter::IsPossibleToGetIn() const
 
 bool Helicopter::IsAbleToMove() const
 {
-    if (GetHit(Type()->_engineHit) >= 0.5 || TailRotorLoss() >= 0.9f)
+    if (GetHit(Type()->_engineHit) >= 0.5 || TailRotorLoss() >= 0.9f || _crashLanded)
     {
         return false;
     }
