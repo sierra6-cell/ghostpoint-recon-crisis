@@ -865,6 +865,14 @@ class EditsTests(unittest.TestCase):
         other = next(o for o in isl.objects if "other" in o.name)
         self.assertAlmostEqual(other.y, isl.height_at(900.0, 900.0, G))
 
+    def test_duplicate_ids_are_made_unique(self):
+        isl = self._island()
+        isl.objects.append(wrp.WorldObject(5, r"data3d\les ctverec.p3d", ident(100.0, 0.0, 100.0)))
+        isl.objects.append(wrp.WorldObject(6, r"data3d\les ctverec.p3d", ident(200.0, 0.0, 100.0)))
+        self.assertEqual(isl.unique_ids(), 2)
+        self.assertEqual([o.id for o in isl.objects], [5, 6, 7, 8, 9])
+        self.assertEqual(isl.unique_ids(), 0)
+
     def test_ids_that_moved_are_found_by_model_and_place(self):
         data = edits.empty()
         edits.record_delete(data, 99, r"data3d\dum01.p3d", (701.0, 699.0))  # the id changed in a rebuild

@@ -88,6 +88,9 @@ def cmd_enlarge(args) -> int:
         place = edits.placer(big, opt.catalogue if args.catalogue else None, args.grid)
         applied = edits.apply(big, edits.load(args.edits), args.grid, place)
         print(applied.text())
+    renumbered = big.unique_ids()
+    if renumbered:
+        print(f"Object ids used twice (as on stock Everon): {renumbered} given new ids")
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)
     wrp_path = out / f"{args.name.lower()}.wrp"
