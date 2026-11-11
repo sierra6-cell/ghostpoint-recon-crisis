@@ -705,6 +705,17 @@ Pos Nearest(Pos p, float radius, bool (*ok)(Pos))
 // and tracks, the nearer woods the better (metres to them).
 float InsertionCost(const MissionOffer& o, Pos p)
 {
+    if (o.landing)
+    {
+        // the Black Hawks unheard: no enemy within LandingClear of the LZ
+        for (const Unit& u : s_state.units)
+        {
+            if (u.side == Side::East && u.strength > 0 && Distance(u.pos, p) < LandingClear)
+            {
+                return InsertionUnusable;
+            }
+        }
+    }
     if (o.type != MissionType::Recon)
     {
         return LandingGround(p) ? 0.f : InsertionUnusable;
@@ -6463,9 +6474,9 @@ bool ArmoryKit(const char* kit)
     return KitAllowed(s_state, kit);
 }
 
-bool ArmoryOption(const char*, const char* label)
+bool ArmoryOption(const char* kit, const char* label)
 {
-    return OptionAllowed(s_state, label);
+    return OptionAllowed(s_state, label, kit ? kit : "");
 }
 
 // The roster: the gear screen starts each man on what he had last mission,

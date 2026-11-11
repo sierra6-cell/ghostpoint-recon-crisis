@@ -10251,7 +10251,23 @@ const char* BuckshotConfig = "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tcl
                              "\tclass BulletSingleW: BulletSingle\n\t{\n\t};\n"
                              "\tclass GR_Buckshot: BulletSingleW\n\t{\n\t\thit=4;\n\t\tindirectHit=0;\n"
                              "\t\tpellets=9;\n\t\tpelletSpread=0.03;\n\t\ttracerColor[]={0,0,0,0};\n"
-                             "\t\ttracerColorR[]={0,0,0,0};\n\t};\n};\n";
+                             "\t\ttracerColorR[]={0,0,0,0};\n\t};\n"
+                             // the M203's buckshot (M576: 20 pellets, wider, each hitting harder)
+                             // and smoke rounds (the hand smoke's, launched)
+                             "\tclass GR_M576: GR_Buckshot\n\t{\n\t\thit=7;\n\t\tpellets=20;\n\t\tpelletSpread=0.05;\n\t};\n"
+                             "\tclass Grenade: Default\n\t{\n\t};\n\tclass GrenadeHand: Grenade\n\t{\n\t};\n"
+                             "\tclass SmokeShell: GrenadeHand\n\t{\n\t};\n"
+                             "\tclass GR_M203SmokeAmmo: SmokeShell\n\t{\n\t};\n};\n";
+// The M203's own rounds besides frag and the flares (the gear screen's round
+// mix: WeaponSelect ExtraRounds): smoke, and buckshot, one round a load, its
+// pellets at 270 m/s.
+const char* M203RoundsConfig =
+    "\tclass GR_M203Smoke: GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
+    "\t\tdisplayName=\"40 mm smoke\";\n\t\tdisplayNameMagazine=\"40 mm smoke\";\n\t\tshortNameMagazine=\"Smoke\";\n"
+    "\t\tammo=\"GR_M203SmokeAmmo\";\n\t\tcount=1;\n\t};\n"
+    "\tclass GR_M203Buck: GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
+    "\t\tdisplayName=\"40 mm buckshot\";\n\t\tdisplayNameMagazine=\"40 mm buckshot\";\n\t\tshortNameMagazine=\"Buck\";\n"
+    "\t\tammo=\"GR_M576\";\n\t\tcount=1;\n\t\tinitSpeed=270;\n\t\tdispersion=0.004;\n\t};\n";
 
 std::string QuotedList(const std::vector<std::string>& items)
 {
@@ -10519,6 +10535,11 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
                         {"muzzlePos", "\"usti granatometu\""}, {"muzzleEnd", "\"konec granatometu\""}};
                     const auto sight = GrenadeSightValues(staging, std::string(family.launcherWeapon) == "AK74GrenadeLauncher" ? "GP25" : "M203");
                     launcherValues.insert(launcherValues.end(), sight.begin(), sight.end());
+                    if (std::string(family.launcherWeapon) == "M16GrenadeLauncher")
+                    {
+                        launcherValues.push_back({"magazines[]", "{\"GrenadeLauncher\",\"Flare\",\"FlareGreen\",\"FlareRed\","
+                                                                 "\"FlareYellow\",\"GR_M203Smoke\",\"GR_M203Buck\"}"});
+                    }
                     WriteBody(cfg, m203, launcherValues, "\t\t\t");
                     cfg << "\t\t};\n";
                 }
@@ -10633,9 +10654,9 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
     {
         // the MasterKey before the classes taking their muzzle from it, and its shot
         menu += BuckshotConfig;
-        return MasterKeyConfig + cfg.str();
+        return MasterKeyConfig + std::string(M203RoundsConfig) + cfg.str();
     }
-    return cfg.str();
+    return M203RoundsConfig + cfg.str();
 }
 
 // ---------------------------------------------------------------------------

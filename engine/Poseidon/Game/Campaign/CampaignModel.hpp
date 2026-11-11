@@ -530,6 +530,9 @@ void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<bool
 // (the offer's first insertion is on it), so the team goes in from the base's
 // side: the landing, with no base, anywhere round the objective.
 constexpr float InsertionUnusable = 1e9f;
+// The landing's LZ: LandingStandoff m out from the objective, and none of the
+// enemy within LandingClear m of it (out of hearing of the Black Hawks).
+constexpr float LandingStandoff = 1500, LandingClear = 1000;
 void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<float(const MissionOffer&, Pos)>& cost);
 
 // A mission's orders for the briefing, as a five-paragraph order: the
@@ -608,6 +611,9 @@ struct ArmoryItem
     std::vector<std::string> weapons;
     std::vector<std::string> options;
     std::vector<std::string> kits;
+    // the class its options are for ("Rifleman", "Support", "Specialist",
+    // "Sniper"; "": every class): an optic bought class by class
+    std::string kit;
 };
 const std::vector<ArmoryItem>& Armory();
 int SitesHeld(const CampaignState& state);
@@ -619,6 +625,7 @@ bool Unlock(CampaignState& state, const std::string& id);
 // Whether the gear screen may offer a weapon class / an attachment option /
 // a soldier class (kit).
 bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass);
-bool OptionAllowed(const CampaignState& state, const std::string& label);
+// (for a soldier of class `kit`; "": every class's items needed)
+bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kit = "");
 bool KitAllowed(const CampaignState& state, const std::string& kit);
 } // namespace Poseidon::Campaign

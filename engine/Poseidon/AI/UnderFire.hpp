@@ -117,6 +117,7 @@ struct GroupState
     int drillHalf = 0;          // bounding: which half moves
     int drillStep = 0;          // searching: the leg it is on
     float drillRest = -1e9f;    // no investigating before then
+    float laserRest = -1e9f;    // no going after a laser seen (through night vision) before then
 };
 
 // A supersonic round passed `passDistance` metres from `unit`'s soldier, at

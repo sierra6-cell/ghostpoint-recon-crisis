@@ -423,15 +423,53 @@ const MagazineType* CarriedRounds(const WeaponType* weapon, int& count)
     return muzzle->_typicalMagazine ? muzzle->_typicalMagazine.GetRef() : muzzle->_magazines[0].GetRef();
 }
 
-// The magazines `ai` carries for each of `weapon`'s muzzles.
+// A grenade launcher's other rounds the soldier picks how many of, besides
+// its typical one (frag): the white flare, smoke, buckshot, those of them its
+// muzzle (`weapon`'s second) takes. A weapon's counts are one per muzzle, then
+// one per such round (an old roster's, one per muzzle: none of these).
+std::vector<const MagazineType*> ExtraRounds(const WeaponType* weapon)
+{
+    std::vector<const MagazineType*> extras;
+    const MuzzleType* muzzle = weapon && weapon->_muzzles.Size() > 1 ? weapon->_muzzles[1].GetRef() : nullptr;
+    for (const char* name : {"Flare", "GR_M203Smoke", "GR_M203Buck"})
+    {
+        for (int i = 0; muzzle && i < muzzle->_magazines.Size(); i++)
+        {
+            const MagazineType* magazine = muzzle->_magazines[i];
+            if (magazine && magazine != muzzle->_typicalMagazine.GetRef() && stricmp(magazine->GetName(), name) == 0)
+            {
+                extras.push_back(magazine);
+            }
+        }
+    }
+    return extras;
+}
+
+// The magazines `ai` carries for each of `weapon`'s muzzles (and of its
+// launcher's other rounds: ExtraRounds).
 std::vector<int> CountsOf(const EntityAI* ai, const WeaponType* weapon)
 {
-    std::vector<int> counts(weapon ? weapon->_muzzles.Size() : 0, 0);
+    const std::vector<const MagazineType*> extras = ExtraRounds(weapon);
+    const int muzzles = weapon ? weapon->_muzzles.Size() : 0;
+    std::vector<int> counts(muzzles + extras.size(), 0);
     for (int i = 0; weapon && i < ai->NMagazines(); i++)
     {
         const Magazine* magazine = ai->GetMagazine(i);
         int muzzle = 0;
-        if (magazine && LoadsInto(weapon, magazine->_type, muzzle))
+        if (!magazine)
+        {
+            continue;
+        }
+        bool extra = false;
+        for (size_t e = 0; e < extras.size(); e++)
+        {
+            if (magazine->_type == extras[e])
+            {
+                counts[muzzles + e]++;
+                extra = true;
+            }
+        }
+        if (!extra && LoadsInto(weapon, magazine->_type, muzzle))
         {
             counts[muzzle]++;
         }
@@ -447,7 +485,8 @@ std::vector<int> DefaultCounts(const std::string& weapon, const std::vector<int>
 {
     const WeaponType* type = weapon.empty() ? nullptr : WeaponTypes.New(weapon.c_str());
     std::vector<int> counts(type ? type->_muzzles.Size() : 0, 0);
-    for (size_t m = 0; m < counts.size(); m++)
+    const size_t muzzles = counts.size();
+    for (size_t m = 0; m < muzzles; m++)
     {
         const int had = m < previous.size() ? previous[m] : 0;
         counts[m] = had > 0 ? had : m == 0 ? fresh : SecondMuzzleRounds;
@@ -458,6 +497,12 @@ std::vector<int> DefaultCounts(const std::string& weapon, const std::vector<int>
         {
             counts[m] = own->GetInt();
         }
+    }
+    // the launcher's other rounds: as many as he had, none if none
+    const size_t extras = ExtraRounds(type).size();
+    for (size_t e = 0; e < extras; e++)
+    {
+        counts.push_back(muzzles + e < previous.size() ? previous[muzzles + e] : 0);
     }
     return counts;
 }
@@ -536,6 +581,20 @@ void Swap(EntityAI* ai, const WeaponType* from, const std::string& to, const std
             if (ai->AddMagazine(magazine->GetName()) < 0)
             {
                 ai->AddMagazine(magazine->GetName(), true);
+            }
+        }
+    }
+    // the launcher's other rounds
+    const std::vector<const MagazineType*> extras = ExtraRounds(weapon);
+    for (size_t e = 0; e < extras.size(); e++)
+    {
+        const size_t at = weapon->_muzzles.Size() + e;
+        const int count = at < counts.size() ? counts[at] : 0;
+        for (int i = 0; i < count; i++)
+        {
+            if (ai->AddMagazine(extras[e]->GetName()) < 0)
+            {
+                ai->AddMagazine(extras[e]->GetName(), true);
             }
         }
     }
@@ -1281,7 +1340,14 @@ void Draw()
                     const int rule = InventoryRules::Limit(kind, primary, launcher);
                     limit = rule >= 0 ? rule : MaxMagazines;
                 }
-                slot.counts[m] = std::min(slot.counts[m], limit);
+                // (the launcher's frag rounds share the allowance with its other rounds)
+                int own = limit;
+                for (size_t e = static_cast<size_t>(chosen->_muzzles.Size()); m == 1 && e < slot.counts.size(); e++)
+                {
+                    own -= slot.counts[e];
+                }
+                own = std::max(0, own);
+                slot.counts[m] = std::min(slot.counts[m], own);
                 ImGui::PushID(k * 1000 + 500 + m);
                 ImGui::AlignTextToFramePadding();
                 ImGui::TextColored(ImColor(Dim), "%s", label.c_str());
@@ -1300,13 +1366,54 @@ void Draw()
                 ImGui::SameLine();
                 ImGui::Text("%2d", slot.counts[m]);
                 ImGui::SameLine();
-                if (ImGui::Button("+", ImVec2(32, 0)) && slot.counts[m] < limit)
+                if (ImGui::Button("+", ImVec2(32, 0)) && slot.counts[m] < own)
                 {
                     slot.counts[m]++;
                 }
                 ImGui::SameLine();
                 ImGui::TextColored(ImColor(Dim), " max %d", limit);
                 ImGui::PopID();
+                // the launcher's other rounds (flare, smoke, buckshot), out of
+                // the same allowance
+                if (m != 1)
+                {
+                    continue;
+                }
+                const std::vector<const MagazineType*> extras = ExtraRounds(chosen);
+                const size_t first = static_cast<size_t>(chosen->_muzzles.Size());
+                if (slot.counts.size() < first + extras.size())
+                {
+                    slot.counts.resize(first + extras.size(), 0);
+                }
+                for (size_t e = 0; e < extras.size(); e++)
+                {
+                    int used = slot.counts[1];
+                    for (size_t o = 0; o < extras.size(); o++)
+                    {
+                        used += o == e ? 0 : slot.counts[first + o];
+                    }
+                    int& count = slot.counts[first + e];
+                    const int room = std::max(0, limit - used);
+                    count = std::min(count, room);
+                    const RStringB extraName = extras[e]->_displayName;
+                    ImGui::PushID(k * 1000 + 700 + static_cast<int>(e));
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::TextColored(ImColor(Dim), "  %s",
+                                       extraName.GetLength() > 0 ? (const char*)extraName : (const char*)extras[e]->GetName());
+                    ImGui::SameLine(tileW * 1.5f);
+                    if (ImGui::Button("-", ImVec2(32, 0)) && count > 0)
+                    {
+                        count--;
+                    }
+                    ImGui::SameLine();
+                    ImGui::Text("%2d", count);
+                    ImGui::SameLine();
+                    if (ImGui::Button("+", ImVec2(32, 0)) && count < room)
+                    {
+                        count++;
+                    }
+                    ImGui::PopID();
+                }
             }
         }
 
@@ -1357,7 +1464,7 @@ void Draw()
                     // (the options his side or kit may not pick left out, but
                     // the one his weapon has)
                     if (!on && (!AllowedFor(row.allowed[o], s_side, entry.kit) ||
-                                (s_options && !s_options(row.name.c_str(), row.labels[o].c_str()))))
+                                (s_options && !s_options(entry.kit.c_str(), row.labels[o].c_str()))))
                     {
                         continue;
                     }

@@ -10,6 +10,8 @@
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Random/randomGen.hpp>
 
@@ -1019,6 +1021,48 @@ bool UnknownNear(AIGroup* group, Vector3Par from, Vector3& at)
     return false;
 }
 
+// An enemy's IR laser seen by one of `men` wearing his night vision goggles
+// (the beam's first stretch in his sight, within EffectTuning::LaserSeenRange):
+// about where it came from (off by up to LaserSeenGuess).
+bool LaserSeen(AIGroup* group, const std::vector<AIUnit*>& men, Vector3& at)
+{
+    using namespace EffectTuning;
+    AICenter* center = group->GetCenter();
+    if (!center || GScene->MainLight()->NightEffect() < 0.3f)
+    {
+        return false;
+    }
+    for (AIUnit* u : men)
+    {
+        Man* watcher = dyn_cast<Man>(u->GetPerson());
+        if (!watcher || !watcher->IsNVWanted())
+        {
+            continue;
+        }
+        const Vector3 eye = watcher->Position() + VUp * 1.6f;
+        for (int i = 0; i < GWorld->NVehicles(); i++)
+        {
+            const Man* other = dyn_cast<Man>(GWorld->GetVehicle(i));
+            Vector3 from, to;
+            if (!other || other == watcher || !center->IsEnemy(other->GetTargetSide()) ||
+                other->Position().Distance2(eye) > Square(LaserSeenRange) || !other->LaserBeam(from, to))
+            {
+                continue;
+            }
+            // a point a few metres down the beam, in sight
+            const Vector3 along = from + (to - from).Normalized() * std::min(8.0f, from.Distance(to) * 0.5f);
+            if (GLandscape->Visible(eye, along, 0.1f, watcher, nullptr, ObjIntersectFire) < 0.5f)
+            {
+                continue;
+            }
+            const float a = GRandGen.RandomValue() * 6.2831853f, r = GRandGen.RandomValue() * LaserSeenGuess;
+            at = OnGround(from + Vector3(std::sin(a) * r, 0, std::cos(a) * r), 0);
+            return true;
+        }
+    }
+    return false;
+}
+
 // The i-th of n men in a line abreast across `toward` (flat, unit) at `centre`.
 Vector3 Abreast(Vector3Par centre, Vector3Par toward, int i, int n)
 {
@@ -1176,6 +1220,18 @@ void DrillThink(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men,
             {
                 EnterDrill(group, gs, Drill::None, men, now);
                 gs.drillRest = now + 120;
+            }
+            else if (Vector3 laser; gs.drill == Drill::None && now > gs.laserRest && LaserSeen(group, men, laser))
+            {
+                // a laser through their goggles: on alert, and go and look where it was
+                gs.drillHome = centre;
+                gs.drillEnemy = laser;
+                gs.laserRest = now + EffectTuning::LaserSeenRest;
+                gs.drillRest = now + 300;
+                group->SetCombatModeMajor(CMAware);
+                LOG_INFO(AI, "UnderFire: {} saw a laser {:.0f} m off: on alert, searching", (const char*)group->GetDebugName(),
+                         centre.DistanceXZ(laser));
+                EnterDrill(group, gs, Drill::Search, men, now);
             }
             else if (Vector3 unknown; gs.drill == Drill::None && now > gs.drillRest && UnknownNear(group, centre, unknown))
             {

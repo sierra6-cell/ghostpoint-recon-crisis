@@ -38,7 +38,7 @@ void CloseFromBriefing();
 // another kit class the filter passes; his own always); false when there is
 // nothing to pick or it is open.
 using WeaponFilter = bool (*)(const char* weaponClass);
-using OptionFilter = bool (*)(const char* slot, const char* label);
+using OptionFilter = bool (*)(const char* kit, const char* label); // (the soldier's class)
 using KitFilter = bool (*)(const char* kit);
 bool OpenFor(AIGroup* group, WeaponFilter allowed = nullptr, OptionFilter options = nullptr,
              KitFilter kits = nullptr);

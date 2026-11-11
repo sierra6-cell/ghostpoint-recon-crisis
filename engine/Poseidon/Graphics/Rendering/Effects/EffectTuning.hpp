@@ -193,6 +193,11 @@ constexpr float AircraftDamageToMen = 0.5f;
 // engine or the avionics at HeliRetreatDamage or more.
 constexpr float AirDefenceStrong = 0.8f, AirDefenceStrongRange = 1000.0f;
 constexpr float HeliRetreatDamage = 0.3f, HeliRetreatFor = 600.0f;
+// An enemy's IR laser (a PEQ-2 on) seen through night vision: by a man wearing
+// his goggles who can see the beam within LaserSeenRange m; his group goes on
+// alert and searches round where it came from (as far off as
+// LaserSeenGuess m), going after the next one LaserSeenRest s later.
+constexpr float LaserSeenRange = 800.0f, LaserSeenGuess = 40.0f, LaserSeenRest = 60.0f;
 // A man on foot in a squad never goes off on an attack of his own (the stock
 // automatic "attack" to a better firing position, or to where the enemy was
 // last seen) more than AttackLeash m from his leader: a grenadier ran far

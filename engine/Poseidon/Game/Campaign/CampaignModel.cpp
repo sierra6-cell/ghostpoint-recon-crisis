@@ -761,7 +761,8 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             o.targetUnitId = garrison ? garrison->id : -1;
             o.objective = site->pos;
             // dropped off on the side away from the capital
-            o.insertion = Towards(site->pos, capitalPos, -600);
+            // (out of the enemy's hearing of the Black Hawks: LandingClear)
+            o.insertion = Towards(site->pos, capitalPos, -LandingStandoff);
             Finish(o, AssaultMargin);
             o.start = state.minutes;
             const Intel* known = garrison ? state.FindIntel(garrison->id) : nullptr;
@@ -3185,11 +3186,17 @@ const std::vector<ArmoryItem>& Armory()
     static const std::vector<ArmoryItem> items = {
         {"doublemags", "Double magazines", "Two magazines taped together: the second one in at once.", 100, 0, "",
          {}, {"Double"}, {}},
-        {"reflex", "Reflex sights", "A red dot sight for the rifles.", 100, 1, "", {}, {"Reflex"}, {}},
         {"aimpoint", "Aimpoint", "The Aimpoint sight for the rifles, and the M4 with its CCO.", 150, 1, "",
          {"GR_M4CCO"}, {"Aimpoint"}, {}},
-        {"acog", "ACOG", "The 4x ACOG for the rifles, the M240 and the sniper rifles.", 200, 2, "", {}, {"ACOG"},
-         {}},
+        // the magnifying and night optics: class by class
+        {"acog_rifleman", "ACOG (riflemen)", "The 4x ACOG on the riflemen's rifles.", 250, 2, "", {}, {"ACOG"}, {},
+         "Rifleman"},
+        {"acog_support", "ACOG (gunners)", "The 4x ACOG on the gunners' machine guns.", 250, 2, "", {}, {"ACOG"}, {},
+         "Support"},
+        {"acog_specialist", "ACOG (demolitions)", "The 4x ACOG on the demolitions men's rifles.", 250, 2, "", {},
+         {"ACOG"}, {}, "Specialist"},
+        {"acog_sniper", "ACOG (snipers)", "The 4x ACOG on the snipers' rifles.", 250, 2, "sniper", {}, {"ACOG"}, {},
+         "Sniper"},
         {"suppressors", "Suppressors", "Suppressed MP5s and pistols, and the suppressor attachments.", 300, 1, "",
          {"GR_MP5SD", "GR_M9SD", "GR_M92FSSD"}, {"Suppress"}, {}},
         {"m240", "M240 for the gunners", "The M240G (and the MG3) in the gunner's kit: 7.62 mm belts, 100 a box.",
@@ -3199,8 +3206,14 @@ const std::vector<ArmoryItem>& Armory()
         {"sr25", "SR-25", "The semi-automatic SR-25 for the snipers.", 250, 1, "sniper", {"GR_SR25"}, {}, {}},
         {"m82", "M82 heavy sniper rifle", "The .50 calibre M82 for the snipers.", 300, 2, "sniper", {"GR_M82"}, {},
          {}},
-        {"nvscope", "Night vision scopes", "The AN/PVS-4 on every weapon that takes it (and the M240's).", 200, 2, "",
-         {"GR_M240NV"}, {"AN/PVS-4"}, {}},
+        {"nvscope_rifleman", "AN/PVS-4 (riflemen)", "The AN/PVS-4 night scope on the riflemen's rifles.", 300, 2, "",
+         {}, {"AN/PVS-4"}, {}, "Rifleman"},
+        {"nvscope_support", "AN/PVS-4 (gunners)", "The AN/PVS-4 on the gunners' machine guns (and the M240's own).",
+         300, 2, "", {"GR_M240NV"}, {"AN/PVS-4"}, {}, "Support"},
+        {"nvscope_specialist", "AN/PVS-4 (demolitions)", "The AN/PVS-4 on the demolitions men's rifles.", 300, 2, "",
+         {}, {"AN/PVS-4"}, {}, "Specialist"},
+        {"nvscope_sniper", "AN/PVS-4 (snipers)", "The AN/PVS-4 on the snipers' rifles.", 300, 2, "sniper", {},
+         {"AN/PVS-4"}, {}, "Sniper"},
         {"carlgustaf", "Carl Gustaf", "The 84 mm recoilless rifle for the demolitions man.", 200, 2, "",
          {"CarlGustavLauncher"}, {}, {}},
         {"stinger", "Stinger", "Shoulder-fired anti-aircraft missiles.", 200, 3, "", {"AALauncher"}, {}, {}},
@@ -3295,7 +3308,8 @@ bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)
     {
         for (const std::string& w : item.weapons)
         {
-            if (SameText(w, weaponClass) && !Unlocked(state, item.id))
+            if (SameText(w, weaponClass) && !Unlocked(state, item.id) &&
+                !(item.id.find('_') != std::string::npos && Unlocked(state, item.id.substr(0, item.id.find('_')))))
             {
                 return false;
             }
@@ -3304,7 +3318,7 @@ bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass)
     return true;
 }
 
-bool OptionAllowed(const CampaignState& state, const std::string& label)
+bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kit)
 {
     // special forces only (the team is not; the mod also keeps it to Black Ops)
     if (label.find("MasterKey") != std::string::npos)
@@ -3313,9 +3327,17 @@ bool OptionAllowed(const CampaignState& state, const std::string& label)
     }
     for (const ArmoryItem& item : Armory())
     {
+        // (another class's item: not his)
+        if (!item.kit.empty() && !kit.empty() && !SameText(item.kit, kit))
+        {
+            continue;
+        }
+        // (a campaign that bought an optic before it was class by class: all of them)
+        const std::string legacy = item.id.substr(0, item.id.find('_'));
         for (const std::string& o : item.options)
         {
-            if (label.find(o) != std::string::npos && !Unlocked(state, item.id))
+            if (label.find(o) != std::string::npos && !Unlocked(state, item.id) &&
+                !(legacy != item.id && Unlocked(state, legacy)))
             {
                 return false;
             }

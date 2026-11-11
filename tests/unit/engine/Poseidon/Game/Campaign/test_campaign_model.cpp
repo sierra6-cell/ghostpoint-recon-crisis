@@ -778,7 +778,7 @@ TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow",
     CHECK_FALSE(OptionAllowed(s, "AN/PVS-4"));
     CHECK_FALSE(OptionAllowed(s, "Suppressed"));
     CHECK_FALSE(WeaponAllowed(s, "GR_M4CCO"));
-    CHECK_FALSE(OptionAllowed(s, "Reflex"));
+    CHECK(OptionAllowed(s, "Reflex")); // (from the start)
     CHECK_FALSE(OptionAllowed(s, "Aimpoint"));
     CHECK_FALSE(OptionAllowed(s, "ACOG"));
     CHECK_FALSE(OptionAllowed(s, "Double"));
@@ -802,7 +802,7 @@ TEST_CASE("Campaign: requisition buys from the armory, as the sites held allow",
     CHECK(KitAllowed(s, "Rifleman"));
     CHECK(KitAllowed(s, "Support"));
 
-    CHECK(CannotUnlock(s, "nvscope") == "needs 2 sites held");
+    CHECK(CannotUnlock(s, "nvscope_rifleman") == "needs 2 sites held");
     CHECK(CannotUnlock(s, "sr25") == "needs Snipers first");
     CHECK(CannotUnlock(s, "m240").empty());
     REQUIRE(Unlock(s, "m240"));
@@ -1616,4 +1616,28 @@ TEST_CASE("Air war: aircraft, crews down and prisoners are saved", "[campaign]")
     REQUIRE(back.prisoners.size() == 1);
     CHECK(back.prisoners[0].siteId == 3);
     CHECK(Save(back) == Save(s));
+}
+
+TEST_CASE("Campaign: the ACOG and the night scope are bought class by class", "[campaign]")
+{
+    CampaignState s = Front();
+    s.sites.push_back({90, "Taken", SiteKind::Village, {1000, 4000}, Side::West}); // two sites held
+    s.requisition = 1000;
+    CHECK_FALSE(OptionAllowed(s, "ACOG", "Rifleman"));
+    REQUIRE(Unlock(s, "acog_rifleman"));
+    CHECK(OptionAllowed(s, "ACOG", "Rifleman"));
+    CHECK_FALSE(OptionAllowed(s, "ACOG", "Support"));
+    CHECK_FALSE(OptionAllowed(s, "ACOG", "Sniper"));
+    CHECK(CannotUnlock(s, "acog_sniper") == "needs Snipers first");
+    CHECK_FALSE(OptionAllowed(s, "AN/PVS-4", "Rifleman"));
+    CHECK_FALSE(WeaponAllowed(s, "GR_M240NV"));
+    REQUIRE(Unlock(s, "nvscope_support"));
+    CHECK(WeaponAllowed(s, "GR_M240NV"));
+    CHECK(OptionAllowed(s, "AN/PVS-4", "Support"));
+    CHECK_FALSE(OptionAllowed(s, "AN/PVS-4", "Rifleman"));
+    // a campaign that bought them before: every class has them
+    CampaignState old = Front();
+    old.unlocked = {"acog", "nvscope"};
+    CHECK(OptionAllowed(old, "ACOG", "Sniper"));
+    CHECK(OptionAllowed(old, "AN/PVS-4", "Rifleman"));
 }
