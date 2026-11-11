@@ -1,4 +1,5 @@
 #include <Poseidon/Core/Application.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <math.h>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/BoolArray.hpp>
@@ -283,6 +284,21 @@ static bool IsAttackTarget(const Command* cmd, AIGroup* group)
     return cmd->_target != nullptr;
 }
 
+// A man on foot of an AI-led squad off on an attack of his own, the way to
+// `pos` taking him more than EffectTuning::AttackLeash from his leader: the
+// attack is called off (he goes back to his place).
+static bool Leashed(AISubgroup* subgrp, Vector3Par pos)
+{
+    AIUnit* unit = subgrp->Leader();
+    AIGroup* group = subgrp->GetGroup();
+    AIUnit* leader = group ? group->Leader() : nullptr;
+    if (!unit || !leader || leader == unit || !unit->IsFreeSoldier() || leader->IsAnyPlayer() || !leader->GetVehicle())
+    {
+        return false;
+    }
+    return pos.DistanceXZ2(leader->GetVehicle()->Position()) > Square(EffectTuning::AttackLeash);
+}
+
 static bool AttackReplan(AISubgroupContext* context)
 {
     AISubgroup* subgrp = context->_subgroup;
@@ -307,6 +323,10 @@ static bool AttackReplan(AISubgroupContext* context)
 #endif
     if (lVehicle->AttackThink(result, attackPos))
     {
+        if (Leashed(subgrp, attackPos))
+        {
+            return false;
+        }
         if (attackPos.Distance2(cmd->_destination) > Square(5))
         {
             if (attackPos.SquareSize() < 1)
@@ -332,6 +352,10 @@ static bool AttackReplanIfLost(AISubgroupContext* context)
     if (!tgt->IsKnown())
     {
         Vector3 attackPos = tgt->AimingPosition();
+        if (Leashed(subgrp, attackPos))
+        {
+            return false;
+        }
         if (attackPos.Distance2(cmd->_destination) > Square(5))
         {
             if (attackPos.SquareSize() < 1)

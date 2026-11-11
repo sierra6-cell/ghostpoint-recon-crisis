@@ -193,6 +193,11 @@ constexpr float AircraftDamageToMen = 0.5f;
 // engine or the avionics at HeliRetreatDamage or more.
 constexpr float AirDefenceStrong = 0.8f, AirDefenceStrongRange = 1000.0f;
 constexpr float HeliRetreatDamage = 0.3f, HeliRetreatFor = 600.0f;
+// A man on foot in a squad never goes off on an attack of his own (the stock
+// automatic "attack" to a better firing position, or to where the enemy was
+// last seen) more than AttackLeash m from his leader: a grenadier ran far
+// ahead of his squad to bring his launcher into range of a position.
+constexpr float AttackLeash = 40.0f;
 // A tank commander's own machine gun (the T-72's NSVT): an AI commander turns
 // out for it only to fire on a known enemy helicopter within ComGunRange m,
 // seen in the last ComGunSeen s, staying out ComGunStay s after the last one.

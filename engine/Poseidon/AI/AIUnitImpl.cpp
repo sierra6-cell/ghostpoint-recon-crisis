@@ -1,4 +1,5 @@
 #include <Poseidon/Core/Application.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/AIRadio.hpp>
 #include <Poseidon/Core/Global.hpp>
@@ -1222,7 +1223,10 @@ void AIUnit::SetWatch()
         EntityAI* veh = GetVehicle();
         FireResult result;
         Vector3 pos;
-        if (veh->AttackThink(result, pos))
+        const AIUnit* leader = grp->Leader();
+        const bool leashed = IsFreeSoldier() && leader && leader != this && leader->GetVehicle();
+        if (veh->AttackThink(result, pos) &&
+            !(leashed && pos.DistanceXZ2(leader->GetVehicle()->Position()) > Square(EffectTuning::AttackLeash)))
         {
             // check if we are ready to fire
             // if not, we probably will have to attack
