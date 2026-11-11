@@ -358,7 +358,10 @@ void Transport::PerformAction(const UIAction& action, AIUnit* unit)
             EngineOffAction();
             return;
         case ATEject:
-            Eject(unit);
+            if (!StaysAboard())
+            {
+                Eject(unit);
+            }
             return;
         case ATLand:
             Land();
@@ -660,7 +663,7 @@ void Transport::GetActions(UIActions& actions, AIUnit* unit, bool now)
                     }
                 }
             }
-            else
+            else if (!StaysAboard())
             {
                 actions.Add(ATEject, this, 0.05);
             }

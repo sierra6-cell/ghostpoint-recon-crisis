@@ -9564,6 +9564,26 @@ std::string WriteEchoSounds(const fs::path& cwaDir, const fs::path& work, const 
         {
             recut(set, "");
         }
+        // the seeker's tones (a shouldered Stinger or Strela): a growl while it
+        // sees something hot, a steady higher tone once locked; a second each,
+        // every frequency a whole number of cycles in it, so they loop
+        {
+            const int toneRate = 22050;
+            constexpr double H_PI = 3.14159265358979323846;
+            std::vector<float> search(toneRate), locked(toneRate);
+            for (int i = 0; i < toneRate; i++)
+            {
+                const double t = static_cast<double>(i) / toneRate;
+                const double growl = 0.55 + 0.45 * std::sin(2 * H_PI * 23 * t) * std::sin(2 * H_PI * 7 * t);
+                const double buzz = std::tanh(3.0 * std::sin(2 * H_PI * 820 * t + 0.6 * std::sin(2 * H_PI * 31 * t)));
+                search[i] = static_cast<float>(0.35 * growl * buzz);
+                const double steady = std::sin(2 * H_PI * 1600 * t) * 0.8 + std::sin(2 * H_PI * 3200 * t) * 0.15;
+                locked[i] = static_cast<float>(0.4 * steady * (0.85 + 0.15 * std::sin(2 * H_PI * 12 * t)));
+            }
+            WriteMonoWav(folder / "seeker_search.wav", toneRate, search);
+            WriteMonoWav(folder / "seeker_lock.wav", toneRate, locked);
+            fromFiles << "\tseekerSearch=\"\gr\s\seeker_search.wav\";\n\tseekerLock=\"\gr\s\seeker_lock.wav\";\n";
+        }
         // a helicopter from afar: a stretch of the user's, its ends blended to loop
         {
             int srcRate = 44100;
@@ -15209,6 +15229,8 @@ void SetupMod(CLI::App& gr)
                               << ";\n\t\tsideAirFriction=" << round->airFriction
                               << ";\n\t\tirLock=0;\n\t\tmanualControl=0;\n\t\tmaxControlRange=0;\n\t\tmaneuvrability=0;\n\t};\n";
                     }
+                    // the Stinger and Strela: guided (and locking) out to 3 km
+                    stock << "\tclass AA: CarlGustav\n\t{\n\t\tmaxControlRange=3000;\n\t};\n";
                     stock << "\tclass AT4: CarlGustav\n\t{\n\t\tthrustTime=1.5;\n\t\tthrust=300;\n\t\tmaxSpeed=200;\n"
                              "\t\tsideAirFriction=1;\n\t\tirLock=1;\n\t\tmanualControl=1;\n\t\tmaxControlRange=200;\n"
                              "\t\tmaneuvrability=1;\n\t};\n";

@@ -141,6 +141,8 @@ class Helicopter: public Transport
 
 	bool IsAbleToMove() const override;
 	bool IsPossibleToGetIn() const override;
+	// in the air (no ejection seat but the V-80's): the crew stays in
+	bool StaysAboard() const override;
 
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 	void Sound( bool inside, float deltaT ) override;

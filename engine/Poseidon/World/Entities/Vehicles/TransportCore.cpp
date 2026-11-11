@@ -522,7 +522,7 @@ void Transport::ReactToDammage()
         EngineOff();
     }
 
-    if (Glob.time > _getOutAfterDammage)
+    if (Glob.time > _getOutAfterDammage && !StaysAboard())
     {
         for (int i = _manCargo.Size(); --i >= 0;)
         {

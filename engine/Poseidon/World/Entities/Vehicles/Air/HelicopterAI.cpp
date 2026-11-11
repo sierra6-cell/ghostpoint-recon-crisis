@@ -344,6 +344,10 @@ void HelicopterAuto::DammageCrew(EntityAI* killer, float howMuch, RString ammo)
 
 void HelicopterAuto::Eject(AIUnit* unit)
 {
+    if (StaysAboard())
+    {
+        return;
+    }
     // check height
     float surfaceY = GLOB_LAND->SurfaceYAboveWater(Position()[0], Position()[2]);
     float height = Position().Y() - surfaceY;
@@ -437,7 +441,9 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
         float moveUp = input.GetAction(ctx, UAMoveUp);
         if (moveUp)
         {
-            if (!EngineIsOn())
+            // (in the air the engine is started from the action menu: the
+            // collective up is the autorotation's flare)
+            if (!EngineIsOn() && (_landContact || _objectContact))
             {
                 EngineOn();
             }

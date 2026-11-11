@@ -224,6 +224,13 @@ class InGameUI: public AbstractUI
 
 	LinkTarget _target; // active target (under cursor)
 	LinkTarget _lockTarget; // active target (under cursor)
+	// a shouldered seeker (Stinger, Strela): what it looks at, how long, its tone
+	LinkTarget _seekerOn;
+	float _seekerTime = 0;
+	Ref<IWave> _seekerTone;
+	int _seekerToneKind = 0; // 0 none, 1 searching (a growl), 2 locked
+	void SeekerLock(EntityAI* vehicle, AIUnit* unit, const TargetList& visible, float deltaT);
+	void SeekerTone(int kind);
 	int _housePos;
 	bool _wantLock; // users wants to lock enemy target
 	Poseidon::Foundation::UITime _timeSendTarget;

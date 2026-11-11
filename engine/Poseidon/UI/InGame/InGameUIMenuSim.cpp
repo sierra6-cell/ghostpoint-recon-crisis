@@ -53,6 +53,10 @@ namespace Poseidon
 } // namespace Poseidon
 #include <Poseidon/UI/Locale/StringtableExt.hpp>
 #include <Poseidon/Foundation/Strings/Mbcs.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
+#include <Poseidon/Audio/SoundScene.hpp>
+#include <Poseidon/IO/ParamFileExt.hpp>
 
 namespace Poseidon
 {
@@ -1373,6 +1377,17 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         }
     }
 
+    // a seeker launcher shouldered: it locks by itself
+    if (IsManual(vehicle, unit) && isGunnerFire)
+    {
+        SeekerLock(vehicle, unit, visibleList, deltaT);
+    }
+    else
+    {
+        _seekerOn = nullptr;
+        SeekerTone(0);
+    }
+
     // follow selected target
     if (_lockTarget)
     {
@@ -1504,6 +1519,105 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             person->SetNVWanted(!person->IsNVWanted());
         }
     }
+}
+
+// The seeker's tone: a growl while it sees an aircraft, a steady tone once it
+// has locked (CfgGRBullets seekerSearch, seekerLock).
+void InGameUI::SeekerTone(int kind)
+{
+    if (kind == _seekerToneKind)
+    {
+        return;
+    }
+    _seekerToneKind = kind;
+    _seekerTone.Free();
+    const ParamEntry* config = Pars.FindEntry("CfgGRBullets");
+    const ParamEntry* entry = config && kind ? config->FindEntry(kind == 1 ? "seekerSearch" : "seekerLock") : nullptr;
+    if (entry && GSoundScene)
+    {
+        _seekerTone = GSoundScene->OpenAndPlay2D(GetSoundName(RString(*entry)), EffectTuning::SeekerToneVolume, 1);
+    }
+}
+
+// A Stinger or a Strela shouldered: the aircraft held nearest the sight's
+// centre, within EffectTuning::SeekerCircle and the missile's range, for
+// SeekerLockTime is locked (the missile is fired at it); it holds while the
+// aircraft stays within SeekerHold.
+void InGameUI::SeekerLock(EntityAI* vehicle, AIUnit* unit, const TargetList& visible, float deltaT)
+{
+    using namespace EffectTuning;
+    const int weapon = ValidateWeapon(vehicle, vehicle->SelectedWeapon());
+    const WeaponModeType* mode = weapon >= 0 ? vehicle->GetWeaponMode(weapon) : nullptr;
+    const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+    const Magazine* magazine = weapon >= 0 ? vehicle->GetMagazineSlot(weapon)._magazine : nullptr;
+    if (!ammo || !ammo->airLock || !magazine || magazine->_ammo <= 0 || !dyn_cast<Man>(vehicle))
+    {
+        _seekerOn = nullptr;
+        SeekerTone(0);
+        return;
+    }
+    const EntityType* air = GWorld->Preloaded(VTypeAir);
+    const Vector3 from = vehicle->PositionModelToWorld(vehicle->GetWeaponCenter(weapon));
+    const Vector3 dir = vehicle->GetWeaponDirection(weapon);
+    const float range = std::max(ammo->maxControlRange, 500.0f);
+    const float lockedCos = std::cos(SeekerHold * H_PI / 180), circleCos = std::cos(SeekerCircle * H_PI / 180);
+    Target* best = nullptr;
+    float bestCos = circleCos;
+    bool lockHeld = false;
+    for (int i = 0; i < visible.Size(); i++)
+    {
+        Target* t = visible[i];
+        EntityAI* who = t && t->idExact ? t->idExact.GetLink() : nullptr;
+        if (!who || who == vehicle || t->vanished || t->destroyed || !air || !who->GetType()->IsKindOf(air))
+        {
+            continue;
+        }
+        const Vector3 at = who->AimingPosition();
+        if (at.Y() < GLandscape->SurfaceYAboveWater(at.X(), at.Z()) + 3)
+        {
+            continue; // on the ground: not hot against the sky
+        }
+        const Vector3 to = at - from;
+        const float d = to.Size();
+        if (d < 1 || d > range)
+        {
+            continue;
+        }
+        const float c = dir.DotProduct(to / d);
+        if (_lockTarget.IdExact() == who && c > lockedCos)
+        {
+            lockHeld = true;
+        }
+        if (c > bestCos)
+        {
+            bestCos = c;
+            best = t;
+        }
+    }
+    if (_lockTarget && _lockTarget.IdExact() && _lockTarget.IdExact()->GetType()->IsKindOf(air) && !lockHeld)
+    {
+        _lockTarget = nullptr; // gone from the seeker
+    }
+    if (!best)
+    {
+        _seekerOn = nullptr;
+        _seekerTime = 0;
+    }
+    else if (_seekerOn.IdExact() != best->idExact.GetLink())
+    {
+        _seekerOn = best;
+        _seekerTime = 0;
+    }
+    else
+    {
+        _seekerTime += deltaT;
+        if (_seekerTime >= SeekerLockTime && _lockTarget.IdExact() != best->idExact.GetLink() && vehicle->CanLock(best->idExact.GetLink()))
+        {
+            _lockTarget = best;
+            _timeSendTarget = UITIME_MAX;
+        }
+    }
+    SeekerTone(lockHeld || (_lockTarget && _seekerOn && _lockTarget.IdExact() == _seekerOn.IdExact()) ? 2 : _seekerOn ? 1 : 0);
 }
 
 void InGameUI::SwitchToStrategy(EntityAI* vehicle)

@@ -391,6 +391,18 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
 
         float maxDown = -0.025f - brakeRotor * 0.37f;
         Limit(delta, maxDown * deltaT, +0.05f * deltaT);
+        // no engine driving it, in the air: autorotation. The air coming up
+        // through the rotor as it comes down (and as it flies on) keeps it
+        // turning; the collective's pull slows it, so the flare at the bottom
+        // spends what the rotor has stored.
+        if (!_landContact && !_isDead && (_rotorSpeedWanted < 0.2f || EngineLost()) && _rotorSpeed > 0.1f)
+        {
+            using namespace EffectTuning;
+            const float down = std::max(0.0f, -_speed[1]);
+            const float drive = AutorotateDescentDrive * std::max(0.0f, down - 2) + AutorotateForwardDrive * _speed.SizeXZ();
+            const float drag = AutorotateDrag + AutorotateCollectiveDrag * std::max(0.0f, _mainRotor);
+            delta = (drive - drag) * deltaT;
+        }
         _rotorSpeed += delta;
         Limit(_rotorSpeed, 0, 1);
 
@@ -748,11 +760,12 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
                     _crashVolume = crash;
                     saturateMax(_crashVolume, crash);
 
-                    // how fast it struck (crash: (v^2 - 25) / 30)
-                    const float impact = std::sqrt(crash * 30 + 25);
+                    // how hard it struck: coming down counts in full, sliding on
+                    // over the ground less than half (a run-on landing is no crash)
+                    const float impact = std::sqrt(Square(_speed[1]) + Square(0.4f * _speed.SizeXZ()));
                     if (IsLocal() && !_isDead && impact < EffectTuning::HeliSurvivableImpact)
                     {
-                        if (impact > 8 && !_crashLanded)
+                        if (impact > 9 && !_crashLanded)
                         {
                             SurviveCrash(impact);
                         }
@@ -1053,7 +1066,10 @@ void Helicopter::SurviveCrash(float impact)
     using namespace EffectTuning;
     _crashLanded = true;
     EngineOffAction();
+    // the blades broken on the ground: nothing left turning
     _rotorSpeedWanted = 0;
+    _rotorSpeed = 0;
+    _mainRotor = _mainRotorWanted = 0;
     // wrecked, not destroyed
     const float hard = std::clamp((impact - 4) / (HeliSurvivableImpact - 4), 0.0f, 1.0f);
     SetTotalDammage(std::max(GetTotalDammage(), std::min(HeliCrashMaxDammage, 0.4f + 0.45f * hard)));
@@ -1073,7 +1089,7 @@ void Helicopter::SurviveCrash(float impact)
     {
         hurt(GetManCargo()[i]);
     }
-    LOG_INFO(Physics, "{}: crash survived at {:.1f} m/s", (const char*)GetDebugName(), impact);
+    LOG_INFO(AI, "{}: crash survived at {:.1f} m/s", (const char*)GetDebugName(), impact);
 }
 
 void Helicopter::SimulateTrails(float deltaT, SimulationImportance prec)
@@ -1520,8 +1536,26 @@ bool Helicopter::IsPossibleToGetIn() const
     return base::IsPossibleToGetIn();
 }
 
+bool Helicopter::StaysAboard() const
+{
+    // a parachute, the V-80 (an ejection seat): out as ever
+    static const EntityType* parachute = VehicleTypes.New("ParachuteBase");
+    static const EntityType* kamov = VehicleTypes.New("Kamov");
+    const EntityType* type = GetType();
+    if ((parachute && type->IsKindOf(parachute)) || (kamov && type->IsKindOf(kamov)))
+    {
+        return false;
+    }
+    return !_landContact && !_objectContact && !_waterContact;
+}
+
 bool Helicopter::IsAbleToMove() const
 {
+    // in the air, the crew flies it down whatever is wrong with it
+    if (StaysAboard() && !_isDead)
+    {
+        return true;
+    }
     if (GetHit(Type()->_engineHit) >= 0.5 || TailRotorLoss() >= 0.9f || _crashLanded)
     {
         return false;

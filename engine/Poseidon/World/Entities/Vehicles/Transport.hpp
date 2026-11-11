@@ -1039,6 +1039,8 @@ protected:
 	void LandFinished() {_landing = LMNone;}
 
 	virtual bool IsStopped() const;
+	// no getting out (or ejecting) now: a helicopter in the air
+	virtual bool StaysAboard() const {return false;}
 	bool CanCancelStop() const override;
 
 	Foundation::Time GetGetOutTime() const {return _getoutTime;}

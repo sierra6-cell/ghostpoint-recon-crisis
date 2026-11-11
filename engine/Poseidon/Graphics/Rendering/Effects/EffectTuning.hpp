@@ -193,6 +193,17 @@ constexpr float AircraftDamageToMen = 0.5f;
 // engine or the avionics at HeliRetreatDamage or more.
 constexpr float AirDefenceStrong = 0.8f, AirDefenceStrongRange = 1000.0f;
 constexpr float HeliRetreatDamage = 0.3f, HeliRetreatFor = 600.0f;
+// A shouldered seeker (Stinger, Strela): it locks by itself onto an aircraft
+// held within SeekerCircle degrees of the sight's centre, in range (the
+// missile's guidance range), for SeekerLockTime seconds; a lock holds while it
+// stays within SeekerHold. The seeker's tones at SeekerToneVolume.
+constexpr float SeekerCircle = 3.0f, SeekerHold = 7.0f, SeekerLockTime = 2.0f;
+constexpr float SeekerToneVolume = 0.5f;
+// Autorotation (the engine off or lost, in the air): the rotor kept turning by
+// the air coming up through it (per m/s of descent over 2, per m/s forward),
+// slowed by the collective's pull on it.
+constexpr float AutorotateDescentDrive = 0.05f, AutorotateForwardDrive = 0.004f;
+constexpr float AutorotateDrag = 0.02f, AutorotateCollectiveDrag = 0.5f;
 // Flares: HeliFlares carried, HeliFlaresPerDrop at a time, at most one drop
 // every HeliFlareEvery seconds; a heat-seeking missile coming at it while they
 // burn (HeliFlareBurn) loses its lock with HeliFlareDecoyChance. The AI drops
