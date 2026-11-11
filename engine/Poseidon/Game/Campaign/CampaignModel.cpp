@@ -1064,6 +1064,78 @@ bool DefenceAlert(const CampaignState& state, Pos at, int64_t now)
            state.turn < state.eastAlertUntil;
 }
 
+const char* RankName(int rank)
+{
+    static const char* names[] = {"Private First Class", "Specialist", "Corporal", "Sergeant",
+                                  "Sergeant First Class", "Master Sergeant"};
+    return names[std::clamp(rank, 0, RankCount - 1)];
+}
+
+const char* RankAbbrev(int rank)
+{
+    static const char* names[] = {"PFC", "SPC", "Cpl.", "Sgt.", "SFC", "MSG"};
+    return names[std::clamp(rank, 0, RankCount - 1)];
+}
+
+int RankThreshold(int rank)
+{
+    static const int points[] = {60, 100, 150, 200, 260, 0};
+    return points[std::clamp(rank, 0, RankCount - 1)];
+}
+
+int MaxTeam(int rank)
+{
+    return rank <= 0 ? 4 : rank == 1 ? 6 : 8;
+}
+
+std::string RankPerks(int rank)
+{
+    switch (rank)
+    {
+        case 1:
+            return "You may lead a team of up to 6 men, and call in Delta, the support team (the M2 now; a mortar, "
+                   "a TOW and Stingers to come).";
+        case 2:
+            return "You may lead a team of up to 8 men.";
+        case 3:
+            return "You may call in off-map support: artillery, close air support and point strikes (to come).";
+        case 4:
+            return "You may give orders to the other squads with you, Bravo and Charlie, and choose their teams' "
+                   "kit (to come).";
+        case 5:
+            return "You may attach a vehicle to Bravo or Charlie: an armed jeep, an M113, an M2A2 or an M1A1 (to "
+                   "come).";
+        default:
+            return "";
+    }
+}
+
+void RankPointsFor(const MissionOffer& offer, const MissionResult& result, int& earned, int& lost)
+{
+    earned = 0;
+    lost = 0;
+    if (result.objectiveDone)
+    {
+        earned += offer.type == MissionType::Assault  ? RankAssault
+                  : offer.type == MissionType::Defend ? RankDefend
+                  : offer.type == MissionType::Rescue ? RankRescue
+                  : offer.type == MissionType::Hunt   ? RankHunt
+                                                      : RankRecon;
+    }
+    if (offer.type == MissionType::Recon)
+    {
+        int right = 0;
+        for (const ReportLine& line : result.report)
+        {
+            right += line.right ? 1 : 0;
+        }
+        earned += RankPerReportLine * std::min(right, ReportPaidLines);
+        lost += result.alerted ? RankSeenOnRecon : 0;
+    }
+    lost += RankPerManLost * std::max(0, result.friendlyLost);
+    lost += RankPerOtherLost * (std::max(0, result.supportLost) + std::max(0, result.m2Lost));
+}
+
 int AirCap(const CampaignState& state, Side side)
 {
     bool airfield = false;
@@ -2451,6 +2523,37 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
     }
 
+    // rank: what the mission earned less what it cost; a promotion at the
+    // threshold (told of before the next mission), no demotion
+    {
+        int earned = 0, lost = 0;
+        RankPointsFor(offer, result, earned, lost);
+        const int before = state.rank;
+        state.rankPoints = std::max(0, state.rankPoints + earned - lost);
+        while (state.rank < RankCount - 1 && state.rankPoints >= RankThreshold(state.rank))
+        {
+            state.rankPoints -= RankThreshold(state.rank);
+            state.rank++;
+        }
+        if (state.rank == RankCount - 1)
+        {
+            state.rankPoints = 0;
+        }
+        if (earned > 0 || lost > 0)
+        {
+            lines.push_back("Rank points " + std::string(earned - lost >= 0 ? "+" : "") + std::to_string(earned - lost) +
+                            (state.rank < RankCount - 1 ? " (" + std::to_string(state.rankPoints) + " of " +
+                                                              std::to_string(RankThreshold(state.rank)) + " toward " +
+                                                              RankName(state.rank + 1) + ")."
+                                                        : "."));
+        }
+        if (state.rank > before)
+        {
+            state.promotedTo = state.rank;
+            lines.push_back(std::string("Promoted to ") + RankName(state.rank) + ".");
+        }
+    }
+
     const int points = RequisitionFor(offer, result);
     state.requisition += points;
     state.requisition = std::max(0, state.requisition);
@@ -2813,6 +2916,7 @@ std::string Save(const CampaignState& s)
     o << "base " << s.baseSiteId << "\n";
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
     o << "air " << s.westAir << " " << s.eastAir << " " << s.eastAlertUntil << "\n";
+    o << "rank " << s.rank << " " << s.rankPoints << " " << s.promotedTo << "\n";
     for (const Downed& d : s.downed)
     {
         o << "downed " << d.id << " " << int(d.side) << " " << d.pos.x << " " << d.pos.z << " " << d.crew << " " << d.at
@@ -2966,6 +3070,11 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "lastcounter")
         {
             ls >> s.lastCounterattackTurn;
+        }
+        else if (key == "rank")
+        {
+            ls >> s.rank >> s.rankPoints >> s.promotedTo;
+            s.rank = std::clamp(s.rank, 0, RankCount - 1);
         }
         else if (key == "air")
         {

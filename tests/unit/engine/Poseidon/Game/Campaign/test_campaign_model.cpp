@@ -1641,3 +1641,61 @@ TEST_CASE("Campaign: the ACOG and the night scope are bought class by class", "[
     CHECK(OptionAllowed(old, "ACOG", "Sniper"));
     CHECK(OptionAllowed(old, "AN/PVS-4", "Rifleman"));
 }
+
+TEST_CASE("Rank: points for missions done, less for men lost and being seen; promotion, no demotion", "[campaign]")
+{
+    CampaignState s = Front();
+    CHECK(s.rank == 0);
+    CHECK(std::string(RankAbbrev(s.rank)) == "PFC");
+    CHECK(MaxTeam(0) == 4);
+    CHECK(MaxTeam(1) == 6);
+    CHECK(MaxTeam(2) == 8);
+    MissionOffer assault;
+    assault.id = 1;
+    assault.type = MissionType::Assault;
+    assault.siteId = 2;
+    assault.objective = {2500, 6000};
+    MissionResult won;
+    won.objectiveDone = true;
+    won.friendlyStart = 4;
+    won.friendlyLost = 1;
+    won.supportLost = 1;
+    int earned = 0, lost = 0;
+    RankPointsFor(assault, won, earned, lost);
+    CHECK(earned == RankAssault);
+    CHECK(lost == RankPerManLost + RankPerOtherLost);
+    // a recon: its report's right lines count; being seen costs
+    MissionOffer recon;
+    recon.type = MissionType::Recon;
+    MissionResult seen;
+    seen.objectiveDone = true;
+    seen.alerted = true;
+    seen.report = {{ReportKind::Infantry, 4, {}, true}, {ReportKind::Armour, 1, {}, true}, {ReportKind::Infantry, 2, {}, false}};
+    RankPointsFor(recon, seen, earned, lost);
+    CHECK(earned == RankRecon + 2 * RankPerReportLine);
+    CHECK(lost == RankSeenOnRecon);
+
+    // promoted at the threshold, the rest carried over, told once
+    s.rankPoints = RankThreshold(0) - 10;
+    auto lines = Apply(s, assault, won);
+    CHECK(s.rank == 1);
+    CHECK(s.promotedTo == 1);
+    CHECK(s.rankPoints == RankThreshold(0) - 10 + RankAssault - RankPerManLost - RankPerOtherLost - RankThreshold(0));
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l == "Promoted to Specialist."; }));
+    CHECK_FALSE(RankPerks(1).empty());
+    // a bad mission: down to none toward the next, never below the rank
+    MissionResult lostAll;
+    lostAll.friendlyStart = 4;
+    lostAll.friendlyLost = 4;
+    s.promotedTo = -1;
+    Apply(s, assault, lostAll);
+    CHECK(s.rank == 1);
+    CHECK(s.rankPoints == 0);
+    CHECK(s.promotedTo == -1);
+    // saved
+    s.rankPoints = 17;
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(back.rank == 1);
+    CHECK(back.rankPoints == 17);
+}

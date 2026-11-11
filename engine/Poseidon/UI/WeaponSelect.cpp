@@ -816,6 +816,13 @@ bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options, KitFilt
     return opened;
 }
 
+HeaderDraw s_squadHeader = nullptr;
+
+void SetSquadHeader(HeaderDraw draw)
+{
+    s_squadHeader = draw;
+}
+
 void StartWith(std::vector<Loadout> loadouts)
 {
     s_startWith = std::move(loadouts);
@@ -1121,6 +1128,10 @@ void Draw()
     // the squad
     ImGui::BeginChild("squad", ImVec2(listW, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     {
+        if (s_squadHeader)
+        {
+            s_squadHeader();
+        }
         ImDrawList* draw = ImGui::GetWindowDrawList();
         const float rowH = ImGui::GetTextLineHeight() * 2 + 24;
         for (size_t i = 0; i < s_entries.size(); i++)

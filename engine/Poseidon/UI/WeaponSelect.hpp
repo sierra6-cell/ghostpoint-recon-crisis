@@ -40,6 +40,10 @@ void CloseFromBriefing();
 using WeaponFilter = bool (*)(const char* weaponClass);
 using OptionFilter = bool (*)(const char* kit, const char* label); // (the soldier's class)
 using KitFilter = bool (*)(const char* kit);
+// Drawn at the top of the squad list (the campaign: the player's rank
+// insignia and name); null: nothing.
+using HeaderDraw = void (*)();
+void SetSquadHeader(HeaderDraw draw);
 bool OpenFor(AIGroup* group, WeaponFilter allowed = nullptr, OptionFilter options = nullptr,
              KitFilter kits = nullptr);
 // A soldier's picks, by his ID in the group: his class, and for each slot

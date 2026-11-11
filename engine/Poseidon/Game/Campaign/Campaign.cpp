@@ -6474,6 +6474,94 @@ bool ArmoryKit(const char* kit)
     return KitAllowed(s_state, kit);
 }
 
+// A rank's insignia (the US Army's enlisted chevrons, gold on dark green)
+// in the box at `at`, `size` high (0.8 of it wide).
+void DrawInsignia(ImDrawList* d, ImVec2 at, float size, int rank)
+{
+    const ImU32 gold = IM_COL32(240, 205, 40, 255), green = IM_COL32(30, 70, 35, 255);
+    const float w = size * 0.8f, cx = at.x + w / 2, x0 = at.x, x1 = at.x + w;
+    const float bar = size * 0.09f;
+    auto chevron = [&](float y)
+    {
+        const ImVec2 pts[] = {ImVec2(x0, y + size * 0.36f), ImVec2(cx, y), ImVec2(x1, y + size * 0.36f)};
+        d->AddPolyline(pts, 3, green, ImDrawFlags_None, bar + size * 0.04f);
+        d->AddPolyline(pts, 3, gold, ImDrawFlags_None, bar);
+    };
+    auto rocker = [&](float y)
+    {
+        ImVec2 pts[13];
+        for (int i = 0; i <= 12; i++)
+        {
+            const float t = i / 12.0f;
+            pts[i] = ImVec2(x0 + w * t, y + size * 0.16f * std::sin(t * 3.14159f));
+        }
+        d->AddPolyline(pts, 13, green, ImDrawFlags_None, bar + size * 0.04f);
+        d->AddPolyline(pts, 13, gold, ImDrawFlags_None, bar);
+    };
+    const float top = at.y + bar;
+    if (rank == 1)
+    {
+        // the Specialist's: a dark green shield, the eagle in gold
+        ImVec2 shield[24];
+        for (int i = 0; i < 12; i++)
+        {
+            const float a = 3.14159f * (1 - i / 11.0f);
+            shield[i] = ImVec2(cx + std::cos(a) * w / 2, at.y + size * 0.3f - std::sin(a) * size * 0.25f);
+        }
+        for (int i = 0; i < 12; i++)
+        {
+            const float t = i / 11.0f;
+            shield[12 + i] = ImVec2(x1 - w * t, at.y + size * 0.3f + size * 0.6f * std::sin(t * 3.14159f) * 0.5f +
+                                                    size * 0.6f * (0.5f - std::fabs(t - 0.5f)));
+        }
+        d->AddConvexPolyFilled(shield, 24, green);
+        d->AddCircleFilled(ImVec2(cx, at.y + size * 0.42f), size * 0.12f, gold);
+        d->AddLine(ImVec2(cx - size * 0.28f, at.y + size * 0.3f), ImVec2(cx - size * 0.08f, at.y + size * 0.42f), gold,
+                   size * 0.06f);
+        d->AddLine(ImVec2(cx + size * 0.28f, at.y + size * 0.3f), ImVec2(cx + size * 0.08f, at.y + size * 0.42f), gold,
+                   size * 0.06f);
+        return;
+    }
+    const int chevrons = rank == 0 ? 1 : rank == 2 ? 2 : 3;
+    const int rockers = rank == 0 ? 1 : rank == 4 ? 1 : rank == 5 ? 2 : 0;
+    const float step = size * 0.17f;
+    for (int c = 0; c < chevrons; c++)
+    {
+        chevron(top + c * step);
+    }
+    for (int r = 0; r < rockers; r++)
+    {
+        rocker(top + (chevrons - 1) * step + size * 0.4f + r * step);
+    }
+}
+
+// The squad screen's header: the insignia, the rank and the player's name
+// ("PFC Pityk"), his points toward the next rank.
+void DrawRankHeader()
+{
+    const float size = ImGui::GetTextLineHeight() * 2.6f;
+    const ImVec2 at = ImGui::GetCursorScreenPos();
+    DrawInsignia(ImGui::GetWindowDrawList(), at, size, s_state.rank);
+    ImGui::SetCursorScreenPos(ImVec2(at.x + size, at.y + size * 0.1f));
+    std::string name = (const char*)Glob.header.playerName;
+    if (!name.empty())
+    {
+        name[0] = static_cast<char>(std::toupper(static_cast<unsigned char>(name[0])));
+    }
+    ImGui::SetWindowFontScale(1.3f);
+    ImGui::TextColored(ImColor(IM_COL32(214, 178, 51, 255)), "%s %s", RankAbbrev(s_state.rank), name.c_str());
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::SetCursorScreenPos(ImVec2(at.x + size, ImGui::GetCursorScreenPos().y));
+    if (s_state.rank < RankCount - 1)
+    {
+        ImGui::TextColored(ImColor(IM_COL32(140, 140, 140, 255)), "%d / %d toward %s", s_state.rankPoints,
+                           RankThreshold(s_state.rank), RankAbbrev(s_state.rank + 1));
+    }
+    ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + size * 1.15f));
+    ImGui::Separator();
+    ImGui::Spacing();
+}
+
 bool ArmoryOption(const char* kit, const char* label)
 {
     return OptionAllowed(s_state, label, kit ? kit : "");
@@ -6999,6 +7087,36 @@ void Draw()
     }
     else
     {
+        // a promotion: told of before the next mission is picked
+        if (s_state.promotedTo >= 0)
+        {
+            ImGui::OpenPopup("Promotion");
+        }
+        ImGui::SetNextWindowSize(ImVec2(ImGui::GetIO().DisplaySize.x * 0.4f, 0));
+        if (ImGui::BeginPopupModal("Promotion", nullptr, ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoTitleBar))
+        {
+            const float size = ImGui::GetTextLineHeight() * 4;
+            const ImVec2 at = ImGui::GetCursorScreenPos();
+            DrawInsignia(ImGui::GetWindowDrawList(), at, size, s_state.promotedTo);
+            ImGui::SetCursorScreenPos(ImVec2(at.x + size, at.y));
+            ImGui::SetWindowFontScale(1.4f);
+            ImGui::TextColored(ImColor(Accent), "PROMOTED");
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::SetCursorScreenPos(ImVec2(at.x + size, ImGui::GetCursorScreenPos().y));
+            ImGui::TextColored(ImColor(Text), "You are now a %s.", RankName(s_state.promotedTo));
+            ImGui::SetCursorScreenPos(ImVec2(at.x, at.y + size * 1.1f));
+            ImGui::PushTextWrapPos();
+            ImGui::TextColored(ImColor(Dim), "%s", RankPerks(s_state.promotedTo).c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+            if (ImGui::Button("Carry on", ImVec2(ImGui::GetContentRegionAvail().x, 0)))
+            {
+                s_state.promotedTo = -1;
+                WriteSave();
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
         ImGui::TextColored(ImColor(Accent), "MISSIONS");
         ImGui::Spacing();
         for (int i = 0; i < int(s_offers.size()); i++)
@@ -7098,6 +7216,7 @@ void Draw()
             // (picked aboard the Black Hawk, the picks did not stay)
             // (each man starts on his class and weapons from the last mission)
             WeaponSelect::StartWith(RosterLoadouts());
+            WeaponSelect::SetSquadHeader(DrawRankHeader);
             s_phase = WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption, ArmoryKit) ? Phase::Gear : Phase::Running;
             if (s_phase == Phase::Running)
             {

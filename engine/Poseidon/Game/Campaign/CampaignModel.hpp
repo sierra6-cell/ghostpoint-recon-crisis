@@ -381,6 +381,25 @@ struct RosterEntry
     std::vector<std::vector<int>> counts;
 };
 
+// The player's rank: PFC, Specialist, Corporal, Sergeant, Sergeant First
+// Class, Master Sergeant. Rank points come from missions done (an assault
+// most, a recon least, a recon's right report lines a good deal more) and go
+// for men lost (the team's own more than another squad's) and for a recon
+// seen; more lost than gained comes off the points toward the next rank, never
+// below none of them (no demotion).
+constexpr int RankCount = 6;
+const char* RankName(int rank);   // "Private First Class"
+const char* RankAbbrev(int rank); // "PFC"
+int RankThreshold(int rank);      // points from `rank` to the next (0: the top)
+int MaxTeam(int rank);            // the team the player may lead: 4, 6, then 8
+std::string RankPerks(int rank);  // what a promotion to `rank` lets him do
+constexpr int RankAssault = 40, RankDefend = 35, RankRescue = 30, RankHunt = 25, RankRecon = 20;
+constexpr int RankPerReportLine = 4, RankPerManLost = 8, RankPerOtherLost = 4, RankSeenOnRecon = 10;
+struct MissionOffer;
+struct MissionResult;
+// A mission's rank points: what it earned and what it cost.
+void RankPointsFor(const MissionOffer& offer, const MissionResult& result, int& earned, int& lost);
+
 struct CampaignState
 {
     int version = 1;
@@ -417,6 +436,11 @@ struct CampaignState
     std::vector<Downed> downed;
     std::vector<Prisoners> prisoners;
     int eastAlertUntil = -1;
+    // the player's rank, his points toward the next one, and a promotion to
+    // tell him of before the next mission (-1: none)
+    int rank = 0;
+    int rankPoints = 0;
+    int promotedTo = -1;
 
     const Site* FindSite(int id) const;
     Site* FindSite(int id);
