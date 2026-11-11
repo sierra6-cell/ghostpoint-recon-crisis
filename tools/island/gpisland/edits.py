@@ -126,7 +126,7 @@ def apply(island: Island, data: dict, land_grid: float = 50.0, place=None) -> Ap
     new ones. `place(o)`, if given, sets the height of every moved or added object (see
     `placer`); otherwise each keeps the height above ground it was saved with."""
     out = Applied()
-    out.heights = apply_heights(island, data.get("heights", {}), land_grid)
+    out.heights = apply_heights(island, data.get("heights", {}), land_grid, place)
     out.painted = apply_ground(island, data.get("ground", {}))
     by_id = {o.id: o for o in island.objects}
     next_id = island.max_object_id() + 1  # before deleting: a deleted object's id is not given out again
@@ -277,7 +277,7 @@ def import_mission(data: dict, sqm: str | Path, config_texts: list[str]) -> tupl
 # ---------------------------------------------------------------- the land
 
 
-def apply_heights(island: Island, heights: dict, land_grid: float = 50.0) -> int:
+def apply_heights(island: Island, heights: dict, land_grid: float = 50.0, place=None) -> int:
     """Set grid point heights; whatever stands near them keeps its height above ground."""
     n = island.grid
     changes = []
@@ -295,6 +295,8 @@ def apply_heights(island: Island, heights: dict, land_grid: float = 50.0) -> int
         island.heights[j * n + i] = h
     for o, b in zip(near, before):
         o.matrix[10] += island.height_at(o.x, o.z, land_grid) - b
+        if place is not None:
+            place(o)  # a house on ground that now slopes differently: on its lowest corner again
     return len(changes)
 
 
