@@ -2523,6 +2523,12 @@ float Man::VisibleMovement() const
     return vis;
 }
 
+float Man::StanceSize() const
+{
+    const MoveInfo* pri = Type()->GetMoveInfo(_primaryMove.id);
+    return pri ? pri->GetVisibleSize() : 1.0f;
+}
+
 float Man::Audible() const
 {
     float vis = 0.2f;

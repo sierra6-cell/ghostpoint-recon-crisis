@@ -1,6 +1,7 @@
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/AI/VehicleAI.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/InventoryRules.hpp>
 #include <Poseidon/AI/AIRadio.hpp>
@@ -2569,6 +2570,24 @@ void EntityAI::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI*
         {
             _shootVisible *= EffectTuning::SuppressedVisibleFire;
             _shootAudible *= EffectTuning::SuppressedAudibleFire;
+        }
+        // a soldier's shots: heard as far as EffectTuning::Heard* (the ear's
+        // reach goes as the square root: a range r takes (r / 36)^2)
+        if (dyn_cast<Man>(this))
+        {
+            using namespace EffectTuning;
+            const WeaponType* fired = GetMagazineSlot(weapon)._weapon;
+            const Magazine* mag = GetMagazineSlot(weapon)._magazine;
+            float range;
+            if (fired && fired->_suppressed)
+            {
+                range = mag && mag->_type->_initSpeed < 340 ? HeardSuppressedSubsonic : HeardSuppressedSupersonic;
+            }
+            else
+            {
+                range = type->audibleFire >= 20 ? HeardBursts : HeardShots;
+            }
+            _shootAudible = Square(range / 36.0f);
         }
         _shootTimeRest = type->visibleFireTime;
         _shootTarget = target;

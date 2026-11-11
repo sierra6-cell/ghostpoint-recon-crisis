@@ -997,6 +997,28 @@ int KnownEnemies(AIGroup* group, Vector3Par from, Vector3& at, float& lastSeen)
     return n;
 }
 
+// Something seen but not made out (no side known) near the group: where.
+bool UnknownNear(AIGroup* group, Vector3Par from, Vector3& at)
+{
+    AICenter* center = group->GetCenter();
+    if (!center)
+    {
+        return false;
+    }
+    const TargetList& targets = group->GetTargetList();
+    for (int i = 0; i < targets.Size(); i++)
+    {
+        const Target* t = targets[i];
+        if (t && t->idExact && !t->destroyed && Glob.time - t->lastSeen < 20 && t->FadingSideAccuracy() < 1.5f &&
+            !center->IsFriendly(t->side) && t->AimingPosition().DistanceXZ2(from) < Square(250.0f))
+        {
+            at = OnGround(t->AimingPosition(), 0);
+            return true;
+        }
+    }
+    return false;
+}
+
 // The i-th of n men in a line abreast across `toward` (flat, unit) at `centre`.
 Vector3 Abreast(Vector3Par centre, Vector3Par toward, int i, int n)
 {
@@ -1153,6 +1175,17 @@ void DrillThink(AIGroup* group, GroupState& gs, const std::vector<AIUnit*>& men,
             else if (gs.drill == Drill::Hold && inPhase > DrillHoldFor)
             {
                 EnterDrill(group, gs, Drill::None, men, now);
+                gs.drillRest = now + 120;
+            }
+            else if (Vector3 unknown; gs.drill == Drill::None && now > gs.drillRest && UnknownNear(group, centre, unknown))
+            {
+                // something seen, not made out: go and look
+                gs.drillHome = centre;
+                gs.drillEnemy = unknown;
+                gs.drillRest = now + 300;
+                LOG_INFO(AI, "UnderFire: {} investigates something {:.0f} m off", (const char*)group->GetDebugName(),
+                         centre.DistanceXZ(unknown));
+                EnterDrill(group, gs, Drill::Search, men, now);
             }
             else if (gs.drill == Drill::Hold)
             {

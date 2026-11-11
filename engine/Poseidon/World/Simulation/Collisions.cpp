@@ -1084,6 +1084,12 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
     {
         float maxDist = type->hit * 0.5f + type->indirectHit * type->indirectHitRange * 0.5f;
         float maxRange = floatMax(300, TACTICAL_VISIBILITY);
+        // an explosion: heard from as far as EffectTuning::HeardExplosionMax
+        if (type->explosive)
+        {
+            maxDist = std::clamp(200.0f + type->indirectHit * type->indirectHitRange, 200.0f, EffectTuning::HeardExplosionMax);
+            maxRange = std::max(maxRange, EffectTuning::HeardExplosionMax);
+        }
         saturate(maxDist, 3, maxRange);
         Disclose(owner, pos, maxDist, enemyDammage, type->visibleFire > 1);
     }

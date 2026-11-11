@@ -150,6 +150,14 @@ constexpr float EchoVolume = 2.5f;
 // A helicopter heard from afar (Helicopter::Sound): from HeliFarStart its own
 // sound fades into a distant one, all distant by HeliFarFull, then HeliFarVolume
 // falling with HeliFarFade.
+// How far gunfire and explosions are heard by the AI (metres).
+constexpr float HeardShots = 300.0f, HeardBursts = 500.0f;
+constexpr float HeardSuppressedSubsonic = 50.0f, HeardSuppressedSupersonic = 100.0f;
+constexpr float HeardExplosionMax = 700.0f;
+// A soldier seen at all: standing in the open he is seen this many times
+// farther than the stock game sees him (about 300 m standing still), crouched
+// part of that, lying as before (StanceSeen).
+constexpr float StandingSeenBoost = 9.0f; // (spotting goes as 1/distance^2: 3 times the range)
 constexpr float HeliFarStart = 450.0f, HeliFarFull = 850.0f, HeliFarFade = 2500.0f; // metres
 constexpr float HeliFarVolume = 1.6f;
 // Helicopter damage. Hits the hull, engine, rotors and the rest take, by the

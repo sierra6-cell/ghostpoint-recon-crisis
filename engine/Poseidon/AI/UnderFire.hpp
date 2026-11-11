@@ -116,6 +116,7 @@ struct GroupState
     Vector3 drillHome = VZero; // where the squad was: it goes back there
     int drillHalf = 0;          // bounding: which half moves
     int drillStep = 0;          // searching: the leg it is on
+    float drillRest = -1e9f;    // no investigating before then
 };
 
 // A supersonic round passed `passDistance` metres from `unit`'s soldier, at
@@ -153,7 +154,7 @@ float AimSpreadOf(const AIUnit* unit);
 // Alert: his group in combat (COMBAT behaviour) and free to fire. An alert
 // soldier engages farther (AlertRangeFactor times the range) and, calm, keeps
 // up fire on enemy lately seen where they went to ground (covering fire).
-constexpr float AlertRangeFactor = 1.4f;
+constexpr float AlertRangeFactor = 1.8f;
 bool IsAlert(const AIUnit* unit);
 
 // How suppressed a soldier is now (0 calm .. 1 pinned): any soldier, the

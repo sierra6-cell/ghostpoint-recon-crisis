@@ -11,6 +11,7 @@
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Terrain/Visibility.hpp>
 #include <cmath>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
@@ -1004,14 +1005,14 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
             float spotOptics = floatMax(opticsZoom * 0.5, 1);
             spotCoef = movement * spotOptics * GetType()->_sensitivity * OpticsSight();
             spotCoef *= lightCoef;
-            spotCoef *= hidden;
+            spotCoef *= hidden * hidden; // (woods and bushes hide more than they did)
             delayCoef = 1.0f;
         }
         else if (cosFiEye > cosEyeAdjusted)
         {
             spotCoef = movement * GetType()->_sensitivity * EyeSight();
             spotCoef *= lightCoef;
-            spotCoef *= hidden;
+            spotCoef *= hidden * hidden; // (woods and bushes hide more than they did)
             delayCoef = 1.5f;
         }
         else
@@ -1023,6 +1024,9 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         actSpotabilityEye *= spotCoef;
         actSpotabilityEye *= alertSpot * attend;
         actSpotabilityEye *= GroupConspicuity(ai);
+        // standing, a man shows far more than lying: seen about three times as far as
+        // the stock game saw him, crouched less, lying as before
+        actSpotabilityEye *= 1.0f + (EffectTuning::StandingSeenBoost - 1) * std::clamp((ai->StanceSize() - 0.3f) / 0.7f, 0.0f, 1.0f);
         actSpotabilityEar *= aiAudible * sensitivityEar;
 
         float actSpotability = actSpotabilityEye;
