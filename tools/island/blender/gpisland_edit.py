@@ -63,14 +63,56 @@ def _gpisland(scene):
     return gpisland
 
 
-def engine_to_blender(m) -> Matrix:
-    r = Matrix(((m[0], m[3], m[6], m[9]), (m[1], m[4], m[7], m[10]), (m[2], m[5], m[8], m[11]), (0, 0, 0, 1)))
+def engine_to_blender(m, offset=(0.0, 0.0, 0.0)) -> Matrix:
+    """An engine matrix as a Blender one. The loaded area is shifted by `offset` (engine
+    x, y, z of its centre) so that it sits at Blender's origin."""
+    ox, oy, oz = offset
+    r = Matrix(((m[0], m[3], m[6], m[9] - ox), (m[1], m[4], m[7], m[10] - oy), (m[2], m[5], m[8], m[11] - oz), (0, 0, 0, 1)))
     return S @ r @ S
 
 
-def blender_to_engine(b: Matrix) -> list[float]:
+def blender_to_engine(b: Matrix, offset=(0.0, 0.0, 0.0)) -> list[float]:
     r = S @ b @ S
-    return [r[0][0], r[1][0], r[2][0], r[0][1], r[1][1], r[2][1], r[0][2], r[1][2], r[2][2], r[0][3], r[1][3], r[2][3]]
+    ox, oy, oz = offset
+    return [r[0][0], r[1][0], r[2][0], r[0][1], r[1][1], r[2][1], r[0][2], r[1][2], r[2][2], r[0][3] + ox, r[1][3] + oy, r[2][3] + oz]
+
+
+def _offset(scene) -> tuple[float, float, float]:
+    return tuple(json.loads(scene.get("gp_offset", "[0, 0, 0]")))
+
+
+def _hide_sources() -> None:
+    """The models' own copies are only there to be instanced: keep them out of the view
+    (excluded from every view layer), and take out Blender's default cube."""
+    store = bpy.data.collections.get(MODELS)
+    for scene in bpy.data.scenes:
+        for layer in scene.view_layers:
+            def walk(lc):
+                for child in lc.children:
+                    if child.collection == store:
+                        child.exclude = True
+                    else:
+                        walk(child)
+
+            walk(layer.layer_collection)
+    cube = bpy.data.objects.get("Cube")
+    if cube is not None and cube.type == "MESH" and len(cube.data.vertices) == 8 and "gp_model" not in cube:
+        bpy.data.objects.remove(cube)
+
+
+def _frame(scene, size: float) -> None:
+    """Every 3D view: see far enough, and look at the loaded area."""
+    for screen in bpy.data.screens:
+        for area in screen.areas:
+            for space in area.spaces:
+                if space.type != "VIEW_3D":
+                    continue
+                space.clip_start = 0.1
+                space.clip_end = max(5000.0, size * 4)
+                r3d = space.region_3d
+                if r3d is not None:
+                    r3d.view_location = (0.0, 0.0, 0.0)
+                    r3d.view_distance = size * 1.1
 
 
 # ---------------------------------------------------------------- models
@@ -185,6 +227,8 @@ def load_area(scene) -> str:
     cls = gp.classify.Classifier()
     cx, cz, half = scene.gp_x, scene.gp_z, scene.gp_size / 2
     g = 50.0
+    offset = (cx, round(isl.height_at(cx, cz, g), 2), cz)  # the area's centre is Blender's origin
+    scene["gp_offset"] = json.dumps(offset)
     sizes = {}
     if scene.gp_catalogue:
         import gpisland.catalogue as catalogue
@@ -204,11 +248,14 @@ def load_area(scene) -> str:
     # the ground
     x0, x1 = max(int((cx - half) // g), 0), min(int((cx + half) // g) + 1, isl.grid - 1)
     z0, z1 = max(int((cz - half) // g), 0), min(int((cz + half) // g) + 1, isl.grid - 1)
-    verts = [(x * g, z * g, isl.h(x, z)) for z in range(z0, z1 + 1) for x in range(x0, x1 + 1)]
+    verts = [(x * g - offset[0], z * g - offset[2], isl.h(x, z) - offset[1]) for z in range(z0, z1 + 1) for x in range(x0, x1 + 1)]
     nx = x1 - x0 + 1
     faces = [(j * nx + i, j * nx + i + 1, (j + 1) * nx + i + 1, (j + 1) * nx + i) for j in range(z1 - z0) for i in range(nx - 1)]
     mesh = bpy.data.meshes.new("Island ground")
     mesh.from_pydata(verts, [], faces)
+    mat = bpy.data.materials.get("Island ground") or bpy.data.materials.new("Island ground")
+    mat.diffuse_color = (0.32, 0.42, 0.22, 1.0)
+    mesh.materials.append(mat)
     ground = bpy.data.objects.new("Island ground", mesh)
     ground.hide_select = True
     area.objects.link(ground)
@@ -222,7 +269,7 @@ def load_area(scene) -> str:
         inst = bpy.data.objects.new(os.path.splitext(os.path.basename(model))[0], None)
         inst.instance_type = "COLLECTION"
         inst.instance_collection = importer.collection(model)
-        inst.matrix_world = engine_to_blender(o.matrix)
+        inst.matrix_world = engine_to_blender(o.matrix, offset)
         area.objects.link(inst)
         inst["gp_id"] = o.id
         inst["gp_model"] = model
@@ -235,14 +282,16 @@ def load_area(scene) -> str:
         inst = bpy.data.objects.new("lib " + os.path.splitext(os.path.basename(model))[0], None)
         inst.instance_type = "COLLECTION"
         inst.instance_collection = importer.collection(model)
-        lx, lz = cx - half + (k % 20) * 25.0, cz + half + 40.0 + (k // 20) * 30.0
-        inst.matrix_world = engine_to_blender([1, 0, 0, 0, 1, 0, 0, 0, 1, lx, isl.height_at(min(lx, isl.grid * g - 1), min(lz, isl.grid * g - 1), g), lz])
+        lx, lz = cx - half + (k % 20) * 25.0, cz + half + 60.0 + (k // 20) * 30.0
+        inst.matrix_world = engine_to_blender([1, 0, 0, 0, 1, 0, 0, 0, 1, lx, offset[1], lz], offset)
         library.objects.link(inst)
         inst["gp_model"] = model
         inst["gp_name"] = inst.name
         inst["gp_library"] = 1
     scene["gp_loaded"] = json.dumps(loaded)
     scene["gp_session"] = uuid.uuid4().hex
+    _hide_sources()
+    _frame(scene, scene.gp_size)
     return f"loaded {len(loaded)} objects and {len(models)} library models"
 
 
@@ -259,13 +308,14 @@ def save_edits(scene, edits_path: str | None = None) -> str:
     loaded = {row[0]: row for row in json.loads(scene.get("gp_loaded", "[]"))}
     seen = set()
     moved = added = deleted = 0
+    offset = _offset(scene)
     for obj in scene.objects:
         if "gp_model" not in obj:
             continue
         original = obj.name == obj.get("gp_name") and "gp_id" in obj
         if obj.get("gp_library") and obj.name == obj.get("gp_name"):
             continue
-        m = blender_to_engine(obj.matrix_world)
+        m = blender_to_engine(obj.matrix_world, offset)
         ground = isl.height_at(m[9], m[11], 50.0)
         if original:
             oid = int(obj["gp_id"])
@@ -294,7 +344,11 @@ class GP_OT_load_area(bpy.types.Operator):
     bl_label = "Load island area"
 
     def execute(self, context):
-        self.report({"INFO"}, load_area(context.scene))
+        try:
+            self.report({"INFO"}, load_area(context.scene))
+        except Exception as e:
+            self.report({"ERROR"}, f"Loading failed: {e}")
+            return {"CANCELLED"}
         return {"FINISHED"}
 
 
@@ -303,7 +357,11 @@ class GP_OT_save_edits(bpy.types.Operator):
     bl_label = "Save edits"
 
     def execute(self, context):
-        self.report({"INFO"}, save_edits(context.scene))
+        try:
+            self.report({"INFO"}, save_edits(context.scene))
+        except Exception as e:
+            self.report({"ERROR"}, f"Saving failed: {e}")
+            return {"CANCELLED"}
         return {"FINISHED"}
 
 
@@ -352,6 +410,23 @@ def unregister():
 # ---------------------------------------------------------------- run as a script
 
 
+def _render(scene, path: str) -> None:
+    """A picture of the loaded area from above at an angle (workbench, no lighting setup)."""
+    size = scene.gp_size
+    cam = bpy.data.objects.get("gp_check_camera")
+    if cam is None:
+        cam = bpy.data.objects.new("gp_check_camera", bpy.data.cameras.new("gp_check_camera"))
+        scene.collection.objects.link(cam)
+    cam.data.clip_end = size * 6
+    cam.location = (0.0, -size * 0.9, size * 0.7)
+    cam.rotation_euler = (math.radians(52), 0.0, 0.0)
+    scene.camera = cam
+    scene.render.engine = "BLENDER_WORKBENCH"
+    scene.render.resolution_x, scene.render.resolution_y = 1280, 800
+    scene.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
 def _main(argv):
     import argparse
 
@@ -366,6 +441,8 @@ def _main(argv):
     e.add_argument("--game", default="")
     e.add_argument("--catalogue", default="")
     e.add_argument("--repo", default="")
+    r = sub.add_parser("render")
+    r.add_argument("--out", required=True)
     s = sub.add_parser("save")
     s.add_argument("--edits", default="")
     s.add_argument("--script", default="", help="a Python file to run on the scene first (for tests)")
@@ -379,6 +456,8 @@ def _main(argv):
         print("[island]", load_area(scene))
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(a.out))
         print("[island] wrote", a.out)
+    elif a.cmd == "render":
+        _render(scene, a.out)
     else:
         if a.script:
             exec(compile(open(a.script, encoding="utf-8").read(), a.script, "exec"), {"bpy": bpy, "scene": scene})
