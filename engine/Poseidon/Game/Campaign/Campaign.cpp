@@ -215,6 +215,11 @@ float s_m2ClearSince = 0;
 std::vector<Pos> s_m2Threats; // enemy it has seen close on the way
 void SpawnM2Team();
 bool s_radioOffered = false; // the call to send them in is on the radio
+// the player's call to fall back (an assault): a rally point in the woods
+// back from the objective; the team reaching it ends the mission, failed
+bool s_fallBackOffered = false;
+bool s_fallingBack = false;
+Pos s_rallyPoint;
 bool s_assaulting = false;   // the fire teams have been sent in
 bool s_assaultMusic = false; // the assault's track has played
 // the defence of a site (UpdateDefend)
@@ -1936,6 +1941,8 @@ void WriteBriefing()
     std::ofstream(folder / "gpcampm2.sqs", std::ios::binary) << "gpcampm2call = true\n";
     // the recon report's form from the action menu
     std::ofstream(folder / "gpcampreport.sqs", std::ios::binary) << "gpcampreport = true\n";
+    // the call to fall back, from the action menu
+    std::ofstream(folder / "gpcampfallback.sqs", std::ios::binary) << "gpcampfallback = true\n";
     // the end of a mission, done: the camera once round the objective at
     // 70 m and 25 m up, 16 s (long enough for the last radio calls) (gpcampox, gpcampoz), a fade to black and back in,
     // as the stock missions' outros do it (a script: the campaign's own
@@ -2554,6 +2561,8 @@ void BuildMission()
     s_m2Phase = M2Phase::None;
     s_m2 = Squad();
     s_radioOffered = false;
+    s_fallBackOffered = false;
+    s_fallingBack = false;
     s_assaulting = false;
     s_assaultMusic = false;
     s_hasDocuments = s_documentsTaken = false;
@@ -3673,6 +3682,18 @@ void UpdateSquad(Squad& squad)
     AIUnit* leader = group ? group->Leader() : nullptr;
     if (!leader || !leader->GetPerson())
     {
+        return;
+    }
+    // falling back with the team: to the rally point, leg by leg
+    if (s_fallingBack)
+    {
+        const Pos at = ToPos(leader->GetPerson()->Position());
+        if (squad.nextOrder == 0 || s_clock >= squad.nextOrder || Distance(at, squad.leg) < 30)
+        {
+            SquadOrder(squad, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"");
+            SquadMoveTowards(squad, at, s_rallyPoint);
+            squad.nextOrder = s_clock + 25;
+        }
         return;
     }
     const Pos at = ToPos(leader->GetPerson()->Position());
@@ -5030,6 +5051,81 @@ void SendReport()
 // player left alone of his team, HQ's word when half the men (the team and
 // its fire teams) are down, and the enemy's chatter close by while they are
 // at ease.
+// The rally point to fall back to: woods 400 to 900 m from the objective,
+// back the way the team is from it, clear of the enemy it knows of; the
+// nearest such to the team. None: 600 m straight back.
+Pos RallyPoint(Pos team)
+{
+    const Pos objective = s_mission.objective;
+    const float back = std::atan2(team.x - objective.x, team.z - objective.z);
+    Pos best = Nearest(Away(objective, team, -600), 200, StandingGround);
+    float bestD = 1e10f;
+    for (float r = 400; r <= 900; r += 50)
+    {
+        for (int k = -8; k <= 8; k++)
+        {
+            const float a = back + k * 0.13f; // within about 60 degrees of straight back
+            const Pos p{objective.x + r * std::sin(a), objective.z + r * std::cos(a)};
+            if (!Woods(p) || !StandingGround(p) || KnownEnemyNear(p, objective, 250))
+            {
+                continue;
+            }
+            const float d = Distance(p, team);
+            if (d < bestD)
+            {
+                best = p;
+                bestD = d;
+            }
+        }
+    }
+    return best;
+}
+
+// An assault's call to fall back (radio Delta's slot 4, and the action menu):
+// the fire teams and the team back to the rally point; there, the mission ends,
+// failed.
+void UpdateFallBack()
+{
+    if (s_mission.type != MissionType::Assault || !s_onGround)
+    {
+        return;
+    }
+    Person* player = GWorld->PlayerOn();
+    if (!player)
+    {
+        return;
+    }
+    if (!s_fallBackOffered)
+    {
+        s_fallBackOffered = true;
+        Exec("gpcampfallback = false; gpcampfbtrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.objective) +
+             "]; gpcampfbtrig setTriggerActivation [\"DELTA\", \"PRESENT\", false]; gpcampfbtrig setTriggerText "
+             "\"Fall back\"; gpcampfbtrig setTriggerStatements [\"this\", \"gpcampfallback = true\", \"\"]; "
+             "4 setRadioMsg \"Fall back\"; gpcampfbact = player addAction [\"Fall back\", \"gpcampfallback.sqs\"]");
+    }
+    if (!s_fallingBack && EvalBool("gpcampfallback"))
+    {
+        Exec("gpcampfallback = false; 4 setRadioMsg \"NULL\"; player removeAction gpcampfbact");
+        s_fallingBack = true;
+        s_rallyPoint = RallyPoint(ToPos(player->Position()));
+        FixedMarker("gpc_rally", s_rallyPoint, "Flag", "ColorGreen", "Rally point");
+        RadioFrom(player, PickLine({"GP_MoveOut", ""}));
+        for (Squad& squad : s_squads)
+        {
+            squad.nextOrder = 0;
+            RadioFrom(SquadVoice(squad), PickLine({"GP_Wilco", "GP_Roger2", "GP_YesSir"}));
+        }
+        Hint("Falling back: make for the rally point in the woods (" + GridText(s_rallyPoint) + "). The mission ends there.");
+        LOG_INFO(Mission, "Campaign: falling back to {:.0f}, {:.0f} ({:.0f} m from the objective)", s_rallyPoint.x,
+                 s_rallyPoint.z, Distance(s_rallyPoint, s_mission.objective));
+    }
+    if (s_fallingBack && Distance(ToPos(player->Position()), s_rallyPoint) < 40)
+    {
+        LOG_INFO(Mission, "Campaign: the team reached the rally point");
+        Finish(false);
+    }
+}
+
 void UpdateRadio()
 {
     if (s_radioStartAt >= 0 && s_clock >= s_radioStartAt)
@@ -5225,6 +5321,11 @@ void UpdateRunning()
     UpdateAlarm();
     UpdateCollapse();
     UpdateRadio();
+    UpdateFallBack();
+    if (s_phase != Phase::Running)
+    {
+        return;
+    }
     // still in the air: the mission area counts from the ground
     if (!s_onGround)
     {
