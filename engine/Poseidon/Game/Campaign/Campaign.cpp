@@ -44,6 +44,7 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <set>
 #include <sstream>
 #include <string>
 #include <unordered_map>
@@ -54,6 +55,13 @@
 void CreateUnit(Poseidon::AIGroup* group, Poseidon::Foundation::RString type,
                 const Poseidon::Foundation::Vector3P& position, Poseidon::Foundation::RString init, float skill,
                 Poseidon::Rank rank);
+
+namespace Poseidon
+{
+// (the fire teams' colours of the player's squad: InGameUIActions)
+void SetTeam(int i, Team team);
+void ClearTeams();
+} // namespace Poseidon
 
 namespace Poseidon::Campaign
 {
@@ -97,6 +105,8 @@ std::vector<Spawned> s_spawned;
 constexpr int OurGarrison = -2;
 constexpr int M2Group = -3; // the M2 team (Delta)
 std::vector<OLink<EntityAI>> s_team; // the player's team at insertion
+// each roster soldier out with the team: his man in the squad (SyncSquad)
+std::map<int, OLink<EntityAI>> s_soldierUnit;
 OLink<AIGroup> s_playerGroup;
 std::vector<std::string> s_debrief;
 bool s_debriefWon = false;
@@ -4848,6 +4858,13 @@ void Finish(bool won)
         CloseReport();
     }
     r.friendlyLost = r.friendlyStart - CountAlive(s_team);
+    for (const auto& [id, unit] : s_soldierUnit)
+    {
+        if (!Alive(unit))
+        {
+            r.soldiersLost.push_back(id);
+        }
+    }
     for (const Spawned& s : s_spawned)
     {
         const int dead = int(s.soldiers.size()) - CountAlive(s.soldiers);
@@ -6569,30 +6586,229 @@ bool ArmoryOption(const char* kit, const char* label)
 
 // The roster: the gear screen starts each man on what he had last mission,
 // and what he ends with there is kept (saved at once).
+// --- the roster's squad -------------------------------------------------------
+
+
+int SquadIdOf(int soldierId)
+{
+    auto it = s_soldierUnit.find(soldierId);
+    const Person* man = it != s_soldierUnit.end() ? dyn_cast<Person>(it->second.GetLink()) : nullptr;
+    return man && man->Brain() ? man->Brain()->ID() : 0;
+}
+
+int SoldierOfSquadId(int squadId)
+{
+    for (const auto& [id, unit] : s_soldierUnit)
+    {
+        const Person* man = dyn_cast<Person>(unit.GetLink());
+        if (man && man->Brain() && man->Brain()->ID() == squadId)
+        {
+            return id;
+        }
+    }
+    return -1;
+}
+
+// The soldier class a roster class goes out as.
+const char* SoldierClass(const std::string& kit)
+{
+    return kit == "Support" ? "SoldierWMG" : kit == "Specialist" ? "SoldierWLAW" : kit == "Sniper" ? "SoldierWSniper"
+                                                                                                    : "SoldierWB";
+}
+
+// The player's squad made the roster's fire teams: the leader the player's
+// man; the others each a soldier of his class made beside him (those of the
+// mission left out, or no longer on a team, gone), named, as good as his
+// experience, in his fire team's colour.
+void SyncSquad()
+{
+    AIGroup* group = s_playerGroup;
+    Person* player = GWorld->PlayerOn();
+    if (!group || !player)
+    {
+        return;
+    }
+    // the leader: the player
+    const RosterEntry* leader = nullptr;
+    for (const RosterEntry& r : s_state.roster)
+    {
+        leader = r.leader ? &r : leader;
+    }
+    // the others: gone unless out with a team
+    std::set<const EntityAI*> keep;
+    keep.insert(player);
+    for (auto it = s_soldierUnit.begin(); it != s_soldierUnit.end();)
+    {
+        const RosterEntry* r = nullptr;
+        for (const RosterEntry& e : s_state.roster)
+        {
+            r = e.id == it->first ? &e : r;
+        }
+        if (r && r->team > 0 && !r->leader && it->second && Alive(it->second))
+        {
+            keep.insert(it->second.GetLink());
+            ++it;
+        }
+        else
+        {
+            it = s_soldierUnit.erase(it);
+        }
+    }
+    for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+    {
+        AIUnit* unit = group->UnitWithID(id);
+        if (unit && unit->GetPerson() && !keep.count(unit->GetPerson()))
+        {
+            GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(unit->GetPerson())));
+            Exec("deleteVehicle gpcampman");
+        }
+    }
+    if (leader)
+    {
+        s_soldierUnit[leader->id] = OLink<EntityAI>(player);
+        player->GetInfo()._name = leader->name.c_str();
+    }
+    // the others out with a team: made where they are not yet
+    const Vector3 at = player->Position();
+    int n = 0;
+    for (const RosterEntry& r : s_state.roster)
+    {
+        if (r.team <= 0 || r.leader || s_soldierUnit.count(r.id))
+        {
+            continue;
+        }
+        std::set<AIUnit*> before;
+        for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+        {
+            if (AIUnit* unit = group->UnitWithID(id))
+            {
+                before.insert(unit);
+            }
+        }
+        const float a = 2.399963f * ++n;
+        const Pos p = Nearest({at.X() + 3 * std::cos(a), at.Z() + 3 * std::sin(a)}, 30, StandingGround);
+        ::CreateUnit(group, SoldierClass(r.kit), ToVector(p), "", SoldierSkill(r.missions), RankPrivate);
+        for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+        {
+            AIUnit* unit = group->UnitWithID(id);
+            if (unit && !before.count(unit) && unit->GetPerson())
+            {
+                s_soldierUnit[r.id] = OLink<EntityAI>(unit->GetPerson());
+                unit->GetPerson()->GetInfo()._name = r.name.c_str();
+            }
+        }
+    }
+    // names, skill, fire teams
+    ClearTeams();
+    for (const RosterEntry& r : s_state.roster)
+    {
+        auto it = s_soldierUnit.find(r.id);
+        Person* man = it != s_soldierUnit.end() ? dyn_cast<Person>(it->second.GetLink()) : nullptr;
+        AIUnit* unit = man ? man->Brain() : nullptr;
+        if (!unit)
+        {
+            continue;
+        }
+        man->GetInfo()._name = r.name.c_str();
+        if (!r.leader)
+        {
+            GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));
+            Exec("gpcampman setSkill " + Num(SoldierSkill(r.missions)));
+        }
+        SetTeam(unit->ID() - 1, r.team == 2 ? TeamGreen : r.team == 3 ? TeamBlue : TeamRed);
+    }
+    ApplySquadWeaponLooks(group);
+    s_team.clear();
+    for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+    {
+        if (AIUnit* unit = group->UnitWithID(id))
+        {
+            s_team.push_back(OLink<EntityAI>(unit->GetPerson()));
+        }
+    }
+    LOG_INFO(Mission, "Campaign: the squad is the roster's {} men", s_team.size());
+}
+
+// Each roster soldier out's loadout, by his ID in the squad.
 std::vector<WeaponSelect::Loadout> RosterLoadouts()
 {
     std::vector<WeaponSelect::Loadout> loadouts;
     for (const RosterEntry& r : s_state.roster)
     {
-        loadouts.push_back({r.id, r.kit, r.weapons, r.counts});
+        if (const int squadId = SquadIdOf(r.id); squadId > 0 && !r.weapons.empty())
+        {
+            loadouts.push_back({squadId, r.kit, r.weapons, r.counts});
+        }
     }
     return loadouts;
 }
 
+// The gear screen's picks kept with the roster's soldiers.
 void KeepRoster()
 {
     const auto& picks = WeaponSelect::LastLoadouts();
-    if (picks.empty())
-    {
-        return;
-    }
-    s_state.roster.clear();
     for (const WeaponSelect::Loadout& l : picks)
     {
-        s_state.roster.push_back({l.id, l.kit, l.weapons, l.counts});
+        const int id = SoldierOfSquadId(l.id);
+        for (RosterEntry& r : s_state.roster)
+        {
+            if (r.id == id)
+            {
+                r.weapons = l.weapons;
+                r.counts = l.counts;
+            }
+        }
     }
+    if (!picks.empty())
+    {
+        WriteSave();
+        LOG_INFO(Mission, "Campaign: roster loadouts kept ({} men)", picks.size());
+    }
+}
+
+bool ArmoryWeapon(const char* weaponClass);
+bool ArmoryOption(const char* kit, const char* label);
+bool ArmoryKit(const char* kit);
+void DrawRankHeader();
+
+// The roster as the gear screen shows it.
+std::vector<WeaponSelect::RosterMan> RosterView()
+{
+    std::vector<WeaponSelect::RosterMan> men;
+    for (const RosterEntry& r : s_state.roster)
+    {
+        men.push_back({r.id, r.name, r.kit, SoldierExperience(r.missions), r.team, r.leader, SquadIdOf(r.id)});
+    }
+    return men;
+}
+
+void OpenGear(int selectSquadId);
+
+// A soldier added to a fire team or taken back on the gear screen: the picks
+// kept, the squad changed, the screen open again on him.
+void RosterAssign(int id, int team)
+{
+    if (!AssignTeam(s_state, id, team))
+    {
+        WeaponSelect::SetRosterNote("Your rank allows " + std::to_string(MaxTeam(s_state.rank)) +
+                                    " men out: take one back first.");
+        return;
+    }
+    WeaponSelect::ApplyAndClose();
+    KeepRoster();
+    SyncSquad();
     WriteSave();
-    LOG_INFO(Mission, "Campaign: roster kept ({} men)", s_state.roster.size());
+    OpenGear(SquadIdOf(id));
+}
+
+// The gear screen for the squad: the roster's teams, each man's loadout.
+void OpenGear(int selectSquadId)
+{
+    WeaponSelect::StartWith(RosterLoadouts());
+    WeaponSelect::SetSquadHeader(DrawRankHeader);
+    WeaponSelect::SetRoster(RosterView, RosterAssign, MaxTeam(s_state.rank));
+    WeaponSelect::SelectUnit(selectSquadId);
+    WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption, nullptr);
 }
 
 // The armory on the campaign screen: each item with what it costs, bought
@@ -6629,6 +6845,54 @@ void DrawStrategic()
             {
                 ImGui::TextColored(ImColor(Dim), "    %s", text);
             }
+        }
+    }
+}
+
+// The roster: the task force's soldiers (out with the team or not), their
+// experience, and recruits bought with requisition.
+void DrawRoster()
+{
+    if (!ImGui::CollapsingHeader("ROSTER"))
+    {
+        return;
+    }
+    ImGui::TextColored(ImColor(Dim), "%d of %d men out with the team (your rank allows %d). Fire teams are set on "
+                                     "the gear screen.",
+                       TeamCount(s_state), MaxTeam(s_state.rank), MaxTeam(s_state.rank));
+    for (const RosterEntry& r : s_state.roster)
+    {
+        ImGui::TextColored(ImColor(r.team > 0 ? Text : Dim), "%s", r.name.c_str());
+        ImGui::SameLine(150);
+        ImGui::TextColored(ImColor(Dim), "%s", r.kit.c_str());
+        ImGui::SameLine(260);
+        const ImVec2 at = ImGui::GetCursorScreenPos();
+        const float h = ImGui::GetTextLineHeight() * 0.5f;
+        ImDrawList* d = ImGui::GetWindowDrawList();
+        d->AddRectFilled(ImVec2(at.x, at.y + h * 0.5f), ImVec2(at.x + 80, at.y + h * 1.5f), IM_COL32(50, 50, 50, 255));
+        d->AddRectFilled(ImVec2(at.x, at.y + h * 0.5f), ImVec2(at.x + 80 * SoldierExperience(r.missions), at.y + h * 1.5f),
+                         Accent);
+        ImGui::Dummy(ImVec2(84, h * 2));
+        ImGui::SameLine();
+        ImGui::TextColored(ImColor(Dim), "%d mission%s%s", r.missions, r.missions == 1 ? "" : "s",
+                           r.leader ? ", leader" : r.team > 0 ? (", Alpha-" + std::to_string(r.team)).c_str() : "");
+    }
+    ImGui::Spacing();
+    for (const char* kit : {"Rifleman", "Support", "Specialist", "Sniper"})
+    {
+        const std::string why = CannotRecruit(s_state, kit);
+        const std::string label = std::string("Recruit: ") + kit + " (" + std::to_string(RecruitCost(kit)) + ")";
+        ImGui::BeginDisabled(!why.empty());
+        if (ImGui::Button(label.c_str()))
+        {
+            Recruit(s_state, kit);
+            WriteSave();
+        }
+        ImGui::EndDisabled();
+        if (!why.empty())
+        {
+            ImGui::SameLine();
+            ImGui::TextColored(ImColor(Dim), "%s", why.c_str());
         }
     }
 }
@@ -6896,6 +7160,7 @@ void Start()
     }
     s_playerGroup = group;
     s_team.clear();
+    s_soldierUnit.clear();
     for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
     {
         if (AIUnit* unit = group->UnitWithID(id))
@@ -6921,6 +7186,7 @@ void Reset()
     s_phase = Phase::Idle;
     s_spawned.clear();
     s_team.clear();
+    s_soldierUnit.clear();
     s_lifts.clear();
     s_squads.clear();
     s_playerGroup = OLink<AIGroup>();
@@ -7188,6 +7454,7 @@ void Draw()
         ImGui::Separator();
         DrawArmory();
         DrawStrategic();
+        DrawRoster();
         DrawAir();
         DrawCasualties();
         ImGui::Spacing();
@@ -7207,7 +7474,10 @@ void Draw()
     {
         ImGui::Spacing();
         const float w = ImGui::GetContentRegionAvail().x;
-        if (!s_offers.empty() && ImGui::Button("Start mission", ImVec2(w * 0.3f, 0)))
+        static bool autoStarted = false; // (automated tests: GP_CAMPAIGN_AUTOSTART presses it once)
+        const bool autoStart = !autoStarted && getenv("GP_CAMPAIGN_AUTOSTART") && !s_offers.empty();
+        autoStarted = autoStarted || autoStart;
+        if (!s_offers.empty() && (ImGui::Button("Start mission", ImVec2(w * 0.3f, 0)) || autoStart))
         {
             s_mission = s_offers[s_selected];
             CloseScreen(true);
@@ -7215,9 +7485,9 @@ void Draw()
             // still standing where the mission began: built once it closes
             // (picked aboard the Black Hawk, the picks did not stay)
             // (each man starts on his class and weapons from the last mission)
-            WeaponSelect::StartWith(RosterLoadouts());
-            WeaponSelect::SetSquadHeader(DrawRankHeader);
-            s_phase = WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption, ArmoryKit) ? Phase::Gear : Phase::Running;
+            SyncSquad();
+            OpenGear(0);
+            s_phase = WeaponSelect::IsOpen() ? Phase::Gear : Phase::Running;
             if (s_phase == Phase::Running)
             {
                 StartRunning();

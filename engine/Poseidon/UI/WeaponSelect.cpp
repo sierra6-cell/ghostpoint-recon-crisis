@@ -817,10 +817,38 @@ bool OpenFor(AIGroup* group, WeaponFilter allowed, OptionFilter options, KitFilt
 }
 
 HeaderDraw s_squadHeader = nullptr;
+RosterList s_rosterList = nullptr;
+RosterAssign s_rosterAssign = nullptr;
+int s_maxTeam = 4;
+int s_pickTeam = 0;                // the team the roster list adds to (0: closed)
+int s_pendingId = -1, s_pendingTeam = 0; // an assignment, made once the frame is drawn
+std::string s_rosterNote;
+int s_selectUnit = 0;
 
 void SetSquadHeader(HeaderDraw draw)
 {
     s_squadHeader = draw;
+}
+
+void SetRoster(RosterList list, RosterAssign assign, int maxTeam)
+{
+    if (getenv("GP_PICK_TEAM")) // (automated tests: the roster list open)
+    {
+        s_pickTeam = 1;
+    }
+    s_rosterList = list;
+    s_rosterAssign = assign;
+    s_maxTeam = maxTeam;
+}
+
+void SetRosterNote(const std::string& note)
+{
+    s_rosterNote = note;
+}
+
+void SelectUnit(int unitId)
+{
+    s_selectUnit = unitId;
 }
 
 void StartWith(std::vector<Loadout> loadouts)
@@ -841,6 +869,14 @@ void LoadoutsChanged()
 void SkipStart()
 {
     s_briefing = true; // as when a briefing was shown: Begin opens nothing
+}
+
+void ApplyAndClose()
+{
+    if (s_open)
+    {
+        Close(true);
+    }
 }
 
 void CloseFromBriefing()
@@ -1134,7 +1170,109 @@ void Draw()
         }
         ImDrawList* draw = ImGui::GetWindowDrawList();
         const float rowH = ImGui::GetTextLineHeight() * 2 + 24;
-        for (size_t i = 0; i < s_entries.size(); i++)
+        // the soldier to start on (the screen opened again: the one changed)
+        if (s_selectUnit > 0)
+        {
+            for (size_t i = 0; i < s_entries.size(); i++)
+            {
+                s_selected = s_entries[i].id == s_selectUnit ? static_cast<int>(i) : s_selected;
+            }
+            s_selectUnit = 0;
+        }
+        // the campaign's roster: the fire teams, each a button (the roster's
+        // soldiers to add to it) with its soldiers under it (a click: his
+        // weapons; the boxed minus: back to the roster)
+        const std::vector<RosterMan> roster = s_rosterList ? s_rosterList() : std::vector<RosterMan>();
+        static const ImU32 teamColours[] = {IM_COL32(220, 70, 60, 255), IM_COL32(90, 200, 90, 255),
+                                            IM_COL32(80, 140, 240, 255)};
+        int out = 0;
+        for (const RosterMan& man : roster)
+        {
+            out += man.team > 0 ? 1 : 0;
+        }
+        for (int t = 1; s_rosterList && t <= 3; t++)
+        {
+            const ImU32 colour = teamColours[t - 1];
+            const bool picking = s_pickTeam == t;
+            ImGui::PushStyleColor(ImGuiCol_Button, picking ? colour : IM_COL32(24, 24, 24, 255));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(48, 48, 48, 255));
+            ImGui::PushStyleColor(ImGuiCol_Text, picking ? IM_COL32(255, 255, 255, 255) : colour);
+            const std::string label = "ALPHA-" + std::to_string(t) + (picking ? "   (pick a soldier on the right)" : "   +");
+            if (ImGui::Button(label.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() * 1.2f)))
+            {
+                s_pickTeam = picking ? 0 : t;
+                s_rosterNote.clear();
+            }
+            ImGui::PopStyleColor(3);
+            for (const RosterMan& man : roster)
+            {
+                if (man.team != t)
+                {
+                    continue;
+                }
+                int index = -1;
+                for (size_t i = 0; i < s_entries.size(); i++)
+                {
+                    index = s_entries[i].id == man.unitId ? static_cast<int>(i) : index;
+                }
+                const bool selected = index >= 0 && index == s_selected && s_pickTeam == 0;
+                const float minusW = man.leader ? 0.0f : ImGui::GetFrameHeight() * 1.2f;
+                const ImVec2 min = ImGui::GetCursorScreenPos();
+                const ImVec2 size(ImGui::GetContentRegionAvail().x - minusW, rowH);
+                ImGui::PushID(man.id);
+                if (ImGui::InvisibleButton("man", size) && index >= 0)
+                {
+                    s_selected = index;
+                    s_pickTeam = 0;
+                }
+                const bool hovered = ImGui::IsItemHovered();
+                const ImVec2 max(min.x + size.x, min.y + size.y);
+                draw->AddRectFilled(min, max,
+                                    selected  ? IM_COL32(60, 52, 20, 255)
+                                    : hovered ? IM_COL32(32, 32, 32, 255)
+                                              : IM_COL32(16, 16, 16, 255));
+                draw->AddRectFilled(min, ImVec2(min.x + 4, max.y), colour);
+                std::string weapon;
+                if (index >= 0)
+                {
+                    const Slot& primary = s_entries[index].slots[0];
+                    weapon = primary.labels.empty() ? "" : primary.labels[primary.choice];
+                    const float iconW = size.x * 0.34f;
+                    DrawIcon(draw, primary.weapons[primary.choice], ImVec2(max.x - iconW - 8, min.y + 8),
+                             ImVec2(iconW, size.y - 16), selected ? Accent : IM_COL32(200, 200, 200, 255));
+                }
+                const std::string title = man.name + (man.leader ? "  (leader)" : "");
+                draw->AddText(ImVec2(min.x + 14, min.y + 6), IM_COL32(235, 235, 235, 255), title.c_str());
+                draw->AddText(ImVec2(min.x + 14, min.y + 10 + ImGui::GetTextLineHeight()), selected ? Accent : Dim,
+                              (man.kit + (weapon.empty() ? "" : ", " + weapon)).c_str());
+                if (!man.leader)
+                {
+                    // the boxed red minus: back to the roster
+                    ImGui::SameLine(0, 0);
+                    const ImVec2 bmin = ImGui::GetCursorScreenPos();
+                    const ImVec2 bsize(minusW, rowH);
+                    if (ImGui::InvisibleButton("minus", bsize))
+                    {
+                        s_pendingId = man.id;
+                        s_pendingTeam = 0;
+                    }
+                    const ImVec2 c(bmin.x + bsize.x / 2, bmin.y + bsize.y / 2);
+                    const float h = bsize.x * 0.32f;
+                    draw->AddRect(ImVec2(c.x - h - 3, c.y - h - 3), ImVec2(c.x + h + 3, c.y + h + 3),
+                                  ImGui::IsItemHovered() ? IM_COL32(255, 90, 80, 255) : IM_COL32(190, 50, 40, 255), 2.0f,
+                                  ImDrawFlags_None, 2.0f);
+                    draw->AddLine(ImVec2(c.x - h + 2, c.y), ImVec2(c.x + h - 2, c.y), IM_COL32(230, 40, 30, 255), 4);
+                }
+                ImGui::PopID();
+                ImGui::Dummy(ImVec2(0, 2));
+            }
+            ImGui::Spacing();
+        }
+        if (s_rosterList)
+        {
+            ImGui::TextColored(ImColor(Dim), "%d of %d men (your rank allows %d)", out, s_maxTeam, s_maxTeam);
+        }
+        for (size_t i = 0; !s_rosterList && i < s_entries.size(); i++)
         {
             const Entry& entry = s_entries[i];
             const bool selected = static_cast<int>(i) == s_selected;
@@ -1169,9 +1307,56 @@ void Draw()
     ImGui::EndChild();
     ImGui::SameLine(0, ImGui::GetStyle().ItemSpacing.x * 4);
 
-    // his loadout
+    // his loadout (or, picking a team's soldiers, the roster)
     ImGui::BeginChild("loadout", ImVec2(0, bodyH), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
-    if (!s_entries.empty())
+    if (s_rosterList && s_pickTeam > 0)
+    {
+        ImGui::SetWindowFontScale(1.3f);
+        ImGui::TextColored(ImColor(Accent), "ADD TO ALPHA-%d", s_pickTeam);
+        ImGui::SetWindowFontScale(1.0f);
+        if (!s_rosterNote.empty())
+        {
+            ImGui::TextColored(ImColor(IM_COL32(255, 120, 100, 255)), "%s", s_rosterNote.c_str());
+        }
+        ImGui::Separator();
+        ImDrawList* draw = ImGui::GetWindowDrawList();
+        const float rowH = ImGui::GetTextLineHeight() * 2.6f + 16;
+        int shown = 0;
+        for (const RosterMan& man : s_rosterList())
+        {
+            if (man.team != 0)
+            {
+                continue;
+            }
+            shown++;
+            const ImVec2 min = ImGui::GetCursorScreenPos();
+            const ImVec2 size(std::min(ImGui::GetContentRegionAvail().x, 520.0f), rowH);
+            ImGui::PushID(man.id);
+            if (ImGui::InvisibleButton("pick", size))
+            {
+                s_pendingId = man.id;
+                s_pendingTeam = s_pickTeam;
+            }
+            const bool hovered = ImGui::IsItemHovered();
+            ImGui::PopID();
+            const ImVec2 max(min.x + size.x, min.y + size.y);
+            draw->AddRectFilled(min, max, hovered ? IM_COL32(40, 40, 40, 255) : IM_COL32(18, 18, 18, 255));
+            draw->AddText(ImVec2(min.x + 12, min.y + 6), IM_COL32(235, 235, 235, 255), man.name.c_str());
+            draw->AddText(ImVec2(min.x + 200, min.y + 6), Dim, man.kit.c_str());
+            // the experience meter, under the name
+            const float barY = min.y + 12 + ImGui::GetTextLineHeight();
+            const float barW = 160;
+            draw->AddRectFilled(ImVec2(min.x + 12, barY), ImVec2(min.x + 12 + barW, barY + 6), IM_COL32(50, 50, 50, 255));
+            draw->AddRectFilled(ImVec2(min.x + 12, barY), ImVec2(min.x + 12 + barW * man.experience, barY + 6), Accent);
+            draw->AddText(ImVec2(min.x + 12 + barW + 10, barY - 4), Dim, "experience");
+            ImGui::Dummy(ImVec2(0, 4));
+        }
+        if (shown == 0)
+        {
+            ImGui::TextColored(ImColor(Dim), "Nobody left on the roster: recruit more on the campaign screen.");
+        }
+    }
+    else if (!s_entries.empty())
     {
         Entry& entry = s_entries[s_selected];
         ImGui::SetWindowFontScale(1.3f);
@@ -1544,6 +1729,18 @@ void Draw()
         Close(start);
         FreeIcons();
         s_selected = 0;
+        s_pickTeam = 0;
+        s_pendingId = -1;
+        return;
+    }
+    // a soldier added to a team or taken back: the campaign does it (the
+    // screen closed with its picks and opened again)
+    if (s_pendingId >= 0 && s_rosterAssign)
+    {
+        const int id = s_pendingId, team = s_pendingTeam;
+        s_pendingId = -1;
+        s_rosterNote.clear();
+        s_rosterAssign(id, team);
     }
 }
 } // namespace WeaponSelect

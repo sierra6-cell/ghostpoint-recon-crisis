@@ -10261,7 +10261,7 @@ const char* BuckshotConfig = "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tcl
                              // the M203's buckshot (M576: 20 pellets, wider, each hitting harder)
                              // and smoke rounds (the hand smoke's, launched)
                              "\tclass GR_M576: GR_Buckshot\n\t{\n\t\thit=7;\n\t\tpellets=20;\n\t\tpelletSpread=0.05;\n\t};\n"
-                             "\tclass Grenade: Default\n\t{\n\t};\n\tclass GrenadeHand: Grenade\n\t{\n\t};\n"
+                             // (Grenade and GrenadeHand: declared in this CfgAmmo before it)
                              "\tclass SmokeShell: GrenadeHand\n\t{\n\t};\n"
                              "\tclass GR_M203SmokeAmmo: SmokeShell\n\t{\n\t};\n};\n";
 // The M203's own rounds besides frag and the flares (the gear screen's round

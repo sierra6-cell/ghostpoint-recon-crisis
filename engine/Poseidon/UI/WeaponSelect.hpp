@@ -44,6 +44,26 @@ using KitFilter = bool (*)(const char* kit);
 // insignia and name); null: nothing.
 using HeaderDraw = void (*)();
 void SetSquadHeader(HeaderDraw draw);
+// The campaign's roster: the squad in fire teams (Alpha-1 to Alpha-3), each
+// with its soldiers; soldiers added from the roster to a team and taken back
+// (`assign`, called once the screen's frame is drawn: it applies the picks,
+// changes the squad and opens the screen again). Null: off.
+struct RosterMan
+{
+    int id = 0;          // the roster's
+    std::string name;    // "J. Miller"
+    std::string kit;     // "Rifleman"
+    float experience = 0; // 0..1
+    int team = 0;        // 0: on the roster, 1-3: Alpha-1 to Alpha-3
+    bool leader = false;
+    int unitId = 0;      // his ID in the squad (0: not in it)
+};
+using RosterList = std::vector<RosterMan> (*)();
+using RosterAssign = void (*)(int id, int team);
+void SetRoster(RosterList list, RosterAssign assign, int maxTeam);
+void SetRosterNote(const std::string& note); // (shown over the roster list: why not)
+void SelectUnit(int unitId);                 // the soldier selected (by squad ID)
+void ApplyAndClose();                        // the picks applied, the screen closed (to open it again)
 bool OpenFor(AIGroup* group, WeaponFilter allowed = nullptr, OptionFilter options = nullptr,
              KitFilter kits = nullptr);
 // A soldier's picks, by his ID in the group: his class, and for each slot

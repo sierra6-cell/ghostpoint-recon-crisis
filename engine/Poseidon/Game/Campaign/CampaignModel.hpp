@@ -328,6 +328,7 @@ struct MissionResult
         std::string aircraft;
     };
     std::vector<AircraftDown> aircraftDown;
+    std::vector<int> soldiersLost; // the roster's soldiers killed (their ids)
     int crewRescued = 0;  // a rescue: brought out
     int crewCaptured = 0; // a hunt: taken
     int crewKilled = 0;   // either: dead
@@ -379,7 +380,36 @@ struct RosterEntry
     std::string kit;
     std::vector<std::string> weapons;
     std::vector<std::vector<int>> counts;
+    // the soldier (the roster: the task force's men, each of a class, kept
+    // from mission to mission): his name, the missions he came back from
+    // (his experience), the fire team he goes out in (0: none, stays back;
+    // 1-3: Alpha-1 to Alpha-3) and whether he is the team leader (the
+    // player's man: always out, in Alpha-1)
+    std::string name;
+    int missions = 0;
+    int team = 0;
+    bool leader = false;
 };
+// The roster's soldiers: experience (missions survived) makes them better
+// (SoldierSkill, the AI's skill: aim, spotting, nerve under fire); more are
+// recruited for requisition (RecruitCost, by class); the player takes out
+// as many as his rank allows (MaxTeam), in up to three fire teams.
+constexpr int StartReserves = 2;
+constexpr int MaxFireTeams = 3;
+float SoldierSkill(int missions);
+float SoldierExperience(int missions); // 0..1, for the meter
+int RecruitCost(const std::string& kit);
+// Why a soldier of class `kit` cannot be recruited now ("" when he can).
+struct CampaignState;
+std::string CannotRecruit(const CampaignState& state, const std::string& kit);
+bool Recruit(CampaignState& state, const std::string& kit);
+int TeamCount(const CampaignState& state); // soldiers in fire teams
+// Puts soldier `id` in fire team `team` (0: back on the roster); false when
+// the player's rank allows no more out, or he is the leader taken back.
+bool AssignTeam(CampaignState& state, int id, int team);
+// A campaign begun before the roster (its soldiers unnamed): names them, the
+// first the leader, all in Alpha-1, and adds StartReserves.
+void EnsureRoster(CampaignState& state);
 
 // The player's rank: PFC, Specialist, Corporal, Sergeant, Sergeant First
 // Class, Master Sergeant. Rank points come from missions done (an assault

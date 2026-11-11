@@ -728,6 +728,7 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
         i.seenAt = s.minutes;
     }
     s.log.push_back(ClockText(s, s.minutes) + ": the task force is ready to land on " + world + ".");
+    EnsureRoster(s);
     return s;
 }
 
@@ -1062,6 +1063,168 @@ bool DefenceAlert(const CampaignState& state, Pos at, int64_t now)
     // (what a crew of theirs saw, or one of ours told them, puts all of them on alert)
     return (state.lastFightAt >= 0 && now - state.lastFightAt < 24 * 60 && Distance(state.lastFight, at) <= Vicinity) ||
            state.turn < state.eastAlertUntil;
+}
+
+namespace
+{
+const char* const Surnames[] = {
+    "Miller", "Garcia", "Johnson", "Walker", "Hayes", "Ortiz", "Brooks", "Turner", "Reyes", "Coleman",
+    "Price", "Sanders", "Kowalski", "Murphy", "Bennett", "Russo", "Ward", "Foster", "Nguyen", "Barnes",
+    "Fischer", "Diaz", "Holt", "Grady", "Lawson", "Pierce", "Doyle", "Sullivan", "Morales", "Webb",
+    "Carver", "Duncan", "Ellis", "Flynn", "Gibbs", "Hughes", "Jensen", "Keller", "Lucero", "Mason",
+    "Novak", "Owens", "Patel", "Quinn", "Romero", "Shaw", "Tate", "Vargas", "Wolfe", "Young",
+};
+const char Initials[] = "ABCDEFGHJKLMNPRSTW";
+
+// A name no soldier of the roster has ("J. Miller").
+std::string NewSoldierName(CampaignState& s)
+{
+    for (int tries = 0; tries < 200; tries++)
+    {
+        const std::string name = std::string(1, Initials[RandInt(s, 0, int(sizeof(Initials)) - 2)]) + ". " +
+                                 Surnames[RandInt(s, 0, int(std::size(Surnames)) - 1)];
+        bool taken = false;
+        for (const RosterEntry& r : s.roster)
+        {
+            taken = taken || r.name == name;
+        }
+        if (!taken)
+        {
+            return name;
+        }
+    }
+    return "J. Doe";
+}
+
+int NewSoldierId(const CampaignState& s)
+{
+    int id = 1;
+    for (const RosterEntry& r : s.roster)
+    {
+        id = std::max(id, r.id + 1);
+    }
+    return id;
+}
+} // namespace
+
+float SoldierSkill(int missions)
+{
+    return std::min(0.85f, 0.55f + 0.05f * std::max(0, missions));
+}
+
+float SoldierExperience(int missions)
+{
+    return std::clamp(missions / 6.0f, 0.0f, 1.0f);
+}
+
+int RecruitCost(const std::string& kit)
+{
+    return kit == "Sniper" ? 120 : kit == "Rifleman" ? 60 : 80;
+}
+
+std::string CannotRecruit(const CampaignState& state, const std::string& kit)
+{
+    if (!KitAllowed(state, kit))
+    {
+        return "the class is not unlocked";
+    }
+    if (state.requisition < RecruitCost(kit))
+    {
+        return "needs " + std::to_string(RecruitCost(kit)) + " requisition";
+    }
+    return "";
+}
+
+bool Recruit(CampaignState& state, const std::string& kit)
+{
+    if (!CannotRecruit(state, kit).empty())
+    {
+        return false;
+    }
+    state.requisition -= RecruitCost(kit);
+    RosterEntry r;
+    r.id = NewSoldierId(state);
+    r.kit = kit;
+    r.name = NewSoldierName(state);
+    state.roster.push_back(r);
+    state.log.push_back(ClockText(state, state.minutes) + ": recruited " + r.name + " (" + kit + ", -" +
+                        std::to_string(RecruitCost(kit)) + ").");
+    return true;
+}
+
+int TeamCount(const CampaignState& state)
+{
+    int n = 0;
+    for (const RosterEntry& r : state.roster)
+    {
+        n += r.team > 0 ? 1 : 0;
+    }
+    return n;
+}
+
+bool AssignTeam(CampaignState& state, int id, int team)
+{
+    for (RosterEntry& r : state.roster)
+    {
+        if (r.id != id)
+        {
+            continue;
+        }
+        team = std::clamp(team, 0, MaxFireTeams);
+        if (r.leader && team == 0)
+        {
+            return false;
+        }
+        if (r.team == 0 && team > 0 && TeamCount(state) >= MaxTeam(state.rank))
+        {
+            return false;
+        }
+        r.team = team;
+        return true;
+    }
+    return false;
+}
+
+void EnsureRoster(CampaignState& state)
+{
+    bool named = false;
+    for (const RosterEntry& r : state.roster)
+    {
+        named = named || !r.name.empty();
+    }
+    if (named)
+    {
+        return;
+    }
+    // the stock team's classes: two riflemen, a gunner, demolitions
+    static const char* const kits[] = {"Rifleman", "Rifleman", "Support", "Specialist"};
+    for (size_t i = state.roster.size(); i < std::size(kits); i++)
+    {
+        RosterEntry r;
+        r.id = NewSoldierId(state);
+        r.kit = kits[i];
+        state.roster.push_back(r);
+    }
+    for (size_t i = 0; i < state.roster.size(); i++)
+    {
+        RosterEntry& r = state.roster[i];
+        r.name = NewSoldierName(state);
+        r.team = 1;
+        r.leader = i == 0;
+        if (r.kit.empty())
+        {
+            r.kit = "Rifleman";
+        }
+    }
+    static const char* const reserves[] = {"Rifleman", "Support"};
+    for (int i = 0; i < StartReserves; i++)
+    {
+        RosterEntry r;
+        r.id = NewSoldierId(state);
+        r.kit = reserves[i % 2];
+        r.name = NewSoldierName(state);
+        state.roster.push_back(r);
+    }
 }
 
 const char* RankName(int rank)
@@ -1445,7 +1608,8 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
                     "reinforced.";
 
     // situation: friendly
-    orders.friendly = "Your team: " + std::to_string(PlayerTeam) + " men (two riflemen, a gunner, demolitions).";
+    orders.friendly = "Your team: " + std::to_string(std::max(1, TeamCount(state))) + " men, in " +
+                      std::to_string(MaxFireTeams) + " fire teams at most (Alpha-1 to Alpha-3).";
     if (offer.friendlySupport > 0)
     {
         orders.friendly += " " + Capitalised(SupportText(offer.friendlySupport)) + " (rifleman leading, a gunner, a "
@@ -2107,9 +2271,63 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                             "; total " + std::to_string(state.manpower) + ").");
         }
     }
+    // the roster: the dead struck off (a leader killed: the next of Alpha-1,
+    // or of any team, leads), those who came back one mission the better
+    if (!result.soldiersLost.empty())
+    {
+        std::string names;
+        bool leaderLost = false;
+        for (int id : result.soldiersLost)
+        {
+            for (const RosterEntry& r : state.roster)
+            {
+                if (r.id == id)
+                {
+                    names += (names.empty() ? "" : ", ") + r.name;
+                    leaderLost = leaderLost || r.leader;
+                }
+            }
+        }
+        state.roster.erase(std::remove_if(state.roster.begin(), state.roster.end(),
+                                          [&](const RosterEntry& r)
+                                          {
+                                              return std::find(result.soldiersLost.begin(), result.soldiersLost.end(),
+                                                               r.id) != result.soldiersLost.end();
+                                          }),
+                           state.roster.end());
+        if (!names.empty())
+        {
+            lines.push_back("Killed in action: " + names + ".");
+        }
+        if (leaderLost)
+        {
+            RosterEntry* next = nullptr;
+            for (RosterEntry& r : state.roster)
+            {
+                if (r.team > 0 && (!next || (r.team == 1 && next->team != 1)))
+                {
+                    next = &r;
+                }
+            }
+            if (!next && !state.roster.empty())
+            {
+                next = &state.roster.front();
+                next->team = 1;
+            }
+            if (next)
+            {
+                next->leader = true;
+                lines.push_back(next->name + " leads the team now.");
+            }
+        }
+    }
+    for (RosterEntry& r : state.roster)
+    {
+        r.missions += r.team > 0 ? 1 : 0;
+    }
     if (Unit* team = state.FindUnit(state.playerUnitId))
     {
-        team->strength = PlayerTeam;
+        team->strength = std::max(1, TeamCount(state));
         if (state.landed)
         {
             const Site* base = NearestOwned(state, offer.objective, Side::West);
@@ -2963,6 +3181,11 @@ std::string Save(const CampaignState& s)
     }
     for (const RosterEntry& r : s.roster)
     {
+        o << "soldier " << r.id << " " << (r.kit.empty() ? "-" : r.kit) << " " << r.missions << " " << r.team << " "
+          << (r.leader ? 1 : 0) << " " << r.name << "\n";
+    }
+    for (const RosterEntry& r : s.roster)
+    {
         o << "roster " << r.id << " " << (r.kit.empty() ? "-" : r.kit) << " " << r.weapons.size();
         for (size_t k = 0; k < r.weapons.size(); k++)
         {
@@ -3194,6 +3417,18 @@ bool Load(const std::string& text, CampaignState& out)
                 }
             }
         }
+        else if (key == "soldier")
+        {
+            RosterEntry r;
+            int leader = 0;
+            if (ls >> r.id >> r.kit >> r.missions >> r.team >> leader)
+            {
+                r.kit = r.kit == "-" ? "" : r.kit;
+                r.leader = leader != 0;
+                r.name = rest(ls);
+                s.roster.push_back(r);
+            }
+        }
         else if (key == "roster")
         {
             RosterEntry r;
@@ -3219,7 +3454,18 @@ bool Load(const std::string& text, CampaignState& out)
             }
             if (ok)
             {
-                s.roster.push_back(std::move(r));
+                // (the soldier's line came first: his loadout added to it)
+                auto known = std::find_if(s.roster.begin(), s.roster.end(), [&](const RosterEntry& e) { return e.id == r.id; });
+                if (known != s.roster.end())
+                {
+                    known->kit = r.kit.empty() ? known->kit : r.kit;
+                    known->weapons = std::move(r.weapons);
+                    known->counts = std::move(r.counts);
+                }
+                else
+                {
+                    s.roster.push_back(std::move(r));
+                }
             }
         }
     }
@@ -3232,6 +3478,10 @@ bool Load(const std::string& text, CampaignState& out)
     {
         const Site* site = s.FindSite(id);
         s.baseSiteId = s.landed && s.baseSiteId < 0 && site && site->owner == Side::West ? id : s.baseSiteId;
+    }
+    if (!s.roster.empty())
+    {
+        EnsureRoster(s); // (a campaign from before the roster)
     }
     out = std::move(s);
     return true;

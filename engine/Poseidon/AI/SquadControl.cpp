@@ -55,7 +55,8 @@ void Become(AIUnit* target, bool lead);
 
 const char* TeamName(Team team)
 {
-    return team == Alpha ? "Alpha" : team == Bravo ? "Bravo" : team == Charlie ? "Charlie" : "Squad";
+    // (the squad is Alpha: its fire teams Alpha-1 to Alpha-3)
+    return team == Alpha ? "Alpha-1" : team == Bravo ? "Alpha-2" : team == Charlie ? "Alpha-3" : "Squad";
 }
 
 namespace

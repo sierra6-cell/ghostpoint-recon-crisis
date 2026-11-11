@@ -995,8 +995,8 @@ TEST_CASE("Campaign: the weather comes in fronts on the clock, not at random", "
 TEST_CASE("Campaign: the roster's classes and loadouts are saved", "[campaign]")
 {
     CampaignState s = Front();
-    s.roster.push_back({1, "Sniper", {"GR_M24_v", "GR_M9", ""}, {{5}, {3}, {}}});
-    s.roster.push_back({3, "", {"GR_M249", "", "GR_AT4"}, {{4}, {}, {2}}});
+    s.roster.push_back({1, "Sniper", {"GR_M24_v", "GR_M9", ""}, {{5}, {3}, {}}, "A. Shaw", 2, 1, true});
+    s.roster.push_back({3, "", {"GR_M249", "", "GR_AT4"}, {{4}, {}, {2}}, "B. Tate", 0, 0, false});
     CampaignState back;
     REQUIRE(Load(Save(s), back));
     REQUIRE(back.roster.size() == 2);
@@ -1698,4 +1698,71 @@ TEST_CASE("Rank: points for missions done, less for men lost and being seen; pro
     REQUIRE(Load(Save(s), back));
     CHECK(back.rank == 1);
     CHECK(back.rankPoints == 17);
+}
+
+TEST_CASE("Roster: named soldiers in fire teams, recruited, out by rank, struck off when killed", "[campaign]")
+{
+    CampaignState s = Generate("Eden", Island(), 5);
+    REQUIRE(s.roster.size() == 4 + StartReserves);
+    CHECK(TeamCount(s) == 4);
+    int leaders = 0;
+    for (const RosterEntry& r : s.roster)
+    {
+        CHECK_FALSE(r.name.empty());
+        leaders += r.leader ? 1 : 0;
+    }
+    CHECK(leaders == 1);
+    // a PFC takes 4 out: a reserve cannot go too
+    const RosterEntry reserve = s.roster.back();
+    CHECK(reserve.team == 0);
+    CHECK_FALSE(AssignTeam(s, reserve.id, 2));
+    // one back, then the reserve can
+    const RosterEntry& second = s.roster[1];
+    REQUIRE(AssignTeam(s, second.id, 0));
+    REQUIRE(AssignTeam(s, reserve.id, 2));
+    CHECK(TeamCount(s) == 4);
+    // the leader stays out
+    CHECK_FALSE(AssignTeam(s, s.roster.front().id, 0));
+    // a Specialist takes 6
+    s.rank = 1;
+    REQUIRE(AssignTeam(s, second.id, 3));
+    CHECK(TeamCount(s) == 5);
+    // recruits for requisition
+    s.requisition = 100;
+    CHECK(CannotRecruit(s, "Rifleman").empty());
+    REQUIRE(Recruit(s, "Rifleman"));
+    CHECK(s.requisition == 100 - RecruitCost("Rifleman"));
+    CHECK(s.roster.back().team == 0);
+    CHECK_FALSE(s.roster.back().name.empty());
+    CHECK_FALSE(CannotRecruit(s, "Sniper").empty()); // (the class not unlocked)
+    // a mission: the dead struck off, the leader replaced, the rest more experienced
+    const int leaderId = s.roster.front().id;
+    MissionOffer o;
+    o.type = MissionType::Recon;
+    o.siteId = -1;
+    MissionResult r;
+    r.friendlyStart = 5;
+    r.friendlyLost = 1;
+    r.soldiersLost = {leaderId};
+    const auto lines = Apply(s, o, r);
+    for (const RosterEntry& e : s.roster)
+    {
+        CHECK(e.id != leaderId);
+        CHECK(e.missions == (e.team > 0 ? 1 : 0));
+    }
+    int leadersNow = 0;
+    for (const RosterEntry& e : s.roster)
+    {
+        leadersNow += e.leader ? 1 : 0;
+    }
+    CHECK(leadersNow == 1);
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("Killed in action") == 0; }));
+    CHECK(SoldierSkill(0) < SoldierSkill(4));
+    // saved
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    REQUIRE(back.roster.size() == s.roster.size());
+    CHECK(back.roster[0].name == s.roster[0].name);
+    CHECK(back.roster[0].team == s.roster[0].team);
+    CHECK(Save(back) == Save(s));
 }
