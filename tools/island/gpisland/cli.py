@@ -85,7 +85,8 @@ def cmd_enlarge(args) -> int:
         )
     big, blocks, report = enlarge(isl, anchors, opt, _classifier(args))
     if args.edits:
-        applied = edits.apply(big, edits.load(args.edits), args.grid)
+        place = edits.placer(big, opt.catalogue if args.catalogue else None, args.grid)
+        applied = edits.apply(big, edits.load(args.edits), args.grid, place)
         print(applied.text())
     out = Path(args.output)
     out.mkdir(parents=True, exist_ok=True)

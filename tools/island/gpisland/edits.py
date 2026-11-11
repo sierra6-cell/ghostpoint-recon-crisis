@@ -81,11 +81,14 @@ class Applied:
     added: int = 0
     painted: int = 0
     heights: int = 0
+    unchanged: int = 0
     unmatched: list[str] = field(default_factory=list)
 
     def text(self) -> str:
         line = (f"Hand edits: {self.moved} moved, {self.deleted} deleted, {self.added} added, "
                 f"{self.painted} ground squares painted, {self.heights} heights changed")
+        if self.unchanged:
+            line += f"; {self.unchanged} left as they were (not moved or turned, only re-saved)"
         if self.unmatched:
             line += f"; {len(self.unmatched)} no longer match anything: " + "; ".join(self.unmatched[:20])
         return line
@@ -108,9 +111,20 @@ def _find(island: Island, by_id: dict, oid: str, entry: dict) -> WorldObject | N
     return best[1] if best else None
 
 
-def apply(island: Island, data: dict, land_grid: float = 50.0) -> Applied:
+def _same_place(o, m: list[float]) -> bool:
+    """An edit that neither moves nor turns the object: an older editor saved forest blocks
+    it had only loaded, because their slanted matrices came back unslanted."""
+    if math.hypot(o.matrix[9] - m[9], o.matrix[11] - m[11]) > 0.05:
+        return False
+    a = math.atan2(o.matrix[6], o.matrix[8])
+    b = math.atan2(m[6], m[8])
+    return abs((a - b + math.pi) % (2 * math.pi) - math.pi) < math.radians(1.0)
+
+
+def apply(island: Island, data: dict, land_grid: float = 50.0, place=None) -> Applied:
     """Change the land and its ground, move and delete the edited objects, then add the
-    new ones."""
+    new ones. `place(o)`, if given, sets the height of every moved or added object (see
+    `placer`); otherwise each keeps the height above ground it was saved with."""
     out = Applied()
     out.heights = apply_heights(island, data.get("heights", {}), land_grid)
     out.painted = apply_ground(island, data.get("ground", {}))
@@ -128,13 +142,20 @@ def apply(island: Island, data: dict, land_grid: float = 50.0) -> Applied:
             out.deleted += 1
         elif "matrix" in entry:
             m = entry["matrix"]
+            if _same_place(o, m):
+                out.unchanged += 1
+                continue
             o.matrix[:] = from_stored(m, island.height_at(m[9], m[11], land_grid))
+            if place is not None:
+                place(o)
             out.moved += 1
     if gone:
         island.objects = [o for o in island.objects if id(o) not in gone]
     for entry in data.get("new", []):
         m = entry["matrix"]
         island.objects.append(WorldObject(next_id, entry["model"], from_stored(m, island.height_at(m[9], m[11], land_grid))))
+        if place is not None:
+            place(island.objects[-1])
         next_id += 1
         out.added += 1
     return out
@@ -344,3 +365,39 @@ def apply_ground(island: Island, painted: dict) -> int:
     for cell, index in special.items():
         island.tex[cell] = index
     return len(cells)
+
+
+# ---------------------------------------------------------------- heights of edited objects
+
+
+def placer(island: Island, catalogue: dict | None = None, land_grid: float = 50.0):
+    """Heights for edited objects, as the build gives them: a house whose origin height is
+    known (the catalogue's ground offset) stands on the lowest ground under it; anything
+    else at the height above ground its model has elsewhere on the island (the median),
+    and never below the ground. Forest blocks are left to the game, which sets them on
+    the ground itself."""
+    import statistics
+    from collections import defaultdict
+
+    seen = defaultdict(list)
+    for o in island.objects:
+        seen[o.name.lower()].append(o.y - island.height_at(o.x, o.z, land_grid))
+    typical = {k: statistics.median(v) for k, v in seen.items() if len(v) >= 3}
+
+    def place(o) -> None:
+        name = o.name.lower()
+        if "\\les " in name or name.startswith("les "):
+            return
+        b = catalogue.get(name) if catalogue else None
+        if b is not None and not math.isnan(b.ground_offset):
+            from .settle import object_rect
+
+            r = object_rect(o, b.width / 2, b.depth / 2)
+            pts = r.corners() + [(o.x, o.z)]
+            o.matrix[10] = min(island.height_at(x, z, land_grid) for x, z in pts) + b.ground_offset
+            return
+        ground = island.height_at(o.x, o.z, land_grid)
+        rel = typical.get(name, o.y - ground)
+        o.matrix[10] = ground + max(rel, 0.0)
+
+    return place
