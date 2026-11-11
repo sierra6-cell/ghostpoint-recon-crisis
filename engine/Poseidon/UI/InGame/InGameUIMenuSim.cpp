@@ -1336,7 +1336,8 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                 }
                 if (fire)
                 {
-                    vehicle->FireWeapon(weapon, _lockTarget.IdExact());
+                    // a seeker's lock: the missile at what it locked on
+                    vehicle->FireWeapon(weapon, _seekerLocked ? _seekerLocked.GetLink() : _lockTarget.IdExact());
                     if (transport)
                     {
                         const WeaponModeType* mode = transport->GetWeaponMode(weapon);
@@ -1540,9 +1541,10 @@ void InGameUI::SeekerTone(int kind)
 }
 
 // A Stinger or a Strela shouldered: the aircraft held nearest the sight's
-// centre, within EffectTuning::SeekerCircle and the missile's range, for
-// SeekerLockTime is locked (the missile is fired at it); it holds while the
-// aircraft stays within SeekerHold.
+// centre (where the player looks through it), within EffectTuning::SeekerCircle
+// and the missile's range, for SeekerLockTime is locked: the missile is fired
+// at it. The lock holds while the aircraft stays within SeekerHold. (Any
+// aircraft in the world: a seeker sees heat, not the group's target list.)
 void InGameUI::SeekerLock(EntityAI* vehicle, AIUnit* unit, const TargetList& visible, float deltaT)
 {
     using namespace EffectTuning;
@@ -1550,32 +1552,34 @@ void InGameUI::SeekerLock(EntityAI* vehicle, AIUnit* unit, const TargetList& vis
     const WeaponModeType* mode = weapon >= 0 ? vehicle->GetWeaponMode(weapon) : nullptr;
     const AmmoType* ammo = mode ? mode->_ammo : nullptr;
     const Magazine* magazine = weapon >= 0 ? vehicle->GetMagazineSlot(weapon)._magazine : nullptr;
-    if (!ammo || !ammo->airLock || !magazine || magazine->_ammo <= 0 || !dyn_cast<Man>(vehicle))
+    const Camera* camera = GScene ? GScene->GetCamera() : nullptr;
+    if (!ammo || !ammo->airLock || !magazine || magazine->_ammo <= 0 || !dyn_cast<Man>(vehicle) || !camera)
     {
         _seekerOn = nullptr;
+        _seekerLocked = nullptr;
         SeekerTone(0);
         return;
     }
     const EntityType* air = GWorld->Preloaded(VTypeAir);
-    const Vector3 from = vehicle->PositionModelToWorld(vehicle->GetWeaponCenter(weapon));
-    const Vector3 dir = vehicle->GetWeaponDirection(weapon);
+    const Vector3 from = camera->Position();
+    const Vector3 dir = camera->Direction();
     const float range = std::max(ammo->maxControlRange, 500.0f);
     const float lockedCos = std::cos(SeekerHold * H_PI / 180), circleCos = std::cos(SeekerCircle * H_PI / 180);
-    Target* best = nullptr;
-    float bestCos = circleCos;
+    EntityAI* best = nullptr;
+    float bestCos = circleCos, nearestCos = -1, nearestD = 0;
     bool lockHeld = false;
-    for (int i = 0; i < visible.Size(); i++)
+    int aircraft = 0;
+    for (int i = 0; i < GWorld->NVehicles(); i++)
     {
-        Target* t = visible[i];
-        EntityAI* who = t && t->idExact ? t->idExact.GetLink() : nullptr;
-        if (!who || who == vehicle || t->vanished || t->destroyed || !air || !who->GetType()->IsKindOf(air))
+        EntityAI* who = dyn_cast<EntityAI>(GWorld->GetVehicle(i));
+        if (!who || who == vehicle || who->IsDammageDestroyed() || !air || !who->GetType()->IsKindOf(air))
         {
             continue;
         }
         const Vector3 at = who->AimingPosition();
         if (at.Y() < GLandscape->SurfaceYAboveWater(at.X(), at.Z()) + 3)
         {
-            continue; // on the ground: not hot against the sky
+            continue; // on the ground: not against the sky
         }
         const Vector3 to = at - from;
         const float d = to.Size();
@@ -1583,27 +1587,33 @@ void InGameUI::SeekerLock(EntityAI* vehicle, AIUnit* unit, const TargetList& vis
         {
             continue;
         }
+        aircraft++;
         const float c = dir.DotProduct(to / d);
-        if (_lockTarget.IdExact() == who && c > lockedCos)
+        if (c > nearestCos)
+        {
+            nearestCos = c;
+            nearestD = d;
+        }
+        if (_seekerLocked == who && c > lockedCos)
         {
             lockHeld = true;
         }
         if (c > bestCos)
         {
             bestCos = c;
-            best = t;
+            best = who;
         }
     }
-    if (_lockTarget && _lockTarget.IdExact() && _lockTarget.IdExact()->GetType()->IsKindOf(air) && !lockHeld)
+    if (_seekerLocked && !lockHeld)
     {
-        _lockTarget = nullptr; // gone from the seeker
+        _seekerLocked = nullptr; // gone from the seeker
     }
     if (!best)
     {
         _seekerOn = nullptr;
         _seekerTime = 0;
     }
-    else if (_seekerOn.IdExact() != best->idExact.GetLink())
+    else if (_seekerOn != best)
     {
         _seekerOn = best;
         _seekerTime = 0;
@@ -1611,13 +1621,21 @@ void InGameUI::SeekerLock(EntityAI* vehicle, AIUnit* unit, const TargetList& vis
     else
     {
         _seekerTime += deltaT;
-        if (_seekerTime >= SeekerLockTime && _lockTarget.IdExact() != best->idExact.GetLink() && vehicle->CanLock(best->idExact.GetLink()))
+        if (_seekerTime >= SeekerLockTime && _seekerLocked != best)
         {
-            _lockTarget = best;
-            _timeSendTarget = UITIME_MAX;
+            _seekerLocked = best;
+            LOG_INFO(AI, "Seeker: locked on {} at {:.0f} m", (const char*)best->GetDebugName(),
+                     best->AimingPosition().Distance(from));
         }
     }
-    SeekerTone(lockHeld || (_lockTarget && _seekerOn && _lockTarget.IdExact() == _seekerOn.IdExact()) ? 2 : _seekerOn ? 1 : 0);
+    if (Glob.time.toFloat() >= _seekerLog)
+    {
+        _seekerLog = Glob.time.toFloat() + 3;
+        LOG_INFO(AI, "Seeker: {} aircraft within {:.0f} m, nearest the sight {:.1f} deg off at {:.0f} m{}", aircraft,
+                 range, nearestCos > -1 ? std::acos(std::min(1.0f, nearestCos)) * 180 / H_PI : 0.0f, nearestD,
+                 _seekerLocked ? ", locked" : _seekerOn ? ", tracking" : "");
+    }
+    SeekerTone(_seekerLocked ? 2 : _seekerOn ? 1 : 0);
 }
 
 void InGameUI::SwitchToStrategy(EntityAI* vehicle)

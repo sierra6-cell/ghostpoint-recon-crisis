@@ -378,7 +378,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
         const float tailLoss = TailRotorLoss();
         if (tailLoss >= 0.9f)
         {
-            saturateMin(_rotorSpeedWanted, 0.45f);
+            saturateMin(_rotorSpeedWanted, 0.8f);
         }
         // main engine
         delta = _rotorSpeedWanted - _rotorSpeed;
@@ -483,7 +483,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
         float sizeFactor = backRadius * (1.0 / 12);
         // with the tail rotor failing, the main rotor's torque turns the body the
         // other way, less so the faster it flies (the fin holds it straight)
-        const float tailSpin = tailLoss * _mainRotor * 5 * (1 - 0.6f * fastTurn);
+        const float tailSpin = tailLoss * (0.3f + std::max(0.0f, _mainRotor)) * 8 * (1 - 0.6f * fastTurn);
         pForce = Vector3(((bank * 10 * fastTurn + _backRotor * 4 * floatMax(1 - fastTurn, 0.1)) * (1 - tailLoss) + tailSpin) *
                              (_rotorSpeed * _rotorSpeed * GetMass() * sizeFactor),
                          0, 0);
@@ -763,6 +763,12 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
                     // how hard it struck: coming down counts in full, sliding on
                     // over the ground less than half (a run-on landing is no crash)
                     const float impact = std::sqrt(Square(_speed[1]) + Square(0.4f * _speed.SizeXZ()));
+                    if (IsLocal() && impact > 6)
+                    {
+                        LOG_INFO(AI, "{}: struck the ground at {:.1f} m/s ({:.1f} down, {:.1f} along){}",
+                                 (const char*)GetDebugName(), impact, -_speed[1], _speed.SizeXZ(),
+                                 impact >= EffectTuning::HeliSurvivableImpact ? ": destroyed" : "");
+                    }
                     if (IsLocal() && !_isDead && impact < EffectTuning::HeliSurvivableImpact)
                     {
                         if (impact > 9 && !_crashLanded)
@@ -774,7 +780,8 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
                     {
                         CrashDammage(crash);
                     }
-                    if (IsLocal() && crash > 5 && !(_crashLanded && impact < EffectTuning::HeliSurvivableImpact))
+                    // (blows up only when it struck too hard to survive)
+                    if (IsLocal() && crash > 5 && impact >= EffectTuning::HeliSurvivableImpact)
                     {
                         float maxTime = 5 - crash * 0.2f;
                         saturate(maxTime, 0.5f, 3);
@@ -963,6 +970,13 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
     if (owner && owner != this && val > 0)
     {
         _lastAttacker = owner->Position();
+    }
+    // (the parts' state after a hit, in the log)
+    if (val > 0 && GetTotalDammage() > before + 0.005f)
+    {
+        LOG_INFO(AI, "{}: hit ({}): total {:.2f}, tail rotor {:.2f}, main rotor {:.2f}, engine {:.2f}, avionics {:.2f}, hull {:.2f}",
+                 (const char*)GetDebugName(), (const char*)ammo, GetTotalDammage(), TailRotorLoss(), MainRotorLoss(),
+                 GetHitCont(Type()->_engineHit), AvionicsLoss(), GetHitCont(Type()->_hullHit));
     }
     // a part damaged: a spark where it was struck
     if (!aa && val * scale > 0 && GetTotalDammage() > before && GScene)
@@ -1546,7 +1560,13 @@ bool Helicopter::StaysAboard() const
     {
         return false;
     }
-    return !_landContact && !_objectContact && !_waterContact;
+    // in the air: well above the ground, still flying (not a wreck)
+    if (_isDead || _crashLanded || _landContact || _objectContact || _waterContact)
+    {
+        return false;
+    }
+    const float surfaceY = GLandscape->SurfaceYAboveWater(Position().X(), Position().Z());
+    return Position().Y() - surfaceY > 3;
 }
 
 bool Helicopter::IsAbleToMove() const

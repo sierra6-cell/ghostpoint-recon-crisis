@@ -9582,7 +9582,7 @@ std::string WriteEchoSounds(const fs::path& cwaDir, const fs::path& work, const 
             }
             WriteMonoWav(folder / "seeker_search.wav", toneRate, search);
             WriteMonoWav(folder / "seeker_lock.wav", toneRate, locked);
-            fromFiles << "\tseekerSearch=\"\gr\s\seeker_search.wav\";\n\tseekerLock=\"\gr\s\seeker_lock.wav\";\n";
+            fromFiles << "\tseekerSearch=\"\\gr\\s\\seeker_search.wav\";\n\tseekerLock=\"\\gr\\s\\seeker_lock.wav\";\n";
         }
         // a helicopter from afar: a stretch of the user's, its ends blended to loop
         {
