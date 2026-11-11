@@ -13981,6 +13981,7 @@ struct PilotHelmet
     std::vector<Poseidon::Asset::Formats::MLOD::WriterLod::Normal> normals;
     float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f}; // the stock face
     float forward = 1; // the stock head's forward along Z (where the visor is)
+    std::vector<Poseidon::Asset::Formats::MLOD::WriterLod::Point> face; // the stock face's points
 };
 PilotHelmet GPilotHelmet;
 
@@ -14047,6 +14048,7 @@ void LoadPilotHelmet(const fs::path& cwaDir, const fs::path& work)
                     GPilotHelmet.hi[k] = std::max(GPilotHelmet.hi[k], c[k]);
                 }
                 midZ += p.z;
+                GPilotHelmet.face.push_back(p);
                 faceN++;
             }
             continue;
@@ -14106,6 +14108,7 @@ bool AddPilotHelmet(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::s
     float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
     float lipZ = 0;
     int lipN = 0, n = 0;
+    std::vector<MLOD::WriterLod::Point> headPts;
     for (size_t f = 0; f < lod.faces.size(); f++)
     {
         if (!faceTextures.count(Lower(lod.faces[f].texture)))
@@ -14126,6 +14129,7 @@ bool AddPilotHelmet(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::s
                 hi[k] = std::max(hi[k], c[k]);
             }
             n++;
+            headPts.push_back(p);
             if (lip >= 0 && lod.selections[lip].pointWeights[v.point] > 0)
             {
                 lipZ += p.z;
@@ -14141,13 +14145,38 @@ bool AddPilotHelmet(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::s
     const float smid[3] = {(h.lo[0] + h.hi[0]) / 2, (h.lo[1] + h.hi[1]) / 2, (h.lo[2] + h.hi[2]) / 2};
     const float forward = lipN > 0 ? (lipZ / lipN > mid[2] ? 1.0f : -1.0f) : h.forward;
     const float turn = forward == h.forward ? 1.0f : -1.0f; // half round about the vertical
-    const float scale = (hi[0] - lo[0]) / (h.hi[0] - h.lo[0]) * 1.04f;
+    // fitted by the cranium (the top 12 cm of each head: the face texture
+    // reaches down the neck on a Ghost Recon head): its middle and size across,
+    // the scalp's top on the scalp's top, a little larger
+    auto cranium = [](const std::vector<MLOD::WriterLod::Point>& pts, float top, float out[4])
+    {
+        out[0] = out[2] = 1e9f, out[1] = out[3] = -1e9f; // x lo, x hi, z lo, z hi
+        for (const auto& p : pts)
+        {
+            if (p.y > top - 0.12f)
+            {
+                out[0] = std::min(out[0], p.x), out[1] = std::max(out[1], p.x);
+                out[2] = std::min(out[2], p.z), out[3] = std::max(out[3], p.z);
+            }
+        }
+    };
+    float gr[4], st[4];
+    cranium(headPts, hi[1], gr);
+    cranium(h.face, h.hi[1], st);
+    if (gr[1] <= gr[0] || st[1] <= st[0] || gr[3] <= gr[2] || st[3] <= st[2])
+    {
+        return false;
+    }
+    const float scale = ((gr[1] - gr[0]) / (st[1] - st[0]) + (gr[3] - gr[2]) / (st[3] - st[2])) * 0.5f * 1.07f;
+    const float gx = (gr[0] + gr[1]) / 2, gz = (gr[2] + gr[3]) / 2, sx = (st[0] + st[1]) / 2, sz = (st[2] + st[3]) / 2;
+    (void)mid;
+    (void)smid;
     const int firstPoint = static_cast<int>(lod.points.size());
     const int firstNormal = static_cast<int>(lod.normals.size());
     for (const auto& p : h.points)
     {
-        lod.points.push_back({mid[0] + (p.x - smid[0]) * scale * turn, mid[1] + (p.y - smid[1]) * scale,
-                              mid[2] + (p.z - smid[2]) * scale * turn, 0});
+        lod.points.push_back({gx + (p.x - sx) * scale * turn, hi[1] + 0.005f + (p.y - h.hi[1]) * scale,
+                              gz + (p.z - sz) * scale * turn, 0});
     }
     for (const auto& nn : h.normals)
     {
