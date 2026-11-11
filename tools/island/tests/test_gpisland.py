@@ -804,6 +804,34 @@ class EditsTests(unittest.TestCase):
         new = next(o for o in isl.objects if "stodola" in o.name)
         self.assertEqual((new.y, new.id), (21.0, 8))
 
+    def test_height_edits_carry_what_stands_there(self):
+        isl = self._island()
+        data = edits.empty()
+        data["heights"] = {"10,10": 30.0, "11,10": 30.0, "10,11": 30.0, "11,11": 30.0}  # round (500, 500)
+        out = edits.apply(isl, data, G)
+        self.assertEqual(out.heights, 4)
+        self.assertEqual(isl.h(10, 10), 30.0)
+        house = next(o for o in isl.objects if o.id == 5)
+        self.assertAlmostEqual(house.y, 32.0)  # still 2 m above the ground
+        self.assertEqual(next(o for o in isl.objects if o.id == 7).y, 10.0)
+
+    def test_painted_ground_gets_borders(self):
+        corners = [("tn", "pl")[k >> b & 1] for k in range(16) for b in range(4)]
+        names = ["eden\\" + "".join(corners[k * 4:k * 4 + 4]) + ".pac" for k in range(16)] + ["eden\\pol.pac"]
+        isl = wrp.Island.flat(16, 10.0)
+        isl.textures = names  # every combination of grass and forest floor, and a field
+        data = edits.empty()
+        data["ground"] = {"5,5": "pl", "6,5": "pl", "8,8": "pol"}
+        out = edits.apply(isl, data, G)
+        self.assertEqual(out.painted, 3)
+        tiles = ground.Tiles(isl.textures)
+        self.assertEqual(tiles.corners(isl.t(5, 5)), ("pl",) * 4)
+        self.assertEqual(tiles.corners(isl.t(4, 5)), ("tn", "pl", "tn", "pl"))  # a border to its west
+        self.assertEqual(tiles.corners(isl.t(5, 4)), ("tn", "tn", "pl", "pl"))  # and to its south
+        self.assertEqual(tiles.corners(isl.t(2, 2)), ("tn",) * 4)  # the rest stays as it was
+        self.assertEqual(isl.textures[isl.t(8, 8)], "eden\\pol.pac")
+        self.assertEqual(tiles.corners(isl.t(9, 8)), ("tn",) * 4)  # a texture of its own needs no border
+
     def test_ids_that_moved_are_found_by_model_and_place(self):
         data = edits.empty()
         edits.record_delete(data, 99, r"data3d\dum01.p3d", (701.0, 699.0))  # the id changed in a rebuild
