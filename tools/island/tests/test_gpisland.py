@@ -9,7 +9,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 
-from gpisland import catalogue, config, edits, ground, heightmap, install, lzss, preview, roads, settle, world_config, wrp  # noqa: E402
+from gpisland import catalogue, config, edits, finish, ground, heightmap, install, lzss, preview, roads, settle, world_config, wrp  # noqa: E402
 from gpisland.classify import Classifier, road_length  # noqa: E402
 from gpisland.enlarge import Anchor, Options, enlarge, transform_point  # noqa: E402
 
@@ -975,3 +975,29 @@ class HeightmapTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FinishTests(unittest.TestCase):
+    def test_road_end_joined_by_its_first_connection_is_turned(self):
+        isl = wrp.Island.flat(64, 10.0)
+        road = wrp.WorldObject(1, r"data3d\asfaltka25.p3d", ident(500.0, 10.0, 484.375))  # its end at z 496.875
+        end = wrp.WorldObject(2, r"data3d\asfaltka6konec.p3d", ident(500.0, 10.0, 500.0))  # first connection there
+        isl.objects = [road, end]
+        self.assertEqual(finish.turn_road_ends(isl, Classifier()), 1)
+        self.assertEqual(end.matrix[8], -1)  # half a turn
+        self.assertEqual((end.x, end.z), (500.0, 500.0))
+        self.assertEqual(finish.turn_road_ends(isl, Classifier()), 0)  # now the right way round
+
+    def test_trees_go_round_slabs_on_the_grass(self):
+        isl = wrp.Island.flat(16, 10.0)
+        isl.textures = [r"landtext\tntntntn.pac", r"o\beton.pac"]
+        n = isl.grid
+        for x, z in ((5, 5), (6, 5)):
+            isl.tex[z * n + x] = 1
+        import random
+
+        placed = finish.square_trees(isl, Classifier(), {}, G, random.Random(1))
+        self.assertEqual(placed, 24)  # 6 cell sides, 4 trees each
+        slab = {(5, 5), (6, 5)}
+        for o in isl.objects:
+            self.assertNotIn((int(o.x // G), int(o.z // G)), slab)

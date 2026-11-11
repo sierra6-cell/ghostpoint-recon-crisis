@@ -84,10 +84,19 @@ def cmd_enlarge(args) -> int:
             town_growth=town_growth,
         )
     big, blocks, report = enlarge(isl, anchors, opt, _classifier(args))
+    touched, added = set(), set()
     if args.edits:
         place = edits.placer(big, opt.catalogue if args.catalogue else None, args.grid)
         applied = edits.apply(big, edits.load(args.edits), args.grid, place)
+        touched, added = applied.touched, applied.added_ids
         print(applied.text())
+    if args.catalogue:
+        import random
+
+        from . import finish
+
+        print(finish.finish(big, _classifier(args), opt.catalogue, args.grid, random.Random(args.seed + 1),
+                            touched, added).text())
     renumbered = big.unique_ids()
     if renumbered:
         print(f"Object ids used twice (as on stock Everon): {renumbered} given new ids")
@@ -130,6 +139,44 @@ def cmd_offsets(args) -> int:
     n = catalogue.ground_offsets(items, [wrp.read(p, args.grid) for p in args.islands], args.grid)
     catalogue.save(sorted(items.values(), key=lambda b: (b.role, b.model)), args.catalogue)
     print(f"Wrote {args.catalogue}: ground offsets for {n} models")
+    return 0
+
+
+def cmd_centres(args) -> int:
+    """Each catalogued model's bounding centre, read with the game's own model reader."""
+    import ctypes
+    import os
+    import sys
+    import tempfile
+
+    sys.path.insert(0, str(Path(args.repo) / "apps" / "tools" / "BlenderAddon" / "io_import_p3d"))
+    dll_path = Path(args.repo) / "dist" / "x64-win-rwdi" / "PoseidonFormats.dll"
+    if dll_path.is_file():
+        os.environ.setdefault("POSEIDON_FORMATS_DLL", str(dll_path))
+    import p3d_lib
+
+    p3d_lib.load()
+    p3d_lib.vfs_mount(args.game)
+    dll = p3d_lib.get()
+    tmp = Path(tempfile.mkdtemp(prefix="gp_centres_")) / "model.p3d"
+
+    def read(model: str):
+        size = dll.pf_vfs_read(model.encode(), None, 0)
+        if size <= 0:
+            return None
+        buf = (ctypes.c_uint8 * size)()
+        dll.pf_vfs_read(model.encode(), buf, size)
+        tmp.write_bytes(bytes(buf))
+        m = p3d_lib.P3DModel(str(tmp))
+        try:
+            return m.bounding_center()
+        finally:
+            m.close()
+
+    items = catalogue.load(args.catalogue)
+    n = catalogue.centres(items, read)
+    catalogue.save(sorted(items.values(), key=lambda b: (b.role, b.model)), args.catalogue)
+    print(f"Wrote {args.catalogue}: model centres for {n} of {len(items)} models")
     return 0
 
 
@@ -258,6 +305,12 @@ def main(argv=None) -> int:
     s.add_argument("catalogue")
     s.add_argument("islands", nargs="+", help="stock island files that place the models (eden.wrp, noe.wrp)")
     s.set_defaults(func=cmd_offsets)
+
+    s = sub.add_parser("centres", help="read each catalogued model's bounding centre (needs the game's model reader)")
+    s.add_argument("catalogue")
+    s.add_argument("--game", required=True, help="game folder with the model archives (packages/CWA)")
+    s.add_argument("--repo", required=True, help="this repository (for the model reader and its DLL)")
+    s.set_defaults(func=cmd_centres)
 
     s = sub.add_parser("swaps", help="write an editable table of building swaps for an island")
     s.add_argument("input")
