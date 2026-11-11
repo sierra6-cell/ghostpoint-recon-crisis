@@ -888,17 +888,6 @@ float Helicopter::TailRotorLoss() const
                : 0.0f;
 }
 
-int Helicopter::RecentHits(float window) const
-{
-    const float now = Glob.time.toFloat();
-    int n = 0;
-    for (float t : _hitTimes)
-    {
-        n += t > 0 && now - t < window ? 1 : 0;
-    }
-    return n;
-}
-
 float Helicopter::MainRotorLoss() const
 {
     return GetHitCont(Type()->_rotorHHit);
@@ -960,8 +949,6 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
     base::DoDammage(owner, pos, val * scale, valRange, ammo);
     if (owner && owner != this && val > 0)
     {
-        _hitTimes[_hitNext] = Glob.time.toFloat();
-        _hitNext = (_hitNext + 1) % 8;
         _lastAttacker = owner->Position();
     }
     // a part damaged: a spark where it was struck

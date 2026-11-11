@@ -187,16 +187,12 @@ constexpr float HeliMissileGuideCone = 60.0f;  // degrees
 // to soldiers.
 constexpr float RocketSpreadAI = 0.03f, RocketSpreadPlayer = 0.012f;
 constexpr float AircraftDamageToMen = 0.5f;
-// AI helicopters keep away from air defence they know of (air threat at least
-// AirDefenceStrong within AirDefenceStrongRange, at least AirDefenceWeak within
-// AirDefenceWeakRange) and break off under fire (HeliBreakOffHits hits within
-// HeliBreakOffWindow seconds), for HeliBreakOffFor seconds; after
-// HeliBreakOffsToLeave of those they leave altogether.
-constexpr float AirDefenceStrong = 0.8f, AirDefenceStrongRange = 1800.0f;
-constexpr float AirDefenceWeak = 0.4f, AirDefenceWeakRange = 900.0f;
-constexpr int HeliBreakOffHits = 5;
-constexpr float HeliBreakOffWindow = 8.0f, HeliBreakOffFor = 40.0f;
-constexpr int HeliBreakOffsToLeave = 3;
+// AI helicopters keep out of reach of real air defence they know of (air
+// threat at least AirDefenceStrong, within AirDefenceStrongRange), and leave
+// the fight (for HeliRetreatFor seconds) once a part is damaged: a rotor, the
+// engine or the avionics at HeliRetreatDamage or more.
+constexpr float AirDefenceStrong = 0.8f, AirDefenceStrongRange = 1000.0f;
+constexpr float HeliRetreatDamage = 0.3f, HeliRetreatFor = 600.0f;
 // Flares: HeliFlares carried, HeliFlaresPerDrop at a time, at most one drop
 // every HeliFlareEvery seconds; a heat-seeking missile coming at it while they
 // burn (HeliFlareBurn) loses its lock with HeliFlareDecoyChance. The AI drops

@@ -434,13 +434,7 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
         float surfaceY = GLOB_LAND->SurfaceYAboveWater(position[0], position[2]);
         float curHeight = position.Y() - surfaceY;
         const float predictTime = 2.0;
-        // flying by mouse: W and S work the collective, Q drops flares
-        const bool mouseFlight = IsGunner(GWorld->GetCameraType()) && input.IsMouseTurnActive() && !input.IsLookAroundEnabled();
-        if (mouseFlight && input.GetAction(ctx, UAMoveUp) > 0.5f)
-        {
-            DropFlares();
-        }
-        float moveUp = mouseFlight ? input.GetAction(ctx, UAMoveForward) : input.GetAction(ctx, UAMoveUp);
+        float moveUp = input.GetAction(ctx, UAMoveUp);
         if (moveUp)
         {
             if (!EngineIsOn())
@@ -461,7 +455,7 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
                 _pilotHeight = curHeight + _speed[1] * predictTime, _pressedUp = false;
             }
         }
-        float moveDown = mouseFlight ? input.GetAction(ctx, UAMoveBack) : input.GetAction(ctx, UAMoveDown);
+        float moveDown = input.GetAction(ctx, UAMoveDown);
         if (moveDown)
         {
             if (!_pressedDown)
@@ -506,16 +500,10 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
         bool internalCamera = IsGunner(GWorld->GetCameraType());
         if (internalCamera && input.IsMouseTurnActive() && !input.IsLookAroundEnabled())
         {
-            // the mouse is the cyclic: across it banks, towards where it points
-            // (the bank turns the helicopter), up and down it pitches; A and D
-            // are the pedals
-            const float wanted = atan2(_mouseDirWanted[0], _mouseDirWanted[2]);
-            float off = wanted - atan2(Direction()[0], Direction()[2]);
-            off = off - 2 * H_PI * std::floor((off + H_PI) / (2 * H_PI));
-            _pilotDirHelper = false;
+            _pilotHeading = atan2(_mouseDirWanted[0], _mouseDirWanted[2]);
+
+            _pilotDirHelper = true;
             _avoidBankJitter = false;
-            _bankWanted = -std::clamp(off * 1.5f, -0.5f, 0.5f);
-            _backRotorWanted = std::clamp(input.GetAction(ctx, UATurnLeft) - input.GetAction(ctx, UATurnRight), -1.0f, 1.0f);
 
             if (!_hoveringAutopilot)
             {
@@ -1328,13 +1316,15 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
 {
     using namespace EffectTuning;
     const float now = Glob.time.toFloat();
-    // taking heavy fire: off, away from whoever is at it
-    if (now >= _breakOffUntil && RecentHits(HeliBreakOffWindow) >= HeliBreakOffHits)
+    // a part damaged (a rotor, the engine, the avionics): out of the fight,
+    // away from whoever did it
+    if (_breakOffs == 0 &&
+        std::max({MainRotorLoss(), TailRotorLoss(), AvionicsLoss(), GetHitCont(Type()->_engineHit)}) >= HeliRetreatDamage)
     {
-        _breakOffs++;
+        _breakOffs = 1;
         _breakOffAway = Position() - _lastAttacker;
-        _breakOffUntil = now + (_breakOffs >= HeliBreakOffsToLeave ? 600.0f : HeliBreakOffFor);
-        LOG_INFO(AI, "{}: breaks off under fire ({} times)", (const char*)GetDebugName(), _breakOffs);
+        _breakOffUntil = now + HeliRetreatFor;
+        LOG_INFO(AI, "{}: damaged, leaves the fight", (const char*)GetDebugName());
     }
     // air defence it knows of: not that close
     if (now >= _breakOffUntil && now >= _airDefenceCheck && unit->GetGroup() && unit->GetGroup()->GetCenter())
@@ -1351,7 +1341,7 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
                 continue;
             }
             const float air = who->GetType()->GetThreat()[VAir];
-            const float range = air >= AirDefenceStrong ? AirDefenceStrongRange : air >= AirDefenceWeak ? AirDefenceWeakRange : 0;
+            const float range = air >= AirDefenceStrong ? AirDefenceStrongRange : 0;
             if (range > 0 && t->AimingPosition().DistanceXZ2(Position()) < Square(range))
             {
                 _breakOffAway = Position() - t->AimingPosition();
