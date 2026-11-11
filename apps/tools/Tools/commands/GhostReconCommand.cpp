@@ -578,6 +578,7 @@ std::string ShortStem(const std::string& texture)
                             {"nigel_tunney_", "tunney_"},
                             {"klaus_henkel_", "henkel_"},
                             {"will_jacobs_", "jacobs_"},
+                            {"npc_us_pilots_", "pilot_"},
                             {"rs_winter_", ""}})
     {
         if (stem.rfind(from, 0) == 0)
