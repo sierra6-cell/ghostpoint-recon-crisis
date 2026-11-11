@@ -410,9 +410,9 @@ int64_t StartTime(MissionType type, int64_t ready)
 {
     const int64_t day = ready / 1440 * 1440;
     const int64_t m = ready - day;
-    if (type == MissionType::Defend)
+    if (type == MissionType::Defend || type == MissionType::Rescue || type == MissionType::Hunt)
     {
-        return ready; // the enemy does not wait
+        return ready; // the enemy does not wait (nor does a crew on the ground)
     }
     if (type == MissionType::Assault)
     {
@@ -909,6 +909,39 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             offers.push_back(o);
         }
     }
+    // a crew down: ours to be rescued, theirs to be hunted, before anything else
+    for (const Downed& d : state.downed)
+    {
+        if (d.crew <= 0)
+        {
+            continue;
+        }
+        MissionOffer o;
+        o.type = d.side == Side::West ? MissionType::Rescue : MissionType::Hunt;
+        o.downedId = d.id;
+        o.objective = d.pos;
+        const Site* from = NearestOwned(state, d.pos, Side::West);
+        o.insertion = from ? Towards(d.pos, from->pos, std::min(800.f, Distance(d.pos, from->pos) * 0.8f))
+                           : Towards(d.pos, {d.pos.x - 1, d.pos.z}, 800);
+        Finish(o, o.type == MissionType::Rescue ? DefendMargin : ReconMargin);
+        const std::string crew = std::to_string(d.crew) + (d.crew == 1 ? " man" : " men");
+        if (o.type == MissionType::Rescue)
+        {
+            o.title = "CSAR: the " + d.aircraft + " crew";
+            o.brief = "Our " + d.aircraft + " went down at " + GridText(d.pos) + " with " + crew +
+                      " alive, and the enemy will be out looking for them. Get to them before it does, then bring "
+                      "them back to the insertion point.";
+        }
+        else
+        {
+            o.title = "Hunt the " + d.aircraft + " crew";
+            o.brief = "An enemy " + d.aircraft + " went down near " + GridText(d.pos) + ", " + crew +
+                      " alive and making for their lines. Find them: take them alive if you can (they give up when "
+                      "pinned down with none of theirs near), or kill them. One of ours overhead calls in where it "
+                      "sees them.";
+        }
+        offers.push_back(o);
+    }
     for (size_t i = 0; i < assaults.size() && i < 3; i++)
     {
         offers.push_back(assaults[i].offer);
@@ -931,6 +964,23 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         // allows it on top of the fire teams
         o.m2Available = o.type == MissionType::Assault && !o.landing && SitesHeld(state) >= M2TeamSites &&
                         state.manpower >= o.friendlySupport / FireTeam * SupportTeamCost + M2TeamCost;
+        // the air war: a Cobra of ours to go with it (the player's choice); a
+        // Hind of theirs to a strategic site (always once they are on guard,
+        // else half the time), or out hunting our downed crew (half the time)
+        o.airAvailable = (o.type == MissionType::Assault || o.type == MissionType::Defend ||
+                          o.type == MissionType::Rescue) &&
+                         !o.landing && state.westAir > 0 &&
+                         state.manpower >= o.friendlySupport / FireTeam * SupportTeamCost + AirSupportCost;
+        o.airSupport = o.type == MissionType::Hunt && state.westAir > 0; // (the hunt's spotter)
+        const uint32_t roll = (state.seed ^ uint32_t(o.siteId + 7) * 2654435761u ^ uint32_t(state.turn) * 40503u) >> 9;
+        o.enemyAir = state.eastAir > 0 &&
+                     ((o.type == MissionType::Assault && !o.landing && o.siteFeatures &&
+                       (EnemyPosture(state) >= 2 || roll % 2 == 0)) ||
+                      (o.type == MissionType::Rescue && roll % 2 == 0));
+        if (o.enemyAir)
+        {
+            o.brief += " Expect an enemy helicopter.";
+        }
         if (o.siteFeatures && o.type == MissionType::Assault)
         {
             o.brief += " Strategic: " + FeatureText(o.siteFeatures) + " (" + std::to_string(SiteValue(o.siteFeatures)) +
@@ -1008,7 +1058,31 @@ int EnemyPosture(const CampaignState& state)
 
 bool DefenceAlert(const CampaignState& state, Pos at, int64_t now)
 {
-    return state.lastFightAt >= 0 && now - state.lastFightAt < 24 * 60 && Distance(state.lastFight, at) <= Vicinity;
+    // (what a crew of theirs saw, or one of ours told them, puts all of them on alert)
+    return (state.lastFightAt >= 0 && now - state.lastFightAt < 24 * 60 && Distance(state.lastFight, at) <= Vicinity) ||
+           state.turn < state.eastAlertUntil;
+}
+
+int AirCap(const CampaignState& state, Side side)
+{
+    bool airfield = false;
+    for (const Site& site : state.sites)
+    {
+        airfield = airfield || (site.owner == side && (site.features & FeatureAirfield));
+    }
+    return (side == Side::West ? WestAirStart : EastAirStart) + (airfield ? AirfieldAircraft : 0);
+}
+
+const Downed* FindDowned(const CampaignState& state, int id)
+{
+    for (const Downed& d : state.downed)
+    {
+        if (d.id == id)
+        {
+            return &d;
+        }
+    }
+    return nullptr;
 }
 
 bool HeldFeature(const CampaignState& state, uint32_t feature)
@@ -1114,6 +1188,11 @@ int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
     {
         delta -= offer.friendlySupport / FireTeam * SupportTeamCost;
         delta -= offer.m2Team ? M2TeamCost : 0;
+        delta -= offer.airSupport && offer.type != MissionType::Hunt ? AirSupportCost : 0;
+    }
+    if (offer.type == MissionType::Rescue && result.crewRescued > 0)
+    {
+        delta += RescueManpower;
     }
     delta -= LossManpower(offer, result);
     if (result.objectiveDone && offer.type == MissionType::Assault)
@@ -1227,6 +1306,10 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     const Site* base = state.landed ? NearestOwned(state, offer.objective, Side::West) : nullptr;
     const bool assault = offer.type == MissionType::Assault;
     const bool defend = offer.type == MissionType::Defend;
+    const bool rescue = offer.type == MissionType::Rescue, hunt = offer.type == MissionType::Hunt;
+    const Downed* downed = FindDowned(state, offer.downedId);
+    const std::string aircraft = downed ? downed->aircraft : std::string("aircraft");
+    const int crew = downed ? downed->crew : 2;
     const std::string start = ClockText(state, offer.start);
 
     // situation: enemy
@@ -1248,6 +1331,17 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
                             "command post (a map table and radio by the tents): its documents tell us what holds "
                             "the ground round it.";
         }
+    }
+    else if (rescue)
+    {
+        orders.enemy = "The enemy saw the " + aircraft + " come down and will send men to the wreck: expect them "
+                       "within minutes, from the nearest garrisons.";
+    }
+    else if (hunt)
+    {
+        orders.enemy = "The " + aircraft + " crew: " + std::to_string(crew) + (crew == 1 ? " man" : " men") +
+                       " with pistols and rifles, moving away from the wreck towards their nearest garrison. They "
+                       "fight when cornered.";
     }
     else
     {
@@ -1300,7 +1394,21 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     }
 
     // mission and intent
-    if (defend)
+    if (rescue)
+    {
+        orders.mission = "Reach the " + aircraft + " crew at " + GridText(offer.objective) + " from " + start +
+                         " and bring them back.";
+        orders.intent = "A crew we leave is a crew the enemy takes, and what they know goes with them. Speed "
+                        "matters more than anything else.";
+    }
+    else if (hunt)
+    {
+        orders.mission = "Find the enemy " + aircraft + " crew, last seen near " + GridText(offer.objective) +
+                         ", and take them alive if you can.";
+        orders.intent = "A captured crew tells us what holds the ground round here; a crew that gets back tells "
+                        "the enemy where we are.";
+    }
+    else if (defend)
     {
         orders.mission = "Hold " + name + " against the counterattack, from " + start + ".";
         orders.intent = "The enemy wants " + name + " back. Break the attack and keep the ground: it is worth more "
@@ -1329,7 +1437,12 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     const std::string insertion = offer.landing ? "the LZ" : "the insertion point";
     orders.execution = "Insert at " + insertion + ", " + std::to_string(int(Distance(offer.insertion, offer.objective))) +
                        " m " + Bearing(offer.objective, offer.insertion) + " of " + name + ". ";
-    orders.execution += defend ? "Take up your positions round " + name + " before they arrive. The attack is broken "
+    orders.execution += rescue ? "Move to the wreck; the crew are hiding near it. Once you are with them they "
+                                 "follow you: bring them back to " + insertion + "."
+                        : hunt   ? "The crew moves on all the time. Sightings come in on your map; close in, pin "
+                                 "them down (they give up when none of theirs is within 150 m), then go to them. "
+                                 "They get away if they reach their lines or leave the mission area."
+                        : defend ? "Take up your positions round " + name + " before they arrive. The attack is broken "
                                  "when two-thirds of them are down; the site is lost if they are on it with none of "
                                  "ours within 150 m."
                         : assault ? "Move up, clear " + name + " until no enemy is left within 250 m, and be within "
@@ -1366,7 +1479,16 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
                      "Objective, " + insertion + ", intel reports and enemy seen are on your map.";
 
     // objectives
-    if (defend)
+    if (rescue)
+    {
+        orders.objectives.push_back("Reach the " + aircraft + " crew.");
+        orders.objectives.push_back("Bring them back to " + insertion + ".");
+    }
+    else if (hunt)
+    {
+        orders.objectives.push_back("Capture (or kill) the " + aircraft + " crew.");
+    }
+    else if (defend)
     {
         orders.objectives.push_back("Keep men of ours within 150 m of " + name + ".");
         orders.objectives.push_back("Break the counterattack.");
@@ -1506,7 +1628,13 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     {
         points += offer.type == MissionType::Assault  ? SiteValue(offer.siteFeatures)
                   : offer.type == MissionType::Defend ? DefendReward
+                  : offer.type == MissionType::Rescue ? RescueReward
+                  : offer.type == MissionType::Hunt   ? 0
                                                       : 60;
+    }
+    if (offer.type == MissionType::Hunt)
+    {
+        points += (result.crewCaptured > 0 ? CaptureReward : 0) + HuntKillReward * result.crewKilled;
     }
     for (const EnemyLoss& loss : result.enemyLosses)
     {
@@ -1797,12 +1925,12 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                 lines.push_back("The task force has a base of operations at " + siteName + ".");
             }
         }
-        else
+        else if (offer.type == MissionType::Recon)
         {
             lines.push_back("Recon of " + siteName + " complete.");
         }
     }
-    else
+    else if (offer.type == MissionType::Assault || offer.type == MissionType::Recon)
     {
         lines.push_back((offer.type == MissionType::Assault ? "The assault on " : "The recon of ") + siteName +
                         " failed.");
@@ -2185,6 +2313,143 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
     }
 
+    // the air war: the crews down before this mission (the one it was for
+    // as it went; ours left behind taken prisoner, theirs back to their
+    // lines), then the aircraft it lost
+    for (const Downed& d : state.downed)
+    {
+        int left = d.crew;
+        if (d.id == offer.downedId && offer.type == MissionType::Rescue)
+        {
+            left -= result.crewRescued + result.crewKilled;
+            if (result.crewRescued > 0)
+            {
+                lines.push_back(std::to_string(result.crewRescued) + " of the " + d.aircraft + " crew brought out (+" +
+                                std::to_string(RescueManpower) + " manpower).");
+            }
+            if (result.crewKilled > 0)
+            {
+                lines.push_back(std::to_string(result.crewKilled) + " of the " + d.aircraft + " crew killed.");
+            }
+        }
+        else if (d.id == offer.downedId && offer.type == MissionType::Hunt)
+        {
+            left -= result.crewCaptured + result.crewKilled;
+            if (result.crewCaptured > 0)
+            {
+                lines.push_back(std::to_string(result.crewCaptured) + " of the enemy " + d.aircraft +
+                                " crew taken prisoner.");
+                // what they tell us: every garrison within 3 km of where they came down
+                int pinned = 0;
+                for (const Unit& u : state.units)
+                {
+                    if (u.side != Side::East || u.strength <= 0 || u.siteId < 0 || Distance(u.pos, d.pos) > Vicinity)
+                    {
+                        continue;
+                    }
+                    Intel& i = IntelOn(state, u);
+                    i.low = std::max(1, u.strength - 1);
+                    i.high = u.strength + 1;
+                    i.confidence = std::max(i.confidence, 0.75f);
+                    i.turn = state.turn + 1;
+                    i.seenAt = state.minutes;
+                    pinned++;
+                }
+                if (pinned > 0)
+                {
+                    lines.push_back("They talk: " + std::to_string(pinned) + " garrison" + (pinned == 1 ? "" : "s") +
+                                    " within 3 km pinned down.");
+                }
+            }
+            if (result.crewKilled > 0)
+            {
+                lines.push_back(std::to_string(result.crewKilled) + " of the enemy " + d.aircraft + " crew killed.");
+            }
+        }
+        if (left <= 0)
+        {
+            continue;
+        }
+        if (d.side == Side::West)
+        {
+            if (Unit* holder = NearestGarrison(state, d.pos, -1); holder && holder->siteId >= 0)
+            {
+                bool added = false;
+                for (Prisoners& p : state.prisoners)
+                {
+                    if (p.siteId == holder->siteId)
+                    {
+                        p.count += left;
+                        added = true;
+                    }
+                }
+                if (!added)
+                {
+                    state.prisoners.push_back({holder->siteId, left});
+                }
+                const Site* held = state.FindSite(holder->siteId);
+                lines.push_back(std::to_string(left) + " of the " + d.aircraft + " crew taken prisoner: held at " +
+                                (held ? held->name : std::string("an enemy garrison")) + ".");
+            }
+            else
+            {
+                lines.push_back("The " + d.aircraft + " crew is missing.");
+            }
+        }
+        else
+        {
+            lines.push_back("The enemy " + d.aircraft + " crew got back to their lines.");
+        }
+        state.eastAlertUntil = state.turn + 1 + EastAlertTurns;
+        lines.push_back("What they saw is known to the enemy: its garrisons are on alert.");
+    }
+    state.downed.clear();
+    for (const MissionResult::AircraftDown& a : result.aircraftDown)
+    {
+        int& fleet = a.side == Side::West ? state.westAir : state.eastAir;
+        fleet = std::max(0, fleet - 1);
+        lines.push_back(a.side == Side::West ? "Our " + a.aircraft + " was lost" + (a.crew > 0 ? ": " + std::to_string(a.crew) +
+                                                                                               " of its crew alive on the ground."
+                                                                                         : ", with its crew.")
+                                             : "An enemy " + a.aircraft + " was brought down" +
+                                                   (a.crew > 0 ? ": " + std::to_string(a.crew) + " of its crew alive on the ground."
+                                                               : "."));
+        if (a.crew > 0)
+        {
+            state.downed.push_back({state.nextId++, a.side, a.pos, a.crew, offer.start + result.minutes, a.aircraft});
+        }
+    }
+    // prisoners freed with the site they were held at
+    if (offer.type == MissionType::Assault && result.objectiveDone)
+    {
+        for (Prisoners& p : state.prisoners)
+        {
+            if (p.siteId == offer.siteId && p.count > 0)
+            {
+                lines.push_back(std::to_string(p.count) + " of our aircrew freed at " + siteName + " (+" +
+                                std::to_string(p.count * FreedManpower) + " manpower).");
+                state.manpower += p.count * FreedManpower;
+                p.count = 0;
+            }
+        }
+        state.prisoners.erase(std::remove_if(state.prisoners.begin(), state.prisoners.end(),
+                                             [](const Prisoners& p) { return p.count <= 0; }),
+                              state.prisoners.end());
+    }
+    // replacements, one every few turns, up to what each side can keep
+    if ((state.turn + 1) % AirReplaceTurns == 0)
+    {
+        if (state.westAir < AirCap(state, Side::West))
+        {
+            state.westAir++;
+            lines.push_back("A replacement Cobra joins the task force (" + std::to_string(state.westAir) + " in all).");
+        }
+        if (state.eastAir < AirCap(state, Side::East))
+        {
+            state.eastAir++;
+        }
+    }
+
     const int points = RequisitionFor(offer, result);
     state.requisition += points;
     state.requisition = std::max(0, state.requisition);
@@ -2546,6 +2811,16 @@ std::string Save(const CampaignState& s)
     o << "mosttaken " << s.mostTaken << "\n";
     o << "base " << s.baseSiteId << "\n";
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
+    o << "air " << s.westAir << " " << s.eastAir << " " << s.eastAlertUntil << "\n";
+    for (const Downed& d : s.downed)
+    {
+        o << "downed " << d.id << " " << int(d.side) << " " << d.pos.x << " " << d.pos.z << " " << d.crew << " " << d.at
+          << " " << d.aircraft << "\n";
+    }
+    for (const Prisoners& p : s.prisoners)
+    {
+        o << "prisoners " << p.siteId << " " << p.count << "\n";
+    }
     o << "landing";
     for (int id : s.landingSites)
     {
@@ -2690,6 +2965,25 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "lastcounter")
         {
             ls >> s.lastCounterattackTurn;
+        }
+        else if (key == "air")
+        {
+            ls >> s.westAir >> s.eastAir >> s.eastAlertUntil;
+        }
+        else if (key == "downed")
+        {
+            Downed d;
+            int side = 0;
+            ls >> d.id >> side >> d.pos.x >> d.pos.z >> d.crew >> d.at;
+            d.side = Side(side);
+            d.aircraft = rest(ls);
+            s.downed.push_back(d);
+        }
+        else if (key == "prisoners")
+        {
+            Prisoners p;
+            ls >> p.siteId >> p.count;
+            s.prisoners.push_back(p);
         }
         else if (key == "landing")
         {

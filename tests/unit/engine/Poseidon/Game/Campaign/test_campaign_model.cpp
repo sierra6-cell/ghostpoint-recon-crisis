@@ -1458,3 +1458,162 @@ TEST_CASE("Enemy turn: a town that cannot be held is given up, a rearguard left"
     CHECK(s.units[1].strength == ReinforceCap + 3 + 3); // to Far: the garrison's three and the line's
     CHECK_FALSE(s.FindUnit(77));
 }
+
+TEST_CASE("Air war: a crew of ours down is rescued first, or taken prisoner if left", "[campaign]")
+{
+    CampaignState s = Front();
+    s.manpower = 100;
+    // our Cobra lost on an assault, 2 of its crew alive
+    MissionOffer assault;
+    assault.id = 90;
+    assault.type = MissionType::Assault;
+    assault.siteId = 2;
+    assault.objective = {2500, 6000};
+    MissionResult r;
+    r.offerId = assault.id;
+    r.friendlyStart = 4;
+    r.aircraftDown.push_back({Side::West, {2200, 6400}, 2, "Cobra"});
+    const int air = s.westAir;
+    auto lines = Apply(s, assault, r);
+    CHECK(s.westAir == std::max(0, air - 1));
+    REQUIRE(s.downed.size() == 1);
+    CHECK(Says(lines, "Our Cobra was lost: 2 of its crew alive on the ground."));
+    // the rescue comes first
+    const auto offers = Offers(s);
+    REQUIRE_FALSE(offers.empty());
+    CHECK(offers.front().type == MissionType::Rescue);
+    CHECK(offers.front().downedId == s.downed.front().id);
+    CHECK_FALSE(OrdersFor(s, offers.front()).objectives.empty());
+
+    // rescued: manpower and requisition
+    CampaignState rescued = s;
+    MissionResult saved;
+    saved.offerId = offers.front().id;
+    saved.objectiveDone = true;
+    saved.friendlyStart = 4;
+    saved.crewRescued = 2;
+    const int manpower = rescued.manpower, requisition = rescued.requisition;
+    CHECK(ManpowerFor(offers.front(), saved) == RescueManpower);
+    lines = Apply(rescued, offers.front(), saved);
+    CHECK(rescued.downed.empty());
+    CHECK(rescued.prisoners.empty());
+    CHECK(rescued.manpower >= manpower + RescueManpower); // (and the turn's replacements)
+    CHECK(rescued.requisition == requisition + RescueReward + RequisitionTeamBack);
+    CHECK(Says(lines, "2 of the Cobra crew brought out"));
+
+    // left for another mission: taken prisoner at the nearest garrison, and the East on alert
+    CampaignState left = s;
+    MissionOffer recon;
+    recon.id = 91;
+    recon.type = MissionType::Recon;
+    recon.siteId = 4;
+    recon.objective = {1300, 8000};
+    MissionResult quiet;
+    quiet.offerId = recon.id;
+    quiet.friendlyStart = 4;
+    lines = Apply(left, recon, quiet);
+    CHECK(left.downed.empty());
+    REQUIRE(left.prisoners.size() == 1);
+    CHECK(left.prisoners.front().count == 2);
+    CHECK(left.prisoners.front().siteId == 2); // Near, the nearest garrison
+    CHECK(DefenceAlert(left, {9000, 6000}, left.minutes));
+    CHECK(Says(lines, "taken prisoner: held at Near"));
+    // freed when Near is taken
+    MissionOffer take = assault;
+    take.id = 92;
+    MissionResult won;
+    won.offerId = take.id;
+    won.objectiveDone = true;
+    won.friendlyStart = 4;
+    won.enemyLosses.push_back({10, 6});
+    const int before = left.manpower;
+    lines = Apply(left, take, won);
+    CHECK(left.prisoners.empty());
+    CHECK(Says(lines, "2 of our aircrew freed at Near"));
+    CHECK(left.manpower >= before + 2 * FreedManpower);
+}
+
+TEST_CASE("Air war: an enemy crew down is hunted; taken, they talk; let go, they warn", "[campaign]")
+{
+    CampaignState s = Front();
+    s.downed.push_back({s.nextId++, Side::East, {2600, 6900}, 2, 0, "Hind"});
+    const auto offers = Offers(s);
+    REQUIRE_FALSE(offers.empty());
+    const MissionOffer hunt = offers.front();
+    CHECK(hunt.type == MissionType::Hunt);
+    CHECK(hunt.airSupport);           // the spotter overhead, free
+    CHECK_FALSE(hunt.airAvailable);
+    CHECK(ManpowerFor(hunt, MissionResult{}) == 0);
+
+    CampaignState taken = s;
+    MissionResult r;
+    r.offerId = hunt.id;
+    r.objectiveDone = true;
+    r.friendlyStart = 4;
+    r.crewCaptured = 1;
+    r.crewKilled = 1;
+    const int requisition = taken.requisition;
+    auto lines = Apply(taken, hunt, r);
+    CHECK(taken.requisition == requisition + CaptureReward + HuntKillReward + RequisitionTeamBack);
+    CHECK(Says(lines, "They talk"));
+    CHECK_FALSE(DefenceAlert(taken, {9000, 6000}, taken.minutes));
+
+    CampaignState got = s;
+    MissionResult away;
+    away.offerId = hunt.id;
+    away.friendlyStart = 4;
+    lines = Apply(got, hunt, away);
+    CHECK(Says(lines, "got back to their lines"));
+    CHECK(DefenceAlert(got, {9000, 6000}, got.minutes));
+}
+
+TEST_CASE("Air war: a Cobra goes along for manpower; Hinds come to strategic sites; replacements", "[campaign]")
+{
+    CampaignState s = Front();
+    s.manpower = 100;
+    s.sites[1].features = FeatureAirfield; // Near
+    s.mostTaken = 4;                       // the East on guard: its Hinds always come
+    bool cobra = false, hind = false;
+    for (const MissionOffer& o : Offers(s))
+    {
+        cobra = cobra || o.airAvailable;
+        hind = hind || (o.enemyAir && o.siteId == 2);
+        CHECK((!o.airAvailable || o.type != MissionType::Recon));
+    }
+    CHECK(cobra);
+    CHECK(hind);
+    MissionOffer o;
+    o.type = MissionType::Assault;
+    o.airSupport = true;
+    CHECK(ManpowerFor(o, MissionResult{}) == -AirSupportCost);
+    // none left: none to send
+    s.westAir = 0;
+    for (const MissionOffer& offer : Offers(s))
+    {
+        CHECK_FALSE(offer.airAvailable);
+    }
+    CHECK(AirCap(s, Side::East) == EastAirStart + AirfieldAircraft);
+    CHECK(AirCap(s, Side::West) == WestAirStart);
+}
+
+TEST_CASE("Air war: aircraft, crews down and prisoners are saved", "[campaign]")
+{
+    CampaignState s = Front();
+    s.westAir = 3;
+    s.eastAir = 1;
+    s.eastAlertUntil = 7;
+    s.downed.push_back({41, Side::West, {1234, 5678}, 2, 600, "Cobra"});
+    s.prisoners.push_back({3, 2});
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(back.westAir == 3);
+    CHECK(back.eastAir == 1);
+    CHECK(back.eastAlertUntil == 7);
+    REQUIRE(back.downed.size() == 1);
+    CHECK(back.downed[0].aircraft == "Cobra");
+    CHECK(back.downed[0].crew == 2);
+    CHECK(back.downed[0].side == Side::West);
+    REQUIRE(back.prisoners.size() == 1);
+    CHECK(back.prisoners[0].siteId == 3);
+    CHECK(Save(back) == Save(s));
+}

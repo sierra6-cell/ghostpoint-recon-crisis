@@ -157,7 +157,43 @@ enum class MissionType
     Assault, // take a site: clear its garrison, then hold it
     Recon,   // see a site's garrison without being seen, then get out
     Defend,  // hold a site of ours against a counterattack (targetUnitId)
+    Rescue,  // CSAR: reach a downed aircrew of ours and bring them out (downedId)
+    Hunt,    // find a downed enemy aircrew and capture (or kill) them before they get away (downedId)
 };
+
+// The air war. Each side's helicopters: the task force's Cobras off its ship
+// (WestAirStart, AirfieldAircraft more while it holds an airfield), the
+// East's Hinds (EastAirStart, more while it holds one). One of ours may go
+// with an assault, a defence or a rescue (the player chooses, for
+// AirSupportCost manpower); one of theirs comes to a strategic site's aid,
+// always once the East is on guard (EnemyPosture 2), and hunts for a downed
+// crew of ours half the time. One lost is replaced every AirReplaceTurns.
+constexpr int WestAirStart = 1, EastAirStart = 2, AirfieldAircraft = 2, AirReplaceTurns = 3;
+constexpr int AirSupportCost = 12;
+// An aircraft down (shot down or crashed) with its crew alive on the ground:
+// ours to be rescued (a CSAR mission, offered at once), theirs to be hunted;
+// left for another mission, ours are taken prisoner (held at the nearest
+// garrison, freed when it is taken) and theirs get back to their lines, and
+// either way the East learns what they saw (its garrisons on alert for
+// EastAlertTurns).
+struct Downed
+{
+    int id = 0;
+    Side side = Side::West;
+    Pos pos;              // where it came down
+    int crew = 0;         // alive on the ground
+    int64_t at = 0;       // campaign clock (minutes)
+    std::string aircraft; // "Cobra", "Hind"
+};
+struct Prisoners
+{
+    int siteId = -1;
+    int count = 0;
+};
+constexpr int EastAlertTurns = 3;
+constexpr int RescueReward = 60, CaptureReward = 120, HuntKillReward = 20;
+constexpr int RescueManpower = 10; // (a crew brought back is a crew that flies again)
+constexpr int FreedManpower = 5;   // each prisoner freed
 
 struct MissionOffer
 {
@@ -183,6 +219,12 @@ struct MissionOffer
     int64_t start = 0;       // campaign clock (minutes) at insertion
     std::string title;
     std::string brief;
+    // the air war: one of our helicopters may go (and does, when chosen); one
+    // of theirs comes; the downed crew a rescue or a hunt is for
+    bool airAvailable = false;
+    bool airSupport = false;
+    bool enemyAir = false;
+    int downedId = -1;
     // what speaks for and against it (the landing's choices): each starts
     // with '+' (for), '-' (against) or ' ' (neither)
     std::vector<std::string> notes;
@@ -276,6 +318,19 @@ struct MissionResult
     std::vector<ReportLine> report; // a recon's report (the last one sent)
     std::vector<EnemyLoss> enemyLosses;
     std::vector<Spotted> spotted;
+    // the air war: aircraft lost in the mission (crew: alive on the ground at
+    // its end), and a rescue's or a hunt's crew
+    struct AircraftDown
+    {
+        Side side = Side::West;
+        Pos pos;
+        int crew = 0;
+        std::string aircraft;
+    };
+    std::vector<AircraftDown> aircraftDown;
+    int crewRescued = 0;  // a rescue: brought out
+    int crewCaptured = 0; // a hunt: taken
+    int crewKilled = 0;   // either: dead
 };
 
 // Manpower: the forces the task force can send with the team, a pool of its
@@ -355,6 +410,13 @@ struct CampaignState
     // the last fight (an assault, or the team seen): what puts the lines on alert
     Pos lastFight;
     int64_t lastFightAt = -1;
+    // the air war: each side's helicopters, crews down, ours held prisoner,
+    // the East on alert from what its crews saw (until that turn)
+    int westAir = WestAirStart;
+    int eastAir = EastAirStart;
+    std::vector<Downed> downed;
+    std::vector<Prisoners> prisoners;
+    int eastAlertUntil = -1;
 
     const Site* FindSite(int id) const;
     Site* FindSite(int id);
@@ -410,6 +472,10 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
 int AddFeatures(CampaignState& state, const std::vector<SiteSeed>& seeds);
 // Whether the West holds a site with `feature`.
 bool HeldFeature(const CampaignState& state, uint32_t feature);
+// How many helicopters a side can have (WestAirStart / EastAirStart, more
+// with an airfield).
+int AirCap(const CampaignState& state, Side side);
+const Downed* FindDowned(const CampaignState& state, int id);
 // An offer's secondary objective: "checkpoint" or "defence line".
 std::string SecondaryName(const CampaignState& state, const MissionOffer& offer);
 // The East's posture, as the war goes against it: at first its garrisons sit
