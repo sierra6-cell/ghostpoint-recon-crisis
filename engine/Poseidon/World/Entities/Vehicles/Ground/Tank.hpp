@@ -68,6 +68,10 @@ class TankType: public TankOrCarType
 	// sights forward: not to be fired), "nsv_out" turned round with him out
 	// at it (the one that elevates and fires)
 	AnimationSection _nsvIn, _nsvOut;
+	// the cupola so too: as modelled ("cupola_in"), and turned round with him
+	// out ("cupola_out", its hatch hinged at his back)
+	AnimationSection _cupolaIn, _cupolaOut;
+	Hatch _hatchCommanderOut;
 	bool _irCommander = false, _irGunner = false;
 	Vector3 _irCommanderPos = VZero, _irGunnerPos = VZero;
 

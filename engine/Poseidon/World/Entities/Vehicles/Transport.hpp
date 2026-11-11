@@ -125,6 +125,7 @@ public:
 	int GetSelection(int level) const {return _animation.GetSelection(level);}
 	Hatch();
 	void Init(LODShape *shape, const ParamEntry &par);
+	void Init(LODShape *shape, const char *selection, const char *axis, float angleDegrees);
 	void Open(Matrix4Par parent, LODShape *shape, int level, float value) const;
 	void Restore(LODShape *shape, int level) const;
 };

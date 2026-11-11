@@ -1657,6 +1657,8 @@ void Tank::Animate(int level)
         const bool out = !IsCommanderHidden() && Commander();
         out ? type->_nsvIn.Hide(_shape, level) : type->_nsvIn.Unhide(_shape, level);
         out ? type->_nsvOut.Unhide(_shape, level) : type->_nsvOut.Hide(_shape, level);
+        out ? type->_cupolaIn.Hide(_shape, level) : type->_cupolaIn.Unhide(_shape, level);
+        out ? type->_cupolaOut.Unhide(_shape, level) : type->_cupolaOut.Hide(_shape, level);
     }
     if (drawnLevel && (type->_beltRounds.Size() > 0 || type->_ammoBox.GetSelection(level) >= 0))
     {
@@ -1713,6 +1715,13 @@ void Tank::Animate(int level)
         Matrix4 mat = MIdentity;
         AnimateMatrix(mat, level, sel);
         type->_hatchCommander.Open(mat, _shape, level, 1.0f - _commanderHidden);
+    }
+    sel = type->_hatchCommanderOut.GetSelection(level);
+    if (sel >= 0)
+    {
+        Matrix4 mat = MIdentity;
+        AnimateMatrix(mat, level, sel);
+        type->_hatchCommanderOut.Open(mat, _shape, level, 1.0f - _commanderHidden);
     }
     sel = type->_hatchGunner.GetSelection(level);
     if (sel >= 0)
@@ -1824,6 +1833,7 @@ void Tank::Deanimate(int level)
 
     type->_hatchDriver.Restore(_shape, level);
     type->_hatchCommander.Restore(_shape, level);
+    type->_hatchCommanderOut.Restore(_shape, level);
     type->_hatchGunner.Restore(_shape, level);
 }
 

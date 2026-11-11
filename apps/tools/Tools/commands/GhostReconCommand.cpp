@@ -7213,6 +7213,107 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             return lod.selections.back();
         };
         sel("otocvez"), sel("otocvelitele"), sel("otochlavenvelitele"), sel("nsv_in"), sel("nsv_out");
+        // The cupola as it is with the commander out at the NSV: turned half
+        // round, so its hatch stands open at his back and the gun is in front
+        // of him (a T-72's: the commander's sights look the other way from
+        // the gun). Every face of the cupola but the crew's proxies copied
+        // turned round ("cupola_out"; the hatch's in poklop_commander_out, on
+        // its own axis), the cupola as modelled "cupola_in": the engine shows
+        // the one for the commander's hatch.
+        if (const MLOD::WriterLod::Point* axisPoint = memory ? pointOf(*memory, "osavelitele") : nullptr)
+        {
+            const float cx = axisPoint->x, cz = axisPoint->z;
+            sel("cupola_in"), sel("cupola_out"), sel("poklop_commander"), sel("poklop_commander_out");
+            auto indexOf = [&](const char* name)
+            {
+                for (size_t k = 0; k < lod.selections.size(); k++)
+                {
+                    if (lod.selections[k].name == name)
+                    {
+                        return static_cast<int>(k);
+                    }
+                }
+                return -1;
+            };
+            const int cupola = indexOf("otocvelitele"), hatch = indexOf("poklop_commander"),
+                      hatchOut = indexOf("poklop_commander_out"), cupIn = indexOf("cupola_in"),
+                      cupOut = indexOf("cupola_out");
+            const size_t faceCount = lod.faces.size();
+            std::vector<bool> proxy(faceCount, false);
+            for (const auto& s : lod.selections)
+            {
+                if (s.name.rfind("proxy:", 0) == 0)
+                {
+                    for (size_t f = 0; f < faceCount && f < s.faces.size(); f++)
+                    {
+                        proxy[f] = proxy[f] || s.faces[f];
+                    }
+                }
+            }
+            std::map<int, int> copied;
+            int faces = 0;
+            for (size_t f = 0; f < faceCount; f++)
+            {
+                if (!lod.selections[cupola].faces[f] || proxy[f])
+                {
+                    continue;
+                }
+                MLOD::WriterFace face = lod.faces[f];
+                for (auto& v : face.vertices)
+                {
+                    auto it = copied.find(v.point);
+                    if (it == copied.end())
+                    {
+                        MLOD::WriterLod::Point p = lod.points[v.point];
+                        p.x = 2 * cx - p.x;
+                        p.z = 2 * cz - p.z;
+                        const int np = static_cast<int>(lod.points.size());
+                        lod.points.push_back(p);
+                        for (size_t k = 0; k < lod.selections.size(); k++)
+                        {
+                            auto& weights = lod.selections[k].pointWeights;
+                            weights.resize(lod.points.size(), 0.0f);
+                            const int s = static_cast<int>(k);
+                            const float w = weights[v.point];
+                            weights[np] = s == hatch || s == cupIn ? 0.0f
+                                          : s == hatchOut          ? lod.selections[hatch].pointWeights[v.point]
+                                          : s == cupOut            ? 1.0f
+                                                                   : w;
+                        }
+                        lod.selections[cupIn].pointWeights[v.point] = 1;
+                        it = copied.emplace(v.point, np).first;
+                    }
+                    v.point = it->second;
+                    MLOD::WriterLod::Normal n = lod.normals[v.normal];
+                    n.x = -n.x;
+                    n.z = -n.z;
+                    v.normal = static_cast<int>(lod.normals.size());
+                    lod.normals.push_back(n);
+                }
+                lod.faces.push_back(face);
+                for (size_t k = 0; k < lod.selections.size(); k++)
+                {
+                    auto& sf = lod.selections[k].faces;
+                    sf.resize(lod.faces.size(), false);
+                    const int s = static_cast<int>(k);
+                    sf.back() = s == hatch || s == cupIn ? false
+                                : s == hatchOut          ? static_cast<bool>(lod.selections[hatch].faces[f])
+                                : s == cupOut            ? true
+                                                         : static_cast<bool>(sf[f]);
+                }
+                lod.selections[cupIn].faces[f] = true;
+                faces++;
+            }
+            for (auto& s : lod.selections)
+            {
+                s.pointWeights.resize(lod.points.size(), 0.0f);
+                s.faces.resize(lod.faces.size(), false);
+            }
+            if (lod.resolution < 0.6f)
+            {
+                std::cout << "  T-72: the cupola turned round for the commander out (" << faces << " faces)" << std::endl;
+            }
+        }
         for (const auto& tri : nsvTris)
         {
             MLOD::WriterFace face;
@@ -7283,6 +7384,42 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             {
                 *axis = nsvPivot;
             }
+        }
+        // the turned-round cupola's hatch axis: the hatch's, turned round
+        if (const MLOD::WriterLod::Point* axisPoint = !nsvTris.empty() ? pointOf(*memory, "osavelitele") : nullptr)
+        {
+            const float cx = axisPoint->x, cz = axisPoint->z;
+            std::vector<MLOD::WriterLod::Point> hinge;
+            for (const auto& s : memory->selections)
+            {
+                if (s.name == "osa_poklop_commander")
+                {
+                    for (size_t p = 0; p < s.pointWeights.size(); p++)
+                    {
+                        if (s.pointWeights[p] > 0)
+                        {
+                            hinge.push_back(memory->points[p]);
+                        }
+                    }
+                }
+            }
+            MLOD::WriterSelection axis;
+            axis.name = "osa_poklop_commander_out";
+            for (const auto& h : hinge)
+            {
+                memory->points.push_back({2 * cx - h.x, h.y, 2 * cz - h.z, 0});
+            }
+            for (auto& s : memory->selections)
+            {
+                s.pointWeights.resize(memory->points.size(), 0.0f);
+            }
+            axis.pointWeights.assign(memory->points.size(), 0.0f);
+            for (size_t k = 0; k < hinge.size(); k++)
+            {
+                axis.pointWeights[memory->points.size() - hinge.size() + k] = 1;
+            }
+            axis.faces.assign(memory->faces.size(), false);
+            memory->selections.push_back(axis);
         }
         if (hasIrCommander)
         {

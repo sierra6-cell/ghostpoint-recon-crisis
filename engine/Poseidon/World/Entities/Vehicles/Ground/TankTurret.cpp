@@ -97,6 +97,12 @@ void TankType::InitShape()
 
     _hatchDriver.Init(_shape, par >> "HatchDriver");
     _hatchCommander.Init(_shape, par >> "HatchCommander");
+    // the cupola turned round with the commander out at its NSV (cupola_out),
+    // its hatch on its own axis
+    _hatchCommanderOut.Init(_shape, "poklop_commander_out", "osa_poklop_commander_out",
+                            float((par >> "HatchCommander") >> "angle"));
+    _cupolaIn.Init(_shape, "cupola_in", nullptr);
+    _cupolaOut.Init(_shape, "cupola_out", nullptr);
     _hatchGunner.Init(_shape, par >> "HatchGunner");
 
     _animFire.Init(_shape, "zasleh", nullptr);
@@ -728,6 +734,12 @@ void Hatch::Init(LODShape* shape, const ParamEntry& par)
     RString axis = par >> "axis";
     _animation.Init(shape, selection, nullptr, axis, nullptr);
     _openAngle = HDegree(par >> "angle");
+}
+
+void Hatch::Init(LODShape* shape, const char* selection, const char* axis, float angleDegrees)
+{
+    _animation.Init(shape, selection, nullptr, axis, nullptr);
+    _openAngle = HDegree(angleDegrees);
 }
 
 void Hatch::Open(Matrix4Par parent, LODShape* shape, int level, float value) const
