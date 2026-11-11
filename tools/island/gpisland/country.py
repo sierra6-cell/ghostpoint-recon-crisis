@@ -127,6 +127,9 @@ def _city_mix(world: World) -> tuple[list, list]:
     return big or usable, small or usable
 
 
+CITY_PAVING = False  # Morton's paving round the city's houses: left for hand edits for now
+
+
 def build_city(world: World, blocks, taken: set[str]) -> None:
     rep = world.report
     site = city_site(world, blocks)
@@ -195,7 +198,7 @@ def build_city(world: World, blocks, taken: set[str]) -> None:
                 else:
                     b = rng.choice(farm)
                 used = _lot(world, b, px, pz, side * tz, -side * tx, fence if rng.random() < 0.3 else None)
-                if used and d < 400.0:
+                if used and d < 400.0 and CITY_PAVING:
                     pave(world, *_last_house(world, b))
                 placed += used > 0
                 s += used + rng.uniform(4.0, 9.0) if used else 7.0
