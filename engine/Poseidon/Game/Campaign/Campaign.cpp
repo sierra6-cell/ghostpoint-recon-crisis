@@ -2009,6 +2009,99 @@ void UpdateLifts()
     }
 }
 
+// --- a Master Sergeant's vehicle with Bravo or Charlie -------------------------
+
+// The vehicle and its crew (driver, gunner, and the tanks' commander), going
+// with its squad: kept a little behind the squad's leader, engaging what it
+// sees.
+struct SquadArmour
+{
+    OLink<EntityAI> vehicle;
+    OLink<AIGroup> crew;
+    std::string squad; // its squad's callsign
+    std::string var;
+    float nextOrder = 0;
+    bool lost = false;
+};
+SquadArmour s_squadArmour;
+
+void SpawnSquadVehicle(SquadVehicle v, Pos at, const std::string& squad)
+{
+    s_squadArmour = SquadArmour();
+    const Pos p = Nearest({at.x - 20, at.z - 20}, 80, StandingGround);
+    Ref<Entity> made = NewNonAIVehicle(SquadVehicleClass(v), nullptr);
+    EntityAI* veh = dyn_cast<EntityAI>(made.GetRef());
+    AIGroup* crew = veh ? NewGroup(TWest, p) : nullptr;
+    if (!veh || !crew || !GLandscape)
+    {
+        LOG_WARN(Mission, "Campaign: no {} for {}", SquadVehicleName(v), squad);
+        return;
+    }
+    Matrix4 transform(MIdentity);
+    transform.SetPosition(Vector3(p.x, GLandscape->SurfaceYAboveWater(p.x, p.z), p.z));
+    veh->SetTransform(transform);
+    veh->Init(transform);
+    GWorld->AddVehicle(veh);
+    s_squadArmour.var = "gpcampsqveh";
+    GWorld->GetGameState()->VarSet(s_squadArmour.var.c_str(), GameValueExt(static_cast<Object*>(veh)));
+    Exec(s_squadArmour.var + " setPos " + ScriptPos(p));
+    const int crewmen = v == SquadVehicle::Jeep || v == SquadVehicle::M113 ? 2 : 3;
+    const char* seats[] = {"moveInDriver", "moveInGunner", "moveInCommander"};
+    for (int k = 0; k < crewmen; k++)
+    {
+        ::CreateUnit(crew, "SoldierWCrew", ToVector(p), "", 0.7f, k == 0 ? RankSergeant : RankPrivate);
+    }
+    std::string orders;
+    for (int k = 0; k < crewmen; k++)
+    {
+        orders += "((units gpcampgroup) select " + std::to_string(k) + ") " + seats[k] + " " + s_squadArmour.var + "; ";
+    }
+    orders += "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"";
+    Waypoints(crew, orders);
+    s_squadArmour.vehicle = veh;
+    s_squadArmour.crew = crew;
+    s_squadArmour.squad = squad;
+    LOG_INFO(Mission, "Campaign: {} goes with {}", SquadVehicleName(v), squad);
+}
+
+// The vehicle along with its squad (40 m behind its leader, every 15 s); lost
+// once destroyed or knocked out.
+void UpdateSquadArmour()
+{
+    EntityAI* veh = s_squadArmour.vehicle;
+    if (!veh || s_squadArmour.lost)
+    {
+        return;
+    }
+    if (veh->IsDammageDestroyed() || !veh->IsAbleToMove())
+    {
+        s_squadArmour.lost = true;
+        Hint(s_squadArmour.squad + "'s vehicle is out of action.");
+        LOG_INFO(Mission, "Campaign: the MSG's vehicle with {} lost", s_squadArmour.squad);
+        return;
+    }
+    if (s_clock < s_squadArmour.nextOrder)
+    {
+        return;
+    }
+    s_squadArmour.nextOrder = s_clock + 15;
+    for (const Squad& squad : s_squads)
+    {
+        AIGroup* g = squad.group;
+        AIUnit* leader = g ? g->Leader() : nullptr;
+        if (squad.name != s_squadArmour.squad || !leader || !leader->GetPerson())
+        {
+            continue;
+        }
+        const Pos at = ToPos(leader->GetPerson()->Position());
+        const Pos behind = Away(at, s_mission.objective, 40);
+        if (Distance(ToPos(veh->Position()), behind) > 30)
+        {
+            Exec("(driver " + s_squadArmour.var + ") doMove " + ScriptPos(behind));
+        }
+    }
+}
+
 // --- vehicles driving the team in ------------------------------------------------
 
 const Site* NearestOwnedSite(Pos p, Side side, int except);
@@ -3042,6 +3135,7 @@ void BuildMission()
     s_missionStartClock = s_clock;
     s_onGround = true;
     s_convoys.clear();
+    s_squadArmour = SquadArmour();
     s_squads.clear();
     s_m2Phase = M2Phase::None;
     s_m2 = Squad();
@@ -3417,6 +3511,11 @@ void BuildMission()
                     WeaponSelect::ReplaceWeapon(support.soldiers[k].GetLink(), kit[k].launcher, kit[k].weapon,
                                                 kit[k].launcher ? 2 : 6);
                 }
+            }
+            // a Master Sergeant's vehicle with this squad
+            if (s_mission.squadVehicle >= 0 && s_mission.squadVehicleFor == t)
+            {
+                SpawnSquadVehicle(SquadVehicle(s_mission.squadVehicle), at, FireTeamCallsign(t));
             }
             if (!kit.empty())
             {
@@ -5599,6 +5698,7 @@ void Finish(bool won)
             r.casLost.push_back(air.cas);
         }
     }
+    r.squadVehicleLost = s_squadArmour.lost;
     if (s_mission.type == MissionType::Rescue)
     {
         r.crewRescued = CrewCount(CrewState::WithUs);
@@ -7149,6 +7249,7 @@ void UpdateRunning()
     }
     UpdateLifts();
     UpdateConvoys();
+    UpdateSquadArmour();
     UpdateSquads();
     UpdateM2Team();
     UpdateWalkers();
@@ -9123,6 +9224,51 @@ void Draw()
                         s_offers[i].deltaKind = kind;
                     }
                 }
+                // a Master Sergeant's vehicle with Bravo or Charlie
+                if (s_state.rank >= SquadVehicleRank && o.friendlySupport > 0 && !o.landing)
+                {
+                    std::vector<std::string> labels = {"no vehicle"};
+                    for (int v = 0; v < SquadVehicleCount; v++)
+                    {
+                        labels.push_back(std::string(SquadVehicleName(SquadVehicle(v))) + " (" +
+                                         std::to_string(SquadVehicleCost(SquadVehicle(v))) + " requisition)");
+                    }
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::TextColored(ImColor(Text), "Attach");
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(260);
+                    ImGui::PushID(3000);
+                    if (ImGui::BeginCombo("##sqveh", labels[o.squadVehicle + 1].c_str()))
+                    {
+                        for (int v = -1; v < SquadVehicleCount; v++)
+                        {
+                            const bool afford = v < 0 || s_state.requisition >= SquadVehicleCost(SquadVehicle(v));
+                            ImGui::BeginDisabled(!afford);
+                            if (ImGui::Selectable(labels[v + 1].c_str(), v == o.squadVehicle))
+                            {
+                                s_offers[i].squadVehicle = v;
+                            }
+                            ImGui::EndDisabled();
+                        }
+                        ImGui::EndCombo();
+                    }
+                    if (o.squadVehicle >= 0 && o.friendlySupport / FireTeam > 1)
+                    {
+                        ImGui::SameLine();
+                        ImGui::TextColored(ImColor(Text), "to");
+                        ImGui::SameLine();
+                        ImGui::SetNextItemWidth(110);
+                        const char* squads[] = {"Bravo", "Charlie"};
+                        int which = o.squadVehicleFor;
+                        if (ImGui::Combo("##sqvehfor", &which, squads, 2))
+                        {
+                            s_offers[i].squadVehicleFor = which;
+                        }
+                    }
+                    ImGui::PopID();
+                    ImGui::TextColored(ImColor(Dim), "  (lost, it costs twice as much again, and %d manpower)",
+                                       SquadVehicleLossManpower);
+                }
                 // a Sergeant's artillery, bought for this mission only
                 if (o.artilleryAvailable)
                 {
@@ -9209,6 +9355,10 @@ void Draw()
                 s_offers[s_selected].deltaKind = std::string(delta) == "mortar" ? int(DeltaKind::Mortar)
                                                  : std::string(delta) == "stinger" ? int(DeltaKind::Stinger)
                                                                                    : int(DeltaKind::M2);
+            }
+            if (const char* veh = getenv("GP_TEST_SQUADVEH"); autoStart && veh)
+            {
+                s_offers[s_selected].squadVehicle = atoi(veh); // (automated tests)
             }
             if (autoStart && getenv("GP_TEST_FIRE"))
             {

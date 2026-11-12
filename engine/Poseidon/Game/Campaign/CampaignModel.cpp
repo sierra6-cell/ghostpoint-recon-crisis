@@ -1441,6 +1441,7 @@ int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
     }
     delta -= LossManpower(offer, result);
     delta -= CasLossManpower * int(result.casLost.size()); // close air support lost
+    delta -= result.squadVehicleLost ? SquadVehicleLossManpower : 0;
     if (result.objectiveDone && offer.type == MissionType::Assault)
     {
         delta += SiteManpower(offer.siteFeatures);
@@ -2038,6 +2039,24 @@ std::vector<KitMan> TeamKitMen(TeamType type, int option)
     }
 }
 
+const char* SquadVehicleName(SquadVehicle v)
+{
+    static const char* const names[SquadVehicleCount] = {"an armed jeep", "an M113", "an M2A2", "an M1A1"};
+    return names[std::clamp(int(v), 0, SquadVehicleCount - 1)];
+}
+
+const char* SquadVehicleClass(SquadVehicle v)
+{
+    static const char* const classes[SquadVehicleCount] = {"JeepMG", "M113", "Bradley", "M1Abrams"};
+    return classes[std::clamp(int(v), 0, SquadVehicleCount - 1)];
+}
+
+int SquadVehicleCost(SquadVehicle v)
+{
+    static const int costs[SquadVehicleCount] = {60, 100, 150, 250};
+    return costs[std::clamp(int(v), 0, SquadVehicleCount - 1)];
+}
+
 const char* DeltaName(DeltaKind kind)
 {
     return kind == DeltaKind::Mortar ? "a mortar" : kind == DeltaKind::Stinger ? "Stingers" : "the M2";
@@ -2195,6 +2214,12 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
         points -= (offer.casBought >> a) & 1 ? CasCost(CasAircraft(a)) : 0; // the aircraft bought
     }
     points -= CasLossRequisition * int(result.casLost.size()); // and those lost
+    if (offer.squadVehicle >= 0 && !offer.landing)
+    {
+        // the MSG's vehicle: bought, and twice that again when lost
+        const int cost = SquadVehicleCost(SquadVehicle(offer.squadVehicle));
+        points -= cost * (result.squadVehicleLost ? 3 : 1);
+    }
     return points;
 }
 

@@ -212,6 +212,9 @@ struct MissionOffer
     bool m2Available = false;  // the M2 team may go with it (the player chooses)
     bool m2Team = false;       // ... and goes
     int deltaKind = 0;         // ... as which (DeltaKind)
+    // a Master Sergeant's vehicle with Bravo or Charlie (SquadVehicle; -1: none)
+    int squadVehicle = -1;
+    int squadVehicleFor = 0; // 0 Bravo, 1 Charlie
     // an assault's secondary objective: a checkpoint intel knows of on the
     // way in (-1: none), and where intel puts it
     int secondaryUnitId = -1;
@@ -343,6 +346,7 @@ struct MissionResult
     int crewCaptured = 0; // a hunt: taken
     int crewKilled = 0;   // either: dead
     std::vector<int> casLost; // close air support lost (CasAircraft)
+    bool squadVehicleLost = false; // the MSG's vehicle with Bravo or Charlie
 };
 
 // Manpower: the forces the task force can send with the team, a pool of its
@@ -824,6 +828,23 @@ struct KitMan
     bool launcher;
 };
 std::vector<KitMan> TeamKitMen(TeamType type, int option);
+
+// A Master Sergeant may send a vehicle with Bravo or Charlie (one squad, not
+// both): an armed jeep, an M113, an M2A2 or an M1A1, each its requisition;
+// lost, it costs twice that and SquadVehicleLossManpower besides.
+enum class SquadVehicle
+{
+    Jeep,
+    M113,
+    M2A2,
+    M1A1,
+};
+constexpr int SquadVehicleCount = 4;
+constexpr int SquadVehicleRank = 5; // MSG
+constexpr int SquadVehicleLossManpower = 10;
+const char* SquadVehicleName(SquadVehicle v);
+const char* SquadVehicleClass(SquadVehicle v);
+int SquadVehicleCost(SquadVehicle v);
 
 // --- close air support ---------------------------------------------------------------
 

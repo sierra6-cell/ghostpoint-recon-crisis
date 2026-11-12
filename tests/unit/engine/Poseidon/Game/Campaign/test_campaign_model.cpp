@@ -1955,3 +1955,18 @@ TEST_CASE("Support squads' kit: types, options bought once, each man's class and
     CHECK(back.supportKit[1][0] == int(TeamType::AT));
     CHECK(back.supportKit[1][1] == 1);
 }
+
+TEST_CASE("MSG's vehicle: bought for the mission, three times its price and manpower when lost", "[campaign]")
+{
+    MissionOffer o;
+    o.type = MissionType::Assault;
+    MissionResult r;
+    const int base = RequisitionFor(o, r);
+    const int manpower = ManpowerFor(o, r);
+    o.squadVehicle = int(SquadVehicle::M2A2);
+    CHECK(RequisitionFor(o, r) == base - SquadVehicleCost(SquadVehicle::M2A2));
+    r.squadVehicleLost = true;
+    CHECK(RequisitionFor(o, r) == base - 3 * SquadVehicleCost(SquadVehicle::M2A2));
+    CHECK(ManpowerFor(o, r) == manpower - SquadVehicleLossManpower);
+    CHECK(std::string(SquadVehicleClass(SquadVehicle::M1A1)) == "M1Abrams");
+}
