@@ -132,8 +132,11 @@ struct FireRun
     int fired = 0;
     bool shotSaid = false, splashSaid = false, done = false;
     bool mortar = false; // Delta's mortar, not the battery
+    float doneAt = 0;
 };
 std::vector<FireRun> s_fires;
+bool InBarrage(Pos p, float margin);
+bool BarrageOn();
 int s_fireLeft = 0;
 bool s_fireOpen = false, s_fireGrab = false;
 char s_fireGrid[12] = {};
@@ -282,6 +285,8 @@ struct Squad
     // a Sergeant First Class's orders (OrderSquadWaypoint...): then its own
     bool ordered = false;
     bool ordersChanged = false;
+    bool barrageHold = false; // holding clear of a barrage
+
     int orderRules = 1; // Assault
     int orderPace = 1;  // normal
     std::vector<SquadWaypoint> route;
@@ -3818,6 +3823,10 @@ void UpdatePlayerFire()
         return;
     }
     s_playerFireHandled = when;
+    if (InBarrage(ToPos(at), 60))
+    {
+        return; // (a shell of the barrage he called, not his own fire)
+    }
     const std::vector<AIGroup*> ours = SideGroups(true);
     int found = 0;
     for (const Spawned& s : s_spawned)
@@ -4468,6 +4477,24 @@ void UpdateSquad(Squad& squad)
     }
     const Pos at = ToPos(leader->GetPerson()->Position());
     MoveMarker("gpc_support" + std::to_string(squad.index), at, squad.name);
+    // a barrage falling where it is or is going: it holds clear till it lifts
+    if (squad.phase != SquadPhase::Aboard && (InBarrage(at, 200) || InBarrage(squad.leg, 150) ||
+                                              (!squad.route.empty() && InBarrage({squad.route.front().x, squad.route.front().z}, 150))))
+    {
+        if (!squad.barrageHold)
+        {
+            squad.barrageHold = true;
+            SquadOrder(squad, "{doStop _x} forEach units gpcampgroup");
+            Hint(squad.name + ": holding clear of the barrage.");
+            LOG_INFO(Mission, "Campaign: {} holds clear of the barrage", squad.name);
+        }
+        return;
+    }
+    if (squad.barrageHold)
+    {
+        squad.barrageHold = false;
+        squad.nextOrder = 0; // (on again)
+    }
     // under the player's orders (an SFC's): those, not its own plans
     if (squad.ordered && squad.phase != SquadPhase::Aboard)
     {
@@ -5581,7 +5608,16 @@ void UpdateSquads()
     if (!s_assaulting)
     {
         const std::string why = AssaultSignal();
-        if (!why.empty())
+        if (!why.empty() && BarrageOn())
+        {
+            static float told = -1e9f;
+            if (s_clock - told > 30)
+            {
+                told = s_clock;
+                LOG_INFO(Mission, "Campaign: the assault waits for the barrage to lift ({})", why);
+            }
+        }
+        else if (!why.empty())
         {
             SquadsAssault(why);
         }
@@ -5994,6 +6030,7 @@ void UpdateFire()
         if (f.fired >= f.mission.rounds && s_clock >= f.nextRound)
         {
             f.done = true;
+            f.doneAt = s_clock;
             Hint(std::string(FireCallsign(f.mortar)) + ": rounds complete, over.");
             LOG_INFO(Mission, "Campaign: fire mission done ({} {} rounds)", f.mission.rounds, RoundName(f.mission.round));
         }
@@ -6398,6 +6435,32 @@ void SendCas()
     Hint(std::string(CasName(a)) + ", this is " + PlayerCallsign + ": " + lines + ", over.");
     SpawnCas(a, targets);
     CloseCas();
+}
+
+// An HE barrage called (from the call till 10 s after its last round): our
+// squads keep `margin` beyond the area it falls in, and the assault waits.
+bool InBarrage(Pos p, float margin)
+{
+    for (const FireRun& f : s_fires)
+    {
+        if (f.mission.round == Round::HE && (!f.done || s_clock - f.doneAt < 10) &&
+            Distance(p, f.mission.target) < f.mission.spread + margin)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+bool BarrageOn()
+{
+    for (const FireRun& f : s_fires)
+    {
+        if (f.mission.round == Round::HE && (!f.done || s_clock - f.doneAt < 10))
+        {
+            return true;
+        }
+    }
+    return false;
 }
 
 void SendFire()
