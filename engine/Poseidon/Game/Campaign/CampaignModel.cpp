@@ -2057,6 +2057,41 @@ int SquadVehicleCost(SquadVehicle v)
     return costs[std::clamp(int(v), 0, SquadVehicleCount - 1)];
 }
 
+EnemyAdaptation AdaptationOf(const CampaignState& state)
+{
+    const CampaignState::Lessons& l = state.lessons;
+    EnemyAdaptation a;
+    a.nightOptics = l.reconSpotted >= 2 || l.nightAssaults >= 3;
+    a.heavyGuns = l.heavyGuns >= 2;
+    a.rpgsOnGuns = l.heavyGuns >= 1 || EnemyPosture(state) >= 1;
+    a.nightPickets = l.nightAssaults >= 2;
+    // trucks once he is on guard; then one step for every counterattack beaten
+    // off, as far as the player's rank (PFC trucks, SPC BMP-1s, Cpl. BMP-2s,
+    // Sgt. and up tanks)
+    const int byRank = std::min(4, 1 + state.rank);
+    a.armour = std::min(byRank, (EnemyPosture(state) >= 1 ? 1 : 0) + l.counterattacksFailed);
+    // helicopters once two towns are lost (and he has any)
+    if (state.eastAir > 0 && state.mostTaken >= 2)
+    {
+        const int pressure = std::max(l.aircraftLost, l.armourSeen);
+        a.airlift = pressure >= 4 ? 3 : pressure >= 2 ? 2 : 1;
+    }
+    return a;
+}
+
+const char* ArmourClassFor(int armour)
+{
+    static const char* const classes[] = {"", "Ural", "BMP", "BMP2", "T72"};
+    return classes[std::clamp(armour, 0, 4)];
+}
+
+const char* AirliftClassFor(int airlift)
+{
+    // (the Mi-8 a Mi-17 till its model is made)
+    static const char* const classes[] = {"", "Mi17", "Mi17", "Mi24"};
+    return classes[std::clamp(airlift, 0, 3)];
+}
+
 const char* DeltaName(DeltaKind kind)
 {
     return kind == DeltaKind::Mortar    ? "a mortar"
@@ -3097,6 +3132,25 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         }
     }
 
+    // what the enemy commander learns of how we fight (AdaptationOf)
+    {
+        CampaignState::Lessons& l = state.lessons;
+        const int hour = ClockAt(state, offer.start).hour;
+        const bool night = hour >= 20 || hour < 6;
+        l.reconSpotted += offer.type == MissionType::Recon && result.alerted ? 1 : 0;
+        l.nightAssaults += offer.type == MissionType::Assault && night && !offer.landing ? 1 : 0;
+        l.heavyGuns += offer.m2Team && offer.deltaKind == int(DeltaKind::M2) ? 1 : 0;
+        l.counterattacksFailed += offer.type == MissionType::Defend && result.objectiveDone ? 1 : 0;
+        for (const MissionResult::AircraftDown& a : result.aircraftDown)
+        {
+            l.aircraftLost += a.side == Side::East ? 1 : 0;
+        }
+        l.armourSeen += offer.squadVehicle >= 0 ||
+                                (offer.type == MissionType::Assault && !offer.landing && SitesHeld(state) >= ArmourSitesHeld)
+                            ? 1
+                            : 0;
+    }
+
     // close air support: the aircraft lost sit out the next assaults
     if (offer.type == MissionType::Assault)
     {
@@ -3479,6 +3533,8 @@ std::string Save(const CampaignState& s)
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
     o << "air " << s.westAir << " " << s.eastAir << " " << s.eastAlertUntil << "\n";
     o << "rank " << s.rank << " " << s.rankPoints << " " << s.promotedTo << "\n";
+    o << "lessons " << s.lessons.reconSpotted << " " << s.lessons.nightAssaults << " " << s.lessons.heavyGuns << " "
+      << s.lessons.counterattacksFailed << " " << s.lessons.aircraftLost << " " << s.lessons.armourSeen << "\n";
     o << "casgrounded " << s.casGrounded[0] << " " << s.casGrounded[1] << " " << s.casGrounded[2] << " "
       << s.casGrounded[3] << "\n";
     o << "supportkits " << s.supportKit[0][0] << " " << s.supportKit[0][1] << " " << s.supportKit[1][0] << " "
@@ -3645,6 +3701,11 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "supportkits")
         {
             ls >> s.supportKit[0][0] >> s.supportKit[0][1] >> s.supportKit[1][0] >> s.supportKit[1][1];
+        }
+        else if (key == "lessons")
+        {
+            ls >> s.lessons.reconSpotted >> s.lessons.nightAssaults >> s.lessons.heavyGuns >>
+                s.lessons.counterattacksFailed >> s.lessons.aircraftLost >> s.lessons.armourSeen;
         }
         else if (key == "casgrounded")
         {

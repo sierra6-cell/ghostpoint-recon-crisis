@@ -485,6 +485,16 @@ struct CampaignState
     int casGrounded[4] = {0, 0, 0, 0};
     // an SFC's choice of the other squads' kit (Bravo, Charlie): TeamType and option
     int supportKit[2][2] = {{0, 0}, {0, 0}};
+    // what the enemy commander has learned of how we fight (EnemyAdaptation)
+    struct Lessons
+    {
+        int reconSpotted = 0;        // our recons seen
+        int nightAssaults = 0;       // our assaults at night
+        int heavyGuns = 0;           // missions our M2 came on
+        int counterattacksFailed = 0; // his counterattacks beaten off
+        int aircraftLost = 0;        // his helicopters brought down
+        int armourSeen = 0;          // missions our armour came on
+    } lessons;
     // the player's rank, his points toward the next one, and a promotion to
     // tell him of before the next mission (-1: none)
     int rank = 0;
@@ -796,6 +806,31 @@ constexpr int DeltaRank = 1; // SPC
 constexpr int MortarMissions = 4;
 constexpr float MortarRange = 3500;
 const char* DeltaName(DeltaKind kind); // "the M2", "a mortar", "Stingers"
+
+// The enemy commander's answer to how we fight (CampaignState::lessons):
+// - spotted on recon twice, or three assaults at night: night scopes (the
+//   1PN58), which his men take up once they are alerted;
+// - our M2 twice: more PKMs, an NSV in every nest;
+// - RPG-75s turned on our emplaced guns and machine gunners (once he is on
+//   guard, or has met the M2);
+// - two assaults at night: pickets out at night, a UAZ or BRDM with its
+//   lights on;
+// - his counterattacks come in trucks, then with BMP-1s, BMP-2s and tanks as
+//   more of them are beaten off (no more than the player's rank allows);
+// - once towns are lost, troops dropped by helicopter (the Mi-8, then the
+//   Mi-17, then the Mi-24 as he loses aircraft or our armour shows up).
+struct EnemyAdaptation
+{
+    bool nightOptics = false;
+    bool heavyGuns = false;
+    bool rpgsOnGuns = false;
+    bool nightPickets = false;
+    int armour = 0;  // 0 on foot, 1 trucks, 2 BMP-1, 3 BMP-2, 4 tanks
+    int airlift = 0; // 0 none, 1 Mi-8, 2 Mi-17, 3 Mi-24
+};
+EnemyAdaptation AdaptationOf(const CampaignState& state);
+const char* ArmourClassFor(int armour);  // the vehicle a counterattack brings ("" none)
+const char* AirliftClassFor(int airlift); // the helicopter troops are dropped from
 
 // The other squads' fire teams (Bravo, Charlie), whose kit an SFC (and up)
 // picks: the team's type, then its option. Each type's first option comes

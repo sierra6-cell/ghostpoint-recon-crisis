@@ -192,6 +192,8 @@ struct Lift
     float nextLandOrder = 0; // and one that has not landed is told to again
 };
 std::vector<Lift> s_lifts;
+// what the enemy commander answers with this mission (AdaptationOf)
+EnemyAdaptation s_adapt;
 
 // The air war in a mission: the helicopters sent (our Cobra with an assault,
 // a defence, a rescue or as a hunt's spotter; their Hind to a strategic site
@@ -1401,6 +1403,12 @@ Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius,
         if (AIUnit* unit = group->UnitWithID(id))
         {
             spawned.soldiers.push_back(OLink<EntityAI>(unit->GetPerson()));
+            // the enemy's answer to our M2: PKMs, not RPKs, with his gunners
+            if (side == TEast && s_adapt.heavyGuns &&
+                std::string((const char*)unit->GetPerson()->GetType()->GetName()) == "SoldierEMG")
+            {
+                WeaponSelect::ReplaceWeapon(unit->GetPerson(), false, "GR_PKM", 4);
+            }
         }
     }
     return spawned;
@@ -1775,11 +1783,11 @@ void MarkMission()
 // with `cargo` aboard; it leaves for `exit` once they are out. False when
 // it could not be made.
 bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& cargo, AIGroup* cargoGroup,
-               const std::string& afterUnload)
+               const std::string& afterUnload, const char* heliClass = "UH60", TargetSide side = TWest)
 {
-    Ref<Entity> veh = NewNonAIVehicle("UH60", nullptr);
+    Ref<Entity> veh = NewNonAIVehicle(heliClass, nullptr);
     EntityAI* heli = dyn_cast<EntityAI>(veh.GetRef());
-    AIGroup* crew = heli && GLandscape ? NewGroup(TWest, lz) : nullptr;
+    AIGroup* crew = heli && GLandscape ? NewGroup(side, lz) : nullptr;
     if (!heli || !crew)
     {
         return false;
@@ -1810,7 +1818,7 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
     const std::string h = "gpcampheli" + std::to_string(lift.index);
     GWorld->GetGameState()->VarSet(h.c_str(), GameValueExt(static_cast<Object*>(heli)));
     // the pilot is made on the LZ (dry ground) and moved in at once
-    ::CreateUnit(crew, "SoldierWPilot", ToVector(lz), "", 0.7f, RankLieutnant);
+    ::CreateUnit(crew, side == TWest ? "SoldierWPilot" : "SoldierEPilot", ToVector(lz), "", 0.7f, RankLieutnant);
     Waypoints(crew, "(leader gpcampgroup) moveInDriver " + h + "; (leader gpcampgroup) setCaptive true; "
                     "gpcampgroup setBehaviour \"CARELESS\"; gpcampgroup setCombatMode \"BLUE\"; " +
                         h + " flyInHeight 45; gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lz) +
@@ -2931,7 +2939,7 @@ int BuildStrongpoints(const Unit& garrison, int count, int men)
         pair.atObjective = true; // (defenders of the town)
         Waypoints(pair.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setFormDir " + Num(facing) +
                                   "; {_x stop true} forEach units gpcampgroup");
-        if (k == 0 && !pair.soldiers.empty() && pair.soldiers[0])
+        if ((k == 0 || s_adapt.heavyGuns) && !pair.soldiers.empty() && pair.soldiers[0])
         {
             // the gun beside the sandbags, the first man on it: the NSV (the mod's
             // GR_NSV), and as the war goes on more and more often the AGS-17
@@ -3064,6 +3072,266 @@ void SpawnOurPresence()
     }
 }
 
+// --- the enemy commander's answers (AdaptationOf) --------------------------------
+
+std::vector<AIGroup*> SideGroups(bool ours);
+Target* TargetIn(AIGroup* group, const EntityAI* ai);
+Pos Towards(Pos from, Pos to, float metres);
+OLink<EntityAI> s_picket; // (the night picket, its lights kept on)
+
+// Night scopes: once alerted at night, two riflemen of each group of his take
+// up the AK-74 with its 1PN58.
+void TakeUpNightScopes()
+{
+    if (!s_night || !s_adapt.nightOptics)
+    {
+        return;
+    }
+    int given = 0;
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0)
+        {
+            continue;
+        }
+        int n = 0;
+        for (const auto& man : s.soldiers)
+        {
+            if (n < 2 && Alive(man) && std::string((const char*)man->GetType()->GetName()) == "SoldierEB")
+            {
+                WeaponSelect::ReplaceWeapon(man.GetLink(), false, "GR_AK74_n", 6);
+                n++;
+                given++;
+            }
+        }
+    }
+    LOG_INFO(Mission, "Campaign: alerted at night, {} of theirs take up their 1PN58s", given);
+}
+
+// RPG-75s on our emplaced guns and machine gunners: every few seconds each of
+// his launchers within reach of one he knows of fires on it.
+float s_nextRpgOrder = 0;
+std::map<const EntityAI*, float> s_rpgBusy; // a launcher's last order
+
+bool HeavyGunTarget(const EntityAI* e)
+{
+    if (!e || !Alive(e))
+    {
+        return false;
+    }
+    if (e->GetType()->GetMaxSpeed() < 2 && !dyn_cast<const Person>(e))
+    {
+        return true; // an emplaced gun (the M2, the TOW)
+    }
+    return HasWeapon(e, "GR_M249") || HasWeapon(e, "GR_M240") || HasWeapon(e, "GR_M60") || HasWeapon(e, "M60");
+}
+
+void UpdateRpgsOnGuns()
+{
+    if (!s_adapt.rpgsOnGuns || s_clock < s_nextRpgOrder)
+    {
+        return;
+    }
+    s_nextRpgOrder = s_clock + 4;
+    std::vector<EntityAI*> guns;
+    for (AIGroup* g : SideGroups(true))
+    {
+        for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+        {
+            AIUnit* unit = g->UnitWithID(id);
+            if (!unit || !unit->GetPerson())
+            {
+                continue;
+            }
+            EntityAI* veh = unit->GetVehicle();
+            EntityAI* e = veh && veh != unit->GetPerson() ? veh : unit->GetPerson();
+            if (HeavyGunTarget(e) && std::find(guns.begin(), guns.end(), e) == guns.end())
+            {
+                guns.push_back(e);
+            }
+        }
+    }
+    if (guns.empty())
+    {
+        return;
+    }
+    for (const Spawned& s : s_spawned)
+    {
+        if (s.unitId < 0 || !s.group)
+        {
+            continue;
+        }
+        for (const auto& man : s.soldiers)
+        {
+            if (!Alive(man) || !HasWeapon(man.GetLink(), "RPGLauncher"))
+            {
+                continue;
+            }
+            float& busy = s_rpgBusy[man.GetLink()];
+            if (s_clock < busy)
+            {
+                continue;
+            }
+            for (EntityAI* gun : guns)
+            {
+                if (Distance(ToPos(man->Position()), ToPos(gun->Position())) < 350 && TargetIn(s.group, gun))
+                {
+                    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                    GWorld->GetGameState()->VarSet("gpcamptgt", GameValueExt(static_cast<Object*>(gun)));
+                    Exec("gpcampman selectWeapon \"RPGLauncher\"; gpcampman doTarget gpcamptgt; "
+                         "gpcampman doFire gpcamptgt");
+                    busy = s_clock + 20;
+                    LOG_INFO(Mission, "Campaign: an RPG-75 turned on our {} {:.0f} m off",
+                             (const char*)gun->GetType()->GetName(), Distance(ToPos(man->Position()), ToPos(gun->Position())));
+                    break;
+                }
+            }
+        }
+    }
+}
+
+// A night picket: a UAZ (a BRDM once he is on guard) with its lights on, on
+// the road nearest the way we come in, watching.
+void SpawnNightPicket()
+{
+    if (!s_night || !s_adapt.nightPickets ||
+        (s_mission.type != MissionType::Assault && s_mission.type != MissionType::Recon))
+    {
+        return;
+    }
+    Pos at = Towards(s_mission.objective, s_mission.insertion, 400);
+    const Pos road = Nearest(at, 250, [](Pos p) { return NearRoad(p, 8); });
+    at = NearRoad(road, 8) ? road : at;
+    const char* cls = EnemyPosture(s_state) >= 2 ? "BRDM" : "UAZ";
+    Ref<Entity> made = NewNonAIVehicle(cls, nullptr);
+    EntityAI* veh = dyn_cast<EntityAI>(made.GetRef());
+    AIGroup* crew = veh && GLandscape ? NewGroup(TEast, at) : nullptr;
+    if (!veh || !crew)
+    {
+        return;
+    }
+    const float facing = std::atan2(s_mission.insertion.x - at.x, s_mission.insertion.z - at.z);
+    Matrix3 orient;
+    orient.SetUpAndDirection(VUp, Vector3(std::sin(facing), 0, std::cos(facing)));
+    Matrix4 transform;
+    transform.SetOrientation(orient);
+    transform.SetPosition(Vector3(at.x, GLandscape->SurfaceYAboveWater(at.x, at.z), at.z));
+    veh->SetTransform(transform);
+    veh->Init(transform);
+    GWorld->AddVehicle(veh);
+    GWorld->GetGameState()->VarSet("gpcamppicket", GameValueExt(static_cast<Object*>(veh)));
+    ::CreateUnit(crew, "SoldierECrew", ToVector(at), "", 0.5f, RankSergeant);
+    ::CreateUnit(crew, "SoldierECrew", ToVector(at), "", 0.5f, RankPrivate);
+    Waypoints(crew, std::string("((units gpcampgroup) select 0) moveInDriver gpcamppicket; ((units gpcampgroup) select 1) ") +
+                        (std::string(cls) == "BRDM" ? "moveInGunner" : "moveInCargo") +
+                        " gpcamppicket; gpcampgroup setBehaviour \"SAFE\"; gpcampgroup setCombatMode \"YELLOW\"");
+    veh->SetPilotLight(true);
+    s_picket = veh;
+    LOG_INFO(Mission, "Campaign: a night picket, a {} with its lights on, {:.0f} m out on the road", cls,
+             Distance(at, s_mission.objective));
+}
+
+// (its lights kept on: its crew would put them out)
+void UpdateNightPicket()
+{
+    if (EntityAI* veh = s_picket; veh && !veh->IsDammageDestroyed() && !s_alerted)
+    {
+        veh->SetPilotLight(true);
+    }
+}
+
+// A counterattack's ride in: a truck carrying a group to 350 m out, where it
+// gets out and goes on on foot; or armour (a BMP-1, BMP-2, T-72) going in
+// with its crew.
+struct EnemyRide
+{
+    OLink<EntityAI> vehicle;
+    OLink<AIGroup> crew;
+    std::vector<OLink<EntityAI>> cargo;
+    Pos drop;
+    bool unloaded = false;
+    float slowSince = -1, nextGetOut = 0, nextNudge = 0;
+};
+std::vector<EnemyRide> s_enemyRides;
+
+EntityAI* SpawnEnemyVehicle(const char* cls, Pos at, Pos facingTo, AIGroup*& crew, int crewmen)
+{
+    Ref<Entity> made = NewNonAIVehicle(cls, nullptr);
+    EntityAI* veh = dyn_cast<EntityAI>(made.GetRef());
+    crew = veh && GLandscape ? NewGroup(TEast, at) : nullptr;
+    if (!veh || !crew)
+    {
+        return nullptr;
+    }
+    const float a = std::atan2(facingTo.x - at.x, facingTo.z - at.z);
+    Matrix3 orient;
+    orient.SetUpAndDirection(VUp, Vector3(std::sin(a), 0, std::cos(a)));
+    Matrix4 transform;
+    transform.SetOrientation(orient);
+    transform.SetPosition(Vector3(at.x, GLandscape->SurfaceYAboveWater(at.x, at.z), at.z));
+    veh->SetTransform(transform);
+    veh->Init(transform);
+    GWorld->AddVehicle(veh);
+    GWorld->GetGameState()->VarSet("gpcampeveh", GameValueExt(static_cast<Object*>(veh)));
+    const char* seats[] = {"moveInDriver", "moveInGunner", "moveInCommander"};
+    std::string orders;
+    for (int k = 0; k < crewmen; k++)
+    {
+        ::CreateUnit(crew, "SoldierECrew", ToVector(at), "", 0.5f, k == 0 ? RankSergeant : RankPrivate);
+        orders += "((units gpcampgroup) select " + std::to_string(k) + ") " + seats[k] + " gpcampeveh; ";
+    }
+    Waypoints(crew, orders);
+    return veh;
+}
+
+void UpdateEnemyRides()
+{
+    for (EnemyRide& r : s_enemyRides)
+    {
+        EntityAI* veh = r.vehicle;
+        if (r.unloaded || !veh || veh->IsDammageDestroyed())
+        {
+            continue;
+        }
+        const Pos at = ToPos(veh->Position());
+        const float speed = veh->Speed().Size();
+        r.slowSince = speed < 1 ? (r.slowSince < 0 ? s_clock : r.slowSince) : -1;
+        const bool stalled = r.slowSince >= 0 && s_clock - r.slowSince > 15;
+        // (a driver who will not go on: ordered there directly)
+        if (stalled && s_clock >= r.nextNudge)
+        {
+            GWorld->GetGameState()->VarSet("gpcampeveh", GameValueExt(static_cast<Object*>(veh)));
+            Exec("(driver gpcampeveh) doMove " + ScriptPos(r.drop));
+            r.nextNudge = s_clock + 20;
+        }
+        const bool stuck = r.slowSince >= 0 && s_clock - r.slowSince > 60;
+        if (Distance(at, r.drop) < 50 || (stalled && Distance(at, r.drop) < 500) || stuck || veh->GetTotalDammage() > 0.5f)
+        {
+            if (s_clock >= r.nextGetOut)
+            {
+                bool aboard = false;
+                for (const auto& man : r.cargo)
+                {
+                    if (Aboard(man))
+                    {
+                        aboard = true;
+                        GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                        Exec("unassignVehicle gpcampman; gpcampman action [\"GETOUT\", vehicle gpcampman]");
+                    }
+                }
+                ReleaseFromCargo(r.cargo);
+                r.nextGetOut = s_clock + 4;
+                if (!aboard)
+                {
+                    r.unloaded = true;
+                    LOG_INFO(Mission, "Campaign: a counterattack's truck put its men out {:.0f} m from the objective",
+                             Distance(at, s_mission.objective));
+                }
+            }
+        }
+    }
+}
+
 // The defence of a site of ours: its own squad behind sandbags 90 m out on the
 // way the enemy will come, the fire teams on its flanks, already there; and
 // the counterattack, in groups of up to 8, formed up on its axis, each a
@@ -3112,17 +3380,73 @@ void SpawnDefence(int& budget, bool night)
         const float a = axis + (g % 3 == 1 ? -0.4f : g % 3 == 2 ? 0.4f : 0.f);
         const float d = std::max(1000.f, Distance(attack->pos, objective)) + 150.f * g;
         const Pos at = Nearest({objective.x + d * std::sin(a), objective.z + d * std::cos(a)}, 150, StandingGround);
+        // (the second group, once he has helicopters: flown in from another
+        // side, dropped 400 m out)
+        const bool flown = g == 1 && s_adapt.airlift >= 1;
         Spawned group = SpawnGroup(TEast, attack->id, n, at, 15, 0.5f);
         group.atObjective = true;
-        Walk(group, {Nearest(Away(objective, at, -80), 40, StandingGround)});
-        s_walkers.back().reinforcing = true;
+        if (flown)
+        {
+            const float side = axis + 1.3f;
+            const Pos lzWant{objective.x + 400 * std::sin(side), objective.z + 400 * std::cos(side)};
+            const Pos lz = Nearest(lzWant, 150, LandingGround);
+            const Pos from{objective.x + 2500 * std::sin(side), objective.z + 2500 * std::cos(side)};
+            if (SpawnLift(from, lz, from, group.soldiers, group.group,
+                          "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"RED\"; gpcampwp = "
+                          "gpcampgroup addWaypoint [" +
+                              ScriptPos(objective) + ", 40]; gpcampwp setWaypointType \"SAD\"",
+                          AirliftClassFor(s_adapt.airlift), TEast))
+            {
+                LOG_INFO(Mission, "Campaign: a counterattack group of {} flown in by {}", n,
+                         AirliftClassFor(s_adapt.airlift));
+            }
+        }
+        else
+        {
+            Walk(group, {Nearest(Away(objective, at, -80), 40, StandingGround)});
+            s_walkers.back().reinforcing = true;
+        }
         Waypoints(group.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"; gpcampgroup "
                                "setCombatMode \"RED\"");
+        // (the first group, once he has trucks: driven to 350 m out)
+        if (g == 0 && s_adapt.armour >= 1)
+        {
+            AIGroup* crew = nullptr;
+            if (EntityAI* truck = SpawnEnemyVehicle("Ural", Away(at, objective, 20), objective, crew, 1))
+            {
+                for (const auto& man : group.soldiers)
+                {
+                    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                    Exec("gpcampman moveInCargo gpcampeveh");
+                }
+                const Pos drop = Nearest(Towards(objective, at, 350), 80, StandingGround);
+                Waypoints(crew, "gpcampgroup setBehaviour \"CARELESS\"; gpcampgroup setCombatMode \"BLUE\"; gpcampwp = "
+                                "gpcampgroup addWaypoint [" +
+                                    ScriptPos(drop) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
+                s_enemyRides.push_back({OLink<EntityAI>(truck), OLink<AIGroup>(crew), group.soldiers, drop});
+                LOG_INFO(Mission, "Campaign: a counterattack group of {} comes by truck", n);
+            }
+        }
         s_defendStart += n;
         LOG_INFO(Mission, "Campaign: a counterattack group of {} at {:.0f}, {:.0f} ({:.0f} m out)", n, at.x, at.z, d);
         s_spawned.push_back(std::move(group));
         left -= n;
         g++;
+    }
+    // armour with it (a BMP-1, BMP-2 or T-72), going in on the objective
+    if (s_adapt.armour >= 2)
+    {
+        const Pos at = Nearest({objective.x + 1200 * std::sin(axis + 0.3f), objective.z + 1200 * std::cos(axis + 0.3f)},
+                               150, StandingGround);
+        AIGroup* crew = nullptr;
+        const char* cls = ArmourClassFor(s_adapt.armour);
+        if (SpawnEnemyVehicle(cls, at, objective, crew, 3))
+        {
+            Waypoints(crew, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"; gpcampwp = "
+                            "gpcampgroup addWaypoint [" +
+                                ScriptPos(objective) + ", 60]; gpcampwp setWaypointType \"SAD\"");
+            LOG_INFO(Mission, "Campaign: a {} with the counterattack", cls);
+        }
     }
 }
 
@@ -3270,6 +3594,13 @@ void BuildMission()
     }
 
     int budget = MaxPhysicalEnemy;
+    s_adapt = AdaptationOf(s_state);
+    s_enemyRides.clear();
+    s_nextRpgOrder = 0;
+    LOG_INFO(Mission, "Campaign: the enemy adapts: night scopes {}, heavy guns {}, RPGs on guns {}, pickets {}, "
+                      "armour {}, airlift {}",
+             s_adapt.nightOptics, s_adapt.heavyGuns, s_adapt.rpgsOnGuns, s_adapt.nightPickets, s_adapt.armour,
+             s_adapt.airlift);
     // the objective's garrison: in a town in groups of up to 8 round it; on
     // open ground an outpost with tents and sandbags, sentries walking round it
     if (const Unit* garrison = s_state.GarrisonOf(s_mission.siteId))
@@ -3392,6 +3723,8 @@ void BuildMission()
     {
         SpawnDefence(budget, night);
     }
+    s_picket = OLink<EntityAI>();
+    SpawnNightPicket();
     // other enemy in the mission area: checkpoints behind sandbags at their
     // crossroads; road patrols from where their road comes nearest the
     // area, walking it between their towns
@@ -4990,6 +5323,7 @@ void UpdateAlarm()
             Waypoints(s.group, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"");
         }
     }
+    TakeUpNightScopes();
     // the nearest other group comes in
     const Spawned* reinforcement = nullptr;
     float best = 1200;
@@ -7254,6 +7588,9 @@ void UpdateRunning()
     UpdateM2AreaFire(); // (every frame: its bursts)
     UpdateFire();       // (the battery's rounds)
     UpdateCas();        // (close air support on its targets)
+    UpdateEnemyRides(); // (a counterattack's truck)
+    UpdateRpgsOnGuns(); // (RPG-75s on our guns)
+    UpdateNightPicket();
     const float now = s_clock;
     if (now < s_nextCheck)
     {
@@ -9455,6 +9792,21 @@ void Draw()
                                                  : std::string(delta) == "stinger" ? int(DeltaKind::Stinger)
                                                  : std::string(delta) == "tow"     ? int(DeltaKind::TOW)
                                                                                    : int(DeltaKind::M2);
+            }
+            if (const char* pick = getenv("GP_TEST_PICK"); autoStart && pick)
+            {
+                // (automated tests: the first offer of that type)
+                for (size_t k = 0; k < s_offers.size(); k++)
+                {
+                    const MissionType t = s_offers[k].type;
+                    const std::string want = pick;
+                    if ((want == "defend" && t == MissionType::Defend) || (want == "recon" && t == MissionType::Recon) ||
+                        (want == "assault" && t == MissionType::Assault))
+                    {
+                        s_selected = int(k);
+                        break;
+                    }
+                }
             }
             if (const char* veh = getenv("GP_TEST_SQUADVEH"); autoStart && veh)
             {

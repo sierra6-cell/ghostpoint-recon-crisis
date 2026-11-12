@@ -1970,3 +1970,39 @@ TEST_CASE("MSG's vehicle: bought for the mission, three times its price and manp
     CHECK(ManpowerFor(o, r) == manpower - SquadVehicleLossManpower);
     CHECK(std::string(SquadVehicleClass(SquadVehicle::M1A1)) == "M1Abrams");
 }
+
+TEST_CASE("Enemy adaptation: lessons from how we fight, his answers", "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    EnemyAdaptation a = AdaptationOf(s);
+    CHECK_FALSE(a.nightOptics);
+    CHECK(a.armour == 0);
+    CHECK(a.airlift == 0);
+    // seen on two recons: night scopes
+    MissionOffer recon;
+    recon.type = MissionType::Recon;
+    MissionResult seen;
+    seen.alerted = true;
+    Apply(s, recon, seen);
+    Apply(s, recon, seen);
+    CHECK(s.lessons.reconSpotted == 2);
+    CHECK(AdaptationOf(s).nightOptics);
+    // counterattacks beaten off: armour, as far as the rank allows
+    s.lessons.counterattacksFailed = 5;
+    s.rank = 0;
+    CHECK(AdaptationOf(s).armour == 1);
+    s.rank = 5;
+    CHECK(AdaptationOf(s).armour == 4);
+    CHECK(std::string(ArmourClassFor(4)) == "T72");
+    // towns lost: helicopters, heavier as he loses aircraft
+    s.mostTaken = 2;
+    s.eastAir = 3;
+    CHECK(AdaptationOf(s).airlift == 1);
+    s.lessons.aircraftLost = 4;
+    CHECK(AdaptationOf(s).airlift == 3);
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(back.lessons.aircraftLost == 4);
+    CHECK(back.lessons.reconSpotted == 2);
+}
