@@ -4759,6 +4759,17 @@ std::vector<int> StagesTo(const CampaignState& state, Pos from, const Site& targ
     return stages;
 }
 
+// What taking a site is worth to the offensive: its strategic features, the
+// size of the place (the capital, a city, a village), and the garrison it
+// is held with (the bigger, the more it matters to him).
+float Prize(const CampaignState& state, const Site& s)
+{
+    const Unit* g = state.GarrisonOf(s.id);
+    return float(SiteValue(s.features)) +
+           (s.kind == SiteKind::Capital ? 80.f : s.kind == SiteKind::City ? 40.f : s.kind == SiteKind::Village ? 15.f : 0.f) +
+           3.f * float(g ? std::max(g->strength, g->startStrength) : 0);
+}
+
 int KnownHigh(const CampaignState& state, int siteId)
 {
     const Unit* g = state.GarrisonOf(siteId);
@@ -4816,9 +4827,8 @@ void OffensivePlan(CampaignState& state, std::vector<std::string>& lines)
         {
             continue;
         }
-        const float score = float(SiteValue(s.features)) +
-                            (s.kind == SiteKind::Capital ? 80.f : s.kind == SiteKind::City ? 40.f : 0.f) - d / 50.f -
-                            (high >= 0 ? 4.f * high : 30.f);
+        // (the biggest prize in reach, a little less the further it is)
+        const float score = Prize(state, s) - d / 50.f;
         if (score > bestScore)
         {
             bestScore = score;
@@ -4830,7 +4840,18 @@ void OffensivePlan(CampaignState& state, std::vector<std::string>& lines)
     {
         return;
     }
-    const std::vector<int> stages = StagesTo(state, bestFrom->pos, *best);
+    std::vector<int> stages = StagesTo(state, bestFrom->pos, *best);
+    // (a bigger prize on the way: that one is the strategic objective)
+    for (size_t k = 0; k + 1 < stages.size(); k++)
+    {
+        const Site* on = state.FindSite(stages[k]);
+        if (on && Prize(state, *on) > Prize(state, *best))
+        {
+            best = on;
+            stages.resize(k + 1);
+            break;
+        }
+    }
     for (int id : stages)
     {
         if (KnownHigh(state, id) > OffensiveStageMax)
