@@ -1928,3 +1928,30 @@ TEST_CASE("CAS: bought by a Sergeant; each aircraft fears its AA; one lost sits 
     REQUIRE(Load(Save(s), back));
     CHECK(Save(back) == Save(s));
 }
+
+TEST_CASE("Support squads' kit: types, options bought once, each man's class and weapon", "[campaign]")
+{
+    CampaignState s = Front();
+    s.requisition = 1000;
+    CHECK(TeamOptionOwned(s, TeamType::Grenadier, 0));
+    CHECK_FALSE(TeamOptionOwned(s, TeamType::Grenadier, 1));
+    CHECK_FALSE(TeamOptionOwned(s, TeamType::Sniper, 0));
+    CHECK(TeamOptionPrice(s, TeamType::Sniper, 0) == TeamTypeCost);
+    CHECK_FALSE(BuyTeamOption(s, TeamType::Sniper, 1).empty()); // (the type first)
+    CHECK(BuyTeamOption(s, TeamType::Sniper, 0).empty());
+    CHECK(BuyTeamOption(s, TeamType::Sniper, 2).empty());
+    CHECK(s.requisition == 1000 - TeamTypeCost - TeamOptionCost);
+    CHECK(TeamOptionPrice(s, TeamType::Sniper, 2) == 0);
+    const auto snipers = TeamKitMen(TeamType::Sniper, 2);
+    REQUIRE(snipers.size() == 4);
+    CHECK(std::string(snipers[0].weapon) == "GR_M82");
+    const auto support = TeamKitMen(TeamType::Support, 1);
+    CHECK(std::string(support[0].weapon) == "GR_M249");
+    CHECK(std::string(support[1].weapon) == "GR_M240");
+    s.supportKit[1][0] = int(TeamType::AT);
+    s.supportKit[1][1] = 1;
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(back.supportKit[1][0] == int(TeamType::AT));
+    CHECK(back.supportKit[1][1] == 1);
+}

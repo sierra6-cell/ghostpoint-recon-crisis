@@ -1923,6 +1923,121 @@ uint32_t CasAvailableFor(const CampaignState& state, const MissionOffer& offer)
     return bits;
 }
 
+const char* TeamTypeName(TeamType type)
+{
+    static const char* const names[TeamTypeCount] = {"Rifle", "Grenadier", "Support", "AT", "AA", "Heavy support",
+                                                     "Sniper"};
+    return names[std::clamp(int(type), 0, TeamTypeCount - 1)];
+}
+
+const std::vector<const char*>& TeamOptions(TeamType type)
+{
+    static const std::vector<const char*> options[TeamTypeCount] = {
+        {"M16s"},
+        {"4 M203", "2 M203, 2 MM-1"},
+        {"2 M249", "M249 and M240", "2 M240"},
+        {"4 LAW", "2 Carl Gustav, 2 assistants"},
+        {"2 Stingers", "4 Stingers"},
+        {"M2"},
+        {"2 M24", "2 SR-25", "2 M82"},
+    };
+    return options[std::clamp(int(type), 0, TeamTypeCount - 1)];
+}
+
+namespace
+{
+std::string TeamUnlockId(TeamType type, int option)
+{
+    return "team_" + std::to_string(int(type)) + "_" + std::to_string(option);
+}
+bool TeamTypeBought(TeamType type)
+{
+    return type == TeamType::Heavy || type == TeamType::Sniper;
+}
+} // namespace
+
+int TeamOptionPrice(const CampaignState& state, TeamType type, int option)
+{
+    if (TeamOptionOwned(state, type, option))
+    {
+        return 0;
+    }
+    return option == 0 ? TeamTypeCost : TeamOptionCost;
+}
+
+bool TeamOptionOwned(const CampaignState& state, TeamType type, int option)
+{
+    if (option < 0 || option >= int(TeamOptions(type).size()))
+    {
+        return false;
+    }
+    if (option == 0 && !TeamTypeBought(type))
+    {
+        return true;
+    }
+    return Unlocked(state, TeamUnlockId(type, option));
+}
+
+std::string BuyTeamOption(CampaignState& state, TeamType type, int option)
+{
+    if (TeamOptionOwned(state, type, option))
+    {
+        return "";
+    }
+    if (option > 0 && !TeamOptionOwned(state, type, 0))
+    {
+        return std::string("buy the ") + TeamTypeName(type) + " team first";
+    }
+    const int price = TeamOptionPrice(state, type, option);
+    if (state.requisition < price)
+    {
+        return "needs " + std::to_string(price) + " requisition";
+    }
+    state.requisition -= price;
+    state.unlocked.push_back(TeamUnlockId(type, option));
+    return "";
+}
+
+std::vector<KitMan> TeamKitMen(TeamType type, int option)
+{
+    const KitMan rifle{"SoldierWB", "", false};
+    switch (type)
+    {
+        case TeamType::Grenadier:
+            return option == 1 ? std::vector<KitMan>{{"SoldierWG", "", false},
+                                                     {"SoldierWG", "", false},
+                                                     {"SoldierWB", "GR_MM1", false},
+                                                     {"SoldierWB", "GR_MM1", false}}
+                               : std::vector<KitMan>(4, {"SoldierWG", "", false});
+        case TeamType::Support:
+            return {{"SoldierWMG", option == 2 ? "GR_M240" : "GR_M249", false},
+                    {"SoldierWMG", option >= 1 ? "GR_M240" : "GR_M249", false},
+                    rifle,
+                    rifle};
+        case TeamType::AT:
+            return option == 1 ? std::vector<KitMan>{{"SoldierWB", "CarlGustavLauncher", true},
+                                                     {"SoldierWB", "GR_CarlGustavRounds", true},
+                                                     {"SoldierWB", "CarlGustavLauncher", true},
+                                                     {"SoldierWB", "GR_CarlGustavRounds", true}}
+                               : std::vector<KitMan>(4, {"SoldierWLAW", "", false});
+        case TeamType::AA:
+            return option == 1 ? std::vector<KitMan>(4, {"SoldierWAA", "", false})
+                               : std::vector<KitMan>{{"SoldierWAA", "", false}, {"SoldierWAA", "", false}, rifle, rifle};
+        case TeamType::Heavy:
+            return {{"SoldierWB", "GR_M2Receiver", true},
+                    {"SoldierWB", "GR_M2Tripod", true},
+                    {"SoldierWB", "GR_M2Ammo", true},
+                    rifle};
+        case TeamType::Sniper:
+        {
+            const char* rifleClass = option == 1 ? "GR_SR25" : option == 2 ? "GR_M82" : "GR_M24";
+            return {{"SoldierWSniper", rifleClass, false}, {"SoldierWSniper", rifleClass, false}, rifle, rifle};
+        }
+        default:
+            return std::vector<KitMan>(4, rifle);
+    }
+}
+
 const char* DeltaName(DeltaKind kind)
 {
     return kind == DeltaKind::Mortar ? "a mortar" : kind == DeltaKind::Stinger ? "Stingers" : "the M2";
@@ -3338,6 +3453,8 @@ std::string Save(const CampaignState& s)
     o << "rank " << s.rank << " " << s.rankPoints << " " << s.promotedTo << "\n";
     o << "casgrounded " << s.casGrounded[0] << " " << s.casGrounded[1] << " " << s.casGrounded[2] << " "
       << s.casGrounded[3] << "\n";
+    o << "supportkits " << s.supportKit[0][0] << " " << s.supportKit[0][1] << " " << s.supportKit[1][0] << " "
+      << s.supportKit[1][1] << "\n";
     for (const Downed& d : s.downed)
     {
         o << "downed " << d.id << " " << int(d.side) << " " << d.pos.x << " " << d.pos.z << " " << d.crew << " " << d.at
@@ -3496,6 +3613,10 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "lastcounter")
         {
             ls >> s.lastCounterattackTurn;
+        }
+        else if (key == "supportkits")
+        {
+            ls >> s.supportKit[0][0] >> s.supportKit[0][1] >> s.supportKit[1][0] >> s.supportKit[1][1];
         }
         else if (key == "casgrounded")
         {

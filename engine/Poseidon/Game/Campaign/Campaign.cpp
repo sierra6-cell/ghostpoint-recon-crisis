@@ -1358,7 +1358,8 @@ AIGroup* NewGroup(TargetSide side, Pos at)
 // Spawns `count` soldiers of a side round `at` (spread `radius`) as one
 // group, their kinds from `firstType` on in the side's list.
 Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius, float skill, int firstType = 0,
-                   const char* only = nullptr) // (every man of this type)
+                   const char* only = nullptr, // (every man of this type)
+                   const std::vector<const char*>* classes = nullptr) // (each man's)
 {
     Spawned spawned;
     spawned.unitId = unitId;
@@ -1383,8 +1384,9 @@ Spawned SpawnGroup(TargetSide side, int unitId, int count, Pos at, float radius,
         const char* type = (side == TEast && i == 0 && unitId >= 0 && s_state.FindUnit(unitId) &&
                             s_state.FindUnit(unitId)->kind == UnitKind::Headquarters)
                                ? "OfficerE"
-                               : only ? only
-                                      : types[(i + firstType) % 8];
+                               : classes && !classes->empty() ? (*classes)[i % classes->size()]
+                               : only                         ? only
+                                                              : types[(i + firstType) % 8];
         ::CreateUnit(group, type, ToVector(p), "", skill, i == 0 ? RankSergeant : RankPrivate);
     }
     ApplySquadWeaponLooks(group); // (the Russians' AK-74s, as in a placed mission)
@@ -3385,7 +3387,43 @@ void BuildMission()
         {
             const Pos at{lz.x + 12.f * t, lz.z};
             // (sharper than the enemy's 0.5: they see and react sooner)
-            Spawned support = SpawnGroup(TWest, -1, FireTeam, at, 6, 0.7f, t * FireTeam);
+            // (an SFC's: the kit he picked for the squad)
+            std::vector<KitMan> kit;
+            std::vector<const char*> classes;
+            if (s_state.rank >= TeamKitRank && t < 2)
+            {
+                // (an option not bought: the type's own; a type not bought: riflemen)
+                TeamType type = TeamType(std::clamp(s_state.supportKit[t][0], 0, TeamTypeCount - 1));
+                int option = s_state.supportKit[t][1];
+                if (!TeamOptionOwned(s_state, type, option))
+                {
+                    option = 0;
+                    type = TeamOptionOwned(s_state, type, 0) ? type : TeamType::Rifle;
+                }
+                s_state.supportKit[t][0] = int(type);
+                s_state.supportKit[t][1] = option;
+                kit = TeamKitMen(type, option);
+                for (const KitMan& k : kit)
+                {
+                    classes.push_back(k.soldierClass);
+                }
+            }
+            Spawned support = SpawnGroup(TWest, -1, FireTeam, at, 6, 0.7f, t * FireTeam, nullptr,
+                                         classes.empty() ? nullptr : &classes);
+            for (size_t k = 0; k < kit.size() && k < support.soldiers.size(); k++)
+            {
+                if (*kit[k].weapon)
+                {
+                    WeaponSelect::ReplaceWeapon(support.soldiers[k].GetLink(), kit[k].launcher, kit[k].weapon,
+                                                kit[k].launcher ? 2 : 6);
+                }
+            }
+            if (!kit.empty())
+            {
+                LOG_INFO(Mission, "Campaign: {} as {} ({})", FireTeamCallsign(t),
+                         TeamTypeName(TeamType(s_state.supportKit[t][0])),
+                         TeamOptions(TeamType(s_state.supportKit[t][0]))[s_state.supportKit[t][1]]);
+            }
             Equip(support.group, night);
             Squad squad;
             squad.index = t;
@@ -8054,6 +8092,97 @@ void RosterAssign(int id, int team)
     OpenGear(SquadIdOf(id));
 }
 
+// The gear screen's other squads (an SFC's): each fire team's type and
+// option, the options not yet bought with their price and a Buy button.
+void DrawSupportKits()
+{
+    ImGui::Spacing();
+    ImGui::TextColored(ImColor(GreenTheme::Accent), "BRAVO / CHARLIE");
+    const int teams = std::min(2, std::max(1, s_mission.friendlySupport / FireTeam));
+    for (int t = 0; t < teams; t++)
+    {
+        ImGui::PushID(2000 + t);
+        int& type = s_state.supportKit[t][0];
+        int& option = s_state.supportKit[t][1];
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextColored(ImColor(GreenTheme::Ink), "%s", FireTeamCallsign(t).c_str());
+        ImGui::SameLine(80);
+        ImGui::SetNextItemWidth(110);
+        const char* types[TeamTypeCount];
+        for (int k = 0; k < TeamTypeCount; k++)
+        {
+            types[k] = TeamTypeName(TeamType(k));
+        }
+        static int pickType[2] = {-1, -1}, pickOption[2] = {-1, -1};
+        int shownType = pickType[t] >= 0 ? pickType[t] : type;
+        if (ImGui::Combo("##type", &shownType, types, TeamTypeCount))
+        {
+            pickType[t] = shownType;
+            pickOption[t] = 0;
+        }
+        const std::vector<const char*>& options = TeamOptions(TeamType(shownType));
+        int shownOption = std::clamp(pickOption[t] >= 0 ? pickOption[t] : option, 0, int(options.size()) - 1);
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(170);
+        std::vector<std::string> labels;
+        for (int o = 0; o < int(options.size()); o++)
+        {
+            const int price = TeamOptionPrice(s_state, TeamType(shownType), o);
+            labels.push_back(std::string(options[o]) + (price > 0 ? " (" + std::to_string(price) + ")" : ""));
+        }
+        if (ImGui::BeginCombo("##option", labels[shownOption].c_str()))
+        {
+            for (int o = 0; o < int(labels.size()); o++)
+            {
+                if (ImGui::Selectable(labels[o].c_str(), o == shownOption))
+                {
+                    pickType[t] = shownType;
+                    pickOption[t] = o;
+                    shownOption = o;
+                }
+            }
+            ImGui::EndCombo();
+        }
+        // owned: the squad's kit; not yet: bought first
+        if (TeamOptionOwned(s_state, TeamType(shownType), shownOption))
+        {
+            if (type != shownType || option != shownOption)
+            {
+                type = shownType;
+                option = shownOption;
+                WriteSave();
+            }
+            pickType[t] = pickOption[t] = -1;
+        }
+        else
+        {
+            ImGui::SameLine();
+            const std::string why = s_state.requisition < TeamOptionPrice(s_state, TeamType(shownType), shownOption)
+                                        ? "not enough requisition"
+                                        : "";
+            ImGui::BeginDisabled(!why.empty());
+            if (ImGui::SmallButton("Buy"))
+            {
+                const std::string err = BuyTeamOption(s_state, TeamType(shownType), shownOption);
+                if (err.empty())
+                {
+                    type = shownType;
+                    option = shownOption;
+                    pickType[t] = pickOption[t] = -1;
+                    WriteSave();
+                }
+            }
+            ImGui::EndDisabled();
+            if (!why.empty())
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(ImColor(GreenTheme::Dim), "%s", why.c_str());
+            }
+        }
+        ImGui::PopID();
+    }
+}
+
 // The gear screen for the squad: the roster's teams, each man's loadout.
 void OpenGear(int selectSquadId)
 {
@@ -8061,6 +8190,8 @@ void OpenGear(int selectSquadId)
     WeaponSelect::SetSquadHeader(DrawRankHeader);
     WeaponSelect::SetRoster(RosterView, RosterAssign, MaxTeam(s_state.rank));
     WeaponSelect::SetSquadNote([]() { return InsertionText(MissionInsertion(s_mission), TeamMen()); });
+    WeaponSelect::SetSupportPanel(s_state.rank >= TeamKitRank && s_mission.friendlySupport > 0 ? DrawSupportKits
+                                                                                                : nullptr);
     WeaponSelect::SelectUnit(selectSquadId);
     WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption, nullptr);
 }

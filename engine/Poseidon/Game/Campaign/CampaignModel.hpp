@@ -479,6 +479,8 @@ struct CampaignState
     int eastAlertUntil = -1;
     // close air support lost: the assaults each aircraft sits out still (by CasAircraft)
     int casGrounded[4] = {0, 0, 0, 0};
+    // an SFC's choice of the other squads' kit (Bravo, Charlie): TeamType and option
+    int supportKit[2][2] = {{0, 0}, {0, 0}};
     // the player's rank, his points toward the next one, and a promotion to
     // tell him of before the next mission (-1: none)
     int rank = 0;
@@ -788,6 +790,40 @@ constexpr int DeltaRank = 1; // SPC
 constexpr int MortarMissions = 4;
 constexpr float MortarRange = 3500;
 const char* DeltaName(DeltaKind kind); // "the M2", "a mortar", "Stingers"
+
+// The other squads' fire teams (Bravo, Charlie), whose kit an SFC (and up)
+// picks: the team's type, then its option. Each type's first option comes
+// with it (heavy support and snipers are bought first, TeamTypeCost); each
+// other option is bought once (TeamOptionCost).
+enum class TeamType
+{
+    Rifle,
+    Grenadier,
+    Support,
+    AT,
+    AA,
+    Heavy,
+    Sniper,
+};
+constexpr int TeamTypeCount = 7;
+constexpr int TeamKitRank = 4; // SFC
+constexpr int TeamTypeCost = 200;
+constexpr int TeamOptionCost = 100;
+const char* TeamTypeName(TeamType type);
+const std::vector<const char*>& TeamOptions(TeamType type);
+bool TeamOptionOwned(const CampaignState& state, TeamType type, int option);
+// "" when bought; else why not (not enough requisition, ...)
+std::string BuyTeamOption(CampaignState& state, TeamType type, int option);
+int TeamOptionPrice(const CampaignState& state, TeamType type, int option); // 0: owned
+// Each man of a fire team of that kit: his soldier class, the weapon he is
+// given instead of his class's own ("": his own), in which slot.
+struct KitMan
+{
+    const char* soldierClass;
+    const char* weapon;
+    bool launcher;
+};
+std::vector<KitMan> TeamKitMen(TeamType type, int option);
 
 // --- close air support ---------------------------------------------------------------
 

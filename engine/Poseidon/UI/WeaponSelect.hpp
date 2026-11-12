@@ -68,6 +68,11 @@ void ApplyAndClose();                        // the picks applied, the screen cl
 // for each frame; null: none.
 using SquadNote = std::string (*)();
 void SetSquadNote(SquadNote note);
+// Drawn (ImGui) under the team panel: the other squads' kit (null: none).
+void SetSupportPanel(void (*draw)());
+// The soldier given `weapon` (with `magazines` of it) instead of his own
+// primary weapon (or launcher).
+void ReplaceWeapon(EntityAI* ai, bool launcher, const std::string& weapon, int magazines);
 bool OpenFor(AIGroup* group, WeaponFilter allowed = nullptr, OptionFilter options = nullptr,
              KitFilter kits = nullptr);
 // A soldier's picks, by his ID in the group: his class, and for each slot

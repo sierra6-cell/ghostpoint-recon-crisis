@@ -886,11 +886,26 @@ void SkipStart()
 namespace
 {
 SquadNote s_squadNote = nullptr;
+void (*s_supportPanel)() = nullptr;
 }
 
 void SetSquadNote(SquadNote note)
 {
     s_squadNote = note;
+}
+
+void SetSupportPanel(void (*draw)())
+{
+    s_supportPanel = draw;
+}
+
+void ReplaceWeapon(EntityAI* ai, bool launcher, const std::string& weapon, int magazines)
+{
+    if (!ai || weapon.empty() || !WeaponTypes.New(weapon.c_str()))
+    {
+        return;
+    }
+    Swap(ai, WeaponIn(ai, launcher ? MaskSlotSecondary : MaskSlotPrimary), weapon, {magazines, 6});
 }
 
 void ApplyAndClose()
@@ -1318,6 +1333,10 @@ void Draw()
                 d->AddRect(at, ImVec2(at.x + size.x + 16, at.y + size.y + 10), GreenTheme::Line);
                 d->AddText(ImVec2(at.x + 8, at.y + 5), GreenTheme::Accent, note.c_str());
                 ImGui::Dummy(ImVec2(size.x + 16, size.y + 12));
+            }
+            if (s_supportPanel)
+            {
+                s_supportPanel();
             }
         }
         for (size_t i = 0; !s_rosterList && i < s_entries.size(); i++)
