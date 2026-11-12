@@ -122,6 +122,10 @@ void AmmoType::Load(const ParamEntry& par)
     GET_PAR(airLock);
     GET_PAR(manualControl);
     GET_PAR(explosive);
+    if (const ParamEntry* e = par.FindEntry("mclos"))
+    {
+        mclos = int(*e) != 0;
+    }
 
     if (const ParamEntry* pellets = par.FindEntry("pellets"))
     {

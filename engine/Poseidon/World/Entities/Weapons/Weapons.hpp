@@ -66,6 +66,9 @@ class AmmoType: public VehicleNonAIType
 	bool laserLock;
 	bool airLock;
 	bool manualControl;
+	// MCLOS (the Malyutka's): the launcher's turret held still once it is
+	// fired, the gunner's aim steering the missile alone
+	bool mclos = false;
 	bool explosive;
 
 	Ref<Texture> _texture;

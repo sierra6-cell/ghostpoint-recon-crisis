@@ -1104,6 +1104,10 @@ public:
 	virtual bool CheckFriendlyFire( int weapon, Target *target ) const;
 	// a weapon the commander fires (his own machine gun), not the gunner
 	virtual bool CommandersWeapon(int weapon) const {return false;}
+	// A command-guided missile's guidance (SACLOS, MCLOS): the line the player
+	// gunner's sight holds, from where the missile is watched; false when no
+	// player guides it (an AI gunner's homes on his target)
+	virtual bool MissileSight(Vector3& from, Vector3& dir) const {return false;}
 	// a friend on the line of fire to `at` (or just past it)
 	bool FriendlyInLine(Vector3Par at) const;
 	//! Check if target is in weapon fire angle

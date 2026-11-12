@@ -1636,7 +1636,21 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
     {
         Vector3 cmdDir;
         float estT = 0.3;
-        if (_controlDirectionSet && !_target)
+        // command guidance (SACLOS, MCLOS): on the player gunner's sight line,
+        // a little ahead of where it is along it
+        bool commanded = false;
+        if (Type()->manualControl && _parent)
+        {
+            Vector3 from, dir;
+            if (_parent->MissileSight(from, dir))
+            {
+                const float along = (Position() - from).Size();
+                _controlDirection = from + dir * (along + 80);
+                _controlDirectionSet = true;
+                commanded = true;
+            }
+        }
+        if (_controlDirectionSet && (!_target || commanded))
         {
             cmdDir = _controlDirection - Position();
         }

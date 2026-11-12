@@ -1932,10 +1932,17 @@ bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, 
     const AmmoType* type = mode ? mode->_ammo : nullptr;
 
     // a launcher fixed to the airframe: only with the target near the nose
-    if (const float cone = MissileLaunchCone(); cone > 0 && target)
+    // (a player gunner's command-guided missile with nothing locked: his sight
+    // near the nose)
+    if (const float cone = MissileLaunchCone(); cone > 0)
     {
-        Vector3 toTarget = target->AimingPosition() - Position();
-        if (toTarget.SquareSize() > 1 && toTarget.Normalized().DotProduct(Direction()) < std::cos(cone))
+        Vector3 toTarget = target ? target->AimingPosition() - Position() : VZero;
+        Vector3 sightFrom, sightDir;
+        if (!target && type && type->manualControl && MissileSight(sightFrom, sightDir))
+        {
+            toTarget = sightDir;
+        }
+        if (toTarget.SquareSize() > 1e-6f && toTarget.Normalized().DotProduct(Direction()) < std::cos(cone))
         {
             return false;
         }

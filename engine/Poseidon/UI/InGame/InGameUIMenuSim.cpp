@@ -1475,6 +1475,28 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             int weapon = vehicle->SelectedWeapon();
             weapon = ValidateWeapon(vehicle, weapon);
 
+            // a static weapon in its sights (the gunner's view): W and S, A and D
+            // (or the turn keys) nudge the aim finely, a degree a second
+            if (cam == CamGunner && vehicle->GetType()->GetMaxSpeed() < 2)
+            {
+                const float up = input.GetAction(UAMoveForward) - input.GetAction(UAMoveBack);
+                const float right = input.GetAction(UAMoveRight) - input.GetAction(UAMoveLeft) +
+                                    input.GetAction(UATurnRight) - input.GetAction(UATurnLeft);
+                if (std::fabs(up) > 0.01f || std::fabs(right) > 0.01f)
+                {
+                    const float step = 0.01745f * deltaT; // (1 degree a second)
+                    const Vector3 dir = GetCursorDirection();
+                    Vector3 side = VUp.CrossProduct(dir);
+                    if (side.SquareSize() > 1e-6f)
+                    {
+                        side.Normalize();
+                        Vector3 nudged = dir + side * (right * step) + VUp * (up * step);
+                        nudged.Normalize();
+                        SetCursorDirection(nudged);
+                    }
+                }
+            }
+
             Vector3 weaponDir = GetCursorDirection();
             if (weaponDir.Distance2(vehicle->GetWeaponDirectionWanted(weapon)) > threshold2)
             {

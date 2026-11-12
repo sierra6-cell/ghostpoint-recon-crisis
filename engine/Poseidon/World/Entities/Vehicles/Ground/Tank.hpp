@@ -261,6 +261,8 @@ class Tank: public TankOrCar
 	int CommanderGunSlot() const override;
 	bool CommanderMansGun() const override;
 	bool CommandersWeapon(int weapon) const override {return weapon >= 0 && weapon == CommanderGunSlot();}
+	bool MissileSight(Vector3& from, Vector3& dir) const override;
+	Vector3 _guideSight = VZero; // the player gunner's aim (MissileSight)
 	Vector3 GetWeaponCenter( int weapon ) const override;
 
 	Vector3 GetEyeDirection() const override;

@@ -5177,6 +5177,8 @@ const char* const WeaponBases[][2] = {
     {"RPGLauncher", "LAWLauncher"},
     {"CarlGustavLauncher", "LAWLauncher"},
     {"AT4Launcher", "CarlGustavLauncher"},
+    {"AT3Launcher", "CarlGustavLauncher"},
+    {"HellfireLauncher", "AT3Launcher"}, // (the stock vehicles' TOW: GR_TOWLauncher's)
     {PistolBase, "Riffle"}, // defined by the mod, not redeclared
 };
 
@@ -10453,6 +10455,37 @@ const char* BuckshotConfig = "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tcl
 // The M203's own rounds besides frag and the flares (the gear screen's round
 // mix: WeaponSelect ExtraRounds): smoke, and buckshot, one round a load, its
 // pellets at 270 m/s.
+// Command-guided anti-tank missiles (GuidedAmmoConfig): the AH-1's TOW; the
+// T-72's and T-80's 9M119 Svir fired from the 120 mm gun (four with the
+// gun's rounds).
+const char* GuidedWeaponsConfig =
+    "\tclass HellfireLauncherCobra: HellfireLauncher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t\tdisplayName=\"TOW\";\n"
+    "\t\tdisplayNameMagazine=\"TOW\";\n\t\tshortNameMagazine=\"TOW\";\n\t};\n"
+    "\tclass Shell73: Default\n\t{\n\t};\n\tclass Shell105: Shell73\n\t{\n\t};\n\tclass Shell120: Shell105\n\t{\n\t};\n"
+    "\tclass Heat120: Shell120\n\t{\n\t};\n\tclass Gun73: Default\n\t{\n\t};\n\tclass Gun105: Gun73\n\t{\n\t};\n"
+    "\tclass Gun120: Gun105\n\t{\n\t\tmagazines[]={\"Heat120\",\"Shell120\",\"GR_Svir120\"};\n\t};\n"
+    "\tclass GR_Svir120: Heat120\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n\t\tammo=\"GR_SvirAmmo\";\n"
+    "\t\tcount=4;\n\t\tinitSpeed=150;\n\t\tdisplayName=\"9M119 Svir\";\n\t\tdisplayNameMagazine=\"9M119 Svir\";\n"
+    "\t\tshortNameMagazine=\"Svir\";\n\t};\n";
+
+// Their rounds (CfgAmmo): SACLOS, wire or radio command (manualControl: the
+// player gunner's sight line steers it, Tank::AimWeapon; an AI gunner's homes
+// on his target while he can guide it): the TOW, the Shturm (the Mi-24's AT6),
+// the Spigot (the BMP-2's), the Svir; MCLOS, the Malyutka (the BMP-1's AT3:
+// the turret held, the gunner's aim alone steering it).
+const char* GuidedAmmoConfig =
+    "\tclass Hellfire: AT3\n\t{\n\t\tmclos=0;\n\t};\n"
+    "\tclass GR_MalyutkaAmmo: AT3\n\t{\n\t\tmclos=1;\n\t\tmanualControl=1;\n\t\tirLock=0;\n\t\tmaxControlRange=3000;\n"
+    "\t\tmaxSpeed=120;\n\t\tmaneuvrability=4;\n\t};\n"
+    "\tclass GR_SpigotAmmo: AT3\n\t{\n\t\thit=600;\n\t\tmclos=0;\n\t\tmanualControl=1;\n\t\tirLock=0;\n"
+    "\t\tmaxControlRange=2500;\n\t\tmaxSpeed=185;\n\t\tmaneuvrability=8;\n\t};\n"
+    "\tclass GR_TOWAmmo: Hellfire\n\t{\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n\t\tmaxControlRange=3750;\n"
+    "\t\tmaxSpeed=280;\n\t\tmaneuvrability=10;\n\t};\n"
+    "\tclass GR_SvirAmmo: Hellfire\n\t{\n\t\thit=700;\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n"
+    "\t\tmaxControlRange=4000;\n\t\tmaxSpeed=350;\n\t\tmaneuvrability=10;\n\t};\n"
+    "\tclass AT6: Hellfire\n\t{\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n\t\tmaxControlRange=5000;\n"
+    "\t\tmaxSpeed=400;\n\t\tmaneuvrability=10;\n\t};\n";
+
 const char* M203RoundsConfig =
     "\tclass GR_M203Smoke: GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
     "\t\tdisplayName=\"40 mm smoke\";\n\t\tdisplayNameMagazine=\"40 mm smoke\";\n\t\tshortNameMagazine=\"Smoke\";\n"
@@ -12904,11 +12937,13 @@ std::string BuildCrewServedParts()
         << "\t\tshortNameMagazine=\"NSV box\";\n\t\tcount=50;\n\t\treloadTime=0.087;\n\t\tmagazineReloadTime=6;\n"
         << "\t\tsightRangeMax=2000;\n\t};\n";
     // the TOW on its tripod (GR_TOW): one missile at a time (the Hellfire's
-    // round, the TOW's model), a long reload
-    cfg << "\tclass GR_TOWLauncher: CarlGustavLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=0;\n"
+    // round, the TOW's model), a long reload; the stock vehicles' TOW launcher's
+    // (its scope: a weapon a vehicle may be given, its TOW report)
+    cfg << "\tclass GR_TOWLauncher: HellfireLauncher\n\t{\n"
         << "\t\tdisplayName=\"M220 TOW\";\n\t\tdisplayNameMagazine=\"TOW\";\n\t\tshortNameMagazine=\"TOW\";\n"
-        << "\t\tammo=\"Hellfire\";\n\t\tcount=1;\n\t\tinitSpeed=80;\n\t\tmagazineReloadTime=20;\n"
-        << "\t\treloadTime=20;\n\t};\n"; // (the Carl Gustav's report)
+        << "\t\tammo=\"GR_TOWAmmo\";\n\t\tcount=1;\n\t\tinitSpeed=80;\n\t\tmagazineReloadTime=20;\n"
+        << "\t\treloadTime=0.5;\n\t};\n"; // (one missile a magazine: the 20 s its reload)
+    cfg << GuidedWeaponsConfig;
     // the T-72 commander's NSVT on his cupola (CfgVehicles T72 commanderWeapon)
     cfg << "\tclass GR_NSVT: GR_NSVMG\n\t{\n\t\tdisplayName=\"NSVT\";\n\t\tdisplayNameMagazine=\"NSVT box (50)\";\n"
         << "\t\tshortNameMagazine=\"NSVT box\";\n\t\tmagazineReloadTime=8;\n\t};\n";
@@ -12950,6 +12985,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             // at 42 degrees, 150 m at 8.3 degrees of elevation, as the real
             // quadrant sights read
             cfg << "\t\tinitSpeed=76;\n\t\tbulletAirFriction=-0.001;\n";
+        }
+        if (std::string(b[0]) == "AT3Launcher")
+        {
+            cfg << "\t\tammo=\"GR_MalyutkaAmmo\";\n"; // (the BMP-1's: MCLOS, GuidedMissilesConfig)
         }
         cfg << "\t};\n";
     }
@@ -16195,8 +16234,8 @@ void SetupMod(CLI::App& gr)
                     stock << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n"
                              "\tclass RussianTank: Tank\n\t{\n\t};\n"
                              "\tclass T72: RussianTank\n\t{\n\t\tweapons[]={\"Gun120\",\"MachineGun7_6\",\"GR_NSVT\"};\n"
-                             "\t\tmagazines[]={\"Heat120\",\"Shell120\",\"MachineGun7_6\",\"GR_NSVT\",\"GR_NSVT\","
-                             "\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\"};\n"
+                             "\t\tmagazines[]={\"Heat120\",\"Shell120\",\"GR_Svir120\",\"MachineGun7_6\",\"GR_NSVT\","
+                             "\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\"};\n"
                              "\t\tcommanderWeapon=\"GR_NSVT\";\n"
                              "\t\tclass ComTurret\n\t\t{\n\t\t\tturretAxis=\"OsaVelitele\";\n"
                              "\t\t\tgunAxis=\"OsaHlavneVelitele\";\n"
@@ -16311,6 +16350,8 @@ void SetupMod(CLI::App& gr)
                               << ";\n\t\tsideAirFriction=" << round->airFriction
                               << ";\n\t\tirLock=0;\n\t\tmanualControl=0;\n\t\tmaxControlRange=0;\n\t\tmaneuvrability=0;\n\t};\n";
                     }
+                    // the command-guided anti-tank missiles (GuidedAmmoConfig)
+                    stock << GuidedAmmoConfig;
                     // the Stinger and Strela: guided (and locking) out to 3 km
                     stock << "\tclass AA: CarlGustav\n\t{\n\t\tmaxControlRange=3000;\n\t};\n";
                     stock << "\tclass AT4: CarlGustav\n\t{\n\t\tthrustTime=1.5;\n\t\tthrust=300;\n\t\tmaxSpeed=200;\n"
@@ -16404,6 +16445,9 @@ void SetupMod(CLI::App& gr)
                         // the stock static M2's gunner view across the whole screen (iron
                         // sights, not a periscope: no bars at the sides)
                         final << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n"
+                                 "\tclass RussianTank: Tank\n\t{\n\t};\n"
+                                 "\tclass T80: RussianTank\n\t{\n\t\tmagazines[]={\"Heat120\",\"Shell120\",\"GR_Svir120\","
+                                 "\"MachineGun12_7\"};\n\t};\n"
                                  "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t};\n"
                                  "\tclass M2StaticMG: M113\n\t{\n\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n\t};\n";
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
@@ -16436,6 +16480,12 @@ void SetupMod(CLI::App& gr)
                                   << "\";\n\t\topticsZoomMin=" << spec.zoom << ";\n\t\topticsZoomMax=" << spec.zoom
                                   << ";\n\t};\n";
                         }
+                        // the BMP-2's missiles: the Spigot (9M111 Fagot, SACLOS), not the stock Malyutka
+                        final << "\tclass LAWLauncher: Default\n\t{\n\t};\n\tclass CarlGustavLauncher: LAWLauncher\n\t{\n\t};\n"
+                                 "\tclass AT3Launcher: CarlGustavLauncher\n\t{\n\t};\n"
+                                 "\tclass HellfireLauncherBMP2: AT3Launcher\n\t{\n\t\tammo=\"GR_SpigotAmmo\";\n"
+                                 "\t\tdisplayName=\"9M111 Fagot\";\n\t\tdisplayNameMagazine=\"9M111\";\n"
+                                 "\t\tshortNameMagazine=\"9M111\";\n\t};\n";
                         final << "};\n";
                         std::ofstream(bin / "config-final.cpp") << final.str();
                     }

@@ -245,29 +245,39 @@ bool Tank::AimWeapon(int weapon, Vector3Par direction)
         weapon = 0;
     }
     SelectWeapon(weapon);
+    // the player's guided missile in flight (wire- or radio-command):
+    // SACLOS, kept on the line of his sight at its own range; MCLOS (the
+    // Malyutka), the turret held where it fired and his aim steering it
+    Missile* guided = Gunner() && Gunner()->QIsManual() ? dyn_cast<Missile, Vehicle>(_lastShot) : nullptr;
+    if (guided && !guided->Type()->manualControl)
+    {
+        guided = nullptr;
+    }
+    const bool mclos = guided && guided->Type()->mclos;
     // move turret/gun accordingly to direction
     Vector3 relDir(VMultiply, DirWorldToModel(), direction);
-    // calculate current gun direction
-    // compensate for neutral gun position
-
-    _mainTurret.Aim(Type()->_mainTurret, relDir);
-
-    if (Gunner() && Gunner()->QIsManual())
+    if (!mclos)
     {
-        // advanced missile control
-        // check if last shot is missile
-        // check if we have still selected missile
-        // const MagazineSlot &slot = GetMagazineSlot(weapon);
-        // if (slot._magazine && slot._m
-        Missile* missile = dyn_cast<Missile, Vehicle>(_lastShot);
-        if (missile)
-        {
-            // check cursor position
-            Vector3 dir = Position() + GetWeaponDirection(weapon) * 1500;
-            missile->SetControlDirection(dir);
-        }
+        _mainTurret.Aim(Type()->_mainTurret, relDir);
     }
 
+    // (the line the missile is kept on: MissileSight)
+    if (Gunner() && Gunner()->QIsManual() && direction.SquareSize() > 1e-6f)
+    {
+        _guideSight = direction.Normalized();
+    }
+
+    return true;
+}
+
+bool Tank::MissileSight(Vector3& from, Vector3& dir) const
+{
+    if (!Gunner() || !Gunner()->QIsManual() || _guideSight.SquareSize() < 0.5f)
+    {
+        return false;
+    }
+    from = PositionModelToWorld(GunTurretTransform().FastTransform(Type()->_missilePos));
+    dir = _guideSight;
     return true;
 }
 

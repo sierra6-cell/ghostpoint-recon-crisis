@@ -63,6 +63,23 @@ bool HelicopterAuto::AimWeapon(int weapon, Vector3Par direction)
     {
         CancelStop();
     }
+    // the player gunner's aim: the line his guided missiles are kept on (the
+    // AH-1's TOW, the Mi-24's Shturm: MissileSight)
+    if (Gunner() && Gunner()->QIsManual() && direction.SquareSize() > 1e-6f)
+    {
+        _guideSight = direction.Normalized();
+    }
+    return true;
+}
+
+bool HelicopterAuto::MissileSight(Vector3& from, Vector3& dir) const
+{
+    if (!Gunner() || !Gunner()->QIsManual() || _guideSight.SquareSize() < 0.5f)
+    {
+        return false;
+    }
+    from = Position();
+    dir = _guideSight;
     return true;
 }
 
@@ -425,6 +442,12 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
     _dirCompensate = 0; // low heading compensation
     _forceDive = 1;
     _forceBank = 1;
+    // the mouse as the cyclic (flying from inside, no joystick): it moves the
+    // stick, which banks and pitches the helicopter directly (no cursor for
+    // it to chase); W and S the collective, A and D the pedals (neither the
+    // cyclic any longer)
+    const bool mouseCyclic = !input.IsJoystickActive() && !_hoveringAutopilot && IsGunner(GWorld->GetCameraType()) &&
+                             input.IsMouseTurnActive() && !input.IsLookAroundEnabled();
 
     if (input.IsJoystickThrustActive())
     {
@@ -438,7 +461,8 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
         float surfaceY = GLOB_LAND->SurfaceYAboveWater(position[0], position[2]);
         float curHeight = position.Y() - surfaceY;
         const float predictTime = 2.0;
-        float moveUp = input.GetAction(ctx, UAMoveUp);
+        float moveUp = input.GetAction(ctx, UAMoveUp) +
+                       (mouseCyclic ? input.GetMoveForward(ctx) + input.GetMoveFastForward(ctx) : 0.0f);
         if (moveUp)
         {
             // (in the air the engine is started from the action menu: the
@@ -461,7 +485,7 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
                 _pilotHeight = curHeight + _speed[1] * predictTime, _pressedUp = false;
             }
         }
-        float moveDown = input.GetAction(ctx, UAMoveDown);
+        float moveDown = input.GetAction(ctx, UAMoveDown) + (mouseCyclic ? input.GetAction(ctx, UAMoveBack) : 0.0f);
         if (moveDown)
         {
             if (!_pressedDown)
@@ -500,6 +524,32 @@ void HelicopterAuto::KeyboardPilot(AIUnit* unit, float deltaT)
     if (input.IsJoystickActive())
     {
         JoystickDirPilot(deltaT);
+    }
+    else if (mouseCyclic)
+    {
+        // the stick: where the mouse moves it, held there (drifting back to
+        // the middle only once the mouse has been still a while)
+        const float dx = input.GetMouseDeltaX(), dy = input.GetMouseDeltaY();
+        const float gain = 0.004f;
+        _cyclicX = std::clamp(_cyclicX + dx * gain, -1.0f, 1.0f);
+        _cyclicY = std::clamp(_cyclicY - dy * gain, -1.0f, 1.0f);
+        _cyclicStill = std::fabs(dx) + std::fabs(dy) > 0 ? 0 : _cyclicStill + deltaT;
+        if (_cyclicStill > 0.6f)
+        {
+            const float back = 1 - std::min(1.0f, deltaT * 0.4f);
+            _cyclicX *= back;
+            _cyclicY *= back;
+        }
+        _pilotSpeedHelper = false;
+        _pilotDirHelper = false;
+        _avoidBankJitter = false;
+        _bankWanted = std::clamp(-_cyclicX * 0.4f, -0.4f, 0.4f); // (a bank to the left positive)
+        _diveWanted = std::clamp(-_cyclicY * 0.7f, -0.7f, 0.45f);
+        _pilotDive = _diveWanted;
+        _backRotorWanted = (input.GetAction(ctx, UAMoveLeft) + input.GetAction(ctx, UATurnLeft)) -
+                           (input.GetAction(ctx, UAMoveRight) + input.GetAction(ctx, UATurnRight));
+        saturate(_backRotorWanted, -1, +1);
+        Limit(_pilotSpeed[2], -10, +Type()->GetMaxSpeedMs());
     }
     else
     {
