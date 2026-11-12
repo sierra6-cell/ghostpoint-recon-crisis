@@ -2059,7 +2059,10 @@ int SquadVehicleCost(SquadVehicle v)
 
 const char* DeltaName(DeltaKind kind)
 {
-    return kind == DeltaKind::Mortar ? "a mortar" : kind == DeltaKind::Stinger ? "Stingers" : "the M2";
+    return kind == DeltaKind::Mortar    ? "a mortar"
+           : kind == DeltaKind::Stinger ? "Stingers"
+           : kind == DeltaKind::TOW     ? "a TOW"
+                                        : "the M2";
 }
 
 const char* RoundName(Round round)

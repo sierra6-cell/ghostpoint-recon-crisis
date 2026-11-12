@@ -329,6 +329,7 @@ std::vector<Pos> s_m2Threats; // enemy it has seen close on the way
 void SpawnM2Team();
 void SpawnDeltaMortar();
 void SpawnDeltaStinger();
+void SpawnDeltaTow();
 bool s_radioOffered = false; // the call to send them in is on the radio
 // the player's call to fall back (an assault): a rally point in the woods
 // back from the objective; the team reaching it ends the mission, failed
@@ -3569,6 +3570,9 @@ void BuildMission()
             case DeltaKind::Stinger:
                 SpawnDeltaStinger();
                 break;
+            case DeltaKind::TOW:
+                SpawnDeltaTow();
+                break;
             default:
                 SpawnM2Team();
                 break;
@@ -5371,6 +5375,37 @@ void SpawnDeltaStinger()
     s_spawned.push_back(std::move(team));
     FixedMarker("gpc_m2", at, "Dot", "ColorBlue", std::string(M2Callsign) + " (Stingers)");
     LOG_INFO(Mission, "Campaign: {} (Stingers) by the insertion point", M2Callsign);
+}
+
+// Delta with a TOW: set up on its tripod at a position overlooking the
+// objective (the M2's support-by-fire position), one man on it, the other
+// two beside it; it fires on the armour it sees.
+void SpawnDeltaTow()
+{
+    s_m2 = Squad();
+    s_m2Phase = M2Phase::None;
+    const Pos at = SupportByFirePosition(s_mission.objective, s_mission.insertion, nullptr);
+    Spawned team = SpawnGroup(TWest, M2Group, 3, Away(at, s_mission.objective, 6), 4, 0.75f, 0, "SoldierWB");
+    if (team.soldiers.empty())
+    {
+        LOG_WARN(Mission, "Campaign: the TOW team could not be made");
+        return;
+    }
+    const float facing = std::atan2(s_mission.objective.x - at.x, s_mission.objective.z - at.z) * 57.29578f;
+    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(team.soldiers[0].GetLink())));
+    Exec("gpcamptow = \"GR_TOW\" createVehicle " + ScriptPos(at) + "; gpcamptow setPos " + ScriptPos(at) +
+         "; gpcamptow setDir " + Num(facing) + "; gpcampman moveInGunner gpcamptow");
+    Waypoints(team.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"RED\"; "
+                          "{_x stop true} forEach units gpcampgroup");
+    s_m2.index = 9;
+    s_m2.name = M2Callsign;
+    s_m2.group = team.group;
+    s_m2.soldiers = team.soldiers;
+    s_m2.position = at;
+    s_spawned.push_back(std::move(team));
+    FixedMarker("gpc_m2", at, "Dot", "ColorBlue", std::string(M2Callsign) + " (TOW)");
+    LOG_INFO(Mission, "Campaign: {} (a TOW) set up {:.0f} m from the objective", M2Callsign,
+             Distance(at, s_mission.objective));
 }
 
 void UpdateM2Team()
@@ -9278,7 +9313,8 @@ void Draw()
                     // objective, a mortar on call, or Stingers over the team)
                     static const char* const kinds[DeltaKindCount] = {"the M2: support by fire",
                                                                       "a mortar: fire missions on call",
-                                                                      "Stingers: air defence"};
+                                                                      "Stingers: air defence",
+                                                                      "a TOW: anti-tank, overlooking the objective"};
                     ImGui::SameLine();
                     ImGui::SetNextItemWidth(260);
                     int kind = o.deltaKind;
@@ -9417,6 +9453,7 @@ void Draw()
                 s_offers[s_selected].m2Team = true;
                 s_offers[s_selected].deltaKind = std::string(delta) == "mortar" ? int(DeltaKind::Mortar)
                                                  : std::string(delta) == "stinger" ? int(DeltaKind::Stinger)
+                                                 : std::string(delta) == "tow"     ? int(DeltaKind::TOW)
                                                                                    : int(DeltaKind::M2);
             }
             if (const char* veh = getenv("GP_TEST_SQUADVEH"); autoStart && veh)

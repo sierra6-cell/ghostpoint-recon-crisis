@@ -11486,6 +11486,7 @@ struct M2MediumPlan
     // a gun turning on its tripod's head, not on a cradle (the NSV): the axes there
     bool hasPivot = false;
     GR::Vec3 pivot;
+    bool noFlash = false; // no muzzle flash (the TOW: the stock M2's would show all the time)
 };
 std::optional<M2MediumPlan> GM2Medium;
 
@@ -11947,7 +11948,10 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                 level--;
             }
             AddMesh(lod, plan.mine.levels.at(level), textureOf);
-            CopySelected(lod, stock, "zasleh", plan.gunShift);
+            if (!plan.noFlash)
+            {
+                CopySelected(lod, stock, "zasleh", plan.gunShift);
+            }
             CopySelected(lod, stock, "proxy:m2gunner.01", plan.seatShift);
         }
         else if (isGeometry || isFire)
@@ -12126,11 +12130,16 @@ std::string BuildM2Medium(const fs::path& staging)
 // back of the gun's sides).
 constexpr float NsvLift = 0.30f;
 constexpr float AgsLift = 0.15f;
-std::optional<M2MediumPlan> GNsv, GAgs;
+std::optional<M2MediumPlan> GNsv, GAgs, GTow;
 constexpr const char* NsvGunnerState = "GR_NSVGunner";
 constexpr const char* NsvGunnerRtm = "v_nsv.rtm";
 constexpr const char* AgsGunnerState = "GR_AGSGunner";
 constexpr const char* AgsGunnerRtm = "v_ags.rtm";
+// The M220 TOW on a tripod (GR_TOW, Delta's anti-tank gun): the user's
+// <mod>\models\tow.blend (a stand-in to be finished: the launch tube on the
+// NSV's tripod, the muzzle +Y, its sight's handles GripLeft and GripRight).
+constexpr const char* TowGunnerState = "GR_TOWGunner";
+constexpr const char* TowGunnerRtm = "v_tow.rtm";
 
 // A static gun modelled on its own (`file` in <mod>\models; see "static" in
 // M2DumpScript), read against the stock M2 (its memory points, muzzle flash and
@@ -12294,7 +12303,8 @@ const char* AgsFireEffects =
 // `extra` lines of its own (AgsFireEffects).
 std::string BuildStaticGun(const std::optional<M2MediumPlan>& plan, const fs::path& staging, const char* file,
                            const char* cls, const char* displayName, const char* weapon, int boxes,
-                           const char* state, const char* action, const char* optics, const char* extra)
+                           const char* state, const char* action, const char* optics, const char* extra,
+                           const char* parent = "M2StaticMGE")
 {
     if (!plan)
     {
@@ -12302,7 +12312,7 @@ std::string BuildStaticGun(const std::optional<M2MediumPlan>& plan, const fs::pa
     }
     WriteGunModel(*plan, staging, file, displayName);
     std::ostringstream cfg;
-    cfg << "\tclass " << cls << ": M2StaticMGE\n\t{\n\t\tscope=2;\n\t\tmodel=\"\\gr\\w\\" << file << "\";\n"
+    cfg << "\tclass " << cls << ": " << parent << "\n\t{\n\t\tscope=2;\n\t\tmodel=\"\\gr\\w\\" << file << "\";\n"
         << "\t\tdisplayName=\"" << displayName << "\";\n\t\tweapons[]={\"" << weapon << "\"};\n\t\tmagazines[]={";
     for (int b = 0; b < boxes; b++)
     {
@@ -12326,7 +12336,7 @@ std::string BuildStaticGun(const std::optional<M2MediumPlan>& plan, const fs::pa
 // 29-round belts).
 std::string BuildEastGuns(const fs::path& staging)
 {
-    if (!GNsv && !GAgs)
+    if (!GNsv && !GAgs && !GTow)
     {
         return "";
     }
@@ -12334,7 +12344,10 @@ std::string BuildEastGuns(const fs::path& staging)
            BuildStaticGun(GNsv, staging, "nsv", "GR_NSV", "NSV (12.7 mm)", "GR_NSVMG", 6, NsvGunnerState,
                           "GRNSVGunner", "\\gr\\w\\pkm_sight", "") +
            BuildStaticGun(GAgs, staging, "ags17", "GR_AGS17", "AGS-17 (30 mm)", "GR_AGS17GL", 4, AgsGunnerState,
-                          "GRAGSGunner", nullptr, AgsFireEffects);
+                          "GRAGSGunner", nullptr, AgsFireEffects) +
+           // (the West's: Delta's TOW, four missiles)
+           BuildStaticGun(GTow, staging, "tow", "GR_TOW", "M220 TOW", "GR_TOWLauncher", 4, TowGunnerState,
+                          "GRTOWGunner", nullptr, "", "M2StaticMG");
 }
 
 // The crew-served weapons' carried parts (<mod>\models: m2_receiver.blend,
@@ -12890,6 +12903,12 @@ std::string BuildCrewServedParts()
     cfg << "\tclass GR_NSVMG: Browning\n\t{\n\t\tdisplayName=\"NSV\";\n\t\tdisplayNameMagazine=\"NSV box (50)\";\n"
         << "\t\tshortNameMagazine=\"NSV box\";\n\t\tcount=50;\n\t\treloadTime=0.087;\n\t\tmagazineReloadTime=6;\n"
         << "\t\tsightRangeMax=2000;\n\t};\n";
+    // the TOW on its tripod (GR_TOW): one missile at a time (the Hellfire's
+    // round, the TOW's model), a long reload
+    cfg << "\tclass GR_TOWLauncher: CarlGustavLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=0;\n"
+        << "\t\tdisplayName=\"M220 TOW\";\n\t\tdisplayNameMagazine=\"TOW\";\n\t\tshortNameMagazine=\"TOW\";\n"
+        << "\t\tammo=\"Hellfire\";\n\t\tcount=1;\n\t\tinitSpeed=80;\n\t\tmagazineReloadTime=20;\n"
+        << "\t\treloadTime=20;\n\t};\n"; // (the Carl Gustav's report)
     // the T-72 commander's NSVT on his cupola (CfgVehicles T72 commanderWeapon)
     cfg << "\tclass GR_NSVT: GR_NSVMG\n\t{\n\t\tdisplayName=\"NSVT\";\n\t\tdisplayNameMagazine=\"NSVT box (50)\";\n"
         << "\t\tshortNameMagazine=\"NSVT box\";\n\t\tmagazineReloadTime=8;\n\t};\n";
@@ -15668,12 +15687,17 @@ void SetupMod(CLI::App& gr)
                         };
                         const EastGun eastGuns[] = {
                             {&GNsv, "nsv_mg.blend", NsvLift, "+Y", "NSV", NsvGunnerState, NsvGunnerRtm},
-                            {&GAgs, "ags-17.blend", AgsLift, "+X", "AGS-17", AgsGunnerState, AgsGunnerRtm}};
+                            {&GAgs, "ags-17.blend", AgsLift, "+X", "AGS-17", AgsGunnerState, AgsGunnerRtm},
+                            {&GTow, "tow.blend", 0.0f, "+Y", "TOW", TowGunnerState, TowGunnerRtm}};
                         for (const EastGun& eg : eastGuns)
                         {
                             std::optional<M2MediumPlan>& plan = *eg.plan;
                             plan = ReadStaticGun(cwaDir, stagingRoot / Lower(eg.label), eg.file, eg.lift, eg.axis,
                                                  eg.label);
+                            if (plan && eg.plan == &GTow)
+                            {
+                                plan->noFlash = true;
+                            }
                             if (!plan || gun == made.end() || sit == made.end())
                             {
                                 continue;
@@ -15995,6 +16019,10 @@ void SetupMod(CLI::App& gr)
                         if (GM2MediumMoves.find(AgsGunnerState) != std::string::npos)
                         {
                             cfg << "\tGRAGSGunner=\"" << AgsGunnerState << "\";\n";
+                        }
+                        if (GM2MediumMoves.find(TowGunnerState) != std::string::npos)
+                        {
+                            cfg << "\tGRTOWGunner=\"" << TowGunnerState << "\";\n";
                         }
                         cfg << "};\n";
                     }

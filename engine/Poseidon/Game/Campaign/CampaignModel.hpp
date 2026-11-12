@@ -781,15 +781,17 @@ bool PlanFireMission(const std::string& grid, Round round, const std::vector<Pos
                      std::string& why);
 
 // Delta, the support team a Specialist (and up) may call in: the M2 (support
-// by fire), a mortar (fire missions on call, a 6- or 8-figure grid), or
-// Stingers (air defence over the team).
+// by fire), a mortar (fire missions on call, a 6- or 8-figure grid),
+// Stingers (air defence over the team), or a TOW (anti-tank, overlooking the
+// objective).
 enum class DeltaKind
 {
     M2,
     Mortar,
     Stinger,
+    TOW,
 };
-constexpr int DeltaKindCount = 3;
+constexpr int DeltaKindCount = 4;
 constexpr int DeltaRank = 1; // SPC
 constexpr int MortarMissions = 4;
 constexpr float MortarRange = 3500;
