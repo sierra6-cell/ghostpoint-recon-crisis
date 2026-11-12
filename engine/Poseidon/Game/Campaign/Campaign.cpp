@@ -223,6 +223,13 @@ struct Aircraft
     Pos over; // (close air support: the first grid)
     bool engaged = false, leaving = false, gone = false;
     std::string var;
+    // a helicopter's attack runs (UpdateCas): 0 running in to its initial
+    // point, 1 in on the target, 2 breaking away; where to, since when, how
+    // many runs on this target
+    int run = 0;
+    Pos runTo;
+    float runSince = 0;
+    int runs = 0;
 };
 std::vector<Aircraft> s_aircraft;
 float s_ourAirAt = -1, s_enemyAirAt = -1; // when each comes in (-1: not yet due, or come)
@@ -6692,6 +6699,25 @@ Pos Towards(Pos from, Pos to, float metres);
 constexpr float CasThreatReach = 1500; // m round the targets: known AA this close keeps an aircraft away
 constexpr float CasTargetReach = 150;  // m round a line's grid: what is there is its target
 constexpr float CasOnStation = 180;    // s over the targets before it goes back
+constexpr float CasRunIn = 1500;      // a helicopter's initial point, out from the target
+constexpr float CasRelease = 450;     // ... and where it breaks away, short of it
+constexpr int CasRunsPerTarget = 2;   // runs on a target before the next
+
+// A CAS target done with: destroyed, dead, or a gun or vehicle with none of
+// its crew left alive.
+bool CasTargetDone(const OLink<EntityAI>& t)
+{
+    if (!t || t->IsDammageDestroyed())
+    {
+        return true;
+    }
+    if (dyn_cast<Person>(t.GetLink()))
+    {
+        return !Alive(t);
+    }
+    GWorld->GetGameState()->VarSet("gpcampcrewof", GameValueExt(static_cast<Object*>(t.GetLink())));
+    return EvalBool("({alive _x} count crew gpcampcrewof) == 0");
+}
 
 const char* const CasKinds[] = {"Infantry", "Vehicles", "Armour", "AA", "Emplaced MG"};
 constexpr int CasKindCount = 5;
@@ -6911,7 +6937,8 @@ void SpawnCas(CasAircraft a, const std::vector<Pos>& targets)
     entry.cas = int(a);
     entry.from = from;
     entry.over = over;
-    entry.leaveAt = s_clock + CasOnStation + Distance(from, over) / (plane ? 120.f : 50.f);
+    // (a helicopter longer: its attack runs take a minute each)
+    entry.leaveAt = s_clock + CasOnStation * (plane ? 1.f : 5.f / 3.f) + Distance(from, over) / (plane ? 120.f : 50.f);
     entry.targets = CasTargets(a, targets);
     const std::string h = "gpcampair" + std::to_string(s_aircraft.size());
     entry.var = h;
@@ -6966,12 +6993,13 @@ void UpdateCas()
             continue;
         }
         // the target it is on gone: the next
-        while (air.next < air.targets.size() &&
-               (!air.targets[air.next] || air.targets[air.next]->IsDammageDestroyed() ||
-                (dyn_cast<Person>(air.targets[air.next].GetLink()) && !Alive(air.targets[air.next]))))
+        while (air.next < air.targets.size() && CasTargetDone(air.targets[air.next]))
         {
             air.next++;
             air.engaged = false;
+            air.run = 0;
+            air.runSince = 0;
+            air.runs = 0;
         }
         if (s_clock >= air.nextLog)
         {
@@ -6990,9 +7018,103 @@ void UpdateCas()
                          EvalBool("someAmmo " + air.var) ? "yes" : "no");
             }
         }
+        // a helicopter's attack runs: from an initial point 1.5 km out (each
+        // run from another side), in slowly along the line to the target (its
+        // nose on it: the rockets and missiles bear) firing, breaking away to
+        // the side at 450 m, and round again
+        const bool plane = air.cas == int(CasAircraft::A10);
+        if (!plane && air.next < air.targets.size() && air.targets[air.next])
+        {
+            const Pos at = ToPos(air.heli->Position());
+            const Pos tgt = ToPos(air.targets[air.next]->Position());
+            auto order = [&](Pos p, const char* speed, int height)
+            {
+                Exec("(driver " + air.var + ") doMove " + ScriptPos(p) + "; (group driver " + air.var +
+                     ") setSpeedMode \"" + speed + "\"; " + air.var + " flyInHeight " + std::to_string(height));
+                // (in on the target at 70 km/h, whatever combat would have it)
+                if (auto* gunship = dynamic_cast<HelicopterAuto*>(air.heli.GetLink()))
+                {
+                    gunship->SetStrikeSpeed(std::string(speed) == "LIMITED" ? 20.f : 0.f);
+                }
+            };
+            if (air.run == 0 && air.runSince == 0)
+            {
+                air.runTo = Towards(tgt, at, CasRunIn);
+                air.runSince = s_clock;
+                order(air.runTo, "FULL", 60);
+            }
+            else if (air.run == 0 && (Distance(at, air.runTo) < 250 || s_clock - air.runSince > 45))
+            {
+                air.run = 1;
+                air.runSince = s_clock;
+                air.runTo = Towards(tgt, at, CasRelease);
+                order(air.runTo, "LIMITED", 40);
+                LOG_INFO(Mission, "Campaign: CAS {} in on its target from {:.0f} m (run {})", air.name, Distance(at, tgt),
+                         air.runs + 1);
+            }
+            else if (air.run == 1 && (Distance(at, tgt) < CasRelease + 100 || s_clock - air.runSince > 45))
+            {
+                air.run = 2;
+                air.runSince = s_clock;
+                air.runs++;
+                const float a = std::atan2(tgt.x - at.x, tgt.z - at.z) + (air.runs % 2 ? 1.6f : -1.6f);
+                air.runTo = {at.x + 1000 * std::sin(a), at.z + 1000 * std::cos(a)};
+                order(air.runTo, "FULL", 60);
+            }
+            else if (air.run == 2 && (Distance(at, air.runTo) < 250 || s_clock - air.runSince > 30))
+            {
+                air.run = 0;
+                air.runSince = s_clock;
+                const float a = std::atan2(at.x - tgt.x, at.z - tgt.z) + (air.runs % 2 ? 0.5f : -0.5f);
+                air.runTo = {tgt.x + CasRunIn * std::sin(a), tgt.z + CasRunIn * std::cos(a)};
+                order(air.runTo, "FULL", 60);
+            }
+        }
+        // the A-10's runs: from 4 km out at 250 m, down to 80 m over the
+        // target (the pilot firing on it), on 3 km past it, round and in again
+        if (plane && air.next < air.targets.size() && air.targets[air.next])
+        {
+            const Pos at = ToPos(air.heli->Position());
+            const Pos tgt = ToPos(air.targets[air.next]->Position());
+            auto order = [&](Pos p, int height)
+            {
+                Exec("(driver " + air.var + ") doMove " + ScriptPos(p) + "; " + air.var + " flyInHeight " +
+                     std::to_string(height));
+            };
+            if (air.run == 0 && air.runSince == 0)
+            {
+                air.runTo = Towards(tgt, at, 4000);
+                air.runSince = s_clock;
+                order(air.runTo, 250);
+            }
+            else if (air.run == 0 && (Distance(at, air.runTo) < 700 || s_clock - air.runSince > 40))
+            {
+                air.run = 1;
+                air.runSince = s_clock;
+                air.runTo = tgt;
+                order(tgt, 80);
+                LOG_INFO(Mission, "Campaign: CAS {} in on its target from {:.0f} m (run {})", air.name, Distance(at, tgt),
+                         air.runs + 1);
+            }
+            else if (air.run == 1 && (Distance(at, tgt) < 600 || s_clock - air.runSince > 30))
+            {
+                air.run = 2;
+                air.runSince = s_clock;
+                air.runs++;
+                air.runTo = Towards(tgt, at, -3000);
+                order(air.runTo, 250);
+            }
+            else if (air.run == 2 && (Distance(at, air.runTo) < 700 || s_clock - air.runSince > 25))
+            {
+                air.run = 0;
+                air.runSince = s_clock;
+                air.runTo = Towards(tgt, at, 4000);
+                order(air.runTo, 250);
+            }
+        }
         // hanging in the air (its waypoints ignored, as the Black Hawks'): ordered on
         // directly, to its next target or the first grid
-        if (s_clock >= air.nextNudge && std::fabs(EvalFloat("speed " + air.var)) < 15)
+        if (plane && air.next >= air.targets.size() && s_clock >= air.nextNudge && std::fabs(EvalFloat("speed " + air.var)) < 15)
         {
             const Pos to = air.next < air.targets.size() ? ToPos(air.targets[air.next]->Position()) : air.over;
             if (Distance(ToPos(air.heli->Position()), to) > 600) // (closer in: slowed for its attack runs)
@@ -7003,14 +7125,18 @@ void UpdateCas()
         }
         // (within reach: the crew told to fire on it; told so from afar, the pilot
         // would hang back aiming)
-        // (a target it has not got in 45 s: the next)
-        if (air.engaged && air.next < air.targets.size() && s_clock - air.engagedAt > 45)
+        // (a target it has not got in 45 s, or in its runs: the next)
+        if (air.engaged && air.next < air.targets.size() &&
+            air.runs >= CasRunsPerTarget)
         {
             air.next++;
             air.engaged = false;
+            air.run = 0;
+            air.runSince = 0;
+            air.runs = 0;
         }
         if (air.next < air.targets.size() && !air.engaged &&
-            Distance(ToPos(air.heli->Position()), ToPos(air.targets[air.next]->Position())) < 1200)
+            Distance(ToPos(air.heli->Position()), ToPos(air.targets[air.next]->Position())) < (plane ? 1200.f : 2500.f))
         {
             air.engaged = true;
             air.engagedAt = s_clock;

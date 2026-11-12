@@ -1135,12 +1135,15 @@ bool HelicopterAuto::StrikeFire()
     const Vector3 at = t->Position() + VUp * 1.0f;
     const Vector3 from = PositionModelToWorld(Type()->_gunPos);
     const float dist = at.Distance(from);
-    if (dist > 1200)
+    if (dist > 2500)
     {
         return false;
     }
-    // the weapon: a gun for men, the heaviest hitting for anything else
-    const bool soft = t->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan));
+    // the weapon: for men, gun nests and anything a missile cannot lock on
+    // to, the gun (to 1.2 km) or rockets (to 900 m, they scatter further);
+    // for a vehicle, missiles (to 2.5 km), then rockets, then the gun
+    const bool man = t->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan));
+    const bool soft = man || !t->GetType()->GetIRTarget();
     int best = -1;
     float bestScore = -1;
     for (int i = 0; i < NMagazineSlots(); i++)
@@ -1153,7 +1156,16 @@ bool HelicopterAuto::StrikeFire()
             continue;
         }
         const bool bullet = ammo->_simulation == AmmoShotBullet;
-        const float score = soft ? (bullet ? 1000.0f + magazine->_ammo : ammo->hit * 0.1f) : ammo->hit;
+        const bool missile = ammo->_simulation == AmmoShotMissile;
+        const float reach = missile ? 2500.f : ammo->_simulation == AmmoShotRocket ? 900.f : 1200.f;
+        if (dist > reach || (missile && soft) || (missile && !ammo->irLock && !ammo->manualControl))
+        {
+            continue;
+        }
+        // (men: the gun first; a gun nest or a soft vehicle: rockets first)
+        const float score = man    ? (bullet ? 3000.0f + magazine->_ammo : 2000.0f + ammo->hit)
+                            : soft ? (bullet ? 2000.0f + magazine->_ammo : 3000.0f + ammo->hit)
+                                   : (missile ? 3000.0f + ammo->hit : bullet ? 1000.0f + ammo->hit : 2000.0f + ammo->hit);
         if (score > bestScore)
         {
             bestScore = score;
@@ -1177,11 +1189,43 @@ bool HelicopterAuto::StrikeFire()
     const float now = Glob.time.toFloat();
     // (each once on the target: they fly straight unless locked on)
     const int sim = mode->_ammo->_simulation;
-    const float on = sim == AmmoShotMissile ? 0.99f : sim == AmmoShotBullet ? 0.996f : 0.995f;
+    // (rockets within 10 degrees: they scatter anyway, and the nose is never quite on)
+    const float on = sim == AmmoShotMissile ? 0.99f : sim == AmmoShotBullet ? 0.996f : 0.985f;
     if (now >= _strikeNext && GetWeaponLoaded(best) && GetWeaponDirection(best).CosAngle(dir) > on)
     {
         const bool fired = FireWeapon(best, t);
-        _strikeNext = now + (fired ? (soft ? 0.05f : 1.0f) : 1.0f);
+        // a missile at a time, its flight waited out; rockets in salvos of
+        // four; the gun in bursts
+        if (!fired)
+        {
+            _strikeNext = now + 1.0f;
+        }
+        else if (sim == AmmoShotMissile)
+        {
+            _strikeNext = now + dist / 250.0f + 1.0f;
+        }
+        else if (sim == AmmoShotRocket)
+        {
+            _strikeNext = now + (++_strikeSalvo % 4 == 0 ? 2.5f : 0.25f);
+        }
+        else
+        {
+            _strikeNext = now + 0.06f;
+        }
+        if (fired && (sim != AmmoShotBullet || now >= _strikeLogged))
+        {
+            _strikeLogged = now + 5;
+            LOG_INFO(AI, "Strike: {} fires {} at {} from {:.0f} m", (const char*)GetType()->GetName(),
+                     (const char*)mode->_ammo->GetName(), (const char*)t->GetType()->GetName(), dist);
+        }
+    }
+    else if (now >= _strikeAimLogged)
+    {
+        _strikeAimLogged = now + 5;
+        LOG_INFO(AI, "Strike: {} aiming at {} from {:.0f} m (off by {:.1f} deg, loaded {})", (const char*)GetType()->GetName(),
+                 (const char*)t->GetType()->GetName(), dist,
+                 std::acos(std::clamp(GetWeaponDirection(best).CosAngle(dir), -1.f, 1.f)) * 57.29578f,
+                 GetWeaponLoaded(best) ? "yes" : "no");
     }
     return true;
 }
@@ -1857,6 +1901,11 @@ void HelicopterAuto::AIPilot(AIUnit* unit, float deltaT)
         {
             float combatSpeed = Type()->GetMaxSpeedMs() * inCombat * 0.5f;
             saturateMax(speedWanted, combatSpeed);
+        }
+        // an attack run: in slowly, the gunner's weapons bearing
+        if (_strikeSpeed > 0)
+        {
+            saturateMin(speedWanted, _strikeSpeed);
         }
     }
 

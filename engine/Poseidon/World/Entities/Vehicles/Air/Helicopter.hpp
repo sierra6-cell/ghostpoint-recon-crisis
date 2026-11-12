@@ -228,6 +228,9 @@ class HelicopterAuto: public Helicopter
 	bool StrikeFire();
 	OLink<EntityAI> _strikeTarget;
 	float _strikeNext = 0;
+	float _strikeSpeed = 0; // an attack run's speed (m/s), slower than combat would have it; 0: none
+	float _strikeLogged = 0, _strikeAimLogged = 0; // (its shots and its aim in the log, now and then)
+	int _strikeSalvo = 0; // rockets fired (in fours)
 
 	Vector3 _guideSight = VZero; // the player gunner's aim (MissileSight)
 	// the mouse as the cyclic (KeyboardPilot): the stick where the mouse has
@@ -237,6 +240,7 @@ class HelicopterAuto: public Helicopter
 	public:
 	bool MissileSight(Vector3& from, Vector3& dir) const override;
 	void SetStrikeTarget(EntityAI* target) { _strikeTarget = target; }
+	void SetStrikeSpeed(float speed) { _strikeSpeed = speed; }
 	EntityAI* StrikeTarget() const { return _strikeTarget; }
 
 	enum StopMode
