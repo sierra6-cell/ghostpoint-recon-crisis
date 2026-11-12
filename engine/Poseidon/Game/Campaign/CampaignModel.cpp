@@ -376,7 +376,7 @@ int64_t StartTime(MissionType type, int64_t ready)
     const int64_t day = ready / 1440 * 1440;
     const int64_t m = ready - day;
     if (type == MissionType::Defend || type == MissionType::Rescue || type == MissionType::Hunt ||
-        type == MissionType::Intercept)
+        type == MissionType::Intercept || type == MissionType::Saboteurs)
     {
         return ready; // the enemy does not wait (nor does a crew on the ground)
     }
@@ -701,6 +701,7 @@ CampaignState Generate(const std::string& world, const std::vector<SiteSeed>& se
 namespace
 {
 std::string Bearing(Pos from, Pos to); // (below)
+bool EastAirDefence(const CampaignState& state, Pos p); // (below)
 } // namespace
 
 std::vector<MissionOffer> Offers(const CampaignState& state)
@@ -939,6 +940,33 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         }
         offers.push_back(o);
     }
+    // his saboteurs put down this turn: stop them
+    for (const Intel& i : state.intel)
+    {
+        const Unit* u = state.FindUnit(i.unitId);
+        const Site* from = u ? NearestOwned(state, i.pos, Side::West) : nullptr;
+        if (!u || u->kind != UnitKind::Spetsnaz || u->strength <= 0 || i.turn < state.turn || !from)
+        {
+            continue;
+        }
+        MissionOffer o;
+        o.type = MissionType::Saboteurs;
+        o.targetUnitId = u->id;
+        o.objective = i.pos;
+        // from the site of ours nearest the drop, in a HMMWV; free to roam
+        // round it and ours near it
+        o.insertion = Towards(from->pos, i.pos, 60);
+        o.centre = {(from->pos.x + i.pos.x) / 2, (from->pos.z + i.pos.z) / 2};
+        o.boundary = std::max(1800.f, Distance(from->pos, i.pos) / 2 + 1200);
+        o.title = "Saboteurs: enemy drop near " + GridText(i.pos);
+        o.brief = "An enemy helicopter put men down near " + GridText(i.pos) + ", inside our lines: saboteurs, " +
+                  RangeText(i.low, i.high) + " of them, Spetsnaz. What they are after is not known: it may be "
+                  "anything of ours within reach. Find them and stop them: your team of 4 in a HMMWV" +
+                  (state.westAir > 0 && !EastAirDefence(state, i.pos) ? ", one of our helicopters searching" : "") +
+                  ". If they destroy what they came for, the mission fails and cannot be tried again.";
+        o.airSupport = state.westAir > 0 && !EastAirDefence(state, i.pos);
+        offers.push_back(o);
+    }
     // his recon patrols seen this turn: intercept them
     for (const Intel& i : state.intel)
     {
@@ -1071,7 +1099,8 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                           o.type == MissionType::Rescue) &&
                          !o.landing && state.westAir > 0 &&
                          state.manpower >= o.friendlySupport / FireTeam * SupportTeamCost + AirSupportCost;
-        o.airSupport = (o.type == MissionType::Hunt || o.type == MissionType::Intercept) && state.westAir > 0; // (the spotter)
+        o.airSupport = o.type == MissionType::Saboteurs ? o.airSupport
+                       : (o.type == MissionType::Hunt || o.type == MissionType::Intercept) && state.westAir > 0; // (the spotter)
         o.casAvailable = CasAvailableFor(state, o);
         // the battery: a Sergeant's, the objective in its range, requisition for it
         {
@@ -1394,7 +1423,9 @@ void RankPointsFor(const MissionOffer& offer, const MissionResult& result, int& 
         earned += offer.type == MissionType::Assault  ? RankAssault
                   : offer.type == MissionType::Defend ? RankDefend
                   : offer.type == MissionType::Rescue ? RankRescue
-                  : offer.type == MissionType::Hunt || offer.type == MissionType::Intercept ? RankHunt
+                  : offer.type == MissionType::Hunt || offer.type == MissionType::Intercept ||
+                            offer.type == MissionType::Saboteurs
+                        ? RankHunt
                                                       : RankRecon;
     }
     if (offer.type == MissionType::Recon)
@@ -1536,7 +1567,10 @@ int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
     {
         delta -= offer.friendlySupport / FireTeam * SupportTeamCost;
         delta -= offer.m2Team ? M2TeamCost : 0;
-        delta -= offer.airSupport && offer.type != MissionType::Hunt && offer.type != MissionType::Intercept ? AirSupportCost : 0;
+        delta -= offer.airSupport && offer.type != MissionType::Hunt && offer.type != MissionType::Intercept &&
+                         offer.type != MissionType::Saboteurs
+                     ? AirSupportCost
+                     : 0;
         delta -= offer.rideCost; // (tracked or flown in, with no road)
     }
     if (offer.type == MissionType::Rescue && result.crewRescued > 0)
@@ -1590,6 +1624,10 @@ void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<floa
 {
     for (MissionOffer& o : offers)
     {
+        if (o.type == MissionType::Saboteurs)
+        {
+            continue; // (from a site of ours, in a HMMWV)
+        }
         const float d = Distance(o.objective, o.insertion);
         const float heading = std::atan2(o.insertion.x - o.objective.x, o.insertion.z - o.objective.z);
         // from the base the insertion is on the way in: turned at most 60
@@ -1881,6 +1919,25 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     {
         orders.objectives.push_back("Observe the garrison at " + name + " (or find it empty).");
         orders.objectives.push_back("Return to " + insertion + ".");
+    }
+    if (offer.type == MissionType::Saboteurs)
+    {
+        const Intel* seen = state.FindIntel(offer.targetUnitId);
+        orders.enemy = "Spetsnaz, " + (seen ? RangeText(seen->low, seen->high) : std::string("4 to 8")) +
+                       ", put down by helicopter near " + GridText(offer.objective) +
+                       " (a rough grid). Picked men, well trained and hard to see: they keep out of a fight, crawl up "
+                       "to what they are after and blow it, or shoot the officer, then get away.";
+        orders.friendly = "Your team: 4 men in a HMMWV, whatever your rank. Our sites in the area hold their own ground.";
+        orders.mission = "Find the saboteurs from " + start + " and kill or capture them before they destroy what "
+                         "they came for.";
+        orders.intent = "We do not know what they are after: the command post, its officer, the helicopters, the "
+                        "trucks and the ammunition are all within reach. Find them before they find it.";
+        orders.execution = "Start at our site nearest the drop, in the HMMWV. Search the woods round the drop and the "
+                           "ways from it to what we have near it" +
+                           std::string(offer.airSupport ? "; our helicopter calls in what it sees" : "") +
+                           ". They hardly ever give up. The mission area is " + std::to_string(int(offer.boundary * 2)) +
+                           " m across.";
+        orders.objectives = {"Kill or capture the saboteurs.", "Keep what we have in the area from being destroyed."};
     }
     if (offer.type == MissionType::Intercept)
     {
@@ -2378,7 +2435,9 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
         points += offer.type == MissionType::Assault  ? SiteValue(offer.siteFeatures)
                   : offer.type == MissionType::Defend ? DefendReward
                   : offer.type == MissionType::Rescue ? RescueReward
-                  : offer.type == MissionType::Hunt || offer.type == MissionType::Intercept ? 0
+                  : offer.type == MissionType::Hunt || offer.type == MissionType::Intercept ||
+                            offer.type == MissionType::Saboteurs
+                        ? 0
                                                       : 60;
     }
     if (offer.type == MissionType::Hunt)
@@ -2388,6 +2447,10 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     if (offer.type == MissionType::Intercept)
     {
         points += (result.crewCaptured > 0 ? ScoutCaptureReward : 0) + ScoutKillReward * result.crewKilled;
+    }
+    if (offer.type == MissionType::Saboteurs)
+    {
+        points += (result.crewCaptured > 0 ? SaboteurCaptureReward : 0) + SaboteurKillReward * result.crewKilled;
     }
     for (const EnemyLoss& loss : result.enemyLosses)
     {
@@ -2762,6 +2825,69 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     else if (offensive)
     {
         OffensiveOutcome(state, offer, result, lines);
+    }
+    else if (offer.type == MissionType::Saboteurs)
+    {
+        Unit* team = state.FindUnit(offer.targetUnitId);
+        if (team)
+        {
+            team->strength = std::max(0, team->strength - result.crewCaptured - result.crewKilled);
+        }
+        if (result.assetLost && team)
+        {
+            for (const Asset& a : OurAssets(state))
+            {
+                if (a.id == team->guards)
+                {
+                    const std::vector<std::string> cost = AssetDestroyed(state, a);
+                    lines.insert(lines.end(), cost.begin(), cost.end());
+                }
+            }
+        }
+        if (result.crewCaptured > 0)
+        {
+            lines.push_back(std::to_string(result.crewCaptured) + " of the saboteurs taken prisoner.");
+        }
+        if (result.crewKilled > 0)
+        {
+            lines.push_back(std::to_string(result.crewKilled) + " of the saboteurs killed.");
+        }
+        if ((result.crewCaptured > 0 || result.crewKilled > 0) && team)
+        {
+            // where they came from, and (by chance, the better taken alive)
+            // a strategic point's garrison
+            if (Unit* home = NearestGarrison(state, team->pos, -1))
+            {
+                Report(state, *home, std::max(1, home->strength - 2), home->strength + 2, 0.8f);
+                lines.push_back("They came from " +
+                                (state.FindSite(home->siteId) ? state.FindSite(home->siteId)->name : std::string("a garrison")) +
+                                ": its garrison is pinned down.");
+            }
+            const float chance = result.crewCaptured > 0 ? 0.6f : 0.25f;
+            if (Rand01(state) < chance)
+            {
+                for (const Unit& g : state.units)
+                {
+                    const Site* s = g.side == Side::East && g.strength > 0 && g.siteId >= 0 ? state.FindSite(g.siteId) : nullptr;
+                    const Intel* i = s && s->features && s->owner == Side::East ? state.FindIntel(g.id) : nullptr;
+                    if (s && s->features && s->owner == Side::East && (!i || i->confidence < 0.6f))
+                    {
+                        Report(state, g, std::max(1, g.strength - 2), g.strength + 2, 0.8f);
+                        lines.push_back("They give away the garrison at " + s->name + " (" + FeatureText(s->features) + ").");
+                        break;
+                    }
+                }
+            }
+        }
+        if (team && team->strength > 0 && (result.assetLost || result.objectiveDone))
+        {
+            if (Unit* refuge = NearestGarrison(state, team->pos, -1))
+            {
+                refuge->strength += team->strength;
+            }
+            lines.push_back(std::to_string(team->strength) + " of the saboteurs got away.");
+            team->strength = 0;
+        }
     }
     else if (offer.type == MissionType::Intercept)
     {
@@ -3762,6 +3888,18 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
             attack.strength = std::max(Rearguard, attack.strength - RandInt(state, 1, 3));
             const std::string name = site->name;
             Occupy(state, attack, *site);
+            // what he finds there: by chance, where one of our assets is
+            if (Rand01(state) < 0.4f)
+            {
+                for (const Asset& a : OurAssets(state))
+                {
+                    if (!AssetKnown(state, a))
+                    {
+                        state.eastAssets.push_back(a.id);
+                        break;
+                    }
+                }
+            }
             const int cost = CounterattackHolders * OtherSquadLossCost(lossCost);
             state.manpower = std::max(0, state.manpower - cost);
             lines.push_back("With no one sent to hold it, " + name + " has fallen to the counterattack (-" +
@@ -3886,6 +4024,11 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     {
         const std::vector<std::string> scouts = ScoutPatrols(state);
         lines.insert(lines.end(), scouts.begin(), scouts.end());
+    }
+    // his saboteurs: a team not stopped strikes; a new one put down
+    {
+        const std::vector<std::string> ops = SpetsnazOps(state);
+        lines.insert(lines.end(), ops.begin(), ops.end());
     }
     // (a line pulled in, a force gone in: off the books, as Apply does)
     state.intel.erase(std::remove_if(state.intel.begin(), state.intel.end(),
@@ -4326,6 +4469,189 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
     return lines;
 }
 
+// --- our strategic assets and his saboteurs --------------------------------------
+
+const char* AssetName(AssetKind kind)
+{
+    static const char* const names[] = {"the ammunition truck", "the fuel truck", "the repair truck",
+                                        "the ammunition crates", "the command post", "the command M113",
+                                        "a helicopter on the ground", "the task force's officer"};
+    return names[std::clamp(int(kind), 0, AssetKindCount - 1)];
+}
+
+const char* AssetClass(AssetKind kind)
+{
+    static const char* const classes[] = {"Truck5tReammo", "Truck5tRefuel", "Truck5tRepair", "ReammoBoxWest",
+                                          "Camp",          "M113",          "UH60",          "OfficerW"};
+    return classes[std::clamp(int(kind), 0, AssetKindCount - 1)];
+}
+
+std::vector<Asset> OurAssets(const CampaignState& state)
+{
+    std::vector<Asset> assets;
+    const Site* base = state.FindSite(state.baseSiteId);
+    if (!base || base->owner != Side::West)
+    {
+        return assets;
+    }
+    const Site* military = nullptr;
+    const Site* fuel = nullptr;
+    for (const Site& s : state.sites)
+    {
+        if (s.owner == Side::West)
+        {
+            military = !military && (s.features & FeatureMilitaryBase) ? &s : military;
+            fuel = !fuel && (s.features & FeatureFuel) ? &s : fuel;
+        }
+    }
+    auto add = [&](AssetKind kind, const Site& at)
+    {
+        // round the site, each in its own place (the officer at the command post)
+        const int k = kind == AssetKind::Officer ? int(AssetKind::CommandPost) : int(kind);
+        const float a = 0.8f * k + 0.3f, r = 70.f + 12.f * k + (kind == AssetKind::Officer ? 6.f : 0.f);
+        assets.push_back({at.id * 16 + int(kind), kind, at.id, {at.pos.x + r * std::sin(a), at.pos.z + r * std::cos(a)}});
+    };
+    add(AssetKind::CommandPost, *base);
+    add(AssetKind::Officer, *base);
+    add(AssetKind::CommandTrack, *base);
+    add(AssetKind::AmmoCrates, *base);
+    if (state.westAir > 0)
+    {
+        add(AssetKind::Helicopter, *base);
+    }
+    add(AssetKind::AmmoTruck, military ? *military : *base);
+    add(AssetKind::RepairTruck, military ? *military : *base);
+    add(AssetKind::FuelTruck, fuel ? *fuel : *base);
+    return assets;
+}
+
+bool AssetKnown(const CampaignState& state, const Asset& asset)
+{
+    return std::find(state.eastKnows.begin(), state.eastKnows.end(), asset.siteId) != state.eastKnows.end() ||
+           std::find(state.eastAssets.begin(), state.eastAssets.end(), asset.id) != state.eastAssets.end();
+}
+
+std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset)
+{
+    std::string cost;
+    switch (asset.kind)
+    {
+        case AssetKind::AmmoTruck:
+            state.requisition -= 60;
+            cost = "-60 requisition";
+            break;
+        case AssetKind::FuelTruck:
+        case AssetKind::RepairTruck:
+            state.requisition -= 40;
+            cost = "-40 requisition";
+            break;
+        case AssetKind::AmmoCrates:
+            state.requisition -= 50;
+            cost = "-50 requisition";
+            break;
+        case AssetKind::CommandPost:
+            state.manpower -= 10;
+            state.requisition -= 30;
+            cost = "-10 manpower, -30 requisition";
+            break;
+        case AssetKind::CommandTrack:
+            state.manpower -= 5;
+            state.requisition -= 50;
+            cost = "-5 manpower, -50 requisition";
+            break;
+        case AssetKind::Helicopter:
+            state.westAir = std::max(0, state.westAir - 1);
+            cost = "a helicopter fewer";
+            break;
+        case AssetKind::Officer:
+            state.manpower -= 15;
+            cost = "-15 manpower";
+            break;
+    }
+    state.requisition = std::max(0, state.requisition);
+    state.manpower = std::max(0, state.manpower);
+    const Site* site = state.FindSite(asset.siteId);
+    return {Capitalised(AssetName(asset.kind)) + " at " + (site ? site->name : std::string("the base")) +
+            " destroyed by saboteurs (" + cost + ")."};
+}
+
+std::vector<std::string> SpetsnazOps(CampaignState& state)
+{
+    std::vector<std::string> lines;
+    // a team put down last turn and not stopped: it strikes, and goes home
+    for (size_t k = 0; k < state.units.size(); k++)
+    {
+        Unit& u = state.units[k];
+        if (u.kind != UnitKind::Spetsnaz || u.strength <= 0)
+        {
+            continue;
+        }
+        for (const Asset& a : OurAssets(state))
+        {
+            if (a.id == u.guards)
+            {
+                const std::vector<std::string> cost = AssetDestroyed(state, a);
+                lines.insert(lines.end(), cost.begin(), cost.end());
+            }
+        }
+        const Pos at = u.pos;
+        const int men = u.strength;
+        u.strength = 0;
+        ReturnMen(state, at, men);
+    }
+    // a new team: once he is on guard, with helicopters, and one of our
+    // assets known (the helicopters, the command post and the officer the
+    // likeliest, then the trucks and the M113)
+    if (!state.landed || EnemyPosture(state) < 1 || state.eastAir <= 0 ||
+        state.turn - state.lastSpetsnazTurn < SpetsnazCooldown || Rand01(state) >= 0.5f)
+    {
+        return lines;
+    }
+    std::vector<Asset> known;
+    float total = 0;
+    auto weight = [](AssetKind k)
+    {
+        return k == AssetKind::Helicopter || k == AssetKind::CommandPost || k == AssetKind::Officer ? 3.f
+               : k == AssetKind::AmmoTruck || k == AssetKind::CommandTrack                         ? 2.f
+                                                                                                    : 1.f;
+    };
+    for (const Asset& a : OurAssets(state))
+    {
+        if (AssetKnown(state, a))
+        {
+            known.push_back(a);
+            total += weight(a.kind);
+        }
+    }
+    if (known.empty())
+    {
+        return lines;
+    }
+    float pick = Rand01(state) * total;
+    Asset target = known.back();
+    for (const Asset& a : known)
+    {
+        if ((pick -= weight(a.kind)) <= 0)
+        {
+            target = a;
+            break;
+        }
+    }
+    // put down on the side his lines are, well short of it
+    const Unit* from = NearestGarrison(state, target.pos, -1);
+    const Pos lz = from ? Towards(target.pos, from->pos, SpetsnazInsert) : Towards(target.pos, {0, 0}, SpetsnazInsert);
+    const Pos rough{lz.x + (Rand01(state) - 0.5f) * 400, lz.z + (Rand01(state) - 0.5f) * 400};
+    Unit& team = AddUnit(state, Side::East, UnitKind::Spetsnaz, SpetsnazMen, lz, -1);
+    team.route = target.pos;
+    team.guards = target.id;
+    state.lastSpetsnazTurn = state.turn;
+    Report(state, team, SpetsnazMen - 2, SpetsnazMen + 3, 0.6f);
+    IntelOn(state, team).pos = rough;
+    lines.push_back("Papa Bear: an enemy helicopter put men down near " + GridText(rough) +
+                    ", inside our lines: saboteurs, we think. What they are after is not known.");
+    return lines;
+}
+
 // --- the friendly commander's offensive (OffensivePlan) ----------------------
 
 bool IsOffensive(const MissionOffer& offer)
@@ -4594,6 +4920,12 @@ std::string Save(const CampaignState& s)
     {
         o << "road " << r.a << " " << r.b << " " << r.length << "\n";
     }
+    o << "spetsnaz " << s.lastSpetsnazTurn << " " << s.eastAssets.size();
+    for (int id : s.eastAssets)
+    {
+        o << " " << id;
+    }
+    o << "\n";
     o << "eastknows " << s.eastKnows.size();
     for (int id : s.eastKnows)
     {
@@ -4768,6 +5100,18 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "supportkits")
         {
             ls >> s.supportKit[0][0] >> s.supportKit[0][1] >> s.supportKit[1][0] >> s.supportKit[1][1];
+        }
+        else if (key == "spetsnaz")
+        {
+            size_t n = 0;
+            ls >> s.lastSpetsnazTurn >> n;
+            s.eastAssets.clear();
+            for (size_t k = 0; k < n && k < 256; k++)
+            {
+                int id = -1;
+                ls >> id;
+                s.eastAssets.push_back(id);
+            }
         }
         else if (key == "eastknows")
         {
@@ -5354,6 +5698,10 @@ InsertionPlan PlanInsertion(const CampaignState& state, const MissionOffer& offe
     if (offer.type == MissionType::Defend)
     {
         return foot("already there");
+    }
+    if (offer.type == MissionType::Saboteurs)
+    {
+        return foot("a HMMWV waits at the site");
     }
     if (!ground.open)
     {

@@ -1657,6 +1657,10 @@ bool GroupThink(AIGroup* group, bool wouldFlee)
         return false;
     }
     GroupState& gs = group->UnderFireState();
+    if (gs.noDrill)
+    {
+        return false;
+    }
     const float now = Now();
     if (now < gs.nextThink)
     {

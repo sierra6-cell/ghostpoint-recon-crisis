@@ -2267,3 +2267,69 @@ TEST_CASE("Scout patrols: sent through our front, home with what they saw; seen,
     CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("taken prisoner") != std::string::npos; }));
     CHECK(std::find(s.eastKnows.begin(), s.eastKnows.end(), 1) != s.eastKnows.end());
 }
+
+TEST_CASE("Saboteurs: our assets he knows of, his Spetsnaz put down after one, stopped or not", "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    s.westAir = 1;
+    s.eastAir = 2;
+    s.mostTaken = 2; // (on guard)
+    const std::vector<Asset> assets = OurAssets(s);
+    CHECK(assets.size() == AssetKindCount); // (all at the base: no military base or fuel station of ours)
+    for (const Asset& a : assets)
+    {
+        CHECK_FALSE(AssetKnown(s, a));
+    }
+    // none known: no saboteurs
+    for (int k = 0; k < 10; k++)
+    {
+        SpetsnazOps(s);
+    }
+    CHECK(std::none_of(s.units.begin(), s.units.end(), [](const Unit& u) { return u.kind == UnitKind::Spetsnaz; }));
+    // the base seen by a patrol of his: all of it known; a team put down
+    s.eastKnows = {1};
+    std::vector<std::string> lines;
+    for (int k = 0; k < 20 && lines.empty(); k++)
+    {
+        lines = SpetsnazOps(s);
+    }
+    REQUIRE_FALSE(lines.empty());
+    CHECK(lines[0].find("put men down") != std::string::npos);
+    const auto team = std::find_if(s.units.begin(), s.units.end(), [](const Unit& u) { return u.kind == UnitKind::Spetsnaz; });
+    REQUIRE(team != s.units.end());
+    CHECK(team->strength == SpetsnazMen);
+    CHECK(s.FindIntel(team->id));
+    CHECK(s.lastSpetsnazTurn == s.turn);
+    {
+        CampaignState back;
+        s.eastAssets = {42};
+        REQUIRE(Load(Save(s), back));
+        CHECK(back.lastSpetsnazTurn == s.turn);
+        CHECK(back.eastAssets == s.eastAssets);
+    }
+    const auto offers = Offers(s);
+    const auto stop = std::find_if(offers.begin(), offers.end(), [](const MissionOffer& o) { return o.type == MissionType::Saboteurs; });
+    REQUIRE(stop != offers.end());
+    CHECK(stop->airSupport);
+    CHECK(stop->boundary >= 1800);
+    CHECK(PlanInsertion(s, *stop, 4, InsertionGround()).ride == Ride::Foot); // (the HMMWV is at the site)
+    // not stopped: the next turn they destroy it, and go home
+    {
+        CampaignState unanswered = s;
+        const int requisition = unanswered.requisition = 500, manpower = unanswered.manpower = 100;
+        const std::vector<std::string> struck = SpetsnazOps(unanswered);
+        CHECK(std::any_of(struck.begin(), struck.end(), [](const std::string& l) { return l.find("destroyed by saboteurs") != std::string::npos; }));
+        CHECK((unanswered.requisition < requisition || unanswered.manpower < manpower || unanswered.westAir == 0));
+        CHECK(unanswered.FindUnit(team->id)->strength == 0);
+    }
+    // stopped: three killed, two taken; what they tell
+    MissionResult r;
+    r.objectiveDone = true;
+    r.crewKilled = 3;
+    r.crewCaptured = 2;
+    CHECK(RequisitionFor(*stop, r) >= SaboteurCaptureReward + 3 * SaboteurKillReward);
+    const std::vector<std::string> told = Apply(s, *stop, r);
+    CHECK(std::any_of(told.begin(), told.end(), [](const std::string& l) { return l.find("taken prisoner") != std::string::npos; }));
+    CHECK(std::none_of(told.begin(), told.end(), [](const std::string& l) { return l.find("destroyed by saboteurs") != std::string::npos; }));
+}

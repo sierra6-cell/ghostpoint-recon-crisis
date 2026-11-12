@@ -113,6 +113,7 @@ enum class UnitKind
     Counterattack, // forming up to retake a site of ours (`guards`), until it goes in
     Reserve,       // the enemy commander's reserve behind an objective of our offensive
     Scout,         // his recon patrol: out to `guards` (a site of ours) by `route`, then home (guards -1)
+    Spetsnaz,      // his saboteurs, put down at `pos` by helicopter, after our asset `guards` (at `route`)
 };
 
 // NATO echelon by strength: team up to 5, squad up to 13, platoon up to 45,
@@ -162,6 +163,7 @@ enum class MissionType
     Rescue,  // CSAR: reach a downed aircrew of ours and bring them out (downedId)
     Hunt,    // find a downed enemy aircrew and capture (or kill) them before they get away (downedId)
     Intercept, // catch an enemy recon patrol (targetUnitId) before it gets back across its lines
+    Saboteurs, // stop his saboteurs (targetUnitId) before they destroy one of our assets
 };
 
 // The air war. Each side's helicopters: the task force's Cobras off its ship
@@ -366,6 +368,7 @@ struct MissionResult
     bool squadVehicleLost = false; // the MSG's vehicle with Bravo or Charlie
     int stagesTaken = 0;           // an offensive: its objectives taken, in order
     bool reserveCommitted = false; // ... the enemy's reserve sent in
+    bool assetLost = false;        // saboteurs: they destroyed what they came for
 };
 
 // Manpower: the forces the task force can send with the team, a pool of its
@@ -496,6 +499,8 @@ struct CampaignState
     std::vector<Intel> intel; // the West's picture of the East
     std::vector<RoadLink> roads; // the roads between the sites (none: every site reachable)
     std::vector<int> eastKnows;  // our sites his recon patrols have seen and reported (ScoutPatrols)
+    std::vector<int> eastAssets; // our assets he has learned of otherwise (Asset::id)
+    int lastSpetsnazTurn = -100; // his last sabotage operation
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
     std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
@@ -726,6 +731,52 @@ constexpr float ScoutReach = 4000; // the sites of ours his patrols go to: this 
 constexpr int ScoutCaptureReward = 60, ScoutKillReward = 10;
 void SetWoodsProbe(std::function<bool(Pos)> woods);
 std::vector<std::string> ScoutPatrols(CampaignState& state);
+
+// Our strategic assets (OurAssets), from the sites held: at the base, the
+// command post with its officer, the command M113, ammunition crates and
+// the helicopters on the ground; at a military base (else the base) an
+// ammunition truck and a repair truck; at a fuel station (else the base) a
+// fuel truck. The enemy knows of those at the sites his recon patrols have
+// seen (eastKnows), and some learned when he retakes a site of ours
+// (eastAssets: the convoy routes through it, and by chance another).
+enum class AssetKind
+{
+    AmmoTruck,
+    FuelTruck,
+    RepairTruck,
+    AmmoCrates,
+    CommandPost,
+    CommandTrack,
+    Helicopter,
+    Officer,
+};
+constexpr int AssetKindCount = 8;
+struct Asset
+{
+    int id = 0; // site * 16 + kind
+    AssetKind kind = AssetKind::AmmoCrates;
+    int siteId = -1;
+    Pos pos;
+};
+const char* AssetName(AssetKind kind);  // "the ammunition truck"
+const char* AssetClass(AssetKind kind); // the game's class for it
+std::vector<Asset> OurAssets(const CampaignState& state);
+bool AssetKnown(const CampaignState& state, const Asset& asset);
+// What an asset destroyed costs: lines for the debriefing.
+std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset);
+// His saboteurs (UnitKind::Spetsnaz): once on guard, with helicopters and
+// one of our assets known, every few turns (SpetsnazCooldown) he puts a
+// team of SpetsnazMen down by helicopter in the woods SpetsnazInsert from
+// it, deep in our lines. The helicopter is always seen: the next offers
+// include stopping them ("Saboteurs"), a rough grid of the drop, the target
+// unknown. Not stopped, the next turn they destroy it. Taken alive (they
+// rarely give up) or killed, they tell where they came from, and by chance
+// where his strategic points' garrisons are.
+constexpr int SpetsnazMen = 5;
+constexpr float SpetsnazInsert = 1500;
+constexpr int SpetsnazCooldown = 3;
+constexpr int SaboteurCaptureReward = 100, SaboteurKillReward = 15;
+std::vector<std::string> SpetsnazOps(CampaignState& state);
 
 // The friendly support sent with the team against `enemy` (intel's high
 // estimate), in fire teams of 4: none against 5 or fewer, one against up to

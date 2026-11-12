@@ -109,6 +109,7 @@ struct GroupState
     Vector3 threat = VZero;
     float nextThink = 0;
 
+    bool noDrill = false;   // left to its own orders (the campaign's saboteurs): no drill, no falling back
     Drill drill = Drill::None;
     float drillSince = 0;   // the phase began
     float drillSeen = -1e9f; // an enemy last made out (or fire taken)

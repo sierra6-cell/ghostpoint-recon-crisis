@@ -240,9 +240,11 @@ std::vector<OLink<EntityAI>> s_crew;
 std::vector<CrewState> s_crewState;
 Pos s_crewGoal;          // a hunt's: the garrison they make for
 float s_nextSighting = 0; // a hunt's spotter: its next call
+bool s_sabAssetLost = false; // saboteurs: they destroyed what they came for
 void BuildRescue();
 void BuildHunt();
 void BuildIntercept();
+void BuildSaboteurs();
 int CrewCount(CrewState state, bool alive = true);
 int CrewDead();
 float s_missionStartClock = 0; // (s_clock when it was built)
@@ -1906,6 +1908,7 @@ void MarkMission()
     std::string objective = s_mission.type == MissionType::Rescue ? std::string("Objective: the crash site, the crew near it")
                             : s_mission.type == MissionType::Hunt ? std::string("The crash site (the crew left it)")
                             : s_mission.type == MissionType::Intercept ? std::string("Enemy recon patrol: last seen")
+                            : s_mission.type == MissionType::Saboteurs ? std::string("Saboteurs: dropped near here")
                             : (defend ? "Objective: hold " : assault ? "Objective: take " : "Objective: recon ") + name;
     if (const Intel* own = s_state.FindIntel(s_mission.targetUnitId))
     {
@@ -4167,6 +4170,10 @@ void BuildMission()
     {
         BuildIntercept();
     }
+    else if (s_mission.type == MissionType::Saboteurs)
+    {
+        BuildSaboteurs();
+    }
     int enemy = 0;
     for (const Spawned& s : s_spawned)
     {
@@ -6370,11 +6377,13 @@ void Finish(bool won)
         r.crewRescued = CrewCount(CrewState::WithUs);
         r.crewKilled = CrewDead();
     }
-    else if (s_mission.type == MissionType::Hunt || s_mission.type == MissionType::Intercept)
+    else if (s_mission.type == MissionType::Hunt || s_mission.type == MissionType::Intercept ||
+             s_mission.type == MissionType::Saboteurs)
     {
         r.crewCaptured = CrewCount(CrewState::Taken) + CrewCount(CrewState::GaveUp);
         r.crewKilled = CrewDead();
     }
+    r.assetLost = s_mission.type == MissionType::Saboteurs && s_sabAssetLost;
     PlayMusic(!won ? MusicDefeat : s_mission.type == MissionType::Recon ? MusicReconDone : MusicVictory, 2);
     s_debrief = Apply(s_state, s_mission, r);
     // the enemy's turn: what it did that we could see
@@ -7528,7 +7537,7 @@ void UpdateAir()
         s_ourAirSent = true;
         const Site* base = NearestOwnedSite(s_mission.objective, Side::West);
         const Pos from = base ? Towards(s_mission.objective, base->pos, 3000) : Away(s_mission.objective, s_mission.insertion, -3000);
-        const bool intercept = s_mission.type == MissionType::Intercept;
+        const bool intercept = s_mission.type == MissionType::Intercept || s_mission.type == MissionType::Saboteurs;
         SpawnAircraft(true, from, s_mission.objective, s_mission.type == MissionType::Hunt || intercept,
                       intercept ? "Black Hawk" : nullptr);
         if (s_mission.type != MissionType::Hunt && !intercept)
@@ -7898,6 +7907,482 @@ void UpdateHunt(Pos at)
             RadioHq("GP_HqGreatWork");
         }
         Finish(taken + dead > 0);
+    }
+}
+
+// --- saboteurs: our assets in the area, his Spetsnaz after one of them -------
+
+struct AssetObject
+{
+    int id = 0;
+    AssetKind kind = AssetKind::AmmoCrates;
+    OLink<Entity> object; // (not held: the world owns it)
+    Pos at;
+};
+std::vector<AssetObject> s_assets;
+enum class SabPhase
+{
+    Approach, // through the woods to 150 m from it
+    Crawl,    // prone, in to it
+    Plant,    // the charges going on
+    Withdraw, // off to the woods at the edge of the area, to blow it from there
+    Done,
+};
+SabPhase s_sabPhase = SabPhase::Done;
+int s_sabTarget = -1; // in s_assets
+Pos s_sabStaging, s_sabHide, s_sabLz;
+float s_sabSince = 0, s_sabLastSeen = -1000, s_nextSabCall = 0;
+bool s_sabFighting = false;
+float s_sabNextOrder = 0; // their move given again (the AI stalls)
+bool s_sabProne = false;  // the last 40 m in
+
+// An asset of ours, empty, where it stands (a vehicle, a tent, crates).
+Entity* SpawnAsset(const char* cls, Pos p, float degrees)
+{
+    Ref<Entity> veh = GLandscape ? NewNonAIVehicle(cls, nullptr) : nullptr;
+    if (!veh)
+    {
+        return nullptr;
+    }
+    const float y = GLandscape->SurfaceYAboveWater(p.x, p.z);
+    const float a = degrees / 57.29578f;
+    Matrix3 orient;
+    orient.SetUpAndDirection(VUp, Vector3(std::sin(a), 0, std::cos(a)));
+    Matrix4 transform;
+    transform.SetOrientation(orient);
+    transform.SetPosition(Vector3(p.x, y, p.z));
+    EntityAI* ai = dyn_cast<EntityAI>(veh.GetRef());
+    if (ai)
+    {
+        veh->PlaceOnSurface(transform);
+    }
+    veh->SetTransform(transform);
+    veh->Init(transform);
+    if (!ai)
+    {
+        GWorld->AddAnimal(veh);
+    }
+    else if (veh->GetNonAIType()->IsKindOf(GWorld->Preloaded(VTypeStatic)))
+    {
+        GWorld->AddBuilding(veh);
+    }
+    else
+    {
+        GWorld->AddVehicle(veh);
+    }
+    return veh.GetRef();
+}
+
+// A woods spot near `want` (within `radius`), or `want`.
+Pos WoodsNear(Pos want, float radius)
+{
+    for (float r = 0; r <= radius; r += 50)
+    {
+        for (int k = 0; k < 12; k++)
+        {
+            const float a = k * 0.5236f;
+            const Pos p{want.x + r * std::sin(a), want.z + r * std::cos(a)};
+            if (Woods(p) && StandingGround(p))
+            {
+                return p;
+            }
+        }
+    }
+    return want;
+}
+
+void SabOrder(const std::string& script)
+{
+    for (size_t i = 0; i < s_crew.size(); i++)
+    {
+        if (Alive(s_crew[i]) && s_crewState[i] == CrewState::Free)
+        {
+            const Person* man = dyn_cast<Person>(s_crew[i].GetLink());
+            if (AIUnit* unit = man ? man->Brain() : nullptr)
+            {
+                if (AIGroup* group = unit->GetGroup())
+                {
+                    Waypoints(group, script);
+                    return;
+                }
+            }
+        }
+    }
+}
+
+void SabMoveTo(Pos p)
+{
+    SabOrder("gpcampgroup move " + ScriptPos(p) + "; {_x doMove " + ScriptPos(p) + "} forEach units gpcampgroup");
+}
+
+// The mission: the team cut to 4 in a HMMWV at our site; our assets in the
+// area where they stand; the saboteurs on the ground in the woods by their
+// drop, after the asset they came for.
+void BuildSaboteurs()
+{
+    // the team: 4 men, whatever the rank (the others stay behind)
+    Person* player = GWorld->PlayerOn();
+    std::vector<OLink<EntityAI>> four;
+    for (const auto& man : s_team)
+    {
+        if (man && man.GetLink() == player)
+        {
+            four.push_back(man);
+        }
+    }
+    for (const auto& man : s_team)
+    {
+        if (man && man.GetLink() != player && Alive(man) && four.size() < 4)
+        {
+            four.push_back(man);
+        }
+    }
+    for (const auto& man : s_team)
+    {
+        if (!man || std::find(four.begin(), four.end(), man) != four.end())
+        {
+            continue;
+        }
+        for (auto it = s_soldierUnit.begin(); it != s_soldierUnit.end();)
+        {
+            it = it->second.GetLink() == man.GetLink() ? s_soldierUnit.erase(it) : std::next(it);
+        }
+        GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+        Exec("deleteVehicle gpcampman");
+    }
+    s_team = four;
+    // in a HMMWV, the player driving
+    const Pos parked = Nearest(Towards(s_mission.insertion, s_mission.objective, 15), 40, StandingGround);
+    if (Entity* hmmwv = SpawnAsset("HMMWV", parked, std::atan2(s_mission.objective.x - parked.x, s_mission.objective.z - parked.z) * 57.29578f))
+    {
+        GWorld->GetGameState()->VarSet("gpcamphmmwv", GameValueExt(static_cast<Object*>(hmmwv)));
+        std::string orders = "player moveInDriver gpcamphmmwv";
+        for (const auto& man : s_team)
+        {
+            if (man.GetLink() != player)
+            {
+                GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                Exec("gpcampman moveInCargo gpcamphmmwv");
+            }
+        }
+        Exec(orders);
+    }
+    // our assets in the area
+    s_assets.clear();
+    for (const Asset& a : OurAssets(s_state))
+    {
+        if (Distance(a.pos, s_mission.centre) > s_mission.boundary)
+        {
+            continue;
+        }
+        const Pos p = Nearest(a.pos, 40, StandingGround);
+        AssetObject o;
+        o.id = a.id;
+        o.kind = a.kind;
+        o.at = p;
+        if (a.kind == AssetKind::Officer)
+        {
+            if (AIGroup* group = NewGroup(TWest, p))
+            {
+                ::CreateUnit(group, "OfficerW", ToVector(p), "", 0.6f, RankMajor);
+                if (AIUnit* unit = group->Leader())
+                {
+                    o.object = unit->GetPerson();
+                }
+                Waypoints(group, "gpcampgroup setBehaviour \"SAFE\"; {_x stop true} forEach units gpcampgroup");
+            }
+        }
+        else
+        {
+            o.object = SpawnAsset(AssetClass(a.kind), p, 37.f * int(a.kind));
+        }
+        if (o.object)
+        {
+            s_assets.push_back(o);
+        }
+    }
+    // the saboteurs, by their drop in the woods
+    const Unit* team = s_state.FindUnit(s_mission.targetUnitId);
+    // (on dry land, in the woods if there are any near)
+    s_sabLz = WoodsNear(Nearest(team ? team->pos : s_mission.objective, 800, StandingGround), 400);
+    s_sabTarget = -1;
+    for (size_t k = 0; k < s_assets.size(); k++)
+    {
+        if (team && s_assets[k].id == team->guards)
+        {
+            s_sabTarget = int(k);
+        }
+    }
+    for (size_t k = 0; k < s_assets.size() && s_sabTarget < 0; k++)
+    {
+        s_sabTarget = int(k); // (theirs out of the area: the nearest of ours instead)
+    }
+    s_crew.clear();
+    s_crewState.clear();
+    AIGroup* group = NewGroup(TEast, s_sabLz);
+    const int men = team ? std::max(1, team->strength) : SpetsnazMen;
+    if (group)
+    {
+        for (int i = 0; i < men; i++)
+        {
+            const Pos p = Nearest({s_sabLz.x + 2.5f * i, s_sabLz.z}, 20, StandingGround);
+            ::CreateUnit(group, i == men - 1 ? "SoldierESniper" : "SoldierESaboteurPipe", ToVector(p), "", 0.85f,
+                         i == 0 ? RankLieutnant : RankSergeant);
+        }
+        for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+        {
+            if (AIUnit* unit = group->UnitWithID(id))
+            {
+                s_crew.push_back(OLink<EntityAI>(unit->GetPerson()));
+                s_crewState.push_back(CrewState::Free);
+            }
+        }
+        // (their own plan: no going off to look into what they half see, nor
+        // the contact drill; when we are on to them, they fight: UpdateSaboteurs)
+        group->UnderFireState().noDrill = true;
+        // (quick while far off, by the woods; stealthy once near)
+        Waypoints(group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; "
+                         "gpcampgroup setSpeedMode \"NORMAL\"");
+    }
+    const Pos target = s_sabTarget >= 0 ? s_assets[s_sabTarget].at : s_mission.objective;
+    s_sabStaging = WoodsNear(Towards(target, s_sabLz, 150), 80);
+    s_sabHide = WoodsNear(Towards(target, s_sabLz, std::min(600.f, Distance(target, s_sabLz))), 200);
+    s_sabPhase = SabPhase::Approach;
+    s_sabSince = s_clock;
+    s_sabLastSeen = -1000;
+    s_nextSabCall = 0;
+    s_sabFighting = false;
+    s_sabAssetLost = false;
+    s_sabNextOrder = s_clock + 20;
+    s_sabProne = false;
+    s_nextSighting = s_clock + 90;
+    SabMoveTo(s_sabStaging);
+    LOG_INFO(Mission, "Campaign: saboteurs: {} of them {:.0f} m from {} ({} of our assets in the area)", s_crew.size(),
+             Distance(s_sabLz, target), s_sabTarget >= 0 ? AssetName(s_assets[s_sabTarget].kind) : "nothing",
+             s_assets.size());
+}
+
+// The saboteurs each second: on through their phases unless we are on to
+// them (then they fight, and once unseen a minute break contact and go on);
+// the asset blown once they are clear; our side's sightings on the radio;
+// a man pinned, alone and wounded giving up. Done when none is left free.
+void UpdateSaboteurs(Pos at)
+{
+    std::vector<EntityAI*> free;
+    for (size_t i = 0; i < s_crew.size(); i++)
+    {
+        if (Alive(s_crew[i]) && s_crewState[i] == CrewState::Free)
+        {
+            free.push_back(s_crew[i]);
+        }
+    }
+    AssetObject* target = s_sabTarget >= 0 && s_sabTarget < int(s_assets.size()) ? &s_assets[s_sabTarget] : nullptr;
+    // the asset gone (blown, or shot up): the mission is failed
+    if (target && target->object && target->object->GetTotalDammage() >= 1)
+    {
+        s_sabAssetLost = true;
+        std::string what = AssetName(target->kind);
+        what[0] = char(std::toupper(what[0]));
+        Hint(what + " has been destroyed. Mission failed.");
+        LOG_INFO(Mission, "Campaign: saboteurs: {} destroyed", AssetName(target->kind));
+        s_canRestart = false;
+        Finish(false);
+        return;
+    }
+    // seen by any of ours: on the radio (a rough grid), and they fight
+    const EntityAI* seen = nullptr;
+    for (AIGroup* g : SideGroups(true))
+    {
+        for (EntityAI* man : free)
+        {
+            seen = !seen && IdentifiedBy(g, man) ? man : seen;
+        }
+    }
+    if (seen)
+    {
+        s_sabLastSeen = s_clock;
+        if (s_clock >= s_nextSabCall)
+        {
+            s_nextSabCall = s_clock + 60;
+            const Pos p = ToPos(seen->Position());
+            const Pos rough{p.x + float(GRandGen.RandomValue() - 0.5f) * 300, p.z + float(GRandGen.RandomValue() - 0.5f) * 300};
+            Hint("Papa Bear: saboteurs seen near " + GridText(rough) + ".");
+            LOG_INFO(Mission, "Campaign: saboteurs seen at {} ({:.0f} m off)", GridText(rough), Distance(rough, p));
+        }
+        if (!s_sabFighting)
+        {
+            s_sabFighting = true;
+            SabOrder("gpcampgroup setCombatMode \"RED\"; gpcampgroup setBehaviour \"COMBAT\"");
+        }
+    }
+    else if (s_sabFighting && s_clock - s_sabLastSeen > 60)
+    {
+        // unseen a minute: contact broken, on with it
+        s_sabFighting = false;
+        SabOrder("gpcampgroup setCombatMode \"GREEN\"; gpcampgroup setBehaviour \"AWARE\"");
+        SabMoveTo(s_sabPhase == SabPhase::Withdraw ? s_sabHide : s_sabPhase == SabPhase::Approach ? s_sabStaging
+                                                                                                   : target ? target->at : s_sabStaging);
+        LOG_INFO(Mission, "Campaign: saboteurs broke contact");
+    }
+    // our helicopter's search: one in the open within 600 m of it
+    if (s_clock >= s_nextSighting)
+    {
+        s_nextSighting = s_clock + 90;
+        for (const Aircraft& air : s_aircraft)
+        {
+            for (EntityAI* man : free)
+            {
+                const Pos p = ToPos(man->Position());
+                if (air.spotter && !air.lost && air.heli && Distance(ToPos(air.heli->Position()), p) < 600 && !Woods(p))
+                {
+                    const Pos rough{p.x + float(GRandGen.RandomValue() - 0.5f) * 200, p.z + float(GRandGen.RandomValue() - 0.5f) * 200};
+                    Hint("Overhead: movement near " + GridText(rough) + ".");
+                    LOG_INFO(Mission, "Campaign: saboteurs: sighting at {}", GridText(rough));
+                    break;
+                }
+            }
+        }
+    }
+    // the plan, while unseen
+    const Pos lead = free.empty() ? s_sabLz : ToPos(free.front()->Position());
+    if (target && !free.empty() && !s_sabFighting && s_clock >= s_sabNextOrder)
+    {
+        // their move given again every 20 s (the AI stalls), and where they are
+        const Pos to = s_sabPhase == SabPhase::Approach ? s_sabStaging
+                       : s_sabPhase == SabPhase::Crawl    ? target->at
+                       : s_sabPhase == SabPhase::Withdraw ? s_sabHide
+                                                          : lead;
+        if (s_sabPhase == SabPhase::Approach || s_sabPhase == SabPhase::Withdraw ||
+            (s_sabPhase == SabPhase::Crawl && target->kind != AssetKind::Officer))
+        {
+            SabMoveTo(to);
+        }
+        LOG_INFO(Mission, "Campaign: saboteurs: phase {}, {:.0f} m to go, {:.0f} m from {}", int(s_sabPhase),
+                 Distance(lead, to), Distance(lead, target->at), AssetName(target->kind));
+        s_sabNextOrder = s_clock + 20;
+    }
+    if (target && !free.empty() && !s_sabFighting)
+    {
+        const bool officer = target->kind == AssetKind::Officer;
+        switch (s_sabPhase)
+        {
+            case SabPhase::Approach:
+                if (s_clock >= s_sabSince && Distance(lead, s_sabStaging) < 400)
+                {
+                    s_sabSince = 1e9f; // (once)
+                    // (slow and crouched: in STEALTH they would stop)
+                    SabOrder("gpcampgroup setSpeedMode \"LIMITED\"; {_x setUnitPos \"MIDDLE\"} forEach units gpcampgroup");
+                }
+                // (there, or as close to it anyway)
+                if (Distance(lead, s_sabStaging) < 40 || Distance(lead, target->at) < 120)
+                {
+                    s_sabPhase = SabPhase::Crawl;
+                    s_sabSince = s_clock;
+                    if (officer)
+                    {
+                        // the sniper's shot from the woods
+                        GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(free.back())));
+                        GWorld->GetGameState()->VarSet("gpcamptgt", GameValueExt(static_cast<Object*>(target->object.GetLink())));
+                        Exec("gpcampman setUnitPos \"DOWN\"; gpcampman doTarget gpcamptgt; gpcampman doFire gpcamptgt");
+                    }
+                    else
+                    {
+                        // crouched in, prone the last 40 m
+                        SabOrder("{_x setUnitPos \"MIDDLE\"} forEach units gpcampgroup");
+                        SabMoveTo(target->at);
+                    }
+                    LOG_INFO(Mission, "Campaign: saboteurs at their staging point, {}", officer ? "the sniper on the officer" : "crawling in");
+                }
+                break;
+            case SabPhase::Crawl:
+            {
+                float nearest = 1e9f;
+                for (EntityAI* man : free)
+                {
+                    nearest = std::min(nearest, Distance(ToPos(man->Position()), target->at));
+                }
+                if (officer && s_clock - s_sabSince > 30)
+                {
+                    // (the shot again, every half minute)
+                    s_sabSince = s_clock;
+                    Exec("gpcampman doFire gpcamptgt");
+                }
+                else if (!officer && nearest < 40 && !s_sabProne)
+                {
+                    s_sabProne = true;
+                    SabOrder("{_x setUnitPos \"DOWN\"} forEach units gpcampgroup");
+                }
+                if (!officer && nearest < 12)
+                {
+                    s_sabPhase = SabPhase::Plant;
+                    s_sabSince = s_clock;
+                    SabOrder("{doStop _x} forEach units gpcampgroup");
+                    LOG_INFO(Mission, "Campaign: saboteurs planting their charges");
+                }
+                break;
+            }
+            case SabPhase::Plant:
+                if (s_clock - s_sabSince > 20)
+                {
+                    s_sabPhase = SabPhase::Withdraw;
+                    s_sabSince = s_clock;
+                    SabOrder("{_x setUnitPos \"AUTO\"} forEach units gpcampgroup; gpcampgroup setSpeedMode \"FULL\"");
+                    SabMoveTo(s_sabHide);
+                    LOG_INFO(Mission, "Campaign: saboteurs' charges planted, withdrawing");
+                }
+                break;
+            case SabPhase::Withdraw:
+                if (Distance(lead, target->at) > 300 || s_clock - s_sabSince > 150)
+                {
+                    // blown from the woods
+                    s_sabPhase = SabPhase::Done;
+                    FireRound(target->at, Round::HE, false);
+                    GWorld->GetGameState()->VarSet("gpcamptgt", GameValueExt(static_cast<Object*>(target->object.GetLink())));
+                    Exec("gpcamptgt setDammage 1");
+                    LOG_INFO(Mission, "Campaign: saboteurs blew {}", AssetName(target->kind));
+                }
+                break;
+            default:
+                break;
+        }
+    }
+    // giving up: pinned, none of theirs near, and hurt
+    for (size_t i = 0; i < s_crew.size(); i++)
+    {
+        EntityAI* man = s_crew[i];
+        if (!Alive(man))
+        {
+            continue;
+        }
+        const Pos p = ToPos(man->Position());
+        if (s_crewState[i] == CrewState::Free && UnderFire::SuppressionOf(man) >= UnderFire::PinnedSuppression &&
+            man->GetTotalDammage() > 0.3f)
+        {
+            bool help = false;
+            for (EntityAI* other : free)
+            {
+                help = help || (other != man && Distance(ToPos(other->Position()), p) < 150);
+            }
+            if (!help)
+            {
+                s_crewState[i] = CrewState::GaveUp;
+                GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));
+                Exec("gpcampman setCaptive true; removeAllWeapons gpcampman; gpcampman stop true; gpcampman setUnitPos \"UP\"");
+                Hint("One of the saboteurs gives up.");
+                LOG_INFO(Mission, "Campaign: saboteurs: one gives up");
+            }
+        }
+        if (s_crewState[i] == CrewState::GaveUp && Distance(p, at) < 10)
+        {
+            s_crewState[i] = CrewState::Taken;
+            Hint("Prisoner taken.");
+            RadioHq("GP_HqUnderstood");
+        }
+    }
+    if (CrewCount(CrewState::Free) + CrewCount(CrewState::GaveUp) == 0)
+    {
+        RadioHq("GP_HqGreatWork");
+        Finish(true);
     }
 }
 
@@ -8418,6 +8903,11 @@ void UpdateRunning()
         UpdateHunt(at);
         return;
     }
+    if (s_mission.type == MissionType::Saboteurs)
+    {
+        UpdateSaboteurs(at);
+        return;
+    }
     // recon: see the garrison (or that there is none), then get back out
     if (!s_reconSeen)
     {
@@ -8863,6 +9353,25 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
                     snprintf(text, sizeof text, "gap %.1f km", gap / 1000);
                     const ImVec2 m = v.To(mid);
                     MapText(d, ImVec2(m.x + 4, m.y + 2), col, text);
+                }
+            }
+        }
+        // our assets at each site: how many, and how many of them he knows of
+        {
+            std::map<int, std::pair<int, int>> at; // site: assets, known
+            for (const Asset& a : OurAssets(s_state))
+            {
+                at[a.siteId].first++;
+                at[a.siteId].second += AssetKnown(s_state, a) ? 1 : 0;
+            }
+            for (const auto& [id, n] : at)
+            {
+                if (const Site* s = s_state.FindSite(id))
+                {
+                    const ImVec2 p = v.To(s->pos);
+                    char text[48];
+                    snprintf(text, sizeof text, n.second ? "assets %d (%d known)" : "assets %d", n.first, n.second);
+                    MapText(d, ImVec2(p.x + 7, p.y + 15), n.second ? IM_COL32(255, 128, 128, 255) : Friendly, text);
                 }
             }
         }
@@ -9406,6 +9915,23 @@ void DrawStrategic()
     if (!ImGui::CollapsingHeader("STRATEGIC POINTS"))
     {
         return;
+    }
+    // our assets, and which of them the enemy knows of (his saboteurs' targets)
+    if (const std::vector<Asset> assets = OurAssets(s_state); !assets.empty())
+    {
+        ImGui::TextColored(ImColor(Accent), "Our assets");
+        for (const Asset& a : assets)
+        {
+            const Site* s = s_state.FindSite(a.siteId);
+            std::string name = AssetName(a.kind);
+            name[0] = char(std::toupper(name[0]));
+            ImGui::TextColored(ImColor(Text), "    %s", name.c_str());
+            ImGui::SameLine(260);
+            ImGui::TextColored(ImColor(Dim), "%s", s ? s->name.c_str() : "");
+            ImGui::SameLine(400);
+            ImGui::TextColored(ImColor(AssetKnown(s_state, a) ? Hostile : Dim), "%s",
+                               AssetKnown(s_state, a) ? "known to the enemy" : "not known");
+        }
     }
     // the commander's offensive: planned (its objectives, the recons still
     // wanted), or why not yet
@@ -10523,6 +11049,7 @@ void Draw()
                     const std::string want = pick;
                     if ((want == "offensive" && IsOffensive(s_offers[k])) ||
                         (want == "intercept" && t == MissionType::Intercept) ||
+                        (want == "saboteurs" && t == MissionType::Saboteurs) ||
                         (want == "defend" && t == MissionType::Defend) || (want == "recon" && t == MissionType::Recon) ||
                         (want == "assault" && t == MissionType::Assault))
                     {
