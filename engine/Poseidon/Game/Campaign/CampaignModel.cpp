@@ -944,6 +944,82 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         }
         offers.push_back(o);
     }
+    // the commander's offensive: a recon of each of its objectives first,
+    // then the offensive itself
+    if (state.offensive.target >= 0)
+    {
+        const std::vector<int> needed = OffensiveReconsNeeded(state);
+        const Site* target = state.FindSite(state.offensive.target);
+        for (int id : needed)
+        {
+            const Site* site = state.FindSite(id);
+            const Site* from = site ? NearestOwned(state, site->pos, Side::West) : nullptr;
+            if (!site || !from)
+            {
+                continue;
+            }
+            const Unit* garrison = state.GarrisonOf(id);
+            MissionOffer o;
+            o.type = MissionType::Recon;
+            o.siteId = id;
+            o.targetUnitId = garrison ? garrison->id : -1;
+            o.objective = site->pos;
+            o.insertion = Towards(site->pos, from->pos, std::min(900.f, Distance(from->pos, site->pos) * 0.8f));
+            Finish(o, ReconMargin);
+            o.title = "Recon " + site->name + " (offensive)";
+            o.brief = "Papa Bear's offensive on " + (target ? target->name : std::string("the enemy")) +
+                      " goes through " + site->name + ": find out what holds it. Avoid contact: see them, stay "
+                      "unseen, and come back to the insertion point.";
+            offers.push_back(o);
+            recons.erase(std::remove_if(recons.begin(), recons.end(),
+                                        [&](const Scored& s) { return s.offer.siteId == id; }),
+                         recons.end());
+        }
+        const Site* first = state.offensive.stages.empty() ? nullptr : state.FindSite(state.offensive.stages.front());
+        const Site* from = first ? NearestOwned(state, first->pos, Side::West) : nullptr;
+        if (needed.empty() && target && first && from)
+        {
+            MissionOffer o;
+            o.type = MissionType::Assault;
+            o.siteId = first->id;
+            const Unit* garrison = state.GarrisonOf(first->id);
+            o.targetUnitId = garrison ? garrison->id : -1;
+            o.objective = first->pos;
+            o.insertion = Towards(first->pos, from->pos, std::min(600.f, Distance(from->pos, first->pos) * 0.8f));
+            std::string names;
+            int high = 0;
+            for (size_t k = 0; k < state.offensive.stages.size(); k++)
+            {
+                const int id = state.offensive.stages[k];
+                const Site* s = state.FindSite(id);
+                const Unit* g = state.GarrisonOf(id);
+                const Intel* known = g ? state.FindIntel(g->id) : nullptr;
+                o.stages.push_back(id);
+                o.stageFeatures.push_back(s ? s->features : 0);
+                o.stageUnits.push_back(g ? g->id : -1);
+                names += (k == 0 ? "" : ", then ") + (s ? s->name : std::string("?"));
+                high = std::max(high, known ? known->high : 8);
+            }
+            o.reserveUnitId = state.offensive.reserveId;
+            // the area round the way in and every objective
+            o.centre = {(o.insertion.x + target->pos.x) / 2, (o.insertion.z + target->pos.z) / 2};
+            o.boundary = Distance(o.centre, o.insertion) + AssaultMargin;
+            for (int id : o.stages)
+            {
+                o.boundary = std::max(o.boundary, Distance(o.centre, state.FindSite(id)->pos) + AssaultMargin);
+            }
+            o.supportWanted = OffensiveSupport;
+            o.friendlySupport = std::min(OffensiveSupport, std::max(0, state.manpower) / SupportTeamCost * FireTeam);
+            o.title = "Offensive: " + target->name;
+            o.brief = "Papa Bear's offensive: take " + names + ", in that order. " +
+                      Capitalised(SupportText(o.friendlySupport)) + " attacks with you (" +
+                      std::to_string(o.friendlySupport / FireTeam * SupportTeamCost) +
+                      " manpower), flanking each objective in turn. The enemy holds a reserve behind " + target->name +
+                      ": the slower we are, the more of it we meet. With half the force down, hold what is taken. "
+                      "Each objective not taken costs rank, requisition and manpower.";
+            offers.push_back(o);
+        }
+    }
     for (size_t i = 0; i < assaults.size() && i < 3; i++)
     {
         offers.push_back(assaults[i].offer);
@@ -1286,7 +1362,13 @@ void RankPointsFor(const MissionOffer& offer, const MissionResult& result, int& 
 {
     earned = 0;
     lost = 0;
-    if (result.objectiveDone)
+    if (IsOffensive(offer))
+    {
+        const int n = int(offer.stages.size()), taken = std::clamp(result.stagesTaken, 0, n);
+        earned += RankAssault * taken + (taken == n ? OffensiveBonus : 0);
+        lost += OffensiveFailRank * (n - taken);
+    }
+    else if (result.objectiveDone)
     {
         earned += offer.type == MissionType::Assault  ? RankAssault
                   : offer.type == MissionType::Defend ? RankDefend
@@ -1442,7 +1524,16 @@ int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
     delta -= LossManpower(offer, result);
     delta -= CasLossManpower * int(result.casLost.size()); // close air support lost
     delta -= result.squadVehicleLost ? SquadVehicleLossManpower : 0;
-    if (result.objectiveDone && offer.type == MissionType::Assault)
+    if (IsOffensive(offer))
+    {
+        const int n = int(offer.stages.size()), taken = std::clamp(result.stagesTaken, 0, n);
+        for (int k = 0; k < taken && k < int(offer.stageFeatures.size()); k++)
+        {
+            delta += SiteManpower(offer.stageFeatures[k]);
+        }
+        delta -= OffensiveFailManpower * (n - taken);
+    }
+    else if (result.objectiveDone && offer.type == MissionType::Assault)
     {
         delta += SiteManpower(offer.siteFeatures);
     }
@@ -1516,6 +1607,12 @@ void PlaceInsertions(std::vector<MissionOffer>& offers, const std::function<floa
         if (bestCost < InsertionUnusable && Distance(best, o.insertion) > 1)
         {
             o.insertion = best;
+            if (IsOffensive(o))
+            {
+                // (an offensive's area takes in all its objectives: only grown)
+                o.boundary = std::max(o.boundary, Distance(o.centre, o.insertion) + AssaultMargin);
+                continue;
+            }
             Finish(o, o.type == MissionType::Assault  ? AssaultMargin
                       : o.type == MissionType::Defend ? DefendMargin
                                                       : ReconMargin);
@@ -1762,6 +1859,24 @@ Orders OrdersFor(const CampaignState& state, const MissionOffer& offer)
     {
         orders.objectives.push_back("Observe the garrison at " + name + " (or find it empty).");
         orders.objectives.push_back("Return to " + insertion + ".");
+    }
+    if (IsOffensive(offer))
+    {
+        const Site* target = state.FindSite(offer.stages.back());
+        const std::string targetName = target ? target->name : "the strategic objective";
+        orders.mission = "Take " + targetName + " from " + start + ", by way of the objectives before it, in order.";
+        orders.intent = targetName + " is what the offensive is for: the rest is the way there. Keep moving: the "
+                        "enemy's reserve behind it comes to whichever objective we are slow at, and at night it comes "
+                        "later. With half the force down, stop and hold the last objective taken.";
+        orders.execution += " Once an objective is clear, the fire teams flank the next.";
+        orders.objectives.clear();
+        for (size_t k = 0; k < offer.stages.size(); k++)
+        {
+            const Site* s = state.FindSite(offer.stages[k]);
+            orders.objectives.push_back("Objective " + std::to_string(k + 1) + ": clear " + (s ? s->name : std::string("it")) +
+                                        " (no enemy left within 250 m, you within 200 m).");
+        }
+        orders.objectives.push_back("Keep more than half the force: hold what is taken.");
     }
     return orders;
 }
@@ -2206,7 +2321,16 @@ int ReportRightLines(const MissionResult& result)
 int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
 {
     int points = 0;
-    if (result.objectiveDone)
+    if (IsOffensive(offer))
+    {
+        const int n = int(offer.stages.size()), taken = std::clamp(result.stagesTaken, 0, n);
+        for (int k = 0; k < taken && k < int(offer.stageFeatures.size()); k++)
+        {
+            points += SiteValue(offer.stageFeatures[k]);
+        }
+        points -= OffensiveFailRequisition * (n - taken);
+    }
+    else if (result.objectiveDone)
     {
         points += offer.type == MissionType::Assault  ? SiteValue(offer.siteFeatures)
                   : offer.type == MissionType::Defend ? DefendReward
@@ -2318,6 +2442,112 @@ Unit* NearestGarrison(CampaignState& state, Pos at, int exceptSite)
     return best;
 }
 
+// A site taken by us: its garrison's survivors fall back to the nearest
+// East-held site.
+void TakeSite(CampaignState& state, Site& site, std::vector<std::string>& lines)
+{
+    if (Unit* garrison = const_cast<Unit*>(state.GarrisonOf(site.id)))
+    {
+        const int survivors = garrison->strength;
+        garrison->strength = 0;
+        site.owner = Side::West;
+        Unit* refuge = nullptr;
+        float best = 0;
+        for (Unit& u : state.units)
+        {
+            if (u.side == Side::East && u.strength > 0 && u.siteId >= 0 && u.siteId != site.id)
+            {
+                const float d = Distance(u.pos, site.pos);
+                if (!refuge || d < best)
+                {
+                    refuge = &u;
+                    best = d;
+                }
+            }
+        }
+        if (refuge && survivors > 0)
+        {
+            refuge->strength += survivors;
+            lines.push_back(std::to_string(survivors) + " enemy fell back towards " +
+                            (state.FindSite(refuge->siteId) ? state.FindSite(refuge->siteId)->name : "the east") + ".");
+        }
+    }
+    site.owner = Side::West;
+    lines.push_back(site.name + " is in our hands.");
+}
+
+// An offensive's end: the objectives taken ours; each one not taken costs
+// (RankPointsFor, RequisitionFor, ManpowerFor) and reinforces the strategic
+// objective, which wants a new recon; the enemy's reserve, sent in, goes back
+// to it, and unused counterattacks the last objective taken (EnemyTurn).
+void OffensiveOutcome(CampaignState& state, const MissionOffer& offer, const MissionResult& result,
+                      std::vector<std::string>& lines)
+{
+    CampaignState::Offensive& off = state.offensive;
+    const int n = int(offer.stages.size());
+    const int taken = std::clamp(result.stagesTaken, 0, n);
+    for (int k = 0; k < taken; k++)
+    {
+        if (Site* s = state.FindSite(offer.stages[k]); s && s->owner == Side::East)
+        {
+            TakeSite(state, *s, lines);
+        }
+    }
+    Site* target = state.FindSite(offer.stages.back());
+    const std::string targetName = target ? target->name : "the strategic objective";
+    if (taken == n)
+    {
+        lines.push_back("The offensive has taken " + targetName + " (+" + std::to_string(OffensiveBonus) +
+                        " rank points).");
+    }
+    else
+    {
+        const Site* last = taken > 0 ? state.FindSite(offer.stages[taken - 1]) : nullptr;
+        const int failed = n - taken;
+        lines.push_back("The offensive stopped short of " + targetName + ": " + std::to_string(taken) + " of " +
+                        std::to_string(n) + " objectives taken" + (last ? ", " + last->name + " held" : "") + " (-" +
+                        std::to_string(OffensiveFailRank * failed) + " rank points, -" +
+                        std::to_string(OffensiveFailRequisition * failed) + " requisition, -" +
+                        std::to_string(OffensiveFailManpower * failed) + " manpower).");
+        if (target && target->owner == Side::East)
+        {
+            if (Unit* g = const_cast<Unit*>(state.GarrisonOf(target->id)))
+            {
+                g->strength = std::min(CounterattackMax, g->strength + OffensiveFailReinforce * failed);
+                if (Intel* i = const_cast<Intel*>(state.FindIntel(g->id)))
+                {
+                    i->confidence = std::min(i->confidence, 0.25f);
+                }
+            }
+            target->scoutedTurn = -1;
+            lines.push_back("The enemy reinforces " + targetName + ": it wants a new recon before we try again.");
+        }
+        off.nextTurn = state.turn + 1 + OffensiveCooldown;
+    }
+    Unit* reserve = state.FindUnit(offer.reserveUnitId);
+    if (reserve && reserve->strength > 0 && !result.reserveCommitted && taken > 0 && taken < n + 1)
+    {
+        off.counterFrom = offer.stages[taken - 1]; // (EnemyTurn: it counterattacks)
+    }
+    else if (reserve && reserve->strength > 0)
+    {
+        Unit* home = target && target->owner == Side::East ? const_cast<Unit*>(state.GarrisonOf(target->id)) : nullptr;
+        home = home ? home : NearestGarrison(state, reserve->pos, -1);
+        if (home)
+        {
+            home->strength += reserve->strength;
+        }
+        if (result.reserveCommitted)
+        {
+            lines.push_back("The enemy's reserve was sent in: " + std::to_string(reserve->strength) + " of it fell back.");
+        }
+        reserve->strength = 0;
+    }
+    off.target = -1;
+    off.stages.clear();
+    off.reserveId = off.counterFrom >= 0 ? offer.reserveUnitId : -1;
+}
+
 // A counterattack that has taken its site: it is the garrison now.
 void Occupy(CampaignState& state, Unit& attack, Site& site)
 {
@@ -2336,6 +2566,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     std::vector<std::string> lines;
     Site* site = state.FindSite(offer.siteId);
     const std::string siteName = site ? site->name : "the objective";
+    const bool offensive = IsOffensive(offer);
 
     int killed = 0;
     for (const EnemyLoss& loss : result.enemyLosses)
@@ -2481,40 +2712,15 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
             }
         }
     }
+    else if (offensive)
+    {
+        OffensiveOutcome(state, offer, result, lines);
+    }
     else if (result.objectiveDone)
     {
         if (offer.type == MissionType::Assault && site)
         {
-            // the survivors fall back to the nearest East-held site
-            if (Unit* garrison = const_cast<Unit*>(state.GarrisonOf(site->id)))
-            {
-                const int survivors = garrison->strength;
-                garrison->strength = 0;
-                site->owner = Side::West;
-                Unit* refuge = nullptr;
-                float best = 0;
-                for (Unit& u : state.units)
-                {
-                    if (u.side == Side::East && u.strength > 0 && u.siteId >= 0 && u.siteId != site->id)
-                    {
-                        const float d = Distance(u.pos, site->pos);
-                        if (!refuge || d < best)
-                        {
-                            refuge = &u;
-                            best = d;
-                        }
-                    }
-                }
-                if (refuge && survivors > 0)
-                {
-                    refuge->strength += survivors;
-                    lines.push_back(
-                        std::to_string(survivors) + " enemy fell back towards " +
-                        (state.FindSite(refuge->siteId) ? state.FindSite(refuge->siteId)->name : "the east") + ".");
-                }
-            }
-            site->owner = Side::West;
-            lines.push_back(siteName + " is in our hands.");
+            TakeSite(state, *site, lines);
             if (offer.landing && !state.landed)
             {
                 state.landed = true;
@@ -2609,10 +2815,24 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
             why += (why.empty() ? "" : ", ") + std::to_string(LossManpower(offer, result)) + " for " + std::to_string(lost) +
                    (lost == 1 ? " man" : " men") + " lost";
         }
-        if (result.objectiveDone && offer.type == MissionType::Assault)
+        if (result.objectiveDone && offer.type == MissionType::Assault && !offensive)
         {
             why += (why.empty() ? "" : ", ") + std::string("+") + std::to_string(SiteManpower(offer.siteFeatures)) + " for " +
                    siteName;
+        }
+        if (offensive)
+        {
+            const int n = int(offer.stages.size()), taken = std::clamp(result.stagesTaken, 0, n);
+            int gained = 0;
+            for (int k = 0; k < taken && k < int(offer.stageFeatures.size()); k++)
+            {
+                gained += SiteManpower(offer.stageFeatures[k]);
+            }
+            why += (why.empty() ? "" : ", ") + std::string("+") + std::to_string(gained) + " for the objectives taken";
+            if (n > taken)
+            {
+                why += ", " + std::to_string(OffensiveFailManpower * (n - taken)) + " for those not taken";
+            }
         }
         if (offer.type == MissionType::Recon)
         {
@@ -3075,7 +3295,10 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     {
         for (Prisoners& p : state.prisoners)
         {
-            if (p.siteId == offer.siteId && p.count > 0)
+            const auto stage = std::find(offer.stages.begin(), offer.stages.end(), p.siteId);
+            const bool taken = offensive ? stage != offer.stages.end() && stage - offer.stages.begin() < result.stagesTaken
+                                         : p.siteId == offer.siteId;
+            if (taken && p.count > 0)
             {
                 lines.push_back(std::to_string(p.count) + " of our aircrew freed at " + siteName + " (+" +
                                 std::to_string(p.count * FreedManpower) + " manpower).");
@@ -3145,6 +3368,8 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         {
             l.aircraftLost += a.side == Side::East ? 1 : 0;
         }
+        state.offensive.recentLosses = state.offensive.recentLosses * 2 / 3 + std::max(0, result.friendlyLost) +
+                                       std::max(0, result.supportLost);
         l.armourSeen += offer.squadVehicle >= 0 ||
                                 (offer.type == MissionType::Assault && !offer.landing && SitesHeld(state) >= ArmourSitesHeld)
                             ? 1
@@ -3188,6 +3413,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                                      [&](const Unit& u) { return u.strength <= 0 && u.id != state.playerUnitId; }),
                       state.units.end());
 
+    OffensivePlan(state, lines);
     state.turn++;
     // the clock: the mission itself, then rest before the next one is planned
     const int64_t before = state.minutes;
@@ -3416,6 +3642,36 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
         }
     }
 
+    // the offensive's reserve, never sent in: it counterattacks the last
+    // objective taken
+    if (CampaignState::Offensive& off = state.offensive; off.counterFrom >= 0)
+    {
+        Unit* reserve = state.FindUnit(off.reserveId);
+        Site* site = state.FindSite(off.counterFrom);
+        if (reserve && reserve->strength > 0 && site && site->owner == Side::West)
+        {
+            reserve->kind = UnitKind::Counterattack;
+            reserve->guards = site->id;
+            reserve->pos = reserve->route = Towards(site->pos, reserve->pos, CounterattackFormUp);
+            state.lastCounterattackTurn = state.turn;
+            const int men = reserve->strength;
+            const int low = std::max(1, int(men * 0.75f)), high = int(std::ceil(men * 1.25f));
+            Report(state, *reserve, low, high, 0.7f);
+            lines.push_back("Papa Bear: the enemy's reserve is forming up to retake " + site->name + ": " +
+                            RangeText(low, high) + " men, " + Km(Distance(site->pos, reserve->pos)) + " " +
+                            Bearing(site->pos, reserve->pos) + " of it.");
+        }
+        else if (reserve && reserve->strength > 0)
+        {
+            if (Unit* refuge = NearestGarrison(state, reserve->pos, -1))
+            {
+                refuge->strength += reserve->strength;
+            }
+            reserve->strength = 0;
+        }
+        off.counterFrom = -1;
+        off.reserveId = -1;
+    }
     const int count = EnemyPosture(state) >= 1 ? 2 : 1;
     std::vector<int> actedOn;
     for (int m = 0; m < count; m++)
@@ -3509,6 +3765,238 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     return lines;
 }
 
+// --- the friendly commander's offensive (OffensivePlan) ----------------------
+
+bool IsOffensive(const MissionOffer& offer)
+{
+    return offer.type == MissionType::Assault && !offer.stages.empty();
+}
+
+std::string OffensiveBlocked(const CampaignState& state)
+{
+    if (!state.landed)
+    {
+        return "no foothold yet";
+    }
+    if (SitesTaken(state) < OffensiveSites)
+    {
+        return "too few towns taken";
+    }
+    const EnemyAdaptation a = AdaptationOf(state);
+    if (a.armour < 2 && a.airlift < 1 && EnemyPosture(state) < 2)
+    {
+        return "the enemy is not yet bringing up heavier units";
+    }
+    if (state.rank < OffensiveRank)
+    {
+        return std::string("a ") + RankName(OffensiveRank) + "'s at least";
+    }
+    if (state.manpower < OffensiveManpower)
+    {
+        return "too little manpower";
+    }
+    // (a player doing well, his points well on to the next rank: the
+    // commander takes more losses lately in his stride)
+    const bool doingWell = RankThreshold(state.rank) > 0 && state.rankPoints * 2 >= RankThreshold(state.rank);
+    if (state.offensive.recentLosses > OffensiveLossesMax + state.rank + (doingWell ? 2 : 0))
+    {
+        return "too many men lost lately";
+    }
+    if (state.turn < state.offensive.nextTurn)
+    {
+        return "regrouping after the last offensive";
+    }
+    if (PendingCounterattack(state) || state.offensive.counterFrom >= 0)
+    {
+        return "a counterattack to deal with first";
+    }
+    return "";
+}
+
+namespace
+{
+// The offensive called off: its reserve back to the nearest garrison.
+void DropOffensive(CampaignState& state)
+{
+    CampaignState::Offensive& off = state.offensive;
+    if (Unit* reserve = state.FindUnit(off.reserveId); reserve && reserve->strength > 0)
+    {
+        if (Unit* refuge = NearestGarrison(state, reserve->pos, -1))
+        {
+            refuge->strength += reserve->strength;
+        }
+        reserve->strength = 0;
+    }
+    off.target = -1;
+    off.stages.clear();
+    off.reserveId = -1;
+}
+
+// The stages to `target` from `from`: the enemy-held sites with a garrison
+// within OffensiveCorridor of the way, in order (at most OffensiveStages - 1
+// of them, the nearest the line), then the target.
+std::vector<int> StagesTo(const CampaignState& state, Pos from, const Site& target)
+{
+    struct On
+    {
+        int id;
+        float t;
+        float off;
+    };
+    std::vector<On> on;
+    const float dx = target.pos.x - from.x, dz = target.pos.z - from.z;
+    const float length2 = dx * dx + dz * dz;
+    for (const Site& s : state.sites)
+    {
+        if (s.id == target.id || s.owner != Side::East || !state.GarrisonOf(s.id) || length2 < 1)
+        {
+            continue;
+        }
+        const float t = ((s.pos.x - from.x) * dx + (s.pos.z - from.z) * dz) / length2;
+        const Pos closest{from.x + dx * t, from.z + dz * t};
+        const float off = Distance(closest, s.pos);
+        if (t > 0.02f && t < 0.95f && off <= OffensiveCorridor)
+        {
+            on.push_back({s.id, t, off});
+        }
+    }
+    std::sort(on.begin(), on.end(), [](const On& a, const On& b) { return a.off < b.off; });
+    on.resize(std::min(on.size(), size_t(OffensiveStages - 1)));
+    std::sort(on.begin(), on.end(), [](const On& a, const On& b) { return a.t < b.t; });
+    std::vector<int> stages;
+    for (const On& o : on)
+    {
+        stages.push_back(o.id);
+    }
+    stages.push_back(target.id);
+    return stages;
+}
+
+int KnownHigh(const CampaignState& state, int siteId)
+{
+    const Unit* g = state.GarrisonOf(siteId);
+    const Intel* i = g ? state.FindIntel(g->id) : nullptr;
+    return i ? i->high : -1;
+}
+} // namespace
+
+void OffensivePlan(CampaignState& state, std::vector<std::string>& lines)
+{
+    CampaignState::Offensive& off = state.offensive;
+    // a plan under way: what has been taken (or lost) meanwhile comes off it
+    if (off.target >= 0)
+    {
+        const Site* target = state.FindSite(off.target);
+        if (!target || target->owner != Side::East)
+        {
+            DropOffensive(state);
+            return;
+        }
+        off.stages.erase(std::remove_if(off.stages.begin(), off.stages.end(),
+                                        [&](int id)
+                                        {
+                                            const Site* s = state.FindSite(id);
+                                            return !s || s->owner != Side::East;
+                                        }),
+                         off.stages.end());
+        if (off.stages.empty() || off.stages.back() != off.target)
+        {
+            off.stages.push_back(off.target);
+        }
+        return;
+    }
+    if (!OffensiveBlocked(state).empty())
+    {
+        return;
+    }
+    // the strategic objective: a strategic point, a city or the capital in
+    // reach, worth the most for what intel says holds it and how far it is
+    const Site* best = nullptr;
+    const Site* bestFrom = nullptr;
+    float bestScore = -1e9f;
+    for (const Site& s : state.sites)
+    {
+        const bool big = s.features || s.kind == SiteKind::City || s.kind == SiteKind::Capital;
+        const Site* from =
+            big && s.owner == Side::East && state.GarrisonOf(s.id) ? NearestOwned(state, s.pos, Side::West) : nullptr;
+        const float d = from ? Distance(from->pos, s.pos) : 0;
+        if (!from || d > OffensiveReach || d < 800)
+        {
+            continue;
+        }
+        const int high = KnownHigh(state, s.id);
+        if (high > OffensiveStageMax)
+        {
+            continue;
+        }
+        const float score = float(SiteValue(s.features)) +
+                            (s.kind == SiteKind::Capital ? 80.f : s.kind == SiteKind::City ? 40.f : 0.f) - d / 50.f -
+                            (high >= 0 ? 4.f * high : 30.f);
+        if (score > bestScore)
+        {
+            bestScore = score;
+            best = &s;
+            bestFrom = from;
+        }
+    }
+    if (!best)
+    {
+        return;
+    }
+    const std::vector<int> stages = StagesTo(state, bestFrom->pos, *best);
+    for (int id : stages)
+    {
+        if (KnownHigh(state, id) > OffensiveStageMax)
+        {
+            return; // (something on the way too strong for it)
+        }
+    }
+    off.target = best->id;
+    off.stages = stages;
+    off.plannedTurn = state.turn;
+    // his reserve behind it: men spared by the garrisons round it (made up
+    // from his depth to OffensiveReserveMin), 900 m beyond it from us
+    std::vector<std::pair<int, int>> taken;
+    int men = CounterattackForce(state, *best, OffensiveReserveMax, &taken);
+    for (const auto& [id, n] : taken)
+    {
+        state.FindUnit(id)->strength -= n;
+    }
+    men = std::max(men, OffensiveReserveMin);
+    const std::string targetName = best->name;
+    const Pos at = Towards(best->pos, bestFrom->pos, -900);
+    Unit& reserve = AddUnit(state, Side::East, UnitKind::Reserve, men, at, -1);
+    off.reserveId = reserve.id;
+    std::string way;
+    for (size_t k = 0; k + 1 < stages.size(); k++)
+    {
+        way += (k == 0 ? "" : k + 2 == stages.size() ? " and " : ", ") + state.FindSite(stages[k])->name;
+    }
+    lines.push_back("Papa Bear plans an offensive on " + targetName + (way.empty() ? "" : " by way of " + way) +
+                    ". Each objective is reconned first.");
+}
+
+std::vector<int> OffensiveReconsNeeded(const CampaignState& state)
+{
+    std::vector<int> needed;
+    for (int id : state.offensive.stages)
+    {
+        const Site* s = state.FindSite(id);
+        if (!s || s->owner != Side::East)
+        {
+            continue;
+        }
+        const Unit* g = state.GarrisonOf(id);
+        const Intel* known = g ? state.FindIntel(g->id) : nullptr;
+        const bool fresh = s->scoutedTurn >= state.offensive.plannedTurn && state.turn - s->scoutedTurn < 4;
+        if (!fresh && !(known && known->confidence >= 0.75f))
+        {
+            needed.push_back(id);
+        }
+    }
+    return needed;
+}
+
 // --- save format ------------------------------------------------------------
 
 std::string Save(const CampaignState& s)
@@ -3533,6 +4021,14 @@ std::string Save(const CampaignState& s)
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
     o << "air " << s.westAir << " " << s.eastAir << " " << s.eastAlertUntil << "\n";
     o << "rank " << s.rank << " " << s.rankPoints << " " << s.promotedTo << "\n";
+    o << "offensive " << s.offensive.target << " " << s.offensive.plannedTurn << " " << s.offensive.reserveId << " "
+      << s.offensive.nextTurn << " " << s.offensive.recentLosses << " " << s.offensive.counterFrom << " "
+      << s.offensive.stages.size();
+    for (int id : s.offensive.stages)
+    {
+        o << " " << id;
+    }
+    o << "\n";
     o << "lessons " << s.lessons.reconSpotted << " " << s.lessons.nightAssaults << " " << s.lessons.heavyGuns << " "
       << s.lessons.counterattacksFailed << " " << s.lessons.aircraftLost << " " << s.lessons.armourSeen << "\n";
     o << "casgrounded " << s.casGrounded[0] << " " << s.casGrounded[1] << " " << s.casGrounded[2] << " "
@@ -3701,6 +4197,19 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "supportkits")
         {
             ls >> s.supportKit[0][0] >> s.supportKit[0][1] >> s.supportKit[1][0] >> s.supportKit[1][1];
+        }
+        else if (key == "offensive")
+        {
+            size_t n = 0;
+            ls >> s.offensive.target >> s.offensive.plannedTurn >> s.offensive.reserveId >> s.offensive.nextTurn >>
+                s.offensive.recentLosses >> s.offensive.counterFrom >> n;
+            s.offensive.stages.clear();
+            for (size_t k = 0; k < n && k < 8; k++)
+            {
+                int id = -1;
+                ls >> id;
+                s.offensive.stages.push_back(id);
+            }
         }
         else if (key == "lessons")
         {

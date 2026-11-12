@@ -402,6 +402,15 @@ float s_nextShare = 0;               // the sides' sightings passed round next (
 float s_playerFireHandled = -1e9f;   // the player's last round looked at
 bool s_collapsed = false; // the patrols near have fallen back on the objective
 bool s_secondaryDone = false; // the checkpoint on the way in cleared
+// an offensive (IsOffensive): the objective being fought for (in
+// s_mission.stages) and since when, those taken; our force at the start;
+// the enemy's reserve: men of it not yet sent, groups sent, the objective
+// it is ordered to (-1: none) and when it goes
+int s_stage = 0, s_stagesTaken = 0;
+float s_stageSince = 0;
+int s_forceStart = 0;
+int s_reserveLeft = 0, s_reserveSent = 0, s_reserveOrder = -1;
+float s_reserveDue = 0;
 float s_outroStart = 0;        // the outro began (s_clock)
 void ShowDebrief();
 // an outpost's chairs by its TV table, for men off duty
@@ -1717,6 +1726,21 @@ void MarkMission()
         objective += own->low == own->high ? " (intel: " + std::to_string(own->low) + ")"
                                            : " (intel: " + std::to_string(own->low) + "-" + std::to_string(own->high) + ")";
     }
+    if (IsOffensive(s_mission))
+    {
+        objective = "Objective 1: take " + name + (s_mission.stages.size() == 1 ? " (strategic)" : "");
+        for (size_t k = 1; k < s_mission.stages.size(); k++)
+        {
+            const Site* s = s_state.FindSite(s_mission.stages[k]);
+            const Unit* g = s ? s_state.GarrisonOf(s->id) : nullptr;
+            const Intel* known = g ? s_state.FindIntel(g->id) : nullptr;
+            FixedMarker("gpc_stage" + std::to_string(k), s ? s->pos : s_mission.objective, "Destroy", "ColorRed",
+                        "Objective " + std::to_string(k + 1) + ": " + (s ? s->name : std::string("?")) +
+                            (k + 1 == s_mission.stages.size() ? " (strategic)" : "") +
+                            (known ? " (intel: " + std::to_string(known->low) + "-" + std::to_string(known->high) + ")"
+                                   : std::string()));
+        }
+    }
     FixedMarker("gpc_objective", s_mission.objective, assault ? "Destroy" : defend ? "Flag1" : "Unknown",
                 defend ? "ColorBlue" : "ColorRed", objective);
     FixedMarker("gpc_insertion", s_mission.insertion, "Start", "ColorGreen",
@@ -1766,6 +1790,7 @@ void MarkMission()
     for (const Intel& i : s_state.intel)
     {
         if (i.unitId == s_mission.targetUnitId || i.unitId == s_mission.secondaryUnitId ||
+            std::find(s_mission.stageUnits.begin(), s_mission.stageUnits.end(), i.unitId) != s_mission.stageUnits.end() ||
             Distance(i.pos, s_mission.centre) > s_mission.boundary + 600)
         {
             continue;
@@ -3450,157 +3475,10 @@ void SpawnDefence(int& budget, bool night)
     }
 }
 
-void BuildMission()
+// The objective's garrison (s_mission.siteId at s_mission.objective, the way
+// in from s_mission.insertion).
+void SpawnObjectiveGarrison(int& budget, bool night)
 {
-    s_spawned.clear();
-    s_defendStart = 0;
-    s_defendSince = s_lastAttackerNear = s_clock;
-    s_objectiveLostSince = -1;
-    s_lifts.clear();
-    s_aircraft.clear();
-    s_ourAirAt = s_enemyAirAt = -1;
-    s_ourAirSent = s_enemyAirSent = false;
-    s_crew.clear();
-    s_crewState.clear();
-    s_missionStartClock = s_clock;
-    s_onGround = true;
-    s_convoys.clear();
-    s_squadArmour = SquadArmour();
-    s_squads.clear();
-    s_m2Phase = M2Phase::None;
-    s_m2 = Squad();
-    s_radioOffered = false;
-    s_fallBackOffered = false;
-    s_fallingBack = false;
-    s_assaulting = false;
-    s_assaultMusic = false;
-    s_hasDocuments = s_documentsTaken = false;
-    s_nearObjectiveSince = -1;
-    s_lastDefendersShown = false;
-    s_walkers.clear();
-    s_alerted = false;
-    s_playerEngaged = false;
-    s_flareSpotted = -1;
-    s_flareSuspected = -1;
-    s_nextFlare = 0;
-    s_flaresCalled = 0;
-    s_flaresFired.clear();
-    s_nextShare = 0;
-    s_playerFireHandled = Glob.time.toFloat();
-    s_collapsed = false;
-    s_secondaryDone = false;
-    s_seats.clear();
-    s_sightingMarkers = 0;
-    s_radioStartAt = -1;
-    s_radioHoldSent = s_warnedOut = s_radioAloneSent = false;
-    s_nextChatter = 0;
-    Exec("showRadio true"); // the radio on the map: the fire teams' call is on it
-    // the stock callsigns, which the radio lines name: the team Alpha (the
-    // player Alpha One), the fire teams Bravo and Charlie
-    Exec(std::string("group player setGroupId [\"") + PlayerCallsign + "\", \"GroupColor0\"]");
-    // the template mission has only West units: the East needs its side,
-    // friends with itself (its soldiers shot each other without this)
-    if (!GWorld->GetCenter(TEast))
-    {
-        Exec("createCenter east");
-    }
-    Exec("east setFriend [east, 1]; east setFriend [civilian, 1]; east setFriend [west, 0]; "
-         "west setFriend [east, 0]; west setFriend [west, 1]");
-    s_reconSeen = false;
-    s_reportOpen = false;
-    s_reportRows.clear();
-    s_reportError.clear();
-    s_report.clear();
-    s_history.clear();
-    s_nextSnapshot = 0;
-    // the recon report: radio Bravo (on the map's radio), and the action menu
-    if (s_mission.type == MissionType::Recon)
-    {
-        Exec("gpcampreport = false; gpcamprtrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
-             "]; gpcamprtrig setTriggerActivation [\"BRAVO\", \"PRESENT\", true]; gpcamprtrig setTriggerText "
-             "\"Recon report\"; gpcamprtrig setTriggerStatements [\"this\", \"gpcampreport = true\", \"\"]; "
-             "2 setRadioMsg \"Recon report\"; player addAction [\"Recon report\", \"gpcampreport.sqs\"]");
-    }
-    else
-    {
-        Exec("gpcampreport = false; 2 setRadioMsg \"NULL\"");
-    }
-    // the battery bought: the call for fire on the map's radio (Charlie), and
-    // the action menu
-    s_fires.clear();
-    s_fireOpen = false;
-    s_fireLeft = s_mission.artillery ? ArtilleryMissions : 0;
-    if (s_mission.artillery)
-    {
-        Exec("gpcampfire = false; gpcampftrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
-             "]; gpcampftrig setTriggerActivation [\"CHARLIE\", \"PRESENT\", true]; gpcampftrig setTriggerText "
-             "\"Call for fire\"; gpcampftrig setTriggerStatements [\"this\", \"gpcampfire = true\", \"\"]; "
-             "3 setRadioMsg \"Call for fire\"; player addAction [\"Call for fire\", \"gpcampfire.sqs\"]");
-    }
-    else
-    {
-        Exec("gpcampfire = false; 3 setRadioMsg \"NULL\"");
-    }
-    Exec("gpcampmortar = false; 5 setRadioMsg \"NULL\"");
-    s_casUsed = 0;
-    s_casOpen = false;
-    s_casRows.clear();
-    if (s_mission.casBought)
-    {
-        Exec("gpcampcas = false; gpcampctrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
-             "]; gpcampctrig setTriggerActivation [\"DELTA\", \"PRESENT\", true]; gpcampctrig setTriggerText "
-             "\"CAS request\"; gpcampctrig setTriggerStatements [\"this\", \"gpcampcas = true\", \"\"]; "
-             "4 setRadioMsg \"CAS request\"; player addAction [\"CAS request\", \"gpcampcas.sqs\"]");
-    }
-    else
-    {
-        Exec("gpcampcas = false; 4 setRadioMsg \"NULL\"");
-    }
-    // the mission goes in at its hour on the campaign clock
-    const DateTime when = ClockAt(s_state, s_mission.start);
-    GWorld->SetDate(when.year, when.month, when.day, when.hour, when.minute);
-    // the weather on the campaign clock, and how it turns over the next hour
-    const Weather sky = WeatherAt(s_state, s_mission.start);
-    const Weather later = WeatherAt(s_state, s_mission.start + 60);
-    Exec("0 setOvercast " + Num(sky.overcast) + "; 0 setFog " + Num(sky.fog) + "; 0 setRain " + Num(sky.rain) +
-         "; 3600 setOvercast " + Num(later.overcast) + "; 3600 setFog " + Num(later.fog));
-    LOG_INFO(Mission, "Campaign: weather {} (overcast {:.2f}, fog {:.2f}, rain {:.2f})", WeatherText(sky), sky.overcast,
-             sky.fog, sky.rain);
-    s_missionStartTime = GameSeconds();
-    const bool night = when.hour >= 20 || when.hour < 6;
-    s_night = night;
-    Equip(s_playerGroup, night);
-    // the rifle squad's call: not on offer until it is in position
-    Exec("gpcampgo = false; gpcampact = -1; 1 setRadioMsg \"NULL\"");
-
-    // the team goes in as planned: flown in (the Black Hawks come from 2.5 km
-    // out, on the side away from the objective, and leave the same way),
-    // driven in, or on foot from the insertion point; the mission's radio
-    // calls once it is on the ground
-    const Pos from = Away(s_mission.insertion, s_mission.objective, 2500);
-    const InsertionPlan insertion = MissionInsertion(s_mission);
-    LOG_INFO(Mission, "Campaign: {}", InsertionText(insertion, TeamMen()));
-    if (insertion.ride == Ride::Blackhawk && SpawnLift(from, s_mission.insertion, from, s_team, nullptr, ""))
-    {
-        s_onGround = false;
-    }
-    else if (insertion.ride != Ride::Foot && insertion.ride != Ride::Blackhawk && SpawnConvoy(insertion))
-    {
-        s_onGround = false;
-    }
-    else
-    {
-        MoveTeamTo(s_mission.insertion, s_mission.objective);
-    }
-
-    int budget = MaxPhysicalEnemy;
-    s_adapt = AdaptationOf(s_state);
-    s_enemyRides.clear();
-    s_nextRpgOrder = 0;
-    LOG_INFO(Mission, "Campaign: the enemy adapts: night scopes {}, heavy guns {}, RPGs on guns {}, pickets {}, "
-                      "armour {}, airlift {}",
-             s_adapt.nightOptics, s_adapt.heavyGuns, s_adapt.rpgsOnGuns, s_adapt.nightPickets, s_adapt.armour,
-             s_adapt.airlift);
     // the objective's garrison: in a town in groups of up to 8 round it; on
     // open ground an outpost with tents and sandbags, sentries walking round it
     if (const Unit* garrison = s_state.GarrisonOf(s_mission.siteId))
@@ -3719,6 +3597,170 @@ void BuildMission()
             g++;
         }
     }
+}
+
+void BuildMission()
+{
+    s_spawned.clear();
+    s_defendStart = 0;
+    s_defendSince = s_lastAttackerNear = s_clock;
+    s_objectiveLostSince = -1;
+    s_lifts.clear();
+    s_aircraft.clear();
+    s_ourAirAt = s_enemyAirAt = -1;
+    s_ourAirSent = s_enemyAirSent = false;
+    s_crew.clear();
+    s_crewState.clear();
+    s_missionStartClock = s_clock;
+    s_onGround = true;
+    s_convoys.clear();
+    s_squadArmour = SquadArmour();
+    s_squads.clear();
+    s_m2Phase = M2Phase::None;
+    s_m2 = Squad();
+    s_radioOffered = false;
+    s_fallBackOffered = false;
+    s_fallingBack = false;
+    s_assaulting = false;
+    s_assaultMusic = false;
+    s_hasDocuments = s_documentsTaken = false;
+    s_nearObjectiveSince = -1;
+    s_lastDefendersShown = false;
+    s_walkers.clear();
+    s_alerted = false;
+    s_playerEngaged = false;
+    s_flareSpotted = -1;
+    s_flareSuspected = -1;
+    s_nextFlare = 0;
+    s_flaresCalled = 0;
+    s_flaresFired.clear();
+    s_nextShare = 0;
+    s_playerFireHandled = Glob.time.toFloat();
+    s_collapsed = false;
+    s_secondaryDone = false;
+    s_stage = s_stagesTaken = 0;
+    s_stageSince = s_clock;
+    s_forceStart = 0;
+    s_reserveSent = 0;
+    s_reserveOrder = -1;
+    s_reserveDue = 0;
+    {
+        const Unit* reserve = IsOffensive(s_mission) ? s_state.FindUnit(s_mission.reserveUnitId) : nullptr;
+        s_reserveLeft = reserve ? reserve->strength : 0;
+    }
+    s_seats.clear();
+    s_sightingMarkers = 0;
+    s_radioStartAt = -1;
+    s_radioHoldSent = s_warnedOut = s_radioAloneSent = false;
+    s_nextChatter = 0;
+    Exec("showRadio true"); // the radio on the map: the fire teams' call is on it
+    // the stock callsigns, which the radio lines name: the team Alpha (the
+    // player Alpha One), the fire teams Bravo and Charlie
+    Exec(std::string("group player setGroupId [\"") + PlayerCallsign + "\", \"GroupColor0\"]");
+    // the template mission has only West units: the East needs its side,
+    // friends with itself (its soldiers shot each other without this)
+    if (!GWorld->GetCenter(TEast))
+    {
+        Exec("createCenter east");
+    }
+    Exec("east setFriend [east, 1]; east setFriend [civilian, 1]; east setFriend [west, 0]; "
+         "west setFriend [east, 0]; west setFriend [west, 1]");
+    s_reconSeen = false;
+    s_reportOpen = false;
+    s_reportRows.clear();
+    s_reportError.clear();
+    s_report.clear();
+    s_history.clear();
+    s_nextSnapshot = 0;
+    // the recon report: radio Bravo (on the map's radio), and the action menu
+    if (s_mission.type == MissionType::Recon)
+    {
+        Exec("gpcampreport = false; gpcamprtrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
+             "]; gpcamprtrig setTriggerActivation [\"BRAVO\", \"PRESENT\", true]; gpcamprtrig setTriggerText "
+             "\"Recon report\"; gpcamprtrig setTriggerStatements [\"this\", \"gpcampreport = true\", \"\"]; "
+             "2 setRadioMsg \"Recon report\"; player addAction [\"Recon report\", \"gpcampreport.sqs\"]");
+    }
+    else
+    {
+        Exec("gpcampreport = false; 2 setRadioMsg \"NULL\"");
+    }
+    // the battery bought: the call for fire on the map's radio (Charlie), and
+    // the action menu
+    s_fires.clear();
+    s_fireOpen = false;
+    s_fireLeft = s_mission.artillery ? ArtilleryMissions : 0;
+    if (s_mission.artillery)
+    {
+        Exec("gpcampfire = false; gpcampftrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
+             "]; gpcampftrig setTriggerActivation [\"CHARLIE\", \"PRESENT\", true]; gpcampftrig setTriggerText "
+             "\"Call for fire\"; gpcampftrig setTriggerStatements [\"this\", \"gpcampfire = true\", \"\"]; "
+             "3 setRadioMsg \"Call for fire\"; player addAction [\"Call for fire\", \"gpcampfire.sqs\"]");
+    }
+    else
+    {
+        Exec("gpcampfire = false; 3 setRadioMsg \"NULL\"");
+    }
+    Exec("gpcampmortar = false; 5 setRadioMsg \"NULL\"");
+    s_casUsed = 0;
+    s_casOpen = false;
+    s_casRows.clear();
+    if (s_mission.casBought)
+    {
+        Exec("gpcampcas = false; gpcampctrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
+             "]; gpcampctrig setTriggerActivation [\"DELTA\", \"PRESENT\", true]; gpcampctrig setTriggerText "
+             "\"CAS request\"; gpcampctrig setTriggerStatements [\"this\", \"gpcampcas = true\", \"\"]; "
+             "4 setRadioMsg \"CAS request\"; player addAction [\"CAS request\", \"gpcampcas.sqs\"]");
+    }
+    else
+    {
+        Exec("gpcampcas = false; 4 setRadioMsg \"NULL\"");
+    }
+    // the mission goes in at its hour on the campaign clock
+    const DateTime when = ClockAt(s_state, s_mission.start);
+    GWorld->SetDate(when.year, when.month, when.day, when.hour, when.minute);
+    // the weather on the campaign clock, and how it turns over the next hour
+    const Weather sky = WeatherAt(s_state, s_mission.start);
+    const Weather later = WeatherAt(s_state, s_mission.start + 60);
+    Exec("0 setOvercast " + Num(sky.overcast) + "; 0 setFog " + Num(sky.fog) + "; 0 setRain " + Num(sky.rain) +
+         "; 3600 setOvercast " + Num(later.overcast) + "; 3600 setFog " + Num(later.fog));
+    LOG_INFO(Mission, "Campaign: weather {} (overcast {:.2f}, fog {:.2f}, rain {:.2f})", WeatherText(sky), sky.overcast,
+             sky.fog, sky.rain);
+    s_missionStartTime = GameSeconds();
+    const bool night = when.hour >= 20 || when.hour < 6;
+    s_night = night;
+    Equip(s_playerGroup, night);
+    // the rifle squad's call: not on offer until it is in position
+    Exec("gpcampgo = false; gpcampact = -1; 1 setRadioMsg \"NULL\"");
+
+    // the team goes in as planned: flown in (the Black Hawks come from 2.5 km
+    // out, on the side away from the objective, and leave the same way),
+    // driven in, or on foot from the insertion point; the mission's radio
+    // calls once it is on the ground
+    const Pos from = Away(s_mission.insertion, s_mission.objective, 2500);
+    const InsertionPlan insertion = MissionInsertion(s_mission);
+    LOG_INFO(Mission, "Campaign: {}", InsertionText(insertion, TeamMen()));
+    if (insertion.ride == Ride::Blackhawk && SpawnLift(from, s_mission.insertion, from, s_team, nullptr, ""))
+    {
+        s_onGround = false;
+    }
+    else if (insertion.ride != Ride::Foot && insertion.ride != Ride::Blackhawk && SpawnConvoy(insertion))
+    {
+        s_onGround = false;
+    }
+    else
+    {
+        MoveTeamTo(s_mission.insertion, s_mission.objective);
+    }
+
+    int budget = MaxPhysicalEnemy;
+    s_adapt = AdaptationOf(s_state);
+    s_enemyRides.clear();
+    s_nextRpgOrder = 0;
+    LOG_INFO(Mission, "Campaign: the enemy adapts: night scopes {}, heavy guns {}, RPGs on guns {}, pickets {}, "
+                      "armour {}, airlift {}",
+             s_adapt.nightOptics, s_adapt.heavyGuns, s_adapt.rpgsOnGuns, s_adapt.nightPickets, s_adapt.armour,
+             s_adapt.airlift);
+    SpawnObjectiveGarrison(budget, night);
     if (s_mission.type == MissionType::Defend)
     {
         SpawnDefence(budget, night);
@@ -3732,7 +3774,8 @@ void BuildMission()
     for (const Unit& u : s_state.units)
     {
         if (u.side != Side::East || u.strength <= 0 || u.siteId == s_mission.siteId || budget <= 0 ||
-            u.kind == UnitKind::Counterattack)
+            u.kind == UnitKind::Counterattack || u.kind == UnitKind::Reserve ||
+            std::find(s_mission.stages.begin(), s_mission.stages.end(), u.siteId) != s_mission.stages.end())
         {
             continue;
         }
@@ -3925,8 +3968,18 @@ void BuildMission()
     {
         enemy += s.unitId >= 0 ? int(s.soldiers.size()) : 0;
     }
+    s_forceStart = int(s_team.size());
+    for (const Squad& squad : s_squads)
+    {
+        s_forceStart += int(squad.soldiers.size());
+    }
     LOG_INFO(Mission, "Campaign: '{}' built, {} enemy present, {} helicopters", s_mission.title, enemy,
              s_lifts.size());
+    if (IsOffensive(s_mission))
+    {
+        LOG_INFO(Mission, "Campaign: an offensive of {} objectives, our force {}, the enemy's reserve {}",
+                 s_mission.stages.size(), s_forceStart, s_reserveLeft);
+    }
     MarkMission();
     WriteBriefing();
     CenterMap(s_mission.centre);
@@ -5999,6 +6052,8 @@ void UpdateSquads()
 
 void CloseReport();
 
+int ForceAlive(); // (the offensive's, below)
+
 void Finish(bool won)
 {
     if (s_phase != Phase::Running)
@@ -6104,6 +6159,8 @@ void Finish(bool won)
         }
     }
     r.squadVehicleLost = s_squadArmour.lost;
+    r.stagesTaken = s_stagesTaken;
+    r.reserveCommitted = s_reserveSent > 0;
     if (s_mission.type == MissionType::Rescue)
     {
         r.crewRescued = CrewCount(CrewState::WithUs);
@@ -6128,6 +6185,15 @@ void Finish(bool won)
     if (s_mission.secondaryUnitId >= 0 && !s_secondaryDone)
     {
         ObjectiveStatus(2, "FAILED");
+    }
+    if (IsOffensive(s_mission))
+    {
+        const int n = int(s_mission.stages.size());
+        for (int k = 0; k < n; k++)
+        {
+            ObjectiveStatus(k, k < s_stagesTaken ? "DONE" : "FAILED");
+        }
+        ObjectiveStatus(n, won && ForceAlive() >= s_forceStart * (1 - OffensiveCasualties) ? "DONE" : "FAILED");
     }
     WriteSave();
     for (const std::string& line : s_debrief)
@@ -7578,6 +7644,222 @@ void UpdateHunt(Pos at)
     }
 }
 
+// --- the offensive: its objectives in turn, the enemy's reserve --------------
+
+int EnemyAlive()
+{
+    int n = 0;
+    for (const Spawned& s : s_spawned)
+    {
+        n += s.unitId >= 0 ? CountAlive(s.soldiers) : 0;
+    }
+    return n;
+}
+
+// Our force on the ground: the team and the fire teams.
+int ForceAlive()
+{
+    int n = CountAlive(s_team);
+    for (const Squad& squad : s_squads)
+    {
+        n += CountAlive(squad.soldiers);
+    }
+    return n;
+}
+
+// An objective of the offensive cleared, and another after it: its garrison
+// out, the fire teams flanking it from the one just taken.
+void AdvanceStage()
+{
+    const Site* taken = s_state.FindSite(s_mission.siteId);
+    const Pos from = s_mission.objective;
+    ObjectiveStatus(s_stage, "DONE");
+    s_stagesTaken++;
+    s_stage++;
+    const int id = s_mission.stages[s_stage];
+    const Site* next = s_state.FindSite(id);
+    s_mission.siteId = id;
+    s_mission.targetUnitId = s_stage < int(s_mission.stageUnits.size()) ? s_mission.stageUnits[s_stage] : -1;
+    s_mission.objective = next ? next->pos : from;
+    s_stageSince = s_clock;
+    s_nearObjectiveSince = -1;
+    s_lastDefendersShown = false;
+    s_assaulting = false;
+    s_radioOffered = false;
+    Exec("gpcampgo = false; 1 setRadioMsg \"NULL\"; if (gpcampact >= 0) then {player removeAction gpcampact}; "
+         "gpcampact = -1");
+    // its garrison, facing the way we come (from the one taken)
+    {
+        const Pos insertion = s_mission.insertion;
+        s_mission.insertion = from;
+        s_seats.clear();
+        int budget = std::max(8, MaxPhysicalEnemy - EnemyAlive());
+        SpawnObjectiveGarrison(budget, s_night);
+        s_mission.insertion = insertion;
+    }
+    // the fire teams flank it (an SFC's ordered ones go on under his orders)
+    std::vector<Pos> spots;
+    int side = 0;
+    for (Squad& squad : s_squads)
+    {
+        if (squad.phase == SquadPhase::Aboard || CountAlive(squad.soldiers) == 0)
+        {
+            continue;
+        }
+        const Flank flank = FlankPosition(s_mission.objective, from, -side, spots);
+        side = side == 0 ? flank.side : side;
+        spots.push_back(flank.at);
+        squad.position = flank.at;
+        squad.woods = flank.woods;
+        squad.clearing = squad.holding = squad.flanking = squad.wasRetreating = squad.pastGate = false;
+        squad.reengaged = 0;
+        squad.smokes = 0;
+        squad.nextOrder = 0;
+        MoveMarker("gpc_post" + std::to_string(squad.index), squad.position, squad.name + ": position");
+        if (!squad.ordered)
+        {
+            squad.phase = SquadPhase::Flanking;
+            SquadOrder(squad, "{_x setUnitPos \"AUTO\"} forEach units gpcampgroup; gpcampgroup setBehaviour \"AWARE\"");
+        }
+    }
+    const std::string name = next ? next->name : "the next objective";
+    const bool last = s_stage + 1 == int(s_mission.stages.size());
+    Exec("deleteMarker \"gpc_stage" + std::to_string(s_stage) + "\"");
+    MoveMarker("gpc_objective", s_mission.objective,
+               "Objective " + std::to_string(s_stage + 1) + ": take " + name + (last ? " (strategic)" : ""));
+    Hint((taken ? taken->name : std::string("The objective")) + " is ours. Objective " + std::to_string(s_stage + 1) +
+         ": " + name + ", " + std::to_string(int(Distance(from, s_mission.objective))) + " m on" +
+         (last ? " (the strategic objective)" : "") + ". The fire teams flank it.");
+    RadioHq(PickLine({"GP_HqGreatWork", "GP_HqUnderstood"}));
+    LOG_INFO(Mission, "Campaign: offensive objective {} taken, on to {} ({} of {})", taken ? taken->name : "?", name,
+             s_stage + 1, s_mission.stages.size());
+}
+
+// The enemy's reserve on its way to objective `stage`: half of it (the
+// rest later), by truck when he has trucks (dropped 350 m out), else on foot
+// from 800 m out.
+void SendReserve(int stage)
+{
+    const Unit* reserve = s_state.FindUnit(s_mission.reserveUnitId);
+    const Site* site = stage < int(s_mission.stages.size()) ? s_state.FindSite(s_mission.stages[stage]) : nullptr;
+    if (!reserve || !site || s_reserveLeft <= 0)
+    {
+        return;
+    }
+    const int n = std::min({s_reserveSent == 0 ? (s_reserveLeft + 1) / 2 : s_reserveLeft, MaxGroupSize,
+                            std::max(0, MaxPhysicalEnemy + 8 - EnemyAlive())});
+    if (n <= 0)
+    {
+        return;
+    }
+    s_reserveLeft -= n;
+    s_reserveSent++;
+    const Pos to = site->pos;
+    const bool truck = s_adapt.armour >= 1;
+    const Pos at = Nearest(truck ? Towards(to, reserve->pos, std::min(2500.f, Distance(to, reserve->pos)))
+                                 : Towards(to, reserve->pos, 800),
+                           150, StandingGround);
+    Spawned group = SpawnGroup(TEast, reserve->id, n, at, 10, 0.5f);
+    group.atObjective = true;
+    Waypoints(group.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"; gpcampgroup "
+                           "setCombatMode \"RED\"");
+    Walk(group, {Nearest(Away(to, at, -60), 40, StandingGround)});
+    s_walkers.back().reinforcing = true;
+    if (truck)
+    {
+        AIGroup* crew = nullptr;
+        if (EntityAI* veh = SpawnEnemyVehicle("Ural", Away(at, to, 20), to, crew, 1))
+        {
+            for (const auto& man : group.soldiers)
+            {
+                GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                Exec("gpcampman moveInCargo gpcampeveh");
+            }
+            const Pos drop = Nearest(Towards(to, at, 350), 80, StandingGround);
+            Waypoints(crew, "gpcampgroup setBehaviour \"CARELESS\"; gpcampgroup setCombatMode \"BLUE\"; gpcampwp = "
+                            "gpcampgroup addWaypoint [" +
+                                ScriptPos(drop) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
+            s_enemyRides.push_back({OLink<EntityAI>(veh), OLink<AIGroup>(crew), group.soldiers, drop});
+        }
+    }
+    LOG_INFO(Mission, "Campaign: the enemy's reserve sends {} to {} ({}, {:.0f} m out)", n, site->name,
+             truck ? "by truck" : "on foot", Distance(at, to));
+    s_spawned.push_back(std::move(group));
+    if (s_reserveSent == 1)
+    {
+        Hint("Papa Bear: enemy reinforcements moving up towards " + site->name + ".");
+        RadioHq("GP_HqHurry");
+    }
+}
+
+// Each second of an offensive: half the force down, it stops and holds what
+// it has; and the enemy's reserve, held till we are slow at an objective
+// (then half of it to the next, or to this one if it is the last), very slow
+// (the rest to this one), coming after OffensiveReserveDay (Night).
+void UpdateOffensive()
+{
+    if (!IsOffensive(s_mission) || !s_onGround)
+    {
+        return;
+    }
+    if (s_forceStart > 0 && ForceAlive() < s_forceStart * (1 - OffensiveCasualties))
+    {
+        const Site* held = s_stagesTaken > 0 ? s_state.FindSite(s_mission.stages[s_stagesTaken - 1]) : nullptr;
+        Hint(held ? "Too many casualties: the offensive stops. Hold " + held->name + "."
+                  : std::string("Too many casualties: the offensive is called off."));
+        RadioHq(held ? "GP_HqUnderstood" : "GP_HqBeCareful");
+        LOG_INFO(Mission, "Campaign: offensive stopped, {} of {} men left, {} objectives taken", ForceAlive(),
+                 s_forceStart, s_stagesTaken);
+        if (held)
+        {
+            s_mission.objective = held->pos; // (the outro over what is held)
+        }
+        Finish(held != nullptr);
+        return;
+    }
+    // (automated tests: GP_TEST_CLEAR clears the objective 30 s in, the
+    // player put on it; GP_TEST_RESERVE has us slow at once)
+    if (getenv("GP_TEST_CLEAR") && s_clock - s_stageSince > 30)
+    {
+        for (const Spawned& s : s_spawned)
+        {
+            for (const auto& man : s.soldiers)
+            {
+                if (s.atObjective && Alive(man) && Distance(ToPos(man->Position()), s_mission.objective) < 300)
+                {
+                    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                    Exec("gpcampman setDammage 1");
+                }
+            }
+        }
+        Exec("player setPos " + ScriptPos(Nearest(s_mission.objective, 80, StandingGround)));
+    }
+    if (getenv("GP_TEST_RESERVE") && s_reserveSent == 0 && s_reserveOrder < 0)
+    {
+        s_stageSince = s_clock - OffensiveSlow - 1;
+    }
+    const float at = s_clock - s_stageSince;
+    const int n = int(s_mission.stages.size());
+    if (s_reserveOrder < 0 && s_reserveSent == 0 && at > OffensiveSlow)
+    {
+        s_reserveOrder = std::min(s_stage + 1, n - 1);
+        s_reserveDue = s_clock + (s_night ? OffensiveReserveNight : OffensiveReserveDay);
+        LOG_INFO(Mission, "Campaign: slow at objective {}: the enemy's reserve to objective {}", s_stage + 1,
+                 s_reserveOrder + 1);
+    }
+    else if (s_reserveOrder < 0 && s_reserveSent == 1 && s_reserveLeft > 0 && at > OffensiveVerySlow)
+    {
+        s_reserveOrder = s_stage;
+        s_reserveDue = s_clock + (s_night ? OffensiveReserveNight : OffensiveReserveDay);
+        LOG_INFO(Mission, "Campaign: very slow at objective {}: the rest of the reserve to it", s_stage + 1);
+    }
+    if (s_reserveOrder >= 0 && s_clock >= s_reserveDue)
+    {
+        SendReserve(std::max(s_reserveOrder, s_stage)); // (an objective taken meanwhile: the one we are at)
+        s_reserveOrder = -1;
+    }
+}
+
 void UpdateRunning()
 {
     if (GWorld->GetEndMode() != EMContinue)
@@ -7592,6 +7874,14 @@ void UpdateRunning()
     UpdateRpgsOnGuns(); // (RPG-75s on our guns)
     UpdateNightPicket();
     const float now = s_clock;
+    if (now >= s_nextCheck && s_phase == Phase::Running)
+    {
+        UpdateOffensive();
+        if (s_phase != Phase::Running)
+        {
+            return;
+        }
+    }
     if (now < s_nextCheck)
     {
         return;
@@ -7798,6 +8088,15 @@ void UpdateRunning()
         }
         if (left.empty() && Distance(at, s_mission.objective) < 200)
         {
+            if (IsOffensive(s_mission) && s_stage + 1 < int(s_mission.stages.size()))
+            {
+                AdvanceStage();
+                return;
+            }
+            if (IsOffensive(s_mission))
+            {
+                s_stagesTaken++;
+            }
             Hint("Objective clear. " + s_mission.title.substr(s_mission.title.find(' ') + 1) + " is ours.");
             // a word from the team, Bravo's (or the player's, on a hill),
             // then Papa Bear's
@@ -8294,6 +8593,41 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
         Symbol(d, clearOf(v.To(team->pos)), true, UnitKind::Recon, EchelonFor(team->strength), false, "You");
     }
 
+    // the commander's offensive: its way from our nearest site through its
+    // objectives, numbered, to the strategic one
+    if (s_state.offensive.target >= 0 && !s_state.offensive.stages.empty())
+    {
+        const ImU32 route = IM_COL32(255, 176, 64, 230);
+        const Site* first = s_state.FindSite(s_state.offensive.stages.front());
+        const Site* from = nullptr;
+        for (const Site& s : s_state.sites)
+        {
+            if (first && s.owner == Side::West && (!from || Distance(s.pos, first->pos) < Distance(from->pos, first->pos)))
+            {
+                from = &s;
+            }
+        }
+        ImVec2 last = from ? v.To(from->pos) : ImVec2();
+        for (size_t k = 0; k < s_state.offensive.stages.size(); k++)
+        {
+            const Site* s = s_state.FindSite(s_state.offensive.stages[k]);
+            if (!s)
+            {
+                continue;
+            }
+            const ImVec2 p = v.To(s->pos);
+            if (from || k > 0)
+            {
+                d->AddLine(last, p, IM_COL32(0, 0, 0, 200), 4);
+                d->AddLine(last, p, route, 2);
+            }
+            d->AddCircle(p, k + 1 == s_state.offensive.stages.size() ? 13.f : 11.f, route, 0, 2.5f);
+            const std::string n = std::to_string(k + 1);
+            MapText(d, ImVec2(p.x - 14, p.y + 8), route, n.c_str());
+            last = p;
+        }
+    }
+
     if (offer)
     {
         const ImVec2 c = v.To(offer->centre);
@@ -8741,6 +9075,29 @@ void DrawStrategic()
     {
         return;
     }
+    // the commander's offensive: planned (its objectives, the recons still
+    // wanted), or why not yet
+    if (const Site* target = s_state.FindSite(s_state.offensive.target))
+    {
+        std::string way;
+        for (size_t k = 0; k < s_state.offensive.stages.size(); k++)
+        {
+            const Site* s = s_state.FindSite(s_state.offensive.stages[k]);
+            way += (k ? ", " : "") + std::to_string(k + 1) + ". " + (s ? s->name : std::string("?"));
+        }
+        const size_t recons = OffensiveReconsNeeded(s_state).size();
+        ImGui::TextColored(ImColor(IM_COL32(255, 176, 64, 255)), "Offensive on %s", target->name.c_str());
+        ImGui::TextColored(ImColor(Text), "    %s", way.c_str());
+        ImGui::TextColored(ImColor(Dim), "    %s", recons ? (std::to_string(recons) + (recons == 1 ? " objective wants" : " objectives want") +
+                                                             " a recon first").c_str()
+                                                          : "ready: on offer");
+    }
+    else if (s_state.landed)
+    {
+        const std::string why = OffensiveBlocked(s_state);
+        ImGui::TextColored(ImColor(Dim), "No offensive yet: %s.",
+                           why.empty() ? "no strategic objective within reach" : why.c_str());
+    }
     static const std::pair<uint32_t, const char*> gives[] = {
         {FeatureAirfield, "two more helicopters for the side holding it"},
         {FeatureMilitaryBase, "+10 manpower a turn; heavier armour (to come)"},
@@ -9166,6 +9523,30 @@ void StartRunning()
 void OpenScreen()
 {
     s_phase = Phase::Choosing;
+    // the commander's offensive, when the time has come (a campaign saved
+    // before it: planned on opening)
+    if (s_state.landed && s_state.offensive.target < 0)
+    {
+        std::vector<std::string> planned;
+        OffensivePlan(s_state, planned);
+        for (const std::string& line : planned)
+        {
+            LOG_INFO(Mission, "Campaign: {}", line);
+            s_state.log.push_back(ClockText(s_state, s_state.minutes) + ": " + line);
+        }
+    }
+    LOG_INFO(Mission, "Campaign: offensive: {}", s_state.offensive.target >= 0 ? "planned" : OffensiveBlocked(s_state));
+    // (automated tests: GP_TEST_OFFENSIVE has the offensive's objectives reconned)
+    if (getenv("GP_TEST_OFFENSIVE"))
+    {
+        for (int id : s_state.offensive.stages)
+        {
+            if (Site* site = s_state.FindSite(id))
+            {
+                site->scoutedTurn = s_state.turn;
+            }
+        }
+    }
     s_offers = Offers(s_state);
     // never an insertion in the sea, a forest or a village; on the base's
     // side of the objective; a recon's off the roads, by woods
@@ -9800,7 +10181,8 @@ void Draw()
                 {
                     const MissionType t = s_offers[k].type;
                     const std::string want = pick;
-                    if ((want == "defend" && t == MissionType::Defend) || (want == "recon" && t == MissionType::Recon) ||
+                    if ((want == "offensive" && IsOffensive(s_offers[k])) ||
+                        (want == "defend" && t == MissionType::Defend) || (want == "recon" && t == MissionType::Recon) ||
                         (want == "assault" && t == MissionType::Assault))
                     {
                         s_selected = int(k);

@@ -2006,3 +2006,89 @@ TEST_CASE("Enemy adaptation: lessons from how we fight, his answers", "[campaign
     CHECK(back.lessons.aircraftLost == 4);
     CHECK(back.lessons.reconSpotted == 2);
 }
+
+TEST_CASE("Offensive: planned with a foothold, reconned first, objectives in order, the reserve unused counterattacks",
+          "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    // a foothold: three towns taken, and the enemy bringing up armour
+    s.sites.push_back({6, "Uptown", SiteKind::Village, {1500, 7000}, Side::West});
+    s.sites.push_back({7, "Downtown", SiteKind::Village, {1500, 5000}, Side::West});
+    s.sites.push_back({8, "Oldtown", SiteKind::Village, {1200, 6500}, Side::West});
+    s.sites.push_back({9, "Port", SiteKind::Local, {5000, 6000}, Side::East, -1, FeaturePort});
+    Unit port;
+    port.id = s.nextId++;
+    port.strength = port.startStrength = 10;
+    port.pos = {5000, 6000};
+    port.siteId = 9;
+    s.units.push_back(port);
+    s.intel.push_back({port.id, port.pos, UnitKind::Infantry, 0, 8, 12, 0, 0.5f});
+    s.mostTaken = 3;
+    s.lessons.counterattacksFailed = 1;
+    s.rank = 2;
+    s.manpower = 60;
+    s.rank = 1;
+    CHECK_FALSE(OffensiveBlocked(s).empty());
+    s.rank = 2;
+    REQUIRE(OffensiveBlocked(s).empty());
+    std::vector<std::string> lines;
+    OffensivePlan(s, lines);
+    REQUIRE(s.offensive.target == 9);
+    REQUIRE(s.offensive.stages == std::vector<int>{2, 3, 9});
+    const Unit* reserve = s.FindUnit(s.offensive.reserveId);
+    REQUIRE(reserve);
+    CHECK(reserve->kind == UnitKind::Reserve);
+    CHECK(reserve->strength >= OffensiveReserveMin);
+    // each objective reconned first
+    CHECK(OffensiveReconsNeeded(s).size() == 3);
+    CHECK(Offered(Offers(s), "Recon Near (offensive)"));
+    for (int id : s.offensive.stages)
+    {
+        s.FindSite(id)->scoutedTurn = s.turn;
+    }
+    CHECK(OffensiveReconsNeeded(s).empty());
+    const std::vector<MissionOffer> offers = Offers(s);
+    const auto offensive = std::find_if(offers.begin(), offers.end(), [](const MissionOffer& o) { return IsOffensive(o); });
+    REQUIRE(offensive != offers.end());
+    CHECK(offensive->title == "Offensive: Port");
+    CHECK(offensive->siteId == 2);
+    CHECK(offensive->stages.size() == 3);
+    CHECK(offensive->friendlySupport == OffensiveSupport);
+    CHECK(Distance(offensive->centre, {5000, 6000}) + 300 < offensive->boundary);
+    // saved and loaded
+    {
+        CampaignState back;
+        REQUIRE(Load(Save(s), back));
+        CHECK(back.offensive.stages == s.offensive.stages);
+        CHECK(back.offensive.reserveId == s.offensive.reserveId);
+    }
+    // one of three taken, the reserve never sent: the rest cost, the port is
+    // reinforced, and the reserve counterattacks what was taken
+    MissionResult r;
+    r.objectiveDone = true;
+    r.stagesTaken = 1;
+    int earned = 0, lost = 0;
+    RankPointsFor(*offensive, r, earned, lost);
+    CHECK(earned == RankAssault);
+    CHECK(lost == 2 * OffensiveFailRank);
+    const int portBefore = s.GarrisonOf(9)->strength;
+    Apply(s, *offensive, r);
+    CHECK(s.FindSite(2)->owner == Side::West);
+    CHECK(s.FindSite(3)->owner == Side::East);
+    int portNow = s.GarrisonOf(9)->strength; // (and the lines it digs in round it)
+    for (const Unit& u : s.units)
+    {
+        portNow += u.kind == UnitKind::DefenceLine && u.guards == 9 ? u.strength : 0;
+    }
+    CHECK(portNow == portBefore + 2 * OffensiveFailReinforce);
+    CHECK(s.offensive.target == -1);
+    CHECK(s.offensive.counterFrom == 2);
+    CHECK_FALSE(OffensiveBlocked(s).empty());
+    EnemyTurn(s);
+    const Unit* attack = PendingCounterattack(s);
+    REQUIRE(attack);
+    CHECK(attack->guards == 2);
+    CHECK(s.FindSite(2)->owner == Side::West); // (not taken yet: a Defend mission first)
+    CHECK(s.offensive.counterFrom == -1);
+}

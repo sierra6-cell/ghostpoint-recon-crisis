@@ -111,6 +111,7 @@ enum class UnitKind
     Checkpoint, // a few men holding a crossroads
     DefenceLine, // dug in at a treeline covering a town
     Counterattack, // forming up to retake a site of ours (`guards`), until it goes in
+    Reserve,       // the enemy commander's reserve behind an objective of our offensive
 };
 
 // NATO echelon by strength: team up to 5, squad up to 13, platoon up to 45,
@@ -240,6 +241,13 @@ struct MissionOffer
     // what speaks for and against it (the landing's choices): each starts
     // with '+' (for), '-' (against) or ' ' (neither)
     std::vector<std::string> notes;
+    // an offensive (OffensivePlan): its objectives in order (sites; the
+    // first is siteId, the last the strategic one), their features and
+    // garrisons, and the enemy's reserve behind them
+    std::vector<int> stages;
+    std::vector<uint32_t> stageFeatures;
+    std::vector<int> stageUnits;
+    int reserveUnitId = -1;
 };
 
 // The recon report (sent from the map's radio on a recon): what was seen,
@@ -347,6 +355,8 @@ struct MissionResult
     int crewKilled = 0;   // either: dead
     std::vector<int> casLost; // close air support lost (CasAircraft)
     bool squadVehicleLost = false; // the MSG's vehicle with Bravo or Charlie
+    int stagesTaken = 0;           // an offensive: its objectives taken, in order
+    bool reserveCommitted = false; // ... the enemy's reserve sent in
 };
 
 // Manpower: the forces the task force can send with the team, a pool of its
@@ -495,6 +505,18 @@ struct CampaignState
         int aircraftLost = 0;        // his helicopters brought down
         int armourSeen = 0;          // missions our armour came on
     } lessons;
+    // the friendly commander's offensive (OffensivePlan): a strategic
+    // objective and the objectives on the way to it, in order
+    struct Offensive
+    {
+        int target = -1;          // the strategic objective (a site), -1: none planned
+        std::vector<int> stages;  // the objectives in order, the target last
+        int plannedTurn = -1;
+        int reserveId = -1;       // the enemy's reserve behind it (a Reserve unit)
+        int nextTurn = 0;         // no new plan before this turn (after a failure)
+        int recentLosses = 0;     // our men lost lately (each mission's, a third off each turn)
+        int counterFrom = -1;     // the reserve unused: it counterattacks this site next (EnemyTurn)
+    } offensive;
     // the player's rank, his points toward the next one, and a promotion to
     // tell him of before the next mission (-1: none)
     int rank = 0;
@@ -581,6 +603,52 @@ bool DefenceAlert(const CampaignState& state, Pos at, int64_t now);
 
 // The missions the player can pick now.
 std::vector<MissionOffer> Offers(const CampaignState& state);
+
+// The friendly commander's large-scale offensive. Once the task force has a
+// foothold (OffensiveSites taken) and the enemy is answering with heavier
+// units (trucks and armour in his counterattacks, helicopters, or his towns
+// dug in), the commander weighs what he has (manpower for two fire teams and
+// more), how it has gone lately (our recent losses), the player (his rank
+// and his points) and intel, and picks a strategic objective (a strategic
+// point, a city or the capital, within OffensiveReach of our sites) and the
+// enemy-held sites on the way to it (within OffensiveCorridor of the line,
+// at most OffensiveStages in all). Each of them is reconned first (the recon
+// offers come first); then the offensive is offered: one mission, the
+// objectives taken in order, the fire teams flanking each in turn.
+// The enemy holds a reserve behind the strategic objective: slow at an
+// objective (OffensiveSlow), it reinforces the next one (the strategic
+// objective, if that is next); very slow (OffensiveVerySlow), the one being
+// fought for; it takes longer to come at night. Unused, it counterattacks the
+// last objective taken the next turn (a Defend mission).
+// With too many casualties (OffensiveCasualties of the force down), the
+// mission ends with the last objective taken held. Every objective not taken
+// costs rank points, requisition and manpower, and reinforces the strategic
+// objective (which wants a new recon); the commander waits a while before the
+// next offensive.
+constexpr int OffensiveSites = 3;
+constexpr int OffensiveRank = 2;       // a Corporal's at least
+constexpr int OffensiveManpower = 40;  // two fire teams and some to spare
+constexpr int OffensiveLossesMax = 8;  // recent losses this high: not now
+constexpr float OffensiveReach = 5000;
+constexpr float OffensiveCorridor = 900;
+constexpr int OffensiveStages = 3;
+constexpr int OffensiveSupport = 2 * 4; // two fire teams
+constexpr int OffensiveStageMax = 16;  // an objective intel puts higher: not one for us
+constexpr float OffensiveSlow = 20 * 60, OffensiveVerySlow = 35 * 60; // s at an objective
+constexpr float OffensiveReserveDay = 3 * 60, OffensiveReserveNight = 8 * 60; // s for the reserve to come
+constexpr float OffensiveCasualties = 0.5f;
+constexpr int OffensiveFailRank = 15, OffensiveFailRequisition = 40, OffensiveFailManpower = 10;
+constexpr int OffensiveFailReinforce = 3; // men added to the strategic objective per objective failed
+constexpr int OffensiveCooldown = 4;
+constexpr int OffensiveBonus = 30;        // rank points for taking the strategic objective
+constexpr int OffensiveReserveMin = 4, OffensiveReserveMax = 10;
+// Why no offensive is planned now ("" when one can be).
+std::string OffensiveBlocked(const CampaignState& state);
+// Plans (or drops) the offensive after a turn; lines for the debriefing.
+void OffensivePlan(CampaignState& state, std::vector<std::string>& lines);
+// The offensive's objectives that want a recon first.
+std::vector<int> OffensiveReconsNeeded(const CampaignState& state);
+bool IsOffensive(const MissionOffer& offer);
 
 // The friendly support sent with the team against `enemy` (intel's high
 // estimate), in fire teams of 4: none against 5 or fewer, one against up to
