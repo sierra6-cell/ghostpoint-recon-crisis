@@ -16,6 +16,8 @@
 // The rules (generation, offers, results, save format) are in
 // CampaignModel.hpp.
 
+#include <vector>
+
 namespace Poseidon::Campaign
 {
 // `gpCampaign` (script): starts or resumes the campaign on this island.
@@ -36,4 +38,27 @@ void Reset();
 // overlay, which owns the GL context.
 void SetTextureFunctions(unsigned int (*make)(const unsigned char* rgba, int width, int height),
                          void (*free)(unsigned int texture));
+
+// A Sergeant First Class (and up) orders the other squads with the team
+// (Bravo, Charlie) from the map, each as a whole: its rules of engagement
+// (0 Recon, 1 Assault, 2 Aggressive: Squad::Rules), its pace (0 walk,
+// 1 normal, 2 fast: Squad::Pace; always standing when fast), a route of
+// waypoints, a Suppress waypoint at its end (fired at, not gone to), STOP and
+// clear route. Once ordered, the campaign no longer moves it on its own.
+struct SquadWaypoint
+{
+    float x = 0, z = 0;
+    bool suppress = false;
+};
+bool SquadOrdersAllowed();    // the player's rank allows it, and squads are with the team
+int OrderableSquads();        // 0 to 2
+const char* OrderableSquadName(int squad);
+bool OrderableSquadCentre(int squad, float& x, float& z); // false: none of its men left
+std::vector<SquadWaypoint> OrderableSquadRoute(int squad);
+int OrderableSquadRules(int squad);
+int OrderableSquadPace(int squad);
+void OrderSquadWaypoint(int squad, float x, float z, bool append, bool suppress);
+void OrderSquadStop(int squad, bool clearRoute);
+void OrderSquadRules(int squad, int rules);
+void OrderSquadPace(int squad, int pace);
 } // namespace Poseidon::Campaign

@@ -279,6 +279,16 @@ struct Squad
     Pos via;
     bool pastGate = false; // on the last leg in to its step-off point (PlanFlank)
     Pos flankTarget;       // the next point of its way there
+    // a Sergeant First Class's orders (OrderSquadWaypoint...): then its own
+    bool ordered = false;
+    bool ordersChanged = false;
+    int orderRules = 1; // Assault
+    int orderPace = 1;  // normal
+    std::vector<SquadWaypoint> route;
+    bool suppressing = false;
+    float burstUntil[MAX_UNITS_PER_GROUP] = {};
+    float nextBurst[MAX_UNITS_PER_GROUP] = {};
+    Pos aim[MAX_UNITS_PER_GROUP] = {};
 };
 std::vector<Squad> s_squads; // the fire teams with the team, 0 to 2
 // the M2 team (Delta): see SpawnM2Team
@@ -4207,6 +4217,96 @@ void SquadsAssault(const std::string& why)
     LOG_INFO(Mission, "Campaign: fire teams assault ({})", why);
 }
 
+// --- a Sergeant First Class's orders to the other squads -------------------------
+
+constexpr int SquadOrdersRank = 4; // SFC
+constexpr float SquadWaypointArrive = 25;
+
+// The squad ordered from the map: its rules and pace taken up, on along its
+// route, firing at its Suppress waypoint (each man bursts at a point of the
+// area round it, as the fire teams do).
+void UpdateOrderedSquad(Squad& squad, Pos at)
+{
+    if (squad.ordersChanged)
+    {
+        squad.ordersChanged = false;
+        static const char* const behaviour[] = {"STEALTH", "AWARE", "COMBAT"};
+        static const char* const combat[] = {"GREEN", "YELLOW", "RED"};
+        static const char* const speed[] = {"LIMITED", "NORMAL", "FULL"};
+        const int r = std::clamp(squad.orderRules, 0, 2), p = std::clamp(squad.orderPace, 0, 2);
+        SquadOrder(squad, std::string("gpcampgroup setBehaviour \"") + behaviour[r] + "\"; gpcampgroup setCombatMode \"" +
+                              combat[r] + "\"; gpcampgroup setSpeedMode \"" + speed[p] + "\"; {_x setUnitPos \"" +
+                              (p == 2 ? "UP" : "AUTO") + "\"} forEach units gpcampgroup");
+    }
+    if (squad.route.empty())
+    {
+        return;
+    }
+    const SquadWaypoint& w = squad.route.front();
+    const Pos to{w.x, w.z};
+    if (w.suppress)
+    {
+        // where it stands, firing at the area
+        const float radius = std::clamp(25.0f * Distance(at, to) / 300.0f, 4.0f, 60.0f);
+        const float now = Glob.time.toFloat();
+        if (!squad.suppressing)
+        {
+            squad.suppressing = true;
+            SquadOrder(squad, "{doStop _x} forEach units gpcampgroup");
+            Hint(squad.name + ": suppressing.");
+        }
+        for (size_t k = 0; k < squad.soldiers.size() && k < MAX_UNITS_PER_GROUP; k++)
+        {
+            Man* man = dyn_cast<Man>(squad.soldiers[k].GetLink());
+            AIUnit* unit = man ? man->Brain() : nullptr;
+            if (!unit || !Alive(squad.soldiers[k]))
+            {
+                continue;
+            }
+            if (now >= squad.nextBurst[k])
+            {
+                squad.burstUntil[k] = now + 1.5f + 1.5f * GRandGen.RandomValue();
+                squad.nextBurst[k] = squad.burstUntil[k] + 1.5f + 1.5f * GRandGen.RandomValue();
+                const float a = 6.2831853f * GRandGen.RandomValue();
+                const float r = radius * std::sqrt(GRandGen.RandomValue());
+                squad.aim[k] = {to.x + r * std::cos(a), to.z + r * std::sin(a)};
+            }
+            Vector3 aim = ToVector(squad.aim[k]);
+            aim[1] = GLandscape ? GLandscape->SurfaceYAboveWater(aim.X(), aim.Z()) + 1 : 1;
+            man->SetAreaFire(aim, now + 0.5f);
+            unit->SetWatchPosition(aim);
+            if (const int slot = man->PrimaryFireSlot(); now < squad.burstUntil[k] && slot >= 0)
+            {
+                man->ForceFire(slot);
+            }
+        }
+        return;
+    }
+    squad.suppressing = false;
+    if (Distance(at, to) < SquadWaypointArrive)
+    {
+        squad.route.erase(squad.route.begin());
+        squad.nextOrder = 0;
+        if (squad.route.empty())
+        {
+            SquadOrder(squad, "{doStop _x} forEach units gpcampgroup");
+            Hint(squad.name + ": in position.");
+        }
+        return;
+    }
+    // on, leg by leg (given again when it stalls)
+    if (squad.nextOrder == 0 || s_clock >= squad.nextOrder || Distance(at, squad.leg) < 20)
+    {
+        SquadMoveTowards(squad, at, to);
+        squad.nextOrder = s_clock + 20;
+    }
+}
+
+Squad* OrderableSquad(int i)
+{
+    return i >= 0 && i < int(s_squads.size()) ? &s_squads[i] : nullptr;
+}
+
 // One team's moves, once a second: out of its helicopter, to its position
 // holding its fire (leg by leg), down in cover there, and in once sent.
 void UpdateSquad(Squad& squad)
@@ -4231,6 +4331,12 @@ void UpdateSquad(Squad& squad)
     }
     const Pos at = ToPos(leader->GetPerson()->Position());
     MoveMarker("gpc_support" + std::to_string(squad.index), at, squad.name);
+    // under the player's orders (an SFC's): those, not its own plans
+    if (squad.ordered && squad.phase != SquadPhase::Aboard)
+    {
+        UpdateOrderedSquad(squad, at);
+        return;
+    }
     if (squad.phase == SquadPhase::Aboard)
     {
         if (std::any_of(squad.soldiers.begin(), squad.soldiers.end(), Aboard))
@@ -6960,6 +7066,19 @@ void UpdateRunning()
         SendFire();
         s_mortarLeft = std::min(s_mortarLeft, MortarMissions - 1); // (once)
     }
+    // (automated tests: GP_TEST_SQUADS gives Bravo a waypoint and a Suppress one at the objective)
+    if (getenv("GP_TEST_SQUADS") && s_onGround && !s_squads.empty() && !s_squads[0].ordered &&
+        s_clock - s_missionStartClock > 20 && SquadOrdersAllowed())
+    {
+        float cx = 0, cz = 0;
+        if (OrderableSquadCentre(0, cx, cz))
+        {
+            const Pos mid{cx + (s_mission.objective.x - cx) * 0.4f, cz + (s_mission.objective.z - cz) * 0.4f};
+            OrderSquadWaypoint(0, mid.x, mid.z, false, false);
+            OrderSquadWaypoint(0, s_mission.objective.x, s_mission.objective.z, true, true);
+            OrderSquadPace(0, 2);
+        }
+    }
     if (s_mortarLeft > 0 && EvalBool("gpcampmortar"))
     {
         Exec("gpcampmortar = false");
@@ -8542,6 +8661,137 @@ void Update()
     else if (s_phase == Phase::Outro)
     {
         UpdateOutro();
+    }
+}
+
+
+bool SquadOrdersAllowed()
+{
+    return s_phase == Phase::Running && s_state.rank >= SquadOrdersRank && !s_squads.empty();
+}
+
+int OrderableSquads()
+{
+    return SquadOrdersAllowed() ? int(s_squads.size()) : 0;
+}
+
+const char* OrderableSquadName(int i)
+{
+    const Squad* s = OrderableSquad(i);
+    return s ? s->name.c_str() : "";
+}
+
+bool OrderableSquadCentre(int i, float& x, float& z)
+{
+    const Squad* s = OrderableSquad(i);
+    int n = 0;
+    x = z = 0;
+    for (const auto& man : s ? s->soldiers : std::vector<OLink<EntityAI>>{})
+    {
+        if (Alive(man))
+        {
+            x += man->Position().X();
+            z += man->Position().Z();
+            n++;
+        }
+    }
+    if (n == 0)
+    {
+        return false;
+    }
+    x /= n;
+    z /= n;
+    return true;
+}
+
+std::vector<SquadWaypoint> OrderableSquadRoute(int i)
+{
+    const Squad* s = OrderableSquad(i);
+    return s ? s->route : std::vector<SquadWaypoint>{};
+}
+
+int OrderableSquadRules(int i)
+{
+    const Squad* s = OrderableSquad(i);
+    return s ? s->orderRules : 1;
+}
+
+int OrderableSquadPace(int i)
+{
+    const Squad* s = OrderableSquad(i);
+    return s ? s->orderPace : 1;
+}
+
+// Ordered: the campaign's own plans for it given up.
+void TakeSquad(Squad& s)
+{
+    if (!s.ordered)
+    {
+        s.ordered = true;
+        s.ordersChanged = true;
+        s.flanking = false;
+        s.clearing = false;
+        LOG_INFO(Mission, "Campaign: {} under the player's orders", s.name);
+    }
+}
+
+void OrderSquadWaypoint(int i, float x, float z, bool append, bool suppress)
+{
+    Squad* s = OrderableSquad(i);
+    if (!s)
+    {
+        return;
+    }
+    TakeSquad(*s);
+    if (!append)
+    {
+        s->route.clear();
+    }
+    // nothing after a Suppress waypoint: a new one there moves it
+    if (!s->route.empty() && s->route.back().suppress)
+    {
+        s->route.pop_back();
+    }
+    if (s->route.size() < 16)
+    {
+        s->route.push_back({x, z, suppress});
+    }
+    s->nextOrder = 0;
+    s->suppressing = false;
+    Hint(s->name + (suppress ? ": suppress, roger." : ": moving, roger."));
+}
+
+void OrderSquadStop(int i, bool clearRoute)
+{
+    Squad* s = OrderableSquad(i);
+    if (!s)
+    {
+        return;
+    }
+    TakeSquad(*s);
+    s->route.clear();
+    s->suppressing = false;
+    SquadOrder(*s, "{doStop _x} forEach units gpcampgroup");
+    Hint(s->name + (clearRoute ? ": route cleared, holding." : ": stopping."));
+}
+
+void OrderSquadRules(int i, int rules)
+{
+    if (Squad* s = OrderableSquad(i))
+    {
+        TakeSquad(*s);
+        s->orderRules = std::clamp(rules, 0, 2);
+        s->ordersChanged = true;
+    }
+}
+
+void OrderSquadPace(int i, int pace)
+{
+    if (Squad* s = OrderableSquad(i))
+    {
+        TakeSquad(*s);
+        s->orderPace = std::clamp(pace, 0, 2);
+        s->ordersChanged = true;
     }
 }
 

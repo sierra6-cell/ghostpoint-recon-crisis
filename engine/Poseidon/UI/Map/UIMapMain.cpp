@@ -1,4 +1,5 @@
 #include <Poseidon/UI/Map/UIMap.hpp>
+#include <Poseidon/Game/Campaign/Campaign.hpp>
 #include <Poseidon/UI/Map/UIMapCommon.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
@@ -475,6 +476,12 @@ PackedColor TeamColor(Team team)
 }
 
 // the fire team's number (Alpha-1 to Alpha-3), S for the squad
+// the other squads (an SFC's orders): Bravo purple, Charlie cyan
+PackedColor OtherSquadColor(int squad)
+{
+    return squad == 0 ? PackedColor(Color(0.72, 0.35, 0.95, 1)) : PackedColor(Color(0.1, 0.8, 0.85, 1));
+}
+
 char TeamLetter(Team team)
 {
     return team == Squad::Alpha ? '1' : team == Squad::Bravo ? '2' : team == Squad::Charlie ? '3' : 'S';
@@ -536,6 +543,59 @@ bool CStaticMapMain::TeamPointSelected()
 void CStaticMapMain::DrawTeamRoutes(AIGroup* myGroup)
 {
     const bool selected = TeamPointSelected();
+    // the other squads' routes (an SFC's orders): from their middle, a
+    // diamond at each waypoint, a dotted circle round a Suppress one
+    for (int s = 0; s < Campaign::OrderableSquads(); s++)
+    {
+        float cx = 0, cz = 0;
+        const std::vector<Campaign::SquadWaypoint> route = Campaign::OrderableSquadRoute(s);
+        if (route.empty() || !Campaign::OrderableSquadCentre(s, cx, cz))
+        {
+            continue;
+        }
+        const PackedColor color = OtherSquadColor(s);
+        DrawCoord prev = WorldToScreen(Vector3(cx, 0, cz));
+        for (size_t i = 0; i < route.size(); i++)
+        {
+            const Vector3 p(route[i].x, 0, route[i].z);
+            const DrawCoord pt = WorldToScreen(p);
+            const float x0 = prev.x * _wScreen, y0 = prev.y * _hScreen, x1 = pt.x * _wScreen, y1 = pt.y * _hScreen;
+            const float len = std::max(1.0f, sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0)));
+            for (float d = 0; d < len; d += route[i].suppress ? 9 : len)
+            {
+                const float e = floatMin(d + (route[i].suppress ? 4 : len), len);
+                GLOB_ENGINE->DrawLine(Line2DPixel(x0 + (x1 - x0) * d / len, y0 + (y1 - y0) * d / len,
+                                                  x0 + (x1 - x0) * e / len, y0 + (y1 - y0) * e / len),
+                                      color, color, _clipRect);
+            }
+            const float r = 7;
+            const float px[4] = {x1, x1 + r, x1, x1 - r}, py[4] = {y1 - r, y1, y1 + r, y1};
+            for (int k = 0; k < 4; k++)
+            {
+                GLOB_ENGINE->DrawLine(Line2DPixel(px[k], py[k], px[(k + 1) % 4], py[(k + 1) % 4]), color, color,
+                                      _clipRect);
+            }
+            if (route[i].suppress)
+            {
+                const Vector3 from = ScreenToWorld(prev);
+                const float dist = sqrtf((p.X() - from.X()) * (p.X() - from.X()) + (p.Z() - from.Z()) * (p.Z() - from.Z()));
+                const float radius = Squad::SuppressRadius(dist);
+                const float rp = fabsf(WorldToScreen(p + Vector3(radius, 0, 0)).x - pt.x) * _wScreen;
+                for (int k = 0; k < 36; k += 2)
+                {
+                    const float a0 = 6.2831853f * k / 36, a1 = 6.2831853f * (k + 1) / 36;
+                    GLOB_ENGINE->DrawLine(Line2DPixel(x1 + rp * cosf(a0), y1 + rp * sinf(a0), x1 + rp * cosf(a1),
+                                                      y1 + rp * sinf(a1)),
+                                          color, color, _clipRect);
+                }
+            }
+            char label[16];
+            snprintf(label, sizeof(label), "%c%d", Campaign::OrderableSquadName(s)[0], int(i) + 1);
+            GEngine->DrawText(Point2DFloat(pt.x + 0.012f, pt.y - 0.5f * _size), _size, Rect2DFloat(_x, _y, _w, _h),
+                              _font, color, label);
+            prev = pt;
+        }
+    }
     // the whole squad sent somewhere: an amber line there from the squad's
     // middle, and its waypoint
     Vector3 dest;
@@ -728,6 +788,13 @@ bool CStaticMapMain::TeamMapClick(float x, float y)
     }
     const Team team = Squad::SelectedTeam();
     Vector3 pos = ScreenToWorld(DrawCoord(x, y));
+    // an SFC's other squad: its waypoint (or Suppress waypoint) there
+    if (_otherSquad >= 0 && _otherSquad < Campaign::OrderableSquads())
+    {
+        Campaign::OrderSquadWaypoint(_otherSquad, pos.X(), pos.Z(), shift, _suppressPlace);
+        _suppressPlace = false;
+        return true;
+    }
     if (_suppressPlace)
     {
         // the Suppress button down: a Suppress waypoint where clicked (with
@@ -801,6 +868,39 @@ enum class PanelRow
 // The ROE row's last button: not a rule but an order, a fighting retreat
 // (Squad::OrderRetreat), lit while the team falls back.
 constexpr int RetreatButton = 100;
+// The Team row's other squads (an SFC's orders): Bravo, Charlie, and back to Alpha
+constexpr int OtherSquadButton = 60;
+constexpr int OtherAlphaButton = 50;
+
+// A button shown: with another squad ordered, only its orders (ROE but the
+// retreat, speed, STOP and clear route) and the squads; else the fire teams'
+// and the other squads there are.
+bool ButtonShown(PanelRow row, int value, bool other, int squads)
+{
+    if (row == PanelRow::Team)
+    {
+        if (value >= OtherSquadButton)
+        {
+            return value - OtherSquadButton < squads;
+        }
+        return other ? value == OtherAlphaButton : value != OtherAlphaButton;
+    }
+    if (!other)
+    {
+        return true;
+    }
+    switch (row)
+    {
+        case PanelRow::Rules:
+            return value != RetreatButton;
+        case PanelRow::Pace:
+            return true;
+        case PanelRow::Order:
+            return value == 0 || value == 2;
+        default:
+            return false;
+    }
+}
 
 // The Order row's last button: the selected fire team's M2 (CrewServed),
 // deployed where its route ends or packed up again; lit while it is busy.
@@ -868,7 +968,10 @@ const std::vector<PanelRowDef>& PanelRows()
          {{Squad::Alpha, "A-1", "Alpha-1: orders to fire team 1", false},
           {Squad::Bravo, "A-2", "Alpha-2: orders to fire team 2", false},
           {Squad::Charlie, "A-3", "Alpha-3: orders to fire team 3", false},
-          {TeamMain, "Squad", "Squad: orders to the whole squad", false}}},
+          {TeamMain, "Squad", "Squad: orders to the whole squad", false},
+          {OtherAlphaButton, "Alpha", "Alpha: back to your own squad's orders", false},
+          {OtherSquadButton, "Bravo", "Bravo: orders to the whole Bravo squad", false},
+          {OtherSquadButton + 1, "Charlie", "Charlie: orders to the whole Charlie squad", false}}},
         {PanelRow::Rules,
          "ROE",
          {{int(Squad::Rules::Recon), "Recon", "Recon: move quietly, weapons down, fire only when fired upon", true},
@@ -914,7 +1017,7 @@ const std::vector<PanelRowDef>& PanelRows()
 constexpr float StopSignW = 0.9f; // (of the row height)
 
 PanelLayout LayoutPanel(float mapX, float mapY, float mapW, float mapH, float textH, Font* font, float wScreen,
-                        float hScreen)
+                        float hScreen, bool other = false, int squads = 0)
 {
     PanelLayout l;
     const float padX = 0.006f, gap = 0.003f;
@@ -932,9 +1035,18 @@ PanelLayout LayoutPanel(float mapX, float mapY, float mapW, float mapH, float te
     float rowW = 0;
     for (const auto& row : PanelRows())
     {
+        if (std::none_of(row.buttons.begin(), row.buttons.end(),
+                         [&](const PanelButtonDef& b) { return ButtonShown(row.row, b.value, other, squads); }))
+        {
+            continue;
+        }
         float x = gap + l.labelW;
         for (const auto& b : row.buttons)
         {
+            if (!ButtonShown(row.row, b.value, other, squads))
+            {
+                continue;
+            }
             float w = iconW;
             if (!b.icon)
             {
@@ -1204,7 +1316,18 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
         point ? Squad::Route(Team(_teamPointTeam))[_teamPointIndex].orders : Squad::TeamOrders(team);
     const float h = PanelTextH;
     const float w2 = _wScreen, h2 = _hScreen;
-    const PanelLayout l = LayoutPanel(_x, _y, _w, _h, h, _font, w2, h2);
+    if (static bool picked = false; !picked && getenv("GP_TEST_SQUADS") && Campaign::OrderableSquads() > 0)
+    {
+        picked = true; // (automated tests: Bravo's orders on the panel)
+        _otherSquad = 0;
+    }
+    const int squads = Campaign::OrderableSquads();
+    if (_otherSquad >= squads)
+    {
+        _otherSquad = -1;
+    }
+    const bool other = _otherSquad >= 0;
+    const PanelLayout l = LayoutPanel(_x, _y, _w, _h, h, _font, w2, h2, other, squads);
     MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
     auto box = [&](float x, float y, float w, float bh, PackedColor color)
     { GEngine->Draw2D(mip, color, Rect2DPixel(x * w2, y * h2, w * w2, bh * h2), _clipRect); };
@@ -1222,12 +1345,19 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
     const PackedColor grey(Color(0.45f, 0.45f, 0.45f, 1));
     // the colour of the team the orders go to: outlines and symbols, and the
     // fill of what is on
-    const PackedColor teamColor = point ? TeamColor(Team(_teamPointTeam)) : TeamColor(team);
+    const PackedColor teamColor = other   ? OtherSquadColor(_otherSquad)
+                                  : point ? TeamColor(Team(_teamPointTeam))
+                                          : TeamColor(team);
     box(l.x, l.y, l.w, l.h, panel);
 
     // the title: what the panel is editing
     char title[96];
-    if (point)
+    if (other)
+    {
+        snprintf(title, sizeof(title), _suppressPlace ? "%s: click where to suppress" : "%s orders",
+                 Campaign::OrderableSquadName(_otherSquad));
+    }
+    else if (point)
     {
         snprintf(title, sizeof(title), "Waypoint %c.%d (%s)", TeamLetter(Team(_teamPointTeam)), _teamPointIndex + 1,
                  Squad::TeamName(Team(_teamPointTeam)));
@@ -1274,18 +1404,23 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
         {
             case PanelRow::Team:
                 // (Squad only when picked: with nobody selected, no button is)
-                on = b.value == int(TeamMain) ? Squad::WholeSquadSelected() : b.value == int(team);
+                on = b.value >= OtherSquadButton ? b.value - OtherSquadButton == _otherSquad
+                     : b.value == OtherAlphaButton ? false
+                     : other                       ? false
+                     : b.value == int(TeamMain)    ? Squad::WholeSquadSelected()
+                                                   : b.value == int(team);
                 break;
             case PanelRow::Rules:
-                on = b.value == RetreatButton                    ? Squad::IsRetreating(team)
+                on = b.value == RetreatButton                                   ? Squad::IsRetreating(team)
                      : b.value == int(Squad::Rules::Suppress) && _suppressPlace ? true
-                                                                  : b.value == int(orders.rules);
+                     : other ? b.value == Campaign::OrderableSquadRules(_otherSquad)
+                             : b.value == int(orders.rules);
                 break;
             case PanelRow::Stance:
                 on = b.value == int(orders.stance);
                 break;
             case PanelRow::Pace:
-                on = b.value == int(orders.pace);
+                on = other ? b.value == Campaign::OrderableSquadPace(_otherSquad) : b.value == int(orders.pace);
                 break;
             case PanelRow::Formation:
                 on = b.value == int(orders.formation);
@@ -1297,7 +1432,10 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
                 break;
         }
         const char* label = b.label;
-        PackedColor color = b.row == PanelRow::Team ? TeamColor(Team(b.value)) : teamColor;
+        PackedColor color = b.row != PanelRow::Team         ? teamColor
+                            : b.value >= OtherSquadButton   ? OtherSquadColor(b.value - OtherSquadButton)
+                            : b.value == OtherAlphaButton   ? TeamColor(TeamMain)
+                                                            : TeamColor(Team(b.value));
         bool disabled = false;
         if (b.row == PanelRow::Order && b.value == GunButton)
         {
@@ -1369,7 +1507,9 @@ bool CStaticMapMain::SquadPanelClick(float x, float y)
     {
         return false;
     }
-    const PanelLayout l = LayoutPanel(_x, _y, _w, _h, PanelTextH, _font, _wScreen, _hScreen);
+    const int squads = Campaign::OrderableSquads();
+    const bool other = _otherSquad >= 0 && _otherSquad < squads;
+    const PanelLayout l = LayoutPanel(_x, _y, _w, _h, PanelTextH, _font, _wScreen, _hScreen, other, squads);
     if (x < l.x || x > l.x + l.w || y < l.y || y > l.y + l.h)
     {
         return false;
@@ -1385,6 +1525,41 @@ bool CStaticMapMain::SquadPanelClick(float x, float y)
         if (!suppressButton)
         {
             _suppressPlace = false; // (any other button: no Suppress waypoint after all)
+        }
+        // the other squads: picked (pressed again: back to Alpha), and their orders
+        if (b.row == PanelRow::Team && (b.value >= OtherSquadButton || b.value == OtherAlphaButton))
+        {
+            const int pick = b.value >= OtherSquadButton ? b.value - OtherSquadButton : -1;
+            _otherSquad = pick == _otherSquad ? -1 : pick;
+            _teamPointIndex = -1;
+            return true;
+        }
+        if (other)
+        {
+            _teamPointIndex = -1;
+            if (b.row == PanelRow::Rules && b.value == int(Squad::Rules::Suppress))
+            {
+                _suppressPlace = !_suppressPlace;
+                if (_suppressPlace && GWorld->UI())
+                {
+                    GWorld->UI()->ShowHint("Suppress: click the map where to fire (Shift+click: after the route)");
+                }
+                return true;
+            }
+            _suppressPlace = false;
+            if (b.row == PanelRow::Rules)
+            {
+                Campaign::OrderSquadRules(_otherSquad, b.value);
+            }
+            else if (b.row == PanelRow::Pace)
+            {
+                Campaign::OrderSquadPace(_otherSquad, b.value);
+            }
+            else if (b.row == PanelRow::Order)
+            {
+                Campaign::OrderSquadStop(_otherSquad, b.value == 2);
+            }
+            return true;
         }
         if (b.row == PanelRow::Team)
         {

@@ -126,6 +126,8 @@ protected:
 	// the Suppress button pressed with no waypoint selected: the next map
 	// click places a Suppress waypoint
 	bool _suppressPlace = false;
+	// an SFC's: the other squad (Bravo 0, Charlie 1) the panel orders, or -1
+	int _otherSquad = -1;
 
 public:
 
