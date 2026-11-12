@@ -324,6 +324,163 @@ static void setupModelMlod(CLI::App& model)
         });
 }
 
+// A model's first LOD as Wavefront OBJ (for modelling on it in Blender):
+// faces grouped by the named selection they belong to (the moving parts'
+// first: turret, gun, wheels...), one material per texture (its PNG beside
+// the OBJ when converted), and a .txt listing every selection of every LOD
+// with its centre (the memory LOD's: the axes the parts turn on).
+static void setupModelObj(CLI::App& model)
+{
+    auto* cmd = model.add_subcommand("obj", "Export a P3D's first LOD as OBJ (+ .mtl, + .txt of selections)");
+    static std::string inputPath, outputPath;
+    cmd->add_option("input", inputPath, "P3D (ODOL or MLOD)")->required()->check(CLI::ExistingFile);
+    cmd->add_option("output", outputPath, "OBJ")->required();
+    cmd->callback(
+        []()
+        {
+            namespace fs = std::filesystem;
+            try
+            {
+                const auto lods = Poseidon::Asset::Formats::MLOD::OdolToMlod(inputPath);
+                if (lods.empty())
+                {
+                    throw std::runtime_error("no LODs");
+                }
+                const auto& lod = lods.front();
+                const fs::path out(outputPath);
+                const std::string stem = out.stem().string();
+                // a face's group: the first selection it is in, the moving
+                // parts' before the rest
+                static const char* const first[] = {"otochlaven", "otocvez", "zbran", "hlaven", "kolo", "kola",
+                                                    "dvere", "poklop", "vez", "gun", "turret"};
+                std::vector<int> order;
+                for (const char* f : first)
+                {
+                    for (size_t s = 0; s < lod.selections.size(); s++)
+                    {
+                        std::string n = lod.selections[s].name;
+                        std::transform(n.begin(), n.end(), n.begin(), [](unsigned char c) { return char(std::tolower(c)); });
+                        if (n.rfind(f, 0) == 0 && std::find(order.begin(), order.end(), int(s)) == order.end())
+                        {
+                            order.push_back(int(s));
+                        }
+                    }
+                }
+                for (size_t s = 0; s < lod.selections.size(); s++)
+                {
+                    if (std::find(order.begin(), order.end(), int(s)) == order.end())
+                    {
+                        order.push_back(int(s));
+                    }
+                }
+                auto materialOf = [](std::string t)
+                {
+                    std::replace(t.begin(), t.end(), '\\', '/');
+                    const std::string base = fs::path(t).stem().string();
+                    return base.empty() ? std::string("untextured") : base;
+                };
+                std::ofstream obj(out);
+                obj << "# " << fs::path(inputPath).filename().string() << ", LOD " << lod.resolution
+                    << ", exported by PoseidonTools model obj (x right, y up, z forward: the game's axes)\n";
+                obj << "mtllib " << stem << ".mtl\n";
+                for (const auto& p : lod.points)
+                {
+                    obj << "v " << p.x << " " << p.y << " " << p.z << "\n";
+                }
+                for (const auto& f : lod.faces)
+                {
+                    for (const auto& v : f.vertices)
+                    {
+                        obj << "vt " << v.u << " " << 1 - v.v << "\n";
+                    }
+                }
+                std::vector<std::string> materials;
+                int vt = 1;
+                std::string group, material;
+                for (size_t i = 0; i < lod.faces.size(); i++)
+                {
+                    const auto& f = lod.faces[i];
+                    std::string g = "body";
+                    for (int s : order)
+                    {
+                        const auto& sel = lod.selections[size_t(s)];
+                        if (i < sel.faces.size() && sel.faces[i])
+                        {
+                            g = sel.name;
+                            break;
+                        }
+                    }
+                    if (g != group)
+                    {
+                        obj << "g " << g << "\n";
+                        group = g;
+                    }
+                    const std::string m = materialOf(f.texture);
+                    if (m != material)
+                    {
+                        obj << "usemtl " << m << "\n";
+                        material = m;
+                        if (std::find(materials.begin(), materials.end(), m) == materials.end())
+                        {
+                            materials.push_back(m);
+                        }
+                    }
+                    obj << "f";
+                    for (size_t k = f.vertices.size(); k-- > 0;) // (the other winding)
+                    {
+                        obj << " " << f.vertices[k].point + 1 << "/" << vt + int(k);
+                    }
+                    obj << "\n";
+                    vt += int(f.vertices.size());
+                }
+                std::ofstream mtl(out.parent_path() / (stem + ".mtl"));
+                for (const auto& m : materials)
+                {
+                    mtl << "newmtl " << m << "\nKd 1 1 1\nmap_Kd " << m << ".png\n\n";
+                }
+                std::ofstream txt(out.parent_path() / (stem + ".txt"));
+                for (const auto& l : lods)
+                {
+                    txt << "LOD " << l.resolution << ": " << l.points.size() << " points, " << l.faces.size() << " faces\n";
+                    for (const auto& sel : l.selections)
+                    {
+                        const size_t faces = size_t(std::count(sel.faces.begin(), sel.faces.end(), true));
+                        size_t points = 0;
+                        double c[3] = {0, 0, 0};
+                        for (size_t p = 0; p < sel.pointWeights.size() && p < l.points.size(); p++)
+                        {
+                            if (sel.pointWeights[p] > 0)
+                            {
+                                points++;
+                                c[0] += l.points[p].x;
+                                c[1] += l.points[p].y;
+                                c[2] += l.points[p].z;
+                            }
+                        }
+                        txt << "  " << sel.name << ": " << faces << " faces, " << points << " points";
+                        if (points)
+                        {
+                            txt << ", centre (" << c[0] / points << " " << c[1] / points << " " << c[2] / points << ")";
+                        }
+                        txt << "\n";
+                    }
+                }
+                std::cout << inputPath << " -> " << outputPath << " (" << lod.points.size() << " points, "
+                          << lod.faces.size() << " faces, " << materials.size() << " textures, " << lods.size()
+                          << " LODs listed)" << std::endl;
+                for (const auto& m : materials)
+                {
+                    std::cout << "  texture " << m << std::endl;
+                }
+            }
+            catch (const std::exception& e)
+            {
+                std::cerr << "Error: " << e.what() << std::endl;
+                throw CLI::RuntimeError(1);
+            }
+        });
+}
+
 static void setupModelRender(CLI::App& model)
 {
     auto* cmd = model.add_subcommand("render", "Render P3D model wireframe to image file");
@@ -554,6 +711,7 @@ void ModelCommand::Setup(CLI::App& app)
     setupModelProbe(*model);
     setupModelConvert(*model);
     setupModelMlod(*model);
+    setupModelObj(*model);
     setupModelRender(*model);
     setupModelShow(*model);
 }
