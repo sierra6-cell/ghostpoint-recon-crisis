@@ -2333,3 +2333,56 @@ TEST_CASE("Saboteurs: our assets he knows of, his Spetsnaz put down after one, s
     CHECK(std::any_of(told.begin(), told.end(), [](const std::string& l) { return l.find("taken prisoner") != std::string::npos; }));
     CHECK(std::none_of(told.begin(), told.end(), [](const std::string& l) { return l.find("destroyed by saboteurs") != std::string::npos; }));
 }
+
+TEST_CASE("Enemy armour: the ladder by counterattacks, his stock, losses for good, repairs, caution", "[campaign]")
+{
+    using V = EnemyVehicle;
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    s.rank = 5;
+    auto with = [&](int counterattacks)
+    {
+        s.armour.counterattacks = counterattacks;
+        return CounterattackVehicles(s);
+    };
+    CHECK(with(1) == std::vector<V>{V::Truck});
+    CHECK(with(2) == std::vector<V>{V::Truck});
+    CHECK(with(3) == (std::vector<V>{V::Truck, V::BMP1}));
+    CHECK(with(4) == (std::vector<V>{V::BMP1, V::BMP1}));
+    CHECK(with(5) == (std::vector<V>{V::BMP1, V::BMP2}));
+    CHECK(with(6) == (std::vector<V>{V::BMP2, V::BMP2}));
+    CHECK(with(7) == (std::vector<V>{V::BMP2, V::T72}));
+    CHECK(with(9) == (std::vector<V>{V::T72, V::T72}));
+    // (a Corporal: no tanks)
+    s.rank = 2;
+    CHECK(with(9) == (std::vector<V>{V::BMP2, V::BMP2}));
+    s.rank = 5;
+    // his BMP-2s gone: BMP-1s instead
+    s.armour.stock[int(V::BMP2)] = 1;
+    CHECK(with(6) == (std::vector<V>{V::BMP2, V::BMP1}));
+    // back from a fight: one destroyed, one damaged, one abandoned
+    s.armour.stock[int(V::T72)] = 4;
+    const auto lines = ArmourBack(s, {{int(V::T72), int(VehicleFate::Destroyed)}, {int(V::T72), int(VehicleFate::Damaged)},
+                                      {int(V::BMP2), int(VehicleFate::Abandoned)}, {int(V::BMP1), int(VehicleFate::Intact)}});
+    CHECK(s.armour.stock[int(V::T72)] == 2);
+    CHECK(s.armour.lost[int(V::T72)] == 1);
+    CHECK(s.armour.abandoned[int(V::BMP2)] == 1);
+    CHECK(s.armour.repairs.size() == 1);
+    CHECK(ArmourCautious(s));
+    CHECK(lines.size() >= 3);
+    {
+        CampaignState back;
+        REQUIRE(Load(Save(s), back));
+        CHECK(back.armour.stock[int(V::T72)] == 2);
+        CHECK(back.armour.repairs == s.armour.repairs);
+        CHECK(back.armour.counterattacks == s.armour.counterattacks);
+    }
+    // repaired: back in his stock after a few turns
+    for (int k = 0; k <= ArmourRepairTurns + 1; k++)
+    {
+        s.turn++;
+        EnemyTurn(s);
+    }
+    CHECK(s.armour.repairs.empty());
+    CHECK(s.armour.stock[int(V::T72)] == 3);
+}

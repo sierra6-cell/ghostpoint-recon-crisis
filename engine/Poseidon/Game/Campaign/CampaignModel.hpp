@@ -369,6 +369,7 @@ struct MissionResult
     int stagesTaken = 0;           // an offensive: its objectives taken, in order
     bool reserveCommitted = false; // ... the enemy's reserve sent in
     bool assetLost = false;        // saboteurs: they destroyed what they came for
+    std::vector<std::pair<int, int>> enemyVehicles; // a counterattack's vehicles: (EnemyVehicle, VehicleFate)
 };
 
 // Manpower: the forces the task force can send with the team, a pool of its
@@ -501,6 +502,20 @@ struct CampaignState
     std::vector<int> eastKnows;  // our sites his recon patrols have seen and reported (ScoutPatrols)
     std::vector<int> eastAssets; // our assets he has learned of otherwise (Asset::id)
     int lastSpetsnazTurn = -100; // his last sabotage operation
+    // his armour (CounterattackVehicles): what he has, what is being
+    // repaired (kind, the turn it is back), what is lost for good and what
+    // its crews abandoned (for the resistance, later); his vehicles lost
+    // lately (each counterattack's, a third off each time); his
+    // counterattacks so far
+    struct ArmourPool
+    {
+        int stock[4] = {99, 24, 6, 4}; // trucks, BMP-1s, BMP-2s, T-72s
+        std::vector<std::pair<int, int>> repairs;
+        int lost[4] = {0, 0, 0, 0};
+        int abandoned[4] = {0, 0, 0, 0};
+        int recentLosses = 0;
+        int counterattacks = 0;
+    } armour;
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
     std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
@@ -1027,6 +1042,45 @@ struct EnemyAdaptation
 EnemyAdaptation AdaptationOf(const CampaignState& state);
 const char* ArmourClassFor(int armour);  // the vehicle a counterattack brings ("" none)
 const char* AirliftClassFor(int airlift); // the helicopter troops are dropped from
+
+// His counterattacks' vehicles. By how many counterattacks he has made:
+// trucks for the first two, then a truck and a BMP-1, two BMP-1s, a BMP-1
+// and a BMP-2, two BMP-2s, a BMP-2 and a T-72, then two T-72s; none heavier
+// than the player's rank allows (PFC trucks, SPC BMP-1s, Cpl. BMP-2s, Sgt.
+// tanks); each from his stock (ArmourPool), the next lighter when he has
+// none left. Trucks drop their men out of sight of the objective; armour
+// goes in with the infantry, or, when he has lost vehicles lately
+// (ArmourCautious), holds back in sight of the objective out of our
+// infantry's reach. A vehicle damaged enough, or with a crewman down,
+// makes off: repaired, it is back in ArmourRepairTurns; destroyed, it is
+// gone from his stock; abandoned by its crew, it is ours (for the
+// resistance, later). He makes good his stock while he holds a military
+// base: a BMP-1 every 2 turns, a BMP-2 every 5, a T-72 every 8.
+enum class EnemyVehicle
+{
+    Truck,
+    BMP1,
+    BMP2,
+    T72,
+};
+constexpr int EnemyVehicleKinds = 4;
+enum class VehicleFate
+{
+    Intact,
+    Damaged,   // made off damaged: repaired
+    Destroyed, // gone for good
+    Abandoned, // its crew bailed out
+};
+constexpr int ArmourRepairTurns = 3;
+constexpr int ArmourCautiousLosses = 2;
+constexpr int ArmourStockMax[4] = {99, 24, 6, 4};
+const char* EnemyVehicleClass(EnemyVehicle v); // "Ural", "BMP", "BMP2", "T72"
+const char* EnemyVehicleName(EnemyVehicle v);  // "BMP-1"
+std::vector<EnemyVehicle> CounterattackVehicles(const CampaignState& state);
+bool ArmourCautious(const CampaignState& state);
+// A counterattack's vehicles back from it (Apply, a Defend's): lines for the
+// debriefing.
+std::vector<std::string> ArmourBack(CampaignState& state, const std::vector<std::pair<int, int>>& vehicles);
 
 // The other squads' fire teams (Bravo, Charlie), whose kit an SFC (and up)
 // picks: the team's type, then its option. Each type's first option comes

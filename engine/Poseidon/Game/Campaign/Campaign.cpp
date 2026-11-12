@@ -3566,13 +3566,278 @@ void UpdateEnemyRides()
 // the counterattack, in groups of up to 8, formed up on its axis, each a
 // little further back and off to a side, coming on at speed with fire free
 // (UpdateWalkers: they win the firefight before closing in).
+int ViewOfObjective(Pos from, Pos objective); // (below)
+
+// A counterattack's armour (CounterattackVehicles): in with the infantry
+// (some 40 m behind the lead), or held back in overwatch: in sight of the
+// objective, out of our infantry's reach but them in its own; making off
+// when damaged (or a crewman is down); abandoned when its crew bail out.
+enum class ArmourMode
+{
+    Advance,
+    Overwatch,
+    Flee,
+    Done,
+};
+struct EnemyArmour
+{
+    OLink<EntityAI> vehicle;
+    OLink<AIGroup> crew;
+    int kind = 0; // EnemyVehicle
+    ArmourMode mode = ArmourMode::Advance;
+    int fate = int(VehicleFate::Intact);
+    Pos home, watch;
+    int crewStart = 3;
+    float nextOrder = 0;
+    int moves = 0; // overwatch spots given up (our infantry too near)
+    bool settled = false;
+};
+std::vector<EnemyArmour> s_enemyArmour;
+int s_attackReinforced = 0;         // squads called up by his armour
+float s_attackInfantryGoneSince = -1; // his infantry all down, his armour still there
+
+// A truck's drop: 450 to 650 m out, where the objective cannot be seen from.
+Pos OutOfSightDrop(Pos objective, Pos from)
+{
+    const float axis = std::atan2(from.x - objective.x, from.z - objective.z);
+    Pos best = Nearest(Towards(objective, from, 500), 80, StandingGround);
+    int bestView = ViewOfObjective(best, objective);
+    for (const float d : {450.f, 550.f, 650.f})
+    {
+        for (const float turn : {0.f, 0.35f, -0.35f, 0.7f, -0.7f})
+        {
+            const Pos p{objective.x + d * std::sin(axis + turn), objective.z + d * std::cos(axis + turn)};
+            if (!StandingGround(p))
+            {
+                continue;
+            }
+            const int view = ViewOfObjective(p, objective);
+            if (view < bestView)
+            {
+                best = p;
+                bestView = view;
+            }
+        }
+    }
+    return best;
+}
+
+// Armour's overwatch: about `d` out, on the side it came from, where it sees
+// the objective best (open ground, not in the woods).
+Pos OverwatchSpot(Pos objective, Pos from, float d)
+{
+    const float axis = std::atan2(from.x - objective.x, from.z - objective.z);
+    Pos best = Nearest(Towards(objective, from, d), 100, StandingGround);
+    int bestView = -1;
+    for (const float r : {d, d + 150})
+    {
+        for (const float turn : {0.f, 0.3f, -0.3f, 0.6f, -0.6f, 0.9f, -0.9f})
+        {
+            const Pos p{objective.x + r * std::sin(axis + turn), objective.z + r * std::cos(axis + turn)};
+            if (!StandingGround(p) || Woods(p))
+            {
+                continue;
+            }
+            const int view = ViewOfObjective(p, objective);
+            if (view > bestView)
+            {
+                best = p;
+                bestView = view;
+            }
+        }
+    }
+    return best;
+}
+
+int CrewAboard(EntityAI* veh)
+{
+    GWorld->GetGameState()->VarSet("gpcampcrewof", GameValueExt(static_cast<Object*>(veh)));
+    return int(EvalFloat("{alive _x} count crew gpcampcrewof"));
+}
+
+void ArmourMove(EnemyArmour& a, Pos to)
+{
+    Waypoints(a.crew, "gpcampgroup move " + ScriptPos(to) + "; {_x doMove " + ScriptPos(to) + "} forEach units gpcampgroup");
+}
+
+// His armour each second: its fate, its mode, its orders; another squad
+// called up when his infantry is down and his armour is still there.
+void UpdateEnemyArmour(float now)
+{
+    const Unit* attack = s_state.FindUnit(s_mission.targetUnitId);
+    const Pos objective = s_mission.objective;
+    // his infantry: how many left, and the one nearest the objective
+    int infantry = 0;
+    const EntityAI* lead = nullptr;
+    for (const Spawned& s : s_spawned)
+    {
+        for (const auto& man : s.soldiers)
+        {
+            if (s.unitId >= 0 && s.atObjective && Alive(man) && dyn_cast<Person>(man.GetLink()))
+            {
+                infantry++;
+                if (!lead || Distance(ToPos(man->Position()), objective) < Distance(ToPos(lead->Position()), objective))
+                {
+                    lead = man;
+                }
+            }
+        }
+    }
+    bool active = false;
+    for (EnemyArmour& a : s_enemyArmour)
+    {
+        if (a.mode == ArmourMode::Done)
+        {
+            continue;
+        }
+        EntityAI* veh = a.vehicle;
+        const char* name = EnemyVehicleName(EnemyVehicle(a.kind));
+        if (!veh || veh->IsDammageDestroyed())
+        {
+            a.fate = int(VehicleFate::Destroyed);
+            a.mode = ArmourMode::Done;
+            Hint(std::string("Enemy ") + name + " destroyed.");
+            LOG_INFO(Mission, "Campaign: enemy {} destroyed", name);
+            continue;
+        }
+        const Pos at = ToPos(veh->Position());
+        const int aboard = CrewAboard(veh);
+        if (aboard == 0)
+        {
+            a.fate = int(VehicleFate::Abandoned);
+            a.mode = ArmourMode::Done;
+            Hint(std::string("The enemy ") + name + "'s crew have bailed out.");
+            LOG_INFO(Mission, "Campaign: enemy {} abandoned", name);
+            continue;
+        }
+        // hurt: off it goes
+        if (a.mode != ArmourMode::Flee && (veh->GetTotalDammage() > 0.5f || aboard < a.crewStart))
+        {
+            a.mode = ArmourMode::Flee;
+            a.nextOrder = 0;
+            Waypoints(a.crew, "gpcampgroup setCombatMode \"YELLOW\"; gpcampgroup setBehaviour \"AWARE\"");
+            Hint(std::string("The enemy ") + name + " is falling back damaged.");
+            LOG_INFO(Mission, "Campaign: enemy {} falls back (damage {:.2f}, crew {} of {})", name, veh->GetTotalDammage(),
+                     aboard, a.crewStart);
+        }
+        if (a.mode == ArmourMode::Flee)
+        {
+            if (Distance(at, objective) > 1300)
+            {
+                a.fate = int(VehicleFate::Damaged);
+                a.mode = ArmourMode::Done;
+                GWorld->GetGameState()->VarSet("gpcampcrewof", GameValueExt(static_cast<Object*>(veh)));
+                Exec("{deleteVehicle _x} forEach crew gpcampcrewof; deleteVehicle gpcampcrewof");
+                LOG_INFO(Mission, "Campaign: enemy {} got away for repair", name);
+            }
+            else if (now >= a.nextOrder)
+            {
+                a.nextOrder = now + 15;
+                ArmourMove(a, Away(objective, a.home, -1500));
+            }
+            continue;
+        }
+        active = true;
+        // with its infantry gone (to a third), back to overwatch
+        if (a.mode == ArmourMode::Advance && infantry * 10 < s_defendStart * 3)
+        {
+            a.mode = ArmourMode::Overwatch;
+            a.nextOrder = 0;
+            a.settled = false;
+            LOG_INFO(Mission, "Campaign: enemy {} back to overwatch, its infantry down", name);
+        }
+        if (a.mode == ArmourMode::Advance && now >= a.nextOrder && lead)
+        {
+            a.nextOrder = now + 10;
+            ArmourMove(a, Towards(ToPos(lead->Position()), a.home, 40));
+        }
+        if (a.mode == ArmourMode::Overwatch)
+        {
+            // our infantry come within reach (the team, the fire teams, Delta;
+            // not our garrisons about their own towns): further back, three
+            // times at most
+            bool near = false;
+            auto close = [&](const OLink<EntityAI>& man) { near = near || (Alive(man) && Distance(ToPos(man->Position()), at) < 400); };
+            std::for_each(s_team.begin(), s_team.end(), close);
+            for (const Spawned& s : s_spawned)
+            {
+                if (s.unitId == -1 || s.unitId == M2Group)
+                {
+                    std::for_each(s.soldiers.begin(), s.soldiers.end(), close);
+                }
+            }
+            if (near && a.settled && a.moves < 3)
+            {
+                a.moves++;
+                a.watch = OverwatchSpot(objective, at, Distance(a.watch, objective) + 200);
+                a.settled = false;
+                a.nextOrder = 0;
+                LOG_INFO(Mission, "Campaign: enemy {} pulls back out of our infantry's reach", name);
+            }
+            if (!a.settled && Distance(at, a.watch) < 30)
+            {
+                a.settled = true;
+                Waypoints(a.crew, "{doStop _x} forEach units gpcampgroup; gpcampgroup setCombatMode \"RED\"; "
+                                  "gpcampgroup setBehaviour \"COMBAT\"");
+                LOG_INFO(Mission, "Campaign: enemy {} in overwatch {:.0f} m from the objective", name, Distance(at, objective));
+            }
+            else if (!a.settled && now >= a.nextOrder)
+            {
+                a.nextOrder = now + 15;
+                ArmourMove(a, a.watch);
+            }
+        }
+    }
+    // his armour still there, his infantry gone: another squad comes up
+    if (active && infantry == 0 && attack)
+    {
+        if (s_attackInfantryGoneSince < 0)
+        {
+            s_attackInfantryGoneSince = now;
+        }
+        if (now - s_attackInfantryGoneSince > 90 && s_attackReinforced < 2)
+        {
+            s_attackReinforced++;
+            s_attackInfantryGoneSince = -1;
+            const Pos from = Nearest(Towards(objective, attack->pos, 1000), 150, StandingGround);
+            Spawned group = SpawnGroup(TEast, attack->id, 6, from, 15, 0.5f);
+            group.atObjective = true;
+            Waypoints(group.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"; gpcampgroup "
+                                   "setCombatMode \"RED\"");
+            Walk(group, {Nearest(Away(objective, from, -80), 40, StandingGround)});
+            s_walkers.back().reinforcing = true;
+            s_defendStart += int(group.soldiers.size());
+            s_spawned.push_back(std::move(group));
+            Hint("Papa Bear: more enemy infantry coming up behind their armour.");
+            LOG_INFO(Mission, "Campaign: his armour calls up another squad ({})", s_attackReinforced);
+        }
+    }
+    else
+    {
+        s_attackInfantryGoneSince = -1;
+    }
+}
+
+bool EnemyArmourActive()
+{
+    return std::any_of(s_enemyArmour.begin(), s_enemyArmour.end(), [](const EnemyArmour& a)
+                       { return a.mode == ArmourMode::Advance || a.mode == ArmourMode::Overwatch; });
+}
+
 void SpawnDefence(int& budget, bool night)
 {
+    s_enemyArmour.clear();
+    s_attackReinforced = 0;
+    s_attackInfantryGoneSince = -1;
     const Unit* attack = s_state.FindUnit(s_mission.targetUnitId);
     if (!attack)
     {
         return;
     }
+    // its vehicles: trucks for the first groups, armour with them
+    const std::vector<EnemyVehicle> vehicles = CounterattackVehicles(s_state);
+    const int trucks = int(std::count(vehicles.begin(), vehicles.end(), EnemyVehicle::Truck));
+    const bool cautious = ArmourCautious(s_state);
     const Pos objective = s_mission.objective;
     const float axis = std::atan2(attack->pos.x - objective.x, attack->pos.z - objective.z);
     auto position = [&](float a, int unitId, const std::string& callsign, int firstType, float skill)
@@ -3637,8 +3902,8 @@ void SpawnDefence(int& budget, bool night)
         }
         Waypoints(group.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setSpeedMode \"FULL\"; gpcampgroup "
                                "setCombatMode \"RED\"");
-        // (the first group, once he has trucks: driven to 350 m out)
-        if (g == 0 && s_adapt.armour >= 1)
+        // (the first groups, in his trucks: dropped out of sight of the objective)
+        if (g < trucks)
         {
             AIGroup* crew = nullptr;
             if (EntityAI* truck = SpawnEnemyVehicle("Ural", Away(at, objective, 20), objective, crew, 1))
@@ -3648,7 +3913,7 @@ void SpawnDefence(int& budget, bool night)
                     GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
                     Exec("gpcampman moveInCargo gpcampeveh");
                 }
-                const Pos drop = Nearest(Towards(objective, at, 350), 80, StandingGround);
+                const Pos drop = OutOfSightDrop(objective, at);
                 Waypoints(crew, "gpcampgroup setBehaviour \"CARELESS\"; gpcampgroup setCombatMode \"BLUE\"; gpcampwp = "
                                 "gpcampgroup addWaypoint [" +
                                     ScriptPos(drop) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
@@ -3662,19 +3927,33 @@ void SpawnDefence(int& budget, bool night)
         left -= n;
         g++;
     }
-    // armour with it (a BMP-1, BMP-2 or T-72), going in on the objective
-    if (s_adapt.armour >= 2)
+    // its armour: in with the infantry, or (he has lost armour lately)
+    // held back in overwatch, out of our infantry's reach
+    int k = 0;
+    for (const EnemyVehicle v : vehicles)
     {
-        const Pos at = Nearest({objective.x + 1200 * std::sin(axis + 0.3f), objective.z + 1200 * std::cos(axis + 0.3f)},
-                               150, StandingGround);
-        AIGroup* crew = nullptr;
-        const char* cls = ArmourClassFor(s_adapt.armour);
-        if (SpawnEnemyVehicle(cls, at, objective, crew, 3))
+        if (v == EnemyVehicle::Truck)
         {
-            Waypoints(crew, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"; gpcampwp = "
-                            "gpcampgroup addWaypoint [" +
-                                ScriptPos(objective) + ", 60]; gpcampwp setWaypointType \"SAD\"");
-            LOG_INFO(Mission, "Campaign: a {} with the counterattack", cls);
+            continue;
+        }
+        const float a = axis + (k % 2 ? -0.3f : 0.3f);
+        const Pos at = Nearest({objective.x + 1200 * std::sin(a), objective.z + 1200 * std::cos(a)}, 150, StandingGround);
+        AIGroup* crew = nullptr;
+        if (EntityAI* veh = SpawnEnemyVehicle(EnemyVehicleClass(v), at, objective, crew, 3))
+        {
+            EnemyArmour armour;
+            armour.vehicle = veh;
+            armour.crew = crew;
+            armour.kind = int(v);
+            armour.home = at;
+            armour.crewStart = 3;
+            armour.mode = cautious ? ArmourMode::Overwatch : ArmourMode::Advance;
+            armour.watch = OverwatchSpot(objective, at, v == EnemyVehicle::BMP1 ? 650.f : 900.f);
+            Waypoints(crew, "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"");
+            LOG_INFO(Mission, "Campaign: a {} with the counterattack ({}), overwatch {:.0f} m out", EnemyVehicleName(v),
+                     cautious ? "held back in overwatch" : "in with the infantry", Distance(armour.watch, objective));
+            s_enemyArmour.push_back(armour);
+            k++;
         }
     }
 }
@@ -6378,6 +6657,10 @@ void Finish(bool won)
     }
     r.squadVehicleLost = s_squadArmour.lost;
     r.stagesTaken = s_stagesTaken;
+    for (const EnemyArmour& a : s_enemyArmour)
+    {
+        r.enemyVehicles.push_back({a.kind, a.fate});
+    }
     r.reserveCommitted = s_reserveSent > 0;
     if (s_mission.type == MissionType::Rescue)
     {
@@ -7480,6 +7763,7 @@ void UpdateRadio()
 // site lost when they are on it with none of ours within 150 m for 30 s.
 void UpdateDefend(float now)
 {
+    UpdateEnemyArmour(now);
     int alive = 0, near = 0, onSite = 0;
     for (const Spawned& s : s_spawned)
     {
@@ -7511,7 +7795,9 @@ void UpdateDefend(float now)
             LOG_INFO(Mission, "Campaign: the counterattack is here ({} of {} left)", alive, s_defendStart);
         }
     }
-    if (alive * 3 <= s_defendStart ||
+    // (broken: two-thirds of his men down and his armour gone, or nothing
+    // near a long while)
+    if ((alive * 3 <= s_defendStart && !EnemyArmourActive()) ||
         (now - s_defendSince > DefendPatience && now - s_lastAttackerNear > DefendQuiet))
     {
         Hint("The counterattack is broken. " + name + " holds.");

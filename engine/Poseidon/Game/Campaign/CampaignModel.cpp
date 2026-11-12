@@ -904,6 +904,30 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                                                " manpower)."
                                          : std::string()) +
                       (site->features ? " Strategic: " + FeatureText(site->features) + "." : std::string());
+            // what comes with them
+            {
+                int count[EnemyVehicleKinds] = {0, 0, 0, 0};
+                for (EnemyVehicle v : CounterattackVehicles(state))
+                {
+                    count[int(v)]++;
+                }
+                std::string with;
+                for (int k = EnemyVehicleKinds - 1; k >= 0; k--)
+                {
+                    if (count[k])
+                    {
+                        with += (with.empty() ? "" : " and ") + std::string(count[k] == 1 ? "a " : "two ") +
+                                EnemyVehicleName(EnemyVehicle(k)) + (count[k] == 1 ? "" : "s");
+                    }
+                }
+                const bool armour = count[1] + count[2] + count[3] > 0;
+                o.brief += " Expect " + with + ".";
+                if (armour && ArmourCautious(state))
+                {
+                    o.brief += " He has lost armour lately: it will hang back in sight of " + site->name +
+                               ", out of our infantry's reach. Flank it with AT, or call in fire.";
+                }
+            }
             offers.push_back(o);
         }
     }
@@ -2795,6 +2819,11 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
 
     if (offer.type == MissionType::Defend)
     {
+        // its vehicles: lost, damaged, abandoned
+        {
+            const std::vector<std::string> armour = ArmourBack(state, result.enemyVehicles);
+            lines.insert(lines.end(), armour.begin(), armour.end());
+        }
         // the counterattack is over either way
         Unit* attack = state.FindUnit(offer.targetUnitId);
         if (result.objectiveDone)
@@ -3663,6 +3692,141 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     return lines;
 }
 
+// --- his armour -------------------------------------------------------------------
+
+const char* EnemyVehicleClass(EnemyVehicle v)
+{
+    static const char* const classes[] = {"Ural", "BMP", "BMP2", "T72"};
+    return classes[std::clamp(int(v), 0, EnemyVehicleKinds - 1)];
+}
+
+const char* EnemyVehicleName(EnemyVehicle v)
+{
+    static const char* const names[] = {"truck", "BMP-1", "BMP-2", "T-72"};
+    return names[std::clamp(int(v), 0, EnemyVehicleKinds - 1)];
+}
+
+std::vector<EnemyVehicle> CounterattackVehicles(const CampaignState& state)
+{
+    using V = EnemyVehicle;
+    static const std::vector<V> ladder[] = {{V::Truck},          {V::Truck},        {V::Truck, V::BMP1},
+                                            {V::BMP1, V::BMP1},  {V::BMP1, V::BMP2}, {V::BMP2, V::BMP2},
+                                            {V::BMP2, V::T72},   {V::T72, V::T72}};
+    const int step = std::clamp(state.armour.counterattacks - 1, 0, int(std::size(ladder)) - 1);
+    // (the player's rank: PFC trucks, SPC BMP-1s, Cpl. BMP-2s, Sgt. tanks)
+    const int heaviest = std::clamp(state.rank, 0, 3);
+    int stock[EnemyVehicleKinds];
+    std::copy(std::begin(state.armour.stock), std::end(state.armour.stock), stock);
+    std::vector<V> vehicles;
+    for (V v : ladder[step])
+    {
+        int k = std::min(int(v), heaviest);
+        while (k > 0 && stock[k] <= 0)
+        {
+            k--; // (none left: the next lighter)
+        }
+        stock[k]--;
+        vehicles.push_back(V(k));
+    }
+    return vehicles;
+}
+
+bool ArmourCautious(const CampaignState& state)
+{
+    return state.armour.recentLosses >= ArmourCautiousLosses;
+}
+
+std::vector<std::string> ArmourBack(CampaignState& state, const std::vector<std::pair<int, int>>& vehicles)
+{
+    CampaignState::ArmourPool& pool = state.armour;
+    std::vector<std::string> lines;
+    int losses = 0;
+    std::string destroyed, damaged, abandoned;
+    auto add = [](std::string& list, const char* name) { list += (list.empty() ? "" : ", ") + std::string(name); };
+    for (const auto& [kind, fate] : vehicles)
+    {
+        if (kind <= int(EnemyVehicle::Truck) || kind >= EnemyVehicleKinds)
+        {
+            continue; // (trucks: he has plenty)
+        }
+        const char* name = EnemyVehicleName(EnemyVehicle(kind));
+        if (fate == int(VehicleFate::Destroyed))
+        {
+            pool.stock[kind] = std::max(0, pool.stock[kind] - 1);
+            pool.lost[kind]++;
+            losses++;
+            add(destroyed, name);
+        }
+        else if (fate == int(VehicleFate::Abandoned))
+        {
+            pool.stock[kind] = std::max(0, pool.stock[kind] - 1);
+            pool.abandoned[kind]++;
+            losses++;
+            add(abandoned, name);
+        }
+        else if (fate == int(VehicleFate::Damaged))
+        {
+            pool.stock[kind] = std::max(0, pool.stock[kind] - 1);
+            pool.repairs.push_back({kind, state.turn + 1 + ArmourRepairTurns});
+            losses++;
+            add(damaged, name);
+        }
+    }
+    pool.recentLosses = pool.recentLosses * 2 / 3 + losses;
+    if (!destroyed.empty())
+    {
+        lines.push_back("Enemy armour destroyed: " + destroyed + ".");
+    }
+    if (!damaged.empty())
+    {
+        lines.push_back("Enemy armour damaged and gone back for repair: " + damaged + ".");
+    }
+    if (!abandoned.empty())
+    {
+        lines.push_back("Enemy armour abandoned by its crew, now ours: " + abandoned + ".");
+    }
+    if (losses > 0 && ArmourCautious(state))
+    {
+        lines.push_back("He has lost armour lately: expect it to hang back next time, in sight but out of reach.");
+    }
+    return lines;
+}
+
+namespace
+{
+// Each enemy turn: vehicles repaired back in his stock, and new ones while
+// he holds a military base.
+void ArmourTurn(CampaignState& state)
+{
+    CampaignState::ArmourPool& pool = state.armour;
+    for (auto it = pool.repairs.begin(); it != pool.repairs.end();)
+    {
+        if (state.turn >= it->second)
+        {
+            pool.stock[it->first] = std::min(ArmourStockMax[it->first], pool.stock[it->first] + 1);
+            it = pool.repairs.erase(it);
+        }
+        else
+        {
+            ++it;
+        }
+    }
+    const bool base = std::any_of(state.sites.begin(), state.sites.end(), [](const Site& s)
+                                  { return s.owner == Side::East && (s.features & FeatureMilitaryBase); });
+    if (base)
+    {
+        static const int every[] = {0, 2, 5, 8};
+        for (int k = 1; k < EnemyVehicleKinds; k++)
+        {
+            if (state.turn % every[k] == 0)
+            {
+                pool.stock[k] = std::min(ArmourStockMax[k], pool.stock[k] + 1);
+            }
+        }
+    }
+}
+} // namespace
+
 // --- the enemy's turn ---------------------------------------------------------
 
 const Unit* PendingCounterattack(const CampaignState& state)
@@ -3849,6 +4013,7 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
         return lines;
     }
     const int lossCost = HeldFeature(state, FeatureHospital) ? HospitalLossCost : SupportLossCost;
+    ArmourTurn(state); // (his vehicles repaired, made good)
 
     // the counterattack nobody came to stop goes in
     for (size_t k = 0; k < state.units.size(); k++)
@@ -3925,6 +4090,7 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
         if (reserve && reserve->strength > 0 && site && site->owner == Side::West)
         {
             reserve->kind = UnitKind::Counterattack;
+            state.armour.counterattacks++;
             reserve->guards = site->id;
             reserve->pos = reserve->route = Towards(site->pos, reserve->pos, CounterattackFormUp);
             state.lastCounterattackTurn = state.turn;
@@ -3977,6 +4143,7 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
             const std::string name = site->name;
             const Pos sitePos = site->pos;
             Unit& attack = AddUnit(state, Side::East, UnitKind::Counterattack, men, at, -1);
+            state.armour.counterattacks++;
             attack.guards = move.site;
             state.lastCounterattackTurn = state.turn;
             const int low = std::max(1, int(men * 0.75f)), high = int(std::ceil(men * 1.25f));
@@ -4953,6 +5120,20 @@ std::string Save(const CampaignState& s)
         o << " " << id;
     }
     o << "\n";
+    {
+        const CampaignState::ArmourPool& a = s.armour;
+        o << "armourpool";
+        for (int k = 0; k < EnemyVehicleKinds; k++)
+        {
+            o << " " << a.stock[k] << " " << a.lost[k] << " " << a.abandoned[k];
+        }
+        o << " " << a.recentLosses << " " << a.counterattacks << " " << a.repairs.size();
+        for (const auto& [kind, turn] : a.repairs)
+        {
+            o << " " << kind << " " << turn;
+        }
+        o << "\n";
+    }
     o << "lessons " << s.lessons.reconSpotted << " " << s.lessons.nightAssaults << " " << s.lessons.heavyGuns << " "
       << s.lessons.counterattacksFailed << " " << s.lessons.aircraftLost << " " << s.lessons.armourSeen << "\n";
     o << "casgrounded " << s.casGrounded[0] << " " << s.casGrounded[1] << " " << s.casGrounded[2] << " "
@@ -5144,6 +5325,23 @@ bool Load(const std::string& text, CampaignState& out)
                 int id = -1;
                 ls >> id;
                 s.eastKnows.push_back(id);
+            }
+        }
+        else if (key == "armourpool")
+        {
+            CampaignState::ArmourPool& a = s.armour;
+            for (int k = 0; k < EnemyVehicleKinds; k++)
+            {
+                ls >> a.stock[k] >> a.lost[k] >> a.abandoned[k];
+            }
+            size_t n = 0;
+            ls >> a.recentLosses >> a.counterattacks >> n;
+            a.repairs.clear();
+            for (size_t k = 0; k < n && k < 64; k++)
+            {
+                int kind = 0, turn = 0;
+                ls >> kind >> turn;
+                a.repairs.push_back({std::clamp(kind, 0, EnemyVehicleKinds - 1), turn});
             }
         }
         else if (key == "road")
