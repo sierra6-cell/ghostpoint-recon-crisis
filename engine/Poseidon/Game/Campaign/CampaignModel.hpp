@@ -682,4 +682,46 @@ bool WeaponAllowed(const CampaignState& state, const std::string& weaponClass);
 // (for a soldier of class `kit`; "": every class's items needed)
 bool OptionAllowed(const CampaignState& state, const std::string& label, const std::string& kit = "");
 bool KitAllowed(const CampaignState& state, const std::string& kit);
+
+// --- insertion -------------------------------------------------------------------
+
+// How the team gets to its insertion point: driven there from a town of ours
+// (or a few hundred metres back) by vehicles it does not command, which then
+// leave (but an M113 or M2A2, which stays to support the assault); flown in
+// by a Black Hawk; or on foot.
+enum class Ride
+{
+    Foot,
+    Humvees, // a fire team (3 men) in each
+    Truck,
+    M113,
+    M2A2,
+    Blackhawk,
+};
+const char* RideName(Ride ride);  // "a truck", "an M113", "HMMWVs"...
+const char* RideClass(Ride ride); // its vehicle's class ("" on foot)
+int RideSeats(Ride ride);         // the men each vehicle carries
+bool RideStays(Ride ride);        // it stays to support the assault (the armour)
+
+// What the director knows of the insertion point.
+struct InsertionGround
+{
+    bool open = true;        // not in or by the woods: vehicles get there
+    bool flat = true;        // the way in drivable (a recon's HMMWVs)
+    bool outOfSight = true;  // beyond the enemy's sight and hearing of vehicles
+    bool airDefence = false; // enemy AA near: no Black Hawk
+};
+struct InsertionPlan
+{
+    Ride ride = Ride::Foot;
+    int vehicles = 0;
+    std::string why; // on foot: why
+};
+// M113s and M2A2s come once a few sites are held (the main base and three more)
+constexpr int ArmourSitesHeld = 4;
+// How a mission's team of `men` goes in.
+InsertionPlan PlanInsertion(const CampaignState& state, const MissionOffer& offer, int men,
+                            const InsertionGround& ground);
+// "8 men, inserted by an M113"; "4 men, inserted on foot (the insertion point is in the woods)"
+std::string InsertionText(const InsertionPlan& plan, int men);
 } // namespace Poseidon::Campaign

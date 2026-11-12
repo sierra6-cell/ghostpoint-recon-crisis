@@ -1766,3 +1766,67 @@ TEST_CASE("Roster: named soldiers in fire teams, recruited, out by rank, struck 
     CHECK(back.roster[0].team == s.roster[0].team);
     CHECK(Save(back) == Save(s));
 }
+
+TEST_CASE("Insertion: driven, flown or on foot, by the mission, the ground and the team's size", "[campaign]")
+{
+    CampaignState s = Generate("Eden", Island(), 7);
+    MissionOffer o;
+    o.type = MissionType::Assault;
+    o.id = 2;
+    InsertionGround g;
+    // the landing: a Black Hawk
+    o.landing = true;
+    CHECK(PlanInsertion(s, o, 6, g).ride == Ride::Blackhawk);
+    o.landing = false;
+    // in the woods, or where vehicles would be heard: on foot
+    g.open = false;
+    CHECK(PlanInsertion(s, o, 6, g).ride == Ride::Foot);
+    g.open = true;
+    g.outOfSight = false;
+    CHECK(PlanInsertion(s, o, 6, g).ride == Ride::Foot);
+    g.outOfSight = true;
+    // early on: HMMWVs (three men in each) or a truck
+    for (Site& site : s.sites)
+    {
+        if (site.id != s.baseSiteId)
+        {
+            site.owner = Side::East;
+        }
+    }
+    const InsertionPlan early = PlanInsertion(s, o, 7, g);
+    CHECK((early.ride == Ride::Humvees || early.ride == Ride::Truck));
+    if (early.ride == Ride::Humvees)
+    {
+        CHECK(early.vehicles == 3);
+    }
+    // a few sites held: an M2A2 for 6, an M113 for 8, a truck for more
+    int held = 0;
+    for (Site& site : s.sites)
+    {
+        if (site.id != s.baseSiteId && held < ArmourSitesHeld)
+        {
+            site.owner = Side::West;
+            held++;
+        }
+    }
+    REQUIRE(SitesHeld(s) >= ArmourSitesHeld);
+    CHECK(PlanInsertion(s, o, 6, g).ride == Ride::M2A2);
+    CHECK(PlanInsertion(s, o, 8, g).ride == Ride::M113);
+    CHECK(PlanInsertion(s, o, 10, g).ride == Ride::Truck);
+    CHECK(RideStays(Ride::M113));
+    CHECK_FALSE(RideStays(Ride::Truck));
+    // a recon: HMMWVs where they can drive, else on foot
+    o.type = MissionType::Recon;
+    CHECK(PlanInsertion(s, o, 4, g).ride == Ride::Humvees);
+    CHECK(PlanInsertion(s, o, 4, g).vehicles == 2);
+    g.flat = false;
+    CHECK(PlanInsertion(s, o, 4, g).ride == Ride::Foot);
+    g.flat = true;
+    // a rescue: a Black Hawk, unless AA is near
+    o.type = MissionType::Rescue;
+    s.westAir = 2;
+    CHECK(PlanInsertion(s, o, 4, g).ride == Ride::Blackhawk);
+    g.airDefence = true;
+    CHECK(PlanInsertion(s, o, 4, g).ride == Ride::Humvees);
+    CHECK(InsertionText(PlanInsertion(s, o, 4, g), 4) == "4 men, inserted by 2 HMMWVs");
+}

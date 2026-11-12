@@ -37,6 +37,7 @@
 #endif
 #include <Random/randomGen.hpp>
 #include <imgui.h>
+#include <Poseidon/UI/GreenTheme.hpp>
 
 #include <algorithm>
 #include <chrono>
@@ -1784,8 +1785,11 @@ int ReleaseFromCargo(const std::vector<OLink<EntityAI>>& cargo)
     return released;
 }
 
+bool TeamInConvoy();
+
 // Brings each helicopter in, lands it, puts its soldiers out and sends it
-// away. The team is on the ground (s_onGround) once its helicopter is empty.
+// away. The team is on the ground (s_onGround) once its helicopter (or
+// vehicles, UpdateConvoys) is empty.
 void UpdateLifts()
 {
     bool teamAboard = false;
@@ -1932,12 +1936,356 @@ void UpdateLifts()
             lift.heli = OLink<EntityAI>();
         }
     }
-    if (!s_onGround && !teamAboard)
+    if (!s_onGround && !teamAboard && !TeamInConvoy())
     {
         s_onGround = true;
         Equip(s_playerGroup, s_night);
         Hint(s_mission.title + ": on the ground. " + s_mission.brief);
         s_radioStartAt = s_clock + 3;
+    }
+}
+
+// --- vehicles driving the team in ------------------------------------------------
+
+const Site* NearestOwnedSite(Pos p, Side side, int except);
+int CountAlive(const std::vector<OLink<EntityAI>>& list);
+Pos SupportByFirePosition(Pos objective, Pos approach, int* viewOut);
+
+constexpr float VehicleHearing = 500; // m: the enemy hears and sees vehicles closer than this
+constexpr float ConvoyBack = 400;     // m back from the insertion point they set out from
+constexpr float ConvoyFromSite = 1000; // m: a town of ours closer than this is where they set out
+
+// The vehicles taking the team to its insertion point: driven by their own
+// crews (the team does not command them), the team put out there; then gone
+// back where they came from, or (the armour) on to support the assault.
+struct Convoy
+{
+    Ride ride = Ride::Foot;
+    std::vector<OLink<EntityAI>> vehicles;
+    OLink<AIGroup> crew;
+    std::vector<OLink<EntityAI>> cargo;
+    Pos start, insertion;
+    bool arrived = false, unloaded = false, leaving = false;
+    float setOutAt = 0, arrivedAt = 0, nextGetOut = 0, leftAt = 0, nextNudge = 0, slowSince = -1;
+};
+std::vector<Convoy> s_convoys;
+
+std::string ConvoyName(size_t i)
+{
+    return "gpcampveh" + std::to_string(i);
+}
+
+// The team's size for its insertion: the roster's men out with the team.
+int TeamMen()
+{
+    const int n = TeamCount(s_state);
+    return n > 0 ? n : std::max(1, CountAlive(s_team));
+}
+
+// Where vehicles can drop the team: the insertion point, or up to 400 m
+// further back from the objective, out of the enemy's hearing (the team walks
+// the rest); false when there is no such place.
+bool DismountPoint(const MissionOffer& offer, Pos& out)
+{
+    for (float back = 0; back <= 400; back += 50)
+    {
+        const Pos p = back > 0 ? Away(offer.insertion, offer.objective, back) : offer.insertion;
+        bool heard = false;
+        for (const Unit& u : s_state.units)
+        {
+            heard = heard || (u.side == Side::East && u.strength > 0 && Distance(u.pos, p) < VehicleHearing);
+        }
+        if (!heard && WoodsDistance(p, 80) >= 60 && DryLand(p))
+        {
+            out = p;
+            return true;
+        }
+    }
+    return false;
+}
+
+// What the insertion point is like for vehicles.
+InsertionGround GroundFor(const MissionOffer& offer)
+{
+    InsertionGround g;
+    Pos p = offer.insertion;
+    g.open = WoodsDistance(p, 80) >= 60 && DryLand(p);
+    g.outOfSight = DismountPoint(offer, p);
+    // the way in from a few hundred metres back: no steep ground
+    const Pos back = Away(p, offer.objective, ConvoyBack);
+    for (int k = 0; k <= 6 && GLandscape; k++)
+    {
+        const Pos q{back.x + (p.x - back.x) * k / 6, back.z + (p.z - back.z) * k / 6};
+        const GeographyInfo geo = GLandscape->GetGeography(int(q.x / LandGrid), int(q.z / LandGrid));
+        g.flat = g.flat && geo.u.gradient <= 3 && geo.u.waterDepth == 0;
+    }
+    // (no enemy AA known to the campaign yet)
+    g.airDefence = false;
+    return g;
+}
+
+InsertionPlan MissionInsertion(const MissionOffer& offer)
+{
+    return PlanInsertion(s_state, offer, TeamMen(), GroundFor(offer));
+}
+
+// The team put aboard the plan's vehicles where they set out (a town of ours
+// within a kilometre, else a few hundred metres back from the insertion
+// point, away from the objective), driven to the insertion point. False when
+// they could not be made.
+bool SpawnConvoy(const InsertionPlan& plan)
+{
+    const char* cls = RideClass(plan.ride);
+    Pos drop = s_mission.insertion;
+    DismountPoint(s_mission, drop);
+    Pos start = Away(drop, s_mission.objective, ConvoyBack);
+    if (const Site* site = NearestOwnedSite(drop, Side::West, -1);
+        site && Distance(site->pos, drop) < ConvoyFromSite &&
+        Distance(site->pos, s_mission.objective) > Distance(drop, s_mission.objective))
+    {
+        start = site->pos;
+    }
+    start = Nearest(start, 120, StandingGround);
+    AIGroup* crew = NewGroup(TWest, start);
+    if (!crew || !*cls)
+    {
+        return false;
+    }
+    Convoy convoy;
+    convoy.ride = plan.ride;
+    convoy.crew = crew;
+    convoy.start = start;
+    convoy.insertion = drop;
+    convoy.setOutAt = s_clock;
+    const size_t first = s_convoys.empty() ? 0 : 100 * s_convoys.size();
+    // in a column, facing the insertion point, 15 m apart
+    const float d = std::max(1.f, Distance(start, drop));
+    const float dx = (drop.x - start.x) / d, dz = (drop.z - start.z) / d;
+    const bool armour = RideStays(plan.ride);
+    for (int k = 0; k < plan.vehicles; k++)
+    {
+        const Pos at = Nearest({start.x - dx * 15 * k, start.z - dz * 15 * k}, 40, StandingGround);
+        const std::string v = ConvoyName(first + k);
+        Ref<Entity> made = NewNonAIVehicle(cls, nullptr);
+        EntityAI* veh = dyn_cast<EntityAI>(made.GetRef());
+        if (!veh)
+        {
+            continue;
+        }
+        Matrix3 orient;
+        orient.SetUpAndDirection(VUp, Vector3(dx, 0, dz));
+        Matrix4 transform;
+        transform.SetOrientation(orient);
+        transform.SetPosition(Vector3(at.x, GLandscape ? GLandscape->SurfaceYAboveWater(at.x, at.z) : 0, at.z));
+        veh->SetTransform(transform);
+        veh->Init(transform);
+        GWorld->AddVehicle(veh);
+        GWorld->GetGameState()->VarSet(v.c_str(), GameValueExt(static_cast<Object*>(veh)));
+        Exec(v + " setPos " + ScriptPos(at)); // (on the ground)
+        convoy.vehicles.push_back(OLink<EntityAI>(veh));
+        // its crew: a driver, and the armour's gunner and commander
+        const int crewmen = armour ? (plan.ride == Ride::M2A2 ? 3 : 2) : 1;
+        const char* seats[] = {"moveInDriver", "moveInGunner", "moveInCommander"};
+        for (int c = 0; c < crewmen; c++)
+        {
+            std::set<AIUnit*> before;
+            for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+            {
+                if (AIUnit* unit = crew->UnitWithID(id))
+                {
+                    before.insert(unit);
+                }
+            }
+            ::CreateUnit(crew, "SoldierWCrew", ToVector(at), "", 0.6f, RankPrivate);
+            for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+            {
+                AIUnit* unit = crew->UnitWithID(id);
+                if (unit && !before.count(unit) && unit->GetPerson())
+                {
+                    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(unit->GetPerson())));
+                    Exec(std::string("gpcampman ") + seats[c] + " " + v);
+                }
+            }
+        }
+    }
+    if (convoy.vehicles.empty())
+    {
+        return false;
+    }
+    // the team aboard, a vehicle filled before the next
+    const int seats = RideSeats(plan.ride);
+    int n = 0;
+    for (const auto& man : s_team)
+    {
+        if (!Alive(man))
+        {
+            continue;
+        }
+        const size_t k = std::min(convoy.vehicles.size() - 1, size_t(n++ / seats));
+        GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+        Exec("gpcampman moveInCargo " + ConvoyName(first + k));
+        convoy.cargo.push_back(man);
+    }
+    // the drivers: careful of nothing, holding fire (but the armour), on to
+    // the insertion point in a column
+    Waypoints(crew, std::string("gpcampgroup setBehaviour \"") + (armour ? "AWARE" : "CARELESS") +
+                        "\"; gpcampgroup setCombatMode \"" + (armour ? "YELLOW" : "BLUE") +
+                        "\"; gpcampgroup setFormation \"COLUMN\"; gpcampgroup setSpeedMode \"NORMAL\"; gpcampwp = "
+                        "gpcampgroup addWaypoint [" +
+                        ScriptPos(drop) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
+    LOG_INFO(Mission, "Campaign: {} x{} from [{:.0f}, {:.0f}], {:.0f} m to the drop-off ({:.0f} m short of the "
+                      "insertion point), {} men aboard",
+             cls, convoy.vehicles.size(), start.x, start.z, Distance(start, drop), Distance(drop, s_mission.insertion),
+             convoy.cargo.size());
+    s_convoys.push_back(std::move(convoy));
+    return true;
+}
+
+bool TeamInConvoy()
+{
+    for (const Convoy& c : s_convoys)
+    {
+        for (const auto& man : c.cargo)
+        {
+            if (Aboard(man))
+            {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+// Drives each convoy in, puts the team out at the insertion point, and sends
+// the vehicles away (the armour on to a support-by-fire position).
+void UpdateConvoys()
+{
+    for (size_t ci = 0; ci < s_convoys.size(); ci++)
+    {
+        Convoy& c = s_convoys[ci];
+        const size_t first = ci == 0 ? 0 : 100 * ci;
+        EntityAI* lead = nullptr;
+        for (const auto& v : c.vehicles)
+        {
+            if (v && !v->IsDammageDestroyed())
+            {
+                lead = v.GetLink();
+                break;
+            }
+        }
+        bool aboard = false;
+        for (const auto& man : c.cargo)
+        {
+            aboard = aboard || Aboard(man);
+        }
+        if (!lead)
+        {
+            continue;
+        }
+        const Pos at = ToPos(lead->Position());
+        const float speed = lead->Speed().Size();
+        if (!c.arrived)
+        {
+            // there: close to the insertion point, or stopped near it a while
+            // (the road ends; the column held up)
+            const float to = Distance(at, c.insertion);
+            c.slowSince = speed < 1.0f ? (c.slowSince < 0 ? s_clock : c.slowSince) : -1;
+            const bool stalled = c.slowSince >= 0 && s_clock - c.slowSince > 12;
+            if (to < 40 || (stalled && to < 250) || (stalled && s_clock - c.setOutAt > 240))
+            {
+                c.arrived = true;
+                c.arrivedAt = s_clock;
+                c.nextGetOut = s_clock + 1;
+                for (const auto& v : c.vehicles)
+                {
+                    if (v && !v->IsDammageDestroyed())
+                    {
+                        GWorld->GetGameState()->VarSet("gpcampveh", GameValueExt(static_cast<Object*>(v.GetLink())));
+                        Exec("doStop (driver gpcampveh)");
+                    }
+                }
+                LOG_INFO(Mission, "Campaign: convoy {} at the insertion point ({:.0f} m off)", ci, to);
+            }
+            else if (stalled && s_clock >= c.nextNudge)
+            {
+                // a driver who will not go on: ordered there directly
+                for (const auto& v : c.vehicles)
+                {
+                    if (v && !v->IsDammageDestroyed())
+                    {
+                        GWorld->GetGameState()->VarSet("gpcampveh", GameValueExt(static_cast<Object*>(v.GetLink())));
+                        Exec("(driver gpcampveh) doMove " + ScriptPos(c.insertion));
+                    }
+                }
+                c.nextNudge = s_clock + 10;
+            }
+            continue;
+        }
+        if (!c.unloaded)
+        {
+            // out, once stopped, every few seconds until all are
+            if (speed < 1.5f && aboard && s_clock >= c.nextGetOut)
+            {
+                for (const auto& man : c.cargo)
+                {
+                    if (Aboard(man))
+                    {
+                        GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                        Exec("unassignVehicle gpcampman; [gpcampman] allowGetIn false; gpcampman action [\"GETOUT\", "
+                             "vehicle gpcampman]");
+                    }
+                }
+                c.nextGetOut = s_clock + 4;
+            }
+            ReleaseFromCargo(c.cargo);
+            if (!aboard)
+            {
+                c.unloaded = true;
+                for (const auto& man : c.cargo)
+                {
+                    if (man)
+                    {
+                        GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                        Exec("[gpcampman] allowGetIn true");
+                    }
+                }
+                // the armour on to support the assault; the rest back
+                if (RideStays(c.ride))
+                {
+                    const Pos sbf = SupportByFirePosition(s_mission.objective, c.insertion, nullptr);
+                    Waypoints(c.crew, "gpcampgroup setCombatMode \"YELLOW\"; gpcampwp = gpcampgroup addWaypoint [" +
+                                          ScriptPos(sbf) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
+                    LOG_INFO(Mission, "Campaign: convoy {} unloaded; on to support the assault from [{:.0f}, {:.0f}]",
+                             ci, sbf.x, sbf.z);
+                }
+                else
+                {
+                    Waypoints(c.crew, "gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(c.start) +
+                                          ", 0]; gpcampwp setWaypointType \"MOVE\"");
+                    c.leaving = true;
+                    c.leftAt = s_clock;
+                    LOG_INFO(Mission, "Campaign: convoy {} unloaded; going back", ci);
+                }
+            }
+            continue;
+        }
+        // gone: back where it set out, after three minutes, or still by the
+        // insertion point a minute after it was sent off
+        if (c.leaving && (Distance(at, c.start) < 60 || s_clock - c.leftAt > 180 ||
+                          (s_clock - c.leftAt > 60 && Distance(at, c.insertion) < 60)))
+        {
+            for (size_t k = 0; k < c.vehicles.size(); k++)
+            {
+                const std::string v = ConvoyName(first + k);
+                if (c.vehicles[k])
+                {
+                    Exec("deleteVehicle driver " + v + "; deleteVehicle gunner " + v + "; deleteVehicle commander " +
+                         v + "; deleteVehicle " + v);
+                }
+            }
+            c.vehicles.clear();
+            LOG_INFO(Mission, "Campaign: convoy {} removed", ci);
+        }
     }
 }
 
@@ -2623,6 +2971,7 @@ void BuildMission()
     s_crewState.clear();
     s_missionStartClock = s_clock;
     s_onGround = true;
+    s_convoys.clear();
     s_squads.clear();
     s_m2Phase = M2Phase::None;
     s_m2 = Squad();
@@ -2699,16 +3048,24 @@ void BuildMission()
     // the rifle squad's call: not on offer until it is in position
     Exec("gpcampgo = false; gpcampact = -1; 1 setRadioMsg \"NULL\"");
 
-    // the landing is flown in: the Black Hawks come from 2.5 km out, on the
-    // side away from the objective, and leave the same way
+    // the team goes in as planned: flown in (the Black Hawks come from 2.5 km
+    // out, on the side away from the objective, and leave the same way),
+    // driven in, or on foot from the insertion point; the mission's radio
+    // calls once it is on the ground
     const Pos from = Away(s_mission.insertion, s_mission.objective, 2500);
-    if (!s_mission.landing || !SpawnLift(from, s_mission.insertion, from, s_team, nullptr, ""))
+    const InsertionPlan insertion = MissionInsertion(s_mission);
+    LOG_INFO(Mission, "Campaign: {}", InsertionText(insertion, TeamMen()));
+    if (insertion.ride == Ride::Blackhawk && SpawnLift(from, s_mission.insertion, from, s_team, nullptr, ""))
     {
-        MoveTeamTo(s_mission.insertion, s_mission.objective);
+        s_onGround = false;
+    }
+    else if (insertion.ride != Ride::Foot && insertion.ride != Ride::Blackhawk && SpawnConvoy(insertion))
+    {
+        s_onGround = false;
     }
     else
     {
-        s_onGround = false;
+        MoveTeamTo(s_mission.insertion, s_mission.objective);
     }
 
     int budget = MaxPhysicalEnemy;
@@ -5858,6 +6215,7 @@ void UpdateRunning()
         return;
     }
     UpdateLifts();
+    UpdateConvoys();
     UpdateSquads();
     UpdateM2Team();
     UpdateWalkers();
@@ -6065,9 +6423,9 @@ void UpdateRunning()
 
 // --- the campaign screen ----------------------------------------------------
 
-const ImU32 Accent = IM_COL32(214, 178, 51, 255);
-const ImU32 Dim = IM_COL32(140, 140, 140, 255);
-const ImU32 Text = IM_COL32(230, 230, 230, 255);
+const ImU32 Accent = GreenTheme::Accent;
+const ImU32 Dim = GreenTheme::Dim;
+const ImU32 Text = GreenTheme::Ink;
 const ImU32 Friendly = IM_COL32(128, 224, 255, 255); // NATO friendly: cyan
 const ImU32 Hostile = IM_COL32(255, 128, 128, 255);  // NATO hostile: red
 
@@ -6807,6 +7165,7 @@ void OpenGear(int selectSquadId)
     WeaponSelect::StartWith(RosterLoadouts());
     WeaponSelect::SetSquadHeader(DrawRankHeader);
     WeaponSelect::SetRoster(RosterView, RosterAssign, MaxTeam(s_state.rank));
+    WeaponSelect::SetSquadNote([]() { return InsertionText(MissionInsertion(s_mission), TeamMen()); });
     WeaponSelect::SelectUnit(selectSquadId);
     WeaponSelect::OpenFor(s_playerGroup, ArmoryWeapon, ArmoryOption, nullptr);
 }
@@ -6988,7 +7347,8 @@ void DrawReport()
     ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y / 2), ImGuiCond_Always,
                             ImVec2(0.5f, 0.5f));
     ImGui::SetNextWindowSize(ImVec2(std::min(io.DisplaySize.x - 40, 720.f), 0), ImGuiCond_Always);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(12, 14, 10, 240));
+    GreenTheme::Push();
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, GreenTheme::Panel);
     ImGui::Begin("##reconreport", nullptr,
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_AlwaysAutoResize);
@@ -7070,6 +7430,7 @@ void DrawReport()
     }
     ImGui::End();
     ImGui::PopStyleColor();
+    GreenTheme::Pop();
 }
 
 // The picked mission goes in: built and watched from now.
@@ -7188,6 +7549,7 @@ void Reset()
     s_team.clear();
     s_soldierUnit.clear();
     s_lifts.clear();
+    s_convoys.clear();
     s_squads.clear();
     s_playerGroup = OLink<AIGroup>();
     s_reportOpen = false;
@@ -7281,7 +7643,8 @@ void Draw()
     const ImGuiIO& io = ImGui::GetIO();
     ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
     ImGui::SetNextWindowSize(io.DisplaySize, ImGuiCond_Always);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0, 0, 0, 255));
+    GreenTheme::Push();
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, GreenTheme::Screen);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(io.DisplaySize.x * 0.03f, io.DisplaySize.y * 0.04f));
     ImGui::Begin("##campaign", nullptr,
@@ -7417,6 +7780,7 @@ void Draw()
                         : "");
                 ImGui::TextColored(ImColor(Dim), "Insertion %d m from the objective; mission area %d m across.",
                                    int(Distance(o.insertion, o.objective)), int(o.boundary * 2));
+                ImGui::TextColored(ImColor(Text), "%s.", InsertionText(MissionInsertion(o), TeamMen()).c_str());
                 // the M2 team, sent for this mission only
                 if (o.m2Available)
                 {
@@ -7544,5 +7908,6 @@ void Draw()
     ImGui::End();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
+    GreenTheme::Pop();
 }
 } // namespace Poseidon::Campaign

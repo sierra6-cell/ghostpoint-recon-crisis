@@ -17,6 +17,7 @@
 #undef DebugLog
 #endif
 #include <imgui.h>
+#include <Poseidon/UI/GreenTheme.hpp>
 
 #include <algorithm>
 #include <filesystem>
@@ -143,6 +144,9 @@ struct AttachmentSlot
     std::vector<std::string> labels;  // "ACOG"
     // who may pick each option: sides and kit classes ("East,Spetsnaz"; "": anyone)
     std::vector<std::string> allowed;
+    // where its parts are on the weapon's icons (fractions: x0, y0, x1, y1)
+    bool hasBox = false;
+    float box[4] = {0, 0, 1, 1};
 };
 struct AttachmentFamily
 {
@@ -243,6 +247,14 @@ AttachmentFamily LoadFamily(const std::string& base)
             slot.codes.push_back((const char*)RStringB(codes[o]));
             slot.labels.push_back((const char*)RStringB(labels[o]));
             slot.allowed.push_back(allowed && o < allowed->GetSize() ? (const char*)RStringB((*allowed)[o]) : "");
+        }
+        if (const ParamEntry* box = cls.FindEntry("iconBox"); box && box->IsArray() && box->GetSize() == 4)
+        {
+            slot.hasBox = true;
+            for (int k = 0; k < 4; k++)
+            {
+                slot.box[k] = (*box)[k];
+            }
         }
         family.slots.push_back(std::move(slot));
     }
@@ -871,6 +883,16 @@ void SkipStart()
     s_briefing = true; // as when a briefing was shown: Begin opens nothing
 }
 
+namespace
+{
+SquadNote s_squadNote = nullptr;
+}
+
+void SetSquadNote(SquadNote note)
+{
+    s_squadNote = note;
+}
+
 void ApplyAndClose()
 {
     if (s_open)
@@ -1018,6 +1040,7 @@ struct Icon
 {
     unsigned int texture = 0;
     int width = 0, height = 0;
+    bool shared = false; // another weapon's (freed with it)
 };
 std::map<std::string, Icon> s_icons;
 TextureMaker s_makeTexture = nullptr;
@@ -1043,11 +1066,6 @@ bool FindIconFile(RStringB dir, void* context)
 
 const Icon& IconOf(const std::string& weapon)
 {
-    // a weapon with attachments: its family's icon
-    if (const std::string base = FamilyBase(weapon); !base.empty() && base != weapon)
-    {
-        return IconOf(base);
-    }
     auto [it, fresh] = s_icons.try_emplace(weapon);
     if (fresh && !weapon.empty())
     {
@@ -1060,6 +1078,14 @@ const Icon& IconOf(const std::string& weapon)
             it->second = {s_makeTexture(image.data().data(), image.width(), image.height()), image.width(),
                           image.height()};
         }
+        // a weapon with attachments with no icon of its own: its family's
+        else if (const std::string base = FamilyBase(weapon); !base.empty() && base != weapon)
+        {
+            Icon shared = IconOf(base);
+            shared.shared = true;
+            s_icons[weapon] = shared;
+            return s_icons[weapon];
+        }
     }
     return it->second;
 }
@@ -1068,7 +1094,7 @@ void FreeIcons()
 {
     for (auto& [name, icon] : s_icons)
     {
-        if (icon.texture && s_freeTexture)
+        if (icon.texture && !icon.shared && s_freeTexture)
         {
             s_freeTexture(icon.texture);
         }
@@ -1091,8 +1117,8 @@ void DrawIcon(ImDrawList* draw, const std::string& weapon, ImVec2 min, ImVec2 si
                    ImVec2(1, 1), tint);
 }
 
-const ImU32 Accent = IM_COL32(214, 178, 51, 255); // the selection
-const ImU32 Dim = IM_COL32(140, 140, 140, 255);
+const ImU32 Accent = GreenTheme::Accent; // the selection
+const ImU32 Dim = GreenTheme::Dim;
 
 // A clickable tile: the weapon's icon over its name; true when clicked.
 bool Tile(const char* id, const std::string& weapon, const std::string& label, bool selected, ImVec2 size)
@@ -1103,16 +1129,16 @@ bool Tile(const char* id, const std::string& weapon, const std::string& label, b
     const bool hovered = ImGui::IsItemHovered();
     const ImVec2 max(min.x + size.x, min.y + size.y);
     draw->AddRectFilled(min, max,
-                        selected  ? IM_COL32(60, 52, 20, 255)
-                        : hovered ? IM_COL32(38, 38, 38, 255)
-                                  : IM_COL32(22, 22, 22, 255));
-    draw->AddRect(min, max, selected ? Accent : IM_COL32(70, 70, 70, 255), 0, 0, selected ? 2.0f : 1.0f);
+                        selected  ? GreenTheme::Picked
+                        : hovered ? GreenTheme::Hover
+                                  : GreenTheme::Tile);
+    draw->AddRect(min, max, selected ? Accent : GreenTheme::Line, 0, 0, selected ? 2.0f : 1.0f);
     const float textH = ImGui::GetTextLineHeight();
     DrawIcon(draw, weapon, ImVec2(min.x + 8, min.y + 6), ImVec2(size.x - 16, size.y - textH - 16),
-             selected ? Accent : IM_COL32(230, 230, 230, 255));
+             selected ? Accent : GreenTheme::Ink);
     const ImVec2 textSize = ImGui::CalcTextSize(label.c_str());
     draw->AddText(ImVec2(min.x + (size.x - textSize.x) * 0.5f, max.y - textH - 6),
-                  selected ? Accent : IM_COL32(220, 220, 220, 255), label.c_str());
+                  selected ? Accent : GreenTheme::Ink, label.c_str());
     return clicked;
 }
 } // namespace
@@ -1143,7 +1169,8 @@ void Draw()
     // a screen of its own: black, the game out of sight
     ImGui::SetNextWindowPos(ImVec2(0, 0), ImGuiCond_Always);
     ImGui::SetNextWindowSize(io.DisplaySize, ImGuiCond_Always);
-    ImGui::PushStyleColor(ImGuiCol_WindowBg, IM_COL32(0, 0, 0, 255));
+    GreenTheme::Push();
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, GreenTheme::Screen);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(io.DisplaySize.x * 0.04f, io.DisplaySize.y * 0.05f));
     ImGui::Begin("##weaponselect", nullptr,
@@ -1194,8 +1221,8 @@ void Draw()
         {
             const ImU32 colour = teamColours[t - 1];
             const bool picking = s_pickTeam == t;
-            ImGui::PushStyleColor(ImGuiCol_Button, picking ? colour : IM_COL32(24, 24, 24, 255));
-            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(48, 48, 48, 255));
+            ImGui::PushStyleColor(ImGuiCol_Button, picking ? colour : GreenTheme::Tile);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, GreenTheme::Hover);
             ImGui::PushStyleColor(ImGuiCol_Text, picking ? IM_COL32(255, 255, 255, 255) : colour);
             const std::string label = "ALPHA-" + std::to_string(t) + (picking ? "   (pick a soldier on the right)" : "   +");
             if (ImGui::Button(label.c_str(), ImVec2(ImGui::GetContentRegionAvail().x, ImGui::GetFrameHeight() * 1.2f)))
@@ -1228,9 +1255,9 @@ void Draw()
                 const bool hovered = ImGui::IsItemHovered();
                 const ImVec2 max(min.x + size.x, min.y + size.y);
                 draw->AddRectFilled(min, max,
-                                    selected  ? IM_COL32(60, 52, 20, 255)
-                                    : hovered ? IM_COL32(32, 32, 32, 255)
-                                              : IM_COL32(16, 16, 16, 255));
+                                    selected  ? GreenTheme::Picked
+                                    : hovered ? GreenTheme::Hover
+                                              : GreenTheme::Tile);
                 draw->AddRectFilled(min, ImVec2(min.x + 4, max.y), colour);
                 std::string weapon;
                 if (index >= 0)
@@ -1239,10 +1266,10 @@ void Draw()
                     weapon = primary.labels.empty() ? "" : primary.labels[primary.choice];
                     const float iconW = size.x * 0.34f;
                     DrawIcon(draw, primary.weapons[primary.choice], ImVec2(max.x - iconW - 8, min.y + 8),
-                             ImVec2(iconW, size.y - 16), selected ? Accent : IM_COL32(200, 200, 200, 255));
+                             ImVec2(iconW, size.y - 16), selected ? Accent : GreenTheme::Ink);
                 }
                 const std::string title = man.name + (man.leader ? "  (leader)" : "");
-                draw->AddText(ImVec2(min.x + 14, min.y + 6), IM_COL32(235, 235, 235, 255), title.c_str());
+                draw->AddText(ImVec2(min.x + 14, min.y + 6), GreenTheme::Ink, title.c_str());
                 draw->AddText(ImVec2(min.x + 14, min.y + 10 + ImGui::GetTextLineHeight()), selected ? Accent : Dim,
                               (man.kit + (weapon.empty() ? "" : ", " + weapon)).c_str());
                 if (!man.leader)
@@ -1271,6 +1298,18 @@ void Draw()
         if (s_rosterList)
         {
             ImGui::TextColored(ImColor(Dim), "%d of %d men (your rank allows %d)", out, s_maxTeam, s_maxTeam);
+            if (s_squadNote)
+            {
+                // a box: the team's size and how it goes in
+                const std::string note = s_squadNote();
+                ImDrawList* d = ImGui::GetWindowDrawList();
+                const ImVec2 at = ImGui::GetCursorScreenPos();
+                const ImVec2 size = ImGui::CalcTextSize(note.c_str());
+                d->AddRectFilled(at, ImVec2(at.x + size.x + 16, at.y + size.y + 10), GreenTheme::Tile);
+                d->AddRect(at, ImVec2(at.x + size.x + 16, at.y + size.y + 10), GreenTheme::Line);
+                d->AddText(ImVec2(at.x + 8, at.y + 5), GreenTheme::Accent, note.c_str());
+                ImGui::Dummy(ImVec2(size.x + 16, size.y + 12));
+            }
         }
         for (size_t i = 0; !s_rosterList && i < s_entries.size(); i++)
         {
@@ -1287,9 +1326,9 @@ void Draw()
             ImGui::PopID();
             const ImVec2 max(min.x + size.x, min.y + size.y);
             draw->AddRectFilled(min, max,
-                                selected  ? IM_COL32(60, 52, 20, 255)
-                                : hovered ? IM_COL32(32, 32, 32, 255)
-                                          : IM_COL32(16, 16, 16, 255));
+                                selected  ? GreenTheme::Picked
+                                : hovered ? GreenTheme::Hover
+                                          : GreenTheme::Tile);
             if (selected)
             {
                 draw->AddRectFilled(min, ImVec2(min.x + 4, max.y), Accent);
@@ -1297,8 +1336,8 @@ void Draw()
             const Slot& primary = entry.slots[0];
             const float iconW = size.x * 0.38f;
             DrawIcon(draw, primary.weapons[primary.choice], ImVec2(max.x - iconW - 10, min.y + 8),
-                     ImVec2(iconW, size.y - 16), selected ? Accent : IM_COL32(200, 200, 200, 255));
-            draw->AddText(ImVec2(min.x + 14, min.y + 8), IM_COL32(235, 235, 235, 255), entry.name.c_str());
+                     ImVec2(iconW, size.y - 16), selected ? Accent : GreenTheme::Ink);
+            draw->AddText(ImVec2(min.x + 14, min.y + 8), GreenTheme::Ink, entry.name.c_str());
             draw->AddText(ImVec2(min.x + 14, min.y + 12 + ImGui::GetTextLineHeight()), selected ? Accent : Dim,
                           entry.kit.c_str());
             ImGui::Dummy(ImVec2(0, 4));
@@ -1340,13 +1379,13 @@ void Draw()
             const bool hovered = ImGui::IsItemHovered();
             ImGui::PopID();
             const ImVec2 max(min.x + size.x, min.y + size.y);
-            draw->AddRectFilled(min, max, hovered ? IM_COL32(40, 40, 40, 255) : IM_COL32(18, 18, 18, 255));
-            draw->AddText(ImVec2(min.x + 12, min.y + 6), IM_COL32(235, 235, 235, 255), man.name.c_str());
+            draw->AddRectFilled(min, max, hovered ? GreenTheme::Hover : GreenTheme::Tile);
+            draw->AddText(ImVec2(min.x + 12, min.y + 6), GreenTheme::Ink, man.name.c_str());
             draw->AddText(ImVec2(min.x + 200, min.y + 6), Dim, man.kit.c_str());
             // the experience meter, under the name
             const float barY = min.y + 12 + ImGui::GetTextLineHeight();
             const float barW = 160;
-            draw->AddRectFilled(ImVec2(min.x + 12, barY), ImVec2(min.x + 12 + barW, barY + 6), IM_COL32(50, 50, 50, 255));
+            draw->AddRectFilled(ImVec2(min.x + 12, barY), ImVec2(min.x + 12 + barW, barY + 6), GreenTheme::Button);
             draw->AddRectFilled(ImVec2(min.x + 12, barY), ImVec2(min.x + 12 + barW * man.experience, barY + 6), Accent);
             draw->AddText(ImVec2(min.x + 12 + barW + 10, barY - 4), Dim, "experience");
             ImGui::Dummy(ImVec2(0, 4));
@@ -1387,7 +1426,7 @@ void Draw()
                 if (on)
                 {
                     ImGui::PushStyleColor(ImGuiCol_Button, Accent);
-                    ImGui::PushStyleColor(ImGuiCol_Text, IM_COL32(16, 16, 16, 255));
+                    ImGui::PushStyleColor(ImGuiCol_Text, GreenTheme::Tile);
                 }
                 const bool clicked = ImGui::SmallButton(kitName.c_str());
                 if (on)
@@ -1629,9 +1668,15 @@ void Draw()
             ImGui::OpenPopup("##attachments");
             s_openAttachments = false;
         }
-        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Appearing,
+        // the attachment window: the weapon large, as it is, each slot's
+        // options beside its part (sights above, magazine and underbarrel
+        // below, muzzle to the right); slots with no place on the picture in
+        // rows under it
+        const float popupW = std::min(io.DisplaySize.x * 0.82f, 1500.0f);
+        ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f), ImGuiCond_Always,
                                 ImVec2(0.5f, 0.5f));
-        ImGui::PushStyleColor(ImGuiCol_PopupBg, IM_COL32(14, 14, 14, 250));
+        ImGui::PushStyleColor(ImGuiCol_PopupBg, GreenTheme::Panel);
+        ImGui::PushStyleColor(ImGuiCol_Border, GreenTheme::Line);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(24, 18)); // (not the screen's wide margins)
         if (ImGui::BeginPopupModal("##attachments", nullptr,
                                    ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar))
@@ -1647,8 +1692,210 @@ void Draw()
             ImGui::Separator();
             ImGui::Spacing();
             bool changed = false;
-            const float labelW = ImGui::GetCursorPosX() + ImGui::CalcTextSize("Underbarrel").x + 24;
+            // the options shown in a slot: those his side and kit may pick,
+            // and the one his weapon has
+            auto shown = [&](size_t s, size_t o)
+            {
+                const AttachmentSlot& row = family.slots[s];
+                return choice[s] == static_cast<int>(o) ||
+                       (AllowedFor(row.allowed[o], s_side, entry.kit) &&
+                        (!s_options || s_options(entry.kit.c_str(), row.labels[o].c_str())));
+            };
+            // an option's button; true when it was picked
+            auto option = [&](size_t s, size_t o, ImVec2 at)
+            {
+                const bool on = choice[s] == static_cast<int>(o);
+                ImGui::SetCursorScreenPos(at);
+                ImGui::PushStyleColor(ImGuiCol_Button, on ? GreenTheme::ButtonOn : GreenTheme::Button);
+                ImGui::PushStyleColor(ImGuiCol_ButtonHovered, on ? GreenTheme::ButtonOnHover : GreenTheme::ButtonHover);
+                ImGui::PushStyleColor(ImGuiCol_Text, on ? GreenTheme::Accent : GreenTheme::Ink);
+                ImGui::PushID(static_cast<int>(s * 100 + o));
+                const bool clicked = ImGui::Button(family.slots[s].labels[o].c_str()) && !on;
+                ImGui::PopID();
+                ImGui::PopStyleColor(3);
+                if (clicked)
+                {
+                    choice[s] = static_cast<int>(o);
+                    changed = true;
+                }
+            };
+            const ImGuiStyle& style = ImGui::GetStyle();
+            const float buttonH = ImGui::GetFrameHeight();
+            const float textH = ImGui::GetTextLineHeight();
+            const float laneH = textH + 4 + buttonH + 10; // the slot's name over its buttons
+            auto buttonW = [&](const std::string& label)
+            { return ImGui::CalcTextSize(label.c_str()).x + 2 * style.FramePadding.x; };
+
+            enum class Side
+            {
+                Above,
+                Below,
+                Right
+            };
+            struct Group
+            {
+                size_t slot;
+                Side side;
+                std::vector<size_t> options;
+                float w = 0, h = 0; // its size
+                float x = 0, y = 0; // above and below: x across the picture, its lane; right: y down it
+                int lane = 0;
+            };
+            std::vector<Group> groups;
+            std::vector<size_t> rows;
             for (size_t s = 0; s < family.slots.size(); s++)
+            {
+                const AttachmentSlot& row = family.slots[s];
+                if (!row.hasBox)
+                {
+                    rows.push_back(s);
+                    continue;
+                }
+                Group g;
+                g.slot = s;
+                g.side = row.name == "Muzzle"                                ? Side::Right
+                         : row.name == "Magazine" || row.name == "Underbarrel" ? Side::Below
+                                                                               : Side::Above;
+                for (size_t o = 0; o < row.labels.size(); o++)
+                {
+                    if (shown(s, o))
+                    {
+                        g.options.push_back(o);
+                    }
+                }
+                const float nameW = ImGui::CalcTextSize(row.name.c_str()).x;
+                if (g.side == Side::Right)
+                {
+                    for (size_t o : g.options)
+                    {
+                        g.w = std::max(g.w, buttonW(row.labels[o]));
+                    }
+                    g.w = std::max(g.w, nameW);
+                    g.h = textH + 4 + g.options.size() * (buttonH + style.ItemSpacing.y);
+                }
+                else
+                {
+                    for (size_t o : g.options)
+                    {
+                        g.w += buttonW(row.labels[o]) + style.ItemSpacing.x;
+                    }
+                    g.w = std::max(g.w - style.ItemSpacing.x, nameW);
+                    g.h = laneH;
+                }
+                groups.push_back(std::move(g));
+            }
+            const float areaW = popupW - 48;
+            float rightW = 0;
+            for (const Group& g : groups)
+            {
+                rightW = g.side == Side::Right ? std::max(rightW, g.w + 40) : rightW;
+            }
+            const float picW = areaW - rightW;
+            const Icon& icon = IconOf(weapon);
+            const float aspect = icon.width > 0 ? float(icon.height) / icon.width : 0.35f;
+            const float picH = picW * aspect;
+            // lanes above and below: each group over (under) its part, moved
+            // out a lane where it would cover another
+            int lanes[2] = {0, 0};
+            for (size_t i = 0; i < groups.size(); i++)
+            {
+                Group& g = groups[i];
+                const AttachmentSlot& row = family.slots[g.slot];
+                if (g.side == Side::Right)
+                {
+                    g.y = 0.5f * (row.box[1] + row.box[3]) * picH - 0.5f * g.h;
+                    continue;
+                }
+                const float cx = 0.5f * (row.box[0] + row.box[2]) * picW;
+                g.x = std::clamp(cx - 0.5f * g.w, 0.0f, std::max(0.0f, areaW - g.w));
+                for (g.lane = 0;; g.lane++)
+                {
+                    bool clear = true;
+                    for (size_t j = 0; j < i; j++)
+                    {
+                        const Group& o = groups[j];
+                        clear = clear && !(o.side == g.side && o.lane == g.lane && g.x < o.x + o.w + 16 &&
+                                           o.x < g.x + g.w + 16);
+                    }
+                    if (clear)
+                    {
+                        break;
+                    }
+                }
+                int& n = lanes[g.side == Side::Above ? 0 : 1];
+                n = std::max(n, g.lane + 1);
+            }
+            // the right side's groups, top to bottom, none over another
+            {
+                std::vector<Group*> right;
+                for (Group& g : groups)
+                {
+                    if (g.side == Side::Right)
+                    {
+                        right.push_back(&g);
+                    }
+                }
+                std::sort(right.begin(), right.end(), [](const Group* a, const Group* b) { return a->y < b->y; });
+                float bottom = -1e9f;
+                for (Group* g : right)
+                {
+                    g->y = std::max(g->y, bottom + 8);
+                    bottom = g->y + g->h;
+                }
+            }
+            const ImVec2 origin = ImGui::GetCursorScreenPos();
+            const float picTop = origin.y + lanes[0] * laneH + 6;
+            float bottom = picTop + picH + 6 + lanes[1] * laneH;
+            ImDrawList* draw = ImGui::GetWindowDrawList();
+            DrawIcon(draw, weapon, ImVec2(origin.x, picTop), ImVec2(picW, picH), GreenTheme::Ink);
+            for (const Group& g : groups)
+            {
+                const AttachmentSlot& row = family.slots[g.slot];
+                const ImVec2 boxMin(origin.x + row.box[0] * picW, picTop + row.box[1] * picH);
+                const ImVec2 boxMax(origin.x + row.box[2] * picW, picTop + row.box[3] * picH);
+                ImVec2 at, from, to;
+                if (g.side == Side::Right)
+                {
+                    at = ImVec2(origin.x + picW + 40, picTop + g.y);
+                    from = ImVec2(at.x - 6, at.y + 0.5f * textH);
+                    to = ImVec2(boxMax.x, 0.5f * (boxMin.y + boxMax.y));
+                    bottom = std::max(bottom, at.y + g.h);
+                }
+                else if (g.side == Side::Above)
+                {
+                    at = ImVec2(origin.x + g.x, picTop - 6 - (g.lane + 1) * laneH);
+                    from = ImVec2(at.x + 0.5f * g.w, at.y + laneH - 8);
+                    to = ImVec2(0.5f * (boxMin.x + boxMax.x), boxMin.y);
+                }
+                else
+                {
+                    at = ImVec2(origin.x + g.x, picTop + picH + 6 + g.lane * laneH + 8);
+                    from = ImVec2(at.x + 0.5f * g.w, at.y - 4);
+                    to = ImVec2(0.5f * (boxMin.x + boxMax.x), boxMax.y);
+                }
+                // a line from the buttons to the part
+                draw->AddLine(from, to, GreenTheme::Line, 1.0f);
+                draw->AddCircleFilled(to, 3.0f, GreenTheme::Dim);
+                draw->AddText(at, GreenTheme::Dim, row.name.c_str());
+                ImVec2 b(at.x, at.y + textH + 4);
+                for (size_t o : g.options)
+                {
+                    option(g.slot, o, b);
+                    if (g.side == Side::Right)
+                    {
+                        b.y += buttonH + style.ItemSpacing.y;
+                    }
+                    else
+                    {
+                        b.x += buttonW(row.labels[o]) + style.ItemSpacing.x;
+                    }
+                }
+            }
+            ImGui::SetCursorScreenPos(ImVec2(origin.x, bottom + 6));
+            ImGui::Dummy(ImVec2(areaW, 1));
+            // the rest: a row each
+            const float labelW = ImGui::GetCursorPosX() + ImGui::CalcTextSize("Underbarrel").x + 24;
+            for (size_t s : rows)
             {
                 const AttachmentSlot& row = family.slots[s];
                 ImGui::AlignTextToFramePadding();
@@ -1656,27 +1903,13 @@ void Draw()
                 bool first = true;
                 for (size_t o = 0; o < row.labels.size(); o++)
                 {
-                    const bool on = choice[s] == static_cast<int>(o);
-                    // (the options his side or kit may not pick left out, but
-                    // the one his weapon has)
-                    if (!on && (!AllowedFor(row.allowed[o], s_side, entry.kit) ||
-                                (s_options && !s_options(entry.kit.c_str(), row.labels[o].c_str()))))
+                    if (!shown(s, o))
                     {
                         continue;
                     }
                     ImGui::SameLine(first ? labelW : 0);
                     first = false;
-                    ImGui::PushStyleColor(ImGuiCol_Button, on ? IM_COL32(120, 98, 24, 255) : IM_COL32(34, 34, 34, 255));
-                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
-                                          on ? IM_COL32(160, 132, 36, 255) : IM_COL32(56, 56, 56, 255));
-                    ImGui::PushID(static_cast<int>(s * 100 + o));
-                    if (ImGui::Button(row.labels[o].c_str(), ImVec2(0, 0)) && !on)
-                    {
-                        choice[s] = static_cast<int>(o);
-                        changed = true;
-                    }
-                    ImGui::PopID();
-                    ImGui::PopStyleColor(2);
+                    option(s, o, ImGui::GetCursorScreenPos());
                 }
             }
             if (changed)
@@ -1694,23 +1927,27 @@ void Draw()
             }
             ImGui::Spacing();
             ImGui::Separator();
+            ImGui::PushStyleColor(ImGuiCol_Button, GreenTheme::ButtonOn);
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, GreenTheme::ButtonOnHover);
+            ImGui::PushStyleColor(ImGuiCol_Text, GreenTheme::Accent);
             if (ImGui::Button("Done", ImVec2(160, ImGui::GetFrameHeight() * 1.2f)) ||
                 ImGui::IsKeyPressed(ImGuiKey_Escape))
             {
                 ImGui::CloseCurrentPopup();
             }
+            ImGui::PopStyleColor(3);
             ImGui::EndPopup();
         }
         ImGui::PopStyleVar();
-        ImGui::PopStyleColor();
+        ImGui::PopStyleColor(2);
     }
     ImGui::EndChild();
 
     // start
     ImGui::Separator();
     ImGui::Spacing();
-    ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(120, 98, 24, 255));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, IM_COL32(160, 132, 36, 255));
+    ImGui::PushStyleColor(ImGuiCol_Button, GreenTheme::ButtonOn);
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, GreenTheme::ButtonOnHover);
     // from the briefing: back to it (the picks kept, or not); at the start: on to the mission
     bool start = ImGui::Button(s_fromBriefing ? "Back to briefing" : "Start mission",
                                ImVec2(220, ImGui::GetFrameHeight() * 1.3f));
@@ -1718,12 +1955,19 @@ void Draw()
     // (Enter starts it, but not from the attachment menu)
     start = start || (!ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId) &&
                       (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter)));
+    // (automated tests: GP_GEAR_AUTOCLOSE=<frames> starts it after that many frames)
+    if (const char* frames = getenv("GP_GEAR_AUTOCLOSE"))
+    {
+        static int shown = 0;
+        start = start || ++shown > atoi(frames);
+    }
     ImGui::SameLine();
     const bool keep = ImGui::Button(s_fromBriefing ? "Back without changes" : "Keep the mission's weapons",
                                     ImVec2(260, ImGui::GetFrameHeight() * 1.3f));
     ImGui::End();
     ImGui::PopStyleVar(2);
     ImGui::PopStyleColor();
+    GreenTheme::Pop();
     if (start || keep)
     {
         Close(start);

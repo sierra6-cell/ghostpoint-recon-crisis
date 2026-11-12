@@ -3725,4 +3725,145 @@ bool KitAllowed(const CampaignState& state, const std::string& kit)
     }
     return true;
 }
+// --- insertion -------------------------------------------------------------------
+
+const char* RideName(Ride ride)
+{
+    switch (ride)
+    {
+        case Ride::Humvees:
+            return "HMMWVs";
+        case Ride::Truck:
+            return "a truck";
+        case Ride::M113:
+            return "an M113";
+        case Ride::M2A2:
+            return "an M2A2";
+        case Ride::Blackhawk:
+            return "a UH-60";
+        default:
+            return "foot";
+    }
+}
+
+const char* RideClass(Ride ride)
+{
+    switch (ride)
+    {
+        case Ride::Humvees:
+            return "HMMWV";
+        case Ride::Truck:
+            return "Truck5tOpen";
+        case Ride::M113:
+            return "M113";
+        case Ride::M2A2:
+            return "Bradley";
+        case Ride::Blackhawk:
+            return "UH60";
+        default:
+            return "";
+    }
+}
+
+int RideSeats(Ride ride)
+{
+    switch (ride)
+    {
+        case Ride::Humvees:
+            return 3;
+        case Ride::Truck:
+            return 12;
+        case Ride::M113:
+            return 8;
+        case Ride::M2A2:
+            return 6;
+        case Ride::Blackhawk:
+            return 12;
+        default:
+            return 0;
+    }
+}
+
+bool RideStays(Ride ride)
+{
+    return ride == Ride::M113 || ride == Ride::M2A2;
+}
+
+InsertionPlan PlanInsertion(const CampaignState& state, const MissionOffer& offer, int men,
+                            const InsertionGround& ground)
+{
+    InsertionPlan plan;
+    auto ride = [&](Ride r)
+    {
+        plan.ride = r;
+        plan.vehicles = std::max(1, (std::max(1, men) + RideSeats(r) - 1) / RideSeats(r));
+        plan.why.clear();
+        return plan;
+    };
+    auto foot = [&](const char* why)
+    {
+        plan.ride = Ride::Foot;
+        plan.vehicles = 0;
+        plan.why = why;
+        return plan;
+    };
+    // the landing: flown in, as ever
+    if (offer.landing)
+    {
+        return ride(Ride::Blackhawk);
+    }
+    const bool helicopter = state.westAir > 0 && !ground.airDefence;
+    // a downed crew: a Black Hawk if no AA is near, else driven or walked
+    if (offer.type == MissionType::Rescue && helicopter && ground.open)
+    {
+        return ride(Ride::Blackhawk);
+    }
+    // a strategic site: a heliborne assault
+    if (offer.type == MissionType::Assault && offer.siteFeatures != 0 && helicopter && ground.open)
+    {
+        return ride(Ride::Blackhawk);
+    }
+    if (offer.type == MissionType::Defend)
+    {
+        return foot("already there");
+    }
+    if (!ground.open)
+    {
+        return foot("the insertion point is in the woods");
+    }
+    if (!ground.outOfSight)
+    {
+        return foot("vehicles would be heard there");
+    }
+    // a recon, a hunt, a rescue: quietly, in HMMWVs, where they can drive
+    if (offer.type != MissionType::Assault)
+    {
+        return ground.flat ? ride(Ride::Humvees) : foot("no way in for vehicles");
+    }
+    // an assault: the armour once a few sites are held (an M2A2 carries 6,
+    // an M113 8, more than that a truck); before that a truck or HMMWVs
+    if (SitesHeld(state) >= ArmourSitesHeld)
+    {
+        return ride(men <= RideSeats(Ride::M2A2) ? Ride::M2A2 : men <= RideSeats(Ride::M113) ? Ride::M113 : Ride::Truck);
+    }
+    return ride(offer.id % 2 ? Ride::Truck : Ride::Humvees);
+}
+
+std::string InsertionText(const InsertionPlan& plan, int men)
+{
+    std::string text = std::to_string(men) + (men == 1 ? " man" : " men") + ", inserted ";
+    if (plan.ride == Ride::Foot)
+    {
+        return text + "on foot" + (plan.why.empty() ? "" : " (" + plan.why + ")");
+    }
+    if (plan.ride == Ride::Humvees)
+    {
+        return text + "by " + std::to_string(plan.vehicles) + (plan.vehicles == 1 ? " HMMWV" : " HMMWVs");
+    }
+    if (plan.vehicles > 1)
+    {
+        return text + "by " + std::to_string(plan.vehicles) + " " + RideClass(plan.ride) + "s";
+    }
+    return text + "by " + RideName(plan.ride) + (RideStays(plan.ride) ? " (it stays to support the assault)" : "");
+}
 } // namespace Poseidon::Campaign

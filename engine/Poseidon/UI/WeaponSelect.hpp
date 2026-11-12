@@ -64,6 +64,10 @@ void SetRoster(RosterList list, RosterAssign assign, int maxTeam);
 void SetRosterNote(const std::string& note); // (shown over the roster list: why not)
 void SelectUnit(int unitId);                 // the soldier selected (by squad ID)
 void ApplyAndClose();                        // the picks applied, the screen closed (to open it again)
+// A line under the team panel (the team's size and how it goes in), asked
+// for each frame; null: none.
+using SquadNote = std::string (*)();
+void SetSquadNote(SquadNote note);
 bool OpenFor(AIGroup* group, WeaponFilter allowed = nullptr, OptionFilter options = nullptr,
              KitFilter kits = nullptr);
 // A soldier's picks, by his ID in the group: his class, and for each slot

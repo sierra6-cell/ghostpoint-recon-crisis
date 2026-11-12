@@ -8047,101 +8047,6 @@ void StripSuppressor(GR::Model& model)
 // The weapon select screen's weapon icons: <mod>\icons\<class>.png (empty: none).
 fs::path GIconFolder;
 
-// A weapon's icon, as Ghost Recon's kit pictures draw them: its silhouette
-// from the side (barrel to the right), white, smoothed, `width` pixels wide.
-void WriteWeaponIcon(const GR::Model& model, const fs::path& file, int width = 320)
-{
-    // Ghost Recon weapon space: barrel along +Y, up +Z
-    float minY = 1e9f, maxY = -1e9f, minZ = 1e9f, maxZ = -1e9f;
-    for (const auto& obj : model.objects)
-    {
-        for (const auto& mesh : obj.meshes)
-        {
-            for (const auto& f : mesh.faces)
-            {
-                for (int k = 0; k < 3; k++)
-                {
-                    const GR::Vec3& p = obj.positions[f.position[k]];
-                    minY = std::min(minY, p.y);
-                    maxY = std::max(maxY, p.y);
-                    minZ = std::min(minZ, p.z);
-                    maxZ = std::max(maxZ, p.z);
-                }
-            }
-        }
-    }
-    if (maxY <= minY || maxZ <= minZ)
-    {
-        return;
-    }
-    const int ss = 4; // supersampling
-    const int margin = 4;
-    const float scale = (width - 2 * margin) * ss / (maxY - minY);
-    const int w = width * ss, h = static_cast<int>((maxZ - minZ) * scale) + 2 * margin * ss;
-    std::vector<uint8_t> mask(static_cast<size_t>(w) * h, 0);
-    for (const auto& obj : model.objects)
-    {
-        for (const auto& mesh : obj.meshes)
-        {
-            for (const auto& f : mesh.faces)
-            {
-                float x[3], y[3];
-                for (int k = 0; k < 3; k++)
-                {
-                    const GR::Vec3& p = obj.positions[f.position[k]];
-                    x[k] = margin * ss + (p.y - minY) * scale;
-                    y[k] = margin * ss + (maxZ - p.z) * scale;
-                }
-                const int x0 = std::max(0, static_cast<int>(std::floor(std::min({x[0], x[1], x[2]}))));
-                const int x1 = std::min(w - 1, static_cast<int>(std::ceil(std::max({x[0], x[1], x[2]}))));
-                const int y0 = std::max(0, static_cast<int>(std::floor(std::min({y[0], y[1], y[2]}))));
-                const int y1 = std::min(h - 1, static_cast<int>(std::ceil(std::max({y[0], y[1], y[2]}))));
-                const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
-                if (std::fabs(area) < 1e-6f)
-                {
-                    continue;
-                }
-                for (int py = y0; py <= y1; py++)
-                {
-                    for (int px = x0; px <= x1; px++)
-                    {
-                        const float cx = px + 0.5f, cy = py + 0.5f;
-                        float e[3];
-                        for (int k = 0; k < 3; k++)
-                        {
-                            const int a = k, b = (k + 1) % 3;
-                            e[k] = (x[b] - x[a]) * (cy - y[a]) - (y[b] - y[a]) * (cx - x[a]);
-                        }
-                        if ((e[0] >= 0 && e[1] >= 0 && e[2] >= 0) || (e[0] <= 0 && e[1] <= 0 && e[2] <= 0))
-                        {
-                            mask[static_cast<size_t>(py) * w + px] = 1;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    const int ow = w / ss, oh = h / ss;
-    std::vector<uint8_t> rgba(static_cast<size_t>(ow) * oh * 4, 255);
-    for (int oy = 0; oy < oh; oy++)
-    {
-        for (int ox = 0; ox < ow; ox++)
-        {
-            int covered = 0;
-            for (int sy = 0; sy < ss; sy++)
-            {
-                for (int sx = 0; sx < ss; sx++)
-                {
-                    covered += mask[static_cast<size_t>(oy * ss + sy) * w + ox * ss + sx];
-                }
-            }
-            rgba[(static_cast<size_t>(oy) * ow + ox) * 4 + 3] = static_cast<uint8_t>(covered * 255 / (ss * ss));
-        }
-    }
-    fs::create_directories(file.parent_path());
-    Poseidon::Image::FromRGBA(ow, oh, rgba).Save(file.string());
-}
-
 // The briefing's gear picture of a weapon (the config's picture): its icon
 // fitted into 128x64, as the stock pictures are.
 bool WriteGearPicture(const fs::path& icon, const fs::path& paa)
@@ -8358,6 +8263,263 @@ void TexturedCentre(const MLODW::WriterLod& lod, float centre[3])
 // A view of a model straight from the side (seen from +Z, Y up the picture)
 // or from above (seen from +Y, Z up), file X across; empty background filled
 // from the edges of the model.
+// An icon's picture written: the weapon's colours (`rgb`, 0-255, per pixel)
+// as a grey picture (the gear screen tints it), its shades stretched so a
+// black rifle shows its detail, its outline bright; `cover` (0-1) its alpha.
+void WriteShadedIcon(int w, int h, const std::vector<float>& rgb, const std::vector<float>& cover,
+                     const fs::path& file)
+{
+    std::vector<float> lum(size_t(w) * h, 0);
+    std::vector<float> seen;
+    for (size_t i = 0; i < lum.size(); i++)
+    {
+        lum[i] = (0.3f * rgb[i * 3] + 0.59f * rgb[i * 3 + 1] + 0.11f * rgb[i * 3 + 2]) / 255.0f;
+        if (cover[i] > 0.5f)
+        {
+            seen.push_back(lum[i]);
+        }
+    }
+    float lo = 0, hi = 1;
+    if (seen.size() > 16)
+    {
+        std::sort(seen.begin(), seen.end());
+        lo = seen[seen.size() * 5 / 100];
+        hi = seen[seen.size() * 95 / 100];
+    }
+    const float range = std::max(0.25f, hi - lo); // (a flat grey model stays grey)
+    std::vector<uint8_t> out(size_t(w) * h * 4, 0);
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            const size_t i = size_t(y) * w + x;
+            float v = 0.3f + 0.7f * std::clamp((lum[i] - lo) / range, 0.0f, 1.0f);
+            // the edge: where a neighbour is (mostly) clear
+            bool edge = false;
+            for (const auto [dx, dy] : {std::pair{-1, 0}, std::pair{1, 0}, std::pair{0, -1}, std::pair{0, 1}})
+            {
+                const int nx = x + dx, ny = y + dy;
+                edge = edge || nx < 0 || ny < 0 || nx >= w || ny >= h || cover[size_t(ny) * w + nx] < 0.5f;
+            }
+            if (edge && cover[i] > 0)
+            {
+                v = std::max(v, 0.95f);
+            }
+            const uint8_t g = uint8_t(std::clamp(v, 0.0f, 1.0f) * 255);
+            uint8_t* q = &out[i * 4];
+            q[0] = q[1] = q[2] = g;
+            q[3] = uint8_t(std::clamp(cover[i], 0.0f, 1.0f) * 255);
+        }
+    }
+    fs::create_directories(file.parent_path());
+    Poseidon::Image::FromRGBA(w, h, out).Save(file.string());
+}
+
+// The side view's bounds of a Ghost Recon weapon model (barrel along +Y, up +Z).
+struct IconFrame
+{
+    float minY = 1e9f, maxY = -1e9f, minZ = 1e9f, maxZ = -1e9f;
+    bool valid() const { return maxY > minY && maxZ > minZ; }
+};
+
+IconFrame ModelFrame(const GR::Model& model)
+{
+    IconFrame f;
+    for (const auto& obj : model.objects)
+    {
+        for (const auto& mesh : obj.meshes)
+        {
+            for (const auto& face : mesh.faces)
+            {
+                for (int k = 0; k < 3; k++)
+                {
+                    const GR::Vec3& p = obj.positions[face.position[k]];
+                    f.minY = std::min(f.minY, p.y);
+                    f.maxY = std::max(f.maxY, p.y);
+                    f.minZ = std::min(f.minZ, p.z);
+                    f.maxZ = std::max(f.maxZ, p.z);
+                }
+            }
+        }
+    }
+    return f;
+}
+
+// Where each part of a model landed in its icon: pixels (x0, y0, x1, y1).
+struct IconLayout
+{
+    int width = 0, height = 0;
+    std::map<std::string, std::array<int, 4>> parts;
+};
+
+// A weapon's icon, as Ghost Recon's kit pictures draw them: from the side
+// (barrel to the right), `width` pixels wide, in its textures' shades
+// (`textures` by the model's texture index; none: flat grey), lit from the
+// viewer and above. `frame` keeps the scale and place of a weapon's other
+// combinations (its attachments) the same.
+IconLayout WriteWeaponIcon(const GR::Model& model, const fs::path& file, int width = 320,
+                           const std::vector<Picture>* textures = nullptr, const IconFrame* frame = nullptr)
+{
+    IconLayout layout;
+    const IconFrame f = frame ? *frame : ModelFrame(model);
+    if (!f.valid())
+    {
+        return layout;
+    }
+    const int ss = 3; // supersampling
+    const int margin = 4;
+    const float scale = (width - 2 * margin) * ss / (f.maxY - f.minY);
+    const int w = width * ss, h = static_cast<int>((f.maxZ - f.minZ) * scale) + 2 * margin * ss;
+    std::vector<float> depth(size_t(w) * h, -1e9f);
+    std::vector<float> colour(size_t(w) * h * 3, 0);
+    std::vector<int16_t> part(size_t(w) * h, -1);
+    for (size_t oi = 0; oi < model.objects.size(); oi++)
+    {
+        const auto& obj = model.objects[oi];
+        for (const auto& mesh : obj.meshes)
+        {
+            const Picture* tex = textures && mesh.textureIndex >= 0 && mesh.textureIndex < int(textures->size()) &&
+                                         (*textures)[mesh.textureIndex].valid()
+                                     ? &(*textures)[mesh.textureIndex]
+                                     : nullptr;
+            for (const auto& face : mesh.faces)
+            {
+                float x[3], y[3], d[3], u[3] = {}, v[3] = {};
+                for (int k = 0; k < 3; k++)
+                {
+                    const GR::Vec3& p = obj.positions[face.position[k]];
+                    x[k] = margin * ss + (p.y - f.minY) * scale;
+                    y[k] = margin * ss + (f.maxZ - p.z) * scale;
+                    d[k] = p.x;
+                    if (face.corner[k] < mesh.uvs.size())
+                    {
+                        u[k] = mesh.uvs[face.corner[k]].x;
+                        v[k] = mesh.uvs[face.corner[k]].y;
+                    }
+                }
+                const float area = (x[1] - x[0]) * (y[2] - y[0]) - (x[2] - x[0]) * (y[1] - y[0]);
+                if (std::fabs(area) < 1e-6f)
+                {
+                    continue;
+                }
+                // flat shading: lit from the viewer (+X), a little from above
+                const GR::Vec3& a = obj.positions[face.position[0]];
+                const GR::Vec3& b = obj.positions[face.position[1]];
+                const GR::Vec3& c = obj.positions[face.position[2]];
+                const float e1[3] = {b.x - a.x, b.y - a.y, b.z - a.z}, e2[3] = {c.x - a.x, c.y - a.y, c.z - a.z};
+                const float n[3] = {e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2],
+                                    e1[0] * e2[1] - e1[1] * e2[0]};
+                const float len = std::max(1e-9f, std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]));
+                const float shade = 0.5f + 0.4f * std::fabs(n[0]) / len + 0.2f * std::max(0.0f, n[2] / len);
+                const int x0 = std::max(0, static_cast<int>(std::floor(std::min({x[0], x[1], x[2]}))));
+                const int x1 = std::min(w - 1, static_cast<int>(std::ceil(std::max({x[0], x[1], x[2]}))));
+                const int y0 = std::max(0, static_cast<int>(std::floor(std::min({y[0], y[1], y[2]}))));
+                const int y1 = std::min(h - 1, static_cast<int>(std::ceil(std::max({y[0], y[1], y[2]}))));
+                for (int py = y0; py <= y1; py++)
+                {
+                    for (int px = x0; px <= x1; px++)
+                    {
+                        const float sx = px + 0.5f, sy = py + 0.5f;
+                        float bc[3];
+                        bc[0] = ((x[1] - sx) * (y[2] - sy) - (x[2] - sx) * (y[1] - sy)) / area;
+                        bc[1] = ((x[2] - sx) * (y[0] - sy) - (x[0] - sx) * (y[2] - sy)) / area;
+                        bc[2] = 1 - bc[0] - bc[1];
+                        if (bc[0] < -1e-4f || bc[1] < -1e-4f || bc[2] < -1e-4f)
+                        {
+                            continue;
+                        }
+                        const size_t i = size_t(py) * w + px;
+                        const float dd = bc[0] * d[0] + bc[1] * d[1] + bc[2] * d[2];
+                        if (dd <= depth[i])
+                        {
+                            continue;
+                        }
+                        float texel[4] = {110, 110, 110, 255};
+                        if (tex)
+                        {
+                            SamplePicture(*tex, bc[0] * u[0] + bc[1] * u[1] + bc[2] * u[2],
+                                          bc[0] * v[0] + bc[1] * v[1] + bc[2] * v[2], true, texel);
+                        }
+                        if (texel[3] < 128)
+                        {
+                            continue; // see-through
+                        }
+                        depth[i] = dd;
+                        for (int k = 0; k < 3; k++)
+                        {
+                            colour[i * 3 + k] = std::min(255.0f, texel[k] * shade);
+                        }
+                        part[i] = int16_t(oi);
+                    }
+                }
+            }
+        }
+    }
+    const int ow = w / ss, oh = h / ss;
+    std::vector<float> rgb(size_t(ow) * oh * 3, 0), cover(size_t(ow) * oh, 0);
+    for (int oy = 0; oy < oh; oy++)
+    {
+        for (int ox = 0; ox < ow; ox++)
+        {
+            int covered = 0;
+            float sum[3] = {0, 0, 0};
+            for (int sy = 0; sy < ss; sy++)
+            {
+                for (int sx = 0; sx < ss; sx++)
+                {
+                    const size_t i = size_t(oy * ss + sy) * w + ox * ss + sx;
+                    if (part[i] < 0)
+                    {
+                        continue;
+                    }
+                    covered++;
+                    for (int k = 0; k < 3; k++)
+                    {
+                        sum[k] += colour[i * 3 + k];
+                    }
+                    const std::string name = Lower(model.objects[part[i]].name);
+                    auto [it, fresh] = layout.parts.try_emplace(name, std::array<int, 4>{ox, oy, ox, oy});
+                    if (!fresh)
+                    {
+                        auto& box = it->second;
+                        box = {std::min(box[0], ox), std::min(box[1], oy), std::max(box[2], ox), std::max(box[3], oy)};
+                    }
+                }
+            }
+            const size_t o = size_t(oy) * ow + ox;
+            cover[o] = float(covered) / (ss * ss);
+            for (int k = 0; k < 3; k++)
+            {
+                rgb[o * 3 + k] = covered ? sum[k] / covered : 0;
+            }
+        }
+    }
+    WriteShadedIcon(ow, oh, rgb, cover, file);
+    layout.width = ow, layout.height = oh;
+    return layout;
+}
+
+// A model's textures as pictures, by its texture index (none: invalid).
+std::vector<Picture> IconTextures(const std::vector<GR::RsbImage>& images)
+{
+    std::vector<Picture> pictures;
+    for (const auto& image : images)
+    {
+        Picture p;
+        if (image.width > 0 && image.height > 0 && image.rgba.size() == size_t(image.width) * image.height * 4)
+        {
+            p.width = image.width, p.height = image.height, p.rgba = image.rgba;
+        }
+        pictures.push_back(std::move(p));
+    }
+    return pictures;
+}
+
+// Each attachment slot's place on its weapon's icons (the parts of its
+// options, as fractions of the icon: x0, y0, x1, y1), by weapon and slot: the
+// attachment window puts the slot's buttons there.
+std::map<std::string, std::map<std::string, std::array<float, 4>>> GIconSlotBoxes;
+
 struct OrthoView
 {
     Picture picture;
@@ -8667,28 +8829,41 @@ std::vector<MLODW::WriterLod> ReadStockModel(const fs::path& cwaDir, const fs::p
     return MLODW::OdolToMlod(file.string());
 }
 
-// The weapon's side view as its icon (a white silhouette, as WriteWeaponIcon's).
+// The weapon's side view as its icon (shaded, as WriteWeaponIcon's).
 void WriteViewIcon(const OrthoView& view, const fs::path& file)
 {
     const int w = view.picture.width / 2, h = view.picture.height / 2;
-    std::vector<uint8_t> rgba(size_t(w) * h * 4, 255);
+    std::vector<float> rgb(size_t(w) * h * 3, 0), cover(size_t(w) * h, 0);
     for (int y = 0; y < h; y++)
     {
         for (int x = 0; x < w; x++)
         {
             int n = 0;
+            float sum[3] = {0, 0, 0};
             for (int dy = 0; dy < 2; dy++)
             {
                 for (int dx = 0; dx < 2; dx++)
                 {
-                    n += view.covered[size_t(y * 2 + dy) * view.picture.width + x * 2 + dx];
+                    const size_t i = size_t(y * 2 + dy) * view.picture.width + x * 2 + dx;
+                    if (view.covered[i])
+                    {
+                        n++;
+                        for (int k = 0; k < 3; k++)
+                        {
+                            sum[k] += view.picture.rgba[i * 4 + k];
+                        }
+                    }
                 }
             }
-            rgba[(size_t(y) * w + x) * 4 + 3] = uint8_t(n * 255 / 4);
+            const size_t o = size_t(y) * w + x;
+            cover[o] = n / 4.0f;
+            for (int k = 0; k < 3; k++)
+            {
+                rgb[o * 3 + k] = n ? sum[k] / n : 0;
+            }
         }
     }
-    fs::create_directories(file.parent_path());
-    Poseidon::Image::FromRGBA(w, h, rgba).Save(file.string());
+    WriteShadedIcon(w, h, rgb, cover, file);
 }
 
 // A projected texture written as a weapon texture: exposed for editing as
@@ -8784,6 +8959,7 @@ std::string BuildStockWeapons(const fs::path& cwaDir, const fs::path& staging)
     std::ostringstream cfg;
     const fs::path dir = staging.parent_path() / "stockweapons";
     StockTextures stockTextures(cwaDir, dir / "tex");
+    std::map<std::string, Picture> bakedPictures; // (by engine path: the icons' textures)
     for (const auto& plan : StockWeaponPlans)
     {
         std::vector<MLODW::WriterLod> lods = ReadStockModel(cwaDir, dir, plan.model);
@@ -8858,6 +9034,7 @@ std::string BuildStockWeapons(const fs::path& cwaDir, const fs::path& staging)
                     }
                     const std::string raw = file + "_" + std::to_string(index++);
                     WriteBakedTexture(baked, staging / "w" / (raw + ".paa"), raw);
+                    bakedPictures[Lower("gr\\w\\" + raw + ".paa")] = baked;
                     const std::string path = "gr\\w\\" + raw + ".paa";
                     for (auto& lod : lods)
                     {
@@ -8881,8 +9058,17 @@ std::string BuildStockWeapons(const fs::path& cwaDir, const fs::path& staging)
         bool picture = false;
         if (!GIconFolder.empty())
         {
-            const TextureLookup none = [](const std::string&) -> const Picture* { return nullptr; };
-            const OrthoView side = RenderView(WithoutFlash(*FirstVisualLod(lods)), 1, none, 512);
+            const TextureLookup textured = [&](const std::string& path) -> const Picture*
+            {
+                const auto it = bakedPictures.find(Lower(path));
+                if (it != bakedPictures.end())
+                {
+                    return &it->second;
+                }
+                const Picture* stock = stockTextures.Get(path);
+                return stock && stock->valid() ? stock : nullptr;
+            };
+            const OrthoView side = RenderView(WithoutFlash(*FirstVisualLod(lods)), 1, textured, 960);
             const fs::path icon = GIconFolder / (std::string(plan.className) + ".png");
             WriteViewIcon(side, icon);
             picture = WriteGearPicture(icon, staging / "w" / (file + "_pic.paa"));
@@ -10598,7 +10784,17 @@ std::string BuildAttachmentFamilies(const fs::path& staging, const std::vector<s
             }
             table << "\t\tclass " << slot.name << "\n\t\t{\n\t\t\tcodes[]={" << QuotedList(codes)
                   << "};\n\t\t\tlabels[]={" << QuotedList(labels) << "};\n\t\t\tallowed[]={" << QuotedList(forWho)
-                  << "};\n\t\t};\n";
+                  << "};\n";
+            // (where its parts are on the weapon's icons: x0, y0, x1, y1 as fractions)
+            if (const auto boxes = GIconSlotBoxes.find(weapon); boxes != GIconSlotBoxes.end())
+            {
+                if (const auto box = boxes->second.find(slot.name); box != boxes->second.end())
+                {
+                    table << "\t\t\ticonBox[]={" << box->second[0] << "," << box->second[1] << "," << box->second[2]
+                          << "," << box->second[3] << "};\n";
+                }
+            }
+            table << "\t\t};\n";
         }
         // (aliases[]: class, its codes)
         std::vector<std::string> aliases;
@@ -12832,7 +13028,35 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         }
         if (!GIconFolder.empty())
         {
-            WriteWeaponIcon(model, GIconFolder / (std::string(plan.className) + ".png"));
+            std::vector<Picture> iconTextures = IconTextures(LoadTextures(model, qob));
+            // a texture the game never shipped: the user's, or the one
+            // projected for it last time (exposed under textures\default)
+            const std::string iconPrefix =
+                Lower(qob.generic_string()).find("/mods/mp2/") != std::string::npos ? "it_" : "";
+            for (size_t ti = 0; ti < iconTextures.size() && ti < model.textures.size(); ti++)
+            {
+                if (iconTextures[ti].valid())
+                {
+                    continue;
+                }
+                const std::string raw = Lower(fs::path(model.textures[ti].name).stem().string());
+                for (const fs::path& candidate :
+                     {TextureOverride(raw, iconPrefix),
+                      GTextureFolder.empty() ? fs::path() : GTextureFolder / "default" / "weapons" / (iconPrefix + raw + ".png")})
+                {
+                    if (iconTextures[ti].valid() || candidate.empty() || !fs::exists(candidate))
+                    {
+                        continue;
+                    }
+                    const Poseidon::Image img = Poseidon::Image::FromFile(candidate.string()).ToRGBA();
+                    if (img.valid())
+                    {
+                        iconTextures[ti].width = img.width(), iconTextures[ti].height = img.height();
+                        iconTextures[ti].rgba = img.data();
+                    }
+                }
+            }
+            WriteWeaponIcon(model, GIconFolder / (std::string(plan.className) + ".png"), 480, &iconTextures);
         }
         GR::ConvertOptions options;
         // Island Thunder (Mp2) ships its own versions of the base game's textures
@@ -12895,8 +13119,25 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 // from, as `gr obj` named them (<weapon>_<texture>.png), are the
                 // mod's (upscaled where the user has); any other image is converted
                 std::vector<std::string> paths;
+                std::vector<Picture> iconTextures; // (by texture index)
                 for (const auto& [stem, path] : images)
                 {
+                    {
+                        Picture pic;
+                        const fs::path upscaled = GModelFolder / "textures" / (file + "_" + Lower(stem) + ".png");
+                        for (const fs::path& candidate : {fs::path(path), upscaled})
+                        {
+                            if (!pic.valid() && fs::exists(candidate))
+                            {
+                                const Poseidon::Image img = Poseidon::Image::FromFile(candidate.string()).ToRGBA();
+                                if (img.valid())
+                                {
+                                    pic.width = img.width(), pic.height = img.height(), pic.rgba = img.data();
+                                }
+                            }
+                        }
+                        iconTextures.push_back(std::move(pic));
+                    }
                     std::string engine;
                     const std::string lower = Lower(stem);
                     // (only those `gr obj` wrote, in its obj folder: a stock ArmA
@@ -13116,18 +13357,115 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                             }
                         }
                     }
-                    GR::Model icon = mine;
-                    icon.objects.erase(std::remove_if(icon.objects.begin(), icon.objects.end(),
-                                                      [&](const GR::GeometryObject& o)
-                                                      {
-                                                          const std::string n = Lower(o.name);
-                                                          return off.count(n) || n.rfind("att_", 0) == 0 ||
-                                                                 (n.find("bipod") != std::string::npos &&
-                                                                  n.find("open") != std::string::npos);
-                                                      }),
-                                       icon.objects.end());
+                    // the parts no icon shows: those of other magazines, opened bipods
+                    std::set<std::string> never;
+                    for (const std::string& p : off)
+                    {
+                        never.insert(p);
+                    }
+                    if (const AttachmentFamily* family = FamilyOf(plan.className))
+                    {
+                        for (const std::string& p : HiddenParts(*family, BaseCombination(*family), parts))
+                        {
+                            never.erase(p);
+                        }
+                    }
+                    auto without = [&](const std::set<std::string>& hidden)
+                    {
+                        GR::Model icon = mine;
+                        icon.objects.erase(std::remove_if(icon.objects.begin(), icon.objects.end(),
+                                                          [&](const GR::GeometryObject& o)
+                                                          {
+                                                              const std::string n = Lower(o.name);
+                                                              return hidden.count(n) || never.count(n) ||
+                                                                     (n.find("bipod") != std::string::npos &&
+                                                                      n.find("open") != std::string::npos);
+                                                          }),
+                                           icon.objects.end());
+                        return icon;
+                    };
                     const fs::path iconFile = GIconFolder / (std::string(plan.className) + ".png");
-                    WriteWeaponIcon(icon, iconFile);
+                    if (const AttachmentFamily* family = FamilyOf(plan.className))
+                    {
+                        // every combination's icon (<class>_<codes>; the base
+                        // combination the class's own), in one frame: the
+                        // whole model's with any attachment
+                        const IconFrame frame = ModelFrame(without({}));
+                        const auto base = BaseCombination(*family);
+                        std::vector<size_t> at(family->slots.size(), 0);
+                        int written = 0;
+                        for (;;)
+                        {
+                            std::vector<const AttachmentOption*> pick;
+                            std::string codes;
+                            for (size_t s = 0; s < family->slots.size(); s++)
+                            {
+                                pick.push_back(&family->slots[s].options[at[s]]);
+                                codes += pick.back()->code;
+                            }
+                            std::set<std::string> hidden;
+                            for (const std::string& p : HiddenParts(*family, pick, parts))
+                            {
+                                hidden.insert(Lower(p));
+                            }
+                            const std::string name =
+                                pick == base ? std::string(plan.className) : std::string(plan.className) + "_" + codes;
+                            const IconLayout layout =
+                                WriteWeaponIcon(without(hidden), GIconFolder / (name + ".png"), 480, &iconTextures, &frame);
+                            written++;
+                            // where each slot's parts are
+                            for (size_t s = 0; s < family->slots.size() && layout.width > 0; s++)
+                            {
+                                for (const char* p : pick[s]->parts)
+                                {
+                                    const auto box = layout.parts.find(Lower(p));
+                                    if (box == layout.parts.end())
+                                    {
+                                        continue;
+                                    }
+                                    const std::array<float, 4> f = {float(box->second[0]) / layout.width,
+                                                                    float(box->second[1]) / layout.height,
+                                                                    float(box->second[2] + 1) / layout.width,
+                                                                    float(box->second[3] + 1) / layout.height};
+                                    auto [it, fresh] =
+                                        GIconSlotBoxes[plan.className].try_emplace(family->slots[s].name, f);
+                                    if (!fresh)
+                                    {
+                                        auto& b = it->second;
+                                        b = {std::min(b[0], f[0]), std::min(b[1], f[1]), std::max(b[2], f[2]),
+                                             std::max(b[3], f[3])};
+                                    }
+                                }
+                            }
+                            size_t s = 0;
+                            for (; s < at.size(); s++)
+                            {
+                                if (++at[s] < family->slots[s].options.size())
+                                {
+                                    break;
+                                }
+                                at[s] = 0;
+                            }
+                            if (s == at.size())
+                            {
+                                break;
+                            }
+                        }
+                        std::cout << "  " << plan.className << ": " << written << " icons" << std::endl;
+                    }
+                    else
+                    {
+                        std::set<std::string> hidden;
+                        for (const auto& o : mine.objects)
+                        {
+                            const std::string n = Lower(o.name);
+                            if (n.rfind("att_", 0) == 0)
+                            {
+                                hidden.insert(n);
+                            }
+                        }
+                        WriteWeaponIcon(without(hidden), iconFile, 480, &iconTextures);
+                    }
                     WriteGearPicture(iconFile, staging / "w" / (file + "_pic.paa"));
                 }
                 std::cout << "  model " << file << ": " << blend.filename().string() << " (" << mine.objects.size()
