@@ -189,6 +189,17 @@ void SetRoutePointOrders(AIGroup* group, Team team, int index, const Orders& ord
 // Adds a waypoint to the end of the team's route (append) or starts a new
 // route with it. Returns its index, or -1 when the team has nobody left.
 int AddRoutePoint(AIGroup* group, Team team, Vector3Par position, bool append);
+// A Suppress waypoint for the fire team at `position`: a new route (the team
+// fires from where it is), or with `append` the end of its route (fired at
+// from the waypoint before; a Suppress waypoint already there is moved).
+// Returns its index, or -1.
+int AddSuppressPoint(AIGroup* group, Team team, Vector3Par position, bool append);
+// How far round a Suppress waypoint the team's rounds go (radius, metres):
+// 25 m at 300 m, in proportion to the distance it is fired from.
+float SuppressRadius(float distance);
+// Where the whole squad was last sent (AdvanceSquad), while it is on its way;
+// false once it is there or has other orders.
+bool SquadDestination(AIGroup* group, Vector3& destination);
 void SetRouteFacing(Team team, int index, Vector3Par towards);
 const std::vector<RoutePoint>& Route(Team team); // still to go, the next first
 void ClearRoute(Team team);

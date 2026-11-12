@@ -123,6 +123,9 @@ protected:
 	int _teamPointTeam = 0;
 	int _teamPointIndex = -1;
 	size_t _teamPointCount = 0;
+	// the Suppress button pressed with no waypoint selected: the next map
+	// click places a Suppress waypoint
+	bool _suppressPlace = false;
 
 public:
 

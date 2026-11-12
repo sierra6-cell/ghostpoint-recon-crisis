@@ -471,12 +471,13 @@ PackedColor TeamColor(Team team)
     return team == Squad::Alpha     ? PackedColor(Color(0.85, 0.12, 0.08, 1))
            : team == Squad::Bravo   ? PackedColor(Color(0.08, 0.6, 0.12, 1))
            : team == Squad::Charlie ? PackedColor(Color(0.15, 0.35, 0.95, 1))
-                                    : PackedColor(Color(0.9, 0.9, 0.9, 1));
+                                    : PackedColor(Color(1.0, 0.62, 0.08, 1)); // the whole squad: amber
 }
 
+// the fire team's number (Alpha-1 to Alpha-3), S for the squad
 char TeamLetter(Team team)
 {
-    return team == Squad::Alpha ? 'A' : team == Squad::Bravo ? 'B' : team == Squad::Charlie ? 'C' : 'S';
+    return team == Squad::Alpha ? '1' : team == Squad::Bravo ? '2' : team == Squad::Charlie ? '3' : 'S';
 }
 
 // A waypoint's orders where they differ from the usual (Assault, stance left
@@ -535,6 +536,40 @@ bool CStaticMapMain::TeamPointSelected()
 void CStaticMapMain::DrawTeamRoutes(AIGroup* myGroup)
 {
     const bool selected = TeamPointSelected();
+    // the whole squad sent somewhere: an amber line there from the squad's
+    // middle, and its waypoint
+    Vector3 dest;
+    if (Squad::SquadDestination(myGroup, dest))
+    {
+        Vector3 sum = VZero;
+        int n = 0;
+        for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+        {
+            if (AIUnit* unit = myGroup->UnitWithID(id))
+            {
+                sum += unit->Position();
+                n++;
+            }
+        }
+        if (n > 0)
+        {
+            const PackedColor amber = TeamColor(TeamMain);
+            const DrawCoord a = WorldToScreen(sum / float(n));
+            const DrawCoord b = WorldToScreen(dest);
+            const float x0 = a.x * _wScreen, y0 = a.y * _hScreen, x1 = b.x * _wScreen, y1 = b.y * _hScreen;
+            GLOB_ENGINE->DrawLine(Line2DPixel(x0, y0, x1, y1), amber, amber, _clipRect);
+            const float r = 8;
+            const float px[4] = {x1, x1 + r, x1, x1 - r}, py[4] = {y1 - r, y1, y1 + r, y1};
+            for (int k = 0; k < 4; k++)
+            {
+                GLOB_ENGINE->DrawLine(Line2DPixel(px[k], py[k], px[(k + 1) % 4], py[(k + 1) % 4]), amber, amber,
+                                      _clipRect);
+            }
+            const float h = _size;
+            GEngine->DrawText(Point2DFloat(b.x + 0.012f, b.y - 0.5f * h), h, Rect2DFloat(_x, _y, _w, _h), _font, amber,
+                              "Squad");
+        }
+    }
     for (Team team : Squad::FireTeams)
     {
         const std::vector<Squad::RoutePoint>& route = Squad::Route(team);
@@ -559,6 +594,20 @@ void CStaticMapMain::DrawTeamRoutes(AIGroup* myGroup)
                 const float x1 = pt.x * _wScreen, y1 = pt.y * _hScreen;
                 if (route[i].orders.rules == Squad::Rules::Suppress)
                 {
+                    // the area the rounds go into (SuppressRadius, from where it is fired from)
+                    const Vector3 from = ScreenToWorld(prev);
+                    const Vector3 d = route[i].position - from;
+                    const float radius = Squad::SuppressRadius(sqrtf(d.X() * d.X() + d.Z() * d.Z()));
+                    const DrawCoord edge = WorldToScreen(route[i].position + Vector3(radius, 0, 0));
+                    const float rp = fabsf(edge.x - pt.x) * _wScreen;
+                    constexpr int n = 36;
+                    for (int k = 0; k < n; k += 2)
+                    {
+                        const float a0 = 6.2831853f * k / n, a1 = 6.2831853f * (k + 1) / n;
+                        GLOB_ENGINE->DrawLine(Line2DPixel(x1 + rp * cosf(a0), y1 + rp * sinf(a0), x1 + rp * cosf(a1),
+                                                          y1 + rp * sinf(a1)),
+                                              color, color, _clipRect);
+                    }
                     // fired at, not gone to: a dotted line
                     const float len = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
                     const float dash = 4, gap = 5;
@@ -617,7 +666,7 @@ void CStaticMapMain::DrawTeamRoutes(AIGroup* myGroup)
             }
 
             char label[8];
-            snprintf(label, sizeof(label), "%c%d", TeamLetter(team), int(i) + 1);
+            snprintf(label, sizeof(label), "%c.%d", TeamLetter(team), int(i) + 1);
             const float h = _size;
             const float tx = pt.x + 0.012f, ty = pt.y - 0.5f * h;
             if (tx < _x + _w && ty < _y + _h && tx + GEngine->GetTextWidth(h, _font, label) > _x && ty + h > _y)
@@ -679,6 +728,21 @@ bool CStaticMapMain::TeamMapClick(float x, float y)
     }
     const Team team = Squad::SelectedTeam();
     Vector3 pos = ScreenToWorld(DrawCoord(x, y));
+    if (_suppressPlace)
+    {
+        // the Suppress button down: a Suppress waypoint where clicked (with
+        // Shift, after the team's route)
+        _suppressPlace = false;
+        const int index = Squad::AddSuppressPoint(myGroup, team, pos, shift);
+        if (index < 0)
+        {
+            return true;
+        }
+        _teamPointTeam = team;
+        _teamPointIndex = index;
+        _teamPointCount = Squad::Route(team).size();
+        return true;
+    }
     if (team == TeamMain && !input.IsKeyDown(SDL_SCANCODE_LALT) && !input.IsKeyDown(SDL_SCANCODE_RALT))
     {
         // the whole squad there: bounding overwatch, or straight there when
@@ -756,16 +820,30 @@ const char* GunButtonLabel(CrewServed::TeamGunState state)
     }
 }
 
+// a button: drawn as an icon (DrawPanelIcon) or as its label, with its tip
+// shown while the mouse is over it
+struct PanelButtonDef
+{
+    int value;
+    const char* label;
+    const char* tip;
+    bool icon;
+};
+
 struct PanelButton
 {
     PanelRow row;
     int value;
     const char* label;
+    const char* tip;
+    bool icon;
     float x, y, w, h; // screen fractions
 };
 
 // text height of the panel (screen fraction): smaller than the map's own
 constexpr float PanelTextH = 0.024f;
+// the height of a row of buttons (screen fraction), room for an icon
+constexpr float PanelRowH = 0.042f;
 
 struct PanelLayout
 {
@@ -779,7 +857,7 @@ struct PanelRowDef
 {
     PanelRow row;
     const char* name;
-    std::vector<std::pair<int, const char*>> buttons;
+    std::vector<PanelButtonDef> buttons;
 };
 
 const std::vector<PanelRowDef>& PanelRows()
@@ -787,73 +865,334 @@ const std::vector<PanelRowDef>& PanelRows()
     static const std::vector<PanelRowDef> rows = {
         {PanelRow::Team,
          "Team",
-         {{Squad::Alpha, "Alpha"}, {Squad::Bravo, "Bravo"}, {Squad::Charlie, "Charlie"}, {TeamMain, "Squad"}}},
+         {{Squad::Alpha, "A-1", "Alpha-1: orders to fire team 1", false},
+          {Squad::Bravo, "A-2", "Alpha-2: orders to fire team 2", false},
+          {Squad::Charlie, "A-3", "Alpha-3: orders to fire team 3", false},
+          {TeamMain, "Squad", "Squad: orders to the whole squad", false}}},
         {PanelRow::Rules,
          "ROE",
-         {{int(Squad::Rules::Recon), "Recon"},
-          {int(Squad::Rules::Assault), "Assault"},
-          {int(Squad::Rules::Aggressive), "Aggressive"},
-          {int(Squad::Rules::Suppress), "Suppress"},
-          {RetreatButton, "Retreat"}}},
+         {{int(Squad::Rules::Recon), "Recon", "Recon: move quietly, weapons down, fire only when fired upon", true},
+          {int(Squad::Rules::Assault), "Assault", "Assault: move with purpose, engage what they see", true},
+          {int(Squad::Rules::Aggressive), "Aggressive", "Aggressive: weapons up, fire at will, covering fire", true},
+          {int(Squad::Rules::Suppress), "Suppress",
+           "Suppress: no movement, suppressive fire only. Click the map where (Shift+click: after the route)", true},
+          {RetreatButton, "Retreat", "Retreat: smoke, then a fighting retreat away from the enemy", true}}},
         {PanelRow::Stance,
          "Stance",
-         {{int(Squad::Stance::Auto), "Auto"},
-          {int(Squad::Stance::Up), "Stand"},
-          {int(Squad::Stance::Crouch), "Crouch"},
-          {int(Squad::Stance::Prone), "Prone"}}},
+         {{int(Squad::Stance::Auto), "Auto", "Auto: the soldiers choose their stance", true},
+          {int(Squad::Stance::Up), "Stand", "Standing", true},
+          {int(Squad::Stance::Crouch), "Crouch", "Kneeling", true},
+          {int(Squad::Stance::Prone), "Prone", "Prone", true}}},
         {PanelRow::Pace,
-         "Pace",
-         {{int(Squad::Pace::Walk), "Walk"}, {int(Squad::Pace::Normal), "Normal"}, {int(Squad::Pace::Fast), "Fast"}}},
+         "Speed",
+         {{int(Squad::Pace::Walk), "Slow", "Slow: walk", true},
+          {int(Squad::Pace::Normal), "Normal", "Normal pace", true},
+          {int(Squad::Pace::Fast), "Fast", "Fast: run (no bounding)", true}}},
         {PanelRow::Formation,
          "Formation",
-         {{int(Squad::Formation::File), "File"},
-          {int(Squad::Formation::Staggered), "Staggered"},
-          {int(Squad::Formation::Wedge), "Wedge"},
-          {int(Squad::Formation::Line), "Line"}}},
+         {{int(Squad::Formation::File), "File", "Column: one behind the other", true},
+          {int(Squad::Formation::Staggered), "Staggered", "Staggered column", true},
+          {int(Squad::Formation::Wedge), "Wedge", "Wedge", true},
+          {int(Squad::Formation::Line), "Line", "Line", true}}},
         {PanelRow::Spacing,
          "Spacing",
-         {{int(Squad::Spacing::Tight), "Tight"}, {int(Squad::Spacing::Normal), "Normal"}, {int(Squad::Spacing::Wide), "Wide"}}},
+         {{int(Squad::Spacing::Tight), "Tight", "Tight spacing", true},
+          {int(Squad::Spacing::Normal), "Normal", "Normal spacing", true},
+          {int(Squad::Spacing::Wide), "Wide", "Wide spacing", true}}},
         // (the last: a fire team's M2, deployed or packed up: its label as it stands, GunButtonLabel)
-        {PanelRow::Order, "Order", {{0, "Hold"}, {1, "Regroup"}, {2, "Clear route"}, {GunButton, "Pack up M2"}}},
+        {PanelRow::Order,
+         "Route",
+         {{0, "STOP", "Stop: hold where they are", false},
+          {1, "Regroup", "Regroup on me", false},
+          {2, "Clear route", "Clear the route, and hold where they are", false},
+          {GunButton, "Pack up M2", "The fire team's M2: deploy it where its route ends, or pack it up", false}}},
     };
     return rows;
 }
 
-PanelLayout LayoutPanel(float mapX, float mapY, float mapW, float mapH, float textH, Font* font)
+// the STOP button: a red hexagon before the word
+constexpr float StopSignW = 0.9f; // (of the row height)
+
+PanelLayout LayoutPanel(float mapX, float mapY, float mapW, float mapH, float textH, Font* font, float wScreen,
+                        float hScreen)
 {
     PanelLayout l;
-    const float padX = 0.006f, padY = 0.004f, gap = 0.003f;
-    l.rowH = textH + 2 * padY;
-    float buttonW = 0;
+    const float padX = 0.006f, gap = 0.003f;
+    l.rowH = PanelRowH;
+    // an icon button: half again as wide as it is high (on screen)
+    const float iconW = PanelRowH * 1.55f * hScreen / std::max(wScreen, 1.0f);
     float labelW = 0;
     for (const auto& row : PanelRows())
     {
         labelW = std::max(labelW, GEngine->GetTextWidth(textH, font, row.name));
-        for (const auto& b : row.buttons)
-        {
-            buttonW = std::max(buttonW, GEngine->GetTextWidth(textH, font, b.second));
-        }
     }
-    buttonW += 2 * padX;
     l.labelW = labelW + 2 * padX;
-    const float rowW = l.labelW + 4 * (buttonW + gap);
-    l.w = rowW + 2 * gap;
-    l.x = mapX + mapW - l.w - 0.01f;
-    l.y = mapY + mapH - 0.14f - (l.rowH + gap) * (PanelRows().size() + 1); // above the squad bar
-    l.titleY = l.y + gap;
-    float y = l.y + gap + l.rowH + gap;
+    l.titleY = 0;
+    float y = gap + PanelTextH + 0.008f + gap;
+    float rowW = 0;
     for (const auto& row : PanelRows())
     {
-        float x = l.x + gap + l.labelW;
+        float x = gap + l.labelW;
         for (const auto& b : row.buttons)
         {
-            l.buttons.push_back({row.row, b.first, b.second, x, y, buttonW, l.rowH});
-            x += buttonW + gap;
+            float w = iconW;
+            if (!b.icon)
+            {
+                w = std::max(iconW, GEngine->GetTextWidth(textH, font, b.label) + 2 * padX);
+                if (row.row == PanelRow::Order && b.value == 0)
+                {
+                    w += StopSignW * PanelRowH * hScreen / std::max(wScreen, 1.0f);
+                }
+                if (row.row == PanelRow::Order && b.value == GunButton)
+                {
+                    w = std::max(iconW, GEngine->GetTextWidth(textH, font, "Pack up M2") + 2 * padX);
+                }
+            }
+            l.buttons.push_back({row.row, b.value, b.label, b.tip, b.icon, x, y, w, l.rowH});
+            x += w + gap;
         }
+        rowW = std::max(rowW, x);
         y += l.rowH + gap;
     }
-    l.h = y - l.y;
+    l.w = rowW + gap;
+    l.h = y;
+    l.x = mapX + mapW - l.w - 0.01f;
+    l.y = mapY + mapH - 0.14f - l.h; // above the squad bar
+    l.titleY = l.y + gap;
+    for (PanelButton& b : l.buttons)
+    {
+        b.x += l.x;
+        b.y += l.y;
+    }
     return l;
+}
+
+// The panel's icons, drawn with lines in a space 1.5 wide and 1 high, centred
+// in the button: little soldiers (facing right) for the rules and stances,
+// rounds, chevrons for the speed, dots for the formations and spacing.
+struct IconPen
+{
+    float ox, oy, s; // pixels: the icon space's origin, one unit
+    PackedColor color;
+    Rect2DPixel clip;
+
+    void Line(float u0, float v0, float u1, float v1) const
+    {
+        GLOB_ENGINE->DrawLine(Line2DPixel(ox + u0 * s, oy + v0 * s, ox + u1 * s, oy + v1 * s), color, color, clip);
+    }
+    void Circle(float u, float v, float r) const
+    {
+        constexpr int n = 10;
+        for (int k = 0; k < n; k++)
+        {
+            const float a0 = 6.2831853f * k / n, a1 = 6.2831853f * (k + 1) / n;
+            Line(u + r * cosf(a0), v + r * sinf(a0), u + r * cosf(a1), v + r * sinf(a1));
+        }
+    }
+    void Dot(float u, float v, float r) const
+    {
+        const float rr = std::max(1.5f, r * s);
+        MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+        GEngine->Draw2D(mip, color, Rect2DPixel(ox + u * s - rr, oy + v * s - rr, 2 * rr, 2 * rr), clip);
+    }
+    // a rifle round standing up, its tip at `top`
+    void Round(float u, float top, float h) const
+    {
+        const float w = 0.09f;
+        const float shoulder = top + h * 0.3f;
+        Line(u + w / 2, top, u, shoulder);
+        Line(u + w / 2, top, u + w, shoulder);
+        Line(u, shoulder, u, top + h);
+        Line(u + w, shoulder, u + w, top + h);
+        Line(u, top + h, u + w, top + h);
+        Line(u, shoulder + h * 0.08f, u + w, shoulder + h * 0.08f);
+    }
+};
+
+enum class Pose
+{
+    WalkLowered, // walking, rifle pointed at the ground
+    WalkLow,     // walking, rifle at the low ready
+    WalkHigh,    // walking, rifle up, aimed
+    Stand,
+    Kneel,
+    Prone,
+};
+
+// A little soldier in a box of `size` at (u0, v0).
+void DrawSoldier(const IconPen& pen, float u0, float v0, float size, Pose pose)
+{
+    auto L = [&](float a, float b, float c, float d)
+    { pen.Line(u0 + a * size, v0 + b * size, u0 + c * size, v0 + d * size); };
+    auto head = [&](float u, float v) { pen.Circle(u0 + u * size, v0 + v * size, 0.075f * size); };
+    switch (pose)
+    {
+        case Pose::Prone:
+            head(0.82f, 0.7f);
+            L(0.74f, 0.78f, 0.3f, 0.84f);
+            L(0.3f, 0.84f, 0.02f, 0.85f);
+            L(0.3f, 0.84f, 0.05f, 0.93f);
+            L(0.68f, 0.76f, 1.02f, 0.72f); // rifle
+            L(0.72f, 0.79f, 0.82f, 0.86f);
+            return;
+        case Pose::Kneel:
+            head(0.45f, 0.3f);
+            L(0.45f, 0.38f, 0.42f, 0.66f);
+            L(0.42f, 0.66f, 0.66f, 0.66f);
+            L(0.66f, 0.66f, 0.66f, 0.95f);
+            L(0.42f, 0.66f, 0.34f, 0.95f);
+            L(0.34f, 0.95f, 0.14f, 0.95f);
+            L(0.38f, 0.48f, 0.86f, 0.48f); // rifle
+            L(0.45f, 0.44f, 0.64f, 0.48f);
+            return;
+        default:
+            break;
+    }
+    const bool walking = pose != Pose::Stand;
+    const float hip = 0.56f;
+    head(pose == Pose::WalkHigh ? 0.5f : 0.45f, 0.11f);
+    L(pose == Pose::WalkHigh ? 0.48f : 0.45f, 0.19f, 0.42f, hip);
+    if (walking)
+    {
+        L(0.42f, hip, 0.26f, 0.96f);
+        L(0.42f, hip, 0.6f, 0.96f);
+    }
+    else
+    {
+        L(0.42f, hip, 0.36f, 0.96f);
+        L(0.42f, hip, 0.5f, 0.96f);
+    }
+    switch (pose)
+    {
+        case Pose::WalkLowered:
+            L(0.36f, 0.36f, 0.74f, 0.7f); // rifle, muzzle down
+            L(0.45f, 0.26f, 0.42f, 0.42f);
+            L(0.45f, 0.26f, 0.6f, 0.56f);
+            break;
+        case Pose::WalkHigh:
+            L(0.4f, 0.21f, 0.98f, 0.19f); // rifle, shouldered
+            L(0.47f, 0.26f, 0.68f, 0.21f);
+            break;
+        default:
+            L(0.38f, 0.42f, 0.86f, 0.52f); // rifle at the low ready
+            L(0.45f, 0.26f, 0.44f, 0.44f);
+            L(0.45f, 0.26f, 0.66f, 0.47f);
+            break;
+    }
+}
+
+void DrawPanelIcon(const IconPen& pen, PanelRow row, int value)
+{
+    switch (row)
+    {
+        case PanelRow::Rules:
+            if (value == int(Squad::Rules::Recon))
+            {
+                DrawSoldier(pen, 0, 0, 1, Pose::WalkLowered);
+                pen.Circle(1.18f, 0.5f, 0.2f); // no shooting
+                pen.Line(1.04f, 0.36f, 1.32f, 0.64f);
+            }
+            else if (value == int(Squad::Rules::Assault))
+            {
+                DrawSoldier(pen, 0, 0, 1, Pose::WalkLow);
+                pen.Round(1.15f, 0.3f, 0.45f);
+            }
+            else if (value == int(Squad::Rules::Aggressive))
+            {
+                DrawSoldier(pen, -0.05f, 0, 1, Pose::WalkHigh);
+                pen.Round(1.06f, 0.3f, 0.45f);
+                pen.Round(1.25f, 0.3f, 0.45f);
+            }
+            else if (value == int(Squad::Rules::Suppress))
+            {
+                for (int k = 0; k < 5; k++)
+                {
+                    pen.Round(0.2f + 0.24f * k, 0.25f, 0.5f);
+                }
+            }
+            else
+            {
+                // back, away: an arrow, and smoke
+                pen.Line(1.0f, 0.5f, 0.12f, 0.5f);
+                pen.Line(0.12f, 0.5f, 0.32f, 0.32f);
+                pen.Line(0.12f, 0.5f, 0.32f, 0.68f);
+                pen.Circle(1.18f, 0.42f, 0.12f);
+                pen.Circle(1.3f, 0.6f, 0.1f);
+                pen.Circle(1.08f, 0.62f, 0.09f);
+            }
+            return;
+        case PanelRow::Stance:
+            if (value == int(Squad::Stance::Auto))
+            {
+                DrawSoldier(pen, 0.0f, 0.3f, 0.6f, Pose::Stand);
+                DrawSoldier(pen, 0.42f, 0.3f, 0.6f, Pose::Kneel);
+                DrawSoldier(pen, 0.88f, 0.3f, 0.6f, Pose::Prone);
+            }
+            else
+            {
+                const Pose pose = value == int(Squad::Stance::Up)       ? Pose::Stand
+                                  : value == int(Squad::Stance::Crouch) ? Pose::Kneel
+                                                                        : Pose::Prone;
+                DrawSoldier(pen, pose == Pose::Prone ? 0.25f : 0.35f, 0, 1, pose);
+            }
+            return;
+        case PanelRow::Pace:
+        {
+            const int n = value + 1;
+            const float w = 0.24f, x0 = 0.75f - 0.5f * (n * w - 0.06f);
+            for (int k = 0; k < n; k++)
+            {
+                const float x = x0 + k * w;
+                pen.Line(x, 0.28f, x + 0.18f, 0.5f);
+                pen.Line(x + 0.18f, 0.5f, x, 0.72f);
+            }
+            return;
+        }
+        case PanelRow::Formation:
+        {
+            static const float file[][2] = {{0.75f, 0.18f}, {0.75f, 0.5f}, {0.75f, 0.82f}};
+            static const float staggered[][2] = {{0.6f, 0.15f}, {0.9f, 0.38f}, {0.6f, 0.62f}, {0.9f, 0.85f}};
+            static const float wedge[][2] = {{0.75f, 0.3f}, {0.45f, 0.55f}, {1.05f, 0.55f}, {0.15f, 0.8f}, {1.35f, 0.8f}};
+            static const float line[][2] = {{0.2f, 0.5f}, {0.57f, 0.5f}, {0.93f, 0.5f}, {1.3f, 0.5f}};
+            auto dots = [&](const float (*p)[2], int n)
+            {
+                for (int k = 0; k < n; k++)
+                {
+                    pen.Dot(p[k][0], p[k][1], 0.07f);
+                }
+            };
+            if (value == int(Squad::Formation::File))
+            {
+                dots(file, 3);
+            }
+            else if (value == int(Squad::Formation::Staggered))
+            {
+                dots(staggered, 4);
+            }
+            else if (value == int(Squad::Formation::Wedge))
+            {
+                dots(wedge, 5);
+            }
+            else
+            {
+                dots(line, 4);
+            }
+            return;
+        }
+        case PanelRow::Spacing:
+        {
+            const float gap = value == int(Squad::Spacing::Tight) ? 0.14f : value == int(Squad::Spacing::Normal) ? 0.3f : 0.5f;
+            for (int k = -1; k <= 1; k++)
+            {
+                pen.Dot(0.75f + k * gap, 0.5f, 0.06f);
+            }
+            pen.Line(0.75f - gap - 0.14f, 0.32f, 0.75f - gap - 0.14f, 0.68f);
+            pen.Line(0.75f + gap + 0.14f, 0.32f, 0.75f + gap + 0.14f, 0.68f);
+            return;
+        }
+        default:
+            return;
+    }
 }
 } // namespace
 
@@ -864,30 +1203,50 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
     const Squad::Orders& orders =
         point ? Squad::Route(Team(_teamPointTeam))[_teamPointIndex].orders : Squad::TeamOrders(team);
     const float h = PanelTextH;
-    const PanelLayout l = LayoutPanel(_x, _y, _w, _h, h, _font);
     const float w2 = _wScreen, h2 = _hScreen;
+    const PanelLayout l = LayoutPanel(_x, _y, _w, _h, h, _font, w2, h2);
     MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
     auto box = [&](float x, float y, float w, float bh, PackedColor color)
     { GEngine->Draw2D(mip, color, Rect2DPixel(x * w2, y * h2, w * w2, bh * h2), _clipRect); };
+    auto outline = [&](float x, float y, float w, float bh, PackedColor color)
+    {
+        const float x0 = x * w2, y0 = y * h2, x1 = (x + w) * w2, y1 = (y + bh) * h2;
+        GLOB_ENGINE->DrawLine(Line2DPixel(x0, y0, x1, y0), color, color, _clipRect);
+        GLOB_ENGINE->DrawLine(Line2DPixel(x1, y0, x1, y1), color, color, _clipRect);
+        GLOB_ENGINE->DrawLine(Line2DPixel(x1, y1, x0, y1), color, color, _clipRect);
+        GLOB_ENGINE->DrawLine(Line2DPixel(x0, y1, x0, y0), color, color, _clipRect);
+    };
     const PackedColor panel(Color(0, 0, 0, 0.6f));
-    const PackedColor idle(Color(0.2f, 0.2f, 0.2f, 0.85f));
-    const PackedColor active(Color(0.85f, 0.7f, 0.2f, 0.95f));
-    const PackedColor text(Color(1, 1, 1, 1));
-    const PackedColor dark(Color(0, 0, 0, 1));
+    const PackedColor idle(Color(0.06f, 0.06f, 0.06f, 0.85f));
+    const PackedColor white(Color(1, 1, 1, 1));
+    const PackedColor grey(Color(0.45f, 0.45f, 0.45f, 1));
+    // the colour of the team the orders go to: outlines and symbols, and the
+    // fill of what is on
+    const PackedColor teamColor = point ? TeamColor(Team(_teamPointTeam)) : TeamColor(team);
     box(l.x, l.y, l.w, l.h, panel);
 
     // the title: what the panel is editing
     char title[96];
     if (point)
     {
-        snprintf(title, sizeof(title), "Waypoint %c%d", TeamLetter(Team(_teamPointTeam)), _teamPointIndex + 1);
+        snprintf(title, sizeof(title), "Waypoint %c.%d (%s)", TeamLetter(Team(_teamPointTeam)), _teamPointIndex + 1,
+                 Squad::TeamName(Team(_teamPointTeam)));
+    }
+    else if (_suppressPlace)
+    {
+        snprintf(title, sizeof(title), "%s: click where to suppress", Squad::TeamName(team));
     }
     else
     {
         snprintf(title, sizeof(title), "%s orders", Squad::TeamName(team));
     }
-    GEngine->DrawText(Point2DFloat(l.x + 0.006f, l.titleY + 0.004f), h, Rect2DFloat(_x, _y, _w, _h), _font,
-                      point ? TeamColor(Team(_teamPointTeam)) : TeamColor(team), title);
+    GEngine->DrawText(Point2DFloat(l.x + 0.006f, l.titleY + 0.004f), h, Rect2DFloat(_x, _y, _w, _h), _font, teamColor,
+                      title);
+
+    // the mouse, for the tips
+    const float mx = 0.5f + InputSubsystem::Instance().GetCursorX() * 0.5f;
+    const float my = 0.5f + InputSubsystem::Instance().GetCursorY() * 0.5f;
+    const PanelButton* hover = nullptr;
 
     PanelRow lastRow = PanelRow::Order;
     bool first = true;
@@ -899,12 +1258,16 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
             {
                 if (row.row == b.row)
                 {
-                    GEngine->DrawText(Point2DFloat(l.x + 0.006f, b.y + 0.004f), h, Rect2DFloat(_x, _y, _w, _h), _font,
-                                      text, row.name);
+                    GEngine->DrawText(Point2DFloat(l.x + 0.006f, b.y + 0.5f * (b.h - h)), h,
+                                      Rect2DFloat(_x, _y, _w, _h), _font, white, row.name);
                 }
             }
             first = false;
             lastRow = b.row;
+        }
+        if (mx >= b.x && mx <= b.x + b.w && my >= b.y && my <= b.y + b.h)
+        {
+            hover = &b;
         }
         bool on = false;
         switch (b.row)
@@ -914,7 +1277,9 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
                 on = b.value == int(TeamMain) ? Squad::WholeSquadSelected() : b.value == int(team);
                 break;
             case PanelRow::Rules:
-                on = b.value == RetreatButton ? Squad::IsRetreating(team) : b.value == int(orders.rules);
+                on = b.value == RetreatButton                    ? Squad::IsRetreating(team)
+                     : b.value == int(Squad::Rules::Suppress) && _suppressPlace ? true
+                                                                  : b.value == int(orders.rules);
                 break;
             case PanelRow::Stance:
                 on = b.value == int(orders.stance);
@@ -932,25 +1297,67 @@ void CStaticMapMain::DrawSquadPanel(AIGroup* myGroup)
                 break;
         }
         const char* label = b.label;
-        PackedColor labelColor = on && (b.row != PanelRow::Team || b.value == int(TeamMain)) ? dark : text;
+        PackedColor color = b.row == PanelRow::Team ? TeamColor(Team(b.value)) : teamColor;
+        bool disabled = false;
         if (b.row == PanelRow::Order && b.value == GunButton)
         {
             const CrewServed::TeamGunState gun = CrewServed::TeamGun(team);
             label = GunButtonLabel(gun);
             on = gun == CrewServed::TeamGunState::Busy;
-            labelColor = on                                      ? dark
-                         : gun == CrewServed::TeamGunState::None ? PackedColor(Color(0.5f, 0.5f, 0.5f, 1))
-                                                                 : text;
+            disabled = gun == CrewServed::TeamGunState::None;
         }
-        PackedColor fill = on ? active : idle;
-        if (b.row == PanelRow::Team && on)
+        if (disabled)
         {
-            fill = TeamColor(Team(b.value));
+            color = grey;
         }
-        box(b.x, b.y, b.w, b.h, fill);
+        box(b.x, b.y, b.w, b.h, on ? color : idle);
+        outline(b.x, b.y, b.w, b.h, color);
+        const PackedColor ink = on ? white : color;
+        if (b.icon)
+        {
+            IconPen pen;
+            pen.s = 0.78f * b.h * h2;
+            pen.ox = (b.x + 0.5f * b.w) * w2 - 0.75f * pen.s;
+            pen.oy = (b.y + 0.5f * b.h) * h2 - 0.5f * pen.s;
+            pen.color = ink;
+            pen.clip = _clipRect;
+            DrawPanelIcon(pen, b.row, b.value);
+            continue;
+        }
+        float textX = b.x;
+        float textW = b.w;
+        if (b.row == PanelRow::Order && b.value == 0)
+        {
+            // a red hexagon before STOP
+            const float r = 0.36f * b.h * h2;
+            const float cx = b.x * w2 + 0.006f * w2 + r, cy = (b.y + 0.5f * b.h) * h2;
+            const PackedColor red(Color(0.85f, 0.08f, 0.05f, 1));
+            for (float dy = -0.866f * r; dy <= 0.866f * r; dy += 1.0f)
+            {
+                const float half = r - fabsf(dy) / 1.732f;
+                GLOB_ENGINE->DrawLine(Line2DPixel(cx - half, cy + dy, cx + half, cy + dy), red, red, _clipRect);
+            }
+            const float used = (0.012f * w2 + 2 * r) / w2;
+            textX += used;
+            textW -= used;
+        }
         const float tw = GEngine->GetTextWidth(h, _font, label);
-        GEngine->DrawText(Point2DFloat(b.x + 0.5f * (b.w - tw), b.y + 0.004f), h, Rect2DFloat(_x, _y, _w, _h), _font,
-                          labelColor, label);
+        GEngine->DrawText(Point2DFloat(textX + 0.5f * (textW - tw), b.y + 0.5f * (b.h - h)), h,
+                          Rect2DFloat(_x, _y, _w, _h), _font, ink, label);
+    }
+
+    // the tip of the button under the mouse, above it (kept on the map)
+    if (hover && hover->tip)
+    {
+        const float th = 0.022f;
+        const float tw = GEngine->GetTextWidth(th, _font, hover->tip) + 0.012f;
+        float tx = std::min(mx + 0.01f, _x + _w - tw - 0.005f);
+        tx = std::max(tx, _x + 0.005f);
+        const float ty = std::max(_y, my - th - 0.02f);
+        box(tx, ty, tw, th + 0.008f, PackedColor(Color(0, 0, 0, 0.85f)));
+        outline(tx, ty, tw, th + 0.008f, teamColor);
+        GEngine->DrawText(Point2DFloat(tx + 0.006f, ty + 0.004f), th, Rect2DFloat(_x, _y, _w, _h), _font, white,
+                          hover->tip);
     }
 }
 
@@ -962,7 +1369,7 @@ bool CStaticMapMain::SquadPanelClick(float x, float y)
     {
         return false;
     }
-    const PanelLayout l = LayoutPanel(_x, _y, _w, _h, PanelTextH, _font);
+    const PanelLayout l = LayoutPanel(_x, _y, _w, _h, PanelTextH, _font, _wScreen, _hScreen);
     if (x < l.x || x > l.x + l.w || y < l.y || y > l.y + l.h)
     {
         return false;
@@ -974,6 +1381,11 @@ bool CStaticMapMain::SquadPanelClick(float x, float y)
             continue;
         }
         const Team team = Squad::SelectedTeam();
+        const bool suppressButton = b.row == PanelRow::Rules && b.value == int(Squad::Rules::Suppress);
+        if (!suppressButton)
+        {
+            _suppressPlace = false; // (any other button: no Suppress waypoint after all)
+        }
         if (b.row == PanelRow::Team)
         {
             // pressed again: deselected
@@ -1031,15 +1443,27 @@ bool CStaticMapMain::SquadPanelClick(float x, float y)
         else
         {
             const bool point = TeamPointSelected();
-            if (b.row == PanelRow::Rules && Squad::Rules(b.value) == Squad::Rules::Suppress && !point)
+            if (suppressButton && !point)
             {
-                // Suppress is a waypoint's: the team fires at it from where it is
-                if (GWorld->UI())
+                // Suppress is a waypoint's: the next click on the map places
+                // it (pressed again: not)
+                if (team != Squad::Alpha && team != Squad::Bravo && team != Squad::Charlie)
                 {
-                    GWorld->UI()->ShowHint("Suppress: place (or pick) a waypoint to fire at first");
+                    _suppressPlace = false;
+                    if (GWorld->UI())
+                    {
+                        GWorld->UI()->ShowHint("Suppress: pick a fire team first");
+                    }
+                    return true;
+                }
+                _suppressPlace = !_suppressPlace;
+                if (_suppressPlace && GWorld->UI())
+                {
+                    GWorld->UI()->ShowHint("Suppress: click the map where to fire (Shift+click: after the route)");
                 }
                 return true;
             }
+            _suppressPlace = false;
             Squad::Orders orders =
                 point ? Squad::Route(Team(_teamPointTeam))[_teamPointIndex].orders : Squad::TeamOrders(team);
             if (b.row == PanelRow::Rules)

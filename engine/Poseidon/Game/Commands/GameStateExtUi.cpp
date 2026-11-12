@@ -2891,7 +2891,8 @@ GameValue CampaignStart(const GameState* state)
 // team: adds the position to the team's map route, with the team's current
 // orders; [team, "waypoint", position, lookAt] also sets the facing there),
 // "suppress" with a position (a fire team: fires at it from where it is, a
-// Suppress waypoint), rules of engagement "recon", "assault", "aggressive"
+// Suppress waypoint; [team, "suppress", position, true] after its route),
+// "squad" with a position (the whole squad there, as a map click), rules of engagement "recon", "assault", "aggressive"
 // ("suppress" without a position, its old name), stance "auto", "stand",
 // "crouch", "prone", or pace "walk", "normal", "fast". True when someone was
 // ordered.
@@ -2944,15 +2945,17 @@ GameValue SquadTeamOrder(const GameState* state, GameValuePar oper1)
         {
             return false;
         }
-        const int index = Squad::AddRoutePoint(group, team, pos, false);
-        if (index < 0)
+        const bool append = array.Size() >= 4 && array[3].GetType() == GameBool && bool(array[3]);
+        return Squad::AddSuppressPoint(group, team, pos, append) >= 0;
+    }
+    if (stricmp(order, "squad") == 0)
+    {
+        Vector3 pos;
+        if (array.Size() < 3 || !GetPos(state, pos, array[2]))
         {
             return false;
         }
-        Squad::Orders orders = Squad::Route(team)[index].orders;
-        orders.rules = Squad::Rules::Suppress;
-        Squad::SetRoutePointOrders(group, team, index, orders);
-        return true;
+        return Squad::AdvanceSquad(group, pos);
     }
     if (stricmp(order, "bound") == 0)
     {

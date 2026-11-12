@@ -841,6 +841,10 @@ struct BoundState
 };
 BoundState GBound;
 
+// the whole squad's destination (AdvanceSquad), shown on the map till reached
+bool GSquadDestSet = false;
+Vector3 GSquadDest;
+
 Team OtherTeam(Team team)
 {
     return team == Alpha ? Bravo : Alpha;
@@ -1629,6 +1633,7 @@ struct TeamRouteState
     // firing at a Suppress waypoint: each man's bursts (Glob.time), by slot
     float burstUntil[MAX_UNITS_PER_GROUP] = {};
     float nextBurst[MAX_UNITS_PER_GROUP] = {};
+    Vector3 aimOffset[MAX_UNITS_PER_GROUP] = {}; // each burst's point in the area
 };
 TeamRouteState GRoutes[3];
 
@@ -1670,12 +1675,20 @@ bool RouteSuppressing(Team team)
 }
 
 // A team on a Suppress waypoint: where it is, each man (not the player) his
-// rifle on the waypoint (a metre up), firing at it in bursts of 1.5-3 s with
-// pauses as long, each at his own time; any enemy known there they engage
-// as well (covering fire, UpdateTeamUnits).
+// rifle on a point of the area round the waypoint (SuppressRadius; a new
+// point each burst, a metre up), firing at it in bursts of 1.5-3 s with
+// pauses as long, each at his own time, and only once his rifle is on it
+// (Man::AimWeaponForceFire); any enemy known there they engage as well
+// (covering fire, UpdateTeamUnits).
 void SuppressFire(AIGroup* group, Team team, TeamRouteState& route)
 {
-    const Vector3 at = route.points[0].position + VUp * 1.0f;
+    const Vector3 centre = route.points[0].position;
+    float radius = SuppressRadius(300);
+    if (AIUnit* leader = TeamLeader(group, team))
+    {
+        const Vector3 d = leader->Position() - centre;
+        radius = SuppressRadius(sqrtf(d.X() * d.X() + d.Z() * d.Z()));
+    }
     const float now = Glob.time.toFloat();
     PackedBoolArray list = TeamList(group, team);
     for (int i = 0; i < MAX_UNITS_PER_GROUP; i++)
@@ -1686,13 +1699,19 @@ void SuppressFire(AIGroup* group, Team team, TeamRouteState& route)
         {
             continue;
         }
-        man->SetAreaFire(at, now + 0.5f);
-        unit->SetWatchPosition(at);
         if (now >= route.nextBurst[i])
         {
             route.burstUntil[i] = now + 1.5f + 1.5f * GRandGen.RandomValue();
             route.nextBurst[i] = route.burstUntil[i] + 1.5f + 1.5f * GRandGen.RandomValue();
+            // the burst's point: anywhere in the area, evenly
+            const float a = 6.2831853f * GRandGen.RandomValue();
+            const float r = radius * sqrtf(GRandGen.RandomValue());
+            route.aimOffset[i] = Vector3(r * cosf(a), 0, r * sinf(a));
         }
+        Vector3 at = centre + route.aimOffset[i];
+        at[1] = GLandscape->SurfaceYAboveWater(at.X(), at.Z()) + 1.0f;
+        man->SetAreaFire(at, now + 0.5f);
+        unit->SetWatchPosition(at);
         const int slot = man->PrimaryFireSlot();
         if (now < route.burstUntil[i] && slot >= 0)
         {
@@ -1849,6 +1868,7 @@ void UpdateRoutes(AIGroup* group)
 void CancelPlans(AIGroup* group, Team team)
 {
     EndBound(group, nullptr);
+    GSquadDestSet = false;
     for (Team t : FireTeams)
     {
         if (team == TeamMain || team == t)
@@ -2050,12 +2070,75 @@ bool AdvanceSquad(AIGroup* group, Vector3Par destination, bool* bounding)
     {
         *bounding = !fast && teams;
     }
+    bool sent;
     if (!fast && teams)
     {
-        return OrderBound(group, Alpha, destination);
+        sent = OrderBound(group, Alpha, destination);
     }
-    CancelPlans(group, TeamMain);
-    return OrderAdvance(group, TeamMain, destination);
+    else
+    {
+        CancelPlans(group, TeamMain);
+        sent = OrderAdvance(group, TeamMain, destination);
+    }
+    GSquadDestSet = sent;
+    GSquadDest = destination;
+    return sent;
+}
+
+bool SquadDestination(AIGroup* group, Vector3& destination)
+{
+    if (!GSquadDestSet || !group)
+    {
+        return false;
+    }
+    Vector3 centre;
+    if (!TeamCentre(group, TeamMain, centre))
+    {
+        GSquadDestSet = false;
+        return false;
+    }
+    const Vector3 d = centre - GSquadDest;
+    if (d.X() * d.X() + d.Z() * d.Z() < 15 * 15)
+    {
+        GSquadDestSet = false; // there
+        return false;
+    }
+    destination = GSquadDest;
+    return true;
+}
+
+float SuppressRadius(float distance)
+{
+    return std::clamp(25.0f * distance / 300.0f, 4.0f, 60.0f);
+}
+
+int AddSuppressPoint(AIGroup* group, Team team, Vector3Par position, bool append)
+{
+    if (!group || !IsFireTeam(team))
+    {
+        return -1;
+    }
+    TeamRouteState& route = RouteOf(team);
+    if (append && !route.points.empty() && route.points.back().orders.rules == Rules::Suppress)
+    {
+        if (route.points.size() == 1)
+        {
+            append = false; // (the one being fired at: a new route)
+        }
+        else
+        {
+            route.points.pop_back(); // moved
+        }
+    }
+    const int index = AddRoutePoint(group, team, position, append);
+    if (index < 0)
+    {
+        return -1;
+    }
+    Orders orders = route.points[index].orders;
+    orders.rules = Rules::Suppress;
+    SetRoutePointOrders(group, team, index, orders);
+    return index;
 }
 
 bool AdvanceTeam(AIGroup* group, Team team, Vector3Par destination, bool* bounding)
