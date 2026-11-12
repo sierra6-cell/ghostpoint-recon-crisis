@@ -242,6 +242,7 @@ Pos s_crewGoal;          // a hunt's: the garrison they make for
 float s_nextSighting = 0; // a hunt's spotter: its next call
 void BuildRescue();
 void BuildHunt();
+void BuildIntercept();
 int CrewCount(CrewState state, bool alive = true);
 int CrewDead();
 float s_missionStartClock = 0; // (s_clock when it was built)
@@ -1904,6 +1905,7 @@ void MarkMission()
     const bool defend = s_mission.type == MissionType::Defend;
     std::string objective = s_mission.type == MissionType::Rescue ? std::string("Objective: the crash site, the crew near it")
                             : s_mission.type == MissionType::Hunt ? std::string("The crash site (the crew left it)")
+                            : s_mission.type == MissionType::Intercept ? std::string("Enemy recon patrol: last seen")
                             : (defend ? "Objective: hold " : assault ? "Objective: take " : "Objective: recon ") + name;
     if (const Intel* own = s_state.FindIntel(s_mission.targetUnitId))
     {
@@ -4161,6 +4163,10 @@ void BuildMission()
     {
         BuildHunt();
     }
+    else if (s_mission.type == MissionType::Intercept)
+    {
+        BuildIntercept();
+    }
     int enemy = 0;
     for (const Spawned& s : s_spawned)
     {
@@ -6364,7 +6370,7 @@ void Finish(bool won)
         r.crewRescued = CrewCount(CrewState::WithUs);
         r.crewKilled = CrewDead();
     }
-    else if (s_mission.type == MissionType::Hunt)
+    else if (s_mission.type == MissionType::Hunt || s_mission.type == MissionType::Intercept)
     {
         r.crewCaptured = CrewCount(CrewState::Taken) + CrewCount(CrewState::GaveUp);
         r.crewKilled = CrewDead();
@@ -7437,9 +7443,9 @@ const char* AircraftClass(const std::string& name)
 // A helicopter flying in from `from` to `over`: its crew of two (pilot and
 // gunner) made on dry ground near and moved in, to search and destroy there
 // (a spotter: circling it, holding its fire).
-void SpawnAircraft(bool ours, Pos from, Pos over, bool spotter)
+void SpawnAircraft(bool ours, Pos from, Pos over, bool spotter, const char* type = nullptr)
 {
-    const std::string name = ours ? "Cobra" : "Hind";
+    const std::string name = type ? type : ours ? "Cobra" : "Hind";
     Ref<Entity> veh = NewNonAIVehicle(AircraftClass(name), nullptr);
     EntityAI* heli = dyn_cast<EntityAI>(veh.GetRef());
     AIGroup* crew = heli && GLandscape ? NewGroup(ours ? TWest : TEast, from) : nullptr;
@@ -7522,9 +7528,10 @@ void UpdateAir()
         s_ourAirSent = true;
         const Site* base = NearestOwnedSite(s_mission.objective, Side::West);
         const Pos from = base ? Towards(s_mission.objective, base->pos, 3000) : Away(s_mission.objective, s_mission.insertion, -3000);
-        SpawnAircraft(true, from, s_mission.type == MissionType::Hunt ? s_mission.objective : s_mission.objective,
-                      s_mission.type == MissionType::Hunt);
-        if (s_mission.type != MissionType::Hunt)
+        const bool intercept = s_mission.type == MissionType::Intercept;
+        SpawnAircraft(true, from, s_mission.objective, s_mission.type == MissionType::Hunt || intercept,
+                      intercept ? "Black Hawk" : nullptr);
+        if (s_mission.type != MissionType::Hunt && !intercept)
         {
             Hint("Our Cobra is inbound to the objective.");
         }
@@ -7692,6 +7699,47 @@ void BuildHunt()
              Distance(start, wreck), Distance(start, s_crewGoal));
 }
 
+// An intercept: the enemy recon patrol where it has got to, making for its
+// lines (it has seen the helicopter), carefully.
+void BuildIntercept()
+{
+    const Unit* scout = s_state.FindUnit(s_mission.targetUnitId);
+    const int men = scout ? std::max(1, scout->strength) : 3;
+    const Pos at = Nearest(scout ? scout->pos : s_mission.objective, 150, StandingGround);
+    const Site* home = NearestOwnedSite(at, Side::East);
+    s_crewGoal = home ? home->pos : Away(at, s_mission.insertion, 3000);
+    AIGroup* group = NewGroup(TEast, at);
+    s_crew.clear();
+    s_crewState.clear();
+    if (group)
+    {
+        static const char* const types[] = {"SoldierEB", "SoldierEMG", "SoldierEB", "SoldierEB"};
+        for (int i = 0; i < men; i++)
+        {
+            ::CreateUnit(group, types[i % 4], ToVector({at.x + 2.f * i, at.z}), "", 0.65f, i == 0 ? RankSergeant : RankCorporal);
+        }
+        ApplySquadWeaponLooks(group);
+        Waypoints(group, "gpcampgroup setBehaviour \"STEALTH\"; gpcampgroup setSpeedMode \"LIMITED\"; "
+                         "gpcampgroup setCombatMode \"GREEN\"; gpcampwp = gpcampgroup addWaypoint [" +
+                             ScriptPos(s_crewGoal) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
+        for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+        {
+            if (AIUnit* unit = group->UnitWithID(id))
+            {
+                s_crew.push_back(OLink<EntityAI>(unit->GetPerson()));
+                s_crewState.push_back(CrewState::Free);
+            }
+        }
+        if (!s_crew.empty())
+        {
+            GiveWeapon(s_crew[0].GetLink(), "Binocular");
+        }
+    }
+    s_nextSighting = s_clock + 60;
+    LOG_INFO(Mission, "Campaign: intercept: a patrol of {} {:.0f} m from where it was seen, making for its lines {:.0f} m off",
+             s_crew.size(), Distance(at, s_mission.objective), Distance(at, s_crewGoal));
+}
+
 int CrewCount(CrewState state, bool alive)
 {
     int n = 0;
@@ -7775,7 +7823,8 @@ void UpdateHunt(Pos at)
             {
                 const Pos p = ToPos(s_crew[i]->Position());
                 const Pos seen{p.x + float(GRandGen.RandomValue() - 0.5f) * 200, p.z + float(GRandGen.RandomValue() - 0.5f) * 200};
-                Hint("Overhead: the crew sighted near " + GridText(seen) + ".");
+                Hint(std::string("Overhead: ") + (s_mission.type == MissionType::Intercept ? "the patrol" : "the crew") +
+                     " sighted near " + GridText(seen) + ".");
                 LOG_INFO(Mission, "Campaign: hunt: sighting at {} ({:.0f} m off)", GridText(seen), Distance(seen, p));
                 break;
             }
@@ -7797,6 +7846,16 @@ void UpdateHunt(Pos at)
                 s_crewState[i] = CrewState::Escaped;
                 GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));
                 Exec("deleteVehicle gpcampman");
+                if (s_mission.type == MissionType::Intercept)
+                {
+                    // back across their lines with what they saw: failed,
+                    // and not to be tried again
+                    Hint("The enemy recon patrol got back across its lines. Mission failed.");
+                    LOG_INFO(Mission, "Campaign: intercept: the patrol got away");
+                    s_canRestart = false;
+                    Finish(false);
+                    return;
+                }
                 Hint("One of the crew got away.");
                 LOG_INFO(Mission, "Campaign: hunt: one of the crew got away");
                 continue;
@@ -7817,7 +7876,7 @@ void UpdateHunt(Pos at)
                     GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man)));
                     Exec("gpcampman setCaptive true; removeAllWeapons gpcampman; gpcampman stop true; "
                          "gpcampman setUnitPos \"UP\"");
-                    Hint("One of the crew gives up.");
+                    Hint(s_mission.type == MissionType::Intercept ? "One of the patrol gives up." : "One of the crew gives up.");
                     LOG_INFO(Mission, "Campaign: hunt: one of the crew gives up");
                 }
             }
@@ -8354,7 +8413,7 @@ void UpdateRunning()
         UpdateRescue(at);
         return;
     }
-    if (s_mission.type == MissionType::Hunt)
+    if (s_mission.type == MissionType::Hunt || s_mission.type == MissionType::Intercept)
     {
         UpdateHunt(at);
         return;
@@ -9888,6 +9947,8 @@ void Start()
     {
         NewCampaign();
     }
+    // the woods, for his recon patrols (harder to see there)
+    SetWoodsProbe([](Pos p) { return Woods(p); });
     // the roads between the sites (a campaign begun before them: read now)
     if (s_state.roads.empty())
     {
@@ -10461,6 +10522,7 @@ void Draw()
                     const MissionType t = s_offers[k].type;
                     const std::string want = pick;
                     if ((want == "offensive" && IsOffensive(s_offers[k])) ||
+                        (want == "intercept" && t == MissionType::Intercept) ||
                         (want == "defend" && t == MissionType::Defend) || (want == "recon" && t == MissionType::Recon) ||
                         (want == "assault" && t == MissionType::Assault))
                     {

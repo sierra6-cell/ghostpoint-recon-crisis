@@ -112,6 +112,7 @@ enum class UnitKind
     DefenceLine, // dug in at a treeline covering a town
     Counterattack, // forming up to retake a site of ours (`guards`), until it goes in
     Reserve,       // the enemy commander's reserve behind an objective of our offensive
+    Scout,         // his recon patrol: out to `guards` (a site of ours) by `route`, then home (guards -1)
 };
 
 // NATO echelon by strength: team up to 5, squad up to 13, platoon up to 45,
@@ -160,6 +161,7 @@ enum class MissionType
     Defend,  // hold a site of ours against a counterattack (targetUnitId)
     Rescue,  // CSAR: reach a downed aircrew of ours and bring them out (downedId)
     Hunt,    // find a downed enemy aircrew and capture (or kill) them before they get away (downedId)
+    Intercept, // catch an enemy recon patrol (targetUnitId) before it gets back across its lines
 };
 
 // The air war. Each side's helicopters: the task force's Cobras off its ship
@@ -493,6 +495,7 @@ struct CampaignState
     std::vector<Unit> units;
     std::vector<Intel> intel; // the West's picture of the East
     std::vector<RoadLink> roads; // the roads between the sites (none: every site reachable)
+    std::vector<int> eastKnows;  // our sites his recon patrols have seen and reported (ScoutPatrols)
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
     std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
@@ -702,6 +705,27 @@ bool OutOfReach(const CampaignState& state, int siteId);
 // The enemy garrisons' morale by their supply (cut off: CutMorale); lines
 // for the debriefing on what was cut off or opened again.
 std::vector<std::string> UpdateSupply(CampaignState& state);
+
+// His recon patrols (UnitKind::Scout): each turn (EnemyTurn) he sends one
+// (two once on guard) of 3 or 4 from a garrison near our front through a
+// gap of ReconGap or more in it towards a site of ours he has not seen, the
+// most worth seeing first. One walks ScoutLeg a turn there and back. On the
+// way, each ScoutStep of it may be seen: by each site of ours within
+// ScoutWatch (the high ground's HighGroundView), and by our helicopters over
+// our lines (none where his AA is), far less in the woods (the game's
+// SetWoodsProbe). Seen, intel has it and the next offers include
+// intercepting it: the team after it, a Black Hawk overhead calling where it
+// is; taken prisoner its men talk (every garrison within 3 km of its home
+// pinned down), killed they tell a little. Back across his lines it reports
+// what it saw (eastKnows: he counterattacks those sites the more readily),
+// and the mission is failed, not to be tried again.
+constexpr int ScoutMen = 4;
+constexpr float ScoutLeg = 2000, ScoutStep = 250, ScoutWatch = 1500;
+constexpr float ScoutSiteSees = 0.1f, ScoutAirSees = 0.05f, ScoutWoods = 0.35f;
+constexpr float ScoutReach = 4000; // the sites of ours his patrols go to: this near his
+constexpr int ScoutCaptureReward = 60, ScoutKillReward = 10;
+void SetWoodsProbe(std::function<bool(Pos)> woods);
+std::vector<std::string> ScoutPatrols(CampaignState& state);
 
 // The friendly support sent with the team against `enemy` (intel's high
 // estimate), in fire teams of 4: none against 5 or fewer, one against up to

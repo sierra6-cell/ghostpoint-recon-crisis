@@ -2187,3 +2187,83 @@ TEST_CASE("Front: gaps between his sites, an attack through one cuts off his for
         CHECK(o.type != MissionType::Defend);
     }
 }
+
+TEST_CASE("Scout patrols: sent through our front, home with what they saw; seen, intercepted", "[campaign]")
+{
+    SetWoodsProbe(nullptr);
+    {
+        // sent from a garrison with men to spare, to a site of ours
+        CampaignState s = Front();
+        s.baseSiteId = 1;
+        s.units[0].strength = 10; // Near
+        int sent = 0;
+        for (int k = 0; k < 20 && !sent; k++)
+        {
+            ScoutPatrols(s);
+            for (const Unit& u : s.units)
+            {
+                sent += u.kind == UnitKind::Scout && u.strength > 0 ? 1 : 0;
+            }
+        }
+        REQUIRE(sent == 1);
+        const auto scout = std::find_if(s.units.begin(), s.units.end(), [](const Unit& u) { return u.kind == UnitKind::Scout; });
+        CHECK(scout->guards == 1);
+        CHECK(scout->strength <= ScoutMen);
+    }
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    s.westAir = 1;
+    Unit scout;
+    scout.id = s.nextId++;
+    scout.kind = UnitKind::Scout;
+    scout.strength = scout.startStrength = 4;
+    scout.pos = {1800, 6000};
+    scout.route = {1000, 6000};
+    scout.guards = 1;
+    s.units.push_back(scout);
+    {
+        // there and back: what it saw known to him
+        CampaignState walk = s;
+        ScoutPatrols(walk);
+        const Unit* u = walk.FindUnit(scout.id);
+        REQUIRE(u);
+        CHECK(u->guards == -3); // (seen Base: home now)
+        for (int k = 0; k < 3 && walk.FindUnit(scout.id)->strength > 0; k++)
+        {
+            ScoutPatrols(walk);
+        }
+        CHECK(walk.FindUnit(scout.id)->strength == 0);
+        CHECK(std::find(walk.eastKnows.begin(), walk.eastKnows.end(), 1) != walk.eastKnows.end());
+        CampaignState back;
+        REQUIRE(Load(Save(walk), back));
+        CHECK(back.eastKnows == walk.eastKnows);
+    }
+    // seen this turn: an intercept on offer
+    Intel seen;
+    seen.unitId = scout.id;
+    seen.pos = scout.pos;
+    seen.kind = UnitKind::Scout;
+    seen.low = 3;
+    seen.high = 5;
+    seen.turn = s.turn;
+    seen.confidence = 0.7f;
+    s.intel.push_back(seen);
+    const std::vector<MissionOffer> offers = Offers(s);
+    const auto intercept = std::find_if(offers.begin(), offers.end(),
+                                        [](const MissionOffer& o) { return o.type == MissionType::Intercept; });
+    REQUIRE(intercept != offers.end());
+    CHECK(intercept->title == "Intercept: enemy recon patrol");
+    CHECK(intercept->airSupport); // (the Black Hawk overhead)
+    CHECK(intercept->start == s.minutes + 120);
+    CHECK(OrdersFor(s, *intercept).objectives.size() == 2);
+    // two taken, one killed, one away: they talk, and what it saw goes home
+    MissionResult r;
+    r.crewCaptured = 2;
+    r.crewKilled = 1;
+    r.objectiveDone = true;
+    const int requisition = RequisitionFor(*intercept, r);
+    CHECK(requisition >= ScoutCaptureReward + ScoutKillReward);
+    const std::vector<std::string> lines = Apply(s, *intercept, r);
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.find("taken prisoner") != std::string::npos; }));
+    CHECK(std::find(s.eastKnows.begin(), s.eastKnows.end(), 1) != s.eastKnows.end());
+}
