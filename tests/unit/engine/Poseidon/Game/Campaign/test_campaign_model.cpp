@@ -1873,3 +1873,49 @@ TEST_CASE("Artillery: a Sergeant's, in range; 6 figures area fire, 8 precision; 
     o.artillery = true;
     CHECK(RequisitionFor(o, r) == without - ArtilleryCost);
 }
+
+TEST_CASE("CAS: bought by a Sergeant; each aircraft fears its AA; one lost sits out two assaults", "[campaign]")
+{
+    using A = CasAircraft;
+    using T = AirThreat;
+    CHECK(CasThreatened(A::UH60, {T::BMP2}));
+    CHECK_FALSE(CasThreatened(A::UH60, {T::T72}));
+    CHECK(CasThreatened(A::UH60, {T::T72, T::T72}));
+    CHECK_FALSE(CasThreatened(A::AH1, {T::BMP2}));
+    CHECK(CasThreatened(A::AH1, {T::Shilka}));
+    CHECK_FALSE(CasThreatened(A::AH64, {T::Shilka, T::BMP2}));
+    CHECK(CasThreatened(A::AH64, {T::Strela}));
+    CHECK_FALSE(CasThreatened(A::A10, {T::Strela, T::Shilka}));
+
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    s.requisition = 1000;
+    MissionOffer o;
+    o.type = MissionType::Assault;
+    s.rank = 2;
+    CHECK(CasAvailableFor(s, o) == 0);
+    s.rank = ArtilleryRank;
+    const uint32_t bits = CasAvailableFor(s, o);
+    CHECK((bits & (1u << int(A::UH60))));
+    CHECK((bits & (1u << int(A::AH1))));
+    CHECK_FALSE((bits & (1u << int(A::AH64)))); // (no airfield held)
+    // bought, and lost
+    o.casBought = 1u << int(A::AH1);
+    MissionResult r;
+    const int base = RequisitionFor(MissionOffer{}, r);
+    r.casLost = {int(A::AH1)};
+    CHECK(RequisitionFor(o, r) == base - CasCost(A::AH1) - CasLossRequisition);
+    Apply(s, o, r);
+    CHECK(s.casGrounded[int(A::AH1)] == CasGroundedAssaults);
+    CHECK_FALSE((CasAvailableFor(s, o) & (1u << int(A::AH1))));
+    // two assaults later it flies again
+    MissionResult quiet;
+    MissionOffer plain;
+    plain.type = MissionType::Assault;
+    Apply(s, plain, quiet);
+    Apply(s, plain, quiet);
+    CHECK(s.casGrounded[int(A::AH1)] == 0);
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(Save(back) == Save(s));
+}

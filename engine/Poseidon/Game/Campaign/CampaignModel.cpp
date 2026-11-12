@@ -974,6 +974,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                          !o.landing && state.westAir > 0 &&
                          state.manpower >= o.friendlySupport / FireTeam * SupportTeamCost + AirSupportCost;
         o.airSupport = o.type == MissionType::Hunt && state.westAir > 0; // (the hunt's spotter)
+        o.casAvailable = CasAvailableFor(state, o);
         // the battery: a Sergeant's, the objective in its range, requisition for it
         {
             const Site* base = state.FindSite(state.baseSiteId);
@@ -1438,6 +1439,7 @@ int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
         delta += RescueManpower;
     }
     delta -= LossManpower(offer, result);
+    delta -= CasLossManpower * int(result.casLost.size()); // close air support lost
     if (result.objectiveDone && offer.type == MissionType::Assault)
     {
         delta += SiteManpower(offer.siteFeatures);
@@ -1837,6 +1839,89 @@ std::string GridText8(Pos pos)
     return buf;
 }
 
+const char* CasName(CasAircraft a)
+{
+    switch (a)
+    {
+        case CasAircraft::UH60:
+            return "UH-60";
+        case CasAircraft::AH1:
+            return "AH-1";
+        case CasAircraft::AH64:
+            return "AH-64";
+        default:
+            return "A-10";
+    }
+}
+
+const char* CasClass(CasAircraft a)
+{
+    switch (a)
+    {
+        case CasAircraft::UH60:
+            return "UH60MG";
+        case CasAircraft::AH1:
+            return "Cobra";
+        case CasAircraft::AH64:
+            return "AH64";
+        default:
+            return "A10";
+    }
+}
+
+int CasCost(CasAircraft a)
+{
+    switch (a)
+    {
+        case CasAircraft::UH60:
+            return 80;
+        case CasAircraft::AH1:
+            return 120;
+        case CasAircraft::AH64:
+            return 180;
+        default:
+            return 150;
+    }
+}
+
+bool CasThreatened(CasAircraft a, const std::vector<AirThreat>& threats)
+{
+    const auto count = [&](AirThreat t) { return int(std::count(threats.begin(), threats.end(), t)); };
+    switch (a)
+    {
+        case CasAircraft::UH60:
+            return count(AirThreat::Strela) + count(AirThreat::Shilka) + count(AirThreat::BMP2) > 0 ||
+                   count(AirThreat::T72) > 1;
+        case CasAircraft::AH1:
+            return count(AirThreat::Strela) + count(AirThreat::Shilka) > 0;
+        case CasAircraft::AH64:
+            return count(AirThreat::Strela) > 0;
+        default:
+            return false;
+    }
+}
+
+uint32_t CasAvailableFor(const CampaignState& state, const MissionOffer& offer)
+{
+    if (offer.landing || state.rank < ArtilleryRank ||
+        (offer.type != MissionType::Assault && offer.type != MissionType::Defend))
+    {
+        return 0;
+    }
+    const bool airfield = HeldFeature(state, FeatureAirfield);
+    uint32_t bits = 0;
+    for (int a = 0; a < CasAircraftCount; a++)
+    {
+        const CasAircraft air = CasAircraft(a);
+        const bool needsAirfield = air == CasAircraft::AH64 || air == CasAircraft::A10;
+        if ((!needsAirfield || airfield) && state.casGrounded[a] <= 0 && state.requisition >= CasCost(air))
+        {
+            bits |= 1u << a;
+        }
+    }
+    return bits;
+}
+
 const char* RoundName(Round round)
 {
     return round == Round::Smoke ? "smoke" : round == Round::Illumination ? "illumination" : "HE";
@@ -1984,6 +2069,11 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     {
         points -= ArtilleryCost; // the battery bought
     }
+    for (int a = 0; a < CasAircraftCount; a++)
+    {
+        points -= (offer.casBought >> a) & 1 ? CasCost(CasAircraft(a)) : 0; // the aircraft bought
+    }
+    points -= CasLossRequisition * int(result.casLost.size()); // and those lost
     return points;
 }
 
@@ -2784,7 +2874,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     for (const MissionResult::AircraftDown& a : result.aircraftDown)
     {
         int& fleet = a.side == Side::West ? state.westAir : state.eastAir;
-        fleet = std::max(0, fleet - 1);
+        fleet = a.cas ? fleet : std::max(0, fleet - 1);
         lines.push_back(a.side == Side::West ? "Our " + a.aircraft + " was lost" + (a.crew > 0 ? ": " + std::to_string(a.crew) +
                                                                                                " of its crew alive on the ground."
                                                                                          : ", with its crew.")
@@ -2855,6 +2945,25 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         {
             state.promotedTo = state.rank;
             lines.push_back(std::string("Promoted to ") + RankName(state.rank) + ".");
+        }
+    }
+
+    // close air support: the aircraft lost sit out the next assaults
+    if (offer.type == MissionType::Assault)
+    {
+        for (int& n : state.casGrounded)
+        {
+            n = std::max(0, n - 1);
+        }
+    }
+    for (int lost : result.casLost)
+    {
+        if (lost >= 0 && lost < CasAircraftCount)
+        {
+            state.casGrounded[lost] = CasGroundedAssaults;
+            lines.push_back(std::string("Our ") + CasName(CasAircraft(lost)) + " was lost: -" +
+                            std::to_string(CasLossRequisition) + " requisition, -" + std::to_string(CasLossManpower) +
+                            " manpower; it sits out the next " + std::to_string(CasGroundedAssaults) + " assaults.");
         }
     }
 
@@ -3221,6 +3330,8 @@ std::string Save(const CampaignState& s)
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
     o << "air " << s.westAir << " " << s.eastAir << " " << s.eastAlertUntil << "\n";
     o << "rank " << s.rank << " " << s.rankPoints << " " << s.promotedTo << "\n";
+    o << "casgrounded " << s.casGrounded[0] << " " << s.casGrounded[1] << " " << s.casGrounded[2] << " "
+      << s.casGrounded[3] << "\n";
     for (const Downed& d : s.downed)
     {
         o << "downed " << d.id << " " << int(d.side) << " " << d.pos.x << " " << d.pos.z << " " << d.crew << " " << d.at
@@ -3379,6 +3490,10 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "lastcounter")
         {
             ls >> s.lastCounterattackTurn;
+        }
+        else if (key == "casgrounded")
+        {
+            ls >> s.casGrounded[0] >> s.casGrounded[1] >> s.casGrounded[2] >> s.casGrounded[3];
         }
         else if (key == "rank")
         {

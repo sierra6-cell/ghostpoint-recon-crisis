@@ -1075,9 +1075,74 @@ float HelicopterAuto::FireAngleInRange(int weapon, Vector3Par rel) const
     return 1 - rel.Y() * invSize * (1 / maxY);
 }
 
+bool HelicopterAuto::StrikeFire()
+{
+    EntityAI* t = _strikeTarget;
+    if (!t || t->IsDammageDestroyed() || NMagazineSlots() <= 0)
+    {
+        return false;
+    }
+    const Vector3 at = t->Position() + VUp * 1.0f;
+    const Vector3 from = PositionModelToWorld(Type()->_gunPos);
+    const float dist = at.Distance(from);
+    if (dist > 1200)
+    {
+        return false;
+    }
+    // the weapon: a gun for men, the heaviest hitting for anything else
+    const bool soft = t->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan));
+    int best = -1;
+    float bestScore = -1;
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const Magazine* magazine = GetMagazineSlot(i)._magazine;
+        const WeaponModeType* mode = GetWeaponMode(i);
+        const AmmoType* ammo = mode ? mode->_ammo.GetRef() : nullptr;
+        if (!magazine || magazine->_ammo <= 0 || !ammo)
+        {
+            continue;
+        }
+        const bool bullet = ammo->_simulation == AmmoShotBullet;
+        const float score = soft ? (bullet ? 1000.0f + magazine->_ammo : ammo->hit * 0.1f) : ammo->hit;
+        if (score > bestScore)
+        {
+            bestScore = score;
+            best = i;
+        }
+    }
+    if (best < 0)
+    {
+        return false;
+    }
+    // aimed with the round's drop allowed for
+    Vector3 dir = at - from;
+    const Magazine* magazine = GetMagazineSlot(best)._magazine;
+    const WeaponModeType* mode = GetWeaponMode(best);
+    if (mode->_ammo->_simulation != AmmoShotMissile && magazine->_type)
+    {
+        const float time = dist * magazine->_type->_invInitSpeed;
+        dir[1] += 0.5f * G_CONST * time * time;
+    }
+    AimWeapon(best, dir);
+    const float now = Glob.time.toFloat();
+    // (each once on the target: they fly straight unless locked on)
+    const int sim = mode->_ammo->_simulation;
+    const float on = sim == AmmoShotMissile ? 0.99f : sim == AmmoShotBullet ? 0.996f : 0.995f;
+    if (now >= _strikeNext && GetWeaponLoaded(best) && GetWeaponDirection(best).CosAngle(dir) > on)
+    {
+        const bool fired = FireWeapon(best, t);
+        _strikeNext = now + (fired ? (soft ? 0.05f : 1.0f) : 1.0f);
+    }
+    return true;
+}
+
 void HelicopterAuto::AIGunner(AIUnit* unit, float deltaT)
 {
     PoseidonAssert(unit);
+    if (StrikeFire())
+    {
+        return;
+    }
 
     if (!GetFireTarget())
     {
@@ -1346,14 +1411,20 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
             {
                 continue;
             }
+            // (not an emplaced machine gun or grenade launcher, nor a machine
+            // gunner: the gunships' prey; of the men only the AA launchers)
             const float air = who->GetType()->GetThreat()[VAir];
-            const float range = air >= AirDefenceStrong ? AirDefenceStrongRange : 0;
+            const EntityAIType* kind = who->GetType();
+            const bool emplaced = kind->IsKindOf(VehicleTypes.New("M2StaticMG"));
+            const bool man = kind->IsKindOf(GWorld->Preloaded(VTypeMan));
+            const bool launcher = kind->IsKindOf(VehicleTypes.New("SoldierEAA")) || kind->IsKindOf(VehicleTypes.New("SoldierWAA"));
+            const float range = air >= AirDefenceStrong && !emplaced && (!man || launcher) ? AirDefenceStrongRange : 0;
             if (range > 0 && t->AimingPosition().DistanceXZ2(Position()) < Square(range))
             {
                 _breakOffAway = Position() - t->AimingPosition();
                 _breakOffUntil = now + 15;
-                LOG_INFO(AI, "{}: keeps away from air defence {:.0f} m off", (const char*)GetDebugName(),
-                         t->AimingPosition().DistanceXZ(Position()));
+                LOG_INFO(AI, "{}: keeps away from air defence {:.0f} m off ({}, air threat {:.2f})", (const char*)GetDebugName(),
+                         t->AimingPosition().DistanceXZ(Position()), (const char*)who->GetType()->GetName(), air);
                 break;
             }
         }

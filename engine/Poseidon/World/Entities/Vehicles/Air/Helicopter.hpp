@@ -223,6 +223,15 @@ class HelicopterAuto: public Helicopter
 	typedef Helicopter base;
 	// breaking off (heavy fire, air defence near): true while flying away
 	bool StandOff(AIUnit* unit);
+	// a target it was sent to strike (close air support): the gunner on it
+	// with the weapon best for it, firing once it is on; true while it is
+	bool StrikeFire();
+	OLink<EntityAI> _strikeTarget;
+	float _strikeNext = 0;
+
+	public:
+	void SetStrikeTarget(EntityAI* target) { _strikeTarget = target; }
+	EntityAI* StrikeTarget() const { return _strikeTarget; }
 
 	enum StopMode
 	{

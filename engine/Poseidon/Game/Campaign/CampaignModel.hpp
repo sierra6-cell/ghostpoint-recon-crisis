@@ -227,6 +227,10 @@ struct MissionOffer
     // requisition for it); bought for the mission
     bool artilleryAvailable = false;
     bool artillery = false;
+    // ... and close air support: the aircraft that may be bought (bits by
+    // CasAircraft) and those bought
+    uint32_t casAvailable = 0;
+    uint32_t casBought = 0;
     bool enemyAir = false;
     int downedId = -1;
     // what speaks for and against it (the landing's choices): each starts
@@ -330,12 +334,14 @@ struct MissionResult
         Pos pos;
         int crew = 0;
         std::string aircraft;
+        bool cas = false; // close air support: not the task force's helicopters
     };
     std::vector<AircraftDown> aircraftDown;
     std::vector<int> soldiersLost; // the roster's soldiers killed (their ids)
     int crewRescued = 0;  // a rescue: brought out
     int crewCaptured = 0; // a hunt: taken
     int crewKilled = 0;   // either: dead
+    std::vector<int> casLost; // close air support lost (CasAircraft)
 };
 
 // Manpower: the forces the task force can send with the team, a pool of its
@@ -470,6 +476,8 @@ struct CampaignState
     std::vector<Downed> downed;
     std::vector<Prisoners> prisoners;
     int eastAlertUntil = -1;
+    // close air support lost: the assaults each aircraft sits out still (by CasAircraft)
+    int casGrounded[4] = {0, 0, 0, 0};
     // the player's rank, his points toward the next one, and a promotion to
     // tell him of before the next mission (-1: none)
     int rank = 0;
@@ -764,4 +772,43 @@ std::string GridText8(Pos pos);
 // The call for fire: false (and why) when the grid is no grid.
 bool PlanFireMission(const std::string& grid, Round round, const std::vector<Pos>& friends, FireMission& out,
                      std::string& why);
+
+// --- close air support ---------------------------------------------------------------
+
+// A Sergeant (and up) may buy aircraft for a mission (each its requisition),
+// called in from the map's radio with a CAS request: target lines with their
+// grids. Each one keeps away from the AA it fears (known AA near the targets:
+// not called); it takes out its priority targets first (the UH-60 emplaced
+// guns, the AH-1 BMP-2s, the AH-64 Shilkas then BMP-2s), then the lines'.
+// An aircraft lost costs requisition and manpower on top, and sits out the
+// next CasGroundedAssaults assaults. The AH-64 and the A-10's point strike
+// come with the airfield held.
+enum class CasAircraft
+{
+    UH60,
+    AH1,
+    AH64,
+    A10,
+};
+constexpr int CasAircraftCount = 4;
+constexpr int CasLossRequisition = 100;
+constexpr int CasLossManpower = 10;
+constexpr int CasGroundedAssaults = 2;
+const char* CasName(CasAircraft a);  // "UH-60", "AH-1"...
+const char* CasClass(CasAircraft a); // its vehicle class
+int CasCost(CasAircraft a);          // requisition
+// What each fears (an enemy AA kind known near its targets: not sent).
+enum class AirThreat
+{
+    Strela,
+    Shilka,
+    BMP2,
+    T72,
+};
+// Whether `threats` (known near the target) keep the aircraft away (the UH-60
+// fears Strelas, Shilkas, BMP-2s and more than one T-72; the AH-1 Strelas and
+// Shilkas; the AH-64 Strelas; the A-10 none).
+bool CasThreatened(CasAircraft a, const std::vector<AirThreat>& threats);
+// The aircraft a mission may buy (bits by CasAircraft).
+uint32_t CasAvailableFor(const CampaignState& state, const MissionOffer& offer);
 } // namespace Poseidon::Campaign

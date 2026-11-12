@@ -21,6 +21,7 @@
 #include <Poseidon/UI/Locale/Stringtable/CodepageTranscode.hpp>
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
@@ -140,6 +141,20 @@ std::string s_fireError;
 void OpenFire();
 void UpdateFire();
 void DrawFire();
+// close air support: the CAS request's form, the aircraft sent this mission
+struct CasRow
+{
+    int kind = 0;
+    char grid[8] = {};
+};
+std::vector<CasRow> s_casRows;
+bool s_casOpen = false, s_casGrab = false;
+int s_casPick = 0;
+uint32_t s_casUsed = 0;
+std::string s_casError;
+void OpenCas();
+void UpdateCas();
+void DrawCas();
 std::vector<ReportRow> s_reportRows;
 std::string s_reportError;
 std::vector<ReportLine> s_report;
@@ -185,6 +200,19 @@ struct Aircraft
     bool spotter = false;
     bool lost = false;
     Pos wreck;
+    // close air support (CasAircraft; -1: not): where it came from, when it
+    // goes back, its targets in order and the one it is on, its script name
+    int cas = -1;
+    Pos from;
+    float leaveAt = 0;
+    std::vector<OLink<EntityAI>> targets;
+    size_t next = 0;
+    float nextLog = 0;
+    float engagedAt = 0;
+    float nextNudge = 0;
+    Pos over; // (close air support: the first grid)
+    bool engaged = false, leaving = false, gone = false;
+    std::string var;
 };
 std::vector<Aircraft> s_aircraft;
 float s_ourAirAt = -1, s_enemyAirAt = -1; // when each comes in (-1: not yet due, or come)
@@ -2369,6 +2397,8 @@ void WriteBriefing()
     std::ofstream(folder / "gpcampreport.sqs", std::ios::binary) << "gpcampreport = true\n";
     // the call for fire's form from the action menu
     std::ofstream(folder / "gpcampfire.sqs", std::ios::binary) << "gpcampfire = true\n";
+    // the CAS request's form from the action menu
+    std::ofstream(folder / "gpcampcas.sqs", std::ios::binary) << "gpcampcas = true\n";
     // the call to fall back, from the action menu
     std::ofstream(folder / "gpcampfallback.sqs", std::ios::binary) << "gpcampfallback = true\n";
     // the end of a mission, done: the camera once round the objective at
@@ -3066,6 +3096,20 @@ void BuildMission()
     else
     {
         Exec("gpcampfire = false; 3 setRadioMsg \"NULL\"");
+    }
+    s_casUsed = 0;
+    s_casOpen = false;
+    s_casRows.clear();
+    if (s_mission.casBought)
+    {
+        Exec("gpcampcas = false; gpcampctrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
+             "]; gpcampctrig setTriggerActivation [\"DELTA\", \"PRESENT\", true]; gpcampctrig setTriggerText "
+             "\"CAS request\"; gpcampctrig setTriggerStatements [\"this\", \"gpcampcas = true\", \"\"]; "
+             "4 setRadioMsg \"CAS request\"; player addAction [\"CAS request\", \"gpcampcas.sqs\"]");
+    }
+    else
+    {
+        Exec("gpcampcas = false; 4 setRadioMsg \"NULL\"");
     }
     // the mission goes in at its hour on the campaign clock
     const DateTime when = ClockAt(s_state, s_mission.start);
@@ -5328,7 +5372,11 @@ void Finish(bool won)
         {
             alive += Alive(man) ? 1 : 0;
         }
-        r.aircraftDown.push_back({air.ours ? Side::West : Side::East, air.wreck, alive, air.name});
+        r.aircraftDown.push_back({air.ours ? Side::West : Side::East, air.wreck, alive, air.name, air.cas >= 0});
+        if (air.cas >= 0)
+        {
+            r.casLost.push_back(air.cas);
+        }
     }
     if (s_mission.type == MissionType::Rescue)
     {
@@ -5622,6 +5670,406 @@ void UpdateFire()
             LOG_INFO(Mission, "Campaign: fire mission done ({} {} rounds)", f.mission.rounds, RoundName(f.mission.round));
         }
     }
+}
+
+// --- close air support -----------------------------------------------------------
+
+Pos Towards(Pos from, Pos to, float metres);
+
+constexpr float CasThreatReach = 1500; // m round the targets: known AA this close keeps an aircraft away
+constexpr float CasTargetReach = 150;  // m round a line's grid: what is there is its target
+constexpr float CasOnStation = 180;    // s over the targets before it goes back
+
+const char* const CasKinds[] = {"Infantry", "Vehicles", "Armour", "AA", "Emplaced MG"};
+constexpr int CasKindCount = 5;
+
+void OpenCas()
+{
+    uint32_t left = s_mission.casBought & ~s_casUsed;
+    if (!left)
+    {
+        Hint("No close air support left for this operation.");
+        return;
+    }
+    s_casOpen = true;
+    s_casError.clear();
+    if (s_casRows.empty())
+    {
+        s_casRows.push_back({});
+    }
+    for (int a = 0; a < CasAircraftCount; a++)
+    {
+        if ((left >> a) & 1)
+        {
+            s_casPick = a;
+            break;
+        }
+    }
+    s_casGrab = GEngine && GEngine->IsMouseGrabbed();
+    if (GEngine)
+    {
+        GEngine->SetMouseGrab(false);
+    }
+}
+
+void CloseCas()
+{
+    s_casOpen = false;
+    if (GEngine)
+    {
+        GEngine->SetMouseGrab(s_casGrab);
+    }
+}
+
+// The enemy's men and vehicles of the mission (alive), each with the
+// vehicle it is in or mans (none: on foot).
+std::vector<EntityAI*> EnemyEntities()
+{
+    std::vector<EntityAI*> out;
+    for (AIGroup* g : SideGroups(false))
+    {
+        for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+        {
+            AIUnit* unit = g->UnitWithID(id);
+            if (!unit || !unit->GetPerson() || unit->GetLifeState() != AIUnit::LSAlive)
+            {
+                continue;
+            }
+            EntityAI* veh = unit->GetVehicle();
+            EntityAI* e = veh ? veh : unit->GetPerson();
+            if (std::find(out.begin(), out.end(), e) == out.end())
+            {
+                out.push_back(e);
+            }
+        }
+    }
+    return out;
+}
+
+bool IsKind(const EntityAI* e, const char* cls)
+{
+    const EntityAIType* type = e ? e->GetType() : nullptr;
+    return type && type->IsKindOf(VehicleTypes.New(cls));
+}
+
+// What an enemy is to our aircraft (false: no AA).
+bool ThreatOf(const EntityAI* e, AirThreat& t)
+{
+    if (IsKind(e, "ZSU"))
+    {
+        t = AirThreat::Shilka;
+    }
+    else if (IsKind(e, "BMP2"))
+    {
+        t = AirThreat::BMP2;
+    }
+    else if (IsKind(e, "T72"))
+    {
+        t = AirThreat::T72;
+    }
+    else if (IsKind(e, "SoldierEAA"))
+    {
+        t = AirThreat::Strela;
+    }
+    else
+    {
+        return false;
+    }
+    return true;
+}
+
+// The enemy AA we know of within reach of the targets.
+std::vector<AirThreat> KnownThreats(const std::vector<Pos>& targets)
+{
+    std::vector<AirThreat> threats;
+    AIGroup* ours = PlayerGroup();
+    for (EntityAI* e : EnemyEntities())
+    {
+        AirThreat t;
+        if (!ThreatOf(e, t) || !ours || !TargetIn(ours, e))
+        {
+            continue;
+        }
+        const Pos p = ToPos(e->Position());
+        for (const Pos& target : targets)
+        {
+            if (Distance(p, target) < CasThreatReach)
+            {
+                threats.push_back(t);
+                break;
+            }
+        }
+    }
+    return threats;
+}
+
+// The order an aircraft takes its targets in: its priority targets near the
+// grids (the UH-60 the emplaced guns, the AH-1 BMP-2s, the AH-64 Shilkas then
+// BMP-2s), then what is at the lines' grids.
+std::vector<OLink<EntityAI>> CasTargets(CasAircraft a, const std::vector<Pos>& targets)
+{
+    std::vector<std::vector<const char*>> priority;
+    switch (a)
+    {
+        case CasAircraft::UH60:
+            priority = {{"GR_NSV", "GR_AGS17"}};
+            break;
+        case CasAircraft::AH1:
+            priority = {{"BMP2"}};
+            break;
+        case CasAircraft::AH64:
+            priority = {{"ZSU"}, {"BMP2"}};
+            break;
+        default:
+            break;
+    }
+    const std::vector<EntityAI*> enemies = EnemyEntities();
+    std::vector<OLink<EntityAI>> order;
+    auto near = [&](const EntityAI* e, float reach)
+    {
+        const Pos p = ToPos(e->Position());
+        return std::any_of(targets.begin(), targets.end(), [&](Pos t) { return Distance(p, t) < reach; });
+    };
+    auto add = [&](EntityAI* e)
+    {
+        if (std::none_of(order.begin(), order.end(), [&](const OLink<EntityAI>& o) { return o.GetLink() == e; }))
+        {
+            order.push_back(OLink<EntityAI>(e));
+        }
+    };
+    for (const auto& classes : priority)
+    {
+        for (EntityAI* e : enemies)
+        {
+            if (near(e, 600) && std::any_of(classes.begin(), classes.end(), [&](const char* c) { return IsKind(e, c); }))
+            {
+                add(e);
+            }
+        }
+    }
+    // the lines' targets: vehicles first, then men
+    for (int pass = 0; pass < 2; pass++)
+    {
+        for (EntityAI* e : enemies)
+        {
+            if (near(e, CasTargetReach) && (pass == 0) == !dyn_cast<Person>(e))
+            {
+                add(e);
+            }
+        }
+    }
+    return order;
+}
+
+// The aircraft in from our nearest site (3-5 km out), its crew told of its
+// targets, the first of them engaged.
+void SpawnCas(CasAircraft a, const std::vector<Pos>& targets)
+{
+    const Pos over = targets.front();
+    const Site* base = NearestOwnedSite(over, Side::West, -1);
+    const bool plane = a == CasAircraft::A10;
+    const Pos from = base ? Towards(over, base->pos, plane ? 5000 : 3000) : Away(over, s_mission.insertion, -3000);
+    Ref<Entity> veh = NewNonAIVehicle(CasClass(a), nullptr);
+    EntityAI* air = dyn_cast<EntityAI>(veh.GetRef());
+    AIGroup* crew = air && GLandscape ? NewGroup(TWest, from) : nullptr;
+    if (!air || !crew)
+    {
+        LOG_WARN(Mission, "Campaign: no {} to send", CasName(a));
+        return;
+    }
+    const float dir = std::atan2(over.x - from.x, over.z - from.z);
+    Matrix3 orient;
+    orient.SetUpAndDirection(VUp, Vector3(std::sin(dir), 0, std::cos(dir)));
+    Matrix4 transform;
+    transform.SetOrientation(orient);
+    transform.SetPosition(Vector3(from.x, 0, from.z));
+    air->SetTransform(transform);
+    const float y = GLandscape->SurfaceYAboveWater(from.x, from.z) + air->MakeAirborne() + (plane ? 250 : 60);
+    transform.SetPosition(Vector3(from.x, y, from.z));
+    air->SetTransform(transform);
+    air->Init(transform);
+    GWorld->AddVehicle(air);
+
+    Aircraft entry;
+    entry.heli = air;
+    entry.crew = crew;
+    entry.ours = true;
+    entry.name = CasName(a);
+    entry.cas = int(a);
+    entry.from = from;
+    entry.over = over;
+    entry.leaveAt = s_clock + CasOnStation + Distance(from, over) / (plane ? 120.f : 50.f);
+    entry.targets = CasTargets(a, targets);
+    const std::string h = "gpcampair" + std::to_string(s_aircraft.size());
+    entry.var = h;
+    GWorld->GetGameState()->VarSet(h.c_str(), GameValueExt(static_cast<Object*>(air)));
+    const Pos ground = Nearest(over, 1500, StandingGround);
+    ::CreateUnit(crew, "SoldierWPilot", ToVector(ground), "", 0.8f, RankLieutnant);
+    if (!plane)
+    {
+        ::CreateUnit(crew, "SoldierWPilot", ToVector(ground), "", 0.8f, RankSergeant);
+    }
+    std::string orders = "((units gpcampgroup) select 0) moveInDriver " + h + "; ";
+    if (!plane)
+    {
+        orders += "((units gpcampgroup) select 1) moveInGunner " + h + "; " + h + " flyInHeight 50; ";
+    }
+    else
+    {
+        orders += h + " setVelocity [" + Num(std::sin(dir) * 110) + ", 0, " + Num(std::cos(dir) * 110) + "]; " + h +
+                  " flyInHeight 200; ";
+    }
+    orders += "gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"";
+    for (const Pos& t : targets)
+    {
+        orders += "; gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(t) + ", 50]; gpcampwp setWaypointType \"SAD\"";
+    }
+    Waypoints(crew, orders);
+    // the crew told of every target; the first engaged
+    for (const auto& t : entry.targets)
+    {
+        GWorld->GetGameState()->VarSet("gpcamptgt", GameValueExt(static_cast<Object*>(t.GetLink())));
+        Waypoints(crew, "gpcampgroup reveal gpcamptgt");
+    }
+    for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+    {
+        if (AIUnit* unit = crew->UnitWithID(id))
+        {
+            entry.men.push_back(OLink<EntityAI>(unit->GetPerson()));
+        }
+    }
+    LOG_INFO(Mission, "Campaign: CAS {} in from {:.0f} m, {} targets ({} lines)", CasName(a), Distance(from, over),
+             entry.targets.size(), targets.size());
+    s_aircraft.push_back(std::move(entry));
+}
+
+// Each CAS aircraft on its targets in order, then back.
+void UpdateCas()
+{
+    for (Aircraft& air : s_aircraft)
+    {
+        if (air.cas < 0 || air.lost || !air.heli || air.leaving)
+        {
+            continue;
+        }
+        // the target it is on gone: the next
+        while (air.next < air.targets.size() &&
+               (!air.targets[air.next] || air.targets[air.next]->IsDammageDestroyed() ||
+                (dyn_cast<Person>(air.targets[air.next].GetLink()) && !Alive(air.targets[air.next]))))
+        {
+            air.next++;
+            air.engaged = false;
+        }
+        if (s_clock >= air.nextLog)
+        {
+            air.nextLog = s_clock + 20;
+            LOG_INFO(Mission, "Campaign: CAS {} {:.0f} m from its targets, on {} of {} (speed {:.0f}, driver {}, gunner {}, height {:.0f})", air.name,
+                     Distance(ToPos(air.heli->Position()), air.targets.empty() ? air.from : ToPos(air.targets.front()->Position())),
+                     air.next, air.targets.size(), EvalFloat("speed " + air.var),
+                     EvalBool("isNull driver " + air.var) ? "none" : "in", EvalBool("isNull gunner " + air.var) ? "none" : "in",
+                     EvalFloat("(getPos " + air.var + ") select 2"));
+            if (air.next < air.targets.size() && air.targets[air.next])
+            {
+                const EntityAI* t = air.targets[air.next];
+                LOG_INFO(Mission, "Campaign: CAS {} target {} ({}), known to the crew {}, engaged {}, damage {:.2f}, aircraft ammo {}", air.name,
+                         (const char*)t->GetType()->GetName(), GridText(ToPos(t->Position())),
+                         TargetIn(air.crew, t) ? "yes" : "no", air.engaged ? "yes" : "no", t->GetTotalDammage(),
+                         EvalBool("someAmmo " + air.var) ? "yes" : "no");
+            }
+        }
+        // hanging in the air (its waypoints ignored, as the Black Hawks'): ordered on
+        // directly, to its next target or the first grid
+        if (s_clock >= air.nextNudge && std::fabs(EvalFloat("speed " + air.var)) < 15)
+        {
+            const Pos to = air.next < air.targets.size() ? ToPos(air.targets[air.next]->Position()) : air.over;
+            if (Distance(ToPos(air.heli->Position()), to) > 600) // (closer in: slowed for its attack runs)
+            {
+                Exec("(driver " + air.var + ") doMove " + ScriptPos(to));
+            }
+            air.nextNudge = s_clock + 8;
+        }
+        // (within reach: the crew told to fire on it; told so from afar, the pilot
+        // would hang back aiming)
+        // (a target it has not got in 45 s: the next)
+        if (air.engaged && air.next < air.targets.size() && s_clock - air.engagedAt > 45)
+        {
+            air.next++;
+            air.engaged = false;
+        }
+        if (air.next < air.targets.size() && !air.engaged &&
+            Distance(ToPos(air.heli->Position()), ToPos(air.targets[air.next]->Position())) < 1200)
+        {
+            air.engaged = true;
+            air.engagedAt = s_clock;
+            GWorld->GetGameState()->VarSet("gpcamptgt",
+                                           GameValueExt(static_cast<Object*>(air.targets[air.next].GetLink())));
+            // (the pilot, who flies the attack runs, and the gunner)
+            Waypoints(air.crew, "{_x doTarget gpcamptgt; _x doFire gpcamptgt} forEach units gpcampgroup");
+            // (and the gunner on it, whatever the crew would rather shoot at)
+            if (auto* gunship = dynamic_cast<HelicopterAuto*>(air.heli.GetLink()))
+            {
+                gunship->SetStrikeTarget(air.targets[air.next]);
+            }
+        }
+        if (s_clock >= air.leaveAt || air.next >= air.targets.size() && s_clock >= air.leaveAt - CasOnStation + 60)
+        {
+            air.leaving = true;
+            if (auto* gunship = dynamic_cast<HelicopterAuto*>(air.heli.GetLink()))
+            {
+                gunship->SetStrikeTarget(nullptr);
+            }
+            Waypoints(air.crew, "gpcampgroup setCombatMode \"BLUE\"; gpcampwp = gpcampgroup addWaypoint [" +
+                                    ScriptPos(air.from) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
+            Hint(std::string("Our ") + air.name + " is going back.");
+            LOG_INFO(Mission, "Campaign: CAS {} going back ({} of {} targets)", air.name, air.next, air.targets.size());
+        }
+    }
+    // back: gone
+    for (Aircraft& air : s_aircraft)
+    {
+        if (air.cas >= 0 && air.leaving && !air.lost && air.heli &&
+            Distance(ToPos(air.heli->Position()), air.from) < 600)
+        {
+            Exec("deleteVehicle driver " + air.var + "; deleteVehicle gunner " + air.var + "; deleteVehicle " + air.var);
+            air.heli = OLink<EntityAI>();
+            air.gone = true;
+        }
+    }
+}
+
+void SendCas()
+{
+    std::vector<Pos> targets;
+    for (const CasRow& row : s_casRows)
+    {
+        Pos p;
+        if (!ParseGrid(row.grid, p))
+        {
+            s_casError = "Each line needs a 6-figure grid.";
+            return;
+        }
+        targets.push_back(p);
+    }
+    const CasAircraft a = CasAircraft(s_casPick);
+    if (!((s_mission.casBought >> s_casPick) & 1) || ((s_casUsed >> s_casPick) & 1))
+    {
+        s_casError = std::string("No ") + CasName(a) + " for this operation.";
+        return;
+    }
+    if (CasThreatened(a, KnownThreats(targets)))
+    {
+        s_casError = std::string("The ") + CasName(a) + " will not go in: AA it cannot face is known near the targets.";
+        return;
+    }
+    s_casUsed |= 1u << s_casPick;
+    std::string lines;
+    for (const CasRow& row : s_casRows)
+    {
+        lines += std::string(lines.empty() ? "" : "; ") + CasKinds[row.kind] + " at " + row.grid;
+    }
+    Hint(std::string(CasName(a)) + ", this is " + PlayerCallsign + ": " + lines + ", over.");
+    SpawnCas(a, targets);
+    CloseCas();
 }
 
 void SendFire()
@@ -6057,7 +6505,7 @@ void UpdateAir()
     for (Aircraft& air : s_aircraft)
     {
         EntityAI* heli = air.heli;
-        if (air.lost)
+        if (air.lost || air.gone)
         {
             continue;
         }
@@ -6362,6 +6810,7 @@ void UpdateRunning()
     }
     UpdateM2AreaFire(); // (every frame: its bursts)
     UpdateFire();       // (the battery's rounds)
+    UpdateCas();        // (close air support on its targets)
     const float now = s_clock;
     if (now < s_nextCheck)
     {
@@ -6370,7 +6819,7 @@ void UpdateRunning()
     s_nextCheck = now + 1;
     // (automated tests: GP_TEST_FIRE=form opens the call for fire on the
     // ground, GP_TEST_FIRE=he fires HE at the objective)
-    if (const char* test = getenv("GP_TEST_FIRE"); test && s_onGround && s_mission.artillery && s_fires.empty() &&
+    if (const char* test = getenv("GP_TEST_FIRE"); test && std::string(test) != "buy" && s_onGround && s_mission.artillery && s_fires.empty() &&
                                                    !s_fireOpen && s_fireLeft == ArtilleryMissions)
     {
         snprintf(s_fireGrid, sizeof s_fireGrid, "%s", GridText(s_mission.objective).c_str());
@@ -6384,6 +6833,21 @@ void UpdateRunning()
         {
             SendFire();
         }
+    }
+    // (automated tests: GP_TEST_CAS=<aircraft index> sends that aircraft on the objective)
+    if (const char* test = getenv("GP_TEST_CAS"); test && s_onGround && !s_casUsed && s_mission.casBought)
+    {
+        s_casRows = {{0, {}}};
+        snprintf(s_casRows[0].grid, sizeof s_casRows[0].grid, "%s", GridText(s_mission.objective).c_str());
+        s_casPick = atoi(test);
+        SendCas();
+        s_casUsed |= 1u << s_casPick; // (once)
+    }
+    if (s_mission.casBought && EvalBool("gpcampcas"))
+    {
+        Exec("gpcampcas = false");
+        OpenCas();
+        return;
     }
     if (s_mission.artillery && EvalBool("gpcampfire"))
     {
@@ -7534,6 +7998,90 @@ void DrawArmory()
     }
 }
 
+// The CAS request's form, over the map: target lines and their grids, the aircraft.
+void DrawCas()
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(io.DisplaySize.x - 40, 680.f), 0), ImGuiCond_Always);
+    GreenTheme::Push();
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, GreenTheme::Panel);
+    ImGui::Begin("##casrequest", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::SetWindowFontScale(1.3f);
+    ImGui::TextColored(ImColor(Accent), "CAS REQUEST");
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::TextColored(ImColor(Dim), "Targets and their 6-figure grids; the aircraft takes its own priority targets "
+                                     "near them first.");
+    const Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
+    ImGui::Separator();
+    int remove = -1;
+    for (size_t r = 0; r < s_casRows.size(); r++)
+    {
+        CasRow& row = s_casRows[r];
+        ImGui::PushID(int(r));
+        ImGui::SetNextItemWidth(180);
+        ImGui::Combo("##kind", &row.kind, CasKinds, CasKindCount);
+        ImGui::SameLine();
+        ImGui::TextColored(ImColor(Dim), "at");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(110);
+        ImGui::InputTextWithHint("##grid", "grid", row.grid, 7, ImGuiInputTextFlags_CharsDecimal);
+        ImGui::SameLine();
+        if (player && ImGui::SmallButton("here"))
+        {
+            snprintf(row.grid, sizeof row.grid, "%s", GridText(ToPos(player->Position())).c_str());
+        }
+        ImGui::SameLine();
+        if (s_casRows.size() > 1 && ImGui::SmallButton("remove"))
+        {
+            remove = int(r);
+        }
+        ImGui::PopID();
+    }
+    if (remove >= 0)
+    {
+        s_casRows.erase(s_casRows.begin() + remove);
+    }
+    if (s_casRows.size() < 5 && ImGui::SmallButton("Add a target"))
+    {
+        s_casRows.push_back({});
+    }
+    ImGui::Separator();
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(ImColor(Text), "Aircraft");
+    for (int a = 0; a < CasAircraftCount; a++)
+    {
+        if (!((s_mission.casBought >> a) & 1))
+        {
+            continue;
+        }
+        const bool used = (s_casUsed >> a) & 1;
+        ImGui::SameLine();
+        ImGui::BeginDisabled(used);
+        ImGui::RadioButton(CasName(CasAircraft(a)), &s_casPick, a);
+        ImGui::EndDisabled();
+    }
+    if (!s_casError.empty())
+    {
+        ImGui::TextColored(ImColor(Hostile), "%s", s_casError.c_str());
+    }
+    ImGui::Separator();
+    if (ImGui::Button("Send", ImVec2(120, 0)))
+    {
+        SendCas();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", ImVec2(120, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    {
+        CloseCas();
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
+    GreenTheme::Pop();
+}
+
 // The call for fire's form, over the map.
 void DrawFire()
 {
@@ -7880,7 +8428,7 @@ void Update()
 
 bool IsScreenOpen()
 {
-    return s_phase == Phase::Choosing || s_phase == Phase::Debrief || s_reportOpen || s_fireOpen;
+    return s_phase == Phase::Choosing || s_phase == Phase::Debrief || s_reportOpen || s_fireOpen || s_casOpen;
 }
 
 void Draw()
@@ -7900,6 +8448,11 @@ void Draw()
     if (s_fireOpen)
     {
         DrawFire();
+        return;
+    }
+    if (s_casOpen)
+    {
+        DrawCas();
         return;
     }
     if (!IsScreenOpen())
@@ -8071,6 +8624,24 @@ void Draw()
                         s_offers[i].artillery = arty;
                     }
                 }
+                // a Sergeant's close air support, each aircraft bought for this mission
+                for (int a = 0; a < CasAircraftCount; a++)
+                {
+                    if (!((o.casAvailable >> a) & 1))
+                    {
+                        continue;
+                    }
+                    bool buy = (o.casBought >> a) & 1;
+                    const std::string label = std::string("Buy CAS: ") + CasName(CasAircraft(a)) + " (" +
+                                              std::to_string(CasCost(CasAircraft(a))) +
+                                              " requisition), called on the map's radio";
+                    ImGui::PushID(1000 + a);
+                    if (ImGui::Checkbox(label.c_str(), &buy))
+                    {
+                        s_offers[i].casBought = o.casBought ^ (1u << a); // (ticked or not)
+                    }
+                    ImGui::PopID();
+                }
                 // a Cobra, sent for this mission only
                 if (o.airAvailable)
                 {
@@ -8124,6 +8695,7 @@ void Draw()
             if (autoStart && getenv("GP_TEST_FIRE"))
             {
                 s_offers[s_selected].artillery = s_offers[s_selected].artilleryAvailable;
+                s_offers[s_selected].casBought = s_offers[s_selected].casAvailable;
             }
             s_mission = s_offers[s_selected];
             CloseScreen(true);
