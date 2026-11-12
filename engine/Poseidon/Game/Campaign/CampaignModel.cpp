@@ -965,6 +965,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         // the M2 team: once 2 sites are held, for an assault, when manpower
         // allows it on top of the fire teams
         o.m2Available = o.type == MissionType::Assault && !o.landing && SitesHeld(state) >= M2TeamSites &&
+                        state.rank >= DeltaRank &&
                         state.manpower >= o.friendlySupport / FireTeam * SupportTeamCost + M2TeamCost;
         // the air war: a Cobra of ours to go with it (the player's choice); a
         // Hind of theirs to a strategic site (always once they are on guard,
@@ -1920,6 +1921,11 @@ uint32_t CasAvailableFor(const CampaignState& state, const MissionOffer& offer)
         }
     }
     return bits;
+}
+
+const char* DeltaName(DeltaKind kind)
+{
+    return kind == DeltaKind::Mortar ? "a mortar" : kind == DeltaKind::Stinger ? "Stingers" : "the M2";
 }
 
 const char* RoundName(Round round)

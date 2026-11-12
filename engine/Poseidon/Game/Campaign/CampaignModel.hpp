@@ -211,6 +211,7 @@ struct MissionOffer
     int lossCost = 5;          // manpower a man lost costs (less with a hospital held)
     bool m2Available = false;  // the M2 team may go with it (the player chooses)
     bool m2Team = false;       // ... and goes
+    int deltaKind = 0;         // ... as which (DeltaKind)
     // an assault's secondary objective: a checkpoint intel knows of on the
     // way in (-1: none), and where intel puts it
     int secondaryUnitId = -1;
@@ -772,6 +773,21 @@ std::string GridText8(Pos pos);
 // The call for fire: false (and why) when the grid is no grid.
 bool PlanFireMission(const std::string& grid, Round round, const std::vector<Pos>& friends, FireMission& out,
                      std::string& why);
+
+// Delta, the support team a Specialist (and up) may call in: the M2 (support
+// by fire), a mortar (fire missions on call, a 6- or 8-figure grid), or
+// Stingers (air defence over the team).
+enum class DeltaKind
+{
+    M2,
+    Mortar,
+    Stinger,
+};
+constexpr int DeltaKindCount = 3;
+constexpr int DeltaRank = 1; // SPC
+constexpr int MortarMissions = 4;
+constexpr float MortarRange = 3500;
+const char* DeltaName(DeltaKind kind); // "the M2", "a mortar", "Stingers"
 
 // --- close air support ---------------------------------------------------------------
 

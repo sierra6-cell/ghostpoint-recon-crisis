@@ -131,6 +131,7 @@ struct FireRun
     float shotAt = 0, impactAt = 0, nextRound = 0;
     int fired = 0;
     bool shotSaid = false, splashSaid = false, done = false;
+    bool mortar = false; // Delta's mortar, not the battery
 };
 std::vector<FireRun> s_fires;
 int s_fireLeft = 0;
@@ -138,7 +139,10 @@ bool s_fireOpen = false, s_fireGrab = false;
 char s_fireGrid[12] = {};
 int s_fireRound = 0;
 std::string s_fireError;
-void OpenFire();
+// (the form for Delta's mortar rather than the battery; its fire missions left)
+bool s_fireMortar = false;
+int s_mortarLeft = 0;
+void OpenFire(bool mortar = false);
 void UpdateFire();
 void DrawFire();
 // close air support: the CAS request's form, the aircraft sent this mission
@@ -308,6 +312,8 @@ bool s_m2Holding = false;
 float s_m2ClearSince = 0;
 std::vector<Pos> s_m2Threats; // enemy it has seen close on the way
 void SpawnM2Team();
+void SpawnDeltaMortar();
+void SpawnDeltaStinger();
 bool s_radioOffered = false; // the call to send them in is on the radio
 // the player's call to fall back (an assault): a rally point in the woods
 // back from the objective; the team reaching it ends the mission, failed
@@ -2397,6 +2403,8 @@ void WriteBriefing()
     std::ofstream(folder / "gpcampreport.sqs", std::ios::binary) << "gpcampreport = true\n";
     // the call for fire's form from the action menu
     std::ofstream(folder / "gpcampfire.sqs", std::ios::binary) << "gpcampfire = true\n";
+    // Delta's mortar fire mission from the action menu
+    std::ofstream(folder / "gpcampmortar.sqs", std::ios::binary) << "gpcampmortar = true\n";
     // the CAS request's form from the action menu
     std::ofstream(folder / "gpcampcas.sqs", std::ios::binary) << "gpcampcas = true\n";
     // the call to fall back, from the action menu
@@ -3097,6 +3105,7 @@ void BuildMission()
     {
         Exec("gpcampfire = false; 3 setRadioMsg \"NULL\"");
     }
+    Exec("gpcampmortar = false; 5 setRadioMsg \"NULL\"");
     s_casUsed = 0;
     s_casOpen = false;
     s_casRows.clear();
@@ -3397,9 +3406,21 @@ void BuildMission()
     }
     // the M2 team, when the player chose to send it (after the fire teams:
     // its position clear of theirs)
+    s_mortarLeft = 0;
     if (s_mission.m2Team)
     {
-        SpawnM2Team();
+        switch (DeltaKind(s_mission.deltaKind))
+        {
+            case DeltaKind::Mortar:
+                SpawnDeltaMortar();
+                break;
+            case DeltaKind::Stinger:
+                SpawnDeltaStinger();
+                break;
+            default:
+                SpawnM2Team();
+                break;
+        }
     }
     // a rescue's crew and the search for them; a hunt's crew on the run
     if (s_mission.type == MissionType::Rescue)
@@ -5026,6 +5047,62 @@ void SpawnM2Team()
              M2Callsign, Distance(s_m2.position, s_mission.objective), view, ObjectiveViewPoints);
 }
 
+// Delta with a mortar: three men a few hundred metres back from the
+// insertion point (away from the objective), its fire missions called on
+// the map's radio (Echo) or the action menu.
+void SpawnDeltaMortar()
+{
+    s_m2 = Squad();
+    s_m2Phase = M2Phase::None;
+    const Pos at = Nearest(Away(s_mission.insertion, s_mission.objective, 300), 150, StandingGround);
+    Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.7f, 0, "SoldierWB");
+    if (team.soldiers.empty())
+    {
+        LOG_WARN(Mission, "Campaign: the mortar team could not be made");
+        return;
+    }
+    Waypoints(team.group, "gpcampgroup setBehaviour \"AWARE\"; {_x stop true} forEach units gpcampgroup");
+    s_m2.index = 9;
+    s_m2.name = M2Callsign;
+    s_m2.group = team.group;
+    s_m2.soldiers = team.soldiers;
+    s_m2.position = at;
+    s_spawned.push_back(std::move(team));
+    s_mortarLeft = MortarMissions;
+    Exec("gpcampmortar = false; gpcampmtrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
+         "]; gpcampmtrig setTriggerActivation [\"ECHO\", \"PRESENT\", true]; gpcampmtrig setTriggerText "
+         "\"Mortar fire mission\"; gpcampmtrig setTriggerStatements [\"this\", \"gpcampmortar = true\", \"\"]; "
+         "5 setRadioMsg \"Mortar fire mission\"; player addAction [\"Mortar fire mission\", \"gpcampmortar.sqs\"]");
+    FixedMarker("gpc_m2", at, "Dot", "ColorBlue", std::string(M2Callsign) + " (mortar)");
+    LOG_INFO(Mission, "Campaign: {} (a mortar) set up {:.0f} m from the objective, {} fire missions", M2Callsign,
+             Distance(at, s_mission.objective), MortarMissions);
+}
+
+// Delta with Stingers: three Stinger men by the insertion point,
+// holding there, firing on any enemy aircraft that comes.
+void SpawnDeltaStinger()
+{
+    s_m2 = Squad();
+    s_m2Phase = M2Phase::None;
+    const Pos at = Nearest(Away(s_mission.insertion, s_mission.objective, 120), 100, StandingGround);
+    Spawned team = SpawnGroup(TWest, M2Group, 3, at, 4, 0.75f, 0, "SoldierWAA");
+    if (team.soldiers.empty())
+    {
+        LOG_WARN(Mission, "Campaign: the Stinger team could not be made");
+        return;
+    }
+    Waypoints(team.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"RED\"; "
+                          "{_x stop true} forEach units gpcampgroup");
+    s_m2.index = 9;
+    s_m2.name = M2Callsign;
+    s_m2.group = team.group;
+    s_m2.soldiers = team.soldiers;
+    s_m2.position = at;
+    s_spawned.push_back(std::move(team));
+    FixedMarker("gpc_m2", at, "Dot", "ColorBlue", std::string(M2Callsign) + " (Stingers)");
+    LOG_INFO(Mission, "Campaign: {} (Stingers) by the insertion point", M2Callsign);
+}
+
 void UpdateM2Team()
 {
     if (s_m2Phase == M2Phase::None)
@@ -5584,13 +5661,19 @@ std::vector<Pos> FriendPositions()
     return friends;
 }
 
-void OpenFire()
+const char* FireCallsign(bool mortar)
 {
-    if (s_fireLeft <= 0)
+    return mortar ? "Delta" : "Steel Rain";
+}
+
+void OpenFire(bool mortar)
+{
+    if ((mortar ? s_mortarLeft : s_fireLeft) <= 0)
     {
-        Hint("Steel Rain: no more fire missions for this operation.");
+        Hint(std::string(FireCallsign(mortar)) + ": no more fire missions for this operation.");
         return;
     }
+    s_fireMortar = mortar;
     s_fireOpen = true;
     s_fireError.clear();
     s_fireGrab = GEngine && GEngine->IsMouseGrabbed();
@@ -5611,10 +5694,10 @@ void CloseFire()
 
 // One round in: HE a shell from high above, smoke a canister, illumination a
 // flare high over the target.
-void FireRound(Pos at, Round round)
+void FireRound(Pos at, Round round, bool mortar)
 {
     Person* owner = GWorld ? GWorld->PlayerOn() : nullptr;
-    const char* magazine = round == Round::HE ? "Shell125" : round == Round::Smoke ? "SmokeShell" : "Flare";
+    const char* magazine = round == Round::HE ? (mortar ? "Mortar" : "Shell125") : round == Round::Smoke ? "SmokeShell" : "Flare";
     Ref<MagazineType> type = MagazineTypes.New(magazine);
     const AmmoType* ammo = type && type->_modes.Size() > 0 ? type->_modes[0]->_ammo.GetRef() : nullptr;
     if (!ammo || !owner || !GLandscape)
@@ -5647,26 +5730,27 @@ void UpdateFire()
         if (!f.shotSaid && s_clock >= f.shotAt)
         {
             f.shotSaid = true;
-            Hint("Steel Rain: shot, over.");
+            Hint(std::string(FireCallsign(f.mortar)) + ": shot, over.");
         }
         if (!f.splashSaid && s_clock >= f.impactAt - 5)
         {
             f.splashSaid = true;
-            Hint("Steel Rain: splash, over.");
+            Hint(std::string(FireCallsign(f.mortar)) + ": splash, over.");
         }
         if (s_clock >= f.impactAt && f.fired < f.mission.rounds && s_clock >= f.nextRound)
         {
             // each round somewhere in the area, evenly
             const float a = 6.2831853f * GRandGen.RandomValue();
             const float r = f.mission.spread * std::sqrt(GRandGen.RandomValue());
-            FireRound({f.mission.target.x + r * std::cos(a), f.mission.target.z + r * std::sin(a)}, f.mission.round);
+            FireRound({f.mission.target.x + r * std::cos(a), f.mission.target.z + r * std::sin(a)}, f.mission.round,
+                      f.mortar);
             f.fired++;
             f.nextRound = s_clock + (f.mission.round == Round::Illumination ? 15.f : 2.5f);
         }
         if (f.fired >= f.mission.rounds && s_clock >= f.nextRound)
         {
             f.done = true;
-            Hint("Steel Rain: rounds complete, over.");
+            Hint(std::string(FireCallsign(f.mortar)) + ": rounds complete, over.");
             LOG_INFO(Mission, "Campaign: fire mission done ({} {} rounds)", f.mission.rounds, RoundName(f.mission.round));
         }
     }
@@ -6082,19 +6166,36 @@ void SendFire()
         return;
     }
     FireRun run;
+    run.mortar = s_fireMortar;
+    if (run.mortar)
+    {
+        // Delta's mortar: it needs two men to work it, and the target in its reach
+        if (CountAlive(s_m2.soldiers) < 2)
+        {
+            s_fireError = "Delta cannot fire: too few men left on the mortar.";
+            return;
+        }
+        if (Distance(s_m2.position, m.target) > MortarRange)
+        {
+            s_fireError = "Out of the mortar's reach (" + std::to_string(int(MortarRange)) + " m).";
+            return;
+        }
+        m.rounds = m.round == Round::Illumination ? 2 : m.precision ? 3 : 6;
+        m.spread = m.precision ? 8 : 35;
+    }
     run.mission = m;
-    run.shotAt = s_clock + 6;
-    run.impactAt = run.shotAt + 22; // time of flight
+    run.shotAt = s_clock + (run.mortar ? 4 : 6);
+    run.impactAt = run.shotAt + (run.mortar ? 14 : 22); // time of flight
     run.nextRound = run.impactAt;
     s_fires.push_back(run);
-    s_fireLeft--;
+    (run.mortar ? s_mortarLeft : s_fireLeft)--;
     const std::string grid = m.precision ? GridText8(m.target) : GridText(m.target);
-    Hint(std::string("Steel Rain, this is ") + PlayerCallsign + ": fire mission, grid " + grid + ", " +
+    Hint(std::string(FireCallsign(run.mortar)) + ", this is " + PlayerCallsign + ": fire mission, grid " + grid + ", " +
          (m.precision ? "precision, " : "area fire, ") + RoundName(m.round) + (m.dangerClose ? ", danger close" : "") +
          ", over.");
     LOG_INFO(Mission, "Campaign: fire mission at {} ({} {}, {} rounds{}), {} left", grid,
              m.precision ? "precision" : "area", RoundName(m.round), m.rounds, m.dangerClose ? ", danger close" : "",
-             s_fireLeft);
+             run.mortar ? s_mortarLeft : s_fireLeft);
     CloseFire();
 }
 
@@ -6847,6 +6948,22 @@ void UpdateRunning()
     {
         Exec("gpcampcas = false");
         OpenCas();
+        return;
+    }
+    // (automated tests: GP_TEST_DELTA=mortar fires the mortar on the objective once on the ground)
+    if (const char* delta = getenv("GP_TEST_DELTA"); delta && std::string(delta) == "mortar" && s_onGround &&
+                                                     s_mortarLeft == MortarMissions)
+    {
+        snprintf(s_fireGrid, sizeof s_fireGrid, "%s", GridText(s_mission.objective).c_str());
+        s_fireRound = int(Round::HE);
+        s_fireMortar = true;
+        SendFire();
+        s_mortarLeft = std::min(s_mortarLeft, MortarMissions - 1); // (once)
+    }
+    if (s_mortarLeft > 0 && EvalBool("gpcampmortar"))
+    {
+        Exec("gpcampmortar = false");
+        OpenFire(true);
         return;
     }
     if (s_mission.artillery && EvalBool("gpcampfire"))
@@ -8094,10 +8211,12 @@ void DrawFire()
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::SetWindowFontScale(1.3f);
-    ImGui::TextColored(ImColor(Accent), "CALL FOR FIRE");
+    ImGui::TextColored(ImColor(Accent), s_fireMortar ? "MORTAR FIRE MISSION" : "CALL FOR FIRE");
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextColored(ImColor(Dim), "Steel Rain, the battery at the base: %d fire mission%s left.", s_fireLeft,
-                       s_fireLeft == 1 ? "" : "s");
+    const int left = s_fireMortar ? s_mortarLeft : s_fireLeft;
+    ImGui::TextColored(ImColor(Dim), "%s: %d fire mission%s left.",
+                       s_fireMortar ? "Delta, the mortar team" : "Steel Rain, the battery at the base", left,
+                       left == 1 ? "" : "s");
     ImGui::Separator();
     const Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
     ImGui::AlignTextToFramePadding();
@@ -8604,12 +8723,23 @@ void Draw()
                 if (o.m2Available)
                 {
                     bool m2 = o.m2Team;
-                    const std::string label = std::string("Send ") + M2Callsign + ", the M2 team (" +
-                                              std::to_string(M2TeamCost) +
-                                              " manpower): support by fire from a position overlooking the objective";
+                    const std::string label = std::string("Send ") + M2Callsign + ", the support team (" +
+                                              std::to_string(M2TeamCost) + " manpower), with";
                     if (ImGui::Checkbox(label.c_str(), &m2))
                     {
                         s_offers[i].m2Team = m2;
+                    }
+                    // (as which: the M2 from a position overlooking the
+                    // objective, a mortar on call, or Stingers over the team)
+                    static const char* const kinds[DeltaKindCount] = {"the M2: support by fire",
+                                                                      "a mortar: fire missions on call",
+                                                                      "Stingers: air defence"};
+                    ImGui::SameLine();
+                    ImGui::SetNextItemWidth(260);
+                    int kind = o.deltaKind;
+                    if (ImGui::Combo("##deltakind", &kind, kinds, DeltaKindCount))
+                    {
+                        s_offers[i].deltaKind = kind;
                     }
                 }
                 // a Sergeant's artillery, bought for this mission only
@@ -8692,6 +8822,13 @@ void Draw()
         autoStarted = autoStarted || autoStart;
         if (!s_offers.empty() && (ImGui::Button("Start mission", ImVec2(w * 0.3f, 0)) || autoStart))
         {
+            if (const char* delta = getenv("GP_TEST_DELTA"); autoStart && delta && s_offers[s_selected].m2Available)
+            {
+                s_offers[s_selected].m2Team = true;
+                s_offers[s_selected].deltaKind = std::string(delta) == "mortar" ? int(DeltaKind::Mortar)
+                                                 : std::string(delta) == "stinger" ? int(DeltaKind::Stinger)
+                                                                                   : int(DeltaKind::M2);
+            }
             if (autoStart && getenv("GP_TEST_FIRE"))
             {
                 s_offers[s_selected].artillery = s_offers[s_selected].artilleryAvailable;

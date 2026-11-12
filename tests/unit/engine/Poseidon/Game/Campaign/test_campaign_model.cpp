@@ -1235,6 +1235,7 @@ TEST_CASE("Campaign: the M2 team goes with an assault for manpower, once two sit
 {
     CampaignState s = Front(); // one site held: the base
     s.manpower = 100;
+    s.rank = DeltaRank; // (a Specialist's)
     for (const MissionOffer& o : Offers(s))
     {
         CHECK_FALSE(o.m2Available);
@@ -1253,6 +1254,14 @@ TEST_CASE("Campaign: the M2 team goes with an assault for manpower, once two sit
     }
     CHECK(any);
     // sent: its cost, its losses, its own record (Delta)
+    {
+        CampaignState pfc = s;
+        pfc.rank = 0;
+        for (const MissionOffer& o : Offers(pfc))
+        {
+            CHECK_FALSE(o.m2Available); // (not a PFC's)
+        }
+    }
     MissionOffer assault;
     assault.id = 95;
     assault.type = MissionType::Assault;
