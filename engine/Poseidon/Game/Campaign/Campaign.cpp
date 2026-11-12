@@ -122,6 +122,24 @@ struct ReportRow
 };
 bool s_reportOpen = false;
 bool s_reportGrab = false;
+// a Sergeant's artillery: the fire missions called and those left, the call
+// for fire's form
+struct FireRun
+{
+    FireMission mission;
+    float shotAt = 0, impactAt = 0, nextRound = 0;
+    int fired = 0;
+    bool shotSaid = false, splashSaid = false, done = false;
+};
+std::vector<FireRun> s_fires;
+int s_fireLeft = 0;
+bool s_fireOpen = false, s_fireGrab = false;
+char s_fireGrid[12] = {};
+int s_fireRound = 0;
+std::string s_fireError;
+void OpenFire();
+void UpdateFire();
+void DrawFire();
 std::vector<ReportRow> s_reportRows;
 std::string s_reportError;
 std::vector<ReportLine> s_report;
@@ -2349,6 +2367,8 @@ void WriteBriefing()
     std::ofstream(folder / "gpcampm2.sqs", std::ios::binary) << "gpcampm2call = true\n";
     // the recon report's form from the action menu
     std::ofstream(folder / "gpcampreport.sqs", std::ios::binary) << "gpcampreport = true\n";
+    // the call for fire's form from the action menu
+    std::ofstream(folder / "gpcampfire.sqs", std::ios::binary) << "gpcampfire = true\n";
     // the call to fall back, from the action menu
     std::ofstream(folder / "gpcampfallback.sqs", std::ios::binary) << "gpcampfallback = true\n";
     // the end of a mission, done: the camera once round the objective at
@@ -3030,6 +3050,22 @@ void BuildMission()
     else
     {
         Exec("gpcampreport = false; 2 setRadioMsg \"NULL\"");
+    }
+    // the battery bought: the call for fire on the map's radio (Charlie), and
+    // the action menu
+    s_fires.clear();
+    s_fireOpen = false;
+    s_fireLeft = s_mission.artillery ? ArtilleryMissions : 0;
+    if (s_mission.artillery)
+    {
+        Exec("gpcampfire = false; gpcampftrig = createTrigger [\"EmptyDetector\", " + ScriptPos(s_mission.insertion) +
+             "]; gpcampftrig setTriggerActivation [\"CHARLIE\", \"PRESENT\", true]; gpcampftrig setTriggerText "
+             "\"Call for fire\"; gpcampftrig setTriggerStatements [\"this\", \"gpcampfire = true\", \"\"]; "
+             "3 setRadioMsg \"Call for fire\"; player addAction [\"Call for fire\", \"gpcampfire.sqs\"]");
+    }
+    else
+    {
+        Exec("gpcampfire = false; 3 setRadioMsg \"NULL\"");
     }
     // the mission goes in at its hour on the campaign clock
     const DateTime when = ClockAt(s_state, s_mission.start);
@@ -5480,6 +5516,141 @@ void CloseReport()
     }
 }
 
+// --- artillery -------------------------------------------------------------------
+
+// Our men's positions (the team's, the other squads', the M2 team's): Danger
+// Close is called for them.
+std::vector<Pos> FriendPositions()
+{
+    std::vector<Pos> friends;
+    for (AIGroup* g : SideGroups(true))
+    {
+        for (int id = 1; id <= MAX_UNITS_PER_GROUP; id++)
+        {
+            if (AIUnit* unit = g->UnitWithID(id); unit && unit->GetPerson())
+            {
+                friends.push_back(ToPos(unit->Position()));
+            }
+        }
+    }
+    return friends;
+}
+
+void OpenFire()
+{
+    if (s_fireLeft <= 0)
+    {
+        Hint("Steel Rain: no more fire missions for this operation.");
+        return;
+    }
+    s_fireOpen = true;
+    s_fireError.clear();
+    s_fireGrab = GEngine && GEngine->IsMouseGrabbed();
+    if (GEngine)
+    {
+        GEngine->SetMouseGrab(false);
+    }
+}
+
+void CloseFire()
+{
+    s_fireOpen = false;
+    if (GEngine)
+    {
+        GEngine->SetMouseGrab(s_fireGrab);
+    }
+}
+
+// One round in: HE a shell from high above, smoke a canister, illumination a
+// flare high over the target.
+void FireRound(Pos at, Round round)
+{
+    Person* owner = GWorld ? GWorld->PlayerOn() : nullptr;
+    const char* magazine = round == Round::HE ? "Shell125" : round == Round::Smoke ? "SmokeShell" : "Flare";
+    Ref<MagazineType> type = MagazineTypes.New(magazine);
+    const AmmoType* ammo = type && type->_modes.Size() > 0 ? type->_modes[0]->_ammo.GetRef() : nullptr;
+    if (!ammo || !owner || !GLandscape)
+    {
+        LOG_WARN(Mission, "Campaign: no {} round to fire", magazine);
+        return;
+    }
+    const float ground = GLandscape->SurfaceYAboveWater(at.x, at.z);
+    const float height = round == Round::Illumination ? 250.f : round == Round::Smoke ? 40.f : 300.f;
+    const Vector3 speed = round == Round::Illumination ? Vector3(0, 2, 0)
+                          : round == Round::Smoke      ? Vector3(0, -40, 0)
+                                                       : Vector3(4, -260, 0);
+    const Vector3 dir = speed.Normalized();
+    Entity* shot = NewShot(owner, ammo, nullptr);
+    shot->SetOrient(dir, std::fabs(dir.Y()) > 0.95f ? VForward : VUp);
+    shot->SetSpeed(speed);
+    shot->SetPosition(Vector3(at.x, ground + height, at.z));
+    GLOB_WORLD->AddFastVehicle(shot);
+}
+
+// The fire missions called: shot, splash, the rounds in, rounds complete.
+void UpdateFire()
+{
+    for (FireRun& f : s_fires)
+    {
+        if (f.done)
+        {
+            continue;
+        }
+        if (!f.shotSaid && s_clock >= f.shotAt)
+        {
+            f.shotSaid = true;
+            Hint("Steel Rain: shot, over.");
+        }
+        if (!f.splashSaid && s_clock >= f.impactAt - 5)
+        {
+            f.splashSaid = true;
+            Hint("Steel Rain: splash, over.");
+        }
+        if (s_clock >= f.impactAt && f.fired < f.mission.rounds && s_clock >= f.nextRound)
+        {
+            // each round somewhere in the area, evenly
+            const float a = 6.2831853f * GRandGen.RandomValue();
+            const float r = f.mission.spread * std::sqrt(GRandGen.RandomValue());
+            FireRound({f.mission.target.x + r * std::cos(a), f.mission.target.z + r * std::sin(a)}, f.mission.round);
+            f.fired++;
+            f.nextRound = s_clock + (f.mission.round == Round::Illumination ? 15.f : 2.5f);
+        }
+        if (f.fired >= f.mission.rounds && s_clock >= f.nextRound)
+        {
+            f.done = true;
+            Hint("Steel Rain: rounds complete, over.");
+            LOG_INFO(Mission, "Campaign: fire mission done ({} {} rounds)", f.mission.rounds, RoundName(f.mission.round));
+        }
+    }
+}
+
+void SendFire()
+{
+    FireMission m;
+    std::string why;
+    if (!PlanFireMission(s_fireGrid, Round(s_fireRound), FriendPositions(), m, why))
+    {
+        s_fireError = why;
+        return;
+    }
+    FireRun run;
+    run.mission = m;
+    run.shotAt = s_clock + 6;
+    run.impactAt = run.shotAt + 22; // time of flight
+    run.nextRound = run.impactAt;
+    s_fires.push_back(run);
+    s_fireLeft--;
+    const std::string grid = m.precision ? GridText8(m.target) : GridText(m.target);
+    Hint(std::string("Steel Rain, this is ") + PlayerCallsign + ": fire mission, grid " + grid + ", " +
+         (m.precision ? "precision, " : "area fire, ") + RoundName(m.round) + (m.dangerClose ? ", danger close" : "") +
+         ", over.");
+    LOG_INFO(Mission, "Campaign: fire mission at {} ({} {}, {} rounds{}), {} left", grid,
+             m.precision ? "precision" : "area", RoundName(m.round), m.rounds, m.dangerClose ? ", danger close" : "",
+             s_fireLeft);
+    CloseFire();
+}
+
+
 // The form's lines sent: each scored against what was there, the report
 // kept for the mission's result (a later one replaces it).
 void SendReport()
@@ -6190,12 +6361,36 @@ void UpdateRunning()
         return;
     }
     UpdateM2AreaFire(); // (every frame: its bursts)
+    UpdateFire();       // (the battery's rounds)
     const float now = s_clock;
     if (now < s_nextCheck)
     {
         return;
     }
     s_nextCheck = now + 1;
+    // (automated tests: GP_TEST_FIRE=form opens the call for fire on the
+    // ground, GP_TEST_FIRE=he fires HE at the objective)
+    if (const char* test = getenv("GP_TEST_FIRE"); test && s_onGround && s_mission.artillery && s_fires.empty() &&
+                                                   !s_fireOpen && s_fireLeft == ArtilleryMissions)
+    {
+        snprintf(s_fireGrid, sizeof s_fireGrid, "%s", GridText(s_mission.objective).c_str());
+        s_fireRound = int(Round::HE);
+        if (std::string(test) == "form")
+        {
+            OpenFire();
+            s_fireLeft--; // (once)
+        }
+        else
+        {
+            SendFire();
+        }
+    }
+    if (s_mission.artillery && EvalBool("gpcampfire"))
+    {
+        Exec("gpcampfire = false");
+        OpenFire();
+        return;
+    }
     if (s_mission.type == MissionType::Recon && EvalBool("gpcampreport"))
     {
         Exec("gpcampreport = false");
@@ -7339,6 +7534,72 @@ void DrawArmory()
     }
 }
 
+// The call for fire's form, over the map.
+void DrawFire()
+{
+    const ImGuiIO& io = ImGui::GetIO();
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x / 2, io.DisplaySize.y / 2), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(std::min(io.DisplaySize.x - 40, 620.f), 0), ImGuiCond_Always);
+    GreenTheme::Push();
+    ImGui::PushStyleColor(ImGuiCol_WindowBg, GreenTheme::Panel);
+    ImGui::Begin("##callforfire", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_AlwaysAutoResize);
+    ImGui::SetWindowFontScale(1.3f);
+    ImGui::TextColored(ImColor(Accent), "CALL FOR FIRE");
+    ImGui::SetWindowFontScale(1.0f);
+    ImGui::TextColored(ImColor(Dim), "Steel Rain, the battery at the base: %d fire mission%s left.", s_fireLeft,
+                       s_fireLeft == 1 ? "" : "s");
+    ImGui::Separator();
+    const Person* player = GWorld ? GWorld->PlayerOn() : nullptr;
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(ImColor(Text), "Target grid");
+    ImGui::SameLine(140);
+    ImGui::SetNextItemWidth(140);
+    ImGui::InputTextWithHint("##firegrid", "6 or 8 figures", s_fireGrid, sizeof s_fireGrid,
+                             ImGuiInputTextFlags_CharsDecimal);
+    if (player)
+    {
+        ImGui::SameLine();
+        ImGui::TextColored(ImColor(Dim), "you are at %s", GridText8(ToPos(player->Position())).c_str());
+    }
+    ImGui::TextColored(ImColor(Dim), "6 figures: area fire on the 100 m square. 8 figures: precision on the 10 m one.");
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(ImColor(Text), "Round");
+    ImGui::SameLine(140);
+    ImGui::RadioButton("HE", &s_fireRound, int(Round::HE));
+    ImGui::SameLine();
+    ImGui::RadioButton("Smoke", &s_fireRound, int(Round::Smoke));
+    ImGui::SameLine();
+    ImGui::RadioButton("Illumination", &s_fireRound, int(Round::Illumination));
+    // Danger Close: said for them, when our men are near
+    FireMission preview;
+    std::string why;
+    if (PlanFireMission(s_fireGrid, Round(s_fireRound), FriendPositions(), preview, why))
+    {
+        ImGui::TextColored(ImColor(preview.dangerClose ? Hostile : Dim), "%s: %d rounds%s",
+                           preview.precision ? "Precision" : "Area fire", preview.rounds,
+                           preview.dangerClose ? ". DANGER CLOSE: our men are within 600 m." : ".");
+    }
+    if (!s_fireError.empty())
+    {
+        ImGui::TextColored(ImColor(Hostile), "%s", s_fireError.c_str());
+    }
+    ImGui::Separator();
+    if (ImGui::Button("Send", ImVec2(120, 0)))
+    {
+        SendFire();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Cancel", ImVec2(120, 0)) || ImGui::IsKeyPressed(ImGuiKey_Escape))
+    {
+        CloseFire();
+    }
+    ImGui::End();
+    ImGui::PopStyleColor();
+    GreenTheme::Pop();
+}
+
 // The recon report's form, over the map: a line for each thing seen (what,
 // how many, the grid square), sent or put away.
 void DrawReport()
@@ -7619,7 +7880,7 @@ void Update()
 
 bool IsScreenOpen()
 {
-    return s_phase == Phase::Choosing || s_phase == Phase::Debrief || s_reportOpen;
+    return s_phase == Phase::Choosing || s_phase == Phase::Debrief || s_reportOpen || s_fireOpen;
 }
 
 void Draw()
@@ -7634,6 +7895,11 @@ void Draw()
     if (s_reportOpen)
     {
         DrawReport();
+        return;
+    }
+    if (s_fireOpen)
+    {
+        DrawFire();
         return;
     }
     if (!IsScreenOpen())
@@ -7793,6 +8059,18 @@ void Draw()
                         s_offers[i].m2Team = m2;
                     }
                 }
+                // a Sergeant's artillery, bought for this mission only
+                if (o.artilleryAvailable)
+                {
+                    bool arty = o.artillery;
+                    const std::string label = "Buy the battery's support (" + std::to_string(ArtilleryCost) +
+                                              " requisition): " + std::to_string(ArtilleryMissions) +
+                                              " fire missions, called on the map's radio";
+                    if (ImGui::Checkbox(label.c_str(), &arty))
+                    {
+                        s_offers[i].artillery = arty;
+                    }
+                }
                 // a Cobra, sent for this mission only
                 if (o.airAvailable)
                 {
@@ -7843,6 +8121,10 @@ void Draw()
         autoStarted = autoStarted || autoStart;
         if (!s_offers.empty() && (ImGui::Button("Start mission", ImVec2(w * 0.3f, 0)) || autoStart))
         {
+            if (autoStart && getenv("GP_TEST_FIRE"))
+            {
+                s_offers[s_selected].artillery = s_offers[s_selected].artilleryAvailable;
+            }
             s_mission = s_offers[s_selected];
             CloseScreen(true);
             // the team's gear picked first (the mission waits), on soldiers

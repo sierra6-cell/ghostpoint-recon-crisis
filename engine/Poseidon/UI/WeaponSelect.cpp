@@ -1049,6 +1049,7 @@ int s_selected = 0; // the soldier whose loadout is shown
 // The attachment menu: open (from a click on a weapon with attachments), for
 // which slot kind and choice of the selected soldier.
 bool s_openAttachments = false;
+bool s_freeIconsNext = false; // the icons freed on the next frame (the screen closed)
 int s_attachKind = 0, s_attachWeapon = 0;
 
 bool FindIconFile(RStringB dir, void* context)
@@ -1151,6 +1152,14 @@ void SetTextureFunctions(TextureMaker make, TextureFreer free)
 
 void Draw()
 {
+    if (s_freeIconsNext)
+    {
+        s_freeIconsNext = false;
+        if (!s_open)
+        {
+            FreeIcons();
+        }
+    }
     if (!s_open)
     {
         return;
@@ -1971,7 +1980,7 @@ void Draw()
     if (start || keep)
     {
         Close(start);
-        FreeIcons();
+        s_freeIconsNext = true; // (next frame: this one still draws them)
         s_selected = 0;
         s_pickTeam = 0;
         s_pendingId = -1;

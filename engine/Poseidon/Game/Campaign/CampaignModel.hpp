@@ -223,6 +223,10 @@ struct MissionOffer
     // of theirs comes; the downed crew a rescue or a hunt is for
     bool airAvailable = false;
     bool airSupport = false;
+    // a Sergeant's artillery: the battery at the main base in range (and
+    // requisition for it); bought for the mission
+    bool artilleryAvailable = false;
+    bool artillery = false;
     bool enemyAir = false;
     int downedId = -1;
     // what speaks for and against it (the landing's choices): each starts
@@ -724,4 +728,40 @@ InsertionPlan PlanInsertion(const CampaignState& state, const MissionOffer& offe
                             const InsertionGround& ground);
 // "8 men, inserted by an M113"; "4 men, inserted on foot (the insertion point is in the woods)"
 std::string InsertionText(const InsertionPlan& plan, int men);
+
+// --- artillery ---------------------------------------------------------------------
+
+// A Sergeant (and up) may buy the battery at the main base for a mission, in
+// range of the objective: ArtilleryMissions calls for fire, each an abridged
+// call: a grid (6 figures: area fire on the 100 m square; 8: precision on the
+// 10 m one) and the round (HE, smoke, illumination); Danger Close when our
+// men are within DangerClose of the target.
+constexpr int ArtilleryRank = 3; // Sgt.
+constexpr int ArtilleryCost = 120; // requisition
+constexpr float ArtilleryRange = 12000;
+constexpr int ArtilleryMissions = 3;
+constexpr float DangerClose = 600;
+enum class Round
+{
+    HE,
+    Smoke,
+    Illumination,
+};
+const char* RoundName(Round round);
+struct FireMission
+{
+    Pos target;
+    bool precision = false; // an 8-figure grid
+    Round round = Round::HE;
+    bool dangerClose = false;
+    int rounds = 0;   // fired
+    float spread = 0; // m round the target they fall within
+};
+// The 8-figure grid's middle (easting, northing in 10 m squares); false when
+// it is not 8 digits.
+bool ParseGrid8(const std::string& text, Pos& middle);
+std::string GridText8(Pos pos);
+// The call for fire: false (and why) when the grid is no grid.
+bool PlanFireMission(const std::string& grid, Round round, const std::vector<Pos>& friends, FireMission& out,
+                     std::string& why);
 } // namespace Poseidon::Campaign

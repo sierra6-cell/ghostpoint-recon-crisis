@@ -974,6 +974,13 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                          !o.landing && state.westAir > 0 &&
                          state.manpower >= o.friendlySupport / FireTeam * SupportTeamCost + AirSupportCost;
         o.airSupport = o.type == MissionType::Hunt && state.westAir > 0; // (the hunt's spotter)
+        // the battery: a Sergeant's, the objective in its range, requisition for it
+        {
+            const Site* base = state.FindSite(state.baseSiteId);
+            o.artilleryAvailable = !o.landing && state.rank >= ArtilleryRank && base &&
+                                   Distance(base->pos, o.objective) <= ArtilleryRange &&
+                                   state.requisition >= ArtilleryCost;
+        }
         const uint32_t roll = (state.seed ^ uint32_t(o.siteId + 7) * 2654435761u ^ uint32_t(state.turn) * 40503u) >> 9;
         o.enemyAir = state.eastAir > 0 &&
                      ((o.type == MissionType::Assault && !o.landing && o.siteFeatures &&
@@ -1798,6 +1805,81 @@ bool ParseGrid(const std::string& text, Pos& middle)
     return true;
 }
 
+bool ParseGrid8(const std::string& text, Pos& middle)
+{
+    std::string digits;
+    for (char c : text)
+    {
+        if (std::isdigit(static_cast<unsigned char>(c)))
+        {
+            digits += c;
+        }
+        else if (!std::isspace(static_cast<unsigned char>(c)))
+        {
+            return false;
+        }
+    }
+    if (digits.size() != 8)
+    {
+        return false;
+    }
+    middle.x = std::stoi(digits.substr(0, 4)) * 10.f + 5;
+    middle.z = std::stoi(digits.substr(4, 4)) * 10.f + 5;
+    return true;
+}
+
+std::string GridText8(Pos pos)
+{
+    char buf[16];
+    const int e = std::clamp(int(std::floor(pos.x / 10)), 0, 9999);
+    const int n = std::clamp(int(std::floor(pos.z / 10)), 0, 9999);
+    snprintf(buf, sizeof buf, "%04d%04d", e, n);
+    return buf;
+}
+
+const char* RoundName(Round round)
+{
+    return round == Round::Smoke ? "smoke" : round == Round::Illumination ? "illumination" : "HE";
+}
+
+bool PlanFireMission(const std::string& grid, Round round, const std::vector<Pos>& friends, FireMission& out,
+                     std::string& why)
+{
+    FireMission m;
+    m.round = round;
+    if (ParseGrid8(grid, m.target))
+    {
+        m.precision = true;
+    }
+    else if (!ParseGrid(grid, m.target))
+    {
+        why = "the grid takes 6 figures (area fire) or 8 (precision)";
+        return false;
+    }
+    for (const Pos& p : friends)
+    {
+        m.dangerClose = m.dangerClose || Distance(p, m.target) < DangerClose;
+    }
+    switch (round)
+    {
+        case Round::HE:
+            m.rounds = m.precision ? 4 : 8;
+            m.spread = m.precision ? 12 : 50;
+            break;
+        case Round::Smoke:
+            m.rounds = m.precision ? 3 : 6;
+            m.spread = m.precision ? 10 : 40;
+            break;
+        case Round::Illumination:
+            m.rounds = 2;
+            m.spread = m.precision ? 30 : 80;
+            break;
+    }
+    out = m;
+    why.clear();
+    return true;
+}
+
 std::string GridText(Pos pos)
 {
     char buf[16];
@@ -1897,6 +1979,10 @@ int RequisitionFor(const MissionOffer& offer, const MissionResult& result)
     if (result.alerted)
     {
         points = std::max(0, points - AlertPenalty);
+    }
+    if (offer.artillery && !offer.landing)
+    {
+        points -= ArtilleryCost; // the battery bought
     }
     return points;
 }

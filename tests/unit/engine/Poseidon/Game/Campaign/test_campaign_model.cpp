@@ -1830,3 +1830,46 @@ TEST_CASE("Insertion: driven, flown or on foot, by the mission, the ground and t
     CHECK(PlanInsertion(s, o, 4, g).ride == Ride::Humvees);
     CHECK(InsertionText(PlanInsertion(s, o, 4, g), 4) == "4 men, inserted by 2 HMMWVs");
 }
+
+TEST_CASE("Artillery: a Sergeant's, in range; 6 figures area fire, 8 precision; Danger Close within 600 m", "[campaign]")
+{
+    FireMission m;
+    std::string why;
+    REQUIRE(PlanFireMission("034 071", Round::HE, {}, m, why));
+    CHECK_FALSE(m.precision);
+    CHECK(m.target.x == 3450.f);
+    CHECK(m.target.z == 7150.f);
+    CHECK(m.rounds == 8);
+    CHECK_FALSE(m.dangerClose);
+    REQUIRE(PlanFireMission("03420715", Round::HE, {{3450, 7600}}, m, why));
+    CHECK(m.precision);
+    CHECK(m.target.x == 3425.f);
+    CHECK(m.spread < 20);
+    CHECK(m.dangerClose);
+    CHECK_FALSE(PlanFireMission("12345", Round::Smoke, {}, m, why));
+    CHECK_FALSE(why.empty());
+    CHECK(GridText8({3425, 7155}) == "03420715");
+
+    // offered to a Sergeant with the requisition for it, paid for after
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    s.requisition = 1000;
+    s.rank = 2;
+    for (const MissionOffer& o : Offers(s))
+    {
+        CHECK_FALSE(o.artilleryAvailable);
+    }
+    s.rank = ArtilleryRank;
+    bool any = false;
+    for (const MissionOffer& o : Offers(s))
+    {
+        any = any || o.artilleryAvailable;
+    }
+    CHECK(any);
+    MissionOffer o;
+    o.type = MissionType::Recon;
+    MissionResult r;
+    const int without = RequisitionFor(o, r);
+    o.artillery = true;
+    CHECK(RequisitionFor(o, r) == without - ArtilleryCost);
+}
