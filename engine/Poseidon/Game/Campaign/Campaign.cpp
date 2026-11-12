@@ -156,6 +156,7 @@ struct CasRow
     char grid[8] = {};
 };
 std::vector<CasRow> s_casRows;
+int s_casFrom = 0; // the attack's direction (CasFrom: 0 any)
 bool s_casOpen = false, s_casGrab = false;
 int s_casPick = 0;
 uint32_t s_casUsed = 0;
@@ -230,8 +231,17 @@ struct Aircraft
     Pos runTo;
     float runSince = 0;
     int runs = 0;
+    float attackFrom = -1; // the bearing (radians) from the target it is to come in from (-1: its own way)
 };
 std::vector<Aircraft> s_aircraft;
+
+// A CAS aircraft's point `d` out from its target, on the side it is to come
+// in from (the one asked for, else the side it is on), turned by `turn`.
+Pos RunInPoint(const Aircraft& air, Pos tgt, Pos at, float d, float turn = 0)
+{
+    const float a = (air.attackFrom >= 0 ? air.attackFrom : std::atan2(at.x - tgt.x, at.z - tgt.z)) + turn;
+    return {tgt.x + d * std::sin(a), tgt.z + d * std::cos(a)};
+}
 float s_ourAirAt = -1, s_enemyAirAt = -1; // when each comes in (-1: not yet due, or come)
 bool s_ourAirSent = false, s_enemyAirSent = false;
 // a rescue's or a hunt's crew on the ground, each man's state
@@ -7004,6 +7014,34 @@ bool CasTargetDone(const OLink<EntityAI>& t)
 
 const char* const CasKinds[] = {"Infantry", "Vehicles", "Armour", "AA", "Emplaced MG"};
 constexpr int CasKindCount = 5;
+const char* const CasFrom[] = {"any direction", "the north", "the north-east", "the east", "the south-east",
+                               "the south",     "the south-west", "the west",    "the north-west"};
+constexpr int CasFromCount = 9;
+
+bool IsKind(const EntityAI* e, const char* cls); // (below)
+bool ThreatOf(const EntityAI* e, AirThreat& t);
+
+bool CasKindIs(const EntityAI* e, int kind)
+{
+    const bool man = dyn_cast<const Person>(e) != nullptr;
+    const bool armour = IsKind(e, "Tank");
+    AirThreat threat;
+    switch (kind)
+    {
+        case 0:
+            return man;
+        case 1:
+            return !man && !armour && e->GetType()->GetMaxSpeed() >= 2;
+        case 2:
+            return armour;
+        case 3:
+            return ThreatOf(e, threat);
+        case 4:
+            return !man && e->GetType()->GetMaxSpeed() < 2;
+        default:
+            return false;
+    }
+}
 
 void OpenCas()
 {
@@ -7128,7 +7166,10 @@ std::vector<AirThreat> KnownThreats(const std::vector<Pos>& targets)
 // The order an aircraft takes its targets in: its priority targets near the
 // grids (the UH-60 the emplaced guns, the AH-1 BMP-2s, the AH-64 Shilkas then
 // BMP-2s), then what is at the lines' grids.
-std::vector<OLink<EntityAI>> CasTargets(CasAircraft a, const std::vector<Pos>& targets)
+// Is `e` what a CAS request's line asked for (CasKinds)?
+bool CasKindIs(const EntityAI* e, int kind);
+
+std::vector<OLink<EntityAI>> CasTargets(CasAircraft a, const std::vector<Pos>& targets, const std::vector<int>& kinds)
 {
     std::vector<std::vector<const char*>> priority;
     switch (a)
@@ -7159,6 +7200,17 @@ std::vector<OLink<EntityAI>> CasTargets(CasAircraft a, const std::vector<Pos>& t
             order.push_back(OLink<EntityAI>(e));
         }
     };
+    // what each line asked for, at its grid, first
+    for (size_t r = 0; r < targets.size() && r < kinds.size(); r++)
+    {
+        for (EntityAI* e : enemies)
+        {
+            if (Distance(ToPos(e->Position()), targets[r]) < CasTargetReach && CasKindIs(e, kinds[r]))
+            {
+                add(e);
+            }
+        }
+    }
     for (const auto& classes : priority)
     {
         for (EntityAI* e : enemies)
@@ -7185,12 +7237,16 @@ std::vector<OLink<EntityAI>> CasTargets(CasAircraft a, const std::vector<Pos>& t
 
 // The aircraft in from our nearest site (3-5 km out), its crew told of its
 // targets, the first of them engaged.
-void SpawnCas(CasAircraft a, const std::vector<Pos>& targets)
+void SpawnCas(CasAircraft a, const std::vector<Pos>& targets, const std::vector<int>& kinds, float attackFrom)
 {
     const Pos over = targets.front();
     const Site* base = NearestOwnedSite(over, Side::West, -1);
     const bool plane = a == CasAircraft::A10;
-    const Pos from = base ? Towards(over, base->pos, plane ? 5000 : 3000) : Away(over, s_mission.insertion, -3000);
+    // (in from the side asked for, else from our nearest site)
+    const float out = plane ? 5000.f : 3000.f;
+    const Pos from = attackFrom >= 0 ? Pos{over.x + out * std::sin(attackFrom), over.z + out * std::cos(attackFrom)}
+                     : base         ? Towards(over, base->pos, out)
+                                    : Away(over, s_mission.insertion, -3000);
     Ref<Entity> veh = NewNonAIVehicle(CasClass(a), nullptr);
     EntityAI* air = dyn_cast<EntityAI>(veh.GetRef());
     AIGroup* crew = air && GLandscape ? NewGroup(TWest, from) : nullptr;
@@ -7222,7 +7278,8 @@ void SpawnCas(CasAircraft a, const std::vector<Pos>& targets)
     entry.over = over;
     // (a helicopter longer: its attack runs take a minute each)
     entry.leaveAt = s_clock + CasOnStation * (plane ? 1.f : 5.f / 3.f) + Distance(from, over) / (plane ? 120.f : 50.f);
-    entry.targets = CasTargets(a, targets);
+    entry.targets = CasTargets(a, targets, kinds);
+    entry.attackFrom = attackFrom;
     const std::string h = "gpcampair" + std::to_string(s_aircraft.size());
     entry.var = h;
     GWorld->GetGameState()->VarSet(h.c_str(), GameValueExt(static_cast<Object*>(air)));
@@ -7261,7 +7318,7 @@ void SpawnCas(CasAircraft a, const std::vector<Pos>& targets)
             entry.men.push_back(OLink<EntityAI>(unit->GetPerson()));
         }
     }
-    LOG_INFO(Mission, "Campaign: CAS {} in from {:.0f} m, {} targets ({} lines)", CasName(a), Distance(from, over),
+    LOG_INFO(Mission, "Campaign: CAS {} in from {:.0f} m ({} of its first target), {} targets ({} lines)", CasName(a), Distance(from, over), GridText(from),
              entry.targets.size(), targets.size());
     s_aircraft.push_back(std::move(entry));
 }
@@ -7322,7 +7379,7 @@ void UpdateCas()
             };
             if (air.run == 0 && air.runSince == 0)
             {
-                air.runTo = Towards(tgt, at, CasRunIn);
+                air.runTo = RunInPoint(air, tgt, at, CasRunIn);
                 air.runSince = s_clock;
                 order(air.runTo, "FULL", 60);
             }
@@ -7348,8 +7405,9 @@ void UpdateCas()
             {
                 air.run = 0;
                 air.runSince = s_clock;
-                const float a = std::atan2(at.x - tgt.x, at.z - tgt.z) + (air.runs % 2 ? 0.5f : -0.5f);
-                air.runTo = {tgt.x + CasRunIn * std::sin(a), tgt.z + CasRunIn * std::cos(a)};
+                // (round again: from another side, or either side of the one asked for)
+                air.runTo = RunInPoint(air, tgt, at, CasRunIn,
+                                       air.attackFrom >= 0 ? (air.runs % 2 ? 0.35f : -0.35f) : (air.runs % 2 ? 0.5f : -0.5f));
                 order(air.runTo, "FULL", 60);
             }
         }
@@ -7366,7 +7424,7 @@ void UpdateCas()
             };
             if (air.run == 0 && air.runSince == 0)
             {
-                air.runTo = Towards(tgt, at, 4000);
+                air.runTo = RunInPoint(air, tgt, at, 4000);
                 air.runSince = s_clock;
                 order(air.runTo, 250);
             }
@@ -7391,7 +7449,7 @@ void UpdateCas()
             {
                 air.run = 0;
                 air.runSince = s_clock;
-                air.runTo = Towards(tgt, at, 4000);
+                air.runTo = RunInPoint(air, tgt, at, 4000);
                 order(air.runTo, 250);
             }
         }
@@ -7485,12 +7543,19 @@ void SendCas()
     }
     s_casUsed |= 1u << s_casPick;
     std::string lines;
+    std::vector<int> kinds;
     for (const CasRow& row : s_casRows)
     {
-        lines += std::string(lines.empty() ? "" : "; ") + CasKinds[row.kind] + " at " + row.grid;
+        std::string kind = CasKinds[row.kind];
+        kind[0] = char(std::tolower(kind[0]));
+        lines += std::string(lines.empty() ? "" : "; ") + kind + " at " + row.grid;
+        kinds.push_back(row.kind);
     }
-    Hint(std::string(CasName(a)) + ", this is " + PlayerCallsign + ": " + lines + ", over.");
-    SpawnCas(a, targets);
+    // the direction asked for: a bearing from the target (north 0, clockwise)
+    const float attackFrom = s_casFrom > 0 ? (s_casFrom - 1) * 0.7853982f : -1.f;
+    Hint(std::string(CasName(a)) + ", this is " + PlayerCallsign + ": " + lines +
+         (s_casFrom > 0 ? std::string("; attack from ") + CasFrom[s_casFrom] : std::string("")) + ", over.");
+    SpawnCas(a, targets, kinds, attackFrom);
     CloseCas();
 }
 
@@ -9064,6 +9129,9 @@ void UpdateRunning()
         s_casRows = {{0, {}}};
         snprintf(s_casRows[0].grid, sizeof s_casRows[0].grid, "%s", GridText(s_mission.objective).c_str());
         s_casPick = atoi(test);
+        // (GP_TEST_CASFROM=<1-8>: from that side; GP_TEST_CASKIND=<n>: that kind of target)
+        s_casFrom = getenv("GP_TEST_CASFROM") ? atoi(getenv("GP_TEST_CASFROM")) : 0;
+        s_casRows[0].kind = getenv("GP_TEST_CASKIND") ? atoi(getenv("GP_TEST_CASKIND")) : 0;
         SendCas();
         s_casUsed |= 1u << s_casPick; // (once)
     }
@@ -10578,6 +10646,13 @@ void DrawCas()
     {
         s_casRows.push_back({});
     }
+    ImGui::AlignTextToFramePadding();
+    ImGui::TextColored(ImColor(Text), "Attack from");
+    ImGui::SameLine();
+    ImGui::SetNextItemWidth(180);
+    ImGui::Combo("##casfrom", &s_casFrom, CasFrom, CasFromCount);
+    ImGui::SameLine();
+    ImGui::TextColored(ImColor(Dim), "(keep it clear of us and of their AA)");
     ImGui::Separator();
     ImGui::AlignTextToFramePadding();
     ImGui::TextColored(ImColor(Text), "Aircraft");
