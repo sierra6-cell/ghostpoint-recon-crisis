@@ -49,6 +49,7 @@
 #include <set>
 #include <sstream>
 #include <string>
+#include <queue>
 #include <unordered_map>
 #include <vector>
 
@@ -706,6 +707,189 @@ bool DryLand(Pos p)
     }
     const GeographyInfo g = GLandscape->GetGeography(int(p.x / LandGrid), int(p.z / LandGrid));
     return g.u.waterDepth == 0 && GLandscape->SurfaceY(p.x, p.z) > HighWater();
+}
+
+// The roads between the sites: the road net's pieces as a graph (piece ends
+// within 6 m one node), each site on the nodes within 200 m of it; from each
+// site, the shortest ways along the roads (up to 6 km) to the sites they
+// come to first (not on through them).
+std::vector<RoadLink> ReadRoadLinks(const std::vector<Site>& sites)
+{
+    std::vector<RoadLink> links;
+    if (!GLandscape)
+    {
+        return links;
+    }
+    std::vector<Pos> nodes;
+    std::vector<std::vector<std::pair<int, float>>> edges;
+    std::unordered_map<int64_t, std::vector<int>> cells; // nodes by 6 m cell
+    auto key = [](int x, int z) { return (int64_t(x) << 32) ^ int64_t(uint32_t(z)); };
+    auto node = [&](Pos p)
+    {
+        const int x = int(std::floor(p.x / 6)), z = int(std::floor(p.z / 6));
+        for (int dz = -1; dz <= 1; dz++)
+        {
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                const auto found = cells.find(key(x + dx, z + dz));
+                if (found == cells.end())
+                {
+                    continue;
+                }
+                for (const int n : found->second)
+                {
+                    if (Distance(nodes[n], p) < 6)
+                    {
+                        return n;
+                    }
+                }
+            }
+        }
+        cells[key(x, z)].push_back(int(nodes.size()));
+        nodes.push_back(p);
+        edges.emplace_back();
+        return int(nodes.size()) - 1;
+    };
+    for (int cz = 0; cz < LandRange; cz++)
+    {
+        for (int cx = 0; cx < LandRange; cx++)
+        {
+            const ObjectList& list = GLandscape->GetObjects(cz, cx);
+            for (int o = 0; o < list.Size(); o++)
+            {
+                Object* obj = list[o];
+                if (!obj || !obj->GetShape() || obj->GetType() != Network)
+                {
+                    continue;
+                }
+                auto* shape = obj->GetShape();
+                const Pos pa = ToPos(obj->PositionModelToWorld((shape->MemoryPoint("LB") + shape->MemoryPoint("PB")) * 0.5f));
+                const Pos pb = ToPos(obj->PositionModelToWorld((shape->MemoryPoint("LE") + shape->MemoryPoint("PE")) * 0.5f));
+                const int a = node(pa), b = node(pb);
+                const float length = std::max(1.f, Distance(pa, pb));
+                if (a != b)
+                {
+                    edges[a].push_back({b, length});
+                    edges[b].push_back({a, length});
+                }
+            }
+        }
+    }
+    // junctions (their pieces' ends are not at the ends of the roads into
+    // them) and small breaks: ends within 30 m joined
+    {
+        std::unordered_map<int64_t, std::vector<int>> coarse;
+        for (size_t n = 0; n < nodes.size(); n++)
+        {
+            coarse[key(int(std::floor(nodes[n].x / 30)), int(std::floor(nodes[n].z / 30)))].push_back(int(n));
+        }
+        for (size_t n = 0; n < nodes.size(); n++)
+        {
+            const int x = int(std::floor(nodes[n].x / 30)), z = int(std::floor(nodes[n].z / 30));
+            for (int dz = -1; dz <= 1; dz++)
+            {
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    const auto found = coarse.find(key(x + dx, z + dz));
+                    for (size_t k = 0; found != coarse.end() && k < found->second.size(); k++)
+                    {
+                        const int m = found->second[k];
+                        const float d = Distance(nodes[n], nodes[m]);
+                        if (m > int(n) && d < 30)
+                        {
+                            edges[n].push_back({m, std::max(1.f, d)});
+                            edges[m].push_back({int(n), std::max(1.f, d)});
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // each node's site: the nearest within 200 m
+    std::vector<int> siteOf(nodes.size(), -1);
+    for (size_t n = 0; n < nodes.size(); n++)
+    {
+        float best = 200;
+        for (const Site& s : sites)
+        {
+            if (const float d = Distance(nodes[n], s.pos); d < best)
+            {
+                best = d;
+                siteOf[n] = s.id;
+            }
+        }
+    }
+    // a site with no road within 200 m (a hilltop): a track to the nearest
+    // within 1.2 km
+    for (const Site& s : sites)
+    {
+        if (std::find(siteOf.begin(), siteOf.end(), s.id) != siteOf.end())
+        {
+            continue;
+        }
+        int nearest = -1;
+        float best = 1200;
+        for (size_t n = 0; n < nodes.size(); n++)
+        {
+            if (const float d = Distance(nodes[n], s.pos); d < best && siteOf[n] < 0)
+            {
+                best = d;
+                nearest = int(n);
+            }
+        }
+        if (nearest >= 0)
+        {
+            siteOf[nearest] = s.id;
+        }
+    }
+    using Item = std::pair<float, int>;
+    for (const Site& s : sites)
+    {
+        std::vector<float> dist(nodes.size(), 1e9f);
+        std::priority_queue<Item, std::vector<Item>, std::greater<Item>> queue;
+        for (size_t n = 0; n < nodes.size(); n++)
+        {
+            if (siteOf[n] == s.id)
+            {
+                dist[n] = 0;
+                queue.push({0.f, int(n)});
+            }
+        }
+        while (!queue.empty())
+        {
+            const auto [d, n] = queue.top();
+            queue.pop();
+            if (d > dist[n] || d > 6000)
+            {
+                continue;
+            }
+            if (siteOf[n] >= 0 && siteOf[n] != s.id)
+            {
+                // another site: linked (the shorter way kept), and not on through it
+                const int a = std::min(s.id, siteOf[n]), b = std::max(s.id, siteOf[n]);
+                auto same = std::find_if(links.begin(), links.end(), [&](const RoadLink& r) { return r.a == a && r.b == b; });
+                if (same == links.end())
+                {
+                    links.push_back({a, b, d});
+                }
+                else
+                {
+                    same->length = std::min(same->length, d);
+                }
+                continue;
+            }
+            for (const auto& [next, length] : edges[n])
+            {
+                if (d + length < dist[next])
+                {
+                    dist[next] = d + length;
+                    queue.push({d + length, next});
+                }
+            }
+        }
+    }
+    LOG_INFO(Mission, "Campaign: {} road nodes, {} road links between the sites", nodes.size(), links.size());
+    return links;
 }
 
 // Ground a soldier or a tent can stand on: dry, not a cliff.
@@ -2215,8 +2399,16 @@ InsertionGround GroundFor(const MissionOffer& offer)
         const GeographyInfo geo = GLandscape->GetGeography(int(q.x / LandGrid), int(q.z / LandGrid));
         g.flat = g.flat && geo.u.gradient <= 3 && geo.u.waterDepth == 0;
     }
-    // (no enemy AA known to the campaign yet)
+    // enemy AA round the airfields and military bases he holds
     g.airDefence = false;
+    for (const Site& s : s_state.sites)
+    {
+        if (s.owner == Side::East && (s.features & (FeatureAirfield | FeatureMilitaryBase)) &&
+            (Distance(s.pos, offer.insertion) < 2000 || Distance(s.pos, offer.objective) < 2000))
+        {
+            g.airDefence = true;
+        }
+    }
     return g;
 }
 
@@ -3570,7 +3762,8 @@ void SpawnObjectiveGarrison(int& budget, bool night)
             const float a = 2.1f * g;
             const Pos at{s_mission.objective.x + 50.f * g * std::cos(a),
                          s_mission.objective.z + 50.f * g * std::sin(a)};
-            Spawned spawned = SpawnGroup(TEast, garrison->id, n, at, outpost ? 18.f : 40.f, 0.5f);
+            // (cut off from its supplies: worse)
+            Spawned spawned = SpawnGroup(TEast, garrison->id, n, at, outpost ? 18.f : 40.f, garrison->morale < 1 ? 0.38f : 0.5f);
             spawned.atObjective = true;
             Waypoints(spawned.group, "gpcampgroup setBehaviour \"SAFE\"; gpcampgroup setFormDir " +
                                          Num(std::atan2(s_mission.insertion.x - at.x, s_mission.insertion.z - at.z) *
@@ -3738,6 +3931,11 @@ void BuildMission()
     // calls once it is on the ground
     const Pos from = Away(s_mission.insertion, s_mission.objective, 2500);
     const InsertionPlan insertion = MissionInsertion(s_mission);
+    // with no road in, a ride in costs more
+    s_mission.rideCost = s_mission.roadIn || s_mission.landing ? 0
+                         : RideStays(insertion.ride)            ? TrackedRideCost
+                         : insertion.ride == Ride::Blackhawk    ? AirliftRideCost
+                                                                : 0;
     LOG_INFO(Mission, "Campaign: {}", InsertionText(insertion, TeamMen()));
     if (insertion.ride == Ride::Blackhawk && SpawnLift(from, s_mission.insertion, from, s_team, nullptr, ""))
     {
@@ -8547,6 +8745,81 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
         MapText(d, ImVec2(p.x + 7, p.y - 8), col, site.name.c_str());
     }
 
+    // the roads between the sites, and the enemy's front as far as intel
+    // knows it: between neighbouring sites of his near ours, the gap (red:
+    // closed, amber: a recon gets through, green: an attack does)
+    for (const RoadLink& r : s_state.roads)
+    {
+        const Site* a = s_state.FindSite(r.a);
+        const Site* b = s_state.FindSite(r.b);
+        if (a && b)
+        {
+            d->AddLine(v.To(a->pos), v.To(b->pos), IM_COL32(170, 140, 90, 110), 1.f);
+        }
+    }
+    {
+        std::vector<const Site*> front;
+        for (const Site& s : s_state.sites)
+        {
+            const Unit* g = s.owner == Side::East ? s_state.GarrisonOf(s.id) : nullptr;
+            if (!g || !s_state.FindIntel(g->id))
+            {
+                continue;
+            }
+            const bool near = std::any_of(s_state.sites.begin(), s_state.sites.end(), [&](const Site& o)
+                                          { return o.owner == Side::West && Distance(o.pos, s.pos) <= 2 * FrontReach; });
+            if (near)
+            {
+                front.push_back(&s);
+            }
+        }
+        for (size_t i = 0; i < front.size(); i++)
+        {
+            for (size_t j = i + 1; j < front.size(); j++)
+            {
+                const float dist = Distance(front[i]->pos, front[j]->pos);
+                const Pos mid{(front[i]->pos.x + front[j]->pos.x) / 2, (front[i]->pos.z + front[j]->pos.z) / 2};
+                // (neighbours only: no other of them nearer the middle)
+                const bool between = std::any_of(front.begin(), front.end(), [&](const Site* k)
+                                                 { return k != front[i] && k != front[j] && Distance(k->pos, mid) < dist / 2; });
+                if (dist > 2 * FrontReach + 500 || between)
+                {
+                    continue;
+                }
+                const float gap = dist - 2 * FrontHold;
+                const ImU32 col = gap < ReconGap   ? IM_COL32(230, 80, 70, 200)
+                                  : gap < AttackGap ? IM_COL32(255, 176, 64, 220)
+                                                    : IM_COL32(120, 230, 120, 220);
+                const ImVec2 a = v.To(front[i]->pos), b = v.To(front[j]->pos);
+                const float len = std::hypot(b.x - a.x, b.y - a.y);
+                for (float t = 0; t < len; t += 8)
+                {
+                    const float t2 = std::min(len, t + (gap < ReconGap ? 8.f : 4.f));
+                    d->AddLine(ImVec2(a.x + (b.x - a.x) * t / len, a.y + (b.y - a.y) * t / len),
+                               ImVec2(a.x + (b.x - a.x) * t2 / len, a.y + (b.y - a.y) * t2 / len), col, 2);
+                }
+                if (gap >= ReconGap)
+                {
+                    char text[32];
+                    snprintf(text, sizeof text, "gap %.1f km", gap / 1000);
+                    const ImVec2 m = v.To(mid);
+                    MapText(d, ImVec2(m.x + 4, m.y + 2), col, text);
+                }
+            }
+        }
+        // cut off: his garrisons (as intel knows them), our sites out of reach
+        for (const Site& s : s_state.sites)
+        {
+            const Unit* g = s.owner == Side::East ? s_state.GarrisonOf(s.id) : nullptr;
+            const bool theirs = g && g->morale < 1 && s_state.FindIntel(g->id);
+            if (theirs || OutOfReach(s_state, s.id))
+            {
+                const ImVec2 p = v.To(s.pos);
+                MapText(d, ImVec2(p.x + 7, p.y + 5), theirs ? IM_COL32(255, 176, 64, 255) : Friendly, "cut off");
+            }
+        }
+    }
+
     // what the West believes about the enemy, and our units. A symbol that
     // would cover a town's name or another symbol goes a little higher, with
     // a line down to where it is.
@@ -9583,6 +9856,7 @@ void NewCampaign()
     const std::string world = (const char*)Glob.header.worldname;
     const uint32_t seed = uint32_t(std::chrono::system_clock::now().time_since_epoch().count());
     s_state = Generate(world, ReadSites(), seed, ReadCrossroads());
+    s_state.roads = ReadRoadLinks(s_state.sites);
     WriteSave();
     LOG_INFO(Mission, "Campaign: new campaign on {}: {} sites, {} units", world, s_state.sites.size(),
              s_state.units.size());
@@ -9613,6 +9887,11 @@ void Start()
     else
     {
         NewCampaign();
+    }
+    // the roads between the sites (a campaign begun before them: read now)
+    if (s_state.roads.empty())
+    {
+        s_state.roads = ReadRoadLinks(s_state.sites);
     }
     s_playerGroup = group;
     s_team.clear();

@@ -2092,3 +2092,98 @@ TEST_CASE("Offensive: planned with a foothold, reconned first, objectives in ord
     CHECK(s.FindSite(2)->owner == Side::West); // (not taken yet: a Defend mission first)
     CHECK(s.offensive.counterFrom == -1);
 }
+
+TEST_CASE("Front: gaps between his sites, an attack through one cuts off his forward garrisons", "[campaign]")
+{
+    CampaignState s;
+    s.world = "Test";
+    s.landed = true;
+    s.baseSiteId = 1;
+    s.sites = {{1, "Base", SiteKind::Village, {1000, 6000}, Side::West},
+               {2, "South", SiteKind::Village, {2500, 5000}, Side::East},
+               {3, "North", SiteKind::Village, {2500, 7000}, Side::East},
+               {4, "Deep", SiteKind::Village, {3900, 6000}, Side::East},
+               {5, "Capital", SiteKind::Capital, {9000, 6000}, Side::East}};
+    s.roads = {{1, 2, 1800}, {1, 3, 1800}, {2, 4, 1700}, {3, 4, 1700}, {4, 5, 5200}};
+    int id = 10;
+    for (int site = 2; site <= 5; site++)
+    {
+        Unit u;
+        u.id = id++;
+        u.strength = u.startStrength = site == 5 ? 60 : 6;
+        u.pos = s.sites[site - 1].pos;
+        u.siteId = site;
+        s.units.push_back(u);
+        Intel i;
+        i.unitId = u.id;
+        i.pos = u.pos;
+        i.low = 5;
+        i.high = site == 5 ? 70 : 8;
+        i.confidence = 0.8f;
+        s.intel.push_back(i);
+    }
+    Unit team;
+    team.id = id++;
+    team.side = Side::West;
+    team.kind = UnitKind::Recon;
+    team.strength = 4;
+    team.pos = {1000, 6000};
+    s.units.push_back(team);
+    s.playerUnitId = team.id;
+    s.nextId = id;
+
+    // between South and North, 2 km apart: a gap of 1.4 km, wide enough to attack through
+    CHECK(FrontGap(s, {1000, 6000}, *s.FindSite(4)) == 1400);
+    CHECK(FrontGap(s, {1000, 6000}, *s.FindSite(2)) == -1); // (nothing in front of South)
+    CHECK(Supplied(s, 2));
+    const std::vector<MissionOffer> offers = Offers(s);
+    const auto deep = std::find_if(offers.begin(), offers.end(),
+                                   [](const MissionOffer& o) { return o.title == "Attack through the gap: Deep"; });
+    REQUIRE(deep != offers.end());
+    CHECK_FALSE(deep->roadIn); // (its roads go to South, North and the capital)
+    InsertionGround ground;
+    CHECK(PlanInsertion(s, *deep, 6, ground).ride == Ride::Blackhawk);
+    ground.airDefence = true;
+    CHECK(PlanInsertion(s, *deep, 6, ground).ride == Ride::Foot);
+    // a gap of 0.8 km only: a recon, not an attack
+    s.sites[1].pos = {2500, 5400};
+    s.sites[2].pos = {2500, 6600};
+    s.units[0].pos = s.sites[1].pos;
+    s.units[1].pos = s.sites[2].pos;
+    CHECK(std::fabs(FrontGap(s, {1000, 6000}, *s.FindSite(4)) - 600) < 1);
+    s.sites[1].pos = {2500, 5000};
+    s.sites[2].pos = {2500, 7000};
+    s.units[0].pos = s.sites[1].pos;
+    s.units[1].pos = s.sites[2].pos;
+
+    // Deep taken: South and North are cut off from their supply roads
+    MissionResult won;
+    won.objectiveDone = true;
+    won.friendlyStart = 4;
+    const std::vector<std::string> lines = Apply(s, *deep, won);
+    CHECK(s.FindSite(4)->owner == Side::West);
+    CHECK(std::any_of(lines.begin(), lines.end(), [](const std::string& l) { return l.rfind("Cut off from their supply", 0) == 0; }));
+    const Unit* south = s.GarrisonOf(2);
+    REQUIRE(south);
+    CHECK(south->morale < 1);
+    // Deep itself is beyond the team's reach: no Defend mission for it
+    CHECK(OutOfReach(s, 4));
+    CHECK_FALSE(OutOfReach(s, 1));
+    {
+        CampaignState back;
+        REQUIRE(Load(Save(s), back));
+        CHECK(back.roads.size() == s.roads.size());
+        CHECK(back.GarrisonOf(2)->morale < 1);
+    }
+    Unit attack;
+    attack.id = s.nextId++;
+    attack.kind = UnitKind::Counterattack;
+    attack.strength = 10;
+    attack.pos = {5200, 6000};
+    attack.guards = 4;
+    s.units.push_back(attack);
+    for (const MissionOffer& o : Offers(s))
+    {
+        CHECK(o.type != MissionType::Defend);
+    }
+}

@@ -248,6 +248,13 @@ struct MissionOffer
     std::vector<uint32_t> stageFeatures;
     std::vector<int> stageUnits;
     int reserveUnitId = -1;
+    // the front (FrontGap): the gap in the enemy's line it goes through (-1:
+    // none crossed); a road in from our lines (RoadLinked: else tracked
+    // vehicles or a Black Hawk, at a cost, and one fire team at most on
+    // foot); what the ride in cost in manpower (set when it goes in)
+    float gap = -1;
+    bool roadIn = true;
+    int rideCost = 0;
 };
 
 // The recon report (sent from the map's radio on a recon): what was seen,
@@ -455,6 +462,14 @@ struct MissionResult;
 // A mission's rank points: what it earned and what it cost.
 void RankPointsFor(const MissionOffer& offer, const MissionResult& result, int& earned, int& lost);
 
+// A road between two sites (read from the island's road net), with no other
+// site on it.
+struct RoadLink
+{
+    int a = -1, b = -1;
+    float length = 0;
+};
+
 struct CampaignState
 {
     int version = 1;
@@ -477,6 +492,7 @@ struct CampaignState
     std::vector<Site> sites;
     std::vector<Unit> units;
     std::vector<Intel> intel; // the West's picture of the East
+    std::vector<RoadLink> roads; // the roads between the sites (none: every site reachable)
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
     std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
@@ -649,6 +665,43 @@ void OffensivePlan(CampaignState& state, std::vector<std::string>& lines);
 // The offensive's objectives that want a recon first.
 std::vector<int> OffensiveReconsNeeded(const CampaignState& state);
 bool IsOffensive(const MissionOffer& offer);
+
+// The front and the roads (both sides'). The front runs through the
+// forwardmost sites held: a way from one of our sites to a site of theirs
+// crosses it between the sites intel knows of within FrontReach of it, one
+// on each side; the gap between them is their distance apart less the
+// ground each garrison holds (FrontHold). Through a gap of ReconGap or more
+// a recon goes; through one of AttackGap or more, an attack on what lies
+// behind ("Attack through the gap"). A site is supplied while its owner's
+// roads (or tracks, between sites TrackLink apart) run from it, through
+// sites the owner holds, to the owner's rear: for us the base or a port;
+// for the enemy the capital, a military base, an airfield or a port, or a
+// site of his out of our reach. A garrison of his cut off is short of
+// supplies and morale (CutMorale): weaker, sends no one and is sent no one,
+// gives up sooner, and is open to an attack the turn after; a site of ours
+// cut off and CutOffReach from any of ours that is not gets no Defend
+// mission when it is counterattacked (no one gets there in time): its own
+// men's strength against the attack's decides it.
+constexpr float FrontHold = 300;
+constexpr float FrontReach = 1500;
+constexpr float ReconGap = 500, AttackGap = 1000;
+constexpr float TrackLink = 1200;
+constexpr float CutOffReach = 2000;
+constexpr float CutMorale = 0.5f;
+constexpr int CutGarrisonHolders = 6; // our men holding a site, with 2 more for each site of ours within 1.5 km
+constexpr int TrackedRideCost = 5, AirliftRideCost = 6; // manpower, with no road in
+// The gap the way from `from` to `to` crosses (-1: no front crossed; 0:
+// none, a garrison sits on the way).
+float FrontGap(const CampaignState& state, Pos from, const Site& to);
+// A road runs from a site of `side` straight to site `siteId`.
+bool RoadLinked(const CampaignState& state, int siteId, Side side);
+// Site `siteId` is on its owner's supply roads (above).
+bool Supplied(const CampaignState& state, int siteId);
+// A site of ours cut off too far for the team to get there in time.
+bool OutOfReach(const CampaignState& state, int siteId);
+// The enemy garrisons' morale by their supply (cut off: CutMorale); lines
+// for the debriefing on what was cut off or opened again.
+std::vector<std::string> UpdateSupply(CampaignState& state);
 
 // The friendly support sent with the team against `enemy` (intel's high
 // estimate), in fire teams of 4: none against 5 or fewer, one against up to

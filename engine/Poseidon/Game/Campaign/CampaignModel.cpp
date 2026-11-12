@@ -192,41 +192,6 @@ void AddSecondary(const CampaignState& s, MissionOffer& o)
     }
 }
 
-// `target` lies past another enemy-held site intel knows of, on the way from
-// `base`: within 700 m of the line and nearer the base than the target is.
-bool Behind(const CampaignState& s, Pos base, const Site& target)
-{
-    const float dx = target.pos.x - base.x, dz = target.pos.z - base.z;
-    const float length2 = dx * dx + dz * dz;
-    if (length2 < 1)
-    {
-        return false;
-    }
-    for (const Site& other : s.sites)
-    {
-        if (other.id == target.id || other.owner != Side::East)
-        {
-            continue;
-        }
-        const Unit* garrison = s.GarrisonOf(other.id);
-        if (!garrison || !s.FindIntel(garrison->id))
-        {
-            continue;
-        }
-        const float t = ((other.pos.x - base.x) * dx + (other.pos.z - base.z) * dz) / length2;
-        if (t <= 0.05f || t >= 0.95f)
-        {
-            continue;
-        }
-        const Pos closest{base.x + dx * t, base.z + dz * t};
-        if (Distance(closest, other.pos) < 700)
-        {
-            return true;
-        }
-    }
-    return false;
-}
-
 std::string Km(float metres)
 {
     char buf[16];
@@ -795,7 +760,9 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         for (const Intel& i : state.intel)
         {
             const Unit* u = state.FindUnit(i.unitId);
-            if (!u || u->strength <= 0 || u->siteId < 0 || i.confidence < 0.2f || i.high > MaxAssaultEstimate)
+            // (a garrison cut off from its supplies: a bigger one will do)
+            if (!u || u->strength <= 0 || u->siteId < 0 || i.confidence < 0.2f ||
+                i.high > MaxAssaultEstimate + (u->morale < 1 ? 4 : 0))
             {
                 continue;
             }
@@ -811,10 +778,14 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             o.targetUnitId = u->id;
             o.objective = site->pos;
             const float d = Distance(from->pos, site->pos);
-            if (d > MaxReach || (front && Behind(state, from->pos, *site)))
+            // never past the enemy's line but through a gap wide enough
+            const float gap = front ? FrontGap(state, from->pos, *site) : -1;
+            if (d > MaxReach || (front && gap >= 0 && gap < AttackGap))
             {
                 continue;
             }
+            o.gap = gap;
+            o.roadIn = state.roads.empty() || RoadLinked(state, site->id, Side::West);
             o.insertion = Towards(site->pos, from->pos, std::min(600.f, d * 0.8f));
             // what intel calls for, as far as manpower allows
             // (with the defence lines intel knows of round it)
@@ -829,6 +800,11 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             o.supportWanted = SupportFor(i.high + lines);
             o.friendlySupport =
                 std::min(o.supportWanted, std::max(0, state.manpower) / SupportTeamCost * FireTeam);
+            // no road in, nor armour or helicopters to carry them: one fire team on foot
+            if (!o.roadIn && SitesHeld(state) < ArmourSitesHeld && state.westAir <= 0)
+            {
+                o.friendlySupport = std::min(o.friendlySupport, FireTeam);
+            }
             Finish(o, AssaultMargin);
             AddSecondary(state, o);
             o.title = "Assault " + site->name;
@@ -842,6 +818,20 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                                  (o.friendlySupport ? "only one." : "none.")
                                          : std::string()) +
                       (o.secondaryUnitId >= 0 ? " Secondary: the " + SecondaryName(state, o) + " on the way in." : std::string());
+            if (o.gap >= 0)
+            {
+                o.title = "Attack through the gap: " + site->name;
+                o.brief += " Through a gap of " + Km(o.gap) + " in their line: taking it cuts the roads behind their "
+                           "forward garrisons, short of supplies and morale after.";
+            }
+            if (u->morale < 1)
+            {
+                o.brief += " Cut off from its supply roads: short of ammunition and morale.";
+            }
+            if (!o.roadIn)
+            {
+                o.brief += " No road in from our lines: tracked vehicles or a Black Hawk (more manpower), or on foot.";
+            }
             assaults.push_back({o, d});
         }
         // recon of sites near our bases we know little about
@@ -860,8 +850,9 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             const Unit* garrison = state.GarrisonOf(site.id);
             const Intel* known = garrison ? state.FindIntel(garrison->id) : nullptr;
             const bool fresh = site.scoutedTurn >= 0 && state.turn - site.scoutedTurn < 3;
+            const float gap = front ? FrontGap(state, from->pos, site) : -1;
             if (fresh || (known && known->confidence >= 0.6f) ||
-                (front && (d > MaxReach || Behind(state, from->pos, site))))
+                (front && (d > MaxReach || (gap >= 0 && gap < ReconGap))))
             {
                 continue;
             }
@@ -873,9 +864,11 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             o.insertion = Towards(site.pos, from->pos, std::min(900.f, d * 0.8f));
             Finish(o, ReconMargin);
             o.title = "Recon " + site.name;
+            o.gap = gap;
             o.brief = "Find out what holds " + site.name +
                       ". Avoid contact: see them, stay unseen, and come back to "
-                      "the insertion point.";
+                      "the insertion point." +
+                      (gap >= 0 ? " Through a gap of " + Km(gap) + " in their line." : std::string());
             recons.push_back({o, d});
         }
     }
@@ -883,7 +876,8 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
     std::sort(assaults.begin(), assaults.end(), byDistance);
     std::sort(recons.begin(), recons.end(), byDistance);
     // a counterattack forming up: defending the site comes first
-    if (const Unit* attack = PendingCounterattack(state))
+    // (a site of ours cut off out of reach: none; its own men hold it or not)
+    if (const Unit* attack = PendingCounterattack(state); attack && !OutOfReach(state, attack->guards))
     {
         if (const Site* site = state.FindSite(attack->guards))
         {
@@ -1001,6 +995,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                 high = std::max(high, known ? known->high : 8);
             }
             o.reserveUnitId = state.offensive.reserveId;
+            o.roadIn = state.roads.empty() || RoadLinked(state, first->id, Side::West);
             // the area round the way in and every objective
             o.centre = {(o.insertion.x + target->pos.x) / 2, (o.insertion.z + target->pos.z) / 2};
             o.boundary = Distance(o.centre, o.insertion) + AssaultMargin;
@@ -1516,6 +1511,7 @@ int ManpowerFor(const MissionOffer& offer, const MissionResult& result)
         delta -= offer.friendlySupport / FireTeam * SupportTeamCost;
         delta -= offer.m2Team ? M2TeamCost : 0;
         delta -= offer.airSupport && offer.type != MissionType::Hunt ? AirSupportCost : 0;
+        delta -= offer.rideCost; // (tracked or flown in, with no road)
     }
     if (offer.type == MissionType::Rescue && result.crewRescued > 0)
     {
@@ -3413,6 +3409,10 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                                      [&](const Unit& u) { return u.strength <= 0 && u.id != state.playerUnitId; }),
                       state.units.end());
 
+    {
+        const std::vector<std::string> supply = UpdateSupply(state);
+        lines.insert(lines.end(), supply.begin(), supply.end());
+    }
     OffensivePlan(state, lines);
     state.turn++;
     // the clock: the mission itself, then rest before the next one is planned
@@ -3452,6 +3452,10 @@ namespace
 // Men a garrison can send away and still hold its ground.
 int Spare(const Unit& g)
 {
+    if (g.morale < 1)
+    {
+        return 0; // (cut off: it holds what it has)
+    }
     return std::max(0, g.strength - std::max(4, g.startStrength / 2));
 }
 
@@ -3567,8 +3571,10 @@ std::vector<EnemyMove> EnemyMoves(CampaignState& state, const std::vector<int>& 
         // give up what cannot be held: weak, ours close round it (or itself
         // half gone), and somewhere to go
         const bool depleted = g.strength * 2 <= g.startStrength;
-        if (!site.features && site.kind != SiteKind::Capital && g.strength > Rearguard && g.strength <= GiveUpMax &&
-            close >= 1 && (close >= 2 || depleted) && NearestGarrison(state, g.pos, site.id))
+        const bool cut = g.morale < 1;
+        if (!site.features && site.kind != SiteKind::Capital && g.strength > Rearguard &&
+            g.strength <= GiveUpMax + (cut ? 4 : 0) && close >= 1 && (close >= 2 || depleted || cut) &&
+            NearestGarrison(state, g.pos, site.id))
         {
             moves.push_back({EnemyMove::GiveUp, (1.f + 0.3f * (close - 1) + (depleted ? 0.5f : 0.f)) * noise(), site.id, -1, 0});
             continue;
@@ -3576,7 +3582,7 @@ std::vector<EnemyMove> EnemyMoves(CampaignState& state, const std::vector<int>& 
         // reinforce the front: from the nearest garrison in the rear with men
         // to spare
         const int ceiling = std::max(ReinforceCap, g.startStrength);
-        if (g.strength >= ceiling || OursWithin(state, g.pos, MaxReach) == 0)
+        if (g.strength >= ceiling || OursWithin(state, g.pos, MaxReach) == 0 || cut)
         {
             continue;
         }
@@ -3621,6 +3627,30 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
             continue;
         }
         Site* site = state.FindSite(attack.guards);
+        if (site && site->owner == Side::West && OutOfReach(state, site->id))
+        {
+            // cut off, with no one able to get there: its own men against
+            // the attack (more with sites of ours close by)
+            int holders = CutGarrisonHolders;
+            for (const Site& other : state.sites)
+            {
+                holders += other.owner == Side::West && other.id != site->id && Distance(other.pos, site->pos) <= 1500 ? 2 : 0;
+            }
+            const float odds = float(holders) / (float(holders) + 0.8f * float(attack.strength));
+            if (Rand01(state) < odds)
+            {
+                if (Unit* refuge = NearestGarrison(state, attack.pos, -1))
+                {
+                    refuge->strength += attack.strength / 2;
+                }
+                attack.strength = 0;
+                const int cost = 2 * OtherSquadLossCost(lossCost);
+                state.manpower = std::max(0, state.manpower - cost);
+                lines.push_back(site->name + ", cut off, held on its own against the counterattack (-" +
+                                std::to_string(cost) + " manpower).");
+                continue;
+            }
+        }
         if (site && site->owner == Side::West)
         {
             attack.strength = std::max(Rearguard, attack.strength - RandInt(state, 1, 3));
@@ -3761,6 +3791,203 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     for (const std::string& line : lines)
     {
         state.log.push_back(stamp + ": " + line);
+    }
+    return lines;
+}
+
+// --- the front and the roads ---------------------------------------------------
+
+float FrontGap(const CampaignState& state, Pos from, const Site& to)
+{
+    const float dx = to.pos.x - from.x, dz = to.pos.z - from.z;
+    const float length = std::sqrt(dx * dx + dz * dz);
+    if (length < 1)
+    {
+        return -1;
+    }
+    // the garrisons intel knows of nearest the way on each side
+    float left = -1, right = -1;
+    for (const Site& s : state.sites)
+    {
+        const Unit* g = s.id != to.id && s.owner == Side::East ? state.GarrisonOf(s.id) : nullptr;
+        if (!g || !state.FindIntel(g->id))
+        {
+            continue;
+        }
+        const float t = ((s.pos.x - from.x) * dx + (s.pos.z - from.z) * dz) / (length * length);
+        const float cross = (dx * (s.pos.z - from.z) - dz * (s.pos.x - from.x)) / length;
+        const float off = std::fabs(cross);
+        if (t <= 0.05f || t >= 0.95f || off > FrontReach)
+        {
+            continue;
+        }
+        float& side = cross > 0 ? left : right;
+        side = side < 0 ? off : std::min(side, off);
+    }
+    if (left < 0 && right < 0)
+    {
+        return -1;
+    }
+    if (left < 0 || right < 0)
+    {
+        // one of them only: the front where it is near the way (an open
+        // flank: as much again past it)
+        const float off = std::max(left, right);
+        return off > FrontHold + AttackGap / 2 ? -1.f : std::max(0.f, 2 * (off - FrontHold));
+    }
+    return std::max(0.f, left + right - 2 * FrontHold);
+}
+
+bool RoadLinked(const CampaignState& state, int siteId, Side side)
+{
+    for (const RoadLink& r : state.roads)
+    {
+        const int other = r.a == siteId ? r.b : r.b == siteId ? r.a : -1;
+        const Site* s = other >= 0 ? state.FindSite(other) : nullptr;
+        if (s && s->owner == side)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+namespace
+{
+// A side's rear, where its supplies come from (Supplied).
+bool Rear(const CampaignState& state, const Site& site)
+{
+    if (site.owner == Side::West)
+    {
+        return site.id == state.baseSiteId || (site.features & FeaturePort);
+    }
+    if (site.kind == SiteKind::Capital || (site.features & (FeatureMilitaryBase | FeatureAirfield | FeaturePort)))
+    {
+        return true;
+    }
+    for (const Site& ours : state.sites)
+    {
+        if (ours.owner == Side::West && Distance(ours.pos, site.pos) < RearDistance)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
+bool Supplied(const CampaignState& state, int siteId)
+{
+    const Site* start = state.FindSite(siteId);
+    if (!start || state.roads.empty() || (start->owner != Side::West && start->owner != Side::East))
+    {
+        return true;
+    }
+    const Side side = start->owner;
+    std::vector<int> open{siteId}, seen{siteId};
+    while (!open.empty())
+    {
+        const Site* at = state.FindSite(open.back());
+        open.pop_back();
+        if (!at)
+        {
+            continue;
+        }
+        if (Rear(state, *at))
+        {
+            return true;
+        }
+        auto visit = [&](int id)
+        {
+            const Site* next = state.FindSite(id);
+            if (next && next->owner == side && std::find(seen.begin(), seen.end(), id) == seen.end())
+            {
+                seen.push_back(id);
+                open.push_back(id);
+            }
+        };
+        for (const RoadLink& r : state.roads)
+        {
+            if (r.a == at->id || r.b == at->id)
+            {
+                visit(r.a == at->id ? r.b : r.a);
+            }
+        }
+        for (const Site& near : state.sites)
+        {
+            if (Distance(near.pos, at->pos) <= TrackLink)
+            {
+                visit(near.id);
+            }
+        }
+    }
+    return false;
+}
+
+bool OutOfReach(const CampaignState& state, int siteId)
+{
+    const Site* site = state.FindSite(siteId);
+    if (!site || site->owner != Side::West || Supplied(state, siteId))
+    {
+        return false;
+    }
+    for (const Site& ours : state.sites)
+    {
+        if (ours.owner == Side::West && ours.id != siteId && Distance(ours.pos, site->pos) <= CutOffReach &&
+            Supplied(state, ours.id))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::vector<std::string> UpdateSupply(CampaignState& state)
+{
+    std::vector<std::string> lines;
+    if (state.roads.empty())
+    {
+        return lines;
+    }
+    std::string cut, opened, ours;
+    auto add = [](std::string& list, const std::string& name) { list += (list.empty() ? "" : ", ") + name; };
+    for (Unit& u : state.units)
+    {
+        const Site* site = u.side == Side::East && u.strength > 0 && u.siteId >= 0 ? state.FindSite(u.siteId) : nullptr;
+        if (!site || site->owner != Side::East)
+        {
+            continue;
+        }
+        const bool supplied = Supplied(state, site->id);
+        if (!supplied && u.morale >= 1)
+        {
+            u.morale = CutMorale;
+            add(cut, site->name);
+        }
+        else if (supplied && u.morale < 1)
+        {
+            u.morale = 1;
+            add(opened, site->name);
+        }
+    }
+    for (const Site& site : state.sites)
+    {
+        if (OutOfReach(state, site.id))
+        {
+            add(ours, site.name);
+        }
+    }
+    if (!cut.empty())
+    {
+        lines.push_back("Cut off from their supply roads, short of supplies and morale: " + cut + ".");
+    }
+    if (!opened.empty())
+    {
+        lines.push_back("The enemy has his supply roads open again to " + opened + ".");
+    }
+    if (!ours.empty())
+    {
+        lines.push_back("Cut off from the base, beyond the team's reach if counterattacked: " + ours + ".");
     }
     return lines;
 }
@@ -4029,6 +4256,10 @@ std::string Save(const CampaignState& s)
         o << " " << id;
     }
     o << "\n";
+    for (const RoadLink& r : s.roads)
+    {
+        o << "road " << r.a << " " << r.b << " " << r.length << "\n";
+    }
     o << "lessons " << s.lessons.reconSpotted << " " << s.lessons.nightAssaults << " " << s.lessons.heavyGuns << " "
       << s.lessons.counterattacksFailed << " " << s.lessons.aircraftLost << " " << s.lessons.armourSeen << "\n";
     o << "casgrounded " << s.casGrounded[0] << " " << s.casGrounded[1] << " " << s.casGrounded[2] << " "
@@ -4197,6 +4428,12 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "supportkits")
         {
             ls >> s.supportKit[0][0] >> s.supportKit[0][1] >> s.supportKit[1][0] >> s.supportKit[1][1];
+        }
+        else if (key == "road")
+        {
+            RoadLink r;
+            ls >> r.a >> r.b >> r.length;
+            s.roads.push_back(r);
         }
         else if (key == "offensive")
         {
@@ -4748,6 +4985,19 @@ InsertionPlan PlanInsertion(const CampaignState& state, const MissionOffer& offe
     if (offer.type == MissionType::Assault && offer.siteFeatures != 0 && helicopter && ground.open)
     {
         return ride(Ride::Blackhawk);
+    }
+    // no road in from our lines: tracked vehicles, or a Black Hawk, or on foot
+    if (offer.type == MissionType::Assault && !offer.roadIn)
+    {
+        if (SitesHeld(state) >= ArmourSitesHeld && ground.open && ground.outOfSight)
+        {
+            return ride(men <= RideSeats(Ride::M2A2) ? Ride::M2A2 : Ride::M113);
+        }
+        if (helicopter && ground.open)
+        {
+            return ride(Ride::Blackhawk);
+        }
+        return foot("no road in from our lines");
     }
     if (offer.type == MissionType::Defend)
     {
