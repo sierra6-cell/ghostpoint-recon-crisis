@@ -1,6 +1,7 @@
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
 
 #include <algorithm>
+#include <map>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -1087,7 +1088,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                            : Towards(i.pos, {i.pos.x - 1, i.pos.z}, 800);
         Finish(o, ReconMargin + 300);
         const Site* target = u->guards >= 0 ? state.FindSite(u->guards) : nullptr;
-        o.title = "Intercept: enemy recon patrol";
+        o.title = IsSpetsnazScout(*u) ? "Intercept: Spetsnaz recon team" : "Intercept: enemy recon patrol";
         o.brief = "An enemy recon patrol of " + RangeText(i.low, i.high) + " was seen near " + GridText(i.pos) +
                   (target ? ", making for " + target->name : std::string(", on its way back to its lines")) +
                   ". Catch it before it gets back across its lines with what it has seen: a Black Hawk overhead "
@@ -4651,6 +4652,11 @@ void Learned(CampaignState& state, int siteId)
 }
 } // namespace
 
+bool IsSpetsnazScout(const Unit& u)
+{
+    return u.kind == UnitKind::Scout && u.morale >= SpetsnazScout;
+}
+
 void SetWoodsProbe(std::function<bool(Pos)> woods)
 {
     s_woods = std::move(woods);
@@ -4674,12 +4680,13 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
         for (int s = 1; s <= steps; s++)
         {
             const Pos p{from.x + (u.pos.x - from.x) * s / steps, from.z + (u.pos.z - from.z) * s / steps};
-            if (Rand01(state) < SeenAt(state, p))
+            if (Rand01(state) < SeenAt(state, p) * (IsSpetsnazScout(u) ? SpetsnazScoutSeen : 1.f))
             {
                 Report(state, u, std::max(1, u.strength - 1), u.strength + 1, 0.7f);
                 IntelOn(state, u).pos = p;
                 const Site* target = u.guards >= 0 ? state.FindSite(u.guards) : nullptr;
-                lines.push_back("Papa Bear: an enemy recon patrol of " + RangeText(std::max(1, u.strength - 1), u.strength + 1) +
+                lines.push_back("Papa Bear: " + std::string(IsSpetsnazScout(u) ? "a Spetsnaz recon team of " : "an enemy recon patrol of ") +
+                                RangeText(std::max(1, u.strength - 1), u.strength + 1) +
                                 " seen near " + GridText(p) +
                                 (target ? ", making for " + target->name : std::string(", on its way back")) + ".");
                 break;
@@ -4716,6 +4723,7 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
     }
     int bestFrom = -1, bestTo = -1;
     float bestScore = -1e9f;
+    std::map<int, bool> wideGap; // (our site: the gap to it wide enough for a Spetsnaz team)
     for (const Site& ours : state.sites)
     {
         if (ours.owner != Side::West ||
@@ -4761,6 +4769,7 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
         {
             continue;
         }
+        wideGap[ours.id] = gap >= AttackGap;
         const float score = float(SiteValue(ours.features)) + (ours.id == state.baseSiteId ? 50.f : 0.f) +
                             100.f * Rand01(state) - Distance(from->pos, ours.pos) / 100.f;
         if (score > bestScore)
@@ -4778,10 +4787,26 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
     const Site* to = state.FindSite(bestTo);
     const int men = std::min(ScoutMen, Spare(*from));
     from->strength -= men;
-    const Pos start = Towards(from->pos, to->pos, 300);
+    // (through a wide gap, with helicopters: half the time a Spetsnaz team,
+    // flown in 1 km short of it)
+    const bool spetsnaz = wideGap[bestTo] && state.eastAir > 0 && EnemyPosture(state) >= 1 && Rand01(state) < 0.5f;
+    const Pos start = spetsnaz ? Towards(to->pos, from->pos, 1000) : Towards(from->pos, to->pos, 300);
+    const std::string toName = to->name;
     Unit& scout = AddUnit(state, Side::East, UnitKind::Scout, men, start, -1);
     scout.route = to->pos;
     scout.guards = bestTo;
+    if (spetsnaz)
+    {
+        scout.morale = SpetsnazScout;
+        if (Rand01(state) < 0.7f)
+        {
+            const Pos rough{start.x + (Rand01(state) - 0.5f) * 800, start.z + (Rand01(state) - 0.5f) * 800};
+            Report(state, scout, std::max(1, men - 1), men + 1, 0.5f);
+            IntelOn(state, scout).pos = rough;
+            lines.push_back("Papa Bear: an enemy helicopter was seen near " + GridText(rough) +
+                            ", inside our lines: a Spetsnaz recon team put down, we think.");
+        }
+    }
     return lines;
 }
 

@@ -764,6 +764,14 @@ constexpr float ScoutLeg = 2000, ScoutStep = 250, ScoutWatch = 1500;
 constexpr float ScoutSiteSees = 0.1f, ScoutAirSees = 0.05f, ScoutWoods = 0.35f;
 constexpr float ScoutReach = 4000; // the sites of ours his patrols go to: this near his
 constexpr int ScoutCaptureReward = 60, ScoutKillReward = 10;
+// A Spetsnaz recon team (a Scout whose morale is SpetsnazScout): through a
+// gap of AttackGap or more, once he is on guard and has helicopters, half
+// his patrols; put down by helicopter 1 km short of its target (the
+// helicopter seen 7 times in 10: a rough grid), and only a third as easy
+// to see on its way as a patrol on foot.
+constexpr float SpetsnazScout = 2.f;
+constexpr float SpetsnazScoutSeen = 0.35f;
+bool IsSpetsnazScout(const Unit& u);
 void SetWoodsProbe(std::function<bool(Pos)> woods);
 std::vector<std::string> ScoutPatrols(CampaignState& state);
 

@@ -2498,3 +2498,34 @@ TEST_CASE("Multi-prong attacks: his at two of ours at once, resources shared, th
         CHECK(t.westProng.staging == -1);
     }
 }
+
+TEST_CASE("Spetsnaz recon: through a wide gap by helicopter, 1 km short of its target, hard to see", "[campaign]")
+{
+    SetWoodsProbe(nullptr);
+    int spetsnaz = 0, patrols = 0;
+    for (uint32_t seed = 1; seed <= 40; seed++)
+    {
+        CampaignState s = Front();
+        s.rng = seed;
+        s.baseSiteId = 1;
+        s.mostTaken = 2;
+        s.eastAir = 2;
+        s.units[0].strength = 10;
+        ScoutPatrols(s);
+        for (const Unit& u : s.units)
+        {
+            if (u.kind == UnitKind::Scout && u.strength > 0)
+            {
+                patrols++;
+                if (IsSpetsnazScout(u))
+                {
+                    spetsnaz++;
+                    CHECK(std::fabs(Distance(u.pos, u.route) - 1000) < 1);
+                }
+            }
+        }
+    }
+    CHECK(patrols > 0);
+    CHECK(spetsnaz > 0);
+    CHECK(spetsnaz < patrols);
+}

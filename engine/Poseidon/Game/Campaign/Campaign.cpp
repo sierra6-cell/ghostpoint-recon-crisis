@@ -8201,10 +8201,13 @@ void BuildIntercept()
     s_crewState.clear();
     if (group)
     {
+        // (a Spetsnaz team: picked men, sharper)
+        const bool spetsnaz = scout && IsSpetsnazScout(*scout);
         static const char* const types[] = {"SoldierEB", "SoldierEMG", "SoldierEB", "SoldierEB"};
         for (int i = 0; i < men; i++)
         {
-            ::CreateUnit(group, types[i % 4], ToVector({at.x + 2.f * i, at.z}), "", 0.65f, i == 0 ? RankSergeant : RankCorporal);
+            ::CreateUnit(group, spetsnaz ? (i == men - 1 ? "SoldierESniper" : "SoldierESaboteurPipe") : types[i % 4],
+                         ToVector({at.x + 2.f * i, at.z}), "", spetsnaz ? 0.85f : 0.65f, i == 0 ? RankSergeant : RankCorporal);
         }
         ApplySquadWeaponLooks(group);
         Waypoints(group, "gpcampgroup setBehaviour \"STEALTH\"; gpcampgroup setSpeedMode \"LIMITED\"; "
@@ -8348,7 +8351,10 @@ void UpdateHunt(Pos at)
                 LOG_INFO(Mission, "Campaign: hunt: one of the crew got away");
                 continue;
             }
-            if (UnderFire::SuppressionOf(man) >= UnderFire::PinnedSuppression)
+            // (a Spetsnaz team's men give up only hurt as well)
+            const Unit* scout = s_mission.type == MissionType::Intercept ? s_state.FindUnit(s_mission.targetUnitId) : nullptr;
+            const bool hard = scout && IsSpetsnazScout(*scout);
+            if (UnderFire::SuppressionOf(man) >= UnderFire::PinnedSuppression && (!hard || man->GetTotalDammage() > 0.3f))
             {
                 bool help = false;
                 for (const Spawned& s : s_spawned)
