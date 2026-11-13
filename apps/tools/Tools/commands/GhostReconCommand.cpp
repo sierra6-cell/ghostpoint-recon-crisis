@@ -17064,7 +17064,7 @@ void SetupMod(CLI::App& gr)
                         // cockpit (its kiowa_mfd1 faces, the quarter of the texture the left
                         // screen shows) showing what his sight sees (pipScreen: World::DrawPipScreen)
                         final << "\tclass OH58: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n"
-                                 "\t\tpipScreen=\"oh58\kiowa_mfd1.paa\";\n\t\tpipFov=0.12;\n"
+                                 "\t\tpipScreen=\"oh58\\kiowa_mfd1.paa\";\n\t\tpipFov=0.12;\n"
                                  "\t\tpipScreenUV[]={0.002,0.002,0.501,0.502};\n\t};\n";
                         // the M1's and the M60's fire control (TransportFireControl.cpp): the
                         // laser rangefinder on the gunner's lights key, the M32 reticle drawn by
