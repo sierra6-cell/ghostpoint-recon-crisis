@@ -2727,6 +2727,11 @@ float Transport::EyeSight() const
 
 float Transport::SightRangeFor(const WeaponType* weapon) const
 {
+    // a fire control's guns: the range lased (the battle sight's before)
+    if (weapon && HasFireControl())
+    {
+        return _fcRange > 0 ? _fcRange : 1000.0f;
+    }
     if (!weapon || weapon->_sightRangeMax <= 0)
     {
         return 0;
@@ -2758,6 +2763,12 @@ float Transport::SightRangeFor(const WeaponType* weapon) const
 
 void Transport::StepSightRange(int step)
 {
+    if (HasFireControl())
+    {
+        _fcRange = std::clamp((_fcRange > 0 ? _fcRange : 1000.0f) + step * 100.0f, 100.0f, Type()->_laserRangeMax);
+        _fcNoReturn = false;
+        return;
+    }
     const int selected = SelectedWeapon();
     if (selected < 0 || selected >= NMagazineSlots())
     {

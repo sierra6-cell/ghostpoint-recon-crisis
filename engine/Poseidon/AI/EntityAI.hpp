@@ -913,6 +913,11 @@ class EntityAI: public Entity
 	// steps the selected weapon's sights 100 m up (+1) or down (-1) (Man; a
 	// gun's gunner, Transport)
 	virtual void StepSightRange(int step) {}
+	// a tank's fire control (Transport): its rangefinder lased (the gunner's
+	// lights key), its reticle drawn over his sight
+	virtual bool HasFireControl() const {return false;}
+	virtual bool LaseRange() {return false;}
+	virtual void DrawFireControl() {}
 
 	void OnAddImpulse(Vector3Par force, Vector3Par torque) override;
 

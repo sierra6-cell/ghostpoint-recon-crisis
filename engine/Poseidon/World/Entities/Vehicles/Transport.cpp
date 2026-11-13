@@ -1986,6 +1986,14 @@ void TransportType::Load(const ParamEntry& par)
     {
         _gunnerOpticsWide = static_cast<int>(*entry) != 0;
     }
+    if (const ParamEntry* entry = par.FindEntry("fireControl"))
+    {
+        _fireControl = *entry;
+    }
+    if (const ParamEntry* entry = par.FindEntry("laserRangeMax"))
+    {
+        _laserRangeMax = *entry;
+    }
     _commanderOpticsColor = GetPackedColor(par >> "commanderOpticsColor");
 
     _viewCommander.Load(par >> "ViewCommander");

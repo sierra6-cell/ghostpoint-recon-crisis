@@ -6,6 +6,7 @@
 #include <Poseidon/Audio/Speaker.hpp>
 
 #include <Poseidon/AI/Path/PathPlanner.hpp>
+#include <vector>
 
 namespace Poseidon
 {
@@ -589,6 +590,10 @@ class TransportType: public VehicleType
 	// the gunner's optics drawn across the whole screen, as a weapon's iron sights
 	// are (gunnerOpticsWide; else a 4:3 vignette with bars at the sides)
 	bool _gunnerOpticsWide = false;
+	// a tank's fire control (TransportFireControl.cpp): 1 the M1's (lead as the
+	// turret moves), 2 the M60's (lead set at lasing); its rangefinder's reach
+	int _fireControl = 0;
+	float _laserRangeMax = 4000;
 	PackedColor _commanderOpticsColor;
 
 	int _maxManCargo;
@@ -954,6 +959,22 @@ protected:
 	void StepSightRange(int step) override;
 	AutoArray<const WeaponType *> _sightRangeWeapon;
 	AutoArray<float> _sightRange;
+	// fire control (TransportFireControl.cpp): the lased range, the lead
+	// (rad, right and up), the sight's recent way (for the turret's rate)
+	struct FireControlSample
+	{
+		float time, yaw, pitch;
+	};
+	std::vector<FireControlSample> _fcTrack;
+	float _fcRange = 0;
+	bool _fcNoReturn = false;
+	float _fcLeadX = 0, _fcLeadY = 0;
+	bool HasFireControl() const override;
+	bool LaseRange() override;
+	void DrawFireControl() override;
+	void TrackFireControl();
+	bool FireControlRate(float over, float &yawRate, float &pitchRate) const;
+	void FireControlRound(float &speed, float &drag) const;
 	// (gunner, commander)
 	float _sightHit[2] = {0, 0};
 	bool GetProxyCamera(Matrix4 &transf, CameraType camType) const;

@@ -957,6 +957,12 @@ void EntityAI::SimulateWeaponActivity(float deltaT, SimulationImportance prec)
     }
 
     AIUnit* unit = GWorld->FocusOn();
+    // a fire control's laser rangefinder: the lights key in its gunner's sight
+    if (unit && unit == GunnerUnit() && HasFireControl() && GWorld->GetCameraType() == CamGunner &&
+        GWorld->CameraOn() == this && !GWorld->GetCameraEffect() && InputSubsystem::Instance().GetActionToDo(UAHeadlights))
+    {
+        LaseRange();
+    }
     if (unit && unit == CommanderUnit() && !unit->IsInCargo() && !GWorld->GetCameraEffect())
     {
         if (InputSubsystem::Instance().GetActionToDo(UAHeadlights))

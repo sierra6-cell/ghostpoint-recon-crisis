@@ -1809,6 +1809,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 if (_camType == CamInternal || _camType == CamGunner)
                 {
                     camAI->DrawCameraCockpit();
+                    camAI->DrawFireControl(); // (a tank's reticle, over the thermal picture too)
                 }
 
                 // the goggles' view, when they are in use (not while aiming through

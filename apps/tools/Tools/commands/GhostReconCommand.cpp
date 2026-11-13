@@ -1115,6 +1115,7 @@ fs::path GSightFolder;
 // saved as <mod>\models\<file>.p3d is put in the mod instead. Empty: off.
 fs::path GModelFolder;
 bool GMi8Built = false; // (BuildMi8 made the Mi-8: its config written)
+bool GTankSightBuilt = false; // (BuildTankSightOverlay: the M1's and M60's sight without its reticle)
 // the static NSV's seated gunner (his proxy's origin) from the gun's pivot, the
 // gun pointing -z: the Mi-8's door gunner sits the same way at his gun
 std::optional<GR::Vec3> GNsvSeatFromPivot;
@@ -8000,6 +8001,59 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
     return true;
 }
 
+// The M1's and the M60's gunner sight without its printed reticle: the stock
+// tank gunner's overlay (optika_tank_gunner) keeping only its eyepiece
+// (puskohled_lh), as data3d\optika_tank_fc.p3d. The engine draws the fire
+// control's reticle over it (TransportFireControl.cpp).
+bool BuildTankSightOverlay(const fs::path& data3d)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    const fs::path stock = data3d / "optika_tank_gunner.p3d";
+    if (!fs::exists(stock))
+    {
+        std::cerr << "  warning: no optika_tank_gunner.p3d, the tank fire control keeps the stock sight" << std::endl;
+        return false;
+    }
+    std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
+    int dropped = 0;
+    for (auto& lod : lods)
+    {
+        std::vector<bool> keep(lod.faces.size(), true);
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            keep[f] = Lower(lod.faces[f].texture).find("puskohled") != std::string::npos;
+            dropped += keep[f] ? 0 : 1;
+        }
+        std::vector<MLOD::WriterFace> faces;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            if (keep[f])
+            {
+                faces.push_back(lod.faces[f]);
+            }
+        }
+        for (auto& s : lod.selections)
+        {
+            std::vector<bool> sf;
+            for (size_t f = 0; f < s.faces.size() && f < keep.size(); f++)
+            {
+                if (keep[f])
+                {
+                    sf.push_back(s.faces[f]);
+                }
+            }
+            sf.resize(faces.size(), false);
+            s.faces = sf;
+        }
+        lod.faces = faces;
+    }
+    const auto bytes = MLOD::WriteMlod(lods);
+    std::ofstream(data3d / "optika_tank_fc.p3d", std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << "Tank sight: optika_tank_fc (" << dropped << " reticle faces left out)" << std::endl;
+    return true;
+}
+
 // The night vision goggles every soldier wears on his nvg_proxy (data3d's
 // nvg_proxy.p3d) from the user's PVS-7 (<mod>\models\pvs7.blend, built in that
 // proxy's frame, Blender's (x, y, z) the file's (x, z, y)): its two states as
@@ -8215,6 +8269,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
 
     BuildT72(grDir, cwaDir, data3d, staging);
     GMi8Built = BuildMi8(data3d, staging);
+    GTankSightBuilt = BuildTankSightOverlay(data3d);
     BuildGoggles(data3d, staging);
 
     fs::create_directories(mod / "Dta");
@@ -17003,6 +17058,19 @@ void SetupMod(CLI::App& gr)
                         // going off, white hot, black hot), on a white screen (thermalColor[])
                         final << "\tclass Air: AllVehicles\n\t{\n\t};\n\tclass Helicopter: Air\n\t{\n\t};\n"
                                  "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t};\n";
+                        // the M1's and the M60's fire control (TransportFireControl.cpp): the
+                        // laser rangefinder on the gunner's lights key, the M32 reticle drawn by
+                        // the engine (red; green through the thermal sight), the lead (the M1's
+                        // as the turret moves, the M60's set at lasing); thermal sights, green
+                        {
+                            const char* sight = GTankSightBuilt ? "optika_tank_fc" : "optika_tank_gunner";
+                            final << "\tclass M1Abrams: Tank\n\t{\n\t\tfireControl=1;\n\t\tlaserRangeMax=7990;\n"
+                                     "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
+                                  << sight << "\";\n\t};\n"
+                                  << "\tclass M60: Tank\n\t{\n\t\tfireControl=2;\n\t\tlaserRangeMax=5000;\n"
+                                     "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
+                                  << sight << "\";\n\t};\n";
+                        }
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
                                  "\"Put\"};\n\t};\n"
