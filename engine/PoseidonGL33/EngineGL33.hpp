@@ -470,6 +470,14 @@ class EngineGL33 : public Engine
     int _thermalW = 0;
     int _thermalH = 0;
     bool _thermalUnavailable = false;
+    // the cockpit screen's picture (EngineGL33_Scope.cpp: CapturePip)
+    void CapturePip() override;
+    void SetPipScreen(const Texture* screen) override { _pipScreen = screen; }
+    const Texture* _pipScreen = nullptr;
+    unsigned int _pipTex = 0;
+    unsigned int _pipFbo = 0;
+    int _pipW = 0, _pipH = 0;
+    bool _pipUnavailable = false;
     unsigned int _scopeTex[2] = {0, 0};
     unsigned int _scopeFbo[2] = {0, 0};
     unsigned int _scopeVao = 0;

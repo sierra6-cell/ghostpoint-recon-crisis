@@ -332,6 +332,117 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     camera.Adjust(GEngine);
 }
 
+void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
+{
+    const ParamEntry& par = *vehicle->GetType()->_par;
+    Camera& camera = *_scene.GetCamera();
+    const Matrix4 saved = camera.Transform();
+    // the gunner's sight: its eye (the gunner's optics point, else the pilot's
+    // view), along the gunner's weapon
+    Shape* memory = vehicle->GetShape()->MemoryLevel();
+    Vector3 eye = vehicle->Position();
+    if (memory)
+    {
+        int index = memory->FindNamedSel("gunnerview");
+        if (index < 0)
+        {
+            index = memory->FindNamedSel("pilot");
+        }
+        if (index >= 0 && memory->NamedSel(index).Size() > 0)
+        {
+            eye = vehicle->PositionModelToWorld(memory->Pos(memory->NamedSel(index)[0]));
+        }
+    }
+    // (where the gunner aims: his target, else a little down ahead)
+    Vector3 dir = vehicle->Direction() - VUp * 0.12f;
+    AIUnit* gunner = vehicle->GunnerUnit();
+    if (gunner && gunner == FocusOn())
+    {
+        const int weapon = std::max(vehicle->SelectedWeapon(), 0);
+        if (weapon < vehicle->NMagazineSlots())
+        {
+            dir = vehicle->GetWeaponDirection(weapon);
+        }
+    }
+    else if (const Target* target = vehicle->GetFireTarget(); target && target->idExact)
+    {
+        dir = target->idExact->AimingPosition() - eye;
+    }
+    if (dir.SquareSize() < 1e-4f)
+    {
+        dir = vehicle->Direction();
+    }
+    dir.Normalize();
+    if (const ParamEntry* rect = par.FindEntry("pipScreenUV"); rect && rect->GetSize() >= 4)
+    {
+        GEngine->SetPipScreenRect((*rect)[0], (*rect)[1], (*rect)[2], (*rect)[3]);
+    }
+    else
+    {
+        GEngine->SetPipScreenRect(0, 0, 1, 1);
+    }
+    Matrix4 sight;
+    sight.SetPosition(eye + dir * 1.5f);
+    sight.SetDirectionAndUp(dir, VUp);
+    float fov = 0.15f;
+    if (const ParamEntry* entry = par.FindEntry("pipFov"))
+    {
+        fov = *entry;
+    }
+    constexpr float PipDrawDistance = 2500;
+    const float savedObjectsZ = ENGINE_CONFIG.objectsZ;
+    const float drawDistance = floatMin(_scene.GetFogMaxRange(), PipDrawDistance);
+    ENGINE_CONFIG.objectsZ = floatMin(savedObjectsZ, drawDistance);
+    _scene.SetFogMaxRangeOverride(drawDistance);
+    camera.SetTransform(sight);
+    camera.SetPerspectiveForView(GEngine, 0.5f, drawDistance, fov);
+    camera.Adjust(GEngine);
+    // the thermal sight's picture, in its last mode
+    const ParamEntry* optics = par.FindEntry("thermalOptics");
+    const int thermal = optics && static_cast<int>(*optics) ? _thermalMode : 0;
+    if (thermal)
+    {
+        const LightSun* sun = _scene.MainLight();
+        const Color light = sun ? sun->Diffuse() + sun->Ambient() : Color(1, 1, 1);
+        const float level = 0.3f * light.R() + 0.59f * light.G() + 0.11f * light.B();
+        const float gain = std::clamp(0.55f / std::max(level, 0.01f), 0.3f, 20.0f);
+        GEngine->SetThermalGain(Color(gain, gain, gain));
+        Color screen(1, 1, 1);
+        if (const ParamEntry* color = par.FindEntry("thermalColor"); color && color->GetSize() >= 3)
+        {
+            screen = Color((*color)[0], (*color)[1], (*color)[2]);
+        }
+        GEngine->SetThermalScreen(screen);
+        GEngine->SetThermal(thermal);
+        GEngine->UpdateEyeAccommodation();
+        _scene.MainLightChanged();
+    }
+    _scopeSurroundingsPass = true; // (no sights' overlays drawn in it)
+    _scene.BeginObjects();
+    _scene.SelectActiveLights(nullptr);
+    CollectObjectsForDrawing(nullptr);
+    _scene.GetLandscape()->Draw(_scene);
+    GEngine->EnableReorderQueues(false);
+    GEngine->FlushQueues();
+    _scene.ObjectsDrawn();
+    GEngine->FlushQueues();
+    if (thermal)
+    {
+        GEngine->ApplyThermal();
+        GEngine->SetThermalApplied(false);
+        GEngine->SetThermal(0);
+        GEngine->UpdateEyeAccommodation();
+        _scene.MainLightChanged();
+    }
+    GEngine->CapturePip();
+    _scopeSurroundingsPass = false;
+    _scene.SetFogMaxRangeOverride(0);
+    ENGINE_CONFIG.objectsZ = savedObjectsZ;
+    camera.SetTransform(saved);
+    camera.SetPerspectiveForView(GEngine, _drawNear, _scene.GetFogMaxRange(), _drawFov);
+    camera.Adjust(GEngine);
+}
+
 // The player sees from the camera: it is on him, or on the vehicle he is in.
 static bool PlayerLooksFromCamera(Person* person)
 {
@@ -1685,6 +1796,25 @@ void World::Simulate(float deltaT, bool& enableDraw)
         if (_nvPip)
         {
             DrawScopeSurroundings(camInsideVehicle, true);
+        }
+        // a cockpit screen showing the gunner's sight (config pipScreen), seen
+        // from inside the cockpit
+        {
+            EntityAI* vehicle = dyn_cast<EntityAI>(camInsideVehicle);
+            const ParamEntry* screen = vehicle ? vehicle->GetType()->_par->FindEntry("pipScreen") : nullptr;
+            const bool show = screen && _camType == CamInternal && !_showMap && IsDisplayEnabled() &&
+                              _scene.GetLandscape() && !_cameraEffect && !_scopePip && !_nvPip;
+            if (show)
+            {
+                const RString name = *screen;
+                if (!_pipScreenTexture || _pipScreenName != name)
+                {
+                    _pipScreenTexture = GlobLoadTexture(RStringB(name));
+                    _pipScreenName = name;
+                }
+                DrawPipScreen(camInsideVehicle, vehicle);
+            }
+            GEngine->SetPipScreen(show ? _pipScreenTexture.GetRef() : nullptr);
         }
     }
 

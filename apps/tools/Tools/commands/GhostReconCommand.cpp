@@ -17060,6 +17060,12 @@ void SetupMod(CLI::App& gr)
                         // going off, white hot, black hot), on a white screen (thermalColor[])
                         final << "\tclass Air: AllVehicles\n\t{\n\t};\n\tclass Helicopter: Air\n\t{\n\t};\n"
                                  "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t};\n";
+                        // the OH-58's: a thermal sight too, and the gunner's screen in the
+                        // cockpit (its kiowa_mfd1 faces, the quarter of the texture the left
+                        // screen shows) showing what his sight sees (pipScreen: World::DrawPipScreen)
+                        final << "\tclass OH58: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n"
+                                 "\t\tpipScreen=\"oh58\kiowa_mfd1.paa\";\n\t\tpipFov=0.12;\n"
+                                 "\t\tpipScreenUV[]={0.002,0.002,0.501,0.502};\n\t};\n";
                         // the M1's and the M60's fire control (TransportFireControl.cpp): the
                         // laser rangefinder on the gunner's lights key, the M32 reticle drawn by
                         // the engine (red; green through the thermal sight), the lead (the M1's

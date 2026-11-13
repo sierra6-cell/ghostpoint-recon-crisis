@@ -541,6 +541,12 @@ class World
     // the goggles off (the naked eye at night), instead of a scope's wide view.
     // `noGain`: night vision off for the surroundings (a night sight's, not goggles')
     void DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision = false, bool noGain = false);
+    // A cockpit screen (config pipScreen, its face's texture: the OH-58's
+    // gunner screen) showing what the gunner's sight sees, day or thermal (the
+    // thermal sight's last mode): drawn first, kept by the engine (CapturePip).
+    void DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle);
+    Ref<Texture> _pipScreenTexture;
+    RString _pipScreenName;
     bool IsScopePictureInPicture() const { return _scopePip; }
     bool IsNightVisionPictureInPicture() const { return _nvPip; }
     bool ThermalAvailable() const { return _thermalAvailable; }

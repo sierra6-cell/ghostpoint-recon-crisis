@@ -649,6 +649,11 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
     // opaque-white sentinel instead — `tex.rgb * vertColor.rgb` with
     // tex=white yields vertColor, exactly matching the FF semantics.
     unsigned int handle = tex ? tex->GetHandle() : _fallbackWhiteTex;
+    // (a cockpit screen showing the gunner's sight: CapturePip's picture)
+    if (tex && _pipScreen && tex == _pipScreen && _pipTex)
+    {
+        handle = _pipTex;
+    }
     // Snapshot the GL handle into the next TL draw's record so
     // the frame layer's `EmitDraw` can rebind without crossing the GL33 layering.
     _currentDrawItem.backendTextureHandle = handle;

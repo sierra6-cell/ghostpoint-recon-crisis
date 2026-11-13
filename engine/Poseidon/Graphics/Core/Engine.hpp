@@ -919,6 +919,17 @@ class Engine : public IGraphicsEngine
     /// outside a circle (centre and radii in fractions of the screen height,
     /// fading in between the two radii), around the scope.
     virtual void CaptureScopeBackground() {}
+    /// A cockpit screen's picture (the OH-58's gunner screen): the frame drawn
+    /// so far (the gunner's sight) kept as a texture and the frame cleared; the
+    /// faces textured `screen` draw it instead of their own texture this frame.
+    virtual void CapturePip() {}
+    virtual void SetPipScreen(const Texture* screen) {}
+    // where on the screen's texture the picture goes (u0, v0, u1, v1; the rest dark)
+    void SetPipScreenRect(float u0, float v0, float u1, float v1)
+    {
+        _pipRect[0] = u0, _pipRect[1] = v0, _pipRect[2] = u1, _pipRect[3] = v1;
+    }
+    float _pipRect[4] = {0, 0, 1, 1};
     /// The view inside the circle is bent at its rim like a lens's. `tubeNoise`
     /// >= 0: night vision goggles, whose tube darkens towards its edge and adds
     /// that much grain (no overlay is drawn for them).

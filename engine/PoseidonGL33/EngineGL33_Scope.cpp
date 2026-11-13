@@ -509,3 +509,78 @@ void EngineGL33::ApplyThermal()
     GL33Bind::Invalidate();
     InvalidatePipelineCache();
 }
+
+// A cockpit screen's picture: the frame drawn so far (the gunner's sight,
+// World::DrawPipScreen) shrunk into a texture the screen's faces are drawn
+// with (SetTexture), then the frame cleared for the cockpit's view.
+void EngineGL33::CapturePip()
+{
+    if (!_glContext || _pipUnavailable)
+        return;
+    BeginScreenPass();
+    int w, h;
+    RenderTargetSize(w, h);
+    const int pw = 512, ph = 384;
+    if (!_pipTex)
+    {
+        glGenTextures(1, &_pipTex);
+        glGenFramebuffers(1, &_pipFbo);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, _pipTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pw, ph, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, _pipFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _pipTex, 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            LOG_ERROR(Graphics, "GL33: cockpit screen target incomplete; no screen picture");
+            _pipUnavailable = true;
+            glDeleteTextures(1, &_pipTex);
+            _pipTex = 0;
+            BindFrameRenderTarget();
+            return;
+        }
+        _pipW = pw;
+        _pipH = ph;
+    }
+    GLuint source = SSAAActive() ? _ssaaFbo : 0;
+    if (SSAAActive() && _msaaSamples > 1)
+    {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, _ssaaFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _ssaaResolveFbo);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        source = _ssaaResolveFbo;
+    }
+    // (the middle of the frame at the screen's 4:3; the texture's rows run top
+    // down as a picture file's do: the blit turns it over)
+    const int cw = std::min(w, h * 4 / 3), x0 = (w - cw) / 2;
+    // (into its place on the screen's texture, the rest of it dark)
+    glBindFramebuffer(GL_FRAMEBUFFER, _pipFbo);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.02f, 0.03f, 0.03f, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    const int dx0 = static_cast<int>(_pipRect[0] * _pipW), dx1 = static_cast<int>(_pipRect[2] * _pipW);
+    const int dyTop = static_cast<int>(_pipRect[1] * _pipH), dyBottom = static_cast<int>(_pipRect[3] * _pipH);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _pipFbo);
+    glBlitFramebuffer(x0, 0, x0 + cw, h, dx0, dyBottom, dx1, dyTop, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    // (opaque: the frame's alpha is not, and the screen's face is alpha-tested)
+    glBindFramebuffer(GL_FRAMEBUFFER, _pipFbo);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+    glClearColor(0, 0, 0, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    // (models are drawn with mipmapped sampling: the picture's levels made)
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _pipTex);
+    glGenerateMipmap(GL_TEXTURE_2D);
+
+    BindFrameRenderTarget();
+    Poseidon::render::clear::WithMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+}
