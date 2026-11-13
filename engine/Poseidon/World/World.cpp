@@ -387,7 +387,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     }
     else
     {
-        GEngine->SetPipScreenResolution(640, 480);
+        GEngine->SetPipScreenResolution(512, 512);
     }
     Matrix4 sight;
     sight.SetPosition(eye + dir * 1.5f);
@@ -1827,7 +1827,19 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     _pipScreenTexture = GlobLoadTexture(RStringB(name));
                     _pipScreenName = name;
                 }
-                DrawPipScreen(camInsideVehicle, vehicle);
+                // (a TV's: 30 pictures a second, pipRate[] to change it; the screen
+                // keeps the last between them)
+                float rate = 30;
+                if (const ParamEntry* entry = vehicle->GetType()->_par->FindEntry("pipRate"))
+                {
+                    rate = std::max(1.0f, static_cast<float>(*entry));
+                }
+                const float now = Glob.uiTime.toFloat();
+                if (now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
+                {
+                    _pipLastDrawn = now;
+                    DrawPipScreen(camInsideVehicle, vehicle);
+                }
             }
             GEngine->SetPipScreen(show ? _pipScreenTexture.GetRef() : nullptr);
         }

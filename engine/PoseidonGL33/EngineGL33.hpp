@@ -478,6 +478,9 @@ class EngineGL33 : public Engine
     unsigned int _pipFbo = 0;
     int _pipW = 0, _pipH = 0;
     bool _pipUnavailable = false;
+    unsigned int _pipTvProgram = 0, _pipVao = 0;
+    unsigned int _pipRawTex = 0, _pipRawFbo = 0;
+    int _pipRawW = 0, _pipRawH = 0;
     unsigned int _scopeTex[2] = {0, 0};
     unsigned int _scopeFbo[2] = {0, 0};
     unsigned int _scopeVao = 0;

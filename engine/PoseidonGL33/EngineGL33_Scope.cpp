@@ -510,6 +510,35 @@ void EngineGL33::ApplyThermal()
     InvalidatePipelineCache();
 }
 
+namespace
+{
+// A period cockpit TV: the picture turned over (the screen texture's rows run
+// top down), a little soft across, its lines darker between, a little noise.
+const char* s_psPipTvGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D image;
+uniform vec2 texel;
+uniform float lines;
+uniform float seed;
+out vec4 fragColor;
+float Hash(vec2 p)
+{
+    return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed) * 43758.5453);
+}
+void main()
+{
+    vec2 uv = vec2(vUV.x, 1.0 - vUV.y);
+    vec3 c = texture(image, uv).rgb * 0.5 + (texture(image, uv + vec2(texel.x, 0.0)).rgb +
+             texture(image, uv - vec2(texel.x, 0.0)).rgb) * 0.25;
+    float scan = 0.8 + 0.2 * abs(sin(uv.y * lines * 1.5707963));
+    c = c * scan + (Hash(floor(gl_FragCoord.xy)) - 0.5) * 0.05;
+    vec2 d = uv - 0.5;
+    c *= 1.0 - dot(d, d) * 0.6;
+    fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
+}
+)";
+} // namespace
+
 // A cockpit screen's picture: the frame drawn so far (the gunner's sight,
 // World::DrawPipScreen) shrunk into a texture the screen's faces are drawn
 // with (SetTexture), then the frame cleared for the cockpit's view.
@@ -573,9 +602,61 @@ void EngineGL33::CapturePip()
     glClear(GL_COLOR_BUFFER_BIT);
     const int dx0 = static_cast<int>(_pipRect[0] * _pipW), dx1 = static_cast<int>(_pipRect[2] * _pipW);
     const int dyTop = static_cast<int>(_pipRect[1] * _pipH), dyBottom = static_cast<int>(_pipRect[3] * _pipH);
+    // the picture shrunk to the screen's pixels, then drawn into its place as a
+    // TV shows it (PipTv: its lines, a little softness and noise)
+    const int rw = std::max(dx1 - dx0, 1), rh = std::max(dyBottom - dyTop, 1);
+    if (!_pipTvProgram)
+    {
+        _pipTvProgram = Build(s_psPipTvGLSL, "pipTv");
+        glGenVertexArrays(1, &_pipVao);
+    }
+    if (!_pipRawTex || _pipRawW != rw || _pipRawH != rh)
+    {
+        if (_pipRawTex)
+        {
+            glDeleteTextures(1, &_pipRawTex);
+            glDeleteFramebuffers(1, &_pipRawFbo);
+        }
+        glGenTextures(1, &_pipRawTex);
+        glGenFramebuffers(1, &_pipRawFbo);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, _pipRawTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, rw, rh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, _pipRawFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _pipRawTex, 0);
+        _pipRawW = rw;
+        _pipRawH = rh;
+    }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _pipFbo);
-    glBlitFramebuffer(x0, 0, x0 + cw, h, dx0, dyBottom, dx1, dyTop, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _pipRawFbo);
+    glBlitFramebuffer(x0, 0, x0 + cw, h, 0, 0, rw, rh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    if (_pipTvProgram)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, _pipFbo);
+        glViewport(dx0, dyTop, rw, rh);
+        Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+        glDisable(GL_BLEND);
+        glDisable(GL_CULL_FACE);
+        glUseProgram(_pipTvProgram);
+        glUniform2f(glGetUniformLocation(_pipTvProgram, "texel"), 1.0f / rw, 1.0f / rh);
+        glUniform1f(glGetUniformLocation(_pipTvProgram, "lines"), static_cast<float>(rh));
+        glUniform1f(glGetUniformLocation(_pipTvProgram, "seed"), static_cast<float>(GetFrameCounter() % 1000) * 0.618f);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, _pipRawTex);
+        glBindSampler(0, 0);
+        glBindVertexArray(_pipVao);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+    else
+    {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, _pipRawFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _pipFbo);
+        glBlitFramebuffer(0, 0, rw, rh, dx0, dyBottom, dx1, dyTop, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    }
     // (opaque: the frame's alpha is not, and the screen's face is alpha-tested)
     glBindFramebuffer(GL_FRAMEBUFFER, _pipFbo);
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
@@ -588,6 +669,7 @@ void EngineGL33::CapturePip()
     glGenerateMipmap(GL_TEXTURE_2D);
 
     BindFrameRenderTarget();
+    glViewport(0, 0, w, h);
     Poseidon::render::clear::WithMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     _pixelShaderSel = PSNone;
     GL33Bind::Invalidate();

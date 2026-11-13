@@ -547,6 +547,7 @@ class World
     void DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle);
     Ref<Texture> _pipScreenTexture;
     RString _pipScreenName;
+    float _pipLastDrawn = -1;
     bool IsScopePictureInPicture() const { return _scopePip; }
     bool IsNightVisionPictureInPicture() const { return _nvPip; }
     bool ThermalAvailable() const { return _thermalAvailable; }
