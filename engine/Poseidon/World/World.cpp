@@ -407,8 +407,15 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         const float level = 0.3f * light.R() + 0.59f * light.G() + 0.11f * light.B();
         const float gain = std::clamp(0.55f / std::max(level, 0.01f), 0.3f, 20.0f);
         GEngine->SetThermalGain(Color(gain, gain, gain));
+        // (the cockpit screen's own tint, the AH-64A's green: pipThermalColor[];
+        // else the sight's)
         Color screen(1, 1, 1);
-        if (const ParamEntry* color = par.FindEntry("thermalColor"); color && color->GetSize() >= 3)
+        const ParamEntry* color = par.FindEntry("pipThermalColor");
+        if (!color)
+        {
+            color = par.FindEntry("thermalColor");
+        }
+        if (color && color->GetSize() >= 3)
         {
             screen = Color((*color)[0], (*color)[1], (*color)[2]);
         }

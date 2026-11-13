@@ -17059,7 +17059,16 @@ void SetupMod(CLI::App& gr)
                         // the AH-64's gunner sight: FLIR (thermalOptics; the night vision key
                         // going off, white hot, black hot), on a white screen (thermalColor[])
                         final << "\tclass Air: AllVehicles\n\t{\n\t};\n\tclass Helicopter: Air\n\t{\n\t};\n"
-                                 "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t};\n";
+                                 "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n"
+                                 // (its crew in the Cobra's seats' poses: the addon's own are not
+                                 // made for the Ghost Recon soldiers, and its pilot's view sank with
+                                 // them; its pilot's video screen, the Cobra sight display's
+                                 // texture's lower left, showing the gunner's sight, its thermal
+                                 // picture green as the AH-64A's)
+                                 "\t\tdriverAction=\"ManActAH1Pilot\";\n\t\tgunnerAction=\"ManActAH1Gunner\";\n"
+                                 "\t\tpipScreen=\"data\\cobra_kokpit_pristr4.pac\";\n"
+                                 "\t\tpipScreenUV[]={0.014,0.536,0.578,0.977};\n\t\tpipFov=0.1;\n"
+                                 "\t\tpipThermalColor[]={0.35,1,0.3};\n\t};\n";
                         // the OH-58's: a thermal sight too, and the gunner's screen in the
                         // cockpit (its kiowa_mfd1 faces, the quarter of the texture the left
                         // screen shows) showing what his sight sees (pipScreen: World::DrawPipScreen)
