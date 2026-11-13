@@ -879,8 +879,23 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
     std::sort(recons.begin(), recons.end(), byDistance);
     // a counterattack forming up: defending the site comes first
     // (a site of ours cut off out of reach: none; its own men hold it or not)
-    if (const Unit* attack = PendingCounterattack(state); attack && !OutOfReach(state, attack->guards))
+    // (several at once: his multi-prong attack, the resources shared between them)
+    std::vector<int> hisProng;
+    for (const Unit& u : state.units)
     {
+        if (u.kind == UnitKind::Counterattack && u.strength > 0 && HisProngAttack(state, u.id))
+        {
+            hisProng.push_back(u.guards);
+        }
+    }
+    const std::vector<std::pair<int, float>> hisShares = ProngShares(state, hisProng);
+    for (const Unit& attackUnit : state.units)
+    {
+        const Unit* attack = &attackUnit;
+        if (attack->kind != UnitKind::Counterattack || attack->strength <= 0 || OutOfReach(state, attack->guards))
+        {
+            continue;
+        }
         if (const Site* site = state.FindSite(attack->guards))
         {
             MissionOffer o;
@@ -889,10 +904,20 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             o.targetUnitId = attack->id;
             o.objective = site->pos;
             o.insertion = Towards(site->pos, attack->pos, -150); // the side away from them: time to take up positions
+            for (const auto& [id, share] : hisShares)
+            {
+                if (id == site->id && hisShares.size() > 1)
+                {
+                    o.prong = 0;
+                    o.allotManpower = int(float(std::max(0, state.manpower)) * share);
+                    o.allotRequisition = int(float(std::max(0, state.requisition)) * share);
+                }
+            }
+            const int manpower = o.allotManpower >= 0 ? o.allotManpower : state.manpower;
             const Intel* known = state.FindIntel(attack->id);
             const int high = known ? known->high : attack->strength;
             o.supportWanted = SupportFor(high);
-            o.friendlySupport = std::min(o.supportWanted, std::max(0, state.manpower) / SupportTeamCost * FireTeam);
+            o.friendlySupport = std::min(o.supportWanted, std::max(0, manpower) / SupportTeamCost * FireTeam);
             Finish(o, DefendMargin);
             o.title = "Defend " + site->name;
             o.brief = "The enemy is forming up to retake " + site->name + ": intel puts " +
@@ -904,6 +929,19 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                                                " manpower)."
                                          : std::string()) +
                       (site->features ? " Strategic: " + FeatureText(site->features) + "." : std::string());
+            if (o.prong == 0)
+            {
+                std::string others;
+                for (const auto& [id, share] : hisShares)
+                {
+                    others += id != site->id && state.FindSite(id) ? (others.empty() ? "" : " and ") + state.FindSite(id)->name : "";
+                }
+                o.title += " (and " + others + ")";
+                o.brief += " He is going at " + others + " at the same time: its men hold it as best they can. "
+                           "Your share: " + std::to_string(o.allotManpower) + " manpower and " +
+                           std::to_string(o.allotRequisition) + " requisition, by what each is worth; what you leave "
+                           "unused goes to " + others + ".";
+            }
             // what comes with them
             {
                 int count[EnemyVehicleKinds] = {0, 0, 0, 0};
@@ -963,6 +1001,47 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                       "sees them.";
         }
         offers.push_back(o);
+    }
+    // our multi-prong attack, massed: one of its prongs for the player
+    if (const CampaignState::ProngPlan& p = state.westProng; p.staging >= 0 && state.turn >= p.readyTurn)
+    {
+        const Site* staging = state.FindSite(p.staging);
+        const std::vector<std::pair<int, float>> shares = ProngShares(state, p.targets);
+        for (const auto& [id, share] : shares)
+        {
+            const Site* site = state.FindSite(id);
+            const Unit* garrison = site ? state.GarrisonOf(id) : nullptr;
+            if (!staging || !site || site->owner != Side::East)
+            {
+                continue;
+            }
+            MissionOffer o;
+            o.type = MissionType::Assault;
+            o.prong = 1;
+            o.siteId = id;
+            o.targetUnitId = garrison ? garrison->id : -1;
+            o.objective = site->pos;
+            o.insertion = Towards(site->pos, staging->pos, std::min(600.f, Distance(site->pos, staging->pos) * 0.8f));
+            o.allotManpower = int(float(std::max(0, state.manpower)) * share);
+            o.allotRequisition = int(float(std::max(0, state.requisition)) * share);
+            const Intel* known = garrison ? state.FindIntel(garrison->id) : nullptr;
+            o.supportWanted = SupportFor(known ? known->high : 8);
+            o.friendlySupport = std::min(o.supportWanted, std::max(0, o.allotManpower) / SupportTeamCost * FireTeam);
+            Finish(o, AssaultMargin);
+            std::string others;
+            for (const auto& [other, s2] : shares)
+            {
+                others += other != id && state.FindSite(other) ? (others.empty() ? "" : " and ") + state.FindSite(other)->name : "";
+            }
+            o.title = "Two-pronged attack: " + site->name + " (and " + others + ")";
+            o.brief = "From " + staging->name + ", we go at " + site->name + " and " + others +
+                      " at once. Lead this one; our force at " + others + " goes in with its share. Intel puts " +
+                      (known ? RangeText(known->low, known->high) : std::string("an unknown number of")) + " enemy at " +
+                      site->name + ". Your share: " + std::to_string(o.allotManpower) + " manpower and " +
+                      std::to_string(o.allotRequisition) + " requisition, by what each is worth; what you leave unused "
+                      "goes to " + others + ".";
+            offers.push_back(o);
+        }
     }
     // his saboteurs put down this turn: stop them
     for (const Intel& i : state.intel)
@@ -1093,9 +1172,16 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             offers.push_back(o);
         }
     }
-    for (size_t i = 0; i < assaults.size() && i < 3; i++)
+    for (size_t i = 0, n = 0; i < assaults.size() && n < 3; i++)
     {
+        // (one of our multi-prong attack's: on offer as that)
+        const int id = assaults[i].offer.siteId;
+        if (std::any_of(offers.begin(), offers.end(), [&](const MissionOffer& o) { return o.prong == 1 && o.siteId == id; }))
+        {
+            continue;
+        }
         offers.push_back(assaults[i].offer);
+        n++;
     }
     // recon within reach (past the front: the two nearest, so the war never
     // stalls)
@@ -1113,16 +1199,19 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
         o.lossCost = HeldFeature(state, FeatureHospital) ? HospitalLossCost : SupportLossCost;
         // the M2 team: once 2 sites are held, for an assault, when manpower
         // allows it on top of the fire teams
+        // (a multi-prong attack's location: its share only)
+        const int manpower = o.allotManpower >= 0 ? o.allotManpower : state.manpower;
+        const int requisition = o.allotRequisition >= 0 ? o.allotRequisition : state.requisition;
         o.m2Available = o.type == MissionType::Assault && !o.landing && SitesHeld(state) >= M2TeamSites &&
                         state.rank >= DeltaRank &&
-                        state.manpower >= o.friendlySupport / FireTeam * SupportTeamCost + M2TeamCost;
+                        manpower >= o.friendlySupport / FireTeam * SupportTeamCost + M2TeamCost;
         // the air war: a Cobra of ours to go with it (the player's choice); a
         // Hind of theirs to a strategic site (always once they are on guard,
         // else half the time), or out hunting our downed crew (half the time)
         o.airAvailable = (o.type == MissionType::Assault || o.type == MissionType::Defend ||
                           o.type == MissionType::Rescue) &&
                          !o.landing && state.westAir > 0 &&
-                         state.manpower >= o.friendlySupport / FireTeam * SupportTeamCost + AirSupportCost;
+                         manpower >= o.friendlySupport / FireTeam * SupportTeamCost + AirSupportCost;
         o.airSupport = o.type == MissionType::Saboteurs ? o.airSupport
                        : (o.type == MissionType::Hunt || o.type == MissionType::Intercept) && state.westAir > 0; // (the spotter)
         o.casAvailable = CasAvailableFor(state, o);
@@ -1131,7 +1220,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
             const Site* base = state.FindSite(state.baseSiteId);
             o.artilleryAvailable = !o.landing && state.rank >= ArtilleryRank && base &&
                                    Distance(base->pos, o.objective) <= ArtilleryRange &&
-                                   state.requisition >= ArtilleryCost;
+                                   requisition >= ArtilleryCost;
         }
         const uint32_t roll = (state.seed ^ uint32_t(o.siteId + 7) * 2654435761u ^ uint32_t(state.turn) * 40503u) >> 9;
         o.enemyAir = state.eastAir > 0 &&
@@ -2155,7 +2244,8 @@ uint32_t CasAvailableFor(const CampaignState& state, const MissionOffer& offer)
     {
         const CasAircraft air = CasAircraft(a);
         const bool needsAirfield = air == CasAircraft::AH64 || air == CasAircraft::A10;
-        if ((!needsAirfield || airfield) && state.casGrounded[a] <= 0 && state.requisition >= CasCost(air))
+        const int requisition = offer.allotRequisition >= 0 ? offer.allotRequisition : state.requisition;
+        if ((!needsAirfield || airfield) && state.casGrounded[a] <= 0 && requisition >= CasCost(air))
         {
             bits |= 1u << a;
         }
@@ -3672,7 +3762,9 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         const std::vector<std::string> supply = UpdateSupply(state);
         lines.insert(lines.end(), supply.begin(), supply.end());
     }
+    ProngAfterMission(state, offer, result, lines);
     OffensivePlan(state, lines);
+    WestProngPlan(state, lines);
     state.turn++;
     // the clock: the mission itself, then rest before the next one is planned
     const int64_t before = state.minutes;
@@ -3825,6 +3917,13 @@ void ArmourTurn(CampaignState& state)
         }
     }
 }
+} // namespace
+
+namespace
+{
+bool Prevails(CampaignState& state, float ours, float theirs, bool defending); // (below: multi-prong attacks)
+int Holders(const CampaignState& state, const Site& site);
+float Prize(const CampaignState& state, const Site& s);
 } // namespace
 
 // --- the enemy's turn ---------------------------------------------------------
@@ -4024,6 +4123,32 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
             continue;
         }
         Site* site = state.FindSite(attack.guards);
+        if (site && site->owner == Side::West && HisProngAttack(state, attack.id))
+        {
+            // one of his multi-prong attacks we did not go to: the men there
+            // (and what the player left them) against it
+            const int prongs = int(state.eastProng.attacks.size());
+            const int holders = Holders(state, *site) + state.eastProng.bonusMen / std::max(1, prongs - 1);
+            const bool held = Prevails(state, float(holders), float(attack.strength), true);
+            const int cost = (held ? 2 : 4) * OtherSquadLossCost(lossCost);
+            state.manpower = std::max(0, state.manpower - cost);
+            if (held)
+            {
+                if (Unit* refuge = NearestGarrison(state, attack.pos, -1))
+                {
+                    refuge->strength += attack.strength / 2;
+                }
+                lines.push_back(site->name + " held against his attack (" + std::to_string(holders) + " of ours against " +
+                                std::to_string(attack.strength) + "; -" + std::to_string(cost) + " manpower).");
+                attack.strength = 0;
+                continue;
+            }
+            lines.push_back(site->name + " fell to his attack (" + std::to_string(holders) + " of ours against " +
+                            std::to_string(attack.strength) + "; -" + std::to_string(cost) + " manpower).");
+            attack.strength = std::max(Rearguard, attack.strength - holders / 2);
+            Occupy(state, attack, *site);
+            continue;
+        }
         if (site && site->owner == Side::West && OutOfReach(state, site->id))
         {
             // cut off, with no one able to get there: its own men against
@@ -4112,6 +4237,11 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
         off.counterFrom = -1;
         off.reserveId = -1;
     }
+    // his multi-prong attack: planned, massed, launched
+    {
+        const std::vector<std::string> prong = EastProngTurn(state);
+        lines.insert(lines.end(), prong.begin(), prong.end());
+    }
     const int count = EnemyPosture(state) >= 1 ? 2 : 1;
     std::vector<int> actedOn;
     for (int m = 0; m < count; m++)
@@ -4196,6 +4326,25 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     {
         const std::vector<std::string> ops = SpetsnazOps(state);
         lines.insert(lines.end(), ops.begin(), ops.end());
+    }
+    // our multi-prong attack broken up: we have his to answer, a
+    // counterattack on our staging site, or his saboteurs hit it
+    if (CampaignState::ProngPlan& ours = state.westProng; ours.staging >= 0)
+    {
+        const bool attacked = std::any_of(state.units.begin(), state.units.end(), [&](const Unit& u)
+                                          { return u.kind == UnitKind::Counterattack && u.strength > 0 && u.guards == ours.staging; });
+        if (attacked || !state.eastProng.attacks.empty() || ours.hit)
+        {
+            const Site* staging = state.FindSite(ours.staging);
+            lines.push_back("Papa Bear: with " +
+                            std::string(ours.hit ? "his saboteurs' work" : attacked ? "his counterattack" : "his attacks") +
+                            " to answer at " + (staging ? staging->name : std::string("our staging area")) +
+                            ", our attack on two fronts is off.");
+            ours.staging = -1;
+            ours.targets.clear();
+            ours.hit = false;
+            ours.lastTurn = state.turn;
+        }
     }
     // (a line pulled in, a force gone in: off the books, as Apply does)
     state.intel.erase(std::remove_if(state.intel.begin(), state.intel.end(),
@@ -4737,6 +4886,7 @@ std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset
     }
     state.requisition = std::max(0, state.requisition);
     state.manpower = std::max(0, state.manpower);
+    state.westProng.hit = state.westProng.hit || asset.siteId == state.westProng.staging;
     const Site* site = state.FindSite(asset.siteId);
     return {Capitalised(AssetName(asset.kind)) + " at " + (site ? site->name : std::string("the base")) +
             " destroyed by saboteurs (" + cost + ")."};
@@ -5069,6 +5219,355 @@ std::vector<int> OffensiveReconsNeeded(const CampaignState& state)
     return needed;
 }
 
+// --- the initiative: multi-prong attacks ----------------------------------------------
+
+namespace
+{
+// What a location is worth to the side going at it (its share of the
+// resources, and what the attacker looks for).
+float LocationWorth(const CampaignState& state, const Site& s)
+{
+    float worth = 40.f + float(SiteValue(s.features)) +
+                  (s.kind == SiteKind::Capital ? 80.f : s.kind == SiteKind::City ? 40.f : s.kind == SiteKind::Village ? 15.f : 0.f);
+    if (s.owner == Side::West)
+    {
+        for (const Asset& a : OurAssets(state))
+        {
+            worth += a.siteId == s.id ? 10.f : 0.f;
+        }
+        worth += std::find(state.eastKnows.begin(), state.eastKnows.end(), s.id) != state.eastKnows.end() ? 20.f : 0.f;
+    }
+    return worth;
+}
+
+// A fight decided by strength: does the side with `ours` prevail over
+// `theirs`, `defending` or not (the defender has the better of it)?
+bool Prevails(CampaignState& state, float ours, float theirs, bool defending)
+{
+    const float a = defending ? ours : ours * 0.8f, b = defending ? theirs * 0.8f : theirs;
+    return a + b > 0 && Rand01(state) < a / (a + b);
+}
+
+// Our men holding a site of ours (as CutGarrisonHolders): more with our
+// sites near it.
+int Holders(const CampaignState& state, const Site& site)
+{
+    int holders = CutGarrisonHolders;
+    for (const Site& other : state.sites)
+    {
+        holders += other.owner == Side::West && other.id != site.id && Distance(other.pos, site.pos) <= 1500 ? 2 : 0;
+    }
+    return holders;
+}
+
+// Men a share of manpower buys (fire teams at SupportTeamCost each).
+int MenFor(int manpower)
+{
+    return std::max(0, manpower) / SupportTeamCost * FireTeam;
+}
+
+void BreakUp(CampaignState::ProngPlan& plan, int turn)
+{
+    plan.staging = -1;
+    plan.targets.clear();
+    plan.readyTurn = -1;
+    plan.known = false;
+    plan.hit = false;
+    plan.lastTurn = turn;
+}
+} // namespace
+
+std::vector<std::pair<int, float>> ProngShares(const CampaignState& state, const std::vector<int>& targets)
+{
+    std::vector<std::pair<int, float>> shares;
+    float total = 0;
+    for (int id : targets)
+    {
+        const Site* s = state.FindSite(id);
+        const float w = s ? LocationWorth(state, *s) : 0.f;
+        shares.push_back({id, w});
+        total += w;
+    }
+    for (auto& [id, w] : shares)
+    {
+        w = total > 0 ? w / total : 1.f / float(shares.size());
+    }
+    return shares;
+}
+
+bool HisProngAttack(const CampaignState& state, int unitId)
+{
+    return std::find(state.eastProng.attacks.begin(), state.eastProng.attacks.end(), unitId) != state.eastProng.attacks.end();
+}
+
+std::vector<std::string> EastProngTurn(CampaignState& state)
+{
+    std::vector<std::string> lines;
+    CampaignState::ProngPlan& p = state.eastProng;
+    p.attacks.clear();
+    p.bonusMen = 0;
+    if (!state.landed)
+    {
+        return lines;
+    }
+    if (p.staging >= 0)
+    {
+        const Site* staging = state.FindSite(p.staging);
+        const bool targetsOurs = std::all_of(p.targets.begin(), p.targets.end(), [&](int id)
+                                             { const Site* t = state.FindSite(id); return t && t->owner == Side::West; });
+        if (!staging || staging->owner != Side::East || !targetsOurs)
+        {
+            BreakUp(p, state.turn);
+            return lines;
+        }
+        if (state.turn < p.readyTurn)
+        {
+            if (!p.known && Watched(state, staging->pos))
+            {
+                p.known = true;
+                lines.push_back("Papa Bear: our outposts see the enemy massing at " + staging->name +
+                                ": an attack on more than one of our sites is coming. Strike " + staging->name +
+                                " first and he will not be ready.");
+            }
+            return lines;
+        }
+        // in, at all of them at once
+        const int cap = std::min(CounterattackMax, 10 + 2 * EnemyPosture(state));
+        std::string names;
+        for (int id : p.targets)
+        {
+            Site* site = state.FindSite(id);
+            std::vector<std::pair<int, int>> taken;
+            const int men = CounterattackForce(state, *site, cap, &taken);
+            if (men < CounterattackMin)
+            {
+                continue;
+            }
+            for (const auto& [gid, n] : taken)
+            {
+                state.FindUnit(gid)->strength -= n;
+            }
+            const Pos at = Towards(site->pos, staging->pos, CounterattackFormUp);
+            const std::string name = site->name;
+            Unit& attack = AddUnit(state, Side::East, UnitKind::Counterattack, men, at, -1);
+            attack.guards = id;
+            state.armour.counterattacks++;
+            Report(state, attack, std::max(1, int(men * 0.75f)), int(std::ceil(men * 1.25f)), 0.7f);
+            p.attacks.push_back(attack.id);
+            names += (names.empty() ? "" : " and ") + name;
+        }
+        const std::string from = staging->name;
+        BreakUp(p, state.turn);
+        if (!p.attacks.empty())
+        {
+            state.lastCounterattackTurn = state.turn;
+            state.eastPressure = state.turn;
+            lines.push_back("Papa Bear: the enemy is going at " + names + " at once, from " + from +
+                            "! We can hold only one ourselves: the other is up to the men there, with what we leave them.");
+        }
+        return lines;
+    }
+    // a new plan: he has the initiative, a staging site with men to spare,
+    // and two sites of ours worth going at near enough it
+    if (EnemyPosture(state) < 1 || PendingCounterattack(state) ||
+        state.turn - state.lastCounterattackTurn < CounterattackCooldown || state.turn - p.lastTurn < ProngCooldown ||
+        state.turn - state.westPressure < ProngInitiative || Rand01(state) >= 0.5f)
+    {
+        return lines;
+    }
+    std::vector<const Site*> ours;
+    for (const Site& s : state.sites)
+    {
+        if (s.owner == Side::West && s.id != state.baseSiteId && !OutOfReach(state, s.id))
+        {
+            ours.push_back(&s);
+        }
+    }
+    float best = -1e9f;
+    int bestStaging = -1, bestA = -1, bestB = -1;
+    for (size_t i = 0; i < ours.size(); i++)
+    {
+        for (size_t j = i + 1; j < ours.size(); j++)
+        {
+            const Site& a = *ours[i];
+            const Site& b = *ours[j];
+            if (Distance(a.pos, b.pos) > 4000)
+            {
+                continue;
+            }
+            for (const Unit& g : state.units)
+            {
+                if (!EastGarrison(state, g) || Spare(g) < 4 || Distance(g.pos, a.pos) > CounterattackReach ||
+                    Distance(g.pos, b.pos) > CounterattackReach)
+                {
+                    continue;
+                }
+                const float score = LocationWorth(state, a) + LocationWorth(state, b) -
+                                    (Distance(g.pos, a.pos) + Distance(g.pos, b.pos)) / 200.f;
+                if (score > best)
+                {
+                    best = score;
+                    bestStaging = g.siteId;
+                    bestA = a.id;
+                    bestB = b.id;
+                }
+            }
+        }
+    }
+    if (bestStaging >= 0)
+    {
+        p.staging = bestStaging;
+        p.targets = {bestA, bestB};
+        p.readyTurn = state.turn + ProngMassTurns;
+        p.known = false;
+    }
+    return lines;
+}
+
+void WestProngPlan(CampaignState& state, std::vector<std::string>& lines)
+{
+    CampaignState::ProngPlan& p = state.westProng;
+    if (p.staging >= 0 || !state.landed || state.rank < OffensiveRank || state.manpower < 50 ||
+        state.turn - state.eastPressure < ProngInitiative || state.turn - p.lastTurn < ProngCooldown ||
+        state.offensive.target >= 0 || PendingCounterattack(state) || Rand01(state) >= 0.4f)
+    {
+        return;
+    }
+    // two garrisons intel knows of, small enough, near one site of ours
+    std::vector<const Unit*> theirs;
+    for (const Unit& g : state.units)
+    {
+        const Intel* i = EastGarrison(state, g) ? state.FindIntel(g.id) : nullptr;
+        if (i && i->confidence >= 0.4f && i->high <= MaxAssaultEstimate)
+        {
+            theirs.push_back(&g);
+        }
+    }
+    float best = -1e9f;
+    int bestStaging = -1, bestA = -1, bestB = -1;
+    for (const Site& s : state.sites)
+    {
+        if (s.owner != Side::West || !Supplied(state, s.id))
+        {
+            continue;
+        }
+        for (size_t i = 0; i < theirs.size(); i++)
+        {
+            for (size_t j = i + 1; j < theirs.size(); j++)
+            {
+                const Unit& a = *theirs[i];
+                const Unit& b = *theirs[j];
+                if (Distance(a.pos, s.pos) > MaxReach || Distance(b.pos, s.pos) > MaxReach)
+                {
+                    continue;
+                }
+                const Site* sa = state.FindSite(a.siteId);
+                const Site* sb = state.FindSite(b.siteId);
+                const float score = Prize(state, *sa) + Prize(state, *sb) - 3.f * float(a.strength + b.strength) -
+                                    (Distance(a.pos, s.pos) + Distance(b.pos, s.pos)) / 200.f;
+                if (score > best)
+                {
+                    best = score;
+                    bestStaging = s.id;
+                    bestA = sa->id;
+                    bestB = sb->id;
+                }
+            }
+        }
+    }
+    if (bestStaging < 0)
+    {
+        return;
+    }
+    p.staging = bestStaging;
+    p.targets = {bestA, bestB};
+    p.readyTurn = state.turn + 1 + ProngMassTurns;
+    lines.push_back("Papa Bear: we are massing at " + state.FindSite(bestStaging)->name + " for an attack on " +
+                    state.FindSite(bestA)->name + " and " + state.FindSite(bestB)->name +
+                    " at once, in two turns. Keep the enemy off " + state.FindSite(bestStaging)->name + " till then.");
+}
+
+void ProngAfterMission(CampaignState& state, const MissionOffer& offer, const MissionResult& result,
+                       std::vector<std::string>& lines)
+{
+    // his massing broken up: our attack at his staging area, or an assault of
+    // ours that took a site he has to answer
+    CampaignState::ProngPlan& his = state.eastProng;
+    if (const Site* staging = his.staging >= 0 ? state.FindSite(his.staging) : nullptr)
+    {
+        const bool fought = offer.type == MissionType::Assault || offer.type == MissionType::Defend || result.alerted;
+        const bool atStaging = fought && Distance(offer.objective, staging->pos) <= ProngStagingHit;
+        const bool answer = offer.type == MissionType::Assault && result.objectiveDone && Rand01(state) < 0.5f;
+        if (atStaging || answer)
+        {
+            lines.push_back(atStaging ? "Our attack at " + staging->name + " broke up the enemy's massing there."
+                                      : "He has our attack to answer: his massing at " + staging->name + " breaks up.");
+            BreakUp(his, state.turn);
+        }
+    }
+    if ((offer.type == MissionType::Assault && result.objectiveDone) || IsOffensive(offer))
+    {
+        state.westPressure = state.turn;
+    }
+    // defending against his multi-prong attack: what the player did not use
+    // goes to the others' defence
+    if (offer.prong == 0 && offer.allotManpower >= 0)
+    {
+        const int spent = offer.friendlySupport / FireTeam * SupportTeamCost + (offer.m2Team ? M2TeamCost : 0) +
+                          (offer.airSupport ? AirSupportCost : 0);
+        his.bonusMen += MenFor(offer.allotManpower - spent);
+    }
+    // our multi-prong attack: the prongs the player did not lead go in
+    CampaignState::ProngPlan& ours = state.westProng;
+    if (ours.staging >= 0 && state.turn >= ours.readyTurn)
+    {
+        int bonus = 0;
+        if (offer.prong == 1 && offer.allotManpower >= 0)
+        {
+            const int spent = offer.friendlySupport / FireTeam * SupportTeamCost + (offer.m2Team ? M2TeamCost : 0) +
+                              (offer.airSupport ? AirSupportCost : 0);
+            bonus = MenFor(offer.allotManpower - spent);
+        }
+        for (const auto& [id, share] : ProngShares(state, ours.targets))
+        {
+            Site* site = state.FindSite(id);
+            if (!site || (offer.prong == 1 && id == offer.siteId) || site->owner != Side::East)
+            {
+                continue;
+            }
+            Unit* garrison = const_cast<Unit*>(state.GarrisonOf(id));
+            const int force = MenFor(int(float(state.manpower) * share)) + bonus;
+            bonus = 0;
+            const int held = garrison ? garrison->strength : 0;
+            if (Prevails(state, float(force), float(held), false))
+            {
+                const int lost = std::min(force, std::max(1, held / 3));
+                if (garrison)
+                {
+                    garrison->strength = std::max(0, held - std::max(1, held / 2)); // (the rest fall back)
+                }
+                TakeSite(state, *site, lines);
+                state.manpower = std::max(0, state.manpower - lost * SupportLossCost);
+                lines.push_back("Our other prong took " + site->name + " (" + std::to_string(force) + " men against " +
+                                std::to_string(held) + "; " + std::to_string(lost) + " lost).");
+            }
+            else
+            {
+                const int lost = std::max(1, force / 2);
+                if (garrison)
+                {
+                    garrison->strength = std::max(1, held - force / 3);
+                }
+                state.manpower = std::max(0, state.manpower - lost * SupportLossCost);
+                lines.push_back("Our other prong was beaten off at " + site->name + " (" + std::to_string(force) +
+                                " men against " + std::to_string(held) + "; " + std::to_string(lost) + " lost).");
+            }
+        }
+        BreakUp(ours, state.turn);
+        state.westPressure = state.turn;
+    }
+}
+
 // --- save format ------------------------------------------------------------
 
 std::string Save(const CampaignState& s)
@@ -5131,6 +5630,22 @@ std::string Save(const CampaignState& s)
         }
         o << "\n";
     }
+    for (const auto* p : {&s.eastProng, &s.westProng})
+    {
+        o << (p == &s.eastProng ? "eastprong " : "westprong ") << p->staging << " " << p->readyTurn << " " << int(p->known)
+          << " " << p->bonusMen << " " << p->lastTurn << " " << int(p->hit) << " " << p->targets.size();
+        for (int id : p->targets)
+        {
+            o << " " << id;
+        }
+        o << " " << p->attacks.size();
+        for (int id : p->attacks)
+        {
+            o << " " << id;
+        }
+        o << "\n";
+    }
+    o << "pressure " << s.westPressure << " " << s.eastPressure << "\n";
     o << "lessons " << s.lessons.reconSpotted << " " << s.lessons.nightAssaults << " " << s.lessons.heavyGuns << " "
       << s.lessons.counterattacksFailed << " " << s.lessons.aircraftLost << " " << s.lessons.armourSeen << "\n";
     o << "casgrounded " << s.casGrounded[0] << " " << s.casGrounded[1] << " " << s.casGrounded[2] << " "
@@ -5340,6 +5855,35 @@ bool Load(const std::string& text, CampaignState& out)
                 ls >> kind >> turn;
                 a.repairs.push_back({std::clamp(kind, 0, EnemyVehicleKinds - 1), turn});
             }
+        }
+        else if (key == "eastprong" || key == "westprong")
+        {
+            CampaignState::ProngPlan& p = key == "eastprong" ? s.eastProng : s.westProng;
+            int known = 0, hit = 0;
+            size_t n = 0;
+            ls >> p.staging >> p.readyTurn >> known >> p.bonusMen >> p.lastTurn >> hit >> n;
+            p.known = known != 0;
+            p.hit = hit != 0;
+            p.targets.clear();
+            for (size_t k = 0; k < n && k < 8; k++)
+            {
+                int id = -1;
+                ls >> id;
+                p.targets.push_back(id);
+            }
+            n = 0;
+            ls >> n;
+            p.attacks.clear();
+            for (size_t k = 0; k < n && k < 8; k++)
+            {
+                int id = -1;
+                ls >> id;
+                p.attacks.push_back(id);
+            }
+        }
+        else if (key == "pressure")
+        {
+            ls >> s.westPressure >> s.eastPressure;
         }
         else if (key == "road")
         {

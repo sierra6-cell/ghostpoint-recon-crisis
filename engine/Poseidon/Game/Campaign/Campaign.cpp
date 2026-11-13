@@ -9949,6 +9949,39 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
         }
     }
 
+    // multi-prong attacks: ours (staging site and prongs), his once our
+    // outposts have seen him massing
+    auto prongs = [&](const CampaignState::ProngPlan& p, ImU32 col, const char* label)
+    {
+        const Site* staging = s_state.FindSite(p.staging);
+        if (!staging)
+        {
+            return;
+        }
+        const ImVec2 a = v.To(staging->pos);
+        d->AddCircle(a, 15, col, 0, 2.5f);
+        MapText(d, ImVec2(a.x - 20, a.y + 16), col, label);
+        for (int id : p.targets)
+        {
+            if (const Site* t = s_state.FindSite(id))
+            {
+                const ImVec2 b = v.To(t->pos);
+                const float len = std::hypot(b.x - a.x, b.y - a.y);
+                for (float k = 0; k + 6 < len; k += 12)
+                {
+                    d->AddLine(ImVec2(a.x + (b.x - a.x) * k / len, a.y + (b.y - a.y) * k / len),
+                               ImVec2(a.x + (b.x - a.x) * (k + 6) / len, a.y + (b.y - a.y) * (k + 6) / len), col, 2);
+                }
+                d->AddCircle(b, 12, col, 0, 2);
+            }
+        }
+    };
+    prongs(s_state.westProng, Friendly, "our staging");
+    if (s_state.eastProng.known)
+    {
+        prongs(s_state.eastProng, Hostile, "enemy massing");
+    }
+
     if (offer)
     {
         const ImVec2 c = v.To(offer->centre);
@@ -10396,6 +10429,32 @@ void DrawStrategic()
     {
         return;
     }
+    // the initiative: our multi-prong attack massing, his once seen
+    auto prongText = [&](const CampaignState::ProngPlan& p, bool ours)
+    {
+        const Site* staging = s_state.FindSite(p.staging);
+        if (!staging || (!ours && !p.known))
+        {
+            return;
+        }
+        std::string targets;
+        for (int id : p.targets)
+        {
+            targets += (targets.empty() ? "" : " and ") + (s_state.FindSite(id) ? s_state.FindSite(id)->name : std::string("?"));
+        }
+        const int turns = std::max(0, p.readyTurn - s_state.turn);
+        ImGui::TextColored(ImColor(ours ? Friendly : Hostile), "%s",
+                           (ours ? "Our attack on " + targets + " massing at " + staging->name
+                                 : "The enemy massing at " + staging->name + " to go at " + targets)
+                               .c_str());
+        ImGui::TextColored(ImColor(Dim), "    %s",
+                           turns ? ("goes in " + std::string(turns == 1 ? "next turn" : "in " + std::to_string(turns) + " turns") +
+                                    (ours ? ": keep him off " + staging->name : ": strike " + staging->name + " first to break it up"))
+                                       .c_str()
+                                 : "goes in now");
+    };
+    prongText(s_state.westProng, true);
+    prongText(s_state.eastProng, false);
     // our assets, and which of them the enemy knows of (his saboteurs' targets)
     if (const std::vector<Asset> assets = OurAssets(s_state); !assets.empty())
     {

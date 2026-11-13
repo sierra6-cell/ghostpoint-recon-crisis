@@ -2,6 +2,7 @@
 #include <Poseidon/Game/Campaign/CampaignModel.hpp>
 
 #include <algorithm>
+#include <iterator>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -2416,5 +2417,84 @@ TEST_CASE("Offensive: the high-value objective last, lesser ones on the way, non
     {
         const Site* on = s.FindSite(id);
         CHECK((id == s.offensive.target || !(on->features || on->kind == SiteKind::City || on->kind == SiteKind::Capital)));
+    }
+}
+
+TEST_CASE("Multi-prong attacks: his at two of ours at once, resources shared, the other decided; ours; broken up",
+          "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    s.mostTaken = 2; // (on guard)
+    s.manpower = 60;
+    s.requisition = 300;
+    s.sites.push_back({6, "North Post", SiteKind::Village, {2000, 7500}, Side::West});
+    s.sites.push_back({7, "South Post", SiteKind::Local, {2000, 4500}, Side::West, -1, FeatureFuel});
+    s.units[0].strength = 20; // Near: men to spare
+    // his plan, massed: both go in at once
+    s.eastProng.staging = 2;
+    s.eastProng.targets = {6, 7};
+    s.eastProng.readyTurn = s.turn;
+    const std::vector<std::string> launched = EastProngTurn(s);
+    REQUIRE(s.eastProng.attacks.size() == 2);
+    CHECK(Says(launched, "at once"));
+    // a Defend for each, the resources shared by worth
+    const std::vector<MissionOffer> offers = Offers(s);
+    std::vector<MissionOffer> defends;
+    std::copy_if(offers.begin(), offers.end(), std::back_inserter(defends),
+                 [](const MissionOffer& o) { return o.type == MissionType::Defend; });
+    REQUIRE(defends.size() == 2);
+    CHECK(defends[0].prong == 0);
+    CHECK(defends[0].allotManpower + defends[1].allotManpower <= s.manpower);
+    CHECK(defends[0].allotManpower + defends[1].allotManpower >= s.manpower - 1);
+    const MissionOffer& fuel = defends[0].siteId == 7 ? defends[0] : defends[1];
+    const MissionOffer& other = defends[0].siteId == 7 ? defends[1] : defends[0];
+    CHECK(fuel.allotManpower > other.allotManpower); // (the fuel station is worth more)
+    CHECK(fuel.title.find("(and North Post)") != std::string::npos);
+    // the player holds the fuel station; the other is decided by strength
+    MissionResult held;
+    held.objectiveDone = true;
+    CampaignState after = s;
+    Apply(after, fuel, held);
+    const std::vector<std::string> lines = EnemyTurn(after);
+    CHECK((Says(lines, "North Post held against his attack") || Says(lines, "North Post fell to his attack")));
+    CHECK(after.eastProng.attacks.empty());
+    {
+        CampaignState back;
+        REQUIRE(Load(Save(s), back));
+        CHECK(back.eastProng.attacks == s.eastProng.attacks);
+    }
+    // his massing broken up by our attack at his staging area
+    {
+        CampaignState t = Front();
+        t.baseSiteId = 1;
+        t.eastProng.staging = 2;
+        t.eastProng.targets = {1};
+        t.eastProng.readyTurn = t.turn + 2;
+        MissionOffer near;
+        near.type = MissionType::Assault;
+        near.siteId = 2;
+        near.objective = t.sites[1].pos;
+        std::vector<std::string> out;
+        ProngAfterMission(t, near, MissionResult(), out);
+        CHECK(t.eastProng.staging == -1);
+        CHECK(Says(out, "broke up the enemy's massing"));
+    }
+    // ours, massed: a prong for the player, the other decided after
+    {
+        CampaignState t = Front();
+        t.baseSiteId = 1;
+        t.manpower = 80;
+        t.westProng.staging = 1;
+        t.westProng.targets = {2, 4};
+        t.westProng.readyTurn = t.turn;
+        const std::vector<MissionOffer> ours = Offers(t);
+        const auto prong = std::find_if(ours.begin(), ours.end(), [](const MissionOffer& o) { return o.prong == 1; });
+        REQUIRE(prong != ours.end());
+        CHECK(prong->title.rfind("Two-pronged attack: ", 0) == 0);
+        std::vector<std::string> out;
+        ProngAfterMission(t, *prong, MissionResult(), out);
+        CHECK((Says(out, "Our other prong took") || Says(out, "Our other prong was beaten off")));
+        CHECK(t.westProng.staging == -1);
     }
 }

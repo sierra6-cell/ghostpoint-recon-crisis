@@ -259,6 +259,11 @@ struct MissionOffer
     float gap = -1;
     bool roadIn = true;
     int rideCost = 0;
+    // a multi-prong attack's (ProngShares): which (0 his, which we defend
+    // against; 1 ours), and this location's share of manpower and
+    // requisition (-1: the whole of them)
+    int prong = -1;
+    int allotManpower = -1, allotRequisition = -1;
 };
 
 // The recon report (sent from the map's radio on a recon): what was seen,
@@ -516,6 +521,21 @@ struct CampaignState
         int recentLosses = 0;
         int counterattacks = 0;
     } armour;
+    // the initiative: each side's multi-prong attack (ProngPlan), and the
+    // turn each last made the other answer it (an attack of ours he had to
+    // answer; one of his we had to)
+    struct ProngPlan
+    {
+        int staging = -1;         // the site it is massed at (-1: none planned)
+        std::vector<int> targets; // the sites it goes at, at once
+        int readyTurn = -1;       // the turn it goes in
+        bool known = false;       // (his) our outposts have seen the massing
+        std::vector<int> attacks; // (his) the counterattacks it launched
+        int bonusMen = 0;         // the player's unused share, to the other locations (men)
+        int lastTurn = -100;      // the last one launched or broken up
+        bool hit = false;         // (ours) its staging area's assets hit by his saboteurs
+    } eastProng, westProng;
+    int westPressure = -100, eastPressure = -100;
     std::vector<std::string> log;
     std::vector<std::string> unlocked; // the armory's items bought (ArmoryItem::id)
     std::vector<RosterEntry> roster;   // the team's classes and loadouts, kept from mission to mission
@@ -792,6 +812,35 @@ constexpr float SpetsnazInsert = 1500;
 constexpr int SpetsnazCooldown = 3;
 constexpr int SaboteurCaptureReward = 100, SaboteurKillReward = 15;
 std::vector<std::string> SpetsnazOps(CampaignState& state);
+
+// The initiative and multi-prong attacks (both sides). A commander with the
+// initiative (the other has not made him answer an attack for
+// ProngInitiative turns) plans to go at two of the other side's sites at
+// once: he masses at a staging site of his for ProngMassTurns (our outposts
+// seeing it when it is watched), then both go in the same turn. Of his, the
+// player defends one; the other is decided by the strength there (our men
+// holding it, more with sites of ours near, and the player's unused share)
+// against the attack's. Of ours, the player leads one; the other is our
+// force (its share) against the garrison. Manpower and requisition are
+// shared between the locations by their worth (ProngShares): the player
+// spends only his location's share, and what he leaves goes to the other.
+// A plan is broken up when its commander has to answer the other side: his,
+// by an attack of ours at his staging area (always) or an assault of ours
+// that took a site (half the time); ours, by his counterattack on our
+// staging site, his saboteurs hitting the assets there, or his own
+// multi-prong attack.
+constexpr int ProngMassTurns = 2, ProngCooldown = 5, ProngInitiative = 2;
+constexpr float ProngStagingHit = 1500; // an attack this near his staging site breaks up his massing
+std::vector<std::pair<int, float>> ProngShares(const CampaignState& state, const std::vector<int>& targets);
+bool HisProngAttack(const CampaignState& state, int unitId);
+// His plan each enemy turn (EnemyTurn): planned, massed, launched.
+std::vector<std::string> EastProngTurn(CampaignState& state);
+// Ours planned (Apply, after the turn).
+void WestProngPlan(CampaignState& state, std::vector<std::string>& lines);
+// After a mission (Apply): plans broken up, our other prongs decided, the
+// player's unused share passed on.
+void ProngAfterMission(CampaignState& state, const MissionOffer& offer, const MissionResult& result,
+                       std::vector<std::string>& lines);
 
 // The friendly support sent with the team against `enemy` (intel's high
 // estimate), in fire teams of 4: none against 5 or fewer, one against up to
