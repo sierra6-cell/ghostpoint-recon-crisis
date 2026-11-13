@@ -316,6 +316,8 @@ class HelicopterAuto: public Helicopter
 	void EngineOff() override;
 	void EngineOffAction() override;
 	bool EngineIsOn() const override;
+	// (a door gunner aiming down his gun: out of the door)
+	float OpticsRestYaw(const Person* man) const override { return man && man == _gunner ? Type()->_turret._neutralYRot : 0.0f; }
 
 	void StopRotor();
 

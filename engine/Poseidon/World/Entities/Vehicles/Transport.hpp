@@ -937,6 +937,8 @@ protected:
 	Texture *GetFlagTexture() override;
 
 	virtual bool GetOpticsCamera(Matrix4 &transf, CameraType camType) const;
+	// the way a crewman's optics look at rest, from forward (a door gun's sight: out of the door)
+	virtual float OpticsRestYaw(const Person* man) const { return 0; }
 	// The gunner's and commander's sights (their optics' eye points, turning
 	// with the turret): struck from outside within EffectTuning::SightHitRadius,
 	// worn by `hit` (a bullet's damage, by its energy) / SightArmor; a sight

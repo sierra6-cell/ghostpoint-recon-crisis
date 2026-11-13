@@ -2673,7 +2673,7 @@ bool Transport::GetOpticsCamera(Matrix4& transf, CameraType camType) const
 
     Shape* memory = _shape->MemoryLevel();
     transf.SetPosition(memory->Pos(memory->NamedSel(index)[0]));
-    transf.SetOrientation(M3Identity);
+    transf.SetOrientation(Matrix3(MRotationY, OpticsRestYaw(man)));
     AnimateMatrix(transf, _shape->FindMemoryLevel(), index);
     return true;
 }

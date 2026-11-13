@@ -7722,6 +7722,7 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
     // the gun's muzzle: its point furthest out along the way it points (from
     // its swivel, level)
     MLOD::WriterLod::Point muzzle = pivot;
+    float boreY = pivot.y;
     {
         float best = -1;
         for (const auto& b : gun->positions)
@@ -7734,7 +7735,23 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                 muzzle = p;
             }
         }
+        boreY = muzzle.y;
         muzzle.y = pivot.y;
+    }
+    // the gunner's eye when he aims down the gun: behind its rear end, a little
+    // above the bore (the sight line), turning and elevating with it
+    MLOD::WriterLod::Point eye = pivot;
+    {
+        const float len = std::hypot(muzzle.x - pivot.x, muzzle.z - pivot.z);
+        const float ux = len > 0 ? (muzzle.x - pivot.x) / len : 1, uz = len > 0 ? (muzzle.z - pivot.z) / len : 0;
+        float rear = 0;
+        for (const auto& b : gun->positions)
+        {
+            const MLOD::WriterLod::Point p = toFile(b.data());
+            rear = std::min(rear, (p.x - pivot.x) * ux + (p.z - pivot.z) * uz);
+        }
+        const float back = rear - 0.12f;
+        eye = {pivot.x + ux * back, boreY + 0.09f, pivot.z + uz * back, 0};
     }
     // textures to gr\v
     std::map<int, std::string> textureOf;
@@ -7929,20 +7946,8 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                 const float nx = rx * c - rz * sn, nz = rx * sn + rz * c;
                 lod.points[p] = {stand.x + nx, stand.y + (lod.points[p].y - origin.y), stand.z + nz, lod.points[p].flags};
             }
-            for (auto& t : lod.selections)
-            {
-                if (t.name == "otocnsv")
-                {
-                    for (size_t p : idx)
-                    {
-                        t.pointWeights[p] = 1;
-                    }
-                    for (size_t f = 0; f < lod.faces.size(); f++)
-                    {
-                        t.faces[f] = t.faces[f] || (f < s.faces.size() && s.faces[f]);
-                    }
-                }
-            }
+            // (he stays where he sits as the gun turns, as the UH-60's door
+            // gunner: the gun would take him through the cabin's walls)
         }
     }
     // the memory points
@@ -7984,6 +7989,7 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
         addPoint("osa_hlaven_nsv", pivot, {"otocnsv"});
         addPoint("usti nsv", muzzle, {"otocnsv", "otochlavennsv"});
         addPoint("konec nsv", pivot, {"otocnsv", "otochlavennsv"});
+        addPoint("gunnerview", eye, {"otocnsv", "otochlavennsv"});
     }
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / "gr_mi8.p3d", std::ios::binary | std::ios::trunc)
@@ -16773,10 +16779,10 @@ void SetupMod(CLI::App& gr)
                              "\tclass Helicopter: Air\n\t{\n\t\tcargoProxyOffset[]={0,-0.1,0};\n\t};\n";
                     // the Mi-8 (BuildMi8): the Mi-17 with the user's door NSV, its
                     // gunner at it, 50-round boxes; the gun elevates from -60 to +15
-                    // and turns 35 degrees toward the nose (minTurn), 10 toward the
-                    // tail: further, the gun hits the door's frame and the gunner,
-                    // turning with it, the cabin's front wall or the side bench
-                    // (measured against mi8_hip.blend's mi17_hip_LOD0)
+                    // and turns 70 degrees toward the nose (minTurn), 45 toward the
+                    // tail: further, it hits the door's frame (measured against
+                    // mi8_hip.blend's mi17_hip_LOD0). The gunner stays put (the UH-60
+                    // MG's way); aimed down the gun, the view rides on it (gunnerview)
                     if (GMi8Built)
                     {
                         stock << "\tclass Mi17: Helicopter\n\t{\n\t};\n"
@@ -16784,9 +16790,10 @@ void SetupMod(CLI::App& gr)
                                  "\t\tweapons[]={\"GR_NSVT\"};\n"
                                  "\t\tmagazines[]={\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\"};\n"
                                  "\t\tgunnerAction=\"ManActGRNSVGunner\";\n\t\tgunnerUsesPilotView=0;\n"
+                                 "\t\tgunnerOpticsModel=\"optika_empty\";\n"
                                  "\t\tclass Turret\n\t\t{\n\t\t\tgunAxis=\"osa_hlaven_nsv\";\n\t\t\tturretAxis=\"osa_nsv\";\n"
                                  "\t\t\tgunBeg=\"usti nsv\";\n\t\t\tgunEnd=\"konec nsv\";\n\t\t\tsoundServo[]={};\n"
-                                 "\t\t\tminElev=-60;\n\t\t\tmaxElev=15;\n\t\t\tminTurn=-35;\n\t\t\tmaxTurn=10;\n"
+                                 "\t\t\tminElev=-60;\n\t\t\tmaxElev=15;\n\t\t\tminTurn=-70;\n\t\t\tmaxTurn=45;\n"
                                  "\t\t\tneutralFromGun=1;\n\t\t\tbody=\"otocnsv\";\n\t\t\tgun=\"otochlavennsv\";\n\t\t};\n\t};\n";
                     }
                     // the A-10's pilot: a pistol only (GR_SoldierWJetPilot)
