@@ -77,10 +77,11 @@ class Turret
 	void GunBroken(const TurretType &type);
 	void TurretBroken(const TurretType &type);
 
+	// (planes: 2 both, 1 the gun's elevation only, 0 none: the gun moves with the hull)
 	void Stabilize
 	(
 		const Object *obj,
-		const TurretType &type, Matrix3Val oldTrans, Matrix3Val newTrans
+		const TurretType &type, Matrix3Val oldTrans, Matrix3Val newTrans, int planes = 2
 	);
 	bool Aim(const TurretType &type, Vector3Val relDir);
 	Matrix3 GetAimWanted() const;
@@ -870,6 +871,10 @@ protected:
 		int level, const ManProxy &proxy, Matrix4 &proxyTransform
 	) const;
 	
+	// a commander laying the gunner's gun where he looks (the T-72's and T-80's:
+	// config commanderOverride), the fire button held in his sight
+	virtual bool CommanderOverride() const {return false;}
+	virtual void CommanderLay(bool held, Vector3Par dir, Target *target) {}
 	bool IsManualFire() const {return _manualFire;}
 
 	bool IsProxyHidden() const {return IsCommanderHidden();}
@@ -983,6 +988,8 @@ protected:
 	bool FireControlRate(float over, float &yawRate, float &pitchRate) const;
 	void FireControlRound(float &speed, float &drag) const;
 	void DrawBradleySight(float w, float h, float mil);
+	void DrawVulcanSight(float w, float h, float mil, float perRad);
+	bool _fcRadar = false; // (the Vulcan's ranging radar on)
 	// (gunner, commander)
 	float _sightHit[2] = {0, 0};
 	bool GetProxyCamera(Matrix4 &transf, CameraType camType) const;

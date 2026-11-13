@@ -54,6 +54,14 @@ void TankType::Load(const ParamEntry& par)
     {
         _commanderWeapon = *weapon;
     }
+    if (const ParamEntry* entry = par.FindEntry("stabilization"))
+    {
+        _stabilization = *entry;
+    }
+    if (const ParamEntry* entry = par.FindEntry("commanderOverride"))
+    {
+        _commanderOverride = static_cast<int>(*entry) != 0;
+    }
 }
 
 void TankType::InitShape()
@@ -624,9 +632,9 @@ void Turret::AnimateMatrix(const TurretType& type, Matrix4& mat, const Object* o
     }
 }
 
-void Turret::Stabilize(const Object* obj, const TurretType& type, Matrix3Val oldTrans, Matrix3Val newTrans)
+void Turret::Stabilize(const Object* obj, const TurretType& type, Matrix3Val oldTrans, Matrix3Val newTrans, int planes)
 {
-    if (_gunStabilized && type._yAxisIndex >= 0)
+    if (_gunStabilized && type._yAxisIndex >= 0 && planes > 0)
     {
         // (where the gun points: its way at rest, a door gun's out of the door,
         // elevated and turned)
@@ -645,7 +653,10 @@ void Turret::Stabilize(const Object* obj, const TurretType& type, Matrix3Val old
 
         float yRotNew = AngleDifference(-atan2(gunDirNew.X(), gunDirNew.Z()), type._neutralYRot);
         float xRotNew = atan2(gunDirNew.Y(), gunDirNew.SizeXZ());
-        _yRot += AngleDifference(yRotNew, _yRot);
+        if (planes >= 2)
+        {
+            _yRot += AngleDifference(yRotNew, _yRot);
+        }
         _xRot += AngleDifference(xRotNew, _xRot);
 
         Limit(_xRot, type._minElev, type._maxElev);

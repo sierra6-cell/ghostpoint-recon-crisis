@@ -61,6 +61,12 @@ class TankType: public TankOrCarType
 	// on its cupola), fired from "usti nsv" along "konec nsv" to "usti nsv",
 	// turning and elevating with the commander's turret
 	RStringB _commanderWeapon;
+	// the gun's stabilization (stabilization: 2 in both planes, 1 the elevation
+	// only, the T-55's; 0 none, the BMP-1's, M113's, Vulcan's: the gun moves
+	// with the hull); its commander can lay the gun (commanderOverride: the
+	// T-72's, T-80's)
+	int _stabilization = 2;
+	bool _commanderOverride = false;
 	Vector3 _comGunPos = VZero, _comGunDir = VForward;
 	// infrared searchlights: "ir commander" (on the cupola) and "ir gunner" (by
 	// the gun), seen only through night vision
@@ -262,6 +268,15 @@ class Tank: public TankOrCar
 	bool CommanderMansGun() const override;
 	bool CommandersWeapon(int weapon) const override {return weapon >= 0 && weapon == CommanderGunSlot();}
 	bool MissileSight(Vector3& from, Vector3& dir) const override;
+	// on the move, an AI gunner's spread with an unstabilized gun
+	float MovingFireSpread() const override;
+	// the commander laying the gun (CommanderLay): where he looks, held
+	bool CommanderOverride() const override;
+	void CommanderLay(bool held, Vector3Par dir, Target *target) override;
+	void CommanderLayGun();
+	bool _comLay = false, _comLayFired = false;
+	Vector3 _comLayDir = VForward;
+	OLink<EntityAI> _comLayTarget;
 	Vector3 _guideSight = VZero; // the player gunner's aim (MissileSight)
 	Vector3 GetWeaponCenter( int weapon ) const override;
 

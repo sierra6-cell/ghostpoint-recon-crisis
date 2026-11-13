@@ -350,6 +350,10 @@ void Tank::MoveWeapons(float deltaT)
             {
                 _mainTurret._gunStabilized = true;
             }
+            if (_comLay)
+            {
+                CommanderLayGun();
+            }
             _mainTurret.MoveWeapons(Type()->_mainTurret, unit, deltaT);
         }
     }
@@ -672,9 +676,87 @@ void Tank::ObjectContact(Frame& moveTrans, Vector3Par wCenter, float deltaT, Vec
 extern bool disableSimpleSim;
 #endif
 
+float Tank::MovingFireSpread() const
+{
+    const int planes = Type()->_stabilization;
+    if (planes >= 2)
+    {
+        return 1;
+    }
+    return 1 + std::min(Speed().Size() * (planes == 1 ? 0.12f : 0.3f), 5.0f);
+}
+
+bool Tank::CommanderOverride() const
+{
+    return Type()->_commanderOverride;
+}
+
+void Tank::CommanderLay(bool held, Vector3Par dir, Target* target)
+{
+    if (!held)
+    {
+        _comLay = _comLayFired = false;
+        return;
+    }
+    if (!_comLay)
+    {
+        _comLay = true;
+        _comLayFired = false;
+        // (what he looks at becomes the gunner's target)
+        _comLayTarget = target ? target->idExact : nullptr;
+        if (target)
+        {
+            SendTarget(target);
+        }
+    }
+    _comLayDir = dir;
+}
+
+// The gun laid where the commander looks; the gunner told to fire as soon as
+// it is there.
+void Tank::CommanderLayGun()
+{
+    const Vector3 relDir(VMultiply, DirWorldToModel(), _comLayDir);
+    _mainTurret.Aim(Type()->_mainTurret, relDir);
+    if (!_comLayFired && std::fabs(AngleDifference(_mainTurret._yRotWanted, _mainTurret._yRot)) < 0.006f &&
+        std::fabs(_mainTurret._xRotWanted - _mainTurret._xRot) < 0.006f)
+    {
+        // the gunner fires the selected gun (once it is loaded)
+        const int weapon = std::max(SelectedWeapon(), 0);
+        if (weapon >= NMagazineSlots() || CommandersWeapon(weapon) || !GetWeaponLoaded(weapon) ||
+            !FireWeapon(weapon, _comLayTarget))
+        {
+            return;
+        }
+        _comLayFired = true;
+        LOG_INFO(AI, "Commander lay: the gun on, the gunner fires");
+    }
+}
+
 void Tank::StabilizeTurrets(Matrix3Val oldTrans, Matrix3Val newTrans, Matrix3Val oldTurretTrans)
 {
-    _mainTurret.Stabilize(this, Type()->_mainTurret, oldTrans, newTrans);
+    _mainTurret.Stabilize(this, Type()->_mainTurret, oldTrans, newTrans, Type()->_stabilization);
+    // the player gunner's aim (held in the world by the sight's cursor) carried
+    // with the hull in the planes the gun is not stabilized in: none, the
+    // BMP-1's; the traverse, the T-55's (its elevation held)
+    const int planes = Type()->_stabilization;
+    AbstractUI* ui = GWorld->UI();
+    AIUnit* gunner = GunnerUnit();
+    if (planes < 2 && ui && gunner && gunner == GWorld->FocusOn() && ui->GetCursorMode())
+    {
+        const Vector3 aim = ui->GetWorldCursor();
+        const Vector3 carried = newTrans * (oldTrans.InverseRotation() * aim);
+        Vector3 moved = carried;
+        if (planes == 1)
+        {
+            // (the new traverse, the old elevation)
+            const float flat = std::sqrt(carried.X() * carried.X() + carried.Z() * carried.Z());
+            const float up = aim.Y();
+            const float across = std::sqrt(std::max(0.0f, 1 - up * up));
+            moved = flat > 1e-4f ? Vector3(carried.X() / flat * across, up, carried.Z() / flat * across) : aim;
+        }
+        ui->SetWorldCursor(moved.Normalized());
+    }
     // stabilize with relation to mainTurret
     Matrix3 newTurretTrans = Poseidon::BuildCommanderTankTurretStabilizationFrame(Type()->_comTurretOnMainTurret,
                                                                                   newTrans, TurretTransform());

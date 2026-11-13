@@ -17051,9 +17051,10 @@ void SetupMod(CLI::App& gr)
                         // sights, not a periscope: no bars at the sides)
                         final << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n"
                                  "\tclass RussianTank: Tank\n\t{\n\t};\n"
-                                 "\tclass T80: RussianTank\n\t{\n\t\tmagazines[]={\"Heat120\",\"Shell120\",\"GR_Svir120\","
+                                 "\tclass T80: RussianTank\n\t{\n\t\tcommanderOverride=1;\n"
+                                 "\t\tmagazines[]={\"Heat120\",\"Shell120\",\"GR_Svir120\","
                                  "\"MachineGun12_7\"};\n\t};\n"
-                                 "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t};\n"
+                                 "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t\tstabilization=0;\n\t};\n"
                                  "\tclass M2StaticMG: M113\n\t{\n\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n\t};\n";
                         // the AH-64's gunner sight: FLIR (thermalOptics; the night vision key
                         // going off, white hot, black hot), on a white screen (thermalColor[])
@@ -17076,12 +17077,22 @@ void SetupMod(CLI::App& gr)
                                   << "\tclass M60: Tank\n\t{\n\t\tfireControl=2;\n\t\tlaserRangeMax=5000;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n" << tankView << "\t};\n"
-                                  << "\tclass Bradley: M113\n\t{\n\t\tfireControl=3;\n\t\tlaserRangeMax=3990;\n"
+                                  << "\tclass Bradley: M113\n\t{\n\t\tstabilization=2;\n\t\tfireControl=3;\n\t\tlaserRangeMax=3990;\n"
                                      "\t\tmissileSightOffset[]={-2.9,2.84};\n\t\tthermalOptics=1;\n"
                                      "\t\tthermalColor[]={1,0.3,0.25};\n\t\tgunnerOpticsModel=\""
                                   << sight
                                   << "\";\n\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.175;\n"
                                      "\t\t\tminFov=0.058;\n\t\t\tmaxFov=0.175;\n\t\t};\n\t};\n";
+                            // the Vulcan's lead-computing sight with its ranging radar (fireControl=4);
+                            // stabilization (Tank: 2 both planes, the default): none on the BMP-1,
+                            // the M113 (above) and the Vulcan, the gun's elevation only on the T-55;
+                            // the T-72's and T-80's commander lays the gun (commanderOverride)
+                            final << "\tclass Vulcan: M113\n\t{\n\t\tfireControl=4;\n\t\tgunnerOpticsModel=\"" << sight
+                                  << "\";\n\t};\n"
+                                     "\tclass BMP: APC\n\t{\n\t\tstabilization=0;\n\t};\n"
+                                     "\tclass BMP2: BMP\n\t{\n\t\tstabilization=2;\n\t};\n"
+                                     "\tclass T55G: Tank\n\t{\n\t\tstabilization=1;\n\t};\n"
+                                     "\tclass T72: RussianTank\n\t{\n\t\tcommanderOverride=1;\n\t};\n";
                         }
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","

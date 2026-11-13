@@ -943,7 +943,17 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         }
         else if (!isGunner && transport)
         {
-            if (transport->IsManualFire())
+            // a T-72's or T-80's commander turned in, looking through his sight:
+            // the fire button held lays the gun where he looks and orders the
+            // gunner to fire once it is there (commanderOverride)
+            if (unit == transport->CommanderUnit() && transport->CommanderOverride() && transport->IsCommanderHidden() &&
+                GWorld->GetCameraType() == CamGunner && !GWorld->HasMap() && GScene && GScene->GetCamera())
+            {
+                const bool held = input.GetAction(UAFire) > 0 || input.GetFire() || input.GetMouseL() ||
+                                  (std::getenv("GP_TEST_COMLAY") && Glob.time.toFloat() > std::atof(std::getenv("GP_TEST_COMLAY"))); // (tests: held from then)
+                transport->CommanderLay(held, GScene->GetCamera()->Direction(), _target);
+            }
+            else if (transport->IsManualFire())
             {
                 int weapon = vehicle->SelectedWeapon();
                 weapon = ValidateWeapon(vehicle, weapon);

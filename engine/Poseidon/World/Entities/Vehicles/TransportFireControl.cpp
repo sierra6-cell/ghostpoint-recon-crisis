@@ -259,6 +259,94 @@ void Transport::DrawBradleySight(float w, float h, float mil)
     }
 }
 
+// The Vulcan's lead-computing sight (fireControl=4): an amber-red reflector
+// reticle, a 60-mil and a 15-mil circle about its pip. With its radar on (the
+// lights key), whatever is in the outer circle (the nearest to its centre,
+// within 5 km) is ranged all the time, the gun zeroed to it, and the reticle
+// drawn back by the lead (the turret's rate times the rounds' time of flight),
+// so held on the target the rounds go where it will be.
+void Transport::DrawVulcanSight(float w, float h, float mil, float perRad)
+{
+    const Camera& cam = *GScene->GetCamera();
+    const Vector3 eye = cam.Position(), sight = cam.Direction().Normalized();
+    const float cone = 30 * MilsToRad;
+    if (_fcRadar)
+    {
+        const EntityAI* best = nullptr;
+        float bestAngle = cone, bestRange = 0;
+        for (int i = 0; i < GWorld->NVehicles(); i++)
+        {
+            const EntityAI* ai = dyn_cast<EntityAI>(GWorld->GetVehicle(i));
+            if (!ai || ai == this || ai->IsDammageDestroyed())
+            {
+                continue;
+            }
+            const Vector3 to = ai->AimingPosition() - eye;
+            const float range = to.Size();
+            if (range < 50 || range > 5000)
+            {
+                continue;
+            }
+            const float angle = std::acos(std::clamp((to * sight) / range, -1.0f, 1.0f));
+            if (angle < bestAngle)
+            {
+                best = ai;
+                bestAngle = angle;
+                bestRange = range;
+            }
+        }
+        _fcNoReturn = best == nullptr;
+        if (best)
+        {
+            _fcRange = std::round(bestRange / 5) * 5;
+        }
+        float yawRate = 0, pitchRate = 0, speed, drag;
+        FireControlRound(speed, drag);
+        const int selected = std::max(SelectedWeapon(), 0);
+        if (best && selected < NMagazineSlots() && FireControlRate(FireControlRateTime, yawRate, pitchRate))
+        {
+            const float tof = FlightTime(SightRangeFor(GetMagazineSlot(selected)._weapon), speed, drag);
+            _fcLeadX = std::clamp(yawRate * tof, -0.06f, 0.06f);
+            _fcLeadY = std::clamp(pitchRate * tof, -0.06f, 0.06f);
+        }
+        else
+        {
+            _fcLeadX = _fcLeadY = 0;
+        }
+    }
+    const PackedColor amber(Color(1.0f, 0.42f, 0.08f, 1));
+    const float cx = w * 0.5f - _fcLeadX * perRad, cy = h * 0.5f + _fcLeadY * perRad;
+    for (float r : {30.0f, 7.5f})
+    {
+        const int around = r > 10 ? 64 : 32;
+        for (int i = 0; i < around; i++)
+        {
+            const float a0 = 6.2831853f * i / around, a1 = 6.2831853f * (i + 1) / around;
+            for (int t = 0; t < 2; t++)
+            {
+                const float rr = r * mil + t;
+                GEngine->DrawLine(Line2DPixel(cx + std::cos(a0) * rr, cy + std::sin(a0) * rr, cx + std::cos(a1) * rr,
+                                              cy + std::sin(a1) * rr),
+                                  amber, amber);
+            }
+        }
+    }
+    GEngine->DrawLine(Line2DPixel(cx - 1.5f, cy, cx + 1.5f, cy), amber, amber);
+    GEngine->DrawLine(Line2DPixel(cx, cy - 1.5f, cx, cy + 1.5f), amber, amber);
+    // the radar's range below, while it is on
+    if (_fcRadar)
+    {
+        const float dh = h * 0.035f, dw = dh * 0.5f, gap = dw * 0.55f;
+        char text[8];
+        snprintf(text, sizeof(text), _fcNoReturn ? "----" : "%4d", static_cast<int>(_fcRange));
+        const float tx = w * 0.5f - 2 * (dw + gap), ty = h * 0.84f;
+        for (int i = 0; text[i]; i++)
+        {
+            DrawSegments(tx + i * (dw + gap), ty, dw, dh, text[i], amber);
+        }
+    }
+}
+
 bool Transport::HasFireControl() const
 {
     return Type()->_fireControl > 0;
@@ -340,6 +428,13 @@ bool Transport::LaseRange()
     if (!HasFireControl() || !GScene || !GScene->GetCamera() || !GLandscape)
     {
         return false;
+    }
+    // the Vulcan's radar: on (ranging what is in the sight, all the time) or off
+    if (Type()->_fireControl == 4)
+    {
+        _fcRadar = !_fcRadar;
+        _fcLeadX = _fcLeadY = 0;
+        return true;
     }
     const Camera& cam = *GScene->GetCamera();
     const Vector3 from = cam.Position();
@@ -430,6 +525,11 @@ void Transport::DrawFireControl()
     if (Type()->_fireControl == 3)
     {
         DrawBradleySight(w, h, mil);
+        return;
+    }
+    if (Type()->_fireControl == 4)
+    {
+        DrawVulcanSight(w, h, mil, perRad);
         return;
     }
     // the reticle, drawn back by the lead

@@ -2263,8 +2263,8 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     float randomY = (gaussY - 1) * dispersion;
     if (!QIsManual())
     {
-        randomX *= info._aiDispersionCoefX;
-        randomY *= info._aiDispersionCoefY;
+        randomX *= info._aiDispersionCoefX * MovingFireSpread();
+        randomY *= info._aiDispersionCoefY * MovingFireSpread();
     }
     else
     {
