@@ -711,6 +711,7 @@ class EntityAI: public Entity
 
 	// IAnimator interface implementation
 	void GetMaterial(TLMaterial &mat, int index) const override;
+	float ThermalHeat() const override;
 
 	Vector3 ExternalCameraPosition( CameraType camType ) const override;
 

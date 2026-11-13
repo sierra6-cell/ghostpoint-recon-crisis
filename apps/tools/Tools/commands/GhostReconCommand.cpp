@@ -16992,6 +16992,10 @@ void SetupMod(CLI::App& gr)
                                  "\"MachineGun12_7\"};\n\t};\n"
                                  "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t};\n"
                                  "\tclass M2StaticMG: M113\n\t{\n\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n\t};\n";
+                        // the AH-64's gunner sight: FLIR (thermalOptics; the night vision key
+                        // going off, white hot, black hot), on a white screen (thermalColor[])
+                        final << "\tclass Air: AllVehicles\n\t{\n\t};\n\tclass Helicopter: Air\n\t{\n\t};\n"
+                                 "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t};\n";
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
                                  "\"Put\"};\n\t};\n"

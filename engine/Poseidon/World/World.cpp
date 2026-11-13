@@ -924,6 +924,40 @@ void World::Simulate(float deltaT, bool& enableDraw)
             GEngine->SetNightVisionTint(gen3 ? Color(1.3f, 13.0f, 2.4f) : Color(0, 8.0f, 0));
         }
         GEngine->SetNightVisionScreen(gen3 ? Color(0.55f, 1.0f, 0.42f) : Color(0.3f, 1.0f, 0.18f));
+        // FLIR: through a vehicle's thermal sight (config thermalOptics, its
+        // screen thermalColor[]), the night vision key going off, white hot,
+        // black hot. Lit the same day or night (the gain), drawn in grey.
+        {
+            const ParamEntry* par = camAI && person && camAI != person ? static_cast<const ParamEntry*>(camAI->GetType()->_par) : nullptr;
+            const ParamEntry* optics = par ? par->FindEntry("thermalOptics") : nullptr;
+            _thermalAvailable = optics && static_cast<int>(*optics) && _camType == CamGunner && !_showMap &&
+                                !_cameraEffect && IsSimulationEnabled();
+            if (const char* forced = std::getenv("GP_TEST_THERMAL"))
+            {
+                _thermalMode = std::atoi(forced); // (tests: the mode, not the key)
+            }
+            const int thermal = _thermalAvailable ? _thermalMode : 0;
+            if (thermal)
+            {
+                wantNV = false;
+                const LightSun* sun = _scene.MainLight();
+                const Color light = sun ? sun->Diffuse() + sun->Ambient() : Color(1, 1, 1);
+                const float level = 0.3f * light.R() + 0.59f * light.G() + 0.11f * light.B();
+                const float gain = std::clamp(0.55f / std::max(level, 0.01f), 0.3f, 20.0f);
+                GEngine->SetThermalGain(Color(gain, gain, gain));
+                Color screen(1, 1, 1);
+                if (const ParamEntry* color = par->FindEntry("thermalColor"); color && color->GetSize() >= 3)
+                {
+                    screen = Color((*color)[0], (*color)[1], (*color)[2]);
+                }
+                GEngine->SetThermalScreen(screen);
+            }
+            if (GEngine->GetThermal() != thermal)
+            {
+                GEngine->SetThermal(thermal);
+                _scene.MainLightChanged();
+            }
+        }
         if (isNV != wantNV)
         {
             GEngine->SetNightVision(wantNV);
@@ -1713,6 +1747,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     render::frame::ObserveRenderedFrame(*GEngine, _scene);
                 perf.Mark(Dev::FrameProfiler::PhaseDrawObjects);
                 GEngine->EnableNightEye(0);
+                // FLIR: the scene as the thermal sight shows it, under its overlay
+                if (GEngine->GetThermal())
+                {
+                    GEngine->ApplyThermal();
+                }
 
                 if (_cameraEffect)
                 {

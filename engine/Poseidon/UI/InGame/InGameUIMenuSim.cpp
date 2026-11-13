@@ -1548,7 +1548,12 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
     if (input.GetActionToDo(UANightVision))
     {
         Person* person = unit->GetPerson();
-        if (person->IsNVEnabled())
+        // (through a thermal sight: off, white hot, black hot)
+        if (GWorld->ThermalAvailable())
+        {
+            GWorld->CycleThermal();
+        }
+        else if (person->IsNVEnabled())
         {
             person->SetNVWanted(!person->IsNVWanted());
         }

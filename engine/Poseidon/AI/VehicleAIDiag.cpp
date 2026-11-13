@@ -735,6 +735,17 @@ TargetSide EntityAI::GetFlagSide() const
 
 void EntityAI::SetFlagSide(TargetSide side) {}
 
+// To a thermal sight: a vehicle warm with its engine running, cooler with it
+// off, a wreck still hot.
+float EntityAI::ThermalHeat() const
+{
+    if (IsDammageDestroyed())
+    {
+        return 0.55f;
+    }
+    return EngineIsOn() ? 0.75f : 0.35f;
+}
+
 void EntityAI::GetMaterial(TLMaterial& mat, int index) const
 {
     // IAnimator interface implementation

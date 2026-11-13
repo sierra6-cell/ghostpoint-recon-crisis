@@ -15,6 +15,7 @@
 #include <Poseidon/Foundation/Logging/Logging.hpp>
 
 #include <algorithm>
+#include <cstring>
 
 namespace
 {
@@ -381,6 +382,128 @@ void EngineGL33::DrawScopeBackground(float centreX, float centreY, float innerRa
     glBindSampler(0, 0);
     glBindVertexArray(_scopeVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+}
+
+// FLIR: the frame as a thermal sight shows it. Grey (the 3D shaders have
+// drawn it as brightness, warm things glowing), stretched, white or black
+// hot, on the sight's screen colour, with a little grain.
+namespace
+{
+const char* s_psThermalGLSL = R"(#version 330 core
+uniform sampler2D image;
+uniform vec2 size;      // pixels
+uniform float blackHot; // > 0.5: black hot
+uniform vec3 screen;    // the display's colour (white, or a red or green screen)
+uniform float seed;     // changes every frame
+out vec4 fragColor;
+float Hash(vec2 p)
+{
+    return fract(sin(dot(p, vec2(12.9898, 78.233)) + seed) * 43758.5453);
+}
+void main()
+{
+    vec3 c = texture(image, gl_FragCoord.xy / size).rgb;
+    float v = clamp(dot(c, vec3(0.30, 0.59, 0.11)) * 1.35, 0.0, 1.0); // (the shaders' overlay inversion: the same 1.35)
+    if (blackHot > 0.5)
+        v = 1.0 - v;
+    v = clamp(v + (Hash(floor(gl_FragCoord.xy / 1.5)) - 0.5) * 0.06, 0.0, 1.0);
+    fragColor = vec4(screen * v, 1.0);
+}
+)";
+} // namespace
+
+void EngineGL33::ThermalNotWarm()
+{
+    if (!ThermalScene())
+        return;
+    FlushAndFreeAllQueues(_queueNo, true); // (what is queued keeps its own)
+    // (black hot: drawn inverted, as ApplyThermal's inversion leaves it as it is)
+    const float notWarm[4] = {0, 1, _thermal == 2 ? 1.0f : 0.0f, 0};
+    memcpy(_psConstants.thermal, notWarm, sizeof(notWarm));
+    UploadPSConstant(PSConstants::SlotThermal, _psConstants.thermal);
+}
+
+void EngineGL33::ApplyThermal()
+{
+    if (!_glContext || _thermalUnavailable || !_thermal)
+        return;
+    BeginScreenPass();
+    int w, h;
+    RenderTargetSize(w, h);
+    if (!_thermalProgram)
+    {
+        _thermalProgram = Build(s_psThermalGLSL, "thermal");
+        if (!_thermalProgram)
+        {
+            _thermalUnavailable = true;
+            return;
+        }
+        glGenVertexArrays(1, &_thermalVao);
+        glGenTextures(1, &_thermalTex);
+        glGenFramebuffers(1, &_thermalFbo);
+    }
+    if (_thermalW != w || _thermalH != h)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, _thermalTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, _thermalFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _thermalTex, 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            LOG_ERROR(Graphics, "GL33: thermal target {}x{} incomplete; no FLIR picture", w, h);
+            _thermalUnavailable = true;
+            BindFrameRenderTarget();
+            return;
+        }
+        _thermalW = w;
+        _thermalH = h;
+    }
+    // the frame (resolved if multisampled) copied, then drawn back through the shader
+    const GLuint frame = SSAAActive() ? _ssaaFbo : 0;
+    GLuint source = frame;
+    if (SSAAActive() && _msaaSamples > 1)
+    {
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, _ssaaFbo);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _ssaaResolveFbo);
+        glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        source = _ssaaResolveFbo;
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _thermalFbo);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, frame);
+    glViewport(0, 0, w, h);
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glUseProgram(_thermalProgram);
+    glUniform2f(glGetUniformLocation(_thermalProgram, "size"), static_cast<float>(w), static_cast<float>(h));
+    glUniform1f(glGetUniformLocation(_thermalProgram, "blackHot"), _thermal == 2 ? 1.0f : 0.0f);
+    const Color screen = GetThermalScreen();
+    glUniform3f(glGetUniformLocation(_thermalProgram, "screen"), screen.R(), screen.G(), screen.B());
+    glUniform1f(glGetUniformLocation(_thermalProgram, "seed"), static_cast<float>(GetFrameCounter() % 1000) * 0.618f);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _thermalTex);
+    glBindSampler(0, 0);
+    glBindVertexArray(_thermalVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // what is drawn after it (the sight's overlay, the HUD) is not warm
+    SetThermalApplied(true);
+    const float off[4] = {0, 0, 0, 0};
+    memcpy(_psConstants.thermal, off, sizeof(off));
+    UploadPSConstant(PSConstants::SlotThermal, _psConstants.thermal);
 
     _pixelShaderSel = PSNone;
     GL33Bind::Invalidate();

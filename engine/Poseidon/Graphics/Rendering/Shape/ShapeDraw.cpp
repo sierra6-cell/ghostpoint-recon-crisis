@@ -90,6 +90,7 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
     {
         if (BeginFaces() < EndFaces() && NSections() > 0)
         {
+            engine->SetDrawHeat(engine->ThermalScene() ? engine->HeatOf(matSource->ThermalHeat()) : 0.0f);
             GEngine->PrepareMeshTL(lights, transform, render::SplitLegacy(spec));
             if (spec & (OnSurface | IsOnSurface))
             {

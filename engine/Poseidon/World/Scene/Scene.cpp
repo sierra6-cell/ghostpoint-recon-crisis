@@ -499,6 +499,11 @@ void Scene::MainLightChanged()
     Color color = _skyColor * lighting;
     color.SaturateMinMax();
     color.SetA(1);
+    // FLIR: the cold sky, and the haze the far ground fades into
+    if (GEngine->GetThermal())
+    {
+        color = Color(0.13f, 0.13f, 0.13f, 1);
+    }
     GEngine->SetFogColor(color);
 }
 

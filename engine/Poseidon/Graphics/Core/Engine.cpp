@@ -309,12 +309,13 @@ void Engine::ReinitCounters()
 
 void Engine::InitDraw(bool clear, PackedColor color)
 {
+    _thermalApplied = false;
     UpdateEyeAccommodation();
 }
 
 void Engine::UpdateEyeAccommodation()
 {
-    _accomodateEye = _nightVision ? _nightVisionTint : HWhite;
+    _accomodateEye = _thermal ? _thermalGain : _nightVision ? _nightVisionTint : HWhite;
     _accomodateEye = _accomodateEye * _usrBrightness;
     _accomodateEye.SetA(1);
 }

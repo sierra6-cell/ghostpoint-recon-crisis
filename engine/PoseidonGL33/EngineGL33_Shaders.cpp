@@ -211,6 +211,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeSplits;// c24: per-tier select distance (omni: radius; frustum: far eye-depth)
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
+    vec4 thermal;      // c27: FLIR {heat, on, 0, 0}
 };
 
 uniform sampler2D tex0;
@@ -306,6 +307,19 @@ void main() {
         r0.a = cov;
     } else if (r0.a - alphaRef.x * alphaRef.y < 0.0) discard;
 
+    if (thermal.y > 0.5) {
+        // FLIR: brightness only; something warm glows whatever lights it, its
+        // texture showing through a little
+        float l = dot(r0.rgb, vec3(0.30, 0.59, 0.11));
+        if (thermal.x > 0.0) {
+            float t = dot(texture(tex0, vUV0).rgb, vec3(0.30, 0.59, 0.11));
+            l = mix(l, thermal.x * (0.8 + 0.2 * t), clamp(thermal.x * 1.5, 0.0, 1.0));
+        }
+        if (thermal.z > 0.5) {
+            l = (1.0 - l) / 1.35; // a sight's overlay under black hot: ApplyThermal turns it back
+        }
+        r0.rgb = vec3(l);
+    }
     float luminance= clamp(dot(r0.rgb, rgbEyeCoef.rgb), 0.0, 1.0);
     float nightBlend = clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
     r0.rgb = mix(vec3(luminance), r0.rgb, nightBlend);
@@ -330,6 +344,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeSplits;// c24: per-tier select distance (omni: radius; frustum: far eye-depth)
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
+    vec4 thermal;      // c27: FLIR {heat, on, 0, 0}
 };
 
 uniform sampler2D tex0;
@@ -423,6 +438,18 @@ void main() {
         r0.a = cov;
     } else if (r0.a - alphaRef.x * alphaRef.y < 0.0) discard;
 
+    if (thermal.y > 0.5) {
+        // FLIR (as PSNormal)
+        float l = dot(r0.rgb, vec3(0.30, 0.59, 0.11));
+        if (thermal.x > 0.0) {
+            float t = dot(texture(tex0, vUV0).rgb, vec3(0.30, 0.59, 0.11));
+            l = mix(l, thermal.x * (0.8 + 0.2 * t), clamp(thermal.x * 1.5, 0.0, 1.0));
+        }
+        if (thermal.z > 0.5) {
+            l = (1.0 - l) / 1.35; // a sight's overlay under black hot: ApplyThermal turns it back
+        }
+        r0.rgb = vec3(l);
+    }
     float luminance = clamp(dot(r0.rgb, rgbEyeCoef.rgb), 0.0, 1.0);
     float nightBlend = clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
     r0.rgb = mix(vec3(luminance), r0.rgb, nightBlend);
@@ -447,6 +474,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeSplits;// c24: per-tier select distance (omni: radius; frustum: far eye-depth)
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
+    vec4 thermal;      // c27: FLIR {heat, on, 0, 0}
 };
 
 uniform sampler2D tex0;
@@ -773,7 +801,7 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
 }
 
 static float s_vsShadow[280] = {}; // 70 vec4 slots — through SlotLightVP (c66-c69)
-static float s_psShadow[108] = {}; // 27 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd
+static float s_psShadow[112] = {}; // 28 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
 
 static GLuint s_vsUBO = 0;
 static GLuint s_worldUBO = 0;

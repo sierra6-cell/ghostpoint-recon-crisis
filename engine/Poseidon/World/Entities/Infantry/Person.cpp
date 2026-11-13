@@ -130,6 +130,12 @@ bool Person::IsNVEnabled() const
     return false;
 }
 
+// To a thermal sight: a living man the warmest thing about, the dead cooling.
+float Person::ThermalHeat() const
+{
+    return IsDammageDestroyed() ? 0.45f : 1.0f;
+}
+
 bool Person::IsNVWanted() const
 {
     return false;

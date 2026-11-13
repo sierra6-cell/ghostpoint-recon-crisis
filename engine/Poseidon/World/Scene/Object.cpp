@@ -1142,8 +1142,17 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
     Deanimate(forceLOD);
 }
 
+// FLIR: a sight's overlay, drawn with the scene, is no warmer than nothing
+struct OverlayNotWarm
+{
+    OverlayNotWarm() { GEngine->OverrideHeat(true, 0); }
+    ~OverlayNotWarm() { GEngine->OverrideHeat(false); }
+};
+
 void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserveAspect4x3, bool selfLit)
 {
+    const OverlayNotWarm notWarm;
+    GEngine->ThermalNotWarm();
     LightSun* sun = GScene->MainLight();
     TLMaterial mat;
     mat.ambient = HWhite;
@@ -1157,9 +1166,9 @@ void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserve
     Color colorI = sun->FullResult(0.5);
     ColorVal accom = GEngine->GetAccomodateEye();
     colorI = colorI * accom;
-    if (selfLit)
+    if (selfLit || GEngine->GetThermal())
     {
-        colorI = HWhite; // (its own light: neither the night nor the tube's gain on it)
+        colorI = HWhite; // (its own light: neither the night nor the tube's gain on it; a FLIR screen's)
     }
     colorI.SetA(1);
     colorI = colorI * (ColorVal)cColor;

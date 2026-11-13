@@ -82,7 +82,8 @@ struct alignas(16) PSConstants
         SlotLightDir = 4,
         SlotGrassCoef1 = 5,
         SlotGrassCoef2 = 6,
-        SlotRgbEyeCoef = 7
+        SlotRgbEyeCoef = 7,
+        SlotThermal = 27 // FLIR: {heat of what is drawn, on, 0, 0}
     };
 
     float fogColor[4] = {0, 0, 0, 1};
@@ -94,6 +95,7 @@ struct alignas(16) PSConstants
     // Per-object IsColored tint, white = no-op.  Uploaded to SlotConstColor (3);
     // kept last so the other fields keep their tested offsets (test_gl33_rendering).
     float constColor[4] = {1, 1, 1, 1};
+    float thermal[4] = {0, 0, 0, 0};
 };
 
 enum VertexShaderID
@@ -459,6 +461,15 @@ class EngineGL33 : public Engine
     void DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
                              float tubeNoise = -1, float lensWarp = -1, float edgeBlur = 0) override;
     bool PrepareScopeTargets(int w, int h);
+    void ApplyThermal() override;
+    void ThermalNotWarm() override;
+    unsigned int _thermalProgram = 0;
+    unsigned int _thermalTex = 0;
+    unsigned int _thermalFbo = 0;
+    unsigned int _thermalVao = 0;
+    int _thermalW = 0;
+    int _thermalH = 0;
+    bool _thermalUnavailable = false;
     unsigned int _scopeTex[2] = {0, 0};
     unsigned int _scopeFbo[2] = {0, 0};
     unsigned int _scopeVao = 0;

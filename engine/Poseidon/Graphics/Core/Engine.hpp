@@ -299,6 +299,17 @@ class Engine : public IGraphicsEngine
     // the tube's phosphor: night vision views drawn monochrome in this colour (the
     // round goggle and night sight views; elsewhere the tint above colours it)
     Color _nightVisionScreen = Color(0.35f, 1.0f, 0.25f);
+    // FLIR (a thermal sight): 0 off, 1 white hot, 2 black hot; drawn in grey
+    // on this screen colour (ApplyThermal), the light multiplied by the gain
+    // meanwhile (day or night alike); the heat of what is being drawn (Shape::
+    // Draw, its ThermalHeat): warm men and vehicles glow whatever lights them
+    int _thermal = 0;
+    Color _thermalScreen = Color(1, 1, 1);
+    Color _thermalGain = Color(1, 1, 1);
+    float _drawHeat = 0;
+    bool _heatOverridden = false; // (a sight's overlay: not warm, whatever it is drawn with)
+    float _heatOverride = 0;
+    bool _thermalApplied = false; // the frame's FLIR picture made: what follows is not seen through it
     bool _multitexturing;
     render::PassKindHint _passKindHint = render::PassKindHint::None; // explicit cockpit pass routing
     // 3D line width: pixels at 1 m depth (0 = fixed width), held between min and max pixels
@@ -346,6 +357,18 @@ class Engine : public IGraphicsEngine
     void SetNightVisionTint(ColorVal tint) { _nightVisionTint = tint; }
     void SetNightVisionScreen(ColorVal screen) { _nightVisionScreen = screen; }
     ColorVal GetNightVisionScreen() const { return _nightVisionScreen; }
+    void SetThermal(int mode) { _thermal = mode; }
+    int GetThermal() const { return _thermal; }
+    void SetThermalScreen(ColorVal screen) { _thermalScreen = screen; }
+    ColorVal GetThermalScreen() const { return _thermalScreen; }
+    void SetThermalGain(ColorVal gain) { _thermalGain = gain; }
+    void SetDrawHeat(float heat) { _drawHeat = heat; }
+    float GetDrawHeat() const { return _drawHeat; }
+    // Everything drawn meanwhile this warm.
+    void OverrideHeat(bool on, float heat = 0) { _heatOverridden = on; _heatOverride = heat; }
+    float HeatOf(float own) const { return _heatOverridden ? _heatOverride : own; }
+    bool ThermalScene() const { return _thermal && !_thermalApplied; }
+    void SetThermalApplied(bool applied) { _thermalApplied = applied; }
     // Recomputes the eye's colour filter (night vision, brightness); InitDraw does
     // it each frame, a pass drawn with night vision switched does it again.
     void UpdateEyeAccommodation();
@@ -903,6 +926,12 @@ class Engine : public IGraphicsEngine
                                      float /*tubeNoise*/ = -1, float /*lensWarp*/ = -1, float /*edgeBlur*/ = 0)
     {
     }
+    /// FLIR: the frame drawn so far turned to the thermal sight's picture (grey
+    /// on its screen colour, white or black hot, a little grain).
+    virtual void ApplyThermal() {}
+    /// FLIR: what is drawn next not warm (a sight's overlay drawn with the scene,
+    /// by a path that does not set the heat per object).
+    virtual void ThermalNotWarm() {}
 
     /// Read the current shadow depth map back and write it as a grayscale PNG
     /// (top-down) for eyeballing. Returns false if unsupported / nothing rendered.

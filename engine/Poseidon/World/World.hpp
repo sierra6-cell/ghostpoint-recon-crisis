@@ -322,6 +322,11 @@ class World
     bool _scopePip = false;
     bool _nvPip = false; // night vision goggles picture-in-picture
     bool _nvSightOnly = false; // night vision from a weapon's night sight, not the goggles
+    // FLIR: looking through a thermal sight now (its vehicle's thermalOptics);
+    // the mode chosen for it (0 off, 1 white hot, 2 black hot), the night
+    // vision key going round them
+    bool _thermalAvailable = false;
+    int _thermalMode = 0;
     bool _scopeSurroundingsPass = false;
     float _camFOVWanted[MaxCameraType];
     float _camNear[MaxCameraType];    // zoom by going near
@@ -538,6 +543,8 @@ class World
     void DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision = false, bool noGain = false);
     bool IsScopePictureInPicture() const { return _scopePip; }
     bool IsNightVisionPictureInPicture() const { return _nvPip; }
+    bool ThermalAvailable() const { return _thermalAvailable; }
+    void CycleThermal() { _thermalMode = (_thermalMode + 1) % 3; }
     bool IsDrawingScopeSurroundings() const { return _scopeSurroundingsPass; }
     void PerformAI(float deltaT, float noAccDeltaT);
     void ProcessNetwork();

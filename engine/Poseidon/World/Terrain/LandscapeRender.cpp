@@ -1837,8 +1837,12 @@ void Landscape::Draw(Scene& scene)
         // camera.SetClipRange(10,1500);
         camera.SetClipRange(10, 4000);
 
-        DrawSky(scene);
-        DrawClouds(scene);
+        // (FLIR: the sky cold, dark as the fog colour it is cleared to)
+        if (!GEngine->ThermalScene())
+        {
+            DrawSky(scene);
+            DrawClouds(scene);
+        }
         GEngine->FlushQueues();
 
         camera.SetClipRange(oldNear, oldFar);

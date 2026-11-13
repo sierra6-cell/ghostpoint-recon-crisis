@@ -72,6 +72,7 @@ class Person: public VehicleSupply
 
 	virtual bool IsNVEnabled() const;
 	virtual bool IsNVWanted() const;
+	float ThermalHeat() const override;
 	virtual void SetNVWanted(bool set = true);
 	virtual void DrawNVOptics();
 

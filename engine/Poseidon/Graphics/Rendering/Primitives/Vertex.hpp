@@ -39,6 +39,8 @@ public:
 	virtual void GetMaterial(TLMaterial &mat, int index) const = 0;
 	// check if given shape is animated
 	virtual bool GetAnimated(const Shape &src) const = 0;
+	// how warm it is to a thermal sight (0 cold, 1 a living man)
+	virtual float ThermalHeat() const { return 0; }
 };
 
 // hints: different handling of object/surface relations

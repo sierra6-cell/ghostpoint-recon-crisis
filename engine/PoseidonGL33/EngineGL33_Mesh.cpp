@@ -100,6 +100,14 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
         memcpy(_psConstants.constColor, constColor, sizeof(constColor));
         UploadPSConstant(PSConstants::SlotConstColor, _psConstants.constColor);
     }
+    // FLIR: what is drawn, its heat
+    const bool thermalOn = ThermalScene();
+    const float thermal[4] = {thermalOn ? _drawHeat : 0.0f, thermalOn ? 1.0f : 0.0f, 0.0f, 0.0f};
+    if (memcmp(thermal, _psConstants.thermal, sizeof(thermal)) != 0)
+    {
+        memcpy(_psConstants.thermal, thermal, sizeof(thermal));
+        UploadPSConstant(PSConstants::SlotThermal, _psConstants.thermal);
+    }
 }
 
 void EngineGL33::BeginMeshTL(const Shape& sMesh, int spec, bool dynamic)
