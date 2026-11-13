@@ -1998,6 +1998,11 @@ void TransportType::Load(const ParamEntry& par)
     {
         _pilotSight = static_cast<int>(*entry);
     }
+    if (const ParamEntry* entry = par.FindEntry("pilotSightRange"); entry && entry->GetSize() >= 2)
+    {
+        _pilotSightMinRange = (*entry)[0];
+        _pilotSightMaxRange = (*entry)[1];
+    }
     if (const ParamEntry* entry = par.FindEntry("missileSightOffset"); entry && entry->GetSize() >= 2)
     {
         _missileSightX = (*entry)[0];

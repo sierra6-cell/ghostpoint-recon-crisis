@@ -452,7 +452,9 @@ bool Transport::PredictRocketImpact(int weapon, Vector3& impact) const
 // cockpit: amber, as its reflector sight. Its fixed reticle on the aircraft's
 // axis (a 60-mil ring, an 18-mil ring and a pip, the cross ticked every 20
 // mils); the moving reticle where the rockets would come down (a cross with an
-// arc at its right whose length is the range to there, out to 4 km); the
+// arc at its right whose length is the range to there, out to 4 km, two
+// ticks on its circle marking the rockets' firing range, pilotSightRange[]:
+// within it the arc is drawn whole, outside dashed); the
 // missile's reticle where the gunner aims the missile (the cross alone). The
 // pilot lays the fixed reticle on it; within the inner ring, a tone: the
 // missile can be launched.
@@ -562,7 +564,15 @@ void Transport::DrawPilotSight()
         line(mx, my, 0, -30, 0, -6);
         line(mx, my, 0, 6, 0, 30);
         const float range = std::min(impact.Distance(Position()), 4000.0f);
-        arc(mx, my, 45, 0, 3.1415927f * range / 4000, true);
+        const float minRange = Type()->_pilotSightMinRange, maxRange = Type()->_pilotSightMaxRange;
+        const bool inRange = range >= minRange && range <= maxRange;
+        arc(mx, my, 45, 0, 3.1415927f * range / 4000, !inRange);
+        // (the firing range's ticks, outside the circle)
+        for (const float mark : {minRange, maxRange})
+        {
+            const float a = 3.1415927f * std::min(mark, 4000.0f) / 4000;
+            line(mx, my, std::sin(a) * 45, -std::cos(a) * 45, std::sin(a) * 55, -std::cos(a) * 55);
+        }
     }
     // the missile's reticle: where the gunner aims it; a tone once the fixed
     // reticle is on it
