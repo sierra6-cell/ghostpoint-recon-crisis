@@ -381,6 +381,14 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     {
         GEngine->SetPipScreenRect(0, 0, 1, 1);
     }
+    if (const ParamEntry* res = par.FindEntry("pipResolution"); res && res->GetSize() >= 2)
+    {
+        GEngine->SetPipScreenResolution((*res)[0], (*res)[1]);
+    }
+    else
+    {
+        GEngine->SetPipScreenResolution(640, 480);
+    }
     Matrix4 sight;
     sight.SetPosition(eye + dir * 1.5f);
     sight.SetDirectionAndUp(dir, VUp);

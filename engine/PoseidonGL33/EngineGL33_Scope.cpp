@@ -520,7 +520,16 @@ void EngineGL33::CapturePip()
     BeginScreenPass();
     int w, h;
     RenderTargetSize(w, h);
-    const int pw = 512, ph = 384;
+    // (the texture as large as puts the asked pixels on the screen's part of it)
+    const float ru = std::max(_pipRect[2] - _pipRect[0], 0.05f), rv = std::max(_pipRect[3] - _pipRect[1], 0.05f);
+    const int pw = std::clamp(static_cast<int>(std::lround(_pipRes[0] / ru)), 64, 4096);
+    const int ph = std::clamp(static_cast<int>(std::lround(_pipRes[1] / rv)), 64, 4096);
+    if (_pipTex && (pw != _pipW || ph != _pipH))
+    {
+        glDeleteTextures(1, &_pipTex);
+        glDeleteFramebuffers(1, &_pipFbo);
+        _pipTex = _pipFbo = 0;
+    }
     if (!_pipTex)
     {
         glGenTextures(1, &_pipTex);
