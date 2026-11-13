@@ -2386,3 +2386,35 @@ TEST_CASE("Enemy armour: the ladder by counterattacks, his stock, losses for goo
     CHECK(s.armour.repairs.empty());
     CHECK(s.armour.stock[int(V::T72)] == 3);
 }
+
+TEST_CASE("Offensive: the high-value objective last, lesser ones on the way, none with a straight way in", "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    s.sites.push_back({6, "Uptown", SiteKind::Village, {1500, 7000}, Side::West});
+    s.sites.push_back({7, "Downtown", SiteKind::Village, {1500, 5000}, Side::West});
+    s.sites.push_back({8, "Oldtown", SiteKind::Village, {1200, 6500}, Side::West});
+    // a port north of Uptown, nothing between
+    s.sites.push_back({9, "Port", SiteKind::Local, {1500, 9000}, Side::East, -1, FeaturePort});
+    Unit port;
+    port.id = s.nextId++;
+    port.strength = port.startStrength = 10;
+    port.pos = {1500, 9000};
+    port.siteId = 9;
+    s.units.push_back(port);
+    s.mostTaken = 3;
+    s.lessons.counterattacksFailed = 1;
+    s.rank = 2;
+    s.manpower = 60;
+    // (Side is in the way: take it off for a straight way in)
+    s.sites[3].owner = Side::West;
+    REQUIRE(OffensiveBlocked(s).empty());
+    std::vector<std::string> lines;
+    OffensivePlan(s, lines);
+    CHECK(s.offensive.target != 9); // (a straight way in: an assault, not an offensive)
+    for (int id : s.offensive.stages)
+    {
+        const Site* on = s.FindSite(id);
+        CHECK((id == s.offensive.target || !(on->features || on->kind == SiteKind::City || on->kind == SiteKind::Capital)));
+    }
+}

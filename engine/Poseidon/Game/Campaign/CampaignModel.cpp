@@ -4974,57 +4974,54 @@ void OffensivePlan(CampaignState& state, std::vector<std::string>& lines)
     {
         return;
     }
-    // the strategic objective: a strategic point, a city or the capital in
-    // reach, worth the most for what intel says holds it and how far it is
-    const Site* best = nullptr;
-    const Site* bestFrom = nullptr;
-    float bestScore = -1e9f;
+    // the strategic objective: a high-value site (a strategic point, a
+    // city, the capital) in reach, the biggest prize first; the furthest
+    // objective of the offensive, with only lesser ones on the way to it
+    // (one high-value objective at a time: another on the way is a plan of
+    // its own), and some on the way (with a straight way in from our
+    // lines, an assault on it is all it takes)
+    auto highValue = [](const Site& s) { return s.features || s.kind == SiteKind::City || s.kind == SiteKind::Capital; };
+    struct Candidate
+    {
+        const Site* site;
+        const Site* from;
+        float score;
+    };
+    std::vector<Candidate> candidates;
     for (const Site& s : state.sites)
     {
-        const bool big = s.features || s.kind == SiteKind::City || s.kind == SiteKind::Capital;
         const Site* from =
-            big && s.owner == Side::East && state.GarrisonOf(s.id) ? NearestOwned(state, s.pos, Side::West) : nullptr;
+            highValue(s) && s.owner == Side::East && state.GarrisonOf(s.id) ? NearestOwned(state, s.pos, Side::West) : nullptr;
         const float d = from ? Distance(from->pos, s.pos) : 0;
-        if (!from || d > OffensiveReach || d < 800)
+        if (!from || d > OffensiveReach || d < 800 || KnownHigh(state, s.id) > OffensiveStageMax)
         {
             continue;
         }
-        const int high = KnownHigh(state, s.id);
-        if (high > OffensiveStageMax)
+        candidates.push_back({&s, from, Prize(state, s) - d / 50.f});
+    }
+    std::sort(candidates.begin(), candidates.end(), [](const Candidate& a, const Candidate& b) { return a.score > b.score; });
+    const Site* best = nullptr;
+    const Site* bestFrom = nullptr;
+    std::vector<int> stages;
+    for (const Candidate& c : candidates)
+    {
+        std::vector<int> way = StagesTo(state, c.from->pos, *c.site);
+        const bool fit = way.size() >= 2 && std::none_of(way.begin(), way.end() - 1, [&](int id)
+                                                         {
+                                                             const Site* on = state.FindSite(id);
+                                                             return !on || highValue(*on) || KnownHigh(state, id) > OffensiveStageMax;
+                                                         });
+        if (fit)
         {
-            continue;
-        }
-        // (the biggest prize in reach, a little less the further it is)
-        const float score = Prize(state, s) - d / 50.f;
-        if (score > bestScore)
-        {
-            bestScore = score;
-            best = &s;
-            bestFrom = from;
+            best = c.site;
+            bestFrom = c.from;
+            stages = std::move(way);
+            break;
         }
     }
     if (!best)
     {
         return;
-    }
-    std::vector<int> stages = StagesTo(state, bestFrom->pos, *best);
-    // (a bigger prize on the way: that one is the strategic objective)
-    for (size_t k = 0; k + 1 < stages.size(); k++)
-    {
-        const Site* on = state.FindSite(stages[k]);
-        if (on && Prize(state, *on) > Prize(state, *best))
-        {
-            best = on;
-            stages.resize(k + 1);
-            break;
-        }
-    }
-    for (int id : stages)
-    {
-        if (KnownHigh(state, id) > OffensiveStageMax)
-        {
-            return; // (something on the way too strong for it)
-        }
     }
     off.target = best->id;
     off.stages = stages;
