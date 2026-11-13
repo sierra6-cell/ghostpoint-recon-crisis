@@ -103,6 +103,7 @@ std::vector<MissionOffer> s_offers;
 int s_selected = 0;
 MissionOffer s_mission;
 std::vector<Spawned> s_spawned;
+std::map<size_t, std::pair<float, Pos>> s_ourGroupGone; // groups of ours gone (UpdateContactLost): when (-1: told), where
 // a Spawned group of our own garrison (the base, a town of ours): not the
 // fire teams (-1), not the enemy (its unit's id)
 constexpr int OurGarrison = -2;
@@ -4096,6 +4097,7 @@ void SpawnObjectiveGarrison(int& budget, bool night)
 void BuildMission()
 {
     s_spawned.clear();
+    s_ourGroupGone.clear();
     s_defendStart = 0;
     s_defendSince = s_lastAttackerNear = s_clock;
     s_objectiveLostSince = -1;
@@ -9079,6 +9081,61 @@ void UpdateOffensive()
     }
 }
 
+// A group of ours (a garrison's patrol, a post, the snipers) gone with none
+// left to call it in: Papa Bear has lost contact with it, a few minutes
+// later, and says where it was last.
+// (s_ourGroupGone: above)
+
+void UpdateContactLost()
+{
+    // (automated tests: GP_TEST_KILLOURS kills a group of ours 30 s in)
+    static bool killed = false;
+    if (getenv("GP_TEST_KILLOURS") && !killed && s_clock - s_missionStartClock > 30)
+    {
+        for (const Spawned& s : s_spawned)
+        {
+            if (s.unitId == OurGarrison && !killed)
+            {
+                killed = true;
+                for (const auto& man : s.soldiers)
+                {
+                    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(man.GetLink())));
+                    Exec("gpcampman setDammage 1");
+                }
+            }
+        }
+    }
+    for (size_t i = 0; i < s_spawned.size(); i++)
+    {
+        const Spawned& s = s_spawned[i];
+        if (s.unitId != OurGarrison || s.soldiers.empty() || CountAlive(s.soldiers) > 0)
+        {
+            continue;
+        }
+        auto it = s_ourGroupGone.find(i);
+        if (it == s_ourGroupGone.end())
+        {
+            Pos at = s_mission.objective;
+            for (const auto& man : s.soldiers)
+            {
+                at = man ? ToPos(man->Position()) : at;
+            }
+            s_ourGroupGone[i] = {s_clock, at};
+            LOG_INFO(Mission, "Campaign: a group of ours at {} is gone", GridText(at));
+        }
+        else if (it->second.first >= 0 && s_clock - it->second.first > 150)
+        {
+            const Pos p = it->second.second;
+            const Pos rough{p.x + float(GRandGen.RandomValue() - 0.5f) * 200, p.z + float(GRandGen.RandomValue() - 0.5f) * 200};
+            Hint("Papa Bear: we have lost contact with one of our " + std::string(s.soldiers.size() <= 2 ? "posts" : "patrols") +
+                 ", last near " + GridText(rough) + ".");
+            RadioHq("GP_HqBeCareful");
+            LOG_INFO(Mission, "Campaign: contact lost with a group of ours near {}", GridText(rough));
+            it->second.first = -1;
+        }
+    }
+}
+
 void UpdateRunning()
 {
     if (GWorld->GetEndMode() != EMContinue)
@@ -9093,6 +9150,10 @@ void UpdateRunning()
     UpdateRpgsOnGuns(); // (RPG-75s on our guns)
     UpdateNightPicket();
     const float now = s_clock;
+    if (now >= s_nextCheck)
+    {
+        UpdateContactLost();
+    }
     if (now >= s_nextCheck && s_phase == Phase::Running)
     {
         UpdateOffensive();
