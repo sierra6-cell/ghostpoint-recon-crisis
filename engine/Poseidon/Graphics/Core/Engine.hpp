@@ -932,7 +932,7 @@ class Engine : public IGraphicsEngine
     float _pipRect[4] = {0, 0, 1, 1};
     // the picture's pixels on the screen itself (pipResolution[]: a TV's 640x480)
     void SetPipScreenResolution(float w, float h) { _pipRes[0] = w, _pipRes[1] = h; }
-    float _pipRes[2] = {512, 512};
+    float _pipRes[2] = {640, 480};
     /// The view inside the circle is bent at its rim like a lens's. `tubeNoise`
     /// >= 0: night vision goggles, whose tube darkens towards its edge and adds
     /// that much grain (no overlay is drawn for them).
