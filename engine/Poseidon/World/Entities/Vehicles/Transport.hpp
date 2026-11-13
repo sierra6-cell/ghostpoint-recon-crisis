@@ -601,6 +601,7 @@ class TransportType: public VehicleType
 	// the pilot's gunsight (pilotSight: the Mi-24's), TransportFireControl.cpp
 	int _pilotSight = 0; // (2: the cannon too, the pilot's fixed gun)
 	float _pilotSightMinRange = 400, _pilotSightMaxRange = 2000; // (pilotSightRange[]: the rockets')
+	float _pilotSightField = 140; // (pilotSightField: how far, in mils, its moving marks go)
   public:
 	float MissileSightX() const {return _missileSightX;}
 	float MissileSightY() const {return _missileSightY;}

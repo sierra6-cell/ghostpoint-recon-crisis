@@ -555,10 +555,23 @@ void Transport::DrawPilotSight()
             rockets = selected;
         }
     }
+    // (the moving marks stay within the sight's glass, as the real sight's
+    // do: pinned at its edge, pilotSightField mils about the fixed reticle)
+    const float field = Type()->_pilotSightField * mil;
+    auto pin = [&](float& x, float& y)
+    {
+        const float d = std::hypot(x - fx, y - fy);
+        if (d > field)
+        {
+            x = fx + (x - fx) * field / d;
+            y = fy + (y - fy) * field / d;
+        }
+    };
     Vector3 impact;
     float mx, my;
     if (rockets >= 0 && PredictRocketImpact(rockets, impact) && toScreen(impact, mx, my))
     {
+        pin(mx, my);
         line(mx, my, -30, 0, -6, 0);
         line(mx, my, 6, 0, 30, 0);
         line(mx, my, 0, -30, 0, -6);
@@ -608,6 +621,7 @@ void Transport::DrawPilotSight()
         float ax, ay;
         if (toScreen(aim, ax, ay))
         {
+            pin(ax, ay);
             line(ax, ay, -30, 0, -6, 0);
             line(ax, ay, 6, 0, 30, 0);
             line(ax, ay, 0, -30, 0, -6);
