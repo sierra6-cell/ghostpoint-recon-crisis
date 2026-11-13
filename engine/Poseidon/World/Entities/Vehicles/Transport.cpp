@@ -1994,6 +1994,10 @@ void TransportType::Load(const ParamEntry& par)
     {
         _laserRangeMax = *entry;
     }
+    if (const ParamEntry* entry = par.FindEntry("pilotSight"))
+    {
+        _pilotSight = static_cast<int>(*entry);
+    }
     if (const ParamEntry* entry = par.FindEntry("missileSightOffset"); entry && entry->GetSize() >= 2)
     {
         _missileSightX = (*entry)[0];

@@ -598,6 +598,8 @@ class TransportType: public VehicleType
 	// (3 the Bradley's: ranging only) its missile's crosshair off the sight's
 	// centre, mils right and down (missileSightOffset[]): the missile flies there
 	float _missileSightX = 0, _missileSightY = 0;
+	// the pilot's gunsight (pilotSight: the Mi-24's), TransportFireControl.cpp
+	int _pilotSight = 0; // (2: the cannon too, the pilot's fixed gun)
   public:
 	float MissileSightX() const {return _missileSightX;}
 	float MissileSightY() const {return _missileSightY;}
@@ -989,6 +991,9 @@ protected:
 	void FireControlRound(float &speed, float &drag) const;
 	void DrawBradleySight(float w, float h, float mil);
 	void DrawVulcanSight(float w, float h, float mil, float perRad);
+	void DrawPilotSight();
+	bool PredictRocketImpact(int weapon, Vector3 &impact) const;
+	Ref<IWave> _sightTone; // (the pilot's: the missile can be launched)
 	bool _fcRadar = false; // (the Vulcan's ranging radar on)
 	// (gunner, commander)
 	float _sightHit[2] = {0, 0};

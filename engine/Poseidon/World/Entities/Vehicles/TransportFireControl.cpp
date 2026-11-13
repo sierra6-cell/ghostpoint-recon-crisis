@@ -24,6 +24,9 @@
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
+#include <Poseidon/Audio/SoundScene.hpp>
+#include <Poseidon/IO/ParamFileExt.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -352,6 +355,271 @@ bool Transport::HasFireControl() const
     return Type()->_fireControl > 0;
 }
 
+// Where a round fired now from `weapon` (rockets, or the cannon's shells)
+// would come down: flown as the engine flies it until it meets the ground; a
+// rocket as Missile::Simulate (it keeps the aircraft's attitude it left with:
+// its launch speed along it, its motor after initTime for thrustTime, fading
+// over its last quarter, its drag in its own frame, heavy across it, so it
+// flies along its axis and sinks slowly, gravity), a shell as ShotShell::Simulate (along the gun, its drag
+// 0.0005 v squared, gravity times coefGravity); false if not within 15 s.
+bool Transport::PredictRocketImpact(int weapon, Vector3& impact) const
+{
+    const WeaponModeType* mode = GetWeaponMode(weapon);
+    const MagazineSlot& slot = GetMagazineSlot(weapon);
+    if (!mode || !mode->_ammo || !slot._magazine || !slot._magazine->_type || !GLandscape)
+    {
+        return false;
+    }
+    const AmmoType& ammo = *mode->_ammo;
+    const bool rocket = ammo._simulation == AmmoShotMissile;
+    Vector3 dir = rocket ? Direction() : GetWeaponDirection(weapon);
+    if (dir.SquareSize() < 0.5f)
+    {
+        dir = Direction();
+    }
+    float coefGravity = 1;
+    if (const ParamEntry* entry = ammo.GetParamEntry().FindEntry("coefGravity"); entry && !rocket)
+    {
+        coefGravity = *entry;
+    }
+    const Vector3 aside = DirectionAside(), up = dir.CrossProduct(aside).Normalized();
+    Vector3 pos = PositionModelToWorld(GetWeaponPoint(weapon));
+    Vector3 vel = Speed() + dir * slot._magazine->_type->_initSpeed;
+    float initTime = ammo.initTime, thrustTime = ammo.thrustTime;
+    // (a bullet lives 3 s: ShotBullet)
+    const float life = ammo._simulation == AmmoShotBullet ? 3.0f : 15.0f;
+    const float dt = 0.02f;
+    for (float t = 0; t < life; t += dt)
+    {
+        const float v = vel.Size();
+        if (!rocket)
+        {
+            vel += (vel * (v * -0.0005f) + Vector3(0, -G_CONST * coefGravity, 0)) * dt;
+            const Vector3 next = pos + vel * dt;
+            const float ground = GLandscape->SurfaceYAboveWater(next.X(), next.Z());
+            if (next.Y() <= ground)
+            {
+                impact = next;
+                impact[1] = ground;
+                return true;
+            }
+            pos = next;
+            continue;
+        }
+        Vector3 accel(0, -G_CONST, 0);
+        if (initTime > 0)
+        {
+            initTime -= dt;
+        }
+        else if (thrustTime > 0)
+        {
+            float fade = 1;
+            if (4 * thrustTime < ammo.thrustTime)
+            {
+                fade = 4 * thrustTime / ammo.thrustTime;
+            }
+            accel += dir * (ammo.thrust * fade);
+            thrustTime -= dt;
+        }
+        vel += accel * dt;
+        // (the engine's drag, in the missile's frame, per unit of mass: never
+        // more than stops it in that axis)
+        const float k = ammo.sideAirFriction * 0.1f * dt;
+        auto damp = [&](Vector3Par axis, bool across)
+        {
+            const float s = vel.DotProduct(axis), a = std::fabs(s);
+            const float drag = across ? (5e-4f * a * a * a + 10 * a * a + 10 * a) * k
+                                      : (1e-5f * a * a * a + 0.01f * a * a + 2 * a) * k;
+            vel -= axis * (s - (s > 0 ? 1 : -1) * std::max(a - drag, 0.0f));
+        };
+        damp(dir, false);
+        damp(aside, true);
+        damp(up, true);
+        const Vector3 next = pos + vel * dt;
+        const float ground = GLandscape->SurfaceYAboveWater(next.X(), next.Z());
+        if (next.Y() <= ground)
+        {
+            impact = next;
+            impact[1] = ground;
+            return true;
+        }
+        pos = next;
+    }
+    return false;
+}
+
+// The Mi-24's pilot's gunsight (pilotSight), drawn while he looks out of the
+// cockpit: amber, as its reflector sight. Its fixed reticle on the aircraft's
+// axis (a 60-mil ring, an 18-mil ring and a pip, the cross ticked every 20
+// mils); the moving reticle where the rockets would come down (a cross with an
+// arc at its right whose length is the range to there, out to 4 km); the
+// missile's reticle where the gunner aims the missile (the cross alone). The
+// pilot lays the fixed reticle on it; within the inner ring, a tone: the
+// missile can be launched.
+void Transport::DrawPilotSight()
+{
+    const Camera& cam = *GScene->GetCamera();
+    const float w = static_cast<float>(GEngine->Width()), h = static_cast<float>(GEngine->Height());
+    const float perRad = 0.5f * w * cam.InvLeft();
+    const float mil = perRad * MilsToRad;
+    const Matrix4 inv = cam.GetInvTransform();
+    auto toScreen = [&](Vector3Par world, float& x, float& y)
+    {
+        const Vector3 rel = inv.FastTransform(world);
+        if (rel.Z() < 1)
+        {
+            return false;
+        }
+        x = w * 0.5f + rel.X() / rel.Z() * w * 0.5f * cam.InvLeft();
+        y = h * 0.5f - rel.Y() / rel.Z() * h * 0.5f * cam.InvTop();
+        return true;
+    };
+    const PackedColor amber(Color(1.0f, 0.68f, 0.2f, 1));
+    auto line = [&](float cx, float cy, float x0, float y0, float x1, float y1)
+    {
+        GEngine->DrawLine(Line2DPixel(cx + x0 * mil, cy + y0 * mil, cx + x1 * mil, cy + y1 * mil), amber, amber);
+        GEngine->DrawLine(Line2DPixel(cx + x0 * mil + 1, cy + y0 * mil + 1, cx + x1 * mil + 1, cy + y1 * mil + 1), amber,
+                          amber);
+    };
+    auto arc = [&](float cx, float cy, float r, float from, float to, bool dashed)
+    {
+        const int n = std::max(4, static_cast<int>((to - from) / 0.1f));
+        for (int i = 0; i < n; i++)
+        {
+            if (dashed && i % 2)
+            {
+                continue;
+            }
+            const float a0 = from + (to - from) * i / n, a1 = from + (to - from) * (i + 1) / n;
+            line(cx, cy, std::sin(a0) * r, -std::cos(a0) * r, std::sin(a1) * r, -std::cos(a1) * r);
+        }
+    };
+    // the fixed reticle
+    float fx, fy;
+    const Vector3 eye = cam.Position();
+    if (!toScreen(eye + Direction() * 1000, fx, fy))
+    {
+        return;
+    }
+    arc(fx, fy, 60, 0, 6.2831853f, false);
+    arc(fx, fy, 18, 0, 6.2831853f, false);
+    GEngine->DrawLine(Line2DPixel(fx - 1, fy, fx + 2, fy), amber, amber);
+    line(fx, fy, -140, 0, -18, 0);
+    line(fx, fy, 18, 0, 140, 0);
+    line(fx, fy, 0, -140, 0, -18);
+    line(fx, fy, 0, 18, 0, 140);
+    for (int t = 20; t <= 140; t += 20)
+    {
+        if (t == 60)
+        {
+            continue;
+        }
+        line(fx, fy, -t, -4, -t, 4);
+        line(fx, fy, t, -4, t, 4);
+        line(fx, fy, -4, -t, 4, -t);
+        line(fx, fy, -4, t, 4, t);
+    }
+    // the moving reticle: where the rockets would come down (or the cannon's
+    // shells, the cannon selected)
+    int rockets = -1, missiles = -1;
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const WeaponModeType* mode = GetWeaponMode(i);
+        const MagazineSlot& slot = GetMagazineSlot(i);
+        if (!mode || !mode->_ammo || !slot._magazine || slot._magazine->_ammo <= 0)
+        {
+            continue;
+        }
+        // (rockets load as missiles: the unguided ones)
+        const AmmoType& ammo = *mode->_ammo;
+        if (ammo._simulation == AmmoShotMissile && !ammo.manualControl && !ammo.irLock && !ammo.laserLock &&
+            ammo.maxControlRange <= 0 && rockets < 0)
+        {
+            rockets = i;
+        }
+        if (mode->_ammo->_simulation == AmmoShotMissile && mode->_ammo->manualControl && missiles < 0)
+        {
+            missiles = i;
+        }
+    }
+    // (pilotSight 2: the cannon is the pilot's, fixed: the Mi-24P's)
+    if (const int selected = SelectedWeapon(); Type()->_pilotSight >= 2 && selected >= 0 && selected < NMagazineSlots())
+    {
+        const WeaponModeType* mode = GetWeaponMode(selected);
+        const MagazineSlot& slot = GetMagazineSlot(selected);
+        if (mode && mode->_ammo && slot._magazine && slot._magazine->_ammo > 0 &&
+            (mode->_ammo->_simulation == AmmoShotBullet || mode->_ammo->_simulation == AmmoShotShell))
+        {
+            rockets = selected;
+        }
+    }
+    Vector3 impact;
+    float mx, my;
+    if (rockets >= 0 && PredictRocketImpact(rockets, impact) && toScreen(impact, mx, my))
+    {
+        line(mx, my, -30, 0, -6, 0);
+        line(mx, my, 6, 0, 30, 0);
+        line(mx, my, 0, -30, 0, -6);
+        line(mx, my, 0, 6, 0, 30);
+        const float range = std::min(impact.Distance(Position()), 4000.0f);
+        arc(mx, my, 45, 0, 3.1415927f * range / 4000, true);
+    }
+    // the missile's reticle: where the gunner aims it; a tone once the fixed
+    // reticle is on it
+    bool onIt = false;
+    if (missiles >= 0 && _gunner)
+    {
+        // the player gunner's sight line (the one his missile is kept on),
+        // else his target, else where his sight (the turret's gun) looks
+        Vector3 aim, from, sight;
+        const Target* target = GetFireTarget();
+        if (MissileSight(from, sight))
+        {
+            aim = from + sight * 2000;
+        }
+        else if (target && target->idExact)
+        {
+            aim = target->idExact->AimingPosition();
+        }
+        else
+        {
+            int gun = 0;
+            for (int i = 0; i < NMagazineSlots(); i++)
+            {
+                const WeaponModeType* mode = GetWeaponMode(i);
+                if (mode && mode->_ammo && mode->_ammo->_simulation != AmmoShotMissile)
+                {
+                    gun = i;
+                    break;
+                }
+            }
+            aim = PositionModelToWorld(GetWeaponPoint(missiles)) + GetWeaponDirection(gun) * 2000;
+        }
+        float ax, ay;
+        if (toScreen(aim, ax, ay))
+        {
+            line(ax, ay, -30, 0, -6, 0);
+            line(ax, ay, 6, 0, 30, 0);
+            line(ax, ay, 0, -30, 0, -6);
+            line(ax, ay, 0, 6, 0, 30);
+            onIt = std::hypot(ax - fx, ay - fy) < 18 * mil;
+        }
+    }
+    if (onIt && !_sightTone && GSoundScene)
+    {
+        const ParamEntry* config = Pars.FindEntry("CfgGRBullets");
+        const ParamEntry* entry = config ? config->FindEntry("seekerLock") : nullptr;
+        if (entry)
+        {
+            _sightTone = GSoundScene->OpenAndPlay2D(GetSoundName(RString(*entry)), EffectTuning::SeekerToneVolume, 1);
+        }
+    }
+    else if (!onIt)
+    {
+        _sightTone.Free();
+    }
+}
+
 // the sight's yaw and pitch now, kept for the turret's rate
 void Transport::TrackFireControl()
 {
@@ -490,6 +758,20 @@ bool Transport::LaseRange()
 
 void Transport::DrawFireControl()
 {
+    // the pilot's gunsight, looking out of the cockpit
+    if (Type()->_pilotSight)
+    {
+        if (GWorld->GetCameraType() == CamInternal && GWorld->CameraOn() == this && GScene && GScene->GetCamera() &&
+            GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _driver)
+        {
+            DrawPilotSight();
+        }
+        else
+        {
+            _sightTone.Free();
+        }
+        return;
+    }
     if (!HasFireControl() || GWorld->GetCameraType() != CamGunner || GWorld->CameraOn() != this || !GScene ||
         !GScene->GetCamera())
     {
