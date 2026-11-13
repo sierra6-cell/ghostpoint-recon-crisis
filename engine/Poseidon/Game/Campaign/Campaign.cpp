@@ -2051,6 +2051,16 @@ bool SpawnLift(Pos from, Pos lz, Pos exit, const std::vector<OLink<EntityAI>>& c
     GWorld->GetGameState()->VarSet(h.c_str(), GameValueExt(static_cast<Object*>(heli)));
     // the pilot is made on the LZ (dry ground) and moved in at once
     ::CreateUnit(crew, side == TWest ? "SoldierWPilot" : "SoldierEPilot", ToVector(lz), "", 0.7f, RankLieutnant);
+    // a door gunner (the Mi-8's NSV): his own group, firing as it comes in
+    if (std::string(heliClass) == "GR_Mi8")
+    {
+        if (AIGroup* gunner = NewGroup(side, lz))
+        {
+            ::CreateUnit(gunner, "SoldierEB", ToVector(lz), "", 0.6f, RankSergeant);
+            Waypoints(gunner, "(leader gpcampgroup) moveInGunner " + h +
+                                  "; gpcampgroup setBehaviour \"COMBAT\"; gpcampgroup setCombatMode \"RED\"");
+        }
+    }
     Waypoints(crew, "(leader gpcampgroup) moveInDriver " + h + "; (leader gpcampgroup) setCaptive true; "
                     "gpcampgroup setBehaviour \"CARELESS\"; gpcampgroup setCombatMode \"BLUE\"; " +
                         h + " flyInHeight 45; gpcampwp = gpcampgroup addWaypoint [" + ScriptPos(lz) +

@@ -1114,6 +1114,10 @@ fs::path GSightFolder;
 // reference, <mod>\models\default\obj\<file>.obj with its textures; a model
 // saved as <mod>\models\<file>.p3d is put in the mod instead. Empty: off.
 fs::path GModelFolder;
+bool GMi8Built = false; // (BuildMi8 made the Mi-8: its config written)
+// the static NSV's seated gunner (his proxy's origin) from the gun's pivot, the
+// gun pointing -z: the Mi-8's door gunner sits the same way at his gun
+std::optional<GR::Vec3> GNsvSeatFromPivot;
 // Weapons built from a .blend: their parts (the Blender objects, lower case:
 // named selections the weapon's classes can hide), by weapon class.
 std::map<std::string, std::vector<std::string>> GBlendParts;
@@ -7484,6 +7488,512 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
               << " stock cupola, hatch and sight faces and " << keptInside << " stock interior faces kept" << std::endl;
 }
 
+// The Mi-8 (data3d\gr_mi8.p3d, GR_Mi8): the stock Mi-17 (Hip) with the user's
+// door NSV from <mod>\models\mi8_hip.blend, a Mi-17 imported with its LODs
+// (re-centred: the first LOD's box about the origin; Blender's (x, y, z) the
+// file's (x, z, y)) and the objects NSV (its origin the swivel point),
+// GunMount, AmmoBox and Round<N>. The gun, its box and its belt turn
+// ("otocnsv") and elevate ("otochlavennsv") about the NSV's origin, together,
+// as they hang off the gun; the mount stays. The box ("ammobox") and the
+// belt's rounds ("round<N>") are hidden as on the other NSVs
+// (Helicopter::Animate). The gunner (the copilot's seat, as the stock Mi-17's
+// gunner has it) stands at the gun facing out, turning with it. Memory points:
+// the swivel ("osa_nsv", "osa_hlaven_nsv"), the muzzle and breech ("usti
+// nsv", "konec nsv"). Its textures go to gr\v. False when there is no blend.
+namespace Mi8
+{
+const char* DumpScript = R"PY(
+import bpy, sys
+out = sys.argv[sys.argv.index("--") + 1]
+lines = []
+textures = {}
+def texture(mat):
+    if mat and mat.use_nodes:
+        for n in mat.node_tree.nodes:
+            if n.type == 'TEX_IMAGE' and n.image:
+                path = bpy.path.abspath(n.image.filepath) if n.image.filepath else ""
+                key = (n.image.name, path)
+                if key not in textures:
+                    textures[key] = len(textures)
+                    lines.append("T %d %s|%s" % (textures[key], n.image.name.rsplit(".", 1)[0], path))
+                return textures[key]
+    return -1
+dg = bpy.context.evaluated_depsgraph_get()
+for ob in bpy.data.objects:
+    if ob.type != 'MESH':
+        continue
+    m = ob.matrix_world
+    name = ob.name
+    if name.startswith("mi17_hip_LOD0"):
+        vs = [m @ v.co for v in ob.data.vertices]
+        lines.append("B %r %r %r %r %r %r" % tuple([min(v[i] for v in vs) for i in range(3)] + [max(v[i] for v in vs) for i in range(3)]))
+        continue
+    low = name.lower().split(".")[0]
+    if not (low in ("nsv", "gunmount", "ammobox") or low.startswith("round")):
+        continue
+    ev = ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    me.calc_loop_triangles()
+    nm = m.to_3x3().inverted().transposed()
+    lines.append("O %s" % low)
+    lines.append("P %r %r %r" % tuple(m.translation))
+    for v in me.vertices:
+        p = m @ v.co
+        lines.append("V %r %r %r" % (p.x, p.y, p.z))
+    flash = ob.vertex_groups.get("zasleh")
+    if flash:
+        for v in me.vertices:
+            if any(g.group == flash.index and g.weight > 0 for g in v.groups):
+                lines.append("Z %d" % v.index)
+    uv = me.uv_layers.active.data if me.uv_layers.active else None
+    texs = [texture(s.material) for s in ev.material_slots]
+    flip = m.determinant() < 0
+    for t in me.loop_triangles:
+        loops = list(t.loops)
+        if flip:
+            loops = [loops[0], loops[2], loops[1]]
+        parts = [texs[t.material_index] if t.material_index < len(texs) else -1]
+        for l in loops:
+            u, v = uv[l].uv if uv else (0.0, 0.0)
+            n = (nm @ me.corner_normals[l].vector).normalized()
+            parts += [me.loops[l].vertex_index, u, v, n.x, n.y, n.z]
+        lines.append("F " + " ".join(repr(x) for x in parts))
+    ev.to_mesh_clear()
+with open(out, "w", encoding="utf-8") as f:
+    f.write("\n".join(lines) + "\n")
+)PY";
+
+struct Part
+{
+    std::string name;
+    float origin[3] = {0, 0, 0};
+    std::vector<std::array<float, 3>> positions;
+    std::set<int> flash;
+    struct Corner
+    {
+        int position;
+        float u, v, n[3];
+    };
+    struct Tri
+    {
+        int texture;
+        Corner c[3];
+    };
+    std::vector<Tri> tris;
+};
+} // namespace Mi8
+
+bool BuildMi8(const fs::path& data3d, const fs::path& staging)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    const fs::path stock = data3d / "mi17_hip.p3d";
+    const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "mi8_hip.blend";
+    if (!fs::exists(stock) || blend.empty() || !fs::exists(blend))
+    {
+        std::cout << "Mi-8: no mi8_hip.blend in the models folder, left out" << std::endl;
+        return false;
+    }
+    const fs::path blender = FindBlender();
+    if (blender.empty())
+    {
+        std::cerr << "  warning: Blender not found, the Mi-8 is left out" << std::endl;
+        return false;
+    }
+    const fs::path work = staging.parent_path() / "mi8parts";
+    fs::create_directories(work);
+    const fs::path script = work / "mi8_dump.py", dump = work / "mi8.txt";
+    std::ofstream(script) << Mi8::DumpScript;
+    fs::remove(dump);
+    const std::string command = "\"\"" + blender.string() + "\" -b \"" + blend.string() + "\" --python \"" + script.string() +
+                                "\" -- \"" + dump.string() + "\" > \"" + (work / "blender.log").string() + "\" 2>&1\"";
+    if (std::system(command.c_str()) != 0 || !fs::exists(dump))
+    {
+        std::cerr << "  warning: Blender could not read " << blend.string() << ", the Mi-8 is left out" << std::endl;
+        return false;
+    }
+    // the dump: the first LOD's box, the parts, their textures
+    std::vector<Mi8::Part> parts;
+    std::map<int, std::pair<std::string, std::string>> images;
+    float boxLo[3] = {0, 0, 0}, boxHi[3] = {0, 0, 0};
+    bool hasBox = false;
+    {
+        std::ifstream in(dump);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            std::istringstream s(line.size() > 2 ? line.substr(2) : std::string());
+            const char kind = line.empty() ? ' ' : line[0];
+            if (kind == 'B')
+            {
+                s >> boxLo[0] >> boxLo[1] >> boxLo[2] >> boxHi[0] >> boxHi[1] >> boxHi[2];
+                hasBox = true;
+            }
+            else if (kind == 'T')
+            {
+                int n = 0;
+                s >> n;
+                std::string rest;
+                std::getline(s >> std::ws, rest);
+                const size_t bar = rest.find('|');
+                images[n] = {rest.substr(0, bar), bar == std::string::npos ? "" : rest.substr(bar + 1)};
+            }
+            else if (kind == 'O')
+            {
+                parts.push_back({});
+                parts.back().name = line.substr(2);
+            }
+            else if (kind == 'P' && !parts.empty())
+            {
+                s >> parts.back().origin[0] >> parts.back().origin[1] >> parts.back().origin[2];
+            }
+            else if (kind == 'V' && !parts.empty())
+            {
+                std::array<float, 3> p{};
+                s >> p[0] >> p[1] >> p[2];
+                parts.back().positions.push_back(p);
+            }
+            else if (kind == 'Z' && !parts.empty())
+            {
+                int v = 0;
+                s >> v;
+                parts.back().flash.insert(v);
+            }
+            else if (kind == 'F' && !parts.empty())
+            {
+                Mi8::Part::Tri tri{};
+                s >> tri.texture;
+                for (auto& c : tri.c)
+                {
+                    s >> c.position >> c.u >> c.v >> c.n[0] >> c.n[1] >> c.n[2];
+                }
+                parts.back().tris.push_back(tri);
+            }
+        }
+    }
+    const Mi8::Part* gun = nullptr;
+    for (const auto& p : parts)
+    {
+        gun = p.name == "nsv" ? &p : gun;
+    }
+    if (!gun || !hasBox)
+    {
+        std::cerr << "  warning: " << blend.string() << " has no NSV (or no Mi-17 LOD), the Mi-8 is left out" << std::endl;
+        return false;
+    }
+    std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
+    // Blender's frame to the file's: the first LOD's box centres (the import's
+    // re-centring), Blender's (x, y, z) the file's (x, z, y)
+    float offset[3] = {0, 0, 0};
+    {
+        // (the import's LOD has its proxies apart: their points left out here)
+        std::vector<bool> proxy(lods.front().points.size(), false);
+        for (const auto& s : lods.front().selections)
+        {
+            for (size_t p = 0; s.name.rfind("proxy:", 0) == 0 && p < s.pointWeights.size() && p < proxy.size(); p++)
+            {
+                proxy[p] = proxy[p] || s.pointWeights[p] > 0;
+            }
+        }
+        float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+        for (size_t i = 0; i < lods.front().points.size(); i++)
+        {
+            if (proxy[i])
+            {
+                continue;
+            }
+            const auto& p = lods.front().points[i];
+            const float c[3] = {p.x, p.y, p.z};
+            for (int k = 0; k < 3; k++)
+            {
+                lo[k] = std::min(lo[k], c[k]);
+                hi[k] = std::max(hi[k], c[k]);
+            }
+        }
+        // (by the tops: the import's LOD lacks the wheels, so its bottom is
+        // not the stock one's; its top, the rotor head, and sides are)
+        const float blendHi[3] = {boxHi[0], boxHi[2], boxHi[1]};
+        for (int k = 0; k < 3; k++)
+        {
+            offset[k] = hi[k] - blendHi[k];
+        }
+    }
+    auto toFile = [&](const float b[3]) { return MLOD::WriterLod::Point{b[0] + offset[0], b[2] + offset[1], b[1] + offset[2], 0}; };
+    const MLOD::WriterLod::Point pivot = toFile(gun->origin);
+    // the gun's muzzle: its point furthest out along the way it points (from
+    // its swivel, level)
+    MLOD::WriterLod::Point muzzle = pivot;
+    {
+        float best = -1;
+        for (const auto& b : gun->positions)
+        {
+            const MLOD::WriterLod::Point p = toFile(b.data());
+            const float d = std::hypot(p.x - pivot.x, p.z - pivot.z);
+            if (d > best)
+            {
+                best = d;
+                muzzle = p;
+            }
+        }
+        muzzle.y = pivot.y;
+    }
+    // textures to gr\v
+    std::map<int, std::string> textureOf;
+    auto partTexture = [&](int index) -> std::string
+    {
+        if (textureOf.count(index))
+        {
+            return textureOf[index];
+        }
+        std::string result;
+        if (images.count(index))
+        {
+            fs::path path = images[index].second;
+            if (path.empty() || !fs::exists(path))
+            {
+                path = blend.parent_path() / fs::path(images[index].second).filename();
+            }
+            const std::string stem = Lower(images[index].first);
+            const Poseidon::Image img = fs::exists(path) ? Poseidon::Image::FromFile(path.string()).ToRGBA() : Poseidon::Image();
+            if (img.valid())
+            {
+                fs::create_directories(staging / "v");
+                Poseidon::PAAEncoder::WritePAA((staging / "v" / ("mi8_" + stem + ".paa")).string(), img,
+                                               Poseidon::PixelFormat::DXT1);
+                result = std::string(R"(gr\v\mi8_)") + stem + ".paa";
+            }
+            else
+            {
+                // (a stock Mi-17 texture: the model's own)
+                for (const auto& lod : lods)
+                {
+                    for (const auto& f : lod.faces)
+                    {
+                        std::string t = Lower(f.texture);
+                        std::replace(t.begin(), t.end(), '\\', '/');
+                        if (result.empty() && fs::path(t).stem().string() == stem)
+                        {
+                            result = f.texture;
+                        }
+                    }
+                }
+                if (result.empty())
+                {
+                    std::cerr << "  warning: Mi-8 texture " << path.string() << " not found" << std::endl;
+                }
+            }
+        }
+        textureOf[index] = result;
+        return result;
+    };
+    // the parts in the outside views and the view from inside
+    int added = 0;
+    for (auto& lod : lods)
+    {
+        const bool visual = lod.resolution < 900 && lod.resolution < 9;
+        const bool inside = lod.resolution > 1050 && lod.resolution < 1250;
+        if (!visual && !inside)
+        {
+            continue;
+        }
+        auto sel = [&](const std::string& name) -> MLOD::WriterSelection&
+        {
+            for (auto& s : lod.selections)
+            {
+                if (s.name == name)
+                {
+                    return s;
+                }
+            }
+            lod.selections.push_back({name, std::vector<float>(lod.points.size(), 0.0f), std::vector<bool>(lod.faces.size(), false)});
+            return lod.selections.back();
+        };
+        sel("otocnsv"), sel("otochlavennsv"), sel("ammobox");
+        for (const auto& part : parts)
+        {
+            const bool mount = part.name == "gunmount";
+            const std::string own = part.name == "ammobox" ? "ammobox" : part.name.rfind("round", 0) == 0 ? part.name : "";
+            if (!own.empty())
+            {
+                sel(own);
+            }
+            for (const auto& t : part.tris)
+            {
+                if (part.flash.count(t.c[0].position) || part.flash.count(t.c[1].position) || part.flash.count(t.c[2].position))
+                {
+                    continue; // (a muzzle flash it came with)
+                }
+                const std::string texture = partTexture(t.texture);
+                if (texture.empty())
+                {
+                    continue;
+                }
+                MLOD::WriterFace face;
+                face.texture = texture;
+                for (const auto& c : t.c)
+                {
+                    MLOD::WriterVertex v;
+                    v.point = static_cast<int>(lod.points.size());
+                    v.normal = static_cast<int>(lod.normals.size());
+                    v.u = c.u;
+                    v.v = 1 - c.v;
+                    lod.points.push_back(toFile(part.positions[c.position].data()));
+                    lod.normals.push_back({c.n[0], c.n[2], c.n[1]});
+                    face.vertices.push_back(v);
+                }
+                lod.faces.push_back(face);
+                added++;
+                for (auto& s : lod.selections)
+                {
+                    s.pointWeights.resize(lod.points.size(), 0.0f);
+                    s.faces.resize(lod.faces.size(), false);
+                    const bool in = !mount && (s.name == "otocnsv" || s.name == "otochlavennsv" || s.name == own);
+                    if (in)
+                    {
+                        s.faces.back() = true;
+                        for (size_t k = lod.points.size() - 3; k < lod.points.size(); k++)
+                        {
+                            s.pointWeights[k] = 1;
+                        }
+                    }
+                }
+            }
+        }
+        // the gunner (the copilot's seat): at the gun, inboard of it on the
+        // cabin floor, facing out the way it points, turning with it
+        float floor = 1e9f;
+        for (const auto& s : lod.selections)
+        {
+            if (s.name.rfind("proxy:cargo", 0) == 0)
+            {
+                for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+                {
+                    floor = s.pointWeights[p] > 0 ? std::min(floor, lod.points[p].y) : floor;
+                }
+            }
+        }
+        for (auto& s : lod.selections)
+        {
+            if (s.name != "proxy:mi17copilot.01")
+            {
+                continue;
+            }
+            std::vector<size_t> idx;
+            for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+            {
+                if (s.pointWeights[p] > 0)
+                {
+                    idx.push_back(p);
+                }
+            }
+            if (idx.size() != 3)
+            {
+                continue;
+            }
+            // its origin: the right-angled corner
+            size_t corner = idx[0];
+            float bestDot = 1e9f;
+            for (size_t k = 0; k < 3; k++)
+            {
+                const auto& o = lod.points[idx[k]];
+                const auto& a = lod.points[idx[(k + 1) % 3]];
+                const auto& b = lod.points[idx[(k + 2) % 3]];
+                const float dot = std::fabs((a.x - o.x) * (b.x - o.x) + (a.y - o.y) * (b.y - o.y) + (a.z - o.z) * (b.z - o.z));
+                if (dot < bestDot)
+                {
+                    bestDot = dot;
+                    corner = idx[k];
+                }
+            }
+            const MLOD::WriterLod::Point origin = lod.points[corner];
+            // facing forward (-z) turned to face the gun's way out (dx, dz)
+            const float len = std::hypot(muzzle.x - pivot.x, muzzle.z - pivot.z);
+            const float dx = len > 0 ? (muzzle.x - pivot.x) / len : 1, dz = len > 0 ? (muzzle.z - pivot.z) / len : 0;
+            const float c = -dz, sn = dx;
+            // (as the static NSV's gunner sits at his gun, turned with it; else
+            // standing on the floor 0.9 m behind it)
+            MLOD::WriterLod::Point stand{pivot.x - dx * 0.9f, floor < 1e8f ? floor : origin.y, pivot.z - dz * 0.9f, 0};
+            if (GNsvSeatFromPivot)
+            {
+                const GR::Vec3 o = *GNsvSeatFromPivot;
+                stand = {pivot.x + o.x * c - o.z * sn, pivot.y + o.y, pivot.z + o.x * sn + o.z * c, 0};
+                if (lod.resolution < 1.5f)
+                {
+                    std::cout << "Mi-8: the door gunner seated as the NSV's, " << (pivot.y + o.y - floor)
+                              << " m above the cabin floor" << std::endl;
+                }
+            }
+            for (size_t p : idx)
+            {
+                const float rx = lod.points[p].x - origin.x, rz = lod.points[p].z - origin.z;
+                // rotated so (0, -1) goes to (dx, dz)
+                const float nx = rx * c - rz * sn, nz = rx * sn + rz * c;
+                lod.points[p] = {stand.x + nx, stand.y + (lod.points[p].y - origin.y), stand.z + nz, lod.points[p].flags};
+            }
+            for (auto& t : lod.selections)
+            {
+                if (t.name == "otocnsv")
+                {
+                    for (size_t p : idx)
+                    {
+                        t.pointWeights[p] = 1;
+                    }
+                    for (size_t f = 0; f < lod.faces.size(); f++)
+                    {
+                        t.faces[f] = t.faces[f] || (f < s.faces.size() && s.faces[f]);
+                    }
+                }
+            }
+        }
+    }
+    // the memory points
+    for (auto& lod : lods)
+    {
+        if (std::fabs(lod.resolution - 1e15f) > 1e13f)
+        {
+            continue;
+        }
+        auto addPoint = [&](const char* name, const MLOD::WriterLod::Point& at, std::initializer_list<const char*> with)
+        {
+            const size_t index = lod.points.size();
+            lod.points.push_back(at);
+            for (auto& s : lod.selections)
+            {
+                s.pointWeights.resize(index + 1, 0.0f);
+            }
+            for (const char* w : with)
+            {
+                bool found = false;
+                for (auto& s : lod.selections)
+                {
+                    if (s.name == w)
+                    {
+                        s.pointWeights[index] = 1;
+                        found = true;
+                    }
+                }
+                if (!found)
+                {
+                    lod.selections.push_back({w, std::vector<float>(index + 1, 0.0f), std::vector<bool>(lod.faces.size(), false)});
+                    lod.selections.back().pointWeights[index] = 1;
+                }
+            }
+            lod.selections.push_back({name, std::vector<float>(index + 1, 0.0f), std::vector<bool>(lod.faces.size(), false)});
+            lod.selections.back().pointWeights[index] = 1;
+        };
+        addPoint("osa_nsv", pivot, {});
+        addPoint("osa_hlaven_nsv", pivot, {"otocnsv"});
+        addPoint("usti nsv", muzzle, {"otocnsv", "otochlavennsv"});
+        addPoint("konec nsv", pivot, {"otocnsv", "otochlavennsv"});
+    }
+    const auto bytes = MLOD::WriteMlod(lods);
+    std::ofstream(data3d / "gr_mi8.p3d", std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << "Mi-8: the door NSV (" << added << " faces in all) at (" << pivot.x << ", " << pivot.y << ", " << pivot.z
+              << "), its muzzle (" << muzzle.x << ", " << muzzle.y << ", " << muzzle.z << "); Blender's frame offset ("
+              << offset[0] << ", " << offset[1] << ", " << offset[2] << ")" << std::endl;
+    return true;
+}
+
 // The night vision goggles every soldier wears on his nvg_proxy (data3d's
 // nvg_proxy.p3d) from the user's PVS-7 (<mod>\models\pvs7.blend, built in that
 // proxy's frame, Blender's (x, y, z) the file's (x, z, y)): its two states as
@@ -7698,6 +8208,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     }
 
     BuildT72(grDir, cwaDir, data3d, staging);
+    GMi8Built = BuildMi8(data3d, staging);
     BuildGoggles(data3d, staging);
 
     fs::create_directories(mod / "Dta");
@@ -14033,6 +14544,14 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         << "};\n\t};\n\tclass ags17: Vehicle\n\t{\n\t\tsections[]={" << beltSections << "};\n\t};\n";
     // the T-72: its commander's NSV and cupola, stowed or turned round with him
     // out (Tank::Animate shows the one for his hatch)
+    // the Mi-8's door NSV: its box and belt
+    cfg << "\tclass Helicopter\n\t{\n\t};\n\tclass gr_mi8: Helicopter\n\t{\n\t\tsectionsInherit=\"Helicopter\";\n"
+           "\t\tsections[]={\"ammobox\"";
+    for (int n = 1; n <= 20; n++)
+    {
+        cfg << ",\"round" << n << "\"";
+    }
+    cfg << "};\n\t};\n";
     cfg << "\tclass Tank: Vehicle\n\t{\n\t};\n\tclass t72: Tank\n\t{\n\t\tsectionsInherit=\"Tank\";\n"
            "\t\tsections[]={\"nsv_in\",\"nsv_out\",\"cupola_in\",\"cupola_out\"};\n\t};\n";
     // the parts of the weapons with attachments: hidden by sections of their own
@@ -15790,6 +16309,10 @@ void SetupMod(CLI::App& gr)
                                 { return Sub(r ? *right : *left, Add(seat, wrists[r ? 0 : 1])); },
                                 drop, reached);
                             plan->seatShift = Sub(seat, seat0);
+                            if (eg.plan == &GNsv && plan->hasPivot)
+                            {
+                                GNsvSeatFromPivot = Sub(seat, plan->pivot);
+                            }
                             const std::string animName = fs::path(eg.rtm).stem().string();
                             animSets["sitting"].push_back({animName, pose});
                             animStates[animName].push_back(eg.state);
@@ -16248,6 +16771,21 @@ void SetupMod(CLI::App& gr)
                     // (Transport: cargoProxyOffset; every helicopter inherits it)
                     stock << "\tclass Air: AllVehicles\n\t{\n\t};\n"
                              "\tclass Helicopter: Air\n\t{\n\t\tcargoProxyOffset[]={0,-0.1,0};\n\t};\n";
+                    // the Mi-8 (BuildMi8): the Mi-17 with the user's door NSV, its
+                    // gunner at it, 50-round boxes; the gun turns 70 degrees either
+                    // way from straight out and elevates from -60 to +15
+                    if (GMi8Built)
+                    {
+                        stock << "\tclass Mi17: Helicopter\n\t{\n\t};\n"
+                                 "\tclass GR_Mi8: Mi17\n\t{\n\t\tdisplayName=\"Mi-8\";\n\t\tmodel=\"gr_mi8\";\n"
+                                 "\t\tweapons[]={\"GR_NSVT\"};\n"
+                                 "\t\tmagazines[]={\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\"};\n"
+                                 "\t\tgunnerAction=\"ManActGRNSVGunner\";\n\t\tgunnerUsesPilotView=0;\n"
+                                 "\t\tclass Turret\n\t\t{\n\t\t\tgunAxis=\"osa_hlaven_nsv\";\n\t\t\tturretAxis=\"osa_nsv\";\n"
+                                 "\t\t\tgunBeg=\"usti nsv\";\n\t\t\tgunEnd=\"konec nsv\";\n\t\t\tsoundServo[]={};\n"
+                                 "\t\t\tminElev=-60;\n\t\t\tmaxElev=15;\n\t\t\tminTurn=-70;\n\t\t\tmaxTurn=70;\n"
+                                 "\t\t\tneutralFromGun=1;\n\t\t\tbody=\"otocnsv\";\n\t\t\tgun=\"otochlavennsv\";\n\t\t};\n\t};\n";
+                    }
                     // the A-10's pilot: a pistol only (GR_SoldierWJetPilot)
                     stock << "\tclass Plane: Air\n\t{\n\t};\n\tclass A10: Plane\n\t{\n\t\tcrew=\"GR_SoldierWJetPilot\";\n\t};\n";
                     stock << "};\n";

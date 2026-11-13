@@ -216,6 +216,21 @@ void HelicopterType::InitShape()
     }
 
     _animFire.Init(_shape, "zasleh", nullptr);
+    _beltRounds.Clear();
+    _beltRoundNumber.Clear();
+    for (int n = 1; n <= 64; n++)
+    {
+        char name[16];
+        snprintf(name, sizeof(name), "round%d", n);
+        AnimationSection round;
+        round.Init(_shape, name, nullptr);
+        if (!round.IsEmpty())
+        {
+            _beltRounds.Add(round);
+            _beltRoundNumber.Add(n);
+        }
+    }
+    _ammoBox.Init(_shape, "ammobox", nullptr);
 
     DEF_HIT(_shape, _hullHit, "trup", nullptr, GetArmor() * (float)(par >> "armorHull"));
     DEF_HIT(_shape, _engineHit, "motor", nullptr, GetArmor() * (float)(par >> "armorEngine"));
@@ -1496,6 +1511,26 @@ void Helicopter::Animate(int level)
         Type()->_animFire.Hide(_shape, level);
     }
 
+    // a door gun's belt box gone while it is changed, its rounds as the belt runs out
+    {
+        const HelicopterType* type = Type();
+        if (type->_beltRounds.Size() > 0 || type->_ammoBox.GetSelection(level) >= 0)
+        {
+            const int selected = SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
+            const Magazine* magazine = selected < NMagazineSlots() ? GetMagazineSlot(selected)._magazine.GetRef() : nullptr;
+            const bool changing = !magazine || magazine->_reloadMagazine > 0;
+            const int left = magazine ? static_cast<int>(magazine->_ammo) : 0;
+            if (type->_ammoBox.GetSelection(level) >= 0)
+            {
+                changing ? type->_ammoBox.Hide(_shape, level) : type->_ammoBox.Unhide(_shape, level);
+            }
+            for (int i = 0; i < type->_beltRounds.Size(); i++)
+            {
+                changing || left < type->_beltRoundNumber[i] ? type->_beltRounds[i].Hide(_shape, level)
+                                                              : type->_beltRounds[i].Unhide(_shape, level);
+            }
+        }
+    }
     // set gun and turret to correct position
     // calculate animation transformation
     // turret transformation
@@ -1533,6 +1568,11 @@ void Helicopter::Deanimate(int level)
     Type()->_vRotorMove.Unhide(_shape, level);
 
     _turret.Deanimate(Type()->_turret, _shape, level);
+    for (int i = 0; i < Type()->_beltRounds.Size(); i++)
+    {
+        Type()->_beltRounds[i].Restore(_shape, level);
+    }
+    Type()->_ammoBox.Restore(_shape, level);
 }
 
 void Helicopter::DoTransform(TLVertexTable& dst, const Shape& src, const Matrix4& posView, int from, int to) const

@@ -2417,8 +2417,8 @@ const char* ArmourClassFor(int armour)
 
 const char* AirliftClassFor(int airlift)
 {
-    // (the Mi-8 a Mi-17 till its model is made)
-    static const char* const classes[] = {"", "Mi17", "Mi17", "Mi24"};
+    // (the Mi-8: the Mi-17 with the user's door NSV, GR_Mi8)
+    static const char* const classes[] = {"", "GR_Mi8", "Mi17", "Mi24"};
     return classes[std::clamp(airlift, 0, 3)];
 }
 

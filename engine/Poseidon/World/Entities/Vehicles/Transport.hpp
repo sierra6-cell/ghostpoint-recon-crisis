@@ -83,6 +83,8 @@ class Turret
 	);
 	bool Aim(const TurretType &type, Vector3Val relDir);
 	Matrix3 GetAimWanted() const;
+	// (the same, elevated across the way the gun points at rest: a door gun's)
+	Matrix3 GetAimWanted(const TurretType& type) const;
 
 	LSError Serialize(ParamArchive &ar);
 	static NetworkMessageFormat &CreateFormat

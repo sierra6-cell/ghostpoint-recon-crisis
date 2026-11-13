@@ -24,6 +24,11 @@ class HelicopterType: public TransportType
 	Vector3 _gunPos,_gunDir;
 
 	AnimationAnimatedTexture _animFire;
+	// a door gun's belt (its rounds "round<N>", hidden as it runs out) and its
+	// box ("ammobox", hidden while a box is changed), as a tank's
+	AutoArray<AnimationSection> _beltRounds;
+	AutoArray<int> _beltRoundNumber;
+	AnimationSection _ammoBox;
 	TurretType _turret;
 
 	AnimationRotation _rotorV; // animate geometry

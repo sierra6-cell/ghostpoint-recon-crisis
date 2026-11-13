@@ -354,6 +354,12 @@ void TurretType::InitShape(const ParamEntry& cfg, LODShape* shape)
 
     _neutralXRot = atan2(_dir.Y(), _dir.SizeXZ());
     _neutralYRot = 0;
+    // (a gun at rest pointing other than forward, a door gun: it turns and
+    // elevates from where it points; config neutralFromGun=1)
+    if (const ParamEntry* fromGun = cfg.FindEntry("neutralFromGun"); fromGun && int(*fromGun) != 0)
+    {
+        _neutralYRot = -atan2(_dir.X(), _dir.Z());
+    }
 
     RString bodyName = cfg >> "body";
     RString gunName = cfg >> "gun";
@@ -452,6 +458,12 @@ Matrix3 Turret::GetAimWanted() const
     return (Matrix3(MRotationY, _yRotWanted) * Matrix3(MRotationX, -_xRotWanted));
 }
 
+Matrix3 Turret::GetAimWanted(const TurretType& type) const
+{
+    return (Matrix3(MRotationY, _yRotWanted) * Matrix3(MRotationY, type._neutralYRot) * Matrix3(MRotationX, -_xRotWanted) *
+            Matrix3(MRotationY, -type._neutralYRot));
+}
+
 bool Turret::Aim(const TurretType& type, Vector3Val relDir)
 {
     _yRotWanted = AngleDifference(-atan2(relDir.X(), relDir.Z()), type._neutralYRot);
@@ -536,7 +548,10 @@ Matrix4 Turret::TurretTransform(const TurretType& type) const
 Matrix4 Turret::GunTransform(const TurretType& type) const
 {
     Vector3 xAxis = type._xAxis;
-    return (Matrix4(MTranslation, xAxis) * Matrix4(MRotationX, -_xRot) * Matrix4(MTranslation, -xAxis));
+    // (elevated across the way it points at rest: a door gun's, about the
+    // model's fore and aft)
+    return (Matrix4(MTranslation, xAxis) * Matrix4(MRotationY, type._neutralYRot) * Matrix4(MRotationX, -_xRot) *
+            Matrix4(MRotationY, -type._neutralYRot) * Matrix4(MTranslation, -xAxis));
 }
 
 Vector3 Turret::GetCenter(const TurretType& type) const
@@ -613,7 +628,10 @@ void Turret::Stabilize(const Object* obj, const TurretType& type, Matrix3Val old
 {
     if (_gunStabilized && type._yAxisIndex >= 0)
     {
-        Vector3Val gunDir = TurretTransform(type).Rotate(GunTransform(type).Direction());
+        // (where the gun points: its way at rest, a door gun's out of the door,
+        // elevated and turned)
+        const Vector3 restDir = Matrix3(MRotationY, type._neutralYRot) * VForward;
+        Vector3Val gunDir = TurretTransform(type).Rotate(GunTransform(type).Rotate(restDir));
 
         // move with _xRot, _yRot so that newDir is equal to oldDir
 
@@ -625,7 +643,7 @@ void Turret::Stabilize(const Object* obj, const TurretType& type, Matrix3Val old
 
         Vector3 gunDirNew = invTrans * (oldTrans * gunDir);
 
-        float yRotNew = -atan2(gunDirNew.X(), gunDirNew.Z());
+        float yRotNew = AngleDifference(-atan2(gunDirNew.X(), gunDirNew.Z()), type._neutralYRot);
         float xRotNew = atan2(gunDirNew.Y(), gunDirNew.SizeXZ());
         _yRot += AngleDifference(yRotNew, _yRot);
         _xRot += AngleDifference(xRotNew, _xRot);

@@ -172,7 +172,7 @@ Vector3 HelicopterAuto::GetWeaponDirectionWanted(int weapon) const
     else
     {
         Vector3 dir = Type()->_turret._dir;
-        Matrix3Val aim = _turret.GetAimWanted();
+        Matrix3Val aim = _turret.GetAimWanted(Type()->_turret);
         return Transform().Rotate(aim * dir);
     }
 }
