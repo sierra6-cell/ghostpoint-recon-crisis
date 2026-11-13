@@ -4179,7 +4179,19 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
             attack.strength = std::max(Rearguard, attack.strength - RandInt(state, 1, 3));
             const std::string name = site->name;
             Occupy(state, attack, *site);
-            // what he finds there: by chance, where one of our assets is
+            // what he finds there: the supply routes by it, and by chance
+            // where one of our assets is
+            for (const Asset& a : OurAssets(state))
+            {
+                const bool by = a.kind == AssetKind::Convoy &&
+                                std::any_of(state.roads.begin(), state.roads.end(), [&](const RoadLink& r)
+                                            { return (r.a == site->id && (r.b == a.from || r.b == a.siteId)) ||
+                                                     (r.b == site->id && (r.a == a.from || r.a == a.siteId)); });
+                if (by && !AssetKnown(state, a))
+                {
+                    state.eastAssets.push_back(a.id);
+                }
+            }
             if (Rand01(state) < 0.4f)
             {
                 for (const Asset& a : OurAssets(state))
@@ -4816,15 +4828,49 @@ const char* AssetName(AssetKind kind)
 {
     static const char* const names[] = {"the ammunition truck", "the fuel truck", "the repair truck",
                                         "the ammunition crates", "the command post", "the command M113",
-                                        "a helicopter on the ground", "the task force's officer"};
+                                        "a helicopter on the ground", "the task force's officer", "a supply convoy"};
     return names[std::clamp(int(kind), 0, AssetKindCount - 1)];
 }
 
 const char* AssetClass(AssetKind kind)
 {
     static const char* const classes[] = {"Truck5tReammo", "Truck5tRefuel", "Truck5tRepair", "ReammoBoxWest",
-                                          "Camp",          "M113",          "UH60",          "OfficerW"};
+                                          "Camp",          "M113",          "UH60",          "OfficerW", "Truck5tOpen"};
     return classes[std::clamp(int(kind), 0, AssetKindCount - 1)];
+}
+
+std::vector<RoadLink> ConvoyRoutes(const CampaignState& state)
+{
+    std::vector<RoadLink> routes;
+    std::vector<int> reached{state.baseSiteId}, open{state.baseSiteId};
+    while (!open.empty())
+    {
+        const int at = open.front();
+        open.erase(open.begin());
+        for (const RoadLink& r : state.roads)
+        {
+            const int other = r.a == at ? r.b : r.b == at ? r.a : -1;
+            const Site* s = other >= 0 ? state.FindSite(other) : nullptr;
+            if (s && s->owner == Side::West && std::find(reached.begin(), reached.end(), other) == reached.end())
+            {
+                reached.push_back(other);
+                open.push_back(other);
+                routes.push_back({at, other, r.length});
+            }
+        }
+    }
+    return routes;
+}
+
+std::string AssetLabel(const CampaignState& state, const Asset& asset)
+{
+    if (asset.kind == AssetKind::Convoy)
+    {
+        const Site* a = state.FindSite(asset.from);
+        const Site* b = state.FindSite(asset.siteId);
+        return "the supply convoy from " + (a ? a->name : std::string("?")) + " to " + (b ? b->name : std::string("?"));
+    }
+    return AssetName(asset.kind);
 }
 
 std::vector<Asset> OurAssets(const CampaignState& state)
@@ -4863,12 +4909,26 @@ std::vector<Asset> OurAssets(const CampaignState& state)
     add(AssetKind::AmmoTruck, military ? *military : *base);
     add(AssetKind::RepairTruck, military ? *military : *base);
     add(AssetKind::FuelTruck, fuel ? *fuel : *base);
+    // the supply convoys, each on its road (by the middle of it)
+    for (const RoadLink& r : ConvoyRoutes(state))
+    {
+        const Site* a = state.FindSite(r.a);
+        const Site* b = state.FindSite(r.b);
+        Asset convoy;
+        convoy.id = 100000 + r.a * 1000 + r.b;
+        convoy.kind = AssetKind::Convoy;
+        convoy.siteId = r.b;
+        convoy.from = r.a;
+        convoy.pos = {(a->pos.x + b->pos.x) / 2, (a->pos.z + b->pos.z) / 2};
+        assets.push_back(convoy);
+    }
     return assets;
 }
 
 bool AssetKnown(const CampaignState& state, const Asset& asset)
 {
     return std::find(state.eastKnows.begin(), state.eastKnows.end(), asset.siteId) != state.eastKnows.end() ||
+           (asset.from >= 0 && std::find(state.eastKnows.begin(), state.eastKnows.end(), asset.from) != state.eastKnows.end()) ||
            std::find(state.eastAssets.begin(), state.eastAssets.end(), asset.id) != state.eastAssets.end();
 }
 
@@ -4908,11 +4968,20 @@ std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset
             state.manpower -= 15;
             cost = "-15 manpower";
             break;
+        case AssetKind::Convoy:
+            state.manpower -= 8;
+            state.requisition -= 60;
+            cost = "-8 manpower, -60 requisition";
+            break;
     }
     state.requisition = std::max(0, state.requisition);
     state.manpower = std::max(0, state.manpower);
     state.westProng.hit = state.westProng.hit || asset.siteId == state.westProng.staging;
     const Site* site = state.FindSite(asset.siteId);
+    if (asset.kind == AssetKind::Convoy)
+    {
+        return {Capitalised(AssetLabel(state, asset)) + " was blown up on the road by saboteurs (" + cost + ")."};
+    }
     return {Capitalised(AssetName(asset.kind)) + " at " + (site ? site->name : std::string("the base")) +
             " destroyed by saboteurs (" + cost + ")."};
 }
@@ -4954,7 +5023,7 @@ std::vector<std::string> SpetsnazOps(CampaignState& state)
     auto weight = [](AssetKind k)
     {
         return k == AssetKind::Helicopter || k == AssetKind::CommandPost || k == AssetKind::Officer ? 3.f
-               : k == AssetKind::AmmoTruck || k == AssetKind::CommandTrack                         ? 2.f
+               : k == AssetKind::AmmoTruck || k == AssetKind::CommandTrack || k == AssetKind::Convoy ? 2.f
                                                                                                     : 1.f;
     };
     for (const Asset& a : OurAssets(state))

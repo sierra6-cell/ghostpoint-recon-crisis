@@ -8414,6 +8414,19 @@ enum class SabPhase
     Done,
 };
 SabPhase s_sabPhase = SabPhase::Done;
+// a supply convoy of ours on the saboteurs' road: when it sets out, its
+// vehicles, the charges on the road (planted, found, cleared), what became of it
+struct SupplyConvoy
+{
+    bool on = false;
+    Pos from, to, charge;
+    std::string fromName, toName;
+    float startAt = 0;
+    bool started = false, planted = false, stopped = false, cleared = false, through = false;
+    OLink<AIGroup> group;
+    std::vector<OLink<EntityAI>> vehicles;
+};
+SupplyConvoy s_supply;
 int s_sabTarget = -1; // in s_assets
 Pos s_sabStaging, s_sabHide, s_sabLz;
 float s_sabSince = 0, s_sabLastSeen = -1000, s_nextSabCall = 0;
@@ -8554,6 +8567,8 @@ void BuildSaboteurs()
     }
     // our assets in the area
     s_assets.clear();
+    s_supply = SupplyConvoy();
+    const Unit* team = s_state.FindUnit(s_mission.targetUnitId);
     for (const Asset& a : OurAssets(s_state))
     {
         if (Distance(a.pos, s_mission.centre) > s_mission.boundary)
@@ -8565,6 +8580,32 @@ void BuildSaboteurs()
         o.id = a.id;
         o.kind = a.kind;
         o.at = p;
+        if (a.kind == AssetKind::Convoy)
+        {
+            // (only theirs: the road where they would lay their charges)
+            if (!team || team->guards != a.id)
+            {
+                continue;
+            }
+            const Site* from = s_state.FindSite(a.from);
+            const Site* to = s_state.FindSite(a.siteId);
+            if (!from || !to)
+            {
+                continue;
+            }
+            const Pos road = Nearest(a.pos, 300, [](Pos q) { return NearRoad(q, 8); });
+            o.at = NearRoad(road, 8) ? road : a.pos;
+            s_supply = SupplyConvoy();
+            s_supply.on = true;
+            s_supply.from = Nearest(from->pos, 100, [](Pos q) { return NearRoad(q, 8); });
+            s_supply.to = to->pos;
+            s_supply.charge = o.at;
+            s_supply.fromName = from->name;
+            s_supply.toName = to->name;
+            s_supply.startAt = s_clock + (getenv("GP_TEST_CONVOYSOON") ? 20 : 300); // (automated tests: soon)
+            s_assets.push_back(o);
+            continue;
+        }
         if (a.kind == AssetKind::Officer)
         {
             if (AIGroup* group = NewGroup(TWest, p))
@@ -8587,7 +8628,6 @@ void BuildSaboteurs()
         }
     }
     // the saboteurs, by their drop in the woods
-    const Unit* team = s_state.FindUnit(s_mission.targetUnitId);
     // (on dry land, in the woods if there are any near)
     s_sabLz = WoodsNear(Nearest(team ? team->pos : s_mission.objective, 800, StandingGround), 400);
     s_sabTarget = -1;
@@ -8631,7 +8671,16 @@ void BuildSaboteurs()
     }
     const Pos target = s_sabTarget >= 0 ? s_assets[s_sabTarget].at : s_mission.objective;
     s_sabStaging = WoodsNear(Towards(target, s_sabLz, 150), 80);
-    s_sabHide = WoodsNear(Towards(target, s_sabLz, std::min(600.f, Distance(target, s_sabLz))), 200);
+    // (a convoy's road: they lie up 180 m off it, to blow it as it comes)
+    s_sabHide = s_supply.on ? WoodsNear(Towards(target, s_sabLz, 180), 100)
+                            : WoodsNear(Towards(target, s_sabLz, std::min(600.f, Distance(target, s_sabLz))), 200);
+    if (s_supply.on)
+    {
+        const DateTime when = ClockAt(s_state, s_mission.start + 5);
+        char at[8];
+        snprintf(at, sizeof at, "%02d:%02d", when.hour, when.minute);
+        Hint("Papa Bear: a supply convoy leaves " + s_supply.fromName + " for " + s_supply.toName + " at " + at + ".");
+    }
     s_sabPhase = SabPhase::Approach;
     s_sabSince = s_clock;
     s_sabLastSeen = -1000;
@@ -8645,6 +8694,142 @@ void BuildSaboteurs()
     LOG_INFO(Mission, "Campaign: saboteurs: {} of them {:.0f} m from {} ({} of our assets in the area)", s_crew.size(),
              Distance(s_sabLz, target), s_sabTarget >= 0 ? AssetName(s_assets[s_sabTarget].kind) : "nothing",
              s_assets.size());
+}
+
+// The supply convoy each second: out at its hour; stopped when the charges
+// on its road are found (one of ours near them, or the saboteurs seen by the
+// road); the charges cleared by a man of ours on them; blown up if it comes
+// on them first (the mission failed); through if it gets to its site.
+// True when the mission is over.
+bool UpdateSupplyConvoy(Pos at, const std::vector<EntityAI*>& saboteurs)
+{
+    SupplyConvoy& c = s_supply;
+    if (!c.started && s_clock >= c.startAt)
+    {
+        c.started = true;
+        AIGroup* group = NewGroup(TWest, c.from);
+        c.group = group;
+        const float dir = std::atan2(c.to.x - c.from.x, c.to.z - c.from.z) * 57.29578f;
+        const char* const classes[] = {"HMMWV", "Truck5tOpen", "Truck5tOpen"};
+        for (int k = 0; k < 3 && group; k++)
+        {
+            const Pos p = Nearest(Towards(c.from, c.to, -25.f * k), 40, StandingGround);
+            Entity* veh = SpawnAsset(classes[k], p, dir);
+            EntityAI* ai = dyn_cast<EntityAI>(veh);
+            if (!ai)
+            {
+                continue;
+            }
+            c.vehicles.push_back(OLink<EntityAI>(ai));
+            ::CreateUnit(group, "SoldierWB", ToVector(p), "", 0.5f, k == 0 ? RankSergeant : RankPrivate);
+            GWorld->GetGameState()->VarSet("gpcampveh", GameValueExt(static_cast<Object*>(veh)));
+            Waypoints(group, "((units gpcampgroup) select " + std::to_string(k) + ") moveInDriver gpcampveh");
+        }
+        Waypoints(group, "gpcampgroup setBehaviour \"SAFE\"; gpcampgroup setSpeedMode \"NORMAL\"; gpcampwp = "
+                         "gpcampgroup addWaypoint [" + ScriptPos(c.to) + ", 0]; gpcampwp setWaypointType \"MOVE\"");
+        Hint("Papa Bear: the supply convoy is leaving " + c.fromName + " for " + c.toName + ".");
+        LOG_INFO(Mission, "Campaign: the supply convoy sets out, {} vehicles, {:.0f} m to go", c.vehicles.size(),
+                 Distance(c.from, c.to));
+    }
+    if (!c.started || c.through)
+    {
+        return false;
+    }
+    // driven on, each driver his own order (the group's are ignored): the
+    // lead to its site, the others after the one ahead
+    static float nextDrive = 0;
+    if (!c.stopped && s_clock >= nextDrive)
+    {
+        nextDrive = s_clock + 8;
+        for (size_t k = 0; k < c.vehicles.size(); k++)
+        {
+            const EntityAI* ahead = k > 0 ? c.vehicles[k - 1].GetLink() : nullptr;
+            if (!c.vehicles[k] || (k > 0 && !ahead))
+            {
+                continue;
+            }
+            const Pos to = k == 0 ? c.to : ToPos(ahead->Position());
+            GWorld->GetGameState()->VarSet("gpcampveh", GameValueExt(static_cast<Object*>(c.vehicles[k].GetLink())));
+            Exec("(driver gpcampveh) doMove " + ScriptPos(to));
+        }
+    }
+    static float nextLog = 0;
+    if (s_clock >= nextLog && !c.vehicles.empty() && c.vehicles.front())
+    {
+        nextLog = s_clock + 30;
+        const EntityAI* lead = c.vehicles.front();
+        GWorld->GetGameState()->VarSet("gpcampveh", GameValueExt(static_cast<Object*>(c.vehicles.front().GetLink())));
+        LOG_INFO(Mission, "Campaign: the convoy {:.0f} m from the charges, {:.0f} m from {} (speed {:.0f}, driver {})",
+                 Distance(ToPos(lead->Position()), c.charge), Distance(ToPos(lead->Position()), c.to), c.toName,
+                 EvalFloat("speed gpcampveh"), EvalBool("isNull driver gpcampveh") ? "none" : "in");
+    }
+    // found: one of ours near the charges, or the saboteurs seen by the road
+    // (automated tests: GP_TEST_FINDCHARGES puts the player by them once planted)
+    static bool brought = false;
+    if (getenv("GP_TEST_FINDCHARGES") && c.planted && !brought)
+    {
+        brought = true;
+        Exec("player setPos " + ScriptPos(Towards(c.charge, s_sabLz, -25)));
+    }
+    if (c.planted && !c.stopped && !c.cleared)
+    {
+        bool found = false;
+        auto near = [&](const OLink<EntityAI>& man) { found = found || (Alive(man) && Distance(ToPos(man->Position()), c.charge) < 40); };
+        std::for_each(s_team.begin(), s_team.end(), near);
+        found = found || (s_sabFighting && std::any_of(saboteurs.begin(), saboteurs.end(), [&](const EntityAI* s)
+                                                        { return Distance(ToPos(s->Position()), c.charge) < 250; }));
+        if (found)
+        {
+            c.stopped = true;
+            Waypoints(c.group, "{doStop _x} forEach units gpcampgroup");
+            RadioFrom(GWorld->PlayerOn(), "GP_ConvoyStop");
+            Hint("Charges on the road at " + GridText(c.charge) + ": the convoy is stopped. Clear them (go to them) "
+                 "and deal with the saboteurs.");
+            LOG_INFO(Mission, "Campaign: the charges are found, the convoy stops");
+        }
+    }
+    if (c.planted && !c.cleared && Distance(at, c.charge) < 4)
+    {
+        c.cleared = true;
+        Hint("Charges cleared from the road.");
+        if (c.stopped)
+        {
+            c.stopped = false;
+            // (driven on again: UpdateSupplyConvoy's orders)
+        }
+        LOG_INFO(Mission, "Campaign: the charges are cleared");
+    }
+    // on the charges: blown
+    for (const auto& v : c.vehicles)
+    {
+        // (command-detonated from where they lie up as it passes)
+        if (c.planted && !c.cleared && !c.stopped && v && Distance(ToPos(v->Position()), c.charge) < 60)
+        {
+            FireRound(ToPos(v->Position()), Round::HE, false);
+            for (const auto& w : c.vehicles)
+            {
+                if (w && Distance(ToPos(w->Position()), ToPos(v->Position())) < 40)
+                {
+                    GWorld->GetGameState()->VarSet("gpcampveh", GameValueExt(static_cast<Object*>(w.GetLink())));
+                    Exec("gpcampveh setDammage 1");
+                }
+            }
+            s_sabAssetLost = true;
+            Hint("The convoy has been blown up on the road. Mission failed.");
+            LOG_INFO(Mission, "Campaign: the saboteurs blew up the convoy");
+            s_canRestart = false;
+            Finish(false);
+            return true;
+        }
+    }
+    // through
+    if (!c.vehicles.empty() && c.vehicles.front() && Distance(ToPos(c.vehicles.front()->Position()), c.to) < 80)
+    {
+        c.through = true;
+        Hint("The supply convoy got through to " + c.toName + ".");
+        LOG_INFO(Mission, "Campaign: the convoy got through");
+    }
+    return false;
 }
 
 // The saboteurs each second: on through their phases unless we are on to
@@ -8662,6 +8847,10 @@ void UpdateSaboteurs(Pos at)
         }
     }
     AssetObject* target = s_sabTarget >= 0 && s_sabTarget < int(s_assets.size()) ? &s_assets[s_sabTarget] : nullptr;
+    if (s_supply.on && UpdateSupplyConvoy(at, free))
+    {
+        return;
+    }
     // the asset gone (blown, or shot up): the mission is failed
     if (target && target->object && target->object->GetTotalDammage() >= 1)
     {
@@ -8809,6 +8998,7 @@ void UpdateSaboteurs(Pos at)
             case SabPhase::Plant:
                 if (s_clock - s_sabSince > 20)
                 {
+                    s_supply.planted = s_supply.planted || target->kind == AssetKind::Convoy;
                     s_sabPhase = SabPhase::Withdraw;
                     s_sabSince = s_clock;
                     SabOrder("{_x setUnitPos \"AUTO\"} forEach units gpcampgroup; gpcampgroup setSpeedMode \"FULL\"");
@@ -8817,6 +9007,10 @@ void UpdateSaboteurs(Pos at)
                 }
                 break;
             case SabPhase::Withdraw:
+                if (target->kind == AssetKind::Convoy)
+                {
+                    break; // (lying up: the convoy sets them off, UpdateSupplyConvoy)
+                }
                 if (Distance(lead, target->at) > 300 || s_clock - s_sabSince > 150)
                 {
                     // blown from the woods
@@ -9903,6 +10097,24 @@ void DrawMap(const MapView& v, const MissionOffer* offer)
                 }
             }
         }
+        // our supply convoys' routes (red where he knows of them)
+        for (const Asset& a : OurAssets(s_state))
+        {
+            const Site* from = a.kind == AssetKind::Convoy ? s_state.FindSite(a.from) : nullptr;
+            const Site* to = from ? s_state.FindSite(a.siteId) : nullptr;
+            if (!to)
+            {
+                continue;
+            }
+            const ImU32 col = AssetKnown(s_state, a) ? IM_COL32(255, 128, 128, 200) : IM_COL32(128, 224, 255, 170);
+            const ImVec2 p = v.To(from->pos), q = v.To(to->pos);
+            const float len = std::hypot(q.x - p.x, q.y - p.y);
+            for (float t = 10; t + 4 < len - 10; t += 9)
+            {
+                d->AddLine(ImVec2(p.x + (q.x - p.x) * t / len, p.y + (q.y - p.y) * t / len),
+                           ImVec2(p.x + (q.x - p.x) * (t + 4) / len, p.y + (q.y - p.y) * (t + 4) / len), col, 1.5f);
+            }
+        }
         // our assets at each site: how many, and how many of them he knows of
         {
             std::map<int, std::pair<int, int>> at; // site: assets, known
@@ -10529,7 +10741,7 @@ void DrawStrategic()
         for (const Asset& a : assets)
         {
             const Site* s = s_state.FindSite(a.siteId);
-            std::string name = AssetName(a.kind);
+            std::string name = AssetLabel(s_state, a);
             name[0] = char(std::toupper(name[0]));
             ImGui::TextColored(ImColor(Text), "    %s", name.c_str());
             ImGui::SameLine(260);

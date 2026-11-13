@@ -792,17 +792,26 @@ enum class AssetKind
     CommandTrack,
     Helicopter,
     Officer,
+    Convoy, // a supply convoy's route (ConvoyRoutes): siteId its far end, `from` its near one
 };
-constexpr int AssetKindCount = 8;
+constexpr int AssetKindCount = 9;
 struct Asset
 {
     int id = 0; // site * 16 + kind
     AssetKind kind = AssetKind::AmmoCrates;
     int siteId = -1;
     Pos pos;
+    int from = -1; // a convoy's: the site it sets out from
 };
 const char* AssetName(AssetKind kind);  // "the ammunition truck"
 const char* AssetClass(AssetKind kind); // the game's class for it
+// "the supply convoy from Provins to Figari", else AssetName
+std::string AssetLabel(const CampaignState& state, const Asset& asset);
+// Our supply convoys' routes: from the base out along the roads between our
+// sites (each road once, the nearer end first), the convoys on them on a
+// schedule. The enemy learns of those touching a site his recon patrols
+// saw, and of those by a site of ours he retakes.
+std::vector<RoadLink> ConvoyRoutes(const CampaignState& state);
 std::vector<Asset> OurAssets(const CampaignState& state);
 bool AssetKnown(const CampaignState& state, const Asset& asset);
 // What an asset destroyed costs: lines for the debriefing.

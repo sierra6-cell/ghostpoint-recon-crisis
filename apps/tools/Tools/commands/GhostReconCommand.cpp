@@ -7881,6 +7881,7 @@ const StockLine StockRadio[] = {
     {"GP_HqOffCourse", "1985/missions/19turningthetide.abel/sound/19r08.ogg",
      "Alpha One, this is Papa Bear. Are you sure you're reading your map right? Looks like you're way off the "
      "mission plan."},
+    {"GP_ConvoyStop", "1985/missions/21guardian.abel/sound/21r14.ogg", "Convoy, this is Guardian One. Stop. Repeat, stop."},
     {"GP_HqHurry", "1985/missions/04montignacmustfall.eden/sound/04r11.ogg",
      "Alpha, eliminate them quickly, time is running out! Out."},
     {"GP_HqContactsNorth", "1985/missions/32counterstrike.cain/sound/32r06.ogg",

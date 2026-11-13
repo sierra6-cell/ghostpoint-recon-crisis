@@ -2277,7 +2277,7 @@ TEST_CASE("Saboteurs: our assets he knows of, his Spetsnaz put down after one, s
     s.eastAir = 2;
     s.mostTaken = 2; // (on guard)
     const std::vector<Asset> assets = OurAssets(s);
-    CHECK(assets.size() == AssetKindCount); // (all at the base: no military base or fuel station of ours)
+    CHECK(assets.size() == AssetKindCount - 1); // (all at the base: no military base or fuel station of ours; no roads, no convoys)
     for (const Asset& a : assets)
     {
         CHECK_FALSE(AssetKnown(s, a));
