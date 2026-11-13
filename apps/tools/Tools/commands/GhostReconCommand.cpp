@@ -16772,8 +16772,11 @@ void SetupMod(CLI::App& gr)
                     stock << "\tclass Air: AllVehicles\n\t{\n\t};\n"
                              "\tclass Helicopter: Air\n\t{\n\t\tcargoProxyOffset[]={0,-0.1,0};\n\t};\n";
                     // the Mi-8 (BuildMi8): the Mi-17 with the user's door NSV, its
-                    // gunner at it, 50-round boxes; the gun turns 70 degrees either
-                    // way from straight out and elevates from -60 to +15
+                    // gunner at it, 50-round boxes; the gun elevates from -60 to +15
+                    // and turns 35 degrees toward the nose (minTurn), 10 toward the
+                    // tail: further, the gun hits the door's frame and the gunner,
+                    // turning with it, the cabin's front wall or the side bench
+                    // (measured against mi8_hip.blend's mi17_hip_LOD0)
                     if (GMi8Built)
                     {
                         stock << "\tclass Mi17: Helicopter\n\t{\n\t};\n"
@@ -16783,7 +16786,7 @@ void SetupMod(CLI::App& gr)
                                  "\t\tgunnerAction=\"ManActGRNSVGunner\";\n\t\tgunnerUsesPilotView=0;\n"
                                  "\t\tclass Turret\n\t\t{\n\t\t\tgunAxis=\"osa_hlaven_nsv\";\n\t\t\tturretAxis=\"osa_nsv\";\n"
                                  "\t\t\tgunBeg=\"usti nsv\";\n\t\t\tgunEnd=\"konec nsv\";\n\t\t\tsoundServo[]={};\n"
-                                 "\t\t\tminElev=-60;\n\t\t\tmaxElev=15;\n\t\t\tminTurn=-70;\n\t\t\tmaxTurn=70;\n"
+                                 "\t\t\tminElev=-60;\n\t\t\tmaxElev=15;\n\t\t\tminTurn=-35;\n\t\t\tmaxTurn=10;\n"
                                  "\t\t\tneutralFromGun=1;\n\t\t\tbody=\"otocnsv\";\n\t\t\tgun=\"otochlavennsv\";\n\t\t};\n\t};\n";
                     }
                     // the A-10's pilot: a pistol only (GR_SoldierWJetPilot)
