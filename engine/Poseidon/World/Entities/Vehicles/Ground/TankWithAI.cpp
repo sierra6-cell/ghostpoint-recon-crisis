@@ -278,6 +278,15 @@ bool Tank::MissileSight(Vector3& from, Vector3& dir) const
     }
     from = PositionModelToWorld(GunTurretTransform().FastTransform(Type()->_missilePos));
     dir = _guideSight;
+    // (a missile crosshair off the sight's centre, the Bradley's TOW: flown
+    // along the line through it, missileSightOffset[] in mils right and down)
+    if ((Type()->MissileSightX() != 0 || Type()->MissileSightY() != 0) && GScene && GScene->GetCamera())
+    {
+        const Camera& cam = *GScene->GetCamera();
+        const float k = 6.2831853f / 6400;
+        dir = (dir + cam.DirectionAside() * std::tan(Type()->MissileSightX() * k) -
+               cam.DirectionUp() * std::tan(Type()->MissileSightY() * k)).Normalized();
+    }
     return true;
 }
 

@@ -594,6 +594,13 @@ class TransportType: public VehicleType
 	// turret moves), 2 the M60's (lead set at lasing); its rangefinder's reach
 	int _fireControl = 0;
 	float _laserRangeMax = 4000;
+	// (3 the Bradley's: ranging only) its missile's crosshair off the sight's
+	// centre, mils right and down (missileSightOffset[]): the missile flies there
+	float _missileSightX = 0, _missileSightY = 0;
+  public:
+	float MissileSightX() const {return _missileSightX;}
+	float MissileSightY() const {return _missileSightY;}
+  private:
 	PackedColor _commanderOpticsColor;
 
 	int _maxManCargo;
@@ -975,6 +982,7 @@ protected:
 	void TrackFireControl();
 	bool FireControlRate(float over, float &yawRate, float &pitchRate) const;
 	void FireControlRound(float &speed, float &drag) const;
+	void DrawBradleySight(float w, float h, float mil);
 	// (gunner, commander)
 	float _sightHit[2] = {0, 0};
 	bool GetProxyCamera(Matrix4 &transf, CameraType camType) const;

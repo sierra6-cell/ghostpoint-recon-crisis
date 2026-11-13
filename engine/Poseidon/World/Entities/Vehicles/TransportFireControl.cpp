@@ -28,6 +28,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 
 namespace Poseidon
 {
@@ -77,6 +78,186 @@ void DrawSegments(float x, float y, float w, float h, char c, PackedColor color)
     }
 }
 } // namespace
+
+namespace
+{
+// a letter (or digit, or '.') in strokes, `w` wide and `h` high, its top left at (x, y)
+void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
+{
+    struct Stroke
+    {
+        float x0, y0, x1, y1;
+    };
+    static const Stroke A[] = {{0, 1, 0, 0.3f}, {0, 0.3f, 0.5f, 0}, {0.5f, 0, 1, 0.3f}, {1, 0.3f, 1, 1}, {0, 0.6f, 1, 0.6f}};
+    static const Stroke P[] = {{0, 1, 0, 0}, {0, 0, 1, 0}, {1, 0, 1, 0.5f}, {1, 0.5f, 0, 0.5f}};
+    static const Stroke H[] = {{0, 0, 0, 1}, {1, 0, 1, 1}, {0, 0.5f, 1, 0.5f}};
+    static const Stroke E[] = {{0, 0, 0, 1}, {0, 0, 1, 0}, {0, 0.5f, 0.8f, 0.5f}, {0, 1, 1, 1}};
+    static const Stroke T[] = {{0, 0, 1, 0}, {0.5f, 0, 0.5f, 1}};
+    static const Stroke O[] = {{0, 0, 1, 0}, {1, 0, 1, 1}, {1, 1, 0, 1}, {0, 1, 0, 0}};
+    static const Stroke W[] = {{0, 0, 0.25f, 1}, {0.25f, 1, 0.5f, 0.45f}, {0.5f, 0.45f, 0.75f, 1}, {0.75f, 1, 1, 0}};
+    static const Stroke M[] = {{0, 1, 0, 0}, {0, 0, 0.5f, 0.5f}, {0.5f, 0.5f, 1, 0}, {1, 0, 1, 1}};
+    static const Stroke G[] = {{1, 0, 0, 0}, {0, 0, 0, 1}, {0, 1, 1, 1}, {1, 1, 1, 0.55f}, {1, 0.55f, 0.5f, 0.55f}};
+    static const Stroke Dot[] = {{0.4f, 0.9f, 0.6f, 0.9f}, {0.4f, 1, 0.6f, 1}};
+    const Stroke* strokes = nullptr;
+    int n = 0;
+    switch (c)
+    {
+        case 'A': strokes = A, n = 5; break;
+        case 'P': strokes = P, n = 4; break;
+        case 'H': strokes = H, n = 3; break;
+        case 'E': strokes = E, n = 4; break;
+        case 'T': strokes = T, n = 2; break;
+        case 'O': strokes = O, n = 4; break;
+        case 'W': strokes = W, n = 4; break;
+        case 'M': strokes = M, n = 4; break;
+        case 'G': strokes = G, n = 5; break;
+        case '.': strokes = Dot, n = 2; break;
+        default:
+            DrawSegments(x, y, w, h, c, color);
+            return;
+    }
+    for (int i = 0; i < n; i++)
+    {
+        GEngine->DrawLine(Line2DPixel(x + strokes[i].x0 * w, y + strokes[i].y0 * h, x + strokes[i].x1 * w,
+                                      y + strokes[i].y1 * h),
+                          color, color);
+    }
+}
+
+void DrawLabel(float x, float y, float w, float h, const char* text, PackedColor color)
+{
+    for (int i = 0; text[i]; i++)
+    {
+        const float cw = text[i] == '.' ? w * 0.5f : w;
+        DrawLetter(x, y, cw, h, text[i], color);
+        x += cw + w * 0.45f;
+    }
+}
+} // namespace
+
+// The Bradley's integrated sight (fireControl=3): the 25 mm gun's reticle
+// (its circle a mil across, the lead lines 2.5 mils apart, the ranging stadia
+// under it, marked 3.0 to 0.5 km) at the sight's centre, the TOW's crosshair
+// off it (missileSightOffset[], where the missile is flown: Tank::MissileSight).
+// By day both, the gun's yellow, the TOW's black; through the thermal sight the
+// selected weapon's only, red. Below: the lased range in hundreds of metres,
+// the ammunition selected beside it (HE, or TOW). No lead from the fire control.
+void Transport::DrawBradleySight(float w, float h, float mil)
+{
+    const bool thermal = GEngine->GetThermal() != 0;
+    bool tow = false;
+    bool mg = false;
+    {
+        const int selected = SelectedWeapon();
+        const WeaponModeType* mode = selected >= 0 ? GetWeaponMode(selected) : nullptr;
+        tow = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile;
+        mg = mode && mode->_ammo && !tow && mode->_ammo->_simulation == AmmoShotBullet &&
+             strstr(static_cast<const char*>(mode->_ammo->GetName()), "7_6") != nullptr;
+    }
+    const PackedColor red(Color(1.0f, 0.15f, 0.1f, 1));
+    const PackedColor gunColor = thermal ? red : PackedColor(Color(1.0f, 0.93f, 0.55f, 1));
+    const PackedColor towColor = thermal ? red : PackedColor(Color(0, 0, 0, 1));
+    const float cx = w * 0.5f, cy = h * 0.5f;
+    auto line = [&](float ox, float oy, float x0, float y0, float x1, float y1, PackedColor color, int thick)
+    {
+        for (int t = 0; t < thick; t++)
+        {
+            const bool flat = std::fabs(y1 - y0) < std::fabs(x1 - x0);
+            const float dx = flat ? 0 : t, dy = flat ? t : 0;
+            GEngine->DrawLine(Line2DPixel(ox + x0 * mil + dx, oy + y0 * mil + dy, ox + x1 * mil + dx, oy + y1 * mil + dy),
+                              color, color);
+        }
+    };
+    if (!thermal || !tow)
+    {
+        // the gun's reticle
+        line(cx, cy, -2.5f, 0, -0.5f, 0, gunColor, 2);
+        line(cx, cy, 0.5f, 0, 2.5f, 0, gunColor, 2);
+        line(cx, cy, 0, -2.5f, 0, -0.5f, gunColor, 2);
+        line(cx, cy, 0, 0.5f, 0, 2.5f, gunColor, 2);
+        for (float side : {-1.0f, 1.0f})
+        {
+            line(cx, cy, side * 2.5f, -1.5f, side * 5, -1.5f, gunColor, 2);
+            line(cx, cy, side * 2.5f, 1.5f, side * 5, 1.5f, gunColor, 2);
+            line(cx, cy, side * 7.5f, 0, side * 10, 0, gunColor, 2);
+        }
+        const int around = 16;
+        for (int i = 0; i < around; i++)
+        {
+            const float a0 = 6.2831853f * i / around, a1 = 6.2831853f * (i + 1) / around;
+            line(cx, cy, std::cos(a0) * 0.5f, std::sin(a0) * 0.5f, std::cos(a1) * 0.5f, std::sin(a1) * 0.5f, gunColor, 1);
+        }
+        GEngine->DrawLine(Line2DPixel(cx - 1, cy, cx + 1, cy), gunColor, gunColor);
+        // the ranging stadia: a vehicle's hull between the base line and the
+        // sloping line where it fits is at the range marked there
+        const float x0 = -6.9f, x1 = 6.94f, base = 7.78f, s0 = 7.22f, s1 = 4.47f;
+        line(cx, cy, x0, base, x1, base, gunColor, 2);
+        line(cx, cy, x0, s0, x1, s1, gunColor, 2);
+        const struct
+        {
+            float x;
+            const char* label;
+        } marks[] = {{-6.9f, "3.0"}, {-5.53f, "2.0"}, {-1.41f, "1.0"}, {6.94f, "0.5"}};
+        for (const auto& m : marks)
+        {
+            const float y = s0 + (s1 - s0) * (m.x - x0) / (x1 - x0);
+            line(cx, cy, m.x, y, m.x, y - 0.56f, gunColor, 2);
+            // (3.0's to the left of its mark, 2.0 close by)
+            const float lh = 0.55f * mil, lw = lh * 0.55f, width = lw * 2.5f + lw * 0.9f;
+            const float lx = m.x < -6 ? cx + m.x * mil - width : cx + m.x * mil - width * 0.5f;
+            DrawLabel(lx, cy + (y - 0.7f) * mil - lh, lw, lh, m.label, gunColor);
+        }
+    }
+    if (!thermal || tow)
+    {
+        // the TOW's crosshair across the whole sight, heavy past 10.5 mils out
+        // (but below)
+        const float ox = cx + Type()->_missileSightX * mil, oy = cy + Type()->_missileSightY * mil;
+        const float far = 2 * std::max(w, h) / mil;
+        line(ox, oy, -far, 0, -10.5f, 0, towColor, 4);
+        line(ox, oy, 10.5f, 0, far, 0, towColor, 4);
+        line(ox, oy, 0, -far, 0, -10.5f, towColor, 4);
+        line(ox, oy, 0, 10.5f, 0, far, towColor, 1);
+        line(ox, oy, -10.5f, 0, 10.5f, 0, towColor, 1);
+        line(ox, oy, 0, -10.5f, 0, 10.5f, towColor, 1);
+    }
+    // the range (hundreds of metres) and the ammunition, below the sight
+    const PackedColor text = thermal ? red : gunColor;
+    const float dh = h * 0.05f, dw = dh * 0.5f, gap = dw * 0.55f;
+    char range[8];
+    if (_fcNoReturn)
+    {
+        snprintf(range, sizeof(range), "--");
+    }
+    else
+    {
+        snprintf(range, sizeof(range), "%2d",
+                 std::min(99, static_cast<int>(std::lround(SightRangeFor(GetMagazineSlot(std::max(SelectedWeapon(), 0))._weapon) / 100))));
+    }
+    const float tx = cx - (dw + gap * 0.5f), ty = h * 0.86f;
+    for (int i = 0; range[i]; i++)
+    {
+        DrawSegments(tx + i * (dw + gap), ty, dw, dh, range[i], text);
+    }
+    const float lh = dh * 0.28f, lw = lh * 0.8f;
+    auto column = [&](float x, const char* letters)
+    {
+        const int n = static_cast<int>(strlen(letters));
+        const float top = ty + dh * 0.5f - n * lh * 0.65f;
+        for (int i = 0; i < n; i++)
+        {
+            DrawLetter(x, top + i * lh * 1.3f, lw, lh, letters[i], text);
+        }
+    };
+    if (tow)
+    {
+        column(tx - dw * 1.6f, "TOW");
+    }
+    else
+    {
+        column(tx + 2 * (dw + gap) + dw * 0.9f, mg ? "MG" : "HE");
+    }
+}
 
 bool Transport::HasFireControl() const
 {
@@ -246,6 +427,11 @@ void Transport::DrawFireControl()
     const float w = static_cast<float>(GEngine->Width()), h = static_cast<float>(GEngine->Height());
     const float perRad = 0.5f * w * cam.InvLeft();
     const float mil = perRad * MilsToRad; // pixels per mil
+    if (Type()->_fireControl == 3)
+    {
+        DrawBradleySight(w, h, mil);
+        return;
+    }
     // the reticle, drawn back by the lead
     const float cx = w * 0.5f - _fcLeadX * perRad, cy = h * 0.5f + _fcLeadY * perRad;
     const bool thermal = GEngine->GetThermal() != 0;

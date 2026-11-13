@@ -1994,6 +1994,11 @@ void TransportType::Load(const ParamEntry& par)
     {
         _laserRangeMax = *entry;
     }
+    if (const ParamEntry* entry = par.FindEntry("missileSightOffset"); entry && entry->GetSize() >= 2)
+    {
+        _missileSightX = (*entry)[0];
+        _missileSightY = (*entry)[1];
+    }
     _commanderOpticsColor = GetPackedColor(par >> "commanderOpticsColor");
 
     _viewCommander.Load(par >> "ViewCommander");

@@ -17040,7 +17040,8 @@ void SetupMod(CLI::App& gr)
                     {
                         std::ostringstream final;
                         final << "// Ghost Recon mod: changes to classes the stock addons define, applied after them.\n"
-                                 "class CfgVehicles\n{\n\tclass All\n\t{\n\t};\n\tclass AllVehicles: All\n\t{\n\t};\n"
+                                 "class CfgVehicles\n{\n\tclass All\n\t{\n\t\tclass ViewOpticsBase\n\t\t{\n\t\t};\n\t};\n"
+                                 "\tclass AllVehicles: All\n\t{\n\t};\n"
                                  "\tclass Land: AllVehicles\n\t{\n\t};\n\tclass Man: Land\n\t{\n\t};\n"
                                  "\tclass Soldier: Man\n\t{\n\t};\n\tclass SoldierWB: Soldier\n\t{\n\t};\n"
                                  "\tclass SoldierWSaboteur: SoldierWB\n\t{\n\t};\n"
@@ -17063,13 +17064,24 @@ void SetupMod(CLI::App& gr)
                         // the engine (red; green through the thermal sight), the lead (the M1's
                         // as the turret moves, the M60's set at lasing); thermal sights, green
                         {
+                            // (the sights' fields: the M1's and M60's 3x and 10x, the Bradley's
+                            // 4x and 12x; the Bradley's: ranging only, its TOW's crosshair 2.9
+                            // mils left and 2.84 down of the gun's, a red thermal screen)
                             const char* sight = GTankSightBuilt ? "optika_tank_fc" : "optika_tank_gunner";
+                            const char* tankView = "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.233;\n"
+                                                   "\t\t\tminFov=0.07;\n\t\t\tmaxFov=0.233;\n\t\t};\n";
                             final << "\tclass M1Abrams: Tank\n\t{\n\t\tfireControl=1;\n\t\tlaserRangeMax=7990;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
-                                  << sight << "\";\n\t};\n"
+                                  << sight << "\";\n" << tankView << "\t};\n"
                                   << "\tclass M60: Tank\n\t{\n\t\tfireControl=2;\n\t\tlaserRangeMax=5000;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
-                                  << sight << "\";\n\t};\n";
+                                  << sight << "\";\n" << tankView << "\t};\n"
+                                  << "\tclass Bradley: M113\n\t{\n\t\tfireControl=3;\n\t\tlaserRangeMax=3990;\n"
+                                     "\t\tmissileSightOffset[]={-2.9,2.84};\n\t\tthermalOptics=1;\n"
+                                     "\t\tthermalColor[]={1,0.3,0.25};\n\t\tgunnerOpticsModel=\""
+                                  << sight
+                                  << "\";\n\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.175;\n"
+                                     "\t\t\tminFov=0.058;\n\t\t\tmaxFov=0.175;\n\t\t};\n\t};\n";
                         }
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
