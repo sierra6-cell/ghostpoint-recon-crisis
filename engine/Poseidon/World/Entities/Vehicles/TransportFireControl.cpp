@@ -477,6 +477,8 @@ void Transport::DrawPilotSight()
         return true;
     };
     const PackedColor amber(Color(1.0f, 0.68f, 0.2f, 1));
+    const PackedColor dim(Color(0.8f, 0.52f, 0.14f, 0.5f));
+    PackedColor ink = amber;
     // the sight's glass (pilotSightGlass, its faces' texture in the cockpit
     // the pilot sees): the reticles show through it only, each line clipped to
     // its outline on the screen
@@ -596,8 +598,8 @@ void Transport::DrawPilotSight()
     {
         if (clip(x0, y0, x1, y1))
         {
-            GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), amber, amber);
-            GEngine->DrawLine(Line2DPixel(x0 + 1, y0 + 1, x1 + 1, y1 + 1), amber, amber);
+            GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink);
+            GEngine->DrawLine(Line2DPixel(x0 + 1, y0 + 1, x1 + 1, y1 + 1), ink, ink);
         }
     };
     auto line = [&](float cx, float cy, float x0, float y0, float x1, float y1)
@@ -617,7 +619,8 @@ void Transport::DrawPilotSight()
             line(cx, cy, std::sin(a0) * r, -std::cos(a0) * r, std::sin(a1) * r, -std::cos(a1) * r);
         }
     };
-    // the fixed reticle
+    // the fixed reticle, dimmer: the moving ones read against it
+    ink = dim;
     float fx, fy;
     const Vector3 eye = cam.Position();
     if (!toScreen(eye + Direction() * 1000, fx, fy))
@@ -642,6 +645,7 @@ void Transport::DrawPilotSight()
         line(fx, fy, -4, -t, 4, -t);
         line(fx, fy, -4, t, 4, t);
     }
+    ink = amber;
     // the moving reticle: where the rockets would come down (or the cannon's
     // shells, the cannon selected)
     int rockets = -1, missiles = -1;
