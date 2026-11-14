@@ -17082,6 +17082,10 @@ void SetupMod(CLI::App& gr)
                                  "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n"
                                  "\t\tmapScreen=\"data\\hind_pilot_palubkab.paa\";\n"
                                  "\t\tmapScreenUV[]={0.404,0.33,0.921,0.662};\n\t\tmapScreenAspect=1.22;\n\t};\n";
+                        // the AH-1's pilot's head-up display, an AH-1F's (pilotSight 3:
+                        // Transport::DrawAH1Hud), on the HUD's glass in its cockpit
+                        final << "\tclass Cobra: Helicopter\n\t{\n\t\tpilotSight=3;\n"
+                                 "\t\tpilotSightGlass=\"data\\cobra_kokpit_huds.paa\";\n\t};\n";
                         // the OH-58's: a thermal sight too, and the gunner's screen in the
                         // cockpit (its kiowa_mfd1 faces, the quarter of the texture the left
                         // screen shows) showing what his sight sees (pipScreen: World::DrawPipScreen)

@@ -606,6 +606,8 @@ class TransportType: public VehicleType
   public:
 	float MissileSightX() const {return _missileSightX;}
 	float MissileSightY() const {return _missileSightY;}
+	int PilotSight() const {return _pilotSight;}
+	const RString& PilotSightGlass() const {return _pilotSightGlass;}
   private:
 	PackedColor _commanderOpticsColor;
 
@@ -995,6 +997,13 @@ protected:
 	void DrawBradleySight(float w, float h, float mil);
 	void DrawVulcanSight(float w, float h, float mil, float perRad);
 	void DrawPilotSight();
+	// the AH-1F's head-up display (pilotSight 3), drawn with DrawPilotSight's
+	// projection and its lines clipped to the glass
+	template <class ToScreen, class Seg, class Line, class Arc>
+	void DrawAH1Hud(const Camera& cam, float w, float h, float mil, ToScreen& toScreen, Seg& seg, Line& line, Arc& arc,
+	                const float (*glass)[2], int glassN);
+	// the engine's torque for a cockpit's display, percent (-1: none)
+	virtual float DisplayTorque() const { return -1; }
 	bool PredictRocketImpact(int weapon, Vector3 &impact) const;
 	Ref<IWave> _sightTone; // (the pilot's: the missile can be launched)
 	bool _fcRadar = false; // (the Vulcan's ranging radar on)

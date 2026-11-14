@@ -1626,6 +1626,11 @@ bool Helicopter::IsAbleToMove() const
 void Helicopter::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
 {
     base::Draw(level, clipFlags, pos);
+    // (the AH-1F's head-up display is drawn by its sight: DrawPilotSight)
+    if (Type()->PilotSight() == 3)
+    {
+        return;
+    }
 
     Vector3 origin = Type()->_hudPosition;
     Vector3 right = Type()->_hudRight;

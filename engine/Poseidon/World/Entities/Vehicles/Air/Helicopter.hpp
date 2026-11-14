@@ -99,6 +99,10 @@ class Helicopter: public Transport
 	// pilot can directly coordinate these parameters
 	float _backRotor,_backRotorWanted;
 	float _mainRotor,_mainRotorWanted; // main rotor thrust
+	public:
+	// (the torque on the cockpit display: the main rotor's thrust, percent)
+	float DisplayTorque() const override { return _mainRotor * 110; }
+	protected:
 	float _cyclicForward,_cyclicForwardWanted;
 	float _cyclicAside,_cyclicAsideWanted; // main rotor thrust direction
 

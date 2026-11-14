@@ -448,6 +448,251 @@ bool Transport::PredictRocketImpact(int weapon, Vector3& impact) const
     return false;
 }
 
+// The AH-1F's pilot's head-up display (after the AirCav description of it):
+// the boresight on the armament datum line; in rocket mode the direct rocket
+// reticle where the rockets would come down (a ring, a dot, mil ticks); the
+// gunner's line-of-sight cue (crosshairs where his sight looks); in TOW mode
+// the launch box, upright until the gunner's sight is within it, then
+// lying, the nose-up and nose-down arrows, the cue's X flashing while out;
+// the azimuth scale with the turret's pointer; torque, range, heading and
+// altitude in the corners. Marks at the glass's edge stop there under an X.
+template <class ToScreen, class Seg, class Line, class Arc>
+void Transport::DrawAH1Hud(const Camera& cam, float w, float h, float mil, ToScreen& toScreen, Seg& seg, Line& line,
+                           Arc& arc, const float (*glass)[2], int glassN)
+{
+    const PackedColor green(Color(0.35f, 1.0f, 0.4f, 0.9f));
+    const Vector3 eye = cam.Position();
+    // the armament datum line: through the glass's middle (the model's glass
+    // sits below the pilot's line along the fuselage), else the aircraft's axis
+    Vector3 datum = Direction();
+    if (glassN >= 3)
+    {
+        float gx = 0, gy = 0;
+        for (int i = 0; i < glassN; i++)
+        {
+            gx += glass[i][0] / glassN, gy += glass[i][1] / glassN;
+        }
+        const Vector3 v((gx - w * 0.5f) / (w * 0.5f * cam.InvLeft()), -(gy - h * 0.5f) / (h * 0.5f * cam.InvTop()), 1);
+        // (in the aircraft's frame, so it stays with the aircraft)
+        datum = DirectionWorldToModel(cam.Transform().Orientation() * v.Normalized());
+        datum = DirectionModelToWorld(datum);
+    }
+    float bx, by;
+    if (!toScreen(eye + datum * 1000, bx, by))
+    {
+        return;
+    }
+    // the glass's extent on the screen (else 120 mils about the boresight)
+    float x0 = bx - 120 * mil, x1 = bx + 120 * mil, y0 = by - 120 * mil, y1 = by + 120 * mil;
+    if (glassN >= 3)
+    {
+        x0 = x1 = glass[0][0], y0 = y1 = glass[0][1];
+        for (int i = 1; i < glassN; i++)
+        {
+            x0 = std::min(x0, glass[i][0]), x1 = std::max(x1, glass[i][0]);
+            y0 = std::min(y0, glass[i][1]), y1 = std::max(y1, glass[i][1]);
+        }
+    }
+    const float inset = 14 * mil;
+    // (a mark kept within the glass; true if it had to be stopped at its edge)
+    auto pin = [&](float& x, float& y)
+    {
+        const float cx = std::clamp(x, x0 + inset, x1 - inset), cy = std::clamp(y, y0 + inset + 22 * mil, y1 - inset);
+        const bool stopped = cx != x || cy != y;
+        x = cx, y = cy;
+        return stopped;
+    };
+    auto cross = [&](float x, float y) // the caution X
+    {
+        line(x, y, -9, -9, 9, 9);
+        line(x, y, -9, 9, 9, -9);
+    };
+    // the boresight reference
+    line(bx, by, -16, 0, -6, 0);
+    line(bx, by, 6, 0, 16, 0);
+    line(bx, by, 0, -10, 0, -4);
+    seg(bx - 1, by, bx + 2, by);
+    // the weapons: rockets, the TOW
+    int rockets = -1, missiles = -1;
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const WeaponModeType* mode = GetWeaponMode(i);
+        if (!mode || !mode->_ammo || mode->_ammo->_simulation != AmmoShotMissile)
+        {
+            continue;
+        }
+        const AmmoType& ammo = *mode->_ammo;
+        const bool guided = ammo.manualControl || ammo.irLock || ammo.laserLock || ammo.maxControlRange > 0;
+        if (!guided && rockets < 0)
+        {
+            rockets = i;
+        }
+        if (guided && missiles < 0)
+        {
+            missiles = i;
+        }
+    }
+    const int selected = SelectedWeapon();
+    const bool rocketMode = selected >= 0 && selected == rockets;
+    const bool towMode = selected >= 0 && selected == missiles;
+    // the gunner's sight line: the player gunner's, else his target, else his turret
+    Vector3 los = Direction();
+    bool haveLos = false;
+    {
+        Vector3 from, sight;
+        const Target* target = GetFireTarget();
+        if (MissileSight(from, sight))
+        {
+            los = sight, haveLos = true;
+        }
+        else if (target && target->idExact)
+        {
+            los = (target->idExact->AimingPosition() - eye).Normalized(), haveLos = true;
+        }
+        else if (_gunner)
+        {
+            for (int i = 0; i < NMagazineSlots(); i++)
+            {
+                const WeaponModeType* mode = GetWeaponMode(i);
+                if (mode && mode->_ammo && mode->_ammo->_simulation != AmmoShotMissile)
+                {
+                    los = GetWeaponDirection(i), haveLos = true;
+                    break;
+                }
+            }
+        }
+    }
+    // (the sight line in the aircraft's frame, from the datum: azimuth right,
+    // elevation up)
+    const Vector3 rel = DirectionWorldToModel(los), ref = DirectionWorldToModel(datum);
+    const float losAz = std::atan2(rel.X(), rel.Z()) - std::atan2(ref.X(), ref.Z());
+    const float losEl = std::atan2(rel.Y(), std::hypot(rel.X(), rel.Z())) - std::atan2(ref.Y(), std::hypot(ref.X(), ref.Z()));
+    // the direct rocket reticle
+    if (rocketMode)
+    {
+        Vector3 impact;
+        float rx, ry;
+        if (PredictRocketImpact(rockets, impact) && toScreen(impact, rx, ry))
+        {
+            const bool stopped = pin(rx, ry);
+            arc(rx, ry, 10, 0, 6.2831853f, false);
+            seg(rx - 1, ry, rx + 2, ry);
+            for (const float t : {-30.0f, -20.0f, 20.0f, 30.0f})
+            {
+                line(rx, ry, t, -3, t, 3);
+            }
+            line(rx, ry, -30, 0, -10, 0);
+            line(rx, ry, 10, 0, 30, 0);
+            if (stopped)
+            {
+                cross(rx, ry);
+            }
+        }
+    }
+    // the TOW's launch box: the gunner's sight within it, the missile can go
+    bool towReady = false;
+    if (towMode)
+    {
+        constexpr float BoxAz = 0.05f, BoxEl = 0.08f; // radians, either side
+        towReady = haveLos && std::fabs(losAz) < BoxAz && std::fabs(losEl) < BoxEl;
+        // (upright before, lying once ready: 1:1 in azimuth and elevation)
+        const float hw = (towReady ? BoxEl : BoxAz) / MilsToRad, hh = (towReady ? BoxAz : BoxEl) / MilsToRad;
+        line(bx, by, -hw, -hh, hw, -hh);
+        line(bx, by, hw, -hh, hw, hh);
+        line(bx, by, hw, hh, -hw, hh);
+        line(bx, by, -hw, hh, -hw, -hh);
+        // the nose up or down to bring the sight into it, lower left
+        if (haveLos && std::fabs(losEl) >= BoxEl)
+        {
+            const float ax = x0 + inset + 6 * mil, ay = y1 - inset - 20 * mil;
+            const float s = losEl > 0 ? 1.0f : -1.0f; // (pointing up on the screen: nose up)
+            line(ax, ay, 0, 8 * s, 0, -8 * s);
+            line(ax, ay, 0, -8 * s, -5, -3 * s);
+            line(ax, ay, 0, -8 * s, 5, -3 * s);
+        }
+    }
+    // the gunner's line-of-sight cue
+    if (haveLos)
+    {
+        float gx, gy;
+        if (toScreen(eye + los * 1000, gx, gy))
+        {
+            const bool stopped = pin(gx, gy);
+            line(gx, gy, -14, 0, -5, 0);
+            line(gx, gy, 5, 0, 14, 0);
+            line(gx, gy, 0, -14, 0, -5);
+            line(gx, gy, 0, 5, 0, 14);
+            const bool flash = std::fmod(Glob.uiTime.toFloat() * 4, 1.0f) < 0.5f;
+            if (stopped || (towMode && !towReady && flash))
+            {
+                cross(gx, gy);
+            }
+        }
+    }
+    // the azimuth scale along the top, the turret's pointer under it
+    {
+        const float sy = y0 + inset + 6 * mil, half = (x1 - x0) * 0.5f - inset;
+        const float cx = (x0 + x1) * 0.5f;
+        seg(cx - half, sy, cx + half, sy);
+        for (const float deg : {-110.0f, -90.0f, -60.0f, -30.0f, 0.0f, 30.0f, 60.0f, 90.0f, 110.0f})
+        {
+            const float x = cx + deg / 110 * half;
+            seg(x, sy - (deg == 0 ? 6 : 4) * mil, x, sy);
+        }
+        if (haveLos)
+        {
+            const float deg = std::clamp(losAz * 57.29578f, -110.0f, 110.0f);
+            const float x = cx + deg / 110 * half;
+            seg(x, sy + 1, x - 3 * mil, sy + 6 * mil);
+            seg(x, sy + 1, x + 3 * mil, sy + 6 * mil);
+            seg(x - 3 * mil, sy + 6 * mil, x + 3 * mil, sy + 6 * mil);
+        }
+    }
+    // the corners: torque, range, heading, altitude
+    {
+        const float ch = 7 * mil, cw = ch * 0.6f, gap = cw * 0.45f;
+        auto text = [&](float x, float y, const char* s, bool right)
+        {
+            const float width = std::strlen(s) * (cw + gap) - gap;
+            float cx = right ? x - width : x;
+            for (const char* c = s; *c; c++, cx += cw + gap)
+            {
+                DrawLetter(cx, y, cw, ch, *c, green);
+            }
+        };
+        char buffer[16];
+        const float tx0 = x0 + inset, tx1 = x1 - inset, ty0 = y0 + inset + 10 * mil, ty1 = y1 - inset - ch;
+        if (const float torque = DisplayTorque(); torque >= 0)
+        {
+            snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(std::lround(std::clamp(torque, 0.0f, 145.0f))));
+            text(tx0, ty0, buffer, false);
+        }
+        if (const Target* target = GetFireTarget(); target && target->idExact)
+        {
+            const float range = target->idExact->Position().Distance(Position());
+            if (range < 9995)
+            {
+                snprintf(buffer, sizeof(buffer), "F%d", static_cast<int>(std::lround(range / 10) * 10));
+                text(tx1, ty0, buffer, true);
+            }
+        }
+        const Vector3 dir = Direction();
+        int heading = static_cast<int>(std::lround(std::atan2(dir.X(), dir.Z()) * 57.29578f));
+        heading = (heading % 360 + 360) % 360;
+        snprintf(buffer, sizeof(buffer), "%03d", heading);
+        text(tx0, ty1, buffer, false);
+        if (GLandscape)
+        {
+            const float feet = (Position().Y() - GLandscape->SurfaceYAboveWater(Position().X(), Position().Z())) * 3.2808f;
+            if (feet < 1500)
+            {
+                snprintf(buffer, sizeof(buffer), "%d", std::max(0, static_cast<int>(std::lround(feet / 5)) * 5));
+                text(tx1, ty1, buffer, true);
+            }
+        }
+    }
+}
+
 // The Mi-24's pilot's gunsight (pilotSight), drawn while he looks out of the
 // cockpit: amber, as its reflector sight. Its fixed reticle on the aircraft's
 // axis (a 60-mil ring, an 18-mil ring and a pip, the cross ticked every 20
@@ -619,6 +864,13 @@ void Transport::DrawPilotSight()
             line(cx, cy, std::sin(a0) * r, -std::cos(a0) * r, std::sin(a1) * r, -std::cos(a1) * r);
         }
     };
+    // pilotSight 3: the AH-1F's head-up display, green
+    if (Type()->_pilotSight == 3)
+    {
+        ink = PackedColor(Color(0.35f, 1.0f, 0.4f, 0.9f));
+        DrawAH1Hud(cam, w, h, mil, toScreen, seg, line, arc, glass, glassN);
+        return;
+    }
     // the fixed reticle, dimmer: the moving ones read against it
     ink = dim;
     float fx, fy;
