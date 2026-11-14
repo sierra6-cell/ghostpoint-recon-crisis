@@ -519,6 +519,7 @@ in vec2 vUV;
 uniform sampler2D image;
 uniform vec2 texel;
 uniform float lines;
+uniform float depth;
 uniform float seed;
 out vec4 fragColor;
 float Hash(vec2 p)
@@ -530,7 +531,8 @@ void main()
     vec2 uv = vec2(vUV.x, 1.0 - vUV.y);
     vec3 c = texture(image, uv).rgb * 0.5 + (texture(image, uv + vec2(texel.x, 0.0)).rgb +
              texture(image, uv - vec2(texel.x, 0.0)).rgb) * 0.25;
-    float scan = 0.8 + 0.2 * abs(sin(uv.y * lines * 1.5707963));
+    // (the scanlines: dark between them, soft-edged, `lines` down the picture)
+    float scan = 1.0 - depth * pow(abs(cos(uv.y * lines * 3.1415927)), 2.0);
     c = c * scan + (Hash(floor(gl_FragCoord.xy)) - 0.5) * 0.05;
     vec2 d = uv - 0.5;
     c *= 1.0 - dot(d, d) * 0.6;
@@ -643,7 +645,8 @@ void EngineGL33::CapturePip()
         glDisable(GL_CULL_FACE);
         glUseProgram(_pipTvProgram);
         glUniform2f(glGetUniformLocation(_pipTvProgram, "texel"), 1.0f / rw, 1.0f / rh);
-        glUniform1f(glGetUniformLocation(_pipTvProgram, "lines"), static_cast<float>(rh));
+        glUniform1f(glGetUniformLocation(_pipTvProgram, "lines"), _pipScan[0]);
+        glUniform1f(glGetUniformLocation(_pipTvProgram, "depth"), _pipScan[1]);
         glUniform1f(glGetUniformLocation(_pipTvProgram, "seed"), static_cast<float>(GetFrameCounter() % 1000) * 0.618f);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, _pipRawTex);
