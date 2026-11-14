@@ -560,7 +560,9 @@ class World
     // the map's part of it; mapScreenAspect, its width over its height): the
     // island's map, the aircraft's place on it shown by two strips.
     void UpdateMapScreen(EntityAI* vehicle, bool show);
-    void MakeMapScreenImage(float aspect);
+    void MakeMapScreenImage(float aspect, float cx, float cz, float width);
+    float _mapSheet[2] = {-1e6f, -1e6f}; // (the sheet's middle)
+    float _mapImageWidth = 0;
     Ref<Texture> _mapScreenTexture;
     RString _mapScreenName;
     RString _mapImageWorld;

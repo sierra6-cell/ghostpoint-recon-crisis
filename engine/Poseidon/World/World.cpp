@@ -33,6 +33,7 @@ extern void SDLGamepad_PlayRamp(float beg, float end, float dur);
 #include <Poseidon/Graphics/Rendering/Primitives/ClipVert.hpp>
 
 #include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/World/Terrain/Roads.hpp>
 #include <Poseidon/World/Terrain/Visibility.hpp>
 #include <Random/randomGen.hpp>
 #include <Poseidon/World/Scene/Camera/CamEffects.hpp>
@@ -43,7 +44,6 @@ extern void SDLGamepad_PlayRamp(float beg, float end, float dur);
 #include <Poseidon/Dev/Diag/FrameProfiler.hpp>
 
 #include <Poseidon/Dev/Diag/DiagModes.hpp>
-#include <chrono>
 
 #include <Poseidon/Core/Progress.hpp>
 
@@ -466,22 +466,27 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     camera.Adjust(GEngine);
 }
 
-// The island's map as a period paper map: the sea pale blue, its coast
-// darker, the land tinted by its height and shaded from the north-west, a
-// brown contour every 50 m (every 250 m bolder), the kilometre grid. All the
-// island, as wide as the box is.
-void World::MakeMapScreenImage(float aspect)
+// A sheet of the island's map, as a period paper map: the sea pale blue,
+// its coast darker, the land tinted by its height and shaded from the
+// north-west, a brown contour every 50 m (every 250 m bolder), the forests
+// green (the forest blocks, and where the trees stand thick), the roads (the
+// road net: the main roads red, the asphalt ones orange, both edged dark,
+// the tracks a thin dark line),
+// the kilometre grid. The sheet `width` metres across, as wide as the box
+// is, about (cx, cz).
+void World::MakeMapScreenImage(float aspect, float cx, float cz, float width)
 {
     const float size = LandSize;
-    const float height = size, width = size * aspect;
-    _mapArea[0] = (size - width) * 0.5f;
-    _mapArea[2] = _mapArea[0] + width;
-    _mapArea[1] = size;
-    _mapArea[3] = 0;
-    const int h = 768, w = std::clamp(static_cast<int>(h * aspect), 64, 2048);
+    const float height = width / aspect;
+    _mapArea[0] = cx - width * 0.5f;
+    _mapArea[2] = cx + width * 0.5f;
+    _mapArea[1] = cz + height * 0.5f;
+    _mapArea[3] = cz - height * 0.5f;
+    const int h = 640, w = std::clamp(static_cast<int>(h * aspect), 64, 2048);
+    const float cell = width / w;
     std::vector<float> y(static_cast<size_t>(w) * h);
-    auto worldX = [&](int i) { return _mapArea[0] + (i + 0.5f) * width / w; };
-    auto worldZ = [&](int j) { return _mapArea[1] - (j + 0.5f) * height / h; };
+    auto worldX = [&](float i) { return _mapArea[0] + (i + 0.5f) * width / w; };
+    auto worldZ = [&](float j) { return _mapArea[1] - (j + 0.5f) * height / h; };
     for (int j = 0; j < h; j++)
     {
         for (int i = 0; i < w; i++)
@@ -496,8 +501,165 @@ void World::MakeMapScreenImage(float aspect)
         j = std::clamp(j, 0, h - 1);
         return y[static_cast<size_t>(j) * w + i];
     };
-    const float cell = width / w;
+    // (the forest: the forest blocks' squares and triangles filled, the
+    // trees each a little, softened, then where it is half or more)
+    const int range = LandRange;
+    const float grid = LandGrid;
+    std::vector<float> wood(static_cast<size_t>(w) * h, 0.0f);
+    {
+        auto pixelOf = [&](float x, float z, float& i, float& j)
+        {
+            i = (x - _mapArea[0]) / width * w - 0.5f;
+            j = (_mapArea[1] - z) / height * h - 0.5f;
+        };
+        auto fillPoly = [&](const float (*p)[2], int n)
+        {
+            float i0 = 1e9f, i1 = -1e9f, j0 = 1e9f, j1 = -1e9f;
+            for (int k = 0; k < n; k++)
+            {
+                i0 = std::min(i0, p[k][0]), i1 = std::max(i1, p[k][0]);
+                j0 = std::min(j0, p[k][1]), j1 = std::max(j1, p[k][1]);
+            }
+            for (int j = std::max(static_cast<int>(j0), 0); j <= std::min(static_cast<int>(j1) + 1, h - 1); j++)
+            {
+                for (int i = std::max(static_cast<int>(i0), 0); i <= std::min(static_cast<int>(i1) + 1, w - 1); i++)
+                {
+                    // (inside a convex polygon: on the same side of every edge)
+                    int sign = 0;
+                    bool inside = true;
+                    for (int k = 0; k < n && inside; k++)
+                    {
+                        const float* a = p[k];
+                        const float* b = p[(k + 1) % n];
+                        const float c = (b[0] - a[0]) * (j - a[1]) - (b[1] - a[1]) * (i - a[0]);
+                        const int s = c > 0 ? 1 : c < 0 ? -1 : 0;
+                        if (s != 0)
+                        {
+                            inside = sign == 0 || s == sign;
+                            sign = s;
+                        }
+                    }
+                    if (inside)
+                    {
+                        wood[static_cast<size_t>(j) * w + i] = 1;
+                    }
+                }
+            }
+        };
+        const int gx0 = std::max(static_cast<int>(_mapArea[0] / grid) - 1, 0);
+        const int gx1 = std::min(static_cast<int>(_mapArea[2] / grid) + 1, range - 1);
+        const int gz0 = std::max(static_cast<int>(_mapArea[3] / grid) - 1, 0);
+        const int gz1 = std::min(static_cast<int>(_mapArea[1] / grid) + 1, range - 1);
+        for (int gz = gz0; gz <= gz1; gz++)
+        {
+            for (int gx = gx0; gx <= gx1; gx++)
+            {
+                const ObjectList& list = GLandscape->GetObjects(gz, gx);
+                for (int k = 0; k < list.Size(); k++)
+                {
+                    const Object* object = list[k];
+                    const LODShapeWithShadow* shape = object ? object->GetShape() : nullptr;
+                    if (!shape)
+                    {
+                        continue;
+                    }
+                    const char* name = shape->Name();
+                    const char* base = strrchr(name, '\\');
+                    base = base ? base + 1 : name;
+                    if (strncmp(base, "les ", 4) == 0 || strncmp(base, "les_", 4) == 0)
+                    {
+                        // (its footprint: the box's corners; a triangle's the
+                        // three about the middle of its own points)
+                        const Vector3 mn = shape->Min(), mx = shape->Max();
+                        const Vector3 corner[4] = {Vector3(mn.X(), 0, mn.Z()), Vector3(mx.X(), 0, mn.Z()),
+                                                   Vector3(mx.X(), 0, mx.Z()), Vector3(mn.X(), 0, mx.Z())};
+                        float p[4][2];
+                        int n = 4, skip = -1;
+                        if (strstr(base, "trojuhelnik"))
+                        {
+                            const Vector3 mid = shape->BoundingCenter();
+                            float far = -1;
+                            const Shape* level = shape->NLevels() > 0 ? shape->Level(0) : nullptr;
+                            Vector3 avg = VZero;
+                            if (level && level->NPos() > 0)
+                            {
+                                for (int v = 0; v < level->NPos(); v++)
+                                {
+                                    avg += level->Pos(v);
+                                }
+                                avg = avg / static_cast<float>(level->NPos());
+                            }
+                            (void)mid;
+                            for (int c = 0; c < 4; c++)
+                            {
+                                const float d = Square(corner[c].X() - avg.X()) + Square(corner[c].Z() - avg.Z());
+                                if (d > far)
+                                {
+                                    far = d, skip = c;
+                                }
+                            }
+                            n = 3;
+                        }
+                        int m = 0;
+                        for (int c = 0; c < 4; c++)
+                        {
+                            if (c == skip)
+                            {
+                                continue;
+                            }
+                            const Vector3 world = object->PositionModelToWorld(corner[c]);
+                            pixelOf(world.X(), world.Z(), p[m][0], p[m][1]);
+                            m++;
+                        }
+                        fillPoly(p, n);
+                    }
+                    else if (strncmp(base, "str", 3) == 0 || strncmp(base, "oliva", 5) == 0)
+                    {
+                        float i, j;
+                        pixelOf(object->Position().X(), object->Position().Z(), i, j);
+                        const int ii = static_cast<int>(std::lround(i)), jj = static_cast<int>(std::lround(j));
+                        if (ii >= 0 && jj >= 0 && ii < w && jj < h)
+                        {
+                            wood[static_cast<size_t>(jj) * w + ii] += 0.45f;
+                        }
+                    }
+                }
+            }
+        }
+        // (softened: a 5 by 5 box)
+        std::vector<float> soft(wood.size(), 0.0f);
+        for (int j = 0; j < h; j++)
+        {
+            for (int i = 0; i < w; i++)
+            {
+                float sum = 0;
+                for (int dj = -2; dj <= 2; dj++)
+                {
+                    for (int di = -2; di <= 2; di++)
+                    {
+                        const int x = std::clamp(i + di, 0, w - 1), z = std::clamp(j + dj, 0, h - 1);
+                        sum += std::min(wood[static_cast<size_t>(z) * w + x], 1.0f);
+                    }
+                }
+                soft[static_cast<size_t>(j) * w + i] = sum / 25;
+            }
+        }
+        wood.swap(soft);
+    }
+    auto forestAt = [&](int i, int j) { return wood[static_cast<size_t>(j) * w + i]; };
     std::vector<unsigned char> rgba(static_cast<size_t>(w) * h * 4);
+    auto put = [&](int i, int j, float r, float g, float b)
+    {
+        if (i < 0 || j < 0 || i >= w || j >= h)
+        {
+            return;
+        }
+        unsigned char* p = &rgba[(static_cast<size_t>(j) * w + i) * 4];
+        p[0] = static_cast<unsigned char>(std::clamp(r, 0.0f, 1.0f) * 255);
+        p[1] = static_cast<unsigned char>(std::clamp(g, 0.0f, 1.0f) * 255);
+        p[2] = static_cast<unsigned char>(std::clamp(b, 0.0f, 1.0f) * 255);
+        p[3] = 255;
+    };
     for (int j = 0; j < h; j++)
     {
         for (int i = 0; i < w; i++)
@@ -512,34 +674,129 @@ void World::MakeMapScreenImage(float aspect)
             }
             else
             {
-                // (low green-cream to high brown, shaded)
+                // (low green-cream to high brown, the forest green, shaded)
                 const float t = std::clamp(e / 400.0f, 0.0f, 1.0f);
                 r = 0.84f + (0.78f - 0.84f) * t, g = 0.87f + (0.66f - 0.87f) * t, b = 0.68f + (0.48f - 0.68f) * t;
+                if (forestAt(i, j) >= 0.4f)
+                {
+                    r = 0.66f, g = 0.83f, b = 0.56f;
+                }
                 const float dx = (at(i + 1, j) - at(i - 1, j)) / (2 * cell), dz = (at(i, j - 1) - at(i, j + 1)) / (2 * cell);
                 const float shade = std::clamp(1.0f + (dx - dz) * 0.35f, 0.7f, 1.15f);
                 r *= shade, g *= shade, b *= shade;
                 // (contours: where the 50 m step is crossed to the next pixel)
-                const int c0 = static_cast<int>(std::floor(e / 50)), cx = static_cast<int>(std::floor(at(i + 1, j) / 50)),
-                          cz = static_cast<int>(std::floor(at(i, j + 1) / 50));
-                if (c0 != cx || c0 != cz)
+                const int c0 = static_cast<int>(std::floor(e / 50)), c1 = static_cast<int>(std::floor(at(i + 1, j) / 50)),
+                          c2 = static_cast<int>(std::floor(at(i, j + 1) / 50));
+                if (c0 != c1 || c0 != c2)
                 {
-                    const int c = std::max({c0, cx, cz});
+                    const int c = std::max({c0, c1, c2});
                     const float k = c % 5 == 0 ? 0.55f : 0.75f;
                     r = r * k + 0.45f * (1 - k), g = g * k + 0.3f * (1 - k), b = b * k + 0.15f * (1 - k);
                 }
             }
-            // (the kilometre grid)
-            const float x = worldX(i), z = worldZ(j);
-            const float gx = std::fmod(x, 1000.0f), gz = std::fmod(z, 1000.0f);
+            put(i, j, r, g, b);
+        }
+    }
+    // the roads: each link's ends joined, as wide as its kind
+    auto toPixel = [&](Vector3Par p, float& i, float& j)
+    {
+        i = (p.X() - _mapArea[0]) / width * w - 0.5f;
+        j = (_mapArea[1] - p.Z()) / height * h - 0.5f;
+    };
+    auto stroke = [&](Vector3Par a, Vector3Par b, float halfWidth, float r, float g, float bl)
+    {
+        float ax, ay, bx, by;
+        toPixel(a, ax, ay);
+        toPixel(b, bx, by);
+        const int i0 = static_cast<int>(std::floor(std::min(ax, bx) - halfWidth - 1)),
+                  i1 = static_cast<int>(std::ceil(std::max(ax, bx) + halfWidth + 1));
+        const int j0 = static_cast<int>(std::floor(std::min(ay, by) - halfWidth - 1)),
+                  j1 = static_cast<int>(std::ceil(std::max(ay, by) + halfWidth + 1));
+        if (i1 < 0 || j1 < 0 || i0 >= w || j0 >= h)
+        {
+            return;
+        }
+        const float dx = bx - ax, dy = by - ay, len2 = std::max(dx * dx + dy * dy, 1e-6f);
+        for (int j = std::max(j0, 0); j <= std::min(j1, h - 1); j++)
+        {
+            for (int i = std::max(i0, 0); i <= std::min(i1, w - 1); i++)
+            {
+                const float t = std::clamp(((i - ax) * dx + (j - ay) * dy) / len2, 0.0f, 1.0f);
+                const float px = ax + dx * t - i, py = ay + dy * t - j;
+                if (px * px + py * py <= halfWidth * halfWidth)
+                {
+                    put(i, j, r, g, bl);
+                }
+            }
+        }
+    };
+    if (GRoadNet)
+    {
+        // (the fast roads drawn last, over the tracks; each in two passes: dark
+        // edges, then its fill)
+        for (int pass = 0; pass < 4; pass++)
+        {
+            for (int zz = 0; zz < range; zz++)
+            {
+                for (int xx = 0; xx < range; xx++)
+                {
+                    const RoadList& list = GRoadNet->GetRoadList(xx, zz);
+                    for (int k = 0; k < list.Size(); k++)
+                    {
+                        const RoadLink* link = list[k];
+                        if (!link || link->NConnections() < 2)
+                        {
+                            continue;
+                        }
+                        const Object* object = link->GetObject();
+                        const char* shape = object && object->GetShape() ? object->GetShape()->Name() : "";
+                        // (kinds: 0 a track, 1 an asphalt road, 2 a main road)
+                        const int kind = strstr(shape, "silnice") || strstr(shape, "kr_sil") ? 2
+                                         : strstr(shape, "asf")                               ? 1
+                                                                                              : 0;
+                        if ((pass == 0) != (kind == 0) || (pass == 2 && kind != 1) || (pass == 3 && kind != 2))
+                        {
+                            continue;
+                        }
+                        const Vector3* p = link->PosConnections();
+                        const Vector3 c = link->GetCenter();
+                        for (int n = 0; n < link->NConnections(); n++)
+                        {
+                            if (pass == 0)
+                            {
+                                stroke(c, p[n], 0.7f, 0.3f, 0.22f, 0.15f);
+                            }
+                            else if (pass == 1)
+                            {
+                                stroke(c, p[n], kind == 2 ? 2.6f : 2.0f, 0.25f, 0.15f, 0.1f);
+                            }
+                            else if (pass == 2)
+                            {
+                                stroke(c, p[n], 1.1f, 0.97f, 0.66f, 0.25f);
+                            }
+                            else
+                            {
+                                stroke(c, p[n], 1.7f, 0.88f, 0.25f, 0.15f);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // the kilometre grid, over all
+    for (int j = 0; j < h; j++)
+    {
+        for (int i = 0; i < w; i++)
+        {
+            const float gx = std::fmod(worldX(i), 1000.0f), gz = std::fmod(worldZ(j), 1000.0f);
             if ((gx >= 0 && gx < cell) || (gz >= 0 && gz < height / h))
             {
-                r *= 0.7f, g *= 0.62f, b *= 0.75f;
+                unsigned char* p = &rgba[(static_cast<size_t>(j) * w + i) * 4];
+                p[0] = static_cast<unsigned char>(p[0] * 0.7f);
+                p[1] = static_cast<unsigned char>(p[1] * 0.62f);
+                p[2] = static_cast<unsigned char>(p[2] * 0.75f);
             }
-            unsigned char* p = &rgba[(static_cast<size_t>(j) * w + i) * 4];
-            p[0] = static_cast<unsigned char>(std::clamp(r, 0.0f, 1.0f) * 255);
-            p[1] = static_cast<unsigned char>(std::clamp(g, 0.0f, 1.0f) * 255);
-            p[2] = static_cast<unsigned char>(std::clamp(b, 0.0f, 1.0f) * 255);
-            p[3] = 255;
         }
     }
     GEngine->SetMapScreenImage(w, h, rgba.data());
@@ -565,11 +822,25 @@ void World::UpdateMapScreen(EntityAI* vehicle, bool show)
     {
         aspect = *entry;
     }
-    if (_mapImageWorld != RString(Glob.header.worldname) || _mapImageAspect != aspect)
+    // the sheet: mapScreenScale metres across (8 km, a 1:50,000 sheet on the
+    // box), about the aircraft; once it is near the sheet's edge, the next
+    // sheet, about where it is then (its middle on a kilometre)
+    float width = 8000;
+    if (const ParamEntry* entry = par.FindEntry("mapScreenScale"))
     {
-        MakeMapScreenImage(aspect);
+        width = std::max(1000.0f, static_cast<float>(*entry));
+    }
+    const Vector3 at = vehicle->Position();
+    const float height = width / aspect;
+    const bool nearEdge = std::fabs(at.X() - _mapSheet[0]) > width * 0.4f || std::fabs(at.Z() - _mapSheet[1]) > height * 0.4f;
+    if (_mapImageWorld != RString(Glob.header.worldname) || _mapImageAspect != aspect || _mapImageWidth != width || nearEdge)
+    {
+        _mapSheet[0] = std::round(at.X() / 1000) * 1000;
+        _mapSheet[1] = std::round(at.Z() / 1000) * 1000;
+        MakeMapScreenImage(aspect, _mapSheet[0], _mapSheet[1], width);
         _mapImageWorld = Glob.header.worldname;
         _mapImageAspect = aspect;
+        _mapImageWidth = width;
     }
     float rect[4] = {0, 0, 1, 1};
     if (const ParamEntry* entry = par.FindEntry("mapScreenUV"); entry && entry->GetSize() >= 4)
