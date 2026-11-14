@@ -7803,11 +7803,65 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
         textureOf[index] = result;
         return result;
     };
-    // the parts in the outside views and the view from inside
+    // the Mi-17's armament off, as it is off mi8_hip.blend's first LOD: its
+    // rocket pods, their pylons and its nose gun, in every view (the outside
+    // ones, the cockpit's, the cargo's)
+    {
+        static const char* const removed[] = {"raketomet", "hind_reketm_usti", "hind_reketm_zadek", "kanon2",
+                                              "zavesnik_s", "hip_zavesnik_f", "hip_zavesnik_t", "hip_zavesnik_roury_s"};
+        int gone = 0;
+        for (auto& lod : lods)
+        {
+            if (lod.resolution >= 1e10f)
+            {
+                continue;
+            }
+            std::vector<bool> drop(lod.faces.size(), false);
+            for (size_t f = 0; f < lod.faces.size(); f++)
+            {
+                std::string t = Lower(lod.faces[f].texture);
+                std::replace(t.begin(), t.end(), '\\', '/');
+                const std::string stem = fs::path(t).stem().string();
+                for (const char* r : removed)
+                {
+                    drop[f] = drop[f] || stem == r;
+                }
+            }
+            std::vector<MLOD::WriterFace> kept;
+            for (size_t f = 0; f < lod.faces.size(); f++)
+            {
+                if (!drop[f])
+                {
+                    kept.push_back(lod.faces[f]);
+                }
+                else
+                {
+                    gone++;
+                }
+            }
+            for (auto& s : lod.selections)
+            {
+                std::vector<bool> faces;
+                for (size_t f = 0; f < s.faces.size() && f < drop.size(); f++)
+                {
+                    if (!drop[f])
+                    {
+                        faces.push_back(s.faces[f]);
+                    }
+                }
+                s.faces = faces;
+                s.faces.resize(kept.size(), false);
+            }
+            lod.faces = kept;
+        }
+        std::cout << "Mi-8: the rocket pods, pylons and nose gun taken off (" << gone << " faces)" << std::endl;
+    }
+    // the parts in the outside views (all of them) and the views from inside
+    // (the cockpit's, the cargo's)
     int added = 0;
     for (auto& lod : lods)
     {
-        const bool visual = lod.resolution < 900 && lod.resolution < 9;
+        const bool visual = lod.resolution < 900 && lod.resolution < 10;
         const bool inside = lod.resolution > 1050 && lod.resolution < 1250;
         if (!visual && !inside)
         {
