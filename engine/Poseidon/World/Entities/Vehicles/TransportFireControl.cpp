@@ -161,14 +161,42 @@ void Transport::DrawBradleySight(float w, float h, float mil)
     const PackedColor gunColor = thermal ? red : PackedColor(Color(1.0f, 0.93f, 0.55f, 1));
     const PackedColor towColor = thermal ? red : PackedColor(Color(0, 0, 0, 1));
     const float cx = w * 0.5f, cy = h * 0.5f;
+    // (the sight's round field: a line kept within it, false if none of it is)
+    const float field = h * 0.465f;
+    auto inField = [&](float& ax, float& ay, float& bx, float& by)
+    {
+        const float dx = bx - ax, dy = by - ay, fx = ax - cx, fy = ay - cy;
+        const float a = dx * dx + dy * dy, b = 2 * (fx * dx + fy * dy), c = fx * fx + fy * fy - field * field;
+        if (a < 1e-6f)
+        {
+            return c <= 0;
+        }
+        const float disc = b * b - 4 * a * c;
+        if (disc <= 0)
+        {
+            return false;
+        }
+        const float root = std::sqrt(disc);
+        const float t0 = std::max((-b - root) / (2 * a), 0.0f), t1 = std::min((-b + root) / (2 * a), 1.0f);
+        if (t0 >= t1)
+        {
+            return false;
+        }
+        bx = ax + dx * t1, by = ay + dy * t1;
+        ax = ax + dx * t0, ay = ay + dy * t0;
+        return true;
+    };
     auto line = [&](float ox, float oy, float x0, float y0, float x1, float y1, PackedColor color, int thick)
     {
         for (int t = 0; t < thick; t++)
         {
             const bool flat = std::fabs(y1 - y0) < std::fabs(x1 - x0);
             const float dx = flat ? 0 : t, dy = flat ? t : 0;
-            GEngine->DrawLine(Line2DPixel(ox + x0 * mil + dx, oy + y0 * mil + dy, ox + x1 * mil + dx, oy + y1 * mil + dy),
-                              color, color);
+            float ax = ox + x0 * mil + dx, ay = oy + y0 * mil + dy, bx = ox + x1 * mil + dx, by = oy + y1 * mil + dy;
+            if (inField(ax, ay, bx, by))
+            {
+                GEngine->DrawLine(Line2DPixel(ax, ay, bx, by), color, color);
+            }
         }
     };
     if (!thermal || !tow)
