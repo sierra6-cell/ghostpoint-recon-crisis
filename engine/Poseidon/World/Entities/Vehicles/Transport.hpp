@@ -989,6 +989,13 @@ protected:
 	bool _fcNoReturn = false;
 	float _fcLeadX = 0, _fcLeadY = 0;
 	bool HasFireControl() const override;
+	bool CanLase() const override;
+	// the range last lased, when (the AH-1F's display: L)
+	float _fcLasedAt = -1;
+	// the guided missile last fired, and when: the AH-1F's post-launch window
+	OLink<Object> _guidedShot;
+	float _guidedShotAt = -1;
+	void NoteShot(Object* shot, const AmmoType* ammo);
 	bool LaseRange() override;
 	void DrawFireControl() override;
 	void TrackFireControl();
@@ -1004,7 +1011,7 @@ protected:
 	                const float (*glass)[2], int glassN);
 	// the engine's torque for a cockpit's display, percent (-1: none)
 	virtual float DisplayTorque() const { return -1; }
-	bool PredictRocketImpact(int weapon, Vector3 &impact) const;
+	bool PredictRocketImpact(int weapon, Vector3 &impact, float atRange = -1, Vector3* at = nullptr) const;
 	Ref<IWave> _sightTone; // (the pilot's: the missile can be launched)
 	bool _fcRadar = false; // (the Vulcan's ranging radar on)
 	// (gunner, commander)

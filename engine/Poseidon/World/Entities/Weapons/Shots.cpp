@@ -71,6 +71,11 @@ Shot::Shot(EntityAI* parent, const AmmoType* type) : base(type->GetShape(), type
     {
         GWorld->ShakeFromShot(parent, type);
     }
+    // (a guided missile kept by its vehicle while it flies: the AH-1F's display)
+    if (Transport* vehicle = dyn_cast<Transport>(parent))
+    {
+        vehicle->NoteShot(this, type);
+    }
 }
 
 void Shot::SetParent(EntityAI* parent)

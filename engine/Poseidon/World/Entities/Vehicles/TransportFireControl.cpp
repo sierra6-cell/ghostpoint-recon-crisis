@@ -355,6 +355,22 @@ bool Transport::HasFireControl() const
     return Type()->_fireControl > 0;
 }
 
+bool Transport::CanLase() const
+{
+    return HasFireControl() || Type()->_pilotSight == 3;
+}
+
+// a shot this vehicle fired: a guided missile's kept (its wire, as long as it flies)
+void Transport::NoteShot(Object* shot, const AmmoType* ammo)
+{
+    if (ammo && ammo->_simulation == AmmoShotMissile &&
+        (ammo->manualControl || ammo->irLock || ammo->laserLock || ammo->maxControlRange > 0))
+    {
+        _guidedShot = shot;
+        _guidedShotAt = Glob.time.toFloat();
+    }
+}
+
 // Where a round fired now from `weapon` (rockets, or the cannon's shells)
 // would come down: flown as the engine flies it until it meets the ground; a
 // rocket as Missile::Simulate (it keeps the aircraft's attitude it left with:
@@ -362,7 +378,7 @@ bool Transport::HasFireControl() const
 // over its last quarter, its drag in its own frame, heavy across it, so it
 // flies along its axis and sinks slowly, gravity), a shell as ShotShell::Simulate (along the gun, its drag
 // 0.0005 v squared, gravity times coefGravity); false if not within 15 s.
-bool Transport::PredictRocketImpact(int weapon, Vector3& impact) const
+bool Transport::PredictRocketImpact(int weapon, Vector3& impact, float atRange, Vector3* at) const
 {
     const WeaponModeType* mode = GetWeaponMode(weapon);
     const MagazineSlot& slot = GetMagazineSlot(weapon);
@@ -384,6 +400,7 @@ bool Transport::PredictRocketImpact(int weapon, Vector3& impact) const
     }
     const Vector3 aside = DirectionAside(), up = dir.CrossProduct(aside).Normalized();
     Vector3 pos = PositionModelToWorld(GetWeaponPoint(weapon));
+    const Vector3 start = pos;
     Vector3 vel = Speed() + dir * slot._magazine->_type->_initSpeed;
     float initTime = ammo.initTime, thrustTime = ammo.thrustTime;
     // (a bullet lives 3 s: ShotBullet)
@@ -422,6 +439,12 @@ bool Transport::PredictRocketImpact(int weapon, Vector3& impact) const
             thrustTime -= dt;
         }
         vel += accel * dt;
+        // (where it is as far as atRange: there, along the way)
+        if (at && atRange > 0 && pos.Distance(start) >= atRange)
+        {
+            *at = pos;
+            return true;
+        }
         // (the engine's drag, in the missile's frame, per unit of mass: never
         // more than stops it in that axis)
         const float k = ammo.sideAirFriction * 0.1f * dt;
@@ -567,13 +590,22 @@ void Transport::DrawAH1Hud(const Camera& cam, float w, float h, float mil, ToScr
     const Vector3 rel = DirectionWorldToModel(los), ref = DirectionWorldToModel(datum);
     const float losAz = std::atan2(rel.X(), rel.Z()) - std::atan2(ref.X(), ref.Z());
     const float losEl = std::atan2(rel.Y(), std::hypot(rel.X(), rel.Z())) - std::atan2(ref.Y(), std::hypot(ref.X(), ref.Z()));
-    // the direct rocket reticle
+    // the rocket reticles: direct, where they would come down; indirect (when
+    // they would not come down in sight: the target far, the nose up), where
+    // the boresight must be laid for them to come down on the gunner's target
+    bool directShown = false;
     if (rocketMode)
     {
         Vector3 impact;
         float rx, ry;
-        if (PredictRocketImpact(rockets, impact) && toScreen(impact, rx, ry))
+        const bool predicted = PredictRocketImpact(rockets, impact) && toScreen(impact, rx, ry);
+        const bool inSight = predicted && rx >= x0 + inset && rx <= x1 - inset && ry >= y0 + inset + 22 * mil &&
+                             ry <= y1 - inset;
+        // (out of sight with nothing to aim at: the direct one, stopped at the edge)
+        const bool direct = predicted && (inSight || (!haveLos && !GetFireTarget()));
+        if (direct)
         {
+            directShown = true;
             const bool stopped = pin(rx, ry);
             arc(rx, ry, 10, 0, 6.2831853f, false);
             seg(rx - 1, ry, rx + 2, ry);
@@ -586,6 +618,50 @@ void Transport::DrawAH1Hud(const Camera& cam, float w, float h, float mil, ToScr
             if (stopped)
             {
                 cross(rx, ry);
+            }
+        }
+        // (the target: the gunner's, else where his sight meets the ground)
+        Vector3 target;
+        bool haveTarget = false;
+        if (const Target* t = GetFireTarget(); t && t->idExact)
+        {
+            target = t->idExact->AimingPosition(), haveTarget = true;
+        }
+        else if (haveLos && GLandscape)
+        {
+            haveTarget = GLandscape->IntersectWithGroundOrSea(&target, eye, los, 0, 8000) <= 8000;
+        }
+        Vector3 along;
+        if (!directShown && haveTarget &&
+            PredictRocketImpact(rockets, impact, target.Distance(PositionModelToWorld(GetWeaponPoint(rockets))), &along))
+        {
+            // (the rockets' drop at the target's range, in the aircraft's
+            // frame, laid the other way from the target's direction)
+            const Vector3 start = PositionModelToWorld(GetWeaponPoint(rockets));
+            const Vector3 axis = DirectionWorldToModel(Direction()), fall = DirectionWorldToModel(along - start);
+            const Vector3 toTarget = DirectionWorldToModel(target - start);
+            const float dropAz = std::atan2(fall.X(), fall.Z()) - std::atan2(axis.X(), axis.Z());
+            const float dropEl = std::atan2(fall.Y(), std::hypot(fall.X(), fall.Z())) -
+                                 std::atan2(axis.Y(), std::hypot(axis.X(), axis.Z()));
+            const float az = std::atan2(toTarget.X(), toTarget.Z()) - dropAz;
+            const float el = std::atan2(toTarget.Y(), std::hypot(toTarget.X(), toTarget.Z())) - dropEl;
+            const Vector3 release = DirectionModelToWorld(Vector3(std::sin(az) * std::cos(el), std::sin(el), std::cos(az) * std::cos(el)));
+            // (the boresight's offset from the axis kept: laid on it, the axis is where it must be)
+            const Vector3 offset = datum - Direction();
+            float ix, iy;
+            if (toScreen(eye + (release + offset).Normalized() * 1000, ix, iy))
+            {
+                const bool stopped = pin(ix, iy);
+                // (a diamond, a dot, the release point)
+                line(ix, iy, 0, -12, 12, 0);
+                line(ix, iy, 12, 0, 0, 12);
+                line(ix, iy, 0, 12, -12, 0);
+                line(ix, iy, -12, 0, 0, -12);
+                seg(ix - 1, iy, ix + 2, iy);
+                if (stopped)
+                {
+                    cross(ix, iy);
+                }
             }
         }
     }
@@ -610,6 +686,15 @@ void Transport::DrawAH1Hud(const Camera& cam, float w, float h, float mil, ToScr
             line(ax, ay, 0, -8 * s, -5, -3 * s);
             line(ax, ay, 0, -8 * s, 5, -3 * s);
         }
+    }
+    // the TOW's post-launch window: from 1.5 s after the launch while the
+    // missile flies on its wire
+    if (_guidedShot && Glob.time.toFloat() - _guidedShotAt > 1.5f)
+    {
+        line(bx, by, -90, -35, 90, -35);
+        line(bx, by, 90, -35, 90, 35);
+        line(bx, by, 90, 35, -90, 35);
+        line(bx, by, -90, 35, -90, -35);
     }
     // the gunner's line-of-sight cue
     if (haveLos)
@@ -667,7 +752,14 @@ void Transport::DrawAH1Hud(const Camera& cam, float w, float h, float mil, ToScr
             snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(std::lround(std::clamp(torque, 0.0f, 145.0f))));
             text(tx0, ty0, buffer, false);
         }
-        if (const Target* target = GetFireTarget(); target && target->idExact)
+        // (L: the gunner's laser, its last minute's range; F: the fire
+        // control's, to his target)
+        if (_fcLasedAt >= 0 && Glob.time.toFloat() - _fcLasedAt < 60 && !_fcNoReturn && _fcRange > 0)
+        {
+            snprintf(buffer, sizeof(buffer), "L%d", static_cast<int>(std::lround(std::min(_fcRange, 9990.0f) / 10) * 10));
+            text(tx1, ty0, buffer, true);
+        }
+        else if (const Target* target = GetFireTarget(); target && target->idExact)
         {
             const float range = target->idExact->Position().Distance(Position());
             if (range < 9995)
@@ -1094,7 +1186,7 @@ void Transport::FireControlRound(float& speed, float& drag) const
 
 bool Transport::LaseRange()
 {
-    if (!HasFireControl() || !GScene || !GScene->GetCamera() || !GLandscape)
+    if (!CanLase() || !GScene || !GScene->GetCamera() || !GLandscape)
     {
         return false;
     }
@@ -1137,6 +1229,7 @@ bool Transport::LaseRange()
     if (!_fcNoReturn)
     {
         _fcRange = std::round(range / 5) * 5;
+        _fcLasedAt = Glob.time.toFloat();
     }
     // the M60's: the lead from the tracking just done, kept until the next lasing
     if (Type()->_fireControl == 2)

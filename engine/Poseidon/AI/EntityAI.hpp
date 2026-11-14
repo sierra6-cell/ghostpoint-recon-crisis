@@ -919,6 +919,8 @@ class EntityAI: public Entity
 	// a tank's fire control (Transport): its rangefinder lased (the gunner's
 	// lights key), its reticle drawn over his sight
 	virtual bool HasFireControl() const {return false;}
+	// (the lights key lases in the gunner's sight: a fire control's, an AH-1F's)
+	virtual bool CanLase() const {return HasFireControl();}
 	virtual bool LaseRange() {return false;}
 	virtual void DrawFireControl() {}
 
