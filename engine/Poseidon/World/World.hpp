@@ -548,6 +548,14 @@ class World
     Ref<Texture> _pipScreenTexture;
     RString _pipScreenName;
     float _pipLastDrawn = -1;
+    // The view's shake (radians, worn off in a fraction of a second): the
+    // player's own heavy weapons firing (ShakeFromShot) and explosions near
+    // the camera (ShakeFromExplosion), applied to the camera as it is set.
+    void ShakeFromShot(const EntityAI* shooter, const AmmoType* ammo);
+    void ShakeFromExplosion(Vector3Par pos, const AmmoType* ammo);
+    void AddShake(float amount);
+    float _shake = 0;
+    float _shakeTime = -1;
     // A cockpit's map box (config mapScreen, its face's texture; mapScreenUV[],
     // the map's part of it; mapScreenAspect, its width over its height): the
     // island's map, the aircraft's place on it shown by two strips.

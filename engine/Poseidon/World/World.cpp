@@ -591,6 +591,57 @@ void World::UpdateMapScreen(EntityAI* vehicle, bool show)
     GEngine->ComposeMapScreen(_mapScreenTexture.GetRef(), rect, u, v);
 }
 
+// The view's shake. The player's own weapons, as hard as they hit: in a
+// vehicle all of them (a machine gun's rounds a tremor, a 30 mm a jolt,
+// rockets and missiles leaving the rails more), on foot his launchers and
+// grenades (the rifles have their recoil).
+void World::ShakeFromShot(const EntityAI* shooter, const AmmoType* ammo)
+{
+    if (!shooter || !ammo || shooter != CameraOn())
+    {
+        return;
+    }
+    const bool onFoot = dyn_cast<const Person>(shooter) != nullptr;
+    if (onFoot && (ammo->_simulation == AmmoShotBullet || ammo->_simulation == AmmoShotStroke))
+    {
+        return;
+    }
+    if (ammo->_simulation == AmmoShotLaser || ammo->_simulation == AmmoShotSmoke ||
+        ammo->_simulation == AmmoShotIlluminating)
+    {
+        return;
+    }
+    const float hit = std::max(ammo->hit, onFoot ? 150.0f : 0.0f);
+    AddShake(std::min(0.0012f * std::sqrt(std::max(hit, 0.0f)), 0.016f));
+}
+
+// An explosion's: as strong as its blast (indirectHit over its range), less
+// as it is farther from the camera.
+void World::ShakeFromExplosion(Vector3Par pos, const AmmoType* ammo)
+{
+    if (!ammo || !_scene.GetCamera())
+    {
+        return;
+    }
+    const float energy = ammo->indirectHit * ammo->indirectHitRange;
+    if (energy < 5)
+    {
+        return;
+    }
+    const float d = pos.Distance(_scene.GetCamera()->Position());
+    const float reach = 10 + 2 * ammo->indirectHitRange;
+    const float amount = 0.004f * std::sqrt(energy) / (1 + Square(d / reach));
+    if (amount > 0.0005f)
+    {
+        AddShake(amount);
+    }
+}
+
+void World::AddShake(float amount)
+{
+    _shake = std::min(_shake + amount, 0.025f);
+}
+
 // The player sees from the camera: it is on him, or on the vehicle he is in.
 static bool PlayerLooksFromCamera(Person* person)
 {
@@ -1797,6 +1848,24 @@ void World::Simulate(float deltaT, bool& enableDraw)
         if (s_triViewActive)
         {
             transform = s_triViewTransform;
+        }
+        // the view's shake: a jitter about its own axes, wearing off
+        {
+            const float now = Glob.uiTime.toFloat();
+            const float dt = _shakeTime >= 0 && now >= _shakeTime ? std::min(now - _shakeTime, 0.1f) : 0;
+            _shakeTime = now;
+            _shake *= std::exp(-7.0f * dt);
+            if (_shake > 1e-4f)
+            {
+                const float yaw = _shake * (std::sin(now * 103.0f) * 0.6f + std::sin(now * 61.0f + 1.3f) * 0.4f);
+                const float pitch = _shake * (std::sin(now * 89.0f + 0.7f) * 0.6f + std::sin(now * 47.0f + 2.1f) * 0.4f);
+                const Matrix3 jitter = Matrix3(MRotationY, yaw) * Matrix3(MRotationX, pitch);
+                transform.SetOrientation(transform.Orientation() * jitter);
+            }
+            else
+            {
+                _shake = 0;
+            }
         }
         camera.SetTransform(transform);
 

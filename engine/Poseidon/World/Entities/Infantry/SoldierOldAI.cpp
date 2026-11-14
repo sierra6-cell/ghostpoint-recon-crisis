@@ -1212,6 +1212,29 @@ void Soldier::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* 
         return;
     }
     const MagazineSlot& slot = GetMagazineSlot(weapon);
+    // An underbarrel grenade launcher's (the M203's, the GP-25's) heavy shove:
+    // the aim thrown up 2 to 3 degrees and a little aside, brought back by hand.
+    {
+        const WeaponModeType* mode = GetWeaponMode(weapon);
+        if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotShell && slot._weapon &&
+            stricmp(slot._weapon->GetName(), "Throw") != 0 && stricmp(slot._weapon->GetName(), "Put") != 0)
+        {
+            const float up = (2.0f + GRandGen.RandomValue()) * H_PI / 180;
+            const float aside = (GRandGen.RandomValue() - 0.5f) * 1.2f * H_PI / 180;
+            if (QIsManual() && GWorld->UI() && this == GWorld->PlayerOn())
+            {
+                AbstractUI* ui = GWorld->UI();
+                Vector3 dir = Matrix3(MRotationY, aside) * ui->GetCursorDirection();
+                dir[1] += up;
+                ui->SetCursorDirection(dir.Normalized());
+            }
+            else
+            {
+                _gunXRotWanted += up;
+                _gunYRotWanted += aside;
+            }
+        }
+    }
     if (!magazine || slot._magazine != magazine)
     {
         return;

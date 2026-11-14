@@ -883,6 +883,11 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
     {
         return;
     }
+    // (the view shakes, the nearer the harder)
+    if (type->explosive && GWorld)
+    {
+        GWorld->ShakeFromExplosion(pos, type);
+    }
 
     AIUnit* ownerUnit = owner ? owner->CommanderUnit() : nullptr;
     AIGroup* ownerGroup = ownerUnit ? ownerUnit->GetGroup() : nullptr;

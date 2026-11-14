@@ -66,6 +66,11 @@ Shot::Shot(EntityAI* parent, const AmmoType* type) : base(type->GetShape(), type
     }
     _timeToLive = 10.0;
     SetSimulationPrecision(type->simulationStep);
+    // (the player's own heavy weapon: the view shakes)
+    if (parent && GWorld)
+    {
+        GWorld->ShakeFromShot(parent, type);
+    }
 }
 
 void Shot::SetParent(EntityAI* parent)
