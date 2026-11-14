@@ -17079,6 +17079,8 @@ void SetupMod(CLI::App& gr)
                         // (mapScreen: World::UpdateMapScreen)
                         // (its reticles seen through the sight's glass only: pilotSightGlass)
                         final << "\tclass Mi24: Helicopter\n\t{\n\t\tpilotSight=1;\n"
+                                 "\t\tweapons[]={\"GP_YakB12_7\",\"HellfireLauncherHind\",\"Rocket57x64\"};\n"
+                                 "\t\tmagazines[]={\"GP_YakB12_7\",\"HellfireLauncherHind\",\"Rocket57x64\"};\n"
                                  "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n"
                                  "\t\tmapScreen=\"data\\hind_pilot_palubkab.paa\";\n"
                                  "\t\tmapScreenUV[]={0.404,0.33,0.921,0.662};\n\t\tmapScreenAspect=1.22;\n\t};\n";
@@ -17162,6 +17164,12 @@ void SetupMod(CLI::App& gr)
                                  "\tclass HellfireLauncherBMP2: AT3Launcher\n\t{\n\t\tammo=\"GR_SpigotAmmo\";\n"
                                  "\t\tdisplayName=\"9M111 Fagot\";\n\t\tdisplayNameMagazine=\"9M111\";\n"
                                  "\t\tshortNameMagazine=\"9M111\";\n\t};\n";
+                        // the Mi-24V's nose gun: the YakB-12.7 rotary machine gun (4,000 to
+                        // 4,500 rounds a minute, 1,470 rounds), not the stock 30 mm cannon
+                        final << "\tclass MachineGun7_6: MGun\n\t{\n\t};\n\tclass MachineGun12_7: MachineGun7_6\n\t{\n\t};\n"
+                                 "\tclass GP_YakB12_7: MachineGun12_7\n\t{\n\t\tdisplayName=\"12.7mm YakB\";\n"
+                                 "\t\tdisplayNameMagazine=\"12.7mm YakB\";\n\t\tshortNameMagazine=\"12.7mm\";\n"
+                                 "\t\tcount=1470;\n\t\treloadTime=0.014;\n\t\tinitSpeed=810;\n\t};\n";
                         final << "};\n";
                         std::ofstream(bin / "config-final.cpp") << final.str();
                     }
