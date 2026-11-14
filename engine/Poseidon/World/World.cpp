@@ -466,6 +466,131 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     camera.Adjust(GEngine);
 }
 
+// The island's map as a period paper map: the sea pale blue, its coast
+// darker, the land tinted by its height and shaded from the north-west, a
+// brown contour every 50 m (every 250 m bolder), the kilometre grid. All the
+// island, as wide as the box is.
+void World::MakeMapScreenImage(float aspect)
+{
+    const float size = LandSize;
+    const float height = size, width = size * aspect;
+    _mapArea[0] = (size - width) * 0.5f;
+    _mapArea[2] = _mapArea[0] + width;
+    _mapArea[1] = size;
+    _mapArea[3] = 0;
+    const int h = 768, w = std::clamp(static_cast<int>(h * aspect), 64, 2048);
+    std::vector<float> y(static_cast<size_t>(w) * h);
+    auto worldX = [&](int i) { return _mapArea[0] + (i + 0.5f) * width / w; };
+    auto worldZ = [&](int j) { return _mapArea[1] - (j + 0.5f) * height / h; };
+    for (int j = 0; j < h; j++)
+    {
+        for (int i = 0; i < w; i++)
+        {
+            const float x = worldX(i), z = worldZ(j);
+            y[static_cast<size_t>(j) * w + i] = x < 0 || z < 0 || x >= size || z >= size ? -50 : GLandscape->SurfaceY(x, z);
+        }
+    }
+    auto at = [&](int i, int j)
+    {
+        i = std::clamp(i, 0, w - 1);
+        j = std::clamp(j, 0, h - 1);
+        return y[static_cast<size_t>(j) * w + i];
+    };
+    const float cell = width / w;
+    std::vector<unsigned char> rgba(static_cast<size_t>(w) * h * 4);
+    for (int j = 0; j < h; j++)
+    {
+        for (int i = 0; i < w; i++)
+        {
+            const float e = at(i, j);
+            float r, g, b;
+            if (e <= 0)
+            {
+                // (the sea; along the coast darker)
+                const bool coast = at(i - 1, j) > 0 || at(i + 1, j) > 0 || at(i, j - 1) > 0 || at(i, j + 1) > 0;
+                r = coast ? 0.35f : 0.68f, g = coast ? 0.5f : 0.8f, b = coast ? 0.65f : 0.86f;
+            }
+            else
+            {
+                // (low green-cream to high brown, shaded)
+                const float t = std::clamp(e / 400.0f, 0.0f, 1.0f);
+                r = 0.84f + (0.78f - 0.84f) * t, g = 0.87f + (0.66f - 0.87f) * t, b = 0.68f + (0.48f - 0.68f) * t;
+                const float dx = (at(i + 1, j) - at(i - 1, j)) / (2 * cell), dz = (at(i, j - 1) - at(i, j + 1)) / (2 * cell);
+                const float shade = std::clamp(1.0f + (dx - dz) * 0.35f, 0.7f, 1.15f);
+                r *= shade, g *= shade, b *= shade;
+                // (contours: where the 50 m step is crossed to the next pixel)
+                const int c0 = static_cast<int>(std::floor(e / 50)), cx = static_cast<int>(std::floor(at(i + 1, j) / 50)),
+                          cz = static_cast<int>(std::floor(at(i, j + 1) / 50));
+                if (c0 != cx || c0 != cz)
+                {
+                    const int c = std::max({c0, cx, cz});
+                    const float k = c % 5 == 0 ? 0.55f : 0.75f;
+                    r = r * k + 0.45f * (1 - k), g = g * k + 0.3f * (1 - k), b = b * k + 0.15f * (1 - k);
+                }
+            }
+            // (the kilometre grid)
+            const float x = worldX(i), z = worldZ(j);
+            const float gx = std::fmod(x, 1000.0f), gz = std::fmod(z, 1000.0f);
+            if ((gx >= 0 && gx < cell) || (gz >= 0 && gz < height / h))
+            {
+                r *= 0.7f, g *= 0.62f, b *= 0.75f;
+            }
+            unsigned char* p = &rgba[(static_cast<size_t>(j) * w + i) * 4];
+            p[0] = static_cast<unsigned char>(std::clamp(r, 0.0f, 1.0f) * 255);
+            p[1] = static_cast<unsigned char>(std::clamp(g, 0.0f, 1.0f) * 255);
+            p[2] = static_cast<unsigned char>(std::clamp(b, 0.0f, 1.0f) * 255);
+            p[3] = 255;
+        }
+    }
+    GEngine->SetMapScreenImage(w, h, rgba.data());
+}
+
+void World::UpdateMapScreen(EntityAI* vehicle, bool show)
+{
+    const ParamEntry* screen = show && vehicle ? vehicle->GetType()->_par->FindEntry("mapScreen") : nullptr;
+    if (!screen || !GLandscape)
+    {
+        GEngine->ComposeMapScreen(nullptr, nullptr, 0, 0);
+        return;
+    }
+    const ParamEntry& par = *vehicle->GetType()->_par;
+    const RString name = *screen;
+    if (!_mapScreenTexture || _mapScreenName != name)
+    {
+        _mapScreenTexture = GlobLoadTexture(RStringB(name));
+        _mapScreenName = name;
+    }
+    float aspect = 1;
+    if (const ParamEntry* entry = par.FindEntry("mapScreenAspect"))
+    {
+        aspect = *entry;
+    }
+    if (_mapImageWorld != RString(Glob.header.worldname) || _mapImageAspect != aspect)
+    {
+        MakeMapScreenImage(aspect);
+        _mapImageWorld = Glob.header.worldname;
+        _mapImageAspect = aspect;
+    }
+    float rect[4] = {0, 0, 1, 1};
+    if (const ParamEntry* entry = par.FindEntry("mapScreenUV"); entry && entry->GetSize() >= 4)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            rect[i] = (*entry)[i];
+        }
+    }
+    // (the face's texture running right to left: mapScreenFlip)
+    const ParamEntry* flip = par.FindEntry("mapScreenFlip");
+    if (flip && static_cast<int>(*flip))
+    {
+        std::swap(rect[0], rect[2]);
+    }
+    const Vector3 pos = vehicle->Position();
+    const float u = std::clamp((pos.X() - _mapArea[0]) / (_mapArea[2] - _mapArea[0]), 0.0f, 1.0f);
+    const float v = std::clamp((pos.Z() - _mapArea[1]) / (_mapArea[3] - _mapArea[1]), 0.0f, 1.0f);
+    GEngine->ComposeMapScreen(_mapScreenTexture.GetRef(), rect, u, v);
+}
+
 // The player sees from the camera: it is on him, or on the vehicle he is in.
 static bool PlayerLooksFromCamera(Person* person)
 {
@@ -1850,6 +1975,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 }
             }
             GEngine->SetPipScreen(show ? _pipScreenTexture.GetRef() : nullptr);
+            // a cockpit's map box (config mapScreen: the Mi-24's moving map)
+            UpdateMapScreen(vehicle, _camType == CamInternal && !_showMap && IsDisplayEnabled() &&
+                                         _scene.GetLandscape() && !_cameraEffect && !_scopePip && !_nvPip);
         }
     }
 
@@ -1974,7 +2102,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 if (_camType == CamInternal || _camType == CamGunner)
                 {
                     camAI->DrawCameraCockpit();
-                    camAI->DrawFireControl(); // (a tank's reticle, over the thermal picture too)
+                    // (a tank's reticle, over the thermal picture too; not over the map)
+                    if (!_map || !(_showMap || _forceMap))
+                    {
+                        camAI->DrawFireControl();
+                    }
                 }
 
                 // the goggles' view, when they are in use (not while aiming through

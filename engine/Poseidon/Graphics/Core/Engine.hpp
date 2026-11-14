@@ -924,6 +924,13 @@ class Engine : public IGraphicsEngine
     /// faces textured `screen` draw it instead of their own texture this frame.
     virtual void CapturePip() {}
     virtual void SetPipScreen(const Texture* screen) {}
+    /// A cockpit's map box (the Mi-24's moving map, config mapScreen): the
+    /// map's picture (rows north first), kept until replaced.
+    virtual void SetMapScreenImage(int w, int h, const unsigned char* rgba) {}
+    /// The faces textured `screen` drawn with it and, in its part `rect`
+    /// (u0 v0 u1 v1), the map, two strips crossing at (u, v) of the map over
+    /// it; null: the faces as they are.
+    virtual void ComposeMapScreen(const Texture* screen, const float rect[4], float u, float v) {}
     // where on the screen's texture the picture goes (u0, v0, u1, v1; the rest dark)
     void SetPipScreenRect(float u0, float v0, float u1, float v1)
     {

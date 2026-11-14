@@ -548,6 +548,16 @@ class World
     Ref<Texture> _pipScreenTexture;
     RString _pipScreenName;
     float _pipLastDrawn = -1;
+    // A cockpit's map box (config mapScreen, its face's texture; mapScreenUV[],
+    // the map's part of it; mapScreenAspect, its width over its height): the
+    // island's map, the aircraft's place on it shown by two strips.
+    void UpdateMapScreen(EntityAI* vehicle, bool show);
+    void MakeMapScreenImage(float aspect);
+    Ref<Texture> _mapScreenTexture;
+    RString _mapScreenName;
+    RString _mapImageWorld;
+    float _mapImageAspect = 0;
+    float _mapArea[4] = {0, 0, 1, 1}; // (x west, z north, x east, z south)
     bool IsScopePictureInPicture() const { return _scopePip; }
     bool IsNightVisionPictureInPicture() const { return _nvPip; }
     bool ThermalAvailable() const { return _thermalAvailable; }

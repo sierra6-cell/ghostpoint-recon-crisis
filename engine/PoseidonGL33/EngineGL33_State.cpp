@@ -654,6 +654,11 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
     {
         handle = _pipTex;
     }
+    // (a cockpit's map box: ComposeMapScreen's picture)
+    if (tex && _mapScreen && tex == _mapScreen && _mapOutTex)
+    {
+        handle = _mapOutTex;
+    }
     // Snapshot the GL handle into the next TL draw's record so
     // the frame layer's `EmitDraw` can rebind without crossing the GL33 layering.
     _currentDrawItem.backendTextureHandle = handle;

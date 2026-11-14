@@ -9,6 +9,7 @@
 
 #include <PoseidonGL33/EngineGL33.hpp>
 #include <PoseidonGL33/GL33BindCache.hpp>
+#include <PoseidonGL33/TextureGL33.hpp>
 #include <glad/gl.h>
 #include <Poseidon/Graphics/Core/GLClear.hpp>
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
@@ -540,6 +541,138 @@ void main()
 }
 )";
 } // namespace
+
+namespace
+{
+// A cockpit's map box: its face's own texture, and in its part `rect` the map
+// under the glass, the moving map's two strips (clear tape, a hairline along
+// its middle) crossing where the aircraft is.
+const char* s_psMapScreenGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D image;
+uniform sampler2D map;
+uniform vec4 rect;
+uniform vec2 pos;
+uniform vec2 size;
+uniform vec2 strip;
+out vec4 fragColor;
+void main()
+{
+    vec2 uv = gl_FragCoord.xy / size;
+    vec4 c = textureLod(image, uv, 0.0);
+    vec2 l = (uv - rect.xy) / (rect.zw - rect.xy);
+    if (l.x >= 0.0 && l.y >= 0.0 && l.x <= 1.0 && l.y <= 1.0)
+    {
+        vec3 m = texture(map, l).rgb;
+        vec2 d = abs(l - pos);
+        vec2 px = 1.0 / ((rect.zw - rect.xy) * size);
+        // (the tapes: a little grey, darker at their edges, a hairline along them)
+        if (d.x < strip.x)
+            m = mix(m, vec3(0.55, 0.6, 0.6), d.x > strip.x - 1.5 * px.x ? 0.55 : 0.22);
+        if (d.y < strip.y)
+            m = mix(m, vec3(0.55, 0.6, 0.6), d.y > strip.y - 1.5 * px.y ? 0.55 : 0.22);
+        if (d.x < 0.8 * px.x || d.y < 0.8 * px.y)
+            m *= 0.25;
+        c = vec4(m, c.a);
+    }
+    fragColor = c;
+}
+)";
+constexpr int MapScreenSize = 1024;
+} // namespace
+
+void EngineGL33::SetMapScreenImage(int w, int h, const unsigned char* rgba)
+{
+    if (!_glContext || w <= 0 || h <= 0 || !rgba)
+        return;
+    if (!_mapImageTex)
+        glGenTextures(1, &_mapImageTex);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _mapImageTex);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    GL33Bind::Invalidate();
+}
+
+void EngineGL33::ComposeMapScreen(const Texture* screen, const float rect[4], float u, float v)
+{
+    _mapScreen = nullptr;
+    if (!screen || !_glContext || _mapUnavailable || !_mapImageTex)
+        return;
+    const unsigned int own = static_cast<const TextureGL33*>(screen)->GetHandle();
+    if (!own)
+        return;
+    if (!_mapProgram)
+    {
+        _mapProgram = Build(s_psMapScreenGLSL, "mapScreen");
+        if (!_mapProgram)
+        {
+            _mapUnavailable = true;
+            return;
+        }
+        glUniform1i(glGetUniformLocation(_mapProgram, "map"), 1);
+        if (!_pipVao)
+            glGenVertexArrays(1, &_pipVao);
+    }
+    if (!_mapOutTex)
+    {
+        glGenTextures(1, &_mapOutTex);
+        glGenFramebuffers(1, &_mapOutFbo);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, _mapOutTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, MapScreenSize, MapScreenSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glBindFramebuffer(GL_FRAMEBUFFER, _mapOutFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _mapOutTex, 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            LOG_ERROR(Graphics, "GL33: map box target incomplete; no map");
+            _mapUnavailable = true;
+            BindFrameRenderTarget();
+            return;
+        }
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, _mapOutFbo);
+    glViewport(0, 0, MapScreenSize, MapScreenSize);
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glUseProgram(_mapProgram);
+    glUniform4f(glGetUniformLocation(_mapProgram, "rect"), rect[0], rect[1], rect[2], rect[3]);
+    glUniform2f(glGetUniformLocation(_mapProgram, "pos"), u, v);
+    glUniform2f(glGetUniformLocation(_mapProgram, "size"), static_cast<float>(MapScreenSize),
+                static_cast<float>(MapScreenSize));
+    // (the tapes about 4 mm wide on the 16 cm box)
+    glUniform2f(glGetUniformLocation(_mapProgram, "strip"), 0.014f, 0.017f);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, _mapImageTex);
+    glBindSampler(1, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, own);
+    glBindSampler(0, 0);
+    glBindVertexArray(_pipVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glBindTexture(GL_TEXTURE_2D, _mapOutTex);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    _mapScreen = screen;
+
+    BindFrameRenderTarget();
+    int w, h;
+    RenderTargetSize(w, h);
+    glViewport(0, 0, w, h);
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+}
 
 // A cockpit screen's picture: the frame drawn so far (the gunner's sight,
 // World::DrawPipScreen) shrunk into a texture the screen's faces are drawn
