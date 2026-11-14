@@ -17068,7 +17068,9 @@ void SetupMod(CLI::App& gr)
                                  "\t\tdriverAction=\"ManActAH1Pilot\";\n\t\tgunnerAction=\"ManActAH1Gunner\";\n"
                                  "\t\tpipScreen=\"data\\cobra_kokpit_pristr4.pac\";\n"
                                  "\t\tpipScreenUV[]={0.014,0.536,0.578,0.977};\n\t\tpipFov=0.1;\n"
-                                 "\t\tpipThermalColor[]={0.35,1,0.3};\n\t};\n";
+                                 "\t\tpipThermalColor[]={0.35,1,0.3};\n"
+                                 // (its screen small: fewer scanlines, so they show)
+                                 "\t\tpipScanlines[]={36,0.4};\n\t};\n";
                         // the Mi-24's pilot's gunsight: its fixed reticle, the rockets' moving
                         // one, the gunner's missile's, a tone once laid on it (pilotSight:
                         // Transport::DrawPilotSight; 2 for a Mi-24P, its cannon the pilot's)
