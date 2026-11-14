@@ -477,11 +477,132 @@ void Transport::DrawPilotSight()
         return true;
     };
     const PackedColor amber(Color(1.0f, 0.68f, 0.2f, 1));
+    // the sight's glass (pilotSightGlass, its faces' texture in the cockpit
+    // the pilot sees): the reticles show through it only, each line clipped to
+    // its outline on the screen
+    // (its faces' corners on the screen, then the outline round them all: the
+    // glass is a few faces, its top rounded)
+    float glass[130][2];
+    int glassN = 0;
+    std::pair<float, float> corners[64];
+    int cornerN = 0;
+    bool glassBehind = false;
+    if (const RString& name = Type()->_pilotSightGlass; name.GetLength() > 0)
+    {
+        const int level = InsideLOD(CamInternal);
+        const Shape* shape = level >= 0 ? GetShape()->Level(level) : nullptr;
+        for (Offset o = shape ? shape->BeginFaces() : Offset(), e = shape ? shape->EndFaces() : Offset(); shape && o < e;
+             shape->NextFace(o))
+        {
+            const Poly& face = shape->Face(o);
+            const Texture* texture = face.GetTexture();
+            if (!texture || stricmp(texture->Name(), name) != 0 || face.N() < 3)
+            {
+                continue;
+            }
+            for (int i = 0; i < face.N() && cornerN < 64; i++)
+            {
+                // (close to the eye: projected as near as it is)
+                const Vector3 rel = inv.FastTransform(PositionModelToWorld(shape->Pos(face.GetVertex(i))));
+                if (rel.Z() <= 0.01f)
+                {
+                    glassBehind = true;
+                    continue;
+                }
+                corners[cornerN] = {w * 0.5f + rel.X() / rel.Z() * w * 0.5f * cam.InvLeft(), h * 0.5f - rel.Y() / rel.Z() * h * 0.5f * cam.InvTop()};
+                cornerN++;
+            }
+        }
+        // (the outline: the convex hull, Andrew's monotone chain)
+        if (!glassBehind && cornerN >= 3)
+        {
+            std::sort(corners, corners + cornerN);
+            auto cross = [](const float* o, const float* a, const std::pair<float, float>& b)
+            { return (a[0] - o[0]) * (b.second - o[1]) - (a[1] - o[1]) * (b.first - o[0]); };
+            int k = 0;
+            for (int i = 0; i < cornerN; i++)
+            {
+                while (k >= 2 && cross(glass[k - 2], glass[k - 1], corners[i]) <= 0)
+                {
+                    k--;
+                }
+                glass[k][0] = corners[i].first, glass[k][1] = corners[i].second, k++;
+            }
+            for (int i = cornerN - 2, lower = k + 1; i >= 0; i--)
+            {
+                while (k >= lower && cross(glass[k - 2], glass[k - 1], corners[i]) <= 0)
+                {
+                    k--;
+                }
+                glass[k][0] = corners[i].first, glass[k][1] = corners[i].second, k++;
+            }
+            glassN = std::max(k - 1, 0);
+        }
+    }
+    // (a line within the glass's outline, Cyrus-Beck: false if none of it is)
+    auto clip = [&](float& x0, float& y0, float& x1, float& y1)
+    {
+        if (glassN < 3)
+        {
+            return true;
+        }
+        float cx = 0, cy = 0;
+        for (int i = 0; i < glassN; i++)
+        {
+            cx += glass[i][0] / glassN, cy += glass[i][1] / glassN;
+        }
+        float t0 = 0, t1 = 1;
+        const float dx = x1 - x0, dy = y1 - y0;
+        for (int i = 0; i < glassN; i++)
+        {
+            const float* a = glass[i];
+            const float* b = glass[(i + 1) % glassN];
+            // (the edge's normal, turned towards the inside)
+            float nx = -(b[1] - a[1]), ny = b[0] - a[0];
+            if (nx * (cx - a[0]) + ny * (cy - a[1]) < 0)
+            {
+                nx = -nx, ny = -ny;
+            }
+            const float num = nx * (x0 - a[0]) + ny * (y0 - a[1]);
+            const float den = nx * dx + ny * dy;
+            if (std::fabs(den) < 1e-6f)
+            {
+                if (num < 0)
+                {
+                    return false;
+                }
+                continue;
+            }
+            const float t = -num / den;
+            if (den > 0)
+            {
+                t0 = std::max(t0, t);
+            }
+            else
+            {
+                t1 = std::min(t1, t);
+            }
+            if (t0 > t1)
+            {
+                return false;
+            }
+        }
+        const float ax = x0 + dx * t0, ay = y0 + dy * t0;
+        x1 = x0 + dx * t1, y1 = y0 + dy * t1;
+        x0 = ax, y0 = ay;
+        return true;
+    };
+    auto seg = [&](float x0, float y0, float x1, float y1)
+    {
+        if (clip(x0, y0, x1, y1))
+        {
+            GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), amber, amber);
+            GEngine->DrawLine(Line2DPixel(x0 + 1, y0 + 1, x1 + 1, y1 + 1), amber, amber);
+        }
+    };
     auto line = [&](float cx, float cy, float x0, float y0, float x1, float y1)
     {
-        GEngine->DrawLine(Line2DPixel(cx + x0 * mil, cy + y0 * mil, cx + x1 * mil, cy + y1 * mil), amber, amber);
-        GEngine->DrawLine(Line2DPixel(cx + x0 * mil + 1, cy + y0 * mil + 1, cx + x1 * mil + 1, cy + y1 * mil + 1), amber,
-                          amber);
+        seg(cx + x0 * mil, cy + y0 * mil, cx + x1 * mil, cy + y1 * mil);
     };
     auto arc = [&](float cx, float cy, float r, float from, float to, bool dashed)
     {
@@ -505,7 +626,7 @@ void Transport::DrawPilotSight()
     }
     arc(fx, fy, 60, 0, 6.2831853f, false);
     arc(fx, fy, 18, 0, 6.2831853f, false);
-    GEngine->DrawLine(Line2DPixel(fx - 1, fy, fx + 2, fy), amber, amber);
+    seg(fx - 1, fy, fx + 2, fy);
     line(fx, fy, -140, 0, -18, 0);
     line(fx, fy, 18, 0, 140, 0);
     line(fx, fy, 0, -140, 0, -18);

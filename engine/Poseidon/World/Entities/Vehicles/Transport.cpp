@@ -1998,6 +1998,10 @@ void TransportType::Load(const ParamEntry& par)
     {
         _pilotSight = static_cast<int>(*entry);
     }
+    if (const ParamEntry* entry = par.FindEntry("pilotSightGlass"))
+    {
+        _pilotSightGlass = *entry;
+    }
     if (const ParamEntry* entry = par.FindEntry("pilotSightField"))
     {
         _pilotSightField = *entry;

@@ -17077,7 +17077,9 @@ void SetupMod(CLI::App& gr)
                         // and its moving map: the island's map in the pilot's map box (the
                         // panel texture's glass, 16 by 13 cm), two strips crossing where it is
                         // (mapScreen: World::UpdateMapScreen)
+                        // (its reticles seen through the sight's glass only: pilotSightGlass)
                         final << "\tclass Mi24: Helicopter\n\t{\n\t\tpilotSight=1;\n"
+                                 "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n"
                                  "\t\tmapScreen=\"data\\hind_pilot_palubkab.paa\";\n"
                                  "\t\tmapScreenUV[]={0.404,0.33,0.921,0.662};\n\t\tmapScreenAspect=1.22;\n\t};\n";
                         // the OH-58's: a thermal sight too, and the gunner's screen in the

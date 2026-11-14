@@ -602,6 +602,7 @@ class TransportType: public VehicleType
 	int _pilotSight = 0; // (2: the cannon too, the pilot's fixed gun)
 	float _pilotSightMinRange = 400, _pilotSightMaxRange = 2000; // (pilotSightRange[]: the rockets')
 	float _pilotSightField = 140; // (pilotSightField: how far, in mils, its moving marks go)
+	RString _pilotSightGlass; // (pilotSightGlass: its glass's texture, the reticles seen through it only)
   public:
 	float MissileSightX() const {return _missileSightX;}
 	float MissileSightY() const {return _missileSightY;}
