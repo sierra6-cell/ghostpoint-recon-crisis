@@ -2406,6 +2406,8 @@ EnemyAdaptation AdaptationOf(const CampaignState& state)
         const int pressure = std::max(l.aircraftLost, l.armourSeen);
         a.airlift = pressure >= 4 ? 3 : pressure >= 2 ? 2 : 1;
     }
+    // the Mi-24P after the V: once he has lost aircraft or met our armour
+    a.hindP = std::max(l.aircraftLost, l.armourSeen) >= 3;
     return a;
 }
 

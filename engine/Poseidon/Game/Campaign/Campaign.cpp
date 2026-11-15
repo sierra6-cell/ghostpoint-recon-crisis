@@ -7935,7 +7935,7 @@ const Site* NearestOwnedSite(Pos p, Side side, int except = -1)
 // The game's class for an aircraft's name.
 const char* AircraftClass(const std::string& name)
 {
-    return name == "Hind" ? "Mi24" : name == "Black Hawk" ? "UH60" : "Cobra";
+    return name == "Hind" ? "Mi24" : name == "Hind-F" ? "GR_Mi24P" : name == "Black Hawk" ? "UH60" : "Cobra";
 }
 
 // A helicopter flying in from `from` to `over`: its crew of two (pilot and
@@ -7943,7 +7943,7 @@ const char* AircraftClass(const std::string& name)
 // (a spotter: circling it, holding its fire).
 void SpawnAircraft(bool ours, Pos from, Pos over, bool spotter, const char* type = nullptr)
 {
-    const std::string name = type ? type : ours ? "Cobra" : "Hind";
+    const std::string name = type ? type : ours ? "Cobra" : (s_adapt.hindP && GRandGen.RandomValue() < 0.5f && (Pars >> "CfgVehicles").FindEntry("GR_Mi24P")) ? "Hind-F" : "Hind";
     Ref<Entity> veh = NewNonAIVehicle(AircraftClass(name), nullptr);
     EntityAI* heli = dyn_cast<EntityAI>(veh.GetRef());
     AIGroup* crew = heli && GLandscape ? NewGroup(ours ? TWest : TEast, from) : nullptr;

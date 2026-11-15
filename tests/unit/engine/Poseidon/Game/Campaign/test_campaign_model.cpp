@@ -1999,9 +1999,12 @@ TEST_CASE("Enemy adaptation: lessons from how we fight, his answers", "[campaign
     // towns lost: helicopters, heavier as he loses aircraft
     s.mostTaken = 2;
     s.eastAir = 3;
+    CHECK(!AdaptationOf(s).hindP);
     CHECK(AdaptationOf(s).airlift == 1);
     s.lessons.aircraftLost = 4;
     CHECK(AdaptationOf(s).airlift == 3);
+    // (the Mi-24P joins the V once he has lost aircraft)
+    CHECK(AdaptationOf(s).hindP);
     CampaignState back;
     REQUIRE(Load(Save(s), back));
     CHECK(back.lessons.aircraftLost == 4);

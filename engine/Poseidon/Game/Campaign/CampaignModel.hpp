@@ -1095,7 +1095,9 @@ const char* DeltaName(DeltaKind kind); // "the M2", "a mortar", "Stingers"
 // - his counterattacks come in trucks, then with BMP-1s, BMP-2s and tanks as
 //   more of them are beaten off (no more than the player's rank allows);
 // - once towns are lost, troops dropped by helicopter (the Mi-8, then the
-//   Mi-17, then the Mi-24 as he loses aircraft or our armour shows up).
+//   Mi-17, then the Mi-24 as he loses aircraft or our armour shows up);
+// - his gunships the Mi-24V (Hind-E), joined by the Mi-24P (Hind-F) once he has
+//   lost aircraft or our armour has shown up.
 struct EnemyAdaptation
 {
     bool nightOptics = false;
@@ -1104,6 +1106,7 @@ struct EnemyAdaptation
     bool nightPickets = false;
     int armour = 0;  // 0 on foot, 1 trucks, 2 BMP-1, 3 BMP-2, 4 tanks
     int airlift = 0; // 0 none, 1 Mi-8, 2 Mi-17, 3 Mi-24
+    bool hindP = false; // the Mi-24P flies with the Mi-24V
 };
 EnemyAdaptation AdaptationOf(const CampaignState& state);
 const char* ArmourClassFor(int armour);  // the vehicle a counterattack brings ("" none)
