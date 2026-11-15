@@ -942,6 +942,8 @@ protected:
 
 	int PassNum( int lod ) override;
 	void Draw( int level, ClipFlags clipFlags, const FrameBase &pos ) override;
+	// (its own model left out of its sight for the player in it: the BRDM-2's 1PZ-2)
+	virtual bool HidesSelfInOptics() const {return false;}
 
 	// proxy access
 	bool CastProxyShadow(int level, int index) const override;
@@ -1003,6 +1005,7 @@ protected:
 	void FireControlRound(float &speed, float &drag) const;
 	void DrawBradleySight(float w, float h, float mil);
 	void DrawVulcanSight(float w, float h, float mil, float perRad);
+	void DrawPZ2Sight(float w, float h, float mil, float perRad);
 	void DrawPilotSight();
 	// the AH-1F's head-up display (pilotSight 3), drawn with DrawPilotSight's
 	// projection and its lines clipped to the glass

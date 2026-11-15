@@ -52,6 +52,14 @@ class CarType: public TankOrCarType
 	float _damperForce;
 
 	AnimationAnimatedTexture _animFire;
+	// two guns' belts (the BRDM-2's PKT and KPVT): their rounds (round<n>,
+	// round<n>_2: gone once fewer than n are left) and boxes (ammobox,
+	// ammobox_2: gone while reloading), each following the weapon named in
+	// beltWeapons[] (else the selected one)
+	AutoArray<AnimationSection> _beltRounds[2];
+	AutoArray<int> _beltRoundNumber[2];
+	AnimationSection _beltBox[2];
+	RString _beltWeapon[2];
 	TurretType _turret;
 	bool _hasTurret;
 
@@ -175,6 +183,7 @@ class Car: public TankOrCar
 	bool HasFlares( CameraType camType ) const override;
 	void SimulateHUD(CameraType camType,float deltaT) override;
 	void Draw( int level, ClipFlags clipFlags, const FrameBase &pos ) override;
+	bool HidesSelfInOptics() const override;
 	void DrawProxies
 	(
 		int level, ClipFlags clipFlags,

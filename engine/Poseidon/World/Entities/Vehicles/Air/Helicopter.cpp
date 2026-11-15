@@ -130,6 +130,20 @@ void HelicopterType::InitShape()
     _missileRPos = _shape->MemoryPoint("P strela");
     _rocketLPos = _shape->MemoryPoint("L raketa");
     _rocketRPos = _shape->MemoryPoint("P raketa");
+    _rocketPods.Clear();
+    if (Shape* memory = _shape->MemoryLevel())
+    {
+        for (int n = 1; n <= 16; n++)
+        {
+            char name[24];
+            snprintf(name, sizeof(name), "rocket pod %d", n);
+            const int index = memory->FindNamedSel(name);
+            if (index >= 0 && memory->NamedSel(index).Size() > 0)
+            {
+                _rocketPods.Add(memory->Pos(memory->NamedSel(index)[0]));
+            }
+        }
+    }
     _mainRotorDiveAxis = _shape->MemoryPoint("predni osa naklonu");
     _backRotorDiveAxis = _shape->MemoryPoint("zadni osa naklonu");
 

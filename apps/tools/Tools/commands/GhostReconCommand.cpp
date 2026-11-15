@@ -1116,6 +1116,7 @@ fs::path GSightFolder;
 fs::path GModelFolder;
 bool GMi8Built = false; // (BuildMi8 made the Mi-8: its config written)
 bool GMi24Built = false, GMi24PBuilt = false; // (BuildMi24 made gr_mi24v, gr_mi24p)
+bool GBrdm2Built = false; // (BuildBrdm2 made gr_brdm2)
 bool GTankSightBuilt = false; // (BuildTankSightOverlay: the M1's and M60's sight without its reticle)
 // the static NSV's seated gunner (his proxy's origin) from the gun's pivot, the
 // gun pointing -z: the Mi-8's door gunner sits the same way at his gun
@@ -8177,7 +8178,14 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
     builtP = false;
     const fs::path stock = data3d / "mi24_hind.p3d";
     const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_P.blend";
-    const fs::path stockBlend = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_hind.blend";
+    // (the stock as imported: mi24_stock.blend, else mi24_hind.blend; the
+    // Mi-24V's own edits, if any: mi24_V.blend)
+    fs::path stockBlend = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_stock.blend";
+    if (!stockBlend.empty() && !fs::exists(stockBlend))
+    {
+        stockBlend = GModelFolder / "mi24_hind.blend";
+    }
+    const fs::path blendV = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_V.blend";
     if (!fs::exists(stock) || blend.empty() || !fs::exists(blend) || !fs::exists(stockBlend))
     {
         std::cout << "Mi-24: no mi24_P.blend and mi24_hind.blend in the models folder, the stock Hind kept" << std::endl;
@@ -8299,6 +8307,62 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
     {
         std::cerr << "  warning: " << blend.string() << " has no mi24_hind_LOD0_1m, the stock Hind kept" << std::endl;
         return false;
+    }
+    // the Mi-24V's edits (mi24_V.blend against the stock): what it took off and
+    // put on
+    std::vector<Removed> removedV;
+    std::vector<Tri> addedV;
+    std::map<int, std::string> stemsV;
+    if (!blendV.empty() && fs::exists(blendV))
+    {
+        const fs::path dumpV = work / "mi24v.txt";
+        fs::remove(dumpV);
+        const std::string commandV = "\"\"" + blender.string() + "\" -b \"" + blendV.string() + "\" --python \"" +
+                                     script.string() + "\" -- \"" + stockBlend.string() + "\" \"" + dumpV.string() +
+                                     "\" > \"" + (work / "blenderv.log").string() + "\" 2>&1\"";
+        if (std::system(commandV.c_str()) == 0 && fs::exists(dumpV))
+        {
+            std::ifstream in(dumpV);
+            std::string line;
+            while (std::getline(in, line))
+            {
+                if (line.size() < 2)
+                {
+                    continue;
+                }
+                std::istringstream s(line.substr(2));
+                if (line[0] == 'R')
+                {
+                    Removed r;
+                    int flag = 0;
+                    s >> r.texture >> r.p[0] >> r.p[1] >> r.p[2] >> flag;
+                    r.gone = flag != 0;
+                    removedV.push_back(r);
+                }
+                else if (line[0] == 'T')
+                {
+                    int n = 0;
+                    s >> n;
+                    std::string rest;
+                    std::getline(s >> std::ws, rest);
+                    stemsV[n] = Lower(rest.substr(0, rest.find('|')));
+                }
+                else if (line[0] == 'A')
+                {
+                    Tri t;
+                    s >> t.object >> t.texture;
+                    for (auto& c : t.c)
+                    {
+                        s >> c.p[0] >> c.p[1] >> c.p[2] >> c.u >> c.v >> c.n[0] >> c.n[1] >> c.n[2];
+                    }
+                    addedV.push_back(t);
+                }
+            }
+        }
+        else
+        {
+            std::cerr << "  warning: Blender could not read " << blendV.string() << ", the Mi-24V as the stock" << std::endl;
+        }
     }
     // Blender's frame to the file's: as the Mi-8's (the first LOD's box tops)
     float offset[3] = {0, 0, 0};
@@ -8424,16 +8488,6 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
         std::ofstream(data3d / name, std::ios::binary | std::ios::trunc)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     };
-    // the Mi-24V: the stock Hind, its HUD as the Mi-24P's
-    {
-        std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
-        const int moved = moveHud(lods);
-        write(lods, "gr_mi24v.p3d");
-        std::cout << "Mi-24V: the stock Hind, its HUD's glass moved (" << moved << " points)" << std::endl;
-    }
-    // the Mi-24P
-    std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
-    moveHud(lods);
     // (a stem's texture in the game: the stock models', else data\)
     std::map<std::string, std::string> textureOf;
     for (const fs::path& model : {stock, data3d / "mi17_hip.p3d"})
@@ -8442,7 +8496,7 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
         {
             continue;
         }
-        for (const auto& lod : (model == stock ? lods : MLOD::OdolToMlod(model.string())))
+        for (const auto& lod : MLOD::OdolToMlod(model.string()))
         {
             for (const auto& f : lod.faces)
             {
@@ -8453,115 +8507,198 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
             }
         }
     }
-    auto gameTexture = [&](int index)
+    // A blend's edits put on a model: what goes, a face of a texture some of
+    // whose faces were taken off, if the nearest of the stock import's faces
+    // of its texture is one taken off (the import's geometry is not quite the
+    // game's, nor are the lower LODs); what it put on, in the first LOD only
+    // (everywhere: in every view; the 30 mm barrels always so)
+    auto applyEdits = [&](std::vector<MLOD::WriterLod>& lods, const std::vector<Removed>& taken,
+                          const std::vector<Tri>& put, std::map<int, std::string>& stemsOf, bool everywhere, int& gone,
+                          int& putOn)
     {
-        const std::string stem = stems.count(index) ? stems[index] : std::string();
-        return textureOf.count(stem) ? textureOf[stem] : std::string("data\\") + stem + ".pac";
-    };
-    // what goes: a face of a texture some of whose faces were taken off, if
-    // the nearest of the stock import's faces of its texture is one taken off
-    // (the import's geometry is not quite the game's, nor are the lower LODs)
-    std::set<std::string> removedTextures;
-    std::map<std::string, std::vector<std::pair<MLOD::WriterLod::Point, bool>>> stockFaces;
-    for (const auto& r : removed)
-    {
-        if (r.gone)
+        auto gameTexture = [&](int index)
         {
-            removedTextures.insert(Lower(r.texture));
+            const std::string stem = stemsOf.count(index) ? stemsOf[index] : std::string();
+            return textureOf.count(stem) ? textureOf[stem] : std::string("data\\") + stem + ".pac";
+        };
+        std::set<std::string> removedTextures;
+        std::map<std::string, std::vector<std::pair<MLOD::WriterLod::Point, bool>>> stockFaces;
+        for (const auto& r : taken)
+        {
+            if (r.gone)
+            {
+                removedTextures.insert(Lower(r.texture));
+            }
+            stockFaces[Lower(r.texture)].push_back({toFile(r.p), r.gone});
         }
-        stockFaces[Lower(r.texture)].push_back({toFile(r.p), r.gone});
-    }
-    int gone = 0, put = 0;
-    for (auto& lod : lods)
-    {
-        const bool visual = lod.resolution < 100;
-        const bool inside = lod.resolution > 950 && lod.resolution < 1300;
-        if (!visual && !inside)
+        for (auto& lod : lods)
         {
-            continue;
-        }
-        const bool first = &lod == &lods.front();
-        std::vector<bool> drop(lod.faces.size(), false);
-        for (size_t f = 0; f < lod.faces.size(); f++)
-        {
-            const auto& face = lod.faces[f];
-            if (face.vertices.empty() || !removedTextures.count(stemOf(face.texture)))
+            const bool visual = lod.resolution < 100;
+            const bool inside = lod.resolution > 950 && lod.resolution < 1300;
+            if (!visual && !inside)
             {
                 continue;
             }
-            MLOD::WriterLod::Point c{0, 0, 0, 0};
-            for (const auto& v : face.vertices)
+            const bool first = &lod == &lods.front();
+            std::vector<bool> drop(lod.faces.size(), false);
+            for (size_t f = 0; f < lod.faces.size(); f++)
             {
-                const auto& p = lod.points[v.point];
-                c.x += p.x / face.vertices.size(), c.y += p.y / face.vertices.size(), c.z += p.z / face.vertices.size();
-            }
-            float nearest = 1e9f;
-            bool nearestGone = false;
-            for (const auto& [p, wasGone] : stockFaces[stemOf(face.texture)])
-            {
-                const float d = std::hypot(p.x - c.x, p.y - c.y, p.z - c.z);
-                if (d < nearest)
+                const auto& face = lod.faces[f];
+                if (face.vertices.empty() || !removedTextures.count(stemOf(face.texture)))
                 {
-                    nearest = d, nearestGone = wasGone;
+                    continue;
                 }
+                MLOD::WriterLod::Point c{0, 0, 0, 0};
+                for (const auto& v : face.vertices)
+                {
+                    const auto& p = lod.points[v.point];
+                    c.x += p.x / face.vertices.size(), c.y += p.y / face.vertices.size(), c.z += p.z / face.vertices.size();
+                }
+                float nearest = 1e9f;
+                bool nearestGone = false;
+                for (const auto& [p, wasGone] : stockFaces[stemOf(face.texture)])
+                {
+                    const float d = std::hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+                    if (d < nearest)
+                    {
+                        nearest = d, nearestGone = wasGone;
+                    }
+                }
+                drop[f] = nearestGone && nearest < (first ? 0.3f : 0.6f);
             }
-            drop[f] = nearestGone && nearest < (first ? 0.3f : 0.6f);
-        }
-        std::vector<MLOD::WriterFace> kept;
-        for (size_t f = 0; f < lod.faces.size(); f++)
-        {
-            if (!drop[f])
-            {
-                kept.push_back(lod.faces[f]);
-            }
-            else
-            {
-                gone++;
-            }
-        }
-        for (auto& s : lod.selections)
-        {
-            std::vector<bool> faces;
-            for (size_t f = 0; f < s.faces.size() && f < drop.size(); f++)
+            std::vector<MLOD::WriterFace> kept;
+            for (size_t f = 0; f < lod.faces.size(); f++)
             {
                 if (!drop[f])
                 {
-                    faces.push_back(s.faces[f]);
+                    kept.push_back(lod.faces[f]);
+                }
+                else
+                {
+                    gone++;
                 }
             }
-            faces.resize(kept.size(), false);
-            s.faces = faces;
+            for (auto& s : lod.selections)
+            {
+                std::vector<bool> faces;
+                for (size_t f = 0; f < s.faces.size() && f < drop.size(); f++)
+                {
+                    if (!drop[f])
+                    {
+                        faces.push_back(s.faces[f]);
+                    }
+                }
+                faces.resize(kept.size(), false);
+                s.faces = faces;
+            }
+            lod.faces = kept;
+            for (const auto& t : put)
+            {
+                if (!first && !everywhere && t.object.rfind("30mmBarrel", 0) != 0)
+                {
+                    continue;
+                }
+                MLOD::WriterFace face;
+                face.texture = gameTexture(t.texture);
+                for (const auto& c : t.c)
+                {
+                    MLOD::WriterVertex v;
+                    v.point = static_cast<int>(lod.points.size());
+                    v.normal = static_cast<int>(lod.normals.size());
+                    v.u = c.u;
+                    v.v = 1 - c.v;
+                    lod.points.push_back(toFile(c.p));
+                    lod.normals.push_back({c.n[0], c.n[2], c.n[1]});
+                    face.vertices.push_back(v);
+                }
+                lod.faces.push_back(face);
+                putOn++;
+                for (auto& s : lod.selections)
+                {
+                    s.pointWeights.resize(lod.points.size(), 0.0f);
+                    s.faces.resize(lod.faces.size(), false);
+                }
+            }
         }
-        lod.faces = kept;
-        // the new faces: the first LOD's own, the barrels in every view
-        for (const auto& t : added)
+    };
+    // its rocket pods' mouths (the first LOD's faces textured hind_reketm_usti,
+    // in groups along the wings) as the memory's "rocket pod <n>": the salvo
+    // leaves from each (HelicopterAuto::FireWeapon)
+    auto addPods = [&](std::vector<MLOD::WriterLod>& lods)
+    {
+        std::vector<std::array<float, 4>> mouths; // (x, y, z, faces)
+        const MLOD::WriterLod& first = lods.front();
+        for (const auto& face : first.faces)
         {
-            if (!first && t.object.rfind("30mmBarrel", 0) != 0)
+            if (stemOf(face.texture) != "hind_reketm_usti" || face.vertices.empty())
             {
                 continue;
             }
-            MLOD::WriterFace face;
-            face.texture = gameTexture(t.texture);
-            for (const auto& c : t.c)
+            float c[3] = {0, 0, 0};
+            for (const auto& v : face.vertices)
             {
-                MLOD::WriterVertex v;
-                v.point = static_cast<int>(lod.points.size());
-                v.normal = static_cast<int>(lod.normals.size());
-                v.u = c.u;
-                v.v = 1 - c.v;
-                lod.points.push_back(toFile(c.p));
-                lod.normals.push_back({c.n[0], c.n[2], c.n[1]});
-                face.vertices.push_back(v);
+                const auto& p = first.points[v.point];
+                c[0] += p.x / face.vertices.size(), c[1] += p.y / face.vertices.size(), c[2] += p.z / face.vertices.size();
             }
-            lod.faces.push_back(face);
-            put++;
-            for (auto& s : lod.selections)
+            bool joined = false;
+            for (auto& m : mouths)
             {
-                s.pointWeights.resize(lod.points.size(), 0.0f);
-                s.faces.resize(lod.faces.size(), false);
+                if (std::fabs(m[0] / m[3] - c[0]) < 0.4f)
+                {
+                    m[0] += c[0], m[1] += c[1], m[2] += c[2], m[3] += 1;
+                    joined = true;
+                    break;
+                }
+            }
+            if (!joined)
+            {
+                mouths.push_back({c[0], c[1], c[2], 1});
             }
         }
+        std::sort(mouths.begin(), mouths.end(), [](const auto& a, const auto& b) { return a[0] / a[3] < b[0] / b[3]; });
+        for (auto& lod : lods)
+        {
+            if (std::fabs(lod.resolution - 1e15f) > 1e13f)
+            {
+                continue;
+            }
+            for (size_t n = 0; n < mouths.size(); n++)
+            {
+                const auto& m = mouths[n];
+                lod.points.push_back({m[0] / m[3], m[1] / m[3], m[2] / m[3], 0});
+                lod.normals.push_back({0, 1, 0});
+                for (auto& s : lod.selections)
+                {
+                    s.pointWeights.resize(lod.points.size(), 0.0f);
+                }
+                MLOD::WriterSelection s{"rocket pod " + std::to_string(n + 1), std::vector<float>(lod.points.size(), 0.0f),
+                                        std::vector<bool>(lod.faces.size(), false)};
+                s.pointWeights.back() = 1;
+                lod.selections.push_back(s);
+            }
+        }
+        return static_cast<int>(mouths.size());
+    };
+    // the Mi-24V: the stock Hind, its HUD as the Mi-24P's, its own edits
+    // (mi24_V.blend: the inner Shturms' rails off, rocket pods on) in every view
+    {
+        std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
+        const int moved = moveHud(lods);
+        int goneV = 0, putV = 0;
+        if (!removedV.empty() || !addedV.empty())
+        {
+            applyEdits(lods, removedV, addedV, stemsV, true, goneV, putV);
+        }
+        std::cout << "Mi-24V: " << addPods(lods) << " rocket pods" << std::endl;
+        write(lods, "gr_mi24v.p3d");
+        std::cout << "Mi-24V: its HUD's glass moved (" << moved << " points); " << goneV << " faces taken off, " << putV
+                  << " put on" << std::endl;
     }
+    // the Mi-24P
+    std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
+    moveHud(lods);
+    int gone = 0, put = 0;
+    applyEdits(lods, removed, added, stems, false, gone, put);
     // the gun at the barrels: its muzzle their front, its breech their back
     if (!barrels.empty())
     {
@@ -8594,9 +8731,860 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
         }
         std::cout << "Mi-24P: the 30 mm's muzzle at (" << muzzle.x << ", " << muzzle.y << ", " << muzzle.z << ")" << std::endl;
     }
+    std::cout << "Mi-24P: " << addPods(lods) << " rocket pods" << std::endl;
     write(lods, "gr_mi24p.p3d");
     std::cout << "Mi-24P: the chin turret taken off (" << gone << " faces), " << put << " faces put on" << std::endl;
     builtP = true;
+    return true;
+}
+
+namespace Brdm2
+{
+// Every mesh of brdm2.blend, as Blender has it:
+//   T n stem|path          a texture
+//   O name                 a mesh, then its
+//   F tex (x y z u v nx ny nz flash)*3   triangles (flash: the corner is in
+//                          its "zasleh" group)
+//   E name x y z           an empty
+const char* DumpScript = R"PY(
+import bpy, sys, re
+out = sys.argv[sys.argv.index("--") + 1]
+lines = []
+textures = {}
+def stem_of(mat):
+    if mat and mat.use_nodes:
+        for n in mat.node_tree.nodes:
+            if n.type == 'TEX_IMAGE' and n.image:
+                s = re.sub(r"\.\d{3}$", "", n.image.name.lower())
+                for ext in (".paa", ".pac", ".png", ".tga", ".jpg"):
+                    if s.endswith(ext):
+                        s = s[:-4]
+                return s, (bpy.path.abspath(n.image.filepath) if n.image.filepath else "")
+    return "", ""
+def tex_of(mat):
+    stem, path = stem_of(mat)
+    if not stem:
+        return -1
+    key = (stem, path)
+    if key not in textures:
+        textures[key] = len(textures)
+        lines.append("T %d %s|%s" % (textures[key], stem, path))
+    return textures[key]
+for ob in bpy.data.objects:
+    if ob.type == 'EMPTY':
+        p = ob.matrix_world.translation
+        lines.append("E %s %r %r %r" % (ob.name, p.x, p.y, p.z))
+        continue
+    if ob.type != 'MESH':
+        continue
+    m = ob.matrix_world
+    nm = m.to_3x3().inverted().transposed()
+    me = ob.data
+    me.calc_loop_triangles()
+    uv = me.uv_layers.active.data if me.uv_layers.active else None
+    flip = m.determinant() < 0
+    flash = ob.vertex_groups.get("zasleh")
+    lines.append("O %s" % ob.name)
+    lines.append("P %r %r %r" % tuple(m.translation))
+    for t in me.loop_triangles:
+        mat = ob.material_slots[t.material_index].material if t.material_index < len(ob.material_slots) else None
+        parts = [tex_of(mat)]
+        loops = list(t.loops)
+        if flip:
+            loops = [loops[0], loops[2], loops[1]]
+        for l in loops:
+            vi = me.loops[l].vertex_index
+            v = m @ me.vertices[vi].co
+            u, w = uv[l].uv if uv else (0.0, 0.0)
+            n = (nm @ me.corner_normals[l].vector).normalized()
+            f = 1 if flash and any(g.group == flash.index and g.weight > 0 for g in me.vertices[vi].groups) else 0
+            parts += [v.x, v.y, v.z, u, w, n.x, n.y, n.z, f]
+        lines.append("F " + " ".join(repr(x) for x in parts))
+with open(out, "w", encoding="utf-8") as f:
+    f.write("\n".join(lines) + "\n")
+)PY";
+} // namespace Brdm2
+
+// The BRDM-2 with its BPU turret (gr_brdm2.p3d): Yev's brdm2.blend (the
+// models folder: one LOD, the game's frame) its outside, with the stock
+// BRDM's (AddOns\Brmd.pbo, brmd.p3d) proxies; its view from inside the stock
+// one with the turret's parts put in; its geometries the stock ones with a
+// box for the turret. The turret (Turret and all on it: OtocVez) turns about
+// its origin; the cradle, the KPVT and the PKT, their boxes and rounds
+// (OtocHlaven) elevate about the cradle's. The rounds (Round<n>: the PKT's,
+// round<n>; Round<n>.001: the KPVT's, round<n>_2) go as the belts run out.
+// The sight's eye (gunnerview) at the empty Sight_View, moving with the guns
+// (the 1PZ's mirror is linked to them). True if made.
+bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "brdm2.blend";
+    const fs::path addon = cwaDir / "AddOns" / "Brmd.pbo";
+    if (blend.empty() || !fs::exists(blend) || !fs::exists(addon))
+    {
+        std::cout << "BRDM-2: no brdm2.blend in the models folder (or no Brmd.pbo), left out" << std::endl;
+        return false;
+    }
+    const fs::path blender = FindBlender();
+    if (blender.empty())
+    {
+        std::cerr << "  warning: Blender not found, the BRDM-2 is left out" << std::endl;
+        return false;
+    }
+    const fs::path work = staging.parent_path() / "brdm2parts";
+    fs::create_directories(work);
+    PboCommand::Extract(addon.string(), work.string(), "brmd.p3d");
+    fs::path stock = work / "brmd.p3d";
+    if (!fs::exists(stock))
+    {
+        for (const auto& e : fs::recursive_directory_iterator(work))
+        {
+            if (Lower(e.path().filename().string()) == "brmd.p3d")
+            {
+                stock = e.path();
+            }
+        }
+    }
+    if (!fs::exists(stock))
+    {
+        std::cerr << "  warning: no brmd.p3d in " << addon.string() << ", the BRDM-2 is left out" << std::endl;
+        return false;
+    }
+    const fs::path script = work / "brdm2_dump.py", dump = work / "brdm2.txt";
+    std::ofstream(script) << Brdm2::DumpScript;
+    fs::remove(dump);
+    const std::string command = "\"\"" + blender.string() + "\" -b \"" + blend.string() + "\" --python \"" + script.string() +
+                                "\" -- \"" + dump.string() + "\" > \"" + (work / "blender.log").string() + "\" 2>&1\"";
+    if (std::system(command.c_str()) != 0 || !fs::exists(dump))
+    {
+        std::cerr << "  warning: Blender could not read " << blend.string() << ", the BRDM-2 is left out" << std::endl;
+        return false;
+    }
+    struct Corner
+    {
+        float p[3], u, v, n[3];
+        bool flash;
+    };
+    struct Tri
+    {
+        int texture;
+        Corner c[3];
+    };
+    struct Part
+    {
+        std::string name;
+        float origin[3] = {0, 0, 0};
+        std::vector<Tri> tris;
+    };
+    std::vector<Part> parts;
+    std::map<int, std::pair<std::string, std::string>> images;
+    std::map<std::string, std::array<float, 3>> empties;
+    {
+        std::ifstream in(dump);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            if (line.size() < 2)
+            {
+                continue;
+            }
+            std::istringstream s(line.substr(2));
+            if (line[0] == 'T')
+            {
+                int n = 0;
+                s >> n;
+                std::string rest;
+                std::getline(s >> std::ws, rest);
+                const size_t bar = rest.find('|');
+                images[n] = {Lower(rest.substr(0, bar)), bar == std::string::npos ? "" : rest.substr(bar + 1)};
+            }
+            else if (line[0] == 'O')
+            {
+                parts.push_back({line.substr(2), {0, 0, 0}, {}});
+            }
+            else if (line[0] == 'P' && !parts.empty())
+            {
+                s >> parts.back().origin[0] >> parts.back().origin[1] >> parts.back().origin[2];
+            }
+            else if (line[0] == 'E')
+            {
+                std::string name;
+                std::array<float, 3> p{};
+                s >> name >> p[0] >> p[1] >> p[2];
+                empties[name] = p;
+            }
+            else if (line[0] == 'F' && !parts.empty())
+            {
+                Tri t{};
+                s >> t.texture;
+                for (auto& c : t.c)
+                {
+                    int f = 0;
+                    s >> c.p[0] >> c.p[1] >> c.p[2] >> c.u >> c.v >> c.n[0] >> c.n[1] >> c.n[2] >> f;
+                    c.flash = f != 0;
+                }
+                parts.back().tris.push_back(t);
+            }
+        }
+    }
+    // Blender's frame (the OBJ import's: x, -z, y) to the game's
+    auto toFile = [](const float* b) { return MLOD::WriterLod::Point{b[0], b[2], -b[1], 0}; };
+    auto toFileV = [](const std::array<float, 3>& b) { return MLOD::WriterLod::Point{b[0], b[2], -b[1], 0}; };
+    std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
+    // textures: the stock model's own, else the blend's picture as gr\v\brdm2_<stem>.paa
+    std::map<std::string, std::string> textureOf;
+    auto stemOf = [](const std::string& texture)
+    {
+        std::string t = Lower(texture);
+        std::replace(t.begin(), t.end(), '\\', '/');
+        return fs::path(t).stem().string();
+    };
+    for (const auto& lod : lods)
+    {
+        for (const auto& f : lod.faces)
+        {
+            if (!f.texture.empty())
+            {
+                textureOf.emplace(stemOf(f.texture), f.texture);
+            }
+        }
+    }
+    auto gameTexture = [&](int index) -> std::string
+    {
+        if (!images.count(index))
+        {
+            return std::string();
+        }
+        const auto& [stem, path] = images[index];
+        if (textureOf.count(stem))
+        {
+            return textureOf[stem];
+        }
+        fs::path file = path;
+        if (file.empty() || !fs::exists(file))
+        {
+            file = blend.parent_path() / fs::path(path).filename();
+        }
+        const Poseidon::Image img = fs::exists(file) ? Poseidon::Image::FromFile(file.string()).ToRGBA() : Poseidon::Image();
+        if (!img.valid())
+        {
+            std::cerr << "  warning: BRDM-2 texture " << stem << " (" << path << ") not found" << std::endl;
+            textureOf[stem] = std::string();
+            return std::string();
+        }
+        fs::create_directories(staging / "v");
+        // (a face's texture name: 31 characters at most; gr\v\b2_<stem>.paa)
+        const std::string shortName = "b2_" + stem.substr(0, 31 - 12);
+        Poseidon::PAAEncoder::WritePAA((staging / "v" / (shortName + ".paa")).string(), img, Poseidon::PixelFormat::DXT1);
+        textureOf[stem] = std::string(R"(gr\v\)") + shortName + ".paa";
+        return textureOf[stem];
+    };
+    // which part is what: the turret and all on it turn; the cradle, the guns,
+    // their boxes and rounds elevate too
+    auto lowerName = [](std::string n) { return Lower(n); };
+    auto onTurret = [&](const std::string& name)
+    {
+        const std::string n = lowerName(name);
+        return n == "turret" || n == "cradle" || n == "kpvt" || n == "pkt" || n.rfind("ammobox", 0) == 0 || n.rfind("round", 0) == 0;
+    };
+    auto onCradle = [&](const std::string& name) { return onTurret(name) && lowerName(name) != "turret"; };
+    auto ownSelection = [&](const std::string& name) -> std::string
+    {
+        const std::string n = lowerName(name);
+        if (n == "ammoboxpkt")
+        {
+            return "ammobox";
+        }
+        if (n == "ammoboxkpv")
+        {
+            return "ammobox_2";
+        }
+        if (n.rfind("round", 0) == 0)
+        {
+            const size_t dot = n.find('.');
+            return dot == std::string::npos ? n : n.substr(0, dot) + "_2";
+        }
+        return std::string();
+    };
+    auto sel = [](MLOD::WriterLod& lod, const std::string& name) -> MLOD::WriterSelection&
+    {
+        for (auto& s : lod.selections)
+        {
+            if (s.name == name)
+            {
+                return s;
+            }
+        }
+        lod.selections.push_back({name, std::vector<float>(lod.points.size(), 0.0f), std::vector<bool>(lod.faces.size(), false)});
+        return lod.selections.back();
+    };
+    auto growSelections = [](MLOD::WriterLod& lod)
+    {
+        for (auto& s : lod.selections)
+        {
+            s.pointWeights.resize(lod.points.size(), 0.0f);
+            s.faces.resize(lod.faces.size(), false);
+        }
+        if (!lod.mass.empty())
+        {
+            lod.mass.resize(lod.points.size(), 0.0f);
+        }
+    };
+    // puts a part's triangles in `lod`, in its selections; `wheel` names a
+    // wheel's selection for a triangle (or none)
+    auto putPart = [&](MLOD::WriterLod& lod, const Part& part, const std::function<std::string(const Tri&)>& wheel)
+    {
+        const bool turret = onTurret(part.name), cradle = onCradle(part.name);
+        const std::string own = ownSelection(part.name);
+        const bool gun = lowerName(part.name) == "pkt" || lowerName(part.name) == "kpvt";
+        for (const auto& t : part.tris)
+        {
+            const bool flash = t.c[0].flash && t.c[1].flash && t.c[2].flash;
+            if (flash && !gun)
+            {
+                continue; // (a muzzle flash it came with)
+            }
+            MLOD::WriterFace face;
+            face.texture = gameTexture(t.texture);
+            if (face.texture.empty())
+            {
+                continue; // (untextured: the stock model's old proxy triangles it came with)
+            }
+            // (the frame a turn, not a mirror: the corners the other way round, as
+            // the game winds its faces)
+            for (const int k : {0, 2, 1})
+            {
+                const auto& c = t.c[k];
+                MLOD::WriterVertex v;
+                v.point = static_cast<int>(lod.points.size());
+                v.normal = static_cast<int>(lod.normals.size());
+                v.u = c.u;
+                v.v = 1 - c.v;
+                lod.points.push_back(toFile(c.p));
+                lod.normals.push_back({c.n[0], c.n[2], -c.n[1]});
+                face.vertices.push_back(v);
+            }
+            lod.faces.push_back(face);
+            std::vector<std::string> in;
+            if (turret)
+            {
+                in.push_back("OtocVez");
+            }
+            if (cradle)
+            {
+                in.push_back("OtocHlaven");
+            }
+            if (!own.empty())
+            {
+                in.push_back(own);
+            }
+            if (flash)
+            {
+                in.push_back("zasleh");
+            }
+            const std::string w = wheel ? wheel(t) : std::string();
+            if (!w.empty())
+            {
+                in.push_back(w);
+            }
+            for (const auto& name : in)
+            {
+                sel(lod, name);
+            }
+            growSelections(lod);
+            for (const auto& name : in)
+            {
+                auto& s = sel(lod, name);
+                s.faces.back() = true;
+                for (size_t k = lod.points.size() - 3; k < lod.points.size(); k++)
+                {
+                    s.pointWeights[k] = 1;
+                }
+            }
+        }
+    };
+    // the outside: the blend's parts, the stock first LOD's proxies and its
+    // wheels' selections (the blend's wheel faces given to the nearest stock wheel)
+    MLOD::WriterLod outside;
+    outside.resolution = lods.front().resolution;
+    std::map<std::string, MLOD::WriterLod::Point> wheels;
+    {
+        const MLOD::WriterLod& first = lods.front();
+        for (const auto& s : first.selections)
+        {
+            const std::string n = Lower(s.name);
+            if (n == "levy predni" || n == "levy zadni" || n == "pravy predni" || n == "pravy zadni")
+            {
+                float c[3] = {0, 0, 0};
+                int k = 0;
+                for (size_t p = 0; p < s.pointWeights.size() && p < first.points.size(); p++)
+                {
+                    if (s.pointWeights[p] > 0)
+                    {
+                        c[0] += first.points[p].x, c[1] += first.points[p].y, c[2] += first.points[p].z;
+                        k++;
+                    }
+                }
+                if (k > 0)
+                {
+                    wheels[s.name] = {c[0] / k, c[1] / k, c[2] / k, 0};
+                }
+            }
+        }
+        // (the proxies: their triangles and selections)
+        for (const auto& s : first.selections)
+        {
+            if (s.name.rfind("proxy:", 0) != 0)
+            {
+                continue;
+            }
+            for (size_t f = 0; f < s.faces.size() && f < first.faces.size(); f++)
+            {
+                if (!s.faces[f])
+                {
+                    continue;
+                }
+                MLOD::WriterFace face = first.faces[f];
+                for (auto& v : face.vertices)
+                {
+                    const int p = v.point;
+                    v.point = static_cast<int>(outside.points.size());
+                    v.normal = static_cast<int>(outside.normals.size());
+                    outside.points.push_back(first.points[p]);
+                    outside.normals.push_back({0, 1, 0});
+                }
+                outside.faces.push_back(face);
+                auto& own = sel(outside, s.name);
+                growSelections(outside);
+                own.faces.back() = true;
+                for (size_t k = outside.points.size() - face.vertices.size(); k < outside.points.size(); k++)
+                {
+                    own.pointWeights[k] = 1;
+                }
+            }
+        }
+    }
+    auto wheelOf = [&](const Tri& t) -> std::string
+    {
+        const std::string stem = images.count(t.texture) ? images[t.texture].first : std::string();
+        if (stem.rfind("brmdkolo", 0) != 0 || stem == "brmdkolokolo")
+        {
+            return std::string();
+        }
+        MLOD::WriterLod::Point c{0, 0, 0, 0};
+        for (const auto& k : t.c)
+        {
+            const auto p = toFile(k.p);
+            c.x += p.x / 3, c.y += p.y / 3, c.z += p.z / 3;
+        }
+        std::string best;
+        float bestD = 0.8f;
+        for (const auto& [name, w] : wheels)
+        {
+            const float d = std::hypot(c.x - w.x, c.y - w.y, c.z - w.z);
+            if (d < bestD)
+            {
+                bestD = d, best = name;
+            }
+        }
+        return best;
+    };
+    for (const auto& part : parts)
+    {
+        putPart(outside, part, wheelOf);
+    }
+    // the LODs: the outside the first, no other outside ones; the view from
+    // inside the stock one with the turret's parts; the geometries with a box
+    // for the turret; the memory with the turret's points
+    std::vector<MLOD::WriterLod> out;
+    out.push_back(outside);
+    MLOD::WriterFace gunnerProxy;
+    std::string gunnerProxyName;
+    std::vector<MLOD::WriterLod::Point> gunnerProxyPoints;
+    MLOD::WriterLod::Point turretLo{1e9f, 1e9f, 1e9f, 0}, turretHi{-1e9f, -1e9f, -1e9f, 0};
+    for (const auto& part : parts)
+    {
+        if (lowerName(part.name) != "turret")
+        {
+            continue;
+        }
+        for (const auto& t : part.tris)
+        {
+            for (const auto& c : t.c)
+            {
+                const auto p = toFile(c.p);
+                turretLo.x = std::min(turretLo.x, p.x), turretLo.y = std::min(turretLo.y, p.y), turretLo.z = std::min(turretLo.z, p.z);
+                turretHi.x = std::max(turretHi.x, p.x), turretHi.y = std::max(turretHi.y, p.y), turretHi.z = std::max(turretHi.z, p.z);
+            }
+        }
+    }
+    auto addBox = [&](MLOD::WriterLod& lod)
+    {
+        const size_t first = lod.points.size();
+        for (int i = 0; i < 8; i++)
+        {
+            lod.points.push_back({i & 1 ? turretHi.x : turretLo.x, i & 2 ? turretHi.y : turretLo.y, i & 4 ? turretHi.z : turretLo.z, 0});
+            lod.normals.push_back({0, 1, 0});
+        }
+        static const int quads[6][4] = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}};
+        const size_t firstFace = lod.faces.size();
+        for (const auto& q : quads)
+        {
+            MLOD::WriterFace face;
+            for (int k : q)
+            {
+                MLOD::WriterVertex v;
+                v.point = static_cast<int>(first + k);
+                v.normal = static_cast<int>(first + k);
+                face.vertices.push_back(v);
+            }
+            lod.faces.push_back(face);
+        }
+        int component = 1;
+        for (const auto& s : lod.selections)
+        {
+            if (Lower(s.name).rfind("component", 0) == 0)
+            {
+                component = std::max(component, std::atoi(s.name.c_str() + 9) + 1);
+            }
+        }
+        char name[16];
+        snprintf(name, sizeof(name), "Component%02d", component);
+        std::vector<std::string> in = {"OtocVez", name};
+        for (const auto& n : in)
+        {
+            sel(lod, n);
+        }
+        growSelections(lod);
+        if (!lod.mass.empty())
+        {
+            for (size_t p = first; p < lod.points.size(); p++)
+            {
+                lod.mass[p] = 25; // (the turret: 200 kg)
+            }
+        }
+        for (const auto& n : in)
+        {
+            auto& s = sel(lod, n);
+            for (size_t f = firstFace; f < lod.faces.size(); f++)
+            {
+                s.faces[f] = true;
+            }
+            for (size_t p = first; p < lod.points.size(); p++)
+            {
+                s.pointWeights[p] = 1;
+            }
+        }
+    };
+    for (auto& lod : lods)
+    {
+        if (lod.resolution < 100)
+        {
+            continue; // (the outside ones: the blend's one instead)
+        }
+        if (lod.resolution > 950 && lod.resolution < 1300)
+        {
+            for (const auto& part : parts)
+            {
+                if (onTurret(part.name))
+                {
+                    putPart(lod, part, nullptr);
+                }
+            }
+            // the gunner (the stock interior's zsugunner, unused there): his head
+            // at the sight's ocular (the empty Sight_Ocular; his seat GunnerHead
+            // below it), turning with the turret; the outside view gets him too
+            if (empties.count("Sight_Ocular"))
+            {
+                constexpr float GunnerHead = 0.8f;
+                const auto ocular = toFileV(empties["Sight_Ocular"]);
+                // (the stock zsugunner has no triangle: his made from the driver's,
+                // which faces ahead as the turret does at rest)
+                auto pointsOf = [&](const MLOD::WriterSelection& s)
+                {
+                    std::vector<size_t> idx;
+                    for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+                    {
+                        if (s.pointWeights[p] > 0)
+                        {
+                            idx.push_back(p);
+                        }
+                    }
+                    return idx;
+                };
+                bool hasGunner = false;
+                const MLOD::WriterSelection* driver = nullptr;
+                for (const auto& s : lod.selections)
+                {
+                    const std::string n = Lower(s.name);
+                    if (n.rfind("proxy:zsugunner", 0) == 0 && pointsOf(s).size() == 3)
+                    {
+                        hasGunner = true;
+                    }
+                    if (n.rfind("proxy:v3sdriver", 0) == 0 && pointsOf(s).size() == 3)
+                    {
+                        driver = &s;
+                    }
+                }
+                if (!hasGunner && driver)
+                {
+                    const std::vector<size_t> from = pointsOf(*driver);
+                    int driverFace = -1;
+                    for (size_t f = 0; f < driver->faces.size() && f < lod.faces.size(); f++)
+                    {
+                        if (driver->faces[f])
+                        {
+                            driverFace = static_cast<int>(f);
+                        }
+                    }
+                    if (driverFace >= 0)
+                    {
+                        MLOD::WriterFace face = lod.faces[driverFace];
+                        for (auto& v : face.vertices)
+                        {
+                            const int p = v.point;
+                            v.point = static_cast<int>(lod.points.size());
+                            v.normal = static_cast<int>(lod.normals.size());
+                            lod.points.push_back(lod.points[p]);
+                            lod.normals.push_back({0, 1, 0});
+                        }
+                        lod.faces.push_back(face);
+                        // (an empty zsugunner selection the stock one left: dropped)
+                        lod.selections.erase(std::remove_if(lod.selections.begin(), lod.selections.end(),
+                                                            [](const MLOD::WriterSelection& s)
+                                                            { return Lower(s.name).rfind("proxy:zsugunner", 0) == 0; }),
+                                             lod.selections.end());
+                        auto& own = sel(lod, "proxy:zsugunner.01");
+                        growSelections(lod);
+                        own.faces.back() = true;
+                        for (size_t k = lod.points.size() - face.vertices.size(); k < lod.points.size(); k++)
+                        {
+                            own.pointWeights[k] = 1;
+                        }
+                    }
+                }
+                for (auto& s : lod.selections)
+                {
+                    if (Lower(s.name).rfind("proxy:zsugunner", 0) != 0)
+                    {
+                        continue;
+                    }
+                    std::vector<size_t> idx;
+                    for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+                    {
+                        if (s.pointWeights[p] > 0)
+                        {
+                            idx.push_back(p);
+                        }
+                    }
+                    if (idx.size() != 3)
+                    {
+                        break;
+                    }
+                    // (its origin: the right-angled corner)
+                    size_t corner = idx[0];
+                    float bestDot = 1e9f;
+                    for (size_t k = 0; k < 3; k++)
+                    {
+                        const auto& o = lod.points[idx[k]];
+                        const auto& a = lod.points[idx[(k + 1) % 3]];
+                        const auto& b = lod.points[idx[(k + 2) % 3]];
+                        const float dot =
+                            std::fabs((a.x - o.x) * (b.x - o.x) + (a.y - o.y) * (b.y - o.y) + (a.z - o.z) * (b.z - o.z));
+                        if (dot < bestDot)
+                        {
+                            bestDot = dot, corner = idx[k];
+                        }
+                    }
+                    const float dx = ocular.x - lod.points[corner].x, dy = ocular.y - GunnerHead - lod.points[corner].y,
+                                dz = ocular.z - lod.points[corner].z;
+                    for (size_t p : idx)
+                    {
+                        lod.points[p].x += dx, lod.points[p].y += dy, lod.points[p].z += dz;
+                    }
+                    auto& turretSel = sel(lod, "OtocVez");
+                    growSelections(lod);
+                    for (size_t p : idx)
+                    {
+                        turretSel.pointWeights[p] = 1;
+                    }
+                    for (size_t f = 0; f < s.faces.size() && f < lod.faces.size(); f++)
+                    {
+                        if (s.faces[f])
+                        {
+                            turretSel.faces[f] = true;
+                            gunnerProxy = lod.faces[f];
+                            gunnerProxyName = s.name;
+                            gunnerProxyPoints.clear();
+                            for (const auto& v : lod.faces[f].vertices)
+                            {
+                                gunnerProxyPoints.push_back(lod.points[v.point]);
+                            }
+                        }
+                    }
+                    std::cout << "BRDM-2: the gunner seated, his head at (" << ocular.x << ", " << ocular.y << ", " << ocular.z
+                              << ")" << std::endl;
+                    break;
+                }
+            }
+        }
+        else if (std::fabs(lod.resolution - 1e13f) < 1e11f || std::fabs(lod.resolution - 7e15f) < 1e14f)
+        {
+            addBox(lod);
+        }
+        else if (std::fabs(lod.resolution - 1e15f) < 1e13f)
+        {
+            auto addPoint = [&](const char* name, const MLOD::WriterLod::Point& at, std::initializer_list<const char*> with)
+            {
+                lod.points.push_back(at);
+                lod.normals.push_back({0, 1, 0});
+                std::vector<std::string> in(with.begin(), with.end());
+                in.push_back(name);
+                for (const auto& n : in)
+                {
+                    sel(lod, n);
+                }
+                growSelections(lod);
+                for (const auto& n : in)
+                {
+                    sel(lod, n).pointWeights.back() = 1;
+                }
+            };
+            std::array<float, 3> turretOrigin = {turretLo.x, 0, 0}, cradleOrigin{}, muzzle{}, breech{};
+            bool haveCradle = false, haveGun = false;
+            if (empties.count("TurretAxis"))
+            {
+                turretOrigin = empties["TurretAxis"];
+            }
+            // (the parts' own origins: the dump's empties, else the boxes)
+            MLOD::WriterLod::Point turretAt{(turretLo.x + turretHi.x) * 0.5f, turretLo.y, (turretLo.z + turretHi.z) * 0.5f, 0};
+            MLOD::WriterLod::Point cradleAt = turretAt, muzzleAt = turretAt, breechAt = turretAt;
+            for (const auto& part : parts)
+            {
+                const std::string n = lowerName(part.name);
+                if (n != "cradle" && n != "kpvt")
+                {
+                    continue;
+                }
+                MLOD::WriterLod::Point lo{1e9f, 1e9f, 1e9f, 0}, hi{-1e9f, -1e9f, -1e9f, 0};
+                for (const auto& t : part.tris)
+                {
+                    for (const auto& c : t.c)
+                    {
+                        const auto p = toFile(c.p);
+                        lo.x = std::min(lo.x, p.x), lo.y = std::min(lo.y, p.y), lo.z = std::min(lo.z, p.z);
+                        hi.x = std::max(hi.x, p.x), hi.y = std::max(hi.y, p.y), hi.z = std::max(hi.z, p.z);
+                    }
+                }
+                if (n == "cradle")
+                {
+                    haveCradle = true;
+                    if (empties.count("CradleOrigin"))
+                    {
+                        cradleAt = toFileV(empties["CradleOrigin"]);
+                    }
+                    else
+                    {
+                        cradleAt = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f, 0};
+                    }
+                }
+                else
+                {
+                    // (its muzzle: its front, forward being -z; its breech its back)
+                    haveGun = true;
+                    muzzleAt = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, lo.z, 0};
+                    breechAt = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, hi.z, 0};
+                }
+            }
+            (void)turretOrigin;
+            (void)cradleOrigin;
+            (void)muzzle;
+            (void)breech;
+            // (the turret turns about its own origin, the guns elevate about the
+            // cradle's: the parts' origins in the blend)
+            for (const auto& part : parts)
+            {
+                if (lowerName(part.name) == "turret")
+                {
+                    turretAt = toFile(part.origin);
+                }
+                else if (lowerName(part.name) == "cradle")
+                {
+                    cradleAt = toFile(part.origin);
+                }
+            }
+            addPoint("OsaVeze", turretAt, {});
+            addPoint("OsaVeze", {turretAt.x, turretAt.y + 1, turretAt.z, 0}, {});
+            addPoint("OsaHlavne", {cradleAt.x - 0.3f, cradleAt.y, cradleAt.z, 0}, {"OtocVez"});
+            addPoint("OsaHlavne", {cradleAt.x + 0.3f, cradleAt.y, cradleAt.z, 0}, {"OtocVez"});
+            if (haveGun)
+            {
+                addPoint("usti hlavne", muzzleAt, {"OtocVez", "OtocHlaven"});
+                addPoint("konec hlavne", breechAt, {"OtocVez", "OtocHlaven"});
+            }
+            if (empties.count("Sight_View"))
+            {
+                const auto eye = toFileV(empties["Sight_View"]);
+                addPoint("gunnerview", eye, {"OtocVez", "OtocHlaven"});
+                addPoint("gunnersight", eye, {"OtocVez", "OtocHlaven"});
+            }
+            // (the gunner gets in where the cargo does)
+            for (const auto& s : lod.selections)
+            {
+                if (s.name != "pos cargo")
+                {
+                    continue;
+                }
+                for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+                {
+                    if (s.pointWeights[p] > 0)
+                    {
+                        const auto at = lod.points[p];
+                        addPoint("pos gunner", at, {});
+                        break;
+                    }
+                }
+                break;
+            }
+            std::cout << "BRDM-2: the turret about (" << turretAt.x << ", " << turretAt.z << "), the cradle at ("
+                      << cradleAt.x << ", " << cradleAt.y << ", " << cradleAt.z << ")" << (haveCradle ? "" : " (no cradle)")
+                      << ", the KPVT's muzzle at (" << muzzleAt.x << ", " << muzzleAt.y << ", " << muzzleAt.z << ")" << std::endl;
+        }
+        out.push_back(lod);
+    }
+    // (the gunner in the outside view too, turning with the turret)
+    if (!gunnerProxyPoints.empty())
+    {
+        MLOD::WriterLod& outer = out.front();
+        MLOD::WriterFace face = gunnerProxy;
+        const size_t first = outer.points.size();
+        for (size_t k = 0; k < face.vertices.size() && k < gunnerProxyPoints.size(); k++)
+        {
+            face.vertices[k].point = static_cast<int>(outer.points.size());
+            face.vertices[k].normal = static_cast<int>(outer.normals.size());
+            outer.points.push_back(gunnerProxyPoints[k]);
+            outer.normals.push_back({0, 1, 0});
+        }
+        outer.faces.push_back(face);
+        for (const char* name : {gunnerProxyName.c_str(), "OtocVez"})
+        {
+            sel(outer, name);
+        }
+        growSelections(outer);
+        for (const char* name : {gunnerProxyName.c_str(), "OtocVez"})
+        {
+            auto& s = sel(outer, name);
+            s.faces.back() = true;
+            for (size_t p = first; p < outer.points.size(); p++)
+            {
+                s.pointWeights[p] = 1;
+            }
+        }
+    }
+    const auto bytes = MLOD::WriteMlod(out);
+    std::ofstream(data3d / "gr_brdm2.p3d", std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << "BRDM-2: " << outside.faces.size() << " faces outside, " << wheels.size() << " wheels" << std::endl;
     return true;
 }
 
@@ -8869,6 +9857,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     BuildT72(grDir, cwaDir, data3d, staging);
     GMi8Built = BuildMi8(data3d, staging);
     GMi24Built = BuildMi24(data3d, staging, GMi24PBuilt);
+    GBrdm2Built = BuildBrdm2(cwaDir, data3d, staging);
     GTankSightBuilt = BuildTankSightOverlay(data3d);
     BuildGoggles(data3d, staging);
 
@@ -17640,6 +18629,8 @@ void SetupMod(CLI::App& gr)
                     {
                         std::ostringstream final;
                         final << "// Ghost Recon mod: changes to classes the stock addons define, applied after them.\n"
+                                 // (the guns' smoke the BRDM-2's MGunClouds is: the stock's own)
+                                 "class WeaponCloudsGun\n{\n};\nclass WeaponCloudsMGun: WeaponCloudsGun\n{\n};\n"
                                  "class CfgVehicles\n{\n\tclass All\n\t{\n\t\tclass ViewOpticsBase\n\t\t{\n\t\t};\n\t};\n"
                                  "\tclass AllVehicles: All\n\t{\n\t};\n"
                                  "\tclass Land: AllVehicles\n\t{\n\t};\n\tclass Man: Land\n\t{\n\t};\n"
@@ -17656,6 +18647,33 @@ void SetupMod(CLI::App& gr)
                                  "\"MachineGun12_7\"};\n\t};\n"
                                  "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t\tstabilization=0;\n\t};\n"
                                  "\tclass M2StaticMG: M113\n\t{\n\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n\t};\n";
+                        // the BRDM-2 with its BPU turret (brdm2.blend: BuildBrdm2): the KPVT
+                        // and the coaxial PKT, the 1PZ-2 sight (fireControl 5: its range set
+                        // by hand, Page Up and Down), the guns' belts going as they run out
+                        if (GBrdm2Built)
+                        {
+                            final << "\tclass BRDM: LandVehicle\n\t{\n\t};\n"
+                                     "\tclass GR_BRDM2: BRDM\n\t{\n\t\tdisplayName=\"BRDM-2\";\n\t\tmodel=\"gr_brdm2\";\n"
+                                     "\t\thasGunner=1;\n\t\tgunnerAction=\"ManActZSUGunner\";\n"
+                                     "\t\tgunnerInAction=\"ManActZSUGunner\";\n\t\tforceHideGunner=1;\n"
+                                     "\t\ttransportSoldier=2;\n\t\tthreat[]={0.8,0.7,0.5};\n\t\tcost=250000;\n"
+                                     "\t\tweapons[]={\"GP_KPVT\",\"GP_PKT\",\"CarHorn\"};\n"
+                                     "\t\tmagazines[]={\"GP_KPVT\",\"GP_KPVT\",\"GP_PKT\",\"GP_PKT\"};\n"
+                                     "\t\tbeltWeapons[]={\"GP_PKT\",\"GP_KPVT\"};\n"
+                                     "\t\tfireControl=5;\n\t\tstabilization=0;\n\t\tlaserRangeMax=2000;\n"
+                                     "\t\tclass MGunClouds: WeaponCloudsMGun\n\t\t{\n\t\t};\n"
+                                     "\t\tgunnerOpticsModel=\""
+                                  << (GTankSightBuilt ? "optika_tank_fc" : "optika_empty")
+                                  << "\";\n"
+                                     "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+                                     "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
+                                     "\t\t\tinitFov=0.583;\n\t\t\tminFov=0.175;\n\t\t\tmaxFov=0.583;\n\t\t};\n"
+                                     "\t\tclass Turret\n\t\t{\n\t\t\tgunAxis=\"OsaHlavne\";\n\t\t\tturretAxis=\"OsaVeze\";\n"
+                                     "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n"
+                                     "\t\t\tsoundServo[]={\"Vehicles\\gun_elevate\",0.01,1};\n"
+                                     "\t\t\tminElev=-5;\n\t\t\tmaxElev=30;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
+                                     "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n\t\t};\n\t};\n";
+                        }
                         // the AH-64's gunner sight: FLIR (thermalOptics; the night vision key
                         // going off, white hot, black hot), on a white screen (thermalColor[])
                         final << "\tclass Air: AllVehicles\n\t{\n\t};\n\tclass Helicopter: Air\n\t{\n\t};\n"
@@ -17679,8 +18697,9 @@ void SetupMod(CLI::App& gr)
                         // (mapScreen: World::UpdateMapScreen)
                         // (its reticles seen through the sight's glass only: pilotSightGlass)
                         final << "\tclass Mi24: Helicopter\n\t{\n\t\tpilotSight=1;\n"
-                                 "\t\tweapons[]={\"GP_YakB12_7\",\"HellfireLauncherHind\",\"Rocket57x64\"};\n"
-                                 "\t\tmagazines[]={\"GP_YakB12_7\",\"HellfireLauncherHind\",\"Rocket57x64\"};\n"
+                                 // (4 Shturms, all its rocket pods firing S-5M HE: mi24_V.blend)
+                                 "\t\tweapons[]={\"GP_YakB12_7\",\"GP_ShturmV\",\"GP_S5M\"};\n"
+                                 "\t\tmagazines[]={\"GP_YakB12_7\",\"GP_ShturmV\",\"GP_S5M\"};\n"
                                  "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n"
                                  "\t\tmapScreen=\"data\\hind_pilot_palubkab.paa\";\n"
                                  "\t\tmapScreenUV[]={0.404,0.33,0.921,0.662};\n\t\tmapScreenAspect=1.22;\n";
@@ -17697,8 +18716,8 @@ void SetupMod(CLI::App& gr)
                         {
                             final << "\tclass GR_Mi24P: Mi24\n\t{\n\t\tdisplayName=\"Mi-24P\";\n\t\tmodel=\"gr_mi24p\";\n"
                                      "\t\tfixedGun=1;\n\t\tpilotSight=2;\n"
-                                     "\t\tweapons[]={\"GP_GSh30\",\"HellfireLauncherHind\",\"Rocket57x64\"};\n"
-                                     "\t\tmagazines[]={\"GP_GSh30\",\"HellfireLauncherHind\",\"Rocket57x64\"};\n\t};\n";
+                                     "\t\tweapons[]={\"GP_GSh30\",\"HellfireLauncherHind\",\"GP_S5P\"};\n"
+                                     "\t\tmagazines[]={\"GP_GSh30\",\"HellfireLauncherHind\",\"GP_S5P\"};\n\t};\n";
                         }
                         // the AH-1's pilot's head-up display, an AH-1F's (pilotSight 3:
                         // Transport::DrawAH1Hud), on the HUD's glass in its cockpit
@@ -17792,7 +18811,36 @@ void SetupMod(CLI::App& gr)
                                  "\tclass GP_GSh30: MachineGun30E\n\t{\n\t\tdisplayName=\"30mm GSh-30K\";\n"
                                  "\t\tdisplayNameMagazine=\"30mm GSh-30K\";\n\t\tshortNameMagazine=\"30mm\";\n"
                                  "\t\tcount=250;\n\t\treloadTime=0.025;\n\t\tinitSpeed=940;\n\t};\n";
+                        // the BRDM-2's: the KPVT (14.5 mm, 600 rounds a minute, 1,000 m/s,
+                        // belts of 50) and the coaxial PKT (7.62 mm, 700 a minute, belts of 250)
+                        final << "\tclass GP_KPVT: MachineGun12_7\n\t{\n\t\tdisplayName=\"14.5mm KPVT\";\n"
+                                 "\t\tdisplayNameMagazine=\"14.5mm KPVT\";\n\t\tshortNameMagazine=\"14.5mm\";\n"
+                                 "\t\tammo=\"GP_Bullet14_5\";\n\t\tcount=50;\n\t\treloadTime=0.1;\n\t\tinitSpeed=1000;\n\t};\n"
+                                 "\tclass GP_PKT: MachineGun7_6\n\t{\n\t\tdisplayName=\"7.62mm PKT\";\n"
+                                 "\t\tdisplayNameMagazine=\"7.62mm PKT\";\n\t\tshortNameMagazine=\"7.62mm\";\n"
+                                 "\t\tcount=250;\n\t\treloadTime=0.086;\n\t\tinitSpeed=855;\n\t};\n";
+                        // the Mi-24V's: 4 Shturms (the inner pylons carry rocket pods), and
+                        // the inner pods' S-5M HE rockets (64)
+                        final << "\tclass ZuniLauncher38: AT3Launcher\n\t{\n\t};\n\tclass Rocket57x64: ZuniLauncher38\n\t{\n\t};\n"
+                                 "\tclass HellfireLauncher: AT3Launcher\n\t{\n\t};\n"
+                                 "\tclass HellfireLauncherHind: HellfireLauncher\n\t{\n\t};\n"
+                                 "\tclass GP_ShturmV: HellfireLauncherHind\n\t{\n\t\tcount=4;\n\t};\n"
+                                 "\tclass GP_S5M: Rocket57x64\n\t{\n\t\tammo=\"GP_S5M\";\n\t\tdisplayName=\"57mm S-5M HE\";\n"
+                                 "\t\tdisplayNameMagazine=\"57mm S-5M HE\";\n\t\tshortNameMagazine=\"S-5M\";\n"
+                                 // (128 in its four pods; each shot one from every pod: 4)
+                                 "\t\tcount=128;\n\t\tmultiplier=4;\n\t};\n"
+                                 // (the Mi-24P's stock rockets in its two pods, a pair a shot)
+                                 "\tclass GP_S5P: Rocket57x64\n\t{\n\t\tmultiplier=2;\n\t};\n";
                         final << "};\n";
+                        // (the KPVT's round: a 14.5 mm, three times a 12.7's blow; the S-5M:
+                        // high explosive, its blast wider, little against armour)
+                        final << "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass BulletSingle: Default\n\t{\n\t};\n"
+                                 "\tclass Bullet7_6: BulletSingle\n\t{\n\t};\n\tclass Bullet12_7: Bullet7_6\n\t{\n\t};\n"
+                                 "\tclass GP_Bullet14_5: Bullet12_7\n\t{\n\t\thit=30;\n\t\tindirectHit=6;\n"
+                                 "\t\tindirectHitRange=0.3;\n\t\tmaxRange=1500;\n\t\tcost=10;\n\t};\n"
+                                 "\tclass AT3: Default\n\t{\n\t};\n\tclass Hellfire: AT3\n\t{\n\t};\n\tclass Zuni: Hellfire\n\t{\n\t};\n"
+                                 "\tclass Rocket57: Zuni\n\t{\n\t};\n"
+                                 "\tclass GP_S5M: Rocket57\n\t{\n\t\thit=120;\n\t\tindirectHit=220;\n\t\tindirectHitRange=5;\n\t};\n};\n";
                         std::ofstream(bin / "config-final.cpp") << final.str();
                     }
                     const fs::path overlay = stagingRoot / "stock_classes.cpp";

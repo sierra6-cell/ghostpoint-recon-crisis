@@ -290,6 +290,146 @@ void Transport::DrawBradleySight(float w, float h, float mil)
     }
 }
 
+// The BRDM-2's (and BTR's) 1PZ-2 sight (fireControl=5): a vertical line the
+// sight's height, a horizontal line its width, crossing at the aiming point;
+// the range scales of both guns (the KPVT's on the left, the PKT's on the
+// right, in hundreds of metres to 2 km) drawn where the line lies across them
+// for the range set (Page Up, Page Down: the line set to a range, both guns
+// shooting to it as their scales say); the deflection scale along the line
+// (every 5 mils, numbered every 10); at the wide setting (1.2x) the
+// anti-aircraft rings and the 500 m bar above them. Black, lit green at night.
+void Transport::DrawPZ2Sight(float w, float h, float mil, float perRad)
+{
+    const bool lit = GEngine->GetThermal() != 0 || GEngine->GetNightVision();
+    const PackedColor ink(lit ? Color(0.35f, 1.0f, 0.35f, 1) : Color(0.02f, 0.02f, 0.02f, 1));
+    const float cx = w * 0.5f, cy = h * 0.5f;
+    auto line = [&](float x0, float y0, float x1, float y1)
+    {
+        GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink);
+    };
+    auto thick = [&](float x0, float y0, float x1, float y1)
+    {
+        line(x0, y0, x1, y1);
+        const bool flat = std::fabs(y1 - y0) < std::fabs(x1 - x0);
+        line(x0 + (flat ? 0 : 1), y0 + (flat ? 1 : 0), x1 + (flat ? 0 : 1), y1 + (flat ? 1 : 0));
+    };
+    // the cross: the vertical line and the horizontal one, the sight's height and width
+    thick(cx, 0, cx, h);
+    thick(0, cy, w, cy);
+    // the deflection scale along the line
+    for (int m = -40; m <= 40; m += 5)
+    {
+        if (m == 0)
+        {
+            continue;
+        }
+        const float x = cx + m * mil, t = (m % 10 == 0 ? 4.0f : 2.5f) * mil;
+        line(x, cy - t, x, cy);
+        if (m % 20 == 0)
+        {
+            char label[4];
+            snprintf(label, sizeof(label), "%d", std::abs(m) / 10);
+            const float lh = 2.2f * mil, lw = lh * 0.55f;
+            DrawLabel(x - lw * 0.5f, cy - t - lh - 1.0f * mil, lw, lh, label, ink);
+        }
+    }
+    // the range scales: each gun's angle above the line for its range, the
+    // selected one's set range on the line
+    auto superelevation = [&](int slot, float range)
+    {
+        if (slot < 0 || slot >= NMagazineSlots())
+        {
+            return 0.0f;
+        }
+        const MagazineSlot& s = GetMagazineSlot(slot);
+        float speed = 900, drag = 0.0005f;
+        if (s._magazine && s._magazine->_type)
+        {
+            speed = s._magazine->_type->_initSpeed;
+            if (const ParamEntry* friction = s._magazine->_type->_parClass->FindEntry("bulletAirFriction"))
+            {
+                drag = -static_cast<float>(*friction);
+            }
+        }
+        const float t = FlightTime(range, speed, drag);
+        return std::atan2(0.5f * G_CONST * t * t, std::max(range, 1.0f));
+    };
+    int kpvt = -1, pkt = -1;
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const MagazineSlot& s = GetMagazineSlot(i);
+        const float speed = s._magazine && s._magazine->_type ? s._magazine->_type->_initSpeed : 0;
+        const WeaponModeType* mode = GetWeaponMode(i);
+        if (!mode || !mode->_ammo || mode->_ammo->_simulation != AmmoShotBullet)
+        {
+            continue;
+        }
+        const bool heavy = mode->_ammo->hit >= 20 || (s._weapon && strstr(static_cast<const char*>(s._weapon->GetName()), "KPV"));
+        (heavy ? kpvt : pkt) = (heavy ? kpvt : pkt) < 0 ? i : (heavy ? kpvt : pkt);
+        (void)speed;
+    }
+    const int selected = std::max(SelectedWeapon(), 0);
+    const float set = SightRangeFor(selected < NMagazineSlots() ? GetMagazineSlot(selected)._weapon : nullptr);
+    const float setAngle = superelevation(selected, set);
+    const struct
+    {
+        int slot;
+        float x;
+        char letter;
+    } scales[] = {{kpvt, -26.0f, 'K'}, {pkt, 26.0f, 'P'}};
+    for (const auto& sc : scales)
+    {
+        if (sc.slot < 0)
+        {
+            continue;
+        }
+        const float x = cx + sc.x * mil;
+        const float lh = 2.0f * mil, lw = lh * 0.55f;
+        float top = cy, bottom = cy;
+        for (int r = 0; r <= 20; r++)
+        {
+            // (the range r lies on the line when the line is set to it: the
+            // farther, the lower the scale)
+            const float y = cy + (superelevation(sc.slot, std::max(r * 100.0f, 1.0f)) - setAngle) * perRad;
+            top = std::min(top, y), bottom = std::max(bottom, y);
+            const float t = (r % 2 == 0 ? 3.0f : 1.5f) * mil;
+            line(x - (sc.x < 0 ? t : 0), y, x + (sc.x < 0 ? 0 : t), y);
+            if (r % 2 == 0 && r > 0)
+            {
+                char label[4];
+                snprintf(label, sizeof(label), "%d", r);
+                const float width = static_cast<float>(strlen(label)) * lw * 1.4f;
+                const float lx = sc.x < 0 ? x - t - width - 0.8f * mil : x + t + 0.8f * mil;
+                DrawLabel(lx, y - lh * 0.5f, lw, lh, label, ink);
+            }
+        }
+        line(x, top, x, bottom);
+        // (whose scale: K, P, under it)
+        char letter[2] = {sc.letter, 0};
+        DrawLabel(x - lw * 0.5f, bottom + 1.5f * mil, lw, lh, letter, ink);
+    }
+    // the wide setting: the anti-aircraft rings, the KPVT's 500 m bar above
+    // the deflection scale
+    const Camera& cam = *GScene->GetCamera();
+    if (cam.Left() > 0.35f)
+    {
+        for (const float r : {80.0f, 160.0f})
+        {
+            const int n = 72;
+            for (int i = 0; i < n; i++)
+            {
+                const float a0 = 6.2831853f * i / n, a1 = 6.2831853f * (i + 1) / n;
+                line(cx + std::cos(a0) * r * mil, cy + std::sin(a0) * r * mil, cx + std::cos(a1) * r * mil,
+                     cy + std::sin(a1) * r * mil);
+            }
+        }
+        const float bar = cy - (superelevation(kpvt >= 0 ? kpvt : selected, 500) - setAngle) * perRad;
+        thick(cx - 6 * mil, std::min(bar, cy - 8 * mil), cx + 6 * mil, std::min(bar, cy - 8 * mil));
+        const float lh = 2.0f * mil, lw = lh * 0.55f;
+        DrawLabel(cx + 7 * mil, std::min(bar, cy - 8 * mil) - lh * 0.5f, lw, lh, "5", ink);
+    }
+}
+
 // The Vulcan's lead-computing sight (fireControl=4): an amber-red reflector
 // reticle, a 60-mil and a 15-mil circle about its pip. With its radar on (the
 // lights key), whatever is in the outer circle (the nearest to its centre,
@@ -385,7 +525,8 @@ bool Transport::HasFireControl() const
 
 bool Transport::CanLase() const
 {
-    return HasFireControl() || Type()->_pilotSight == 3;
+    // (the 1PZ-2 has no rangefinder: its range set by hand)
+    return (HasFireControl() && Type()->_fireControl != 5) || Type()->_pilotSight == 3;
 }
 
 // a shot this vehicle fired: a guided missile's kept (its wire, as long as it flies)
@@ -1334,6 +1475,11 @@ void Transport::DrawFireControl()
     if (Type()->_fireControl == 4)
     {
         DrawVulcanSight(w, h, mil, perRad);
+        return;
+    }
+    if (Type()->_fireControl == 5)
+    {
+        DrawPZ2Sight(w, h, mil, perRad);
         return;
     }
     // the reticle, drawn back by the lead

@@ -1884,7 +1884,10 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
         GEngine->Clear(true, false);
     }
 
-    base::Draw(level, clipFlags, pos);
+    if (!(GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this && HidesSelfInOptics()))
+    {
+        base::Draw(level, clipFlags, pos);
+    }
 
     if (GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this)
     {

@@ -20,6 +20,9 @@ class HelicopterType: public TransportType
 
 	Vector3 _missileLPos,_missileRPos;
 	Vector3 _rocketLPos,_rocketRPos;
+	// (its rocket pods' mouths, the memory's "rocket pod <n>": each shot of its
+	// unguided rockets one from every pod at once, the Mi-24's salvo)
+	AutoArray<Vector3> _rocketPods;
 
 	Vector3 _gunPos,_gunDir;
 	// (fixedGun: the gun fixed along the aircraft, fired from its own place: the

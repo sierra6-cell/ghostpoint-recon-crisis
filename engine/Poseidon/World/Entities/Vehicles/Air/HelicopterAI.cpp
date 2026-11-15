@@ -986,6 +986,18 @@ bool HelicopterAuto::FireWeapon(int weapon, TargetType* target)
         break;
         case AmmoShotMissile:
         {
+            // unguided rockets from rocket pods: one from every pod at once
+            const AmmoType& ammo = *mode->_ammo;
+            if (Type()->_rocketPods.Size() > 0 && !ammo.manualControl && !ammo.irLock && !ammo.laserLock &&
+                ammo.maxControlRange <= 0)
+            {
+                for (int i = 0; i < Type()->_rocketPods.Size(); i++)
+                {
+                    fired = FireMissile(weapon, Type()->_rocketPods[i], VForward, Vector3(0, 0, aInfo->_initSpeed), target) ||
+                            fired;
+                }
+                break;
+            }
             _missileLRToggle = !_missileLRToggle;
 
             int count = GetMagazineSlot(weapon)._magazine->_ammo;

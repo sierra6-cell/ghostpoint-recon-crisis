@@ -2140,6 +2140,15 @@ void TransportType::InitShape()
                 else if (pos == CPGunner)
                 {
                     AddProxy(proxies._gunnerProxy, proxy, "Gunner");
+                    // (the gunner moved: gunnerProxyOffset[], x, y, z metres in the
+                    // model; his head brought to the sight's ocular)
+                    if (const ParamEntry* offset = _par ? _par->FindEntry("gunnerProxyOffset") : nullptr;
+                        offset && offset->IsArray() && offset->GetSize() >= 3)
+                    {
+                        proxies._gunnerProxy.transform.SetPosition(
+                            proxies._gunnerProxy.transform.Position() +
+                            Vector3(float((*offset)[0]), float((*offset)[1]), float((*offset)[2])));
+                    }
                 }
                 else if (pos == CPCommander)
                 {

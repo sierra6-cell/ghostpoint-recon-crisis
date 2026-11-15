@@ -201,6 +201,32 @@ void CarType::InitShape()
     }
 
     _animFire.Init(_shape, "zasleh", nullptr);
+    for (int b = 0; b < 2; b++)
+    {
+        _beltRounds[b].Clear();
+        _beltRoundNumber[b].Clear();
+        for (int n = 1; n <= 64; n++)
+        {
+            char name[16];
+            snprintf(name, sizeof(name), b == 0 ? "round%d" : "round%d_2", n);
+            AnimationSection round;
+            round.Init(_shape, name, nullptr);
+            if (!round.IsEmpty())
+            {
+                _beltRounds[b].Add(round);
+                _beltRoundNumber[b].Add(n);
+            }
+        }
+        _beltBox[b].Init(_shape, b == 0 ? "ammobox" : "ammobox_2", nullptr);
+        _beltWeapon[b] = RString();
+    }
+    if (const ParamEntry* belts = par.FindEntry("beltWeapons"))
+    {
+        for (int b = 0; b < 2 && b < belts->GetSize(); b++)
+        {
+            _beltWeapon[b] = (*belts)[b];
+        }
+    }
 
     RString scudLaunch = par >> "scudLaunch";
     RString scudStart = par >> "scudStart";
@@ -456,6 +482,43 @@ void Car::Animate(int level)
     else
     {
         Type()->_animFire.Hide(_shape, level);
+    }
+
+    // the guns' belts: a box gone while its gun reloads, its rounds as the belt
+    // runs out
+    for (int b = 0; b < 2; b++)
+    {
+        const CarType* type = Type();
+        if (type->_beltRounds[b].Size() == 0 && type->_beltBox[b].GetSelection(level) < 0)
+        {
+            continue;
+        }
+        int slot = -1;
+        for (int i = 0; i < NMagazineSlots() && type->_beltWeapon[b].GetLength() > 0; i++)
+        {
+            const MagazineSlot& s = GetMagazineSlot(i);
+            if (s._weapon && stricmp(s._weapon->GetName(), type->_beltWeapon[b]) == 0)
+            {
+                slot = i;
+                break;
+            }
+        }
+        if (slot < 0 && type->_beltWeapon[b].GetLength() == 0)
+        {
+            slot = SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
+        }
+        const Magazine* magazine = slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+        const bool changing = !magazine || magazine->_reloadMagazine > 0;
+        const int left = magazine ? static_cast<int>(magazine->_ammo) : 0;
+        if (type->_beltBox[b].GetSelection(level) >= 0)
+        {
+            changing ? type->_beltBox[b].Hide(_shape, level) : type->_beltBox[b].Unhide(_shape, level);
+        }
+        for (int i = 0; i < type->_beltRounds[b].Size(); i++)
+        {
+            changing || left < type->_beltRoundNumber[b][i] ? type->_beltRounds[b][i].Hide(_shape, level)
+                                                             : type->_beltRounds[b][i].Unhide(_shape, level);
+        }
     }
 
     Matrix4 transform(MIdentity);
@@ -2351,6 +2414,12 @@ void Car::UnloadSound()
 Matrix4 Car::InsideCamera(CameraType camType) const
 {
     Matrix4 transf;
+    // a turret's sight (the BRDM-2's 1PZ-2): its eye (gunnerview), turning and
+    // elevating with the guns, as a tank's
+    if (camType == CamGunner && HasTurret() && HasFireControl() && GetOpticsCamera(transf, camType))
+    {
+        return transf;
+    }
     if (!GetProxyCamera(transf, camType))
     {
         Vector3 pos = Type()->_pilotPos;
@@ -2388,6 +2457,12 @@ Vector3 Car::ExternalCameraPosition(CameraType camType) const
 int Car::InsideLOD(CameraType camType) const
 {
     int level = -1;
+    // a turret's sight with a fire control (the BRDM-2's 1PZ-2): not the
+    // hull's inside (the outside model, left out: HidesSelfInOptics)
+    if (HidesSelfInOptics())
+    {
+        return 0;
+    }
     // Note: select level based on proxy camera
     if (level < 0)
     {
@@ -2441,7 +2516,23 @@ void Car::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
 {
     base::Draw(level, clipFlags, pos);
 
-    Type()->_plateInfos.Draw(level, clipFlags, pos, GetPlateNumber());
+    if (!(GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this && HidesSelfInOptics()))
+    {
+        Type()->_plateInfos.Draw(level, clipFlags, pos, GetPlateNumber());
+    }
+}
+
+// The player gunner in a turret's sight with a fire control (the BRDM-2's
+// 1PZ-2): looking out through its periscope's head, above the turret, none of
+// its own vehicle (its roof's fittings, its guns) in the view
+bool Car::HidesSelfInOptics() const
+{
+    if (!HasTurret() || !HasFireControl())
+    {
+        return false;
+    }
+    AIUnit* unit = GWorld->FocusOn();
+    return unit && unit->GetPerson() == Gunner();
 }
 
 void Car::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, const Matrix4& invTransform,
