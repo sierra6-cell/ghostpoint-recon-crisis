@@ -1115,6 +1115,7 @@ fs::path GSightFolder;
 // saved as <mod>\models\<file>.p3d is put in the mod instead. Empty: off.
 fs::path GModelFolder;
 bool GMi8Built = false; // (BuildMi8 made the Mi-8: its config written)
+bool GMi24Built = false, GMi24PBuilt = false; // (BuildMi24 made gr_mi24v, gr_mi24p)
 bool GTankSightBuilt = false; // (BuildTankSightOverlay: the M1's and M60's sight without its reticle)
 // the static NSV's seated gunner (his proxy's origin) from the gun's pivot, the
 // gun pointing -z: the Mi-8's door gunner sits the same way at his gun
@@ -8055,6 +8056,550 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
     return true;
 }
 
+namespace Mi24
+{
+// What mi24_P.blend changed from mi24_hind.blend (the stock Hind as imported),
+// written for BuildMi24:
+//   B lo hi            the first LOD's box (Blender's frame)
+//   R tex x y z        a face of the first LOD taken off: its texture, middle
+//   T n stem|path      a texture
+//   A obj tex (x y z u v nx ny nz)*3   a triangle put on (the first LOD's
+//                      new faces, the 30 mm barrels)
+//   G lo hi            a barrel's box
+//   H x y z x y z      a point of the pilot's view moved (from, to)
+const char* DumpScript = R"PY(
+import bpy, sys, os, re
+from collections import defaultdict
+argv = sys.argv[sys.argv.index("--") + 1:]
+stock_path, out = argv[0], argv[1]
+lines = []
+textures = {}
+def tex_of(mat):
+    if mat and mat.use_nodes:
+        for n in mat.node_tree.nodes:
+            if n.type == 'TEX_IMAGE' and n.image:
+                path = bpy.path.abspath(n.image.filepath) if n.image.filepath else ""
+                key = (n.image.name, path)
+                if key not in textures:
+                    textures[key] = len(textures)
+                    lines.append("T %d %s|%s" % (textures[key], stem(mat), path))
+                return textures[key]
+    return -1
+def stem(mat):
+    if mat and mat.use_nodes:
+        for n in mat.node_tree.nodes:
+            if n.type == 'TEX_IMAGE' and n.image:
+                s = re.sub(r"\.\d{3}$", "", n.image.name.lower())
+                for ext in (".paa", ".pac", ".png", ".tga", ".jpg"):
+                    if s.endswith(ext):
+                        s = s[:-4]
+                return s
+    return (mat.name.lower() if mat else "-")
+def faces(ob):
+    m = ob.matrix_world
+    res = []
+    for p in ob.data.polygons:
+        mat = ob.material_slots[p.material_index].material if p.material_index < len(ob.material_slots) else None
+        c = m @ p.center
+        res.append((stem(mat), round(c.x, 3), round(c.y, 3), round(c.z, 3)))
+    return res
+edited = {o.name: o for o in bpy.data.objects}
+with bpy.data.libraries.load(stock_path) as (src, dst):
+    wanted = [n for n in src.objects if n.startswith("mi24_hind_LOD0") or n.startswith("mi24_hind_LOD8")]
+    dst.objects = list(wanted)
+stock = dict(zip(wanted, dst.objects))
+lod0 = edited["mi24_hind_LOD0_1m"]
+vs = [lod0.matrix_world @ v.co for v in lod0.data.vertices]
+lines.append("B %r %r %r %r %r %r" % tuple([min(v[i] for v in vs) for i in range(3)] + [max(v[i] for v in vs) for i in range(3)]))
+def near(lst, c, tol=0.004):
+    return any(abs(a[0]-c[0]) < tol and abs(a[1]-c[1]) < tol and abs(a[2]-c[2]) < tol for a in lst)
+idx = defaultdict(list)
+for f in faces(lod0):
+    idx[f[0]].append(f[1:])
+sidx = defaultdict(list)
+for f in faces(stock["mi24_hind_LOD0_1m"]):
+    sidx[f[0]].append(f[1:])
+    lines.append("R %s %r %r %r %d" % (f + (0 if near(idx[f[0]], f[1:]) else 1,)))
+def dump_tris(ob, only_new):
+    m = ob.matrix_world
+    nm = m.to_3x3().inverted().transposed()
+    me = ob.data
+    me.calc_loop_triangles()
+    uv = me.uv_layers.active.data if me.uv_layers.active else None
+    flip = m.determinant() < 0
+    for t in me.loop_triangles:
+        mat = ob.material_slots[t.material_index].material if t.material_index < len(ob.material_slots) else None
+        if only_new:
+            c = m @ me.polygons[t.polygon_index].center
+            if near(sidx[stem(mat)], (round(c.x, 3), round(c.y, 3), round(c.z, 3))):
+                continue
+        parts = [tex_of(mat)]
+        loops = list(t.loops)
+        if flip:
+            loops = [loops[0], loops[2], loops[1]]
+        for l in loops:
+            v = m @ me.vertices[me.loops[l].vertex_index].co
+            u, w = uv[l].uv if uv else (0.0, 0.0)
+            n = (nm @ me.corner_normals[l].vector).normalized()
+            parts += [v.x, v.y, v.z, u, w, n.x, n.y, n.z]
+        lines.append("A %s %s" % (ob.name.split(".")[0], " ".join(repr(x) for x in parts)))
+dump_tris(lod0, True)
+for ob in bpy.data.objects:
+    if ob.type == 'MESH' and ob.name.lower().startswith("30mmbarrel"):
+        dump_tris(ob, False)
+        vs = [ob.matrix_world @ v.co for v in ob.data.vertices]
+        lines.append("G %r %r %r %r %r %r" % tuple([min(v[i] for v in vs) for i in range(3)] + [max(v[i] for v in vs) for i in range(3)]))
+ec, sc = edited.get("mi24_hind_LOD8_1100m"), stock.get("mi24_hind_LOD8_1100m")
+if sc:
+    vs = [sc.matrix_world @ v.co for v in sc.data.vertices]
+    lines.append("C %r %r %r %r %r %r" % tuple([min(v[i] for v in vs) for i in range(3)] + [max(v[i] for v in vs) for i in range(3)]))
+if ec and sc and len(ec.data.vertices) == len(sc.data.vertices):
+    for a, b in zip(sc.data.vertices, ec.data.vertices):
+        pa, pb = sc.matrix_world @ a.co, ec.matrix_world @ b.co
+        if (pa - pb).length > 0.0005:
+            lines.append("H %r %r %r %r %r %r" % (pa.x, pa.y, pa.z, pb.x, pb.y, pb.z))
+with open(out, "w", encoding="utf-8") as f:
+    f.write("\n".join(lines) + "\n")
+)PY";
+} // namespace Mi24
+
+// The Mi-24s from the stock Hind (data3d\mi24_hind.p3d) and Yev's
+// mi24_P.blend (the models folder; mi24_hind.blend beside it, the stock as
+// imported, to see what changed): gr_mi24v.p3d, the stock Hind (the Mi-24V)
+// with the pilot's HUD glass where mi24_P.blend's cockpit has it; gr_mi24p.p3d,
+// the Mi-24P: the chin turret taken off in every view (the first LOD's faces
+// taken off, the other LODs' faces of their textures about them), the first
+// LOD's new faces and the 30 mm barrels put on, the gun's muzzle and breech
+// (usti hlavne, konec hlavne) at the barrels. Both true if made.
+bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    builtP = false;
+    const fs::path stock = data3d / "mi24_hind.p3d";
+    const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_P.blend";
+    const fs::path stockBlend = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_hind.blend";
+    if (!fs::exists(stock) || blend.empty() || !fs::exists(blend) || !fs::exists(stockBlend))
+    {
+        std::cout << "Mi-24: no mi24_P.blend and mi24_hind.blend in the models folder, the stock Hind kept" << std::endl;
+        return false;
+    }
+    const fs::path blender = FindBlender();
+    if (blender.empty())
+    {
+        std::cerr << "  warning: Blender not found, the stock Hind kept" << std::endl;
+        return false;
+    }
+    const fs::path work = staging.parent_path() / "mi24parts";
+    fs::create_directories(work);
+    const fs::path script = work / "mi24_dump.py", dump = work / "mi24.txt";
+    std::ofstream(script) << Mi24::DumpScript;
+    fs::remove(dump);
+    const std::string command = "\"\"" + blender.string() + "\" -b \"" + blend.string() + "\" --python \"" + script.string() +
+                                "\" -- \"" + stockBlend.string() + "\" \"" + dump.string() + "\" > \"" +
+                                (work / "blender.log").string() + "\" 2>&1\"";
+    if (std::system(command.c_str()) != 0 || !fs::exists(dump))
+    {
+        std::cerr << "  warning: Blender could not read " << blend.string() << ", the stock Hind kept" << std::endl;
+        return false;
+    }
+    struct Removed
+    {
+        std::string texture;
+        float p[3];
+        bool gone = false;
+    };
+    struct Corner
+    {
+        float p[3], u, v, n[3];
+    };
+    struct Tri
+    {
+        std::string object;
+        int texture;
+        Corner c[3];
+    };
+    std::vector<Removed> removed;
+    std::vector<Tri> added;
+    std::map<int, std::string> stems;
+    std::vector<std::array<float, 6>> barrels, moves;
+    float boxHi[3] = {0, 0, 0}, viewHi[3] = {0, 0, 0};
+    bool hasBox = false, hasViewBox = false;
+    {
+        std::ifstream in(dump);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            if (line.size() < 2)
+            {
+                continue;
+            }
+            std::istringstream s(line.substr(2));
+            switch (line[0])
+            {
+                case 'B':
+                {
+                    float lo[3];
+                    s >> lo[0] >> lo[1] >> lo[2] >> boxHi[0] >> boxHi[1] >> boxHi[2];
+                    hasBox = true;
+                    break;
+                }
+                case 'R':
+                {
+                    Removed r;
+                    int flag = 0;
+                    s >> r.texture >> r.p[0] >> r.p[1] >> r.p[2] >> flag;
+                    r.gone = flag != 0;
+                    removed.push_back(r);
+                    break;
+                }
+                case 'T':
+                {
+                    int n = 0;
+                    s >> n;
+                    std::string rest;
+                    std::getline(s >> std::ws, rest);
+                    stems[n] = Lower(rest.substr(0, rest.find('|')));
+                    break;
+                }
+                case 'A':
+                {
+                    Tri t;
+                    s >> t.object >> t.texture;
+                    for (auto& c : t.c)
+                    {
+                        s >> c.p[0] >> c.p[1] >> c.p[2] >> c.u >> c.v >> c.n[0] >> c.n[1] >> c.n[2];
+                    }
+                    added.push_back(t);
+                    break;
+                }
+                case 'C':
+                {
+                    float lo[3];
+                    s >> lo[0] >> lo[1] >> lo[2] >> viewHi[0] >> viewHi[1] >> viewHi[2];
+                    hasViewBox = true;
+                    break;
+                }
+                case 'G':
+                case 'H':
+                {
+                    std::array<float, 6> a{};
+                    for (auto& x : a)
+                    {
+                        s >> x;
+                    }
+                    (line[0] == 'G' ? barrels : moves).push_back(a);
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+    }
+    if (!hasBox)
+    {
+        std::cerr << "  warning: " << blend.string() << " has no mi24_hind_LOD0_1m, the stock Hind kept" << std::endl;
+        return false;
+    }
+    // Blender's frame to the file's: as the Mi-8's (the first LOD's box tops)
+    float offset[3] = {0, 0, 0};
+    {
+        const std::vector<MLOD::WriterLod> probe = MLOD::OdolToMlod(stock.string());
+        std::vector<bool> proxy(probe.front().points.size(), false);
+        for (const auto& s : probe.front().selections)
+        {
+            for (size_t p = 0; s.name.rfind("proxy:", 0) == 0 && p < s.pointWeights.size() && p < proxy.size(); p++)
+            {
+                proxy[p] = proxy[p] || s.pointWeights[p] > 0;
+            }
+        }
+        float hi[3] = {-1e9f, -1e9f, -1e9f};
+        for (size_t i = 0; i < probe.front().points.size(); i++)
+        {
+            if (!proxy[i])
+            {
+                const auto& p = probe.front().points[i];
+                hi[0] = std::max(hi[0], p.x), hi[1] = std::max(hi[1], p.y), hi[2] = std::max(hi[2], p.z);
+            }
+        }
+        const float blendHi[3] = {boxHi[0], boxHi[2], boxHi[1]};
+        for (int k = 0; k < 3; k++)
+        {
+            offset[k] = hi[k] - blendHi[k];
+        }
+    }
+    auto toFile = [&](const float* b) { return MLOD::WriterLod::Point{b[0] + offset[0], b[2] + offset[1], b[1] + offset[2], 0}; };
+    auto stemOf = [](const std::string& texture)
+    {
+        std::string t = Lower(texture);
+        std::replace(t.begin(), t.end(), '\\', '/');
+        return fs::path(t).stem().string();
+    };
+    // the pilot's view's points moved (the HUD's glass): each nearest the
+    // stock's, within 3 mm (the import re-centred each LOD: the view's own
+    // frame, by its box's tops)
+    auto moveHud = [&](std::vector<MLOD::WriterLod>& lods)
+    {
+        int moved = 0;
+        for (auto& lod : lods)
+        {
+            if (std::fabs(lod.resolution - 1100) > 1 || !hasViewBox)
+            {
+                continue;
+            }
+            std::vector<bool> proxy(lod.points.size(), false);
+            for (const auto& s : lod.selections)
+            {
+                for (size_t p = 0; s.name.rfind("proxy:", 0) == 0 && p < s.pointWeights.size() && p < proxy.size(); p++)
+                {
+                    proxy[p] = proxy[p] || s.pointWeights[p] > 0;
+                }
+            }
+            float hi[3] = {-1e9f, -1e9f, -1e9f};
+            for (size_t i = 0; i < lod.points.size(); i++)
+            {
+                if (!proxy[i])
+                {
+                    hi[0] = std::max(hi[0], lod.points[i].x), hi[1] = std::max(hi[1], lod.points[i].y),
+                    hi[2] = std::max(hi[2], lod.points[i].z);
+                }
+            }
+            float view[3] = {hi[0] - viewHi[0], hi[1] - viewHi[2], hi[2] - viewHi[1]};
+            // (the tops are only near: the view's file has parts its import has
+            // not; the frame the moved points' stock places fit best, within 2 m)
+            if (!moves.empty())
+            {
+                auto fits = [&](const float* off, const float* b)
+                {
+                    const float f[3] = {b[0] + off[0], b[2] + off[1], b[1] + off[2]};
+                    for (const auto& q : lod.points)
+                    {
+                        if (std::fabs(q.x - f[0]) < 0.003f && std::fabs(q.y - f[1]) < 0.003f && std::fabs(q.z - f[2]) < 0.003f)
+                        {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                int best = 0;
+                float bestOff[3] = {view[0], view[1], view[2]};
+                const auto& h0 = moves.front();
+                for (const auto& p : lod.points)
+                {
+                    const float cand[3] = {p.x - h0[0], p.y - h0[2], p.z - h0[1]};
+                    if (std::fabs(cand[0] - view[0]) > 2 || std::fabs(cand[1] - view[1]) > 2 || std::fabs(cand[2] - view[2]) > 2)
+                    {
+                        continue;
+                    }
+                    int count = 0;
+                    for (const auto& m : moves)
+                    {
+                        count += fits(cand, m.data()) ? 1 : 0;
+                    }
+                    if (count > best)
+                    {
+                        best = count, bestOff[0] = cand[0], bestOff[1] = cand[1], bestOff[2] = cand[2];
+                    }
+                }
+                view[0] = bestOff[0], view[1] = bestOff[1], view[2] = bestOff[2];
+            }
+            auto inView = [&](const float* b) { return MLOD::WriterLod::Point{b[0] + view[0], b[2] + view[1], b[1] + view[2], 0}; };
+            for (const auto& m : moves)
+            {
+                const auto from = inView(m.data()), to = inView(m.data() + 3);
+                for (auto& p : lod.points)
+                {
+                    if (std::fabs(p.x - from.x) < 0.003f && std::fabs(p.y - from.y) < 0.003f && std::fabs(p.z - from.z) < 0.003f)
+                    {
+                        p.x = to.x, p.y = to.y, p.z = to.z;
+                        moved++;
+                    }
+                }
+            }
+        }
+        return moved;
+    };
+    auto write = [&](const std::vector<MLOD::WriterLod>& lods, const char* name)
+    {
+        const auto bytes = MLOD::WriteMlod(lods);
+        std::ofstream(data3d / name, std::ios::binary | std::ios::trunc)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+    // the Mi-24V: the stock Hind, its HUD as the Mi-24P's
+    {
+        std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
+        const int moved = moveHud(lods);
+        write(lods, "gr_mi24v.p3d");
+        std::cout << "Mi-24V: the stock Hind, its HUD's glass moved (" << moved << " points)" << std::endl;
+    }
+    // the Mi-24P
+    std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
+    moveHud(lods);
+    // (a stem's texture in the game: the stock models', else data\)
+    std::map<std::string, std::string> textureOf;
+    for (const fs::path& model : {stock, data3d / "mi17_hip.p3d"})
+    {
+        if (!fs::exists(model))
+        {
+            continue;
+        }
+        for (const auto& lod : (model == stock ? lods : MLOD::OdolToMlod(model.string())))
+        {
+            for (const auto& f : lod.faces)
+            {
+                if (!f.texture.empty())
+                {
+                    textureOf.emplace(stemOf(f.texture), f.texture);
+                }
+            }
+        }
+    }
+    auto gameTexture = [&](int index)
+    {
+        const std::string stem = stems.count(index) ? stems[index] : std::string();
+        return textureOf.count(stem) ? textureOf[stem] : std::string("data\\") + stem + ".pac";
+    };
+    // what goes: a face of a texture some of whose faces were taken off, if
+    // the nearest of the stock import's faces of its texture is one taken off
+    // (the import's geometry is not quite the game's, nor are the lower LODs)
+    std::set<std::string> removedTextures;
+    std::map<std::string, std::vector<std::pair<MLOD::WriterLod::Point, bool>>> stockFaces;
+    for (const auto& r : removed)
+    {
+        if (r.gone)
+        {
+            removedTextures.insert(Lower(r.texture));
+        }
+        stockFaces[Lower(r.texture)].push_back({toFile(r.p), r.gone});
+    }
+    int gone = 0, put = 0;
+    for (auto& lod : lods)
+    {
+        const bool visual = lod.resolution < 100;
+        const bool inside = lod.resolution > 950 && lod.resolution < 1300;
+        if (!visual && !inside)
+        {
+            continue;
+        }
+        const bool first = &lod == &lods.front();
+        std::vector<bool> drop(lod.faces.size(), false);
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            const auto& face = lod.faces[f];
+            if (face.vertices.empty() || !removedTextures.count(stemOf(face.texture)))
+            {
+                continue;
+            }
+            MLOD::WriterLod::Point c{0, 0, 0, 0};
+            for (const auto& v : face.vertices)
+            {
+                const auto& p = lod.points[v.point];
+                c.x += p.x / face.vertices.size(), c.y += p.y / face.vertices.size(), c.z += p.z / face.vertices.size();
+            }
+            float nearest = 1e9f;
+            bool nearestGone = false;
+            for (const auto& [p, wasGone] : stockFaces[stemOf(face.texture)])
+            {
+                const float d = std::hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+                if (d < nearest)
+                {
+                    nearest = d, nearestGone = wasGone;
+                }
+            }
+            drop[f] = nearestGone && nearest < (first ? 0.3f : 0.6f);
+        }
+        std::vector<MLOD::WriterFace> kept;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            if (!drop[f])
+            {
+                kept.push_back(lod.faces[f]);
+            }
+            else
+            {
+                gone++;
+            }
+        }
+        for (auto& s : lod.selections)
+        {
+            std::vector<bool> faces;
+            for (size_t f = 0; f < s.faces.size() && f < drop.size(); f++)
+            {
+                if (!drop[f])
+                {
+                    faces.push_back(s.faces[f]);
+                }
+            }
+            faces.resize(kept.size(), false);
+            s.faces = faces;
+        }
+        lod.faces = kept;
+        // the new faces: the first LOD's own, the barrels in every view
+        for (const auto& t : added)
+        {
+            if (!first && t.object.rfind("30mmBarrel", 0) != 0)
+            {
+                continue;
+            }
+            MLOD::WriterFace face;
+            face.texture = gameTexture(t.texture);
+            for (const auto& c : t.c)
+            {
+                MLOD::WriterVertex v;
+                v.point = static_cast<int>(lod.points.size());
+                v.normal = static_cast<int>(lod.normals.size());
+                v.u = c.u;
+                v.v = 1 - c.v;
+                lod.points.push_back(toFile(c.p));
+                lod.normals.push_back({c.n[0], c.n[2], c.n[1]});
+                face.vertices.push_back(v);
+            }
+            lod.faces.push_back(face);
+            put++;
+            for (auto& s : lod.selections)
+            {
+                s.pointWeights.resize(lod.points.size(), 0.0f);
+                s.faces.resize(lod.faces.size(), false);
+            }
+        }
+    }
+    // the gun at the barrels: its muzzle their front, its breech their back
+    if (!barrels.empty())
+    {
+        float front[3] = {0, 0, 0}, back[3] = {0, 0, 0};
+        for (const auto& b : barrels)
+        {
+            const float x = (b[0] + b[3]) * 0.5f / barrels.size(), z = (b[2] + b[5]) * 0.5f / barrels.size();
+            front[0] += x, front[2] += z, back[0] += x, back[2] += z;
+            front[1] += b[1] / barrels.size(), back[1] += b[4] / barrels.size();
+        }
+        const auto muzzle = toFile(front), breech = toFile(back);
+        for (auto& lod : lods)
+        {
+            if (std::fabs(lod.resolution - 1e15f) > 1e13f)
+            {
+                continue;
+            }
+            for (const auto& s : lod.selections)
+            {
+                const bool isMuzzle = Lower(s.name) == "usti hlavne", isBreech = Lower(s.name) == "konec hlavne";
+                for (size_t p = 0; (isMuzzle || isBreech) && p < s.pointWeights.size() && p < lod.points.size(); p++)
+                {
+                    if (s.pointWeights[p] > 0)
+                    {
+                        const auto& to = isMuzzle ? muzzle : breech;
+                        lod.points[p].x = to.x, lod.points[p].y = to.y, lod.points[p].z = to.z;
+                    }
+                }
+            }
+        }
+        std::cout << "Mi-24P: the 30 mm's muzzle at (" << muzzle.x << ", " << muzzle.y << ", " << muzzle.z << ")" << std::endl;
+    }
+    write(lods, "gr_mi24p.p3d");
+    std::cout << "Mi-24P: the chin turret taken off (" << gone << " faces), " << put << " faces put on" << std::endl;
+    builtP = true;
+    return true;
+}
+
 // The M1's and the M60's gunner sight without its printed reticle: the stock
 // tank gunner's overlay (optika_tank_gunner) keeping only its eyepiece
 // (puskohled_lh), as data3d\optika_tank_fc.p3d. The engine draws the fire
@@ -8323,6 +8868,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
 
     BuildT72(grDir, cwaDir, data3d, staging);
     GMi8Built = BuildMi8(data3d, staging);
+    GMi24Built = BuildMi24(data3d, staging, GMi24PBuilt);
     GTankSightBuilt = BuildTankSightOverlay(data3d);
     BuildGoggles(data3d, staging);
 
@@ -17137,7 +17683,23 @@ void SetupMod(CLI::App& gr)
                                  "\t\tmagazines[]={\"GP_YakB12_7\",\"HellfireLauncherHind\",\"Rocket57x64\"};\n"
                                  "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n"
                                  "\t\tmapScreen=\"data\\hind_pilot_palubkab.paa\";\n"
-                                 "\t\tmapScreenUV[]={0.404,0.33,0.921,0.662};\n\t\tmapScreenAspect=1.22;\n\t};\n";
+                                 "\t\tmapScreenUV[]={0.404,0.33,0.921,0.662};\n\t\tmapScreenAspect=1.22;\n";
+                        // (its own model, the HUD's glass as the Mi-24P's: BuildMi24)
+                        if (GMi24Built)
+                        {
+                            final << "\t\tmodel=\"gr_mi24v\";\n";
+                        }
+                        final << "\t};\n";
+                        // the Mi-24P (mi24_P.blend: BuildMi24): no chin turret, the GSh-30K
+                        // fixed on its right side, the pilot's (fixedGun; pilotSight 2, his
+                        // moving reticle the cannon's too); the gunner's turret his sight
+                        if (GMi24PBuilt)
+                        {
+                            final << "\tclass GR_Mi24P: Mi24\n\t{\n\t\tdisplayName=\"Mi-24P\";\n\t\tmodel=\"gr_mi24p\";\n"
+                                     "\t\tfixedGun=1;\n\t\tpilotSight=2;\n"
+                                     "\t\tweapons[]={\"GP_GSh30\",\"HellfireLauncherHind\",\"Rocket57x64\"};\n"
+                                     "\t\tmagazines[]={\"GP_GSh30\",\"HellfireLauncherHind\",\"Rocket57x64\"};\n\t};\n";
+                        }
                         // the AH-1's pilot's head-up display, an AH-1F's (pilotSight 3:
                         // Transport::DrawAH1Hud), on the HUD's glass in its cockpit
                         final << "\tclass Cobra: Helicopter\n\t{\n\t\tpilotSight=3;\n"
@@ -17224,6 +17786,12 @@ void SetupMod(CLI::App& gr)
                                  "\tclass GP_YakB12_7: MachineGun12_7\n\t{\n\t\tdisplayName=\"12.7mm YakB\";\n"
                                  "\t\tdisplayNameMagazine=\"12.7mm YakB\";\n\t\tshortNameMagazine=\"12.7mm\";\n"
                                  "\t\tcount=1470;\n\t\treloadTime=0.014;\n\t\tinitSpeed=810;\n\t};\n";
+                        // the Mi-24P's: the GSh-30K, twin-barrelled 30 mm (about 2,400 rounds
+                        // a minute, 250 rounds)
+                        final << "\tclass MachineGun30: MachineGun7_6\n\t{\n\t};\n\tclass MachineGun30E: MachineGun30\n\t{\n\t};\n"
+                                 "\tclass GP_GSh30: MachineGun30E\n\t{\n\t\tdisplayName=\"30mm GSh-30K\";\n"
+                                 "\t\tdisplayNameMagazine=\"30mm GSh-30K\";\n\t\tshortNameMagazine=\"30mm\";\n"
+                                 "\t\tcount=250;\n\t\treloadTime=0.025;\n\t\tinitSpeed=940;\n\t};\n";
                         final << "};\n";
                         std::ofstream(bin / "config-final.cpp") << final.str();
                     }
