@@ -258,6 +258,14 @@ std::vector<WriterLod> OdolToMlod(const std::string& path)
         {
             lod.mass = model.massArray;
         }
+        // (the file's mass kept per point of its source, not per vertex as
+        // here: the model's mass shared out over its points, else a rebuilt
+        // model has none, and its physics fail: a helicopter's goes NaN in
+        // flight)
+        else if (lod.resolution > 0.9e13f && lod.resolution < 1.1e13f && !lod.points.empty() && model.mass > 0)
+        {
+            lod.mass.assign(lod.points.size(), model.mass / static_cast<float>(lod.points.size()));
+        }
     }
     return lods;
 }
