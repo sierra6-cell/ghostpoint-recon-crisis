@@ -22,6 +22,9 @@ class HelicopterType: public TransportType
 	Vector3 _rocketLPos,_rocketRPos;
 
 	Vector3 _gunPos,_gunDir;
+	// (fixedGun: the gun fixed along the aircraft, fired from its own place: the
+	// Mi-24P's; the turret is the gunner's sight only)
+	bool _fixedGun = false;
 
 	AnimationAnimatedTexture _animFire;
 	// a door gun's belt (its rounds "round<N>", hidden as it runs out) and its
@@ -130,6 +133,8 @@ class Helicopter: public Transport
 	}
 
 	Matrix4 GunTransform() const;
+	// (where the gun shoots from: the turret's, else fixedGun's none)
+	Matrix4 ShootTransform() const;
 
 	protected:
 	float GetGlassBroken() const;

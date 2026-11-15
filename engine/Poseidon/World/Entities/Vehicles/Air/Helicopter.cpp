@@ -94,6 +94,10 @@ void HelicopterType::Load(const ParamEntry& par)
     base::Load(par);
 
     _turret.Load(par >> "Turret");
+    if (const ParamEntry* entry = par.FindEntry("fixedGun"))
+    {
+        _fixedGun = static_cast<int>(*entry) != 0;
+    }
 
     _enableSweep = par >> "enableSweep";
 
@@ -861,7 +865,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
     {
         if (_mGunClouds.Active() || _mGunFire.Active())
         {
-            Matrix4Val toWorld = Transform() * GunTransform();
+            Matrix4Val toWorld = Transform() * ShootTransform();
             Vector3Val dir = toWorld.Direction();
             Vector3 gunPos(VFastTransform, toWorld, Type()->_gunPos);
             _mGunClouds.Simulate(gunPos, Speed() * 0.7 + dir * 5.0, 0.35, deltaT);
@@ -1275,6 +1279,11 @@ void Helicopter::LimitVirtual(CameraType camType, float& heading, float& dive, f
             break;
         }
     */
+}
+
+Matrix4 Helicopter::ShootTransform() const
+{
+    return Type()->_fixedGun ? Matrix4(MIdentity) : GunTransform();
 }
 
 Matrix4 Helicopter::GunTransform() const

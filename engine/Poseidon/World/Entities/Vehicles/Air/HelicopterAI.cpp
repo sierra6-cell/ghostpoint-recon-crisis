@@ -146,7 +146,7 @@ Vector3 HelicopterAuto::GetWeaponDirection(int weapon) const
     }
     else
     {
-        return Transform().Rotate(GunTransform().Rotate(Type()->_gunDir));
+        return Transform().Rotate(ShootTransform().Rotate(Type()->_gunDir));
     }
 }
 
@@ -171,6 +171,10 @@ Vector3 HelicopterAuto::GetWeaponDirectionWanted(int weapon) const
     }
     else
     {
+        if (Type()->_fixedGun)
+        {
+            return Transform().Rotate(Type()->_gunDir);
+        }
         Vector3 dir = Type()->_turret._dir;
         Matrix3Val aim = _turret.GetAimWanted(Type()->_turret);
         return Transform().Rotate(aim * dir);
@@ -210,7 +214,7 @@ Vector3 HelicopterAuto::GetWeaponPoint(int weapon) const
         case AmmoShotBullet:
         case AmmoShotLaser:
         {
-            Matrix4Val shootTrans = GunTransform();
+            Matrix4Val shootTrans = ShootTransform();
             return shootTrans.FastTransform(Type()->_gunPos);
         }
         default:
@@ -996,7 +1000,7 @@ bool HelicopterAuto::FireWeapon(int weapon, TargetType* target)
         break;
         case AmmoShotBullet:
         {
-            Matrix4Val shootTrans = GunTransform();
+            Matrix4Val shootTrans = ShootTransform();
             fired =
                 FireMGun(weapon, shootTrans.FastTransform(Type()->_gunPos), shootTrans.Rotate(Type()->_gunDir), target);
         }
