@@ -1410,10 +1410,17 @@ Missile::Missile(EntityAI* parent, const AmmoType* type, Object* target)
     {
         auto jet = std::make_unique<CloudletSource>();
         jet->Load(Pars >> "CfgCloudlets" >> (type->manualControl ? "CloudletsMissileManual" : "CloudletsMissile"));
-        // (the two jets' smoke wider than a single motor's, so the trails, near
-        // together, run into one)
-        jet->SetSize(jet->GetCloudletSize() * 1.7f);
+        // (the two jets' smoke drawn as one trail down the body: wide and thin)
+        jet->SetSize(jet->GetCloudletSize() * 2.2f);
+        jet->SetAlpha(0.35f);
         _jets.push_back(std::move(jet));
+    }
+    if (type->exhaustPos.Size() > 0)
+    {
+        _launchCloud = std::make_unique<CloudletSource>();
+        _launchCloud->Load(Pars >> "CfgCloudlets" >> "CloudletsMissileManual");
+        _launchCloud->SetSize(_launchCloud->GetCloudletSize() * 3.0f);
+        _launchCloud->SetInterval(_launchCloud->GetInterval() * 0.4f);
     }
     if (type->maxControlRange < 1 || !target && !type->manualControl)
     {
@@ -1596,13 +1603,13 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                 // (each side nozzle's, blown out along it a little; drawn from
                 // nearer the body than the nozzles, the two trails close enough to
                 // run into one)
+                // (now one trail: down the body, between the nozzles)
                 const AmmoType* jetType = Type();
-                for (size_t j = 0; j < _jets.size() && static_cast<int>(j) < jetType->exhaustPos.Size(); j++)
+                if (jetType->exhaustPos.Size() > 0)
                 {
-                    const Vector3 nozzle = jetType->exhaustPos[j];
-                    const Point3 at = PositionModelToWorld(Vector3(nozzle.X() * 0.4f, nozzle.Y() * 0.4f, nozzle.Z()));
-                    const Vector3 out = DirectionModelToWorld(jetType->exhaustDir[j]) * 3.0f;
-                    _jets[j]->Simulate(at, cSpeed + out, deltaT);
+                    const Vector3 nozzle = jetType->exhaustPos[0];
+                    const Point3 at = PositionModelToWorld(Vector3(0, nozzle.Y(), nozzle.Z()));
+                    _jets[0]->Simulate(at, cSpeed, deltaT);
                 }
             }
 
@@ -1756,7 +1763,8 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                 // ground short of a low target: the error summed over the flight
                 // as well, the steady sag taken out (a real guidance unit's
                 // gravity bias)
-                constexpr float UpIntegralGain = 1.2f, UpIntegralMax = 0.06f;
+                // (gently: summed hard, it overshot, the missile weaving up and down)
+                constexpr float UpIntegralGain = 0.35f, UpIntegralMax = 0.03f;
                 _upIntegral = std::clamp(_upIntegral + (rpn.Y() - rdn.Y()) * deltaT, -UpIntegralMax, UpIntegralMax);
                 up += _upIntegral * 20 * UpIntegralGain;
             }
@@ -1944,6 +1952,21 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                      Speed().X(), Speed().Y(), Speed().Z());
         }
         _flown += deltaT;
+        // (a two-jet missile's launch smoke: where it left, and thrown back
+        // behind the launcher some 7 m, over its first half second)
+        if (_launchCloud)
+        {
+            if (!_launchSet)
+            {
+                _launchPos = Position();
+                _launchDir = Direction();
+                _launchSet = true;
+            }
+            if (_flown < 0.6f)
+            {
+                _launchCloud->Simulate(_launchPos - _launchDir * (_flown * 12.0f), VUp * 0.5f, deltaT);
+            }
+        }
         if (std::getenv("GPDBG_SHOT") && static_cast<int>(_flown * 4) != static_cast<int>((_flown - deltaT) * 4))
         {
             LOG_INFO(AI, "GPDBG missile at {:.2f} s: {:.1f} {:.1f} {:.1f}", _flown, Position().X(), Position().Y(), Position().Z());

@@ -5,6 +5,7 @@
 #include <Poseidon/Graphics/Rendering/Lighting/Material.hpp>
 #include <Poseidon/Graphics/Textures/TextureBank.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
+#include <Poseidon/Foundation/Common/Filenames.hpp>
 #include <Poseidon/World/Scene/Object.hpp>
 #include <vector>
 #include <algorithm>
@@ -470,6 +471,21 @@ LODShapeWithShadow* convertToLODShape(const Poseidon::Model::Model& model, bool 
         }
         else
         {
+            // (the selections CfgModels names for it, or its default's, section
+            // aware first, as an MLOD's load always did: a selection shown and
+            // hidden on its own, a rotor's still and blurred blades, keeps sections
+            // of its own even where it shares a texture with something else)
+            if (Pars.FindEntry("CfgModels"))
+            {
+                const ParamEntry& notes = Pars >> "CfgModels";
+                char shortName[256];
+                GetFilename(shortName, shape->GetName());
+                while (strpbrk(shortName, " -/()"))
+                {
+                    *strpbrk(shortName, " -/()") = '_';
+                }
+                shape->_lods[i]->DefineSections(notes.FindEntry(shortName) ? notes >> shortName : notes >> "default");
+            }
             shape->_lods[i]->FindSections();
         }
 

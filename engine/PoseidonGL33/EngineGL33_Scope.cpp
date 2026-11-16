@@ -589,12 +589,35 @@ uniform vec4 rect;
 uniform vec2 pos;
 uniform vec2 size;
 uniform vec2 strip;
+uniform float heading;   // radians from north
+uniform float headingUp; // > 0.5: the moving map turned to the heading, the aircraft fixed low on it
 out vec4 fragColor;
 void main()
 {
     vec2 uv = gl_FragCoord.xy / size;
     vec4 c = textureLod(image, uv, 0.0);
     vec2 l = (uv - rect.xy) / (rect.zw - rect.xy);
+    if (headingUp > 0.5 && l.x >= 0.0 && l.y >= 0.0 && l.x <= 1.0 && l.y <= 1.0)
+    {
+        // the screen's point from the aircraft (fixed a quarter up from the
+        // bottom), turned to the ground: its right the heading's right, up ahead
+        vec2 o = l - vec2(0.5, 0.75);
+        float s = sin(heading), k = cos(heading);
+        float ahead = -o.y, right = o.x;
+        vec2 en = 0.32 * vec2(right * k + ahead * s, -right * s + ahead * k); // (east, north) in sheets
+        vec2 m = pos + vec2(en.x, -en.y);
+        vec3 col = (m.x < 0.0 || m.y < 0.0 || m.x > 1.0 || m.y > 1.0) ? vec3(0.05) : texture(map, m).rgb;
+        // the aircraft: a helicopter's mark, its fuselage and rotor bar
+        vec2 px = 1.0 / ((rect.zw - rect.xy) * size);
+        vec2 d = abs(o);
+        bool body = d.x < 1.2 * px.x && o.y > -0.045 && o.y < 0.03;
+        bool rotor = d.y < 1.2 * px.y && d.x < 0.035;
+        bool tail = abs(o.y - 0.03) < 1.2 * px.y && d.x < 0.012;
+        if (body || rotor || tail)
+            col = vec3(0.95, 0.95, 0.95);
+        fragColor = vec4(col, c.a);
+        return;
+    }
     if (l.x >= 0.0 && l.y >= 0.0 && l.x <= 1.0 && l.y <= 1.0)
     {
         vec3 m = texture(map, l).rgb;
@@ -633,7 +656,8 @@ void EngineGL33::SetMapScreenImage(int w, int h, const unsigned char* rgba)
     GL33Bind::Invalidate();
 }
 
-void EngineGL33::ComposeMapScreen(const Texture* screen, const float rect[4], float u, float v)
+void EngineGL33::ComposeMapScreen(const Texture* screen, const float rect[4], float u, float v, float heading,
+                                  bool headingUp)
 {
     _mapScreen = nullptr;
     if (!screen || !_glContext || _mapUnavailable || !_mapImageTex)
@@ -687,6 +711,8 @@ void EngineGL33::ComposeMapScreen(const Texture* screen, const float rect[4], fl
                 static_cast<float>(MapScreenSize));
     // (the tapes about 4 mm wide on the 16 cm box)
     glUniform2f(glGetUniformLocation(_mapProgram, "strip"), 0.014f, 0.017f);
+    glUniform1f(glGetUniformLocation(_mapProgram, "heading"), heading);
+    glUniform1f(glGetUniformLocation(_mapProgram, "headingUp"), headingUp ? 1.0f : 0.0f);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, _mapImageTex);
     glBindSampler(1, 0);

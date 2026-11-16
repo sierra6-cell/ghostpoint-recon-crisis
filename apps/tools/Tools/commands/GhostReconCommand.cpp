@@ -9490,7 +9490,8 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     fs::create_directories(work);
     PboCommand::Extract(addon.string(), work.string(), "apac.p3d");
     PboCommand::Extract(addon.string(), work.string(), "apach_kokpit1.paa");
-    fs::path stock, mfd;
+    PboCommand::Extract(addon.string(), work.string(), "apach_kokpit2.paa");
+    fs::path stock, mfd, right;
     for (const auto& e : fs::recursive_directory_iterator(work))
     {
         const std::string name = Lower(e.path().filename().string());
@@ -9502,7 +9503,14 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
         {
             mfd = e.path();
         }
+        else if (name == "apach_kokpit2.paa")
+        {
+            right = e.path();
+        }
     }
+    // (the panel's pictures: where they show its background, left out)
+    const Poseidon::DecodedImage kokpit1 = mfd.empty() ? Poseidon::DecodedImage() : Poseidon::DecodePAAFile(mfd.string());
+    const Poseidon::DecodedImage kokpit2 = right.empty() ? Poseidon::DecodedImage() : Poseidon::DecodePAAFile(right.string());
     if (stock.empty() || mfd.empty())
     {
         std::cerr << "  warning: no apac.p3d or apach_kokpit1.paa in " << addon.string() << ", the AH-64D is left out"
@@ -9611,8 +9619,52 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
             }
         };
         const float uSeamLeft = 0.034f + (1.002f + seam) * 2.236f, uSeamRight = 0.919f - (-0.176f - seam) * 2.236f;
-        quad("apac\\apach_kokpit1.paa", 0, uSeamLeft, 0, 1, true, 0);
-        quad("apac\\apach_kokpit2.paa", uSeamRight, 1, 0, 1, false, 0);
+        // each half as a grid of small quads, the cells of the textures' flat
+        // grey background (outside the panel's own outline: round the
+        // coaming's curve at its top corners) left out
+        auto panel = [&](const std::string& texture, const Poseidon::DecodedImage& image, float u0, float u1, bool left)
+        {
+            constexpr int Cells = 32;
+            for (int j = 0; j < Cells; j++)
+            {
+                for (int i = 0; i < Cells; i++)
+                {
+                    const float a0 = u0 + (u1 - u0) * i / Cells, a1 = u0 + (u1 - u0) * (i + 1) / Cells;
+                    const float b0 = static_cast<float>(j) / Cells, b1 = static_cast<float>(j + 1) / Cells;
+                    if (image.valid())
+                    {
+                        // (the cell's texels: flat, light and grey, the background)
+                        double sum = 0, sum2 = 0, chroma = 0;
+                        int n = 0;
+                        const int x0 = static_cast<int>(a0 * image.width), x1 = std::max(x0 + 1, static_cast<int>(a1 * image.width));
+                        const int y0 = static_cast<int>(b0 * image.height), y1 = std::max(y0 + 1, static_cast<int>(b1 * image.height));
+                        for (int y = y0; y < y1 && y < image.height; y++)
+                        {
+                            for (int x = x0; x < x1 && x < image.width; x++)
+                            {
+                                const uint8_t* p = &image.rgba[(static_cast<size_t>(y) * image.width + x) * 4];
+                                const double l = (0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2]) / 255.0;
+                                sum += l;
+                                sum2 += l * l;
+                                chroma += (std::max({p[0], p[1], p[2]}) - std::min({p[0], p[1], p[2]})) / 255.0;
+                                n++;
+                            }
+                        }
+                        if (n > 0)
+                        {
+                            const double mean = sum / n, sd = std::sqrt(std::max(0.0, sum2 / n - mean * mean));
+                            if (mean > 0.6 && sd < 0.035 && chroma / n < 0.08)
+                            {
+                                continue;
+                            }
+                        }
+                    }
+                    quad(texture, a0, a1, b0, b1, left, 0);
+                }
+            }
+        };
+        panel("apac\\apach_kokpit1.paa", kokpit1, 0, uSeamLeft, true);
+        panel("apac\\apach_kokpit2.paa", kokpit2, uSeamRight, 1, false);
         quad("gr\\ah64d\\mfd_l.paa", 0.555f, 0.879f, 0.426f, 0.793f, true, 0.002f);
         for (auto& s : lod.selections)
         {
@@ -13563,7 +13615,8 @@ const char* GuidedAmmoConfig =
     "\tclass GR_SpigotAmmo: AT3\n\t{\n\t\thit=600;\n\t\tmclos=0;\n\t\tmanualControl=1;\n\t\tirLock=0;\n"
     "\t\tmaxControlRange=2500;\n\t\tmaxSpeed=185;\n\t\tmaneuvrability=8;\n\t};\n"
     "\tclass GR_TOWAmmo: Hellfire\n\t{\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n\t\tmaxControlRange=3750;\n"
-    "\t\tmaxSpeed=280;\n\t\tmaneuvrability=10;\n\t};\n"
+    // (steered gently: at 10 it weaved up and down about the sight line)
+    "\t\tmaxSpeed=280;\n\t\tmaneuvrability=8;\n\t};\n"
     "\tclass GR_SvirAmmo: Hellfire\n\t{\n\t\thit=700;\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n"
     "\t\tmaxControlRange=4000;\n\t\tmaxSpeed=350;\n\t\tmaneuvrability=10;\n\t};\n"
     "\tclass AT6: Hellfire\n\t{\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n\t\tmaxControlRange=5000;\n"
@@ -20020,6 +20073,9 @@ void SetupMod(CLI::App& gr)
                                      "\tclass GR_BRDM2: BRDM\n\t{\n\t\tdisplayName=\"BRDM-2\";\n\t\tmodel=\"gr_brdm2\";\n"
                                      "\t\thasGunner=1;\n\t\tgunnerAction=\"ManActZSUGunner\";\n"
                                      "\t\tgunnerInAction=\"ManActZSUGunner\";\n\t\tforceHideGunner=1;\n"
+                                     // (an armoured car's crew's panel: its weapons, rounds
+                                     // and range, as a tank's; a car's shows none)
+                                     "\t\tunitInfoType=\"UnitInfoTank\";\n"
                                      "\t\ttransportSoldier=2;\n\t\tthreat[]={0.8,0.7,0.5};\n\t\tcost=250000;\n"
                                      "\t\tweapons[]={\"GP_KPVT\",\"GP_PKT\",\"CarHorn\"};\n"
                                      "\t\tmagazines[]={\"GP_KPVT\",\"GP_KPVT\",\"GP_PKT\",\"GP_PKT\"};\n"
@@ -20051,7 +20107,8 @@ void SetupMod(CLI::App& gr)
                                  "\t\tdriverAction=\"ManActAH1Pilot\";\n\t\tgunnerAction=\"ManActAH1Gunner\";\n"
                                  "\t\tpipScreen=\"data\\blck_sum.pac\";\n"
                                  "\t\tpipScreenUV[]={0.22,0.174,0.829,0.873};\n\t\tpipFov=0.1;\n"
-                                 "\t\tpipThermalColor[]={0.35,1,0.3};\n"
+                                 // (by day its TV in black and white; through the FLIR, green)
+                                 "\t\tpipThermalColor[]={0.35,1,0.3};\n\t\tpipMono=1;\n"
                                  // (its screen small: fewer scanlines, so they show)
                                  "\t\tpipScanlines[]={36,0.4};\n"
                                  // (its pilot, posed as the Cobra's, sat low: raised)
@@ -20066,7 +20123,10 @@ void SetupMod(CLI::App& gr)
                                      "\t\tpipScreenUV[]={0.555,0.426,0.879,0.793};\n\t\tpipFov=0.1;\n"
                                      "\t\tpipThermalColor[]={1,1,1};\n\t\tpipScanlines[]={60,0.25};\n"
                                      "\t\tmapScreen=\"apac\\apach_kokpit2.paa\";\n"
-                                     "\t\tmapScreenUV[]={0.074,0.426,0.398,0.793};\n\t\tmapScreenAspect=1.04;\n\t};\n";
+                                     "\t\tmapScreenUV[]={0.074,0.426,0.398,0.793};\n\t\tmapScreenAspect=1.04;\n"
+                                     // (its TSD: heading up, the aircraft fixed low on it; its TV
+                                     // by day black and white, its FLIR grey)
+                                     "\t\tmapScreenHeadingUp=1;\n\t\tpipMono=1;\n\t};\n";
                         }
                         // the Mi-24's pilot's gunsight: its fixed reticle, the rockets' moving
                         // one, the gunner's missile's, a tone once laid on it (pilotSight:
@@ -20111,7 +20171,7 @@ void SetupMod(CLI::App& gr)
                         // cockpit (its kiowa_mfd1 faces, the quarter of the texture the left
                         // screen shows) showing what his sight sees (pipScreen: World::DrawPipScreen)
                         final << "\tclass OH58: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n"
-                                 "\t\tpipScreen=\"oh58\\kiowa_mfd1.paa\";\n\t\tpipFov=0.12;\n"
+                                 "\t\tpipScreen=\"oh58\\kiowa_mfd1.paa\";\n\t\tpipFov=0.12;\n\t\tpipMono=1;\n"
                                  "\t\tpipScreenUV[]={0.002,0.002,0.501,0.502};\n\t};\n";
                         // the M1's and the M60's fire control (TransportFireControl.cpp): the
                         // laser rangefinder on the gunner's lights key, the M32 reticle drawn by
@@ -20263,6 +20323,19 @@ void SetupMod(CLI::App& gr)
                                  "\t\tsideAirFriction=0.0426;\n\t\ttimeToLive=35;\n\t\tmaxControlRange=10000;\n"
                                  "\t\tflightSpin=5;\n\t\tcorkscrew=0.5;\n\t\tcorkscrewSpin=1.5;\n"
                               << (GTowJets.empty() ? std::string() : "\t\tmodel=\"tow2\";\n" + GTowJets) << "\t};\n};\n";
+                        // the selections the engine shows and hides on their own in the
+                        // models the mod writes (MLODs: their sections split along them
+                        // as they load, ShapeAdapter): the helicopters' still and blurred
+                        // rotors (the Mi-24P's cannon barrels share the blades'
+                        // texture), the TOW's clamp and rounds
+                        final << "class CfgModels\n{\n\tclass Default\n\t{\n\t};\n";
+                        for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64d"})
+                        {
+                            final << "\tclass " << heli << ": Default\n\t{\n\t\tsections[]={\"velka vrtule staticka\","
+                                     "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\"};\n\t};\n";
+                        }
+                        final << "\tclass tow: Default\n\t{\n\t\tsections[]={\"lock_open\",\"lock_closed\",\"load_round\","
+                                 "\"fired_round\"};\n\t};\n};\n";
                         std::ofstream(bin / "config-final.cpp") << final.str();
                     }
                     const fs::path overlay = stagingRoot / "stock_classes.cpp";

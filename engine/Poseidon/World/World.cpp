@@ -398,8 +398,11 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         GEngine->SetPipScanlines(60, 0.4f);
     }
     {
+        // (black and white by day; through the FLIR its own tint, pipThermalColor)
         const ParamEntry* mono = par.FindEntry("pipMono");
-        GEngine->SetPipMono(mono && static_cast<int>(*mono) != 0);
+        const ParamEntry* flir = par.FindEntry("thermalOptics");
+        const bool thermalNow = flir && static_cast<int>(*flir) && _thermalMode != 0;
+        GEngine->SetPipMono(mono && static_cast<int>(*mono) != 0 && !thermalNow);
     }
     Matrix4 sight;
     sight.SetPosition(eye + dir * 1.5f);
@@ -863,7 +866,11 @@ void World::UpdateMapScreen(EntityAI* vehicle, bool show)
     const Vector3 pos = vehicle->Position();
     const float u = std::clamp((pos.X() - _mapArea[0]) / (_mapArea[2] - _mapArea[0]), 0.0f, 1.0f);
     const float v = std::clamp((pos.Z() - _mapArea[1]) / (_mapArea[3] - _mapArea[1]), 0.0f, 1.0f);
-    GEngine->ComposeMapScreen(_mapScreenTexture.GetRef(), rect, u, v);
+    // (a heading-up moving map, the AH-64D's: mapScreenHeadingUp)
+    const ParamEntry* headingUp = par.FindEntry("mapScreenHeadingUp");
+    const Vector3 facing = vehicle->Direction();
+    GEngine->ComposeMapScreen(_mapScreenTexture.GetRef(), rect, u, v, std::atan2(facing.X(), facing.Z()),
+                              headingUp && static_cast<int>(*headingUp) != 0);
 }
 
 // The view's shake. The player's own weapons, as hard as they hit: in a

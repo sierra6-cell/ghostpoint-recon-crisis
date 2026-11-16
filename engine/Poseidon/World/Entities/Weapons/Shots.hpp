@@ -258,6 +258,11 @@ private:
 	// (its side nozzles' jets: AmmoType exhausts; its spin and spiral)
 	std::vector<std::unique_ptr<CloudletSource>> _jets;
 	float _flown = 0;
+	// (a two-jet missile's launch: its smoke thick where it left and behind the
+	// launcher, thrown back by the launch motor; its trail after thin)
+	std::unique_ptr<CloudletSource> _launchCloud;
+	Vector3 _launchPos = VZero, _launchDir = VZero;
+	bool _launchSet = false;
 	Vector3 _spiral = VZero;
 
 	float _initTime,_thrustTime;

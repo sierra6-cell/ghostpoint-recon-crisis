@@ -43,6 +43,9 @@ constexpr float FireControlTrackTime = 1.5f;   // s of tracking the M60's lead i
 constexpr float FireControlRateTime = 0.35f;   // s the M1's turret rate is taken over
 constexpr float FireControlMaxLead = 0.02f;    // rad
 constexpr float T72LaserCooldown = 3.0f;       // s between the T-72B's lasings (the 1A40-1's shortened)
+// the laser's red mark (and so where it ranges): a little below and right of
+// the aiming chevron's point, Soviet mils (+ right, + down)
+constexpr float T72LaserMark[2] = {1.5f, 2.5f};
 constexpr float MilsToRad = 6.2831853f / 6400; // NATO mils
 
 // the round's time of flight to `range` (drag as the engine's: speed loses
@@ -476,7 +479,7 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
     {
         GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), c, c);
         const bool flat = std::fabs(y1 - y0) < std::fabs(x1 - x0);
-        GEngine->DrawLine(Line2DPixel(x0 + (flat ? 0 : 1), y0 + (flat ? 1 : 0), x1 + (flat ? 0 : 1), y1 + (flat ? 1 : 0)), c, c);
+        // (thin, as the etched marks are: one pixel)
     };
     auto label = [&](float x, float y, const char* text, PackedColor c, float size = 1.6f)
     {
@@ -658,7 +661,7 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
         if (_fcLasedAt < 0 || now - _fcLasedAt >= T72LaserCooldown)
         {
             const PackedColor red(Color(1.0f, 0.12f, 0.08f, 1));
-            const float mx = cx, my = cy + 7.0f * sm, r = 1.0f * sm;
+            const float mx = cx + T72LaserMark[0] * sm, my = cy + T72LaserMark[1] * sm, r = 1.0f * sm;
             const int n = 16;
             for (int i = 0; i < n; i++)
             {
@@ -1881,7 +1884,14 @@ bool Transport::LaseRange()
     }
     const Camera& cam = *GScene->GetCamera();
     const Vector3 from = cam.Position();
-    const Vector3 dir = cam.Direction().Normalized();
+    // (the T-72B's laser along its red mark, a little off the chevron's point)
+    Vector3 dir = cam.Direction().Normalized();
+    if (Type()->_fireControl == 7)
+    {
+        const float toRad = 6.2831853f / 6000.0f;
+        dir = (dir + cam.DirectionAside() * (T72LaserMark[0] * toRad) - cam.DirectionUp() * (T72LaserMark[1] * toRad))
+                  .Normalized();
+    }
     const float maxRange = Type()->_laserRangeMax;
     // the ground, or the nearest thing before it (not this tank)
     Vector3 ground;

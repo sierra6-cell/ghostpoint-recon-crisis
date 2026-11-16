@@ -930,7 +930,12 @@ class Engine : public IGraphicsEngine
     /// The faces textured `screen` drawn with it and, in its part `rect`
     /// (u0 v0 u1 v1), the map, two strips crossing at (u, v) of the map over
     /// it; null: the faces as they are.
-    virtual void ComposeMapScreen(const Texture* screen, const float rect[4], float u, float v) {}
+    /// (`heading`, radians from north: a heading-up moving map when `headingUp`,
+    /// the aircraft fixed low in it; else the sheet north up with tapes across it)
+    virtual void ComposeMapScreen(const Texture* screen, const float rect[4], float u, float v, float heading = 0,
+                                  bool headingUp = false)
+    {
+    }
     // where on the screen's texture the picture goes (u0, v0, u1, v1; the rest dark)
     void SetPipScreenRect(float u0, float v0, float u1, float v1)
     {
