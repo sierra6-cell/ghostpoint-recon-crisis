@@ -1658,7 +1658,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
 #endif
     }
 
-    Entity* camInsideVehicle = nullptr;
+    // (held for the frame: a vehicle removed while it runs, as the mission
+    // editor starting, is not freed under the cockpit screen's look at it)
+    Ref<Entity> camInsideVehicle;
 
     if (_cameraOn != nullptr)
     {
@@ -2288,7 +2290,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
         // a cockpit screen showing the gunner's sight (config pipScreen), seen
         // from inside the cockpit
         {
-            EntityAI* vehicle = dyn_cast<EntityAI>(camInsideVehicle);
+            EntityAI* vehicle = _camType == CamInternal && !_cameraEffect ? dyn_cast<EntityAI>(camInsideVehicle.GetRef()) : nullptr;
             const ParamEntry* screen = vehicle ? vehicle->GetType()->_par->FindEntry("pipScreen") : nullptr;
             const bool show = screen && _camType == CamInternal && !_showMap && IsDisplayEnabled() &&
                               _scene.GetLandscape() && !_cameraEffect && !_scopePip && !_nvPip;
