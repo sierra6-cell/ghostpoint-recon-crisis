@@ -873,9 +873,27 @@ static Vector3 AddFriction(Vector3Val force, Vector3Val friction)
 constexpr float LoadClampOpen = 0.05f, LoadCaseOut = 0.15f, LoadRoundIn = 0.45f, LoadRoundSeated = 0.85f,
                 LoadClampClosed = 0.92f;
 
+// the slot whose round is changed: the TOW's one; else the missile's (the BMP-1's
+// Malyutka beside its gun)
+int Tank::LoadSlot() const
+{
+    if (Type()->_loadCasing.GetLength() == 0)
+    {
+        for (int i = 0; i < NMagazineSlots(); i++)
+        {
+            const WeaponModeType* mode = GetWeaponMode(i);
+            if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile)
+            {
+                return i;
+            }
+        }
+    }
+    return SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
+}
+
 float Tank::LoadProgress() const
 {
-    const int selected = SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
+    const int selected = LoadSlot();
     const Magazine* magazine = selected < NMagazineSlots() ? GetMagazineSlot(selected)._magazine.GetRef() : nullptr;
     if (!magazine || magazine->_reloadMagazine <= 0 || _loadTotal <= 0)
     {
@@ -892,7 +910,7 @@ void Tank::ThrowLoadCase()
         return;
     }
     // (the change's whole time: what was left of it when it began)
-    const int selected = SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
+    const int selected = LoadSlot();
     const Magazine* magazine = selected < NMagazineSlots() ? GetMagazineSlot(selected)._magazine.GetRef() : nullptr;
     const float left = magazine ? magazine->_reloadMagazine : 0;
     if (left <= 0)
@@ -1846,7 +1864,15 @@ void Tank::Animate(int level)
         {
             open ? type->_loadLockClosed.Hide(_shape, level) : type->_loadLockClosed.Unhide(_shape, level);
         }
-        const bool gone = p >= LoadCaseOut && p < LoadRoundIn;
+        // (no spent case: fired, the rail bare until the next is in; none left)
+        bool spent = false;
+        if (type->_loadCasing.GetLength() == 0)
+        {
+            const int slot = LoadSlot();
+            const Magazine* magazine = slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+            spent = !magazine || (p < 0 && magazine->_ammo <= 0) || (p >= 0 && p < LoadRoundIn);
+        }
+        const bool gone = spent || (p >= LoadCaseOut && p < LoadRoundIn);
         gone ? type->_loadRound.Hide(_shape, level) : type->_loadRound.Unhide(_shape, level);
         if (p >= LoadRoundIn && p < LoadRoundSeated)
         {

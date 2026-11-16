@@ -3569,6 +3569,197 @@ void AddIdleMoves(std::vector<std::string>& lines)
     }
 }
 
+// The stock addons' own crew moves (CfgMovesMC States in AddOns\*.pbo: the
+// Vulcan's gunner, the M2A2's crew, the AH-64's...) put in the game config's
+// States, so the Ghost Recon moves (CfgMovesGR, copied from them) have them and
+// their animations are retargeted as the game's are: without them a Ghost Recon
+// soldier in such a seat stood up through it. Their files lower case, without
+// the leading '\'; their RTMs in stockanim\<the path's first folder>. States
+// the game config already has are left as they are.
+void AppendAddonMoves(std::vector<std::string>& lines, const fs::path& cwaDir, const fs::path& stagingRoot)
+{
+    // (the game config's States: where they end, and their names)
+    size_t statesEnd = 0;
+    std::set<std::string> known, bases;
+    {
+        int depth = 0;
+        bool inMoves = false, inStates = false;
+        for (size_t i = 0; i < lines.size(); i++)
+        {
+            const std::string t = Trim(lines[i]);
+            if (!inMoves)
+            {
+                inMoves = t == "class CfgMovesMC";
+                continue;
+            }
+            if (t == "{")
+            {
+                depth++;
+                continue;
+            }
+            if (t == "};")
+            {
+                depth--;
+                if (inStates && depth == 1)
+                {
+                    statesEnd = i;
+                    break;
+                }
+                continue;
+            }
+            if (depth == 1 && t.rfind("class States", 0) == 0)
+            {
+                inStates = true;
+            }
+            if (inStates && depth == 2 && t.rfind("class ", 0) == 0)
+            {
+                std::string rest = t.substr(6);
+                known.insert(Trim(rest.substr(0, rest.find_first_of(":;"))));
+            }
+            // (the moves' own classes, the bases states may name: Default, DefaultDie)
+            if (depth == 1 && t.rfind("class ", 0) == 0)
+            {
+                std::string rest = t.substr(6);
+                bases.insert(Trim(rest.substr(0, rest.find_first_of(":;"))));
+            }
+        }
+    }
+    if (statesEnd == 0)
+    {
+        return;
+    }
+    std::vector<std::string> insert;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(cwaDir / "AddOns", ec))
+    {
+        if (Lower(entry.path().extension().string()) != ".pbo")
+        {
+            continue;
+        }
+        // (not the Resistance addon's, O.pbo: its own hand-gun moves, no crew's)
+        if (Lower(entry.path().stem().string()) == "o")
+        {
+            continue;
+        }
+        const fs::path work = stagingRoot / "addonmoves" / Lower(entry.path().stem().string());
+        fs::create_directories(work);
+        PboCommand::Extract(entry.path().string(), work.string(), "config.bin");
+        fs::path bin;
+        for (const auto& f : fs::recursive_directory_iterator(work, ec))
+        {
+            if (Lower(f.path().filename().string()) == "config.bin")
+            {
+                bin = f.path();
+            }
+        }
+        if (bin.empty() || ConfigCommand::Debin(bin.string(), (work / "config.cpp").string()) != 0)
+        {
+            continue;
+        }
+        std::vector<std::string> mine;
+        {
+            std::ifstream in(work / "config.cpp");
+            for (std::string line; std::getline(in, line);)
+            {
+                if (!line.empty() && line.back() == '\r')
+                {
+                    line.pop_back();
+                }
+                mine.push_back(line);
+            }
+        }
+        // its States' classes (depth 2 on), each kept unless the game has it
+        std::vector<std::string> states;
+        std::set<std::string> folders;
+        int depth = 0;
+        bool inMoves = false, inStates = false, skipping = false;
+        for (const auto& line : mine)
+        {
+            const std::string t = Trim(line);
+            if (!inMoves)
+            {
+                inMoves = t == "class CfgMovesMC";
+                continue;
+            }
+            if (t == "{")
+            {
+                depth++;
+            }
+            else if (t == "};")
+            {
+                depth--;
+                if (depth == 0)
+                {
+                    break;
+                }
+                if (inStates && depth == 1)
+                {
+                    inStates = false;
+                    continue;
+                }
+            }
+            else if (depth == 1 && t.rfind("class States", 0) == 0)
+            {
+                inStates = true;
+                continue;
+            }
+            // (the States' own brace: a state's takes the depth to 3)
+            if (!inStates || depth < 2 || (depth == 2 && t == "{"))
+            {
+                continue;
+            }
+            if (depth == 2 && t.rfind("class ", 0) == 0)
+            {
+                std::string rest = t.substr(6);
+                const std::string name = Trim(rest.substr(0, rest.find_first_of(":;")));
+                // (and one whose base the game's moves have not: the Resistance
+                // addon's hand-gun states, on its own HandGunDefault)
+                const size_t colon = rest.find(':');
+                const std::string base = colon == std::string::npos ? std::string() : Trim(rest.substr(colon + 1));
+                skipping = known.count(name) > 0 || (!base.empty() && !known.count(base) && !bases.count(base));
+                if (!skipping)
+                {
+                    known.insert(name);
+                }
+            }
+            if (skipping)
+            {
+                continue;
+            }
+            std::string out = line;
+            if (t.rfind("file=", 0) == 0)
+            {
+                std::string v = t.substr(5);
+                v.erase(std::remove(v.begin(), v.end(), '"'), v.end());
+                v.erase(std::remove(v.begin(), v.end(), ';'), v.end());
+                v = Lower(Trim(v));
+                while (!v.empty() && (v.front() == '\\' || v.front() == '/'))
+                {
+                    v.erase(v.begin());
+                }
+                if (const size_t slash = v.find('\\'); slash != std::string::npos)
+                {
+                    folders.insert(v.substr(0, slash));
+                }
+                out = line.substr(0, line.find_first_not_of(" \t")) + "file=\"" + v + "\";";
+            }
+            states.push_back(out);
+        }
+        if (states.empty())
+        {
+            continue;
+        }
+        for (const std::string& folder : folders)
+        {
+            PboCommand::Extract(entry.path().string(), (stagingRoot / "stockanim" / folder).string(), ".rtm");
+        }
+        std::cout << "  crew moves from " << entry.path().filename().string() << ": " << states.size() << " lines"
+                  << std::endl;
+        insert.insert(insert.end(), states.begin(), states.end());
+    }
+    lines.insert(lines.begin() + statesEnd, insert.begin(), insert.end());
+}
+
 void AddDeathMoves(std::vector<std::string>& lines)
 {
     size_t begin = lines.size();
@@ -7532,6 +7723,17 @@ for ob in bpy.data.objects:
     if name.startswith("mi17_hip_LOD0"):
         vs = [m @ v.co for v in ob.data.vertices]
         lines.append("B %r %r %r %r %r %r" % tuple([min(v[i] for v in vs) for i in range(3)] + [max(v[i] for v in vs) for i in range(3)]))
+        # (its faces: each one's texture and middle, for what the user took off)
+        for p in ob.data.polygons:
+            mat = ob.material_slots[p.material_index].material if p.material_index < len(ob.material_slots) else None
+            tex = ""
+            if mat and mat.use_nodes:
+                for n in mat.node_tree.nodes:
+                    if n.type == 'TEX_IMAGE' and n.image:
+                        tex = n.image.name.lower().split(".")[0]
+                        break
+            c = sum((m @ ob.data.vertices[i].co for i in p.vertices), m @ ob.data.vertices[p.vertices[0]].co * 0) / len(p.vertices)
+            lines.append("C %s %r %r %r" % (tex or "-", c.x, c.y, c.z))
         continue
     low = name.lower().split(".")[0]
     if not (low in ("nsv", "gunmount", "ammobox") or low.startswith("round")):
@@ -7588,6 +7790,307 @@ struct Part
 };
 } // namespace Mi8
 
+// The TOW's and the Shturm's missile with its two side nozzles (data3d\tow2.p3d,
+// from the stock "TOW" missile the Hellfire also flies): the plume out of its
+// tail (its rocketflame faces) taken off, two shorter ones from its sides at
+// mid-body, canted TowJetCant out. Their smoke (AmmoType exhausts[]) from there
+// too, in the engine's frame (the stock model is turned round as it loads: x
+// and z the other way): GTowJets, the config's line. True if made.
+constexpr float TowJetCant = 20.0f; // degrees
+std::string GTowJets;
+bool BuildTowJets(const fs::path& data3d)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    const fs::path stock = data3d / "tow.p3d";
+    if (!fs::exists(stock))
+    {
+        return false;
+    }
+    std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
+    if (lods.empty())
+    {
+        return false;
+    }
+    auto isFlame = [](const MLOD::WriterFace& f) { return Lower(f.texture).find("rocketflame") != std::string::npos; };
+    float body[2][3] = {{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
+    float jetPos[2][3] = {}, jetDir[2][3] = {};
+    for (auto& lod : lods)
+    {
+        if (lod.resolution >= 900)
+        {
+            continue;
+        }
+        // the body's extent and the plume's root (its nearest end)
+        float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+        float flameLo = 1e9f, flameHi = -1e9f;
+        for (const auto& f : lod.faces)
+        {
+            for (const auto& v : f.vertices)
+            {
+                const auto& p = lod.points[v.point];
+                if (isFlame(f))
+                {
+                    flameLo = std::min(flameLo, p.z), flameHi = std::max(flameHi, p.z);
+                    continue;
+                }
+                const float c[3] = {p.x, p.y, p.z};
+                for (int k = 0; k < 3; k++)
+                {
+                    lo[k] = std::min(lo[k], c[k]), hi[k] = std::max(hi[k], c[k]);
+                }
+            }
+        }
+        if (flameHi < flameLo || hi[0] < lo[0])
+        {
+            continue;
+        }
+        // (the plume goes out of the end of the body it is at)
+        const float aft = std::fabs(flameLo - hi[2]) < std::fabs(flameHi - lo[2]) ? 1.0f : -1.0f;
+        const float tail = aft > 0 ? hi[2] : lo[2];
+        const float cx = (lo[0] + hi[0]) / 2, cy = (lo[1] + hi[1]) / 2, mid = (lo[2] + hi[2]) / 2;
+        const float radius = std::min(hi[0] - lo[0], hi[1] - lo[1]) * 0.25f + 0.02f;
+        std::vector<MLOD::WriterFace> kept, flames;
+        for (const auto& f : lod.faces)
+        {
+            (isFlame(f) ? flames : kept).push_back(f);
+        }
+        const float c = std::cos(TowJetCant * 3.14159265f / 180), s = std::sin(TowJetCant * 3.14159265f / 180);
+        std::vector<MLOD::WriterFace> jets;
+        for (const float side : {-1.0f, 1.0f})
+        {
+            for (MLOD::WriterFace f : flames)
+            {
+                for (auto& v : f.vertices)
+                {
+                    const auto p = lod.points[v.point];
+                    // (from the tail's middle, aft along +aft z; shorter, turned out)
+                    const float lx = p.x - cx, ly = p.y - cy, lz = (p.z - tail) * aft * 0.5f;
+                    const float rx = lx * c + side * lz * s, rz = -side * lx * s + lz * c;
+                    v.point = static_cast<int>(lod.points.size());
+                    lod.points.push_back({cx + side * radius + rx, cy + ly, mid + aft * rz, 0});
+                    const auto n = lod.normals[v.normal];
+                    v.normal = static_cast<int>(lod.normals.size());
+                    lod.normals.push_back({n.x * c + side * n.z * aft * s, n.y, (-side * n.x * s + n.z * aft * c) * aft});
+                }
+                jets.push_back(f);
+            }
+            if (&lod == &lods.front())
+            {
+                const int k = side < 0 ? 0 : 1;
+                jetPos[k][0] = cx + side * radius, jetPos[k][1] = cy, jetPos[k][2] = mid;
+                jetDir[k][0] = side * s, jetDir[k][1] = 0, jetDir[k][2] = aft * c;
+            }
+        }
+        kept.insert(kept.end(), jets.begin(), jets.end());
+        // (selections: none of the stock's on its plume; all kept faces as they were)
+        for (auto& sel : lod.selections)
+        {
+            std::vector<bool> faces;
+            for (size_t f = 0; f < lod.faces.size() && f < sel.faces.size(); f++)
+            {
+                if (!isFlame(lod.faces[f]))
+                {
+                    faces.push_back(sel.faces[f]);
+                }
+            }
+            faces.resize(kept.size(), false);
+            sel.faces = faces;
+            sel.pointWeights.resize(lod.points.size(), 0.0f);
+        }
+        lod.faces = kept;
+        if (&lod == &lods.front())
+        {
+            for (int k = 0; k < 3; k++)
+            {
+                body[0][k] = lo[k], body[1][k] = hi[k];
+            }
+        }
+    }
+    if (body[1][0] < body[0][0])
+    {
+        return false;
+    }
+    const auto bytes = MLOD::WriteMlod(lods);
+    std::ofstream(data3d / "tow2.p3d", std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    // the smoke's nozzles in the engine's frame: about the first LOD's middle,
+    // turned round (x and z negated)
+    const float centre[3] = {(body[0][0] + body[1][0]) / 2, (body[0][1] + body[1][1]) / 2, (body[0][2] + body[1][2]) / 2};
+    std::ostringstream line;
+    line << "\t\texhausts[]={";
+    for (int k = 0; k < 2; k++)
+    {
+        line << (k ? "," : "") << -(jetPos[k][0] - centre[0]) << "," << jetPos[k][1] - centre[1] << ","
+             << -(jetPos[k][2] - centre[2]) << "," << -jetDir[k][0] << "," << jetDir[k][1] << "," << -jetDir[k][2];
+    }
+    line << "};\n";
+    GTowJets = line.str();
+    std::cout << "TOW missile: two side jets canted " << TowJetCant << " degrees (tow2.p3d); " << GTowJets;
+    return true;
+}
+
+// The BMP-1's Malyutka on its rail (data3d\bmp.p3d): the stock model has none.
+// The missile's own model (AT1, the AT3's) put on the rail, between the memory
+// points "konec rakety" and "spice rakety" (its tail and tip), in the outside
+// views, turning and elevating with the gun; the selection "load_round" (Tank
+// Animate: gone once fired, back when the next is loaded). True if made.
+bool BuildBmpMalyutka(const fs::path& data3d)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    const fs::path bmp = data3d / "bmp.p3d", missile = data3d / "at1.p3d";
+    if (!fs::exists(bmp) || !fs::exists(missile))
+    {
+        return false;
+    }
+    std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(bmp.string());
+    const std::vector<MLOD::WriterLod> round = MLOD::OdolToMlod(missile.string());
+    if (lods.empty() || round.empty())
+    {
+        return false;
+    }
+    auto pointOf = [](const MLOD::WriterLod& lod, const char* name) -> const MLOD::WriterLod::Point*
+    {
+        for (const auto& s : lod.selections)
+        {
+            if (Lower(s.name) != name)
+            {
+                continue;
+            }
+            for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+            {
+                if (s.pointWeights[p] > 0)
+                {
+                    return &lod.points[p];
+                }
+            }
+        }
+        return nullptr;
+    };
+    const MLOD::WriterLod* memory = nullptr;
+    for (const auto& lod : lods)
+    {
+        if (std::fabs(lod.resolution - 1e15f) < 1e13f)
+        {
+            memory = &lod;
+        }
+    }
+    const MLOD::WriterLod::Point* tip = memory ? pointOf(*memory, "spice rakety") : nullptr;
+    const MLOD::WriterLod::Point* tail = memory ? pointOf(*memory, "konec rakety") : nullptr;
+    if (!tip || !tail)
+    {
+        std::cout << "BMP: no missile rail (spice rakety, konec rakety), the Malyutka left off" << std::endl;
+        return false;
+    }
+    // the missile's first LOD, its length along Z, its middle at the rail's
+    const MLOD::WriterLod& m = round.front();
+    float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+    for (const auto& p : m.points)
+    {
+        const float c[3] = {p.x, p.y, p.z};
+        for (int k = 0; k < 3; k++)
+        {
+            lo[k] = std::min(lo[k], c[k]), hi[k] = std::max(hi[k], c[k]);
+        }
+    }
+    const float mid[3] = {(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+    float dir[3] = {tip->x - tail->x, tip->y - tail->y, tip->z - tail->z};
+    const float len = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+    if (len < 1e-3f)
+    {
+        return false;
+    }
+    for (float& d : dir)
+    {
+        d /= len;
+    }
+    // (the missile's frame: Z along the rail, Y as near up as it goes, X across)
+    float up[3] = {0, 1, 0};
+    const float along = up[0] * dir[0] + up[1] * dir[1] + up[2] * dir[2];
+    for (int k = 0; k < 3; k++)
+    {
+        up[k] -= along * dir[k];
+    }
+    const float ul = std::sqrt(up[0] * up[0] + up[1] * up[1] + up[2] * up[2]);
+    for (float& u : up)
+    {
+        u /= ul;
+    }
+    const float side[3] = {up[1] * dir[2] - up[2] * dir[1], up[2] * dir[0] - up[0] * dir[2], up[0] * dir[1] - up[1] * dir[0]};
+    const float at[3] = {(tip->x + tail->x) / 2, (tip->y + tail->y) / 2, (tip->z + tail->z) / 2};
+    auto place = [&](float x, float y, float z, bool vector)
+    {
+        if (!vector)
+        {
+            x -= mid[0], y -= mid[1], z -= mid[2];
+        }
+        MLOD::WriterLod::Point p{side[0] * x + up[0] * y + dir[0] * z, side[1] * x + up[1] * y + dir[1] * z,
+                                 side[2] * x + up[2] * y + dir[2] * z, 0};
+        if (!vector)
+        {
+            p.x += at[0], p.y += at[1], p.z += at[2];
+        }
+        return p;
+    };
+    int put = 0;
+    for (auto& lod : lods)
+    {
+        if (lod.resolution >= 900)
+        {
+            continue; // (the outside views only)
+        }
+        const int base = static_cast<int>(lod.points.size());
+        for (const auto& p : m.points)
+        {
+            lod.points.push_back(place(p.x, p.y, p.z, false));
+        }
+        const size_t firstFace = lod.faces.size();
+        for (MLOD::WriterFace face : m.faces)
+        {
+            // (not the flame it flies with: a missile on its rail is not burning)
+            if (Lower(face.texture).find("flame") != std::string::npos)
+            {
+                continue;
+            }
+            for (auto& v : face.vertices)
+            {
+                const auto n = m.normals[v.normal];
+                const auto r = place(n.x, n.y, n.z, true);
+                v.point += base;
+                v.normal = static_cast<int>(lod.normals.size());
+                lod.normals.push_back({r.x, r.y, r.z});
+            }
+            lod.faces.push_back(face);
+        }
+        bool hasRound = false;
+        for (const auto& s : lod.selections)
+        {
+            hasRound = hasRound || s.name == "load_round";
+        }
+        if (!hasRound)
+        {
+            lod.selections.push_back({"load_round", {}, {}});
+        }
+        for (auto& s : lod.selections)
+        {
+            s.pointWeights.resize(lod.points.size(), 0.0f);
+            s.faces.resize(lod.faces.size(), false);
+            const std::string n = Lower(s.name);
+            if (n == "load_round" || n == "otocvez" || n == "otochlaven")
+            {
+                std::fill(s.pointWeights.begin() + base, s.pointWeights.end(), 1.0f);
+                std::fill(s.faces.begin() + firstFace, s.faces.end(), true);
+            }
+        }
+        put++;
+    }
+    const auto bytes = MLOD::WriteMlod(lods);
+    std::ofstream(bmp, std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << "BMP: the Malyutka on its rail in " << put << " LODs (" << m.faces.size() << " faces, the rail "
+              << len << " m)" << std::endl;
+    return true;
+}
+
 bool BuildMi8(const fs::path& data3d, const fs::path& staging)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
@@ -7621,6 +8124,8 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
     std::map<int, std::pair<std::string, std::string>> images;
     float boxLo[3] = {0, 0, 0}, boxHi[3] = {0, 0, 0};
     bool hasBox = false;
+    // (the user's first LOD's faces: texture, middle in Blender's frame)
+    std::vector<std::pair<std::string, std::array<float, 3>>> kept0;
     {
         std::ifstream in(dump);
         std::string line;
@@ -7632,6 +8137,13 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
             {
                 s >> boxLo[0] >> boxLo[1] >> boxLo[2] >> boxHi[0] >> boxHi[1] >> boxHi[2];
                 hasBox = true;
+            }
+            else if (kind == 'C')
+            {
+                std::string tex;
+                std::array<float, 3> c{};
+                s >> tex >> c[0] >> c[1] >> c[2];
+                kept0.push_back({tex, c});
             }
             else if (kind == 'T')
             {
@@ -7814,6 +8326,54 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
         static const char* const removed[] = {"raketomet", "hind_reketm_usti", "hind_reketm_zadek", "kanon2",
                                               "zavesnik_s", "hip_zavesnik_f", "hip_zavesnik_t", "hip_zavesnik_roury_s"};
         int gone = 0;
+        auto stemOfFace = [](const MLOD::WriterFace& face)
+        {
+            std::string t = Lower(face.texture);
+            std::replace(t.begin(), t.end(), '\\', '/');
+            return fs::path(t).stem().string();
+        };
+        auto middleOf = [](const MLOD::WriterLod& lod, const MLOD::WriterFace& face)
+        {
+            MLOD::WriterLod::Point c{0, 0, 0, 0};
+            for (const auto& v : face.vertices)
+            {
+                const auto& p = lod.points[v.point];
+                c.x += p.x / face.vertices.size(), c.y += p.y / face.vertices.size(), c.z += p.z / face.vertices.size();
+            }
+            return c;
+        };
+        // the stock first LOD's faces the user's edited one no longer has (the
+        // pylons' struts, painted as the hull): each by its texture and middle;
+        // in the other views a face goes if the nearest of the first LOD's faces
+        // of its texture went
+        std::map<std::string, std::vector<std::pair<MLOD::WriterLod::Point, bool>>> firstFaces;
+        if (!kept0.empty())
+        {
+            std::map<std::string, std::vector<MLOD::WriterLod::Point>> mine;
+            for (const auto& [tex, c] : kept0)
+            {
+                mine[tex].push_back(toFile(c.data()));
+            }
+            const auto& first = lods.front();
+            int edited = 0;
+            for (const auto& face : first.faces)
+            {
+                const std::string stem = stemOfFace(face);
+                if (stem.empty() || face.vertices.size() < 3)
+                {
+                    continue;
+                }
+                const auto c = middleOf(first, face);
+                bool there = false;
+                for (const auto& p : mine[stem])
+                {
+                    there = there || std::hypot(p.x - c.x, p.y - c.y, p.z - c.z) < 0.03f;
+                }
+                firstFaces[stem].push_back({c, !there});
+                edited += !there;
+            }
+            std::cout << "Mi-8: " << edited << " of the stock first LOD's faces not in the user's" << std::endl;
+        }
         for (auto& lod : lods)
         {
             if (lod.resolution >= 1e10f)
@@ -7821,15 +8381,30 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                 continue;
             }
             std::vector<bool> drop(lod.faces.size(), false);
+            const bool isFirst = &lod == &lods.front();
             for (size_t f = 0; f < lod.faces.size(); f++)
             {
-                std::string t = Lower(lod.faces[f].texture);
-                std::replace(t.begin(), t.end(), '\\', '/');
-                const std::string stem = fs::path(t).stem().string();
+                const std::string stem = stemOfFace(lod.faces[f]);
                 for (const char* r : removed)
                 {
                     drop[f] = drop[f] || stem == r;
                 }
+                if (drop[f] || !firstFaces.count(stem) || lod.faces[f].vertices.size() < 3)
+                {
+                    continue;
+                }
+                const auto c = middleOf(lod, lod.faces[f]);
+                float nearest = 1e9f;
+                bool nearestGone = false;
+                for (const auto& [p, wasGone] : firstFaces[stem])
+                {
+                    const float d = std::hypot(p.x - c.x, p.y - c.y, p.z - c.z);
+                    if (d < nearest)
+                    {
+                        nearest = d, nearestGone = wasGone;
+                    }
+                }
+                drop[f] = nearestGone && nearest < (isFirst ? 0.01f : 0.6f);
             }
             std::vector<MLOD::WriterFace> kept;
             for (size_t f = 0; f < lod.faces.size(); f++)
@@ -8007,6 +8582,70 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
             }
             // (he stays where he sits as the gun turns, as the UH-60's door
             // gunner: the gun would take him through the cabin's walls)
+        }
+    }
+    // the view from inside the cabin (the cargo's, which the door gunner looks
+    // from out of his sight): the stock one has no gunner, so his view was the
+    // helicopter's middle, facing ahead; his seat at the door from the first LOD
+    {
+        auto proxyFaceOf = [](const MLOD::WriterLod& lod, const char* name) -> int
+        {
+            for (const auto& s : lod.selections)
+            {
+                if (s.name != name)
+                {
+                    continue;
+                }
+                for (size_t f = 0; f < s.faces.size() && f < lod.faces.size(); f++)
+                {
+                    if (s.faces[f])
+                    {
+                        return static_cast<int>(f);
+                    }
+                }
+            }
+            return -1;
+        };
+        const MLOD::WriterLod* first = nullptr;
+        for (const auto& lod : lods)
+        {
+            if (lod.resolution < 900 && (!first || lod.resolution < first->resolution) &&
+                proxyFaceOf(lod, "proxy:mi17copilot.01") >= 0)
+            {
+                first = &lod;
+            }
+        }
+        const int from = first ? proxyFaceOf(*first, "proxy:mi17copilot.01") : -1;
+        for (auto& lod : lods)
+        {
+            if (from < 0 || std::fabs(lod.resolution - 1200.0f) > 1.0f || proxyFaceOf(lod, "proxy:mi17copilot.01") >= 0)
+            {
+                continue;
+            }
+            MLOD::WriterFace face = first->faces[from];
+            for (auto& v : face.vertices)
+            {
+                const auto p = first->points[v.point];
+                v.point = static_cast<int>(lod.points.size());
+                v.normal = static_cast<int>(lod.normals.size());
+                lod.points.push_back(p);
+                lod.normals.push_back({0, 1, 0});
+            }
+            lod.faces.push_back(face);
+            for (auto& s : lod.selections)
+            {
+                s.pointWeights.resize(lod.points.size(), 0.0f);
+                s.faces.resize(lod.faces.size(), false);
+            }
+            MLOD::WriterSelection own{"proxy:mi17copilot.01", std::vector<float>(lod.points.size(), 0.0f),
+                                      std::vector<bool>(lod.faces.size(), false)};
+            for (size_t k = lod.points.size() - face.vertices.size(); k < lod.points.size(); k++)
+            {
+                own.pointWeights[k] = 1;
+            }
+            own.faces.back() = true;
+            lod.selections.push_back(own);
+            std::cout << "Mi-8: the door gunner put in the cabin's view (LOD 1200)" << std::endl;
         }
     }
     // the memory points
@@ -9858,6 +10497,8 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
 
     BuildT72(grDir, cwaDir, data3d, staging);
     GMi8Built = BuildMi8(data3d, staging);
+    BuildBmpMalyutka(data3d);
+    BuildTowJets(data3d);
     GMi24Built = BuildMi24(data3d, staging, GMi24PBuilt);
     GBrdm2Built = BuildBrdm2(cwaDir, data3d, staging);
     GTankSightBuilt = BuildTankSightOverlay(data3d);
@@ -17744,6 +18385,7 @@ void SetupMod(CLI::App& gr)
                 AddIdleMoves(lines);
                 AddLauncherMoves(lines);
                 AddDeathMoves(lines);
+                AppendAddonMoves(lines, cwaDir, stagingRoot);
                 std::map<std::string, StatePlan> plans;
                 std::map<std::string, std::string> stateBase, stateFile;
                 {
@@ -17998,7 +18640,10 @@ void SetupMod(CLI::App& gr)
                         // the rifle where the stock soldier has his
                         const bool sitting = Contains(state, "SitDown") || state.rfind("FX", 0) == 0;
                         plan.stockRtm = file;
-                        plan.rtm = (slung ? "s_" : sitting ? "t_" : "v_") + file;
+                        // (an addon's, "vulcan\vulcangunner.rtm": its folder in the name)
+                        std::string flat = file;
+                        std::replace(flat.begin(), flat.end(), '\\', '_');
+                        plan.rtm = (slung ? "s_" : sitting ? "t_" : "v_") + flat;
                         vehicleStates++;
                         const std::string set = animSet(state);
                         const std::string animName = fs::path(plan.rtm).stem().string();
@@ -18167,7 +18812,27 @@ void SetupMod(CLI::App& gr)
                                                                       : std::optional<GR::Vec3>(it->second.first);
                             };
                             std::optional<GR::Vec3> right, left;
-                            if (const auto grip = emptyAt("grip"), stock = emptyAt("stock"); grip && stock)
+                            // the TOW's gunner kneels at the left of the launcher, his eye
+                            // at its sight's ocular (TOW_SightOcular), his hands on its
+                            // grips (TOW_GripLeft, TOW_GripRight): the kneeling idle's
+                            // legs (the stock klek.rtm) under the gunner's upper body
+                            const GR::RtmAnimation* legs = &sit->second;
+                            GR::RtmAnimation kneel;
+                            const auto ocular = emptyAt("tow_sightocular");
+                            if (eg.plan == &GTow && ocular && fs::exists(stockDir / "klek.rtm"))
+                            {
+                                GR::WeaponPlacement free;
+                                free.rifleInHands = false;
+                                kneel = GR::RetargetRtm(skeleton, GR::CharacterScale,
+                                                        ReadStockAnimation(stockDir / "klek.rtm"), rig, free);
+                                legs = &kneel;
+                            }
+                            if (const auto r = emptyAt("tow_gripright"), l = emptyAt("tow_gripleft"); r && l)
+                            {
+                                right = Add(*r, GR::Vec3{0, 0.02f, 0.08f});
+                                left = Add(*l, GR::Vec3{0, 0.02f, 0.08f});
+                            }
+                            else if (const auto grip = emptyAt("grip"), stock = emptyAt("stock"); grip && stock)
                             {
                                 right = Add(*grip, GR::Vec3{0, 0.03f, 0.10f}); // (the wrist: the hand reaches on from it)
                                 left = Add(*stock, GR::Vec3{0.07f, 0, 0});
@@ -18186,13 +18851,19 @@ void SetupMod(CLI::App& gr)
                             GR::Vec3 drop, reached;
                             std::array<GR::Vec3, 2> wrists{};
                             SeatedM2Gunner(
-                                skeleton, gun->second, sit->second, [](bool, const GR::Vec3&) { return GR::Vec3{}; },
+                                skeleton, gun->second, *legs, [](bool, const GR::Vec3&) { return GR::Vec3{}; },
                                 drop, reached, &wrists);
                             GR::Vec3 seat{seat0.x - drop.x, seat0.y, 0};
+                            // (the TOW's: his upper body, and his eye, beside the launcher at
+                            // the ocular)
+                            if (legs == &kneel)
+                            {
+                                seat.x = ocular->x - drop.x;
+                            }
                             // (neither hand more than 0.12 m further forward than he holds it)
                             seat.z = std::min(right->z - wrists[0].z, left->z - wrists[1].z) + 0.12f;
                             auto pose = SeatedM2Gunner(
-                                skeleton, gun->second, sit->second,
+                                skeleton, gun->second, *legs,
                                 [&](bool r, const GR::Vec3&)
                                 { return Sub(r ? *right : *left, Add(seat, wrists[r ? 0 : 1])); },
                                 drop, reached);
@@ -18790,8 +19461,28 @@ void SetupMod(CLI::App& gr)
                               << ";\n\t\tsideAirFriction=" << round->airFriction
                               << ";\n\t\tirLock=0;\n\t\tmanualControl=0;\n\t\tmaxControlRange=0;\n\t\tmaneuvrability=0;\n\t};\n";
                     }
-                    // the command-guided anti-tank missiles (GuidedAmmoConfig)
-                    stock << GuidedAmmoConfig;
+                    // the command-guided anti-tank missiles (GuidedAmmoConfig); the
+                    // TOW's and the Shturm's with two side nozzles (BuildTowJets),
+                    // the Shturm spinning and spiralling round its line
+                    {
+                        std::string guided = GuidedAmmoConfig;
+                        if (!GTowJets.empty())
+                        {
+                            const std::string jets = "\t\tmodel=\"tow2\";\n" + GTowJets;
+                            for (const char* head : {"\tclass GR_TOWAmmo: Hellfire\n\t{\n", "\tclass AT6: Hellfire\n\t{\n"})
+                            {
+                                if (const size_t at = guided.find(head); at != std::string::npos)
+                                {
+                                    const bool shturm = std::string(head).find("AT6") != std::string::npos;
+                                    guided.insert(at + std::strlen(head),
+                                                  jets + (shturm ? "\t\tflightSpin=5;\n\t\tcorkscrew=0.5;\n"
+                                                                   "\t\tcorkscrewSpin=1.5;\n"
+                                                                 : ""));
+                                }
+                            }
+                        }
+                        stock << guided;
+                    }
                     // the Stinger and Strela: guided (and locking) out to 3 km
                     stock << "\tclass AA: CarlGustav\n\t{\n\t\tmaxControlRange=3000;\n\t};\n";
                     stock << "\tclass AT4: CarlGustav\n\t{\n\t\tthrustTime=1.5;\n\t\tthrust=300;\n\t\tmaxSpeed=200;\n"
@@ -18935,7 +19626,9 @@ void SetupMod(CLI::App& gr)
                                  "\t\tpipScreenUV[]={0.014,0.536,0.578,0.977};\n\t\tpipFov=0.1;\n"
                                  "\t\tpipThermalColor[]={0.35,1,0.3};\n"
                                  // (its screen small: fewer scanlines, so they show)
-                                 "\t\tpipScanlines[]={36,0.4};\n\t};\n";
+                                 "\t\tpipScanlines[]={36,0.4};\n"
+                                 // (its pilot, posed as the Cobra's, sat low: raised)
+                                 "\t\tdriverProxyOffset[]={0,0.2,0};\n\t};\n";
                         // the Mi-24's pilot's gunsight: its fixed reticle, the rockets' moving
                         // one, the gunner's missile's, a tone once laid on it (pilotSight:
                         // Transport::DrawPilotSight; 2 for a Mi-24P, its cannon the pilot's)

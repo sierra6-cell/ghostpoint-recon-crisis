@@ -2136,6 +2136,15 @@ void TransportType::InitShape()
                 if (pos == CPDriver)
                 {
                     AddProxy(proxies._driverProxy, proxy, "Driver");
+                    // (the driver moved: driverProxyOffset[], x, y, z metres in the
+                    // model; the AH-64's pilot, posed as the Cobra's, raised)
+                    if (const ParamEntry* offset = _par ? _par->FindEntry("driverProxyOffset") : nullptr;
+                        offset && offset->IsArray() && offset->GetSize() >= 3)
+                    {
+                        proxies._driverProxy.transform.SetPosition(
+                            proxies._driverProxy.transform.Position() +
+                            Vector3(float((*offset)[0]), float((*offset)[1]), float((*offset)[2])));
+                    }
                 }
                 else if (pos == CPGunner)
                 {

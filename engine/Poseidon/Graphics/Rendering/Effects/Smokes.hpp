@@ -517,6 +517,8 @@ public:
 	bool IsAnimatedShadow( int level ) const override {return false;} // shadow changed with Animate
 
 	void Animate( int level ) override{} // no texture animation
+	// FLIR: the ground an explosion scorched, still warmer than round it
+	float ThermalHeat() const override {return 0.4f;}
 	void Deanimate( int level ) override{}
 
 	LSError Serialize(ParamArchive &ar) override;

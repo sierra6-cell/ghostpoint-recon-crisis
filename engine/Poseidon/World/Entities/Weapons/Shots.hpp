@@ -5,6 +5,8 @@
 
 #include <Poseidon/World/Entities/Weapons/Weapons.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
+#include <memory>
+#include <vector>
 
 
 namespace Poseidon
@@ -253,6 +255,10 @@ private:
 	Ref<IWave> _soundEngine;
 
 	CloudletSource _cloudlets;
+	// (its side nozzles' jets: AmmoType exhausts; its spin and spiral)
+	std::vector<std::unique_ptr<CloudletSource>> _jets;
+	float _flown = 0;
+	Vector3 _spiral = VZero;
 
 	float _initTime,_thrustTime;
 

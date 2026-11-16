@@ -109,6 +109,22 @@ void AmmoType::Load(const ParamEntry& par)
     GET_PAR(initTime);
     GET_PAR(maxSpeed);
     GET_PAR(sideAirFriction);
+    exhaustPos.Clear(), exhaustDir.Clear();
+    if (const ParamEntry* e = par.FindEntry("exhausts"); e && e->IsArray())
+    {
+        for (int i = 0; i + 5 < e->GetSize(); i += 6)
+        {
+            exhaustPos.Add(Vector3(float((*e)[i]), float((*e)[i + 1]), float((*e)[i + 2])));
+            exhaustDir.Add(Vector3(float((*e)[i + 3]), float((*e)[i + 4]), float((*e)[i + 5])).Normalized());
+        }
+    }
+    for (const char* name : {"flightSpin", "corkscrew", "corkscrewSpin"})
+    {
+        if (const ParamEntry* e = par.FindEntry(name))
+        {
+            (name[0] == 'f' ? flightSpin : name[9] == 'S' ? corkscrewSpin : corkscrew) = float(*e);
+        }
+    }
 
     GET_PAR(simulationStep);
 

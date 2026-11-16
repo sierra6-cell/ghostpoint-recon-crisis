@@ -1399,6 +1399,13 @@ Missile::Missile(EntityAI* parent, const AmmoType* type, Object* target)
     {
         _cloudlets.Load(Pars >> "CfgCloudlets" >> "CloudletsMissile");
     }
+    // (side nozzles: a jet of its smoke from each)
+    for (int i = 0; i < type->exhaustPos.Size(); i++)
+    {
+        auto jet = std::make_unique<CloudletSource>();
+        jet->Load(Pars >> "CfgCloudlets" >> (type->manualControl ? "CloudletsMissileManual" : "CloudletsMissile"));
+        _jets.push_back(std::move(jet));
+    }
     if (type->maxControlRange < 1 || !target && !type->manualControl)
     {
         _lock = Lost;
@@ -1571,7 +1578,21 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
             {
                 cSpeed = cSpeed.Normalized() * maxCSpeed;
             }
-            _cloudlets.Simulate(backPos, cSpeed, deltaT);
+            if (_jets.empty())
+            {
+                _cloudlets.Simulate(backPos, cSpeed, deltaT);
+            }
+            else
+            {
+                // (each side nozzle's, blown out along it)
+                const AmmoType* jetType = Type();
+                for (size_t j = 0; j < _jets.size() && static_cast<int>(j) < jetType->exhaustPos.Size(); j++)
+                {
+                    const Point3 at = PositionModelToWorld(jetType->exhaustPos[j]);
+                    const Vector3 out = DirectionModelToWorld(jetType->exhaustDir[j]) * 12.0f;
+                    _jets[j]->Simulate(at, cSpeed + out, deltaT);
+                }
+            }
 
             float fade = 1;
             const AmmoType* type = Type();
@@ -1877,6 +1898,34 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
     }
 
     Move(moveTrans);
+    // its spin about its own axis, and the spiral round its line (the Shturm's:
+    // the spiral grows in over its first half second, from the tube)
+    {
+        const AmmoType* spinType = Type();
+        _flown += deltaT;
+        if (spinType->flightSpin != 0 && deltaT > 0)
+        {
+            Matrix3 roll(MRotationZ, spinType->flightSpin * 2 * H_PI * deltaT);
+            Matrix3 orient = Orientation() * roll;
+            orient.Orthogonalize();
+            SetOrientation(orient);
+        }
+        if (spinType->corkscrew > 0 && _speed.SquareSize() > 1)
+        {
+            const Vector3 along = _speed.Normalized();
+            Vector3 side = VUp.CrossProduct(along);
+            if (side.SquareSize() > 1e-4f)
+            {
+                side.Normalize();
+                const Vector3 up = along.CrossProduct(side);
+                const float a = _flown * spinType->corkscrewSpin * 2 * H_PI;
+                const float r = spinType->corkscrew * std::min(1.0f, _flown / 0.5f);
+                const Vector3 spiral = (side * std::cos(a) + up * std::sin(a)) * r;
+                SetPosition(Position() + spiral - _spiral);
+                _spiral = spiral;
+            }
+        }
+    }
     DirectionWorldToModel(_modelSpeed, _speed);
 
     ApplyForces(deltaT, force, torque, friction, torqueFriction);

@@ -58,6 +58,13 @@ class AmmoType: public VehicleNonAIType
 	float thrustTime;
 	float thrust;
 	float sideAirFriction;
+	// a missile's exhausts: exhausts[] = {x, y, z, dx, dy, dz, ...} in its own
+	// frame (the TOW's and Shturm's two side nozzles, canted out), each its own
+	// smoke and flame; none: one jet straight back from its tail
+	AutoArray<Vector3> exhaustPos, exhaustDir;
+	// its spin in flight (flightSpin, turns a second) and the spiral it flies
+	// round its line (corkscrew m, corkscrewSpin turns a second): the Shturm's
+	float flightSpin = 0, corkscrew = 0, corkscrewSpin = 0;
 
 	float cost;
 	float maxSpeed;

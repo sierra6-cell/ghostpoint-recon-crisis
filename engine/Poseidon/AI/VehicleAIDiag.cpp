@@ -741,7 +741,7 @@ float EntityAI::ThermalHeat() const
 {
     if (IsDammageDestroyed())
     {
-        return 0.7f; // (a wreck: burning, or still hot)
+        return 1.0f; // (a wreck: burning, or still hot: brighter than any running)
     }
     // (its engine off: still warm, the sun and the last run, it still shows)
     return EngineIsOn() ? 0.85f : 0.55f;

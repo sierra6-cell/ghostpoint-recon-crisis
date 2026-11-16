@@ -241,6 +241,7 @@ class Tank: public TankOrCar
 	Matrix4 GunTurretTransform() const;
 	// how far a round's change has got (0 to 1; -1 none: TankType::_loadRound)
 	float LoadProgress() const;
+	int LoadSlot() const;
 	// (its spent round thrown out, once it is out of the clamp)
 	void ThrowLoadCase();
 	Matrix4 ObsTransform() const;
