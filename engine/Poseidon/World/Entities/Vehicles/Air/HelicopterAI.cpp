@@ -953,6 +953,15 @@ bool HelicopterAuto::FireWeapon(int weapon, TargetType* target)
         break;
         case AmmoShotMissile:
         {
+            if (std::getenv("GPDBG_SHOT"))
+            {
+                for (const float r : {500.0f, 1000.0f, 1500.0f, 2000.0f})
+                {
+                    Vector3 impact, at(VZero);
+                    PredictRocketImpact(weapon, impact, r, &at);
+                    LOG_INFO(AI, "GPDBG predicted at {:.0f}: {:.1f} {:.1f} {:.1f}", r, at.X(), at.Y(), at.Z());
+                }
+            }
             // unguided rockets from rocket pods: one from every pod at once
             const AmmoType& ammo = *mode->_ammo;
             if (Type()->_rocketPods.Size() > 0 && !ammo.manualControl && !ammo.irLock && !ammo.laserLock &&

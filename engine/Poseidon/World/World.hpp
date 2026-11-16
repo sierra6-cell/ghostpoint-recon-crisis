@@ -327,6 +327,11 @@ class World
     // vision key going round them
     bool _thermalAvailable = false;
     int _thermalMode = 0;
+    // a vehicle's image-intensifier night channel (its nightOptics: the T-72B's
+    // 1K13-49), the night vision key switching to it and back
+    bool _nightSightAvailable = false;
+    bool _nightSightOn = false;
+    bool _nightSightWas = false;
     bool _scopeSurroundingsPass = false;
     // an armoured vehicle's gunner down his sight (GHPC's way): the mouse moves a
     // stick (-1..1, right and up of the sight's centre, drawn there), the gun
@@ -578,6 +583,9 @@ class World
     bool IsNightVisionPictureInPicture() const { return _nvPip; }
     bool ThermalAvailable() const { return _thermalAvailable; }
     void CycleThermal() { _thermalMode = (_thermalMode + 1) % 3; }
+    bool NightSightAvailable() const { return _nightSightAvailable; }
+    void ToggleNightSight() { _nightSightOn = !_nightSightOn; }
+    bool NightSightOn() const { return _nightSightAvailable && _nightSightOn; }
     bool IsDrawingScopeSurroundings() const { return _scopeSurroundingsPass; }
     void PerformAI(float deltaT, float noAccDeltaT);
     void ProcessNetwork();

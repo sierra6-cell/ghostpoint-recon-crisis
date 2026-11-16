@@ -461,6 +461,10 @@ class EngineGL33 : public Engine
     void DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
                              float tubeNoise = -1, float lensWarp = -1, float edgeBlur = 0) override;
     bool PrepareScopeTargets(int w, int h);
+    void WarpFrame(float centreX, float centreY, float outerRadius, float tubeNoise, float lensWarp, float edgeBlur,
+                   int w, int h, unsigned int frame);
+    void ApplySightLens(float centreX, float centreY, float radius, float lensWarp, float edgeBlur,
+                        float tubeNoise) override;
     void ApplyThermal() override;
     void ThermalNotWarm() override;
     unsigned int _thermalProgram = 0;

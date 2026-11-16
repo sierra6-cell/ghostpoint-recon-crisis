@@ -76,6 +76,11 @@ struct UnitState
     bool drillHold = false;
     bool drillThrown = false; // his grenade, launcher round or rocket used this close
     Vector3 drillPos = VZero;
+
+    // scattering from shellfire (ArtilleryBlast): running for scatterTo till
+    // scatterUntil, then down where he got to
+    Vector3 scatterTo = VZero;
+    float scatterUntil = -1e9f;
 };
 
 // A squad that has made contact: fire on them, then (stronger) close by
@@ -133,6 +138,11 @@ int RecentShooters(const GroupState& gs, float now);
 // `caliber` (CaliberScale): how heavy the round is, its stress times it.
 bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par flight, float passDistance,
               float caliber = 1.0f);
+
+// A shell from above (artillery, a mortar: Landscape::ExplosionDammage) burst
+// at `pos`, its blast `radius` m: the AI soldiers near it scatter in panic,
+// running from it (into cover where there is some near), then go to ground.
+void ArtilleryBlast(Vector3Par pos, float radius);
 
 // Smoke (SmokeThrowerCount in UnderFireModel.hpp): whether he has a smoke grenade, throw one
 // (false: none), and which of `men` throw (those nearest `enemy` that carry

@@ -2420,6 +2420,17 @@ Matrix4 Car::InsideCamera(CameraType camType) const
     {
         return transf;
     }
+    // its gunner down in the turret, his seat in the view's model low under the
+    // hull (the BRDM-2's,
+    // in its turret): his eye at the sight's, not at the model's middle under
+    // the hull
+    AIUnit* viewer = GWorld->FocusOn();
+    const bool gunnerViewing = viewer && viewer->GetPerson() && viewer->GetPerson() == Gunner();
+    if (camType != CamGunner && gunnerViewing && HasTurret() && HasFireControl() &&
+        GetOpticsCamera(transf, CamGunner))
+    {
+        return transf;
+    }
     if (!GetProxyCamera(transf, camType))
     {
         Vector3 pos = Type()->_pilotPos;

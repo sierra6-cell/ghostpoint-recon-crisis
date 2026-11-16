@@ -292,19 +292,12 @@ void EngineGL33::CaptureScopeBackground()
     InvalidatePipelineCache();
 }
 
-void EngineGL33::DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
-                                     float tubeNoise, float lensWarp, float edgeBlur)
+// The lens over the frame drawn so far (DrawScopeBackground's, and a vehicle's
+// night sight's: ApplySightLens): the view inside the circle bent at its rim,
+// softened, and as an image intensifier shows it when night vision is on.
+void EngineGL33::WarpFrame(float centreX, float centreY, float outerRadius, float tubeNoise, float lensWarp,
+                           float edgeBlur, int w, int h, unsigned int frame)
 {
-    if (!_glContext || _scopeUnavailable || !_scopeW)
-        return;
-    BeginScreenPass();
-    int w, h;
-    RenderTargetSize(w, h);
-    const GLuint frame = SSAAActive() ? _ssaaFbo : 0;
-    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
-    glDisable(GL_CULL_FACE);
-    glDisable(GL_SCISSOR_TEST);
-
     // the lens: the view inside the circle bent at its rim
     if (_scopeWarpProgram)
     {
@@ -369,6 +362,44 @@ void EngineGL33::DrawScopeBackground(float centreX, float centreY, float innerRa
             glDrawArrays(GL_TRIANGLES, 0, 3);
         }
     }
+}
+
+void EngineGL33::ApplySightLens(float centreX, float centreY, float radius, float lensWarp, float edgeBlur,
+                                float tubeNoise)
+{
+    if (!_glContext || _scopeUnavailable)
+        return;
+    BeginScreenPass();
+    int w, h;
+    RenderTargetSize(w, h);
+    if (!PrepareScopeTargets(w, h))
+        return;
+    const GLuint frame = SSAAActive() ? _ssaaFbo : 0;
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    WarpFrame(centreX, centreY, radius, tubeNoise, lensWarp, edgeBlur, w, h, frame);
+    glBindFramebuffer(GL_FRAMEBUFFER, frame);
+    glViewport(0, 0, w, h);
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+}
+
+void EngineGL33::DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
+                                     float tubeNoise, float lensWarp, float edgeBlur)
+{
+    if (!_glContext || _scopeUnavailable || !_scopeW)
+        return;
+    BeginScreenPass();
+    int w, h;
+    RenderTargetSize(w, h);
+    const GLuint frame = SSAAActive() ? _ssaaFbo : 0;
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+
+    WarpFrame(centreX, centreY, outerRadius, tubeNoise, lensWarp, edgeBlur, w, h, frame);
 
     glBindFramebuffer(GL_FRAMEBUFFER, frame);
     glViewport(0, 0, w, h);
@@ -522,6 +553,7 @@ uniform vec2 texel;
 uniform float lines;
 uniform float depth;
 uniform float seed;
+uniform float mono;
 out vec4 fragColor;
 float Hash(vec2 p)
 {
@@ -537,6 +569,8 @@ void main()
     c = c * scan + (Hash(floor(gl_FragCoord.xy)) - 0.5) * 0.05;
     vec2 d = uv - 0.5;
     c *= 1.0 - dot(d, d) * 0.6;
+    // (a black-and-white set: pipMono, the V-80's Shkval)
+    c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))), mono);
     fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }
 )";
@@ -780,6 +814,7 @@ void EngineGL33::CapturePip()
         glUniform2f(glGetUniformLocation(_pipTvProgram, "texel"), 1.0f / rw, 1.0f / rh);
         glUniform1f(glGetUniformLocation(_pipTvProgram, "lines"), _pipScan[0]);
         glUniform1f(glGetUniformLocation(_pipTvProgram, "depth"), _pipScan[1]);
+        glUniform1f(glGetUniformLocation(_pipTvProgram, "mono"), _pipMono ? 1.0f : 0.0f);
         glUniform1f(glGetUniformLocation(_pipTvProgram, "seed"), static_cast<float>(GetFrameCounter() % 1000) * 0.618f);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, _pipRawTex);

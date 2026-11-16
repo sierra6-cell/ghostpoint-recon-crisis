@@ -42,6 +42,7 @@ constexpr float FireControlBattlesight = 1000; // m, before the first lasing
 constexpr float FireControlTrackTime = 1.5f;   // s of tracking the M60's lead is taken from
 constexpr float FireControlRateTime = 0.35f;   // s the M1's turret rate is taken over
 constexpr float FireControlMaxLead = 0.02f;    // rad
+constexpr float T72LaserCooldown = 3.0f;       // s between the T-72B's lasings (the 1A40-1's shortened)
 constexpr float MilsToRad = 6.2831853f / 6400; // NATO mils
 
 // the round's time of flight to `range` (drag as the engine's: speed loses
@@ -101,6 +102,11 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
     static const Stroke M[] = {{0, 1, 0, 0}, {0, 0, 0.5f, 0.5f}, {0.5f, 0.5f, 1, 0}, {1, 0, 1, 1}};
     static const Stroke G[] = {{1, 0, 0, 0}, {0, 0, 0, 1}, {0, 1, 1, 1}, {1, 1, 1, 0.55f}, {1, 0.55f, 0.5f, 0.55f}};
     static const Stroke Dot[] = {{0.4f, 0.9f, 0.6f, 0.9f}, {0.4f, 1, 0.6f, 1}};
+    // (Soviet sights' letters: Б (b), К (K), П (p), Ф (f))
+    static const Stroke Be[] = {{1, 0, 0, 0}, {0, 0, 0, 1}, {0, 1, 1, 1}, {1, 1, 1, 0.5f}, {1, 0.5f, 0, 0.5f}};
+    static const Stroke K[] = {{0, 0, 0, 1}, {0, 0.5f, 1, 0}, {0, 0.5f, 1, 1}};
+    static const Stroke Pe[] = {{0, 1, 0, 0}, {0, 0, 1, 0}, {1, 0, 1, 1}};
+    static const Stroke Ef[] = {{0.5f, 0, 0.5f, 1}, {0, 0.25f, 1, 0.25f}, {1, 0.25f, 1, 0.7f}, {1, 0.7f, 0, 0.7f}, {0, 0.7f, 0, 0.25f}};
     const Stroke* strokes = nullptr;
     int n = 0;
     switch (c)
@@ -115,6 +121,10 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
         case 'M': strokes = M, n = 4; break;
         case 'G': strokes = G, n = 5; break;
         case '.': strokes = Dot, n = 2; break;
+        case 'b': strokes = Be, n = 5; break;
+        case 'K': strokes = K, n = 3; break;
+        case 'p': strokes = Pe, n = 3; break;
+        case 'f': strokes = Ef, n = 5; break;
         default:
             DrawSegments(x, y, w, h, c, color);
             return;
@@ -405,6 +415,363 @@ void Transport::DrawITASSight(float w, float h)
         snprintf(range, sizeof(range), "RNG %04d", static_cast<int>(std::lround(_fcRange / 5) * 5));
     }
     say(cx, y0 + dh * 0.82f, range, false, true);
+}
+
+// The T-72B's sights (fireControl=7), its 1A40-1: the TPD-K1 by day (8x, 9
+// degrees; its marks in Soviet mils, 6000 a turn) and the 1K13-49's night
+// channel (nightOptics: 5.5x, an image intensifier, softer and grainier, bent
+// at its rim). By day: the lateral scale at the aiming chevron (a tick every
+// mil, a dash every 4, a chevron every 8, to 32 each side, the dashes
+// numbered), the coaxial gun's ladder under it (every 100 m, the even ones
+// numbered 4 to 18; the HE marks 46 and 50 off it), the stadia at the lower
+// right (a 2.7 m target, 500 to 4,000 m), the laser's red mark under the
+// chevron (out after each lasing until the laser can fire again), and in the
+// dark band at the top the range drum (hundreds of metres against a fixed
+// index), the READY lamp and the UVBU's lead (mils, + right) when a moving
+// target was lased. The gun laid for the range by the fire control (the
+// round's superelevation), the lead laid off by hand on the scale. At night:
+// | | chevron | |, the selected round's range scale on the left and the
+// coaxial gun's on the right, each against its index for the range set
+// (Page Up, Page Down), the image green.
+void Transport::DrawTPDK1Sight(float w, float h, float perRad)
+{
+    const bool night = GWorld && GWorld->NightSightOn();
+    const float sm = perRad * 6.2831853f / 6000.0f; // pixels per Soviet mil
+    const float cx = w * 0.5f, cy = h * 0.5f, R = h * 0.47f;
+    // the lens: by day a little soft at the rim; the night channel's tube
+    // softer, grainy, its picture green
+    GEngine->ApplySightLens(cx / h, 0.5f, R / h, night ? 0.09f : 0.04f, night ? 0.006f : 0.0015f, night ? 0.3f : -1.0f);
+    // the field's round edge: black past it
+    {
+        const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+        const PackedColor black(Color(0, 0, 0, 1));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, 0, w, cy - R));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, cy + R, w, h - cy - R));
+        const float band = 3;
+        for (float y = cy - R; y < cy + R; y += band)
+        {
+            const float dy = std::fabs(y + band * 0.5f - cy);
+            const float half = std::sqrt(std::max(R * R - dy * dy, 0.0f));
+            GEngine->Draw2D(mip, black, Rect2DAbs(0, y, cx - half, band));
+            GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
+        }
+        // (the day sight's dark band across the top of its field)
+        if (!night)
+        {
+            const PackedColor dark(Color(0.02f, 0.025f, 0.02f, 1));
+            for (float y = cy - R; y < cy - R * 0.72f; y += band)
+            {
+                const float dy = std::fabs(y + band * 0.5f - cy);
+                const float half = std::sqrt(std::max(R * R - dy * dy, 0.0f));
+                GEngine->Draw2D(mip, dark, Rect2DAbs(cx - half, y, half * 2, band));
+            }
+        }
+    }
+    // (by day black, etched; in the dark its lamp lights it, a dull orange)
+    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
+    const PackedColor ink(night  ? Color(0.85f, 1.0f, 0.8f, 1)
+                          : dusk ? Color(0.95f, 0.5f, 0.2f, 1)
+                                 : Color(0.03f, 0.03f, 0.03f, 1));
+    auto line = [&](float x0, float y0, float x1, float y1, PackedColor c)
+    {
+        GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), c, c);
+        const bool flat = std::fabs(y1 - y0) < std::fabs(x1 - x0);
+        GEngine->DrawLine(Line2DPixel(x0 + (flat ? 0 : 1), y0 + (flat ? 1 : 0), x1 + (flat ? 0 : 1), y1 + (flat ? 1 : 0)), c, c);
+    };
+    auto label = [&](float x, float y, const char* text, PackedColor c, float size = 1.6f)
+    {
+        // (centred on x, its top at y; size in Soviet mils)
+        const float lh = size * sm, lw = lh * 0.55f;
+        const float width = static_cast<float>(strlen(text)) * lw * 1.45f - lw * 0.45f;
+        DrawLabel(x - width * 0.5f, y, lw, lh, text, c);
+    };
+    auto chevron = [&](float x, float y, float half, float drop, PackedColor c)
+    {
+        line(x - half, y + drop, x, y, c);
+        line(x, y, x + half, y + drop, c);
+    };
+    // a round's angle above the bore for a range (its slot's speed and drag)
+    auto superelevation = [&](int slot, float range)
+    {
+        if (slot < 0 || slot >= NMagazineSlots())
+        {
+            return 0.0f;
+        }
+        const MagazineSlot& s = GetMagazineSlot(slot);
+        float speed = 900, drag = 0.0005f;
+        if (s._magazine && s._magazine->_type)
+        {
+            speed = s._magazine->_type->_initSpeed;
+            if (const ParamEntry* friction = s._magazine->_type->_parClass->FindEntry("bulletAirFriction"))
+            {
+                drag = -static_cast<float>(*friction);
+            }
+        }
+        const float t = FlightTime(range, speed, drag);
+        return std::atan2(0.5f * G_CONST * t * t, std::max(range, 1.0f));
+    };
+    auto lower = [](const char* s)
+    {
+        std::string out(s ? s : "");
+        for (char& c : out)
+        {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return out;
+    };
+    // a gun round's kind by its ballistics: APFSDS fast (б), HE its blast
+    // most of its harm (О), HEAT the rest (К)
+    auto kindOf = [&](int slot)
+    {
+        const WeaponModeType* mode = slot >= 0 && slot < NMagazineSlots() ? GetWeaponMode(slot) : nullptr;
+        const MagazineSlot& s = GetMagazineSlot(std::clamp(slot, 0, std::max(NMagazineSlots() - 1, 0)));
+        if (!mode || !mode->_ammo || !s._magazine || !s._magazine->_type)
+        {
+            return 'O';
+        }
+        if (s._magazine->_type->_initSpeed >= 1300)
+        {
+            return 'b';
+        }
+        return mode->_ammo->indirectHit >= 0.5f * mode->_ammo->hit ? 'O' : 'K';
+    };
+    // the coaxial gun, the HE round, the selected round and its kind
+    int coax = -1, he = -1;
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const WeaponModeType* mode = GetWeaponMode(i);
+        const MagazineSlot& s = GetMagazineSlot(i);
+        if (!mode || !mode->_ammo)
+        {
+            continue;
+        }
+        if (mode->_ammo->_simulation == AmmoShotBullet)
+        {
+            const bool heavy = s._weapon && strstr(static_cast<const char*>(s._weapon->GetName()), "NSV");
+            if (coax < 0 && !heavy)
+            {
+                coax = i;
+            }
+        }
+        else if (he < 0 && s._magazine && kindOf(i) == 'O')
+        {
+            he = i;
+        }
+    }
+    const int selected = std::max(SelectedWeapon(), 0);
+    const char kind = kindOf(selected);
+    (void)lower;
+    const float now = Glob.time.toFloat();
+    if (!night)
+    {
+        // the lateral scale
+        for (int m = -32; m <= 32; m++)
+        {
+            if (m == 0)
+            {
+                continue;
+            }
+            const float x = cx + m * sm;
+            if (m % 8 == 0)
+            {
+                chevron(x, cy, 1.2f * sm, 1.6f * sm, ink);
+            }
+            else if (m % 4 == 0)
+            {
+                line(x, cy, x, cy + 1.6f * sm, ink);
+            }
+            else
+            {
+                line(x, cy, x, cy + 0.6f * sm, ink);
+            }
+            char text[4];
+            if (m % 4 == 0)
+            {
+                snprintf(text, sizeof(text), "%d", std::abs(m));
+                label(x, cy - 2.6f * sm, text, ink, 1.4f);
+            }
+            else if (std::abs(m) >= 10 && std::abs(m) % 4 == 2)
+            {
+                snprintf(text, sizeof(text), "%d", std::abs(m));
+                label(x, cy + 2.4f * sm, text, ink, 1.4f);
+            }
+        }
+        // the aiming chevron
+        chevron(cx, cy, 4.0f * sm, 4.0f * sm, ink);
+        // the coaxial gun's ladder: a small chevron every 100 m from 300 to
+        // 1,800 m, the even ones numbered on the left, its line from 600 m
+        if (coax >= 0)
+        {
+            float lineTop = 0, lineBottom = 0;
+            for (int r = 3; r <= 18; r++)
+            {
+                const float y = cy + superelevation(coax, r * 100.0f) * perRad;
+                chevron(cx, y, 0.7f * sm, 0.7f * sm, ink);
+                if (r == 6)
+                {
+                    lineTop = y;
+                }
+                lineBottom = y;
+                if (r == 3 || r % 2 == 0)
+                {
+                    char text[4];
+                    snprintf(text, sizeof(text), "%d", r);
+                    label(cx - 3.8f * sm, y - 0.55f * sm, text, ink, 1.1f);
+                }
+            }
+            line(cx, lineTop, cx, lineBottom + 3.0f * sm, ink);
+            label(cx - 2.0f * sm, lineBottom + 3.5f * sm, "p", ink, 1.4f);
+            // (the HE round's 4,600 and 5,000 m, the range dumped)
+            if (he >= 0)
+            {
+                for (const int r : {46, 50})
+                {
+                    const float y = cy + superelevation(he, r * 100.0f) * perRad;
+                    if (y < cy + R * 0.9f)
+                    {
+                        line(cx, y, cx + 1.5f * sm, y, ink);
+                        char text[4];
+                        snprintf(text, sizeof(text), "%d", r);
+                        label(cx + 3.6f * sm, y - 0.7f * sm, text, ink, 1.4f);
+                    }
+                }
+                label(cx + 2.0f * sm, lineBottom + 3.5f * sm, "Of", ink, 1.4f);
+            }
+        }
+        // the stadia: a 2.7 m target's height at 4,000 to 500 m, on a baseline
+        {
+            const float base = cy + 20.0f * sm, x0 = cx + 10.0f * sm;
+            line(x0 - sm, base, x0 + 22.0f * sm, base, ink);
+            int i = 0;
+            for (int r = 40; r >= 5; r -= 5, i++)
+            {
+                const float x = x0 + i * 3.0f * sm;
+                const float tall = 2.7f / (r * 100.0f) * (6000.0f / 6.2831853f) * sm;
+                line(x, base, x, base - tall, ink);
+                line(x - 0.5f * sm, base - tall, x + 0.5f * sm, base - tall, ink);
+                char text[4];
+                snprintf(text, sizeof(text), "%d", r);
+                label(x, base + 0.8f * sm, text, ink, 1.2f);
+            }
+        }
+        // the laser's mark: red, under the chevron; out until it can fire again
+        if (_fcLasedAt < 0 || now - _fcLasedAt >= T72LaserCooldown)
+        {
+            const PackedColor red(Color(1.0f, 0.12f, 0.08f, 1));
+            const float mx = cx, my = cy + 7.0f * sm, r = 1.0f * sm;
+            const int n = 16;
+            for (int i = 0; i < n; i++)
+            {
+                const float a0 = 6.2831853f * i / n, a1 = 6.2831853f * (i + 1) / n;
+                GEngine->DrawLine(Line2DPixel(mx + std::cos(a0) * r, my + std::sin(a0) * r, mx + std::cos(a1) * r,
+                                              my + std::sin(a1) * r),
+                                  red, red);
+            }
+        }
+        // the top band: the range drum, the READY lamp, the lead
+        {
+            const PackedColor lit(Color(0.78f, 0.95f, 0.8f, 1));
+            const float bandY = cy - R * 0.80f, spacing = 6.0f * sm;
+            const float range = _fcRange;
+            const float halfWidth = R * 0.38f;
+            for (int k = static_cast<int>(range / 100) - 4; k <= static_cast<int>(range / 100) + 4; k++)
+            {
+                if (k < 0 || k > 40)
+                {
+                    continue;
+                }
+                const float x = cx + (k * 100.0f - range) / 100.0f * spacing;
+                if (std::fabs(x - cx) > halfWidth)
+                {
+                    continue;
+                }
+                line(x, bandY, x, bandY + 1.2f * sm, lit);
+                const float xm = x + spacing * 0.5f;
+                if (std::fabs(xm - cx) < halfWidth && k < 40)
+                {
+                    GEngine->DrawLine(Line2DPixel(xm, bandY, xm, bandY + 0.6f * sm), lit, lit);
+                }
+                char text[4];
+                snprintf(text, sizeof(text), "%d", k);
+                label(x, bandY + 1.6f * sm, text, lit, 1.6f);
+            }
+            // (the fixed index)
+            line(cx, bandY - 1.2f * sm, cx, bandY + 0.6f * sm, lit);
+            // READY: the gun loaded
+            bool ready = false;
+            if (selected < NMagazineSlots())
+            {
+                const MagazineSlot& s = GetMagazineSlot(selected);
+                ready = s._magazine && s._magazine->_ammo > 0 && s._magazine->_reloadMagazine <= 0 && s._magazine->_reload <= 0;
+            }
+            const PackedColor lamp(ready ? Color(1.0f, 0.2f, 0.1f, 1) : Color(0.25f, 0.05f, 0.04f, 1));
+            for (float d = 0; d < 0.9f * sm; d += 1.0f)
+            {
+                GEngine->DrawLine(Line2DPixel(cx - 0.9f * sm, bandY - 2.6f * sm + d, cx + 0.9f * sm, bandY - 2.6f * sm + d),
+                                  lamp, lamp);
+            }
+            // the UVBU's lead, for a while after the lasing that worked it out
+            if (_fcLeadShown && now - _fcLasedAt < 10)
+            {
+                char text[12];
+                snprintf(text, sizeof(text), "%s%.1f", _fcLeadMils >= 0 ? "" : "-", std::fabs(_fcLeadMils));
+                label(cx + halfWidth + 6.0f * sm, bandY + 0.4f * sm, text, lit, 2.0f);
+            }
+            // (the round: its letter on the left)
+            const char letter[2] = {kind, 0};
+            label(cx - halfWidth - 4.0f * sm, bandY + 0.4f * sm, letter, lit, 2.0f);
+        }
+        return;
+    }
+    // the night channel: | | chevron | |
+    for (const float m : {-8.0f, -4.0f, 4.0f, 8.0f})
+    {
+        line(cx + m * sm, cy - 0.5f * sm, cx + m * sm, cy + 2.5f * sm, ink);
+    }
+    chevron(cx, cy, 2.0f * sm, 2.0f * sm, ink);
+    // the selected round's scale on the left, the coaxial gun's on the right,
+    // each against its index at the chevron's height for the range set
+    struct Scale
+    {
+        int slot;
+        float x;
+        char letter;
+        float from, to, step, set;
+    };
+    const Scale scales[] = {
+        {selected, -18.0f, kind, kind == 'b' ? 0.0f : 600.0f, kind == 'b' ? 2200.0f : 2000.0f, 200.0f, _fcRange},
+        {coax, 18.0f, 'p', 400.0f, 800.0f, 200.0f, 0.0f},
+    };
+    for (const Scale& sc : scales)
+    {
+        if (sc.slot < 0)
+        {
+            continue;
+        }
+        const float x = cx + sc.x * sm, side = sc.x < 0 ? -1.0f : 1.0f;
+        const float setAngle = sc.set > 0 ? superelevation(sc.slot, sc.set) : 0.0f;
+        float top = 1e9f, bottom = -1e9f;
+        for (float r = sc.from; r <= sc.to + 1; r += sc.step)
+        {
+            const float y = cy + (superelevation(sc.slot, std::max(r, 1.0f)) - setAngle) * perRad;
+            top = std::min(top, y), bottom = std::max(bottom, y);
+            const int hundreds = static_cast<int>(std::lround(r / 100));
+            const bool numbered =
+                sc.letter == 'b' ? (hundreds == 0 || hundreds == 10 || hundreds == 18) : (hundreds % 4 == 0);
+            line(x, y, x + side * (numbered ? 1.6f : 0.8f) * sm, y, ink);
+            if (numbered)
+            {
+                char text[4];
+                snprintf(text, sizeof(text), "%d", hundreds);
+                label(x + side * 3.4f * sm, y - 0.7f * sm, text, ink, 1.4f);
+            }
+        }
+        line(x, top, x, bottom, ink);
+        // its index (at the chevron's height) and its letter under it
+        line(x - side * 2.4f * sm, cy, x - side * 0.8f * sm, cy, ink);
+        const char letter[2] = {sc.letter, 0};
+        label(x, bottom + 1.5f * sm, letter, ink, 1.6f);
+    }
 }
 
 // The BRDM-2's (and BTR's) 1PZ-2 sight (fireControl=5): a vertical line the
@@ -1507,6 +1874,11 @@ bool Transport::LaseRange()
         _fcLeadX = _fcLeadY = 0;
         return true;
     }
+    // the T-72B's laser: once in T72LaserCooldown s (its red mark out meanwhile)
+    if (Type()->_fireControl == 7 && _fcLasedAt >= 0 && Glob.time.toFloat() - _fcLasedAt < T72LaserCooldown)
+    {
+        return false;
+    }
     const Camera& cam = *GScene->GetCamera();
     const Vector3 from = cam.Position();
     const Vector3 dir = cam.Direction().Normalized();
@@ -1541,6 +1913,25 @@ bool Transport::LaseRange()
         _fcRange = std::round(range / 5) * 5;
         _fcLasedAt = Glob.time.toFloat();
     }
+    if (Type()->_fireControl == 7)
+    {
+        _fcLasedAt = Glob.time.toFloat(); // (the cooldown from the lasing, a return or none)
+        // the UVBU: the lead from the tracking while lasing, in Soviet mils to
+        // the half mil (31.5 at most), for him to lay off on the scale
+        float yawRate = 0, pitchRate = 0, speed, drag;
+        FireControlRound(speed, drag);
+        _fcLeadMils = 0;
+        _fcLeadShown = false;
+        if (!_fcNoReturn && FireControlRate(FireControlTrackTime, yawRate, pitchRate))
+        {
+            const float tof = FlightTime(_fcRange, speed, drag);
+            const float mils = yawRate * tof * (6000.0f / 6.2831853f);
+            _fcLeadMils = std::clamp(std::round(mils * 2) / 2, -31.5f, 31.5f);
+            _fcLeadShown = std::fabs(_fcLeadMils) >= 0.5f;
+        }
+        _fcLeadX = _fcLeadY = 0;
+        return true;
+    }
     // the M60's: the lead from the tracking just done, kept until the next lasing
     if (Type()->_fireControl == 2)
     {
@@ -1550,7 +1941,10 @@ bool Transport::LaseRange()
         {
             const float tof = FlightTime(SightRangeFor(GetMagazineSlot(std::max(SelectedWeapon(), 0))._weapon), speed, drag);
             _fcLeadX = std::clamp(yawRate * tof, -FireControlMaxLead, FireControlMaxLead);
-            _fcLeadY = std::clamp(pitchRate * tof, -FireControlMaxLead, FireControlMaxLead);
+            // (azimuth lead only, as the M1's and the M60A3's computers give: the
+            // sight's pitch while laying on, put into the lead, threw rounds short)
+            _fcLeadY = 0;
+            (void)pitchRate;
         }
         else
         {
@@ -1586,6 +1980,11 @@ void Transport::DrawFireControl()
     {
         return;
     }
+    if (const char* at = std::getenv("GPDBG_LASE"); at && Glob.time.toFloat() > std::atof(at) && _fcLasedAt < 0)
+    {
+        LaseRange();
+        LOG_INFO(AI, "GPDBG lased {:.0f} (no return {})", _fcRange, _fcNoReturn);
+    }
     TrackFireControl();
     // the lead
     if (Type()->_fireControl == 1 && _fcRange > 0)
@@ -1597,7 +1996,10 @@ void Transport::DrawFireControl()
         {
             const float tof = FlightTime(SightRangeFor(GetMagazineSlot(selected)._weapon), speed, drag);
             _fcLeadX = std::clamp(yawRate * tof, -FireControlMaxLead, FireControlMaxLead);
-            _fcLeadY = std::clamp(pitchRate * tof, -FireControlMaxLead, FireControlMaxLead);
+            // (azimuth lead only, as the M1's and the M60A3's computers give: the
+            // sight's pitch while laying on, put into the lead, threw rounds short)
+            _fcLeadY = 0;
+            (void)pitchRate;
         }
         else
         {
@@ -1626,6 +2028,11 @@ void Transport::DrawFireControl()
     if (Type()->_fireControl == 6)
     {
         DrawITASSight(w, h);
+        return;
+    }
+    if (Type()->_fireControl == 7)
+    {
+        DrawTPDK1Sight(w, h, perRad);
         return;
     }
     // the reticle, drawn back by the lead

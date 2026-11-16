@@ -185,7 +185,7 @@ constexpr float HeliMissileGuideCone = 60.0f;  // degrees
 // Aircraft against troops: unguided rockets wander this far off the line
 // (radians: AI, player), an aircraft's weapons do this share of their damage
 // to soldiers.
-constexpr float RocketSpreadAI = 0.03f, RocketSpreadPlayer = 0.012f;
+constexpr float RocketSpreadAI = 0.03f, RocketSpreadPlayer = 0.005f;
 constexpr float AircraftDamageToMen = 0.5f;
 // AI helicopters keep out of reach of real air defence they know of (air
 // threat at least AirDefenceStrong, within AirDefenceStrongRange), and leave

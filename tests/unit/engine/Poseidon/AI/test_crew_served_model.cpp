@@ -138,3 +138,34 @@ TEST_CASE("Crew served: setting up waits for the team, then works", "[crewserved
     Advance(late, 1, false);
     CHECK(Progress(m2, late) > 0);
 }
+
+TEST_CASE("Crew served: the TOW is set up from its traverse, tripod and sights", "[crewserved]")
+{
+    const DeployedWeapon* tow = FindDeployed("TOW");
+    REQUIRE(tow != nullptr);
+    int part = -1;
+    CHECK(FindByPart("GR_TOWSight", &part) == tow);
+    CHECK(part == 2);
+    CHECK(FindByVehicle("GR_TOW") == tow);
+    CHECK(tow->partsNeeded == 3);
+    CHECK(tow->ammoAdds);       // the missiles' carrier brings his on top of the two spares
+    CHECK_FALSE(FindDeployed("M2")->ammoAdds);
+
+    std::vector<Carrier> team = {
+        {1, {0, 0}, true, true, {"GR_M4", "GR_TOWTraverse"}},
+        {2, {3, 0}, true, true, {"GR_M4", "GR_TOWTripod"}},
+        {3, {5, 0}, true, true, {"GR_M4", "GR_TOWSight"}},
+        {4, {6, 0}, true, true, {"GR_M4", "GR_TOWMissiles"}},
+    };
+    PartCarriers carriers = FindCarriers(*tow, {0, 0}, team, 1);
+    CHECK(carriers.carrier == std::vector<int>{1, 2, 3, 4});
+    CHECK(CanSetUp(*tow, carriers));
+    // without the missiles' man: still (the spares)
+    team.pop_back();
+    carriers = FindCarriers(*tow, {0, 0}, team, 1);
+    CHECK(CanSetUp(*tow, carriers));
+    // without the sights: not
+    team.pop_back();
+    carriers = FindCarriers(*tow, {0, 0}, team, 1);
+    CHECK_FALSE(CanSetUp(*tow, carriers));
+}

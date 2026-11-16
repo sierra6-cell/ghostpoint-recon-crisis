@@ -165,6 +165,27 @@ const std::vector<DeployedWeapon>& DeployedWeapons()
          10.0f,
          0.4f,
          4.0f},
+        // The TOW on its tripod (the mod's GR_TOW, its gunner kneeling at the
+        // sight): the traversing unit with the launch tube (the gunner's), the
+        // tripod and the battery box with the sights and the fire control,
+        // all three to set it up; the tripod's and the traverse's carriers
+        // bring a missile each, the fourth man two more. A drilled crew sets
+        // it up in about a minute; reloading with the loader beside the tube
+        // goes faster.
+        {"TOW",
+         "TOW",
+         "GR_TOW",
+         {"GR_TOWTraverse", "GR_TOWTripod", "GR_TOWSight", "GR_TOWMissiles"},
+         3,
+         "GR_TOWMissiles",
+         2,
+         2,
+         25.0f,
+         60.0f,
+         45.0f,
+         0.6f,
+         4.0f,
+         true},
     };
     return weapons;
 }

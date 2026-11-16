@@ -701,7 +701,7 @@ void FinishSetup(Setup& s)
         }
         if (stricmp(w.parts[p].c_str(), w.ammoPart) == 0)
         {
-            boxes = BoxesOf(w, carrier);
+            boxes = w.ammoAdds ? w.readyBoxes + BoxesOf(w, carrier) : BoxesOf(w, carrier);
         }
         carrier->RemoveWeapon(RStringB(w.parts[p].c_str()));
     }
@@ -875,7 +875,8 @@ void FinishPacking(Emplacement& e)
         }
         if (stricmp(w.parts[p].c_str(), w.ammoPart) == 0)
         {
-            SetBoxes(to, boxes);
+            // the ready ones (the spare missiles) go back on the others' backs
+            SetBoxes(to, w.ammoAdds ? std::max(0, boxes - w.readyBoxes) : boxes);
         }
     }
     for (const auto& r : e.role)

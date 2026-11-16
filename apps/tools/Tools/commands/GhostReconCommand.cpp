@@ -1117,6 +1117,7 @@ fs::path GModelFolder;
 bool GMi8Built = false; // (BuildMi8 made the Mi-8: its config written)
 bool GMi24Built = false, GMi24PBuilt = false; // (BuildMi24 made gr_mi24v, gr_mi24p)
 bool GBrdm2Built = false; // (BuildBrdm2 made gr_brdm2)
+bool GAh64dBuilt = false; // (BuildAh64d made gr_ah64d)
 bool GTankSightBuilt = false; // (BuildTankSightOverlay: the M1's and M60's sight without its reticle)
 // the static NSV's seated gunner (his proxy's origin) from the gun's pivot, the
 // gun pointing -z: the Mi-8's door gunner sits the same way at his gun
@@ -7732,8 +7733,11 @@ for ob in bpy.data.objects:
                     if n.type == 'TEX_IMAGE' and n.image:
                         tex = n.image.name.lower().split(".")[0]
                         break
-            c = sum((m @ ob.data.vertices[i].co for i in p.vertices), m @ ob.data.vertices[p.vertices[0]].co * 0) / len(p.vertices)
-            lines.append("C %s %r %r %r" % (tex or "-", c.x, c.y, c.z))
+            # (each corner: a stock face stays if all of its corners are here, with
+            # its texture, however the faces were split)
+            for i in p.vertices:
+                c = m @ ob.data.vertices[i].co
+                lines.append("C %s %r %r %r" % (tex or "-", c.x, c.y, c.z))
         continue
     low = name.lower().split(".")[0]
     if not (low in ("nsv", "gunmount", "ammobox") or low.startswith("round")):
@@ -7993,7 +7997,9 @@ bool BuildBmpMalyutka(const fs::path& data3d)
         }
     }
     const float mid[3] = {(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
-    float dir[3] = {tip->x - tail->x, tip->y - tail->y, tip->z - tail->z};
+    // (the stock missile models are turned round as they load: its file's +Z is
+    // its tail, so +Z goes from the rail's tip to its tail)
+    float dir[3] = {tail->x - tip->x, tail->y - tip->y, tail->z - tip->z};
     const float len = std::sqrt(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     if (len < 1e-3f)
     {
@@ -8364,10 +8370,27 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                     continue;
                 }
                 const auto c = middleOf(first, face);
-                bool there = false;
-                for (const auto& p : mine[stem])
+                // (there: every one of its corners a corner of the user's, of its
+                // texture, however the user's faces were split)
+                bool there = true;
+                const auto& corners = mine[stem];
+                for (const auto& v : face.vertices)
                 {
-                    there = there || std::hypot(p.x - c.x, p.y - c.y, p.z - c.z) < 0.03f;
+                    const auto& q = first.points[v.point];
+                    bool found = false;
+                    for (const auto& p : corners)
+                    {
+                        if (std::hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.03f)
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (!found)
+                    {
+                        there = false;
+                        break;
+                    }
                 }
                 firstFaces[stem].push_back({c, !there});
                 edited += !there;
@@ -9446,6 +9469,171 @@ with open(out, "w", encoding="utf-8") as f:
 )PY";
 } // namespace Brdm2
 
+// The AH-64D (gr_ah64d.p3d): the stock AH-64 (AddOns\Apac.pbo, apac.p3d)
+// with its pilot's front panel the Longbow's, the two MFDs the addon's own
+// textures carry (apach_kokpit1, apach_kokpit2: the coaming's frame was
+// already cut from them): the A's panel in the pilot's view (its screens,
+// gauges, the HSI) taken off, the two textures put up as the panel in its
+// place, the left MFD's glass a face of its own (its own copy of the
+// texture, gr\ah64d\mfd_l.paa) for the gunner's sight's picture (pipScreen),
+// the right MFD the moving map (mapScreen, on apach_kokpit2). True if made.
+bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    const fs::path addon = cwaDir / "AddOns" / "Apac.pbo";
+    if (!fs::exists(addon))
+    {
+        std::cout << "AH-64D: no Apac.pbo, left out" << std::endl;
+        return false;
+    }
+    const fs::path work = staging.parent_path() / "ah64dparts";
+    fs::create_directories(work);
+    PboCommand::Extract(addon.string(), work.string(), "apac.p3d");
+    PboCommand::Extract(addon.string(), work.string(), "apach_kokpit1.paa");
+    fs::path stock, mfd;
+    for (const auto& e : fs::recursive_directory_iterator(work))
+    {
+        const std::string name = Lower(e.path().filename().string());
+        if (name == "apac.p3d")
+        {
+            stock = e.path();
+        }
+        else if (name == "apach_kokpit1.paa")
+        {
+            mfd = e.path();
+        }
+    }
+    if (stock.empty() || mfd.empty())
+    {
+        std::cerr << "  warning: no apac.p3d or apach_kokpit1.paa in " << addon.string() << ", the AH-64D is left out"
+                  << std::endl;
+        return false;
+    }
+    std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
+    // the panel: the textures' u across (kokpit1 the left half, kokpit2 the
+    // right, mirrored about the cockpit's middle, x -0.5785), v down it, on
+    // the A's panel's plane (leaning back 0.28 m a metre), a little behind it
+    // so the frame stands proud of it
+    // (the pilot's left the model's +x: kokpit1 on that side, read left to
+    // right as he sees it; the coaming's own strips are the other way round,
+    // which showed the panel mirrored)
+    const float seam = -0.5785f;
+    auto xLeft = [seam](float u) { return 2 * seam - (-1.002f + (u - 0.034f) / 2.236f); };
+    auto xRight = [seam](float u) { return 2 * seam - (-0.176f - (0.919f - u) / 2.236f); };
+    auto yOf = [](float v) { return 2.330f - 0.391f * v; };
+    auto zOf = [](float y, float ahead) { return -0.02f + ahead - (y - 2.085f) * 0.28f; };
+    const char* panelTextures[] = {"apach_podsvit", "cobra_palubka_rucky", "cobra_kokpit_pristr", "apach_kokp3",
+                                   "apach_kokp4", "apach_pal_pil", "blck_sum"};
+    int taken = 0, put = 0;
+    for (auto& lod : lods)
+    {
+        if (std::fabs(lod.resolution - MLOD::LodViewPilot) > 1)
+        {
+            continue;
+        }
+        std::vector<bool> drop(lod.faces.size(), false);
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            const auto& face = lod.faces[f];
+            const std::string tex = Lower(face.texture);
+            bool panel = false;
+            for (const char* t : panelTextures)
+            {
+                panel = panel || tex.find(t) != std::string::npos;
+            }
+            if (!panel || face.vertices.empty())
+            {
+                continue;
+            }
+            float c[3] = {0, 0, 0};
+            for (const auto& v : face.vertices)
+            {
+                const auto& p = lod.points[v.point];
+                c[0] += p.x, c[1] += p.y, c[2] += p.z;
+            }
+            for (float& x : c)
+            {
+                x /= static_cast<float>(face.vertices.size());
+            }
+            if (c[0] > -1.0f && c[0] < -0.17f && c[1] > 1.98f && c[1] < 2.36f && c[2] > -0.13f && c[2] < 0.05f)
+            {
+                drop[f] = true;
+                taken++;
+            }
+        }
+        std::vector<MLOD::WriterFace> kept;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            if (!drop[f])
+            {
+                kept.push_back(lod.faces[f]);
+            }
+        }
+        for (auto& s : lod.selections)
+        {
+            std::vector<bool> faces;
+            for (size_t f = 0; f < s.faces.size() && f < drop.size(); f++)
+            {
+                if (!drop[f])
+                {
+                    faces.push_back(s.faces[f]);
+                }
+            }
+            faces.resize(kept.size(), false);
+            s.faces = faces;
+        }
+        lod.faces = kept;
+        // a quad (u0..u1, v0..v1 of the texture), both ways round
+        const float nl = std::sqrt(1 + 0.28f * 0.28f);
+        auto quad = [&](const std::string& texture, float u0, float u1, float v0, float v1, bool left, float ahead)
+        {
+            const float us[4] = {u0, u1, u1, u0}, vs[4] = {v0, v0, v1, v1};
+            for (int side = 0; side < 2; side++)
+            {
+                MLOD::WriterFace face;
+                face.texture = texture;
+                for (int k = 0; k < 4; k++)
+                {
+                    const int i = side ? 3 - k : k;
+                    const float y = yOf(vs[i]);
+                    MLOD::WriterVertex v;
+                    v.point = static_cast<int>(lod.points.size());
+                    v.normal = static_cast<int>(lod.normals.size());
+                    v.u = us[i];
+                    v.v = vs[i];
+                    lod.points.push_back({left ? xLeft(us[i]) : xRight(us[i]), y, zOf(y, ahead), 0});
+                    const float s = side ? -1.0f : 1.0f;
+                    lod.normals.push_back({0, s * 0.28f / nl, s * 1 / nl});
+                    face.vertices.push_back(v);
+                }
+                lod.faces.push_back(face);
+                put++;
+            }
+        };
+        const float uSeamLeft = 0.034f + (1.002f + seam) * 2.236f, uSeamRight = 0.919f - (-0.176f - seam) * 2.236f;
+        quad("apac\\apach_kokpit1.paa", 0, uSeamLeft, 0, 1, true, 0);
+        quad("apac\\apach_kokpit2.paa", uSeamRight, 1, 0, 1, false, 0);
+        quad("gr\\ah64d\\mfd_l.paa", 0.555f, 0.879f, 0.426f, 0.793f, true, 0.002f);
+        for (auto& s : lod.selections)
+        {
+            s.pointWeights.resize(lod.points.size(), 0.0f);
+            s.faces.resize(lod.faces.size(), false);
+        }
+    }
+    if (taken == 0 || put == 0)
+    {
+        std::cerr << "  warning: the AH-64's pilot's panel not found, the AH-64D is left out" << std::endl;
+        return false;
+    }
+    fs::create_directories(staging / "ah64d");
+    fs::copy_file(mfd, staging / "ah64d" / "mfd_l.paa", fs::copy_options::overwrite_existing);
+    const auto bytes = MLOD::WriteMlod(lods);
+    std::ofstream(data3d / "gr_ah64d.p3d", std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << "AH-64D: gr_ah64d.p3d (the A's panel's " << taken << " faces off, the Longbow's MFDs on)" << std::endl;
+    return true;
+}
+
 // The BRDM-2 with its BPU turret (gr_brdm2.p3d): Yev's brdm2.blend (the
 // models folder: one LOD, the game's frame) its outside, with the stock
 // BRDM's (AddOns\Brmd.pbo, brmd.p3d) proxies; its view from inside the stock
@@ -10501,6 +10689,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     BuildTowJets(data3d);
     GMi24Built = BuildMi24(data3d, staging, GMi24PBuilt);
     GBrdm2Built = BuildBrdm2(cwaDir, data3d, staging);
+    GAh64dBuilt = BuildAh64d(cwaDir, data3d, staging);
     GTankSightBuilt = BuildTankSightOverlay(data3d);
     BuildGoggles(data3d, staging);
 
@@ -15079,6 +15268,39 @@ std::optional<M2MediumPlan> ReadStaticGun(const fs::path& cwaDir, const fs::path
         return std::nullopt;
     }
     plan.mine = ReadM2Dump(blend, "static", work, {0, 0, 0}, lift, axis);
+    // (parts shown and hidden on their own, the TOW's clamp, open and closed, and
+    // its loaded missile: each its own copy of its texture, as the engine hides a
+    // selection by its faces' sections, one a texture)
+    for (const char* part : {"lock_open", "lock_closed", "load_round"})
+    {
+        std::map<int, int> copyOf;
+        for (auto& [level, mesh] : plan.mine.levels)
+        {
+            for (auto& t : mesh.tris)
+            {
+                if (!mesh.groups[t.vertex[0]].count(part) || !plan.mine.textures.count(t.texture))
+                {
+                    continue;
+                }
+                auto it = copyOf.find(t.texture);
+                if (it == copyOf.end())
+                {
+                    const int index = plan.mine.textures.rbegin()->first + 1;
+                    auto source = plan.mine.textures.at(t.texture);
+                    // (named for the part: WriteGunModel's "m2m_<name>", a file of its own;
+                    // its picture still the original's, found where that one is)
+                    if (fs::path(source.second).empty() || !fs::exists(fs::path(source.second)))
+                    {
+                        source.second = (GModelFolder / fs::path(source.first).filename()).string();
+                    }
+                    source.first = fs::path(source.first).stem().string() + "_" + part + fs::path(source.first).extension().string();
+                    plan.mine.textures[index] = source;
+                    it = copyOf.emplace(t.texture, index).first;
+                }
+                t.texture = it->second;
+            }
+        }
+    }
     // (the stock PK ammunition box it borrows carries the PK's muzzle flash: off)
     for (auto& [level, mesh] : plan.mine.levels)
     {
@@ -15351,7 +15573,7 @@ std::string BuildEastGuns(const fs::path& staging)
                     "\t\tthermalColor[]={0.92,0.92,0.92};\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
                     "\t\tgunnerOpticsWide=0;\n\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n"
                     "\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
-                    "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.058;\n\t\t\tmaxFov=0.175;\n\t\t};\n";
+                    "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.058;\n\t\t\tmaxFov=0.175;\n\t\t\tdiscreteZoom=1;\n\t\t};\n";
     }
     return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" +
            BuildStaticGun(GNsv, staging, "nsv", "GR_NSV", "NSV (12.7 mm)", "GR_NSVMG", 6, NsvGunnerState,
@@ -15389,16 +15611,26 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
         hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
     }
     const GR::Vec3 lawMiddle = Scale(Add(lo, hi), 0.5f);
+    // (a part in a blend of its own; or objects of a bigger blend, "<name>_Carry",
+    // the TOW's, modelled standing as it is carried: turned to lie along Z)
     static const struct
     {
         const char* blend;
         const char* weapon;
         const char* file;
-    } parts[] = {{"m2_receiver.blend", "GR_M2Receiver", "m2_receiver"},
-                 {"m2_collapsed_tripod.blend", "GR_M2Tripod", "m2_tripod"},
-                 {"m2_barrel_bag.blend", "GR_M2Ammo", "m2_barrelbag"},
+        const char* objects; // comma separated ("": the whole blend)
+    } parts[] = {{"m2_receiver.blend", "GR_M2Receiver", "m2_receiver", ""},
+                 {"m2_collapsed_tripod.blend", "GR_M2Tripod", "m2_tripod", ""},
+                 {"m2_barrel_bag.blend", "GR_M2Ammo", "m2_barrelbag", ""},
                  // (and the Carl Gustav assistant's rounds case)
-                 {"carlgammo.blend", "GR_CarlGustavRounds", "cg_rounds"}};
+                 {"carlgammo.blend", "GR_CarlGustavRounds", "cg_rounds", ""},
+                 // the TOW's: its traversing unit with the launch tube, its tripod,
+                 // its battery box (with the sights and the fire control), its
+                 // missiles
+                 {"tow.blend", "GR_TOWTraverse", "tow_traverse", "TOW_Traverse_Carry,TOW_Launch_Tube_Carry"},
+                 {"tow.blend", "GR_TOWTripod", "tow_tripod", "TOW_Tripod_Carry"},
+                 {"tow.blend", "GR_TOWSight", "tow_sightbox", "Battery_Carry"},
+                 {"tow.blend", "GR_TOWMissiles", "tow_missiles", "TOW_Missile_Carry"}};
     std::error_code ec;
     for (const auto& part : parts)
     {
@@ -15414,7 +15646,43 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
         {
             continue;
         }
-        M2Dump dump = ReadM2Dump(blend, "part", work, {0, 0, 0});
+        M2Dump dump;
+        if (std::string(part.objects).empty())
+        {
+            dump = ReadM2Dump(blend, "part", work, {0, 0, 0});
+        }
+        else
+        {
+            std::stringstream names(part.objects);
+            for (std::string name; std::getline(names, name, ',');)
+            {
+                M2Dump one = ReadM2Dump(blend, "only_" + name, work, {0, 0, 0});
+                if (!one.levels.count(0))
+                {
+                    continue;
+                }
+                M2Mesh& into = dump.levels[0];
+                const int base = static_cast<int>(into.points.size());
+                for (const auto& p : one.levels[0].points)
+                {
+                    // (standing as carried: its height laid along Z)
+                    into.points.push_back(GR::Vec3{p.x, -p.z, p.y});
+                }
+                for (auto t : one.levels[0].tris)
+                {
+                    for (int k = 0; k < 3; k++)
+                    {
+                        t.vertex[k] += base;
+                        t.normal[k] = GR::Vec3{t.normal[k].x, -t.normal[k].z, t.normal[k].y};
+                    }
+                    into.tris.push_back(t);
+                }
+                for (const auto& [n, tex] : one.textures)
+                {
+                    dump.textures.emplace(n, tex);
+                }
+            }
+        }
         if (!dump.levels.count(0) || dump.levels[0].tris.empty())
         {
             continue;
@@ -15907,6 +16175,24 @@ std::string BuildCrewServedParts()
         << "\t\tdisplayName=\"M2 barrel bag and ammunition (4 x 100)\";\n"
         << "\t\tcrewNote=\"M2 team: the barrel and four 100-round boxes for the gun (it cannot be set up "
            "without them)\";\n\t};\n";
+    // the TOW's (its team of four): the traversing unit with the launch tube (the
+    // gunner's), the tripod, the battery box with the sights and the fire
+    // control; the tripod's and the traverse's carriers a missile each, the
+    // fourth man two
+    if (GM2PartModels.count("GR_TOWTraverse"))
+    {
+        cfg << "\tclass GR_TOWTraverse: GR_M2Receiver\n\t{\n" << model("GR_TOWTraverse")
+            << "\t\tdisplayName=\"TOW traversing unit and launch tube\";\n"
+            << "\t\tcrewNote=\"TOW team: with the tripod's and the sights' carriers near, take it in your hands to "
+               "set up the TOW (you are its gunner)\";\n\t};\n";
+        cfg << "\tclass GR_TOWTripod: GR_M2Receiver\n\t{\n" << model("GR_TOWTripod")
+            << "\t\tdisplayName=\"TOW tripod\";\n\t\tcrewNote=\"TOW team: the launcher's tripod\";\n\t};\n";
+        cfg << "\tclass GR_TOWSight: GR_M2Receiver\n\t{\n" << model("GR_TOWSight")
+            << "\t\tdisplayName=\"TOW sights, fire control and battery\";\n"
+            << "\t\tcrewNote=\"TOW team: the day and night sights, the fire control and its battery box\";\n\t};\n";
+        cfg << "\tclass GR_TOWMissiles: GR_M2Receiver\n\t{\n" << model("GR_TOWMissiles")
+            << "\t\tdisplayName=\"TOW missiles (2)\";\n\t\tcrewNote=\"TOW team: two missiles in their tubes\";\n\t};\n";
+    }
     // The set-up guns' own: in boxes, a belt change between them (the assistant
     // beside the gun makes it faster), not the stock M2's one 500-round belt.
     // The M2HB's 100-round box; the NSV's 50-round one (its 6T7 tripod's).
@@ -19466,6 +19752,40 @@ void SetupMod(CLI::App& gr)
                     // the Shturm spinning and spiralling round its line
                     {
                         std::string guided = GuidedAmmoConfig;
+                        // the missiles' flight as the real ones' (their thrust, burn and
+                        // drag fitted to their times of flight: TOW 3,750 m in about
+                        // 21 s, the Shturm 5 km in 14.5 s, the Malyutka 3 km in 26 s, the
+                        // Spigot 2 km in 11 s, the Svir 5 km in 17.6 s)
+                        static const struct
+                        {
+                            const char* head;
+                            const char* flight;
+                        } flights[] = {
+                            {"\tclass GR_TOWAmmo: Hellfire\n\t{\n",
+                             "\t\tthrust=172;\n\t\tthrustTime=1.6;\n\t\tsideAirFriction=0.1325;\n\t\ttimeToLive=25;\n"},
+                            {"\tclass AT6: Hellfire\n\t{\n",
+                             "\t\tthrust=296;\n\t\tthrustTime=2;\n\t\tsideAirFriction=0.0842;\n\t\ttimeToLive=20;\n"},
+                            {"\tclass GR_MalyutkaAmmo: AT3\n\t{\n",
+                             "\t\tthrust=80;\n\t\tthrustTime=26;\n\t\tsideAirFriction=1.795;\n\t\ttimeToLive=30;\n"},
+                            {"\tclass GR_SpigotAmmo: AT3\n\t{\n",
+                             "\t\tthrust=148;\n\t\tthrustTime=11;\n\t\tsideAirFriction=1.603;\n\t\ttimeToLive=15;\n"},
+                            {"\tclass GR_SvirAmmo: Hellfire\n\t{\n",
+                             "\t\tthrust=127;\n\t\tthrustTime=6;\n\t\tsideAirFriction=0.2084;\n\t\ttimeToLive=20;\n"}};
+                        for (const auto& f : flights)
+                        {
+                            if (const size_t at = guided.find(f.head); at != std::string::npos)
+                            {
+                                guided.insert(at + std::strlen(f.head), f.flight);
+                            }
+                        }
+                        // (the stock ones: the AH-64's Hellfire 8 km in about 27 s, the
+                        // Maverick 6 km in 15 s from an A-10, the Stinger 4.8 km in 8.5 s,
+                        // the Strela 3.4 km in 9 s; the Hellfire's own class untouched,
+                        // the rockets derived from it)
+                        guided += "\tclass HellfireApach: Hellfire\n\t{\n\t\tthrust=217;\n\t\tthrustTime=2.5;\n"
+                                  "\t\tsideAirFriction=0.0599;\n\t\ttimeToLive=35;\n\t};\n"
+                                  "\tclass Maverick: Hellfire\n\t{\n\t\tthrust=127;\n\t\tthrustTime=3.5;\n"
+                                  "\t\tsideAirFriction=0.0381;\n\t\ttimeToLive=30;\n\t};\n";
                         if (!GTowJets.empty())
                         {
                             const std::string jets = "\t\tmodel=\"tow2\";\n" + GTowJets;
@@ -19484,7 +19804,12 @@ void SetupMod(CLI::App& gr)
                         stock << guided;
                     }
                     // the Stinger and Strela: guided (and locking) out to 3 km
-                    stock << "\tclass AA: CarlGustav\n\t{\n\t\tmaxControlRange=3000;\n\t};\n";
+                    // (their flight as the real ones': the Stinger 4.8 km in 8.5 s, the
+                    // Strela 3.4 km in 9 s; self-destructing at 17 and 15 s)
+                    stock << "\tclass AA: CarlGustav\n\t{\n\t\tmaxControlRange=3000;\n\t\tthrust=469;\n\t\tthrustTime=2.5;\n"
+                             "\t\tsideAirFriction=0.1056;\n\t\ttimeToLive=17;\n\t};\n"
+                             "\tclass 9K32: AA\n\t{\n\t\tthrust=319;\n\t\tthrustTime=7;\n\t\tsideAirFriction=0.647;\n"
+                             "\t\ttimeToLive=15;\n\t};\n";
                     stock << "\tclass AT4: CarlGustav\n\t{\n\t\tthrustTime=1.5;\n\t\tthrust=300;\n\t\tmaxSpeed=200;\n"
                              "\t\tsideAirFriction=1;\n\t\tirLock=1;\n\t\tmanualControl=1;\n\t\tmaxControlRange=200;\n"
                              "\t\tmaneuvrability=1;\n\t};\n";
@@ -19620,15 +19945,28 @@ void SetupMod(CLI::App& gr)
                                  // made for the Ghost Recon soldiers, and its pilot's view sank with
                                  // them; its pilot's video screen, the Cobra sight display's
                                  // texture's lower left, showing the gunner's sight, its thermal
-                                 // picture green as the AH-64A's)
+                                 // picture green as the AH-64A's; the screen the square above
+                                 // the HSI, its face textured data\blck_sum, not the HSI's)
                                  "\t\tdriverAction=\"ManActAH1Pilot\";\n\t\tgunnerAction=\"ManActAH1Gunner\";\n"
-                                 "\t\tpipScreen=\"data\\cobra_kokpit_pristr4.pac\";\n"
-                                 "\t\tpipScreenUV[]={0.014,0.536,0.578,0.977};\n\t\tpipFov=0.1;\n"
+                                 "\t\tpipScreen=\"data\\blck_sum.pac\";\n"
+                                 "\t\tpipScreenUV[]={0.22,0.174,0.829,0.873};\n\t\tpipFov=0.1;\n"
                                  "\t\tpipThermalColor[]={0.35,1,0.3};\n"
                                  // (its screen small: fewer scanlines, so they show)
                                  "\t\tpipScanlines[]={36,0.4};\n"
                                  // (its pilot, posed as the Cobra's, sat low: raised)
                                  "\t\tdriverProxyOffset[]={0,0.2,0};\n\t};\n";
+                        // the AH-64D (BuildAh64d): the pilot's left MFD the gunner's sight
+                        // (FLIR white hot, as the D's), the right one the moving map
+                        if (GAh64dBuilt)
+                        {
+                            final << "\tclass GR_AH64D: AH64\n\t{\n\t\tdisplayName=\"AH-64D Apache\";\n"
+                                     "\t\tmodel=\"gr_ah64d\";\n"
+                                     "\t\tpipScreen=\"gr\\ah64d\\mfd_l.paa\";\n"
+                                     "\t\tpipScreenUV[]={0.555,0.426,0.879,0.793};\n\t\tpipFov=0.1;\n"
+                                     "\t\tpipThermalColor[]={1,1,1};\n\t\tpipScanlines[]={60,0.25};\n"
+                                     "\t\tmapScreen=\"apac\\apach_kokpit2.paa\";\n"
+                                     "\t\tmapScreenUV[]={0.074,0.426,0.398,0.793};\n\t\tmapScreenAspect=1.04;\n\t};\n";
+                        }
                         // the Mi-24's pilot's gunsight: its fixed reticle, the rockets' moving
                         // one, the gunner's missile's, a tone once laid on it (pilotSight:
                         // Transport::DrawPilotSight; 2 for a Mi-24P, its cannon the pilot's)
@@ -19649,6 +19987,11 @@ void SetupMod(CLI::App& gr)
                             final << "\t\tmodel=\"gr_mi24v\";\n";
                         }
                         final << "\t};\n";
+                        // the V-80 (the Resistance addon's Kamov, a Mi-24's kin): its Shkval
+                        // screen showing its sight, by day only, in black and white
+                        final << "\tclass Kamov: Mi24\n\t{\n\t\tpipScreen=\"o\\vehl\\v-80_pb_obr.pac\";\n"
+                                 "\t\tpipScreenUV[]={0.03,0.05,0.97,0.93};\n\t\tpipFov=0.12;\n\t\tpipMono=1;\n"
+                                 "\t\tpipScanlines[]={48,0.35};\n\t};\n";
                         // the Mi-24P (mi24_P.blend: BuildMi24): no chin turret, the GSh-30K
                         // fixed on its right side, the pilot's (fixedGun; pilotSight 2, his
                         // moving reticle the cannon's too); the gunner's turret his sight
@@ -19679,7 +20022,7 @@ void SetupMod(CLI::App& gr)
                             // mils left and 2.84 down of the gun's, a red thermal screen)
                             const char* sight = GTankSightBuilt ? "optika_tank_fc" : "optika_tank_gunner";
                             const char* tankView = "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.233;\n"
-                                                   "\t\t\tminFov=0.07;\n\t\t\tmaxFov=0.233;\n\t\t};\n";
+                                                   "\t\t\tminFov=0.07;\n\t\t\tmaxFov=0.233;\n\t\t\tdiscreteZoom=1;\n\t\t};\n";
                             final << "\tclass M1Abrams: Tank\n\t{\n\t\tfireControl=1;\n\t\tlaserRangeMax=7990;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n" << tankView << "\t};\n"
@@ -19691,7 +20034,7 @@ void SetupMod(CLI::App& gr)
                                      "\t\tthermalColor[]={1,0.3,0.25};\n\t\tgunnerOpticsModel=\""
                                   << sight
                                   << "\";\n\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.175;\n"
-                                     "\t\t\tminFov=0.058;\n\t\t\tmaxFov=0.175;\n\t\t};\n\t};\n";
+                                     "\t\t\tminFov=0.058;\n\t\t\tmaxFov=0.175;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n";
                             // the Vulcan's lead-computing sight with its ranging radar (fireControl=4);
                             // stabilization (Tank: 2 both planes, the default): none on the BMP-1,
                             // the M113 (above) and the Vulcan, the gun's elevation only on the T-55;
@@ -19701,7 +20044,14 @@ void SetupMod(CLI::App& gr)
                                      "\tclass BMP: APC\n\t{\n\t\tstabilization=0;\n\t};\n"
                                      "\tclass BMP2: BMP\n\t{\n\t\tstabilization=2;\n\t};\n"
                                      "\tclass T55G: Tank\n\t{\n\t\tstabilization=1;\n\t};\n"
-                                     "\tclass T72: RussianTank\n\t{\n\t\tcommanderOverride=1;\n\t};\n";
+                                     // (the T-72 as the T-72B: its 1A40-1, the TPD-K1 by day and the
+                                     // 1K13-49's night channel, drawn by the engine: fireControl=7,
+                                     // TransportFireControl.cpp; 8x by day, 5.5x at night)
+                                     "\tclass T72: RussianTank\n\t{\n\t\tcommanderOverride=1;\n"
+                                     "\t\tdisplayName=\"T-72B\";\n\t\tfireControl=7;\n\t\tlaserRangeMax=4000;\n"
+                                     "\t\tnightOptics=1;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
+                                     "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.0875;\n"
+                                     "\t\t\tminFov=0.0875;\n\t\t\tmaxFov=0.127;\n\t\t\tnightFov=0.127;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n";
                         }
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
@@ -19761,7 +20111,7 @@ void SetupMod(CLI::App& gr)
                                  "\t\tcount=250;\n\t\treloadTime=0.086;\n\t\tinitSpeed=855;\n\t};\n";
                         // the Mi-24V's: 4 Shturms (the inner pylons carry rocket pods), and
                         // the inner pods' S-5M HE rockets (64)
-                        final << "\tclass ZuniLauncher38: AT3Launcher\n\t{\n\t};\n\tclass Rocket57x64: ZuniLauncher38\n\t{\n\t};\n"
+                        final << "\tclass ZuniLauncher38: AT3Launcher\n\t{\n\t\tinitSpeed=45;\n\t};\n\tclass Rocket57x64: ZuniLauncher38\n\t{\n\t};\n"
                                  "\tclass HellfireLauncher: AT3Launcher\n\t{\n\t};\n"
                                  "\tclass HellfireLauncherHind: HellfireLauncher\n\t{\n\t};\n"
                                  "\tclass GP_ShturmV: HellfireLauncherHind\n\t{\n\t\tcount=4;\n\t};\n"
@@ -19770,7 +20120,11 @@ void SetupMod(CLI::App& gr)
                                  // (128 in its four pods; each shot one from every pod: 4)
                                  "\t\tcount=128;\n\t\tmultiplier=4;\n\t};\n"
                                  // (the Mi-24P's stock rockets in its two pods, a pair a shot)
-                                 "\tclass GP_S5P: Rocket57x64\n\t{\n\t\tmultiplier=2;\n\t};\n";
+                                 "\tclass GP_S5P: Rocket57x64\n\t{\n\t\tmultiplier=2;\n\t};\n"
+                                 // (the V-80's: its Vikhrs, not the Hind's Shturms)
+                                 "\tclass HellfireLauncherKamov: HellfireLauncherHind\n\t{\n\t\tammo=\"GR_VikhrAmmo\";\n"
+                                 "\t\tdisplayName=\"9K121 Vikhr\";\n\t\tdisplayNameMagazine=\"9K121 Vikhr\";\n"
+                                 "\t\tshortNameMagazine=\"Vikhr\";\n\t};\n";
                         final << "};\n";
                         // (the KPVT's round: a 14.5 mm, three times a 12.7's blow; the S-5M:
                         // high explosive, its blast wider, little against armour)
@@ -19778,9 +20132,27 @@ void SetupMod(CLI::App& gr)
                                  "\tclass Bullet7_6: BulletSingle\n\t{\n\t};\n\tclass Bullet12_7: Bullet7_6\n\t{\n\t};\n"
                                  "\tclass GP_Bullet14_5: Bullet12_7\n\t{\n\t\thit=30;\n\t\tindirectHit=6;\n"
                                  "\t\tindirectHitRange=0.3;\n\t\tmaxRange=1500;\n\t\tcost=10;\n\t};\n"
-                                 "\tclass AT3: Default\n\t{\n\t};\n\tclass Hellfire: AT3\n\t{\n\t};\n\tclass Zuni: Hellfire\n\t{\n\t};\n"
-                                 "\tclass Rocket57: Zuni\n\t{\n\t};\n"
-                                 "\tclass GP_S5M: Rocket57\n\t{\n\t\thit=120;\n\t\tindirectHit=220;\n\t\tindirectHitRange=5;\n\t};\n};\n";
+                                 "\tclass AT3: Default\n\t{\n\t};\n\tclass Hellfire: AT3\n\t{\n\t};\n"
+                                 // the AH-1's and AH-64's rockets as the Hydra 70 (Mk 66 motor):
+                                 // 45 m/s off the tube, 1.07 s burn, 739 m/s at burnout ~420 m
+                                 // out, 10.5 km at best elevation (Missile::Simulate's drag
+                                 // fitted: 1 km in 1.9 s, 3 km in 5.3, 5 km in 10.0); the CCIP
+                                 // (PredictRocketPath) flies the same numbers
+                                 "\tclass Zuni: Hellfire\n\t{\n\t\tthrust=790;\n\t\tthrustTime=1.07;\n\t\tinitTime=0.05;\n"
+                                 "\t\tsideAirFriction=0.082;\n\t\tmaxSpeed=750;\n\t\ttimeToLive=40;\n\t};\n"
+                                 // (the Hind's S-5: ~600 m/s at burnout after 1.1 s, about 7 km
+                                 // at best: 1 km in 2.2 s, 3 km in 7.1)
+                                 "\tclass Rocket57: Zuni\n\t{\n\t\tthrust=620;\n\t\tthrustTime=1.1;\n"
+                                 "\t\tsideAirFriction=0.12;\n\t\tmaxSpeed=620;\n\t\ttimeToLive=30;\n\t};\n"
+                                 "\tclass GP_S5M: Rocket57\n\t{\n\t\thit=120;\n\t\tindirectHit=220;\n\t\tindirectHitRange=5;\n\t};\n"
+                                 // the V-80's Vikhr: laser beam riding (flown on the sight
+                                 // line as the Shturm is), fast (6 km in about 14 s, 10 km
+                                 // in 28), two side nozzles, spinning and corkscrewing
+                                 "\tclass AT6: Hellfire\n\t{\n\t};\n"
+                                 "\tclass GR_VikhrAmmo: AT6\n\t{\n\t\thit=900;\n\t\tthrust=296;\n\t\tthrustTime=2;\n"
+                                 "\t\tsideAirFriction=0.0426;\n\t\ttimeToLive=35;\n\t\tmaxControlRange=10000;\n"
+                                 "\t\tflightSpin=5;\n\t\tcorkscrew=0.5;\n\t\tcorkscrewSpin=1.5;\n"
+                              << (GTowJets.empty() ? std::string() : "\t\tmodel=\"tow2\";\n" + GTowJets) << "\t};\n};\n";
                         std::ofstream(bin / "config-final.cpp") << final.str();
                     }
                     const fs::path overlay = stagingRoot / "stock_classes.cpp";

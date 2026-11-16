@@ -945,11 +945,22 @@ class Engine : public IGraphicsEngine
     // screen)
     void SetPipScanlines(float lines, float depth) { _pipScan[0] = lines, _pipScan[1] = depth; }
     float _pipScan[2] = {60, 0.4f};
+    // (the cockpit screen in black and white: pipMono)
+    bool _pipMono = false;
+    void SetPipMono(bool mono) { _pipMono = mono; }
     /// The view inside the circle is bent at its rim like a lens's. `tubeNoise`
     /// >= 0: night vision goggles, whose tube darkens towards its edge and adds
     /// that much grain (no overlay is drawn for them).
     virtual void DrawScopeBackground(float /*centreX*/, float /*centreY*/, float /*innerRadius*/, float /*outerRadius*/,
                                      float /*tubeNoise*/ = -1, float /*lensWarp*/ = -1, float /*edgeBlur*/ = 0)
+    {
+    }
+    /// A vehicle's optical sight (its night channel): the frame drawn so far seen
+    /// through its lens, bent and softened towards the rim of the circle
+    /// (centre and radius fractions of the screen height), the tube's grain
+    /// `tubeNoise` (< 0 none), an image intensifier's green with night vision on.
+    virtual void ApplySightLens(float /*centreX*/, float /*centreY*/, float /*radius*/, float /*lensWarp*/,
+                                float /*edgeBlur*/, float /*tubeNoise*/)
     {
     }
     /// FLIR: the frame drawn so far turned to the thermal sight's picture (grey

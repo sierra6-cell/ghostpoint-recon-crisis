@@ -397,6 +397,10 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     {
         GEngine->SetPipScanlines(60, 0.4f);
     }
+    {
+        const ParamEntry* mono = par.FindEntry("pipMono");
+        GEngine->SetPipMono(mono && static_cast<int>(*mono) != 0);
+    }
     Matrix4 sight;
     sight.SetPosition(eye + dir * 1.5f);
     sight.SetDirectionAndUp(dir, VUp);
@@ -888,7 +892,7 @@ void World::ShakeFromShot(const EntityAI* shooter, const AmmoType* ammo)
     // strong as one round's, not piling up shot on shot: the Vulcan's)
     if (ammo->_simulation == AmmoShotBullet)
     {
-        _shake = std::max(_shake, amount * 0.6f);
+        _shake = std::max(_shake, amount * 0.2f);
         return;
     }
     AddShake(amount);
@@ -1546,6 +1550,31 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 GEngine->SetThermal(thermal);
                 _scene.MainLightChanged();
             }
+            // an image-intensifier night channel (nightOptics: the T-72B's
+            // 1K13-49): night vision through it, its own field (nightFov in
+            // ViewOptics), the day sight's again when it is switched off
+            const ParamEntry* night = par ? par->FindEntry("nightOptics") : nullptr;
+            _nightSightAvailable = night && static_cast<int>(*night) && _camType == CamGunner && !_showMap &&
+                                   !_cameraEffect && IsSimulationEnabled();
+            if (std::getenv("GP_TEST_NIGHTSIGHT"))
+            {
+                _nightSightOn = true; // (tests: the channel, not the key)
+            }
+            const bool nightOn = NightSightOn();
+            if (nightOn)
+            {
+                wantNV = true;
+            }
+            if (nightOn != _nightSightWas && _nightSightAvailable)
+            {
+                const ParamEntry* optics = par->FindEntry("ViewOptics");
+                const ParamEntry* fov = optics ? optics->FindEntry(nightOn ? "nightFov" : "initFov") : nullptr;
+                if (fov)
+                {
+                    _camFOV[CamGunner] = _camFOVWanted[CamGunner] = static_cast<float>(*fov);
+                }
+            }
+            _nightSightWas = nightOn;
         }
         if (isNV != wantNV)
         {
@@ -1857,8 +1886,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
                             };
                             // (from where the gun looks now: the sight is the gun)
                             cursorDir = GScene->GetCamera()->Direction();
-                            moveX = rate(_aimStickX) * noAccDeltaT;
-                            moveY = rate(_aimStickY) * noAccDeltaT;
+                            // (the turret follows its aim at 4x the gap a second, Turret::
+                            // MoveWeapons: the aim put that far ahead, it turns at the rate)
+                            moveX = rate(_aimStickX) / 4;
+                            moveY = rate(_aimStickY) / 4;
                         }
                         else
                         {
@@ -2050,7 +2081,27 @@ void World::Simulate(float deltaT, bool& enableDraw)
             }
             else
             {
-                if (cameraVehicle->IsContinuous(_camType))
+                // a sight of two fields only (the M1's and M60's 3x and 10x: its
+                // ViewOptics' discreteZoom): the zoom keys switch between them
+                const EntityAI* sightOwner = _camType == CamGunner ? dyn_cast<EntityAI, Object>(cameraVehicle.GetLink()) : nullptr;
+                const ParamEntry* optics = sightOwner ? sightOwner->GetType()->_par->FindEntry("ViewOptics") : nullptr;
+                const ParamEntry* discrete = optics ? optics->FindEntry("discreteZoom") : nullptr;
+                if (discrete && static_cast<int>(*discrete) != 0 && cameraVehicle->IsContinuous(_camType))
+                {
+                    const bool in = input.GetActionToDo(UAZoomIn), out = input.GetActionToDo(UAZoomOut);
+                    // (a fixed day sight with a night channel, the T-72B's: its field
+                    // changes with the channel only)
+                    if ((in || out) && !_nightSightAvailable)
+                    {
+                        const float fov = static_cast<float>((*optics) >> (in ? "minFov" : "maxFov"));
+                        _camFOV[_camType] = _camFOVWanted[_camType] = fov;
+                        cameraVehicle->LimitVirtual(_camType, _camHeading[_camType], _camDive[_camType],
+                                                    _camFOV[_camType]);
+                        cameraVehicle->LimitVirtual(_camType, _camHeadingWanted[_camType], _camDiveWanted[_camType],
+                                                    _camFOVWanted[_camType]);
+                    }
+                }
+                else if (cameraVehicle->IsContinuous(_camType))
                 {
                     float expChange = input.GetAction(UAZoomOut) - input.GetAction(UAZoomIn);
                     if (expChange)

@@ -90,6 +90,7 @@ struct DeployedWeapon
     float packTime;                 // seconds
     float reloadFactor;             // belt change time times this with the assistant beside the gun
     float assistantRange;           // metres: the assistant this close to the gun
+    bool ammoAdds = false;          // the ammunition part's boxes come on top of the ready ones (not instead)
 };
 const std::vector<DeployedWeapon>& DeployedWeapons();
 const DeployedWeapon* FindDeployed(const std::string& name);

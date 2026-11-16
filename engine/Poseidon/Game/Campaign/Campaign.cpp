@@ -6283,35 +6283,95 @@ void SpawnDeltaStinger()
     LOG_INFO(Mission, "Campaign: {} (Stingers) by the insertion point", M2Callsign);
 }
 
-// Delta with a TOW: set up on its tripod at a position overlooking the
-// objective (the M2's support-by-fire position), one man on it, the other
-// two beside it; it fires on the armour it sees.
+// Delta with a TOW: its team of four, a few metres back from a position
+// overlooking the objective (the M2's support-by-fire position), carrying
+// the launcher in its parts (the gunner the traverse with the tube, then the
+// tripod, the sights and fire control, two missiles; the first two a spare
+// missile each), setting it up there; it fires on the armour it sees.
+bool s_towSettingUp = false;
+float s_towSince = 0;
+float s_towFacing = 0;
+
 void SpawnDeltaTow()
 {
     s_m2 = Squad();
     s_m2Phase = M2Phase::None;
+    s_towSettingUp = false;
     const Pos at = SupportByFirePosition(s_mission.objective, s_mission.insertion, nullptr);
-    Spawned team = SpawnGroup(TWest, M2Group, 3, Away(at, s_mission.objective, 6), 4, 0.75f, 0, "SoldierWB");
+    Spawned team = SpawnGroup(TWest, M2Group, 4, Away(at, s_mission.objective, 3), 3, 0.75f, 0, "SoldierWB");
     if (team.soldiers.empty())
     {
         LOG_WARN(Mission, "Campaign: the TOW team could not be made");
         return;
     }
-    const float facing = std::atan2(s_mission.objective.x - at.x, s_mission.objective.z - at.z) * 57.29578f;
+    s_towFacing = std::atan2(s_mission.objective.x - at.x, s_mission.objective.z - at.z) * 57.29578f;
+    const char* parts[] = {"GR_TOWTraverse", "GR_TOWTripod", "GR_TOWSight", "GR_TOWMissiles"};
+    for (size_t k = 0; k < team.soldiers.size() && k < 4; k++)
+    {
+        GiveWeapon(team.soldiers[k].GetLink(), parts[k]);
+    }
     GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(team.soldiers[0].GetLink())));
-    Exec("gpcamptow = \"GR_TOW\" createVehicle " + ScriptPos(at) + "; gpcamptow setPos " + ScriptPos(at) +
-         "; gpcamptow setDir " + Num(facing) + "; gpcampman moveInGunner gpcamptow");
-    Waypoints(team.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"RED\"; "
-                          "{_x stop true} forEach units gpcampgroup");
+    Exec("gpcampman setDir " + Num(s_towFacing) + "; gpcampman selectWeapon \"GR_TOWTraverse\"");
+    Waypoints(team.group, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"GREEN\"; "
+                          "{doStop _x} forEach units gpcampgroup");
     s_m2.index = 9;
     s_m2.name = M2Callsign;
     s_m2.group = team.group;
     s_m2.soldiers = team.soldiers;
     s_m2.position = at;
     s_spawned.push_back(std::move(team));
+    s_towSettingUp = true;
+    s_towSince = s_clock;
     FixedMarker("gpc_m2", at, "Dot", "ColorBlue", std::string(M2Callsign) + " (TOW)");
-    LOG_INFO(Mission, "Campaign: {} (a TOW) set up {:.0f} m from the objective", M2Callsign,
+    LOG_INFO(Mission, "Campaign: {} (a TOW) setting up {:.0f} m from the objective", M2Callsign,
              Distance(at, s_mission.objective));
+}
+
+// The TOW team setting its launcher up (CrewServed, from the parts they
+// carry); if it can't (a part lost on the way, the team broken up), the
+// launcher put down for it after a while, its gunner in it.
+void UpdateDeltaTow()
+{
+    if (!s_towSettingUp || s_m2.soldiers.empty())
+    {
+        return;
+    }
+    EntityAI* gunner = s_m2.soldiers[0].GetLink();
+    if (!gunner || !Alive(gunner))
+    {
+        s_towSettingUp = false;
+        return;
+    }
+    if (CrewServed::OnGun(gunner))
+    {
+        s_towSettingUp = false;
+        SquadOrder(s_m2, "gpcampgroup setCombatMode \"RED\"");
+        Hint(std::string(M2Callsign) + ": TOW up, " + std::to_string(int(Distance(s_m2.position, s_mission.objective))) +
+             " m from the objective, engaging armour.");
+        LOG_INFO(Mission, "Campaign: {} TOW up", M2Callsign);
+        return;
+    }
+    GWorld->GetGameState()->VarSet("gpcampman", GameValueExt(static_cast<Object*>(gunner)));
+    if (s_clock - s_towSince < 120)
+    {
+        if (Man* man = dyn_cast<Man>(gunner))
+        {
+            CrewServed::SetUp(man);
+        }
+        if (s_clock - s_towSince > 4 && static_cast<int>(s_clock - s_towSince) % 5 == 0)
+        {
+            Exec("gpcampman setDir " + Num(s_towFacing) + "; gpcampman selectWeapon \"GR_TOWTraverse\"");
+        }
+        return;
+    }
+    s_towSettingUp = false;
+    const Pos at = ToPos(gunner->Position());
+    const Pos gun = Away(at, s_mission.objective, -1);
+    LOG_WARN(Mission, "Campaign: {} could not set the TOW up from its parts; putting it down", M2Callsign);
+    Exec("gpcampman removeWeapon \"GR_TOWTraverse\"; gpcamptow = \"GR_TOW\" createVehicle " + ScriptPos(gun) +
+         "; gpcamptow setPos " + ScriptPos(gun) + "; gpcamptow setDir " + Num(s_towFacing) +
+         "; gpcampman moveInGunner gpcamptow");
+    SquadOrder(s_m2, "gpcampgroup setCombatMode \"RED\"");
 }
 
 void UpdateM2Team()
@@ -9470,6 +9530,7 @@ void UpdateRunning()
     UpdateSquadArmour();
     UpdateSquads();
     UpdateM2Team();
+    UpdateDeltaTow();
     UpdateWalkers();
     UpdateAlarm();
     UpdateCollapse();

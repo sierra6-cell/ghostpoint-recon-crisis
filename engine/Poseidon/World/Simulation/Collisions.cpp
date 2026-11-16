@@ -1,3 +1,4 @@
+#include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -1103,6 +1104,16 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
 void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit, Vector3Par pos, Vector3Par dir,
                                  const AmmoType* type, float hitScale)
 {
+    // a shell come down from above (artillery, a mortar bomb): the soldiers
+    // round it scatter (not a tank's round, a grenade or a rocket fired flat)
+    if (type && shot && type->explosive && type->indirectHitRange >= 4)
+    {
+        const Vector3 v = shot->Speed();
+        if (v.SquareSize() > 1 && v.Y() < -0.5f * v.Size())
+        {
+            UnderFire::ArtilleryBlast(pos, type->indirectHitRange);
+        }
+    }
     bool enemyDammage = false;
 
     AIUnit* ownerUnit = owner ? owner->CommanderUnit() : nullptr;

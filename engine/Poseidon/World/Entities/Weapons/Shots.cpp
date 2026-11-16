@@ -65,6 +65,12 @@ Shot::Shot(EntityAI* parent, const AmmoType* type) : base(type->GetShape(), type
         LOG_DEBUG(Physics, "Type {}", (const char*)type->GetName());
     }
     _timeToLive = 10.0;
+    // (a missile flying longer than that: its ammunition's timeToLive, the TOW's
+    // 25 s, the Malyutka's 30)
+    if (const ParamEntry* life = type->GetParamEntry().FindEntry("timeToLive"))
+    {
+        _timeToLive = std::max(static_cast<float>(*life), 1.0f);
+    }
     SetSimulationPrecision(type->simulationStep);
     // (the player's own heavy weapon: the view shakes)
     if (parent && GWorld)
@@ -1737,6 +1743,17 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
             {
                 up = left = 0; // disable controls when flying slow
             }
+            else if (!freeFall)
+            {
+                // steering by its error alone, a missile holds below its line by
+                // as much as it takes to answer gravity, and sinks into the
+                // ground short of a low target: the error summed over the flight
+                // as well, the steady sag taken out (a real guidance unit's
+                // gravity bias)
+                constexpr float UpIntegralGain = 1.2f, UpIntegralMax = 0.06f;
+                _upIntegral = std::clamp(_upIntegral + (rpn.Y() - rdn.Y()) * deltaT, -UpIntegralMax, UpIntegralMax);
+                up += _upIntegral * 20 * UpIntegralGain;
+            }
             if (Type()->manualControl)
             {
                 if (!_parent ||            // controlling vehicle is no longer able to control
@@ -1789,6 +1806,14 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
     }
     DirectionModelToWorld(friction, friction);
     DirectionModelToWorld(force, force);
+    // a guided missile still too slow to steer (off the rail, its flight motor
+    // not yet up to speed: under 30 m/s the steering is off): held up on its
+    // line, as the launch motor and the gunner's first corrections hold a
+    // real one, rather than dropping first and climbing back after
+    if (!freeFall && _lock == Locked && speed[2] < 30)
+    {
+        force += Vector3(0, 9.81f * mass, 0);
+    }
     DirectionModelToWorld(torque, torque);
 
     torqueFriction = _angMomentum * 5.0;
@@ -1877,6 +1902,10 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
             }
         }
 
+        if (forceExplosion && std::getenv("GPDBG_SHOT"))
+        {
+            LOG_INFO(AI, "GPDBG missile ground {:.1f} {:.1f} {:.1f} after {:.2f} s", lPos.X(), lPos.Y(), lPos.Z(), _flown);
+        }
         if (forceExplosion)
         {
             float size = Type()->hit * 0.003;
@@ -1902,7 +1931,17 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
     // the spiral grows in over its first half second, from the tube)
     {
         const AmmoType* spinType = Type();
+        if (std::getenv("GPDBG_SHOT") && _flown == 0)
+        {
+            LOG_INFO(AI, "GPDBG missile launch at {:.2f} {:.2f} {:.2f} dir {:.3f} {:.3f} {:.3f} speed {:.3f} {:.3f} {:.3f}",
+                     Position().X(), Position().Y(), Position().Z(), Direction().X(), Direction().Y(), Direction().Z(),
+                     Speed().X(), Speed().Y(), Speed().Z());
+        }
         _flown += deltaT;
+        if (std::getenv("GPDBG_SHOT") && static_cast<int>(_flown * 4) != static_cast<int>((_flown - deltaT) * 4))
+        {
+            LOG_INFO(AI, "GPDBG missile at {:.2f} s: {:.1f} {:.1f} {:.1f}", _flown, Position().X(), Position().Y(), Position().Z());
+        }
         if (spinType->flightSpin != 0 && deltaT > 0)
         {
             Matrix3 roll(MRotationZ, spinType->flightSpin * 2 * H_PI * deltaT);
@@ -2253,6 +2292,10 @@ float GPlayerImpactTime = -1e9f;
 
 void NotePlayerImpact(const EntityAI* shooter, Vector3Par pos)
 {
+    if (std::getenv("GPDBG_SHOT") && shooter)
+    {
+        LOG_INFO(AI, "GPDBG impact {:.2f} {:.2f} {:.2f}", pos.X(), pos.Y(), pos.Z());
+    }
     if (shooter && GWorld && shooter == GWorld->PlayerOn())
     {
         GPlayerImpact = pos;

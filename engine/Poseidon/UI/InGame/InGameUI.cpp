@@ -284,9 +284,13 @@ void InGameUI::ProcessActions(AIUnit* unit)
         aimer = vehicle && vehicle->Gunner() == man ? vehicle : nullptr;
     }
     const int weapon = aimer ? aimer->SelectedWeapon() : -1;
+    // (a fire control's range dial, the T-72B's: turned from 0 as well, its
+    // range dumped)
+    const Transport* dial = dyn_cast<Transport>(aimer);
+    const bool rangeDial = dial && dial->HasFireControl();
     const bool sightRange = aimer && GWorld->CameraOn() == aimer && GWorld->GetCameraType() == CamGunner &&
                             weapon >= 0 && weapon < aimer->NMagazineSlots() &&
-                            aimer->SightRangeFor(aimer->GetMagazineSlot(weapon)._weapon) > 0;
+                            (aimer->SightRangeFor(aimer->GetMagazineSlot(weapon)._weapon) > 0 || rangeDial);
     if (sightRange)
     {
         if (input.GetActionToDo(UAPrevAction) || scrollDelta > 0)

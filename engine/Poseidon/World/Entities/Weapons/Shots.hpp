@@ -277,6 +277,8 @@ private:
 
 	Vector3 _controlDirection;
 	bool _controlDirectionSet;
+	// the vertical steering error summed (s): gravity's pull taken out (Missile::Simulate)
+	float _upIntegral = 0;
 	
 	public:
 	Missile

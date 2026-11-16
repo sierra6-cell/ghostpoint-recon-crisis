@@ -1586,6 +1586,11 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         {
             GWorld->CycleThermal();
         }
+        // (a night channel: on, off)
+        else if (GWorld->NightSightAvailable())
+        {
+            GWorld->ToggleNightSight();
+        }
         else if (person->IsNVEnabled())
         {
             person->SetNVWanted(!person->IsNVWanted());

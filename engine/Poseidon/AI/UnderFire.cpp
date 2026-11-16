@@ -453,6 +453,88 @@ bool NearMiss(AIUnit* unit, EntityAI* shooter, Vector3Par pass, Vector3Par fligh
     return true;
 }
 
+
+namespace
+{
+std::vector<AIUnit*> Men(AIGroup* group);
+} // namespace
+
+void ArtilleryBlast(Vector3Par pos, float radius)
+{
+    if (!GWorld)
+    {
+        return;
+    }
+    // (within about eight times the blast's lethal radius: 40 m for a mortar
+    // bomb, more for a heavy shell; the nearer, the harder it hits him)
+    const float reach = std::clamp(radius * 8.0f, 35.0f, 90.0f);
+    const float now = Now();
+    for (AICenter* center : {GWorld->GetWestCenter(), GWorld->GetEastCenter(), GWorld->GetGuerrilaCenter()})
+    {
+        if (!center)
+        {
+            continue;
+        }
+        for (int g = 0; g < center->NGroups(); g++)
+        {
+            AIGroup* group = center->GetGroup(g);
+            if (!group)
+            {
+                continue;
+            }
+            for (AIUnit* unit : Men(group))
+            {
+                const Vector3 at = unit->Position();
+                const float d = at.DistanceXZ(pos);
+                if (d > reach)
+                {
+                    continue;
+                }
+                UnitState& st = unit->UnderFireState();
+                const float near = 1.0f - d / reach;
+                AddStress(st.stress, 0.5f + 0.8f * near, now, true);
+                if (now < st.scatterUntil && GRandGen.RandomValue() < 0.6f)
+                {
+                    continue; // running already: most keep on as they were going
+                }
+                // away from the burst (anywhere, at the burst itself), wildly
+                Vector3 away = Flat(at - pos);
+                if (away.SquareSize() < 0.25f)
+                {
+                    const float a = GRandGen.RandomValue() * 6.2831853f;
+                    away = Vector3(std::sin(a), 0, std::cos(a));
+                }
+                away.Normalize();
+                const float turn = (GRandGen.RandomValue() - 0.5f) * 1.4f;
+                const Vector3 dir(away.X() * std::cos(turn) + away.Z() * std::sin(turn), 0,
+                                  away.Z() * std::cos(turn) - away.X() * std::sin(turn));
+                const float run = 20.0f + GRandGen.RandomValue() * 30.0f;
+                Vector3 to = OnGround(at + dir * run);
+                // cover near where he runs to, against the next burst (from above,
+                // as near as any: the burst's point for the threat)
+                Vector3 cover;
+                Cover level = Cover::None;
+                if (FindCover(unit, to, 15.0f, OnGround(pos, 1.5f), cover, level))
+                {
+                    to = cover;
+                }
+                st.scatterTo = to;
+                st.scatterUntil = now + 4.0f + run / 4.0f;
+                EnterPhase(unit, st, Phase::Calm, now);
+                // (the burst his threat, to take cover from; nothing there to
+                // fire back at: as far as never to)
+                st.threat = OnGround(pos, 1.5f);
+                st.threatTime = now;
+                st.threatRange = 1e4f;
+                if (d < reach * 0.6f)
+                {
+                    GhostReconVoice::Say(unit, at + VUp * 1.6f, GhostReconVoice::Bark::UnderFire);
+                }
+            }
+        }
+    }
+}
+
 void Think(AIUnit* unit)
 {
     if (!unit)
@@ -493,6 +575,22 @@ void Think(AIUnit* unit)
     if (st.role == RetreatRole::Move)
     {
         // the group runs this; he fires on the move as the engine would
+        return;
+    }
+
+    // scattering from shellfire: running till he gets there (or gives up),
+    // then flat on the ground there
+    if (st.scatterUntil > -1e8f)
+    {
+        if (now < st.scatterUntil && pos.DistanceXZ2(st.scatterTo) > Square(Arrived))
+        {
+            return;
+        }
+        st.scatterUntil = -1e9f;
+        st.cover = pos;
+        st.coverLevel = Cover::None;
+        st.hasCover = true;
+        EnterPhase(unit, st, Phase::Down, now);
         return;
     }
 
@@ -590,6 +688,14 @@ bool Steer(AIUnit* unit, Vector3& pos, Vector3& watch, float& precision)
     const UnitState& st = unit->UnderFireState();
     precision = 1.5f;
     watch = st.threat;
+    // scattering from shellfire: flat out away from it
+    if (Now() < st.scatterUntil)
+    {
+        pos = st.scatterTo;
+        watch = st.scatterTo + (st.scatterTo - unit->Position());
+        precision = 2.0f;
+        return true;
+    }
     if (st.role == RetreatRole::Move)
     {
         const GroupState& gs = unit->GetGroup()->UnderFireState();
@@ -680,6 +786,10 @@ bool Sprinting(const AIUnit* unit)
     {
         return false;
     }
+    if (Now() < unit->UnderFireState().scatterUntil)
+    {
+        return true; // scattering from shellfire
+    }
     const UnitState& st = unit->UnderFireState();
     const GroupState& gs = unit->GetGroup()->UnderFireState();
     // falling back, or bounding forward and rushing in (the drill's movers)
@@ -730,6 +840,10 @@ Stance WantedStance(const AIUnit* unit)
     if (!unit)
     {
         return Stance::Auto;
+    }
+    if (Now() < unit->UnderFireState().scatterUntil)
+    {
+        return Stance::Up; // running from shellfire
     }
     const UnitState& st = unit->UnderFireState();
     if (st.role == RetreatRole::Move)

@@ -2239,6 +2239,12 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
                 }
             }
             WeaponHandling::ZeroedDirection(m, e, s, range, zeroSpeed, zeroFriction, round->CoefGravity(), d);
+            if (std::getenv("GPDBG_SHOT"))
+            {
+                LOG_INFO(AI, "GPDBG zero eye {:.2f} {:.2f} {:.2f} sight {:.4f} {:.4f} {:.4f} range {:.0f} muzzle {:.2f} {:.2f} {:.2f} v {:.0f} k {:.6f} g {:.2f} dir {:.4f} {:.4f} {:.4f}",
+                         e[0], e[1], e[2], s[0], s[1], s[2], range, m[0], m[1], m[2], zeroSpeed, zeroFriction,
+                         round->CoefGravity(), d[0], d[1], d[2]);
+            }
             wDirection = Vector3(d[0], d[1], d[2]);
         }
     }
