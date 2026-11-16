@@ -480,7 +480,13 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         SwitchToStrategy(vehicle);
     else
 #endif
-        if (vehicleCommander)
+        if (vehicleCommander && transport->CommanderGunSlot() >= 0 && !transport->IsCommanderHidden())
+    {
+        // (out at his own machine gun, the T-72's NSVT: the fire button fires it,
+        // no orders given with it; turned in, he commands again)
+        SwitchToFire(vehicle);
+    }
+    else if (vehicleCommander)
     {
         SwitchToStrategy(vehicle);
     }
@@ -930,15 +936,32 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             }
         }
 
+        if (std::getenv("GP_TEST_COMFIRE") && transport)
+        {
+            static float lastLog = -10;
+            if (Glob.time.toFloat() - lastLog > 2)
+            {
+                lastLog = Glob.time.toFloat();
+                LOG_INFO(AI, "GP test: map {} strategy {} commander {} gunner {} slot {} hidden {} cam {}", GWorld->HasMap(), ModeIsStrategy(_mode), unit == transport->CommanderUnit(),
+                         isGunner, transport->CommanderGunSlot(), transport->IsCommanderHidden(),
+                         static_cast<int>(GWorld->GetCameraType()));
+            }
+        }
         // the commander out at his own machine gun (the T-72's NSVT): the fire
         // button fires it, where he looks
         if (!isGunner && transport && unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0 &&
             !transport->IsCommanderHidden())
         {
-            if ((input.GetAction(UAFire) > 0 || input.GetFire() || input.GetMouseL()) && !GWorld->HasMap() &&
+            const char* testAt = std::getenv("GP_TEST_COMFIRE"); // (tests: held from then)
+            const bool testFire = testAt && Glob.time.toFloat() > std::atof(testAt);
+            if ((input.GetAction(UAFire) > 0 || input.GetFire() || input.GetMouseL() || testFire) && !GWorld->HasMap() &&
                 !ModeIsStrategy(_mode))
             {
-                transport->FireWeapon(transport->CommanderGunSlot(), _lockTarget.IdExact());
+                const bool fired = transport->FireWeapon(transport->CommanderGunSlot(), _lockTarget.IdExact());
+                if (testFire)
+                {
+                    LOG_INFO(AI, "GP test: the commander's gun fired: {}", fired);
+                }
             }
         }
         else if (!isGunner && transport)

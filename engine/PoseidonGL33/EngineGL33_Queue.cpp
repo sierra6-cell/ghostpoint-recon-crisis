@@ -371,6 +371,11 @@ void EngineGL33::BeginScreenPass()
     _psConstants.constColor[2] = 1.0f;
     _psConstants.constColor[3] = 1.0f;
     UploadPSConstant(PSConstants::SlotConstColor, _psConstants.constColor);
+    // FLIR: no mesh's heat left over on sprites (smoke, flames): their own
+    // brightness only (Object::DrawDecal sets it by their heat)
+    _psConstants.thermal[0] = 0.0f;
+    _psConstants.thermal[1] = ThermalScene() ? 1.0f : 0.0f;
+    UploadPSConstant(PSConstants::SlotThermal, _psConstants.thermal);
 
     SelectVertexShader(VSScreen);
     UploadVSScreenConstants();

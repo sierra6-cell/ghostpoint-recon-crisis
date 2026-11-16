@@ -250,9 +250,6 @@ class HelicopterAuto: public Helicopter
 	int _strikeSalvo = 0; // rockets fired (in fours)
 
 	Vector3 _guideSight = VZero; // the player gunner's aim (MissileSight)
-	// the mouse as the cyclic (KeyboardPilot): the stick where the mouse has
-	// moved it (-1..1: right, forward), how long the mouse has been still
-	float _cyclicX = 0, _cyclicY = 0, _cyclicStill = 0;
 
 	public:
 	bool MissileSight(Vector3& from, Vector3& dir) const override;

@@ -2730,10 +2730,11 @@ float Transport::EyeSight() const
 
 float Transport::SightRangeFor(const WeaponType* weapon) const
 {
-    // a fire control's guns: the range lased (the battle sight's before)
+    // a fire control's guns: the range lased (the battle sight's before; the
+    // M1's none: unranged until it is lased, its rounds down the gun)
     if (weapon && HasFireControl())
     {
-        return _fcRange > 0 ? _fcRange : 1000.0f;
+        return _fcRange > 0 ? _fcRange : Type()->_fireControl == 1 ? 0.0f : 1000.0f;
     }
     if (!weapon || weapon->_sightRangeMax <= 0)
     {

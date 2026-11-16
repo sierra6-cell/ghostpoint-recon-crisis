@@ -328,6 +328,12 @@ class World
     bool _thermalAvailable = false;
     int _thermalMode = 0;
     bool _scopeSurroundingsPass = false;
+    // an armoured vehicle's gunner down his sight (GHPC's way): the mouse moves a
+    // stick (-1..1, right and up of the sight's centre, drawn there), the gun
+    // traversing and elevating at a rate by how far it is out
+    float _aimStickX = 0, _aimStickY = 0;
+    bool _aimStickOn = false;
+    void DrawAimStick();
     float _camFOVWanted[MaxCameraType];
     float _camNear[MaxCameraType];    // zoom by going near
     float _camMaxDist[MaxCameraType]; // smooth camera distance

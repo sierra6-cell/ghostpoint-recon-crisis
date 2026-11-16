@@ -313,7 +313,7 @@ void main() {
         float l = dot(r0.rgb, vec3(0.30, 0.59, 0.11));
         if (thermal.x > 0.0) {
             float t = dot(texture(tex0, vUV0).rgb, vec3(0.30, 0.59, 0.11));
-            l = mix(l, thermal.x * (0.8 + 0.2 * t), clamp(thermal.x * 1.5, 0.0, 1.0));
+            l = mix(l, thermal.x * (0.95 + 0.3 * t), clamp(thermal.x * 1.5, 0.0, 1.0));
         }
         if (thermal.z > 0.5) {
             l = (1.0 - l) / 1.35; // a sight's overlay under black hot: ApplyThermal turns it back
@@ -443,7 +443,7 @@ void main() {
         float l = dot(r0.rgb, vec3(0.30, 0.59, 0.11));
         if (thermal.x > 0.0) {
             float t = dot(texture(tex0, vUV0).rgb, vec3(0.30, 0.59, 0.11));
-            l = mix(l, thermal.x * (0.8 + 0.2 * t), clamp(thermal.x * 1.5, 0.0, 1.0));
+            l = mix(l, thermal.x * (0.95 + 0.3 * t), clamp(thermal.x * 1.5, 0.0, 1.0));
         }
         if (thermal.z > 0.5) {
             l = (1.0 - l) / 1.35; // a sight's overlay under black hot: ApplyThermal turns it back

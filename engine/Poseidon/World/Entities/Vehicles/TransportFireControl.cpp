@@ -290,6 +290,123 @@ void Transport::DrawBradleySight(float w, float h, float mil)
     }
 }
 
+// The TOW's ITAS (fireControl=6; TC 3-22.32): the display's picture, 4:3, the
+// day sight's or the thermal's (white hot), wide (4x) or narrow (12x). The
+// crosshair: in the wide view across its middle third (the narrow view's
+// field), in the narrow across all of it; black by day, white through the
+// thermal. Its text: the mode at the top left (SURV; MANUAL ENGAGE with a
+// missile ready, the arming lever up: and the missile, TOW 2A, at the bottom
+// left), the state at the top right (DAY or NIGHT, WFOV or NFOV, LAST: the
+// laser's last return), the laser's range under the crosshair (to 5 m).
+void Transport::DrawITASSight(float w, float h)
+{
+    const bool thermal = GEngine->GetThermal() != 0;
+    const Camera& cam = *GScene->GetCamera();
+    const bool wide = cam.Left() > 0.1f; // (4x: 0.175; 12x: 0.058)
+    const float dh = h * 0.92f, dw = std::min(w * 0.96f, dh * 4.0f / 3.0f);
+    const float x0 = (w - dw) * 0.5f, y0 = (h - dh) * 0.5f, cx = w * 0.5f, cy = h * 0.5f;
+    // (the display's surround: black)
+    {
+        const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+        const PackedColor black(Color(0, 0, 0, 1));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, 0, w, y0));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, y0 + dh, w, h - y0 - dh));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, y0, x0, dh));
+        GEngine->Draw2D(mip, black, Rect2DAbs(x0 + dw, y0, w - x0 - dw, dh));
+    }
+    const PackedColor hair = thermal ? PackedColor(Color(1, 1, 1, 1)) : PackedColor(Color(0.02f, 0.02f, 0.02f, 1));
+    const PackedColor text(Color(0.85f, 1.0f, 0.85f, 1));
+    const PackedColor shadow(Color(0, 0, 0, 0.8f));
+    auto line = [&](float ax, float ay, float bx, float by, PackedColor color)
+    {
+        const bool flat = std::fabs(by - ay) < std::fabs(bx - ax);
+        GEngine->DrawLine(Line2DPixel(ax, ay, bx, by), color, color);
+        GEngine->DrawLine(Line2DPixel(ax + (flat ? 0 : 1), ay + (flat ? 1 : 0), bx + (flat ? 0 : 1), by + (flat ? 1 : 0)),
+                          color, color);
+    };
+    // the crosshair
+    const float hx = wide ? dw / 6 : dw / 2, hy = wide ? dh / 6 : dh / 2;
+    line(cx - hx, cy, cx + hx, cy, hair);
+    line(cx, cy - hy, cx, cy + hy, hair);
+    // the display's edge
+    const PackedColor edge(Color(0.3f, 0.3f, 0.3f, 1));
+    GEngine->DrawLine(Line2DPixel(x0, y0, x0 + dw, y0), edge, edge);
+    GEngine->DrawLine(Line2DPixel(x0 + dw, y0, x0 + dw, y0 + dh), edge, edge);
+    GEngine->DrawLine(Line2DPixel(x0 + dw, y0 + dh, x0, y0 + dh), edge, edge);
+    GEngine->DrawLine(Line2DPixel(x0, y0 + dh, x0, y0), edge, edge);
+    // the text
+    static Ref<Font> font;
+    if (!font)
+    {
+        font = GEngine->LoadFont(GetFontID("tahomaB48"));
+    }
+    if (!font)
+    {
+        return;
+    }
+    const float size = 0.028f;
+    auto say = [&](float px, float py, const char* s, bool right = false, bool centred = false)
+    {
+        float x = px / w;
+        const float width = GEngine->GetTextWidth(size, font, s);
+        if (right)
+        {
+            x -= width;
+        }
+        else if (centred)
+        {
+            x -= width * 0.5f;
+        }
+        GEngine->DrawText(Point2DFloat(x + 1.5f / w, py / h + 1.5f / h), size, font, shadow, s);
+        GEngine->DrawText(Point2DFloat(x, py / h), size, font, text, s);
+    };
+    auto box = [&](float bx, float by, float bw, float bh)
+    {
+        GEngine->DrawLine(Line2DPixel(bx, by, bx + bw, by), text, text);
+        GEngine->DrawLine(Line2DPixel(bx + bw, by, bx + bw, by + bh), text, text);
+        GEngine->DrawLine(Line2DPixel(bx + bw, by + bh, bx, by + bh), text, text);
+        GEngine->DrawLine(Line2DPixel(bx, by + bh, bx, by), text, text);
+    };
+    // (a missile ready: the selected launcher loaded, not being reloaded)
+    bool armed = false;
+    {
+        const int selected = std::max(SelectedWeapon(), 0);
+        if (selected < NMagazineSlots())
+        {
+            const MagazineSlot& slot = GetMagazineSlot(selected);
+            const WeaponModeType* mode = GetWeaponMode(selected);
+            armed = slot._magazine && slot._magazine->_ammo > 0 && slot._magazine->_reloadMagazine <= 0 && mode &&
+                    mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile;
+        }
+    }
+    const float line1 = y0 + dh * 0.03f, lineH = h * size * 1.1f, pad = dw * 0.02f;
+    const char* modeText = armed || _guidedShot ? "MANUAL ENGAGE" : "SURV";
+    const float modeW = GEngine->GetTextWidth(size, font, modeText) * w;
+    box(x0 + pad - 4, line1 - 2, modeW + 8, lineH + 2);
+    say(x0 + pad, line1, modeText);
+    const char* state[] = {thermal ? "NIGHT" : "DAY", wide ? "WFOV" : "NFOV", "LAST"};
+    char stateText[32];
+    snprintf(stateText, sizeof(stateText), "%s  %s  %s", state[0], state[1], state[2]);
+    const float stateW = GEngine->GetTextWidth(size, font, stateText) * w;
+    box(x0 + dw - pad - stateW - 4, line1 - 2, stateW + 8, lineH + 2);
+    say(x0 + dw - pad, line1, stateText, true);
+    if (armed || _guidedShot)
+    {
+        say(x0 + pad, y0 + dh * 0.94f - lineH, "TOW 2A");
+    }
+    // the range, to 5 m (lased: none yet, or no return)
+    char range[24];
+    if (_fcLasedAt < 0 || _fcNoReturn)
+    {
+        snprintf(range, sizeof(range), "RNG ----");
+    }
+    else
+    {
+        snprintf(range, sizeof(range), "RNG %04d", static_cast<int>(std::lround(_fcRange / 5) * 5));
+    }
+    say(cx, y0 + dh * 0.82f, range, false, true);
+}
+
 // The BRDM-2's (and BTR's) 1PZ-2 sight (fireControl=5): a vertical line the
 // sight's height, a horizontal line its width, crossing at the aiming point;
 // the range scales of both guns (the KPVT's on the left, the PKT's on the
@@ -486,6 +603,9 @@ void Transport::DrawVulcanSight(float w, float h, float mil, float perRad)
         }
     }
     const PackedColor amber(Color(1.0f, 0.42f, 0.08f, 1));
+    // (only within the sight's round field: a lead past its edge not drawn there)
+    const float field = h * 0.465f;
+    auto inField = [&](float x, float y) { return std::hypot(x - w * 0.5f, y - h * 0.5f) <= field; };
     const float cx = w * 0.5f - _fcLeadX * perRad, cy = h * 0.5f + _fcLeadY * perRad;
     for (float r : {30.0f, 7.5f})
     {
@@ -496,14 +616,22 @@ void Transport::DrawVulcanSight(float w, float h, float mil, float perRad)
             for (int t = 0; t < 2; t++)
             {
                 const float rr = r * mil + t;
+                if (!inField(cx + std::cos(a0) * rr, cy + std::sin(a0) * rr) ||
+                    !inField(cx + std::cos(a1) * rr, cy + std::sin(a1) * rr))
+                {
+                    continue;
+                }
                 GEngine->DrawLine(Line2DPixel(cx + std::cos(a0) * rr, cy + std::sin(a0) * rr, cx + std::cos(a1) * rr,
                                               cy + std::sin(a1) * rr),
                                   amber, amber);
             }
         }
     }
-    GEngine->DrawLine(Line2DPixel(cx - 1.5f, cy, cx + 1.5f, cy), amber, amber);
+    if (inField(cx, cy))
+    {
+        GEngine->DrawLine(Line2DPixel(cx - 1.5f, cy, cx + 1.5f, cy), amber, amber);
     GEngine->DrawLine(Line2DPixel(cx, cy - 1.5f, cx, cy + 1.5f), amber, amber);
+    }
     // the radar's range below, while it is on
     if (_fcRadar)
     {
@@ -1193,6 +1321,19 @@ void Transport::DrawPilotSight()
             rockets = selected;
         }
     }
+    // only the selected weapon's (the rockets', the cannon's, the missile's): the
+    // others' marks off
+    {
+        const int selected = SelectedWeapon();
+        if (rockets != selected)
+        {
+            rockets = -1;
+        }
+        if (missiles != selected)
+        {
+            missiles = -1;
+        }
+    }
     // (the moving marks stay within the sight's glass, as the real sight's
     // do: pinned at its edge, pilotSightField mils about the fixed reticle)
     const float field = Type()->_pilotSightField * mil;
@@ -1447,7 +1588,7 @@ void Transport::DrawFireControl()
     }
     TrackFireControl();
     // the lead
-    if (Type()->_fireControl == 1)
+    if (Type()->_fireControl == 1 && _fcRange > 0)
     {
         float yawRate = 0, pitchRate = 0, speed, drag;
         FireControlRound(speed, drag);
@@ -1480,6 +1621,11 @@ void Transport::DrawFireControl()
     if (Type()->_fireControl == 5)
     {
         DrawPZ2Sight(w, h, mil, perRad);
+        return;
+    }
+    if (Type()->_fireControl == 6)
+    {
+        DrawITASSight(w, h);
         return;
     }
     // the reticle, drawn back by the lead
@@ -1543,4 +1689,19 @@ void Transport::DrawFireControl()
     GEngine->DrawLine(Line2DPixel(sx, sy + sq, sx, sy), color, color);
 }
 
+} // namespace Poseidon
+
+namespace Poseidon
+{
+// The player gunner in the TOW's ITAS (fireControl 6): looking at its display,
+// none of the launcher (its eye inside the sight's housing) in the picture
+bool Transport::HidesSelfInOptics() const
+{
+    if (Type()->_fireControl != 6)
+    {
+        return false;
+    }
+    AIUnit* unit = GWorld->FocusOn();
+    return unit && unit->GetPerson() == _gunner;
+}
 } // namespace Poseidon

@@ -1129,6 +1129,12 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
         {
             colorI.SetA(1 - (1 - fog) * colorI.A());
         }
+        // FLIR: a sprite as bright as it is hot (flames white, smoke dark)
+        if (GEngine->ThermalScene())
+        {
+            const float k = 0.3f + 0.7f * GEngine->HeatOf(ThermalHeat());
+            colorI = Color(k, k, k, colorI.A());
+        }
         PackedColor color(colorI);
         // setup drawing
         MipInfo mip = GEngine->TextBank()->UseMipmap(texture, 0, 0);

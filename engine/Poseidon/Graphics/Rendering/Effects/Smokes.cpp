@@ -931,6 +931,13 @@ void Cloudlet::Simulate(float deltaT, SimulationImportance prec)
     Smoke::Simulate(deltaT, prec);
 }
 
+float Cloudlet::ThermalHeat() const
+{
+    const float hot = std::clamp((_t - 300.0f) / 1000.0f, 0.0f, 1.0f);
+    const bool flame = GLOB_SCENE && _shape == GLOB_SCENE->Preloaded(CloudletFire);
+    return flame ? std::max(hot, 0.85f) : hot;
+}
+
 void Cloudlet::SetTemperature(float t, float dt, CloudletTTable* table)
 {
     _t = t;

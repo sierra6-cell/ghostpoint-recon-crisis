@@ -7276,7 +7276,9 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             int faces = 0;
             for (size_t f = 0; f < faceCount; f++)
             {
-                if (!lod.selections[cupola].faces[f] || proxy[f])
+                // (nor an untextured face: a proxy's triangle hidden in the stock
+                // model, shown when cupola_out is, a grey triangle over the cupola)
+                if (!lod.selections[cupola].faces[f] || proxy[f] || lod.faces[f].texture.empty())
                 {
                     continue;
                 }
@@ -13092,6 +13094,20 @@ lift = float(args[2]) if len(args) > 2 else 0.0
 axis = args[3] if len(args) > 3 else "+Y"
 def is_tripod(ob):
     return mode == "static" and "tripod" in ob.name.lower()
+# (the TOW's: its battery box and fire control on the ground beside the tripod,
+# staying put; its traversing unit turning only; parts packed for carrying,
+# "<part>_Carry", not in the gun set up)
+def is_fixed(ob):
+    n = ob.name.lower()
+    return mode == "static" and (is_tripod(ob) or n.startswith("battery") or n.startswith("fcs"))
+def is_traverse(ob):
+    return mode == "static" and "traverse" in ob.name.lower()
+# (selections of their own: the TOW's bridge clamp open and closed, the missile
+# in the launch tube: TankType's loadLockOpen, loadLockClosed, loadRound)
+def own_part(ob):
+    n = ob.name.lower()
+    return "lock_open" if n == "lock_open" else "lock_closed" if n == "lock_closed" else \
+        "load_round" if n == "tow_missile" else ""
 top = max([(ob.matrix_world @ v.co).z for ob in bpy.context.scene.objects if ob.type == 'MESH' and is_tripod(ob) for v in ob.data.vertices] or [1.0])
 def turn(x, y):
     return (y, -x) if axis == "+X" else (-x, -y)
@@ -13117,6 +13133,8 @@ def shown(ob):
         return any(c.name == "ViewGunner" or c == scene.collection for c in ob.users_collection)
     if mode.startswith("only_"):
         return ob.name == mode[5:]
+    if mode == "static" and ob.name.lower().endswith("_carry"):
+        return False
     return True
 meshes = [ob for ob in scene.objects if ob.type == 'MESH' and shown(ob)]
 lines, textures = [], {}
@@ -13200,8 +13218,12 @@ for level, ratio, smallest in levels:
             # all but the tripod turn and elevate (the gun and its cradle); a belt's
             # rounds (Round4, Round5...) also a selection each, pulled along when
             # the gun fires (Tank's beltRounds)
-            if not tri:
-                rnd = belt_round(ob)
+            if is_traverse(ob):
+                lines.append("G otocvez")
+                for v in me.vertices:
+                    lines.append("W %d 0 1.0" % v.index)
+            elif not is_fixed(ob):
+                rnd = belt_round(ob) or own_part(ob)
                 lines.append("G otocvez\totochlaven" + ("\t" + rnd if rnd else ""))
                 for v in me.vertices:
                     lines.append("W %d 0 1.0 1 1.0" % v.index + (" 2 1.0" if rnd else ""))
@@ -13251,7 +13273,7 @@ if mode == "static":
     for ob in meshes:
         tri = is_tripod(ob)
         for v in ob.data.vertices:
-            parts["tripod" if tri else "gun"].append(xf(ob.matrix_world @ v.co, tri))
+            parts["tripod" if is_fixed(ob) else "gun"].append(xf(ob.matrix_world @ v.co, tri))
     if parts["gun"]:
         rear = max(p.y for p in parts["gun"])
         parts["gun"] = [p for p in parts["gun"] if p.y > rear - 0.65]
@@ -13280,6 +13302,19 @@ for ob in scene.objects:
         p = xf(ob.matrix_world.translation, False)
         d = xfn((ob.matrix_world.to_3x3() @ mathutils.Vector((0, 0, 1))).normalized())
         lines.append("E %s %r %r %r %r %r %r" % (ob.name.replace(" ", "_"), p.x, p.y, p.z, d.x, d.y, d.z))
+# (the TOW: no grip empties, its control grips' mesh: the hands at its ends,
+# the gunner behind it facing +Y, his right +X)
+if mode == "static" and not any(o.type == 'EMPTY' and o.name.lower().startswith("grip") for o in scene.objects):
+    grips = [o for o in meshes if o.name.lower().startswith("control_grips")]
+    if grips:
+        pts = [grips[0].matrix_world @ v.co for v in grips[0].data.vertices]
+        lo, hi = min(p.x for p in pts), max(p.x for p in pts)
+        y = sum(p.y for p in pts) / len(pts)
+        z = sum(p.z for p in pts) / len(pts)
+        fwd = xfn(mathutils.Vector((0, 1, 0)))
+        for name, x in (("GripRight", hi - 0.03), ("GripLeft", lo + 0.03)):
+            p = xf(mathutils.Vector((x, y, z)), False)
+            lines.append("E %s %r %r %r %r %r %r" % (name, p.x, p.y, p.z, fwd.x, fwd.y, fwd.z))
 # a part modelled closed and open (VenturiClosed, VenturiOpen, the same mesh
 # turned about its origin): the hinge, as empties: "<part>_hinge" at the
 # origin with the turn's axis, "<part>_angle" its angle (radians) as its
@@ -14286,6 +14321,36 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                         end->z = port->second.first.z + (stockEnd.z - stockStart.z);
                     }
                 }
+                // (the TOW: its sight's eye, turning and elevating with the launcher)
+                if (auto eye = plan.mine.empties.find("tow_daysight_view"); eye != plan.mine.empties.end())
+                {
+                    lod.points.push_back({eye->second.first.x, eye->second.first.y, eye->second.first.z, 0});
+                    lod.normals.push_back({0, 1, 0});
+                    for (const char* name : {"gunnerview", "otocvez", "otochlaven"})
+                    {
+                        bool found = false;
+                        for (auto& sel : lod.selections)
+                        {
+                            found = found || Lower(sel.name) == name;
+                        }
+                        if (!found)
+                        {
+                            MLODW::WriterSelection sel;
+                            sel.name = name;
+                            lod.selections.push_back(sel);
+                        }
+                    }
+                    for (auto& sel : lod.selections)
+                    {
+                        sel.pointWeights.resize(lod.points.size(), 0.0f);
+                        sel.faces.resize(lod.faces.size(), false);
+                        const std::string n = Lower(sel.name);
+                        if (n == "gunnerview" || n == "otocvez" || n == "otochlaven")
+                        {
+                            sel.pointWeights.back() = 1.0f;
+                        }
+                    }
+                }
             }
         }
         lods.push_back(std::move(lod));
@@ -14523,8 +14588,102 @@ std::string BuildStaticGun(const std::optional<M2MediumPlan>& plan, const fs::pa
     {
         cfg << "\t\tgunnerOpticsModel=\"" << optics << "\";\n";
     }
-    cfg << "\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n" << extra << "\t};\n";
+    // (a sight of its own in `extra`, the TOW's ITAS: not across the whole screen)
+    if (!std::strstr(extra, "gunnerOpticsWide"))
+    {
+        cfg << "\t\tgunnerOpticsWide=1;\n";
+    }
+    cfg << "\t\tgunnerOpticsColor[]={1,1,1,1};\n" << extra << "\t};\n";
     return cfg.str();
+}
+
+// The TOW's spent missile case (gr\w\tow_case.p3d, CfgVehicles GR_TOWCase),
+// thrown out as a round is changed (TankType::_loadCasing): its launch tube's
+// round ("load_round", the user's TOW_Missile) on its own, its middle the
+// origin, the way the missile flies its +Z. The config's classes ("" when the
+// gun has no round of its own).
+std::string GTowCasing;
+std::string BuildTowCase(const M2MediumPlan& plan, const fs::path& staging)
+{
+    if (!plan.mine.levels.count(0))
+    {
+        return "";
+    }
+    const M2Mesh& l0 = plan.mine.levels.at(0);
+    M2Mesh round;
+    std::map<int, int> remap;
+    for (const auto& t : l0.tris)
+    {
+        if (!l0.groups[t.vertex[0]].count("load_round"))
+        {
+            continue;
+        }
+        M2Mesh::Tri c = t;
+        for (int k = 0; k < 3; k++)
+        {
+            auto [it, added] = remap.try_emplace(t.vertex[k], static_cast<int>(round.points.size()));
+            if (added)
+            {
+                round.points.push_back(l0.points[t.vertex[k]]);
+                round.groups.emplace_back();
+            }
+            c.vertex[k] = it->second;
+        }
+        round.tris.push_back(c);
+    }
+    if (round.tris.empty())
+    {
+        return "";
+    }
+    GR::Vec3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+    for (const auto& p : round.points)
+    {
+        lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+        hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+    }
+    const GR::Vec3 middle = Scale(Add(lo, hi), 0.5f);
+    // (the gun's muzzle is -Z: turned about the vertical, the flight +Z)
+    for (auto& p : round.points)
+    {
+        p = GR::Vec3{-(p.x - middle.x), p.y - middle.y, -(p.z - middle.z)};
+    }
+    for (auto& t : round.tris)
+    {
+        for (auto& n : t.normal)
+        {
+            n = GR::Vec3{-n.x, n.y, -n.z};
+        }
+    }
+    // its textures: the gun's (WriteGunModel wrote them, "m2m_<image>")
+    auto textureOf = [&](int n) -> std::string
+    {
+        const auto it = plan.mine.textures.find(n);
+        if (it == plan.mine.textures.end())
+        {
+            return std::string();
+        }
+        std::string name = "m2m_" + Lower(fs::path(it->second.first).stem().string());
+        name.erase(std::remove_if(name.begin(), name.end(),
+                                  [](char ch) { return !std::isalnum(static_cast<unsigned char>(ch)) && ch != '_'; }),
+                   name.end());
+        name = name.substr(0, 31 - std::string("gr\\w\\.paa").size());
+        return fs::exists(staging / "w" / (name + ".paa")) ? "gr\\w\\" + name + ".paa" : std::string();
+    };
+    MLODW::WriterLod visual;
+    visual.resolution = 1.0f;
+    AddMesh(visual, round, textureOf);
+    MLODW::WriterLod geometry;
+    geometry.resolution = MLODW::LodGeometry;
+    AddMesh(geometry, round, [](int) { return std::string(); });
+    // (an empty case: about 5 kg)
+    geometry.mass.assign(geometry.points.size(), 5.0f / std::max<size_t>(1, geometry.points.size()));
+    const auto bytes = MLODW::WriteMlod({visual, geometry});
+    std::ofstream(staging / "w" / "tow_case.p3d", std::ios::binary)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << "  TOW: its spent case \\gr\\w\\tow_case.p3d (" << round.tris.size() << " triangles, "
+              << (hi.z - lo.z) << " m long)" << std::endl;
+    return "\tclass GR_TOWCase: FxCartridge\n\t{\n\t\tmodel=\"\\gr\\w\\tow_case\";\n\t\tdisplayName=\"TOW case\";\n"
+           "\t\ttimeToLive=60;\n\t\tdisappearAtContact=0;\n\t};\n";
 }
 
 // The East's static guns: the NSV (six 50-round boxes) and the AGS-17 (four
@@ -14535,6 +14694,24 @@ std::string BuildEastGuns(const fs::path& staging)
     {
         return "";
     }
+    // (the TOW's model first: its case takes the textures it writes)
+    std::string towExtra;
+    if (GTow)
+    {
+        WriteGunModel(*GTow, staging, "tow", "M220 TOW");
+        GTowCasing = BuildTowCase(*GTow, staging);
+        if (!GTowCasing.empty())
+        {
+            towExtra = "\t\tloadCasing=\"GR_TOWCase\";\n";
+        }
+        // its ITAS (fireControl 6: TransportFireControl's DrawITASSight): day and
+        // thermal (white hot), 4x and 12x, its laser to 3750 m
+        towExtra += "\t\tfireControl=6;\n\t\tlaserRangeMax=3750;\n\t\tthermalOptics=1;\n"
+                    "\t\tthermalColor[]={0.92,0.92,0.92};\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
+                    "\t\tgunnerOpticsWide=0;\n\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n"
+                    "\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
+                    "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.058;\n\t\t\tmaxFov=0.175;\n\t\t};\n";
+    }
     return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" +
            BuildStaticGun(GNsv, staging, "nsv", "GR_NSV", "NSV (12.7 mm)", "GR_NSVMG", 6, NsvGunnerState,
                           "GRNSVGunner", "\\gr\\w\\pkm_sight", "") +
@@ -14542,7 +14719,7 @@ std::string BuildEastGuns(const fs::path& staging)
                           "GRAGSGunner", nullptr, AgsFireEffects) +
            // (the West's: Delta's TOW, four missiles)
            BuildStaticGun(GTow, staging, "tow", "GR_TOW", "M220 TOW", "GR_TOWLauncher", 4, TowGunnerState,
-                          "GRTOWGunner", nullptr, "", "M2StaticMG");
+                          "GRTOWGunner", nullptr, towExtra.c_str(), "M2StaticMG");
 }
 
 // The crew-served weapons' carried parts (<mod>\models: m2_receiver.blend,
@@ -16670,10 +16847,72 @@ void LoadPilotHelmet(const fs::path& cwaDir, const fs::path& work)
         }
         GPilotHelmet.faces.push_back(copy);
     }
+    // which way the stock head faces: from its face's middle to its visor (the
+    // stock pilot faces +X, not Z: the helmet turned so it faces +Z, as the
+    // Ghost Recon heads it goes on are fitted along Z)
     if (faceN > 0 && visorN > 0)
     {
-        GPilotHelmet.forward = visorZ / visorN > midZ / faceN ? 1.0f : -1.0f;
+        float fx = 0, fz = 0, vx = 0, vz = 0;
+        int vn = 0;
+        for (const auto& p : GPilotHelmet.face)
+        {
+            fx += p.x / GPilotHelmet.face.size(), fz += p.z / GPilotHelmet.face.size();
+        }
+        for (const auto& face : GPilotHelmet.faces)
+        {
+            if (Lower(fs::path(face.texture).stem().string()) != "civilista_bryle")
+            {
+                continue;
+            }
+            for (const auto& v : face.vertices)
+            {
+                vx += GPilotHelmet.points[v.point].x, vz += GPilotHelmet.points[v.point].z, vn++;
+            }
+        }
+        float dx = vn ? vx / vn - fx : 0, dz = vn ? vz / vn - fz : 1;
+        // (snapped to the nearest axis)
+        if (std::fabs(dx) > std::fabs(dz))
+        {
+            dx = dx > 0 ? 1.0f : -1.0f, dz = 0;
+        }
+        else
+        {
+            dz = dz > 0 ? 1.0f : -1.0f, dx = 0;
+        }
+        // turned about the vertical so (dx, dz) is +Z
+        auto turn = [&](float& x, float& z)
+        {
+            const float nx = dz * x - dx * z, nz = dx * x + dz * z;
+            x = nx, z = nz;
+        };
+        for (auto& p : GPilotHelmet.points)
+        {
+            turn(p.x, p.z);
+        }
+        for (auto& n : GPilotHelmet.normals)
+        {
+            turn(n.x, n.z);
+        }
+        for (int k = 0; k < 3; k++)
+        {
+            GPilotHelmet.lo[k] = 1e9f, GPilotHelmet.hi[k] = -1e9f;
+        }
+        for (auto& p : GPilotHelmet.face)
+        {
+            turn(p.x, p.z);
+            const float c[3] = {p.x, p.y, p.z};
+            for (int k = 0; k < 3; k++)
+            {
+                GPilotHelmet.lo[k] = std::min(GPilotHelmet.lo[k], c[k]);
+                GPilotHelmet.hi[k] = std::max(GPilotHelmet.hi[k], c[k]);
+            }
+        }
+        GPilotHelmet.forward = 1.0f;
+        std::cout << "  the stock pilot faces " << (dx > 0 ? "+X" : dx < 0 ? "-X" : dz > 0 ? "+Z" : "-Z")
+                  << ": his helmet turned to face +Z" << std::endl;
     }
+    (void)visorZ;
+    (void)midZ;
     std::cout << "  the stock pilot's helmet: " << GPilotHelmet.faces.size() << " faces" << std::endl;
 }
 
@@ -16783,9 +17022,8 @@ bool AddPilotHelmet(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::s
             v.point += firstPoint;
             v.normal += firstNormal;
         }
-        // (the binarized stock model's faces wind the other way round from an
-        // editable one's: as they came, the helmet showed only from inside)
-        std::reverse(face.vertices.begin(), face.vertices.end());
+        // (OdolToMlod already winds the binarized stock model's faces the
+        // editable way round: turned again, the helmet showed from inside)
         lod.faces.push_back(face);
     }
     for (auto& s : lod.selections)
@@ -18250,6 +18488,15 @@ void SetupMod(CLI::App& gr)
                     cfg << BuildM2Medium(staging);
                     cfg << BuildEastGuns(staging);
                     cfg << GCarlGustafCasing; // (the Carl Gustav's spent case: BuildCarlGustaf)
+                    // (the TOW's spent case: BuildTowCase; the thing classes it takes, if the Carl
+                    // Gustav's did not give them)
+                    if (!GTowCasing.empty())
+                    {
+                        cfg << (GCarlGustafCasing.empty() ? "\tclass Thing: All\n\t{\n\t};\n\tclass ThingEffect: Thing\n\t{\n\t};\n"
+                                                            "\tclass FxCartridge: ThingEffect\n\t{\n\t};\n"
+                                                          : "")
+                            << GTowCasing;
+                    }
                     for (const auto& kit : SoldierKits)
                     {
                         cfg << "\tclass " << kit.className << ": SoldierWB\n\t{\n"

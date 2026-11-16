@@ -56,6 +56,15 @@ class TankType: public TankOrCarType
 	// its belt's box ("ammobox"), hidden while a box is changed, and the
 	// belt's rounds as the belt runs out (roundN while N or more are left)
 	AnimationSection _ammoBox;
+	// a launcher loaded round by round (the TOW): its bridge clamp opened
+	// ("lock_open" shown, "lock_closed" hidden) while a round is changed; the
+	// spent one (the selection "load_round") thrown out (config loadCasing, a
+	// thing), then the new one slid in along the bore its own length, the clamp
+	// closed again
+	AnimationSection _loadLockOpen, _loadLockClosed, _loadRound;
+	float _loadRoundLength = 0;
+	Vector3 _loadRoundCentre = VZero;
+	RStringB _loadCasing;
 
 	// the commander's own machine gun (config commanderWeapon: the T-72's NSVT
 	// on its cupola), fired from "usti nsv" along "konec nsv" to "usti nsv",
@@ -130,6 +139,10 @@ class Tank: public TankOrCar
 	Foundation::UITime _mGunFireTime;
 	int _mGunFirePhase;
 	Foundation::UITime _barrelRecoilStart; // the last shot's recoil
+	// (a round changed: TankType::_loadRound; the change's whole time, the
+	// spent round thrown out)
+	float _loadTotal = 0;
+	bool _loadCaseThrown = false;
 	WeaponCloudsSource _mGunClouds;
 
 	float _phaseL,_phaseR; // texture animation
@@ -226,6 +239,10 @@ class Tank: public TankOrCar
 	float OutsideCameraDistance( CameraType camType ) const override {return 25;}
 	Matrix4 TurretTransform() const;
 	Matrix4 GunTurretTransform() const;
+	// how far a round's change has got (0 to 1; -1 none: TankType::_loadRound)
+	float LoadProgress() const;
+	// (its spent round thrown out, once it is out of the clamp)
+	void ThrowLoadCase();
 	Matrix4 ObsTransform() const;
 	Matrix4 ObsGunTurretTransform() const;
 

@@ -883,7 +883,15 @@ void World::ShakeFromShot(const EntityAI* shooter, const AmmoType* ammo)
         return;
     }
     const float hit = std::max(ammo->hit, onFoot ? 150.0f : 0.0f);
-    AddShake(std::min(0.0012f * std::sqrt(std::max(hit, 0.0f)), 0.016f));
+    const float amount = std::min(0.0012f * std::sqrt(std::max(hit, 0.0f)), 0.016f);
+    // (a machine gun's or cannon's rounds: a steady tremble while it fires, as
+    // strong as one round's, not piling up shot on shot: the Vulcan's)
+    if (ammo->_simulation == AmmoShotBullet)
+    {
+        _shake = std::max(_shake, amount * 0.6f);
+        return;
+    }
+    AddShake(amount);
 }
 
 // An explosion's: as strong as its blast (indirectHit over its range), less
@@ -1823,6 +1831,40 @@ void World::Simulate(float deltaT, bool& enableDraw)
                         float scale = _camFOV[_camType];
                         float moveX = input.ConsumeCursorDeltaX() * scale;
                         float moveY = -input.ConsumeCursorDeltaY() * scale;
+                        // an armoured vehicle's gunner down his sight (a tank's, a
+                        // fire control's car's: not a static gun's), as in GHPC: the
+                        // mouse moves a stick off the sight's centre and the gun turns
+                        // on at a rate by how far it is out (the square of it: fine
+                        // aim near the middle), until the stick is brought back
+                        const Transport* armour = dyn_cast<Transport>(static_cast<Object*>(cameraVehicle));
+                        const bool rateAim =
+                            _camType == CamGunner && armour && armour->Type()->HasDriver() && !input.IsJoystickActive() &&
+                            (dyn_cast<Tank>(static_cast<Object*>(cameraVehicle)) || (dyn_cast<Car>(static_cast<Object*>(cameraVehicle)) && armour->HasFireControl())) &&
+                            FocusOn() && FocusOn()->GetPerson() == armour->Gunner();
+                        if (rateAim)
+                        {
+                            constexpr float StickGain = 1.4f;  // stick per radian of mouse at the view's 1x
+                            constexpr float MaxRate = 0.70f;   // rad/s, the stick full out (40 degrees a second)
+                            const float fovScale = std::max(scale, 0.01f);
+                            _aimStickX = std::clamp(_aimStickX + moveX / fovScale * StickGain * 0.7f, -1.0f, 1.0f);
+                            _aimStickY = std::clamp(_aimStickY + moveY / fovScale * StickGain * 0.7f, -1.0f, 1.0f);
+                            _aimStickOn = true;
+                            auto rate = [](float s)
+                            {
+                                const float dead = 0.02f;
+                                const float a = std::max(std::fabs(s) - dead, 0.0f) / (1 - dead);
+                                return (s < 0 ? -1.0f : 1.0f) * a * a * MaxRate;
+                            };
+                            // (from where the gun looks now: the sight is the gun)
+                            cursorDir = GScene->GetCamera()->Direction();
+                            moveX = rate(_aimStickX) * noAccDeltaT;
+                            moveY = rate(_aimStickY) * noAccDeltaT;
+                        }
+                        else
+                        {
+                            _aimStickX = _aimStickY = 0;
+                            _aimStickOn = false;
+                        }
                         const float maxRotX = H_PI / 2;
                         const float maxRotY = H_PI / 2;
                         saturate(moveX, -maxRotX, +maxRotX);
@@ -2448,6 +2490,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     if (!_map || !(_showMap || _forceMap))
                     {
                         camAI->DrawFireControl();
+                        DrawAimStick();
                     }
                 }
 
@@ -2647,5 +2690,32 @@ void World::HandleVoiceChatShortcuts()
     if (!_voiceChat && input.GetActionToDo(UAVoiceOverNet, true, false))
     {
         CreateVoiceChat();
+    }
+}
+
+// The armoured gunner's rate stick (_aimStickX/Y): a small ring where the
+// mouse has put it, a line to it from the sight's centre; none while centred.
+void World::DrawAimStick()
+{
+    if (!_aimStickOn || _camType != CamGunner)
+    {
+        return;
+    }
+    const float w = static_cast<float>(GEngine->Width()), h = static_cast<float>(GEngine->Height());
+    const float reach = h * 0.25f;
+    const float cx = w * 0.5f, cy = h * 0.5f;
+    const float x = cx + _aimStickX * reach, y = cy - _aimStickY * reach;
+    const PackedColor color(Color(1.0f, 1.0f, 1.0f, 0.55f));
+    if (std::hypot(x - cx, y - cy) > 3)
+    {
+        GEngine->DrawLine(Line2DPixel(cx, cy, x, y), color, color);
+    }
+    const int around = 16;
+    const float r = std::max(4.0f, h * 0.006f);
+    for (int i = 0; i < around; i++)
+    {
+        const float a0 = 6.2831853f * i / around, a1 = 6.2831853f * (i + 1) / around;
+        GEngine->DrawLine(Line2DPixel(x + std::cos(a0) * r, y + std::sin(a0) * r, x + std::cos(a1) * r, y + std::sin(a1) * r),
+                          color, color);
     }
 }

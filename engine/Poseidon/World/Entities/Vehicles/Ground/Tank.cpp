@@ -1,6 +1,7 @@
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Application.hpp>
+#include <Poseidon/World/Scene/Thing.hpp>
 
 #include <Poseidon/World/Entities/Vehicles/Ground/Tank.hpp>
 #include <Poseidon/World/Entities/Vehicles/Ground/TankNetworkStabilization.hpp>
@@ -866,9 +867,68 @@ static Vector3 AddFriction(Vector3Val force, Vector3Val friction)
     return res;
 }
 
+// A round's change (the TOW's), by the share of its time: the clamp opened,
+// the spent round out of it and thrown, the new one in and seated, the clamp
+// closed.
+constexpr float LoadClampOpen = 0.05f, LoadCaseOut = 0.15f, LoadRoundIn = 0.45f, LoadRoundSeated = 0.85f,
+                LoadClampClosed = 0.92f;
+
+float Tank::LoadProgress() const
+{
+    const int selected = SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
+    const Magazine* magazine = selected < NMagazineSlots() ? GetMagazineSlot(selected)._magazine.GetRef() : nullptr;
+    if (!magazine || magazine->_reloadMagazine <= 0 || _loadTotal <= 0)
+    {
+        return -1;
+    }
+    return std::clamp(1 - magazine->_reloadMagazine / _loadTotal, 0.0f, 1.0f);
+}
+
+void Tank::ThrowLoadCase()
+{
+    const TankType* type = Type();
+    if (type->_loadRound.GetSelection(0) < 0)
+    {
+        return;
+    }
+    // (the change's whole time: what was left of it when it began)
+    const int selected = SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
+    const Magazine* magazine = selected < NMagazineSlots() ? GetMagazineSlot(selected)._magazine.GetRef() : nullptr;
+    const float left = magazine ? magazine->_reloadMagazine : 0;
+    if (left <= 0)
+    {
+        _loadTotal = 0;
+        _loadCaseThrown = false;
+        return;
+    }
+    if (_loadTotal <= 0 || left > _loadTotal)
+    {
+        _loadTotal = left;
+        _loadCaseThrown = false;
+    }
+    if (_loadCaseThrown || LoadProgress() < LoadCaseOut || type->_loadCasing.GetLength() == 0 ||
+        !EnableVisualEffects(SimulateVisibleNear))
+    {
+        return;
+    }
+    _loadCaseThrown = true;
+    // lifted out of the tube and thrown back over the tripod
+    const Matrix4 gun = GunTurretTransform();
+    const Vector3 bore = gun.Rotate(type->_gunDir).Normalized();
+    Matrix4 at;
+    at.SetDirectionAndUp(bore, VUp);
+    at.SetPosition(gun.FastTransform(type->_loadRoundCentre));
+    const Vector3 vel = Speed() + Transform().Rotate(bore * -1.2f + VUp * 1.5f);
+    if (VehicleType* casing = dynamic_cast<VehicleType*>(VehicleTypes.New(type->_loadCasing)))
+    {
+        CreateThing(casing, Transform() * at, vel);
+    }
+}
+
 void Tank::Simulate(float deltaT, SimulationImportance prec)
 {
     SimulateIRLights();
+    ThrowLoadCase();
     if (!_cargoLight && Type()->_cargoLightPos.Size() > 0)
     {
         LODShapeWithShadow* shape = GLOB_SCENE->Preloaded(Marker);
@@ -1772,6 +1832,31 @@ void Tank::Animate(int level)
         }
     }
 
+    // a round changed (the TOW): the clamp open, the spent round gone, the new
+    // one slid in along the bore, the clamp closed
+    if (drawnLevel && type->_loadRound.GetSelection(level) >= 0)
+    {
+        const float p = LoadProgress();
+        const bool open = p >= LoadClampOpen && p < LoadClampClosed;
+        if (type->_loadLockOpen.GetSelection(level) >= 0)
+        {
+            open ? type->_loadLockOpen.Unhide(_shape, level) : type->_loadLockOpen.Hide(_shape, level);
+        }
+        if (type->_loadLockClosed.GetSelection(level) >= 0)
+        {
+            open ? type->_loadLockClosed.Hide(_shape, level) : type->_loadLockClosed.Unhide(_shape, level);
+        }
+        const bool gone = p >= LoadCaseOut && p < LoadRoundIn;
+        gone ? type->_loadRound.Hide(_shape, level) : type->_loadRound.Unhide(_shape, level);
+        if (p >= LoadRoundIn && p < LoadRoundSeated)
+        {
+            const float back = 1 - (p - LoadRoundIn) / (LoadRoundSeated - LoadRoundIn);
+            const Vector3 bore = GunTurretTransform().Rotate(type->_gunDir);
+            shape->SaveOriginalPos();
+            type->_loadRound.TransformOver(_shape, Matrix4(MTranslation, bore * (-back * type->_loadRoundLength)), level);
+        }
+    }
+
     float value = 0.5f * Glob.time.toFloat();
     value = value - toIntFloor(value);
     Type()->_radarIndicator.SetValue(_shape, level, value);
@@ -1908,6 +1993,7 @@ void Tank::Deanimate(int level)
     _mainTurret.Deanimate(type->_mainTurret, _shape, level);
     _comTurret.Deanimate(type->_comTurret, _shape, level);
     type->_barrelRecoil.Restore(_shape, level);
+    type->_loadRound.Restore(_shape, level);
     for (int i = 0; i < type->_beltRounds.Size(); i++)
     {
         type->_beltRounds[i].Restore(_shape, level);

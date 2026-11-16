@@ -127,6 +127,9 @@ class Cloudlet: public Smoke
 	}
 	void SetColor(ColorVal color) {_cloudletColor = color;}
 	void SetTemperature(float t, float dt, CloudletTTable *table);
+	// FLIR: as hot as its temperature (a flame fresh 1, smoke none), a fire's
+	// flames always hot
+	float ThermalHeat() const override;
 
 	float CloudletClippingCoef() const override;
 	SimulationImportance WorstImportance() const override;
