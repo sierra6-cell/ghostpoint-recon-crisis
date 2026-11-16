@@ -7987,16 +7987,71 @@ bool BuildBmpMalyutka(const fs::path& data3d)
     }
     // the missile's first LOD, its length along Z, its middle at the rail's
     const MLOD::WriterLod& m = round.front();
+    // (the missile's own bounds: not its flame's, a plume well behind it, which
+    // put its middle far back and the missile on the barrel ahead of the rail)
     float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
-    for (const auto& p : m.points)
+    for (const auto& face : m.faces)
     {
-        const float c[3] = {p.x, p.y, p.z};
-        for (int k = 0; k < 3; k++)
+        if (Lower(face.texture).find("flame") != std::string::npos)
         {
-            lo[k] = std::min(lo[k], c[k]), hi[k] = std::max(hi[k], c[k]);
+            continue;
+        }
+        for (const auto& v : face.vertices)
+        {
+            const auto& p = m.points[v.point];
+            const float c[3] = {p.x, p.y, p.z};
+            for (int k = 0; k < 3; k++)
+            {
+                lo[k] = std::min(lo[k], c[k]), hi[k] = std::max(hi[k], c[k]);
+            }
         }
     }
     const float mid[3] = {(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+    // the rail itself (its top, bmp_rocketramp_t: above the barrel, shorter,
+    // angled up towards the front): the missile lies along it, on it; else
+    // between the memory points
+    MLOD::WriterLod::Point railFront{0, 0, 0, 0}, railRear{0, 0, 0, 0};
+    bool onRail = false;
+    {
+        const MLOD::WriterLod& first = lods.front();
+        float zMin = 1e9f, zMax = -1e9f;
+        std::vector<MLOD::WriterLod::Point> top;
+        for (const auto& face : first.faces)
+        {
+            if (Lower(face.texture).find("rocketramp_t") == std::string::npos)
+            {
+                continue;
+            }
+            for (const auto& v : face.vertices)
+            {
+                top.push_back(first.points[v.point]);
+                zMin = std::min(zMin, first.points[v.point].z), zMax = std::max(zMax, first.points[v.point].z);
+            }
+        }
+        int nf = 0, nr = 0;
+        for (const auto& p : top)
+        {
+            if (p.z < zMin + 0.02f)
+            {
+                railFront.x += p.x, railFront.y += p.y, railFront.z += p.z, nf++;
+            }
+            if (p.z > zMax - 0.02f)
+            {
+                railRear.x += p.x, railRear.y += p.y, railRear.z += p.z, nr++;
+            }
+        }
+        if (nf > 0 && nr > 0 && zMax - zMin > 0.2f)
+        {
+            railFront.x /= nf, railFront.y /= nf, railFront.z /= nf;
+            railRear.x /= nr, railRear.y /= nr, railRear.z /= nr;
+            onRail = true;
+        }
+    }
+    if (onRail)
+    {
+        tip = &railFront;
+        tail = &railRear;
+    }
     // (the stock missile models are turned round as they load: its file's +Z is
     // its tail, so +Z goes from the rail's tip to its tail)
     float dir[3] = {tail->x - tip->x, tail->y - tip->y, tail->z - tip->z};
@@ -8022,7 +8077,10 @@ bool BuildBmpMalyutka(const fs::path& data3d)
         u /= ul;
     }
     const float side[3] = {up[1] * dir[2] - up[2] * dir[1], up[2] * dir[0] - up[0] * dir[2], up[0] * dir[1] - up[1] * dir[0]};
-    const float at[3] = {(tip->x + tail->x) / 2, (tip->y + tail->y) / 2, (tip->z + tail->z) / 2};
+    // (its middle over the rail's, lying on its top: its body's half-height up)
+    const float lift = onRail ? std::min(hi[0] - lo[0], hi[1] - lo[1]) * 0.5f : 0.0f;
+    const float at[3] = {(tip->x + tail->x) / 2 + up[0] * lift, (tip->y + tail->y) / 2 + up[1] * lift,
+                         (tip->z + tail->z) / 2 + up[2] * lift};
     auto place = [&](float x, float y, float z, bool vector)
     {
         if (!vector)
@@ -8461,6 +8519,8 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
             }
             std::vector<bool> drop(lod.faces.size(), false);
             const bool isFirst = &lod == &lods.front();
+            // (a view from inside in its own frame: compared in the first LOD's)
+            const MLOD::WriterLod::Point shift = Mi8LodShift(lods.front(), lod);
             for (size_t f = 0; f < lod.faces.size(); f++)
             {
                 const std::string stem = stemOfFace(lod.faces[f]);
@@ -8472,7 +8532,8 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                 {
                     continue;
                 }
-                const auto c = middleOf(lod, lod.faces[f]);
+                auto c = middleOf(lod, lod.faces[f]);
+                c.x -= shift.x, c.y -= shift.y, c.z -= shift.z;
                 float nearest = 1e9f;
                 bool nearestGone = false;
                 for (const auto& [p, wasGone] : firstFaces[stem])
