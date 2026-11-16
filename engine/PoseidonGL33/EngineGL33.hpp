@@ -463,8 +463,9 @@ class EngineGL33 : public Engine
     bool PrepareScopeTargets(int w, int h);
     void WarpFrame(float centreX, float centreY, float outerRadius, float tubeNoise, float lensWarp, float edgeBlur,
                    int w, int h, unsigned int frame);
+    float _warpMono = 0; // (WarpFrame: black and white, ApplySightLens's mono)
     void ApplySightLens(float centreX, float centreY, float radius, float lensWarp, float edgeBlur,
-                        float tubeNoise) override;
+                        float tubeNoise, float mono = 0) override;
     void ApplyThermal() override;
     void ThermalNotWarm() override;
     unsigned int _thermalProgram = 0;

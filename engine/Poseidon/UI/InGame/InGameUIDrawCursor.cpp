@@ -100,8 +100,11 @@ bool InGameUI::DrawMouseCursor(const Camera& camera, AIUnit* unit, bool td)
         // update alpha
     }
 
+    // (in a vehicle no target box round what is under the cursor, no lock
+    // diamond: its sights are its own)
+    const bool inVehicle = dyn_cast<Transport>(vehicle) != nullptr;
     int weapon = vehicle->SelectedWeapon();
-    if (_showCursors && _lockTarget.IdExact() != nullptr && weapon >= 0 &&
+    if (_showCursors && !inVehicle && _lockTarget.IdExact() != nullptr && weapon >= 0 &&
         (vehicle->CommanderUnit() == unit || vehicle->GunnerUnit() == unit))
     {
         // find locked target info
@@ -161,7 +164,9 @@ bool InGameUI::DrawMouseCursor(const Camera& camera, AIUnit* unit, bool td)
         {
             cursorTex2 = GPreloadedTextures.New(cursor2);
         }
-        DrawTargetInfo(camera, unit, newDir, cursorTex, cursorTex2, color, textA, textA, _target, _housePos, drawInfo,
+        const Target* under = inVehicle && !strategic ? nullptr : static_cast<const Target*>(_target);
+        DrawTargetInfo(camera, unit, newDir, cursorTex, cursorTex2, color, textA, textA, under, _housePos,
+                       drawInfo && !(inVehicle && !strategic),
                        ModeIsStrategy(_mode), td);
     }
 

@@ -85,6 +85,7 @@ uniform float seed;   // changes every frame
 uniform vec3 phosphor; // night vision: drawn monochrome in this colour (zero: not)
 uniform float tubeGain; // night vision: the tube's gain on the picture (NightVisionHeadroom)
 uniform float blur;     // softness, pixels at the rim (a few percent of it at the centre)
+uniform float mono;     // a TV's black and white (1), or colour (0)
 out vec4 fragColor;
 float Hash(vec2 p)
 {
@@ -119,6 +120,7 @@ void main()
         float l = dot(c, vec3(0.30, 0.59, 0.11)) * tubeGain;
         c = phosphor * min(l, 1.0);
     }
+    c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))), mono);
     if (noise >= 0.0)
     {
         // the tube: grain over the image (brighter where it is lit), and dimmer
@@ -349,6 +351,7 @@ void EngineGL33::WarpFrame(float centreX, float centreY, float outerRadius, floa
             glUniform2f(glGetUniformLocation(_scopeWarpProgram, "size"), static_cast<float>(w), static_cast<float>(h));
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "warp"), lensWarp >= 0 ? lensWarp : LensWarp);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "blur"), edgeBlur * h);
+            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "mono"), _warpMono);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "noise"), tubeNoise);
             const Color screen = GetNightVision() ? GetNightVisionScreen() : Color(0, 0, 0);
             glUniform3f(glGetUniformLocation(_scopeWarpProgram, "phosphor"), screen.R(), screen.G(), screen.B());
@@ -365,7 +368,7 @@ void EngineGL33::WarpFrame(float centreX, float centreY, float outerRadius, floa
 }
 
 void EngineGL33::ApplySightLens(float centreX, float centreY, float radius, float lensWarp, float edgeBlur,
-                                float tubeNoise)
+                                float tubeNoise, float mono)
 {
     if (!_glContext || _scopeUnavailable)
         return;
@@ -378,7 +381,9 @@ void EngineGL33::ApplySightLens(float centreX, float centreY, float radius, floa
     Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
     glDisable(GL_CULL_FACE);
     glDisable(GL_SCISSOR_TEST);
+    _warpMono = mono;
     WarpFrame(centreX, centreY, radius, tubeNoise, lensWarp, edgeBlur, w, h, frame);
+    _warpMono = 0;
     glBindFramebuffer(GL_FRAMEBUFFER, frame);
     glViewport(0, 0, w, h);
     _pixelShaderSel = PSNone;

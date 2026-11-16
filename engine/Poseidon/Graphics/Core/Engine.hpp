@@ -965,7 +965,7 @@ class Engine : public IGraphicsEngine
     /// (centre and radius fractions of the screen height), the tube's grain
     /// `tubeNoise` (< 0 none), an image intensifier's green with night vision on.
     virtual void ApplySightLens(float /*centreX*/, float /*centreY*/, float /*radius*/, float /*lensWarp*/,
-                                float /*edgeBlur*/, float /*tubeNoise*/)
+                                float /*edgeBlur*/, float /*tubeNoise*/, float /*mono*/ = 0)
     {
     }
     /// FLIR: the frame drawn so far turned to the thermal sight's picture (grey

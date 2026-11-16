@@ -2543,6 +2543,17 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 // (through the gunner's optics too: a destroyed sight blacks them out)
                 if (_camType == CamInternal || _camType == CamGunner)
                 {
+                    // a TV sight, black and white (opticsMono: the V-80's Shkval, as
+                    // its cockpit screen shows it), not through a thermal one
+                    if (_camType == CamGunner && GEngine->GetThermal() == 0)
+                    {
+                        const ParamEntry* tv = camAI->GetType()->_par->FindEntry("opticsMono");
+                        if (tv && static_cast<int>(*tv) != 0)
+                        {
+                            const float aspect = static_cast<float>(GEngine->Width()) / std::max(1, GEngine->Height());
+                            GEngine->ApplySightLens(0.5f * aspect, 0.5f, 2.0f, 0.0f, 0.0f, -1.0f, 1.0f);
+                        }
+                    }
                     camAI->DrawCameraCockpit();
                     // (a tank's reticle, over the thermal picture too; not over the map)
                     if (!_map || !(_showMap || _forceMap))

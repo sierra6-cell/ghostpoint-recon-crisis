@@ -8097,6 +8097,62 @@ bool BuildBmpMalyutka(const fs::path& data3d)
     return true;
 }
 
+// How far a view's frame sits from the first LOD's in a model converted from
+// a stock one (the Mi-17's views from inside came out of it offset, the cargo
+// view some 4 m along): the mean of the moves of the crew proxies both have
+// (not the copilot's, which the door gunner's seat becomes).
+Poseidon::Asset::Formats::MLOD::WriterLod::Point Mi8LodShift(const Poseidon::Asset::Formats::MLOD::WriterLod& first,
+                                                             const Poseidon::Asset::Formats::MLOD::WriterLod& lod)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    MLOD::WriterLod::Point shift{0, 0, 0, 0};
+    if (&first == &lod)
+    {
+        return shift;
+    }
+    auto middle = [](const MLOD::WriterLod& l, const MLOD::WriterSelection& s, MLOD::WriterLod::Point& at)
+    {
+        int n = 0;
+        at = {0, 0, 0, 0};
+        for (size_t p = 0; p < s.pointWeights.size() && p < l.points.size(); p++)
+        {
+            if (s.pointWeights[p] > 0)
+            {
+                at.x += l.points[p].x, at.y += l.points[p].y, at.z += l.points[p].z;
+                n++;
+            }
+        }
+        if (n > 0)
+        {
+            at.x /= n, at.y /= n, at.z /= n;
+        }
+        return n > 0;
+    };
+    int n = 0;
+    for (const auto& s : lod.selections)
+    {
+        if (s.name.rfind("proxy:", 0) != 0 || s.name == "proxy:mi17copilot.01")
+        {
+            continue;
+        }
+        for (const auto& f : first.selections)
+        {
+            MLOD::WriterLod::Point a, b;
+            if (f.name == s.name && middle(first, f, a) && middle(lod, s, b))
+            {
+                shift.x += b.x - a.x, shift.y += b.y - a.y, shift.z += b.z - a.z;
+                n++;
+                break;
+            }
+        }
+    }
+    if (n > 0)
+    {
+        shift.x /= n, shift.y /= n, shift.z /= n;
+    }
+    return shift;
+}
+
 bool BuildMi8(const fs::path& data3d, const fs::path& staging)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
@@ -8469,6 +8525,15 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
         {
             continue;
         }
+        // (the views from inside sit in frames of their own, offset from the
+        // first LOD's, as they came out of the stock model (the cargo view
+        // some 4 m along): by how much, from the crew's seats both have)
+        const MLOD::WriterLod::Point shift = Mi8LodShift(lods.front(), lod);
+        auto inLod = [&](MLOD::WriterLod::Point p)
+        {
+            p.x += shift.x, p.y += shift.y, p.z += shift.z;
+            return p;
+        };
         auto sel = [&](const std::string& name) -> MLOD::WriterSelection&
         {
             for (auto& s : lod.selections)
@@ -8510,7 +8575,7 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                     v.normal = static_cast<int>(lod.normals.size());
                     v.u = c.u;
                     v.v = 1 - c.v;
-                    lod.points.push_back(toFile(part.positions[c.position].data()));
+                    lod.points.push_back(inLod(toFile(part.positions[c.position].data())));
                     lod.normals.push_back({c.n[0], c.n[2], c.n[1]});
                     face.vertices.push_back(v);
                 }
@@ -8595,7 +8660,9 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                     std::cout << "Mi-8: the door gunner seated as the NSV's, " << (pivot.y + o.y - floor)
                               << " m above the cabin floor" << std::endl;
                 }
+                stand.y += shift.y; // (the cabin floor is this view's own already)
             }
+            stand.x += shift.x, stand.z += shift.z;
             for (size_t p : idx)
             {
                 const float rx = lod.points[p].x - origin.x, rz = lod.points[p].z - origin.z;
@@ -8646,9 +8713,12 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                 continue;
             }
             MLOD::WriterFace face = first->faces[from];
+            // (in this view's own frame: Mi8LodShift)
+            const MLOD::WriterLod::Point shift = Mi8LodShift(*first, lod);
             for (auto& v : face.vertices)
             {
-                const auto p = first->points[v.point];
+                auto p = first->points[v.point];
+                p.x += shift.x, p.y += shift.y, p.z += shift.z;
                 v.point = static_cast<int>(lod.points.size());
                 v.normal = static_cast<int>(lod.normals.size());
                 lod.points.push_back(p);
@@ -20152,7 +20222,9 @@ void SetupMod(CLI::App& gr)
                         // screen showing its sight, by day only, in black and white
                         final << "\tclass Kamov: Mi24\n\t{\n\t\tpipScreen=\"o\\vehl\\v-80_pb_obr.pac\";\n"
                                  "\t\tpipScreenUV[]={0.03,0.05,0.97,0.93};\n\t\tpipFov=0.12;\n\t\tpipMono=1;\n"
-                                 "\t\tpipScanlines[]={48,0.35};\n\t};\n";
+                                 // (its gunner's own view through the Shkval as black and
+                                 // white as the screen: opticsMono)
+                                 "\t\tpipScanlines[]={48,0.35};\n\t\topticsMono=1;\n\t};\n";
                         // the Mi-24P (mi24_P.blend: BuildMi24): no chin turret, the GSh-30K
                         // fixed on its right side, the pilot's (fixedGun; pilotSight 2, his
                         // moving reticle the cannon's too); the gunner's turret his sight
