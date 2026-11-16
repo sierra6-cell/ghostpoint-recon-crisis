@@ -13031,6 +13031,95 @@ std::vector<float> EchoOf(const std::vector<float>& dry, int rate, float seconds
     return out;
 }
 
+// The YakB-12.7's burst (the Mi-24V's nose gun, 4,000 to 4,500 rounds a
+// minute): one report of the stock 12.7 mm (Weapons\m2-50-loop, its first
+// shot) laid down every 14 ms, a little louder or softer each time, over a
+// second, the end running into the start, as one looped recording
+// (soundContinuous) for the gun's bursts: the stock report restarted at every
+// round was cut to its first 14 ms and buzzed. Written to `folder`
+// (\gr\s\yakb_burst.wav); false if the stock sound is not there.
+bool GYakbBurst = false; // (WriteYakbBurst wrote it)
+bool WriteYakbBurst(const fs::path& cwaDir, const fs::path& work, const fs::path& folder)
+{
+    fs::create_directories(work);
+    PboCommand::Extract((cwaDir / "DTA" / "Sound.pbo").string(), work.string(), "m2-50-loop");
+    std::vector<float> shot;
+    int rate = 22050;
+    for (auto e = fs::recursive_directory_iterator(work); e != fs::recursive_directory_iterator(); ++e)
+    {
+        const std::string name = Lower(e->path().filename().string());
+        if (!e->is_regular_file() || name.rfind("m2-50-loop", 0) != 0)
+        {
+            continue;
+        }
+        const std::vector<uint8_t> file = ReadFile(e->path());
+        if (Poseidon::WaveStream* ws = Poseidon::SoundLoadMemory(file.data(), file.size(), e->path().extension().string().c_str()))
+        {
+            Poseidon::WAVEFORMATEX format{};
+            ws->GetFormat(format);
+            std::vector<int16_t> in(std::max(0, ws->GetUncompressedSize()) / 2);
+            ws->GetData(in.data(), 0, static_cast<int>(in.size() * 2));
+            delete ws;
+            if (format.wBitsPerSample == 16 && !in.empty())
+            {
+                rate = static_cast<int>(format.nSamplesPerSec);
+                const int channels = std::max<int>(1, format.nChannels);
+                for (size_t i = 0; i + channels - 1 < in.size(); i += channels)
+                {
+                    float sum = 0;
+                    for (int c = 0; c < channels; c++)
+                    {
+                        sum += in[i + c] / 32768.0f;
+                    }
+                    shot.push_back(sum / channels);
+                }
+            }
+        }
+        break;
+    }
+    if (shot.size() < static_cast<size_t>(rate / 20))
+    {
+        std::cerr << "  warning: no stock 12.7 mm report (m2-50-loop), the YakB keeps the stock sound" << std::endl;
+        return false;
+    }
+    // one report: from its onset, 80 ms, faded out over its last half
+    const size_t from = OnsetOf(shot, rate);
+    const size_t length = std::min(shot.size() - from, static_cast<size_t>(rate * 0.08f));
+    std::vector<float> one(length);
+    for (size_t i = 0; i < length; i++)
+    {
+        const float tail = i > length / 2 ? static_cast<float>(length - i) / (length - length / 2) : 1.0f;
+        one[i] = shot[from + i] * tail;
+    }
+    // laid every 14 ms over a second, wrapping round so the loop is seamless
+    const size_t total = static_cast<size_t>(rate);
+    const size_t step = static_cast<size_t>(rate * 0.014f);
+    std::vector<float> burst(total, 0.0f);
+    uint32_t seed = 12345;
+    auto random = [&]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+    for (size_t at = 0; at < total; at += step)
+    {
+        const float gain = 0.8f + 0.4f * random();
+        for (size_t i = 0; i < one.size(); i++)
+        {
+            burst[(at + i) % total] += one[i] * gain;
+        }
+    }
+    float peak = 1e-6f;
+    for (float x : burst)
+    {
+        peak = std::max(peak, std::fabs(x));
+    }
+    for (float& x : burst)
+    {
+        x = std::tanh(x / peak * 1.6f) * 0.9f;
+    }
+    fs::create_directories(folder);
+    WriteMonoWav(folder / "yakb_burst.wav", rate, burst);
+    std::cout << "YakB-12.7: its burst, the stock 12.7 mm report every 14 ms (\\gr\\s\\yakb_burst.wav)" << std::endl;
+    return true;
+}
+
 // The echoes heard behind distant shots and explosions (CfgGRBullets), from
 // the stock M60's report, slowed for the heavy guns; a burst of low noise for
 // explosions. Written as 16-bit mono WAV; `work` holds the stock file.
@@ -13937,7 +14026,7 @@ def is_traverse(ob):
 def own_part(ob):
     n = ob.name.lower()
     return "lock_open" if n == "lock_open" else "lock_closed" if n == "lock_closed" else \
-        "load_round" if n == "tow_missile" else ""
+        "load_round" if n == "tow_missile" else "fired_round" if n == "tow_missile_fired" else ""
 top = max([(ob.matrix_world @ v.co).z for ob in bpy.context.scene.objects if ob.type == 'MESH' and is_tripod(ob) for v in ob.data.vertices] or [1.0])
 def turn(x, y):
     return (y, -x) if axis == "+X" else (-x, -y)
@@ -15271,7 +15360,7 @@ std::optional<M2MediumPlan> ReadStaticGun(const fs::path& cwaDir, const fs::path
     // (parts shown and hidden on their own, the TOW's clamp, open and closed, and
     // its loaded missile: each its own copy of its texture, as the engine hides a
     // selection by its faces' sections, one a texture)
-    for (const char* part : {"lock_open", "lock_closed", "load_round"})
+    for (const char* part : {"lock_open", "lock_closed", "load_round", "fired_round"})
     {
         std::map<int, int> copyOf;
         for (auto& [level, mesh] : plan.mine.levels)
@@ -15475,9 +15564,20 @@ std::string BuildTowCase(const M2MediumPlan& plan, const fs::path& staging)
     const M2Mesh& l0 = plan.mine.levels.at(0);
     M2Mesh round;
     std::map<int, int> remap;
+    // (the fired missile's tube, the user's TOW_Missile_Fired, where there is
+    // one; else the loaded round's)
+    const char* source = "load_round";
     for (const auto& t : l0.tris)
     {
-        if (!l0.groups[t.vertex[0]].count("load_round"))
+        if (l0.groups[t.vertex[0]].count("fired_round"))
+        {
+            source = "fired_round";
+            break;
+        }
+    }
+    for (const auto& t : l0.tris)
+    {
+        if (!l0.groups[t.vertex[0]].count(source))
         {
             continue;
         }
@@ -17338,6 +17438,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     cfg << attachmentMenu;
     cfg << "class CfgGRBullets\n{\n\tcrack[]={" << QuotedList(WriteCrackSounds(staging / "s")) << "};\n"
         << WriteEchoSounds(cwaDir, staging.parent_path() / "stocksounds", staging / "s") << "};\n";
+    GYakbBurst = WriteYakbBurst(cwaDir, staging.parent_path() / "stocksounds", staging / "s");
     std::cout << "Weapons: " << converted << std::endl;
     return cfg.str();
 }
@@ -20094,7 +20195,12 @@ void SetupMod(CLI::App& gr)
                         final << "\tclass MachineGun7_6: MGun\n\t{\n\t};\n\tclass MachineGun12_7: MachineGun7_6\n\t{\n\t};\n"
                                  "\tclass GP_YakB12_7: MachineGun12_7\n\t{\n\t\tdisplayName=\"12.7mm YakB\";\n"
                                  "\t\tdisplayNameMagazine=\"12.7mm YakB\";\n\t\tshortNameMagazine=\"12.7mm\";\n"
-                                 "\t\tcount=1470;\n\t\treloadTime=0.014;\n\t\tinitSpeed=810;\n\t};\n";
+                                 "\t\tcount=1470;\n\t\treloadTime=0.014;\n\t\tinitSpeed=810;\n"
+                              // (its burst one looped recording at its rate: WriteYakbBurst)
+                              << (GYakbBurst ? "\t\tsound[]={\"\\gr\\s\\yakb_burst.wav\",3.1622777,1};\n"
+                                               "\t\tsoundContinuous=1;\n"
+                                             : "")
+                              << "\t};\n";
                         // the Mi-24P's: the GSh-30K, twin-barrelled 30 mm (about 2,400 rounds
                         // a minute, 250 rounds)
                         final << "\tclass MachineGun30: MachineGun7_6\n\t{\n\t};\n\tclass MachineGun30E: MachineGun30\n\t{\n\t};\n"
@@ -20113,6 +20219,10 @@ void SetupMod(CLI::App& gr)
                         // the inner pods' S-5M HE rockets (64)
                         final << "\tclass ZuniLauncher38: AT3Launcher\n\t{\n\t\tinitSpeed=45;\n\t};\n\tclass Rocket57x64: ZuniLauncher38\n\t{\n\t};\n"
                                  "\tclass HellfireLauncher: AT3Launcher\n\t{\n\t};\n"
+                                 // (the TOW, with its two side jets, from the M2A2 and the
+                                 // AH-1 too: the M2A2's launcher fired the AT-3's ammunition)
+                                 "\tclass HellfireLauncherM2A2: AT3Launcher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t};\n"
+                                 "\tclass HellfireLauncherCobra: HellfireLauncher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t};\n"
                                  "\tclass HellfireLauncherHind: HellfireLauncher\n\t{\n\t};\n"
                                  "\tclass GP_ShturmV: HellfireLauncherHind\n\t{\n\t\tcount=4;\n\t};\n"
                                  "\tclass GP_S5M: Rocket57x64\n\t{\n\t\tammo=\"GP_S5M\";\n\t\tdisplayName=\"57mm S-5M HE\";\n"

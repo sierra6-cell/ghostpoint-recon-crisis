@@ -62,6 +62,9 @@ class TankType: public TankOrCarType
 	// thing), then the new one slid in along the bore its own length, the clamp
 	// closed again
 	AnimationSection _loadLockOpen, _loadLockClosed, _loadRound;
+	// (the TOW's fired missile's tube, in the launcher from the shot till it is
+	// thrown out at the change: "fired_round")
+	AnimationSection _loadFired;
 	float _loadRoundLength = 0;
 	Vector3 _loadRoundCentre = VZero;
 	RStringB _loadCasing;

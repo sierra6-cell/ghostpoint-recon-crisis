@@ -194,6 +194,7 @@ class CloudletSource: public SerializeClass
 	// how near the camera its cloudlets are drawn (Cloudlet::SetClipCoef)
 	void SetClipCoef( float coef ) {_cloudletClipCoef=coef;}
 	void SetSize( float size ) {_cloudletSize=size;}
+	float GetCloudletSize() const {return _cloudletSize;}
 	// cloudlets are born at this fraction of their full size and grow from it
 	void SetGrowFrom( float fraction ) {_cloudletGrowFrom=fraction;}
 	void SetTimes( float duration, float animPeriod )

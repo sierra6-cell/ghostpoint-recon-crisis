@@ -1872,6 +1872,19 @@ void Tank::Animate(int level)
             const Magazine* magazine = slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
             spent = !magazine || (p < 0 && magazine->_ammo <= 0) || (p >= 0 && p < LoadRoundIn);
         }
+        // (a fired missile's tube of its own, "fired_round": shown from the shot
+        // till it is thrown out at the change, the loaded round meanwhile gone
+        // until the new one goes in)
+        bool fired = false;
+        if (type->_loadFired.GetSelection(level) >= 0)
+        {
+            const int slot = LoadSlot();
+            const Magazine* magazine = slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+            const bool shot = !magazine || (p < 0 && magazine->_ammo <= 0);
+            fired = shot || (p >= 0 && p < LoadCaseOut);
+            spent = spent || shot || (p >= 0 && p < LoadRoundIn);
+            fired ? type->_loadFired.Unhide(_shape, level) : type->_loadFired.Hide(_shape, level);
+        }
         const bool gone = spent || (p >= LoadCaseOut && p < LoadRoundIn);
         gone ? type->_loadRound.Hide(_shape, level) : type->_loadRound.Unhide(_shape, level);
         if (p >= LoadRoundIn && p < LoadRoundSeated)

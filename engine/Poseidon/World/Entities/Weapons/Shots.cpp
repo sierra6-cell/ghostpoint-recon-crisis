@@ -1410,6 +1410,9 @@ Missile::Missile(EntityAI* parent, const AmmoType* type, Object* target)
     {
         auto jet = std::make_unique<CloudletSource>();
         jet->Load(Pars >> "CfgCloudlets" >> (type->manualControl ? "CloudletsMissileManual" : "CloudletsMissile"));
+        // (the two jets' smoke wider than a single motor's, so the trails, near
+        // together, run into one)
+        jet->SetSize(jet->GetCloudletSize() * 1.7f);
         _jets.push_back(std::move(jet));
     }
     if (type->maxControlRange < 1 || !target && !type->manualControl)
@@ -1590,12 +1593,15 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
             }
             else
             {
-                // (each side nozzle's, blown out along it)
+                // (each side nozzle's, blown out along it a little; drawn from
+                // nearer the body than the nozzles, the two trails close enough to
+                // run into one)
                 const AmmoType* jetType = Type();
                 for (size_t j = 0; j < _jets.size() && static_cast<int>(j) < jetType->exhaustPos.Size(); j++)
                 {
-                    const Point3 at = PositionModelToWorld(jetType->exhaustPos[j]);
-                    const Vector3 out = DirectionModelToWorld(jetType->exhaustDir[j]) * 12.0f;
+                    const Vector3 nozzle = jetType->exhaustPos[j];
+                    const Point3 at = PositionModelToWorld(Vector3(nozzle.X() * 0.4f, nozzle.Y() * 0.4f, nozzle.Z()));
+                    const Vector3 out = DirectionModelToWorld(jetType->exhaustDir[j]) * 3.0f;
                     _jets[j]->Simulate(at, cSpeed + out, deltaT);
                 }
             }
