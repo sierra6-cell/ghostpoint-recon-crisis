@@ -10841,6 +10841,10 @@ const char* VehicleDumpScript = R"PY(
 import bpy, sys, os
 args = sys.argv[sys.argv.index("--") + 1:]
 out = args[0]
+# (the user edits the first LOD alone: the others made from it, decimated)
+levels = int(args[1]) if len(args) > 1 else 1
+RATIOS = [1.0, 0.6, 0.35, 0.2, 0.12, 0.08, 0.05, 0.04]
+SMALLEST = [0.0, 0.0, 0.1, 0.2, 0.35, 0.5, 0.7, 0.9]
 scene = bpy.context.scene
 lines = []
 textures = {}
@@ -10877,14 +10881,27 @@ def texture(mat):
         textures[key] = len(textures)
         lines.append("T %d %s|%s" % (textures[key], tex, path))
     return textures[key]
+jobs = []
 for ob in meshes:
     lod = lod_of(ob)
-    in_lod = lod is not None
-    if not in_lod:
+    if lod is None:
         # (objects left in the scene: the first LOD's, if they look like it)
         if ob.get("cwr_lod_resolution") is not None and float(ob["cwr_lod_resolution"]) >= 1000:
             continue
         lod = first
+    if lod != first:
+        continue
+    for level in range(levels):
+        if level > 0 and max(ob.dimensions) < SMALLEST[min(level, len(SMALLEST) - 1)]:
+            continue
+        jobs.append((ob, level))
+for ob, level in jobs:
+    lod = float(level)
+    mod = None
+    ratio = RATIOS[min(level, len(RATIOS) - 1)]
+    if ratio < 1.0 and len(ob.data.polygons) > 16:
+        mod = ob.modifiers.new("lod", 'DECIMATE')
+        mod.ratio = ratio
     dg = bpy.context.evaluated_depsgraph_get()
     ev = ob.evaluated_get(dg)
     me = ev.to_mesh()
@@ -10908,18 +10925,21 @@ for ob in meshes:
     texs = [texture(s.material) for s in ev.material_slots]
     for poly in me.polygons:
         loops = list(poly.loop_indices)
-        if len(loops) > 4:
-            continue
         if flip:
             loops = loops[::-1]
-        parts = [texs[poly.material_index] if poly.material_index < len(texs) else -1,
-                 flags.data[poly.index].value if flags else 0]
-        for l in loops:
-            u, vv = uv[l].uv if uv else (0.0, 0.0)
-            n = (nm @ me.corner_normals[l].vector).normalized()
-            parts += [me.loops[l].vertex_index, u, vv, n.x, n.y, n.z]
-        lines.append("F %d " % len(loops) + " ".join(repr(x) for x in parts))
+        # (a polygon of more corners, as decimating leaves some: a fan)
+        fans = [loops] if len(loops) <= 4 else [[loops[0], loops[i], loops[i + 1]] for i in range(1, len(loops) - 1)]
+        for corners in fans:
+            parts = [texs[poly.material_index] if poly.material_index < len(texs) else -1,
+                     flags.data[poly.index].value if flags else 0]
+            for l in corners:
+                u, vv = uv[l].uv if uv else (0.0, 0.0)
+                n = (nm @ me.corner_normals[l].vector).normalized()
+                parts += [me.loops[l].vertex_index, u, vv, n.x, n.y, n.z]
+            lines.append("F %d " % len(corners) + " ".join(repr(x) for x in parts))
     ev.to_mesh_clear()
+    if mod:
+        ob.modifiers.remove(mod)
 with open(out, "w") as f:
     f.write("\n".join(lines) + "\n")
 print("VEHDUMP", len(meshes), "objects")
@@ -10966,11 +10986,18 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         return false;
     }
     std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stockFile.string());
+    int visualLods = 0;
+    for (const auto& lod : lods)
+    {
+        visualLods += lod.resolution < 1000 ? 1 : 0;
+    }
     const fs::path dump = work / "dump.txt";
     fs::remove(dump);
     try
     {
-        RunBlender(blend, VehicleDumpScript, "vehicle_dump.py", {dump.string()}, work);
+        // (the user's first LOD; the others made from it)
+        RunBlender(blend, VehicleDumpScript, "vehicle_dump.py",
+                   {dump.string(), std::to_string(staticObject ? 1 : std::max(visualLods, 1))}, work);
     }
     catch (const std::exception& e)
     {
@@ -11172,13 +11199,20 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         GR::Vec3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
         for (size_t p = 0; p < lod.points.size(); p++)
         {
-            if (!proxyPoint[p])
+            if (!proxyPoint[p] && rank == 0)
             {
                 lo = {std::min(lo.x, lod.points[p].x), std::min(lo.y, lod.points[p].y), std::min(lo.z, lod.points[p].z)};
                 hi = {std::max(hi.x, lod.points[p].x), std::max(hi.y, lod.points[p].y), std::max(hi.z, lod.points[p].z)};
             }
         }
-        const GR::Vec3 centre{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
+        // (every level made from the first: centred as it was, on the stock
+        // first LOD's middle)
+        static GR::Vec3 firstCentre;
+        if (rank == 0)
+        {
+            firstCentre = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
+        }
+        const GR::Vec3 centre = firstCentre;
         MLOD::WriterLod out;
         out.resolution = lod.resolution;
         out.properties = lod.properties;
@@ -21622,7 +21656,7 @@ void SetupMod(CLI::App& gr)
                         // PKT, its radar mast; strategic assets (scope 2, high cost)
                         if (GUralCmdBuilt)
                         {
-                            final << "\tclass Truck: Car\n\t{\n\t};\n\tclass Ural: Truck\n\t{\n\t};\n"
+                            final << "\tclass Car: LandVehicle\n\t{\n\t};\n\tclass Truck: Car\n\t{\n\t};\n\tclass Ural: Truck\n\t{\n\t};\n"
                                      "\tclass UralRepair: Ural\n\t{\n\t};\n"
                                      "\tclass GR_UralCommand: UralRepair\n\t{\n\t\tscope=2;\n"
                                      "\t\tdisplayName=\"Ural command post\";\n\t\tmodel=\"gr_ural_cmd\";\n"
@@ -21632,24 +21666,14 @@ void SetupMod(CLI::App& gr)
                         }
                         if (GTruck5tCmdBuilt)
                         {
-                            final << "\tclass Truck: Car\n\t{\n\t};\n\tclass Truck5t: Truck\n\t{\n\t};\n"
+                            final << (GUralCmdBuilt ? "" : "\tclass Car: LandVehicle\n\t{\n\t};\n\tclass Truck: Car\n\t{\n\t};\n")
+                                  << "\tclass Truck5t: Truck\n\t{\n\t};\n"
                                      "\tclass Truck5tRepair: Truck5t\n\t{\n\t};\n"
                                      "\tclass GR_Truck5tCommand: Truck5tRepair\n\t{\n\t\tscope=2;\n"
                                      "\t\tdisplayName=\"5t command post\";\n\t\tmodel=\"gr_truck5t_cmd\";\n"
                                      "\t\ttransportRepair=0;\n\t\tcost=400000;\n\t\tstrategicAsset=1;\n"
                                      "\t\tdeployShow[]={\"truck5tcmd_deployed\"};\n"
                                      "\t\tdeployHide[]={\"truck5tcmd_collapsed\"};\n\t\tdeployTime=60;\n\t};\n";
-                        }
-                        if (GBrm1Built)
-                        {
-                            final << "\tclass GR_BRM1: BMP2\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"BRM-1K\";\n"
-                                     "\t\tmodel=\"gr_brm1\";\n\t\tcost=500000;\n\t\tstrategicAsset=1;\n"
-                                     "\t\ttransportSoldier=2;\n"
-                                     "\t\tweapons[]={\"Gun73\",\"MachineGun7_6\"};\n"
-                                     "\t\tmagazines[]={\"Heat73\",\"Shell73\",\"MachineGun7_6\"};\n"
-                                     "\t\tdeployShow[]={\"antenna_deployed\",\"brm-1_radar_deployed\"};\n"
-                                     "\t\tdeployHide[]={\"antenna_collapsed\",\"brm-1_radar_stowed\"};\n"
-                                     "\t\tdeployTime=45;\n\t};\n";
                         }
                         // the sandbag wall and the camouflaged MG position: objects (a low
                         // mount MG placed in the position, a gun of its own)
@@ -21813,6 +21837,18 @@ void SetupMod(CLI::App& gr)
                                      "\t\tnightOptics=1;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
                                      "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.0875;\n"
                                      "\t\t\tminFov=0.0875;\n\t\t\tmaxFov=0.127;\n\t\t\tnightFov=0.127;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n";
+                        }
+                        // (the BRM-1K: its base, BMP2, declared above)
+                        if (GBrm1Built)
+                        {
+                            final << "\tclass GR_BRM1: BMP2\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"BRM-1K\";\n"
+                                     "\t\tmodel=\"gr_brm1\";\n\t\tcost=500000;\n\t\tstrategicAsset=1;\n"
+                                     "\t\ttransportSoldier=0;\n"
+                                     "\t\tweapons[]={\"Gun73\",\"MachineGun7_6\"};\n"
+                                     "\t\tmagazines[]={\"Heat73\",\"Shell73\",\"MachineGun7_6\"};\n"
+                                     "\t\tdeployShow[]={\"antenna_deployed\",\"brm-1_radar_deployed\"};\n"
+                                     "\t\tdeployHide[]={\"antenna_collapsed\",\"brm-1_radar_stowed\"};\n"
+                                     "\t\tdeployTime=45;\n\t};\n";
                         }
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
