@@ -8318,6 +8318,24 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
         return false;
     }
     std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stock.string());
+    // the views from inside brought back into the first LOD's frame (they came
+    // out of the stock model offset, the cargo view some 4 m along: the guns'
+    // turning about the memory's axes, which are in the first LOD's frame, went
+    // wrong in them)
+    for (auto& lod : lods)
+    {
+        if (lod.resolution < 1000 || lod.resolution > 1300)
+        {
+            continue;
+        }
+        const MLOD::WriterLod::Point shift = Mi8LodShift(lods.front(), lod);
+        for (auto& p : lod.points)
+        {
+            p.x -= shift.x, p.y -= shift.y, p.z -= shift.z;
+        }
+        std::cout << "Mi-8: the view " << lod.resolution << " moved back by (" << shift.x << ", " << shift.y << ", "
+                  << shift.z << ")" << std::endl;
+    }
     // Blender's frame to the file's: the first LOD's box centres (the import's
     // re-centring), Blender's (x, y, z) the file's (x, z, y)
     float offset[3] = {0, 0, 0};
@@ -10642,6 +10660,53 @@ bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
             }
         }
     }
+    // (the gunner sits down in the turret, out of sight from outside: no proxy
+    // for him in the outside views, where the ZSU gunner's pose put him under
+    // the hull)
+    for (auto& lod : out)
+    {
+        if (lod.resolution >= 100)
+        {
+            continue;
+        }
+        std::vector<bool> drop(lod.faces.size(), false);
+        for (const auto& s : lod.selections)
+        {
+            if (Lower(s.name).rfind("proxy:zsugunner", 0) == 0)
+            {
+                for (size_t f = 0; f < s.faces.size() && f < drop.size(); f++)
+                {
+                    drop[f] = drop[f] || s.faces[f];
+                }
+            }
+        }
+        lod.selections.erase(std::remove_if(lod.selections.begin(), lod.selections.end(),
+                                            [](const MLOD::WriterSelection& s)
+                                            { return Lower(s.name).rfind("proxy:zsugunner", 0) == 0; }),
+                             lod.selections.end());
+        std::vector<MLOD::WriterFace> kept;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            if (!drop[f])
+            {
+                kept.push_back(lod.faces[f]);
+            }
+        }
+        for (auto& s : lod.selections)
+        {
+            std::vector<bool> faces;
+            for (size_t f = 0; f < s.faces.size() && f < drop.size(); f++)
+            {
+                if (!drop[f])
+                {
+                    faces.push_back(s.faces[f]);
+                }
+            }
+            faces.resize(kept.size(), false);
+            s.faces = faces;
+        }
+        lod.faces = kept;
+    }
     const auto bytes = MLOD::WriteMlod(out);
     std::ofstream(data3d / "gr_brdm2.p3d", std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -10699,6 +10764,125 @@ bool BuildTankSightOverlay(const fs::path& data3d)
     std::ofstream(data3d / "optika_tank_fc.p3d", std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
     std::cout << "Tank sight: optika_tank_fc (" << dropped << " reticle faces left out)" << std::endl;
+    return true;
+}
+
+// The map's order panel's little soldiers (UIMapMain DrawSoldier): the user's
+// <mod>\models\SoldierStances.png, four black silhouettes on white facing
+// right (standing with the rifle lowered, standing with it raised, kneeling
+// along the top; prone below), each cut out and written as a white figure on
+// clear (its alpha its darkness), 256 by 128, its feet on the bottom:
+// gr\ui\stance_lowered, _raised, _kneel, _prone (.paa). True if made.
+bool BuildStanceIcons(const fs::path& staging)
+{
+    const fs::path png = GModelFolder.empty() ? fs::path() : GModelFolder / "SoldierStances.png";
+    if (png.empty() || !fs::exists(png))
+    {
+        return false;
+    }
+    const Poseidon::Image img = Poseidon::Image::FromFile(png.string()).ToRGBA();
+    if (!img.valid())
+    {
+        return false;
+    }
+    const int w = img.width(), h = img.height();
+    const std::vector<uint8_t>& px = img.data();
+    auto darkness = [&](int x, int y)
+    {
+        const uint8_t* p = &px[(static_cast<size_t>(y) * w + x) * 4];
+        const float l = (0.3f * p[0] + 0.59f * p[1] + 0.11f * p[2]) / 255.0f;
+        return std::clamp((0.85f - l) / 0.5f, 0.0f, 1.0f);
+    };
+    struct Box
+    {
+        int x0, y0, x1, y1;
+    };
+    // (a band of rows: its figures, as runs of columns with dark texels,
+    // split where at least a few columns are clear)
+    auto figures = [&](int top, int bottom)
+    {
+        std::vector<Box> boxes;
+        int start = -1, clear = 0;
+        for (int x = 0; x <= w; x++)
+        {
+            bool dark = false;
+            for (int y = top; y < bottom && x < w && !dark; y++)
+            {
+                dark = darkness(x, y) > 0.5f;
+            }
+            if (dark)
+            {
+                start = start < 0 ? x : start;
+                clear = 0;
+            }
+            else if (start >= 0 && (++clear > 8 || x == w))
+            {
+                Box b{start, bottom, x - clear, top};
+                for (int xx = b.x0; xx <= b.x1; xx++)
+                {
+                    for (int y = top; y < bottom; y++)
+                    {
+                        if (darkness(xx, y) > 0.5f)
+                        {
+                            b.y0 = std::min(b.y0, y), b.y1 = std::max(b.y1, y);
+                        }
+                    }
+                }
+                if (b.x1 - b.x0 > 20 && b.y1 > b.y0)
+                {
+                    boxes.push_back(b);
+                }
+                start = -1;
+                clear = 0;
+            }
+        }
+        return boxes;
+    };
+    std::vector<Box> top = figures(0, h / 2), bottom = figures(h / 2, h);
+    if (top.size() < 3 || bottom.empty())
+    {
+        std::cerr << "  warning: " << png.string() << ": " << top.size() << " + " << bottom.size()
+                  << " figures (wanted 3 + 1), the stick figures kept" << std::endl;
+        return false;
+    }
+    const Box boxes[4] = {top[0], top[1], top[2], bottom[0]};
+    const char* names[4] = {"stance_lowered", "stance_raised", "stance_kneel", "stance_prone"};
+    constexpr int W = 256, H = 128;
+    fs::create_directories(staging / "ui");
+    // (one scale for all four, the tallest standing figure's height, so they
+    // keep their sizes against each other; the prone one smaller if too wide)
+    int tallest = 1;
+    for (int k = 0; k < 3; k++)
+    {
+        tallest = std::max(tallest, boxes[k].y1 - boxes[k].y0 + 1);
+    }
+    for (int k = 0; k < 4; k++)
+    {
+        const Box& b = boxes[k];
+        const int bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
+        float scale = static_cast<float>(H - 6) / tallest;
+        scale = std::min(scale, static_cast<float>(W - 6) / bw);
+        const float ox = (W - bw * scale) * 0.5f, oy = H - 3 - bh * scale;
+        std::vector<uint8_t> out(static_cast<size_t>(W) * H * 4, 0);
+        for (int y = 0; y < H; y++)
+        {
+            for (int x = 0; x < W; x++)
+            {
+                const float sx = b.x0 + (x + 0.5f - ox) / scale, sy = b.y0 + (y + 0.5f - oy) / scale;
+                uint8_t* d = &out[(static_cast<size_t>(y) * W + x) * 4];
+                d[0] = d[1] = d[2] = 255;
+                if (sx < b.x0 || sy < b.y0 || sx > b.x1 || sy > b.y1)
+                {
+                    continue;
+                }
+                d[3] = static_cast<uint8_t>(std::lround(darkness(std::min(static_cast<int>(sx), w - 1),
+                                                                  std::min(static_cast<int>(sy), h - 1)) * 255));
+            }
+        }
+        Poseidon::PAAEncoder::WritePAA((staging / "ui" / (std::string(names[k]) + ".paa")).string(),
+                                       Poseidon::Image::FromRGBA(W, H, std::move(out)), Poseidon::PixelFormat::DXT5);
+    }
+    std::cout << "Map order panel: its soldiers from " << png.filename().string() << " (gr\\ui\\stance_*.paa)" << std::endl;
     return true;
 }
 
@@ -10924,6 +11108,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     GAh64dBuilt = BuildAh64d(cwaDir, data3d, staging);
     GTankSightBuilt = BuildTankSightOverlay(data3d);
     BuildGoggles(data3d, staging);
+    BuildStanceIcons(staging);
 
     fs::create_directories(mod / "Dta");
     if (PboCommand::Pack(data3d.string(), (mod / "Dta" / "data3d.pbo").string(), false) != 0)

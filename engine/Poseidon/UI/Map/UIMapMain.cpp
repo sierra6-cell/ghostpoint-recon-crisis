@@ -1088,9 +1088,18 @@ struct IconPen
     PackedColor color;
     Rect2DPixel clip;
 
+    // (bold: a few pixels thick, side by side across the line)
     void Line(float u0, float v0, float u1, float v1) const
     {
-        GLOB_ENGINE->DrawLine(Line2DPixel(ox + u0 * s, oy + v0 * s, ox + u1 * s, oy + v1 * s), color, color, clip);
+        const float x0 = ox + u0 * s, y0 = oy + v0 * s, x1 = ox + u1 * s, y1 = oy + v1 * s;
+        const float len = std::max(std::hypot(x1 - x0, y1 - y0), 1e-3f);
+        const float nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
+        const int strokes = std::clamp(static_cast<int>(std::lround(s * 0.06f)), 2, 4);
+        for (int k = 0; k < strokes; k++)
+        {
+            const float o = k - 0.5f * (strokes - 1);
+            GLOB_ENGINE->DrawLine(Line2DPixel(x0 + nx * o, y0 + ny * o, x1 + nx * o, y1 + ny * o), color, color, clip);
+        }
     }
     void Circle(float u, float v, float r) const
     {
@@ -1107,17 +1116,18 @@ struct IconPen
         MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
         GEngine->Draw2D(mip, color, Rect2DPixel(ox + u * s - rr, oy + v * s - rr, 2 * rr, 2 * rr), clip);
     }
-    // a rifle round standing up, its tip at `top`
-    void Round(float u, float top, float h) const
+    // a rifle round lying on its side, pointing right (the way the soldier
+    // fires), its base at `u`, its middle at height `v`, `len` long
+    void Round(float u, float v, float len) const
     {
-        const float w = 0.09f;
-        const float shoulder = top + h * 0.3f;
-        Line(u + w / 2, top, u, shoulder);
-        Line(u + w / 2, top, u + w, shoulder);
-        Line(u, shoulder, u, top + h);
-        Line(u + w, shoulder, u + w, top + h);
-        Line(u, top + h, u + w, top + h);
-        Line(u, shoulder + h * 0.08f, u + w, shoulder + h * 0.08f);
+        const float w = 0.09f, top = v - w / 2, bottom = v + w / 2;
+        const float shoulder = u + len * 0.7f;
+        Line(u, top, shoulder, top);
+        Line(u, bottom, shoulder, bottom);
+        Line(shoulder, top, u + len, v);
+        Line(shoulder, bottom, u + len, v);
+        Line(u, top, u, bottom);
+        Line(shoulder - len * 0.08f, top, shoulder - len * 0.08f, bottom);
     }
 };
 
@@ -1131,9 +1141,52 @@ enum class Pose
     Prone,
 };
 
+// The user's silhouettes for the little soldiers (gr\ui\stance_*.paa: the mod's
+// BuildStanceIcons), white on clear, 2:1, the figure's feet on the bottom; null
+// where the mod has none (the line figures drawn instead).
+Texture* StanceIcon(Pose pose)
+{
+    static Ref<Texture> icons[4];
+    static bool loaded = false;
+    if (!loaded)
+    {
+        loaded = true;
+        const char* names[4] = {"gr\\ui\\stance_lowered.paa", "gr\\ui\\stance_raised.paa", "gr\\ui\\stance_kneel.paa",
+                                "gr\\ui\\stance_prone.paa"};
+        for (int k = 0; k < 4; k++)
+        {
+            if (QIFStreamB::FileExist(names[k]))
+            {
+                icons[k] = GlobLoadTexture(RStringB(names[k]));
+            }
+        }
+    }
+    switch (pose)
+    {
+        case Pose::WalkLowered:
+            return icons[0].GetRef();
+        case Pose::Kneel:
+            return icons[2].GetRef();
+        case Pose::Prone:
+            return icons[3].GetRef();
+        default:
+            return icons[1].GetRef();
+    }
+}
+
 // A little soldier in a box of `size` at (u0, v0).
 void DrawSoldier(const IconPen& pen, float u0, float v0, float size, Pose pose)
 {
+    // (the user's silhouette, where the mod has it: twice as wide as high, its
+    // middle the box's)
+    if (Texture* icon = StanceIcon(pose))
+    {
+        const float hgt = size * pen.s, wid = 2 * hgt;
+        const float cx = pen.ox + (u0 + 0.5f * size) * pen.s, top = pen.oy + v0 * pen.s;
+        MipInfo mip = GEngine->TextBank()->UseMipmap(icon, 0, 0);
+        GEngine->Draw2D(mip, pen.color, Rect2DPixel(cx - 0.5f * wid, top, wid, hgt), pen.clip);
+        return;
+    }
     auto L = [&](float a, float b, float c, float d)
     { pen.Line(u0 + a * size, v0 + b * size, u0 + c * size, v0 + d * size); };
     auto head = [&](float u, float v) { pen.Circle(u0 + u * size, v0 + v * size, 0.075f * size); };
@@ -1207,19 +1260,19 @@ void DrawPanelIcon(const IconPen& pen, PanelRow row, int value)
             else if (value == int(Squad::Rules::Assault))
             {
                 DrawSoldier(pen, 0, 0, 1, Pose::WalkLow);
-                pen.Round(1.15f, 0.3f, 0.45f);
+                pen.Round(1.0f, 0.5f, 0.42f);
             }
             else if (value == int(Squad::Rules::Aggressive))
             {
                 DrawSoldier(pen, -0.05f, 0, 1, Pose::WalkHigh);
-                pen.Round(1.06f, 0.3f, 0.45f);
-                pen.Round(1.25f, 0.3f, 0.45f);
+                pen.Round(1.0f, 0.38f, 0.42f);
+                pen.Round(1.0f, 0.62f, 0.42f);
             }
             else if (value == int(Squad::Rules::Suppress))
             {
                 for (int k = 0; k < 5; k++)
                 {
-                    pen.Round(0.2f + 0.24f * k, 0.25f, 0.5f);
+                    pen.Round(0.35f, 0.14f + 0.18f * k, 0.8f);
                 }
             }
             else
