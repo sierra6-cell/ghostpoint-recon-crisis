@@ -20425,6 +20425,15 @@ void SetupMod(CLI::App& gr)
                         final << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n"
                                  "\tclass RussianTank: Tank\n\t{\n\t};\n"
                                  "\tclass T80: RussianTank\n\t{\n\t\tcommanderOverride=1;\n"
+                                 // (the T-80 as the T-80B: its 1A33, the 1G42 sight drawn by the
+                                 // engine, fireControl=9: laser, lead laid off by the computer;
+                                 // 3.9x and 8x, the zoom keys between them; its night channel)
+                                 "\t\tdisplayName=\"T-80B\";\n\t\tfireControl=9;\n\t\tlaserRangeMax=4000;\n"
+                                 "\t\tnightOptics=1;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
+                                 "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+                                 "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
+                                 "\t\t\tinitFov=0.158;\n\t\t\tminFov=0.0787;\n\t\t\tmaxFov=0.158;\n\t\t\tnightFov=0.127;\n"
+                                 "\t\t\tdiscreteZoom=1;\n\t\t};\n"
                                  "\t\tmagazines[]={\"Heat120\",\"Shell120\",\"GR_Svir120\","
                                  "\"MachineGun12_7\"};\n\t};\n"
                                  "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t\tstabilization=0;\n\t};\n"
@@ -20569,8 +20578,16 @@ void SetupMod(CLI::App& gr)
                             // the T-72's and T-80's commander lays the gun (commanderOverride)
                             final << "\tclass Vulcan: M113\n\t{\n\t\tfireControl=4;\n\t\tgunnerOpticsModel=\"" << sight
                                   << "\";\n\t};\n"
-                                     "\tclass BMP: APC\n\t{\n\t\tstabilization=0;\n\t};\n"
-                                     "\tclass BMP2: BMP\n\t{\n\t\tstabilization=2;\n\t};\n"
+                                     // (the BMPs' gunner sights, fireControl=8: the BMP-1's 1PN22M1
+                                     // and the BMP-2's BPK-2-42, ranges set on the dial, their night
+                                     // channels)
+                                     "\tclass BMP: APC\n\t{\n\t\tstabilization=0;\n\t\tfireControl=8;\n"
+                                     "\t\tlaserRangeMax=4000;\n\t\tnightOptics=1;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
+                                     "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.117;\n\t\t\tminFov=0.117;\n"
+                                     "\t\t\tmaxFov=0.127;\n\t\t\tnightFov=0.127;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n"
+                                     "\tclass BMP2: BMP\n\t{\n\t\tstabilization=2;\n"
+                                     "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.0875;\n\t\t\tminFov=0.0875;\n"
+                                     "\t\t\tmaxFov=0.127;\n\t\t\tnightFov=0.127;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n"
                                      "\tclass T55G: Tank\n\t{\n\t\tstabilization=1;\n\t};\n"
                                      // (the T-72 as the T-72B: its 1A40-1, the TPD-K1 by day and the
                                      // 1K13-49's night channel, drawn by the engine: fireControl=7,

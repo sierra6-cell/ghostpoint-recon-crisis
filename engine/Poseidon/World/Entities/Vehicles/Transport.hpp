@@ -1012,6 +1012,8 @@ protected:
 	void DrawPZ2Sight(float w, float h, float mil, float perRad);
 	void DrawITASSight(float w, float h);
 	void DrawTPDK1Sight(float w, float h, float perRad);
+	void DrawBPKSight(float w, float h, float perRad);
+	void Draw1G42Sight(float w, float h, float perRad);
 	void DrawPilotSight();
 	// the AH-1F's head-up display (pilotSight 3), drawn with DrawPilotSight's
 	// projection and its lines clipped to the glass
