@@ -858,15 +858,62 @@ void Transport::DrawBPKSight(float w, float h, float perRad)
         {
             continue;
         }
-        if (mode->_ammo->_simulation == AmmoShotBullet)
+        // (the coaxial gun by its name, a machine gun; the main gun's rounds,
+        // shells or the BMP-2's 30 mm bullets, by their blast)
+        std::string weapon = s._weapon ? std::string(static_cast<const char*>(s._weapon->GetName())) : std::string();
+        for (char& c : weapon)
+        {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        if (mode->_ammo->_simulation == AmmoShotMissile)
+        {
+            continue;
+        }
+        if (weapon.find("machinegun") != std::string::npos || weapon.find("pk") != std::string::npos)
         {
             coax = coax < 0 ? i : coax;
         }
-        else if (mode->_ammo->_simulation == AmmoShotShell)
+        else if (mode->_ammo->_simulation == AmmoShotShell || mode->_ammo->_simulation == AmmoShotBullet)
         {
             const bool blast = mode->_ammo->indirectHit >= 0.5f * mode->_ammo->hit;
             (blast ? he : ap) = (blast ? he : ap) < 0 ? i : (blast ? he : ap);
         }
+    }
+    // the missile selected: its own sight's picture (the BMP-2's Konkurs, the
+    // 9Sh119M1)
+    if (const WeaponModeType* chosen = GetWeaponMode(std::max(SelectedWeapon(), 0));
+        chosen && chosen->_ammo && chosen->_ammo->_simulation == AmmoShotMissile)
+    {
+        // the cross, broken about the middle; three rings
+        line(cx - R, cy, cx - 6.0f * sm, cy);
+        line(cx + 6.0f * sm, cy, cx + R, cy);
+        line(cx, cy - R, cx, cy - 6.0f * sm);
+        line(cx, cy + 6.0f * sm, cx, cy + R);
+        for (const float r : {2.0f, 5.0f, 12.0f})
+        {
+            const int n = 40;
+            for (int k = 0; k < n; k++)
+            {
+                const float a0 = 6.2831853f * k / n, a1 = 6.2831853f * (k + 1) / n;
+                line(cx + std::cos(a0) * r * sm, cy + std::sin(a0) * r * sm, cx + std::cos(a1) * r * sm,
+                     cy + std::sin(a1) * r * sm);
+            }
+        }
+        // the stadia (a 2.5 m target): up and left of the middle, 500 m to 4 km,
+        // stepping down towards the line
+        int k = 0;
+        for (const int r : {5, 10, 15, 20, 30, 40})
+        {
+            const float x = cx - (30.0f - k * 4.0f) * sm, base = cy - (12.0f - k * 1.6f) * sm;
+            const float tall = 2.5f / (r * 100.0f) * (6000.0f / 6.2831853f) * sm;
+            line(x - 0.6f * sm, base, x + 0.6f * sm, base);
+            line(x, base, x, base - tall);
+            char text[4];
+            snprintf(text, sizeof(text), "%d", r);
+            label(x, base + 0.5f * sm, text, 1.1f);
+            k++;
+        }
+        return;
     }
     const float set = _fcRange > 0 ? _fcRange : 1000.0f;
     struct Scale
