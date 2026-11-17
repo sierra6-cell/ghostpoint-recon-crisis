@@ -10902,54 +10902,75 @@ bool BuildStanceIcons(const fs::path& staging)
     {
         const uint8_t* p = &px[(static_cast<size_t>(y) * w + x) * 4];
         const float l = (0.3f * p[0] + 0.59f * p[1] + 0.11f * p[2]) / 255.0f;
-        return std::clamp((0.85f - l) / 0.5f, 0.0f, 1.0f);
+        // (its background clear, not white: dark only as far as it is opaque)
+        return std::clamp((0.85f - l) / 0.5f, 0.0f, 1.0f) * (p[3] / 255.0f);
     };
     struct Box
     {
         int x0, y0, x1, y1;
+        int label;
     };
-    // (a band of rows: its figures, as runs of columns with dark texels,
-    // split where at least a few columns are clear)
-    auto figures = [&](int top, int bottom)
+    // (the figures: the dark texels' connected pieces (a raised rifle reaching
+    // over the next figure's columns, faint specks on the floor between them),
+    // the four largest; three along the top by their left edges, one below)
+    std::vector<int> labels(static_cast<size_t>(w) * h, -1);
+    std::vector<Box> pieces;
+    std::vector<int> sizes;
+    for (int y0 = 0; y0 < h; y0++)
     {
-        std::vector<Box> boxes;
-        int start = -1, clear = 0;
-        for (int x = 0; x <= w; x++)
+        for (int x0 = 0; x0 < w; x0++)
         {
-            bool dark = false;
-            for (int y = top; y < bottom && x < w && !dark; y++)
+            if (labels[static_cast<size_t>(y0) * w + x0] >= 0 || darkness(x0, y0) <= 0.5f)
             {
-                dark = darkness(x, y) > 0.5f;
+                continue;
             }
-            if (dark)
+            const int label = static_cast<int>(pieces.size());
+            Box box{x0, y0, x0, y0, label};
+            int count = 0;
+            std::vector<std::pair<int, int>> stack{{x0, y0}};
+            labels[static_cast<size_t>(y0) * w + x0] = label;
+            while (!stack.empty())
             {
-                start = start < 0 ? x : start;
-                clear = 0;
-            }
-            else if (start >= 0 && (++clear > 8 || x == w))
-            {
-                Box b{start, bottom, x - clear, top};
-                for (int xx = b.x0; xx <= b.x1; xx++)
+                const auto [x, y] = stack.back();
+                stack.pop_back();
+                count++;
+                box.x0 = std::min(box.x0, x), box.x1 = std::max(box.x1, x);
+                box.y0 = std::min(box.y0, y), box.y1 = std::max(box.y1, y);
+                for (int dy = -1; dy <= 1; dy++)
                 {
-                    for (int y = top; y < bottom; y++)
+                    for (int dx = -1; dx <= 1; dx++)
                     {
-                        if (darkness(xx, y) > 0.5f)
+                        const int nx = x + dx, ny = y + dy;
+                        if (nx < 0 || ny < 0 || nx >= w || ny >= h)
                         {
-                            b.y0 = std::min(b.y0, y), b.y1 = std::max(b.y1, y);
+                            continue;
+                        }
+                        int& l = labels[static_cast<size_t>(ny) * w + nx];
+                        if (l < 0 && darkness(nx, ny) > 0.5f)
+                        {
+                            l = label;
+                            stack.push_back({nx, ny});
                         }
                     }
                 }
-                if (b.x1 - b.x0 > 20 && b.y1 > b.y0)
-                {
-                    boxes.push_back(b);
-                }
-                start = -1;
-                clear = 0;
             }
+            pieces.push_back(box);
+            sizes.push_back(count);
         }
-        return boxes;
-    };
-    std::vector<Box> top = figures(0, h / 2), bottom = figures(h / 2, h);
+    }
+    std::vector<int> order(pieces.size());
+    for (size_t i = 0; i < order.size(); i++)
+    {
+        order[i] = static_cast<int>(i);
+    }
+    std::sort(order.begin(), order.end(), [&](int p, int q) { return sizes[p] > sizes[q]; });
+    std::vector<Box> top, bottom;
+    for (size_t i = 0; i < order.size() && i < 4; i++)
+    {
+        const Box& p = pieces[order[i]];
+        ((p.y0 + p.y1) / 2 < h / 2 ? top : bottom).push_back(p);
+    }
+    std::sort(top.begin(), top.end(), [](const Box& p, const Box& q) { return p.x0 < q.x0; });
     if (top.size() < 3 || bottom.empty())
     {
         std::cerr << "  warning: " << png.string() << ": " << top.size() << " + " << bottom.size()
@@ -10986,8 +11007,13 @@ bool BuildStanceIcons(const fs::path& staging)
                 {
                     continue;
                 }
-                d[3] = static_cast<uint8_t>(std::lround(darkness(std::min(static_cast<int>(sx), w - 1),
-                                                                  std::min(static_cast<int>(sy), h - 1)) * 255));
+                const int ix = std::min(static_cast<int>(sx), w - 1), iy = std::min(static_cast<int>(sy), h - 1);
+                const int l = labels[static_cast<size_t>(iy) * w + ix];
+                if (l >= 0 && l != b.label)
+                {
+                    continue;
+                }
+                d[3] = static_cast<uint8_t>(std::lround(darkness(ix, iy) * 255));
             }
         }
         Poseidon::PAAEncoder::WritePAA((staging / "ui" / (std::string(names[k]) + ".paa")).string(),
