@@ -3270,6 +3270,28 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                                              : "The " + SecondaryName(state, offer) + " on the way in still holds.");
     }
 
+    // his HQ's strategic assets destroyed: his HQ (or his recon) out of action
+    if (result.enemyHqHit)
+    {
+        state.eastHqDownUntil = state.turn + 1 + EnemyHqDownTurns;
+        state.eastHqLost++;
+        state.requisition += EnemyHqReward;
+        state.eastProng = CampaignState::ProngPlan();
+        state.eastProng.lastTurn = state.turn;
+        lines.push_back("Papa Bear: their command post vehicle is destroyed. Their HQ is out of action: no counterattacks "
+                        "or planned attacks for " + std::to_string(EnemyHqDownTurns) + " turns (+" +
+                        std::to_string(EnemyHqReward) + " requisition).");
+    }
+    if (result.enemyReconHit)
+    {
+        state.eastReconDownUntil = state.turn + 1 + EnemyReconDownTurns;
+        state.eastReconLost++;
+        state.requisition += EnemyReconReward;
+        lines.push_back("Papa Bear: their BRM-1K is destroyed. Their recon is blind: no patrols probing our lines for " +
+                        std::to_string(EnemyReconDownTurns) + " turns (+" + std::to_string(EnemyReconReward) +
+                        " requisition).");
+    }
+
     // the command post's documents and radio logs: every garrison within 3 km
     // of the objective pinned down (its strength known to a couple of men)
     if (result.documents)
@@ -4039,7 +4061,8 @@ std::vector<EnemyMove> EnemyMoves(CampaignState& state, const std::vector<int>& 
 
     // counterattack: the sites of ours it can muster enough against
     const int cap = std::min(CounterattackMax, 12 + 2 * std::max(SitesTaken(state), state.mostTaken));
-    if (!PendingCounterattack(state) && state.turn - state.lastCounterattackTurn >= CounterattackCooldown)
+    if (!PendingCounterattack(state) && !EastHqDown(state) &&
+        state.turn - state.lastCounterattackTurn >= CounterattackCooldown)
     {
         for (const Site& site : state.sites)
         {
@@ -4731,7 +4754,7 @@ std::vector<std::string> ScoutPatrols(CampaignState& state)
     // a new one: from a garrison near our front, through a gap in it, to a
     // site of ours he has not seen (the most worth seeing first)
     const int most = EnemyPosture(state) >= 1 ? 2 : 1;
-    if (!state.landed || out >= most || Rand01(state) >= 0.6f)
+    if (!state.landed || out >= most || EastReconDown(state) || Rand01(state) >= 0.6f)
     {
         return lines;
     }
@@ -4837,7 +4860,7 @@ const char* AssetName(AssetKind kind)
 const char* AssetClass(AssetKind kind)
 {
     static const char* const classes[] = {"Truck5tReammo", "Truck5tRefuel", "Truck5tRepair", "ReammoBoxWest",
-                                          "Camp",          "M113",          "UH60",          "OfficerW", "Truck5tOpen"};
+                                          "GR_Truck5tCommand", "M113",          "UH60",          "OfficerW", "Truck5tOpen"};
     return classes[std::clamp(int(kind), 0, AssetKindCount - 1)];
 }
 
@@ -4956,6 +4979,13 @@ std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset
             state.manpower -= 10;
             state.requisition -= 30;
             cost = "-10 manpower, -30 requisition";
+            // (the staff's plans with it: our multi-prong attack called off)
+            if (state.westProng.staging >= 0)
+            {
+                state.westProng = CampaignState::ProngPlan();
+                state.westProng.lastTurn = state.turn;
+                cost += ", our attack's planning lost";
+            }
             break;
         case AssetKind::CommandTrack:
             state.manpower -= 5;
@@ -4988,6 +5018,16 @@ std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset
             " destroyed by saboteurs (" + cost + ")."};
 }
 
+bool EastHqDown(const CampaignState& state)
+{
+    return state.turn < state.eastHqDownUntil;
+}
+
+bool EastReconDown(const CampaignState& state)
+{
+    return state.turn < state.eastReconDownUntil;
+}
+
 std::vector<std::string> SpetsnazOps(CampaignState& state)
 {
     std::vector<std::string> lines;
@@ -5015,7 +5055,7 @@ std::vector<std::string> SpetsnazOps(CampaignState& state)
     // a new team: once he is on guard, with helicopters, and one of our
     // assets known (the helicopters, the command post and the officer the
     // likeliest, then the trucks and the M113)
-    if (!state.landed || EnemyPosture(state) < 1 || state.eastAir <= 0 ||
+    if (!state.landed || EnemyPosture(state) < 1 || state.eastAir <= 0 || EastHqDown(state) ||
         state.turn - state.lastSpetsnazTurn < SpetsnazCooldown || Rand01(state) >= 0.5f)
     {
         return lines;
@@ -5024,7 +5064,8 @@ std::vector<std::string> SpetsnazOps(CampaignState& state)
     float total = 0;
     auto weight = [](AssetKind k)
     {
-        return k == AssetKind::Helicopter || k == AssetKind::CommandPost || k == AssetKind::Officer ? 3.f
+        return k == AssetKind::CommandPost ? 5.f
+               : k == AssetKind::Helicopter || k == AssetKind::Officer ? 3.f
                : k == AssetKind::AmmoTruck || k == AssetKind::CommandTrack || k == AssetKind::Convoy ? 2.f
                                                                                                     : 1.f;
     };
@@ -5465,7 +5506,7 @@ std::vector<std::string> EastProngTurn(CampaignState& state)
     }
     // a new plan: he has the initiative, a staging site with men to spare,
     // and two sites of ours worth going at near enough it
-    if (EnemyPosture(state) < 1 || PendingCounterattack(state) ||
+    if (EnemyPosture(state) < 1 || PendingCounterattack(state) || EastHqDown(state) ||
         state.turn - state.lastCounterattackTurn < CounterattackCooldown || state.turn - p.lastTurn < ProngCooldown ||
         state.turn - state.westPressure < ProngInitiative || Rand01(state) >= 0.5f)
     {
@@ -5686,6 +5727,8 @@ std::string Save(const CampaignState& s)
     o << "mosttaken " << s.mostTaken << "\n";
     o << "base " << s.baseSiteId << "\n";
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
+    o << "easthq " << s.eastHqDownUntil << " " << s.eastReconDownUntil << " " << s.eastHqLost << " " << s.eastReconLost
+      << "\n";
     o << "air " << s.westAir << " " << s.eastAir << " " << s.eastAlertUntil << "\n";
     o << "rank " << s.rank << " " << s.rankPoints << " " << s.promotedTo << "\n";
     o << "offensive " << s.offensive.target << " " << s.offensive.plannedTurn << " " << s.offensive.reserveId << " "
@@ -5906,6 +5949,10 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "lastcounter")
         {
             ls >> s.lastCounterattackTurn;
+        }
+        else if (key == "easthq")
+        {
+            ls >> s.eastHqDownUntil >> s.eastReconDownUntil >> s.eastHqLost >> s.eastReconLost;
         }
         else if (key == "supportkits")
         {

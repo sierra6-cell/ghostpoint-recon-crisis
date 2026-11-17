@@ -374,6 +374,8 @@ struct MissionResult
     int stagesTaken = 0;           // an offensive: its objectives taken, in order
     bool reserveCommitted = false; // ... the enemy's reserve sent in
     bool assetLost = false;        // saboteurs: they destroyed what they came for
+    bool enemyHqHit = false;       // his HQ's command post vehicle destroyed
+    bool enemyReconHit = false;    // his HQ's BRM-1K destroyed
     std::vector<std::pair<int, int>> enemyVehicles; // a counterattack's vehicles: (EnemyVehicle, VehicleFate)
 };
 
@@ -507,6 +509,12 @@ struct CampaignState
     std::vector<int> eastKnows;  // our sites his recon patrols have seen and reported (ScoutPatrols)
     std::vector<int> eastAssets; // our assets he has learned of otherwise (Asset::id)
     int lastSpetsnazTurn = -100; // his last sabotage operation
+    // his headquarters' strategic assets (the command post Ural set up at
+    // his HQ, its BRM-1K): destroyed, his HQ is down until eastHqDownUntil (no
+    // counterattacks, multi-prong attacks or saboteurs: nobody to plan them),
+    // his recon patrols until eastReconDownUntil; each lost so far
+    int eastHqDownUntil = -1, eastReconDownUntil = -1;
+    int eastHqLost = 0, eastReconLost = 0;
     // his armour (CounterattackVehicles): what he has, what is being
     // repaired (kind, the turn it is back), what is lost for good and what
     // its crews abandoned (for the resistance, later); his vehicles lost
@@ -829,6 +837,11 @@ constexpr float SpetsnazInsert = 1500;
 constexpr int SpetsnazCooldown = 3;
 constexpr int SaboteurCaptureReward = 100, SaboteurKillReward = 15;
 std::vector<std::string> SpetsnazOps(CampaignState& state);
+// His HQ's strategic assets: how long losing each puts it out of action.
+constexpr int EnemyHqDownTurns = 3, EnemyReconDownTurns = 4;
+constexpr int EnemyHqReward = 80, EnemyReconReward = 40;
+bool EastHqDown(const CampaignState& state);
+bool EastReconDown(const CampaignState& state);
 
 // The initiative and multi-prong attacks (both sides). A commander with the
 // initiative (the other has not made him answer an attack for

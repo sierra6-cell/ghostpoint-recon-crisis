@@ -22,6 +22,7 @@
 #include <Poseidon/UI/Locale/Stringtable/Stringtable.hpp>
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
 #include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
+#include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
@@ -378,6 +379,9 @@ float s_nextChatter = 0;
 // the objective's command post (an outpost's map table): its documents
 Pos s_documentsAt;
 bool s_hasDocuments = false, s_documentsTaken = false;
+// his HQ's strategic assets in the objective (an assault on his headquarters):
+// the command post Ural set up, the BRM-1K with its radar up
+OLink<EntityAI> s_hqPost, s_hqRecon;
 // the last defenders shown on the map once the team has been round the
 // objective a while without finding them
 float s_nearObjectiveSince = -1;
@@ -3979,10 +3983,41 @@ void SpawnDefence(int& budget, bool night)
     }
 }
 
+Entity* SpawnAsset(const char* cls, Pos p, float degrees); // (below)
 // The objective's garrison (s_mission.siteId at s_mission.objective, the way
 // in from s_mission.insertion).
 void SpawnObjectiveGarrison(int& budget, bool night)
 {
+    // his headquarters: its command post Ural set up behind it, the BRM-1K
+    // beside it with its radar up and its crew aboard (his strategic assets:
+    // destroyed, his HQ or his recon out of action for a while)
+    if (const Unit* hq = s_state.GarrisonOf(s_mission.siteId); hq && hq->kind == UnitKind::Headquarters)
+    {
+        auto clear = [&](Pos want)
+        {
+            const Pos p = Nearest(want, 120, [](Pos q) { return StandingGround(q) && ClearOfObjects(q, 7); });
+            return StandingGround(p) ? p : want;
+        };
+        const Pos postAt = clear(Away(s_mission.objective, s_mission.insertion, -60));
+        if (Entity* post = SpawnAsset("GR_UralCommand", postAt,
+                                      std::atan2(s_mission.insertion.x - postAt.x, s_mission.insertion.z - postAt.z) *
+                                          57.29578f))
+        {
+            s_hqPost = dyn_cast<EntityAI>(post);
+        }
+        AIGroup* crew = nullptr;
+        const Pos reconAt = clear(Away(s_mission.objective, s_mission.insertion, -40));
+        if (EntityAI* recon = SpawnEnemyVehicle("GR_BRM1", reconAt, s_mission.insertion, crew, 3))
+        {
+            if (Transport* t = dyn_cast<Transport>(recon); t && t->CanDeploy())
+            {
+                t->SetDeployed(true);
+            }
+            s_hqRecon = recon;
+        }
+        LOG_INFO(Mission, "Campaign: the enemy HQ's command post {} and BRM-1K {}", s_hqPost ? "placed" : "missing",
+                 s_hqRecon ? "placed" : "missing");
+    }
     // the objective's garrison: in a town in groups of up to 8 round it; on
     // open ground an outpost with tents and sandbags, sentries walking round it
     if (const Unit* garrison = s_state.GarrisonOf(s_mission.siteId))
@@ -4130,6 +4165,8 @@ void BuildMission()
     s_assaulting = false;
     s_assaultMusic = false;
     s_hasDocuments = s_documentsTaken = false;
+    s_hqPost = nullptr;
+    s_hqRecon = nullptr;
     s_nearObjectiveSince = -1;
     s_lastDefendersShown = false;
     s_walkers.clear();
@@ -6646,6 +6683,8 @@ void Finish(bool won)
     r.friendlyStart = int(s_team.size());
     r.minutes = std::max(0, int((GameSeconds() - s_missionStartTime) / 60));
     r.documents = s_documentsTaken;
+    r.enemyHqHit = s_hqPost && s_hqPost->IsDammageDestroyed();
+    r.enemyReconHit = s_hqRecon && s_hqRecon->IsDammageDestroyed();
     r.alerted = s_alerted;
     r.secondaryDone = s_secondaryDone;
     r.report = s_report;
@@ -8537,6 +8576,11 @@ Entity* SpawnAsset(const char* cls, Pos p, float degrees)
     else
     {
         GWorld->AddVehicle(veh);
+        // (a command vehicle: set up)
+        if (Transport* tr = dyn_cast<Transport>(veh.GetRef()); tr && tr->CanDeploy())
+        {
+            tr->SetDeployed(true);
+        }
     }
     return veh.GetRef();
 }
@@ -10805,6 +10849,34 @@ void DrawStrategic()
     };
     prongText(s_state.westProng, true);
     prongText(s_state.eastProng, false);
+    // his HQ's strategic assets: out of action, or standing
+    {
+        ImGui::TextColored(ImColor(Accent), "Enemy HQ assets");
+        const Unit* hq = nullptr;
+        for (const Unit& u : s_state.units)
+        {
+            hq = u.side == Side::East && u.kind == UnitKind::Headquarters && u.strength > 0 ? &u : hq;
+        }
+        const Site* at = hq ? s_state.FindSite(hq->siteId) : nullptr;
+        auto row = [&](const char* name, bool down, int until, int lost)
+        {
+            ImGui::TextColored(ImColor(Text), "    %s", name);
+            ImGui::SameLine(260);
+            ImGui::TextColored(ImColor(Dim), "%s", at ? at->name.c_str() : "");
+            ImGui::SameLine(400);
+            if (down)
+            {
+                ImGui::TextColored(ImColor(Friendly), "destroyed: out of action %d more turn%s", until - s_state.turn,
+                                   until - s_state.turn == 1 ? "" : "s");
+            }
+            else
+            {
+                ImGui::TextColored(ImColor(lost ? Dim : Hostile), lost ? "replaced (%d lost)" : "standing", lost);
+            }
+        };
+        row("Command post (Ural)", EastHqDown(s_state), s_state.eastHqDownUntil, s_state.eastHqLost);
+        row("Recon (BRM-1K)", EastReconDown(s_state), s_state.eastReconDownUntil, s_state.eastReconLost);
+    }
     // our assets, and which of them the enemy knows of (his saboteurs' targets)
     if (const std::vector<Asset> assets = OurAssets(s_state); !assets.empty())
     {
