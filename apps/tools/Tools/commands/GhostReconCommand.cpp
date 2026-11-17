@@ -21674,6 +21674,10 @@ void SetupMod(CLI::App& gr)
                         // going off, white hot, black hot), on a white screen (thermalColor[])
                         final << "\tclass Air: AllVehicles\n\t{\n\t};\n\tclass Helicopter: Air\n\t{\n\t};\n"
                                  "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n"
+                                 // (its gunner's TADS: drawn by the engine (fireControl 11), its
+                                 // laser to 8 km; its wide and narrow fields, 4.7x and 50x apart)
+                                 "\t\tfireControl=11;\n\t\tlaserRangeMax=8000;\n"
+                                 "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.3;\n\t\t\tminFov=0.028;\n\t\t\tmaxFov=0.3;\n\t\t\tdiscreteZoom=1;\n\t\t};\n"
                                  // (its crew in the Cobra's seats' poses: the addon's own are not
                                  // made for the Ghost Recon soldiers, and its pilot's view sank with
                                  // them; its pilot's video screen, the Cobra sight display's
@@ -21712,6 +21716,10 @@ void SetupMod(CLI::App& gr)
                         // (mapScreen: World::UpdateMapScreen)
                         // (its reticles seen through the sight's glass only: pilotSightGlass)
                         final << "\tclass Mi24: Helicopter\n\t{\n\t\tpilotSight=1;\n"
+                                 // (its gunner's Raduga-Sh: drawn (fireControl 12), 3.3x and 10x,
+                                 // no rangefinder)
+                                 "\t\tfireControl=12;\n"
+                                 "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.21;\n\t\t\tminFov=0.07;\n\t\t\tmaxFov=0.21;\n\t\t\tdiscreteZoom=1;\n\t\t};\n"
                                  // (4 Shturms, all its rocket pods firing S-5M HE: mi24_V.blend)
                                  "\t\tweapons[]={\"GP_YakB12_7\",\"GP_ShturmV\",\"GP_S5M\"};\n"
                                  "\t\tmagazines[]={\"GP_YakB12_7\",\"GP_ShturmV\",\"GP_S5M\"};\n"
@@ -21727,6 +21735,8 @@ void SetupMod(CLI::App& gr)
                         // the V-80 (the Resistance addon's Kamov, a Mi-24's kin): its Shkval
                         // screen showing its sight, by day only, in black and white
                         final << "\tclass Kamov: Mi24\n\t{\n\t\tpipScreen=\"o\\vehl\\v-80_pb_obr.pac\";\n"
+                                 // (not the Mi-24's gunner's sight: the Shkval's own)
+                                 "\t\tfireControl=0;\n\t\tgunnerOpticsModel=\"optika_heli_gunner\";\n"
                                  "\t\tpipScreenUV[]={0.03,0.05,0.97,0.93};\n\t\tpipFov=0.12;\n\t\tpipMono=1;\n"
                                  // (its gunner's own view through the Shkval as black and
                                  // white as the screen: opticsMono)
@@ -21744,6 +21754,10 @@ void SetupMod(CLI::App& gr)
                         // the AH-1's pilot's head-up display, an AH-1F's (pilotSight 3:
                         // Transport::DrawAH1Hud), on the HUD's glass in its cockpit
                         final << "\tclass Cobra: Helicopter\n\t{\n\t\tpilotSight=3;\n"
+                                 // (its gunner's TSU: drawn (fireControl 13), 2x and 13x, the
+                                 // AH-1F's laser)
+                                 "\t\tfireControl=13;\n\t\tlaserRangeMax=8000;\n"
+                                 "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.35;\n\t\t\tminFov=0.054;\n\t\t\tmaxFov=0.35;\n\t\t\tdiscreteZoom=1;\n\t\t};\n"
                                  "\t\tpilotSightGlass=\"data\\cobra_kokpit_huds.paa\";\n\t};\n";
                         // the OH-58's: a thermal sight too, and the gunner's screen in the
                         // cockpit (its kiowa_mfd1 faces, the quarter of the texture the left

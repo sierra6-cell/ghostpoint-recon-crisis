@@ -1491,6 +1491,151 @@ void Transport::DrawCollimatorSight(float w, float h, float perRad)
     }
 }
 
+// The ground (or the sea) along `dir` from `from`, within 8 km (false: none).
+static bool SightGround(Vector3Par from, Vector3Par dir, Vector3& at)
+{
+    if (!GLandscape)
+    {
+        return false;
+    }
+    const float t = GLandscape->IntersectWithGroundOrSea(&at, from, dir.Normalized(), 0, 8000);
+    return t <= 8000;
+}
+
+void Transport::ToggleSightTrack()
+{
+    if (_sightTrack)
+    {
+        _sightTrack = false;
+        GlobalShowMessage(2000, "Sight free");
+        return;
+    }
+    if (!GScene || !GScene->GetCamera())
+    {
+        return;
+    }
+    const Camera& cam = *GScene->GetCamera();
+    Vector3 at;
+    if (!SightGround(cam.Position(), cam.Direction(), at))
+    {
+        GlobalShowMessage(2000, "Sight: no ground to hold");
+        return;
+    }
+    _sightTrack = true;
+    _sightTrackPoint = at;
+    _sightTrackDir = VZero;
+    GlobalShowMessage(2000, "Sight stabilized on the ground");
+}
+
+bool Transport::TrackSight(Vector3Par eye, Vector3& dir)
+{
+    if (!_sightTrack)
+    {
+        return false;
+    }
+    // (his own move since: the point carried to where he now aims)
+    if (_sightTrackDir.SquareSize() > 0.5f && dir.Normalized().Distance2(_sightTrackDir) > Square(0.0004f))
+    {
+        Vector3 at;
+        if (SightGround(eye, dir, at))
+        {
+            _sightTrackPoint = at;
+        }
+    }
+    const Vector3 to = _sightTrackPoint - eye;
+    if (to.SquareSize() < 1)
+    {
+        return false;
+    }
+    dir = to.Normalized();
+    _sightTrackDir = dir;
+    return true;
+}
+
+// An attack helicopter's gunner's sight: the AH-64's TADS (fire control 11: a
+// broken crosshair with its gates, white, green through the FLIR; the range
+// lased), the Mi-24's Raduga-Sh (12: the missile's cross in its circle, the
+// stadia, black), the AH-1's TSU (13: its ring and pipper, the cross, orange);
+// "STAB" while the sight is held on the ground (F).
+void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
+{
+    const int kind = Type()->_fireControl;
+    const float sm = perRad * 6.2831853f / 6400.0f;
+    const float cx = w * 0.5f, cy = h * 0.5f;
+    const bool thermal = GEngine->GetThermal() != 0;
+    const PackedColor ink(kind == 11 ? (thermal ? Color(0.45f, 1.0f, 0.4f, 1) : Color(0.95f, 0.95f, 0.95f, 1))
+                          : kind == 12 ? Color(0.05f, 0.05f, 0.05f, 1)
+                                       : Color(1.0f, 0.5f, 0.12f, 1));
+    auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
+    auto ring = [&](float r)
+    {
+        const int n = 48;
+        for (int k = 0; k < n; k++)
+        {
+            const float a0 = 6.2831853f * k / n, a1 = 6.2831853f * (k + 1) / n;
+            line(cx + std::cos(a0) * r, cy + std::sin(a0) * r, cx + std::cos(a1) * r, cy + std::sin(a1) * r);
+        }
+    };
+    auto text = [&](float x, float y, const char* t)
+    {
+        const float lh = std::max(1.8f * sm, h * 0.022f), lw = lh * 0.55f;
+        DrawLabel(x, y, lw, lh, t, ink);
+    };
+    const float span = h * 0.45f;
+    if (kind == 11)
+    {
+        const float gap = 6 * sm;
+        line(cx - span, cy, cx - gap, cy);
+        line(cx + gap, cy, cx + span, cy);
+        line(cx, cy - span, cx, cy - gap);
+        line(cx, cy + gap, cx, cy + span);
+        // the gates: four corners about the middle
+        const float g = 14 * sm, l = 5 * sm;
+        for (const float sx : {-1.0f, 1.0f})
+        {
+            for (const float sy : {-1.0f, 1.0f})
+            {
+                line(cx + sx * g, cy + sy * g, cx + sx * (g - l), cy + sy * g);
+                line(cx + sx * g, cy + sy * g, cx + sx * g, cy + sy * (g - l));
+            }
+        }
+    }
+    else if (kind == 12)
+    {
+        const float gap = 4 * sm;
+        line(cx - span, cy, cx - gap, cy);
+        line(cx + gap, cy, cx + span, cy);
+        line(cx, cy - span, cx, cy - gap);
+        line(cx, cy + gap, cx, cy + span);
+        ring(12 * sm);
+        // (the stadia for a tank-sized target, 2.7 m, from 1 to 5 km, below right)
+        for (int km = 1; km <= 5; km++)
+        {
+            const float tall = 2.7f / (km * 1000.0f) * 6400.0f / 6.2831853f * sm;
+            const float x = cx + (20 + km * 6) * sm;
+            line(x, cy + 30 * sm, x, cy + 30 * sm - tall);
+        }
+    }
+    else
+    {
+        ring(8 * sm);
+        ring(0.8f * sm);
+        line(cx - span, cy, cx - 12 * sm, cy);
+        line(cx + 12 * sm, cy, cx + span, cy);
+        line(cx, cy + 12 * sm, cx, cy + span);
+    }
+    char t[48];
+    if (_fcRange > 0 && kind != 12)
+    {
+        snprintf(t, sizeof(t), "%c%04.0f", _fcNoReturn ? '*' : 'R', _fcRange);
+        text(cx - 30 * sm, cy + span * 0.85f, t);
+    }
+    if (_sightTrack)
+    {
+        text(cx + 20 * sm, cy + span * 0.85f, "STAB");
+    }
+}
+
 bool Transport::HasFireControl() const
 {
     return Type()->_fireControl > 0;
@@ -1502,7 +1647,7 @@ bool Transport::CanLase() const
     // (nor have the BMPs' BPKs: their ranges set by hand on the dial)
     // (nor has a mortar's: fire control 10)
     return (HasFireControl() && Type()->_fireControl != 5 && Type()->_fireControl != 8 &&
-            Type()->_fireControl != 10) ||
+            Type()->_fireControl != 10 && Type()->_fireControl != 12) ||
            Type()->_pilotSight == 3;
 }
 
@@ -2559,6 +2704,13 @@ void Transport::DrawFireControl()
     if (Type()->_fireControl == 10)
     {
         DrawMortarSight(w, h, perRad);
+        return;
+    }
+    // (an attack helicopter's gunner's: the AH-64's TADS, the Mi-24's Raduga,
+    // the AH-1's TSU)
+    if (Type()->_fireControl >= 11 && Type()->_fireControl <= 13)
+    {
+        DrawHeliGunnerSight(w, h, perRad);
         return;
     }
     // the reticle, drawn back by the lead

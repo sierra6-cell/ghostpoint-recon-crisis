@@ -915,12 +915,22 @@ protected:
 	// the ground under it level enough to set it up (its slope, degrees)
 	bool DeployGroundFlat(float* slope = nullptr) const;
 	void StartDeploy(bool deploy, AIUnit* unit);
+	// the gunner's sight held on a point of the ground (an attack
+	// helicopter's, F): on or off; while on, his aim (`dir`, from `eye`) kept
+	// on it as the vehicle flies, his own moves carrying it to another
+	void ToggleSightTrack();
+	bool SightTracking() const {return _sightTrack;}
+	bool TrackSight(Vector3Par eye, Vector3& dir);
+	bool _sightTrack = false;
+	Vector3 _sightTrackPoint = VZero;
+	Vector3 _sightTrackDir = VZero;
 	bool CommanderAtGunStation() const {return _commanderGunStation;}
 	void ToggleCommanderGunStation() {_commanderGunStation = !_commanderGunStation;}
 	bool CommanderGunTurnedIn() const;
 	// (out at his own machine gun: the commander turned out, the vehicle with one)
 	bool CommanderOutAtGun() const {return CommanderGunSlot() >= 0 && !IsCommanderHidden();}
 	void DrawCollimatorSight(float w, float h, float perRad);
+	void DrawHeliGunnerSight(float w, float h, float perRad);
 	bool IsDriverHidden() const {return _driverHidden > 0.5;}
 	bool IsGunnerHidden() const {return _gunnerHidden > 0.5;}
 	bool IsPersonHidden(Person *person) const;
