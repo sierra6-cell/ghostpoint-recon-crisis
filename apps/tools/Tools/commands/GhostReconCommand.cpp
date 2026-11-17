@@ -14555,7 +14555,8 @@ def is_traverse(ob):
 def own_part(ob):
     n = ob.name.lower()
     return "lock_open" if n == "lock_open" else "lock_closed" if n == "lock_closed" else \
-        "load_round" if n == "tow_missile" else "fired_round" if n == "tow_missile_fired" else ""
+        "load_round" if n == "tow_missile" else "fired_round" if n == "tow_missile_fired" else \
+        n if n.startswith("drop_") else ""
 top = max([(ob.matrix_world @ v.co).z for ob in bpy.context.scene.objects if ob.type == 'MESH' and is_tripod(ob) for v in ob.data.vertices] or [1.0])
 def turn(x, y):
     return (y, -x) if axis == "+X" else (-x, -y)
@@ -14722,7 +14723,12 @@ if mode == "static":
         tri = is_tripod(ob)
         for v in ob.data.vertices:
             parts["tripod" if is_fixed(ob) else "gun"].append(xf(ob.matrix_world @ v.co, tri))
-    if parts["gun"]:
+    # (a mortar's: all but its tube's top, the round leaving its muzzle)
+    mz = scene.objects.get("Mortar_Muzzle")
+    if parts["gun"] and mz:
+        m = xf(mz.matrix_world.translation, False)
+        parts["gun"] = [p for p in parts["gun"] if (p - m).length > 0.45]
+    elif parts["gun"]:
         rear = max(p.y for p in parts["gun"])
         parts["gun"] = [p for p in parts["gun"] if p.y > rear - 0.65]
 if mode in ("gun", "static"):
@@ -15165,6 +15171,8 @@ struct M2MediumPlan
     bool hasPivot = false;
     GR::Vec3 pivot;
     bool noFlash = false; // no muzzle flash (the TOW: the stock M2's would show all the time)
+    // a bore not level at rest (a mortar's tube, its Mortar_Muzzle empty's axis)
+    std::optional<GR::Vec3> boreDir;
 };
 std::optional<M2MediumPlan> GM2Medium;
 
@@ -15748,7 +15756,10 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                     {
                         // level: the stock line tilts, and a bore 11 degrees down at
                         // rest put the AGS's first grenade into the ground 3 m out
-                        const GR::Vec3 back = Unit(GR::Vec3{breech->x - muzzle->x, 0.0f, breech->z - muzzle->z});
+                        // (a mortar's along its tube: its rest the tube's own elevation)
+                        const GR::Vec3 back =
+                            plan.boreDir ? Scale(*plan.boreDir, -1.0f)
+                                         : Unit(GR::Vec3{breech->x - muzzle->x, 0.0f, breech->z - muzzle->z});
                         breech->x = muzzle->x + back.x * 0.3f;
                         breech->y = muzzle->y + back.y * 0.3f;
                         breech->z = muzzle->z + back.z * 0.3f;
@@ -15770,7 +15781,9 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                     }
                 }
                 // (the TOW: its sight's eye, turning and elevating with the launcher)
-                if (auto eye = plan.mine.empties.find("tow_daysight_view"); eye != plan.mine.empties.end())
+                auto eye = plan.mine.empties.find("tow_daysight_view");
+                eye = eye != plan.mine.empties.end() ? eye : plan.mine.empties.find("sight_view");
+                if (eye != plan.mine.empties.end())
                 {
                     lod.points.push_back({eye->second.first.x, eye->second.first.y, eye->second.first.z, 0});
                     lod.normals.push_back({0, 1, 0});
@@ -15838,7 +15851,7 @@ std::string BuildM2Medium(const fs::path& staging)
 // back of the gun's sides).
 constexpr float NsvLift = 0.30f;
 constexpr float AgsLift = 0.15f;
-std::optional<M2MediumPlan> GNsv, GAgs, GTow;
+std::optional<M2MediumPlan> GNsv, GAgs, GTow, GM252, GPodnos;
 constexpr const char* NsvGunnerState = "GR_NSVGunner";
 constexpr const char* NsvGunnerRtm = "v_nsv.rtm";
 constexpr const char* AgsGunnerState = "GR_AGSGunner";
@@ -15848,6 +15861,132 @@ constexpr const char* AgsGunnerRtm = "v_ags.rtm";
 // NSV's tripod, the muzzle +Y, its sight's handles GripLeft and GripRight).
 constexpr const char* TowGunnerState = "GR_TOWGunner";
 constexpr const char* TowGunnerRtm = "v_tow.rtm";
+// The mortars (GR_M252, the West's 81 mm; GR_Podnos, the East's 2B14 82 mm):
+// the user's models (<mod>\models\M252_Mortar.blend, Podnos_Mortar.blend: the
+// tube leaning forward, +X, out of its base plate, the bipod under it, the
+// rounds standing beside) made ready by PrepareMortar; the gunner kneeling at
+// the sight on its left, his hands on the bipod's cranks.
+constexpr const char* M252GunnerState = "GR_M252Gunner";
+constexpr const char* M252GunnerRtm = "v_m252.rtm";
+constexpr const char* PodnosGunnerState = "GR_PodnosGunner";
+constexpr const char* PodnosGunnerRtm = "v_podnos.rtm";
+std::string GM252Blend, GPodnosBlend;
+
+// A mortar's model made ready (Blender; `kind` "m252" or "podnos"): its tube
+// `length` m long (the whole scaled so), the base plate on the ground with the
+// tube's foot over the origin; the base plate fixed (BasePlate_Tripod), the
+// bipod turning only (Bipod_Traverse), the tube and sight elevating; each round
+// a selection of its own (drop_he, drop_smk, drop_ill, drop_ir) stood tail
+// first in the muzzle, along the bore, a third of it in; the ammunition case
+// left out; the empties Pivot (the tube's foot), Sight_View and SightOcular
+// (the sight's eyepiece), GripLeft and GripRight (the bipod's cranks). The
+// Podnos all in its own texture.
+const char* MortarPrepScript = R"PY(
+import bpy, mathutils, sys
+args = sys.argv[sys.argv.index("--") + 1:]
+out, kind, length = args[0], args[1], float(args[2])
+scene = bpy.context.scene
+objs = list(scene.objects)
+def low(ob):
+    return ob.name.lower()
+mu = bpy.data.objects["Mortar_Muzzle"]
+o = mu.matrix_world.translation.copy()
+d = (mu.matrix_world.to_3x3() @ mathutils.Vector((0, 0, 1))).normalized()
+meshes = [ob for ob in objs if ob.type == 'MESH']
+def pts(ob):
+    return [ob.matrix_world @ v.co for v in ob.data.vertices]
+tube = next(ob for ob in meshes if low(ob).endswith("tube"))
+mount = next(ob for ob in meshes if low(ob).endswith("_mount"))
+base = next(ob for ob in meshes if low(ob) in ("baseplate", "cube"))
+sight = next(ob for ob in meshes if low(ob) == "sight")
+tmin = min((p - o).dot(d) for p in pts(tube))
+socket = o + d * tmin
+s = length / -tmin
+ground = min(p.z for p in pts(base))
+M = mathutils.Matrix.Scale(s, 4) @ mathutils.Matrix.Translation((-socket.x, -socket.y, -ground))
+for ob in objs:
+    if ob.type == 'MESH':
+        if low(ob) == "ammocase":
+            bpy.data.objects.remove(ob, do_unlink=True)
+            continue
+        me = ob.data.copy()
+        me.transform(M @ ob.matrix_world)
+        ob.data = me
+        ob.matrix_world = mathutils.Matrix.Identity(4)
+    elif ob != mu:
+        bpy.data.objects.remove(ob, do_unlink=True)
+mu.matrix_world = M @ mu.matrix_world
+o2 = M @ o
+names = {"he_m821a2": "drop_he", "smk_m819": "drop_smk", "ill_vl_m853a1": "drop_ill", "ill_ir_m816": "drop_ir",
+         "he_round": "drop_he", "smk_round": "drop_smk", "ill_vl_round": "drop_ill"}
+R = mathutils.Vector((0, 0, 1)).rotation_difference(d).to_matrix().to_4x4()
+for ob in list(scene.objects):
+    if ob.type != 'MESH' or low(ob) not in names:
+        continue
+    p = pts(ob)
+    cx = sum(q.x for q in p) / len(p)
+    cy = sum(q.y for q in p) / len(p)
+    z0, z1 = min(q.z for q in p), max(q.z for q in p)
+    L = z1 - z0
+    ob.data.transform(mathutils.Matrix.Translation(o2 - d * (L / 3)) @ R @ mathutils.Matrix.Translation((-cx, -cy, -z0)))
+    ob.name = names[low(ob)]
+if kind == "podnos" and "Podnos" in bpy.data.materials:
+    for ob in scene.objects:
+        if ob.type == 'MESH':
+            for slot in ob.material_slots:
+                if slot.material and slot.material.name == "M252":
+                    slot.material = bpy.data.materials["Podnos"]
+base.name = "BasePlate_Tripod"
+mount.name = "Bipod_Traverse"
+def empty(name, at):
+    e = bpy.data.objects.new(name, None)
+    scene.collection.objects.link(e)
+    e.matrix_world = mathutils.Matrix.Translation(at)
+pv = M @ socket
+empty("Pivot", pv)
+sp = pts(sight)
+eye = mathutils.Vector((min(q.x for q in sp) - 0.05, sum(q.y for q in sp) / len(sp), max(q.z for q in sp) - 0.03))
+empty("Sight_View", eye)
+empty("SightOcular", eye)
+mp = pts(mount)
+top = max(q.z for q in mp)
+yoke = [q for q in mp if q.z > top - 0.08]
+yc = mathutils.Vector((sum(q.x for q in yoke) / len(yoke), sum(q.y for q in yoke) / len(yoke), top))
+empty("GripLeft", yc + mathutils.Vector((0.0, 0.14, -0.05)))
+empty("GripRight", yc + mathutils.Vector((-0.15, 0.02, -0.12)))
+print("MORTAR", kind, "scale", s, "pivot", tuple(pv), "muzzle", tuple(o2), "bore", tuple(d))
+bpy.ops.wm.save_as_mainfile(filepath=out)
+)PY";
+
+std::string PrepareMortar(const char* source, const char* kind, float length, const fs::path& work)
+{
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == source)
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty() || FindBlender().empty())
+    {
+        return "";
+    }
+    const fs::path out = work / (std::string(kind) + "_mortar.blend");
+    fs::remove(out);
+    try
+    {
+        RunBlender(blend, MortarPrepScript, std::string(kind) + "_prep.py", {out.string(), kind, std::to_string(length)},
+                   work);
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "  warning: " << e.what() << std::endl;
+        return "";
+    }
+    return fs::exists(out) ? out.string() : "";
+}
 
 // A static gun modelled on its own (`file` in <mod>\models; see "static" in
 // M2DumpScript), read against the stock M2 (its memory points, muzzle flash and
@@ -15857,9 +15996,14 @@ std::optional<M2MediumPlan> ReadStaticGun(const fs::path& cwaDir, const fs::path
 {
     fs::path blend;
     std::error_code ec;
+    // (a model prepared for it: by its own path, PrepareMortar's)
+    if (fs::path(file).is_absolute())
+    {
+        blend = fs::exists(fs::path(file)) ? fs::path(file) : fs::path();
+    }
     for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
     {
-        if (Lower(entry.path().filename().string()) == file)
+        if (blend.empty() && Lower(entry.path().filename().string()) == file)
         {
             blend = entry.path();
         }
@@ -15889,7 +16033,8 @@ std::optional<M2MediumPlan> ReadStaticGun(const fs::path& cwaDir, const fs::path
     // (parts shown and hidden on their own, the TOW's clamp, open and closed, and
     // its loaded missile: each its own copy of its texture, as the engine hides a
     // selection by its faces' sections, one a texture)
-    for (const char* part : {"lock_open", "lock_closed", "load_round", "fired_round"})
+    for (const char* part : {"lock_open", "lock_closed", "load_round", "fired_round", "drop_he", "drop_smk",
+                             "drop_ill", "drop_ir"})
     {
         std::map<int, int> copyOf;
         for (auto& [level, mesh] : plan.mine.levels)
@@ -15957,6 +16102,12 @@ std::optional<M2MediumPlan> ReadStaticGun(const fs::path& cwaDir, const fs::path
         }
     }
     muzzle = Scale(muzzle, 1.0f / std::max(n, 1));
+    // (a mortar: its muzzle and its bore by the Mortar_Muzzle empty)
+    if (const auto mz = plan.mine.empties.find("mortar_muzzle"); mz != plan.mine.empties.end())
+    {
+        muzzle = mz->second.first;
+        plan.boreDir = Unit(mz->second.second);
+    }
     plan.gunShift = Sub(muzzle, GR::Vec3{stockMuzzle->x, stockMuzzle->y, stockMuzzle->z});
     // the tripod's head: the middle of its top
     const M2Mesh& tripod = plan.mine.hulls.at("tripod");
@@ -15978,6 +16129,11 @@ std::optional<M2MediumPlan> ReadStaticGun(const fs::path& cwaDir, const fs::path
     plan.pivot = Scale(head, 1.0f / std::max(n, 1));
     plan.pivot.y = top;
     plan.hasPivot = true;
+    // (a mortar's: its tube's foot in the base plate's socket, the Pivot empty)
+    if (const auto pv = plan.mine.empties.find("pivot"); pv != plan.mine.empties.end())
+    {
+        plan.pivot = pv->second.first;
+    }
     // no grip empties: the handles at the back of the gun's sides (the AGS-17's)
     if (!plan.mine.empties.count("grip") && !plan.mine.empties.count("gripright"))
     {
@@ -16182,7 +16338,7 @@ std::string BuildTowCase(const M2MediumPlan& plan, const fs::path& staging)
 // 29-round belts).
 std::string BuildEastGuns(const fs::path& staging)
 {
-    if (!GNsv && !GAgs && !GTow)
+    if (!GNsv && !GAgs && !GTow && !GM252 && !GPodnos)
     {
         return "";
     }
@@ -16204,7 +16360,59 @@ std::string BuildEastGuns(const fs::path& staging)
                     "\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
                     "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.058;\n\t\t\tmaxFov=0.175;\n\t\t\tdiscreteZoom=1;\n\t\t};\n";
     }
-    return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" +
+    // the mortars (fire control 10: laid by the range set, high; their rounds
+    // dropped down the tube, fired a second after; their charges, the least
+    // reaching; the tubes 45 to 85 degrees up, the models' rest 64)
+    auto mortar = [&](const std::optional<M2MediumPlan>& plan, const char* file, const char* cls, const char* name,
+                      const char* weapon, const char* state, const char* action, const char* parent,
+                      const std::vector<std::pair<const char*, int>>& rounds, int reach) -> std::string
+    {
+        if (!plan)
+        {
+            return "";
+        }
+        std::ostringstream extra;
+        extra << "\t\thighAngle=1;\n\t\tdropFireDelay=1.0;\n\t\tmortarCharges[]={0.32,0.5,0.66,0.83,1};\n"
+              << "\t\tfireControl=10;\n\t\tlaserRangeMax=" << reach << ";\n\t\tdropRounds[]={";
+        const char* drop[] = {"drop_he", "drop_smk", "drop_ill", "drop_ir"};
+        for (size_t i = 0; i < rounds.size(); i++)
+        {
+            extra << (i ? "," : "") << "\"" << rounds[i].first << "\",\"" << drop[i] << "\"";
+        }
+        extra << "};\n\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tgunnerOpticsWide=0;\n"
+              << "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+              << "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
+              << "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.175;\n\t\t\tmaxFov=0.175;\n\t\t};\n"
+              << "\t\tclass Turret\n\t\t{\n\t\t\tgunAxis=\"OsaHlavne\";\n\t\t\tturretAxis=\"OsaVeze\";\n"
+              << "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n\t\t\tsoundServo[]={};\n"
+              << "\t\t\tminElev=-19;\n\t\t\tmaxElev=21;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
+              << "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n\t\t};\n";
+        std::string cfg = BuildStaticGun(plan, staging, file, cls, name, weapon, 0, state, action, nullptr,
+                                         extra.str().c_str(), parent);
+        std::string magazines = "\t\tmagazines[]={";
+        bool first = true;
+        for (const auto& [magazine, count] : rounds)
+        {
+            for (int i = 0; i < count; i++)
+            {
+                magazines += std::string(first ? "" : ",") + "\"" + magazine + "\"";
+                first = false;
+            }
+        }
+        magazines += "};\n";
+        if (const size_t at = cfg.find("\t\tmagazines[]={};\n"); at != std::string::npos)
+        {
+            cfg.replace(at, std::strlen("\t\tmagazines[]={};\n"), magazines);
+        }
+        return cfg;
+    };
+    const std::string mortars =
+        mortar(GM252, "m252", "GR_M252", "M252 (81 mm)", "GR_M252Mortar", M252GunnerState, "GRM252Gunner",
+               "M2StaticMG", {{"GR_M252_HE", 12}, {"GR_M252_SMK", 4}, {"GR_M252_ILL", 4}, {"GR_M252_IR", 2}}, 5650) +
+        mortar(GPodnos, "podnos", "GR_Podnos", "2B14 Podnos (82 mm)", "GR_PodnosMortar", PodnosGunnerState,
+               "GRPodnosGunner", "M2StaticMGE", {{"GR_Podnos_HE", 12}, {"GR_Podnos_SMK", 4}, {"GR_Podnos_ILL", 4}},
+               3920);
+    return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" + mortars +
            BuildStaticGun(GNsv, staging, "nsv", "GR_NSV", "NSV (12.7 mm)", "GR_NSVMG", 6, NsvGunnerState,
                           "GRNSVGunner", "\\gr\\w\\pkm_sight", "") +
            BuildStaticGun(GAgs, staging, "ags17", "GR_AGS17", "AGS-17 (30 mm)", "GR_AGS17GL", 4, AgsGunnerState,
@@ -16839,6 +17047,49 @@ std::string BuildCrewServedParts()
         << "\t\tammo=\"GR_TOWAmmo\";\n\t\tcount=1;\n\t\tinitSpeed=80;\n\t\tmagazineReloadTime=20;\n"
         << "\t\treloadTime=0.5;\n\t};\n"; // (one missile a magazine: the 20 s its reload)
     cfg << GuidedWeaponsConfig;
+    // the mortars' (GR_M252, GR_Podnos): the tube and its rounds, one a
+    // magazine (the next handed up as one goes; another kind by its action);
+    // their speeds the full charge's (M252 250 m/s, 5.65 km; 2B14 211 m/s,
+    // 3.92 km), their drag fitted to those ranges
+    {
+        struct Round
+        {
+            const char* magazine;
+            const char* ammo;
+            const char* name;
+            const char* shortName;
+        };
+        auto tube = [&](const char* weapon, const char* name, float speed, float drag,
+                        const std::vector<Round>& rounds)
+        {
+            cfg << "\tclass " << weapon << ": GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=0;\n"
+                << "\t\tdisplayName=\"" << name << "\";\n\t\tmagazines[]={";
+            for (size_t i = 0; i < rounds.size(); i++)
+            {
+                cfg << (i ? "," : "") << "\"" << rounds[i].magazine << "\"";
+            }
+            cfg << "};\n\t\tcount=1;\n\t\treloadTime=1;\n\t\tmagazineReloadTime=1.5;\n\t\tautoReload=1;\n"
+                << "\t\tinitSpeed=" << speed << ";\n\t\tdispersion=0.004;\n\t\tautoFire=0;\n"
+                << "\t\taiRateOfFire=5;\n\t\taiRateOfFireDistance=5000;\n\t\tmuzzlePos=\"usti hlavne\";\n"
+                << "\t\tmuzzleEnd=\"konec hlavne\";\n\t\tsound[]={\"Weapons\\grenade_launch\",3.16,0.6};\n\t};\n";
+            for (const Round& r : rounds)
+            {
+                cfg << "\tclass " << r.magazine << ": " << weapon << "\n\t{\n\t\tscopeMagazine=2;\n\t\tammo=\""
+                    << r.ammo << "\";\n\t\tdisplayNameMagazine=\"" << r.name << "\";\n\t\tshortNameMagazine=\""
+                    << r.shortName << "\";\n\t\tmagazines[]={\"this\"};\n\t\tbulletAirFriction=" << drag
+                    << ";\n\t};\n";
+            }
+        };
+        tube("GR_M252Mortar", "M252", 250, -2.674e-05f,
+             {{"GR_M252_HE", "GR_M821HE", "M821A2 HE", "HE"},
+              {"GR_M252_SMK", "GR_M819Smoke", "M819 smoke", "SMK"},
+              {"GR_M252_ILL", "GR_M853Illum", "M853A1 illumination", "ILL"},
+              {"GR_M252_IR", "GR_M816IR", "M816 IR illumination", "IR"}});
+        tube("GR_PodnosMortar", "2B14 Podnos", 211, -4.688e-05f,
+             {{"GR_Podnos_HE", "GR_O832HE", "O-832DU HE", "HE"},
+              {"GR_Podnos_SMK", "GR_D832Smoke", "D-832 smoke", "SMK"},
+              {"GR_Podnos_ILL", "GR_S832Illum", "S-832 illumination", "ILL"}});
+    }
     // the T-72 commander's NSVT on his cupola (CfgVehicles T72 commanderWeapon)
     cfg << "\tclass GR_NSVT: GR_NSVMG\n\t{\n\t\tdisplayName=\"NSVT\";\n\t\tdisplayNameMagazine=\"NSVT box (50)\";\n"
         << "\t\tshortNameMagazine=\"NSVT box\";\n\t\tmagazineReloadTime=8;\n\t};\n";
@@ -19696,12 +19947,30 @@ void SetupMod(CLI::App& gr)
                         const EastGun eastGuns[] = {
                             {&GNsv, "nsv_mg.blend", NsvLift, "+Y", "NSV", NsvGunnerState, NsvGunnerRtm},
                             {&GAgs, "ags-17.blend", AgsLift, "+X", "AGS-17", AgsGunnerState, AgsGunnerRtm},
-                            {&GTow, "tow.blend", 0.0f, "+Y", "TOW", TowGunnerState, TowGunnerRtm}};
+                            {&GTow, "tow.blend", 0.0f, "+Y", "TOW", TowGunnerState, TowGunnerRtm},
+                            {&GM252, nullptr, 0.0f, "+Y", "M252", M252GunnerState, M252GunnerRtm},
+                            {&GPodnos, nullptr, 0.0f, "+Y", "Podnos", PodnosGunnerState, PodnosGunnerRtm}};
+                        // (the mortars' models made ready first: PrepareMortar; their
+                        // tubes forward, +X, as the user made them)
+                        GM252Blend = PrepareMortar("m252_mortar.blend", "m252", 1.27f, stagingRoot / "m252prep");
+                        GPodnosBlend = PrepareMortar("podnos_mortar.blend", "podnos", 1.21f, stagingRoot / "podnosprep");
                         for (const EastGun& eg : eastGuns)
                         {
                             std::optional<M2MediumPlan>& plan = *eg.plan;
-                            plan = ReadStaticGun(cwaDir, stagingRoot / Lower(eg.label), eg.file, eg.lift, eg.axis,
-                                                 eg.label);
+                            const char* file = eg.file ? eg.file
+                                               : eg.plan == &GM252 ? GM252Blend.c_str()
+                                                                    : GPodnosBlend.c_str();
+                            if (!*file)
+                            {
+                                continue;
+                            }
+                            // (the mortars' forward +X as made)
+                            plan = ReadStaticGun(cwaDir, stagingRoot / Lower(eg.label), file, eg.lift,
+                                                 eg.file ? eg.axis : "+X", eg.label);
+                            if (plan && !eg.file)
+                            {
+                                plan->noFlash = true;
+                            }
                             if (plan && eg.plan == &GTow)
                             {
                                 plan->noFlash = true;
@@ -19734,8 +20003,9 @@ void SetupMod(CLI::App& gr)
                             // legs (the stock klek.rtm) under the gunner's upper body
                             const GR::RtmAnimation* legs = &sit->second;
                             GR::RtmAnimation kneel;
-                            const auto ocular = emptyAt("tow_sightocular");
-                            if (eg.plan == &GTow && ocular && fs::exists(stockDir / "klek.rtm"))
+                            auto ocular = emptyAt("tow_sightocular");
+                            ocular = ocular ? ocular : emptyAt("sightocular");
+                            if (ocular && fs::exists(stockDir / "klek.rtm"))
                             {
                                 GR::WeaponPlacement free;
                                 free.rifleInHands = false;
@@ -20061,6 +20331,14 @@ void SetupMod(CLI::App& gr)
                         if (GM2MediumMoves.find(TowGunnerState) != std::string::npos)
                         {
                             cfg << "\tGRTOWGunner=\"" << TowGunnerState << "\";\n";
+                        }
+                        if (GM2MediumMoves.find(M252GunnerState) != std::string::npos)
+                        {
+                            cfg << "\tGRM252Gunner=\"" << M252GunnerState << "\";\n";
+                        }
+                        if (GM2MediumMoves.find(PodnosGunnerState) != std::string::npos)
+                        {
+                            cfg << "\tGRPodnosGunner=\"" << PodnosGunnerState << "\";\n";
                         }
                         cfg << "};\n";
                     }
@@ -20432,6 +20710,35 @@ void SetupMod(CLI::App& gr)
                             }
                         }
                         stock << guided;
+                    }
+                    // the mortars' rounds: high explosive (the M821's and the O-832's
+                    // burst), smoke (a cloud where it lands, two minutes), illumination
+                    // (lit as it tops its arc, a minute under its parachute; the M816's
+                    // seen by night vision alone, dim to the eye); flights up to
+                    // 50 s, outliving the stock 20
+                    stock << "\tclass Grenade: Default\n\t{\n\t};\n\tclass MortarShell: Grenade\n\t{\n\t};\n"
+                             "\tclass GrenadeHand: Grenade\n\t{\n\t};\n\tclass SmokeShell: GrenadeHand\n\t{\n\t};\n"
+                             "\tclass Flare: Grenade\n\t{\n\t};\n";
+                    for (const char* he : {"GR_M821HE", "GR_O832HE"})
+                    {
+                        stock << "\tclass " << he << ": MortarShell\n\t{\n\t\thit=80;\n\t\tindirectHit=50;\n"
+                              << "\t\tindirectHitRange=" << (he[3] == 'M' ? 14 : 13) << ";\n\t\tminRange=80;\n"
+                              << "\t\tminRangeProbab=0.5;\n\t\tmidRange=1500;\n\t\tmidRangeProbab=0.6;\n"
+                              << "\t\tmaxRange=5000;\n\t\tmaxRangeProbab=0.3;\n\t\ttimeToLive=90;\n"
+                              << "\t\tarmDistance=0;\n\t\tcost=300;\n\t\tvisibleFire=20;\n\t\taudibleFire=30;\n"
+                              << "\t\tvisibleFireTime=5;\n\t\tsoundHit[]={\"Explosions\\expl4\",100,1};\n\t};\n";
+                    }
+                    for (const char* smoke : {"GR_M819Smoke", "GR_D832Smoke"})
+                    {
+                        stock << "\tclass " << smoke << ": SmokeShell\n\t{\n\t\tmodel=\"mortarShell\";\n"
+                              << "\t\tsmokeOnImpact=1;\n\t\tsmokeTime=120;\n\t\tsimulationStep=0.05;\n\t};\n";
+                    }
+                    for (const char* illum : {"GR_M853Illum", "GR_S832Illum", "GR_M816IR"})
+                    {
+                        const bool ir = std::string(illum) == "GR_M816IR";
+                        stock << "\tclass " << illum << ": Flare\n\t{\n\t\tmodel=\"mortarShell\";\n"
+                              << "\t\tillumAtApex=1;\n\t\tillumTime=60;\n\t\tlightColor[]="
+                              << (ir ? "{0.12,0.12,0.12,0}" : "{1,0.97,0.9,0}") << ";\n\t};\n";
                     }
                     // the Stinger and Strela: guided (and locking) out to 3 km
                     // (their flight as the real ones': the Stinger 4.8 km in 8.5 s, the
