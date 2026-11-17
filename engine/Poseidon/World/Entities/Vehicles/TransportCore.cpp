@@ -1432,7 +1432,17 @@ bool Transport::IsGunner(CameraType camType) const
             return true;
         }
     }
+    // (the commander out at his own machine gun: his own eyes lay it)
+    if (camType == CamInternal && unit && unit == CommanderUnit() && CommanderOutAtGun())
+    {
+        return true;
+    }
     return camType == CamGunner || camType == CamExternal;
+}
+
+bool Transport::CommanderGunTurnedIn() const
+{
+    return Type()->_commanderGunTurnedIn;
 }
 
 void Transport::LimitVirtual(CameraType camType, float& heading, float& dive, float& fov) const
@@ -1773,6 +1783,11 @@ LODShapeWithShadow* Transport::GetOpticsModel(Person* person)
     }
     else if (person == _commander)
     {
+        // (turned out at his machine gun: aimed along it)
+        if (CommanderOutAtGun() && Type()->_commanderGunOpticsModel)
+        {
+            return Type()->_commanderGunOpticsModel;
+        }
         if (Type()->_hideProxyInCombat && _commanderHidden < 0.5)
         {
             return nullptr;

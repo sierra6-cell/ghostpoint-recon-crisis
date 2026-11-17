@@ -20560,6 +20560,8 @@ void SetupMod(CLI::App& gr)
                              "\t\tmagazines[]={\"Heat120\",\"Shell120\",\"GR_Svir120\",\"MachineGun7_6\",\"GR_NSVT\","
                              "\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\"};\n"
                              "\t\tcommanderWeapon=\"GR_NSVT\";\n"
+                             // (turned out at it, aimed along it: its K10-T collimator, drawn)
+                             "\t\tcommanderGunOpticsModel=\"optika_empty\";\n"
                              "\t\tclass ComTurret\n\t\t{\n\t\t\tturretAxis=\"OsaVelitele\";\n"
                              "\t\t\tgunAxis=\"OsaHlavneVelitele\";\n"
                              "\t\t\tsoundServo[]={\"Vehicles\\gun_elevate\",0.000316228,1.2};\n"
@@ -20880,6 +20882,8 @@ void SetupMod(CLI::App& gr)
                         final << "\tclass LandVehicle: Land\n\t{\n\t};\n\tclass Tank: LandVehicle\n\t{\n\t};\n"
                                  "\tclass RussianTank: Tank\n\t{\n\t};\n"
                                  "\tclass T80: RussianTank\n\t{\n\t\tcommanderOverride=1;\n"
+                                 // (its commander's NSVT fired from inside as well: F)
+                                 "\t\tcommanderGunTurnedIn=1;\n\t\tcommanderGunOpticsModel=\"optika_empty\";\n"
                                  // (the T-80 as the T-80B: its 1A33, the 1G42 sight drawn by the
                                  // engine, fireControl=9: laser, lead laid off by the computer;
                                  // 3.9x and 8x, the zoom keys between them; its night channel)
@@ -21047,7 +21051,7 @@ void SetupMod(CLI::App& gr)
                                      // (the T-72 as the T-72B: its 1A40-1, the TPD-K1 by day and the
                                      // 1K13-49's night channel, drawn by the engine: fireControl=7,
                                      // TransportFireControl.cpp; 8x by day, 5.5x at night)
-                                     "\tclass T72: RussianTank\n\t{\n\t\tcommanderOverride=1;\n"
+                                     "\tclass T72: RussianTank\n\t{\n\t\tcommanderOverride=1;\n\t\tcommanderGunOpticsModel=\"optika_empty\";\n"
                                      "\t\tdisplayName=\"T-72B\";\n\t\tfireControl=7;\n\t\tlaserRangeMax=4000;\n"
                                      "\t\tnightOptics=1;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
                                      "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.0875;\n"

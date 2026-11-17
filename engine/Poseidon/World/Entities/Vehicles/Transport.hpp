@@ -583,6 +583,11 @@ class TransportType: public VehicleType
 	Ref<LODShapeWithShadow> _driverOpticsModel;
 	Ref<LODShapeWithShadow> _gunnerOpticsModel;
 	Ref<LODShapeWithShadow> _commanderOpticsModel;
+	// (the commander turned out at his own machine gun: aimed along it, its
+	// collimator (config commanderGunOpticsModel); fired from inside as well
+	// (commanderGunTurnedIn: the T-80's, not the T-72's))
+	Ref<LODShapeWithShadow> _commanderGunOpticsModel;
+	bool _commanderGunTurnedIn = false;
 
 	RefArray<VehicleType> _typicalCargo;
 
@@ -892,6 +897,10 @@ protected:
 	bool _commanderGunStation = false;
 	bool CommanderAtGunStation() const {return _commanderGunStation;}
 	void ToggleCommanderGunStation() {_commanderGunStation = !_commanderGunStation;}
+	bool CommanderGunTurnedIn() const;
+	// (out at his own machine gun: the commander turned out, the vehicle with one)
+	bool CommanderOutAtGun() const {return CommanderGunSlot() >= 0 && !IsCommanderHidden();}
+	void DrawCollimatorSight(float w, float h, float perRad);
 	bool IsDriverHidden() const {return _driverHidden > 0.5;}
 	bool IsGunnerHidden() const {return _gunnerHidden > 0.5;}
 	bool IsPersonHidden(Person *person) const;

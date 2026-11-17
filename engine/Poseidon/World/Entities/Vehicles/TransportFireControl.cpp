@@ -1468,6 +1468,29 @@ void Transport::DrawMortarSight(float w, float h, float perRad)
     }
 }
 
+// The commander's machine gun's collimator (the NSVT's K10-T): an orange dot
+// and the rings a crossing aircraft is led by (the inner for a slow one, the
+// outer a fast), seen against the sky.
+void Transport::DrawCollimatorSight(float w, float h, float perRad)
+{
+    const float sm = perRad * 6.2831853f / 6400.0f;
+    const float cx = w * 0.5f, cy = h * 0.5f;
+    const PackedColor ink(Color(1.0f, 0.55f, 0.15f, 0.9f));
+    auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
+    line(cx - 1.2f * sm, cy, cx + 1.2f * sm, cy);
+    line(cx, cy - 1.2f * sm, cx, cy + 1.2f * sm);
+    for (const float r : {35.0f, 70.0f})
+    {
+        const int n = 48;
+        for (int k = 0; k < n; k++)
+        {
+            const float a0 = 6.2831853f * k / n, a1 = 6.2831853f * (k + 1) / n;
+            line(cx + std::cos(a0) * r * sm, cy + std::sin(a0) * r * sm, cx + std::cos(a1) * r * sm,
+                 cy + std::sin(a1) * r * sm);
+        }
+    }
+}
+
 bool Transport::HasFireControl() const
 {
     return Type()->_fireControl > 0;
@@ -2434,6 +2457,15 @@ void Transport::DrawFireControl()
         {
             _sightTone.Free();
         }
+        return;
+    }
+    // the commander out at his machine gun, aiming along it: its collimator
+    if (GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this && GScene && GScene->GetCamera() &&
+        GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _commander && CommanderOutAtGun())
+    {
+        const float h = GEngine->Height(), w = GEngine->Width();
+        const float perRad = h * 0.5f / std::max(GScene->GetCamera()->Top(), 0.01f);
+        DrawCollimatorSight(w, h, perRad);
         return;
     }
     if (!HasFireControl() || GWorld->GetCameraType() != CamGunner || GWorld->CameraOn() != this || !GScene ||

@@ -957,7 +957,8 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             {
                 heli->DropFlares();
             }
-            else if (unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0)
+            else if (unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0 &&
+                     transport->CommanderGunTurnedIn()) // (the T-80's: the T-72's fired only turned out)
             {
                 transport->ToggleCommanderGunStation();
             }

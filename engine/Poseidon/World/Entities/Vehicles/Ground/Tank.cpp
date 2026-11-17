@@ -285,6 +285,32 @@ void Tank::LimitCursorHard(CameraType camType, Vector3& dir) const
 
 Matrix4 Tank::InsideCamera(CameraType camType) const
 {
+    // (the commander out at his machine gun, aiming: his eye behind its sight,
+    // looking along it)
+    AIUnit* focus = GWorld->FocusOn();
+    if (std::getenv("GPDBG_NSVT"))
+    {
+        static float last = -10;
+        if (Glob.time.toFloat() - last > 1)
+        {
+            last = Glob.time.toFloat();
+            LOG_INFO(AI, "GPDBG nsvt cam {} commander {} out {} slot {} hidden {} dir {:.2f}", static_cast<int>(camType), focus && focus->GetPerson() == _commander, CommanderOutAtGun(), CommanderGunSlot(), IsCommanderHidden(), Type()->_comGunDir.Size());
+        }
+    }
+    if (camType == CamGunner && focus && focus->GetPerson() == _commander && CommanderOutAtGun() &&
+        Type()->_comGunDir.SquareSize() > 0.5f)
+    {
+        const TankType* type = Type();
+        Matrix4Val obs = ObsGunTurretTransform();
+        const Vector3 dir = type->_comGunDir;
+        Vector3 side = VUp.CrossProduct(dir);
+        side = side.SquareSize() > 1e-6f ? side.Normalized() : VAside;
+        const Vector3 up = dir.CrossProduct(side).Normalized();
+        Matrix4 transf;
+        transf.SetPosition(obs.FastTransform(type->_comGunPos - dir * 1.1f + up * 0.13f));
+        transf.SetDirectionAndUp(obs.Rotate(dir), obs.Rotate(up));
+        return transf;
+    }
     Matrix4 transf = base::InsideCamera(camType);
     // (a mortar's sight: on the tube, but kept level as it elevates)
     if (camType == CamGunner && Type()->_highAngle)

@@ -2290,6 +2290,14 @@ void TransportType::InitShape()
         _gunnerOpticsModel->LevelOpaque(0)->MakeCockpit();
         _gunnerOpticsModel->OrSpecial(BestMipmap | NoDropdown);
     }
+    oModelName = par.FindEntry("commanderGunOpticsModel") ? RStringB(par >> "commanderGunOpticsModel") : RStringB();
+    _commanderGunOpticsModel = oModelName.GetLength() > 0 ? Shapes.New(::GetShapeName(oModelName), true, false) : nullptr;
+    if (_commanderGunOpticsModel && _commanderGunOpticsModel->NLevels() > 0)
+    {
+        _commanderGunOpticsModel->LevelOpaque(0)->MakeCockpit();
+        _commanderGunOpticsModel->OrSpecial(BestMipmap | NoDropdown);
+    }
+    _commanderGunTurnedIn = par.FindEntry("commanderGunTurnedIn") && static_cast<bool>(par >> "commanderGunTurnedIn");
     oModelName = par >> "commanderOpticsModel";
     _commanderOpticsModel = oModelName.GetLength() > 0 ? Shapes.New(::GetShapeName(oModelName), true, false) : nullptr;
     if (_commanderOpticsModel && _commanderOpticsModel->NLevels() > 0)
@@ -2403,6 +2411,7 @@ void TransportType::DeinitShape()
     _driverOpticsModel.Free();
     _gunnerOpticsModel.Free();
     _commanderOpticsModel.Free();
+    _commanderGunOpticsModel.Free();
     base::DeinitShape();
 }
 
