@@ -99,6 +99,7 @@ void AmmoType::Load(const ParamEntry& par)
     GET_PAR(hit);
     GET_PAR(indirectHit);
     GET_PAR(indirectHitRange);
+    explosionScale = par.FindEntry("explosionScale") ? static_cast<float>(par >> "explosionScale") : 1.0f;
     GET_PAR(minRange), GET_PAR(minRangeProbab);
     GET_PAR(midRange), GET_PAR(midRangeProbab);
     GET_PAR(maxRange), GET_PAR(maxRangeProbab);

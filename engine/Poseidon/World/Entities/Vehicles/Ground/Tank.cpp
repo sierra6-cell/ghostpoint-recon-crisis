@@ -283,6 +283,11 @@ void Tank::LimitCursorHard(CameraType camType, Vector3& dir) const
     }
 }
 
+float Tank::MortarSplashIn() const
+{
+    return Type()->_highAngle && _splashAt >= 0 ? _splashAt - Glob.time.toFloat() : -1000;
+}
+
 Matrix4 Tank::InsideCamera(CameraType camType) const
 {
     // (the commander out at his machine gun, aiming: his eye behind its sight,
@@ -1003,8 +1008,16 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
         _dropTime += deltaT;
         if (_dropTime >= Type()->_dropFireDelay)
         {
+            if (std::getenv("GPDBG_SHOT"))
+            {
+                const Vector3 d = GetWeaponDirection(_dropWeapon);
+                LOG_INFO(AI, "GPDBG mortar fires at {:.1f} {:.1f}, dir {:.3f} {:.3f} {:.3f} (elev {:.1f}, az {:.1f}), range set {:.0f}, charge {} {:.0f} m/s", Position().X(), Position().Z(), d.X(), d.Y(), d.Z(), std::asin(d.Y()) * 57.29578f, std::atan2(d.X(), d.Z()) * 57.29578f, _fcRange, _charge, _chargeSpeed);
+            }
             _dropFiring = true;
-            FireWeapon(_dropWeapon, _dropTarget);
+            if (FireWeapon(_dropWeapon, _dropTarget))
+            {
+                _splashAt = Glob.time.toFloat() + _flightTime;
+            }
             _dropFiring = false;
             _dropTime = -1;
             _dropTarget = nullptr;

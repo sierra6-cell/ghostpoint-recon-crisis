@@ -76,6 +76,7 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
             _dropTime = 0;
             _dropWeapon = weapon;
             _dropTarget = target;
+            return true; // (the round on its way: the trigger's pull answered)
         }
         return false;
     }
@@ -267,6 +268,7 @@ float Tank::HighAngleElevation(int weapon, float range, float dy) const
     }
     // (how far a round fired at `e` lands at the target's height: flown in steps
     // as ShotShell flies, its drag k v^2)
+    float flight = 0; // (the last one flown's time, s)
     auto reach = [&](float v0, float e)
     {
         float x = 0, y = 0, vx = v0 * std::cos(e), vy = v0 * std::sin(e);
@@ -278,6 +280,7 @@ float Tank::HighAngleElevation(int weapon, float range, float dy) const
             const float nx = x + vx * dt, ny = y + vy * dt;
             vx += ax * dt;
             vy += ay * dt;
+            flight = (i + 1) * dt;
             if (vy < 0 && ny <= dy)
             {
                 const float f = (y - dy) / std::max(y - ny, 1e-4f);
@@ -306,6 +309,7 @@ float Tank::HighAngleElevation(int weapon, float range, float dy) const
         }
         if (reach(v0, hi) > range)
         {
+            _flightTime = weapon == SelectedWeapon() ? flight : _flightTime;
             return hi;
         }
         for (int i = 0; i < 24; i++)
@@ -313,6 +317,8 @@ float Tank::HighAngleElevation(int weapon, float range, float dy) const
             const float mid = 0.5f * (lo + hi);
             (reach(v0, mid) > range ? lo : hi) = mid;
         }
+        reach(v0, 0.5f * (lo + hi));
+        _flightTime = weapon == SelectedWeapon() ? flight : _flightTime;
         return 0.5f * (lo + hi);
     }
     return -1;

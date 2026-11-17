@@ -1459,6 +1459,20 @@ void Transport::DrawMortarSight(float w, float h, float perRad)
     const float lh = 1.8f * sm, lw = lh * 0.55f;
     const float width = static_cast<float>(strlen(text)) * lw * 1.45f;
     DrawLabel(cx - width * 0.5f, cy + R * 0.72f, lw, lh, text, ink);
+    // the time of flight; the last round's splash counted down
+    {
+        const float tof = MortarFlightTime(), splash = MortarSplashIn();
+        if (splash > -3 && splash <= 5 * 60)
+        {
+            snprintf(text, sizeof(text), splash > 0 ? "SHOT OUT  SPLASH IN %.0f" : "SPLASH", splash);
+        }
+        else
+        {
+            snprintf(text, sizeof(text), "TIME OF FLIGHT %.0f S", std::max(tof, 0.0f));
+        }
+        const float wd = static_cast<float>(strlen(text)) * lw * 1.45f;
+        DrawLabel(cx - wd * 0.5f, cy - R * 0.8f, lw, lh, text, ink);
+    }
     if (magazine && magazine->_type)
     {
         snprintf(text, sizeof(text), "%s  %d", static_cast<const char*>(magazine->_type->GetDisplayName()),

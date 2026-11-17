@@ -2066,6 +2066,15 @@ bool EntityAI::FireShell(int weapon, Vector3Par offset, Vector3Par direction, Ta
     }
 
     Entity* shot = NewShot(this, type, nullptr);
+    // the round's own drag (its magazine's bulletAirFriction: a mortar bomb's,
+    // not a tank shell's default)
+    if (ShotShell* round = dyn_cast<ShotShell>(shot))
+    {
+        if (const ParamEntry* drag = aInfo->_parClass->FindEntry("bulletAirFriction"))
+        {
+            round->SetAirFriction(*drag);
+        }
+    }
     Vector3 wDirection(NoInit);
     DirectionModelToWorld(wDirection, direction);
     // a grenade launcher's sight set for range, the player looking through it:
@@ -2122,7 +2131,14 @@ bool EntityAI::FireShell(int weapon, Vector3Par offset, Vector3Par direction, Ta
     shot->DirectionModelToWorld(dir, dir);
     shot->SetOrient(dir, shot->DirectionUp());
     // final speed and position
-    shot->SetSpeed(_speed + shot->Direction() * aInfo->_initSpeed);
+    // (a mortar's: its charge's speed)
+    shot->SetSpeed(_speed + shot->Direction() * ShellInitSpeed(weapon, aInfo->_initSpeed));
+    if (std::getenv("GPDBG_SHOT"))
+    {
+        const ShotShell* round = dyn_cast<ShotShell>(shot);
+        LOG_INFO(AI, "GPDBG shell speed {:.0f} friction {:.6f} dir {:.3f} {:.3f} {:.3f}", shot->Speed().Size(),
+                 round ? round->AirFriction() : 0.0f, shot->Direction().X(), shot->Direction().Y(), shot->Direction().Z());
+    }
     shot->SetPosition(PositionModelToWorld(offset));
     GLOB_WORLD->AddFastVehicle(shot);
 

@@ -45,6 +45,8 @@ class AmmoType: public VehicleNonAIType
 
 	public:
 	float hit,indirectHit,indirectHitRange;
+	// (its burst's look, bigger than its blast alone makes it: config explosionScale)
+	float explosionScale = 1;
 	float minRange,minRangeProbab;
 	float midRange,midRangeProbab;
 	float maxRange,maxRangeProbab;

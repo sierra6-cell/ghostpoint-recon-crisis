@@ -1026,7 +1026,7 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
             if (landAlpha > 0.001)
             {
                 // crater visible - draw it
-                saturateMin(landAlpha, 2);
+                saturateMin(landAlpha, 2 * type->explosionScale);
                 // use smoke simulation for drawing
                 float scale = landAlpha * (GRandGen.RandomValue() * 0.3 + 0.8);
                 float alpha = 0.5 * landAlpha * (GRandGen.RandomValue() * 0.3 + 0.7);
@@ -1058,7 +1058,7 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
 
 #if 1
                 float distance2ToCamera = GScene->GetCamera()->Position().Distance2(transform.Position());
-                if (distance2ToCamera < Square(500))
+                if (distance2ToCamera < Square(500 * std::max(1.0f, type->explosionScale * 1.5f)))
                 {
                     int count = toIntFloor(landAlpha * (cannonShell ? 3 : 10));
                     while (--count >= 0)
@@ -1104,6 +1104,10 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
 void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit, Vector3Par pos, Vector3Par dir,
                                  const AmmoType* type, float hitScale)
 {
+    if (std::getenv("GPDBG_SHOT") && owner)
+    {
+        LOG_INFO(AI, "GPDBG burst at {:.1f} {:.1f} {:.1f}, {:.0f} m from its firer", pos.X(), pos.Y(), pos.Z(), owner->Position().Distance(pos));
+    }
     // a shell come down from above (artillery, a mortar bomb): the soldiers
     // round it scatter (not a tank's round, a grenade or a rocket fired flat)
     if (type && shot && type->explosive && type->indirectHitRange >= 4)

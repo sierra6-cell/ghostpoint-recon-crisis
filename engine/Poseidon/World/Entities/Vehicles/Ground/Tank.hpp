@@ -166,6 +166,9 @@ class Tank: public TankOrCar
 	// (the charge the tube is laid for, its speed, m/s: HighAngleElevation)
 	mutable int _charge = 0;
 	mutable float _chargeSpeed = 0;
+	// (the lay's time of flight, s; the last round's splash, game time, -1 none)
+	mutable float _flightTime = 0;
+	float _splashAt = -1;
 	int _dropWeapon = -1;
 	OLink<EntityAI> _dropTarget;
 	bool _dropFiring = false;
@@ -268,6 +271,8 @@ class Tank: public TankOrCar
 	float HighAngleElevation(int weapon, float range, float dy) const;
 	float ShellInitSpeed(int weapon, float speed) const override;
 	int MortarCharge() const override { return Type()->_highAngle ? _charge : -1; }
+	float MortarFlightTime() const override { return Type()->_highAngle ? _flightTime : -1; }
+	float MortarSplashIn() const override;
 
 	float OutsideCameraDistance( CameraType camType ) const override {return 25;}
 	Matrix4 TurretTransform() const;

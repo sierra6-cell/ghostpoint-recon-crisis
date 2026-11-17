@@ -1061,6 +1061,8 @@ protected:
 	void DrawMortarSight(float w, float h, float perRad);
 	// (a mortar's charge for its lay, 0 the least; -1 none)
 	virtual int MortarCharge() const { return -1; }
+	virtual float MortarFlightTime() const { return -1; }
+	virtual float MortarSplashIn() const { return -1000; }
 	void DrawPilotSight();
 	// the AH-1F's head-up display (pilotSight 3), drawn with DrawPilotSight's
 	// projection and its lines clipped to the glass

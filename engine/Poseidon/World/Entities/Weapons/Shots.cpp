@@ -353,6 +353,33 @@ float Missile::GetMaxPredictionTime(NetworkMessageContext& ctx) const
 }
 
 const float MinExplosion = 0.25;
+// A round's dust and smoke thrown up where it bursts (config burstDust: a
+// smoke round's class, put down there for its smokeTime): a mortar bomb's,
+// seen from afar.
+static void SpawnBurstDust(EntityAI* parent, const AmmoType* type, Vector3Par pos)
+{
+    const ParamEntry* dust = type ? type->GetParamEntry().FindEntry("burstDust") : nullptr;
+    if (!dust || !GLandscape)
+    {
+        return;
+    }
+    Ref<VehicleNonAIType> t = VehicleTypes.New(RStringB(*dust));
+    const AmmoType* cloud = dynamic_cast<AmmoType*>(t.GetRef());
+    Shot* puff = cloud ? NewShot(parent, cloud, nullptr) : nullptr;
+    if (std::getenv("GPDBG_SHOT"))
+    {
+        LOG_INFO(AI, "GPDBG burst dust {} ({})", static_cast<const char*>(RStringB(*dust)), puff ? "made" : "failed");
+    }
+    if (!puff)
+    {
+        return;
+    }
+    Matrix4 at(MIdentity);
+    at.SetPosition(Vector3(pos.X(), GLandscape->SurfaceYAboveWater(pos.X(), pos.Z()) + 0.2f, pos.Z()));
+    puff->SetTransform(at);
+    puff->SetSpeed(VZero);
+    GLOB_WORLD->AddFastVehicle(puff);
+}
 const float MaxExplosion = 1;
 
 DEFINE_FAST_ALLOCATOR(PipeBomb)
@@ -1130,6 +1157,12 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                         Vector3 ePos = pos;
                         float size = Type()->hit * 0.001;
                         saturate(size, MinExplosion, MaxExplosion);
+                        // (a round with a bigger burst than its hit alone: a mortar bomb's)
+                        if (Type()->explosionScale > 1)
+                        {
+                            size = std::min((Type()->hit + 2 * Type()->indirectHit) * 0.003f, MaxExplosion) *
+                                   Type()->explosionScale;
+                        }
                         if (EffectTuning::IsCannonShell(*Type()))
                         {
                             size = EffectTuning::CannonFlashSize;
@@ -1138,6 +1171,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                         explosion->SetPosition(ePos);
                         GLOB_WORLD->AddAnimal(explosion);
                         GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
+                        SpawnBurstDust(_parent, Type(), ePos);
                     }
                     // a bullet in a soldier: a wound where it went in
                     Object* struck = info.object;
@@ -1192,10 +1226,20 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                 if (IsLocal() && _travelled + (position - lPos).Size() >= _armDistance)
                 {
                     Vector3 exploPos = position;
+                    if (std::getenv("GPDBG_SHOT"))
+                    {
+                        LOG_INFO(AI, "GPDBG ground burst {} explosive {} dust {}", static_cast<const char*>(Type()->GetName()), Type()->explosive, Type()->GetParamEntry().FindEntry("burstDust") != nullptr);
+                    }
                     if (Type()->explosive)
                     {
                         float size = Type()->hit * 0.003;
                         saturate(size, MinExplosion, MaxExplosion);
+                        // (a round with a bigger burst than its hit alone: a mortar bomb's)
+                        if (Type()->explosionScale > 1)
+                        {
+                            size = std::min((Type()->hit + 2 * Type()->indirectHit) * 0.003f, MaxExplosion) *
+                                   Type()->explosionScale;
+                        }
                         if (EffectTuning::IsCannonShell(*Type()))
                         {
                             size = EffectTuning::CannonFlashSize;
@@ -1204,6 +1248,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                         explosion->SetPosition(exploPos);
                         GLOB_WORLD->AddAnimal(explosion);
                         GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
+                        SpawnBurstDust(_parent, Type(), exploPos);
                     }
                     NotePlayerImpact(_parent, position);
                     GLandscape->ExplosionDammage(_parent, this, nullptr, position, VUp, Type());
@@ -2137,7 +2182,7 @@ SmokeShell::SmokeShell(EntityAI* parent, const AmmoType* type) : base(parent, ty
     _smoke.Load(cls >> "Smoke");
     _smoke.SetColor(GetColor(cls >> "smokeColor"));
     _onImpact = cls.FindEntry("smokeOnImpact") && static_cast<bool>(cls >> "smokeOnImpact");
-    if (_onImpact && cls.FindEntry("smokeTime"))
+    if (cls.FindEntry("smokeTime"))
     {
         _timeToLive = cls >> "smokeTime";
     }
