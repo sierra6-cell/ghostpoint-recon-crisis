@@ -6879,8 +6879,8 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         bool out;      // the turned-out one (half round, working), else the stowed one (as modelled)
     };
     std::vector<NsvTri> nsvTris;
-    MLOD::WriterLod::Point nsvMuzzle{}, nsvPivot{}, irCommander{}, irGunner{};
-    bool hasIrCommander = false, hasIrGunner = false;
+    MLOD::WriterLod::Point nsvMuzzle{}, nsvPivot{}, irCommander{}, irGunner{}, gunnerSightView{};
+    bool hasIrCommander = false, hasIrGunner = false, hasGunnerSightView = false;
     {
         const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "t72.blend";
         MLOD::WriterLod::Point* cupola = memory ? pointOf(*memory, "osavelitele") : nullptr;
@@ -7021,6 +7021,10 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                 else if (name == "ir_light_turret")
                 {
                     irGunner = e, hasIrGunner = true;
+                }
+                else if (name == "gunnersightview")
+                {
+                    gunnerSightView = e, hasGunnerSightView = true;
                 }
             }
             std::cout << "  T-72: the commander's NSV (" << nsvTris.size() << " triangles)"
@@ -7644,6 +7648,13 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         if (hasIrGunner)
         {
             addPoint("ir gunner", irGunner, {"otocvez", "otochlaven"});
+        }
+        // (the gunner's sight's view from the user's GunnerSightView: his own
+        // point moved, still with the turret and the gun)
+        if (MLOD::WriterLod::Point* view = hasGunnerSightView ? pointOf(*memory, "gunnerview") : nullptr)
+        {
+            *view = gunnerSightView;
+            std::cout << "  T-72: the gunner's sight looks out from the user's GunnerSightView" << std::endl;
         }
     }
     auto bytes = MLOD::WriteMlod(lods);
@@ -10942,12 +10953,39 @@ for ob, level in jobs:
         ob.modifiers.remove(mod)
 with open(out, "w") as f:
     f.write("\n".join(lines) + "\n")
+for ob in scene.objects:
+    if ob.type == 'EMPTY' and not ob.hide_render:
+        p = ob.matrix_world.translation
+        lines.append("E %s %r %r %r" % (ob.name.replace(" ", "_"), p.x, p.y, p.z))
+with open(out, "a") as f:
+    f.write("\n".join(l for l in lines if l.startswith("E ")) + "\n")
 print("VEHDUMP", len(meshes), "objects")
 )PY";
 
+// What an edited vehicle's added parts are (BuildEditedVehicle): objects (by
+// name, lower case, its start) in these selections instead of their vertex
+// groups (the T-80's NSVT turning with the cupola, the BRM-1K's radar with the
+// turret); empties (lower case) as memory points (moved there, the stock
+// memory's, else added in these selections); the commander's machine gun's
+// object: its muzzle and bore ("usti nsv", "konec nsv"), the gun pointing ahead
+struct EditedExtras
+{
+    std::vector<std::pair<std::string, std::vector<std::string>>> parts;
+    struct Point
+    {
+        std::string empty, point;
+        std::vector<std::string> with;
+    };
+    std::vector<Point> points;
+    std::string commanderGun;
+    std::vector<std::string> commanderGunWith;
+    std::string commanderGunMount; // (its elevation's axis on its top: osahlavnevelitele)
+};
+
 bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* blendName,
                         const char* stockPbo, const char* stockName, const char* outName, const char* label,
-                        const std::vector<std::string>& own, bool staticObject = false)
+                        const std::vector<std::string>& own, bool staticObject = false,
+                        const EditedExtras* extras = nullptr)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
     fs::path blend;
@@ -11025,6 +11063,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     };
     std::vector<Object> objects;
     std::map<int, std::pair<std::string, std::string>> textures;
+    std::map<std::string, GR::Vec3> empties; // (lower case)
     {
         std::ifstream in(dump);
         std::string line;
@@ -11052,6 +11091,14 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                     Object o;
                     ls >> o.lod >> o.name;
                     objects.push_back(std::move(o));
+                    break;
+                }
+                case 'E':
+                {
+                    std::string name;
+                    GR::Vec3 p;
+                    ls >> name >> p.x >> p.y >> p.z;
+                    empties[Lower(name)] = p;
                     break;
                 }
                 case 'V':
@@ -11121,11 +11168,24 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         if (auto it = textures.find(n); it != textures.end())
         {
             result = it->second.first;
-            if (!it->second.second.empty() && fs::exists(it->second.second))
+            // (a picture the .blend points elsewhere for: the models folder's of its name)
+            fs::path picture = it->second.second;
+            if (!picture.empty() && !fs::exists(picture))
+            {
+                std::error_code ec2;
+                for (const auto& entry : fs::directory_iterator(GModelFolder, ec2))
+                {
+                    if (Lower(entry.path().filename().string()) == Lower(picture.filename().string()))
+                    {
+                        picture = entry.path();
+                    }
+                }
+            }
+            if (!picture.empty() && fs::exists(picture))
             {
                 const std::string name = std::string(outName) + "_" + std::to_string(n);
                 fs::create_directories(staging / "v");
-                const Poseidon::Image img = Poseidon::Image::FromFile(it->second.second).ToRGBA();
+                const Poseidon::Image img = Poseidon::Image::FromFile(picture.string()).ToRGBA();
                 if (Poseidon::PAAEncoder::WritePAA((staging / "v" / (name + ".paa")).string(), img,
                                                    Poseidon::PixelFormat::DXT1))
                 {
@@ -11160,6 +11220,8 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     std::sort(blendLods.begin(), blendLods.end());
     std::sort(stockLods.begin(), stockLods.end());
     int replaced = 0;
+    GR::Vec3 usedCentre{0, 0, 0};
+    std::vector<MLOD::WriterLod::Point> gunPoints, mountPoints; // (the commander's gun's and mount's, the finest LOD's)
     for (auto& lod : lods)
     {
         if (lod.resolution >= 1000)
@@ -11213,6 +11275,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             firstCentre = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
         }
         const GR::Vec3 centre = firstCentre;
+        usedCentre = centre;
         MLOD::WriterLod out;
         out.resolution = lod.resolution;
         out.properties = lod.properties;
@@ -11235,17 +11298,41 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             const int base = static_cast<int>(out.points.size());
             const std::string objectName = Lower(o->name);
             const bool ownPart = std::find(own.begin(), own.end(), objectName) != own.end();
+            const std::vector<std::string>* partSelections = nullptr;
+            for (size_t k = 0; extras && k < extras->parts.size(); k++)
+            {
+                if (objectName.rfind(extras->parts[k].first, 0) == 0)
+                {
+                    partSelections = &extras->parts[k].second;
+                }
+            }
+            const bool gun = extras && !extras->commanderGun.empty() && objectName.rfind(extras->commanderGun, 0) == 0;
+            const bool mount = extras && !extras->commanderGunMount.empty() &&
+                               objectName.rfind(extras->commanderGunMount, 0) == 0;
             for (size_t v = 0; v < o->points.size(); v++)
             {
                 const GR::Vec3& p = o->points[v];
                 out.points.push_back({p.x + centre.x, p.z + centre.y, p.y + centre.z, 0});
+                if (gun && rank == 0)
+                {
+                    gunPoints.push_back(out.points.back());
+                }
+                if (mount && rank == 0)
+                {
+                    mountPoints.push_back(out.points.back());
+                }
                 weights.emplace_back();
                 for (const auto& [g, w] : o->weights[v])
                 {
-                    if (g < static_cast<int>(o->groups.size()) && o->groups[g].rfind("proxy:", 0) != 0)
+                    if (!partSelections && g < static_cast<int>(o->groups.size()) &&
+                        o->groups[g].rfind("proxy:", 0) != 0)
                     {
                         weights.back()[selection(o->groups[g])] = w;
                     }
+                }
+                for (size_t k = 0; partSelections && k < partSelections->size(); k++)
+                {
+                    weights.back()[selection((*partSelections)[k])] = 1.0f;
                 }
                 if (ownPart)
                 {
@@ -11507,6 +11594,96 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         lods.push_back(geometry(MLOD::LodFireGeometry, false));
         lods.push_back(geometry(MLOD::LodViewGeometry, false));
     }
+    // the memory points the added parts bring (the empties, the gun's muzzle)
+    MLOD::WriterLod* memory = nullptr;
+    for (auto& lod : lods)
+    {
+        memory = lod.resolution > 0.9e15f && lod.resolution < 1.1e15f ? &lod : memory;
+    }
+    if (extras && memory && replaced > 0)
+    {
+        auto put = [&](const std::string& name, const MLOD::WriterLod::Point& at, const std::vector<std::string>& with)
+        {
+            for (auto& sel : memory->selections)
+            {
+                if (Lower(sel.name) != name)
+                {
+                    continue;
+                }
+                bool moved = false;
+                for (size_t p = 0; p < sel.pointWeights.size() && p < memory->points.size(); p++)
+                {
+                    if (sel.pointWeights[p] > 0)
+                    {
+                        memory->points[p] = at;
+                        moved = true;
+                    }
+                }
+                if (moved)
+                {
+                    return;
+                }
+            }
+            const size_t index = memory->points.size();
+            memory->points.push_back(at);
+            for (auto& sel : memory->selections)
+            {
+                sel.pointWeights.resize(index + 1, 0.0f);
+                if (std::find(with.begin(), with.end(), Lower(sel.name)) != with.end())
+                {
+                    sel.pointWeights[index] = 1;
+                }
+            }
+            MLOD::WriterSelection point;
+            point.name = name;
+            point.pointWeights.assign(index + 1, 0.0f);
+            point.pointWeights[index] = 1;
+            point.faces.assign(memory->faces.size(), false);
+            memory->selections.push_back(point);
+        };
+        for (const auto& p : extras->points)
+        {
+            if (auto it = empties.find(p.empty); it != empties.end())
+            {
+                const GR::Vec3& e = it->second;
+                put(p.point, {e.x + usedCentre.x, e.z + usedCentre.y, e.y + usedCentre.z, 0}, p.with);
+                std::cout << "  " << label << ": " << p.point << " at the empty " << p.empty << std::endl;
+            }
+        }
+        if (!gunPoints.empty())
+        {
+            // (its muzzle: its barrel's far end, ahead (-z); its bore along it)
+            float front = FLT_MAX;
+            for (const auto& p : gunPoints)
+            {
+                front = std::min(front, p.z);
+            }
+            float sx = 0, sy = 0;
+            int n = 0;
+            for (const auto& p : gunPoints)
+            {
+                if (p.z < front + 0.02f)
+                {
+                    sx += p.x, sy += p.y, n++;
+                }
+            }
+            const MLOD::WriterLod::Point muzzle{sx / std::max(n, 1), sy / std::max(n, 1), front, 0};
+            put("usti nsv", muzzle, extras->commanderGunWith);
+            put("konec nsv", {muzzle.x, muzzle.y, muzzle.z + 0.8f, 0}, extras->commanderGunWith);
+            std::cout << "  " << label << ": the commander's gun's muzzle (" << gunPoints.size() << " points)"
+                      << std::endl;
+        }
+        if (!mountPoints.empty())
+        {
+            MLOD::WriterLod::Point lo{FLT_MAX, FLT_MAX, FLT_MAX, 0}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX, 0};
+            for (const auto& p : mountPoints)
+            {
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z), 0};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z), 0};
+            }
+            put("osahlavnevelitele", {(lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2, 0}, extras->commanderGunWith);
+        }
+    }
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -11515,7 +11692,33 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     return true;
 }
 bool GUralCmdBuilt = false, GTruck5tCmdBuilt = false, GBrm1Built = false, GSandbagsBuilt = false,
-     GCamoMgBuilt = false;
+     GCamoMgBuilt = false, GT80Built = false;
+
+// The BRM-1K's radar (stowed and up) and the antenna on its turret turning
+// with the turret
+const EditedExtras Brm1Extras{{{"brm-1_radar_deployed", {"otocvez"}},
+                               {"brm-1_radar_stowed", {"otocvez"}},
+                               {"brm-1_turret_antenna", {"otocvez"}}},
+                              {},
+                              "",
+                              {},
+                              ""};
+// The T-80B with the user's NSVT on the commander's cupola (t80.blend: AAMG
+// elevating, MG_Mount, AmmoBox, Round4.. turning with the cupola), his infrared
+// light by it (t80_MG_IR_Light), the empties: the lights' (CommanderIRLight,
+// MainTurretIR_light: the main gun's), where the gunner's sight looks out from
+// (GunnerSightView)
+const EditedExtras T80Extras{{{"aamg", {"otocvez", "otocvelitele", "otochlavenvelitele"}},
+                              {"mg_mount", {"otocvez", "otocvelitele"}},
+                              {"ammobox", {"otocvez", "otocvelitele", "otochlavenvelitele"}},
+                              {"round", {"otocvez", "otocvelitele", "otochlavenvelitele"}},
+                              {"t80_mg_ir_light", {"otocvez", "otocvelitele"}}},
+                             {{"commanderirlight", "ir commander", {"otocvez", "otocvelitele", "otochlavenvelitele"}},
+                              {"mainturretir_light", "ir gunner", {"otocvez", "otochlaven"}},
+                              {"gunnersightview", "gunnerview", {"otocvez", "otochlaven"}}},
+                             "aamg",
+                             {"otocvez", "otocvelitele", "otochlavenvelitele"},
+                             "mg_mount"};
 
 bool BuildTankSightOverlay(const fs::path& data3d)
 {
@@ -11940,7 +12143,9 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                                           {"truck5tcmd_collapsed", "truck5tcmd_deployed"});
     GBrm1Built = BuildEditedVehicle(cwaDir, data3d, staging, "brm1.blend", "BMP2.pbo", "bmp2", "gr_brm1", "BRM-1K",
                                     {"antenna_collapsed", "antenna_deployed", "brm-1_radar_deployed",
-                                     "brm-1_radar_stowed"});
+                                     "brm-1_radar_stowed"}, false, &Brm1Extras);
+    GT80Built = BuildEditedVehicle(cwaDir, data3d, staging, "t80.blend", "", "t80", "gr_t80", "T-80B", {}, false,
+                                   &T80Extras);
     // the sandbag wall and the camouflaged MG position (the stock small shed's,
     // edited: statics of their own)
     GSandbagsBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
@@ -20251,7 +20456,9 @@ void SetupMod(CLI::App& gr)
                                        {"truck5tcmd_collapsed", "truck5tcmd_deployed"});
                     BuildEditedVehicle(cwaDir, out, staging, "brm1.blend", "BMP2.pbo", "bmp2", "gr_brm1", "BRM-1K",
                                        {"antenna_collapsed", "antenna_deployed", "brm-1_radar_deployed",
-                                        "brm-1_radar_stowed"});
+                                        "brm-1_radar_stowed"}, false, &Brm1Extras);
+                    BuildEditedVehicle(cwaDir, out, staging, "t80.blend", "", "t80", "gr_t80", "T-80B", {}, false,
+                                       &T80Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
                                        "gr_sandbags", "Sandbags", {}, true);
                     BuildEditedVehicle(cwaDir, out, staging, "Camo_MG_position.blend", "", "pristresek_mensi",
@@ -21745,8 +21952,28 @@ void SetupMod(CLI::App& gr)
                                  "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
                                  "\t\t\tinitFov=0.158;\n\t\t\tminFov=0.0787;\n\t\t\tmaxFov=0.158;\n\t\t\tnightFov=0.127;\n"
                                  "\t\t\tdiscreteZoom=1;\n\t\t};\n"
-                                 "\t\tmagazines[]={\"Heat120\",\"Shell120\",\"GR_Svir120\","
-                                 "\"MachineGun12_7\"};\n\t};\n"
+                                 ;
+                        if (!GT80Built)
+                        {
+                            final << "\t\tmagazines[]={\"Heat120\",\"Shell120\",\"GR_Svir120\",\"MachineGun12_7\"};\n";
+                        }
+                        // the user's T-80B (t80.blend: T80Extras): the commander's NSVT, his
+                        // cupola's gun elevating to 60 degrees for helicopters, as the T-72's
+                        if (GT80Built)
+                        {
+                            final << "\t\tmodel=\"gr_t80\";\n"
+                                     "\t\tweapons[]={\"Gun120\",\"MachineGun12_7\",\"GR_NSVT\"};\n"
+                                     "\t\tmagazines[]={\"Heat120\",\"Shell120\",\"GR_Svir120\",\"MachineGun12_7\","
+                                     "\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\",\"GR_NSVT\"};\n"
+                                     "\t\tcommanderWeapon=\"GR_NSVT\";\n"
+                                     "\t\tclass ComTurret\n\t\t{\n\t\t\tturretAxis=\"OsaVelitele\";\n"
+                                     "\t\t\tgunAxis=\"OsaHlavneVelitele\";\n"
+                                     "\t\t\tsoundServo[]={\"Vehicles\\\\gun_elevate\",0.000316228,1.2};\n"
+                                     "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n"
+                                     "\t\t\tminElev=-6;\n\t\t\tmaxElev=60;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
+                                     "\t\t\tbody=\"OtocVelitele\";\n\t\t\tgun=\"OtocHlavenVelitele\";\n\t\t};\n";
+                        }
+                        final << "\t};\n"
                                  "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t\tstabilization=0;\n\t};\n"
                                  "\tclass M2StaticMG: M113\n\t{\n\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n\t};\n";
                         // the BRDM-2 with its BPU turret (brdm2.blend: BuildBrdm2): the KPVT
@@ -22120,7 +22347,13 @@ void SetupMod(CLI::App& gr)
                                  "\tclass gr_truck5t_cmd: Default\n\t{\n\t\tsections[]={\"truck5tcmd_collapsed\","
                                  "\"truck5tcmd_deployed\"};\n\t};\n"
                                  "\tclass gr_brm1: Default\n\t{\n\t\tsections[]={\"antenna_collapsed\",\"antenna_deployed\","
-                                 "\"brm-1_radar_deployed\",\"brm-1_radar_stowed\"};\n\t};\n};\n";
+                                 "\"brm-1_radar_deployed\",\"brm-1_radar_stowed\"};\n\t};\n";
+                        // (the user's T-80B: a tank's sections, as the stock t80's)
+                        if (GT80Built)
+                        {
+                            final << "\tclass gr_t80: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\"};\n\t};\n";
+                        }
+                        final << "};\n";
                         std::ofstream(bin / "config-final.cpp") << final.str();
                     }
                     const fs::path overlay = stagingRoot / "stock_classes.cpp";

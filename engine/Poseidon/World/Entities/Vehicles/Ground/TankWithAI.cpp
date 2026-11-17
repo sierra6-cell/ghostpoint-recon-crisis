@@ -57,7 +57,7 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
     {
         return false;
     }
-    if (!IsFireEnabled())
+    if (weapon == CommanderGunSlot() ? !CommanderUnit() : !IsFireEnabled())
     {
         return false;
     }

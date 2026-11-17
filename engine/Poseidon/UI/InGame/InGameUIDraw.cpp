@@ -1431,6 +1431,10 @@ void InGameUI::DrawUnitInfo(EntityAI* vehicle)
     int weapon = vehicle->SelectedWeapon();
     int ValidateWeapon(EntityAI * vehicle, int weapon);
     weapon = ValidateWeapon(vehicle, weapon);
+    if (transport && transport->AtCommanderGun(unit))
+    {
+        weapon = transport->CommanderGunSlot();
+    }
     if (weapon >= 0 && weapon < vehicle->NMagazineSlots())
     {
         // non-default weapon is always shown

@@ -929,6 +929,11 @@ protected:
 	bool CommanderGunTurnedIn() const;
 	// (out at his own machine gun: the commander turned out, the vehicle with one)
 	bool CommanderOutAtGun() const {return CommanderGunSlot() >= 0 && !IsCommanderHidden();}
+	// (this unit the commander, at his own machine gun: out at it, or at it from inside)
+	bool AtCommanderGun(const AIUnit* unit) const
+	{
+		return unit && unit == CommanderUnit() && CommanderGunSlot() >= 0 && (!IsCommanderHidden() || _commanderGunStation);
+	}
 	void DrawCollimatorSight(float w, float h, float perRad);
 	void DrawHeliGunnerSight(float w, float h, float perRad);
 	bool HeliGunnerSight() const override {return Type()->_fireControl >= 11 && Type()->_fireControl <= 13;}

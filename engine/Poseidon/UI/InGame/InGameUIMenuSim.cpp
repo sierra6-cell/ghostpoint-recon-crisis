@@ -533,7 +533,7 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
     }
 #endif
 
-    if (IsManual(vehicle, unit) && (isCommander || isGunnerFire))
+    if (IsManual(vehicle, unit) && (isCommander || isGunnerFire) && !(transport && transport->AtCommanderGun(unit)))
     {
         // only commander can toggle weapons
         int weapon = vehicle->SelectedWeapon();
@@ -937,6 +937,12 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             }
         }
 
+        if (std::getenv("GPDBG_COMFIRE") && transport)
+        {
+            LOG_INFO(AI, "GPDBG comfire mouseL {} fire {} action {} manual {} strategy {} isGunner {} commander {} hidden {}",
+                     input.GetMouseL(), input.GetFire(), input.GetAction(UAFire), transport->IsManualFire(),
+                     ModeIsStrategy(_mode), isGunner, unit == transport->CommanderUnit(), transport->IsCommanderHidden());
+        }
         if (std::getenv("GP_TEST_COMFIRE") && transport)
         {
             static float lastLog = -10;
@@ -957,7 +963,6 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             {
                 heli->DropFlares();
             }
-
             else if (unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0 &&
                      transport->CommanderGunTurnedIn()) // (the T-80's: the T-72's fired only turned out)
             {
