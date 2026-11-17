@@ -1551,8 +1551,75 @@ void Transport::Refuel(float ammount)
     ConsumeFuel(-ammount);
 }
 
+bool Transport::CanDeploy() const
+{
+    return Type()->_deployTime > 0;
+}
+
+bool Transport::DeployGroundFlat(float* slopeOut) const
+{
+    // (the ground at its four corners: its steepest fall along and across)
+    const Vector3 c = Position();
+    const Vector3 along = Direction() * 3.0f, across = DirectionAside() * 1.5f;
+    const float hf = GLandscape->SurfaceY(c.X() + along.X(), c.Z() + along.Z());
+    const float hb = GLandscape->SurfaceY(c.X() - along.X(), c.Z() - along.Z());
+    const float hl = GLandscape->SurfaceY(c.X() - across.X(), c.Z() - across.Z());
+    const float hr = GLandscape->SurfaceY(c.X() + across.X(), c.Z() + across.Z());
+    const float slope = std::max(std::atan2(std::fabs(hf - hb), 6.0f), std::atan2(std::fabs(hl - hr), 3.0f)) * 57.29578f;
+    if (slopeOut)
+    {
+        *slopeOut = slope;
+    }
+    return slope <= 5.0f;
+}
+
+void Transport::StartDeploy(bool deploy, AIUnit* unit)
+{
+    if (!CanDeploy() || _deployProgress >= 0 || deploy == _deployed)
+    {
+        return;
+    }
+    const bool player = unit && unit->IsPlayer();
+    if (deploy)
+    {
+        float slope = 0;
+        if (Speed().Size() > 0.5f)
+        {
+            if (player)
+            {
+                GlobalShowMessage(3000, "Stop first to set it up.");
+            }
+            return;
+        }
+        if (!DeployGroundFlat(&slope))
+        {
+            if (player)
+            {
+                GlobalShowMessage(3000, "The ground is too steep to set it up here (%.0f degrees).", slope);
+            }
+            return;
+        }
+    }
+    _deployGoal = deploy;
+    _deployProgress = 0;
+    if (player)
+    {
+        GlobalShowMessage(3000, deploy ? "Setting up..." : "Packing up...");
+    }
+}
+
 void Transport::Simulate(float deltaT, SimulationImportance prec)
 {
+    // set up or packed up where it stands
+    if (_deployProgress >= 0 && Type()->_deployTime > 0)
+    {
+        _deployProgress += deltaT / Type()->_deployTime;
+        if (_deployProgress >= 1)
+        {
+            _deployed = _deployGoal;
+            _deployProgress = -1;
+        }
+    }
     // turn in / turn out
     const float turnInOutSpeed = 1.0;
     if (_commanderHiddenWanted > _commanderHidden)
@@ -1735,6 +1802,24 @@ void Transport::Animate(int level)
         GetType()->_dashboard.Hide(_shape, level);
     }
 
+    // set up or on the road: its masts (and net, and radar) up halfway through
+    // setting it up, down halfway through packing it up
+    {
+        const TransportType* type = Type();
+        if (type->_deployShow.Size() > 0 || type->_deployHide.Size() > 0)
+        {
+            const bool up = _deployProgress >= 0 ? (_deployGoal ? _deployProgress >= 0.5f : _deployProgress < 0.5f)
+                                                 : _deployed;
+            for (int i = 0; i < type->_deployShow.Size(); i++)
+            {
+                up ? type->_deployShow[i].Unhide(_shape, level) : type->_deployShow[i].Hide(_shape, level);
+            }
+            for (int i = 0; i < type->_deployHide.Size(); i++)
+            {
+                up ? type->_deployHide[i].Hide(_shape, level) : type->_deployHide[i].Unhide(_shape, level);
+            }
+        }
+    }
     bool on = (toInt(2.0 * (_showDmgValid - Glob.time)) % 2) != 0;
     if (_showDmg && on)
     {

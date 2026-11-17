@@ -587,6 +587,11 @@ class TransportType: public VehicleType
 	// collimator (config commanderGunOpticsModel); fired from inside as well
 	// (commanderGunTurnedIn: the T-80's, not the T-72's))
 	Ref<LODShapeWithShadow> _commanderGunOpticsModel;
+	// (a vehicle set up where it stands, the command trucks and the BRM-1:
+	// deployShow[] its parts shown set up (the masts, the radar, the net),
+	// deployHide[] those shown on the road (stowed); deployTime s either way)
+	AutoArray<AnimationSection> _deployShow, _deployHide;
+	float _deployTime = 0;
 	bool _commanderGunTurnedIn = false;
 
 	RefArray<VehicleType> _typicalCargo;
@@ -895,6 +900,21 @@ protected:
 	// the commander at his own gun turned in (the F key: the T-80's NSVT, aimed
 	// and fired from inside), not laying the main gun
 	bool _commanderGunStation = false;
+	// set up where it stands (TransportType::_deployTime): done, or how far
+	// it has got setting up or packing up (0 to 1; -1 neither)
+	bool _deployed = false;
+	bool _deployGoal = false;
+	float _deployProgress = -1;
+	public:
+	bool CanDeploy() const;
+	// (set up, or setting up or packing up: it stays where it is)
+	bool Deployed() const {return _deployed || _deployProgress >= 0;}
+	bool IsDeployedFully() const {return _deployed && _deployProgress < 0;}
+	// set up (or packed up) at once (scripts, the campaign)
+	void SetDeployed(bool deployed) {_deployed = deployed; _deployGoal = deployed; _deployProgress = -1;}
+	// the ground under it level enough to set it up (its slope, degrees)
+	bool DeployGroundFlat(float* slope = nullptr) const;
+	void StartDeploy(bool deploy, AIUnit* unit);
 	bool CommanderAtGunStation() const {return _commanderGunStation;}
 	void ToggleCommanderGunStation() {_commanderGunStation = !_commanderGunStation;}
 	bool CommanderGunTurnedIn() const;

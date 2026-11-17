@@ -775,6 +775,11 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
     {
         _engineOff = true;
     }
+    // (set up where it stands: braked)
+    if (Deployed())
+    {
+        _thrustWanted = 0, _pilotBrake = true;
+    }
     if (_engineOff)
     {
         _thrustWanted = 0;

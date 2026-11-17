@@ -336,6 +336,8 @@ const EnumName* Foundation::GetEnumNames(UIActionType dummy)
 
                                              EnumName(ATDeployWeapon, "DEPLOY WEAPON"),
                                              EnumName(ATPackWeapon, "PACK WEAPON"),
+                                             EnumName(ATDeployVehicle, "DEPLOY VEHICLE"),
+                                             EnumName(ATStowVehicle, "STOW VEHICLE"),
 
                                              EnumName()};
     return UIActionNames;
@@ -2115,6 +2117,30 @@ static bool NameInList(const ParamEntry& cfg, const char* name)
 void TransportType::InitShape()
 {
     base::InitShape();
+
+    _deployShow.Clear();
+    _deployHide.Clear();
+    _deployTime = 0;
+    if (_par)
+    {
+        const ParamEntry& par = *_par;
+        for (const char* key : {"deployShow", "deployHide"})
+        {
+            if (const ParamEntry* list = par.FindEntry(key))
+            {
+                for (int i = 0; i < list->GetSize(); i++)
+                {
+                    AnimationSection part;
+                    part.Init(_shape, RStringB((*list)[i]), nullptr);
+                    (key[6] == 'S' ? _deployShow : _deployHide).Add(part);
+                }
+            }
+        }
+        if (par.FindEntry("deployTime"))
+        {
+            _deployTime = par >> "deployTime";
+        }
+    }
 
     for (int level = 0; level < _shape->NLevels(); level++)
     {

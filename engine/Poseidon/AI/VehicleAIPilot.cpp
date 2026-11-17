@@ -984,6 +984,14 @@ RString EntityAI::GetActionName(const UIAction& action)
     {
         return crew;
     }
+    if (action.type == ATDeployVehicle)
+    {
+        return RString("Set up (deploy)");
+    }
+    if (action.type == ATStowVehicle)
+    {
+        return RString("Pack up for the road");
+    }
     return RString("Unknown action") + Foundation::FindEnumName(action.type);
 }
 

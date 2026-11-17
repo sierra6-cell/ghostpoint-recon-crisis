@@ -375,6 +375,12 @@ void Transport::PerformAction(const UIAction& action, AIUnit* unit)
         case ATTurnOut:
             HidePerson(unit->GetPerson(), 0.0);
             return;
+        case ATDeployVehicle:
+            StartDeploy(true, unit);
+            return;
+        case ATStowVehicle:
+            StartDeploy(false, unit);
+            return;
     }
     base::PerformAction(action, unit);
 }
@@ -388,6 +394,18 @@ void Transport::GetActions(UIActions& actions, AIUnit* unit, bool now)
     }
     // a set-up crew-served weapon: "Pack up"
     CrewServed::AddVehicleActions(this, actions, unit);
+    // a command vehicle: set up where it stands, or packed up (its crew, or
+    // a man beside it)
+    if (CanDeploy() && _deployProgress < 0 && !IsDammageDestroyed())
+    {
+        const bool aboard = unit->GetVehicleIn() == this;
+        const bool beside = unit->IsFreeSoldier() && unit->GetPerson() &&
+                            unit->GetPerson()->Position().Distance2(Position()) < Square(8);
+        if (aboard || beside)
+        {
+            actions.Add(_deployed ? ATStowVehicle : ATDeployVehicle, this, 0.4f, 0, true, true);
+        }
+    }
 
     if (unit->IsFreeSoldier())
     {

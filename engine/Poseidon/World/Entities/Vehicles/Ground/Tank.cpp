@@ -1072,7 +1072,7 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
     {
         _engineOff = true, _pilotBrake = true;
     }
-    if (_engineOff)
+    if (_engineOff || Deployed())
     {
         _thrustLWanted = _thrustRWanted = 0, _pilotBrake = true;
     }

@@ -73,4 +73,6 @@ DEFINE_ENUM_BEG(UIActionType)
 	ATUseMagazine,
 	ATDeployWeapon, // set up a crew-served weapon (CrewServed)
 	ATPackWeapon,   // pack it up again
+	ATDeployVehicle, // a command vehicle set up where it stands (antennas up)
+	ATStowVehicle,   // packed up for the road again
 DEFINE_ENUM_END(UIActionType)
