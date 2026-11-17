@@ -6879,8 +6879,8 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         bool out;      // the turned-out one (half round, working), else the stowed one (as modelled)
     };
     std::vector<NsvTri> nsvTris;
-    MLOD::WriterLod::Point nsvMuzzle{}, nsvPivot{}, irCommander{}, irGunner{}, gunnerSightView{};
-    bool hasIrCommander = false, hasIrGunner = false, hasGunnerSightView = false;
+    MLOD::WriterLod::Point nsvMuzzle{}, nsvPivot{}, irCommander{}, irGunner{}, gunnerSightView{}, driverSightView{};
+    bool hasIrCommander = false, hasIrGunner = false, hasGunnerSightView = false, hasDriverSightView = false;
     {
         const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "t72.blend";
         MLOD::WriterLod::Point* cupola = memory ? pointOf(*memory, "osavelitele") : nullptr;
@@ -7025,6 +7025,10 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                 else if (name == "gunnersightview")
                 {
                     gunnerSightView = e, hasGunnerSightView = true;
+                }
+                else if (name == "driversightview")
+                {
+                    driverSightView = e, hasDriverSightView = true;
                 }
             }
             std::cout << "  T-72: the commander's NSV (" << nsvTris.size() << " triangles)"
@@ -7408,6 +7412,71 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             point.faces.assign(memory->faces.size(), false);
             memory->selections.push_back(point);
         }
+        // (the farther outside views made the edited first one, so the user's
+        // edits show at every distance alike)
+        int copied = 0;
+        for (size_t i = 1; i < lods.size(); i++)
+        {
+            if (lods[i].resolution < 900)
+            {
+                const float resolution = lods[i].resolution;
+                lods[i] = lods.front();
+                lods[i].resolution = resolution;
+                copied++;
+            }
+        }
+        std::cout << "  T-72: " << copied << " farther outside views made the edited first one" << std::endl;
+        // the driver's view: the hull outside (the edited one's, the glacis he
+        // sees through his periscope) in it, its stock hull being another shape
+        for (auto& view : lods)
+        {
+            if (view.resolution < 1050 || view.resolution > 1150)
+            {
+                continue; // (the driver's view, 1100)
+            }
+            const MLOD::WriterLod& outside = lods.front();
+            std::vector<char> turret(outside.faces.size(), 0);
+            for (const auto& sel : outside.selections)
+            {
+                const bool moving = sel.name.rfind("otoc", 0) == 0 || sel.name.rfind("proxy:", 0) == 0 ||
+                                    sel.name.rfind("poklop", 0) == 0;
+                for (size_t f = 0; moving && f < sel.faces.size() && f < turret.size(); f++)
+                {
+                    turret[f] |= sel.faces[f] ? 1 : 0;
+                }
+            }
+            std::map<int, int> pointMap;
+            int faces = 0;
+            for (size_t f = 0; f < outside.faces.size(); f++)
+            {
+                if (turret[f] || T72::Inside(outside.faces[f].texture))
+                {
+                    continue;
+                }
+                MLOD::WriterFace face = outside.faces[f];
+                for (auto& v : face.vertices)
+                {
+                    auto it = pointMap.find(v.point);
+                    if (it == pointMap.end())
+                    {
+                        view.points.push_back(outside.points[v.point]);
+                        it = pointMap.emplace(v.point, static_cast<int>(view.points.size()) - 1).first;
+                    }
+                    v.point = it->second;
+                    view.normals.push_back(v.normal < static_cast<int>(outside.normals.size()) ? outside.normals[v.normal]
+                                                                                              : MLOD::WriterLod::Normal{});
+                    v.normal = static_cast<int>(view.normals.size()) - 1;
+                }
+                view.faces.push_back(face);
+                faces++;
+            }
+            for (auto& sel : view.selections)
+            {
+                sel.pointWeights.resize(view.points.size(), 0.0f);
+                sel.faces.resize(view.faces.size(), false);
+            }
+            std::cout << "  T-72: the hull outside in the driver's view (" << faces << " faces)" << std::endl;
+        }
     }
     // the NSV in every outside view (on the turret, turning with the cupola, the
     // gun but not its mount elevating with the commander's turret's gun)
@@ -7655,6 +7724,12 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         {
             *view = gunnerSightView;
             std::cout << "  T-72: the gunner's sight looks out from the user's GunnerSightView" << std::endl;
+        }
+        // (the driver's periscope's eye from the user's DriverSightView)
+        if (MLOD::WriterLod::Point* view = hasDriverSightView ? pointOf(*memory, "driverview") : nullptr)
+        {
+            *view = driverSightView;
+            std::cout << "  T-72: the driver looks out from the user's DriverSightView" << std::endl;
         }
     }
     auto bytes = MLOD::WriteMlod(lods);
