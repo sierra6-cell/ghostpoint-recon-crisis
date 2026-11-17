@@ -15832,6 +15832,12 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                         sel.pointWeights.resize(lod.points.size(), 0.0f);
                         sel.faces.resize(lod.faces.size(), false);
                         const std::string n = Lower(sel.name);
+                        // (its eye the sight's alone: the stock M2's, moved with the gun to
+                        // its muzzle, no longer the gunner's view)
+                        if (n == "gunnerview")
+                        {
+                            std::fill(sel.pointWeights.begin(), sel.pointWeights.end(), 0.0f);
+                        }
                         if (n == "gunnerview" || n == "otocvez" || n == "otochlaven")
                         {
                             sel.pointWeights.back() = 1.0f;
@@ -15971,9 +15977,14 @@ def empty(name, at):
 pv = M @ socket
 empty("Pivot", pv)
 sp = pts(sight)
-eye = mathutils.Vector((min(q.x for q in sp) - 0.05, sum(q.y for q in sp) / len(sp), max(q.z for q in sp) - 0.03))
+# (the eye a little left of the sight, clear of the tube; the gunner's body
+# kneeling further left, beside the bipod)
+eye = mathutils.Vector((min(q.x for q in sp) - 0.05, max(q.y for q in sp) + 0.06, max(q.z for q in sp) - 0.03))
 empty("Sight_View", eye)
-empty("SightOcular", eye)
+mp0 = pts(mount)
+yoke0 = max(q.z for q in mp0)
+yx = sum(q.x for q in mp0 if q.z > yoke0 - 0.08) / max(1, len([q for q in mp0 if q.z > yoke0 - 0.08]))
+empty("SightOcular", mathutils.Vector((yx - 0.05, eye.y + 0.25, eye.z)))
 mp = pts(mount)
 top = max(q.z for q in mp)
 yoke = [q for q in mp if q.z > top - 0.08]
@@ -21160,10 +21171,15 @@ void SetupMod(CLI::App& gr)
                         for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64d"})
                         {
                             final << "\tclass " << heli << ": Default\n\t{\n\t\tsections[]={\"velka vrtule staticka\","
-                                     "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\"};\n\t};\n";
+                                     "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\",\"zasleh\"};\n\t};\n";
                         }
                         final << "\tclass tow: Default\n\t{\n\t\tsections[]={\"lock_open\",\"lock_closed\",\"load_round\","
-                                 "\"fired_round\"};\n\t};\n};\n";
+                                 "\"fired_round\"};\n\t};\n"
+                                 // (the mortars' rounds, each shown only as it drops)
+                                 "\tclass m252: Default\n\t{\n\t\tsections[]={\"drop_he\",\"drop_smk\",\"drop_ill\","
+                                 "\"drop_ir\"};\n\t};\n"
+                                 "\tclass podnos: Default\n\t{\n\t\tsections[]={\"drop_he\",\"drop_smk\",\"drop_ill\"};\n"
+                                 "\t};\n};\n";
                         std::ofstream(bin / "config-final.cpp") << final.str();
                     }
                     const fs::path overlay = stagingRoot / "stock_classes.cpp";
