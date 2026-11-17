@@ -10829,6 +10829,660 @@ bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
 // tank gunner's overlay (optika_tank_gunner) keeping only its eyepiece
 // (puskohled_lh), as data3d\optika_tank_fc.p3d. The engine draws the fire
 // control's reticle over it (TransportFireControl.cpp).
+// A vehicle the user edited in Blender from the stock one (the P3D importer's
+// .blend: each LOD's mesh in a collection "<resolution>m", centred on its own
+// box, Y and Z swapped; its selections vertex groups; its proxies objects of
+// their own), its visual LODs from the blend (and any object left outside a
+// LOD's collection with the first), its other LODs (geometry and its masses,
+// memory, the views) and its proxies the stock model's. The parts named in
+// `own` (by object, lower case) are selections of their own, shown and hidden
+// on their own (CfgModels sections): the command vehicles' masts, radar, net.
+const char* VehicleDumpScript = R"PY(
+import bpy, sys, os
+args = sys.argv[sys.argv.index("--") + 1:]
+out = args[0]
+scene = bpy.context.scene
+lines = []
+textures = {}
+# each visual LOD: its collection's objects (the importer's "<n>m"), the
+# objects in no LOD's collection with the first; by the main object's index
+import re
+def coll_key(c):
+    obs = [o for o in c.objects if o.type == 'MESH' and o.get("cwr_lod_index") is not None and o.get("cwr_proxy_path") is None]
+    if not obs:
+        return None
+    main = max(obs, key=lambda o: len(o.data.polygons))
+    return float(main["cwr_lod_index"])
+def lod_of(ob):
+    for c in ob.users_collection:
+        if re.match(r"^[0-9.]+m(\.[0-9]+)?$", c.name):
+            return coll_key(c)
+    return None
+meshes = [ob for ob in scene.objects if ob.type == 'MESH' and ob.get("cwr_proxy_path") is None and not ob.hide_render]
+visual = [ob for ob in meshes if lod_of(ob) is not None]
+first = min((lod_of(ob) for ob in visual), default=0.0)
+def texture(mat):
+    if not mat:
+        return -1
+    tex = mat.get("cwr_texture") or ""
+    path = ""
+    if not tex and mat.use_nodes:
+        for n in mat.node_tree.nodes:
+            if n.type == 'TEX_IMAGE' and n.image:
+                tex = n.image.name
+                path = os.path.normpath(bpy.path.abspath(n.image.filepath, library=n.image.library)) if n.image.filepath else ""
+                break
+    key = (tex, path)
+    if key not in textures:
+        textures[key] = len(textures)
+        lines.append("T %d %s|%s" % (textures[key], tex, path))
+    return textures[key]
+for ob in meshes:
+    lod = lod_of(ob)
+    in_lod = lod is not None
+    if not in_lod:
+        # (objects left in the scene: the first LOD's, if they look like it)
+        if ob.get("cwr_lod_resolution") is not None and float(ob["cwr_lod_resolution"]) >= 1000:
+            continue
+        lod = first
+    dg = bpy.context.evaluated_depsgraph_get()
+    ev = ob.evaluated_get(dg)
+    me = ev.to_mesh()
+    me.calc_loop_triangles()
+    m = ob.matrix_world
+    nm = m.to_3x3().inverted().transposed()
+    flip = m.determinant() < 0
+    lines.append("O %r %s" % (lod, ob.name.replace(" ", "_")))
+    for v in me.vertices:
+        p = m @ v.co
+        lines.append("V %r %r %r" % (p.x, p.y, p.z))
+    names = [g.name for g in ob.vertex_groups]
+    if names:
+        lines.append("G " + "\t".join(names))
+        for v in me.vertices:
+            ws = [(g.group, g.weight) for g in v.groups if g.weight > 0 and g.group < len(names)]
+            if ws:
+                lines.append("W %d %s" % (v.index, " ".join("%d %r" % w for w in ws)))
+    uv = me.uv_layers.active.data if me.uv_layers.active else None
+    flags = me.attributes.get("cwr_face_flags")
+    texs = [texture(s.material) for s in ev.material_slots]
+    for poly in me.polygons:
+        loops = list(poly.loop_indices)
+        if len(loops) > 4:
+            continue
+        if flip:
+            loops = loops[::-1]
+        parts = [texs[poly.material_index] if poly.material_index < len(texs) else -1,
+                 flags.data[poly.index].value if flags else 0]
+        for l in loops:
+            u, vv = uv[l].uv if uv else (0.0, 0.0)
+            n = (nm @ me.corner_normals[l].vector).normalized()
+            parts += [me.loops[l].vertex_index, u, vv, n.x, n.y, n.z]
+        lines.append("F %d " % len(loops) + " ".join(repr(x) for x in parts))
+    ev.to_mesh_clear()
+with open(out, "w") as f:
+    f.write("\n".join(lines) + "\n")
+print("VEHDUMP", len(meshes), "objects")
+)PY";
+
+bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* blendName,
+                        const char* stockPbo, const char* stockName, const char* outName, const char* label,
+                        const std::vector<std::string>& own, bool staticObject = false)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == Lower(blendName))
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty() || FindBlender().empty())
+    {
+        std::cout << label << ": no " << blendName << " in the models folder, left out" << std::endl;
+        return false;
+    }
+    const fs::path work = staging.parent_path() / (std::string(outName) + "_parts");
+    fs::create_directories(work);
+    // the stock model (Data3D, or an addon's)
+    fs::path stockFile = work / (std::string(stockName) + ".p3d");
+    if (!fs::exists(stockFile))
+    {
+        const fs::path pbo = std::string(stockPbo).empty() ? cwaDir / "DTA" / "Data3D.pbo" : cwaDir / "AddOns" / stockPbo;
+        PboCommand::Extract(pbo.string(), work.string(), std::string(stockName) + ".p3d");
+        for (const auto& e : fs::recursive_directory_iterator(work))
+        {
+            if (Lower(e.path().filename().string()) == Lower(std::string(stockName) + ".p3d"))
+            {
+                stockFile = e.path();
+            }
+        }
+    }
+    if (!fs::exists(stockFile))
+    {
+        std::cerr << "  warning: no stock " << stockName << ".p3d, the " << label << " is left out" << std::endl;
+        return false;
+    }
+    std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stockFile.string());
+    const fs::path dump = work / "dump.txt";
+    fs::remove(dump);
+    try
+    {
+        RunBlender(blend, VehicleDumpScript, "vehicle_dump.py", {dump.string()}, work);
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "  warning: " << e.what() << ", the " << label << " is left out" << std::endl;
+        return false;
+    }
+    struct Corner
+    {
+        int vertex;
+        float u, v, n[3];
+    };
+    struct Face
+    {
+        int texture, flags;
+        std::vector<Corner> c;
+    };
+    struct Object
+    {
+        float lod = 0;
+        std::string name;
+        std::vector<GR::Vec3> points;
+        std::vector<std::string> groups;
+        std::vector<std::vector<std::pair<int, float>>> weights;
+        std::vector<Face> faces;
+    };
+    std::vector<Object> objects;
+    std::map<int, std::pair<std::string, std::string>> textures;
+    {
+        std::ifstream in(dump);
+        std::string line;
+        while (std::getline(in, line))
+        {
+            if (line.size() < 2)
+            {
+                continue;
+            }
+            std::istringstream ls(line.substr(2));
+            switch (line[0])
+            {
+                case 'T':
+                {
+                    int n = 0;
+                    ls >> n;
+                    std::string rest;
+                    std::getline(ls >> std::ws, rest);
+                    const size_t bar = rest.find('|');
+                    textures[n] = {rest.substr(0, bar), bar == std::string::npos ? "" : rest.substr(bar + 1)};
+                    break;
+                }
+                case 'O':
+                {
+                    Object o;
+                    ls >> o.lod >> o.name;
+                    objects.push_back(std::move(o));
+                    break;
+                }
+                case 'V':
+                {
+                    GR::Vec3 p;
+                    ls >> p.x >> p.y >> p.z;
+                    objects.back().points.push_back(p);
+                    objects.back().weights.emplace_back();
+                    break;
+                }
+                case 'G':
+                {
+                    std::istringstream names(line.substr(2));
+                    for (std::string n; std::getline(names, n, '\t');)
+                    {
+                        objects.back().groups.push_back(Lower(n));
+                    }
+                    break;
+                }
+                case 'W':
+                {
+                    int v = 0, g = 0;
+                    float w = 0;
+                    ls >> v;
+                    while (ls >> g >> w)
+                    {
+                        if (v >= 0 && v < static_cast<int>(objects.back().weights.size()))
+                        {
+                            objects.back().weights[v].push_back({g, w});
+                        }
+                    }
+                    break;
+                }
+                case 'F':
+                {
+                    int n = 0;
+                    Face f;
+                    ls >> n >> f.texture >> f.flags;
+                    for (int k = 0; k < n; k++)
+                    {
+                        Corner c;
+                        ls >> c.vertex >> c.u >> c.v >> c.n[0] >> c.n[1] >> c.n[2];
+                        f.c.push_back(c);
+                    }
+                    objects.back().faces.push_back(std::move(f));
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+    }
+    if (objects.empty())
+    {
+        std::cerr << "  warning: nothing read from " << blend.string() << ", the " << label << " is left out" << std::endl;
+        return false;
+    }
+    // (a picture of the user's own: converted, gr\v\<model>_<n>.paa)
+    std::map<int, std::string> textureNames;
+    auto textureOf = [&](int n) -> std::string
+    {
+        if (auto it = textureNames.find(n); it != textureNames.end())
+        {
+            return it->second;
+        }
+        std::string result;
+        if (auto it = textures.find(n); it != textures.end())
+        {
+            result = it->second.first;
+            if (!it->second.second.empty() && fs::exists(it->second.second))
+            {
+                const std::string name = std::string(outName) + "_" + std::to_string(n);
+                fs::create_directories(staging / "v");
+                const Poseidon::Image img = Poseidon::Image::FromFile(it->second.second).ToRGBA();
+                if (Poseidon::PAAEncoder::WritePAA((staging / "v" / (name + ".paa")).string(), img,
+                                                   Poseidon::PixelFormat::DXT1))
+                {
+                    result = "gr\\v\\" + name + ".paa";
+                }
+            }
+            if (result.size() > 31)
+            {
+                result.clear();
+            }
+        }
+        textureNames[n] = result;
+        return result;
+    };
+    // (the blend's LODs, named by their resolutions rounded ("1m" for 0.75),
+    // matched to the stock visual ones in order, the finest first)
+    std::vector<float> blendLods, stockLods;
+    for (const Object& o : objects)
+    {
+        if (std::find(blendLods.begin(), blendLods.end(), o.lod) == blendLods.end())
+        {
+            blendLods.push_back(o.lod);
+        }
+    }
+    for (const auto& lod : lods)
+    {
+        if (lod.resolution < 1000)
+        {
+            stockLods.push_back(lod.resolution);
+        }
+    }
+    std::sort(blendLods.begin(), blendLods.end());
+    std::sort(stockLods.begin(), stockLods.end());
+    int replaced = 0;
+    for (auto& lod : lods)
+    {
+        if (lod.resolution >= 1000)
+        {
+            continue;
+        }
+        const size_t rank = std::find(stockLods.begin(), stockLods.end(), lod.resolution) - stockLods.begin();
+        if (rank >= blendLods.size())
+        {
+            continue;
+        }
+        std::vector<const Object*> mine;
+        for (const Object& o : objects)
+        {
+            if (o.lod == blendLods[rank])
+            {
+                mine.push_back(&o);
+            }
+        }
+        if (mine.empty())
+        {
+            continue;
+        }
+        // the stock LOD's middle (its box but its proxies), where the importer
+        // centred the user's
+        std::vector<bool> proxyPoint(lod.points.size(), false);
+        for (const auto& sel : lod.selections)
+        {
+            if (Lower(sel.name).rfind("proxy:", 0) == 0)
+            {
+                for (size_t p = 0; p < sel.pointWeights.size() && p < proxyPoint.size(); p++)
+                {
+                    proxyPoint[p] = proxyPoint[p] || sel.pointWeights[p] > 0;
+                }
+            }
+        }
+        GR::Vec3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+        for (size_t p = 0; p < lod.points.size(); p++)
+        {
+            if (!proxyPoint[p])
+            {
+                lo = {std::min(lo.x, lod.points[p].x), std::min(lo.y, lod.points[p].y), std::min(lo.z, lod.points[p].z)};
+                hi = {std::max(hi.x, lod.points[p].x), std::max(hi.y, lod.points[p].y), std::max(hi.z, lod.points[p].z)};
+            }
+        }
+        const GR::Vec3 centre{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
+        MLOD::WriterLod out;
+        out.resolution = lod.resolution;
+        out.properties = lod.properties;
+        std::map<std::string, int> selectionOf;
+        auto selection = [&](const std::string& name)
+        {
+            auto it = selectionOf.find(name);
+            if (it == selectionOf.end())
+            {
+                MLOD::WriterSelection sel;
+                sel.name = name;
+                out.selections.push_back(sel);
+                it = selectionOf.emplace(name, static_cast<int>(out.selections.size()) - 1).first;
+            }
+            return it->second;
+        };
+        std::vector<std::map<int, float>> weights; // per point: selection, weight
+        for (const Object* o : mine)
+        {
+            const int base = static_cast<int>(out.points.size());
+            const std::string objectName = Lower(o->name);
+            const bool ownPart = std::find(own.begin(), own.end(), objectName) != own.end();
+            for (size_t v = 0; v < o->points.size(); v++)
+            {
+                const GR::Vec3& p = o->points[v];
+                out.points.push_back({p.x + centre.x, p.z + centre.y, p.y + centre.z, 0});
+                weights.emplace_back();
+                for (const auto& [g, w] : o->weights[v])
+                {
+                    if (g < static_cast<int>(o->groups.size()) && o->groups[g].rfind("proxy:", 0) != 0)
+                    {
+                        weights.back()[selection(o->groups[g])] = w;
+                    }
+                }
+                if (ownPart)
+                {
+                    weights.back()[selection(objectName)] = 1.0f;
+                }
+            }
+            for (const Face& f : o->faces)
+            {
+                MLOD::WriterFace face;
+                face.texture = f.texture >= 0 ? textureOf(f.texture) : "";
+                face.flags = f.flags;
+                for (const Corner& c : f.c)
+                {
+                    out.normals.push_back({c.n[0], c.n[2], c.n[1]});
+                    face.vertices.push_back({base + c.vertex, static_cast<int>(out.normals.size()) - 1, c.u, 1.0f - c.v});
+                }
+                out.faces.push_back(std::move(face));
+            }
+        }
+        // the stock proxies (the crew, the flag)
+        for (const auto& sel : lod.selections)
+        {
+            if (Lower(sel.name).rfind("proxy:", 0) != 0)
+            {
+                continue;
+            }
+            std::map<int, int> pointMap;
+            for (size_t fi = 0; fi < lod.faces.size() && fi < sel.faces.size(); fi++)
+            {
+                if (!sel.faces[fi])
+                {
+                    continue;
+                }
+                MLOD::WriterFace face = lod.faces[fi];
+                for (auto& v : face.vertices)
+                {
+                    auto it = pointMap.find(v.point);
+                    if (it == pointMap.end())
+                    {
+                        out.points.push_back(lod.points[v.point]);
+                        weights.emplace_back();
+                        weights.back()[selection(sel.name)] = 1.0f;
+                        it = pointMap.emplace(v.point, static_cast<int>(out.points.size()) - 1).first;
+                    }
+                    v.point = it->second;
+                    out.normals.push_back(v.normal < static_cast<int>(lod.normals.size()) ? lod.normals[v.normal]
+                                                                                          : MLOD::WriterLod::Normal{});
+                    v.normal = static_cast<int>(out.normals.size()) - 1;
+                }
+                out.faces.push_back(std::move(face));
+            }
+        }
+        for (auto& sel : out.selections)
+        {
+            sel.pointWeights.assign(out.points.size(), 0.0f);
+            sel.faces.assign(out.faces.size(), false);
+        }
+        for (size_t p = 0; p < weights.size(); p++)
+        {
+            for (const auto& [n, w] : weights[p])
+            {
+                out.selections[n].pointWeights[p] = std::clamp(w, 0.0f, 1.0f);
+            }
+        }
+        for (size_t fi = 0; fi < out.faces.size(); fi++)
+        {
+            for (auto& sel : out.selections)
+            {
+                bool all = !out.faces[fi].vertices.empty();
+                for (const auto& v : out.faces[fi].vertices)
+                {
+                    all = all && sel.pointWeights[v.point] > 0;
+                }
+                sel.faces[fi] = all;
+            }
+        }
+        lod = std::move(out);
+        replaced++;
+    }
+    // a static object (the sandbags, the MG position): the user's finest LOD
+    // alone, seen from everywhere; its geometry and fire geometry its pieces'
+    // own, each a prism over its outline (the camo net, a net, not one)
+    if (staticObject && replaced > 0)
+    {
+        MLOD::WriterLod visual;
+        float finest = FLT_MAX;
+        for (auto& lod : lods)
+        {
+            if (lod.resolution < finest)
+            {
+                finest = lod.resolution;
+                visual = lod;
+            }
+        }
+        std::vector<std::vector<GR::Vec3>> pieces;
+        const float firstKey = *std::min_element(blendLods.begin(), blendLods.end());
+        for (const Object& o : objects)
+        {
+            if (o.lod != firstKey)
+            {
+                continue;
+            }
+            bool net = false;
+            for (const Face& f : o.faces)
+            {
+                const auto t = textures.find(f.texture);
+                net = net || (t != textures.end() && Lower(t->second.first).find("mask_sit") != std::string::npos);
+            }
+            if (net || o.points.size() < 4)
+            {
+                continue;
+            }
+            pieces.push_back(o.points);
+        }
+        // (the centre the visual LOD was given)
+        GR::Vec3 shift{0, 0, 0};
+        if (!visual.points.empty() && !objects.empty())
+        {
+            const Object* first = nullptr;
+            for (const Object& o : objects)
+            {
+                first = !first && o.lod == firstKey && !o.points.empty() ? &o : first;
+            }
+            if (first)
+            {
+                shift = {visual.points[0].x - first->points[0].x, visual.points[0].y - first->points[0].z,
+                         visual.points[0].z - first->points[0].y};
+            }
+        }
+        auto geometry = [&](float resolution, bool mass)
+        {
+            MLOD::WriterLod g;
+            g.resolution = resolution;
+            int component = 1;
+            for (const auto& piece : pieces)
+            {
+                // its outline seen from above, the convex hull (Andrew's)
+                std::vector<std::pair<float, float>> xz;
+                float lo = FLT_MAX, hi = -FLT_MAX;
+                for (const GR::Vec3& p : piece)
+                {
+                    xz.push_back({p.x + shift.x, p.y + shift.z});
+                    lo = std::min(lo, p.z + shift.y);
+                    hi = std::max(hi, p.z + shift.y);
+                }
+                std::sort(xz.begin(), xz.end());
+                xz.erase(std::unique(xz.begin(), xz.end()), xz.end());
+                if (xz.size() < 3)
+                {
+                    continue;
+                }
+                auto cross = [](const std::pair<float, float>& o, const std::pair<float, float>& a,
+                                const std::pair<float, float>& b)
+                { return (a.first - o.first) * (b.second - o.second) - (a.second - o.second) * (b.first - o.first); };
+                std::vector<std::pair<float, float>> hull(2 * xz.size());
+                size_t k = 0;
+                for (size_t i = 0; i < xz.size(); i++)
+                {
+                    while (k >= 2 && cross(hull[k - 2], hull[k - 1], xz[i]) <= 0)
+                    {
+                        k--;
+                    }
+                    hull[k++] = xz[i];
+                }
+                for (size_t i = xz.size() - 1, t = k + 1; i > 0; i--)
+                {
+                    while (k >= t && cross(hull[k - 2], hull[k - 1], xz[i - 1]) <= 0)
+                    {
+                        k--;
+                    }
+                    hull[k++] = xz[i - 1];
+                }
+                hull.resize(k - 1);
+                if (hull.size() < 3)
+                {
+                    continue;
+                }
+                const int base = static_cast<int>(g.points.size());
+                const int n = static_cast<int>(hull.size());
+                GR::Vec3 middle{0, (lo + hi) * 0.5f, 0};
+                for (const auto& [x, z] : hull)
+                {
+                    middle.x += x / n;
+                    middle.z += z / n;
+                }
+                for (int level = 0; level < 2; level++)
+                {
+                    for (const auto& [x, z] : hull)
+                    {
+                        g.points.push_back({x, level ? hi : lo, z, 0});
+                        g.normals.push_back({0, 1, 0});
+                    }
+                }
+                const int firstFace = static_cast<int>(g.faces.size());
+                auto face = [&](std::vector<int> corners)
+                {
+                    // (wound as the stock boxes are: the corners' cross product inwards)
+                    auto at = [&](int c) { return g.points[base + c]; };
+                    const auto a = at(corners[0]), b = at(corners[1]), c = at(corners[2]);
+                    const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+                    const float vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+                    const float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+                    float cx = 0, cy = 0, cz = 0;
+                    for (int q : corners)
+                    {
+                        cx += at(q).x / corners.size(), cy += at(q).y / corners.size(), cz += at(q).z / corners.size();
+                    }
+                    if (nx * (cx - middle.x) + ny * (cy - middle.y) + nz * (cz - middle.z) > 0)
+                    {
+                        std::reverse(corners.begin(), corners.end());
+                    }
+                    MLOD::WriterFace f;
+                    for (int q : corners)
+                    {
+                        f.vertices.push_back({base + q, base + q, 0, 0});
+                    }
+                    g.faces.push_back(f);
+                };
+                for (int i = 0; i < n; i++)
+                {
+                    face({i, (i + 1) % n, n + (i + 1) % n, n + i});
+                }
+                for (int i = 1; i + 1 < n; i++)
+                {
+                    face({0, i, i + 1});
+                    face({n, n + i, n + i + 1});
+                }
+                MLOD::WriterSelection sel;
+                char name[16];
+                std::snprintf(name, sizeof(name), "Component%02d", component++);
+                sel.name = name;
+                sel.pointWeights.assign(g.points.size(), 0.0f);
+                for (int p = base; p < static_cast<int>(g.points.size()); p++)
+                {
+                    sel.pointWeights[p] = 1;
+                }
+                sel.faces.assign(g.faces.size(), false);
+                for (size_t f = firstFace; f < g.faces.size(); f++)
+                {
+                    sel.faces[f] = true;
+                }
+                g.selections.push_back(sel);
+            }
+            for (auto& sel : g.selections)
+            {
+                sel.pointWeights.resize(g.points.size(), 0.0f);
+                sel.faces.resize(g.faces.size(), false);
+            }
+            if (mass)
+            {
+                // (sandbags: a tonne and a half a piece)
+                g.mass.assign(g.points.size(), g.points.empty() ? 0 : 1500.0f * pieces.size() / g.points.size());
+            }
+            return g;
+        };
+        lods.clear();
+        lods.push_back(visual);
+        lods.push_back(geometry(MLOD::LodGeometry, true));
+        lods.push_back(geometry(MLOD::LodFireGeometry, false));
+        lods.push_back(geometry(MLOD::LodViewGeometry, false));
+    }
+    const auto bytes = MLOD::WriteMlod(lods);
+    std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
+        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    std::cout << label << ": " << outName << ".p3d (" << replaced << " LODs from " << blend.filename().string()
+              << ", the rest the stock " << stockName << "'s)" << std::endl;
+    return true;
+}
+bool GUralCmdBuilt = false, GTruck5tCmdBuilt = false, GBrm1Built = false, GSandbagsBuilt = false,
+     GCamoMgBuilt = false;
+
 bool BuildTankSightOverlay(const fs::path& data3d)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
@@ -11243,6 +11897,22 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     GMi24Built = BuildMi24(data3d, staging, GMi24PBuilt);
     GBrdm2Built = BuildBrdm2(cwaDir, data3d, staging);
     GAh64dBuilt = BuildAh64d(cwaDir, data3d, staging);
+    // the command vehicles and the BRM-1 (the user's, from the stock ones)
+    GUralCmdBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "ural43203Command.blend", "", "uralrepair",
+                                       "gr_ural_cmd", "Ural command post",
+                                       {"antenna_collapsed", "antenna_deployed", "netdeployed"});
+    GTruck5tCmdBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "truck5Command.blend", "", "truck5trepair",
+                                          "gr_truck5t_cmd", "5t command post",
+                                          {"truck5tcmd_collapsed", "truck5tcmd_deployed"});
+    GBrm1Built = BuildEditedVehicle(cwaDir, data3d, staging, "brm1.blend", "BMP2.pbo", "bmp2", "gr_brm1", "BRM-1K",
+                                    {"antenna_collapsed", "antenna_deployed", "brm-1_radar_deployed",
+                                     "brm-1_radar_stowed"});
+    // the sandbag wall and the camouflaged MG position (the stock small shed's,
+    // edited: statics of their own)
+    GSandbagsBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
+                                        "gr_sandbags", "Sandbags", {}, true);
+    GCamoMgBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "Camo_MG_position.blend", "", "pristresek_mensi",
+                                      "gr_camo_mg", "Camouflaged MG position", {}, true);
     GTankSightBuilt = BuildTankSightOverlay(data3d);
     BuildGoggles(data3d, staging);
     BuildStanceIcons(staging);
@@ -19535,6 +20205,25 @@ void SetupMod(CLI::App& gr)
                     stagingBase / std::to_string(std::chrono::system_clock::now().time_since_epoch().count());
                 fs::path staging = stagingRoot / "gr";
                 fs::create_directories(staging / "a");
+                // (tests: the user's edited vehicles alone, into GR_VEHICLE_TEST)
+                if (const char* vehicleTest = std::getenv("GR_VEHICLE_TEST"))
+                {
+                    const fs::path out = vehicleTest;
+                    fs::create_directories(out);
+                    BuildEditedVehicle(cwaDir, out, staging, "ural43203Command.blend", "", "uralrepair", "gr_ural_cmd",
+                                       "Ural command post", {"antenna_collapsed", "antenna_deployed", "netdeployed"});
+                    BuildEditedVehicle(cwaDir, out, staging, "truck5Command.blend", "", "truck5trepair",
+                                       "gr_truck5t_cmd", "5t command post",
+                                       {"truck5tcmd_collapsed", "truck5tcmd_deployed"});
+                    BuildEditedVehicle(cwaDir, out, staging, "brm1.blend", "BMP2.pbo", "bmp2", "gr_brm1", "BRM-1K",
+                                       {"antenna_collapsed", "antenna_deployed", "brm-1_radar_deployed",
+                                        "brm-1_radar_stowed"});
+                    BuildEditedVehicle(cwaDir, out, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
+                                       "gr_sandbags", "Sandbags", {}, true);
+                    BuildEditedVehicle(cwaDir, out, staging, "Camo_MG_position.blend", "", "pristresek_mensi",
+                                       "gr_camo_mg", "Camouflaged MG position", {}, true);
+                    return;
+                }
                 fs::path chr = fs::path(grDir) / character;
 
                 // Soldier models and textures: the Ghost Recon US kits, and the
@@ -20927,6 +21616,60 @@ void SetupMod(CLI::App& gr)
                                      "\t\t\tminElev=-5;\n\t\t\tmaxElev=30;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
                                      "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n\t\t};\n\t};\n";
                         }
+                        // the command vehicles (BuildEditedVehicle): set up where they stand
+                        // (Transport's deploy: stopped, on level ground, a minute), their
+                        // masts, radar and net up then; the BRM-1K the BMP's 73 mm gun and
+                        // PKT, its radar mast; strategic assets (scope 2, high cost)
+                        if (GUralCmdBuilt)
+                        {
+                            final << "\tclass Truck: Car\n\t{\n\t};\n\tclass Ural: Truck\n\t{\n\t};\n"
+                                     "\tclass UralRepair: Ural\n\t{\n\t};\n"
+                                     "\tclass GR_UralCommand: UralRepair\n\t{\n\t\tscope=2;\n"
+                                     "\t\tdisplayName=\"Ural command post\";\n\t\tmodel=\"gr_ural_cmd\";\n"
+                                     "\t\ttransportRepair=0;\n\t\tcost=400000;\n\t\tstrategicAsset=1;\n"
+                                     "\t\tdeployShow[]={\"antenna_deployed\",\"netdeployed\"};\n"
+                                     "\t\tdeployHide[]={\"antenna_collapsed\"};\n\t\tdeployTime=60;\n\t};\n";
+                        }
+                        if (GTruck5tCmdBuilt)
+                        {
+                            final << "\tclass Truck: Car\n\t{\n\t};\n\tclass Truck5t: Truck\n\t{\n\t};\n"
+                                     "\tclass Truck5tRepair: Truck5t\n\t{\n\t};\n"
+                                     "\tclass GR_Truck5tCommand: Truck5tRepair\n\t{\n\t\tscope=2;\n"
+                                     "\t\tdisplayName=\"5t command post\";\n\t\tmodel=\"gr_truck5t_cmd\";\n"
+                                     "\t\ttransportRepair=0;\n\t\tcost=400000;\n\t\tstrategicAsset=1;\n"
+                                     "\t\tdeployShow[]={\"truck5tcmd_deployed\"};\n"
+                                     "\t\tdeployHide[]={\"truck5tcmd_collapsed\"};\n\t\tdeployTime=60;\n\t};\n";
+                        }
+                        if (GBrm1Built)
+                        {
+                            final << "\tclass GR_BRM1: BMP2\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"BRM-1K\";\n"
+                                     "\t\tmodel=\"gr_brm1\";\n\t\tcost=500000;\n\t\tstrategicAsset=1;\n"
+                                     "\t\ttransportSoldier=2;\n"
+                                     "\t\tweapons[]={\"Gun73\",\"MachineGun7_6\"};\n"
+                                     "\t\tmagazines[]={\"Heat73\",\"Shell73\",\"MachineGun7_6\"};\n"
+                                     "\t\tdeployShow[]={\"antenna_deployed\",\"brm-1_radar_deployed\"};\n"
+                                     "\t\tdeployHide[]={\"antenna_collapsed\",\"brm-1_radar_stowed\"};\n"
+                                     "\t\tdeployTime=45;\n\t};\n";
+                        }
+                        // the sandbag wall and the camouflaged MG position: objects (a low
+                        // mount MG placed in the position, a gun of its own)
+                        if (GSandbagsBuilt || GCamoMgBuilt)
+                        {
+                            final << "\tclass Static: All\n\t{\n\t};\n\tclass Building: Static\n\t{\n\t};\n"
+                                     "\tclass Strategic: Building\n\t{\n\t};\n\tclass Shed: Strategic\n\t{\n\t};\n";
+                        }
+                        if (GSandbagsBuilt)
+                        {
+                            final << "\tclass GR_Sandbags: Shed\n\t{\n\t\tscope=2;\n\t\tvehicleClass=\"Objects\";\n"
+                                     "\t\tmodel=\"gr_sandbags\";\n\t\tdisplayName=\"Sandbags\";\n\t\tmapSize=5;\n"
+                                     "\t\tarmor=1000;\n\t};\n";
+                        }
+                        if (GCamoMgBuilt)
+                        {
+                            final << "\tclass GR_CamoMGPosition: Shed\n\t{\n\t\tscope=2;\n\t\tvehicleClass=\"Objects\";\n"
+                                     "\t\tmodel=\"gr_camo_mg\";\n\t\tdisplayName=\"MG position (camouflaged)\";\n"
+                                     "\t\tmapSize=7;\n\t\tarmor=1000;\n\t};\n";
+                        }
                         // the AH-64's gunner sight: FLIR (thermalOptics; the night vision key
                         // going off, white hot, black hot), on a white screen (thermalColor[])
                         final << "\tclass Air: AllVehicles\n\t{\n\t};\n\tclass Helicopter: Air\n\t{\n\t};\n"
@@ -21183,7 +21926,14 @@ void SetupMod(CLI::App& gr)
                                  "\tclass m252: Default\n\t{\n\t\tsections[]={\"drop_he\",\"drop_smk\",\"drop_ill\","
                                  "\"drop_ir\"};\n\t};\n"
                                  "\tclass podnos: Default\n\t{\n\t\tsections[]={\"drop_he\",\"drop_smk\",\"drop_ill\"};\n"
-                                 "\t};\n};\n";
+                                 "\t};\n"
+                                 // (the command vehicles' masts, net and radar, up or stowed)
+                                 "\tclass gr_ural_cmd: Default\n\t{\n\t\tsections[]={\"antenna_collapsed\","
+                                 "\"antenna_deployed\",\"netdeployed\"};\n\t};\n"
+                                 "\tclass gr_truck5t_cmd: Default\n\t{\n\t\tsections[]={\"truck5tcmd_collapsed\","
+                                 "\"truck5tcmd_deployed\"};\n\t};\n"
+                                 "\tclass gr_brm1: Default\n\t{\n\t\tsections[]={\"antenna_collapsed\",\"antenna_deployed\","
+                                 "\"brm-1_radar_deployed\",\"brm-1_radar_stowed\"};\n\t};\n};\n";
                         std::ofstream(bin / "config-final.cpp") << final.str();
                     }
                     const fs::path overlay = stagingRoot / "stock_classes.cpp";

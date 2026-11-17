@@ -1610,6 +1610,12 @@ void Transport::StartDeploy(bool deploy, AIUnit* unit)
 
 void Transport::Simulate(float deltaT, SimulationImportance prec)
 {
+    // (tests: set up at once from this time on)
+    if (const char* at = std::getenv("GPDBG_DEPLOY"); at && CanDeploy() && !_deployed && _deployProgress < 0 &&
+                                                     Glob.time.toFloat() > std::atof(at))
+    {
+        StartDeploy(true, nullptr);
+    }
     // set up or packed up where it stands
     if (_deployProgress >= 0 && Type()->_deployTime > 0)
     {
