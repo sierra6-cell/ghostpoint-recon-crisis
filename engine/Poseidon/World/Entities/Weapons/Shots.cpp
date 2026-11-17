@@ -2044,13 +2044,27 @@ IlluminatingShell::IlluminatingShell(EntityAI* parent, const AmmoType* type)
 
     const ParamEntry& cls = *type->_par;
     _lightColor = GetColor(cls >> "lightColor");
+    _burnTime = ILL_TTL - ILL_EXPL;
+    if (cls.FindEntry("illumAtApex") && static_cast<bool>(cls >> "illumAtApex"))
+    {
+        _atApex = true;
+        _timeToLive = 150;
+        if (cls.FindEntry("illumTime"))
+        {
+            _burnTime = cls >> "illumTime";
+        }
+    }
 }
 
 void IlluminatingShell::Simulate(float deltaT, SimulationImportance prec)
 {
     base::Simulate(deltaT, prec);
-    if (!_light && _timeToLive <= ILL_TTL - ILL_EXPL)
+    if (!_light && (_atApex ? _speed[1] < 0 : _timeToLive <= ILL_TTL - ILL_EXPL))
     {
+        if (_atApex)
+        {
+            _timeToLive = _burnTime;
+        }
         _light = new LightPointOnVehicle(GLOB_SCENE->Preloaded(SphereLight), _lightColor, Color(HBlack), this,
                                          Vector3(0, 0, -0.5));
         _light->SetBrightness(2);
@@ -2122,6 +2136,11 @@ SmokeShell::SmokeShell(EntityAI* parent, const AmmoType* type) : base(parent, ty
     const ParamEntry& cls = *type->_par;
     _smoke.Load(cls >> "Smoke");
     _smoke.SetColor(GetColor(cls >> "smokeColor"));
+    _onImpact = cls.FindEntry("smokeOnImpact") && static_cast<bool>(cls >> "smokeOnImpact");
+    if (_onImpact && cls.FindEntry("smokeTime"))
+    {
+        _timeToLive = cls >> "smokeTime";
+    }
 }
 
 void SmokeShell::Simulate(float deltaT, SimulationImportance prec)
@@ -2136,7 +2155,10 @@ void SmokeShell::Simulate(float deltaT, SimulationImportance prec)
     _initDelay -= deltaT;
     if (_initDelay <= 0)
     {
-        _timeToLive -= deltaT;
+        if (!_onImpact || _landed)
+        {
+            _timeToLive -= deltaT;
+        }
         if (_timeToLive < 0)
         {
             _delete = true;
@@ -2153,6 +2175,7 @@ void SmokeShell::Simulate(float deltaT, SimulationImportance prec)
     {
         position[1] = surfaceY;
         _speed = VZero;
+        _landed = true;
     }
     if (deltaT > 0)
     {
@@ -2173,11 +2196,15 @@ void SmokeShell::Simulate(float deltaT, SimulationImportance prec)
         {
             position[1] = surfaceY;
             _speed = VZero;
+            _landed = true;
         }
     }
 
     Move(position);
-    _smoke.Simulate(Position(), Speed(), deltaT, prec);
+    if (!_onImpact || _landed)
+    {
+        _smoke.Simulate(Position(), Speed(), deltaT, prec);
+    }
 }
 
 LSError SmokeShell::Serialize(ParamArchive& ar)

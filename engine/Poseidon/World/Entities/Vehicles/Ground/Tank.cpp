@@ -239,6 +239,14 @@ void Tank::LimitCursorHard(CameraType camType, Vector3& dir) const
                 saturate(relDir[1], minY, maxY);
                 dir = DirectionModelToWorld(relDir);
             }
+            else if (person == _gunner && Type()->_highAngle)
+            {
+                // (a mortar: his sight looks level, the tube laid by the range)
+                Vector3 relDir = DirectionWorldToModel(dir);
+                const float sizeXZ = relDir.SizeXZ();
+                saturate(relDir[1], -0.15f * sizeXZ, 0.15f * sizeXZ);
+                dir = DirectionModelToWorld(relDir);
+            }
             else if (person == _gunner)
             {
                 const TurretType& ttype = Type()->_mainTurret;
@@ -273,6 +281,22 @@ void Tank::LimitCursorHard(CameraType camType, Vector3& dir) const
             }
         }
     }
+}
+
+Matrix4 Tank::InsideCamera(CameraType camType) const
+{
+    Matrix4 transf = base::InsideCamera(camType);
+    // (a mortar's sight: on the tube, but kept level as it elevates)
+    if (camType == CamGunner && Type()->_highAngle)
+    {
+        Vector3 dir = transf.Direction();
+        dir[1] = 0;
+        if (dir.SquareSize() > 1e-6f)
+        {
+            transf.SetDirectionAndUp(dir.Normalized(), VUp);
+        }
+    }
+    return transf;
 }
 
 void Tank::LimitVirtual(CameraType camType, float& heading, float& dive, float& fov) const
@@ -947,6 +971,19 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
 {
     SimulateIRLights();
     ThrowLoadCase();
+    // a mortar's round down the tube: fired
+    if (_dropTime >= 0)
+    {
+        _dropTime += deltaT;
+        if (_dropTime >= Type()->_dropFireDelay)
+        {
+            _dropFiring = true;
+            FireWeapon(_dropWeapon, _dropTarget);
+            _dropFiring = false;
+            _dropTime = -1;
+            _dropTarget = nullptr;
+        }
+    }
     if (!_cargoLight && Type()->_cargoLightPos.Size() > 0)
     {
         LODShapeWithShadow* shape = GLOB_SCENE->Preloaded(Marker);
@@ -1896,6 +1933,38 @@ void Tank::Animate(int level)
         }
     }
 
+    // a mortar's round dropped: the magazine's own, held at the muzzle a moment,
+    // then sliding in tail first, gone down the tube (the rest of the drop)
+    if (drawnLevel && type->_dropRounds.Size() > 0)
+    {
+        const int slot = _dropTime >= 0 ? _dropWeapon : -1;
+        const Magazine* magazine =
+            slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+        const float t = _dropTime;
+        const float hold = 0.15f, slide = 0.35f;
+        for (int i = 0; i < type->_dropRounds.Size(); i++)
+        {
+            const AnimationSection& round = type->_dropRounds[i];
+            if (round.GetSelection(level) < 0)
+            {
+                continue;
+            }
+            const bool mine = magazine && magazine->_type &&
+                              !strcmpi(magazine->_type->GetName(), type->_dropMagazines[i]);
+            if (!mine || t < 0 || t > hold + slide)
+            {
+                round.Hide(_shape, level);
+                continue;
+            }
+            round.Unhide(_shape, level);
+            const float k = t <= hold ? 0.0f : (t - hold) / slide;
+            const Vector3 bore = GunTurretTransform().Rotate(type->_gunDir);
+            shape->SaveOriginalPos();
+            round.TransformOver(_shape, Matrix4(MTranslation, bore * (-k * k * type->_dropRoundLength * 1.3f)),
+                                level);
+        }
+    }
+
     float value = 0.5f * Glob.time.toFloat();
     value = value - toIntFloor(value);
     Type()->_radarIndicator.SetValue(_shape, level, value);
@@ -2033,6 +2102,10 @@ void Tank::Deanimate(int level)
     _comTurret.Deanimate(type->_comTurret, _shape, level);
     type->_barrelRecoil.Restore(_shape, level);
     type->_loadRound.Restore(_shape, level);
+    for (int i = 0; i < type->_dropRounds.Size(); i++)
+    {
+        type->_dropRounds[i].Restore(_shape, level);
+    }
     for (int i = 0; i < type->_beltRounds.Size(); i++)
     {
         type->_beltRounds[i].Restore(_shape, level);

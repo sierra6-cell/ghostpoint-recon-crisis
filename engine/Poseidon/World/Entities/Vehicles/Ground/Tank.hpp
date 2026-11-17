@@ -67,6 +67,18 @@ class TankType: public TankOrCarType
 	AnimationSection _loadFired;
 	float _loadRoundLength = 0;
 	Vector3 _loadRoundCentre = VZero;
+	// a mortar (config dropFireDelay, s): fired, a round dropped down the tube
+	// tail first and the shot that long after; the dropped round shown sliding
+	// in at the muzzle, the selection dropRounds[] gives for the magazine loaded
+	// (pairs: magazine, selection)
+	float _dropFireDelay = 0;
+	AutoArray<AnimationSection> _dropRounds;
+	AutoArray<RStringB> _dropMagazines;
+	float _dropRoundLength = 0;
+	// a mortar's tube (config highAngle): laid by the range set (Transport's
+	// _fcRange, its fire control 10) above 45 degrees, its gunner's sight kept
+	// level as the tube elevates
+	bool _highAngle = false;
 	RStringB _loadCasing;
 
 	// the commander's own machine gun (config commanderWeapon: the T-72's NSVT
@@ -146,6 +158,11 @@ class Tank: public TankOrCar
 	// spent round thrown out)
 	float _loadTotal = 0;
 	bool _loadCaseThrown = false;
+	// (a mortar's round on its way down the tube: since when, s; -1 none)
+	float _dropTime = -1;
+	int _dropWeapon = -1;
+	OLink<EntityAI> _dropTarget;
+	bool _dropFiring = false;
 	WeaponCloudsSource _mGunClouds;
 
 	float _phaseL,_phaseR; // texture animation
@@ -238,6 +255,11 @@ class Tank: public TankOrCar
 		CameraType camType, float &heading, float &dive, float &fov
 	) const override;
 	void LimitCursorHard(CameraType camType, Vector3 &dir) const override;
+	Matrix4 InsideCamera(CameraType camType) const override;
+	// (a mortar: the high-angle elevation, radians, for a point `range` m off
+	// and `dy` m above its muzzle, by its round's speed and drag; < 0: out of
+	// its reach)
+	float HighAngleElevation(int weapon, float range, float dy) const;
 
 	float OutsideCameraDistance( CameraType camType ) const override {return 25;}
 	Matrix4 TurretTransform() const;

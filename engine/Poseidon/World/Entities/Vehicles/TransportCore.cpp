@@ -2734,6 +2734,11 @@ float Transport::SightRangeFor(const WeaponType* weapon) const
     // M1's none: unranged until it is lased, its rounds down the gun)
     if (weapon && HasFireControl())
     {
+        // (a mortar's: its tube laid high by its range, not zeroed flat)
+        if (Type()->_fireControl == 10)
+        {
+            return 0.0f;
+        }
         // (the T-72B's TPD-K1: the coaxial machine gun laid by the ladder, its
         // range dumped to 0; the gun by the range lased, none till then)
         if (Type()->_fireControl == 7)
@@ -2784,6 +2789,12 @@ void Transport::StepSightRange(int step)
     if (HasFireControl())
     {
         // (the T-72B's range down to 0: dumped, the coax laid by its ladder)
+        if (Type()->_fireControl == 10)
+        {
+            _fcRange = std::clamp((_fcRange > 0 ? _fcRange : 500.0f) + step * 50.0f, 50.0f, Type()->_laserRangeMax);
+            _fcNoReturn = false;
+            return;
+        }
         if (Type()->_fireControl == 7)
         {
             _fcRange = std::clamp(_fcRange + step * 100.0f, 0.0f, Type()->_laserRangeMax);

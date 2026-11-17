@@ -1406,6 +1406,68 @@ void Transport::DrawVulcanSight(float w, float h, float mil, float perRad)
     }
 }
 
+// A mortar's sight (fire control 10; the M64A1's, the MPM-44M's), looking
+// level as the tube is laid: its crosshair, the deflection scale along it, the
+// range set (the wheel, 50 m a step), the tube's elevation and bearing in mils
+// and the round loaded.
+void Transport::DrawMortarSight(float w, float h, float perRad)
+{
+    const float sm = perRad * 6.2831853f / 6400.0f;
+    const float cx = w * 0.5f, cy = h * 0.5f, R = h * 0.45f;
+    {
+        const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+        const PackedColor black(Color(0, 0, 0, 1));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, 0, w, cy - R));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, cy + R, w, h - cy - R));
+        const float band = 3;
+        for (float y = cy - R; y < cy + R; y += band)
+        {
+            const float dy = std::fabs(y + band * 0.5f - cy);
+            const float half = std::sqrt(std::max(R * R - dy * dy, 0.0f));
+            GEngine->Draw2D(mip, black, Rect2DAbs(0, y, cx - half, band));
+            GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
+        }
+    }
+    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
+    const PackedColor ink(dusk ? Color(0.95f, 0.5f, 0.2f, 1) : Color(0.03f, 0.03f, 0.03f, 1));
+    auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
+    // the crosshair, broken about its middle; the deflection marks every 10 mils
+    line(cx - R, cy, cx - 4 * sm, cy);
+    line(cx + 4 * sm, cy, cx + R, cy);
+    line(cx, cy - R, cx, cy - 4 * sm);
+    line(cx, cy + 4 * sm, cx, cy + R);
+    for (int m = -100; m <= 100; m += 10)
+    {
+        if (m == 0)
+        {
+            continue;
+        }
+        const float tall = (m % 50 == 0 ? 3.0f : 1.5f) * sm;
+        line(cx + m * sm, cy - tall, cx + m * sm, cy + tall);
+    }
+    // the settings
+    const int slot = SelectedWeapon();
+    const Vector3 bore = GetWeaponDirection(std::max(slot, 0));
+    const float elev = std::asin(std::clamp(bore.Y(), -1.0f, 1.0f)) * 6400.0f / 6.2831853f;
+    float bearing = std::atan2(bore.X(), bore.Z()) * 6400.0f / 6.2831853f;
+    bearing = bearing < 0 ? bearing + 6400 : bearing;
+    const Magazine* magazine =
+        slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+    char text[96];
+    snprintf(text, sizeof(text), "RANGE %4.0f M   ELEV %4.0f   AZ %4.0f", _fcRange > 0 ? _fcRange : 500.0f, elev,
+             bearing);
+    const float lh = 1.8f * sm, lw = lh * 0.55f;
+    const float width = static_cast<float>(strlen(text)) * lw * 1.45f;
+    DrawLabel(cx - width * 0.5f, cy + R * 0.72f, lw, lh, text, ink);
+    if (magazine && magazine->_type)
+    {
+        snprintf(text, sizeof(text), "%s  %d", static_cast<const char*>(magazine->_type->GetDisplayName()),
+                 magazine->_ammo);
+        const float wd = static_cast<float>(strlen(text)) * lw * 1.45f;
+        DrawLabel(cx - wd * 0.5f, cy + R * 0.72f + lh * 1.8f, lw, lh, text, ink);
+    }
+}
+
 bool Transport::HasFireControl() const
 {
     return Type()->_fireControl > 0;
@@ -1415,7 +1477,10 @@ bool Transport::CanLase() const
 {
     // (the 1PZ-2 has no rangefinder: its range set by hand)
     // (nor have the BMPs' BPKs: their ranges set by hand on the dial)
-    return (HasFireControl() && Type()->_fireControl != 5 && Type()->_fireControl != 8) || Type()->_pilotSight == 3;
+    // (nor has a mortar's: fire control 10)
+    return (HasFireControl() && Type()->_fireControl != 5 && Type()->_fireControl != 8 &&
+            Type()->_fireControl != 10) ||
+           Type()->_pilotSight == 3;
 }
 
 // a shot this vehicle fired: a guided missile's kept (its wire, as long as it flies)
@@ -2457,6 +2522,11 @@ void Transport::DrawFireControl()
     if (Type()->_fireControl == 9)
     {
         Draw1G42Sight(w, h, perRad);
+        return;
+    }
+    if (Type()->_fireControl == 10)
+    {
+        DrawMortarSight(w, h, perRad);
         return;
     }
     // the reticle, drawn back by the lead

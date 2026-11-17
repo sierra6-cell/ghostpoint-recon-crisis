@@ -318,6 +318,10 @@ class IlluminatingShell: public ShotShell
 protected:
 	Color _lightColor;
 	Ref<LightPointOnVehicle> _light;
+	// (a mortar's: lit as it tops its arc, not 2 s out (config illumAtApex), and
+	// burning illumTime s under its parachute)
+	bool _atApex = false;
+	float _burnTime = 15;
 
 public:
 	IlluminatingShell( EntityAI *parent, const AmmoType *type );
@@ -339,6 +343,9 @@ class SmokeShell: public ShotShell
 
 protected:
 	SmokeSource _smoke;
+	// (a mortar's: smoking once it lands, not on its way (config smokeOnImpact))
+	bool _onImpact = false;
+	bool _landed = false;
 
 public:
 	SmokeShell( EntityAI *parent, const AmmoType *type );

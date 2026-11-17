@@ -67,6 +67,18 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
     {
         return false;
     }
+    // a mortar: the round dropped down the tube now, the shot when it is down
+    // (Tank::Simulate); none dropped while one is on its way
+    if (Type()->_dropFireDelay > 0 && !_dropFiring)
+    {
+        if (_dropTime < 0)
+        {
+            _dropTime = 0;
+            _dropWeapon = weapon;
+            _dropTarget = target;
+        }
+        return false;
+    }
     // the commander's own machine gun: from his turret's
     if (weapon == CommanderGunSlot())
     {
@@ -93,6 +105,8 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
         }
         break;
         case AmmoShotShell:
+        case AmmoShotSmoke: // (a mortar's smoke and illuminating rounds)
+        case AmmoShotIlluminating:
         {
             Matrix4Val shootTrans = GunTurretTransform();
             Vector3Val pos = shootTrans.FastTransform(Type()->_mainTurret._pos);
@@ -234,6 +248,64 @@ void Tank::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* tar
     base::FireWeaponEffects(weapon, magazine, target);
 }
 
+float Tank::HighAngleElevation(int weapon, float range, float dy) const
+{
+    if (weapon < 0 || weapon >= NMagazineSlots())
+    {
+        return -1;
+    }
+    const Magazine* magazine = GetMagazineSlot(weapon)._magazine;
+    if (!magazine || !magazine->_type || magazine->_type->_initSpeed <= 0)
+    {
+        return -1;
+    }
+    const float v0 = magazine->_type->_initSpeed;
+    float k = -0.0005f;
+    if (const ParamEntry* friction = magazine->_type->_parClass->FindEntry("bulletAirFriction"))
+    {
+        k = *friction;
+    }
+    // (how far a round fired at `e` lands at the target's height: flown in steps
+    // as ShotShell flies, its drag k v^2)
+    auto reach = [&](float e)
+    {
+        float x = 0, y = 0, vx = v0 * std::cos(e), vy = v0 * std::sin(e);
+        const float dt = 0.05f;
+        for (int i = 0; i < 4000; i++)
+        {
+            const float v = std::sqrt(vx * vx + vy * vy);
+            const float ax = vx * v * k, ay = vy * v * k - G_CONST;
+            const float nx = x + vx * dt, ny = y + vy * dt;
+            vx += ax * dt;
+            vy += ay * dt;
+            if (vy < 0 && ny <= dy)
+            {
+                const float f = (y - dy) / std::max(y - ny, 1e-4f);
+                return x + (nx - x) * f;
+            }
+            x = nx;
+            y = ny;
+        }
+        return x;
+    };
+    // the high-angle branch: the reach falls as the tube rises above its most
+    float lo = 0.25f * H_PI, hi = 0.49f * H_PI;
+    if (reach(lo) < range)
+    {
+        return -1;
+    }
+    if (reach(hi) > range)
+    {
+        return hi;
+    }
+    for (int i = 0; i < 24; i++)
+    {
+        const float mid = 0.5f * (lo + hi);
+        (reach(mid) > range ? lo : hi) = mid;
+    }
+    return 0.5f * (lo + hi);
+}
+
 bool Tank::AimWeapon(int weapon, Vector3Par direction)
 {
     if (weapon < 0)
@@ -256,6 +328,18 @@ bool Tank::AimWeapon(int weapon, Vector3Par direction)
     const bool mclos = guided && guided->Type()->mclos;
     // move turret/gun accordingly to direction
     Vector3 relDir(VMultiply, DirWorldToModel(), direction);
+    // (a mortar's player gunner: turned where he looks, the tube laid by the
+    // range set on its sight, as on level ground)
+    if (Type()->_highAngle && Gunner() && Gunner()->QIsManual())
+    {
+        const float range = _fcRange > 0 ? _fcRange : 500.0f;
+        const float e = HighAngleElevation(weapon, range, 0);
+        const float sizeXZ = relDir.SizeXZ();
+        if (e > 0 && sizeXZ > 1e-4f)
+        {
+            relDir = Vector3(relDir.X() / sizeXZ * std::cos(e), std::sin(e), relDir.Z() / sizeXZ * std::cos(e));
+        }
+    }
     if (!mclos)
     {
         _mainTurret.Aim(Type()->_mainTurret, relDir);
@@ -387,6 +471,18 @@ bool Tank::CalculateAimWeapon(int weapon, Vector3& dir, Target* target)
         tgtPos += Vector3(next() * range, next() * range * 0.5f, next() * range);
     }
     dir = tgtPos - myPos;
+    // a mortar: lobbed high at it (the fall the flat aim allowed for taken back)
+    if (Type()->_highAngle)
+    {
+        dir[1] -= fall;
+        const float sizeXZ = dir.SizeXZ();
+        const float e = HighAngleElevation(weapon, sizeXZ, dir.Y());
+        if (e <= 0 || sizeXZ < 1)
+        {
+            return false;
+        }
+        dir = Vector3(dir.X() / sizeXZ * std::cos(e), std::sin(e), dir.Z() / sizeXZ * std::cos(e));
+    }
     return true;
 }
 

@@ -155,6 +155,37 @@ void TankType::InitShape()
             _loadRoundCentre = (lo + hi) * 0.5f;
         }
     }
+    _highAngle = par.FindEntry("highAngle") && static_cast<bool>(par >> "highAngle");
+    _dropFireDelay = par.FindEntry("dropFireDelay") ? (float)(par >> "dropFireDelay") : 0.0f;
+    _dropRounds.Clear();
+    _dropMagazines.Clear();
+    _dropRoundLength = 0;
+    if (const ParamEntry* drops = par.FindEntry("dropRounds"))
+    {
+        for (int i = 0; i + 1 < drops->GetSize(); i += 2)
+        {
+            AnimationSection round;
+            round.Init(_shape, RStringB((*drops)[i + 1]), nullptr);
+            _dropRounds.Add(round);
+            _dropMagazines.Add(RStringB((*drops)[i]));
+            if (_dropRoundLength <= 0 && _shape->NLevels() > 0 && round.GetSelection(0) >= 0)
+            {
+                const Shape* first = _shape->Level(0);
+                const NamedSelection& sel = first->NamedSel(round.GetSelection(0));
+                Vector3 lo(1e9f, 1e9f, 1e9f), hi(-1e9f, -1e9f, -1e9f);
+                for (int k = 0; k < sel.Size(); k++)
+                {
+                    const Vector3 p = first->Pos(sel[k]);
+                    lo = Vector3(std::min(lo.X(), p.X()), std::min(lo.Y(), p.Y()), std::min(lo.Z(), p.Z()));
+                    hi = Vector3(std::max(hi.X(), p.X()), std::max(hi.Y(), p.Y()), std::max(hi.Z(), p.Z()));
+                }
+                if (sel.Size() > 0)
+                {
+                    _dropRoundLength = std::max(hi.X() - lo.X(), std::max(hi.Y() - lo.Y(), hi.Z() - lo.Z()));
+                }
+            }
+        }
+    }
     if (const ParamEntry* casing = par.FindEntry("loadCasing"))
     {
         _loadCasing = *casing;
