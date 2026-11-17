@@ -1069,6 +1069,7 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                   (known ? RangeText(known->low, known->high) : std::string("an unknown number of")) +
                   " enemy round it. Get in, destroy it, and get back to the insertion point: " +
                   (a.kind == AssetKind::CommandPost ? "his radio net goes down with it"
+                   : a.kind == AssetKind::Scud      ? "no more Scuds on our base for a while"
                                                     : "his reinforcements come up slowly without it") +
                   ". The garrison stays: this is a raid, not an assault.";
         offers.push_back(o);
@@ -3323,6 +3324,11 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         const std::vector<std::string> l = EnemyAssetDestroyed(state, AssetKind::CommandTrack, "destroyed by the team");
         lines.insert(lines.end(), l.begin(), l.end());
     }
+    if (result.enemyScudHit)
+    {
+        const std::vector<std::string> l = EnemyAssetDestroyed(state, AssetKind::Scud, "destroyed by the team");
+        lines.insert(lines.end(), l.begin(), l.end());
+    }
 
     // the command post's documents and radio logs: every garrison within 3 km
     // of the objective pinned down (its strength known to a couple of men)
@@ -4400,6 +4406,11 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
         const std::vector<std::string> ops = SpetsnazOps(state);
         lines.insert(lines.end(), ops.begin(), ops.end());
     }
+    // his Scud on our base
+    {
+        const std::vector<std::string> scuds = ScudStrikes(state);
+        lines.insert(lines.end(), scuds.begin(), scuds.end());
+    }
     // our multi-prong attack broken up: we have his to answer, a
     // counterattack on our staging site, or his saboteurs hit it
     if (CampaignState::ProngPlan& ours = state.westProng; ours.staging >= 0)
@@ -4898,14 +4909,16 @@ const char* AssetName(AssetKind kind)
 {
     static const char* const names[] = {"the ammunition truck", "the fuel truck", "the repair truck",
                                         "the ammunition crates", "the command post", "the command M113",
-                                        "a helicopter on the ground", "the task force's officer", "a supply convoy"};
+                                        "a helicopter on the ground", "the task force's officer", "a supply convoy",
+                                        "a Scud launcher"};
     return names[std::clamp(int(kind), 0, AssetKindCount - 1)];
 }
 
 const char* AssetClass(AssetKind kind)
 {
     static const char* const classes[] = {"Truck5tReammo", "Truck5tRefuel", "Truck5tRepair", "ReammoBoxWest",
-                                          "GR_Truck5tCommand", "M113",          "UH60",          "OfficerW", "Truck5tOpen"};
+                                          "GR_Truck5tCommand", "M113",          "UH60",          "OfficerW", "Truck5tOpen",
+                                          "Scud"};
     return classes[std::clamp(int(kind), 0, AssetKindCount - 1)];
 }
 
@@ -5044,6 +5057,8 @@ std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset
             state.manpower -= 15;
             cost = "-15 manpower";
             break;
+        case AssetKind::Scud:
+            break; // (his alone)
         case AssetKind::Convoy:
             state.manpower -= 8;
             state.requisition -= 60;
@@ -5084,12 +5099,14 @@ bool EastReinforceSlow(const CampaignState& state)
 
 const char* EnemyAssetName(AssetKind kind)
 {
-    return kind == AssetKind::CommandPost ? "the command post Ural" : "the command BRM-1K";
+    return kind == AssetKind::CommandPost ? "the command post Ural"
+           : kind == AssetKind::Scud      ? "the Scud launcher"
+                                          : "the command BRM-1K";
 }
 
 const char* EnemyAssetClass(AssetKind kind)
 {
-    return kind == AssetKind::CommandPost ? "GR_UralCommand" : "GR_BRM1";
+    return kind == AssetKind::CommandPost ? "GR_UralCommand" : kind == AssetKind::Scud ? "Scud" : "GR_BRM1";
 }
 
 std::vector<Asset> EnemyAssets(const CampaignState& state)
@@ -5133,6 +5150,20 @@ std::vector<Asset> EnemyAssets(const CampaignState& state)
     {
         add(AssetKind::CommandTrack, base, 3.6f);
     }
+    // his Scud: at his rearmost garrison (the farthest from our base)
+    if (state.turn >= state.eastScudDownUntil && ours)
+    {
+        const Site* rear = nullptr;
+        for (const Site& s : state.sites)
+        {
+            if (s.owner == Side::East && state.GarrisonOf(s.id) &&
+                (!rear || Distance(s.pos, ours->pos) > Distance(rear->pos, ours->pos)))
+            {
+                rear = &s;
+            }
+        }
+        add(AssetKind::Scud, rear, 1.2f);
+    }
     return assets;
 }
 
@@ -5158,6 +5189,14 @@ bool EnemyAssetKnown(const CampaignState& state, const Asset& asset)
 
 std::vector<std::string> EnemyAssetDestroyed(CampaignState& state, AssetKind kind, const std::string& how)
 {
+    if (kind == AssetKind::Scud)
+    {
+        state.eastScudDownUntil = state.turn + 1 + ScudReplaceTurns;
+        state.eastScudLost++;
+        state.requisition += EnemyScudReward;
+        return {"Papa Bear: " + std::string(EnemyAssetName(kind)) + " " + how +
+                ". No more Scuds on our base for a while (+" + std::to_string(EnemyScudReward) + " requisition)."};
+    }
     const bool post = kind == AssetKind::CommandPost;
     if (post)
     {
@@ -5239,6 +5278,28 @@ std::vector<std::string> HqFireMission(CampaignState& state, int assetId)
         return {miss};
     }
     return {};
+}
+
+std::vector<std::string> ScudStrikes(CampaignState& state)
+{
+    std::vector<std::string> lines;
+    bool scud = false;
+    for (const Asset& a : EnemyAssets(state))
+    {
+        scud = scud || a.kind == AssetKind::Scud;
+    }
+    const Site* base = state.FindSite(state.baseSiteId);
+    if (!scud || !base || !state.landed || EnemyPosture(state) < 1 || state.turn - state.lastScudTurn < ScudCooldown)
+    {
+        return lines;
+    }
+    state.lastScudTurn = state.turn;
+    state.manpower = std::max(0, state.manpower - ScudStrikeManpower);
+    state.requisition = std::max(0, state.requisition - ScudStrikeRequisition);
+    lines.push_back("Papa Bear: a Scud hit " + base->name + " (-" + std::to_string(ScudStrikeManpower) + " manpower, -" +
+                    std::to_string(ScudStrikeRequisition) +
+                    " requisition). Find the launcher: recon his rear, then raid it or call a fire mission.");
+    return lines;
 }
 
 std::vector<std::string> SpetsnazOps(CampaignState& state)
@@ -5943,6 +6004,7 @@ std::string Save(const CampaignState& s)
     o << "lastcounter " << s.lastCounterattackTurn << "\n";
     o << "hqassets " << s.eastRadioDownUntil << " " << s.eastReinforceSlowUntil << " " << s.westRadioDownUntil << " "
       << s.westReinforceSlowUntil << " " << s.eastHqLost << " " << s.eastReconLost << " " << s.lastHqFireTurn << "\n";
+    o << "scud " << s.eastScudDownUntil << " " << s.eastScudLost << " " << s.lastScudTurn << "\n";
     o << "air " << s.westAir << " " << s.eastAir << " " << s.eastAlertUntil << "\n";
     o << "rank " << s.rank << " " << s.rankPoints << " " << s.promotedTo << "\n";
     o << "offensive " << s.offensive.target << " " << s.offensive.plannedTurn << " " << s.offensive.reserveId << " "
@@ -6168,6 +6230,10 @@ bool Load(const std::string& text, CampaignState& out)
         {
             ls >> s.eastRadioDownUntil >> s.eastReinforceSlowUntil >> s.westRadioDownUntil >> s.westReinforceSlowUntil >>
                 s.eastHqLost >> s.eastReconLost >> s.lastHqFireTurn;
+        }
+        else if (key == "scud")
+        {
+            ls >> s.eastScudDownUntil >> s.eastScudLost >> s.lastScudTurn;
         }
         else if (key == "supportkits")
         {

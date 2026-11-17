@@ -2280,7 +2280,7 @@ TEST_CASE("Saboteurs: our assets he knows of, his Spetsnaz put down after one, s
     s.eastAir = 2;
     s.mostTaken = 2; // (on guard)
     const std::vector<Asset> assets = OurAssets(s);
-    CHECK(assets.size() == AssetKindCount - 1); // (all at the base: no military base or fuel station of ours; no roads, no convoys)
+    CHECK(assets.size() == AssetKindCount - 2); // (all at the base: no military base or fuel station of ours; no roads, no convoys; the Scud his alone)
     for (const Asset& a : assets)
     {
         CHECK_FALSE(AssetKnown(s, a));
@@ -2548,13 +2548,16 @@ TEST_CASE("Campaign: HQ assets: his found by recon, raided or shelled; each loss
     }
     s.sites[1].features |= FeatureMilitaryBase;
     const std::vector<Asset> his = EnemyAssets(s);
-    REQUIRE(his.size() == 2);
+    REQUIRE(his.size() == 3);
     const Asset* post = nullptr;
     const Asset* track = nullptr;
+    const Asset* scud = nullptr;
     for (const Asset& a : his)
     {
-        (a.kind == AssetKind::CommandPost ? post : track) = &a;
+        (a.kind == AssetKind::CommandPost ? post : a.kind == AssetKind::Scud ? scud : track) = &a;
     }
+    REQUIRE(scud);
+    CHECK(scud->siteId == 5); // (his rearmost)
     REQUIRE(post);
     REQUIRE(track);
     CHECK(post->siteId == 5);
@@ -2582,14 +2585,20 @@ TEST_CASE("Campaign: HQ assets: his found by recon, raided or shelled; each loss
     const auto lines = EnemyAssetDestroyed(s, AssetKind::CommandTrack, "destroyed");
     CHECK_FALSE(lines.empty());
     CHECK(EastReinforceSlow(s));
-    CHECK(EnemyAssets(s).size() == 1);
+    CHECK(EnemyAssets(s).size() == 2);
     // his command post's: his radio net down
     EnemyAssetDestroyed(s, AssetKind::CommandPost, "destroyed");
     CHECK(EastRadioDown(s));
+    CHECK(EnemyAssets(s).size() == 1);
+    // his Scud strikes our base; destroyed, it stops
+    s.lastScudTurn = -100;
+    s.mostTaken = 5;
+    EnemyAssetDestroyed(s, AssetKind::Scud, "destroyed");
     CHECK(EnemyAssets(s).empty());
+    CHECK(ScudStrikes(s).empty());
     // replaced once it is over
-    s.turn += ReinforceSlowTurns + 2;
-    CHECK(EnemyAssets(s).size() == 2);
+    s.turn += ScudReplaceTurns + 2;
+    CHECK(EnemyAssets(s).size() == 3);
     // saved and read back
     CampaignState back;
     REQUIRE(Load(Save(s), back));

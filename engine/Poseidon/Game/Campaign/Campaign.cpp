@@ -381,7 +381,7 @@ Pos s_documentsAt;
 bool s_hasDocuments = false, s_documentsTaken = false;
 // his HQ's strategic assets in the objective (an assault on his headquarters):
 // the command post Ural set up, the BRM-1K with its radar up
-OLink<EntityAI> s_hqPost, s_hqRecon;
+OLink<EntityAI> s_hqPost, s_hqRecon, s_hqScud;
 float s_raidStarted = -1;
 // the last defenders shown on the map once the team has been round the
 // objective a while without finding them
@@ -4006,6 +4006,13 @@ void SpawnObjectiveGarrison(int& budget, bool night)
                 s_hqPost = dyn_cast<EntityAI>(post);
             }
         }
+        else if (a.kind == AssetKind::Scud)
+        {
+            if (Entity* scud = SpawnAsset(EnemyAssetClass(a.kind), p, facing))
+            {
+                s_hqScud = dyn_cast<EntityAI>(scud);
+            }
+        }
         else
         {
             AIGroup* crew = nullptr;
@@ -4173,6 +4180,7 @@ void BuildMission()
     s_hasDocuments = s_documentsTaken = false;
     s_hqPost = nullptr;
     s_hqRecon = nullptr;
+    s_hqScud = nullptr;
     s_nearObjectiveSince = -1;
     s_lastDefendersShown = false;
     s_walkers.clear();
@@ -6691,6 +6699,7 @@ void Finish(bool won)
     r.documents = s_documentsTaken;
     r.enemyHqHit = s_hqPost && s_hqPost->IsDammageDestroyed();
     r.enemyReconHit = s_hqRecon && s_hqRecon->IsDammageDestroyed();
+    r.enemyScudHit = s_hqScud && s_hqScud->IsDammageDestroyed();
     r.alerted = s_alerted;
     r.secondaryDone = s_secondaryDone;
     r.report = s_report;
@@ -9784,7 +9793,9 @@ void UpdateRunning()
         {
             if (a.id == s_mission.raidAsset)
             {
-                target = a.kind == AssetKind::CommandPost ? s_hqPost.GetLink() : s_hqRecon.GetLink();
+                target = a.kind == AssetKind::CommandPost ? s_hqPost.GetLink()
+                         : a.kind == AssetKind::Scud      ? s_hqScud.GetLink()
+                                                          : s_hqRecon.GetLink();
             }
         }
         if (!hit && (!target || target->IsDammageDestroyed()))
@@ -10898,6 +10909,8 @@ void DrawStrategic()
     effect(WestReinforceSlow(s_state), s_state.westReinforceSlowUntil, "Our command track lost: replacements halved", true);
     effect(EastRadioDown(s_state), s_state.eastRadioDownUntil, "His command post lost: his radio net down", false);
     effect(EastReinforceSlow(s_state), s_state.eastReinforceSlowUntil, "His command track lost: his reinforcements slowed",
+           false);
+    effect(s_state.turn < s_state.eastScudDownUntil, s_state.eastScudDownUntil, "His Scud destroyed: no Scud strikes",
            false);
     // his HQ assets: where we know them to be, and the battery's fire mission
     {

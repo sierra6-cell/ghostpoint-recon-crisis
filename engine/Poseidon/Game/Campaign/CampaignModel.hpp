@@ -379,6 +379,7 @@ struct MissionResult
     bool assetLost = false;        // saboteurs: they destroyed what they came for
     bool enemyHqHit = false;       // his HQ's command post vehicle destroyed
     bool enemyReconHit = false;    // his HQ's BRM-1K destroyed
+    bool enemyScudHit = false;     // his Scud launcher destroyed
     std::vector<std::pair<int, int>> enemyVehicles; // a counterattack's vehicles: (EnemyVehicle, VehicleFate)
 };
 
@@ -520,6 +521,8 @@ struct CampaignState
     int westRadioDownUntil = -1, westReinforceSlowUntil = -1;
     int eastHqLost = 0, eastReconLost = 0;
     int lastHqFireTurn = -100;
+    // his Scud: lost until eastScudDownUntil (then replaced), lost so far, its last strike
+    int eastScudDownUntil = -1, eastScudLost = 0, lastScudTurn = -100;
     // his armour (CounterattackVehicles): what he has, what is being
     // repaired (kind, the turn it is back), what is lost for good and what
     // its crews abandoned (for the resistance, later); his vehicles lost
@@ -806,8 +809,9 @@ enum class AssetKind
     Helicopter,
     Officer,
     Convoy, // a supply convoy's route (ConvoyRoutes): siteId its far end, `from` its near one
+    Scud,   // his Scud launcher (EnemyAssets only)
 };
-constexpr int AssetKindCount = 9;
+constexpr int AssetKindCount = 10;
 struct Asset
 {
     int id = 0; // site * 16 + kind
@@ -854,6 +858,13 @@ std::vector<std::string> SpetsnazOps(CampaignState& state);
 // that is over.
 constexpr int RadioDownTurns = 3, ReinforceSlowTurns = 4;
 constexpr int EnemyHqReward = 80, EnemyReconReward = 40;
+// His Scud launcher (a strategic asset too, at his rearmost garrison): once
+// he is on guard it strikes our base every ScudCooldown turns (ScudStrike
+// manpower and requisition); destroyed (EnemyScudReward), it is out of the
+// war for ScudReplaceTurns.
+constexpr int ScudCooldown = 3, ScudReplaceTurns = 6, EnemyScudReward = 100;
+constexpr int ScudStrikeManpower = 8, ScudStrikeRequisition = 40;
+std::vector<std::string> ScudStrikes(CampaignState& state);
 constexpr int HqFireCost = 100;       // requisition, a fire mission on one of his HQ assets
 constexpr int HqFireCooldown = 2;     // turns between them
 constexpr float HqFireFresh = 0.7f;   // its chance on fresh intel (the site scouted in the last 2 turns)
