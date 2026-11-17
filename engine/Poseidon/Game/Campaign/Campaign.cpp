@@ -382,6 +382,7 @@ bool s_hasDocuments = false, s_documentsTaken = false;
 // his HQ's strategic assets in the objective (an assault on his headquarters):
 // the command post Ural set up, the BRM-1K with its radar up
 OLink<EntityAI> s_hqPost, s_hqRecon;
+float s_raidStarted = -1;
 // the last defenders shown on the map once the team has been round the
 // objective a while without finding them
 float s_nearObjectiveSince = -1;
@@ -1931,6 +1932,7 @@ void MarkMission()
                             : s_mission.type == MissionType::Hunt ? std::string("The crash site (the crew left it)")
                             : s_mission.type == MissionType::Intercept ? std::string("Enemy recon patrol: last seen")
                             : s_mission.type == MissionType::Saboteurs ? std::string("Saboteurs: dropped near here")
+                            : s_mission.type == MissionType::Raid ? "Objective: raid at " + name
                             : (defend ? "Objective: hold " : assault ? "Objective: take " : "Objective: recon ") + name;
     if (const Intel* own = s_state.FindIntel(s_mission.targetUnitId))
     {
@@ -3988,35 +3990,39 @@ Entity* SpawnAsset(const char* cls, Pos p, float degrees); // (below)
 // in from s_mission.insertion).
 void SpawnObjectiveGarrison(int& budget, bool night)
 {
-    // his headquarters: its command post Ural set up behind it, the BRM-1K
-    // beside it with its radar up and its crew aboard (his strategic assets:
-    // destroyed, his HQ or his recon out of action for a while)
-    if (const Unit* hq = s_state.GarrisonOf(s_mission.siteId); hq && hq->kind == UnitKind::Headquarters)
+    // his HQ assets at the site (EnemyAssets): the command post Ural set up,
+    // the BRM-1K with its radar up and its crew aboard, each where intel puts
+    // it (on clear, level ground near there); destroyed, his radio net or his
+    // reinforcements suffer for a while
+    for (const Asset& a : EnemyAssetsAt(s_state, s_mission.siteId))
     {
-        auto clear = [&](Pos want)
+        const Pos at = Nearest(a.pos, 150, [](Pos q) { return StandingGround(q) && ClearOfObjects(q, 7); });
+        const Pos p = StandingGround(at) ? at : a.pos;
+        const float facing = std::atan2(s_mission.insertion.x - p.x, s_mission.insertion.z - p.z) * 57.29578f;
+        if (a.kind == AssetKind::CommandPost)
         {
-            const Pos p = Nearest(want, 120, [](Pos q) { return StandingGround(q) && ClearOfObjects(q, 7); });
-            return StandingGround(p) ? p : want;
-        };
-        const Pos postAt = clear(Away(s_mission.objective, s_mission.insertion, -60));
-        if (Entity* post = SpawnAsset("GR_UralCommand", postAt,
-                                      std::atan2(s_mission.insertion.x - postAt.x, s_mission.insertion.z - postAt.z) *
-                                          57.29578f))
-        {
-            s_hqPost = dyn_cast<EntityAI>(post);
-        }
-        AIGroup* crew = nullptr;
-        const Pos reconAt = clear(Away(s_mission.objective, s_mission.insertion, -40));
-        if (EntityAI* recon = SpawnEnemyVehicle("GR_BRM1", reconAt, s_mission.insertion, crew, 3))
-        {
-            if (Transport* t = dyn_cast<Transport>(recon); t && t->CanDeploy())
+            if (Entity* post = SpawnAsset(EnemyAssetClass(a.kind), p, facing))
             {
-                t->SetDeployed(true);
+                s_hqPost = dyn_cast<EntityAI>(post);
             }
-            s_hqRecon = recon;
         }
-        LOG_INFO(Mission, "Campaign: the enemy HQ's command post {} and BRM-1K {}", s_hqPost ? "placed" : "missing",
-                 s_hqRecon ? "placed" : "missing");
+        else
+        {
+            AIGroup* crew = nullptr;
+            if (EntityAI* recon = SpawnEnemyVehicle(EnemyAssetClass(a.kind), p, s_mission.insertion, crew, 3))
+            {
+                if (Transport* t = dyn_cast<Transport>(recon); t && t->CanDeploy())
+                {
+                    t->SetDeployed(true);
+                }
+                s_hqRecon = recon;
+            }
+        }
+        if (s_mission.type == MissionType::Raid && a.id == s_mission.raidAsset)
+        {
+            Marker("gpc_raid", p, "Destroy", "ColorRed", std::string("Raid target: ") + EnemyAssetName(a.kind));
+        }
+        LOG_INFO(Mission, "Campaign: his {} placed ({})", EnemyAssetName(a.kind), (s_hqPost || s_hqRecon) ? "ok" : "failed");
     }
     // the objective's garrison: in a town in groups of up to 8 round it; on
     // open ground an outpost with tents and sandbags, sentries walking round it
@@ -9764,6 +9770,36 @@ void UpdateRunning()
         UpdateSaboteurs(at);
         return;
     }
+    // a raid: its target destroyed, then back out
+    if (s_mission.type == MissionType::Raid)
+    {
+        static bool hit = false;
+        if (s_raidStarted != s_missionStartTime)
+        {
+            s_raidStarted = s_missionStartTime;
+            hit = false;
+        }
+        EntityAI* target = nullptr;
+        for (const Asset& a : EnemyAssets(s_state))
+        {
+            if (a.id == s_mission.raidAsset)
+            {
+                target = a.kind == AssetKind::CommandPost ? s_hqPost.GetLink() : s_hqRecon.GetLink();
+            }
+        }
+        if (!hit && (!target || target->IsDammageDestroyed()))
+        {
+            hit = true;
+            ObjectiveStatus(0, "DONE");
+            Hint("Raid target destroyed. Get back to the insertion point.");
+            RadioHq("GP_HqGreatWork");
+        }
+        else if (hit && Distance(at, s_mission.insertion) < 75)
+        {
+            Finish(true);
+        }
+        return;
+    }
     // recon: see the garrison (or that there is none), then get back out
     if (!s_reconSeen)
     {
@@ -10849,33 +10885,58 @@ void DrawStrategic()
     };
     prongText(s_state.westProng, true);
     prongText(s_state.eastProng, false);
-    // his HQ's strategic assets: out of action, or standing
+    // the HQ assets lost: what it does, and for how long
+    auto effect = [&](bool on, int until, const char* text, bool ours)
+    {
+        if (on)
+        {
+            ImGui::TextColored(ImColor(ours ? Hostile : Friendly), "%s (%d more turn%s)", text, until - s_state.turn,
+                               until - s_state.turn == 1 ? "" : "s");
+        }
+    };
+    effect(WestRadioDown(s_state), s_state.westRadioDownUntil, "Our command post lost: no radio reports from our outposts", true);
+    effect(WestReinforceSlow(s_state), s_state.westReinforceSlowUntil, "Our command track lost: replacements halved", true);
+    effect(EastRadioDown(s_state), s_state.eastRadioDownUntil, "His command post lost: his radio net down", false);
+    effect(EastReinforceSlow(s_state), s_state.eastReinforceSlowUntil, "His command track lost: his reinforcements slowed",
+           false);
+    // his HQ assets: where we know them to be, and the battery's fire mission
     {
         ImGui::TextColored(ImColor(Accent), "Enemy HQ assets");
-        const Unit* hq = nullptr;
-        for (const Unit& u : s_state.units)
+        int shown = 0;
+        for (const Asset& a : EnemyAssets(s_state))
         {
-            hq = u.side == Side::East && u.kind == UnitKind::Headquarters && u.strength > 0 ? &u : hq;
-        }
-        const Site* at = hq ? s_state.FindSite(hq->siteId) : nullptr;
-        auto row = [&](const char* name, bool down, int until, int lost)
-        {
-            ImGui::TextColored(ImColor(Text), "    %s", name);
-            ImGui::SameLine(260);
-            ImGui::TextColored(ImColor(Dim), "%s", at ? at->name.c_str() : "");
-            ImGui::SameLine(400);
-            if (down)
+            if (!EnemyAssetKnown(s_state, a))
             {
-                ImGui::TextColored(ImColor(Friendly), "destroyed: out of action %d more turn%s", until - s_state.turn,
-                                   until - s_state.turn == 1 ? "" : "s");
+                continue;
+            }
+            shown++;
+            const Site* s = s_state.FindSite(a.siteId);
+            std::string name = EnemyAssetName(a.kind);
+            name[0] = char(std::toupper(name[0]));
+            ImGui::TextColored(ImColor(Hostile), "    %s", name.c_str());
+            ImGui::SameLine(260);
+            ImGui::TextColored(ImColor(Dim), "%s", s ? s->name.c_str() : "");
+            ImGui::SameLine(400);
+            std::string why;
+            ImGui::PushID(a.id);
+            if (HqFireAvailable(s_state, a, &why))
+            {
+                if (ImGui::SmallButton(("Fire mission (" + std::to_string(HqFireCost) + " requisition)").c_str()))
+                {
+                    HqFireMission(s_state, a.id);
+                    WriteSave();
+                }
             }
             else
             {
-                ImGui::TextColored(ImColor(lost ? Dim : Hostile), lost ? "replaced (%d lost)" : "standing", lost);
+                ImGui::TextColored(ImColor(Dim), "fire mission: %s", why.c_str());
             }
-        };
-        row("Command post (Ural)", EastHqDown(s_state), s_state.eastHqDownUntil, s_state.eastHqLost);
-        row("Recon (BRM-1K)", EastReconDown(s_state), s_state.eastReconDownUntil, s_state.eastReconLost);
+            ImGui::PopID();
+        }
+        if (!shown)
+        {
+            ImGui::TextColored(ImColor(Dim), "    none located: recon his HQ and his bases");
+        }
     }
     // our assets, and which of them the enemy knows of (his saboteurs' targets)
     if (const std::vector<Asset> assets = OurAssets(s_state); !assets.empty())
@@ -12017,7 +12078,7 @@ void Draw()
                     const std::string want = pick;
                     if ((want == "offensive" && IsOffensive(s_offers[k])) ||
                         (want == "intercept" && t == MissionType::Intercept) ||
-                        (want == "saboteurs" && t == MissionType::Saboteurs) ||
+                        (want == "saboteurs" && t == MissionType::Saboteurs) || (want == "raid" && t == MissionType::Raid) ||
                         (want == "defend" && t == MissionType::Defend) || (want == "recon" && t == MissionType::Recon) ||
                         (want == "assault" && t == MissionType::Assault))
                     {

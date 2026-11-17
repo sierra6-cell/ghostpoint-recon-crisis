@@ -164,6 +164,7 @@ enum class MissionType
     Hunt,    // find a downed enemy aircrew and capture (or kill) them before they get away (downedId)
     Intercept, // catch an enemy recon patrol (targetUnitId) before it gets back across its lines
     Saboteurs, // stop his saboteurs (targetUnitId) before they destroy one of our assets
+    Raid,      // destroy one of his HQ assets (raidAsset) at siteId, then get back out
 };
 
 // The air war. Each side's helicopters: the task force's Cobras off its ship
@@ -264,6 +265,8 @@ struct MissionOffer
     // requisition (-1: the whole of them)
     int prong = -1;
     int allotManpower = -1, allotRequisition = -1;
+    // a raid's target: one of his HQ assets (Asset::id, EnemyAssets)
+    int raidAsset = -1;
 };
 
 // The recon report (sent from the map's radio on a recon): what was seen,
@@ -509,12 +512,14 @@ struct CampaignState
     std::vector<int> eastKnows;  // our sites his recon patrols have seen and reported (ScoutPatrols)
     std::vector<int> eastAssets; // our assets he has learned of otherwise (Asset::id)
     int lastSpetsnazTurn = -100; // his last sabotage operation
-    // his headquarters' strategic assets (the command post Ural set up at
-    // his HQ, its BRM-1K): destroyed, his HQ is down until eastHqDownUntil (no
-    // counterattacks, multi-prong attacks or saboteurs: nobody to plan them),
-    // his recon patrols until eastReconDownUntil; each lost so far
-    int eastHqDownUntil = -1, eastReconDownUntil = -1;
+    // the HQ assets lost (each side's command post and command track): a
+    // command post's loss cuts that side's radio reports until ...RadioDownUntil,
+    // a command track's slows its reinforcements until ...ReinforceSlowUntil;
+    // his lost so far; the last turn our battery fired on his
+    int eastRadioDownUntil = -1, eastReinforceSlowUntil = -1;
+    int westRadioDownUntil = -1, westReinforceSlowUntil = -1;
     int eastHqLost = 0, eastReconLost = 0;
+    int lastHqFireTurn = -100;
     // his armour (CounterattackVehicles): what he has, what is being
     // repaired (kind, the turn it is back), what is lost for good and what
     // its crews abandoned (for the resistance, later); his vehicles lost
@@ -837,11 +842,39 @@ constexpr float SpetsnazInsert = 1500;
 constexpr int SpetsnazCooldown = 3;
 constexpr int SaboteurCaptureReward = 100, SaboteurKillReward = 15;
 std::vector<std::string> SpetsnazOps(CampaignState& state);
-// His HQ's strategic assets: how long losing each puts it out of action.
-constexpr int EnemyHqDownTurns = 3, EnemyReconDownTurns = 4;
+// HQ assets (both sides): a command post (ours the 5t, his the Ural) and a
+// command track (ours the M113, his the BRM-1K). They show on the strategic
+// map; each side learns of the other's by patrols, recon and captured towns.
+// His saboteurs go for ours; his become targets for our raids (MissionType::
+// Raid) and the base battery's HQ fire missions. Losing a command post cuts
+// that side's radio reports (ours: our outposts report nothing; his: his
+// patrols' findings never get back) for RadioDownTurns; losing a command
+// track slows its reinforcements (ours: replacements halved; his: half-size
+// reinforcements) for ReinforceSlowTurns. A lost one of his is replaced once
+// that is over.
+constexpr int RadioDownTurns = 3, ReinforceSlowTurns = 4;
 constexpr int EnemyHqReward = 80, EnemyReconReward = 40;
-bool EastHqDown(const CampaignState& state);
-bool EastReconDown(const CampaignState& state);
+constexpr int HqFireCost = 100;       // requisition, a fire mission on one of his HQ assets
+constexpr int HqFireCooldown = 2;     // turns between them
+constexpr float HqFireFresh = 0.7f;   // its chance on fresh intel (the site scouted in the last 2 turns)
+constexpr float HqFireStale = 0.35f;  // ... on older intel (it may have moved)
+bool WestRadioDown(const CampaignState& state);
+bool EastRadioDown(const CampaignState& state);
+bool WestReinforceSlow(const CampaignState& state);
+bool EastReinforceSlow(const CampaignState& state);
+// His HQ assets standing (kind CommandPost: the command post Ural at his HQ;
+// CommandTrack: the BRM-1K at his military base nearest our base, else his HQ).
+std::vector<Asset> EnemyAssets(const CampaignState& state);
+std::vector<Asset> EnemyAssetsAt(const CampaignState& state, int siteId);
+bool EnemyAssetKnown(const CampaignState& state, const Asset& asset);
+const char* EnemyAssetName(AssetKind kind);  // "the command post Ural"
+const char* EnemyAssetClass(AssetKind kind); // "GR_UralCommand"
+// What one of his destroyed does (lines for the debriefing).
+std::vector<std::string> EnemyAssetDestroyed(CampaignState& state, AssetKind kind, const std::string& how);
+// The base battery's fire mission on one of his (asset id): false and why when
+// it cannot be fired.
+bool HqFireAvailable(const CampaignState& state, const Asset& asset, std::string* why);
+std::vector<std::string> HqFireMission(CampaignState& state, int assetId);
 
 // The initiative and multi-prong attacks (both sides). A commander with the
 // initiative (the other has not made him answer an attack for

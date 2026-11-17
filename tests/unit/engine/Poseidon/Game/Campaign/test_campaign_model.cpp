@@ -2532,3 +2532,68 @@ TEST_CASE("Spetsnaz recon: through a wide gap by helicopter, 1 km short of its t
     CHECK(spetsnaz > 0);
     CHECK(spetsnaz < patrols);
 }
+
+TEST_CASE("Campaign: HQ assets: his found by recon, raided or shelled; each loss cuts radio or slows reinforcements",
+          "[campaign]")
+{
+    CampaignState s = Front();
+    s.baseSiteId = 1;
+    // (his HQ: the Capital's garrison; Near his military base)
+    for (Unit& u : s.units)
+    {
+        if (u.siteId == 5)
+        {
+            u.kind = UnitKind::Headquarters;
+        }
+    }
+    s.sites[1].features |= FeatureMilitaryBase;
+    const std::vector<Asset> his = EnemyAssets(s);
+    REQUIRE(his.size() == 2);
+    const Asset* post = nullptr;
+    const Asset* track = nullptr;
+    for (const Asset& a : his)
+    {
+        (a.kind == AssetKind::CommandPost ? post : track) = &a;
+    }
+    REQUIRE(post);
+    REQUIRE(track);
+    CHECK(post->siteId == 5);
+    CHECK(track->siteId == 2);
+    // not located yet: no raid, no fire mission
+    CHECK_FALSE(EnemyAssetKnown(s, *track));
+    std::string why;
+    CHECK_FALSE(HqFireAvailable(s, *track, &why));
+    for (const MissionOffer& o : Offers(s))
+    {
+        CHECK(o.type != MissionType::Raid);
+    }
+    // Near scouted: its BRM-1K is known, raided, shelled
+    s.sites[1].scoutedTurn = s.turn;
+    CHECK(EnemyAssetKnown(s, *track));
+    bool raid = false;
+    for (const MissionOffer& o : Offers(s))
+    {
+        raid = raid || (o.type == MissionType::Raid && o.raidAsset == track->id);
+    }
+    CHECK(raid);
+    s.requisition = 200;
+    CHECK(HqFireAvailable(s, *track, &why));
+    // its loss: his reinforcements slowed, it gone until replaced
+    const auto lines = EnemyAssetDestroyed(s, AssetKind::CommandTrack, "destroyed");
+    CHECK_FALSE(lines.empty());
+    CHECK(EastReinforceSlow(s));
+    CHECK(EnemyAssets(s).size() == 1);
+    // his command post's: his radio net down
+    EnemyAssetDestroyed(s, AssetKind::CommandPost, "destroyed");
+    CHECK(EastRadioDown(s));
+    CHECK(EnemyAssets(s).empty());
+    // replaced once it is over
+    s.turn += ReinforceSlowTurns + 2;
+    CHECK(EnemyAssets(s).size() == 2);
+    // saved and read back
+    CampaignState back;
+    REQUIRE(Load(Save(s), back));
+    CHECK(back.eastRadioDownUntil == s.eastRadioDownUntil);
+    CHECK(back.eastReinforceSlowUntil == s.eastReinforceSlowUntil);
+    CHECK(back.eastHqLost == 1);
+}
