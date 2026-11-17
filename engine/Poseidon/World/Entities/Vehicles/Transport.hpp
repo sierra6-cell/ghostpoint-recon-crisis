@@ -931,6 +931,11 @@ protected:
 	bool CommanderOutAtGun() const {return CommanderGunSlot() >= 0 && !IsCommanderHidden();}
 	void DrawCollimatorSight(float w, float h, float perRad);
 	void DrawHeliGunnerSight(float w, float h, float perRad);
+	bool HeliGunnerSight() const override {return Type()->_fireControl >= 11 && Type()->_fireControl <= 13;}
+	void HeliSightLock() override;
+	void DrawPipReticle() override;
+	// (drawn into the cockpit screen's picture: thicker, to show when it is shrunk)
+	bool _pipThick = false;
 	bool IsDriverHidden() const {return _driverHidden > 0.5;}
 	bool IsGunnerHidden() const {return _gunnerHidden > 0.5;}
 	bool IsPersonHidden(Person *person) const;

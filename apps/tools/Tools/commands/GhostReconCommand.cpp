@@ -21827,6 +21827,9 @@ void SetupMod(CLI::App& gr)
                         // going off, white hot, black hot), on a white screen (thermalColor[])
                         final << "\tclass Air: AllVehicles\n\t{\n\t};\n\tclass Helicopter: Air\n\t{\n\t};\n"
                                  "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n"
+                                 // (no stock head-up display: it fell on its screen, doubling the
+                                 // gunner's picture; the gunner's reticle is on that picture)
+                                 "\t\tnoHud=1;\n"
                                  // (its gunner's TADS: drawn by the engine (fireControl 11), its
                                  // laser to 8 km; its wide and narrow fields, 4.7x and 50x apart)
                                  "\t\tfireControl=11;\n\t\tlaserRangeMax=8000;\n"
@@ -21917,7 +21920,12 @@ void SetupMod(CLI::App& gr)
                         // screen shows) showing what his sight sees (pipScreen: World::DrawPipScreen)
                         final << "\tclass OH58: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n"
                                  "\t\tpipScreen=\"oh58\\kiowa_mfd1.paa\";\n\t\tpipFov=0.12;\n\t\tpipMono=1;\n"
-                                 "\t\tpipScreenUV[]={0.002,0.002,0.501,0.502};\n\t};\n";
+                                 "\t\tpipScreenUV[]={0.002,0.002,0.501,0.502};\n"
+                                 // (and its pilot's screen, the right screen, the texture's upper right quarter (the
+                                 // stock ADI; stretched 4:3 there): the moving map, heading up, the AH-64D's)
+                                 "\t\tmapScreen=\"oh58\\kiowa_mfd1.paa\";\n"
+                                 "\t\tmapScreenUV[]={0.502,0.002,0.998,0.501};\n\t\tmapScreenAspect=1.33;\n"
+                                 "\t\tmapScreenHeadingUp=1;\n\t};\n";
                         // the M1's and the M60's fire control (TransportFireControl.cpp): the
                         // laser rangefinder on the gunner's lights key, the M32 reticle drawn by
                         // the engine (red; green through the thermal sight), the lead (the M1's
@@ -22097,7 +22105,7 @@ void SetupMod(CLI::App& gr)
                         for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64d"})
                         {
                             final << "\tclass " << heli << ": Default\n\t{\n\t\tsections[]={\"velka vrtule staticka\","
-                                     "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\",\"zasleh\"};\n\t};\n";
+                                     "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\",\"zasleh\",\"l svetlo\",\"p svetlo\"};\n\t};\n";
                         }
                         final << "\tclass tow: Default\n\t{\n\t\tsections[]={\"lock_open\",\"lock_closed\",\"load_round\","
                                  "\"fired_round\"};\n\t};\n"

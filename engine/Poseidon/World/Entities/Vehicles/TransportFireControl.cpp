@@ -1580,7 +1580,15 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
     const PackedColor ink(kind == 11 ? (thermal ? Color(0.45f, 1.0f, 0.4f, 1) : Color(0.95f, 0.95f, 0.95f, 1))
                           : kind == 12 ? Color(0.05f, 0.05f, 0.05f, 1)
                                        : Color(1.0f, 0.5f, 0.12f, 1));
-    auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
+    auto line = [&](float x0, float y0, float x1, float y1)
+    {
+        GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink);
+        for (float d = _pipThick ? 1.0f : 9.0f; d <= 1.0f; d += 2.0f)
+        {
+            GEngine->DrawLine(Line2DPixel(x0 + d, y0 + d, x1 + d, y1 + d), ink, ink);
+            GEngine->DrawLine(Line2DPixel(x0 - d, y0 - d, x1 - d, y1 - d), ink, ink);
+        }
+    };
     auto ring = [&](float r)
     {
         const int n = 48;
@@ -1632,11 +1640,23 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
     }
     else
     {
-        ring(8 * sm);
-        ring(0.8f * sm);
-        line(cx - span, cy, cx - 12 * sm, cy);
-        line(cx + 12 * sm, cy, cx + span, cy);
-        line(cx, cy + 12 * sm, cx, cy + span);
+        // the AH-1's TSU: the TOW's crosshair (the M2A2's) at its centre, thin
+        // within 10.5 mils, heavy beyond (but below)
+        auto heavy = [&](float x0, float y0, float x1, float y1)
+        {
+            const bool across = std::fabs(y1 - y0) < 0.5f;
+            for (float d = -1.5f; d <= 1.5f; d += 1.0f)
+            {
+                line(x0 + (across ? 0 : d), y0 + (across ? d : 0), x1 + (across ? 0 : d), y1 + (across ? d : 0));
+            }
+        };
+        const float in = 10.5f * sm;
+        heavy(cx - span * 2, cy, cx - in, cy);
+        heavy(cx + in, cy, cx + span * 2, cy);
+        heavy(cx, cy - span * 2, cx, cy - in);
+        line(cx, cy + in, cx, cy + span * 2);
+        line(cx - in, cy, cx + in, cy);
+        line(cx, cy - in, cx, cy + in);
     }
     char t[48];
     if (_fcRange > 0 && kind != 12)
@@ -1644,10 +1664,47 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
         snprintf(t, sizeof(t), "%c%04.0f", _fcNoReturn ? '*' : 'R', _fcRange);
         text(cx - 30 * sm, cy + span * 0.85f, t);
     }
+    // held on the ground (L): the track gate round the centre, and its word
     if (_sightTrack)
     {
-        text(cx + 20 * sm, cy + span * 0.85f, "STAB");
+        const float g = (kind == 12 ? 5.0f : 7.0f) * sm, l = 2.5f * sm;
+        for (const float sx : {-1.0f, 1.0f})
+        {
+            for (const float sy : {-1.0f, 1.0f})
+            {
+                line(cx + sx * g, cy + sy * g, cx + sx * (g - l), cy + sy * g);
+                line(cx + sx * g, cy + sy * g, cx + sx * g, cy + sy * (g - l));
+            }
+        }
+        text(cx + 20 * sm, cy + span * 0.85f, kind == 11 ? "TRK" : kind == 12 ? "LOCK" : "TRACK");
     }
+}
+
+void Transport::DrawPipReticle()
+{
+    if (!HeliGunnerSight() || !GScene || !GScene->GetCamera())
+    {
+        return;
+    }
+    const float h = GEngine->Height(), w = GEngine->Width();
+    const float perRad = h * 0.5f / std::max(GScene->GetCamera()->Top(), 0.01f);
+    _pipThick = true;
+    DrawHeliGunnerSight(w, h, perRad);
+    _pipThick = false;
+}
+
+void Transport::HeliSightLock()
+{
+    if (_sightTrack)
+    {
+        ToggleSightTrack(); // (let go)
+        return;
+    }
+    if (CanLase())
+    {
+        LaseRange();
+    }
+    ToggleSightTrack();
 }
 
 bool Transport::HasFireControl() const
@@ -2604,11 +2661,12 @@ bool Transport::LaseRange()
 
 void Transport::DrawFireControl()
 {
-    // the pilot's gunsight, looking out of the cockpit
-    if (Type()->_pilotSight)
+    // the pilot's gunsight, looking out of the cockpit (the gunner's own sight
+    // below: the Mi-24's, the AH-1's)
+    if (Type()->_pilotSight && GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() != _gunner)
     {
         if (GWorld->GetCameraType() == CamInternal && GWorld->CameraOn() == this && GScene && GScene->GetCamera() &&
-            GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _driver)
+            GWorld->FocusOn()->GetPerson() == _driver)
         {
             DrawPilotSight();
         }

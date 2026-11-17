@@ -925,6 +925,11 @@ class EntityAI: public Entity
 	virtual bool CanLase() const {return HasFireControl();}
 	virtual bool LaseRange() {return false;}
 	virtual void DrawFireControl() {}
+	// (an attack helicopter's gunner's sight: lase and hold it on the ground)
+	virtual bool HeliGunnerSight() const {return false;}
+	virtual void HeliSightLock() {}
+	// (its gunner's reticle drawn over the picture his sight sends the pilot's screen)
+	virtual void DrawPipReticle() {}
 
 	void OnAddImpulse(Vector3Par force, Vector3Par torque) override;
 

@@ -667,7 +667,10 @@ void EngineGL33::ComposeMapScreen(const Texture* screen, const float rect[4], fl
     _mapScreen = nullptr;
     if (!screen || !_glContext || _mapUnavailable || !_mapImageTex)
         return;
-    const unsigned int own = static_cast<const TextureGL33*>(screen)->GetHandle();
+    // (the same texture as the gunner's sight's picture, the OH-58's two screens
+    // on one: the map drawn over that picture, not the bare texture)
+    const unsigned int own = _pipScreen == screen && _pipTex ? _pipTex
+                                                              : static_cast<const TextureGL33*>(screen)->GetHandle();
     if (!own)
         return;
     if (!_mapProgram)

@@ -94,6 +94,7 @@ void HelicopterType::Load(const ParamEntry& par)
     base::Load(par);
 
     _turret.Load(par >> "Turret");
+    _noHud = par.FindEntry("noHud") && static_cast<int>(par >> "noHud") != 0;
     if (const ParamEntry* entry = par.FindEntry("fixedGun"))
     {
         _fixedGun = static_cast<int>(*entry) != 0;
@@ -1601,7 +1602,11 @@ void Helicopter::Animate(int level)
     // set gun and turret to correct position
     // calculate animation transformation
     // turret transformation
-    _turret.Animate(Type()->_turret, this, level);
+    // (a fixed gun, the Mi-24P's: its mesh stays put, the gunner's sight alone turning)
+    if (!Type()->_fixedGun)
+    {
+        _turret.Animate(Type()->_turret, this, level);
+    }
 
     DammageAnimation(level);
 
@@ -1694,7 +1699,7 @@ void Helicopter::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
 {
     base::Draw(level, clipFlags, pos);
     // (the AH-1F's head-up display is drawn by its sight: DrawPilotSight)
-    if (Type()->PilotSight() == 3)
+    if (Type()->PilotSight() == 3 || Type()->_noHud)
     {
         return;
     }

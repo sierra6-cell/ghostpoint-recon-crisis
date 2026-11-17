@@ -464,6 +464,9 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         GEngine->UpdateEyeAccommodation();
         _scene.MainLightChanged();
     }
+    // (the gunner's reticle on it, as his own sight shows it)
+    vehicle->DrawPipReticle();
+    GEngine->FlushQueues();
     GEngine->CapturePip();
     _scopeSurroundingsPass = false;
     _scene.SetFogMaxRangeOverride(0);

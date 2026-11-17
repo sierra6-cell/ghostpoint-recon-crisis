@@ -957,11 +957,7 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             {
                 heli->DropFlares();
             }
-            // (an attack helicopter's gunner: his sight held on the ground, or free)
-            else if (heli && unit == transport->GunnerUnit())
-            {
-                transport->ToggleSightTrack();
-            }
+
             else if (unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0 &&
                      transport->CommanderGunTurnedIn()) // (the T-80's: the T-72's fired only turned out)
             {
