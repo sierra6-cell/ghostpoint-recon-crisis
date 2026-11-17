@@ -930,6 +930,10 @@ protected:
 	bool PilotSightLock() override;
 	float PipZoom() const override;
 	void DrawShkvalReticle(float w, float h, float perRad);
+	// the Ka-50's head-up display (pilotSight 4), drawn with DrawPilotSight's projection
+	template <class ToScreen, class Seg, class Line, class Arc>
+	void DrawKa50Hud(const Camera &cam, float w, float h, float mil, ToScreen &toScreen, Seg &seg, Line &line, Arc &arc,
+	                 const float (*glass)[2], int glassN);
 	// a gun's muzzle brake venting to the sides (config muzzleVents[]: the weapons;
 	// the AH-64's M230, the BMP-2's 2A42), as the AK-74's and the M82's do
 	WeaponCloudsSource _ventClouds[2];
@@ -947,6 +951,7 @@ protected:
 	bool _gunnerLaunch = false;
 	Ref<IWave> _gunnerTone;
 	bool SightTracking() const {return _sightTrack;}
+	Vector3 SightPoint() const {return _sightTrackPoint;}
 	bool TrackSight(Vector3Par eye, Vector3& dir);
 	bool _sightTrack = false;
 	Vector3 _sightTrackPoint = VZero;

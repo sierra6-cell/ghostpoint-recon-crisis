@@ -1568,6 +1568,20 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                 }
             }
             Vector3 weaponDir = GetCursorDirection();
+            // (held on a point: a gun laid above it by its rounds' drop there, as
+            // the Ka-50's and the AH-64's fire control lay them)
+            if (transport && transport->SightTracking() && weapon >= 0 && weapon < vehicle->NMagazineSlots())
+            {
+                const MagazineSlot& slot = vehicle->GetMagazineSlot(weapon);
+                const WeaponModeType* mode = vehicle->GetWeaponMode(weapon);
+                if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet && slot._magazine &&
+                    slot._magazine->_type && slot._magazine->_type->_invInitSpeed > 0)
+                {
+                    const float dist = GScene->GetCamera()->Position().Distance(transport->SightPoint());
+                    const float t = dist * slot._magazine->_type->_invInitSpeed;
+                    weaponDir = (weaponDir * dist + VUp * (0.5f * G_CONST * t * t)).Normalized();
+                }
+            }
             if (weaponDir.Distance2(vehicle->GetWeaponDirectionWanted(weapon)) > threshold2)
             {
                 if (vehicle->IsLocal())

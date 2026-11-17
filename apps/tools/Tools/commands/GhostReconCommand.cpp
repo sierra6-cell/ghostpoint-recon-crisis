@@ -22148,6 +22148,10 @@ void SetupMod(CLI::App& gr)
                                  // of, else the ground), let go beyond its limits, degrees left and
                                  // right, up, down; the other screen the moving map)
                                  "\t\tpipEye[]={0.06,-1.45,-5.2};\n\t\tpipReticle=1;\n\t\tpilotSightLock=1;\n"
+                                 // (the V-80 as the Ka-50 it was built as: its ILS-31 head-up
+                                 // display, pilotSight 4, on its glass; no stock HUD)
+                                 "\t\tdisplayName=\"Ka-50\";\n\t\tpilotSight=4;\n"
+                                 "\t\tpilotSightGlass=\"\";\n\t\tnoHud=1;\n"
                                  "\t\tsightLimits[]={35,15,80};\n"
                                  "\t\tmapScreen=\"o\\vehl\\v-80_pb_mapa.pac\";\n"
                                  "\t\tmapScreenUV[]={0,0,1,1};\n\t\tmapScreenAspect=1;\n"

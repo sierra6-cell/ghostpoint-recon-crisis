@@ -2420,6 +2420,191 @@ bool Transport::PredictRocketImpact(int weapon, Vector3& impact, float atRange, 
     return false;
 }
 
+// The Ka-50's ILS-31 head-up display, as DCS draws it: the aircraft's datum
+// mark; the horizon and the pitch ladder every 10 degrees (dashed below),
+// rolling with the aircraft; the heading tape across the top (marks every 5
+// degrees, numbers every 10, the caret at the heading); the speed (km/h) at
+// the left and the height over the ground (m) at the right; the Shkval's line
+// of sight, a small square (the range to its point at its side, TRK on a
+// vehicle, STB on the ground), and the range scale up the left (0 to 8 km,
+// the Vikhr's 8 km at its top) with its caret; with the gun selected, its
+// ring where its rounds would go.
+template <class ToScreen, class Seg, class Line, class Arc>
+void Transport::DrawKa50Hud(const Camera& cam, float w, float h, float mil, ToScreen& toScreen, Seg& seg, Line& line,
+                            Arc& arc, const float (*glass)[2], int glassN)
+{
+    const PackedColor green(Color(0.3f, 1.0f, 0.45f, 0.9f));
+    const Vector3 eye = cam.Position();
+    float bx, by;
+    if (!toScreen(eye + Direction() * 1000, bx, by))
+    {
+        return;
+    }
+    // (its field about the boresight: the ILS-31's, about 13 by 11 degrees)
+    float x0 = bx - 115 * mil, x1 = bx + 115 * mil, y0 = by - 100 * mil, y1 = by + 100 * mil;
+    (void)glass, (void)glassN;
+    const float ch = 14 * mil, cw = ch * 0.6f, gap = cw * 0.45f;
+    auto text = [&](float x, float y, const char* s, int align) // (-1 left, 0 centre, 1 right)
+    {
+        const float width = std::strlen(s) * (cw + gap) - gap;
+        float cx = align < 0 ? x : align > 0 ? x - width : x - width * 0.5f;
+        for (const char* c = s; *c; c++, cx += cw + gap)
+        {
+            DrawLetter(cx, y, cw, ch, *c, green);
+        }
+    };
+    if (std::getenv("GPDBG_HUD"))
+    {
+        LOG_INFO(AI, "GPDBG hud glass {} box {:.0f} {:.0f} {:.0f} {:.0f} bore {:.0f} {:.0f} mil {:.3f}", glassN, x0, y0, x1, y1, bx, by, mil);
+    }
+    char buffer[16];
+    // the datum: the aircraft's W
+    line(bx, by, -14, 0, -6, 0);
+    line(bx, by, -6, 0, -3, 4);
+    line(bx, by, -3, 4, 0, 0);
+    line(bx, by, 0, 0, 3, 4);
+    line(bx, by, 3, 4, 6, 0);
+    line(bx, by, 6, 0, 14, 0);
+    // the horizon and the pitch ladder (in the world: the heading's direction
+    // at each elevation, 3 degrees either side)
+    const Vector3 ahead = Direction();
+    const float heading = std::atan2(ahead.X(), ahead.Z());
+    auto at = [&](float az, float el)
+    { return eye + Vector3(std::sin(az) * std::cos(el), std::sin(el), std::cos(az) * std::cos(el)) * 1000; };
+    const float deg = 0.0174533f;
+    for (int p = -30; p <= 30; p += 10)
+    {
+        const float half = p == 0 ? 9 * deg : 4 * deg, inner = p == 0 ? 0 : 1.5f * deg;
+        for (const float side : {-1.0f, 1.0f})
+        {
+            float ax, ay, bx2, by2;
+            if (!toScreen(at(heading + side * inner, p * deg), ax, ay) ||
+                !toScreen(at(heading + side * half, p * deg), bx2, by2))
+            {
+                continue;
+            }
+            if (p < 0)
+            {
+                // (dashed below the horizon)
+                for (int k = 0; k < 4; k += 2)
+                {
+                    seg(ax + (bx2 - ax) * k / 4, ay + (by2 - ay) * k / 4, ax + (bx2 - ax) * (k + 1) / 4,
+                        ay + (by2 - ay) * (k + 1) / 4);
+                }
+            }
+            else
+            {
+                seg(ax, ay, bx2, by2);
+            }
+            if (p != 0 && side > 0)
+            {
+                snprintf(buffer, sizeof(buffer), "%d", std::abs(p));
+                text(bx2 + cw, by2 - ch * 0.5f, buffer, -1);
+            }
+        }
+    }
+    // the heading tape
+    {
+        const float ty = y0 + 12 * mil, span = 30 * deg, scale = (x1 - x0) * 0.5f / span;
+        const float hdg = heading < 0 ? heading + 6.2831853f : heading;
+        const float cx = (x0 + x1) * 0.5f;
+        for (int d = 0; d < 360; d += 5)
+        {
+            float off = d * deg - hdg;
+            while (off > 3.1415927f)
+            {
+                off -= 6.2831853f;
+            }
+            while (off < -3.1415927f)
+            {
+                off += 6.2831853f;
+            }
+            if (std::fabs(off) > span * 0.8f)
+            {
+                continue;
+            }
+            const float x = cx + off * scale;
+            const float tall = d % 10 == 0 ? 3 * mil : 1.5f * mil;
+            seg(x, ty, x, ty + tall);
+            if (d % 10 == 0)
+            {
+                snprintf(buffer, sizeof(buffer), "%d", d / 10);
+                text(x, ty - ch - 1 * mil, buffer, 0);
+            }
+        }
+        seg(cx, ty + 4 * mil, cx - 2 * mil, ty + 7 * mil);
+        seg(cx, ty + 4 * mil, cx + 2 * mil, ty + 7 * mil);
+    }
+    // the speed and the height
+    {
+        const float ty = by - ch * 0.5f;
+        snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(std::lround(Speed().Size() * 3.6f)));
+        text(x0 + 10 * mil, ty, buffer, -1);
+        if (GLandscape)
+        {
+            const float above = Position().Y() - GLandscape->SurfaceYAboveWater(Position().X(), Position().Z());
+            snprintf(buffer, sizeof(buffer), "%d", std::max(0, static_cast<int>(std::lround(above))));
+            text(x1 - 10 * mil, ty, buffer, 1);
+        }
+    }
+    // the Shkval's line of sight and the range scale
+    {
+        Vector3 sight = eye + (Direction() - VUp * 0.12f).Normalized() * 1000;
+        float range = -1;
+        if (_sightTrack)
+        {
+            sight = _sightTrackPoint;
+            range = eye.Distance(_sightTrackPoint);
+        }
+        float sx, sy;
+        if (toScreen(sight, sx, sy))
+        {
+            sx = std::clamp(sx, x0 + 8 * mil, x1 - 8 * mil);
+            sy = std::clamp(sy, y0 + 20 * mil, y1 - 8 * mil);
+            const float b = 4 * mil;
+            seg(sx - b, sy - b, sx + b, sy - b);
+            seg(sx - b, sy + b, sx + b, sy + b);
+            seg(sx - b, sy - b, sx - b, sy + b);
+            seg(sx + b, sy - b, sx + b, sy + b);
+            if (_sightTrack)
+            {
+                text(sx + b + cw, sy - b - ch, _sightTarget ? "TRK" : "STB", -1);
+            }
+        }
+        // (the scale: 0 to 8 km up the left)
+        const float sx0 = x0 + 6 * mil, top = by - 40 * mil, bottom = by + 40 * mil;
+        seg(sx0, top, sx0, bottom);
+        for (int km = 0; km <= 8; km += 2)
+        {
+            const float y = bottom - (bottom - top) * km / 8.0f;
+            seg(sx0, y, sx0 + 2 * mil, y);
+        }
+        if (range > 0)
+        {
+            const float y = bottom - (bottom - top) * std::min(range, 8000.0f) / 8000.0f;
+            seg(sx0 + 3 * mil, y, sx0 + 6 * mil, y - 2 * mil);
+            seg(sx0 + 3 * mil, y, sx0 + 6 * mil, y + 2 * mil);
+            snprintf(buffer, sizeof(buffer), "%.1f", range / 1000.0f);
+            text(sx0 + 7 * mil, y - ch * 0.5f, buffer, -1);
+        }
+    }
+    // the gun's ring where its rounds go (the gun selected)
+    {
+        const int weapon = SelectedWeapon();
+        const WeaponModeType* mode = weapon >= 0 && weapon < NMagazineSlots() ? GetWeaponMode(weapon) : nullptr;
+        if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet)
+        {
+            float gx, gy;
+            if (toScreen(PositionModelToWorld(GetWeaponPoint(weapon)) + GetWeaponDirection(weapon) * 1000, gx, gy))
+            {
+                arc(gx, gy, 9, 0, 6.2831853f, false);
+                seg(gx - 1, gy, gx + 2, gy);
+            }
+        }
+    }
+    (void)line;
+}
+
 // The AH-1F's pilot's head-up display (after the AirCav description of it):
 // the boresight on the armament datum line; in rocket mode the direct rocket
 // reticle where the rockets would come down (a ring, a dot, mil ticks); the
@@ -2905,6 +3090,13 @@ void Transport::DrawPilotSight()
             line(cx, cy, std::sin(a0) * r, -std::cos(a0) * r, std::sin(a1) * r, -std::cos(a1) * r);
         }
     };
+    // pilotSight 4: the Ka-50's, green
+    if (Type()->_pilotSight == 4)
+    {
+        ink = PackedColor(Color(0.3f, 1.0f, 0.45f, 0.9f));
+        DrawKa50Hud(cam, w, h, mil, toScreen, seg, line, arc, glass, glassN);
+        return;
+    }
     // pilotSight 3: the AH-1F's head-up display, green
     if (Type()->_pilotSight == 3)
     {
