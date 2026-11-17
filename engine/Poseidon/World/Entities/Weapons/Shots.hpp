@@ -284,6 +284,9 @@ private:
 	bool _controlDirectionSet;
 	// the vertical steering error summed (s): gravity's pull taken out (Missile::Simulate)
 	float _upIntegral = 0;
+	// (the steering error's last values: its rate damps the weave)
+	float _prevUpError = 0, _prevLeftError = 0;
+	bool _prevErrorSet = false;
 	
 	public:
 	Missile
@@ -322,6 +325,11 @@ protected:
 	// burning illumTime s under its parachute)
 	bool _atApex = false;
 	float _burnTime = 15;
+	// (a decoy flare's: lit illumDelay s out, as bright as lightBrightness,
+	// falling as litFriction lets it, trailing its Smoke class)
+	float _illumDelay = 2, _brightness = 2, _litFriction = -0.2f, _age = 0;
+	bool _hasTrail = false;
+	SmokeSource _trail;
 
 public:
 	IlluminatingShell( EntityAI *parent, const AmmoType *type );

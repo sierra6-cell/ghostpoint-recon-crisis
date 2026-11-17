@@ -1740,7 +1740,17 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
             if (_parent->MissileSight(from, dir))
             {
                 const float along = (Position() - from).Size();
-                _controlDirection = from + dir * (along + 80);
+                const float look = std::getenv("GPDBG_TOWLOOK") ? std::atof(std::getenv("GPDBG_TOWLOOK")) : 80.0f;
+                _controlDirection = from + dir * (along + look);
+                if (std::getenv("GPDBG_MISSILE"))
+                {
+                    static int frame = 0;
+                    if (++frame % 6 == 0)
+                    {
+                        const Vector3 off = (Position() - from) - dir * along;
+                        LOG_INFO(AI, "GPDBG missile at {:.0f} m: {:.2f} m above the line, {:.2f} aside, {:.0f} m/s", along, off.Y(), std::sqrt(std::max(0.f, off.SquareSize() - off.Y() * off.Y())), Speed().Size());
+                    }
+                }
                 _controlDirectionSet = true;
                 commanded = true;
             }
@@ -1796,6 +1806,21 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
 
             float up = (rpn.Y() - rdn.Y()) * 20;
             float left = (rpn.X() - rdn.X()) * 20;
+            // (a command-guided missile: its error's rate as well, so it settles
+            // on the line rather than weaving about it)
+            if (Type()->manualControl && deltaT > 0)
+            {
+                const float kd = std::getenv("GPDBG_TOWD") ? std::atof(std::getenv("GPDBG_TOWD")) : 0.6f;
+                const float eu = rpn.Y() - rdn.Y(), el = rpn.X() - rdn.X();
+                if (_prevErrorSet)
+                {
+                    up += kd * 20 * (eu - _prevUpError) / deltaT;
+                    left += kd * 20 * (el - _prevLeftError) / deltaT;
+                }
+                _prevUpError = eu;
+                _prevLeftError = el;
+                _prevErrorSet = true;
+            }
 
             if (speed[2] < 30)
             {
@@ -1809,7 +1834,8 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                 // as well, the steady sag taken out (a real guidance unit's
                 // gravity bias)
                 // (gently: summed hard, it overshot, the missile weaving up and down)
-                constexpr float UpIntegralGain = 0.35f, UpIntegralMax = 0.03f;
+                const float UpIntegralGain = std::getenv("GPDBG_TOWI") ? std::atof(std::getenv("GPDBG_TOWI")) : 0.35f;
+                constexpr float UpIntegralMax = 0.03f;
                 _upIntegral = std::clamp(_upIntegral + (rpn.Y() - rdn.Y()) * deltaT, -UpIntegralMax, UpIntegralMax);
                 up += _upIntegral * 20 * UpIntegralGain;
             }
@@ -1875,7 +1901,7 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
     }
     DirectionModelToWorld(torque, torque);
 
-    torqueFriction = _angMomentum * 5.0;
+    torqueFriction = _angMomentum * (Type()->manualControl && std::getenv("GPDBG_TOWDAMP") ? std::atof(std::getenv("GPDBG_TOWDAMP")) : 5.0f);
 
     pForce = Vector3(0, -G_CONST, 0) * mass;
     force += pForce;
@@ -2090,6 +2116,21 @@ IlluminatingShell::IlluminatingShell(EntityAI* parent, const AmmoType* type)
     const ParamEntry& cls = *type->_par;
     _lightColor = GetColor(cls >> "lightColor");
     _burnTime = ILL_TTL - ILL_EXPL;
+    _illumDelay = ILL_EXPL;
+    if (cls.FindEntry("illumDelay"))
+    {
+        // (lit soon after it is out: a decoy flare)
+        _illumDelay = cls >> "illumDelay";
+        _burnTime = cls.FindEntry("illumTime") ? static_cast<float>(cls >> "illumTime") : _burnTime;
+        _timeToLive = _illumDelay + _burnTime;
+    }
+    _brightness = cls.FindEntry("lightBrightness") ? static_cast<float>(cls >> "lightBrightness") : 2.0f;
+    _litFriction = cls.FindEntry("litFriction") ? static_cast<float>(cls >> "litFriction") : -0.2f;
+    if (const ParamEntry* trail = cls.FindEntry("Smoke"))
+    {
+        _trail.Load(*trail);
+        _hasTrail = true;
+    }
     if (cls.FindEntry("illumAtApex") && static_cast<bool>(cls >> "illumAtApex"))
     {
         _atApex = true;
@@ -2104,7 +2145,12 @@ IlluminatingShell::IlluminatingShell(EntityAI* parent, const AmmoType* type)
 void IlluminatingShell::Simulate(float deltaT, SimulationImportance prec)
 {
     base::Simulate(deltaT, prec);
-    if (!_light && (_atApex ? _speed[1] < 0 : _timeToLive <= ILL_TTL - ILL_EXPL))
+    _age += deltaT;
+    if (_light && _hasTrail)
+    {
+        _trail.Simulate(Position(), Speed(), deltaT, prec);
+    }
+    if (!_light && (_atApex ? _speed[1] < 0 : _age >= _illumDelay))
     {
         if (_atApex)
         {
@@ -2112,10 +2158,10 @@ void IlluminatingShell::Simulate(float deltaT, SimulationImportance prec)
         }
         _light = new LightPointOnVehicle(GLOB_SCENE->Preloaded(SphereLight), _lightColor, Color(HBlack), this,
                                          Vector3(0, 0, -0.5));
-        _light->SetBrightness(2);
+        _light->SetBrightness(_brightness);
         GLOB_SCENE->AddLight(_light);
 
-        _airFriction = -0.2;
+        _airFriction = _litFriction;
 
         RString name = RString("onFlare.sqs");
         if (QIFStreamB::FileExist(Poseidon::GetMissionDirectory() + name))

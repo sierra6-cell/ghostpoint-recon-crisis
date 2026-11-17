@@ -168,6 +168,13 @@ constexpr float HeliFarVolume = 1.6f;
 constexpr float HeliRifleHit = 10.5f, HeliMediumHit = 16.0f, HeliHeavyHit = 60.0f;
 constexpr float HeliRifleScale = 0.8f, HeliMediumScale = 1.4f, HeliHeavyScale = 2.5f;
 constexpr float HeliAAStructural = 0.25f;  // a direct hit: about half its health
+// (and, whatever its armour, at least HeliAAMinStructural of its health by a
+// close burst, less the further out it burst: four never ridden out; a solid
+// hit wrecks one of its vital parts (engine, main rotor, tail rotor) one
+// time in HeliAACritical: down it comes, landed if it can be)
+constexpr float HeliAAMinStructural = 0.3f, HeliAACritical = 0.35f;
+// a hull holed: fuel lost at HeliFuelLeak a second per its hull's damage
+constexpr float HeliFuelLeak = 5.0f;
 constexpr float HeliAANearest = 0.9f, HeliAASecond = 0.45f; // the nearest part's damage, the next one's
 constexpr float HeliTailRotorFragility = 2.0f; // the tail rotor's damage counts double
 // A crash slower than this is ridden out: the helicopter wrecked but no
@@ -230,6 +237,7 @@ constexpr int HeliFlares = 32, HeliFlaresPerDrop = 2;
 constexpr float HeliFlareEvery = 1.5f, HeliFlareBurn = 3.0f; // seconds
 constexpr float HeliFlareDecoyChance = 0.7f;
 constexpr float HeliFlareWarnRange = 1500.0f; // metres
+constexpr float HeliFlareThrow = 28.0f; // m/s, out to the side (the flares' class: GR_HeliFlare)
 constexpr float EchoEvery = 0.3f;         // seconds
 constexpr float EchoMinAudible = 4.0f;    // a round quieter than this (audibleFire: suppressed) has none
 constexpr float EchoPistolHit = 7.0f, EchoRifleHit = 10.5f, EchoMediumHit = 16.0f, EchoHeavyHit = 80.0f;

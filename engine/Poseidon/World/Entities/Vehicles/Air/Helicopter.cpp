@@ -337,8 +337,12 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
         ConsumeFuel(deltaT * 0.03);
     }
 
-    ConsumeFuel(deltaT * GetHit(Type()->_hullHit) * 0.2);
+    ConsumeFuel(deltaT * GetHit(Type()->_hullHit) * EffectTuning::HeliFuelLeak);
     SimulateTrails(deltaT, prec);
+    if (const char* at = std::getenv("GPDBG_FLARES"); at && Glob.time.toFloat() > std::atof(at))
+    {
+        DropFlares(); // (tests)
+    }
     WatchForMissiles();
     // its ammunition struck: rounds and missiles lost with it (no cook-off),
     // all its weapons out once it is wrecked
@@ -1000,6 +1004,32 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
     }
     const float before = GetTotalDammage();
     base::DoDammage(owner, pos, val * scale, valRange, ammo);
+    // a missile against aircraft: never shrugged off (its burst's strength: a
+    // direct hit 1, its indirect hit at the burst's distance less)
+    const float strength = aa ? std::clamp(val * GetArmor() / 150.0f, 0.0f, 1.0f) : 0.0f;
+    if (aa && strength > 0.05f && !IsDammageDestroyed())
+    {
+        const float floor = before + HeliAAMinStructural * strength;
+        if (GetTotalDammage() < floor)
+        {
+            SetTotalDammage(std::min(floor, 1.0f));
+        }
+        if (strength > 0.5f && GRandGen.RandomValue() < HeliAACritical)
+        {
+            const HitPoint* vital[] = {&Type()->_engineHit, &Type()->_rotorHHit, &Type()->_rotorVHit};
+            const HitPoint* part = vital[std::min(2, toIntFloor(GRandGen.RandomValue() * 3))];
+            if (part->GetIndex() >= 0)
+            {
+                ChangeHit(part->GetIndex(), 1.0f);
+                LOG_INFO(AI, "{}: the missile wrecked a vital part ({})", (const char*)GetDebugName(),
+                         part == vital[0] ? "engine" : part == vital[1] ? "main rotor" : "tail rotor");
+            }
+        }
+        if (IsDammageDestroyed() && !_isDead)
+        {
+            Destroy(owner, GetTotalDammage(), 0.05, 0.1);
+        }
+    }
     if (owner && owner != this && val > 0)
     {
         _lastAttacker = owner->Position();
@@ -1078,11 +1108,25 @@ void Helicopter::DropFlares()
     _flaresLeft = std::max(0, _flaresLeft - HeliFlaresPerDrop);
     _flareReady = now + HeliFlareEvery;
     _decoysUntil = now + HeliFlareBurn;
-    // white-hot, thrown out on either side and falling behind
+    // white-hot, thrown out on either side well clear of it and falling
+    // behind, burning bright (a light by night) and trailing white smoke
+    // (GR_HeliFlare); sparks as they go
+    static Ref<VehicleNonAIType> flareType = VehicleTypes.New("GR_HeliFlare");
+    const AmmoType* flare = dynamic_cast<AmmoType*>(flareType.GetRef());
     for (int side = -1; side <= 1; side += 2)
     {
         const Vector3 at = PositionModelToWorld(Vector3(side * GetRadius() * 0.25f, -GetRadius() * 0.1f, -GetRadius() * 0.2f));
         HitSparks(at, DirectionAside() * float(side) - VUp * 0.5f, 3.0f);
+        Shot* shot = flare ? NewShot(this, flare, nullptr) : nullptr;
+        if (!shot)
+        {
+            continue;
+        }
+        Matrix4 m(MIdentity);
+        m.SetPosition(at);
+        shot->SetTransform(m);
+        shot->SetSpeed(Speed() + DirectionAside() * (float(side) * HeliFlareThrow) - Direction() * 6.0f + VUp * 3.0f);
+        GLOB_WORLD->AddFastVehicle(shot);
     }
 }
 

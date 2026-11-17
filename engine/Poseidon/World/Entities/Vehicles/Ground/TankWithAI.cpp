@@ -329,8 +329,14 @@ float Tank::ShellInitSpeed(int weapon, float speed) const
     return Type()->_highAngle && Type()->_charges.Size() > 0 && _chargeSpeed > 0 ? _chargeSpeed : speed;
 }
 
-bool Tank::AimWeapon(int weapon, Vector3Par direction)
+bool Tank::AimWeapon(int weapon, Vector3Par directionIn)
 {
+    // (tests: the player's aim tilted up this many degrees, clear of the ground)
+    Vector3 direction = directionIn;
+    if (const char* up = std::getenv("GPDBG_SIGHTUP"); up && Gunner() && Gunner()->QIsManual())
+    {
+        direction = (directionIn.Normalized() + VUp * std::tan(std::atof(up) / 57.29578f)).Normalized();
+    }
     if (weapon < 0)
     {
         if (NMagazineSlots() <= 0)

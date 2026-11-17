@@ -21465,7 +21465,7 @@ void SetupMod(CLI::App& gr)
                                 {
                                     const bool shturm = std::string(head).find("AT6") != std::string::npos;
                                     guided.insert(at + std::strlen(head),
-                                                  jets + (shturm ? "\t\tflightSpin=5;\n\t\tcorkscrew=0.5;\n"
+                                                  jets + (shturm ? "\t\tflightSpin=5;\n\t\tcorkscrew=0.15;\n"
                                                                    "\t\tcorkscrewSpin=1.5;\n"
                                                                  : ""));
                                 }
@@ -21499,6 +21499,53 @@ void SetupMod(CLI::App& gr)
                               << "\t\tarmDistance=0;\n\t\tcost=300;\n\t\tvisibleFire=20;\n\t\taudibleFire=30;\n"
                               << "\t\tvisibleFireTime=5;\n\t\tsoundHit[]={\"Explosions\\expl4\",100,1};\n\t};\n";
                     }
+                    // the helicopters' decoy flares (Helicopter::DropFlares): thrown clear,
+                    // burning bright for 6 s, falling slowly, a thin white trail
+                    stock << "\tclass GR_HeliFlare: Flare\n"
+                             "\t{\n"
+                             "\t\tmodel=\"empty\";\n"
+                             "\t\tsimulation=\"shotIlluminating\";\n"
+                             "\t\thit=0;\n"
+                             "\t\tindirectHit=0;\n"
+                             "\t\texplosive=0;\n"
+                             "\t\tillumDelay=0.15;\n"
+                             "\t\tillumTime=6;\n"
+                             "\t\tlightBrightness=8;\n"
+                             "\t\tlitFriction=-0.01;\n"
+                             "\t\tlightColor[]={1,0.9,0.7,0};\n"
+                             "\t\tclass Smoke\n"
+                             "\t\t{\n"
+                             "\t\t\tinterval=0.025;\n"
+                             "\t\t\tcloudletDuration=4;\n"
+                             "\t\t\tcloudletAnimPeriod=1;\n"
+                             "\t\t\tcloudletSize=0.4;\n"
+                             "\t\t\tcloudletAlpha=0.4;\n"
+                             "\t\t\tcloudletGrowUp=1.8;\n"
+                             "\t\t\tcloudletFadeIn=0;\n"
+                             "\t\t\tcloudletFadeOut=3;\n"
+                             "\t\t\tcloudletAccY=0.1;\n"
+                             "\t\t\tcloudletMinYSpeed=0;\n"
+                             "\t\t\tcloudletMaxYSpeed=1;\n"
+                             "\t\t\tcloudletShape=\"cl_basic\";\n"
+                             "\t\t\tcloudletColor[]={0.95,0.95,0.95,0};\n"
+                             "\t\t\tinitT=0;\n"
+                             "\t\t\tdeltaT=0;\n"
+                             "\t\t\tclass Table\n"
+                             "\t\t\t{\n"
+                             "\t\t\t\tclass T1\n"
+                             "\t\t\t\t{\n"
+                             "\t\t\t\t\tmaxT=0;\n"
+                             "\t\t\t\t\tcolor[]={0.95,0.95,0.95,1};\n"
+                             "\t\t\t\t};\n"
+                             "\t\t\t};\n"
+                             "\t\t\tdensity=1;\n"
+                             "\t\t\tsize=0.4;\n"
+                             "\t\t\tinitYSpeed=0;\n"
+                             "\t\t\ttimeToLive=1e10;\n"
+                             "\t\t\tin=0;\n"
+                             "\t\t\tout=0;\n"
+                             "\t\t};\n"
+                             "\t};\n";
                     // (a burst's dust and smoke: GR_MortarDust, put down where the HE bursts)
                     stock << "\tclass GR_MortarDust: SmokeShell\n"
                              "\t{\n"
@@ -22039,7 +22086,7 @@ void SetupMod(CLI::App& gr)
                                  "\tclass AT6: Hellfire\n\t{\n\t};\n"
                                  "\tclass GR_VikhrAmmo: AT6\n\t{\n\t\thit=900;\n\t\tthrust=296;\n\t\tthrustTime=2;\n"
                                  "\t\tsideAirFriction=0.0426;\n\t\ttimeToLive=35;\n\t\tmaxControlRange=10000;\n"
-                                 "\t\tflightSpin=5;\n\t\tcorkscrew=0.5;\n\t\tcorkscrewSpin=1.5;\n"
+                                 "\t\tflightSpin=5;\n\t\tcorkscrew=0.15;\n\t\tcorkscrewSpin=1.5;\n"
                               << (GTowJets.empty() ? std::string() : "\t\tmodel=\"tow2\";\n" + GTowJets) << "\t};\n};\n";
                         // the selections the engine shows and hides on their own in the
                         // models the mod writes (MLODs: their sections split along them
