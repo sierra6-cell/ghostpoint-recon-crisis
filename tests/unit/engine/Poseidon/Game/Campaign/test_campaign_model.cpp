@@ -2590,9 +2590,19 @@ TEST_CASE("Campaign: HQ assets: his found by recon, raided or shelled; each loss
     EnemyAssetDestroyed(s, AssetKind::CommandPost, "destroyed");
     CHECK(EastRadioDown(s));
     CHECK(EnemyAssets(s).size() == 1);
-    // his Scud strikes our base; destroyed, it stops
+    // his Scud: in play while we can hunt it; strikes only a site of ours he knows of
     s.lastScudTurn = -100;
     s.mostTaken = 5;
+    s.westAir = 0;
+    s.rank = 0;
+    CHECK_FALSE(ScudInPlay(s));
+    s.westAir = 1;
+    CHECK(ScudInPlay(s));
+    s.eastKnows.clear();
+    CHECK(ScudStrikes(s).empty());
+    s.eastKnows.push_back(1);
+    CHECK_FALSE(ScudStrikes(s).empty());
+    s.lastScudTurn = -100;
     EnemyAssetDestroyed(s, AssetKind::Scud, "destroyed");
     CHECK(EnemyAssets(s).empty());
     CHECK(ScudStrikes(s).empty());

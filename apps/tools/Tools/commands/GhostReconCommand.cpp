@@ -21481,10 +21481,15 @@ void SetupMod(CLI::App& gr)
                     stock << "\tclass Grenade: Default\n\t{\n\t};\n\tclass MortarShell: Grenade\n\t{\n\t};\n"
                              "\tclass GrenadeHand: Grenade\n\t{\n\t};\n\tclass SmokeShell: GrenadeHand\n\t{\n\t};\n"
                              "\tclass Flare: Grenade\n\t{\n\t};\n";
+                    // (the blast: full inside indirectHitRange, then by the fourth power of
+                    // the distance: a man in the open killed out to about 35 m by the
+                    // M821, about 29 m by the lighter O-832DU (3.1 kg against 4.1))
                     for (const char* he : {"GR_M821HE", "GR_O832HE"})
                     {
-                        stock << "\tclass " << he << ": MortarShell\n\t{\n\t\thit=80;\n\t\tindirectHit=50;\n"
-                              << "\t\tindirectHitRange=" << (he[3] == 'M' ? 14 : 13) << ";\n\t\tminRange=80;\n"
+                        const bool m821 = he[3] == 'M';
+                        stock << "\tclass " << he << ": MortarShell\n\t{\n\t\thit=80;\n\t\tindirectHit="
+                              << (m821 ? 70 : 55) << ";\n"
+                              << "\t\tindirectHitRange=" << (m821 ? 16 : 14) << ";\n\t\tminRange=80;\n"
                               << "\t\tminRangeProbab=0.5;\n\t\tmidRange=1500;\n\t\tmidRangeProbab=0.6;\n"
                               << "\t\tmaxRange=5000;\n\t\tmaxRangeProbab=0.3;\n\t\ttimeToLive=90;\n"
                               << "\t\tarmDistance=0;\n\t\tcost=300;\n\t\tvisibleFire=20;\n\t\taudibleFire=30;\n"

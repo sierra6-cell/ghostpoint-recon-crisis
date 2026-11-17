@@ -858,13 +858,17 @@ std::vector<std::string> SpetsnazOps(CampaignState& state);
 // that is over.
 constexpr int RadioDownTurns = 3, ReinforceSlowTurns = 4;
 constexpr int EnemyHqReward = 80, EnemyReconReward = 40;
-// His Scud launcher (a strategic asset too, at his rearmost garrison): once
-// he is on guard it strikes our base every ScudCooldown turns (ScudStrike
-// manpower and requisition); destroyed (EnemyScudReward), it is out of the
-// war for ScudReplaceTurns.
+// His Scud launcher (a strategic asset too, at his rearmost garrison): in
+// play only while we have the means to hunt it (our helicopters, or the
+// player's rank for Delta's special teams); then, once he is on guard, it
+// strikes a site of ours he knows of (the base first, else the one worth
+// most) every ScudCooldown turns (ScudStrike manpower and requisition), and
+// none he knows of, none; destroyed (EnemyScudReward), it is out of the war
+// for ScudReplaceTurns.
 constexpr int ScudCooldown = 3, ScudReplaceTurns = 6, EnemyScudReward = 100;
 constexpr int ScudStrikeManpower = 8, ScudStrikeRequisition = 40;
 std::vector<std::string> ScudStrikes(CampaignState& state);
+bool ScudInPlay(const CampaignState& state);
 constexpr int HqFireCost = 100;       // requisition, a fire mission on one of his HQ assets
 constexpr int HqFireCooldown = 2;     // turns between them
 constexpr float HqFireFresh = 0.7f;   // its chance on fresh intel (the site scouted in the last 2 turns)

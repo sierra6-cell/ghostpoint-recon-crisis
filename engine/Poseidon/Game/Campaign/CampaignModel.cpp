@@ -5150,8 +5150,9 @@ std::vector<Asset> EnemyAssets(const CampaignState& state)
     {
         add(AssetKind::CommandTrack, base, 3.6f);
     }
-    // his Scud: at his rearmost garrison (the farthest from our base)
-    if (state.turn >= state.eastScudDownUntil && ours)
+    // his Scud: at his rearmost garrison (the farthest from our base), while
+    // we can hunt it
+    if (state.turn >= state.eastScudDownUntil && ours && ScudInPlay(state))
     {
         const Site* rear = nullptr;
         for (const Site& s : state.sites)
@@ -5280,6 +5281,11 @@ std::vector<std::string> HqFireMission(CampaignState& state, int assetId)
     return {};
 }
 
+bool ScudInPlay(const CampaignState& state)
+{
+    return state.westAir > 0 || state.rank >= DeltaRank;
+}
+
 std::vector<std::string> ScudStrikes(CampaignState& state)
 {
     std::vector<std::string> lines;
@@ -5288,8 +5294,23 @@ std::vector<std::string> ScudStrikes(CampaignState& state)
     {
         scud = scud || a.kind == AssetKind::Scud;
     }
-    const Site* base = state.FindSite(state.baseSiteId);
-    if (!scud || !base || !state.landed || EnemyPosture(state) < 1 || state.turn - state.lastScudTurn < ScudCooldown)
+    if (!scud || !state.landed || EnemyPosture(state) < 1 || state.turn - state.lastScudTurn < ScudCooldown)
+    {
+        return lines;
+    }
+    // (a site of ours he knows of: the base first, else the one worth most)
+    const Site* base = nullptr;
+    for (int id : state.eastKnows)
+    {
+        const Site* s = state.FindSite(id);
+        if (s && s->owner == Side::West &&
+            (!base || id == state.baseSiteId ||
+             (base->id != state.baseSiteId && SiteValue(s->features) > SiteValue(base->features))))
+        {
+            base = s;
+        }
+    }
+    if (!base)
     {
         return lines;
     }
