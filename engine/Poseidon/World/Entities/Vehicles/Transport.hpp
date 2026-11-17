@@ -887,6 +887,11 @@ protected:
 	bool IsProxyHidden() const {return IsCommanderHidden();}
 
 	bool IsCommanderHidden() const {return _commanderHidden > 0.5;}
+	// the commander at his own gun turned in (the F key: the T-80's NSVT, aimed
+	// and fired from inside), not laying the main gun
+	bool _commanderGunStation = false;
+	bool CommanderAtGunStation() const {return _commanderGunStation;}
+	void ToggleCommanderGunStation() {_commanderGunStation = !_commanderGunStation;}
 	bool IsDriverHidden() const {return _driverHidden > 0.5;}
 	bool IsGunnerHidden() const {return _gunnerHidden > 0.5;}
 	bool IsPersonHidden(Person *person) const;

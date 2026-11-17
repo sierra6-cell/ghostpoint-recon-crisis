@@ -5,6 +5,7 @@
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -947,10 +948,24 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                          static_cast<int>(GWorld->GetCameraType()));
             }
         }
-        // the commander out at his own machine gun (the T-72's NSVT): the fire
-        // button fires it, where he looks
+        // the special action key (F, on foot the walk key): a pilot drops
+        // flares; a tank's commander goes to his own gun or back to commanding
+        if (transport && !GWorld->HasMap() && input.GetActionToDo(UASlow))
+        {
+            Helicopter* heli = dyn_cast<Helicopter>(transport);
+            if (heli && unit == transport->PilotUnit())
+            {
+                heli->DropFlares();
+            }
+            else if (unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0)
+            {
+                transport->ToggleCommanderGunStation();
+            }
+        }
+        // the commander out at his own machine gun (the T-72's NSVT), or at it
+        // from inside (F): the fire button fires it, where he looks
         if (!isGunner && transport && unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0 &&
-            !transport->IsCommanderHidden())
+            (!transport->IsCommanderHidden() || transport->CommanderAtGunStation()))
         {
             const char* testAt = std::getenv("GP_TEST_COMFIRE"); // (tests: held from then)
             const bool testFire = testAt && Glob.time.toFloat() > std::atof(testAt);
