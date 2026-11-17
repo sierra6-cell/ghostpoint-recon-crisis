@@ -21968,7 +21968,7 @@ void SetupMod(CLI::App& gr)
                                      "\t\tcommanderWeapon=\"GR_NSVT\";\n"
                                      "\t\tclass ComTurret\n\t\t{\n\t\t\tturretAxis=\"OsaVelitele\";\n"
                                      "\t\t\tgunAxis=\"OsaHlavneVelitele\";\n"
-                                     "\t\t\tsoundServo[]={\"Vehicles\\\\gun_elevate\",0.000316228,1.2};\n"
+                                     "\t\t\tsoundServo[]={\"Vehicles\\gun_elevate\",0.000316228,1.2};\n"
                                      "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n"
                                      "\t\t\tminElev=-6;\n\t\t\tmaxElev=60;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
                                      "\t\t\tbody=\"OtocVelitele\";\n\t\t\tgun=\"OtocHlavenVelitele\";\n\t\t};\n";
@@ -22123,7 +22123,17 @@ void SetupMod(CLI::App& gr)
                                  "\t\tpipScreenUV[]={0.03,0.05,0.97,0.93};\n\t\tpipFov=0.12;\n\t\tpipMono=1;\n"
                                  // (its gunner's own view through the Shkval as black and
                                  // white as the screen: opticsMono)
-                                 "\t\tpipScanlines[]={48,0.35};\n\t\topticsMono=1;\n\t};\n";
+                                 "\t\tpipScanlines[]={48,0.35};\n\t\topticsMono=1;\n"
+                                 // (the Shkval's window under the nose, not the pilot's seat: its
+                                 // screen's camera there; its reticle on it; the pilot's lights key
+                                 // locks it on what is in its box ahead (a vehicle the crew know
+                                 // of, else the ground), let go beyond its limits, degrees left and
+                                 // right, up, down; the other screen the moving map)
+                                 "\t\tpipEye[]={0.06,-1.45,-5.2};\n\t\tpipReticle=1;\n\t\tpilotSightLock=1;\n"
+                                 "\t\tsightLimits[]={35,15,80};\n"
+                                 "\t\tmapScreen=\"o\\vehl\\v-80_pb_mapa.pac\";\n"
+                                 "\t\tmapScreenUV[]={0,0,1,1};\n\t\tmapScreenAspect=1;\n"
+                                 "\t\tmapScreenHeadingUp=1;\n\t};\n";
                         // the Mi-24P (mi24_P.blend: BuildMi24): no chin turret, the GSh-30K
                         // fixed on its right side, the pilot's (fixedGun; pilotSight 2, his
                         // moving reticle the cannon's too); the gunner's turret his sight

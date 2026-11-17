@@ -353,6 +353,11 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
             eye = vehicle->PositionModelToWorld(memory->Pos(memory->NamedSel(index)[0]));
         }
     }
+    // (the camera's own place: pipEye[], model x y z, the V-80's under its nose)
+    if (const ParamEntry* at = par.FindEntry("pipEye"); at && at->GetSize() >= 3)
+    {
+        eye = vehicle->PositionModelToWorld(Vector3((*at)[0], (*at)[1], (*at)[2]));
+    }
     // (where the gunner aims: his target, else a little down ahead)
     Vector3 dir = vehicle->Direction() - VUp * 0.12f;
     AIUnit* gunner = vehicle->GunnerUnit();
@@ -367,6 +372,11 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     else if (const Target* target = vehicle->GetFireTarget(); target && target->idExact)
     {
         dir = target->idExact->AimingPosition() - eye;
+    }
+    // (its sight held on a point or a vehicle: on it)
+    if (Vector3 held; vehicle->UpdateSightPoint(eye, held))
+    {
+        dir = held - eye;
     }
     if (dir.SquareSize() < 1e-4f)
     {
@@ -412,6 +422,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     {
         fov = *entry;
     }
+    fov /= vehicle->PipZoom();
     constexpr float PipDrawDistance = 2500;
     const float savedObjectsZ = ENGINE_CONFIG.objectsZ;
     const float drawDistance = floatMin(_scene.GetFogMaxRange(), PipDrawDistance);
@@ -873,7 +884,7 @@ void World::UpdateMapScreen(EntityAI* vehicle, bool show)
     const ParamEntry* headingUp = par.FindEntry("mapScreenHeadingUp");
     const Vector3 facing = vehicle->Direction();
     GEngine->ComposeMapScreen(_mapScreenTexture.GetRef(), rect, u, v, std::atan2(facing.X(), facing.Z()),
-                              headingUp && static_cast<int>(*headingUp) != 0);
+                              headingUp && static_cast<int>(*headingUp) != 0, !vehicle->ScreensPowered());
 }
 
 // The view's shake. The player's own weapons, as hard as they hit: in a
@@ -1929,6 +1940,16 @@ void World::Simulate(float deltaT, bool& enableDraw)
 
                 if (cameraVehicle->IsVirtual(_camType))
                 {
+                    // (tests: the cockpit view turned, degrees left and down: GP_TEST_COCKPITLOOK=yaw,pitch)
+                    if (const char* look = std::getenv("GP_TEST_COCKPITLOOK"); look && _camType == CamInternal)
+                    {
+                        float yaw = 0, pitch = 0;
+                        if (std::sscanf(look, "%f,%f", &yaw, &pitch) == 2)
+                        {
+                            _camHeading[_camType] = _camHeadingWanted[_camType] = yaw * 0.0174533f;
+                            _camDive[_camType] = _camDiveWanted[_camType] = pitch * 0.0174533f;
+                        }
+                    }
                     const float diag = 0.5 * H_SQRT2;
                     float headSpeed = (input.GetAction(UALookLeft) + input.GetAction(UALookLeftUp) * diag +
                                        input.GetAction(UALookLeftDown) * diag - input.GetAction(UALookRight) -
@@ -2413,7 +2434,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     rate = std::max(1.0f, static_cast<float>(*entry));
                 }
                 const float now = Glob.uiTime.toFloat();
-                if (now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
+                if (!vehicle->ScreensPowered())
+                {
+                    GEngine->BlankPip(); // (dark till its power is on)
+                }
+                else if (now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
                 {
                     _pipLastDrawn = now;
                     DrawPipScreen(camInsideVehicle, vehicle);

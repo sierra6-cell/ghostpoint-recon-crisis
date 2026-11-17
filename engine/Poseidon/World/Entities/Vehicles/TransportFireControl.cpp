@@ -110,10 +110,28 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
     static const Stroke K[] = {{0, 0, 0, 1}, {0, 0.5f, 1, 0}, {0, 0.5f, 1, 1}};
     static const Stroke Pe[] = {{0, 1, 0, 0}, {0, 0, 1, 0}, {1, 0, 1, 1}};
     static const Stroke Ef[] = {{0.5f, 0, 0.5f, 1}, {0, 0.25f, 1, 0.25f}, {1, 0.25f, 1, 0.7f}, {1, 0.7f, 0, 0.7f}, {0, 0.7f, 0, 0.25f}};
+    static const Stroke R[] = {{0, 1, 0, 0}, {0, 0, 1, 0}, {1, 0, 1, 0.5f}, {1, 0.5f, 0, 0.5f}, {0.3f, 0.5f, 1, 1}};
+    static const Stroke D[] = {{0, 0, 0, 1}, {0, 0, 0.65f, 0}, {0.65f, 0, 1, 0.3f}, {1, 0.3f, 1, 0.7f}, {1, 0.7f, 0.65f, 1}, {0.65f, 1, 0, 1}};
+    static const Stroke S[] = {{1, 0, 0, 0}, {0, 0, 0, 0.5f}, {0, 0.5f, 1, 0.5f}, {1, 0.5f, 1, 1}, {1, 1, 0, 1}};
+    static const Stroke C[] = {{1, 0, 0, 0}, {0, 0, 0, 1}, {0, 1, 1, 1}};
+    static const Stroke L[] = {{0, 0, 0, 1}, {0, 1, 1, 1}};
+    static const Stroke N[] = {{0, 1, 0, 0}, {0, 0, 1, 1}, {1, 1, 1, 0}};
+    static const Stroke U[] = {{0, 0, 0, 1}, {0, 1, 1, 1}, {1, 1, 1, 0}};
+    static const Stroke I[] = {{0.5f, 0, 0.5f, 1}, {0.2f, 0, 0.8f, 0}, {0.2f, 1, 0.8f, 1}};
+    static const Stroke B[] = {{0, 0, 0, 1}, {0, 0, 0.8f, 0}, {0.8f, 0, 0.8f, 0.5f}, {0, 0.5f, 1, 0.5f}, {1, 0.5f, 1, 1}, {1, 1, 0, 1}};
     const Stroke* strokes = nullptr;
     int n = 0;
     switch (c)
     {
+        case 'R': strokes = R, n = 5; break;
+        case 'D': strokes = D, n = 6; break;
+        case 'S': strokes = S, n = 5; break;
+        case 'C': strokes = C, n = 3; break;
+        case 'L': strokes = L, n = 2; break;
+        case 'N': strokes = N, n = 3; break;
+        case 'U': strokes = U, n = 3; break;
+        case 'I': strokes = I, n = 3; break;
+        case 'B': strokes = B, n = 6; break;
         case 'A': strokes = A, n = 5; break;
         case 'P': strokes = P, n = 4; break;
         case 'H': strokes = H, n = 3; break;
@@ -1520,25 +1538,221 @@ void Transport::ToggleSightTrack()
 {
     if (_sightTrack)
     {
-        _sightTrack = false;
-        GlobalShowMessage(2000, "Sight free");
+        ReleaseSight("Sight free");
         return;
     }
+    StartSightTrack(false);
+}
+
+void Transport::ReleaseSight(const char* why)
+{
+    _sightTrack = false;
+    _sightTarget = nullptr;
+    if (why)
+    {
+        GlobalShowMessage(2000, why);
+    }
+}
+
+// L: the vehicle nearest the sight's centre within its box (SightLockAt's cone)
+// of those its crew know of, held; none: the ground there, held
+bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
+{
+    const Vector3 look = dir.Normalized();
+    AIUnit* who = GunnerUnit() ? GunnerUnit() : PilotUnit();
+    AIGroup* group = who ? who->GetGroup() : nullptr;
+    EntityAI* best = nullptr;
+    float bestCos = std::cos(EffectTuning::SightLockCone * 0.0174533f);
+    if (group)
+    {
+        const TargetList& targets = group->GetTargetList();
+        for (int i = 0; i < targets.Size(); i++)
+        {
+            const Target* t = targets[i];
+            EntityAI* it = t && t->idExact ? t->idExact.GetLink() : nullptr;
+            if (!it || it == this || t->destroyed || it->IsDammageDestroyed() || dyn_cast<Person>(it))
+            {
+                continue;
+            }
+            const Vector3 to = it->AimingPosition() - eye;
+            const float d = to.Size();
+            if (d < 20 || d > 8000)
+            {
+                continue;
+            }
+            const float c = to.DotProduct(look) / d;
+            if (c > bestCos)
+            {
+                bestCos = c;
+                best = it;
+            }
+        }
+    }
+    if (best)
+    {
+        _sightTarget = best;
+        _sightTrack = true;
+        _sightTrackPoint = best->AimingPosition();
+        _sightTrackDir = VZero;
+        GlobalShowMessage(2000, "Target tracked");
+        return true;
+    }
+    Vector3 at;
+    if (!SightGround(eye, look, at))
+    {
+        GlobalShowMessage(2000, "Sight: no ground to hold");
+        return false;
+    }
+    _sightTarget = nullptr;
+    _sightTrack = true;
+    _sightTrackPoint = at;
+    _sightTrackDir = VZero;
+    GlobalShowMessage(2000, "Sight stabilized on the ground");
+    return true;
+}
+
+// the point held, for the cockpit screen's camera; out of the sight's limits
+// (config sightLimits[]: degrees left and right, up, down) let go
+bool Transport::UpdateSightPoint(Vector3Par eye, Vector3& at)
+{
+    if (!_sightTrack)
+    {
+        return false;
+    }
+    if (_sightTarget)
+    {
+        if (_sightTarget->IsDammageDestroyed())
+        {
+            _sightTarget = nullptr; // (held where it was)
+        }
+        else
+        {
+            _sightTrackPoint = _sightTarget->AimingPosition();
+        }
+    }
+    const Vector3 to = _sightTrackPoint - eye;
+    if (to.SquareSize() < 1)
+    {
+        return false;
+    }
+    if (const ParamEntry* limits = Type()->_par->FindEntry("sightLimits"); limits && limits->GetSize() >= 3)
+    {
+        const Vector3 m = DirectionWorldToModel(to);
+        const float az = std::atan2(m.X(), m.Z()) * 57.29578f;
+        const float el = std::atan2(m.Y(), std::sqrt(m.X() * m.X() + m.Z() * m.Z())) * 57.29578f;
+        if (std::fabs(az) > static_cast<float>((*limits)[0]) || el > static_cast<float>((*limits)[1]) ||
+            el < -static_cast<float>((*limits)[2]))
+        {
+            ReleaseSight("Track lost: out of the sight's limits");
+            return false;
+        }
+    }
+    at = _sightTrackPoint;
+    return true;
+}
+
+// the V-80's pilot's lights key: the Shkval locked on what is in its box ahead
+// (along the screen's camera), or let go
+bool Transport::PilotSightLock()
+{
+    const ParamEntry* lock = Type()->_par->FindEntry("pilotSightLock");
+    if (!lock || static_cast<int>(*lock) == 0)
+    {
+        return false;
+    }
+    if (_sightTrack)
+    {
+        ReleaseSight("Sight free");
+        return true;
+    }
+    Vector3 eye = Position();
+    if (const ParamEntry* at = Type()->_par->FindEntry("pipEye"); at && at->GetSize() >= 3)
+    {
+        eye = PositionModelToWorld(Vector3((*at)[0], (*at)[1], (*at)[2]));
+    }
+    SightLockAt(eye, (Direction() - VUp * 0.12f).Normalized());
+    return true;
+}
+
+float Transport::PipZoom() const
+{
+    if (!_sightTrack)
+    {
+        return 1;
+    }
+    const ParamEntry* zoom = Type()->_par->FindEntry("pipZoomLocked");
+    return zoom ? std::max(1.0f, static_cast<float>(*zoom)) : 3.0f;
+}
+
+bool Transport::StartSightTrack(bool quiet)
+{
     if (!GScene || !GScene->GetCamera())
     {
-        return;
+        return false;
     }
     const Camera& cam = *GScene->GetCamera();
     Vector3 at;
     if (!SightGround(cam.Position(), cam.Direction(), at))
     {
-        GlobalShowMessage(2000, "Sight: no ground to hold");
-        return;
+        if (!quiet)
+        {
+            GlobalShowMessage(2000, "Sight: no ground to hold");
+        }
+        return false;
     }
     _sightTrack = true;
     _sightTrackPoint = at;
     _sightTrackDir = VZero;
-    GlobalShowMessage(2000, "Sight stabilized on the ground");
+    if (!quiet)
+    {
+        GlobalShowMessage(2000, "Sight stabilized on the ground");
+    }
+    return true;
+}
+
+void Transport::UpdateGunnerSight(bool inSight)
+{
+    bool launch = false;
+    if (inSight && Type()->_fireControl == 12)
+    {
+        if (!_sightTrack)
+        {
+            StartSightTrack(true);
+        }
+        const int weapon = SelectedWeapon();
+        const WeaponModeType* mode = weapon >= 0 && weapon < NMagazineSlots() ? GetWeaponMode(weapon) : nullptr;
+        const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+        if (_sightTrack && ammo && ammo->_simulation == AmmoShotMissile)
+        {
+            const Vector3 to = _sightTrackPoint - Position();
+            const Vector3 ahead = Direction();
+            float off = std::atan2(to.X(), to.Z()) - std::atan2(ahead.X(), ahead.Z());
+            while (off > 3.1415927f)
+            {
+                off -= 6.2831853f;
+            }
+            while (off < -3.1415927f)
+            {
+                off += 6.2831853f;
+            }
+            const float reach = ammo->maxControlRange > 0 ? ammo->maxControlRange : 5000.0f;
+            launch = std::fabs(off) < EffectTuning::GunnerLaunchCone * 0.0174533f && to.Size() < reach;
+        }
+    }
+    _gunnerLaunch = launch;
+    if (launch && !_gunnerTone && GSoundScene)
+    {
+        const ParamEntry* config = Pars.FindEntry("CfgGRBullets");
+        const ParamEntry* entry = config ? config->FindEntry("seekerLock") : nullptr;
+        if (entry)
+        {
+            _gunnerTone = GSoundScene->OpenAndPlay2D(GetSoundName(RString(*entry)), EffectTuning::SeekerToneVolume, 1);
+        }
+    }
+    else if (!launch)
+    {
+        _gunnerTone.Free();
+    }
 }
 
 bool Transport::TrackSight(Vector3Par eye, Vector3& dir)
@@ -1546,6 +1760,17 @@ bool Transport::TrackSight(Vector3Par eye, Vector3& dir)
     if (!_sightTrack)
     {
         return false;
+    }
+    if (_sightTarget && !_sightTarget->IsDammageDestroyed())
+    {
+        const Vector3 to = _sightTarget->AimingPosition() - eye;
+        if (to.SquareSize() > 1)
+        {
+            _sightTrackPoint = _sightTarget->AimingPosition();
+            dir = to.Normalized();
+            _sightTrackDir = dir;
+            return true;
+        }
     }
     // (his own move since: the point carried to where he now aims)
     if (_sightTrackDir.SquareSize() > 0.5f && dir.Normalized().Distance2(_sightTrackDir) > Square(0.0004f))
@@ -1604,6 +1829,7 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
         DrawLabel(x, y, lw, lh, t, ink);
     };
     const float span = h * 0.45f;
+    char tsuText[16];
     if (kind == 11)
     {
         const float gap = 6 * sm;
@@ -1624,48 +1850,243 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
     }
     else if (kind == 12)
     {
-        const float gap = 4 * sm;
-        line(cx - span, cy, cx - gap, cy);
-        line(cx + gap, cy, cx + span, cy);
-        line(cx, cy - span, cx, cy - gap);
-        line(cx, cy + gap, cx, cy + span);
-        ring(12 * sm);
-        // (the stadia for a tank-sized target, 2.7 m, from 1 to 5 km, below right)
-        for (int km = 1; km <= 5; km++)
+        // the Mi-24V's 9S475 Raduga-Sh (Soviet mils, 6000 a turn), as the manual
+        // draws it: the open pipper (0.5 mil across, its strokes out from it), the
+        // crosses on the axes at 5, 10 and 13 mils, the short tick from 2 to 2.5
+        // mils left; above left the stadia line with its marks: "10" 2.5 mils
+        // over it (a 2.5 m target at 1,000 m between them), "50" 0.5 mil (at
+        // 5,000 m). With the gun selected, the KPS-53AV collimator instead: its
+        // amber dashed ring, the aiming ring, the hairs from the dot.
+        const float m = perRad * 6.2831853f / 6000.0f;
+        const int weapon = SelectedWeapon();
+        const WeaponModeType* mode = weapon >= 0 && weapon < NMagazineSlots() ? GetWeaponMode(weapon) : nullptr;
+        const bool gunSight = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet;
+        if (gunSight)
         {
-            const float tall = 2.7f / (km * 1000.0f) * 6400.0f / 6.2831853f * sm;
-            const float x = cx + (20 + km * 6) * sm;
-            line(x, cy + 30 * sm, x, cy + 30 * sm - tall);
+            const PackedColor amber(Color(1.0f, 0.62f, 0.15f, 1));
+            auto aline = [&](float x0, float y0, float x1, float y1)
+            {
+                GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), amber, amber);
+                if (_pipThick)
+                {
+                    GEngine->DrawLine(Line2DPixel(x0 + 1, y0 + 1, x1 + 1, y1 + 1), amber, amber);
+                }
+            };
+            const float outer = 40 * m, inner = 10 * m;
+            for (int k = 0; k < 36; k += 2)
+            {
+                const float a0 = 6.2831853f * k / 36, a1 = 6.2831853f * (k + 1) / 36;
+                aline(cx + std::cos(a0) * outer, cy + std::sin(a0) * outer, cx + std::cos(a1) * outer,
+                      cy + std::sin(a1) * outer);
+            }
+            for (int k = 0; k < 32; k++)
+            {
+                const float a0 = 6.2831853f * k / 32, a1 = 6.2831853f * (k + 1) / 32;
+                aline(cx + std::cos(a0) * inner, cy + std::sin(a0) * inner, cx + std::cos(a1) * inner,
+                      cy + std::sin(a1) * inner);
+            }
+            aline(cx - outer, cy, cx - inner, cy);
+            aline(cx + inner, cy, cx + outer, cy);
+            aline(cx, cy - outer, cx, cy - inner);
+            aline(cx, cy + inner, cx, cy + outer);
+            aline(cx - 1, cy, cx + 1, cy);
+            aline(cx, cy - 1, cx, cy + 1);
+        }
+        else
+        {
+            // the pipper
+            const float r = 0.25f * m;
+            const int n = 12;
+            for (int k = 0; k < n; k++)
+            {
+                const float a0 = 6.2831853f * k / n, a1 = 6.2831853f * (k + 1) / n;
+                line(cx + std::cos(a0) * r, cy + std::sin(a0) * r, cx + std::cos(a1) * r, cy + std::sin(a1) * r);
+            }
+            for (const float sx : {-1.0f, 1.0f})
+            {
+                line(cx + sx * 0.6f * m, cy - 0.6f * m, cx + sx * 2.0f * m, cy - 2.0f * m);
+                line(cx + sx * 0.6f * m, cy + 0.6f * m, cx + sx * 1.4f * m, cy + 1.4f * m);
+            }
+            // the crosses on the axes
+            const float c = 0.6f * m;
+            auto cross = [&](float x, float y)
+            {
+                line(x - c, y, x + c, y);
+                line(x, y - c, x, y + c);
+            };
+            for (const float d : {5.0f, 10.0f, 13.0f})
+            {
+                cross(cx - d * m, cy);
+                cross(cx + d * m, cy);
+                cross(cx, cy - d * m);
+                cross(cx, cy + d * m);
+            }
+            line(cx - 2.5f * m, cy, cx - 2.0f * m, cy);
+            line(cx - 2.0f * m, cy - 0.4f * m, cx - 2.0f * m, cy + 0.4f * m);
+            // the stadia line and its marks
+            const float ly = cy - 7 * m, lx0 = cx - 26 * m, lx1 = cx - 14 * m;
+            for (float d = -0.5f; d <= 0.5f; d += 1.0f)
+            {
+                line(lx0, ly + d, lx1, ly + d);
+            }
+            auto mark = [&](float x, float above, const char* label)
+            {
+                const float y = ly - above * m;
+                line(x - 0.8f * m, y, x + 0.8f * m, y);
+                line(x, y, x, y - 1.6f * m);
+                text(x + 0.6f * m, y - 2.6f * m, label);
+            };
+            mark(lx0 + 1.2f * m, 2.5f, "10");
+            mark(lx1 - 1.2f * m, 0.5f, "50");
         }
     }
     else
     {
-        // the AH-1's TSU: the TOW's crosshair (the M2A2's) at its centre, thin
-        // within 10.5 mils, heavy beyond (but below)
-        auto heavy = [&](float x0, float y0, float x1, float y1)
+        // the AH-1's TSU (TM 1-1520-236-10): its round field, thin crosshairs
+        // across it with a 0.4 mil gap at the centre (a 54 in square at the
+        // TOW's 3,750 m); at LO (2x) a ring round the centre showing the HI
+        // field; at HI (13x) the stadia on the horizontal hair, 2 mils apart
+        // within 10, then every 10 mils, taller; the laser's range in its box
+        // at the bottom; the battle flags G (gun), A (armed), R (rockets, TOW)
+        // at the field's edge
+        const float field = h * 0.46f;
+        const float gap = 0.2f * sm;
+        ring(field);
+        line(cx - field, cy, cx - gap, cy);
+        line(cx + gap, cy, cx + field, cy);
+        line(cx, cy - field, cx, cy - gap);
+        line(cx, cy + gap, cx, cy + field);
+        float hiFov = 0.054f, top = 1;
+        if (const ParamEntry* optics = Type()->_par->FindEntry("ViewOptics"))
         {
-            const bool across = std::fabs(y1 - y0) < 0.5f;
-            for (float d = -1.5f; d <= 1.5f; d += 1.0f)
+            if (const ParamEntry* e = optics->FindEntry("minFov"))
             {
-                line(x0 + (across ? 0 : d), y0 + (across ? d : 0), x1 + (across ? 0 : d), y1 + (across ? d : 0));
+                hiFov = *e;
             }
-        };
-        const float in = 10.5f * sm;
-        heavy(cx - span * 2, cy, cx - in, cy);
-        heavy(cx + in, cy, cx + span * 2, cy);
-        heavy(cx, cy - span * 2, cx, cy - in);
-        line(cx, cy + in, cx, cy + span * 2);
-        line(cx - in, cy, cx + in, cy);
-        line(cx, cy - in, cx, cy + in);
+        }
+        if (GScene && GScene->GetCamera())
+        {
+            top = GScene->GetCamera()->Top();
+        }
+        if (top > hiFov * 1.5f)
+        {
+            ring(perRad * hiFov); // (LO: the HI field)
+        }
+        else
+        {
+            for (int k = 1; k * 2 <= 40; k++)
+            {
+                const int mils = k * 2;
+                if (mils > 10 && mils % 10)
+                {
+                    continue;
+                }
+                const float tall = (mils % 10 ? 1.0f : 2.2f) * sm;
+                for (const float sx : {-1.0f, 1.0f})
+                {
+                    const float x = cx + sx * mils * sm;
+                    if (std::fabs(x - cx) < field)
+                    {
+                        line(x, cy - tall, x, cy + tall);
+                    }
+                }
+            }
+        }
+        // the range box (the laser's: L)
+        {
+            const float bw = std::max(16.0f * sm, h * 0.14f), bh = std::max(3.2f * sm, h * 0.035f);
+            const float bx = cx - bw / 2, by = cy + field * 0.86f - bh;
+            line(bx, by, bx + bw, by);
+            line(bx, by + bh, bx + bw, by + bh);
+            line(bx, by, bx, by + bh);
+            line(bx + bw, by, bx + bw, by + bh);
+            for (const float side : {-1.0f, 1.0f})
+            {
+                const float x0 = side < 0 ? bx - bw * 0.35f : bx + bw * 1.05f;
+                for (const float f : {0.35f, 0.65f})
+                {
+                    line(x0, by + bh * f, x0 + bw * 0.3f, by + bh * f);
+                }
+            }
+            if (_fcRange > 0 || _fcNoReturn)
+            {
+                if (_fcNoReturn)
+                {
+                    snprintf(tsuText, sizeof(tsuText), "----");
+                }
+                else
+                {
+                    snprintf(tsuText, sizeof(tsuText), "%04.0f", std::min(_fcRange, 9995.0f));
+                }
+                text(cx - bw * 0.3f, by + bh * 0.15f, tsuText);
+            }
+        }
+        // the battle flags: G the gun selected, R the rockets or the TOW, A armed
+        // (rounds in what is selected)
+        {
+            const int weapon = SelectedWeapon();
+            const WeaponModeType* mode = weapon >= 0 && weapon < NMagazineSlots() ? GetWeaponMode(weapon) : nullptr;
+            const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+            const Magazine* mag = weapon >= 0 && weapon < NMagazineSlots() ? GetMagazineSlot(weapon)._magazine.GetRef()
+                                                                            : nullptr;
+            const bool gun = ammo && ammo->_simulation == AmmoShotBullet;
+            const bool rocket = ammo && (ammo->_simulation == AmmoShotMissile || ammo->_simulation == AmmoShotRocket);
+            const bool armed = mag && mag->_ammo > 0;
+            const float fs = std::max(3.0f * sm, h * 0.034f);
+            auto flag = [&](float x, float y, const char* letter)
+            {
+                line(x - fs / 2, y - fs / 2, x + fs / 2, y - fs / 2);
+                line(x - fs / 2, y + fs / 2, x + fs / 2, y + fs / 2);
+                line(x - fs / 2, y - fs / 2, x - fs / 2, y + fs / 2);
+                line(x + fs / 2, y - fs / 2, x + fs / 2, y + fs / 2);
+                text(x - fs * 0.28f, y - fs * 0.4f, letter);
+            };
+            if (gun)
+            {
+                flag(cx, cy - field * 0.9f, "G");
+            }
+            if (armed)
+            {
+                flag(cx - field * 0.9f, cy, "A");
+            }
+            if (rocket)
+            {
+                flag(cx + field * 0.9f, cy, "R");
+            }
+        }
     }
     char t[48];
-    if (_fcRange > 0 && kind != 12)
+    if (_fcRange > 0 && kind == 11)
     {
         snprintf(t, sizeof(t), "%c%04.0f", _fcNoReturn ? '*' : 'R', _fcRange);
         text(cx - 30 * sm, cy + span * 0.85f, t);
     }
+    // (the Raduga: the range to the point it holds, all the time; the launch cue)
+    const int selected = SelectedWeapon();
+    const WeaponModeType* selectedMode =
+        selected >= 0 && selected < NMagazineSlots() ? GetWeaponMode(selected) : nullptr;
+    const bool raduGun = selectedMode && selectedMode->_ammo && selectedMode->_ammo->_simulation == AmmoShotBullet;
+    if (kind == 12 && _sightTrack && !raduGun && GScene && GScene->GetCamera())
+    {
+        const float range = std::round(GScene->GetCamera()->Position().Distance(_sightTrackPoint) / 5) * 5;
+        snprintf(t, sizeof(t), "D%04.0f", std::min(range, 9995.0f));
+        text(cx - 30 * sm, cy + span * 0.85f, t);
+        if (_gunnerLaunch)
+        {
+            text(cx - 30 * sm, cy - span * 0.85f, "LAUNCH");
+        }
+    }
     // held on the ground (L): the track gate round the centre, and its word
-    if (_sightTrack)
+    if (_sightTrack && _sightTarget && kind == 11 && GScene && GScene->GetCamera())
+    {
+        const float d = std::max(GScene->GetCamera()->Position().Distance(_sightTarget->AimingPosition()), 1.0f);
+        const float b = std::max(perRad * _sightTarget->GetRadius() * 0.6f / d, 10 * sm);
+        line(cx - b, cy - b, cx + b, cy - b);
+        line(cx - b, cy + b, cx + b, cy + b);
+        line(cx - b, cy - b, cx - b, cy + b);
+        line(cx + b, cy - b, cx + b, cy + b);
+    }
+    if (_sightTrack && kind != 12) // (the Raduga holds on its own: no gate)
     {
         const float g = (kind == 12 ? 5.0f : 7.0f) * sm, l = 2.5f * sm;
         for (const float sx : {-1.0f, 1.0f})
@@ -1682,6 +2103,12 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
 
 void Transport::DrawPipReticle()
 {
+    if (GScene && GScene->GetCamera() && Type()->_par->FindEntry("pipReticle"))
+    {
+        const float h = GEngine->Height(), w = GEngine->Width();
+        DrawShkvalReticle(w, h, h * 0.5f / std::max(GScene->GetCamera()->Top(), 0.01f));
+        return;
+    }
     if (!HeliGunnerSight() || !GScene || !GScene->GetCamera())
     {
         return;
@@ -1693,8 +2120,60 @@ void Transport::DrawPipReticle()
     _pipThick = false;
 }
 
+// The V-80's Shkval screen (as the Ka-50's): the crosshair broken round the
+// tracking box at its centre, the range and the mode below; drawn into the
+// screen's picture (the TV's 4:3 middle), white
+void Transport::DrawShkvalReticle(float w, float h, float perRad)
+{
+    const PackedColor ink(Color(0.95f, 0.95f, 0.95f, 1));
+    auto line = [&](float x0, float y0, float x1, float y1)
+    {
+        for (float d = -1; d <= 1; d += 1)
+        {
+            GEngine->DrawLine(Line2DPixel(x0 + d, y0, x1 + d, y1), ink, ink);
+            GEngine->DrawLine(Line2DPixel(x0, y0 + d, x1, y1 + d), ink, ink);
+        }
+    };
+    const float cx = w * 0.5f, cy = h * 0.5f;
+    const float box = h * 0.045f, reach = h * 0.3f;
+    // the box
+    line(cx - box, cy - box, cx + box, cy - box);
+    line(cx - box, cy + box, cx + box, cy + box);
+    line(cx - box, cy - box, cx - box, cy + box);
+    line(cx + box, cy - box, cx + box, cy + box);
+    // the hairs, from beyond it
+    const float gap = box * 1.6f;
+    line(cx - reach, cy, cx - gap, cy);
+    line(cx + gap, cy, cx + reach, cy);
+    line(cx, cy - reach, cx, cy - gap);
+    line(cx, cy + gap, cx, cy + reach);
+    // the ticks on them, every quarter
+    for (int k = 1; k <= 3; k++)
+    {
+        const float o = gap + (reach - gap) * k / 4.0f, t = h * 0.012f;
+        line(cx - o, cy - t, cx - o, cy + t);
+        line(cx + o, cy - t, cx + o, cy + t);
+        line(cx - t, cy - o, cx + t, cy - o);
+        line(cx - t, cy + o, cx + t, cy + o);
+    }
+    const float lh = h * 0.05f, lw = lh * 0.55f;
+    char t[32];
+    if (_sightTrack && GScene && GScene->GetCamera())
+    {
+        const float range = std::round(GScene->GetCamera()->Position().Distance(_sightTrackPoint) / 10) * 10;
+        snprintf(t, sizeof(t), "D %04.0f", std::min(range, 9990.0f));
+        DrawLabel(cx - lw * 3, cy + reach + lh * 0.4f, lw, lh, t, ink);
+        DrawLabel(cx - lw * 1.5f, cy - reach - lh * 1.4f, lw, lh, _sightTarget ? "TRK" : "STB", ink);
+    }
+    (void)perRad;
+}
+
 void Transport::HeliSightLock()
 {
+    if (Type()->_fireControl == 12)
+    {
+        return; // (the Raduga holds the ground on its own)
+    }
     if (_sightTrack)
     {
         ToggleSightTrack(); // (let go)
@@ -1704,7 +2183,17 @@ void Transport::HeliSightLock()
     {
         LaseRange();
     }
-    ToggleSightTrack();
+    if (GScene && GScene->GetCamera() && SightLockAt(GScene->GetCamera()->Position(), GScene->GetCamera()->Direction()))
+    {
+        // (and zoomed in: the narrow field, the pilot's screen with it)
+        if (const ParamEntry* optics = Type()->_par->FindEntry("ViewOptics"))
+        {
+            if (const ParamEntry* minFov = optics->FindEntry("minFov"))
+            {
+                GWorld->SetOpticsFov(*minFov);
+            }
+        }
+    }
 }
 
 bool Transport::HasFireControl() const

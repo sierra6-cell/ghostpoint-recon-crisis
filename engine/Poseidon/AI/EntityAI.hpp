@@ -930,6 +930,14 @@ class EntityAI: public Entity
 	virtual void HeliSightLock() {}
 	// (its gunner's reticle drawn over the picture his sight sends the pilot's screen)
 	virtual void DrawPipReticle() {}
+	// (its cockpit's screens: on (a helicopter's a few seconds after its rotor is up))
+	virtual bool ScreensPowered() const {return true;}
+	// (where its sight is held, for its cockpit screen's picture; false: free)
+	virtual bool UpdateSightPoint(Vector3Par eye, Vector3 &at) {return false;}
+	// (the pilot's lights key on a sight of his own, the V-80's: true if it took it)
+	virtual bool PilotSightLock() {return false;}
+	// (its cockpit screen's picture's zoom: more while the sight holds on something)
+	virtual float PipZoom() const {return 1;}
 
 	void OnAddImpulse(Vector3Par force, Vector3Par torque) override;
 

@@ -1520,6 +1520,12 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         }
     }
 
+    // (a helicopter gunner's sight that holds and ranges on its own: the Mi-24's)
+    if (transport)
+    {
+        transport->UpdateGunnerSight(isGunner && GWorld->GetCameraType() == CamGunner && !GWorld->HasMap());
+    }
+
     // in aiming mode adjust weapons accordingly to aiming
     if (IsManual(vehicle, unit))
     {

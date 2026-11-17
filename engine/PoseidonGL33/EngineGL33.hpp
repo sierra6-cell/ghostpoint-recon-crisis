@@ -477,6 +477,7 @@ class EngineGL33 : public Engine
     bool _thermalUnavailable = false;
     // the cockpit screen's picture (EngineGL33_Scope.cpp: CapturePip)
     void CapturePip() override;
+    void BlankPip() override;
     void SetPipScreen(const Texture* screen) override { _pipScreen = screen; }
     const Texture* _pipScreen = nullptr;
     unsigned int _pipTex = 0;
@@ -488,7 +489,7 @@ class EngineGL33 : public Engine
     // a cockpit's map box (EngineGL33_Scope.cpp: ComposeMapScreen)
     void SetMapScreenImage(int w, int h, const unsigned char* rgba) override;
     void ComposeMapScreen(const Texture* screen, const float rect[4], float u, float v, float heading = 0,
-                          bool headingUp = false) override;
+                          bool headingUp = false, bool blank = false) override;
     const Texture* _mapScreen = nullptr;
     unsigned int _mapImageTex = 0, _mapOutTex = 0, _mapOutFbo = 0, _mapProgram = 0;
     bool _mapUnavailable = false;

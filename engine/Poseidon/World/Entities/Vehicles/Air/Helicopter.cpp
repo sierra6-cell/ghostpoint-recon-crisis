@@ -2060,4 +2060,25 @@ void HelicopterAuto::Simulate(float deltaT, SimulationImportance prec)
     base::Simulate(deltaT, prec);
 }
 
+// The cockpit's screens: dark with the engine off; on once the rotor has been
+// over half its speed with the engine running for ScreensWarmUp seconds
+bool Helicopter::ScreensPowered() const
+{
+    const float now = Glob.time.toFloat();
+    if (std::getenv("GPDBG_SCREENS"))
+    {
+        LOG_INFO(AI, "GPDBG screens engine {} rotor {:.2f} since {:.1f}", EngineIsOn(), _rotorSpeed, _screensOnAt);
+    }
+    if (!EngineIsOn() || _rotorSpeed < 0.5f || _isDead)
+    {
+        _screensOnAt = -1;
+        return false;
+    }
+    if (_screensOnAt < 0 || now < _screensOnAt)
+    {
+        _screensOnAt = now;
+    }
+    return now - _screensOnAt > EffectTuning::ScreensWarmUp;
+}
+
 } // namespace Poseidon

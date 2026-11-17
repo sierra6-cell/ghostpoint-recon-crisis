@@ -596,12 +596,18 @@ uniform vec2 size;
 uniform vec2 strip;
 uniform float heading;   // radians from north
 uniform float headingUp; // > 0.5: the moving map turned to the heading, the aircraft fixed low on it
+uniform float blank;     // > 0.5: the screen off, dark
 out vec4 fragColor;
 void main()
 {
     vec2 uv = gl_FragCoord.xy / size;
     vec4 c = textureLod(image, uv, 0.0);
     vec2 l = (uv - rect.xy) / (rect.zw - rect.xy);
+    if (blank > 0.5 && l.x >= 0.0 && l.y >= 0.0 && l.x <= 1.0 && l.y <= 1.0)
+    {
+        fragColor = vec4(0.015, 0.018, 0.018, c.a);
+        return;
+    }
     if (headingUp > 0.5 && l.x >= 0.0 && l.y >= 0.0 && l.x <= 1.0 && l.y <= 1.0)
     {
         // the screen's point from the aircraft (fixed a quarter up from the
@@ -662,7 +668,7 @@ void EngineGL33::SetMapScreenImage(int w, int h, const unsigned char* rgba)
 }
 
 void EngineGL33::ComposeMapScreen(const Texture* screen, const float rect[4], float u, float v, float heading,
-                                  bool headingUp)
+                                  bool headingUp, bool blank)
 {
     _mapScreen = nullptr;
     if (!screen || !_glContext || _mapUnavailable || !_mapImageTex)
@@ -721,6 +727,7 @@ void EngineGL33::ComposeMapScreen(const Texture* screen, const float rect[4], fl
     glUniform2f(glGetUniformLocation(_mapProgram, "strip"), 0.014f, 0.017f);
     glUniform1f(glGetUniformLocation(_mapProgram, "heading"), heading);
     glUniform1f(glGetUniformLocation(_mapProgram, "headingUp"), headingUp ? 1.0f : 0.0f);
+    glUniform1f(glGetUniformLocation(_mapProgram, "blank"), blank ? 1.0f : 0.0f);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, _mapImageTex);
     glBindSampler(1, 0);
@@ -745,6 +752,32 @@ void EngineGL33::ComposeMapScreen(const Texture* screen, const float rect[4], fl
 // A cockpit screen's picture: the frame drawn so far (the gunner's sight,
 // World::DrawPipScreen) shrunk into a texture the screen's faces are drawn
 // with (SetTexture), then the frame cleared for the cockpit's view.
+// The screen's picture dark (its power off): the texture the screen is drawn
+// with cleared (made the first time by a capture)
+void EngineGL33::BlankPip()
+{
+    if (!_glContext || _pipUnavailable)
+        return;
+    if (!_pipTex)
+    {
+        CapturePip();
+        if (!_pipTex)
+            return;
+    }
+    int w, h;
+    RenderTargetSize(w, h);
+    glBindFramebuffer(GL_FRAMEBUFFER, _pipFbo);
+    glDisable(GL_SCISSOR_TEST);
+    glClearColor(0.015f, 0.018f, 0.018f, 1);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _pipTex);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    BindFrameRenderTarget();
+    glViewport(0, 0, w, h);
+    GL33Bind::Invalidate();
+}
+
 void EngineGL33::CapturePip()
 {
     if (!_glContext || _pipUnavailable)

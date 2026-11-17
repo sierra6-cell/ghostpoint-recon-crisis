@@ -977,7 +977,11 @@ void EntityAI::SimulateWeaponActivity(float deltaT, SimulationImportance prec)
     {
         if (InputSubsystem::Instance().GetActionToDo(UAHeadlights))
         {
-            _pilotLight = !_pilotLight;
+            // (the V-80's pilot: his Shkval locked, not the lights)
+            if (!(unit == PilotUnit() && PilotSightLock()))
+            {
+                _pilotLight = !_pilotLight;
+            }
         }
     }
 

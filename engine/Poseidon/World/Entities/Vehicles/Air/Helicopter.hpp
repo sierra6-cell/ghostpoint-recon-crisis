@@ -235,6 +235,8 @@ class Helicopter: public Transport
 	bool HasHUD() const override {return true;}
 
 	LSError Serialize(ParamArchive &ar) override;
+	bool ScreensPowered() const override;
+	mutable float _screensOnAt = -1;
 };
 
 class HelicopterAuto: public Helicopter

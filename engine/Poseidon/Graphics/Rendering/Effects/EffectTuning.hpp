@@ -237,6 +237,13 @@ constexpr int HeliFlares = 32, HeliFlaresPerDrop = 2;
 constexpr float HeliFlareEvery = 1.5f, HeliFlareBurn = 3.0f; // seconds
 constexpr float HeliFlareDecoyChance = 0.7f;
 constexpr float HeliFlareWarnRange = 1500.0f; // metres
+// the Mi-24's missiles' launch zone: the helicopter's nose within this many
+// degrees of the sight's line (the radio beam's antenna, on the nose)
+constexpr float GunnerLaunchCone = 10.0f;
+// a helicopter's cockpit screens come on this long after its rotor is up (s)
+constexpr float ScreensWarmUp = 4.0f;
+// a sight's lock onto a vehicle: within this of its centre (degrees, the box)
+constexpr float SightLockCone = 1.2f;
 constexpr float HeliFlareThrow = 28.0f; // m/s, out to the side (the flares' class: GR_HeliFlare)
 constexpr float EchoEvery = 0.3f;         // seconds
 constexpr float EchoMinAudible = 4.0f;    // a round quieter than this (audibleFire: suppressed) has none

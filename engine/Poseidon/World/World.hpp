@@ -666,6 +666,8 @@ class World
     bool IsUIEnabled() const;
     bool HasOptions() const;
     bool HasMap() const { return (_showMap || _forceMap) && _map != nullptr; }
+    // (the gunner's optics' field set: a helicopter sight's lock zooming in)
+    void SetOpticsFov(float fov) { _camFOV[CamGunner] = _camFOVWanted[CamGunner] = fov; }
     bool HasCompass() const;
     bool HasWatch() const;
     void ForceMap(bool force = true) { _forceMap = force; }

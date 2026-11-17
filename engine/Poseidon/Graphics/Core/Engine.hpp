@@ -923,6 +923,8 @@ class Engine : public IGraphicsEngine
     /// so far (the gunner's sight) kept as a texture and the frame cleared; the
     /// faces textured `screen` draw it instead of their own texture this frame.
     virtual void CapturePip() {}
+    // (the screen's picture dark: its power off)
+    virtual void BlankPip() {}
     virtual void SetPipScreen(const Texture* screen) {}
     /// A cockpit's map box (the Mi-24's moving map, config mapScreen): the
     /// map's picture (rows north first), kept until replaced.
@@ -933,7 +935,7 @@ class Engine : public IGraphicsEngine
     /// (`heading`, radians from north: a heading-up moving map when `headingUp`,
     /// the aircraft fixed low in it; else the sheet north up with tapes across it)
     virtual void ComposeMapScreen(const Texture* screen, const float rect[4], float u, float v, float heading = 0,
-                                  bool headingUp = false)
+                                  bool headingUp = false, bool blank = false)
     {
     }
     // where on the screen's texture the picture goes (u0, v0, u1, v1; the rest dark)

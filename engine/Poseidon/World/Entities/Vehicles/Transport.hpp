@@ -919,6 +919,23 @@ protected:
 	// helicopter's, F): on or off; while on, his aim (`dir`, from `eye`) kept
 	// on it as the vehicle flies, his own moves carrying it to another
 	void ToggleSightTrack();
+	// (held on the ground under the cross; quiet: no message)
+	bool StartSightTrack(bool quiet);
+	// held on a vehicle (L on it: the AH-64's TADS, the V-80's Shkval), else the ground
+	OLink<EntityAI> _sightTarget;
+	bool SightLockAt(Vector3Par eye, Vector3Par dir);
+	void ReleaseSight(const char* why);
+	bool UpdateSightPoint(Vector3Par eye, Vector3 &at) override;
+	bool PilotSightLock() override;
+	float PipZoom() const override;
+	void DrawShkvalReticle(float w, float h, float perRad);
+	// the Mi-24's Raduga (fire control 12): held on the ground on its own while
+	// its gunner looks through it, ranged all the time; its missiles ride the
+	// radio beam along it: the launch tone while the helicopter points at the
+	// target (within GunnerLaunchCone) with a missile selected, in its reach
+	void UpdateGunnerSight(bool inSight);
+	bool _gunnerLaunch = false;
+	Ref<IWave> _gunnerTone;
 	bool SightTracking() const {return _sightTrack;}
 	bool TrackSight(Vector3Par eye, Vector3& dir);
 	bool _sightTrack = false;
