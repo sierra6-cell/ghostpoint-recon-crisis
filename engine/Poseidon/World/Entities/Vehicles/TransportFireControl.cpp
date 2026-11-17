@@ -1995,6 +1995,18 @@ void Transport::DrawFireControl()
         LaseRange();
         LOG_INFO(AI, "GPDBG lased {:.0f} (no return {})", _fcRange, _fcNoReturn);
     }
+    // (tests: the gunner's selected gun fired once at this time, as his trigger would)
+    if (const char* at = std::getenv("GPDBG_FIRE"))
+    {
+        static float firedAt = -1;
+        const float now = Glob.time.toFloat();
+        if (now > std::atof(at) && firedAt < 0)
+        {
+            firedAt = now;
+            const bool fired = FireWeapon(std::max(SelectedWeapon(), 0), nullptr);
+            LOG_INFO(AI, "GPDBG fired {} range {:.0f}", fired, _fcRange);
+        }
+    }
     TrackFireControl();
     // the lead
     if (Type()->_fireControl == 1 && _fcRange > 0)

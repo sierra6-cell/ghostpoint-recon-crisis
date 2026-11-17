@@ -2070,11 +2070,14 @@ bool EntityAI::FireShell(int weapon, Vector3Par offset, Vector3Par direction, Ta
     DirectionModelToWorld(wDirection, direction);
     // a grenade launcher's sight set for range, the player looking through it:
     // the grenade goes up as far as it takes to come down at the centre of the
-    // view at that range
+    // view at that range; a tank gun's likewise, laid for the range its fire
+    // control has (lased or set): its rounds went down the bore, which hangs
+    // below the sight line as the gun follows it, so they fell short
     {
         const MagazineSlot& held = GetMagazineSlot(weapon);
         const ShotShell* round = dyn_cast<ShotShell>(shot);
-        if (round && held._muzzle && held._muzzle->_opticsRanges.Size() > 0 && QIsManual() && GWorld->CameraOn() == this &&
+        const bool sightRange = held._muzzle && (held._muzzle->_opticsRanges.Size() > 0 || SightRangeFor(held._weapon) > 0);
+        if (round && sightRange && QIsManual() && GWorld->CameraOn() == this &&
             GWorld->GetCameraType() == CamGunner && GScene && GScene->GetCamera())
         {
             const Camera& cam = *GScene->GetCamera();
@@ -2086,6 +2089,12 @@ bool EntityAI::FireShell(int weapon, Vector3Par offset, Vector3Par direction, Ta
             float d[3];
             WeaponHandling::ZeroedDirection(m, e, s, SightRangeFor(held._weapon), aInfo->_initSpeed, round->AirFriction(),
                                             round->CoefGravity(), d);
+            if (std::getenv("GPDBG_SHOT"))
+            {
+                LOG_INFO(AI, "GPDBG shell zero range {:.0f} bore {:.4f} {:.4f} {:.4f} sight {:.4f} {:.4f} {:.4f} laid {:.4f} {:.4f} {:.4f}",
+                         SightRangeFor(held._weapon), wDirection.X(), wDirection.Y(), wDirection.Z(), s[0], s[1], s[2],
+                         d[0], d[1], d[2]);
+            }
             wDirection = Vector3(d[0], d[1], d[2]);
         }
     }

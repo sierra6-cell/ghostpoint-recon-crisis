@@ -9750,52 +9750,101 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
             }
         };
         const float uSeamLeft = 0.034f + (1.002f + seam) * 2.236f, uSeamRight = 0.919f - (-0.176f - seam) * 2.236f;
-        // each half as a grid of small quads, the cells of the textures' flat
-        // grey background (outside the panel's own outline: round the
-        // coaming's curve at its top corners) left out
-        auto panel = [&](const std::string& texture, const Poseidon::DecodedImage& image, float u0, float u1, bool left)
+        // each half as a grid of small quads, the cells outside the panel's
+        // own outline left out: the flat grey background and the canopy's post
+        // drawn round the coaming's curve at its outer top corner. Found on
+        // kokpit1's picture (flooding from its outer edge and top over smooth
+        // cells; the coaming's bright, shaded tube stops it), kokpit2's the
+        // same mirrored (its u 0.953 less kokpit1's)
+        constexpr int Cells = 32;
+        std::vector<char> outside(Cells * Cells, 0);
+        if (kokpit1.valid())
         {
-            constexpr int Cells = 32;
+            std::vector<double> sd(Cells * Cells, 1.0);
             for (int j = 0; j < Cells; j++)
             {
                 for (int i = 0; i < Cells; i++)
                 {
-                    const float a0 = u0 + (u1 - u0) * i / Cells, a1 = u0 + (u1 - u0) * (i + 1) / Cells;
-                    const float b0 = static_cast<float>(j) / Cells, b1 = static_cast<float>(j + 1) / Cells;
-                    if (image.valid())
+                    const int x0 = i * kokpit1.width / Cells, x1 = std::max(x0 + 1, (i + 1) * kokpit1.width / Cells);
+                    const int y0 = j * kokpit1.height / Cells, y1 = std::max(y0 + 1, (j + 1) * kokpit1.height / Cells);
+                    double sum = 0, sum2 = 0;
+                    int n = 0;
+                    for (int y = y0; y < y1; y++)
                     {
-                        // (the cell's texels: flat, light and grey, the background)
-                        double sum = 0, sum2 = 0, chroma = 0;
-                        int n = 0;
-                        const int x0 = static_cast<int>(a0 * image.width), x1 = std::max(x0 + 1, static_cast<int>(a1 * image.width));
-                        const int y0 = static_cast<int>(b0 * image.height), y1 = std::max(y0 + 1, static_cast<int>(b1 * image.height));
-                        for (int y = y0; y < y1 && y < image.height; y++)
+                        for (int x = x0; x < x1; x++)
                         {
-                            for (int x = x0; x < x1 && x < image.width; x++)
-                            {
-                                const uint8_t* p = &image.rgba[(static_cast<size_t>(y) * image.width + x) * 4];
-                                const double l = (0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2]) / 255.0;
-                                sum += l;
-                                sum2 += l * l;
-                                chroma += (std::max({p[0], p[1], p[2]}) - std::min({p[0], p[1], p[2]})) / 255.0;
-                                n++;
-                            }
-                        }
-                        if (n > 0)
-                        {
-                            const double mean = sum / n, sd = std::sqrt(std::max(0.0, sum2 / n - mean * mean));
-                            if (mean > 0.6 && sd < 0.035 && chroma / n < 0.08)
-                            {
-                                continue;
-                            }
+                            const uint8_t* p = &kokpit1.rgba[(static_cast<size_t>(y) * kokpit1.width + x) * 4];
+                            const double l = (0.3 * p[0] + 0.59 * p[1] + 0.11 * p[2]) / 255.0;
+                            sum += l, sum2 += l * l, n++;
                         }
                     }
+                    const double mean = sum / std::max(n, 1);
+                    sd[j * Cells + i] = std::sqrt(std::max(0.0, sum2 / std::max(n, 1) - mean * mean));
+                }
+            }
+            auto smooth = [&](int i, int j) { return j < Cells * 6 / 10 && sd[j * Cells + i] < 0.07; };
+            std::vector<int> stack;
+            for (int j = 0; j < Cells; j++)
+            {
+                if (smooth(0, j))
+                {
+                    stack.push_back(j * Cells);
+                }
+            }
+            for (int i = 0; i < Cells / 3; i++)
+            {
+                if (smooth(i, 0))
+                {
+                    stack.push_back(i);
+                }
+            }
+            while (!stack.empty())
+            {
+                const int c = stack.back();
+                stack.pop_back();
+                if (outside[c])
+                {
+                    continue;
+                }
+                outside[c] = 1;
+                const int i = c % Cells, j = c / Cells;
+                const int next[4][2] = {{i - 1, j}, {i + 1, j}, {i, j - 1}, {i, j + 1}};
+                for (const auto& nb : next)
+                {
+                    if (nb[0] >= 0 && nb[0] < Cells && nb[1] >= 0 && nb[1] < Cells && smooth(nb[0], nb[1]) &&
+                        !outside[nb[1] * Cells + nb[0]])
+                    {
+                        stack.push_back(nb[1] * Cells + nb[0]);
+                    }
+                }
+            }
+        }
+        (void)kokpit2;
+        auto outsideAt = [&](float u1, int j)
+        {
+            const int i = static_cast<int>(std::floor(u1 * Cells));
+            return i >= 0 && i < Cells && outside[j * Cells + i];
+        };
+        auto panel = [&](const std::string& texture, float u0, float u1, bool left)
+        {
+            const int n = std::max(1, static_cast<int>(std::lround((u1 - u0) * Cells)));
+            for (int j = 0; j < Cells; j++)
+            {
+                for (int i = 0; i < n; i++)
+                {
+                    const float a0 = u0 + (u1 - u0) * i / n, a1 = u0 + (u1 - u0) * (i + 1) / n;
+                    const float mid = (a0 + a1) * 0.5f;
+                    if (outsideAt(left ? mid : 0.953f - mid, j))
+                    {
+                        continue;
+                    }
+                    const float b0 = static_cast<float>(j) / Cells, b1 = static_cast<float>(j + 1) / Cells;
                     quad(texture, a0, a1, b0, b1, left, 0);
                 }
             }
         };
-        panel("apac\\apach_kokpit1.paa", kokpit1, 0, uSeamLeft, true);
-        panel("apac\\apach_kokpit2.paa", kokpit2, uSeamRight, 1, false);
+        panel("apac\\apach_kokpit1.paa", 0, uSeamLeft, true);
+        panel("apac\\apach_kokpit2.paa", uSeamRight, 1, false);
         quad("gr\\ah64d\\mfd_l.paa", 0.555f, 0.879f, 0.426f, 0.793f, true, 0.002f);
         for (auto& s : lod.selections)
         {
