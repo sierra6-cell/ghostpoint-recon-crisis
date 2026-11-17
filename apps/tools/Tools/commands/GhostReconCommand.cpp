@@ -15039,7 +15039,7 @@ const char* GuidedAmmoConfig =
     "\t\tmaxSpeed=120;\n\t\tmaneuvrability=4;\n\t};\n"
     "\tclass GR_SpigotAmmo: AT3\n\t{\n\t\thit=600;\n\t\tmclos=0;\n\t\tmanualControl=1;\n\t\tirLock=0;\n"
     "\t\tmaxControlRange=2500;\n\t\tmaxSpeed=185;\n\t\tmaneuvrability=8;\n\t};\n"
-    "\tclass GR_TOWAmmo: Hellfire\n\t{\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n\t\tmaxControlRange=3750;\n"
+    "\tclass GR_TOWAmmo: Hellfire\n\t{\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n\t\tmaxControlRange=3750;\n\t\twobble=0.3;\n"
     // (steered gently: at 10 it weaved up and down about the sight line)
     "\t\tmaxSpeed=280;\n\t\tmaneuvrability=8;\n\t};\n"
     "\tclass GR_SvirAmmo: Hellfire\n\t{\n\t\thit=700;\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n"

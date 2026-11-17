@@ -70,6 +70,9 @@ class AmmoType: public VehicleNonAIType
 	// its spin in flight (flightSpin, turns a second) and the spiral it flies
 	// round its line (corkscrew m, corkscrewSpin turns a second): the Shturm's
 	float flightSpin = 0, corkscrew = 0, corkscrewSpin = 0;
+	// a wire-guided missile's weave off its line, sideways, up to this (m): the
+	// TOW's, its gunner's corrections and the wire's (config wobble)
+	float wobble = 0;
 
 	float cost;
 	float maxSpeed;

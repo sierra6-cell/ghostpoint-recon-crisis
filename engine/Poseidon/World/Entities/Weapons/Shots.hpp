@@ -264,6 +264,7 @@ private:
 	Vector3 _launchPos = VZero, _launchDir = VZero;
 	bool _launchSet = false;
 	Vector3 _spiral = VZero;
+	float _wobblePhase[2] = {-1, -1}; // (its weave's two waves' phases, random)
 
 	float _initTime,_thrustTime;
 

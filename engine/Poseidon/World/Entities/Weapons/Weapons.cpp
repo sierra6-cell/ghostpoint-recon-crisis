@@ -120,6 +120,7 @@ void AmmoType::Load(const ParamEntry& par)
             exhaustDir.Add(Vector3(float((*e)[i + 3]), float((*e)[i + 4]), float((*e)[i + 5])).Normalized());
         }
     }
+    wobble = par.FindEntry("wobble") ? static_cast<float>(par >> "wobble") : 0.0f;
     for (const char* name : {"flightSpin", "corkscrew", "corkscrewSpin"})
     {
         if (const ParamEntry* e = par.FindEntry(name))

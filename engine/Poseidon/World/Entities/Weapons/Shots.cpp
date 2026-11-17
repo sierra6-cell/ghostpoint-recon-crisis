@@ -1757,7 +1757,8 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
         }
         if (_controlDirectionSet && (!_target || commanded))
         {
-            cmdDir = _controlDirection - Position();
+            // (from where it truly flies: its weave and corkscrew left out)
+            cmdDir = _controlDirection - (commanded ? Position() - _spiral : Position());
         }
         else if (_target)
         {
@@ -2049,7 +2050,7 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
             orient.Orthogonalize();
             SetOrientation(orient);
         }
-        if (spinType->corkscrew > 0 && _speed.SquareSize() > 1)
+        if ((spinType->corkscrew > 0 || spinType->wobble > 0) && _speed.SquareSize() > 1)
         {
             const Vector3 along = _speed.Normalized();
             Vector3 side = VUp.CrossProduct(along);
@@ -2057,11 +2058,30 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
             {
                 side.Normalize();
                 const Vector3 up = along.CrossProduct(side);
-                const float a = _flown * spinType->corkscrewSpin * 2 * H_PI;
-                const float r = spinType->corkscrew * std::min(1.0f, _flown / 0.5f);
-                const Vector3 spiral = (side * std::cos(a) + up * std::sin(a)) * r;
-                SetPosition(Position() + spiral - _spiral);
-                _spiral = spiral;
+                Vector3 offset = VZero;
+                if (spinType->corkscrew > 0)
+                {
+                    const float a = _flown * spinType->corkscrewSpin * 2 * H_PI;
+                    const float r = spinType->corkscrew * std::min(1.0f, _flown / 0.5f);
+                    offset += (side * std::cos(a) + up * std::sin(a)) * r;
+                }
+                // (the weave: two slow waves sideways, a little up and down, random
+                // in phase; growing in over its first second)
+                if (spinType->wobble > 0)
+                {
+                    if (_wobblePhase[0] < 0)
+                    {
+                        _wobblePhase[0] = GRandGen.RandomValue() * 2 * H_PI;
+                        _wobblePhase[1] = GRandGen.RandomValue() * 2 * H_PI;
+                    }
+                    const float grow = std::min(1.0f, _flown);
+                    const float across = 0.65f * std::sin(_flown * 0.7f * 2 * H_PI + _wobblePhase[0]) +
+                                         0.35f * std::sin(_flown * 1.9f * 2 * H_PI + _wobblePhase[1]);
+                    const float vertical = 0.3f * std::sin(_flown * 1.3f * 2 * H_PI + _wobblePhase[1]);
+                    offset += (side * across + up * vertical) * (spinType->wobble * grow);
+                }
+                SetPosition(Position() + offset - _spiral);
+                _spiral = offset;
             }
         }
     }
