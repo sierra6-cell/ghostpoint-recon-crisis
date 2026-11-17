@@ -618,6 +618,7 @@ class TransportType: public VehicleType
 	float MissileSightX() const {return _missileSightX;}
 	float MissileSightY() const {return _missileSightY;}
 	int PilotSight() const {return _pilotSight;}
+	int GunnerOpticsPos() const {return _gunnerOpticsPos;}
 	const RString& PilotSightGlass() const {return _pilotSightGlass;}
   private:
 	PackedColor _commanderOpticsColor;
@@ -928,6 +929,7 @@ protected:
 	void ReleaseSight(const char* why);
 	bool UpdateSightPoint(Vector3Par eye, Vector3 &at) override;
 	bool PilotSightLock() override;
+	EntityAI *SightTarget() const override {return _sightTrack ? _sightTarget.GetLink() : nullptr;}
 	float PipZoom() const override;
 	void DrawShkvalReticle(float w, float h, float perRad);
 	// the Ka-50's head-up display (pilotSight 4), drawn with DrawPilotSight's projection
@@ -949,6 +951,7 @@ protected:
 	// target (within GunnerLaunchCone) with a missile selected, in its reach
 	void UpdateGunnerSight(bool inSight);
 	bool _gunnerLaunch = false;
+	float _raduRange = -1; // (the Raduga's range along its line, -1 none)
 	Ref<IWave> _gunnerTone;
 	bool SightTracking() const {return _sightTrack;}
 	Vector3 SightPoint() const {return _sightTrackPoint;}
@@ -962,10 +965,9 @@ protected:
 	// (out at his own machine gun: the commander turned out, the vehicle with one)
 	bool CommanderOutAtGun() const {return CommanderGunSlot() >= 0 && !IsCommanderHidden();}
 	// (this unit the commander, at his own machine gun: out at it, or at it from inside)
-	bool AtCommanderGun(const AIUnit* unit) const
-	{
-		return unit && unit == CommanderUnit() && CommanderGunSlot() >= 0 && (!IsCommanderHidden() || _commanderGunStation);
-	}
+	bool AtCommanderGun(const AIUnit* unit) const;
+	// (at it from inside: the F station, the T-80's)
+	bool CommanderGunFromInside() const;
 	void DrawCollimatorSight(float w, float h, float perRad);
 	void DrawHeliGunnerSight(float w, float h, float perRad);
 	bool HeliGunnerSight() const override {return Type()->_fireControl >= 11 && Type()->_fireControl <= 13;}

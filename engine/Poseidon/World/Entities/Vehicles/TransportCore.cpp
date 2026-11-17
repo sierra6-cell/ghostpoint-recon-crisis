@@ -1445,6 +1445,17 @@ bool Transport::CommanderGunTurnedIn() const
     return Type()->_commanderGunTurnedIn;
 }
 
+bool Transport::CommanderGunFromInside() const
+{
+    // (a gun fired from inside, the T-80's: at it once F has put him there)
+    return _commanderGunStation && CommanderGunTurnedIn();
+}
+
+bool Transport::AtCommanderGun(const AIUnit* unit) const
+{
+    return unit && unit == CommanderUnit() && CommanderGunSlot() >= 0 && (!IsCommanderHidden() || CommanderGunFromInside());
+}
+
 void Transport::LimitVirtual(CameraType camType, float& heading, float& dive, float& fov) const
 {
     if (camType == CamInternal || camType == CamExternal)

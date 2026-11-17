@@ -481,7 +481,8 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         SwitchToStrategy(vehicle);
     else
 #endif
-        if (vehicleCommander && transport->CommanderGunSlot() >= 0 && !transport->IsCommanderHidden())
+        if (vehicleCommander && transport->CommanderGunSlot() >= 0 &&
+            (!transport->IsCommanderHidden() || transport->CommanderGunFromInside()))
     {
         // (out at his own machine gun, the T-72's NSVT: the fire button fires it,
         // no orders given with it; turned in, he commands again)
@@ -972,7 +973,7 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         // the commander out at his own machine gun (the T-72's NSVT), or at it
         // from inside (F): the fire button fires it, where he looks
         if (!isGunner && transport && unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0 &&
-            (!transport->IsCommanderHidden() || transport->CommanderAtGunStation()))
+            (!transport->IsCommanderHidden() || transport->CommanderGunFromInside()))
         {
             const char* testAt = std::getenv("GP_TEST_COMFIRE"); // (tests: held from then)
             const bool testFire = testAt && Glob.time.toFloat() > std::atof(testAt);

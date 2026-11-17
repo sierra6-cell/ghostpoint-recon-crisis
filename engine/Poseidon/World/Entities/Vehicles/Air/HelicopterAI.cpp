@@ -78,7 +78,13 @@ bool HelicopterAuto::MissileSight(Vector3& from, Vector3& dir) const
     {
         return false;
     }
+    // (from his sight's eye: from the aircraft's middle the line would run
+    // beside his, a few metres off the target)
     from = Position();
+    if (Shape* memory = _shape->MemoryLevel(); memory && Type()->GunnerOpticsPos() >= 0)
+    {
+        from = PositionModelToWorld(memory->Pos(memory->NamedSel(Type()->GunnerOpticsPos())[0]));
+    }
     dir = _guideSight;
     return true;
 }

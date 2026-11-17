@@ -118,6 +118,7 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
     static const Stroke N[] = {{0, 1, 0, 0}, {0, 0, 1, 1}, {1, 1, 1, 0}};
     static const Stroke U[] = {{0, 0, 0, 1}, {0, 1, 1, 1}, {1, 1, 1, 0}};
     static const Stroke I[] = {{0.5f, 0, 0.5f, 1}, {0.2f, 0, 0.8f, 0}, {0.2f, 1, 0.8f, 1}};
+    static const Stroke Uu[] = {{0, 0, 0.5f, 0.55f}, {1, 0, 0.25f, 1}};
     static const Stroke B[] = {{0, 0, 0, 1}, {0, 0, 0.8f, 0}, {0.8f, 0, 0.8f, 0.5f}, {0, 0.5f, 1, 0.5f}, {1, 0.5f, 1, 1}, {1, 1, 0, 1}};
     const Stroke* strokes = nullptr;
     int n = 0;
@@ -132,6 +133,7 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
         case 'U': strokes = U, n = 3; break;
         case 'I': strokes = I, n = 3; break;
         case 'B': strokes = B, n = 6; break;
+        case 'y': strokes = Uu, n = 2; break; // (Cyrillic У)
         case 'A': strokes = A, n = 5; break;
         case 'P': strokes = P, n = 4; break;
         case 'H': strokes = H, n = 3; break;
@@ -1715,16 +1717,24 @@ void Transport::UpdateGunnerSight(bool inSight)
     bool launch = false;
     if (inSight && Type()->_fireControl == 12)
     {
-        if (!_sightTrack)
+        // (its range along its line, all the time: where it looks)
+        if (GScene && GScene->GetCamera())
         {
-            StartSightTrack(true);
+            const Camera& cam = *GScene->GetCamera();
+            Vector3 hit;
+            _raduRange = SightGround(cam.Position(), cam.Direction(), hit) ? cam.Position().Distance(hit) : -1;
         }
         const int weapon = SelectedWeapon();
         const WeaponModeType* mode = weapon >= 0 && weapon < NMagazineSlots() ? GetWeaponMode(weapon) : nullptr;
         const AmmoType* ammo = mode ? mode->_ammo : nullptr;
-        if (_sightTrack && ammo && ammo->_simulation == AmmoShotMissile)
+        Vector3 aimed = _sightTrackPoint;
+        if (!_sightTrack && GScene && GScene->GetCamera() && _raduRange > 0)
         {
-            const Vector3 to = _sightTrackPoint - Position();
+            aimed = GScene->GetCamera()->Position() + GScene->GetCamera()->Direction() * _raduRange;
+        }
+        if ((_sightTrack || _raduRange > 0) && ammo && ammo->_simulation == AmmoShotMissile)
+        {
+            const Vector3 to = aimed - Position();
             const Vector3 ahead = Direction();
             float off = std::atan2(to.X(), to.Z()) - std::atan2(ahead.X(), ahead.Z());
             while (off > 3.1415927f)
@@ -1830,6 +1840,30 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
     };
     const float span = h * 0.45f;
     char tsuText[16];
+    {
+        const int sw = SelectedWeapon();
+        const WeaponModeType* sm2 = sw >= 0 && sw < NMagazineSlots() ? GetWeaponMode(sw) : nullptr;
+        const bool gunSel = sm2 && sm2->_ammo && sm2->_ammo->_simulation == AmmoShotBullet;
+        // (a monocular's round field: the AH-1's always, the Mi-24's but with the
+        // gun's collimator; not on a cockpit screen's picture)
+        if (!_pipThick && (kind == 13 || (kind == 12 && !gunSel)))
+        {
+            const float R = h * 0.47f;
+            GEngine->ApplySightLens(cx / h, 0.5f, R / h, 0.04f, 0.0015f, -1.0f);
+            const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+            const PackedColor black(Color(0, 0, 0, 1));
+            GEngine->Draw2D(mip, black, Rect2DAbs(0, 0, w, cy - R));
+            GEngine->Draw2D(mip, black, Rect2DAbs(0, cy + R, w, h - cy - R));
+            const float band = 3;
+            for (float y = cy - R; y < cy + R; y += band)
+            {
+                const float dy = std::fabs(y + band * 0.5f - cy);
+                const float half = std::sqrt(std::max(R * R - dy * dy, 0.0f));
+                GEngine->Draw2D(mip, black, Rect2DAbs(0, y, cx - half, band));
+                GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
+            }
+        }
+    }
     if (kind == 11)
     {
         const float gap = 6 * sm;
@@ -1934,7 +1968,7 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
                 const float y = ly - above * m;
                 line(x - 0.8f * m, y, x + 0.8f * m, y);
                 line(x, y, x, y - 1.6f * m);
-                text(x + 0.6f * m, y - 2.6f * m, label);
+                DrawLabel(x + 0.6f * m, y - 2.4f * m, 1.1f * m, 2.0f * m, label, ink);
             };
             mark(lx0 + 1.2f * m, 2.5f, "10");
             mark(lx1 - 1.2f * m, 0.5f, "50");
@@ -2066,14 +2100,17 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
     const WeaponModeType* selectedMode =
         selected >= 0 && selected < NMagazineSlots() ? GetWeaponMode(selected) : nullptr;
     const bool raduGun = selectedMode && selectedMode->_ammo && selectedMode->_ammo->_simulation == AmmoShotBullet;
-    if (kind == 12 && _sightTrack && !raduGun && GScene && GScene->GetCamera())
+    if (kind == 12 && !raduGun && GScene && GScene->GetCamera())
     {
-        const float range = std::round(GScene->GetCamera()->Position().Distance(_sightTrackPoint) / 5) * 5;
-        snprintf(t, sizeof(t), "D%04.0f", std::min(range, 9995.0f));
-        text(cx - 30 * sm, cy + span * 0.85f, t);
+        const float to = _sightTrack ? GScene->GetCamera()->Position().Distance(_sightTrackPoint) : _raduRange;
+        if (to > 0)
+        {
+            snprintf(t, sizeof(t), "%04.0f", std::min(std::round(to / 5) * 5, 9995.0f));
+            text(cx - 30 * sm, cy + span * 0.8f, t);
+        }
         if (_gunnerLaunch)
         {
-            text(cx - 30 * sm, cy - span * 0.85f, "LAUNCH");
+            text(cx - 30 * sm, cy - span * 0.8f, "pyCK");
         }
     }
     // held on the ground (L): the track gate round the centre, and its word
@@ -2268,10 +2305,6 @@ void Transport::CockpitLight(bool on)
 
 void Transport::HeliSightLock()
 {
-    if (Type()->_fireControl == 12)
-    {
-        return; // (the Raduga holds the ground on its own)
-    }
     if (_sightTrack)
     {
         ToggleSightTrack(); // (let go)

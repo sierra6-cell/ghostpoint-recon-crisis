@@ -938,6 +938,8 @@ class EntityAI: public Entity
 	virtual bool PilotSightLock() {return false;}
 	// (its cockpit screen's picture's zoom: more while the sight holds on something)
 	virtual float PipZoom() const {return 1;}
+	// (the vehicle its sight is locked on, for a homing missile fired without a target)
+	virtual EntityAI *SightTarget() const {return nullptr;}
 	// (its cockpit's panel lit at night, seen from inside: an aircraft's)
 	virtual void CockpitLight(bool on) {}
 

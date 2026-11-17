@@ -1948,6 +1948,10 @@ bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, 
     {
         return false;
     }
+    if (!target)
+    {
+        target = SightTarget();
+    }
     const WeaponModeType* mode = GetWeaponMode(weapon);
     const AmmoType* type = mode ? mode->_ammo : nullptr;
 
@@ -1970,7 +1974,8 @@ bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, 
 
     _fire._nextWeaponSwitch = Glob.time + GetInvAbility() * 0.5;
 
-    if (!EffectiveGunnerUnit()->GetPerson()->IsLocal())
+    if (const AIUnit* shooter = EffectiveGunnerUnit() ? EffectiveGunnerUnit() : CommanderUnit();
+        shooter && shooter->GetPerson() && !shooter->GetPerson()->IsLocal())
     {
         // remote vehicles do not shot
         return true;
@@ -2073,7 +2078,8 @@ bool EntityAI::FireShell(int weapon, Vector3Par offset, Vector3Par direction, Ta
         return false;
     }
 
-    if (!EffectiveGunnerUnit()->GetPerson()->IsLocal())
+    if (const AIUnit* shooter = EffectiveGunnerUnit() ? EffectiveGunnerUnit() : CommanderUnit();
+        shooter && shooter->GetPerson() && !shooter->GetPerson()->IsLocal())
     {
         // remote vehicles do not shot
         return true;
@@ -2200,7 +2206,8 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     }
     const MuzzleType& info = *slot._muzzle;
 
-    if (!EffectiveGunnerUnit()->GetPerson()->IsLocal())
+    if (const AIUnit* shooter = EffectiveGunnerUnit() ? EffectiveGunnerUnit() : CommanderUnit();
+        shooter && shooter->GetPerson() && !shooter->GetPerson()->IsLocal())
     {
         // remote vehicles do not shot
         return true;

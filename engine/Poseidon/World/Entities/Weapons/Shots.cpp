@@ -1715,7 +1715,8 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
         if (const float cone = _parent->MissileGuidanceCone(); cone > 0)
         {
             Vector3 fromLauncher = Position() - _parent->Position();
-            if (fromLauncher.SquareSize() > 4)
+            // (once well away: off a side pylon it starts far off the nose)
+            if (fromLauncher.SquareSize() > Square(50.0f))
             {
                 const float off = std::acos(std::clamp(fromLauncher.Normalized().DotProduct(_parent->Direction()), -1.0f, 1.0f));
                 const float safe = cone / 3;
@@ -2532,7 +2533,9 @@ EntityAI* Shot::GetOwner() const
 // Sparks off metal where a round struck (other entities: a helicopter part hit).
 bool Poseidon::Missile::HeatSeeking() const
 {
-    return Type()->irLock;
+    // (the infantry's and the vehicles' anti-aircraft missiles: air-locking
+    // heat seekers, their ammo marked airLock rather than irLock)
+    return Type()->irLock || Type()->airLock;
 }
 
 void Poseidon::HitSparks(Vector3Par pos, Vector3Par travel, float count)
