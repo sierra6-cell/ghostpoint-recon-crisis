@@ -942,10 +942,53 @@ void UpdateGuns(float now, float dt)
     }
 }
 
+// A gun of a team's kind that no team set up (placed in the mission): its
+// kind (null: none).
+const DeployedWeapon* PlacedKind(const EntityAI* vehicle)
+{
+    return vehicle && !EmplacementOf(vehicle) && vehicle->GetType()
+               ? FindByVehicle(static_cast<const char*>(vehicle->GetType()->GetName()))
+               : nullptr;
+}
+
 void StartPacking(EntityAI* vehicle, AIUnit* unit)
 {
     Emplacement* e = EmplacementOf(vehicle);
     Transport* gun = dyn_cast<Transport>(vehicle);
+    // (one placed in the mission: taken on by the group packing it, its parts
+    // shared out among them, the nearest first, the one packing it first of all)
+    if (!e && gun && unit)
+    {
+        if (const DeployedWeapon* w = PlacedKind(vehicle))
+        {
+            Emplacement placed;
+            placed.weapon = w;
+            placed.gun = vehicle;
+            std::vector<std::pair<float, EntityAI*>> near;
+            ForEachMember(unit->GetGroup(),
+                          [&](int, AIUnit*, Person* person)
+                          {
+                              EntityAI* man = person;
+                              if (man != unit->GetPerson() && Alive(man) && OnFoot(man))
+                              {
+                                  const float d = Distance(Flat(man->Position()), Flat(vehicle->Position()));
+                                  if (d < 30)
+                                  {
+                                      near.push_back({d, man});
+                                  }
+                              }
+                          });
+            std::sort(near.begin(), near.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+            placed.carrier.push_back(unit->GetPerson());
+            for (size_t p = 1; p < w->parts.size(); p++)
+            {
+                placed.carrier.push_back(p - 1 < near.size() ? near[p - 1].second : unit->GetPerson());
+            }
+            s_guns.push_back(std::move(placed));
+            e = &s_guns.back();
+            LOG_INFO(AI, "Crew served: a placed {} taken on to be packed up", w->name);
+        }
+    }
     if (!e || !gun || e->packing || !unit)
     {
         return;
@@ -1322,7 +1365,7 @@ void AddOwnActions(Man* man, UIActions& actions, AIUnit* unit)
 void AddVehicleActions(EntityAI* vehicle, UIActions& actions, AIUnit* unit)
 {
     Emplacement* e = EmplacementOf(vehicle);
-    if (!e || e->packing || !unit || unit->GetGroup() != PlayerGroup())
+    if ((!e && !PlacedKind(vehicle)) || (e && e->packing) || !unit || unit->GetGroup() != PlayerGroup())
     {
         return;
     }
@@ -1387,7 +1430,8 @@ RString ActionName(const UIAction& action)
     if (action.type == ActionPackUp)
     {
         const Emplacement* e = EmplacementOf(action.target.GetLink());
-        return RString((std::string("Pack up ") + (e ? e->weapon->displayName : "the gun")).c_str());
+        const DeployedWeapon* w = e ? e->weapon : PlacedKind(action.target.GetLink());
+        return RString((std::string("Pack up ") + (w ? w->displayName : "the gun")).c_str());
     }
     return RString();
 }
