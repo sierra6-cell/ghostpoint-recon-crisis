@@ -5932,6 +5932,8 @@ namespace T72
 // axis point. Ghost Recon's origin sits 0.1 m under its own hull's deck; the
 // stock deck under the turret is 0.12 m below the axis point.
 constexpr float Scale = 0.98f;
+// the turret set this far back on the hull (m; the user's eye: a little too far forward)
+constexpr float TurretBack = 0.05f;
 constexpr float Lift = -0.2f;
 // The gun's trunnions in the turret's frame (iv_tank_t72.pob's object list).
 constexpr GR::Vec3 GunPivot{1.511f, 0.0155f, 0.363f};
@@ -7726,11 +7728,42 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             std::cout << "  T-72: the gunner's sight looks out from the user's GunnerSightView" << std::endl;
         }
         // (the driver's periscope's eye from the user's DriverSightView)
+        // (see below: the turret moved back after)
         if (MLOD::WriterLod::Point* view = hasDriverSightView ? pointOf(*memory, "driverview") : nullptr)
         {
             *view = driverSightView;
             std::cout << "  T-72: the driver looks out from the user's DriverSightView" << std::endl;
         }
+    }
+    // the turret a little back on the hull (T72::TurretBack): everything that
+    // turns with it, in every LOD (its axis, the gun's, the muzzles and sights
+    // in the memory one; its crew; its geometry), the axis itself too
+    if (T72::TurretBack != 0)
+    {
+        for (auto& lod : lods)
+        {
+            std::vector<char> move(lod.points.size(), 0);
+            for (const auto& sel : lod.selections)
+            {
+                const std::string n = Lower(sel.name);
+                if (n != "otocvez" && n != "osaveze")
+                {
+                    continue;
+                }
+                for (size_t p = 0; p < sel.pointWeights.size() && p < move.size(); p++)
+                {
+                    move[p] |= sel.pointWeights[p] > 0 ? 1 : 0;
+                }
+            }
+            for (size_t p = 0; p < lod.points.size(); p++)
+            {
+                if (move[p])
+                {
+                    lod.points[p].z += T72::TurretBack; // (forward is -z)
+                }
+            }
+        }
+        std::cout << "  T-72: the turret " << T72::TurretBack * 100 << " cm back" << std::endl;
     }
     auto bytes = MLOD::WriteMlod(lods);
     if (!GModelFolder.empty())
