@@ -1454,8 +1454,8 @@ void Transport::DrawMortarSight(float w, float h, float perRad)
     const Magazine* magazine =
         slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
     char text[96];
-    snprintf(text, sizeof(text), "RANGE %4.0f M   ELEV %4.0f   AZ %4.0f", _fcRange > 0 ? _fcRange : 500.0f, elev,
-             bearing);
+    snprintf(text, sizeof(text), "RANGE %4.0f M   CHG %d   ELEV %4.0f   AZ %4.0f", _fcRange > 0 ? _fcRange : 500.0f,
+             std::max(MortarCharge(), 0), elev, bearing);
     const float lh = 1.8f * sm, lw = lh * 0.55f;
     const float width = static_cast<float>(strlen(text)) * lw * 1.45f;
     DrawLabel(cx - width * 0.5f, cy + R * 0.72f, lw, lh, text, ink);

@@ -259,7 +259,7 @@ float Tank::HighAngleElevation(int weapon, float range, float dy) const
     {
         return -1;
     }
-    const float v0 = magazine->_type->_initSpeed;
+    const float full = magazine->_type->_initSpeed;
     float k = -0.0005f;
     if (const ParamEntry* friction = magazine->_type->_parClass->FindEntry("bulletAirFriction"))
     {
@@ -267,7 +267,7 @@ float Tank::HighAngleElevation(int weapon, float range, float dy) const
     }
     // (how far a round fired at `e` lands at the target's height: flown in steps
     // as ShotShell flies, its drag k v^2)
-    auto reach = [&](float e)
+    auto reach = [&](float v0, float e)
     {
         float x = 0, y = 0, vx = v0 * std::cos(e), vy = v0 * std::sin(e);
         const float dt = 0.05f;
@@ -288,22 +288,39 @@ float Tank::HighAngleElevation(int weapon, float range, float dy) const
         }
         return x;
     };
-    // the high-angle branch: the reach falls as the tube rises above its most
-    float lo = 0.25f * H_PI, hi = 0.49f * H_PI;
-    if (reach(lo) < range)
+    // the least charge reaching it; on the high-angle branch, where the reach
+    // falls as the tube rises above its most
+    const int n = std::max(Type()->_charges.Size(), 1);
+    for (int c = 0; c < n; c++)
     {
-        return -1;
+        const float v0 = full * (Type()->_charges.Size() > 0 ? Type()->_charges[c] : 1.0f);
+        float lo = 0.25f * H_PI, hi = 0.49f * H_PI;
+        if (reach(v0, lo) < range)
+        {
+            continue;
+        }
+        if (weapon == SelectedWeapon())
+        {
+            _charge = c;
+            _chargeSpeed = v0;
+        }
+        if (reach(v0, hi) > range)
+        {
+            return hi;
+        }
+        for (int i = 0; i < 24; i++)
+        {
+            const float mid = 0.5f * (lo + hi);
+            (reach(v0, mid) > range ? lo : hi) = mid;
+        }
+        return 0.5f * (lo + hi);
     }
-    if (reach(hi) > range)
-    {
-        return hi;
-    }
-    for (int i = 0; i < 24; i++)
-    {
-        const float mid = 0.5f * (lo + hi);
-        (reach(mid) > range ? lo : hi) = mid;
-    }
-    return 0.5f * (lo + hi);
+    return -1;
+}
+
+float Tank::ShellInitSpeed(int weapon, float speed) const
+{
+    return Type()->_highAngle && Type()->_charges.Size() > 0 && _chargeSpeed > 0 ? _chargeSpeed : speed;
 }
 
 bool Tank::AimWeapon(int weapon, Vector3Par direction)

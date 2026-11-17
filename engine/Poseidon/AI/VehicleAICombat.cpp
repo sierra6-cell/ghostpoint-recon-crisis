@@ -2292,7 +2292,7 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     shell->DirectionModelToWorld(dir, dir);
     shell->SetOrient(dir, shell->DirectionUp());
     // final speed and position
-    shell->SetSpeed(_speed + dir * aInfo->_initSpeed);
+    shell->SetSpeed(_speed + dir * ShellInitSpeed(weapon, aInfo->_initSpeed));
     shell->SetPosition(PositionModelToWorld(offset));
     GLOB_WORLD->AddFastVehicle(shell);
 

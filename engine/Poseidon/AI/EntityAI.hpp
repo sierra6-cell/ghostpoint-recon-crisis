@@ -910,6 +910,8 @@ class EntityAI: public Entity
 	// the range a weapon's sights are set to (iron sights and plain scopes the
 	// player adjusts: Man), 0 where they are not
 	virtual float SightRangeFor(const WeaponType *weapon) const {return 0;}
+	// (the speed a shell leaves at: its magazine's, but a mortar's by its charge)
+	virtual float ShellInitSpeed(int weapon, float speed) const {return speed;}
 	// how much wider an AI gunner's rounds spread, the vehicle moving (an
 	// unstabilized gun's: Tank)
 	virtual float MovingFireSpread() const {return 1;}

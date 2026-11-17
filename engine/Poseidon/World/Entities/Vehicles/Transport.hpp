@@ -1020,6 +1020,8 @@ protected:
 	void DrawBPKSight(float w, float h, float perRad);
 	void Draw1G42Sight(float w, float h, float perRad);
 	void DrawMortarSight(float w, float h, float perRad);
+	// (a mortar's charge for its lay, 0 the least; -1 none)
+	virtual int MortarCharge() const { return -1; }
 	void DrawPilotSight();
 	// the AH-1F's head-up display (pilotSight 3), drawn with DrawPilotSight's
 	// projection and its lines clipped to the glass

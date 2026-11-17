@@ -79,6 +79,9 @@ class TankType: public TankOrCarType
 	// _fcRange, its fire control 10) above 45 degrees, its gunner's sight kept
 	// level as the tube elevates
 	bool _highAngle = false;
+	// (its charges: fractions of its rounds' full speed, the least first;
+	// config mortarCharges[]; none: the full one alone)
+	AutoArray<float> _charges;
 	RStringB _loadCasing;
 
 	// the commander's own machine gun (config commanderWeapon: the T-72's NSVT
@@ -160,6 +163,9 @@ class Tank: public TankOrCar
 	bool _loadCaseThrown = false;
 	// (a mortar's round on its way down the tube: since when, s; -1 none)
 	float _dropTime = -1;
+	// (the charge the tube is laid for, its speed, m/s: HighAngleElevation)
+	mutable int _charge = 0;
+	mutable float _chargeSpeed = 0;
 	int _dropWeapon = -1;
 	OLink<EntityAI> _dropTarget;
 	bool _dropFiring = false;
@@ -260,6 +266,8 @@ class Tank: public TankOrCar
 	// and `dy` m above its muzzle, by its round's speed and drag; < 0: out of
 	// its reach)
 	float HighAngleElevation(int weapon, float range, float dy) const;
+	float ShellInitSpeed(int weapon, float speed) const override;
+	int MortarCharge() const override { return Type()->_highAngle ? _charge : -1; }
 
 	float OutsideCameraDistance( CameraType camType ) const override {return 25;}
 	Matrix4 TurretTransform() const;

@@ -156,6 +156,14 @@ void TankType::InitShape()
         }
     }
     _highAngle = par.FindEntry("highAngle") && static_cast<bool>(par >> "highAngle");
+    _charges.Clear();
+    if (const ParamEntry* charges = par.FindEntry("mortarCharges"))
+    {
+        for (int i = 0; i < charges->GetSize(); i++)
+        {
+            _charges.Add(static_cast<float>((*charges)[i]));
+        }
+    }
     _dropFireDelay = par.FindEntry("dropFireDelay") ? (float)(par >> "dropFireDelay") : 0.0f;
     _dropRounds.Clear();
     _dropMagazines.Clear();
