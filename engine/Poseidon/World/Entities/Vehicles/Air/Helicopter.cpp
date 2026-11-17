@@ -890,6 +890,10 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
             _mGunClouds.Simulate(gunPos, Speed() * 0.7 + dir * 5.0, 0.35, deltaT);
             _mGunFire.Simulate(gunPos, deltaT);
         }
+        {
+            Matrix4Val toWorld = Transform() * ShootTransform();
+            SimulateMuzzleVents(Vector3(VFastTransform, toWorld, Type()->_gunPos), toWorld.Direction(), deltaT);
+        }
     }
 
     base::Simulate(deltaT, prec);

@@ -223,6 +223,7 @@ void Tank::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* tar
             break;
             case AmmoShotBullet:
             {
+                StartMuzzleVents(weapon);
                 if (GetMagazineSlot(weapon)._weapon->_shotFromTurret)
                 {
                     _gunClouds.Start(0.1f);
@@ -597,7 +598,7 @@ void Tank::CommanderGunThink(AIUnit* unit, float deltaT)
     if (now >= _comGunThink)
     {
         _comGunThink = now + 1;
-        static const EntityType* heli = VehicleTypes.New("Helicopter");
+        static const EntityType* heli = VehicleTypes.New("Air"); // (helicopters and planes)
         static const EntityType* chute = VehicleTypes.New("ParachuteBase");
         AICenter* center = unit->GetGroup()->GetCenter();
         const TargetList& targets = unit->GetGroup()->GetTargetList();
@@ -698,10 +699,36 @@ void Tank::SimulateIRLights()
             _irLights.Add(light);
         }
     }
+    // (the crew relaxed, safe or careless: the searchlights white, seen by all;
+    // aware or in combat: infrared, seen only through night vision)
+    // (an AI crewman's: a player's own follows no orders; the player's only if all are)
+    AIUnit* crew = nullptr;
+    for (AIUnit* u : {CommanderUnit(), GunnerUnit(), PilotUnit()})
+    {
+        if (u && !crew && !u->IsAnyPlayer())
+        {
+            crew = u;
+        }
+    }
+    if (!crew)
+    {
+        crew = CommanderUnit() ? CommanderUnit() : GunnerUnit();
+    }
+    // (its ordered behaviour; an AI-led group in danger counts as in combat)
+    const CombatMode mode = crew ? crew->GetCombatModeMajor() : CMAware;
+    const AIGroup* group = crew ? crew->GetGroup() : nullptr;
+    const AIUnit* leader = group ? group->Leader() : nullptr;
+    const bool danger = group && leader && !leader->IsAnyPlayer() && group->GetCombatModeMinor() >= CMCombat;
+    const bool white = (mode == CMSafe || mode == CMCareless) && !danger;
     const bool night = GScene->MainLight()->NightEffect() > IRNight && !_pilotLight && !_isDead &&
-                       GEngine->GetNightVision();
+                       (white || GEngine->GetNightVision());
     Matrix4Val obs = ObsGunTurretTransform();
-    Matrix4Val gun = GunTurretTransform();
+    // (the gunner's: on the turret, not elevating with the gun)
+    Matrix4Val gun = TurretTransform();
+    if (std::getenv("GPDBG_IR"))
+    {
+        LOG_INFO(AI, "GPDBG ir major {} minor {} night {:.2f} mode {} white {} on {} com {} gun {}", static_cast<int>(crew->GetCombatModeMajor()), crew->GetGroup() ? static_cast<int>(crew->GetGroup()->GetCombatModeMinor()) : -1, GScene->MainLight()->NightEffect(), static_cast<int>(mode), white, night, type->_irCommander, type->_irGunner);
+    }
     _irLights[0]->SetAttachedPos(obs.FastTransform(type->_irCommanderPos), obs.Rotate(type->_mainTurret._dir));
     _irLights[0]->Switch(night && type->_irCommander && Commander() && GetHit(type->_turretHit) < 0.9f);
     _irLights[1]->SetAttachedPos(gun.FastTransform(type->_irGunnerPos), gun.Rotate(type->_mainTurret._dir));

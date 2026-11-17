@@ -242,6 +242,8 @@ constexpr float HeliFlareWarnRange = 1500.0f; // metres
 constexpr float GunnerLaunchCone = 10.0f;
 // a helicopter's cockpit screens come on this long after its rotor is up (s)
 constexpr float ScreensWarmUp = 4.0f;
+// an aircraft's panel lit from inside at night (NightEffect over this), this bright
+constexpr float CockpitLightNight = 0.35f, CockpitLightBrightness = 0.012f;
 // a sight's lock onto a vehicle: within this of its centre (degrees, the box)
 constexpr float SightLockCone = 1.2f;
 constexpr float HeliFlareThrow = 28.0f; // m/s, out to the side (the flares' class: GR_HeliFlare)

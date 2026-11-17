@@ -4,6 +4,7 @@
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/World/Entities/Infantry/PilotHead.hpp>
 #include <Poseidon/Audio/Speaker.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 
 #include <Poseidon/AI/Path/PathPlanner.hpp>
 #include <vector>
@@ -929,6 +930,15 @@ protected:
 	bool PilotSightLock() override;
 	float PipZoom() const override;
 	void DrawShkvalReticle(float w, float h, float perRad);
+	// a gun's muzzle brake venting to the sides (config muzzleVents[]: the weapons;
+	// the AH-64's M230, the BMP-2's 2A42), as the AK-74's and the M82's do
+	WeaponCloudsSource _ventClouds[2];
+	bool _ventLoaded = false;
+	void StartMuzzleVents(int weapon);
+	// the panel's lighting at night (an aircraft's, its power on), seen from inside
+	Ref<Light> _cockpitLight;
+	void CockpitLight(bool on) override;
+	void SimulateMuzzleVents(Vector3Par at, Vector3Par dir, float deltaT);
 	// the Mi-24's Raduga (fire control 12): held on the ground on its own while
 	// its gunner looks through it, ranged all the time; its missiles ride the
 	// radio beam along it: the launch tone while the helicopter points at the

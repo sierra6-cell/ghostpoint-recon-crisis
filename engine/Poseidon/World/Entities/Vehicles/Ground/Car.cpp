@@ -201,6 +201,13 @@ void CarType::InitShape()
     }
 
     _animFire.Init(_shape, "zasleh", nullptr);
+    if (const ParamEntry* coax = par.FindEntry("coaxWeapon");
+        coax && _shape->MemoryPointExists("usti coax") && _shape->MemoryPointExists("konec coax"))
+    {
+        _coaxWeapon = RStringB(RString(*coax));
+        _coaxPos = _shape->MemoryPoint("usti coax");
+        _coaxDir = (_coaxPos - _shape->MemoryPoint("konec coax")).Normalized();
+    }
     for (int b = 0; b < 2; b++)
     {
         _beltRounds[b].Clear();
@@ -2067,8 +2074,17 @@ bool Car::FireWeapon(int weapon, TargetType* target)
             case AmmoShotBullet:
             {
                 Matrix4Val shootTrans = GunTurretTransform();
-                fired = FireMGun(weapon, shootTrans.FastTransform(Type()->_turret._pos),
-                                 shootTrans.Rotate(Type()->_turret._dir), target);
+                const WeaponType* w = GetMagazineSlot(weapon)._weapon;
+                if (Type()->_coaxWeapon.GetLength() > 0 && w && stricmp(w->GetName(), Type()->_coaxWeapon) == 0)
+                {
+                    fired = FireMGun(weapon, shootTrans.FastTransform(Type()->_coaxPos),
+                                     shootTrans.Rotate(Type()->_coaxDir), target);
+                }
+                else
+                {
+                    fired = FireMGun(weapon, shootTrans.FastTransform(Type()->_turret._pos),
+                                     shootTrans.Rotate(Type()->_turret._dir), target);
+                }
             }
             break;
             case AmmoNone:

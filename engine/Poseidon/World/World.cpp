@@ -2415,6 +2415,16 @@ void World::Simulate(float deltaT, bool& enableDraw)
         // from inside the cockpit
         {
             EntityAI* vehicle = _camType == CamInternal && !_cameraEffect ? dyn_cast<EntityAI>(camInsideVehicle.GetRef()) : nullptr;
+            // (its panel lit at night; the last one seen from inside dark again)
+            if (_cockpitLit && _cockpitLit.GetLink() != vehicle)
+            {
+                _cockpitLit->CockpitLight(false);
+            }
+            _cockpitLit = vehicle;
+            if (vehicle)
+            {
+                vehicle->CockpitLight(true);
+            }
             const ParamEntry* screen = vehicle ? vehicle->GetType()->_par->FindEntry("pipScreen") : nullptr;
             const bool show = screen && _camType == CamInternal && !_showMap && IsDisplayEnabled() &&
                               _scene.GetLandscape() && !_cameraEffect && !_scopePip && !_nvPip;

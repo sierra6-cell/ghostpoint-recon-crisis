@@ -559,6 +559,7 @@ class World
     Ref<Texture> _pipScreenTexture;
     RString _pipScreenName;
     float _pipLastDrawn = -1;
+    OLink<EntityAI> _cockpitLit; // (the cockpit lit from inside: World::CockpitLight)
     // The view's shake (radians, worn off in a fraction of a second): the
     // player's own heavy weapons firing (ShakeFromShot) and explosions near
     // the camera (ShakeFromExplosion), applied to the camera as it is set.

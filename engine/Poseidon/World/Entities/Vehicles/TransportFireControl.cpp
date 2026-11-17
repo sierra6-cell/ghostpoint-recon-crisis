@@ -2168,6 +2168,104 @@ void Transport::DrawShkvalReticle(float w, float h, float perRad)
     (void)perRad;
 }
 
+void Transport::StartMuzzleVents(int weapon)
+{
+    const ParamEntry* list = Type()->_par->FindEntry("muzzleVents");
+    const WeaponType* w = weapon >= 0 && weapon < NMagazineSlots() ? GetMagazineSlot(weapon)._weapon : nullptr;
+    if (!list || !w)
+    {
+        return;
+    }
+    bool vented = false;
+    for (int i = 0; i < list->GetSize(); i++)
+    {
+        vented = vented || stricmp(RString((*list)[i]), w->GetName()) == 0;
+    }
+    if (!vented)
+    {
+        return;
+    }
+    if (!_ventLoaded)
+    {
+        for (auto& vent : _ventClouds)
+        {
+            vent.Load((*Type()->_par) >> "MGunClouds");
+            EffectTuning::TuneGunSmoke(vent);
+        }
+        _ventLoaded = true;
+    }
+    for (auto& vent : _ventClouds)
+    {
+        vent.Start(EffectTuning::GunSmokeTime * EffectTuning::VentSmoke);
+    }
+}
+
+// the vents' smoke: out to either side across the bore at the muzzle, a little forward
+void Transport::SimulateMuzzleVents(Vector3Par at, Vector3Par dir, float deltaT)
+{
+    if (!_ventLoaded)
+    {
+        return;
+    }
+    Vector3 side = dir.CrossProduct(VUp);
+    side = side.SquareSize() > 1e-6f ? side.Normalized() : VAside;
+    for (int v = 0; v < 2; v++)
+    {
+        if (!_ventClouds[v].Active())
+        {
+            continue;
+        }
+        const Vector3 out = v ? side : -side;
+        _ventClouds[v].Simulate(at + out * 0.06f, Speed() * 0.7f + out * EffectTuning::VentSmokeSpeed + dir * 1.0f,
+                                0.35f, deltaT);
+    }
+}
+
+namespace
+{
+// a cockpit's panel lamp: light only, nothing of it drawn
+class CockpitLamp: public LightPointOnVehicle
+{
+    public:
+    CockpitLamp(Object* vehicle, Vector3Par position)
+        : LightPointOnVehicle(nullptr, Color(0.85f, 0.72f, 0.55f), Color(0.08f, 0.07f, 0.05f), vehicle, position)
+    {
+    }
+    void ToDraw(ClipFlags, bool) override {}
+};
+} // namespace
+
+// The panel lit (its lamps and the screens' glow) at night with the power on,
+// seen from the cockpit: a dim lamp ahead of and below the pilot's eye
+void Transport::CockpitLight(bool on)
+{
+    const bool air = GetType()->IsKindOf(VehicleTypes.New("Air"));
+    const bool want = on && air && !_isDead && ScreensPowered() && GScene && GScene->MainLight() &&
+                      GScene->MainLight()->NightEffect() > EffectTuning::CockpitLightNight;
+    if (!want)
+    {
+        if (_cockpitLight)
+        {
+            _cockpitLight->Switch(false);
+        }
+        return;
+    }
+    if (!_cockpitLight)
+    {
+        Vector3 eye = VZero;
+        if (Shape* memory = _shape->MemoryLevel(); memory && Type()->_driverOpticsPos >= 0)
+        {
+            eye = memory->Pos(memory->NamedSel(Type()->_driverOpticsPos)[0]);
+        }
+        const Vector3 at = eye + Vector3(0, -0.3f, 0.55f);
+        CockpitLamp* lamp = new CockpitLamp(this, at);
+        lamp->SetBrightness(EffectTuning::CockpitLightBrightness);
+        _cockpitLight = lamp;
+        GScene->AddLight(lamp);
+    }
+    _cockpitLight->Switch(true);
+}
+
 void Transport::HeliSightLock()
 {
     if (Type()->_fireControl == 12)
@@ -2206,7 +2304,7 @@ bool Transport::CanLase() const
     // (the 1PZ-2 has no rangefinder: its range set by hand)
     // (nor have the BMPs' BPKs: their ranges set by hand on the dial)
     // (nor has a mortar's: fire control 10)
-    return (HasFireControl() && Type()->_fireControl != 5 && Type()->_fireControl != 8 &&
+    return (HasFireControl() && Type()->_fireControl != 5 && Type()->_fireControl != 8 && Type()->_fireControl != 14 &&
             Type()->_fireControl != 10 && Type()->_fireControl != 12) ||
            Type()->_pilotSight == 3;
 }
@@ -3252,7 +3350,9 @@ void Transport::DrawFireControl()
         DrawTPDK1Sight(w, h, perRad);
         return;
     }
-    if (Type()->_fireControl == 8)
+    // (the T-55's TSh2B-32P, fireControl 14: the same kind of picture, its
+    // rounds' scales against their indices, the range set on the dial)
+    if (Type()->_fireControl == 8 || Type()->_fireControl == 14)
     {
         DrawBPKSight(w, h, perRad);
         return;

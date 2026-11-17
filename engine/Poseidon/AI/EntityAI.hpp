@@ -938,6 +938,8 @@ class EntityAI: public Entity
 	virtual bool PilotSightLock() {return false;}
 	// (its cockpit screen's picture's zoom: more while the sight holds on something)
 	virtual float PipZoom() const {return 1;}
+	// (its cockpit's panel lit at night, seen from inside: an aircraft's)
+	virtual void CockpitLight(bool on) {}
 
 	void OnAddImpulse(Vector3Par force, Vector3Par torque) override;
 

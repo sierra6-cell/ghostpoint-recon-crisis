@@ -10660,10 +10660,12 @@ bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
             // (the parts' own origins: the dump's empties, else the boxes)
             MLOD::WriterLod::Point turretAt{(turretLo.x + turretHi.x) * 0.5f, turretLo.y, (turretLo.z + turretHi.z) * 0.5f, 0};
             MLOD::WriterLod::Point cradleAt = turretAt, muzzleAt = turretAt, breechAt = turretAt;
+            MLOD::WriterLod::Point coaxMuzzle = turretAt, coaxBreech = turretAt;
+            bool haveCoax = false;
             for (const auto& part : parts)
             {
                 const std::string n = lowerName(part.name);
-                if (n != "cradle" && n != "kpvt")
+                if (n != "cradle" && n != "kpvt" && n != "pkt")
                 {
                     continue;
                 }
@@ -10688,6 +10690,13 @@ bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
                     {
                         cradleAt = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f, 0};
                     }
+                }
+                else if (n == "pkt")
+                {
+                    // (the coaxial PKT's own: its barrel's front and back)
+                    haveCoax = true;
+                    coaxMuzzle = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, lo.z, 0};
+                    coaxBreech = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, hi.z, 0};
                 }
                 else
                 {
@@ -10722,6 +10731,11 @@ bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
             {
                 addPoint("usti hlavne", muzzleAt, {"OtocVez", "OtocHlaven"});
                 addPoint("konec hlavne", breechAt, {"OtocVez", "OtocHlaven"});
+            }
+            if (haveCoax)
+            {
+                addPoint("usti coax", coaxMuzzle, {"OtocVez", "OtocHlaven"});
+                addPoint("konec coax", coaxBreech, {"OtocVez", "OtocHlaven"});
             }
             if (empties.count("Sight_View"))
             {
@@ -15029,6 +15043,8 @@ const char* GuidedAmmoConfig =
     // (steered gently: at 10 it weaved up and down about the sight line)
     "\t\tmaxSpeed=280;\n\t\tmaneuvrability=8;\n\t};\n"
     "\tclass GR_SvirAmmo: Hellfire\n\t{\n\t\thit=700;\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n"
+    // (at helicopters slower than 45 m/s too: slowAirLock)
+    "\t\tslowAirLock=45;\n"
     "\t\tmaxControlRange=4000;\n\t\tmaxSpeed=350;\n\t\tmaneuvrability=10;\n\t};\n"
     "\tclass AT6: Hellfire\n\t{\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n\t\tmaxControlRange=5000;\n"
     "\t\tmaxSpeed=400;\n\t\tmaneuvrability=10;\n\t};\n";
@@ -21992,6 +22008,8 @@ void SetupMod(CLI::App& gr)
                                      "\t\tweapons[]={\"GP_KPVT\",\"GP_PKT\",\"CarHorn\"};\n"
                                      "\t\tmagazines[]={\"GP_KPVT\",\"GP_KPVT\",\"GP_PKT\",\"GP_PKT\"};\n"
                                      "\t\tbeltWeapons[]={\"GP_PKT\",\"GP_KPVT\"};\n"
+                                     // (the PKT from its own barrel: usti coax)
+                                     "\t\tcoaxWeapon=\"GP_PKT\";\n"
                                      "\t\tfireControl=5;\n\t\tstabilization=0;\n\t\tlaserRangeMax=2000;\n"
                                      "\t\tclass MGunClouds: WeaponCloudsMGun\n\t\t{\n\t\t};\n"
                                      "\t\tgunnerOpticsModel=\""
@@ -22053,7 +22071,7 @@ void SetupMod(CLI::App& gr)
                         // the AH-64's gunner sight: FLIR (thermalOptics; the night vision key
                         // going off, white hot, black hot), on a white screen (thermalColor[])
                         final << "\tclass Air: AllVehicles\n\t{\n\t};\n\tclass Helicopter: Air\n\t{\n\t};\n"
-                                 "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n"
+                                 "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n"
                                  // (no stock head-up display: it fell on its screen, doubling the
                                  // gunner's picture; the gunner's reticle is on that picture)
                                  "\t\tnoHud=1;\n"
@@ -22199,10 +22217,15 @@ void SetupMod(CLI::App& gr)
                                      "\t\tlaserRangeMax=4000;\n\t\tnightOptics=1;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
                                      "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.117;\n\t\t\tminFov=0.117;\n"
                                      "\t\t\tmaxFov=0.127;\n\t\t\tnightFov=0.127;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n"
-                                     "\tclass BMP2: BMP\n\t{\n\t\tstabilization=2;\n"
+                                     "\tclass BMP2: BMP\n\t{\n\t\tmuzzleVents[]={\"Cannon30\"};\n\t\tstabilization=2;\n"
                                      "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.0875;\n\t\t\tminFov=0.0875;\n"
                                      "\t\t\tmaxFov=0.127;\n\t\t\tnightFov=0.127;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n"
-                                     "\tclass T55G: Tank\n\t{\n\t\tstabilization=1;\n\t};\n"
+                                     // (the T-55's TSh2B-32P, fireControl=14: 3.5x and 7x, no
+                                     // rangefinder, the range set on the dial; drawn as the BPK's)
+                                     "\tclass T55G: Tank\n\t{\n\t\tstabilization=1;\n\t\tfireControl=14;\n"
+                                     "\t\tlaserRangeMax=4000;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
+                                     "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.2;\n\t\t\tminFov=0.1;\n"
+                                     "\t\t\tmaxFov=0.2;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n"
                                      // (the T-72 as the T-72B: its 1A40-1, the TPD-K1 by day and the
                                      // 1K13-49's night channel, drawn by the engine: fireControl=7,
                                      // TransportFireControl.cpp; 8x by day, 5.5x at night)

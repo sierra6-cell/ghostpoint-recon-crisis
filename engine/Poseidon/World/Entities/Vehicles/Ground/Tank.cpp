@@ -1132,6 +1132,11 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
             _mGunClouds.Simulate(gunPos, Speed() * 0.7f + dir * 0.1f, 0.35f, deltaT);
             _mGunFire.Simulate(gunPos, deltaT);
         }
+        {
+            const TurretType& tur = Type()->_mainTurret;
+            Matrix4Val toWorld = Transform() * GunTurretTransform();
+            SimulateMuzzleVents(Vector3(VFastTransform, toWorld, tur._pos), toWorld.Direction(), deltaT);
+        }
     }
 
     bool isStatic = Type()->GetFuelCapacity() <= 0;

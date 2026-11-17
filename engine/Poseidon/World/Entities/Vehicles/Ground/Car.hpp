@@ -52,6 +52,10 @@ class CarType: public TankOrCarType
 	float _damperForce;
 
 	AnimationAnimatedTexture _animFire;
+	// a coaxial gun firing from its own barrel (the BRDM-2's PKT beside the KPVT):
+	// the weapon (config coaxWeapon) and its muzzle and bore (usti coax, konec coax)
+	RStringB _coaxWeapon;
+	Vector3 _coaxPos = VZero, _coaxDir = VForward;
 	// two guns' belts (the BRDM-2's PKT and KPVT): their rounds (round<n>,
 	// round<n>_2: gone once fewer than n are left) and boxes (ammobox,
 	// ammobox_2: gone while reloading), each following the weapon named in

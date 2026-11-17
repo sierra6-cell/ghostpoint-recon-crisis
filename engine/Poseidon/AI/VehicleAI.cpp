@@ -716,7 +716,8 @@ bool EntityAI::LockPossible(const AmmoType* ammo) const
     // disable locking of airborne targets
     if (Airborne())
     {
-        if (!ammo->airLock)
+        // (a slow one, a helicopter hovering or creeping: within slowAirLock)
+        if (!ammo->airLock && !(ammo->slowAirLock > 0 && Speed().Size() < ammo->slowAirLock))
         {
             return false;
         }
