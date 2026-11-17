@@ -8155,6 +8155,114 @@ bool BuildBmpMalyutka(const fs::path& data3d)
     return true;
 }
 
+// A helicopter's centre of mass put under its main rotor (the memory's "velka
+// osa", its axis): the geometry LOD's masses tilted along the hull (each
+// point's times e^(a x + b z), the whole weight kept) until their middle is
+// on the axis across and along. The user's edits (the pylons, the nose gun
+// off; a door gun on) had moved it back. Its weight, its height kept.
+void CentreUnderRotor(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    MLOD::WriterLod* geometry = nullptr;
+    const MLOD::WriterLod* memory = nullptr;
+    for (auto& lod : lods)
+    {
+        if (std::fabs(lod.resolution - MLOD::LodGeometry) < 1e11f)
+        {
+            geometry = &lod;
+        }
+        if (std::fabs(lod.resolution - MLOD::LodMemory) < 1e13f)
+        {
+            memory = &lod;
+        }
+    }
+    if (!geometry || !memory || geometry->mass.size() != geometry->points.size() || geometry->points.empty())
+    {
+        return;
+    }
+    float axis[2] = {0, 0};
+    int n = 0;
+    for (const auto& s : memory->selections)
+    {
+        if (Lower(s.name) != "velka osa")
+        {
+            continue;
+        }
+        for (size_t p = 0; p < s.pointWeights.size() && p < memory->points.size(); p++)
+        {
+            if (s.pointWeights[p] > 0)
+            {
+                axis[0] += memory->points[p].x, axis[1] += memory->points[p].z, n++;
+            }
+        }
+    }
+    if (n == 0)
+    {
+        return;
+    }
+    axis[0] /= n, axis[1] /= n;
+    const std::vector<float> base = geometry->mass;
+    double total = 0;
+    for (float m : base)
+    {
+        total += m;
+    }
+    if (total <= 0)
+    {
+        return;
+    }
+    auto centre = [&](const std::vector<float>& m, double& cx, double& cz)
+    {
+        double sum = 0;
+        cx = cz = 0;
+        for (size_t i = 0; i < m.size(); i++)
+        {
+            cx += m[i] * geometry->points[i].x, cz += m[i] * geometry->points[i].z, sum += m[i];
+        }
+        cx /= sum, cz /= sum;
+    };
+    double cx0, cz0;
+    centre(base, cx0, cz0);
+    double a = 0, b = 0;
+    std::vector<float> m = base;
+    for (int it = 0; it < 60; it++)
+    {
+        double cx, cz;
+        centre(m, cx, cz);
+        const double ex = axis[0] - cx, ez = axis[1] - cz;
+        if (std::fabs(ex) < 0.005 && std::fabs(ez) < 0.005)
+        {
+            break;
+        }
+        // (the spread of the points along each way: how far a tilt moves it)
+        double vx = 0, vz = 0, sum = 0;
+        for (size_t i = 0; i < m.size(); i++)
+        {
+            vx += m[i] * (geometry->points[i].x - cx) * (geometry->points[i].x - cx);
+            vz += m[i] * (geometry->points[i].z - cz) * (geometry->points[i].z - cz);
+            sum += m[i];
+        }
+        vx /= sum, vz /= sum;
+        a += vx > 1e-6 ? ex / vx : 0;
+        b += vz > 1e-6 ? ez / vz : 0;
+        double newTotal = 0;
+        for (size_t i = 0; i < m.size(); i++)
+        {
+            m[i] = static_cast<float>(base[i] * std::exp(a * geometry->points[i].x + b * geometry->points[i].z));
+            newTotal += m[i];
+        }
+        for (float& v : m)
+        {
+            v = static_cast<float>(v * total / newTotal);
+        }
+    }
+    double cx, cz;
+    centre(m, cx, cz);
+    geometry->mass = m;
+    std::cout << label << ": the centre of mass from (" << cx0 << ", " << cz0 << ") to (" << cx << ", " << cz
+              << "), under the rotor at (" << axis[0] << ", " << axis[1] << ")" << std::endl;
+}
+
 // How far a view's frame sits from the first LOD's in a model converted from
 // a stock one (the Mi-17's views from inside came out of it offset, the cargo
 // view some 4 m along): the mean of the moves of the crew proxies both have
@@ -8861,6 +8969,7 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
         addPoint("konec nsv", pivot, {"otocnsv", "otochlavennsv"});
         addPoint("gunnerview", eye, {"otocnsv", "otochlavennsv"});
     }
+    CentreUnderRotor(lods, "Mi-8");
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / "gr_mi8.p3d", std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -9295,8 +9404,9 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
         }
         return moved;
     };
-    auto write = [&](const std::vector<MLOD::WriterLod>& lods, const char* name)
+    auto write = [&](std::vector<MLOD::WriterLod> lods, const char* name)
     {
+        CentreUnderRotor(lods, name);
         const auto bytes = MLOD::WriteMlod(lods);
         std::ofstream(data3d / name, std::ios::binary | std::ios::trunc)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -9877,6 +9987,7 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     }
     fs::create_directories(staging / "ah64d");
     fs::copy_file(mfd, staging / "ah64d" / "mfd_l.paa", fs::copy_options::overwrite_existing);
+    CentreUnderRotor(lods, "AH-64D");
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / "gr_ah64d.p3d", std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
