@@ -11866,7 +11866,16 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     return true;
 }
 bool GUralCmdBuilt = false, GTruck5tCmdBuilt = false, GBrm1Built = false, GSandbagsBuilt = false,
-     GCamoMgBuilt = false, GT80Built = false;
+     GCamoMgBuilt = false, GT80Built = false, GM60Built = false;
+
+// The M60A1 with the user's M85 in its commander's cupola (m60.blend:
+// M85_HMG): turning with the cupola, elevating on its gun axis; its muzzle and
+// bore from its mesh
+const EditedExtras M60Extras{{{"m85_hmg", {"otocvez", "otocvelitele", "otochlavenvelitele"}}},
+                             {},
+                             "m85_hmg",
+                             {"otocvez", "otocvelitele", "otochlavenvelitele"},
+                             ""};
 
 // The BRM-1K's radar (stowed and up) and the antenna on its turret turning
 // with the turret
@@ -12320,6 +12329,8 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                                      "brm-1_radar_stowed"}, false, &Brm1Extras);
     GT80Built = BuildEditedVehicle(cwaDir, data3d, staging, "t80.blend", "", "t80", "gr_t80", "T-80B", {}, false,
                                    &T80Extras);
+    GM60Built = BuildEditedVehicle(cwaDir, data3d, staging, "m60.blend", "", "m60", "gr_m60", "M60A1", {}, false,
+                                   &M60Extras);
     // the sandbag wall and the camouflaged MG position (the stock small shed's,
     // edited: statics of their own)
     GSandbagsBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
@@ -18214,6 +18225,9 @@ std::string BuildCrewServedParts()
               {"GR_Podnos_ILL", "GR_S832Illum", "S-832 illumination", "ILL"}});
     }
     // the T-72 commander's NSVT on his cupola (CfgVehicles T72 commanderWeapon)
+    // the M60A1 commander's M85 (CfgVehicles M60 commanderWeapon), .50 BMG like the NSV's 12.7
+    cfg << "\tclass GR_M85: GR_NSVMG\n\t{\n\t\tdisplayName=\"M85\";\n\t\tdisplayNameMagazine=\"M85 belt (50)\";\n"
+        << "\t\tshortNameMagazine=\"M85 belt\";\n\t\tmagazineReloadTime=8;\n\t};\n";
     cfg << "\tclass GR_NSVT: GR_NSVMG\n\t{\n\t\tdisplayName=\"NSVT\";\n\t\tdisplayNameMagazine=\"NSVT box (50)\";\n"
         << "\t\tshortNameMagazine=\"NSVT box\";\n\t\tmagazineReloadTime=8;\n\t};\n";
     // The AGS-17's 30 mm grenades in automatic bursts (about 400 a minute) from
@@ -20636,6 +20650,8 @@ void SetupMod(CLI::App& gr)
                                         "brm-1_radar_stowed"}, false, &Brm1Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "t80.blend", "", "t80", "gr_t80", "T-80B", {}, false,
                                        &T80Extras);
+                    BuildEditedVehicle(cwaDir, out, staging, "m60.blend", "", "m60", "gr_m60", "M60A1", {}, false,
+                                       &M60Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
                                        "gr_sandbags", "Sandbags", {}, true);
                     BuildEditedVehicle(cwaDir, out, staging, "Camo_MG_position.blend", "", "pristresek_mensi",
@@ -22362,7 +22378,22 @@ void SetupMod(CLI::App& gr)
                                   << sight << "\";\n" << tankView << "\t};\n"
                                   << "\tclass M60: Tank\n\t{\n\t\tfireControl=2;\n\t\tlaserRangeMax=5000;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
-                                  << sight << "\";\n" << tankView << "\t};\n"
+                                  << sight << "\";\n" << tankView
+                                  // (the user's M60A1, m60.blend: its commander's M85 in the
+                                  // cupola, fired from inside it (F), elevating to 60 degrees)
+                                  << (GM60Built ? "\t\tmodel=\"gr_m60\";\n"
+                                                  "\t\tweapons[]={\"Gun105\",\"MachineGun7_6\",\"GR_M85\"};\n"
+                                                  "\t\tmagazines[]={\"Heat105\",\"Shell105\",\"MachineGun7_6\",\"GR_M85\","
+                                                  "\"GR_M85\",\"GR_M85\",\"GR_M85\",\"GR_M85\",\"GR_M85\"};\n"
+                                                  "\t\tcommanderWeapon=\"GR_M85\";\n\t\tcommanderGunTurnedIn=1;\n"
+                                                  "\t\tcommanderGunOpticsModel=\"optika_empty\";\n"
+                                                  "\t\tclass ComTurret\n\t\t{\n\t\t\tturretAxis=\"OsaVelitele\";\n"
+                                                  "\t\t\tgunAxis=\"OsaHlavneVelitele\";\n\t\t\tsoundServo[]={};\n"
+                                                  "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n"
+                                                  "\t\t\tminElev=-10;\n\t\t\tmaxElev=60;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
+                                                  "\t\t\tbody=\"OtocVelitele\";\n\t\t\tgun=\"OtocHlavenVelitele\";\n\t\t};\n"
+                                                : "")
+                                  << "\t};\n"
                                   << "\tclass Bradley: M113\n\t{\n\t\tstabilization=2;\n\t\tfireControl=3;\n\t\tlaserRangeMax=3990;\n"
                                      "\t\tmissileSightOffset[]={-2.9,2.84};\n\t\tthermalOptics=1;\n"
                                      "\t\tthermalColor[]={1,0.3,0.25};\n\t\tgunnerOpticsModel=\""
@@ -22550,6 +22581,10 @@ void SetupMod(CLI::App& gr)
                         if (GT80Built)
                         {
                             final << "\tclass gr_t80: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\"};\n\t};\n";
+                        }
+                        if (GM60Built)
+                        {
+                            final << "\tclass gr_m60: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\"};\n\t};\n";
                         }
                         final << "};\n";
                         std::ofstream(bin / "config-final.cpp") << final.str();

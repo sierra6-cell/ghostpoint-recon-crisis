@@ -942,6 +942,8 @@ class EntityAI: public Entity
 	virtual EntityAI *SightTarget() const {return nullptr;}
 	// (a missile may be launched now: the Mi-24's only with its launch authorized)
 	virtual bool LaunchAuthorized(int weapon) const {return true;}
+	// (a player guiding its command-guided missiles by hand: his line before any target)
+	bool GuidesByHand() const;
 	// (its cockpit's panel lit at night, seen from inside: an aircraft's)
 	virtual void CockpitLight(bool on) {}
 

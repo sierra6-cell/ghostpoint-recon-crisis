@@ -91,6 +91,14 @@ bool HelicopterAuto::MissileSight(Vector3& from, Vector3& dir) const
         dir.Normalize();
         return true;
     }
+    // (its pilot firing the gunner's missiles, the gunner not a player: along the
+    // nose, as he lays it on the target)
+    if (Driver() && Driver()->QIsManual() && (!Gunner() || !Gunner()->QIsManual()))
+    {
+        from = Position();
+        dir = Direction();
+        return true;
+    }
     if (!Gunner() || !Gunner()->QIsManual() || _guideSight.SquareSize() < 0.5f)
     {
         return false;

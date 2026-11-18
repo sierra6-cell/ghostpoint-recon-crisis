@@ -1735,7 +1735,8 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
         // command guidance (SACLOS, MCLOS): on the player gunner's sight line,
         // a little ahead of where it is along it
         bool commanded = false;
-        if (Type()->manualControl && _parent)
+        // (on its line: a player guiding it by hand, else none to home on)
+        if (Type()->manualControl && _parent && (!_target || _parent->GuidesByHand()))
         {
             Vector3 from, dir;
             if (_parent->MissileSight(from, dir))

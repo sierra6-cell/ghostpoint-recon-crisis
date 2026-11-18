@@ -1941,6 +1941,12 @@ bool EntityAI::GetWeaponReady(int weapon, Target* target) const
     }
 }
 
+bool EntityAI::GuidesByHand() const
+{
+    const AIUnit* gunner = GunnerUnit();
+    return gunner && gunner->IsAnyPlayer();
+}
+
 bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, Vector3Par initSpeed,
                            TargetType* target)
 {
