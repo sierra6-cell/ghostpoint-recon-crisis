@@ -1509,6 +1509,23 @@ void Transport::DrawCollimatorSight(float w, float h, float perRad)
 {
     const float sm = perRad * 6.2831853f / 6400.0f;
     const float cx = w * 0.5f, cy = h * 0.5f;
+    // (its round glass: the view through it, the housing dark about it)
+    {
+        const float R = h * 0.48f;
+        GEngine->ApplySightLens(cx / h, 0.5f, R / h, 0.03f, 0.001f, -1.0f);
+        const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+        const PackedColor black(Color(0, 0, 0, 1));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, 0, w, cy - R));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, cy + R, w, h - cy - R));
+        const float band = 3;
+        for (float y = cy - R; y < cy + R; y += band)
+        {
+            const float dy = std::fabs(y + band * 0.5f - cy);
+            const float half = std::sqrt(std::max(R * R - dy * dy, 0.0f));
+            GEngine->Draw2D(mip, black, Rect2DAbs(0, y, cx - half, band));
+            GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
+        }
+    }
     const PackedColor ink(Color(1.0f, 0.55f, 0.15f, 0.9f));
     auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
     line(cx - 1.2f * sm, cy, cx + 1.2f * sm, cy);
