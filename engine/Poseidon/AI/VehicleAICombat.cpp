@@ -1952,6 +1952,10 @@ bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, 
     {
         target = SightTarget();
     }
+    if (!LaunchAuthorized(weapon))
+    {
+        return false; // (the Mi-24's: not authorized, no ПУСК)
+    }
     const WeaponModeType* mode = GetWeaponMode(weapon);
     const AmmoType* type = mode ? mode->_ammo : nullptr;
 

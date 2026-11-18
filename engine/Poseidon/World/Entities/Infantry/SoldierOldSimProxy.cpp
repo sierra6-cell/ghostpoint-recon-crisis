@@ -1005,6 +1005,11 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     {
                         opticsColor = PackedColor(GEngine->GetNightVisionScreen());
                     }
+                    if (isBinocular)
+                    {
+                        const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
+                        GEngine->ApplySightLens(0.5f * aspect, 0.5f, 0.62f, 0.05f, 0.0015f, -1.0f);
+                    }
                     Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing);
                     if (pip)
                     {

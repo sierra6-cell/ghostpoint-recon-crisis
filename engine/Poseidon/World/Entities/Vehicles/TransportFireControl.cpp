@@ -1714,6 +1714,21 @@ bool Transport::StartSightTrack(bool quiet)
     return true;
 }
 
+// The Mi-24's missiles: its player gunner's launched only with the Raduga's ПУСК lit
+bool Transport::LaunchAuthorized(int weapon) const
+{
+    if (Type()->_fireControl != 12 || !GunnerUnit() || !GunnerUnit()->IsAnyPlayer())
+    {
+        return true;
+    }
+    const WeaponModeType* mode = weapon >= 0 && weapon < NMagazineSlots() ? GetWeaponMode(weapon) : nullptr;
+    if (!mode || !mode->_ammo || mode->_ammo->_simulation != AmmoShotMissile || !mode->_ammo->manualControl)
+    {
+        return true;
+    }
+    return _gunnerLaunch;
+}
+
 void Transport::UpdateGunnerSight(bool inSight)
 {
     bool launch = false;
@@ -1845,7 +1860,7 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
     {
         const int sw = SelectedWeapon();
         const WeaponModeType* sm2 = sw >= 0 && sw < NMagazineSlots() ? GetWeaponMode(sw) : nullptr;
-        const bool gunSel = sm2 && sm2->_ammo && sm2->_ammo->_simulation == AmmoShotBullet;
+        const bool gunSel = sm2 && sm2->_ammo && sm2->_ammo->_simulation == AmmoShotBullet && !(Type()->_par->FindEntry("fixedGun") && static_cast<int>(*Type()->_par->FindEntry("fixedGun")) != 0);
         // (a monocular's round field: the AH-1's always, the Mi-24's but with the
         // gun's collimator; not on a cockpit screen's picture)
         if (!_pipThick && (kind == 13 || (kind == 12 && !gunSel)))
@@ -1896,7 +1911,8 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
         const float m = perRad * 6.2831853f / 6000.0f;
         const int weapon = SelectedWeapon();
         const WeaponModeType* mode = weapon >= 0 && weapon < NMagazineSlots() ? GetWeaponMode(weapon) : nullptr;
-        const bool gunSight = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet;
+        // (the Mi-24P's gunner has no gun of his own: never its collimator)
+        const bool gunSight = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet && !(Type()->_par->FindEntry("fixedGun") && static_cast<int>(*Type()->_par->FindEntry("fixedGun")) != 0);
         if (gunSight)
         {
             const PackedColor amber(Color(1.0f, 0.62f, 0.15f, 1));
@@ -2101,7 +2117,7 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
     const int selected = SelectedWeapon();
     const WeaponModeType* selectedMode =
         selected >= 0 && selected < NMagazineSlots() ? GetWeaponMode(selected) : nullptr;
-    const bool raduGun = selectedMode && selectedMode->_ammo && selectedMode->_ammo->_simulation == AmmoShotBullet;
+    const bool raduGun = selectedMode && selectedMode->_ammo && selectedMode->_ammo->_simulation == AmmoShotBullet && !(Type()->_par->FindEntry("fixedGun") && static_cast<int>(*Type()->_par->FindEntry("fixedGun")) != 0);
     if (kind == 12 && !raduGun && GScene && GScene->GetCamera())
     {
         const float to = _sightTrack ? GScene->GetCamera()->Position().Distance(_sightTrackPoint) : _raduRange;
@@ -2200,9 +2216,17 @@ void Transport::DrawShkvalReticle(float w, float h, float perRad)
     if (_sightTrack && GScene && GScene->GetCamera())
     {
         const float range = std::round(GScene->GetCamera()->Position().Distance(_sightTrackPoint) / 10) * 10;
-        snprintf(t, sizeof(t), "D %04.0f", std::min(range, 9990.0f));
+        snprintf(t, sizeof(t), "%04.0f", std::min(range, 9990.0f));
         DrawLabel(cx - lw * 3, cy + reach + lh * 0.4f, lw, lh, t, ink);
-        DrawLabel(cx - lw * 1.5f, cy - reach - lh * 1.4f, lw, lh, _sightTarget ? "TRK" : "STB", ink);
+        // (a vehicle held: the gate drawn inside the box too)
+        if (_sightTarget)
+        {
+            const float g = box * 0.6f;
+            line(cx - g, cy - g, cx + g, cy - g);
+            line(cx - g, cy + g, cx + g, cy + g);
+            line(cx - g, cy - g, cx - g, cy + g);
+            line(cx + g, cy - g, cx + g, cy + g);
+        }
     }
     (void)perRad;
 }
@@ -2608,9 +2632,14 @@ void Transport::DrawKa50Hud(const Camera& cam, float w, float h, float mil, ToSc
             seg(sx - b, sy + b, sx + b, sy + b);
             seg(sx - b, sy - b, sx - b, sy + b);
             seg(sx + b, sy - b, sx + b, sy + b);
-            if (_sightTrack)
+            // (a vehicle held: a second box inside it; the ground held: the box alone)
+            if (_sightTrack && _sightTarget)
             {
-                text(sx + b + cw, sy - b - ch, _sightTarget ? "TRK" : "STB", -1);
+                const float i = b * 0.55f;
+                seg(sx - i, sy - i, sx + i, sy - i);
+                seg(sx - i, sy + i, sx + i, sy + i);
+                seg(sx - i, sy - i, sx - i, sy + i);
+                seg(sx + i, sy - i, sx + i, sy + i);
             }
         }
         // (the scale: 0 to 8 km up the left)

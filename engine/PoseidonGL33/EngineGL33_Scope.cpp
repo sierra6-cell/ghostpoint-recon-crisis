@@ -98,9 +98,10 @@ void main()
     if (t > 1.0)
         discard;
     float k = warp * t * t * t * t;
-    float r = texture(image, (centre + d * (1.0 + k * 1.25)) / size).r;
+    float ca = 0.004 * t * t;
+    float r = texture(image, (centre + d * (1.0 + k * 1.4 + ca)) / size).r;
     float g = texture(image, (centre + d * (1.0 + k)) / size).g;
-    float b = texture(image, (centre + d * (1.0 + k * 0.75)) / size).b;
+    float b = texture(image, (centre + d * (1.0 + k * 0.6 - ca)) / size).b;
     vec3 c = vec3(r, g, b);
     if (blur > 0.0)
     {
@@ -137,12 +138,16 @@ void main()
         float grain = Hash(floor(gl_FragCoord.xy / 1.5)) - 0.5;
         c += 0.24 * grain * (0.08 + c);
     }
+    // (the rim not a hard edge: the picture fading out over its last 7 percent)
+    c *= 1.0 - smoothstep(0.93, 1.0, t);
     fragColor = vec4(c, 1.0);
 }
 )";
 
 // Lens warp at the rim (fraction of the radius the edge samples further out).
-constexpr float LensWarp = 0.06f;
+constexpr float LensWarp = 0.08f;
+// (the sights' own warps a little stronger too)
+constexpr float LensWarpGain = 1.35f;
 
 GLuint Compile(GLenum type, const char* source, const char* name)
 {
@@ -349,7 +354,7 @@ void EngineGL33::WarpFrame(float centreX, float centreY, float outerRadius, floa
             glUniform2f(glGetUniformLocation(_scopeWarpProgram, "centre"), centreX * h, (1.0f - centreY) * h);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "radius"), outerRadius * h);
             glUniform2f(glGetUniformLocation(_scopeWarpProgram, "size"), static_cast<float>(w), static_cast<float>(h));
-            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "warp"), lensWarp >= 0 ? lensWarp : LensWarp);
+            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "warp"), lensWarp >= 0 ? lensWarp * LensWarpGain : LensWarp);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "blur"), edgeBlur * h);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "mono"), _warpMono);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "noise"), tubeNoise);

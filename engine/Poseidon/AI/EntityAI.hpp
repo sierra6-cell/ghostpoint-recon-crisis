@@ -940,6 +940,8 @@ class EntityAI: public Entity
 	virtual float PipZoom() const {return 1;}
 	// (the vehicle its sight is locked on, for a homing missile fired without a target)
 	virtual EntityAI *SightTarget() const {return nullptr;}
+	// (a missile may be launched now: the Mi-24's only with its launch authorized)
+	virtual bool LaunchAuthorized(int weapon) const {return true;}
 	// (its cockpit's panel lit at night, seen from inside: an aircraft's)
 	virtual void CockpitLight(bool on) {}
 

@@ -951,6 +951,7 @@ protected:
 	// target (within GunnerLaunchCone) with a missile selected, in its reach
 	void UpdateGunnerSight(bool inSight);
 	bool _gunnerLaunch = false;
+	bool LaunchAuthorized(int weapon) const override;
 	float _raduRange = -1; // (the Raduga's range along its line, -1 none)
 	Ref<IWave> _gunnerTone;
 	bool SightTracking() const {return _sightTrack;}
