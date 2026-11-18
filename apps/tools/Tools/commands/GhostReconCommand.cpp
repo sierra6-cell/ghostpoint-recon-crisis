@@ -11712,6 +11712,12 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                 {
                     weights.back()[selection((*partSelections)[k])] = 1.0f;
                 }
+                // (and its own name, its first word: Round4, AmmoBox, Barrel, as the
+                // engine animates a belt and a barrel by)
+                if (partSelections)
+                {
+                    weights.back()[selection(objectName.substr(0, objectName.find('.')))] = 1.0f;
+                }
                 if (ownPart)
                 {
                     weights.back()[selection(objectName)] = 1.0f;
@@ -22971,6 +22977,8 @@ void SetupMod(CLI::App& gr)
                                 "\t\tcommanderWeapon=\"GR_M2Cupola\";\n\t\tcommanderGunTurnedIn=1;\n"
                                 // (turned in, his sight boresighted to the M2, as the CWS's is)
                                 "\t\tcommanderSightAtGun=1;\n"
+                                // (the M2's barrel back and forward with each round)
+                                "\t\tcommanderBarrelRecoil=0.035;\n"
                                 "\t\tcommanderGunOpticsModel=\"optika_empty\";\n"
                                 "\t\tclass ComTurret\n\t\t{\n\t\t\tturretAxis=\"OsaVelitele\";\n"
                                 "\t\t\tgunAxis=\"OsaHlavneVelitele\";\n\t\t\tsoundServo[]={};\n"
@@ -23237,13 +23245,13 @@ void SetupMod(CLI::App& gr)
                         // (the user's T-80B: a tank's sections, as the stock t80's)
                         if (GT80Built)
                         {
-                            final << "\tclass gr_t80: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\"};\n\t};\n";
+                            final << "\tclass gr_t80: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\",\"ammobox\",\"round1\",\"round2\",\"round3\",\"round4\",\"round5\",\"round6\",\"round7\",\"round8\",\"round9\",\"round10\",\"round11\",\"round12\",\"round13\",\"round14\",\"round15\",\"round16\"};\n\t};\n";
                         }
                         for (const char* m1 : {"gr_m1a1", "gr_m1a2"})
                         {
                             if (std::string(m1) == "gr_m1a1" ? GM1A1Built : GM1A2Built)
                             {
-                                final << "\tclass " << m1 << ": Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\"};\n\t};\n";
+                                final << "\tclass " << m1 << ": Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\",\"ammobox\",\"round1\",\"round2\",\"round3\",\"round4\",\"round5\",\"round6\",\"round7\",\"round8\",\"round9\",\"round10\",\"round11\",\"round12\",\"round13\",\"round14\",\"round15\",\"round16\"};\n\t};\n";
                             }
                         }
                         if (GM60Built)

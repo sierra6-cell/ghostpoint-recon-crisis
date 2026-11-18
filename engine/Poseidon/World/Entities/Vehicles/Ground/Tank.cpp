@@ -448,6 +448,23 @@ void Tank::MoveWeapons(float deltaT)
                         Vector3(std::sin(y) * std::cos(pt), std::sin(pt), std::cos(y) * std::cos(pt))));
                 }
             }
+            // (tests: the commander's machine gun fired from GP_TEST_COMFIREAT=start,rounds
+            // seconds, that many rounds, as fast as it fires)
+            if (const char* at = std::getenv("GP_TEST_COMFIREAT"))
+            {
+                float start = 0, rounds = 0;
+                const int slot = CommanderGunSlot();
+                if (std::sscanf(at, "%f,%f", &start, &rounds) == 2 && slot >= 0 && Glob.time.toFloat() > start)
+                {
+                    static int fired = 0;
+                    const Magazine* magazine = GetMagazineSlot(slot)._magazine;
+                    if (fired < rounds && magazine && magazine->_reload <= 0 && magazine->_reloadMagazine <= 0 &&
+                        magazine->_ammo > 0 && FireWeapon(slot, nullptr))
+                    {
+                        fired++;
+                    }
+                }
+            }
             _comTurret.MoveWeapons(Type()->_comTurret, unit, deltaT);
         }
         // (the CITV: its own servos; broken, it stays where it was)
@@ -1943,11 +1960,26 @@ void Tank::Animate(int level)
                                               level);
         }
     }
+    // the commander's machine gun's barrel back and forward with each shot (the M2's)
+    if (drawnLevel && type->_comBarrelDistance > 0 && type->_comBarrel.GetSelection(level) >= 0)
+    {
+        const float t = (Glob.uiTime - _comFireStart) / type->_comBarrelTime;
+        if (t >= 0 && t < 1)
+        {
+            const float back = t < 0.3f ? t / 0.3f : (1 - t) / 0.7f;
+            const Vector3 bore = ObsGunTurretTransform().Rotate(type->_comGunDir);
+            shape->SaveOriginalPos();
+            type->_comBarrel.TransformOver(_shape, Matrix4(MTranslation, bore * (-back * type->_comBarrelDistance)), level);
+        }
+    }
+    // (a belt on a tank with a commander's machine gun is his gun's: pulled in by
+    // its shots, its rounds and box by its magazine)
+    const int beltSlot = CommanderGunSlot();
     // its belt pulled one round in by each shot (drawn levels only, as the barrel)
     if (drawnLevel && type->_beltRounds.Size() >= 2)
     {
         constexpr float BeltPullTime = 0.05f; // (quicker than the gun fires)
-        const float progress = (Glob.uiTime - _barrelRecoilStart) / BeltPullTime;
+        const float progress = (Glob.uiTime - (beltSlot >= 0 ? _comFireStart : _barrelRecoilStart)) / BeltPullTime;
         if (progress >= 0 && progress < 1)
         {
             const Animation* rounds[64];
@@ -1972,10 +2004,25 @@ void Tank::Animate(int level)
     }
     if (drawnLevel && (type->_beltRounds.Size() > 0 || type->_ammoBox.GetSelection(level) >= 0))
     {
-        const int selected = SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
+        const int selected = beltSlot >= 0 ? beltSlot : SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
         const Magazine* magazine = selected < NMagazineSlots() ? GetMagazineSlot(selected)._magazine.GetRef() : nullptr;
         const bool changing = !magazine || magazine->_reloadMagazine > 0;
         const int left = magazine ? static_cast<int>(magazine->_ammo) : 0;
+        if (std::getenv("GPDBG_BELT") && level == 0)
+        {
+            static float last = -10;
+            if (Glob.time.toFloat() - last > 1)
+            {
+                last = Glob.time.toFloat();
+                int shown = 0;
+                for (int i = 0; i < type->_beltRounds.Size(); i++)
+                {
+                    shown += !changing && left >= type->_beltRoundNumber[i] ? 1 : 0;
+                }
+                LOG_INFO(AI, "GPDBG belt slot {} left {} changing {} rounds shown {} of {} box {}", selected, left,
+                         changing, shown, type->_beltRounds.Size(), type->_ammoBox.GetSelection(level) >= 0);
+            }
+        }
         if (type->_ammoBox.GetSelection(level) >= 0)
         {
             if (changing)
@@ -2218,6 +2265,10 @@ void Tank::Deanimate(int level)
         _citvTurret.Deanimate(type->_citvTurret, _shape, level);
     }
     type->_barrelRecoil.Restore(_shape, level);
+    if (type->_comBarrel.GetSelection(level) >= 0)
+    {
+        type->_comBarrel.Restore(_shape, level);
+    }
     type->_loadRound.Restore(_shape, level);
     for (int i = 0; i < type->_dropRounds.Size(); i++)
     {

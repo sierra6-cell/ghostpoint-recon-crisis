@@ -52,6 +52,10 @@ class TankType: public TankOrCarType
 	Animation _barrelRecoil;
 	float _barrelRecoilDistance = 0;
 	float _barrelRecoilTime = 0.1f;
+	// (the commander's machine gun's barrel, reciprocating with each shot: config
+	// commanderBarrelRecoil (metres), commanderBarrelRecoilTime, the selection "barrel")
+	Animation _comBarrel;
+	float _comBarrelDistance = 0, _comBarrelTime = 0.06f;
 	// A belt's rounds (selections round1, round2...: from the feed outward),
 	// pulled one round towards the feed by each shot (Poseidon::ShiftBelt)
 	AutoArray<AnimationSection> _beltRounds;
@@ -166,6 +170,7 @@ class Tank: public TankOrCar
 	Foundation::UITime _mGunFireTime;
 	int _mGunFirePhase;
 	Foundation::UITime _barrelRecoilStart; // the last shot's recoil
+	Foundation::UITime _comFireStart = UITIME_MIN; // (the commander's machine gun's last shot)
 	// (a round changed: TankType::_loadRound; the change's whole time, the
 	// spent round thrown out)
 	float _loadTotal = 0;

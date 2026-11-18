@@ -234,6 +234,15 @@ void TankType::InitShape()
     _irCommanderPos = _irCommander ? _shape->MemoryPoint("ir commander") : VZero;
     _irGunnerPos = _irGunner ? _shape->MemoryPoint("ir gunner") : VZero;
 
+    if (const ParamEntry* d = par.FindEntry("commanderBarrelRecoil"))
+    {
+        _comBarrel.Init(_shape, "barrel", nullptr);
+        _comBarrelDistance = *d;
+        if (const ParamEntry* t = par.FindEntry("commanderBarrelRecoilTime"))
+        {
+            _comBarrelTime = std::max(0.01f, static_cast<float>(*t));
+        }
+    }
     if (const ParamEntry* sel = par.FindEntry("barrelRecoilSelection"))
     {
         const RStringB name = *sel;

@@ -90,6 +90,7 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
         Matrix4Val obs = ObsGunTurretTransform();
         if (FireMGun(weapon, obs.FastTransform(Type()->_comGunPos), obs.Rotate(Type()->_comGunDir), target))
         {
+            _comFireStart = Glob.uiTime; // (its barrel back, its belt pulled in)
             VehicleWithAI::FireWeapon(weapon, target);
             return true;
         }
