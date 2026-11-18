@@ -1257,6 +1257,44 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                 return;
             }
         }
+
+        // a proximity fuze, armed and coming down: its burst over the ground, a few
+        // metres up, where it sweeps the open and the trenches with its fragments
+        const float fuze = Type()->proximityFuze;
+        if (fuze > 0 && _speed.Y() < 0 && IsLocal() && _travelled + (position - lPos).Size() >= _armDistance)
+        {
+            const float over = position.Y() - GLandscape->SurfaceYAboveWater(position.X(), position.Z());
+            if (over <= fuze)
+            {
+                // (where it crossed that height in this step, not its end)
+                Vector3 burst = position;
+                const float before = lPos.Y() - GLandscape->SurfaceYAboveWater(lPos.X(), lPos.Z());
+                if (before > fuze && before > over)
+                {
+                    burst = lPos + (position - lPos) * ((before - fuze) / (before - over));
+                }
+                if (std::getenv("GPDBG_SHOT"))
+                {
+                    LOG_INFO(AI, "GPDBG proximity burst {} at {:.1f} m", static_cast<const char*>(Type()->GetName()),
+                             burst.Y() - GLandscape->SurfaceYAboveWater(burst.X(), burst.Z()));
+                }
+                float size = Type()->hit * 0.003;
+                saturate(size, MinExplosion, MaxExplosion);
+                if (Type()->explosionScale > 1)
+                {
+                    size = std::min((Type()->hit + 2 * Type()->indirectHit) * 0.003f, MaxExplosion) *
+                           Type()->explosionScale;
+                }
+                Explosion* explosion = new Explosion(nullptr, _parent, size);
+                explosion->SetPosition(burst);
+                GLOB_WORLD->AddAnimal(explosion);
+                GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
+                NotePlayerImpact(_parent, burst);
+                GLandscape->ExplosionDammage(_parent, this, nullptr, burst, VUp, Type());
+                _delete = true;
+                return;
+            }
+        }
     }
 
     if (_initDelay <= 0)

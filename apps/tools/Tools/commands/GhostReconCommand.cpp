@@ -17542,9 +17542,9 @@ std::string BuildEastGuns(const fs::path& staging)
     };
     const std::string mortars =
         mortar(GM252, "m252", "GR_M252", "M252 (81 mm)", "GR_M252Mortar", M252GunnerState, "GRM252Gunner",
-               "M2StaticMG", {{"GR_M252_HE", 12}, {"GR_M252_SMK", 4}, {"GR_M252_ILL", 4}, {"GR_M252_IR", 2}}, 5650) +
+               "M2StaticMG", {{"GR_M252_HE", 8}, {"GR_M252_PX", 4}, {"GR_M252_SMK", 4}, {"GR_M252_ILL", 4}, {"GR_M252_IR", 2}}, 5650) +
         mortar(GPodnos, "podnos", "GR_Podnos", "2B14 Podnos (82 mm)", "GR_PodnosMortar", PodnosGunnerState,
-               "GRPodnosGunner", "M2StaticMGE", {{"GR_Podnos_HE", 12}, {"GR_Podnos_SMK", 4}, {"GR_Podnos_ILL", 4}},
+               "GRPodnosGunner", "M2StaticMGE", {{"GR_Podnos_HE", 8}, {"GR_Podnos_PX", 4}, {"GR_Podnos_SMK", 4}, {"GR_Podnos_ILL", 4}},
                3920);
     return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" + mortars +
            BuildStaticGun(GNsv, staging, "nsv", "GR_NSV", "NSV (12.7 mm)", "GR_NSVMG", 6, NsvGunnerState,
@@ -18216,11 +18216,13 @@ std::string BuildCrewServedParts()
         };
         tube("GR_M252Mortar", "M252", 250, -2.674e-05f,
              {{"GR_M252_HE", "GR_M821HE", "M821A2 HE", "HE"},
+              {"GR_M252_PX", "GR_M821HEPX", "M821A2 HE, M734 fuze on proximity", "HE PRX"},
               {"GR_M252_SMK", "GR_M819Smoke", "M819 smoke", "SMK"},
               {"GR_M252_ILL", "GR_M853Illum", "M853A1 illumination", "ILL"},
               {"GR_M252_IR", "GR_M816IR", "M816 IR illumination", "IR"}});
         tube("GR_PodnosMortar", "2B14 Podnos", 211, -4.688e-05f,
              {{"GR_Podnos_HE", "GR_O832HE", "O-832DU HE", "HE"},
+              {"GR_Podnos_PX", "GR_O832HEPX", "O-832DU HE, proximity fuze", "HE PRX"},
               {"GR_Podnos_SMK", "GR_D832Smoke", "D-832 smoke", "SMK"},
               {"GR_Podnos_ILL", "GR_S832Illum", "S-832 illumination", "ILL"}});
     }
@@ -21898,6 +21900,10 @@ void SetupMod(CLI::App& gr)
                               << "\t\tmaxRange=5000;\n\t\tmaxRangeProbab=0.3;\n\t\ttimeToLive=90;\n"
                               << "\t\tarmDistance=0;\n\t\tcost=300;\n\t\tvisibleFire=20;\n\t\taudibleFire=30;\n"
                               << "\t\tvisibleFireTime=5;\n\t\tsoundHit[]={\"Explosions\\expl4\",100,1};\n\t};\n";
+                        // (its fuze set to proximity: the burst about 3 m over the ground on
+                        // its way down, its fragments into the open and the trenches; the
+                        // M734's PRX setting, 1 to 4 m)
+                        stock << "\tclass " << he << "PX: " << he << "\n\t{\n\t\tproximityFuze=3;\n\t};\n";
                     }
                     // the helicopters' decoy flares (Helicopter::DropFlares): thrown clear,
                     // burning bright for 6 s, falling slowly, a thin white trail

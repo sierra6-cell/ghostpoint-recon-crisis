@@ -47,6 +47,9 @@ class AmmoType: public VehicleNonAIType
 	float hit,indirectHit,indirectHitRange;
 	// (its burst's look, bigger than its blast alone makes it: config explosionScale)
 	float explosionScale = 1;
+	// (a proximity fuze: on its way down it bursts this high over the ground, 0 none:
+	// config proximityFuze, metres)
+	float proximityFuze = 0;
 	// (a missile not made for aircraft fired at one anyway, slower than this (m/s):
 	// a tank gun's Svir at a hovering helicopter; config slowAirLock, 0 none)
 	float slowAirLock = 0;
