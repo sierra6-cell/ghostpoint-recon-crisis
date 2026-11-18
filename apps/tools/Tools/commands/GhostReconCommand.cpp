@@ -22830,7 +22830,9 @@ void SetupMod(CLI::App& gr)
                             if (GM1A2Built)
                             {
                                 const std::string station = GEditedTextures["gr_m1a2|m2a2_commander_station.png"];
+                                // (its lead put into the gun, the reticle left on the target)
                                 final << "\tclass GR_M1A2: M1Abrams\n\t{\n\t\tdisplayName=\"M1A2\";\n\t\tmodel=\"gr_m1a2\";\n"
+                                      << "\t\tleadInGun=1;\n"
                                       << (GM1A1Built ? std::string() : cupolaM2);
                                 if (!station.empty())
                                 {

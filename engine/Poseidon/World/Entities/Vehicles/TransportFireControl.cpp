@@ -3426,6 +3426,12 @@ void Transport::FireControlRound(float& speed, float& drag) const
     }
 }
 
+bool Transport::LeadInGun() const
+{
+    const ParamEntry* entry = Type()->_par->FindEntry("leadInGun");
+    return entry && static_cast<int>(*entry) != 0;
+}
+
 bool Transport::LaseRange()
 {
     if (!CanLase() || !GScene || !GScene->GetCamera() || !GLandscape)
@@ -3654,8 +3660,10 @@ void Transport::DrawFireControl()
         DrawHeliGunnerSight(w, h, perRad);
         return;
     }
-    // the reticle, drawn back by the lead
-    const float cx = w * 0.5f - _fcLeadX * perRad, cy = h * 0.5f + _fcLeadY * perRad;
+    // the reticle, drawn back by the lead (the M1A2's: left on the target, the
+    // lead in the gun)
+    const bool leadInGun = LeadInGun();
+    const float cx = w * 0.5f - (leadInGun ? 0 : _fcLeadX) * perRad, cy = h * 0.5f + (leadInGun ? 0 : _fcLeadY) * perRad;
     const bool thermal = GEngine->GetThermal() != 0;
     const PackedColor color(thermal ? Color(0.4f, 1.0f, 0.35f, 1) : Color(1.0f, 0.12f, 0.08f, 1));
     auto line = [&](float x0, float y0, float x1, float y1)

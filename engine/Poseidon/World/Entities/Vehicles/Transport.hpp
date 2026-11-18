@@ -1079,6 +1079,11 @@ protected:
 	float _fcRange = 0;
 	bool _fcNoReturn = false;
 	float _fcLeadX = 0, _fcLeadY = 0;
+	// (the lead put into the gun, the reticle left on the target: the M1A2's
+	// fire control (config leadInGun); the M1A1's draws the reticle back by it)
+	bool LeadInGun() const;
+	// (the gun's lead now, radians to the right of where the sight is laid)
+	float GunLead() const {return LeadInGun() ? _fcLeadX : 0;}
 	bool HasFireControl() const override;
 	bool CanLase() const override;
 	// the range last lased, when (the AH-1F's display: L)

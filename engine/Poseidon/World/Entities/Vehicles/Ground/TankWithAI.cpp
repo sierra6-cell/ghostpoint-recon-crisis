@@ -111,7 +111,12 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
         {
             Matrix4Val shootTrans = GunTurretTransform();
             Vector3Val pos = shootTrans.FastTransform(Type()->_mainTurret._pos);
-            Vector3Val dir = shootTrans.Rotate(Type()->_mainTurret._dir);
+            Vector3 dir = shootTrans.Rotate(Type()->_mainTurret._dir);
+            // (the M1A2's: the lead in the gun, off the sight's line to the right)
+            if (const float lead = GunLead(); lead != 0 && weapon == SelectedWeapon())
+            {
+                dir = (dir + shootTrans.DirectionAside() * lead).Normalized();
+            }
             fired = FireShell(weapon, pos, dir, target);
 
             // add impulse (not to a static gun, the AGS-17 on its tripod: a 2 m/s
