@@ -11561,6 +11561,68 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         if (rank == 0)
         {
             firstCentre = {(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
+            // (surer: the shift putting most of the user's largest object's points
+            // (the stock mesh as imported) onto the stock LOD's own; the box's
+            // middle is off where the stock LOD has points the import has not, and
+            // the crew, the hatches' hinges and the turrets' axes (the stock's
+            // memory and proxies) then stand off the user's mesh)
+            const Object* largest = nullptr;
+            for (const Object* o : mine)
+            {
+                largest = !largest || o->points.size() > largest->points.size() ? o : largest;
+            }
+            if (largest && largest->points.size() > 50)
+            {
+                auto key = [](float x, float y, float z)
+                {
+                    return std::to_string(static_cast<long long>(std::lround(x * 200))) + "," +
+                           std::to_string(static_cast<long long>(std::lround(y * 200))) + "," +
+                           std::to_string(static_cast<long long>(std::lround(z * 200)));
+                };
+                std::set<std::string> stock;
+                for (size_t p = 0; p < lod.points.size(); p++)
+                {
+                    if (!proxyPoint[p])
+                    {
+                        stock.insert(key(lod.points[p].x, lod.points[p].y, lod.points[p].z));
+                    }
+                }
+                std::vector<GR::Vec3> sample;
+                const size_t step = std::max<size_t>(1, largest->points.size() / 300);
+                for (size_t p = 0; p < largest->points.size(); p += step)
+                {
+                    sample.push_back(largest->points[p]);
+                }
+                int best = 0;
+                GR::Vec3 bestShift = firstCentre;
+                const GR::Vec3 first = sample.front();
+                for (size_t p = 0; p < lod.points.size(); p++)
+                {
+                    if (proxyPoint[p])
+                    {
+                        continue;
+                    }
+                    const GR::Vec3 c{lod.points[p].x - first.x, lod.points[p].y - first.z, lod.points[p].z - first.y};
+                    int hits = 0;
+                    for (const GR::Vec3& q : sample)
+                    {
+                        hits += stock.count(key(q.x + c.x, q.z + c.y, q.y + c.z)) ? 1 : 0;
+                    }
+                    if (hits > best)
+                    {
+                        best = hits;
+                        bestShift = c;
+                    }
+                }
+                std::cout << "  " << label << ": " << best << " of " << sample.size() << " of "
+                          << largest->name << "'s points on the stock first LOD's at " << bestShift.x << " "
+                          << bestShift.y << " " << bestShift.z << " (its box's middle " << firstCentre.x << " "
+                          << firstCentre.y << " " << firstCentre.z << ")" << std::endl;
+                if (best * 2 > static_cast<int>(sample.size()))
+                {
+                    firstCentre = bestShift;
+                }
+            }
         }
         const GR::Vec3 centre = firstCentre;
         usedCentre = centre;
@@ -22869,6 +22931,9 @@ void SetupMod(CLI::App& gr)
                                                   "\t\tmagazines[]={\"Heat105\",\"Shell105\",\"MachineGun7_6\",\"GR_M85\","
                                                   "\"GR_M85\",\"GR_M85\",\"GR_M85\",\"GR_M85\",\"GR_M85\"};\n"
                                                   "\t\tcommanderWeapon=\"GR_M85\";\n\t\tcommanderGunTurnedIn=1;\n"
+                                                  // (its sight inside the cupola alone: out of the
+                                                  // hatch he lays it by eye)
+                                                  "\t\tcommanderGunSightOut=0;\n"
                                                   "\t\tcommanderGunOpticsModel=\"optika_empty\";\n"
                                                   "\t\tclass ComTurret\n\t\t{\n\t\t\tturretAxis=\"OsaVelitele\";\n"
                                                   "\t\t\tgunAxis=\"OsaHlavneVelitele\";\n\t\t\tsoundServo[]={};\n"

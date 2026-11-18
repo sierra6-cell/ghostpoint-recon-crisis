@@ -1885,9 +1885,16 @@ LODShapeWithShadow* Transport::GetOpticsModel(Person* person)
     }
     else if (person == _commander)
     {
-        // (turned out at his machine gun: aimed along it)
+        // (turned out at his machine gun: aimed along it; or by eye over it, no
+        // sight to put his eye to out there (config commanderGunSightOut=0, the
+        // M60A1's M85, sighted from inside the cupola alone))
         if (CommanderOutAtGun() && Type()->_commanderGunOpticsModel)
         {
+            const ParamEntry* out = Type()->_par->FindEntry("commanderGunSightOut");
+            if (out && static_cast<int>(*out) == 0)
+            {
+                return nullptr;
+            }
             return Type()->_commanderGunOpticsModel;
         }
         if (Type()->_hideProxyInCombat && _commanderHidden < 0.5)
