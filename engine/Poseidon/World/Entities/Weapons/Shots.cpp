@@ -1790,6 +1790,17 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                 Matrix3 estOrientation = orientation + derOrientation * estT;
                 estOrientation.Orthogonalize();
             }
+            // (a spinning missile, the Shturm's, steered in a frame without its roll:
+            // in its own, rolling five times a second, the errors and their rates
+            // turned with it and it wandered off its line)
+            const bool unrolled = !freeFall && Type()->flightSpin != 0;
+            Matrix3 guide = orientation;
+            if (unrolled)
+            {
+                const Vector3 ahead = orientation.Direction();
+                guide.SetDirectionAndUp(ahead, std::fabs(ahead.Y()) < 0.98f ? VUp : VForward);
+                estOrientation = guide;
+            }
             Matrix3Val invEstOrientation = estOrientation.InverseRotation();
             Vector3Val rSpeed = invEstOrientation * (Speed() + estT * Acceleration());
             Vector3Val rPos = invEstOrientation * cmdDir;
@@ -1879,7 +1890,12 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
             saturate(left, -maxMan, +maxMan);
 
             Vector3 pCenter = Vector3(0, 0, Type()->maneuvrability * 0.04f);
-            Vector3 pForce = mass * turn * Vector3(left, up, 0);
+            Vector3 steer(left, up, 0);
+            if (unrolled)
+            {
+                steer = orientation.InverseRotation() * (guide * steer); // (back into its own, rolled frame)
+            }
+            Vector3 pForce = mass * turn * steer;
             torque += pCenter.CrossProduct(pForce);
 
             if (freeFall)

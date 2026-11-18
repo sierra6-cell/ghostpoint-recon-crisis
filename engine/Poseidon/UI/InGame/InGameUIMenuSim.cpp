@@ -1389,6 +1389,16 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             _fireEnabled = true;
             fire = true;
         }
+        // (tests: the fire button pressed once, at GP_TEST_GUNNERFIRE seconds)
+        if (const char* at = std::getenv("GP_TEST_GUNNERFIRE"))
+        {
+            static bool fired = false;
+            if (!fired && Glob.time.toFloat() > std::atof(at))
+            {
+                _fireEnabled = true;
+                fire = fired = true;
+            }
+        }
         if (IsManual(vehicle, unit) && _fireEnabled && vehicle->CanFire() && isGunnerFire)
         {
             int weapon = vehicle->SelectedWeapon();
@@ -1400,15 +1410,6 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                 if (mode && mode->_autoFire && mag->_ammo > 0)
                 {
                     fire = input.GetMouseL() && !GWorld->HasMap();
-                }
-                // (tests: the fire button pressed once, at GP_TEST_GUNNERFIRE seconds)
-                if (const char* at = std::getenv("GP_TEST_GUNNERFIRE"))
-                {
-                    static bool fired = false;
-                    if (!fired && Glob.time.toFloat() > std::atof(at))
-                    {
-                        fire = fired = true;
-                    }
                 }
                 if (fire)
                 {
@@ -1579,7 +1580,7 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             }
             // (tests: the gunner's aim set, degrees right and up of the vehicle's
             // nose: GP_TEST_GUNNERAIM=yaw,pitch)
-            if (const char* aim = std::getenv("GP_TEST_GUNNERAIM"))
+            if (const char* aim = std::getenv("GP_TEST_GUNNERAIM"); aim && (std::getenv("GP_TEST_KEEPAIM") || !std::getenv("GP_TEST_GUNNERFIRE") || Glob.time.toFloat() <= std::atof(std::getenv("GP_TEST_GUNNERFIRE")) + 0.5f))
             {
                 float yaw = 0, pitch = 0;
                 if (std::sscanf(aim, "%f,%f", &yaw, &pitch) == 2)
