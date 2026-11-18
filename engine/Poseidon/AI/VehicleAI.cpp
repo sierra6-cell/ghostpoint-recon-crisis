@@ -717,7 +717,11 @@ bool EntityAI::LockPossible(const AmmoType* ammo) const
     if (Airborne())
     {
         // (a slow one, a helicopter hovering or creeping: within slowAirLock)
-        if (!ammo->airLock && !(ammo->slowAirLock > 0 && Speed().Size() < ammo->slowAirLock))
+        // (a gun at any aircraft; a command-guided missile at one slower than 45
+        // m/s, hovering or creeping)
+        const bool gun = ammo->_simulation == AmmoShotBullet;
+        const float slow = ammo->slowAirLock > 0 ? ammo->slowAirLock : ammo->manualControl ? 45.0f : 0.0f;
+        if (!ammo->airLock && !gun && !(slow > 0 && Speed().Size() < slow))
         {
             return false;
         }

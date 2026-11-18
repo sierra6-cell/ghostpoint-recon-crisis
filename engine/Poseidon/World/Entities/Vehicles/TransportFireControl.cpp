@@ -1564,7 +1564,9 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
     AIUnit* who = GunnerUnit() ? GunnerUnit() : PilotUnit();
     AIGroup* group = who ? who->GetGroup() : nullptr;
     EntityAI* best = nullptr;
-    float bestCos = std::cos(EffectTuning::SightLockCone * 0.0174533f);
+    // (the Ka-50's Shkval, laid by the whole aircraft: a wider box)
+    const float cone = Type()->_par->FindEntry("pilotSightLock") ? 2.5f : EffectTuning::SightLockCone;
+    float bestCos = std::cos(cone * 0.0174533f);
     if (group)
     {
         const TargetList& targets = group->GetTargetList();

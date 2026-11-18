@@ -1401,6 +1401,15 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                 {
                     fire = input.GetMouseL() && !GWorld->HasMap();
                 }
+                // (tests: the fire button pressed once, at GP_TEST_GUNNERFIRE seconds)
+                if (const char* at = std::getenv("GP_TEST_GUNNERFIRE"))
+                {
+                    static bool fired = false;
+                    if (!fired && Glob.time.toFloat() > std::atof(at))
+                    {
+                        fire = fired = true;
+                    }
+                }
                 if (fire)
                 {
                     // a seeker's lock: the missile at what it locked on
@@ -1559,6 +1568,27 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                 }
             }
 
+            if (std::getenv("GPDBG_AIM") && GScene && GScene->GetCamera())
+            {
+                auto pitch = [&](Vector3Par d) { const Vector3 m = vehicle->DirectionWorldToModel(d); return std::atan2(m.Y(), std::hypot(m.X(), m.Z())) * 57.3f; };
+                Vector3 from, line;
+                const bool guided = vehicle->MissileSight(from, line);
+                LOG_INFO(AI, "GPDBG aim cursor {:.1f} camera {:.1f} weapon {:.1f} line {:.1f} cam {}", pitch(GetCursorDirection()),
+                         pitch(GScene->GetCamera()->Direction()), pitch(vehicle->GetWeaponDirection(weapon)),
+                         guided ? pitch(line) : -999.0f, static_cast<int>(GWorld->GetCameraType()));
+            }
+            // (tests: the gunner's aim set, degrees right and up of the vehicle's
+            // nose: GP_TEST_GUNNERAIM=yaw,pitch)
+            if (const char* aim = std::getenv("GP_TEST_GUNNERAIM"))
+            {
+                float yaw = 0, pitch = 0;
+                if (std::sscanf(aim, "%f,%f", &yaw, &pitch) == 2)
+                {
+                    const float y = yaw * 0.0174533f, pt = pitch * 0.0174533f;
+                    SetCursorDirection(vehicle->DirectionModelToWorld(
+                        Vector3(std::sin(y) * std::cos(pt), std::sin(pt), std::cos(y) * std::cos(pt))));
+                }
+            }
             // (his sight held on the ground: kept on its point as the vehicle moves)
             if (transport && transport->SightTracking() && GScene && GScene->GetCamera())
             {

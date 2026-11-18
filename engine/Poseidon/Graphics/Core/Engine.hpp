@@ -955,6 +955,8 @@ class Engine : public IGraphicsEngine
     // (the cockpit screen in black and white: pipMono)
     bool _pipMono = false;
     void SetPipMono(bool mono) { _pipMono = mono; }
+    float _pipTint[3] = {1, 1, 1};
+    void SetPipTint(float r, float g, float b) { _pipTint[0] = r, _pipTint[1] = g, _pipTint[2] = b; }
     /// The view inside the circle is bent at its rim like a lens's. `tubeNoise`
     /// >= 0: night vision goggles, whose tube darkens towards its edge and adds
     /// that much grain (no overlay is drawn for them).

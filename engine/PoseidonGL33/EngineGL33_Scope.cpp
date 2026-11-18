@@ -559,6 +559,7 @@ uniform float lines;
 uniform float depth;
 uniform float seed;
 uniform float mono;
+uniform vec3 tint;
 out vec4 fragColor;
 float Hash(vec2 p)
 {
@@ -574,8 +575,10 @@ void main()
     c = c * scan + (Hash(floor(gl_FragCoord.xy)) - 0.5) * 0.05;
     vec2 d = uv - 0.5;
     c *= 1.0 - dot(d, d) * 0.6;
-    // (a black-and-white set: pipMono, the V-80's Shkval)
+    // (a black-and-white set: pipMono, the V-80's Shkval; a green one, the
+    // AH-64A's: its tint)
     c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))), mono);
+    c *= tint;
     fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }
 )";
@@ -882,6 +885,7 @@ void EngineGL33::CapturePip()
         glUniform1f(glGetUniformLocation(_pipTvProgram, "lines"), _pipScan[0]);
         glUniform1f(glGetUniformLocation(_pipTvProgram, "depth"), _pipScan[1]);
         glUniform1f(glGetUniformLocation(_pipTvProgram, "mono"), _pipMono ? 1.0f : 0.0f);
+        glUniform3f(glGetUniformLocation(_pipTvProgram, "tint"), _pipTint[0], _pipTint[1], _pipTint[2]);
         glUniform1f(glGetUniformLocation(_pipTvProgram, "seed"), static_cast<float>(GetFrameCounter() % 1000) * 0.618f);
         glActiveTexture(GL_TEXTURE0);
         glBindTexture(GL_TEXTURE_2D, _pipRawTex);

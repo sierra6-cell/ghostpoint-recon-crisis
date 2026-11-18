@@ -74,6 +74,23 @@ bool HelicopterAuto::AimWeapon(int weapon, Vector3Par direction)
 
 bool HelicopterAuto::MissileSight(Vector3& from, Vector3& dir) const
 {
+    // (the Ka-50: no gunner; its pilot's Shkval, from under the nose, on the
+    // point it holds, else straight along its camera)
+    if (!Type()->HasGunner() && Driver() && Driver()->QIsManual() && Type()->_par->FindEntry("pilotSightLock"))
+    {
+        from = Position();
+        if (const ParamEntry* at = Type()->_par->FindEntry("pipEye"); at && at->GetSize() >= 3)
+        {
+            from = PositionModelToWorld(Vector3((*at)[0], (*at)[1], (*at)[2]));
+        }
+        dir = _sightTrack ? (_sightTrackPoint - from) : (Direction() - VUp * 0.12f);
+        if (dir.SquareSize() < 1e-4f)
+        {
+            return false;
+        }
+        dir.Normalize();
+        return true;
+    }
     if (!Gunner() || !Gunner()->QIsManual() || _guideSight.SquareSize() < 0.5f)
     {
         return false;

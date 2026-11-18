@@ -413,6 +413,16 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         const ParamEntry* flir = par.FindEntry("thermalOptics");
         const bool thermalNow = flir && static_cast<int>(*flir) && _thermalMode != 0;
         GEngine->SetPipMono(mono && static_cast<int>(*mono) != 0 && !thermalNow);
+        // (its screen's own colour, the AH-64A's green: pipTint[])
+        const ParamEntry* tint = par.FindEntry("pipTint");
+        if (tint && tint->GetSize() >= 3 && !thermalNow)
+        {
+            GEngine->SetPipTint((*tint)[0], (*tint)[1], (*tint)[2]);
+        }
+        else
+        {
+            GEngine->SetPipTint(1, 1, 1);
+        }
     }
     Matrix4 sight;
     sight.SetPosition(eye + dir * 1.5f);

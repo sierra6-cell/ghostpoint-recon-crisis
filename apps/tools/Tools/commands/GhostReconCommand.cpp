@@ -5911,6 +5911,51 @@ void ToneDownNogovaForests(const fs::path& addon, const fs::path& data3d, const 
     }
     std::cout << "Forest blocks: " << toned << " Nogova textures toned down to the stock forests' colour" << std::endl;
 }
+// The maker's logo (data\bis_klan) off a vehicle we built or edited: its faces
+// dropped, every LOD
+void DropMakerLogo(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods)
+{
+    for (auto& lod : lods)
+    {
+        std::vector<char> keep(lod.faces.size(), 1);
+        bool any = false;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            if (Lower(lod.faces[f].texture).find("bis_klan") != std::string::npos)
+            {
+                keep[f] = 0;
+                any = true;
+            }
+        }
+        if (!any)
+        {
+            continue;
+        }
+        std::vector<Poseidon::Asset::Formats::MLOD::WriterFace> faces;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            if (keep[f])
+            {
+                faces.push_back(lod.faces[f]);
+            }
+        }
+        for (auto& sel : lod.selections)
+        {
+            std::vector<bool> kept;
+            for (size_t f = 0; f < sel.faces.size() && f < keep.size(); f++)
+            {
+                if (keep[f])
+                {
+                    kept.push_back(sel.faces[f]);
+                }
+            }
+            kept.resize(faces.size(), false);
+            sel.faces = kept;
+        }
+        lod.faces = faces;
+    }
+}
+
 
 // The T-72 (data3d\t72.p3d, in the mod's Dta bank): the stock model as an
 // editable MLOD (MLOD::OdolToMlod) with Ghost Recon's T-72 turret and gun in
@@ -7765,6 +7810,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         }
         std::cout << "  T-72: the turret " << T72::TurretBack * 100 << " cm back" << std::endl;
     }
+    DropMakerLogo(lods);
     auto bytes = MLOD::WriteMlod(lods);
     if (!GModelFolder.empty())
     {
@@ -8266,6 +8312,7 @@ bool BuildBmpMalyutka(const fs::path& data3d)
         }
         put++;
     }
+    DropMakerLogo(lods);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(bmp, std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -9089,6 +9136,7 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
         addPoint("gunnerview", eye, {"otocnsv", "otochlavennsv"});
     }
     CentreUnderRotor(lods, "Mi-8");
+    DropMakerLogo(lods);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / "gr_mi8.p3d", std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -9526,6 +9574,7 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
     auto write = [&](std::vector<MLOD::WriterLod> lods, const char* name)
     {
         CentreUnderRotor(lods, name);
+        DropMakerLogo(lods);
         const auto bytes = MLOD::WriteMlod(lods);
         std::ofstream(data3d / name, std::ios::binary | std::ios::trunc)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -10107,6 +10156,7 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     fs::create_directories(staging / "ah64d");
     fs::copy_file(mfd, staging / "ah64d" / "mfd_l.paa", fs::copy_options::overwrite_existing);
     CentreUnderRotor(lods, "AH-64D");
+    DropMakerLogo(lods);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / "gr_ah64d.p3d", std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -10951,6 +11001,7 @@ bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
         }
         lod.faces = kept;
     }
+    DropMakerLogo(out);
     const auto bytes = MLOD::WriteMlod(out);
     std::ofstream(data3d / "gr_brdm2.p3d", std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -11806,6 +11857,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             put("osahlavnevelitele", {(lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2, 0}, extras->commanderGunWith);
         }
     }
+    DropMakerLogo(lods);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -22179,7 +22231,7 @@ void SetupMod(CLI::App& gr)
                         // the AH-64's gunner sight: FLIR (thermalOptics; the night vision key
                         // going off, white hot, black hot), on a white screen (thermalColor[])
                         final << "\tclass Air: AllVehicles\n\t{\n\t};\n\tclass Helicopter: Air\n\t{\n\t};\n"
-                                 "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n"
+                                 "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
                                  // (no stock head-up display: it fell on its screen, doubling the
                                  // gunner's picture; the gunner's reticle is on that picture)
                                  "\t\tnoHud=1;\n"
@@ -22255,7 +22307,7 @@ void SetupMod(CLI::App& gr)
                                  // locks it on what is in its box ahead (a vehicle the crew know
                                  // of, else the ground), let go beyond its limits, degrees left and
                                  // right, up, down; the other screen the moving map)
-                                 "\t\tpipEye[]={0.06,-1.45,-5.2};\n\t\tpipReticle=1;\n\t\tpilotSightLock=1;\n"
+                                 "\t\tpipEye[]={0.06,-1.3,-5.75};\n\t\tpipReticle=1;\n\t\tpilotSightLock=1;\n"
                                  // (the V-80 as the Ka-50 it was built as: its ILS-31 head-up
                                  // display, pilotSight 4, on its glass; no stock HUD)
                                  "\t\tdisplayName=\"Ka-50\";\n\t\tpilotSight=4;\n"
