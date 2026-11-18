@@ -15169,6 +15169,85 @@ std::vector<float> EchoOf(const std::vector<float>& dry, int rate, float seconds
 // round was cut to its first 14 ms and buzzed. Written to `folder`
 // (\gr\s\yakb_burst.wav); false if the stock sound is not there.
 bool GYakbBurst = false; // (WriteYakbBurst wrote it)
+std::vector<float> GStockHmgReport; // (the stock 12.7 mm report, as WriteYakbBurst read it)
+int GStockHmgRate = 22050;
+bool GHmgBursts = false; // (WriteHmgBursts wrote them)
+
+// The heavy machine guns' bursts, each one looped recording (soundContinuous)
+// of the stock 12.7 mm report laid at the gun's own rate of fire: the stock
+// gave every one the same loop, its rate the recording's. Each its own: its
+// pitch (`pitch` < 1 deeper, its report as much longer), its body (`depth`:
+// that much of a low-passed copy mixed in, the bigger round's thump), a little
+// louder or softer round to round. About a second, a whole number of rounds,
+// the end running into the start. \gr\s\<name>.wav.
+void WriteHmgBurst(const fs::path& folder, const char* name, float roundsPerMinute, float pitch, float depth)
+{
+    const std::vector<float>& shot = GStockHmgReport;
+    const int rate = GStockHmgRate;
+    const size_t from = OnsetOf(shot, rate);
+    // (resampled: slower and deeper, or quicker and higher)
+    std::vector<float> one;
+    for (float t = static_cast<float>(from); t + 1 < shot.size(); t += pitch)
+    {
+        const size_t i = static_cast<size_t>(t);
+        const float f = t - i;
+        one.push_back(shot[i] * (1 - f) + shot[i + 1] * f);
+    }
+    // (its body: a one-pole low-pass of it mixed in)
+    float low = 0;
+    const float a = std::exp(-2 * 3.14159265f * 180.0f / rate);
+    for (float& x : one)
+    {
+        low = a * low + (1 - a) * x;
+        x = x * (1 - depth) + low * depth * 3.0f;
+    }
+    const size_t interval = static_cast<size_t>(rate * 60.0f / roundsPerMinute);
+    const size_t rounds = std::max<size_t>(1, static_cast<size_t>(std::lround(rate / static_cast<float>(interval))));
+    const size_t total = interval * rounds;
+    // (each report faded out over its last third; at most two intervals long)
+    const size_t length = std::min(one.size(), interval * 2);
+    std::vector<float> burst(total, 0.0f);
+    uint32_t seed = 977;
+    auto random = [&]() { seed = seed * 1664525u + 1013904223u; return (seed >> 8) / 16777216.0f; };
+    for (size_t r = 0; r < rounds; r++)
+    {
+        const float gain = 0.85f + 0.3f * random();
+        for (size_t i = 0; i < length; i++)
+        {
+            const float tail = i > length * 2 / 3 ? static_cast<float>(length - i) / (length - length * 2 / 3) : 1.0f;
+            burst[(r * interval + i) % total] += one[i] * gain * tail;
+        }
+    }
+    float peak = 1e-6f;
+    for (float x : burst)
+    {
+        peak = std::max(peak, std::fabs(x));
+    }
+    for (float& x : burst)
+    {
+        x = std::tanh(x / peak * 1.5f) * 0.9f;
+    }
+    fs::create_directories(folder);
+    WriteMonoWav(folder / (std::string(name) + ".wav"), rate, burst);
+}
+
+bool WriteHmgBursts(const fs::path& folder)
+{
+    if (GStockHmgReport.size() < static_cast<size_t>(GStockHmgRate / 20))
+    {
+        return false;
+    }
+    // M2HB 550 a minute; NSV and NSVT 750; M85 1,050 (its high rate); KPVT 600, the
+    // 14.5 mm deeper and heavier
+    WriteHmgBurst(folder, "m2_burst", 550, 1.0f, 0.25f);
+    WriteHmgBurst(folder, "nsv_burst", 750, 1.05f, 0.15f);
+    WriteHmgBurst(folder, "m85_burst", 1050, 1.1f, 0.1f);
+    WriteHmgBurst(folder, "kpvt_burst", 600, 0.78f, 0.5f);
+    std::cout << "Heavy machine guns: their bursts at their own rates (\\gr\\s\\m2_burst, nsv_burst, m85_burst, "
+                 "kpvt_burst)" << std::endl;
+    return true;
+}
+
 bool WriteYakbBurst(const fs::path& cwaDir, const fs::path& work, const fs::path& folder)
 {
     fs::create_directories(work);
@@ -15212,6 +15291,8 @@ bool WriteYakbBurst(const fs::path& cwaDir, const fs::path& work, const fs::path
         std::cerr << "  warning: no stock 12.7 mm report (m2-50-loop), the YakB keeps the stock sound" << std::endl;
         return false;
     }
+    GStockHmgReport = shot;
+    GStockHmgRate = rate;
     // one report: from its onset, 80 ms, faded out over its last half
     const size_t from = OnsetOf(shot, rate);
     const size_t length = std::min(shot.size() - from, static_cast<size_t>(rate * 0.08f));
@@ -19843,6 +19924,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     cfg << "class CfgGRBullets\n{\n\tcrack[]={" << QuotedList(WriteCrackSounds(staging / "s")) << "};\n"
         << WriteEchoSounds(cwaDir, staging.parent_path() / "stocksounds", staging / "s") << "};\n";
     GYakbBurst = WriteYakbBurst(cwaDir, staging.parent_path() / "stocksounds", staging / "s");
+    GHmgBursts = WriteHmgBursts(staging / "s");
     std::cout << "Weapons: " << converted << std::endl;
     return cfg.str();
 }
@@ -21127,6 +21209,11 @@ void SetupMod(CLI::App& gr)
                 {
                     const fs::path out = vehicleTest;
                     fs::create_directories(out);
+                    // (the guns' generated sounds too, into <out>\s)
+                    if (WriteYakbBurst(cwaDir, out / "stocksounds", out / "s"))
+                    {
+                        WriteHmgBursts(out / "s");
+                    }
                     BuildEditedVehicle(cwaDir, out, staging, "ural43203Command.blend", "", "uralrepair", "gr_ural_cmd",
                                        "Ural command post", {"antenna_collapsed", "antenna_deployed", "netdeployed"});
                     BuildEditedVehicle(cwaDir, out, staging, "truck5Command.blend", "", "truck5trepair",
@@ -23029,8 +23116,27 @@ void SetupMod(CLI::App& gr)
                                  "\t\tshortNameMagazine=\"9M111\";\n\t};\n";
                         // the Mi-24V's nose gun: the YakB-12.7 rotary machine gun (4,000 to
                         // 4,500 rounds a minute, 1,470 rounds), not the stock 30 mm cannon
-                        final << "\tclass MachineGun7_6: MGun\n\t{\n\t};\n\tclass MachineGun12_7: MachineGun7_6\n\t{\n\t};\n"
-                                 "\tclass GP_YakB12_7: MachineGun12_7\n\t{\n\t\tdisplayName=\"12.7mm YakB\";\n"
+                        // the heavy machine guns at their own rates, each its own burst
+                        // (WriteHmgBursts): the M2 (and the stock 12.7s) 550 a minute, the NSV
+                        // and NSVT 750, the M85 1,050, the KPVT 600, loudest and deepest
+                        auto hmgBurst = [](const char* file, float volume)
+                        {
+                            return GHmgBursts ? "\t\tsound[]={\"\\gr\\s\\" + std::string(file) + ".wav\"," +
+                                                    std::to_string(volume) + ",1};\n\t\tsoundContinuous=1;\n"
+                                              : std::string();
+                        };
+                        final << "\tclass MachineGun7_6: MGun\n\t{\n\t};\n\tclass MachineGun12_7: MachineGun7_6\n\t{\n"
+                              << (GHmgBursts ? "\t\treloadTime=0.109;\n" : "") << hmgBurst("m2_burst", 10) << "\t};\n";
+                        if (GHmgBursts)
+                        {
+                            final << "\tclass Browning: MachineGun12_7\n\t{\n\t\treloadTime=0.109;\n"
+                                  << hmgBurst("m2_burst", 20) << "\t};\n"
+                                  << "\tclass GR_NSVMG: Browning\n\t{\n\t\treloadTime=0.08;\n"
+                                  << hmgBurst("nsv_burst", 20) << "\t};\n"
+                                  << "\tclass GR_M85: GR_NSVMG\n\t{\n\t\treloadTime=0.057;\n"
+                                  << hmgBurst("m85_burst", 17) << "\t};\n";
+                        }
+                        final << "\tclass GP_YakB12_7: MachineGun12_7\n\t{\n\t\tdisplayName=\"12.7mm YakB\";\n"
                                  "\t\tdisplayNameMagazine=\"12.7mm YakB\";\n\t\tshortNameMagazine=\"12.7mm\";\n"
                                  "\t\tcount=1470;\n\t\treloadTime=0.014;\n\t\tinitSpeed=810;\n"
                               // (its burst one looped recording at its rate: WriteYakbBurst)
@@ -23048,7 +23154,8 @@ void SetupMod(CLI::App& gr)
                         // belts of 50) and the coaxial PKT (7.62 mm, 700 a minute, belts of 250)
                         final << "\tclass GP_KPVT: MachineGun12_7\n\t{\n\t\tdisplayName=\"14.5mm KPVT\";\n"
                                  "\t\tdisplayNameMagazine=\"14.5mm KPVT\";\n\t\tshortNameMagazine=\"14.5mm\";\n"
-                                 "\t\tammo=\"GP_Bullet14_5\";\n\t\tcount=50;\n\t\treloadTime=0.1;\n\t\tinitSpeed=1000;\n\t};\n"
+                                 "\t\tammo=\"GP_Bullet14_5\";\n\t\tcount=50;\n\t\treloadTime=0.1;\n\t\tinitSpeed=1000;\n"
+                              << hmgBurst("kpvt_burst", 40) << "\t};\n"
                                  "\tclass GP_PKT: MachineGun7_6\n\t{\n\t\tdisplayName=\"7.62mm PKT\";\n"
                                  "\t\tdisplayNameMagazine=\"7.62mm PKT\";\n\t\tshortNameMagazine=\"7.62mm\";\n"
                                  "\t\tcount=250;\n\t\treloadTime=0.086;\n\t\tinitSpeed=855;\n\t};\n";
