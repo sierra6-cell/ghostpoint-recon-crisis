@@ -15194,7 +15194,8 @@ const char* GuidedWeaponsConfig =
 // the Spigot (the BMP-2's), the Svir; MCLOS, the Malyutka (the BMP-1's AT3:
 // the turret held, the gunner's aim alone steering it).
 const char* GuidedAmmoConfig =
-    "\tclass Hellfire: AT3\n\t{\n\t\tmclos=0;\n\t};\n"
+    // (the AH-64's Hellfires at a helicopter slower than 45 m/s too: slowAirLock)
+    "\tclass Hellfire: AT3\n\t{\n\t\tmclos=0;\n\t\tslowAirLock=45;\n\t};\n"
     "\tclass GR_MalyutkaAmmo: AT3\n\t{\n\t\tmclos=1;\n\t\tmanualControl=1;\n\t\tirLock=0;\n\t\tmaxControlRange=3000;\n"
     "\t\tmaxSpeed=120;\n\t\tmaneuvrability=4;\n\t};\n"
     "\tclass GR_SpigotAmmo: AT3\n\t{\n\t\thit=600;\n\t\tmclos=0;\n\t\tmanualControl=1;\n\t\tirLock=0;\n"
