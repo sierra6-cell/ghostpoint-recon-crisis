@@ -358,10 +358,28 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     {
         eye = vehicle->PositionModelToWorld(Vector3((*at)[0], (*at)[1], (*at)[2]));
     }
+    // (or a memory point, turned as its turret is: pipEyeMemory, the M1A2's CITV head)
+    if (const ParamEntry* point = par.FindEntry("pipEyeMemory"); point && memory)
+    {
+        const int index = memory->FindNamedSel(RString(*point));
+        if (index >= 0 && memory->NamedSel(index).Size() > 0)
+        {
+            const int level = vehicle->GetShape()->FindMemoryLevel();
+            eye = vehicle->PositionModelToWorld(vehicle->AnimatePoint(level, memory->NamedSel(index)[0]));
+        }
+    }
+    // (the commander's own sight, not the gunner's: pipCommander, the M1A2's CITV,
+    // looking where he looks)
+    const ParamEntry* commanderSight = par.FindEntry("pipCommander");
+    const bool ofCommander = commanderSight && static_cast<int>(*commanderSight) != 0;
     // (where the gunner aims: his target, else a little down ahead)
     Vector3 dir = vehicle->Direction() - VUp * 0.12f;
     AIUnit* gunner = vehicle->GunnerUnit();
-    if (gunner && gunner == FocusOn())
+    if (ofCommander)
+    {
+        dir = vehicle->GetEyeDirection();
+    }
+    else if (gunner && gunner == FocusOn())
     {
         const int weapon = std::max(vehicle->SelectedWeapon(), 0);
         if (weapon < vehicle->NMagazineSlots())
@@ -374,7 +392,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         dir = target->idExact->AimingPosition() - eye;
     }
     // (its sight held on a point or a vehicle: on it)
-    if (Vector3 held; vehicle->UpdateSightPoint(eye, held))
+    if (Vector3 held; !ofCommander && vehicle->UpdateSightPoint(eye, held))
     {
         dir = held - eye;
     }
@@ -411,7 +429,9 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         // (black and white by day; through the FLIR its own tint, pipThermalColor)
         const ParamEntry* mono = par.FindEntry("pipMono");
         const ParamEntry* flir = par.FindEntry("thermalOptics");
-        const bool thermalNow = flir && static_cast<int>(*flir) && _thermalMode != 0;
+        const ParamEntry* ownFlir = par.FindEntry("pipThermal");
+        const bool thermalNow = (flir && static_cast<int>(*flir) && _thermalMode != 0) ||
+                                (ownFlir && static_cast<int>(*ownFlir) != 0);
         GEngine->SetPipMono(mono && static_cast<int>(*mono) != 0 && !thermalNow);
         // (its screen's own colour, the AH-64A's green: pipTint[])
         const ParamEntry* tint = par.FindEntry("pipTint");
@@ -443,7 +463,12 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     camera.Adjust(GEngine);
     // the thermal sight's picture, in its last mode
     const ParamEntry* optics = par.FindEntry("thermalOptics");
-    const int thermal = optics && static_cast<int>(*optics) ? _thermalMode : 0;
+    int thermal = optics && static_cast<int>(*optics) ? _thermalMode : 0;
+    // (a sight of its own always thermal, in that mode: pipThermal, the CITV's)
+    if (const ParamEntry* own = par.FindEntry("pipThermal"); own && static_cast<int>(*own) != 0)
+    {
+        thermal = static_cast<int>(*own);
+    }
     if (thermal)
     {
         const LightSun* sun = _scene.MainLight();
@@ -2436,7 +2461,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 vehicle->CockpitLight(true);
             }
             const ParamEntry* screen = vehicle ? vehicle->GetType()->_par->FindEntry("pipScreen") : nullptr;
-            const bool show = screen && _camType == CamInternal && !_showMap && IsDisplayEnabled() &&
+            // (the commander's screen: drawn for him alone, the only one seeing it)
+            const ParamEntry* commanderSight = vehicle ? vehicle->GetType()->_par->FindEntry("pipCommander") : nullptr;
+            const bool forViewer = !commanderSight || !static_cast<int>(*commanderSight) ||
+                                   (FocusOn() && vehicle->CommanderUnit() == FocusOn());
+            const bool show = screen && forViewer && _camType == CamInternal && !_showMap && IsDisplayEnabled() &&
                               _scene.GetLandscape() && !_cameraEffect && !_scopePip && !_nvPip;
             if (show)
             {

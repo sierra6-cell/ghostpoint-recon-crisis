@@ -485,6 +485,7 @@ class EngineGL33 : public Engine
     int _pipW = 0, _pipH = 0;
     bool _pipUnavailable = false;
     unsigned int _pipTvProgram = 0, _pipVao = 0;
+    unsigned int _pipBackProgram = 0; // (the screen's texture round its picture: CapturePip)
     unsigned int _pipRawTex = 0, _pipRawFbo = 0;
     // a cockpit's map box (EngineGL33_Scope.cpp: ComposeMapScreen)
     void SetMapScreenImage(int w, int h, const unsigned char* rgba) override;

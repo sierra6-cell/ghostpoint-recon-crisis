@@ -587,6 +587,18 @@ void main()
     fragColor = vec4(clamp(c, 0.0, 1.0), 1.0);
 }
 )";
+// The screen's own texture as it is, round where its picture goes (a panel
+// with its screen in it: the M1A2 commander's)
+const char* s_psPipBackGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D image;
+uniform vec2 size;
+out vec4 fragColor;
+void main()
+{
+    fragColor = vec4(textureLod(image, gl_FragCoord.xy / size, 0.0).rgb, 1.0);
+}
+)";
 } // namespace
 
 namespace
@@ -844,6 +856,31 @@ void EngineGL33::CapturePip()
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0.02f, 0.03f, 0.03f, 1);
     glClear(GL_COLOR_BUFFER_BIT);
+    // (the screen's texture itself round it, its panel)
+    if (const unsigned int own = _pipScreen ? static_cast<const TextureGL33*>(_pipScreen)->GetHandle() : 0)
+    {
+        if (!_pipBackProgram)
+        {
+            _pipBackProgram = Build(s_psPipBackGLSL, "pipBack");
+            if (!_pipVao)
+                glGenVertexArrays(1, &_pipVao);
+        }
+        if (_pipBackProgram)
+        {
+            glViewport(0, 0, _pipW, _pipH);
+            Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+            glDisable(GL_BLEND);
+            glDisable(GL_CULL_FACE);
+            glUseProgram(_pipBackProgram);
+            glUniform2f(glGetUniformLocation(_pipBackProgram, "size"), static_cast<float>(_pipW),
+                        static_cast<float>(_pipH));
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, own);
+            glBindSampler(0, 0);
+            glBindVertexArray(_pipVao);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
+    }
     const int dx0 = static_cast<int>(_pipRect[0] * _pipW), dx1 = static_cast<int>(_pipRect[2] * _pipW);
     const int dyTop = static_cast<int>(_pipRect[1] * _pipH), dyBottom = static_cast<int>(_pipRect[3] * _pipH);
     // the picture shrunk to the screen's pixels, then drawn into its place as a
