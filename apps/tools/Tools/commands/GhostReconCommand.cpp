@@ -22969,6 +22969,8 @@ void SetupMod(CLI::App& gr)
                                 "\"GR_M2Cupola\",\"GR_M2Cupola\",\"GR_M2Cupola\",\"GR_M2Cupola\",\"GR_M2Cupola\","
                                 "\"GR_M2Cupola\",\"GR_M2Cupola\",\"GR_M2Cupola\"};\n"
                                 "\t\tcommanderWeapon=\"GR_M2Cupola\";\n\t\tcommanderGunTurnedIn=1;\n"
+                                // (turned in, his sight boresighted to the M2, as the CWS's is)
+                                "\t\tcommanderSightAtGun=1;\n"
                                 "\t\tcommanderGunOpticsModel=\"optika_empty\";\n"
                                 "\t\tclass ComTurret\n\t\t{\n\t\t\tturretAxis=\"OsaVelitele\";\n"
                                 "\t\t\tgunAxis=\"OsaHlavneVelitele\";\n\t\t\tsoundServo[]={};\n"

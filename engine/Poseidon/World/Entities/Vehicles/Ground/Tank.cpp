@@ -302,7 +302,13 @@ Matrix4 Tank::InsideCamera(CameraType camType) const
             LOG_INFO(AI, "GPDBG nsvt cam {} commander {} out {} slot {} hidden {} dir {:.2f}", static_cast<int>(camType), focus && focus->GetPerson() == _commander, CommanderOutAtGun(), CommanderGunSlot(), IsCommanderHidden(), Type()->_comGunDir.Size());
         }
     }
-    if (camType == CamGunner && focus && focus->GetPerson() == _commander && CommanderOutAtGun() &&
+    // (or turned in, the M1s': his sight boresighted to his M2 on its mount
+    // (config commanderSightAtGun), not the stock cupola's, which the gun's
+    // cradle now stands in front of; the CITV the M1A2's while it works)
+    const ParamEntry* sightAtGun = Type()->_par->FindEntry("commanderSightAtGun");
+    const bool inAtGun = sightAtGun && static_cast<int>(*sightAtGun) != 0 && IsCommanderHidden() &&
+                         CommanderGunSlot() >= 0 && !CitvPrimary();
+    if (camType == CamGunner && focus && focus->GetPerson() == _commander && (CommanderOutAtGun() || inAtGun) &&
         Type()->_comGunDir.SquareSize() > 0.5f)
     {
         const TankType* type = Type();
