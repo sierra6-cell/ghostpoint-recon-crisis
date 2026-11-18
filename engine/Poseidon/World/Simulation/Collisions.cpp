@@ -1132,6 +1132,11 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
     if (directHit)
     {
         float hitVal = (type->hit - type->indirectHit) * hitScale;
+        // (a shaped charge on explosive reactive armour: its jet broken up)
+        if (EntityAI* armoured = dyn_cast<EntityAI>(directHit); armoured && shot)
+        {
+            hitVal *= armoured->ReactiveArmour(pos, shot->Speed(), type);
+        }
 
         directHit->DirectDammage(shot, owner, pos, hitVal);
         // if directHit is vehicle, add force impulse

@@ -574,6 +574,75 @@ bool Tank::CommanderOpticsCamera(Matrix4& transf) const
     return true;
 }
 
+float Tank::ReactiveArmour(Vector3Par worldPos, Vector3Par travel, const AmmoType* ammo)
+{
+    const TankType* type = Type();
+    if (!ammo || type->_eraFactor >= 1 || travel.SquareSize() < 1)
+    {
+        return 1;
+    }
+    // (a shaped charge: a missile's or a rocket's, a HEAT shell's (config
+    // shapedCharge); a tandem one's first charge sets the blocks off (config tandem))
+    const ParamEntry& par = ammo->GetParamEntry();
+    std::string name = static_cast<const char*>(ammo->GetName());
+    for (char& c : name)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    bool shaped = ammo->_simulation == AmmoShotMissile || name.find("heat") != std::string::npos;
+    if (const ParamEntry* entry = par.FindEntry("shapedCharge"))
+    {
+        shaped = static_cast<int>(*entry) != 0;
+    }
+    if (!shaped || (par.FindEntry("tandem") && static_cast<int>(par >> "tandem") != 0))
+    {
+        return 1;
+    }
+    // where it struck and from where, in the hull's frame and the turret's
+    const Vector3 at = PositionWorldToModel(worldPos);
+    const Vector3 dir = DirectionWorldToModel(travel).Normalized();
+    const Vector3 lo = GetShape()->Min(), hi = GetShape()->Max();
+    const bool onTurret = at.Y() > lo.Y() + (hi.Y() - lo.Y()) * 0.62f;
+    int zone = -1;
+    if (onTurret)
+    {
+        // (the turret's front: a round coming at it from within 60 degrees of its
+        // nose, on its left or right half)
+        const Matrix3 turret = TurretTransform().Orientation();
+        const Vector3 tdir = turret.InverseRotation() * dir;
+        const Vector3 tat = turret.InverseRotation() * (at - Type()->_mainTurret._yAxis);
+        if (-tdir.Z() > 0.5f)
+        {
+            zone = tat.X() < 0 ? 0 : 1;
+        }
+    }
+    else if (-dir.Z() > 0.6f && at.Z() > lo.Z() + (hi.Z() - lo.Z()) * 0.6f)
+    {
+        zone = 2; // (the glacis)
+    }
+    else if (std::fabs(dir.X()) > 0.6f && at.Z() > lo.Z() + (hi.Z() - lo.Z()) * 0.35f)
+    {
+        zone = dir.X() > 0 ? 3 : 4; // (the skirt it came at: from the left, the left one)
+    }
+    if (zone < 0 || type->_eraBlocks[zone] <= 0)
+    {
+        return 1;
+    }
+    // (on a block still there: the gaps between, the blocks already gone)
+    const float left = 1.0f - static_cast<float>(_eraUsed[zone]) / type->_eraBlocks[zone];
+    if (GRandGen.RandomValue() > type->_eraCoverage * left)
+    {
+        return 1;
+    }
+    _eraUsed[zone]++;
+    if (std::getenv("GPDBG_ERA"))
+    {
+        LOG_INFO(AI, "GPDBG era zone {} block {} of {}: {} kept {:.2f}", zone, _eraUsed[zone], type->_eraBlocks[zone],
+                 static_cast<const char*>(ammo->GetName()), type->_eraFactor);
+    }
+    return type->_eraFactor;
+}
+
 void Tank::HitParts(Vector3Par worldPos, Vector3Par dir, float hit)
 {
     const TankType* type = Type();

@@ -12743,7 +12743,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     GBrm1Built = BuildEditedVehicle(cwaDir, data3d, staging, "brm1.blend", "BMP2.pbo", "bmp2", "gr_brm1", "BRM-1K",
                                     {"antenna_collapsed", "antenna_deployed", "brm-1_radar_deployed",
                                      "brm-1_radar_stowed"}, false, &Brm1Extras);
-    GT80Built = BuildEditedVehicle(cwaDir, data3d, staging, "t80.blend", "", "t80", "gr_t80", "T-80B", {}, false,
+    GT80Built = BuildEditedVehicle(cwaDir, data3d, staging, "t80.blend", "", "t80", "gr_t80", "T-80BV", {}, false,
                                    &T80Extras);
     GM60Built = BuildEditedVehicle(cwaDir, data3d, staging, "m60.blend", "", "m60", "gr_m60", "M60A1", {}, false,
                                    &M60Extras);
@@ -21073,7 +21073,7 @@ void SetupMod(CLI::App& gr)
                     BuildEditedVehicle(cwaDir, out, staging, "brm1.blend", "BMP2.pbo", "bmp2", "gr_brm1", "BRM-1K",
                                        {"antenna_collapsed", "antenna_deployed", "brm-1_radar_deployed",
                                         "brm-1_radar_stowed"}, false, &Brm1Extras);
-                    BuildEditedVehicle(cwaDir, out, staging, "t80.blend", "", "t80", "gr_t80", "T-80B", {}, false,
+                    BuildEditedVehicle(cwaDir, out, staging, "t80.blend", "", "t80", "gr_t80", "T-80BV", {}, false,
                                        &T80Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "m60.blend", "", "m60", "gr_m60", "M60A1", {}, false,
                                        &M60Extras);
@@ -22569,10 +22569,16 @@ void SetupMod(CLI::App& gr)
                                  "\tclass T80: RussianTank\n\t{\n\t\tcommanderOverride=1;\n"
                                  // (its commander's NSVT fired from inside as well: F)
                                  "\t\tcommanderGunTurnedIn=1;\n\t\tcommanderGunOpticsModel=\"optika_empty\";\n"
-                                 // (the T-80 as the T-80B: its 1A33, the 1G42 sight drawn by the
-                                 // engine, fireControl=9: laser, lead laid off by the computer;
-                                 // 3.9x and 8x, the zoom keys between them; its night channel)
-                                 "\t\tdisplayName=\"T-80B\";\n\t\tfireControl=9;\n\t\tlaserRangeMax=4000;\n"
+                                 // (the T-80 as the T-80BV: its 1A33, the 1G42 sight drawn by the
+                                 // engine, fireControl=9: laser, the lead laid into the gun by the
+                                 // computer, the aiming mark left on the target; 3.9x and 8x, the
+                                 // zoom keys between them; its night channel)
+                                 "\t\tdisplayName=\"T-80BV\";\n\t\tfireControl=9;\n\t\tlaserRangeMax=4000;\n"
+                                 "\t\tleadInGun=1;\n"
+                                 // (its Kontakt-1: blocks on the turret's front either side, the
+                                 // glacis, the skirts' front either side; a single shaped
+                                 // charge on one kept to 40 % of its damage)
+                                 "\t\treactiveArmour[]={8,12,4};\n\t\treactiveArmourFactor=0.4;\n"
                                  "\t\tnightOptics=1;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
                                  "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
                                  "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"

@@ -936,6 +936,9 @@ class EntityAI: public Entity
 	// picture; and whether that sight still works)
 	virtual Vector3 GetCitvDirection() const {return GetEyeDirection();}
 	virtual bool PipSightWorks() const {return true;}
+	// (what of a direct hit's damage gets through its explosive reactive armour,
+	// a shaped charge's on a face the blocks cover: Tank, config reactiveArmour)
+	virtual float ReactiveArmour(Vector3Par worldPos, Vector3Par travel, const AmmoType* ammo) {return 1;}
 	// (where its sight is held, for its cockpit screen's picture; false: free)
 	virtual bool UpdateSightPoint(Vector3Par eye, Vector3 &at) {return false;}
 	// (the pilot's lights key on a sight of his own, the V-80's: true if it took it)

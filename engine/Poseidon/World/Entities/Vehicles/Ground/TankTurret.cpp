@@ -50,6 +50,18 @@ void TankType::Load(const ParamEntry& par)
 
     _mainTurret.Load(par >> "Turret");
     _comTurret.Load(par >> "ComTurret");
+    if (const ParamEntry* era = par.FindEntry("reactiveArmour"); era && era->GetSize() >= 3)
+    {
+        const int turret = (*era)[0], glacis = (*era)[1], skirts = (*era)[2];
+        _eraBlocks[0] = _eraBlocks[1] = turret;
+        _eraBlocks[2] = glacis;
+        _eraBlocks[3] = _eraBlocks[4] = skirts;
+        _eraFactor = par.FindEntry("reactiveArmourFactor") ? static_cast<float>(par >> "reactiveArmourFactor") : 0.4f;
+        if (const ParamEntry* coverage = par.FindEntry("reactiveArmourCoverage"))
+        {
+            _eraCoverage = *coverage;
+        }
+    }
     _hasCitv = par.FindEntry("CitvTurret") != nullptr;
     if (_hasCitv)
     {

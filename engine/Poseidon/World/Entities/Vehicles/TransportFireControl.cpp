@@ -1009,7 +1009,9 @@ void Transport::Draw1G42Sight(float w, float h, float perRad)
 {
     const bool night = GEngine->GetNightVision();
     const float sm = perRad * 6.2831853f / 6000.0f;
-    const float cx = w * 0.5f - _fcLeadX * perRad, cy = h * 0.5f, R = h * 0.47f;
+    // (the 1A33's computer lays the lead into the gun, the aiming mark left on the
+    // target: leadInGun, the T-80BV's)
+    const float cx = w * 0.5f - (LeadInGun() ? 0 : _fcLeadX) * perRad, cy = h * 0.5f, R = h * 0.47f;
     GEngine->ApplySightLens(w * 0.5f / h, 0.5f, R / h, night ? 0.08f : 0.04f, night ? 0.005f : 0.0015f, night ? 0.3f : -1.0f);
     {
         const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);

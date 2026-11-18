@@ -98,6 +98,12 @@ class TankType: public TankOrCarType
 	int _stabilization = 2;
 	bool _commanderOverride = false;
 	Vector3 _comGunPos = VZero, _comGunDir = VForward;
+	// (explosive reactive armour, the T-80BV's Kontakt-1: blocks on the turret's
+	// front either side, the glacis, the side skirts' front either side (config
+	// reactiveArmour[] = {turret, glacis, skirts} a side); a shaped charge on a
+	// block left keeps reactiveArmourFactor of its damage)
+	int _eraBlocks[5] = {0, 0, 0, 0, 0};
+	float _eraFactor = 1, _eraCoverage = 0.85f;
 	// infrared searchlights: "ir commander" (on the cupola) and "ir gunner" (by
 	// the gun), seen only through night vision
 	// its two looks: "nsv_in" stowed pointing back (the commander in, his
@@ -186,6 +192,7 @@ class Tank: public TankOrCar
 	Turret _citvTurret;
 	// (struck: the commander's machine gun, the commander's and the gunner's infrared lights)
 	float _comGunHit = 0, _irHit[2] = {0, 0};
+	int _eraUsed[5] = {0, 0, 0, 0, 0}; // (the reactive blocks gone, as TankType::_eraBlocks)
 
 	Ref<LightPointOnVehicle> _cargoLight;
 	// the infrared searchlights (TankType::_irCommander, _irGunner)
@@ -353,6 +360,7 @@ class Tank: public TankOrCar
 	bool CommanderOpticsCamera(Matrix4& transf) const override;
 	void HitParts(Vector3Par worldPos, Vector3Par dir, float hit) override;
 	bool CommanderGunBroken() const {return _comGunHit >= 1;}
+	float ReactiveArmour(Vector3Par worldPos, Vector3Par travel, const AmmoType* ammo) override;
 
 	Vector3 GetWeaponDirectionWanted( int weapon ) const override;
 	Vector3 GetEyeDirectionWanted() const override;
