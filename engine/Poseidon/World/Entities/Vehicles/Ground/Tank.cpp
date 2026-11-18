@@ -430,6 +430,18 @@ void Tank::MoveWeapons(float deltaT)
                 _comTurret._gunStabilized = true;
             }
             CommanderGunThink(unit, deltaT);
+            // (tests: every tank's commander's view held, degrees right and up from
+            // the nose: GP_TEST_COMAIM=yaw,pitch)
+            if (const char* aim = std::getenv("GP_TEST_COMAIM"))
+            {
+                float yaw = 0, pitch = 0;
+                if (std::sscanf(aim, "%f,%f", &yaw, &pitch) == 2)
+                {
+                    const float y = yaw * 0.0174533f, pt = pitch * 0.0174533f;
+                    AimObserver(DirectionModelToWorld(
+                        Vector3(std::sin(y) * std::cos(pt), std::sin(pt), std::cos(y) * std::cos(pt))));
+                }
+            }
             _comTurret.MoveWeapons(Type()->_comTurret, unit, deltaT);
         }
         // (the CITV: its own servos; broken, it stays where it was)
