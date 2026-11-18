@@ -2316,6 +2316,13 @@ void Transport::HeliSightLock()
     {
         LaseRange();
     }
+    // (the AH-1F's TSU: stabilized, no tracker; held on the ground where it
+    // looks, the gunner tracking a target himself)
+    if (Type()->_fireControl == 13)
+    {
+        StartSightTrack(false);
+        return;
+    }
     if (GScene && GScene->GetCamera() && SightLockAt(GScene->GetCamera()->Position(), GScene->GetCamera()->Direction()))
     {
         // (and zoomed in: the narrow field, the pilot's screen with it)
