@@ -18079,10 +18079,16 @@ std::string BuildEastGuns(const fs::path& staging)
         std::ostringstream extra;
         extra << "\t\thighAngle=1;\n\t\tdropFireDelay=1.0;\n\t\tmortarCharges[]={0.32,0.5,0.66,0.83,1};\n"
               << "\t\tfireControl=10;\n\t\tlaserRangeMax=" << reach << ";\n\t\tdropRounds[]={";
-        const char* drop[] = {"drop_he", "drop_smk", "drop_ill", "drop_ir"};
+        // (each round dropped in as its own model's: by its magazine's kind, the
+        // proximity-fuzed HE as the HE)
+        auto drop = [](const std::string& magazine)
+        {
+            const std::string kind = Lower(magazine.substr(magazine.rfind('_') + 1));
+            return kind == "smk" ? "drop_smk" : kind == "ill" ? "drop_ill" : kind == "ir" ? "drop_ir" : "drop_he";
+        };
         for (size_t i = 0; i < rounds.size(); i++)
         {
-            extra << (i ? "," : "") << "\"" << rounds[i].first << "\",\"" << drop[i] << "\"";
+            extra << (i ? "," : "") << "\"" << rounds[i].first << "\",\"" << drop(rounds[i].first) << "\"";
         }
         extra << "};\n\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tgunnerOpticsWide=0;\n"
               << "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
