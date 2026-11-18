@@ -377,7 +377,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     AIUnit* gunner = vehicle->GunnerUnit();
     if (ofCommander)
     {
-        dir = vehicle->GetEyeDirection();
+        dir = vehicle->GetCitvDirection();
     }
     else if (gunner && gunner == FocusOn())
     {
@@ -2483,9 +2483,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     rate = std::max(1.0f, static_cast<float>(*entry));
                 }
                 const float now = Glob.uiTime.toFloat();
-                if (!vehicle->ScreensPowered())
+                if (!vehicle->ScreensPowered() || !vehicle->PipSightWorks())
                 {
-                    GEngine->BlankPip(); // (dark till its power is on)
+                    GEngine->BlankPip(); // (dark till its power is on; its sight shot away)
                 }
                 else if (now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
                 {

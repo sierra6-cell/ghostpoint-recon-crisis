@@ -932,6 +932,10 @@ class EntityAI: public Entity
 	virtual void DrawPipReticle() {}
 	// (its cockpit's screens: on (a helicopter's a few seconds after its rotor is up))
 	virtual bool ScreensPowered() const {return true;}
+	// (where a commander's independent sight looks, the M1A2's CITV: its screen's
+	// picture; and whether that sight still works)
+	virtual Vector3 GetCitvDirection() const {return GetEyeDirection();}
+	virtual bool PipSightWorks() const {return true;}
 	// (where its sight is held, for its cockpit screen's picture; false: free)
 	virtual bool UpdateSightPoint(Vector3Par eye, Vector3 &at) {return false;}
 	// (the pilot's lights key on a sight of his own, the V-80's: true if it took it)

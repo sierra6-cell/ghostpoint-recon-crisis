@@ -432,6 +432,31 @@ void Tank::MoveWeapons(float deltaT)
             CommanderGunThink(unit, deltaT);
             _comTurret.MoveWeapons(Type()->_comTurret, unit, deltaT);
         }
+        // (the CITV: its own servos; broken, it stays where it was)
+        if (Type()->_hasCitv)
+        {
+            if (!unit || CitvBroken())
+            {
+                _citvTurret.Stop(Type()->_citvTurret);
+                _citvTurret.TurretBroken(Type()->_citvTurret);
+            }
+            else
+            {
+                _citvTurret._gunStabilized = true;
+                _citvTurret.MoveWeapons(Type()->_citvTurret, unit, deltaT);
+            }
+            if (std::getenv("GPDBG_CITV"))
+            {
+                static float last = -10;
+                if (Glob.time.toFloat() - last > 1)
+                {
+                    last = Glob.time.toFloat();
+                    LOG_INFO(AI, "GPDBG citv primary {} yRot {:.2f} want {:.2f} cupola yRot {:.2f} hidden {} hit {:.2f}",
+                             CitvPrimary(), _citvTurret._yRot, _citvTurret._yRotWanted, _comTurret._yRot,
+                             IsCommanderHidden(), _sightHit[2]);
+                }
+            }
+        }
     }
 }
 
@@ -819,6 +844,14 @@ void Tank::StabilizeTurrets(Matrix3Val oldTrans, Matrix3Val newTrans, Matrix3Val
     const Matrix3& oldComTurretFrame = Poseidon::SelectCommanderTankTurretOldStabilizationFrame(
         Type()->_comTurretOnMainTurret, oldTrans, oldTurretTrans);
     _comTurret.Stabilize(this, Type()->_comTurret, oldComTurretFrame, newTurretTrans);
+    if (Type()->_hasCitv)
+    {
+        // (the CITV on the main turret)
+        const Matrix3 newCitvFrame = Poseidon::BuildCommanderTankTurretStabilizationFrame(true, newTrans, TurretTransform());
+        const Matrix3& oldCitvFrame =
+            Poseidon::SelectCommanderTankTurretOldStabilizationFrame(true, oldTrans, oldTurretTrans);
+        _citvTurret.Stabilize(this, Type()->_citvTurret, oldCitvFrame, newCitvFrame);
+    }
 }
 
 bool Tank::UseSimpleSimulation(SimulationImportance prec) const
@@ -1777,6 +1810,12 @@ inline Matrix4 Tank::ObsTransform() const
     return MIdentity;
 }
 
+Matrix4 Tank::CitvTransform() const
+{
+    const TurretType& type = Type()->_citvTurret;
+    return TurretTransform() * _citvTurret.TurretTransform(type) * _citvTurret.GunTransform(type);
+}
+
 Matrix4 Tank::ObsGunTurretTransform() const
 {
     int memory = GetShape()->FindMemoryLevel();
@@ -1821,6 +1860,10 @@ void Tank::AnimateMatrix(Matrix4& mat, int level, int selection) const
 {
     const TankType* type = Type();
     _comTurret.AnimateMatrix(type->_comTurret, mat, this, level, selection);
+    if (type->_hasCitv)
+    {
+        _citvTurret.AnimateMatrix(type->_citvTurret, mat, this, level, selection);
+    }
     _mainTurret.AnimateMatrix(type->_mainTurret, mat, this, level, selection);
 }
 
@@ -1836,6 +1879,10 @@ Vector3 Tank::AnimatePoint(int level, int index) const
     Vector3 pos = shape->OrigPos(index);
 
     _comTurret.AnimatePoint(Type()->_comTurret, pos, this, level, index);
+    if (Type()->_hasCitv)
+    {
+        _citvTurret.AnimatePoint(Type()->_citvTurret, pos, this, level, index);
+    }
     _mainTurret.AnimatePoint(Type()->_mainTurret, pos, this, level, index);
 
     return pos;
@@ -1855,6 +1902,10 @@ void Tank::Animate(int level)
 
     _mainTurret.Animate(type->_mainTurret, this, level);
     _comTurret.Animate(type->_comTurret, this, level);
+    if (type->_hasCitv)
+    {
+        _citvTurret.Animate(type->_citvTurret, this, level);
+    }
 
     // the barrel recoiling (already moved with the gun): a quick slide back
     // along the bore, then forward again. Only what is drawn: the geometry
@@ -2144,6 +2195,10 @@ void Tank::Deanimate(int level)
 
     _mainTurret.Deanimate(type->_mainTurret, _shape, level);
     _comTurret.Deanimate(type->_comTurret, _shape, level);
+    if (type->_hasCitv)
+    {
+        _citvTurret.Deanimate(type->_citvTurret, _shape, level);
+    }
     type->_barrelRecoil.Restore(_shape, level);
     type->_loadRound.Restore(_shape, level);
     for (int i = 0; i < type->_dropRounds.Size(); i++)

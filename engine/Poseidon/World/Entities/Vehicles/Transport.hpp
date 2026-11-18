@@ -580,6 +580,7 @@ class TransportType: public VehicleType
 	// "gunnersight" and "commandersight" points, else the optics' eye points
 	int _gunnerSightPos = -1;
 	int _commanderSightPos = -1;
+	int _citvSightPos = -1; // (the M1A2's CITV head: memory "citv")
 
 	Ref<LODShapeWithShadow> _driverOpticsModel;
 	Ref<LODShapeWithShadow> _gunnerOpticsModel;
@@ -1060,6 +1061,12 @@ protected:
 	// worn through is destroyed: its optics blacked out, its AI aiming or
 	// spotting badly.
 	void HitSights(Vector3Par worldPos, Vector3Par dir, float hit);
+	// (a round struck near something on the outside a tank keeps there: its
+	// commander's machine gun, its infrared lights (Tank))
+	virtual void HitParts(Vector3Par worldPos, Vector3Par dir, float hit) {}
+	// (the commander's optics from a sight of his own, the M1A2's CITV (Tank))
+	virtual bool CommanderOpticsCamera(Matrix4& transf) const {return false;}
+	bool CitvBroken() const {return _sightHit[2] >= 1;}
 	bool SightDestroyed(const Person *man) const;
 	float OpticsSight() const override;
 	float EyeSight() const override;
@@ -1125,7 +1132,7 @@ protected:
 	Ref<IWave> _sightTone; // (the pilot's: the missile can be launched)
 	bool _fcRadar = false; // (the Vulcan's ranging radar on)
 	// (gunner, commander)
-	float _sightHit[2] = {0, 0};
+	float _sightHit[3] = {0, 0, 0}; // (the gunner's, the commander's, the CITV)
 	bool GetProxyCamera(Matrix4 &transf, CameraType camType) const;
 
 	void PerformFF( FFEffects &effects ) override;

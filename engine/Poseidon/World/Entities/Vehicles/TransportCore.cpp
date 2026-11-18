@@ -2784,6 +2784,10 @@ bool Transport::GetOpticsCamera(Matrix4& transf, CameraType camType) const
     }
     else if (man == _commander)
     {
+        if (CommanderOpticsCamera(transf))
+        {
+            return true;
+        }
         index = type->_commanderOpticsPos;
     }
     if (index < 0)
@@ -2806,8 +2810,14 @@ void Transport::HitSights(Vector3Par worldPos, Vector3Par dir, float hit)
     {
         return;
     }
-    const int optics[2] = {type->_gunnerSightPos, type->_commanderSightPos};
-    for (int i = 0; i < 2; i++)
+    // (a sight's glass and head stand a rifle's rounds: worn by 12.7 mm and up)
+    if (hit < EffectTuning::SightMinHit)
+    {
+        return;
+    }
+    HitParts(worldPos, dir, hit);
+    const int optics[3] = {type->_gunnerSightPos, type->_commanderSightPos, type->_citvSightPos};
+    for (int i = 0; i < 3; i++)
     {
         if (optics[i] < 0)
         {

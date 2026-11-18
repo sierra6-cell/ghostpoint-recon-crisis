@@ -27,6 +27,9 @@ class TankType: public TankOrCarType
 
 	TurretType _mainTurret;
 	TurretType _comTurret;
+	// (the M1A2's CITV, on the main turret, turning on its own: config CitvTurret)
+	TurretType _citvTurret;
+	bool _hasCitv = false;
 
 	Indicator _radarIndicator;
 	Indicator _turretIndicator;
@@ -180,6 +183,9 @@ class Tank: public TankOrCar
 
 	Turret _mainTurret;
 	Turret _comTurret;
+	Turret _citvTurret;
+	// (struck: the commander's machine gun, the commander's and the gunner's infrared lights)
+	float _comGunHit = 0, _irHit[2] = {0, 0};
 
 	Ref<LightPointOnVehicle> _cargoLight;
 	// the infrared searchlights (TankType::_irCommander, _irGunner)
@@ -284,6 +290,8 @@ class Tank: public TankOrCar
 	void ThrowLoadCase();
 	Matrix4 ObsTransform() const;
 	Matrix4 ObsGunTurretTransform() const;
+	// (the CITV's frame: the main turret's, the CITV's own turning and elevation)
+	Matrix4 CitvTransform() const;
 
 	bool AnimateTexture
 	(
@@ -337,6 +345,14 @@ class Tank: public TankOrCar
 	Vector3 GetWeaponCenter( int weapon ) const override;
 
 	Vector3 GetEyeDirection() const override;
+	// (the commander turned in looks through the CITV, unless it is broken or he
+	// is at his machine gun; out of the hatch, at the gun, by his cupola)
+	bool CitvPrimary() const;
+	Vector3 GetCitvDirection() const override;
+	bool PipSightWorks() const override;
+	bool CommanderOpticsCamera(Matrix4& transf) const override;
+	void HitParts(Vector3Par worldPos, Vector3Par dir, float hit) override;
+	bool CommanderGunBroken() const {return _comGunHit >= 1;}
 
 	Vector3 GetWeaponDirectionWanted( int weapon ) const override;
 	Vector3 GetEyeDirectionWanted() const override;

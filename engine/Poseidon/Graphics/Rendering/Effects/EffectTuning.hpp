@@ -523,7 +523,17 @@ constexpr float HitBoxPad = 0.15f; // metres
 // BlindAimError (radians), a new error every BlindAimPeriod seconds
 constexpr float SightHitRadius = 0.35f;
 constexpr float SightHitDepth = 0.6f; // (metres along the round's path either side of where it struck)
-constexpr float SightArmor = 10.0f;
+constexpr float SightArmor = 20.0f;
+// (the least a round's hit that wears a sight, a machine gun or a light on a
+// tank's outside: a 12.7 mm's 13, not a 7.62 mm's 8)
+constexpr float SightMinHit = 12.0f;
+// (a tank's commander's machine gun and its infrared lights struck near:
+// within these of them, worn by a hit / their armour; the gun two 12.7 mm hits,
+// a lamp one)
+constexpr float CommanderGunHitRadius = 0.35f;
+constexpr float CommanderGunArmor = 20.0f;
+constexpr float IRLightHitRadius = 0.25f;
+constexpr float IRLightArmor = 10.0f;
 constexpr float BlindGunnerSight = 0.25f;
 constexpr float BlindCommanderSight = 0.5f;
 constexpr float BlindAimError = 0.05f;

@@ -50,6 +50,11 @@ void TankType::Load(const ParamEntry& par)
 
     _mainTurret.Load(par >> "Turret");
     _comTurret.Load(par >> "ComTurret");
+    _hasCitv = par.FindEntry("CitvTurret") != nullptr;
+    if (_hasCitv)
+    {
+        _citvTurret.Load(par >> "CitvTurret");
+    }
     if (const ParamEntry* weapon = par.FindEntry("commanderWeapon"))
     {
         _commanderWeapon = *weapon;
@@ -74,6 +79,10 @@ void TankType::InitShape()
     // turret animations
     _mainTurret.InitShape(par >> "Turret", _shape);
     _comTurret.InitShape(par >> "ComTurret", _shape);
+    if (_hasCitv)
+    {
+        _citvTurret.InitShape(par >> "CitvTurret", _shape);
+    }
 
     _comTurretOnMainTurret = true;
     {

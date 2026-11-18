@@ -83,7 +83,7 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
     // the commander's own machine gun: from his turret's
     if (weapon == CommanderGunSlot())
     {
-        if (mode->_ammo->_simulation != AmmoShotBullet)
+        if (mode->_ammo->_simulation != AmmoShotBullet || CommanderGunBroken())
         {
             return false;
         }
@@ -531,8 +531,84 @@ bool Tank::AimWeapon(int weapon, Target* target)
     return AimWeapon(weapon, dir);
 }
 
+bool Tank::CitvPrimary() const
+{
+    return Type()->_hasCitv && !CitvBroken() && IsCommanderHidden() && !CommanderGunFromInside();
+}
+
+Vector3 Tank::GetCitvDirection() const
+{
+    if (!Type()->_hasCitv)
+    {
+        return GetEyeDirection();
+    }
+    return Transform().Rotate(CitvTransform().Rotate(Type()->_citvTurret._dir));
+}
+
+bool Tank::PipSightWorks() const
+{
+    return !Type()->_hasCitv || !CitvBroken();
+}
+
+bool Tank::CommanderOpticsCamera(Matrix4& transf) const
+{
+    // (turned in: the CITV's picture, from its head, where it looks)
+    Shape* memory = _shape->MemoryLevel();
+    const int index = memory ? memory->FindNamedSel("citv") : -1;
+    if (!CitvPrimary() || index < 0)
+    {
+        return false;
+    }
+    const int level = GetShape()->FindMemoryLevel();
+    const NamedSelection& sel = memory->NamedSel(index);
+    if (sel.Size() <= 0)
+    {
+        return false;
+    }
+    const Matrix4 citv = CitvTransform();
+    // (its window, a little up and ahead of the head's middle, out of its own box
+    // and over the turret roof's stowage)
+    const Vector3 dir = citv.Rotate(Type()->_citvTurret._dir);
+    transf.SetPosition(AnimatePoint(level, sel[0]) + dir * 0.35f + VUp * 0.3f);
+    transf.SetDirectionAndUp(dir, citv.Rotate(VUp));
+    return true;
+}
+
+void Tank::HitParts(Vector3Par worldPos, Vector3Par dir, float hit)
+{
+    const TankType* type = Type();
+    // (near a point: measured to the round's path through where it struck)
+    auto near = [&](Vector3Par modelPos, float radius)
+    {
+        const Vector3 rel = PositionModelToWorld(modelPos) - worldPos;
+        float along = rel * dir;
+        saturate(along, -EffectTuning::SightHitDepth, EffectTuning::SightHitDepth);
+        return (rel - dir * along).SquareSize() <= Square(radius);
+    };
+    const Matrix4 obs = ObsGunTurretTransform();
+    if (CommanderGunSlot() >= 0 && near(obs.FastTransform(type->_comGunPos), EffectTuning::CommanderGunHitRadius))
+    {
+        _comGunHit = floatMin(_comGunHit + hit / EffectTuning::CommanderGunArmor, 1.0f);
+    }
+    if (type->_irCommander && near(obs.FastTransform(type->_irCommanderPos), EffectTuning::IRLightHitRadius))
+    {
+        _irHit[0] = floatMin(_irHit[0] + hit / EffectTuning::IRLightArmor, 1.0f);
+    }
+    if (type->_irGunner && near(TurretTransform().FastTransform(type->_irGunnerPos), EffectTuning::IRLightHitRadius))
+    {
+        _irHit[1] = floatMin(_irHit[1] + hit / EffectTuning::IRLightArmor, 1.0f);
+    }
+}
+
 bool Tank::AimObserver(Vector3Val dir)
 {
+    // (the CITV, on the main turret, when he looks through it)
+    if (CitvPrimary())
+    {
+        Matrix3 invTurretOrient = TurretTransform().Orientation().InverseRotation();
+        _citvTurret.Aim(Type()->_citvTurret, invTurretOrient * (DirWorldToModel() * dir));
+        return true;
+    }
     // move turret/gun accordingly to direction
     if (Type()->_comTurretOnMainTurret)
     {
@@ -559,6 +635,10 @@ Vector3 Tank::GetEyeDirection() const
     if (!Type()->HasCommander())
     {
         return GetWeaponDirection(0);
+    }
+    if (CitvPrimary())
+    {
+        return GetCitvDirection();
     }
     return Transform().Rotate(ObsGunTurretTransform().Direction());
 }
@@ -735,9 +815,9 @@ void Tank::SimulateIRLights()
         LOG_INFO(AI, "GPDBG ir major {} minor {} night {:.2f} mode {} white {} on {} com {} gun {}", static_cast<int>(crew->GetCombatModeMajor()), crew->GetGroup() ? static_cast<int>(crew->GetGroup()->GetCombatModeMinor()) : -1, GScene->MainLight()->NightEffect(), static_cast<int>(mode), white, night, type->_irCommander, type->_irGunner);
     }
     _irLights[0]->SetAttachedPos(obs.FastTransform(type->_irCommanderPos), obs.Rotate(type->_mainTurret._dir));
-    _irLights[0]->Switch(night && type->_irCommander && Commander() && GetHit(type->_turretHit) < 0.9f);
+    _irLights[0]->Switch(night && type->_irCommander && Commander() && GetHit(type->_turretHit) < 0.9f && _irHit[0] < 1);
     _irLights[1]->SetAttachedPos(gun.FastTransform(type->_irGunnerPos), gun.Rotate(type->_mainTurret._dir));
-    _irLights[1]->Switch(night && type->_irGunner && Gunner() && GetHit(type->_gunHit) < 0.9f);
+    _irLights[1]->Switch(night && type->_irGunner && Gunner() && GetHit(type->_gunHit) < 0.9f && _irHit[1] < 1);
 }
 
 Vector3 Tank::GetWeaponDirection(int weapon) const
@@ -799,6 +879,10 @@ Vector3 Tank::GetEyeDirectionWanted() const
     if (!Type()->HasCommander())
     {
         return GetWeaponDirection(0);
+    }
+    if (CitvPrimary())
+    {
+        return Transform().Rotate(_mainTurret.GetAimWanted() * _citvTurret.GetAimWanted().Direction());
     }
     if (Type()->_comTurretOnMainTurret)
     {

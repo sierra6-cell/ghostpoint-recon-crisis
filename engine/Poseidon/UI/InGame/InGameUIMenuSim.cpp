@@ -1630,6 +1630,18 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         } // if (isGunner)
         if (isObserver)
         {
+            // (tests: the commander's view turned, degrees right and up from the
+            // nose: GP_TEST_OBSAIM=yaw,pitch)
+            if (const char* aim = std::getenv("GP_TEST_OBSAIM"))
+            {
+                float yaw = 0, pitch = 0;
+                if (std::sscanf(aim, "%f,%f", &yaw, &pitch) == 2)
+                {
+                    const float y = yaw * 0.0174533f, pt = pitch * 0.0174533f;
+                    SetCursorDirection(vehicle->DirectionModelToWorld(
+                        Vector3(std::sin(y) * std::cos(pt), std::sin(pt), std::cos(y) * std::cos(pt))));
+                }
+            }
             Vector3 weaponDir = GetCursorDirection();
             // apply weapon adjustment to cursor direction
             // this depends on weapon type and current fov

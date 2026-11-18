@@ -11607,12 +11607,12 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                     added = &extras->adds[k].second;
                 }
             }
-            std::vector<MLOD::WriterLod::Point>* centreOf = nullptr;
+            std::vector<std::vector<MLOD::WriterLod::Point>*> centreOf;
             for (size_t k = 0; extras && rank == 0 && k < extras->centres.size(); k++)
             {
                 if (objectName.rfind(extras->centres[k].empty, 0) == 0)
                 {
-                    centreOf = &centrePoints[extras->centres[k].point];
+                    centreOf.push_back(&centrePoints[extras->centres[k].point]);
                 }
             }
             for (size_t v = 0; v < o->points.size(); v++)
@@ -11627,9 +11627,9 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                 {
                     mountPoints.push_back(out.points.back());
                 }
-                if (centreOf)
+                for (auto* points : centreOf)
                 {
-                    centreOf->push_back(out.points.back());
+                    points->push_back(out.points.back());
                 }
                 weights.emplace_back();
                 for (const auto& [g, w] : o->weights[v])
@@ -12275,7 +12275,7 @@ const EditedExtras M1A1Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenve
                               "m1_abrams_lod"};
 // The M1A2 (m1a2_abrams.blend): its cupola one object with the M2's mount,
 // turning (its hatch opening on it), the M2 as the M1A1's; the CITV's head on
-// the turret roof turning with the commander's view; his station's two
+// the turret roof turning on its own (OtocCitv about OsaCitv: CitvTurret); his station's two
 // screens in his inside view (CITV_Screens, the view 1200), the CITV's
 // picture on one, the map on the other (GR_M1A2's pipScreen, mapScreen)
 const EditedExtras M1A2Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenvelitele"}},
@@ -12289,9 +12289,9 @@ const EditedExtras M1A2Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenve
                               "",
                               {"otocvelitele", "otochlavenvelitele"},
                               "m1_abrams_lod",
-                              {{"commandercupola", {"otocvez", "otocvelitele"}}, {"citv_sight", {"otocvez", "otocvelitele"}}},
+                              {{"commandercupola", {"otocvez", "otocvelitele"}}, {"citv_sight", {"otocvez", "otoccitv"}}},
                               {{"citv_screens", 1200.0f}},
-                              {{"citv_sight", "citv", {"otocvez", "otocvelitele"}}}};
+                              {{"citv_sight", "citv", {"otocvez", "otoccitv"}}, {"citv_sight", "osacitv", {"otocvez"}}}};
 
 // The BRM-1K's radar (stowed and up) and the antenna on its turret turning
 // with the turret
@@ -22833,6 +22833,12 @@ void SetupMod(CLI::App& gr)
                                 // (its lead put into the gun, the reticle left on the target)
                                 final << "\tclass GR_M1A2: M1Abrams\n\t{\n\t\tdisplayName=\"M1A2\";\n\t\tmodel=\"gr_m1a2\";\n"
                                       << "\t\tleadInGun=1;\n"
+                                      // (the CITV, turning all round on its own, the commander's sight
+                                      // turned in; the cupola his out of the hatch, at the M2, the CITV shot away)
+                                      << "\t\tclass CitvTurret\n\t\t{\n\t\t\tturretAxis=\"OsaCitv\";\n\t\t\tgunAxis=\"OsaCitv\";\n"
+                                         "\t\t\tsoundServo[]={};\n\t\t\tgunBeg=\"\";\n\t\t\tgunEnd=\"\";\n\t\t\tminElev=-12;\n"
+                                         "\t\t\tmaxElev=30;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n\t\t\tbody=\"OtocCitv\";\n"
+                                         "\t\t\tgun=\"\";\n\t\t};\n"
                                       << (GM1A1Built ? std::string() : cupolaM2);
                                 if (!station.empty())
                                 {

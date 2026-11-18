@@ -2284,6 +2284,7 @@ void TransportType::InitShape()
         _commanderOpticsPos = memory->FindNamedSel("commanderview");
         _gunnerSightPos = memory->FindNamedSel("gunnersight");
         _commanderSightPos = memory->FindNamedSel("commandersight");
+        _citvSightPos = memory->FindNamedSel("citv");
         if (_gunnerSightPos < 0)
         {
             _gunnerSightPos = _gunnerOpticsPos;
