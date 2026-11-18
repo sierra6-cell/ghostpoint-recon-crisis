@@ -36,6 +36,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <unordered_set>
 #include <tuple>
 #include <cstring>
 #include <sstream>
@@ -6924,6 +6925,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         std::string texture;
         bool elevates; // with the gun (not its mount)
         bool out;      // the turned-out one (half round, working), else the stowed one (as modelled)
+        std::string part; // (the working one's box, its belt's rounds: "ammobox", "round<N>")
     };
     std::vector<NsvTri> nsvTris;
     MLOD::WriterLod::Point nsvMuzzle{}, nsvPivot{}, irCommander{}, irGunner{}, gunnerSightView{}, driverSightView{};
@@ -7020,6 +7022,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                             tri.texture = texture;
                             tri.elevates = !mount && out;
                             tri.out = out;
+                            tri.part = out && (name == "ammobox" || name.rfind("round", 0) == 0) ? name : "";
                             for (int c = 0; c < 3; c++)
                             {
                                 const GR::Vec3& b = object.positions[f.position[c]];
@@ -7547,6 +7550,15 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             return lod.selections.back();
         };
         sel("otocvez"), sel("otocvelitele"), sel("otochlavenvelitele"), sel("nsv_in"), sel("nsv_out");
+        // (the working gun's box and belt, as on the other tanks' guns: the belt
+        // pulled in by its shots, its rounds gone as it runs out)
+        for (const auto& tri : nsvTris)
+        {
+            if (!tri.part.empty())
+            {
+                sel(tri.part.c_str());
+            }
+        }
         // The cupola as it is with the commander out at the NSV: turned half
         // round, so its hatch stands open at his back and the gun is in front
         // of him (a T-72's: the commander's sights look the other way from
@@ -7670,7 +7682,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             {
                 const bool in = s.name == "otocvez" || s.name == "otocvelitele" ||
                                 (tri.elevates && s.name == "otochlavenvelitele") ||
-                                s.name == (tri.out ? "nsv_out" : "nsv_in");
+                                s.name == (tri.out ? "nsv_out" : "nsv_in") || (!tri.part.empty() && s.name == tri.part);
                 s.pointWeights.resize(lod.points.size(), 0.0f);
                 s.faces.resize(lod.faces.size(), false);
                 if (in)
@@ -11032,6 +11044,12 @@ levels = int(args[1]) if len(args) > 1 else 1
 # an inside view's collection (ViewCargo) dumped as lod -1, its view's own
 # mesh's box after it)
 keep = [k for k in args[2].split(",") if k] if len(args) > 2 else []
+# (inside views taken whole from the blend: "ViewCargo:1200,ViewPilot:1100",
+# their objects dumped as lod -resolution)
+views = {}
+for v in (args[3].split(",") if len(args) > 3 else []):
+    if ":" in v:
+        views[v.split(":")[0]] = float(v.split(":")[1])
 def kept(ob):
     n = ob.name.lower().replace(" ", "_")
     return any(n.startswith(k) for k in keep)
@@ -11080,6 +11098,10 @@ def texture(mat):
 jobs = []
 inside = []
 for ob in meshes:
+    whole = [views[c.name] for c in ob.users_collection if c.name in views]
+    if whole:
+        jobs.append((ob, -whole[0]))
+        continue
     lod = lod_of(ob)
     if lod is None:
         # (objects left in the scene: the first LOD's, if they look like it)
@@ -11146,7 +11168,7 @@ for ob, level in jobs:
     ev.to_mesh_clear()
     if mod:
         ob.modifiers.remove(mod)
-    if level < 0:
+    if level == -1:
         # (its view's own mesh's box: where the importer put that view)
         others = [o for c in ob.users_collection for o in c.objects
                   if o.type == 'MESH' and o is not ob and not kept(o) and o.get("cwr_proxy_path") is None]
@@ -11166,6 +11188,18 @@ for ob, level in jobs:
                 vs = [p.matrix_world @ v.co for v in p.data.vertices]
                 lines.append("P %s %r %r %r" % (str(p["cwr_proxy_path"]).replace(" ", "_"),
                                                 *[sum(v[i] for v in vs) / len(vs) for i in range(3)]))
+# the blend's proxies, by the resolution of the LOD they are in (its proxies'
+# collection, "<model>_LOD<n>_<resolution>m_Proxies"): X resolution path, their corners
+for p in scene.objects:
+    if p.type != 'MESH' or p.get("cwr_proxy_path") is None or len(p.data.vertices) < 3:
+        continue
+    for c in p.users_collection:
+        m = re.search(r"_LOD\d+_([0-9.]+)m_Proxies$", c.name)
+        if m:
+            vs = [p.matrix_world @ v.co for v in p.data.vertices][:3]
+            lines.append("X %s %s %s" % (m.group(1), str(p["cwr_proxy_path"]).replace(" ", "_"),
+                                         " ".join("%r %r %r" % (v.x, v.y, v.z) for v in vs)))
+            break
 with open(out, "w") as f:
     f.write("\n".join(lines) + "\n")
 for ob in scene.objects:
@@ -11183,6 +11217,85 @@ print("VEHDUMP", len(meshes), "objects")
 // turret); empties (lower case) as memory points (moved there, the stock
 // memory's, else added in these selections); the commander's machine gun's
 // object: its muzzle and bore ("usti nsv", "konec nsv"), the gun pointing ahead
+// Where the user's points (blend axes: x, y ahead, z up) lie on a stock LOD's
+// (engine axes: x, y up, z ahead): the shift laying most of a sample of each
+// object's points onto the stock's (skipping `skip`), several of its points
+// tried as the anchor (one the user moved, the next one), the best object's.
+// Returns the share of its sample on the stock's (0 none).
+float MatchShift(const std::vector<const std::vector<GR::Vec3>*>& objects,
+                 const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod::Point>& stockPoints,
+                 const std::vector<bool>& skip, GR::Vec3& shift, int* hitsOut = nullptr)
+{
+    auto key = [](float x, float y, float z)
+    {
+        return (static_cast<int64_t>(std::lround(x * 200)) & 0x1FFFFF) << 42 |
+               (static_cast<int64_t>(std::lround(y * 200)) & 0x1FFFFF) << 21 |
+               (static_cast<int64_t>(std::lround(z * 200)) & 0x1FFFFF);
+    };
+    std::unordered_set<int64_t> stock;
+    for (size_t p = 0; p < stockPoints.size(); p++)
+    {
+        if (p >= skip.size() || !skip[p])
+        {
+            stock.insert(key(stockPoints[p].x, stockPoints[p].y, stockPoints[p].z));
+        }
+    }
+    float bestShare = 0;
+    for (const auto* points : objects)
+    {
+        if (points->size() < 8)
+        {
+            continue;
+        }
+        std::vector<GR::Vec3> sample;
+        for (size_t p = 0; p < points->size(); p += std::max<size_t>(1, points->size() / 200))
+        {
+            sample.push_back((*points)[p]);
+        }
+        for (size_t a = 0; a < std::min<size_t>(sample.size(), 6); a++)
+        {
+            const GR::Vec3 anchor = sample[a * sample.size() / 6];
+            for (size_t p = 0; p < stockPoints.size(); p++)
+            {
+                if (p < skip.size() && skip[p])
+                {
+                    continue;
+                }
+                const GR::Vec3 c{stockPoints[p].x - anchor.x, stockPoints[p].y - anchor.z, stockPoints[p].z - anchor.y};
+                int hits = 0;
+                for (const GR::Vec3& q : sample)
+                {
+                    hits += stock.count(key(q.x + c.x, q.z + c.y, q.y + c.z)) ? 1 : 0;
+                }
+                const float share = static_cast<float>(hits) / sample.size();
+                if (share > bestShare && hits >= 8)
+                {
+                    bestShare = share;
+                    shift = c;
+                    if (hitsOut)
+                    {
+                        *hitsOut = hits;
+                    }
+                }
+            }
+            if (bestShare > 0.9f)
+            {
+                return bestShare;
+            }
+        }
+    }
+    return bestShare;
+}
+
+// A proxy in the blend's own coordinates: the LOD resolution it belongs to, its
+// model's path, its triangle's corners
+struct BlendProxy
+{
+    float resolution = 0;
+    std::string path;
+    GR::Vec3 corners[3];
+};
+
 struct EditedExtras
 {
     std::vector<std::pair<std::string, std::vector<std::string>>> parts;
@@ -11208,6 +11321,14 @@ struct EditedExtras
     // (a memory point in the middle of an object's box, the first LOD's: the
     // M1A2's CITV head; Point::empty the object's name's start)
     std::vector<Point> centres = {};
+    // (inside views taken whole from the blend's collections, the stock's thrown
+    // out: name and resolution, the M577's ViewCargo 1200 and ViewPilot 1100)
+    std::vector<std::pair<std::string, float>> views = {};
+    // (the crew's and the flag's places the blend's own proxies, not the stock's:
+    // in the outside LODs its first LOD's, in a view taken whole that view's)
+    bool blendProxies = false;
+    // (proxies added, in the blend's coordinates: the M577's bench seats)
+    std::vector<BlendProxy> addProxies = {};
 };
 
 // (an edited vehicle's pictures converted: "<model>|<picture's file name>", lower
@@ -11287,8 +11408,14 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             }
             keep += extras->commanderGun + "," + extras->commanderGunMount;
         }
+        std::string views;
+        for (size_t k = 0; extras && k < extras->views.size(); k++)
+        {
+            views += extras->views[k].first + ":" + std::to_string(static_cast<int>(extras->views[k].second)) + ",";
+        }
         RunBlender(blend, VehicleDumpScript, "vehicle_dump.py",
-                   {dump.string(), std::to_string(staticObject ? 1 : std::max(visualLods, 1)), keep + ","}, work);
+                   {dump.string(), std::to_string(staticObject ? 1 : std::max(visualLods, 1)), keep + ",", views + ","},
+                   work);
     }
     catch (const std::exception& e)
     {
@@ -11320,6 +11447,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     std::vector<Object> objects;
     std::map<int, std::pair<std::string, std::string>> textures;
     std::map<std::string, GR::Vec3> empties; // (lower case)
+    std::vector<BlendProxy> blendProxies;
     {
         std::ifstream in(dump);
         std::string line;
@@ -11355,6 +11483,20 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                     GR::Vec3 p;
                     ls >> name >> p.x >> p.y >> p.z;
                     empties[Lower(name)] = p;
+                    break;
+                }
+                case 'X':
+                {
+                    BlendProxy proxy;
+                    ls >> proxy.resolution >> proxy.path;
+                    for (auto& c : proxy.corners)
+                    {
+                        ls >> c.x >> c.y >> c.z;
+                    }
+                    if (ls)
+                    {
+                        blendProxies.push_back(proxy);
+                    }
                     break;
                 }
                 case 'Q':
@@ -11566,62 +11708,23 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             // middle is off where the stock LOD has points the import has not, and
             // the crew, the hatches' hinges and the turrets' axes (the stock's
             // memory and proxies) then stand off the user's mesh)
-            const Object* largest = nullptr;
+            std::vector<const std::vector<GR::Vec3>*> candidates;
             for (const Object* o : mine)
             {
-                largest = !largest || o->points.size() > largest->points.size() ? o : largest;
+                if (o->points.size() > 50)
+                {
+                    candidates.push_back(&o->points);
+                }
             }
-            if (largest && largest->points.size() > 50)
+            GR::Vec3 matched = firstCentre;
+            const float share = candidates.empty() ? 0 : MatchShift(candidates, lod.points, proxyPoint, matched);
+            std::cout << "  " << label << ": " << static_cast<int>(share * 100)
+                      << " % of its objects' points on the stock first LOD's at " << matched.x << " " << matched.y << " "
+                      << matched.z << " (its box's middle " << firstCentre.x << " " << firstCentre.y << " "
+                      << firstCentre.z << ")" << std::endl;
+            if (share >= 0.2f)
             {
-                auto key = [](float x, float y, float z)
-                {
-                    return std::to_string(static_cast<long long>(std::lround(x * 200))) + "," +
-                           std::to_string(static_cast<long long>(std::lround(y * 200))) + "," +
-                           std::to_string(static_cast<long long>(std::lround(z * 200)));
-                };
-                std::set<std::string> stock;
-                for (size_t p = 0; p < lod.points.size(); p++)
-                {
-                    if (!proxyPoint[p])
-                    {
-                        stock.insert(key(lod.points[p].x, lod.points[p].y, lod.points[p].z));
-                    }
-                }
-                std::vector<GR::Vec3> sample;
-                const size_t step = std::max<size_t>(1, largest->points.size() / 300);
-                for (size_t p = 0; p < largest->points.size(); p += step)
-                {
-                    sample.push_back(largest->points[p]);
-                }
-                int best = 0;
-                GR::Vec3 bestShift = firstCentre;
-                const GR::Vec3 first = sample.front();
-                for (size_t p = 0; p < lod.points.size(); p++)
-                {
-                    if (proxyPoint[p])
-                    {
-                        continue;
-                    }
-                    const GR::Vec3 c{lod.points[p].x - first.x, lod.points[p].y - first.z, lod.points[p].z - first.y};
-                    int hits = 0;
-                    for (const GR::Vec3& q : sample)
-                    {
-                        hits += stock.count(key(q.x + c.x, q.z + c.y, q.y + c.z)) ? 1 : 0;
-                    }
-                    if (hits > best)
-                    {
-                        best = hits;
-                        bestShift = c;
-                    }
-                }
-                std::cout << "  " << label << ": " << best << " of " << sample.size() << " of "
-                          << largest->name << "'s points on the stock first LOD's at " << bestShift.x << " "
-                          << bestShift.y << " " << bestShift.z << " (its box's middle " << firstCentre.x << " "
-                          << firstCentre.y << " " << firstCentre.z << ")" << std::endl;
-                if (best * 2 > static_cast<int>(sample.size()))
-                {
-                    firstCentre = bestShift;
-                }
+                firstCentre = matched;
             }
         }
         const GR::Vec3 centre = firstCentre;
@@ -11736,10 +11839,35 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                 out.faces.push_back(std::move(face));
             }
         }
+        // the blend's own proxies (its first LOD's), in place of the stock's
+        if (extras && extras->blendProxies)
+        {
+            std::map<std::string, int> count;
+            for (const BlendProxy& p : blendProxies)
+            {
+                if (p.resolution >= 1)
+                {
+                    continue;
+                }
+                char name[256];
+                std::snprintf(name, sizeof(name), "proxy:%s.%02d", p.path.c_str(), ++count[Lower(p.path)]);
+                const int first = static_cast<int>(out.points.size());
+                MLOD::WriterFace face;
+                for (int k = 0; k < 3; k++)
+                {
+                    out.points.push_back({p.corners[k].x + centre.x, p.corners[k].z + centre.y, p.corners[k].y + centre.z, 0});
+                    weights.emplace_back();
+                    weights.back()[selection(name)] = 1.0f;
+                    out.normals.push_back({0, 1, 0});
+                    face.vertices.push_back({first + k, static_cast<int>(out.normals.size()) - 1, 0, 0});
+                }
+                out.faces.push_back(std::move(face));
+            }
+        }
         // the stock proxies (the crew, the flag)
         for (const auto& sel : lod.selections)
         {
-            if (Lower(sel.name).rfind("proxy:", 0) != 0)
+            if (Lower(sel.name).rfind("proxy:", 0) != 0 || (extras && extras->blendProxies))
             {
                 continue;
             }
@@ -11809,9 +11937,174 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     // an inside view's objects (the M1A2's commander's screens): into the stock
     // view of their resolution, placed as the importer put that view (its own
     // mesh's box against the stock view's), their own selections
+    // the inside views taken whole from the blend: the stock view's shapes
+    // thrown out, the blend's in, placed as the importer put that view (the shift
+    // laying most of one of its objects' points onto the stock view's: what the
+    // user left of the stock interior), its proxies the blend's and the added
+    for (size_t v = 0; extras && replaced > 0 && v < extras->views.size(); v++)
+    {
+        const float resolution = extras->views[v].second;
+        MLOD::WriterLod* view = nullptr;
+        for (auto& lod : lods)
+        {
+            view = std::fabs(lod.resolution - resolution) < 1 ? &lod : view;
+        }
+        if (!view)
+        {
+            std::cerr << "  warning: " << label << ": no stock view " << resolution << std::endl;
+            continue;
+        }
+        std::vector<const Object*> parts;
+        for (const Object& o : objects)
+        {
+            if (o.lod < -1.5f && std::fabs(-o.lod - resolution) < 1)
+            {
+                parts.push_back(&o);
+            }
+        }
+        if (parts.empty())
+        {
+            continue;
+        }
+        std::vector<bool> proxyPoint(view->points.size(), false);
+        for (const auto& sel : view->selections)
+        {
+            if (Lower(sel.name).rfind("proxy:", 0) == 0)
+            {
+                for (size_t p = 0; p < sel.pointWeights.size() && p < proxyPoint.size(); p++)
+                {
+                    proxyPoint[p] = proxyPoint[p] || sel.pointWeights[p] > 0;
+                }
+            }
+        }
+        GR::Vec3 shift = usedCentre;
+        std::vector<const std::vector<GR::Vec3>*> candidates;
+        for (const Object* o : parts)
+        {
+            candidates.push_back(&o->points);
+        }
+        // (left as the stock's, nearly all its points on the stock's: where the
+        // stock has it; rebuilt, the user's parts set where the user put them
+        // against the hull in the blend: the first LOD's placement)
+        const float bestShare = MatchShift(candidates, view->points, proxyPoint, shift);
+        const std::string bestName = bestShare >= 0.9f ? "the stock's own" : "the hull (the user's placing)";
+        if (bestShare < 0.9f)
+        {
+            shift = usedCentre;
+        }
+        std::cout << "  " << label << ": the view " << resolution << " from the blend (" << parts.size()
+                  << " objects), placed by " << bestName << " (" << static_cast<int>(bestShare * 100)
+                  << " % of the best's points on the stock's, at " << shift.x << " " << shift.y << " " << shift.z << ")"
+                  << std::endl;
+        MLOD::WriterLod out;
+        out.resolution = view->resolution;
+        out.properties = view->properties;
+        std::map<std::string, int> selectionOf;
+        auto selection = [&](const std::string& name)
+        {
+            auto it = selectionOf.find(name);
+            if (it == selectionOf.end())
+            {
+                MLOD::WriterSelection sel;
+                sel.name = name;
+                out.selections.push_back(sel);
+                it = selectionOf.emplace(name, static_cast<int>(out.selections.size()) - 1).first;
+            }
+            return it->second;
+        };
+        std::vector<std::map<int, float>> weights;
+        for (const Object* o : parts)
+        {
+            const int base = static_cast<int>(out.points.size());
+            for (size_t i = 0; i < o->points.size(); i++)
+            {
+                const GR::Vec3& p = o->points[i];
+                out.points.push_back({p.x + shift.x, p.z + shift.y, p.y + shift.z, 0});
+                weights.emplace_back();
+                for (const auto& [g, w] : o->weights[i])
+                {
+                    if (g < static_cast<int>(o->groups.size()) && o->groups[g].rfind("proxy:", 0) != 0)
+                    {
+                        weights.back()[selection(o->groups[g])] = w;
+                    }
+                }
+            }
+            for (const Face& f : o->faces)
+            {
+                MLOD::WriterFace face;
+                face.texture = f.texture >= 0 ? textureOf(f.texture) : "";
+                face.flags = f.flags;
+                for (const Corner& c : f.c)
+                {
+                    out.normals.push_back({c.n[0], c.n[2], c.n[1]});
+                    face.vertices.push_back({base + c.vertex, static_cast<int>(out.normals.size()) - 1, c.u, 1.0f - c.v});
+                }
+                out.faces.push_back(std::move(face));
+            }
+        }
+        std::map<std::string, int> count;
+        int proxies = 0;
+        auto addProxy = [&](const BlendProxy& p)
+        {
+            char name[256];
+            std::snprintf(name, sizeof(name), "proxy:%s.%02d", p.path.c_str(), ++count[Lower(p.path)]);
+            const int first = static_cast<int>(out.points.size());
+            MLOD::WriterFace face;
+            for (int k = 0; k < 3; k++)
+            {
+                out.points.push_back({p.corners[k].x + shift.x, p.corners[k].z + shift.y, p.corners[k].y + shift.z, 0});
+                weights.emplace_back();
+                weights.back()[selection(name)] = 1.0f;
+                out.normals.push_back({0, 1, 0});
+                face.vertices.push_back({first + k, static_cast<int>(out.normals.size()) - 1, 0, 0});
+            }
+            out.faces.push_back(std::move(face));
+            proxies++;
+        };
+        for (const BlendProxy& p : blendProxies)
+        {
+            if (std::fabs(p.resolution - resolution) < 1)
+            {
+                addProxy(p);
+            }
+        }
+        for (const BlendProxy& p : extras->addProxies)
+        {
+            if (std::fabs(p.resolution - resolution) < 1)
+            {
+                addProxy(p);
+            }
+        }
+        for (auto& sel : out.selections)
+        {
+            sel.pointWeights.assign(out.points.size(), 0.0f);
+            sel.faces.assign(out.faces.size(), false);
+        }
+        for (size_t p = 0; p < weights.size(); p++)
+        {
+            for (const auto& [n, w] : weights[p])
+            {
+                out.selections[n].pointWeights[p] = std::clamp(w, 0.0f, 1.0f);
+            }
+        }
+        for (size_t fi = 0; fi < out.faces.size(); fi++)
+        {
+            for (auto& sel : out.selections)
+            {
+                bool all = !out.faces[fi].vertices.empty();
+                for (const auto& vx : out.faces[fi].vertices)
+                {
+                    all = all && sel.pointWeights[vx.point] > 0;
+                }
+                sel.faces[fi] = all;
+            }
+        }
+        std::cout << "  " << label << ": the view " << resolution << ": " << proxies << " proxies" << std::endl;
+        *view = std::move(out);
+    }
     for (const Object& o : objects)
     {
-        if (o.lod >= 0 || !extras || replaced == 0)
+        if (o.lod >= 0 || o.lod < -1.5f || !extras || replaced == 0)
         {
             continue;
         }
@@ -12313,7 +12606,8 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     return true;
 }
 bool GUralCmdBuilt = false, GTruck5tCmdBuilt = false, GBrm1Built = false, GSandbagsBuilt = false,
-     GCamoMgBuilt = false, GT80Built = false, GM60Built = false, GM1A1Built = false, GM1A2Built = false;
+     GCamoMgBuilt = false, GT80Built = false, GM60Built = false, GM1A1Built = false, GM1A2Built = false,
+     GM577Built = false;
 
 // The M60A1 with the user's M85 in its commander's cupola (m60.blend:
 // M85_HMG): turning with the cupola, elevating on its gun axis; its muzzle and
@@ -12360,6 +12654,33 @@ const EditedExtras M1A2Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenve
                               {{"commandercupola", {"otocvez", "otocvelitele"}}, {"citv_sight", {"otocvez", "otoccitv"}}},
                               {{"citv_screens", 1200.0f}},
                               {{"citv_sight", "citv", {"otocvez", "otoccitv"}}, {"citv_sight", "osacitv", {"otocvez"}}}};
+
+// The M577 command post (m577_Command.blend, from the M113 ambulance): two whole
+// vehicles, stowed (driven) and deployed (the tent, the net, the mast, the
+// table, the radio, the chairs: Transport's deploy), m577_stowed and
+// m577_deployed; its inside views the blend's own (the commander's station on
+// the right, the bench on the left), the crew where the blend has them; three
+// on the left bench, the stock M113's bench seats (cargo) as they sit against
+// its interior in the blend
+const EditedExtras M577Extras{{{"antenna_deployed", {"m577_deployed"}},
+                               {"netdeployed", {"m577_deployed"}},
+                               {"mutt_vysilacka", {"m577_deployed"}},
+                               {"stulsuplikmapa", {"m577_deployed"}},
+                               {"zidla", {"m577_deployed"}}},
+                              {},
+                              "",
+                              {},
+                              "",
+                              {},
+                              "",
+                              {{"m577_command_deployed", {"m577_deployed"}}, {"m577_command_stowed", {"m577_stowed"}}},
+                              {},
+                              {},
+                              {{"ViewCargo", 1200.0f}, {"ViewPilot", 1100.0f}},
+                              true,
+                              {{1200.0f, "cargo", {{0.5970f, 0.2915f, 0.1192f}, {0.4923f, 0.2915f, -1.8780f}, {1.0066f, -0.5657f, -1.9050f}}},
+                               {1200.0f, "cargo", {{0.6784f, 0.8400f, 0.1384f}, {0.6086f, 0.8400f, -1.8604f}, {1.5643f, 0.5477f, -1.8938f}}},
+                               {1200.0f, "cargo", {{0.5850f, 1.4187f, 0.1157f}, {1.6536f, 1.4536f, -1.8482f}, {0.6548f, 1.4187f, -1.8830f}}}}};
 
 // The BRM-1K's radar (stowed and up) and the antenna on its turret turning
 // with the turret
@@ -12819,6 +13140,8 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                                     {}, false, &M1A1Extras);
     GM1A2Built = BuildEditedVehicle(cwaDir, data3d, staging, "m1a2_abrams.blend", "", "m1_abrams", "gr_m1a2", "M1A2",
                                     {}, false, &M1A2Extras);
+    GM577Built = BuildEditedVehicle(cwaDir, data3d, staging, "m577_Command.blend", "", "m113_ambulance", "gr_m577",
+                                    "M577", {}, false, &M577Extras);
     // the sandbag wall and the camouflaged MG position (the stock small shed's,
     // edited: statics of their own)
     GSandbagsBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
@@ -19906,7 +20229,12 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     }
     cfg << "};\n\t};\n";
     cfg << "\tclass Tank: Vehicle\n\t{\n\t};\n\tclass t72: Tank\n\t{\n\t\tsectionsInherit=\"Tank\";\n"
-           "\t\tsections[]={\"nsv_in\",\"nsv_out\",\"cupola_in\",\"cupola_out\"};\n\t};\n";
+           "\t\tsections[]={\"nsv_in\",\"nsv_out\",\"cupola_in\",\"cupola_out\",\"ammobox\"";
+    for (int n = 1; n <= 16; n++)
+    {
+        cfg << ",\"round" << n << "\"";
+    }
+    cfg << "};\n\t};\n";
     // the parts of the weapons with attachments: hidden by sections of their own
     for (const auto& [weapon, parts] : GBlendParts)
     {
@@ -21244,6 +21572,8 @@ void SetupMod(CLI::App& gr)
                                        {}, false, &M1A1Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "m1a2_abrams.blend", "", "m1_abrams", "gr_m1a2", "M1A2",
                                        {}, false, &M1A2Extras);
+                    BuildEditedVehicle(cwaDir, out, staging, "m577_Command.blend", "", "m113_ambulance", "gr_m577",
+                                       "M577", {}, false, &M577Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
                                        "gr_sandbags", "Sandbags", {}, true);
                     BuildEditedVehicle(cwaDir, out, staging, "Camo_MG_position.blend", "", "pristresek_mensi",
@@ -22828,6 +23158,20 @@ void SetupMod(CLI::App& gr)
                                      "\t\tdeployShow[]={\"truck5tcmd_deployed\"};\n"
                                      "\t\tdeployHide[]={\"truck5tcmd_collapsed\"};\n\t\tdeployTime=60;\n\t};\n";
                         }
+                        // the M577 command post: driven stowed, set up deployed (the tent, its
+                        // station, its mast; not driven then); its driver and three on the
+                        // left bench (not the ambulance's medics and casualty, no healing)
+                        if (GM577Built)
+                        {
+                            final << "\tclass M113Ambul: M113\n\t{\n\t};\n"
+                                     "\tclass GR_M577: M113Ambul\n\t{\n\t\tscope=2;\n"
+                                     "\t\tdisplayName=\"M577 command post\";\n\t\tmodel=\"gr_m577\";\n"
+                                     "\t\tattendant=0;\n\t\ttransportSoldier=3;\n"
+                                     "\t\tcargoAction[]={\"ManActShipCargo\",\"ManActShipCargo\",\"ManActShipCargo\"};\n"
+                                     "\t\tcargoIsCoDriver[]={0,0,0};\n\t\tcost=400000;\n\t\tstrategicAsset=1;\n"
+                                     "\t\tdeployShow[]={\"m577_deployed\"};\n"
+                                     "\t\tdeployHide[]={\"m577_stowed\"};\n\t\tdeployTime=60;\n\t};\n";
+                        }
                         // the sandbag wall and the camouflaged MG position: objects (a low
                         // mount MG placed in the position, a gun of its own)
                         if (GSandbagsBuilt || GCamoMgBuilt)
@@ -23254,6 +23598,10 @@ void SetupMod(CLI::App& gr)
                         if (GT80Built)
                         {
                             final << "\tclass gr_t80: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\",\"ammobox\",\"round1\",\"round2\",\"round3\",\"round4\",\"round5\",\"round6\",\"round7\",\"round8\",\"round9\",\"round10\",\"round11\",\"round12\",\"round13\",\"round14\",\"round15\",\"round16\"};\n\t};\n";
+                        }
+                        if (GM577Built)
+                        {
+                            final << "\tclass gr_m577: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\",\"m577_stowed\",\"m577_deployed\"};\n\t};\n";
                         }
                         for (const char* m1 : {"gr_m1a1", "gr_m1a2"})
                         {

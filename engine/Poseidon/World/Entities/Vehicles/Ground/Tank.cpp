@@ -2006,7 +2006,10 @@ void Tank::Animate(int level)
     {
         const int selected = beltSlot >= 0 ? beltSlot : SelectedWeapon() >= 0 ? SelectedWeapon() : 0;
         const Magazine* magazine = selected < NMagazineSlots() ? GetMagazineSlot(selected)._magazine.GetRef() : nullptr;
-        const bool changing = !magazine || magazine->_reloadMagazine > 0;
+        // (the T-72's: its working gun's box and belt only while he is out at it,
+        // the gun stowed otherwise)
+        const bool stowed = type->_nsvOut.GetSelection(level) >= 0 && !(!IsCommanderHidden() && Commander());
+        const bool changing = !magazine || magazine->_reloadMagazine > 0 || stowed;
         const int left = magazine ? static_cast<int>(magazine->_ammo) : 0;
         if (std::getenv("GPDBG_BELT") && level == 0)
         {

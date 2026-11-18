@@ -891,6 +891,15 @@ void AnimationSection::Hide(LODShape* shape, int level) const
         ShapeSection& ss = lShape->GetSection(sec);
         ss.properties.OrSpecial(IsHidden);
     }
+    if (std::getenv("GPDBG_HIDE"))
+    {
+        static int logged = 0;
+        if (logged++ < 20)
+        {
+            LOG_INFO(AI, "GPDBG hide {} level {}: {} of {} faces, {} of {} sections", (const char*)sel.Name(), level,
+                     faces.Size(), lShape->NFaces(), sel.NSections(), lShape->NSections());
+        }
+    }
 }
 
 void AnimationSection::Unhide(LODShape* shape, int level) const
