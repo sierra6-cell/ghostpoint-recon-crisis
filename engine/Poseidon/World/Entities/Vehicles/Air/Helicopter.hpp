@@ -184,6 +184,11 @@ class Helicopter: public Transport
 	Vector3 _breakOffAway = VZero;
 	int _breakOffs = 0;
 	float _airDefenceCheck = 0;
+	// (the damage it had a while ago: shot up in the fight, it breaks away)
+	float _damageMark = 0, _damageMarkTime = 0;
+	// (holding off a gun vehicle it outranges: hovering there, its nose on it)
+	Vector3 _holdFacing = VZero;
+	float _holdUntil = 0;
 	float _ammoHitSeen = 0; // its ammunition's damage already taken out of its magazines
 	SmokeSource _leakSmoke, _damageSmoke;
 	bool _trailsReady = false;

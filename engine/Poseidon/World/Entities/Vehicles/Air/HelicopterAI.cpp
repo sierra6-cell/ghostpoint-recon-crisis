@@ -1501,10 +1501,92 @@ void HelicopterAuto::FindStopPosition()
     _stopPosition = bestPos;
 }
 
+namespace
+{
+// How far an enemy's guns reach a helicopter (its cannon, its heavy machine
+// gun; its missiles not counted: an ATGM's no match for a moving gunship), 0
+// none; and whether it is real air defence (an AA missile, an AA gun's vehicle)
+float GunReach(const EntityAI* who, bool& airDefence)
+{
+    airDefence = false;
+    float reach = 0;
+    const char* name = who->GetType()->GetName();
+    std::string lower = name ? name : "";
+    for (char& c : lower)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    if (lower.rfind("zsu", 0) == 0 || lower.rfind("vulcan", 0) == 0 || lower.find("shilka") != std::string::npos ||
+        lower.find("tunguska") != std::string::npos)
+    {
+        airDefence = true;
+    }
+    for (int i = 0; i < who->NMagazineSlots(); i++)
+    {
+        const Magazine* magazine = who->GetMagazineSlot(i)._magazine;
+        const WeaponModeType* mode = who->GetWeaponMode(i);
+        const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+        if (!ammo || !magazine || magazine->_ammo <= 0)
+        {
+            continue;
+        }
+        if (ammo->_simulation == AmmoShotMissile && ammo->airLock)
+        {
+            airDefence = true; // (a SAM)
+        }
+        else if (ammo->_simulation == AmmoShotBullet || ammo->_simulation == AmmoShotShell)
+        {
+            reach = std::max(reach, ammo->hit >= 20 ? EffectTuning::HeliGunReachCannon
+                                    : ammo->hit >= 12 ? EffectTuning::HeliGunReachHMG
+                                                      : 0.0f);
+        }
+    }
+    return reach;
+}
+
+// Whether it has guided missiles left to fire from beyond a gun's reach
+bool HasGuidedMissiles(const EntityAI* self)
+{
+    for (int i = 0; i < self->NMagazineSlots(); i++)
+    {
+        const Magazine* magazine = self->GetMagazineSlot(i)._magazine;
+        const WeaponModeType* mode = self->GetWeaponMode(i);
+        const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+        if (ammo && magazine && magazine->_ammo > 0 && ammo->_simulation == AmmoShotMissile &&
+            (ammo->manualControl || ammo->irLock || ammo->laserLock) && !ammo->airLock)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+} // namespace
+
 bool HelicopterAuto::StandOff(AIUnit* unit)
 {
     using namespace EffectTuning;
     const float now = Glob.time.toFloat();
+    // badly hurt: out of the fight for good
+    if (_breakOffs == 0 && GetTotalDammage() >= HeliRetreatTotal)
+    {
+        _breakOffs = 1;
+        _breakOffAway = Position() - _lastAttacker;
+        _breakOffUntil = now + HeliRetreatFor;
+        LOG_INFO(AI, "{}: badly damaged ({:.2f}), leaves the fight", (const char*)GetDebugName(), GetTotalDammage());
+    }
+    // shot up in the fight: a break away from whoever does it, then back
+    if (now - _damageMarkTime > HeliThreatenedWindow)
+    {
+        if (GetTotalDammage() - _damageMark >= HeliThreatenedDamage && now >= _breakOffUntil)
+        {
+            _breakOffAway = Position() - _lastAttacker;
+            _breakOffUntil = now + HeliThreatenedFor;
+            LOG_INFO(AI, "{}: under fire ({:.2f} in {:.0f} s), breaks away", (const char*)GetDebugName(),
+                     GetTotalDammage() - _damageMark, HeliThreatenedWindow);
+        }
+        _damageMark = GetTotalDammage();
+        _damageMarkTime = now;
+    }
     // a part damaged (a rotor, the engine, the avionics): out of the fight,
     // away from whoever did it
     if (_breakOffs == 0 &&
@@ -1536,16 +1618,68 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
             const bool emplaced = kind->IsKindOf(VehicleTypes.New("M2StaticMG"));
             const bool man = kind->IsKindOf(GWorld->Preloaded(VTypeMan));
             const bool launcher = kind->IsKindOf(VehicleTypes.New("SoldierEAA")) || kind->IsKindOf(VehicleTypes.New("SoldierWAA"));
-            const float range = air >= AirDefenceStrong && !emplaced && (!man || launcher) ? AirDefenceStrongRange : 0;
-            if (range > 0 && t->AimingPosition().DistanceXZ2(Position()) < Square(range))
+            if (emplaced || (man && !launcher) || air < AirDefenceStrong)
+            {
+                continue;
+            }
+            // real air defence: kept well away; a gun vehicle (an IFV's cannon):
+            // beyond its reach while there are missiles to outrange it with
+            bool sam = launcher;
+            const float reach = GunReach(who, sam);
+            const float dist = t->AimingPosition().DistanceXZ(Position());
+            float range = AirDefenceStrongRange;
+            float hold = 15;
+            if (!sam)
+            {
+                if (reach <= 0)
+                {
+                    continue;
+                }
+                range = reach;
+                hold = HasGuidedMissiles(this) ? HeliStandOffFor : 15.0f;
+            }
+            else
+            {
+                range = std::max(AirDefenceStrongRange, reach);
+            }
+            // (its guns' reach, with missiles to outrange them: no nearer, hovering
+            // with its nose on it while the gunner fires; well inside it, back out)
+            if (!sam && hold == HeliStandOffFor && dist < range + HeliHoldBand && dist > range * HeliHoldInner)
+            {
+                if (now >= _holdUntil)
+                {
+                    LOG_INFO(AI, "{}: holds off {} at {:.0f} m (its guns {:.0f} m), its missiles to fire",
+                             (const char*)GetDebugName(), (const char*)who->GetType()->GetName(), dist, range);
+                }
+                _holdFacing = t->AimingPosition() - Position();
+                _holdUntil = now + 2;
+                break;
+            }
+            if (dist < range)
             {
                 _breakOffAway = Position() - t->AimingPosition();
-                _breakOffUntil = now + 15;
-                LOG_INFO(AI, "{}: keeps away from air defence {:.0f} m off ({}, air threat {:.2f})", (const char*)GetDebugName(),
-                         t->AimingPosition().DistanceXZ(Position()), (const char*)who->GetType()->GetName(), air);
+                _breakOffUntil = now + hold;
+                LOG_INFO(AI, "{}: keeps out of {} reach, {:.0f} m off ({}, {:.0f} m)", (const char*)GetDebugName(),
+                         sam ? "air defence's" : "its guns'", dist, (const char*)who->GetType()->GetName(), range);
                 break;
             }
         }
+    }
+    if (now >= _breakOffUntil && now < _holdUntil)
+    {
+        // hovering where it is, turned to face it (the gunner's missiles on their way)
+        Vector3 facing = _holdFacing;
+        facing[1] = 0;
+        if (facing.SquareSize() > 1)
+        {
+            _pilotHeading = atan2(facing.X(), facing.Z());
+        }
+        _pilotSpeedHelper = true;
+        _pilotDirHelper = true;
+        _pilotHeightHelper = true;
+        _pilotSpeed = VZero;
+        _pilotHeight = 60;
+        return true;
     }
     if (now >= _breakOffUntil)
     {

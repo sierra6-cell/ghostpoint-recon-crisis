@@ -200,6 +200,22 @@ constexpr float AircraftDamageToMen = 0.5f;
 // engine or the avionics at HeliRetreatDamage or more.
 constexpr float AirDefenceStrong = 0.8f, AirDefenceStrongRange = 1000.0f;
 constexpr float HeliRetreatDamage = 0.3f, HeliRetreatFor = 600.0f;
+// Not the guns: an armoured vehicle's cannon or machine gun (a BMP-2's 30 mm, a
+// Bradley's 25 mm) kept beyond its reach (HeliGunReachCannon, HeliGunReachHMG,
+//) while the helicopter has guided missiles to fire
+// from out there, a short swing away (HeliStandOffFor) when it comes inside;
+// without them, kept at bay as air defence. Only real air defence (an AA
+// missile, an AA gun's vehicle, an AA soldier) drives it off on sight. Shot up
+// in the fight (HeliThreatenedDamage taken within HeliThreatenedWindow
+// seconds) it breaks away for HeliThreatenedFor seconds and comes back; at
+// HeliRetreatTotal of damage it leaves for good.
+constexpr float HeliGunReachCannon = 2000.0f, HeliGunReachHMG = 1500.0f;
+constexpr float HeliStandOffFor = 6.0f;
+// (held at the edge: within HeliHoldBand outside the guns' reach down to
+// HeliHoldInner of it it hovers there; nearer, it backs off)
+constexpr float HeliHoldBand = 500.0f, HeliHoldInner = 0.55f;
+constexpr float HeliThreatenedDamage = 0.12f, HeliThreatenedWindow = 4.0f, HeliThreatenedFor = 20.0f;
+constexpr float HeliRetreatTotal = 0.5f;
 // An enemy's IR laser (a PEQ-2 on) seen through night vision: by a man wearing
 // his goggles who can see the beam within LaserSeenRange m; his group goes on
 // alert and searches round where it came from (as far off as

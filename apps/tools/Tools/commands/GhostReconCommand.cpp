@@ -15775,20 +15775,22 @@ const char* GuidedWeaponsConfig =
 // the turret held, the gunner's aim alone steering it).
 const char* GuidedAmmoConfig =
     // (the AH-64's Hellfires at a helicopter slower than 45 m/s too: slowAirLock)
-    "\tclass Hellfire: AT3\n\t{\n\t\tmclos=0;\n\t\tslowAirLock=45;\n\t};\n"
+    // (and fired from as far as the real ones are aimed: the AI fires within maxRange,
+    // the stock's 500 to 1,500 m drew the gunships into the guns they outrange)
+    "\tclass Hellfire: AT3\n\t{\n\t\tmclos=0;\n\t\tslowAirLock=45;\n\t\tminRange=500;\n\t\tminRangeProbab=0.6;\n\t\tmidRange=3000;\n\t\tmidRangeProbab=0.9;\n\t\tmaxRange=6000;\n\t\tmaxRangeProbab=0.6;\n\t};\n"
     "\tclass GR_MalyutkaAmmo: AT3\n\t{\n\t\tmclos=1;\n\t\tmanualControl=1;\n\t\tirLock=0;\n\t\tmaxControlRange=3000;\n"
     "\t\tmaxSpeed=120;\n\t\tmaneuvrability=4;\n\t};\n"
     "\tclass GR_SpigotAmmo: AT3\n\t{\n\t\thit=600;\n\t\tmclos=0;\n\t\tmanualControl=1;\n\t\tirLock=0;\n"
-    "\t\tmaxControlRange=2500;\n\t\tmaxSpeed=185;\n\t\tmaneuvrability=8;\n\t};\n"
+    "\t\tmaxControlRange=2500;\n\t\tmaxSpeed=185;\n\t\tmaneuvrability=8;\n\t\tminRange=100;\n\t\tminRangeProbab=0.6;\n\t\tmidRange=1500;\n\t\tmidRangeProbab=0.9;\n\t\tmaxRange=2500;\n\t\tmaxRangeProbab=0.6;\n\t};\n"
     "\tclass GR_TOWAmmo: Hellfire\n\t{\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n\t\tmaxControlRange=3750;\n\t\twobble=0.3;\n"
     // (steered gently: at 10 it weaved up and down about the sight line)
-    "\t\tmaxSpeed=280;\n\t\tmaneuvrability=8;\n\t};\n"
+    "\t\tmaxSpeed=280;\n\t\tmaneuvrability=8;\n\t\tminRange=200;\n\t\tminRangeProbab=0.6;\n\t\tmidRange=2000;\n\t\tmidRangeProbab=0.9;\n\t\tmaxRange=3750;\n\t\tmaxRangeProbab=0.6;\n\t};\n"
     "\tclass GR_SvirAmmo: Hellfire\n\t{\n\t\thit=700;\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n"
     // (at helicopters slower than 45 m/s too: slowAirLock)
     "\t\tslowAirLock=45;\n"
-    "\t\tmaxControlRange=4000;\n\t\tmaxSpeed=350;\n\t\tmaneuvrability=10;\n\t};\n"
+    "\t\tmaxControlRange=4000;\n\t\tmaxSpeed=350;\n\t\tmaneuvrability=10;\n\t\tminRange=300;\n\t\tminRangeProbab=0.6;\n\t\tmidRange=2500;\n\t\tmidRangeProbab=0.9;\n\t\tmaxRange=4000;\n\t\tmaxRangeProbab=0.6;\n\t};\n"
     "\tclass AT6: Hellfire\n\t{\n\t\tirLock=0;\n\t\tlaserLock=0;\n\t\tmanualControl=1;\n\t\tmaxControlRange=5000;\n"
-    "\t\tmaxSpeed=400;\n\t\tmaneuvrability=10;\n\t};\n";
+    "\t\tmaxSpeed=400;\n\t\tmaneuvrability=10;\n\t\tminRange=400;\n\t\tminRangeProbab=0.6;\n\t\tmidRange=2500;\n\t\tmidRangeProbab=0.9;\n\t\tmaxRange=5000;\n\t\tmaxRangeProbab=0.6;\n\t};\n";
 
 const char* M203RoundsConfig =
     "\tclass GR_M203Smoke: GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
