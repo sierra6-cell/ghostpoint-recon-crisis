@@ -11329,6 +11329,10 @@ struct EditedExtras
     bool blendProxies = false;
     // (proxies added, in the blend's coordinates: the M577's bench seats)
     std::vector<BlendProxy> addProxies = {};
+    // (stock inside views whose outside faces (textures the first LOD has too:
+    // the hull seen from the driver's seat) are lit from inside: their normals
+    // turned outward, away from the hull's middle; the M1s' driver's view, 1100)
+    std::vector<float> outsideNormals = {};
 };
 
 // (an edited vehicle's pictures converted: "<model>|<picture's file name>", lower
@@ -11933,6 +11937,66 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         }
         lod = std::move(out);
         replaced++;
+    }
+    // stock inside views' outside faces lit as outside: their normals the faces'
+    // own, turned away from the hull's middle (the stock ones pointed in)
+    for (size_t v = 0; extras && replaced > 0 && v < extras->outsideNormals.size(); v++)
+    {
+        MLOD::WriterLod* view = nullptr;
+        const MLOD::WriterLod* first = nullptr;
+        for (auto& lod : lods)
+        {
+            view = std::fabs(lod.resolution - extras->outsideNormals[v]) < 1 ? &lod : view;
+            first = !first && lod.resolution < 900 ? &lod : first;
+        }
+        if (!view || !first)
+        {
+            continue;
+        }
+        std::set<std::string> outside;
+        GR::Vec3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+        for (const auto& f : first->faces)
+        {
+            outside.insert(Lower(f.texture));
+            for (const auto& vx : f.vertices)
+            {
+                const auto& p = first->points[vx.point];
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            }
+        }
+        const GR::Vec3 middle{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
+        int turned = 0;
+        for (auto& f : view->faces)
+        {
+            if (f.vertices.size() < 3 || f.texture.empty() || !outside.count(Lower(f.texture)))
+            {
+                continue;
+            }
+            const auto& a = view->points[f.vertices[0].point];
+            const auto& b = view->points[f.vertices[1].point];
+            const auto& c = view->points[f.vertices[2].point];
+            const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, wx = c.x - a.x, wy = c.y - a.y, wz = c.z - a.z;
+            float nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx;
+            const float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (len < 1e-9f)
+            {
+                continue;
+            }
+            nx /= len, ny /= len, nz /= len;
+            if (nx * (a.x - middle.x) + ny * (a.y - middle.y) + nz * (a.z - middle.z) < 0)
+            {
+                nx = -nx, ny = -ny, nz = -nz;
+            }
+            for (auto& vx : f.vertices)
+            {
+                view->normals.push_back({nx, ny, nz});
+                vx.normal = static_cast<int>(view->normals.size()) - 1;
+            }
+            turned++;
+        }
+        std::cout << "  " << label << ": the view " << extras->outsideNormals[v] << ": " << turned
+                  << " outside faces lit from outside" << std::endl;
     }
     // an inside view's objects (the M1A2's commander's screens): into the stock
     // view of their resolution, placed as the importer put that view (its own
@@ -12634,7 +12698,14 @@ const EditedExtras M1A1Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenve
                               {"otocvez", "otocvelitele", "otochlavenvelitele"},
                               "",
                               {"otocvelitele", "otochlavenvelitele"},
-                              "m1_abrams_lod"};
+                              "m1_abrams_lod",
+                              {},
+                              {},
+                              {},
+                              {},
+                              false,
+                              {},
+                              {1100.0f}};
 // The M1A2 (m1a2_abrams.blend): its cupola one object with the M2's mount,
 // turning (its hatch opening on it), the M2 as the M1A1's; the CITV's head on
 // the turret roof turning on its own (OtocCitv about OsaCitv: CitvTurret); his station's two
@@ -12653,7 +12724,11 @@ const EditedExtras M1A2Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenve
                               "m1_abrams_lod",
                               {{"commandercupola", {"otocvez", "otocvelitele"}}, {"citv_sight", {"otocvez", "otoccitv"}}},
                               {{"citv_screens", 1200.0f}},
-                              {{"citv_sight", "citv", {"otocvez", "otoccitv"}}, {"citv_sight", "osacitv", {"otocvez"}}}};
+                              {{"citv_sight", "citv", {"otocvez", "otoccitv"}}, {"citv_sight", "osacitv", {"otocvez"}}},
+                              {},
+                              false,
+                              {},
+                              {1100.0f}};
 
 // The M577 command post (m577_Command.blend, from the M113 ambulance): two whole
 // vehicles, stowed (driven) and deployed (the tent, the net, the mast, the
@@ -23332,7 +23407,8 @@ void SetupMod(CLI::App& gr)
                                 "\t\tcommanderSightAtGun=1;\n"
                                 // (the M2's barrel back and forward with each round)
                                 "\t\tcommanderBarrelRecoil=0.035;\n"
-                                "\t\tcommanderGunOpticsModel=\"optika_empty\";\n"
+                                // (out at it, the M2's own iron sights: the medium mount's)
+                                "\t\tcommanderGunOpticsModel=\"\\gr\\w\\m2hb_sight\";\n"
                                 "\t\tclass ComTurret\n\t\t{\n\t\t\tturretAxis=\"OsaVelitele\";\n"
                                 "\t\t\tgunAxis=\"OsaHlavneVelitele\";\n\t\t\tsoundServo[]={};\n"
                                 "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n"
