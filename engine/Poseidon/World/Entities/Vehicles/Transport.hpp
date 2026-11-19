@@ -946,6 +946,8 @@ protected:
 	// the Maverick's TV picture on the cockpit's screen (pipReticle 2): its cross
 	// and, locked, its track gates
 	void DrawMaverickTv(float w, float h, float perRad);
+	// (a free-fall bomb's station on the wing: bombStations[], the A-10's Mk 82s)
+	bool BombStation(int index, Vector3 &at) const;
 	bool SeekerDirection(Vector3 &dir) const override;
 	// a point on the ground the pilot's sight holds (no vehicle): for a seeker
 	// missile fired at it (the A-10's Maverick)

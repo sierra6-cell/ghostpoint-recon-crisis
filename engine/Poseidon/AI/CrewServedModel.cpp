@@ -186,6 +186,42 @@ const std::vector<DeployedWeapon>& DeployedWeapons()
          0.6f,
          4.0f,
          true},
+        // The mortars (the mod's GR_M252, GR_Podnos, the gunner kneeling at the
+        // sight): the tube (the gunner's), the bipod with the sight, the base
+        // plate (with the first ammunition bearer's two packs), all three
+        // needed; the other bearer two packs more.
+        // A drilled crew puts one into action in about three quarters of a
+        // minute, out of action in half a minute.
+        {"M252",
+         "M252 mortar",
+         "GR_M252",
+         {"GR_M252Tube", "GR_M252Mount", "GR_M252BasePlate", "GR_M252Ammo"},
+         3,
+         "GR_M252Ammo",
+         0,
+         0,
+         25.0f,
+         45.0f,
+         30.0f,
+         1.0f,
+         4.0f,
+         false,
+         true},
+        {"Podnos",
+         "2B14 Podnos",
+         "GR_Podnos",
+         {"GR_PodnosTube", "GR_PodnosMount", "GR_PodnosBasePlate", "GR_PodnosAmmo"},
+         3,
+         "GR_PodnosAmmo",
+         0,
+         0,
+         25.0f,
+         45.0f,
+         30.0f,
+         1.0f,
+         4.0f,
+         false,
+         true},
     };
     return weapons;
 }

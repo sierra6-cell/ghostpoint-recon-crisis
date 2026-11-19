@@ -17358,6 +17358,8 @@ GR::Affine TurnAbout(const GR::Affine& a, const std::array<float, 9>& r, const G
 // further than the standing gunner's (`reachOf`: right hand or left, its wrist):
 // to the lowered gun's grips; `wrists` gets where they were (right, left). Returns the
 // pose (one frame) and in `drop` where the upper body went.
+// (how far each hand, right and left, stayed short of its target: the arm too short)
+float GSeatedShort[2] = {0, 0};
 GR::RtmAnimation SeatedM2Gunner(const GR::Model& skeleton, const GR::RtmAnimation& gun, const GR::RtmAnimation& sit,
                                 const std::function<GR::Vec3(bool, const GR::Vec3&)>& reachOf, GR::Vec3& drop,
                                 GR::Vec3& reached, std::array<GR::Vec3, 2>* wrists = nullptr)
@@ -17497,6 +17499,7 @@ GR::RtmAnimation SeatedM2Gunner(const GR::Model& skeleton, const GR::RtmAnimatio
             }
         }
         reached = Add(reached, Scale(Sub(Apply(bone(hand), joint[hand]), W), 0.5f));
+        GSeatedShort[right ? 0 : 1] = Length(Sub(target, Apply(bone(hand), joint[hand])));
     }
     return pose;
 }
@@ -18788,6 +18791,109 @@ std::string BuildEastGuns(const fs::path& staging)
 // importer has it) as launchers in the LAW's place: each laid along the LAW's
 // tube (its length on Z), centred where the LAW's is. Returns the part
 // classes' models by CfgWeapons class.
+// A mortar's loads as its team carries them (Blender; from the user's mortar
+// blend, scaled as the mortar is, `kind` "m252" or "podnos"), each stood up as
+// on a man's back: Tube_Carry, the tube upright (the gunner's); Mount_Carry the
+// bipod, Sight_Carry the sight beside it; AmmoCase_Carry and AmmoCase2_Carry two
+// three-round packs side by side, BasePlate_Carry the base plate on edge behind
+// them (the first ammunition bearer's). The Podnos all in its own texture.
+const char* MortarCarryScript = R"PY(
+import bpy, mathutils, sys
+args = sys.argv[sys.argv.index("--") + 1:]
+out, kind, length = args[0], args[1], float(args[2])
+scene = bpy.context.scene
+objs = list(scene.objects)
+def low(ob):
+    return ob.name.lower()
+mu = bpy.data.objects["Mortar_Muzzle"]
+o = mu.matrix_world.translation.copy()
+d = (mu.matrix_world.to_3x3() @ mathutils.Vector((0, 0, 1))).normalized()
+meshes = [ob for ob in objs if ob.type == 'MESH']
+def pts(ob):
+    return [ob.matrix_world @ v.co for v in ob.data.vertices]
+tube = next(ob for ob in meshes if low(ob).endswith("tube"))
+mount = next(ob for ob in meshes if low(ob).endswith("_mount"))
+base = next(ob for ob in meshes if low(ob) in ("baseplate", "cube"))
+sight = next(ob for ob in meshes if low(ob) == "sight")
+case = next(ob for ob in meshes if low(ob) == "ammocase")
+tmin = min((p - o).dot(d) for p in pts(tube))
+socket = o + d * tmin
+s = length / -tmin
+S = mathutils.Matrix.Scale(s, 4)
+up = d.rotation_difference(mathutils.Vector((0, 0, 1))).to_matrix().to_4x4()
+def bake(ob, name, M):
+    me = ob.data.copy()
+    me.transform(M @ ob.matrix_world)
+    new = bpy.data.objects.new(name, me)
+    scene.collection.objects.link(new)
+    return new
+def bottom_centre(ps):
+    return mathutils.Vector((sum(p.x for p in ps) / len(ps), sum(p.y for p in ps) / len(ps), min(p.z for p in ps)))
+# the tube upright on its foot
+tubeM = S @ up @ mathutils.Matrix.Translation(-socket)
+bake(tube, "Tube_Carry", tubeM)
+# two three-round packs side by side, the base plate on edge behind them
+cref = bottom_centre(pts(case))
+c1 = bake(case, "AmmoCase_Carry", S @ mathutils.Matrix.Translation(-cref))
+cp = [v.co for v in c1.data.vertices]
+width = max(p.x for p in cp) - min(p.x for p in cp)
+c1.data.transform(mathutils.Matrix.Translation((-width / 2 - 0.01, 0, 0)))
+c2 = bake(case, "AmmoCase2_Carry", S @ mathutils.Matrix.Translation(-cref))
+c2.data.transform(mathutils.Matrix.Translation((width / 2 + 0.01, 0, 0)))
+bc = bottom_centre(pts(base))
+flip = mathutils.Matrix.Rotation(1.5707963, 4, 'X')
+plate = bake(base, "BasePlate_Carry", S @ flip @ mathutils.Matrix.Translation(-bc))
+cp = [v.co for v in c1.data.vertices] + [v.co for v in c2.data.vertices]
+pp = [v.co for v in plate.data.vertices]
+behind = max(p.y for p in cp) - min(p.y for p in pp) + 0.01
+plate.data.transform(mathutils.Matrix.Translation((-(sum(p.x for p in pp) / len(pp)), behind, -min(p.z for p in pp))))
+# the bipod as it stands, the sight beside it
+mref = bottom_centre(pts(mount))
+bake(mount, "Mount_Carry", S @ mathutils.Matrix.Translation(-mref))
+bake(sight, "Sight_Carry", S @ mathutils.Matrix.Translation(-mref))
+for ob in objs:
+    bpy.data.objects.remove(ob, do_unlink=True)
+if kind == "podnos" and "Podnos" in bpy.data.materials:
+    for ob in scene.objects:
+        if ob.type == 'MESH':
+            for slot in ob.material_slots:
+                if slot.material and slot.material.name == "M252" and not ob.name.startswith("AmmoCase"):
+                    slot.material = bpy.data.materials["Podnos"]
+print("MORTARCARRY", kind, "scale", s, [ob.name for ob in scene.objects])
+bpy.ops.wm.save_as_mainfile(filepath=out)
+)PY";
+
+std::string PrepareMortarCarry(const char* source, const char* kind, float length, const fs::path& work)
+{
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == source)
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty() || FindBlender().empty())
+    {
+        return "";
+    }
+    fs::create_directories(work, ec);
+    const fs::path out = work / (std::string(kind) + "_carry.blend");
+    fs::remove(out, ec);
+    try
+    {
+        RunBlender(blend, MortarCarryScript, std::string(kind) + "_carry.py", {out.string(), kind, std::to_string(length)},
+                   work);
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "  warning: " << e.what() << std::endl;
+        return "";
+    }
+    return fs::exists(out) ? out.string() : "";
+}
+
 std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs::path& staging, const fs::path& work)
 {
     std::map<std::string, std::string> models;
@@ -18827,11 +18933,29 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
                  {"tow.blend", "GR_TOWTraverse", "tow_traverse", "TOW_Traverse_Carry,TOW_Launch_Tube_Carry"},
                  {"tow.blend", "GR_TOWTripod", "tow_tripod", "TOW_Tripod_Carry"},
                  {"tow.blend", "GR_TOWSight", "tow_sightbox", "Battery_Carry"},
-                 {"tow.blend", "GR_TOWMissiles", "tow_missiles", "TOW_Missile_Carry"}};
+                 {"tow.blend", "GR_TOWMissiles", "tow_missiles", "TOW_Missile_Carry"},
+                 // the mortars' (their teams of four): the tube (the gunner's), the
+                 // bipod with the sight, two three-round packs each for the other two,
+                 // the first with the base plate too (MortarCarryScript's poses)
+                 {"carry:m252", "GR_M252Tube", "m252_tube", "Tube_Carry"},
+                 {"carry:m252", "GR_M252Mount", "m252_mount", "Mount_Carry,Sight_Carry"},
+                 {"carry:m252", "GR_M252BasePlate", "m252_plate", "BasePlate_Carry,AmmoCase_Carry,AmmoCase2_Carry"},
+                 {"carry:m252", "GR_M252Ammo", "m252_ammo", "AmmoCase_Carry,AmmoCase2_Carry"},
+                 {"carry:podnos", "GR_PodnosTube", "podnos_tube", "Tube_Carry"},
+                 {"carry:podnos", "GR_PodnosMount", "podnos_mount", "Mount_Carry,Sight_Carry"},
+                 {"carry:podnos", "GR_PodnosBasePlate", "podnos_plate", "BasePlate_Carry,AmmoCase_Carry,AmmoCase2_Carry"},
+                 {"carry:podnos", "GR_PodnosAmmo", "podnos_ammo", "AmmoCase_Carry,AmmoCase2_Carry"}};
     std::error_code ec;
+    const std::map<std::string, std::string> carried = {
+        {"carry:m252", PrepareMortarCarry("m252_mortar.blend", "m252", 1.27f, work / "m252carry")},
+        {"carry:podnos", PrepareMortarCarry("podnos_mortar.blend", "podnos", 1.21f, work / "podnoscarry")}};
     for (const auto& part : parts)
     {
         fs::path blend;
+        if (const auto it = carried.find(part.blend); it != carried.end())
+        {
+            blend = it->second;
+        }
         for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
         {
             if (Lower(entry.path().filename().string()) == part.blend)
@@ -19389,6 +19513,39 @@ std::string BuildCrewServedParts()
             << "\t\tcrewNote=\"TOW team: the day and night sights, the fire control and its battery box\";\n\t};\n";
         cfg << "\tclass GR_TOWMissiles: GR_M2Receiver\n\t{\n" << model("GR_TOWMissiles")
             << "\t\tdisplayName=\"TOW missiles (2)\";\n\t\tcrewNote=\"TOW team: two missiles in their tubes\";\n\t};\n";
+    }
+    // the mortars' (their teams of four): the tube (the gunner's), the bipod with
+    // the sight; two ammunition bearers, two three-round packs each, the first
+    // with the base plate (packRounds[]: their rounds, each its own magazine)
+    for (const auto& [kind, label, he, px, smk, ill, ir] :
+         {std::tuple{"M252", "M252", "GR_M252_HE", "GR_M252_PX", "GR_M252_SMK", "GR_M252_ILL", "GR_M252_IR"},
+          std::tuple{"Podnos", "2B14 Podnos", "GR_Podnos_HE", "GR_Podnos_PX", "GR_Podnos_SMK", "GR_Podnos_ILL", ""}})
+    {
+        const std::string k = kind;
+        if (!GM2PartModels.count("GR_" + k + "Tube"))
+        {
+            continue;
+        }
+        cfg << "\tclass GR_" << k << "Tube: GR_M2Receiver\n\t{\n" << model(("GR_" + k + "Tube").c_str())
+            << "\t\tdisplayName=\"" << label << " tube\";\n"
+            << "\t\tcrewNote=\"" << label << " team: with the bipod's and the base plate's carriers near, take it "
+            << "in your hands to set up the mortar (you are its gunner)\";\n\t};\n";
+        cfg << "\tclass GR_" << k << "Mount: GR_M2Receiver\n\t{\n" << model(("GR_" + k + "Mount").c_str())
+            << "\t\tdisplayName=\"" << label << " bipod and sight\";\n"
+            << "\t\tcrewNote=\"" << label << " team: the bipod and the sight\";\n\t};\n";
+        // (two three-round packs a man: three HE, a proximity, a smoke, and an
+        // illumination round with the base plate, an IR round with the other;
+        // the Podnos, no IR round, an HE)
+        auto q = [](const char* m) { return "\"" + std::string(m) + "\""; };
+        const std::string first = q(he) + "," + q(he) + "," + q(he) + "," + q(px) + "," + q(smk) + "," + q(ill);
+        const std::string second =
+            q(he) + "," + q(he) + "," + q(he) + "," + q(px) + "," + q(smk) + "," + q(std::string(ir).empty() ? he : ir);
+        cfg << "\tclass GR_" << k << "BasePlate: GR_M2Receiver\n\t{\n" << model(("GR_" + k + "BasePlate").c_str())
+            << "\t\tdisplayName=\"" << label << " base plate and rounds (2 x 3)\";\n\t\tpackRounds[]={" << first
+            << "};\n\t\tcrewNote=\"" << label << " team: the base plate and two three-round packs\";\n\t};\n";
+        cfg << "\tclass GR_" << k << "Ammo: GR_M2Receiver\n\t{\n" << model(("GR_" + k + "Ammo").c_str())
+            << "\t\tdisplayName=\"" << label << " rounds (2 x 3)\";\n\t\tpackRounds[]={" << second << "};\n"
+            << "\t\tcrewNote=\"" << label << " team: two three-round packs\";\n\t};\n";
     }
     // The set-up guns' own: in boxes, a belt change between them (the assistant
     // beside the gun makes it faster), not the stock M2's one 500-round belt.
@@ -22487,7 +22644,8 @@ void SetupMod(CLI::App& gr)
                             std::cout << "  " << eg.label << " gunner: seated " << plan->seatShift.x << " "
                                       << plan->seatShift.y << " " << plan->seatShift.z
                                       << " m from the stock seat, his hands reaching " << reached.x << " " << reached.y
-                                      << " " << reached.z << " m" << std::endl;
+                                      << " " << reached.z << " m, short by " << GSeatedShort[0] << " (right) "
+                                      << GSeatedShort[1] << " (left)" << std::endl;
                         }
                     }
                     if (!animFolder.empty() && !FindBlender().empty())
@@ -23550,6 +23708,9 @@ void SetupMod(CLI::App& gr)
                                  "\t\tpipKeepAlpha=1;\n"
                                  "\t\tpipDrawDistance=5000;\n"
                                  "\t\tpipEye[]={0,-3,6};\n"
+                                 // (its Mk 82s hung across the wing, beside and outboard of the
+                                 // Mavericks' pylons)
+                                 "\t\tbombStations[]={-2.6,2.6,-5.2,5.2,-1.1,1.1};\n"
                                  "\t\tweapons[]={\"MaverickLauncher\",\"GR_Mk82Launcher\",\"MachineGun30A10Burst\"};\n"
                                  "\t\tmagazines[]={\"MaverickLauncher\",\"GR_Mk82Launcher\",\"MachineGun30A10Burst\"};\n"
                                  "\t};\n"

@@ -58,6 +58,10 @@ public:
 
 class TankOrCar: public Transport
 {
+	public:
+	// (FLIR) its gun's barrel, its engine, its exhaust
+	int ThermalHotspots(float out[24]) const override;
+	private:
 	typedef Transport base;
 	protected:
 

@@ -712,6 +712,12 @@ class EntityAI: public Entity
 	// IAnimator interface implementation
 	void GetMaterial(TLMaterial &mat, int index) const override;
 	float ThermalHeat() const override;
+	// (FLIR) its main gun's barrel warmed by firing (0..1), cooling over minutes;
+	// its engine's warmth, up to 1 running, cooling off
+	float _barrelHeat = 0, _barrelHeatAt = 0;
+	mutable float _engineHeat = 0.4f, _engineHeatAt = -1;
+	float BarrelHeat() const;
+	float EngineHeat() const;
 
 	Vector3 ExternalCameraPosition( CameraType camType ) const override;
 

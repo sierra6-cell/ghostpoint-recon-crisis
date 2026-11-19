@@ -75,6 +75,39 @@ bool Shape::HasBlendSections() const
 
 SectionClassFilter GSectionFilter = SectionClassFilter::All;
 
+// A section's warmth to a thermal sight against its object's, by its texture:
+// a track's links (pas, track) cooler than the hull and the road wheels, the
+// road wheels (kola, kolo, wheel) a little warmer (their bearings, the tyres)
+static float SectionHeatOf(const Texture* texture)
+{
+    static std::unordered_map<const Texture*, float> known;
+    if (!texture)
+    {
+        return 1;
+    }
+    if (const auto it = known.find(texture); it != known.end())
+    {
+        return it->second;
+    }
+    std::string name = static_cast<const char*>(texture->Name());
+    for (char& c : name)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    const std::string file = name.substr(name.find_last_of("\\/") == std::string::npos ? 0 : name.find_last_of("\\/") + 1);
+    float f = 1;
+    if (file.find("pas") != std::string::npos || file.find("track") != std::string::npos)
+    {
+        f = 0.6f;
+    }
+    else if (file.find("kol") != std::string::npos || file.find("wheel") != std::string::npos)
+    {
+        f = 1.1f;
+    }
+    known[texture] = f;
+    return f;
+}
+
 void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags clip, int spec,
                  const Matrix4& transform, const Matrix4& invTransform)
 {
@@ -91,7 +124,43 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
         if (BeginFaces() < EndFaces() && NSections() > 0)
         {
             engine->SetDrawHeat(engine->ThermalScene() ? engine->HeatOf(matSource->ThermalHeat()) : 0.0f);
+            // trees, bushes and forests sway (their tops the most), the bigger the
+            // slower; a little even in a calm, more with the wind
+            {
+                const Object* obj = dynamic_cast<const Object*>(matSource);
+                const LODShape* lod = obj ? obj->GetShape() : nullptr;
+                const MapType type = lod ? lod->GetMapType() : MapHide;
+                const bool tree = type == MapTree || type == MapSmallTree || type == MapForestBorder ||
+                                  type == MapForestTriangle || type == MapForestSquare;
+                const float height = lod ? lod->Max().Y() - lod->Min().Y() : 0;
+                if ((tree || type == MapBush) && height > 0.2f)
+                {
+                    const float wind = std::sqrt(Square(engine->_swayScene[0]) + Square(engine->_swayScene[1]));
+                    const float lean = (tree ? 0.012f : 0.03f) * height * (1 + 0.35f * std::min(wind, 12.0f));
+                    engine->SetDrawSway(lod->Min().Y(), 1 / height, std::min(lean, tree ? 1.2f : 0.35f),
+                                        std::clamp(1.6f / std::sqrt(height), 0.25f, 1.6f));
+                }
+                else
+                {
+                    engine->SetDrawSway(0, 0, 0, 0);
+                }
+            }
+            {
+                float hot[24] = {};
+                if (engine->ThermalScene())
+                {
+                    matSource->ThermalHotspots(hot);
+                }
+                engine->SetDrawHotspots(hot);
+            }
             GEngine->PrepareMeshTL(lights, transform, render::SplitLegacy(spec));
+            // (uploaded: nothing drawn another way after it sways or is hot)
+            engine->SetDrawSway(0, 0, 0, 0);
+            {
+                const float none[24] = {};
+                engine->SetDrawHotspots(none);
+            }
+            const bool thermalSections = engine->ThermalScene();
             if (spec & (OnSurface | IsOnSurface))
             {
                 engine->SetBias(0x10);
@@ -157,6 +226,10 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                     TLMaterial mat;
                     matSource->GetMaterial(mat, GetSection(secBeg).material);
                     GetSection(secBeg).PrepareTL(mat, lights, spec);
+                    if (thermalSections)
+                    {
+                        engine->SetSectionHeat(SectionHeatOf(GetSection(secBeg).properties.GetTexture()));
+                    }
                     GEngine->DrawSectionTL(*this, secBeg, secEnd);
                     // open another section
                     secBeg = i;
@@ -174,6 +247,10 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                 matSource->GetMaterial(mat, matIndex);
                 // flush section
                 GetSection(secBeg).PrepareTL(mat, lights, spec);
+                if (thermalSections)
+                {
+                    engine->SetSectionHeat(SectionHeatOf(GetSection(secBeg).properties.GetTexture()));
+                }
 
                 GEngine->DrawSectionTL(*this, secBeg, secEnd);
             }

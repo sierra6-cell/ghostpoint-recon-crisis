@@ -332,6 +332,19 @@ static Vector3 RotorUpForce(Vector3Val speed, float coef, float alt)
 void Helicopter::Simulate(float deltaT, SimulationImportance prec)
 {
     _isDead = IsDammageDestroyed();
+    // (tests: the player's helicopter hit once by a 12.7 mm round after
+    // GP_TEST_HELIHIT seconds, its main rotor left 60 % damaged)
+    if (const char* at = std::getenv("GP_TEST_HELIHIT"); at && GWorld->CameraOn() == this && Glob.time.toFloat() > std::atof(at))
+    {
+        static bool done = false;
+        if (!done && Type()->_rotorHHit.GetIndex() >= 0)
+        {
+            done = true;
+            DoDammage(nullptr, VZero, 0.05f, 0, "Bullet12_7");
+            ChangeHit(Type()->_rotorHHit.GetIndex(), 0.6f);
+            LOG_INFO(AI, "GP test: hit, main rotor {:.2f}", MainRotorLoss());
+        }
+    }
 
     if (_rotorSpeed > 0)
     {
@@ -1039,6 +1052,12 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
     {
         _lastAttacker = owner->Position();
     }
+    // the player aboard feels it: a jolt as hard as the damage done (a missile
+    // the hardest)
+    if (const float done = GetTotalDammage() - before; done > 0.001f && GWorld->CameraOn() == this)
+    {
+        GWorld->AddShake(std::min(0.004f + done * (aa ? 0.12f : 0.08f), 0.022f));
+    }
     // (the parts' state after a hit, in the log)
     if (val > 0 && GetTotalDammage() > before + 0.005f)
     {
@@ -1216,6 +1235,17 @@ void Helicopter::SimulateTrails(float deltaT, SimulationImportance prec)
     {
         _leakSmoke.SetDensity(std::min(1.0f, GetHitCont(Type()->_hullHit) * 1.5f));
         _leakSmoke.Simulate(PositionModelToWorld(Vector3(0, 0, -GetRadius() * 0.3f)), Speed() * 0.6f, deltaT, prec);
+    }
+    // the player aboard: a damaged main rotor (out of balance), tail rotor or
+    // engine shakes the airframe while it turns, the worse the harder
+    if (GWorld->CameraOn() == this && _rotorSpeed > 0.2f && !_isDead)
+    {
+        const float vibration = (0.007f * MainRotorLoss() + 0.004f * TailRotorLoss() +
+                                 0.003f * GetHitCont(Type()->_engineHit)) * std::min(1.0f, _rotorSpeed);
+        if (vibration > 0.0005f)
+        {
+            GWorld->HoldShake(vibration);
+        }
     }
     // a part damaged past HeliSmokeFrom: black, thicker the worse
     const float worst = std::max({GetHitCont(Type()->_engineHit), MainRotorLoss(), GetHitCont(Type()->_rotorVHit),

@@ -743,8 +743,33 @@ float EntityAI::ThermalHeat() const
     {
         return 1.0f; // (a wreck: burning, or still hot: brighter than any running)
     }
-    // (its engine off: still warm, the sun and the last run, it still shows)
-    return EngineIsOn() ? 0.85f : 0.55f;
+    // (its engine off: still warm, the sun and the last run, it still shows;
+    // its engine, exhaust and gun warmer still: ThermalHotspots)
+    return EngineIsOn() ? 0.62f : 0.48f;
+}
+
+float EntityAI::BarrelHeat() const
+{
+    return _barrelHeat * std::exp(-(Glob.time.toFloat() - _barrelHeatAt) / 240.0f);
+}
+
+// (up to 1 in a couple of minutes running, back down over several off)
+float EntityAI::EngineHeat() const
+{
+    const float now = Glob.time.toFloat();
+    if (_engineHeatAt < 0)
+    {
+        _engineHeat = EngineIsOn() ? 0.9f : 0.3f; // (as found: running a while, or long cold)
+    }
+    else
+    {
+        const float dt = std::min(now - _engineHeatAt, 600.0f);
+        const float goal = EngineIsOn() ? 1.0f : 0.1f;
+        const float tau = EngineIsOn() ? 70.0f : 300.0f;
+        _engineHeat = goal + (_engineHeat - goal) * std::exp(-dt / tau);
+    }
+    _engineHeatAt = now;
+    return _engineHeat;
 }
 
 void EntityAI::GetMaterial(TLMaterial& mat, int index) const

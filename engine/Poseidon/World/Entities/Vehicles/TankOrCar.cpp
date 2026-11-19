@@ -100,6 +100,61 @@ void TankOrCarType::InitShape()
     }
 }
 
+// To a thermal sight: its main gun's barrel (warm from firing, cooling over
+// minutes), its engine deck and its exhaust (warm running, cooling off)
+int TankOrCar::ThermalHotspots(float out[24]) const
+{
+    int n = 0;
+    auto spot = [&](Vector3Par a, Vector3Par b, float radius, float warmth)
+    {
+        if (n >= 3 || warmth <= 0.01f)
+        {
+            return;
+        }
+        float* o = out + n * 8;
+        o[0] = a.X(), o[1] = a.Y(), o[2] = a.Z(), o[3] = radius;
+        o[4] = b.X(), o[5] = b.Y(), o[6] = b.Z(), o[7] = warmth;
+        n++;
+    };
+    if (IsDammageDestroyed())
+    {
+        return 0; // (a wreck: hot all over)
+    }
+    // the barrel: the first gun's (a cannon's long and thick, a machine gun's not)
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const WeaponModeType* mode = GetWeaponMode(i);
+        const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+        if (!ammo || (ammo->_simulation != AmmoShotShell && ammo->_simulation != AmmoShotBullet))
+        {
+            continue;
+        }
+        const bool cannon = ammo->_simulation == AmmoShotShell;
+        const Vector3 muzzle = PositionModelToWorld(GetWeaponPoint(i));
+        const Vector3 breech = muzzle - GetWeaponDirection(i) * (cannon ? 4.5f : 1.0f);
+        spot(muzzle, breech, cannon ? 0.25f : 0.09f, 0.9f * BarrelHeat());
+        break;
+    }
+    const float engine = EngineHeat();
+    spot(PositionModelToWorld(Type()->_enginePos), PositionModelToWorld(Type()->_enginePos), std::max(1.0f, GetRadius() * 0.28f),
+         0.3f * engine);
+    if (Type()->_hasExhaust)
+    {
+        const Vector3 at = PositionModelToWorld(Type()->_exhaustPos);
+        spot(at, at - DirectionModelToWorld(Type()->_exhaustDir) * 0.6f, 0.5f, 0.55f * engine);
+    }
+    if (std::getenv("GPDBG_HOT"))
+    {
+        static float last = -10;
+        if (Glob.time.toFloat() - last > 1)
+        {
+            last = Glob.time.toFloat();
+            LOG_INFO(AI, "GPDBG hot {}: barrel {:.2f} engine {:.2f} spots {}", (const char*)GetDebugName(), BarrelHeat(), engine, n);
+        }
+    }
+    return n;
+}
+
 TankOrCar::TankOrCar(VehicleType* name, Person* driver)
     : base(name, driver), _pilotBrake(false), _lastPilotBrake(Glob.time - 60), _freeFallUntil(Glob.time - 60)
 {

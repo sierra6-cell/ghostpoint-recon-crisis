@@ -2824,6 +2824,13 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
     int burst = mode->_mult;
     saturateMin(burst, magazine->_ammo);
     magazine->_ammo -= burst;
+    // (FLIR: the barrel warmed by the shot, a main gun's much, a machine gun's
+    // round little)
+    if (mode->_ammo && (mode->_ammo->_simulation == AmmoShotShell || mode->_ammo->_simulation == AmmoShotBullet))
+    {
+        _barrelHeat = std::min(1.0f, BarrelHeat() + std::min(0.7f, mode->_ammo->hit * 0.0012f * burst));
+        _barrelHeatAt = Glob.time.toFloat();
+    }
     // a subsonic round fired without the suppressor: too little gas to cycle
     // the action, so the next is not chambered until he reloads
     if (magazine->_type->_cyclesSuppressedOnly && slot._weapon && !slot._weapon->_suppressed && magazine->_ammo > 0)

@@ -91,6 +91,11 @@ struct DeployedWeapon
     float reloadFactor;             // belt change time times this with the assistant beside the gun
     float assistantRange;           // metres: the assistant this close to the gun
     bool ammoAdds = false;          // the ammunition part's boxes come on top of the ready ones (not instead)
+    // the ammunition is rounds of several kinds (a mortar's: HE, proximity,
+    // smoke, illumination, IR), each its own magazine, in the packs of every part
+    // that has packRounds[] (when issued; what was left of them when packed
+    // up), not boxes of one belt
+    bool mixedRounds = false;
 };
 const std::vector<DeployedWeapon>& DeployedWeapons();
 const DeployedWeapon* FindDeployed(const std::string& name);

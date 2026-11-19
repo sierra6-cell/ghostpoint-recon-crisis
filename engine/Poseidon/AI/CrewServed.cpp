@@ -477,6 +477,56 @@ int BoxesOf(const DeployedWeapon& w, EntityAI* carrier)
     return w.ammoBoxes;
 }
 
+// A mortar team's packs: the rounds each bearer carries (issued: his part's
+// packRounds[]; packed up: what was left)
+struct PackRounds
+{
+    OLink<EntityAI> carrier;
+    std::vector<std::string> rounds;
+};
+std::vector<PackRounds> s_packs;
+
+// Whether a part carries a mortar's rounds (packRounds[]).
+bool CarriesRounds(const std::string& part)
+{
+    const ParamEntry* weapon = (Pars >> "CfgWeapons").FindEntry(part.c_str());
+    return weapon && weapon->FindEntry("packRounds");
+}
+
+std::vector<std::string> RoundsOf(const std::string& part, EntityAI* carrier)
+{
+    for (const PackRounds& p : s_packs)
+    {
+        if (p.carrier == carrier)
+        {
+            return p.rounds;
+        }
+    }
+    std::vector<std::string> issued;
+    const ParamEntry* weapon = (Pars >> "CfgWeapons").FindEntry(part.c_str());
+    if (const ParamEntry* list = weapon ? weapon->FindEntry("packRounds") : nullptr)
+    {
+        for (int i = 0; i < list->GetSize(); i++)
+        {
+            issued.push_back(static_cast<const char*>(RStringB((*list)[i])));
+        }
+    }
+    return issued;
+}
+
+void SetRounds(EntityAI* carrier, std::vector<std::string> rounds)
+{
+    for (PackRounds& p : s_packs)
+    {
+        if (p.carrier == carrier)
+        {
+            p.rounds = std::move(rounds);
+            return;
+        }
+    }
+    s_packs.push_back({carrier, std::move(rounds)});
+}
+
 void SetBoxes(EntityAI* carrier, int boxes)
 {
     for (AmmoCount& a : s_ammo)
@@ -692,6 +742,7 @@ void FinishSetup(Setup& s)
 
     // the parts off the team's backs
     int boxes = w.readyBoxes;
+    std::vector<std::string> rounds; // (a mortar's: every pack's)
     for (size_t p = 0; p < s.carrier.size() && p < w.parts.size(); p++)
     {
         EntityAI* carrier = s.carrier[p];
@@ -699,11 +750,27 @@ void FinishSetup(Setup& s)
         {
             continue;
         }
-        if (stricmp(w.parts[p].c_str(), w.ammoPart) == 0)
+        if (w.mixedRounds && CarriesRounds(w.parts[p]))
+        {
+            const std::vector<std::string> pack = RoundsOf(w.parts[p], carrier);
+            rounds.insert(rounds.end(), pack.begin(), pack.end());
+            SetRounds(carrier, {});
+        }
+        else if (!w.mixedRounds && stricmp(w.parts[p].c_str(), w.ammoPart) == 0)
         {
             boxes = w.ammoAdds ? w.readyBoxes + BoxesOf(w, carrier) : BoxesOf(w, carrier);
         }
         carrier->RemoveWeapon(RStringB(w.parts[p].c_str()));
+    }
+    if (w.mixedRounds)
+    {
+        gun->RemoveAllMagazines();
+        for (const std::string& round : rounds)
+        {
+            gun->AddMagazine(RStringB(round.c_str()), true);
+        }
+        gun->AutoReloadAll();
+        boxes = static_cast<int>(rounds.size());
     }
     // its belts: the team's boxes
     const MagazineSlot* slot = gun->NMagazineSlots() > 0 ? &gun->GetMagazineSlot(0) : nullptr;
@@ -712,7 +779,7 @@ void FinishSetup(Setup& s)
                                          : muzzle->_magazines.Size() > 0 ? muzzle->_magazines[0].GetRef()
                                                                          : nullptr)
                                       : nullptr;
-    if (belt)
+    if (belt && !w.mixedRounds)
     {
         const RStringB name = belt->GetName();
         gun->RemoveAllMagazines();
@@ -755,8 +822,9 @@ void FinishSetup(Setup& s)
         unit->SetUnitPosition(UPDown);
         unit->SetWatchPosition(Ground({s.gun.x + s.facing.x * 200, s.gun.z + s.facing.z * 200}));
     }
-    LOG_INFO(AI, "Crew served: the {} is up, {} boxes", w.name, boxes);
-    Hint(std::string("The ") + w.displayName + " is up (" + std::to_string(boxes) + " boxes).");
+    LOG_INFO(AI, "Crew served: the {} is up, {} {}", w.name, boxes, w.mixedRounds ? "rounds" : "boxes");
+    Hint(std::string("The ") + w.displayName + " is up (" + std::to_string(boxes) +
+         (w.mixedRounds ? " rounds)." : " boxes)."));
     s_guns.push_back(std::move(e));
 }
 
@@ -853,6 +921,21 @@ void FinishPacking(Emplacement& e)
     EntityAI* gun = e.gun;
     const int boxes = BeltsLeft(gun);
     EntityAI* packer = e.packer;
+    // (a mortar's rounds left, shared out between its packs)
+    std::vector<std::string> left;
+    for (int i = 0; w.mixedRounds && gun && i < gun->NMagazines(); i++)
+    {
+        const Magazine* m = gun->GetMagazine(i);
+        if (m && m->_ammo > 0 && m->_type)
+        {
+            left.push_back(static_cast<const char*>(m->_type->GetName()));
+        }
+    }
+    int packs = 0, pack = 0;
+    for (const std::string& part : w.parts)
+    {
+        packs += w.mixedRounds && CarriesRounds(part) ? 1 : 0;
+    }
     for (size_t p = 0; p < w.parts.size(); p++)
     {
         EntityAI* to = p < e.carrier.size() ? e.carrier[p].GetLink() : nullptr;
@@ -873,7 +956,18 @@ void FinishPacking(Emplacement& e)
         {
             to->AddWeapon(RStringB(w.parts[p].c_str()), true);
         }
-        if (stricmp(w.parts[p].c_str(), w.ammoPart) == 0)
+        if (w.mixedRounds && CarriesRounds(w.parts[p]))
+        {
+            // (this pack's share: every packs-th round from its own)
+            std::vector<std::string> share;
+            for (size_t r = pack; r < left.size(); r += std::max(packs, 1))
+            {
+                share.push_back(left[r]);
+            }
+            pack++;
+            SetRounds(to, std::move(share));
+        }
+        else if (stricmp(w.parts[p].c_str(), w.ammoPart) == 0)
         {
             // the ready ones (the spare missiles) go back on the others' backs
             SetBoxes(to, w.ammoAdds ? std::max(0, boxes - w.readyBoxes) : boxes);
@@ -895,7 +989,7 @@ void FinishPacking(Emplacement& e)
     {
         gun->SetDelete();
     }
-    LOG_INFO(AI, "Crew served: the {} is packed up, {} boxes left", w.name, boxes);
+    LOG_INFO(AI, "Crew served: the {} is packed up, {} {} left", w.name, boxes, w.mixedRounds ? "rounds" : "boxes");
     Hint(std::string("The ") + w.displayName + " is packed up.");
 }
 
@@ -1183,6 +1277,42 @@ void Update()
     UpdateDeploys(group, now);
     UpdateSetups(now, dt);
     UpdateGuns(now, dt);
+    // (tests: the player sets up what he has in his hands after GP_TEST_CSSETUP
+    // seconds, packs up the gun after GP_TEST_CSPACK; once each)
+    if (const char* at = std::getenv("GP_TEST_CSSETUP"); at && now > std::atof(at))
+    {
+        static bool done = false;
+        if (!done && GWorld->PlayerOn())
+        {
+            done = true;
+            Man* man = dyn_cast<Man>(GWorld->PlayerOn());
+            const WeaponType* hands = InHands(man);
+            AIUnit* unit = man ? man->Brain() : nullptr;
+            const DeployedWeapon* w = hands ? FindByPart((const char*)hands->GetName()) : nullptr;
+            int found = 0;
+            if (w && unit && unit->GetGroup())
+            {
+                const PartCarriers carriers = FindCarriers(*w, Flat(man->Position()), Carriers(unit->GetGroup()), unit->ID());
+                for (int id : carriers.carrier)
+                {
+                    found += id >= 0 ? 1 : 0;
+                }
+            }
+            LOG_INFO(AI, "GP test: in hands {}, kind {}, free {}, carriers {}", hands ? (const char*)hands->GetName() : "-",
+                     w ? w->name : "-", unit && unit->IsFreeSoldier(), found);
+            LOG_INFO(AI, "GP test: set up: {}", SetUp(man));
+        }
+    }
+    if (const char* at = std::getenv("GP_TEST_CSPACK"); at && now > std::atof(at) && !s_guns.empty())
+    {
+        static bool done = false;
+        if (!done && GWorld->PlayerOn())
+        {
+            done = true;
+            StartPacking(s_guns.front().gun.GetLink(), GWorld->PlayerOn()->Brain());
+            LOG_INFO(AI, "GP test: packing up the {}", s_guns.empty() ? "nothing" : s_guns.front().weapon->name);
+        }
+    }
 }
 
 TeamGunState TeamGun(Team team)

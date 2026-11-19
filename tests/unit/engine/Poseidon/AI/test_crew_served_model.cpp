@@ -169,3 +169,35 @@ TEST_CASE("Crew served: the TOW is set up from its traverse, tripod and sights",
     carriers = FindCarriers(*tow, {0, 0}, team, 1);
     CHECK_FALSE(CanSetUp(*tow, carriers));
 }
+
+TEST_CASE("Crew served: a mortar is set up from its tube, mount and base plate, its bearers bringing the rounds", "[crewserved]")
+{
+    for (const char* name : {"M252", "Podnos"})
+    {
+        const DeployedWeapon* mortar = FindDeployed(name);
+        REQUIRE(mortar != nullptr);
+        CHECK(mortar->mixedRounds);
+        CHECK(mortar->partsNeeded == 3);
+        CHECK_FALSE(FindDeployed("TOW")->mixedRounds);
+    }
+    const DeployedWeapon* m252 = FindDeployed("M252");
+    CHECK(FindByVehicle("GR_M252") == m252);
+    std::vector<Carrier> team = {
+        {1, {0, 0}, true, true, {"GR_M4", "GR_M252Tube"}},
+        {2, {3, 0}, true, true, {"GR_M4", "GR_M252Mount"}},
+        {3, {5, 0}, true, true, {"GR_M4", "GR_M252BasePlate"}},
+        {4, {6, 0}, true, true, {"GR_M4", "GR_M252Ammo"}},
+    };
+    PartCarriers carriers = FindCarriers(*m252, {0, 0}, team, 1);
+    CHECK(carriers.carrier == std::vector<int>{1, 2, 3, 4});
+    CHECK(CanSetUp(*m252, carriers));
+    // without the second bearer: still (his rounds missing)
+    team.resize(3);
+    carriers = FindCarriers(*m252, {0, 0}, team, 1);
+    CHECK(carriers.carrier == std::vector<int>{1, 2, 3, -1});
+    CHECK(CanSetUp(*m252, carriers));
+    // without the base plate: not
+    team.resize(2);
+    carriers = FindCarriers(*m252, {0, 0}, team, 1);
+    CHECK_FALSE(CanSetUp(*m252, carriers));
+}

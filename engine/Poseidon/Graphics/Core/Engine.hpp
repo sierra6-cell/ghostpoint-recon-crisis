@@ -364,6 +364,36 @@ class Engine : public IGraphicsEngine
     void SetThermalGain(ColorVal gain) { _thermalGain = gain; }
     void SetDrawHeat(float heat) { _drawHeat = heat; }
     float GetDrawHeat() const { return _drawHeat; }
+    // what is drawn, its hot spots (IAnimator::ThermalHotspots; warmth 0: none)
+    float _drawHot[24] = {};
+    void SetDrawHotspots(const float hot[24]) { memcpy(_drawHot, hot, sizeof(_drawHot)); }
+    // a section's warmth against the whole's (a track's links cooler than the hull)
+    virtual void SetSectionHeat(float factor) {}
+    // Vegetation swaying (the vertex shader bends it): what is drawn, its
+    // model's foot (y), one over its height, how far its top sways (m; 0: not
+    // vegetation), how fast (Hz)
+    float _drawSway[4] = {0, 0, 0, 0};
+    void SetDrawSway(float baseY, float invHeight, float amplitude, float frequency)
+    {
+        _drawSway[0] = baseY, _drawSway[1] = invHeight, _drawSway[2] = amplitude, _drawSway[3] = frequency;
+    }
+    // the scene's: the wind (x, z m/s) and the game time (s)
+    float _swayScene[4] = {0, 0, 0, 0};
+    void SetSwayScene(float windX, float windZ, float time) { _swayScene[0] = windX, _swayScene[1] = windZ, _swayScene[2] = time; }
+    // the last blasts (bushes and trees thrown back and springing upright): where
+    // (world), how far it reaches, how far it throws a top at the burst (m), when
+    struct VegetationBlast
+    {
+        float x = 0, y = 0, z = 0, reach = 1, throwTop = 0, time = -100;
+    };
+    static constexpr int VegetationBlasts = 4;
+    VegetationBlast _blasts[VegetationBlasts];
+    int _nextBlast = 0;
+    void AddVegetationBlast(float x, float y, float z, float reach, float throwTop, float time)
+    {
+        _blasts[_nextBlast] = {x, y, z, reach, throwTop, time};
+        _nextBlast = (_nextBlast + 1) % VegetationBlasts;
+    }
     // Everything drawn meanwhile this warm.
     void OverrideHeat(bool on, float heat = 0) { _heatOverridden = on; _heatOverride = heat; }
     float HeatOf(float own) const { return _heatOverridden ? _heatOverride : own; }

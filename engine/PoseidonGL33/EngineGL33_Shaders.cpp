@@ -86,7 +86,7 @@ layout(std140) uniform VSConstants {
     vec4 specEn;        // c19: {enabled, 0, 0, 0}
     vec4 sunEn;         // c20: {enabled, 0, 0, 0}
     vec4 vpScale;       // c21: {2/width, 2/height, 0, 0} — VSScreen only, declared here for layout parity
-    vec4 _pad22;
+    vec4 sway;          // c22: vegetation: {model foot y, 1/height, top's sway (m, 0: none), Hz}
     vec4 _pad23;
     mat4 texMat0;       // c24-c27
     mat4 texMat1;       // c28-c31
@@ -97,6 +97,12 @@ layout(std140) uniform VSConstants {
     vec4 lightAmbient[8];   // c50-c57: ambient * nightEffect
     vec4 localLightDir[8];  // c58-c65: xyz beam dir (world), w = isSpot
     mat4 lightVP;           // c66-c69: shadow-map light view-projection (sampled per fragment)
+    vec4 swayScene;         // c70: {wind x, wind z (m/s), time (s), 0}
+    vec4 swayCamera;        // c71: the camera (world), the draws' positions being relative to it
+    vec4 blastPos[4];       // c72-c75: the last blasts, camera-relative xyz, w = reach (m)
+    vec4 blastThrow;        // c76: how far each throws a top just now (m; its spring-back signed)
+    vec4 hotA[3];           // c77-c79: hot spots (FLIR): a (camera-relative), radius
+    vec4 hotB[3];           // c80-c82: b (camera-relative), warmth (0: none)
 };
 
 // Per-instance world matrices (perf effort 08). Plain glDrawElements has
@@ -120,6 +126,33 @@ out vec3 vWorldRel;
 void main() {
     vec4 worldPos    = worldArr[gl_InstanceID] * vec4(pos, 1.0);
     vec3 worldNormal = normalize(mat3(worldArr[gl_InstanceID]) * normal);
+    // vegetation: bent over with the wind and back, its top the most (the
+    // bend the square of the height up it), each tree out of step with the
+    // next (its place), a flutter across; thrown back by the last blasts
+    if (sway.z > 0.0) {
+        float up = clamp((pos.y - sway.x) * sway.y, 0.0, 1.0);
+        float bend = up * up;
+        vec2 at = worldPos.xz + swayCamera.xz;
+        float phase = dot(at, vec2(0.13, 0.09));
+        float windSpeed = length(swayScene.xy);
+        vec2 dir = windSpeed > 0.05 ? swayScene.xy / windSpeed : vec2(0.8, 0.6);
+        float t = swayScene.z;
+        float w = 6.2831853 * sway.w;
+        float gust = 0.65 + 0.35 * sin(t * 0.31 + phase * 0.4);
+        float lean = 0.5 + 0.5 * (0.7 * sin(t * w + phase) + 0.3 * sin(t * w * 2.3 + phase * 1.7));
+        vec2 offset = dir * (sway.z * bend * lean * gust) +
+                      vec2(-dir.y, dir.x) * (0.25 * sway.z * bend * sin(t * w * 1.7 + phase * 2.1));
+        float height = 1.0 / max(sway.y, 0.05);
+        for (int i = 0; i < 4; i++) {
+            if (blastThrow[i] == 0.0) continue;
+            vec2 away = worldPos.xz - blastPos[i].xz;
+            float d = length(away);
+            float reach = blastPos[i].w;
+            float near = 1.0 / (1.0 + (d * d) / (reach * reach));
+            offset += (away / max(d, 0.5)) * (blastThrow[i] * near * bend * min(height, 8.0) / 8.0);
+        }
+        worldPos.xz += offset;
+    }
     vec4 viewPos     = view * worldPos;
     gl_Position      = proj * viewPos;
     vWorldRel        = worldPos.xyz; // camera-relative world pos for cascade shadow lookup
@@ -185,7 +218,16 @@ void main() {
         float specPow = max(1.0, specular.w);
         spec = specular.rgb * pow(NdotH, specPow) * sunEn.x;
     }
-    vSpecColor = vec4(clamp(spec, 0.0, 1.0), 0.0);
+    // (its alpha: how much warmer the hot spots near it make it, FLIR)
+    float hotter = 0.0;
+    for (int i = 0; i < 3; i++) {
+        if (hotB[i].w == 0.0) continue;
+        vec3 a = hotA[i].xyz, ab = hotB[i].xyz - a;
+        float along = clamp(dot(worldPos.xyz - a, ab) / max(dot(ab, ab), 1e-4), 0.0, 1.0);
+        float d = length(worldPos.xyz - (a + ab * along));
+        hotter += hotB[i].w * (1.0 - smoothstep(hotA[i].w * 0.35, hotA[i].w, d));
+    }
+    vSpecColor = vec4(clamp(spec, 0.0, 1.0), hotter);
 
     float dist = length(worldPos.xyz - camPos.xyz);
     float fogFactor = clamp(1.0 - (dist - fogParam.x) * fogParam.y, 0.0, 1.0);
@@ -311,9 +353,14 @@ void main() {
         // FLIR: brightness only; something warm glows whatever lights it, its
         // texture showing through a little
         float l = dot(r0.rgb, vec3(0.30, 0.59, 0.11));
-        if (thermal.x > 0.0) {
+        if (thermal.x > 0.0 || vSpecColor.a > 0.0) {
+            // (warmer where the sun falls on it; a section's own warmth, a
+            // track's cooler; its hot spots warmer still)
             float t = dot(texture(tex0, vUV0).rgb, vec3(0.30, 0.59, 0.11));
-            l = mix(l, thermal.x * (0.95 + 0.3 * t), clamp(thermal.x * 1.5, 0.0, 1.0));
+            float sun = dot(vColor.rgb, vec3(0.30, 0.59, 0.11));
+            float heat = thermal.x * (thermal.w > 0.0 ? thermal.w : 1.0) * (0.82 + 0.3 * sun) + vSpecColor.a;
+            heat = min(heat, 1.25);
+            l = mix(l, heat * (0.95 + 0.3 * t), clamp(heat * 1.5, 0.0, 1.0));
         }
         if (thermal.z > 0.5) {
             l = (1.0 - l) / 1.35; // a sight's overlay under black hot: ApplyThermal turns it back
@@ -368,7 +415,7 @@ void main() {
     vec4 r0 = vColor * t0;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     r0.rgb *= t1.a * 2.0;
-    r0 += vSpecColor;
+    r0.rgb += vSpecColor.rgb; // (its alpha: the FLIR's hot spots)
 
     if (shadowCtl.x > 0.5) {
         // Tiered shadow maps: the first omniCount tiers are camera-centred spheres
@@ -441,9 +488,14 @@ void main() {
     if (thermal.y > 0.5) {
         // FLIR (as PSNormal)
         float l = dot(r0.rgb, vec3(0.30, 0.59, 0.11));
-        if (thermal.x > 0.0) {
+        if (thermal.x > 0.0 || vSpecColor.a > 0.0) {
+            // (warmer where the sun falls on it; a section's own warmth, a
+            // track's cooler; its hot spots warmer still)
             float t = dot(texture(tex0, vUV0).rgb, vec3(0.30, 0.59, 0.11));
-            l = mix(l, thermal.x * (0.95 + 0.3 * t), clamp(thermal.x * 1.5, 0.0, 1.0));
+            float sun = dot(vColor.rgb, vec3(0.30, 0.59, 0.11));
+            float heat = thermal.x * (thermal.w > 0.0 ? thermal.w : 1.0) * (0.82 + 0.3 * sun) + vSpecColor.a;
+            heat = min(heat, 1.25);
+            l = mix(l, heat * (0.95 + 0.3 * t), clamp(heat * 1.5, 0.0, 1.0));
         }
         if (thermal.z > 0.5) {
             l = (1.0 - l) / 1.35; // a sight's overlay under black hot: ApplyThermal turns it back
@@ -800,7 +852,7 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
     return program;
 }
 
-static float s_vsShadow[280] = {}; // 70 vec4 slots — through SlotLightVP (c66-c69)
+static float s_vsShadow[332] = {}; // 83 vec4 slots — through SlotLightVP (c66-c69), the sway's (c70-c76), the hot spots' (c77-c82)
 static float s_psShadow[112] = {}; // 28 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
 
 static GLuint s_vsUBO = 0;
@@ -1119,6 +1171,47 @@ void EngineGL33::UploadWorldInstances(const float* matrices, int count)
         count = 256;
     glBindBuffer(GL_UNIFORM_BUFFER, s_worldUBO);
     glBufferSubData(GL_UNIFORM_BUFFER, 0, count * 64, matrices);
+}
+
+// The hot spots (c77..c82), only when they changed.
+void EngineGL33::UploadVSHot(const float hot[24])
+{
+    if (memcmp(s_vsShadow + 77 * 4, hot, 24 * 4) == 0)
+    {
+        return;
+    }
+    memcpy(s_vsShadow + 77 * 4, hot, 24 * 4);
+    if (s_vsUBO)
+    {
+        glBindBuffer(GL_UNIFORM_BUFFER, s_vsUBO);
+        glBufferSubData(GL_UNIFORM_BUFFER, 77 * 16, 24 * 4, hot);
+    }
+}
+
+// The vegetation's sway (c22: what is drawn; c70..c76: the scene's), only
+// what changed uploaded.
+void EngineGL33::UploadVSSway(const float draw[4], const float scene[28])
+{
+    const bool drawChanged = memcmp(s_vsShadow + 22 * 4, draw, 16) != 0;
+    const bool sceneChanged = memcmp(s_vsShadow + 70 * 4, scene, 28 * 4) != 0;
+    if (!drawChanged && !sceneChanged)
+    {
+        return;
+    }
+    memcpy(s_vsShadow + 22 * 4, draw, 16);
+    memcpy(s_vsShadow + 70 * 4, scene, 28 * 4);
+    if (s_vsUBO)
+    {
+        glBindBuffer(GL_UNIFORM_BUFFER, s_vsUBO);
+        if (drawChanged)
+        {
+            glBufferSubData(GL_UNIFORM_BUFFER, 22 * 16, 16, draw);
+        }
+        if (sceneChanged)
+        {
+            glBufferSubData(GL_UNIFORM_BUFFER, 70 * 16, 28 * 4, scene);
+        }
+    }
 }
 
 void EngineGL33::UploadVSWorldMatrix(const float worldMatrix[16])

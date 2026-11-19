@@ -990,6 +990,9 @@ void World::ShakeFromExplosion(Vector3Par pos, const AmmoType* ammo)
     }
     const float d = pos.Distance(_scene.GetCamera()->Position());
     const float reach = 10 + 2 * ammo->indirectHitRange;
+    // (the bushes and trees round it thrown back, springing upright again)
+    GEngine->AddVegetationBlast(pos.X(), pos.Y(), pos.Z(), 4 + 1.5f * ammo->indirectHitRange,
+                                std::min(0.04f * std::sqrt(energy), 2.5f), Glob.time.toFloat());
     const float amount = 0.004f * std::sqrt(energy) / (1 + Square(d / reach));
     if (amount > 0.0005f)
     {
@@ -2301,6 +2304,12 @@ void World::Simulate(float deltaT, bool& enableDraw)
         if (s_triViewActive)
         {
             transform = s_triViewTransform;
+        }
+        // (the vegetation's sway: the wind and the time)
+        if (GLandscape)
+        {
+            const Vector3 wind = GLandscape->GetWind();
+            GEngine->SetSwayScene(wind.X(), wind.Z(), Glob.time.toFloat());
         }
         // the view's shake: a jitter about its own axes, wearing off
         {

@@ -41,6 +41,11 @@ public:
 	virtual bool GetAnimated(const Shape &src) const = 0;
 	// how warm it is to a thermal sight (0 cold, 1 a living man)
 	virtual float ThermalHeat() const { return 0; }
+	// its hot spots, warmer still (a gun's barrel after firing, an engine, its
+	// exhaust): up to three, each a capsule from a to b, 7 floats: a (world
+	// xyz), its radius, b (world xyz)... as {ax, ay, az, radius, bx, by, bz,
+	// warmth}, 8 floats a spot; returns how many
+	virtual int ThermalHotspots(float out[24]) const { return 0; }
 };
 
 // hints: different handling of object/surface relations

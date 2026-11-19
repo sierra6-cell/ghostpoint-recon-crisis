@@ -566,6 +566,9 @@ class World
     void ShakeFromShot(const EntityAI* shooter, const AmmoType* ammo);
     void ShakeFromExplosion(Vector3Par pos, const AmmoType* ammo);
     void AddShake(float amount);
+    // (a steady tremble at least this strong while it lasts, not piling up: a
+    // damaged rotor's vibration)
+    void HoldShake(float amount) { _shake = std::max(_shake, amount); }
     float _shake = 0;
     float _shakeTime = -1;
     // A cockpit's map box (config mapScreen, its face's texture; mapScreenUV[],

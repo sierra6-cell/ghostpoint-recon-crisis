@@ -2671,8 +2671,66 @@ void Transport::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& trans
             obj->SetShape(oldShape);
         }
     }
+    // free-fall bombs hung on their stations (bombStations[]: their positions
+    // across the wing, under it as the missiles' pylons are; the A-10's Mk 82s),
+    // as many as are left, the last loaded the next dropped
+    if (Vector3 station; BombStation(0, station))
+    {
+        const Magazine* bombs = nullptr;
+        for (int i = 0; i < NMagazines() && !bombs; i++)
+        {
+            const Magazine* mag = GetMagazine(i);
+            const AmmoType* ammo = mag && mag->_type && mag->_type->_modes.Size() > 0 ? mag->_type->_modes[0]->_ammo : nullptr;
+            if (ammo && ammo->_simulation == AmmoShotMissile && ammo->thrustTime <= 0 && ammo->_proxyShape)
+            {
+                bombs = mag;
+            }
+        }
+        Object* holder = nullptr;
+        for (int i = 0; i < sShape->NProxies() && !holder; i++)
+        {
+            holder = sShape->Proxy(i).obj;
+        }
+        LODShapeWithShadow* bomb = bombs ? bombs->_type->_modes[0]->_ammo->_proxyShape.GetRef() : nullptr;
+        for (int k = 0; bomb && holder && k < bombs->_ammo && BombStation(k, station); k++)
+        {
+            Matrix4 at(MIdentity);
+            at.SetPosition(station);
+            Matrix4Val pTransform = transform * at;
+            const int bombLevel = GScene->LevelFromDistance2(bomb, dist2, pTransform.Scale(), pTransform.Direction(),
+                                                             GScene->GetCamera()->Direction());
+            if (bombLevel == LOD_INVISIBLE)
+            {
+                continue;
+            }
+            FrameWithInverse pFrame(pTransform, at.InverseGeneral() * invTransform);
+            LODShapeWithShadow* oldShape = holder->GetShape();
+            holder->SetShape(bomb);
+            holder->Draw(bombLevel, ClipAll, pFrame);
+            holder->SetShape(oldShape);
+        }
+    }
 
     base::DrawProxies(level, clipFlags, transform, invTransform, dist2, z2, lights);
+}
+
+// A bomb station (bombStations[]: x across the wing, at the missiles' pylons'
+// height and length: their first proxy's), model space; false: none such.
+bool Transport::BombStation(int index, Vector3& at) const
+{
+    const ParamEntry* list = Type()->_par ? Type()->_par->FindEntry("bombStations") : nullptr;
+    if (!list || index < 0 || index >= list->GetSize())
+    {
+        return false;
+    }
+    bool found = false;
+    const Vector3 pylon = FindMissilePos(1, found);
+    if (!found)
+    {
+        return false;
+    }
+    at = Vector3(static_cast<float>((*list)[index]), pylon.Y(), pylon.Z());
+    return true;
 }
 
 int Transport::GetProxyComplexity(int level, const FrameBase& pos, float dist2) const

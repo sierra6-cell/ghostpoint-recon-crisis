@@ -83,6 +83,45 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     _currentDrawItem.bias = _bias;
 
     UploadObjectConstants(_currentDrawItem);
+    // vegetation's sway: what is drawn, and the scene's (the wind, the time, the
+    // camera, the last blasts each thrown as far as its spring-back has it now)
+    {
+        float scene[28] = {};
+        scene[0] = _swayScene[0], scene[1] = _swayScene[1], scene[2] = _swayScene[2];
+        scene[4] = frame.cameraPos[0], scene[5] = frame.cameraPos[1], scene[6] = frame.cameraPos[2];
+        for (int i = 0; i < VegetationBlasts; i++)
+        {
+            const VegetationBlast& b = _blasts[i];
+            const float age = _swayScene[2] - b.time;
+            scene[8 + i * 4] = b.x - frame.cameraPos[0];
+            scene[9 + i * 4] = b.y - frame.cameraPos[1];
+            scene[10 + i * 4] = b.z - frame.cameraPos[2];
+            scene[11 + i * 4] = b.reach;
+            scene[24 + i] = age >= 0 && age < 4 ? b.throwTop * std::exp(-age * 1.3f) * std::cos(age * 6.0f) : 0.0f;
+        }
+        UploadVSSway(_drawSway, scene);
+    }
+    // its hot spots (FLIR): camera-relative, a's then b's
+    {
+        float hot[24] = {};
+        for (int i = 0; i < 3; i++)
+        {
+            const float* h = _drawHot + i * 8;
+            if (h[7] == 0)
+            {
+                continue;
+            }
+            hot[i * 4 + 0] = h[0] - frame.cameraPos[0];
+            hot[i * 4 + 1] = h[1] - frame.cameraPos[1];
+            hot[i * 4 + 2] = h[2] - frame.cameraPos[2];
+            hot[i * 4 + 3] = h[3];
+            hot[12 + i * 4 + 0] = h[4] - frame.cameraPos[0];
+            hot[12 + i * 4 + 1] = h[5] - frame.cameraPos[1];
+            hot[12 + i * 4 + 2] = h[6] - frame.cameraPos[2];
+            hot[12 + i * 4 + 3] = h[7];
+        }
+        UploadVSHot(hot);
+    }
 
     // IsColored objects carry their opacity + fade in the scene constant colour;
     // mirror the software path (TransLight.cpp) or they render at texture alpha.
@@ -102,10 +141,20 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     }
     // FLIR: what is drawn, its heat
     const bool thermalOn = ThermalScene();
-    const float thermal[4] = {thermalOn ? _drawHeat : 0.0f, thermalOn ? 1.0f : 0.0f, 0.0f, 0.0f};
+    const float thermal[4] = {thermalOn ? _drawHeat : 0.0f, thermalOn ? 1.0f : 0.0f, 0.0f, 1.0f};
     if (memcmp(thermal, _psConstants.thermal, sizeof(thermal)) != 0)
     {
         memcpy(_psConstants.thermal, thermal, sizeof(thermal));
+        UploadPSConstant(PSConstants::SlotThermal, _psConstants.thermal);
+    }
+}
+
+// a section's warmth against its object's (FLIR: a track's links cooler)
+void EngineGL33::SetSectionHeat(float factor)
+{
+    if (_psConstants.thermal[3] != factor)
+    {
+        _psConstants.thermal[3] = factor;
         UploadPSConstant(PSConstants::SlotThermal, _psConstants.thermal);
     }
 }

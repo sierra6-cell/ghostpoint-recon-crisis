@@ -1067,7 +1067,12 @@ bool AirplaneAuto::FireWeapon(int weapon, TargetType* target)
     {
         case AmmoShotRocket:
         case AmmoShotMissile:
-            if (mode->_ammo->maxControlRange < 10)
+            if (Vector3 station; mode->_ammo->thrustTime <= 0 && BombStation(magazine->_ammo - 1, station))
+            {
+                // (a bomb off its station: the last loaded)
+                fired = FireMissile(weapon, station, VForward, Vector3(0, 0, aInfo->_initSpeed), target);
+            }
+            else if (mode->_ammo->maxControlRange < 10)
             {
                 _rocketLRToggle = !_rocketLRToggle;
                 Vector3Val pos = (_rocketLRToggle ? Type()->_rocketLPos : Type()->_rocketRPos);
