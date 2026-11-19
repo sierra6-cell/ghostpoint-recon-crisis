@@ -11154,7 +11154,7 @@ meshes = [ob for ob in scene.objects if ob.type == 'MESH' and ob.get("cwr_proxy_
 # (the user's hit boxes and reactive armour blocks, a collection HitPoints...
 # not a LOD: never drawn, only their boxes dumped below)
 meshes = [ob for ob in meshes if ob.get("cwr_lod_index") is not None or
-          not any(c.name.lower().startswith("hitpoints") for c in ob.users_collection)]
+          not any(c.name.lower().startswith(("hitpoints", "hitboxes")) for c in ob.users_collection)]
 visual = [ob for ob in meshes if lod_of(ob) is not None]
 first = min((lod_of(ob) for ob in visual), default=0.0)
 def texture(mat):
@@ -11295,7 +11295,7 @@ with open(out, "a") as f:
 boxes = []
 for ob in scene.objects:
     if ob.type == 'MESH' and ob.get("cwr_lod_index") is None and len(ob.data.vertices) > 0 and \
-            any(c.name.lower().startswith("hitpoints") for c in ob.users_collection):
+            any(c.name.lower().startswith(("hitpoints", "hitboxes")) for c in ob.users_collection):
         vs = [ob.matrix_world @ v.co for v in ob.data.vertices]
         boxes.append("H %s %r %r %r %r %r %r" % (ob.name.replace(" ", "_"), min(v.x for v in vs), min(v.y for v in vs),
                      min(v.z for v in vs), max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
@@ -13043,7 +13043,8 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             }
             const bool turret = name.rfind("composite_turret", 0) == 0 || name == "gun_mantle" ||
                                 name.rfind("sight_", 0) == 0 || name == "crew_gunner" || name == "crew_commander" ||
-                                name.rfind("era_turret", 0) == 0;
+                                name.rfind("era_turret", 0) == 0 || name.rfind("cheek_composite", 0) == 0 ||
+                                name == "gunmantlet" || name.rfind("bustle_", 0) == 0 || name == "crew_loader";
             const MLOD::WriterLod::Point lo{box.lo.x + usedCentre.x, box.lo.z + usedCentre.y, box.lo.y + usedCentre.z, 0};
             const MLOD::WriterLod::Point hi{box.hi.x + usedCentre.x, box.hi.z + usedCentre.y, box.hi.y + usedCentre.z, 0};
             const size_t first = memory->points.size();
@@ -24297,6 +24298,10 @@ void SetupMod(CLI::App& gr)
                                 "\t\t\tminElev=-10;\n\t\t\tmaxElev=65;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
                                 "\t\t\tbody=\"OtocVelitele\";\n\t\t\tgun=\"OtocHlavenVelitele\";\n\t\t};\n";
                             final << "\tclass M1Abrams: Tank\n\t{\n\t\tfireControl=1;\n\t\tlaserRangeMax=7990;\n"
+                                     // (its components (the user's hit boxes): its composite twice
+                                     // the T-72's cheeks; 18 rounds in the ready rack, 18 in the
+                                     // spare; a second HEAT round into its fuel tosses the turret)
+                                     "\t\tcompositeHits[]={4,6};\n\t\treadyRack=18;\n\t\tspareRack=18;\n\t\tfuelToss=1;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n" << tankView
                                   << (GM1A1Built ? "\t\tmodel=\"gr_m1a1\";\n" + cupolaM2 : std::string()) << "\t};\n";
@@ -24308,7 +24313,7 @@ void SetupMod(CLI::App& gr)
                                 const std::string station = GEditedTextures["gr_m1a2|m2a2_commander_station.png"];
                                 // (its lead put into the gun, the reticle left on the target)
                                 final << "\tclass GR_M1A2: M1Abrams\n\t{\n\t\tdisplayName=\"M1A2\";\n\t\tmodel=\"gr_m1a2\";\n"
-                                      << "\t\tleadInGun=1;\n"
+                                      << "\t\tleadInGun=1;\n\t\tcompositeHits[]={5,7};\n"
                                       // (turned in seated at his station, his head level with its
                                       // screens, not up in the cupola)
                                       << "\t\tcommanderInAction=\"ManActM1A1Gunner\";\n"

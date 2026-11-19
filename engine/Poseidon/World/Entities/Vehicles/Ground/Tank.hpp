@@ -157,7 +157,10 @@ class TankType: public TankOrCarType
 	enum class ComponentKind
 	{
 		Engine, Transmission, Carousel, AmmoInternal, FuelInternal, FuelExternal, TurretRing, GunMantle,
-		Composite, SightGunner, SightCommander, TrackL, TrackR, CrewDriver, CrewGunner, CrewCommander
+		Composite, SightGunner, SightCommander, TrackL, TrackR, CrewDriver, CrewGunner, CrewCommander,
+		// (the M1's: its bustle's ready and spare racks behind blast doors, the
+		// loader, the side skirts, the CITV)
+		ReadyRack, SpareRack, CrewLoader, Skirt, SightCitv
 	};
 	struct Component
 	{
@@ -172,6 +175,13 @@ class TankType: public TankOrCarType
 	// hits left or not: config compositeLeak; a grazing hit on the carousel
 	// setting it off, not only jamming it: carouselToss)
 	float _compositeLeak = 0, _carouselToss = 0;
+	// (the M1's: its ready rack's rounds (the gun's magazines held to so many:
+	// config readyRack, 0 none), its spare rack's (spareRack), the ready rack
+	// topped up from it after so long out of action (rackRefill, s); a second
+	// HEAT round into its fuel tossing the turret (fuelToss))
+	int _readyRack = 0, _spareRack = 0;
+	float _rackRefill = 180;
+	bool _fuelToss = false;
 	// Its reactive armour's blocks (Tank::ComponentHit): boxes in the memory
 	// LOD "gpe_<name>" (the user's ERA_Glacis.001...), each blown off its
 	// hull (its faces in the visual LODs, the same selection) when it goes
@@ -437,6 +447,18 @@ class Tank: public TankOrCar
 	protected:
 	std::vector<int> _soakLeft; // (each component's hits it still stops: composite)
 	std::vector<int> _eraState; // (each reactive block: the autocannon rounds it has taken; -1 gone)
+	// (the M1's racks: the spare rack's rounds left (-1 not yet set), the
+	// ready rack lost; when it last fought (its gun fired, it was struck);
+	// its gun's last round (the ready rack's door open just after); the loader
+	// struck when (< 0 not))
+	int _spareLeft = -1;
+	bool _readyRackHit = false;
+	float _lastCombat = 0, _lastMainShot = -100, _loaderHit = -1;
+	// (fire venting up out of a rack's blowout panels: s left, where (model,
+	// turret-relative), the next flame)
+	float _ventLeft = 0, _ventNext = 0;
+	Vector3 _ventAt = VZero;
+	bool _ventTurret = false;
 	bool _ringBroken = false, _transmissionHit = false, _mantleHit = false, _carouselJammed = false;
 	float _mantleError = 0; // (rad up: the gun's lay off, its mantle struck)
 	int _fuelHits = 0;      // (the inside tanks')

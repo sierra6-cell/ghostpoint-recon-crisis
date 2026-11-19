@@ -134,6 +134,8 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
             Matrix4Val shootTrans = GunTurretTransform();
             Vector3Val pos = shootTrans.FastTransform(Type()->_mainTurret._pos);
             Vector3 dir = shootTrans.Rotate(Type()->_mainTurret._dir);
+            // (its gun's last round, its last fight: the M1's racks)
+            _lastMainShot = _lastCombat = Glob.time.toFloat();
             // (its mantle struck: the gun no longer where the sight thinks it is,
             // each round a little off besides)
             if (_mantleHit)

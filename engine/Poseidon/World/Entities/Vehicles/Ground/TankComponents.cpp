@@ -66,6 +66,8 @@ bool Outside(Kind kind)
         case Kind::FuelExternal:
         case Kind::GunMantle:
         case Kind::Composite:
+        case Kind::Skirt:
+        case Kind::SightCitv:
             return true;
         default:
             return false;
@@ -166,6 +168,13 @@ void EraBlast(Vector3Par pos, Vector3Par out)
                           Vector3(GRandGen.RandomValue() - 0.5f, 0, GRandGen.RandomValue() - 0.5f) * 1.5f;
         GLOB_WORLD->AddCloudlet(smoke->Drop(pos + out * 0.2f, v));
     }
+}
+
+// (a gun's own magazines: its 105-125 mm rounds, the ready rack's)
+bool MainGunMagazine(const Magazine* magazine)
+{
+    return magazine && magazine->_type && magazine->_type->_modes.Size() > 0 && magazine->_type->_modes[0]->_ammo &&
+           magazine->_type->_modes[0]->_ammo->_simulation == AmmoShotShell && magazine->_type->_modes[0]->_ammo->hit >= 100;
 }
 
 Vector3 Jitter(float k)
@@ -363,6 +372,14 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
     {
         _componentKiller = owner;
     }
+    _lastCombat = Glob.time.toFloat();
+    // (fire venting up out of a rack's blowout panels for a while)
+    auto vent = [&](const TankType::Component& c, float seconds)
+    {
+        _ventLeft = seconds;
+        _ventAt = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y(), (c.min.Z() + c.max.Z()) * 0.5f);
+        _ventTurret = c.turret;
+    };
     const char* me = static_cast<const char*>(GetDebugName());
     auto note = [&](const TankType::Component& c, const char* what)
     { LOG_INFO(AI, "{}: {} struck by {} ({:.0f} mm): {}", me, static_cast<const char*>(c.name), name, pen, what); };
@@ -398,7 +415,8 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
     for (const Crossing& x : crossed)
     {
         const auto& c = parts[x.index];
-        if (!Outside(c.kind) || x.in > inside)
+        // (a round spent on the way: nothing beyond)
+        if (!Outside(c.kind) || x.in > inside || pen <= 0)
         {
             continue;
         }
@@ -452,6 +470,22 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                     }
                     _mantleHit = true;
                     note(c, "elevation impaired, the gun's lay off");
+                    struckOutside = true;
+                }
+                break;
+            case Kind::Skirt:
+                if (cannon)
+                {
+                    pen -= 25; // (the skirt's plate, spaced off the hull)
+                    note(c, "through the skirt");
+                    struckOutside = true;
+                }
+                break;
+            case Kind::SightCitv:
+                if (pen >= 20)
+                {
+                    _sightHit[2] = 1;
+                    note(c, "destroyed");
                     struckOutside = true;
                 }
                 break;
@@ -553,6 +587,14 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
             {
                 _fuelHits++;
                 _fuel = floatMax(_fuel * 0.6f, 0.0f);
+                // (the M1's: a HEAT round into it again tossing the turret)
+                if (type->_fuelToss && _fuelHits >= 2 && shaped)
+                {
+                    StartCookOff(GRandGen.Gauss(1.0f, 2.0f, 4.0f), true);
+                    note(c, "struck again by HEAT: the fire reaching the ammunition");
+                    pen = 0;
+                    break;
+                }
                 // (the first hit leaks it; another may set it alight)
                 const bool fire = _fuelHits >= 2 && _fireLeft <= 0 && GRandGen.RandomValue() < 0.5f;
                 if (fire)
@@ -563,6 +605,52 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                 pen -= 30;
                 break;
             }
+            case Kind::CrewLoader:
+                if (_loaderHit < 0)
+                {
+                    _loaderHit = Glob.time.toFloat();
+                    note(c, "the loader hit: the gun not loaded for a minute");
+                }
+                pen -= 5;
+                break;
+            case Kind::ReadyRack:
+            {
+                // (its blast door open, the loader taking a round out, just after
+                // a shot: the rounds go up into the turret; shut, they vent out
+                // of the blowout panels above, the crew safe, the gun unfed)
+                const float since = Glob.time.toFloat() - _lastMainShot;
+                if (since >= 0.6f && since <= 1.6f)
+                {
+                    StartCookOff(GRandGen.Gauss(0.3f, 0.8f, 1.5f), true);
+                    note(c, "struck with its door open: the turret goes");
+                }
+                else if (!_readyRackHit)
+                {
+                    _readyRackHit = true;
+                    for (int i = 0; i < NMagazines(); i++)
+                    {
+                        if (Magazine* magazine = GetMagazine(i); MainGunMagazine(magazine))
+                        {
+                            magazine->_ammo = 0;
+                        }
+                    }
+                    vent(c, 12.0f);
+                    note(c, "the ready rack burns out through its blowout panels: the gun unfed");
+                }
+                pen = 0;
+                break;
+            }
+            case Kind::SpareRack:
+                if (_spareLeft != 0)
+                {
+                    _spareLeft = 0;
+                    vent(c, 12.0f);
+                    // (the turret's roof charred above it)
+                    ChangeHit(type->_turretHit.GetIndex(), floatMax(GetHitCont(type->_turretHit), 0.6f));
+                    note(c, "the spare rack burns out through its blowout panels");
+                }
+                pen = 0;
+                break;
             case Kind::Engine:
                 ChangeHit(type->_engineHit.GetIndex(), 1.0f);
                 note(c, "destroyed");
@@ -664,6 +752,11 @@ void Tank::SimulateComponents(float deltaT)
                                                                                    ? std::getenv("GP_TEST_COMPONENT_AMMO")
                                                                                    : "Shell125"));
             LOG_INFO(AI, "{}: test: {} struck", static_cast<const char*>(GetDebugName()), part);
+            // (GP_TEST_DOOROPEN: as if its gun had just fired, the ready rack's door open)
+            if (std::getenv("GP_TEST_DOOROPEN"))
+            {
+                _lastMainShot = Glob.time.toFloat() - 1.0f;
+            }
             if (ammo)
             {
                 ComponentHit(nullptr, nullptr, ammo, worldAt, travel, ammo->hit);
@@ -678,6 +771,101 @@ void Tank::SimulateComponents(float deltaT)
         return;
     }
     const TankType* type = Type();
+    const float now = Glob.time.toFloat();
+    // the M1's racks: its gun's rounds held to the ready rack's, the spare
+    // rack's set; topped up from it after a while out of action
+    if (type->_readyRack > 0)
+    {
+        auto readyRounds = [&]()
+        {
+            int n = 0;
+            for (int i = 0; i < NMagazines(); i++)
+            {
+                if (const Magazine* magazine = GetMagazine(i); MainGunMagazine(magazine))
+                {
+                    n += magazine->_ammo;
+                }
+            }
+            return n;
+        };
+        if (_spareLeft < 0)
+        {
+            _spareLeft = type->_spareRack;
+            _lastCombat = now;
+            for (int over = readyRounds() - type->_readyRack; over > 0;)
+            {
+                Magazine* fullest = nullptr;
+                for (int i = 0; i < NMagazines(); i++)
+                {
+                    Magazine* magazine = GetMagazine(i);
+                    if (MainGunMagazine(magazine) && magazine->_ammo > 0 && (!fullest || magazine->_ammo > fullest->_ammo))
+                    {
+                        fullest = magazine;
+                    }
+                }
+                if (!fullest)
+                {
+                    break;
+                }
+                fullest->_ammo = fullest->_ammo - 1;
+                over--;
+            }
+        }
+        else if (!_readyRackHit && _spareLeft > 0 &&
+                 now - _lastCombat > (std::getenv("GP_TEST_RACKREFILL") ? atof(std::getenv("GP_TEST_RACKREFILL")) : type->_rackRefill))
+        {
+            int moved = 0;
+            for (int ready = readyRounds(); ready < type->_readyRack && _spareLeft > 0; ready++)
+            {
+                Magazine* emptiest = nullptr;
+                for (int i = 0; i < NMagazines(); i++)
+                {
+                    Magazine* magazine = GetMagazine(i);
+                    if (MainGunMagazine(magazine) && magazine->_ammo < magazine->_type->_maxAmmo &&
+                        (!emptiest || magazine->_ammo * emptiest->_type->_maxAmmo < emptiest->_ammo * magazine->_type->_maxAmmo))
+                    {
+                        emptiest = magazine;
+                    }
+                }
+                if (!emptiest)
+                {
+                    break;
+                }
+                emptiest->_ammo = emptiest->_ammo + 1;
+                _spareLeft--;
+                moved++;
+            }
+            _lastCombat = now;
+            if (moved > 0)
+            {
+                LOG_INFO(AI, "{}: {} rounds moved from the spare rack to the ready rack ({} left)",
+                         static_cast<const char*>(GetDebugName()), moved, _spareLeft);
+            }
+        }
+    }
+    // (the loader struck: for a minute nobody loads the gun)
+    if (_loaderHit >= 0 && now < _loaderHit + 60)
+    {
+        for (int i = 0; i < NMagazines(); i++)
+        {
+            if (Magazine* magazine = GetMagazine(i); MainGunMagazine(magazine))
+            {
+                magazine->_reload = floatMax(magazine->_reload, _loaderHit + 60 - now);
+            }
+        }
+    }
+    // fire venting up out of a rack's blowout panels: tall jets, straight up
+    if (_ventLeft > 0)
+    {
+        _ventLeft -= deltaT;
+        const Vector3 at = PositionModelToWorld(_ventTurret ? TurretTransform().FastTransform(_ventAt) : _ventAt);
+        const float strength = floatMin(1.0f, _ventLeft / 4.0f);
+        for (_ventNext -= deltaT; _ventNext <= 0; _ventNext += 0.035f)
+        {
+            Flame(at + Jitter(0.5f), Speed() + VUp * (6 + 8 * GRandGen.RandomValue()) * (0.4f + 0.6f * strength) + Jitter(1.5f),
+                  0.6f + 0.6f * strength);
+        }
+    }
     // burning fuel: flames where it burns; inside, the fire spreading
     if (_fireLeft > 0)
     {

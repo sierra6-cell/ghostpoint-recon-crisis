@@ -293,6 +293,10 @@ void TankType::InitShape()
     _era.clear();
     _compositeLeak = par.FindEntry("compositeLeak") ? static_cast<float>(par >> "compositeLeak") : 0.0f;
     _carouselToss = par.FindEntry("carouselToss") ? static_cast<float>(par >> "carouselToss") : 0.0f;
+    _readyRack = par.FindEntry("readyRack") ? static_cast<int>(par >> "readyRack") : 0;
+    _spareRack = par.FindEntry("spareRack") ? static_cast<int>(par >> "spareRack") : 0;
+    _rackRefill = par.FindEntry("rackRefill") ? static_cast<float>(par >> "rackRefill") : 180.0f;
+    _fuelToss = par.FindEntry("fuelToss") && static_cast<int>(par >> "fuelToss") != 0;
     if (Shape* mem = _shape->MemoryLevel())
     {
         static const std::pair<const char*, ComponentKind> kinds[] = {
@@ -311,7 +315,16 @@ void TankType::InitShape()
             {"track_r", ComponentKind::TrackR},
             {"crew_driver", ComponentKind::CrewDriver},
             {"crew_gunner", ComponentKind::CrewGunner},
-            {"crew_commander", ComponentKind::CrewCommander}};
+            {"crew_commander", ComponentKind::CrewCommander},
+            // (the M1's names)
+            {"hull_composite", ComponentKind::Composite},
+            {"cheek_composite", ComponentKind::Composite},
+            {"gunmantlet", ComponentKind::GunMantle},
+            {"bustle_ready", ComponentKind::ReadyRack},
+            {"bustle_spare", ComponentKind::SpareRack},
+            {"crew_loader", ComponentKind::CrewLoader},
+            {"skirt", ComponentKind::Skirt},
+            {"sight_citv", ComponentKind::SightCitv}};
         int soakGlacis = 2, soakTurret = 3;
         if (const ParamEntry* soak = par.FindEntry("compositeHits"); soak && soak->IsArray() && soak->GetSize() >= 2)
         {
@@ -363,7 +376,9 @@ void TankType::InitShape()
                 c.max = Vector3(floatMax(c.max.X(), p.X()), floatMax(c.max.Y(), p.Y()), floatMax(c.max.Z(), p.Z()));
             }
             c.turret = turretSel >= 0 && mem->NamedSel(turretSel).IsSelected(sel[0]);
-            c.soak = c.kind != ComponentKind::Composite ? 0 : strstr(name, "glacis") ? soakGlacis : soakTurret;
+            c.soak = c.kind != ComponentKind::Composite                            ? 0
+                     : strstr(name, "glacis") || strncmp(name, "hull", 4) == 0 ? soakGlacis
+                                                                               : soakTurret;
             _components.push_back(c);
         }
     }
