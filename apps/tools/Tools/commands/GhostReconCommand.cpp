@@ -13134,7 +13134,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                                      "brm-1_radar_stowed"}, false, &Brm1Extras);
     GT80Built = BuildEditedVehicle(cwaDir, data3d, staging, "t80.blend", "", "t80", "gr_t80", "T-80BV", {}, false,
                                    &T80Extras);
-    GM60Built = BuildEditedVehicle(cwaDir, data3d, staging, "m60.blend", "", "m60", "gr_m60", "M60A1", {}, false,
+    GM60Built = BuildEditedVehicle(cwaDir, data3d, staging, "m60.blend", "", "m60", "gr_m60", "M60A3", {}, false,
                                    &M60Extras);
     GM1A1Built = BuildEditedVehicle(cwaDir, data3d, staging, "m1a1_abrams.blend", "", "m1_abrams", "gr_m1a1", "M1A1",
                                     {}, false, &M1A1Extras);
@@ -21566,7 +21566,7 @@ void SetupMod(CLI::App& gr)
                                         "brm-1_radar_stowed"}, false, &Brm1Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "t80.blend", "", "t80", "gr_t80", "T-80BV", {}, false,
                                        &T80Extras);
-                    BuildEditedVehicle(cwaDir, out, staging, "m60.blend", "", "m60", "gr_m60", "M60A1", {}, false,
+                    BuildEditedVehicle(cwaDir, out, staging, "m60.blend", "", "m60", "gr_m60", "M60A3", {}, false,
                                        &M60Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "m1a1_abrams.blend", "", "m1_abrams", "gr_m1a1", "M1A1",
                                        {}, false, &M1A1Extras);
@@ -23326,7 +23326,8 @@ void SetupMod(CLI::App& gr)
                                 "\t\tmagazines[]={\"Heat120\",\"Shell120\",\"MachineGun12_7\",\"GR_M2Cupola\","
                                 "\"GR_M2Cupola\",\"GR_M2Cupola\",\"GR_M2Cupola\",\"GR_M2Cupola\",\"GR_M2Cupola\","
                                 "\"GR_M2Cupola\",\"GR_M2Cupola\",\"GR_M2Cupola\"};\n"
-                                "\t\tcommanderWeapon=\"GR_M2Cupola\";\n\t\tcommanderGunTurnedIn=1;\n"
+                                // (out of the hatch only: no firing it from inside)
+                                "\t\tcommanderWeapon=\"GR_M2Cupola\";\n\t\tcommanderGunTurnedIn=0;\n"
                                 // (turned in, his sight boresighted to the M2, as the CWS's is)
                                 "\t\tcommanderSightAtGun=1;\n"
                                 // (the M2's barrel back and forward with each round)
@@ -23350,6 +23351,9 @@ void SetupMod(CLI::App& gr)
                                 // (its lead put into the gun, the reticle left on the target)
                                 final << "\tclass GR_M1A2: M1Abrams\n\t{\n\t\tdisplayName=\"M1A2\";\n\t\tmodel=\"gr_m1a2\";\n"
                                       << "\t\tleadInGun=1;\n"
+                                      // (turned in seated at his station, his head level with its
+                                      // screens, not up in the cupola)
+                                      << "\t\tcommanderInAction=\"ManActM1A1Gunner\";\n"
                                       // (the CITV, turning all round on its own, the commander's sight
                                       // turned in; the cupola his out of the hatch, at the M2, the CITV shot away)
                                       << "\t\tclass CitvTurret\n\t\t{\n\t\t\tturretAxis=\"OsaCitv\";\n\t\t\tgunAxis=\"OsaCitv\";\n"
@@ -23370,7 +23374,7 @@ void SetupMod(CLI::App& gr)
                                 final << "\t};\n";
                             }
                             final << ""
-                                  << "\tclass M60: Tank\n\t{\n\t\tfireControl=2;\n\t\tlaserRangeMax=5000;\n"
+                                  << "\tclass M60: Tank\n\t{\n\t\tdisplayName=\"M60A3\";\n\t\tfireControl=2;\n\t\tlaserRangeMax=5000;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n" << tankView
                                   // (the user's M60A1, m60.blend: its commander's M85 in the
