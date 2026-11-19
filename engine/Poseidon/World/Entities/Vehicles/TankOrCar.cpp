@@ -276,6 +276,12 @@ void TankOrCar::Destroy(EntityAI* killer, float overkill, float minExp, float ma
     base::Destroy(killer, overkill, minExp, maxExp);
     if (wasAlive)
     {
+        // (burnt all over: each part of it as black as the rest, its turret's
+        // too, not only those the blow that killed it reached)
+        for (int i = 0; i < GetType()->GetHitPoints().Size(); i++)
+        {
+            ChangeHit(i, 1.0f);
+        }
         ShedWreckParts();
     }
 }
@@ -357,6 +363,11 @@ void TankOrCar::ShedWreckParts()
         if (Vehicle* body = dyn_cast<Vehicle>(thing.GetRef()))
         {
             Vector3 turn = Vector3(GRandGen.RandomValue() * 2 - 1, GRandGen.RandomValue() * 2 - 1, GRandGen.RandomValue() * 2 - 1);
+            // (the turret tumbling end over end in its flight, about its side axis)
+            if (part.kind == TankOrCarType::WreckKind::Turret)
+            {
+                turn = DirectionAside() * (GRandGen.RandomValue() < 0.5f ? -2.5f : 2.5f) + turn * 0.4f;
+            }
             // (a track rolled over about the hull's length, outward: it falls flat)
             if (part.kind == TankOrCarType::WreckKind::Track)
             {

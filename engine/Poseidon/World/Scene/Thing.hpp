@@ -17,6 +17,7 @@ class ThingType: public TransportType
 	float _submergeSpeed; // how fast do we submerge
 	float _timeToLive;
 	bool _disappearAtContact;
+	bool _charred = false; // (a wreck's part thrown off: burnt black as the wreck is)
 
 	public:
 	ThingType( const ParamEntry *param );
@@ -53,6 +54,7 @@ class Thing: public VehicleSupply
 	float Rigid() const override {return 1;} // how much energy is transfered in collision
 
 	void CrashDammage( float ammount, const Vector3 &pos=VZero );
+	void GetMaterial(TLMaterial &mat, int index) const override;
 
 	// building are usually empty
 	void Sound( bool inside, float deltaT ) override;

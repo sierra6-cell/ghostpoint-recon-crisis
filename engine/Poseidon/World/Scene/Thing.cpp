@@ -1,3 +1,5 @@
+#include <Poseidon/Graphics/Core/Engine.hpp>
+#include <Poseidon/Graphics/Core/TLVertex.hpp>
 #include <Poseidon/Core/Application.hpp>
 
 #include <Poseidon/World/Scene/Thing.hpp>
@@ -41,6 +43,18 @@ void ThingType::Load(const ParamEntry& par)
     _submergeSpeed = par >> "submergeSpeed";
     _timeToLive = par >> "timetolive";
     _disappearAtContact = par >> "disappearAtContact";
+    _charred = par.FindEntry("charred") && static_cast<int>(par >> "charred") != 0;
+}
+
+// (a wreck's part: burnt as black as the wreck it came off, all of it)
+void Thing::GetMaterial(TLMaterial& mat, int index) const
+{
+    if (Type()->_charred)
+    {
+        CreateMaterialNormal(mat, Color(0.15f, 0.15f, 0.15f) * GEngine->GetAccomodateEye());
+        return;
+    }
+    base::GetMaterial(mat, index);
 }
 
 DEFINE_CASTING(Thing)
