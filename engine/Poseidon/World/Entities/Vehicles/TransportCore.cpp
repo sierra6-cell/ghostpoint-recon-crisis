@@ -1492,6 +1492,19 @@ void Transport::LimitVirtual(CameraType camType, float& heading, float& dive, fl
     }
     else if (camType == CamGunner)
     {
+        // (the commander at his gun from inside, at his own periscope: its
+        // unity window to its 8x optic, commanderGunReticle 1, the M60A3's M36E1)
+        AIUnit* unit = GWorld->FocusOn();
+        const ParamEntry* reticle = Type()->_par->FindEntry("commanderGunReticle");
+        if (reticle && static_cast<int>(*reticle) == 1 && unit && unit->GetPerson() == _commander &&
+            CommanderGunFromInside())
+        {
+            // (two fields, as the zoom keys give the gunner's two: wide the unity
+            // window, narrow the 8x optic)
+            fov = fov >= 0.2f ? 0.7f : 0.0875f;
+            heading = 0, dive = 0;
+            return;
+        }
         Type()->_viewOptics.LimitVirtual(camType, heading, dive, fov);
     }
 

@@ -353,6 +353,17 @@ void Tank::LimitVirtual(CameraType camType, float& heading, float& dive, float& 
 void Tank::InitVirtual(CameraType camType, float& heading, float& dive, float& fov) const
 {
     base::InitVirtual(camType, heading, dive, fov);
+    // (the commander at his gun from inside, his own periscope: its unity window first)
+    const ParamEntry* reticle = Type()->_par->FindEntry("commanderGunReticle");
+    if (camType == CamGunner && reticle && static_cast<int>(*reticle) == 1 && GWorld->FocusOn() &&
+        GWorld->FocusOn()->GetPerson() == _commander && CommanderGunFromInside())
+    {
+        fov = 0.7f;
+        if (const char* test = std::getenv("GP_TEST_COMFOV")) // (tests: this field instead)
+        {
+            fov = static_cast<float>(std::atof(test));
+        }
+    }
     /*
         switch( camType )
         {
@@ -436,6 +447,27 @@ void Tank::MoveWeapons(float deltaT)
                 _comTurret._gunStabilized = true;
             }
             CommanderGunThink(unit, deltaT);
+            // (tests: the commander to his gun from inside (F) after GP_TEST_COMSTATION
+            // seconds, its rate changed after GP_TEST_COMRATE seconds; once each)
+            if (const char* at = std::getenv("GP_TEST_COMSTATION"); at && Glob.time.toFloat() > std::atof(at))
+            {
+                static bool done = false;
+                if (!done && CommanderGunTurnedIn())
+                {
+                    done = true;
+                    ToggleCommanderGunStation();
+                }
+            }
+            if (const char* at = std::getenv("GP_TEST_COMRATE"); at && Glob.time.toFloat() > std::atof(at))
+            {
+                static bool done = false;
+                if (!done)
+                {
+                    done = true;
+                    ToggleCommanderGunRate();
+                    LOG_INFO(AI, "GP test: the commander's gun's slot {} mode {}", CommanderGunSlot(), _comGunMode);
+                }
+            }
             // (tests: every tank's commander's view held, degrees right and up from
             // the nose: GP_TEST_COMAIM=yaw,pitch)
             if (const char* aim = std::getenv("GP_TEST_COMAIM"))

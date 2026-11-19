@@ -971,6 +971,7 @@ protected:
 	// (at it from inside: the F station, the T-80's)
 	bool CommanderGunFromInside() const;
 	void DrawCollimatorSight(float w, float h, float perRad);
+	void DrawM36E1Sight(float w, float h, float perRad);
 	void DrawHeliGunnerSight(float w, float h, float perRad);
 	bool HeliGunnerSight() const override {return Type()->_fireControl >= 11 && Type()->_fireControl <= 13;}
 	void HeliSightLock() override;
@@ -1226,6 +1227,8 @@ protected:
 	// the commander's own machine gun's slot (-1: none), and whether the AI
 	// commander is out at it
 	virtual int CommanderGunSlot() const {return -1;}
+	// (its next rate, the weapons key at it: the M85's high and low)
+	virtual void ToggleCommanderGunRate() {}
 	virtual bool CommanderMansGun() const {return false;}
 	bool CanCancelStop() const override;
 

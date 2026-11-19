@@ -720,15 +720,59 @@ int Tank::CommanderGunSlot() const
     {
         return -1;
     }
+    // (its slot in the mode he has chosen: the M85's high or low rate)
+    int first = -1;
     for (int i = 0; i < NMagazineSlots(); i++)
     {
-        const WeaponType* w = GetMagazineSlot(i)._weapon;
-        if (w && stricmp(w->GetName(), name) == 0)
+        const MagazineSlot& slot = GetMagazineSlot(i);
+        if (slot._weapon && stricmp(slot._weapon->GetName(), name) == 0)
         {
-            return i;
+            if (slot._mode == _comGunMode)
+            {
+                return i;
+            }
+            first = first < 0 ? i : first;
         }
     }
-    return -1;
+    return first;
+}
+
+bool Tank::CommandersWeapon(int weapon) const
+{
+    // (any of its modes: not the gunner's to select)
+    const RStringB& name = Type()->_commanderWeapon;
+    if (weapon < 0 || weapon >= NMagazineSlots() || name.GetLength() == 0)
+    {
+        return false;
+    }
+    const WeaponType* w = GetMagazineSlot(weapon)._weapon;
+    return w && stricmp(w->GetName(), name) == 0;
+}
+
+// the commander at his gun, the weapons key: its next rate (the M85's high
+// and low rates, its modes)
+void Tank::ToggleCommanderGunRate()
+{
+    const RStringB& name = Type()->_commanderWeapon;
+    int modes = 0;
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const MagazineSlot& slot = GetMagazineSlot(i);
+        if (slot._weapon && stricmp(slot._weapon->GetName(), name) == 0)
+        {
+            modes = std::max(modes, slot._mode + 1);
+        }
+    }
+    if (modes < 2)
+    {
+        return;
+    }
+    _comGunMode = (_comGunMode + 1) % modes;
+    const int slot = CommanderGunSlot();
+    if (const WeaponModeType* mode = slot >= 0 ? GetWeaponMode(slot) : nullptr)
+    {
+        GlobalShowMessage(2000, "%s", (const char*)mode->GetDisplayName());
+    }
 }
 
 bool Tank::CommanderMansGun() const

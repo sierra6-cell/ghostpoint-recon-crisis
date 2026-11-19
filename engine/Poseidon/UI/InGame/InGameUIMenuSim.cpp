@@ -970,6 +970,12 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                 transport->ToggleCommanderGunStation();
             }
         }
+        // (at it, the weapons key: its rate, the M85's high or low)
+        if (!isGunner && transport && transport->AtCommanderGun(unit) && !GWorld->HasMap() &&
+            input.GetActionToDo(UAToggleWeapons))
+        {
+            transport->ToggleCommanderGunRate();
+        }
         // the commander out at his own machine gun (the T-72's NSVT), or at it
         // from inside (F): the fire button fires it, where he looks
         if (!isGunner && transport && unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0 &&

@@ -206,6 +206,8 @@ class Tank: public TankOrCar
 	// last looked, until when he stays out, his bursts
 	OLink<EntityAI> _comGunTarget;
 	float _comGunThink = 0, _comGunUntil = 0, _comBurstUntil = 0, _comNextBurst = 0;
+	// (the commander's gun's firing mode: its rate, the M85's high or low)
+	int _comGunMode = 0;
 	void CommanderGunThink(AIUnit* unit, float deltaT);
 	void SimulateIRLights();
 
@@ -342,7 +344,8 @@ class Tank: public TankOrCar
 	Vector3 GetWeaponDirection( int weapon ) const override;
 	int CommanderGunSlot() const override;
 	bool CommanderMansGun() const override;
-	bool CommandersWeapon(int weapon) const override {return weapon >= 0 && weapon == CommanderGunSlot();}
+	bool CommandersWeapon(int weapon) const override;
+	void ToggleCommanderGunRate() override;
 	bool MissileSight(Vector3& from, Vector3& dir) const override;
 	// on the move, an AI gunner's spread with an unstabilized gun
 	float MovingFireSpread() const override;

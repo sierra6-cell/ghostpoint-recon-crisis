@@ -1544,6 +1544,98 @@ void Transport::DrawCollimatorSight(float w, float h, float perRad)
     }
 }
 
+// The M60A3 commander's M36E1 periscope, laid with his M85, its daylight
+// window: the 8x optic's field as a red ring in the unity window, and the
+// stadia: a vertical range scale right of the aiming cross, in hundreds of
+// metres, each mark where the .50's drop at that range puts it (the mark
+// laid on the target, the gun is elevated for it). No rangefinder, no
+// computer: the range by eye, the fire walked on by the tracers.
+void Transport::DrawM36E1Sight(float w, float h, float perRad)
+{
+    const float cx = w * 0.5f, cy = h * 0.5f, mil = perRad * 6.2831853f / 6400.0f;
+    const PackedColor ink(Color(0.1f, 0.1f, 0.08f, 0.9f));
+    const PackedColor red(Color(0.9f, 0.15f, 0.1f, 0.8f));
+    auto line = [&](float x0, float y0, float x1, float y1, PackedColor c)
+    { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), c, c); };
+    // (in the unity window, wide: the 8x optic's field, about 7.5 degrees, its
+    // ring, and the aiming cross; through the 8x optic the stadia)
+    const bool unity = perRad < h * 0.5f / 0.3f;
+    if (unity)
+    {
+        const float r = 0.0654f * perRad;
+        const int n = 64;
+        for (int k = 0; k < n; k++)
+        {
+            const float a0 = 6.2831853f * k / n, a1 = 6.2831853f * (k + 1) / n;
+            line(cx + std::cos(a0) * r, cy + std::sin(a0) * r, cx + std::cos(a1) * r, cy + std::sin(a1) * r, red);
+        }
+    }
+    // the aiming cross, open in the middle
+    if (unity)
+    {
+        line(cx - 30 * mil, cy, cx - 5 * mil, cy, ink);
+        line(cx + 5 * mil, cy, cx + 30 * mil, cy, ink);
+        line(cx, cy - 30 * mil, cx, cy - 5 * mil, ink);
+        line(cx, cy + 5 * mil, cx, cy + 30 * mil, ink);
+        return;
+    }
+    line(cx - 12 * mil, cy, cx - 2 * mil, cy, ink);
+    line(cx + 2 * mil, cy, cx + 12 * mil, cy, ink);
+    line(cx, cy - 12 * mil, cx, cy - 2 * mil, ink);
+    // the range scale: the rounds' drop at each range (the gun's ammunition:
+    // its speed, the bullets' air friction, flown out)
+    float speed = 890;
+    const int slot = CommanderGunSlot();
+    if (slot >= 0 && GetMagazineSlot(slot)._magazine && GetMagazineSlot(slot)._magazine->_type)
+    {
+        speed = std::max(100.0f, GetMagazineSlot(slot)._magazine->_type->_initSpeed);
+    }
+    float drop[20] = {};
+    {
+        float x = 0, y = 0, vx = speed, vy = 0;
+        const float dt = 0.002f, friction = -0.0005f;
+        int next = 1;
+        while (next < 20 && x < 2000 && vx > 1)
+        {
+            const float v = std::sqrt(vx * vx + vy * vy);
+            vx += vx * v * friction * dt, vy += (vy * v * friction - 9.81f) * dt;
+            x += vx * dt, y += vy * dt;
+            if (x >= next * 100.0f)
+            {
+                drop[next++] = -y / x;
+            }
+        }
+    }
+    const float sx = cx + 4 * mil;
+    const float th = std::clamp(3.2f * mil, 7.0f, 14.0f);
+    float lastTick = cy, lastLabel = -1e9f;
+    line(sx, cy, sx, cy + drop[18] * perRad, ink);
+    char text[8];
+    for (int r = 2; r <= 18; r += 2)
+    {
+        const float y = cy + drop[r] * perRad;
+        if (y - lastTick < 2.5f && r > 2)
+        {
+            continue; // (crowded: the near ones close together)
+        }
+        lastTick = y;
+        line(sx, y, sx + 3 * mil, y, ink);
+        // (its number where there is room for it: every other, or fewer, near)
+        if (y - lastLabel >= th * 1.3f)
+        {
+            lastLabel = y;
+            std::snprintf(text, sizeof(text), "%d", r);
+            DrawLabel(sx + 4 * mil, y - th * 0.5f, th * 0.55f, th, text, ink);
+        }
+    }
+    // the deflection marks: 5-mil leads either side, on the horizontal
+    for (int k = 1; k <= 4; k++)
+    {
+        line(cx - 2 * mil - k * 5 * mil, cy - 1.5f * mil, cx - 2 * mil - k * 5 * mil, cy + 1.5f * mil, ink);
+    }
+    (void)w;
+}
+
 // The ground (or the sea) along `dir` from `from`, within 8 km (false: none).
 static bool SightGround(Vector3Par from, Vector3Par dir, Vector3& at)
 {
@@ -3663,6 +3755,17 @@ void Transport::DrawFireControl()
         const float h = GEngine->Height(), w = GEngine->Width();
         const float perRad = h * 0.5f / std::max(GScene->GetCamera()->Top(), 0.01f);
         DrawCollimatorSight(w, h, perRad);
+        return;
+    }
+    // the commander at his gun from inside, in his periscope laid with it: its
+    // reticle (commanderGunReticle 1, the M60A3's M36E1)
+    if (const ParamEntry* reticle = Type()->_par->FindEntry("commanderGunReticle");
+        reticle && static_cast<int>(*reticle) == 1 && GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this &&
+        GScene && GScene->GetCamera() && GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _commander &&
+        IsCommanderHidden() && CommanderGunFromInside())
+    {
+        const float h = GEngine->Height(), w = GEngine->Width();
+        DrawM36E1Sight(w, h, h * 0.5f / std::max(GScene->GetCamera()->Top(), 0.01f));
         return;
     }
     if (!HasFireControl() || GWorld->GetCameraType() != CamGunner || GWorld->CameraOn() != this || !GScene ||

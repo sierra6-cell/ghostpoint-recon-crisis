@@ -15896,9 +15896,10 @@ bool WriteHmgBursts(const fs::path& folder)
     WriteHmgBurst(folder, "m2_burst", 550, 1.0f, 0.25f);
     WriteHmgBurst(folder, "nsv_burst", 750, 1.05f, 0.15f);
     WriteHmgBurst(folder, "m85_burst", 1050, 1.1f, 0.1f);
+    WriteHmgBurst(folder, "m85_low_burst", 450, 1.1f, 0.1f); // (its low rate)
     WriteHmgBurst(folder, "kpvt_burst", 600, 0.78f, 0.5f);
     std::cout << "Heavy machine guns: their bursts at their own rates (\\gr\\s\\m2_burst, nsv_burst, m85_burst, "
-                 "kpvt_burst)" << std::endl;
+                 "m85_low_burst, kpvt_burst)" << std::endl;
     return true;
 }
 
@@ -19456,8 +19457,12 @@ std::string BuildCrewServedParts()
     // the M1A1's and M1A2's commander's M2 on his cupola (CfgVehicles M1Abrams, GR_M1A2 commanderWeapon)
     cfg << "\tclass GR_M2Cupola: GR_M2HB\n\t{\n\t\tdisplayName=\"M2HB\";\n\t\tdisplayNameMagazine=\"M2 box (100)\";\n"
         << "\t\tshortNameMagazine=\"M2 box\";\n\t};\n";
+    // (its two rates, its modes: high, 1,050 a minute, and low, 450, for
+    // ground targets; the weapons key at it changes them)
+    cfg << "\tclass GR_M85Low: GR_NSVMG\n\t{\n\t\tdisplayName=\"M85 low rate\";\n\t\treloadTime=0.133;\n\t};\n";
     cfg << "\tclass GR_M85: GR_NSVMG\n\t{\n\t\tdisplayName=\"M85\";\n\t\tdisplayNameMagazine=\"M85 belt (50)\";\n"
-        << "\t\tshortNameMagazine=\"M85 belt\";\n\t\tmagazineReloadTime=8;\n\t};\n";
+        << "\t\tshortNameMagazine=\"M85 belt\";\n\t\tmagazineReloadTime=8;\n"
+        << "\t\tmodes[]={\"this\",\"Low\"};\n\t\tclass Low: GR_M85Low\n\t\t{\n\t\t};\n\t};\n";
     cfg << "\tclass GR_NSVT: GR_NSVMG\n\t{\n\t\tdisplayName=\"NSVT\";\n\t\tdisplayNameMagazine=\"NSVT box (50)\";\n"
         << "\t\tshortNameMagazine=\"NSVT box\";\n\t\tmagazineReloadTime=8;\n\t};\n";
     // The AGS-17's 30 mm grenades in automatic bursts (about 400 a minute) from
@@ -23713,6 +23718,8 @@ void SetupMod(CLI::App& gr)
                                                   // (its sight inside the cupola alone: out of the
                                                   // hatch he lays it by eye)
                                                   "\t\tcommanderGunSightOut=0;\n"
+                                                  // (inside, his M36E1 periscope's reticle)
+                                                  "\t\tcommanderGunReticle=1;\n"
                                                   "\t\tcommanderGunOpticsModel=\"optika_empty\";\n"
                                                   "\t\tclass ComTurret\n\t\t{\n\t\t\tturretAxis=\"OsaVelitele\";\n"
                                                   "\t\t\tgunAxis=\"OsaHlavneVelitele\";\n\t\t\tsoundServo[]={};\n"
@@ -23825,6 +23832,8 @@ void SetupMod(CLI::App& gr)
                                   << hmgBurst("m2_burst", 20) << "\t};\n"
                                   << "\tclass GR_NSVMG: Browning\n\t{\n\t\treloadTime=0.08;\n"
                                   << hmgBurst("nsv_burst", 20) << "\t};\n"
+                                  << "\tclass GR_M85Low: GR_NSVMG\n\t{\n\t\treloadTime=0.133;\n"
+                                  << hmgBurst("m85_low_burst", 17) << "\t};\n"
                                   << "\tclass GR_M85: GR_NSVMG\n\t{\n\t\treloadTime=0.057;\n"
                                   << hmgBurst("m85_burst", 17) << "\t};\n";
                         }
