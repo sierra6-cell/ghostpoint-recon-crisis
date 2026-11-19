@@ -6936,6 +6936,15 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
     std::vector<NsvTri> nsvTris;
     MLOD::WriterLod::Point nsvMuzzle{}, nsvPivot{}, irCommander{}, irGunner{}, gunnerSightView{}, driverSightView{};
     bool hasIrCommander = false, hasIrGunner = false, hasGunnerSightView = false, hasDriverSightView = false;
+    // the user's hit boxes (the collection HitPoints: Engine, Ammo_Carousel...):
+    // the engine's components (TankType::_components), memory "gpc_<name>"
+    struct HitBoxPart
+    {
+        std::string name;
+        float lo[3], hi[3];
+        bool turret;
+    };
+    std::vector<HitBoxPart> hitBoxes;
     {
         const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "t72.blend";
         MLOD::WriterLod::Point* cupola = memory ? pointOf(*memory, "osavelitele") : nullptr;
@@ -6987,6 +6996,31 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                 if (const size_t dot = name.rfind('.'); dot != std::string::npos && dot + 4 == name.size())
                 {
                     name.resize(dot);
+                }
+                static const char* const boxNames[] = {
+                    "engine", "transmission", "ammo_carousel", "ammo_internal", "fuel_internal", "fuel_external",
+                    "turret_ring", "gun_mantle", "composite_glacis", "composite_turret_l", "composite_turret_r",
+                    "sight_gunner", "sight_commander", "track_l", "track_r", "crew_driver", "crew_gunner",
+                    "crew_commander"};
+                if (std::find(std::begin(boxNames), std::end(boxNames), name) != std::end(boxNames) &&
+                    !object.positions.empty())
+                {
+                    HitBoxPart box{name, {1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}, false};
+                    for (const auto& b : object.positions)
+                    {
+                        const float c[3] = {b.x, b.z, b.y}; // (Blender's to the file's)
+                        for (int k = 0; k < 3; k++)
+                        {
+                            box.lo[k] = std::min(box.lo[k], c[k]);
+                            box.hi[k] = std::max(box.hi[k], c[k]);
+                        }
+                    }
+                    // (those on the turret turn with it: its armour, the mantle, the
+                    // sights, the gunner and the commander in its basket)
+                    box.turret = name.rfind("composite_turret", 0) == 0 || name == "gun_mantle" ||
+                                 name.rfind("sight_", 0) == 0 || name == "crew_gunner" || name == "crew_commander";
+                    hitBoxes.push_back(box);
+                    continue;
                 }
                 const bool gun = name == "aamg", mount = name == "mg_mount";
                 if (!gun && !mount && name != "ammobox" && name.rfind("round", 0) != 0)
@@ -7782,6 +7816,40 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         if (hasIrGunner)
         {
             addPoint("ir gunner", irGunner, {"otocvez", "otochlaven"});
+        }
+        // the hit boxes: each a selection of its eight corners
+        for (const auto& box : hitBoxes)
+        {
+            const size_t first = memory->points.size();
+            for (int k = 0; k < 8; k++)
+            {
+                memory->points.push_back({k & 1 ? box.hi[0] : box.lo[0], k & 2 ? box.hi[1] : box.lo[1],
+                                          k & 4 ? box.hi[2] : box.lo[2], 0});
+            }
+            for (auto& s : memory->selections)
+            {
+                s.pointWeights.resize(memory->points.size(), 0.0f);
+                if (box.turret && s.name == "otocvez")
+                {
+                    for (size_t p = first; p < memory->points.size(); p++)
+                    {
+                        s.pointWeights[p] = 1;
+                    }
+                }
+            }
+            MLOD::WriterSelection sel;
+            sel.name = "gpc_" + box.name;
+            sel.pointWeights.assign(memory->points.size(), 0.0f);
+            for (size_t p = first; p < memory->points.size(); p++)
+            {
+                sel.pointWeights[p] = 1;
+            }
+            sel.faces.assign(memory->faces.size(), false);
+            memory->selections.push_back(sel);
+        }
+        if (!hitBoxes.empty())
+        {
+            std::cout << "  T-72: " << hitBoxes.size() << " hit boxes (its components)" << std::endl;
         }
         // (the gunner's sight's view from the user's GunnerSightView: his own
         // point moved, still with the turret and the gun)
@@ -22272,6 +22340,9 @@ void SetupMod(CLI::App& gr)
                                        "M577", {}, false, &M577Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "m6_linebacker.blend", "M2A2.pbo", "m2a2", "gr_m6",
                                        "M6 Linebacker", {}, false, &M6Extras);
+                    // (the T-72, from the stock one put there first)
+                    PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), out.string(), "t72.p3d");
+                    BuildT72(grDir, cwaDir, out, staging);
                     BuildEditedVehicle(cwaDir, out, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
                                        "gr_sandbags", "Sandbags", {}, true);
                     BuildEditedVehicle(cwaDir, out, staging, "Camo_MG_position.blend", "", "pristresek_mensi",

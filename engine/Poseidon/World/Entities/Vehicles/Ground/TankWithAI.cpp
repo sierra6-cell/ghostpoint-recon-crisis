@@ -134,6 +134,14 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
             Matrix4Val shootTrans = GunTurretTransform();
             Vector3Val pos = shootTrans.FastTransform(Type()->_mainTurret._pos);
             Vector3 dir = shootTrans.Rotate(Type()->_mainTurret._dir);
+            // (its mantle struck: the gun no longer where the sight thinks it is,
+            // each round a little off besides)
+            if (_mantleHit)
+            {
+                dir = (dir + shootTrans.DirectionUp() * (_mantleError + (GRandGen.RandomValue() - 0.5f) * 0.003f) +
+                       shootTrans.DirectionAside() * ((GRandGen.RandomValue() - 0.5f) * 0.003f))
+                          .Normalized();
+            }
             // (the M1A2's: the lead in the gun, off the sight's line to the right)
             if (const float lead = GunLead(); lead != 0 && weapon == SelectedWeapon())
             {

@@ -58,6 +58,7 @@ class Turret
 	public:
 	float _yRot,_yRotWanted;
 	float _xRot,_xRotWanted;
+	float _elevFactor = 1; // (its elevation's speed: a struck mantle's slower, Tank::ElevationAbility)
 	float _xSpeed,_ySpeed;
 
 	Ref<IWave> _servoSound;

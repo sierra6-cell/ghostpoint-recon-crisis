@@ -945,6 +945,13 @@ class EntityAI: public Entity
 	// (what of a direct hit's damage gets through its explosive reactive armour,
 	// a shaped charge's on a face the blocks cover: Tank, config reactiveArmour)
 	virtual float ReactiveArmour(Vector3Par worldPos, Vector3Par travel, const AmmoType* ammo) {return 1;}
+	// A round striking it square at `worldPos`, travelling `travel`: what it
+	// does to the parts it has (a tank's components: Tank::ComponentHit); the
+	// damage left for the rest of it (`hit` as it was: none)
+	virtual float ComponentHit(Shot *shot, EntityAI *owner, const AmmoType *ammo, Vector3Par worldPos,
+		Vector3Par travel, float hit) {return hit;}
+	// (a magazine's time between shots as its weapon is now: a jammed autoloader's longer)
+	virtual float ReloadFactor(const Magazine *magazine) const {return 1;}
 	// (where its sight is held, for its cockpit screen's picture; false: free)
 	virtual bool UpdateSightPoint(Vector3Par eye, Vector3 &at) {return false;}
 	// (the pilot's lights key on a sight of his own, the V-80's: true if it took it)

@@ -287,6 +287,67 @@ void TankType::InitShape()
         }
     }
 
+    // its components: the memory LOD's boxes "gpc_<name>" (Tank::ComponentHit)
+    _components.clear();
+    if (Shape* mem = _shape->MemoryLevel())
+    {
+        static const std::pair<const char*, ComponentKind> kinds[] = {
+            {"engine", ComponentKind::Engine},
+            {"transmission", ComponentKind::Transmission},
+            {"ammo_carousel", ComponentKind::Carousel},
+            {"ammo_internal", ComponentKind::AmmoInternal},
+            {"fuel_internal", ComponentKind::FuelInternal},
+            {"fuel_external", ComponentKind::FuelExternal},
+            {"turret_ring", ComponentKind::TurretRing},
+            {"gun_mantle", ComponentKind::GunMantle},
+            {"composite", ComponentKind::Composite},
+            {"sight_gunner", ComponentKind::SightGunner},
+            {"sight_commander", ComponentKind::SightCommander},
+            {"track_l", ComponentKind::TrackL},
+            {"track_r", ComponentKind::TrackR},
+            {"crew_driver", ComponentKind::CrewDriver},
+            {"crew_gunner", ComponentKind::CrewGunner},
+            {"crew_commander", ComponentKind::CrewCommander}};
+        int soakGlacis = 2, soakTurret = 3;
+        if (const ParamEntry* soak = par.FindEntry("compositeHits"); soak && soak->IsArray() && soak->GetSize() >= 2)
+        {
+            soakGlacis = (*soak)[0];
+            soakTurret = (*soak)[1];
+        }
+        const int turretSel = mem->FindNamedSel("otocvez");
+        for (int s = 0; s < mem->NNamedSel(); s++)
+        {
+            const NamedSelection& sel = mem->NamedSel(s);
+            RString lower = sel.Name();
+            lower.Lower();
+            const char* name = lower;
+            if (strncmp(name, "gpc_", 4) != 0 || sel.Size() == 0)
+            {
+                continue;
+            }
+            name += 4;
+            const auto* kind = std::find_if(std::begin(kinds), std::end(kinds), [&](const auto& k)
+                                            { return strncmp(name, k.first, strlen(k.first)) == 0; });
+            if (kind == std::end(kinds))
+            {
+                continue;
+            }
+            Component c;
+            c.name = name;
+            c.kind = kind->second;
+            c.min = c.max = mem->Pos(sel[0]);
+            for (int k = 1; k < sel.Size(); k++)
+            {
+                const Vector3 p = mem->Pos(sel[k]);
+                c.min = Vector3(floatMin(c.min.X(), p.X()), floatMin(c.min.Y(), p.Y()), floatMin(c.min.Z(), p.Z()));
+                c.max = Vector3(floatMax(c.max.X(), p.X()), floatMax(c.max.Y(), p.Y()), floatMax(c.max.Z(), p.Z()));
+            }
+            c.turret = turretSel >= 0 && mem->NamedSel(turretSel).IsSelected(sel[0]);
+            c.soak = c.kind != ComponentKind::Composite ? 0 : strstr(name, "glacis") ? soakGlacis : soakTurret;
+            _components.push_back(c);
+        }
+    }
+
     _gunDir = _mainTurret._dir;
     _gunPos = _shape->MemoryPoint("kulas");
     if (_gunPos.SquareSize() < 0.1f)
@@ -632,7 +693,7 @@ void Turret::MoveWeapons(const TurretType& type, AIUnit* unit, float deltaT)
     delta = speed - _xSpeed;
     Limit(delta, -1 * deltaT, +1 * deltaT);
     _xSpeed += delta;
-    Limit(_xSpeed, -0.3f * ability, 0.3f * ability);
+    Limit(_xSpeed, -0.3f * ability * _elevFactor, 0.3f * ability * _elevFactor);
     _xRot += _xSpeed * deltaT;
 
     speed = AngleDifference(_yRotWanted, _yRot) * 4;

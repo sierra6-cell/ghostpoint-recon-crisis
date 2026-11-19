@@ -298,7 +298,7 @@ void TankOrCar::ShedWreckParts()
     {
         return;
     }
-    const bool toss = GRandGen.RandomValue() < (Type()->_autoloader ? 0.65f : 0.12f);
+    const bool toss = _forceToss >= 0 ? _forceToss != 0 : GRandGen.RandomValue() < (Type()->_autoloader ? 0.65f : 0.12f);
     for (size_t i = 0; i < parts.size() && i < 32; i++)
     {
         const auto& part = parts[i];

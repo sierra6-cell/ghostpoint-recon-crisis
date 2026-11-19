@@ -156,6 +156,8 @@ protected:
 public:
 	ShotShell( EntityAI *parent, const AmmoType *type );
 	void SetPenetration(float penetration) {_penetration = penetration;}
+	// (what it can still go through, mm of steel, as it is slowed: 0 none set)
+	float Penetration() const {return _penetration * EnergyFactor();}
 	bool Piercing() const {return _piercing;}
 	// A bullet hits as hard as the energy it still has: (speed now / at the
 	// muzzle) squared, slowed by the air or what it went through (never less
@@ -375,6 +377,9 @@ void HitSparks(Vector3Par pos, Vector3Par travel, float count);
 // Where the player's last round struck (the ground or something), and when
 // (Glob.time): what he is firing at, for the campaign's fire teams.
 void NotePlayerImpact(const EntityAI* shooter, Vector3Par pos);
+// A vehicle's armour where a round travelling `modelDir` (model space)
+// strikes it, in mm of steel (CfgGRArmor: ShotShell::PassThrough's)
+float VehicleFaceArmor(const EntityAI* vehicle, Vector3Par modelDir);
 bool LastPlayerImpact(Vector3& pos, float& time);
 
 }  // namespace Poseidon

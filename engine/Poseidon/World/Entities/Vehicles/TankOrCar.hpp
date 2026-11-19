@@ -114,6 +114,9 @@ class TankOrCar: public Transport
 	void Destroy(EntityAI *killer, float overkill, float minExp, float maxExp) override;
 	void ShedWreckParts();
 	unsigned _wreckShed = 0; // (its wreck's parts gone: TankOrCarType::_wreckParts' bits)
+	// (its turret tossed when it is destroyed: 1 always, 0 never, -1 by chance;
+	// a tank with components (Tank::ComponentHit) only by its ammunition)
+	int _forceToss = -1;
 	bool TurretGone() const override
 	{
 		for (size_t i = 0; _wreckShed && i < Type()->_wreckParts.size(); i++)

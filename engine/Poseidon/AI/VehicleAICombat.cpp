@@ -601,7 +601,7 @@ bool EntityAI::ReloadMagazineTimed(int s, int m, bool afterAnimation)
     float reloadAbility = (GetInvAbility() - 1) * 0.25 + 1;
     // compress reload ability to range 1..2
 
-    magazine->_reload = mode->_reloadTime * reloadAbility * GRandGen.PlusMinus(1, 0.1);
+    magazine->_reload = mode->_reloadTime * reloadAbility * GRandGen.PlusMinus(1, 0.1) * ReloadFactor(magazine);
 
     // change in all slots with curent muzzle
     for (int j = 0; j < _magazineSlots.Size(); j++)
@@ -2812,11 +2812,11 @@ bool EntityAI::FireWeapon(int weapon, TargetType* target)
             unit = CommanderUnit();
         }
         float invAbility = unit ? unit->GetInvAbility() : 1 / DeadAbility;
-        magazine->_reload = mode->_reloadTime * invAbility * GRandGen.PlusMinus(1, 0.1);
+        magazine->_reload = mode->_reloadTime * invAbility * GRandGen.PlusMinus(1, 0.1) * ReloadFactor(magazine);
     }
     else
     {
-        magazine->_reload = mode->_reloadTime;
+        magazine->_reload = mode->_reloadTime * ReloadFactor(magazine);
     }
 
     magazine->_burstLeft--; // count shots in burst

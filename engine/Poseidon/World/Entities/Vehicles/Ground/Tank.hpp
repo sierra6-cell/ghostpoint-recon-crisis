@@ -147,7 +147,28 @@ class TankType: public TankOrCarType
 	HitPoint _turretHit,_gunHit;
 
 	public:
-	
+	// Its components (Tank::ComponentHit): boxes in its memory LOD, the
+	// selections "gpc_<name>" (the user's hit boxes: engine, transmission,
+	// ammo_carousel, ammo_internal, fuel_internal, fuel_external, turret_ring,
+	// gun_mantle, composite_*, sight_gunner, sight_commander, track_l, track_r,
+	// crew_driver, crew_gunner, crew_commander), those in "otocvez" turning with
+	// the turret; a composite one stops so many hits (config
+	// compositeHits[] = {glacis, turret}, sabot or HEAT)
+	enum class ComponentKind
+	{
+		Engine, Transmission, Carousel, AmmoInternal, FuelInternal, FuelExternal, TurretRing, GunMantle,
+		Composite, SightGunner, SightCommander, TrackL, TrackR, CrewDriver, CrewGunner, CrewCommander
+	};
+	struct Component
+	{
+		RStringB name;
+		ComponentKind kind;
+		Vector3 min, max;
+		bool turret;
+		int soak; // (a composite's hits it stops)
+	};
+	std::vector<Component> _components;
+
 	TankType( const ParamEntry *param );
 	void Load(const ParamEntry &par) override;
 	void InitShape() override;
@@ -384,7 +405,35 @@ class Tank: public TankOrCar
 	void HitParts(Vector3Par worldPos, Vector3Par dir, float hit) override;
 	bool CommanderGunBroken() const {return _comGunHit >= 1;}
 	float ReactiveArmour(Vector3Par worldPos, Vector3Par travel, const AmmoType* ammo) override;
+	// (its components struck: TankComponents.cpp)
+	float ComponentHit(Shot *shot, EntityAI *owner, const AmmoType *ammo, Vector3Par worldPos, Vector3Par travel,
+		float hit) override;
+	float ReloadFactor(const Magazine *magazine) const override;
+	void SimulateComponents(float deltaT);
+	// (an ammunition fire: the turret tossed after `delay` s, or not: fire
+	// through the open hatches)
+	void StartCookOff(float delay, bool toss);
+	// what its components' damage leaves it able to do
+	bool TransmissionBroken() const {return _transmissionHit;}
+	bool TraverseBroken() const {return _ringBroken;}
+	float ElevationAbility() const {return _mantleHit ? 0.25f : 1.0f;}
+	float MantleError() const {return _mantleError;}
 
+	protected:
+	std::vector<int> _soakLeft; // (each component's hits it still stops: composite)
+	bool _ringBroken = false, _transmissionHit = false, _mantleHit = false, _carouselJammed = false;
+	float _mantleError = 0; // (rad up: the gun's lay off, its mantle struck)
+	int _fuelHits = 0;      // (the inside tanks')
+	float _fireLeft = 0;    // (s: fuel burning)
+	float _fireHurt = 0;    // (the hull's damage a second from it: inside, it spreads)
+	Vector3 _fireAt = VZero; // (model space)
+	float _fireNext = 0;
+	float _cookOffLeft = -1; // (s till the turret goes; < 0 none)
+	bool _cookOffToss = false;
+	float _cookOffNext = 0, _cookOffSpark = 0;
+	OLink<EntityAI> _componentKiller;
+
+	public:
 	Vector3 GetWeaponDirectionWanted( int weapon ) const override;
 	Vector3 GetEyeDirectionWanted() const override;
 

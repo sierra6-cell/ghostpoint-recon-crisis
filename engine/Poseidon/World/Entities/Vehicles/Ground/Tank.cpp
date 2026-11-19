@@ -63,6 +63,11 @@ Tank::Tank(VehicleType* name, Person* driver)
 
     _mGunClouds.Load((*Type()->_par) >> "MGunClouds");
 
+    // (a tank with components: its turret tossed by its ammunition alone)
+    if (!Type()->_components.empty())
+    {
+        _forceToss = 0;
+    }
     _mGunFireFrames = 0;
     _mGunFireTime = UITIME_MIN;
     _mGunFirePhase = 0;
@@ -415,7 +420,7 @@ void Tank::MoveWeapons(float deltaT)
                 _mainTurret._gunStabilized = false;
                 _mainTurret.Aim(Type()->_mainTurret, VForward);
             }
-            else if (GetHit(Type()->_turretHit) > 0.9f)
+            else if (GetHit(Type()->_turretHit) > 0.9f || _ringBroken)
             {
                 _mainTurret.TurretBroken(Type()->_mainTurret);
             }
@@ -427,6 +432,8 @@ void Tank::MoveWeapons(float deltaT)
             {
                 CommanderLayGun();
             }
+            // (its mantle struck: the gun elevates slowly)
+            _mainTurret._elevFactor = ElevationAbility();
             _mainTurret.MoveWeapons(Type()->_mainTurret, unit, deltaT);
         }
     }
@@ -578,7 +585,7 @@ bool Tank::IsAbleToMove() const
     {
         return false;
     }
-    if (GetHit(Type()->_engineHit) >= 0.9f)
+    if (GetHit(Type()->_engineHit) >= 0.9f || _transmissionHit)
     {
         return false;
     }
@@ -1108,6 +1115,7 @@ bool Tank::LauncherWanted() const
 void Tank::Simulate(float deltaT, SimulationImportance prec)
 {
     SimulateIRLights();
+    SimulateComponents(deltaT);
     // the launcher raised to the gun's elevation for its missiles, else stowed
     if (Type()->_hasLauncher)
     {
@@ -1341,6 +1349,11 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
 
                 rAccel *= 1 - GetHit(Type()->_engineHit);
                 lAccel *= 1 - GetHit(Type()->_engineHit);
+                // (its transmission struck: the engine runs, nothing drives the tracks)
+                if (_transmissionHit)
+                {
+                    rAccel = lAccel = 0;
+                }
 
                 rAccel *= 1 - GetHit(Type()->_trackRHit);
                 lAccel *= 1 - GetHit(Type()->_trackLHit);

@@ -1,0 +1,607 @@
+// A tank's components struck (the user's hit boxes: TankType::_components):
+// what a round does to each part along its way, and what follows (an
+// ammunition fire, the turret tossed, burning fuel).
+#include <Poseidon/Core/Global.hpp>
+#include <Poseidon/World/Entities/Vehicles/Ground/Tank.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
+#include <Poseidon/World/Entities/Weapons/Shots.hpp>
+#include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/World.hpp>
+#include <Poseidon/AI/AI.hpp>
+#include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/Foundation/Framework/DebugLog.hpp>
+#include <Random/randomGen.hpp>
+#include <algorithm>
+#include <cmath>
+#include <cstring>
+#include <string>
+
+using namespace Poseidon;
+
+namespace
+{
+using Kind = TankType::ComponentKind;
+
+// Where the line from `from` along `dir` (unit) goes through the box: in and
+// out, metres along it (false: it misses within `length`).
+bool Through(Vector3Par from, Vector3Par dir, Vector3Par min, Vector3Par max, float length, float& in, float& out)
+{
+    in = 0, out = length;
+    for (int k = 0; k < 3; k++)
+    {
+        if (std::fabs(dir[k]) < 1e-6f)
+        {
+            if (from[k] < min[k] || from[k] > max[k])
+            {
+                return false;
+            }
+            continue;
+        }
+        float a = (min[k] - from[k]) / dir[k], b = (max[k] - from[k]) / dir[k];
+        if (a > b)
+        {
+            std::swap(a, b);
+        }
+        in = std::max(in, a);
+        out = std::min(out, b);
+        if (in > out)
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// (the parts struck from outside, before the armour: the rest only by a round
+// that goes through it)
+bool Outside(Kind kind)
+{
+    switch (kind)
+    {
+        case Kind::TrackL:
+        case Kind::TrackR:
+        case Kind::SightGunner:
+        case Kind::SightCommander:
+        case Kind::FuelExternal:
+        case Kind::GunMantle:
+        case Kind::Composite:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// the flames (the wreck's cook-off's) and the sparks (never freed, like the
+// other effects' sources outliving the renderer)
+CloudletSource& Flames()
+{
+    static CloudletSource* flames = nullptr;
+    if (!flames)
+    {
+        flames = new CloudletSource();
+        flames->Load(Pars >> "CfgCloudlets" >> "Explosion");
+        flames->SetTimes(EffectTuning::CookOffDuration, flames->GetAnimPeriod());
+        flames->SetFades(0.05f, 0.01f, EffectTuning::CookOffFadeOut);
+        flames->SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
+        flames->SetColor(EffectTuning::FireTint);
+        flames->SetClimbRate(-3.0f, -5.0f, 25.0f);
+    }
+    return *flames;
+}
+
+CloudletSource& Sparks()
+{
+    static CloudletSource* sparks = nullptr;
+    if (!sparks)
+    {
+        sparks = new CloudletSource();
+        sparks->Load(Pars >> "CfgCloudlets" >> "Explosion");
+        EffectTuning::SetupSparks(*sparks);
+    }
+    return *sparks;
+}
+
+void Flame(Vector3Par pos, Vector3Par vel, float size)
+{
+    CloudletSource& flames = Flames();
+    flames.SetSize(EffectTuning::CookOffSize * size * (0.6f + 0.8f * GRandGen.RandomValue()));
+    Cloudlet* flame = flames.Drop(pos, vel);
+    flame->SetSideSpeed(0, 0, 2, 2);
+    GLOB_WORLD->AddCloudlet(flame);
+}
+
+void Spark(Vector3Par pos, Vector3Par vel)
+{
+    Cloudlet* spark = Sparks().Drop(pos, vel);
+    spark->SetSideSpeed(0, 0, 0.5f, 0.5f);
+    GLOB_WORLD->AddCloudlet(spark);
+}
+
+Vector3 Jitter(float k)
+{
+    return Vector3(GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f) * k;
+}
+} // namespace
+
+float Tank::ReloadFactor(const Magazine* magazine) const
+{
+    // (its autoloader jammed: the gun loaded by hand, from the hull's racks)
+    if (_carouselJammed && magazine && magazine->_type && magazine->_type->_modes.Size() > 0 &&
+        magazine->_type->_modes[0]->_ammo && magazine->_type->_modes[0]->_ammo->_simulation == AmmoShotShell)
+    {
+        return 3.0f;
+    }
+    return 1.0f;
+}
+
+float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vector3Par worldPos, Vector3Par travel,
+                         float hit)
+{
+    const TankType* type = Type();
+    const auto& parts = type->_components;
+    if (parts.empty() || !ammo || _isDead || travel.SquareSize() < 1)
+    {
+        return hit;
+    }
+    if (_soakLeft.size() != parts.size())
+    {
+        _soakLeft.resize(parts.size());
+        for (size_t i = 0; i < parts.size(); i++)
+        {
+            _soakLeft[i] = parts[i].soak;
+        }
+    }
+    // the round: what it goes through (mm of steel), whether a sabot or a
+    // shaped charge (HEAT, a missile's, a rocket's), a rifle's or machine gun's
+    const ParamEntry& par = ammo->GetParamEntry();
+    std::string name = static_cast<const char*>(ammo->GetName());
+    for (char& c : name)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    bool shaped = ammo->_simulation == AmmoShotMissile || ammo->_simulation == AmmoShotRocket ||
+                  name.find("heat") != std::string::npos;
+    if (const ParamEntry* entry = par.FindEntry("shapedCharge"))
+    {
+        shaped = static_cast<int>(*entry) != 0;
+    }
+    const bool bullet = ammo->_simulation == AmmoShotBullet;
+    const ShotShell* shell = dyn_cast<ShotShell>(shot);
+    // (rifles, machine guns, the 12.7 mm: what they go through, as they are slowed)
+    const float smallPen = shell && shell->Penetration() > 0 ? shell->Penetration()
+                           : par.FindEntry("penetration")     ? static_cast<float>(par >> "penetration")
+                                                              : 0.0f;
+    // (a cannon's explosive rounds, the 20-30 mm, inherit a rifle's penetration: not small arms)
+    const bool smallArms = bullet && smallPen > 0 && !ammo->explosive;
+    float pen;
+    if (smallArms)
+    {
+        pen = smallPen;
+    }
+    else if (const ParamEntry* entry = par.FindEntry("armourPenetration"))
+    {
+        pen = *entry;
+    }
+    else if (shaped)
+    {
+        pen = ammo->hit * 0.75f;
+    }
+    else if (bullet)
+    {
+        pen = ammo->hit; // (a cannon's 20-30 mm)
+    }
+    else if (ammo->_simulation == AmmoShotShell && ammo->hit >= 100)
+    {
+        pen = ammo->hit * 2.5f; // (a gun's sabot: Shell125's 450 mm)
+    }
+    else
+    {
+        pen = ammo->hit * 0.1f; // (high explosive: a grenade's, a mortar bomb's)
+    }
+    const bool heavy = shaped || (!bullet && ammo->hit >= 100); // (sabot or HEAT)
+    const bool cannon = !smallArms;                              // (20 mm and up)
+
+    // its way through the tank (model space; the turret's parts in the
+    // turret's): the round's own path, from where it was before it struck (the
+    // point struck is only near where it went in), on through the tank
+    const Vector3 origin = shot ? shot->Position() : worldPos;
+    const float length = (worldPos - origin).Size() + 12.0f;
+    const Vector3 dir = DirectionWorldToModel(travel.Normalized());
+    const Vector3 from = PositionWorldToModel(origin);
+    const Matrix4 toTurret = TurretTransform().InverseGeneral();
+    const Vector3 fromT = toTurret.FastTransform(from), dirT = toTurret.Rotate(dir);
+    struct Crossing
+    {
+        float in, out;
+        int index;
+    };
+    std::vector<Crossing> crossed;
+    for (size_t i = 0; i < parts.size(); i++)
+    {
+        float in, out;
+        const auto& c = parts[i];
+        if (Through(c.turret ? fromT : from, c.turret ? dirT : dir, c.min, c.max, length, in, out))
+        {
+            crossed.push_back({in, out, static_cast<int>(i)});
+        }
+    }
+    if (crossed.empty())
+    {
+        return hit;
+    }
+    std::sort(crossed.begin(), crossed.end(), [](const Crossing& a, const Crossing& b) { return a.in < b.in; });
+    if (owner)
+    {
+        _componentKiller = owner;
+    }
+    const char* me = static_cast<const char*>(GetDebugName());
+    auto note = [&](const TankType::Component& c, const char* what)
+    { LOG_INFO(AI, "{}: {} struck by {} ({:.0f} mm): {}", me, static_cast<const char*>(c.name), name, pen, what); };
+    auto fuelFire = [&](const TankType::Component& c, bool inside)
+    {
+        _fireLeft = inside ? 60.0f : GRandGen.Gauss(25.0f, 40.0f, 60.0f);
+        _fireHurt = inside ? 1.0f / 50 : 0; // (inside it spreads: the tank lost in under a minute)
+        _fireAt = (c.min + c.max) * 0.5f;
+        if (SmokeSourceVehicle* smoke = new SmokeSourceOnVehicle(GLOB_SCENE->Preloaded(CloudletBasic), 1, 1.5f,
+                                                                 nullptr, this, _fireAt))
+        {
+            smoke->SetClimbRate(-0.8f, 0, 4);
+            smoke->SetSourceTimes(0, _fireLeft, 6);
+            smoke->SetColor(Color(0.08f, 0.08f, 0.07f));
+            smoke->SetPosition(PositionModelToWorld(_fireAt));
+            smoke->SetTimes(1, 5);
+            smoke->SetFades(1.0f, 0.5f, 5);
+            GLOB_WORLD->AddAnimal(smoke);
+        }
+    };
+
+    // (outside: what it strikes before it reaches anything inside, at the
+    // armour's face; those on the far side it never reaches from outside)
+    float inside = 1e9f;
+    for (const Crossing& x : crossed)
+    {
+        if (!Outside(parts[x.index].kind))
+        {
+            inside = std::min(inside, x.in);
+        }
+    }
+    bool fuelOnly = false, struckOutside = false;
+    for (const Crossing& x : crossed)
+    {
+        const auto& c = parts[x.index];
+        if (!Outside(c.kind) || x.in > inside)
+        {
+            continue;
+        }
+        switch (c.kind)
+        {
+            case Kind::TrackL:
+            case Kind::TrackR:
+            {
+                if (!cannon)
+                {
+                    break; // (a rifle's or a machine gun's round: nothing to a track)
+                }
+                const HitPoint& track = c.kind == Kind::TrackL ? type->_trackLHit : type->_trackRHit;
+                const float now = GetHitCont(track);
+                ChangeHit(track.GetIndex(), heavy || ammo->hit >= 100 ? 1.0f : floatMin(now + 0.25f, 1.0f));
+                pen -= 40; // (the track's links and road wheels in the way)
+                note(c, heavy ? "broken" : "damaged");
+                struckOutside = true;
+                break;
+            }
+            case Kind::SightGunner:
+            case Kind::SightCommander:
+                if (pen >= 20)
+                {
+                    _sightHit[c.kind == Kind::SightGunner ? 0 : 1] = 1;
+                    note(c, "destroyed");
+                    struckOutside = true;
+                }
+                break;
+            case Kind::FuelExternal:
+                if (pen >= 20)
+                {
+                    _fuel = floatMax(_fuel * 0.8f, 0.0f);
+                    const float chance = smallArms ? 0.15f : shaped || ammo->explosive ? 0.6f : 0.3f;
+                    const bool fire = GRandGen.RandomValue() < chance;
+                    if (fire && _fireLeft <= 0)
+                    {
+                        fuelFire(c, false);
+                    }
+                    note(c, fire ? "fuel lost, on fire" : "fuel lost");
+                    fuelOnly = !struckOutside;
+                    struckOutside = true;
+                }
+                break;
+            case Kind::GunMantle:
+                if (cannon)
+                {
+                    if (!_mantleHit)
+                    {
+                        _mantleError = (GRandGen.RandomValue() - 0.5f) * 0.008f;
+                    }
+                    _mantleHit = true;
+                    note(c, "elevation impaired, the gun's lay off");
+                    struckOutside = true;
+                }
+                break;
+            case Kind::Composite:
+                // (its armour faces ahead: a round from within 60 degrees of the
+                // front, the turret's of its own front)
+                if (heavy && _soakLeft[x.index] > 0 && (c.turret ? dirT : dir).Z() < -0.5f)
+                {
+                    _soakLeft[x.index]--;
+                    LOG_INFO(AI, "{}: {} stops {} ({} more)", me, static_cast<const char*>(c.name), name,
+                             _soakLeft[x.index]);
+                    return hit * 0.3f; // (stopped in the armour)
+                }
+                break;
+            default:
+                break;
+        }
+    }
+    // the armour: through it, or not
+    const float armour = VehicleFaceArmor(this, dir);
+    if (pen <= armour)
+    {
+        // (a round on the outside fuel tanks alone: the tank itself unhurt)
+        return fuelOnly ? hit * 0.05f : hit;
+    }
+    pen -= armour;
+    // (inside: the crew and parts in its way, as long as it still goes)
+    for (const Crossing& x : crossed)
+    {
+        const auto& c = parts[x.index];
+        if (Outside(c.kind) || pen <= 0)
+        {
+            continue;
+        }
+        switch (c.kind)
+        {
+            case Kind::CrewDriver:
+            case Kind::CrewGunner:
+            case Kind::CrewCommander:
+            {
+                Person* man = c.kind == Kind::CrewDriver ? Driver() : c.kind == Kind::CrewGunner ? Gunner() : Commander();
+                if (man && !man->IsDammageDestroyed())
+                {
+                    man->DirectDammage(shot, owner, man->Position(), floatMax(hit, 500.0f));
+                    note(c, "killed");
+                }
+                pen -= 5;
+                break;
+            }
+            case Kind::AmmoInternal:
+            case Kind::Carousel:
+            {
+                // (the carousel low in the hull: a round grazing it jams the
+                // autoloader; one through it sets it off, as the rounds racked
+                // in the turret)
+                const float size = std::min(c.max.X() - c.min.X(), c.max.Z() - c.min.Z());
+                if (c.kind == Kind::Carousel && x.out - x.in < floatMax(0.5f, size * 0.3f))
+                {
+                    if (!_carouselJammed)
+                    {
+                        _carouselJammed = true;
+                        // (the carousel's rounds out of reach: only those racked by hand left)
+                        int lost = 22;
+                        for (int i = 0; i < NMagazines() && lost > 0; i++)
+                        {
+                            Magazine* magazine = GetMagazine(i);
+                            if (magazine && magazine->_type && magazine->_type->_modes.Size() > 0 &&
+                                magazine->_type->_modes[0]->_ammo &&
+                                magazine->_type->_modes[0]->_ammo->_simulation == AmmoShotShell)
+                            {
+                                const int take = std::min<int>(lost, magazine->_ammo);
+                                magazine->_ammo = magazine->_ammo - take;
+                                lost -= take;
+                            }
+                        }
+                    }
+                    note(c, "the autoloader jammed");
+                }
+                else
+                {
+                    const bool open = _commanderHidden < 0.5f || _gunnerHidden < 0.5f;
+                    // (hatches open: the fire vents through them, the turret
+                    // often staying on; shut: it goes, after a few seconds)
+                    StartCookOff(GRandGen.Gauss(1.5f, 3.5f, 7.0f), open ? GRandGen.RandomValue() < 0.35f : true);
+                    note(c, open ? "the ammunition on fire, the hatches open" : "the ammunition cooking off");
+                }
+                pen = 0;
+                break;
+            }
+            case Kind::FuelInternal:
+            {
+                _fuelHits++;
+                _fuel = floatMax(_fuel * 0.6f, 0.0f);
+                // (the first hit leaks it; another may set it alight)
+                const bool fire = _fuelHits >= 2 && _fireLeft <= 0 && GRandGen.RandomValue() < 0.5f;
+                if (fire)
+                {
+                    fuelFire(c, true);
+                }
+                note(c, fire ? "fuel lost, on fire" : "fuel lost");
+                pen -= 30;
+                break;
+            }
+            case Kind::Engine:
+                ChangeHit(type->_engineHit.GetIndex(), 1.0f);
+                note(c, "destroyed");
+                pen = 0; // (it stops the round)
+                break;
+            case Kind::Transmission:
+                _transmissionHit = true;
+                note(c, "destroyed: immobile");
+                pen -= 40;
+                break;
+            case Kind::TurretRing:
+                if (heavy)
+                {
+                    _ringBroken = true;
+                    note(c, "jammed: the turret no longer traverses");
+                }
+                pen -= 20;
+                break;
+            default:
+                break;
+        }
+    }
+    return hit;
+}
+
+void Tank::StartCookOff(float delay, bool toss)
+{
+    if (_cookOffLeft >= 0 || _isDead)
+    {
+        return;
+    }
+    // (a test's: GP_TEST_COOKOFF=<s>, always that long)
+    static const char* fixed = std::getenv("GP_TEST_COOKOFF");
+    _cookOffLeft = fixed ? static_cast<float>(atof(fixed)) : delay;
+    _cookOffToss = toss;
+    _cookOffNext = _cookOffSpark = 0;
+}
+
+void Tank::SimulateComponents(float deltaT)
+{
+    if (Type()->_components.empty())
+    {
+        return;
+    }
+    // a test: GP_TEST_COMPONENT=<box name>[:<delay s>]: that part struck by
+    // a 125 mm sabot through its middle from outside, once, after the delay
+    static const char* test = std::getenv("GP_TEST_COMPONENT");
+    static bool tested = false;
+    if (test && !tested && !_isDead && Glob.time.toFloat() > (strchr(test, ':') ? atof(strchr(test, ':') + 1) : 5.0))
+    {
+        const std::string part(test, strchr(test, ':') ? strchr(test, ':') - test : strlen(test));
+        for (const auto& c : Type()->_components)
+        {
+            if (std::string(static_cast<const char*>(c.name)) != part)
+            {
+                continue;
+            }
+            // (GP_TEST_COMPONENT=<name>:<delay>:<count>: struck so many times, 1.5 s apart)
+            static int done = 0;
+            const char* countAt = strchr(test, ':') ? strchr(strchr(test, ':') + 1, ':') : nullptr;
+            const int count = countAt ? std::max(1, atoi(countAt + 1)) : 1;
+            static float next = 0;
+            if (Glob.time.toFloat() < next)
+            {
+                break;
+            }
+            next = Glob.time.toFloat() + 1.5f;
+            tested = ++done >= count;
+            const Vector3 middle = (c.min + c.max) * 0.5f;
+            const Vector3 at = c.turret ? TurretTransform().FastTransform(middle) : middle;
+            // (level, from just outside it: the front's parts (the glacis, the
+            // mantle, the turret's cheeks) from ahead, the rest from the side
+            // they are nearest)
+            const bool front = c.kind == Kind::Composite || c.kind == Kind::GunMantle;
+            const Vector3 side = front ? Vector3(0, 0, 1) : Vector3(at.X() >= 0 ? 1.0f : -1.0f, 0, 0); // (its front +z)
+            const float half = front ? (c.max.Z() - c.min.Z()) * 0.5f : (c.max.X() - c.min.X()) * 0.5f;
+            const Vector3 worldAt = PositionModelToWorld(at + side * (half + 3.0f));
+            const Vector3 travel = DirectionModelToWorld(-side) * 1600;
+            const AmmoType* ammo = dynamic_cast<const AmmoType*>(VehicleTypes.New(std::getenv("GP_TEST_COMPONENT_AMMO")
+                                                                                   ? std::getenv("GP_TEST_COMPONENT_AMMO")
+                                                                                   : "Shell125"));
+            LOG_INFO(AI, "{}: test: {} struck", static_cast<const char*>(GetDebugName()), part);
+            if (ammo)
+            {
+                ComponentHit(nullptr, nullptr, ammo, worldAt, travel, ammo->hit);
+            }
+            break;
+        }
+    }
+    if (_isDead)
+    {
+        _cookOffLeft = -1;
+        _fireLeft = 0;
+        return;
+    }
+    const TankType* type = Type();
+    // burning fuel: flames where it burns; inside, the fire spreading
+    if (_fireLeft > 0)
+    {
+        _fireLeft -= deltaT;
+        const Vector3 at = PositionModelToWorld(_fireAt);
+        for (_fireNext -= deltaT; _fireNext <= 0; _fireNext += 0.07f)
+        {
+            Flame(at + Jitter(0.8f), Speed() + VUp * (1.5f + 2 * GRandGen.RandomValue()), 0.6f);
+        }
+        if (_fireHurt > 0)
+        {
+            const float now = GetHitCont(type->_hullHit) + _fireHurt * deltaT;
+            ChangeHit(type->_hullHit.GetIndex(), floatMin(now, 1.0f));
+            if (now >= 1 && _cookOffLeft < 0)
+            {
+                StartCookOff(0.5f, true); // (the fire reaching the ammunition)
+            }
+        }
+    }
+    if (_cookOffLeft < 0)
+    {
+        return;
+    }
+    // the ammunition burning: sparks spewing sideways from the turret ring,
+    // smoke and flame out of the barrel and the hatches' seams (out of the
+    // open hatches in columns); then the turret goes, or the fire burns out
+    _cookOffLeft -= deltaT;
+    const Matrix4 turret = TurretTransform(), gun = GunTurretTransform();
+    const bool open = _commanderHidden < 0.5f || _gunnerHidden < 0.5f;
+    Vector3 ring = type->_mainTurret._yAxis;
+    for (const auto& c : type->_components)
+    {
+        if (c.kind == Kind::TurretRing)
+        {
+            ring = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y(), (c.min.Z() + c.max.Z()) * 0.5f);
+        }
+    }
+    const Vector3 muzzle = PositionModelToWorld(gun.FastTransform(type->_mainTurret._pos));
+    const Vector3 bore = DirectionModelToWorld(gun.Rotate(type->_mainTurret._dir));
+    Vector3 hatches[2];
+    int nHatches = 0;
+    for (const char* point : {"osa_poklop_commander", "osa_poklop_gunner"})
+    {
+        if (Shape* mem = _shape->MemoryLevel(); mem && mem->PointIndex(point) >= 0)
+        {
+            hatches[nHatches++] = PositionModelToWorld(turret.FastTransform(_shape->MemoryPoint(point)));
+        }
+    }
+    for (_cookOffNext -= deltaT; _cookOffNext <= 0; _cookOffNext += 0.05f)
+    {
+        Flame(muzzle + bore * 0.3f, Speed() + bore * (4 + 5 * GRandGen.RandomValue()) + Jitter(1.5f), 0.5f);
+        for (int h = 0; h < nHatches; h++)
+        {
+            if (open)
+            {
+                Flame(hatches[h] + Jitter(0.3f), Speed() + VUp * (6 + 8 * GRandGen.RandomValue()) + Jitter(3), 1.0f);
+            }
+            else if (GRandGen.RandomValue() < 0.5f)
+            {
+                Flame(hatches[h] + Jitter(0.5f), Speed() + VUp * (1 + 2 * GRandGen.RandomValue()) + Jitter(1), 0.35f);
+            }
+        }
+    }
+    if (_cookOffToss)
+    {
+        for (_cookOffSpark -= deltaT; _cookOffSpark <= 0; _cookOffSpark += 0.02f)
+        {
+            const float a = GRandGen.RandomValue() * 2 * H_PI;
+            const Vector3 out = turret.Rotate(Vector3(std::cos(a), 0, std::sin(a)));
+            const Vector3 at = PositionModelToWorld(turret.FastTransform(ring) + out * 1.1f);
+            Spark(at, Speed() + DirectionModelToWorld(out) * (4 + 6 * GRandGen.RandomValue()) + VUp * (GRandGen.RandomValue() * 1.5f));
+        }
+    }
+    if (_cookOffLeft < 0)
+    {
+        LOG_INFO(AI, "{}: the ammunition goes up{}", static_cast<const char*>(GetDebugName()),
+                 _cookOffToss ? ", the turret tossed" : ", the turret stays on");
+        _forceToss = _cookOffToss ? 1 : 0;
+        _cookOffLeft = -1;
+        SetDammage(1.0f);
+    }
+}

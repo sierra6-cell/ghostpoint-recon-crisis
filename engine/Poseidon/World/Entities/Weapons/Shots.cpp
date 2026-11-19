@@ -947,6 +947,11 @@ bool TraceInside(Transport* vehicle, Vector3Par entry, Vector3Par dir, float dep
 }
 } // namespace
 
+float Poseidon::VehicleFaceArmor(const EntityAI* vehicle, Vector3Par modelDir)
+{
+    return FaceArmor(vehicle, modelDir);
+}
+
 float ShotShell::EnergyFactor() const
 {
     if (!dyn_cast<const ShotBullet>(this) || _muzzleSpeed <= 0)

@@ -1164,6 +1164,8 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
         if (EntityAI* armoured = dyn_cast<EntityAI>(directHit); armoured && shot)
         {
             hitVal *= armoured->ReactiveArmour(pos, shot->Speed(), type);
+            // (and its parts struck along the round's way: a tank's components)
+            hitVal = armoured->ComponentHit(shot, owner, type, pos, shot->Speed(), hitVal);
         }
 
         directHit->DirectDammage(shot, owner, pos, hitVal);
