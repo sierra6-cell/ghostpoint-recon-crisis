@@ -366,8 +366,13 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
                      shape->BoundingCenter().Y(), shape->BoundingCenter().Z());
         }
     }
+    // (the M1A2's CITV shot away: its commander's screen shows the gunner's
+    // sight's picture)
+    const ParamEntry* commanderSight = par.FindEntry("pipCommander");
+    const Transport* withCitv = dynamic_cast<const Transport*>(vehicle);
+    const bool citvDown = commanderSight && static_cast<int>(*commanderSight) != 0 && withCitv && withCitv->CitvBroken();
     // (or a memory point, turned as its turret is: pipEyeMemory, the M1A2's CITV head)
-    if (const ParamEntry* point = par.FindEntry("pipEyeMemory"); point && memory)
+    if (const ParamEntry* point = par.FindEntry("pipEyeMemory"); point && memory && !citvDown)
     {
         const int index = memory->FindNamedSel(RString(*point));
         if (index >= 0 && memory->NamedSel(index).Size() > 0)
@@ -378,8 +383,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     }
     // (the commander's own sight, not the gunner's: pipCommander, the M1A2's CITV,
     // looking where he looks)
-    const ParamEntry* commanderSight = par.FindEntry("pipCommander");
-    const bool ofCommander = commanderSight && static_cast<int>(*commanderSight) != 0;
+    const bool ofCommander = commanderSight && static_cast<int>(*commanderSight) != 0 && !citvDown;
     // (where the gunner aims: his target, else a little down ahead)
     Vector3 dir = vehicle->Direction() - VUp * 0.12f;
     AIUnit* gunner = vehicle->GunnerUnit();
@@ -387,7 +391,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     {
         dir = vehicle->GetCitvDirection();
     }
-    else if (gunner && gunner == FocusOn())
+    else if ((gunner && gunner == FocusOn()) || citvDown)
     {
         const int weapon = std::max(vehicle->SelectedWeapon(), 0);
         if (weapon < vehicle->NMagazineSlots())
@@ -1403,6 +1407,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 }
                 _showMap = false;
             }
+            // (tests: GP_TEST_SIGHTVIEW=<s>: into the sight's view from then, as the optics key would)
+            if (const char* at = std::getenv("GP_TEST_SIGHTVIEW"); at && Glob.time.toFloat() > std::atof(at) && !_showMap)
+            {
+                _camTypeMain = CamGunner;
+            }
             if (input.GetActionToDo(UATacticalView))
             {
                 if (_camTypeMain == CamGroup && !_showMap)
@@ -1605,6 +1614,13 @@ void World::Simulate(float deltaT, bool& enableDraw)
             const ParamEntry* optics = par ? par->FindEntry("thermalOptics") : nullptr;
             _thermalAvailable = optics && static_cast<int>(*optics) && _camType == CamGunner && !_showMap &&
                                 !_cameraEffect && IsSimulationEnabled();
+            // (through the M1's GAS, his backup: by day only, 8x, no zoom)
+            const Transport* gasOf = dynamic_cast<const Transport*>(camAI.GetLink());
+            if (gasOf && _camType == CamGunner && gasOf->BackupSight(person) == 2)
+            {
+                _thermalAvailable = false;
+                _camFOV[CamGunner] = _camFOVWanted[CamGunner] = EffectTuning::AuxSightFov;
+            }
             if (const char* forced = std::getenv("GP_TEST_THERMAL"))
             {
                 _thermalMode = std::atoi(forced); // (tests: the mode, not the key)
@@ -1639,6 +1655,13 @@ void World::Simulate(float deltaT, bool& enableDraw)
             if (std::getenv("GP_TEST_NIGHTSIGHT"))
             {
                 _nightSightOn = true; // (tests: the channel, not the key)
+            }
+            // (the gunner's day sight shot away: his night channel his sight, on)
+            const Transport* sightOf = dynamic_cast<const Transport*>(camAI.GetLink());
+            const bool backupNight = _nightSightAvailable && sightOf && sightOf->BackupSight(person) == 1;
+            if (backupNight)
+            {
+                _nightSightOn = true;
             }
             const bool nightOn = NightSightOn();
             if (nightOn)

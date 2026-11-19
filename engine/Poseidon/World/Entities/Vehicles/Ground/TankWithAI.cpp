@@ -540,7 +540,8 @@ bool Tank::CalculateAimWeapon(int weapon, Vector3& dir, Target* target)
             seed = seed * 1664525u + 1013904223u;
             return static_cast<float>(seed >> 8) / static_cast<float>(1 << 24) * 2 - 1;
         };
-        const float range = tgtPos.Distance(myPos) * EffectTuning::BlindAimError;
+        const float range =
+            tgtPos.Distance(myPos) * (BackupSight(_gunner) ? EffectTuning::BackupAimError : EffectTuning::BlindAimError);
         tgtPos += Vector3(next() * range, next() * range * 0.5f, next() * range);
     }
     dir = tgtPos - myPos;
@@ -585,7 +586,8 @@ Vector3 Tank::GetCitvDirection() const
 
 bool Tank::PipSightWorks() const
 {
-    return !Type()->_hasCitv || !CitvBroken();
+    // (the M1A2's: the CITV's picture, else the gunner's sight's)
+    return !Type()->_hasCitv || !CitvBroken() || _sightHit[0] < 1;
 }
 
 bool Tank::GetOpticsCamera(Matrix4& transf, CameraType camType) const
@@ -614,7 +616,14 @@ LODShapeWithShadow* Tank::GetOpticsModel(Person* person)
     // (loading: no sight; the M1A1's commander turned in: the gunner's)
     if (person && person == _gunner && GunnerLoading())
     {
-        return nullptr;
+        return nullptr; // (loading: no sight)
+    }
+    // (through the GAS: a clear eyepiece, its own reticle drawn over it)
+    if (person && person == _gunner && BackupSight(person) == 2)
+    {
+        // (never freed: a static shape would outlive the renderer at exit)
+        static auto& clear = *new Ref<LODShapeWithShadow>(Shapes.New(::GetShapeName("optika_empty"), true, false));
+        return clear;
     }
     if (person && person == _commander && Type()->_commanderOverride == 3 && IsCommanderHidden() && !CommanderOutAtGun())
     {

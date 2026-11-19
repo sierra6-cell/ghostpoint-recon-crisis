@@ -444,6 +444,93 @@ void Transport::DrawITASSight(float w, float h)
     say(cx, y0 + dh * 0.82f, range, false, true);
 }
 
+// The M1's Gunner's Auxiliary Sight, its gunner's backup with his primary
+// sight shot away: an 8x telescope boresighted to the gun, by day only. Its
+// fixed reticle: the aiming cross (the gun's line), under it the selected
+// round's range lines every 500 m from 500 to 3,000 m (its fall for each,
+// numbered in hundreds), and at the right the stadia: a 2.3 m tall target's
+// height at 500 to 3,000 m. No laser, no computer, no lead: the gunner reads
+// the range off the stadia and lays the line for it on the target.
+void Transport::DrawGASSight(float w, float h, float perRad)
+{
+    const float cx = w * 0.5f, cy = h * 0.5f, R = h * 0.46f;
+    GEngine->ApplySightLens(cx / h, 0.5f, R / h, 0.05f, 0.002f, -1.0f);
+    const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+    {
+        const PackedColor black(Color(0, 0, 0, 1));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, 0, w, cy - R));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, cy + R, w, h - cy - R));
+        const float band = 3;
+        for (float y = cy - R; y < cy + R; y += band)
+        {
+            const float dy = std::fabs(y + band * 0.5f - cy);
+            const float half = std::sqrt(std::max(R * R - dy * dy, 0.0f));
+            GEngine->Draw2D(mip, black, Rect2DAbs(0, y, cx - half, band));
+            GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
+        }
+    }
+    const PackedColor ink(Color(0.02f, 0.02f, 0.02f, 1));
+    // (etched marks, two pixels wide to read against the picture)
+    auto line = [&](float x0, float y0, float x1, float y1)
+    {
+        const bool flat = std::fabs(y1 - y0) < std::fabs(x1 - x0);
+        GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink);
+        GEngine->DrawLine(Line2DPixel(x0 + (flat ? 0 : 1), y0 + (flat ? 1 : 0), x1 + (flat ? 0 : 1), y1 + (flat ? 1 : 0)), ink, ink);
+    };
+    const float mil = perRad * MilsToRad;
+    // the aiming cross, open in the middle
+    line(cx - 40 * mil, cy, cx - 2 * mil, cy);
+    line(cx + 2 * mil, cy, cx + 40 * mil, cy);
+    line(cx, cy - 30 * mil, cx, cy - 2 * mil);
+    // the selected round's range lines: its fall below the gun's line
+    const int slot = std::max(SelectedWeapon(), 0);
+    float speed = 1600, drag = 0.0002f;
+    if (slot < NMagazineSlots())
+    {
+        const MagazineSlot& s = GetMagazineSlot(slot);
+        if (s._magazine && s._magazine->_type)
+        {
+            speed = s._magazine->_type->_initSpeed;
+            if (const ParamEntry* friction = s._magazine->_type->_parClass->FindEntry("bulletAirFriction"))
+            {
+                drag = -static_cast<float>(*friction);
+            }
+        }
+    }
+    float lastY = cy;
+    for (int range = 500; range <= 3000; range += 500)
+    {
+        const float t = FlightTime(static_cast<float>(range), speed, drag);
+        const float y = cy + std::atan2(0.5f * G_CONST * t * t, static_cast<float>(range)) * perRad;
+        const float half = (range % 1000 == 0 ? 6.0f : 3.5f) * mil;
+        line(cx - half, y, cx + half, y);
+        if (range % 1000 == 0)
+        {
+            char text[8];
+            snprintf(text, sizeof(text), "%d", range / 100);
+            DrawLabel(cx + half + 1.2f * mil, y - 0.9f * mil, 0.9f * mil, 1.6f * mil, text, ink);
+        }
+        line(cx, lastY, cx, y);
+        lastY = y;
+    }
+    // the stadia: a 2.3 m target's height at each range, from a common base line
+    const float sx = cx + 22 * mil, base = cy + 12 * mil;
+    line(sx - 1 * mil, base, sx + 16 * mil, base);
+    for (int i = 0; i < 6; i++)
+    {
+        const float range = 500.0f + 500.0f * i;
+        const float x = sx + i * 3 * mil;
+        line(x, base, x, base - 2.3f / range * perRad);
+        if (i % 2 == 1)
+        {
+            char text[8];
+            snprintf(text, sizeof(text), "%d", static_cast<int>(range / 100));
+            DrawLabel(x - 0.9f * mil, base + 0.8f * mil, 0.9f * mil, 1.6f * mil, text, ink);
+        }
+    }
+    DrawLabel(cx - 38 * mil, cy + R * 0.82f - 2 * mil, 0.9f * mil, 1.6f * mil, "GAS", ink);
+}
+
 // The T-72B's sights (fireControl=7), its 1A40-1: the TPD-K1 by day (8x, 9
 // degrees; its marks in Soviet mils, 6000 a turn) and the 1K13-49's night
 // channel (nightOptics: 5.5x, an image intensifier, softer and grainier, bent
@@ -2553,6 +2640,11 @@ bool Transport::CanLase() const
     // (the 1PZ-2 has no rangefinder: its range set by hand)
     // (nor have the BMPs' BPKs: their ranges set by hand on the dial)
     // (nor has a mortar's: fire control 10)
+    // (nor with the gunner's day sight shot away: the laser was in it)
+    if (_sightHit[0] >= 1 && HasFireControl())
+    {
+        return false;
+    }
     return (HasFireControl() && Type()->_fireControl != 5 && Type()->_fireControl != 8 && Type()->_fireControl != 14 &&
             Type()->_fireControl != 10 && Type()->_fireControl != 12) ||
            Type()->_pilotSight == 3;
@@ -4198,6 +4290,21 @@ void Transport::DrawFireControl()
     const float w = static_cast<float>(GEngine->Width()), h = static_cast<float>(GEngine->Height());
     const float perRad = 0.5f * w * cam.InvLeft();
     const float mil = perRad * MilsToRad; // pixels per mil
+    // (his day sight shot away: his backup's picture; the T-80's night
+    // channel's reticle as the T-72's)
+    if (const int backup = BackupSight(_gunner))
+    {
+        if (backup == 2)
+        {
+            DrawGASSight(w, h, perRad);
+            return;
+        }
+        if (Type()->_fireControl == 9)
+        {
+            DrawTPDK1Sight(w, h, perRad);
+            return;
+        }
+    }
     if (Type()->_fireControl == 3)
     {
         DrawBradleySight(w, h, mil);

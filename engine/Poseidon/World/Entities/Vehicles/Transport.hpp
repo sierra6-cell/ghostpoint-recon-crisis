@@ -1103,6 +1103,14 @@ protected:
 	virtual bool CommanderOpticsCamera(Matrix4& transf) const {return false;}
 	bool CitvBroken() const {return _sightHit[2] >= 1;}
 	bool SightDestroyed(const Person *man) const;
+	// The gunner's backup with his day sight shot away: 0 none (blind); 1 his
+	// night channel (config nightOptics: the T-72's and T-80's), the image
+	// intensifier for the day sight, no laser, the range set by hand; 2 an
+	// auxiliary telescope (config auxiliarySight: the M1's GAS), 8x, its own
+	// fixed reticle's range lines and stadia, no laser, no computer, no lead,
+	// no thermal
+	int BackupSight(const Person *man) const;
+	void DrawGASSight(float w, float h, float perRad);
 	float OpticsSight() const override;
 	float EyeSight() const override;
 	// the range its gunner has set a weapon's sights to (CfgWeapons

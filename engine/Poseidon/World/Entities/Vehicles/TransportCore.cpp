@@ -2932,12 +2932,36 @@ void Transport::HitSights(Vector3Par worldPos, Vector3Par dir, float hit)
 
 bool Transport::SightDestroyed(const Person* man) const
 {
-    return (man && man == _gunner && _sightHit[0] >= 1) || (man && man == _commander && _sightHit[1] >= 1);
+    return (man && man == _gunner && _sightHit[0] >= 1 && BackupSight(man) == 0) ||
+           (man && man == _commander && _sightHit[1] >= 1);
+}
+
+int Transport::BackupSight(const Person* man) const
+{
+    if (!man || man != _gunner || _sightHit[0] < 1 || !Type()->_par)
+    {
+        return 0;
+    }
+    if (const ParamEntry* night = Type()->_par->FindEntry("nightOptics"); night && static_cast<int>(*night))
+    {
+        return 1;
+    }
+    if (const ParamEntry* aux = Type()->_par->FindEntry("auxiliarySight"); aux && static_cast<int>(*aux))
+    {
+        return 2;
+    }
+    return 0;
 }
 
 float Transport::OpticsSight() const
 {
-    return _sightHit[0] >= 1 ? EffectTuning::BlindGunnerSight : 1.0f;
+    // (his day sight gone: through his backup, less well; else blind)
+    if (_sightHit[0] < 1)
+    {
+        return 1.0f;
+    }
+    const int backup = BackupSight(_gunner);
+    return backup == 1 ? EffectTuning::BackupNightSight : backup == 2 ? EffectTuning::BackupAuxSight : EffectTuning::BlindGunnerSight;
 }
 
 float Transport::EyeSight() const
@@ -2970,6 +2994,11 @@ float Transport::SightRangeFor(const WeaponType* weapon) const
                 }
             }
             return _fcRange;
+        }
+        // (through the M1's GAS: no computer, the gun laid by its reticle's lines)
+        if (BackupSight(_gunner) == 2)
+        {
+            return 0.0f;
         }
         return _fcRange > 0 ? _fcRange : Type()->_fireControl == 1 ? 0.0f : 1000.0f;
     }

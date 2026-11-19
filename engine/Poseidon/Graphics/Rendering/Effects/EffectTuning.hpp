@@ -551,6 +551,12 @@ constexpr float CommanderGunArmor = 20.0f;
 constexpr float IRLightHitRadius = 0.25f;
 constexpr float IRLightArmor = 10.0f;
 constexpr float BlindGunnerSight = 0.25f;
+// (through his backup instead: the night channel, the M1's GAS; an AI gunner
+// ranging by eye through them off by BackupAimError of the range, not BlindAimError)
+constexpr float BackupNightSight = 0.6f;
+constexpr float BackupAuxSight = 0.5f;
+constexpr float BackupAimError = 0.02f;
+constexpr float AuxSightFov = 0.0875f; // (the GAS's 8x)
 constexpr float BlindCommanderSight = 0.5f;
 constexpr float BlindAimError = 0.05f;
 constexpr float BlindAimPeriod = 3.0f;

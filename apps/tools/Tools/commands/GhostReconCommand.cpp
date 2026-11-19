@@ -24305,6 +24305,8 @@ void SetupMod(CLI::App& gr)
                                      // (its commander turned in sees the gunner's sight, the right
                                      // button laying the gun from it, the fire button firing it)
                                      "\t\tcommanderOverride=3;\n"
+                                     // (its GAS: the gunner's backup, his primary sight shot away)
+                                     "\t\tauxiliarySight=1;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n" << tankView
                                   << (GM1A1Built ? "\t\tmodel=\"gr_m1a1\";\n" + cupolaM2 : std::string()) << "\t};\n";
