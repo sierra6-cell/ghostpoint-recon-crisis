@@ -11151,6 +11151,10 @@ def lod_of(ob):
             return coll_key(c)
     return None
 meshes = [ob for ob in scene.objects if ob.type == 'MESH' and ob.get("cwr_proxy_path") is None and not ob.hide_render]
+# (the user's hit boxes and reactive armour blocks, a collection HitPoints...
+# not a LOD: never drawn, only their boxes dumped below)
+meshes = [ob for ob in meshes if ob.get("cwr_lod_index") is not None or
+          not any(c.name.lower().startswith("hitpoints") for c in ob.users_collection)]
 visual = [ob for ob in meshes if lod_of(ob) is not None]
 first = min((lod_of(ob) for ob in visual), default=0.0)
 def texture(mat):
