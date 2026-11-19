@@ -607,6 +607,11 @@ bool Tank::CommanderOpticsCamera(Matrix4& transf) const
 float Tank::ReactiveArmour(Vector3Par worldPos, Vector3Par travel, const AmmoType* ammo)
 {
     const TankType* type = Type();
+    // (its blocks the user's, each by itself: Tank::ComponentHit)
+    if (!type->_era.empty())
+    {
+        return 1;
+    }
     if (!ammo || type->_eraFactor >= 1 || travel.SquareSize() < 1)
     {
         return 1;

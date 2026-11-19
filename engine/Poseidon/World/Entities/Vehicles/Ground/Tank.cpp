@@ -2013,6 +2013,15 @@ void Tank::Animate(int level)
     {
         type->_launcher.Transform(_shape, LauncherTransform(), level);
     }
+    // (its reactive armour's blocks gone: blown off, shrunk away inside it)
+    for (size_t i = 0; i < _eraState.size() && i < type->_era.size(); i++)
+    {
+        if (_eraState[i] < 0)
+        {
+            shape->SaveOriginalPos();
+            type->_era[i].section.TransformOver(_shape, Matrix4(MScale, 0.001f), level);
+        }
+    }
 
     // the barrel recoiling (already moved with the gun): a quick slide back
     // along the bore, then forward again. Only what is drawn: the geometry
@@ -2343,6 +2352,13 @@ void Tank::Deanimate(int level)
     if (type->_hasLauncher)
     {
         type->_launcher.Restore(_shape, level);
+    }
+    for (size_t i = 0; i < _eraState.size() && i < type->_era.size(); i++)
+    {
+        if (_eraState[i] < 0)
+        {
+            type->_era[i].section.Restore(_shape, level);
+        }
     }
     if (type->_comBarrel.GetSelection(level) >= 0)
     {

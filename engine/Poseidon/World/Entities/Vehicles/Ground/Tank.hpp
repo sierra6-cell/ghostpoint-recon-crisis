@@ -168,6 +168,21 @@ class TankType: public TankOrCarType
 		int soak; // (a composite's hits it stops)
 	};
 	std::vector<Component> _components;
+	// (a sabot head on through a turret cheek's composite now and then, its
+	// hits left or not: config compositeLeak; a grazing hit on the carousel
+	// setting it off, not only jamming it: carouselToss)
+	float _compositeLeak = 0, _carouselToss = 0;
+	// Its reactive armour's blocks (Tank::ComponentHit): boxes in the memory
+	// LOD "gpe_<name>" (the user's ERA_Glacis.001...), each blown off its
+	// hull (its faces in the visual LODs, the same selection) when it goes
+	struct EraBlock
+	{
+		RStringB name;
+		Vector3 min, max;
+		bool turret;
+		Animation section;
+	};
+	std::vector<EraBlock> _era;
 
 	TankType( const ParamEntry *param );
 	void Load(const ParamEntry &par) override;
@@ -421,6 +436,7 @@ class Tank: public TankOrCar
 
 	protected:
 	std::vector<int> _soakLeft; // (each component's hits it still stops: composite)
+	std::vector<int> _eraState; // (each reactive block: the autocannon rounds it has taken; -1 gone)
 	bool _ringBroken = false, _transmissionHit = false, _mantleHit = false, _carouselJammed = false;
 	float _mantleError = 0; // (rad up: the gun's lay off, its mantle struck)
 	int _fuelHits = 0;      // (the inside tanks')

@@ -122,6 +122,52 @@ void Spark(Vector3Par pos, Vector3Par vel)
     GLOB_WORLD->AddCloudlet(spark);
 }
 
+// A reactive armour block going off: one flash, big, white-yellow; blue-grey
+// smoke left drifting off it
+CloudletSource* GEraFlash = nullptr;
+CloudletSource* GEraSmoke = nullptr;
+void EraSources()
+{
+    CloudletSource*& flash = GEraFlash;
+    CloudletSource*& smoke = GEraSmoke;
+    if (!flash)
+    {
+        flash = new CloudletSource();
+        flash->Load(Pars >> "CfgCloudlets" >> "Explosion");
+        flash->SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
+        flash->SetColor(Color(1.0f, 0.92f, 0.72f)); // (the flames' table, less red: white-yellow)
+        flash->SetTimes(0.2f, flash->GetAnimPeriod());
+        flash->SetFades(0.0f, 0.0f, 0.25f);
+        flash->SetClimbRate(0, 0, 0);
+        smoke = new CloudletSource();
+        smoke->Load(Pars >> "CfgCloudlets" >> "Explosion");
+        smoke->SetShape(GLOB_SCENE->Preloaded(CloudletBasic));
+        smoke->ResetTemperatureTable();
+        smoke->SetColor(Color(0.30f, 0.36f, 0.52f));
+        smoke->SetAlpha(0.5f);
+        smoke->SetTimes(3.0f, 0.5f);
+        smoke->SetFades(0.1f, 0.05f, 4.0f);
+        smoke->SetClimbRate(0.6f, 0.0f, 2.0f);
+    }
+}
+
+void EraBlast(Vector3Par pos, Vector3Par out)
+{
+    EraSources();
+    CloudletSource* flash = GEraFlash;
+    CloudletSource* smoke = GEraSmoke;
+    flash->SetSize(3.2f);
+    Cloudlet* f = flash->Drop(pos + out * 0.3f, VZero);
+    GLOB_WORLD->AddCloudlet(f);
+    for (int i = 0; i < 6; i++)
+    {
+        smoke->SetSize(0.9f + 0.6f * GRandGen.RandomValue());
+        const Vector3 v = out * (1.0f + 2.0f * GRandGen.RandomValue()) + VUp * (0.5f + GRandGen.RandomValue()) +
+                          Vector3(GRandGen.RandomValue() - 0.5f, 0, GRandGen.RandomValue() - 0.5f) * 1.5f;
+        GLOB_WORLD->AddCloudlet(smoke->Drop(pos + out * 0.2f, v));
+    }
+}
+
 Vector3 Jitter(float k)
 {
     return Vector3(GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f) * k;
@@ -230,11 +276,89 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
             crossed.push_back({in, out, static_cast<int>(i)});
         }
     }
+    std::sort(crossed.begin(), crossed.end(), [](const Crossing& a, const Crossing& b) { return a.in < b.in; });
+
+    // the reactive armour: the first block in its way, before anything else
+    // it strikes
+    const auto& era = type->_era;
+    if (!era.empty())
+    {
+        if (_eraState.size() != era.size())
+        {
+            _eraState.assign(era.size(), 0);
+        }
+        int block = -1;
+        float blockIn = 1e9f;
+        for (size_t i = 0; i < era.size(); i++)
+        {
+            float in, out;
+            const auto& b = era[i];
+            if (_eraState[i] >= 0 && Through(b.turret ? fromT : from, b.turret ? dirT : dir, b.min, b.max, length, in, out) &&
+                in < blockIn)
+            {
+                block = static_cast<int>(i), blockIn = in;
+            }
+        }
+        if (block >= 0 && (crossed.empty() || blockIn <= crossed.front().in + 0.05f))
+        {
+            const auto& b = era[block];
+            // what it does to the round: nothing (a rifle's, a machine gun's,
+            // a 40 mm grenade); an autocannon's sets it off after a few; the
+            // light rockets (LAW, RPG, Carl Gustav), a gun's HEAT and high
+            // explosive, a mortar bomb stopped; a sabot or a guided missile
+            // (TOW, Hellfire) weakened, going on; a Shturm stopped now and then
+            const bool sabot = ammo->_simulation == AmmoShotShell && !shaped && ammo->hit >= 100;
+            const bool grenade = ammo->_simulation == AmmoShotShell && !shaped && ammo->hit < 40;
+            const bool light = ammo->_simulation == AmmoShotRocket || name.find("carl") != std::string::npos ||
+                               name.find("law") != std::string::npos || name.find("rpg") != std::string::npos ||
+                               name == "at4";
+            const bool missile = ammo->_simulation == AmmoShotMissile && !light;
+            float keep = 0; // (what is left of the round: 0 stopped)
+            bool goes = true;
+            if (smallArms || grenade)
+            {
+                goes = false;
+                keep = 1;
+            }
+            else if (bullet)
+            {
+                goes = ++_eraState[block] >= 3; // (an autocannon's: a few hits)
+                keep = goes ? 0 : 1;
+            }
+            else if (sabot)
+            {
+                keep = 0.75f;
+            }
+            else if (missile)
+            {
+                keep = name.find("at6") != std::string::npos && GRandGen.RandomValue() < 0.5f ? 0 : 0.6f;
+            }
+            if (goes)
+            {
+                _eraState[block] = -1;
+                const Vector3 middle = (b.min + b.max) * 0.5f;
+                const Vector3 at = b.turret ? TurretTransform().FastTransform(middle) : middle;
+                EraBlast(PositionModelToWorld(at), -travel.Normalized());
+                LOG_INFO(AI, "{}: reactive block {} set off by {}: {}", static_cast<const char*>(GetDebugName()),
+                         static_cast<const char*>(b.name), name,
+                         keep <= 0 ? "stopped" : keep < 1 ? "weakened" : "it goes on");
+                if (keep <= 0)
+                {
+                    return 0; // (the block's own blast hurts nothing)
+                }
+                pen *= keep;
+                hit *= keep;
+            }
+            else if (!smallArms && !grenade)
+            {
+                return hit; // (an autocannon's round on it, not yet setting it off)
+            }
+        }
+    }
     if (crossed.empty())
     {
         return hit;
     }
-    std::sort(crossed.begin(), crossed.end(), [](const Crossing& a, const Crossing& b) { return a.in < b.in; });
     if (owner)
     {
         _componentKiller = owner;
@@ -336,6 +460,13 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                 // front, the turret's of its own front)
                 if (heavy && _soakLeft[x.index] > 0 && (c.turret ? dirT : dir).Z() < -0.5f)
                 {
+                    // (a sabot head on through a weaker cheek now and then)
+                    if (c.turret && !shaped && GRandGen.RandomValue() < type->_compositeLeak)
+                    {
+                        LOG_INFO(AI, "{}: {} pierced by {} ({} left)", me, static_cast<const char*>(c.name), name,
+                                 _soakLeft[x.index]);
+                        break;
+                    }
                     _soakLeft[x.index]--;
                     LOG_INFO(AI, "{}: {} stops {} ({} more)", me, static_cast<const char*>(c.name), name,
                              _soakLeft[x.index]);
@@ -384,7 +515,8 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                 // autoloader; one through it sets it off, as the rounds racked
                 // in the turret)
                 const float size = std::min(c.max.X() - c.min.X(), c.max.Z() - c.min.Z());
-                if (c.kind == Kind::Carousel && x.out - x.in < floatMax(0.5f, size * 0.3f))
+                if (c.kind == Kind::Carousel && x.out - x.in < floatMax(0.5f, size * 0.3f) &&
+                    GRandGen.RandomValue() >= type->_carouselToss)
                 {
                     if (!_carouselJammed)
                     {
@@ -488,6 +620,11 @@ void Tank::SimulateComponents(float deltaT)
     if (Type()->_components.empty())
     {
         return;
+    }
+    // (its blocks' blast ready before the first goes: no stall then)
+    if (!Type()->_era.empty())
+    {
+        EraSources();
     }
     // a test: GP_TEST_COMPONENT=<box name>[:<delay s>]: that part struck by
     // a 125 mm sabot through its middle from outside, once, after the delay

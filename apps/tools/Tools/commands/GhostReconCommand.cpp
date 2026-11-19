@@ -11286,6 +11286,17 @@ for ob in scene.objects:
         lines.append("E %s %r %r %r" % (ob.name.replace(" ", "_"), p.x, p.y, p.z))
 with open(out, "a") as f:
     f.write("\n".join(l for l in lines if l.startswith("E ")) + "\n")
+# the user's hit boxes and reactive armour blocks (a collection HitPoints...,
+# not a LOD): each its name and box
+boxes = []
+for ob in scene.objects:
+    if ob.type == 'MESH' and ob.get("cwr_lod_index") is None and len(ob.data.vertices) > 0 and \
+            any(c.name.lower().startswith("hitpoints") for c in ob.users_collection):
+        vs = [ob.matrix_world @ v.co for v in ob.data.vertices]
+        boxes.append("H %s %r %r %r %r %r %r" % (ob.name.replace(" ", "_"), min(v.x for v in vs), min(v.y for v in vs),
+                     min(v.z for v in vs), max(v.x for v in vs), max(v.y for v in vs), max(v.z for v in vs)))
+with open(out, "a") as f:
+    f.write("\n".join(boxes) + "\n")
 print("VEHDUMP", len(meshes), "objects")
 )PY";
 
@@ -11541,6 +11552,13 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     std::vector<Object> objects;
     std::map<int, std::pair<std::string, std::string>> textures;
     std::map<std::string, GR::Vec3> empties; // (lower case)
+    // (the user's hit boxes and reactive armour blocks: name (lower case), box)
+    struct HitBox
+    {
+        std::string name;
+        GR::Vec3 lo, hi;
+    };
+    std::vector<HitBox> hitBoxes;
     std::vector<BlendProxy> blendProxies;
     {
         std::ifstream in(dump);
@@ -11577,6 +11595,17 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                     GR::Vec3 p;
                     ls >> name >> p.x >> p.y >> p.z;
                     empties[Lower(name)] = p;
+                    break;
+                }
+                case 'H':
+                {
+                    std::string name;
+                    GR::Vec3 lo, hi;
+                    ls >> name >> lo.x >> lo.y >> lo.z >> hi.x >> hi.y >> hi.z;
+                    if (ls)
+                    {
+                        hitBoxes.push_back({Lower(name), lo, hi});
+                    }
                     break;
                 }
                 case 'X':
@@ -12984,6 +13013,102 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             }
             put("osahlavnevelitele", {(lo.x + hi.x) / 2, hi.y, (lo.z + hi.z) / 2, 0}, extras->commanderGunWith);
         }
+    }
+    // the user's hit boxes (the engine's TankType::_components: memory
+    // "gpc_<name>") and reactive armour blocks (ERA_Glacis.001...: memory
+    // "gpe_<name>", and the block's own faces in each visual LOD, blown off
+    // when it goes); those on the turret in otocvez, turning with it
+    if (memory && !hitBoxes.empty())
+    {
+        int components = 0, blocks = 0;
+        for (const auto& box : hitBoxes)
+        {
+            std::string name = box.name;
+            for (char& ch : name)
+            {
+                ch = ch == '.' ? '_' : ch;
+            }
+            const bool era = name.rfind("era_", 0) == 0;
+            if (!era)
+            {
+                // (Blender's duplicate suffix off a component: the name alone)
+                if (const size_t dot = box.name.rfind('.'); dot != std::string::npos)
+                {
+                    name = box.name.substr(0, dot);
+                }
+            }
+            const bool turret = name.rfind("composite_turret", 0) == 0 || name == "gun_mantle" ||
+                                name.rfind("sight_", 0) == 0 || name == "crew_gunner" || name == "crew_commander" ||
+                                name.rfind("era_turret", 0) == 0;
+            const MLOD::WriterLod::Point lo{box.lo.x + usedCentre.x, box.lo.z + usedCentre.y, box.lo.y + usedCentre.z, 0};
+            const MLOD::WriterLod::Point hi{box.hi.x + usedCentre.x, box.hi.z + usedCentre.y, box.hi.y + usedCentre.z, 0};
+            const size_t first = memory->points.size();
+            for (int k = 0; k < 8; k++)
+            {
+                memory->points.push_back({k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z, 0});
+            }
+            for (auto& s : memory->selections)
+            {
+                s.pointWeights.resize(memory->points.size(), 0.0f);
+                for (size_t p = first; turret && Lower(s.name) == "otocvez" && p < memory->points.size(); p++)
+                {
+                    s.pointWeights[p] = 1;
+                }
+            }
+            MLOD::WriterSelection sel;
+            sel.name = (era ? "gpe_" : "gpc_") + name;
+            sel.pointWeights.assign(memory->points.size(), 0.0f);
+            for (size_t p = first; p < memory->points.size(); p++)
+            {
+                sel.pointWeights[p] = 1;
+            }
+            sel.faces.assign(memory->faces.size(), false);
+            memory->selections.push_back(sel);
+            (era ? blocks : components)++;
+            if (!era)
+            {
+                continue;
+            }
+            // (the block's faces: those wholly in its box, a little larger)
+            const float pad = 0.03f;
+            for (auto& lod : lods)
+            {
+                if (lod.resolution >= 900)
+                {
+                    continue;
+                }
+                MLOD::WriterSelection faces;
+                faces.name = sel.name;
+                faces.pointWeights.assign(lod.points.size(), 0.0f);
+                faces.faces.assign(lod.faces.size(), false);
+                int n = 0;
+                for (size_t f = 0; f < lod.faces.size(); f++)
+                {
+                    bool inside = !lod.faces[f].vertices.empty();
+                    for (const auto& v : lod.faces[f].vertices)
+                    {
+                        const auto& p = lod.points[v.point];
+                        inside = inside && p.x >= lo.x - pad && p.x <= hi.x + pad && p.y >= lo.y - pad &&
+                                 p.y <= hi.y + pad && p.z >= lo.z - pad && p.z <= hi.z + pad;
+                    }
+                    if (inside)
+                    {
+                        faces.faces[f] = true;
+                        for (const auto& v : lod.faces[f].vertices)
+                        {
+                            faces.pointWeights[v.point] = 1;
+                        }
+                        n++;
+                    }
+                }
+                if (n > 0)
+                {
+                    lod.selections.push_back(faces);
+                }
+            }
+        }
+        std::cout << "  " << label << ": " << components << " hit boxes, " << blocks << " reactive armour blocks"
+                  << std::endl;
     }
     DropMakerLogo(lods);
     BuildWreckParts(outName, lods, data3d);
@@ -23863,6 +23988,11 @@ void SetupMod(CLI::App& gr)
                                  // glacis, the skirts' front either side; a single shaped
                                  // charge on one kept to 40 % of its damage)
                                  "\t\treactiveArmour[]={8,12,4};\n\t\treactiveArmourFactor=0.4;\n"
+                                 // (with the user's hit boxes and blocks (Tank::ComponentHit):
+                                 // its cheeks weaker than the T-72's, a sabot head on now and
+                                 // then through them; its carousel more exposed, a grazing
+                                 // hit setting it off half the time)
+                                 "\t\tcompositeHits[]={2,2};\n\t\tcompositeLeak=0.3;\n\t\tcarouselToss=0.5;\n"
                                  "\t\tnightOptics=1;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
                                  "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
                                  "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"

@@ -287,8 +287,12 @@ void TankType::InitShape()
         }
     }
 
-    // its components: the memory LOD's boxes "gpc_<name>" (Tank::ComponentHit)
+    // its components: the memory LOD's boxes "gpc_<name>" (Tank::ComponentHit),
+    // its reactive armour's blocks "gpe_<name>"
     _components.clear();
+    _era.clear();
+    _compositeLeak = par.FindEntry("compositeLeak") ? static_cast<float>(par >> "compositeLeak") : 0.0f;
+    _carouselToss = par.FindEntry("carouselToss") ? static_cast<float>(par >> "carouselToss") : 0.0f;
     if (Shape* mem = _shape->MemoryLevel())
     {
         static const std::pair<const char*, ComponentKind> kinds[] = {
@@ -321,6 +325,22 @@ void TankType::InitShape()
             RString lower = sel.Name();
             lower.Lower();
             const char* name = lower;
+            if (strncmp(name, "gpe_", 4) == 0 && sel.Size() > 0)
+            {
+                EraBlock block;
+                block.name = sel.Name();
+                block.min = block.max = mem->Pos(sel[0]);
+                for (int k = 1; k < sel.Size(); k++)
+                {
+                    const Vector3 p = mem->Pos(sel[k]);
+                    block.min = Vector3(floatMin(block.min.X(), p.X()), floatMin(block.min.Y(), p.Y()), floatMin(block.min.Z(), p.Z()));
+                    block.max = Vector3(floatMax(block.max.X(), p.X()), floatMax(block.max.Y(), p.Y()), floatMax(block.max.Z(), p.Z()));
+                }
+                block.turret = turretSel >= 0 && mem->NamedSel(turretSel).IsSelected(sel[0]);
+                _era.push_back(block);
+                _era.back().section.Init(_shape, sel.Name(), nullptr);
+                continue;
+            }
             if (strncmp(name, "gpc_", 4) != 0 || sel.Size() == 0)
             {
                 continue;
