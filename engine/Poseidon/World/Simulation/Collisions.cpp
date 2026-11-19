@@ -584,9 +584,29 @@ void Landscape::GroundCollision(GroundCollisionBuffer& retVal, Object* with, con
     ObjRadiusRectangle(xMin, xMax, zMin, zMax, wPos, wPos, wRad);
     int x, z;
     with->Animate(level);
+    // (points not standing on the ground: pieces set up beside a vehicle, the
+    // M577's net, table and chairs, on the ground themselves; their collisions
+    // with others only)
+    std::vector<char> noGround;
+    if (const int off = withShape->FindNamedSel("gp_noground"); off >= 0)
+    {
+        noGround.assign(withShape->NPos(), 0);
+        const NamedSelection& sel = withShape->NamedSel(off);
+        for (int i = 0; i < sel.Size(); i++)
+        {
+            if (sel[i] < static_cast<int>(noGround.size()))
+            {
+                noGround[sel[i]] = 1;
+            }
+        }
+    }
     Matrix4Val withTrans = withPos.Transform();
     for (int j = 0; j < withShape->NPos(); j++)
     {
+        if (j < static_cast<int>(noGround.size()) && noGround[j] == 1)
+        {
+            continue;
+        }
         Point3 pos(VFastTransform, withTrans, withShape->Pos(j));
         float dX, dZ;
 

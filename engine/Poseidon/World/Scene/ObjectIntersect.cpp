@@ -28,6 +28,24 @@
 #include <cmath>
 #include <Poseidon/Foundation/Containers/StreamArray.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
+
+// a component all of whose faces are hidden (a vehicle's part hidden for now,
+// the M577's table, chairs and net packed up): no collisions with it
+static bool ComponentHidden(const Poseidon::ConvexComponent& c)
+{
+    if (c.NPlanes() <= 0)
+    {
+        return false;
+    }
+    for (int i = 0; i < c.NPlanes(); i++)
+    {
+        if ((c.GetFace(i).Special() & (IsHidden | IsHiddenProxy)) == 0)
+        {
+            return false;
+        }
+    }
+    return true;
+}
 #include <Poseidon/Foundation/Math/MathDefs.hpp>
 #include <Poseidon/Foundation/Math/MathOpt.hpp>
 
@@ -573,6 +591,10 @@ void Object::Intersect(CollisionBuffer& result, Object* with, const FrameBase& t
         for (int iThis = 0; iThis < thisShape->GetGeomComponents().Size(); iThis++)
         {
             const ConvexComponent& cThis = *thisShape->GetGeomComponents()[iThis];
+            if (ComponentHidden(cThis))
+            {
+                continue;
+            }
 // check cThis with "with" bsphere
 #if PERF_ISECT
 #endif
@@ -588,6 +610,10 @@ void Object::Intersect(CollisionBuffer& result, Object* with, const FrameBase& t
             for (int iWith = 0; iWith < withShape->GetGeomComponents().Size(); iWith++)
             {
                 const ConvexComponent& cWith = *withShape->GetGeomComponents()[iWith];
+                if (ComponentHidden(cWith))
+                {
+                    continue;
+                }
                 // check this and with bounding sphere
 
 #if PERF_ISECT

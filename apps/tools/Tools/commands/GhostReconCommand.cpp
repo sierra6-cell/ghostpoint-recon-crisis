@@ -32,6 +32,7 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <map>
 #include <optional>
@@ -11333,6 +11334,18 @@ struct EditedExtras
     // the hull seen from the driver's seat) are lit from inside: their normals
     // turned outward, away from the hull's middle; the M1s' driver's view, 1100)
     std::vector<float> outsideNormals = {};
+    // (objects, by their names' start, given collision boxes in the geometry LOD,
+    // in this selection besides their components (hidden with it), and in
+    // gp_noground (not the vehicle's ground contact): each object's
+    // box, or with `islands` each of its separate pieces' (the net's poles and
+    // panels); the M577's table, chairs and net, set up only)
+    struct Collider
+    {
+        std::string object;
+        bool islands = false;
+    };
+    std::vector<Collider> colliders = {};
+    std::string collidersIn = {};
 };
 
 // (an edited vehicle's pictures converted: "<model>|<picture's file name>", lower
@@ -11937,6 +11950,215 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         }
         lod = std::move(out);
         replaced++;
+    }
+    // collision boxes for added pieces (the M577's table, chairs, net): in the
+    // stock geometry LOD, components of their own, in their own selection besides
+    // (shown and hidden with it: the engine leaves hidden components out of collisions)
+    if (extras && replaced > 0 && !extras->colliders.empty())
+    {
+        MLOD::WriterLod* geometry = nullptr;
+        for (auto& lod : lods)
+        {
+            geometry = std::fabs(lod.resolution - MLOD::LodGeometry) < 1e9f ? &lod : geometry;
+        }
+        const float firstKey = blendLods.empty() ? 0 : blendLods.front();
+        int component = 1;
+        for (const auto& sel : geometry ? geometry->selections : std::vector<MLOD::WriterSelection>{})
+        {
+            if (Lower(sel.name).rfind("component", 0) == 0)
+            {
+                component = std::max(component, std::atoi(sel.name.c_str() + 9) + 1);
+            }
+        }
+        int boxes = 0, slabs = 0;
+        for (const Object& o : objects)
+        {
+            if (!geometry || o.lod != firstKey)
+            {
+                continue;
+            }
+            const auto collider = std::find_if(extras->colliders.begin(), extras->colliders.end(), [&](const auto& c)
+                                               { return Lower(o.name).rfind(c.object, 0) == 0; });
+            if (collider == extras->colliders.end() || o.points.empty())
+            {
+                continue;
+            }
+            // (its pieces: the points joined by its faces)
+            std::vector<int> root(o.points.size());
+            for (size_t i = 0; i < root.size(); i++)
+            {
+                root[i] = static_cast<int>(i);
+            }
+            std::function<int(int)> find = [&](int i) { return root[i] == i ? i : root[i] = find(root[i]); };
+            if (collider->islands)
+            {
+                for (const Face& f : o.faces)
+                {
+                    for (size_t k = 1; k < f.c.size(); k++)
+                    {
+                        root[find(f.c[k].vertex)] = find(f.c[0].vertex);
+                    }
+                }
+            }
+            // (in the engine's axes, placed as the first LOD)
+            auto placed = [&](int i) -> GR::Vec3
+            { return {o.points[i].x + usedCentre.x, o.points[i].z + usedCentre.y, o.points[i].y + usedCentre.z}; };
+            std::map<int, std::pair<GR::Vec3, GR::Vec3>> pieces;
+            std::map<int, std::vector<int>> pieceFaces; // (each piece's faces)
+            std::map<int, int> piecePoints;
+            for (size_t i = 0; i < o.points.size(); i++)
+            {
+                const int r = collider->islands ? find(static_cast<int>(i)) : 0;
+                const GR::Vec3 p = placed(static_cast<int>(i));
+                piecePoints[r]++;
+                auto it = pieces.find(r);
+                if (it == pieces.end())
+                {
+                    pieces[r] = {p, p};
+                    continue;
+                }
+                auto& [lo, hi] = it->second;
+                lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
+                hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
+            }
+            for (size_t fi = 0; fi < o.faces.size(); fi++)
+            {
+                if (!o.faces[fi].c.empty())
+                {
+                    pieceFaces[collider->islands ? find(o.faces[fi].c[0].vertex) : 0].push_back(static_cast<int>(fi));
+                }
+            }
+            for (auto [r, box] : pieces)
+            {
+                auto [lo, hi] = box;
+                // the component's corners and faces (corner lists): a box, or for
+                // a piece of one face (a net's panel, often sloping) a thin slab
+                // along it, not the box under it
+                std::vector<GR::Vec3> corners;
+                std::vector<std::vector<int>> sides;
+                const float thin = 0.03f;
+                const auto& faces = pieceFaces[r];
+                const bool slab = collider->islands && faces.size() == 1 && o.faces[faces[0]].c.size() >= 3 &&
+                    static_cast<int>(o.faces[faces[0]].c.size()) == piecePoints[r];
+                if (slab)
+                {
+                    const auto& c = o.faces[faces[0]].c;
+                    const int n = static_cast<int>(c.size());
+                    const GR::Vec3 a = placed(c[0].vertex), b = placed(c[1].vertex), d = placed(c[2].vertex);
+                    const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = d.x - a.x, vy = d.y - a.y, vz = d.z - a.z;
+                    float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+                    const float len = std::sqrt(nx * nx + ny * ny + nz * nz);
+                    if (len < 1e-9f)
+                    {
+                        continue;
+                    }
+                    nx *= thin / len, ny *= thin / len, nz *= thin / len;
+                    for (int side : {-1, 1})
+                    {
+                        for (int k = 0; k < n; k++)
+                        {
+                            const GR::Vec3 q = placed(c[k].vertex);
+                            corners.push_back({q.x + side * nx, q.y + side * ny, q.z + side * nz});
+                        }
+                    }
+                    std::vector<int> under, over;
+                    for (int k = 0; k < n; k++)
+                    {
+                        under.push_back(k), over.push_back(n + k);
+                        sides.push_back({k, (k + 1) % n, n + (k + 1) % n, n + k});
+                    }
+                    sides.push_back(under), sides.push_back(over);
+                }
+                else
+                {
+                    if (hi.x - lo.x < thin) lo.x -= thin, hi.x += thin;
+                    if (hi.y - lo.y < thin) lo.y -= thin, hi.y += thin;
+                    if (hi.z - lo.z < thin) lo.z -= thin, hi.z += thin;
+                    for (int k = 0; k < 8; k++)
+                    {
+                        corners.push_back({k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z});
+                    }
+                    sides = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}};
+                }
+                const int base = static_cast<int>(geometry->points.size());
+                GR::Vec3 middle{0, 0, 0};
+                for (const GR::Vec3& q : corners)
+                {
+                    geometry->points.push_back({q.x, q.y, q.z, 0});
+                    geometry->normals.push_back({0, 1, 0});
+                    middle = {middle.x + q.x / corners.size(), middle.y + q.y / corners.size(), middle.z + q.z / corners.size()};
+                }
+                if (!geometry->mass.empty())
+                {
+                    geometry->mass.resize(geometry->points.size(), 0.0f);
+                }
+                const int firstFace = static_cast<int>(geometry->faces.size());
+                for (std::vector<int> side : sides)
+                {
+                    // (wound as the stock boxes are: the corners' cross product inwards)
+                    const GR::Vec3 a = corners[side[0]], b = corners[side[1]], c = corners[side[2]];
+                    const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+                    const float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+                    float cx = 0, cy = 0, cz = 0;
+                    for (int k : side)
+                    {
+                        cx += corners[k].x / side.size(), cy += corners[k].y / side.size(), cz += corners[k].z / side.size();
+                    }
+                    if (nx * (cx - middle.x) + ny * (cy - middle.y) + nz * (cz - middle.z) > 0)
+                    {
+                        std::reverse(side.begin(), side.end());
+                    }
+                    // (the faces at most quads: a larger cap split in a fan)
+                    for (size_t k = 1; k + 1 < side.size(); k += 2)
+                    {
+                        MLOD::WriterFace face;
+                        for (size_t m : {size_t{0}, k, k + 1, k + 2})
+                        {
+                            if (m < side.size() && (m != k + 2 || side.size() > 3))
+                            {
+                                face.vertices.push_back({base + side[m], base + side[m], 0, 0});
+                            }
+                        }
+                        geometry->faces.push_back(face);
+                    }
+                }
+                char name[16];
+                std::snprintf(name, sizeof(name), "Component%02d", component++);
+                for (const std::string& selName : {std::string(name), extras->collidersIn, std::string("gp_noground")})
+                {
+                    MLOD::WriterSelection* sel = nullptr;
+                    for (auto& s : geometry->selections)
+                    {
+                        sel = Lower(s.name) == Lower(selName) ? &s : sel;
+                    }
+                    if (!sel)
+                    {
+                        geometry->selections.push_back({selName, {}, {}});
+                        sel = &geometry->selections.back();
+                    }
+                    sel->pointWeights.resize(geometry->points.size(), 0.0f);
+                    sel->faces.resize(geometry->faces.size(), false);
+                    for (size_t k = 0; k < corners.size(); k++)
+                    {
+                        sel->pointWeights[base + k] = 1;
+                    }
+                    for (size_t fi = firstFace; fi < geometry->faces.size(); fi++)
+                    {
+                        sel->faces[fi] = true;
+                    }
+                }
+                (slab ? slabs : boxes)++;
+            }
+        }
+        if (geometry)
+        {
+            for (auto& s : geometry->selections)
+            {
+                s.pointWeights.resize(geometry->points.size(), 0.0f);
+                s.faces.resize(geometry->faces.size(), false);
+            }
+            std::cout << "  " << label << ": " << boxes << " collision boxes and " << slabs << " slabs for its added pieces" << std::endl;
+        }
     }
     // stock inside views' outside faces lit as outside: their normals the faces'
     // own, turned away from the hull's middle (the stock ones pointed in)
@@ -12755,7 +12977,10 @@ const EditedExtras M577Extras{{{"antenna_deployed", {"m577_deployed"}},
                               true,
                               {{1200.0f, "cargo", {{0.5970f, 0.2915f, 0.1192f}, {0.4923f, 0.2915f, -1.8780f}, {1.0066f, -0.5657f, -1.9050f}}},
                                {1200.0f, "cargo", {{0.6784f, 0.8400f, 0.1384f}, {0.6086f, 0.8400f, -1.8604f}, {1.5643f, 0.5477f, -1.8938f}}},
-                               {1200.0f, "cargo", {{0.5850f, 1.4187f, 0.1157f}, {1.6536f, 1.4536f, -1.8482f}, {0.6548f, 1.4187f, -1.8830f}}}}};
+                               {1200.0f, "cargo", {{0.5850f, 1.4187f, 0.1157f}, {1.6536f, 1.4536f, -1.8482f}, {0.6548f, 1.4187f, -1.8830f}}}},
+                              {},
+                              {{"stulsuplikmapa", false}, {"zidla", false}, {"netdeployed", true}},
+                              "m577_deployed"};
 
 // The BRM-1K's radar (stowed and up) and the antenna on its turret turning
 // with the turret
