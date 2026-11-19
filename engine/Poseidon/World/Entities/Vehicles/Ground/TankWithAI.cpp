@@ -101,6 +101,27 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
     {
         case AmmoShotMissile:
         {
+            // (a launcher of its own: fired once raised, from its stations in turn)
+            if (Type()->_hasLauncher)
+            {
+                if (std::fabs(_launcherElev - _mainTurret._xRot) > 0.05f)
+                {
+                    return false;
+                }
+                const Matrix4 launcher = LauncherTransform();
+                Vector3 at = Type()->_missilePos;
+                if (const int n = Type()->_missileStations.Size(); n > 0)
+                {
+                    const Magazine* magazine = GetMagazineSlot(weapon)._magazine;
+                    const int left = magazine ? static_cast<int>(magazine->_ammo) : n;
+                    at = Type()->_missileStations[((n - left) % n + n) % n];
+                    LOG_INFO(AI, "{}: missile from station {} of {}", (const char*)GetDebugName(),
+                             ((n - left) % n + n) % n + 1, n);
+                }
+                fired = FireMissile(weapon, launcher.FastTransform(at), launcher.Rotate(Type()->_missileDir),
+                                    launcher.Rotate(Vector3(0, 1, 20)), target);
+                break;
+            }
             Matrix4Val shootTrans = GunTurretTransform();
             fired = FireMissile(weapon, shootTrans.FastTransform(Type()->_missilePos),
                                 shootTrans.Rotate(Type()->_missileDir), shootTrans.Rotate(Vector3(0, 1, 20)), target);

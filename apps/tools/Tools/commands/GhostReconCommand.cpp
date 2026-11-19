@@ -12928,7 +12928,21 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
 }
 bool GUralCmdBuilt = false, GTruck5tCmdBuilt = false, GBrm1Built = false, GSandbagsBuilt = false,
      GCamoMgBuilt = false, GT80Built = false, GM60Built = false, GM1A1Built = false, GM1A2Built = false,
-     GM577Built = false;
+     GM577Built = false, GM6Built = false;
+
+// The M6 Linebacker (m6_linebacker.blend, from the stock M2A2): its Stinger
+// pod (m6_Stinger_Launcher) on the turret, elevating on its own about the empty
+// Stinger_Pod_Vertical_Swivel ("osa launcher": the engine's TankType::_launcher),
+// its four Stingers fired from the empties Stinger_origin_1..4
+const EditedExtras M6Extras{{{"m6_stinger_launcher", {"otocvez", "launcher"}}},
+                            {{"stinger_pod_vertical_swivel", "osa launcher", {}},
+                             {"stinger_origin_1", "stinger1", {}},
+                             {"stinger_origin_2", "stinger2", {}},
+                             {"stinger_origin_3", "stinger3", {}},
+                             {"stinger_origin_4", "stinger4", {}}},
+                            "",
+                            {},
+                            ""};
 
 // The M60A1 with the user's M85 in its commander's cupola (m60.blend:
 // M85_HMG): turning with the cupola, elevating on its gun axis; its muzzle and
@@ -13477,6 +13491,8 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                                     {}, false, &M1A2Extras);
     GM577Built = BuildEditedVehicle(cwaDir, data3d, staging, "m577_Command.blend", "", "m113_ambulance", "gr_m577",
                                     "M577", {}, false, &M577Extras);
+    GM6Built = BuildEditedVehicle(cwaDir, data3d, staging, "m6_linebacker.blend", "M2A2.pbo", "m2a2", "gr_m6",
+                                  "M6 Linebacker", {}, false, &M6Extras);
     // the stock tanks' and fighting vehicles' wreck parts
     BuildStockWreckParts(cwaDir, data3d, staging.parent_path() / "wreckparts");
     // the sandbag wall and the camouflaged MG position (the stock small shed's,
@@ -22254,6 +22270,8 @@ void SetupMod(CLI::App& gr)
                                        {}, false, &M1A2Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "m577_Command.blend", "", "m113_ambulance", "gr_m577",
                                        "M577", {}, false, &M577Extras);
+                    BuildEditedVehicle(cwaDir, out, staging, "m6_linebacker.blend", "M2A2.pbo", "m2a2", "gr_m6",
+                                       "M6 Linebacker", {}, false, &M6Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
                                        "gr_sandbags", "Sandbags", {}, true);
                     BuildEditedVehicle(cwaDir, out, staging, "Camo_MG_position.blend", "", "pristresek_mensi",
@@ -24181,6 +24199,18 @@ void SetupMod(CLI::App& gr)
                                      "\t\tdeployHide[]={\"antenna_collapsed\",\"brm-1_radar_stowed\"};\n"
                                      "\t\tdeployTime=45;\n\t};\n";
                         }
+                        // (the M6 Linebacker: the Bradley's 25 mm and coax, its TOW the Stinger
+                        // pod raised to fire (launcherStowed: level), four ready and a pod's
+                        // worth stowed; its fourth man in the back)
+                        if (GM6Built)
+                        {
+                            final << "\tclass GR_M6: Bradley\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"M6 Linebacker\";\n"
+                                     "\t\tmodel=\"gr_m6\";\n\t\tcost=600000;\n\t\ttransportSoldier=1;\n"
+                                     "\t\tmissileSightOffset[]={0,0};\n\t\tlauncherStowed=0;\n"
+                                     "\t\tthreat[]={0.5,0.5,1};\n"
+                                     "\t\tweapons[]={\"Cannon25HE\",\"MachineGun7_6\",\"GR_StingerM6\"};\n"
+                                     "\t\tmagazines[]={\"Cannon25HE\",\"MachineGun7_6\",\"GR_StingerM6\",\"GR_StingerM6\"};\n\t};\n";
+                        }
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
                                  "\"Put\"};\n\t};\n"
@@ -24297,7 +24327,14 @@ void SetupMod(CLI::App& gr)
                                  "\t\tcount=6;\n"
                                  "\t\treloadTime=0.3;\n"
                                  "\t\tinitSpeed=0;\n"
-                                 "\t};\n";
+                                 "\t};\n"
+                                 // (the M6's pod: four ready Stingers, locking on as the shouldered one)
+                                 "\tclass GR_StingerM6: HellfireLauncher\n\t{\n\t\tammo=\"AA\";\n"
+                                 "\t\tdisplayName=\"FIM-92 Stinger\";\n\t\tdisplayNameMagazine=\"Stinger\";\n"
+                                 "\t\tshortNameMagazine=\"Stinger\";\n\t\tcount=4;\n\t\treloadTime=1.5;\n"
+                                 "\t\tcanLock=2;\n\t\tinitSpeed=30;\n\t\tmaxLeadSpeed=600;\n"
+                                 "\t\tsound[]={\"Weapons\\Missile\",0.0316228,1};\n"
+                                 "\t\taiRateOfFire=5;\n\t\taiRateOfFireDistance=4000;\n\t};\n";
                         final << "};\n";
                         // (the KPVT's round: a 14.5 mm, three times a 12.7's blow; the S-5M:
                         // high explosive, its blast wider, little against armour)
@@ -24387,6 +24424,10 @@ void SetupMod(CLI::App& gr)
                             {
                                 final << "\tclass " << m1 << ": Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\",\"ammobox\",\"round1\",\"round2\",\"round3\",\"round4\",\"round5\",\"round6\",\"round7\",\"round8\",\"round9\",\"round10\",\"round11\",\"round12\",\"round13\",\"round14\",\"round15\",\"round16\"};\n\t};\n";
                             }
+                        }
+                        if (GM6Built)
+                        {
+                            final << "\tclass gr_m6: Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\"};\n\t};\n";
                         }
                         if (GM60Built)
                         {

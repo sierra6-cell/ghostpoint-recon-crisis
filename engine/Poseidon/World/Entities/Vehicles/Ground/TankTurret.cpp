@@ -264,6 +264,28 @@ void TankType::InitShape()
     _missilePos = (beg + end) * 0.5f;
     _missileDir = (beg - end);
     _missileDir.Normalize();
+    // (a launcher of its own, its stations: _launcher)
+    _hasLauncher = false;
+    _missileStations.Clear();
+    if (Shape* mem = _shape->MemoryLevel(); mem && mem->PointIndex("osa launcher") >= 0)
+    {
+        _hasLauncher = true;
+        _launcher.Init(_shape, "launcher", nullptr);
+        _launcherAxis = _shape->MemoryPoint("osa launcher");
+        for (int i = 1; i <= 16; i++)
+        {
+            const std::string name = "stinger" + std::to_string(i);
+            if (mem->PointIndex(name.c_str()) < 0)
+            {
+                break;
+            }
+            _missileStations.Add(_shape->MemoryPoint(name.c_str()));
+        }
+        if (const ParamEntry* stowed = par.FindEntry("launcherStowed"))
+        {
+            _launcherStowed = static_cast<float>(*stowed) * (H_PI / 180);
+        }
+    }
 
     _gunDir = _mainTurret._dir;
     _gunPos = _shape->MemoryPoint("kulas");

@@ -1098,9 +1098,24 @@ void Tank::ThrowLoadCase()
     }
 }
 
+bool Tank::LauncherWanted() const
+{
+    const int weapon = SelectedWeapon();
+    const WeaponModeType* mode = weapon >= 0 && weapon < NMagazineSlots() ? GetWeaponMode(weapon) : nullptr;
+    return mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile;
+}
+
 void Tank::Simulate(float deltaT, SimulationImportance prec)
 {
     SimulateIRLights();
+    // the launcher raised to the gun's elevation for its missiles, else stowed
+    if (Type()->_hasLauncher)
+    {
+        const float wanted = LauncherWanted() && !IsDammageDestroyed() ? _mainTurret._xRot : Type()->_launcherStowed;
+        float delta = wanted - _launcherElev;
+        Limit(delta, -0.6f * deltaT, 0.6f * deltaT);
+        _launcherElev += delta;
+    }
     ThrowLoadCase();
     // a mortar's round down the tube: fired
     if (_dropTime >= 0)
@@ -1864,6 +1879,13 @@ Matrix4 Tank::GunTurretTransform() const
     return MIdentity;
 }
 
+Matrix4 Tank::LauncherTransform() const
+{
+    const Vector3& axis = Type()->_launcherAxis;
+    return TurretTransform() * Matrix4(MTranslation, axis) * Matrix4(MRotationX, -_launcherElev) *
+           Matrix4(MTranslation, -axis);
+}
+
 inline Matrix4 Tank::ObsTransform() const
 {
     int memory = GetShape()->FindMemoryLevel();
@@ -1972,6 +1994,11 @@ void Tank::Animate(int level)
     if (type->_hasCitv)
     {
         _citvTurret.Animate(type->_citvTurret, this, level);
+    }
+    // (the launcher: with the turret, on its own elevation)
+    if (type->_hasLauncher)
+    {
+        type->_launcher.Transform(_shape, LauncherTransform(), level);
     }
 
     // the barrel recoiling (already moved with the gun): a quick slide back
@@ -2300,6 +2327,10 @@ void Tank::Deanimate(int level)
         _citvTurret.Deanimate(type->_citvTurret, _shape, level);
     }
     type->_barrelRecoil.Restore(_shape, level);
+    if (type->_hasLauncher)
+    {
+        type->_launcher.Restore(_shape, level);
+    }
     if (type->_comBarrel.GetSelection(level) >= 0)
     {
         type->_comBarrel.Restore(_shape, level);

@@ -51,6 +51,17 @@ class TankType: public TankOrCarType
 	// returns in barrelRecoilTime s (none: no such selection or no distance).
 	Animation _barrelRecoil;
 	float _barrelRecoilDistance = 0;
+	// A missile launcher elevating on its own (the M6's Stinger pod): the
+	// selection "launcher" on the turret, elevated about the model's x axis
+	// through the memory point "osa launcher"; raised to the gun's elevation
+	// while a missile is the weapon selected, stowed otherwise (config
+	// launcherStowed, degrees up); its missiles fired in turn from the memory
+	// points "stinger1", "stinger2".. (a full magazine's first from the first)
+	Animation _launcher;
+	bool _hasLauncher = false;
+	Vector3 _launcherAxis = VZero;
+	float _launcherStowed = 0;
+	AutoArray<Vector3> _missileStations;
 	float _barrelRecoilTime = 0.1f;
 	// (the commander's machine gun's barrel, reciprocating with each shot: config
 	// commanderBarrelRecoil (metres), commanderBarrelRecoilTime, the selection "barrel")
@@ -170,6 +181,7 @@ class Tank: public TankOrCar
 	Foundation::UITime _mGunFireTime;
 	int _mGunFirePhase;
 	Foundation::UITime _barrelRecoilStart; // the last shot's recoil
+	float _launcherElev = 0; // (the launcher's elevation, rad: TankType::_launcher)
 	Foundation::UITime _comFireStart = UITIME_MIN; // (the commander's machine gun's last shot)
 	// (a round changed: TankType::_loadRound; the change's whole time, the
 	// spent round thrown out)
@@ -297,6 +309,9 @@ class Tank: public TankOrCar
 	float OutsideCameraDistance( CameraType camType ) const override {return 25;}
 	Matrix4 TurretTransform() const;
 	Matrix4 GunTurretTransform() const;
+	// (the launcher's: TankType::_launcher, turned with the turret, elevated on its own)
+	Matrix4 LauncherTransform() const;
+	bool LauncherWanted() const; // (a missile the weapon selected: the launcher raised)
 	// how far a round's change has got (0 to 1; -1 none: TankType::_loadRound)
 	float LoadProgress() const;
 	int LoadSlot() const;
