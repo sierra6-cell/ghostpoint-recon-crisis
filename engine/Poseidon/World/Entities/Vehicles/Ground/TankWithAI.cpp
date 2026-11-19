@@ -45,6 +45,12 @@ TankWithAI::~TankWithAI() = default;
 
 bool Tank::FireWeapon(int weapon, TargetType* target)
 {
+    // (the gunner gone to load: the commander's own guns alone, and the main
+    // gun when he fires it)
+    if (GunnerLoading() && !_comFiring && weapon != CommanderGunSlot())
+    {
+        return false;
+    }
     if (GetNetworkManager().IsControlsPaused())
     {
         return false;
@@ -582,8 +588,54 @@ bool Tank::PipSightWorks() const
     return !Type()->_hasCitv || !CitvBroken();
 }
 
+bool Tank::GetOpticsCamera(Matrix4& transf, CameraType camType) const
+{
+    // (the gunner gone to load: his eyes at the loader's station)
+    AIUnit* unit = GWorld->FocusOn();
+    if (unit && unit->GetPerson() == _gunner && GunnerLoading())
+    {
+        for (const auto& c : Type()->_components)
+        {
+            if (c.kind == TankType::ComponentKind::CrewLoader)
+            {
+                const Matrix4 turret = TurretTransform();
+                const Vector3 at((c.min.X() + c.max.X()) * 0.5f, c.max.Y() - 0.15f, (c.min.Z() + c.max.Z()) * 0.5f);
+                transf.SetPosition(turret.FastTransform(at));
+                transf.SetDirectionAndUp(turret.Rotate(VForward), turret.Rotate(VUp));
+                return true;
+            }
+        }
+    }
+    return base::GetOpticsCamera(transf, camType);
+}
+
+LODShapeWithShadow* Tank::GetOpticsModel(Person* person)
+{
+    // (loading: no sight; the M1A1's commander turned in: the gunner's)
+    if (person && person == _gunner && GunnerLoading())
+    {
+        return nullptr;
+    }
+    if (person && person == _commander && Type()->_commanderOverride == 3 && IsCommanderHidden() && !CommanderOutAtGun())
+    {
+        return Type()->_gunnerOpticsModel;
+    }
+    return base::GetOpticsModel(person);
+}
+
 bool Tank::CommanderOpticsCamera(Matrix4& transf) const
 {
+    // (the M1A1's commander turned in: the gunner's sight's picture, its
+    // extension to his station)
+    if (Type()->_commanderOverride == 3 && IsCommanderHidden() && !CommanderOutAtGun() && Type()->_gunnerOpticsPos >= 0)
+    {
+        Shape* memory = _shape->MemoryLevel();
+        const int index = Type()->_gunnerOpticsPos;
+        transf.SetPosition(memory->Pos(memory->NamedSel(index)[0]));
+        transf.SetOrientation(Matrix3(MRotationY, _gunner ? OpticsRestYaw(_gunner) : 0.0f));
+        AnimateMatrix(transf, _shape->FindMemoryLevel(), index);
+        return true;
+    }
     // (turned in: the CITV's picture, from its head, where it looks)
     Shape* memory = _shape->MemoryLevel();
     const int index = memory ? memory->FindNamedSel("citv") : -1;

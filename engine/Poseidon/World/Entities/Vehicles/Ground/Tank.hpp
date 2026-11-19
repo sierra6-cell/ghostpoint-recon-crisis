@@ -111,7 +111,7 @@ class TankType: public TankOrCarType
 	// with the hull); its commander can lay the gun (commanderOverride: the
 	// T-72's, T-80's)
 	int _stabilization = 2;
-	bool _commanderOverride = false;
+	int _commanderOverride = 0; // (Transport::CommanderOverride)
 	Vector3 _comGunPos = VZero, _comGunDir = VForward;
 	// (explosive reactive armour, the T-80BV's Kontakt-1: blocks on the turret's
 	// front either side, the glacis, the side skirts' front either side (config
@@ -411,10 +411,18 @@ class Tank: public TankOrCar
 	// on the move, an AI gunner's spread with an unstabilized gun
 	float MovingFireSpread() const override;
 	// the commander laying the gun (CommanderLay): where he looks, held
-	bool CommanderOverride() const override;
-	void CommanderLay(bool held, Vector3Par dir, Target *target) override;
+	int CommanderOverride() const override;
+	void CommanderLay(bool held, Vector3Par dir, Target *target, bool fire = false) override;
+	bool CommanderHasTurret() const override;
+	bool GunnerLoading() const override;
+	float EyeSight() const override;
+	bool GetOpticsCamera(Matrix4 &transf, CameraType camType) const override;
+	LODShapeWithShadow *GetOpticsModel(Person *person) override;
 	void CommanderLayGun();
 	bool _comLay = false, _comLayFired = false;
+	// (the commander's fire button with it: pressed now, last frame; his own
+	// firing (the gunner gone to load fires nothing); laid by the AI commander)
+	bool _comLayFire = false, _comLayFirePrev = false, _comFiring = false, _comLayAuto = false;
 	Vector3 _comLayDir = VForward;
 	OLink<EntityAI> _comLayTarget;
 	Vector3 _guideSight = VZero; // the player gunner's aim (MissileSight)

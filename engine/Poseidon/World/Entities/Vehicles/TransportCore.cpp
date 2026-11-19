@@ -2601,7 +2601,8 @@ void Transport::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& trans
     const bool ownSight = GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner &&
                           _gunner == GWorld->PlayerOn();
     const bool turretGone = TurretGone();
-    if (_gunner && proxies._gunnerProxy.Present() && !ownSight && !turretGone &&
+    // (the M1's gunner gone to the loader's station: not in his seat)
+    if (_gunner && proxies._gunnerProxy.Present() && !ownSight && !turretGone && !GunnerLoading() &&
         (!external || !IsGunnerHidden() || type->GetViewGunnerInExternal()))
     {
         DrawCrewMember(level, clipFlags, transform, invTransform, dist2, z2, lights, proxies._gunnerProxy, _gunner,

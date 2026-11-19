@@ -507,6 +507,7 @@ struct LevelProxies
 class TransportType: public VehicleType
 {
 	friend class Transport;
+	friend class Tank; // (its commander given the gunner's sight: the M1A1's)
 
 	typedef VehicleType base;
 
@@ -894,8 +895,15 @@ protected:
 	
 	// a commander laying the gunner's gun where he looks (the T-72's and T-80's:
 	// config commanderOverride), the fire button held in his sight
-	virtual bool CommanderOverride() const {return false;}
-	virtual void CommanderLay(bool held, Vector3Par dir, Target *target) {}
+	// (the commander's override (Tank's commanderOverride): 0 none; 1 the
+	// turret's traverse brought round to his sight, the T-72's and T-80's; 2 the
+	// gun laid from his CITV, the M1A2's; 3 from the gunner's sight, the M1A1's,
+	// his own sight the gunner's; 2 and 3 fired by him)
+	virtual int CommanderOverride() const {return 0;}
+	virtual void CommanderLay(bool held, Vector3Par dir, Target *target, bool fire = false) {}
+	// (the M1's loader struck: the gunner gone to load, the commander at the gun)
+	virtual bool CommanderHasTurret() const {return false;}
+	virtual bool GunnerLoading() const {return false;}
 	bool IsManualFire() const {return _manualFire;}
 
 	bool IsProxyHidden() const {return IsCommanderHidden();}

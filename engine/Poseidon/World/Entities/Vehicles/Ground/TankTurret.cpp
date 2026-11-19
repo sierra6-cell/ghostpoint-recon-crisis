@@ -77,7 +77,7 @@ void TankType::Load(const ParamEntry& par)
     }
     if (const ParamEntry* entry = par.FindEntry("commanderOverride"))
     {
-        _commanderOverride = static_cast<int>(*entry) != 0;
+        _commanderOverride = static_cast<int>(*entry);
     }
 }
 

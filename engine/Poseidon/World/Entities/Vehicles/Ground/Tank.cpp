@@ -428,6 +428,27 @@ void Tank::MoveWeapons(float deltaT)
             {
                 _mainTurret._gunStabilized = true;
             }
+            // (the gunner gone to load: an AI commander lays the gun on his
+            // target himself and fires when it is on)
+            _comLayAuto = false;
+            if (CommanderHasTurret() && CommanderUnit() && CommanderUnit() != GWorld->FocusOn())
+            {
+                Target* target = CommanderUnit()->GetTargetAssigned();
+                if (!target && GunnerUnit())
+                {
+                    target = GunnerUnit()->GetTargetAssigned();
+                }
+                const Vector3 from = PositionModelToWorld(GunTurretTransform().FastTransform(Type()->_mainTurret._pos));
+                if (target && target->idExact && !target->idExact->IsDammageDestroyed())
+                {
+                    _comLayAuto = true;
+                    CommanderLay(true, (target->LandAimingPosition() - from).Normalized(), target, true);
+                }
+                else
+                {
+                    CommanderLay(false, VForward, nullptr);
+                }
+            }
             if (_comLay)
             {
                 CommanderLayGun();
@@ -841,16 +862,35 @@ float Tank::MovingFireSpread() const
     return 1 + std::min(Speed().Size() * (planes == 1 ? 0.12f : 0.3f), 5.0f);
 }
 
-bool Tank::CommanderOverride() const
+int Tank::CommanderOverride() const
 {
     return Type()->_commanderOverride;
 }
 
-void Tank::CommanderLay(bool held, Vector3Par dir, Target* target)
+bool Tank::GunnerLoading() const
 {
+    return _loaderHit >= 0 && Glob.time.toFloat() >= _loaderHit + 60;
+}
+
+bool Tank::CommanderHasTurret() const
+{
+    return GunnerLoading() && Commander() && !Commander()->IsDammageDestroyed();
+}
+
+float Tank::EyeSight() const
+{
+    // (the commander at the gun, his gunner loading: less time to look about)
+    const float sight = base::EyeSight();
+    return GunnerLoading() ? sight * 0.5f : sight;
+}
+
+void Tank::CommanderLay(bool held, Vector3Par dir, Target* target, bool fire)
+{
+    _comLayFire = held && fire;
     if (!held)
     {
         _comLay = _comLayFired = false;
+        _comLayFirePrev = false;
         return;
     }
     if (!_comLay)
@@ -867,24 +907,55 @@ void Tank::CommanderLay(bool held, Vector3Par dir, Target* target)
     _comLayDir = dir;
 }
 
-// The gun laid where the commander looks; the gunner told to fire as soon as
-// it is there.
+// The gun brought round to where the commander aims: its traverse alone (the
+// T-72's and T-80's: the gunner lays it in elevation and fires), or laid
+// fully, fired by him with his fire button (the M1's); laid on his own target
+// and fired by the AI commander, his gunner gone to load.
 void Tank::CommanderLayGun()
 {
+    const int mode = Type()->_commanderOverride;
+    const float elevation = _mainTurret._xRotWanted;
     const Vector3 relDir(VMultiply, DirWorldToModel(), _comLayDir);
     _mainTurret.Aim(Type()->_mainTurret, relDir);
-    if (!_comLayFired && std::fabs(AngleDifference(_mainTurret._yRotWanted, _mainTurret._yRot)) < 0.006f &&
-        std::fabs(_mainTurret._xRotWanted - _mainTurret._xRot) < 0.006f)
+    if (std::getenv("GP_TEST_COMLAY"))
     {
-        // the gunner fires the selected gun (once it is loaded)
-        const int weapon = std::max(SelectedWeapon(), 0);
-        if (weapon >= NMagazineSlots() || CommandersWeapon(weapon) || !GetWeaponLoaded(weapon) ||
-            !FireWeapon(weapon, _comLayTarget))
+        static float logged = -10;
+        if (Glob.time.toFloat() - logged > 1)
         {
-            return;
+            logged = Glob.time.toFloat();
+            LOG_INFO(AI, "GP test: commander lay mode {}: traverse {:.1f} wanted {:.1f}, elevation {:.1f} wanted {:.1f} (gunner's {:.1f})",
+                     mode, _mainTurret._yRot * 57.3f, _mainTurret._yRotWanted * 57.3f, _mainTurret._xRot * 57.3f,
+                     _mainTurret._xRotWanted * 57.3f, elevation * 57.3f);
         }
-        _comLayFired = true;
-        LOG_INFO(AI, "Commander lay: the gun on, the gunner fires");
+    }
+    if (mode <= 1 && !_comLayAuto)
+    {
+        _mainTurret._xRotWanted = elevation;
+        return;
+    }
+    const bool on = std::fabs(AngleDifference(_mainTurret._yRotWanted, _mainTurret._yRot)) < 0.006f &&
+                    std::fabs(_mainTurret._xRotWanted - _mainTurret._xRot) < 0.006f;
+    const bool pressed = _comLayFire && !_comLayFirePrev;
+    _comLayFirePrev = _comLayFire;
+    if (!(pressed || (_comLayAuto && _comLayFire && on)))
+    {
+        return;
+    }
+    // (his gun: the main gun, the selected round, once it is loaded)
+    const int weapon = std::max(SelectedWeapon(), 0);
+    if (weapon >= NMagazineSlots() || CommandersWeapon(weapon) || !GetWeaponLoaded(weapon))
+    {
+        return;
+    }
+    _comFiring = true;
+    const bool fired = FireWeapon(weapon, _comLayTarget);
+    _comFiring = false;
+    if (fired)
+    {
+        LOG_INFO(AI, "Commander override: {} fires the gun at {} (traverse {:.1f}, elevation {:.1f})",
+                 _comLayAuto ? "the AI commander" : "the commander",
+                 _comLayTarget ? static_cast<const char*>(_comLayTarget->GetDebugName()) : "nothing", _mainTurret._yRot * 57.3f,
+                 _mainTurret._xRot * 57.3f);
     }
 }
 

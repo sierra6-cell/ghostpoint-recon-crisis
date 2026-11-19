@@ -523,6 +523,12 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
     for (const Crossing& x : crossed)
     {
         const auto& c = parts[x.index];
+        // (tests: GP_TEST_COMPONENT_STOP=<name>: the round spent on that part, nothing beyond it)
+        const char* stop = std::getenv("GP_TEST_COMPONENT_STOP");
+        if (stop && &x != &crossed[0] && std::string(static_cast<const char*>(parts[(&x)[-1].index].name)) == stop)
+        {
+            pen = 0;
+        }
         if (Outside(c.kind) || pen <= 0)
         {
             continue;

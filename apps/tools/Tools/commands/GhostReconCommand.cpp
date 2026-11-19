@@ -24302,6 +24302,9 @@ void SetupMod(CLI::App& gr)
                                      // the T-72's cheeks; 18 rounds in the ready rack, 18 in the
                                      // spare; a second HEAT round into its fuel tosses the turret)
                                      "\t\tcompositeHits[]={4,6};\n\t\treadyRack=18;\n\t\tspareRack=18;\n\t\tfuelToss=1;\n"
+                                     // (its commander turned in sees the gunner's sight, the right
+                                     // button laying the gun from it, the fire button firing it)
+                                     "\t\tcommanderOverride=3;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n" << tankView
                                   << (GM1A1Built ? "\t\tmodel=\"gr_m1a1\";\n" + cupolaM2 : std::string()) << "\t};\n";
@@ -24314,6 +24317,8 @@ void SetupMod(CLI::App& gr)
                                 // (its lead put into the gun, the reticle left on the target)
                                 final << "\tclass GR_M1A2: M1Abrams\n\t{\n\t\tdisplayName=\"M1A2\";\n\t\tmodel=\"gr_m1a2\";\n"
                                       << "\t\tleadInGun=1;\n\t\tcompositeHits[]={5,7};\n"
+                                      // (the gun laid and fired from the CITV)
+                                      << "\t\tcommanderOverride=2;\n"
                                       // (turned in seated at his station, his head level with its
                                       // screens, not up in the cupola)
                                       << "\t\tcommanderInAction=\"ManActM1A1Gunner\";\n"

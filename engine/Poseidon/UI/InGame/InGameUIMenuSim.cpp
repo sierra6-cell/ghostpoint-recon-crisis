@@ -976,9 +976,47 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         {
             transport->ToggleCommanderGunRate();
         }
+        // the commander turned in at his sight (commanderOverride): the right
+        // button held brings the gun round to where he aims (the T-72's and
+        // T-80's its traverse alone, the gunner laying it in elevation; the
+        // M1A2's laid fully from the CITV; the M1A1's from the gunner's sight, his
+        // own), the fire button with it firing it where the tank lets him (the
+        // M1's); his gunner gone to load, the gun his without the right button
+        bool comOverride = false, comFiresGun = false;
+        if (!isGunner && transport && unit == transport->CommanderUnit() && transport->CommanderOverride() > 0 &&
+            transport->IsCommanderHidden() && !(transport->CommanderGunFromInside() && transport->CommanderOverride() >= 2) &&
+            (GWorld->GetCameraType() == CamGunner || std::getenv("GP_TEST_COMLAY")) && !GWorld->HasMap() && GScene && GScene->GetCamera())
+        {
+            const int mode = transport->CommanderOverride();
+            const char* testLay = std::getenv("GP_TEST_COMLAY");   // (tests: held from then)
+            const char* testFire = std::getenv("GP_TEST_COMLAYFIRE"); // (and fired from then)
+            const float now = Glob.time.toFloat();
+            const bool held = input.GetMouseR() || transport->CommanderHasTurret() || (testLay && now > std::atof(testLay));
+            const bool fire = mode >= 2 && (input.GetMouseL() || input.GetAction(UAFire) > 0 || input.GetFire() ||
+                                            (testFire && now > std::atof(testFire)));
+            // (through the gunner's sight, his own picture the gun's: his aim
+            // starts on the gun's line as he takes it)
+            static bool heldBefore = false;
+            if (mode == 3 && held && !heldBefore)
+            {
+                SetWorldCursor(GScene->GetCamera()->Direction());
+            }
+            heldBefore = held;
+            Vector3 aim = mode == 3 ? GetWorldCursor() : GScene->GetCamera()->Direction();
+            // (tests: GP_TEST_COMLAYDIR=<x>,<z>, where he aims, level)
+            if (const char* testDir = std::getenv("GP_TEST_COMLAYDIR"))
+            {
+                float x = 0, z = 1;
+                std::sscanf(testDir, "%f,%f", &x, &z);
+                aim = Vector3(x, 0, z).Normalized();
+            }
+            transport->CommanderLay(held, aim, _target, fire);
+            comOverride = true;
+            comFiresGun = held && mode >= 2;
+        }
         // the commander out at his own machine gun (the T-72's NSVT), or at it
         // from inside (F): the fire button fires it, where he looks
-        if (!isGunner && transport && unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0 &&
+        if (!isGunner && transport && !comFiresGun && unit == transport->CommanderUnit() && transport->CommanderGunSlot() >= 0 &&
             (!transport->IsCommanderHidden() || transport->CommanderGunFromInside()))
         {
             const char* testAt = std::getenv("GP_TEST_COMFIRE"); // (tests: held from then)
@@ -995,15 +1033,9 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         }
         else if (!isGunner && transport)
         {
-            // a T-72's or T-80's commander turned in, looking through his sight:
-            // the fire button held lays the gun where he looks and orders the
-            // gunner to fire once it is there (commanderOverride)
-            if (unit == transport->CommanderUnit() && transport->CommanderOverride() && transport->IsCommanderHidden() &&
-                GWorld->GetCameraType() == CamGunner && !GWorld->HasMap() && GScene && GScene->GetCamera())
+            // (the commander at his sight's override: above)
+            if (comOverride)
             {
-                const bool held = input.GetAction(UAFire) > 0 || input.GetFire() || input.GetMouseL() ||
-                                  (std::getenv("GP_TEST_COMLAY") && Glob.time.toFloat() > std::atof(std::getenv("GP_TEST_COMLAY"))); // (tests: held from then)
-                transport->CommanderLay(held, GScene->GetCamera()->Direction(), _target);
             }
             else if (transport->IsManualFire())
             {
