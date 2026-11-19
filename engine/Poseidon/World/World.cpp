@@ -357,6 +357,14 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     if (const ParamEntry* at = par.FindEntry("pipEye"); at && at->GetSize() >= 3)
     {
         eye = vehicle->PositionModelToWorld(Vector3((*at)[0], (*at)[1], (*at)[2]));
+        if (std::getenv("GPDBG_PIPEYE"))
+        {
+            const LODShape* shape = vehicle->GetShape();
+            LOG_INFO(AI, "GPDBG pipeye {:.2f} {:.2f} {:.2f} min {:.2f} {:.2f} {:.2f} max {:.2f} {:.2f} {:.2f} centre {:.2f} {:.2f} {:.2f}",
+                     (*at)[0].GetFloat(), (*at)[1].GetFloat(), (*at)[2].GetFloat(), shape->Min().X(), shape->Min().Y(), shape->Min().Z(),
+                     shape->Max().X(), shape->Max().Y(), shape->Max().Z(), shape->BoundingCenter().X(),
+                     shape->BoundingCenter().Y(), shape->BoundingCenter().Z());
+        }
     }
     // (or a memory point, turned as its turret is: pipEyeMemory, the M1A2's CITV head)
     if (const ParamEntry* point = par.FindEntry("pipEyeMemory"); point && memory)

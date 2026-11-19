@@ -1580,6 +1580,11 @@ void Transport::ReleaseSight(const char* why)
 bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
 {
     const Vector3 look = dir.Normalized();
+    if (std::getenv("GPDBG_LOCK"))
+    {
+        LOG_INFO(AI, "GPDBG lock eye {:.1f} {:.1f} {:.1f} look {:.3f} {:.3f} {:.3f} nose {:.3f} {:.3f} {:.3f}", eye.X(), eye.Y(),
+                 eye.Z(), look.X(), look.Y(), look.Z(), Direction().X(), Direction().Y(), Direction().Z());
+    }
     AIUnit* who = GunnerUnit() ? GunnerUnit() : PilotUnit();
     AIGroup* group = who ? who->GetGroup() : nullptr;
     EntityAI* best = nullptr;
@@ -1613,6 +1618,10 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
     }
     if (best)
     {
+        if (std::getenv("GPDBG_LOCK"))
+        {
+            LOG_INFO(AI, "GPDBG lock target {:.1f} {:.1f} {:.1f}", best->Position().X(), best->Position().Y(), best->Position().Z());
+        }
         _sightTarget = best;
         _sightTrack = true;
         _sightTrackPoint = best->AimingPosition();
@@ -1694,6 +1703,7 @@ bool Transport::PilotSightLock()
         GWorld->FocusOn()->GetPerson() == _driver)
     {
         const Camera& cam = *GScene->GetCamera();
+        // (in his sight its middle; through the head-up display its datum, the boresight)
         const Vector3 dir = GWorld->GetCameraType() == CamGunner ? cam.Direction() : Direction();
         SightLockAt(cam.Position(), dir.Normalized());
         return true;
@@ -2530,19 +2540,91 @@ void Transport::DrawKa50Hud(const Camera& cam, float w, float h, float mil, ToSc
 {
     const PackedColor green(Color(0.3f, 1.0f, 0.45f, 0.9f));
     const Vector3 eye = cam.Position();
-    float bx, by;
-    if (!toScreen(eye + Direction() * 1000, bx, by))
+    // the aircraft's axis on the screen: the display's datum
+    float ax, ay;
+    if (!toScreen(eye + Direction() * 1000, ax, ay))
     {
         return;
     }
-    // (its field about the boresight: the ILS-31's, about 13 by 11 degrees)
+    float bx = ax, by = ay;
+    // (its field: the ILS-31's, about 13 by 11 degrees; on its glass, the
+    // glass's extent, its marks made smaller to fit)
     float x0 = bx - 115 * mil, x1 = bx + 115 * mil, y0 = by - 100 * mil, y1 = by + 100 * mil;
-    (void)glass, (void)glassN;
-    const float ch = 14 * mil, cw = ch * 0.6f, gap = cw * 0.45f;
+    float m = mil;
+    if (glassN >= 3)
+    {
+        bx = by = 0;
+        x0 = x1 = glass[0][0], y0 = y1 = glass[0][1];
+        for (int i = 0; i < glassN; i++)
+        {
+            bx += glass[i][0] / glassN, by += glass[i][1] / glassN;
+            x0 = std::min(x0, glass[i][0]), x1 = std::max(x1, glass[i][0]);
+            y0 = std::min(y0, glass[i][1]), y1 = std::max(y1, glass[i][1]);
+        }
+        // (the glass's sides behind its frame's posts, its foot behind the
+        // projector's housing: the part seen between them)
+        const float gw = x1 - x0, gh = y1 - y0;
+        x0 += gw * 0.08f, x1 -= gw * 0.08f, y1 -= gh * 0.09f;
+        m = mil * std::min(1.0f, std::min((x1 - x0) / (230 * mil), (y1 - y0) / (200 * mil)));
+    }
+    // (a line on the display: within the part of the glass seen, then its outline)
+    auto hseg = [&](float u0, float v0, float u1, float v1)
+    {
+        float t0 = 0, t1 = 1;
+        const float du = u1 - u0, dv = v1 - v0;
+        const float p[4] = {-du, du, -dv, dv}, q[4] = {u0 - x0, x1 - u0, v0 - y0, y1 - v0};
+        for (int i = 0; i < 4; i++)
+        {
+            if (std::fabs(p[i]) < 1e-6f)
+            {
+                if (q[i] < 0)
+                {
+                    return;
+                }
+                continue;
+            }
+            const float t = q[i] / p[i];
+            p[i] < 0 ? t0 = std::max(t0, t) : t1 = std::min(t1, t);
+        }
+        if (t0 <= t1)
+        {
+            seg(u0 + du * t0, v0 + dv * t0, u0 + du * t1, v0 + dv * t1);
+        }
+    };
+    // (the display conformal: its datum the aircraft's boresight, which the
+    // pilot sees through the glass's lower part; the lights key locks along it)
+    bx = ax, by = ay;
+    const float dx = bx - ax, dy = by - ay;
+    // (a point in the world on the display: where it is seen, moved with the datum)
+    auto toHud = [&](Vector3Par world, float& x, float& y)
+    {
+        if (!toScreen(world, x, y))
+        {
+            return false;
+        }
+        x += dx, y += dy;
+        return true;
+    };
+    auto mark = [&](float cx, float cy, float u0, float v0, float u1, float v1)
+    { hseg(cx + u0 * m, cy + v0 * m, cx + u1 * m, cy + v1 * m); };
+    auto ring = [&](float cx, float cy, float r)
+    {
+        for (int i = 0; i < 24; i++)
+        {
+            const float a0 = 6.2831853f * i / 24, a1 = 6.2831853f * (i + 1) / 24;
+            mark(cx, cy, std::sin(a0) * r, -std::cos(a0) * r, std::sin(a1) * r, -std::cos(a1) * r);
+        }
+    };
+    const float ch = 14 * m, cw = ch * 0.6f, gap = cw * 0.45f;
     auto text = [&](float x, float y, const char* s, int align) // (-1 left, 0 centre, 1 right)
     {
         const float width = std::strlen(s) * (cw + gap) - gap;
         float cx = align < 0 ? x : align > 0 ? x - width : x - width * 0.5f;
+        // (the glass's only: letters off it left out)
+        if (cx < x0 || cx + width > x1 || y < y0 || y + ch > y1)
+        {
+            return;
+        }
         for (const char* c = s; *c; c++, cx += cw + gap)
         {
             DrawLetter(cx, y, cw, ch, *c, green);
@@ -2550,31 +2632,34 @@ void Transport::DrawKa50Hud(const Camera& cam, float w, float h, float mil, ToSc
     };
     if (std::getenv("GPDBG_HUD"))
     {
-        LOG_INFO(AI, "GPDBG hud glass {} box {:.0f} {:.0f} {:.0f} {:.0f} bore {:.0f} {:.0f} mil {:.3f}", glassN, x0, y0, x1, y1, bx, by, mil);
+        LOG_INFO(AI, "GPDBG hud glass {} box {:.0f} {:.0f} {:.0f} {:.0f} bore {:.0f} {:.0f} mil {:.3f} m {:.3f}", glassN, x0, y0, x1, y1, bx, by, mil, m);
+        const LODShape* shape = GetShape();
+        LOG_INFO(AI, "GPDBG shape min {:.2f} {:.2f} {:.2f} max {:.2f} {:.2f} {:.2f} centre {:.2f} {:.2f} {:.2f}", shape->Min().X(),
+                 shape->Min().Y(), shape->Min().Z(), shape->Max().X(), shape->Max().Y(), shape->Max().Z(),
+                 shape->BoundingCenter().X(), shape->BoundingCenter().Y(), shape->BoundingCenter().Z());
     }
     char buffer[16];
     // the datum: the aircraft's W
-    line(bx, by, -14, 0, -6, 0);
-    line(bx, by, -6, 0, -3, 4);
-    line(bx, by, -3, 4, 0, 0);
-    line(bx, by, 0, 0, 3, 4);
-    line(bx, by, 3, 4, 6, 0);
-    line(bx, by, 6, 0, 14, 0);
-    // the horizon and the pitch ladder (in the world: the heading's direction
-    // at each elevation, 3 degrees either side)
+    mark(bx, by, -14, 0, -6, 0);
+    mark(bx, by, -6, 0, -3, 4);
+    mark(bx, by, -3, 4, 0, 0);
+    mark(bx, by, 0, 0, 3, 4);
+    mark(bx, by, 3, 4, 6, 0);
+    mark(bx, by, 6, 0, 14, 0);
+    // the horizon and the pitch scale (in the world: the heading's direction
+    // at each elevation, either side; on the glass where it reaches)
     const Vector3 ahead = Direction();
     const float heading = std::atan2(ahead.X(), ahead.Z());
     auto at = [&](float az, float el)
     { return eye + Vector3(std::sin(az) * std::cos(el), std::sin(el), std::cos(az) * std::cos(el)) * 1000; };
-    const float deg = 0.0174533f;
+    const float deg = 0.0174533f, narrow = m / mil;
     for (int p = -30; p <= 30; p += 10)
     {
-        const float half = p == 0 ? 9 * deg : 4 * deg, inner = p == 0 ? 0 : 1.5f * deg;
+        const float half = (p == 0 ? 9 : 4) * deg * narrow, inner = p == 0 ? 0 : 1.5f * deg * narrow;
         for (const float side : {-1.0f, 1.0f})
         {
-            float ax, ay, bx2, by2;
-            if (!toScreen(at(heading + side * inner, p * deg), ax, ay) ||
-                !toScreen(at(heading + side * half, p * deg), bx2, by2))
+            float px, py, qx, qy;
+            if (!toHud(at(heading + side * inner, p * deg), px, py) || !toHud(at(heading + side * half, p * deg), qx, qy))
             {
                 continue;
             }
@@ -2583,24 +2668,24 @@ void Transport::DrawKa50Hud(const Camera& cam, float w, float h, float mil, ToSc
                 // (dashed below the horizon)
                 for (int k = 0; k < 4; k += 2)
                 {
-                    seg(ax + (bx2 - ax) * k / 4, ay + (by2 - ay) * k / 4, ax + (bx2 - ax) * (k + 1) / 4,
-                        ay + (by2 - ay) * (k + 1) / 4);
+                    hseg(px + (qx - px) * k / 4, py + (qy - py) * k / 4, px + (qx - px) * (k + 1) / 4,
+                        py + (qy - py) * (k + 1) / 4);
                 }
             }
             else
             {
-                seg(ax, ay, bx2, by2);
+                hseg(px, py, qx, qy);
             }
             if (p != 0 && side > 0)
             {
                 snprintf(buffer, sizeof(buffer), "%d", std::abs(p));
-                text(bx2 + cw, by2 - ch * 0.5f, buffer, -1);
+                text(qx + cw, qy - ch * 0.5f, buffer, -1);
             }
         }
     }
     // the heading tape
     {
-        const float ty = y0 + 12 * mil, span = 30 * deg, scale = (x1 - x0) * 0.5f / span;
+        const float ty = y0 + 6 * m + ch, span = 30 * deg, scale = (x1 - x0) * 0.5f / span;
         const float hdg = heading < 0 ? heading + 6.2831853f : heading;
         const float cx = (x0 + x1) * 0.5f;
         for (int d = 0; d < 360; d += 5)
@@ -2619,27 +2704,27 @@ void Transport::DrawKa50Hud(const Camera& cam, float w, float h, float mil, ToSc
                 continue;
             }
             const float x = cx + off * scale;
-            const float tall = d % 10 == 0 ? 3 * mil : 1.5f * mil;
-            seg(x, ty, x, ty + tall);
+            const float tall = d % 10 == 0 ? 3 * m : 1.5f * m;
+            hseg(x, ty, x, ty + tall);
             if (d % 10 == 0)
             {
                 snprintf(buffer, sizeof(buffer), "%d", d / 10);
-                text(x, ty - ch - 1 * mil, buffer, 0);
+                text(x, ty - ch - 1 * m, buffer, 0);
             }
         }
-        seg(cx, ty + 4 * mil, cx - 2 * mil, ty + 7 * mil);
-        seg(cx, ty + 4 * mil, cx + 2 * mil, ty + 7 * mil);
+        hseg(cx, ty + 4 * m, cx - 2 * m, ty + 7 * m);
+        hseg(cx, ty + 4 * m, cx + 2 * m, ty + 7 * m);
     }
     // the speed and the height
     {
         const float ty = by - ch * 0.5f;
         snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(std::lround(Speed().Size() * 3.6f)));
-        text(x0 + 10 * mil, ty, buffer, -1);
+        text(x0 + 4 * m, ty, buffer, -1);
         if (GLandscape)
         {
             const float above = Position().Y() - GLandscape->SurfaceYAboveWater(Position().X(), Position().Z());
             snprintf(buffer, sizeof(buffer), "%d", std::max(0, static_cast<int>(std::lround(above))));
-            text(x1 - 10 * mil, ty, buffer, 1);
+            text(x1 - 4 * m, ty, buffer, 1);
         }
     }
     // the Shkval's line of sight and the range scale
@@ -2652,40 +2737,40 @@ void Transport::DrawKa50Hud(const Camera& cam, float w, float h, float mil, ToSc
             range = eye.Distance(_sightTrackPoint);
         }
         float sx, sy;
-        if (toScreen(sight, sx, sy))
+        if (toHud(sight, sx, sy))
         {
-            sx = std::clamp(sx, x0 + 8 * mil, x1 - 8 * mil);
-            sy = std::clamp(sy, y0 + 20 * mil, y1 - 8 * mil);
-            const float b = 4 * mil;
-            seg(sx - b, sy - b, sx + b, sy - b);
-            seg(sx - b, sy + b, sx + b, sy + b);
-            seg(sx - b, sy - b, sx - b, sy + b);
-            seg(sx + b, sy - b, sx + b, sy + b);
+            sx = std::clamp(sx, x0 + 8 * m, x1 - 8 * m);
+            sy = std::clamp(sy, y0 + 26 * m, y1 - 8 * m);
+            const float b = 4 * m;
+            hseg(sx - b, sy - b, sx + b, sy - b);
+            hseg(sx - b, sy + b, sx + b, sy + b);
+            hseg(sx - b, sy - b, sx - b, sy + b);
+            hseg(sx + b, sy - b, sx + b, sy + b);
             // (a vehicle held: a second box inside it; the ground held: the box alone)
             if (_sightTrack && _sightTarget)
             {
                 const float i = b * 0.55f;
-                seg(sx - i, sy - i, sx + i, sy - i);
-                seg(sx - i, sy + i, sx + i, sy + i);
-                seg(sx - i, sy - i, sx - i, sy + i);
-                seg(sx + i, sy - i, sx + i, sy + i);
+                hseg(sx - i, sy - i, sx + i, sy - i);
+                hseg(sx - i, sy + i, sx + i, sy + i);
+                hseg(sx - i, sy - i, sx - i, sy + i);
+                hseg(sx + i, sy - i, sx + i, sy + i);
             }
         }
         // (the scale: 0 to 8 km up the left)
-        const float sx0 = x0 + 6 * mil, top = by - 40 * mil, bottom = by + 40 * mil;
-        seg(sx0, top, sx0, bottom);
+        const float sx0 = x0 + 6 * m, top = by - 40 * m, bottom = by + 40 * m;
+        hseg(sx0, top, sx0, bottom);
         for (int km = 0; km <= 8; km += 2)
         {
             const float y = bottom - (bottom - top) * km / 8.0f;
-            seg(sx0, y, sx0 + 2 * mil, y);
+            hseg(sx0, y, sx0 + 2 * m, y);
         }
         if (range > 0)
         {
             const float y = bottom - (bottom - top) * std::min(range, 8000.0f) / 8000.0f;
-            seg(sx0 + 3 * mil, y, sx0 + 6 * mil, y - 2 * mil);
-            seg(sx0 + 3 * mil, y, sx0 + 6 * mil, y + 2 * mil);
+            hseg(sx0 + 3 * m, y, sx0 + 6 * m, y - 2 * m);
+            hseg(sx0 + 3 * m, y, sx0 + 6 * m, y + 2 * m);
             snprintf(buffer, sizeof(buffer), "%.1f", range / 1000.0f);
-            text(sx0 + 7 * mil, y - ch * 0.5f, buffer, -1);
+            text(sx0 + 7 * m, y - ch * 0.5f, buffer, -1);
         }
     }
     // the gun's ring where its rounds go (the gun selected)
@@ -2695,14 +2780,14 @@ void Transport::DrawKa50Hud(const Camera& cam, float w, float h, float mil, ToSc
         if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet)
         {
             float gx, gy;
-            if (toScreen(PositionModelToWorld(GetWeaponPoint(weapon)) + GetWeaponDirection(weapon) * 1000, gx, gy))
+            if (toHud(PositionModelToWorld(GetWeaponPoint(weapon)) + GetWeaponDirection(weapon) * 1000, gx, gy))
             {
-                arc(gx, gy, 9, 0, 6.2831853f, false);
-                seg(gx - 1, gy, gx + 2, gy);
+                ring(gx, gy, 9);
+                hseg(gx - 1, gy, gx + 2, gy);
             }
         }
     }
-    (void)line;
+    (void)line, (void)arc, (void)w, (void)h;
 }
 
 // The AH-1F's pilot's head-up display (after the AirCav description of it):

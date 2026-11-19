@@ -33,13 +33,21 @@
 // the M577's table, chairs and net packed up): no collisions with it
 static bool ComponentHidden(const Poseidon::ConvexComponent& c)
 {
-    if (c.NPlanes() <= 0)
+    // (its faces by their offsets, as hiding them goes: the plane indices need
+    // the shape's face index, not always built)
+    Poseidon::Shape* shape = c.GetShape();
+    if (!shape)
     {
         return false;
     }
-    for (int i = 0; i < c.NPlanes(); i++)
+    const Poseidon::FaceSelection& faces = c.FaceOffsets(shape);
+    if (faces.Size() <= 0)
     {
-        if ((c.GetFace(i).Special() & (IsHidden | IsHiddenProxy)) == 0)
+        return false;
+    }
+    for (int i = 0; i < faces.Size(); i++)
+    {
+        if ((shape->Face(faces[i]).Special() & (IsHidden | IsHiddenProxy)) == 0)
         {
             return false;
         }

@@ -11971,6 +11971,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             }
         }
         int boxes = 0, slabs = 0;
+        std::vector<std::pair<GR::Vec3, GR::Vec3>> made; // (the pieces' boxes so far)
         for (const Object& o : objects)
         {
             if (!geometry || o.lod != firstKey)
@@ -12080,6 +12081,30 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                     }
                     sides = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}};
                 }
+                // (a double-sided net: each panel twice, the second left out; and
+                // pieces too small to stop anything, the stakes' bits)
+                GR::Vec3 clo = corners[0], chi = corners[0];
+                for (const GR::Vec3& q : corners)
+                {
+                    clo = {std::min(clo.x, q.x), std::min(clo.y, q.y), std::min(clo.z, q.z)};
+                    chi = {std::max(chi.x, q.x), std::max(chi.y, q.y), std::max(chi.z, q.z)};
+                }
+                if (std::max({chi.x - clo.x, chi.y - clo.y, chi.z - clo.z}) < 0.15f)
+                {
+                    continue;
+                }
+                const auto same = [&](const std::pair<GR::Vec3, GR::Vec3>& b)
+                {
+                    const float t = 0.05f;
+                    return std::fabs(b.first.x - clo.x) < t && std::fabs(b.first.y - clo.y) < t &&
+                           std::fabs(b.first.z - clo.z) < t && std::fabs(b.second.x - chi.x) < t &&
+                           std::fabs(b.second.y - chi.y) < t && std::fabs(b.second.z - chi.z) < t;
+                };
+                if (std::any_of(made.begin(), made.end(), same))
+                {
+                    continue;
+                }
+                made.push_back({clo, chi});
                 const int base = static_cast<int>(geometry->points.size());
                 GR::Vec3 middle{0, 0, 0};
                 for (const GR::Vec3& q : corners)
@@ -23570,11 +23595,11 @@ void SetupMod(CLI::App& gr)
                                  // locks it on what is in its box ahead (a vehicle the crew know
                                  // of, else the ground), let go beyond its limits, degrees left and
                                  // right, up, down; the other screen the moving map)
-                                 "\t\tpipEye[]={0.06,-1.3,-5.75};\n\t\tpipReticle=1;\n\t\tpilotSightLock=1;\n"
+                                 "\t\tpipEye[]={0,-1.1,5.6};\n\t\tpipReticle=1;\n\t\tpilotSightLock=1;\n"
                                  // (the V-80 as the Ka-50 it was built as: its ILS-31 head-up
                                  // display, pilotSight 4, on its glass; no stock HUD)
                                  "\t\tdisplayName=\"Ka-50\";\n\t\tpilotSight=4;\n"
-                                 "\t\tpilotSightGlass=\"\";\n\t\tnoHud=1;\n"
+                                 "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n\t\tnoHud=1;\n"
                                  "\t\tsightLimits[]={35,15,80};\n"
                                  "\t\tmapScreen=\"o\\vehl\\v-80_pb_mapa.pac\";\n"
                                  "\t\tmapScreenUV[]={0,0,1,1};\n\t\tmapScreenAspect=1;\n"

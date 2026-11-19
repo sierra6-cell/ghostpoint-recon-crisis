@@ -1622,6 +1622,17 @@ void Transport::StartDeploy(bool deploy, AIUnit* unit)
 void Transport::Simulate(float deltaT, SimulationImportance prec)
 {
     // (tests: set up at once from this time on)
+    // (a test: the pilot's lights key, his sight locked, once, after this many seconds)
+    if (const char* at = std::getenv("GP_TEST_PILOTLOCK"); at && PilotUnit() && !_sightTrack &&
+                                                          Glob.time.toFloat() > std::atof(at))
+    {
+        static bool pressed = false;
+        if (!pressed)
+        {
+            pressed = true;
+            PilotSightLock();
+        }
+    }
     if (const char* at = std::getenv("GPDBG_DEPLOY"); at && CanDeploy() && !_deployed && _deployProgress < 0 &&
                                                      Glob.time.toFloat() > std::atof(at))
     {
