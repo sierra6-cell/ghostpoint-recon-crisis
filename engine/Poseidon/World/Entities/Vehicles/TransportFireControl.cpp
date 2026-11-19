@@ -1688,6 +1688,16 @@ bool Transport::PilotSightLock()
         ReleaseSight("Sight free");
         return true;
     }
+    // (along what he aims at: his view's line from his eye, in his sight or
+    // through the head-up display; not the Shkval's resting line, below it)
+    if (GScene && GScene->GetCamera() && GWorld->CameraOn() == this && GWorld->FocusOn() &&
+        GWorld->FocusOn()->GetPerson() == _driver)
+    {
+        const Camera& cam = *GScene->GetCamera();
+        const Vector3 dir = GWorld->GetCameraType() == CamGunner ? cam.Direction() : Direction();
+        SightLockAt(cam.Position(), dir.Normalized());
+        return true;
+    }
     Vector3 eye = Position();
     if (const ParamEntry* at = Type()->_par->FindEntry("pipEye"); at && at->GetSize() >= 3)
     {
@@ -3545,14 +3555,24 @@ void Transport::DrawFireControl()
         {
             DrawPilotSight();
         }
+        // (the Ka-50's pilot in his sight: the Shkval's own picture marks)
+        else if (Type()->_pilotSight == 4 && GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this &&
+                 GScene && GScene->GetCamera() && GWorld->FocusOn()->GetPerson() == _driver)
+        {
+            const float h = GEngine->Height(), w = GEngine->Width();
+            DrawShkvalReticle(w, h, h * 0.5f / std::max(GScene->GetCamera()->Top(), 0.01f));
+        }
         else
         {
             _sightTone.Free();
         }
         return;
     }
-    // the commander out at his machine gun, aiming along it: its collimator
-    if (GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this && GScene && GScene->GetCamera() &&
+    // the commander out at his machine gun, aiming along it: its collimator (not
+    // a gun with sights of its own: the M1s' M2, its iron sights its optics model)
+    const ParamEntry* gunSight = Type()->_par->FindEntry("commanderGunOpticsModel");
+    const bool collimator = !gunSight || stricmp(RString(*gunSight), "optika_empty") == 0;
+    if (collimator && GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this && GScene && GScene->GetCamera() &&
         GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _commander && CommanderOutAtGun())
     {
         const float h = GEngine->Height(), w = GEngine->Width();
