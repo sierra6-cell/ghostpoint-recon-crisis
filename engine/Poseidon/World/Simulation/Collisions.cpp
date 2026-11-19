@@ -1081,12 +1081,20 @@ void Landscape::ExplosionDammageEffects(EntityAI* owner, Shot* shot, Object* dir
                 if (distance2ToCamera < Square(500 * std::max(1.0f, type->explosionScale * 1.5f)))
                 {
                     int count = toIntFloor(landAlpha * (cannonShell ? 3 : 10));
+                    // (a vehicle hit square: pieces of it flying off, however near
+                    // the ground, the more the harder the hit)
+                    const bool armourHit = dyn_cast<Transport>(directHit) != nullptr;
+                    if (armourHit)
+                    {
+                        count = std::max(count, cannonShell ? 3 : std::min(8, 2 + toIntFloor(type->hit / 150.0f)));
+                    }
                     while (--count >= 0)
                     {
                         // some ground effects flying out
-                        Vector3 vel((GRandGen.RandomValue() * 15 - 7.5) * landAlpha,
-                                    (GRandGen.RandomValue() * 10) * landAlpha,
-                                    (GRandGen.RandomValue() * 15 - 7.5) * landAlpha);
+                        const float throwOut = armourHit ? std::max(landAlpha, 1.5f) : landAlpha;
+                        Vector3 vel((GRandGen.RandomValue() * 15 - 7.5) * throwOut,
+                                    (GRandGen.RandomValue() * 10) * throwOut,
+                                    (GRandGen.RandomValue() * 15 - 7.5) * throwOut);
                         Vector3 posOffset((GRandGen.RandomValue() * 2 - 1) * scale,
                                           (GRandGen.RandomValue() * 1) * scale,
                                           (GRandGen.RandomValue() * 2 - 1) * scale);

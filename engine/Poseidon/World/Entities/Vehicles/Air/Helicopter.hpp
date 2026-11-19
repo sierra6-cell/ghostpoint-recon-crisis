@@ -88,6 +88,17 @@ class HelicopterType: public TransportType
 	HelicopterType( const ParamEntry *param );
 	void Load(const ParamEntry &par) override;
 	void InitShape() override;
+
+	// its wreck's rotors (main, tail): hidden once thrown off, and the things
+	// thrown (CfgVehicles GR_Wreck_<model>_Rotor, _TailRotor; none without)
+	struct WreckRotor
+	{
+		RStringB selection;
+		RStringB thing;
+		Animation section; // (shed: its vertices shrunk away to the middle)
+		bool main;
+	};
+	std::vector<WreckRotor> _wreckRotors;
 };
 
 class Helicopter: public Transport
@@ -152,6 +163,9 @@ class Helicopter: public Transport
 	bool IsAnimatedShadow( int level ) const override;
 	void Animate( int level ) override;
 	void Deanimate( int level ) override;
+	// destroyed: its rotors thrown off, pieces of it with them
+	void Destroy(EntityAI *killer, float overkill, float minExp, float maxExp) override;
+	unsigned _wreckShed = 0;
 
 	Vector3 AnimatePoint( int level, int index ) const override;
 	void AnimateMatrix(Matrix4 &mat, int level, int selection) const override;

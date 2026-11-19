@@ -6572,6 +6572,11 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
     lod = std::move(out);
 }
 
+// (the vehicles' wreck parts: BuildWreckParts, below)
+void BuildWreckParts(const std::string& model, const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
+                     const fs::path& data3d);
+void BuildStockWreckParts(const fs::path& cwaDir, const fs::path& data3d, const fs::path& work);
+
 void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
@@ -7824,6 +7829,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         std::cout << "  T-72: the turret " << T72::TurretBack * 100 << " cm back" << std::endl;
     }
     DropMakerLogo(lods);
+    BuildWreckParts("t72", lods, data3d);
     auto bytes = MLOD::WriteMlod(lods);
     if (!GModelFolder.empty())
     {
@@ -9150,6 +9156,7 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
     }
     CentreUnderRotor(lods, "Mi-8");
     DropMakerLogo(lods);
+    BuildWreckParts("gr_mi8", lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / "gr_mi8.p3d", std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -9588,6 +9595,7 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
     {
         CentreUnderRotor(lods, name);
         DropMakerLogo(lods);
+        BuildWreckParts(fs::path(name).stem().string(), lods, data3d);
         const auto bytes = MLOD::WriteMlod(lods);
         std::ofstream(data3d / name, std::ios::binary | std::ios::trunc)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -10170,6 +10178,7 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     fs::copy_file(mfd, staging / "ah64d" / "mfd_l.paa", fs::copy_options::overwrite_existing);
     CentreUnderRotor(lods, "AH-64D");
     DropMakerLogo(lods);
+    BuildWreckParts("gr_ah64d", lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / "gr_ah64d.p3d", std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -12909,6 +12918,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         }
     }
     DropMakerLogo(lods);
+    BuildWreckParts(outName, lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -13467,6 +13477,8 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                                     {}, false, &M1A2Extras);
     GM577Built = BuildEditedVehicle(cwaDir, data3d, staging, "m577_Command.blend", "", "m113_ambulance", "gr_m577",
                                     "M577", {}, false, &M577Extras);
+    // the stock tanks' and fighting vehicles' wreck parts
+    BuildStockWreckParts(cwaDir, data3d, staging.parent_path() / "wreckparts");
     // the sandbag wall and the camouflaged MG position (the stock small shed's,
     // edited: statics of their own)
     GSandbagsBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
@@ -14607,6 +14619,185 @@ std::vector<MLODW::WriterLod> ReadStockModel(const fs::path& cwaDir, const fs::p
         return {};
     }
     return MLODW::OdolToMlod(file.string());
+}
+
+// A vehicle's wreck parts (the engine's TankOrCar::ShedWreckParts and
+// Helicopter's): its turret (otocvez), a road wheel (kolol2) and its tracks
+// (pasoffsetl, pasoffsetp), a helicopter's rotors (velka vrtule, mala vrtule) cut out of its first visual LODs, each a model of its own in
+// the vehicle's own coordinates (the engine puts it where the selection was),
+// with a box for its geometry of a mass by its size; their thing classes
+// (GR_Wreck_<model>_<part>) gathered for CfgVehicles.
+std::string GWreckThings;
+void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLod>& lods, const fs::path& data3d)
+{
+    struct Part
+    {
+        std::vector<const char*> selections; // (the first the model has)
+        const char* name;
+        float density, minMass, maxMass; // kg per m3 of its box
+    };
+    static const Part parts[] = {{{"otocvez"}, "Turret", 300, 1000, 13000},
+                                 {{"kolol2", "kolol1", "kolop2"}, "Wheel", 500, 40, 400},
+                                 {{"pasoffsetl"}, "TrackL", 700, 200, 2500},
+                                 {{"pasoffsetp"}, "TrackR", 700, 200, 2500},
+                                 // (a helicopter's: its main rotor, its tail rotor)
+                                 {{"velka vrtule"}, "Rotor", 40, 100, 900},
+                                 {{"mala vrtule"}, "TailRotor", 40, 20, 150}};
+    for (const Part& part : parts)
+    {
+        std::vector<MLODW::WriterLod> out;
+        GR::Vec3 lo{FLT_MAX, FLT_MAX, FLT_MAX}, hi{-FLT_MAX, -FLT_MAX, -FLT_MAX};
+        for (const auto& lod : lods)
+        {
+            if (lod.resolution >= 900 || out.size() >= 4)
+            {
+                continue;
+            }
+            const MLODW::WriterSelection* sel = nullptr;
+            for (const char* name : part.selections)
+            {
+                for (const auto& s : lod.selections)
+                {
+                    if (!sel && Lower(s.name) == name)
+                    {
+                        sel = &s;
+                    }
+                }
+            }
+            if (!sel)
+            {
+                continue;
+            }
+            MLODW::WriterLod mine;
+            mine.resolution = lod.resolution;
+            std::map<int, int> pointOf, normalOf;
+            for (size_t f = 0; f < lod.faces.size() && f < sel->faces.size(); f++)
+            {
+                if (!sel->faces[f])
+                {
+                    continue;
+                }
+                MLODW::WriterFace face = lod.faces[f];
+                for (auto& v : face.vertices)
+                {
+                    auto p = pointOf.find(v.point);
+                    if (p == pointOf.end())
+                    {
+                        p = pointOf.emplace(v.point, static_cast<int>(mine.points.size())).first;
+                        mine.points.push_back(lod.points[v.point]);
+                        const auto& q = lod.points[v.point];
+                        if (out.empty())
+                        {
+                            lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
+                            hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
+                        }
+                    }
+                    auto n = normalOf.find(v.normal);
+                    if (n == normalOf.end() && v.normal >= 0 && v.normal < static_cast<int>(lod.normals.size()))
+                    {
+                        n = normalOf.emplace(v.normal, static_cast<int>(mine.normals.size())).first;
+                        mine.normals.push_back(lod.normals[v.normal]);
+                    }
+                    v.point = p->second;
+                    v.normal = n != normalOf.end() ? n->second : 0;
+                }
+                mine.faces.push_back(face);
+            }
+            if (mine.faces.empty())
+            {
+                continue;
+            }
+            if (mine.normals.empty())
+            {
+                mine.normals.push_back({0, 1, 0});
+            }
+            out.push_back(std::move(mine));
+        }
+        if (out.empty() || lo.x > hi.x)
+        {
+            continue;
+        }
+        // its geometry: its box, its mass by its size
+        MLODW::WriterLod geometry;
+        geometry.resolution = MLODW::LodGeometry;
+        for (int k = 0; k < 8; k++)
+        {
+            geometry.points.push_back({k & 1 ? hi.x : lo.x, k & 2 ? hi.y : lo.y, k & 4 ? hi.z : lo.z, 0});
+        }
+        geometry.normals.push_back({0, 1, 0});
+        const GR::Vec3 middle{(lo.x + hi.x) * 0.5f, (lo.y + hi.y) * 0.5f, (lo.z + hi.z) * 0.5f};
+        const int quads[6][4] = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}};
+        for (const auto& q : quads)
+        {
+            std::vector<int> corners(q, q + 4);
+            auto at = [&](int c) { return geometry.points[c]; };
+            const auto a = at(corners[0]), b = at(corners[1]), c = at(corners[2]);
+            const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, vx = c.x - a.x, vy = c.y - a.y, vz = c.z - a.z;
+            const float nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+            float cx = 0, cy = 0, cz = 0;
+            for (int k : corners)
+            {
+                cx += at(k).x / 4, cy += at(k).y / 4, cz += at(k).z / 4;
+            }
+            if (nx * (cx - middle.x) + ny * (cy - middle.y) + nz * (cz - middle.z) > 0)
+            {
+                std::reverse(corners.begin(), corners.end());
+            }
+            MLODW::WriterFace face;
+            for (int k : corners)
+            {
+                face.vertices.push_back({k, 0, 0, 0});
+            }
+            geometry.faces.push_back(face);
+        }
+        const float volume = std::max(0.01f, (hi.x - lo.x) * (hi.y - lo.y) * (hi.z - lo.z));
+        const float mass = std::clamp(volume * part.density, part.minMass, part.maxMass);
+        geometry.mass.assign(8, mass / 8);
+        MLODW::WriterSelection component{"Component01", std::vector<float>(8, 1.0f), std::vector<bool>(6, true)};
+        geometry.selections.push_back(component);
+        out.push_back(std::move(geometry));
+        const std::string file = model + "_wreck_" + Lower(part.name);
+        const auto bytes = MLODW::WriteMlod(out);
+        std::ofstream(data3d / (file + ".p3d"), std::ios::binary | std::ios::trunc)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        GWreckThings += "\tclass GR_Wreck_" + model + "_" + part.name + ": Thing\n\t{\n\t\tscope=1;\n\t\tmodel=\"" + file +
+                        "\";\n\t\tdisplayName=\"Wreck\";\n\t\ttimeToLive=1800;\n\t};\n";
+        std::cout << "  " << model << ": its wreck's " << Lower(part.name) << " (" << out.front().faces.size()
+                  << " faces, " << static_cast<int>(mass) << " kg)" << std::endl;
+    }
+}
+
+// The stock vehicles' wreck parts (their models in Data3D, or in an addon).
+void BuildStockWreckParts(const fs::path& cwaDir, const fs::path& data3d, const fs::path& work)
+{
+    for (const auto& [model, addon] : {std::pair<const char*, const char*>{"t55", ""}, {"bmp", ""}, {"m113", ""},
+                                       {"bmp2", "BMP2.pbo"}, {"m2a2", "M2A2.pbo"}, {"ah1_cobra", ""},
+                                       {"mi17_hip", ""}, {"mi24_hind", ""}})
+    {
+        std::vector<MLODW::WriterLod> lods;
+        if (std::string(addon).empty())
+        {
+            lods = ReadStockModel(cwaDir, work, model);
+        }
+        else
+        {
+            const fs::path dir = work / addon;
+            fs::create_directories(dir);
+            const fs::path file = dir / (std::string(model) + ".p3d");
+            if (!fs::exists(file))
+            {
+                PboCommand::Extract((cwaDir / "AddOns" / addon).string(), dir.string(), std::string(model) + ".p3d");
+            }
+            if (fs::exists(file))
+            {
+                lods = MLODW::OdolToMlod(file.string());
+            }
+        }
+        if (!lods.empty())
+        {
+            BuildWreckParts(model, lods, data3d);
+        }
+    }
 }
 
 // The weapon's side view as its icon (shaded, as WriteWeaponIcon's).
@@ -17360,6 +17551,7 @@ GR::Affine TurnAbout(const GR::Affine& a, const std::array<float, 9>& r, const G
 // pose (one frame) and in `drop` where the upper body went.
 // (how far each hand, right and left, stayed short of its target: the arm too short)
 float GSeatedShort[2] = {0, 0};
+GR::Vec3 GSeatedShortBy[2] = {}; // (and which way: from the hand to its target)
 GR::RtmAnimation SeatedM2Gunner(const GR::Model& skeleton, const GR::RtmAnimation& gun, const GR::RtmAnimation& sit,
                                 const std::function<GR::Vec3(bool, const GR::Vec3&)>& reachOf, GR::Vec3& drop,
                                 GR::Vec3& reached, std::array<GR::Vec3, 2>* wrists = nullptr)
@@ -17500,6 +17692,7 @@ GR::RtmAnimation SeatedM2Gunner(const GR::Model& skeleton, const GR::RtmAnimatio
         }
         reached = Add(reached, Scale(Sub(Apply(bone(hand), joint[hand]), W), 0.5f));
         GSeatedShort[right ? 0 : 1] = Length(Sub(target, Apply(bone(hand), joint[hand])));
+        GSeatedShortBy[right ? 0 : 1] = Sub(target, Apply(bone(hand), joint[hand]));
     }
     return pose;
 }
@@ -22065,6 +22258,7 @@ void SetupMod(CLI::App& gr)
                                        "gr_sandbags", "Sandbags", {}, true);
                     BuildEditedVehicle(cwaDir, out, staging, "Camo_MG_position.blend", "", "pristresek_mensi",
                                        "gr_camo_mg", "Camouflaged MG position", {}, true);
+                    BuildStockWreckParts(cwaDir, out, out / "wreckparts");
                     return;
                 }
                 fs::path chr = fs::path(grDir) / character;
@@ -22622,6 +22816,20 @@ void SetupMod(CLI::App& gr)
                                 [&](bool r, const GR::Vec3&)
                                 { return Sub(r ? *right : *left, Add(seat, wrists[r ? 0 : 1])); },
                                 drop, reached);
+                            // (his arms too short for the grips, the mortar's and the TOW's
+                            // kneeling gunners: brought nearer them along the ground, by as
+                            // much as his hands stayed short, then posed again)
+                            for (int pass = 0; pass < 3 && std::max(GSeatedShort[0], GSeatedShort[1]) > 0.02f; pass++)
+                            {
+                                const GR::Vec3 by = Scale(Add(GSeatedShortBy[0], GSeatedShortBy[1]), 0.5f);
+                                seat.x += by.x;
+                                seat.z += by.z;
+                                pose = SeatedM2Gunner(
+                                    skeleton, gun->second, *legs,
+                                    [&](bool r, const GR::Vec3&)
+                                    { return Sub(r ? *right : *left, Add(seat, wrists[r ? 0 : 1])); },
+                                    drop, reached);
+                            }
                             plan->seatShift = Sub(seat, seat0);
                             if (eg.plan == &GNsv && plan->hasPivot)
                             {
@@ -22931,6 +23139,12 @@ void SetupMod(CLI::App& gr)
                                                             "\tclass FxCartridge: ThingEffect\n\t{\n\t};\n"
                                                           : "")
                             << GTowCasing;
+                    }
+                    // the wrecks' parts thrown off (BuildWreckParts; Thing, if neither case gave it)
+                    if (!GWreckThings.empty())
+                    {
+                        cfg << (GCarlGustafCasing.empty() && GTowCasing.empty() ? "\tclass Thing: All\n\t{\n\t};\n" : "")
+                            << GWreckThings;
                     }
                     for (const auto& kit : SoldierKits)
                     {

@@ -5,6 +5,7 @@
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
+#include <Poseidon/World/Scene/Thing.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
@@ -127,6 +128,36 @@ void HelicopterType::InitShape()
     _hRotorMove.Init(_shape, "velka vrtule blur", nullptr);
     _vRotorStill.Init(_shape, "mala vrtule staticka", nullptr);
     _vRotorMove.Init(_shape, "mala vrtule blur", nullptr);
+    // the rotors its wreck can lose: those the mod's build made a thing of
+    _wreckRotors.clear();
+    if (Shape* first = _shape->Level(0))
+    {
+        std::string key = static_cast<const char*>(_shape->GetName());
+        for (char& ch : key)
+        {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        key = key.substr(key.find_last_of("\\/") == std::string::npos ? 0 : key.find_last_of("\\/") + 1);
+        if (const size_t dot = key.rfind('.'); dot != std::string::npos)
+        {
+            key.resize(dot);
+        }
+        for (const auto& [selection, part, main] : {std::tuple{"velka vrtule", "Rotor", true},
+                                                    std::tuple{"mala vrtule", "TailRotor", false}})
+        {
+            const std::string thing = "GR_Wreck_" + key + "_" + part;
+            if (first->FindNamedSel(selection) < 0 || !(Pars >> "CfgVehicles").FindEntry(thing.c_str()))
+            {
+                continue;
+            }
+            WreckRotor r;
+            r.selection = selection;
+            r.thing = thing.c_str();
+            r.main = main;
+            r.section.Init(_shape, selection, nullptr);
+            _wreckRotors.push_back(r);
+        }
+    }
     _missileLPos = _shape->MemoryPoint("L strela");
     _missileRPos = _shape->MemoryPoint("P strela");
     _rocketLPos = _shape->MemoryPoint("L raketa");
@@ -1492,6 +1523,15 @@ void Helicopter::Animate(int level)
         Type()->_hRotorStill.Hide(_shape, level);
         Type()->_vRotorStill.Hide(_shape, level);
     }
+    // (its wreck's rotors thrown off: gone, still and blurred)
+    for (size_t i = 0; _wreckShed && i < Type()->_wreckRotors.size(); i++)
+    {
+        if (_wreckShed & (1u << i))
+        {
+            (Type()->_wreckRotors[i].main ? Type()->_hRotorStill : Type()->_vRotorStill).Hide(_shape, level);
+            (Type()->_wreckRotors[i].main ? Type()->_hRotorMove : Type()->_vRotorMove).Hide(_shape, level);
+        }
+    }
     if (Type()->_rotorH.GetSelection(level) >= 0)
     {
         Matrix4 rot;
@@ -1645,6 +1685,14 @@ void Helicopter::Animate(int level)
     DammageAnimation(level);
 
     base::Animate(level);
+    // (its wreck's rotors thrown off: shrunk away, after their own turning)
+    for (size_t i = 0; _wreckShed && i < Type()->_wreckRotors.size(); i++)
+    {
+        if (_wreckShed & (1u << i))
+        {
+            Type()->_wreckRotors[i].section.TransformOver(_shape, Matrix4(MScale, 0.001f), level);
+        }
+    }
     //	SelectTexture(level,_rotorSpeed);
     // set minmax box and sphere
     Shape* shape = GetShape()->Level(level);
@@ -1660,8 +1708,78 @@ void Helicopter::Animate(int level)
     shape->SetMinMax(min, max, bCenter, bRadius);
 }
 
+void Helicopter::Destroy(EntityAI* killer, float overkill, float minExp, float maxExp)
+{
+    const bool wasAlive = !_isDead && _wreckShed == 0;
+    base::Destroy(killer, overkill, minExp, maxExp);
+    Shape* first = _shape->Level(0);
+    if (!wasAlive || !first || !GWorld)
+    {
+        return;
+    }
+    // its rotors thrown off (the main one most often), flying on with what
+    // speed it had and spinning
+    const auto& rotors = Type()->_wreckRotors;
+    for (size_t i = 0; i < rotors.size() && i < 32; i++)
+    {
+        const int sel = first->FindNamedSel(rotors[i].selection);
+        if (sel < 0 || (!std::getenv("GP_TEST_WRECKALL") && GRandGen.RandomValue() > (rotors[i].main ? 0.7f : 0.5f)))
+        {
+            continue;
+        }
+        const NamedSelection& points = first->NamedSel(sel);
+        if (points.Size() == 0)
+        {
+            continue;
+        }
+        Vector3 lo = first->Pos(points[0]), hi = lo;
+        for (int k = 1; k < points.Size(); k++)
+        {
+            const Vector3 p = first->Pos(points[k]);
+            lo = Vector3(std::min(lo.X(), p.X()), std::min(lo.Y(), p.Y()), std::min(lo.Z(), p.Z()));
+            hi = Vector3(std::max(hi.X(), p.X()), std::max(hi.Y(), p.Y()), std::max(hi.Z(), p.Z()));
+        }
+        Ref<Entity> thing = NewNonAIVehicle(RString(rotors[i].thing), RString());
+        if (!thing)
+        {
+            continue;
+        }
+        _wreckShed |= 1u << i;
+        thing->SetTransform(Transform() * Matrix4(MTranslation, (lo + hi) * 0.5f));
+        const float side = GRandGen.RandomValue() < 0.5f ? -1.0f : 1.0f;
+        thing->SetSpeed(Speed() + VUp * GRandGen.Gauss(5.0f, 9.0f, 14.0f) + DirectionAside() * (side * GRandGen.Gauss(3.0f, 6.0f, 9.0f)) +
+                        Vector3(GRandGen.RandomValue() * 4 - 2, 0, GRandGen.RandomValue() * 4 - 2));
+        if (Vehicle* body = dyn_cast<Vehicle>(thing.GetRef()))
+        {
+            const Vector3 axis = rotors[i].main ? DirectionUp() : DirectionAside();
+            body->SetAngMomentum((axis * 4 + Vector3(GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f,
+                                                     GRandGen.RandomValue() - 0.5f)) *
+                                 body->GetMass());
+        }
+        GWorld->AddAnimal(thing);
+        LOG_INFO(AI, "{}: its wreck sheds {}", (const char*)GetDebugName(), (const char*)rotors[i].thing);
+    }
+    // pieces of it (its pylons' stores, its skin) flying off
+    for (int k = 0; k < 6; k++)
+    {
+        Matrix4 at = Transform();
+        at.SetPosition(Position() + Vector3(GRandGen.RandomValue() * 4 - 2, GRandGen.RandomValue() * 2, GRandGen.RandomValue() * 4 - 2));
+        CreateThingEffect(TEArmor, at,
+                          Speed() + Vector3(GRandGen.RandomValue() * 16 - 8, GRandGen.RandomValue() * 10, GRandGen.RandomValue() * 16 - 8));
+    }
+}
+
 void Helicopter::Deanimate(int level)
 {
+    for (size_t i = 0; _wreckShed && i < Type()->_wreckRotors.size(); i++)
+    {
+        if (_wreckShed & (1u << i))
+        {
+            Type()->_wreckRotors[i].section.Restore(_shape, level);
+            (Type()->_wreckRotors[i].main ? Type()->_hRotorStill : Type()->_vRotorStill).Unhide(_shape, level);
+            (Type()->_wreckRotors[i].main ? Type()->_hRotorMove : Type()->_vRotorMove).Unhide(_shape, level);
+        }
+    }
     DammageDeanimation(level);
 
     base::Deanimate(level);

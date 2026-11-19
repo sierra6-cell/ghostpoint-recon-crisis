@@ -37,6 +37,47 @@ void TankOrCarType::InitShape()
 
     _brakeLights.Init(_shape, "brzdove svetlo", nullptr);
 
+    // the parts its wreck can lose: those the mod's build made a thing of
+    // (GR_Wreck_<model>_Turret, _Wheel, _TrackL, _TrackR)
+    _wreckParts.clear();
+    if (Shape* first = _shape->Level(0))
+    {
+        std::string key = static_cast<const char*>(_shape->GetName());
+        for (char& c : key)
+        {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        key = key.substr(key.find_last_of("\\/") == std::string::npos ? 0 : key.find_last_of("\\/") + 1);
+        if (const size_t dot = key.rfind('.'); dot != std::string::npos)
+        {
+            key.resize(dot);
+        }
+        _autoloader = key.find("t72") != std::string::npos || key.find("t80") != std::string::npos;
+        const ParamEntry& vehicles = Pars >> "CfgVehicles";
+        auto add = [&](const std::string& selection, const std::string& part, WreckKind kind)
+        {
+            const std::string thing = "GR_Wreck_" + key + "_" + part;
+            if (first->FindNamedSel(selection.c_str()) < 0 || !vehicles.FindEntry(thing.c_str()))
+            {
+                return;
+            }
+            WreckPart w;
+            w.selection = selection.c_str();
+            w.thing = thing.c_str();
+            w.kind = kind;
+            w.section.Init(_shape, selection.c_str(), nullptr);
+            _wreckParts.push_back(w);
+        };
+        add("otocvez", "Turret", WreckKind::Turret);
+        add("pasoffsetl", "TrackL", WreckKind::Track);
+        add("pasoffsetp", "TrackR", WreckKind::Track);
+        for (int i = 1; i <= 8; i++)
+        {
+            add("kolol" + std::to_string(i), "Wheel", WreckKind::Wheel);
+            add("kolop" + std::to_string(i), "Wheel", WreckKind::Wheel);
+        }
+    }
+
     const ParamEntry& par = *_par;
 
     _speedIndicator.Init(_shape, par >> "IndicatorSpeed");
@@ -201,8 +242,16 @@ void TankOrCar::Animate(int level)
     {
         Type()->_brakeLights.Hide(_shape, level);
     }
-
     base::Animate(level);
+    // (its wreck's parts thrown off: gone from it while it is drawn, shrunk away
+    // into its middle, after its own animations)
+    for (size_t i = 0; _wreckShed && i < Type()->_wreckParts.size(); i++)
+    {
+        if (_wreckShed & (1u << i))
+        {
+            Type()->_wreckParts[i].section.TransformOver(_shape, Matrix4(MScale, 0.001f), level);
+        }
+    }
 }
 
 void TankOrCar::Deanimate(int level)
@@ -211,7 +260,113 @@ void TankOrCar::Deanimate(int level)
     {
         return;
     }
+    for (size_t i = 0; _wreckShed && i < Type()->_wreckParts.size(); i++)
+    {
+        if (_wreckShed & (1u << i))
+        {
+            Type()->_wreckParts[i].section.Restore(_shape, level);
+        }
+    }
     base::Deanimate(level);
+}
+
+void TankOrCar::Destroy(EntityAI* killer, float overkill, float minExp, float maxExp)
+{
+    const bool wasAlive = !_isDead && _wreckShed == 0;
+    base::Destroy(killer, overkill, minExp, maxExp);
+    if (wasAlive)
+    {
+        ShedWreckParts();
+    }
+}
+
+// Destroyed: its turret tossed (a Soviet autoloader's carousel cooking off
+// most often, others now and then), a road wheel or two and a track thrown
+// off, each a tumbling thing where it was (the turret turned as it stood),
+// gone from the wreck
+void TankOrCar::ShedWreckParts()
+{
+    const auto& parts = Type()->_wreckParts;
+    Shape* first = _shape->Level(0);
+    if (parts.empty() || !first || !GWorld)
+    {
+        return;
+    }
+    const bool toss = GRandGen.RandomValue() < (Type()->_autoloader ? 0.65f : 0.12f);
+    for (size_t i = 0; i < parts.size() && i < 32; i++)
+    {
+        const auto& part = parts[i];
+        const bool shed = part.kind == TankOrCarType::WreckKind::Turret  ? toss
+                          : part.kind == TankOrCarType::WreckKind::Track ? GRandGen.RandomValue() < (toss ? 0.6f : 0.35f)
+                                                                         : GRandGen.RandomValue() < (toss ? 0.3f : 0.15f);
+        const int sel = first->FindNamedSel(part.selection);
+        const bool all = std::getenv("GP_TEST_WRECKALL") != nullptr; // (tests: every part shed)
+        if (!(shed || all) || sel < 0)
+        {
+            continue;
+        }
+        const NamedSelection& points = first->NamedSel(sel);
+        if (points.Size() == 0)
+        {
+            continue;
+        }
+        Vector3 lo = first->Pos(points[0]), hi = lo;
+        for (int k = 1; k < points.Size(); k++)
+        {
+            const Vector3 p = first->Pos(points[k]);
+            lo = Vector3(std::min(lo.X(), p.X()), std::min(lo.Y(), p.Y()), std::min(lo.Z(), p.Z()));
+            hi = Vector3(std::max(hi.X(), p.X()), std::max(hi.Y(), p.Y()), std::max(hi.Z(), p.Z()));
+        }
+        const Vector3 middle = (lo + hi) * 0.5f;
+        Ref<Entity> thing = NewNonAIVehicle(RString(part.thing), RString());
+        if (!thing)
+        {
+            continue;
+        }
+        _wreckShed |= 1u << i;
+        // (where it was: turned as its animation turns it, the turret as it stood)
+        Matrix4 anim(MIdentity);
+        AnimateMatrix(anim, 0, sel);
+        Matrix4 local(MTranslation, middle);
+        thing->SetTransform(Transform() * anim * local);
+        // (thrown: the turret high on the blast, a wheel or a track off to its side)
+        const Vector3 aside = DirectionModelToWorld(Vector3(middle.X() >= 0 ? 1.0f : -1.0f, 0, 0));
+        Vector3 speed = Speed();
+        float spin = 1;
+        switch (part.kind)
+        {
+            case TankOrCarType::WreckKind::Turret:
+            {
+                // (up on the blast, and off to one side: it comes down beside the hull)
+                const float a = GRandGen.RandomValue() * 6.2831853f;
+                speed += VUp * GRandGen.Gauss(7.0f, 11.0f, 17.0f) +
+                         Vector3(std::sin(a), 0, std::cos(a)) * GRandGen.Gauss(2.5f, 4.5f, 7.0f);
+            }
+                spin = 1.5f;
+                break;
+            case TankOrCarType::WreckKind::Wheel:
+                speed += VUp * GRandGen.Gauss(2.0f, 5.0f, 9.0f) + aside * GRandGen.Gauss(2.0f, 5.0f, 9.0f);
+                spin = 3;
+                break;
+            case TankOrCarType::WreckKind::Track:
+                speed += VUp * GRandGen.Gauss(1.0f, 2.0f, 3.5f) + aside * GRandGen.Gauss(0.5f, 1.5f, 3.0f);
+                spin = 1;
+                break;
+        }
+        thing->SetSpeed(speed);
+        if (Vehicle* body = dyn_cast<Vehicle>(thing.GetRef()))
+        {
+            Vector3 turn = Vector3(GRandGen.RandomValue() * 2 - 1, GRandGen.RandomValue() * 2 - 1, GRandGen.RandomValue() * 2 - 1);
+            // (a track rolled over about the hull's length, outward: it falls flat)
+            if (part.kind == TankOrCarType::WreckKind::Track)
+            {
+                turn = Direction() * (middle.X() >= 0 ? -2.5f : 2.5f) + turn * 0.3f;
+            }
+            body->SetAngMomentum(turn * (body->GetMass() * spin));
+        }
+        GWorld->AddAnimal(thing);
+        LOG_INFO(AI, "{}: its wreck sheds {}", (const char*)GetDebugName(), (const char*)part.thing);
+    }
 }
 
 void TankOrCar::Simulate(float deltaT, SimulationImportance prec)

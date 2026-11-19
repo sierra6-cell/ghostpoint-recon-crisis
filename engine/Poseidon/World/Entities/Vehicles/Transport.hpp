@@ -948,6 +948,8 @@ protected:
 	void DrawMaverickTv(float w, float h, float perRad);
 	// (a free-fall bomb's station on the wing: bombStations[], the A-10's Mk 82s)
 	bool BombStation(int index, Vector3 &at) const;
+	// (its wreck's turret thrown off: no gunner or commander drawn in it)
+	virtual bool TurretGone() const {return false;}
 	bool SeekerDirection(Vector3 &dir) const override;
 	// a point on the ground the pilot's sight holds (no vehicle): for a seeker
 	// missile fired at it (the A-10's Maverick)

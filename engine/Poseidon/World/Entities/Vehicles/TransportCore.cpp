@@ -2600,13 +2600,14 @@ void Transport::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& trans
     // would be in the way, a static gun's gunner's above all)
     const bool ownSight = GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner &&
                           _gunner == GWorld->PlayerOn();
-    if (_gunner && proxies._gunnerProxy.Present() && !ownSight &&
+    const bool turretGone = TurretGone();
+    if (_gunner && proxies._gunnerProxy.Present() && !ownSight && !turretGone &&
         (!external || !IsGunnerHidden() || type->GetViewGunnerInExternal()))
     {
         DrawCrewMember(level, clipFlags, transform, invTransform, dist2, z2, lights, proxies._gunnerProxy, _gunner,
                        Type()->_hideWeaponsGunner);
     }
-    if (_commander && proxies._commanderProxy.Present() && !(external && IsCommanderHidden()))
+    if (_commander && proxies._commanderProxy.Present() && !turretGone && !(external && IsCommanderHidden()))
     {
         DrawCrewMember(level, clipFlags, transform, invTransform, dist2, z2, lights, proxies._commanderProxy,
                        _commander, Type()->_hideWeaponsCommander);

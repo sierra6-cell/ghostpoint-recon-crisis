@@ -42,6 +42,21 @@ class TankOrCarType: public TransportType
 	TankOrCarType( const ParamEntry *param );
 	void Load(const ParamEntry &par) override;
 	void InitShape() override;
+
+	// the parts a wreck can lose (its turret, road wheels, tracks): each a
+	// selection of its model, hidden on the wreck once shed, and the thing
+	// thrown off in its place (CfgVehicles GR_Wreck_<model>_<part>, made by the
+	// mod's build from the model; none without)
+	enum class WreckKind { Turret, Wheel, Track };
+	struct WreckPart
+	{
+		RStringB selection;
+		RStringB thing;
+		WreckKind kind;
+		Animation section; // (shed: its vertices shrunk away to the middle, inside the hull)
+	};
+	std::vector<WreckPart> _wreckParts;
+	bool _autoloader = false; // (a Soviet autoloader's carousel: an ammunition hit tosses the turret)
 };
 
 class IndicesUpdateTankOrCar : public IndicesUpdateTransport
@@ -94,6 +109,22 @@ class TankOrCar: public Transport
 
 	void Animate( int level ) override;
 	void Deanimate( int level ) override;
+
+	// destroyed: some parts thrown off (ShedWreckParts)
+	void Destroy(EntityAI *killer, float overkill, float minExp, float maxExp) override;
+	void ShedWreckParts();
+	unsigned _wreckShed = 0; // (its wreck's parts gone: TankOrCarType::_wreckParts' bits)
+	bool TurretGone() const override
+	{
+		for (size_t i = 0; _wreckShed && i < Type()->_wreckParts.size(); i++)
+		{
+			if ((_wreckShed & (1u << i)) && Type()->_wreckParts[i].kind == TankOrCarType::WreckKind::Turret)
+			{
+				return true;
+			}
+		}
+		return false;
+	}
 
 	void SimulateExhaust( float deltaT, SimulationImportance prec );
 
