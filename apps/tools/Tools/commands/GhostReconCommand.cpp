@@ -23524,6 +23524,35 @@ void SetupMod(CLI::App& gr)
                         // the AH-64's gunner sight: FLIR (thermalOptics; the night vision key
                         // going off, white hot, black hot), on a white screen (thermalColor[])
                         final << "\tclass Air: AllVehicles\n\t{\n\t};\n\tclass Helicopter: Air\n\t{\n\t};\n"
+                                 // the A-10A as its pilot flies it: its head-up display on its
+                                 // glass (pilotSight 5: the gun's and bombs' impact points, the
+                                 // Maverick's seeker), the Maverick's TV on its panel's screen,
+                                 // looking where he looks till the lights key locks it there
+                                 // (fired only locked), and six Mk 82s
+                                 "\tclass Plane: Air\n"
+                                 "\t{\n"
+                                 "\t};\n"
+                                 "\tclass A10: Plane\n"
+                                 "\t{\n"
+                                 "\t\tpilotSight=5;\n"
+                                 "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n"
+                                 "\t\tpilotSightLock=1;\n"
+                                 "\t\tpilotSightLockView=1;\n"
+                                 "\t\tseekerLockToFire=1;\n"
+                                 "\t\tsightLimits[]={60,10,60};\n"
+                                 "\t\tpipScreen=\"data\\a10_panel_r.paa\";\n"
+                                 "\t\tpipScreenUV[]={0.36,0.15,0.63,0.44};\n"
+                                 "\t\tpipFov=0.06;\n"
+                                 "\t\tpipMono=1;\n"
+                                 "\t\tpipScanlines[]={48,0.35};\n"
+                                 "\t\tpipReticle=2;\n"
+                                 "\t\tpipFollowsView=1;\n"
+                                 "\t\tpipKeepAlpha=1;\n"
+                                 "\t\tpipDrawDistance=5000;\n"
+                                 "\t\tpipEye[]={0,-3,6};\n"
+                                 "\t\tweapons[]={\"MaverickLauncher\",\"GR_Mk82Launcher\",\"MachineGun30A10Burst\"};\n"
+                                 "\t\tmagazines[]={\"MaverickLauncher\",\"GR_Mk82Launcher\",\"MachineGun30A10Burst\"};\n"
+                                 "\t};\n"
                                  "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
                                  // (no stock head-up display: it fell on its screen, doubling the
                                  // gunner's picture; the gunner's reticle is on that picture)
@@ -23879,7 +23908,21 @@ void SetupMod(CLI::App& gr)
                                  // (the V-80's: its Vikhrs, not the Hind's Shturms)
                                  "\tclass HellfireLauncherKamov: HellfireLauncherHind\n\t{\n\t\tammo=\"GR_VikhrAmmo\";\n"
                                  "\t\tdisplayName=\"9K121 Vikhr\";\n\t\tdisplayNameMagazine=\"9K121 Vikhr\";\n"
-                                 "\t\tshortNameMagazine=\"Vikhr\";\n\t};\n";
+                                 "\t\tshortNameMagazine=\"Vikhr\";\n\t};\n"
+                                 // (the A-10's free-fall Mk 82s)
+                                 "\tclass MaverickLauncher: HellfireLauncher\n"
+                                 "\t{\n"
+                                 "\t};\n"
+                                 "\tclass GR_Mk82Launcher: MaverickLauncher\n"
+                                 "\t{\n"
+                                 "\t\tammo=\"GR_Mk82\";\n"
+                                 "\t\tdisplayName=\"Mk 82\";\n"
+                                 "\t\tdisplayNameMagazine=\"Mk 82\";\n"
+                                 "\t\tshortNameMagazine=\"Mk 82\";\n"
+                                 "\t\tcount=6;\n"
+                                 "\t\treloadTime=0.3;\n"
+                                 "\t\tinitSpeed=0;\n"
+                                 "\t};\n";
                         final << "};\n";
                         // (the KPVT's round: a 14.5 mm, three times a 12.7's blow; the S-5M:
                         // high explosive, its blast wider, little against armour)
@@ -23888,6 +23931,27 @@ void SetupMod(CLI::App& gr)
                                  "\tclass GP_Bullet14_5: Bullet12_7\n\t{\n\t\thit=30;\n\t\tindirectHit=6;\n"
                                  "\t\tindirectHitRange=0.3;\n\t\tmaxRange=1500;\n\t\tcost=10;\n\t};\n"
                                  "\tclass AT3: Default\n\t{\n\t};\n\tclass Hellfire: AT3\n\t{\n\t};\n"
+                                 // the Mk 82: a 500 lb free-fall bomb (no guidance: no lock, no
+                                 // control), blast to 18 m; the AI leaves it alone (the A-10's CAS)
+                                 "\tclass LaserGuidedBomb: Default\n"
+                                 "\t{\n"
+                                 "\t};\n"
+                                 "\tclass GR_Mk82: LaserGuidedBomb\n"
+                                 "\t{\n"
+                                 "\t\thit=4000;\n"
+                                 "\t\tindirectHit=3000;\n"
+                                 "\t\tindirectHitRange=18;\n"
+                                 "\t\tmodel=\"Snake\";\n"
+                                 "\t\tproxyShape=\"Snake\";\n"
+                                 "\t\tsoundHit[]={\"Explosions\\expl4\",100,1};\n"
+                                 "\t\tlaserLock=0;\n"
+                                 "\t\tirLock=0;\n"
+                                 "\t\tmaxControlRange=0;\n"
+                                 "\t\tmaneuvrability=0;\n"
+                                 "\t\tminRangeProbab=0.02;\n"
+                                 "\t\tmidRangeProbab=0.02;\n"
+                                 "\t\tmaxRangeProbab=0.02;\n"
+                                 "\t};\n"
                                  // the AH-1's and AH-64's rockets as the Hydra 70 (Mk 66 motor):
                                  // 45 m/s off the tube, 1.07 s burn, 739 m/s at burnout ~420 m
                                  // out, 10.5 km at best elevation (Missile::Simulate's drag

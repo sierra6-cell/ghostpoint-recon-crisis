@@ -1592,6 +1592,16 @@ void Missile::Deanimate(int level)
 
 void Missile::Simulate(float deltaT, SimulationImportance prec)
 {
+    // an unguided free-fall bomb (no control at all, the Mk 82): weathervaned
+    // into its flight at once, as its fins put a real one (and as the head-up
+    // display's continuously computed impact point flies it)
+    if (Type()->thrustTime <= 0 && Type()->maxControlRange < 1 && Speed().SquareSize() > 1)
+    {
+        Vector3 up = VUp - Speed().Normalized() * VUp.DotProduct(Speed().Normalized());
+        SetOrient(Speed().Normalized(), up.SquareSize() > 1e-4f ? up.Normalized() : VAside);
+        _angMomentum = VZero;
+        _angVelocity = VZero;
+    }
     Vector3 force(VZero), torque(VZero);
     Vector3 friction(VZero), torqueFriction(VZero);
     Vector3 pForce(VZero), pCenter(VZero);

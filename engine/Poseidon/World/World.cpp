@@ -399,6 +399,12 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     {
         dir = target->idExact->AimingPosition() - eye;
     }
+    // (the A-10's Maverick: unlocked, its seeker where the pilot looks, the lights
+    // key's lock: pipFollowsView)
+    if (Vector3 seeker; par.FindEntry("pipFollowsView") && vehicle->SeekerDirection(seeker))
+    {
+        dir = seeker;
+    }
     // (its sight held on a point or a vehicle: on it)
     if (Vector3 held; !ofCommander && vehicle->UpdateSightPoint(eye, held))
     {
@@ -409,6 +415,11 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         dir = vehicle->Direction();
     }
     dir.Normalize();
+    if (std::getenv("GPDBG_PIPEYE"))
+    {
+        LOG_INFO(AI, "GPDBG pip camera at {:.1f} {:.1f} {:.1f} looking {:.3f} {:.3f} {:.3f} (vehicle at {:.1f} {:.1f} {:.1f})", eye.X(),
+                 eye.Y(), eye.Z(), dir.X(), dir.Y(), dir.Z(), vehicle->Position().X(), vehicle->Position().Y(), vehicle->Position().Z());
+    }
     if (const ParamEntry* rect = par.FindEntry("pipScreenUV"); rect && rect->GetSize() >= 4)
     {
         GEngine->SetPipScreenRect((*rect)[0], (*rect)[1], (*rect)[2], (*rect)[3]);
@@ -417,6 +428,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     {
         GEngine->SetPipScreenRect(0, 0, 1, 1);
     }
+    GEngine->SetPipKeepAlpha(par.FindEntry("pipKeepAlpha") && static_cast<int>(par >> "pipKeepAlpha") != 0);
     if (const ParamEntry* res = par.FindEntry("pipResolution"); res && res->GetSize() >= 2)
     {
         GEngine->SetPipScreenResolution((*res)[0], (*res)[1]);
@@ -461,7 +473,8 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         fov = *entry;
     }
     fov /= vehicle->PipZoom();
-    constexpr float PipDrawDistance = 2500;
+    // (how far its picture is drawn: pipDrawDistance, the A-10's Maverick 5 km)
+    const float PipDrawDistance = par.FindEntry("pipDrawDistance") ? static_cast<float>(par >> "pipDrawDistance") : 2500.0f;
     const float savedObjectsZ = ENGINE_CONFIG.objectsZ;
     const float drawDistance = floatMin(_scene.GetFogMaxRange(), PipDrawDistance);
     ENGINE_CONFIG.objectsZ = floatMin(savedObjectsZ, drawDistance);

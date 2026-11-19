@@ -955,6 +955,10 @@ class Engine : public IGraphicsEngine
     // (the cockpit screen in black and white: pipMono)
     bool _pipMono = false;
     void SetPipMono(bool mono) { _pipMono = mono; }
+    // (the screen's own texture round the picture keeps its alpha: pipKeepAlpha, the
+    // A-10's panel with its instruments' holes)
+    bool _pipKeepAlpha = false;
+    void SetPipKeepAlpha(bool keep) { _pipKeepAlpha = keep; }
     float _pipTint[3] = {1, 1, 1};
     void SetPipTint(float r, float g, float b) { _pipTint[0] = r, _pipTint[1] = g, _pipTint[2] = b; }
     /// The view inside the circle is bent at its rim like a lens's. `tubeNoise`

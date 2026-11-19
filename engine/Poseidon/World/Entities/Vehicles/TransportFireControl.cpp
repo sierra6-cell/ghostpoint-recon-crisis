@@ -120,6 +120,8 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
     static const Stroke I[] = {{0.5f, 0, 0.5f, 1}, {0.2f, 0, 0.8f, 0}, {0.2f, 1, 0.8f, 1}};
     static const Stroke Uu[] = {{0, 0, 0.5f, 0.55f}, {1, 0, 0.25f, 1}};
     static const Stroke B[] = {{0, 0, 0, 1}, {0, 0, 0.8f, 0}, {0.8f, 0, 0.8f, 0.5f}, {0, 0.5f, 1, 0.5f}, {1, 0.5f, 1, 1}, {1, 1, 0, 1}};
+    static const Stroke V[] = {{0, 0, 0.5f, 1}, {0.5f, 1, 1, 0}};
+    static const Stroke X[] = {{0, 0, 1, 1}, {1, 0, 0, 1}};
     const Stroke* strokes = nullptr;
     int n = 0;
     switch (c)
@@ -133,6 +135,8 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
         case 'U': strokes = U, n = 3; break;
         case 'I': strokes = I, n = 3; break;
         case 'B': strokes = B, n = 6; break;
+        case 'V': strokes = V, n = 2; break;
+        case 'X': strokes = X, n = 2; break;
         case 'y': strokes = Uu, n = 2; break; // (Cyrillic У)
         case 'A': strokes = A, n = 5; break;
         case 'P': strokes = P, n = 4; break;
@@ -1701,11 +1705,47 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
                 continue;
             }
             const float c = to.DotProduct(look) / d;
+            if (std::getenv("GPDBG_LOCK"))
+            {
+                LOG_INFO(AI, "GPDBG lock candidate {} at {:.0f} m, {:.2f} deg off", (const char*)it->GetType()->GetName(), d,
+                         std::acos(std::clamp(c, -1.0f, 1.0f)) * 57.29578f);
+            }
             if (c > bestCos)
             {
                 bestCos = c;
                 best = it;
             }
+        }
+    }
+    // (a seeker's own lock, the A-10's Maverick: any vehicle it sees near its
+    // line, known or not; the ground between not in the way)
+    if (!best && Type()->_par->FindEntry("pilotSightLockView") && GLandscape)
+    {
+        for (int i = 0; i < GWorld->NVehicles(); i++)
+        {
+            EntityAI* it = dyn_cast<EntityAI>(GWorld->GetVehicle(i));
+            if (!it || it == this || it->IsDammageDestroyed() || dyn_cast<Person>(it))
+            {
+                continue;
+            }
+            const Vector3 to = it->AimingPosition() - eye;
+            const float d = to.Size();
+            if (d < 50 || d > 8000)
+            {
+                continue;
+            }
+            const float c = to.DotProduct(look) / d;
+            if (c <= bestCos)
+            {
+                continue;
+            }
+            Vector3 ground;
+            if (GLandscape->IntersectWithGroundOrSea(&ground, eye, to / d, 0, d - 5) < d - 5)
+            {
+                continue; // (behind a hill)
+            }
+            bestCos = c;
+            best = it;
         }
     }
     if (best)
@@ -1795,8 +1835,14 @@ bool Transport::PilotSightLock()
         GWorld->FocusOn()->GetPerson() == _driver)
     {
         const Camera& cam = *GScene->GetCamera();
-        // (in his sight its middle; through the head-up display its datum, the boresight)
-        const Vector3 dir = GWorld->GetCameraType() == CamGunner ? cam.Direction() : Direction();
+        // (in his sight its middle; through the head-up display its datum, the boresight;
+        // pilotSightLockView: where he looks, the A-10's Maverick)
+        Vector3 dir = GWorld->GetCameraType() == CamGunner ? cam.Direction() : Direction();
+        // (pilotSightLockView, the A-10's Maverick: SeekerDirection)
+        if (Vector3 seeker; GWorld->GetCameraType() == CamInternal && SeekerDirection(seeker))
+        {
+            dir = seeker;
+        }
         SightLockAt(cam.Position(), dir.Normalized());
         return true;
     }
@@ -2289,9 +2335,15 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
 
 void Transport::DrawPipReticle()
 {
-    if (GScene && GScene->GetCamera() && Type()->_par->FindEntry("pipReticle"))
+    if (const ParamEntry* reticle = Type()->_par->FindEntry("pipReticle"); GScene && GScene->GetCamera() && reticle)
     {
         const float h = GEngine->Height(), w = GEngine->Width();
+        // (pipReticle 2: the A-10's Maverick TV)
+        if (static_cast<int>(*reticle) == 2)
+        {
+            DrawMaverickTv(w, h, h * 0.5f / std::max(GScene->GetCamera()->Top(), 0.01f));
+            return;
+        }
         DrawShkvalReticle(w, h, h * 0.5f / std::max(GScene->GetCamera()->Top(), 0.01f));
         return;
     }
@@ -2882,6 +2934,324 @@ void Transport::DrawKa50Hud(const Camera& cam, float w, float h, float mil, ToSc
     (void)line, (void)arc, (void)w, (void)h;
 }
 
+// The A-10A's head-up display, drawn on its glass and seen through it alone,
+// conformal: the gun cross on the boresight; the flight path marker where the
+// aircraft goes, the pitch ladder about it (5-degree bars, dashed below the
+// horizon); the heading scale at the foot; the airspeed (knots) left, the
+// altitude (feet) right, above the boresight. By the weapon selected: the gun's pipper where its
+// rounds would strike the ground now (continuously computed), with the range;
+// the bombs' pipper where one released now would land, the bomb fall line
+// from the flight path marker to it (release with the pipper on the target);
+// the Maverick's seeker: where it looks, and once locked a diamond on its
+// target. The mode bottom left: GUN, CCIP, MAV.
+template <class ToScreen, class Seg, class Line, class Arc>
+void Transport::DrawA10Hud(const Camera& cam, float w, float h, float mil, ToScreen& toScreen, Seg& seg, Line& line,
+                           Arc& arc, const float (*glass)[2], int glassN)
+{
+    const PackedColor green(Color(0.35f, 1.0f, 0.45f, 0.9f));
+    const Vector3 eye = cam.Position();
+    float bx, by;
+    if (!toScreen(eye + Direction() * 1000, bx, by))
+    {
+        return;
+    }
+    // (the glass's extent: the scales placed on it)
+    float x0 = bx - 110 * mil, x1 = bx + 110 * mil, y0 = by - 110 * mil, y1 = by + 110 * mil;
+    if (glassN >= 3)
+    {
+        x0 = x1 = glass[0][0], y0 = y1 = glass[0][1];
+        for (int i = 1; i < glassN; i++)
+        {
+            x0 = std::min(x0, glass[i][0]), x1 = std::max(x1, glass[i][0]);
+            y0 = std::min(y0, glass[i][1]), y1 = std::max(y1, glass[i][1]);
+        }
+    }
+    const float m = mil;
+    const float ch = std::clamp(9 * m, 7.0f, 16.0f), cw = ch * 0.6f, gap = cw * 0.45f;
+    auto text = [&](float x, float y, const char* s, int align) // (-1 left, 0 centre, 1 right)
+    {
+        const float width = std::strlen(s) * (cw + gap) - gap;
+        float cx = align < 0 ? x : align > 0 ? x - width : x - width * 0.5f;
+        if (cx < x0 || cx + width > x1 || y < y0 || y + ch > y1)
+        {
+            return;
+        }
+        for (const char* c = s; *c; c++, cx += cw + gap)
+        {
+            DrawLetter(cx, y, cw, ch, *c, green);
+        }
+    };
+    auto mark = [&](float cx, float cy, float u0, float v0, float u1, float v1)
+    { seg(cx + u0 * m, cy + v0 * m, cx + u1 * m, cy + v1 * m); };
+    auto ring = [&](float cx, float cy, float r)
+    {
+        for (int i = 0; i < 24; i++)
+        {
+            const float a0 = 6.2831853f * i / 24, a1 = 6.2831853f * (i + 1) / 24;
+            mark(cx, cy, std::sin(a0) * r, -std::cos(a0) * r, std::sin(a1) * r, -std::cos(a1) * r);
+        }
+    };
+    char buffer[16];
+    // the gun cross
+    mark(bx, by, -6, 0, -2, 0);
+    mark(bx, by, 2, 0, 6, 0);
+    mark(bx, by, 0, -6, 0, -2);
+    mark(bx, by, 0, 2, 0, 6);
+    // the flight path marker
+    float fx = bx, fy = by;
+    if (Speed().SquareSize() > 25 && toScreen(eye + Speed().Normalized() * 1000, fx, fy))
+    {
+        ring(fx, fy, 4);
+        mark(fx, fy, -12, 0, -4, 0);
+        mark(fx, fy, 4, 0, 12, 0);
+        mark(fx, fy, 0, -4, 0, -8);
+    }
+    // the pitch ladder (in the world: at the heading, each 5 degrees, either side)
+    const Vector3 ahead = Direction();
+    const float heading = std::atan2(ahead.X(), ahead.Z());
+    const float deg = 0.0174533f;
+    auto at = [&](float az, float el)
+    { return eye + Vector3(std::sin(az) * std::cos(el), std::sin(el), std::cos(az) * std::cos(el)) * 1000; };
+    for (int p = -40; p <= 40; p += 5)
+    {
+        const float half = (p == 0 ? 12 : 5) * deg, inner = p == 0 ? 0 : 2 * deg;
+        for (const float side : {-1.0f, 1.0f})
+        {
+            float px, py, qx, qy;
+            if (!toScreen(at(heading + side * inner, p * deg), px, py) || !toScreen(at(heading + side * half, p * deg), qx, qy))
+            {
+                continue;
+            }
+            if (p < 0)
+            {
+                for (int k = 0; k < 4; k += 2)
+                {
+                    seg(px + (qx - px) * k / 4, py + (qy - py) * k / 4, px + (qx - px) * (k + 1) / 4, py + (qy - py) * (k + 1) / 4);
+                }
+            }
+            else
+            {
+                seg(px, py, qx, qy);
+            }
+            // (the bar's end turned towards the horizon)
+            if (p != 0)
+            {
+                seg(qx, qy, qx, qy + (p > 0 ? 3 : -3) * m);
+            }
+            if (p != 0 && side > 0)
+            {
+                snprintf(buffer, sizeof(buffer), "%d", std::abs(p));
+                text(qx + cw * 0.5f, qy - ch * 0.5f, buffer, -1);
+            }
+        }
+    }
+    // the heading scale, along the foot (above the mode)
+    {
+        const float ty = y1 - 2 * ch - 14 * m, span = 15 * deg, scale = (x1 - x0) * 0.4f / span;
+        const float hdg = heading < 0 ? heading + 6.2831853f : heading;
+        const float cx = (x0 + x1) * 0.5f;
+        for (int d = 0; d < 360; d += 5)
+        {
+            float off = d * deg - hdg;
+            while (off > 3.1415927f)
+            {
+                off -= 6.2831853f;
+            }
+            while (off < -3.1415927f)
+            {
+                off += 6.2831853f;
+            }
+            if (std::fabs(off) > span)
+            {
+                continue;
+            }
+            const float x = cx + off * scale;
+            seg(x, ty, x, ty - (d % 10 == 0 ? 3 : 1.5f) * m);
+            if (d % 10 == 0)
+            {
+                snprintf(buffer, sizeof(buffer), "%02d", d / 10);
+                text(x, ty + m, buffer, 0);
+            }
+        }
+        seg(cx, ty - 4 * m, cx - 2 * m, ty - 7 * m);
+        seg(cx, ty - 4 * m, cx + 2 * m, ty - 7 * m);
+    }
+    // the airspeed (knots) and the altitude (feet)
+    {
+        const float ty = by - ch - 18 * m;
+        snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(std::lround(Speed().Size() * 1.94384f)));
+        text(x0 + 6 * m, ty, buffer, -1);
+        snprintf(buffer, sizeof(buffer), "%d", static_cast<int>(std::lround(Position().Y() * 3.28084f / 10)) * 10);
+        text(x1 - 6 * m, ty, buffer, 1);
+    }
+    // the weapon selected
+    const int weapon = SelectedWeapon();
+    const WeaponModeType* mode = weapon >= 0 && weapon < NMagazineSlots() ? GetWeaponMode(weapon) : nullptr;
+    const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+    const Magazine* magazine = weapon >= 0 && weapon < NMagazineSlots() ? GetMagazineSlot(weapon)._magazine : nullptr;
+    const char* modeName = "";
+    // (where a flight from `from` at `v`, with its own drag, meets the ground;
+    // false: not within `life` seconds)
+    auto impact = [&](Vector3 p, Vector3 v, float life, bool bomb, float side, Vector3& hit, float& time)
+    {
+        const float dt = 0.02f;
+        for (float t = 0; t < life; t += dt)
+        {
+            const float s = v.Size();
+            Vector3 a(0, -G_CONST, 0);
+            if (bomb)
+            {
+                // (a free-fall bomb's drag along its flight: Missile::Simulate's)
+                a -= v.Normalized() * ((s * s * s * 1e-5f + s * s * 0.01f + s * 2) * side * 0.1f);
+            }
+            else
+            {
+                a += v * (s * -0.0005f);
+            }
+            v += a * dt;
+            const Vector3 next = p + v * dt;
+            if (GLandscape && next.Y() <= GLandscape->SurfaceYAboveWater(next.X(), next.Z()))
+            {
+                hit = next;
+                time = t;
+                return true;
+            }
+            p = next;
+        }
+        return false;
+    };
+    if (ammo && ammo->_simulation == AmmoShotBullet && magazine && magazine->_type)
+    {
+        modeName = "GUN";
+        Vector3 hit;
+        float time;
+        const Vector3 from = PositionModelToWorld(GetWeaponCenter(weapon));
+        const Vector3 v = Speed() + GetWeaponDirection(weapon) * magazine->_type->_initSpeed;
+        float gx, gy;
+        // (the rounds live 3 s: beyond, no pipper)
+        if (impact(from, v, 3.0f, false, 0, hit, time) && toScreen(hit, gx, gy))
+        {
+            ring(gx, gy, 10);
+            mark(gx, gy, -0.5f, 0, 0.5f, 0);
+            const float range = hit.Distance(from);
+            snprintf(buffer, sizeof(buffer), "%.1f", range * 3.28084f / 1000);
+            text(gx + 12 * m, gy - ch * 0.5f, buffer, -1);
+        }
+    }
+    else if (ammo && ammo->_simulation == AmmoShotMissile && ammo->thrustTime <= 0)
+    {
+        modeName = "CCIP";
+        Vector3 hit;
+        float time;
+        float gx, gy;
+        const bool found = impact(Position(), Speed(), 60.0f, true, ammo->sideAirFriction, hit, time);
+        if (found && std::getenv("GPDBG_CCIP"))
+        {
+            LOG_INFO(AI, "GPDBG ccip at {:.1f} {:.1f} {:.1f} predicts {:.1f} {:.1f} {:.1f} in {:.2f} s", Position().X(),
+                     Position().Y(), Position().Z(), hit.X(), hit.Y(), hit.Z(), time);
+        }
+        if (found && toScreen(hit, gx, gy))
+        {
+            // (the bomb fall line, from the flight path marker down to the pipper)
+            seg(fx, fy + 4 * m, gx, gy - 6 * m);
+            ring(gx, gy, 6);
+            mark(gx, gy, -0.5f, 0, 0.5f, 0);
+            // (the pipper off the glass: held at its foot, crossed)
+            if (gy > y1 && glassN >= 3)
+            {
+                const float cy = y1 - 8 * m, cx = std::clamp(gx, x0 + 8 * m, x1 - 8 * m);
+                mark(cx, cy, -5, -5, 5, 5);
+                mark(cx, cy, -5, 5, 5, -5);
+            }
+        }
+    }
+    else if (ammo && ammo->_simulation == AmmoShotMissile)
+    {
+        modeName = "MAV";
+        float sx, sy;
+        if (_sightTrack && toScreen(_sightTrackPoint, sx, sy))
+        {
+            // (locked: a diamond on what it holds)
+            mark(sx, sy, 0, -7, 7, 0);
+            mark(sx, sy, 7, 0, 0, 7);
+            mark(sx, sy, 0, 7, -7, 0);
+            mark(sx, sy, -7, 0, 0, -7);
+        }
+        else
+        {
+            // (where it would lock: its seeker's line, a small square)
+            Vector3 seeker;
+            float cx, cy;
+            if (SeekerDirection(seeker) && toScreen(eye + seeker * 1000, cx, cy))
+            {
+                mark(cx, cy, -4, -4, 4, -4);
+                mark(cx, cy, 4, -4, 4, 4);
+                mark(cx, cy, 4, 4, -4, 4);
+                mark(cx, cy, -4, 4, -4, -4);
+            }
+        }
+    }
+    text(x0 + 6 * m, y1 - ch - 6 * m, modeName, -1);
+    if (_sightTrack && ammo && ammo->_simulation == AmmoShotMissile && ammo->thrustTime > 0)
+    {
+        text(x1 - 6 * m, y1 - ch - 6 * m, "LOCK", 1);
+    }
+    (void)line, (void)arc, (void)green;
+}
+
+// The A-10's Maverick seeker, unlocked (pilotSightLockView): along the
+// boresight, turned as far as the pilot has turned his head from its rest
+// (the cockpit view rests a little down, on the head-up display)
+bool Transport::SeekerDirection(Vector3& dir) const
+{
+    if (!Type()->_par->FindEntry("pilotSightLockView") || !GScene || !GScene->GetCamera() || GWorld->CameraOn() != this ||
+        GWorld->GetCameraType() != CamInternal)
+    {
+        return false;
+    }
+    const Vector3 m = DirectionWorldToModel(GScene->GetCamera()->Direction());
+    const float az = std::atan2(m.X(), m.Z()), el = std::atan2(m.Y(), std::hypot(m.X(), m.Z()));
+    float restHeading = 0, restDive = 0, restFov = 0;
+    InitVirtual(CamInternal, restHeading, restDive, restFov);
+    const float laz = az - restHeading, lel = el + restDive;
+    dir = DirectionModelToWorld(Vector3(std::sin(laz) * std::cos(lel), std::sin(lel), std::cos(laz) * std::cos(lel)));
+    return true;
+}
+
+// The Maverick's TV picture on the A-10's screen: the cross broken round its
+// middle and, locked, the track gates closed on it; black, read against the
+// hazy picture
+void Transport::DrawMaverickTv(float w, float h, float perRad)
+{
+    const PackedColor ink(Color(0.02f, 0.02f, 0.02f, 1));
+    const float t = std::max(2.0f, h / 300);
+    auto line = [&](float x0, float y0, float x1, float y1)
+    {
+        for (float k = 0; k < t; k += 1)
+        {
+            const float dx = std::fabs(y1 - y0) > std::fabs(x1 - x0) ? k : 0, dy = dx == 0 ? k : 0;
+            GEngine->DrawLine(Line2DPixel(x0 + dx, y0 + dy, x1 + dx, y1 + dy), ink, ink);
+        }
+    };
+    const float cx = w * 0.5f, cy = h * 0.5f, s = h * 0.05f;
+    line(cx - h * 0.4f, cy, cx - s * 1.6f, cy);
+    line(cx + s * 1.6f, cy, cx + h * 0.4f, cy);
+    line(cx, cy - h * 0.4f, cx, cy - s * 1.6f);
+    line(cx, cy + s * 1.6f, cx, cy + h * 0.4f);
+    if (_sightTrack)
+    {
+        for (const float sx : {-1.0f, 1.0f})
+        {
+            for (const float sy : {-1.0f, 1.0f})
+            {
+                line(cx + sx * s, cy + sy * s, cx + sx * s * 0.5f, cy + sy * s);
+                line(cx + sx * s, cy + sy * s, cx + sx * s, cy + sy * s * 0.5f);
+            }
+        }
+    }
+    (void)perRad;
+}
+
 // The AH-1F's pilot's head-up display (after the AirCav description of it):
 // the boresight on the armament datum line; in rocket mode the direct rocket
 // reticle where the rockets would come down (a ring, a dot, mil ticks); the
@@ -3367,6 +3737,13 @@ void Transport::DrawPilotSight()
             line(cx, cy, std::sin(a0) * r, -std::cos(a0) * r, std::sin(a1) * r, -std::cos(a1) * r);
         }
     };
+    // pilotSight 5: the A-10A's, green
+    if (Type()->_pilotSight == 5)
+    {
+        ink = PackedColor(Color(0.35f, 1.0f, 0.45f, 0.9f));
+        DrawA10Hud(cam, w, h, mil, toScreen, seg, line, arc, glass, glassN);
+        return;
+    }
     // pilotSight 4: the Ka-50's, green
     if (Type()->_pilotSight == 4)
     {

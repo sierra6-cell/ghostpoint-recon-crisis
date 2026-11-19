@@ -1958,6 +1958,19 @@ bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, 
     {
         target = SightTarget();
     }
+    // a seeker missile from a launcher that needs its lock (seekerLockToFire, the
+    // A-10's Maverick): fired by the player only once locked
+    const WeaponModeType* lockMode = GetWeaponMode(weapon);
+    const AmmoType* lockAmmo = lockMode ? lockMode->_ammo : nullptr;
+    Vector3 lockPoint;
+    const bool seeker = lockAmmo && lockAmmo->irLock && !lockAmmo->manualControl && lockAmmo->thrustTime > 0;
+    const bool groundLock = !target && seeker && SightGroundPoint(lockPoint);
+    if (!target && !groundLock && seeker && QIsManual() && GetType()->_par &&
+        GetType()->_par->FindEntry("seekerLockToFire"))
+    {
+        GlobalShowMessage(1500, "No lock");
+        return false;
+    }
     if (!LaunchAuthorized(weapon))
     {
         return false; // (the Mi-24's: not authorized, no ПУСК)
@@ -1998,6 +2011,14 @@ bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, 
     }
 
     Entity* shot = NewShot(this, type, target);
+    // (its seeker on the ground point held: homing on it)
+    if (groundLock)
+    {
+        if (Missile* missile = dyn_cast<Missile>(shot))
+        {
+            missile->HomeOnPoint(lockPoint);
+        }
+    }
     Vector3 wDirection(NoInit);
     DirectionModelToWorld(wDirection, direction.Normalized());
     Vector3 wSpeed = DirectionModelToWorld(initSpeed);

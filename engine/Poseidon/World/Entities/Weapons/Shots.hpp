@@ -304,6 +304,8 @@ private:
 	void Deanimate( int level ) override;
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 	void SetControlDirection( Vector3 dir );
+	// (a seeker locked on a point on the ground: homing on it)
+	void HomeOnPoint(Vector3Par point) {_controlDirection = point; _controlDirectionSet = true; _lock = Locked;}
 
 	LSError Serialize(ParamArchive &ar) override;
 

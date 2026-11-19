@@ -937,6 +937,27 @@ protected:
 	template <class ToScreen, class Seg, class Line, class Arc>
 	void DrawKa50Hud(const Camera &cam, float w, float h, float mil, ToScreen &toScreen, Seg &seg, Line &line, Arc &arc,
 	                 const float (*glass)[2], int glassN);
+	// the A-10A's head-up display (pilotSight 5): the gun cross, the flight path
+	// marker, the pitch ladder, the gun's and the bombs' continuously computed
+	// impact points, the Maverick's seeker
+	template <class ToScreen, class Seg, class Line, class Arc>
+	void DrawA10Hud(const Camera &cam, float w, float h, float mil, ToScreen &toScreen, Seg &seg, Line &line, Arc &arc,
+	                const float (*glass)[2], int glassN);
+	// the Maverick's TV picture on the cockpit's screen (pipReticle 2): its cross
+	// and, locked, its track gates
+	void DrawMaverickTv(float w, float h, float perRad);
+	bool SeekerDirection(Vector3 &dir) const override;
+	// a point on the ground the pilot's sight holds (no vehicle): for a seeker
+	// missile fired at it (the A-10's Maverick)
+	bool SightGroundPoint(Vector3 &at) const override
+	{
+		if (!_sightTrack || _sightTarget)
+		{
+			return false;
+		}
+		at = _sightTrackPoint;
+		return true;
+	}
 	// a gun's muzzle brake venting to the sides (config muzzleVents[]: the weapons;
 	// the AH-64's M230, the BMP-2's 2A42), as the AK-74's and the M82's do
 	WeaponCloudsSource _ventClouds[2];

@@ -947,6 +947,9 @@ class EntityAI: public Entity
 	virtual float PipZoom() const {return 1;}
 	// (the vehicle its sight is locked on, for a homing missile fired without a target)
 	virtual EntityAI *SightTarget() const {return nullptr;}
+	virtual bool SightGroundPoint(Vector3 &at) const {return false;}
+	// (an unlocked seeker's line, where the pilot points it: the A-10's Maverick)
+	virtual bool SeekerDirection(Vector3 &dir) const {return false;}
 	// (a missile may be launched now: the Mi-24's only with its launch authorized)
 	virtual bool LaunchAuthorized(int weapon) const {return true;}
 	// (a player guiding its command-guided missiles by hand: his line before any target)

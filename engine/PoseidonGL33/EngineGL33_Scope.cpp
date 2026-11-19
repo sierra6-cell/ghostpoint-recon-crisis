@@ -593,10 +593,12 @@ const char* s_psPipBackGLSL = R"(#version 330 core
 in vec2 vUV;
 uniform sampler2D image;
 uniform vec2 size;
+uniform float keepAlpha;
 out vec4 fragColor;
 void main()
 {
-    fragColor = vec4(textureLod(image, gl_FragCoord.xy / size, 0.0).rgb, 1.0);
+    fragColor = textureLod(image, gl_FragCoord.xy / size, 0.0);
+    fragColor.a = keepAlpha > 0.5 ? fragColor.a : 1.0;
 }
 )";
 } // namespace
@@ -874,6 +876,7 @@ void EngineGL33::CapturePip()
             glUseProgram(_pipBackProgram);
             glUniform2f(glGetUniformLocation(_pipBackProgram, "size"), static_cast<float>(_pipW),
                         static_cast<float>(_pipH));
+            glUniform1f(glGetUniformLocation(_pipBackProgram, "keepAlpha"), _pipKeepAlpha ? 1.0f : 0.0f);
             glActiveTexture(GL_TEXTURE0);
             glBindTexture(GL_TEXTURE_2D, own);
             glBindSampler(0, 0);
@@ -941,11 +944,15 @@ void EngineGL33::CapturePip()
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _pipFbo);
         glBlitFramebuffer(0, 0, rw, rh, dx0, dyBottom, dx1, dyTop, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     }
-    // (opaque: the frame's alpha is not, and the screen's face is alpha-tested)
+    // (the picture opaque: the frame's alpha is not, and the screen's face is
+    // alpha-tested; round it the texture's own, its holes kept)
     glBindFramebuffer(GL_FRAMEBUFFER, _pipFbo);
     glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+    glEnable(GL_SCISSOR_TEST);
+    glScissor(dx0, dyTop, std::max(dx1 - dx0, 1), std::max(dyBottom - dyTop, 1));
     glClearColor(0, 0, 0, 1);
     glClear(GL_COLOR_BUFFER_BIT);
+    glDisable(GL_SCISSOR_TEST);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     // (models are drawn with mipmapped sampling: the picture's levels made)
     glActiveTexture(GL_TEXTURE0);
