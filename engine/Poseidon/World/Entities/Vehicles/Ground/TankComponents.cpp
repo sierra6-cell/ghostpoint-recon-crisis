@@ -98,6 +98,10 @@ CloudletSource& Sparks()
         sparks = new CloudletSource();
         sparks->Load(Pars >> "CfgCloudlets" >> "Explosion");
         EffectTuning::SetupSparks(*sparks);
+        // (small, burning the flames' colour)
+        sparks->SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
+        sparks->SetColor(EffectTuning::FireTint);
+        sparks->SetSize(EffectTuning::SparkSize * 0.45f);
     }
     return *sparks;
 }
@@ -588,12 +592,12 @@ void Tank::SimulateComponents(float deltaT)
     }
     if (_cookOffToss)
     {
-        for (_cookOffSpark -= deltaT; _cookOffSpark <= 0; _cookOffSpark += 0.02f)
+        for (_cookOffSpark -= deltaT; _cookOffSpark <= 0; _cookOffSpark += 0.006f)
         {
             const float a = GRandGen.RandomValue() * 2 * H_PI;
             const Vector3 out = turret.Rotate(Vector3(std::cos(a), 0, std::sin(a)));
             const Vector3 at = PositionModelToWorld(turret.FastTransform(ring) + out * 1.1f);
-            Spark(at, Speed() + DirectionModelToWorld(out) * (4 + 6 * GRandGen.RandomValue()) + VUp * (GRandGen.RandomValue() * 1.5f));
+            Spark(at, Speed() + DirectionModelToWorld(out) * (2 + 3 * GRandGen.RandomValue()) + VUp * (GRandGen.RandomValue() * 0.75f));
         }
     }
     if (_cookOffLeft < 0)

@@ -81,6 +81,13 @@ Vector3 Thing::Friction(Vector3Par speed)
     return friction * GetMass() * (1.0 / 1700);
 }
 
+void Thing::IgnoreObjectsFor(float seconds)
+{
+    _ignoreObjects = seconds;
+    _landContact = _objectContact = false;
+    IsMoved();
+}
+
 void Thing::Simulate(float deltaT, SimulationImportance prec)
 {
     _submerged += Type()->_submergeSpeed * deltaT;
@@ -204,7 +211,8 @@ void Thing::Simulate(float deltaT, SimulationImportance prec)
             {
                 float above = 0.05 - floatMax(_submerged, 0);
 
-                ScanContactPoints(contacts, moveTrans, prec, above);
+                ScanContactPoints(contacts, moveTrans, prec, above, _ignoreObjects > 0);
+                _ignoreObjects -= deltaT;
             }
 
             if (deltaT > 0 && contacts.Size() > 0)

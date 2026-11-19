@@ -1749,6 +1749,10 @@ void Helicopter::Destroy(EntityAI* killer, float overkill, float minExp, float m
         const float side = GRandGen.RandomValue() < 0.5f ? -1.0f : 1.0f;
         thing->SetSpeed(Speed() + VUp * GRandGen.Gauss(5.0f, 9.0f, 14.0f) + DirectionAside() * (side * GRandGen.Gauss(3.0f, 6.0f, 9.0f)) +
                         Vector3(GRandGen.RandomValue() * 4 - 2, 0, GRandGen.RandomValue() * 4 - 2));
+        if (Thing* part = dyn_cast<Thing>(thing.GetRef()))
+        {
+            part->IgnoreObjectsFor(0.8f);
+        }
         if (Vehicle* body = dyn_cast<Vehicle>(thing.GetRef()))
         {
             const Vector3 axis = rotors[i].main ? DirectionUp() : DirectionAside();

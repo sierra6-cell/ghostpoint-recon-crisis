@@ -1,6 +1,7 @@
 
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Vehicles/TankOrCar.hpp>
+#include <Poseidon/World/Scene/Thing.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
@@ -360,6 +361,11 @@ void TankOrCar::ShedWreckParts()
                 break;
         }
         thing->SetSpeed(speed);
+        // (clear of the hull it starts inside before it can strike it)
+        if (Thing* part = dyn_cast<Thing>(thing.GetRef()))
+        {
+            part->IgnoreObjectsFor(0.8f);
+        }
         if (Vehicle* body = dyn_cast<Vehicle>(thing.GetRef()))
         {
             Vector3 turn = Vector3(GRandGen.RandomValue() * 2 - 1, GRandGen.RandomValue() * 2 - 1, GRandGen.RandomValue() * 2 - 1);

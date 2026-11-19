@@ -37,11 +37,17 @@ class Thing: public VehicleSupply
 	Foundation::Time _timeCrash;
 	float _submerged; // some thing submerge - see ThingType
 	bool _isCloudlet;
+	// (s it flies through other objects: a wreck's part thrown off clear of
+	// the hull it starts inside, not stopped by it)
+	float _ignoreObjects = 0;
 
 	typedef VehicleSupply base;
 
 	public:
 	Thing( VehicleType *name );
+	// (thrown: woken (a new thing starts at rest, touching), flying through
+	// other objects that long)
+	void IgnoreObjectsFor(float seconds);
 	
 	const ThingType *Type() const
 	{
