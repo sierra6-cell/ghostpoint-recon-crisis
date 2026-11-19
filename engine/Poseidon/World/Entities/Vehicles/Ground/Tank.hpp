@@ -430,7 +430,10 @@ class Tank: public TankOrCar
 	float _fireNext = 0;
 	float _cookOffLeft = -1; // (s till the turret goes; < 0 none)
 	bool _cookOffToss = false;
-	float _cookOffNext = 0, _cookOffSpark = 0;
+	float _cookOffNext = 0, _cookOffSpark = 0, _cookOffHatch = 0;
+	// (each of its fires starting a moment apart: s after the hit the sparks,
+	// the gun's flame, the hatches'; the edge each shut hatch's seam burns at, rad)
+	float _cookOffAge = 0, _cookOffStart[3] = {0, 0, 0}, _hatchEdge[2] = {0, 0};
 	OLink<EntityAI> _componentKiller;
 
 	public:

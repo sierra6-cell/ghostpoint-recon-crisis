@@ -466,7 +466,21 @@ void Tank::StartCookOff(float delay, bool toss)
     static const char* fixed = std::getenv("GP_TEST_COOKOFF");
     _cookOffLeft = fixed ? static_cast<float>(atof(fixed)) : delay;
     _cookOffToss = toss;
-    _cookOffNext = _cookOffSpark = 0;
+    _cookOffNext = _cookOffSpark = _cookOffHatch = 0;
+    // (the sparks, the gun's flame and the hatches' each starting a fraction
+    // of a second apart, in no set order)
+    _cookOffAge = 0;
+    float starts[3] = {0, GRandGen.Gauss(0.2f, 0.3f, 0.45f), 0};
+    starts[2] = starts[1] + GRandGen.Gauss(0.2f, 0.3f, 0.45f);
+    for (int i = 2; i > 0; i--)
+    {
+        std::swap(starts[i], starts[std::min(i, static_cast<int>(GRandGen.RandomValue() * (i + 1)))]);
+    }
+    std::copy(starts, starts + 3, _cookOffStart);
+    for (float& edge : _hatchEdge)
+    {
+        edge = GRandGen.RandomValue() * 2 * H_PI;
+    }
 }
 
 void Tank::SimulateComponents(float deltaT)
@@ -554,6 +568,20 @@ void Tank::SimulateComponents(float deltaT)
     // smoke and flame out of the barrel and the hatches' seams (out of the
     // open hatches in columns); then the turret goes, or the fire burns out
     _cookOffLeft -= deltaT;
+    _cookOffAge += deltaT;
+    // (none piled up before its start)
+    if (_cookOffAge < _cookOffStart[0])
+    {
+        _cookOffSpark = 0;
+    }
+    if (_cookOffAge < _cookOffStart[1])
+    {
+        _cookOffNext = 0;
+    }
+    if (_cookOffAge < _cookOffStart[2])
+    {
+        _cookOffHatch = 0;
+    }
     const Matrix4 turret = TurretTransform(), gun = GunTurretTransform();
     const bool open = _commanderHidden < 0.5f || _gunnerHidden < 0.5f;
     Vector3 ring = type->_mainTurret._yAxis;
@@ -575,24 +603,35 @@ void Tank::SimulateComponents(float deltaT)
             hatches[nHatches++] = PositionModelToWorld(turret.FastTransform(_shape->MemoryPoint(point)));
         }
     }
-    for (_cookOffNext -= deltaT; _cookOffNext <= 0; _cookOffNext += 0.05f)
+    // (the gun's flame)
+    for (_cookOffNext -= deltaT; _cookOffAge >= _cookOffStart[1] && _cookOffNext <= 0; _cookOffNext += 0.05f)
     {
         Flame(muzzle + bore * 0.3f, Speed() + bore * (4 + 5 * GRandGen.RandomValue()) + Jitter(1.5f), 0.5f);
+    }
+    // (the hatches': open, columns out of them; shut, small tongues out of
+    // a seam at one edge, licking off to that side)
+    for (_cookOffHatch -= deltaT; _cookOffAge >= _cookOffStart[2] && _cookOffHatch <= 0; _cookOffHatch += 0.05f)
+    {
         for (int h = 0; h < nHatches; h++)
         {
             if (open)
             {
                 Flame(hatches[h] + Jitter(0.3f), Speed() + VUp * (6 + 8 * GRandGen.RandomValue()) + Jitter(3), 1.0f);
             }
-            else if (GRandGen.RandomValue() < 0.5f)
+            else
             {
-                Flame(hatches[h] + Jitter(0.5f), Speed() + VUp * (1 + 2 * GRandGen.RandomValue()) + Jitter(1), 0.35f);
+                const Vector3 edge = DirectionModelToWorld(
+                    turret.Rotate(Vector3(std::cos(_hatchEdge[h]), 0, std::sin(_hatchEdge[h]))));
+                Flame(hatches[h] + edge * 0.3f + Jitter(0.08f),
+                      Speed() + VUp * (0.8f + 1.2f * GRandGen.RandomValue()) + edge * (1.0f + 1.0f * GRandGen.RandomValue()) +
+                          Jitter(0.4f),
+                      0.18f);
             }
         }
     }
-    if (_cookOffToss)
+    if (_cookOffToss && _cookOffAge >= _cookOffStart[0])
     {
-        for (_cookOffSpark -= deltaT; _cookOffSpark <= 0; _cookOffSpark += 0.006f)
+        for (_cookOffSpark -= deltaT; _cookOffSpark <= 0; _cookOffSpark += 0.006f) // (from its start: set by the check above)
         {
             const float a = GRandGen.RandomValue() * 2 * H_PI;
             const Vector3 out = turret.Rotate(Vector3(std::cos(a), 0, std::sin(a)));
