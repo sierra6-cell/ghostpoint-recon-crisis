@@ -445,12 +445,15 @@ void Transport::DrawITASSight(float w, float h)
 }
 
 // The M1's Gunner's Auxiliary Sight, its gunner's backup with his primary
-// sight shot away: an 8x telescope boresighted to the gun, by day only. Its
-// fixed reticle: the aiming cross (the gun's line), under it the selected
-// round's range lines every 500 m from 500 to 3,000 m (its fall for each,
-// numbered in hundreds), and at the right the stadia: a 2.3 m tall target's
-// height at 500 to 3,000 m. No laser, no computer, no lead: the gunner reads
-// the range off the stadia and lays the line for it on the target.
+// sight shot away: an 8x telescope boresighted to the gun, by day only, no
+// laser, no computer, no lead. Its fixed reticle (as M1 Tank Platoon II's
+// manual has it, and the real one): the aiming cross (the gun's line), its
+// horizontal arm marked for lead every 2.5 mils; a section of range lines for
+// each kind of round, laid off by its own fall (the sabot's under the cross,
+// the HEAT's to its left), every 400 m from 800 to 2,800 m (numbered in
+// hundreds, 8 to 28); and two stadia at the right, a full-height tank's (2.3 m)
+// and one hull down (1.2 m), their marks the same ranges. The gunner reads the
+// range off the stadia, then lays the line for it, for his round, on the target.
 void Transport::DrawGASSight(float w, float h, float perRad)
 {
     const float cx = w * 0.5f, cy = h * 0.5f, R = h * 0.46f;
@@ -478,56 +481,105 @@ void Transport::DrawGASSight(float w, float h, float perRad)
         GEngine->DrawLine(Line2DPixel(x0 + (flat ? 0 : 1), y0 + (flat ? 1 : 0), x1 + (flat ? 0 : 1), y1 + (flat ? 1 : 0)), ink, ink);
     };
     const float mil = perRad * MilsToRad;
-    // the aiming cross, open in the middle
+    auto label = [&](float x, float y, int number)
+    {
+        char text[8];
+        snprintf(text, sizeof(text), "%d", number);
+        DrawLabel(x, y, 0.9f * mil, 1.6f * mil, text, ink);
+    };
+    // the aiming cross, open in the middle; the lead marks along its arm
     line(cx - 40 * mil, cy, cx - 2 * mil, cy);
     line(cx + 2 * mil, cy, cx + 40 * mil, cy);
     line(cx, cy - 30 * mil, cx, cy - 2 * mil);
-    // the selected round's range lines: its fall below the gun's line
-    const int slot = std::max(SelectedWeapon(), 0);
-    float speed = 1600, drag = 0.0002f;
-    if (slot < NMagazineSlots())
+    for (int k = 1; k <= 4; k++)
     {
-        const MagazineSlot& s = GetMagazineSlot(slot);
-        if (s._magazine && s._magazine->_type)
+        const float x = 2.5f * k * mil, tick = (k % 2 == 0 ? 1.5f : 0.8f) * mil;
+        line(cx - x, cy - tick, cx - x, cy);
+        line(cx + x, cy - tick, cx + x, cy);
+    }
+    // each kind of round's section: its speed and drag, from the gun's
+    // magazines (the fast one the sabot's, under the cross; the other the HEAT's)
+    struct Round
+    {
+        float speed = 0, drag = 0.0002f;
+    } sabot, heat;
+    // (every magazine it carries, not only those loaded)
+    for (int i = 0; i < NMagazines(); i++)
+    {
+        const Magazine* magazine = GetMagazine(i);
+        const MagazineType* type = magazine ? magazine->_type.GetRef() : nullptr;
+        const WeaponModeType* mode = type && type->_modes.Size() > 0 ? type->_modes[0] : nullptr;
+        if (!mode || !mode->_ammo || mode->_ammo->_simulation != AmmoShotShell || mode->_ammo->hit < 100)
         {
-            speed = s._magazine->_type->_initSpeed;
-            if (const ParamEntry* friction = s._magazine->_type->_parClass->FindEntry("bulletAirFriction"))
+            continue;
+        }
+        Round r;
+        r.speed = type->_initSpeed;
+        if (const ParamEntry* friction = type->_parClass->FindEntry("bulletAirFriction"))
+        {
+            r.drag = -static_cast<float>(*friction);
+        }
+        // (by its ammunition's name, else its speed: a sabot's the fast one)
+        std::string name = static_cast<const char*>(mode->_ammo->GetName());
+        for (char& ch : name)
+        {
+            ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        }
+        const bool isHeat = name.find("heat") != std::string::npos || (name.find("shell") == std::string::npos && r.speed < 1300);
+        (isHeat ? heat : sabot) = r;
+    }
+    auto section = [&](const Round& r, float x)
+    {
+        if (r.speed <= 0)
+        {
+            return;
+        }
+        float lastY = cy;
+        for (int range = 800; range <= 2800; range += 400)
+        {
+            const float t = FlightTime(static_cast<float>(range), r.speed, r.drag);
+            const float y = cy + std::atan2(0.5f * G_CONST * t * t, static_cast<float>(range)) * perRad;
+            const bool major = (range / 400) % 2 == 0;
+            const float half = (major ? 5.0f : 3.0f) * mil;
+            line(x - half, y, x + half, y);
+            if (major)
             {
-                drag = -static_cast<float>(*friction);
+                label(x + half + 1.0f * mil, y - 0.9f * mil, range / 100);
             }
+            line(x, lastY, x, y);
+            lastY = y;
         }
-    }
-    float lastY = cy;
-    for (int range = 500; range <= 3000; range += 500)
+    };
+    section(sabot, cx);
+    section(heat, cx - 16 * mil);
+    // (each section named at its foot)
+    auto foot = [&](const Round& r, float x, const char* name)
     {
-        const float t = FlightTime(static_cast<float>(range), speed, drag);
-        const float y = cy + std::atan2(0.5f * G_CONST * t * t, static_cast<float>(range)) * perRad;
-        const float half = (range % 1000 == 0 ? 6.0f : 3.5f) * mil;
-        line(cx - half, y, cx + half, y);
-        if (range % 1000 == 0)
+        if (r.speed <= 0)
         {
-            char text[8];
-            snprintf(text, sizeof(text), "%d", range / 100);
-            DrawLabel(cx + half + 1.2f * mil, y - 0.9f * mil, 0.9f * mil, 1.6f * mil, text, ink);
+            return;
         }
-        line(cx, lastY, cx, y);
-        lastY = y;
-    }
-    // the stadia: a 2.3 m target's height at each range, from a common base line
-    const float sx = cx + 22 * mil, base = cy + 12 * mil;
-    line(sx - 1 * mil, base, sx + 16 * mil, base);
-    for (int i = 0; i < 6; i++)
+        const float t = FlightTime(2800.0f, r.speed, r.drag);
+        const float y = cy + std::atan2(0.5f * G_CONST * t * t, 2800.0f) * perRad;
+        DrawLabel(x - 0.45f * mil, y + 1.2f * mil, 0.9f * mil, 1.6f * mil, name, ink);
+    };
+    foot(heat, cx - 16 * mil, "H");
+    foot(sabot, cx, "S");
+    // the stadia: a 2.3 m tall target's height at 800 to 2,800 m, and one hull
+    // down (1.2 m), each from its base line
+    auto stadia = [&](float sx, float base, float height)
     {
-        const float range = 500.0f + 500.0f * i;
-        const float x = sx + i * 3 * mil;
-        line(x, base, x, base - 2.3f / range * perRad);
-        if (i % 2 == 1)
+        line(sx - 1 * mil, base, sx + 22 * mil, base);
+        for (int i = 0; i < 6; i++)
         {
-            char text[8];
-            snprintf(text, sizeof(text), "%d", static_cast<int>(range / 100));
-            DrawLabel(x - 0.9f * mil, base + 0.8f * mil, 0.9f * mil, 1.6f * mil, text, ink);
+            const float range = 800.0f + 400.0f * i;
+            const float x = sx + i * 4.2f * mil;
+            line(x, base, x, base - height / range * perRad);
+            label(x - 0.9f * mil, base + 0.8f * mil, static_cast<int>(range / 100));
         }
-    }
+    };
+    stadia(cx + 20 * mil, cy + 10 * mil, 2.3f);
+    stadia(cx + 20 * mil, cy + 20 * mil, 1.2f);
     DrawLabel(cx - 38 * mil, cy + R * 0.82f - 2 * mil, 0.9f * mil, 1.6f * mil, "GAS", ink);
 }
 

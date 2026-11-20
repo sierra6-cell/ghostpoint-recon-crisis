@@ -308,7 +308,18 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                 block = static_cast<int>(i), blockIn = in;
             }
         }
-        if (block >= 0 && (crossed.empty() || blockIn <= crossed.front().in + 0.05f))
+        // (the blocks outermost: one counts if met before anything inside; the
+        // armour under it (the composite's box, square on a sloped plate) may
+        // reach out past it)
+        float insideIn = 1e9f;
+        for (const Crossing& x : crossed)
+        {
+            if (!Outside(parts[x.index].kind))
+            {
+                insideIn = std::min(insideIn, x.in);
+            }
+        }
+        if (block >= 0 && blockIn <= insideIn + 0.05f)
         {
             const auto& b = era[block];
             // what it does to the round: nothing (a rifle's, a machine gun's,

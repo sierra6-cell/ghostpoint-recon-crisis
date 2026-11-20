@@ -6101,6 +6101,7 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
         int objectBase = 0;
         std::map<int, std::string> pictureStems; // the dump's texture numbers
         std::string sight; // the sight object being read ("": none)
+        bool eraObject = false; // (reactive armour's: its vertex groups not read)
         while (std::getline(in, line))
         {
             std::istringstream s(line.size() > 2 ? line.substr(2) : std::string());
@@ -6121,7 +6122,7 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
                     groupNames.push_back(n);
                 }
             }
-            else if (line.rfind("W ", 0) == 0)
+            else if (line.rfind("W ", 0) == 0 && !eraObject)
             {
                 int v, g;
                 float w;
@@ -6148,9 +6149,14 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
                 auto it = textureOf.find(name);
                 sight = name.rfind("gunnersight", 0) == 0      ? "gunnersight"
                         : name.rfind("commandersight", 0) == 0 ? "commandersight"
-                                                               : "";
+                        // (reactive armour's blocks the user modelled: ERA_Vis on the
+                        // hull, ERA_Vis_Turret on the turret; their own textures, their
+                        // parts what they sit on, not their vertex groups)
+                        : name.rfind("era_vis", 0) == 0 ? (name.find("turret") != std::string::npos ? "era_turret" : "era")
+                                                        : "";
+                eraObject = sight.rfind("era", 0) == 0;
                 skip = it == textureOf.end() && sight.empty();
-                if (!sight.empty())
+                if (!sight.empty() && !eraObject)
                 {
                     sightRanges.push_back({sight, static_cast<int>(vertices.size())});
                 }
@@ -6189,6 +6195,13 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
                     if (known == textureOf.end() && stem.find('_') != std::string::npos)
                     {
                         known = textureOf.find(stem.substr(stem.find('_') + 1));
+                    }
+                    if (known == textureOf.end() && sight.rfind("era", 0) == 0 && !stem.empty())
+                    {
+                        // (a stock texture the model hasn't (its picture's stem,
+                        // tank_04_platyzvozu_t): the game's own, data\<stem>.pac)
+                        textureOf[stem] = stem.find('.') == std::string::npos ? "data\\" + stem + ".pac" : "data\\" + stem;
+                        known = textureOf.find(stem);
                     }
                     if (known == textureOf.end())
                     {
@@ -6292,8 +6305,10 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
         const auto& face = faces[f];
         if (!face.sight.empty())
         {
-            // a sight: each corner the nearest point that turns as it does
+            // a sight: each corner the nearest point that turns as it does (the
+            // hull's reactive armour: the nearest of the hull's own)
             const bool commander = face.sight == "commandersight";
+            const bool hull = face.sight == "era";
             for (int c = 0; c < 3; c++)
             {
                 const auto& at = vertices[face.corners[c].vertex];
@@ -6301,7 +6316,7 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
                 float d = 1e30f;
                 for (size_t p = 0; p < lod.points.size(); p++)
                 {
-                    if (!onTurret[p] || elsewhere[p] || onCupola[p] != (commander ? 1 : 0))
+                    if (hull ? (onTurret[p] || elsewhere[p]) : (!onTurret[p] || elsewhere[p] || onCupola[p] != (commander ? 1 : 0)))
                     {
                         continue;
                     }
@@ -6569,6 +6584,31 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
         std::cout << "  " << blend.filename().string() << ": the moving parts written into it as vertex groups ("
                   << kept.filename().string() << " is it as it was)" << std::endl;
     }
+    // (the reactive armour the user modelled: its faces in "gp_era", each
+    // block's taken from them by the block's box)
+    {
+        MLOD::WriterSelection era;
+        era.name = "gp_era";
+        era.pointWeights.assign(out.points.size(), 0.0f);
+        era.faces.assign(out.faces.size(), false);
+        int n = 0;
+        for (size_t f = 0; f < faces.size() && f < out.faces.size(); f++)
+        {
+            if (faces[f].sight.rfind("era", 0) == 0)
+            {
+                era.faces[f] = true;
+                for (const auto& v : out.faces[f].vertices)
+                {
+                    era.pointWeights[v.point] = 1;
+                }
+                n++;
+            }
+        }
+        if (n > 0)
+        {
+            out.selections.push_back(era);
+        }
+    }
     lod = std::move(out);
 }
 
@@ -6577,7 +6617,9 @@ void BuildWreckParts(const std::string& model, const std::vector<Poseidon::Asset
                      const fs::path& data3d);
 void BuildStockWreckParts(const fs::path& cwaDir, const fs::path& data3d, const fs::path& work);
 
-void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+bool GT72KBuilt = false; // (the T-72B with Kontakt-1: models\t72b_kontakt.blend)
+void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging,
+              const std::string& blendName = "t72.blend", const std::string& outName = "t72")
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
     const fs::path stock = data3d / "t72.p3d";
@@ -6943,15 +6985,16 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         std::string name;
         float lo[3], hi[3];
         bool turret;
+        bool era = false; // (a reactive armour block's: "gpe_<name>", its faces blown off with it)
     };
     std::vector<HitBoxPart> hitBoxes;
     {
-        const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "t72.blend";
+        const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / blendName;
         MLOD::WriterLod::Point* cupola = memory ? pointOf(*memory, "osavelitele") : nullptr;
         if (!blend.empty() && fs::exists(blend) && cupola)
         {
             std::vector<std::pair<std::string, std::string>> images;
-            const GR::Model parts = ReadBlend(blend, staging.parent_path() / "t72parts", images);
+            const GR::Model parts = ReadBlend(blend, staging.parent_path() / (outName + "parts"), images);
             std::map<int, std::string> textureOf;
             auto partTexture = [&](int index) -> std::string
             {
@@ -7002,10 +7045,18 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                     "turret_ring", "gun_mantle", "composite_glacis", "composite_turret_l", "composite_turret_r",
                     "sight_gunner", "sight_commander", "track_l", "track_r", "crew_driver", "crew_gunner",
                     "crew_commander"};
-                if (std::find(std::begin(boxNames), std::end(boxNames), name) != std::end(boxNames) &&
+                // (a reactive armour block's box: ERA_Front.001, ERA_Turret.003...,
+                // each by its own full name; not the blocks the user modelled, ERA_Vis)
+                std::string full = Lower(object.name);
+                for (char& ch : full)
+                {
+                    ch = ch == '.' ? '_' : ch;
+                }
+                const bool eraBox = full.rfind("era_", 0) == 0 && full.rfind("era_vis", 0) != 0;
+                if ((eraBox || std::find(std::begin(boxNames), std::end(boxNames), name) != std::end(boxNames)) &&
                     !object.positions.empty())
                 {
-                    HitBoxPart box{name, {1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}, false};
+                    HitBoxPart box{eraBox ? full : name, {1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}, false, eraBox};
                     for (const auto& b : object.positions)
                     {
                         const float c[3] = {b.x, b.z, b.y}; // (Blender's to the file's)
@@ -7018,7 +7069,8 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                     // (those on the turret turn with it: its armour, the mantle, the
                     // sights, the gunner and the commander in its basket)
                     box.turret = name.rfind("composite_turret", 0) == 0 || name == "gun_mantle" ||
-                                 name.rfind("sight_", 0) == 0 || name == "crew_gunner" || name == "crew_commander";
+                                 name.rfind("sight_", 0) == 0 || name == "crew_gunner" || name == "crew_commander" ||
+                                 full.rfind("era_turret", 0) == 0;
                     hitBoxes.push_back(box);
                     continue;
                 }
@@ -7470,13 +7522,13 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         }
     }
     // the outside view edited in Blender (the OBJ imported, <mod>\models\t72.blend)
-    const fs::path editedBlend = GModelFolder.empty() ? fs::path() : GModelFolder / "t72.blend";
+    const fs::path editedBlend = GModelFolder.empty() ? fs::path() : GModelFolder / blendName;
     MLOD::WriterLod exported = lods.front();
     const auto unedited = MLOD::WriteMlod(lods); // (the export for editing is always the original)
     if (!editedBlend.empty() && fs::exists(editedBlend))
     {
         std::map<std::string, MLOD::WriterLod::Point> sights;
-        ApplyEditedLod(lods.front(), editedBlend, staging.parent_path() / "t72blend", &sights);
+        ApplyEditedLod(lods.front(), editedBlend, staging.parent_path() / (outName + "blend"), &sights);
         // the sights modelled in it: memory points where they are struck
         // (Transport::HitSights), turning with the turret (and the cupola)
         for (const auto& [name, at] : sights)
@@ -7838,7 +7890,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                 }
             }
             MLOD::WriterSelection sel;
-            sel.name = "gpc_" + box.name;
+            sel.name = (box.era ? "gpe_" : "gpc_") + box.name;
             sel.pointWeights.assign(memory->points.size(), 0.0f);
             for (size_t p = first; p < memory->points.size(); p++)
             {
@@ -7846,10 +7898,78 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             }
             sel.faces.assign(memory->faces.size(), false);
             memory->selections.push_back(sel);
+            if (!box.era)
+            {
+                continue;
+            }
+            // (the block's own faces, in every outside view: the modelled reactive
+            // armour's (gp_era) whose middle is in its box; without it, those
+            // wholly in the box)
+            const float pad = 0.03f;
+            for (auto& view : lods)
+            {
+                if (view.resolution >= 900)
+                {
+                    continue;
+                }
+                const MLOD::WriterSelection* era = nullptr;
+                for (const auto& s : view.selections)
+                {
+                    era = s.name == "gp_era" ? &s : era;
+                }
+                MLOD::WriterSelection faces;
+                faces.name = sel.name;
+                faces.pointWeights.assign(view.points.size(), 0.0f);
+                faces.faces.assign(view.faces.size(), false);
+                int n = 0;
+                for (size_t f = 0; f < view.faces.size(); f++)
+                {
+                    auto in = [&](float x, float y, float z)
+                    {
+                        return x >= box.lo[0] - pad && x <= box.hi[0] + pad && y >= box.lo[1] - pad && y <= box.hi[1] + pad &&
+                               z >= box.lo[2] - pad && z <= box.hi[2] + pad;
+                    };
+                    bool inside = !view.faces[f].vertices.empty();
+                    if (era)
+                    {
+                        float mx = 0, my = 0, mz = 0;
+                        const float k = 1.0f / std::max<size_t>(view.faces[f].vertices.size(), 1);
+                        for (const auto& v : view.faces[f].vertices)
+                        {
+                            mx += view.points[v.point].x * k, my += view.points[v.point].y * k, mz += view.points[v.point].z * k;
+                        }
+                        inside = inside && f < era->faces.size() && era->faces[f] && in(mx, my, mz);
+                    }
+                    for (const auto& v : view.faces[f].vertices)
+                    {
+                        const auto& p = view.points[v.point];
+                        inside = inside && (era || in(p.x, p.y, p.z));
+                    }
+                    if (inside)
+                    {
+                        faces.faces[f] = true;
+                        for (const auto& v : view.faces[f].vertices)
+                        {
+                            faces.pointWeights[v.point] = 1;
+                        }
+                        n++;
+                    }
+                }
+                if (n > 0)
+                {
+                    view.selections.push_back(faces);
+                }
+            }
         }
         if (!hitBoxes.empty())
         {
-            std::cout << "  T-72: " << hitBoxes.size() << " hit boxes (its components)" << std::endl;
+            int blocks = 0;
+            for (const auto& box : hitBoxes)
+            {
+                blocks += box.era ? 1 : 0;
+            }
+            std::cout << "  " << outName << ": " << hitBoxes.size() - blocks << " hit boxes, " << blocks
+                      << " reactive armour blocks" << std::endl;
         }
         // (the gunner's sight's view from the user's GunnerSightView: his own
         // point moved, still with the turret and the gun)
@@ -7897,9 +8017,9 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
         std::cout << "  T-72: the turret " << T72::TurretBack * 100 << " cm back" << std::endl;
     }
     DropMakerLogo(lods);
-    BuildWreckParts("t72", lods, data3d);
+    BuildWreckParts(outName, lods, data3d);
     auto bytes = MLOD::WriteMlod(lods);
-    if (!GModelFolder.empty())
+    if (!GModelFolder.empty() && outName == "t72")
     {
         // for editing, like the weapons: <mod>\models\default\t72.p3d (every
         // LOD), its outside view as OBJ with PNG textures; an edited
@@ -7930,9 +8050,9 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             std::cout << "  model t72: using " << edited.string() << std::endl;
         }
     }
-    std::ofstream(stock, std::ios::binary | std::ios::trunc)
+    std::ofstream(data3d / (outName + ".p3d"), std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    std::cout << "T-72: Ghost Recon's turret and gun in " << replaced << " of " << lods.size()
+    std::cout << outName << ": T-72: Ghost Recon's turret and gun in " << replaced << " of " << lods.size()
               << " LODs, its roof raised to the stock roof (" << raised << " vertices), " << keptRoof
               << " stock cupola, hatch and sight faces and " << keptInside << " stock interior faces kept" << std::endl;
 }
@@ -13662,6 +13782,11 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
         ToneDownNogovaForests(addon, data3d, stagingRoot, staging, blocks, sizeof(blocks) / sizeof(blocks[0]));
     }
 
+    GT72KBuilt = !GModelFolder.empty() && fs::exists(GModelFolder / "t72b_kontakt.blend");
+    if (GT72KBuilt)
+    {
+        BuildT72(grDir, cwaDir, data3d, staging, "t72b_kontakt.blend", "gr_t72k");
+    }
     BuildT72(grDir, cwaDir, data3d, staging);
     GMi8Built = BuildMi8(data3d, staging);
     BuildBmpMalyutka(data3d);
@@ -21129,6 +21254,11 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         cfg << ",\"round" << n << "\"";
     }
     cfg << "};\n\t};\n";
+    // (the T-72B with Kontakt-1: the T-72's sections)
+    if (GT72KBuilt)
+    {
+        cfg << "\tclass gr_t72k: t72\n\t{\n\t};\n";
+    }
     // the parts of the weapons with attachments: hidden by sections of their own
     for (const auto& [weapon, parts] : GBlendParts)
     {
@@ -22472,6 +22602,10 @@ void SetupMod(CLI::App& gr)
                                        "M6 Linebacker", {}, false, &M6Extras);
                     // (the T-72, from the stock one put there first)
                     PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), out.string(), "t72.p3d");
+                    if (fs::exists(GModelFolder / "t72b_kontakt.blend"))
+                    {
+                        BuildT72(grDir, cwaDir, out, staging, "t72b_kontakt.blend", "gr_t72k");
+                    }
                     BuildT72(grDir, cwaDir, out, staging);
                     BuildEditedVehicle(cwaDir, out, staging, "Sandbags_Only.blend", "", "pristresek_mensi",
                                        "gr_sandbags", "Sandbags", {}, true);
@@ -24403,6 +24537,12 @@ void SetupMod(CLI::App& gr)
                                      "\t\tnightOptics=1;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
                                      "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.0875;\n"
                                      "\t\t\tminFov=0.0875;\n\t\t\tmaxFov=0.127;\n\t\t\tnightFov=0.127;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n";
+                            // (the T-72B with Kontakt-1's blocks: the user's, each its own)
+                            if (GT72KBuilt)
+                            {
+                                final << "\tclass GR_T72BK: T72\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"T-72B (Kontakt-1)\";\n"
+                                         "\t\tmodel=\"gr_t72k\";\n\t};\n";
+                            }
                         }
                         // (the BRM-1K: its base, BMP2, declared above)
                         if (GBrm1Built)
