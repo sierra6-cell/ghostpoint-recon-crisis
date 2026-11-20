@@ -1013,6 +1013,13 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             transport->CommanderLay(held, aim, _target, fire);
             comOverride = true;
             comFiresGun = held && mode >= 2;
+            // (the override held (or the gun his, the gunner gone to load), his
+            // clicks the gun's, not orders: the command mode's click to the driver
+            // (move there) taken here before it sees it)
+            if (held)
+            {
+                input.GetMouseLToDo();
+            }
         }
         // the commander out at his own machine gun (the T-72's NSVT), or at it
         // from inside (F): the fire button fires it, where he looks
