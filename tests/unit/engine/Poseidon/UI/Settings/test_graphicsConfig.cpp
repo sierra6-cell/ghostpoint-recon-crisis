@@ -410,3 +410,24 @@ TEST_CASE("GraphicsConfig: Allowed FPS cap values pass through unchanged", "[Set
         CHECK(c.fpsCap == allowed);
     }
 }
+
+TEST_CASE("Shadow Quality tier picks the sun shadow maps", "[GraphicsConfig][shadows]")
+{
+    using Poseidon::ShadowParamsForTier;
+    CHECK_FALSE(ShadowParamsForTier(GraphicsConfig::TierOff).enabled);
+    const auto low = ShadowParamsForTier(GraphicsConfig::TierLow);
+    const auto med = ShadowParamsForTier(GraphicsConfig::TierMedium);
+    const auto high = ShadowParamsForTier(GraphicsConfig::TierHigh);
+    CHECK(low.enabled);
+    CHECK(med.enabled);
+    CHECK(high.enabled);
+    CHECK(low.resolution < high.resolution);
+    CHECK(low.cascadeCount <= 4);
+    CHECK(high.cascadeCount == 4);
+    CHECK(low.distanceCoef < med.distanceCoef);
+    CHECK(med.distanceCoef < high.distanceCoef);
+    CHECK(high.distanceCoef == 1.0f);
+    // the default config (High) gets the full set
+    GraphicsConfig c;
+    CHECK(ShadowParamsForTier(c.shadowQuality).enabled);
+}
