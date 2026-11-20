@@ -121,8 +121,10 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
                     const Magazine* magazine = GetMagazineSlot(weapon)._magazine;
                     const int left = magazine ? static_cast<int>(magazine->_ammo) : n;
                     at = Type()->_missileStations[((n - left) % n + n) % n];
-                    LOG_INFO(AI, "{}: missile from station {} of {}", (const char*)GetDebugName(),
-                             ((n - left) % n + n) % n + 1, n);
+                    LOG_INFO(AI, "{}: missile from station {} of {} (launcher {:.1f} gun {:.1f} deg, dir {:.2f} {:.2f} {:.2f})", (const char*)GetDebugName(),
+                             ((n - left) % n + n) % n + 1, n, _launcherElev * 57.3f, _mainTurret._xRot * 57.3f,
+                             launcher.Rotate(Type()->_missileDir).X(), launcher.Rotate(Type()->_missileDir).Y(),
+                             launcher.Rotate(Type()->_missileDir).Z());
                 }
                 fired = FireMissile(weapon, launcher.FastTransform(at), launcher.Rotate(Type()->_missileDir),
                                     launcher.Rotate(Vector3(0, 1, 20)), target);
@@ -150,11 +152,7 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
                        shootTrans.DirectionAside() * ((GRandGen.RandomValue() - 0.5f) * 0.003f))
                           .Normalized();
             }
-            // (the M1A2's: the lead in the gun, off the sight's line to the right)
-            if (const float lead = GunLead(); lead != 0 && weapon == SelectedWeapon())
-            {
-                dir = (dir + shootTrans.DirectionAside() * lead).Normalized();
-            }
+            // (the M1A2's lead in the gun: put on in FireShell, after its laying)
             fired = FireShell(weapon, pos, dir, target);
 
             // add impulse (not to a static gun, the AGS-17 on its tripod: a 2 m/s
@@ -575,6 +573,23 @@ bool Tank::CitvPrimary() const
     return Type()->_hasCitv && !CitvBroken() && IsCommanderHidden() && !CommanderGunFromInside();
 }
 
+bool Tank::CommanderInGunnerSight() const
+{
+    const int mode = Type()->_commanderOverride;
+    if (mode < 2 || !_commander || !IsCommanderHidden() || CommanderOutAtGun() || CommanderGunFromInside() ||
+        _sightHit[0] >= 1 || Type()->_gunnerOpticsPos < 0)
+    {
+        return false; // (not with the gunner's own sight shot away: the GAS is his alone)
+    }
+    return mode == 3 ? IsManualFire() : Type()->_hasCitv && CitvBroken();
+}
+
+bool Tank::CommanderBlind() const
+{
+    return Type()->_commanderOverride == 2 && Type()->_hasCitv && CitvBroken() && _sightHit[0] >= 1 &&
+           IsCommanderHidden() && !CommanderOutAtGun();
+}
+
 bool Tank::CitvSymbology(float& gunYaw, float& citvYaw, int& mode) const
 {
     if (!CitvPrimary())
@@ -649,7 +664,7 @@ LODShapeWithShadow* Tank::GetOpticsModel(Person* person)
         static auto& clear = *new Ref<LODShapeWithShadow>(Shapes.New(::GetShapeName("optika_empty"), true, false));
         return clear;
     }
-    if (person && person == _commander && Type()->_commanderOverride == 3 && IsCommanderHidden() && !CommanderOutAtGun())
+    if (person && person == _commander && CommanderInGunnerSight())
     {
         return Type()->_gunnerOpticsModel;
     }
@@ -658,9 +673,9 @@ LODShapeWithShadow* Tank::GetOpticsModel(Person* person)
 
 bool Tank::CommanderOpticsCamera(Matrix4& transf) const
 {
-    // (the M1A1's commander turned in: the gunner's sight's picture, its
-    // extension to his station)
-    if (Type()->_commanderOverride == 3 && IsCommanderHidden() && !CommanderOutAtGun() && Type()->_gunnerOpticsPos >= 0)
+    // (the commander through the gunner's sight (the M1A1's extension of it,
+    // manual fire on; the M1A2's, its CITV down): the gunner's sight's picture)
+    if (CommanderInGunnerSight())
     {
         Shape* memory = _shape->MemoryLevel();
         const int index = Type()->_gunnerOpticsPos;

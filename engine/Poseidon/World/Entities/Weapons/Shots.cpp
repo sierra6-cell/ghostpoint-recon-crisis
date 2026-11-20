@@ -1064,6 +1064,10 @@ bool ShotShell::PassThrough(Object* object, Vector3Par pos)
 void ShotShell::Simulate(float deltaT, SimulationImportance prec)
 {
     Point3 position = Position();
+    if (std::getenv("GPDBG_SHELLPATH"))
+    {
+        LOG_INFO(AI, "GPDBG shell {:.3f} at {:.2f} {:.2f} {:.2f}", Glob.time.toFloat(), position.X(), position.Y(), position.Z());
+    }
 
     Vector3 accel = _speed * (_speed.Size() * _airFriction);
     accel[1] -= _coefGravity * G_CONST;
@@ -1597,6 +1601,17 @@ void Missile::Deanimate(int level)
 
 void Missile::Simulate(float deltaT, SimulationImportance prec)
 {
+    if (std::getenv("GPDBG_MISSILEPATH"))
+    {
+        static int frame = 0;
+        if (++frame % 10 == 0)
+        {
+            LOG_INFO(AI, "GPDBG missile {:.2f} lock {} at {:.0f} {:.0f} {:.0f}, {:.0f} m/s, target {} {:.0f} m, thrust {:.1f} s", Glob.time.toFloat(), static_cast<int>(_lock),
+                     Position().X(), Position().Y(), Position().Z(), Speed().Size(), _target ? "yes" : "no",
+                     _target ? _target->Position().Distance(Position()) : -1.0f, _thrustTime);
+            LOG_INFO(AI, "GPDBG missile dir {:.2f} {:.2f} {:.2f} speed {:.2f} {:.2f} {:.2f}", Direction().X(), Direction().Y(), Direction().Z(), Speed().X(), Speed().Y(), Speed().Z());
+        }
+    }
     // an unguided free-fall bomb (no control at all, the Mk 82): weathervaned
     // into its flight at once, as its fins put a real one (and as the head-up
     // display's continuously computed impact point flies it)
@@ -1744,6 +1759,10 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
     if (_lock == Locked && _target && !_target->LockPossible(Type()))
     {
         _lock = Lost;
+        if (std::getenv("GPDBG_MISSILEPATH"))
+        {
+            LOG_INFO(AI, "GPDBG missile lost: lock not possible");
+        }
     }
     // a heat-seeker after a helicopter dropping flares: likely drawn off
     if (_lock == Locked && HeatSeeking())
@@ -1757,6 +1776,10 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                 if (GRandGen.RandomValue() < EffectTuning::HeliFlareDecoyChance)
                 {
                     _lock = Lost;
+                    if (std::getenv("GPDBG_MISSILEPATH"))
+                    {
+                        LOG_INFO(AI, "GPDBG missile lost: drawn off by flares");
+                    }
                 }
             }
         }
@@ -1929,6 +1952,10 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                         _angMomentum = VZero;
                         up = left = 0;
                         _lock = Lost;
+                        if (std::getenv("GPDBG_MISSILEPATH"))
+                        {
+                            LOG_INFO(AI, "GPDBG missile lost: outside its cone ({:.0f} {:.0f} {:.0f})", relPos.X(), relPos.Y(), relPos.Z());
+                        }
                     }
                 }
             }

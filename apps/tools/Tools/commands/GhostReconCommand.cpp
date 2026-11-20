@@ -6284,11 +6284,16 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
     int matched = 0;
     // which original points a sight may take its parts from: the turret's (the
     // cupola's too for the commander's), not a hatch's, the gun's or a proxy's
-    std::vector<char> onTurret(lod.points.size(), 0), onCupola(lod.points.size(), 0), elsewhere(lod.points.size(), 0);
+    // (and the hull's reactive armour not the running gear's: the wheels', their
+    // arms', the tracks', moving as the tank drives, the skirt's blocks with them)
+    std::vector<char> onTurret(lod.points.size(), 0), onCupola(lod.points.size(), 0), elsewhere(lod.points.size(), 0),
+        running(lod.points.size(), 0);
     for (const auto& sel : lod.selections)
     {
         const std::string n = Lower(sel.name);
         const bool other = n.rfind("poklop", 0) == 0 || n == "otochlaven" || n.rfind("proxy:", 0) == 0;
+        const bool wheels = n.rfind("kol", 0) == 0 || n.rfind("podkol", 0) == 0 || n.rfind("pas", 0) == 0 ||
+                            n.rfind("wheel", 0) == 0 || n.rfind("track", 0) == 0;
         for (size_t p = 0; p < sel.pointWeights.size() && p < lod.points.size(); p++)
         {
             if (sel.pointWeights[p] <= 0)
@@ -6298,6 +6303,7 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
             onTurret[p] |= n == "otocvez";
             onCupola[p] |= n == "otocvelitele";
             elsewhere[p] |= other;
+            running[p] |= wheels;
         }
     }
     for (size_t f = 0; f < faces.size(); f++)
@@ -6316,7 +6322,7 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
                 float d = 1e30f;
                 for (size_t p = 0; p < lod.points.size(); p++)
                 {
-                    if (hull ? (onTurret[p] || elsewhere[p]) : (!onTurret[p] || elsewhere[p] || onCupola[p] != (commander ? 1 : 0)))
+                    if (hull ? (onTurret[p] || elsewhere[p] || running[p]) : (!onTurret[p] || elsewhere[p] || onCupola[p] != (commander ? 1 : 0)))
                     {
                         continue;
                     }
@@ -24401,7 +24407,7 @@ void SetupMod(CLI::App& gr)
                                  // picture green as the AH-64A's; the screen the square above
                                  // the HSI, its face textured data\blck_sum, not the HSI's)
                                  "\t\tdriverAction=\"ManActAH1Pilot\";\n\t\tgunnerAction=\"ManActAH1Gunner\";\n"
-                                 "\t\tpipScreen=\"data\\blck_sum.pac\";\n"
+                                 "\t\tpipScreen=\"data\\blck_sum.pac\";\n\t\tpipMirror=1;\n"
                                  "\t\tpipScreenUV[]={0.22,0.174,0.829,0.873};\n\t\tpipFov=0.1;\n"
                                  // (by day its TV in black and white; through the FLIR, green)
                                  "\t\tpipThermalColor[]={0.35,1,0.3};\n\t\tpipMono=1;\n"
@@ -24450,7 +24456,7 @@ void SetupMod(CLI::App& gr)
                         final << "\t};\n";
                         // the V-80 (the Resistance addon's Kamov, a Mi-24's kin): its Shkval
                         // screen showing its sight, by day only, in black and white
-                        final << "\tclass Kamov: Mi24\n\t{\n\t\tpipScreen=\"o\\vehl\\v-80_pb_obr.pac\";\n"
+                        final << "\tclass Kamov: Mi24\n\t{\n\t\tpipScreen=\"o\\vehl\\v-80_pb_obr.pac\";\n\t\tpipMirror=1;\n"
                                  // (not the Mi-24's gunner's sight: the Shkval's own)
                                  "\t\tfireControl=0;\n\t\tgunnerOpticsModel=\"optika_heli_gunner\";\n"
                                  "\t\tpipScreenUV[]={0.03,0.05,0.97,0.93};\n\t\tpipFov=0.12;\n\t\tpipMono=1;\n"
@@ -24493,7 +24499,7 @@ void SetupMod(CLI::App& gr)
                         // cockpit (its kiowa_mfd1 faces, the quarter of the texture the left
                         // screen shows) showing what his sight sees (pipScreen: World::DrawPipScreen)
                         final << "\tclass OH58: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n"
-                                 "\t\tpipScreen=\"oh58\\kiowa_mfd1.paa\";\n\t\tpipFov=0.12;\n\t\tpipMono=1;\n"
+                                 "\t\tpipScreen=\"oh58\\kiowa_mfd1.paa\";\n\t\tpipMirror=1;\n\t\tpipFov=0.12;\n\t\tpipMono=1;\n"
                                  "\t\tpipScreenUV[]={0.002,0.002,0.501,0.502};\n"
                                  // (and its pilot's screen, the right screen, the texture's upper right quarter (the
                                  // stock ADI; stretched 4:3 there): the moving map, heading up, the AH-64D's)

@@ -936,6 +936,9 @@ class EntityAI: public Entity
 	virtual void HeliSightLock() {}
 	// (its gunner's reticle drawn over the picture his sight sends the pilot's screen)
 	virtual void DrawPipReticle() {}
+	// (the player's seeker missile's seeker: what it looks at, 0 searching, 1
+	// tracking, 2 locked; drawn in a vehicle's sight, the M6's)
+	virtual void SetSeekerState(EntityAI* target, int state) {}
 	// (its cockpit's screens: on (a helicopter's a few seconds after its rotor is up))
 	virtual bool ScreensPowered() const {return true;}
 	// (where a commander's independent sight looks, the M1A2's CITV: its screen's
@@ -952,6 +955,9 @@ class EntityAI: public Entity
 		Vector3Par travel, float hit) {return hit;}
 	// (a magazine's time between shots as its weapon is now: a jammed autoloader's longer)
 	virtual float ReloadFactor(const Magazine *magazine) const {return 1;}
+	// (a fire control's lead for a round of this weapon, radians to the right of
+	// the line it is fired on: the M1's and the T-80's, put into the gun)
+	virtual float ShellLead(int weapon) const {return 0;}
 	// (where its sight is held, for its cockpit screen's picture; false: free)
 	virtual bool UpdateSightPoint(Vector3Par eye, Vector3 &at) {return false;}
 	// (the pilot's lights key on a sight of his own, the V-80's: true if it took it)

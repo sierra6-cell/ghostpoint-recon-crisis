@@ -794,12 +794,55 @@ void EngineGL33::BlankPip()
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0.015f, 0.018f, 0.018f, 1);
     glClear(GL_COLOR_BUFFER_BIT);
+    // (the screen's panel as it is, only the screen's own part dark: not the
+    // whole object it is painted on, the M1A2's commander's station)
+    DrawPipBack();
+    glBindFramebuffer(GL_FRAMEBUFFER, _pipFbo);
+    {
+        const int dx0 = static_cast<int>(_pipRect[0] * _pipW), dx1 = static_cast<int>(_pipRect[2] * _pipW);
+        const int dyTop = static_cast<int>(_pipRect[1] * _pipH), dyBottom = static_cast<int>(_pipRect[3] * _pipH);
+        glEnable(GL_SCISSOR_TEST);
+        glScissor(dx0, dyTop, std::max(dx1 - dx0, 1), std::max(dyBottom - dyTop, 1));
+        glClearColor(0.015f, 0.018f, 0.018f, 1);
+        glClear(GL_COLOR_BUFFER_BIT);
+        glDisable(GL_SCISSOR_TEST);
+    }
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D, _pipTex);
     glGenerateMipmap(GL_TEXTURE_2D);
     BindFrameRenderTarget();
     glViewport(0, 0, w, h);
     GL33Bind::Invalidate();
+}
+
+void EngineGL33::DrawPipBack()
+{
+    // (the screen's texture itself round it, its panel)
+    if (const unsigned int own = _pipScreen ? static_cast<const TextureGL33*>(_pipScreen)->GetHandle() : 0)
+    {
+        if (!_pipBackProgram)
+        {
+            _pipBackProgram = Build(s_psPipBackGLSL, "pipBack");
+            if (!_pipVao)
+                glGenVertexArrays(1, &_pipVao);
+        }
+        if (_pipBackProgram)
+        {
+            glViewport(0, 0, _pipW, _pipH);
+            Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+            glDisable(GL_BLEND);
+            glDisable(GL_CULL_FACE);
+            glUseProgram(_pipBackProgram);
+            glUniform2f(glGetUniformLocation(_pipBackProgram, "size"), static_cast<float>(_pipW),
+                        static_cast<float>(_pipH));
+            glUniform1f(glGetUniformLocation(_pipBackProgram, "keepAlpha"), _pipKeepAlpha ? 1.0f : 0.0f);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, own);
+            glBindSampler(0, 0);
+            glBindVertexArray(_pipVao);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+        }
+    }
 }
 
 void EngineGL33::CapturePip()
@@ -860,32 +903,7 @@ void EngineGL33::CapturePip()
     glDisable(GL_SCISSOR_TEST);
     glClearColor(0.02f, 0.03f, 0.03f, 1);
     glClear(GL_COLOR_BUFFER_BIT);
-    // (the screen's texture itself round it, its panel)
-    if (const unsigned int own = _pipScreen ? static_cast<const TextureGL33*>(_pipScreen)->GetHandle() : 0)
-    {
-        if (!_pipBackProgram)
-        {
-            _pipBackProgram = Build(s_psPipBackGLSL, "pipBack");
-            if (!_pipVao)
-                glGenVertexArrays(1, &_pipVao);
-        }
-        if (_pipBackProgram)
-        {
-            glViewport(0, 0, _pipW, _pipH);
-            Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
-            glDisable(GL_BLEND);
-            glDisable(GL_CULL_FACE);
-            glUseProgram(_pipBackProgram);
-            glUniform2f(glGetUniformLocation(_pipBackProgram, "size"), static_cast<float>(_pipW),
-                        static_cast<float>(_pipH));
-            glUniform1f(glGetUniformLocation(_pipBackProgram, "keepAlpha"), _pipKeepAlpha ? 1.0f : 0.0f);
-            glActiveTexture(GL_TEXTURE0);
-            glBindTexture(GL_TEXTURE_2D, own);
-            glBindSampler(0, 0);
-            glBindVertexArray(_pipVao);
-            glDrawArrays(GL_TRIANGLES, 0, 3);
-        }
-    }
+    DrawPipBack();
     const int dx0 = static_cast<int>(_pipRect[0] * _pipW), dx1 = static_cast<int>(_pipRect[2] * _pipW);
     const int dyTop = static_cast<int>(_pipRect[1] * _pipH), dyBottom = static_cast<int>(_pipRect[3] * _pipH);
     // the picture shrunk to the screen's pixels, then drawn into its place as a
@@ -919,7 +937,8 @@ void EngineGL33::CapturePip()
     }
     glBindFramebuffer(GL_READ_FRAMEBUFFER, source);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _pipRawFbo);
-    glBlitFramebuffer(x0, 0, x0 + cw, h, 0, 0, rw, rh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
+    // (pipMirror: left for right, as a stock model's screen face shows it)
+    glBlitFramebuffer(x0, 0, x0 + cw, h, _pipMirror ? rw : 0, 0, _pipMirror ? 0 : rw, rh, GL_COLOR_BUFFER_BIT, GL_LINEAR);
     if (_pipTvProgram)
     {
         glBindFramebuffer(GL_FRAMEBUFFER, _pipFbo);

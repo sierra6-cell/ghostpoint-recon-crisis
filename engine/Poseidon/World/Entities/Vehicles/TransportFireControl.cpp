@@ -218,6 +218,15 @@ void Transport::DrawBradleySight(float w, float h, float mil)
         mg = mode && mode->_ammo && !tow && mode->_ammo->_simulation == AmmoShotBullet &&
              strstr(static_cast<const char*>(mode->_ammo->GetName()), "7_6") != nullptr;
     }
+    // (the M6's Stingers: not the TOW's crosshair; the sight's own reticle, the
+    // seeker's marks over it)
+    bool stinger = false;
+    {
+        const int selected = SelectedWeapon();
+        const WeaponModeType* mode = selected >= 0 ? GetWeaponMode(selected) : nullptr;
+        stinger = tow && mode->_ammo->airLock;
+        tow = tow && !stinger;
+    }
     const PackedColor red(Color(1.0f, 0.15f, 0.1f, 1));
     const PackedColor gunColor = thermal ? red : PackedColor(Color(1.0f, 0.93f, 0.55f, 1));
     const PackedColor towColor = thermal ? red : PackedColor(Color(0, 0, 0, 1));
@@ -260,6 +269,10 @@ void Transport::DrawBradleySight(float w, float h, float mil)
             }
         }
     };
+    if (stinger)
+    {
+        DrawStingerMarks(w, h, mil, thermal ? red : gunColor);
+    }
     if (!thermal || !tow)
     {
         // the gun's reticle
@@ -341,7 +354,11 @@ void Transport::DrawBradleySight(float w, float h, float mil)
             DrawLetter(x, top + i * lh * 1.3f, lw, lh, letters[i], text);
         }
     };
-    if (tow)
+    if (stinger)
+    {
+        column(tx - dw * 1.6f, "STG");
+    }
+    else if (tow)
     {
         column(tx - dw * 1.6f, "TOW");
     }
@@ -349,6 +366,69 @@ void Transport::DrawBradleySight(float w, float h, float mil)
     {
         column(tx + 2 * (dw + gap) + dw * 0.9f, mg ? "MG" : "HE");
     }
+}
+
+// The M6's Stinger symbology (its Stinger Vision Module on the ISU, as the
+// Avenger's driven reticle: no drawing of the real one is public): the seeker's
+// search field round the sight's centre (SeekerCircle), dashed; the seeker's
+// mark where it looks, a small diamond on the aircraft it tracks, a box round
+// it once locked; at the top the state (SRCH, TRK, LOCK) and the missiles
+// ready in the pod.
+void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color)
+{
+    const float cx = w * 0.5f, cy = h * 0.5f;
+    const float perRad = mil / MilsToRad;
+    auto line = [&](float x0, float y0, float x1, float y1)
+    {
+        GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), color, color);
+        GEngine->DrawLine(Line2DPixel(x0 + 1, y0, x1 + 1, y1), color, color);
+        GEngine->DrawLine(Line2DPixel(x0, y0 + 1, x1, y1 + 1), color, color);
+    };
+    const float r = EffectTuning::SeekerCircle * (H_PI / 180) * perRad;
+    for (int i = 0; i < 24; i += 2)
+    {
+        const float a0 = 6.2831853f * i / 24, a1 = 6.2831853f * (i + 1) / 24;
+        line(cx + std::cos(a0) * r, cy + std::sin(a0) * r, cx + std::cos(a1) * r, cy + std::sin(a1) * r);
+    }
+    // where the seeker looks: on its target, else the sight's centre
+    float sx = cx, sy = cy;
+    if (const EntityAI* target = _seekerTarget.GetLink(); target && _seekerState > 0 && GScene && GScene->GetCamera())
+    {
+        const Camera& cam = *GScene->GetCamera();
+        const Vector3 to = target->AimingPosition() - cam.Position();
+        const float ahead = to.DotProduct(cam.Direction());
+        if (ahead > 1)
+        {
+            sx = cx + to.DotProduct(cam.DirectionAside()) / ahead * perRad;
+            sy = cy - to.DotProduct(cam.DirectionUp()) / ahead * perRad;
+        }
+    }
+    const float d = 1.2f * mil;
+    line(sx - d, sy, sx, sy - d);
+    line(sx, sy - d, sx + d, sy);
+    line(sx + d, sy, sx, sy + d);
+    line(sx, sy + d, sx - d, sy);
+    if (_seekerState == 2)
+    {
+        const float b = 2.6f * mil;
+        line(sx - b, sy - b, sx + b, sy - b);
+        line(sx + b, sy - b, sx + b, sy + b);
+        line(sx + b, sy + b, sx - b, sy + b);
+        line(sx - b, sy + b, sx - b, sy - b);
+    }
+    // the state, the missiles ready
+    int ready = 0;
+    if (const int selected = SelectedWeapon(); selected >= 0 && selected < NMagazineSlots())
+    {
+        if (const Magazine* magazine = GetMagazineSlot(selected)._magazine)
+        {
+            ready = magazine->_ammo;
+        }
+    }
+    char text[16];
+    snprintf(text, sizeof(text), "%s %d", _seekerState == 2 ? "LOCK" : _seekerState == 1 ? "TRK" : "SRCH", ready);
+    const float lh = h * 0.026f, lw = lh * 0.55f;
+    DrawLabel(cx - std::strlen(text) * lw * 0.72f, cy - h * 0.36f, lw, lh, text, color);
 }
 
 // The TOW's ITAS (fireControl=6; TC 3-22.32): the display's picture, 4:3, the
@@ -486,7 +566,8 @@ void Transport::DrawCitvSight(float w, float h, float gunYaw, float citvYaw, int
     if (thermal)
     {
         const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
-        const float x0 = w * 0.06f, x1 = w * 0.94f, y0 = h * 0.145f, y1 = h * 0.855f, soft = h * 0.04f;
+        // (the picture 4:3 in the middle of any screen: its sides by the height)
+        const float x0 = w * 0.5f - h * 0.587f, x1 = w * 0.5f + h * 0.587f, y0 = h * 0.145f, y1 = h * 0.855f, soft = h * 0.04f;
         for (int step = 0; step < 8; step++)
         {
             const float in = soft * (7 - step) / 8.0f;
@@ -499,23 +580,34 @@ void Transport::DrawCitvSight(float w, float h, float gunYaw, float citvYaw, int
         }
     }
     const PackedColor ink(Color(0.9f, 0.95f, 0.9f, 1));
+    // (on the commander's screen, the picture shrunk to its pixels: thick, larger)
+    const int thick = _pipThick ? 2 : 0;
+    const float big = _pipThick ? 1.8f : 1.0f;
     auto line = [&](float x0, float y0, float x1, float y1)
     {
-        GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink);
+        for (int d = -thick; d <= thick; d++)
+        {
+            GEngine->DrawLine(Line2DPixel(x0 + d, y0, x1 + d, y1), ink, ink);
+            GEngine->DrawLine(Line2DPixel(x0, y0 + d, x1, y1 + d), ink, ink);
+        }
     };
     const float cx = w * 0.5f, cy = h * 0.5f;
     // the cross
-    const float gap = h * 0.012f, arm = h * 0.07f;
+    const float gap = h * 0.012f * big, arm = h * 0.07f * big;
     line(cx - arm, cy, cx - gap, cy);
     line(cx + gap, cy, cx + arm, cy);
     line(cx, cy - arm, cx, cy - gap);
     line(cx, cy + gap, cx, cy + arm);
     // the text
-    const float lh = h * 0.022f, lw = lh * 0.55f;
+    const float lh = h * 0.022f * big, lw = lh * 0.55f;
     auto text = [&](float x, float y, const char* s, bool right)
     {
         const float width = std::strlen(s) * lw * 1.45f;
-        DrawLabel(right ? x - width : x, y, lw, lh, s, ink);
+        for (int d = -thick / 2; d <= thick / 2; d++)
+        {
+            DrawLabel((right ? x - width : x) + d, y, lw, lh, s, ink);
+            DrawLabel((right ? x - width : x), y + d, lw, lh, s, ink);
+        }
     };
     const float left = cx - h * 0.56f, right = cx + h * 0.56f, top = cy - h * 0.32f;
     text(left, top, "CITV", false);
@@ -2578,6 +2670,27 @@ void Transport::DrawHeliGunnerSight(float w, float h, float perRad)
 
 void Transport::DrawPipReticle()
 {
+    // (the M1A2's commander's screen: the CITV's symbology on its picture, or
+    // the gunner's reticle on his sight's, the CITV down)
+    if (const ParamEntry* commander = Type()->_par->FindEntry("pipCommander");
+        commander && static_cast<int>(*commander) != 0 && GScene && GScene->GetCamera())
+    {
+        const float h = GEngine->Height(), w = GEngine->Width();
+        float gunYaw = 0, citvYaw = 0;
+        int mode = 0;
+        _pipThick = true;
+        if (CitvSymbology(gunYaw, citvYaw, mode))
+        {
+            DrawCitvSight(w, h, gunYaw, citvYaw, mode);
+        }
+        else if (CitvBroken())
+        {
+            const float perRad = h * 0.5f / std::max(GScene->GetCamera()->Top(), 0.01f);
+            DrawM32Reticle(w, h, perRad * MilsToRad, perRad);
+        }
+        _pipThick = false;
+        return;
+    }
     if (const ParamEntry* reticle = Type()->_par->FindEntry("pipReticle"); GScene && GScene->GetCamera() && reticle)
     {
         const float h = GEngine->Height(), w = GEngine->Width();
@@ -4431,16 +4544,17 @@ void Transport::DrawFireControl()
     {
         float gunYaw = 0, citvYaw = 0;
         int mode = 0;
+        // (both his sights down, the M1A2's CITV and the gunner's: nothing to see)
+        if (CommanderBlind())
+        {
+            const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+            GEngine->Draw2D(mip, PackedColor(Color(0, 0, 0, 1)), Rect2DAbs(0, 0, GEngine->Width(), GEngine->Height()));
+            return;
+        }
         if (CitvSymbology(gunYaw, citvYaw, mode))
         {
             DrawCitvSight(GEngine->Width(), GEngine->Height(), gunYaw, citvYaw, mode);
             return;
-        }
-        // (the M1A1's, turned in, the gunner's sight's picture through its
-        // extension: round as the gunner's, its dark black through the thermal channel)
-        if (CommanderOverride() == 3 && IsCommanderHidden() && GEngine->GetThermal())
-        {
-            DrawThermalSurround(GEngine->Width(), GEngine->Height());
         }
     }
     if (!HasFireControl() || GWorld->GetCameraType() != CamGunner || GWorld->CameraOn() != this || !GScene ||
@@ -4449,7 +4563,8 @@ void Transport::DrawFireControl()
         return;
     }
     AIUnit* unit = GWorld->FocusOn();
-    if (!unit || unit->GetPerson() != _gunner)
+    // (the commander through the gunner's sight: its reticle as the gunner sees it)
+    if (!unit || (unit->GetPerson() != _gunner && !(unit->GetPerson() == _commander && CommanderInGunnerSight())))
     {
         return;
     }
@@ -4545,6 +4660,28 @@ void Transport::DrawFireControl()
         DrawHeliGunnerSight(w, h, perRad);
         return;
     }
+    DrawM32Reticle(w, h, mil, perRad);
+}
+
+} // namespace Poseidon
+
+namespace Poseidon
+{
+// The player gunner in the TOW's ITAS (fireControl 6): looking at its display,
+// none of the launcher (its eye inside the sight's housing) in the picture
+bool Transport::HidesSelfInOptics() const
+{
+    if (Type()->_fireControl != 6)
+    {
+        return false;
+    }
+    AIUnit* unit = GWorld->FocusOn();
+    return unit && unit->GetPerson() == _gunner;
+}
+// The M1's gunner's sight's reticle (the M32's), the range below it: in his
+// sight, and on the M1A2's commander's screen with its CITV down
+void Transport::DrawM32Reticle(float w, float h, float mil, float perRad)
+{
     // the reticle, drawn back by the lead (the M1A2's: left on the target, the
     // lead in the gun)
     const bool leadInGun = LeadInGun();
@@ -4555,11 +4692,14 @@ void Transport::DrawFireControl()
     {
         // (mils, right and down from the reticle's centre; two pixels thick)
         const Line2DPixel l(cx + x0 * mil, cy + y0 * mil, cx + x1 * mil, cy + y1 * mil);
-        GEngine->DrawLine(l, color, color);
         const bool flat = std::fabs(y1 - y0) < std::fabs(x1 - x0);
-        GEngine->DrawLine(Line2DPixel(l.beg.x + (flat ? 0 : 1), l.beg.y + (flat ? 1 : 0), l.end.x + (flat ? 0 : 1),
-                                      l.end.y + (flat ? 1 : 0)),
-                          color, color);
+        // (two pixels thick; on the commander's screen four)
+        for (int d = _pipThick ? -2 : 0; d <= (_pipThick ? 2 : 1); d++)
+        {
+            GEngine->DrawLine(Line2DPixel(l.beg.x + (flat ? 0 : d), l.beg.y + (flat ? d : 0), l.end.x + (flat ? 0 : d),
+                                          l.end.y + (flat ? d : 0)),
+                              color, color);
+        }
     };
     // the M32's: the cross's arms from 1 to 5 mils, the circle of 1 mil about
     // the aiming point, the ticks above and below (1 to 2 and 4 to 6 mils), the
@@ -4608,19 +4748,4 @@ void Transport::DrawFireControl()
     GEngine->DrawLine(Line2DPixel(sx, sy + sq, sx, sy), color, color);
 }
 
-} // namespace Poseidon
-
-namespace Poseidon
-{
-// The player gunner in the TOW's ITAS (fireControl 6): looking at its display,
-// none of the launcher (its eye inside the sight's housing) in the picture
-bool Transport::HidesSelfInOptics() const
-{
-    if (Type()->_fireControl != 6)
-    {
-        return false;
-    }
-    AIUnit* unit = GWorld->FocusOn();
-    return unit && unit->GetPerson() == _gunner;
-}
 } // namespace Poseidon

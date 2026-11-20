@@ -488,6 +488,12 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         // no orders given with it; turned in, he commands again)
         SwitchToFire(vehicle);
     }
+    else if (vehicleCommander && transport->IsManualFire() && transport->CommanderOverride() == 3)
+    {
+        // (the M1A1's commander firing the gun himself: no orders given, the
+        // gunner's sight his through V, the gun his with the right button)
+        SwitchToFire(vehicle);
+    }
     else if (vehicleCommander)
     {
         SwitchToStrategy(vehicle);
@@ -985,7 +991,9 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         bool comOverride = false, comFiresGun = false;
         if (!isGunner && transport && unit == transport->CommanderUnit() && transport->CommanderOverride() > 0 &&
             transport->IsCommanderHidden() && !(transport->CommanderGunFromInside() && transport->CommanderOverride() >= 2) &&
-            (GWorld->GetCameraType() == CamGunner || std::getenv("GP_TEST_COMLAY")) && !GWorld->HasMap() && GScene && GScene->GetCamera())
+            (GWorld->GetCameraType() == CamGunner ||
+             (GWorld->GetCameraType() == CamInternal && transport->CommanderOverride() == 1) || std::getenv("GP_TEST_COMLAY")) &&
+            !GWorld->HasMap() && GScene && GScene->GetCamera())
         {
             const int mode = transport->CommanderOverride();
             const char* testLay = std::getenv("GP_TEST_COMLAY");   // (tests: held from then)
@@ -996,13 +1004,18 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                                             (testFire && now > std::atof(testFire)));
             // (through the gunner's sight, his own picture the gun's: his aim
             // starts on the gun's line as he takes it)
+            // (from his own view inside, not his sight: where his cursor points)
+            const bool inSight = GWorld->GetCameraType() == CamGunner;
+            // (through the gunner's sight, its picture the gun's own: his cursor
+            // from the gun's line as he takes it, the gun following it)
+            const bool gunnersSight = mode == 3 || transport->CommanderInGunnerSight();
             static bool heldBefore = false;
-            if (mode == 3 && held && !heldBefore)
+            if (gunnersSight && inSight && held && !heldBefore)
             {
                 SetWorldCursor(GScene->GetCamera()->Direction());
             }
             heldBefore = held;
-            Vector3 aim = mode == 3 ? GetWorldCursor() : GScene->GetCamera()->Direction();
+            Vector3 aim = gunnersSight || !inSight ? GetWorldCursor() : GScene->GetCamera()->Direction();
             // (tests: GP_TEST_COMLAYDIR=<x>,<z>, where he aims, level)
             if (const char* testDir = std::getenv("GP_TEST_COMLAYDIR"))
             {
@@ -1635,6 +1648,12 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                         Vector3(std::sin(y) * std::cos(pt), std::sin(pt), std::cos(y) * std::cos(pt))));
                 }
             }
+            // (tests: the gunner's weapon chosen: GP_TEST_WEAPON=<slot>)
+            if (const char* slot = std::getenv("GP_TEST_WEAPON"); slot && vehicle->SelectedWeapon() != std::atoi(slot) &&
+                                                                  std::atoi(slot) < vehicle->NMagazineSlots())
+            {
+                vehicle->SelectWeapon(std::atoi(slot));
+            }
             // (tests: the gunner tracking the nearest other vehicle, his aim on its
             // middle every frame: GP_TEST_TRACK=1)
             if (std::getenv("GP_TEST_TRACK") && GScene && GScene->GetCamera())
@@ -1654,6 +1673,11 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                 if (nearest)
                 {
                     SetCursorDirection((nearest->Position() + VUp * 1.2f - eye).Normalized());
+                    if (std::getenv("GPDBG_SHELLPATH"))
+                    {
+                        LOG_INFO(AI, "GPDBG target {:.3f} at {:.2f} {:.2f} {:.2f}", Glob.time.toFloat(),
+                                 nearest->Position().X(), nearest->Position().Y(), nearest->Position().Z());
+                    }
                 }
                 static float logged = -10;
                 if (Glob.time.toFloat() - logged > 1)
@@ -1800,11 +1824,14 @@ void InGameUI::SeekerLock(EntityAI* vehicle, AIUnit* unit, const TargetList& vis
     const AmmoType* ammo = mode ? mode->_ammo : nullptr;
     const Magazine* magazine = weapon >= 0 ? vehicle->GetMagazineSlot(weapon)._magazine : nullptr;
     const Camera* camera = GScene ? GScene->GetCamera() : nullptr;
-    if (!ammo || !ammo->airLock || !magazine || magazine->_ammo <= 0 || !dyn_cast<Man>(vehicle) || !camera)
+    // (shouldered, or a vehicle's: the M6's Stingers, its gunner in his sight)
+    const bool seekerSight = dyn_cast<Man>(vehicle) || GWorld->GetCameraType() == CamGunner;
+    if (!ammo || !ammo->airLock || !magazine || magazine->_ammo <= 0 || !seekerSight || !camera)
     {
         _seekerOn = nullptr;
         _seekerLocked = nullptr;
         SeekerTone(0);
+        vehicle->SetSeekerState(nullptr, 0);
         return;
     }
     const EntityType* air = GWorld->Preloaded(VTypeAir);
@@ -1883,6 +1910,7 @@ void InGameUI::SeekerLock(EntityAI* vehicle, AIUnit* unit, const TargetList& vis
                  _seekerLocked ? ", locked" : _seekerOn ? ", tracking" : "");
     }
     SeekerTone(_seekerLocked ? 2 : _seekerOn ? 1 : 0);
+    vehicle->SetSeekerState(_seekerLocked ? _seekerLocked.GetLink() : _seekerOn.GetLink(), _seekerLocked ? 2 : _seekerOn ? 1 : 0);
 }
 
 void InGameUI::SwitchToStrategy(EntityAI* vehicle)

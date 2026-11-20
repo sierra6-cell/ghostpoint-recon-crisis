@@ -2028,7 +2028,8 @@ bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, 
     // so that it comes down onto the sight line there
     const MagazineSlot& slot = GetMagazineSlot(weapon);
     const float sightRange = slot._weapon ? SightRangeFor(slot._weapon) : 0;
-    if (type && !type->irLock && !type->laserLock && !type->manualControl && sightRange > 0 && QIsManual() &&
+    // (not a guided missile, a seeker's like the M6's Stinger: steered, not lobbed)
+    if (type && !type->irLock && !type->laserLock && !type->manualControl && type->maxControlRange < 1 && sightRange > 0 && QIsManual() &&
         GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && GScene && GScene->GetCamera())
     {
         const float speed = std::max(wSpeed.Size(), 1.0f);
@@ -2060,6 +2061,10 @@ bool EntityAI::FireMissile(int weapon, Vector3Par offset, Vector3Par direction, 
     shot->SetOrient(wDirection, VUp);
     shot->SetSpeed(_speed + wSpeed);
     shot->SetPosition(PositionModelToWorld(offset));
+    if (std::getenv("GPDBG_MISSILEPATH"))
+    {
+        LOG_INFO(AI, "GPDBG launch model dir {:.2f} {:.2f} {:.2f} world {:.2f} {:.2f} {:.2f} speed {:.1f} {:.1f} {:.1f} shot dir {:.2f} {:.2f} {:.2f}", direction.X(), direction.Y(), direction.Z(), wDirection.X(), wDirection.Y(), wDirection.Z(), wSpeed.X(), wSpeed.Y(), wSpeed.Z(), shot->Direction().X(), shot->Direction().Y(), shot->Direction().Z());
+    }
     GLOB_WORLD->AddFastVehicle(shot);
 
     if (GWorld->GetMode() == GModeNetware)
@@ -2156,6 +2161,16 @@ bool EntityAI::FireShell(int weapon, Vector3Par offset, Vector3Par direction, Ta
                          d[0], d[1], d[2]);
             }
             wDirection = Vector3(d[0], d[1], d[2]);
+        }
+    }
+    // (the fire control's lead, the M1's and the T-80's: the round turned off the
+    // line it was laid on, to the right by the lead, as its yaw is measured)
+    if (const float lead = ShellLead(weapon); lead != 0)
+    {
+        Vector3 right = VUp.CrossProduct(wDirection);
+        if (right.SquareSize() > 1e-6f)
+        {
+            wDirection = (wDirection + right.Normalized() * lead).Normalized();
         }
     }
     shot->SetOrient(wDirection, VUp);

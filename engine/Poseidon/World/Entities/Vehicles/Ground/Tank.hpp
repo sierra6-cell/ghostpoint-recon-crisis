@@ -433,6 +433,8 @@ class Tank: public TankOrCar
 	// is at his machine gun; out of the hatch, at the gun, by his cupola)
 	bool CitvPrimary() const;
 	bool CitvSymbology(float& gunYaw, float& citvYaw, int& mode) const override;
+	bool CommanderInGunnerSight() const override;
+	bool CommanderBlind() const override;
 	Vector3 GetCitvDirection() const override;
 	bool PipSightWorks() const override;
 	bool CommanderOpticsCamera(Matrix4& transf) const override;

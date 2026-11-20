@@ -433,6 +433,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         GEngine->SetPipScreenRect(0, 0, 1, 1);
     }
     GEngine->SetPipKeepAlpha(par.FindEntry("pipKeepAlpha") && static_cast<int>(par >> "pipKeepAlpha") != 0);
+    GEngine->SetPipMirror(par.FindEntry("pipMirror") && static_cast<int>(par >> "pipMirror") != 0);
     if (const ParamEntry* res = par.FindEntry("pipResolution"); res && res->GetSize() >= 2)
     {
         GEngine->SetPipScreenResolution((*res)[0], (*res)[1]);

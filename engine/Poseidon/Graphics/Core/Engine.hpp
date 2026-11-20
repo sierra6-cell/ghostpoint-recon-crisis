@@ -989,6 +989,9 @@ class Engine : public IGraphicsEngine
     // A-10's panel with its instruments' holes)
     bool _pipKeepAlpha = false;
     void SetPipKeepAlpha(bool keep) { _pipKeepAlpha = keep; }
+    // (the picture turned left for right: a stock model's screen face mapped mirrored)
+    bool _pipMirror = false;
+    void SetPipMirror(bool mirror) { _pipMirror = mirror; }
     float _pipTint[3] = {1, 1, 1};
     void SetPipTint(float r, float g, float b) { _pipTint[0] = r, _pipTint[1] = g, _pipTint[2] = b; }
     /// The view inside the circle is bent at its rim like a lens's. `tubeNoise`

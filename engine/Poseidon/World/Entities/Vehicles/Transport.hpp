@@ -911,7 +911,16 @@ protected:
 	// bearings off the hull's front, radians to the right; mode 0 scanning, 1
 	// designating (the gun slewing to his line), 2 the gun on it)
 	virtual bool CitvSymbology(float& gunYaw, float& citvYaw, int& mode) const {return false;}
+	// (the commander looking through the gunner's sight, its picture and reticle
+	// as the gunner has them, laid by the gunner: the M1A1's with manual fire on,
+	// the M1A2's with its CITV down; blind, the M1A2's with both down)
+	virtual bool CommanderInGunnerSight() const {return false;}
+	virtual bool CommanderBlind() const {return false;}
 	void DrawCitvSight(float w, float h, float gunYaw, float citvYaw, int mode);
+	void DrawM32Reticle(float w, float h, float mil, float perRad);
+	void SetSeekerState(EntityAI* target, int state) override {_seekerTarget = target; _seekerState = target ? state : 0;}
+	OLink<EntityAI> _seekerTarget;
+	int _seekerState = 0;
 	bool IsManualFire() const {return _manualFire;}
 
 	bool IsProxyHidden() const {return IsCommanderHidden();}
@@ -1142,6 +1151,7 @@ protected:
 	bool LeadInGun() const;
 	// (the gun's lead now, radians to the right of where the sight is laid)
 	float GunLead() const {return LeadInGun() ? _fcLeadX : 0;}
+	float ShellLead(int weapon) const override {return weapon == SelectedWeapon() ? GunLead() : 0;}
 	bool HasFireControl() const override;
 	bool CanLase() const override;
 	// the range last lased, when (the AH-1F's display: L)
@@ -1163,6 +1173,7 @@ protected:
 	bool FireControlRate(float over, float &yawRate, float &pitchRate) const;
 	void FireControlRound(float &speed, float &drag) const;
 	void DrawBradleySight(float w, float h, float mil);
+	void DrawStingerMarks(float w, float h, float mil, PackedColor color);
 	void DrawVulcanSight(float w, float h, float mil, float perRad);
 	void DrawPZ2Sight(float w, float h, float mil, float perRad);
 	void DrawITASSight(float w, float h);

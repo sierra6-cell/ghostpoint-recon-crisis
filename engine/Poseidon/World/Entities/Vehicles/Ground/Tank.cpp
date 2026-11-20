@@ -315,7 +315,7 @@ Matrix4 Tank::InsideCamera(CameraType camType) const
     // cradle now stands in front of; the CITV the M1A2's while it works)
     const ParamEntry* sightAtGun = Type()->_par->FindEntry("commanderSightAtGun");
     const bool inAtGun = sightAtGun && static_cast<int>(*sightAtGun) != 0 && IsCommanderHidden() &&
-                         CommanderGunSlot() >= 0 && !CitvPrimary();
+                         CommanderGunSlot() >= 0 && !CitvPrimary() && !CommanderInGunnerSight();
     if (camType == CamGunner && focus && focus->GetPerson() == _commander && (CommanderOutAtGun() || inAtGun) &&
         Type()->_comGunDir.SquareSize() > 0.5f)
     {
@@ -359,6 +359,15 @@ void Tank::LimitVirtual(CameraType camType, float& heading, float& dive, float& 
             break;
         }
     */
+    // (the commander through the gunner's sight: its own fields, laid where the
+    // gunner lays it, not turned by him)
+    if (camType == CamGunner && GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _commander &&
+        CommanderInGunnerSight())
+    {
+        Type()->_viewGunner.LimitVirtual(camType, heading, dive, fov);
+        heading = dive = 0;
+        return;
+    }
     base::LimitVirtual(camType, heading, dive, fov);
 }
 
