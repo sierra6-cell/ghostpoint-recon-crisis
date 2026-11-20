@@ -1106,6 +1106,7 @@ class Man : public Person
     const BlendAnimSelections& GetHead(BlendAnimSelections& tgt) const;
 
     float VisibleMovement() const override;
+    float StanceSize() const override;
     float Audible() const override;
     float GetHidden() const override;
 

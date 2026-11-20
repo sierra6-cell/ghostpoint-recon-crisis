@@ -688,6 +688,7 @@ class EngineGL33 : public Engine
     void SetShadowMapTuning(const ShadowMapTuning& tuning) override { _shadowTuning = tuning; }
     void SetShadowMapSunFactor(float f) override { _shadowSunFactor = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f); }
     static constexpr int kShadowCascades = 4;
+    void DrawGrass(const GrassFrame& frame) override;
     void RenderShadowDepthScene(const float* lightVPs, const float* splitViewDist, const float* camFwd3,
                                 int numCascades, int omniCount, int res, const ShadowCasterSet& casters) override;
     bool DumpShadowMap(const char* path) override;
@@ -948,6 +949,12 @@ class EngineGL33 : public Engine
     FrameState BuildFrameState(Camera* camera, LightSun* sun, int bias, const Color& fogColor, bool sunEnabled);
     PassState BuildPassState(const FrameState& frame, Poseidon::PassId passId);
     void UploadVSWorldMatrix(const float worldMatrix[16]);
+    // grass: a program of its own vertex shader with the lit pixel shader, and
+    // the pixel shader's constants kept round its draws
+    static constexpr int kPSConstantFloats = 108;
+    unsigned LinkWithNormalPixelShader(const char* vsSource, const char* name);
+    void SavePSConstants(float out[kPSConstantFloats]) const;
+    void LoadPSConstants(const float in[kPSConstantFloats]);
     void UploadVSMaterialConstants(const Poseidon::TLMaterial& mat, bool sunEnabled);
     void UploadVSLights(const LightList& lights, const Poseidon::TLMaterial& mat, float nightEffect);
     void UploadVSTexGenConstants(TexGenMode mode);

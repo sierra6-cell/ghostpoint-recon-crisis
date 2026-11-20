@@ -843,6 +843,31 @@ class Engine : public IGraphicsEngine
         float casterLodBias = 3.0f;
     };
 
+    /// Ground clutter (grass): a camera-centred grid of the ground under the
+    /// grass, `size`x`size` texels of `cell` metres from world (originX,
+    /// originZ), four floats each: surface height (m), cover (0..1), blade
+    /// height (m), tint (0 green .. 1 straw). `version` changes whenever the
+    /// texels do. The backend grows instanced blade clumps on it out to `range`
+    /// metres, swaying with the vegetation's wind and blasts.
+    struct GrassFrame
+    {
+        const float* texels = nullptr;
+        int size = 0;
+        float cell = 1;
+        float originX = 0, originZ = 0;
+        unsigned version = 0;
+        float range = 0;
+        float sunDiffuse[3] = {0, 0, 0};
+        float ambient[3] = {0, 0, 0};
+        float windX = 0, windZ = 0; // the wind (m/s), for the blades' sway
+        float time = 0;             // the game's clock (s)
+    };
+    virtual void DrawGrass(const GrassFrame& /*frame*/) {}
+    /// How far grass is drawn (m; 0 none) — from the Terrain Detail tier.
+    void SetGrassRange(float metres) { _grassRange = metres; }
+    float GetGrassRange() const { return _grassRange; }
+    float _grassRange = 45;
+
     /// Shadow-map (depth-buffer) shadows — durable replacement for the projected
     /// path. Default OFF; enabling it makes the
     /// scene render a depth pass from the sun and the lit shaders sample it.

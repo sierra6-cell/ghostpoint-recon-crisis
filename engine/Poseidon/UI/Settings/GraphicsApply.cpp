@@ -3,6 +3,7 @@
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp> // pulls Engine + extern GEngine
 #include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/Terrain/GroundClutterModel.hpp>
 
 namespace Poseidon
 {
@@ -126,6 +127,8 @@ void ApplyGraphicsConfigToEngine(const GraphicsConfig& cfg)
         t.cascadeCount = sp.cascadeCount;
         t.distanceCoef = sp.distanceCoef;
         GEngine->SetShadowMapTuning(t);
+        // grass drawn out to a range set by Terrain Detail (none on Low)
+        GEngine->SetGrassRange(GroundClutter::DrawRangeForTerrainTier(static_cast<int>(cfg.terrainDetail)));
     }
     gUserFpsCap = cfg.fpsCap;
 }

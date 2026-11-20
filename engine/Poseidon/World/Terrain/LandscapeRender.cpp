@@ -16,6 +16,7 @@
 #include <Poseidon/World/Terrain/TerrainProfile.hpp>
 
 #include <Poseidon/World/Terrain/LandscapeShared.hpp>
+#include <Poseidon/World/Terrain/GroundClutter.hpp>
 
 #include <mutex>
 #include <float.h>
@@ -1582,6 +1583,13 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
 #endif
 #endif
     GEngine->FlushQueues();
+
+    // grass round the camera, after the opaque objects (and this frame's sun
+    // shadow depth pass) and before the alpha ones, which test against it
+    if (!ENGINE_CONFIG.noLandscape)
+    {
+        GroundClutter::DrawForScene(*this, scene);
+    }
 
     // draw alpha objects and shadows
     scene.DrawObjectsAndShadowsPass2();
