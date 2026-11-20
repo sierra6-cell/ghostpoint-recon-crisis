@@ -1,3 +1,4 @@
+#include <Poseidon/World/Terrain/GroundClutter.hpp>
 #include <Poseidon/AI/GhostReconVoice.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -980,6 +981,8 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         }
         float delayCoef = 1;
         float hidden = ai->GetHidden(); // 1 = fully visible; lower = concealed
+        // lying (or crouched) in long grass, seen low across it
+        hidden *= GroundClutter::HiddenFactor(this, ai, ai->Position().Distance(Position()));
         // camouflage pattern is less effective at close range
         const float patternFullDistance = 60;
         if (dist2 < Square(patternFullDistance) && hidden < 1)

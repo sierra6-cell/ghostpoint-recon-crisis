@@ -897,6 +897,48 @@ void EngineGL33::UploadPSConstant(int reg, const float* data)
     FlushPSConstants();
 }
 
+// Grass (EngineGL33_Grass.cpp): its own vertex shader with the lit pixel
+// shader everything else uses, so fog, shadow maps, night eye and FLIR treat
+// it like the rest of the scene.
+unsigned EngineGL33::LinkWithNormalPixelShader(const char* vsSource, const char* name)
+{
+    GLuint vs = CompileGLShader(GL_VERTEX_SHADER, vsSource, name);
+    GLuint fs = CompileGLShader(GL_FRAGMENT_SHADER, s_psNormalGLSL, "psNormal");
+    GLuint prog = (vs && fs) ? LinkGLProgram(vs, fs, name) : 0;
+    if (vs)
+        glDeleteShader(vs);
+    if (fs)
+        glDeleteShader(fs);
+    if (!prog)
+        return 0;
+    GLuint psBlock = glGetUniformBlockIndex(prog, "PSConstants");
+    if (psBlock != GL_INVALID_INDEX)
+        glUniformBlockBinding(prog, psBlock, 1);
+    GLint prev = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prev);
+    glUseProgram(prog);
+    GLint loc0 = glGetUniformLocation(prog, "tex0");
+    if (loc0 >= 0)
+        glUniform1i(loc0, 0);
+    GLint locShadow = glGetUniformLocation(prog, "shadowMap");
+    if (locShadow >= 0)
+        glUniform1i(locShadow, 2);
+    glUseProgram(static_cast<GLuint>(prev));
+    return prog;
+}
+
+void EngineGL33::SavePSConstants(float out[kPSConstantFloats]) const
+{
+    static_assert(sizeof(s_psShadow) == kPSConstantFloats * sizeof(float));
+    memcpy(out, s_psShadow, sizeof(s_psShadow));
+}
+
+void EngineGL33::LoadPSConstants(const float in[kPSConstantFloats])
+{
+    memcpy(s_psShadow, in, sizeof(s_psShadow));
+    FlushPSConstants();
+}
+
 // Compiled VS objects (GLuint shader IDs, reused across programs)
 static GLuint s_vsScreenObj = 0;
 static GLuint s_vsTransformObj = 0;
