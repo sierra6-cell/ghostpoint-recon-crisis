@@ -15197,7 +15197,9 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
         const auto bytes = MLODW::WriteMlod(out);
         std::ofstream(data3d / (file + ".p3d"), std::ios::binary | std::ios::trunc)
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-        GWreckThings += "\tclass GR_Wreck_" + model + "_" + part.name + ": Thing\n\t{\n\t\tscope=1;\n\t\tmodel=\"" + file +
+        // (reversed as the vehicles are (All's 1): Thing's own 0 turned the part
+        // about, the turret thrown off facing back from where it stood)
+        GWreckThings += "\tclass GR_Wreck_" + model + "_" + part.name + ": Thing\n\t{\n\t\tscope=1;\n\t\treversed=1;\n\t\tmodel=\"" + file +
                         "\";\n\t\tdisplayName=\"Wreck\";\n\t\ttimeToLive=1800;\n\t\tcharred=1;\n\t};\n";
         std::cout << "  " << model << ": its wreck's " << Lower(part.name) << " (" << out.front().faces.size()
                   << " faces, " << static_cast<int>(mass) << " kg)" << std::endl;

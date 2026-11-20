@@ -391,6 +391,15 @@ void TankOrCar::ShedWreckParts()
             }
             body->SetAngMomentum(MomentumFor(*body, turn * spin));
         }
+        // (tests: shed where it stood, not thrown: GPDBG_NOTHROW)
+        if (std::getenv("GPDBG_NOTHROW"))
+        {
+            thing->SetSpeed(VZero);
+            if (Vehicle* body = dyn_cast<Vehicle>(thing.GetRef()))
+            {
+                body->SetAngMomentum(VZero);
+            }
+        }
         GWorld->AddAnimal(thing);
         LOG_INFO(AI, "{}: its wreck sheds {}", (const char*)GetDebugName(), (const char*)part.thing);
     }
