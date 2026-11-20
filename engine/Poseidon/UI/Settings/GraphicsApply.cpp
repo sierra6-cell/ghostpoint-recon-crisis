@@ -32,6 +32,27 @@ float TerrainGridForTier(GraphicsConfig::Tier tier)
     }
 }
 
+ShadowTierParams ShadowParamsForTier(GraphicsConfig::Tier tier)
+{
+    ShadowTierParams p;
+    switch (tier)
+    {
+        case GraphicsConfig::TierOff:
+            p.enabled = false;
+            break;
+        case GraphicsConfig::TierLow:
+            p = {true, 1024, 3, 0.6f};
+            break;
+        case GraphicsConfig::TierMedium:
+            p = {true, 2048, 4, 0.8f};
+            break;
+        default: // High and above
+            p = {true, 2048, 4, 1.0f};
+            break;
+    }
+    return p;
+}
+
 namespace
 {
 // Tier → projected-screen-size multiplier for LOD selection.  Low
@@ -96,6 +117,15 @@ void ApplyGraphicsConfigToEngine(const GraphicsConfig& cfg)
         GEngine->SetRenderScale(cfg.renderScale);
         GEngine->SetMsaaSamples(cfg.msaaSamples);
         GEngine->SetMultitexturing(cfg.multitexturing);
+        // Sun shadows from depth maps (sharp, steady, leaf-shaped under trees)
+        // instead of the old projected ones, sized by the Shadow Quality tier.
+        const ShadowTierParams sp = ShadowParamsForTier(cfg.shadowQuality);
+        Engine::ShadowMapTuning t = GEngine->GetShadowMapTuning();
+        t.enabled = sp.enabled;
+        t.resolution = sp.resolution;
+        t.cascadeCount = sp.cascadeCount;
+        t.distanceCoef = sp.distanceCoef;
+        GEngine->SetShadowMapTuning(t);
     }
     gUserFpsCap = cfg.fpsCap;
 }
