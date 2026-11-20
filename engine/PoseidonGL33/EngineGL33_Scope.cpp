@@ -541,8 +541,10 @@ void EngineGL33::ApplyThermal()
     glBindVertexArray(_thermalVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
 
-    // what is drawn after it (the sight's overlay, the HUD) is not warm
+    // what is drawn after it (the sight's overlay, the HUD) is not warm, nor
+    // brightened by its gain
     SetThermalApplied(true);
+    UpdateEyeAccommodation();
     const float off[4] = {0, 0, 0, 0};
     memcpy(_psConstants.thermal, off, sizeof(off));
     UploadPSConstant(PSConstants::SlotThermal, _psConstants.thermal);

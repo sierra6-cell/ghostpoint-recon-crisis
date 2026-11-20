@@ -575,6 +575,30 @@ bool Tank::CitvPrimary() const
     return Type()->_hasCitv && !CitvBroken() && IsCommanderHidden() && !CommanderGunFromInside();
 }
 
+bool Tank::CitvSymbology(float& gunYaw, float& citvYaw, int& mode) const
+{
+    if (!CitvPrimary())
+    {
+        return false;
+    }
+    // (both in the hull's frame, its front +z, its right +x)
+    const Vector3 gun = TurretTransform().Rotate(Type()->_mainTurret._dir);
+    const Vector3 citv = CitvTransform().Rotate(Type()->_citvTurret._dir);
+    gunYaw = std::atan2(gun.X(), gun.Z());
+    citvYaw = std::atan2(citv.X(), citv.Z());
+    float off = gunYaw - citvYaw;
+    while (off > H_PI)
+    {
+        off -= 2 * H_PI;
+    }
+    while (off < -H_PI)
+    {
+        off += 2 * H_PI;
+    }
+    mode = !_comLay ? 0 : (std::fabs(off) < 0.015f ? 2 : 1);
+    return true;
+}
+
 Vector3 Tank::GetCitvDirection() const
 {
     if (!Type()->_hasCitv)

@@ -2039,6 +2039,7 @@ void TransportType::Load(const ParamEntry& par)
     GET_PAR(ejectDeadCargo);
 
     GET_PAR(hideWeaponsDriver);
+    _driverHideSelf = par.FindEntry("driverHideSelf") && static_cast<int>(par >> "driverHideSelf") != 0;
     GET_PAR(hideWeaponsGunner);
     GET_PAR(hideWeaponsCommander);
     GET_PAR(hideWeaponsCargo);

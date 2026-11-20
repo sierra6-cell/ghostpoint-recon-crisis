@@ -538,6 +538,9 @@ class TransportType: public VehicleType
 	bool _ejectDeadCargo;
 
 	bool _hideWeaponsDriver;
+	// (the driver's own body not drawn in his own inside view, config
+	// driverHideSelf: the M1s', his legs up in his periscopes' band)
+	bool _driverHideSelf = false;
 	bool _hideWeaponsGunner;
 	bool _hideWeaponsCommander;
 	bool _hideWeaponsCargo;
@@ -904,6 +907,11 @@ protected:
 	// (the M1's loader struck: the gunner gone to load, the commander at the gun)
 	virtual bool CommanderHasTurret() const {return false;}
 	virtual bool GunnerLoading() const {return false;}
+	// (the M1A2's commander looking through his CITV: the gun's and the CITV's
+	// bearings off the hull's front, radians to the right; mode 0 scanning, 1
+	// designating (the gun slewing to his line), 2 the gun on it)
+	virtual bool CitvSymbology(float& gunYaw, float& citvYaw, int& mode) const {return false;}
+	void DrawCitvSight(float w, float h, float gunYaw, float citvYaw, int mode);
 	bool IsManualFire() const {return _manualFire;}
 
 	bool IsProxyHidden() const {return IsCommanderHidden();}

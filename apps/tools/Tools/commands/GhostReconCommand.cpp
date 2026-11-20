@@ -11558,6 +11558,12 @@ struct EditedExtras
     };
     std::vector<Collider> colliders = {};
     std::string collidersIn = {};
+    // (stock proxies raised, by a part of their names, in every LOD: the M1A2's
+    // commander, sitting higher in his new cupola)
+    std::vector<std::pair<std::string, float>> proxyLift = {};
+    // (the first LOD's hull, turret and crew left out, put into this inside view:
+    // the M1s' driver's, 1100, its glacis over his feet)
+    float hullInView = 0;
 };
 
 // (an edited vehicle's pictures converted: "<model>|<picture's file name>", lower
@@ -12475,6 +12481,90 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         std::cout << "  " << label << ": the view " << extras->outsideNormals[v] << ": " << turned
                   << " outside faces lit from outside" << std::endl;
     }
+    // the hull outside in an inside view (the M1s' driver's, 1100: the glacis he
+    // sees through his periscope; the stock view has none): the first LOD's
+    // faces but the turret's and the crew's (his own hatch closed over him)
+    if (extras && replaced > 0 && extras->hullInView > 0)
+    {
+        MLOD::WriterLod* view = nullptr;
+        const MLOD::WriterLod* first = nullptr;
+        for (auto& lod : lods)
+        {
+            view = std::fabs(lod.resolution - extras->hullInView) < 1 ? &lod : view;
+            first = !first && lod.resolution < 900 ? &lod : first;
+        }
+        if (view && first)
+        {
+            std::vector<char> moving(first->faces.size(), 0);
+            for (const auto& sel : first->selections)
+            {
+                const std::string name = Lower(sel.name);
+                const bool skip = name.rfind("otoc", 0) == 0 || name.rfind("proxy:", 0) == 0 || name.rfind("osa", 0) == 0;
+                for (size_t f = 0; skip && f < sel.faces.size() && f < moving.size(); f++)
+                {
+                    moving[f] |= sel.faces[f] ? 1 : 0;
+                }
+            }
+            std::map<int, int> pointMap;
+            int faces = 0;
+            for (size_t f = 0; f < first->faces.size(); f++)
+            {
+                if (moving[f])
+                {
+                    continue;
+                }
+                MLOD::WriterFace face = first->faces[f];
+                for (auto& vx : face.vertices)
+                {
+                    auto it = pointMap.find(vx.point);
+                    if (it == pointMap.end())
+                    {
+                        view->points.push_back(first->points[vx.point]);
+                        it = pointMap.emplace(vx.point, static_cast<int>(view->points.size()) - 1).first;
+                    }
+                    vx.point = it->second;
+                    view->normals.push_back(vx.normal < static_cast<int>(first->normals.size()) ? first->normals[vx.normal]
+                                                                                               : MLOD::WriterLod::Normal{});
+                    vx.normal = static_cast<int>(view->normals.size()) - 1;
+                }
+                view->faces.push_back(std::move(face));
+                faces++;
+            }
+            for (auto& sel : view->selections)
+            {
+                sel.pointWeights.resize(view->points.size(), 0.0f);
+                sel.faces.resize(view->faces.size(), false);
+            }
+            std::cout << "  " << label << ": the hull outside in the view " << extras->hullInView << " (" << faces
+                      << " faces)" << std::endl;
+        }
+    }
+    // stock proxies raised (config proxyLift), in every LOD, the inside views' too
+    for (const auto& [part, liftBy] : extras ? extras->proxyLift : std::vector<std::pair<std::string, float>>{})
+    {
+        const float by = liftBy;
+        int moved = 0;
+        for (auto& lod : lods)
+        {
+            for (const auto& sel : lod.selections)
+            {
+                const std::string name = Lower(sel.name);
+                if (name.rfind("proxy:", 0) != 0 || name.find(part) == std::string::npos)
+                {
+                    continue;
+                }
+                for (size_t p = 0; p < sel.pointWeights.size() && p < lod.points.size(); p++)
+                {
+                    if (sel.pointWeights[p] > 0)
+                    {
+                        lod.points[p].y += by;
+                    }
+                }
+                moved++;
+            }
+        }
+        std::cout << "  " << label << ": " << moved << " proxies " << part << " raised " << by << " m" << std::endl;
+    }
     // an inside view's objects (the M1A2's commander's screens): into the stock
     // view of their resolution, placed as the importer put that view (its own
     // mesh's box against the stock view's), their own selections
@@ -13294,7 +13384,11 @@ const EditedExtras M1A1Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenve
                               {},
                               false,
                               {},
-                              {1100.0f}};
+                              {1100.0f},
+                              {},
+                              {},
+                              {},
+                              1100.0f};
 // The M1A2 (m1a2_abrams.blend): its cupola one object with the M2's mount,
 // turning (its hatch opening on it), the M2 as the M1A1's; the CITV's head on
 // the turret roof turning on its own (OtocCitv about OsaCitv: CitvTurret); his station's two
@@ -13317,7 +13411,11 @@ const EditedExtras M1A2Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenve
                               {},
                               false,
                               {},
-                              {1100.0f}};
+                              {1100.0f},
+                              {},
+                              {},
+                              {{"commanderout", 0.3f}},
+                              1100.0f};
 
 // The M577 command post (m577_Command.blend, from the M113 ambulance): two whole
 // vehicles, stowed (driven) and deployed (the tent, the net, the mast, the
@@ -24441,6 +24539,9 @@ void SetupMod(CLI::App& gr)
                                      "\t\tcommanderOverride=3;\n"
                                      // (its GAS: the gunner's backup, his primary sight shot away)
                                      "\t\tauxiliarySight=1;\n"
+                                     // (its driver's own legs not drawn in his inside view: up in
+                                     // his periscopes' band, where the glacis is)
+                                     "\t\tdriverHideSelf=1;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n" << tankView
                                   << (GM1A1Built ? "\t\tmodel=\"gr_m1a1\";\n" + cupolaM2 : std::string()) << "\t};\n";

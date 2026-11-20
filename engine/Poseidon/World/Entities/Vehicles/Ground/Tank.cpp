@@ -293,6 +293,9 @@ float Tank::MortarSplashIn() const
     return Type()->_highAngle && _splashAt >= 0 ? _splashAt - Glob.time.toFloat() : -1000;
 }
 
+// (the M1s' cupola sight, turned in: under its M2's line, out of the gun's way)
+constexpr float GunSightDrop = 0.2f;
+
 Matrix4 Tank::InsideCamera(CameraType camType) const
 {
     // (the commander out at his machine gun, aiming: his eye behind its sight,
@@ -323,7 +326,11 @@ Matrix4 Tank::InsideCamera(CameraType camType) const
         side = side.SquareSize() > 1e-6f ? side.Normalized() : VAside;
         const Vector3 up = dir.CrossProduct(side).Normalized();
         Matrix4 transf;
-        transf.SetPosition(obs.FastTransform(type->_comGunPos - dir * 1.1f + up * 0.13f));
+        // (out, his eye behind the gun's own sights; in, the cupola's sight under
+        // the gun, looking out beneath it)
+        const Vector3 eye = CommanderOutAtGun() ? type->_comGunPos - dir * 1.1f + up * 0.13f
+                                                : type->_comGunPos - dir * 0.5f - up * GunSightDrop;
+        transf.SetPosition(obs.FastTransform(eye));
         transf.SetDirectionAndUp(obs.Rotate(dir), obs.Rotate(up));
         return transf;
     }

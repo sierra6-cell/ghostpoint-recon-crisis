@@ -315,7 +315,9 @@ void Engine::InitDraw(bool clear, PackedColor color)
 
 void Engine::UpdateEyeAccommodation()
 {
-    _accomodateEye = _thermal ? _thermalGain : _nightVision ? _nightVisionTint : HWhite;
+    // (the thermal sight's gain on its picture alone: not on what is drawn
+    // over it once it is made, the sight's surround, the HUD)
+    _accomodateEye = _thermal && !_thermalApplied ? _thermalGain : _nightVision ? _nightVisionTint : HWhite;
     _accomodateEye = _accomodateEye * _usrBrightness;
     _accomodateEye.SetA(1);
 }

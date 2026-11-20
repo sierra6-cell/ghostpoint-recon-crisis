@@ -1952,6 +1952,12 @@ PackedColor Transport::GetOpticsColor(Person* person)
     }
     else if (person == _commander)
     {
+        // (out at his machine gun, its own sights: their picture as it is, not
+        // tinted the colour of his periscope's)
+        if (CommanderOutAtGun() && Type()->_commanderGunOpticsModel)
+        {
+            return PackedWhite;
+        }
         return Type()->_commanderOpticsColor;
     }
     return PackedBlack;
@@ -2591,7 +2597,11 @@ void Transport::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& trans
 
     const TransportType* type = Type();
     const LevelProxies& proxies = type->_proxies[level];
-    if (_driver && proxies._driverProxy.Present() && !(external && IsDriverHidden()))
+    // (not the driver himself in his own inside view, where his body is in the
+    // way of his periscopes (config driverHideSelf))
+    const bool ownDriverView = type->_driverHideSelf && _shape->IsSpecLevel(level, VIEW_PILOT) &&
+                               GWorld->CameraOn() == this && _driver == GWorld->PlayerOn();
+    if (_driver && proxies._driverProxy.Present() && !(external && IsDriverHidden()) && !ownDriverView)
     {
         DrawCrewMember(level, clipFlags, transform, invTransform, dist2, z2, lights, proxies._driverProxy, _driver,
                        Type()->_hideWeaponsDriver);

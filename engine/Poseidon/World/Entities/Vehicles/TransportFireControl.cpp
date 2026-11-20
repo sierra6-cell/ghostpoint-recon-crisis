@@ -122,6 +122,7 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
     static const Stroke B[] = {{0, 0, 0, 1}, {0, 0, 0.8f, 0}, {0.8f, 0, 0.8f, 0.5f}, {0, 0.5f, 1, 0.5f}, {1, 0.5f, 1, 1}, {1, 1, 0, 1}};
     static const Stroke V[] = {{0, 0, 0.5f, 1}, {0.5f, 1, 1, 0}};
     static const Stroke X[] = {{0, 0, 1, 1}, {1, 0, 0, 1}};
+    static const Stroke F[] = {{0, 0, 0, 1}, {0, 0, 1, 0}, {0, 0.5f, 0.8f, 0.5f}};
     const Stroke* strokes = nullptr;
     int n = 0;
     switch (c)
@@ -137,6 +138,7 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
         case 'B': strokes = B, n = 6; break;
         case 'V': strokes = V, n = 2; break;
         case 'X': strokes = X, n = 2; break;
+        case 'F': strokes = F, n = 3; break;
         case 'y': strokes = Uu, n = 2; break; // (Cyrillic У)
         case 'A': strokes = A, n = 5; break;
         case 'P': strokes = P, n = 4; break;
@@ -171,6 +173,28 @@ void DrawLabel(float x, float y, float w, float h, const char* text, PackedColor
         const float cw = text[i] == '.' ? w * 0.5f : w;
         DrawLetter(x, y, cw, h, text[i], color);
         x += cw + w * 0.45f;
+    }
+}
+
+// (a round sight's picture through the thermal channel: the dark round it, drawn
+// before the channel's pass and turned its green, black again; its rim softened
+// in steps from clear to black)
+void DrawThermalSurround(float w, float h)
+{
+    const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+    const float cx = w * 0.5f, cy = h * 0.5f, R = h * 0.475f, soft = h * 0.06f;
+    const float band = 3;
+    for (int ring = 0; ring < 8; ring++)
+    {
+        const float r = R - soft + soft * (ring + 1) / 8.0f;
+        const PackedColor shade(Color(0, 0, 0, ring == 7 ? 1.0f : 0.16f));
+        for (float y = 0; y < h; y += band)
+        {
+            const float dy = std::fabs(y + band * 0.5f - cy);
+            const float half = dy < r ? std::sqrt(r * r - dy * dy) : 0.0f;
+            GEngine->Draw2D(mip, shade, Rect2DAbs(0, y, std::max(cx - half, 0.0f), band));
+            GEngine->Draw2D(mip, shade, Rect2DAbs(cx + half, y, std::max(w - cx - half, 0.0f), band));
+        }
     }
 }
 } // namespace
@@ -442,6 +466,86 @@ void Transport::DrawITASSight(float w, float h)
         snprintf(range, sizeof(range), "RNG %04d", static_cast<int>(std::lround(_fcRange / 5) * 5));
     }
     say(cx, y0 + dh * 0.82f, range, false, true);
+}
+
+// The M1A2's CITV as its commander sees it on his display, its symbology fixed
+// on the screen (a video picture, not a telescope's reticle): a thin cross open
+// in the middle, the CITV's line; at the top left "CITV" and its mode, SCAN
+// (looking on his own), DESIG while he designates (the override held, the gun
+// slewing to his line) and GLOS once the gun is on it (the CITV's gun line of
+// sight: the gun and the gunner's sight follow his); at the top right its field
+// (WFOV or NFOV) and, through the thermal channel, its polarity (WHOT, BHOT);
+// under the cross the range last lased; at the bottom right a hull from above,
+// its front up, the gun's line solid and the CITV's dashed. (Public sources say
+// little of the real display: the layout follows the M1A2's simulators.)
+void Transport::DrawCitvSight(float w, float h, float gunYaw, float citvYaw, int mode)
+{
+    const int thermal = GEngine->GetThermal();
+    // (through the thermal channel the dark round the picture turned the
+    // channel's green by the pass: black again, its edge softened in steps)
+    if (thermal)
+    {
+        const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+        const float x0 = w * 0.06f, x1 = w * 0.94f, y0 = h * 0.145f, y1 = h * 0.855f, soft = h * 0.04f;
+        for (int step = 0; step < 8; step++)
+        {
+            const float in = soft * (7 - step) / 8.0f;
+            const PackedColor shade(Color(0, 0, 0, step == 7 ? 1.0f : 0.16f));
+            const float l = x0 + in, r = x1 - in, t = y0 + in, b = y1 - in;
+            GEngine->Draw2D(mip, shade, Rect2DAbs(0, 0, w, t));
+            GEngine->Draw2D(mip, shade, Rect2DAbs(0, b, w, h - b));
+            GEngine->Draw2D(mip, shade, Rect2DAbs(0, t, l, b - t));
+            GEngine->Draw2D(mip, shade, Rect2DAbs(r, t, w - r, b - t));
+        }
+    }
+    const PackedColor ink(Color(0.9f, 0.95f, 0.9f, 1));
+    auto line = [&](float x0, float y0, float x1, float y1)
+    {
+        GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink);
+    };
+    const float cx = w * 0.5f, cy = h * 0.5f;
+    // the cross
+    const float gap = h * 0.012f, arm = h * 0.07f;
+    line(cx - arm, cy, cx - gap, cy);
+    line(cx + gap, cy, cx + arm, cy);
+    line(cx, cy - arm, cx, cy - gap);
+    line(cx, cy + gap, cx, cy + arm);
+    // the text
+    const float lh = h * 0.022f, lw = lh * 0.55f;
+    auto text = [&](float x, float y, const char* s, bool right)
+    {
+        const float width = std::strlen(s) * lw * 1.45f;
+        DrawLabel(right ? x - width : x, y, lw, lh, s, ink);
+    };
+    const float left = cx - h * 0.56f, right = cx + h * 0.56f, top = cy - h * 0.32f;
+    text(left, top, "CITV", false);
+    text(left, top + lh * 1.6f, mode == 0 ? "SCAN" : mode == 1 ? "DESIG" : "GLOS", false);
+    const float fov = GScene && GScene->GetCamera() ? GScene->GetCamera()->Top() : 0.1f;
+    text(right, top, fov > 0.06f ? "WFOV" : "NFOV", true);
+    if (thermal)
+    {
+        text(right, top + lh * 1.6f, thermal == 2 ? "BHOT" : "WHOT", true);
+    }
+    if (_fcLasedAt >= 0 && _fcRange > 0)
+    {
+        char range[8];
+        std::snprintf(range, sizeof(range), "%d", static_cast<int>(_fcRange + 0.5f));
+        text(cx - std::strlen(range) * lw * 0.72f, cy + arm + lh * 0.8f, range, false);
+    }
+    // the hull, the gun's line and the CITV's
+    const float hx = cx + h * 0.48f, hy = cy + h * 0.27f, hw = h * 0.025f, hl = h * 0.045f;
+    line(hx - hw, hy - hl, hx + hw, hy - hl);
+    line(hx + hw, hy - hl, hx + hw, hy + hl);
+    line(hx + hw, hy + hl, hx - hw, hy + hl);
+    line(hx - hw, hy + hl, hx - hw, hy - hl);
+    const float len = h * 0.065f;
+    line(hx, hy, hx + std::sin(gunYaw) * len, hy - std::cos(gunYaw) * len);
+    for (int k = 0; k < 6; k += 2)
+    {
+        const float a = len * k / 6.0f, b = len * (k + 1) / 6.0f;
+        line(hx + std::sin(citvYaw) * a, hy - std::cos(citvYaw) * a, hx + std::sin(citvYaw) * b,
+             hy - std::cos(citvYaw) * b);
+    }
 }
 
 // The M1's Gunner's Auxiliary Sight, its gunner's backup with his primary
@@ -4289,6 +4393,24 @@ void Transport::DrawFireControl()
         DrawM36E1Sight(w, h, h * 0.5f / std::max(GScene->GetCamera()->Top(), 0.01f));
         return;
     }
+    // the M1A2's commander in his CITV: its display's symbology
+    if (GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this && GScene && GScene->GetCamera() &&
+        GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _commander)
+    {
+        float gunYaw = 0, citvYaw = 0;
+        int mode = 0;
+        if (CitvSymbology(gunYaw, citvYaw, mode))
+        {
+            DrawCitvSight(GEngine->Width(), GEngine->Height(), gunYaw, citvYaw, mode);
+            return;
+        }
+        // (the M1A1's, turned in, the gunner's sight's picture through its
+        // extension: round as the gunner's, its dark black through the thermal channel)
+        if (CommanderOverride() == 3 && IsCommanderHidden() && GEngine->GetThermal())
+        {
+            DrawThermalSurround(GEngine->Width(), GEngine->Height());
+        }
+    }
     if (!HasFireControl() || GWorld->GetCameraType() != CamGunner || GWorld->CameraOn() != this || !GScene ||
         !GScene->GetCamera())
     {
@@ -4342,6 +4464,13 @@ void Transport::DrawFireControl()
     const float w = static_cast<float>(GEngine->Width()), h = static_cast<float>(GEngine->Height());
     const float perRad = 0.5f * w * cam.InvLeft();
     const float mil = perRad * MilsToRad; // pixels per mil
+    // (through a thermal sight: the sight's black surround, drawn before the
+    // FLIR picture is made and coloured by it, black again over it, its rim
+    // soft as the eyepiece's)
+    if (GEngine->GetThermal() && !BackupSight(_gunner))
+    {
+        DrawThermalSurround(w, h);
+    }
     // (his day sight shot away: his backup's picture; the T-80's night
     // channel's reticle as the T-72's)
     if (const int backup = BackupSight(_gunner))
