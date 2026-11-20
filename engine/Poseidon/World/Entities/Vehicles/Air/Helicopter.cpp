@@ -1756,9 +1756,8 @@ void Helicopter::Destroy(EntityAI* killer, float overkill, float minExp, float m
         if (Vehicle* body = dyn_cast<Vehicle>(thing.GetRef()))
         {
             const Vector3 axis = rotors[i].main ? DirectionUp() : DirectionAside();
-            body->SetAngMomentum((axis * 4 + Vector3(GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f,
-                                                     GRandGen.RandomValue() - 0.5f)) *
-                                 body->GetMass());
+            body->SetAngMomentum(MomentumFor(*body, axis * 4 + Vector3(GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f,
+                                                                    GRandGen.RandomValue() - 0.5f)));
         }
         GWorld->AddAnimal(thing);
         LOG_INFO(AI, "{}: its wreck sheds {}", (const char*)GetDebugName(), (const char*)rotors[i].thing);

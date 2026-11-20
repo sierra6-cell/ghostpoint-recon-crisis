@@ -2,6 +2,7 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Vehicles/TankOrCar.hpp>
 #include <Poseidon/World/Scene/Thing.hpp>
+
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
@@ -287,6 +288,15 @@ void TankOrCar::Destroy(EntityAI* killer, float overkill, float minExp, float ma
     }
 }
 
+// The angular momentum that spins `body` at `omega` (rad/s, world): by its own
+// inertia (its geometry's masses), turned as it is turned
+Vector3 MomentumFor(const Vehicle& body, Vector3Par omega)
+{
+    const Matrix3 inertia = body.InvInertia().InverseGeneral();
+    const Matrix3 turn = body.Orientation();
+    return turn * (inertia * (turn.InverseRotation() * omega));
+}
+
 // Destroyed: its turret tossed (a Soviet autoloader's carousel cooking off
 // most often, others now and then), a road wheel or two and a track thrown
 // off, each a tumbling thing where it was (the turret turned as it stood),
@@ -379,7 +389,7 @@ void TankOrCar::ShedWreckParts()
             {
                 turn = Direction() * (middle.X() >= 0 ? -2.5f : 2.5f) + turn * 0.3f;
             }
-            body->SetAngMomentum(turn * (body->GetMass() * spin));
+            body->SetAngMomentum(MomentumFor(*body, turn * spin));
         }
         GWorld->AddAnimal(thing);
         LOG_INFO(AI, "{}: its wreck sheds {}", (const char*)GetDebugName(), (const char*)part.thing);

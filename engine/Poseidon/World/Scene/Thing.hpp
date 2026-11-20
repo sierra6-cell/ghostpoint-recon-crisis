@@ -27,6 +27,10 @@ class ThingType: public TransportType
 
 };
 
+// The angular momentum that spins `body` at `omega` (rad/s, world), by its own
+// inertia (a wreck's part thrown off: TankOrCar.cpp)
+Vector3 MomentumFor(const Vehicle& body, Vector3Par omega);
+
 class Thing: public VehicleSupply
 {
 	protected:

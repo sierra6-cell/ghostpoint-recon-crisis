@@ -328,12 +328,15 @@ void Thing::Simulate(float deltaT, SimulationImportance prec)
                 _speed.Normalize();
                 _speed *= 0.9e3;
             }
-            if (_angMomentum.SquareSize() > 1e6)
+            // (a guard against the simulation running away: by its mass, a
+            // wreck's 13-tonne turret tumbling as freely as a small thing)
+            const float momentumMax = 1e3f * floatMax(1.0f, GetMass() / 10.0f);
+            if (_angMomentum.SquareSize() > Square(momentumMax))
             {
                 LOG_DEBUG(Graphics, "Patch: high momentum Thing {}, {},{},{}", (const char*)GetDebugName(),
                           _angMomentum[0], _angMomentum[1], _angMomentum[2]);
                 _angMomentum.Normalize();
-                _angMomentum *= 0.9e3;
+                _angMomentum *= 0.9f * momentumMax;
             }
         }
     }
