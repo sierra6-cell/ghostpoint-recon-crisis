@@ -4172,11 +4172,13 @@ void Transport::DrawPilotSight()
 // the sight's yaw and pitch now, kept for the turret's rate
 void Transport::TrackFireControl()
 {
-    if (!GScene || !GScene->GetCamera())
+    if (NMagazineSlots() <= 0)
     {
         return;
     }
-    const Vector3 dir = GScene->GetCamera()->Direction();
+    // (the gun's own way, as the computer's rate sensors take it: the gunner's
+    // tracking or the commander's laying it from his sight alike)
+    const Vector3 dir = GetWeaponDirection(std::max(SelectedWeapon(), 0));
     const float now = Glob.time.toFloat();
     FireControlSample sample{now, std::atan2(dir.X(), dir.Z()), std::asin(std::clamp(dir.Y(), -1.0f, 1.0f))};
     if (!_fcTrack.empty() && now - _fcTrack.back().time < 0.02f)
@@ -4236,6 +4238,36 @@ void Transport::FireControlRound(float& speed, float& drag) const
         if (const ParamEntry* friction = slot._magazine->_type->_parClass->FindEntry("bulletAirFriction"))
         {
             drag = -static_cast<float>(*friction);
+        }
+    }
+}
+
+void Transport::UpdateFireControl()
+{
+    if (!HasFireControl())
+    {
+        return;
+    }
+    TrackFireControl();
+    // the lead (the M1's computer; the T-80B's 1A33 likewise: fireControl 9),
+    // from the gun's rate while it is laid on, however it is laid
+    if ((Type()->_fireControl == 1 || Type()->_fireControl == 9) && _fcRange > 0)
+    {
+        float yawRate = 0, pitchRate = 0, speed, drag;
+        FireControlRound(speed, drag);
+        const int selected = std::max(SelectedWeapon(), 0);
+        if (selected < NMagazineSlots() && FireControlRate(FireControlRateTime, yawRate, pitchRate))
+        {
+            const float tof = FlightTime(SightRangeFor(GetMagazineSlot(selected)._weapon), speed, drag);
+            _fcLeadX = std::clamp(yawRate * tof, -FireControlMaxLead, FireControlMaxLead);
+            // (azimuth lead only, as the M1's and the M60A3's computers give: the
+            // sight's pitch while laying on, put into the lead, threw rounds short)
+            _fcLeadY = 0;
+            (void)pitchRate;
+        }
+        else
+        {
+            _fcLeadX = _fcLeadY = 0;
         }
     }
 }
@@ -4435,29 +4467,7 @@ void Transport::DrawFireControl()
         {
             firedAt = now;
             const bool fired = FireWeapon(std::max(SelectedWeapon(), 0), nullptr);
-            LOG_INFO(AI, "GPDBG fired {} range {:.0f}", fired, _fcRange);
-        }
-    }
-    TrackFireControl();
-    // the lead
-    // (the T-80B's 1A33 likewise: fireControl 9)
-    if ((Type()->_fireControl == 1 || Type()->_fireControl == 9) && _fcRange > 0)
-    {
-        float yawRate = 0, pitchRate = 0, speed, drag;
-        FireControlRound(speed, drag);
-        const int selected = std::max(SelectedWeapon(), 0);
-        if (selected < NMagazineSlots() && FireControlRate(FireControlRateTime, yawRate, pitchRate))
-        {
-            const float tof = FlightTime(SightRangeFor(GetMagazineSlot(selected)._weapon), speed, drag);
-            _fcLeadX = std::clamp(yawRate * tof, -FireControlMaxLead, FireControlMaxLead);
-            // (azimuth lead only, as the M1's and the M60A3's computers give: the
-            // sight's pitch while laying on, put into the lead, threw rounds short)
-            _fcLeadY = 0;
-            (void)pitchRate;
-        }
-        else
-        {
-            _fcLeadX = _fcLeadY = 0;
+            LOG_INFO(AI, "GPDBG fired {} range {:.0f} lead {:.4f} gun lead {:.4f}", fired, _fcRange, _fcLeadX, GunLead());
         }
     }
     const Camera& cam = *GScene->GetCamera();

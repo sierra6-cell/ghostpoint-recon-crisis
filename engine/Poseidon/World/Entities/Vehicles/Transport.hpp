@@ -1157,6 +1157,9 @@ protected:
 	bool LaseRange() override;
 	void DrawFireControl() override;
 	void TrackFireControl();
+	// (every frame, whoever looks: the gun's way tracked, the M1's and the
+	// T-80's lead worked out from it)
+	void UpdateFireControl();
 	bool FireControlRate(float over, float &yawRate, float &pitchRate) const;
 	void FireControlRound(float &speed, float &drag) const;
 	void DrawBradleySight(float w, float h, float mil);

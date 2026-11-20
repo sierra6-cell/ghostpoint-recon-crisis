@@ -1628,6 +1628,37 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                         Vector3(std::sin(y) * std::cos(pt), std::sin(pt), std::cos(y) * std::cos(pt))));
                 }
             }
+            // (tests: the gunner tracking the nearest other vehicle, his aim on its
+            // middle every frame: GP_TEST_TRACK=1)
+            if (std::getenv("GP_TEST_TRACK") && GScene && GScene->GetCamera())
+            {
+                const Vector3 eye = GScene->GetCamera()->Position();
+                const Entity* nearest = nullptr;
+                float best = 3000.0f * 3000.0f;
+                for (int i = 0; i < GWorld->NVehicles(); i++)
+                {
+                    const Entity* other = GWorld->GetVehicle(i);
+                    const float d2 = other && other != vehicle ? other->Position().Distance2(eye) : FLT_MAX;
+                    if (d2 > 100.0f && d2 < best && other->GetMass() > 1000)
+                    {
+                        best = d2, nearest = other;
+                    }
+                }
+                if (nearest)
+                {
+                    SetCursorDirection((nearest->Position() + VUp * 1.2f - eye).Normalized());
+                }
+                static float logged = -10;
+                if (Glob.time.toFloat() - logged > 1)
+                {
+                    logged = Glob.time.toFloat();
+                    auto yaw = [&](Vector3Par d) { const Vector3 m = vehicle->DirectionWorldToModel(d); return std::atan2(m.X(), m.Z()) * 57.3f; };
+                    LOG_INFO(AI, "GPDBG track {} vehicles, nearest {} at {:.0f} m, yaw cursor {:.2f} weapon {:.2f} target {:.2f}",
+                             GWorld->NVehicles(), nearest ? static_cast<const char*>(nearest->GetDebugName()) : "none",
+                             std::sqrt(best), yaw(GetCursorDirection()), yaw(vehicle->GetWeaponDirection(weapon)),
+                             nearest ? yaw(nearest->Position() - eye) : 0.0f);
+                }
+            }
             // (his sight held on the ground: kept on its point as the vehicle moves)
             if (transport && transport->SightTracking() && GScene && GScene->GetCamera())
             {

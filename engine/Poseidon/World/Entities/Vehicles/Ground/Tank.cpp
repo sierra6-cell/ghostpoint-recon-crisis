@@ -463,6 +463,7 @@ void Tank::MoveWeapons(float deltaT)
             // (its mantle struck: the gun elevates slowly)
             _mainTurret._elevFactor = ElevationAbility();
             _mainTurret.MoveWeapons(Type()->_mainTurret, unit, deltaT);
+            UpdateFireControl();
         }
     }
     {
