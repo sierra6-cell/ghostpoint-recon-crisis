@@ -11559,7 +11559,7 @@ struct EditedExtras
     std::vector<Collider> colliders = {};
     std::string collidersIn = {};
     // (stock proxies raised, by a part of their names, in every LOD: the M1A2's
-    // commander, sitting higher in his new cupola)
+    // commander turned in, his eyes level with his station's screens)
     std::vector<std::pair<std::string, float>> proxyLift = {};
     // (the first LOD's hull, turret and crew left out, put into this inside view:
     // the M1s' driver's, 1100, its glacis over his feet)
@@ -13414,7 +13414,7 @@ const EditedExtras M1A2Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenve
                               {1100.0f},
                               {},
                               {},
-                              {{"commanderout", 0.3f}},
+                              {{"m1a1commander.", 0.3f}},
                               1100.0f};
 
 // The M577 command post (m577_Command.blend, from the M113 ambulance): two whole
