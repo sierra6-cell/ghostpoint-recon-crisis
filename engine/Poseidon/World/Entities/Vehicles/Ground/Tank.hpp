@@ -446,6 +446,13 @@ class Tank: public TankOrCar
 		float hit) override;
 	float ReloadFactor(const Magazine *magazine) const override;
 	bool WeighsArmour() const override {return !Type()->_components.empty() && !_isDead;}
+	// (the commander's gun at rest, as pitched in the model: where its eye looks
+	// before it is turned or elevated)
+	Vector3 ComRestDirection() const
+	{
+		const TurretType& t = Type()->_comTurret;
+		return Matrix3(MRotationY, t._neutralYRot) * Vector3(0, sinf(t._neutralXRot), cosf(t._neutralXRot));
+	}
 	bool OutsideHitPoint(int index) const override
 	{
 		return index == Type()->_trackLHit.GetIndex() || index == Type()->_trackRHit.GetIndex();

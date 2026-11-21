@@ -846,7 +846,9 @@ Vector3 Tank::GetEyeDirection() const
     {
         return GetCitvDirection();
     }
-    return Transform().Rotate(ObsGunTurretTransform().Direction());
+    // (along the gun as it rests pitched: a gun modelled pointing a little down
+    // no longer creeps up, the cursor following it, the M60A1's M85)
+    return Transform().Rotate(ObsGunTurretTransform().Rotate(ComRestDirection()));
 }
 
 int Tank::CommanderGunSlot() const
@@ -1136,9 +1138,9 @@ Vector3 Tank::GetEyeDirectionWanted() const
     }
     if (Type()->_comTurretOnMainTurret)
     {
-        return Transform().Rotate(_mainTurret.GetAimWanted() * _comTurret.GetAimWanted().Direction());
+        return Transform().Rotate(_mainTurret.GetAimWanted() * (_comTurret.GetAimWanted() * ComRestDirection()));
     }
-    return Transform().Rotate(_comTurret.GetAimWanted().Direction());
+    return Transform().Rotate(_comTurret.GetAimWanted() * ComRestDirection());
 }
 
 // get absolute 3D-direction of turret

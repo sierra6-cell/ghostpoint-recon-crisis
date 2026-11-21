@@ -4687,9 +4687,9 @@ const WeaponPlan WeaponPlans[] = {
     // with a 100-round belt and the 7.62x54R's muzzle velocity
     {"RPK74.GUN", "GR_PKM", "PK", "PKM", true, GR::SightKind::AK, "pkm.qob", nullptr,
      "\t\thandling=\"machineGun\";\n", 100, 825},
-    {"m9.gun", "GR_M9", PistolBase, "M9", true, GR::SightKind::M9},
-    {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, GR::SightKind::M9},
-    {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, GR::SightKind::M1911},
+    {"m9.gun", "GR_M9", PistolBase, "M9", true, std::nullopt},
+    {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, std::nullopt},
+    {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, std::nullopt},
     // the AT4 (M136): single-shot like the LAW, its unguided HEAT rocket (M136Round),
     // its rear sight set for range (50 m steps to 500 m, the rocket fired up to it)
     {"at4.gun", "GR_AT4", "LAWLauncher", "AT4 (M136)", true, GR::SightKind::AT4, nullptr, nullptr,
@@ -4716,8 +4716,8 @@ const WeaponPlan WeaponPlans[] = {
     {"vz58.gun", "GR_VZ58", "AK47", "vz. 58", true, GR::SightKind::AK},
     {"sa25.gun", "GR_SA25", "HK", "Sa 25", true, GR::SightKind::AK},
     {"z84.gun", "GR_Z84", "HK", "Z-84", true, GR::SightKind::M16},
-    {"hk4.gun", "GR_HK4", PistolBase, "HK4", true, GR::SightKind::M1911},
-    {"makarov.gun", "GR_Makarov", PistolBase, "Makarov PM", true, GR::SightKind::M1911},
+    {"hk4.gun", "GR_HK4", PistolBase, "HK4", true, std::nullopt},
+    {"makarov.gun", "GR_Makarov", PistolBase, "Makarov PM", true, std::nullopt},
     // the MM-1, a 12-shot 40 mm revolver launcher, as a rifle of its own
     {"mm1.gun", "GR_MM1", "GrenadeLauncher", "MM-1", true, std::nullopt, nullptr, nullptr,
      "\t\tweaponType=1;\n\t\toptics=1;\n\t\topticsZoomMin=0.35;\n\t\topticsZoomMax=0.35;\n"
@@ -4738,8 +4738,8 @@ const WeaponPlan WeaponPlans[] = {
      810},
     {"Dragunov.GUN", "GR_PSG1", "SVDDragunov", "PSG-1", true, std::nullopt, "w_psg1.qob", nullptr, nullptr, 20, 868},
     {"m24.GUN", "GR_M98", "M21", "Barrett M98", true, std::nullopt, "w_barrettm98.qob", nullptr, nullptr, 10, 905},
-    {"m9.gun", "GR_M92FS", PistolBase, "Beretta 92FS", true, GR::SightKind::M9, "iw_pistol_barretta92fs.qob"},
-    {"m9SD.gun", "GR_M92FSSD", PistolBase, "Beretta 92FS SD", true, GR::SightKind::M9,
+    {"m9.gun", "GR_M92FS", PistolBase, "Beretta 92FS", true, std::nullopt, "iw_pistol_barretta92fs.qob"},
+    {"m9SD.gun", "GR_M92FSSD", PistolBase, "Beretta 92FS SD", true, std::nullopt,
      "iw_pistol_barretta92fs_sil.qob"},
 };
 
@@ -5338,6 +5338,60 @@ const char* const AkmSubsonic = "GR_AK47SD";
 // set for the regular rounds, which these fall short of)
 const char* const AkmSubsonicLines = "\t\tinitSpeed=310;\n\t\tbulletAirFriction=-0.0006;\n\t\tbulletPenetration=3;\n"
                                      "\t\tcyclesSuppressedOnly=1;\n\t\tzeroAs=\"GR_AK47\";\n";
+
+// A magazine's name as a soldier would call it: "30-Rnd 5.56 Mag", "100-Rnd
+// 7.62 Belt", "10-Rnd .50 BMG Mag" (its weapon class, its rounds; the kind of
+// feed: belts for the machine guns, the DP's pan, the Bizon's helical).
+std::string MagazineLabel(const std::string& weapon, const std::string& rounds)
+{
+    struct Feed
+    {
+        const char* calibre;
+        std::vector<const char*> weapons;
+    };
+    static const std::vector<Feed> calibres = {
+        {"5.56", {"GR_M16", "GR_M4", "GR_M4CCO", "GR_SA80", "GR_OICW", "GR_M249"}},
+        {"5.45", {"GR_AK74", "GR_AKS74U", "GR_RPK74", "GR_AN94"}},
+        {"7.62x39", {"GR_AK47", "GR_VZ58"}},
+        {"7.62", {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "GR_M24", "GR_M21", "GR_SR25", "GR_PSG1",
+                  "GR_L96", "GR_M98"}},
+        {"7.62x54R", {"GR_PKM", "GR_DP", "GR_RP46", "GR_SVD", "GR_SVDS"}},
+        {"9x39", {"GR_9A91", "GR_Groza"}},
+        {".50 BMG", {"GR_M82"}},
+        {"9mm", {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_Z84", "GR_SA25"}},
+        {"9x18", {"GR_Makarov", "GR_Bizon"}},
+        {".380", {"GR_HK4"}},
+        {".45", {"GR_M1911"}},
+    };
+    static const std::vector<std::pair<const char*, const char*>> feeds = {
+        {"GR_M249", "Belt"}, {"GR_M240", "Belt"}, {"GR_M240NV", "Belt"}, {"GR_MG3", "Belt"}, {"GR_M60", "Belt"},
+        {"GR_PKM", "Belt"},  {"GR_RP46", "Belt"}, {"GR_DP", "Pan"},       {"GR_Bizon", "Helical Mag"},
+    };
+    const char* calibre = nullptr;
+    for (const Feed& f : calibres)
+    {
+        for (const char* w : f.weapons)
+        {
+            if (weapon == w)
+            {
+                calibre = f.calibre;
+            }
+        }
+    }
+    if (!calibre || rounds.empty())
+    {
+        return "";
+    }
+    const char* feed = "Mag";
+    for (const auto& [w, kind] : feeds)
+    {
+        if (weapon == w)
+        {
+            feed = kind;
+        }
+    }
+    return "\"" + rounds + "-Rnd " + calibre + " " + feed + "\"";
+}
 
 // Magazines shown in the weapon by their own parts (partMagazines[]: part,
 // magazine class; WeaponType::ShowParts): the one loaded shows
@@ -21362,7 +21416,18 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         const bool rpk = std::string(plan.className) == "GR_RPK74";
         if (plan.ownMagazine)
         {
-            const std::string magazineName = rpk ? "\"RPK-74 45-round\"" : name;
+            std::string capacity = root.ChildText("MagazineCapacity");
+            std::string velocity = root.ChildText("VelocityCoefficient0");
+            if (plan.capacity > 0)
+            {
+                capacity = std::to_string(plan.capacity);
+            }
+            // ("30-Rnd 5.56 Mag"; a weapon not listed, its own name)
+            std::string magazineName = MagazineLabel(plan.className, rpk ? "45" : capacity);
+            if (magazineName.empty())
+            {
+                magazineName = name;
+            }
             cfg << "\t\tscopeMagazine=2;\n"
                 << "\t\tdisplayNameMagazine=" << magazineName << ";\n"
                 << "\t\tshortNameMagazine=" << magazineName << ";\n"
@@ -21370,12 +21435,6 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             if (rpk)
             {
                 cfg << "\t\tloadoutCount=" << RpkMagazines << ";\n";
-            }
-            std::string capacity = root.ChildText("MagazineCapacity");
-            std::string velocity = root.ChildText("VelocityCoefficient0");
-            if (plan.capacity > 0)
-            {
-                capacity = std::to_string(plan.capacity);
             }
             if (plan.velocity > 0)
             {
@@ -21604,13 +21663,15 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         if (rpk)
         {
             cfg << "\tclass " << RpkDrum << ": " << plan.className << "\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
-                << "\t\tdisplayNameMagazine=\"RPK-74 drum\";\n\t\tshortNameMagazine=\"RPK-74 drum\";\n"
+                << "\t\tdisplayNameMagazine=\"" << RpkDrumRounds << "-Rnd 5.45 Drum\";\n\t\tshortNameMagazine=\""
+                << RpkDrumRounds << "-Rnd 5.45 Drum\";\n"
                 << "\t\tcount=" << RpkDrumRounds << ";\n\t\tloadoutCount=" << RpkDrums << ";\n\t};\n";
         }
         if (std::string(plan.className) == "GR_AK47")
         {
             cfg << "\tclass " << AkmSubsonic << ": " << plan.className << "\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
-                << "\t\tdisplayNameMagazine=\"AKM subsonic\";\n\t\tshortNameMagazine=\"AKM subsonic\";\n"
+                << "\t\tdisplayNameMagazine=\"30-Rnd 7.62x39 Subsonic Mag\";\n"
+                   "\t\tshortNameMagazine=\"30-Rnd 7.62x39 Subsonic Mag\";\n"
                 << AkmSubsonicLines << "\t};\n";
         }
         converted++;
