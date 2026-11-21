@@ -108,7 +108,8 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
     // object distance (no casters live past where objects draw).
     const Engine::ShadowMapTuning smCap = GEngine->GetShadowMapTuning();
     const float smCamNear = GetCamera()->ClipNear();
-    const float smShadowsZ = ENGINE_CONFIG.shadowsZ;
+    const float smShadowsZ =
+        smCap.maxRange > 0 ? floatMin(ENGINE_CONFIG.shadowsZ, smCap.maxRange) : ENGINE_CONFIG.shadowsZ;
     const float smShadowFar = smCamNear + smCap.distanceCoef * (smShadowsZ - smCamNear);
     const float smCasterMaxDist2 = Square(smShadowFar);
 
@@ -405,7 +406,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
     // Pair the cascade reach with the shadow visibility distance (Game-menu Shadows
     // slider, clamped to the object distance), not the camera far-clip: the frustum
     // tiers cover exactly as far as shadows are meant to render.
-    bp.farD = ENGINE_CONFIG.shadowsZ;
+    bp.farD = tune.maxRange > 0 ? floatMin(ENGINE_CONFIG.shadowsZ, tune.maxRange) : ENGINE_CONFIG.shadowsZ;
     bp.sunDir = {sd.X(), sd.Y(), sd.Z()};
     bp.count = tune.cascadeCount;
     bp.distanceCoef = tune.distanceCoef;

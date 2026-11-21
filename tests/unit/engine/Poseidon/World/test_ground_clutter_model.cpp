@@ -91,15 +91,15 @@ TEST_CASE("Everon's corner-coded grounds grow by their corners", "[world][clutte
 {
     const Clutter tn = ClassifySurface("eden\\tn.paa", "normalExt");
     CHECK(tn.kind == Kind::Grass);
-    CHECK(tn.density == Approx(0.9f));
+    CHECK(tn.density == Approx(0.95f));
     CHECK(ClassifySurface("eden\\sz.paa", "rock").kind == Kind::None);
     CHECK(ClassifySurface("landtext\\pi.paa", "sand").kind == Kind::None);
     // blends: as thick as their share of grass corners
     const Clutter half = ClassifySurface("eden\\sztnsztn.paa", "rock");
     CHECK(half.kind == Kind::Grass);
-    CHECK(half.density == Approx(0.45f));
-    CHECK(ClassifySurface("eden\\tntntnsz.paa", "normalExt").density == Approx(0.675f));
-    CHECK(ClassifySurface("eden\\tnszszsz.paa", "normalExt").density == Approx(0.225f));
+    CHECK(half.density == Approx(0.475f));
+    CHECK(ClassifySurface("eden\\tntntnsz.paa", "normalExt").density == Approx(0.7125f));
+    CHECK(ClassifySurface("eden\\tnszszsz.paa", "normalExt").density == Approx(0.2375f));
     CHECK(half.height == Approx(tn.height));
     // an unknown code: the sound decides
     CHECK(ClassifySurface("eden\\qq.paa", "normalExt").kind == Kind::Grass);

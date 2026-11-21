@@ -37,7 +37,7 @@ Clutter Make(Kind kind)
     switch (kind)
     {
         case Kind::Grass:
-            return {Kind::Grass, 0.90f, 0.42f, 0.15f};
+            return {Kind::Grass, 0.95f, 0.42f, 0.15f};
         case Kind::Field:
             return {Kind::Field, 0.95f, 0.60f, 0.75f};
         case Kind::Forest:
@@ -229,7 +229,7 @@ float ClutterNoise(float x, float z)
 Patch ClutterPatch(float x, float z)
 {
     const float n = ClutterNoise(x, z);
-    return {0.35f + 0.9f * n, 0.75f + 0.5f * n};
+    return {0.65f + 0.55f * n, 0.75f + 0.5f * n};
 }
 
 Clutter ClutterWithPatch(const Clutter& surface, float x, float z)

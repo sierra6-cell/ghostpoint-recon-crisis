@@ -202,6 +202,10 @@ void EngineGL33::ApplyPipeline(const Poseidon::render::RenderPassDescriptor& d)
 
     // -- Fog ------------------------------------------------------------
     SetShaderFogEnabled(d.fog == Poseidon::render::FogMode::Enabled);
+    // the sky (and other unfogged, depth-ignoring draws) take no sun shadow:
+    // drawn round the camera, they sampled the shadow under the player
+    SetShadowReceive(d.fog == Poseidon::render::FogMode::Enabled &&
+                     d.depth != Poseidon::render::DepthMode::Disabled);
 
     // -- Alpha test ----------------------------------------------------
     const bool alphaTest =

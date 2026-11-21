@@ -823,6 +823,9 @@ class Engine : public IGraphicsEngine
     struct ShadowMapTuning
     {
         bool enabled = false;
+        // shadows reach no further than this (m; 0: the Shadows distance), so the
+        // tiers' texels stay small with a long view distance
+        float maxRange = 0.0f;
         float darkness = 0.35f;
         int cascadeCount = 4;
         float distanceCoef = 1.00f; // shadows reach the full view distance (frustum tiers)

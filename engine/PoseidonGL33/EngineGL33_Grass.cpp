@@ -119,7 +119,7 @@ void main() {
     if (u16(hk) >= keep) { hide(); return; }
     vec4 gd = gridAt(base);
     float noise = patchNoise(base);
-    float cover = gd.y * (0.35 + 0.9 * noise);
+    float cover = gd.y * (0.65 + 0.55 * noise);
     if (u16hi(hk) >= cover) { hide(); return; }
     // grown out of the ground towards the far edge, not popped in
     float grow = 1.0 - smoothstep(range * 0.8, range, dist);
@@ -294,8 +294,8 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
 
         std::vector<float> verts;
         std::vector<unsigned> idx;
-        AppendClump(verts, idx, 7, 4, s_grass.nearMesh);
-        AppendClump(verts, idx, 5, 2, s_grass.farMesh);
+        AppendClump(verts, idx, 9, 4, s_grass.nearMesh);
+        AppendClump(verts, idx, 7, 2, s_grass.farMesh);
         glGenVertexArrays(1, &s_grass.vao);
         GL33Bind::Vao(s_grass.vao);
         glGenBuffers(1, &s_grass.vbo);
@@ -384,8 +384,8 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
         const ClumpMesh* mesh;
         float spacing, inner, outer, scale;
     };
-    const Ring rings[2] = {{&s_grass.nearMesh, 0.33f, 0.0f, std::min(nearOuter, range), 1.0f},
-                           {&s_grass.farMesh, 0.66f, nearOuter, range, 1.5f}};
+    const Ring rings[2] = {{&s_grass.nearMesh, 0.25f, 0.0f, std::min(nearOuter, range), 1.0f},
+                           {&s_grass.farMesh, 0.45f, nearOuter, range, 1.4f}};
     for (const Ring& r : rings)
     {
         if (r.outer <= r.inner)

@@ -280,9 +280,19 @@ void main() {
                 if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0 && sc.z > 0.0 && sc.z < 1.0) {
                     float bias = cascadeCtl.z * float(c + 1) * float(c + 1);
                     float lit = 0.0;
-                    for (int dy = -1; dy <= 1; ++dy)
-                        for (int dx = -1; dx <= 1; ++dx)
-                            lit += (sc.z - bias > texture(shadowMap, vec3(suv + vec2(float(dx), float(dy)) * ts, float(c))).r) ? 0.0 : 1.0;
+                    // 3x3 tent filter over 4x4 texels, weighted by where in
+                    // its texel the point falls: soft edges, no stair steps
+                    vec2 tcf = suv / ts - 0.5;
+                    vec2 fr = fract(tcf);
+                    vec2 tb = (floor(tcf) + 0.5) * ts;
+                    for (int dy = -1; dy <= 2; ++dy) {
+                        float wy = dy == -1 ? 1.0 - fr.y : (dy == 2 ? fr.y : 1.0);
+                        for (int dx = -1; dx <= 2; ++dx) {
+                            float wx = dx == -1 ? 1.0 - fr.x : (dx == 2 ? fr.x : 1.0);
+                            float d = texture(shadowMap, vec3(tb + vec2(float(dx), float(dy)) * ts, float(c))).r;
+                            lit += (sc.z - bias > d ? 0.0 : 1.0) * wx * wy;
+                        }
+                    }
                     litSum += w * (lit / 9.0);
                     wSum += w;
                 }
@@ -397,9 +407,19 @@ void main() {
                 if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0 && sc.z > 0.0 && sc.z < 1.0) {
                     float bias = cascadeCtl.z * float(c + 1) * float(c + 1);
                     float lit = 0.0;
-                    for (int dy = -1; dy <= 1; ++dy)
-                        for (int dx = -1; dx <= 1; ++dx)
-                            lit += (sc.z - bias > texture(shadowMap, vec3(suv + vec2(float(dx), float(dy)) * ts, float(c))).r) ? 0.0 : 1.0;
+                    // 3x3 tent filter over 4x4 texels, weighted by where in
+                    // its texel the point falls: soft edges, no stair steps
+                    vec2 tcf = suv / ts - 0.5;
+                    vec2 fr = fract(tcf);
+                    vec2 tb = (floor(tcf) + 0.5) * ts;
+                    for (int dy = -1; dy <= 2; ++dy) {
+                        float wy = dy == -1 ? 1.0 - fr.y : (dy == 2 ? fr.y : 1.0);
+                        for (int dx = -1; dx <= 2; ++dx) {
+                            float wx = dx == -1 ? 1.0 - fr.x : (dx == 2 ? fr.x : 1.0);
+                            float d = texture(shadowMap, vec3(tb + vec2(float(dx), float(dy)) * ts, float(c))).r;
+                            lit += (sc.z - bias > d ? 0.0 : 1.0) * wx * wy;
+                        }
+                    }
                     litSum += w * (lit / 9.0);
                     wSum += w;
                 }
@@ -516,9 +536,19 @@ void main() {
                 if (suv.x > 0.0 && suv.x < 1.0 && suv.y > 0.0 && suv.y < 1.0 && sc.z > 0.0 && sc.z < 1.0) {
                     float bias = cascadeCtl.z * float(c + 1) * float(c + 1);
                     float lit = 0.0;
-                    for (int dy = -1; dy <= 1; ++dy)
-                        for (int dx = -1; dx <= 1; ++dx)
-                            lit += (sc.z - bias > texture(shadowMap, vec3(suv + vec2(float(dx), float(dy)) * ts, float(c))).r) ? 0.0 : 1.0;
+                    // 3x3 tent filter over 4x4 texels, weighted by where in
+                    // its texel the point falls: soft edges, no stair steps
+                    vec2 tcf = suv / ts - 0.5;
+                    vec2 fr = fract(tcf);
+                    vec2 tb = (floor(tcf) + 0.5) * ts;
+                    for (int dy = -1; dy <= 2; ++dy) {
+                        float wy = dy == -1 ? 1.0 - fr.y : (dy == 2 ? fr.y : 1.0);
+                        for (int dx = -1; dx <= 2; ++dx) {
+                            float wx = dx == -1 ? 1.0 - fr.x : (dx == 2 ? fr.x : 1.0);
+                            float d = texture(shadowMap, vec3(tb + vec2(float(dx), float(dy)) * ts, float(c))).r;
+                            lit += (sc.z - bias > d ? 0.0 : 1.0) * wx * wy;
+                        }
+                    }
                     litSum += w * (lit / 9.0);
                     wSum += w;
                 }
@@ -1102,11 +1132,28 @@ void EngineGL33::UpdateShadowMapLitState()
         camFwd[0] = _shadowCamFwd[0];
         camFwd[1] = _shadowCamFwd[1];
         camFwd[2] = _shadowCamFwd[2];
-        memcpy(s_psShadow + 8 * 4, _shadowMapVP, sizeof(float) * 16 * _shadowCascades);
+        // The map was drawn round the camera of the frame it was rendered in
+        // (the lit shaders sample last frame's), and positions are relative to
+        // this frame's camera: move them back by how far the camera has gone,
+        // VP' = VP * T(now - then), or shadows slide as the camera moves.
+        const float sx = _frameState.cameraPos[0] - _shadowCamPos[0];
+        const float sy = _frameState.cameraPos[1] - _shadowCamPos[1];
+        const float sz = _frameState.cameraPos[2] - _shadowCamPos[2];
+        for (int c = 0; c < _shadowCascades; c++)
+        {
+            float m[16];
+            memcpy(m, _shadowMapVP + c * 16, sizeof(m));
+            for (int r = 0; r < 4; r++)
+            {
+                m[12 + r] += m[r] * sx + m[4 + r] * sy + m[8 + r] * sz;
+            }
+            memcpy(s_psShadow + (8 + c * 4) * 4, m, sizeof(m));
+        }
         GL33Bind::ActiveUnit(2);
         glBindTexture(GL_TEXTURE_2D_ARRAY, _shadowMapTex);
         GL33Bind::ActiveUnit(0);
     }
+    _shadowReceive = ctl[0] > 0.5f;
     memcpy(s_psShadow + 2 * 4, ctl, 16);
     memcpy(s_psShadow + 24 * 4, splits, 16);
     memcpy(s_psShadow + 25 * 4, cascadeCtl, 16);
@@ -1286,6 +1333,16 @@ void EngineGL33::UploadVSTexGenConstants(TexGenMode mode)
     }
 
     FlushVSConstants();
+}
+
+void EngineGL33::SetShadowReceive(bool receive)
+{
+    const float want = (receive && _shadowReceive) ? 1.0f : 0.0f;
+    if (s_psShadow[2 * 4] != want)
+    {
+        s_psShadow[2 * 4] = want;
+        FlushPSConstants();
+    }
 }
 
 void EngineGL33::SetShaderFogEnabled(bool enabled)

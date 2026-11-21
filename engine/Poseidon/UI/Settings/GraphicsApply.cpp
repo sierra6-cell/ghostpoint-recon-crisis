@@ -42,13 +42,13 @@ ShadowTierParams ShadowParamsForTier(GraphicsConfig::Tier tier)
             p.enabled = false;
             break;
         case GraphicsConfig::TierLow:
-            p = {true, 1024, 3, 0.6f};
+            p = {true, 1024, 3, 0.6f, 150.0f};
             break;
         case GraphicsConfig::TierMedium:
-            p = {true, 2048, 4, 0.8f};
+            p = {true, 2048, 4, 0.8f, 300.0f};
             break;
         default: // High and above
-            p = {true, 2048, 4, 1.0f};
+            p = {true, 2048, 4, 1.0f, 500.0f};
             break;
     }
     return p;
@@ -126,6 +126,7 @@ void ApplyGraphicsConfigToEngine(const GraphicsConfig& cfg)
         t.resolution = sp.resolution;
         t.cascadeCount = sp.cascadeCount;
         t.distanceCoef = sp.distanceCoef;
+        t.maxRange = sp.maxRange;
         GEngine->SetShadowMapTuning(t);
         // grass drawn out to a range set by Terrain Detail (none on Low)
         GEngine->SetGrassRange(GroundClutter::DrawRangeForTerrainTier(static_cast<int>(cfg.terrainDetail)));

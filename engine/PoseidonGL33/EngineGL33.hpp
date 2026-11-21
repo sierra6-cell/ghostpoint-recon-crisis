@@ -709,6 +709,10 @@ class EngineGL33 : public Engine
     float _shadowMapVP[kShadowCascades * 16] = {}; // per-cascade light view-projections (column-major)
     float _shadowSplits[kShadowCascades] = {};     // per-tier select distance (omni: 3D radius; frustum: eye far)
     float _shadowCamFwd[3] = {};                   // camera forward (for eye-depth cascade select)
+    float _shadowCamPos[3] = {};                   // the camera the depth pass was rendered round (world)
+    bool _shadowReceive = false;                   // this frame's lit draws sample the shadow map
+    // draws that take no sun shadow (the sky, unfogged overlays) switch it off
+    void SetShadowReceive(bool receive);
 
     void GetZCoefs(float& zAdd, float& zMult) override;
     void SetBias(int bias) override;

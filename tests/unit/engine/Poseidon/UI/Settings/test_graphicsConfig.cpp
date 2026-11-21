@@ -427,6 +427,8 @@ TEST_CASE("Shadow Quality tier picks the sun shadow maps", "[GraphicsConfig][sha
     CHECK(low.distanceCoef < med.distanceCoef);
     CHECK(med.distanceCoef < high.distanceCoef);
     CHECK(high.distanceCoef == 1.0f);
+    CHECK(low.maxRange < med.maxRange);
+    CHECK(med.maxRange < high.maxRange);
     // the default config (High) gets the full set
     GraphicsConfig c;
     CHECK(ShadowParamsForTier(c.shadowQuality).enabled);
