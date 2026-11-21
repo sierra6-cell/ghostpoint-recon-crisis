@@ -11615,6 +11615,8 @@ struct EditedExtras
     {
         std::string object;
         bool islands = false;
+        // (`walls`: a tent's, its sides and roof alone, thin, its ends open: walked into)
+        bool walls = false;
     };
     std::vector<Collider> colliders = {};
     std::string collidersIn = {};
@@ -12324,6 +12326,16 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                 {
                     pieceFaces[collider->islands ? find(o.faces[fi].c[0].vertex) : 0].push_back(static_cast<int>(fi));
                 }
+            }
+            // (a tent: its two sides and its roof, its ends left open)
+            if (collider->walls && !pieces.empty())
+            {
+                const auto [lo, hi] = pieces.begin()->second;
+                const float t = 0.08f;
+                pieces.clear();
+                pieces[0] = {lo, {lo.x + t, hi.y, hi.z}};
+                pieces[1] = {{hi.x - t, lo.y, lo.z}, hi};
+                pieces[2] = {{lo.x, hi.y - t, lo.z}, hi};
             }
             for (auto [r, box] : pieces)
             {
@@ -13485,6 +13497,9 @@ const EditedExtras M1A2Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenve
 // on the left bench, the stock M113's bench seats (cargo) as they sit against
 // its interior in the blend
 const EditedExtras M577Extras{{{"antenna_deployed", {"m577_deployed"}},
+                               {"tent_deployed", {"m577_deployed"}},
+                               {"tent_stowed", {"m577_stowed"}},
+                               {"antenna_stowed", {"m577_stowed"}},
                                {"netdeployed", {"m577_deployed"}},
                                {"mutt_vysilacka", {"m577_deployed"}},
                                {"stulsuplikmapa", {"m577_deployed"}},
@@ -13504,7 +13519,7 @@ const EditedExtras M577Extras{{{"antenna_deployed", {"m577_deployed"}},
                                {1200.0f, "cargo", {{0.6784f, 0.8400f, 0.1384f}, {0.6086f, 0.8400f, -1.8604f}, {1.5643f, 0.5477f, -1.8938f}}},
                                {1200.0f, "cargo", {{0.5850f, 1.4187f, 0.1157f}, {1.6536f, 1.4536f, -1.8482f}, {0.6548f, 1.4187f, -1.8830f}}}},
                               {},
-                              {{"stulsuplikmapa", false}, {"zidla", false}, {"netdeployed", true}},
+                              {{"stulsuplikmapa", false}, {"zidla", false}, {"netdeployed", true}, {"tent_deployed", false, true}},
                               "m577_deployed"};
 
 // The BRM-1K's radar (stowed and up) and the antenna on its turret turning
