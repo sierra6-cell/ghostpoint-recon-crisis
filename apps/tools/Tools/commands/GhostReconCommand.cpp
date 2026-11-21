@@ -4810,6 +4810,9 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/Specialists/henry_ramirez.chr", "bo_ramirez", "sp_"},
     {"Mods/Origmiss/Character/Specialists/buzz_gordon.chr", "bo_gordon", "sp_"},
     {"Mods/Origmiss/Character/Specialists/will_jacobs.chr", "bo_jacobs", "sp_"},
+    // the Resistance's sniper and hunter: Ghost Recon's Georgian and Israeli specialists
+    {"Mods/Origmiss/Character/Specialists/guram_osadze.chr", "res_osadze", "sp_"},
+    {"Mods/Origmiss/Character/Specialists/astra_galinsky.chr", "res_galinsky", "sp_"},
     // the Spetsnaz (saboteurs): Ghost Recon's winter Russians
     {"Mods/Origmiss/Character/RS_winter/rs_winter_ak74.chr", "rw_rifleman", "rw_"},
     {"Mods/Origmiss/Character/RS_winter/rs_winter_aks.chr", "rw_aks", "rw_"},
@@ -4956,10 +4959,10 @@ const SoldierModels SoldierModelPools[] = {
     {"SoldierWPilot", {"us_pilot1", "us_pilot2", "us_pilot3"}},
     {"GR_SoldierWJetPilot", {"us_pilot1", "us_pilot2", "us_pilot3"}},
     {"SoldierWLAWSniper", {"us_sniper", "us_sniper_it"}},
-    // the Black Ops: any of Ghost Recon's US (male) specialists
-    {"SoldierWSaboteur", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
-    {"SoldierWSaboteurPipe", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
-    {"SoldierWSaboteurDay", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
+    // the Black Ops: Ghost Recon's US (male) specialists, Jack Stone kept out for now (Yev)
+    {"SoldierWSaboteur", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
+    {"SoldierWSaboteurPipe", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
+    {"SoldierWSaboteurDay", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
     // the Spetsnaz: one of these winter Russians (their subclasses too, the
     // engine's InheritedVariant)
     {"SoldierESaboteur",
@@ -5069,7 +5072,7 @@ const EastSoldier WestSoldiers[] = {
      R"("GR_M9","GR_M9","GR_M9","GR_M9")"},
     // the Black Ops: Ghost Recon specialists with suppressed MP5s (the user's,
     // GR_MP5_s; any combination theirs to pick, the IR laser too) and M9s
-    {"SoldierWSaboteur", "SoldierWB", "bo_stone", R"("GR_MP5_s","GR_M9SD","Throw","Put")",
+    {"SoldierWSaboteur", "SoldierWB", "bo_ibrahim", R"("GR_MP5_s","GR_M9SD","Throw","Put")",
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","TimeBomb","TimeBomb","TimeBomb")"},
     {"SoldierWSaboteurPipe", "SoldierWSaboteur", "bo_ibrahim", R"("GR_MP5_s","GR_M9SD","NVGoggles","Throw","Put")",
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","PipeBomb","PipeBomb","PipeBomb")"},
@@ -12180,6 +12183,30 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                 out.faces.push_back(std::move(face));
             }
         }
+        // proxies added to the outside LODs (addProxies of resolution 0, in the
+        // blend's coordinates), turning with the turret: the HMMWVs' standing gunner
+        for (size_t k0 = 0; extras && k0 < extras->addProxies.size(); k0++)
+        {
+            const BlendProxy& p = extras->addProxies[k0];
+            if (p.resolution != 0)
+            {
+                continue;
+            }
+            char name[256];
+            std::snprintf(name, sizeof(name), "proxy:%s.%02d", p.path.c_str(), static_cast<int>(k0) + 1);
+            const int first = static_cast<int>(out.points.size());
+            MLOD::WriterFace face;
+            for (int k = 0; k < 3; k++)
+            {
+                out.points.push_back({p.corners[k].x + centre.x, p.corners[k].z + centre.y, p.corners[k].y + centre.z, 0});
+                weights.emplace_back();
+                weights.back()[selection(name)] = 1.0f;
+                weights.back()[selection("otocvez")] = 1.0f;
+                out.normals.push_back({0, 1, 0});
+                face.vertices.push_back({first + k, static_cast<int>(out.normals.size()) - 1, 0, 0});
+            }
+            out.faces.push_back(std::move(face));
+        }
         // the stock proxies (the crew, the flag)
         for (const auto& sel : lod.selections)
         {
@@ -13461,7 +13488,11 @@ const EditedExtras HmmwvM2Extras{{{"humvee_cupola", {"otocvez"}},
                                  {{"humvee_cupola", "osaveze", {}},
                                   {"cradle", "osahlavne", {"otocvez"}},
                                   {"barrel", "usti hlavne", {"otocvez", "otochlaven"}},
-                                  {"gun", "konec hlavne", {"otocvez", "otochlaven"}}}};
+                                  {"gun", "konec hlavne", {"otocvez", "otochlaven"}}},
+                                 {},
+                                 false,
+                                 // (its gunner standing in the cupola behind the gun's grips)
+                                 {{0.0f, "jeepgunner", {{-0.016f, 0.1f, 0.55f}, {-0.016f, 0.1f, -1.45f}, {-0.016f, 1.1f, -1.45f}}}}};
 const EditedExtras HmmwvTowExtras{{{"humvee_cupola", {"otocvez"}},
                                    {"tow_tripod", {"otocvez"}},
                                    {"tow_traverse", {"otocvez", "otochlaven"}},
@@ -13481,7 +13512,11 @@ const EditedExtras HmmwvTowExtras{{{"humvee_cupola", {"otocvez"}},
                                   "",
                                   {},
                                   {},
-                                  {{"humvee_cupola", "osaveze", {}}, {"tow_traverse", "osahlavne", {"otocvez"}}}};
+                                  {{"humvee_cupola", "osaveze", {}}, {"tow_traverse", "osahlavne", {"otocvez"}}},
+                                  {},
+                                  false,
+                                  // (its gunner standing in the cupola at the launcher's controls)
+                                  {{0.0f, "jeepgunner", {{-0.31f, -0.25f, 1.0f}, {-0.31f, -0.25f, -1.0f}, {-0.31f, 0.75f, -1.0f}}}}};
 
 // The M60A1 with the user's M85 in its commander's cupola (m60.blend:
 // M85_HMG): turning with the cupola, elevating on its gun axis; its muzzle and
@@ -24244,6 +24279,21 @@ void SetupMod(CLI::App& gr)
                         }
                         stock << "\t};\n";
                     }
+                    // the Resistance's sniper (Guram Osadze, the SVD) and hunter (Astra
+                    // Galinsky, the stock scoped hunting rifle, Kozlice.pbo): new classes
+                    stock << "\tclass GR_SoldierGSniper: SoldierGB\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"Sniper\";\n"
+                             "\t\tgrKitClass=\"Sniper\";\n\t\tmodel=\"\\gr\\res_osadze\";\n\t\tmoves=\"CfgMovesGR\";\n"
+                          << GRCameraOffset
+                          << "\t\tweapons[]={\"GR_SVD\",\"CZ75\",\"Throw\",\"Put\"};\n"
+                             "\t\tmagazines[]={\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"CZ75Mag\","
+                             "\"CZ75Mag\",\"HandGrenade\",\"SmokeShell\"};\n\t\tcost=60000;\n\t};\n"
+                             "\tclass GR_SoldierGHunter: SoldierGB\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"Hunter\";\n"
+                             "\t\tmodel=\"\\gr\\res_galinsky\";\n\t\tmoves=\"CfgMovesGR\";\n"
+                          << GRCameraOffset
+                          << "\t\tweapons[]={\"Kozlice\",\"CZ75\",\"Throw\",\"Put\"};\n"
+                             "\t\tmagazines[]={\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\","
+                             "\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\","
+                             "\"KozliceBall\",\"CZ75Mag\",\"CZ75Mag\"};\n\t\tcost=40000;\n\t};\n";
                     // The West spy in Soviet uniform wears the Soviet model, now a
                     // Ghost Recon one, so he needs its moves too.
                     stock << "\tclass SoldierWFakeE: SoldierEB\n\t{\n\t\tmoves=\"CfgMovesGR\";\n\t};\n";
