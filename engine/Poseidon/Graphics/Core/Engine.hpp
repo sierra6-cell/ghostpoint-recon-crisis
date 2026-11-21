@@ -392,7 +392,15 @@ class Engine : public IGraphicsEngine
     void AddVegetationBlast(float x, float y, float z, float reach, float throwTop, float time)
     {
         _blasts[_nextBlast] = {x, y, z, reach, throwTop, time};
-        _nextBlast = (_nextBlast + 1) % VegetationBlasts;
+        _nextBlast = (_nextBlast + 1) % (VegetationBlasts - 1); // (the last slot the downwash's)
+    }
+    // a rotor's downwash over the trees and bushes (the nearest the camera's,
+    // in the blasts' last slot): the ground under it, how far it reaches, how
+    // far it pushes a top out (m), when (noted each frame it blows)
+    VegetationBlast _downwash;
+    void SetDownwash(float x, float y, float z, float reach, float push, float time)
+    {
+        _downwash = {x, y, z, reach, push, time};
     }
     // Everything drawn meanwhile this warm.
     void OverrideHeat(bool on, float heat = 0) { _heatOverridden = on; _heatOverride = heat; }

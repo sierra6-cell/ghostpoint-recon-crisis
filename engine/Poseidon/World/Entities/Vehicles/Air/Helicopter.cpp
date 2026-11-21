@@ -9,6 +9,8 @@
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 #include <Poseidon/IO/ParamFileExt.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
@@ -384,6 +386,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
 
     ConsumeFuel(deltaT * GetHit(Type()->_hullHit) * EffectTuning::HeliFuelLeak);
     SimulateTrails(deltaT, prec);
+    SimulateDownwash(deltaT);
     if (const char* at = std::getenv("GPDBG_FLARES"); at && Glob.time.toFloat() > std::atof(at))
     {
         DropFlares(); // (tests)
@@ -1236,6 +1239,74 @@ void Helicopter::SurviveCrash(float impact)
         hurt(GetManCargo()[i]);
     }
     LOG_INFO(AI, "{}: crash survived at {:.1f} m/s", (const char*)GetDebugName(), impact);
+}
+
+void Helicopter::SimulateDownwash(float deltaT)
+{
+    // (its rotor turning, lifting: the air it drives down through its disc,
+    // some 18 m/s at full lift)
+    if (_isDead || _rotorSpeed < 0.3f || !GetShape() || !GLandscape)
+    {
+        return;
+    }
+    const float now = Glob.time.toFloat();
+    const float lift = _rotorSpeed * std::clamp(0.55f + 0.45f * _mainRotor, 0.3f, 1.0f);
+    const Vector3 lo = GetShape()->Min(), hi = GetShape()->Max();
+    const float radius = 0.42f * std::max(hi.Z() - lo.Z(), hi.X() - lo.X());
+    const Vector3 hub = PositionModelToWorld(Vector3(0, hi.Y() * 0.85f, 0));
+    const float groundY = GLandscape->SurfaceYAboveWater(hub.X(), hub.Z());
+    const float height = hub.Y() - groundY;
+    Downwash::Note(this, hub, radius, 18.0f * lift, groundY, now);
+
+    // the trees and bushes under it bent out, a low one's the most (the one
+    // nearest the camera, of those blowing this frame)
+    const float reachDown = 35.0f;
+    if (height < reachDown)
+    {
+        static float bestTime = -1, bestDist = 0;
+        const float dist = GScene && GScene->GetCamera() ? GScene->GetCamera()->Position().Distance(hub) : 0;
+        if (bestTime != now || dist < bestDist)
+        {
+            bestTime = now, bestDist = dist;
+            GEngine->SetDownwash(hub.X(), groundY, hub.Z(), radius * 1.3f,
+                                 1.6f * lift * std::clamp(1 - height / reachDown, 0.0f, 1.0f), now);
+        }
+    }
+
+    // a little dust off dry ground under it, blown out along the ground
+    const float reachDust = 30.0f;
+    const bool water = GLandscape->SurfaceY(hub.X(), hub.Z()) < groundY - 0.05f;
+    if (height >= reachDust || water)
+    {
+        _dustDue = 0;
+        return;
+    }
+    static CloudletSource* dust = nullptr;
+    if (!dust)
+    {
+        dust = new CloudletSource(); // (never freed, like the other effects' sources)
+        dust->Load(Pars >> "CfgCloudlets" >> "Explosion");
+        dust->SetShape(GLOB_SCENE->Preloaded(CloudletBasic));
+        dust->ResetTemperatureTable();
+        dust->SetColor(Color(0.62f, 0.56f, 0.46f));
+        dust->SetTimes(3.5f, 0.5f);
+        dust->SetFades(0.4f, 0.1f, 2.5f);
+        dust->SetClimbRate(0.3f, -0.5f, 1.5f);
+    }
+    const float strength = lift * (1 - height / reachDust);
+    _dustDue += deltaT * 30.0f * strength;
+    for (; _dustDue >= 1; _dustDue -= 1)
+    {
+        const float a = GRandGen.RandomValue() * 2 * H_PI;
+        const float r = radius * (0.4f + 0.8f * GRandGen.RandomValue());
+        const Vector3 out(std::cos(a), 0, std::sin(a));
+        const Vector3 at(hub.X() + out.X() * r, 0, hub.Z() + out.Z() * r);
+        const Vector3 pos(at.X(), GLandscape->SurfaceYAboveWater(at.X(), at.Z()) + 0.6f, at.Z());
+        dust->SetSize(2.0f + 2.5f * GRandGen.RandomValue());
+        dust->SetAlpha(0.14f + 0.12f * strength);
+        const Vector3 v = out * (6.0f + 6.0f * GRandGen.RandomValue()) * lift + VUp * (0.4f + 1.2f * GRandGen.RandomValue());
+        GLOB_WORLD->AddCloudlet(dust->Drop(pos, v));
+    }
 }
 
 void Helicopter::SimulateTrails(float deltaT, SimulationImportance prec)

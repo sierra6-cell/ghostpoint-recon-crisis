@@ -207,6 +207,10 @@ class Helicopter: public Transport
 	SmokeSource _leakSmoke, _damageSmoke;
 	bool _trailsReady = false;
 	void SimulateTrails(float deltaT, SimulationImportance prec);
+	// its main rotor's downwash: the air driven down (Downwash), the trees and
+	// bushes under it bent away, a little dust thrown up off the ground
+	void SimulateDownwash(float deltaT);
+	float _dustDue = 0;
 	// flares (EffectTuning::HeliFlares)
 	int _flaresLeft = -1;
 	float _flareReady = 0, _decoysUntil = 0, _missileCheck = 0;

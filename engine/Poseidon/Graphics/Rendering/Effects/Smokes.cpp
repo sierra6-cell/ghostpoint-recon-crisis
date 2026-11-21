@@ -1,6 +1,7 @@
 
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
@@ -922,6 +923,11 @@ void Cloudlet::Simulate(float deltaT, SimulationImportance prec)
     Friction(_speed[0], _xFriction, 0, deltaT);
     Friction(_speed[2], _zFriction, 0, deltaT);
     Limit(_speed[1], _minYSpeed, _maxYSpeed);
+    // (in a rotor's downwash: carried with the air it drives)
+    if (const Vector3 air = Downwash::Velocity(Position(), Glob.time.toFloat()); air.SquareSize() > 0.01f)
+    {
+        _speed += (air - _speed) * std::min(deltaT * 2.5f, 1.0f);
+    }
     SetOrientScaleOnly(_growSize * _size);
     SetPosition(Position() + _speed * deltaT);
 
