@@ -222,6 +222,13 @@ void DrawForScene(const Landscape& land, Scene& scene)
         std::abs(camPos.Z() - (g.originZ + half)) > kRecentre)
     {
         Rebuild(land, camPos.X(), camPos.Z());
+        // (which ground is under the camera, for tuning the table to an island)
+        Texture* camTex = nullptr;
+        float cdX = 0, cdZ = 0;
+        land.SurfaceY(camPos.X(), camPos.Z(), &cdX, &cdZ, &camTex);
+        const char* camTexName = camTex ? camTex->GetName() : nullptr;
+        LOG_INFO(World, "Grass: camera at [{:.0f},{:.0f}] over ground '{}'", camPos.X(), camPos.Z(),
+                 camTexName ? camTexName : "?");
     }
 
     Engine::GrassFrame f;
