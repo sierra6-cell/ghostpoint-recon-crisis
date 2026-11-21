@@ -1389,7 +1389,22 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 }
                 _showMap = false;
             }
-            if (input.GetActionToDo(UAOptics))
+            // (the AH-64's pilot: the optics key his helmet sight's symbology,
+            // over his own view, not a sight to look through: config pilotIhadss)
+            const EntityAI* flown = FocusOn() ? FocusOn()->GetVehicle() : nullptr;
+            const ParamEntry* ihadss = flown ? flown->GetType()->_par->FindEntry("pilotIhadss") : nullptr;
+            const bool ihadssPilot = ihadss && static_cast<int>(*ihadss) > 0 && flown->PilotUnit() == FocusOn();
+            if (!ihadssPilot)
+            {
+                _ihadss = false;
+            }
+            if (ihadssPilot && input.GetActionToDo(UAOptics))
+            {
+                _ihadss = !_ihadss;
+                _camTypeMain = _cameraExternal ? CamExternal : CamInternal;
+                _showMap = false;
+            }
+            else if (input.GetActionToDo(UAOptics))
             {
                 if (_camTypeMain == CamGunner && !_showMap)
                 {

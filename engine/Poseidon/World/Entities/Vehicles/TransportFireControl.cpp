@@ -4491,8 +4491,120 @@ bool Transport::LaseRange()
     return true;
 }
 
+// The AH-64's IHADSS, its pilot's flight symbology in his right eye, green:
+// the heading tape across the top (every 10 degrees, numbered every 30), the
+// airspeed (knots) at the left and the radar altitude (feet) at the right,
+// with its bar below 200 ft, the horizon line (gapped round the middle) as
+// the aircraft pitches and rolls, the torque (%) at the lower left, and his
+// line of sight's cross in the middle. The AH-64A's a little blurred, as its
+// analogue display; the D's crisper.
+void Transport::DrawIhadss()
+{
+    const float w = static_cast<float>(GEngine->Width()), h = static_cast<float>(GEngine->Height());
+    const ParamEntry* kind = Type()->_par->FindEntry("pilotIhadss");
+    const bool analogue = !kind || static_cast<int>(*kind) == 1;
+    const PackedColor ink(Color(0.35f, 1.0f, 0.45f, analogue ? 0.75f : 0.9f));
+    const PackedColor glow(Color(0.35f, 1.0f, 0.45f, 0.25f));
+    auto line = [&](float x0, float y0, float x1, float y1)
+    {
+        GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink);
+        if (analogue)
+        {
+            GEngine->DrawLine(Line2DPixel(x0 + 1, y0 + 1, x1 + 1, y1 + 1), glow, glow);
+        }
+    };
+    static Ref<Font> font;
+    if (!font)
+    {
+        font = GEngine->LoadFont(GetFontID("tahomaB48"));
+    }
+    const float size = 0.028f;
+    auto text = [&](float x, float y, const char* s, int align) // (align: -1 left, 0 centre, 1 right)
+    {
+        if (!font)
+        {
+            return;
+        }
+        const float tw = GEngine->GetTextWidth(size, font, s);
+        const float tx = align < 0 ? x / w : align > 0 ? x / w - tw : x / w - 0.5f * tw;
+        GEngine->DrawText(Point2DFloat(tx, y / h - 0.5f * size), size, font, ink, s);
+    };
+    char s[32];
+    const float cx = 0.5f * w, cy = 0.5f * h, u = h / 600.0f; // (u: a pixel at 600 lines)
+
+    // the heading tape
+    const Vector3 fwd = Direction();
+    const float heading = std::fmod(std::atan2(fwd.X(), fwd.Z()) * (180.0f / H_PI) + 360.0f, 360.0f);
+    const float tapeY = 0.1f * h, perDeg = 6.0f * u;
+    for (int d = static_cast<int>(heading) - 35; d <= static_cast<int>(heading) + 35; d++)
+    {
+        if (d % 10 != 0)
+        {
+            continue;
+        }
+        const float x = cx + (d - heading) * perDeg;
+        const int deg = (d % 360 + 360) % 360;
+        line(x, tapeY, x, tapeY + (deg % 30 == 0 ? 10 : 6) * u);
+        if (deg % 30 == 0)
+        {
+            const char* named = deg == 0 ? "N" : deg == 90 ? "E" : deg == 180 ? "S" : deg == 270 ? "W" : nullptr;
+            snprintf(s, sizeof(s), "%s", named ? named : std::to_string(deg / 10).c_str());
+            text(x, tapeY - 12 * u, s, 0);
+        }
+    }
+    line(cx, tapeY + 13 * u, cx - 5 * u, tapeY + 20 * u);
+    line(cx, tapeY + 13 * u, cx + 5 * u, tapeY + 20 * u);
+
+    // airspeed and radar altitude
+    const float knots = Speed().Size() * 1.9438f;
+    const float ground = GLandscape->SurfaceYAboveWater(Position().X(), Position().Z());
+    const float feet = std::max(Position().Y() - ground + (GetShape() ? GetShape()->Min().Y() : 0), 0.0f) * 3.2808f;
+    snprintf(s, sizeof(s), "%d", static_cast<int>(knots + 0.5f));
+    text(cx - 0.3f * w, cy, s, 1);
+    snprintf(s, sizeof(s), "%d", feet < 50 ? static_cast<int>(feet + 0.5f) : static_cast<int>(feet / 10 + 0.5f) * 10);
+    text(cx + 0.3f * w, cy, s, -1);
+    if (feet < 200)
+    {
+        // (its bar: 0 at the bottom, 200 ft at the top)
+        const float bx = cx + 0.27f * w, top = cy - 60 * u, bottom = cy + 60 * u;
+        line(bx, top, bx, bottom);
+        const float level = bottom - (bottom - top) * std::clamp(feet / 200.0f, 0.0f, 1.0f);
+        line(bx - 4 * u, level, bx - 4 * u, bottom);
+        line(bx - 2 * u, level, bx - 2 * u, bottom);
+    }
+    // torque
+    snprintf(s, sizeof(s), "%d%%", static_cast<int>(std::clamp(DisplayTorque(), 0.0f, 130.0f) + 0.5f));
+    text(cx - 0.3f * w, cy + 0.25f * h, s, 1);
+
+    // the horizon: pitched and rolled with the aircraft, gapped round the middle
+    const Camera& cam = *GScene->GetCamera();
+    const float perRad = 0.5f * w * cam.InvLeft();
+    const Vector3 up = DirectionUp();
+    const float pitch = std::asin(std::clamp(fwd.Y(), -1.0f, 1.0f));
+    const Vector3 aside = DirectionAside();
+    const float roll = std::atan2(aside.Y(), up.Y());
+    const float hy = cy + pitch * perRad;
+    const float ca = std::cos(roll), sa = std::sin(roll);
+    for (int side : {-1, 1})
+    {
+        const float a = 40 * u * side, b = 140 * u * side;
+        line(cx + a * ca, hy + a * sa, cx + b * ca, hy + b * sa);
+    }
+    // his line of sight
+    line(cx - 14 * u, cy, cx - 4 * u, cy);
+    line(cx + 4 * u, cy, cx + 14 * u, cy);
+    line(cx, cy - 14 * u, cx, cy - 4 * u);
+    line(cx, cy + 4 * u, cx, cy + 14 * u);
+}
+
 void Transport::DrawFireControl()
 {
+    // the AH-64's pilot's helmet sight on (the optics key: World::IhadssOn)
+    if (GWorld->IhadssOn() && GWorld->GetCameraType() == CamInternal && GWorld->CameraOn() == this && GScene &&
+        GScene->GetCamera() && GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _driver)
+    {
+        DrawIhadss();
+    }
     // the pilot's gunsight, looking out of the cockpit (the gunner's own sight
     // below: the Mi-24's, the AH-1's)
     if (Type()->_pilotSight && GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() != _gunner)

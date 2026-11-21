@@ -584,6 +584,10 @@ class World
     float _mapImageAspect = 0;
     float _mapArea[4] = {0, 0, 1, 1}; // (x west, z north, x east, z south)
     bool IsScopePictureInPicture() const { return _scopePip; }
+    // (the AH-64 pilot's helmet sight on: its symbology over his view, the
+    // optics key toggling it, config pilotIhadss)
+    bool IhadssOn() const { return _ihadss; }
+    bool _ihadss = false;
     bool IsNightVisionPictureInPicture() const { return _nvPip; }
     bool ThermalAvailable() const { return _thermalAvailable; }
     void CycleThermal() { _thermalMode = (_thermalMode + 1) % 3; }

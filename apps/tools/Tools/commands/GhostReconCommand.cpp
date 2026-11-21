@@ -24813,7 +24813,8 @@ void SetupMod(CLI::App& gr)
                                  "\t\tweapons[]={\"MaverickLauncher\",\"GR_Mk82Launcher\",\"MachineGun30A10Burst\"};\n"
                                  "\t\tmagazines[]={\"MaverickLauncher\",\"GR_Mk82Launcher\",\"MachineGun30A10Burst\"};\n"
                                  "\t};\n"
-                                 "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
+                                 // (its pilot's IHADSS on the optics key: 1 the A's analogue)
+                                 "\tclass AH64: Helicopter\n\t{\n\t\tpilotIhadss=1;\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
                                  // (no stock head-up display: it fell on its screen, doubling the
                                  // gunner's picture; the gunner's reticle is on that picture)
                                  "\t\tnoHud=1;\n"
@@ -24840,7 +24841,7 @@ void SetupMod(CLI::App& gr)
                         // (FLIR white hot, as the D's), the right one the moving map
                         if (GAh64dBuilt)
                         {
-                            final << "\tclass GR_AH64D: AH64\n\t{\n\t\tdisplayName=\"AH-64D Apache\";\n"
+                            final << "\tclass GR_AH64D: AH64\n\t{\n\t\tdisplayName=\"AH-64D Apache\";\n\t\tpilotIhadss=2;\n"
                                      "\t\tmodel=\"gr_ah64d\";\n"
                                      "\t\tpipScreen=\"gr\\ah64d\\mfd_l.paa\";\n"
                                      "\t\tpipScreenUV[]={0.555,0.426,0.879,0.793};\n\t\tpipFov=0.1;\n"

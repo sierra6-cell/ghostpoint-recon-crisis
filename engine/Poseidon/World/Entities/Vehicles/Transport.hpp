@@ -1193,6 +1193,10 @@ protected:
 	virtual float MortarFlightTime() const { return -1; }
 	virtual float MortarSplashIn() const { return -1000; }
 	void DrawPilotSight();
+	// The AH-64's pilot's IHADSS (config pilotIhadss: 1 the A's, 2 the D's), its
+	// symbology over his view (World::IhadssOn, the optics key): heading,
+	// airspeed, radar altitude, the horizon, his line of sight
+	void DrawIhadss();
 	// the AH-1F's head-up display (pilotSight 3), drawn with DrawPilotSight's
 	// projection and its lines clipped to the glass
 	template <class ToScreen, class Seg, class Line, class Arc>
