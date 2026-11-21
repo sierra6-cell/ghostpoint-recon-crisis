@@ -297,6 +297,7 @@ void TankType::InitShape()
     _spareRack = par.FindEntry("spareRack") ? static_cast<int>(par >> "spareRack") : 0;
     _rackRefill = par.FindEntry("rackRefill") ? static_cast<float>(par >> "rackRefill") : 180.0f;
     _fuelToss = par.FindEntry("fuelToss") && static_cast<int>(par >> "fuelToss") != 0;
+    _blowoutPanels = !par.FindEntry("blowoutPanels") || static_cast<int>(par >> "blowoutPanels") != 0;
     if (Shape* mem = _shape->MemoryLevel())
     {
         static const std::pair<const char*, ComponentKind> kinds[] = {

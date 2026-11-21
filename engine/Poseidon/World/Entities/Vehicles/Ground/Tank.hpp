@@ -182,6 +182,9 @@ class TankType: public TankOrCarType
 	int _readyRack = 0, _spareRack = 0;
 	float _rackRefill = 180;
 	bool _fuelToss = false;
+	// (its racks behind blast doors venting through blowout panels, the M1s': config
+	// blowoutPanels, default on; off, a rack struck cooks off as any ammunition, the M60's)
+	bool _blowoutPanels = true;
 	// Its reactive armour's blocks (Tank::ComponentHit): boxes in the memory
 	// LOD "gpe_<name>" (the user's ERA_Glacis.001...), each blown off its
 	// hull (its faces in the visual LODs, the same selection) when it goes

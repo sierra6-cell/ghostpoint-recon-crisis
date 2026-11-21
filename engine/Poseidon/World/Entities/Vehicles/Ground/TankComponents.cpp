@@ -519,7 +519,11 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
         {
             continue;
         }
-        switch (c.kind)
+        // (a rack with no blowout panels, the M60's: its rounds go up as any)
+        const Kind kind = !type->_blowoutPanels && (c.kind == Kind::ReadyRack || c.kind == Kind::SpareRack)
+                              ? Kind::AmmoInternal
+                              : c.kind;
+        switch (kind)
         {
             case Kind::CrewDriver:
             case Kind::CrewGunner:
