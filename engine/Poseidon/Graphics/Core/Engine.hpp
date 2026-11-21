@@ -976,6 +976,13 @@ class Engine : public IGraphicsEngine
                                   bool headingUp = false, bool blank = false)
     {
     }
+    // the blue force tracker's symbols on the map box: (u, v of the map, kind 0
+    // infantry 1 armour 2 aircraft 3 artillery, side 0 ours 1 enemy) each
+    void SetMapMarks(const float* marks, int n)
+    {
+        _mapMarks.assign(marks, marks + std::max(n, 0) * 4);
+    }
+    std::vector<float> _mapMarks;
     // where on the screen's texture the picture goes (u0, v0, u1, v1; the rest dark)
     void SetPipScreenRect(float u0, float v0, float u1, float v1)
     {

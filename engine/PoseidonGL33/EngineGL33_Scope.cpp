@@ -621,7 +621,60 @@ uniform vec2 strip;
 uniform float heading;   // radians from north
 uniform float headingUp; // > 0.5: the moving map turned to the heading, the aircraft fixed low on it
 uniform float blank;     // > 0.5: the screen off, dark
+uniform vec4 marks[32];  // the blue force tracker's: map u, v, kind (0 inf 1 armour 2 air 3 arty), side (0 ours 1 enemy)
+uniform int markCount;
 out vec4 fragColor;
+// a NATO symbol at the screen's point `q` from its middle (units of its half
+// height): ours a light blue rectangle, the enemy a red diamond, black framed,
+// its icon in black (infantry a cross, armour an oval, aircraft a bow tie,
+// artillery a dot); vec4(colour, coverage)
+vec4 natoSymbol(vec2 q, float px, float kind, float side)
+{
+    bool enemy = side > 0.5;
+    float inside = enemy ? (abs(q.x) / 1.4 + abs(q.y) / 1.4) : max(abs(q.x) / 1.5, abs(q.y));
+    float edge = enemy ? 0.14 : 0.12;
+    if (inside > 1.0 + px)
+        return vec4(0.0);
+    vec3 fill = enemy ? vec3(1.0, 0.5, 0.5) : vec3(0.5, 0.78, 1.0);
+    if (inside > 1.0 - edge)
+        return vec4(vec3(0.0), 1.0);
+    float w = 0.09 + px;
+    bool icon = false;
+    vec2 a = enemy ? q * 1.25 : q;
+    if (kind < 0.5)
+        icon = abs(abs(a.x) / 1.5 - abs(a.y)) < w && abs(a.y) < 0.88;
+    else if (kind < 1.5)
+        icon = abs(length(a / vec2(0.9, 0.45)) - 1.0) < w * 1.6;
+    else if (kind < 2.5)
+        icon = (abs(a.y) < 0.45 && abs(abs(a.y) - abs(a.x) * 0.55) < w && abs(a.x) < 0.85) || (abs(a.x) > 0.75 && abs(a.x) < 0.85 + w && abs(a.y) < 0.47);
+    else
+        icon = length(a) < 0.28;
+    return vec4(icon ? vec3(0.0) : fill, 1.0);
+}
+vec3 withMarks(vec3 col, vec2 l, bool headingUp)
+{
+    for (int i = 0; i < markCount; i++)
+    {
+        vec2 at;
+        if (headingUp)
+        {
+            vec2 d = marks[i].xy - pos;
+            vec2 en = vec2(d.x, -d.y) / 0.32;
+            float s = sin(heading), k = cos(heading);
+            float right = en.x * k - en.y * s, ahead = en.x * s + en.y * k;
+            at = vec2(right, -ahead) + vec2(0.5, 0.75);
+        }
+        else
+            at = marks[i].xy;
+        vec2 h = vec2(0.022, 0.022 * (rect.z - rect.x) / max(rect.w - rect.y, 1e-3));
+        vec2 q = (l - at) / h;
+        if (abs(q.x) > 2.0 || abs(q.y) > 2.0)
+            continue;
+        vec4 s = natoSymbol(q, 1.0 / (h.x * size.x * (rect.z - rect.x)), marks[i].z, marks[i].w);
+        col = mix(col, s.rgb, s.a);
+    }
+    return col;
+}
 void main()
 {
     vec2 uv = gl_FragCoord.xy / size;
@@ -642,6 +695,7 @@ void main()
         vec2 en = 0.32 * vec2(right * k + ahead * s, -right * s + ahead * k); // (east, north) in sheets
         vec2 m = pos + vec2(en.x, -en.y);
         vec3 col = (m.x < 0.0 || m.y < 0.0 || m.x > 1.0 || m.y > 1.0) ? vec3(0.05) : texture(map, m).rgb;
+        col = withMarks(col, l, true);
         // the aircraft: a helicopter's mark, its fuselage and rotor bar
         vec2 px = 1.0 / ((rect.zw - rect.xy) * size);
         vec2 d = abs(o);
@@ -665,6 +719,7 @@ void main()
             m = mix(m, vec3(0.55, 0.6, 0.6), d.y > strip.y - 1.5 * px.y ? 0.55 : 0.22);
         if (d.x < 0.8 * px.x || d.y < 0.8 * px.y)
             m *= 0.25;
+        m = withMarks(m, l, false);
         c = vec4(m, c.a);
     }
     fragColor = c;
@@ -752,6 +807,14 @@ void EngineGL33::ComposeMapScreen(const Texture* screen, const float rect[4], fl
     glUniform1f(glGetUniformLocation(_mapProgram, "heading"), heading);
     glUniform1f(glGetUniformLocation(_mapProgram, "headingUp"), headingUp ? 1.0f : 0.0f);
     glUniform1f(glGetUniformLocation(_mapProgram, "blank"), blank ? 1.0f : 0.0f);
+    {
+        const int n = std::min(static_cast<int>(_mapMarks.size() / 4), 32);
+        glUniform1i(glGetUniformLocation(_mapProgram, "markCount"), n);
+        if (n > 0)
+        {
+            glUniform4fv(glGetUniformLocation(_mapProgram, "marks"), n, _mapMarks.data());
+        }
+    }
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, _mapImageTex);
     glBindSampler(1, 0);

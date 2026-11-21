@@ -964,6 +964,93 @@ void World::UpdateMapScreen(EntityAI* vehicle, bool show)
     {
         std::swap(rect[0], rect[2]);
     }
+    // a US screen's blue force tracker: NATO symbols for our own (one for each
+    // gathering of a kind within 200 m: infantry, armour, aircraft,
+    // artillery) and the enemy our side knows of (its intel), the same way
+    {
+        std::vector<float> marks;
+        AICenter* ours = vehicle->GetTargetSide() == TWest ? GetWestCenter() : nullptr;
+        if (ours)
+        {
+            static const EntityType* air = VehicleTypes.New("Air");
+            static const EntityType* tank = VehicleTypes.New("Tank");
+            auto kindOf = [&](const EntityType* type) -> int
+            {
+                if (!type)
+                {
+                    return 0;
+                }
+                std::string name = static_cast<const char*>(type->GetName());
+                for (char& c : name)
+                {
+                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                }
+                if (name.find("mortar") != std::string::npos || name.find("m252") != std::string::npos ||
+                    name.find("podnos") != std::string::npos || name.find("howitzer") != std::string::npos)
+                {
+                    return 3;
+                }
+                if (air && type->IsKindOf(air))
+                {
+                    return 2;
+                }
+                return tank && type->IsKindOf(tank) ? 1 : 0;
+            };
+            struct Mark
+            {
+                float x, z;
+                int kind, side;
+            };
+            std::vector<Mark> found;
+            auto add = [&](float x, float z, int kind, int side)
+            {
+                for (const Mark& m : found)
+                {
+                    if (m.kind == kind && m.side == side && Square(m.x - x) + Square(m.z - z) < Square(200.0f))
+                    {
+                        return;
+                    }
+                }
+                found.push_back({x, z, kind, side});
+            };
+            std::vector<const EntityAI*> seen;
+            for (int g = 0; g < ours->NGroups(); g++)
+            {
+                const AIGroup* group = ours->GetGroup(g);
+                for (int i = 1; group && i <= MAX_UNITS_PER_GROUP; i++)
+                {
+                    const AIUnit* unit = group->UnitWithID(i);
+                    const EntityAI* in = unit ? unit->GetVehicle() : nullptr;
+                    if (!in || in == vehicle || in->IsDammageDestroyed() || std::find(seen.begin(), seen.end(), in) != seen.end())
+                    {
+                        continue;
+                    }
+                    seen.push_back(in);
+                    add(in->Position().X(), in->Position().Z(), kindOf(in->GetType()), 0);
+                }
+            }
+            for (int t = 0; t < ours->NTargets(); t++)
+            {
+                const AITargetInfo& info = ours->GetTarget(t);
+                if (info._destroyed || info._vanished || !ours->IsEnemy(info._side))
+                {
+                    continue;
+                }
+                add(info._pos.X(), info._pos.Z(), kindOf(info._type), 1);
+            }
+            for (const Mark& m : found)
+            {
+                const float mu = (m.x - _mapArea[0]) / (_mapArea[2] - _mapArea[0]);
+                const float mv = (m.z - _mapArea[1]) / (_mapArea[3] - _mapArea[1]);
+                if (mu < 0 || mv < 0 || mu > 1 || mv > 1 || marks.size() >= 4 * 32)
+                {
+                    continue;
+                }
+                marks.insert(marks.end(), {mu, mv, static_cast<float>(m.kind), static_cast<float>(m.side)});
+            }
+        }
+        GEngine->SetMapMarks(marks.data(), static_cast<int>(marks.size() / 4));
+    }
     const Vector3 pos = vehicle->Position();
     const float u = std::clamp((pos.X() - _mapArea[0]) / (_mapArea[2] - _mapArea[0]), 0.0f, 1.0f);
     const float v = std::clamp((pos.Z() - _mapArea[1]) / (_mapArea[3] - _mapArea[1]), 0.0f, 1.0f);
