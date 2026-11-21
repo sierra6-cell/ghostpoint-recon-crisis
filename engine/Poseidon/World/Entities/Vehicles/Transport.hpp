@@ -1186,6 +1186,8 @@ protected:
 	void DrawITASSight(float w, float h);
 	void DrawTPDK1Sight(float w, float h, float perRad);
 	void DrawBPKSight(float w, float h, float perRad);
+	// the T-55's TSh2B-32P (fireControl 14)
+	void DrawTSh2Sight(float w, float h, float perRad);
 	void Draw1G42Sight(float w, float h, float perRad);
 	void DrawMortarSight(float w, float h, float perRad);
 	// (a mortar's charge for its lay, 0 the least; -1 none)

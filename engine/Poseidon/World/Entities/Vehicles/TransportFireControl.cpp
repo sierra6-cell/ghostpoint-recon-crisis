@@ -13,6 +13,7 @@
 // centre (where the round goes, zeroed at the range: EntityAI::FireWeapon) is
 // ahead of it.
 
+#include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/AI/AI.hpp>
@@ -1193,6 +1194,204 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
 // left (a 2.7 m target, 600 to 2,000 m). Black by day, its lamp's dull orange
 // in the dark; the night channel (the night vision key) green, its reticle the
 // centre only (its narrow field shows no scales).
+
+// The T-55's TSh2B-32P (fireControl 14), after the reference Yev gave: black
+// lines on the light field. A horizontal line across the field just above
+// the middle, and standing on it four range scales, each its rounds' (БР the
+// AP, БК the HEAT, ОФ the HE, ПТ the coaxial gun), hundreds of metres numbered
+// either side alternately, short ticks between, closer toward the bottom as
+// the drop grows: the range set on the dial (Page Up, Page Down) is where each
+// crosses the line, the scales moving with it. Under the line the lead scale's
+// small chevrons, the aiming chevron in the middle with a long line rising to
+// it from below, and at the lower right the stadia for a 2.7 m target (ПВ).
+void Transport::DrawTSh2Sight(float w, float h, float perRad)
+{
+    const float sm = perRad * 6.2831853f / 6000.0f;
+    const float cx = w * 0.5f, cy = h * 0.5f, R = h * 0.47f;
+    GEngine->ApplySightLens(cx / h, 0.5f, R / h, 0.04f, 0.0015f, -1.0f);
+    {
+        const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+        const PackedColor black(Color(0, 0, 0, 1));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, 0, w, cy - R));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, cy + R, w, h - cy - R));
+        const float band = 3;
+        for (float y = cy - R; y < cy + R; y += band)
+        {
+            const float dy = std::fabs(y + band * 0.5f - cy);
+            const float half = std::sqrt(std::max(R * R - dy * dy, 0.0f));
+            GEngine->Draw2D(mip, black, Rect2DAbs(0, y, cx - half, band));
+            GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
+        }
+    }
+    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
+    const PackedColor ink(dusk ? Color(0.95f, 0.5f, 0.2f, 1) : Color(0.03f, 0.03f, 0.03f, 1));
+    auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
+    auto label = [&](float x, float y, const char* text, float size)
+    {
+        const float lh = size * sm, lw = lh * 0.55f;
+        const float width = static_cast<float>(strlen(text)) * lw * 1.45f - lw * 0.45f;
+        DrawLabel(x - width * 0.5f, y, lw, lh, text, ink);
+    };
+    auto chevron = [&](float x, float y, float half, float drop)
+    {
+        line(x - half, y + drop, x, y);
+        line(x, y, x + half, y + drop);
+    };
+    auto superelevation = [&](int slot, float range)
+    {
+        float speed = 900, drag = 0.0005f;
+        if (slot >= 0 && slot < NMagazineSlots())
+        {
+            const MagazineSlot& s = GetMagazineSlot(slot);
+            if (s._magazine && s._magazine->_type)
+            {
+                speed = s._magazine->_type->_initSpeed;
+                if (const ParamEntry* friction = s._magazine->_type->_parClass->FindEntry("bulletAirFriction"))
+                {
+                    drag = -static_cast<float>(*friction);
+                }
+            }
+        }
+        const float t = FlightTime(range, speed, drag);
+        return std::atan2(0.5f * G_CONST * t * t, std::max(range, 1.0f));
+    };
+    // its rounds: the AP, the HEAT, the HE, the coaxial gun
+    int ap = -1, heat = -1, he = -1, coax = -1;
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const WeaponModeType* mode = GetWeaponMode(i);
+        if (!mode || !mode->_ammo)
+        {
+            continue;
+        }
+        const AmmoType* a = mode->_ammo;
+        if (a->_simulation == AmmoShotBullet)
+        {
+            coax = coax < 0 ? i : coax;
+        }
+        else if (Poseidon::IsShapedCharge(a))
+        {
+            heat = heat < 0 ? i : heat;
+        }
+        else if (a->hit < 100) // (the tank guns' stock solid shot, ShellNN, hit 100 and up)
+        {
+            he = he < 0 ? i : he;
+        }
+        else
+        {
+            ap = ap < 0 ? i : ap;
+        }
+    }
+    const float lineY = cy - 3.0f * sm;
+    line(cx - R, lineY, cx + R, lineY);
+    // the range scales, standing on the line
+    struct Scale
+    {
+        int slot;
+        float x;
+        const char* name;
+        int maxHundreds;
+        int leftFrom, leftStep, rightFrom, rightStep;
+    };
+    const Scale scales[] = {
+        {ap, cx - 90.0f * sm, "bP", 40, 8, 8, 4, 8},
+        {heat, cx - 60.0f * sm, "bK", 30, 4, 4, 2, 4},
+        {he, cx - 30.0f * sm, "Of", 30, 4, 4, 2, 4},
+        {coax, cx + 60.0f * sm, "pT", 20, 1, 2, 2, 2},
+    };
+    const float set = std::max(_fcRange, 0.0f);
+    for (const Scale& s : scales)
+    {
+        if (s.slot < 0)
+        {
+            continue;
+        }
+        const float zero = superelevation(s.slot, std::max(set, 1.0f));
+        auto at = [&](int hundreds) { return lineY - (superelevation(s.slot, hundreds * 100.0f) - zero) * perRad; };
+        const float top = std::max(at(s.maxHundreds), cy - R * 0.85f);
+        if (top < lineY)
+        {
+            line(s.x, top, s.x, lineY);
+        }
+        for (int r = 1; r <= s.maxHundreds; r++)
+        {
+            const float y = at(r);
+            if (y > lineY || y < cy - R * 0.85f)
+            {
+                continue;
+            }
+            const bool left = r >= s.leftFrom && (r - s.leftFrom) % s.leftStep == 0;
+            const bool right = r >= s.rightFrom && (r - s.rightFrom) % s.rightStep == 0;
+            char text[4];
+            snprintf(text, sizeof(text), "%d", r);
+            if (left)
+            {
+                line(s.x - 2.5f * sm, y, s.x, y);
+                label(s.x - 5.0f * sm, y - 1.5f * sm, text, 3.0f);
+            }
+            else if (right)
+            {
+                line(s.x, y, s.x + 2.5f * sm, y);
+                label(s.x + 5.0f * sm, y - 1.5f * sm, text, 3.0f);
+            }
+            else
+            {
+                line(s.x - 1.2f * sm, y, s.x + 1.2f * sm, y);
+            }
+        }
+        label(s.x, lineY + 2.0f * sm, s.name, 4.0f);
+    }
+    // the coaxial gun's foot: a small inverted T
+    if (coax >= 0)
+    {
+        const float x = cx + 60.0f * sm, y = lineY + 8.0f * sm;
+        line(x, y - 2.5f * sm, x, y);
+        line(x - 1.8f * sm, y, x + 1.8f * sm, y);
+    }
+    // the lead scale: small chevrons every 4 mils, ticks between, to 16 each side
+    for (int m = -48; m <= 48; m += 4)
+    {
+        if (m == 0)
+        {
+            continue;
+        }
+        const float x = cx + m * sm;
+        if (m % 8 == 0)
+        {
+            chevron(x, cy, 2.0f * sm, 2.0f * sm);
+        }
+        else
+        {
+            line(x, cy, x, cy + 1.5f * sm);
+        }
+    }
+    // the aiming chevron, its line rising to it from below
+    chevron(cx, cy, 4.5f * sm, 4.5f * sm);
+    line(cx, cy + 6.0f * sm, cx, cy + R * 0.6f);
+    // the stadia: a 2.7 m target at 1,000 to 3,000 m, stepped
+    {
+        const float x0 = cx + 30.0f * sm, base = cy + 45.0f * sm;
+        int i = 0;
+        float lastTop = base;
+        for (int r = 10; r <= 30; r += 4, i++)
+        {
+            const float x = x0 + i * 8.0f * sm;
+            const float tall = 2.7f / (r * 100.0f) * (6000.0f / 6.2831853f) * sm;
+            line(x, base, x, base - tall);
+            if (i > 0)
+            {
+                line(x - 8.0f * sm, lastTop, x, base - tall);
+            }
+            lastTop = base - tall;
+            char text[4];
+            snprintf(text, sizeof(text), "%d", r);
+            label(x, base + 2.0f * sm, text, 3.0f);
+        }
+        label(x0 + 20.0f * sm, base - 16.0f * sm, "pB", 3.5f);
+        label(x0 + 20.0f * sm, base + 6.5f * sm, "2.7", 3.0f);
+    }
+}
+
 void Transport::DrawBPKSight(float w, float h, float perRad)
 {
     const bool night = GEngine->GetNightVision();
@@ -4859,7 +5058,12 @@ void Transport::DrawFireControl()
     }
     // (the T-55's TSh2B-32P, fireControl 14: the same kind of picture, its
     // rounds' scales against their indices, the range set on the dial)
-    if (Type()->_fireControl == 8 || Type()->_fireControl == 14)
+    if (Type()->_fireControl == 14)
+    {
+        DrawTSh2Sight(w, h, perRad);
+        return;
+    }
+    if (Type()->_fireControl == 8)
     {
         DrawBPKSight(w, h, perRad);
         return;
