@@ -45,7 +45,7 @@ constexpr float FireControlMaxLead = 0.02f;    // rad
 constexpr float T72LaserCooldown = 3.0f;       // s between the T-72B's lasings (the 1A40-1's shortened)
 // the laser's red mark (and so where it ranges): a little below and right of
 // the aiming chevron's point, Soviet mils (+ right, + down)
-constexpr float T72LaserMark[2] = {1.5f, 2.5f};
+constexpr float T72LaserMark[2] = {0.0f, -4.0f}; // (the rangefinder's small circle above the chevron)
 constexpr float MilsToRad = 6.2831853f / 6400; // NATO mils
 
 // the round's time of flight to `range` (drag as the engine's: speed loses
@@ -968,7 +968,9 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
             for (int r = 3; r <= 18; r++)
             {
                 const float y = cy + superelevation(coax, r * 100.0f) * perRad;
-                chevron(cx, y, 0.7f * sm, 0.7f * sm, ink);
+                // (each a little left of the line, the upper ones curving in to it)
+                const float off = (0.4f + 1.1f * (r - 3) / 15.0f) * sm;
+                chevron(cx - off, y, 0.7f * sm, 0.7f * sm, ink);
                 if (r == 6)
                 {
                     lineTop = y;
@@ -978,7 +980,7 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
                 {
                     char text[4];
                     snprintf(text, sizeof(text), "%d", r);
-                    label(cx - 3.8f * sm, y - 0.55f * sm, text, ink, 1.1f);
+                    label(cx - off - 3.4f * sm, y - 0.55f * sm, text, ink, 1.1f);
                 }
             }
             line(cx, lineTop, cx, lineBottom + 3.0f * sm, ink);
@@ -1002,63 +1004,108 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
         }
         // the stadia: a 2.7 m target's height at 4,000 to 500 m, on a baseline
         {
+            // (an inverted T for each range: its foot on the line, its stem
+            // the target's height there)
             const float base = cy + 20.0f * sm, x0 = cx + 10.0f * sm;
-            line(x0 - sm, base, x0 + 22.0f * sm, base, ink);
             int i = 0;
             for (int r = 40; r >= 5; r -= 5, i++)
             {
                 const float x = x0 + i * 3.0f * sm;
                 const float tall = 2.7f / (r * 100.0f) * (6000.0f / 6.2831853f) * sm;
                 line(x, base, x, base - tall, ink);
-                line(x - 0.5f * sm, base - tall, x + 0.5f * sm, base - tall, ink);
+                line(x - 0.8f * sm, base, x + 0.8f * sm, base, ink);
                 char text[4];
                 snprintf(text, sizeof(text), "%d", r);
                 label(x, base + 0.8f * sm, text, ink, 1.2f);
             }
         }
-        // the laser's mark: red, under the chevron; out until it can fire again
-        if (_fcLasedAt < 0 || now - _fcLasedAt >= T72LaserCooldown)
+        // the rangefinder's small circle above the chevron (the laser lases there)
         {
-            const PackedColor red(Color(1.0f, 0.12f, 0.08f, 1));
-            const float mx = cx + T72LaserMark[0] * sm, my = cy + T72LaserMark[1] * sm, r = 1.0f * sm;
+            const float mx = cx + T72LaserMark[0] * sm, my = cy + T72LaserMark[1] * sm, r = 0.8f * sm;
             const int n = 16;
             for (int i = 0; i < n; i++)
             {
                 const float a0 = 6.2831853f * i / n, a1 = 6.2831853f * (i + 1) / n;
-                GEngine->DrawLine(Line2DPixel(mx + std::cos(a0) * r, my + std::sin(a0) * r, mx + std::cos(a1) * r,
-                                              my + std::sin(a1) * r),
-                                  red, red);
+                line(mx + std::cos(a0) * r, my + std::sin(a0) * r, mx + std::cos(a1) * r, my + std::sin(a1) * r, ink);
             }
         }
-        // the top band: the range drum, the READY lamp, the lead
+        // the top: the range scale on a circle larger than the field, centred
+        // above it, only its lower edge in view, and the curved index on it;
+        // inside it, concentric, the laser's red ready ring (out after each
+        // lasing until the laser can fire again); the READY lamp, the lead
         {
             const PackedColor lit(Color(0.78f, 0.95f, 0.8f, 1));
             const float bandY = cy - R * 0.80f, spacing = 6.0f * sm;
             const float range = _fcRange;
             const float halfWidth = R * 0.38f;
-            for (int k = static_cast<int>(range / 100) - 4; k <= static_cast<int>(range / 100) + 4; k++)
+            const float ringR = 2.2f * R, ringY = bandY - ringR; // (its centre, above the field)
+            auto onRing = [&](float radius, float x, float& px, float& py)
+            {
+                // (the point at arc length x - cx along the circle of `radius`)
+                const float a = (x - cx) / radius;
+                px = cx + radius * std::sin(a), py = ringY + radius * std::cos(a);
+            };
+            for (int k = static_cast<int>(range / 100) - 5; k <= static_cast<int>(range / 100) + 5; k++)
             {
                 if (k < 0 || k > 40)
                 {
                     continue;
                 }
                 const float x = cx + (k * 100.0f - range) / 100.0f * spacing;
-                if (std::fabs(x - cx) > halfWidth)
+                if (std::fabs(x - cx) > halfWidth * 1.3f)
                 {
                     continue;
                 }
-                line(x, bandY, x, bandY + 1.2f * sm, lit);
+                float ax, ay, bx, by;
+                onRing(ringR, x, ax, ay);
+                onRing(ringR + 1.2f * sm, x, bx, by);
+                line(ax, ay, bx, by, lit);
                 const float xm = x + spacing * 0.5f;
-                if (std::fabs(xm - cx) < halfWidth && k < 40)
+                if (k < 40 && std::fabs(xm - cx) < halfWidth * 1.3f)
                 {
-                    GEngine->DrawLine(Line2DPixel(xm, bandY, xm, bandY + 0.6f * sm), lit, lit);
+                    onRing(ringR, xm, ax, ay);
+                    onRing(ringR + 0.6f * sm, xm, bx, by);
+                    line(ax, ay, bx, by, lit);
                 }
                 char text[4];
                 snprintf(text, sizeof(text), "%d", k);
-                label(x, bandY + 1.6f * sm, text, lit, 1.6f);
+                onRing(ringR + 2.8f * sm, x, ax, ay);
+                label(ax, ay - 0.8f * sm, text, lit, 1.6f);
             }
-            // (the fixed index)
-            line(cx, bandY - 1.2f * sm, cx, bandY + 0.6f * sm, lit);
+            // (the scale's own circle, and the index: a short arc on it at the middle)
+            for (float x = cx - halfWidth * 1.3f; x < cx + halfWidth * 1.3f; x += 0.5f * sm)
+            {
+                float ax, ay, bx, by;
+                onRing(ringR, x, ax, ay);
+                onRing(ringR, x + 0.5f * sm, bx, by);
+                line(ax, ay, bx, by, lit);
+            }
+            for (float x = cx - 1.5f * sm; x < cx + 1.5f * sm; x += 0.25f * sm)
+            {
+                float ax, ay, bx, by;
+                onRing(ringR - 0.6f * sm, x, ax, ay);
+                onRing(ringR - 0.6f * sm, x + 0.25f * sm, bx, by);
+                line(ax, ay, bx, by, lit);
+            }
+            {
+                float ax, ay, bx, by;
+                onRing(ringR - 0.6f * sm, cx, ax, ay);
+                onRing(ringR + 0.6f * sm, cx, bx, by);
+                line(ax, ay, bx, by, lit);
+            }
+            // (the laser ready: a red ring just inside the scale's)
+            if (_fcLasedAt < 0 || now - _fcLasedAt >= T72LaserCooldown)
+            {
+                const PackedColor red(Color(1.0f, 0.12f, 0.08f, 1));
+                for (float x = cx - halfWidth * 1.5f; x < cx + halfWidth * 1.5f; x += 0.5f * sm)
+                {
+                    float ax, ay, bx, by;
+                    onRing(ringR - 1.6f * sm, x, ax, ay);
+                    onRing(ringR - 1.6f * sm, x + 0.5f * sm, bx, by);
+                    GEngine->DrawLine(Line2DPixel(ax, ay, bx, by), red, red);
+                    GEngine->DrawLine(Line2DPixel(ax, ay + 1, bx, by + 1), red, red);
+                }
+            }
             // READY: the gun loaded
             bool ready = false;
             if (selected < NMagazineSlots())
