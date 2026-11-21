@@ -1660,16 +1660,19 @@ void Transport::Draw1G42Sight(float w, float h, float perRad)
     };
     auto superelevation = [&](int slot, float range)
     {
-        if (slot < 0 || slot >= NMagazineSlots())
+        // (1000 and up: a magazine carried, by its index, loaded or not)
+        const Magazine* magazine = slot >= 1000 && slot - 1000 < NMagazines() ? GetMagazine(slot - 1000)
+                                   : slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef()
+                                                                          : nullptr;
+        if (!magazine)
         {
             return 0.0f;
         }
-        const MagazineSlot& s = GetMagazineSlot(slot);
         float speed = 900, drag = 0.0005f;
-        if (s._magazine && s._magazine->_type)
+        if (magazine->_type)
         {
-            speed = s._magazine->_type->_initSpeed;
-            if (const ParamEntry* friction = s._magazine->_type->_parClass->FindEntry("bulletAirFriction"))
+            speed = magazine->_type->_initSpeed;
+            if (const ParamEntry* friction = magazine->_type->_parClass->FindEntry("bulletAirFriction"))
             {
                 drag = -static_cast<float>(*friction);
             }
@@ -1762,17 +1765,18 @@ void Transport::Draw1G42Sight(float w, float h, float perRad)
         const float lineY = h * 0.5f - 0.40f * Rm, mx = w * 0.5f;
         const float half = std::sqrt(std::max(R * R - Square(0.40f * Rm), 0.0f));
         line(mx - half, lineY, mx + half, lineY, ink);
+        // (every round the gun has carried, loaded or not: its magazines, 1000 + index)
         int apRound = -1, heatRound = -1, heRound = -1;
-        for (int i = 0; i < NMagazineSlots(); i++)
+        for (int i = 0; i < NMagazines(); i++)
         {
-            const WeaponModeType* mode = GetWeaponMode(i);
-            if (!mode || !mode->_ammo || mode->_ammo->_simulation == AmmoShotBullet ||
-                mode->_ammo->_simulation == AmmoShotMissile)
+            const Magazine* m = GetMagazine(i);
+            const AmmoType* a = m && m->_type && m->_type->_modes.Size() > 0 ? m->_type->_modes[0]->_ammo : nullptr;
+            if (!a || a->_simulation != AmmoShotShell)
             {
                 continue;
             }
-            int& slot = Poseidon::IsShapedCharge(mode->_ammo) ? heatRound : mode->_ammo->hit < 100 ? heRound : apRound;
-            slot = slot < 0 ? i : slot;
+            int& slot = Poseidon::IsShapedCharge(a) ? heatRound : a->hit < 100 ? heRound : apRound;
+            slot = slot < 0 ? 1000 + i : slot;
         }
         const float set = std::max(_fcRange, 1.0f);
         const float top = std::max(h * 0.5f - 0.92f * Rm, h * 0.5f - 0.95f * R);
@@ -1809,13 +1813,15 @@ void Transport::Draw1G42Sight(float w, float h, float perRad)
         // (the APFSDS's: dashes along a slant, 0 at the left)
         if (apRound >= 0)
         {
-            const float zero = superelevation(apRound, set);
+            // (a straight slant, as the manual draws it: rising 0.07 of its radius over its
+            // 3,000 m, moved up and down so the range set crosses the line)
+            const float setF = std::clamp(set / 3000.0f, 0.0f, 1.0f);
             const float x0 = mx - 0.71f * Rm, x1 = mx - 0.19f * Rm;
             for (int r = 0; r <= 30; r += 2)
             {
                 const float f = r / 30.0f;
                 const float x = x0 + (x1 - x0) * f;
-                const float y = lineY + 0.17f * Rm - 0.07f * Rm * f - (superelevation(apRound, r * 100.0f) - zero) * perRad;
+                const float y = lineY - 0.07f * Rm * (f - setF);
                 if (y < top || y > h * 0.5f - 0.15f * Rm)
                 {
                     continue;
@@ -1829,10 +1835,6 @@ void Transport::Draw1G42Sight(float w, float h, float perRad)
                 }
             }
             label(x0, h * 0.5f - 0.12f * Rm, "b", ink, 1.6f);
-        }
-        // (the machine gun's letter, by its stroke low down)
-        {
-            label(mx - 0.15f * Rm, h * 0.5f + 0.66f * Rm, "p", ink, 1.6f);
         }
     }
     // the window at the bottom: the round's letter, the range, the returns;
