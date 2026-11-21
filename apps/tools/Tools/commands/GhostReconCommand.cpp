@@ -25514,7 +25514,7 @@ void SetupMod(CLI::App& gr)
                         // rotors (the Mi-24P's cannon barrels share the blades'
                         // texture), the TOW's clamp and rounds
                         final << "class CfgModels\n{\n\tclass Default\n\t{\n\t};\n";
-                        for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64d"})
+                        for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64d", "gr_ah64d_lb"})
                         {
                             final << "\tclass " << heli << ": Default\n\t{\n\t\tsections[]={\"velka vrtule staticka\","
                                      "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\",\"zasleh\",\"l svetlo\",\"p svetlo\"};\n\t};\n";
