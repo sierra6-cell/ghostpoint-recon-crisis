@@ -67,6 +67,71 @@ float Hash01(std::int32_t x, std::int32_t y)
 }
 
 constexpr float kPatchCell = 6.0f; // metres between the noise's lattice points
+
+// The stock islands' ground textures are named by their corners: 2-letter
+// codes, one ("tn") or four ("tnsztnsz", a blend). Each corner's ground:
+//   tn — grass (sound normalExt), sz — bare rock/scree (sound rock),
+//   pi — sand, pp/pl — fields, ls/le — forest floor, as — asphalt.
+// Unknown codes: -1 (let the sound environment decide).
+int CornerKind(const std::string& code)
+{
+    if (code == "tn" || code == "tr" || code == "lo")
+        return static_cast<int>(Kind::Grass);
+    if (code == "pp" || code == "pl" || code == "po")
+        return static_cast<int>(Kind::Field);
+    if (code == "ls" || code == "le" || code == "lj")
+        return static_cast<int>(Kind::Forest);
+    if (code == "hl" || code == "hn")
+        return static_cast<int>(Kind::Dirt);
+    if (code == "sz" || code == "pi" || code == "sk" || code == "as" || code == "mo")
+        return static_cast<int>(Kind::None);
+    return -1;
+}
+
+// A corner-coded name's clutter: the corners' mean (half-grass blends half as
+// thick). False when the name is not corner-coded or holds an unknown code.
+bool CornerCoded(const std::string& name, Clutter& out)
+{
+    if (name.empty() || name.size() > 8 || name.size() % 2 != 0)
+        return false;
+    for (char c : name)
+    {
+        if (c < 'a' || c > 'z')
+            return false;
+    }
+    const int n = static_cast<int>(name.size() / 2);
+    float density = 0, height = 0, tint = 0;
+    int growing = 0;
+    int counts[5] = {};
+    for (int i = 0; i < n; i++)
+    {
+        const int k = CornerKind(name.substr(i * 2, 2));
+        if (k < 0)
+            return false;
+        const Clutter c = Make(static_cast<Kind>(k));
+        density += c.density / n;
+        if (c.kind != Kind::None)
+        {
+            height += c.height;
+            tint += c.tint;
+            growing++;
+            counts[k]++;
+        }
+    }
+    if (growing == 0)
+    {
+        out = Make(Kind::None);
+        return true;
+    }
+    int best = 0;
+    for (int k = 1; k < 5; k++)
+    {
+        if (counts[k] > counts[best])
+            best = k;
+    }
+    out = {static_cast<Kind>(best), density, height / growing, tint / growing};
+    return true;
+}
 } // namespace
 
 Clutter ClassifySurface(std::string_view textureName, std::string_view soundEnv)
@@ -84,6 +149,12 @@ Clutter ClassifySurface(std::string_view textureName, std::string_view soundEnv)
         name = name.substr(0, dot);
     }
 
+    // the stock islands' corner-coded grounds (Everon's tn/sz)
+    Clutter coded;
+    if (CornerCoded(name, coded))
+    {
+        return coded;
+    }
     // (Czech names first: the stock islands' ground is named in Czech)
     if (HasAny(name, {"asfalt", "beton", "silnic", "cesta", "more", "pisek", "skal", "kamen", "sterk", "plaz",
                       "sand", "rock", "road", "asphalt", "concrete", "gravel", "beach", "water"}))
@@ -108,7 +179,7 @@ Clutter ClassifySurface(std::string_view textureName, std::string_view soundEnv)
     }
 
     const std::string env = Lower(soundEnv);
-    if (env == "grass")
+    if (env == "grass" || env == "normalext" || env == "normal")
     {
         return Make(Kind::Grass);
     }
