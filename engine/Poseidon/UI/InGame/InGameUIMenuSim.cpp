@@ -1777,8 +1777,13 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
     if (input.GetActionToDo(UANightVision))
     {
         Person* person = unit->GetPerson();
+        // (the AH-64's pilot: his PNVS's picture, in its box over his view)
+        if (GWorld->IhadssPilot() && GWorld->GetCameraType() != CamGunner)
+        {
+            GWorld->TogglePnvs();
+        }
         // (through a thermal sight: off, white hot, black hot)
-        if (GWorld->ThermalAvailable())
+        else if (GWorld->ThermalAvailable())
         {
             GWorld->CycleThermal();
         }

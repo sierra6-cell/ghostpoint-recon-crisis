@@ -4532,6 +4532,68 @@ void Transport::DrawIhadss()
     char s[32];
     const float cx = 0.5f * w, cy = 0.5f * h, u = h / 600.0f; // (u: a pixel at 600 lines)
 
+    // the PNVS's picture (World::DrawPipScreen's, slewed after his head): a
+    // box over his view, see-through, its corners rounded; the A's analogue
+    // 4:3, the D's 640x480 stretched to 16:9
+    if (Texture* picture = GWorld->PnvsOn() ? GWorld->PipTexture() : nullptr)
+    {
+        const float bw = (analogue ? 0.5f : 0.62f) * w, bh = analogue ? bw * 3 / 4 : bw * 9 / 16;
+        const float x0 = cx - 0.5f * bw, y0 = cy - 0.5f * bh;
+        float uv[4] = {0, 0, 1, 1};
+        if (const ParamEntry* rect = Type()->_par->FindEntry("pipScreenUV"); rect && rect->GetSize() >= 4)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                uv[i] = (*rect)[i];
+            }
+        }
+        if (const ParamEntry* mirror = Type()->_par->FindEntry("pipMirror"); mirror && static_cast<int>(*mirror) != 0)
+        {
+            std::swap(uv[0], uv[2]);
+        }
+        Draw2DPars pars;
+        pars.mip = GEngine->TextBank()->UseMipmap(picture, 0, 0);
+        pars.spec = NoZBuf | IsAlpha | IsAlphaFog | ClampU | ClampV;
+        pars.SetColor(PackedColor(Color(1, 1, 1, analogue ? 0.55f : 0.65f)));
+        // (in strips, each as wide as the rounded corners leave it)
+        const float radius = 0.09f * bh;
+        const int corner = 8;
+        auto strip = [&](float ya, float yb)
+        {
+            const float mid = 0.5f * (ya + yb) - y0;
+            const float fromEdge = std::min(mid, bh - mid);
+            float inset = 0;
+            if (fromEdge < radius)
+            {
+                const float d = radius - fromEdge;
+                inset = radius - std::sqrt(std::max(radius * radius - d * d, 0.0f));
+            }
+            const float xa = x0 + inset, xb = x0 + bw - inset;
+            const float ua = uv[0] + (uv[2] - uv[0]) * (inset / bw), ub = uv[2] - (uv[2] - uv[0]) * (inset / bw);
+            const float va = uv[1] + (uv[3] - uv[1]) * ((ya - y0) / bh), vb = uv[1] + (uv[3] - uv[1]) * ((yb - y0) / bh);
+            pars.uTL = picture->UToLogical(ua), pars.vTL = picture->VToLogical(va);
+            pars.uTR = picture->UToLogical(ub), pars.vTR = picture->VToLogical(va);
+            pars.uBL = picture->UToLogical(ua), pars.vBL = picture->VToLogical(vb);
+            pars.uBR = picture->UToLogical(ub), pars.vBR = picture->VToLogical(vb);
+            Rect2DAbs rect;
+            rect.x = xa, rect.y = ya, rect.w = xb - xa, rect.h = yb - ya;
+            GEngine->Draw2D(pars, rect);
+        };
+        for (int i = 0; i < corner; i++)
+        {
+            strip(y0 + radius * i / corner, y0 + radius * (i + 1) / corner);
+        }
+        strip(y0 + radius, y0 + bh - radius);
+        for (int i = 0; i < corner; i++)
+        {
+            strip(y0 + bh - radius + radius * i / corner, y0 + bh - radius + radius * (i + 1) / corner);
+        }
+    }
+    if (!GWorld->IhadssOn())
+    {
+        return;
+    }
+
     // the heading tape
     const Vector3 fwd = Direction();
     const float heading = std::fmod(std::atan2(fwd.X(), fwd.Z()) * (180.0f / H_PI) + 360.0f, 360.0f);
@@ -4600,7 +4662,7 @@ void Transport::DrawIhadss()
 void Transport::DrawFireControl()
 {
     // the AH-64's pilot's helmet sight on (the optics key: World::IhadssOn)
-    if (GWorld->IhadssOn() && GWorld->GetCameraType() == CamInternal && GWorld->CameraOn() == this && GScene &&
+    if ((GWorld->IhadssOn() || GWorld->PnvsOn()) && GWorld->GetCameraType() == CamInternal && GWorld->CameraOn() == this && GScene &&
         GScene->GetCamera() && GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _driver)
     {
         DrawIhadss();

@@ -332,7 +332,7 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     camera.Adjust(GEngine);
 }
 
-void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
+void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs)
 {
     const ParamEntry& par = *vehicle->GetType()->_par;
     Camera& camera = *_scene.GetCamera();
@@ -418,6 +418,13 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     {
         dir = vehicle->Direction();
     }
+    // (the pilot's PNVS: on the nose, where its turret is slewed now)
+    if (pnvs)
+    {
+        const float cy = std::cos(_pnvsYaw), sy = std::sin(_pnvsYaw), cp = std::cos(_pnvsPitch), sp = std::sin(_pnvsPitch);
+        dir = vehicle->DirectionModelToWorld(Vector3(sy * cp, sp, cy * cp));
+        eye = vehicle->PositionModelToWorld(Vector3(0, 0.3f, 0.5f * vehicle->GetShape()->Max().Z()));
+    }
     dir.Normalize();
     if (std::getenv("GPDBG_PIPEYE"))
     {
@@ -478,6 +485,10 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         fov = *entry;
     }
     fov /= vehicle->PipZoom();
+    if (pnvs)
+    {
+        fov = 0.364f; // (the PNVS: 40 by 30 degrees)
+    }
     // (how far its picture is drawn: pipDrawDistance, the A-10's Maverick 5 km)
     const float PipDrawDistance = par.FindEntry("pipDrawDistance") ? static_cast<float>(par >> "pipDrawDistance") : 2500.0f;
     const float savedObjectsZ = ENGINE_CONFIG.objectsZ;
@@ -490,6 +501,10 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     // the thermal sight's picture, in its last mode
     const ParamEntry* optics = par.FindEntry("thermalOptics");
     int thermal = optics && static_cast<int>(*optics) ? _thermalMode : 0;
+    if (pnvs)
+    {
+        thermal = 1; // (the PNVS: a FLIR alone, white hot)
+    }
     // (a sight of its own always thermal, in that mode: pipThermal, the CITV's)
     if (const ParamEntry* own = par.FindEntry("pipThermal"); own && static_cast<int>(*own) != 0)
     {
@@ -506,13 +521,21 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         // else the sight's)
         Color screen(1, 1, 1);
         const ParamEntry* color = par.FindEntry("pipThermalColor");
-        if (!color)
+        if (pnvs)
+        {
+            color = nullptr; // (the PNVS: green on the IHADSS, set below)
+        }
+        if (!color && !pnvs)
         {
             color = par.FindEntry("thermalColor");
         }
         if (color && color->GetSize() >= 3)
         {
             screen = Color((*color)[0], (*color)[1], (*color)[2]);
+        }
+        if (pnvs)
+        {
+            screen = Color(0.45f, 1.0f, 0.5f); // (green, as the IHADSS shows it)
         }
         GEngine->SetThermalScreen(screen);
         GEngine->SetThermal(thermal);
@@ -537,7 +560,10 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         _scene.MainLightChanged();
     }
     // (the gunner's reticle on it, as his own sight shows it)
-    vehicle->DrawPipReticle();
+    if (!pnvs)
+    {
+        vehicle->DrawPipReticle();
+    }
     GEngine->FlushQueues();
     GEngine->CapturePip();
     _scopeSurroundingsPass = false;
@@ -1394,9 +1420,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
             const EntityAI* flown = FocusOn() ? FocusOn()->GetVehicle() : nullptr;
             const ParamEntry* ihadss = flown ? flown->GetType()->_par->FindEntry("pilotIhadss") : nullptr;
             const bool ihadssPilot = ihadss && static_cast<int>(*ihadss) > 0 && flown->PilotUnit() == FocusOn();
+            _ihadssPilot = ihadssPilot;
             if (!ihadssPilot)
             {
                 _ihadss = false;
+                _pnvs = false;
             }
             if (ihadssPilot && input.GetActionToDo(UAOptics))
             {
@@ -2567,14 +2595,34 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     rate = std::max(1.0f, static_cast<float>(*entry));
                 }
                 const float now = Glob.uiTime.toFloat();
+                // the pilot's PNVS turret slewed after where he looks, 120
+                // degrees a second, as far as it turns (90 degrees either
+                // side, 20 up, 45 down)
+                const bool pnvs = PnvsOn();
+                if (pnvs)
+                {
+                    const float dt = _pnvsLast >= 0 && now > _pnvsLast ? std::min(now - _pnvsLast, 0.1f) : 0.0f;
+                    _pnvsLast = now;
+                    const Vector3 look = vehicle->DirectionWorldToModel(_scene.GetCamera()->Direction());
+                    const float wantYaw = std::clamp(std::atan2(look.X(), look.Z()), -0.5f * H_PI, 0.5f * H_PI);
+                    const float wantPitch = std::clamp(std::asin(std::clamp(look.Y(), -1.0f, 1.0f)), -45.0f * H_PI / 180,
+                                                       20.0f * H_PI / 180);
+                    const float step = 120.0f * H_PI / 180 * dt;
+                    _pnvsYaw += std::clamp(wantYaw - _pnvsYaw, -step, step);
+                    _pnvsPitch += std::clamp(wantPitch - _pnvsPitch, -step, step);
+                }
+                else
+                {
+                    _pnvsLast = -1;
+                }
                 if (!vehicle->ScreensPowered() || !vehicle->PipSightWorks())
                 {
                     GEngine->BlankPip(); // (dark till its power is on; its sight shot away)
                 }
-                else if (now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
+                else if (pnvs || now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
                 {
                     _pipLastDrawn = now;
-                    DrawPipScreen(camInsideVehicle, vehicle);
+                    DrawPipScreen(camInsideVehicle, vehicle, pnvs);
                 }
             }
             GEngine->SetPipScreen(show ? _pipScreenTexture.GetRef() : nullptr);

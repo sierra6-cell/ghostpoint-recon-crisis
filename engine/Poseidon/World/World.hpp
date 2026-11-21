@@ -555,7 +555,7 @@ class World
     // A cockpit screen (config pipScreen, its face's texture: the OH-58's
     // gunner screen) showing what the gunner's sight sees, day or thermal (the
     // thermal sight's last mode): drawn first, kept by the engine (CapturePip).
-    void DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle);
+    void DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs = false);
     Ref<Texture> _pipScreenTexture;
     RString _pipScreenName;
     float _pipLastDrawn = -1;
@@ -588,6 +588,14 @@ class World
     // optics key toggling it, config pilotIhadss)
     bool IhadssOn() const { return _ihadss; }
     bool _ihadss = false;
+    // (his PNVS: its picture in a box over his view, the night vision key; the
+    // turret slewed after his head at 120 degrees a second, within its limits)
+    bool _ihadssPilot = false, _pnvs = false;
+    float _pnvsYaw = 0, _pnvsPitch = 0, _pnvsLast = -1;
+    bool IhadssPilot() const { return _ihadssPilot; }
+    void TogglePnvs() { _pnvs = !_pnvs; }
+    bool PnvsOn() const { return _pnvs && _ihadssPilot; }
+    Texture* PipTexture() const { return _pipScreenTexture.GetRef(); }
     bool IsNightVisionPictureInPicture() const { return _nvPip; }
     bool ThermalAvailable() const { return _thermalAvailable; }
     void CycleThermal() { _thermalMode = (_thermalMode + 1) % 3; }
