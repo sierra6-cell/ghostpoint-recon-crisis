@@ -1240,23 +1240,35 @@ void Transport::DrawTSh2Sight(float w, float h, float perRad)
     auto superelevation = [&](int slot, float range)
     {
         float speed = 900, drag = 0.0005f;
-        if (slot >= 0 && slot < NMagazineSlots())
+        // (1000 and up: a magazine carried, by its index, loaded or not)
+        const Magazine* magazine = slot >= 1000 && slot - 1000 < NMagazines() ? GetMagazine(slot - 1000)
+                                   : slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef()
+                                                                          : nullptr;
+        if (magazine && magazine->_type)
         {
-            const MagazineSlot& s = GetMagazineSlot(slot);
-            if (s._magazine && s._magazine->_type)
+            speed = magazine->_type->_initSpeed;
+            if (const ParamEntry* friction = magazine->_type->_parClass->FindEntry("bulletAirFriction"))
             {
-                speed = s._magazine->_type->_initSpeed;
-                if (const ParamEntry* friction = s._magazine->_type->_parClass->FindEntry("bulletAirFriction"))
-                {
-                    drag = -static_cast<float>(*friction);
-                }
+                drag = -static_cast<float>(*friction);
             }
         }
         const float t = FlightTime(range, speed, drag);
         return std::atan2(0.5f * G_CONST * t * t, std::max(range, 1.0f));
     };
-    // its rounds: the AP, the HEAT, the HE, the coaxial gun
+    // its rounds: the AP, the HEAT, the HE (the gun's magazines carried, each
+    // its scale whichever is loaded), the coaxial gun
     int ap = -1, heat = -1, he = -1, coax = -1;
+    for (int i = 0; i < NMagazines(); i++)
+    {
+        const Magazine* m = GetMagazine(i);
+        const AmmoType* a = m && m->_type && m->_type->_modes.Size() > 0 ? m->_type->_modes[0]->_ammo : nullptr;
+        if (!a || a->_simulation != AmmoShotShell)
+        {
+            continue;
+        }
+        int& kind = Poseidon::IsShapedCharge(a) ? heat : a->hit < 100 ? he : ap;
+        kind = kind < 0 ? 1000 + i : kind;
+    }
     for (int i = 0; i < NMagazineSlots(); i++)
     {
         const WeaponModeType* mode = GetWeaponMode(i);
@@ -1282,22 +1294,30 @@ void Transport::DrawTSh2Sight(float w, float h, float perRad)
             ap = ap < 0 ? i : ap;
         }
     }
-    const float lineY = cy - 3.0f * sm;
-    line(cx - R, lineY, cx + R, lineY);
-    // the range scales, standing on the line
+    // (laid out as Yev's picture of the TSh2B-32P has it, in fractions of the
+    // field's radius, the aiming chevron its middle: the scales' marks spaced
+    // by each round's drop, the longest scale's top near the field's edge)
+    const float lineY = cy - 0.22f * R;
+    {
+        const float half = std::sqrt(std::max(R * R - Square(0.22f * R), 0.0f));
+        line(cx - half, lineY, cx + half, lineY);
+    }
+    // the range scales, standing on the line: БР short at the left, БК and ОФ
+    // tall, ПТ at the right; the range set on the dial where each crosses it
     struct Scale
     {
         int slot;
         float x;
         const char* name;
         int maxHundreds;
+        float height;  // (its top above the line, of R, the range set at 0)
         int leftFrom, leftStep, rightFrom, rightStep;
     };
     const Scale scales[] = {
-        {ap, cx - 90.0f * sm, "bP", 40, 8, 8, 4, 8},
-        {heat, cx - 60.0f * sm, "bK", 30, 4, 4, 2, 4},
-        {he, cx - 30.0f * sm, "Of", 30, 4, 4, 2, 4},
-        {coax, cx + 60.0f * sm, "pT", 20, 1, 2, 2, 2},
+        {ap, cx - 0.39f * R, "bP", 40, 0.18f, 8, 8, 4, 8},
+        {heat, cx - 0.13f * R, "bK", 30, 0.78f, 4, 4, 2, 4},
+        {he, cx + 0.16f * R, "Of", 30, 0.78f, 4, 4, 2, 4},
+        {coax, cx + 0.39f * R, "pT", 20, 0.82f, 1, 2, 2, 2},
     };
     const float set = std::max(_fcRange, 0.0f);
     for (const Scale& s : scales)
@@ -1306,17 +1326,22 @@ void Transport::DrawTSh2Sight(float w, float h, float perRad)
         {
             continue;
         }
+        const float span = std::max(superelevation(s.slot, s.maxHundreds * 100.0f) - superelevation(s.slot, 1.0f), 1e-5f);
+        const float k = s.height * R / span; // (pixels a radian of drop)
         const float zero = superelevation(s.slot, std::max(set, 1.0f));
-        auto at = [&](int hundreds) { return lineY - (superelevation(s.slot, hundreds * 100.0f) - zero) * perRad; };
-        const float top = std::max(at(s.maxHundreds), cy - R * 0.85f);
-        if (top < lineY)
+        auto at = [&](int hundreds)
+        { return lineY - (superelevation(s.slot, std::max(hundreds * 100.0f, 1.0f)) - zero) * k; };
+        const float top = cy - 0.97f * R;
+        const float scaleTop = std::max(at(s.maxHundreds), top);
+        if (scaleTop < lineY)
         {
-            line(s.x, top, s.x, lineY);
+            line(s.x, scaleTop, s.x, lineY);
         }
-        for (int r = 1; r <= s.maxHundreds; r++)
+        const float size = s.height < 0.3f ? 0.028f : 0.04f; // (of R: the short scale's figures smaller)
+        for (int r = 0; r <= s.maxHundreds; r++)
         {
             const float y = at(r);
-            if (y > lineY || y < cy - R * 0.85f)
+            if (y > lineY + 0.5f || y < top)
             {
                 continue;
             }
@@ -1324,71 +1349,79 @@ void Transport::DrawTSh2Sight(float w, float h, float perRad)
             const bool right = r >= s.rightFrom && (r - s.rightFrom) % s.rightStep == 0;
             char text[4];
             snprintf(text, sizeof(text), "%d", r);
+            const float tick = 0.035f * R, lh = size * R;
             if (left)
             {
-                line(s.x - 2.5f * sm, y, s.x, y);
-                label(s.x - 5.0f * sm, y - 1.5f * sm, text, 3.0f);
+                line(s.x - tick, y, s.x, y);
+                const float lw = lh * 0.55f, width = static_cast<float>(strlen(text)) * lw * 1.45f - lw * 0.45f;
+                DrawLabel(s.x - tick - 0.01f * R - width, y - lh * 0.5f, lw, lh, text, ink);
             }
             else if (right)
             {
-                line(s.x, y, s.x + 2.5f * sm, y);
-                label(s.x + 5.0f * sm, y - 1.5f * sm, text, 3.0f);
+                line(s.x, y, s.x + tick, y);
+                DrawLabel(s.x + tick + 0.01f * R, y - lh * 0.5f, lh * 0.55f, lh, text, ink);
             }
-            else
+            else if (r > 0)
             {
-                line(s.x - 1.2f * sm, y, s.x + 1.2f * sm, y);
+                line(s.x - 0.4f * tick, y, s.x + 0.4f * tick, y);
             }
         }
-        label(s.x, lineY + 2.0f * sm, s.name, 4.0f);
+        const float lh = 0.045f * R, lw = lh * 0.55f;
+        const float width = static_cast<float>(strlen(s.name)) * lw * 1.45f - lw * 0.45f;
+        DrawLabel(s.x - width * 0.5f, lineY + 0.02f * R, lw, lh, s.name, ink);
     }
-    // the coaxial gun's foot: a small inverted T
+    // (the coaxial gun's: a small inverted T under its letter)
     if (coax >= 0)
     {
-        const float x = cx + 60.0f * sm, y = lineY + 8.0f * sm;
-        line(x, y - 2.5f * sm, x, y);
-        line(x - 1.8f * sm, y, x + 1.8f * sm, y);
+        const float x = cx + 0.39f * R, y = lineY + 0.11f * R;
+        line(x, y - 0.035f * R, x, y);
+        line(x - 0.03f * R, y, x + 0.03f * R, y);
     }
-    // the lead scale: small chevrons every 4 mils, ticks between, to 16 each side
-    for (int m = -48; m <= 48; m += 4)
+    // the lead row through the aiming chevron: a chevron every 0.17 R, between
+    // each two a short tick, a longer one, a short one
     {
-        if (m == 0)
+        const float step = 0.17f * R, chev = 0.035f * R;
+        for (int i = -3; i <= 3; i++)
         {
-            continue;
-        }
-        const float x = cx + m * sm;
-        if (m % 8 == 0)
-        {
-            chevron(x, cy, 2.0f * sm, 2.0f * sm);
-        }
-        else
-        {
-            line(x, cy, x, cy + 1.5f * sm);
-        }
-    }
-    // the aiming chevron, its line rising to it from below
-    chevron(cx, cy, 4.5f * sm, 4.5f * sm);
-    line(cx, cy + 6.0f * sm, cx, cy + R * 0.6f);
-    // the stadia: a 2.7 m target at 1,000 to 3,000 m, stepped
-    {
-        const float x0 = cx + 30.0f * sm, base = cy + 45.0f * sm;
-        int i = 0;
-        float lastTop = base;
-        for (int r = 10; r <= 30; r += 4, i++)
-        {
-            const float x = x0 + i * 8.0f * sm;
-            const float tall = 2.7f / (r * 100.0f) * (6000.0f / 6.2831853f) * sm;
-            line(x, base, x, base - tall);
-            if (i > 0)
+            const float x = cx + i * step;
+            line(x - chev, cy + chev, x, cy);
+            line(x, cy, x + chev, cy + chev);
+            if (i < 3)
             {
-                line(x - 8.0f * sm, lastTop, x, base - tall);
+                for (int t = 1; t <= 3; t++)
+                {
+                    const float tx = x + step * t / 4;
+                    line(tx, cy, tx, cy + (t == 2 ? 0.035f : 0.02f) * R);
+                }
             }
-            lastTop = base - tall;
-            char text[4];
-            snprintf(text, sizeof(text), "%d", r);
-            label(x, base + 2.0f * sm, text, 3.0f);
         }
-        label(x0 + 20.0f * sm, base - 16.0f * sm, "pB", 3.5f);
-        label(x0 + 20.0f * sm, base + 6.5f * sm, "2.7", 3.0f);
+        // (the aiming chevron's arrow, its shaft rising from below)
+        line(cx, cy + 0.02f * R, cx, cy + 0.25f * R);
+    }
+    // the stadia, right below the lead row: a 2.7 m target at 1,000 to 3,000 m
+    // (ПВ), the marks rising from a baseline, "2.7" under it
+    {
+        const float x0 = cx + 0.20f * R, base = cy + 0.17f * R, dx = 0.07f * R;
+        int i = 0;
+        for (int r = 10; r <= 30; r += 2, i++)
+        {
+            const float x = x0 + i * dx * 0.5f;
+            const float tall = std::min(2.7f / (r * 100.0f) * perRad, 0.06f * R);
+            line(x, base, x, base - tall);
+            if (r % 4 == 2)
+            {
+                char text[4];
+                snprintf(text, sizeof(text), "%d", r);
+                const float lh = 0.035f * R, lw = lh * 0.55f;
+                const float width = static_cast<float>(strlen(text)) * lw * 1.45f - lw * 0.45f;
+                DrawLabel(x - width * 0.5f, base - tall - 0.05f * R, lw, lh, text, ink);
+            }
+        }
+        line(x0 - 0.01f * R, base, x0 + 10 * dx * 0.5f + 0.01f * R, base);
+        line(x0 - 0.01f * R, base + 0.035f * R, x0 + 10 * dx * 0.5f + 0.01f * R, base + 0.035f * R);
+        const float lh = 0.04f * R, lw = lh * 0.55f;
+        DrawLabel(x0 + 0.15f * R, base - 0.16f * R, lw, lh, "pB", ink);
+        DrawLabel(x0 + 0.13f * R, base + 0.05f * R, lw, lh, "2.7", ink);
     }
 }
 
