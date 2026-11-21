@@ -1129,11 +1129,24 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
         {
             colorI.SetA(1 - (1 - fog) * colorI.A());
         }
-        // FLIR: a sprite as bright as it is hot (flames white, smoke dark)
+        // FLIR: a sprite as bright as it is hot. Smoke and dust let the long
+        // waves through, all but a trace of them; a flame is opaque, white,
+        // flaring round it
+        bool flare = false;
         if (GEngine->ThermalScene())
         {
-            const float k = 0.3f + 0.7f * GEngine->HeatOf(ThermalHeat());
-            colorI = Color(k, k, k, colorI.A());
+            const float heat = GEngine->HeatOf(ThermalHeat());
+            const bool alphaFog = render::Has(specT.backend, render::Backend::IsAlphaFog);
+            if (heat < 0.5f)
+            {
+                const float k = 0.3f + 0.7f * heat;
+                colorI = Color(k, k, k, alphaFog ? colorI.A() * 0.06f : 1 - (1 - colorI.A()) * 0.06f);
+            }
+            else
+            {
+                colorI = Color(1, 1, 1, alphaFog ? std::min(colorI.A() * 2.5f + 0.3f, 1.0f) : colorI.A());
+                flare = alphaFog;
+            }
         }
         PackedColor color(colorI);
         // setup drawing
@@ -1142,6 +1155,12 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
         if (!mip.IsOK())
         {
             return;
+        }
+        // (the flame's flare: a wide soft glow behind it, the sight's own
+        // bloom off the hot spot)
+        if (flare)
+        {
+            GEngine->DrawDecal(posp, rhw, sizeX * 2.8f, sizeY * 2.8f, PackedColor(Color(1, 1, 1, 0.22f)), mip, special);
         }
         GEngine->DrawDecal(posp, rhw, sizeX, sizeY, color, mip, special);
     }
