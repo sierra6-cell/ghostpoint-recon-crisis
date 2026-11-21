@@ -155,6 +155,12 @@ Clutter ClassifySurface(std::string_view textureName, std::string_view soundEnv)
     {
         return coded;
     }
+    // Everon's bare named grounds that sound like grass: the military
+    // compounds' pale gravel floor
+    if (name == "bpl")
+    {
+        return Make(Kind::None);
+    }
     // (Czech names first: the stock islands' ground is named in Czech)
     if (HasAny(name, {"asfalt", "beton", "silnic", "cesta", "more", "pisek", "skal", "kamen", "sterk", "plaz",
                       "sand", "rock", "road", "asphalt", "concrete", "gravel", "beach", "water"}))
