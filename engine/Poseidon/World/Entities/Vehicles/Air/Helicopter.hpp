@@ -210,6 +210,11 @@ class Helicopter: public Transport
 	// its main rotor's downwash: the air driven down (Downwash), the trees and
 	// bushes under it bent away, a little dust thrown up off the ground
 	void SimulateDownwash(float deltaT);
+	// the Longbow's fire control radar (config fcr): a sweep every few seconds,
+	// the enemy's vehicles in its reach and line of sight found and known by type
+	// to its group (onto the map screen's tracker)
+	void SimulateFcr(float deltaT);
+	float _fcrSweep = 0;
 	float _dustDue = 0;
 	// flares (EffectTuning::HeliFlares)
 	int _flaresLeft = -1;

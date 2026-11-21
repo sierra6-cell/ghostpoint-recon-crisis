@@ -1120,6 +1120,7 @@ bool GMi8Built = false; // (BuildMi8 made the Mi-8: its config written)
 bool GMi24Built = false, GMi24PBuilt = false; // (BuildMi24 made gr_mi24v, gr_mi24p)
 bool GBrdm2Built = false; // (BuildBrdm2 made gr_brdm2)
 bool GAh64dBuilt = false; // (BuildAh64d made gr_ah64d)
+bool GAh64dLbBuilt = false; // (BuildAh64dLongbow made gr_ah64d_lb)
 bool GTankSightBuilt = false; // (BuildTankSightOverlay: the M1's and M60's sight without its reticle)
 // the static NSV's seated gunner (his proxy's origin) from the gun's pivot, the
 // gun pointing -z: the Mi-8's door gunner sits the same way at his gun
@@ -13424,6 +13425,17 @@ const EditedExtras M6Extras{{{"m6_stinger_launcher", {"otocvez", "launcher"}}},
                             {},
                             ""};
 
+
+// The AH-64D Longbow (AH-64D_Longbow.blend: the stock Apache, Apac.pbo's
+// apac.p3d, with the FCR's dome on its mast): the stock Apache with the
+// blend's outside LODs, the dome on them. (Its cockpit the stock's for now:
+// BuildAh64d's Longbow panels are on the gr_ah64d it writes as MLOD, which
+// this builder cannot start from.) True if made.
+bool BuildAh64dLongbow(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+{
+    return BuildEditedVehicle(cwaDir, data3d, staging, "AH-64D_Longbow.blend", "Apac.pbo", "apac", "gr_ah64d_lb",
+                              "AH-64D Longbow", {}, false);
+}
 // The user's HMMWVs (hmmwv_M2.blend, hmmwv_TOW.blend: the stock HMMWV, Humr.pbo,
 // with a gunner's cupola on its roof): the cupola turning (OtocVez) about its
 // box's middle, the weapon on it elevating (OtocHlaven) about its cradle's or
@@ -14014,6 +14026,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     GMi24Built = BuildMi24(data3d, staging, GMi24PBuilt);
     GBrdm2Built = BuildBrdm2(cwaDir, data3d, staging);
     GAh64dBuilt = BuildAh64d(cwaDir, data3d, staging);
+    GAh64dLbBuilt = GAh64dBuilt && BuildAh64dLongbow(cwaDir, data3d, staging);
     // the command vehicles and the BRM-1 (the user's, from the stock ones)
     GUralCmdBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "ural43203Command.blend", "", "uralrepair",
                                        "gr_ural_cmd", "Ural command post",
@@ -17452,6 +17465,10 @@ const char* ArmourPenetrationAmmo =
     "\tclass AA: CarlGustav\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=10;\n\t\tblastPenetration=4;\n\t};\n"
     "\tclass GR_TOWAmmo: Hellfire\n\t{\n\t\tarmourPenetration=900;\n\t};\n"
     "\tclass GR_SvirAmmo: Hellfire\n\t{\n\t\tarmourPenetration=750;\n\t};\n"
+    // (the Longbow's AGM-114L: its own radar seeker, fire and forget, locked on
+    // before launch, out to 8 km)
+    "\tclass GR_HellfireL: Hellfire\n\t{\n\t\tirLock=1;\n\t\tlaserLock=0;\n\t\tmaxControlRange=9000;\n"
+    "\t\ttimeToLive=45;\n\t\tarmourPenetration=800;\n\t};\n"
     "\tclass Maverick: Hellfire\n\t{\n\t\tarmourPenetration=900;\n\t};\n"
     "\tclass Ch29T: Maverick\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=150;\n\t\tblastPenetration=40;\n\t};\n"
     // the grenades and mortar bombs: high explosive (the 40 mm's, the hand
@@ -23169,6 +23186,10 @@ void SetupMod(CLI::App& gr)
                                        "M577", {}, false, &M577Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "m6_linebacker.blend", "M2A2.pbo", "m2a2", "gr_m6",
                                        "M6 Linebacker", {}, false, &M6Extras);
+                    if (BuildAh64d(cwaDir, out, staging))
+                    {
+                        BuildAh64dLongbow(cwaDir, out, staging);
+                    }
                     BuildEditedVehicle(cwaDir, out, staging, "hmmwv_M2.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_m2",
                                        "HMMWV M2", {}, false, &HmmwvM2Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "hmmwv_TOW.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_tow",
@@ -24922,6 +24943,16 @@ void SetupMod(CLI::App& gr)
                                      // by day black and white, its FLIR grey)
                                      "\t\tmapScreenHeadingUp=1;\n\t\tpipMono=1;\n\t};\n";
                         }
+                        // the AH-64D Longbow (Yev's blend: the FCR's dome on its mast): the
+                        // D's, its fire control radar finding the enemy's vehicles out to
+                        // 8 km (fcr, onto the map's tracker), its Hellfires the AGM-114L's
+                        if (GAh64dBuilt && GAh64dLbBuilt)
+                        {
+                            final << "\tclass GR_AH64D_LB: GR_AH64D\n\t{\n\t\tdisplayName=\"AH-64D Longbow\";\n"
+                                     "\t\tmodel=\"gr_ah64d_lb\";\n\t\tfcr=8000;\n\t\tcost=4000000;\n"
+                                     "\t\tweapons[]={\"MachineGun30\",\"GR_HellfireLLauncher\",\"ZuniLauncher38\"};\n"
+                                     "\t\tmagazines[]={\"MachineGun30\",\"GR_HellfireLLauncher\",\"ZuniLauncher38\"};\n\t};\n";
+                        }
                         // the Mi-24's pilot's gunsight: its fixed reticle, the rockets' moving
                         // one, the gunner's missile's, a tone once laid on it (pilotSight:
                         // Transport::DrawPilotSight; 2 for a Mi-24P, its cannon the pilot's)
@@ -25285,6 +25316,10 @@ void SetupMod(CLI::App& gr)
                                  // (the TOW, with its two side jets, from the M2A2 and the
                                  // AH-1 too: the M2A2's launcher fired the AT-3's ammunition)
                                  "\tclass HellfireLauncherM2A2: AT3Launcher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t};\n"
+                                 // (the Longbow's: eight AGM-114L, locked on, fired and forgotten)
+                                 "\tclass GR_HellfireLLauncher: HellfireLauncher\n\t{\n\t\tammo=\"GR_HellfireL\";\n"
+                                 "\t\tdisplayName=\"AGM-114L Hellfire\";\n\t\tdisplayNameMagazine=\"AGM-114L\";\n"
+                                 "\t\tshortNameMagazine=\"Hellfire L\";\n\t\tcount=8;\n\t\tcanLock=2;\n\t};\n"
                                  // (the M2A2's M242, fed both its belts: 70 M791 APDS-T ready
                                  // and 230 M792 HEI-T, chosen as the BMP-2's are)
                                  "\tclass Cannon25HE: Default\n\t{\n\t\tcount=230;\n\t\tdisplayName=\"25mm M792 HEI-T\";\n"

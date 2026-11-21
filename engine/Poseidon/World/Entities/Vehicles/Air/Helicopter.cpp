@@ -387,6 +387,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
     ConsumeFuel(deltaT * GetHit(Type()->_hullHit) * EffectTuning::HeliFuelLeak);
     SimulateTrails(deltaT, prec);
     SimulateDownwash(deltaT);
+    SimulateFcr(deltaT);
     if (const char* at = std::getenv("GPDBG_FLARES"); at && Glob.time.toFloat() > std::atof(at))
     {
         DropFlares(); // (tests)
@@ -1239,6 +1240,57 @@ void Helicopter::SurviveCrash(float impact)
         hurt(GetManCargo()[i]);
     }
     LOG_INFO(AI, "{}: crash survived at {:.1f} m/s", (const char*)GetDebugName(), impact);
+}
+
+void Helicopter::SimulateFcr(float deltaT)
+{
+    // (config fcr: its reach, metres; the AH-64D Longbow's 8 km)
+    const ParamEntry* fcr = Type()->_par->FindEntry("fcr");
+    const float reach = fcr ? static_cast<float>(*fcr) : 0.0f;
+    if (reach <= 0 || _isDead || !EngineIsOn() || !IsLocal())
+    {
+        return;
+    }
+    _fcrSweep -= deltaT;
+    if (_fcrSweep > 0)
+    {
+        return;
+    }
+    _fcrSweep = 2.5f; // (a sweep every few seconds)
+    AIUnit* crew = CommanderUnit() ? CommanderUnit() : PilotUnit();
+    AIGroup* group = crew ? crew->GetGroup() : nullptr;
+    AICenter* center = group ? group->GetCenter() : nullptr;
+    if (!center)
+    {
+        return;
+    }
+    // the radar on its mast, above the rotor
+    const Vector3 mast = PositionModelToWorld(Vector3(0, GetShape() ? GetShape()->Max().Y() : 3.0f, 0));
+    int found = 0;
+    for (int i = 0; i < GWorld->NVehicles(); i++)
+    {
+        EntityAI* target = dyn_cast<EntityAI>(GWorld->GetVehicle(i));
+        if (!target || target == this || dyn_cast<Person>(target) || target->IsDammageDestroyed() ||
+            !center->IsEnemy(target->GetTargetSide()))
+        {
+            continue;
+        }
+        if (target->Position().Distance2(mast) > Square(reach))
+        {
+            continue;
+        }
+        // (its line of sight from the mast)
+        if (GLandscape->Visible(mast, this, target, 1, ObjIntersectView) < 0.3f)
+        {
+            continue;
+        }
+        group->AddTarget(target, 1.0f, 1.0f, 0.0f);
+        found++;
+    }
+    if (std::getenv("GPDBG_FCR") && found > 0)
+    {
+        LOG_INFO(AI, "GPDBG fcr {}: {} vehicles", static_cast<const char*>(GetDebugName()), found);
+    }
 }
 
 void Helicopter::SimulateDownwash(float deltaT)
