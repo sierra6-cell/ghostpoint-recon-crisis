@@ -86,3 +86,21 @@ TEST_CASE("Terrain detail sets how far grass is drawn", "[world][clutter]")
     CHECK(DrawRangeForTerrainTier(3) < DrawRangeForTerrainTier(4));
     CHECK(DrawRangeForTerrainTier(4) < DrawRangeForTerrainTier(5));
 }
+
+TEST_CASE("Everon's corner-coded grounds grow by their corners", "[world][clutter]")
+{
+    const Clutter tn = ClassifySurface("eden\\tn.paa", "normalExt");
+    CHECK(tn.kind == Kind::Grass);
+    CHECK(tn.density == Approx(0.9f));
+    CHECK(ClassifySurface("eden\\sz.paa", "rock").kind == Kind::None);
+    CHECK(ClassifySurface("landtext\\pi.paa", "sand").kind == Kind::None);
+    // blends: as thick as their share of grass corners
+    const Clutter half = ClassifySurface("eden\\sztnsztn.paa", "rock");
+    CHECK(half.kind == Kind::Grass);
+    CHECK(half.density == Approx(0.45f));
+    CHECK(ClassifySurface("eden\\tntntnsz.paa", "normalExt").density == Approx(0.675f));
+    CHECK(ClassifySurface("eden\\tnszszsz.paa", "normalExt").density == Approx(0.225f));
+    CHECK(half.height == Approx(tn.height));
+    // an unknown code: the sound decides
+    CHECK(ClassifySurface("eden\\qq.paa", "normalExt").kind == Kind::Grass);
+}
