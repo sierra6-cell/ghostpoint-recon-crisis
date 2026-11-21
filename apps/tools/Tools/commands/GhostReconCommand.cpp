@@ -15403,8 +15403,14 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         // (reversed as the vehicles are (All's 1): Thing's own 0 turned the part
         // about, the turret thrown off facing back from where it stood)
-        GWreckThings += "\tclass GR_Wreck_" + model + "_" + part.name + ": Thing\n\t{\n\t\tscope=1;\n\t\treversed=1;\n\t\tmodel=\"" + file +
-                        "\";\n\t\tdisplayName=\"Wreck\";\n\t\ttimeToLive=1800;\n\t\tcharred=1;\n\t};\n";
+        // (a model built twice, the Longbow's edit and then its finished
+        // model: its parts' files written again, their classes once)
+        const std::string thing = "\tclass GR_Wreck_" + model + "_" + part.name + ": Thing\n";
+        if (GWreckThings.find(thing) == std::string::npos)
+        {
+            GWreckThings += thing + "\t{\n\t\tscope=1;\n\t\treversed=1;\n\t\tmodel=\"" + file +
+                            "\";\n\t\tdisplayName=\"Wreck\";\n\t\ttimeToLive=1800;\n\t\tcharred=1;\n\t};\n";
+        }
         std::cout << "  " << model << ": its wreck's " << Lower(part.name) << " (" << out.front().faces.size()
                   << " faces, " << static_cast<int>(mass) << " kg)" << std::endl;
     }
@@ -17548,7 +17554,21 @@ const char* ArmourPenetrationAmmo =
     // grenade's fragments through little; a mortar bomb's through a
     // BMP's roof close by)
     "\tclass Grenade: Default\n\t{\n\t\tarmourPenetration=5;\n\t\tblastPenetration=2;\n\t};\n"
-    "\tclass MortarShell: Grenade\n\t{\n\t\tarmourPenetration=12;\n\t\tblastPenetration=7;\n\t};\n";
+    "\tclass MortarShell: Grenade\n\t{\n\t\tarmourPenetration=12;\n\t\tblastPenetration=7;\n\t};\n"
+    // the smoke grenades' smoke: a cloud, not a heap of cotton (the stock's 100
+    // small, opaque white puffs a second): 12 a second, each a metre across to
+    // start, half see-through, swelling over 4 s and thinning out over 9,
+    // rising slowly, grey rather than white
+    "\tclass GrenadeHand: Grenade\n\t{\n\t};\n"
+    "\tclass SmokeShell: GrenadeHand\n\t{\n\t\tclass Smoke\n\t\t{\n\t\t\tinterval=0.08;\n\t\t\tcloudletDuration=7;\n"
+    "\t\t\tcloudletAnimPeriod=1;\n\t\t\tcloudletSize=1;\n\t\t\tcloudletAlpha=0.45;\n\t\t\tcloudletGrowUp=4;\n"
+    "\t\t\tcloudletFadeIn=0.4;\n\t\t\tcloudletFadeOut=9;\n\t\t\tcloudletAccY=-0.12;\n\t\t\tcloudletMinYSpeed=0;\n"
+    "\t\t\tcloudletMaxYSpeed=2.5;\n\t\t\tcloudletShape=\"cl_basic\";\n\t\t\tcloudletColor[]={1,1,1,0};\n"
+    "\t\t\tinitT=1000;\n\t\t\tdeltaT=-300;\n\t\t\tclass Table\n\t\t\t{\n"
+    "\t\t\t\tclass T1\n\t\t\t\t{\n\t\t\t\t\tmaxT=0;\n\t\t\t\t\tcolor[]={0.62,0.62,0.6,1};\n\t\t\t\t};\n"
+    "\t\t\t\tclass T2\n\t\t\t\t{\n\t\t\t\t\tmaxT=1000;\n\t\t\t\t\tcolor[]={0.48,0.48,0.47,1};\n\t\t\t\t};\n"
+    "\t\t\t};\n\t\t\tdensity=1;\n\t\t\tsize=1.5;\n\t\t\tinitYSpeed=0.6;\n\t\t\ttimeToLive=1e20;\n"
+    "\t\t\tin=3;\n\t\t\tout=0;\n\t\t};\n\t};\n";
 
 const char* BuckshotConfig ="class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass BulletSingle: Default\n\t{\n\t};\n"
                              "\tclass BulletSingleW: BulletSingle\n\t{\n\t};\n"
@@ -25312,9 +25332,8 @@ void SetupMod(CLI::App& gr)
                         {
                             final << "\tclass GR_HMMWV_TOW: JeepMG\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"HMMWV TOW\";\n"
                                      "\t\tmodel=\"gr_hmmwv_tow\";\n\t\tarmor=80;\n\t\tcost=250000;\n\t\ttransportSoldier=2;\n"
-                                     "\t\tthreat[]={1,1,0.3};\n\t\tweapons[]={\"HellfireLauncherM2A2\"};\n"
-                                     "\t\tmagazines[]={\"HellfireLauncherM2A2\",\"HellfireLauncherM2A2\","
-                                     "\"HellfireLauncherM2A2\"};\n\t};\n";
+                                     "\t\tthreat[]={1,1,0.3};\n\t\tweapons[]={\"GR_TOWLauncher\"};\n"
+                                     "\t\tmagazines[]={\"GR_TOWLauncher\",\"GR_TOWLauncher\",\"GR_TOWLauncher\"};\n\t};\n";
                         }
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
@@ -25406,6 +25425,11 @@ void SetupMod(CLI::App& gr)
                                  // (the TOW, with its two side jets, from the M2A2 and the
                                  // AH-1 too: the M2A2's launcher fired the AT-3's ammunition)
                                  "\tclass HellfireLauncherM2A2: AT3Launcher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t};\n"
+                                 // (the Humvee's TOW: the mod's own, as the M2A2's is, so a
+                                 // mission with the Humvee needs no Bradley addon to start)
+                                 "\tclass GR_TOWLauncher: AT3Launcher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t\tcount=2;\n"
+                                 "\t\treloadTime=0.5;\n\t\tdisplayName=\"TOW\";\n\t\tdisplayNameMagazine=\"TOW\";\n"
+                                 "\t\tshortNameMagazine=\"TOW\";\n\t\tcost=20000;\n\t};\n"
                                  // (the Longbow's: eight AGM-114L, locked on, fired and forgotten)
                                  "\tclass GR_HellfireLLauncher: HellfireLauncher\n\t{\n\t\tammo=\"GR_HellfireL\";\n"
                                  "\t\tdisplayName=\"AGM-114L Hellfire\";\n\t\tdisplayNameMagazine=\"AGM-114L\";\n"

@@ -248,6 +248,8 @@ class EngineGL33 : public Engine
 
     void DrawDecal(Vector3Par screen, float rhw, float sizeX, float sizeY, PackedColor color,
                    const Poseidon::MipInfo& mip, int specFlags) override;
+    void DrawSprite(Vector3Par screen, float rhw, float sizeX, float sizeY, float angle, PackedColor top,
+                    PackedColor bottom, const Poseidon::MipInfo& mip, int specFlags) override;
     void DrawPolygon(const VertexIndex* ii, int n) override;
     void DrawSection(const FaceArray& face, Offset beg, Offset end) override;
     void DrawPoints(const TLVertex* vs, int nVertex);

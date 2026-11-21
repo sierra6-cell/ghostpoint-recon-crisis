@@ -652,6 +652,15 @@ class Engine : public IGraphicsEngine
     }
     void DrawDecal(Vector3Par pos, float rhw, float sizeX, float sizeY, PackedColor col, const MipInfo& mip,
                    int specFlags) override = 0; // 3D rectangle
+    // a puff of smoke: the decal turned `angle` (radians) about its middle, its
+    // colour from `top` at the screen's top to `bottom` (lit from above)
+    virtual void DrawSprite(Vector3Par pos, float rhw, float sizeX, float sizeY, float angle, PackedColor top,
+                            PackedColor bottom, const MipInfo& mip, int specFlags)
+    {
+        (void)angle;
+        (void)bottom;
+        DrawDecal(pos, rhw, sizeX, sizeY, top, mip, specFlags);
+    }
     void Draw2D(const Draw2DPars& pars, const Rect2DAbs& rect,
                 const Rect2DAbs& clip = Rect2DClipAbs) override = 0; // 2D rectangle
     virtual void Draw2D(const Draw2DPars& pars, const Rect2DPixel& rect, const Rect2DPixel& clip = Rect2DClipPixel)

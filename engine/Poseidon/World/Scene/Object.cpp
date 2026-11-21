@@ -1046,6 +1046,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
     }
 
     float size = Scale();
+    const float depth = posp.Z();
 
     Animate(forceLOD);
 
@@ -1162,7 +1163,38 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
         {
             GEngine->DrawDecal(posp, rhw, sizeX * 2.8f, sizeY * 2.8f, PackedColor(Color(1, 1, 1, 0.22f)), mip, special);
         }
-        GEngine->DrawDecal(posp, rhw, sizeX, sizeY, color, mip, special);
+        static const bool flatPuffs = std::getenv("GP_FLAT_PUFFS") != nullptr; // (tests: as they were drawn before)
+        if (DrawsAsPuff() && !flatPuffs && !GEngine->ThermalScene())
+        {
+            // a puff: turned its own way (by where it is kept, the same every
+            // frame), slowly turning as it drifts, one way or the other
+            const auto id = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(this) >> 4);
+            const float turn = static_cast<float>((id * 2654435761u) % 6283u) * 0.001f;
+            const float spin = (id & 1 ? 0.12f : -0.12f) * (0.5f + static_cast<float>((id >> 3) % 7u) * 0.1f);
+            const float angle = turn + spin * Glob.time.toFloat();
+            // lit from above: its top as the sky lights it, its underside in its
+            // own shade (a flame as bright all over); less so at night
+            Color top = colorI, bottom = colorI;
+            if (mat != MSShining)
+            {
+                const float day = 1.0f - std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
+                const float up = 1.0f + 0.14f * day, under = 1.0f - 0.34f * day;
+                top = Color(colorI.R() * up, colorI.G() * up, colorI.B() * up, colorI.A());
+                bottom = Color(colorI.R() * under, colorI.G() * under, colorI.B() * under, colorI.A());
+            }
+            // and thinner as the camera comes into it, not a wall in its face
+            if (render::Has(specT.backend, render::Backend::IsAlphaFog))
+            {
+                const float closeFade = std::clamp((depth - nearest) / std::max(size * 1.5f, 0.1f), 0.0f, 1.0f);
+                top.SetA(top.A() * closeFade);
+                bottom.SetA(bottom.A() * closeFade);
+            }
+            GEngine->DrawSprite(posp, rhw, sizeX, sizeY, angle, PackedColor(top), PackedColor(bottom), mip, special);
+        }
+        else
+        {
+            GEngine->DrawDecal(posp, rhw, sizeX, sizeY, color, mip, special);
+        }
     }
     Deanimate(forceLOD);
 }
