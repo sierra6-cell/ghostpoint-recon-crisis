@@ -299,6 +299,8 @@ bool RenderDepthFBO(void* glContext, const float* lightVP16, const float* triXYZ
     if (outDepthOrNull)
         glReadPixels(0, 0, res, res, GL_DEPTH_COMPONENT, GL_FLOAT, outDepthOrNull);
 
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(0.0f, 0.0f);
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFBO));
     glViewport(prevVP[0], prevVP[1], prevVP[2], prevVP[3]);
     glUseProgram(static_cast<GLuint>(prevProg));
@@ -355,6 +357,11 @@ bool RenderCascadeArray(void* glContext, const float* lightVPs, int numCascades,
     }
 
     glClearDepth(1.0);
+    // slope-scaled depth offset: surfaces at a grazing angle to the sun (and
+    // ones facing away, whose own back faces are stored) no longer shadow
+    // themselves in stripes (acne)
+    glEnable(GL_POLYGON_OFFSET_FILL);
+    glPolygonOffset(2.0f, 4.0f);
     for (int i = 0; i < numCascades; i++)
     {
         glFramebufferTextureLayer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, s_arrTex, 0, i);
@@ -463,6 +470,9 @@ void EngineGL33::RenderShadowDepthScene(const float* lightVPs, const float* spli
     {
         _shadowSplits[i] = splitViewDist[i];
     }
+    _shadowCamPos[0] = _frameState.cameraPos[0];
+    _shadowCamPos[1] = _frameState.cameraPos[1];
+    _shadowCamPos[2] = _frameState.cameraPos[2];
     _shadowCamFwd[0] = camFwd3[0];
     _shadowCamFwd[1] = camFwd3[1];
     _shadowCamFwd[2] = camFwd3[2];

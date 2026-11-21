@@ -32,6 +32,7 @@ struct ShadowTierParams
     int resolution = 2048;    // per-cascade depth-map size
     int cascadeCount = 4;     // tiers (the first two camera-centred)
     float distanceCoef = 1.0f; // reach as a fraction of the shadow distance
+    float maxRange = 500.0f;   // and no further than this (m)
 };
 ShadowTierParams ShadowParamsForTier(GraphicsConfig::Tier tier);
 void ApplyGraphicsConfigToEngine(const GraphicsConfig& cfg);
