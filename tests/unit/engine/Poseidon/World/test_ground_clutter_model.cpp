@@ -101,6 +101,8 @@ TEST_CASE("Everon's corner-coded grounds grow by their corners", "[world][clutte
     CHECK(ClassifySurface("eden\\tntntnsz.paa", "normalExt").density == Approx(0.7125f));
     CHECK(ClassifySurface("eden\\tnszszsz.paa", "normalExt").density == Approx(0.2375f));
     CHECK(half.height == Approx(tn.height));
+    // the compounds' gravel floor is bare though it sounds like grass
+    CHECK(ClassifySurface("eden\\bpl.paa", "normalExt").kind == Kind::None);
     // an unknown code: the sound decides
     CHECK(ClassifySurface("eden\\qq.paa", "normalExt").kind == Kind::Grass);
 }
