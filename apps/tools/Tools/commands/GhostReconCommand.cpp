@@ -13408,7 +13408,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
 }
 bool GUralCmdBuilt = false, GTruck5tCmdBuilt = false, GBrm1Built = false, GSandbagsBuilt = false,
      GCamoMgBuilt = false, GT80Built = false, GM60Built = false, GM1A1Built = false, GM1A2Built = false,
-     GM577Built = false, GM6Built = false;
+     GM577Built = false, GM6Built = false, GHmmwvM2Built = false, GHmmwvTowBuilt = false;
 
 // The M6 Linebacker (m6_linebacker.blend, from the stock M2A2): its Stinger
 // pod (m6_Stinger_Launcher) on the turret, elevating on its own about the empty
@@ -13423,6 +13423,53 @@ const EditedExtras M6Extras{{{"m6_stinger_launcher", {"otocvez", "launcher"}}},
                             "",
                             {},
                             ""};
+
+// The user's HMMWVs (hmmwv_M2.blend, hmmwv_TOW.blend: the stock HMMWV, Humr.pbo,
+// with a gunner's cupola on its roof): the cupola turning (OtocVez) about its
+// box's middle, the weapon on it elevating (OtocHlaven) about its cradle's or
+// traverse's; the M2's bore from its gun's box to its barrel's, the gunner's
+// eye at its grips; the TOW's from its insertion point to its muzzle, the
+// gunner's eye at its day sight.
+const EditedExtras HmmwvM2Extras{{{"humvee_cupola", {"otocvez"}},
+                                  {"tripod", {"otocvez"}},
+                                  {"gun", {"otocvez", "otochlaven"}},
+                                  {"barrel", {"otocvez", "otochlaven"}},
+                                  {"cradle", {"otocvez", "otochlaven"}},
+                                  {"ammobox", {"otocvez", "otochlaven"}},
+                                  {"m2_mg", {"otocvez", "otochlaven"}},
+                                  {"round", {"otocvez", "otochlaven"}}},
+                                 {{"gripleft", "gunnerview", {"otocvez", "otochlaven"}}},
+                                 "",
+                                 {},
+                                 "",
+                                 {},
+                                 "",
+                                 {},
+                                 {},
+                                 {{"humvee_cupola", "osaveze", {}},
+                                  {"cradle", "osahlavne", {"otocvez"}},
+                                  {"barrel", "usti hlavne", {"otocvez", "otochlaven"}},
+                                  {"gun", "konec hlavne", {"otocvez", "otochlaven"}}}};
+const EditedExtras HmmwvTowExtras{{{"humvee_cupola", {"otocvez"}},
+                                   {"tow_tripod", {"otocvez"}},
+                                   {"tow_traverse", {"otocvez", "otochlaven"}},
+                                   {"tow_launch_tube", {"otocvez", "otochlaven"}},
+                                   {"tow_missile", {"otocvez", "otochlaven"}},
+                                   {"daysighttracker", {"otocvez", "otochlaven"}},
+                                   {"nightsight", {"otocvez", "otochlaven"}},
+                                   {"lock_", {"otocvez", "otochlaven"}},
+                                   {"control_grips", {"otocvez", "otochlaven"}}},
+                                  {{"tow_muzzle", "usti hlavne", {"otocvez", "otochlaven"}},
+                                   {"tow_insertion", "konec hlavne", {"otocvez", "otochlaven"}},
+                                   {"tow_daysight_view", "gunnerview", {"otocvez", "otochlaven"}}},
+                                  "",
+                                  {},
+                                  "",
+                                  {},
+                                  "",
+                                  {},
+                                  {},
+                                  {{"humvee_cupola", "osaveze", {}}, {"tow_traverse", "osahlavne", {"otocvez"}}}};
 
 // The M60A1 with the user's M85 in its commander's cupola (m60.blend:
 // M85_HMG): turning with the cupola, elevating on its gun axis; its muzzle and
@@ -13989,6 +14036,10 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                                     "M577", {}, false, &M577Extras);
     GM6Built = BuildEditedVehicle(cwaDir, data3d, staging, "m6_linebacker.blend", "M2A2.pbo", "m2a2", "gr_m6",
                                   "M6 Linebacker", {}, false, &M6Extras);
+    GHmmwvM2Built = BuildEditedVehicle(cwaDir, data3d, staging, "hmmwv_M2.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_m2",
+                                       "HMMWV M2", {}, false, &HmmwvM2Extras);
+    GHmmwvTowBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "hmmwv_TOW.blend", "Humr.pbo", "hmmwv",
+                                        "gr_hmmwv_tow", "HMMWV TOW", {}, false, &HmmwvTowExtras);
     // the stock tanks' and fighting vehicles' wreck parts
     BuildStockWreckParts(cwaDir, data3d, staging.parent_path() / "wreckparts");
     // the sandbag wall and the camouflaged MG position (the stock small shed's,
@@ -23118,6 +23169,10 @@ void SetupMod(CLI::App& gr)
                                        "M577", {}, false, &M577Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "m6_linebacker.blend", "M2A2.pbo", "m2a2", "gr_m6",
                                        "M6 Linebacker", {}, false, &M6Extras);
+                    BuildEditedVehicle(cwaDir, out, staging, "hmmwv_M2.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_m2",
+                                       "HMMWV M2", {}, false, &HmmwvM2Extras);
+                    BuildEditedVehicle(cwaDir, out, staging, "hmmwv_TOW.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_tow",
+                                       "HMMWV TOW", {}, false, &HmmwvTowExtras);
                     // (the T-72, from the stock one put there first)
                     PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), out.string(), "t72.p3d");
                     if (fs::exists(GModelFolder / "t72b_kontakt.blend"))
@@ -25121,6 +25176,25 @@ void SetupMod(CLI::App& gr)
                                      "\t\tmagazines[]={\"GP_Cannon25AP\",\"Cannon25HE\",\"MachineGun7_6\",\"GR_StingerM6\","
                                      "\"GR_StingerM6\"};\n\t};\n";
                         }
+                        // (the user's HMMWVs: the M151's gunner and M2 on the HMMWV with its
+                        // cupola; the TOW's its launcher and its missiles)
+                        if (GHmmwvM2Built || GHmmwvTowBuilt)
+                        {
+                            final << "\tclass Jeep: Car\n\t{\n\t};\n\tclass JeepMG: Jeep\n\t{\n\t};\n";
+                        }
+                        if (GHmmwvM2Built)
+                        {
+                            final << "\tclass GR_HMMWV_M2: JeepMG\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"HMMWV M2\";\n"
+                                     "\t\tmodel=\"gr_hmmwv_m2\";\n\t\tarmor=80;\n\t\tcost=150000;\n\t\ttransportSoldier=2;\n\t};\n";
+                        }
+                        if (GHmmwvTowBuilt)
+                        {
+                            final << "\tclass GR_HMMWV_TOW: JeepMG\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"HMMWV TOW\";\n"
+                                     "\t\tmodel=\"gr_hmmwv_tow\";\n\t\tarmor=80;\n\t\tcost=250000;\n\t\ttransportSoldier=2;\n"
+                                     "\t\tthreat[]={1,1,0.3};\n\t\tweapons[]={\"HellfireLauncherM2A2\"};\n"
+                                     "\t\tmagazines[]={\"HellfireLauncherM2A2\",\"HellfireLauncherM2A2\","
+                                     "\"HellfireLauncherM2A2\"};\n\t};\n";
+                        }
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
                                  "\"Put\"};\n\t};\n"
@@ -25358,6 +25432,14 @@ void SetupMod(CLI::App& gr)
                             if (std::string(m1) == "gr_m1a1" ? GM1A1Built : GM1A2Built)
                             {
                                 final << "\tclass " << m1 << ": Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\",\"ammobox\",\"round1\",\"round2\",\"round3\",\"round4\",\"round5\",\"round6\",\"round7\",\"round8\",\"round9\",\"round10\",\"round11\",\"round12\",\"round13\",\"round14\",\"round15\",\"round16\"};\n\t};\n";
+                            }
+                        }
+                        for (const char* hmmwv : {GHmmwvM2Built ? "gr_hmmwv_m2" : "", GHmmwvTowBuilt ? "gr_hmmwv_tow" : ""})
+                        {
+                            if (*hmmwv)
+                            {
+                                final << "\tclass " << hmmwv << ": Default\n\t{\n\t\tsections[]={\"clan\",\"l svetlo\","
+                                         "\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\"};\n\t};\n";
                             }
                         }
                         if (GM6Built)
