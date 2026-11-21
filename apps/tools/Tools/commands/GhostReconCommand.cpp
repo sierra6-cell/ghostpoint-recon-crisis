@@ -17272,7 +17272,75 @@ const char* MasterKeyConfig =
     "\t\trecoil=\"riffleSingle\";\n\t\tmuzzlePos=\"usti masterkey\";\n\t\tmuzzleEnd=\"konec masterkey\";\n"
     "\t\taiRateOfFire=2;\n\t\taiRateOfFireDistance=40;\n\t\tminRange=1;\n\t\tminRangeProbab=0.8;\n"
     "\t\tmidRange=15;\n\t\tmidRangeProbab=0.6;\n\t\tmaxRange=50;\n\t\tmaxRangeProbab=0.05;\n\t};\n";
-const char* BuckshotConfig = "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass BulletSingle: Default\n\t{\n\t};\n"
+
+// Every round's penetration in mm of rolled homogeneous armour (the engine's
+// RoundPenetration, against CfgGRArmor): armourPenetration (a rod's or a solid
+// shot's at armourPenetrationRange m, falling off by armourPenetrationLoss a
+// km; a shaped charge's at any range; a high explosive's on contact),
+// blastPenetration (a burst's close by), shapedCharge where the name does not
+// tell. Classes of config-final's CfgAmmo, after the ones it already declares
+// (Default, BulletSingle, Bullet7_6, Bullet12_7, AT3, Hellfire, Zuni,
+// Rocket57, AT6, LaserGuidedBomb): the stock addons' (the M2A2's, the BMP-2's,
+// the Vulcan's) too. The rifles' and machine guns' keep their penetration.
+const char* ArmourPenetrationAmmo =
+    "\tclass ExplosiveBullet: BulletSingle\n\t{\n\t};\n"
+    // the M2A2's 25 mm: M792 HEI-T (3 mm), M791 APDS-T (67 mm at 1 km), M919
+    // APFSDS-T (88 mm at 1 km; no Bradley here carries it yet)
+    "\tclass Cannon25HE: ExplosiveBullet\n\t{\n\t\tarmourPenetration=3;\n\t\tblastPenetration=2;\n\t};\n"
+    "\tclass GP_M791: Cannon25HE\n\t{\n\t\texplosive=0;\n\t\thit=60;\n\t\tindirectHit=2;\n\t\tindirectHitRange=0.1;\n"
+    "\t\thitSparks=1;\n\t\tarmourPenetration=67;\n\t\tarmourPenetrationRange=1000;\n\t\tarmourPenetrationLoss=0.13;\n\t};\n"
+    "\tclass GP_M919: GP_M791\n\t{\n\t\thit=65;\n\t\tarmourPenetration=88;\n\t\tarmourPenetrationLoss=0.07;\n\t};\n"
+    // the BMP-2's 30 mm: 3UOF8 HE-I, 3UBR6 AP-T (about 35 mm at 1 km)
+    "\tclass Cannon30HE: ExplosiveBullet\n\t{\n\t\tarmourPenetration=4;\n\t\tblastPenetration=2;\n\t};\n"
+    "\tclass Cannon30AP: BulletSingle\n\t{\n\t\thitSparks=1;\n\t\tarmourPenetration=35;\n\t\tarmourPenetrationRange=1000;\n"
+    "\t\tarmourPenetrationLoss=0.15;\n\t};\n"
+    // the 30 mm others: the AH-64's M789 HEDP (a shaped charge, 25 mm), the
+    // A-10's PGU-14 API (69 mm at 500 m), the YakB's 12.7 (Bullet30E)
+    "\tclass Bullet30: ExplosiveBullet\n\t{\n\t\tshapedCharge=1;\n\t\tarmourPenetration=25;\n\t};\n"
+    "\tclass Bullet30W: Bullet30\n\t{\n\t};\n"
+    "\tclass Bullet30A10: Bullet30W\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=69;\n\t\tarmourPenetrationRange=500;\n"
+    "\t\tarmourPenetrationLoss=0.1;\n\t};\n"
+    "\tclass Bullet30E: Bullet30\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=20;\n\t\tarmourPenetrationRange=100;\n"
+    "\t\tarmourPenetrationLoss=0.15;\n\t};\n"
+    // the Vulcan's 20 mm M56 HEI, the Shilka's 23 mm (its API's 25 mm at 500 m)
+    "\tclass Bullet4x20: ExplosiveBullet\n\t{\n\t\tarmourPenetration=4;\n\t};\n"
+    "\tclass Bullet4x23: ExplosiveBullet\n\t{\n\t\tarmourPenetration=20;\n\t};\n"
+    // the tank guns: the BMP-1's 73 mm OG-15V (high explosive) and PG-15V
+    // (335 mm); the M60's 105 mm M833 (420 mm at 2 km) and M456 (400); the
+    // M1's 120 mm M829A1 (620 at 2 km) and M830 (480); the T-72's and T-80's
+    // 125 mm 3BM-42 (500 at 2 km) and 3BK-29 (550)
+    "\tclass Shell: Default\n\t{\n\t};\n"
+    "\tclass Shell73: Shell\n\t{\n\t\tarmourPenetration=10;\n\t\tblastPenetration=6;\n\t};\n"
+    "\tclass Shell105: Shell73\n\t{\n\t\tarmourPenetration=420;\n\t\tarmourPenetrationRange=2000;\n"
+    "\t\tarmourPenetrationLoss=0.06;\n\t\tblastPenetration=4;\n\t};\n"
+    "\tclass Shell120: Shell105\n\t{\n\t\tarmourPenetration=620;\n\t};\n"
+    "\tclass Shell125: Shell120\n\t{\n\t\tarmourPenetration=500;\n\t};\n"
+    "\tclass Heat: Shell\n\t{\n\t};\n"
+    "\tclass Heat73: Heat\n\t{\n\t\tarmourPenetration=335;\n\t};\n"
+    "\tclass Heat105: Heat73\n\t{\n\t\tarmourPenetration=400;\n\t};\n"
+    "\tclass Heat120: Heat105\n\t{\n\t\tarmourPenetration=480;\n\t};\n"
+    "\tclass Heat125: Heat120\n\t{\n\t\tarmourPenetration=550;\n\t};\n"
+    // the rockets and missiles: the M72 LAW (300), the RPG-7's PG-7V (300), the
+    // Carl Gustav's FFV551 (400), the AT4 (420), the Stinger's and Strela's
+    // fragmentation heads; the TOW-2 (900), the Svir's 9M119 (750), the
+    // Maverick (900), the Kh-29T (high explosive, 150)
+    "\tclass LAW: AT3\n\t{\n\t\tarmourPenetration=300;\n\t};\n"
+    "\tclass RPG: LAW\n\t{\n\t\tarmourPenetration=300;\n\t};\n"
+    "\tclass CarlGustav: AT3\n\t{\n\t\tarmourPenetration=400;\n\t};\n"
+    "\tclass AT4: CarlGustav\n\t{\n\t\tarmourPenetration=420;\n\t};\n"
+    "\tclass GR_M136: CarlGustav\n\t{\n\t\tarmourPenetration=420;\n\t};\n"
+    "\tclass AA: CarlGustav\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=10;\n\t\tblastPenetration=4;\n\t};\n"
+    "\tclass GR_TOWAmmo: Hellfire\n\t{\n\t\tarmourPenetration=900;\n\t};\n"
+    "\tclass GR_SvirAmmo: Hellfire\n\t{\n\t\tarmourPenetration=750;\n\t};\n"
+    "\tclass Maverick: Hellfire\n\t{\n\t\tarmourPenetration=900;\n\t};\n"
+    "\tclass Ch29T: Maverick\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=150;\n\t\tblastPenetration=40;\n\t};\n"
+    // the grenades and mortar bombs: high explosive (the 40 mm's, the hand
+    // grenade's fragments through little; a mortar bomb's through a
+    // BMP's roof close by)
+    "\tclass Grenade: Default\n\t{\n\t\tarmourPenetration=5;\n\t\tblastPenetration=2;\n\t};\n"
+    "\tclass MortarShell: Grenade\n\t{\n\t\tarmourPenetration=12;\n\t\tblastPenetration=7;\n\t};\n";
+
+const char* BuckshotConfig ="class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass BulletSingle: Default\n\t{\n\t};\n"
                              "\tclass BulletSingleW: BulletSingle\n\t{\n\t};\n"
                              "\tclass GR_Buckshot: BulletSingleW\n\t{\n\t\thit=4;\n\t\tindirectHit=0;\n"
                              "\t\tpellets=9;\n\t\tpelletSpread=0.03;\n\t\ttracerColor[]={0,0,0,0};\n"
@@ -24405,24 +24473,46 @@ void SetupMod(CLI::App& gr)
                     // class (or the nearest base listed). A 12.7 mm (22) goes through
                     // a BRDM or M113 anywhere, a BMP's sides, rear and top, no tank;
                     // a 7.62 mm (9) through cars, trucks, aircraft, a BRDM's sides.
+                    // The tanks' as rolled steel against a rod (armor[]) and against
+                    // a shaped charge (armorHeat[], their front's composite or
+                    // spaced armour stopping a jet better; a reactive block's own
+                    // share apart: Tank::ComponentHit): the T-72B's and T-80BV's
+                    // turret fronts about 500 mm, the M1A1 (HA)'s 600 (1,300 against
+                    // HEAT), the M1A2's 650; a round that does not beat it hurts
+                    // only what is outside (RoundPenetration, DirectHitArmour).
                     struct Armour
                     {
                         const char* vehicle;
                         int front, side, rear, top;
+                        int heatFront = 0; // (0: as against a rod)
                     };
                     const Armour armours[] = {
                         {"Car", 2, 2, 2, 2},       {"Motorcycle", 1, 1, 1, 1}, {"Air", 4, 4, 4, 4},
                         {"Ship", 3, 3, 3, 3},      {"Tank", 250, 80, 40, 30},  {"APC", 15, 13, 13, 10},
                         {"M113", 15, 13, 13, 13},  {"Vulcan", 15, 13, 13, 13}, {"M2StaticMG", 3, 3, 3, 3},
                         {"BMP", 33, 16, 16, 6},    {"BMP2", 33, 16, 16, 6},    {"BRDM", 10, 7, 7, 7},
-                        {"BRDM2", 10, 7, 7, 7},    {"M2A2", 30, 25, 25, 15},   {"Bradley", 30, 25, 25, 15},
+                        {"BRDM2", 10, 7, 7, 7},
+                        // (the M2A2's appliqué steel: a 30 mm's AP stopped in front)
+                        {"M2A2", 60, 30, 25, 15},  {"Bradley", 60, 30, 25, 15},
                         {"ZSU", 12, 10, 10, 8},
+                        {"T55G", 200, 90, 50, 20},
+                        {"M60", 250, 75, 40, 30, 290},
+                        {"T72", 500, 90, 40, 30, 900},
+                        {"T80", 500, 90, 45, 35, 650},
+                        {"M1Abrams", 600, 80, 40, 30, 1300},
+                        {"GR_M1A2", 650, 80, 40, 30, 1300},
                     };
                     stock << "class CfgGRArmor\n{\n";
                     for (const Armour& a : armours)
                     {
                         stock << "\tclass " << a.vehicle << "\n\t{\n\t\tarmor[]={" << a.front << "," << a.side << ","
-                              << a.rear << "," << a.top << "};\n\t};\n";
+                              << a.rear << "," << a.top << "};\n";
+                        if (a.heatFront > 0)
+                        {
+                            stock << "\t\tarmorHeat[]={" << a.heatFront << "," << a.side << "," << a.rear << "," << a.top
+                                  << "};\n";
+                        }
+                        stock << "\t};\n";
                     }
                     stock << "};\n";
                     // what a soldier may carry (InventoryRules): magazines for his
@@ -24861,7 +24951,11 @@ void SetupMod(CLI::App& gr)
                                                   "\t\t\tbody=\"OtocVelitele\";\n\t\t\tgun=\"OtocHlavenVelitele\";\n\t\t};\n"
                                                 : "")
                                   << "\t};\n"
-                                  << "\tclass Bradley: M113\n\t{\n\t\tstabilization=2;\n\t\tfireControl=3;\n\t\tlaserRangeMax=3990;\n"
+                                  // (its M242 fed both: M791 APDS-T and M792 HEI-T, GP_Cannon25)
+                                  << "\tclass Bradley: M113\n\t{\n\t\tweapons[]={\"GP_Cannon25\",\"MachineGun7_6\",\"HellfireLauncherM2A2\"};\n"
+                                     "\t\tmagazines[]={\"GP_Cannon25AP\",\"Cannon25HE\",\"MachineGun7_6\",\"HellfireLauncherM2A2\","
+                                     "\"HellfireLauncherM2A2\",\"HellfireLauncherM2A2\",\"HellfireLauncherM2A2\"};\n"
+                                     "\t\tstabilization=2;\n\t\tfireControl=3;\n\t\tlaserRangeMax=3990;\n"
                                      "\t\tmissileSightOffset[]={-2.9,2.84};\n\t\tthermalOptics=1;\n"
                                      "\t\tthermalColor[]={1,0.3,0.25};\n\t\tgunnerOpticsModel=\""
                                   << sight
@@ -24925,8 +25019,9 @@ void SetupMod(CLI::App& gr)
                                      "\t\tmodel=\"gr_m6\";\n\t\tcost=600000;\n\t\ttransportSoldier=1;\n"
                                      "\t\tmissileSightOffset[]={0,0};\n\t\tlauncherStowed=0;\n"
                                      "\t\tthreat[]={0.5,0.5,1};\n"
-                                     "\t\tweapons[]={\"Cannon25HE\",\"MachineGun7_6\",\"GR_StingerM6\"};\n"
-                                     "\t\tmagazines[]={\"Cannon25HE\",\"MachineGun7_6\",\"GR_StingerM6\",\"GR_StingerM6\"};\n\t};\n";
+                                     "\t\tweapons[]={\"GP_Cannon25\",\"MachineGun7_6\",\"GR_StingerM6\"};\n"
+                                     "\t\tmagazines[]={\"GP_Cannon25AP\",\"Cannon25HE\",\"MachineGun7_6\",\"GR_StingerM6\","
+                                     "\"GR_StingerM6\"};\n\t};\n";
                         }
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
@@ -25018,6 +25113,16 @@ void SetupMod(CLI::App& gr)
                                  // (the TOW, with its two side jets, from the M2A2 and the
                                  // AH-1 too: the M2A2's launcher fired the AT-3's ammunition)
                                  "\tclass HellfireLauncherM2A2: AT3Launcher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t};\n"
+                                 // (the M2A2's M242, fed both its belts: 70 M791 APDS-T ready
+                                 // and 230 M792 HEI-T, chosen as the BMP-2's are)
+                                 "\tclass Cannon25HE: Default\n\t{\n\t\tcount=230;\n\t\tdisplayName=\"25mm M792 HEI-T\";\n"
+                                 "\t\tdisplayNameMagazine=\"M792 HEI-T\";\n\t\tshortNameMagazine=\"HEI\";\n\t};\n"
+                                 "\tclass GP_Cannon25AP: Cannon25HE\n\t{\n\t\tammo=\"GP_M791\";\n\t\tcount=70;\n\t\tinitSpeed=1345;\n"
+                                 "\t\tdisplayName=\"25mm M791 APDS-T\";\n\t\tdisplayNameMagazine=\"M791 APDS-T\";\n"
+                                 "\t\tshortNameMagazine=\"APDS\";\n\t\tnameSound=\"heat\";\n\t};\n"
+                                 "\tclass GP_Cannon25: Cannon25HE\n\t{\n\t\tscopeWeapon=2;\n\t\tscopeMagazine=0;\n"
+                                 "\t\tdisplayName=\"25mm M242\";\n\t\tmagazines[]={\"GP_Cannon25AP\",\"Cannon25HE\"};\n"
+                                 "\t\tbackgroundReload=1;\n\t};\n"
                                  "\tclass HellfireLauncherCobra: HellfireLauncher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t};\n"
                                  "\tclass HellfireLauncherHind: HellfireLauncher\n\t{\n\t};\n"
                                  "\tclass GP_ShturmV: HellfireLauncherHind\n\t{\n\t\tcount=4;\n\t};\n"
@@ -25058,12 +25163,20 @@ void SetupMod(CLI::App& gr)
                         final << "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass BulletSingle: Default\n\t{\n\t};\n"
                                  "\tclass Bullet7_6: BulletSingle\n\t{\n\t};\n\tclass Bullet12_7: Bullet7_6\n\t{\n\t};\n"
                                  "\tclass GP_Bullet14_5: Bullet12_7\n\t{\n\t\thit=30;\n\t\tindirectHit=6;\n"
-                                 "\t\tindirectHitRange=0.3;\n\t\tmaxRange=1500;\n\t\tcost=10;\n\t};\n"
-                                 "\tclass AT3: Default\n\t{\n\t};\n\tclass Hellfire: AT3\n\t{\n\t};\n"
+                                 "\t\tindirectHitRange=0.3;\n\t\tmaxRange=1500;\n\t\tcost=10;\n"
+                                 // (its B-32 API: 32 mm at 500 m)
+                                 "\t\tarmourPenetration=32;\n\t\tarmourPenetrationRange=500;\n\t\tarmourPenetrationLoss=0.1;\n\t};\n"
+                                 // (armourPenetration, mm of rolled steel: the Malyutka's
+                                 // 9M14M, the Hellfire's AGM-114K)
+                                 "\tclass AT3: Default\n\t{\n\t\tarmourPenetration=460;\n\t};\n"
+                                 "\tclass Hellfire: AT3\n\t{\n\t\tarmourPenetration=800;\n\t};\n"
                                  // the Mk 82: a 500 lb free-fall bomb (no guidance: no lock, no
                                  // control), blast to 18 m; the AI leaves it alone (the A-10's CAS)
+                                 // (bombs: high explosive, not shaped; their blast through
+                                 // light armour close by)
                                  "\tclass LaserGuidedBomb: Default\n"
                                  "\t{\n"
+                                 "\t\tshapedCharge=0;\n\t\tarmourPenetration=200;\n\t\tblastPenetration=60;\n"
                                  "\t};\n"
                                  "\tclass GR_Mk82: LaserGuidedBomb\n"
                                  "\t{\n"
@@ -25086,21 +25199,28 @@ void SetupMod(CLI::App& gr)
                                  // out, 10.5 km at best elevation (Missile::Simulate's drag
                                  // fitted: 1 km in 1.9 s, 3 km in 5.3, 5 km in 10.0); the CCIP
                                  // (PredictRocketPath) flies the same numbers
+                                 // (its M151 warhead: high explosive, little against armour)
                                  "\tclass Zuni: Hellfire\n\t{\n\t\tthrust=790;\n\t\tthrustTime=1.07;\n\t\tinitTime=0.05;\n"
-                                 "\t\tsideAirFriction=0.082;\n\t\tmaxSpeed=750;\n\t\ttimeToLive=40;\n\t};\n"
+                                 "\t\tsideAirFriction=0.082;\n\t\tmaxSpeed=750;\n\t\ttimeToLive=40;\n"
+                                 "\t\tshapedCharge=0;\n\t\tarmourPenetration=10;\n\t\tblastPenetration=5;\n\t};\n"
                                  // (the Hind's S-5: ~600 m/s at burnout after 1.1 s, about 7 km
                                  // at best: 1 km in 2.2 s, 3 km in 7.1)
                                  "\tclass Rocket57: Zuni\n\t{\n\t\tthrust=620;\n\t\tthrustTime=1.1;\n"
-                                 "\t\tsideAirFriction=0.12;\n\t\tmaxSpeed=620;\n\t\ttimeToLive=30;\n\t};\n"
-                                 "\tclass GP_S5M: Rocket57\n\t{\n\t\thit=120;\n\t\tindirectHit=220;\n\t\tindirectHitRange=5;\n\t};\n"
+                                 // (the S-5K: a shaped charge, 130 mm; the S-5M high explosive)
+                                 "\t\tsideAirFriction=0.12;\n\t\tmaxSpeed=620;\n\t\ttimeToLive=30;\n"
+                                 "\t\tshapedCharge=1;\n\t\tarmourPenetration=130;\n\t};\n"
+                                 "\tclass GP_S5M: Rocket57\n\t{\n\t\thit=120;\n\t\tindirectHit=220;\n\t\tindirectHitRange=5;\n"
+                                 "\t\tshapedCharge=0;\n\t\tarmourPenetration=8;\n\t\tblastPenetration=4;\n\t};\n"
                                  // the V-80's Vikhr: laser beam riding (flown on the sight
                                  // line as the Shturm is), fast (6 km in about 14 s, 10 km
                                  // in 28), two side nozzles, spinning and corkscrewing
-                                 "\tclass AT6: Hellfire\n\t{\n\t};\n"
+                                 // (the Shturm's 9M114: 560 mm; the Vikhr's tandem: 900)
+                                 "\tclass AT6: Hellfire\n\t{\n\t\tarmourPenetration=560;\n\t};\n"
                                  "\tclass GR_VikhrAmmo: AT6\n\t{\n\t\thit=900;\n\t\tthrust=296;\n\t\tthrustTime=2;\n"
                                  "\t\tsideAirFriction=0.0426;\n\t\ttimeToLive=35;\n\t\tmaxControlRange=10000;\n"
-                                 "\t\tflightSpin=5;\n\t\tcorkscrew=0.15;\n\t\tcorkscrewSpin=1.5;\n"
-                              << (GTowJets.empty() ? std::string() : "\t\tmodel=\"tow2\";\n" + GTowJets) << "\t};\n};\n";
+                                 "\t\tflightSpin=5;\n\t\tcorkscrew=0.15;\n\t\tcorkscrewSpin=1.5;\n\t\tarmourPenetration=900;\n"
+                              << (GTowJets.empty() ? std::string() : "\t\tmodel=\"tow2\";\n" + GTowJets) << "\t};\n"
+                              << ArmourPenetrationAmmo << "};\n";
                         // the selections the engine shows and hides on their own in the
                         // models the mod writes (MLODs: their sections split along them
                         // as they load, ShapeAdapter): the helicopters' still and blurred

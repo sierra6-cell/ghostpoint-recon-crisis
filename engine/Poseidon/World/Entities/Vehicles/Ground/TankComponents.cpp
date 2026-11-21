@@ -219,45 +219,13 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
     {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
-    bool shaped = ammo->_simulation == AmmoShotMissile || ammo->_simulation == AmmoShotRocket ||
-                  name.find("heat") != std::string::npos;
-    if (const ParamEntry* entry = par.FindEntry("shapedCharge"))
-    {
-        shaped = static_cast<int>(*entry) != 0;
-    }
+    const bool shaped = IsShapedCharge(ammo);
     const bool bullet = ammo->_simulation == AmmoShotBullet;
-    const ShotShell* shell = dyn_cast<ShotShell>(shot);
-    // (rifles, machine guns, the 12.7 mm: what they go through, as they are slowed)
-    const float smallPen = shell && shell->Penetration() > 0 ? shell->Penetration()
-                           : par.FindEntry("penetration")     ? static_cast<float>(par >> "penetration")
-                                                              : 0.0f;
-    // (a cannon's explosive rounds, the 20-30 mm, inherit a rifle's penetration: not small arms)
-    const bool smallArms = bullet && smallPen > 0 && !ammo->explosive;
-    float pen;
-    if (smallArms)
-    {
-        pen = smallPen;
-    }
-    else if (const ParamEntry* entry = par.FindEntry("armourPenetration"))
-    {
-        pen = *entry;
-    }
-    else if (shaped)
-    {
-        pen = ammo->hit * 0.75f;
-    }
-    else if (bullet)
-    {
-        pen = ammo->hit; // (a cannon's 20-30 mm)
-    }
-    else if (ammo->_simulation == AmmoShotShell && ammo->hit >= 100)
-    {
-        pen = ammo->hit * 2.5f; // (a gun's sabot: Shell125's 450 mm)
-    }
-    else
-    {
-        pen = ammo->hit * 0.1f; // (high explosive: a grenade's, a mortar bomb's)
-    }
+    // (rifles, machine guns, the 12.7 and 14.5 mm; an autocannon's solid
+    // rounds, the 25-30 mm, with a cannon's)
+    const bool smallArms = bullet && !ammo->explosive && ammo->hit < 50;
+    // (what it goes through where it strikes, mm of rolled steel: RoundPenetration)
+    float pen = RoundPenetration(shot, ammo);
     const bool heavy = shaped || (!bullet && ammo->hit >= 100); // (sabot or HEAT)
     const bool cannon = !smallArms;                              // (20 mm and up)
 
@@ -371,13 +339,17 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
             }
             else if (!smallArms && !grenade)
             {
-                return hit; // (an autocannon's round on it, not yet setting it off)
+                return 0; // (an autocannon's round on it, not yet setting it off: the block takes it)
             }
         }
     }
+    // (no part in its way: the armour alone)
     if (crossed.empty())
     {
-        return hit;
+        const float armour = VehicleFaceArmor(this, dir, shaped);
+        LOG_INFO(AI, "{}: {} ({:.0f} mm) on {:.0f} mm, no part in its way: {}", static_cast<const char*>(GetDebugName()), name, pen,
+                 armour, pen <= armour ? "stopped" : "through");
+        return pen <= armour ? 0.0f : hit * OvermatchFactor(pen, armour);
     }
     if (owner)
     {
@@ -422,7 +394,7 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
             inside = std::min(inside, x.in);
         }
     }
-    bool fuelOnly = false, struckOutside = false;
+    bool struckOutside = false;
     for (const Crossing& x : crossed)
     {
         const auto& c = parts[x.index];
@@ -468,7 +440,6 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                         fuelFire(c, false);
                     }
                     note(c, fire ? "fuel lost, on fire" : "fuel lost");
-                    fuelOnly = !struckOutside;
                     struckOutside = true;
                 }
                 break;
@@ -515,7 +486,7 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                     _soakLeft[x.index]--;
                     LOG_INFO(AI, "{}: {} stops {} ({} more)", me, static_cast<const char*>(c.name), name,
                              _soakLeft[x.index]);
-                    return hit * 0.3f; // (stopped in the armour)
+                    return 0; // (stopped in the armour: only what it struck outside hurt)
                 }
                 break;
             default:
@@ -523,12 +494,16 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
         }
     }
     // the armour: through it, or not
-    const float armour = VehicleFaceArmor(this, dir);
+    const float armour = VehicleFaceArmor(this, dir, shaped);
     if (pen <= armour)
     {
-        // (a round on the outside fuel tanks alone: the tank itself unhurt)
-        return fuelOnly ? hit * 0.05f : hit;
+        LOG_INFO(AI, "{}: {} ({:.0f} mm) stopped by {:.0f} mm", me, name, pen, armour);
+        return 0;
     }
+    // (through: the harder the further it beat the armour, its spall and
+    // what is left of it the more; just through, little)
+    const float through = OvermatchFactor(pen, armour);
+    LOG_INFO(AI, "{}: {} through {:.0f} mm with {:.0f} mm ({:.0%} inside)", me, name, armour, pen, through);
     pen -= armour;
     // (inside: the crew and parts in its way, as long as it still goes)
     for (const Crossing& x : crossed)
@@ -553,8 +528,11 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                 Person* man = c.kind == Kind::CrewDriver ? Driver() : c.kind == Kind::CrewGunner ? Gunner() : Commander();
                 if (man && !man->IsDammageDestroyed())
                 {
-                    man->DirectDammage(shot, owner, man->Position(), floatMax(hit, 500.0f));
-                    note(c, "killed");
+                    // (killed outright by a round well through; by one just
+                    // through, often only wounded by its spall)
+                    const bool killed = GRandGen.RandomValue() < 0.3f + 0.7f * through;
+                    man->DirectDammage(shot, owner, man->Position(), killed ? floatMax(hit, 500.0f) : 2.0f);
+                    note(c, killed ? "killed" : "wounded");
                 }
                 pen -= 5;
                 break;
@@ -589,13 +567,18 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                     }
                     note(c, "the autoloader jammed");
                 }
-                else
+                else if (GRandGen.RandomValue() < 0.4f + 0.6f * through)
                 {
                     const bool open = _commanderHidden < 0.5f || _gunnerHidden < 0.5f;
                     // (hatches open: the fire vents through them, the turret
                     // often staying on; shut: it goes, after a few seconds)
                     StartCookOff(GRandGen.Gauss(1.5f, 3.5f, 7.0f), open ? GRandGen.RandomValue() < 0.35f : true);
                     note(c, open ? "the ammunition on fire, the hatches open" : "the ammunition cooking off");
+                }
+                else
+                {
+                    // (a spent fragment: the rounds scorched, not set off)
+                    note(c, "struck, the rounds did not go up");
                 }
                 pen = 0;
                 break;
@@ -690,7 +673,7 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                 break;
         }
     }
-    return hit;
+    return hit * through;
 }
 
 void Tank::StartCookOff(float delay, bool toss)

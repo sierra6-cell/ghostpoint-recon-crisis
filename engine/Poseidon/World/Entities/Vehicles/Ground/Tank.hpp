@@ -445,6 +445,11 @@ class Tank: public TankOrCar
 	float ComponentHit(Shot *shot, EntityAI *owner, const AmmoType *ammo, Vector3Par worldPos, Vector3Par travel,
 		float hit) override;
 	float ReloadFactor(const Magazine *magazine) const override;
+	bool WeighsArmour() const override {return !Type()->_components.empty() && !_isDead;}
+	bool OutsideHitPoint(int index) const override
+	{
+		return index == Type()->_trackLHit.GetIndex() || index == Type()->_trackRHit.GetIndex();
+	}
 	void SimulateComponents(float deltaT);
 	// (an ammunition fire: the turret tossed after `delay` s, or not: fire
 	// through the open hatches)

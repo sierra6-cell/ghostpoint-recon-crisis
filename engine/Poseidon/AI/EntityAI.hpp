@@ -953,6 +953,12 @@ class EntityAI: public Entity
 	// damage left for the rest of it (`hit` as it was: none)
 	virtual float ComponentHit(Shot *shot, EntityAI *owner, const AmmoType *ammo, Vector3Par worldPos,
 		Vector3Par travel, float hit) {return hit;}
+	// (whether ComponentHit weighs the round against its armour itself: a
+	// tank with component boxes; else Landscape::ExplosionDammage does)
+	virtual bool WeighsArmour() const {return false;}
+	// (a hit point on its outside, struck by a round that does not go through
+	// its armour: a track, a wheel, a window)
+	virtual bool OutsideHitPoint(int index) const {return false;}
 	// (a magazine's time between shots as its weapon is now: a jammed autoloader's longer)
 	virtual float ReloadFactor(const Magazine *magazine) const {return 1;}
 	// (a fire control's lead for a round of this weapon, radians to the right of

@@ -1160,15 +1160,28 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
     if (directHit)
     {
         float hitVal = (type->hit - type->indirectHit) * hitScale;
+        // the vehicle's armour where the round struck: stopped, only its
+        // outside parts hurt; through, as hard as it beat the armour
+        ArmourGate gate;
         // (a shaped charge on explosive reactive armour: its jet broken up)
         if (EntityAI* armoured = dyn_cast<EntityAI>(directHit); armoured && shot)
         {
             hitVal *= armoured->ReactiveArmour(pos, shot->Speed(), type);
-            // (and its parts struck along the round's way: a tank's components)
+            // (and its parts struck along the round's way: a tank's components,
+            // weighed against its armour there)
+            const bool weighed = armoured->WeighsArmour();
             hitVal = armoured->ComponentHit(shot, owner, type, pos, shot->Speed(), hitVal);
+            if (!weighed)
+            {
+                gate = DirectHitArmour(armoured, shot, type, shot->Speed());
+                hitVal *= gate.scale;
+            }
         }
 
-        directHit->DirectDammage(shot, owner, pos, hitVal);
+        {
+            DammageScopeGuard scope(gate.structural, gate.outsideOnly);
+            directHit->DirectDammage(shot, owner, pos, hitVal);
+        }
         // if directHit is vehicle, add force impulse
         Vehicle* veh = dyn_cast<Vehicle>(directHit);
         if (veh && shot)
@@ -1236,7 +1249,14 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
                 }
                 float unshieldedHit = hit * unshielded;
 
-                obj->IndirectDammage(shot, owner, pos, unshieldedHit, type->indirectHitRange);
+                // (an armoured vehicle: the burst through its armour, or only
+                // its outside hurt)
+                {
+                    const EntityAI* near = dyn_cast<EntityAI>(obj);
+                    const ArmourGate blast = near ? BlastArmour(near, type, pos) : ArmourGate();
+                    DammageScopeGuard scope(blast.structural, blast.outsideOnly);
+                    obj->IndirectDammage(shot, owner, pos, unshieldedHit, type->indirectHitRange);
+                }
                 // a blast reaching a soldier: a burn on the side facing it and
                 // shrapnel wounds, by how hard it hit him (the indirect hit's falloff)
                 if (type->explosive && unshielded > 0)

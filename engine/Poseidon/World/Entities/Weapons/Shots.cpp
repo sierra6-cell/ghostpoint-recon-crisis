@@ -745,8 +745,10 @@ void SparkBurst(Vector3Par pos, Vector3Par travel, float count)
 
 // A vehicle's armour where a round travelling `modelDir` (model space) strikes
 // it, in mm of steel: CfgGRArmor >> <its class, or the nearest base listed> >>
-// armor[] = {front, sides, rear, top}; else its config armour / 10.
-float FaceArmor(const EntityAI* vehicle, Vector3Par modelDir)
+// armor[] = {front, sides, rear, top}; else its config armour / 10. Against a
+// shaped charge (`heat`) its armorHeat[] where it has one (composite armour
+// stops a jet better than a rod).
+float FaceArmor(const EntityAI* vehicle, Vector3Par modelDir, bool heat = false)
 {
     const ParamEntry* table = Pars.FindEntry("CfgGRArmor");
     const ParamEntry* faces = nullptr;
@@ -757,6 +759,10 @@ float FaceArmor(const EntityAI* vehicle, Vector3Par modelDir)
         if (const ParamEntry* entry = table->FindEntry(cls->GetName()); entry && entry->FindEntry("armor"))
         {
             faces = entry->FindEntry("armor");
+            if (const ParamEntry* jet = entry->FindEntry("armorHeat"); heat && jet && jet->GetSize() >= 4)
+            {
+                faces = jet;
+            }
         }
         const char* base = cls->GetBaseName();
         cls = base && vehicles ? vehicles->GetClass(base) : nullptr;
@@ -947,9 +953,170 @@ bool TraceInside(Transport* vehicle, Vector3Par entry, Vector3Par dir, float dep
 }
 } // namespace
 
-float Poseidon::VehicleFaceArmor(const EntityAI* vehicle, Vector3Par modelDir)
+float Poseidon::VehicleFaceArmor(const EntityAI* vehicle, Vector3Par modelDir, bool heat)
 {
-    return FaceArmor(vehicle, modelDir);
+    return FaceArmor(vehicle, modelDir, heat);
+}
+
+bool Poseidon::IsShapedCharge(const AmmoType* ammo)
+{
+    if (!ammo)
+    {
+        return false;
+    }
+    const ParamEntry& par = ammo->GetParamEntry();
+    if (const ParamEntry* entry = par.FindEntry("shapedCharge"))
+    {
+        return static_cast<int>(*entry) != 0;
+    }
+    std::string name = static_cast<const char*>(ammo->GetName());
+    for (char& c : name)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return ammo->_simulation == AmmoShotMissile || ammo->_simulation == AmmoShotRocket ||
+           name.find("heat") != std::string::npos;
+}
+
+float Poseidon::RoundPenetration(const Shot* shot, const AmmoType* ammo)
+{
+    if (!ammo)
+    {
+        return 0;
+    }
+    const ParamEntry& par = ammo->GetParamEntry();
+    const ShotShell* shell = dyn_cast<const ShotShell>(shot);
+    // armourPenetration: mm of rolled steel at armourPenetrationRange metres;
+    // a rod's or a solid shot's falling off by armourPenetrationLoss of it a
+    // kilometre (the real round's drag, not the game's shells': theirs slow
+    // far faster), never under a fifth of it; a shaped charge's the same at
+    // any range, a high explosive's its burst's on contact
+    if (const ParamEntry* entry = par.FindEntry("armourPenetration"))
+    {
+        const float pen = *entry;
+        if (!shell || IsShapedCharge(ammo))
+        {
+            return pen;
+        }
+        const float range = par.FindEntry("armourPenetrationRange") ? static_cast<float>(par >> "armourPenetrationRange") : 0.0f;
+        const float loss = par.FindEntry("armourPenetrationLoss") ? static_cast<float>(par >> "armourPenetrationLoss") : 0.06f;
+        return pen * std::max(1 - loss * (shell->Travelled() - range) / 1000, 0.2f);
+    }
+    // (none given: as the components reckoned before)
+    const bool bullet = ammo->_simulation == AmmoShotBullet;
+    if (bullet && !ammo->explosive)
+    {
+        if (shell && shell->Penetration() > 0)
+        {
+            return shell->Penetration();
+        }
+        return par.FindEntry("penetration") ? static_cast<float>(par >> "penetration") : 0.0f;
+    }
+    if (IsShapedCharge(ammo))
+    {
+        return ammo->hit * 0.75f;
+    }
+    if (bullet)
+    {
+        return ammo->hit; // (a cannon's 20-30 mm)
+    }
+    if (ammo->_simulation == AmmoShotShell && ammo->hit >= 100)
+    {
+        return ammo->hit * 2.5f; // (a gun's sabot)
+    }
+    return ammo->hit * 0.1f; // (high explosive)
+}
+
+float Poseidon::OvermatchFactor(float pen, float armour)
+{
+    // (just through: a little spall; through twice the plate or more: all of it)
+    return std::clamp((pen - armour) / std::max(armour, 20.0f), 0.15f, 1.0f);
+}
+
+namespace
+{
+// (what weighs its round against armour: not a mine, a satchel or a bomb laid
+// against it, which do as ever)
+bool ArmourCounts(const AmmoType* ammo)
+{
+    return ammo && ammo->_simulation != AmmoShotMine && ammo->_simulation != AmmoShotTimeBomb &&
+           ammo->_simulation != AmmoShotPipeBomb;
+}
+
+bool IsAircraft(const EntityAI* vehicle)
+{
+    static const EntityType* air = VehicleTypes.New("Air");
+    return air && vehicle->GetType()->IsKindOf(air);
+}
+} // namespace
+
+Poseidon::ArmourGate Poseidon::DirectHitArmour(const EntityAI* vehicle, const Shot* shot, const AmmoType* ammo,
+                                               Vector3Par travel)
+{
+    ArmourGate gate;
+    if (!vehicle || dyn_cast<const Man>(vehicle) || !ArmourCounts(ammo) || travel.SquareSize() < 1e-6f)
+    {
+        return gate;
+    }
+    const float pen = RoundPenetration(shot, ammo);
+    const float armour = FaceArmor(vehicle, vehicle->DirectionWorldToModel(travel.Normalized()), IsShapedCharge(ammo));
+    if (pen <= armour)
+    {
+        gate.outsideOnly = true;
+        gate.scale = 1;
+    }
+    else
+    {
+        gate.scale = OvermatchFactor(pen, armour);
+        // an aircraft: a solid round makes a hole and little more unless it
+        // strikes something that matters (its hit points take it all); a
+        // burst tears it
+        if (IsAircraft(vehicle))
+        {
+            gate.scale = 1;
+            gate.structural = ammo->explosive ? EffectTuning::AirHEStructural : EffectTuning::AirAPStructural;
+        }
+    }
+    if (std::getenv("GPDBG_ARMOUR"))
+    {
+        LOG_INFO(AI, "GPDBG armour {}: {} {:.0f} mm against {:.0f} mm: {}", static_cast<const char*>(vehicle->GetDebugName()),
+                 static_cast<const char*>(ammo->GetName()), pen, armour,
+                 gate.outsideOnly ? "stopped" : "through");
+    }
+    return gate;
+}
+
+Poseidon::ArmourGate Poseidon::BlastArmour(const EntityAI* vehicle, const AmmoType* ammo, Vector3Par burst)
+{
+    ArmourGate gate;
+    if (!vehicle || dyn_cast<const Man>(vehicle) || !ArmourCounts(ammo) || !ammo->explosive)
+    {
+        return gate;
+    }
+    // its burst's reach: a high explosive's (blastPenetration, else a tenth of
+    // its indirect hit; falling off past its indirectHitRange as the square), a
+    // shaped charge's fragments little
+    float pen;
+    if (IsShapedCharge(ammo))
+    {
+        pen = ammo->indirectHit * 0.02f;
+    }
+    else
+    {
+        const ParamEntry& par = ammo->GetParamEntry();
+        pen = par.FindEntry("blastPenetration") ? static_cast<float>(par >> "blastPenetration") : ammo->indirectHit * 0.1f;
+    }
+    const float range = std::max(ammo->indirectHitRange, 0.1f);
+    const float d = std::max(vehicle->Position().Distance(burst) - vehicle->GetRadius() * 0.5f, 0.0f);
+    if (d > range)
+    {
+        pen *= Square(range / d);
+    }
+    Vector3 dir = vehicle->Position() - burst;
+    dir = dir.SquareSize() > 1e-6f ? dir.Normalized() : -VUp;
+    const float armour = FaceArmor(vehicle, vehicle->DirectionWorldToModel(dir));
+    gate.outsideOnly = pen <= armour;
+    return gate;
 }
 
 float ShotShell::EnergyFactor() const
@@ -1005,7 +1172,7 @@ bool ShotShell::WillPierce(Object* object) const
         return false;
     }
     // its face's armour against what it can go through now (as PassThrough)
-    return FaceArmor(ai, ai->DirectionWorldToModel(_speed.Normalized())) <= _penetration * EnergyFactor();
+    return FaceArmor(ai, ai->DirectionWorldToModel(_speed.Normalized())) <= RoundPenetration(this, Type());
 }
 
 bool ShotShell::PassThrough(Object* object, Vector3Par pos)
@@ -1025,7 +1192,7 @@ bool ShotShell::PassThrough(Object* object, Vector3Par pos)
     Vector3 dir = _speed.Normalized();
     const float armour = man ? EffectTuning::ManPenetration : FaceArmor(ai, ai->DirectionWorldToModel(dir));
     // what it can go through now: less as it slows (the air, what it went through)
-    float can = _penetration * EnergyFactor();
+    float can = man ? _penetration * EnergyFactor() : RoundPenetration(this, Type());
     if (armour > can)
     {
         return false;

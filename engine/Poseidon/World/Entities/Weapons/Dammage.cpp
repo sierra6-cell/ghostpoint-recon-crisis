@@ -36,6 +36,8 @@ using namespace Dev;
 
 #define DAMMAGE_DIAGS 0
 
+DammageScope GDammageScope;
+
 Vehicle* Object::GetSmoke() const
 {
     if (!_dammage)

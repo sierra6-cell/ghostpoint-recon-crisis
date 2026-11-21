@@ -167,6 +167,11 @@ constexpr float HeliFarVolume = 1.6f;
 // of its damage to the whole and wrecks the nearest parts instead.
 constexpr float HeliRifleHit = 10.5f, HeliMediumHit = 16.0f, HeliHeavyHit = 60.0f;
 constexpr float HeliRifleScale = 0.8f, HeliMediumScale = 1.4f, HeliHeavyScale = 2.5f;
+// A round through an aircraft's skin (DirectHitArmour): the share of its damage
+// its structure takes (its total), its hit points (engine, rotor, tail, fuel)
+// all of it: a solid round a hole and little more unless it strikes one; a
+// burst tears it
+constexpr float AirAPStructural = 0.3f, AirHEStructural = 1.2f;
 constexpr float HeliAAStructural = 0.25f;  // a direct hit: about half its health
 // (and, whatever its armour, at least HeliAAMinStructural of its health by a
 // close burst, less the further out it burst: four never ridden out; a solid

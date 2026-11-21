@@ -128,7 +128,7 @@ float EntityAI::LocalHit(Vector3Par pos, float val, float valRange)
     Shape* hitShape = _shape->HitpointsLevel();
     if (!hitShape)
     {
-        return 1;
+        return GDammageScope.outsideOnly ? 0.0f : GDammageScope.structural;
     }
 
     Animate(_shape->FindHitpoints());
@@ -148,6 +148,11 @@ float EntityAI::LocalHit(Vector3Par pos, float val, float valRange)
     {
         const HitPoint& hit = *hitpoints[i];
         int index = hit.GetSelection();
+        // (a round stopped by the armour: only what is on the outside)
+        if (GDammageScope.outsideOnly && !OutsideHitPoint(i))
+        {
+            continue;
+        }
         if (index >= 0)
         {
             const NamedSelection& sel = hitShape->NamedSel(index);
@@ -166,7 +171,8 @@ float EntityAI::LocalHit(Vector3Par pos, float val, float valRange)
         }
     }
     Deanimate(_shape->FindHitpoints());
-    return GetType()->GetStructuralDammageCoef();
+    // (its structure's share: none of a round its armour stopped)
+    return GDammageScope.outsideOnly ? 0.0f : GetType()->GetStructuralDammageCoef() * GDammageScope.structural;
 }
 
 static bool FindCeaseFireInRadio(RadioChannel& radio, AIUnit* to)

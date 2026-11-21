@@ -227,6 +227,30 @@ class ObjectShapeType: public RefCountWithLinks
 	void ReleaseLoadRef();
 };
 
+// The damage being done now to an armoured vehicle (Landscape::ExplosionDammage,
+// round its DirectDammage / IndirectDammage): the share of it its structure
+// (its total damage) takes, and whether a round that did not go through its
+// armour reaches only the parts on its outside (EntityAI::OutsideHitPoint)
+struct DammageScope
+{
+	float structural = 1;
+	bool outsideOnly = false;
+};
+extern DammageScope GDammageScope;
+// (set for one damage, restored after)
+class DammageScopeGuard
+{
+	DammageScope _saved;
+
+	public:
+	DammageScopeGuard(float structural, bool outsideOnly): _saved(GDammageScope)
+	{
+		GDammageScope.structural = structural;
+		GDammageScope.outsideOnly = outsideOnly;
+	}
+	~DammageScopeGuard() {GDammageScope = _saved;}
+};
+
 // Object is the interface and default implementation of any object present in Landscape.
 class Object: public NetworkObject, public FrameBase, public IAnimator
 {
