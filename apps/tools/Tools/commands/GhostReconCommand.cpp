@@ -21328,6 +21328,25 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             float z = sightZoom > 0 ? sightZoom : zoom.empty() ? UnmagnifiedSightZoom : std::strtof(zoom.c_str(), nullptr);
             optics = WriteSight(staging, *plan.sight, z, file + "_sight");
         }
+        else if (std::string(plan.base) == PistolBase)
+        {
+            // a pistol: the default ADS view, the picture its own model makes
+            // from the eye (nothing near the eye on a pistol)
+            GR::SightPictureOptions sight;
+            sight.tanHalfFov = std::strtof(zoom.c_str(), nullptr);
+            sight.clearance = 0.1f;
+            auto rgba = GR::RenderSightPicture(model, images, sight);
+            auto img = Poseidon::Image::FromRGBA(sight.width, sight.height, rgba);
+            const std::string paa = (staging / "w" / (file + "_sight.paa")).string();
+            if (!Poseidon::PAAEncoder::WritePAA(paa, img, Poseidon::PixelFormat::ARGB4444))
+            {
+                throw std::runtime_error("cannot write " + paa);
+            }
+            auto overlay = Poseidon::Asset::Formats::MLOD::WriteMlod(SightOverlayLods("gr\\w\\" + file + "_sight.paa"));
+            std::ofstream(staging / "w" / (file + "_sight.p3d"), std::ios::binary)
+                .write(reinterpret_cast<const char*>(overlay.data()), static_cast<std::streamsize>(overlay.size()));
+            optics = "\\gr\\w\\" + file + "_sight";
+        }
 
         const std::string name = std::string("\"") + plan.displayName + "\"";
         cfg << "\tclass " << plan.className << ": " << plan.base << "\n\t{\n"
