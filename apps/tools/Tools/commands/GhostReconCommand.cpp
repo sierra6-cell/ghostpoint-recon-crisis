@@ -10177,7 +10177,8 @@ with open(out, "w", encoding="utf-8") as f:
 // place, the left MFD's glass a face of its own (its own copy of the
 // texture, gr\ah64d\mfd_l.paa) for the gunner's sight's picture (pipScreen),
 // the right MFD the moving map (mapScreen, on apach_kokpit2). True if made.
-bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* outName = "gr_ah64d",
+                const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>* outside = nullptr)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
     const fs::path addon = cwaDir / "AddOns" / "Apac.pbo";
@@ -10428,13 +10429,35 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     }
     fs::create_directories(staging / "ah64d");
     fs::copy_file(mfd, staging / "ah64d" / "mfd_l.paa", fs::copy_options::overwrite_existing);
+    // (the Longbow: its outside LODs the edited ones, the FCR's dome on them;
+    // its views, the D's cockpit, these)
+    if (outside)
+    {
+        std::vector<MLOD::WriterLod> merged;
+        for (const auto& lod : *outside)
+        {
+            if (lod.resolution < 1000)
+            {
+                merged.push_back(lod);
+            }
+        }
+        for (auto& lod : lods)
+        {
+            if (lod.resolution >= 1000)
+            {
+                merged.push_back(std::move(lod));
+            }
+        }
+        lods = std::move(merged);
+    }
     CentreUnderRotor(lods, "AH-64D");
     DropMakerLogo(lods);
-    BuildWreckParts("gr_ah64d", lods, data3d);
+    BuildWreckParts(outName, lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);
-    std::ofstream(data3d / "gr_ah64d.p3d", std::ios::binary | std::ios::trunc)
+    std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    std::cout << "AH-64D: gr_ah64d.p3d (the A's panel's " << taken << " faces off, the Longbow's MFDs on)" << std::endl;
+    std::cout << "AH-64D: " << outName << ".p3d (the A's panel's " << taken << " faces off, the Longbow's MFDs on)"
+              << std::endl;
     return true;
 }
 
@@ -11636,6 +11659,8 @@ struct EditedExtras
 // case, to its texture's name (gr\v\<model>_<n>.paa): the M1A2's screens' for its config)
 std::map<std::string, std::string> GEditedTextures;
 
+// (the LODs the last edited vehicle wrote: the Longbow's outside ones, for BuildAh64d)
+std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> GLastEditedLods;
 bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* blendName,
                         const char* stockPbo, const char* stockName, const char* outName, const char* label,
                         const std::vector<std::string>& own, bool staticObject = false,
@@ -13425,6 +13450,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         std::cout << "  " << label << ": " << components << " hit boxes, " << blocks << " reactive armour blocks"
                   << std::endl;
     }
+    GLastEditedLods = lods;
     DropMakerLogo(lods);
     BuildWreckParts(outName, lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);
@@ -13454,14 +13480,18 @@ const EditedExtras M6Extras{{{"m6_stinger_launcher", {"otocvez", "launcher"}}},
 
 
 // The AH-64D Longbow (AH-64D_Longbow.blend: the stock Apache, Apac.pbo's
-// apac.p3d, with the FCR's dome on its mast): the stock Apache with the
-// blend's outside LODs, the dome on them. (Its cockpit the stock's for now:
-// BuildAh64d's Longbow panels are on the gr_ah64d it writes as MLOD, which
-// this builder cannot start from.) True if made.
+// apac.p3d, with the FCR's dome on its mast): its outside LODs the blend's
+// (the stock Apache's, edited, the dome on them), its cockpit the AH-64D's
+// (BuildAh64d: the Longbow's panels, the PNVS/TADS screen, the map). True if made.
 bool BuildAh64dLongbow(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
 {
-    return BuildEditedVehicle(cwaDir, data3d, staging, "AH-64D_Longbow.blend", "Apac.pbo", "apac", "gr_ah64d_lb",
-                              "AH-64D Longbow", {}, false);
+    if (!BuildEditedVehicle(cwaDir, data3d, staging, "AH-64D_Longbow.blend", "Apac.pbo", "apac", "gr_ah64d_lb",
+                            "AH-64D Longbow", {}, false))
+    {
+        return false;
+    }
+    const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> outside = GLastEditedLods;
+    return BuildAh64d(cwaDir, data3d, staging, "gr_ah64d_lb", &outside);
 }
 // The user's HMMWVs (hmmwv_M2.blend, hmmwv_TOW.blend: the stock HMMWV, Humr.pbo,
 // with a gunner's cupola on its roof): the cupola turning (OtocVez) about its
