@@ -1010,7 +1010,14 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
                         GEngine->ApplySightLens(0.5f * aspect, 0.5f, 0.62f, 0.05f, 0.0015f, -1.0f);
                     }
-                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing);
+                    // (an unmagnified sight zoomed in, RMB held: its picture, painted
+                    // for the sight's own field, as much larger)
+                    float pictureScale = 1;
+                    if (!isBinocular && muzzle->_opticsZoomMin > WeaponHandling::ScopeZoomMax && GWorld->GetOpticsFov() > 0.01f)
+                    {
+                        pictureScale = std::max(muzzle->_opticsZoomMax / GWorld->GetOpticsFov(), 1.0f);
+                    }
+                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing, pictureScale);
                     if (pip)
                     {
                         const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());

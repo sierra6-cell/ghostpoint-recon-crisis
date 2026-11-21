@@ -1129,7 +1129,11 @@ void Man::LimitVirtual(CameraType camType, float& heading, float& dive, float& f
             {
                 const MagazineSlot& slot = GetMagazineSlot(curWeapon);
                 const MuzzleType* muzzle = slot._muzzle;
-                saturate(fov, muzzle->_opticsZoomMin, muzzle->_opticsZoomMax);
+                // (an unmagnified sight: zoomed in as far as ArmA's, RMB held)
+                const bool unmagnified = muzzle->_opticsZoomMin > WeaponHandling::ScopeZoomMax;
+                saturate(fov, unmagnified ? std::min(muzzle->_opticsZoomMin, WeaponHandling::IronSightZoomCap)
+                                          : muzzle->_opticsZoomMin,
+                         muzzle->_opticsZoomMax);
             }
             else
             {

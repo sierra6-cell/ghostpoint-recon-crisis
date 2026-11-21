@@ -1155,7 +1155,7 @@ struct OverlayNotWarm
     ~OverlayNotWarm() { GEngine->OverrideHeat(false); }
 };
 
-void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserveAspect4x3, bool selfLit)
+void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserveAspect4x3, bool selfLit, float scale)
 {
     const OverlayNotWarm notWarm;
     GEngine->ThermalNotWarm();
@@ -1210,7 +1210,7 @@ void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserve
     // leave some out reserve
     float xCoef = Inv(xMax - xMin);
     float yCoef = (3.0 / 4) * Inv(yMax - yMin);
-    float coef = floatMax(xCoef, yCoef) * 1.02;
+    float coef = floatMax(xCoef, yCoef) * 1.02f * scale;
     float xAvg = (xMax + xMin) * 0.5;
     float yAvg = (yMax + yMin) * 0.5;
 

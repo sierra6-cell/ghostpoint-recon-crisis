@@ -2200,7 +2200,22 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 const EntityAI* sightOwner = _camType == CamGunner ? dyn_cast<EntityAI, Object>(cameraVehicle.GetLink()) : nullptr;
                 const ParamEntry* optics = sightOwner ? sightOwner->GetType()->_par->FindEntry("ViewOptics") : nullptr;
                 const ParamEntry* discrete = optics ? optics->FindEntry("discreteZoom") : nullptr;
-                if (discrete && static_cast<int>(*discrete) != 0 && cameraVehicle->IsContinuous(_camType))
+                // a soldier on an unmagnified sight (iron sights, a red dot): its
+                // own field, closer with the right mouse button held, as far as
+                // ArmA's go (WeaponHandling::IronSightZoomCap)
+                const Man* sighting = _camType == CamGunner ? dyn_cast<const Man, Object>(cameraVehicle.GetLink()) : nullptr;
+                const int sightWeapon = sighting ? sighting->SelectedWeapon() : -1;
+                const MuzzleType* sightMuzzle = sightWeapon >= 0 && sightWeapon < sighting->NMagazineSlots()
+                                                    ? sighting->GetMagazineSlot(sightWeapon)._muzzle
+                                                    : nullptr;
+                if (sightMuzzle && sightMuzzle->_opticsZoomMin > WeaponHandling::ScopeZoomMax && !sighting->BinocularSelected())
+                {
+                    _camFOVWanted[_camType] = input.GetAction(UALockTarget) > 0 ? WeaponHandling::IronSightZoomCap
+                                                                                 : sightMuzzle->_opticsZoomMax;
+                    cameraVehicle->LimitVirtual(_camType, _camHeadingWanted[_camType], _camDiveWanted[_camType],
+                                                _camFOVWanted[_camType]);
+                }
+                else if (discrete && static_cast<int>(*discrete) != 0 && cameraVehicle->IsContinuous(_camType))
                 {
                     const bool in = input.GetActionToDo(UAZoomIn), out = input.GetActionToDo(UAZoomOut);
                     // (a fixed day sight with a night channel, the T-72B's: its field

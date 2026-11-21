@@ -54,6 +54,9 @@ constexpr float SniperZoomMax = 0.15f;
 // opticsZoomMin below this means magnified optics of any power (iron sights are
 // 0.3-0.35): shown picture-in-picture, round, with the unmagnified view around.
 constexpr float ScopeZoomMax = 0.29f;
+// An unmagnified sight (iron sights, a red dot) zoomed in with the right mouse
+// button held: as far as ArmA's iron sights go (their opticsZoomMin), no further.
+constexpr float IronSightZoomCap = 0.25f;
 // Launcher rounds taking at most this many inventory slots belong to light launchers.
 constexpr int LightLauncherMaxSlots = 2;
 
