@@ -4,6 +4,7 @@
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
+#include <Poseidon/UI/DisplayUI.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
@@ -1158,6 +1159,85 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             const float w = GEngine->GetTextWidth(size, _font24, text);
             GEngine->DrawText(Point2DFloat(0.5f - 0.5f * w, 0.92f), size, _font24, PackedColor(Color(0.85f, 0.95f, 0.85f, 0.9f)),
                               text);
+        }
+    }
+
+    // the keys for what he can do now, at the bottom right: on foot his
+    // sights, their zoom, reloading, his weapons; in a vehicle its sight, its
+    // weapons, its night channel, the action menu (each the first key bound)
+    if (!isMap && !GWorld->GetPlayerSuspended() && unit->GetPerson())
+    {
+        const bool onFoot = vehicle == unit->GetPerson();
+        struct Hint
+        {
+            UserAction action;
+            const char* what;
+        };
+        Hint hints[6];
+        int n = 0;
+        if (onFoot)
+        {
+            hints[n++] = {UAOptics, cam == CamGunner ? "Leave sights" : "Aim down sights"};
+            if (cam == CamGunner)
+            {
+                hints[n++] = {UALockTarget, "Zoom (hold)"};
+            }
+            hints[n++] = {UAReloadMagazine, "Reload"};
+            hints[n++] = {UAToggleWeapons, "Next weapon"};
+            hints[n++] = {UAHandgun, "Pistol"};
+        }
+        else
+        {
+            hints[n++] = {UAOptics, cam == CamGunner ? "Leave sight" : "Sight"};
+            hints[n++] = {UAToggleWeapons, "Next weapon"};
+            if (cam == CamGunner)
+            {
+                hints[n++] = {UAZoomIn, "Zoom in"};
+            }
+            hints[n++] = {UANightVision, "Night / thermal"};
+            hints[n++] = {UAAction, "Action menu"};
+        }
+        const float size = 0.026f, lineH = 0.03f;
+        const PackedColor keyColor(Color(1.0f, 0.85f, 0.45f, 0.85f)), textColor(Color(0.85f, 0.9f, 0.85f, 0.7f));
+        float y = 0.97f - lineH * n;
+        for (int i = 0; i < n; i++, y += lineH)
+        {
+            // (its first key or button in the profile for where he is: on foot
+            // the infantry's, in a vehicle the first of the vehicles' that has one)
+            int code = -1;
+            static const InputContext onFootContexts[] = {InputContext::Infantry};
+            static const InputContext vehicleContexts[] = {InputContext::TankGunner, InputContext::Gunner,
+                                                           InputContext::HeliPilot,  InputContext::TankDriver,
+                                                           InputContext::CarDriver,  InputContext::PlanePilot,
+                                                           InputContext::Infantry};
+            const InputContext* contexts = onFoot ? onFootContexts : vehicleContexts;
+            const int nContexts = onFoot ? 1 : 7;
+            for (int c = 0; c < nContexts && code < 0; c++)
+            {
+                for (const InputCode& bound : InputSubsystem::Instance().GetProfile(contexts[c]).GetBindings(hints[i].action))
+                {
+                    if (bound.device() == InputDevice::Keyboard || bound.device() == InputDevice::Mouse)
+                    {
+                        code = bound.toLegacy();
+                        break;
+                    }
+                }
+            }
+            if (code < 0)
+            {
+                const AutoArray<int>& keys = InputSubsystem::Instance().GetUserKeys(hints[i].action);
+                if (keys.Size() == 0)
+                {
+                    continue;
+                }
+                code = keys[0];
+            }
+            const RString key = RString("[") + GetKeyName(code) + RString("]");
+            const float wText = GEngine->GetTextWidth(size, _font24, hints[i].what);
+            const float wKey = GEngine->GetTextWidth(size, _font24, key);
+            const float right = 0.985f;
+            GEngine->DrawText(Point2DFloat(right - wText, y), size, _font24, textColor, hints[i].what);
+            GEngine->DrawText(Point2DFloat(right - wText - wKey - 0.008f, y), size, _font24, keyColor, key);
         }
     }
 
