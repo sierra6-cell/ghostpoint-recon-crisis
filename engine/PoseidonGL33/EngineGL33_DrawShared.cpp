@@ -125,12 +125,14 @@ void EngineGL33::DrawDecal(Vector3Par screen, float rhw, float sizeX, float size
 // top to its bottom as the sky lights it. Not clipped by hand: the corners go
 // off the screen as they may and the GPU clips them.
 void EngineGL33::DrawSprite(Vector3Par screen, float rhw, float sizeX, float sizeY, float angle, PackedColor top,
-                            PackedColor bottom, const MipInfo& mip, int specFlags)
+                            PackedColor bottom, const MipInfo& mip, int specFlags, const float* uv)
 {
     const float cx = screen.X(), cy = screen.Y(), z = screen.Z();
     const float c = std::cos(angle), s = std::sin(angle);
-    const float reach = std::max(std::fabs(sizeY) * 1.4142f, 1e-3f);
-    if (cx + sizeX * 1.5f < 0 || cx - sizeX * 1.5f > _w || cy + reach < 0 || cy - reach > _h)
+    const float reach = std::max(std::max(std::fabs(sizeX), std::fabs(sizeY)) * 1.4142f, 1e-3f);
+    static const float whole[4] = {0, 0, 1, 1};
+    const float* r = uv ? uv : whole; // (u0, v0, u1, v1: a flipbook's frame)
+    if (cx + reach < 0 || cx - reach > _w || cy + reach < 0 || cy - reach > _h)
     {
         return;
     }
@@ -149,8 +151,8 @@ void EngineGL33::DrawSprite(Vector3Par screen, float rhw, float sizeX, float siz
         v[i].pos[1] = cy + dy;
         v[i].pos[2] = z;
         v[i].rhw = rhw;
-        v[i].t0.u = ux > 0 ? 1.0f : 0.0f;
-        v[i].t0.v = uy > 0 ? 1.0f : 0.0f;
+        v[i].t0.u = ux > 0 ? r[2] : r[0];
+        v[i].t0.v = uy > 0 ? r[3] : r[1];
         const PackedColor color = mix(top, bottom, std::clamp(0.5f + 0.5f * dy / reach, 0.0f, 1.0f));
         if (specFlags & IsAlphaFog)
         {

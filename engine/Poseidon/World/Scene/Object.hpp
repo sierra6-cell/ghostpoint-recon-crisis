@@ -432,6 +432,8 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 	// (a puff of smoke, dust or flame: its billboard turned its own way and lit
 	// from above, faded as the camera comes into it)
 	virtual bool DrawsAsPuff() const {return false;}
+	// (how far through its life it is, 0 to 1: a flipbook's frame; a negative none)
+	virtual float FlipbookPhase() const {return 0;}
 	// Draw object as 2D layer. Only simple rectangles are allowed in 2D layers.
 	void Draw2D( int level );
 	// Draw given shape as 2D layer. Only simple rectangles are allowed in 2D layers.

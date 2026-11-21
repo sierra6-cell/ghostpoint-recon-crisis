@@ -603,6 +603,25 @@ inline void SetupSparks(CloudletSource& sparks)
     sparks.SetTimes(SparkTime, 0.2f);
     sparks.SetFades(0.0f, 0.0f, 0.3f);
     sparks.SetClimbRate(-9.8f, -25.0f, 30.0f);
+    // a mod's streak for them (drawn along their flight, glowing), cooling
+    // as they fly: white-yellow, orange, red, a dull red going out
+    if (LODShapeWithShadow* streak = GRParticleShape("spark"))
+    {
+        sparks.SetShape(streak);
+        static Ref<CloudletTTable> cooling;
+        if (!cooling)
+        {
+            cooling = new CloudletTTable();
+            cooling->Add(500, Color(0.35f, 0.04f, 0.0f));
+            cooling->Add(1000, Color(0.9f, 0.18f, 0.03f));
+            cooling->Add(1500, Color(1.0f, 0.45f, 0.1f));
+            cooling->Add(2100, Color(1.0f, 0.78f, 0.38f));
+            cooling->Add(2600, Color(1.0f, 0.96f, 0.82f));
+        }
+        sparks.SetTemperatureTable(cooling);
+        sparks.SetColor(HWhite);
+        sparks.SetTemperatures(2500.0f, -1700.0f);
+    }
 }
 
 inline void TuneBlastSmoke(SmokeSource& smoke, float craterSize)

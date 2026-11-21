@@ -25,6 +25,8 @@ class Smoke: public Vehicle
 	float _fadeValue;
 	float _fadeIn,_fadeInTime,_fadeInInv;
 	float _fadeOut,_fadeOutTime,_fadeOutInv;
+	float _born = 0; // (Glob.time it was made: its flipbook's frame by its age)
+	float _life0 = 0; // (its time to live as it was made)
 
 	public:
 	Smoke( LODShapeWithShadow *shape, VehicleNonAIType *type, float duration, float loopedDuration=0 );
@@ -47,7 +49,8 @@ class Smoke: public Vehicle
 	}
 	void SetAlpha( float alpha ) {_alpha=alpha;}
 	void SetSpeed( Vector3Par speed ){_speed=speed;}
-	void SetTimeToLive( float time ){_timeToLive=time;}
+	void SetTimeToLive( float time ){_timeToLive=time;_life0=time;}
+	float FlipbookPhase() const override;
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 
 	bool IsAnimated( int level ) const override; // appearence changed with Animate
@@ -154,6 +157,13 @@ class Cloudlet: public Smoke
 	USE_FAST_ALLOCATOR;
 };
 
+// A mod's own particle model (CfgGRParticles >> key: "spark"), loaded once; none
+// when the mod has none
+LODShapeWithShadow *GRParticleShape( const char *key );
+// The colour of the dust a wheel, a track or a rotor raises at `pos`: the ground's
+// own (its texture's), dulled toward dry earth (grass gives a brownish, not a green, cloud)
+Color GroundDustColor( Vector3Par pos );
+
 class CloudletSource: public SerializeClass
 {
 	protected:
@@ -228,6 +238,8 @@ class CloudletSource: public SerializeClass
 	float GetMaxYSpeed() const {return _cloudletMaxYSpeed;}
 	// cloudlets keep the colour set by SetColor all their life
 	void ResetTemperatureTable();
+	// (a table of its own: the colour by temperature, a spark's cooling)
+	void SetTemperatureTable( CloudletTTable *table ) {_cloudletTTable=table;}
 	// the temperature (on the loaded table) cloudlets are born at, and its change per second
 	void SetTemperatures( float initT, float deltaT ) {_cloudletInitT=initT; _cloudletDeltaT=deltaT;}
 

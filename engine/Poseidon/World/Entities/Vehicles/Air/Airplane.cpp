@@ -1117,7 +1117,7 @@ void Airplane::Simulate(float deltaT, SimulationImportance prec)
                 saturate(density, 0, 1);
                 float dustColor = dSoft * 8;
                 saturate(dustColor, 0, 1);
-                Color color = Color(0.51, 0.46, 0.33) * dustColor + Color(0.5, 0.5, 0.5) * (1 - dustColor);
+                Color color = GroundDustColor(lPos) * dustColor + Color(0.5, 0.5, 0.5) * (1 - dustColor);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
                 _leftDust.Simulate(lPos + _speed * 0.1, _speed * 0.66, density, deltaT);

@@ -1,4 +1,6 @@
 
+#include <map>
+#include <string>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
@@ -50,11 +52,81 @@ static VehicleNonAIType* SmokeType()
 Smoke::Smoke(LODShapeWithShadow* shape, VehicleNonAIType* type, float duration, float loopedDuration)
     : Vehicle(shape, type, -1), _animation(0), _animationSpeed(1 / duration), _invisible(false), _firstLoop(true),
       _timeToLive(loopedDuration ? loopedDuration : 0), _alpha(1.0), _fadeValue(0), _fadeIn(0), _fadeInTime(0),
-      _fadeInInv(1000), _fadeOut(0), _fadeOutTime(0), _fadeOutInv(1000)
+      _fadeInInv(1000), _fadeOut(0), _fadeOutTime(0), _fadeOutInv(1000), _born(Glob.time.toFloat()), _life0(loopedDuration ? loopedDuration : 0)
 {
     Object::_type = TypeTempVehicle;
     _constantColor = PackedColorRGB(_constantColor, 0);
     SetSimulationPrecision(1.0 / 5);
+}
+
+Color GroundDustColor(Vector3Par pos)
+{
+    const Color earth(0.51f, 0.46f, 0.33f);
+    Texture* texture = nullptr;
+    if (GLandscape)
+    {
+        GLandscape->RoadSurfaceY(pos.X(), pos.Z(), nullptr, nullptr, &texture);
+    }
+    if (!texture)
+    {
+        return earth;
+    }
+    const Color ground = texture->GetColor();
+    if (std::getenv("GPDBG_DUST"))
+    {
+        static int logged = 0;
+        if (logged++ < 5)
+        {
+            LOG_INFO(Graphics, "GPDBG dust ground {:.2f} {:.2f} {:.2f} at {:.0f} {:.0f}", ground.R(), ground.G(), ground.B(), pos.X(), pos.Z());
+        }
+    }
+    const float lum = std::clamp(ground.R() * 0.3f + ground.G() * 0.59f + ground.B() * 0.11f, 0.15f, 0.9f);
+    // (dust is lighter than what it rose from, grass or not: dry earth's, a
+    // third of its hue the ground's own; a little lighter over bright
+    // ground, sand, than over dark)
+    const float k = 0.45f / lum, bright = 1.05f + 0.5f * (lum - 0.3f);
+    auto mix = [&](float g, float e) { return std::clamp((0.3f * g * k + 0.7f * e) * bright, 0.0f, 1.0f); };
+    return Color(mix(ground.R(), earth.R()), mix(ground.G(), earth.G()), mix(ground.B(), earth.B()));
+}
+
+LODShapeWithShadow* GRParticleShape(const char* key)
+{
+    // (never freed: a shape must not outlive the renderer at exit)
+    static auto& loaded = *new std::map<std::string, Ref<LODShapeWithShadow>>();
+    if (const auto it = loaded.find(key); it != loaded.end())
+    {
+        return it->second;
+    }
+    Ref<LODShapeWithShadow> shape;
+    if (const ParamEntry* mod = Pars.FindEntry("CfgGRParticles"))
+    {
+        if (const ParamEntry* model = mod->FindEntry(key))
+        {
+            RStringB name = *model;
+            shape = Shapes.New(name, false, false);
+            if (shape && shape->NLevels() > 0)
+            {
+                shape->OrSpecial(ClampU | ClampV | NoZWrite | IsAlpha | IsAlphaFog | NoShadow | IsColored);
+            }
+            else
+            {
+                shape = nullptr;
+            }
+        }
+    }
+    loaded.emplace(key, shape);
+    return shape;
+}
+
+// (its whole life: faded in, lived, faded out; a looped one by its loop)
+float Smoke::FlipbookPhase() const
+{
+    const float life = _fadeIn + _life0 + _fadeOut;
+    if (life <= 0.01f)
+    {
+        return _animation;
+    }
+    return std::clamp((Glob.time.toFloat() - _born) / life, 0.0f, 1.0f);
 }
 
 Smoke::~Smoke() = default;
@@ -1037,6 +1109,28 @@ void CloudletSource::Load(const ParamEntry& cls)
         _cloudletTTable->Set(i).color = ::GetColor(item >> "color");
     }
     _cloudletShape = Shapes.New(GetShapeName(cls >> "cloudletShape"), false, false);
+    // (the stock puff and flame, cl_basic and cl_fire, as the scene draws its own:
+    // a mod's flipbooks, CfgGRParticles)
+    if (_cloudletShape && GLOB_SCENE)
+    {
+        std::string name = static_cast<const char*>(_cloudletShape->Name());
+        for (char& c : name)
+        {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        if (name.find("cl_basic") != std::string::npos && GLOB_SCENE->Preloaded(CloudletBasic))
+        {
+            _cloudletShape = GLOB_SCENE->Preloaded(CloudletBasic);
+        }
+        else if (name.find("cl_fire.") != std::string::npos && GLOB_SCENE->Preloaded(CloudletFire))
+        {
+            _cloudletShape = GLOB_SCENE->Preloaded(CloudletFire);
+        }
+        else if (name.find("cl_fired") != std::string::npos && GRParticleShape("cloudletFired"))
+        {
+            _cloudletShape = GRParticleShape("cloudletFired");
+        }
+    }
     ApplyCloudletShapeSpecials(_cloudletShape);
 }
 

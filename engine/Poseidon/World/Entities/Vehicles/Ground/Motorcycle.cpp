@@ -1475,7 +1475,7 @@ void Motorcycle::SimulateOneIter(float deltaT, SimulationImportance prec)
                 saturate(density, 0, 1.0);
                 float dustColor = dSoft * 8;
                 saturate(dustColor, 0, 1);
-                Color color = Color(0.51, 0.46, 0.33) * dustColor + Color(0.5, 0.5, 0.5) * (1 - dustColor);
+                Color color = GroundDustColor(lPos) * dustColor + Color(0.5, 0.5, 0.5) * (1 - dustColor);
                 // color.SetA(0.3);
                 _rightDust.SetColor(color);
                 _rightDust.Simulate(lPos + _speed * 0.2, _speed * 0.5, density, deltaT);

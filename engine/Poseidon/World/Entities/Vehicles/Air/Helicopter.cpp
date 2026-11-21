@@ -1363,6 +1363,7 @@ void Helicopter::SimulateDownwash(float deltaT)
         const Vector3 out(std::cos(a), 0, std::sin(a));
         const Vector3 at(hub.X() + out.X() * r, 0, hub.Z() + out.Z() * r);
         const Vector3 pos(at.X(), GLandscape->SurfaceYAboveWater(at.X(), at.Z()) + 0.6f, at.Z());
+        dust->SetColor(GroundDustColor(pos) * 1.1f); // (the ground's own dust)
         dust->SetSize(2.0f + 2.5f * GRandGen.RandomValue());
         dust->SetAlpha(0.14f + 0.12f * strength);
         const Vector3 v = out * (6.0f + 6.0f * GRandGen.RandomValue()) * lift + VUp * (0.4f + 1.2f * GRandGen.RandomValue());

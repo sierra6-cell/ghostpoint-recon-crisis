@@ -1877,7 +1877,7 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
                 saturateMin(rDensity, 1);
                 float dustColor = dSoft * 8;
                 saturate(dustColor, 0, 1);
-                Color color = Color(0.51f, 0.46f, 0.33f) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
+                Color color = GroundDustColor(lPos) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
                 if (lDensity > 0.2f)

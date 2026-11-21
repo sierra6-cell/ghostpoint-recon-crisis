@@ -655,9 +655,10 @@ class Engine : public IGraphicsEngine
     // a puff of smoke: the decal turned `angle` (radians) about its middle, its
     // colour from `top` at the screen's top to `bottom` (lit from above)
     virtual void DrawSprite(Vector3Par pos, float rhw, float sizeX, float sizeY, float angle, PackedColor top,
-                            PackedColor bottom, const MipInfo& mip, int specFlags)
+                            PackedColor bottom, const MipInfo& mip, int specFlags, const float* uv = nullptr)
     {
         (void)angle;
+        (void)uv;
         (void)bottom;
         DrawDecal(pos, rhw, sizeX, sizeY, top, mip, specFlags);
     }

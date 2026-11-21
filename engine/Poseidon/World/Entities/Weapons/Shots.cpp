@@ -729,6 +729,11 @@ void SparkBurst(Vector3Par pos, Vector3Par travel, float count)
         EffectTuning::SetupSparks(*sparks);
         sparks->SetSize(EffectTuning::HitSparkSize);
         sparks->SetTimes(EffectTuning::HitSparkTime, 0.1f);
+        // (a hit's sparks cool fast: yellow to red in their third of a second)
+        if (GRParticleShape("spark"))
+        {
+            sparks->SetTemperatures(2500.0f, -5000.0f);
+        }
     }
     const Vector3 back = travel.SquareSize() > 1e-6f ? -travel.Normalized() : VUp;
     const int n = toInt(EffectTuning::HitSparkCount * count);

@@ -17565,8 +17565,8 @@ const char* ArmourPenetrationAmmo =
     "\t\t\tcloudletFadeIn=0.4;\n\t\t\tcloudletFadeOut=9;\n\t\t\tcloudletAccY=-0.12;\n\t\t\tcloudletMinYSpeed=0;\n"
     "\t\t\tcloudletMaxYSpeed=2.5;\n\t\t\tcloudletShape=\"cl_basic\";\n\t\t\tcloudletColor[]={1,1,1,0};\n"
     "\t\t\tinitT=1000;\n\t\t\tdeltaT=-300;\n\t\t\tclass Table\n\t\t\t{\n"
-    "\t\t\t\tclass T1\n\t\t\t\t{\n\t\t\t\t\tmaxT=0;\n\t\t\t\t\tcolor[]={0.62,0.62,0.6,1};\n\t\t\t\t};\n"
-    "\t\t\t\tclass T2\n\t\t\t\t{\n\t\t\t\t\tmaxT=1000;\n\t\t\t\t\tcolor[]={0.48,0.48,0.47,1};\n\t\t\t\t};\n"
+    "\t\t\t\tclass T1\n\t\t\t\t{\n\t\t\t\t\tmaxT=0;\n\t\t\t\t\tcolor[]={0.85,0.85,0.83,1};\n\t\t\t\t};\n"
+    "\t\t\t\tclass T2\n\t\t\t\t{\n\t\t\t\t\tmaxT=1000;\n\t\t\t\t\tcolor[]={0.72,0.72,0.7,1};\n\t\t\t\t};\n"
     "\t\t\t};\n\t\t\tdensity=1;\n\t\t\tsize=1.5;\n\t\t\tinitYSpeed=0.6;\n\t\t\ttimeToLive=1e20;\n"
     "\t\t\tin=3;\n\t\t\tout=0;\n\t\t};\n\t};\n";
 
@@ -25566,6 +25566,11 @@ void SetupMod(CLI::App& gr)
                         // as they load, ShapeAdapter): the helicopters' still and blurred
                         // rotors (the Mi-24P's cannon barrels share the blades'
                         // texture), the TOW's clamp and rounds
+                        // an explosion's puffs, each now a whole fireball's sheet
+                        // (grfx.pbo: Unity Labs' Explosion01): long enough to burn
+                        // and darken, not to hang about as a field of little ones
+                        final << "class CfgCloudlets\n{\n\tclass Explosion\n\t{\n\t\tcloudletDuration=0.25;\n"
+                                 "\t\tcloudletFadeOut=0.55;\n\t};\n};\n";
                         final << "class CfgModels\n{\n\tclass Default\n\t{\n\t};\n";
                         for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64d", "gr_ah64d_lb"})
                         {

@@ -1561,7 +1561,7 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                 saturate(density, 0, 1.0);
                 float dustColor = dSoft * 8;
                 saturate(dustColor, 0, 1);
-                Color color = Color(0.51f, 0.46f, 0.33f) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
+                Color color = GroundDustColor(lPos) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
                 // color.SetA(0.3);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
