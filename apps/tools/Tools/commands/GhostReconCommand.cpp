@@ -17518,6 +17518,14 @@ const char* ArmourPenetrationAmmo =
     "\tclass Heat105: Heat73\n\t{\n\t\tarmourPenetration=400;\n\t};\n"
     "\tclass Heat120: Heat105\n\t{\n\t\tarmourPenetration=480;\n\t};\n"
     "\tclass Heat125: Heat120\n\t{\n\t\tarmourPenetration=550;\n\t};\n"
+    // the T-55's 100 mm D-10T2S rounds (its own magazines, GR_D10T): the 3BM8
+    // APDS (290 mm at 2 km), the 3BK5M HEAT (380), the OF-412 high explosive
+    // fragmentation (hit under 100: the sight's OF scale, the AI's HE)
+    "\tclass GR_3BM8: Shell105\n\t{\n\t\thit=160;\n\t\tindirectHit=10;\n\t\tindirectHitRange=1;\n"
+    "\t\tarmourPenetration=290;\n\t\tarmourPenetrationRange=2000;\n\t\tarmourPenetrationLoss=0.05;\n\t};\n"
+    "\tclass GR_3BK5M: Heat105\n\t{\n\t\tshapedCharge=1;\n\t\tarmourPenetration=380;\n\t};\n"
+    "\tclass GR_OF412: Shell73\n\t{\n\t\thit=90;\n\t\tindirectHit=140;\n\t\tindirectHitRange=12;\n"
+    "\t\tarmourPenetration=12;\n\t\tblastPenetration=8;\n\t};\n"
     // the rockets and missiles: the M72 LAW (300), the RPG-7's PG-7V (300), the
     // Carl Gustav's FFV551 (400), the AT4 (420), the Stinger's and Strela's
     // fragmentation heads; the TOW-2 (900), the Svir's 9M119 (750), the
@@ -25244,6 +25252,8 @@ void SetupMod(CLI::App& gr)
                                      // (the T-55's TSh2B-32P, fireControl=14: 3.5x and 7x, no
                                      // rangefinder, the range set on the dial; drawn as the BPK's)
                                      "\tclass T55G: Tank\n\t{\n\t\tstabilization=1;\n\t\tfireControl=14;\n"
+                                     "\t\tweapons[]={\"GR_D10T\",\"MachineGun7_6\"};\n"
+                                     "\t\tmagazines[]={\"GR_3BM8\",\"GR_3BK5M\",\"GR_OF412\",\"MachineGun7_6\"};\n"
                                      "\t\tlaserRangeMax=4000;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
                                      "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.2;\n\t\t\tminFov=0.1;\n"
                                      "\t\t\tmaxFov=0.2;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n"
@@ -25400,6 +25410,25 @@ void SetupMod(CLI::App& gr)
                                  "\tclass GR_HellfireLLauncher: HellfireLauncher\n\t{\n\t\tammo=\"GR_HellfireL\";\n"
                                  "\t\tdisplayName=\"AGM-114L Hellfire\";\n\t\tdisplayNameMagazine=\"AGM-114L\";\n"
                                  "\t\tshortNameMagazine=\"Hellfire L\";\n\t\tcount=8;\n\t\tcanLock=2;\n\t};\n"
+                                 // (the T-55's D-10T2S and its 43 rounds, each its own
+                                 // flight: the 3BM8 APDS fast and flat, about 1,300 m/s at
+                                 // 1 km; the 3BK5M HEAT and the OF-412 at 900, slowing more,
+                                 // the fin-stabilised HEAT most: what the TSh2B-32P's BR, BK
+                                 // and OF scales are spaced by)
+                                 "\tclass Shell73: Default\n\t{\n\t};\n\tclass Shell105: Shell73\n\t{\n\t};\n"
+                                 "\tclass Gun73: Default\n\t{\n\t};\n\tclass Gun105: Gun73\n\t{\n\t};\n"
+                                 "\tclass GR_D10T: Gun105\n\t{\n\t\tdisplayName=\"100mm D-10T2S\";\n"
+                                 "\t\tmagazines[]={\"GR_3BM8\",\"GR_3BK5M\",\"GR_OF412\"};\n\t};\n"
+                                 "\tclass GR_3BM8: Shell105\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n\t\tammo=\"GR_3BM8\";\n"
+                                 "\t\tcount=10;\n\t\tinitSpeed=1415;\n\t\tbulletAirFriction=-0.00008;\n"
+                                 "\t\tdisplayName=\"100mm 3BM8 APDS\";\n\t\tdisplayNameMagazine=\"3BM8 APDS\";\n"
+                                 "\t\tshortNameMagazine=\"APDS\";\n\t};\n"
+                                 "\tclass GR_3BK5M: GR_3BM8\n\t{\n\t\tammo=\"GR_3BK5M\";\n\t\tinitSpeed=900;\n"
+                                 "\t\tbulletAirFriction=-0.00018;\n\t\tdisplayName=\"100mm 3BK5M HEAT\";\n"
+                                 "\t\tdisplayNameMagazine=\"3BK5M HEAT\";\n\t\tshortNameMagazine=\"HEAT\";\n\t};\n"
+                                 "\tclass GR_OF412: GR_3BM8\n\t{\n\t\tammo=\"GR_OF412\";\n\t\tcount=23;\n\t\tinitSpeed=900;\n"
+                                 "\t\tbulletAirFriction=-0.00015;\n\t\tdisplayName=\"100mm OF-412 HE\";\n"
+                                 "\t\tdisplayNameMagazine=\"OF-412 HE\";\n\t\tshortNameMagazine=\"HE\";\n\t};\n"
                                  // (the M2A2's M242, fed both its belts: 70 M791 APDS-T ready
                                  // and 230 M792 HEI-T, chosen as the BMP-2's are)
                                  "\tclass Cannon25HE: Default\n\t{\n\t\tcount=230;\n\t\tdisplayName=\"25mm M792 HEI-T\";\n"

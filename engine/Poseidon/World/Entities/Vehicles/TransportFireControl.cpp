@@ -1320,14 +1320,27 @@ void Transport::DrawTSh2Sight(float w, float h, float perRad)
         {coax, cx + 0.39f * R, "pT", 20, 0.82f, 1, 2, 2, 2},
     };
     const float set = std::max(_fcRange, 0.0f);
+    // (the main gun's scales on one measure, each round's drop to its own: the
+    // tall HEAT or HE scale as the picture has it, the APDS's as much shorter
+    // as it flies flatter; the coaxial gun's its own)
+    auto spanOf = [&](const Scale& s)
+    { return std::max(superelevation(s.slot, s.maxHundreds * 100.0f) - superelevation(s.slot, 1.0f), 1e-5f); };
+    float mainK = 0;
+    for (int i : {1, 2})
+    {
+        if (mainK <= 0 && scales[i].slot >= 0)
+        {
+            mainK = scales[i].height * R / spanOf(scales[i]);
+        }
+    }
     for (const Scale& s : scales)
     {
         if (s.slot < 0)
         {
             continue;
         }
-        const float span = std::max(superelevation(s.slot, s.maxHundreds * 100.0f) - superelevation(s.slot, 1.0f), 1e-5f);
-        const float k = s.height * R / span; // (pixels a radian of drop)
+        const float span = spanOf(s);
+        const float k = s.slot != coax && mainK > 0 ? mainK : s.height * R / span; // (pixels a radian of drop)
         const float zero = superelevation(s.slot, std::max(set, 1.0f));
         auto at = [&](int hundreds)
         { return lineY - (superelevation(s.slot, std::max(hundreds * 100.0f, 1.0f)) - zero) * k; };
@@ -1337,7 +1350,7 @@ void Transport::DrawTSh2Sight(float w, float h, float perRad)
         {
             line(s.x, scaleTop, s.x, lineY);
         }
-        const float size = s.height < 0.3f ? 0.028f : 0.04f; // (of R: the short scale's figures smaller)
+        const float size = span * k < 0.3f * R ? 0.028f : 0.04f; // (of R: a short scale's figures smaller)
         for (int r = 0; r <= s.maxHundreds; r++)
         {
             const float y = at(r);
