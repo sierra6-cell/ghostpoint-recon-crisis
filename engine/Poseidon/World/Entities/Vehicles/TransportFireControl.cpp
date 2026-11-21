@@ -1717,6 +1717,91 @@ void Transport::Draw1G42Sight(float w, float h, float perRad)
         }
         label(x0 + 7.0f * sm, base + 2.6f * sm, "2.7", ink, 1.0f);
     }
+    // the upper half, after the manual's drawing of the 1G42's field (Tankograd's
+    // T-80 article): the fixed horizontal line across it, for laying by hand,
+    // and against it the hand-set scales, moving with the range set (the HE's
+    // О and the HEAT's К upright right of centre, the APFSDS's Б a dashed
+    // line slanting up to the left), hundreds of metres numbered
+    {
+        // (its marks in mils as the reticle has them at 9x, the field 8.4 degrees:
+        // the drawing's circle some 70 mils across its radius)
+        const float Rm = 70.0f * sm;
+        const float lineY = h * 0.5f - 0.40f * Rm, mx = w * 0.5f;
+        const float half = std::sqrt(std::max(R * R - Square(0.40f * Rm), 0.0f));
+        line(mx - half, lineY, mx + half, lineY, ink);
+        int apRound = -1, heatRound = -1, heRound = -1;
+        for (int i = 0; i < NMagazineSlots(); i++)
+        {
+            const WeaponModeType* mode = GetWeaponMode(i);
+            if (!mode || !mode->_ammo || mode->_ammo->_simulation == AmmoShotBullet ||
+                mode->_ammo->_simulation == AmmoShotMissile)
+            {
+                continue;
+            }
+            int& slot = Poseidon::IsShapedCharge(mode->_ammo) ? heatRound : mode->_ammo->hit < 100 ? heRound : apRound;
+            slot = slot < 0 ? i : slot;
+        }
+        const float set = std::max(_fcRange, 1.0f);
+        const float top = std::max(h * 0.5f - 0.92f * Rm, h * 0.5f - 0.95f * R);
+        auto upright = [&](int slot, float x, int maxHundreds, const char* letter)
+        {
+            if (slot < 0)
+            {
+                return;
+            }
+            const float zero = superelevation(slot, set);
+            auto at = [&](int hundreds) { return lineY - (superelevation(slot, hundreds * 100.0f) - zero) * perRad; };
+            line(x, std::max(at(maxHundreds), top), x, std::min(at(0), h * 0.5f - 0.15f * Rm), ink);
+            for (int r = 0; r <= maxHundreds; r += 2)
+            {
+                const float y = at(r);
+                if (y < top || y > h * 0.5f - 0.15f * Rm)
+                {
+                    continue;
+                }
+                const bool numbered = r % 4 == 0;
+                line(x - (numbered ? 1.2f : 0.6f) * sm, y, x + (numbered ? 1.2f : 0.6f) * sm, y, ink);
+                if (numbered)
+                {
+                    char text[4];
+                    snprintf(text, sizeof(text), "%d", r);
+                    const bool left = r % 8 == 0;
+                    label(x + (left ? -3.2f : 3.2f) * sm, y - 0.6f * sm, text, ink, 1.1f);
+                }
+            }
+            label(x, h * 0.5f - 0.12f * Rm, letter, ink, 1.6f);
+        };
+        upright(heRound, mx + 0.19f * Rm, 40, "O");
+        upright(heatRound, mx + 0.41f * Rm, 28, "K");
+        // (the APFSDS's: dashes along a slant, 0 at the left)
+        if (apRound >= 0)
+        {
+            const float zero = superelevation(apRound, set);
+            const float x0 = mx - 0.71f * Rm, x1 = mx - 0.19f * Rm;
+            for (int r = 0; r <= 30; r += 2)
+            {
+                const float f = r / 30.0f;
+                const float x = x0 + (x1 - x0) * f;
+                const float y = lineY + 0.17f * Rm - 0.07f * Rm * f - (superelevation(apRound, r * 100.0f) - zero) * perRad;
+                if (y < top || y > h * 0.5f - 0.15f * Rm)
+                {
+                    continue;
+                }
+                line(x, y, x + (x1 - x0) / 30.0f, y - 0.07f * Rm / 15.0f, ink);
+                if (r % 4 == 0 || r == 6 || r == 10)
+                {
+                    char text[4];
+                    snprintf(text, sizeof(text), "%d", r);
+                    label(x, y - 2.0f * sm, text, ink, 1.0f);
+                }
+            }
+            label(x0, h * 0.5f - 0.12f * Rm, "b", ink, 1.6f);
+        }
+        // (the machine gun's letter, by its stroke low down)
+        {
+            label(mx - 0.15f * Rm, h * 0.5f + 0.66f * Rm, "p", ink, 1.6f);
+        }
+    }
     // the window at the bottom: the round's letter, the range, the returns;
     // the lamps either side
     {
