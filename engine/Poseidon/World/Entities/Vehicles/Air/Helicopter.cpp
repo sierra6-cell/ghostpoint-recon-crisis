@@ -1279,8 +1279,17 @@ void Helicopter::SimulateFcr(float deltaT)
         {
             continue;
         }
-        // (its line of sight from the mast)
-        if (GLandscape->Visible(mast, this, target, 1, ObjIntersectView) < 0.3f)
+        // (millimetre wave: a forest or a thick canopy in the way stops it, thin
+        // scrub weakens it (the clearer the line, the likelier a return); a vehicle
+        // moving shows up more surely than one standing; weaker toward its reach)
+        const float clear = GLandscape->Visible(mast, this, target, 1, ObjIntersectView);
+        if (clear < 0.3f)
+        {
+            continue;
+        }
+        const float moving = target->Speed().SquareSize() > 1.0f ? 1.0f : 0.65f;
+        const float far = std::clamp(1.0f - (target->Position().Distance(mast) - 0.75f * reach) / (0.5f * reach), 0.5f, 1.0f);
+        if (GRandGen.RandomValue() > std::min(clear, 1.0f) * moving * far)
         {
             continue;
         }
