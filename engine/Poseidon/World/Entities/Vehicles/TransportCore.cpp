@@ -435,7 +435,10 @@ bool Transport::EjectIfAlive(Person* man)
     {
         return false;
     }
-    if (man->IsNetworkPlayer())
+    // (another machine's player, his own to get out; the player here out with
+    // the rest of the survivors once it is a wreck, left in it he could do
+    // nothing at all; only immobilized, his own choice)
+    if (man->IsRemotePlayer() || (man->IsNetworkPlayer() && !_isDead))
     {
         return false;
     }
@@ -522,6 +525,13 @@ void Transport::ReactToDammage()
         EngineOff();
     }
 
+    // a wreck: its survivors out in a few seconds, whatever destroyed it (a
+    // helicopter killed in the air was still "able to move" when DammageCrew
+    // ran, a fire or a script's setDammage never passes its timer at all)
+    if (_isDead && _getOutAfterDammage > Glob.time + 15)
+    {
+        _getOutAfterDammage = Glob.time + GRandGen.Gauss(1.5, 3, 7);
+    }
     if (Glob.time > _getOutAfterDammage && !StaysAboard())
     {
         for (int i = _manCargo.Size(); --i >= 0;)
@@ -2903,19 +2913,29 @@ bool Transport::GetOpticsCamera(Matrix4& transf, CameraType camType) const
     return true;
 }
 
-void Transport::HitSights(Vector3Par worldPos, Vector3Par dir, float hit)
+void Transport::DrawAfterShape(int level, const Matrix4& transform, const Matrix4& invTransform, float z2,
+                               const LightList& lights)
+{
+    if (!_hitMarks.Empty())
+    {
+        _hitMarks.Draw(*this, level, transform, invTransform, z2, lights, false);
+    }
+}
+
+bool Transport::HitSights(Vector3Par worldPos, Vector3Par dir, float hit)
 {
     const TransportType* type = Type();
     Shape* memory = _shape->MemoryLevel();
     if (!memory)
     {
-        return;
+        return false;
     }
     // (a sight's glass and head stand a rifle's rounds: worn by 12.7 mm and up)
     if (hit < EffectTuning::SightMinHit)
     {
-        return;
+        return false;
     }
+    bool struck = false;
     HitParts(worldPos, dir, hit);
     const int optics[3] = {type->_gunnerSightPos, type->_commanderSightPos, type->_citvSightPos};
     for (int i = 0; i < 3; i++)
@@ -2936,8 +2956,10 @@ void Transport::HitSights(Vector3Par worldPos, Vector3Par dir, float hit)
         if ((rel - dir * along).SquareSize() <= Square(EffectTuning::SightHitRadius))
         {
             _sightHit[i] = floatMin(_sightHit[i] + hit / EffectTuning::SightArmor, 1.0f);
+            struck = true;
         }
     }
+    return struck;
 }
 
 bool Transport::SightDestroyed(const Person* man) const

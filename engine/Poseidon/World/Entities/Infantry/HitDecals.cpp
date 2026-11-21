@@ -14,6 +14,7 @@ constexpr size_t MaxDecals = 48; // per soldier (a blast leaves many); the oldes
 constexpr float RayBack = 0.6f;  // the bullet's line is traced from this far before the hit...
 constexpr float RayAhead = 0.6f; // ...to this far past it (the fire geometry's boxes are not the body)
 constexpr float Lift = 0.004f;   // the stain lies this far off the body
+constexpr float VehicleLift = 0.012f; // a mark this far off a vehicle (seen from farther, its depth coarser)
 
 // The stain models (CfgGRWounds) of each kind of wound, and their size range:
 // bullet wounds (models[], sizeMin, sizeMax), a blast's burn on the side
@@ -27,7 +28,7 @@ struct WoundKind
 struct WoundModels
 {
     bool loaded = false;
-    WoundKind kinds[3];
+    WoundKind kinds[7]; // the wounds' three, the vehicles' marks' four (CfgGRVehicleHits)
 };
 
 const WoundModels& Models()
@@ -76,6 +77,38 @@ const WoundModels& Models()
             {
                 kind.sizeMin = (*cfg) >> lo.c_str();
                 kind.sizeMax = (*cfg) >> hi.c_str();
+            }
+        }
+        // the marks rounds leave on vehicles: <kind>Models[], <kind>SizeMin, <kind>SizeMax
+        static const char* const marks[4] = {"scuff", "gouge", "scorch", "soot"};
+        static const float markSizes[4][2] = {{0.05f, 0.08f}, {0.12f, 0.2f}, {0.5f, 0.8f}, {0.28f, 0.36f}};
+        const ParamEntry* vehicles = Pars.FindEntry("CfgGRVehicleHits");
+        for (int m = 0; m < 4; m++)
+        {
+            WoundKind& kind = models.kinds[3 + m];
+            kind.sizeMin = markSizes[m][0], kind.sizeMax = markSizes[m][1];
+            kind.maxTriangles = 400;
+            if (!vehicles)
+            {
+                continue;
+            }
+            const std::string base = marks[m];
+            if (const ParamEntry* list = vehicles->FindEntry((base + "Models").c_str()))
+            {
+                for (int i = 0; i < list->GetSize(); i++)
+                {
+                    RStringB model = (*list)[i];
+                    if (Ref<LODShapeWithShadow> shape = Shapes.New(::GetShapeName(model), false, false))
+                    {
+                        kind.shapes.push_back(shape);
+                    }
+                }
+            }
+            const std::string lo = base + "SizeMin", hi = base + "SizeMax";
+            if (vehicles->FindEntry(lo.c_str()) && vehicles->FindEntry(hi.c_str()))
+            {
+                kind.sizeMin = (*vehicles) >> lo.c_str();
+                kind.sizeMax = (*vehicles) >> hi.c_str();
             }
         }
     }
@@ -230,10 +263,11 @@ Vector3 TriangleNormal(const Shape* body, const VertexIndex v[3], bool flip)
 }
 } // namespace
 
-bool HitDecals::AddDecal(Man& man, Vector3Par modelPos, Vector3Par modelDir, int kindIndex)
+bool HitDecals::AddDecal(Object& man, Vector3Par modelPos, Vector3Par modelDir, int kindIndex)
 {
     const WoundKind& models = Models().kinds[kindIndex];
-    if (!ENGINE_CONFIG.blood || models.shapes.empty())
+    // (blood off: no wounds; a vehicle's marks regardless)
+    if ((kindIndex < 3 && !ENGINE_CONFIG.blood) || models.shapes.empty())
     {
         return false;
     }
@@ -242,7 +276,9 @@ bool HitDecals::AddDecal(Man& man, Vector3Par modelPos, Vector3Par modelDir, int
     {
         return false;
     }
-    const int insideView = man.Type()->_insideView;
+    // (a soldier's own inside view among his visual LODs; a vehicle's outside ones alone)
+    const Man* soldier = dyn_cast<Man>(&man);
+    const int insideView = soldier ? soldier->Type()->_insideView : -1;
 
     // the stain's look: one of the textures, its size, its turn
     const int variant = toIntFloor(GRandGen.RandomValue() * models.shapes.size()) % int(models.shapes.size());
@@ -430,6 +466,15 @@ void HitDecals::Add(Man& man, Vector3Par modelPos, Vector3Par modelDir)
     AddDecal(man, modelPos, modelDir, 0);
 }
 
+void HitDecals::AddMark(Object& vehicle, Vector3Par modelPos, Vector3Par modelDir, int kind)
+{
+    const bool added = AddDecal(vehicle, modelPos, modelDir, std::clamp(kind, 3, 6));
+    if (std::getenv("GPDBG_MARKS"))
+    {
+        LOG_INFO(AI, "GPDBG mark kind {} models {} added {} at {:.2f} {:.2f} {:.2f}", kind, Models().kinds[std::clamp(kind, 3, 6)].shapes.size(), added, modelPos.X(), modelPos.Y(), modelPos.Z());
+    }
+}
+
 void HitDecals::AddBlast(Man& man, Vector3Par modelBlast, float strength)
 {
     if (!ENGINE_CONFIG.blood)
@@ -480,14 +525,15 @@ void HitDecals::AddBlast(Man& man, Vector3Par modelBlast, float strength)
     }
 }
 
-void HitDecals::Draw(Man& man, int level, const Matrix4& transform, const Matrix4& invTransform, float z2,
+void HitDecals::Draw(Object& man, int level, const Matrix4& transform, const Matrix4& invTransform, float z2,
                      const LightList& lights, bool cockpit) const
 {
-    if (_decals.empty() || !ENGINE_CONFIG.blood)
+    if (_decals.empty() || (!ENGINE_CONFIG.blood && dyn_cast<Man>(&man)))
     {
         return;
     }
     const Shape* body = man.GetShape()->LevelOpaque(level);
+    const float lift = dyn_cast<Man>(&man) ? Lift : VehicleLift;
     for (const Decal& decal : _decals)
     {
         for (const LevelMesh& levelMesh : decal.levels)
@@ -532,7 +578,7 @@ void HitDecals::Draw(Man& man, int level, const Matrix4& transform, const Matrix
                         n = -n;
                     }
                 }
-                shape->SetPos(i) = CornerPos(body, c.vertex, c.bary) + n * Lift;
+                shape->SetPos(i) = CornerPos(body, c.vertex, c.bary) + n * lift;
                 shape->SetNorm(i) = n;
             }
             levelMesh.mesh->CalculateMinMax(true);

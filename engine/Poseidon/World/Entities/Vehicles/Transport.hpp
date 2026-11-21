@@ -3,6 +3,7 @@
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/World/Entities/Infantry/PilotHead.hpp>
+#include <Poseidon/World/Entities/Infantry/HitDecals.hpp>
 #include <Poseidon/Audio/Speaker.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 
@@ -1112,7 +1113,13 @@ protected:
 	// worn by `hit` (a bullet's damage, by its energy) / SightArmor; a sight
 	// worn through is destroyed: its optics blacked out, its AI aiming or
 	// spotting badly.
-	void HitSights(Vector3Par worldPos, Vector3Par dir, float hit);
+	// (true: one of its sights struck)
+	bool HitSights(Vector3Par worldPos, Vector3Par dir, float hit);
+	// the marks rounds left where they struck it (HitDecals::VehicleMark)
+	HitDecals _hitMarks;
+	void AddHitMark(Vector3Par modelPos, Vector3Par modelDir, int kind) {_hitMarks.AddMark(*this, modelPos, modelDir, kind);}
+	void DrawAfterShape(int level, const Matrix4& transform, const Matrix4& invTransform, float z2,
+	                    const LightList& lights) override;
 	// (a round struck near something on the outside a tank keeps there: its
 	// commander's machine gun, its infrared lights (Tank))
 	virtual void HitParts(Vector3Par worldPos, Vector3Par dir, float hit) {}

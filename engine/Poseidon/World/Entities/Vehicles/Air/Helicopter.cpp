@@ -1828,12 +1828,19 @@ bool Helicopter::StaysAboard() const
         return false;
     }
     // in the air: well above the ground, still flying (not a wreck)
-    if (_isDead || _crashLanded || _landContact || _objectContact || _waterContact)
+    if (_crashLanded || _landContact || _objectContact || _waterContact)
     {
         return false;
     }
     const float surfaceY = GLandscape->SurfaceYAboveWater(Position().X(), Position().Z());
-    return Position().Y() - surfaceY > 3;
+    const float height = Position().Y() - surfaceY;
+    // a wreck falling: out high enough for a parachute (HelicopterAuto::Eject),
+    // lower than that ridden down (a jump from there kills as surely)
+    if (_isDead)
+    {
+        return height > 3 && height <= 30;
+    }
+    return height > 3;
 }
 
 bool Helicopter::IsAbleToMove() const

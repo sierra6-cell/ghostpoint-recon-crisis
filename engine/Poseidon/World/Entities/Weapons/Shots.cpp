@@ -1200,10 +1200,23 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                     _piercing = dyn_cast<ShotBullet>(this) && WillPierce(struck);
                     NotePlayerImpact(_parent, pos);
                     GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type(), DamageFactor());
-                    // a hit on a tank's sight from outside
+                    // a hit on a tank's sight from outside; the mark the round
+                    // leaves where it struck, by its kind and weight, charred
+                    // where it struck a sight
                     if (Transport* vehicle = dyn_cast<Transport>(struck))
                     {
-                        vehicle->HitSights(pos, (position - Position()).Normalized(), Type()->hit * DamageFactor());
+                        const Vector3 travel = (position - Position()).Normalized();
+                        const bool sight = vehicle->HitSights(pos, travel, Type()->hit * DamageFactor());
+                        const Vector3 modelDir = vehicle->DirectionWorldToModel(travel);
+                        const float hit = Type()->hit;
+                        const int kind = dyn_cast<ShotBullet>(this) && hit < 15 ? HitDecals::Scuff
+                                         : hit < 100                             ? HitDecals::Gouge
+                                                                                 : HitDecals::Scorch;
+                        vehicle->AddHitMark(info.pos, modelDir, kind);
+                        if (sight)
+                        {
+                            vehicle->AddHitMark(info.pos, modelDir, HitDecals::Soot);
+                        }
                     }
                     if (dyn_cast<ShotBullet>(this))
                     {
@@ -2050,6 +2063,11 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                 GLOB_WORLD->AddAnimal(explosion);
                 GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
                 GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type());
+                // (its burst's scorch where it struck a vehicle)
+                if (Transport* vehicle = dyn_cast<Transport>(info.object.GetRef()))
+                {
+                    vehicle->AddHitMark(info.pos, vehicle->DirectionWorldToModel(Direction()), HitDecals::Scorch);
+                }
                 _delete = true;
 #if _ENABLE_CHEATS
                 if (this == GWorld->CameraOn() && _parent)

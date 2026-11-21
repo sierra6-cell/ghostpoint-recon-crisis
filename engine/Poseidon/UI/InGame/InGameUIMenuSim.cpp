@@ -1672,7 +1672,8 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                 }
                 if (nearest)
                 {
-                    SetCursorDirection((nearest->Position() + VUp * 1.2f - eye).Normalized());
+                    const EntityAI* aimed = dyn_cast<const EntityAI>(nearest);
+                    SetCursorDirection(((aimed ? aimed->AimingPosition() : nearest->Position() + VUp * 1.2f) - eye).Normalized());
                     if (std::getenv("GPDBG_SHELLPATH"))
                     {
                         LOG_INFO(AI, "GPDBG target {:.3f} at {:.2f} {:.2f} {:.2f}", Glob.time.toFloat(),

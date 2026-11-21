@@ -15910,6 +15910,252 @@ std::string BuildWounds(const fs::path& staging)
     return cfg.str();
 }
 
+// The marks rounds leave on a vehicle (CfgGRVehicleHits, the engine's HitDecals
+// on a Transport): a rifle bullet's scuff, the paint knocked off to bright
+// metal round a small dent; a heavy machine gun's or a cannon's gouge, a dark
+// crater with a ragged bright rim and a spray of chips; a shell's or a
+// missile's scorch, a sooty black splash with a burnt-brown fringe; a struck
+// sight's soot, a softer charring. Each its own painting, `seed` varying it.
+Picture PaintScuff(uint32_t seed)
+{
+    const int size = 64;
+    Picture p;
+    p.width = p.height = size;
+    p.rgba.assign(size_t(size) * size * 4, 0);
+    const ValueNoise rag(seed * 7 + 3, {4, 11});
+    const ValueNoise grain(seed * 13 + 1, {16, 32});
+    for (int y = 0; y < size; y++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            const float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            const float r = std::sqrt((u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f));
+            const float n = rag(u, v), g = grain(u, v);
+            const float outer = 0.34f + 0.12f * (n - 0.5f);
+            const float pit = std::clamp((0.1f - r) / 0.04f, 0.0f, 1.0f);
+            const float metal = std::clamp((outer - r) / 0.06f, 0.0f, 1.0f);
+            if (metal <= 0)
+            {
+                continue;
+            }
+            const float shine = 150 + 70 * g;
+            uint8_t* q = &p.rgba[(size_t(y) * size + x) * 4];
+            q[0] = uint8_t(shine + (35 - shine) * pit);
+            q[1] = uint8_t(shine + (33 - shine) * pit);
+            q[2] = uint8_t(shine * 0.97f + (30 - shine * 0.97f) * pit);
+            q[3] = uint8_t(std::clamp(metal * (0.75f + 0.25f * g), 0.0f, 1.0f) * 255);
+        }
+    }
+    return p;
+}
+
+Picture PaintGouge(uint32_t seed)
+{
+    const int size = 128;
+    Picture p;
+    p.width = p.height = size;
+    p.rgba.assign(size_t(size) * size * 4, 0);
+    const ValueNoise rag(seed * 5 + 2, {5, 13, 27});
+    const ValueNoise grain(seed * 17 + 9, {24, 48});
+    uint32_t state = seed * 2654435761u + 7;
+    auto random = [&]() { state = state * 1664525u + 1013904223u; return (state >> 8) / 16777216.0f; };
+    struct Chip
+    {
+        float x, y, r;
+    };
+    std::vector<Chip> chips;
+    for (int k = 0; k < 14; k++)
+    {
+        const float a = random() * 6.2832f, d = 0.24f + 0.2f * random();
+        chips.push_back({0.5f + std::cos(a) * d, 0.5f + std::sin(a) * d, 0.006f + 0.012f * random()});
+    }
+    for (int y = 0; y < size; y++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            const float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            const float r = std::sqrt((u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f));
+            const float n = rag(u, v), g = grain(u, v);
+            const float crater = 0.16f + 0.06f * (n - 0.5f), rim = crater + 0.06f + 0.04f * n;
+            float red = 0, green = 0, blue = 0, alpha = 0;
+            if (r < rim)
+            {
+                const float inside = std::clamp((crater - r) / 0.03f, 0.0f, 1.0f);
+                const float bright = 140 + 80 * g;
+                red = bright + (24 - bright) * inside, green = bright + (22 - bright) * inside,
+                blue = bright * 0.95f + (20 - bright * 0.95f) * inside;
+                alpha = std::clamp((rim - r) / 0.03f, 0.0f, 1.0f) * (0.8f + 0.2f * g);
+            }
+            for (const Chip& c : chips)
+            {
+                const float d = std::sqrt((u - c.x) * (u - c.x) + (v - c.y) * (v - c.y));
+                const float chip = std::clamp((c.r - d) / 0.004f, 0.0f, 1.0f);
+                if (chip > alpha)
+                {
+                    red = green = 175 + 40 * g, blue = 170 + 40 * g, alpha = chip * 0.85f;
+                }
+            }
+            if (alpha <= 0)
+            {
+                continue;
+            }
+            uint8_t* q = &p.rgba[(size_t(y) * size + x) * 4];
+            q[0] = uint8_t(std::clamp(red, 0.0f, 255.0f));
+            q[1] = uint8_t(std::clamp(green, 0.0f, 255.0f));
+            q[2] = uint8_t(std::clamp(blue, 0.0f, 255.0f));
+            q[3] = uint8_t(std::clamp(alpha, 0.0f, 1.0f) * 255);
+        }
+    }
+    return p;
+}
+
+// (a splash of soot: `brown` the burnt fringe's share, `dark` its core's blackness)
+Picture PaintSootSplash(uint32_t seed, float brown, float dark)
+{
+    const int size = 256;
+    Picture p;
+    p.width = p.height = size;
+    p.rgba.assign(size_t(size) * size * 4, 0);
+    const ValueNoise shape(seed * 3 + 11, {3, 7, 15});
+    const ValueNoise grain(seed * 19 + 4, {32, 64});
+    uint32_t state = seed * 2246822519u + 99;
+    auto random = [&]() { state = state * 1664525u + 1013904223u; return (state >> 8) / 16777216.0f; };
+    struct Ray
+    {
+        float a, w, len;
+    };
+    std::vector<Ray> rays;
+    const int nRays = 7 + int(random() * 6);
+    for (int k = 0; k < nRays; k++)
+    {
+        rays.push_back({random() * 6.2832f, 0.08f + 0.12f * random(), 0.3f + 0.17f * random()});
+    }
+    for (int y = 0; y < size; y++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            const float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            const float cu = u - 0.5f, cv = v - 0.5f;
+            const float r = std::sqrt(cu * cu + cv * cv), a = std::atan2(cv, cu);
+            float reach = 0.22f + 0.1f * (shape(u, v) - 0.5f);
+            for (const Ray& ray : rays)
+            {
+                float d = std::fabs(std::remainder(a - ray.a, 6.2832f));
+                reach = std::max(reach, ray.len * std::clamp(1 - d / ray.w, 0.0f, 1.0f));
+            }
+            reach = std::min(reach, 0.48f);
+            const float inside = reach - r;
+            if (inside <= -0.01f)
+            {
+                continue;
+            }
+            const float g = grain(u, v);
+            const float edge = std::clamp((inside + 0.01f) / 0.05f, 0.0f, 1.0f);
+            const float core = std::clamp(1 - r / 0.2f, 0.0f, 1.0f);
+            // the core black, the fringe a burnt brown
+            const float fringe = std::clamp(1 - inside / 0.12f, 0.0f, 1.0f) * brown;
+            float red = 18 + 40 * fringe, green = 16 + 24 * fringe, blue = 14 + 10 * fringe;
+            red *= 0.8f + 0.4f * g, green *= 0.8f + 0.4f * g, blue *= 0.8f + 0.4f * g;
+            const float alpha = edge * (0.45f + 0.45f * dark * core + 0.15f * g);
+            uint8_t* q = &p.rgba[(size_t(y) * size + x) * 4];
+            q[0] = uint8_t(std::clamp(red, 0.0f, 255.0f));
+            q[1] = uint8_t(std::clamp(green, 0.0f, 255.0f));
+            q[2] = uint8_t(std::clamp(blue, 0.0f, 255.0f));
+            q[3] = uint8_t(std::clamp(alpha, 0.0f, 1.0f) * 255);
+        }
+    }
+    return p;
+}
+Picture PaintScorch(uint32_t seed) { return PaintSootSplash(seed, 1.0f, 1.0f); }
+Picture PaintSoot(uint32_t seed) { return PaintSootSplash(seed + 40, 0.4f, 0.6f); }
+
+std::string BuildVehicleHits(const fs::path& staging)
+{
+    fs::create_directories(staging / "fx");
+    std::ostringstream cfg;
+    cfg << "class CfgGRVehicleHits\n{\n";
+    struct Kind
+    {
+        const char* name;
+        int variants;
+        float sizeMin, sizeMax;
+        Picture (*paint)(uint32_t);
+    };
+    const Kind kinds[] = {
+        {"scuff", 3, 0.05f, 0.08f, PaintScuff},
+        {"gouge", 3, 0.12f, 0.2f, PaintGouge},
+        {"scorch", 2, 0.5f, 0.8f, PaintScorch},
+        {"soot", 2, 0.28f, 0.36f, PaintSoot},
+    };
+    int written = 0;
+    for (const Kind& kind : kinds)
+    {
+        std::ostringstream models;
+        for (int n = 0; n < kind.variants; n++)
+        {
+            const std::string raw = std::string("hit_") + kind.name + std::to_string(n);
+            Picture picture = kind.paint(n + 1);
+            if (!GTextureFolder.empty())
+            {
+                const fs::path exposed = GTextureFolder / "default" / "fx" / (raw + ".png");
+                fs::create_directories(exposed.parent_path());
+                Poseidon::Image::FromRGBA(picture.width, picture.height, picture.rgba).Save(exposed.string());
+            }
+            if (const fs::path mine = TextureOverride(raw, ""); !mine.empty())
+            {
+                const Poseidon::Image img = Poseidon::Image::FromFile(mine.string()).ToRGBA();
+                if (img.valid())
+                {
+                    picture.width = img.width(), picture.height = img.height(), picture.rgba = img.data();
+                    std::cout << "  " << raw << ": using " << mine.filename().string() << std::endl;
+                }
+            }
+            if (!Poseidon::PAAEncoder::WritePAA((staging / "fx" / (raw + ".paa")).string(),
+                                                Poseidon::Image::FromRGBA(picture.width, picture.height, picture.rgba),
+                                                Poseidon::PixelFormat::ARGB4444))
+            {
+                throw std::runtime_error("cannot write " + raw + ".paa");
+            }
+            MLODW::WriterLod lod;
+            lod.resolution = 1;
+            const float c[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+            for (const auto& xy : c)
+            {
+                lod.points.push_back({xy[0], xy[1], 0, 0});
+            }
+            lod.normals.push_back({0, 0, 1});
+            lod.normals.push_back({0, 0, -1});
+            const std::string texture = "gr\\fx\\" + raw + ".paa";
+            for (int side = 0; side < 2; side++)
+            {
+                MLODW::WriterFace face;
+                face.texture = texture;
+                for (int k = 0; k < 4; k++)
+                {
+                    const int i = side == 0 ? k : 3 - k;
+                    MLODW::WriterVertex v;
+                    v.point = i;
+                    v.normal = side;
+                    v.u = c[i][0] + 0.5f, v.v = 0.5f - c[i][1];
+                    face.vertices.push_back(v);
+                }
+                lod.faces.push_back(face);
+            }
+            lod.properties.push_back({"autocenter", "0"});
+            const auto data = MLODW::WriteMlod({lod});
+            std::ofstream(staging / "fx" / (raw + ".p3d"), std::ios::binary)
+                .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+            models << (n ? "," : "") << "\"\\gr\\fx\\" << raw << "\"";
+            written++;
+        }
+        cfg << "\t" << kind.name << "Models[]={" << models.str() << "};\n\t" << kind.name << "SizeMin=" << kind.sizeMin
+            << ";\n\t" << kind.name << "SizeMax=" << kind.sizeMax << ";\n";
+    }
+    cfg << "};\n";
+    std::cout << "Vehicle hit marks: " << written << std::endl;
+    return cfg.str();
+}
+
 // A weapon with attachments (its model from a .blend, every attachment a part
 // of it): one class per combination, one option from each slot. The base
 // class (the weapon's own) is the combination of every slot's first option
@@ -22681,6 +22927,9 @@ void SetupMod(CLI::App& gr)
                 {
                     const fs::path out = vehicleTest;
                     fs::create_directories(out);
+                    // (the vehicles' hit marks: their models and pictures into <out>\fx, their config
+                    // into <out>\vehiclehits.cpp)
+                    std::ofstream(out / "vehiclehits.cpp") << BuildVehicleHits(out);
                     // (the guns' generated sounds too, into <out>\s)
                     if (WriteYakbBurst(cwaDir, out / "stocksounds", out / "s"))
                     {
@@ -23510,6 +23759,7 @@ void SetupMod(CLI::App& gr)
                 // Weapons.
                 const std::string weapons = BuildWeapons(grDir, cwaDir, staging, lines);
                 const std::string wounds = BuildWounds(staging);
+                const std::string vehicleHits = BuildVehicleHits(staging);
                 const std::string voices = BuildVoices(grDir, staging);
                 const std::string music = BuildMusic(grDir, staging);
                 BuildFoliage(grDir, cwaDir, stagingRoot, staging, mod);
@@ -23535,6 +23785,7 @@ void SetupMod(CLI::App& gr)
                     cfg << "};\n\t\trequiredVersion=1.0;\n\t};\n};\n";
                     cfg << weapons;
                     cfg << wounds;
+                    cfg << vehicleHits;
                     cfg << DeathConfig();
                     cfg << voices;
                     cfg << music;
