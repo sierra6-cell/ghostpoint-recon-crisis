@@ -932,6 +932,10 @@ class EntityAI: public Entity
 	virtual bool LaseRange() {return false;}
 	// (a howitzer's gunner: the lights key to his direct-fire telescope and back, Transport)
 	virtual bool HasDirectTelescope() const {return false;}
+	// (a part's colour by its damage, 1 as new: charred darker the worse; a
+	// tank with its own components', Tank: faint on a live one, a wreck
+	// lightly all over and its worst parts darker)
+	virtual float CharBrightness(float dammage) const {return 1 - dammage * 0.85f;}
 	virtual void ToggleDirectTelescope() {}
 	virtual void DrawFireControl() {}
 	// (an attack helicopter's gunner's sight: lase and hold it on the ground)

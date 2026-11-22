@@ -1283,9 +1283,10 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
         _rpmWanted = 0;
     }
 
-    if (
-        // tank is going to explode
-        GetHit(Type()->_engineHit) >= 0.9f || GetHit(Type()->_hullHit) >= 0.9f)
+    // tank is going to explode (one with its own components, the T-72's: not
+    // for its engine alone, wrecked and maybe burning on the deck, the tank
+    // stopped but not lost; its ammunition or fuel inside decide that)
+    if ((Type()->_components.empty() && GetHit(Type()->_engineHit) >= 0.9f) || GetHit(Type()->_hullHit) >= 0.9f)
     {
         if (IsLocal() && _explosionTime > Glob.time + 60)
         {

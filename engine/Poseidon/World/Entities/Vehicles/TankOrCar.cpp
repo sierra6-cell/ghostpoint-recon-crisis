@@ -282,7 +282,7 @@ void TankOrCar::Destroy(EntityAI* killer, float overkill, float minExp, float ma
         // too, not only those the blow that killed it reached)
         for (int i = 0; i < GetType()->GetHitPoints().Size(); i++)
         {
-            ChangeHit(i, 1.0f);
+            ChangeHit(i, floatMax(GetHitCont(*GetType()->GetHitPoints()[i]), WreckCharBase()));
         }
         ShedWreckParts();
     }
@@ -402,6 +402,15 @@ void TankOrCar::ShedWreckParts()
         }
         GWorld->AddAnimal(thing);
         LOG_INFO(AI, "{}: its wreck sheds {}", (const char*)GetDebugName(), (const char*)part.thing);
+        // (some of them burning a while where they come down: the turret more
+        // often than not, a wheel or a track now and then)
+        const bool turretPart = part.kind == TankOrCarType::WreckKind::Turret;
+        if (GRandGen.RandomValue() < (turretPart ? 0.7f : 0.3f))
+        {
+            const float start = Glob.time.toFloat() + GRandGen.Gauss(1.2f, 2.0f, 3.5f);
+            _debrisFires.push_back({Ref<Object>(thing.GetRef()), start, start + GRandGen.Gauss(8.0f, 15.0f, 30.0f), turretPart ? 1.3f : 0.55f, 0});
+            LOG_INFO(AI, "{}: {} to burn where it lands", (const char*)GetDebugName(), (const char*)part.thing);
+        }
     }
 }
 

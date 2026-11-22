@@ -183,6 +183,9 @@ class TankType: public TankOrCarType
 		Vector3 min, max;
 		bool turret;
 		int soak; // (a composite's hits it stops)
+		// (the top of the hull over it, model space: where its fire burns, on
+		// the engine deck's grilles, not inside the box)
+		float deck = 0;
 	};
 	std::vector<Component> _components;
 	// (a sabot head on through a turret cheek's composite now and then, its
@@ -367,6 +370,8 @@ class Tank: public TankOrCar
 	float ShellInitSpeed(int weapon, float speed) const override;
 	// (a howitzer: fire control 10 at low angle, its direct-fire telescope)
 	bool HasDirectTelescope() const override { return Type()->_fireControl == 10 && !Type()->_highAngle; }
+	float CharBrightness(float dammage) const override;
+	float WreckCharBase() const override { return Type()->_components.empty() ? 1.0f : 0.3f; }
 	// (laid by the range set, the sight kept level: a mortar; a howitzer but
 	// through its direct-fire telescope)
 	bool LaidByRange() const { return Type()->_highAngle || (HasDirectTelescope() && !_fcDirect); }
@@ -518,6 +523,7 @@ class Tank: public TankOrCar
 	bool _charredFire = false;
 	float _fireHurt = 0;    // (the hull's damage a second from it: inside, it spreads)
 	Vector3 _fireAt = VZero; // (model space)
+	Vector3 _fireSpread = VZero; // (half its footprint across, x and z: the flames spread over it)
 	float _fireNext = 0;
 	float _cookOffLeft = -1; // (s till the turret goes; < 0 none)
 	bool _cookOffToss = false;

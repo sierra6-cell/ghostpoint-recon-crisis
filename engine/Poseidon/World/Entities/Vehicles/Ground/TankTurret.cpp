@@ -402,6 +402,36 @@ void TankType::InitShape()
             c.soak = c.kind != ComponentKind::Composite                            ? 0
                      : strstr(name, "glacis") || strncmp(name, "hull", 4) == 0 ? soakGlacis
                                                                                : soakTurret;
+            // (the hull's top over it: the first LOD's highest point within its
+            // footprint, the turret's left out; none, its own top)
+            c.deck = c.max.Y();
+            const bool burns = c.kind == ComponentKind::Engine || c.kind == ComponentKind::FuelExternal || c.kind == ComponentKind::FuelInternal;
+            if (const Shape* first = burns && _shape->NLevels() > 0 ? _shape->Level(0) : nullptr)
+            {
+                float top = -1e9f;
+                const float mx = (c.max.X() - c.min.X()) * 0.1f, mz = (c.max.Z() - c.min.Z()) * 0.1f;
+                for (int k = 0; k < first->NPos(); k++)
+                {
+                    const Vector3 p = first->Pos(k);
+                    if (p.X() < c.min.X() + mx || p.X() > c.max.X() - mx || p.Z() < c.min.Z() + mz ||
+                        p.Z() > c.max.Z() - mz || p.Y() < c.min.Y())
+                    {
+                        continue;
+                    }
+                    // (the turret's bustle over it higher: the deck within a hand's
+                    // breadth or so of the box's top; the turret's selection lists
+                    // hull points too)
+                    if (p.Y() > c.max.Y() + 0.35f)
+                    {
+                        continue;
+                    }
+                    top = floatMax(top, p.Y());
+                }
+                if (top > -1e8f && top < c.max.Y() + 1.5f)
+                {
+                    c.deck = floatMax(c.deck, top);
+                }
+            }
             _components.push_back(c);
         }
     }

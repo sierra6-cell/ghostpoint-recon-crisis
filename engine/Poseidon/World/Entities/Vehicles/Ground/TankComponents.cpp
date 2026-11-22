@@ -101,10 +101,8 @@ CloudletSource& Sparks()
         sparks = new CloudletSource();
         sparks->Load(Pars >> "CfgCloudlets" >> "Explosion");
         EffectTuning::SetupSparks(*sparks);
-        // (small, burning the flames' colour)
-        sparks->SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
-        sparks->SetColor(EffectTuning::FireTint);
-        sparks->SetSize(EffectTuning::SparkSize * 0.45f);
+        // (the streaks' own cooling, white-yellow to red: a little smaller)
+        sparks->SetSize(EffectTuning::SparkSize * 0.8f);
     }
     return *sparks;
 }
@@ -114,7 +112,7 @@ void Flame(Vector3Par pos, Vector3Par vel, float size)
     CloudletSource& flames = Flames();
     flames.SetSize(EffectTuning::CookOffSize * size * (0.6f + 0.8f * GRandGen.RandomValue()));
     Cloudlet* flame = flames.Drop(pos, vel);
-    flame->SetSideSpeed(0, 0, 2, 2);
+    flame->SetSideSpeed(0, 0, 0, 0); // (no wander)
     GLOB_WORLD->AddCloudlet(flame);
 }
 
@@ -135,7 +133,29 @@ void SteadyFlame(Vector3Par pos, Vector3Par vel, float size)
     }
     flames->SetSize(EffectTuning::EmberSize * size * (0.8f + 0.4f * GRandGen.RandomValue()));
     Cloudlet* flame = flames->Drop(pos, vel);
-    flame->SetSideSpeed(0, 0, 4, 4);
+    flame->SetSideSpeed(0, 0, 0, 0); // (no wander: it stays where it is put)
+    GLOB_WORLD->AddCloudlet(flame);
+}
+
+// A jet of flame bursting out (a cooking-off tank's hatches, its muzzle): the
+// upright flame sheet thrown out fast along `vel`, slowing as it climbs; no
+// wander, the jet going where it is aimed
+void JetFlame(Vector3Par pos, Vector3Par vel, float size)
+{
+    static CloudletSource* jets = nullptr;
+    if (!jets)
+    {
+        jets = new CloudletSource(GLOB_SCENE->Preloaded(CloudletFire)); // (never freed, as the others)
+        jets->ResetTemperatureTable();
+        jets->SetColor(EffectTuning::EmberColor);
+        jets->SetAlpha(EffectTuning::EmberAlpha);
+        jets->SetTimes(0.45f, 0.45f);
+        jets->SetFades(0.05f, 0.05f, 0.3f);
+        jets->SetClimbRate(-6.0f, -2.0f, 30.0f);
+    }
+    jets->SetSize(EffectTuning::EmberSize * size * (0.8f + 0.4f * GRandGen.RandomValue()));
+    Cloudlet* flame = jets->Drop(pos, vel);
+    flame->SetSideSpeed(0, 0, 0, 0);
     GLOB_WORLD->AddCloudlet(flame);
 }
 
@@ -393,10 +413,14 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
         _fireLeft = inside ? 60.0f : GRandGen.Gauss(25.0f, 40.0f, 60.0f);
         _fireHurt = inside ? 1.0f / 50 : 0; // (inside it spreads: the tank lost in under a minute)
         // (burning on top of it, where the flames show; the hull round it charred)
-        _fireAt = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y(), (c.min.Z() + c.max.Z()) * 0.5f);
+        // (on the hull's top over it, the engine deck's grilles: the flames
+        // spread across its footprint; the engine's a little forward of its
+        // box's middle, its front +z)
+        _fireAt = Vector3((c.min.X() + c.max.X()) * 0.5f, c.deck, (c.min.Z() + c.max.Z()) * 0.5f + (c.kind == Kind::Engine ? 0.35f : 0.0f));
+        _fireSpread = Vector3((c.max.X() - c.min.X()) * 0.4f, 0, (c.max.Z() - c.min.Z()) * 0.4f);
         for (int i = 0; i < 6; i++)
         {
-            const Vector3 at(c.min.X() + (c.max.X() - c.min.X()) * (-0.15f + 1.3f * GRandGen.RandomValue()), c.max.Y() + 0.8f,
+            const Vector3 at(c.min.X() + (c.max.X() - c.min.X()) * (-0.15f + 1.3f * GRandGen.RandomValue()), c.deck + 0.8f,
                              c.min.Z() + (c.max.Z() - c.min.Z()) * (-0.15f + 1.3f * GRandGen.RandomValue()));
             AddHitMark(at, Vector3(0, -1, 0), 5); // (HitDecals::Scorch)
         }
@@ -816,6 +840,29 @@ void Tank::SimulateComponents(float deltaT)
             break;
         }
     }
+    // the parts it threw that burn where they came down, a while each
+    // (TankOrCar::ShedWreckParts), dying down over their last few seconds;
+    // the wreck's own fires or not
+    for (size_t i = 0; i < _debrisFires.size();)
+    {
+        DebrisFire& f = _debrisFires[i];
+        const float at = Glob.time.toFloat();
+        if (!f.thing || at >= f.end)
+        {
+            _debrisFires.erase(_debrisFires.begin() + i);
+            continue;
+        }
+        if (at >= f.start)
+        {
+            const float strength = floatMin(1.0f, (f.end - at) / 5.0f);
+            for (f.next -= deltaT; f.next <= 0; f.next += 0.22f)
+            {
+                SteadyFlame(f.thing->Position() + VUp * (0.2f + 0.3f * f.size) + Jitter(0.25f * f.size), VZero,
+                            f.size * (0.4f + 0.6f * strength));
+            }
+        }
+        i++;
+    }
     if (_isDead)
     {
         _cookOffLeft = -1;
@@ -922,10 +969,12 @@ void Tank::SimulateComponents(float deltaT)
     if (_fireLeft > 0)
     {
         _fireLeft -= deltaT;
-        const Vector3 at = PositionModelToWorld(_fireAt);
-        for (_fireNext -= deltaT; _fireNext <= 0; _fireNext += 0.15f)
+        for (_fireNext -= deltaT; _fireNext <= 0; _fireNext += 0.09f)
         {
-            SteadyFlame(at + Jitter(0.6f), Speed(), 1.0f);
+            // (somewhere over its footprint, standing on the deck)
+            const Vector3 spot = _fireAt + Vector3(_fireSpread.X() * (GRandGen.RandomValue() * 2 - 1), 0.3f,
+                                                   _fireSpread.Z() * (GRandGen.RandomValue() * 2 - 1));
+            SteadyFlame(PositionModelToWorld(spot), Speed(), 1.0f);
         }
         if (_fireHurt > 0)
         {
@@ -1019,10 +1068,14 @@ void Tank::SimulateComponents(float deltaT)
             hatches[nHatches++] = PositionModelToWorld(turret.FastTransform(_shape->MemoryPoint(point)));
         }
     }
-    // (the gun's flame)
-    for (_cookOffNext -= deltaT; _cookOffAge >= _cookOffStart[1] && _cookOffNext <= 0; _cookOffNext += 0.05f)
+    // (the gun's flame: a jet out of the muzzle, about 50 degrees off the
+    // vertical, forward along the barrel)
+    Vector3 ahead = bore - VUp * bore.DotProduct(VUp);
+    ahead = ahead.SquareSize() > 1e-4f ? ahead.Normalized() : bore;
+    const Vector3 muzzleJet = VUp * 0.643f + ahead * 0.766f;
+    for (_cookOffNext -= deltaT; _cookOffAge >= _cookOffStart[1] && _cookOffNext <= 0; _cookOffNext += 0.04f)
     {
-        Flame(muzzle + bore * 0.3f, Speed() + bore * (4 + 5 * GRandGen.RandomValue()) + Jitter(1.5f), 0.5f);
+        JetFlame(muzzle + bore * 0.3f, Speed() + muzzleJet * (9 + 6 * GRandGen.RandomValue()), 0.9f);
     }
     // (the hatches': open, columns out of them; shut, small tongues out of
     // a seam at one edge, licking off to that side)
@@ -1032,16 +1085,13 @@ void Tank::SimulateComponents(float deltaT)
         {
             if (open)
             {
-                Flame(hatches[h] + Jitter(0.3f), Speed() + VUp * (6 + 8 * GRandGen.RandomValue()) + Jitter(3), 1.0f);
+                JetFlame(hatches[h] + Jitter(0.1f), Speed() + VUp * (11 + 8 * GRandGen.RandomValue()), 1.6f);
             }
             else
             {
                 const Vector3 edge = DirectionModelToWorld(
                     turret.Rotate(Vector3(std::cos(_hatchEdge[h]), 0, std::sin(_hatchEdge[h]))));
-                Flame(hatches[h] + edge * 0.3f + Jitter(0.08f),
-                      Speed() + VUp * (0.8f + 1.2f * GRandGen.RandomValue()) + edge * (1.0f + 1.0f * GRandGen.RandomValue()) +
-                          Jitter(0.4f),
-                      0.18f);
+                JetFlame(hatches[h] + edge * 0.3f, Speed() + VUp * (2.5f + 2.0f * GRandGen.RandomValue()) + edge * (1.5f + 1.0f * GRandGen.RandomValue()), 0.5f);
             }
         }
     }
@@ -1064,3 +1114,19 @@ void Tank::SimulateComponents(float deltaT)
         SetDammage(1.0f);
     }
 }
+
+namespace Poseidon
+{
+// A tank's parts charred by their damage (its hitpoints' materials): with its
+// own components, faintly while it lives (a fire on its deck, a part shot
+// away), a wreck lightly all over and darker the worse each part was hurt or
+// burnt; without, as before
+float Tank::CharBrightness(float dammage) const
+{
+    if (Type()->_components.empty())
+    {
+        return base::CharBrightness(dammage);
+    }
+    return IsDammageDestroyed() ? 0.78f - 0.5f * dammage : 1 - 0.35f * dammage;
+}
+} // namespace Poseidon

@@ -114,6 +114,17 @@ class TankOrCar: public Transport
 	void Destroy(EntityAI *killer, float overkill, float minExp, float maxExp) override;
 	void ShedWreckParts();
 	unsigned _wreckShed = 0; // (its wreck's parts gone: TankOrCarType::_wreckParts' bits)
+	// (some of the parts thrown left burning where they land a while: each,
+	// its fire's start and end, s, its size, its next flame)
+	struct DebrisFire
+	{
+		Ref<Object> thing;
+		float start, end, size, next;
+	};
+	std::vector<DebrisFire> _debrisFires;
+	// (its parts' damage at the least once it is a wreck: 1, burnt black all
+	// over; a tank with its own components less, each part as hurt as it was)
+	virtual float WreckCharBase() const { return 1.0f; }
 	// (its turret tossed when it is destroyed: 1 always, 0 never, -1 by chance;
 	// a tank with components (Tank::ComponentHit) only by its ammunition)
 	int _forceToss = -1;
