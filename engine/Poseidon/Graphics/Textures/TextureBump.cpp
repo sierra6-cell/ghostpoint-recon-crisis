@@ -63,6 +63,14 @@ float StrengthForTexture(std::string_view textureName, bool hasAlpha)
         name = name.substr(0, dot);
     }
 
+    // sea, sky, the GR soldiers' skins (gs_/gu_), inventory icons
+    for (const char* prefix : {"more", "oblac", "gs_", "gu_", "iv_", "ic_", "ica_"})
+    {
+        if (name.rfind(prefix, 0) == 0)
+        {
+            return 0;
+        }
+    }
     // (Czech words first: the stock textures are named in Czech)
     if (HasAny(path, {"sky", "obloha", "mrak", "cloud", "hvezd", "star", "slunce", "sun", "mesic", "moon"}) ||
         HasAny(name, {"voda", "water", "sklo", "glass", "okno", "window", "svetl", "light", "lamp", "kour",
@@ -73,7 +81,11 @@ float StrengthForTexture(std::string_view textureName, bool hasAlpha)
         HasAny(name, {"znak", "napis", "text", "sign", "cislo", "number", "decal", "insig", "flag", "vlajk", "logo",
                       "font", "icon", "ikon"}) ||
         HasAny(name, {"sight", "optic", "zamer", "reticle", "kriz", "hud", "budik", "pristroj", "gauge", "dial",
-                      "panel", "screen", "displ", "radar", "mapa", "map_"}) ||
+                      "panel", "screen", "displ", "radar", "mapa", "map_", "scop", "kompas"}) ||
+        // printed and flat: wallpaper, carpets, cloth, books, pictures, boxes
+        HasAny(name, {"tapet", "koberec", "ubrus", "knih", "obraz", "televiz", "krabic", "klavesnic"}) ||
+        // foliage: its dark parts are gaps and shading, not dents
+        HasAny(name, {"krovi", "strom", "kytk", "listy", "list_", "jehlic", "vetev", "tree", "bush", "leaf"}) ||
         HasAny(path, {"\\ui\\", "/ui/", "\\sights\\", "/sights/", "\\menu", "/menu", "\\fonts\\", "/fonts/"}))
     {
         return 0;
@@ -82,9 +94,9 @@ float StrengthForTexture(std::string_view textureName, bool hasAlpha)
     if (CornerCodedGround(name) || HasAny(name, {"trava", "grass", "pole", "field", "les", "forest", "hlina",
                                                  "dirt", "pisek", "sand", "skal", "rock", "kamen", "stone"}))
     {
-        return 2.0f;
+        return 4.0f;
     }
-    return 3.0f;
+    return 8.0f;
 }
 
 } // namespace Poseidon::TextureBump
