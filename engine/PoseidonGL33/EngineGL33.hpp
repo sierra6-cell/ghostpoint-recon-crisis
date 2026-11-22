@@ -456,6 +456,25 @@ class EngineGL33 : public Engine
     // Latches so an unusable target is not rebuilt every frame.
     bool _gammaUnavailable = false;
 
+    // Scene grade: tone curve + soft glow on the 3D picture before the HUD
+    // (EngineGL33_Shaders.cpp). Env GHOSTPOINT_NO_GRADE turns it off.
+    void ApplySceneGrade() override;
+    bool BuildSceneGradePrograms();
+    bool EnsureSceneGradeTargets(int w, int h);
+    void DestroySceneGradeTargets();
+    void DestroySceneGrade();
+    unsigned int _gradeTex[3] = {};  // full-size copy, two quarter-size glow
+    unsigned int _gradeFbo[3] = {};
+    unsigned int _gradeProg[3] = {}; // bright pass, blur, composite
+    unsigned int _gradeVao = 0;
+    int _gradeW = 0;
+    int _gradeH = 0;
+    int _gradeLocTexel = -1;
+    int _gradeLocThr = -1;
+    int _gradeLocDir = -1;
+    int _gradeLocGrade = -1;
+    bool _gradeUnavailable = false;
+
     // Scope picture-in-picture (EngineGL33_Scope.cpp).
     void CaptureScopeBackground() override;
     void DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
