@@ -18935,6 +18935,87 @@ void AddMesh(MLODW::WriterLod& lod, const M2Mesh& mesh, const std::function<std:
 
 // Copies the faces of `from` in its selection `selection` (with their points and
 // those points' other selections) into `to`, moved by `shift`.
+// A copy of a proxy (`selection`'s triangle in `from`) as another, `name`, its
+// first point at `at`: a gun's loaders standing where the gunner's proxy says a
+// man stands, moved to the breech (proxy:cargo.01, .02: cargo seats)
+void CopyProxyAs(MLODW::WriterLod& to, const MLODW::WriterLod& from, const std::string& selection,
+                 const std::string& name, const GR::Vec3& at)
+{
+    const MLODW::WriterSelection* sel = nullptr;
+    for (const auto& s : from.selections)
+    {
+        sel = Lower(s.name) == selection ? &s : sel;
+    }
+    if (!sel)
+    {
+        return;
+    }
+    std::vector<int> pts;
+    for (size_t p = 0; p < sel->pointWeights.size(); p++)
+    {
+        if (sel->pointWeights[p] > 0)
+        {
+            pts.push_back(static_cast<int>(p));
+        }
+    }
+    if (pts.size() < 3)
+    {
+        return;
+    }
+    // (the triangle's own first point: the face's first vertex)
+    int first = pts[0];
+    for (const auto& f : from.faces)
+    {
+        if (!f.vertices.empty() && std::find(pts.begin(), pts.end(), f.vertices[0].point) != pts.end())
+        {
+            first = f.vertices[0].point;
+            break;
+        }
+    }
+    const GR::Vec3 shift{at.x - from.points[first].x, at.y - from.points[first].y, at.z - from.points[first].z};
+    std::map<int, int> map;
+    for (int p : pts)
+    {
+        map[p] = static_cast<int>(to.points.size());
+        auto q = from.points[p];
+        q.x += shift.x;
+        q.y += shift.y;
+        q.z += shift.z;
+        to.points.push_back(q);
+    }
+    for (const auto& f : from.faces)
+    {
+        bool all = !f.vertices.empty();
+        for (const auto& v : f.vertices)
+        {
+            all = all && map.count(v.point);
+        }
+        if (!all)
+        {
+            continue;
+        }
+        MLODW::WriterFace face = f;
+        for (auto& v : face.vertices)
+        {
+            v.point = map[v.point];
+            v.normal = static_cast<int>(to.normals.size());
+            to.normals.push_back({0, 1, 0});
+        }
+        to.faces.push_back(face);
+    }
+    for (auto& s : to.selections)
+    {
+        s.pointWeights.resize(to.points.size(), 0.0f);
+        s.faces.resize(to.faces.size(), false);
+    }
+    MLODW::WriterSelection mine{name, std::vector<float>(to.points.size(), 0.0f), std::vector<bool>(to.faces.size(), false)};
+    for (const auto& [src, dst] : map)
+    {
+        mine.pointWeights[dst] = 1.0f;
+    }
+    to.selections.push_back(std::move(mine));
+}
+
 void CopySelected(MLODW::WriterLod& to, const MLODW::WriterLod& from, const std::string& selection,
                   const GR::Vec3& shift)
 {
@@ -19182,6 +19263,15 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                 CopySelected(lod, stock, "zasleh", plan.gunShift);
             }
             CopySelected(lod, stock, "proxy:m2gunner.01", plan.seatShift);
+            // (a howitzer's loaders: standing at its breech, the empties Loader1,
+            // Loader2; cargo seats)
+            for (int n = 1; n <= 2; n++)
+            {
+                if (auto e = plan.mine.empties.find("loader" + std::to_string(n)); e != plan.mine.empties.end())
+                {
+                    CopyProxyAs(lod, stock, "proxy:m2gunner.01", "proxy:cargo.0" + std::to_string(n), e->second.first);
+                }
+            }
         }
         else if (isGeometry || isFire)
         {
@@ -19486,6 +19576,8 @@ def empty(name, at):
 empty("SightOcular", mathutils.Vector((-0.75, 0.1, 0.8)))
 empty("GripLeft", mathutils.Vector((-0.65, 0.3, 0.6)))
 empty("GripRight", mathutils.Vector((-0.45, 0.3, 0.6)))
+empty("Loader1", mathutils.Vector((-0.85, -1.4, 0.0)))
+empty("Loader2", mathutils.Vector((0.85, -1.4, 0.0)))
 print("D30 scale", scale)
 bpy.ops.file.make_paths_absolute()
 bpy.ops.wm.save_as_mainfile(filepath=out)
@@ -19593,6 +19685,9 @@ for ob in list(O):
 empty("SightOcular", mathutils.Vector((-0.95, -0.25, 0.85)))
 empty("GripLeft", mathutils.Vector((-0.85, 0.0, 0.62)))
 empty("GripRight", mathutils.Vector((-0.62, 0.0, 0.62)))
+# (its loaders standing either side of the breech, on the ground)
+empty("Loader1", mathutils.Vector((-0.95, -1.6, 0.0)))
+empty("Loader2", mathutils.Vector((0.95, -1.6, 0.0)))
 bpy.ops.file.make_paths_absolute()
 bpy.ops.wm.save_as_mainfile(filepath=out)
 )PY";
@@ -20118,7 +20213,7 @@ std::string BuildTowCase(const M2MediumPlan& plan, const fs::path& staging)
 // 29-round belts).
 std::string BuildEastGuns(const fs::path& staging)
 {
-    if (!GNsv && !GAgs && !GTow && !GM252 && !GPodnos && !GM198)
+    if (!GNsv && !GAgs && !GTow && !GM252 && !GPodnos && !GM198 && !GD30)
     {
         return "";
     }
@@ -20228,6 +20323,43 @@ std::string BuildEastGuns(const fs::path& staging)
         if (const size_t at = howitzer.find("\t\tmagazines[]={};\n"); at != std::string::npos)
         {
             howitzer.replace(at, std::strlen("\t\tmagazines[]={};\n"), magazines);
+        }
+    }
+    // the D-30: laid as the M198, its charges; all round on its three trails,
+    // -7 to 70 degrees; its muzzle brake venting to the sides too
+    if (GD30)
+    {
+        const std::string extra =
+            "\t\thighAngle=0;\n\t\tmortarCharges[]={0.35,0.5,0.62,0.75,0.88,1};\n\t\tfireControl=10;\n"
+            "\t\tlaserRangeMax=15400;\n\t\tmuzzleVents[]={\"GR_D30Gun\"};\n\t\tmuzzleVentSize=2.0;\n"
+            "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tgunnerOpticsWide=0;\n"
+            "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+            "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
+            "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.175;\n\t\t\tmaxFov=0.175;\n\t\t};\n"
+            "\t\tclass Turret\n\t\t{\n\t\t\tgunAxis=\"OsaHlavne\";\n\t\t\tturretAxis=\"OsaVeze\";\n"
+            "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n\t\t\tsoundServo[]={};\n"
+            "\t\t\tminElev=-7;\n\t\t\tmaxElev=70;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
+            "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n\t\t};\n";
+        std::string d30 = BuildStaticGun(GD30, staging, "d30", "GR_D30", "D-30 (122 mm)", "GR_D30Gun", 0, D30GunnerState,
+                                         "GRD30Gunner", nullptr, extra.c_str(), "M2StaticMGE");
+        if (const size_t at = d30.find("\t\tmagazines[]={};\n"); at != std::string::npos)
+        {
+            std::string magazines = "\t\tmagazines[]={";
+            for (int i = 0; i < 12; i++)
+            {
+                magazines += std::string(i ? "," : "") + "\"GR_D30_HE\"";
+            }
+            d30.replace(at, std::strlen("\t\tmagazines[]={};\n"), magazines + "};\n");
+        }
+        howitzer += d30;
+    }
+    // (their loaders: two cargo seats standing at the breech, proxy:cargo.01, .02)
+    for (const char* cls : {"\tclass GR_M198: M2StaticMG\n\t{\n", "\tclass GR_D30: M2StaticMGE\n\t{\n"})
+    {
+        if (const size_t at = howitzer.find(cls); at != std::string::npos)
+        {
+            howitzer.insert(at + std::strlen(cls), "\t\ttransportSoldier=2;\n\t\tcargoAction[]={\"ManActJeepGunner\","
+                                                   "\"ManActJeepGunner\"};\n");
         }
     }
     return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" + mortars + howitzer +
@@ -21067,6 +21199,9 @@ std::string BuildCrewServedParts()
              {{"GR_M198_HE", "GR_M795HE", "M795 HE", "HE"},
               {"GR_M198_PX", "GR_M795HEPX", "M795 HE, M732 fuze on proximity", "HE PRX"}},
              "\"Weapons\\gun120\",31.6,0.8", 15.0f, 1.5f);
+        // (the D-30's OF-462 at full charge: 690 m/s; loaded in about 8 s)
+        tube("GR_D30Gun", "D-30 122 mm", 690, -1.4e-05f, {{"GR_D30_HE", "GR_OF462HE", "OF-462 HE", "HE"}},
+             "\"Weapons\\gun120\",25.1,0.9", 8.0f, 1.2f);
         tube("GR_PodnosMortar", "2B14 Podnos", 211, -4.688e-05f,
              {{"GR_Podnos_HE", "GR_O832HE", "O-832DU HE", "HE"},
               {"GR_Podnos_PX", "GR_O832HEPX", "O-832DU HE, proximity fuze", "HE PRX"},
@@ -24035,18 +24170,21 @@ void SetupMod(CLI::App& gr)
                             {&GTow, "tow.blend", 0.0f, "+Y", "TOW", TowGunnerState, TowGunnerRtm},
                             {&GM252, nullptr, 0.0f, "+Y", "M252", M252GunnerState, M252GunnerRtm},
                             {&GPodnos, nullptr, 0.0f, "+Y", "Podnos", PodnosGunnerState, PodnosGunnerRtm},
-                            {&GM198, nullptr, 0.0f, "+Y", "M198", M198GunnerState, M198GunnerRtm}};
+                            {&GM198, nullptr, 0.0f, "+Y", "M198", M198GunnerState, M198GunnerRtm},
+                            {&GD30, nullptr, 0.0f, "+Y", "D-30", D30GunnerState, D30GunnerRtm}};
                         // (the mortars' models made ready first: PrepareMortar; their
                         // tubes forward, +X, as the user made them)
                         GM252Blend = PrepareMortar("m252_mortar.blend", "m252", 1.27f, stagingRoot / "m252prep");
                         GPodnosBlend = PrepareMortar("podnos_mortar.blend", "podnos", 1.21f, stagingRoot / "podnosprep");
                         GM198Blend = PrepareM198(stagingRoot / "m198prep");
+                        GD30Blend = PrepareD30(stagingRoot / "d30prep");
                         for (const EastGun& eg : eastGuns)
                         {
                             std::optional<M2MediumPlan>& plan = *eg.plan;
                             const char* file = eg.file ? eg.file
                                                : eg.plan == &GM252 ? GM252Blend.c_str()
                                                : eg.plan == &GM198 ? GM198Blend.c_str()
+                                               : eg.plan == &GD30 ? GD30Blend.c_str()
                                                                     : GPodnosBlend.c_str();
                             if (!*file)
                             {
@@ -24054,7 +24192,7 @@ void SetupMod(CLI::App& gr)
                             }
                             // (the mortars' forward +X as made)
                             plan = ReadStaticGun(cwaDir, stagingRoot / Lower(eg.label), file, eg.lift,
-                                                 eg.file || eg.plan == &GM198 ? eg.axis : "+X", eg.label);
+                                                 eg.file || eg.plan == &GM198 || eg.plan == &GD30 ? eg.axis : "+X", eg.label);
                             if (plan && !eg.file)
                             {
                                 plan->noFlash = true;
@@ -24448,6 +24586,10 @@ void SetupMod(CLI::App& gr)
                         if (GM2MediumMoves.find(M198GunnerState) != std::string::npos)
                         {
                             cfg << "\tGRM198Gunner=\"" << M198GunnerState << "\";\n";
+                        }
+                        if (GM2MediumMoves.find(D30GunnerState) != std::string::npos)
+                        {
+                            cfg << "\tGRD30Gunner=\"" << D30GunnerState << "\";\n";
                         }
                         cfg << "};\n";
                     }
@@ -24880,7 +25022,13 @@ void SetupMod(CLI::App& gr)
                              "\t\tindirectHitRange=28;\n\t\tminRange=400;\n\t\texplosionScale=3.4;\n"
                              "\t\tmidRange=10000;\n\t\tmaxRange=22000;\n\t\ttimeToLive=130;\n\t\tcost=1500;\n"
                              "\t\tsoundHit[]={\"Explosions\\expl4\",316,1};\n\t};\n"
-                             "\tclass GR_M795HEPX: GR_M795HE\n\t{\n\t\tproximityFuze=5;\n\t};\n";
+                             "\tclass GR_M795HEPX: GR_M795HE\n\t{\n\t\tproximityFuze=5;\n\t};\n"
+                             // (the D-30's OF-462, 3.6 kg of TNT: a man in the open killed
+                             // out to about 40 m; out to 15.4 km)
+                             "\tclass GR_OF462HE: GR_O832HE\n\t{\n\t\thit=180;\n\t\tindirectHit=130;\n"
+                             "\t\tindirectHitRange=22;\n\t\tminRange=300;\n\t\texplosionScale=2.8;\n"
+                             "\t\tmidRange=8000;\n\t\tmaxRange=15400;\n\t\ttimeToLive=100;\n\t\tcost=900;\n"
+                             "\t\tsoundHit[]={\"Explosions\\expl4\",250,1};\n\t};\n";
                     // the helicopters' decoy flares (Helicopter::DropFlares): thrown clear,
                     // burning bright for 6 s, falling slowly, a thin white trail
                     stock << "\tclass GR_HeliFlare: Flare\n"
