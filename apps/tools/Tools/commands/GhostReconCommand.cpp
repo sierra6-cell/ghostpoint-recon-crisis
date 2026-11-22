@@ -17572,6 +17572,10 @@ const char* ArmourPenetrationAmmo =
     // start, half see-through, swelling over 4 s and thinning out over 9,
     // rising slowly, grey rather than white
     "\tclass GrenadeHand: Grenade\n\t{\n\t};\n"
+    // (the 40 mm parachute flares, the M583A1's: lit at the top of their arc, about
+    // 200 m up, burning 40 s; the campaign's illumination rounds too, their
+    // candles their own: IlluminatingShell::SetCandle)
+    "\tclass Flare: Grenade\n\t{\n\t\tillumAtApex=1;\n\t\tillumTime=40;\n\t};\n"
     "\tclass SmokeShell: GrenadeHand\n\t{\n\t\tclass Smoke\n\t\t{\n\t\t\tinterval=0.08;\n\t\t\tcloudletDuration=7;\n"
     "\t\t\tcloudletAnimPeriod=1;\n\t\t\tcloudletSize=1;\n\t\t\tcloudletAlpha=0.45;\n\t\t\tcloudletGrowUp=4;\n"
     "\t\t\tcloudletFadeIn=0.4;\n\t\t\tcloudletFadeOut=9;\n\t\t\tcloudletAccY=-0.12;\n\t\t\tcloudletMinYSpeed=0;\n"

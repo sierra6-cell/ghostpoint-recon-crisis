@@ -339,7 +339,10 @@ protected:
 	float _burnTime = 15;
 	// (a decoy flare's: lit illumDelay s out, as bright as lightBrightness,
 	// falling as litFriction lets it, trailing its Smoke class)
-	float _illumDelay = 2, _brightness = 2, _litFriction = -0.2f, _age = 0;
+	// (under its parachute: about 3 m/s, litFriction -1.1; some spiralling as
+	// they come down, a few metres across, slowly, all drifting with the wind)
+	float _illumDelay = 2, _brightness = 2, _litFriction = -1.1f, _age = 0;
+	float _spiral = 0, _spiralTurn = 0, _spiralAt = 0;
 	bool _hasTrail = false;
 	SmokeSource _trail;
 
@@ -348,6 +351,8 @@ public:
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 
 	void SetLight( ColorVal color );
+	// (a candle of its own: the campaign's illumination missions, an artillery round's)
+	void SetCandle( float burnTime, float brightness ) {_burnTime=burnTime; _brightness=brightness;}
 
 	NetworkMessageType GetNMType(NetworkMessageClass cls) const override;
 

@@ -2436,7 +2436,14 @@ IlluminatingShell::IlluminatingShell(EntityAI* parent, const AmmoType* type)
         _timeToLive = _illumDelay + _burnTime;
     }
     _brightness = cls.FindEntry("lightBrightness") ? static_cast<float>(cls >> "lightBrightness") : 2.0f;
-    _litFriction = cls.FindEntry("litFriction") ? static_cast<float>(cls >> "litFriction") : -0.2f;
+    _litFriction = cls.FindEntry("litFriction") ? static_cast<float>(cls >> "litFriction") : -1.1f; // (about 3 m/s)
+    // (some of them spiral as they come down: a few metres across, a turn in 6 to 12 s)
+    if (GRandGen.RandomValue() < 0.45f)
+    {
+        _spiral = 1.0f + 2.5f * GRandGen.RandomValue();
+        _spiralTurn = (GRandGen.RandomValue() < 0.5f ? 1.0f : -1.0f) * 2 * H_PI / (6.0f + 6.0f * GRandGen.RandomValue());
+        _spiralAt = GRandGen.RandomValue() * 2 * H_PI;
+    }
     if (const ParamEntry* trail = cls.FindEntry("Smoke"))
     {
         _trail.Load(*trail);
@@ -2489,6 +2496,21 @@ void IlluminatingShell::Simulate(float deltaT, SimulationImportance prec)
             GWorld->AddScript(script);
             GWorld->SimulateScripts();
         }
+    }
+    // under its parachute (a parachute's slow fall, not a decoy's): drifting
+    // with the wind, and some of them swinging round as they come down
+    if (_light && _litFriction < -0.5f)
+    {
+        Vector3 horizontal = GLandscape ? GLandscape->GetWind() : VZero;
+        horizontal[1] = 0;
+        if (_spiral > 0)
+        {
+            _spiralAt += _spiralTurn * deltaT;
+            horizontal += Vector3(-std::sin(_spiralAt), 0, std::cos(_spiralAt)) * (_spiral * std::fabs(_spiralTurn));
+        }
+        const float k = std::min(deltaT * 1.5f, 1.0f);
+        _speed[0] += (horizontal[0] - _speed[0]) * k;
+        _speed[2] += (horizontal[2] - _speed[2]) * k;
     }
     float fade = GRandGen.PlusMinus(0.8, 0.2);
     if (_light)
