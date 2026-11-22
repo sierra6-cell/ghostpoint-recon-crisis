@@ -21,6 +21,8 @@ add_executable(PoseidonTools
     commands/ModelCommand.hpp
     commands/ImageCommand.cpp
     commands/ImageCommand.hpp
+    commands/ImageHeightmap.cpp
+    commands/ImageHeightmap.hpp
     commands/PboCommand.cpp
     commands/PboCommand.hpp
     commands/TerrainCommand.cpp
