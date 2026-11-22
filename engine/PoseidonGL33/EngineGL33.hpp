@@ -1,5 +1,7 @@
 #ifdef _MSC_VER
 #pragma once
+
+#include <unordered_map>
 #endif
 
 #ifndef __ENGINE_GL33_HPP
@@ -751,6 +753,9 @@ class EngineGL33 : public Engine
     bool _shadowReceive = false;                   // this frame's lit draws sample the shadow map
     // draws that take no sun shadow (the sky, unfogged overlays) switch it off
     void SetShadowReceive(bool receive);
+    // relief read from the bound texture's brightness (0 = flat), by GL handle
+    void SetBumpStrength(float strength);
+    std::unordered_map<unsigned, float> _bumpByHandle;
 
     void GetZCoefs(float& zAdd, float& zMult) override;
     void SetBias(int bias) override;
@@ -994,7 +999,7 @@ class EngineGL33 : public Engine
     void UploadVSSway(const float draw[4], const float scene[28]);
     // grass: a program of its own vertex shader with the lit pixel shader, and
     // the pixel shader's constants kept round its draws
-    static constexpr int kPSConstantFloats = 112;
+    static constexpr int kPSConstantFloats = 116;
     unsigned LinkWithNormalPixelShader(const char* vsSource, const char* name);
     void SavePSConstants(float out[kPSConstantFloats]) const;
     void LoadPSConstants(const float in[kPSConstantFloats]);

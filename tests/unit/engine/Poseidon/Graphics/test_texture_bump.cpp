@@ -1,0 +1,32 @@
+#include <catch2/catch_test_macros.hpp>
+#include <Poseidon/Graphics/Textures/TextureBump.hpp>
+
+using Poseidon::TextureBump::StrengthForTexture;
+
+TEST_CASE("Plain surfaces get relief from their own brightness", "[Graphics][TextureBump]")
+{
+    // plain-painted vehicles, buildings, wood, concrete
+    CHECK(StrengthForTexture("t72\\t72_body.paa", false) > 0);
+    CHECK(StrengthForTexture("data\\beton.pac", false) > 0);
+    CHECK(StrengthForTexture("data\\zed_cihla.pac", false) > 0);
+    // ground: gentler
+    CHECK(StrengthForTexture("eden\\tn.paa", false) > 0);
+    CHECK(StrengthForTexture("eden\\tnsztnsz.paa", false) < StrengthForTexture("t72\\t72_body.paa", false));
+}
+
+TEST_CASE("Paint, faces, sky and see-through stay flat", "[Graphics][TextureBump]")
+{
+    CHECK(StrengthForTexture("m1\\m1_camo.paa", false) == 0);
+    CHECK(StrengthForTexture("data\\nato_znak.paa", false) == 0);
+    CHECK(StrengthForTexture("data\\hlava_01.pac", false) == 0);
+    CHECK(StrengthForTexture("data\\obloha.pac", false) == 0);
+    CHECK(StrengthForTexture("data\\voda.pac", false) == 0);
+    CHECK(StrengthForTexture("data\\uh60_sklo.paa", false) == 0);
+    CHECK(StrengthForTexture("sights\\sight_law.png", false) == 0);
+    CHECK(StrengthForTexture("data\\budik_rychlost.paa", false) == 0);
+    // alpha: leaves, decals, fences
+    CHECK(StrengthForTexture("data\\list_dub.paa", true) == 0);
+    // generated pictures
+    CHECK(StrengthForTexture("#pip", false) == 0);
+    CHECK(StrengthForTexture("", false) == 0);
+}

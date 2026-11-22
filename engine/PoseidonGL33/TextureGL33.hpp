@@ -93,6 +93,7 @@ class TextureGL33 : public Texture
     SurfaceInfoGL33 _smallSurface; // small GPU texture
 
     signed char _alphaClass = -1; // cached GetAlphaClass() verdict (-1 = not computed)
+    mutable float _bump = -1;     // cached TextureBump strength (-1 = not computed)
 
     signed char _largestUsed;
     signed char _smallLoaded;

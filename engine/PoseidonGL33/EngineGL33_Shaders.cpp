@@ -267,6 +267,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
     vec4 thermal;      // c27: FLIR {heat, on, 0, 0}
+    vec4 bumpCtl;      // c28: {relief strength (0 = flat), 0, 0, 0}
 };
 
 uniform sampler2D tex0;
@@ -358,6 +359,33 @@ void main() {
     }
     // the sun lit per pixel: interpolated normal, shadowed
     vec3 nrm = normalize(vNormal);
+    // relief from the texture's own brightness (dark = dents), lit by the
+    // sun: the height's screen gradient bends the normal (Mikkelsen's
+    // surface-gradient bump mapping, no tangents needed)
+    vec2 bumpDx = dFdx(vUV0), bumpDy = dFdy(vUV0);
+    vec3 bumpSx = dFdx(vWorldRel), bumpSy = dFdy(vWorldRel);
+    if (bumpCtl.x > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
+        vec2 tsz = vec2(textureSize(tex0, 0));
+        vec2 dxT = bumpDx * tsz, dyT = bumpDy * tsz;
+        float lod = max(0.0, 0.5 * log2(max(max(dot(dxT, dxT), dot(dyT, dyT)), 1e-8)));
+        float mipTexel = exp2(lod);
+        vec2 stepUV = mipTexel / tsz;
+        const vec3 W = vec3(0.30, 0.59, 0.11);
+        float h0 = dot(textureGrad(tex0, vUV0, bumpDx, bumpDy).rgb, W);
+        float hu = dot(textureGrad(tex0, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).rgb, W);
+        float hv = dot(textureGrad(tex0, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).rgb, W);
+        vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
+        vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
+        float texelW = length(bumpSx) / max(length(dxM), 1e-4); // metres a mip texel
+        float k = bumpCtl.x * texelW;
+        float dBs = dot(g, dxM) * k, dBt = dot(g, dyM) * k;
+        vec3 r1 = cross(bumpSy, nrm), r2 = cross(nrm, bumpSx);
+        float det = dot(bumpSx, r1);
+        if (abs(det) > 1e-12) {
+            vec3 grad = sign(det) * (dBs * r1 + dBt * r2);
+            nrm = normalize(abs(det) * nrm - grad);
+        }
+    }
     vec4 lc = vec4(clamp(vColor.rgb + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
     // No gl_FragDepth — opaque draws use DepthMode::Normal (stencil
     // ALWAYS+REPLACE 0).  Even if early-Z fires the stencil write
@@ -423,6 +451,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
     vec4 thermal;      // c27: FLIR {heat, on, 0, 0}
+    vec4 bumpCtl;      // c28: {relief strength (0 = flat), 0, 0, 0}
 };
 
 uniform sampler2D tex0;
@@ -515,6 +544,33 @@ void main() {
     }
     // the sun lit per pixel: interpolated normal, shadowed
     vec3 nrm = normalize(vNormal);
+    // relief from the texture's own brightness (dark = dents), lit by the
+    // sun: the height's screen gradient bends the normal (Mikkelsen's
+    // surface-gradient bump mapping, no tangents needed)
+    vec2 bumpDx = dFdx(vUV0), bumpDy = dFdy(vUV0);
+    vec3 bumpSx = dFdx(vWorldRel), bumpSy = dFdy(vWorldRel);
+    if (bumpCtl.x > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
+        vec2 tsz = vec2(textureSize(tex0, 0));
+        vec2 dxT = bumpDx * tsz, dyT = bumpDy * tsz;
+        float lod = max(0.0, 0.5 * log2(max(max(dot(dxT, dxT), dot(dyT, dyT)), 1e-8)));
+        float mipTexel = exp2(lod);
+        vec2 stepUV = mipTexel / tsz;
+        const vec3 W = vec3(0.30, 0.59, 0.11);
+        float h0 = dot(textureGrad(tex0, vUV0, bumpDx, bumpDy).rgb, W);
+        float hu = dot(textureGrad(tex0, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).rgb, W);
+        float hv = dot(textureGrad(tex0, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).rgb, W);
+        vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
+        vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
+        float texelW = length(bumpSx) / max(length(dxM), 1e-4); // metres a mip texel
+        float k = bumpCtl.x * texelW;
+        float dBs = dot(g, dxM) * k, dBt = dot(g, dyM) * k;
+        vec3 r1 = cross(bumpSy, nrm), r2 = cross(nrm, bumpSx);
+        float det = dot(bumpSx, r1);
+        if (abs(det) > 1e-12) {
+            vec3 grad = sign(det) * (dBs * r1 + dBt * r2);
+            nrm = normalize(abs(det) * nrm - grad);
+        }
+    }
     vec4 lc = vec4(clamp(vColor.rgb + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
     // No gl_FragDepth — see PSNormal.
     vec4 t0 = texture(tex0, vUV0);
@@ -926,7 +982,7 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
 }
 
 static float s_vsShadow[332] = {}; // 83 vec4 slots — through SlotLightVP (c66-c69), the sway's (c70-c76), the hot spots' (c77-c82)
-static float s_psShadow[112] = {}; // 28 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
+static float s_psShadow[116] = {}; // 28 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
 
 static GLuint s_vsUBO = 0;
 static GLuint s_worldUBO = 0;
@@ -1505,6 +1561,15 @@ void EngineGL33::SetShadowReceive(bool receive)
     if (s_psShadow[2 * 4] != want)
     {
         s_psShadow[2 * 4] = want;
+        FlushPSConstants();
+    }
+}
+
+void EngineGL33::SetBumpStrength(float strength)
+{
+    if (s_psShadow[28 * 4] != strength)
+    {
+        s_psShadow[28 * 4] = strength;
         FlushPSConstants();
     }
 }

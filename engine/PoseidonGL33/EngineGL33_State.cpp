@@ -8,6 +8,7 @@
 #include <Poseidon/Graphics/Core/GLPipelineState.hpp>
 #include <Poseidon/Graphics/Core/GLSampler.hpp>
 #include <Poseidon/Graphics/Shared/RenderDocCapture.hpp>
+#include <Poseidon/Graphics/Textures/TextureBump.hpp>
 #include <Poseidon/Graphics/Rendering/ValidateRenderPassDescriptor.hpp>
 
 #include <glad/gl.h>
@@ -668,6 +669,24 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
     _currentDrawItem.backendTextureHandle = handle;
 
     GL33Bind::Tex2D(0, handle);
+
+    // relief from the texture's brightness (see TextureBump), kept by handle
+    // so queued draws (EmitDraw) find it again
+    float bump = 0;
+    if (tex && handle == tex->GetHandle() && tex->_initialized)
+    {
+        if (tex->_bump < 0)
+        {
+            const char* name = tex->GetName();
+            tex->_bump = Poseidon::TextureBump::StrengthForTexture(name ? name : "", tex->IsAlpha());
+        }
+        bump = tex->_bump;
+    }
+    if (bump > 0)
+        _bumpByHandle[handle] = bump;
+    else if (!_bumpByHandle.empty())
+        _bumpByHandle.erase(handle);
+    SetBumpStrength(bump);
 
     const Poseidon::render::Backend backend = spec.backend;
     constexpr Poseidon::render::Backend mtMask = Poseidon::render::Backend::DetailTexture |
