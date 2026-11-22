@@ -18093,7 +18093,7 @@ def own_part(ob):
         "load_round" if n == "tow_missile" else "fired_round" if n == "tow_missile_fired" else \
         n if n.startswith("drop_") else \
         "recoil" if n == "barrel" else "breech" if n == "breech" else \
-        "piston_inner" if n.startswith("piston_inner") else "piston_outer" if n.startswith("piston_outer") else "")
+        "piston_inner" if n.startswith("piston_inner") else "piston_outer" if n.startswith("piston_outer") else ""
 top = max([(ob.matrix_world @ v.co).z for ob in bpy.context.scene.objects if ob.type == 'MESH' and is_tripod(ob) for v in ob.data.vertices] or [1.0])
 def turn(x, y):
     return (y, -x) if axis == "+X" else (-x, -y)
