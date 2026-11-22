@@ -1,6 +1,8 @@
 
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/World/Entities/Vehicles/Transport.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
@@ -1172,35 +1174,96 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
         {
             UserAction action;
             const char* what;
+            const char* key = nullptr; // (its keys written out, several actions': "WASD")
         };
-        Hint hints[6];
+        Hint hints[10];
         int n = 0;
+        auto add = [&](UserAction action, const char* what, const char* key = nullptr)
+        {
+            if (n < 10)
+            {
+                hints[n++] = {action, what, key};
+            }
+        };
+        // only what is particular to where he is and what he holds (Yev 11-22):
+        // on foot nothing but his weapon's IR laser; in a vehicle that seat's,
+        // that sight's, that aircraft's own keys
         if (onFoot)
         {
-            hints[n++] = {UAOptics, cam == CamGunner ? "Leave sights" : "Aim down sights"};
-            if (cam == CamGunner)
+            const int slot = vehicle->SelectedWeapon();
+            const WeaponType* weapon =
+                slot >= 0 && slot < vehicle->NMagazineSlots() ? vehicle->GetMagazineSlot(slot)._weapon : nullptr;
+            if (weapon && weapon->_laser)
             {
-                hints[n++] = {UALockTarget, "Zoom (hold)"};
+                add(UAHeadlights, "IR laser");
             }
-            hints[n++] = {UAReloadMagazine, "Reload"};
-            hints[n++] = {UAToggleWeapons, "Next weapon"};
-            hints[n++] = {UAHandgun, "Pistol"};
         }
         else
         {
-            hints[n++] = {UAOptics, cam == CamGunner ? "Leave sight" : "Sight"};
-            hints[n++] = {UAToggleWeapons, "Next weapon"};
-            if (cam == CamGunner)
+            Transport* seat = dyn_cast<Transport>(vehicle);
+            const ParamEntry* par = vehicle->GetType()->_par;
+            const bool gunner = unit == vehicle->GunnerUnit();
+            const bool pilot = unit == vehicle->PilotUnit();
+            const bool commander = unit == vehicle->CommanderUnit() && !gunner;
+            const bool sight = cam == CamGunner;
+            const bool ihadss = pilot && par && par->FindEntry("pilotIhadss");
+            add(UAOptics, ihadss && !sight ? "IHADSS" : sight ? "Leave sight" : "Sight");
+            if (sight && gunner)
             {
-                hints[n++] = {UAZoomIn, "Zoom in"};
+                // (a static weapon: its aim nudged finely)
+                if (vehicle->GetType()->GetMaxSpeed() < 2)
+                {
+                    add(UAMoveForward, "Fine aim", "WASD");
+                }
+                if (vehicle->HasDirectTelescope())
+                {
+                    add(UAHeadlights, "Direct / indirect sight");
+                }
+                else if (vehicle->HeliGunnerSight())
+                {
+                    add(UAHeadlights, "Lase, hold on target");
+                }
+                else if (vehicle->CanLase())
+                {
+                    add(UAHeadlights, "Lase range");
+                }
+                if (vehicle->HasFireControl())
+                {
+                    add(UASightRangeUp, "Range", "Wheel");
+                }
             }
-            // (a howitzer's gunner: his direct-fire telescope and back)
-            if (cam == CamGunner && vehicle->HasDirectTelescope())
+            if (pilot && par && par->FindEntry("pilotSightLock"))
             {
-                hints[n++] = {UAHeadlights, "Direct / indirect sight"};
+                add(UAHeadlights, par->FindEntry("pilotSightLockView") ? "Lock seeker / release" : "Lock sight / release");
             }
-            hints[n++] = {UANightVision, "Night / thermal"};
-            hints[n++] = {UAAction, "Action menu"};
+            if (pilot && dyn_cast<Helicopter>(vehicle))
+            {
+                add(UASlow, "Flares");
+            }
+            if (ihadss)
+            {
+                add(UANightVision, "PNVS");
+            }
+            else if (GWorld->ThermalAvailable() || GWorld->NightSightAvailable())
+            {
+                add(UANightVision, GWorld->ThermalAvailable() ? "Thermal" : "Night channel");
+            }
+            if (commander && seat && seat->CommanderGunSlot() >= 0)
+            {
+                if (seat->CommanderGunTurnedIn())
+                {
+                    add(UASlow, seat->AtCommanderGun(unit) ? "Back to commanding" : "To the machine gun");
+                }
+                if (seat->AtCommanderGun(unit))
+                {
+                    add(UAToggleWeapons, "Rate of fire");
+                }
+            }
+            if (sight && (gunner || commander))
+            {
+                add(UAZoomIn, "Zoom");
+            }
+            add(UAAction, "Action menu");
         }
         const float size = 0.026f, lineH = 0.03f;
         const PackedColor keyColor(Color(1.0f, 0.85f, 0.45f, 0.85f)), textColor(Color(0.85f, 0.9f, 0.85f, 0.7f));
@@ -1217,7 +1280,7 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
                                                            InputContext::Infantry};
             const InputContext* contexts = onFoot ? onFootContexts : vehicleContexts;
             const int nContexts = onFoot ? 1 : 7;
-            for (int c = 0; c < nContexts && code < 0; c++)
+            for (int c = 0; c < nContexts && code < 0 && !hints[i].key; c++)
             {
                 for (const InputCode& bound : InputSubsystem::Instance().GetProfile(contexts[c]).GetBindings(hints[i].action))
                 {
@@ -1228,7 +1291,7 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
                     }
                 }
             }
-            if (code < 0)
+            if (code < 0 && !hints[i].key)
             {
                 const AutoArray<int>& keys = InputSubsystem::Instance().GetUserKeys(hints[i].action);
                 if (keys.Size() == 0)
@@ -1237,7 +1300,7 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
                 }
                 code = keys[0];
             }
-            const RString key = RString("[") + GetKeyName(code) + RString("]");
+            const RString key = RString("[") + (hints[i].key ? RString(hints[i].key) : GetKeyName(code)) + RString("]");
             const float wText = GEngine->GetTextWidth(size, _font24, hints[i].what);
             const float wKey = GEngine->GetTextWidth(size, _font24, key);
             const float right = 0.985f;
