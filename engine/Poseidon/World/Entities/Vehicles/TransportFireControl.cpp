@@ -2222,6 +2222,63 @@ void Transport::DrawMortarSight(float w, float h, float perRad)
     }
 }
 
+// A howitzer's direct-fire telescope (the M198's M138, the D-30's OP4M-45):
+// looking along the tube, its crosshair laid on the target; the deflection
+// marks every 5 mils either way for the lead, the range set on its scale
+// (the tube raised by it, the full charge) and the round loaded.
+void Transport::DrawHowitzerTelescope(float w, float h, float perRad)
+{
+    const float sm = perRad * 6.2831853f / 6400.0f;
+    const float cx = w * 0.5f, cy = h * 0.5f, R = h * 0.42f;
+    {
+        const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+        const PackedColor black(Color(0, 0, 0, 1));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, 0, w, cy - R));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, cy + R, w, h - cy - R));
+        const float band = 3;
+        for (float y = cy - R; y < cy + R; y += band)
+        {
+            const float dy = std::fabs(y + band * 0.5f - cy);
+            const float half = std::sqrt(std::max(R * R - dy * dy, 0.0f));
+            GEngine->Draw2D(mip, black, Rect2DAbs(0, y, cx - half, band));
+            GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
+        }
+    }
+    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
+    const PackedColor ink(dusk ? Color(0.95f, 0.5f, 0.2f, 1) : Color(0.03f, 0.03f, 0.03f, 1));
+    auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
+    // the crosshair: the horizontal hair whole, the vertical one up from below
+    // to the aiming point and down from above to a gap over it
+    line(cx - R, cy, cx + R, cy);
+    line(cx, cy, cx, cy + R);
+    line(cx, cy - R, cx, cy - 12 * sm);
+    for (int m = -50; m <= 50; m += 5)
+    {
+        if (m == 0)
+        {
+            continue;
+        }
+        const float tall = (m % 10 == 0 ? 2.0f : 1.0f) * sm;
+        line(cx + m * sm, cy - tall, cx + m * sm, cy);
+    }
+    // the settings
+    const int slot = SelectedWeapon();
+    const Magazine* magazine =
+        slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+    char text[96];
+    snprintf(text, sizeof(text), "DIRECT FIRE   RANGE %4.0f M", _fcDirectRange);
+    const float lh = 1.8f * sm, lw = lh * 0.55f;
+    float width = static_cast<float>(strlen(text)) * lw * 1.45f;
+    DrawLabel(cx - width * 0.5f, cy + R * 0.72f, lw, lh, text, ink);
+    if (magazine && magazine->_type)
+    {
+        snprintf(text, sizeof(text), "%s  %d", static_cast<const char*>(magazine->_type->GetDisplayName()),
+                 magazine->_ammo);
+        width = static_cast<float>(strlen(text)) * lw * 1.45f;
+        DrawLabel(cx - width * 0.5f, cy + R * 0.72f + lh * 1.8f, lw, lh, text, ink);
+    }
+}
+
 // The commander's machine gun's collimator (the NSVT's K10-T): an orange dot
 // and the rings a crossing aircraft is led by (the inner for a slow one, the
 // outer a fast), seen against the sky.
@@ -5213,6 +5270,11 @@ void Transport::DrawFireControl()
     }
     if (Type()->_fireControl == 10)
     {
+        if (_fcDirect && HasDirectTelescope())
+        {
+            DrawHowitzerTelescope(w, h, perRad);
+            return;
+        }
         DrawMortarSight(w, h, perRad);
         return;
     }
@@ -5231,10 +5293,12 @@ void Transport::DrawFireControl()
 namespace Poseidon
 {
 // The player gunner in the TOW's ITAS (fireControl 6): looking at its display,
-// none of the launcher (its eye inside the sight's housing) in the picture
+// none of the launcher (its eye inside the sight's housing) in the picture;
+// a howitzer's gunner at his sights likewise, the cradle and shield beside
+// his eye not across his view
 bool Transport::HidesSelfInOptics() const
 {
-    if (Type()->_fireControl != 6)
+    if (Type()->_fireControl != 6 && !HasDirectTelescope())
     {
         return false;
     }

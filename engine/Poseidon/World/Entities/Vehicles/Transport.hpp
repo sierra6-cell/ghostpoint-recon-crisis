@@ -1194,6 +1194,15 @@ protected:
 	virtual int MortarCharge() const { return -1; }
 	virtual float MortarFlightTime() const { return -1; }
 	virtual float MortarSplashIn() const { return -1000; }
+	// a howitzer's direct-fire telescope (fire control 10 at low angle: the
+	// M198's M138, the D-30's OP4M-45), the lights key in its gunner's sight
+	// changing to it and back: the gun laid on what the crosshair is on, raised
+	// by the range set on the telescope's scale, the full charge
+	bool HasDirectTelescope() const override { return false; }
+	void ToggleDirectTelescope() override { _fcDirect = HasDirectTelescope() && !_fcDirect; }
+	bool _fcDirect = false;
+	float _fcDirectRange = 0;
+	void DrawHowitzerTelescope(float w, float h, float perRad);
 	void DrawPilotSight();
 	// The AH-64's pilot's IHADSS (config pilotIhadss: 1 the A's, 2 the D's), its
 	// symbology over his view (World::IhadssOn, the optics key): heading,

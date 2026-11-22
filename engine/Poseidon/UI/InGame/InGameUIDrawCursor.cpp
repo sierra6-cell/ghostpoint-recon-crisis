@@ -1194,6 +1194,11 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             {
                 hints[n++] = {UAZoomIn, "Zoom in"};
             }
+            // (a howitzer's gunner: his direct-fire telescope and back)
+            if (cam == CamGunner && vehicle->HasDirectTelescope())
+            {
+                hints[n++] = {UAHeadlights, "Direct / indirect sight"};
+            }
             hints[n++] = {UANightVision, "Night / thermal"};
             hints[n++] = {UAAction, "Action menu"};
         }

@@ -979,6 +979,13 @@ void EntityAI::SimulateWeaponActivity(float deltaT, SimulationImportance prec)
             LaseRange();
         }
     }
+    // a howitzer's gunner in his sight: the lights key to his direct-fire
+    // telescope and back to his panoramic sight
+    if (unit && unit == GunnerUnit() && GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this &&
+        !GWorld->GetCameraEffect() && HasDirectTelescope() && InputSubsystem::Instance().GetActionToDo(UAHeadlights))
+    {
+        ToggleDirectTelescope();
+    }
     if (unit && unit == CommanderUnit() && !unit->IsInCargo() && !GWorld->GetCameraEffect())
     {
         if (InputSubsystem::Instance().GetActionToDo(UAHeadlights))

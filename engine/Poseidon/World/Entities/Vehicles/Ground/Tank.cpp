@@ -244,7 +244,7 @@ void Tank::LimitCursorHard(CameraType camType, Vector3& dir) const
                 saturate(relDir[1], minY, maxY);
                 dir = DirectionModelToWorld(relDir);
             }
-            else if (person == _gunner && Type()->_highAngle)
+            else if (person == _gunner && LaidByRange())
             {
                 // (a mortar: his sight looks level, the tube laid by the range)
                 Vector3 relDir = DirectionWorldToModel(dir);
@@ -290,7 +290,7 @@ void Tank::LimitCursorHard(CameraType camType, Vector3& dir) const
 
 float Tank::MortarSplashIn() const
 {
-    return Type()->_highAngle && _splashAt >= 0 ? _splashAt - Glob.time.toFloat() : -1000;
+    return LaidByRange() && _splashAt >= 0 ? _splashAt - Glob.time.toFloat() : -1000;
 }
 
 // (the M1s' cupola sight, turned in: under its M2's line, out of the gun's way)
@@ -336,7 +336,7 @@ Matrix4 Tank::InsideCamera(CameraType camType) const
     }
     Matrix4 transf = base::InsideCamera(camType);
     // (a mortar's sight: on the tube, but kept level as it elevates)
-    if (camType == CamGunner && Type()->_highAngle)
+    if (camType == CamGunner && LaidByRange())
     {
         Vector3 dir = transf.Direction();
         dir[1] = 0;

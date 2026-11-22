@@ -930,6 +930,9 @@ class EntityAI: public Entity
 	// (the lights key lases in the gunner's sight: a fire control's, an AH-1F's)
 	virtual bool CanLase() const {return HasFireControl();}
 	virtual bool LaseRange() {return false;}
+	// (a howitzer's gunner: the lights key to his direct-fire telescope and back, Transport)
+	virtual bool HasDirectTelescope() const {return false;}
+	virtual void ToggleDirectTelescope() {}
 	virtual void DrawFireControl() {}
 	// (an attack helicopter's gunner's sight: lase and hold it on the ground)
 	virtual bool HeliGunnerSight() const {return false;}

@@ -362,11 +362,16 @@ class Tank: public TankOrCar
 	Matrix4 InsideCamera(CameraType camType) const override;
 	// (a mortar: the high-angle elevation, radians, for a point `range` m off
 	// and `dy` m above its muzzle, by its round's speed and drag; < 0: out of
-	// its reach)
+	// its reach; a howitzer's on the low-angle branch, below 45 degrees)
 	float HighAngleElevation(int weapon, float range, float dy) const;
 	float ShellInitSpeed(int weapon, float speed) const override;
-	int MortarCharge() const override { return Type()->_highAngle ? _charge : -1; }
-	float MortarFlightTime() const override { return Type()->_highAngle ? _flightTime : -1; }
+	// (a howitzer: fire control 10 at low angle, its direct-fire telescope)
+	bool HasDirectTelescope() const override { return Type()->_fireControl == 10 && !Type()->_highAngle; }
+	// (laid by the range set, the sight kept level: a mortar; a howitzer but
+	// through its direct-fire telescope)
+	bool LaidByRange() const { return Type()->_highAngle || (HasDirectTelescope() && !_fcDirect); }
+	int MortarCharge() const override { return LaidByRange() ? _charge : -1; }
+	float MortarFlightTime() const override { return LaidByRange() ? _flightTime : -1; }
 	float MortarSplashIn() const override;
 
 	float OutsideCameraDistance( CameraType camType ) const override {return 25;}
