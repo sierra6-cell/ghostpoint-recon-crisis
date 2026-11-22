@@ -370,7 +370,7 @@ SmokeSourceVehicle::SmokeSourceVehicle(LODShapeWithShadow* shape, float density,
     _embers.SetInterval(EffectTuning::EmberInterval);
     _embers.SetTimes(0.5f, 0.5f);
     _embers.SetFades(0.2f, 0.05f, 0.4f);
-    _embers.SetClimbRate(0.5f, 0.0f, 3.0f);
+    _embers.SetClimbRate(0.0f, 0.0f, 0.0f); // (standing where they burn, not drifting up)
 }
 
 void SmokeSourceVehicle::Sound(bool inside, float deltaT) {}
@@ -2248,7 +2248,7 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
             _fire.SetColor(EffectTuning::BlastCoreTint);
             Cloudlet* core = _fire.Drop(pos, Speed());
             core->SetGrowUp(growUp, coreSize);
-            GBigBlast = BigBlast(_exSize);
+            GBigBlast = _big;
             GLOB_WORLD->AddCloudlet(core);
             GBigBlast = false;
             _fire.SetTimes(duration, animPeriod);
@@ -2266,7 +2266,7 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
     {
         if (_fire.Active())
         {
-            GBigBlast = BigBlast(_exSize);
+            GBigBlast = _big;
             _fire.Simulate(Position(), Speed(), _exSize * 0.7, deltaT);
             GBigBlast = false;
         }

@@ -468,6 +468,10 @@ class Explosion: public Vehicle
 	typedef Vehicle base;
 
 	float _exSize;
+	bool _big = false; // (a heavy shell's: its flash turning into fire and smoke)
+	public:
+	void SetBig( bool big ) {_big=big;}
+	private:
 	WeaponCloudsSource _fire;
 	bool _coreDone = false; // the flash's core drawn (and the flash lifted off the ground)
 	bool _soundDone;

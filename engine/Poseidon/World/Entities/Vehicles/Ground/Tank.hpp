@@ -506,6 +506,11 @@ class Tank: public TankOrCar
 	float _mantleError = 0; // (rad up: the gun's lay off, its mantle struck)
 	int _fuelHits = 0;      // (the inside tanks')
 	float _fireLeft = 0;    // (s: fuel burning)
+	// (a wreck still burning after: out of its hatches, or where its turret
+	// stood; s left, -1 not yet lit)
+	float _wreckFireLeft = -1, _wreckFireNext = 0;
+	// (the parts that burn charred: once each)
+	bool _charredFire = false;
 	float _fireHurt = 0;    // (the hull's damage a second from it: inside, it spreads)
 	Vector3 _fireAt = VZero; // (model space)
 	float _fireNext = 0;

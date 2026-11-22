@@ -118,6 +118,27 @@ void Flame(Vector3Par pos, Vector3Par vel, float size)
     GLOB_WORLD->AddCloudlet(flame);
 }
 
+// A flame burning where it is (a fire on the hull, a wreck's): the flame sheet
+// standing on the spot, not drifting up; its own flicker its only motion
+void SteadyFlame(Vector3Par pos, Vector3Par vel, float size)
+{
+    static CloudletSource* flames = nullptr;
+    if (!flames)
+    {
+        flames = new CloudletSource(GLOB_SCENE->Preloaded(CloudletFire)); // (never freed, as the others)
+        flames->ResetTemperatureTable();
+        flames->SetColor(EffectTuning::EmberColor);
+        flames->SetAlpha(EffectTuning::EmberAlpha);
+        flames->SetTimes(0.7f, 0.7f);
+        flames->SetFades(0.15f, 0.1f, 0.4f);
+        flames->SetClimbRate(0.0f, 0.0f, 0.0f);
+    }
+    flames->SetSize(EffectTuning::EmberSize * size * (0.8f + 0.4f * GRandGen.RandomValue()));
+    Cloudlet* flame = flames->Drop(pos, vel);
+    flame->SetSideSpeed(0, 0, 4, 4);
+    GLOB_WORLD->AddCloudlet(flame);
+}
+
 void Spark(Vector3Par pos, Vector3Par vel)
 {
     Cloudlet* spark = Sparks().Drop(pos, vel);
@@ -371,7 +392,14 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
     {
         _fireLeft = inside ? 60.0f : GRandGen.Gauss(25.0f, 40.0f, 60.0f);
         _fireHurt = inside ? 1.0f / 50 : 0; // (inside it spreads: the tank lost in under a minute)
-        _fireAt = (c.min + c.max) * 0.5f;
+        // (burning on top of it, where the flames show; the hull round it charred)
+        _fireAt = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y(), (c.min.Z() + c.max.Z()) * 0.5f);
+        for (int i = 0; i < 6; i++)
+        {
+            const Vector3 at(c.min.X() + (c.max.X() - c.min.X()) * (-0.15f + 1.3f * GRandGen.RandomValue()), c.max.Y() + 0.8f,
+                             c.min.Z() + (c.max.Z() - c.min.Z()) * (-0.15f + 1.3f * GRandGen.RandomValue()));
+            AddHitMark(at, Vector3(0, -1, 0), 5); // (HitDecals::Scorch)
+        }
         if (SmokeSourceVehicle* smoke = new SmokeSourceOnVehicle(GLOB_SCENE->Preloaded(CloudletBasic), 1, 1.5f,
                                                                  nullptr, this, _fireAt))
         {
@@ -667,7 +695,17 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                 break;
             case Kind::Engine:
                 ChangeHit(type->_engineHit.GetIndex(), 1.0f);
-                note(c, "destroyed");
+                // (its fuel and oil alight more often than not: burning on the deck
+                // for a while, the tank not lost to it)
+                if (_fireLeft <= 0 && GRandGen.RandomValue() < 0.6f)
+                {
+                    fuelFire(c, false);
+                    note(c, "destroyed, on fire");
+                }
+                else
+                {
+                    note(c, "destroyed");
+                }
                 pen = 0; // (it stops the round)
                 break;
             case Kind::Transmission:
@@ -885,9 +923,9 @@ void Tank::SimulateComponents(float deltaT)
     {
         _fireLeft -= deltaT;
         const Vector3 at = PositionModelToWorld(_fireAt);
-        for (_fireNext -= deltaT; _fireNext <= 0; _fireNext += 0.07f)
+        for (_fireNext -= deltaT; _fireNext <= 0; _fireNext += 0.15f)
         {
-            Flame(at + Jitter(0.8f), Speed() + VUp * (1.5f + 2 * GRandGen.RandomValue()), 0.6f);
+            SteadyFlame(at + Jitter(0.6f), Speed(), 1.0f);
         }
         if (_fireHurt > 0)
         {
@@ -896,6 +934,45 @@ void Tank::SimulateComponents(float deltaT)
             if (now >= 1 && _cookOffLeft < 0)
             {
                 StartCookOff(0.5f, true); // (the fire reaching the ammunition)
+            }
+        }
+    }
+    // a wreck burning on, the flames standing where they burn: its turret
+    // gone, a big fire in the turret ring; still on, flames out of its hatches
+    if (IsDammageDestroyed() && _wreckFireLeft < 0)
+    {
+        _wreckFireLeft = GRandGen.Gauss(60.0f, 120.0f, 180.0f);
+    }
+    if (_wreckFireLeft > 0 && (_cookOffLeft < 0 || _cookOffAge > _cookOffStart[2] + 2))
+    {
+        _wreckFireLeft -= deltaT;
+        const float strength = floatMin(1.0f, _wreckFireLeft / 40.0f); // (dying down over its last 40 s)
+        const TankType* type = Type();
+        for (_wreckFireNext -= deltaT; _wreckFireNext <= 0; _wreckFireNext += 0.18f + 0.3f * (1 - strength))
+        {
+            if (TurretGone())
+            {
+                Vector3 ring = type->_mainTurret._yAxis;
+                for (const auto& c : type->_components)
+                {
+                    if (c.kind == Kind::TurretRing)
+                    {
+                        ring = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y(), (c.min.Z() + c.max.Z()) * 0.5f);
+                    }
+                }
+                SteadyFlame(PositionModelToWorld(ring) + Jitter(0.7f), Speed(), 2.4f * (0.4f + 0.6f * strength));
+            }
+            else
+            {
+                const Matrix4 turret = TurretTransform();
+                for (const char* point : {"osa_poklop_commander", "osa_poklop_gunner"})
+                {
+                    if (Shape* mem = _shape->MemoryLevel(); mem && mem->PointIndex(point) >= 0)
+                    {
+                        SteadyFlame(PositionModelToWorld(turret.FastTransform(_shape->MemoryPoint(point))) + Jitter(0.15f),
+                                    Speed(), 1.0f * (0.4f + 0.6f * strength));
+                    }
+                }
             }
         }
     }

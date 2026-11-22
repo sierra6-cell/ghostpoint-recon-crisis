@@ -1349,6 +1349,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                             size = EffectTuning::CannonFlashSize;
                         }
                         Explosion* explosion = new Explosion(nullptr, _parent, size);
+                        explosion->SetBig(BigBlast()); // (a heavy shell's: fire and smoke)
                         explosion->SetPosition(ePos);
                         GLOB_WORLD->AddAnimal(explosion);
                         GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
@@ -1439,6 +1440,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                             size = EffectTuning::CannonFlashSize;
                         }
                         Explosion* explosion = new Explosion(nullptr, _parent, size);
+                        explosion->SetBig(BigBlast()); // (a heavy shell's: fire and smoke)
                         explosion->SetPosition(exploPos);
                         GLOB_WORLD->AddAnimal(explosion);
                         GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
@@ -1480,6 +1482,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                            Type()->explosionScale;
                 }
                 Explosion* explosion = new Explosion(nullptr, _parent, size);
+                explosion->SetBig(BigBlast()); // (a heavy shell's: fire and smoke)
                 explosion->SetPosition(burst);
                 GLOB_WORLD->AddAnimal(explosion);
                 GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
@@ -2829,3 +2832,34 @@ void Poseidon::HitSparks(Vector3Par pos, Vector3Par travel, float count)
 {
     SparkBurst(pos, travel, count);
 }
+
+namespace Poseidon
+{
+// A heavy shell's burst (fire and smoke after the flash, not the flash alone):
+// artillery the campaign fires, or a mortar's or a howitzer's round (its class
+// or a base of it named for the mortar, the M198's M795); not a tank gun's HE
+bool Shot::BigBlast() const
+{
+    if (_bigBlast)
+    {
+        return true;
+    }
+    const ParamClass* ammo = (Pars >> "CfgAmmo").GetClassInterface();
+    const ParamClass* cls = Type()->GetParamEntry().GetClassInterface();
+    for (int guard = 0; cls && guard < 16; guard++)
+    {
+        std::string name = static_cast<const char*>(cls->GetName());
+        for (char& c : name)
+        {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        if (name.find("mortar") != std::string::npos || name.rfind("gr_m795", 0) == 0)
+        {
+            return true;
+        }
+        const char* base = cls->GetBaseName();
+        cls = base && ammo ? ammo->GetClass(base) : nullptr;
+    }
+    return false;
+}
+} // namespace Poseidon

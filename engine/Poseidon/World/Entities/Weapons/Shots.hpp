@@ -28,6 +28,11 @@ class Shot: public Vehicle
 	{
 		return static_cast<const AmmoType *>(GetNonAIType());
 	}
+	// (a heavy shell's burst, fire and smoke: artillery fired by the campaign,
+	// and by its ammunition, a mortar's or a howitzer's: BigBlastAmmo)
+	bool _bigBlast = false;
+	void SetBigBlast( bool big ) {_bigBlast=big;}
+	bool BigBlast() const;
 
 	bool OcclusionFire() const override {return false;}
 	bool OcclusionView() const override {return false;}

@@ -7069,6 +7069,11 @@ void FireRound(Pos at, Round round, bool mortar)
     shot->SetOrient(dir, std::fabs(dir.Y()) > 0.95f ? VForward : VUp);
     shot->SetSpeed(speed);
     shot->SetPosition(Vector3(at.x, ground + height, at.z));
+    // (the artillery's and the mortars' HE: a heavy shell's burst, fire and smoke)
+    if (Shot* fired = dynamic_cast<Shot*>(shot); fired && round == Round::HE)
+    {
+        fired->SetBigBlast(true);
+    }
     GLOB_WORLD->AddFastVehicle(shot);
 }
 
