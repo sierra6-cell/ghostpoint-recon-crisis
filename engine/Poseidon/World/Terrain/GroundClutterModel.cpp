@@ -71,19 +71,22 @@ constexpr float kPatchCell = 6.0f; // metres between the noise's lattice points
 // The stock islands' ground textures are named by their corners: 2-letter
 // codes, one ("tn") or four ("tnsztnsz", a blend). Each corner's ground:
 //   tn — grass (sound normalExt), sz — bare rock/scree (sound rock),
-//   pi — sand, pp/pl — fields, ls/le — forest floor, as — asphalt.
+//   pi/ps — sand, pp — fields, pl/ls/le — forest floor (pl: Everon XL's
+//   pine woods, sound forest), st/ss/sp — rock and scree, tv — grass,
+//   as — asphalt.
 // Unknown codes: -1 (let the sound environment decide).
 int CornerKind(const std::string& code)
 {
-    if (code == "tn" || code == "tr" || code == "lo")
+    if (code == "tn" || code == "tr" || code == "lo" || code == "tv")
         return static_cast<int>(Kind::Grass);
-    if (code == "pp" || code == "pl" || code == "po")
+    if (code == "pp" || code == "po")
         return static_cast<int>(Kind::Field);
-    if (code == "ls" || code == "le" || code == "lj")
+    if (code == "ls" || code == "le" || code == "lj" || code == "pl")
         return static_cast<int>(Kind::Forest);
     if (code == "hl" || code == "hn")
         return static_cast<int>(Kind::Dirt);
-    if (code == "sz" || code == "pi" || code == "sk" || code == "as" || code == "mo")
+    if (code == "sz" || code == "pi" || code == "ps" || code == "st" || code == "ss" || code == "sp" || code == "sk" ||
+        code == "as" || code == "mo")
         return static_cast<int>(Kind::None);
     return -1;
 }
@@ -160,6 +163,11 @@ Clutter ClassifySurface(std::string_view textureName, std::string_view soundEnv)
     if (name == "bpl")
     {
         return Make(Kind::None);
+    }
+    // Everon XL's airfield ground: dry, a few tufts
+    if (name == "hlp")
+    {
+        return Make(Kind::Dirt);
     }
     // (Czech names first: the stock islands' ground is named in Czech)
     if (HasAny(name, {"asfalt", "beton", "silnic", "cesta", "more", "pisek", "skal", "kamen", "sterk", "plaz",

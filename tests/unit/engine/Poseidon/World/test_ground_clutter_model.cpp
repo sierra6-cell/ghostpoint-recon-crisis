@@ -103,6 +103,16 @@ TEST_CASE("Everon's corner-coded grounds grow by their corners", "[world][clutte
     CHECK(half.height == Approx(tn.height));
     // the compounds' gravel floor is bare though it sounds like grass
     CHECK(ClassifySurface("eden\\bpl.paa", "normalExt").kind == Kind::None);
+    // Everon XL: pine-wood floor, rock/scree and sand codes, mixes by share
+    CHECK(ClassifySurface("eden\\pl.paa", "forest").kind == Kind::Forest);
+    CHECK(ClassifySurface("eden\\plplpltn.paa", "forest").kind == Kind::Forest);
+    CHECK(ClassifySurface("eden\\sttntntn.paa", "rock").kind == Kind::Grass);
+    CHECK(ClassifySurface("eden\\sttntntn.paa", "rock").density == Approx(0.7125f));
+    CHECK(ClassifySurface("eden\\tnssssss.paa", "normalExt").density == Approx(0.2375f));
+    CHECK(ClassifySurface("eden\\pstntntn.paa", "sand").kind == Kind::Grass);
+    CHECK(ClassifySurface("eden\\sp.paa", "rock").kind == Kind::None);
+    CHECK(ClassifySurface("eden\\tv.paa", "grass").kind == Kind::Grass);
+    CHECK(ClassifySurface("eden\\hlp.paa", "normalExt").kind == Kind::Dirt);
     // an unknown code: the sound decides
     CHECK(ClassifySurface("eden\\qq.paa", "normalExt").kind == Kind::Grass);
 }
