@@ -475,6 +475,28 @@ void SetupImageHeightmap(CLI::App& image)
                                                  : GuessGroup(tex);
                 p.strength = strength >= 0.0f ? strength : GroupStrength(p.group);
                 p.slope = slope > 0.0f ? slope : (p.group == Group::Ground ? 0.5f : 1.0f);
+                // work at the size the map will be written at (see below): a
+                // 2048 texture is halved first, which is also 4x faster
+                while (static_cast<size_t>(img.width) * img.height * 4 >= (size_t{1} << 24) && img.width > 1 &&
+                       img.height > 1)
+                {
+                    const int nw = img.width / 2, nh = img.height / 2;
+                    std::vector<uint8_t> half(static_cast<size_t>(nw) * nh * 4);
+                    for (int y = 0; y < nh; y++)
+                        for (int x = 0; x < nw; x++)
+                            for (int c = 0; c < 4; c++)
+                            {
+                                int s = 0;
+                                for (int dy = 0; dy < 2; dy++)
+                                    for (int dx = 0; dx < 2; dx++)
+                                        s += img.rgba[(static_cast<size_t>(y * 2 + dy) * img.width + (x * 2 + dx)) * 4 +
+                                                      c];
+                                half[(static_cast<size_t>(y) * nw + x) * 4 + c] = static_cast<uint8_t>((s + 2) / 4);
+                            }
+                    img.rgba.swap(half);
+                    img.width = nw;
+                    img.height = nh;
+                }
                 const Result r = MakeHeight(img, p);
 
                 std::string rel = tex;
@@ -485,7 +507,30 @@ void SetupImageHeightmap(CLI::App& image)
                 const std::string relMap = (dot == std::string::npos ? rel : rel.substr(0, dot)) + "_bump.paa";
                 const fs::path outPath = fs::path(outDir) / relMap;
                 fs::create_directories(outPath.parent_path());
-                const Poseidon::Image out = Poseidon::Image::FromRGBA(img.width, img.height, r.rgba);
+                // a PAA mip's data size is a 24-bit field: an uncompressed
+                // 2048x2048 map (16 MB) overflows it and loads as garbage, so
+                // halve big maps (box filter) until they fit
+                int ow = img.width, oh = img.height;
+                std::vector<uint8_t> px = r.rgba;
+                while (static_cast<size_t>(ow) * oh * 4 >= (size_t{1} << 24) && ow > 1 && oh > 1)
+                {
+                    const int nw = ow / 2, nh = oh / 2;
+                    std::vector<uint8_t> half(static_cast<size_t>(nw) * nh * 4);
+                    for (int y = 0; y < nh; y++)
+                        for (int x = 0; x < nw; x++)
+                            for (int c = 0; c < 4; c++)
+                            {
+                                int s = 0;
+                                for (int dy = 0; dy < 2; dy++)
+                                    for (int dx = 0; dx < 2; dx++)
+                                        s += px[(static_cast<size_t>(y * 2 + dy) * ow + (x * 2 + dx)) * 4 + c];
+                                half[(static_cast<size_t>(y) * nw + x) * 4 + c] = static_cast<uint8_t>((s + 2) / 4);
+                            }
+                    px.swap(half);
+                    ow = nw;
+                    oh = nh;
+                }
+                const Poseidon::Image out = Poseidon::Image::FromRGBA(ow, oh, px);
                 if (!Poseidon::PAAEncoder::WritePAA(outPath.string(), out, Poseidon::PixelFormat::ARGB8888))
                 {
                     std::cerr << "Error: cannot write " << outPath.string() << std::endl;
