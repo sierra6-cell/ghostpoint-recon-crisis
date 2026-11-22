@@ -679,6 +679,8 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
         {
             const char* name = tex->GetName();
             tex->_bump = Poseidon::TextureBump::StrengthForTexture(name ? name : "", tex->IsAlpha());
+            // (one line per texture, for tuning which ones get relief)
+            LOG_INFO(Graphics, "Bump: texture '{}' relief {:.1f}", name ? name : "?", tex->_bump);
         }
         bump = tex->_bump;
     }
