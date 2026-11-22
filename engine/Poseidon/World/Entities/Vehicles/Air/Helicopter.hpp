@@ -104,6 +104,9 @@ class HelicopterType: public TransportType
 		RStringB thing;
 		Animation section; // (shed: its vertices shrunk away to the middle)
 		bool main;
+		// (a part the user split off, "gpp_<object>": a tail, a rotor blade, a
+		// pod, a pylon, a skid; GR_Wreck_<model>_P_<object>; not a rotor)
+		bool piece = false;
 	};
 	std::vector<WreckRotor> _wreckRotors;
 };

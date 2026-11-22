@@ -12179,6 +12179,20 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                     added = &extras->adds[k].second;
                 }
             }
+            // (an aircraft's parts the user split off to break away, each its own
+            // selection "gpp_<object>": its tail, a rotor blade, a pod, a pylon,
+            // a skid; Helicopter::Destroy sheds some, Yev 11-22)
+            std::string breakable;
+            for (const char* prefix : {"tail", "rotor_blade", "main_rotor", "wpn_pod", "wpn_hardpoint", "weapon_pilon",
+                                       "pod_", "skid_"})
+            {
+                if (objectName.rfind(prefix, 0) == 0)
+                {
+                    breakable = "gpp_" + objectName;
+                    std::replace(breakable.begin(), breakable.end(), '.', '_');
+                    std::replace(breakable.begin(), breakable.end(), ' ', '_');
+                }
+            }
             std::vector<std::vector<MLOD::WriterLod::Point>*> centreOf;
             for (size_t k = 0; extras && rank == 0 && k < extras->centres.size(); k++)
             {
@@ -12217,6 +12231,10 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                 for (size_t k = 0; added && k < added->size(); k++)
                 {
                     weights.back()[selection((*added)[k])] = 1.0f;
+                }
+                if (!breakable.empty())
+                {
+                    weights.back()[selection(breakable)] = 1.0f;
                 }
                 for (size_t k = 0; partSelections && k < partSelections->size(); k++)
                 {
@@ -15337,17 +15355,30 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
 {
     struct Part
     {
-        std::vector<const char*> selections; // (the first the model has)
-        const char* name;
+        std::vector<std::string> selections; // (the first the model has)
+        std::string name;
         float density, minMass, maxMass; // kg per m3 of its box
     };
-    static const Part parts[] = {{{"otocvez"}, "Turret", 300, 1000, 13000},
-                                 {{"kolol2", "kolol1", "kolop2"}, "Wheel", 500, 40, 400},
-                                 {{"pasoffsetl"}, "TrackL", 700, 200, 2500},
-                                 {{"pasoffsetp"}, "TrackR", 700, 200, 2500},
-                                 // (a helicopter's: its main rotor, its tail rotor)
-                                 {{"velka vrtule"}, "Rotor", 40, 100, 900},
-                                 {{"mala vrtule"}, "TailRotor", 40, 20, 150}};
+    std::vector<Part> parts = {{{"otocvez"}, "Turret", 300, 1000, 13000},
+                               {{"kolol2", "kolol1", "kolop2"}, "Wheel", 500, 40, 400},
+                               {{"pasoffsetl"}, "TrackL", 700, 200, 2500},
+                               {{"pasoffsetp"}, "TrackR", 700, 200, 2500},
+                               // (a helicopter's: its main rotor, its tail rotor)
+                               {{"velka vrtule"}, "Rotor", 40, 100, 900},
+                               {{"mala vrtule"}, "TailRotor", 40, 20, 150}};
+    // (an aircraft's parts the user split off to break away: "gpp_<object>",
+    // each a thing of its own for Helicopter::Destroy to shed, Yev 11-22)
+    if (!lods.empty())
+    {
+        for (const auto& s : lods.front().selections)
+        {
+            const std::string n = Lower(s.name);
+            if (n.rfind("gpp_", 0) == 0)
+            {
+                parts.push_back({{n}, "P_" + n.substr(4), 120, 15, 600});
+            }
+        }
+    }
     for (const Part& part : parts)
     {
         std::vector<MLODW::WriterLod> out;
@@ -15359,7 +15390,7 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
                 continue;
             }
             const MLODW::WriterSelection* sel = nullptr;
-            for (const char* name : part.selections)
+            for (const std::string& name : part.selections)
             {
                 for (const auto& s : lod.selections)
                 {

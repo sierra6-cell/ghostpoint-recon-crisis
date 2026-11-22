@@ -159,6 +159,27 @@ void HelicopterType::InitShape()
             r.section.Init(_shape, selection, nullptr);
             _wreckRotors.push_back(r);
         }
+        // (the parts the user split off: "gpp_<object>", GR_Wreck_<model>_P_<object>)
+        for (int i = 0; i < first->NNamedSel(); i++)
+        {
+            const char* selection = first->NamedSel(i).Name();
+            if (strncmp(selection, "gpp_", 4) != 0)
+            {
+                continue;
+            }
+            const std::string thing = "GR_Wreck_" + key + "_P_" + std::string(selection + 4);
+            if (!(Pars >> "CfgVehicles").FindEntry(thing.c_str()))
+            {
+                continue;
+            }
+            WreckRotor r;
+            r.selection = selection;
+            r.thing = thing.c_str();
+            r.main = false;
+            r.piece = true;
+            r.section.Init(_shape, selection, nullptr);
+            _wreckRotors.push_back(r);
+        }
     }
     _missileLPos = _shape->MemoryPoint("L strela");
     _missileRPos = _shape->MemoryPoint("P strela");
@@ -1686,8 +1707,11 @@ void Helicopter::Animate(int level)
     {
         if (_wreckShed & (1u << i))
         {
-            (Type()->_wreckRotors[i].main ? Type()->_hRotorStill : Type()->_vRotorStill).Hide(_shape, level);
-            (Type()->_wreckRotors[i].main ? Type()->_hRotorMove : Type()->_vRotorMove).Hide(_shape, level);
+            if (!Type()->_wreckRotors[i].piece)
+            {
+                (Type()->_wreckRotors[i].main ? Type()->_hRotorStill : Type()->_vRotorStill).Hide(_shape, level);
+                (Type()->_wreckRotors[i].main ? Type()->_hRotorMove : Type()->_vRotorMove).Hide(_shape, level);
+            }
         }
     }
     if (Type()->_rotorH.GetSelection(level) >= 0)
@@ -1878,13 +1902,47 @@ void Helicopter::Destroy(EntityAI* killer, float overkill, float minExp, float m
     // its rotors thrown off (the main one most often), flying on with what
     // speed it had and spinning
     const auto& rotors = Type()->_wreckRotors;
+    // (the parts the user split off: not every one each time; the likelier the
+    // worse the hit that killed it, the more that part had been hurt, and the
+    // harder it struck the ground, a skid most by a fall, a pod or pylon by
+    // speed; a blade not when its whole rotor goes)
+    const float overkillShare = std::clamp(overkill, 0.0f, 1.0f);
+    const float fall = std::max(-Speed().Y(), 0.0f), fast = Speed().SizeXZ();
+    bool rotorGone = false;
+    auto chance = [&](const HelicopterType::WreckRotor& r)
+    {
+        if (!r.piece)
+        {
+            return r.main ? 0.7f : 0.5f;
+        }
+        const std::string n = static_cast<const char*>(r.selection);
+        float p = 0.15f + 0.25f * overkillShare;
+        if (n.find("tail") != std::string::npos)
+        {
+            p += 0.6f * TailRotorLoss() + 0.2f * std::min(fall / 10.0f, 1.0f);
+        }
+        else if (n.find("rotor") != std::string::npos)
+        {
+            p = rotorGone ? 0.0f : p + 0.5f * MainRotorLoss() + 0.25f * std::min(fast / 25.0f, 1.0f);
+        }
+        else if (n.find("skid") != std::string::npos)
+        {
+            p += 0.6f * std::min(fall / 8.0f, 1.0f);
+        }
+        else // (pods, pylons, hardpoints)
+        {
+            p += 0.3f * std::min((fast + fall) / 25.0f, 1.0f) + 0.3f * GetHitCont(Type()->_missiles);
+        }
+        return std::clamp(p, 0.0f, 0.95f);
+    };
     for (size_t i = 0; i < rotors.size() && i < 32; i++)
     {
         const int sel = first->FindNamedSel(rotors[i].selection);
-        if (sel < 0 || (!std::getenv("GP_TEST_WRECKALL") && GRandGen.RandomValue() > (rotors[i].main ? 0.7f : 0.5f)))
+        if (sel < 0 || (!std::getenv("GP_TEST_WRECKALL") && GRandGen.RandomValue() > chance(rotors[i])))
         {
             continue;
         }
+        rotorGone = rotorGone || (rotors[i].main && !rotors[i].piece);
         const NamedSelection& points = first->NamedSel(sel);
         if (points.Size() == 0)
         {
@@ -1905,8 +1963,17 @@ void Helicopter::Destroy(EntityAI* killer, float overkill, float minExp, float m
         _wreckShed |= 1u << i;
         thing->SetTransform(Transform() * Matrix4(MTranslation, (lo + hi) * 0.5f));
         const float side = GRandGen.RandomValue() < 0.5f ? -1.0f : 1.0f;
-        thing->SetSpeed(Speed() + VUp * GRandGen.Gauss(5.0f, 9.0f, 14.0f) + DirectionAside() * (side * GRandGen.Gauss(3.0f, 6.0f, 9.0f)) +
-                        Vector3(GRandGen.RandomValue() * 4 - 2, 0, GRandGen.RandomValue() * 4 - 2));
+        if (rotors[i].piece)
+        {
+            // (a part broken off: falling away from where it was, not flung)
+            const Vector3 out = DirectionModelToWorld((lo + hi) * 0.5f).Normalized();
+            thing->SetSpeed(Speed() + out * GRandGen.Gauss(1.0f, 3.0f, 6.0f) + VUp * GRandGen.Gauss(0.0f, 1.5f, 4.0f));
+        }
+        else
+        {
+            thing->SetSpeed(Speed() + VUp * GRandGen.Gauss(5.0f, 9.0f, 14.0f) + DirectionAside() * (side * GRandGen.Gauss(3.0f, 6.0f, 9.0f)) +
+                            Vector3(GRandGen.RandomValue() * 4 - 2, 0, GRandGen.RandomValue() * 4 - 2));
+        }
         if (Thing* part = dyn_cast<Thing>(thing.GetRef()))
         {
             part->IgnoreObjectsFor(0.8f);
@@ -1937,8 +2004,11 @@ void Helicopter::Deanimate(int level)
         if (_wreckShed & (1u << i))
         {
             Type()->_wreckRotors[i].section.Restore(_shape, level);
-            (Type()->_wreckRotors[i].main ? Type()->_hRotorStill : Type()->_vRotorStill).Unhide(_shape, level);
-            (Type()->_wreckRotors[i].main ? Type()->_hRotorMove : Type()->_vRotorMove).Unhide(_shape, level);
+            if (!Type()->_wreckRotors[i].piece)
+            {
+                (Type()->_wreckRotors[i].main ? Type()->_hRotorStill : Type()->_vRotorStill).Unhide(_shape, level);
+                (Type()->_wreckRotors[i].main ? Type()->_hRotorMove : Type()->_vRotorMove).Unhide(_shape, level);
+            }
         }
     }
     DammageDeanimation(level);
