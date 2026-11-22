@@ -256,8 +256,10 @@ layout(std140) uniform LocalLights {
 in vec3 vLocalTint;
 
 // street lamps, headlights, flashes, per pixel: the legacy LightPoint /
-// LightReflector falloff (quadratic past startAtten, cut at 10x), spot cone
-// full inside 8 deg, none outside 12 deg
+// LightReflector falloff (quadratic past startAtten), reaching 5x startAtten
+// (the legacy 10x floods a lit street: every pixel within 10x got light),
+// spot cone full inside 8 deg, none outside 12 deg. Street lamps' ambient
+// glow is kept low so headlights still show under them.
 vec3 LocalLighting(vec3 p, vec3 n) {
     const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
     const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
@@ -268,7 +270,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         vec3 toLight = ll.lightPos[i].xyz - p;
         float size2 = dot(toLight, toLight);
         float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
-        if (size2 >= startAtten2 * 100.0) continue;
+        if (size2 >= startAtten2 * 25.0) continue;
         float cone = 1.0;
         if (ll.localLightDir[i].w > 0.5) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
@@ -280,9 +282,10 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         }
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring
-        atten *= clamp(1.0 - size2 / (startAtten2 * 100.0), 0.0, 1.0);
+        atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
-        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb) * (atten * cone);
+        float glow = ll.localLightDir[i].w > 0.5 ? 1.0 : 0.3; // spots keep theirs
+        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
     }
     return sum;
 }
@@ -498,8 +501,10 @@ layout(std140) uniform LocalLights {
 in vec3 vLocalTint;
 
 // street lamps, headlights, flashes, per pixel: the legacy LightPoint /
-// LightReflector falloff (quadratic past startAtten, cut at 10x), spot cone
-// full inside 8 deg, none outside 12 deg
+// LightReflector falloff (quadratic past startAtten), reaching 5x startAtten
+// (the legacy 10x floods a lit street: every pixel within 10x got light),
+// spot cone full inside 8 deg, none outside 12 deg. Street lamps' ambient
+// glow is kept low so headlights still show under them.
 vec3 LocalLighting(vec3 p, vec3 n) {
     const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
     const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
@@ -510,7 +515,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         vec3 toLight = ll.lightPos[i].xyz - p;
         float size2 = dot(toLight, toLight);
         float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
-        if (size2 >= startAtten2 * 100.0) continue;
+        if (size2 >= startAtten2 * 25.0) continue;
         float cone = 1.0;
         if (ll.localLightDir[i].w > 0.5) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
@@ -522,9 +527,10 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         }
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring
-        atten *= clamp(1.0 - size2 / (startAtten2 * 100.0), 0.0, 1.0);
+        atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
-        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb) * (atten * cone);
+        float glow = ll.localLightDir[i].w > 0.5 ? 1.0 : 0.3; // spots keep theirs
+        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
     }
     return sum;
 }
@@ -734,8 +740,10 @@ layout(std140) uniform LocalLights {
 in vec3 vLocalTint;
 
 // street lamps, headlights, flashes, per pixel: the legacy LightPoint /
-// LightReflector falloff (quadratic past startAtten, cut at 10x), spot cone
-// full inside 8 deg, none outside 12 deg
+// LightReflector falloff (quadratic past startAtten), reaching 5x startAtten
+// (the legacy 10x floods a lit street: every pixel within 10x got light),
+// spot cone full inside 8 deg, none outside 12 deg. Street lamps' ambient
+// glow is kept low so headlights still show under them.
 vec3 LocalLighting(vec3 p, vec3 n) {
     const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
     const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
@@ -746,7 +754,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         vec3 toLight = ll.lightPos[i].xyz - p;
         float size2 = dot(toLight, toLight);
         float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
-        if (size2 >= startAtten2 * 100.0) continue;
+        if (size2 >= startAtten2 * 25.0) continue;
         float cone = 1.0;
         if (ll.localLightDir[i].w > 0.5) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
@@ -758,9 +766,10 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         }
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring
-        atten *= clamp(1.0 - size2 / (startAtten2 * 100.0), 0.0, 1.0);
+        atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
-        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb) * (atten * cone);
+        float glow = ll.localLightDir[i].w > 0.5 ? 1.0 : 0.3; // spots keep theirs
+        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
     }
     return sum;
 }
