@@ -131,6 +131,14 @@ class Cloudlet: public Smoke
 		_xFriction=xF,_zFriction=zF; // deceleration until speed0
 	}
 	void SetColor(ColorVal color) {_cloudletColor = color;}
+	// (a flame put exactly where it is wanted: never thinned or enlarged, KeepPuff;
+	// its sheet leaning along `lean`, world space, not standing up)
+	bool _exact = false;
+	Vector3 _lean = VZero;
+	void SetExact(bool exact) {_exact = exact;}
+	bool Exact() const {return _exact;}
+	void SetLean(Vector3Par lean) {_lean = lean;}
+	bool FlameLean(Vector3& lean) const override { lean = _lean; return _lean.SquareSize() > 1e-6f; }
 	void SetTemperature(float t, float dt, CloudletTTable *table);
 	bool DrawsAsPuff() const override {return true;}
 	// FLIR: as hot as its temperature (a flame fresh 1, smoke none), a fire's

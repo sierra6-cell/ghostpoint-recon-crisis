@@ -1294,7 +1294,23 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             const auto id = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(this) >> 4);
             const float turn = static_cast<float>((id * 2654435761u) % 6283u) * 0.001f;
             const float spin = (id & 1 ? 0.12f : -0.12f) * (0.5f + static_cast<float>((id >> 3) % 7u) * 0.1f);
-            const float angle = book.upright ? 0.0f : turn + spin * Glob.time.toFloat();
+            float angle = book.upright ? 0.0f : turn + spin * Glob.time.toFloat();
+            // (a flame leaning its way, a muzzle's jet: turned on the screen as
+            // its lean shows from here)
+            if (Vector3 lean; book.upright && FlameLean(lean))
+            {
+                const Vector3 tip = GScene->ScaledInvTransform() * (pos.Position() + lean);
+                if (tip.Z() > nearest)
+                {
+                    const float tx = project(0, 2) + project(0, 0) * tip.X() / tip.Z();
+                    const float ty = project(1, 2) + project(1, 1) * tip.Y() / tip.Z();
+                    const float dx = tx - posp.X(), dy = ty - posp.Y();
+                    if (dx * dx + dy * dy > 1e-6f)
+                    {
+                        angle = std::atan2(dx, -dy);
+                    }
+                }
+            }
             // (smoke swelling as it spreads, a puff half again its size by its end)
             const float swell = book.frames > 1 && !book.upright && !book.own && !book.add ? 0.7f + 0.8f * phase : 1.0f;
             sizeX *= swell;

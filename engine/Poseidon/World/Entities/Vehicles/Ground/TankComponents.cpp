@@ -102,7 +102,7 @@ CloudletSource& Sparks()
         sparks->Load(Pars >> "CfgCloudlets" >> "Explosion");
         EffectTuning::SetupSparks(*sparks);
         // (the streaks' own cooling, white-yellow to red: a little smaller)
-        sparks->SetSize(EffectTuning::SparkSize * 0.8f);
+        sparks->SetSize(EffectTuning::SparkSize * 1.3f);
     }
     return *sparks;
 }
@@ -137,10 +137,11 @@ void SteadyFlame(Vector3Par pos, Vector3Par vel, float size)
     GLOB_WORLD->AddCloudlet(flame);
 }
 
-// A jet of flame bursting out (a cooking-off tank's hatches, its muzzle): the
-// upright flame sheet thrown out fast along `vel`, slowing as it climbs; no
-// wander, the jet going where it is aimed
-void JetFlame(Vector3Par pos, Vector3Par vel, float size)
+// A tongue of flame out of an opening (a cooking-off tank's hatches, its
+// muzzle): the upright flame sheet, `size` m, its base at `pos`, standing
+// still where it is put (no speed, no climb, no wander, never thinned or
+// enlarged), leaning along `lean` (none: standing up), its frames played fast
+void JetFlame(Vector3Par pos, Vector3Par lean, float size)
 {
     static CloudletSource* jets = nullptr;
     if (!jets)
@@ -149,13 +150,44 @@ void JetFlame(Vector3Par pos, Vector3Par vel, float size)
         jets->ResetTemperatureTable();
         jets->SetColor(EffectTuning::EmberColor);
         jets->SetAlpha(EffectTuning::EmberAlpha);
-        jets->SetTimes(0.45f, 0.45f);
-        jets->SetFades(0.05f, 0.05f, 0.3f);
-        jets->SetClimbRate(-6.0f, -2.0f, 30.0f);
+        jets->SetTimes(0.25f, 0.25f);
+        jets->SetFades(0.03f, 0.03f, 0.15f);
+        jets->SetClimbRate(0.0f, 0.0f, 0.0f);
     }
-    jets->SetSize(EffectTuning::EmberSize * size * (0.8f + 0.4f * GRandGen.RandomValue()));
-    Cloudlet* flame = jets->Drop(pos, vel);
+    const float s = size * (0.85f + 0.3f * GRandGen.RandomValue());
+    jets->SetSize(s);
+    const Vector3 up = lean.SquareSize() > 1e-6f ? lean.Normalized() : VUp;
+    // (its base, not its middle, at `pos`: the sheet drawn `s` either side
+    // of where it is, the jet reaching out from the opening)
+    Cloudlet* flame = jets->Drop(pos + up * s, VZero);
     flame->SetSideSpeed(0, 0, 0, 0);
+    flame->SetClimbRate(0, 0, 0);
+    flame->SetSpeed(VZero);
+    flame->SetExact(true);
+    // (tests: GPDBG_JET: one jet's size, and where it is when born and a
+    // moment later)
+    static Ref<Cloudlet> watched;
+    static float watchedAt = -1;
+    static Vector3 bornAt = VZero;
+    if (std::getenv("GPDBG_JET"))
+    {
+        if (watched && Glob.time.toFloat() - watchedAt > 0.2f)
+        {
+            LOG_INFO(AI, "GPDBG jet size {:.2f} m, moved {:.3f} m in {:.2f} s", watched->Size(), (watched->Position() - bornAt).Size(), Glob.time.toFloat() - watchedAt);
+            watched = nullptr;
+        }
+        if (!watched)
+        {
+            watched = flame;
+            watchedAt = Glob.time.toFloat();
+            bornAt = flame->Position();
+            LOG_INFO(AI, "GPDBG jet born at {:.2f} {:.2f} {:.2f}", flame->Position().X(), flame->Position().Y(), flame->Position().Z());
+        }
+    }
+    if (lean.SquareSize() > 1e-6f)
+    {
+        flame->SetLean(up);
+    }
     GLOB_WORLD->AddCloudlet(flame);
 }
 
@@ -1050,11 +1082,15 @@ void Tank::SimulateComponents(float deltaT)
     const Matrix4 turret = TurretTransform(), gun = GunTurretTransform();
     const bool open = _commanderHidden < 0.5f || _gunnerHidden < 0.5f;
     Vector3 ring = type->_mainTurret._yAxis;
+    float ringR = 1.1f;
     for (const auto& c : type->_components)
     {
         if (c.kind == Kind::TurretRing)
         {
-            ring = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y(), (c.min.Z() + c.max.Z()) * 0.5f);
+            // (just above the deck, out at the turret's skirt: the gap the
+            // sparks spray out of, not under the turret's overhang)
+            ring = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y() + 0.08f, (c.min.Z() + c.max.Z()) * 0.5f);
+            ringR = floatMax(c.max.X() - c.min.X(), c.max.Z() - c.min.Z()) * 0.5f + 0.15f;
         }
     }
     const Vector3 muzzle = PositionModelToWorld(gun.FastTransform(type->_mainTurret._pos));
@@ -1073,9 +1109,9 @@ void Tank::SimulateComponents(float deltaT)
     Vector3 ahead = bore - VUp * bore.DotProduct(VUp);
     ahead = ahead.SquareSize() > 1e-4f ? ahead.Normalized() : bore;
     const Vector3 muzzleJet = VUp * 0.643f + ahead * 0.766f;
-    for (_cookOffNext -= deltaT; _cookOffAge >= _cookOffStart[1] && _cookOffNext <= 0; _cookOffNext += 0.04f)
+    for (_cookOffNext -= deltaT; _cookOffAge >= _cookOffStart[1] && _cookOffNext <= 0; _cookOffNext += 0.025f)
     {
-        JetFlame(muzzle + bore * 0.3f, Speed() + muzzleJet * (9 + 6 * GRandGen.RandomValue()), 0.9f);
+        JetFlame(muzzle, muzzleJet, 1.35f);
     }
     // (the hatches': open, columns out of them; shut, small tongues out of
     // a seam at one edge, licking off to that side)
@@ -1085,13 +1121,13 @@ void Tank::SimulateComponents(float deltaT)
         {
             if (open)
             {
-                JetFlame(hatches[h] + Jitter(0.1f), Speed() + VUp * (11 + 8 * GRandGen.RandomValue()), 1.6f);
+                JetFlame(hatches[h], VZero, 1.5f);
             }
             else
             {
                 const Vector3 edge = DirectionModelToWorld(
                     turret.Rotate(Vector3(std::cos(_hatchEdge[h]), 0, std::sin(_hatchEdge[h]))));
-                JetFlame(hatches[h] + edge * 0.3f, Speed() + VUp * (2.5f + 2.0f * GRandGen.RandomValue()) + edge * (1.5f + 1.0f * GRandGen.RandomValue()), 0.5f);
+                JetFlame(hatches[h] + edge * 0.3f, VUp + edge * 0.8f, 0.9f);
             }
         }
     }
@@ -1101,8 +1137,8 @@ void Tank::SimulateComponents(float deltaT)
         {
             const float a = GRandGen.RandomValue() * 2 * H_PI;
             const Vector3 out = turret.Rotate(Vector3(std::cos(a), 0, std::sin(a)));
-            const Vector3 at = PositionModelToWorld(turret.FastTransform(ring) + out * 1.1f);
-            Spark(at, Speed() + DirectionModelToWorld(out) * (2 + 3 * GRandGen.RandomValue()) + VUp * (GRandGen.RandomValue() * 0.75f));
+            const Vector3 at = PositionModelToWorld(turret.FastTransform(ring) + out * ringR);
+            Spark(at, Speed() + DirectionModelToWorld(out) * (5 + 6 * GRandGen.RandomValue()) + VUp * (1 + 2.5f * GRandGen.RandomValue()));
         }
     }
     if (_cookOffLeft < 0)

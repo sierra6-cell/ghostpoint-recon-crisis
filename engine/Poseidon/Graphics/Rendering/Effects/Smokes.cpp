@@ -106,6 +106,10 @@ bool BigBlast(float exSize)
 bool KeepPuff(Entity* object)
 {
     Cloudlet* puff = dynamic_cast<Cloudlet*>(object);
+    if (puff && puff->Exact())
+    {
+        return true; // (put exactly: kept as it is)
+    }
     if (!puff || !GLOB_SCENE || !Pars.FindEntry("CfgGRParticles"))
     {
         return true;
