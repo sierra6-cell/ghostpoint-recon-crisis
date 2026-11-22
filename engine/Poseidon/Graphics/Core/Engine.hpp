@@ -434,6 +434,9 @@ class Engine : public IGraphicsEngine
     /// from the sun's NightEffect; the lit shaders fade the shadow darkness by it.
     virtual void SetShadowMapSunFactor(float /*factor01*/) {}
 
+    /// The finished 3D picture graded (tone curve, soft glow) before the HUD.
+    virtual void ApplySceneGrade() {}
+
   private:
     Engine(const Engine& src); // no copy
     void operator=(const Engine& src);

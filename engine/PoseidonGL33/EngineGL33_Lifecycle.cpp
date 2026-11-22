@@ -1080,6 +1080,7 @@ void EngineGL33::ShutdownGL()
     DeinitVertexShaders();
     DeinitPixelShaders();
     DestroyGammaTarget();
+    DestroySceneGrade();
     DestroySamplerStates();
     DestroyVBTL();
     DestroyVB();

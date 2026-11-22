@@ -7,11 +7,14 @@
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Core/MatrixConversion.hpp>
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
+#include <Poseidon/Graphics/Core/GLCullState.hpp>
+#include <Poseidon/Graphics/Core/GLPipelineState.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
 
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -2245,6 +2248,285 @@ void EngineGL33::ApplyGammaPass()
     _pixelShaderSel = PSNone;
     GL33Bind::Invalidate();
     InvalidatePipelineCache();
+}
+
+// ---------------------------------------------------------------------------
+// Scene grade: a gentle tone curve and a soft glow (bloom) on the finished 3D
+// picture, before the HUD. The frame is 8-bit (lighting already clamped), so
+// the curve shapes contrast rather than mapping HDR; the glow comes from the
+// brightest parts (lamps, flares, fires, flashes, sun-lit cloud) blurred at a
+// quarter size and screened on top. Strong at night, faint by day; off through
+// night vision and the FLIR (they have their own look).
+
+static const char* s_psGradeBrightGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D src;
+uniform vec2 texel;   // one source texel (UV)
+uniform vec2 thr;     // x threshold, y soft knee
+out vec4 fragColor;
+vec3 brightTap(vec2 uv)
+{
+    vec3 c = texture(src, uv).rgb;
+    float l = max(c.r, max(c.g, c.b));
+    float s = clamp(l - thr.x + thr.y, 0.0, 2.0 * thr.y);
+    s = s * s / (4.0 * thr.y + 1e-4);
+    float w = max(s, l - thr.x) / max(l, 1e-4);
+    return c * w;
+}
+void main()
+{
+    vec3 sum = brightTap(vUV + vec2(-texel.x, -texel.y)) + brightTap(vUV + vec2(texel.x, -texel.y)) +
+               brightTap(vUV + vec2(-texel.x, texel.y)) + brightTap(vUV + vec2(texel.x, texel.y));
+    fragColor = vec4(sum * 0.25, 1.0);
+}
+)";
+
+static const char* s_psGradeBlurGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D src;
+uniform vec2 dir;     // one texel along the blur axis (UV), scaled for width
+out vec4 fragColor;
+void main()
+{
+    // 9-tap Gaussian folded into 5 bilinear taps
+    vec3 sum = texture(src, vUV).rgb * 0.2270270;
+    sum += (texture(src, vUV + dir * 1.3846154).rgb + texture(src, vUV - dir * 1.3846154).rgb) * 0.3162162;
+    sum += (texture(src, vUV + dir * 3.2307692).rgb + texture(src, vUV - dir * 3.2307692).rgb) * 0.0702703;
+    fragColor = vec4(sum, 1.0);
+}
+)";
+
+static const char* s_psGradeCompositeGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D scene;
+uniform sampler2D bloom;
+uniform vec4 grade;   // x tone-curve amount, y saturation, z glow strength
+out vec4 fragColor;
+void main()
+{
+    vec3 c = texture(scene, vUV).rgb;
+    // soft S-curve: a little deeper shadow, highlights eased toward white
+    vec3 sCurve = c * c * (3.0 - 2.0 * c);
+    c = mix(c, sCurve, grade.x);
+    float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = clamp(mix(vec3(lum), c, grade.y), 0.0, 1.0);
+    // screen the glow on: brightens without clipping to flat white
+    vec3 glow = clamp(texture(bloom, vUV).rgb * grade.z, 0.0, 1.0);
+    c = 1.0 - (1.0 - c) * (1.0 - glow);
+    fragColor = vec4(c, 1.0);
+}
+)";
+
+void EngineGL33::DestroySceneGradeTargets()
+{
+    for (unsigned int& t : _gradeTex)
+    {
+        if (t)
+        {
+            GL33Bind::OnTexDeleted(t);
+            glDeleteTextures(1, &t);
+        }
+        t = 0;
+    }
+    for (unsigned int& f : _gradeFbo)
+    {
+        if (f)
+            glDeleteFramebuffers(1, &f);
+        f = 0;
+    }
+    _gradeW = _gradeH = 0;
+}
+
+void EngineGL33::DestroySceneGrade()
+{
+    DestroySceneGradeTargets();
+    if (_gradeVao)
+    {
+        GL33Bind::OnVaoDeleted(_gradeVao);
+        glDeleteVertexArrays(1, &_gradeVao);
+    }
+    for (unsigned int& p : _gradeProg)
+    {
+        if (p)
+            glDeleteProgram(p);
+        p = 0;
+    }
+    _gradeVao = 0;
+    _gradeUnavailable = false;
+}
+
+bool EngineGL33::BuildSceneGradePrograms()
+{
+    const char* ps[3] = {s_psGradeBrightGLSL, s_psGradeBlurGLSL, s_psGradeCompositeGLSL};
+    const char* names[3] = {"gradeBright", "gradeBlur", "gradeComposite"};
+    for (int i = 0; i < 3; i++)
+    {
+        GLuint vs = CompileGLShader(GL_VERTEX_SHADER, s_vsGammaGLSL, "vsGrade");
+        GLuint fs = CompileGLShader(GL_FRAGMENT_SHADER, ps[i], names[i]);
+        if (vs && fs)
+            _gradeProg[i] = LinkGLProgram(vs, fs, names[i]);
+        if (vs)
+            glDeleteShader(vs);
+        if (fs)
+            glDeleteShader(fs);
+        if (!_gradeProg[i])
+            return false;
+    }
+    glUseProgram(_gradeProg[0]);
+    glUniform1i(glGetUniformLocation(_gradeProg[0], "src"), 0);
+    _gradeLocTexel = glGetUniformLocation(_gradeProg[0], "texel");
+    _gradeLocThr = glGetUniformLocation(_gradeProg[0], "thr");
+    glUseProgram(_gradeProg[1]);
+    glUniform1i(glGetUniformLocation(_gradeProg[1], "src"), 0);
+    _gradeLocDir = glGetUniformLocation(_gradeProg[1], "dir");
+    glUseProgram(_gradeProg[2]);
+    glUniform1i(glGetUniformLocation(_gradeProg[2], "scene"), 0);
+    glUniform1i(glGetUniformLocation(_gradeProg[2], "bloom"), 1);
+    _gradeLocGrade = glGetUniformLocation(_gradeProg[2], "grade");
+    glGenVertexArrays(1, &_gradeVao);
+    return true;
+}
+
+bool EngineGL33::EnsureSceneGradeTargets(int w, int h)
+{
+    if (_gradeW == w && _gradeH == h && _gradeFbo[0])
+        return true;
+    DestroySceneGradeTargets();
+    const int bw = std::max(1, w / 4), bh = std::max(1, h / 4);
+    glGenTextures(3, _gradeTex);
+    glGenFramebuffers(3, _gradeFbo);
+    for (int i = 0; i < 3; i++)
+    {
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, _gradeTex[i]);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, i == 0 ? w : bw, i == 0 ? h : bh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _gradeTex[i], 0);
+        if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            glBindTexture(GL_TEXTURE_2D, 0);
+            DestroySceneGradeTargets();
+            return false;
+        }
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    _gradeW = w;
+    _gradeH = h;
+    return true;
+}
+
+void EngineGL33::ApplySceneGrade()
+{
+    static const bool envOff = std::getenv("GHOSTPOINT_NO_GRADE") != nullptr;
+    if (!_glContext || _gradeUnavailable || envOff || GetNightVision() || GetThermal() != 0)
+        return;
+    int w = 0, h = 0;
+    RenderTargetSize(w, h);
+    if (w < 16 || h < 16)
+        return;
+
+    if (!_gradeProg[0] && !BuildSceneGradePrograms())
+    {
+        LOG_ERROR(Graphics, "GL33: scene grade shaders failed; tone curve and glow off");
+        DestroySceneGrade();
+        _gradeUnavailable = true;
+        return;
+    }
+    GLint targetFbo = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &targetFbo);
+    if (!EnsureSceneGradeTargets(w, h))
+    {
+        LOG_ERROR(Graphics, "GL33: scene grade targets incomplete; tone curve and glow off");
+        _gradeUnavailable = true;
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(targetFbo));
+        return;
+    }
+    const int bw = std::max(1, w / 4), bh = std::max(1, h / 4);
+
+    // Day 0 .. night 1: the glow is what lamps, flares and fires do at night.
+    float night = 0.0f;
+    if (GScene && GScene->MainLight())
+        night = std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
+    auto lerp = [night](float day, float nite) { return day + (nite - day) * night; };
+    const float threshold = lerp(0.90f, 0.55f);
+    const float knee = lerp(0.08f, 0.20f);
+    const float glow = lerp(0.30f, 0.90f);
+
+    // Depth/blend/cull belong to ApplyPipeline; handed back below.
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+
+    // the finished 3D picture (resolved if multisampled)
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(targetFbo));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _gradeFbo[0]);
+    glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+
+    glBindVertexArray(_gradeVao);
+    glBindSampler(0, 0);
+    glBindSampler(1, 0);
+    glActiveTexture(GL_TEXTURE0);
+
+    // bright parts at a quarter size
+    glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[1]);
+    glViewport(0, 0, bw, bh);
+    glUseProgram(_gradeProg[0]);
+    glUniform2f(_gradeLocTexel, 1.0f / w, 1.0f / h);
+    glUniform2f(_gradeLocThr, threshold, knee);
+    glBindTexture(GL_TEXTURE_2D, _gradeTex[0]);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // blurred twice, the second time wider
+    glUseProgram(_gradeProg[1]);
+    for (int pass = 0; pass < 2; pass++)
+    {
+        const float step = pass == 0 ? 1.0f : 2.5f;
+        glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[2]);
+        glUniform2f(_gradeLocDir, step / bw, 0.0f);
+        glBindTexture(GL_TEXTURE_2D, _gradeTex[1]);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[1]);
+        glUniform2f(_gradeLocDir, 0.0f, step / bh);
+        glBindTexture(GL_TEXTURE_2D, _gradeTex[2]);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+
+    // graded picture + glow back into the frame
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(targetFbo));
+    glViewport(0, 0, w, h);
+    glUseProgram(_gradeProg[2]);
+    glUniform4f(_gradeLocGrade, 0.20f, 1.06f, glow, 0.0f);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, _gradeTex[1]);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _gradeTex[0]);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(0);
+    glBindSampler(0, _samplerObjects[0]);
+    glBindSampler(1, _samplerObjects[1]);
+    glUseProgram(0);
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+    BindFrameRenderTarget();
+    if (IsIn3DPass())
+    {
+        // as BeginPass leaves it, for any 3D drawn after (camera effects)
+        Poseidon::render::cull::Back();
+        Poseidon::render::cull::FrontFaceCW();
+        Poseidon::render::pipeline::EnableDepthTest();
+        ApplyWorldViewport();
+    }
 }
 
 void EngineGL33::DeinitPixelShaders()
