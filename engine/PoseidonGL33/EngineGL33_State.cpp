@@ -9,6 +9,9 @@
 #include <Poseidon/Graphics/Core/GLSampler.hpp>
 #include <Poseidon/Graphics/Shared/RenderDocCapture.hpp>
 #include <Poseidon/Graphics/Textures/TextureBump.hpp>
+#include <Poseidon/IO/Streams/QBStream.hpp>
+
+#include <string>
 #include <Poseidon/Graphics/Rendering/ValidateRenderPassDescriptor.hpp>
 
 #include <glad/gl.h>
@@ -672,23 +675,46 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
 
     // relief from the texture's brightness (see TextureBump), kept by handle
     // so queued draws (EmitDraw) find it again
-    float bump = 0;
+    BumpEntry bump;
     if (tex && handle == tex->GetHandle() && tex->_initialized)
     {
         if (tex->_bump < 0)
         {
             const char* name = tex->GetName();
-            tex->_bump = Poseidon::TextureBump::StrengthForTexture(name ? name : "", tex->IsAlpha());
+            const std::string full = name ? name : "";
+            // a made-ahead height map next to the texture wins over guessing
+            const size_t dot = full.find_last_of('.');
+            const size_t slash = full.find_last_of("\\/");
+            if (dot != std::string::npos && (slash == std::string::npos || dot > slash))
+            {
+                const std::string mapName = full.substr(0, dot) + "_bump.paa";
+                if (QIFStreamB::FileExist(mapName.c_str()))
+                {
+                    tex->_bumpMap = GlobLoadTexture(RStringB(mapName.c_str()));
+                }
+            }
+            tex->_bump = tex->_bumpMap ? Poseidon::TextureBump::kHeightMapStrength
+                                       : Poseidon::TextureBump::StrengthForTexture(full, tex->IsAlpha());
             // (one line per texture, for tuning which ones get relief)
-            LOG_INFO(Graphics, "Bump: texture '{}' relief {:.1f}", name ? name : "?", tex->_bump);
+            LOG_INFO(Graphics, "Bump: texture '{}' relief {:.1f}{}", full, tex->_bump,
+                     tex->_bumpMap ? " (height map)" : "");
         }
-        bump = tex->_bump;
+        bump.strength = tex->_bump;
+        if (tex->_bumpMap)
+        {
+            TextureGL33* map = static_cast<TextureGL33*>(tex->_bumpMap.GetRef());
+            if (_textBank)
+                _textBank->UseMipmap(map, 0, 0);
+            bump.heightMap = map->GetHandle();
+            if (!bump.heightMap)
+                bump.strength = 0; // not loaded yet: flat rather than the wrong relief
+        }
     }
-    if (bump > 0)
+    if (bump.strength > 0)
         _bumpByHandle[handle] = bump;
     else if (!_bumpByHandle.empty())
         _bumpByHandle.erase(handle);
-    SetBumpStrength(bump);
+    BindBump(bump);
 
     const Poseidon::render::Backend backend = spec.backend;
     constexpr Poseidon::render::Backend mtMask = Poseidon::render::Backend::DetailTexture |

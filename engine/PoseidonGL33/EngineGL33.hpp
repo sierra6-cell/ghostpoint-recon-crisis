@@ -755,7 +755,13 @@ class EngineGL33 : public Engine
     void SetShadowReceive(bool receive);
     // relief read from the bound texture's brightness (0 = flat), by GL handle
     void SetBumpStrength(float strength);
-    std::unordered_map<unsigned, float> _bumpByHandle;
+    struct BumpEntry
+    {
+        float strength = 0;
+        unsigned heightMap = 0; // a <name>_bump.paa height map's GL handle (0 = the texture's own brightness)
+    };
+    std::unordered_map<unsigned, BumpEntry> _bumpByHandle;
+    void BindBump(const BumpEntry& bump);
 
     void GetZCoefs(float& zAdd, float& zMult) override;
     void SetBias(int bias) override;

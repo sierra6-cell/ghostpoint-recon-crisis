@@ -329,7 +329,7 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
     UploadVSWorldMatrix(reinterpret_cast<const float*>(&d.world));
     {
         const auto bump = d.textures[0].id ? _bumpByHandle.find(d.textures[0].id) : _bumpByHandle.end();
-        SetBumpStrength(bump != _bumpByHandle.end() ? bump->second : 0.0f);
+        BindBump(bump != _bumpByHandle.end() ? bump->second : BumpEntry{});
     }
     FlushPSConstants();
 
