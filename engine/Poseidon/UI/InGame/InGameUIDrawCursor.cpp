@@ -1176,11 +1176,11 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             const char* what;
             const char* key = nullptr; // (its keys written out, several actions': "WASD")
         };
-        Hint hints[10];
+        Hint hints[12];
         int n = 0;
         auto add = [&](UserAction action, const char* what, const char* key = nullptr)
         {
-            if (n < 10)
+            if (n < 12)
             {
                 hints[n++] = {action, what, key};
             }
@@ -1196,6 +1196,30 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             if (weapon && weapon->_laser)
             {
                 add(UAHeadlights, "IR laser");
+            }
+            // (in his sights their zoom; his pistol, if he has one; leading a
+            // squad, its teams' orders: Yev 11-22)
+            if (cam == CamGunner)
+            {
+                add(UALockTarget, "Zoom (hold)");
+            }
+            if (vehicle->IsHandGunSelected())
+            {
+                add(UAHandgun, "Rifle");
+            }
+            else if (vehicle->FindWeaponType(MaskSlotHandGun) >= 0)
+            {
+                add(UAHandgun, "Pistol");
+            }
+            if (AIGroup* group = unit->GetGroup(); group && group->Leader() == unit && group->NUnits() > 1)
+            {
+                add(UATeamAlpha, "Team Alpha");
+                add(UATeamBravo, "Team Bravo");
+                add(UATeamHold, "Hold");
+                add(UATeamAdvance, "Advance");
+                add(UATeamBound, "Bound");
+                add(UATeamRegroup, "Regroup");
+                add(UATeamRules, "Rules of engagement");
             }
         }
         else

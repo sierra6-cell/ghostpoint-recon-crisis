@@ -597,7 +597,7 @@ void Object::Destroy(EntityAI* owner, float overkill, float minExp, float maxExp
                 // swelling as they rise so they run together, not clumps)
                 smoke->SetClimbRate(-0.3f, 0, 2.2f);
                 smoke->SetRise(1.0f, 0.35f);
-                smoke->SetSize(size * 1.5f, size);
+                smoke->SetSize(size * 1.2f, size);
                 smoke->SetGrowFrom(0.6f);
                 float smokeSourceCoef = 0.2;
                 rndTime *= smokeSourceCoef;

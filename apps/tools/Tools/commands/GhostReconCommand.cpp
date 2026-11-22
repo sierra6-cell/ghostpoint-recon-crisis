@@ -7729,7 +7729,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                         {
                             MLOD::WriterLod::Point p = view.points[v.point];
                             p.y = -0.80f - (-0.56f - p.y) * 0.3f; // (just under his eye, flatter)
-                            p.z -= 0.40f;                         // (the file's front is -z; Yev 11-22: a little nearer him)
+                            p.z -= 0.30f;                         // (the file's front is -z; Yev 11-22: nearer him)
                             view.points.push_back(p);
                             it = plateMap.emplace(v.point, static_cast<int>(view.points.size()) - 1).first;
                         }

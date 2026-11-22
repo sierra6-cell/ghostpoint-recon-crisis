@@ -5090,8 +5090,14 @@ void Transport::DrawIhadss()
         // (as wide on his screen as the PNVS sees, 40 degrees across, so the
         // picture lies over the ground it shows: the capture the frame's
         // middle 4:3, World::DrawPipScreen's field over the frame's width)
+        // (its frame's half-width tangent 0.364 times the screen's aspect
+        // factor, Camera::SetPerspectiveForView; the capture its middle 4:3;
+        // the box as wide on his screen as that much of his own field)
+        Poseidon::AspectSettings aspect;
+        GEngine->GetAspectSettings(aspect);
         const float capture = std::min(w, h * 4.0f / 3.0f) / w;
-        const float bw = floatMin(w * 0.364f * capture / floatMax(GScene->GetCamera()->Left(), 0.05f), w), bh = bw * 3 / 4;
+        const float seen = 0.364f * aspect.leftFOV * capture; // (the captured picture's half-width tangent)
+        const float bw = floatMin(w * seen / floatMax(GScene->GetCamera()->Left(), 0.05f), w), bh = bw * 3 / 4;
         (void)analogue;
         const float x0 = cx - 0.5f * bw, y0 = cy - 0.5f * bh;
         float uv[4] = {0, 0, 1, 1};
@@ -5207,6 +5213,180 @@ void Transport::DrawIhadss()
     {
         const float a = 40 * u * side, b = 140 * u * side;
         line(cx + a * ca, hy + a * sa, cx + b * ca, hy + b * sa);
+    }
+    // (more of the real IHADSS's, TM 1-1520-238-10 table 4-1, Yev 11-22)
+    const float perRadY = 0.5f * h * cam.InvTop();
+    const Matrix4 toCam = cam.GetInvTransform();
+    auto project = [&](Vector3Par world, float& sx, float& sy)
+    {
+        const Vector3 l = toCam.FastTransform(world);
+        if (l.Z() < 0.5f)
+        {
+            return false;
+        }
+        sx = cx + l.X() / l.Z() * perRad, sy = cy - l.Y() / l.Z() * perRadY;
+        return true;
+    };
+    auto dashed = [&](float x0, float y0, float x1, float y1)
+    {
+        for (int i = 0; i < 6; i += 2)
+        {
+            line(x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * i / 6, x0 + (x1 - x0) * (i + 1) / 6, y0 + (y1 - y0) * (i + 1) / 6);
+        }
+    };
+    // "FLIR" over the torque with the PNVS on
+    if (GWorld->PnvsOn())
+    {
+        text(cx - 0.3f * w, cy + 0.21f * h, "FLIR", 1);
+    }
+    // the vertical speed: a pointer on the radar altitude's scale's left, a
+    // thousand feet a minute either way
+    {
+        const float fpm = std::clamp(Speed().Y() * 196.85f, -1000.0f, 1000.0f);
+        const float bx = cx + 0.27f * w - 10 * u, y = cy - fpm / 1000.0f * 60 * u;
+        line(bx, y, bx - 6 * u, y - 4 * u);
+        line(bx, y, bx - 6 * u, y + 4 * u);
+        line(bx - 6 * u, y - 4 * u, bx - 6 * u, y + 4 * u);
+        for (int t : {-1000, -500, 500, 1000})
+        {
+            const float ty = cy - t / 1000.0f * 60 * u;
+            line(bx + 2 * u, ty, bx + 5 * u, ty);
+        }
+    }
+    // the velocity vector: from his reticle, the ground speed over the nose
+    // (forward up, right right), 60 knots its full length; the acceleration
+    // cue a small circle at its tip
+    {
+        const Vector3 v = DirectionWorldToModel(Speed());
+        const float full = 60.0f / 1.9438f, len = 90 * u;
+        float tx = std::clamp(v.X() / full, -1.0f, 1.0f) * len, ty = -std::clamp(v.Z() / full, -1.0f, 1.0f) * len;
+        if (std::fabs(tx) + std::fabs(ty) > 2 * u)
+        {
+            line(cx, cy, cx + tx, cy + ty);
+        }
+        const int n = 10;
+        for (int i = 0; i < n; i++)
+        {
+            const float a0 = 6.2831853f * i / n, a1 = 6.2831853f * (i + 1) / n;
+            line(cx + tx + std::cos(a0) * 3 * u, cy + ty + std::sin(a0) * 3 * u, cx + tx + std::cos(a1) * 3 * u,
+                 cy + ty + std::sin(a1) * 3 * u);
+        }
+    }
+    // the skid ball between its two lines, low in the middle: out to the side
+    // as the aircraft slips
+    {
+        const Vector3 v = DirectionWorldToModel(Speed());
+        const float slip = v.Size() > 2 ? std::clamp(v.X() / v.Size() * 3, -1.0f, 1.0f) : 0.0f;
+        const float by = cy + 0.28f * h;
+        line(cx - 8 * u, by - 5 * u, cx - 8 * u, by + 5 * u);
+        line(cx + 8 * u, by - 5 * u, cx + 8 * u, by + 5 * u);
+        const float bx = cx + slip * 24 * u;
+        for (int i = 0; i < 8; i++)
+        {
+            const float a0 = 6.2831853f * i / 8, a1 = 6.2831853f * (i + 1) / 8;
+            line(bx + std::cos(a0) * 4 * u, by + std::sin(a0) * 4 * u, bx + std::cos(a1) * 4 * u, by + std::sin(a1) * 4 * u);
+        }
+    }
+    // the field of regard: the sensor's limits a box low in the middle (120
+    // degrees either way, 30 up, 60 down), in it where he looks, a small box
+    // (the head tracker), and where the lock is, a dot
+    {
+        const float fx = cx, fy = cy + 0.34f * h, hw = 0.06f * w, hh = hw * 90.0f / 240.0f;
+        const float top = fy - hh * (30.0f / 45.0f), bottom = fy + hh * (60.0f / 45.0f);
+        line(fx - hw, top, fx + hw, top);
+        line(fx - hw, bottom, fx + hw, bottom);
+        line(fx - hw, top, fx - hw, bottom);
+        line(fx + hw, top, fx + hw, bottom);
+        auto inBox = [&](Vector3Par world, float& bx, float& by)
+        {
+            const Vector3 d = DirectionWorldToModel(world).Normalized();
+            const float az = std::atan2(d.X(), d.Z()) * (180.0f / H_PI), el = std::asin(std::clamp(d.Y(), -1.0f, 1.0f)) * (180.0f / H_PI);
+            bx = fx + std::clamp(az / 120.0f, -1.0f, 1.0f) * hw;
+            by = fy - std::clamp(el, -60.0f, 30.0f) / 45.0f * hh;
+        };
+        float hx, hy2;
+        inBox(cam.Direction(), hx, hy2);
+        line(hx - 3 * u, hy2 - 2 * u, hx + 3 * u, hy2 - 2 * u);
+        line(hx - 3 * u, hy2 + 2 * u, hx + 3 * u, hy2 + 2 * u);
+        line(hx - 3 * u, hy2 - 2 * u, hx - 3 * u, hy2 + 2 * u);
+        line(hx + 3 * u, hy2 - 2 * u, hx + 3 * u, hy2 + 2 * u);
+        Vector3 at;
+        const bool locked = _sightTrack;
+        if (locked)
+        {
+            at = _sightTarget ? _sightTarget->AimingPosition() : _sightTrackPoint;
+            float lx, ly;
+            inBox(at - cam.Position(), lx, ly);
+            line(lx - 1, ly, lx + 1, ly);
+            line(lx, ly - 1, lx, ly + 1);
+            // (and the cued line of sight: a dashed cross on it where it is in view)
+            float sx, sy;
+            if (project(at, sx, sy))
+            {
+                dashed(sx - 18 * u, sy, sx - 5 * u, sy);
+                dashed(sx + 5 * u, sy, sx + 18 * u, sy);
+                dashed(sx, sy - 18 * u, sx, sy - 5 * u);
+                dashed(sx, sy + 5 * u, sx, sy + 18 * u);
+            }
+        }
+    }
+    // the weapon in hand: rockets' steering cursor, an I-beam where the nose
+    // points (the rockets go that way: turned till it is on his reticle);
+    // missiles' constraints box round his reticle, solid inside their limits,
+    // dashed outside, large when locked; and the high action display's line
+    {
+        const int slot = SelectedWeapon();
+        const WeaponModeType* mode = slot >= 0 && slot < NMagazineSlots() ? GetWeaponMode(slot) : nullptr;
+        const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+        const Magazine* magazine = slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+        const char* weapon = "PGUN";
+        if (ammo && ammo->_simulation == AmmoShotRocket)
+        {
+            weapon = "PRKT";
+            float nx, ny;
+            if (project(cam.Position() + Direction() * 1000.0f, nx, ny))
+            {
+                const float half = 16 * u;
+                line(nx, ny - half, nx, ny + half);
+                line(nx - 6 * u, ny - half, nx + 6 * u, ny - half);
+                line(nx - 6 * u, ny + half, nx + 6 * u, ny + half);
+            }
+        }
+        else if (ammo && ammo->_simulation == AmmoShotMissile)
+        {
+            weapon = "PMSL";
+            const bool locked = _sightTrack;
+            const Vector3 look = DirectionWorldToModel(cam.Direction()).Normalized();
+            const bool inside = std::fabs(std::atan2(look.X(), look.Z())) < 20.0f * (H_PI / 180.0f);
+            const float bw2 = (locked ? 40 : 22) * u, bh2 = (locked ? 30 : 16) * u;
+            auto edge = [&](float x0, float y0, float x1, float y1) { inside ? line(x0, y0, x1, y1) : dashed(x0, y0, x1, y1); };
+            edge(cx - bw2, cy - bh2, cx + bw2, cy - bh2);
+            edge(cx - bw2, cy + bh2, cx + bw2, cy + bh2);
+            edge(cx - bw2, cy - bh2, cx - bw2, cy + bh2);
+            edge(cx + bw2, cy - bh2, cx + bw2, cy + bh2);
+        }
+        // the high action display: sight, range (its source), weapon, rounds
+        const float hadY = 0.93f * h;
+        text(cx - 0.22f * w, hadY, GWorld->PnvsOn() ? "P-NVS" : "P-HMD", -1);
+        if (_fcRange > 0)
+        {
+            snprintf(s, sizeof(s), "%s%d", _fcNoReturn ? "M" : "*", static_cast<int>(_fcRange));
+        }
+        else
+        {
+            snprintf(s, sizeof(s), "%s", "M----");
+        }
+        text(cx - 0.06f * w, hadY, s, 0);
+        text(cx + 0.06f * w, hadY, weapon, 0);
+        if (magazine)
+        {
+            snprintf(s, sizeof(s), "%d", magazine->_ammo);
+            text(cx + 0.2f * w, hadY, s, 1);
+        }
+        if (_sightTrack)
+        {
+            text(cx, hadY - 0.035f * h, _sightTarget ? "TARGET LOCKED" : "TARGET STORED", 0);
+        }
     }
     // his line of sight
     line(cx - 14 * u, cy, cx - 4 * u, cy);
