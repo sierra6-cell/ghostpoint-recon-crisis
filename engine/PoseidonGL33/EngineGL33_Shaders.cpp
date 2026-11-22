@@ -238,11 +238,12 @@ vec3 LocalLighting(vec3 p, vec3 n) {
             cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
         }
         if (ll.localLightDir[i].w > 1.5) {
-            // street lamp under its shade: full within ~50 deg of straight
-            // down, fading out by ~80 deg, a little spill above
+            // street lamp under its shade: full within ~60 deg of straight
+            // down, fading out by ~88 deg (it still reaches across the street),
+            // some spill above
             float down = dot(-toLight, ll.localLightDir[i].xyz) * inversesqrt(max(size2, 1e-6));
-            float c = clamp((down - 0.17) / (0.64 - 0.17), 0.0, 1.0);
-            cone = 0.05 + 0.95 * c * c * (3.0 - 2.0 * c);
+            float c = clamp((down - 0.035) / (0.5 - 0.035), 0.0, 1.0);
+            cone = 0.15 + 0.85 * c * c * (3.0 - 2.0 * c);
         }
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring
@@ -471,11 +472,12 @@ vec3 LocalLighting(vec3 p, vec3 n) {
             cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
         }
         if (ll.localLightDir[i].w > 1.5) {
-            // street lamp under its shade: full within ~50 deg of straight
-            // down, fading out by ~80 deg, a little spill above
+            // street lamp under its shade: full within ~60 deg of straight
+            // down, fading out by ~88 deg (it still reaches across the street),
+            // some spill above
             float down = dot(-toLight, ll.localLightDir[i].xyz) * inversesqrt(max(size2, 1e-6));
-            float c = clamp((down - 0.17) / (0.64 - 0.17), 0.0, 1.0);
-            cone = 0.05 + 0.95 * c * c * (3.0 - 2.0 * c);
+            float c = clamp((down - 0.035) / (0.5 - 0.035), 0.0, 1.0);
+            cone = 0.15 + 0.85 * c * c * (3.0 - 2.0 * c);
         }
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring
@@ -699,11 +701,12 @@ vec3 LocalLighting(vec3 p, vec3 n) {
             cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
         }
         if (ll.localLightDir[i].w > 1.5) {
-            // street lamp under its shade: full within ~50 deg of straight
-            // down, fading out by ~80 deg, a little spill above
+            // street lamp under its shade: full within ~60 deg of straight
+            // down, fading out by ~88 deg (it still reaches across the street),
+            // some spill above
             float down = dot(-toLight, ll.localLightDir[i].xyz) * inversesqrt(max(size2, 1e-6));
-            float c = clamp((down - 0.17) / (0.64 - 0.17), 0.0, 1.0);
-            cone = 0.05 + 0.95 * c * c * (3.0 - 2.0 * c);
+            float c = clamp((down - 0.035) / (0.5 - 0.035), 0.0, 1.0);
+            cone = 0.15 + 0.85 * c * c * (3.0 - 2.0 * c);
         }
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring

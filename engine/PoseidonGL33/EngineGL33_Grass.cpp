@@ -8,6 +8,7 @@
 #include <Poseidon/Graphics/Core/GLCullState.hpp>
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
 #include <Poseidon/Graphics/Core/GLIndexBuffer.hpp>
+#include <Poseidon/World/Scene/Scene.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -363,6 +364,15 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
     ps[2 * 4] = _shadowReceive ? 1.0f : 0.0f;
     ps[27 * 4] = 0; // blades: no relief
     LoadPSConstants(ps);
+    // the lamps near the camera, not whichever object was drawn last
+    if (frame.lights && GScene && GScene->MainLight())
+    {
+        TLMaterial white{};
+        white.emmisive = HBlack;
+        white.diffuse = HWhite;
+        white.ambient = HWhite;
+        UploadVSLights(*frame.lights, white, GScene->MainLight()->NightEffect());
+    }
 
     glUseProgram(s_grass.prog);
     glUniformMatrix4fv(s_grass.locProj, 1, GL_FALSE, reinterpret_cast<const float*>(&_frameState.projection));

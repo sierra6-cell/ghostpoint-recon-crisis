@@ -28,6 +28,8 @@
 
 namespace Poseidon
 {
+class LightList;
+
 // Night vision: where unlit ground sits (of full brightness) before the
 // goggles' shader brings the picture up by 1 / this, the room left for lights.
 constexpr float NightVisionHeadroom = 0.42f;
@@ -864,6 +866,7 @@ class Engine : public IGraphicsEngine
         float ambient[3] = {0, 0, 0};
         float windX = 0, windZ = 0; // the wind (m/s), for the blades' sway
         float time = 0;             // the game's clock (s)
+        const LightList* lights = nullptr; // the lamps, headlights and flashes near the camera
     };
     virtual void DrawGrass(const GrassFrame& /*frame*/) {}
     /// How far grass is drawn (m; 0 none) — from the Terrain Detail tier.
