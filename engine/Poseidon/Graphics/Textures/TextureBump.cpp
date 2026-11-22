@@ -94,7 +94,7 @@ float StrengthForTexture(std::string_view textureName, bool hasAlpha)
     if (CornerCodedGround(name) || HasAny(name, {"trava", "grass", "pole", "field", "les", "forest", "hlina",
                                                  "dirt", "pisek", "sand", "skal", "rock", "kamen", "stone"}))
     {
-        return 4.0f;
+        return 2.5f;
     }
     return 8.0f;
 }

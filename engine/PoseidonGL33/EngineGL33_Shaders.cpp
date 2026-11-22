@@ -364,7 +364,9 @@ void main() {
     // surface-gradient bump mapping, no tangents needed)
     vec2 bumpDx = dFdx(vUV0), bumpDy = dFdy(vUV0);
     vec3 bumpSx = dFdx(vWorldRel), bumpSy = dFdy(vWorldRel);
-    if (bumpCtl.x > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
+    // fades out by 150 m: far off it only streaks and shimmers
+    float bumpK = bumpCtl.x * clamp((150.0 - length(vWorldRel)) / 100.0, 0.0, 1.0);
+    if (bumpK > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
         vec2 tsz = vec2(textureSize(tex0, 0));
         vec2 dxT = bumpDx * tsz, dyT = bumpDy * tsz;
         float lod = max(0.0, 0.5 * log2(max(max(dot(dxT, dxT), dot(dyT, dyT)), 1e-8)));
@@ -377,7 +379,7 @@ void main() {
         vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
         vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
         float texelW = length(bumpSx) / max(length(dxM), 1e-4); // metres a mip texel
-        float k = bumpCtl.x * texelW;
+        float k = bumpK * texelW;
         float dBs = dot(g, dxM) * k, dBt = dot(g, dyM) * k;
         vec3 r1 = cross(bumpSy, nrm), r2 = cross(nrm, bumpSx);
         float det = dot(bumpSx, r1);
@@ -549,7 +551,9 @@ void main() {
     // surface-gradient bump mapping, no tangents needed)
     vec2 bumpDx = dFdx(vUV0), bumpDy = dFdy(vUV0);
     vec3 bumpSx = dFdx(vWorldRel), bumpSy = dFdy(vWorldRel);
-    if (bumpCtl.x > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
+    // fades out by 150 m: far off it only streaks and shimmers
+    float bumpK = bumpCtl.x * clamp((150.0 - length(vWorldRel)) / 100.0, 0.0, 1.0);
+    if (bumpK > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
         vec2 tsz = vec2(textureSize(tex0, 0));
         vec2 dxT = bumpDx * tsz, dyT = bumpDy * tsz;
         float lod = max(0.0, 0.5 * log2(max(max(dot(dxT, dxT), dot(dyT, dyT)), 1e-8)));
@@ -562,7 +566,7 @@ void main() {
         vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
         vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
         float texelW = length(bumpSx) / max(length(dxM), 1e-4); // metres a mip texel
-        float k = bumpCtl.x * texelW;
+        float k = bumpK * texelW;
         float dBs = dot(g, dxM) * k, dBt = dot(g, dyM) * k;
         vec3 r1 = cross(bumpSy, nrm), r2 = cross(nrm, bumpSx);
         float det = dot(bumpSx, r1);
