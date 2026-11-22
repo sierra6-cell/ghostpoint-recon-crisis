@@ -122,9 +122,9 @@ class TankOrCar: public Transport
 		float start, end, size, next;
 	};
 	std::vector<DebrisFire> _debrisFires;
-	// (its parts' damage at the least once it is a wreck: 1, burnt black all
-	// over; a tank with its own components less, each part as hurt as it was)
-	virtual float WreckCharBase() const { return 1.0f; }
+	// (its parts' damage at the least once it is a wreck: none, each part as
+	// hurt as it was; Transport::CharBrightness chars a wreck lightly all over)
+	virtual float WreckCharBase() const { return 0.0f; }
 	// (its turret tossed when it is destroyed: 1 always, 0 never, -1 by chance;
 	// a tank with components (Tank::ComponentHit) only by its ammunition)
 	int _forceToss = -1;

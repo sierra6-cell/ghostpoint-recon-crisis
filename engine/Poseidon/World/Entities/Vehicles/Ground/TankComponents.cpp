@@ -1153,19 +1153,3 @@ void Tank::SimulateComponents(float deltaT)
         SetDammage(1.0f);
     }
 }
-
-namespace Poseidon
-{
-// A tank's parts charred by their damage (its hitpoints' materials): with its
-// own components, faintly while it lives (a fire on its deck, a part shot
-// away), a wreck lightly all over and darker the worse each part was hurt or
-// burnt; without, as before
-float Tank::CharBrightness(float dammage) const
-{
-    if (Type()->_components.empty())
-    {
-        return base::CharBrightness(dammage);
-    }
-    return IsDammageDestroyed() ? 0.78f - 0.5f * dammage : 1 - 0.35f * dammage;
-}
-} // namespace Poseidon

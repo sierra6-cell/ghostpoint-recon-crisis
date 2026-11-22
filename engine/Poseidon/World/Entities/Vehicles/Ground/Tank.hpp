@@ -370,8 +370,6 @@ class Tank: public TankOrCar
 	float ShellInitSpeed(int weapon, float speed) const override;
 	// (a howitzer: fire control 10 at low angle, its direct-fire telescope)
 	bool HasDirectTelescope() const override { return Type()->_fireControl == 10 && !Type()->_highAngle; }
-	float CharBrightness(float dammage) const override;
-	float WreckCharBase() const override { return Type()->_components.empty() ? 1.0f : 0.3f; }
 	// (laid by the range set, the sight kept level: a mortar; a howitzer but
 	// through its direct-fire telescope)
 	bool LaidByRange() const { return Type()->_highAngle || (HasDirectTelescope() && !_fcDirect); }

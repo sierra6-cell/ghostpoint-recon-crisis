@@ -1199,6 +1199,13 @@ protected:
 	// changing to it and back: the gun laid on what the crosshair is on, raised
 	// by the range set on the telescope's scale, the full charge
 	bool HasDirectTelescope() const override { return false; }
+	// (a vehicle's parts charred by their damage, its hitpoints' materials:
+	// faintly while it lives; a wreck lightly all over, about 63% bright, and
+	// darker the worse each part was hurt or burnt, down to about 28%)
+	float CharBrightness(float dammage) const override
+	{
+		return IsDammageDestroyed() ? 0.63f - 0.35f * dammage : 1 - 0.35f * dammage;
+	}
 	void ToggleDirectTelescope() override { _fcDirect = HasDirectTelescope() && !_fcDirect; }
 	bool _fcDirect = false;
 	float _fcDirectRange = 0;
