@@ -11722,6 +11722,355 @@ struct EditedExtras
 // case, to its texture's name (gr\v\<model>_<n>.paa): the M1A2's screens' for its config)
 std::map<std::string, std::string> GEditedTextures;
 
+// A model's faces as Yev recut them in Blender (Yev 11-22: the M577's rear):
+// one selection's faces of the built model's finest LOD exported as the game
+// has them (x, z, y), edited, and saved in the models folder. The build keeps
+// the faces that are in it; a face of that selection not in it goes; a face
+// new in it is added (its texture and UVs its own; its flags, normal and
+// selections those of the nearest face it replaces).
+const char* RecutDumpScript = R"PY(
+import bpy, sys
+out = sys.argv[sys.argv.index('--') + 1]
+with open(out, 'w') as f:
+    for o in bpy.data.objects:
+        if o.type != 'MESH':
+            continue
+        m = o.matrix_world
+        uv = o.data.uv_layers.active
+        for p in o.data.polygons:
+            slot = o.material_slots[p.material_index] if p.material_index < len(o.material_slots) else None
+            mat = slot.material.name if slot and slot.material else 'none'
+            f.write('F\t' + mat)
+            for li in p.loop_indices:
+                c = m @ o.data.vertices[o.data.loops[li].vertex_index].co
+                u = uv.data[li].uv if uv else (0, 0)
+                f.write('\t%.6f %.6f %.6f %.6f %.6f' % (c.x, c.y, c.z, u[0], u[1]))
+            f.write('\n')
+)PY";
+
+void ApplyRecut(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* blendName,
+                const char* selectionName, const fs::path& work)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == Lower(blendName))
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty() || lods.empty())
+    {
+        return;
+    }
+    MLOD::WriterLod& lod = lods[0];
+    int selIndex = -1;
+    for (size_t s = 0; s < lod.selections.size(); s++)
+    {
+        if (Lower(lod.selections[s].name) == Lower(selectionName))
+        {
+            selIndex = static_cast<int>(s);
+        }
+    }
+    if (selIndex < 0)
+    {
+        return;
+    }
+    const fs::path dump = work / "recut.txt";
+    RunBlender(blend, RecutDumpScript, "recut_dump.py", {dump.string()}, work);
+    // (its points found by place, within 2 mm)
+    std::map<std::tuple<int, int, int>, std::vector<int>> grid;
+    auto cell = [](float v) { return static_cast<int>(std::floor(v / 0.01f)); };
+    for (size_t p = 0; p < lod.points.size(); p++)
+    {
+        grid[{cell(lod.points[p].x), cell(lod.points[p].y), cell(lod.points[p].z)}].push_back(static_cast<int>(p));
+    }
+    auto findPoint = [&](float x, float y, float z)
+    {
+        int best = -1;
+        float bestD = 0.002f * 0.002f;
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    const auto it = grid.find({cell(x) + dx, cell(y) + dy, cell(z) + dz});
+                    if (it == grid.end())
+                    {
+                        continue;
+                    }
+                    for (int p : it->second)
+                    {
+                        const auto& q = lod.points[p];
+                        const float d = (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) + (q.z - z) * (q.z - z);
+                        // (the first of the points there: a model has some twice)
+                        if (d < bestD && (best < 0 || p < best))
+                        {
+                            best = p;
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    };
+    auto keyOf = [](std::vector<int> pts)
+    {
+        std::sort(pts.begin(), pts.end());
+        return pts;
+    };
+    struct EditedFace
+    {
+        std::string texture;
+        std::vector<std::array<float, 5>> corners; // model x y z, u v
+        std::vector<int> points;                   // -1: a point not in the model
+        bool matched = true;
+    };
+    std::vector<EditedFace> edited;
+    std::set<std::vector<int>> inEdit;
+    std::ifstream in(dump);
+    std::string line;
+    while (std::getline(in, line))
+    {
+        std::vector<std::string> cols;
+        std::stringstream ss(line);
+        std::string c;
+        while (std::getline(ss, c, '\t'))
+        {
+            cols.push_back(c);
+        }
+        if (cols.size() < 5 || cols[0] != "F")
+        {
+            continue;
+        }
+        EditedFace face;
+        face.texture = cols[1] == "none" ? "" : cols[1];
+        // (Blender's own copies of a name: ".001")
+        if (face.texture.size() > 4 && face.texture[face.texture.size() - 4] == '.' &&
+            std::all_of(face.texture.end() - 3, face.texture.end(), [](char ch) { return std::isdigit(static_cast<unsigned char>(ch)); }))
+        {
+            face.texture.resize(face.texture.size() - 4);
+        }
+        for (size_t k = 2; k < cols.size(); k++)
+        {
+            std::array<float, 5> a{};
+            std::stringstream vs(cols[k]);
+            vs >> a[0] >> a[1] >> a[2] >> a[3] >> a[4];
+            // (the export's x, z, y: the model's x, y, z; its v flipped)
+            const std::array<float, 5> m{a[0], a[2], a[1], a[3], 1 - a[4]};
+            face.corners.push_back(m);
+            const int p = findPoint(m[0], m[1], m[2]);
+            face.matched = face.matched && p >= 0;
+            face.points.push_back(p);
+        }
+        if (face.matched)
+        {
+            inEdit.insert(keyOf(face.points));
+        }
+        edited.push_back(std::move(face));
+    }
+    if (std::getenv("GPDBG_RECUT"))
+    {
+        size_t matched = 0;
+        for (const auto& e : edited)
+        {
+            matched += e.matched ? 1 : 0;
+        }
+        std::cout << "Recut debug: " << edited.size() << " edited faces, " << matched << " matched; LOD resolution " << lod.resolution << ", " << lod.points.size() << " points" << std::endl;
+        for (size_t k = 0; k < 3 && k < edited.size(); k++)
+        {
+            const auto& c = edited[k].corners[0];
+            float best = 1e9f;
+            int bp = -1;
+            for (size_t p = 0; p < lod.points.size(); p++)
+            {
+                const auto& q = lod.points[p];
+                const float d = std::sqrt((q.x - c[0]) * (q.x - c[0]) + (q.y - c[1]) * (q.y - c[1]) + (q.z - c[2]) * (q.z - c[2]));
+                if (d < best)
+                {
+                    best = d, bp = static_cast<int>(p);
+                }
+            }
+            std::cout << "  corner " << c[0] << " " << c[1] << " " << c[2] << " nearest " << best << " at " << (bp >= 0 ? lod.points[bp].x : 0) << " " << (bp >= 0 ? lod.points[bp].y : 0) << " " << (bp >= 0 ? lod.points[bp].z : 0) << std::endl;
+        }
+    }
+    if (inEdit.empty())
+    {
+        std::cout << "Recut " << blendName << ": no faces matched the model, left as built" << std::endl;
+        return;
+    }
+    // the faces that go
+    std::set<std::vector<int>> existing;
+    std::vector<int> dropped;
+    {
+        const MLOD::WriterSelection& sel = lod.selections[selIndex];
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            std::vector<int> pts;
+            for (const auto& v : lod.faces[f].vertices)
+            {
+                const auto& q = lod.points[v.point];
+                pts.push_back(findPoint(q.x, q.y, q.z));
+            }
+            const auto key = keyOf(pts);
+            existing.insert(key);
+            if (f < sel.faces.size() && sel.faces[f] && !inEdit.count(key))
+            {
+                dropped.push_back(static_cast<int>(f));
+            }
+        }
+    }
+    auto normalOf = [](const std::vector<std::array<float, 3>>& p)
+    {
+        std::array<float, 3> n{0, 0, 0};
+        for (size_t i = 0; i < p.size(); i++)
+        {
+            const auto& a = p[i];
+            const auto& b = p[(i + 1) % p.size()];
+            n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+            n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+            n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        return n;
+    };
+    auto positions = [&](const MLOD::WriterFace& f)
+    {
+        std::vector<std::array<float, 3>> p;
+        for (const auto& v : f.vertices)
+        {
+            p.push_back({lod.points[v.point].x, lod.points[v.point].y, lod.points[v.point].z});
+        }
+        return p;
+    };
+    // the faces new in it
+    const size_t firstNew = lod.faces.size();
+    std::vector<int> refOf;
+    for (const EditedFace& ef : edited)
+    {
+        if ((ef.matched && existing.count(keyOf(ef.points))) || ef.corners.size() < 3 || ef.corners.size() > 4 ||
+            dropped.empty())
+        {
+            continue;
+        }
+        std::vector<std::array<float, 3>> pos;
+        std::array<float, 3> c{0, 0, 0};
+        for (const auto& k : ef.corners)
+        {
+            pos.push_back({k[0], k[1], k[2]});
+            for (int i = 0; i < 3; i++)
+            {
+                c[i] += k[i] / ef.corners.size();
+            }
+        }
+        int ref = dropped[0];
+        float bestD = FLT_MAX;
+        for (int f : dropped)
+        {
+            std::array<float, 3> fc{0, 0, 0};
+            const auto fp = positions(lod.faces[f]);
+            for (const auto& p : fp)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    fc[i] += p[i] / fp.size();
+                }
+            }
+            const float d = (fc[0] - c[0]) * (fc[0] - c[0]) + (fc[1] - c[1]) * (fc[1] - c[1]) + (fc[2] - c[2]) * (fc[2] - c[2]);
+            if (d < bestD)
+            {
+                bestD = d, ref = f;
+            }
+        }
+        const MLOD::WriterFace rf = lod.faces[ref];
+        const auto n0 = normalOf(pos), n1 = normalOf(positions(rf));
+        const bool flip = n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2] < 0;
+        MLOD::WriterFace face;
+        face.texture = ef.texture.empty() ? rf.texture : ef.texture;
+        face.flags = rf.flags;
+        const size_t n = ef.corners.size();
+        for (size_t k = 0; k < n; k++)
+        {
+            const size_t i = flip ? n - 1 - k : k;
+            const auto& corner = ef.corners[i];
+            MLOD::WriterVertex v;
+            v.point = findPoint(corner[0], corner[1], corner[2]);
+            if (v.point < 0)
+            {
+                // (a new point: its selections' weights its reference face's first point's)
+                const int from = rf.vertices[0].point;
+                MLOD::WriterLod::Point p;
+                p.x = corner[0], p.y = corner[1], p.z = corner[2];
+                p.flags = lod.points[from].flags;
+                lod.points.push_back(p);
+                v.point = static_cast<int>(lod.points.size() - 1);
+                grid[{cell(p.x), cell(p.y), cell(p.z)}].push_back(v.point);
+                for (auto& s : lod.selections)
+                {
+                    if (!s.pointWeights.empty())
+                    {
+                        const float w = from < static_cast<int>(s.pointWeights.size()) ? s.pointWeights[from] : 0.0f;
+                        s.pointWeights.resize(lod.points.size() - 1, 0);
+                        s.pointWeights.push_back(w);
+                    }
+                }
+                if (!lod.mass.empty())
+                {
+                    lod.mass.resize(lod.points.size(), 0);
+                }
+            }
+            v.normal = rf.vertices[0].normal;
+            v.u = corner[3], v.v = corner[4];
+            face.vertices.push_back(v);
+        }
+        lod.faces.push_back(std::move(face));
+        refOf.push_back(ref);
+    }
+    for (auto& s : lod.selections)
+    {
+        s.faces.resize(firstNew, false);
+        for (int ref : refOf)
+        {
+            s.faces.push_back(s.faces[ref]);
+        }
+        if (!s.pointWeights.empty())
+        {
+            s.pointWeights.resize(lod.points.size(), 0);
+        }
+    }
+    std::vector<char> keepFace(lod.faces.size(), 1);
+    for (int f : dropped)
+    {
+        keepFace[f] = 0;
+    }
+    std::vector<MLOD::WriterFace> faces;
+    for (size_t f = 0; f < lod.faces.size(); f++)
+    {
+        if (keepFace[f])
+        {
+            faces.push_back(lod.faces[f]);
+        }
+    }
+    for (auto& s : lod.selections)
+    {
+        std::vector<bool> kept;
+        for (size_t f = 0; f < s.faces.size(); f++)
+        {
+            if (keepFace[f])
+            {
+                kept.push_back(s.faces[f]);
+            }
+        }
+        kept.resize(faces.size(), false);
+        s.faces = std::move(kept);
+    }
+    lod.faces = std::move(faces);
+    std::cout << "Recut " << blendName << ": " << dropped.size() << " faces dropped, " << refOf.size() << " added"
+              << std::endl;
+}
+
 // (the LODs the last edited vehicle wrote: the Longbow's outside ones, for BuildAh64d)
 std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> GLastEditedLods;
 bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* blendName,
@@ -13533,6 +13882,10 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                   << std::endl;
     }
     GLastEditedLods = lods;
+    if (Lower(outName) == "gr_m577")
+    {
+        ApplyRecut(lods, "m577_deployed_as_in_game.blend", "m577_deployed", work); // (Yev 11-22: its rear recut)
+    }
     DropMakerLogo(lods);
     BuildWreckParts(outName, lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);

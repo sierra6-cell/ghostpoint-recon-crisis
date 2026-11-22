@@ -423,13 +423,51 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     {
         const float cy = std::cos(_pnvsYaw), sy = std::sin(_pnvsYaw), cp = std::cos(_pnvsPitch), sp = std::sin(_pnvsPitch);
         dir = vehicle->DirectionModelToWorld(Vector3(sy * cp, sp, cy * cp));
-        eye = vehicle->PositionModelToWorld(Vector3(0, 0.3f, 0.5f * vehicle->GetShape()->Max().Z()));
+        // (on top of the nose's sensor turret, as the real one sits on the
+        // TADS's, clear of the cockpit's frame: the outside model's highest
+        // point within 0.8 m of its nose, near its middle; Yev 11-22)
+        static const LODShape* lastShape = nullptr;
+        static Vector3 sensor;
+        const LODShape* lodShape = vehicle->GetShape();
+        if (lodShape != lastShape)
+        {
+            lastShape = lodShape;
+            sensor = Vector3(0, 0.3f, 0.5f * lodShape->Max().Z());
+            if (const Shape* outside = lodShape->NLevels() > 0 ? lodShape->Level(0) : nullptr)
+            {
+                float front = -FLT_MAX;
+                for (int i = 0; i < outside->NPos(); i++)
+                {
+                    front = std::max(front, outside->Pos(i).Z());
+                }
+                float top = -FLT_MAX, topZ = front;
+                for (int i = 0; i < outside->NPos(); i++)
+                {
+                    const Vector3& p = outside->Pos(i);
+                    if (p.Z() > front - 0.8f && std::fabs(p.X()) < 0.3f && p.Y() > top)
+                    {
+                        top = p.Y(), topZ = p.Z();
+                    }
+                }
+                if (top > -FLT_MAX)
+                {
+                    const Vector3 old = sensor;
+                    sensor = Vector3(0, top + 0.08f, std::min(topZ, front - 0.15f));
+                    LOG_INFO(AI, "PNVS: camera on the nose turret at {:.2f} {:.2f} {:.2f} (model), {:.2f} m from the old place",
+                             sensor.X(), sensor.Y(), sensor.Z(), (sensor - old).Size());
+                }
+            }
+        }
+        eye = vehicle->PositionModelToWorld(sensor);
     }
     dir.Normalize();
     if (std::getenv("GPDBG_PIPEYE"))
     {
         LOG_INFO(AI, "GPDBG pip camera at {:.1f} {:.1f} {:.1f} looking {:.3f} {:.3f} {:.3f} (vehicle at {:.1f} {:.1f} {:.1f})", eye.X(),
                  eye.Y(), eye.Z(), dir.X(), dir.Y(), dir.Z(), vehicle->Position().X(), vehicle->Position().Y(), vehicle->Position().Z());
+        LOG_INFO(AI, "GPDBG main camera looking {:.3f} {:.3f} {:.3f}, vehicle {:.3f} {:.3f} {:.3f}, pnvs {:.3f} {:.3f}",
+                 camera.Direction().X(), camera.Direction().Y(), camera.Direction().Z(), vehicle->Direction().X(),
+                 vehicle->Direction().Y(), vehicle->Direction().Z(), _pnvsYaw, _pnvsPitch);
     }
     if (const ParamEntry* rect = par.FindEntry("pipScreenUV"); rect && rect->GetSize() >= 4)
     {

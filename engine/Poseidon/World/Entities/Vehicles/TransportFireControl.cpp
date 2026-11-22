@@ -5115,7 +5115,7 @@ void Transport::DrawIhadss()
         Draw2DPars pars;
         pars.mip = GEngine->TextBank()->UseMipmap(picture, 0, 0);
         pars.spec = NoZBuf | IsAlpha | IsAlphaFog | ClampU | ClampV;
-        pars.SetColor(PackedColor(Color(1, 1, 1, analogue ? 0.55f : 0.65f)));
+        pars.SetColor(PackedColor(Color(1, 1, 1, std::getenv("GPDBG_PNVS_OPAQUE") ? 1.0f : analogue ? 0.55f : 0.65f)));
         // (in strips, each as wide as the rounded corners leave it)
         const float radius = 0.09f * bh;
         const int corner = 8;
@@ -5277,7 +5277,7 @@ void Transport::DrawIhadss()
     {
         const Vector3 v = DirectionWorldToModel(Speed());
         const float slip = v.Size() > 2 ? std::clamp(v.X() / v.Size() * 3, -1.0f, 1.0f) : 0.0f;
-        const float by = cy + 0.28f * h;
+        const float by = cy + 0.22f * h;
         line(cx - 8 * u, by - 5 * u, cx - 8 * u, by + 5 * u);
         line(cx + 8 * u, by - 5 * u, cx + 8 * u, by + 5 * u);
         const float bx = cx + slip * 24 * u;
@@ -5291,7 +5291,7 @@ void Transport::DrawIhadss()
     // degrees either way, 30 up, 60 down), in it where he looks, a small box
     // (the head tracker), and where the lock is, a dot
     {
-        const float fx = cx, fy = cy + 0.34f * h, hw = 0.06f * w, hh = hw * 90.0f / 240.0f;
+        const float fx = cx, fy = cy + 0.3f * h, hw = 0.06f * w, hh = hw * 90.0f / 240.0f;
         const float top = fy - hh * (30.0f / 45.0f), bottom = fy + hh * (60.0f / 45.0f);
         line(fx - hw, top, fx + hw, top);
         line(fx - hw, bottom, fx + hw, bottom);
@@ -5366,7 +5366,7 @@ void Transport::DrawIhadss()
             edge(cx + bw2, cy - bh2, cx + bw2, cy + bh2);
         }
         // the high action display: sight, range (its source), weapon, rounds
-        const float hadY = 0.93f * h;
+        const float hadY = 0.875f * h;
         text(cx - 0.22f * w, hadY, GWorld->PnvsOn() ? "P-NVS" : "P-HMD", -1);
         if (_fcRange > 0)
         {
@@ -5380,12 +5380,12 @@ void Transport::DrawIhadss()
         text(cx + 0.06f * w, hadY, weapon, 0);
         if (magazine)
         {
-            snprintf(s, sizeof(s), "%d", magazine->_ammo);
+            snprintf(s, sizeof(s), "%d", static_cast<int>(magazine->_ammo));
             text(cx + 0.2f * w, hadY, s, 1);
         }
         if (_sightTrack)
         {
-            text(cx, hadY - 0.035f * h, _sightTarget ? "TARGET LOCKED" : "TARGET STORED", 0);
+            text(cx - 0.22f * w, hadY - 0.035f * h, _sightTarget ? "TARGET LOCKED" : "TARGET STORED", -1);
         }
     }
     // his line of sight
