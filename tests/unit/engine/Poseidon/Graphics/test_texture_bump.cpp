@@ -26,6 +26,15 @@ TEST_CASE("Paint, faces, sky and see-through stay flat", "[Graphics][TextureBump
     CHECK(StrengthForTexture("data\\budik_rychlost.paa", false) == 0);
     // alpha: leaves, decals, fences
     CHECK(StrengthForTexture("data\\list_dub.paa", true) == 0);
+    // seen in game: sea, sky, GR soldiers, icons, scopes, printed things, bushes
+    CHECK(StrengthForTexture("data\\more_anim.01.paa", false) == 0);
+    CHECK(StrengthForTexture("data\\oblacno.pac", false) == 0);
+    CHECK(StrengthForTexture("gr\\gs_9b.paa", false) == 0);
+    CHECK(StrengthForTexture("data\\iv_tank_t72.paa", false) == 0);
+    CHECK(StrengthForTexture("data\\cg84mm_scope_lod.paa", false) == 0);
+    CHECK(StrengthForTexture("data\\dum_mesto_tapeta.pac", false) == 0);
+    CHECK(StrengthForTexture("data\\krovi2.pac", false) == 0);
+    CHECK(StrengthForTexture("data\\n_strom_jablon.pac", false) == 0);
     // generated pictures
     CHECK(StrengthForTexture("#pip", false) == 0);
     CHECK(StrengthForTexture("", false) == 0);
