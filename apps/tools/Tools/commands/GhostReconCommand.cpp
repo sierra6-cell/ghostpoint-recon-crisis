@@ -18977,6 +18977,7 @@ void CopyProxyAs(MLODW::WriterLod& to, const MLODW::WriterLod& from, const std::
         }
     }
     const GR::Vec3 shift{at.x - from.points[first].x, at.y - from.points[first].y, at.z - from.points[first].z};
+    std::vector<size_t> copied;
     std::map<int, int> map;
     for (int p : pts)
     {
@@ -19005,6 +19006,7 @@ void CopyProxyAs(MLODW::WriterLod& to, const MLODW::WriterLod& from, const std::
             v.normal = static_cast<int>(to.normals.size());
             to.normals.push_back({0, 1, 0});
         }
+        copied.push_back(to.faces.size());
         to.faces.push_back(face);
     }
     for (auto& s : to.selections)
@@ -19016,6 +19018,11 @@ void CopyProxyAs(MLODW::WriterLod& to, const MLODW::WriterLod& from, const std::
     for (const auto& [src, dst] : map)
     {
         mine.pointWeights[dst] = 1.0f;
+    }
+    // (the proxy face its selection's own: the game finds a proxy by its one face)
+    for (size_t c : copied)
+    {
+        mine.faces[c] = true;
     }
     to.selections.push_back(std::move(mine));
 }
@@ -19273,7 +19280,7 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
             {
                 if (auto e = plan.mine.empties.find("loader" + std::to_string(n)); e != plan.mine.empties.end())
                 {
-                    CopyProxyAs(lod, stock, "proxy:m2gunner.01", "proxy:cargo.0" + std::to_string(n), e->second.first);
+                    CopyProxyAs(lod, stock, "proxy:m2gunner.01", "proxy:medic.0" + std::to_string(n), e->second.first);
                 }
             }
         }
@@ -20357,13 +20364,13 @@ std::string BuildEastGuns(const fs::path& staging)
         }
         howitzer += d30;
     }
-    // (their loaders: two cargo seats standing at the breech, proxy:cargo.01, .02)
+    // (their loaders: two cargo seats standing at the breech, proxy:medic.01, .02, a stock cargo proxy; their rifles hidden)
     for (const char* cls : {"\tclass GR_M198: M2StaticMG\n\t{\n", "\tclass GR_D30: M2StaticMGE\n\t{\n"})
     {
         if (const size_t at = howitzer.find(cls); at != std::string::npos)
         {
             howitzer.insert(at + std::strlen(cls), "\t\ttransportSoldier=2;\n\t\tcargoAction[]={\"ManActJeepGunner\","
-                                                   "\"ManActJeepGunner\"};\n");
+                                                   "\"ManActJeepGunner\"};\n\t\thideWeaponsCargo=1;\n");
         }
     }
     return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" + mortars + howitzer +
