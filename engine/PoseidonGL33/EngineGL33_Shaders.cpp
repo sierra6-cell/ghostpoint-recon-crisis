@@ -1651,9 +1651,9 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
             {
                 // a street lamp: a wide cone straight down (see LocalLighting).
                 // Its legacy start radius is 50 m (full strength across a whole
-                // field); a real lamp's pool is a few metres, then falls off.
+                // field); a real lamp lights the street and house fronts beside it, then falls off.
                 dir[0] = 0.0f, dir[1] = -1.0f, dir[2] = 0.0f, dir[3] = 2.0f;
-                p[3] = std::min(p[3], 8.0f);
+                p[3] = std::min(p[3], 14.0f);
             }
 
             Color dif = desc.diffuse * matDif;
