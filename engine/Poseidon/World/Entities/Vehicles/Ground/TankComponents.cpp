@@ -102,7 +102,7 @@ CloudletSource& Sparks()
         sparks->Load(Pars >> "CfgCloudlets" >> "Explosion");
         EffectTuning::SetupSparks(*sparks);
         // (the streaks' own cooling, white-yellow to red: a little smaller)
-        sparks->SetSize(EffectTuning::SparkSize * 1.3f);
+        sparks->SetSize(EffectTuning::SparkSize * 1.95f);
     }
     return *sparks;
 }
@@ -993,8 +993,11 @@ void Tank::SimulateComponents(float deltaT)
         const float strength = floatMin(1.0f, _ventLeft / 4.0f);
         for (_ventNext -= deltaT; _ventNext <= 0; _ventNext += 0.035f)
         {
-            Flame(at + Jitter(0.5f), Speed() + VUp * (6 + 8 * GRandGen.RandomValue()) * (0.4f + 0.6f * strength) + Jitter(1.5f),
-                  0.6f + 0.6f * strength);
+            // (a jet standing on the panels, as the hatches' do: along them,
+            // not flung)
+            Vector3 across = Jitter(0.4f);
+            across[1] = 0;
+            JetFlame(at + across, VZero, 1.2f + 0.6f * strength);
         }
     }
     // burning fuel: flames where it burns; inside, the fire spreading
@@ -1133,7 +1136,7 @@ void Tank::SimulateComponents(float deltaT)
     }
     if (_cookOffToss && _cookOffAge >= _cookOffStart[0])
     {
-        for (_cookOffSpark -= deltaT; _cookOffSpark <= 0; _cookOffSpark += 0.006f) // (from its start: set by the check above)
+        for (_cookOffSpark -= deltaT; _cookOffSpark <= 0; _cookOffSpark += 0.003f) // (from its start: set by the check above)
         {
             const float a = GRandGen.RandomValue() * 2 * H_PI;
             const Vector3 out = turret.Rotate(Vector3(std::cos(a), 0, std::sin(a)));

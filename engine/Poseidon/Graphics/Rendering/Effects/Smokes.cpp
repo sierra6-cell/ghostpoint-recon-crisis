@@ -135,6 +135,15 @@ bool KeepPuff(Entity* object)
         return false;
     }
     thin->due -= 1;
+    // a flame stands where it burns (a wreck's, a deck's, burning ground's, a
+    // burning vehicle's): no speed of its own, no climbing, no wander; only
+    // the smoke above it rises and drifts
+    if (thin == &flame)
+    {
+        puff->SetSpeed(VZero);
+        puff->SetClimbRate(0, 0, 0);
+        puff->SetSideSpeed(0, 0, 0, 0);
+    }
     puff->ScaleSize(thin->grow);
     // an explosion: a moment's flash; a big one's turning into fire and smoke
     // (a fireball sheet's puff followed where it is by the explosion sheet's,
