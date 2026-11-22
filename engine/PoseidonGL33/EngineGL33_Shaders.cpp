@@ -229,7 +229,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
         if (size2 >= startAtten2 * 25.0) continue;
         float cone = 1.0;
-        if (ll.localLightDir[i].w > 0.5) {
+        if (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
             if (inside <= 0.0) continue;
             float cos2 = (inside * inside) / size2;
@@ -237,11 +237,18 @@ vec3 LocalLighting(vec3 p, vec3 n) {
             cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
             cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
         }
+        if (ll.localLightDir[i].w > 1.5) {
+            // street lamp under its shade: full within ~50 deg of straight
+            // down, fading out by ~80 deg, a little spill above
+            float down = dot(-toLight, ll.localLightDir[i].xyz) * inversesqrt(max(size2, 1e-6));
+            float c = clamp((down - 0.17) / (0.64 - 0.17), 0.0, 1.0);
+            cone = 0.05 + 0.95 * c * c * (3.0 - 2.0 * c);
+        }
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
-        float glow = ll.localLightDir[i].w > 0.5 ? 1.0 : 0.3; // spots keep theirs
+        float glow = (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) ? 1.0 : 0.3; // spots keep theirs
         sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
     }
     return sum;
@@ -455,7 +462,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
         if (size2 >= startAtten2 * 25.0) continue;
         float cone = 1.0;
-        if (ll.localLightDir[i].w > 0.5) {
+        if (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
             if (inside <= 0.0) continue;
             float cos2 = (inside * inside) / size2;
@@ -463,11 +470,18 @@ vec3 LocalLighting(vec3 p, vec3 n) {
             cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
             cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
         }
+        if (ll.localLightDir[i].w > 1.5) {
+            // street lamp under its shade: full within ~50 deg of straight
+            // down, fading out by ~80 deg, a little spill above
+            float down = dot(-toLight, ll.localLightDir[i].xyz) * inversesqrt(max(size2, 1e-6));
+            float c = clamp((down - 0.17) / (0.64 - 0.17), 0.0, 1.0);
+            cone = 0.05 + 0.95 * c * c * (3.0 - 2.0 * c);
+        }
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
-        float glow = ll.localLightDir[i].w > 0.5 ? 1.0 : 0.3; // spots keep theirs
+        float glow = (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) ? 1.0 : 0.3; // spots keep theirs
         sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
     }
     return sum;
@@ -676,7 +690,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
         float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
         if (size2 >= startAtten2 * 25.0) continue;
         float cone = 1.0;
-        if (ll.localLightDir[i].w > 0.5) {
+        if (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
             if (inside <= 0.0) continue;
             float cos2 = (inside * inside) / size2;
@@ -684,11 +698,18 @@ vec3 LocalLighting(vec3 p, vec3 n) {
             cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
             cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
         }
+        if (ll.localLightDir[i].w > 1.5) {
+            // street lamp under its shade: full within ~50 deg of straight
+            // down, fading out by ~80 deg, a little spill above
+            float down = dot(-toLight, ll.localLightDir[i].xyz) * inversesqrt(max(size2, 1e-6));
+            float c = clamp((down - 0.17) / (0.64 - 0.17), 0.0, 1.0);
+            cone = 0.05 + 0.95 * c * c * (3.0 - 2.0 * c);
+        }
         float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
         // fade to nothing at the cut-off instead of a hard ring
         atten *= clamp(1.0 - size2 / (startAtten2 * 25.0), 0.0, 1.0);
         float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
-        float glow = ll.localLightDir[i].w > 0.5 ? 1.0 : 0.3; // spots keep theirs
+        float glow = (ll.localLightDir[i].w > 0.5 && ll.localLightDir[i].w < 1.5) ? 1.0 : 0.3; // spots keep theirs
         sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb * glow) * (atten * cone);
     }
     return sum;
@@ -1499,6 +1520,11 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
             dir[1] = beam.Y();
             dir[2] = beam.Z();
             dir[3] = isSpot ? 1.0f : 0.0f;
+            if (!isSpot && light->Downward())
+            {
+                // a street lamp: a wide cone straight down (see LocalLighting)
+                dir[0] = 0.0f, dir[1] = -1.0f, dir[2] = 0.0f, dir[3] = 2.0f;
+            }
 
             Color dif = desc.diffuse * matDif;
             float* df = s_vsShadow + (VSConst::SlotLightDiffuse + n) * 4;
