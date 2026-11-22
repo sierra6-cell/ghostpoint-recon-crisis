@@ -214,6 +214,7 @@ Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
     lum.h = h;
     lum.v.resize(static_cast<size_t>(w) * h);
     Plane mask = lum;
+    Plane sat = lum;
     const bool maskMarks = p.maskMarkings < 0 ? (p.group == Group::Hull) : (p.maskMarkings > 0);
     for (int i = 0; i < w * h; i++)
     {
@@ -222,6 +223,8 @@ Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
         const float b = img.rgba[static_cast<size_t>(i) * 4 + 2] / 255.0f;
         const float a = img.rgba[static_cast<size_t>(i) * 4 + 3] / 255.0f;
         lum.v[static_cast<size_t>(i)] = 0.299f * r + 0.587f * g + 0.114f * b;
+        const float mx = std::max({r, g, b}), mn = std::min({r, g, b});
+        sat.v[static_cast<size_t>(i)] = mx > 0.0f ? (mx - mn) / mx : 0.0f;
         float m = a < 0.5f ? 0.0f : 1.0f; // cut-out holes stay flat
         if (maskMarks)
         {
@@ -237,8 +240,21 @@ Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
     }
     lum.tileX = mask.tileX = Tiles(lum, true);
     lum.tileY = mask.tileY = Tiles(lum, false);
+    // painted trim on walls: window frames, sills and cornices painted bright
+    // and colourless onto darker plaster are flat paint, not ridges
+    bool trimMasked = false;
+    if (p.group == Group::Stone)
+    {
+        const Plane local = Blur(lum, Sz(5.0f, size));
+        for (size_t i = 0; i < mask.v.size(); i++)
+            if (lum.v[i] > 0.62f && sat.v[i] < 0.16f && lum.v[i] - local.v[i] > 0.10f)
+            {
+                mask.v[i] = 0.0f;
+                trimMasked = true;
+            }
+    }
     // soften and grow the mask a little so a marking's outline doesn't emboss
-    if (maskMarks)
+    if (maskMarks || trimMasked)
     {
         Plane grown = Blur(mask, Sz(1.0f, size));
         for (float& x : grown.v)
@@ -272,8 +288,15 @@ Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
         const Plane fine = Blur(lum, Sz(0.5f, size));
         const Plane mid = Blur(lum, Sz(2.0f, size));
         const Plane local = Blur(lum, Sz(5.0f, size));
+        // no single brightness edge may grow into a tall ridge: compress big
+        // differences smoothly (small grain passes through unchanged)
+        const auto soft = [](float d)
+        {
+            constexpr float kEdge = 0.05f;
+            return kEdge * std::tanh(d / kEdge);
+        };
         for (size_t i = 0; i < height.v.size(); i++)
-            height.v[i] = 0.55f * (fine.v[i] - local.v[i]) + 0.45f * (mid.v[i] - local.v[i]);
+            height.v[i] = 0.55f * soft(fine.v[i] - local.v[i]) + 0.45f * soft(mid.v[i] - local.v[i]);
     }
     for (size_t i = 0; i < height.v.size(); i++)
         height.v[i] *= mask.v[i];
