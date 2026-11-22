@@ -7693,6 +7693,58 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                 sel.faces.resize(view.faces.size(), false);
             }
             std::cout << "  T-72: the hull outside in the driver's view (" << faces << " faces)" << std::endl;
+            // the glacis through his periscope: his eye, turned in, is below the
+            // glacis' plane (it rises back towards him), which drew it facing
+            // away and the ground through the gap between the fenders; a copy
+            // of it laid just under his line of sight and half a metre on, in
+            // the lower part of his periscope's window (Yev's choice over the
+            // hull lowered as from the periscope's head, which left it below)
+            {
+                auto onGlacis = [](const MLOD::WriterLod::Point& p)
+                { return p.x >= -0.95f && p.x <= 1.38f && p.y >= -1.05f && p.y <= -0.45f && p.z >= -2.2f && p.z <= -0.6f; };
+                std::map<int, int> plateMap;
+                const size_t count = view.faces.size();
+                int plate = 0;
+                for (size_t f = count - faces; f < count; f++)
+                {
+                    const std::string tex = Lower(view.faces[f].texture);
+                    if (tex != "data\\t72_top.pac" && tex != "data\\t72_front.pac")
+                    {
+                        continue;
+                    }
+                    bool all = !view.faces[f].vertices.empty();
+                    for (const auto& v : view.faces[f].vertices)
+                    {
+                        all = all && onGlacis(view.points[v.point]);
+                    }
+                    if (!all)
+                    {
+                        continue;
+                    }
+                    MLOD::WriterFace copy = view.faces[f];
+                    for (auto& v : copy.vertices)
+                    {
+                        auto it = plateMap.find(v.point);
+                        if (it == plateMap.end())
+                        {
+                            MLOD::WriterLod::Point p = view.points[v.point];
+                            p.y = -0.80f - (-0.56f - p.y) * 0.3f; // (just under his eye, flatter)
+                            p.z -= 0.55f;                         // (the file's front is -z)
+                            view.points.push_back(p);
+                            it = plateMap.emplace(v.point, static_cast<int>(view.points.size()) - 1).first;
+                        }
+                        v.point = it->second;
+                    }
+                    view.faces.push_back(copy);
+                    plate++;
+                }
+                for (auto& sel : view.selections)
+                {
+                    sel.pointWeights.resize(view.points.size(), 0.0f);
+                    sel.faces.resize(view.faces.size(), false);
+                }
+                std::cout << "  T-72: the glacis under the driver's periscope (" << plate << " faces)" << std::endl;
+            }
         }
     }
     // the NSV in every outside view (on the turret, turning with the cupola, the
