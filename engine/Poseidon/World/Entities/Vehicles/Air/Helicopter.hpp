@@ -37,6 +37,13 @@ class HelicopterType: public TransportType
 	AutoArray<AnimationSection> _beltRounds;
 	AutoArray<int> _beltRoundNumber;
 	AnimationSection _ammoBox;
+	// (the user's engine boxes, memory "gpc_engine..." (the blend's HitPoints
+	// collection: Engine_L, Engine_R): where a hit engine burns, model space)
+	struct EngineBox
+	{
+		Vector3 min, max;
+	};
+	std::vector<EngineBox> _engineBoxes;
 	TurretType _turret;
 
 	AnimationRotation _rotorV; // animate geometry
@@ -114,6 +121,10 @@ class Helicopter: public Transport
 	float _rndFrequency; // volume control - low down hero sound
 	float _rotorSpeed,_rotorSpeedWanted; // turning motor on/off
 	float _rotorPosition;
+	// (a damaged engine burning: the next flame, s; which engine box)
+	float _engineFireNext = 0;
+	int _engineFireBox = -1;
+	void SimulateEngineFire(float deltaT);
 
 	// pilot can directly coordinate these parameters
 	float _backRotor,_backRotorWanted;

@@ -283,6 +283,30 @@ void HelicopterType::InitShape()
         }
     }
     _ammoBox.Init(_shape, "ammobox", nullptr);
+    // the user's engine boxes (memory "gpc_engine...", its hit boxes'
+    // Engine_L, Engine_R): where its engine burns when hit
+    _engineBoxes.clear();
+    if (Shape* mem = _shape->MemoryLevel())
+    {
+        for (int i = 0; i < mem->NNamedSel(); i++)
+        {
+            const NamedSelection& sel = mem->NamedSel(i);
+            const char* name = sel.Name();
+            if (strncmp(name, "gpc_engine", 10) != 0 || strstr(name, "gearbox") || sel.Size() == 0)
+            {
+                continue;
+            }
+            EngineBox box;
+            box.min = box.max = mem->Pos(sel[0]);
+            for (int k = 1; k < sel.Size(); k++)
+            {
+                const Vector3 p = mem->Pos(sel[k]);
+                box.min = Vector3(floatMin(box.min.X(), p.X()), floatMin(box.min.Y(), p.Y()), floatMin(box.min.Z(), p.Z()));
+                box.max = Vector3(floatMax(box.max.X(), p.X()), floatMax(box.max.Y(), p.Y()), floatMax(box.max.Z(), p.Z()));
+            }
+            _engineBoxes.push_back(box);
+        }
+    }
 
     DEF_HIT(_shape, _hullHit, "trup", nullptr, GetArmor() * (float)(par >> "armorHull"));
     DEF_HIT(_shape, _engineHit, "motor", nullptr, GetArmor() * (float)(par >> "armorEngine"));
@@ -388,6 +412,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
     SimulateTrails(deltaT, prec);
     SimulateDownwash(deltaT);
     SimulateFcr(deltaT);
+    SimulateEngineFire(deltaT);
     if (const char* at = std::getenv("GPDBG_FLARES"); at && Glob.time.toFloat() > std::atof(at))
     {
         DropFlares(); // (tests)
@@ -2376,4 +2401,56 @@ bool Helicopter::ScreensPowered() const
     return now - _screensOnAt > EffectTuning::ScreensWarmUp;
 }
 
+} // namespace Poseidon
+
+namespace Poseidon
+{
+// A damaged engine burning (its hit box, the user's Engine_L or Engine_R,
+// memory "gpc_engine..."): tongues of the upright flame sheet standing at its
+// outer side, leaning down and out from it, as the cook-off's jets stand
+// (never thinned or enlarged, no speed of their own but the aircraft's); one
+// engine, the nearer the hits, till the aircraft is wrecked a while
+void Helicopter::SimulateEngineFire(float deltaT)
+{
+    const HelicopterType* type = Type();
+    if (type->_engineBoxes.empty() || GetHit(type->_engineHit) < 0.6f)
+    {
+        _engineFireBox = -1;
+        return;
+    }
+    if (_engineFireBox < 0 || _engineFireBox >= static_cast<int>(type->_engineBoxes.size()))
+    {
+        _engineFireBox = toIntFloor(GRandGen.RandomValue() * type->_engineBoxes.size()) % static_cast<int>(type->_engineBoxes.size());
+    }
+    static CloudletSource* jets = nullptr;
+    if (!jets)
+    {
+        jets = new CloudletSource(GLOB_SCENE->Preloaded(CloudletFire)); // (never freed, as the others)
+        jets->ResetTemperatureTable();
+        jets->SetColor(EffectTuning::EmberColor);
+        jets->SetAlpha(EffectTuning::EmberAlpha);
+        jets->SetTimes(0.25f, 0.25f);
+        jets->SetFades(0.03f, 0.03f, 0.15f);
+        jets->SetClimbRate(0.0f, 0.0f, 0.0f);
+    }
+    const auto& box = type->_engineBoxes[_engineFireBox];
+    const float side = (box.min.X() + box.max.X()) * 0.5f >= 0 ? 1.0f : -1.0f;
+    for (_engineFireNext -= deltaT; _engineFireNext <= 0; _engineFireNext += 0.04f)
+    {
+        // (along the box's outer top edge, at random)
+        const float t = GRandGen.RandomValue();
+        const Vector3 base(side > 0 ? box.max.X() : box.min.X(), box.min.Y() + (box.max.Y() - box.min.Y()) * 0.6f,
+                           box.min.Z() + (box.max.Z() - box.min.Z()) * (0.2f + 0.6f * t));
+        const Vector3 lean = DirectionModelToWorld(Vector3(side * 0.6f, -0.75f, -0.25f)).Normalized();
+        const float s = 0.9f * (0.85f + 0.3f * GRandGen.RandomValue());
+        jets->SetSize(s);
+        Cloudlet* flame = jets->Drop(PositionModelToWorld(base) + lean * s, Speed());
+        flame->SetSideSpeed(0, 0, 0, 0);
+        flame->SetClimbRate(0, 0, 0);
+        flame->SetSpeed(Speed());
+        flame->SetExact(true);
+        flame->SetLean(lean);
+        GLOB_WORLD->AddCloudlet(flame);
+    }
+}
 } // namespace Poseidon
