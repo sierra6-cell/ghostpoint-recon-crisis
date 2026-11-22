@@ -224,7 +224,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeSplits;// c24: per-tier select distance (omni: radius; frustum: far eye-depth)
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
-    vec4 bumpCtl;      // c27: {relief strength (0 = flat), 0, 0, 0}
+    vec4 bumpCtl;      // c27: {relief strength (0 = flat), height map bound, 0, 0}
 };
 
 uniform sampler2D tex0;
@@ -235,6 +235,7 @@ in vec2 vUV0;
 in vec2 vUV1;
 in float vFogTC;
 
+uniform sampler2D heightMap;     // unit 4 — relief height map (bumpCtl.y > 0.5)
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
 in vec3 vNormal;
@@ -330,9 +331,17 @@ void main() {
         float mipTexel = exp2(lod);
         vec2 stepUV = mipTexel / tsz;
         const vec3 W = vec3(0.30, 0.59, 0.11);
-        float h0 = dot(textureGrad(tex0, vUV0, bumpDx, bumpDy).rgb, W);
-        float hu = dot(textureGrad(tex0, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).rgb, W);
-        float hv = dot(textureGrad(tex0, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).rgb, W);
+        // a made-ahead height map (same layout as tex0), else tex0's brightness
+        float h0, hu, hv;
+        if (bumpCtl.y > 0.5) {
+            h0 = textureGrad(heightMap, vUV0, bumpDx, bumpDy).r;
+            hu = textureGrad(heightMap, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).r;
+            hv = textureGrad(heightMap, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).r;
+        } else {
+            h0 = dot(textureGrad(tex0, vUV0, bumpDx, bumpDy).rgb, W);
+            hu = dot(textureGrad(tex0, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).rgb, W);
+            hv = dot(textureGrad(tex0, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).rgb, W);
+        }
         vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
         vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
         float texelW = length(bumpSx) / max(length(dxM), 1e-4); // metres a mip texel
@@ -394,7 +403,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeSplits;// c24: per-tier select distance (omni: radius; frustum: far eye-depth)
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
-    vec4 bumpCtl;      // c27: {relief strength (0 = flat), 0, 0, 0}
+    vec4 bumpCtl;      // c27: {relief strength (0 = flat), height map bound, 0, 0}
 };
 
 uniform sampler2D tex0;
@@ -406,6 +415,7 @@ in vec2 vUV0;
 in vec2 vUV1;
 in float vFogTC;
 
+uniform sampler2D heightMap;     // unit 4 — relief height map (bumpCtl.y > 0.5)
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
 in vec3 vNormal;
@@ -501,9 +511,17 @@ void main() {
         float mipTexel = exp2(lod);
         vec2 stepUV = mipTexel / tsz;
         const vec3 W = vec3(0.30, 0.59, 0.11);
-        float h0 = dot(textureGrad(tex0, vUV0, bumpDx, bumpDy).rgb, W);
-        float hu = dot(textureGrad(tex0, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).rgb, W);
-        float hv = dot(textureGrad(tex0, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).rgb, W);
+        // a made-ahead height map (same layout as tex0), else tex0's brightness
+        float h0, hu, hv;
+        if (bumpCtl.y > 0.5) {
+            h0 = textureGrad(heightMap, vUV0, bumpDx, bumpDy).r;
+            hu = textureGrad(heightMap, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).r;
+            hv = textureGrad(heightMap, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).r;
+        } else {
+            h0 = dot(textureGrad(tex0, vUV0, bumpDx, bumpDy).rgb, W);
+            hu = dot(textureGrad(tex0, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).rgb, W);
+            hv = dot(textureGrad(tex0, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).rgb, W);
+        }
         vec2 g = vec2(hu - h0, hv - h0);               // per mip texel
         vec2 dxM = dxT / mipTexel, dyM = dyT / mipTexel; // mip texels per pixel
         float texelW = length(bumpSx) / max(length(dxM), 1e-4); // metres a mip texel
@@ -982,6 +1000,9 @@ unsigned EngineGL33::LinkWithNormalPixelShader(const char* vsSource, const char*
     GLint locShadow = glGetUniformLocation(prog, "shadowMap");
     if (locShadow >= 0)
         glUniform1i(locShadow, 2);
+    GLint locHeight = glGetUniformLocation(prog, "heightMap");
+    if (locHeight >= 0)
+        glUniform1i(locHeight, 4);
     glUseProgram(static_cast<GLuint>(prev));
     return prog;
 }
@@ -1454,6 +1475,20 @@ void EngineGL33::SetShadowReceive(bool receive)
     }
 }
 
+void EngineGL33::BindBump(const BumpEntry& bump)
+{
+    // the height map on unit 4 (white when the texture's own brightness is used)
+    const float fromMap = bump.heightMap ? 1.0f : 0.0f;
+    GL33Bind::Tex2D(4, bump.heightMap ? bump.heightMap : _fallbackWhiteTex);
+    GL33Bind::ActiveUnit(0);
+    if (s_psShadow[27 * 4 + 1] != fromMap)
+    {
+        s_psShadow[27 * 4 + 1] = fromMap;
+        s_psShadow[27 * 4] = -1; // forces the flush below
+    }
+    SetBumpStrength(bump.strength);
+}
+
 void EngineGL33::SetBumpStrength(float strength)
 {
     if (s_psShadow[27 * 4] != strength)
@@ -1750,6 +1785,9 @@ void EngineGL33::InitPixelShaders()
         GLint locShadow = glGetUniformLocation(prog, "shadowMap");
         if (locShadow >= 0)
             glUniform1i(locShadow, 2); // shadow depth map on texture unit 2
+        GLint locHeight = glGetUniformLocation(prog, "heightMap");
+        if (locHeight >= 0)
+            glUniform1i(locHeight, 4); // relief height map (TextureBump) on unit 4
         glUseProgram(0);
     };
 
