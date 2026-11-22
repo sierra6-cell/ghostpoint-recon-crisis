@@ -345,7 +345,10 @@ void main() {
             nrm = normalize(abs(det) * nrm - grad);
         }
     }
-    vec4 lc = vec4(clamp(vColor.rgb + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
+    // the sky's light comes from above: relief tilted up catches more of it,
+    // so it shows in shade and under head-on sun too (flat surfaces: x1)
+    float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
+    vec4 lc = vec4(clamp(vColor.rgb * skyTilt + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
     // No gl_FragDepth — opaque draws use DepthMode::Normal (stencil
     // ALWAYS+REPLACE 0).  Even if early-Z fires the stencil write
     // before discard, REPLACE 0 to a stencil already 0 (cleared at
@@ -513,7 +516,10 @@ void main() {
             nrm = normalize(abs(det) * nrm - grad);
         }
     }
-    vec4 lc = vec4(clamp(vColor.rgb + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
+    // the sky's light comes from above: relief tilted up catches more of it,
+    // so it shows in shade and under head-on sun too (flat surfaces: x1)
+    float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
+    vec4 lc = vec4(clamp(vColor.rgb * skyTilt + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
     // No gl_FragDepth — see PSNormal.
     vec4 t0 = texture(tex0, vUV0);
     vec4 t1 = texture(tex1, vUV1);
