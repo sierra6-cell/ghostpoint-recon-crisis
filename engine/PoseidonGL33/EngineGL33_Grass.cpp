@@ -52,6 +52,9 @@ out vec2 vUV0;
 out vec2 vUV1;
 out float vFogTC;
 out vec3 vWorldRel;
+out vec3 vNormal;
+out vec3 vSunCol;
+out vec3 vToSun;
 
 // the same hash and patch noise as GroundClutterModel.cpp
 uint hash2(uint x, uint y) {
@@ -97,6 +100,9 @@ void hide() {
     vUV1 = vec2(0.5);
     vFogTC = 1.0;
     vWorldRel = vec3(0.0);
+    vNormal = vec3(0.0, 1.0, 0.0);
+    vSunCol = vec3(0.0);
+    vToSun = vec3(0.0, 1.0, 0.0);
 }
 
 void main() {
@@ -172,13 +178,15 @@ void main() {
     vec3 toSun = -uSunDir.xyz;
     if (dot(side, toSun) < 0.0) side = -side;
     vec3 nrm = normalize(side * 0.45 + vec3(0.0, 1.0, 0.0));
-    float ndl = max(0.0, dot(nrm, toSun));
-    vec3 lit = (uAmb.rgb + uSunDif.rgb * ndl) * uSunEn.x;
     vec3 green = vec3(0.30, 0.37, 0.15);
     vec3 straw = vec3(0.52, 0.47, 0.27);
     vec3 col = mix(green, straw, clamp(gd.w + (a1 - 0.5) * 0.3, 0.0, 1.0)) * (0.85 + 0.3 * a4);
     col *= mix(0.45, 1.1, t); // darker in among the stems
-    vColor = vec4(clamp(col * lit, 0.0, 1.0), 1.0);
+    // ambient here, the sun per pixel (where the shadow maps say it reaches)
+    vColor = vec4(clamp(col * uAmb.rgb * uSunEn.x, 0.0, 1.0), 1.0);
+    vNormal = nrm;
+    vSunCol = col * uSunDif.rgb * uSunEn.x;
+    vToSun = toSun;
     vSpecColor = vec4(0.0);
     vUV0 = vec2(0.5);
     vUV1 = vec2(0.5);

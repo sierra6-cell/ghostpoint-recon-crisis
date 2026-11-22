@@ -53,6 +53,9 @@ out vec2 vUV0;
 out vec2 vUV1;
 out float vFogTC;
 out vec3 vWorldRel;
+out vec3 vNormal;  // world normal (lit per pixel)
+out vec3 vSunCol;  // sun diffuse x material, the part shadows and the normal shade
+out vec3 vToSun;
 
 void main() {
     float w = 1.0 / aRhw;
@@ -66,6 +69,9 @@ void main() {
     vUV1 = aUV1;
     vFogTC = aSpecular.a;
     vWorldRel = vec3(0.0); // screen draws are never shadow-mapped
+    vNormal = vec3(0.0, 1.0, 0.0);
+    vSunCol = vec3(0.0);
+    vToSun = vec3(0.0, 1.0, 0.0);
 }
 )";
 
@@ -116,6 +122,9 @@ out vec2 vUV0;
 out vec2 vUV1;
 out float vFogTC;
 out vec3 vWorldRel;
+out vec3 vNormal;  // world normal (lit per pixel)
+out vec3 vSunCol;  // sun diffuse x material, the part shadows and the normal shade
+out vec3 vToSun;
 
 void main() {
     vec4 worldPos    = worldArr[gl_InstanceID] * vec4(pos, 1.0);
@@ -126,7 +135,11 @@ void main() {
 
     float NdotL = max(0.0, dot(worldNormal, -sunDir.xyz));
     vec4 litColor;
-    litColor.rgb = emissive.rgb + ambient.rgb * sunEn.x + diffuse.rgb * NdotL * sunEn.x;
+    // the sun's diffuse is added per pixel (normal, shadow), the rest here
+    litColor.rgb = emissive.rgb + ambient.rgb * sunEn.x;
+    vNormal = worldNormal;
+    vSunCol = diffuse.rgb * sunEn.x;
+    vToSun = -sunDir.xyz;
     litColor.a   = emissive.a   + ambient.a   * sunEn.x + diffuse.a   * NdotL * sunEn.x;
 
     // Local lights (street lamps, vehicle headlights) — per-vertex contribution
@@ -223,21 +236,15 @@ in float vFogTC;
 
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
+in vec3 vNormal;
+in vec3 vSunCol;
+in vec3 vToSun;
 
 out vec4 fragColor;
 
 void main() {
-    // No gl_FragDepth — opaque draws use DepthMode::Normal (stencil
-    // ALWAYS+REPLACE 0).  Even if early-Z fires the stencil write
-    // before discard, REPLACE 0 to a stencil already 0 (cleared at
-    // frame start, never written non-zero outside the shadow
-    // accumulator pass) is idempotent.  Removing the late-test forcing
-    // lets early-Z and hierarchical-Z work — meaningful perf win on
-    // opaque-heavy scenes.
-    vec4 r0 = vColor * texture(tex0, vUV0);
-    r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
-    r0.rgb += vSpecColor.rgb;
-
+    // how much of the sun reaches this pixel
+    float sunVis = 1.0;
     if (shadowCtl.x > 0.5) {
         // Tiered shadow maps: the first omniCount tiers are camera-centred spheres
         // (selected by 3D distance, so a caster in ANY direction around the player —
@@ -302,10 +309,24 @@ void main() {
                 float lastSplit = cascadeSplits[nC - 1];
                 float fade = clamp((lastSplit - eyeDepth) / max(cascadeCtl.y, 0.001), 0.0, 1.0);
                 float strength = (1.0 - lit) * fade * clamp(vFogTC, 0.0, 1.0); // dimmer in fog / far
-                r0.rgb *= mix(1.0, shadowCtl.z, strength);
+                sunVis = 1.0 - strength;
             }
         }
     }
+    // the sun lit per pixel: interpolated normal, shadowed
+    vec3 nrm = normalize(vNormal);
+    vec4 lc = vec4(clamp(vColor.rgb + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
+    // No gl_FragDepth — opaque draws use DepthMode::Normal (stencil
+    // ALWAYS+REPLACE 0).  Even if early-Z fires the stencil write
+    // before discard, REPLACE 0 to a stencil already 0 (cleared at
+    // frame start, never written non-zero outside the shadow
+    // accumulator pass) is idempotent.  Removing the late-test forcing
+    // lets early-Z and hierarchical-Z work — meaningful perf win on
+    // opaque-heavy scenes.
+    vec4 r0 = lc * texture(tex0, vUV0);
+    r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
+    r0.rgb += vSpecColor.rgb * sunVis;
+
 
     if (alphaRef.z > 0.5) {
         // Alpha-to-coverage: sharpen alpha around the cutout threshold so the
@@ -353,18 +374,15 @@ in float vFogTC;
 
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
+in vec3 vNormal;
+in vec3 vSunCol;
+in vec3 vToSun;
 
 out vec4 fragColor;
 
 void main() {
-    // No gl_FragDepth — see PSNormal.
-    vec4 t0 = texture(tex0, vUV0);
-    vec4 t1 = texture(tex1, vUV1);
-    vec4 r0 = vColor * t0;
-    r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
-    r0.rgb *= t1.a * 2.0;
-    r0 += vSpecColor;
-
+    // how much of the sun reaches this pixel
+    float sunVis = 1.0;
     if (shadowCtl.x > 0.5) {
         // Tiered shadow maps: the first omniCount tiers are camera-centred spheres
         // (selected by 3D distance, so a caster in ANY direction around the player —
@@ -429,10 +447,21 @@ void main() {
                 float lastSplit = cascadeSplits[nC - 1];
                 float fade = clamp((lastSplit - eyeDepth) / max(cascadeCtl.y, 0.001), 0.0, 1.0);
                 float strength = (1.0 - lit) * fade * clamp(vFogTC, 0.0, 1.0); // dimmer in fog / far
-                r0.rgb *= mix(1.0, shadowCtl.z, strength);
+                sunVis = 1.0 - strength;
             }
         }
     }
+    // the sun lit per pixel: interpolated normal, shadowed
+    vec3 nrm = normalize(vNormal);
+    vec4 lc = vec4(clamp(vColor.rgb + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
+    // No gl_FragDepth — see PSNormal.
+    vec4 t0 = texture(tex0, vUV0);
+    vec4 t1 = texture(tex1, vUV1);
+    vec4 r0 = lc * t0;
+    r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
+    r0.rgb *= t1.a * 2.0;
+    r0 += vec4(vSpecColor.rgb * sunVis, vSpecColor.a);
+
 
     if (alphaRef.z > 0.5) {
         // Alpha-to-coverage: sharpen alpha around the cutout threshold so the
@@ -480,20 +509,15 @@ in float vFogTC;
 
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
+in vec3 vNormal;
+in vec3 vSunCol;
+in vec3 vToSun;
 
 out vec4 fragColor;
 
 void main() {
-    // No gl_FragDepth — see PSNormal.
-    vec4 t0 = texture(tex0, vUV0);
-    vec4 t1 = texture(tex1, vUV1);
-
-    if (vFogTC < 0.0) discard;
-
-    vec4 r0;
-    r0.rgb = vColor.rgb * t0.rgb;
-    r0.a = clamp((grassCoef1.a * 2.0 - 1.0) + t1.a, 0.0, 1.0);
-    r0.rgb = clamp(r0.rgb * t1.rgb * 2.0, 0.0, 1.0);
+    // how much of the sun reaches this pixel
+    float sunVis = 1.0;
     if (shadowCtl.x > 0.5) {
         // Tiered shadow maps: the first omniCount tiers are camera-centred spheres
         // (selected by 3D distance, so a caster in ANY direction around the player —
@@ -558,10 +582,23 @@ void main() {
                 float lastSplit = cascadeSplits[nC - 1];
                 float fade = clamp((lastSplit - eyeDepth) / max(cascadeCtl.y, 0.001), 0.0, 1.0);
                 float strength = (1.0 - lit) * fade * clamp(vFogTC, 0.0, 1.0); // dimmer in fog / far
-                r0.rgb *= mix(1.0, shadowCtl.z, strength);
+                sunVis = 1.0 - strength;
             }
         }
     }
+    // the sun lit per pixel: interpolated normal, shadowed
+    vec3 nrm = normalize(vNormal);
+    vec4 lc = vec4(clamp(vColor.rgb + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
+    // No gl_FragDepth — see PSNormal.
+    vec4 t0 = texture(tex0, vUV0);
+    vec4 t1 = texture(tex1, vUV1);
+
+    if (vFogTC < 0.0) discard;
+
+    vec4 r0;
+    r0.rgb = lc.rgb * t0.rgb;
+    r0.a = clamp((grassCoef1.a * 2.0 - 1.0) + t1.a, 0.0, 1.0);
+    r0.rgb = clamp(r0.rgb * t1.rgb * 2.0, 0.0, 1.0);
     r0.a = clamp(grassCoef2.a * r0.a * 2.0, 0.0, 1.0);
 
     if (alphaRef.z > 0.5) {
@@ -660,6 +697,9 @@ out vec2 vUV0;
 out vec2 vUV1;
 out float vFogTC;
 out vec3 vWorldRel;
+out vec3 vNormal;  // world normal (lit per pixel)
+out vec3 vSunCol;  // sun diffuse x material, the part shadows and the normal shade
+out vec3 vToSun;
 
 void main() {
     vec4 worldPos = worldArr[gl_InstanceID] * vec4(pos, 1.0);
@@ -670,6 +710,9 @@ void main() {
     vUV1          = vUV0;
     vFogTC        = 1.0;            // shadows ignore fog (DX8 D3DRS_FOGENABLE=FALSE)
     vWorldRel     = vec3(0.0);     // shadow casters aren't shadow-mapped receivers
+    vNormal       = vec3(0.0, 1.0, 0.0);
+    vSunCol       = vec3(0.0);
+    vToSun        = vec3(0.0, 1.0, 0.0);
 }
 )";
 
