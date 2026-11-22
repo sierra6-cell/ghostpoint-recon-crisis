@@ -134,6 +134,7 @@ set(POSEIDON_TEST_SOURCES
     
     # Graphics tests
     Graphics/test_alpha_classify.cpp
+    Graphics/test_texture_bump.cpp
     Graphics/test_shadowmap_math.cpp
     Graphics/test_paa_decode_fixtures.cpp
     Graphics/test_paa_decoder.cpp
@@ -268,6 +269,7 @@ list(APPEND POSEIDON_TEST_SOURCES
 
     # World tests (batch-08)
     World/test_terrain.cpp
+    World/test_ground_clutter_model.cpp
     World/test_landscape_object_ids.cpp
     World/test_occlusion_contour.cpp
     World/test_occlusion_sphere_edge.cpp

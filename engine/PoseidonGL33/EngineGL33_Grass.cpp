@@ -7,6 +7,7 @@
 #include <Poseidon/Graphics/Core/GLBlendState.hpp>
 #include <Poseidon/Graphics/Core/GLCullState.hpp>
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
+#include <Poseidon/Graphics/Core/GLIndexBuffer.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -311,7 +312,7 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
         glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(float)), verts.data(),
                      GL_STATIC_DRAW);
         glGenBuffers(1, &s_grass.ebo);
-        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s_grass.ebo);
+        Poseidon::render::ibo::BindOnActiveVao(s_grass.ebo);
         glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(idx.size() * sizeof(unsigned)), idx.data(),
                      GL_STATIC_DRAW);
         glEnableVertexAttribArray(0);
@@ -357,6 +358,7 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
     std::memcpy(ps + PSConstants::SlotConstColor * 4, white, 16);
     // shadowed like the ground under it, whatever pass drew last
     ps[2 * 4] = _shadowReceive ? 1.0f : 0.0f;
+    ps[27 * 4] = 0; // blades: no relief
     LoadPSConstants(ps);
 
     glUseProgram(s_grass.prog);
