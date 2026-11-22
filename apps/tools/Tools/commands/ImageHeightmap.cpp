@@ -97,24 +97,56 @@ float GroupStrength(Group g)
     return g == Group::Ground ? 0.6f : 1.0f;
 }
 
-// A float image that tiles (textures wrap), with a separable Gaussian blur.
+// A float image with a separable Gaussian blur. Each axis wraps where the
+// texture tiles along it and clamps where it doesn't (a wall texture that is
+// clean on top and grimy at the foot must not blend the two into a seam).
 struct Plane
 {
     int w = 0, h = 0;
+    bool tileX = true, tileY = true;
     std::vector<float> v;
     float& at(int x, int y) { return v[static_cast<size_t>(y) * w + x]; }
     float at(int x, int y) const { return v[static_cast<size_t>(y) * w + x]; }
     float wrap(int x, int y) const
     {
-        x %= w;
-        y %= h;
-        if (x < 0)
-            x += w;
-        if (y < 0)
-            y += h;
+        if (tileX)
+        {
+            x %= w;
+            if (x < 0)
+                x += w;
+        }
+        else
+            x = std::clamp(x, 0, w - 1);
+        if (tileY)
+        {
+            y %= h;
+            if (y < 0)
+                y += h;
+        }
+        else
+            y = std::clamp(y, 0, h - 1);
         return at(x, y);
     }
 };
+
+// Does the picture continue across its opposite edges? Compare the step
+// across the seam with the typical step between neighbouring rows/columns.
+bool Tiles(const Plane& p, bool alongX)
+{
+    const int n = alongX ? p.h : p.w, len = alongX ? p.w : p.h;
+    if (len < 4)
+        return true;
+    double seam = 0.0, inner = 0.0;
+    for (int i = 0; i < n; i++)
+    {
+        const float a = alongX ? p.at(len - 1, i) : p.at(i, len - 1);
+        const float b = alongX ? p.at(0, i) : p.at(i, 0);
+        const float c = alongX ? p.at(1, i) : p.at(i, 1);
+        seam += std::fabs(a - b);
+        inner += std::fabs(c - b);
+    }
+    return seam <= inner * 2.5 + 0.01 * n;
+}
 
 Plane Blur(const Plane& src, float sigma)
 {
@@ -161,7 +193,7 @@ struct Params
 {
     Group group = Group::Stone;
     float strength = 1.0f;
-    float slope = 0.5f;      // target 98th-percentile surface slope at strength 1
+    float slope = 1.0f;      // target 98th-percentile surface slope at strength 1
     float maskMarkings = -1; // <0: auto (hulls only)
 };
 
@@ -170,6 +202,7 @@ struct Result
     std::vector<uint8_t> rgba;
     float masked = 0.0f; // share of texels masked flat
     float p98 = 0.0f;    // 98th percentile height step before scaling
+    bool tileX = true, tileY = true;
 };
 
 Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
@@ -202,6 +235,8 @@ Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
         }
         mask.v[static_cast<size_t>(i)] = m;
     }
+    lum.tileX = mask.tileX = Tiles(lum, true);
+    lum.tileY = mask.tileY = Tiles(lum, false);
     // soften and grow the mask a little so a marking's outline doesn't emboss
     if (maskMarks)
     {
@@ -228,6 +263,17 @@ Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
             const float lines = d > t ? d - t : (d < -t ? d + t : 0.0f);
             height.v[i] = shape + lines * 1.6f;
         }
+    }
+    else if (p.group == Group::Stone)
+    {
+        // walls and rock: only fine and medium detail against a much tighter
+        // "albedo", so a grime band or damp patch along a wall's foot doesn't
+        // turn into a groove
+        const Plane fine = Blur(lum, Sz(0.5f, size));
+        const Plane mid = Blur(lum, Sz(2.0f, size));
+        const Plane local = Blur(lum, Sz(5.0f, size));
+        for (size_t i = 0; i < height.v.size(); i++)
+            height.v[i] = 0.55f * (fine.v[i] - local.v[i]) + 0.45f * (mid.v[i] - local.v[i]);
     }
     else
     {
@@ -262,8 +308,14 @@ Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
         p98 = steps[k];
     }
     res.p98 = p98;
+    res.tileX = lum.tileX;
+    res.tileY = lum.tileY;
     const float target = p.slope * p.strength / 8.0f;
-    const float scale = p98 > 1e-6f ? target / p98 : 0.0f;
+    // a smooth texture (plaster, fine grass ground) is not boosted to full
+    // relief: below this much detail the relief shrinks with the detail, so
+    // its faint grain doesn't turn into noise
+    constexpr float kFullReliefDetail = 0.06f;
+    const float scale = target / std::max(p98, kFullReliefDetail);
     res.rgba.resize(static_cast<size_t>(w) * h * 4);
     int maskedCount = 0;
     for (int i = 0; i < w * h; i++)
@@ -348,7 +400,7 @@ void SetupImageHeightmap(CLI::App& image)
     static std::vector<std::string> roots;
     static std::string groupStr = "auto";
     static float strength = -1.0f;
-    static float slope = 0.5f;
+    static float slope = -1.0f;
     static std::string previewDir;
     cmd->add_option("textures", textures,
                     "Texture names as the game knows them (data\\t72_back.pac, eden\\st.paa) or file paths")
@@ -358,7 +410,8 @@ void SetupImageHeightmap(CLI::App& image)
     cmd->add_option("-r,--root", roots, "Game or mod folder to find <prefix>.pbo in (its Dta / AddOns); repeatable");
     cmd->add_option("-g,--group", groupStr, "ground | stone | hull | auto (by name)");
     cmd->add_option("-s,--strength", strength, "Relief strength 0..1 (default: ground 0.6, stone and hull 1.0)");
-    cmd->add_option("--slope", slope, "Surface tilt the strong bumps reach at strength 1 (default 0.5)");
+    cmd->add_option("--slope", slope,
+                    "Surface tilt the strong bumps reach at strength 1 (default: ground 0.5, stone and hull 1.0)");
     cmd->add_option("--preview", previewDir, "Also write each height map as a PNG here, to look at");
 
     cmd->callback(
@@ -381,7 +434,7 @@ void SetupImageHeightmap(CLI::App& image)
                           : groupStr == "hull"  ? Group::Hull
                                                 : GuessGroup(tex);
                 p.strength = strength >= 0.0f ? strength : GroupStrength(p.group);
-                p.slope = slope;
+                p.slope = slope > 0.0f ? slope : (p.group == Group::Ground ? 0.5f : 1.0f);
                 const Result r = MakeHeight(img, p);
 
                 std::string rel = tex;
@@ -405,8 +458,9 @@ void SetupImageHeightmap(CLI::App& image)
                     fs::create_directories(png.parent_path());
                     out.Save(png.string(), Poseidon::ImageContainer::PNG);
                 }
-                std::printf("%-34s %4dx%-4d %-6s strength %.2f  masked %4.1f%%  -> %s\n", tex.c_str(), img.width,
-                            img.height, GroupName(p.group), p.strength, r.masked * 100.0f, outPath.string().c_str());
+                std::printf("%-34s %4dx%-4d %-6s strength %.2f  masked %4.1f%%  detail %.4f  tiles %c%c  -> %s\n",
+                            tex.c_str(), img.width, img.height, GroupName(p.group), p.strength, r.masked * 100.0f,
+                            r.p98, r.tileX ? 'x' : '-', r.tileY ? 'y' : '-', outPath.string().c_str());
             }
             if (failed)
                 throw CLI::RuntimeError(1);
