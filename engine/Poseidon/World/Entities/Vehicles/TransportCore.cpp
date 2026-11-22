@@ -1463,7 +1463,10 @@ bool Transport::CommanderGunFromInside() const
 
 bool Transport::AtCommanderGun(const AIUnit* unit) const
 {
-    return unit && unit == CommanderUnit() && CommanderGunSlot() >= 0 && (!IsCommanderHidden() || CommanderGunFromInside());
+    // (the man in the commander's own seat: not the gunner standing in as
+    // commander with the seat empty, the station's switch left over)
+    return unit && unit == CommanderUnit() && unit->GetPerson() == Commander() && CommanderGunSlot() >= 0 &&
+           (!IsCommanderHidden() || CommanderGunFromInside());
 }
 
 void Transport::LimitVirtual(CameraType camType, float& heading, float& dive, float& fov) const
@@ -3013,6 +3016,13 @@ float Transport::SightRangeFor(const WeaponType* weapon) const
         if (Type()->_fireControl == 10)
         {
             return _fcDirect && HasDirectTelescope() ? _fcDirectRange : 0.0f;
+        }
+        // (the T-55's TSh2B-32P: the gun on the sight's axis, the reticle
+        // lowered by the range set instead, DrawTSh2Sight; laid on the
+        // lowered chevron the gun is raised by the drop)
+        if (Type()->_fireControl == 14)
+        {
+            return 0.0f;
         }
         // (the T-72B's TPD-K1: the coaxial machine gun laid by the ladder, its
         // range dumped to 0; the gun by the range lased, none till then)

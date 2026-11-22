@@ -2182,7 +2182,7 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
     // not yet up to speed: under 30 m/s the steering is off): held up on its
     // line, as the launch motor and the gunner's first corrections hold a
     // real one, rather than dropping first and climbing back after
-    if (!freeFall && _lock == Locked && speed[2] < 30)
+    if (!freeFall && (_lock == Locked || Type()->manualControl) && speed[2] < 30)
     {
         force += Vector3(0, 9.81f * mass, 0);
     }
@@ -2365,7 +2365,9 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                         _wobblePhase[0] = GRandGen.RandomValue() * 2 * H_PI;
                         _wobblePhase[1] = GRandGen.RandomValue() * 2 * H_PI;
                     }
-                    const float grow = std::min(1.0f, _flown);
+                    // (none off the rail: it grows in over its second second, the
+                    // gunner's first corrections made)
+                    const float grow = std::clamp(_flown - 1.0f, 0.0f, 1.0f);
                     const float across = 0.65f * std::sin(_flown * 0.7f * 2 * H_PI + _wobblePhase[0]) +
                                          0.35f * std::sin(_flown * 1.9f * 2 * H_PI + _wobblePhase[1]);
                     const float vertical = 0.3f * std::sin(_flown * 1.3f * 2 * H_PI + _wobblePhase[1]);

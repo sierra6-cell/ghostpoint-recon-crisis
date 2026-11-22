@@ -478,7 +478,8 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     }
     Matrix4 sight;
     sight.SetPosition(eye + dir * 1.5f);
-    sight.SetDirectionAndUp(dir, VUp);
+    // (the PNVS on the airframe: its picture rolls with it, as his view does)
+    sight.SetDirectionAndUp(dir, pnvs ? vehicle->DirectionUp() : VUp);
     float fov = 0.15f;
     if (const ParamEntry* entry = par.FindEntry("pipFov"))
     {

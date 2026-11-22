@@ -365,6 +365,11 @@ class SmokeSource: public CloudletSource
 		Vector3Par pos, Vector3Par speed, float deltaT, SimulationImportance prec
 	);
 
+	// (its puffs' own rise, m/s, and how far their sideways scatter goes, 1
+	// as it was: a wreck's smoke rising slowly in one column, its puffs
+	// overlapping rather than flying apart into clumps)
+	void SetRise(float up, float spread) {_speed[1] = up; _spread = spread;}
+	float _spread = 1;
 	void SetSourceSize(float sourceSize)
 	{
 		_sourceSize = sourceSize;

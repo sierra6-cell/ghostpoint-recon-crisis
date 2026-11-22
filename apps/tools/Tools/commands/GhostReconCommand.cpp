@@ -7729,7 +7729,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                         {
                             MLOD::WriterLod::Point p = view.points[v.point];
                             p.y = -0.80f - (-0.56f - p.y) * 0.3f; // (just under his eye, flatter)
-                            p.z -= 0.55f;                         // (the file's front is -z)
+                            p.z -= 0.40f;                         // (the file's front is -z; Yev 11-22: a little nearer him)
                             view.points.push_back(p);
                             it = plateMap.emplace(v.point, static_cast<int>(view.points.size()) - 1).first;
                         }
@@ -15391,7 +15391,24 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
                         p = pointOf.emplace(v.point, static_cast<int>(mine.points.size())).first;
                         mine.points.push_back(lod.points[v.point]);
                         const auto& q = lod.points[v.point];
-                        if (out.empty())
+                        // (a turret's box its shell's alone: not its gun, the cupola's
+                        // machine gun, aerials, which made it taller and longer than
+                        // the turret, so that thrown on its roof it stood on them and
+                        // floated; Yev 11-22)
+                        bool fitting = false;
+                        if (std::string(part.name) == "Turret")
+                        {
+                            for (const auto& s : lod.selections)
+                            {
+                                const std::string n = Lower(s.name);
+                                const bool extra = n == "otochlaven" || n == "otocvelitele" || n == "otochlavenvelitele" ||
+                                                   n.rfind("nsv", 0) == 0 || n.rfind("proxy:", 0) == 0 ||
+                                                   n.rfind("antena", 0) == 0;
+                                fitting = fitting || (extra && v.point < static_cast<int>(s.pointWeights.size()) &&
+                                                      s.pointWeights[v.point] > 0);
+                            }
+                        }
+                        if (out.empty() && !fitting)
                         {
                             lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
                             hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
@@ -17606,7 +17623,9 @@ const char* ArmourPenetrationAmmo =
     "\tclass AT4: CarlGustav\n\t{\n\t\tarmourPenetration=420;\n\t};\n"
     "\tclass GR_M136: CarlGustav\n\t{\n\t\tarmourPenetration=420;\n\t};\n"
     "\tclass AA: CarlGustav\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=10;\n\t\tblastPenetration=4;\n\t};\n"
-    "\tclass GR_TOWAmmo: Hellfire\n\t{\n\t\tarmourPenetration=900;\n\t};\n"
+    // (the TOW-2's 5.9 kg warhead: hit harder than the stock Hellfire's, Yev 11-22)
+    "\tclass GR_TOWAmmo: Hellfire\n\t{\n\t\tarmourPenetration=900;\n\t\thit=1300;\n\t\tindirectHit=700;\n"
+    "\t\tindirectHitRange=3;\n\t};\n"
     "\tclass GR_SvirAmmo: Hellfire\n\t{\n\t\tarmourPenetration=750;\n\t};\n"
     // (the Longbow's AGM-114L: its own radar seeker, fire and forget, locked on
     // before launch, out to 8 km)
@@ -19219,6 +19238,21 @@ std::string M2MediumConfig(bool built, const std::string& optics = "")
 // Writes a static gun's model (\gr\w\<file>.p3d) from `plan`: the user's mesh in
 // every visual LOD and the gunner's view, hulls for geometry and fire geometry,
 // the stock M2's memory points, muzzle flash and gunner proxy moved to it.
+// A user's picture for a gun: DXT1, or DXT5 when it has see-through parts
+// (the howitzers' nets, decals: their alpha kept, not dropped)
+Poseidon::PixelFormat GunPictureFormat(const Poseidon::Image& rgba)
+{
+    const auto& d = rgba.data();
+    for (size_t p = 3; p < d.size(); p += 4)
+    {
+        if (d[p] < 250)
+        {
+            return Poseidon::PixelFormat::DXT5;
+        }
+    }
+    return Poseidon::PixelFormat::DXT1;
+}
+
 void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std::string& file,
                    const std::string& label)
 {
@@ -19274,7 +19308,7 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                     name = name.substr(0, 31 - std::string("gr\\w\\.paa").size());
                     const Poseidon::Image img = Poseidon::Image::FromFile(png.string()).ToRGBA();
                     if (Poseidon::PAAEncoder::WritePAA((staging / "w" / (name + ".paa")).string(), img,
-                                                       Poseidon::PixelFormat::DXT1))
+                                                       GunPictureFormat(img)))
                     {
                         result = "gr\\w\\" + name + ".paa";
                     }
@@ -19439,6 +19473,15 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                     {
                         pt.x += plan.seatShift.x;
                         pt.z += plan.seatShift.z;
+                        // (a howitzer's: out beside its first loader, clear of the
+                        // carriage, where the crew can walk up to it; at the
+                        // gunner's seat it was inside the gun's geometry)
+                        if (auto e = plan.mine.empties.find("loader1"); e != plan.mine.empties.end())
+                        {
+                            const GR::Vec3 at = e->second.first;
+                            pt.x = at.x + (at.x >= 0 ? 1.4f : -1.4f);
+                            pt.z = at.z;
+                        }
                     }
                 }
                 // a gun modelled on its own: its breech point just behind the muzzle
@@ -20701,7 +20744,7 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
                     {
                         const Poseidon::Image img = Poseidon::Image::FromFile(picture.string()).ToRGBA();
                         if (Poseidon::PAAEncoder::WritePAA((staging / "w" / (name + ".paa")).string(), img,
-                                                           Poseidon::PixelFormat::DXT1))
+                                                           GunPictureFormat(img)))
                         {
                             result = "gr\\w\\" + name + ".paa";
                         }
@@ -22410,11 +22453,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         cfg << ",\"round" << n << "\"";
     }
     cfg << "};\n\t};\n";
-    // (the T-72B with Kontakt-1: the T-72's sections)
-    if (GT72KBuilt)
-    {
-        cfg << "\tclass gr_t72k: t72\n\t{\n\t};\n";
-    }
+    // (the T-72B with Kontakt-1: the T-72's sections, its lights, gun flash and
+    // NSVT hidden as the T-72's are; always written: this config is made before
+    // the Kontakt is built, it was left out, and all of those showed)
+    cfg << "\tclass gr_t72k: t72\n\t{\n\t};\n";
     // the parts of the weapons with attachments: hidden by sections of their own
     for (const auto& [weapon, parts] : GBlendParts)
     {
@@ -25081,15 +25123,16 @@ void SetupMod(CLI::App& gr)
                     // the M198's M795 (10.8 kg of TNT): a man in the open killed out to
                     // about 50 m, its burst big enough to blaze up into fire and smoke
                     // (GBigBlast); out to 22 km, flights to two minutes
-                    stock << "\tclass GR_M795HE: GR_M821HE\n\t{\n\t\thit=250;\n\t\tindirectHit=180;\n"
-                             "\t\tindirectHitRange=28;\n\t\tminRange=400;\n\t\texplosionScale=3.4;\n"
+                    // (Yev 11-22: bigger, thrown up more, harder on armour)
+                    stock << "\tclass GR_M795HE: GR_M821HE\n\t{\n\t\thit=480;\n\t\tindirectHit=320;\n"
+                             "\t\tindirectHitRange=30;\n\t\tminRange=400;\n\t\texplosionScale=4.5;\n"
                              "\t\tmidRange=10000;\n\t\tmaxRange=22000;\n\t\ttimeToLive=130;\n\t\tcost=1500;\n"
                              "\t\tsoundHit[]={\"Explosions\\expl4\",316,1};\n\t};\n"
                              "\tclass GR_M795HEPX: GR_M795HE\n\t{\n\t\tproximityFuze=5;\n\t};\n"
                              // (the D-30's OF-462, 3.6 kg of TNT: a man in the open killed
                              // out to about 40 m; out to 15.4 km)
-                             "\tclass GR_OF462HE: GR_O832HE\n\t{\n\t\thit=180;\n\t\tindirectHit=130;\n"
-                             "\t\tindirectHitRange=22;\n\t\tminRange=300;\n\t\texplosionScale=2.8;\n"
+                             "\tclass GR_OF462HE: GR_O832HE\n\t{\n\t\thit=340;\n\t\tindirectHit=230;\n"
+                             "\t\tindirectHitRange=24;\n\t\tminRange=300;\n\t\texplosionScale=3.7;\n"
                              "\t\tmidRange=8000;\n\t\tmaxRange=15400;\n\t\ttimeToLive=100;\n\t\tcost=900;\n"
                              "\t\tsoundHit[]={\"Explosions\\expl4\",250,1};\n\t};\n";
                     // the helicopters' decoy flares (Helicopter::DropFlares): thrown clear,
@@ -25548,7 +25591,10 @@ void SetupMod(CLI::App& gr)
                         // (FLIR white hot, as the D's), the right one the moving map
                         if (GAh64dBuilt)
                         {
+                            // (pipMirror=0: its own left MFD face is laid out as he sees it, not
+                            // mirrored as the A's stock one)
                             final << "\tclass GR_AH64D: AH64\n\t{\n\t\tdisplayName=\"AH-64D Apache\";\n\t\tpilotIhadss=2;\n"
+                                     "\t\tpipMirror=0;\n"
                                      "\t\tmodel=\"gr_ah64d\";\n"
                                      "\t\tpipScreen=\"gr\\ah64d\\mfd_l.paa\";\n"
                                      "\t\tpipScreenUV[]={0.555,0.426,0.879,0.793};\n\t\tpipFov=0.1;\n"
@@ -25935,7 +25981,10 @@ void SetupMod(CLI::App& gr)
                                  "\tclass HellfireLauncherM2A2: AT3Launcher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t};\n"
                                  // (the Humvee's TOW: the mod's own, as the M2A2's is, so a
                                  // mission with the Humvee needs no Bradley addon to start)
-                                 "\tclass GR_TOWLauncher: AT3Launcher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t\tcount=2;\n"
+                                 // (one round in the tube, a reload after each, out at 80 m/s:
+                                 // the static launcher's and the Humvee's alike; Yev 11-22)
+                                 "\tclass GR_TOWLauncher: AT3Launcher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t\tcount=1;\n"
+                                 "\t\tinitSpeed=80;\n\t\tmagazineReloadTime=20;\n"
                                  "\t\treloadTime=0.5;\n\t\tdisplayName=\"TOW\";\n\t\tdisplayNameMagazine=\"TOW\";\n"
                                  "\t\tshortNameMagazine=\"TOW\";\n\t\tcost=20000;\n\t};\n"
                                  // (the Longbow's: eight AGM-114L, locked on, fired and forgotten)

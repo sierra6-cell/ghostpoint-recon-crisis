@@ -593,7 +593,12 @@ void Object::Destroy(EntityAI* owner, float overkill, float minExp, float maxExp
             {
                 LODShapeWithShadow* smokeShape = GLOB_SCENE->Preloaded(CloudletBasic);
                 SmokeSourceVehicle* smoke = new SmokeSourceOnVehicle(smokeShape, density, size, owner, this, com);
-                smoke->SetClimbRate(-0.8, 0, 5);
+                // (a wreck's smoke: one slow column, its puffs born large and
+                // swelling as they rise so they run together, not clumps)
+                smoke->SetClimbRate(-0.3f, 0, 2.2f);
+                smoke->SetRise(1.0f, 0.35f);
+                smoke->SetSize(size * 1.5f, size);
+                smoke->SetGrowFrom(0.6f);
                 float smokeSourceCoef = 0.2;
                 rndTime *= smokeSourceCoef;
                 smoke->SetSourceTimes(5 * rndTime, 30 * rndTime, 30 * rndTime);
@@ -601,7 +606,7 @@ void Object::Destroy(EntityAI* owner, float overkill, float minExp, float maxExp
                 smoke->SetColor(Color(0.15, 0.15, 0.10) * color);
                 smoke->SetPosition(PositionModelToWorld(com));
                 smoke->SetTimes(0.5, 3);
-                smoke->SetFades(1.5, 0.5, 3);
+                smoke->SetFades(5, 0.5, 3);
                 GLOB_WORLD->AddAnimal(smoke);
                 SetSmoke(smoke);
                 GetNetworkManager().CreateVehicle(smoke, VLTAnimal, "", -1);

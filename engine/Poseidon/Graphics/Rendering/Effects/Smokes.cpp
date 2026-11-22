@@ -170,8 +170,10 @@ bool KeepPuff(Entity* object)
             after->SetGrowUp(0.3f, puff->Size() * 1.2f);
             after->SetGrowFrom(0.6f);
             after->SetAlpha(1.0f);
-            after->SetSpeed(puff->ObjectSpeed() * 0.6f);
-            after->SetClimbRate(-0.2f, 0.0f, 3.0f);
+            // (thrown up: the burst's fire and smoke climbing in a column,
+            // slowing as it goes)
+            after->SetSpeed(puff->ObjectSpeed() * 0.6f + VUp * (4.0f + 5.0f * GRandGen.RandomValue()));
+            after->SetClimbRate(-2.5f, 0.0f, 12.0f);
             after->SetColor(Color(1, 1, 1, 0));
             after->SetTemperature(0, 0, white);
             after->SetPosition(puff->Position());
@@ -275,9 +277,9 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
             _nextTime += _interval * _generalize * _generalize * ParticleCrowding();
             float size05 = 0.5 * _sourceSize;
             Vector3Val windSpeed = GLandscape->GetWind() * 0.5;
-            Vector3 speed(GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05) + _speed[0],
-                          GRandGen.RandomValue() - 0.5 + _speed[1],
-                          GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05) + _speed[2]);
+            Vector3 speed((GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread + _speed[0],
+                          (GRandGen.RandomValue() - 0.5) * _spread + _speed[1],
+                          (GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread + _speed[2]);
             Vector3 offset((GRandGen.RandomValue() * 2 - 1) * _sourceSize,
                            (GRandGen.RandomValue() * 2 - 1) * _sourceSize,
                            (GRandGen.RandomValue() * 2 - 1) * _sourceSize);

@@ -1250,12 +1250,14 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
         }
         // (the flame's flare: a wide soft glow behind it, the sight's own
         // bloom off the hot spot)
-        if (flare)
+        // (not a flipbook's: its whole sheet drawn large was a white square)
+        if (flare && !(DrawsAsPuff() && FlipbookOf(texture).frames > 1))
         {
             GEngine->DrawDecal(posp, rhw, sizeX * 2.8f, sizeY * 2.8f, PackedColor(Color(1, 1, 1, 0.22f)), mip, special);
         }
         static const bool flatPuffs = std::getenv("GP_FLAT_PUFFS") != nullptr; // (tests: as they were drawn before)
-        if (DrawsAsPuff() && !flatPuffs && !GEngine->ThermalScene())
+        // (in a thermal sight too: its frame, not the whole sheet, a square)
+        if (DrawsAsPuff() && !flatPuffs)
         {
             // a flipbook (its texture named *_<columns>x<rows>[_up].paa: the
             // Unity Labs and Kenney sheets): the frame for how far through its
@@ -1318,7 +1320,8 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             // (a flame's sheet added to what is behind it, a glow, not painted over it)
             const int puffSpecial = book.upright || book.add ? (special | IsLight) : special;
             // (a flame's sheet, a fireball's, in its own colours, as bright as the eye takes it)
-            if (book.upright || book.own || book.add)
+            // (not in a thermal sight: there its heat's colour, set above)
+            if ((book.upright || book.own || book.add) && !GEngine->ThermalScene())
             {
                 const Color eye = GEngine->GetAccomodateEye();
                 colorI = Color(eye.R(), eye.G(), eye.B(), colorI.A());
@@ -1334,7 +1337,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             // on a sheet already lit. Young smoke darker, greyer as it rises
             // and thins; a hot puff glowing from below (the fire under it)
             Color top = colorI, bottom = colorI;
-            if (mat != MSShining && !book.own && !book.add)
+            if (mat != MSShining && !book.own && !book.add && !GEngine->ThermalScene())
             {
                 const float day = 1.0f - std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
                 const float shade = book.frames > 1 ? 0.4f : 1.0f;

@@ -1087,9 +1087,25 @@ void Tank::CommanderGunThink(AIUnit* unit, float deltaT)
     const Vector3 muzzle = PositionModelToWorld(obs.FastTransform(Type()->_comGunPos));
     const float speed = magazine && magazine->_type ? std::max(magazine->_type->_initSpeed, 300.0f) : 850.0f;
     const Vector3 at = target->AimingPosition();
-    const float time = at.Distance(muzzle) / speed;
-    Vector3 lead = at + target->Speed() * time;
-    lead[1] += 0.5f * G_CONST * time * time;
+    const float dist = at.Distance(muzzle);
+    const float time = dist / speed;
+    // (a man behind an open-sighted machine gun: his lead judged by eye, off
+    // by a good part of it, the range guessed; his aim wandering, the more
+    // the farther and the faster the target crosses; changing every burst or
+    // so, the same through one)
+    const int period = toIntFloor(now / 1.2f);
+    uint32_t seed = static_cast<uint32_t>(period) * 2654435761u ^ static_cast<uint32_t>(reinterpret_cast<uintptr_t>(this) >> 4);
+    auto next = [&seed]()
+    {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / static_cast<float>(1 << 24) * 2 - 1;
+    };
+    const float leadJudged = 1.0f + 0.45f * next();
+    const float rangeJudged = 1.0f + 0.25f * next();
+    Vector3 lead = at + target->Speed() * (time * leadJudged);
+    lead[1] += 0.5f * G_CONST * time * time * rangeJudged * rangeJudged;
+    const float wander = dist * (0.006f + 0.004f * target->Speed().Size() / 50.0f);
+    lead += Vector3(next() * wander, next() * wander * 0.7f, next() * wander);
     const Vector3 dir = (lead - muzzle).Normalized();
     AimObserver(dir);
     if (IsCommanderHidden() || !magazine || magazine->_ammo <= 0)

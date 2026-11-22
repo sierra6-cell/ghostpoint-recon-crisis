@@ -61,7 +61,7 @@ void main() {
     gl_Position.z = aPos.z * w;
     gl_Position.w = w;
     vColor = aColor;
-    vSpecColor = aSpecular;
+    vSpecColor = vec4(aSpecular.rgb, 0.0); // (its alpha the fog's, vFogTC: never FLIR heat, which turned black overlays white)
     vUV0 = aUV0;
     vUV1 = aUV1;
     vFogTC = aSpecular.a;

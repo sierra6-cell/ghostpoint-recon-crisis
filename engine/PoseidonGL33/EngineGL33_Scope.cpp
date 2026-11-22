@@ -699,9 +699,10 @@ void main()
         // the aircraft: a helicopter's mark, its fuselage and rotor bar
         vec2 px = 1.0 / ((rect.zw - rect.xy) * size);
         vec2 d = abs(o);
-        bool body = d.x < 1.2 * px.x && o.y > -0.045 && o.y < 0.03;
-        bool rotor = d.y < 1.2 * px.y && d.x < 0.035;
-        bool tail = abs(o.y - 0.03) < 1.2 * px.y && d.x < 0.012;
+        // (thick enough to last on the small screen: the target is mipmapped)
+        bool body = d.x < 6.0 * px.x && o.y > -0.05 && o.y < 0.035;
+        bool rotor = d.y < 6.0 * px.y && d.x < 0.045;
+        bool tail = abs(o.y - 0.035) < 6.0 * px.y && d.x < 0.016;
         if (body || rotor || tail)
             col = vec3(0.95, 0.95, 0.95);
         fragColor = vec4(col, c.a);

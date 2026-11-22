@@ -1695,10 +1695,24 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             if (transport && transport->SightTracking() && GScene && GScene->GetCamera())
             {
                 Vector3 held = GetCursorDirection();
+                // (a pilot's own seeker locked, the A-10's Maverick: his aircraft
+                // left to him, not turned after it; the seeker held on the
+                // target within its gimbals, beyond them it loses it and is
+                // back on the boresight)
+                const bool seekerOnly = unit == vehicle->PilotUnit() && transport->SeekerGimbal() > 0;
+                const Vector3 before = held;
                 if (transport->TrackSight(GScene->GetCamera()->Position(), held))
                 {
-                    SetCursorDirection(held);
+                    if (!seekerOnly)
+                    {
+                        SetCursorDirection(held);
+                    }
+                    else if (held.DotProduct(transport->Direction()) < std::cos(transport->SeekerGimbal()))
+                    {
+                        transport->ReleaseSight("Lock lost");
+                    }
                 }
+                (void)before;
             }
             Vector3 weaponDir = GetCursorDirection();
             // (held on a point: a gun laid above it by its rounds' drop there, as
