@@ -73,7 +73,7 @@ float StrengthForTexture(std::string_view textureName, bool hasAlpha)
     }
     // (Czech words first: the stock textures are named in Czech)
     if (HasAny(path, {"sky", "obloha", "mrak", "cloud", "hvezd", "star", "slunce", "sun", "mesic", "moon"}) ||
-        HasAny(name, {"voda", "water", "sklo", "glass", "okno", "window", "svetl", "light", "lamp", "kour",
+        HasAny(name, {"voda", "water", "sklo", "glass", "okno", "okna", "window", "dvere", "door", "svetl", "light", "lamp", "kour",
                       "smoke", "ohen", "fire", "flash", "explo", "vybuch", "jiskr", "spark", "stopa", "track_mark"}) ||
         HasAny(name, {"hlav", "head", "face", "tvar", "oko", "eye", "vlas", "hair", "ruk", "hand", "kuze", "skin"}) ||
         HasAny(name, {"kamo", "camo", "flek", "maskac", "wood_l", "woodland", "dpm", "bdu", "uniform", "unif",
@@ -94,9 +94,10 @@ float StrengthForTexture(std::string_view textureName, bool hasAlpha)
     if (CornerCodedGround(name) || HasAny(name, {"trava", "grass", "pole", "field", "les", "forest", "hlina",
                                                  "dirt", "pisek", "sand", "skal", "rock", "kamen", "stone"}))
     {
-        return 2.5f;
+        return 1.5f;
     }
-    return 8.0f;
+    // (gentle: textures that matter get a made-ahead height map instead)
+    return 2.5f;
 }
 
 } // namespace Poseidon::TextureBump
