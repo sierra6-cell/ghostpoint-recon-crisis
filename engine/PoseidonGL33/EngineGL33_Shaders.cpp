@@ -11,6 +11,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -1523,10 +1524,15 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
             dir[1] = beam.Y();
             dir[2] = beam.Z();
             dir[3] = isSpot ? 1.0f : 0.0f;
+            if (isSpot)
+                p[3] = std::min(p[3], 30.0f); // headlights: legacy 110-200 m at full strength, then fall off
             if (!isSpot && light->Downward())
             {
-                // a street lamp: a wide cone straight down (see LocalLighting)
+                // a street lamp: a wide cone straight down (see LocalLighting).
+                // Its legacy start radius is 50 m (full strength across a whole
+                // field); a real lamp's pool is a few metres, then falls off.
                 dir[0] = 0.0f, dir[1] = -1.0f, dir[2] = 0.0f, dir[3] = 2.0f;
+                p[3] = std::min(p[3], 8.0f);
             }
 
             Color dif = desc.diffuse * matDif;
