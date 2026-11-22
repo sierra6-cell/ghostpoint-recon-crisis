@@ -89,6 +89,38 @@ Color GroundDustColor(Vector3Par pos)
     return Color(mix(ground.R(), earth.R()), mix(ground.G(), earth.G()), mix(ground.B(), earth.B()));
 }
 
+bool KeepPuff(Entity* object)
+{
+    Cloudlet* puff = dynamic_cast<Cloudlet*>(object);
+    if (!puff || !GLOB_SCENE || !Pars.FindEntry("CfgGRParticles"))
+    {
+        return true;
+    }
+    // (a share kept, evenly: so many a second of each kind, each so much larger)
+    struct Thin
+    {
+        float keep, grow, due;
+    };
+    static Thin smoke{0.45f, 1.5f, 0}, flame{0.35f, 1.7f, 0}, fireball{0.2f, 1.1f, 0};
+    const LODShapeWithShadow* shape = puff->GetShape();
+    Thin* thin = shape == GLOB_SCENE->Preloaded(CloudletBasic)   ? &smoke
+                 : shape == GLOB_SCENE->Preloaded(CloudletFire)  ? &flame
+                 : shape == GRParticleShape("cloudletFired")      ? &fireball
+                                                                  : nullptr;
+    if (!thin)
+    {
+        return true;
+    }
+    thin->due += thin->keep;
+    if (thin->due < 1)
+    {
+        return false;
+    }
+    thin->due -= 1;
+    puff->ScaleSize(thin->grow);
+    return true;
+}
+
 LODShapeWithShadow* GRParticleShape(const char* key)
 {
     // (never freed: a shape must not outlive the renderer at exit)
@@ -1125,6 +1157,10 @@ void CloudletSource::Load(const ParamEntry& cls)
         else if (name.find("cl_fire.") != std::string::npos && GLOB_SCENE->Preloaded(CloudletFire))
         {
             _cloudletShape = GLOB_SCENE->Preloaded(CloudletFire);
+        }
+        else if (name.find("missilesmoke") != std::string::npos && GLOB_SCENE->Preloaded(CloudletBasic))
+        {
+            _cloudletShape = GLOB_SCENE->Preloaded(CloudletBasic); // (a missile's, a rocket's trail)
         }
         else if (name.find("cl_fired") != std::string::npos && GRParticleShape("cloudletFired"))
         {

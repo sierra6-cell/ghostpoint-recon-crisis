@@ -1026,6 +1026,7 @@ struct Flipbook
     bool upright = false;
     bool streak = false; // (*_streak.paa: a spark, drawn along its flight)
     bool own = false;    // (*_own.paa: in its own colours, a fireball's fire and smoke)
+    bool add = false;    // (*_add.paa: in its own colours, added to what is behind it: a fireball, a flash)
     void Frame(int i, float uv[4]) const
     {
         const int c = i % cols, r = i / cols;
@@ -1062,6 +1063,11 @@ Flipbook FlipbookOf(Texture* texture)
         book.streak = true;
         known.emplace(texture, book);
         return book;
+    }
+    if (name.size() > 4 && name.compare(name.size() - 4, 4, "_add") == 0)
+    {
+        book.add = true;
+        name.resize(name.size() - 4);
     }
     if (name.size() > 4 && name.compare(name.size() - 4, 4, "_own") == 0)
     {
@@ -1289,21 +1295,30 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             const float turn = static_cast<float>((id * 2654435761u) % 6283u) * 0.001f;
             const float spin = (id & 1 ? 0.12f : -0.12f) * (0.5f + static_cast<float>((id >> 3) % 7u) * 0.1f);
             const float angle = book.upright ? 0.0f : turn + spin * Glob.time.toFloat();
-            const float halfY = sizeY * book.aspect;
+            // (smoke swelling as it spreads, a puff half again its size by its end)
+            const float swell = book.frames > 1 && !book.upright && !book.own && !book.add ? 0.7f + 0.8f * phase : 1.0f;
+            sizeX *= swell;
+            const float halfY = sizeY * swell * book.aspect;
             // (a flame's sheet added to what is behind it, a glow, not painted over it)
-            const int puffSpecial = book.upright ? (special | IsLight) : special;
+            const int puffSpecial = book.upright || book.add ? (special | IsLight) : special;
             // (a flame's sheet, a fireball's, in its own colours, as bright as the eye takes it)
-            if (book.upright || book.own)
+            if (book.upright || book.own || book.add)
             {
                 const Color eye = GEngine->GetAccomodateEye();
                 colorI = Color(eye.R(), eye.G(), eye.B(), colorI.A());
+                if (book.add)
+                {
+                    // (a fireball, a flash: bright, but not blinding, a little see-through)
+                    const float left = std::max(1.0f - phase, 0.0f);
+                    colorI = Color(eye.R(), eye.G(), eye.B(), colorI.A() * 0.8f * left * std::sqrt(left)); // (gone as it burns out, no pale ghost)
+                }
             }
             // lit from above: its top as the sky lights it, its underside in its
             // own shade (a flame as bright all over); less so at night, and less
             // on a sheet already lit. Young smoke darker, greyer as it rises
             // and thins; a hot puff glowing from below (the fire under it)
             Color top = colorI, bottom = colorI;
-            if (mat != MSShining && !book.own)
+            if (mat != MSShining && !book.own && !book.add)
             {
                 const float day = 1.0f - std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
                 const float shade = book.frames > 1 ? 0.4f : 1.0f;

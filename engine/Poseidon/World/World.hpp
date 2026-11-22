@@ -204,6 +204,10 @@ VLTVehicle, VLTAnimal, VLTBuilding, VLTCloudlet, VLTFast, VLTOut,
 
 DECL_ENUM(AICenterMode)
 
+// Whether a new puff is kept (Smokes.cpp): a mod's flipbook smoke, flame or
+// fireball thinned out, the ones kept made larger to fill in
+bool KeepPuff(Entity* object);
+
 class World
 {
   protected:
@@ -528,7 +532,19 @@ class World
 
     Entity* GetCloudlet(int i) const { return _cloudlets[i]; }
     int NCloudlets() const { return _cloudlets.Size(); }
-    void AddCloudlet(Entity* object) { _cloudlets.Add(object); }
+    // (a puff of a mod's flipbook smoke, flame or fireball: fewer of them, each
+    // larger, KeepPuff; one not kept freed here)
+    void AddCloudlet(Entity* object)
+    {
+        if (KeepPuff(object))
+        {
+            _cloudlets.Add(object);
+        }
+        else
+        {
+            Ref<Entity> gone = object;
+        }
+    }
     void RemoveCloudlet(Entity* object) { _cloudlets.Delete(object); }
 
     void PerformSound(VehiclesDistributed& list, Entity* inside, float deltaT);

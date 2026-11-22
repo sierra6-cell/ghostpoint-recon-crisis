@@ -109,6 +109,7 @@ class Cloudlet: public Smoke
 	Cloudlet( LODShapeWithShadow *shape, float duration, float loopedDuration=0 );
 
 	void SetGrowFrom( float fraction ) {_growFrom=fraction;}
+	void ScaleSize( float k ) {_size*=k;}
 	void SetClipCoef( float coef ) {_clipCoef=coef;}
 	void SetGrowUp( float growUp, float size )
 	{
