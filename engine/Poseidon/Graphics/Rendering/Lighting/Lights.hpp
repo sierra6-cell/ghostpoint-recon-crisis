@@ -34,6 +34,7 @@ class Light: public RefCountWithLinks, virtual public Poseidon::Frame
 {
 protected:
 	bool _on;
+	bool _downward = false; // shines down only (street lamps), not all round
 
 	public:
 	virtual float FlareIntensity( Vector3Par camPos, Vector3Par camDir ) const {return 0;}
@@ -54,6 +55,8 @@ protected:
 	~Light() override;
 
 	bool IsOn() const {return _on;}
+	void SetDownward(bool downward) {_downward = downward;}
+	bool Downward() const {return _downward;}
 	void Switch(bool on = true) {_on = on;}
 
 	float SquareDistance( Vector3Par from ) const

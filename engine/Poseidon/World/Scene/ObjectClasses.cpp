@@ -250,6 +250,7 @@ void StreetLamp::CreateLight(Matrix4Par pos)
             _light = new LightPointVisible(shape, Type()->_colorDiffuse, Type()->_colorAmbient);
             _light->SetPosition(pos.FastTransform(_lightPos));
             _light->SetBrightness(Type()->_brightness);
+            _light->SetDownward(true); // a lamp's shade sends its light to the street
             //_light->SetDirection(Vector3(0,-1,0),Vector3(0,0,1));
             //	this,,Vector3(0,-1,0),0.5
             GLOB_SCENE->AddLight(_light);
