@@ -986,7 +986,8 @@ void World::UpdateMapScreen(EntityAI* vehicle, bool show)
                     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
                 }
                 if (name.find("mortar") != std::string::npos || name.find("m252") != std::string::npos ||
-                    name.find("podnos") != std::string::npos || name.find("howitzer") != std::string::npos)
+                    name.find("podnos") != std::string::npos || name.find("howitzer") != std::string::npos ||
+                    name.find("m198") != std::string::npos || name.find("d30") != std::string::npos)
                 {
                     return 3;
                 }

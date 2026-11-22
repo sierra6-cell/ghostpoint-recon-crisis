@@ -19433,7 +19433,92 @@ std::string BuildM2Medium(const fs::path& staging)
 // back of the gun's sides).
 constexpr float NsvLift = 0.30f;
 constexpr float AgsLift = 0.15f;
-std::optional<M2MediumPlan> GNsv, GAgs, GTow, GM252, GPodnos, GM198;
+std::optional<M2MediumPlan> GNsv, GAgs, GTow, GM252, GPodnos, GM198, GD30;
+// The D-30 122 mm howitzer (GR_D30, static, always deployed, the East's): the
+// user's <mod>\models\D-30.blend (its barrel elevated, the muzzle +Y, Arty.png)
+// made ready by PrepareD30: scaled so the barrel is the real 5.4 m, laid level
+// about Elevation_Pivot (the "Pivot"), the traverse turning all round about
+// Traverse_Pivot on its base, the three trails fixed; its gunner kneeling at its
+// left by the handwheels.
+constexpr const char* D30GunnerState = "GR_D30Gunner";
+constexpr const char* D30GunnerRtm = "v_d30.rtm";
+std::string GD30Blend;
+const char* D30PrepScript = R"PY(
+import bpy, mathutils, sys, math, os
+args = sys.argv[sys.argv.index("--") + 1:]
+out, length = args[0], float(args[1])
+O = bpy.data.objects
+src = os.path.dirname(bpy.data.filepath)
+for im in bpy.data.images:
+    if im.filepath and not os.path.exists(bpy.path.abspath(im.filepath)):
+        im.filepath = os.path.join(src, os.path.basename(bpy.path.abspath(im.filepath)))
+for ob in list(O):
+    if ob.type in ('CAMERA', 'LIGHT'):
+        bpy.data.objects.remove(ob, do_unlink=True)
+bpy.context.view_layer.update()
+def T(v):
+    return mathutils.Matrix.Translation(v)
+piv = O["Elevation_Pivot"].matrix_world.translation.copy()
+tilt = O["Barrel"].matrix_world.to_euler().x
+O["Barrel"].matrix_world = T(piv) @ mathutils.Matrix.Rotation(-tilt, 4, 'X') @ T(-piv) @ O["Barrel"].matrix_world
+bpy.context.view_layer.update()
+pts = [O["Barrel"].matrix_world @ v.co for v in O["Barrel"].data.vertices]
+scale = length / (max(p.y for p in pts) - min(p.y for p in pts))
+for old, new in {"Base": "Base_Tripod", "Legs": "Legs_Tripod", "Elevation_Pivot": "Pivot"}.items():
+    if old in O:
+        O[old].name = new
+tp = O["Traverse_Pivot"].matrix_world.translation.copy()
+ground = min((ob.matrix_world @ v.co).z for ob in O if ob.type == 'MESH' and "tripod" in ob.name.lower()
+             for v in ob.data.vertices)
+M = mathutils.Matrix.Scale(scale, 4) @ T((-tp.x, -tp.y, -ground))
+for ob in list(O):
+    if ob.type == 'MESH':
+        me = ob.data.copy()
+        me.transform(M @ ob.matrix_world)
+        ob.data = me
+        ob.matrix_world = mathutils.Matrix.Identity(4)
+    else:
+        ob.matrix_world = M @ ob.matrix_world
+def empty(name, at):
+    e = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(e)
+    e.matrix_world = T(at)
+empty("SightOcular", mathutils.Vector((-0.75, 0.1, 0.8)))
+empty("GripLeft", mathutils.Vector((-0.65, 0.3, 0.6)))
+empty("GripRight", mathutils.Vector((-0.45, 0.3, 0.6)))
+print("D30 scale", scale)
+bpy.ops.file.make_paths_absolute()
+bpy.ops.wm.save_as_mainfile(filepath=out)
+)PY";
+
+std::string PrepareD30(const fs::path& work)
+{
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == "d-30.blend")
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty() || FindBlender().empty())
+    {
+        return "";
+    }
+    const fs::path out = work / "d30_ready.blend";
+    fs::remove(out);
+    try
+    {
+        RunBlender(blend, D30PrepScript, "d30_prep.py", {out.string(), "5.4"}, work);
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "  warning: " << e.what() << std::endl;
+        return "";
+    }
+    return fs::exists(out) ? out.string() : "";
+}
 // The M198 155 mm howitzer (GR_M198, static, always deployed): the user's
 // <mod>\models\M198.blend (made at about half size, the barrel elevated, the
 // muzzle +Y; Arty.png beside it) made ready by PrepareM198: scaled to the real
@@ -20948,7 +21033,7 @@ std::string BuildCrewServedParts()
         };
         auto tube = [&](const char* weapon, const char* name, float speed, float drag,
                         const std::vector<Round>& rounds, const char* sound = "\"Weapons\\grenade_launch\",3.16,0.6",
-                        float reload = 1.5f)
+                        float reload = 1.5f, float dust = 0.35f)
         {
             cfg << "\tclass " << weapon << ": GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=0;\n"
                 << "\t\tdisplayName=\"" << name << "\";\n\t\tmagazines[]={";
@@ -20959,7 +21044,9 @@ std::string BuildCrewServedParts()
             cfg << "};\n\t\tcount=1;\n\t\treloadTime=1;\n\t\tmagazineReloadTime=" << reload << ";\n\t\tautoReload=1;\n"
                 << "\t\tinitSpeed=" << speed << ";\n\t\tdispersion=0.004;\n\t\tautoFire=0;\n"
                 << "\t\taiRateOfFire=5;\n\t\taiRateOfFireDistance=5000;\n\t\tmuzzlePos=\"usti hlavne\";\n"
-                << "\t\tmuzzleEnd=\"konec hlavne\";\n\t\tsound[]={" << sound << "};\n\t};\n";
+                << "\t\tmuzzleEnd=\"konec hlavne\";\n\t\tsound[]={" << sound << "};\n"
+                // (its blast's dust off the ground round the muzzle: Tank::FireWeaponEffects)
+                << "\t\tmuzzleDust=" << dust << ";\n\t};\n";
             for (const Round& r : rounds)
             {
                 cfg << "\tclass " << r.magazine << ": " << weapon << "\n\t{\n\t\tscopeMagazine=2;\n\t\tammo=\""
@@ -20979,7 +21066,7 @@ std::string BuildCrewServedParts()
         tube("GR_M198Gun", "M198 155 mm", 684, -1.0e-05f,
              {{"GR_M198_HE", "GR_M795HE", "M795 HE", "HE"},
               {"GR_M198_PX", "GR_M795HEPX", "M795 HE, M732 fuze on proximity", "HE PRX"}},
-             "\"Weapons\\gun120\",31.6,0.8", 15.0f);
+             "\"Weapons\\gun120\",31.6,0.8", 15.0f, 1.5f);
         tube("GR_PodnosMortar", "2B14 Podnos", 211, -4.688e-05f,
              {{"GR_Podnos_HE", "GR_O832HE", "O-832DU HE", "HE"},
               {"GR_Podnos_PX", "GR_O832HEPX", "O-832DU HE, proximity fuze", "HE PRX"},
