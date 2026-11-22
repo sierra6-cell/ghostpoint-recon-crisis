@@ -28,6 +28,8 @@
 
 namespace Poseidon
 {
+class LightList;
+
 // Night vision: where unlit ground sits (of full brightness) before the
 // goggles' shader brings the picture up by 1 / this, the room left for lights.
 constexpr float NightVisionHeadroom = 0.42f;
