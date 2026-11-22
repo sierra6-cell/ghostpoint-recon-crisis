@@ -677,8 +677,13 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
             const size_t slash = full.find_last_of("\\/");
             if (dot != std::string::npos && (slash == std::string::npos || dot > slash))
             {
-                const std::string mapName = full.substr(0, dot) + "_bump.paa";
-                if (QIFStreamB::FileExist(mapName.c_str()))
+                std::string mapName = full.substr(0, dot) + "_bump.paa";
+                // (generated maps live in the mod folder, mirroring the texture's path)
+                if (!QIFStreamB::FileExist(mapName.c_str()))
+                {
+                    mapName = ResolveModOverride(mapName.c_str());
+                }
+                if (!mapName.empty() && QIFStreamB::FileExist(mapName.c_str()))
                 {
                     tex->_bumpMap = GlobLoadTexture(RStringB(mapName.c_str()));
                 }
