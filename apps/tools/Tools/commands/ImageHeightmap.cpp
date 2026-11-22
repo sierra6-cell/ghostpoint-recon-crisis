@@ -264,25 +264,16 @@ Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
             height.v[i] = shape + lines * 1.6f;
         }
     }
-    else if (p.group == Group::Stone)
+    else // stone and ground
     {
-        // walls and rock: only fine and medium detail against a much tighter
+        // walls, rock and ground: only fine and medium detail against a tight
         // "albedo", so a grime band or damp patch along a wall's foot doesn't
-        // turn into a groove
+        // turn into a groove, nor a ground texture's colour patches into hills
         const Plane fine = Blur(lum, Sz(0.5f, size));
         const Plane mid = Blur(lum, Sz(2.0f, size));
         const Plane local = Blur(lum, Sz(5.0f, size));
         for (size_t i = 0; i < height.v.size(); i++)
             height.v[i] = 0.55f * (fine.v[i] - local.v[i]) + 0.45f * (mid.v[i] - local.v[i]);
-    }
-    else
-    {
-        const Plane fine = Blur(lum, Sz(0.5f, size));
-        const Plane mid = Blur(lum, Sz(2.0f, size));
-        const Plane wide = Blur(lum, Sz(6.0f, size));
-        for (size_t i = 0; i < height.v.size(); i++)
-            height.v[i] =
-                0.45f * (fine.v[i] - base.v[i]) + 0.35f * (mid.v[i] - base.v[i]) + 0.20f * (wide.v[i] - base.v[i]);
     }
     for (size_t i = 0; i < height.v.size(); i++)
         height.v[i] *= mask.v[i];
