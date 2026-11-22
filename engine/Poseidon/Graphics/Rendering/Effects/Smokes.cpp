@@ -89,6 +89,20 @@ Color GroundDustColor(Vector3Par pos)
     return Color(mix(ground.R(), earth.R()), mix(ground.G(), earth.G()), mix(ground.B(), earth.B()));
 }
 
+// (set while a big blast drops its puffs: a vehicle blowing up, a heavy shell's
+// burst; its flash then turns into fire and smoke, KeepPuff)
+bool GBigBlast = false;
+// (a shell's burst big enough: above a grenade's and an autocannon round's)
+bool BigBlast(float exSize)
+{
+    static const float big = std::getenv("GP_EXPL_BIG") ? static_cast<float>(std::atof(std::getenv("GP_EXPL_BIG"))) : 0.8f;
+    if (std::getenv("GPDBG_EXPL"))
+    {
+        LOG_INFO(Graphics, "GPDBG expl blast size {:.2f}", exSize);
+    }
+    return exSize >= big;
+}
+
 bool KeepPuff(Entity* object)
 {
     Cloudlet* puff = dynamic_cast<Cloudlet*>(object);
@@ -101,7 +115,7 @@ bool KeepPuff(Entity* object)
     {
         float keep, grow, due;
     };
-    static Thin smoke{0.45f, 1.5f, 0}, flame{0.35f, 1.7f, 0}, fireball{0.2f, 1.1f, 0};
+    static Thin smoke{0.45f, 1.5f, 0}, flame{0.35f, 1.7f, 0}, fireball{0.2f, 1.8f, 0};
     const LODShapeWithShadow* shape = puff->GetShape();
     Thin* thin = shape == GLOB_SCENE->Preloaded(CloudletBasic)   ? &smoke
                  : shape == GLOB_SCENE->Preloaded(CloudletFire)  ? &flame
@@ -118,6 +132,39 @@ bool KeepPuff(Entity* object)
     }
     thin->due -= 1;
     puff->ScaleSize(thin->grow);
+    // an explosion: a moment's flash; a big one's turning into fire and smoke
+    // (a fireball sheet's puff followed where it is by the explosion sheet's,
+    // fading in as the flash goes), a small one's (a grenade, an autocannon's
+    // HE) only the flash, its own smoke lingering after
+    if (thin == &fireball)
+    {
+        if (std::getenv("GPDBG_EXPL"))
+        {
+            LOG_INFO(Graphics, "GPDBG expl puff size {:.2f}", puff->Size());
+        }
+        puff->SetFades(0.02f, 0.3f);
+        puff->SetTimeToLive(0.12f);
+        if (LODShapeWithShadow* sheet = GRParticleShape("cloudletExpl"); sheet && GBigBlast)
+        {
+            static Ref<CloudletTTable> white;
+            if (!white)
+            {
+                white = new CloudletTTable();
+                white->Add(10000, HWhite);
+            }
+            Cloudlet* after = new Cloudlet(sheet, 1.0f, 0.5f);
+            after->SetFades(0.18f, 1.2f);
+            after->SetGrowUp(0.3f, puff->Size() * 1.2f);
+            after->SetGrowFrom(0.6f);
+            after->SetAlpha(1.0f);
+            after->SetSpeed(puff->ObjectSpeed() * 0.6f);
+            after->SetClimbRate(-0.2f, 0.0f, 3.0f);
+            after->SetColor(Color(1, 1, 1, 0));
+            after->SetTemperature(0, 0, white);
+            after->SetPosition(puff->Position());
+            GLOB_WORLD->AddCloudlet(after);
+        }
+    }
     return true;
 }
 
@@ -517,7 +564,9 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
     }
     if (_fire.Active() || _darkFire.Active())
     {
+        GBigBlast = true;
         _fire.Simulate(Position(), Speed(), 0.8, deltaT);
+        GBigBlast = false;
         _darkFire.Simulate(Position(), Speed(), 0.8, deltaT);
     }
     else if (_exploded)
@@ -2199,7 +2248,9 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
             _fire.SetColor(EffectTuning::BlastCoreTint);
             Cloudlet* core = _fire.Drop(pos, Speed());
             core->SetGrowUp(growUp, coreSize);
+            GBigBlast = BigBlast(_exSize);
             GLOB_WORLD->AddCloudlet(core);
+            GBigBlast = false;
             _fire.SetTimes(duration, animPeriod);
             _fire.SetFades(growUp, fadeIn, fadeOut);
             _fire.SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
@@ -2215,7 +2266,9 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
     {
         if (_fire.Active())
         {
+            GBigBlast = BigBlast(_exSize);
             _fire.Simulate(Position(), Speed(), _exSize * 0.7, deltaT);
+            GBigBlast = false;
         }
         if (!_fire.Active() && _minLightTime <= 0)
         {

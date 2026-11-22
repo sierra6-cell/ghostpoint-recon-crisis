@@ -110,6 +110,7 @@ class Cloudlet: public Smoke
 
 	void SetGrowFrom( float fraction ) {_growFrom=fraction;}
 	void ScaleSize( float k ) {_size*=k;}
+	float Size() const {return _size;}
 	void SetClipCoef( float coef ) {_clipCoef=coef;}
 	void SetGrowUp( float growUp, float size )
 	{
