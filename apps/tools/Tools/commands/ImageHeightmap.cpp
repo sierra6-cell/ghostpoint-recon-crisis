@@ -52,7 +52,8 @@ enum class Group
 {
     Ground,
     Stone,
-    Hull
+    Hull,
+    Weapon
 };
 
 const char* GroupName(Group g)
@@ -63,6 +64,8 @@ const char* GroupName(Group g)
             return "ground";
         case Group::Hull:
             return "hull";
+        case Group::Weapon:
+            return "weapon";
         default:
             return "stone";
     }
@@ -215,7 +218,8 @@ Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
     lum.v.resize(static_cast<size_t>(w) * h);
     Plane mask = lum;
     Plane sat = lum;
-    const bool maskMarks = p.maskMarkings < 0 ? (p.group == Group::Hull) : (p.maskMarkings > 0);
+    const bool maskMarks =
+        p.maskMarkings < 0 ? (p.group == Group::Hull || p.group == Group::Weapon) : (p.maskMarkings > 0);
     for (int i = 0; i < w * h; i++)
     {
         const float r = img.rgba[static_cast<size_t>(i) * 4 + 0] / 255.0f;
@@ -265,17 +269,23 @@ Result MakeHeight(const Poseidon::DecodedImage& img, const Params& p)
     // band-passed height; the widest blur is the "albedo" taken away
     const Plane base = Blur(lum, Sz(16.0f, size));
     Plane height = lum;
-    if (p.group == Group::Hull)
+    if (p.group == Group::Hull || p.group == Group::Weapon)
     {
-        const Plane fine = Blur(lum, Sz(0.6f, size));
-        const Plane mid = Blur(lum, Sz(3.0f, size));
+        // hulls: medium shape plus strong thin lines (panel edges, welds,
+        // rivets); weapons the same at a finer scale (machining, edges, grip
+        // chequering, wood grain), with a lower line threshold and less shape
+        // so worn paint patches don't become dents
+        const bool weapon = p.group == Group::Weapon;
+        const Plane fine = Blur(lum, Sz(weapon ? 0.35f : 0.6f, size));
+        const Plane mid = Blur(lum, Sz(weapon ? 1.5f : 3.0f, size));
+        const Plane wide = weapon ? Blur(lum, Sz(6.0f, size)) : base;
+        const float shapeGain = weapon ? 0.15f : 0.35f;
+        const float t = weapon ? 0.022f : 0.035f;
         for (size_t i = 0; i < height.v.size(); i++)
         {
-            // medium-scale shape, gently
-            const float shape = (mid.v[i] - base.v[i]) * 0.35f;
+            const float shape = (mid.v[i] - wide.v[i]) * shapeGain;
             // only strong thin lines: soft-shrink the fine detail
             const float d = fine.v[i] - mid.v[i];
-            const float t = 0.035f;
             const float lines = d > t ? d - t : (d < -t ? d + t : 0.0f);
             height.v[i] = shape + lines * 1.6f;
         }
@@ -416,13 +426,15 @@ void SetupImageHeightmap(CLI::App& image)
     static float strength = -1.0f;
     static float slope = -1.0f;
     static std::string previewDir;
+    static bool skipAlpha = false;
     cmd->add_option("textures", textures,
                     "Texture names as the game knows them (data\\t72_back.pac, eden\\st.paa) or file paths")
         ->required();
     cmd->add_option("-o,--out", outDir, "Output root: <out>\\<texture path minus extension>_bump.paa (the mod folder)")
         ->required();
     cmd->add_option("-r,--root", roots, "Game or mod folder to find <prefix>.pbo in (its Dta / AddOns); repeatable");
-    cmd->add_option("-g,--group", groupStr, "ground | stone | hull | auto (by name)");
+    cmd->add_option("-g,--group", groupStr, "ground | stone | hull | weapon | auto (by name)");
+    cmd->add_flag("--skip-alpha", skipAlpha, "Skip textures with transparency (cut-outs, decals, glass)");
     cmd->add_option("-s,--strength", strength, "Relief strength 0..1 (default: ground 0.6, stone and hull 1.0)");
     cmd->add_option("--slope", slope,
                     "Surface tilt the strong bumps reach at strength 1 (default: ground 0.5, stone and hull 1.0)");
@@ -442,11 +454,25 @@ void SetupImageHeightmap(CLI::App& image)
                     failed++;
                     continue;
                 }
+                if (skipAlpha)
+                {
+                    size_t clear = 0;
+                    const size_t n = img.rgba.size() / 4;
+                    for (size_t i = 0; i < n; i++)
+                        if (img.rgba[i * 4 + 3] < 250)
+                            clear++;
+                    if (clear > n / 100)
+                    {
+                        std::printf("%-34s skipped (transparent)\n", tex.c_str());
+                        continue;
+                    }
+                }
                 Params p;
-                p.group = groupStr == "ground"  ? Group::Ground
-                          : groupStr == "stone" ? Group::Stone
-                          : groupStr == "hull"  ? Group::Hull
-                                                : GuessGroup(tex);
+                p.group = groupStr == "ground"   ? Group::Ground
+                          : groupStr == "stone"  ? Group::Stone
+                          : groupStr == "hull"   ? Group::Hull
+                          : groupStr == "weapon" ? Group::Weapon
+                                                 : GuessGroup(tex);
                 p.strength = strength >= 0.0f ? strength : GroupStrength(p.group);
                 p.slope = slope > 0.0f ? slope : (p.group == Group::Ground ? 0.5f : 1.0f);
                 const Result r = MakeHeight(img, p);
