@@ -3190,6 +3190,10 @@ void Transport::SimulateMuzzleVents(Vector3Par at, Vector3Par dir, float deltaT)
     }
     Vector3 side = dir.CrossProduct(VUp);
     side = side.SquareSize() > 1e-6f ? side.Normalized() : VAside;
+    // (a big gun's brake: its puffs as big as config muzzleVentSize says, thrown harder)
+    static const RStringB sizeName("muzzleVentSize");
+    const ParamEntry* sized = Type()->_par ? Type()->_par->FindEntry(sizeName) : nullptr;
+    const float size = sized ? static_cast<float>(*sized) : 0.35f, push = size / 0.35f;
     for (int v = 0; v < 2; v++)
     {
         if (!_ventClouds[v].Active())
@@ -3197,8 +3201,9 @@ void Transport::SimulateMuzzleVents(Vector3Par at, Vector3Par dir, float deltaT)
             continue;
         }
         const Vector3 out = v ? side : -side;
-        _ventClouds[v].Simulate(at + out * 0.06f, Speed() * 0.7f + out * EffectTuning::VentSmokeSpeed + dir * 1.0f,
-                                0.35f, deltaT);
+        _ventClouds[v].Simulate(at + out * 0.06f * push,
+                                Speed() * 0.7f + out * EffectTuning::VentSmokeSpeed * std::sqrt(push) + dir * 1.0f * std::sqrt(push),
+                                size, deltaT);
     }
 }
 

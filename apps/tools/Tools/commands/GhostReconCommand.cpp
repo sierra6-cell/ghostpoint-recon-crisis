@@ -20124,6 +20124,9 @@ std::string BuildEastGuns(const fs::path& staging)
             "\t\thighAngle=0;\n\t\tmortarCharges[]={0.3,0.4,0.5,0.62,0.75,0.88,1};\n\t\tfireControl=10;\n"
             "\t\tlaserRangeMax=22000;\n\t\tbarrelRecoilSelection=\"recoil\";\n\t\tbarrelRecoil=1.2;\n"
             "\t\tbarrelRecoilTime=1.4;\n\t\tbreechHold=1.2;\n\t\tbreechReturn=0.7;\n"
+            // (its double-baffle muzzle brake: the smoke thrown out to either side
+            // as well as ahead, as the AK-74's, the puffs a howitzer's size)
+            "\t\tmuzzleVents[]={\"GR_M198Gun\"};\n\t\tmuzzleVentSize=2.5;\n"
             "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tgunnerOpticsWide=0;\n"
             "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
             "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"

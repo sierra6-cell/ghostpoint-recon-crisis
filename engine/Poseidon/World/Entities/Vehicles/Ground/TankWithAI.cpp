@@ -251,6 +251,7 @@ void Tank::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* tar
                     }
                 }
                 _barrelRecoilStart = Glob.uiTime; // (a howitzer's barrel: barrelRecoilSelection)
+                StartMuzzleVents(weapon); // (a howitzer's muzzle brake: config muzzleVents)
                 _gunClouds.Start(cloudsTime);
                 if (fireTime > 0)
                 {
