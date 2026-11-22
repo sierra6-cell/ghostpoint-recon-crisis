@@ -68,6 +68,7 @@ bool Outside(Kind kind)
         case Kind::Composite:
         case Kind::Skirt:
         case Kind::SightCitv:
+        case Kind::IrLight:
             return true;
         default:
             return false;
@@ -468,6 +469,15 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                 {
                     _sightHit[2] = 1;
                     note(c, "destroyed");
+                    struckOutside = true;
+                }
+                break;
+            case Kind::IrLight:
+                // (a lamp: its glass and reflector broken by anything heavier than a splinter)
+                if (pen >= 2)
+                {
+                    _irHit[1] = 1;
+                    note(c, "smashed, the gunner's night sight unlit");
                     struckOutside = true;
                 }
                 break;

@@ -7108,7 +7108,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                     "engine", "transmission", "ammo_carousel", "ammo_internal", "fuel_internal", "fuel_external",
                     "turret_ring", "gun_mantle", "composite_glacis", "composite_turret_l", "composite_turret_r",
                     "sight_gunner", "sight_commander", "track_l", "track_r", "crew_driver", "crew_gunner",
-                    "crew_commander"};
+                    "crew_commander", "luna_ir_light"};
                 // (a reactive armour block's box: ERA_Front.001, ERA_Turret.003...,
                 // each by its own full name; not the blocks the user modelled, ERA_Vis)
                 std::string full = Lower(object.name);
@@ -7134,6 +7134,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                     // sights, the gunner and the commander in its basket)
                     box.turret = name.rfind("composite_turret", 0) == 0 || name == "gun_mantle" ||
                                  name.rfind("sight_", 0) == 0 || name == "crew_gunner" || name == "crew_commander" ||
+                                 name == "luna_ir_light" ||
                                  full.rfind("era_turret", 0) == 0;
                     hitBoxes.push_back(box);
                     continue;
@@ -7646,9 +7647,19 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             {
                 const bool moving = sel.name.rfind("otoc", 0) == 0 || sel.name.rfind("proxy:", 0) == 0 ||
                                     sel.name.rfind("poklop", 0) == 0;
+                // (a face the selection lists that its points truly belong to,
+                // weighted: the blend's turret group lists hull faces too, the
+                // glacis among them, its weights there nought)
                 for (size_t f = 0; moving && f < sel.faces.size() && f < turret.size(); f++)
                 {
-                    turret[f] |= sel.faces[f] ? 1 : 0;
+                    bool weighted = sel.faces[f];
+                    for (const auto& v : outside.faces[f].vertices)
+                    {
+                        weighted = weighted && (sel.pointWeights.empty() ||
+                                                (v.point < static_cast<int>(sel.pointWeights.size()) &&
+                                                 sel.pointWeights[v.point] > 0.0f));
+                    }
+                    turret[f] |= weighted ? 1 : 0;
                 }
             }
             std::map<int, int> pointMap;
@@ -13379,7 +13390,8 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             const bool turret = name.rfind("composite_turret", 0) == 0 || name == "gun_mantle" ||
                                 name.rfind("sight_", 0) == 0 || name == "crew_gunner" || name == "crew_commander" ||
                                 name.rfind("era_turret", 0) == 0 || name.rfind("cheek_composite", 0) == 0 ||
-                                name == "gunmantlet" || name.rfind("bustle_", 0) == 0 || name == "crew_loader";
+                                name == "gunmantlet" || name.rfind("bustle_", 0) == 0 || name == "crew_loader" ||
+                                name == "luna_ir_light";
             const MLOD::WriterLod::Point lo{box.lo.x + usedCentre.x, box.lo.z + usedCentre.y, box.lo.y + usedCentre.z, 0};
             const MLOD::WriterLod::Point hi{box.hi.x + usedCentre.x, box.hi.z + usedCentre.y, box.hi.y + usedCentre.z, 0};
             const size_t first = memory->points.size();

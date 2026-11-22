@@ -325,7 +325,9 @@ void TankType::InitShape()
             {"bustle_spare", ComponentKind::SpareRack},
             {"crew_loader", ComponentKind::CrewLoader},
             {"skirt", ComponentKind::Skirt},
-            {"sight_citv", ComponentKind::SightCitv}};
+            {"sight_citv", ComponentKind::SightCitv},
+            // (the Luna IR searchlight)
+            {"luna_ir_light", ComponentKind::IrLight}};
         int soakGlacis = 2, soakTurret = 3;
         if (const ParamEntry* soak = par.FindEntry("compositeHits"); soak && soak->IsArray() && soak->GetSize() >= 2)
         {

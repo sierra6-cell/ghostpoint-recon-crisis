@@ -894,6 +894,18 @@ bool Tank::CommanderHasTurret() const
     return GunnerLoading() && Commander() && !Commander()->IsDammageDestroyed();
 }
 
+float Tank::OpticsSight() const
+{
+    float sight = base::OpticsSight();
+    if (Type()->_irGunner && _irHit[1] >= 1 && GScene && GScene->MainLight())
+    {
+        // (an active-IR channel unlit: about half as far and half as sure by
+        // full night)
+        sight *= 1.0f - 0.55f * std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
+    }
+    return sight;
+}
+
 float Tank::EyeSight() const
 {
     // (the commander at the gun, his gunner loading: less time to look about)

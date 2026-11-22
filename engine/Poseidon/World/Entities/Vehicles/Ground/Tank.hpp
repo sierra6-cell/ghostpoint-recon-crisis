@@ -160,7 +160,9 @@ class TankType: public TankOrCarType
 		Composite, SightGunner, SightCommander, TrackL, TrackR, CrewDriver, CrewGunner, CrewCommander,
 		// (the M1's: its bustle's ready and spare racks behind blast doors, the
 		// loader, the side skirts, the CITV)
-		ReadyRack, SpareRack, CrewLoader, Skirt, SightCitv
+		ReadyRack, SpareRack, CrewLoader, Skirt, SightCitv,
+		// (the gunner's IR searchlight, the T-72's and T-80's Luna)
+		IrLight
 	};
 	struct Component
 	{
@@ -419,6 +421,9 @@ class Tank: public TankOrCar
 	bool CommanderHasTurret() const override;
 	bool GunnerLoading() const override;
 	float EyeSight() const override;
+	// (the gunner's sight at night with his IR searchlight broken: his night
+	// channel on starlight alone, much shorter)
+	float OpticsSight() const override;
 	bool GetOpticsCamera(Matrix4 &transf, CameraType camType) const override;
 	LODShapeWithShadow *GetOpticsModel(Person *person) override;
 	void CommanderLayGun();
