@@ -268,6 +268,25 @@ void DrawForScene(const Landscape& land, Scene& scene)
         }
     }
     f.lights = &near;
+    // (every 5 s at night: what lights the grass, for tuning)
+    {
+        static float s_lastLog = -100;
+        const float now = Glob.time.toFloat();
+        const LightSun* sun = scene.MainLight();
+        if (near.Size() > 0 && sun && sun->NightEffect() > 0 && (now - s_lastLog > 5 || now < s_lastLog))
+        {
+            s_lastLog = now;
+            for (int i = 0; i < near.Size() && i < 8; i++)
+            {
+                LightDescription d;
+                near[i]->GetDescription(d);
+                LOG_INFO(World, "Grass light {}: type {} at {:.0f} m, startAtten {:.1f}, diffuse {:.2f} {:.2f} {:.2f}, ambient {:.2f} {:.2f} {:.2f}{}",
+                         i, static_cast<int>(d.type), std::sqrt(near[i]->SquareDistance(camPos)), d.startAtten,
+                         d.diffuse.R(), d.diffuse.G(), d.diffuse.B(), d.ambient.R(), d.ambient.G(), d.ambient.B(),
+                         near[i]->Downward() ? " (street lamp)" : "");
+            }
+        }
+    }
     GEngine->FlushQueues();
     GEngine->DrawGrass(f);
 }
