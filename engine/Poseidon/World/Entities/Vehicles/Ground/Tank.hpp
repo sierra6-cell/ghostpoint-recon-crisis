@@ -63,6 +63,18 @@ class TankType: public TankOrCarType
 	float _launcherStowed = 0;
 	AutoArray<Vector3> _missileStations;
 	float _barrelRecoilTime = 0.1f;
+	// A howitzer's breech (the M198's): the selection "breech" back with the
+	// barrel (barrelRecoil), held back breechHold s after the barrel returns,
+	// then forward over breechReturn s
+	Animation _breech;
+	bool _hasBreech = false;
+	float _breechHold = 0.6f, _breechReturn = 0.5f;
+	// Its pistons (equilibrators): "piston_inner" on the gun's frame, "piston_outer"
+	// on the traverse, each turning about its own end (memory points
+	// "piston_inner_axis", "piston_outer_axis") to stay on the line between them
+	Animation _pistonInner, _pistonOuter;
+	bool _hasPistons = false;
+	Vector3 _pistonInnerAxis = VZero, _pistonOuterAxis = VZero;
 	// (the commander's machine gun's barrel, reciprocating with each shot: config
 	// commanderBarrelRecoil (metres), commanderBarrelRecoilTime, the selection "barrel")
 	Animation _comBarrel;

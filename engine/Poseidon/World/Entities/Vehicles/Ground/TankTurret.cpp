@@ -256,6 +256,26 @@ void TankType::InitShape()
             _barrelRecoilTime = std::max(0.01f, static_cast<float>(*t));
         }
     }
+    // (a howitzer's breech and pistons: by their selections and points, if the model has them)
+    _breech.Init(_shape, "breech", nullptr);
+    _hasBreech = _barrelRecoilDistance > 0 && _shape->MemoryLevel() && _breech.GetSelection(0) >= 0;
+    if (const ParamEntry* h = par.FindEntry("breechHold"))
+    {
+        _breechHold = std::max(0.0f, static_cast<float>(*h));
+    }
+    if (const ParamEntry* r = par.FindEntry("breechReturn"))
+    {
+        _breechReturn = std::max(0.05f, static_cast<float>(*r));
+    }
+    _pistonInner.Init(_shape, "piston_inner", nullptr);
+    _pistonOuter.Init(_shape, "piston_outer", nullptr);
+    _hasPistons = _shape->MemoryPointExists("piston_inner_axis") && _shape->MemoryPointExists("piston_outer_axis") &&
+                  _pistonInner.GetSelection(0) >= 0 && _pistonOuter.GetSelection(0) >= 0;
+    if (_hasPistons)
+    {
+        _pistonInnerAxis = _shape->MemoryPoint("piston_inner_axis");
+        _pistonOuterAxis = _shape->MemoryPoint("piston_outer_axis");
+    }
 
     // weapon directions and positions
     Point3 beg, end;

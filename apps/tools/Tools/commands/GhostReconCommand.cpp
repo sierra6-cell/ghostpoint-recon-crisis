@@ -18091,7 +18091,9 @@ def own_part(ob):
     n = ob.name.lower()
     return "lock_open" if n == "lock_open" else "lock_closed" if n == "lock_closed" else \
         "load_round" if n == "tow_missile" else "fired_round" if n == "tow_missile_fired" else \
-        n if n.startswith("drop_") else ""
+        n if n.startswith("drop_") else \
+        "recoil" if n == "barrel" else "breech" if n == "breech" else \
+        "piston_inner" if n.startswith("piston_inner") else "piston_outer" if n.startswith("piston_outer") else "")
 top = max([(ob.matrix_world @ v.co).z for ob in bpy.context.scene.objects if ob.type == 'MESH' and is_tripod(ob) for v in ob.data.vertices] or [1.0])
 def turn(x, y):
     return (y, -x) if axis == "+X" else (-x, -y)
@@ -18203,9 +18205,10 @@ for level, ratio, smallest in levels:
             # rounds (Round4, Round5...) also a selection each, pulled along when
             # the gun fires (Tank's beltRounds)
             if is_traverse(ob):
-                lines.append("G otocvez")
+                part = own_part(ob)
+                lines.append("G otocvez" + ("\t" + part if part else ""))
                 for v in me.vertices:
-                    lines.append("W %d 0 1.0" % v.index)
+                    lines.append("W %d 0 1.0" % v.index + (" 1 1.0" if part else ""))
             elif not is_fixed(ob):
                 rnd = belt_round(ob) or own_part(ob)
                 lines.append("G otocvez\totochlaven" + ("\t" + rnd if rnd else ""))
@@ -19358,6 +19361,39 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                         }
                     }
                 }
+                // (a howitzer's: the traverse turning about its own pivot, not the
+                // barrel's; its pistons' ends, each a point of its own: Tank's
+                // piston_inner_axis, piston_outer_axis)
+                if (auto tp = plan.mine.empties.find("traverse_pivot"); tp != plan.mine.empties.end())
+                {
+                    for (size_t p = 0; p < lod.points.size(); p++)
+                    {
+                        if (inSel(p, "osaveze"))
+                        {
+                            lod.points[p].x = tp->second.first.x;
+                            lod.points[p].z = tp->second.first.z;
+                        }
+                    }
+                }
+                for (const char* name : {"piston_inner_axis", "piston_outer_axis"})
+                {
+                    auto e = plan.mine.empties.find(name);
+                    if (e == plan.mine.empties.end())
+                    {
+                        continue;
+                    }
+                    lod.points.push_back({e->second.first.x, e->second.first.y, e->second.first.z, 0});
+                    lod.normals.push_back({0, 1, 0});
+                    MLODW::WriterSelection sel;
+                    sel.name = name;
+                    lod.selections.push_back(sel);
+                    for (auto& s : lod.selections)
+                    {
+                        s.pointWeights.resize(lod.points.size(), 0.0f);
+                        s.faces.resize(lod.faces.size(), false);
+                    }
+                    lod.selections.back().pointWeights.back() = 1.0f;
+                }
             }
         }
         lods.push_back(std::move(lod));
@@ -19397,7 +19433,115 @@ std::string BuildM2Medium(const fs::path& staging)
 // back of the gun's sides).
 constexpr float NsvLift = 0.30f;
 constexpr float AgsLift = 0.15f;
-std::optional<M2MediumPlan> GNsv, GAgs, GTow, GM252, GPodnos;
+std::optional<M2MediumPlan> GNsv, GAgs, GTow, GM252, GPodnos, GM198;
+// The M198 155 mm howitzer (GR_M198, static, always deployed): the user's
+// <mod>\models\M198.blend (made at about half size, the barrel elevated, the
+// muzzle +Y; Arty.png beside it) made ready by PrepareM198: scaled to the real
+// gun, the barrel laid level about Barrel_Vertical_Pivot (the "Pivot"), the
+// traverse turning about Traverse_Pivot, the trails, wheels and base fixed;
+// its barrel recoiling ("recoil"), its breech held back after ("breech"), its
+// pistons turning to follow ("piston_inner", "piston_outer", their ends'
+// points); the gunner kneeling at its left by the traverse's handwheels.
+constexpr const char* M198GunnerState = "GR_M198Gunner";
+constexpr const char* M198GunnerRtm = "v_m198.rtm";
+std::string GM198Blend;
+const char* M198PrepScript = R"PY(
+import bpy, mathutils, sys, math, os
+args = sys.argv[sys.argv.index("--") + 1:]
+out, scale = args[0], float(args[1])
+O = bpy.data.objects
+src = os.path.dirname(bpy.data.filepath)
+for im in bpy.data.images:
+    if im.filepath and not os.path.exists(bpy.path.abspath(im.filepath)):
+        im.filepath = os.path.join(src, os.path.basename(bpy.path.abspath(im.filepath)))
+for ob in list(O):
+    if ob.type in ('CAMERA', 'LIGHT'):
+        bpy.data.objects.remove(ob, do_unlink=True)
+bpy.context.view_layer.update()
+def T(v):
+    return mathutils.Matrix.Translation(v)
+def RX(a):
+    return mathutils.Matrix.Rotation(a, 4, 'X')
+# the barrel laid level: the barrel assembly turned down about its pivot by
+# the frame's own tilt
+piv = O["Barrel_Vertical_Pivot"].matrix_world.translation.copy()
+tilt = O["Barrel_Frame"].matrix_world.to_euler().x
+pi0 = O["Piston_Inner"].matrix_world.translation.copy()
+R = T(piv) @ RX(-tilt) @ T(-piv)
+for n in ("Barrel", "Breech", "Barrel_Frame", "Piston_Inner"):
+    O[n].matrix_world = R @ O[n].matrix_world
+bpy.context.view_layer.update()
+pi = O["Piston_Inner"].matrix_world.translation.copy()
+po = O["Piston_Outer"].matrix_world.translation.copy()
+l0, l1 = po - pi0, po - pi
+a = math.atan2(l1.z, l1.y) - math.atan2(l0.z, l0.y)
+O["Piston_Outer"].matrix_world = T(po) @ RX(a) @ T(-po) @ O["Piston_Outer"].matrix_world
+O["Piston_Inner"].matrix_world = T(pi) @ RX(a + tilt) @ T(-pi) @ O["Piston_Inner"].matrix_world
+bpy.context.view_layer.update()
+def empty(name, at):
+    e = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(e)
+    e.matrix_world = T(at)
+    return e
+empty("piston_inner_axis", pi)
+empty("piston_outer_axis", po)
+names = {"Base": "Base_Tripod", "LegL": "LegL_Tripod", "LegR": "LegR_Tripod", "Wheel_L": "WheelL_Tripod",
+         "Wheel_R": "WheelR_Tripod", "Cube.026": "FiringBase_Tripod", "Elevation": "Elevation_Traverse",
+         "Piston_Outer": "Piston_Outer_Traverse", "Barrel_Vertical_Pivot": "Pivot"}
+for old, new in names.items():
+    if old in O:
+        O[old].name = new
+# scaled to the real gun, the traverse's pivot over the origin, on the ground
+tp = O["Traverse_Pivot"].matrix_world.translation.copy()
+ground = min((ob.matrix_world @ v.co).z for ob in O if ob.type == 'MESH' and "tripod" in ob.name.lower()
+             for v in ob.data.vertices)
+M = mathutils.Matrix.Scale(scale, 4) @ T((-tp.x, -tp.y, -ground))
+for ob in list(O):
+    if ob.type == 'MESH':
+        me = ob.data.copy()
+        me.transform(M @ ob.matrix_world)
+        ob.data = me
+        ob.matrix_world = mathutils.Matrix.Identity(4)
+    else:
+        ob.matrix_world = M @ ob.matrix_world
+# the gunner kneeling at the left of the carriage, by the handwheels
+empty("SightOcular", mathutils.Vector((-0.95, -0.25, 0.85)))
+empty("GripLeft", mathutils.Vector((-0.85, 0.0, 0.62)))
+empty("GripRight", mathutils.Vector((-0.62, 0.0, 0.62)))
+bpy.ops.file.make_paths_absolute()
+bpy.ops.wm.save_as_mainfile(filepath=out)
+)PY";
+
+std::string PrepareM198(const fs::path& work)
+{
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == "m198.blend")
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty() || FindBlender().empty())
+    {
+        return "";
+    }
+    const fs::path out = work / "m198_ready.blend";
+    fs::remove(out);
+    try
+    {
+        // (the user's gun at about half size: its 3.7 m barrel and breech to the
+        // real 6.1 m tube and its recoil mechanism, 1.9 times)
+        RunBlender(blend, M198PrepScript, "m198_prep.py", {out.string(), "1.9"}, work);
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "  warning: " << e.what() << std::endl;
+        return "";
+    }
+    return fs::exists(out) ? out.string() : "";
+}
 constexpr const char* NsvGunnerState = "GR_NSVGunner";
 constexpr const char* NsvGunnerRtm = "v_nsv.rtm";
 constexpr const char* AgsGunnerState = "GR_AGSGunner";
@@ -19889,7 +20033,7 @@ std::string BuildTowCase(const M2MediumPlan& plan, const fs::path& staging)
 // 29-round belts).
 std::string BuildEastGuns(const fs::path& staging)
 {
-    if (!GNsv && !GAgs && !GTow && !GM252 && !GPodnos)
+    if (!GNsv && !GAgs && !GTow && !GM252 && !GPodnos && !GM198)
     {
         return "";
     }
@@ -19969,7 +20113,36 @@ std::string BuildEastGuns(const fs::path& staging)
         mortar(GPodnos, "podnos", "GR_Podnos", "2B14 Podnos (82 mm)", "GR_PodnosMortar", PodnosGunnerState,
                "GRPodnosGunner", "M2StaticMGE", {{"GR_Podnos_HE", 8}, {"GR_Podnos_PX", 4}, {"GR_Podnos_SMK", 4}, {"GR_Podnos_ILL", 4}},
                3920);
-    return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" + mortars +
+    // the M198: laid by the range set (fire control 10, low angle), its seven
+    // charges; elevating -5 to 72 degrees, 22.5 either way on its spread trails;
+    // its barrel running back 1.2 m with each shot and out again, the breech
+    // held back a moment longer, then forward
+    std::string howitzer;
+    if (GM198)
+    {
+        const std::string extra =
+            "\t\thighAngle=0;\n\t\tmortarCharges[]={0.3,0.4,0.5,0.62,0.75,0.88,1};\n\t\tfireControl=10;\n"
+            "\t\tlaserRangeMax=22000;\n\t\tbarrelRecoilSelection=\"recoil\";\n\t\tbarrelRecoil=1.2;\n"
+            "\t\tbarrelRecoilTime=1.4;\n\t\tbreechHold=1.2;\n\t\tbreechReturn=0.7;\n"
+            "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tgunnerOpticsWide=0;\n"
+            "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+            "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
+            "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.175;\n\t\t\tmaxFov=0.175;\n\t\t};\n"
+            "\t\tclass Turret\n\t\t{\n\t\t\tgunAxis=\"OsaHlavne\";\n\t\t\tturretAxis=\"OsaVeze\";\n"
+            "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n\t\t\tsoundServo[]={};\n"
+            "\t\t\tminElev=-5;\n\t\t\tmaxElev=72;\n\t\t\tminTurn=-22.5;\n\t\t\tmaxTurn=22.5;\n"
+            "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n\t\t};\n";
+        howitzer = BuildStaticGun(GM198, staging, "m198", "GR_M198", "M198 (155 mm)", "GR_M198Gun", 0, M198GunnerState,
+                                  "GRM198Gunner", nullptr, extra.c_str(), "M2StaticMG");
+        const std::string magazines = "\t\tmagazines[]={\"GR_M198_HE\",\"GR_M198_HE\",\"GR_M198_HE\",\"GR_M198_HE\","
+                                      "\"GR_M198_HE\",\"GR_M198_HE\",\"GR_M198_HE\",\"GR_M198_HE\",\"GR_M198_PX\","
+                                      "\"GR_M198_PX\",\"GR_M198_PX\",\"GR_M198_PX\"};\n";
+        if (const size_t at = howitzer.find("\t\tmagazines[]={};\n"); at != std::string::npos)
+        {
+            howitzer.replace(at, std::strlen("\t\tmagazines[]={};\n"), magazines);
+        }
+    }
+    return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" + mortars + howitzer +
            BuildStaticGun(GNsv, staging, "nsv", "GR_NSV", "NSV (12.7 mm)", "GR_NSVMG", 6, NsvGunnerState,
                           "GRNSVGunner", "\\gr\\w\\pkm_sight", "") +
            BuildStaticGun(GAgs, staging, "ags17", "GR_AGS17", "AGS-17 (30 mm)", "GR_AGS17GL", 4, AgsGunnerState,
@@ -20771,7 +20944,8 @@ std::string BuildCrewServedParts()
             const char* shortName;
         };
         auto tube = [&](const char* weapon, const char* name, float speed, float drag,
-                        const std::vector<Round>& rounds)
+                        const std::vector<Round>& rounds, const char* sound = "\"Weapons\\grenade_launch\",3.16,0.6",
+                        float reload = 1.5f)
         {
             cfg << "\tclass " << weapon << ": GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=0;\n"
                 << "\t\tdisplayName=\"" << name << "\";\n\t\tmagazines[]={";
@@ -20779,10 +20953,10 @@ std::string BuildCrewServedParts()
             {
                 cfg << (i ? "," : "") << "\"" << rounds[i].magazine << "\"";
             }
-            cfg << "};\n\t\tcount=1;\n\t\treloadTime=1;\n\t\tmagazineReloadTime=1.5;\n\t\tautoReload=1;\n"
+            cfg << "};\n\t\tcount=1;\n\t\treloadTime=1;\n\t\tmagazineReloadTime=" << reload << ";\n\t\tautoReload=1;\n"
                 << "\t\tinitSpeed=" << speed << ";\n\t\tdispersion=0.004;\n\t\tautoFire=0;\n"
                 << "\t\taiRateOfFire=5;\n\t\taiRateOfFireDistance=5000;\n\t\tmuzzlePos=\"usti hlavne\";\n"
-                << "\t\tmuzzleEnd=\"konec hlavne\";\n\t\tsound[]={\"Weapons\\grenade_launch\",3.16,0.6};\n\t};\n";
+                << "\t\tmuzzleEnd=\"konec hlavne\";\n\t\tsound[]={" << sound << "};\n\t};\n";
             for (const Round& r : rounds)
             {
                 cfg << "\tclass " << r.magazine << ": " << weapon << "\n\t{\n\t\tscopeMagazine=2;\n\t\tammo=\""
@@ -20797,6 +20971,12 @@ std::string BuildCrewServedParts()
               {"GR_M252_SMK", "GR_M819Smoke", "M819 smoke", "SMK"},
               {"GR_M252_ILL", "GR_M853Illum", "M853A1 illumination", "ILL"},
               {"GR_M252_IR", "GR_M816IR", "M816 IR illumination", "IR"}});
+        // (the M198's M795 at charge 8: 684 m/s, a heavy shell slowing little;
+        // loaded and rammed in about 15 s)
+        tube("GR_M198Gun", "M198 155 mm", 684, -1.0e-05f,
+             {{"GR_M198_HE", "GR_M795HE", "M795 HE", "HE"},
+              {"GR_M198_PX", "GR_M795HEPX", "M795 HE, M732 fuze on proximity", "HE PRX"}},
+             "\"Weapons\\gun120\",31.6,0.8", 15.0f);
         tube("GR_PodnosMortar", "2B14 Podnos", 211, -4.688e-05f,
              {{"GR_Podnos_HE", "GR_O832HE", "O-832DU HE", "HE"},
               {"GR_Podnos_PX", "GR_O832HEPX", "O-832DU HE, proximity fuze", "HE PRX"},
@@ -23764,16 +23944,19 @@ void SetupMod(CLI::App& gr)
                             {&GAgs, "ags-17.blend", AgsLift, "+X", "AGS-17", AgsGunnerState, AgsGunnerRtm},
                             {&GTow, "tow.blend", 0.0f, "+Y", "TOW", TowGunnerState, TowGunnerRtm},
                             {&GM252, nullptr, 0.0f, "+Y", "M252", M252GunnerState, M252GunnerRtm},
-                            {&GPodnos, nullptr, 0.0f, "+Y", "Podnos", PodnosGunnerState, PodnosGunnerRtm}};
+                            {&GPodnos, nullptr, 0.0f, "+Y", "Podnos", PodnosGunnerState, PodnosGunnerRtm},
+                            {&GM198, nullptr, 0.0f, "+Y", "M198", M198GunnerState, M198GunnerRtm}};
                         // (the mortars' models made ready first: PrepareMortar; their
                         // tubes forward, +X, as the user made them)
                         GM252Blend = PrepareMortar("m252_mortar.blend", "m252", 1.27f, stagingRoot / "m252prep");
                         GPodnosBlend = PrepareMortar("podnos_mortar.blend", "podnos", 1.21f, stagingRoot / "podnosprep");
+                        GM198Blend = PrepareM198(stagingRoot / "m198prep");
                         for (const EastGun& eg : eastGuns)
                         {
                             std::optional<M2MediumPlan>& plan = *eg.plan;
                             const char* file = eg.file ? eg.file
                                                : eg.plan == &GM252 ? GM252Blend.c_str()
+                                               : eg.plan == &GM198 ? GM198Blend.c_str()
                                                                     : GPodnosBlend.c_str();
                             if (!*file)
                             {
@@ -23781,7 +23964,7 @@ void SetupMod(CLI::App& gr)
                             }
                             // (the mortars' forward +X as made)
                             plan = ReadStaticGun(cwaDir, stagingRoot / Lower(eg.label), file, eg.lift,
-                                                 eg.file ? eg.axis : "+X", eg.label);
+                                                 eg.file || eg.plan == &GM198 ? eg.axis : "+X", eg.label);
                             if (plan && !eg.file)
                             {
                                 plan->noFlash = true;
@@ -24171,6 +24354,10 @@ void SetupMod(CLI::App& gr)
                         if (GM2MediumMoves.find(PodnosGunnerState) != std::string::npos)
                         {
                             cfg << "\tGRPodnosGunner=\"" << PodnosGunnerState << "\";\n";
+                        }
+                        if (GM2MediumMoves.find(M198GunnerState) != std::string::npos)
+                        {
+                            cfg << "\tGRM198Gunner=\"" << M198GunnerState << "\";\n";
                         }
                         cfg << "};\n";
                     }
@@ -24596,6 +24783,14 @@ void SetupMod(CLI::App& gr)
                         // M734's PRX setting, 1 to 4 m)
                         stock << "\tclass " << he << "PX: " << he << "\n\t{\n\t\tproximityFuze=3;\n\t};\n";
                     }
+                    // the M198's M795 (10.8 kg of TNT): a man in the open killed out to
+                    // about 50 m, its burst big enough to blaze up into fire and smoke
+                    // (GBigBlast); out to 22 km, flights to two minutes
+                    stock << "\tclass GR_M795HE: GR_M821HE\n\t{\n\t\thit=250;\n\t\tindirectHit=180;\n"
+                             "\t\tindirectHitRange=28;\n\t\tminRange=400;\n\t\texplosionScale=3.4;\n"
+                             "\t\tmidRange=10000;\n\t\tmaxRange=22000;\n\t\ttimeToLive=130;\n\t\tcost=1500;\n"
+                             "\t\tsoundHit[]={\"Explosions\\expl4\",316,1};\n\t};\n"
+                             "\tclass GR_M795HEPX: GR_M795HE\n\t{\n\t\tproximityFuze=5;\n\t};\n";
                     // the helicopters' decoy flares (Helicopter::DropFlares): thrown clear,
                     // burning bright for 6 s, falling slowly, a thin white trail
                     stock << "\tclass GR_HeliFlare: Flare\n"

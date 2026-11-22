@@ -250,6 +250,7 @@ void Tank::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* tar
                         dustTime = *e;
                     }
                 }
+                _barrelRecoilStart = Glob.uiTime; // (a howitzer's barrel: barrelRecoilSelection)
                 _gunClouds.Start(cloudsTime);
                 if (fireTime > 0)
                 {
