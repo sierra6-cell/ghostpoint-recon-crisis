@@ -56,6 +56,7 @@ out vec3 vWorldRel;
 out vec3 vNormal;  // world normal (lit per pixel)
 out vec3 vSunCol;  // sun diffuse x material, the part shadows and the normal shade
 out vec3 vToSun;
+out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by them)
 
 void main() {
     float w = 1.0 / aRhw;
@@ -72,6 +73,7 @@ void main() {
     vNormal = vec3(0.0, 1.0, 0.0);
     vSunCol = vec3(0.0);
     vToSun = vec3(0.0, 1.0, 0.0);
+    vLocalTint = vec3(0.0);
 }
 )";
 
@@ -131,6 +133,7 @@ out vec3 vWorldRel;
 out vec3 vNormal;  // world normal (lit per pixel)
 out vec3 vSunCol;  // sun diffuse x material, the part shadows and the normal shade
 out vec3 vToSun;
+out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by them)
 
 void main() {
     vec4 worldPos    = worldArr[gl_InstanceID] * vec4(pos, 1.0);
@@ -175,51 +178,8 @@ void main() {
     vToSun = -sunDir.xyz;
     litColor.a   = emissive.a   + ambient.a   * sunEn.x + diffuse.a   * NdotL * sunEn.x;
 
-    // Local lights (street lamps, vehicle headlights) — per-vertex contribution
-    // mirroring the legacy LightPoint::Apply / LightReflector::Apply.  toLight =
-    // lightPos - vertex (world space); diffuse uses the outward-normal convention
-    // of the sun term above.  Quadratic falloff past startAtten, cut off at 100x.
-    // Spotlights (localLightDir.w > 0.5) additionally gate by a cone factor: full
-    // inside cos 8deg, zero outside cos 12deg, linear in cos^2 between.
-    const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
-    const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
-    int nLights = int(lightCount.x);
-    for (int i = 0; i < nLights; i++)
-    {
-        vec3 toLight = lightPos[i].xyz - worldPos.xyz;
-        float size2 = dot(toLight, toLight);
-        float startAtten2 = lightPos[i].w * lightPos[i].w;
-        float endAtten2 = startAtten2 * 100.0;
-        if (size2 >= endAtten2)
-            continue;
-
-        float cone = 1.0;
-        if (localLightDir[i].w > 0.5)
-        {
-            // inside = (vertex - light) . beamDir; cos^2(angleFromAxis) = inside^2/size2
-            float inside = -dot(toLight, localLightDir[i].xyz);
-            if (inside <= 0.0)
-                continue;
-            float cos2 = (inside * inside) / size2;
-            if (cos2 < MIN_INSIDE2)
-                continue;
-            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
-        }
-
-        float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
-        float cosFi = dot(toLight, worldNormal);
-        vec3 contrib;
-        if (cosFi > 0.0)
-        {
-            cosFi *= inversesqrt(size2);
-            contrib = (lightDiffuse[i].rgb * cosFi + lightAmbient[i].rgb) * (atten * cone);
-        }
-        else
-        {
-            contrib = lightAmbient[i].rgb * atten;
-        }
-        litColor.rgb += contrib;
-    }
+    // local lights (street lamps, headlights, flashes): per pixel, see the lit pixel shaders
+    vLocalTint = vec3(1.0);
 
     vColor = clamp(litColor, 0.0, 1.0);
 
@@ -284,6 +244,48 @@ in vec3 vWorldRel;
 in vec3 vNormal;
 in vec3 vSunCol;
 in vec3 vToSun;
+// the VS constants' local lights, read here too (same buffer, binding 0)
+layout(std140) uniform LocalLights {
+    vec4 _llPad[33];        // c0-c32: the VS's transforms, sun, fog, textures
+    vec4 lightCount;        // c33: x = active local light count
+    vec4 lightPos[8];       // c34-c41: xyz camera-relative pos, w = startAtten
+    vec4 lightDiffuse[8];   // c42-c49
+    vec4 lightAmbient[8];   // c50-c57
+    vec4 localLightDir[8];  // c58-c65: xyz beam dir, w = isSpot
+} ll;
+in vec3 vLocalTint;
+
+// street lamps, headlights, flashes, per pixel: the legacy LightPoint /
+// LightReflector falloff (quadratic past startAtten, cut at 10x), spot cone
+// full inside 8 deg, none outside 12 deg
+vec3 LocalLighting(vec3 p, vec3 n) {
+    const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
+    const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
+    vec3 sum = vec3(0.0);
+    int nLights = int(ll.lightCount.x);
+    for (int i = 0; i < 8; i++) {
+        if (i >= nLights) break;
+        vec3 toLight = ll.lightPos[i].xyz - p;
+        float size2 = dot(toLight, toLight);
+        float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
+        if (size2 >= startAtten2 * 100.0) continue;
+        float cone = 1.0;
+        if (ll.localLightDir[i].w > 0.5) {
+            float inside = -dot(toLight, ll.localLightDir[i].xyz);
+            if (inside <= 0.0) continue;
+            float cos2 = (inside * inside) / size2;
+            if (cos2 < MIN_INSIDE2) continue;
+            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
+        }
+        float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
+        // fade to nothing at the cut-off instead of a hard ring
+        atten *= clamp(1.0 - size2 / (startAtten2 * 100.0), 0.0, 1.0);
+        float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
+        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb) * (atten * cone);
+    }
+    return sum;
+}
 
 out vec4 fragColor;
 
@@ -400,7 +402,8 @@ void main() {
     // the sky's light comes from above: relief tilted up catches more of it,
     // so it shows in shade and under head-on sun too (flat surfaces: x1)
     float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
-    vec4 lc = vec4(clamp(vColor.rgb * skyTilt + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
+    vec3 local = dot(vLocalTint, vLocalTint) > 0.0 ? LocalLighting(vWorldRel, nrm) * vLocalTint : vec3(0.0);
+    vec4 lc = vec4(clamp(vColor.rgb * skyTilt + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis) + local, 0.0, 1.0), vColor.a);
     // No gl_FragDepth — opaque draws use DepthMode::Normal (stencil
     // ALWAYS+REPLACE 0).  Even if early-Z fires the stencil write
     // before discard, REPLACE 0 to a stencil already 0 (cleared at
@@ -483,6 +486,48 @@ in vec3 vWorldRel;
 in vec3 vNormal;
 in vec3 vSunCol;
 in vec3 vToSun;
+// the VS constants' local lights, read here too (same buffer, binding 0)
+layout(std140) uniform LocalLights {
+    vec4 _llPad[33];        // c0-c32: the VS's transforms, sun, fog, textures
+    vec4 lightCount;        // c33: x = active local light count
+    vec4 lightPos[8];       // c34-c41: xyz camera-relative pos, w = startAtten
+    vec4 lightDiffuse[8];   // c42-c49
+    vec4 lightAmbient[8];   // c50-c57
+    vec4 localLightDir[8];  // c58-c65: xyz beam dir, w = isSpot
+} ll;
+in vec3 vLocalTint;
+
+// street lamps, headlights, flashes, per pixel: the legacy LightPoint /
+// LightReflector falloff (quadratic past startAtten, cut at 10x), spot cone
+// full inside 8 deg, none outside 12 deg
+vec3 LocalLighting(vec3 p, vec3 n) {
+    const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
+    const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
+    vec3 sum = vec3(0.0);
+    int nLights = int(ll.lightCount.x);
+    for (int i = 0; i < 8; i++) {
+        if (i >= nLights) break;
+        vec3 toLight = ll.lightPos[i].xyz - p;
+        float size2 = dot(toLight, toLight);
+        float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
+        if (size2 >= startAtten2 * 100.0) continue;
+        float cone = 1.0;
+        if (ll.localLightDir[i].w > 0.5) {
+            float inside = -dot(toLight, ll.localLightDir[i].xyz);
+            if (inside <= 0.0) continue;
+            float cos2 = (inside * inside) / size2;
+            if (cos2 < MIN_INSIDE2) continue;
+            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
+        }
+        float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
+        // fade to nothing at the cut-off instead of a hard ring
+        atten *= clamp(1.0 - size2 / (startAtten2 * 100.0), 0.0, 1.0);
+        float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
+        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb) * (atten * cone);
+    }
+    return sum;
+}
 
 out vec4 fragColor;
 
@@ -599,7 +644,8 @@ void main() {
     // the sky's light comes from above: relief tilted up catches more of it,
     // so it shows in shade and under head-on sun too (flat surfaces: x1)
     float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
-    vec4 lc = vec4(clamp(vColor.rgb * skyTilt + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
+    vec3 local = dot(vLocalTint, vLocalTint) > 0.0 ? LocalLighting(vWorldRel, nrm) * vLocalTint : vec3(0.0);
+    vec4 lc = vec4(clamp(vColor.rgb * skyTilt + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis) + local, 0.0, 1.0), vColor.a);
     // No gl_FragDepth — see PSNormal.
     vec4 t0 = texture(tex0, vUV0);
     vec4 t1 = texture(tex1, vUV1);
@@ -676,6 +722,48 @@ in vec3 vWorldRel;
 in vec3 vNormal;
 in vec3 vSunCol;
 in vec3 vToSun;
+// the VS constants' local lights, read here too (same buffer, binding 0)
+layout(std140) uniform LocalLights {
+    vec4 _llPad[33];        // c0-c32: the VS's transforms, sun, fog, textures
+    vec4 lightCount;        // c33: x = active local light count
+    vec4 lightPos[8];       // c34-c41: xyz camera-relative pos, w = startAtten
+    vec4 lightDiffuse[8];   // c42-c49
+    vec4 lightAmbient[8];   // c50-c57
+    vec4 localLightDir[8];  // c58-c65: xyz beam dir, w = isSpot
+} ll;
+in vec3 vLocalTint;
+
+// street lamps, headlights, flashes, per pixel: the legacy LightPoint /
+// LightReflector falloff (quadratic past startAtten, cut at 10x), spot cone
+// full inside 8 deg, none outside 12 deg
+vec3 LocalLighting(vec3 p, vec3 n) {
+    const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
+    const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
+    vec3 sum = vec3(0.0);
+    int nLights = int(ll.lightCount.x);
+    for (int i = 0; i < 8; i++) {
+        if (i >= nLights) break;
+        vec3 toLight = ll.lightPos[i].xyz - p;
+        float size2 = dot(toLight, toLight);
+        float startAtten2 = ll.lightPos[i].w * ll.lightPos[i].w;
+        if (size2 >= startAtten2 * 100.0) continue;
+        float cone = 1.0;
+        if (ll.localLightDir[i].w > 0.5) {
+            float inside = -dot(toLight, ll.localLightDir[i].xyz);
+            if (inside <= 0.0) continue;
+            float cos2 = (inside * inside) / size2;
+            if (cos2 < MIN_INSIDE2) continue;
+            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            cone = cone * cone * (3.0 - 2.0 * cone); // a soft edge
+        }
+        float atten = (size2 >= startAtten2) ? (startAtten2 / size2) : 1.0;
+        // fade to nothing at the cut-off instead of a hard ring
+        atten *= clamp(1.0 - size2 / (startAtten2 * 100.0), 0.0, 1.0);
+        float cosFi = max(0.0, dot(toLight, n)) * inversesqrt(max(size2, 1e-6));
+        sum += (ll.lightDiffuse[i].rgb * cosFi + ll.lightAmbient[i].rgb) * (atten * cone);
+    }
+    return sum;
+}
 
 out vec4 fragColor;
 
@@ -752,7 +840,8 @@ void main() {
     }
     // the sun lit per pixel: interpolated normal, shadowed
     vec3 nrm = normalize(vNormal);
-    vec4 lc = vec4(clamp(vColor.rgb + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis), 0.0, 1.0), vColor.a);
+    vec3 local = dot(vLocalTint, vLocalTint) > 0.0 ? LocalLighting(vWorldRel, nrm) * vLocalTint : vec3(0.0);
+    vec4 lc = vec4(clamp(vColor.rgb + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis) + local, 0.0, 1.0), vColor.a);
     // No gl_FragDepth — see PSNormal.
     vec4 t0 = texture(tex0, vUV0);
     vec4 t1 = texture(tex1, vUV1);
@@ -864,6 +953,7 @@ out vec3 vWorldRel;
 out vec3 vNormal;  // world normal (lit per pixel)
 out vec3 vSunCol;  // sun diffuse x material, the part shadows and the normal shade
 out vec3 vToSun;
+out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by them)
 
 void main() {
     vec4 worldPos = worldArr[gl_InstanceID] * vec4(pos, 1.0);
@@ -877,6 +967,7 @@ void main() {
     vNormal       = vec3(0.0, 1.0, 0.0);
     vSunCol       = vec3(0.0);
     vToSun        = vec3(0.0, 1.0, 0.0);
+    vLocalTint    = vec3(0.0);
 }
 )";
 
@@ -1071,6 +1162,9 @@ unsigned EngineGL33::LinkWithNormalPixelShader(const char* vsSource, const char*
     GLuint psBlock = glGetUniformBlockIndex(prog, "PSConstants");
     if (psBlock != GL_INVALID_INDEX)
         glUniformBlockBinding(prog, psBlock, 1);
+    GLuint llBlock = glGetUniformBlockIndex(prog, "LocalLights");
+    if (llBlock != GL_INVALID_INDEX)
+        glUniformBlockBinding(prog, llBlock, 0);
     GLint prev = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &prev);
     glUseProgram(prog);
@@ -1894,6 +1988,9 @@ void EngineGL33::InitPixelShaders()
         GLuint psBlock = glGetUniformBlockIndex(prog, "PSConstants");
         if (vsBlock != GL_INVALID_INDEX)
             glUniformBlockBinding(prog, vsBlock, 0);
+        GLuint llBlock = glGetUniformBlockIndex(prog, "LocalLights");
+        if (llBlock != GL_INVALID_INDEX)
+            glUniformBlockBinding(prog, llBlock, 0); // the VS constants' local lights, read per pixel
         if (psBlock != GL_INVALID_INDEX)
             glUniformBlockBinding(prog, psBlock, 1);
         glUseProgram(prog);

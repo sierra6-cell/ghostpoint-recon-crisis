@@ -56,6 +56,7 @@ out vec3 vWorldRel;
 out vec3 vNormal;
 out vec3 vSunCol;
 out vec3 vToSun;
+out vec3 vLocalTint;
 
 // the same hash and patch noise as GroundClutterModel.cpp
 uint hash2(uint x, uint y) {
@@ -104,6 +105,7 @@ void hide() {
     vNormal = vec3(0.0, 1.0, 0.0);
     vSunCol = vec3(0.0);
     vToSun = vec3(0.0, 1.0, 0.0);
+    vLocalTint = vec3(0.0);
 }
 
 void main() {
@@ -188,6 +190,7 @@ void main() {
     vNormal = nrm;
     vSunCol = col * uSunDif.rgb * uSunEn.x;
     vToSun = toSun;
+    vLocalTint = col; // lamps and headlights light the blades too
     vSpecColor = vec4(0.0);
     vUV0 = vec2(0.5);
     vUV1 = vec2(0.5);
