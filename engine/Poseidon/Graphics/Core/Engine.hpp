@@ -917,6 +917,7 @@ class Engine : public IGraphicsEngine
         float range = 0;
         float sunDiffuse[3] = {0, 0, 0};
         float ambient[3] = {0, 0, 0};
+        const LightList* lights = nullptr; // the lamps, headlights and flashes near the camera
     };
     virtual void DrawGrass(const GrassFrame& /*frame*/) {}
     /// How far grass is drawn (m; 0 none) — from the Terrain Detail tier.

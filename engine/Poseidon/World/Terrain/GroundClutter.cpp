@@ -244,6 +244,25 @@ void DrawForScene(const Landscape& land, Scene& scene)
         f.sunDiffuse[0] = dif.R(), f.sunDiffuse[1] = dif.G(), f.sunDiffuse[2] = dif.B();
         f.ambient[0] = amb.R(), f.ambient[1] = amb.G(), f.ambient[2] = amb.B();
     }
+    // the local lights round the camera, nearest first (the renderer takes 8)
+    LightList near;
+    {
+        LightList work;
+        const LightList& found = scene.SelectLights(camPos, f.range, work);
+        std::vector<Light*> sorted;
+        for (int i = 0; i < found.Size(); i++)
+        {
+            if (found[i])
+                sorted.push_back(found[i]);
+        }
+        std::sort(sorted.begin(), sorted.end(), [&](const Light* a, const Light* b)
+                  { return a->SquareDistance(camPos) < b->SquareDistance(camPos); });
+        for (Light* l : sorted)
+        {
+            near.Add(l);
+        }
+    }
+    f.lights = &near;
     GEngine->FlushQueues();
     GEngine->DrawGrass(f);
 }
