@@ -145,10 +145,7 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
     {
         return kGlass;
     }
-    if (hasAlpha)
-    {
-        return 0;
-    }
+    // (gun textures with cut-outs shine too: the mask only lights the solid, dark parts)
     // inventory pictures, sights and gun-camera screens are not the gun
     for (const char* prefix : {"iv_", "ic_", "ica_", "#"})
     {

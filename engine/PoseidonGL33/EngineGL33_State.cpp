@@ -701,7 +701,7 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
         }
         bump.strength = tex->_bump;
         bump.metal = tex->_metal;
-        bump.fadeEnd = tex->_ground ? 90.0f : 150.0f;
+        bump.fadeEnd = tex->_ground ? 60.0f : 150.0f;
         if (tex->_bumpMap)
         {
             TextureGL33* map = static_cast<TextureGL33*>(tex->_bumpMap.GetRef());

@@ -2082,11 +2082,23 @@ void TurnGraphicNormalsRound(LODShape* lShape)
         shape->InvalidateBuffer();
     }
 }
+// by name: the Nogova conifers; Yev's LAW and Carl Gustaf exports (thin
+// tubes the outward test reads as correct)
+bool KnownReversed(const char* name)
+{
+    for (const char* family : {"o\\tree\\smrk_", "o\\tree\\les_nw_jehl_", "o\\tree\\dd_borovice", "gr\\w\\law_ext",
+                               "gr\\w\\law_col", "gr\\w\\carlgustaf84", "gr\\w\\cg_rounds"})
+    {
+        if (strstr(name, family))
+            return true;
+    }
+    return false;
+}
 } // namespace
 
 // Models known to have reversed normals that the outward test cannot tell
-// (tree crowns of leaf cards measure 26-53% either way): the Nogova
-// conifers, lit on the side away from the sun. Checked by name on load.
+// (tree crowns of leaf cards measure 26-53% either way; thin tubes):
+// see KnownReversed. Checked by name on load.
 void FixKnownReversedNormals(LODShape* lShape)
 {
     if (!lShape)
@@ -2094,14 +2106,10 @@ void FixKnownReversedNormals(LODShape* lShape)
     const char* name = lShape->GetName();
     if (!name)
         return;
-    for (const char* family : {"o\\tree\\smrk_", "o\\tree\\les_nw_jehl_", "o\\tree\\dd_borovice"})
+    if (KnownReversed(name))
     {
-        if (strstr(name, family))
-        {
-            TurnGraphicNormalsRound(lShape);
-            LOG_INFO(Graphics, "Tree model '{}': known reversed normals, turned round", name);
-            return;
-        }
+        TurnGraphicNormalsRound(lShape);
+        LOG_INFO(Graphics, "Model '{}': known reversed normals, turned round", name);
     }
 }
 
@@ -2116,6 +2124,8 @@ void FixReversedNormals(LODShape* lShape, const char* what)
 {
     if (!lShape)
         return;
+    if (lShape->GetName() && KnownReversed(lShape->GetName()))
+        return; // turned round by name already (ShapeBank::New)
     // One decision for the whole model (every graphic LOD turned the same
     // way), so a soldier does not swap the lit side as its LOD changes.
     // Long thin models (weapons): the direction to a vertex is taken across
