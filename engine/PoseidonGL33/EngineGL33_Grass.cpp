@@ -123,8 +123,8 @@ void main() {
     float inner = uRing.y, outer = uRing.z, band = uRing2.y;
     if (dist > outer || dist > range) { hide(); return; }
     // the rings cross-fade: the near one thins out as the far one thickens
-    float keep = inner > 0.0 ? smoothstep(inner - band, inner, dist)
-                             : (outer < range ? 1.0 - smoothstep(outer - band, outer, dist) : 1.0);
+    float keep = (inner > 0.0 ? smoothstep(inner - band, inner, dist) : 1.0) *
+                 (outer < range ? 1.0 - smoothstep(outer - band, outer, dist) : 1.0);
     uint hk = hash2(hc, 0x51u);
     if (u16(hk) >= keep) { hide(); return; }
     vec4 gd = gridAt(base);
@@ -411,8 +411,12 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
         const ClumpMesh* mesh;
         float spacing, inner, outer, scale;
     };
-    const Ring rings[2] = {{&s_grass.nearMesh, 0.25f, 0.0f, std::min(nearOuter, range), 1.0f},
-                           {&s_grass.farMesh, 0.45f, nearOuter, range, 1.4f}};
+    // past ~60% of the range the grass is thinning out anyway: a third ring of
+    // sparser, bigger clumps there keeps the longer reach cheap
+    const float midOuter = std::max(nearOuter, range * 0.6f);
+    const Ring rings[3] = {{&s_grass.nearMesh, 0.25f, 0.0f, std::min(nearOuter, range), 1.0f},
+                           {&s_grass.farMesh, 0.45f, nearOuter, std::min(midOuter, range), 1.4f},
+                           {&s_grass.farMesh, 0.8f, midOuter, range, 2.0f}};
     for (const Ring& r : rings)
     {
         if (r.outer <= r.inner)

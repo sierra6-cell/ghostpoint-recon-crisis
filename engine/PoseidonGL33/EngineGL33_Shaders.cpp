@@ -400,8 +400,8 @@ void main() {
         vec3 viewDir = normalize(-vWorldRel);
         float nh = max(dot(nrm, normalize(normalize(vToSun) + viewDir)), 0.0);
         float fres = pow(1.0 - max(dot(nrm, viewDir), 0.0), 4.0);
-        if (bumpCtl.z > 1.5) {
-            // glass (bumpCtl.z = 2): all of it, a small hard glint, the sky at grazing angles
+        if (bumpCtl.z > 2.5) {
+            // glass (bumpCtl.z = 3): all of it, a small hard glint, the sky at grazing angles
             float glint = pow(nh, 90.0) * 4.0 + pow(nh, 16.0) * 0.5; // wide enough to catch in play
             // (glass materials often have no diffuse: the daylight comes from the sky's level then)
             vec3 glassSun = max(vSunCol, vec3(clamp(dot(vColor.rgb, vec3(0.333)) * 2.5, 0.0, 1.0)));
@@ -417,7 +417,7 @@ void main() {
     }
     // glass drawn through the pre-transformed queue (no world position or
     // normal there, so no true glint): a cool sheen that follows the sky level
-    else if (bumpCtl.z > 1.5) {
+    else if (bumpCtl.z > 2.5) {
         float sky = clamp(dot(vColor.rgb, vec3(0.333)) * 1.6, 0.0, 1.0);
         vec3 sheen = vec3(0.85, 0.92, 1.0) * sky * 0.14;
         r0.rgb += sheen;
