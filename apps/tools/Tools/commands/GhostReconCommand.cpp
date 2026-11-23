@@ -8220,9 +8220,15 @@ for ob in bpy.data.objects:
         continue
     m = ob.matrix_world
     name = ob.name
-    if name.startswith("mi17_hip_LOD0"):
+    low0 = name.lower().split(".")[0]
+    # (the first LOD's pieces the user split off it, its tail, its blades: in
+    # its collection, Yev 11-22: the Mi-8's tail was gone)
+    split = (not name.startswith("mi17_hip_LOD") and any(c.name == "1m" for c in ob.users_collection) and
+             not (low0 in ("nsv", "gunmount", "ammobox") or low0.startswith("round")))
+    if name.startswith("mi17_hip_LOD0") or split:
         vs = [m @ v.co for v in ob.data.vertices]
-        lines.append("B %r %r %r %r %r %r" % tuple([min(v[i] for v in vs) for i in range(3)] + [max(v[i] for v in vs) for i in range(3)]))
+        if not split:
+            lines.append("B %r %r %r %r %r %r" % tuple([min(v[i] for v in vs) for i in range(3)] + [max(v[i] for v in vs) for i in range(3)]))
         # (its faces: each one's texture and middle, for what the user took off)
         for p in ob.data.polygons:
             mat = ob.material_slots[p.material_index].material if p.material_index < len(ob.material_slots) else None
@@ -8655,6 +8661,114 @@ bool BuildBmpMalyutka(const fs::path& data3d)
     return true;
 }
 
+// A helicopter's tail boom as a part to break away ("gpp_tail", for
+// Helicopter::Destroy and BuildWreckParts), when the user split none off:
+// in each outside LOD the faces wholly behind a point 45 % of the way from
+// the main rotor's axis to the tail's end (the side its tail rotor is on).
+// Yev 11-22: "haven't seen any aircraft lose any parts".
+void AutoTailPiece(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    const MLOD::WriterLod* memory = nullptr;
+    for (const auto& lod : lods)
+    {
+        if (std::fabs(lod.resolution - MLOD::LodMemory) < 1e13f)
+        {
+            memory = &lod;
+        }
+        if (lod.resolution < 900)
+        {
+            for (const auto& s : lod.selections)
+            {
+                if (Lower(s.name).rfind("gpp_", 0) == 0)
+                {
+                    return; // (the user's own)
+                }
+            }
+        }
+    }
+    if (!memory)
+    {
+        return;
+    }
+    auto middleZ = [](const MLOD::WriterLod& lod, const char* name, float& z)
+    {
+        int n = 0;
+        z = 0;
+        for (const auto& s : lod.selections)
+        {
+            if (Lower(s.name) != name)
+            {
+                continue;
+            }
+            for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+            {
+                if (s.pointWeights[p] > 0)
+                {
+                    z += lod.points[p].z, n++;
+                }
+            }
+        }
+        z /= std::max(n, 1);
+        return n > 0;
+    };
+    float axisZ = 0, tailRotorZ = 0;
+    if (!middleZ(*memory, "velka osa", axisZ) ||
+        !(middleZ(*memory, "mala osa", tailRotorZ) || middleZ(lods.front(), "mala vrtule", tailRotorZ)))
+    {
+        return;
+    }
+    const float side = tailRotorZ > axisZ ? 1.0f : -1.0f;
+    int made = 0;
+    size_t faces = 0;
+    for (auto& lod : lods)
+    {
+        if (lod.resolution >= 900 || lod.points.empty())
+        {
+            continue;
+        }
+        float end = axisZ;
+        for (const auto& p : lod.points)
+        {
+            end = side > 0 ? std::max(end, p.z) : std::min(end, p.z);
+        }
+        const float cut = axisZ + 0.45f * (end - axisZ);
+        MLOD::WriterSelection sel;
+        sel.name = "gpp_tail";
+        sel.pointWeights.assign(lod.points.size(), 0.0f);
+        sel.faces.assign(lod.faces.size(), false);
+        size_t here = 0;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            bool behind = !lod.faces[f].vertices.empty();
+            for (const auto& v : lod.faces[f].vertices)
+            {
+                behind = behind && (lod.points[v.point].z - cut) * side > 0;
+            }
+            if (behind)
+            {
+                sel.faces[f] = true;
+                for (const auto& v : lod.faces[f].vertices)
+                {
+                    sel.pointWeights[v.point] = 1.0f;
+                }
+                here++;
+            }
+        }
+        if (here > 0)
+        {
+            lod.selections.push_back(std::move(sel));
+            made++;
+            faces += here;
+        }
+    }
+    if (made > 0)
+    {
+        std::cout << label << ": its tail boom a part to break away (" << faces << " faces in " << made << " LODs)"
+                  << std::endl;
+    }
+}
+
 // A helicopter's centre of mass put under its main rotor (the memory's "velka
 // osa", its axis): the geometry LOD's masses tilted along the hull (each
 // point's times e^(a x + b z), the whole weight kept) until their middle is
@@ -8662,6 +8776,7 @@ bool BuildBmpMalyutka(const fs::path& data3d)
 // off; a door gun on) had moved it back. Its weight, its height kept.
 void CentreUnderRotor(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label)
 {
+    AutoTailPiece(lods, label);
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
     MLOD::WriterLod* geometry = nullptr;
     const MLOD::WriterLod* memory = nullptr;
@@ -9610,6 +9725,13 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
         stockBlend = GModelFolder / "mi24_hind.blend";
     }
     const fs::path blendV = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_V.blend";
+    // (the stock the V's edits were made on: mi24_V_stock.blend, when the
+    // P's stock is newer than it; Yev 11-22: the V had every face put on twice)
+    fs::path stockBlendV = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_V_stock.blend";
+    if (stockBlendV.empty() || !fs::exists(stockBlendV))
+    {
+        stockBlendV = stockBlend;
+    }
     if (!fs::exists(stock) || blend.empty() || !fs::exists(blend) || !fs::exists(stockBlend))
     {
         std::cout << "Mi-24: no mi24_P.blend and mi24_hind.blend in the models folder, the stock Hind kept" << std::endl;
@@ -9742,7 +9864,7 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
         const fs::path dumpV = work / "mi24v.txt";
         fs::remove(dumpV);
         const std::string commandV = "\"\"" + blender.string() + "\" -b \"" + blendV.string() + "\" --python \"" +
-                                     script.string() + "\" -- \"" + stockBlend.string() + "\" \"" + dumpV.string() +
+                                     script.string() + "\" -- \"" + stockBlendV.string() + "\" \"" + dumpV.string() +
                                      "\" > \"" + (work / "blenderv.log").string() + "\" 2>&1\"";
         if (std::system(commandV.c_str()) == 0 && fs::exists(dumpV))
         {
@@ -15760,9 +15882,24 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
             MLODW::WriterLod mine;
             mine.resolution = lod.resolution;
             std::map<int, int> pointOf, normalOf;
+            // (a rotor thrown off solid, its blur left out; a tail with its tail
+            // rotor on it, its blades solid: Yev 11-22)
+            auto inSel = [&](const char* name, size_t f)
+            {
+                for (const auto& s : lod.selections)
+                {
+                    if (Lower(s.name) == name)
+                    {
+                        return f < s.faces.size() && s.faces[f];
+                    }
+                }
+                return false;
+            };
+            const bool tail = part.name.rfind("P_", 0) == 0 && Lower(part.name).find("tail") != std::string::npos;
             for (size_t f = 0; f < lod.faces.size() && f < sel->faces.size(); f++)
             {
-                if (!sel->faces[f])
+                const bool tailRotor = tail && inSel("mala vrtule staticka", f);
+                if ((!sel->faces[f] && !tailRotor) || inSel("velka vrtule blur", f) || inSel("mala vrtule blur", f))
                 {
                     continue;
                 }

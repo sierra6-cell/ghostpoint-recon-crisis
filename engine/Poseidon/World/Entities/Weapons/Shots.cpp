@@ -1063,6 +1063,14 @@ Poseidon::ArmourGate Poseidon::DirectHitArmour(const EntityAI* vehicle, const Sh
     {
         return gate;
     }
+    // (an aircraft's skin stops nothing: its armour a class of its own, every
+    // round through it, its damage by calibre, AircraftHitScale; Yev 11-22)
+    if (IsAircraft(vehicle))
+    {
+        gate.scale = 1;
+        gate.structural = ammo->explosive ? EffectTuning::AirHEStructural : EffectTuning::AirAPStructural;
+        return gate;
+    }
     const float pen = RoundPenetration(shot, ammo);
     const float armour = FaceArmor(vehicle, vehicle->DirectionWorldToModel(travel.Normalized()), IsShapedCharge(ammo));
     if (pen <= armour)
@@ -1094,7 +1102,7 @@ Poseidon::ArmourGate Poseidon::DirectHitArmour(const EntityAI* vehicle, const Sh
 Poseidon::ArmourGate Poseidon::BlastArmour(const EntityAI* vehicle, const AmmoType* ammo, Vector3Par burst)
 {
     ArmourGate gate;
-    if (!vehicle || dyn_cast<const Man>(vehicle) || !ArmourCounts(ammo) || !ammo->explosive)
+    if (!vehicle || dyn_cast<const Man>(vehicle) || !ArmourCounts(ammo) || !ammo->explosive || IsAircraft(vehicle))
     {
         return gate;
     }

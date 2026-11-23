@@ -1079,28 +1079,37 @@ float Helicopter::MissileGuidanceCone() const
     return cone;
 }
 
+// An aircraft's damage by the round's calibre (helicopters' and aeroplanes':
+// their armour a class of its own, Yev 11-22): rifles little, 7.62 mm not
+// much, 12.7 mm and up much, an explosive cannon round (the Shilka's, the
+// Vulcan's) most; shells, rockets and missiles as they are
+float AircraftHitScale(RString ammo)
+{
+    using namespace EffectTuning;
+    if (ammo.GetLength() == 0)
+    {
+        return 1;
+    }
+    const ParamEntry* cls = (Pars >> "CfgAmmo").FindEntry(ammo);
+    const ParamEntry* sim = cls ? cls->FindEntry("simulation") : nullptr;
+    if (!sim || stricmp(RStringB(*sim), "shotBullet"))
+    {
+        return 1;
+    }
+    const float hit = (*cls) >> "hit";
+    const ParamEntry* explosive = cls->FindEntry("explosive");
+    if (explosive && static_cast<int>(*explosive) != 0 && hit > HeliMediumHit)
+    {
+        return HeliCannonScale;
+    }
+    return hit <= HeliRifleHit ? HeliRifleScale : hit <= HeliMediumHit ? HeliMediumScale : HeliHeavyScale;
+}
+
 void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo)
 {
     using namespace EffectTuning;
     const bool aa = !stricmp(ammo, "AA") || !stricmp(ammo, "9K32");
-    float scale = 1;
-    if (aa)
-    {
-        scale = HeliAAStructural;
-    }
-    else if (ammo.GetLength() > 0)
-    {
-        // a round's calibre: rifles little, heavy machine guns much
-        const ParamEntry* cls = (Pars >> "CfgAmmo").FindEntry(ammo);
-        const ParamEntry* sim = cls ? cls->FindEntry("simulation") : nullptr;
-        if (sim && !stricmp(RStringB(*sim), "shotBullet"))
-        {
-            const float hit = (*cls) >> "hit";
-            scale = hit <= HeliRifleHit ? HeliRifleScale : hit <= HeliMediumHit ? HeliMediumScale
-                    : hit <= HeliHeavyHit                ? HeliHeavyScale
-                                                         : 1.0f;
-        }
-    }
+    const float scale = aa ? HeliAAStructural : AircraftHitScale(ammo);
     const float before = GetTotalDammage();
     base::DoDammage(owner, pos, val * scale, valRange, ammo);
     // a missile against aircraft: never shrugged off (its burst's strength: a
@@ -1935,12 +1944,40 @@ void Helicopter::Destroy(EntityAI* killer, float overkill, float minExp, float m
         }
         return std::clamp(p, 0.0f, 0.95f);
     };
+    // (its tail first: broken off, it takes its tail rotor with it, the rotor
+    // not thrown on its own; else the rotor may come off by itself. Yev 11-22)
+    std::vector<size_t> order;
     for (size_t i = 0; i < rotors.size() && i < 32; i++)
     {
+        if (rotors[i].piece && strstr(static_cast<const char*>(rotors[i].selection), "tail"))
+        {
+            order.insert(order.begin(), i);
+        }
+        else
+        {
+            order.push_back(i);
+        }
+    }
+    for (const size_t i : order)
+    {
+        if (_wreckShed & (1u << i))
+        {
+            continue; // (gone with its tail)
+        }
         const int sel = first->FindNamedSel(rotors[i].selection);
         if (sel < 0 || (!std::getenv("GP_TEST_WRECKALL") && GRandGen.RandomValue() > chance(rotors[i])))
         {
             continue;
+        }
+        if (rotors[i].piece && strstr(static_cast<const char*>(rotors[i].selection), "tail"))
+        {
+            for (size_t k = 0; k < rotors.size() && k < 32; k++)
+            {
+                if (!rotors[k].piece && !rotors[k].main)
+                {
+                    _wreckShed |= 1u << k; // (its tail rotor: on the tail, hidden here)
+                }
+            }
         }
         rotorGone = rotorGone || (rotors[i].main && !rotors[i].piece);
         const NamedSelection& points = first->NamedSel(sel);

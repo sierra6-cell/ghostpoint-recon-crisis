@@ -2084,3 +2084,15 @@ void AirplaneAuto::Simulate(float deltaT, SimulationImportance prec)
 }
 
 } // namespace Poseidon
+
+namespace Poseidon
+{
+float AircraftHitScale(RString ammo); // (Helicopter.cpp)
+
+void Airplane::DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo)
+{
+    // (its armour a class of its own, as a helicopter's: Yev 11-22)
+    const bool aa = !stricmp(ammo, "AA") || !stricmp(ammo, "9K32");
+    Transport::DoDammage(owner, pos, val * (aa ? 1.0f : AircraftHitScale(ammo)), valRange, ammo);
+}
+} // namespace Poseidon

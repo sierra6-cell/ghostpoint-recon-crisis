@@ -125,6 +125,8 @@ class Airplane: public Transport
 	public:
 	Airplane( VehicleType *name, Person *pilot );
 	~Airplane() override;
+	// (by the round's calibre, as a helicopter: AircraftHitScale)
+	void DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo) override;
 	
 	const AirplaneType *Type() const
 	{

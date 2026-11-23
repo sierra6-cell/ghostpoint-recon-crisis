@@ -4738,7 +4738,9 @@ void Transport::DrawPilotSight()
         {
             rockets = -1;
         }
-        if (missiles != selected)
+        // (the missile's mark also while the gunner has a target for it, his
+        // weapon what it may: the missiles are his, Yev 11-22)
+        if (missiles != selected && !(_gunner && GetFireTarget()))
         {
             missiles = -1;
         }

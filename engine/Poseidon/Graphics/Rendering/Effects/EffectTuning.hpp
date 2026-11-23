@@ -166,7 +166,10 @@ constexpr float HeliFarVolume = 1.6f;
 // times HeliHeavyScale. A Stinger or Strela (HeliAAAmmo) does HeliAAStructural
 // of its damage to the whole and wrecks the nearest parts instead.
 constexpr float HeliRifleHit = 10.5f, HeliMediumHit = 16.0f, HeliHeavyHit = 60.0f;
-constexpr float HeliRifleScale = 0.8f, HeliMediumScale = 1.4f, HeliHeavyScale = 2.5f;
+// (aircraft armour a class of its own, Yev 11-22: anything goes through it;
+// below 12.7 mm much less, an explosive cannon round, the Shilka's or the
+// Vulcan's, most: HeliCannonScale; helicopters and aeroplanes alike)
+constexpr float HeliRifleScale = 0.35f, HeliMediumScale = 0.55f, HeliHeavyScale = 2.5f, HeliCannonScale = 3.5f;
 // A round through an aircraft's skin (DirectHitArmour): the share of its damage
 // its structure takes (its total), its hit points (engine, rotor, tail, fuel)
 // all of it: a solid round a hole and little more unless it strikes one; a
