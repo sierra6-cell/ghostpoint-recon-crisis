@@ -5,7 +5,9 @@
 #include <string.h>
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
+#include <vector>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Containers/BoolArray.hpp>
@@ -2094,6 +2096,65 @@ bool KnownReversed(const char* name)
     }
     return false;
 }
+// Ghost Recon parts fitted onto stock models (the GR T-72 turret on the stock
+// hull): only the faces with these textures are reversed, the rest is right
+bool ReversedPartTexture(const char* textureName)
+{
+    if (!textureName)
+        return false;
+    std::string name(textureName);
+    for (char& c : name)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const char* part : {"gr\\v\\iv_tank_t72"})
+    {
+        if (name.find(part) != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
+// turns round the normals of the vertices of faces textured with a reversed part
+int TurnReversedPartsRound(LODShape* lShape)
+{
+    int turned = 0;
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        if (lShape->Resolution(l) >= 900.0f)
+            continue;
+        Shape* shape = lShape->Level(l);
+        if (!shape || shape->NPos() == 0)
+            continue;
+        std::vector<char> flip(shape->NPos(), 0);
+        bool any = false;
+        for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
+        {
+            const Poly& face = shape->Face(o);
+            Texture* tex = face.GetTexture();
+            if (!tex || !ReversedPartTexture(tex->GetName()))
+                continue;
+            for (int i = 0; i < face.N(); i++)
+            {
+                const int v = face.GetVertex(i);
+                if (v >= 0 && v < shape->NPos())
+                    flip[v] = 1, any = true;
+            }
+        }
+        if (!any)
+            continue;
+        if (shape->OriginalPosValid())
+        {
+            shape->RestoreOriginalPos();
+            shape->ClearOriginalPos();
+        }
+        for (int i = 0; i < shape->NPos(); i++)
+        {
+            if (flip[i])
+                shape->SetNorm(i) = -shape->Norm(i), turned++;
+        }
+        shape->InvalidateBuffer();
+    }
+    return turned;
+}
 } // namespace
 
 // Models known to have reversed normals that the outward test cannot tell
@@ -2110,7 +2171,10 @@ void FixKnownReversedNormals(LODShape* lShape)
     {
         TurnGraphicNormalsRound(lShape);
         LOG_INFO(Graphics, "Model '{}': known reversed normals, turned round", name);
+        return;
     }
+    if (const int turned = TurnReversedPartsRound(lShape))
+        LOG_INFO(Graphics, "Model '{}': {} normals of reversed Ghost Recon parts turned round", name, turned);
 }
 
 // Some converted models (all the Ghost Recon soldiers and weapons) come with

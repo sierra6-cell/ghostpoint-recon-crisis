@@ -31,6 +31,7 @@ TEST_CASE("Paint, faces, sky and see-through stay flat", "[Graphics][TextureBump
     CHECK(StrengthForTexture("data\\oblacno.pac", false) == 0);
     CHECK(StrengthForTexture("gr\\gs_9b.paa", false) == 0);
     CHECK(StrengthForTexture("data\\iv_tank_t72.paa", false) == 0);
+    CHECK(StrengthForTexture("gr\\v\\iv_tank_t72.paa", false) > 0); // GR vehicle skin
     CHECK(StrengthForTexture("data\\cg84mm_scope_lod.paa", false) == 0);
     CHECK(StrengthForTexture("data\\dum_mesto_tapeta.pac", false) == 0);
     CHECK(StrengthForTexture("data\\krovi2.pac", false) == 0);
@@ -70,4 +71,13 @@ TEST_CASE("Gun textures shine like metal, others do not", "[Graphics][TextureBum
     CHECK(MetalForTexture("data\\trava.paa", true) == 0);
     CHECK(MetalForTexture("data\\uh60_sklo.paa", true) == kGlass);
     CHECK(MetalForTexture("data\\okno_hospoda.paa", false) == kGlass);
+    CHECK(MetalForTexture("data\\ah-1_kabina_predo.paa", true) == kGlass);
+    // the stock M60 tank is not the M60 machine gun
+    CHECK(MetalForTexture("data\\m60_t_bok.paa", false) == 0);
+    CHECK(MetalForTexture("data\\m60hull.paa", false) == 0);
+    CHECK(MetalForTexture("gr\\m60_m60_mg_1_d.paa", false) == kMetalM60);
+    CHECK(MetalForTexture("gr\\it_m4a1_m16a3_body.paa", false) == kMetalWest);
+    CHECK(MetalForTexture("gr\\iw_lmg_m2492.paa", false) == kMetalWest);
+    CHECK(MetalForTexture("gr\\ak47_akm.paa", false) == 1.0f);
+    CHECK(MetalForTexture("gr\\pkm_body.paa", false) == 1.0f);
 }
