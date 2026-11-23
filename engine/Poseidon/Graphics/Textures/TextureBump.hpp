@@ -26,4 +26,11 @@ inline constexpr float kGroundHeightMapBoost = 1.75f;
 // floor, dirt, sand, rock).
 bool IsGroundTexture(std::string_view textureName);
 
+// How much a texture's dark, grey parts shine like metal (guns: blued or
+// parkerised steel, black finish): a sun glint and a sky sheen at grazing
+// angles. 1 for weapon textures, else 0 (alpha textures stay 0).
+// Glass returns kGlass instead (whole surface, sharper glint, sky reflection).
+inline constexpr float kGlass = 2.0f;
+float MetalForTexture(std::string_view textureName, bool hasAlpha);
+
 } // namespace Poseidon::TextureBump

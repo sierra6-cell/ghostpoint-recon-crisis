@@ -51,3 +51,18 @@ TEST_CASE("Ground textures are told apart for a stronger height map", "[Graphics
     CHECK_FALSE(IsGroundTexture(""));
     CHECK(kHeightMapStrength * kGroundHeightMapBoost > kHeightMapStrength);
 }
+
+TEST_CASE("Gun textures shine like metal, others do not", "[Graphics][TextureBump]")
+{
+    using namespace Poseidon::TextureBump;
+    CHECK(MetalForTexture("gr\\w\\iw_rifle_ak47.paa", false) > 0);
+    CHECK(MetalForTexture("o\\guns\\tokarev.paa", false) > 0);
+    CHECK(MetalForTexture("data\\m16_body.paa", false) > 0);
+    CHECK(MetalForTexture("data\\svd.paa", false) > 0);
+    CHECK(MetalForTexture("data\\t72_body.paa", false) == 0);
+    CHECK(MetalForTexture("data\\trava.paa", false) == 0);
+    CHECK(MetalForTexture("data\\iv_m16.paa", false) == 0);
+    CHECK(MetalForTexture("data\\m16_body.paa", true) == 0);
+    CHECK(MetalForTexture("data\\uh60_sklo.paa", true) == kGlass);
+    CHECK(MetalForTexture("data\\okno_hospoda.paa", false) == kGlass);
+}

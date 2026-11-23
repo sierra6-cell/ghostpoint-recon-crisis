@@ -122,4 +122,62 @@ bool IsGroundTexture(std::string_view textureName)
                                                                      "kamen", "stone"}));
 }
 
+float MetalForTexture(std::string_view textureName, bool hasAlpha)
+{
+    if (textureName.empty())
+    {
+        return 0;
+    }
+    std::string path(textureName);
+    for (char& c : path)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    std::string name = path;
+    const size_t slash = name.find_last_of("\\/");
+    if (slash != std::string::npos)
+    {
+        name = name.substr(slash + 1);
+    }
+    // glass (windscreens, canopies, windows): a sharp sun glint and the sky
+    // reflected at grazing angles over the whole surface
+    if (HasAny(name, {"sklo", "glass", "okno", "okna", "window", "canopy"}) && name.rfind("iv_", 0) != 0)
+    {
+        return kGlass;
+    }
+    if (hasAlpha)
+    {
+        return 0;
+    }
+    // inventory pictures, sights and gun-camera screens are not the gun
+    for (const char* prefix : {"iv_", "ic_", "ica_", "#"})
+    {
+        if (name.rfind(prefix, 0) == 0)
+        {
+            return 0;
+        }
+    }
+    if (HasAny(name, {"sight", "optic", "zamer", "reticle", "scop", "icon", "ikon", "znak", "decal"}))
+    {
+        return 0;
+    }
+    // GR weapon skins, weapon folders, then the guns by name
+    if (name.rfind("iw_", 0) == 0 || name.rfind("it_", 0) == 0 ||
+        HasAny(path, {"\\guns\\", "/guns/", "\\weapons\\", "/weapons/", "\\w\\", "/w/", "zbran", "weapon"}))
+    {
+        return 1.0f;
+    }
+    for (const char* gun : {"ak4", "ak7", "akm", "aks", "ak_", "m16", "m4_", "m4a", "m60", "m21", "m24", "m240", "m249",
+                            "m9", "svd", "pkm", "pk_", "rpk", "rpg", "law_", "m72", "carl", "bizon", "mp5", "g36", "sa80",
+                            "glock", "beretta", "tokarev", "uzi", "nsv", "m2_", "dshk", "kord", "m203", "gp25", "xm177",
+                            "fal", "psg", "m98", "groza", "an94", "vss", "val_", "pso"})
+    {
+        if (name.rfind(gun, 0) == 0)
+        {
+            return 1.0f;
+        }
+    }
+    return 0;
+}
+
 } // namespace Poseidon::TextureBump
