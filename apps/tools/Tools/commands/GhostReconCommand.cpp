@@ -12787,9 +12787,10 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             }
             // (an aircraft's parts the user split off to break away, each its own
             // selection "gpp_<object>": its tail, a rotor blade, a pod, a pylon,
-            // a skid; Helicopter::Destroy sheds some, Yev 11-22)
+            // a skid; Helicopter::Destroy sheds some, Yev 11-22; not a whole main rotor:
+            // the rotor itself breaks away as ever)
             std::string breakable;
-            for (const char* prefix : {"tail", "rotor_blade", "main_rotor", "wpn_pod", "wpn_hardpoint", "weapon_pilon",
+            for (const char* prefix : {"tail", "rotor_blade", "wpn_pod", "wpn_hardpoint", "weapon_pilon",
                                        "pod_", "skid_"})
             {
                 if (objectName.rfind(prefix, 0) == 0)
@@ -14191,7 +14192,8 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
 }
 bool GUralCmdBuilt = false, GTruck5tCmdBuilt = false, GBrm1Built = false, GSandbagsBuilt = false,
      GCamoMgBuilt = false, GT80Built = false, GM60Built = false, GM1A1Built = false, GM1A2Built = false,
-     GM577Built = false, GM6Built = false, GHmmwvM2Built = false, GHmmwvTowBuilt = false;
+     GM577Built = false, GM6Built = false, GHmmwvM2Built = false, GHmmwvTowBuilt = false,
+     GAh1Built = false, GOh58Built = false, GUh60Built = false, GUh60MgBuilt = false, GMi17Built = false;
 
 // The M6 Linebacker (m6_linebacker.blend, from the stock M2A2): its Stinger
 // pod (m6_Stinger_Launcher) on the turret, elevating on its own about the empty
@@ -14207,6 +14209,18 @@ const EditedExtras M6Extras{{{"m6_stinger_launcher", {"otocvez", "launcher"}}},
                             {},
                             ""};
 
+
+// The user's helicopters from their own blends (the stock ones imported, his
+// hit points and their parts split off to break away: tails, blades, pods,
+// pylons, skids; Yev 11-22): the AH-1, the OH-58, the UH-60s, the Mi-17
+void BuildUserHelicopters(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+{
+    GAh1Built = BuildEditedVehicle(cwaDir, data3d, staging, "ah1_cobra.blend", "", "ah1_cobra", "gr_ah1", "AH-1F", {}, false);
+    GOh58Built = BuildEditedVehicle(cwaDir, data3d, staging, "kiowa.blend", "oh58.pbo", "kiowa", "gr_oh58", "OH-58", {}, false);
+    GUh60Built = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60.blend", "", "uh-60", "gr_uh60", "UH-60", {}, false);
+    GUh60MgBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60mg.blend", "", "uh-60mg", "gr_uh60mg", "UH-60 MG", {}, false);
+    GMi17Built = BuildEditedVehicle(cwaDir, data3d, staging, "mi17_hip.blend", "", "mi17_hip", "gr_mi17", "Mi-17", {}, false);
+}
 
 // The AH-64D Longbow (AH-64D_Longbow.blend: the stock Apache, Apac.pbo's
 // apac.p3d, with the FCR's dome on its mast): its outside LODs the blend's
@@ -14848,6 +14862,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                                        "HMMWV M2", {}, false, &HmmwvM2Extras);
     GHmmwvTowBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "hmmwv_TOW.blend", "Humr.pbo", "hmmwv",
                                         "gr_hmmwv_tow", "HMMWV TOW", {}, false, &HmmwvTowExtras);
+    BuildUserHelicopters(cwaDir, data3d, staging);
     // the stock tanks' and fighting vehicles' wreck parts
     BuildStockWreckParts(cwaDir, data3d, staging.parent_path() / "wreckparts");
     // the sandbag wall and the camouflaged MG position (the stock small shed's,
@@ -15999,6 +16014,9 @@ std::vector<MLODW::WriterLod> ReadStockModel(const fs::path& cwaDir, const fs::p
 // with a box for its geometry of a mass by its size; their thing classes
 // (GR_Wreck_<model>_<part>) gathered for CfgVehicles.
 std::string GWreckThings;
+// (each model's parts to break away, gpp_<object>: their sections, so the
+// engine can hide them when they go; CfgModels)
+std::map<std::string, std::vector<std::string>> GPieceSelections;
 void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLod>& lods, const fs::path& data3d)
 {
     struct Part
@@ -16024,6 +16042,11 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
             if (n.rfind("gpp_", 0) == 0)
             {
                 parts.push_back({{n}, "P_" + n.substr(4), 120, 15, 600});
+                auto& known = GPieceSelections[Lower(model)];
+                if (std::find(known.begin(), known.end(), n) == known.end())
+                {
+                    known.push_back(n);
+                }
             }
         }
     }
@@ -24509,6 +24532,7 @@ void SetupMod(CLI::App& gr)
                                        "HMMWV M2", {}, false, &HmmwvM2Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "hmmwv_TOW.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_tow",
                                        "HMMWV TOW", {}, false, &HmmwvTowExtras);
+                    BuildUserHelicopters(cwaDir, out, staging);
                     // (the T-72, from the stock one put there first)
                     PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), out.string(), "t72.p3d");
                     if (fs::exists(GModelFolder / "t72b_kontakt.blend"))
@@ -26412,10 +26436,11 @@ void SetupMod(CLI::App& gr)
                         // the AH-1's pilot's head-up display, an AH-1F's (pilotSight 3:
                         // Transport::DrawAH1Hud), on the HUD's glass in its cockpit
                         final << "\tclass Cobra: Helicopter\n\t{\n\t\tpilotSight=3;\n"
+                              << (GAh1Built ? "\t\tmodel=\"gr_ah1\";\n" : "")
                                  // (its gunner's TSU: drawn (fireControl 13), 2x and 13x, the
                                  // AH-1F's laser; its rockets' pods angled 3 degrees down,
                                  // Yev 11-22: they came down above its HUD)
-                                 "\t\tfireControl=13;\n\t\tlaserRangeMax=8000;\n\t\trocketPitch=3;\n"
+                              << "\t\tfireControl=13;\n\t\tlaserRangeMax=8000;\n\t\trocketPitch=3;\n"
                                  "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.35;\n\t\t\tminFov=0.054;\n\t\t\tmaxFov=0.35;\n\t\t\tdiscreteZoom=1;\n\t\t};\n"
                                  "\t\tpilotSightGlass=\"data\\cobra_kokpit_huds.paa\";\n\t};\n";
                         // the OH-58's: a thermal sight too, and the gunner's screen in the
@@ -26428,7 +26453,23 @@ void SetupMod(CLI::App& gr)
                                  // stock ADI; stretched 4:3 there): the moving map, heading up, the AH-64D's)
                                  "\t\tmapScreen=\"oh58\\kiowa_mfd1.paa\";\n"
                                  "\t\tmapScreenUV[]={0.502,0.002,0.998,0.501};\n\t\tmapScreenAspect=1.33;\n"
-                                 "\t\tmapScreenHeadingUp=1;\n\t};\n";
+                                 "\t\tmapScreenHeadingUp=1;\n"
+                              << (GOh58Built ? "\t\tmodel=\"gr_oh58\";\n" : "") << "\t};\n";
+                        // the user's helicopters from their blends: the UH-60s, the Mi-17
+                        // (Yev 11-22: their parts breaking away)
+                        if (GUh60Built || GUh60MgBuilt)
+                        {
+                            final << "\tclass UH60: Helicopter\n\t{\n" << (GUh60Built ? "\t\tmodel=\"gr_uh60\";\n" : "")
+                                  << "\t};\n";
+                            if (GUh60MgBuilt)
+                            {
+                                final << "\tclass UH60MG: UH60\n\t{\n\t\tmodel=\"gr_uh60mg\";\n\t};\n";
+                            }
+                        }
+                        if (GMi17Built)
+                        {
+                            final << "\tclass Mi17: Helicopter\n\t{\n\t\tmodel=\"gr_mi17\";\n\t};\n";
+                        }
                         // the M1's and the M60's fire control (TransportFireControl.cpp): the
                         // laser rangefinder on the gunner's lights key, the M32 reticle drawn by
                         // the engine (red; green through the thermal sight), the lead (the M1's
@@ -26890,10 +26931,22 @@ void SetupMod(CLI::App& gr)
                         final << "class CfgCloudlets\n{\n\tclass Explosion\n\t{\n\t\tcloudletDuration=0.25;\n"
                                  "\t\tcloudletFadeOut=0.55;\n\t};\n};\n";
                         final << "class CfgModels\n{\n\tclass Default\n\t{\n\t};\n";
-                        for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64d", "gr_ah64d_lb"})
+                        for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64d", "gr_ah64d_lb", "gr_ah1",
+                                                 "gr_oh58", "gr_uh60", "gr_uh60mg", "gr_mi17"})
                         {
+                            // (and its parts to break away: hidden as they go, Yev 11-22)
+                            std::string pieces;
+                            if (auto it = GPieceSelections.find(heli); it != GPieceSelections.end())
+                            {
+                                for (const std::string& p : it->second)
+                                {
+                                    pieces += ",\"" + p + "\"";
+                                }
+                            }
                             final << "\tclass " << heli << ": Default\n\t{\n\t\tsections[]={\"velka vrtule staticka\","
-                                     "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\",\"zasleh\",\"l svetlo\",\"p svetlo\"};\n\t};\n";
+                                     "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\",\"zasleh\",\"l svetlo\",\"p svetlo\","
+                                     "\"sklo predni p\",\"sklo predni l\""
+                                  << pieces << "};\n\t};\n";
                         }
                         final << "\tclass tow: Default\n\t{\n\t\tsections[]={\"lock_open\",\"lock_closed\",\"load_round\","
                                  "\"fired_round\"};\n\t};\n"

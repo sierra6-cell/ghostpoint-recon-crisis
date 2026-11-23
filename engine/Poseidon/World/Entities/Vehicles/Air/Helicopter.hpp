@@ -107,6 +107,8 @@ class HelicopterType: public TransportType
 		// (a part the user split off, "gpp_<object>": a tail, a rotor blade, a
 		// pod, a pylon, a skid; GR_Wreck_<model>_P_<object>; not a rotor)
 		bool piece = false;
+		// (its box in the first LOD: a hit in it hurts the part; Helicopter::DoDammage)
+		Vector3 lo = VZero, hi = VZero;
 	};
 	std::vector<WreckRotor> _wreckRotors;
 };
@@ -182,6 +184,8 @@ class Helicopter: public Transport
 	// (one of its parts broken away: Destroy's, and its tail when shot to pieces in flight)
 	bool ShedPart(size_t i);
 	unsigned _wreckShed = 0;
+	// (each part's hurt so far, while it flies: enough and it breaks away)
+	float _pieceHurt[32] = {};
 
 	Vector3 AnimatePoint( int level, int index ) const override;
 	void AnimateMatrix(Matrix4 &mat, int level, int selection) const override;

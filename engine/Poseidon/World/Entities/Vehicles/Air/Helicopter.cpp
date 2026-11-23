@@ -178,6 +178,17 @@ void HelicopterType::InitShape()
             r.main = false;
             r.piece = true;
             r.section.Init(_shape, selection, nullptr);
+            if (const int s = first->FindNamedSel(selection); s >= 0 && first->NamedSel(s).Size() > 0)
+            {
+                const NamedSelection& pts = first->NamedSel(s);
+                r.lo = r.hi = first->Pos(pts[0]);
+                for (int k = 1; k < pts.Size(); k++)
+                {
+                    const Vector3 p = first->Pos(pts[k]);
+                    r.lo = Vector3(std::min(r.lo.X(), p.X()), std::min(r.lo.Y(), p.Y()), std::min(r.lo.Z(), p.Z()));
+                    r.hi = Vector3(std::max(r.hi.X(), p.X()), std::max(r.hi.Y(), p.Y()), std::max(r.hi.Z(), p.Z()));
+                }
+            }
             _wreckRotors.push_back(r);
         }
     }
@@ -1131,6 +1142,37 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
     const float scale = aa ? HeliAAStructural : AircraftHitScale(ammo);
     const float before = GetTotalDammage();
     base::DoDammage(owner, pos, val * scale, valRange, ammo);
+    // a part struck hard enough breaking away while it still flies: a pod, a
+    // pylon, a skid, a blade, its tail (and its tail rotor with it, the
+    // aircraft spinning); Yev 11-22
+    if (!IsDammageDestroyed() && pos.SquareSize() > 1e-4f)
+    {
+        const auto& parts = Type()->_wreckRotors;
+        for (size_t i = 0; i < parts.size() && i < 32; i++)
+        {
+            const auto& r = parts[i];
+            if (!r.piece || (_wreckShed & (1u << i)))
+            {
+                continue;
+            }
+            const float m = 0.4f;
+            if (pos.X() < r.lo.X() - m || pos.X() > r.hi.X() + m || pos.Y() < r.lo.Y() - m || pos.Y() > r.hi.Y() + m ||
+                pos.Z() < r.lo.Z() - m || pos.Z() > r.hi.Z() + m)
+            {
+                continue;
+            }
+            _pieceHurt[i] += val * scale;
+            if (_pieceHurt[i] >= HeliPieceOffDamage && ShedPart(i))
+            {
+                if (strstr(static_cast<const char*>(r.selection), "tail") && Type()->_rotorVHit.GetIndex() >= 0)
+                {
+                    ChangeHit(Type()->_rotorVHit.GetIndex(), 1.0f);
+                }
+                LOG_INFO(AI, "{}: {} broken away in flight", static_cast<const char*>(GetDebugName()),
+                         static_cast<const char*>(r.selection));
+            }
+        }
+    }
     // a missile against aircraft: never shrugged off (its burst's strength: a
     // direct hit 1, its indirect hit at the burst's distance less)
     const float strength = aa ? std::clamp(val * GetArmor() / 150.0f, 0.0f, 1.0f) : 0.0f;
