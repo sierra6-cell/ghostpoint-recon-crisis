@@ -467,7 +467,7 @@ class EngineGL33 : public Engine
     void DestroySceneGrade();
     unsigned int _gradeTex[3] = {};  // full-size copy, two quarter-size glow
     unsigned int _gradeFbo[3] = {};
-    unsigned int _gradeProg[3] = {}; // bright pass, blur, composite
+    unsigned int _gradeProg[5] = {}; // bright pass, blur, composite, sun-shaft mask, sun-shaft rays
     unsigned int _gradeVao = 0;
     int _gradeW = 0;
     int _gradeH = 0;
@@ -475,6 +475,9 @@ class EngineGL33 : public Engine
     int _gradeLocThr = -1;
     int _gradeLocDir = -1;
     int _gradeLocGrade = -1;
+    int _gradeLocShaftSun = -1;  // mask: sun on screen (uv) + aspect
+    int _gradeLocRaySun = -1;    // rays: sun on screen (uv)
+    int _gradeLocRayCol = -1;    // rays: colour x strength
     bool _gradeUnavailable = false;
 
     // Scope picture-in-picture (EngineGL33_Scope.cpp).

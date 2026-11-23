@@ -7,6 +7,7 @@
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/Graphics/Core/MatrixConversion.hpp>
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
+#include <Poseidon/Graphics/Core/GLBlendState.hpp>
 #include <Poseidon/Graphics/Core/GLCullState.hpp>
 #include <Poseidon/Graphics/Core/GLPipelineState.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
@@ -14,6 +15,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -2293,6 +2295,9 @@ void EngineGL33::ApplyGammaPass()
 // quarter size and screened on top. Strong at night, faint by day; off through
 // night vision and the FLIR (they have their own look).
 
+// how strong the sun shafts are (x sun colour, x how well the sun is placed)
+static constexpr float kSunShaftStrength = 0.6f;
+
 static const char* s_psGradeBrightGLSL = R"(#version 330 core
 in vec2 vUV;
 uniform sampler2D src;
@@ -2352,6 +2357,46 @@ void main()
 }
 )";
 
+static const char* s_psShaftMaskGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D src;
+uniform vec4 sun;     // xy sun on screen (uv), z width/height, w unused
+out vec4 fragColor;
+void main()
+{
+    // what can shine through: bright sky and cloud, most near the sun
+    vec3 c = texture(src, vUV).rgb;
+    float l = max(c.r, max(c.g, c.b));
+    float m = smoothstep(0.55, 0.92, l);
+    vec2 d = (vUV - sun.xy) * vec2(sun.z, 1.0);
+    m *= exp(-dot(d, d) * 3.0);
+    fragColor = vec4(c * m, 1.0);
+}
+)";
+
+static const char* s_psShaftRaysGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D src;
+uniform vec2 sun;     // sun on screen (uv)
+uniform vec4 col;     // rgb: sun colour x strength
+out vec4 fragColor;
+void main()
+{
+    // light smeared out from the sun: march toward it, gaps let it through
+    const int N = 48;
+    vec2 delta = (vUV - sun) * (0.95 / float(N));
+    vec2 uv = vUV;
+    float decay = 1.0;
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < N; i++) {
+        uv -= delta;
+        sum += texture(src, uv).rgb * decay;
+        decay *= 0.955;
+    }
+    fragColor = vec4(sum * (2.0 / float(N)) * col.rgb, 1.0);
+}
+)";
+
 void EngineGL33::DestroySceneGradeTargets()
 {
     for (unsigned int& t : _gradeTex)
@@ -2392,9 +2437,10 @@ void EngineGL33::DestroySceneGrade()
 
 bool EngineGL33::BuildSceneGradePrograms()
 {
-    const char* ps[3] = {s_psGradeBrightGLSL, s_psGradeBlurGLSL, s_psGradeCompositeGLSL};
-    const char* names[3] = {"gradeBright", "gradeBlur", "gradeComposite"};
-    for (int i = 0; i < 3; i++)
+    const char* ps[5] = {s_psGradeBrightGLSL, s_psGradeBlurGLSL, s_psGradeCompositeGLSL, s_psShaftMaskGLSL,
+                         s_psShaftRaysGLSL};
+    const char* names[5] = {"gradeBright", "gradeBlur", "gradeComposite", "shaftMask", "shaftRays"};
+    for (int i = 0; i < 5; i++)
     {
         GLuint vs = CompileGLShader(GL_VERTEX_SHADER, s_vsGammaGLSL, "vsGrade");
         GLuint fs = CompileGLShader(GL_FRAGMENT_SHADER, ps[i], names[i]);
@@ -2418,6 +2464,13 @@ bool EngineGL33::BuildSceneGradePrograms()
     glUniform1i(glGetUniformLocation(_gradeProg[2], "scene"), 0);
     glUniform1i(glGetUniformLocation(_gradeProg[2], "bloom"), 1);
     _gradeLocGrade = glGetUniformLocation(_gradeProg[2], "grade");
+    glUseProgram(_gradeProg[3]);
+    glUniform1i(glGetUniformLocation(_gradeProg[3], "src"), 0);
+    _gradeLocShaftSun = glGetUniformLocation(_gradeProg[3], "sun");
+    glUseProgram(_gradeProg[4]);
+    glUniform1i(glGetUniformLocation(_gradeProg[4], "src"), 0);
+    _gradeLocRaySun = glGetUniformLocation(_gradeProg[4], "sun");
+    _gradeLocRayCol = glGetUniformLocation(_gradeProg[4], "col");
     glGenVertexArrays(1, &_gradeVao);
     return true;
 }
@@ -2529,6 +2582,48 @@ void EngineGL33::ApplySceneGrade()
         glUniform2f(_gradeLocDir, 0.0f, step / bh);
         glBindTexture(GL_TEXTURE_2D, _gradeTex[2]);
         glDrawArrays(GL_TRIANGLES, 0, 3);
+    }
+
+    // sun shafts: when the sun is on or near the screen by day, the bright
+    // sky round it is smeared out from it (what stands in front blocks it)
+    // and added to the glow
+    float sunU = 0, sunV = 0, shaft = 0;
+    Color sunCol(1, 1, 1);
+    if (GScene && GScene->MainLight() && GScene->GetCamera())
+    {
+        LightSun* sun = GScene->MainLight();
+        const Camera* cam = GScene->GetCamera();
+        const Vector3 toSun = -sun->SunDirection();
+        const float z = toSun.DotProduct(cam->Direction());
+        if (z > 0.05f && toSun.Y() > -0.03f)
+        {
+            const float x = toSun.DotProduct(cam->DirectionAside()) / z * cam->InvLeft();
+            const float y = toSun.DotProduct(cam->DirectionUp()) / z * cam->InvTop();
+            sunU = 0.5f + 0.5f * x;
+            sunV = 0.5f + 0.5f * y;
+            const float off = std::max(std::fabs(x), std::fabs(y)); // 1 = the screen's edge
+            shaft = (1.0f - night) * std::clamp(1.8f - off, 0.0f, 1.0f) * std::clamp(z * 2.0f, 0.0f, 1.0f) *
+                    std::clamp(toSun.Y() * 15.0f + 0.5f, 0.0f, 1.0f);
+            sunCol = sun->SunColor();
+        }
+    }
+    if (shaft > 0.01f)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[2]);
+        glUseProgram(_gradeProg[3]);
+        glUniform4f(_gradeLocShaftSun, sunU, sunV, static_cast<float>(w) / h, 0.0f);
+        glBindTexture(GL_TEXTURE_2D, _gradeTex[0]);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        // added onto the glow, which the composite scales by its strength
+        glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[1]);
+        Poseidon::render::blend::Additive();
+        glUseProgram(_gradeProg[4]);
+        const float k = kSunShaftStrength * shaft / std::max(glow, 0.05f);
+        glUniform2f(_gradeLocRaySun, sunU, sunV);
+        glUniform4f(_gradeLocRayCol, sunCol.R() * k, sunCol.G() * k, sunCol.B() * k, 0.0f);
+        glBindTexture(GL_TEXTURE_2D, _gradeTex[2]);
+        glDrawArrays(GL_TRIANGLES, 0, 3);
+        Poseidon::render::blend::Opaque();
     }
 
     // graded picture + glow back into the frame
