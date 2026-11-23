@@ -1232,6 +1232,19 @@ Matrix4 Transport::InsideCamera(CameraType camType) const
     Matrix4 transf;
     if (camType == CamGunner && GetOpticsCamera(transf, camType))
     {
+        // (the sight boresighted to the gun, its line the gun's exactly: the
+        // M60's sight had looked a little off its bore, so the aim, taken from
+        // the view, crept up as he moved it; gunnerOpticsAlongGun, Yev 11-22)
+        if (const ParamEntry* along = Type()->_par->FindEntry("gunnerOpticsAlongGun");
+            along && static_cast<int>(*along) != 0 && NMagazineSlots() > 0 && GWorld->FocusOn() &&
+            GWorld->FocusOn()->GetPerson() == Gunner())
+        {
+            const Vector3 dir = DirectionWorldToModel(GetWeaponDirection(std::max(SelectedWeapon(), 0)));
+            if (dir.SquareSize() > 0.5f)
+            {
+                transf.SetDirectionAndUp(dir.Normalized(), VUp);
+            }
+        }
         return transf;
     }
     if (GetProxyCamera(transf, camType))

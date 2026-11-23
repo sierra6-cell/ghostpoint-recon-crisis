@@ -4789,7 +4789,10 @@ void Transport::DrawPilotSight()
         {
             rockets = i;
         }
-        if (mode->_ammo->_simulation == AmmoShotMissile && mode->_ammo->manualControl && missiles < 0)
+        // (the gunner's guided missile: wire or radio beam, the Shturm's (maxControlRange, not
+        // manualControl: Yev 11-22, no tone), not a seeker's)
+        if (mode->_ammo->_simulation == AmmoShotMissile && !mode->_ammo->irLock &&
+            (mode->_ammo->manualControl || mode->_ammo->maxControlRange > 0) && missiles < 0)
         {
             missiles = i;
         }

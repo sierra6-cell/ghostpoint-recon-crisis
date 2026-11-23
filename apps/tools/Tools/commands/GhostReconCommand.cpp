@@ -26416,6 +26416,8 @@ void SetupMod(CLI::App& gr)
                                   // (its hit boxes the user's, m60.blend: its racks with no
                                   // blowout panels, their rounds going up as any)
                                   << "\tclass M60: Tank\n\t{\n\t\tdisplayName=\"M60A3\";\n\t\tblowoutPanels=0;\n\t\tfireControl=2;\n\t\tlaserRangeMax=5000;\n"
+                                  // (its sight boresighted to its gun: the aim had crept up, Yev 11-22)
+                                  << "\t\tgunnerOpticsAlongGun=1;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n" << tankView
                                   // (the user's M60A1, m60.blend: its commander's M85 in the
