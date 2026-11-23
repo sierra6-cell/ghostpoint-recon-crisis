@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -2177,7 +2178,7 @@ void EngineGL33::ApplyGammaPass()
 // night vision and the FLIR (they have their own look).
 
 // how strong the sun shafts are (x sun colour, x how well the sun is placed)
-static constexpr float kSunShaftStrength = 1.0f;
+static constexpr float kSunShaftStrength = 1.5f;
 
 static const char* s_psGradeBrightGLSL = R"(#version 330 core
 in vec2 vUV;
@@ -2241,16 +2242,16 @@ void main()
 static const char* s_psShaftMaskGLSL = R"(#version 330 core
 in vec2 vUV;
 uniform sampler2D src;
-uniform vec4 sun;     // xy sun on screen (uv), z width/height, w unused
+uniform vec4 sun;     // xy sun on screen (uv), z width/height, w brightness threshold
 out vec4 fragColor;
 void main()
 {
     // what can shine through: bright sky and cloud, most near the sun
     vec3 c = texture(src, vUV).rgb;
     float l = max(c.r, max(c.g, c.b));
-    float m = smoothstep(0.55, 0.92, l);
+    float m = smoothstep(sun.w, sun.w + 0.35, l);
     vec2 d = (vUV - sun.xy) * vec2(sun.z, 1.0);
-    m *= exp(-dot(d, d) * 3.0);
+    m *= exp(-dot(d, d) * 1.5);
     fragColor = vec4(c * m, 1.0);
 }
 )";
@@ -2259,12 +2260,12 @@ static const char* s_psShaftRaysGLSL = R"(#version 330 core
 in vec2 vUV;
 uniform sampler2D src;
 uniform vec2 sun;     // sun on screen (uv)
-uniform vec4 col;     // rgb: sun colour x strength
+uniform vec4 col;     // rgb: sun colour x strength, a: decay per step
 out vec4 fragColor;
 void main()
 {
     // light smeared out from the sun: march toward it, gaps let it through
-    const int N = 48;
+    const int N = 64;
     vec2 delta = (vUV - sun) * (0.95 / float(N));
     vec2 uv = vUV;
     float decay = 1.0;
@@ -2272,9 +2273,9 @@ void main()
     for (int i = 0; i < N; i++) {
         uv -= delta;
         sum += texture(src, uv).rgb * decay;
-        decay *= 0.955;
+        decay *= col.a;
     }
-    fragColor = vec4(sum * (2.0 / float(N)) * col.rgb, 1.0);
+    fragColor = vec4(sum * (3.0 / float(N)) * col.rgb, 1.0);
 }
 )";
 
@@ -2488,20 +2489,29 @@ void EngineGL33::ApplySceneGrade()
             sunCol = sun->SunColor();
         }
     }
+    // strength, brightness threshold, decay per step; GHOSTPOINT_SHAFTS="s,t,d"
+    // overrides them for tuning (read once)
+    static float shaftTune[3] = {kSunShaftStrength, 0.35f, 0.97f};
+    static const bool shaftTuneRead = [] {
+        if (const char* e = std::getenv("GHOSTPOINT_SHAFTS"))
+            std::sscanf(e, "%f,%f,%f", &shaftTune[0], &shaftTune[1], &shaftTune[2]);
+        return true;
+    }();
+    (void)shaftTuneRead;
     if (shaft > 0.01f)
     {
         glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[2]);
         glUseProgram(_gradeProg[3]);
-        glUniform4f(_gradeLocShaftSun, sunU, sunV, static_cast<float>(w) / h, 0.0f);
+        glUniform4f(_gradeLocShaftSun, sunU, sunV, static_cast<float>(w) / h, shaftTune[1]);
         glBindTexture(GL_TEXTURE_2D, _gradeTex[0]);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         // added onto the glow, which the composite scales by its strength
         glBindFramebuffer(GL_FRAMEBUFFER, _gradeFbo[1]);
         Poseidon::render::blend::Additive();
         glUseProgram(_gradeProg[4]);
-        const float k = kSunShaftStrength * shaft / std::max(glow, 0.05f);
+        const float k = shaftTune[0] * shaft / std::max(glow, 0.05f);
         glUniform2f(_gradeLocRaySun, sunU, sunV);
-        glUniform4f(_gradeLocRayCol, sunCol.R() * k, sunCol.G() * k, sunCol.B() * k, 0.0f);
+        glUniform4f(_gradeLocRayCol, sunCol.R() * k, sunCol.G() * k, sunCol.B() * k, shaftTune[2]);
         glBindTexture(GL_TEXTURE_2D, _gradeTex[2]);
         glDrawArrays(GL_TRIANGLES, 0, 3);
         Poseidon::render::blend::Opaque();
