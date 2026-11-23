@@ -8242,7 +8242,7 @@ for ob in bpy.data.objects:
             # its texture, however the faces were split)
             for i in p.vertices:
                 c = m @ ob.data.vertices[i].co
-                lines.append("C %s %r %r %r" % (tex or "-", c.x, c.y, c.z))
+                lines.append("C %s %r %r %r %s" % (tex or "-", c.x, c.y, c.z, name.replace(" ", "_") if split else "-"))
         continue
     low = name.lower().split(".")[0]
     if not (low in ("nsv", "gunmount", "ammobox") or low.startswith("round")):
@@ -8969,6 +8969,9 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
     bool hasBox = false;
     // (the user's first LOD's faces: texture, middle in Blender's frame)
     std::vector<std::pair<std::string, std::array<float, 3>>> kept0;
+    // (the corners of the pieces the user split off the first LOD, by piece: its
+    // tail, its blades; Yev 11-22, to break away)
+    std::map<std::string, std::vector<std::pair<std::string, std::array<float, 3>>>> splitCorners;
     {
         std::ifstream in(dump);
         std::string line;
@@ -8987,6 +8990,11 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                 std::array<float, 3> c{};
                 s >> tex >> c[0] >> c[1] >> c[2];
                 kept0.push_back({tex, c});
+                std::string piece;
+                if (s >> piece && piece != "-")
+                {
+                    splitCorners[piece].push_back({tex, c});
+                }
             }
             else if (kind == 'T')
             {
@@ -9584,6 +9592,69 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
         addPoint("konec nsv", pivot, {"otocnsv", "otochlavennsv"});
         addPoint("gunnerview", eye, {"otocnsv", "otochlavennsv"});
     }
+    // the pieces the user split off the first LOD (its tail, its blades): each a
+    // selection of its own, "gpp_<object>", its faces those whose every corner
+    // is one of the piece's; Helicopter's to break away (Yev 11-22)
+    if (!splitCorners.empty() && !lods.empty())
+    {
+        auto& first = lods.front();
+        for (const auto& [object, corners] : splitCorners)
+        {
+            std::string low = Lower(object);
+            bool breakable = false;
+            for (const char* prefix : {"tail", "rotor_blade", "wpn_pod", "wpn_hardpoint", "weapon_pilon", "pod_", "skid_"})
+            {
+                breakable = breakable || low.rfind(prefix, 0) == 0;
+            }
+            if (!breakable)
+            {
+                continue;
+            }
+            std::replace(low.begin(), low.end(), '.', '_');
+            std::vector<MLOD::WriterLod::Point> at;
+            for (const auto& [tex, c] : corners)
+            {
+                at.push_back(toFile(c.data()));
+            }
+            MLOD::WriterSelection sel;
+            sel.name = "gpp_" + low;
+            sel.pointWeights.assign(first.points.size(), 0.0f);
+            sel.faces.assign(first.faces.size(), false);
+            int count = 0;
+            for (size_t f = 0; f < first.faces.size(); f++)
+            {
+                bool all = !first.faces[f].vertices.empty();
+                for (const auto& v : first.faces[f].vertices)
+                {
+                    const auto& q = first.points[v.point];
+                    bool found = false;
+                    for (const auto& p : at)
+                    {
+                        if (std::hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.03f)
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                    all = all && found;
+                }
+                if (all)
+                {
+                    sel.faces[f] = true;
+                    for (const auto& v : first.faces[f].vertices)
+                    {
+                        sel.pointWeights[v.point] = 1.0f;
+                    }
+                    count++;
+                }
+            }
+            if (count > 0)
+            {
+                first.selections.push_back(std::move(sel));
+                std::cout << "Mi-8: " << object << " a part to break away (" << count << " faces)" << std::endl;
+            }
+        }
+    }
     CentreUnderRotor(lods, "Mi-8");
     DropMakerLogo(lods);
     BuildWreckParts("gr_mi8", lods, data3d);
@@ -9684,6 +9755,14 @@ def dump_tris(ob, only_new):
             parts += [v.x, v.y, v.z, u, w, n.x, n.y, n.z]
         lines.append("A %s %s" % (ob.name.split(".")[0], " ".join(repr(x) for x in parts)))
 dump_tris(lod0, True)
+# the parts the user split off to break away (Yev 11-22): each face's middle, by part
+_pp = re.compile(r"^(tail|rotor_blade|wpn_pod|wpn_hardpoint|weapon_pilon|pod_|skid_)", re.I)
+for ob in bpy.data.objects:
+    if ob.type == "MESH" and _pp.match(ob.name):
+        mw = ob.matrix_world
+        for v in ob.data.vertices:
+            c = mw @ v.co
+            lines.append("Q %s %r %r %r" % (ob.name.replace(" ", "_"), c.x, c.y, c.z))
 for ob in bpy.data.objects:
     if ob.type == 'MESH' and ob.name.lower().startswith("30mmbarrel"):
         dump_tris(ob, False)
@@ -9773,6 +9852,8 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
         Corner c[3];
     };
     std::vector<Removed> removed;
+    // (the parts the user split off, each face's middle in Blender's frame: Q)
+    std::map<std::string, std::vector<std::array<float, 3>>> pieceMiddles;
     std::vector<Tri> added;
     std::map<int, std::string> stems;
     std::vector<std::array<float, 6>> barrels, moves;
@@ -9804,6 +9885,14 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
                     s >> r.texture >> r.p[0] >> r.p[1] >> r.p[2] >> flag;
                     r.gone = flag != 0;
                     removed.push_back(r);
+                    break;
+                }
+                case 'Q':
+                {
+                    std::string object;
+                    std::array<float, 3> m{};
+                    s >> object >> m[0] >> m[1] >> m[2];
+                    pieceMiddles[object].push_back(m);
                     break;
                 }
                 case 'T':
@@ -10030,6 +10119,65 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
     };
     auto write = [&](std::vector<MLOD::WriterLod> lods, const char* name)
     {
+        // (the parts the user split off: their faces, by middle, a selection each,
+        // "gpp_<object>", to break away; Yev 11-22)
+        if (!lods.empty())
+        {
+            auto& first = lods.front();
+            for (const auto& [object, middles] : pieceMiddles)
+            {
+                std::vector<MLOD::WriterLod::Point> at;
+                for (const auto& m : middles)
+                {
+                    at.push_back(toFile(m.data()));
+                }
+                std::string low = Lower(object);
+                std::replace(low.begin(), low.end(), '.', '_');
+                MLOD::WriterSelection sel;
+                sel.name = "gpp_" + low;
+                sel.pointWeights.assign(first.points.size(), 0.0f);
+                sel.faces.assign(first.faces.size(), false);
+                int count = 0;
+                for (size_t f = 0; f < first.faces.size(); f++)
+                {
+                    const auto& face = first.faces[f];
+                    if (face.vertices.empty())
+                    {
+                        continue;
+                    }
+                    // (every one of its corners one of the part's)
+                    bool all = true;
+                    for (const auto& v : face.vertices)
+                    {
+                        const auto& q = first.points[v.point];
+                        bool found = false;
+                        for (const auto& p : at)
+                        {
+                            if (std::hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.02f)
+                            {
+                                found = true;
+                                break;
+                            }
+                        }
+                        all = all && found;
+                    }
+                    if (all)
+                    {
+                        sel.faces[f] = true;
+                        for (const auto& v : face.vertices)
+                        {
+                            sel.pointWeights[v.point] = 1.0f;
+                        }
+                        count++;
+                    }
+                }
+                if (count > 0)
+                {
+                    first.selections.push_back(std::move(sel));
+                    std::cout << name << ": " << object << " a part to break away (" << count << " faces)" << std::endl;
+                }
+            }
+        }
         CentreUnderRotor(lods, name);
         DropMakerLogo(lods);
         BuildWreckParts(fs::path(name).stem().string(), lods, data3d);
@@ -24533,6 +24681,16 @@ void SetupMod(CLI::App& gr)
                     BuildEditedVehicle(cwaDir, out, staging, "hmmwv_TOW.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_tow",
                                        "HMMWV TOW", {}, false, &HmmwvTowExtras);
                     BuildUserHelicopters(cwaDir, out, staging);
+                    // (the Mi-8 and the Mi-24s, from the stock ones put there first)
+                    for (const char* stockHeli : {"mi17_hip.p3d", "mi24_hind.p3d"})
+                    {
+                        PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), out.string(), stockHeli);
+                    }
+                    BuildMi8(out, staging);
+                    {
+                        bool builtP = false;
+                        BuildMi24(out, staging, builtP);
+                    }
                     // (the T-72, from the stock one put there first)
                     PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), out.string(), "t72.p3d");
                     if (fs::exists(GModelFolder / "t72b_kontakt.blend"))
