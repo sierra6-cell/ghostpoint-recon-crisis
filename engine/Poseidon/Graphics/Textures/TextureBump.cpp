@@ -64,16 +64,18 @@ float StrengthForTexture(std::string_view textureName, bool hasAlpha)
     }
 
     // sea, sky, the GR soldiers' skins (gs_/gu_), inventory icons
+    // (gr\\v\\iv_*: Ghost Recon vehicle skins, the T-72 turret, not inventory pictures)
+    const bool grVehicleSkin = name.rfind("iv_", 0) == 0 && HasAny(path, {"\\v\\", "/v/"});
     for (const char* prefix : {"more", "oblac", "gs_", "gu_", "iv_", "ic_", "ica_"})
     {
-        if (name.rfind(prefix, 0) == 0)
+        if (name.rfind(prefix, 0) == 0 && !(grVehicleSkin && std::string_view(prefix) == "iv_"))
         {
             return 0;
         }
     }
     // (Czech words first: the stock textures are named in Czech)
     if (HasAny(path, {"sky", "obloha", "mrak", "cloud", "hvezd", "star", "slunce", "sun", "mesic", "moon"}) ||
-        HasAny(name, {"voda", "water", "sklo", "glass", "okno", "okna", "window", "dvere", "door", "svetl", "light", "lamp", "kour",
+        HasAny(name, {"voda", "water", "sklo", "glass", "okno", "okna", "window", "ah-1_kabina_", "dvere", "door", "svetl", "light", "lamp", "kour",
                       "smoke", "ohen", "fire", "flash", "explo", "vybuch", "jiskr", "spark", "stopa", "track_mark"}) ||
         HasAny(name, {"hlav", "head", "face", "tvar", "oko", "eye", "vlas", "hair", "ruk", "hand", "kuze", "skin"}) ||
         HasAny(name, {"kamo", "camo", "flek", "maskac", "wood_l", "woodland", "dpm", "bdu", "uniform", "unif",
@@ -141,7 +143,7 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
     }
     // glass (windscreens, canopies, windows): a sharp sun glint and the sky
     // reflected at grazing angles over the whole surface
-    if (HasAny(name, {"sklo", "glass", "okno", "okna", "window", "canopy"}) && name.rfind("iv_", 0) != 0)
+    if (HasAny(name, {"sklo", "glass", "okno", "okna", "window", "canopy", "ah-1_kabina_"}) && name.rfind("iv_", 0) != 0)
     {
         return kGlass;
     }
@@ -159,29 +161,36 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
         return 0;
     }
     // GR weapon skins, weapon folders, then the guns by name
-    if (name.rfind("iw_", 0) == 0 || name.rfind("it_", 0) == 0 ||
-        HasAny(path, {"\\guns\\", "/guns/", "\\weapons\\", "/weapons/", "\\w\\", "/w/", "zbran", "weapon"}))
-    {
-        return 1.0f;
-    }
-    // guns without a tell-tale prefix or folder (GR M4/M16, SR-25, Barrett,
+    bool gun = name.rfind("iw_", 0) == 0 || name.rfind("it_", 0) == 0 ||
+               HasAny(path, {"\\guns\\", "/guns/", "\\weapons\\", "/weapons/", "\\w\\", "/w/", "zbran", "weapon"});
+    // guns without a tell-tale prefix or folder (GR M4/M16, M60 MG, SR-25, Barrett,
     // 9A-91, PSG-1, DP; stock Carl Gustaf, Dragunov, Strela, Stinger, Shmel)
-    if (HasAny(name, {"m4a1_m16a3_", "other_accessories", "barrett_", "w_9a91", "w_psg", "degtyarev", "cg84mm_",
-                      "dragunov_", "sam_", "stinger_", "shmel_", "_nozka"}))
+    gun = gun || HasAny(name, {"m4a1_m16a3_", "m60_m60_mg", "other_accessories", "barrett_", "w_9a91", "w_psg",
+                               "degtyarev", "cg84mm_", "dragunov_", "sam_", "stinger_", "shmel_", "_nozka"});
+    // (not "m60": the stock M60 tank's textures start with it too)
+    for (const char* prefix : {"ak4", "ak7", "akm", "aks", "ak_", "m16", "m4_", "m4a", "m21", "m24", "m240", "m249",
+                               "m9", "svd", "pkm", "pk_", "rpk", "rpg", "law_", "m72", "carl", "bizon", "mp5", "g36",
+                               "sa80", "glock", "beretta", "tokarev", "uzi", "nsv", "m2_", "dshk", "kord", "m203", "gp25",
+                               "xm177", "fal", "psg", "m98", "groza", "an94", "vss", "val_", "pso"})
     {
-        return 1.0f;
+        gun = gun || name.rfind(prefix, 0) == 0;
     }
-    for (const char* gun : {"ak4", "ak7", "akm", "aks", "ak_", "m16", "m4_", "m4a", "m60", "m21", "m24", "m240", "m249",
-                            "m9", "svd", "pkm", "pk_", "rpk", "rpg", "law_", "m72", "carl", "bizon", "mp5", "g36", "sa80",
-                            "glock", "beretta", "tokarev", "uzi", "nsv", "m2_", "dshk", "kord", "m203", "gp25", "xm177",
-                            "fal", "psg", "m98", "groza", "an94", "vss", "val_", "pso"})
+    if (!gun)
     {
-        if (name.rfind(gun, 0) == 0)
-        {
-            return 1.0f;
-        }
+        return 0;
     }
-    return 0;
+    // (Yev: the M60 machine gun shines more, the other Western guns less)
+    if (HasAny(name, {"m60_m60_mg"}))
+    {
+        return kMetalM60;
+    }
+    if (HasAny(name, {"m4a1_m16a3_", "m249", "m240", "srifle_m24", "m24_", "m82", "barrett_", "sr25", "mp5",
+                      "rocket_at4", "carlgustaf", "cg84mm_", "law_", "m16", "m4_", "xm177", "m21_", "stinger_", "oicw",
+                      "sa80", "mg3", "l96a", "w_mm1", "starz84", "psg", "m9_", "m203", "beretta", "g36", "fal", "m72"}))
+    {
+        return kMetalWest;
+    }
+    return 1.0f;
 }
 
 } // namespace Poseidon::TextureBump
