@@ -1144,6 +1144,7 @@ protected:
 	// the range its gunner has set a weapon's sights to (CfgWeapons
 	// sightRangeMax: the static guns' leaf sights), as a soldier's (Man)
 	float SightRangeFor(const WeaponType *weapon) const override;
+	bool PlateSight(float &range, float &drop) const override;
 	void StepSightRange(int step) override;
 	AutoArray<const WeaponType *> _sightRangeWeapon;
 	AutoArray<float> _sightRange;

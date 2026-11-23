@@ -1290,6 +1290,38 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
 // in the dark; the night channel (the night vision key) green, its reticle the
 // centre only (its narrow field shows no scales).
 
+// The T-55's sight's aiming mark (fire control 14, DrawTSh2Sight): the plate
+// lowered by the loaded round's drop at the range set; the round fired so as
+// to come down where the lowered chevron looks at that range (Yev 11-22: it
+// struck off the mark)
+bool Transport::PlateSight(float& range, float& drop) const
+{
+    if (Type()->_fireControl != 14 || _fcRange <= 0)
+    {
+        return false;
+    }
+    const int slot = SelectedWeapon();
+    const Magazine* magazine = slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+    if (!magazine || !magazine->_type)
+    {
+        return false;
+    }
+    const float speed = magazine->_type->_initSpeed;
+    float drag = 0.0005f;
+    if (const ParamEntry* friction = magazine->_type->_parClass->FindEntry("bulletAirFriction"))
+    {
+        drag = -static_cast<float>(*friction);
+    }
+    auto superelevation = [&](float r)
+    {
+        const float t = FlightTime(r, speed, drag);
+        return std::atan2(0.5f * G_CONST * t * t, std::max(r, 1.0f));
+    };
+    range = _fcRange;
+    drop = superelevation(range) - superelevation(1.0f);
+    return true;
+}
+
 // The T-55's TSh2B-32P (fireControl 14), after the reference Yev gave: black
 // lines on the light field. A horizontal line across the field just above
 // the middle, and standing on it four range scales, each its rounds' (БР the
@@ -1398,9 +1430,11 @@ void Transport::DrawTSh2Sight(float w, float h, float perRad)
     // chevron on the target raises the gun by the round's drop. The scales'
     // marks spaced by each round's true drop, so their ranges on the line
     // differ as their rounds fly.
-    const float lineY = cy - 0.22f * R;
+    // (the chevron, at the range set to 0, on the sight's axis, the screen's middle:
+    // it had stood 0.12 R above it, the rounds striking under it; Yev 11-22)
+    const float lineY = cy - 0.1f * R;
     {
-        const float half = std::sqrt(std::max(R * R - Square(0.22f * R), 0.0f));
+        const float half = std::sqrt(std::max(R * R - Square(0.1f * R), 0.0f));
         line(cx - half, lineY, cx + half, lineY);
     }
     struct Scale
@@ -1495,7 +1529,7 @@ void Transport::DrawTSh2Sight(float w, float h, float perRad)
     // sight's axis there) and the lead row through it: a chevron every 0.17 R,
     // between each two a short tick, a longer one, a short one; lowered with
     // the plate
-    const float aimY = lineY + 0.1f * R + lowered;
+    const float aimY = cy + lowered;
     {
         const float step = 0.17f * R, chev = 0.035f * R;
         for (int i = -3; i <= 3; i++)
