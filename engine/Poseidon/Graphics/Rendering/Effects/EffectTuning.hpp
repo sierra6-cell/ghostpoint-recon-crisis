@@ -178,6 +178,8 @@ constexpr float AirAPStructural = 0.3f, AirHEStructural = 1.2f;
 // (cold smoke and dust in a thermal sight: this share of their opacity by eye,
 // Yev 11-22: a little opaque, not invisible)
 constexpr float ThermalSmokeOpacity = 0.3f;
+// (a helicopter's tail torn off in flight once its tail rotor is wrecked this far)
+constexpr float HeliTailOffLoss = 0.95f;
 constexpr float HeliAAStructural = 0.25f;  // a direct hit: about half its health
 // (and, whatever its armour, at least HeliAAMinStructural of its health by a
 // close burst, less the further out it burst: four never ridden out; a solid

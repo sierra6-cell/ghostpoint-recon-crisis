@@ -434,6 +434,25 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
     SimulateDownwash(deltaT);
     SimulateFcr(deltaT);
     SimulateEngineFire(deltaT);
+    // its tail torn off when shot to pieces (its tail rotor wrecked), still
+    // flying: no tail rotor any more, spinning harder (Yev 11-22: tails off
+    // before it is destroyed)
+    if (!_isDead && TailRotorLoss() >= EffectTuning::HeliTailOffLoss && GRandGen.RandomValue() < deltaT * 0.6f)
+    {
+        const auto& parts = Type()->_wreckRotors;
+        for (size_t i = 0; i < parts.size() && i < 32; i++)
+        {
+            if (parts[i].piece && strstr(static_cast<const char*>(parts[i].selection), "tail") && ShedPart(i))
+            {
+                if (Type()->_rotorVHit.GetIndex() >= 0)
+                {
+                    ChangeHit(Type()->_rotorVHit.GetIndex(), 1.0f);
+                }
+                LOG_INFO(AI, "{}: its tail torn off in flight", static_cast<const char*>(GetDebugName()));
+                break;
+            }
+        }
+    }
     if (const char* at = std::getenv("GPDBG_FLARES"); at && Glob.time.toFloat() > std::atof(at))
     {
         DropFlares(); // (tests)
@@ -1899,9 +1918,82 @@ void Helicopter::Animate(int level)
     shape->SetMinMax(min, max, bCenter, bRadius);
 }
 
+// one of its parts broken away (a rotor, the tail, a blade, a pod): a thing
+// of its own, falling away or flung, hidden here; its tail takes its tail
+// rotor with it. False if it had none
+bool Helicopter::ShedPart(size_t i)
+{
+    const auto& rotors = Type()->_wreckRotors;
+    Shape* first = _shape->Level(0);
+    if (i >= rotors.size() || i >= 32 || !first || !GWorld || (_wreckShed & (1u << i)))
+    {
+        return false;
+    }
+    const int sel = first->FindNamedSel(rotors[i].selection);
+    if (sel < 0)
+    {
+        return false;
+    }
+    if (rotors[i].piece && strstr(static_cast<const char*>(rotors[i].selection), "tail"))
+    {
+        for (size_t k = 0; k < rotors.size() && k < 32; k++)
+        {
+            if (!rotors[k].piece && !rotors[k].main)
+            {
+                _wreckShed |= 1u << k; // (its tail rotor: on the tail, hidden here)
+            }
+        }
+    }
+    const NamedSelection& points = first->NamedSel(sel);
+    if (points.Size() == 0)
+    {
+        return false;
+    }
+    Vector3 lo = first->Pos(points[0]), hi = lo;
+    for (int k = 1; k < points.Size(); k++)
+    {
+        const Vector3 p = first->Pos(points[k]);
+        lo = Vector3(std::min(lo.X(), p.X()), std::min(lo.Y(), p.Y()), std::min(lo.Z(), p.Z()));
+        hi = Vector3(std::max(hi.X(), p.X()), std::max(hi.Y(), p.Y()), std::max(hi.Z(), p.Z()));
+    }
+    Ref<Entity> thing = NewNonAIVehicle(RString(rotors[i].thing), RString());
+    if (!thing)
+    {
+        return false;
+    }
+    _wreckShed |= 1u << i;
+    thing->SetTransform(Transform() * Matrix4(MTranslation, (lo + hi) * 0.5f));
+    const float side = GRandGen.RandomValue() < 0.5f ? -1.0f : 1.0f;
+    if (rotors[i].piece)
+    {
+        // (a part broken off: falling away from where it was, not flung)
+        const Vector3 out = DirectionModelToWorld((lo + hi) * 0.5f).Normalized();
+        thing->SetSpeed(Speed() + out * GRandGen.Gauss(1.0f, 3.0f, 6.0f) + VUp * GRandGen.Gauss(0.0f, 1.5f, 4.0f));
+    }
+    else
+    {
+        thing->SetSpeed(Speed() + VUp * GRandGen.Gauss(5.0f, 9.0f, 14.0f) + DirectionAside() * (side * GRandGen.Gauss(3.0f, 6.0f, 9.0f)) +
+                        Vector3(GRandGen.RandomValue() * 4 - 2, 0, GRandGen.RandomValue() * 4 - 2));
+    }
+    if (Thing* part = dyn_cast<Thing>(thing.GetRef()))
+    {
+        part->IgnoreObjectsFor(0.8f);
+    }
+    if (Vehicle* body = dyn_cast<Vehicle>(thing.GetRef()))
+    {
+        const Vector3 axis = rotors[i].main ? DirectionUp() : DirectionAside();
+        body->SetAngMomentum(MomentumFor(*body, axis * 4 + Vector3(GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f,
+                                                                GRandGen.RandomValue() - 0.5f)));
+    }
+    GWorld->AddAnimal(thing);
+    LOG_INFO(AI, "{}: its wreck sheds {}", (const char*)GetDebugName(), (const char*)rotors[i].thing);
+    return true;
+}
+
 void Helicopter::Destroy(EntityAI* killer, float overkill, float minExp, float maxExp)
 {
-    const bool wasAlive = !_isDead && _wreckShed == 0;
+    // (alive till now, though its tail may have gone already: the rest still to break)
+    const bool wasAlive = !_isDead;
     base::Destroy(killer, overkill, minExp, maxExp);
     Shape* first = _shape->Level(0);
     if (!wasAlive || !first || !GWorld)
@@ -1922,7 +2014,10 @@ void Helicopter::Destroy(EntityAI* killer, float overkill, float minExp, float m
     {
         if (!r.piece)
         {
-            return r.main ? 0.7f : 0.5f;
+            // (a rotor: the harder it struck, the likelier it came apart; Yev 11-22,
+            // blades off on impact)
+            const float impact = std::min((fall + fast) / 15.0f, 1.0f);
+            return r.main ? 0.7f + 0.3f * impact : 0.5f + 0.4f * impact;
         }
         const std::string n = static_cast<const char*>(r.selection);
         float p = 0.15f + 0.25f * overkillShare;
@@ -1969,60 +2064,8 @@ void Helicopter::Destroy(EntityAI* killer, float overkill, float minExp, float m
         {
             continue;
         }
-        if (rotors[i].piece && strstr(static_cast<const char*>(rotors[i].selection), "tail"))
-        {
-            for (size_t k = 0; k < rotors.size() && k < 32; k++)
-            {
-                if (!rotors[k].piece && !rotors[k].main)
-                {
-                    _wreckShed |= 1u << k; // (its tail rotor: on the tail, hidden here)
-                }
-            }
-        }
         rotorGone = rotorGone || (rotors[i].main && !rotors[i].piece);
-        const NamedSelection& points = first->NamedSel(sel);
-        if (points.Size() == 0)
-        {
-            continue;
-        }
-        Vector3 lo = first->Pos(points[0]), hi = lo;
-        for (int k = 1; k < points.Size(); k++)
-        {
-            const Vector3 p = first->Pos(points[k]);
-            lo = Vector3(std::min(lo.X(), p.X()), std::min(lo.Y(), p.Y()), std::min(lo.Z(), p.Z()));
-            hi = Vector3(std::max(hi.X(), p.X()), std::max(hi.Y(), p.Y()), std::max(hi.Z(), p.Z()));
-        }
-        Ref<Entity> thing = NewNonAIVehicle(RString(rotors[i].thing), RString());
-        if (!thing)
-        {
-            continue;
-        }
-        _wreckShed |= 1u << i;
-        thing->SetTransform(Transform() * Matrix4(MTranslation, (lo + hi) * 0.5f));
-        const float side = GRandGen.RandomValue() < 0.5f ? -1.0f : 1.0f;
-        if (rotors[i].piece)
-        {
-            // (a part broken off: falling away from where it was, not flung)
-            const Vector3 out = DirectionModelToWorld((lo + hi) * 0.5f).Normalized();
-            thing->SetSpeed(Speed() + out * GRandGen.Gauss(1.0f, 3.0f, 6.0f) + VUp * GRandGen.Gauss(0.0f, 1.5f, 4.0f));
-        }
-        else
-        {
-            thing->SetSpeed(Speed() + VUp * GRandGen.Gauss(5.0f, 9.0f, 14.0f) + DirectionAside() * (side * GRandGen.Gauss(3.0f, 6.0f, 9.0f)) +
-                            Vector3(GRandGen.RandomValue() * 4 - 2, 0, GRandGen.RandomValue() * 4 - 2));
-        }
-        if (Thing* part = dyn_cast<Thing>(thing.GetRef()))
-        {
-            part->IgnoreObjectsFor(0.8f);
-        }
-        if (Vehicle* body = dyn_cast<Vehicle>(thing.GetRef()))
-        {
-            const Vector3 axis = rotors[i].main ? DirectionUp() : DirectionAside();
-            body->SetAngMomentum(MomentumFor(*body, axis * 4 + Vector3(GRandGen.RandomValue() - 0.5f, GRandGen.RandomValue() - 0.5f,
-                                                                    GRandGen.RandomValue() - 0.5f)));
-        }
-        GWorld->AddAnimal(thing);
-        LOG_INFO(AI, "{}: its wreck sheds {}", (const char*)GetDebugName(), (const char*)rotors[i].thing);
+        ShedPart(i);
     }
     // pieces of it (its pylons' stores, its skin) flying off
     for (int k = 0; k < 6; k++)

@@ -179,6 +179,8 @@ class Helicopter: public Transport
 	void Deanimate( int level ) override;
 	// destroyed: its rotors thrown off, pieces of it with them
 	void Destroy(EntityAI *killer, float overkill, float minExp, float maxExp) override;
+	// (one of its parts broken away: Destroy's, and its tail when shot to pieces in flight)
+	bool ShedPart(size_t i);
 	unsigned _wreckShed = 0;
 
 	Vector3 AnimatePoint( int level, int index ) const override;
