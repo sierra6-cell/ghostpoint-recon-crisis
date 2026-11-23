@@ -22,7 +22,7 @@ namespace Poseidon::GroundClutter
 
 namespace
 {
-constexpr int kGridSize = 160;     // texels a side
+constexpr int kGridSize = 240;     // texels a side (grass reaches half of it less kRecentre)
 constexpr float kGridCell = 1.0f;  // metres a texel
 constexpr float kRecentre = 20.0f; // camera this far from the grid's centre: rebuild it
 
@@ -241,8 +241,10 @@ void DrawForScene(const Landscape& land, Scene& scene)
     if (const LightSun* sun = scene.MainLight())
     {
         const Color dif = sun->Diffuse(), amb = sun->Ambient();
-        f.sunDiffuse[0] = dif.R(), f.sunDiffuse[1] = dif.G(), f.sunDiffuse[2] = dif.B();
-        f.ambient[0] = amb.R(), f.ambient[1] = amb.G(), f.ambient[2] = amb.B();
+        // through the eye's filter as the ground is lit (the goggles' gain, the brightness setting)
+        const Color accom = GEngine->GetAccomodateEye();
+        f.sunDiffuse[0] = dif.R() * accom.R(), f.sunDiffuse[1] = dif.G() * accom.G(), f.sunDiffuse[2] = dif.B() * accom.B();
+        f.ambient[0] = amb.R() * accom.R(), f.ambient[1] = amb.G() * accom.G(), f.ambient[2] = amb.B() * accom.B();
     }
     // the local lights round the camera, nearest first (the renderer takes 8)
     LightList near;
