@@ -2465,6 +2465,21 @@ Matrix4 Car::InsideCamera(CameraType camType) const
     {
         return transf;
     }
+    // (the standing gunner aiming down his gun's sights, the HMMWV M2's: the
+    // view the gun's, up and down as well as round, not his seat's, which
+    // only turns; Yev 11-23, its aim had stayed level)
+    if (camType == CamGunner && gunnerViewing && GunnerViewOutside() && GetOpticsCamera(transf, CamGunner))
+    {
+        if (NMagazineSlots() > 0)
+        {
+            const Vector3 dir = DirectionWorldToModel(GetWeaponDirection(std::max(SelectedWeapon(), 0)));
+            if (dir.SquareSize() > 0.5f)
+            {
+                transf.SetDirectionAndUp(dir.Normalized(), VUp);
+            }
+        }
+        return transf;
+    }
     // (a gunner standing out in the open, the HMMWVs': his eye where the outside
     // model has it, behind his gun: gunnerViewOutside; Yev 11-22)
     if (camType != CamGunner && gunnerViewing && GunnerViewOutside() && GetOpticsCamera(transf, CamGunner))

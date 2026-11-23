@@ -20094,6 +20094,10 @@ std::string M2MediumConfig(bool built, const std::string& optics = "")
             cfg << "\t\tgunnerOpticsModel=\"" << optics << "\";\n";
             // (as a weapon's iron sights: full width, not the tank's red vignette)
             cfg << "\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n";
+            // (zoomed as a rifle's iron sights are, a little, not the tank's
+            // 0.07 it had inherited: Yev 11-23)
+            cfg << "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.5;\n\t\t\tminFov=0.3;\n"
+                   "\t\t\tmaxFov=0.5;\n\t\t};\n";
         }
     }
     cfg << "\t};\n";
@@ -26660,6 +26664,9 @@ void SetupMod(CLI::App& gr)
                                 "\t\t\tminElev=-10;\n\t\t\tmaxElev=65;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
                                 "\t\t\tbody=\"OtocVelitele\";\n\t\t\tgun=\"OtocHlavenVelitele\";\n\t\t};\n";
                             final << "\tclass M1Abrams: Tank\n\t{\n\t\tfireControl=1;\n\t\tlaserRangeMax=7990;\n"
+                                     // (the M1A1's commander: no thermal sight of his own, his
+                                     // view a binocular's, night vision with it; Yev 11-22)
+                                     "\t\tcommanderThermal=0;\n\t\tcommanderOpticsModel=\"optika_dalekohled\";\n"
                                      // (its components (the user's hit boxes): its composite twice
                                      // the T-72's cheeks; 18 rounds in the ready rack, 18 in the
                                      // spare; a second HEAT round into its fuel tosses the turret)
@@ -26686,6 +26693,8 @@ void SetupMod(CLI::App& gr)
                                       << "\t\tleadInGun=1;\n\t\tcompositeHits[]={5,7};\n"
                                       // (the gun laid and fired from the CITV)
                                       << "\t\tcommanderOverride=2;\n"
+                                      // (his CITV thermal, not the M1A1's binoculars)
+                                      << "\t\tcommanderThermal=1;\n\t\tcommanderOpticsModel=\"optika_tank_driver\";\n"
                                       // (turned in seated at his station, his head level with its
                                       // screens, not up in the cupola)
                                       << "\t\tcommanderInAction=\"ManActM1A1Gunner\";\n"
@@ -26829,7 +26838,8 @@ void SetupMod(CLI::App& gr)
                                      // into the gun: Yev 11-22)
                                      "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-5;\n\t\t\tmaxAngleX=40;\n"
                                      "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-150;\n\t\t\tmaxAngleY=150;\n\t\t\tinitFov=0.5;\n"
-                                     "\t\t\tminFov=0.3;\n\t\t\tmaxFov=0.6;\n\t\t};\n"
+                                     // (no wider than the sight's picture, which grows as it zooms)
+                                     "\t\t\tminFov=0.3;\n\t\t\tmaxFov=0.5;\n\t\t};\n"
                                      "\t\tweapons[]={\"GR_M2HB\"};\n"
                                      "\t\tmagazines[]={\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\"};\n"
                                   << HmmwvViewGunner << "\t};\n";

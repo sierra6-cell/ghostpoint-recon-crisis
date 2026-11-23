@@ -56,7 +56,13 @@ bool HelicopterAuto::AimWeapon(int weapon, Vector3Par direction)
         }
         weapon = 0;
     }
-    SelectWeapon(weapon);
+    // (the player flying it, his gunner the AI: the weapon he chose stays chosen,
+    // the gunner aiming without changing it; Yev 11-22: the Mi-24's missiles were
+    // put away as the gunner turned to the target he had locked, so no tone)
+    if (!(Driver() && Driver()->QIsManual() && (!Gunner() || !Gunner()->QIsManual())))
+    {
+        SelectWeapon(weapon);
+    }
     Vector3 relDir(VMultiply, DirWorldToModel(), direction);
 
     if (_turret.Aim(Type()->_turret, relDir))

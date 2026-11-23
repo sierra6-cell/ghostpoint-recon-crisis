@@ -789,10 +789,16 @@ void Transport::AICommander(AIUnit* unit, float deltaT)
         }
     }
 
+    // (the player flying it and the commander, his gunner the AI: the weapon the
+    // pilot chose stays chosen, the gunner's choice for a target not put in its
+    // place; Yev 11-23, the Mi-24's missiles were put away once a target was
+    // locked, so no tone)
+    const bool pilotChooses = Type()->DriverIsCommander() && Driver() && Driver()->QIsManual() && Gunner() &&
+                              !Gunner()->QIsManual() && Driver() != Gunner();
     if (unit == GunnerUnit())
     {
         SelectFireWeapon();
-        if (_fire._fireMode >= 0)
+        if (_fire._fireMode >= 0 && !pilotChooses)
         {
             SelectWeapon(_fire._fireMode);
         }
@@ -2123,7 +2129,15 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                 // a gun's iron sights (gunnerOpticsWide) across the whole screen
                 const bool wide = person == _gunner && Type()->_gunnerOpticsWide;
                 const bool preserve4x3 = !wide && AspectRatio::ArePillarboxBarsEnabled();
-                Draw2D(oShape, 0, GetOpticsColor(person), /*preserveAspect4x3*/ preserve4x3);
+                // (iron sights zoomed in: their picture, painted for the widest
+                // field, as much larger, as a rifle's; the HMMWV's and the
+                // medium-mount M2's, Yev 11-23)
+                float pictureScale = 1;
+                if (wide && GWorld->GetOpticsFov() > 0.01f)
+                {
+                    pictureScale = std::max(Type()->_viewOptics._maxFov / GWorld->GetOpticsFov(), 1.0f);
+                }
+                Draw2D(oShape, 0, GetOpticsColor(person), /*preserveAspect4x3*/ preserve4x3, false, pictureScale);
                 if (!wide)
                 {
                     Object::DrawWidescreenPillarbox();

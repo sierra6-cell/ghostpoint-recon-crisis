@@ -1824,6 +1824,13 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 _thermalAvailable = false;
                 _camFOV[CamGunner] = _camFOVWanted[CamGunner] = EffectTuning::AuxSightFov;
             }
+            // (the commander's sight no FLIR of its own: commanderThermal=0, the M1A1's
+            // binoculars, which he can put the goggles to)
+            if (gasOf && person && person == gasOf->Commander() && par)
+            {
+                if (const ParamEntry* own = par->FindEntry("commanderThermal"); own && !static_cast<int>(*own))
+                    _thermalAvailable = false;
+            }
             if (const char* forced = std::getenv("GP_TEST_THERMAL"))
             {
                 _thermalMode = std::atoi(forced); // (tests: the mode, not the key)
