@@ -439,7 +439,8 @@ void main() {
     if (bumpCtl.z > 0.0 && dot(vWorldRel, vWorldRel) > 0.0 && thermal.y < 0.5) { // (not seen through the FLIR)
         vec3 tc = texture(tex0, vUV0).rgb;
         float mx = max(tc.r, max(tc.g, tc.b));
-        float sat = (mx - min(tc.r, min(tc.g, tc.b))) / max(mx, 1e-3);
+        // (over a floor: near-black texels read as grey, not as strongly coloured)
+        float sat = (mx - min(tc.r, min(tc.g, tc.b))) / max(mx, 0.25);
         vec3 viewDir = normalize(-vWorldRel);
         float nh = max(dot(nrm, normalize(normalize(vToSun) + viewDir)), 0.0);
         float fres = pow(1.0 - max(dot(nrm, viewDir), 0.0), 4.0);
@@ -453,7 +454,8 @@ void main() {
             r0.a = clamp(r0.a + dot(refl, vec3(0.33)), 0.0, 1.0); // seen on clear glass too
         } else {
             float metal = bumpCtl.z * (1.0 - smoothstep(0.12, 0.35, sat)) * (1.0 - smoothstep(0.45, 0.8, mx));
-            float glint = pow(nh, 60.0) * 2.5 + pow(nh, 12.0) * 0.25;
+            // (above 1, a broader sheen too: the M60 MG)
+            float glint = pow(nh, 60.0) * 2.5 + pow(nh, 12.0) * 0.25 + max(bumpCtl.z - 1.0, 0.0) * pow(nh, 6.0) * 0.3;
             vec3 tint = mix(vec3(1.0), tc / max(mx, 1e-3), 0.3);
             r0.rgb += metal * (vSunCol * (sunVis * glint) * tint + vColor.rgb * (fres * 0.35));
         }
