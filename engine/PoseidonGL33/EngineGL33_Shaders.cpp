@@ -458,6 +458,14 @@ void main() {
             r0.rgb += metal * (vSunCol * (sunVis * glint) * tint + vColor.rgb * (fres * 0.35));
         }
     }
+    // glass drawn through the pre-transformed queue (no world position or
+    // normal there, so no true glint): a cool sheen that follows the sky level
+    else if (bumpCtl.z > 1.5 && thermal.y < 0.5) {
+        float sky = clamp(dot(vColor.rgb, vec3(0.333)) * 1.6, 0.0, 1.0);
+        vec3 sheen = vec3(0.85, 0.92, 1.0) * sky * 0.14;
+        r0.rgb += sheen;
+        r0.a = clamp(r0.a + 0.10 * sky, 0.0, 1.0);
+    }
 
 
     if (alphaRef.z > 0.5) {
