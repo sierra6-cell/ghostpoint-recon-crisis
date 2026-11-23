@@ -289,13 +289,13 @@ float DrawRangeForTerrainTier(int tier)
         case 1: // Low
             return 0;
         case 2: // Medium
-            return 30;
+            return 35;
         case 3: // High
-            return 45;
+            return 55;
         case 4: // Ultra
-            return 60;
-        case 5: // Extreme
             return 75;
+        case 5: // Extreme
+            return 95;
         default:
             return 45;
     }

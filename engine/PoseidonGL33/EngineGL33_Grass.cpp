@@ -129,10 +129,12 @@ void main() {
     if (u16(hk) >= keep) { hide(); return; }
     vec4 gd = gridAt(base);
     float noise = patchNoise(base);
-    float cover = gd.y * (0.65 + 0.55 * noise);
+    // thinning out gradually towards the far edge rather than stopping at a line
+    float thin = 1.0 - 0.85 * smoothstep(range * 0.45, range, dist);
+    float cover = gd.y * (0.65 + 0.55 * noise) * thin;
     if (u16hi(hk) >= cover) { hide(); return; }
     // grown out of the ground towards the far edge, not popped in
-    float grow = 1.0 - smoothstep(range * 0.8, range, dist);
+    float grow = 1.0 - smoothstep(range * 0.85, range, dist);
     float height = gd.z * (0.75 + 0.5 * noise) * grow;
     if (height < 0.02) { hide(); return; }
 
