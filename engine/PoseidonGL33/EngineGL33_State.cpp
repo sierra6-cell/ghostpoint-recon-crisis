@@ -661,6 +661,25 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
     {
         handle = _mapOutTex;
     }
+    // (a cockpit screen's part of its texture lit from within, the rest of the
+    // panel as the cockpit's light leaves it: the pixel shader's screenRect)
+    {
+        const bool pip = tex && _pipScreen && tex == _pipScreen && _pipTex;
+        const bool map = tex && _mapScreen && tex == _mapScreen && _mapOutTex;
+        const float none[4] = {2, 2, 2, 2};
+        const float lit[4] = {pip || map ? 1.0f : 0.0f, 1.0f, 0, 0};
+        auto ordered = [](const float* r, float* out)
+        {
+            out[0] = std::min(r[0], r[2]), out[2] = std::max(r[0], r[2]);
+            out[1] = std::min(r[1], r[3]), out[3] = std::max(r[1], r[3]);
+        };
+        float a[4], b[4];
+        ordered(pip ? _pipRect : none, a);
+        ordered(map ? _mapRect : none, b);
+        UploadPSConstant(PSConstants::SlotScreenRectA, a);
+        UploadPSConstant(PSConstants::SlotScreenRectB, b);
+        UploadPSConstant(PSConstants::SlotScreenLit, lit);
+    }
     // Snapshot the GL handle into the next TL draw's record so
     // the frame layer's `EmitDraw` can rebind without crossing the GL33 layering.
     _currentDrawItem.backendTextureHandle = handle;

@@ -762,6 +762,13 @@ void EngineGL33::ComposeMapScreen(const Texture* screen, const float rect[4], fl
                                   bool headingUp, bool blank)
 {
     _mapScreen = nullptr;
+    if (rect)
+    {
+        for (int i = 0; i < 4; i++)
+        {
+            _mapRect[i] = rect[i];
+        }
+    }
     if (!screen || !_glContext || _mapUnavailable || !_mapImageTex)
         return;
     // (the same texture as the gunner's sight's picture, the OH-58's two screens

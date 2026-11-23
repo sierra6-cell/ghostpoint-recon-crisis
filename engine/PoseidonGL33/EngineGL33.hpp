@@ -83,7 +83,10 @@ struct alignas(16) PSConstants
         SlotGrassCoef1 = 5,
         SlotGrassCoef2 = 6,
         SlotRgbEyeCoef = 7,
-        SlotThermal = 27 // FLIR: {heat of what is drawn, on, 0, 0}
+        SlotThermal = 27, // FLIR: {heat of what is drawn, on, 0, 0}
+        SlotScreenRectA = 28, // a cockpit screen's part of the texture bound
+        SlotScreenRectB = 29,
+        SlotScreenLit = 30 // {on, brightness}
     };
 
     float fogColor[4] = {0, 0, 0, 1};
@@ -506,6 +509,7 @@ class EngineGL33 : public Engine
     void ComposeMapScreen(const Texture* screen, const float rect[4], float u, float v, float heading = 0,
                           bool headingUp = false, bool blank = false) override;
     const Texture* _mapScreen = nullptr;
+    float _mapRect[4] = {2, 2, 2, 2}; // (its part of the texture: ComposeMapScreen's rect)
     unsigned int _mapImageTex = 0, _mapOutTex = 0, _mapOutFbo = 0, _mapProgram = 0;
     bool _mapUnavailable = false;
     int _pipRawW = 0, _pipRawH = 0;
