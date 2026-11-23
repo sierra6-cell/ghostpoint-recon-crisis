@@ -26233,7 +26233,9 @@ void SetupMod(CLI::App& gr)
                                  "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n\t\tnoHud=1;\n"
                                  "\t\tsightLimits[]={35,15,80};\n"
                                  "\t\tmapScreen=\"o\\vehl\\v-80_pb_mapa.pac\";\n"
-                                 "\t\tmapScreenUV[]={0,0,1,1};\n\t\tmapScreenAspect=1;\n"
+                                 // (the screen's face v 0.165 to 0.996; its texture's top strip
+                                 // the panel under the Shkval's screen: Yev 11-22, map there)
+                                 "\t\tmapScreenUV[]={0,0.165,1,0.996};\n\t\tmapScreenAspect=1;\n"
                                  "\t\tmapScreenHeadingUp=1;\n\t};\n";
                         // the Mi-24P (mi24_P.blend: BuildMi24): no chin turret, the GSh-30K
                         // fixed on its right side, the pilot's (fixedGun; pilotSight 2, his

@@ -2672,6 +2672,7 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
         _sightTrack = true;
         _sightTrackPoint = best->AimingPosition();
         _sightTrackDir = VZero;
+        _seekerRefSet = false; // (the seeker back to its rest, the same spot each time)
         GlobalShowMessage(2000, "Target tracked");
         return true;
     }
@@ -2685,6 +2686,7 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
     _sightTrack = true;
     _sightTrackPoint = at;
     _sightTrackDir = VZero;
+    _seekerRefSet = false; // (the seeker back to its rest, the same spot each time)
     GlobalShowMessage(2000, "Sight stabilized on the ground");
     return true;
 }
@@ -2798,6 +2800,7 @@ bool Transport::StartSightTrack(bool quiet)
     _sightTrack = true;
     _sightTrackPoint = at;
     _sightTrackDir = VZero;
+    _seekerRefSet = false; // (the seeker back to its rest, the same spot each time)
     if (!quiet)
     {
         GlobalShowMessage(2000, "Sight stabilized on the ground");
@@ -3506,6 +3509,10 @@ bool Transport::CanLase() const
 // a shot this vehicle fired: a guided missile's kept (its wire, as long as it flies)
 void Transport::NoteShot(Object* shot, const AmmoType* ammo)
 {
+    if (ammo && ammo->_simulation == AmmoShotMissile)
+    {
+        _seekerRefSet = false; // (a launch: the seeker back to its rest)
+    }
     if (ammo && ammo->_simulation == AmmoShotMissile &&
         (ammo->manualControl || ammo->irLock || ammo->laserLock || ammo->maxControlRange > 0))
     {
@@ -4156,8 +4163,14 @@ bool Transport::SeekerDirection(Vector3& dir) const
     }
     const Vector3 m = DirectionWorldToModel(GScene->GetCamera()->Direction());
     const float az = std::atan2(m.X(), m.Z()), el = std::atan2(m.Y(), std::hypot(m.X(), m.Z()));
-    float restHeading = 0, restDive = 0, restFov = 0;
-    InitVirtual(CamInternal, restHeading, restDive, restFov);
+    // (turned as far as his head has turned since it last rested, after a lock
+    // let go or a launch: from where his head was then, so it always starts
+    // from the same spot; Yev 11-22, after a launch it had been far off)
+    if (!_seekerRefSet)
+    {
+        _seekerRefAz = az, _seekerRefEl = el;
+        _seekerRefSet = true;
+    }
     // (its rest some degrees under the aircraft's axis, where a dive puts the
     // target: pilotSightLockDown, 6 by default; Yev 11-22, it looked too high)
     float down = 6;
@@ -4165,7 +4178,7 @@ bool Transport::SeekerDirection(Vector3& dir) const
     {
         down = *entry;
     }
-    const float laz = az - restHeading, lel = el + restDive - down * (H_PI / 180);
+    const float laz = az - _seekerRefAz, lel = el - _seekerRefEl - down * (H_PI / 180);
     dir = DirectionModelToWorld(Vector3(std::sin(laz) * std::cos(lel), std::sin(lel), std::cos(laz) * std::cos(lel)));
     return true;
 }

@@ -1017,6 +1017,10 @@ protected:
 	bool _sightTrack = false;
 	Vector3 _sightTrackPoint = VZero;
 	Vector3 _sightTrackDir = VZero;
+	// (the Maverick's seeker unlocked: the head's turn it starts from, taken when it
+	// rests again, after a lock let go or a launch; SeekerDirection)
+	mutable bool _seekerRefSet = false;
+	mutable float _seekerRefAz = 0, _seekerRefEl = 0;
 	bool CommanderAtGunStation() const {return _commanderGunStation;}
 	void ToggleCommanderGunStation() {_commanderGunStation = !_commanderGunStation;}
 	bool CommanderGunTurnedIn() const;
