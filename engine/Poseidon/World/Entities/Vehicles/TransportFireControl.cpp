@@ -4905,6 +4905,15 @@ void Transport::DrawPilotSight()
             onIt = std::hypot(ax - fx, ay - fy) < 18 * mil;
         }
     }
+    if (std::getenv("GPDBG_TONE"))
+    {
+        static int k = 0;
+        if (k++ % 60 == 0)
+        {
+            LOG_INFO(AI, "GPDBG tone missiles {} selected {} gunner {} onIt {} tone {}", missiles, SelectedWeapon(),
+                     _gunner ? 1 : 0, onIt, _sightTone ? 1 : 0);
+        }
+    }
     if (onIt && !_sightTone && GSoundScene)
     {
         const ParamEntry* config = Pars.FindEntry("CfgGRBullets");
@@ -4912,6 +4921,10 @@ void Transport::DrawPilotSight()
         if (entry)
         {
             _sightTone = GSoundScene->OpenAndPlay2D(GetSoundName(RString(*entry)), EffectTuning::SeekerToneVolume, 1);
+            if (std::getenv("GPDBG_TONE"))
+            {
+                LOG_INFO(AI, "GPDBG tone opened");
+            }
         }
     }
     else if (!onIt)
