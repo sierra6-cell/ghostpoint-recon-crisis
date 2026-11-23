@@ -94,6 +94,7 @@ class TextureGL33 : public Texture
 
     signed char _alphaClass = -1; // cached GetAlphaClass() verdict (-1 = not computed)
     mutable float _bump = -1;     // cached TextureBump strength (-1 = not computed)
+    mutable float _metal = 0;     // TextureBump::MetalForTexture, set with _bump
     mutable Ref<Texture> _bumpMap; // its <name>_bump.paa height map, when one exists
 
     signed char _largestUsed;

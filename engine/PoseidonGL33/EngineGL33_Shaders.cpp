@@ -188,7 +188,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeSplits;// c24: per-tier select distance (omni: radius; frustum: far eye-depth)
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
-    vec4 bumpCtl;      // c27: {relief strength (0 = flat), height map bound, 0, 0}
+    vec4 bumpCtl;      // c27: {relief strength (0 = flat), height map bound, metal, 0}
 };
 
 uniform sampler2D tex0;
@@ -386,6 +386,29 @@ void main() {
     vec4 r0 = lc * texture(tex0, vUV0);
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     r0.rgb += vSpecColor.rgb * sunVis;
+    // metal on guns: a sun glint and a sheen of the sky at grazing angles,
+    // only where the texture is dark and grey (blued or parkerised steel,
+    // black finish), not wood, paint or cloth; glass glints all over
+    if (bumpCtl.z > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
+        vec3 tc = texture(tex0, vUV0).rgb;
+        float mx = max(tc.r, max(tc.g, tc.b));
+        float sat = (mx - min(tc.r, min(tc.g, tc.b))) / max(mx, 1e-3);
+        vec3 viewDir = normalize(-vWorldRel);
+        float nh = max(dot(nrm, normalize(normalize(vToSun) + viewDir)), 0.0);
+        float fres = pow(1.0 - max(dot(nrm, viewDir), 0.0), 4.0);
+        if (bumpCtl.z > 1.5) {
+            // glass (bumpCtl.z = 2): all of it, a small hard glint, the sky at grazing angles
+            float glint = pow(nh, 300.0) * 6.0 + pow(nh, 40.0) * 0.3;
+            vec3 refl = vSunCol * (sunVis * glint) + vColor.rgb * (0.08 + fres * 0.6);
+            r0.rgb += refl;
+            r0.a = clamp(r0.a + dot(refl, vec3(0.33)), 0.0, 1.0); // seen on clear glass too
+        } else {
+            float metal = bumpCtl.z * (1.0 - smoothstep(0.12, 0.35, sat)) * (1.0 - smoothstep(0.45, 0.8, mx));
+            float glint = pow(nh, 60.0) * 2.5 + pow(nh, 12.0) * 0.25;
+            vec3 tint = mix(vec3(1.0), tc / max(mx, 1e-3), 0.3);
+            r0.rgb += metal * (vSunCol * (sunVis * glint) * tint + vColor.rgb * (fres * 0.35));
+        }
+    }
 
 
     if (alphaRef.z > 0.5) {
@@ -421,7 +444,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeSplits;// c24: per-tier select distance (omni: radius; frustum: far eye-depth)
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
-    vec4 bumpCtl;      // c27: {relief strength (0 = flat), height map bound, 0, 0}
+    vec4 bumpCtl;      // c27: {relief strength (0 = flat), height map bound, metal, 0}
 };
 
 uniform sampler2D tex0;
@@ -1625,6 +1648,11 @@ void EngineGL33::BindBump(const BumpEntry& bump)
     if (s_psShadow[27 * 4 + 1] != fromMap)
     {
         s_psShadow[27 * 4 + 1] = fromMap;
+        s_psShadow[27 * 4] = -1; // forces the flush below
+    }
+    if (s_psShadow[27 * 4 + 2] != bump.metal)
+    {
+        s_psShadow[27 * 4 + 2] = bump.metal;
         s_psShadow[27 * 4] = -1; // forces the flush below
     }
     SetBumpStrength(bump.strength);

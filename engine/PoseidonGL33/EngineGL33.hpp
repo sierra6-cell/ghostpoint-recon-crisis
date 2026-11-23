@@ -740,6 +740,7 @@ class EngineGL33 : public Engine
     {
         float strength = 0;
         unsigned heightMap = 0; // a <name>_bump.paa height map's GL handle (0 = the texture's own brightness)
+        float metal = 0;        // metal glint/sheen on dark grey parts (guns)
     };
     std::unordered_map<unsigned, BumpEntry> _bumpByHandle;
     void BindBump(const BumpEntry& bump);
