@@ -704,12 +704,14 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
                                                   : 1.0f)
                                        : Poseidon::TextureBump::StrengthForTexture(full, tex->IsAlpha());
             tex->_metal = Poseidon::TextureBump::MetalForTexture(full, tex->IsAlpha());
+            tex->_ground = Poseidon::TextureBump::IsGroundTexture(full);
             // (one line per texture, for tuning which ones get relief)
             LOG_INFO(Graphics, "Bump: texture '{}' relief {:.1f}{}{}", full, tex->_bump,
                      tex->_bumpMap ? " (height map)" : "", tex->_metal > 0 ? " metal" : "");
         }
         bump.strength = tex->_bump;
         bump.metal = tex->_metal;
+        bump.fadeEnd = tex->_ground ? 90.0f : 150.0f;
         if (tex->_bumpMap)
         {
             TextureGL33* map = static_cast<TextureGL33*>(tex->_bumpMap.GetRef());

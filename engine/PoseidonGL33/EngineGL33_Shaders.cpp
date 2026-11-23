@@ -231,7 +231,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
     vec4 thermal;      // c27: FLIR {heat, on, 0, 0}
-    vec4 bumpCtl;      // c28: {relief strength (0 = flat), height map bound, metal, 0}
+    vec4 bumpCtl;      // c28: {relief strength (0 = flat), height map bound, metal, relief fade-out distance (m)}
 };
 
 uniform sampler2D tex0;
@@ -382,8 +382,9 @@ void main() {
     // surface-gradient bump mapping, no tangents needed)
     vec2 bumpDx = dFdx(vUV0), bumpDy = dFdy(vUV0);
     vec3 bumpSx = dFdx(vWorldRel), bumpSy = dFdy(vWorldRel);
-    // fades out by 150 m: far off it only streaks and shimmers
-    float bumpK = bumpCtl.x * clamp((150.0 - length(vWorldRel)) / 100.0, 0.0, 1.0);
+    // fades out by 150 m (ground 90 m): far off it only streaks and blotches
+    float bumpFade = bumpCtl.w > 1.0 ? bumpCtl.w : 150.0; // (ground 90 m, else 150 m)
+    float bumpK = bumpCtl.x * clamp((bumpFade - length(vWorldRel)) / (bumpFade * 0.667), 0.0, 1.0);
     if (bumpK > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
         vec2 tsz = vec2(textureSize(tex0, 0));
         vec2 dxT = bumpDx * tsz, dyT = bumpDy * tsz;
@@ -506,7 +507,7 @@ layout(std140) uniform PSConstants {
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
     vec4 thermal;      // c27: FLIR {heat, on, 0, 0}
-    vec4 bumpCtl;      // c28: {relief strength (0 = flat), height map bound, metal, 0}
+    vec4 bumpCtl;      // c28: {relief strength (0 = flat), height map bound, metal, relief fade-out distance (m)}
 };
 
 uniform sampler2D tex0;
@@ -658,8 +659,9 @@ void main() {
     // surface-gradient bump mapping, no tangents needed)
     vec2 bumpDx = dFdx(vUV0), bumpDy = dFdy(vUV0);
     vec3 bumpSx = dFdx(vWorldRel), bumpSy = dFdy(vWorldRel);
-    // fades out by 150 m: far off it only streaks and shimmers
-    float bumpK = bumpCtl.x * clamp((150.0 - length(vWorldRel)) / 100.0, 0.0, 1.0);
+    // fades out by 150 m (ground 90 m): far off it only streaks and blotches
+    float bumpFade = bumpCtl.w > 1.0 ? bumpCtl.w : 150.0; // (ground 90 m, else 150 m)
+    float bumpK = bumpCtl.x * clamp((bumpFade - length(vWorldRel)) / (bumpFade * 0.667), 0.0, 1.0);
     if (bumpK > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
         vec2 tsz = vec2(textureSize(tex0, 0));
         vec2 dxT = bumpDx * tsz, dyT = bumpDy * tsz;
@@ -1774,6 +1776,11 @@ void EngineGL33::BindBump(const BumpEntry& bump)
     if (s_psShadow[28 * 4 + 2] != bump.metal)
     {
         s_psShadow[28 * 4 + 2] = bump.metal;
+        s_psShadow[28 * 4] = -1; // forces the flush below
+    }
+    if (s_psShadow[28 * 4 + 3] != bump.fadeEnd)
+    {
+        s_psShadow[28 * 4 + 3] = bump.fadeEnd;
         s_psShadow[28 * 4] = -1; // forces the flush below
     }
     SetBumpStrength(bump.strength);
