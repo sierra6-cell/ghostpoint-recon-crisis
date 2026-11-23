@@ -24289,6 +24289,12 @@ void SetupCamo(CLI::App& gr)
         });
 }
 
+// The HMMWVs' gunner's own view: he turns with his gun all round, as the
+// static guns' gunners do (Yev 11-22: he could not turn in first person)
+const char* HmmwvViewGunner = "\t\tclass ViewGunner\n\t\t{\n\t\t\tinitAngleX=5;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+                              "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-150;\n\t\t\tmaxAngleY=150;\n\t\t\tinitFov=0.7;\n"
+                              "\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n";
+
 void SetupMod(CLI::App& gr)
 {
     auto* cmd =
@@ -26448,14 +26454,27 @@ void SetupMod(CLI::App& gr)
                         if (GHmmwvM2Built)
                         {
                             final << "\tclass GR_HMMWV_M2: JeepMG\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"HMMWV M2\";\n"
-                                     "\t\tmodel=\"gr_hmmwv_m2\";\n\t\tarmor=80;\n\t\tcost=150000;\n\t\ttransportSoldier=2;\n\t};\n";
+                                     "\t\tmodel=\"gr_hmmwv_m2\";\n\t\tarmor=80;\n\t\tcost=150000;\n\t\ttransportSoldier=2;\n"
+                                     // (its gunner looking round and aiming down the M2's
+                                     // sights, as the static M2's does: Yev 11-22)
+                                     "\t\tgunnerOpticsModel=\"\\gr\\w\\m2hb_sight\";\n\t\tgunnerOpticsWide=1;\n"
+                                     "\t\tgunnerOpticsColor[]={1,1,1,1};\n"
+                                  << HmmwvViewGunner << "\t};\n";
                         }
                         if (GHmmwvTowBuilt)
                         {
                             final << "\tclass GR_HMMWV_TOW: JeepMG\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"HMMWV TOW\";\n"
                                      "\t\tmodel=\"gr_hmmwv_tow\";\n\t\tarmor=80;\n\t\tcost=250000;\n\t\ttransportSoldier=2;\n"
                                      "\t\tthreat[]={1,1,0.3};\n\t\tweapons[]={\"GR_TOWLauncher\"};\n"
-                                     "\t\tmagazines[]={\"GR_TOWLauncher\",\"GR_TOWLauncher\",\"GR_TOWLauncher\"};\n\t};\n";
+                                     "\t\tmagazines[]={\"GR_TOWLauncher\",\"GR_TOWLauncher\",\"GR_TOWLauncher\"};\n"
+                                     // (its gunner's sight the static TOW's, as he
+                                     // stands as the M2's gunner: Yev 11-22)
+                                     "\t\tfireControl=6;\n\t\tlaserRangeMax=3750;\n\t\tthermalOptics=1;\n"
+                                     "\t\tthermalColor[]={0.92,0.92,0.92};\n\t\tgunnerOpticsColor[]={1,1,1,1};\n"
+                                     "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n"
+                                     "\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
+                                     "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.058;\n\t\t\tmaxFov=0.175;\n\t\t\tdiscreteZoom=1;\n\t\t};\n"
+                                  << HmmwvViewGunner << "\t};\n";
                         }
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","

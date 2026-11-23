@@ -1182,6 +1182,26 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
             DammageScopeGuard scope(gate.structural, gate.outsideOnly);
             directHit->DirectDammage(shot, owner, pos, hitVal);
         }
+        // a heavy anti-tank missile (a Hellfire, a TOW, a Shturm: a shaped
+        // charge of hit 500 and up) through a light armoured vehicle's armour
+        // (a BMP, a BRDM, an M113, a Bradley: armor 260 and under): destroyed,
+        // its crew with it, as the real ones are (Yev 11-22: a Hellfire left a
+        // BMP standing)
+        if (EntityAI* light = dyn_cast<EntityAI>(directHit); light && shot && !gate.outsideOnly &&
+            type->_simulation == AmmoShotMissile && IsShapedCharge(type) && type->hit >= 500 && light->GetArmor() <= 260 &&
+            light->GetArmor() > 30 && !dyn_cast<Man>(light) && !light->IsDammageDestroyed())
+        {
+            static const EntityType* air = VehicleTypes.New("Air");
+            if (!(air && light->GetType()->IsKindOf(air)))
+            {
+                if (std::getenv("GPDBG_ARMOUR"))
+                {
+                    LOG_INFO(AI, "GPDBG armour {}: {} through light armour, destroyed",
+                             static_cast<const char*>(light->GetDebugName()), static_cast<const char*>(type->GetName()));
+                }
+                light->DirectDammage(shot, owner, pos, light->GetArmor() * 3);
+            }
+        }
         // if directHit is vehicle, add force impulse
         Vehicle* veh = dyn_cast<Vehicle>(directHit);
         if (veh && shot)
