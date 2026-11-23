@@ -1277,6 +1277,14 @@ int Transport::InsideLOD(CameraType camType) const
         {
             if (player == Gunner())
             {
+                // (a gunner standing out in the open, the HMMWVs': he sees the
+                // vehicle as it is outside, not its cab's inside: gunnerViewOutside;
+                // Yev 11-22)
+                if (const ParamEntry* outside = Type()->_par->FindEntry("gunnerViewOutside");
+                    outside && static_cast<int>(*outside) != 0)
+                {
+                    return 0;
+                }
                 int index = GetShape()->FindSpecLevel(VIEW_GUNNER);
                 if (index < 0)
                 {

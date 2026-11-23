@@ -24291,7 +24291,7 @@ void SetupCamo(CLI::App& gr)
 
 // The HMMWVs' gunner's own view: he turns with his gun all round, as the
 // static guns' gunners do (Yev 11-22: he could not turn in first person)
-const char* HmmwvViewGunner = "\t\tclass ViewGunner\n\t\t{\n\t\t\tinitAngleX=5;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+const char* HmmwvViewGunner = "\t\tgunnerViewOutside=1;\n\t\tclass ViewGunner\n\t\t{\n\t\t\tinitAngleX=5;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
                               "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-150;\n\t\t\tmaxAngleY=150;\n\t\t\tinitFov=0.7;\n"
                               "\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n";
 

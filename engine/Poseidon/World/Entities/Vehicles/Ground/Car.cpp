@@ -2452,6 +2452,16 @@ Matrix4 Car::InsideCamera(CameraType camType) const
     {
         return transf;
     }
+    // (a gunner standing out in the open, the HMMWVs': his eye where the outside
+    // model has it, behind his gun: gunnerViewOutside; Yev 11-22)
+    if (camType != CamGunner && gunnerViewing && GunnerViewOutside() && GetOpticsCamera(transf, CamGunner))
+    {
+        // (his eye a little over and behind the grips: his head as the standing
+        // gunner holds it)
+        const Vector3 at = transf.Position() + transf.DirectionUp() * 0.3f - transf.Direction() * 0.45f;
+        transf.SetPosition(at);
+        return transf;
+    }
     if (!GetProxyCamera(transf, camType))
     {
         Vector3 pos = Type()->_pilotPos;
@@ -2481,6 +2491,12 @@ Matrix4 Car::InsideCamera(CameraType camType) const
     return transf;
 }
 
+bool Car::GunnerViewOutside() const
+{
+    const ParamEntry* outside = Type()->_par->FindEntry("gunnerViewOutside");
+    return outside && static_cast<int>(*outside) != 0;
+}
+
 Vector3 Car::ExternalCameraPosition(CameraType camType) const
 {
     return Type()->_extCameraPosition;
@@ -2492,6 +2508,10 @@ int Car::InsideLOD(CameraType camType) const
     // a turret's sight with a fire control (the BRDM-2's 1PZ-2): not the
     // hull's inside (the outside model, left out: HidesSelfInOptics)
     if (HidesSelfInOptics())
+    {
+        return 0;
+    }
+    if (GunnerViewOutside() && GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == Gunner())
     {
         return 0;
     }
