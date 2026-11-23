@@ -12096,6 +12096,93 @@ void ApplyRecut(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, co
         }
         return n;
     };
+    // (a face kept, but turned the other way in his file: turned here too, its
+    // corners reversed, its normals the other way; Yev 11-22, faces he had
+    // flipped stayed invisible)
+    {
+        // (by their corners' places, each face of his file used once: a face
+        // drawn both ways, two faces on the same corners, keeps both)
+        std::map<std::vector<int>, std::vector<std::array<float, 3>>> editedOf;
+        for (const EditedFace& ef : edited)
+        {
+            if (ef.matched && ef.corners.size() >= 3)
+            {
+                std::vector<std::array<float, 3>> there;
+                for (const auto& c : ef.corners)
+                {
+                    there.push_back({c[0], c[1], c[2]});
+                }
+                editedOf[keyOf(ef.points)].push_back(normalOf(there));
+            }
+        }
+        auto dot = [](const std::array<float, 3>& a, const std::array<float, 3>& b)
+        { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+        const MLOD::WriterSelection& sel = lod.selections[selIndex];
+        int turned = 0;
+        std::vector<size_t> unmatched;
+        std::vector<std::array<float, 3>> unmatchedNormal;
+        std::vector<std::vector<int>> unmatchedKey;
+        for (size_t f = 0; f < lod.faces.size() && f < sel.faces.size(); f++)
+        {
+            if (!sel.faces[f])
+            {
+                continue;
+            }
+            std::vector<int> pts;
+            std::vector<std::array<float, 3>> here;
+            for (const auto& v : lod.faces[f].vertices)
+            {
+                const auto& q = lod.points[v.point];
+                pts.push_back(findPoint(q.x, q.y, q.z));
+                here.push_back({q.x, q.y, q.z});
+            }
+            const auto key = keyOf(pts);
+            const auto it = editedOf.find(key);
+            if (it == editedOf.end())
+            {
+                continue;
+            }
+            const auto a = normalOf(here);
+            auto& pool = it->second;
+            const auto same = std::find_if(pool.begin(), pool.end(), [&](const auto& b) { return dot(a, b) >= 0; });
+            if (same != pool.end())
+            {
+                pool.erase(same); // (as it is in his file)
+                continue;
+            }
+            unmatched.push_back(f), unmatchedNormal.push_back(a), unmatchedKey.push_back(key);
+        }
+        for (size_t u = 0; u < unmatched.size(); u++)
+        {
+            auto& pool = editedOf[unmatchedKey[u]];
+            const auto other =
+                std::find_if(pool.begin(), pool.end(), [&](const auto& b) { return dot(unmatchedNormal[u], b) < 0; });
+            if (other == pool.end())
+            {
+                continue;
+            }
+            pool.erase(other);
+            const size_t f = unmatched[u];
+            {
+                auto& face = lod.faces[f];
+                std::reverse(face.vertices.begin(), face.vertices.end());
+                for (auto& v : face.vertices)
+                {
+                    if (v.normal >= 0 && v.normal < static_cast<int>(lod.normals.size()))
+                    {
+                        const auto n = lod.normals[v.normal];
+                        lod.normals.push_back({-n.x, -n.y, -n.z});
+                        v.normal = static_cast<int>(lod.normals.size() - 1);
+                    }
+                }
+                turned++;
+            }
+        }
+        if (turned > 0)
+        {
+            std::cout << "Recut " << blendName << ": " << turned << " faces turned as in the file" << std::endl;
+        }
+    }
     auto positions = [&](const MLOD::WriterFace& f)
     {
         std::vector<std::array<float, 3>> p;
@@ -12146,7 +12233,17 @@ void ApplyRecut(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, co
         }
         const MLOD::WriterFace rf = lod.faces[ref];
         const auto n0 = normalOf(pos), n1 = normalOf(positions(rf));
-        const bool flip = n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2] < 0;
+        // (turned as in his file, not to match the face it replaces: he turns
+        // them himself; its normal the replaced face's, the other way if need be)
+        const bool facesAway = n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2] < 0;
+        const bool flip = false;
+        int normal = rf.vertices[0].normal;
+        if (facesAway && normal >= 0 && normal < static_cast<int>(lod.normals.size()))
+        {
+            const auto nn = lod.normals[normal];
+            lod.normals.push_back({-nn.x, -nn.y, -nn.z});
+            normal = static_cast<int>(lod.normals.size() - 1);
+        }
         MLOD::WriterFace face;
         face.texture = ef.texture.empty() ? rf.texture : ef.texture;
         face.flags = rf.flags;
@@ -12181,7 +12278,7 @@ void ApplyRecut(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, co
                     lod.mass.resize(lod.points.size(), 0);
                 }
             }
-            v.normal = rf.vertices[0].normal;
+            v.normal = normal;
             v.u = corner[3], v.v = corner[4];
             face.vertices.push_back(v);
         }
