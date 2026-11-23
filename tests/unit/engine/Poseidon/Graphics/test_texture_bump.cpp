@@ -66,7 +66,8 @@ TEST_CASE("Gun textures shine like metal, others do not", "[Graphics][TextureBum
     CHECK(MetalForTexture("data\\dragunov_scopcol.paa", false) == 0);
     CHECK(MetalForTexture("data\\trava.paa", false) == 0);
     CHECK(MetalForTexture("data\\iv_m16.paa", false) == 0);
-    CHECK(MetalForTexture("data\\m16_body.paa", true) == 0);
+    CHECK(MetalForTexture("gr\\m4a1_m16a3_accesories.paa", true) > 0); // cut-outs too
+    CHECK(MetalForTexture("data\\trava.paa", true) == 0);
     CHECK(MetalForTexture("data\\uh60_sklo.paa", true) == kGlass);
     CHECK(MetalForTexture("data\\okno_hospoda.paa", false) == kGlass);
 }

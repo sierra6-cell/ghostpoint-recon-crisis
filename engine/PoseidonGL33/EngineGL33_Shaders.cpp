@@ -382,8 +382,8 @@ void main() {
     // surface-gradient bump mapping, no tangents needed)
     vec2 bumpDx = dFdx(vUV0), bumpDy = dFdy(vUV0);
     vec3 bumpSx = dFdx(vWorldRel), bumpSy = dFdy(vWorldRel);
-    // fades out by 150 m (ground 90 m): far off it only streaks and blotches
-    float bumpFade = bumpCtl.w > 1.0 ? bumpCtl.w : 150.0; // (ground 90 m, else 150 m)
+    // fades out by 150 m (ground 60 m): far off it only streaks and blotches
+    float bumpFade = bumpCtl.w > 1.0 ? bumpCtl.w : 150.0; // (ground 60 m, else 150 m)
     float bumpK = bumpCtl.x * clamp((bumpFade - length(vWorldRel)) / (bumpFade * 0.667), 0.0, 1.0);
     if (bumpK > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
         vec2 tsz = vec2(textureSize(tex0, 0));
@@ -442,7 +442,7 @@ void main() {
         float fres = pow(1.0 - max(dot(nrm, viewDir), 0.0), 4.0);
         if (bumpCtl.z > 1.5) {
             // glass (bumpCtl.z = 2): all of it, a small hard glint, the sky at grazing angles
-            float glint = pow(nh, 300.0) * 6.0 + pow(nh, 40.0) * 0.3;
+            float glint = pow(nh, 90.0) * 4.0 + pow(nh, 16.0) * 0.5; // wide enough to catch in play
             vec3 refl = vSunCol * (sunVis * glint) + vColor.rgb * (0.08 + fres * 0.6);
             r0.rgb += refl;
             r0.a = clamp(r0.a + dot(refl, vec3(0.33)), 0.0, 1.0); // seen on clear glass too
@@ -659,8 +659,8 @@ void main() {
     // surface-gradient bump mapping, no tangents needed)
     vec2 bumpDx = dFdx(vUV0), bumpDy = dFdy(vUV0);
     vec3 bumpSx = dFdx(vWorldRel), bumpSy = dFdy(vWorldRel);
-    // fades out by 150 m (ground 90 m): far off it only streaks and blotches
-    float bumpFade = bumpCtl.w > 1.0 ? bumpCtl.w : 150.0; // (ground 90 m, else 150 m)
+    // fades out by 150 m (ground 60 m): far off it only streaks and blotches
+    float bumpFade = bumpCtl.w > 1.0 ? bumpCtl.w : 150.0; // (ground 60 m, else 150 m)
     float bumpK = bumpCtl.x * clamp((bumpFade - length(vWorldRel)) / (bumpFade * 0.667), 0.0, 1.0);
     if (bumpK > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
         vec2 tsz = vec2(textureSize(tex0, 0));
