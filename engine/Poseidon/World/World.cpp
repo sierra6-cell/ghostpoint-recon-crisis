@@ -540,6 +540,13 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     // the thermal sight's picture, in its last mode
     const ParamEntry* optics = par.FindEntry("thermalOptics");
     int thermal = optics && static_cast<int>(*optics) ? _thermalMode : 0;
+    // (its gunner not the player, at night: his thermal sight on, white hot, as
+    // any gunner would have it; Yev 11-22, the AH-64s' gunners never used it)
+    if (optics && static_cast<int>(*optics) && !thermal && vehicle->GunnerUnit() && vehicle->GunnerUnit() != FocusOn() &&
+        _scene.MainLight() && _scene.MainLight()->NightEffect() > 0.3f)
+    {
+        thermal = 1;
+    }
     if (pnvs)
     {
         thermal = 1; // (the PNVS: a FLIR alone, white hot)
