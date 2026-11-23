@@ -391,6 +391,11 @@ static void SpawnBurstDust(EntityAI* parent, const AmmoType* type, Vector3Par po
     const AmmoType* ringCloud = dynamic_cast<AmmoType*>(rt.GetRef());
     const int count = par.FindEntry("burstDustRingCount") ? static_cast<int>(par >> "burstDustRingCount") : 8;
     const float radius = par.FindEntry("burstDustRingRadius") ? static_cast<float>(par >> "burstDustRingRadius") : 6.0f;
+    if (std::getenv("GPDBG_SHOT"))
+    {
+        LOG_INFO(AI, "GPDBG burst dust ring {} x{} r{:.0f} ({})", static_cast<const char*>(RStringB(*ring)), count, radius,
+                 ringCloud ? "made" : "failed");
+    }
     for (int i = 0; ringCloud && i < count; i++)
     {
         const float a = 6.2831853f * (i + GRandGen.RandomValue() * 0.6f) / count;

@@ -25700,7 +25700,7 @@ void SetupMod(CLI::App& gr)
                     // (Yev 11-22, later: a smaller flash, but a lot of dust round it and a
                     // column of it high into the air)
                     stock << "\tclass GR_M795HE: GR_M821HE\n\t{\n\t\thit=480;\n\t\tindirectHit=320;\n"
-                             "\t\tindirectHitRange=30;\n\t\tminRange=400;\n\t\texplosionScale=2.2;\n"
+                             "\t\tindirectHitRange=30;\n\t\tminRange=400;\n\t\texplosionScale=1.3;\n"
                              "\t\tburstDust=\"GR_ArtyColumn\";\n\t\tburstDustRing=\"GR_ArtyRing\";\n"
                              "\t\tburstDustRingCount=10;\n\t\tburstDustRingRadius=9;\n"
                              "\t\tmidRange=10000;\n\t\tmaxRange=22000;\n\t\ttimeToLive=130;\n\t\tcost=1500;\n"
@@ -25709,7 +25709,7 @@ void SetupMod(CLI::App& gr)
                              // (the D-30's OF-462, 3.6 kg of TNT: a man in the open killed
                              // out to about 40 m; out to 15.4 km)
                              "\tclass GR_OF462HE: GR_O832HE\n\t{\n\t\thit=340;\n\t\tindirectHit=230;\n"
-                             "\t\tindirectHitRange=24;\n\t\tminRange=300;\n\t\texplosionScale=1.9;\n"
+                             "\t\tindirectHitRange=24;\n\t\tminRange=300;\n\t\texplosionScale=1.2;\n"
                              "\t\tburstDust=\"GR_ArtyColumn\";\n\t\tburstDustRing=\"GR_ArtyRing\";\n"
                              "\t\tburstDustRingCount=8;\n\t\tburstDustRingRadius=7;\n"
                              "\t\tmidRange=8000;\n\t\tmaxRange=15400;\n\t\ttimeToLive=100;\n\t\tcost=900;\n"
@@ -25821,8 +25821,8 @@ void SetupMod(CLI::App& gr)
                               << "\t\t\tdensity=1;\n\t\t\tsize=4;\n\t\t\tinitYSpeed=7;\n\t\t\ttimeToLive=1.0;\n"
                               << "\t\t\tin=0;\n\t\t\tout=0;\n\t\t};\n\t};\n";
                     };
-                    artyDust("GR_ArtyColumn", 1.6f, 0.01f, 7.0f, 3.5f, 3.0f, 9.0f, -0.35f, 12.0f, 38.0f);
-                    artyDust("GR_ArtyRing", 2.0f, 0.03f, 8.0f, 4.0f, 3.2f, 9.0f, -0.05f, 0.0f, 4.0f);
+                    artyDust("GR_ArtyColumn", 2.5f, 0.035f, 7.0f, 4.0f, 3.0f, 9.0f, -0.2f, 1.0f, 38.0f);
+                    artyDust("GR_ArtyRing", 2.0f, 0.09f, 12.0f, 5.0f, 3.2f, 9.0f, -0.15f, 0.0f, 2.0f);
                     for (const char* smoke : {"GR_M819Smoke", "GR_D832Smoke"})
                     {
                         stock << "\tclass " << smoke << ": SmokeShell\n\t{\n\t\tmodel=\"mortarShell\";\n"
