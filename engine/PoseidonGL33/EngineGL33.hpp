@@ -483,6 +483,16 @@ class EngineGL33 : public Engine
     // (the screen's own texture into the screen picture's target, round where the picture goes)
     void DrawPipBack();
     void SetPipScreen(const Texture* screen) override { _pipScreen = screen; }
+    void SetInteriorGlow(float r, float g, float b) override
+    {
+        if (r == _interiorGlow[0] && g == _interiorGlow[1] && b == _interiorGlow[2])
+        {
+            return;
+        }
+        _interiorGlow[0] = r, _interiorGlow[1] = g, _interiorGlow[2] = b;
+        UploadVSMaterialConstants(_materialSet, _sunEnabled);
+    }
+    float _interiorGlow[3] = {0, 0, 0};
     const Texture* _pipScreen = nullptr;
     unsigned int _pipTex = 0;
     unsigned int _pipFbo = 0;

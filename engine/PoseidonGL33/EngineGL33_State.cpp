@@ -661,26 +661,6 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
     {
         handle = _mapOutTex;
     }
-    // (the screens lit from within: at night as bright as by day, whatever
-    // lights the cockpit; Yev 11-22, they were too dark at night)
-    {
-        static bool lit = false;
-        const bool screen = tex && ((_pipScreen && tex == _pipScreen && _pipTex) || (_mapScreen && tex == _mapScreen && _mapOutTex));
-        if (screen && GScene && GScene->MainLight())
-        {
-            const float night = GScene->MainLight()->NightEffect();
-            Poseidon::TLMaterial glow = _materialSet;
-            const float k = 0.75f * std::clamp(night * 1.4f, 0.0f, 1.0f);
-            glow.emmisive = Color(glow.emmisive.R() + k, glow.emmisive.G() + k, glow.emmisive.B() + k, glow.emmisive.A());
-            UploadVSMaterialConstants(glow, _sunEnabled);
-            lit = true;
-        }
-        else if (lit)
-        {
-            UploadVSMaterialConstants(_materialSet, _sunEnabled);
-            lit = false;
-        }
-    }
     // Snapshot the GL handle into the next TL draw's record so
     // the frame layer's `EmitDraw` can rebind without crossing the GL33 layering.
     _currentDrawItem.backendTextureHandle = handle;

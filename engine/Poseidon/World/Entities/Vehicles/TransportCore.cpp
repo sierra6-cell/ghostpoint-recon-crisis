@@ -2047,6 +2047,14 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
 
     bool zSpace = (_shape->IsSpecLevel(level, VIEW_CARGO) || _shape->IsSpecLevel(level, VIEW_GUNNER) ||
                    _shape->IsSpecLevel(level, VIEW_COMMANDER) || _shape->IsSpecLevel(level, VIEW_PILOT));
+    if (std::getenv("GPDBG_GLOW") && this == GWorld->CameraOn())
+    {
+        static int m = 0;
+        if (m++ % 120 == 0)
+        {
+            LOG_INFO(Graphics, "GPDBG glow draw level {} zSpace {} resolution {}", level, zSpace, _shape->Resolution(level));
+        }
+    }
     float oldCNear = 0;
     float oldCFar = 0;
     if (zSpace)
@@ -2057,6 +2065,31 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
         cam->SetClipRange(0.01, 50);
         GEngine->UpdateProjection();
         GEngine->Clear(true, false);
+        // (its inside lit evenly at night, the panels and the screens and the
+        // walls alike: a tank's or an APC's in red, an aircraft's cockpit in a
+        // dim white; Yev 11-22: half a panel lit, the rest dark)
+        if (GScene->MainLight() && this == GWorld->CameraOn())
+        {
+            const float night = std::clamp(GScene->MainLight()->NightEffect() * 1.3f, 0.0f, 1.0f);
+            if (std::getenv("GPDBG_GLOW"))
+            {
+                static int n = 0;
+                if (n++ % 120 == 0)
+                {
+                    LOG_INFO(Graphics, "GPDBG glow level {} night {:.2f}", level, night);
+                }
+            }
+            static const EntityType* air = VehicleTypes.New("Air");
+            const bool aircraft = air && GetType()->IsKindOf(air);
+            if (aircraft)
+            {
+                GEngine->SetInteriorGlow(0.12f * night, 0.12f * night, 0.11f * night);
+            }
+            else
+            {
+                GEngine->SetInteriorGlow(0.30f * night, 0.06f * night, 0.04f * night);
+            }
+        }
     }
 
     if (!(GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this && HidesSelfInOptics()))
@@ -2087,6 +2120,9 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
     }
     if (zSpace)
     {
+        // (its faces drawn with the glow before it goes off: queued ones too)
+        GEngine->FlushQueues();
+        GEngine->SetInteriorGlow(0, 0, 0);
         Camera* cam = GScene->GetCamera();
         cam->SetClipRange(oldCNear, oldCFar);
         GEngine->UpdateProjection();

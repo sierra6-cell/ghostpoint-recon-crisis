@@ -13845,30 +13845,67 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     }
     if (extras && memory && replaced > 0)
     {
+        // (the turning parts' selections the point turns with: made in the memory
+        // LOD where the stock had none, a stock car's; Yev 11-22, the HMMWVs'
+        // gunner's sight and muzzle had stood still as the gun turned)
+        auto turnWith = [&](size_t index, const std::vector<std::string>& with)
+        {
+            for (const std::string& w : with)
+            {
+                bool found = false;
+                for (auto& sel : memory->selections)
+                {
+                    if (Lower(sel.name) == w)
+                    {
+                        sel.pointWeights.resize(memory->points.size(), 0.0f);
+                        sel.pointWeights[index] = 1;
+                        found = true;
+                    }
+                }
+                if (!found)
+                {
+                    MLOD::WriterSelection made;
+                    made.name = w;
+                    made.pointWeights.assign(memory->points.size(), 0.0f);
+                    made.pointWeights[index] = 1;
+                    made.faces.assign(memory->faces.size(), false);
+                    memory->selections.push_back(made);
+                }
+            }
+        };
         auto put = [&](const std::string& name, const MLOD::WriterLod::Point& at, const std::vector<std::string>& with)
         {
+            std::vector<size_t> moved;
             for (auto& sel : memory->selections)
             {
                 if (Lower(sel.name) != name)
                 {
                     continue;
                 }
-                bool moved = false;
                 for (size_t p = 0; p < sel.pointWeights.size() && p < memory->points.size(); p++)
                 {
                     if (sel.pointWeights[p] > 0)
                     {
                         memory->points[p] = at;
-                        moved = true;
+                        moved.push_back(p);
                     }
                 }
-                if (moved)
+                if (!moved.empty())
                 {
-                    return;
+                    break;
                 }
+            }
+            if (!moved.empty())
+            {
+                for (const size_t p : moved)
+                {
+                    turnWith(p, with);
+                }
+                return;
             }
             const size_t index = memory->points.size();
             memory->points.push_back(at);
+            turnWith(index, with);
             for (auto& sel : memory->selections)
             {
                 sel.pointWeights.resize(index + 1, 0.0f);
@@ -14141,7 +14178,8 @@ const EditedExtras HmmwvTowExtras{{{"humvee_cupola", {"otocvez"}},
                                   {},
                                   false,
                                   // (its gunner standing in the cupola at the launcher's controls)
-                                  {{0.0f, "jeepgunner", {{-0.31f, -0.25f, 1.0f}, {-0.31f, -0.25f, -1.0f}, {-0.31f, 0.75f, -1.0f}}}}};
+                                  // (Yev 11-22: placed as the M2's gunner, square in the cupola's middle, as high)
+                                  {{0.0f, "jeepgunner", {{-0.016f, 0.1f, 0.55f}, {-0.016f, 0.1f, -1.45f}, {-0.016f, 1.1f, -1.45f}}}}};
 
 // The M60A1 with the user's M85 in its commander's cupola (m60.blend:
 // M85_HMG): turning with the cupola, elevating on its gun axis; its muzzle and

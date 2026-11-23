@@ -974,6 +974,9 @@ class Engine : public IGraphicsEngine
     // (the screen's picture dark: its power off)
     virtual void BlankPip() {}
     virtual void SetPipScreen(const Texture* screen) {}
+    // (the inside of the vehicle the camera is in, lit evenly at night: added to
+    // every face's own light while it is drawn; 0 0 0 off)
+    virtual void SetInteriorGlow(float r, float g, float b) {}
     /// A cockpit's map box (the Mi-24's moving map, config mapScreen): the
     /// map's picture (rows north first), kept until replaced.
     virtual void SetMapScreenImage(int w, int h, const unsigned char* rgba) {}

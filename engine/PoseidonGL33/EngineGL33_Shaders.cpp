@@ -1244,7 +1244,9 @@ void EngineGL33::UploadVSMaterialConstants(const TLMaterial& mat, bool sunEnable
 
     float ambient[4] = {amb.R(), amb.G(), amb.B(), amb.A()};
     float diffuse[4] = {dif.R(), dif.G(), dif.B(), dif.A()};
-    float emissive[4] = {mat.emmisive.R(), mat.emmisive.G(), mat.emmisive.B(), mat.emmisive.A()};
+    // (the inside the camera is in, lit evenly at night: SetInteriorGlow)
+    float emissive[4] = {mat.emmisive.R() + _interiorGlow[0], mat.emmisive.G() + _interiorGlow[1],
+                         mat.emmisive.B() + _interiorGlow[2], mat.emmisive.A()};
 
     memcpy(s_vsShadow + VSConst::SlotAmbient * 4, ambient, 16);
     memcpy(s_vsShadow + VSConst::SlotDiffuse * 4, diffuse, 16);
