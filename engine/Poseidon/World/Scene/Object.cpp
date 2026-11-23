@@ -49,6 +49,7 @@
 #include <cstdio>
 #include <string>
 #include <unordered_map>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 
 namespace Poseidon
 {
@@ -1222,8 +1223,8 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             colorI.SetA(1 - (1 - fog) * colorI.A());
         }
         // FLIR: a sprite as bright as it is hot. Smoke and dust let the long
-        // waves through, all but a trace of them; a flame is opaque, white,
-        // flaring round it
+        // waves through, but not all: a third as thick as by eye (Yev 11-22:
+        // they had all but vanished); a flame is opaque, white, flaring round it
         bool flare = false;
         if (GEngine->ThermalScene())
         {
@@ -1232,7 +1233,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
             if (heat < 0.5f)
             {
                 const float k = 0.3f + 0.7f * heat;
-                colorI = Color(k, k, k, alphaFog ? colorI.A() * 0.06f : 1 - (1 - colorI.A()) * 0.06f);
+                colorI = Color(k, k, k, alphaFog ? colorI.A() * EffectTuning::ThermalSmokeOpacity : 1 - (1 - colorI.A()) * EffectTuning::ThermalSmokeOpacity);
             }
             else
             {
