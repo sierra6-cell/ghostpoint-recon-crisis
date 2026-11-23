@@ -20176,8 +20176,8 @@ empty("SightOcular", mathutils.Vector((-0.95, -0.25, 0.85)))
 empty("GripLeft", mathutils.Vector((-0.85, 0.0, 0.62)))
 empty("GripRight", mathutils.Vector((-0.62, 0.0, 0.62)))
 # (its loaders standing either side of the breech, on the ground)
-empty("Loader1", mathutils.Vector((-0.95, -1.6, 0.0)))
-empty("Loader2", mathutils.Vector((0.95, -1.6, 0.0)))
+empty("Loader1", mathutils.Vector((-1.1, -2.6, 0.0)))
+empty("Loader2", mathutils.Vector((1.1, -2.6, 0.0)))
 bpy.ops.file.make_paths_absolute()
 bpy.ops.wm.save_as_mainfile(filepath=out)
 )PY";
@@ -24783,6 +24783,14 @@ void SetupMod(CLI::App& gr)
                                     drop, reached);
                             }
                             plan->seatShift = Sub(seat, seat0);
+                            // (the M198's gunner: out of its carriage, to the side and back,
+                            // his hands short of its handwheels: Yev 11-22, "almost fully
+                            // immersed into the gun")
+                            if (eg.plan == &GM198)
+                            {
+                                plan->seatShift.x += plan->seatShift.x >= 0 ? 0.35f : -0.35f;
+                                plan->seatShift.z += 0.25f;
+                            }
                             if (eg.plan == &GNsv && plan->hasPivot)
                             {
                                 GNsvSeatFromPivot = Sub(seat, plan->pivot);

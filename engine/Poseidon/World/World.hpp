@@ -609,7 +609,12 @@ class World
     bool _ihadssPilot = false, _pnvs = false;
     float _pnvsYaw = 0, _pnvsPitch = 0, _pnvsLast = -1;
     bool IhadssPilot() const { return _ihadssPilot; }
-    void TogglePnvs() { _pnvs = !_pnvs; }
+    void TogglePnvs()
+    {
+        // (the symbology on with it: Yev 11-22)
+        _pnvs = !_pnvs;
+        _ihadss = _ihadss || _pnvs;
+    }
     bool PnvsOn() const { return _pnvs && _ihadssPilot; }
     Texture* PipTexture() const { return _pipScreenTexture.GetRef(); }
     bool IsNightVisionPictureInPicture() const { return _nvPip; }

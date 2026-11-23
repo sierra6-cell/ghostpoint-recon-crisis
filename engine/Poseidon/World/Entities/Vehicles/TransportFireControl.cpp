@@ -5068,7 +5068,7 @@ void Transport::DrawIhadss()
     {
         font = GEngine->LoadFont(GetFontID("tahomaB48"));
     }
-    const float size = 0.028f;
+    const float size = 0.024f;
     auto text = [&](float x, float y, const char* s, int align) // (align: -1 left, 0 centre, 1 right)
     {
         if (!font)
@@ -5082,6 +5082,15 @@ void Transport::DrawIhadss()
     char s[32];
     const float cx = 0.5f * w, cy = 0.5f * h, u = h / 600.0f; // (u: a pixel at 600 lines)
 
+    // the helmet display's field (its sight's, the PNVS's: 40 by 30 degrees): its
+    // symbology kept in it, as the real IHADSS's is (Yev 11-22)
+    Poseidon::AspectSettings aspect;
+    GEngine->GetAspectSettings(aspect);
+    const float capture = std::min(w, h * 4.0f / 3.0f) / w;
+    const float seen = 0.364f * aspect.leftFOV * capture; // (the captured picture's half-width tangent)
+    const float bw = floatMin(w * seen / floatMax(GScene->GetCamera()->Left(), 0.05f), w), bh = bw * 3 / 4;
+    const float top = cy - 0.5f * bh;
+
     // the PNVS's picture (World::DrawPipScreen's, slewed after his head): a
     // box over his view, see-through, its corners rounded; the A's analogue
     // 4:3, the D's 640x480 stretched to 16:9
@@ -5093,11 +5102,6 @@ void Transport::DrawIhadss()
         // (its frame's half-width tangent 0.364 times the screen's aspect
         // factor, Camera::SetPerspectiveForView; the capture its middle 4:3;
         // the box as wide on his screen as that much of his own field)
-        Poseidon::AspectSettings aspect;
-        GEngine->GetAspectSettings(aspect);
-        const float capture = std::min(w, h * 4.0f / 3.0f) / w;
-        const float seen = 0.364f * aspect.leftFOV * capture; // (the captured picture's half-width tangent)
-        const float bw = floatMin(w * seen / floatMax(GScene->GetCamera()->Left(), 0.05f), w), bh = bw * 3 / 4;
         (void)analogue;
         const float x0 = cx - 0.5f * bw, y0 = cy - 0.5f * bh;
         float uv[4] = {0, 0, 1, 1};
@@ -5159,8 +5163,8 @@ void Transport::DrawIhadss()
     // the heading tape
     const Vector3 fwd = Direction();
     const float heading = std::fmod(std::atan2(fwd.X(), fwd.Z()) * (180.0f / H_PI) + 360.0f, 360.0f);
-    const float tapeY = 0.1f * h, perDeg = 6.0f * u;
-    for (int d = static_cast<int>(heading) - 35; d <= static_cast<int>(heading) + 35; d++)
+    const float tapeY = top + 0.08f * bh, perDeg = 0.42f * bw / 30.0f;
+    for (int d = static_cast<int>(heading) - 30; d <= static_cast<int>(heading) + 30; d++)
     {
         if (d % 10 != 0)
         {
@@ -5184,21 +5188,21 @@ void Transport::DrawIhadss()
     const float ground = GLandscape->SurfaceYAboveWater(Position().X(), Position().Z());
     const float feet = std::max(Position().Y() - ground + (GetShape() ? GetShape()->Min().Y() : 0), 0.0f) * 3.2808f;
     snprintf(s, sizeof(s), "%d", static_cast<int>(knots + 0.5f));
-    text(cx - 0.3f * w, cy, s, 1);
+    text(cx - 0.4f * bw, cy, s, 1);
     snprintf(s, sizeof(s), "%d", feet < 50 ? static_cast<int>(feet + 0.5f) : static_cast<int>(feet / 10 + 0.5f) * 10);
-    text(cx + 0.3f * w, cy, s, -1);
+    text(cx + 0.4f * bw, cy, s, -1);
     if (feet < 200)
     {
         // (its bar: 0 at the bottom, 200 ft at the top)
-        const float bx = cx + 0.27f * w, top = cy - 60 * u, bottom = cy + 60 * u;
-        line(bx, top, bx, bottom);
-        const float level = bottom - (bottom - top) * std::clamp(feet / 200.0f, 0.0f, 1.0f);
+        const float bx = cx + 0.36f * bw, barTop = cy - 60 * u, bottom = cy + 60 * u;
+        line(bx, barTop, bx, bottom);
+        const float level = bottom - (bottom - barTop) * std::clamp(feet / 200.0f, 0.0f, 1.0f);
         line(bx - 4 * u, level, bx - 4 * u, bottom);
         line(bx - 2 * u, level, bx - 2 * u, bottom);
     }
     // torque
     snprintf(s, sizeof(s), "%d%%", static_cast<int>(std::clamp(DisplayTorque(), 0.0f, 130.0f) + 0.5f));
-    text(cx - 0.3f * w, cy + 0.25f * h, s, 1);
+    text(cx - 0.4f * bw, cy + 0.3f * bh, s, 1);
 
     // the horizon: pitched and rolled with the aircraft, gapped round the middle
     const Camera& cam = *GScene->GetCamera();
@@ -5225,7 +5229,8 @@ void Transport::DrawIhadss()
             return false;
         }
         sx = cx + l.X() / l.Z() * perRad, sy = cy - l.Y() / l.Z() * perRadY;
-        return true;
+        // (only what is in the display's field)
+        return std::fabs(sx - cx) < 0.5f * bw && std::fabs(sy - cy) < 0.5f * bh;
     };
     auto dashed = [&](float x0, float y0, float x1, float y1)
     {
@@ -5237,13 +5242,13 @@ void Transport::DrawIhadss()
     // "FLIR" over the torque with the PNVS on
     if (GWorld->PnvsOn())
     {
-        text(cx - 0.3f * w, cy + 0.21f * h, "FLIR", 1);
+        text(cx - 0.4f * bw, cy + 0.22f * bh, "FLIR", 1);
     }
     // the vertical speed: a pointer on the radar altitude's scale's left, a
     // thousand feet a minute either way
     {
         const float fpm = std::clamp(Speed().Y() * 196.85f, -1000.0f, 1000.0f);
-        const float bx = cx + 0.27f * w - 10 * u, y = cy - fpm / 1000.0f * 60 * u;
+        const float bx = cx + 0.36f * bw - 10 * u, y = cy - fpm / 1000.0f * 60 * u;
         line(bx, y, bx - 6 * u, y - 4 * u);
         line(bx, y, bx - 6 * u, y + 4 * u);
         line(bx - 6 * u, y - 4 * u, bx - 6 * u, y + 4 * u);
@@ -5277,7 +5282,7 @@ void Transport::DrawIhadss()
     {
         const Vector3 v = DirectionWorldToModel(Speed());
         const float slip = v.Size() > 2 ? std::clamp(v.X() / v.Size() * 3, -1.0f, 1.0f) : 0.0f;
-        const float by = cy + 0.22f * h;
+        const float by = cy + 0.2f * bh;
         line(cx - 8 * u, by - 5 * u, cx - 8 * u, by + 5 * u);
         line(cx + 8 * u, by - 5 * u, cx + 8 * u, by + 5 * u);
         const float bx = cx + slip * 24 * u;
@@ -5291,7 +5296,7 @@ void Transport::DrawIhadss()
     // degrees either way, 30 up, 60 down), in it where he looks, a small box
     // (the head tracker), and where the lock is, a dot
     {
-        const float fx = cx, fy = cy + 0.3f * h, hw = 0.06f * w, hh = hw * 90.0f / 240.0f;
+        const float fx = cx, fy = cy + 0.33f * bh, hw = 0.09f * bw, hh = hw * 90.0f / 240.0f;
         const float top = fy - hh * (30.0f / 45.0f), bottom = fy + hh * (60.0f / 45.0f);
         line(fx - hw, top, fx + hw, top);
         line(fx - hw, bottom, fx + hw, bottom);
@@ -5366,8 +5371,8 @@ void Transport::DrawIhadss()
             edge(cx + bw2, cy - bh2, cx + bw2, cy + bh2);
         }
         // the high action display: sight, range (its source), weapon, rounds
-        const float hadY = 0.875f * h;
-        text(cx - 0.22f * w, hadY, GWorld->PnvsOn() ? "P-NVS" : "P-HMD", -1);
+        const float hadY = cy + 0.45f * bh;
+        text(cx - 0.4f * bw, hadY, GWorld->PnvsOn() ? "P-NVS" : "P-HMD", -1);
         if (_fcRange > 0)
         {
             snprintf(s, sizeof(s), "%s%d", _fcNoReturn ? "M" : "*", static_cast<int>(_fcRange));
@@ -5376,16 +5381,16 @@ void Transport::DrawIhadss()
         {
             snprintf(s, sizeof(s), "%s", "M----");
         }
-        text(cx - 0.06f * w, hadY, s, 0);
-        text(cx + 0.06f * w, hadY, weapon, 0);
+        text(cx - 0.12f * bw, hadY, s, 0);
+        text(cx + 0.12f * bw, hadY, weapon, 0);
         if (magazine)
         {
             snprintf(s, sizeof(s), "%d", static_cast<int>(magazine->_ammo));
-            text(cx + 0.2f * w, hadY, s, 1);
+            text(cx + 0.4f * bw, hadY, s, 1);
         }
         if (_sightTrack)
         {
-            text(cx - 0.22f * w, hadY - 0.035f * h, _sightTarget ? "TARGET LOCKED" : "TARGET STORED", -1);
+            text(cx - 0.4f * bw, hadY - 0.07f * bh, _sightTarget ? "TARGET LOCKED" : "TARGET STORED", -1);
         }
     }
     // his line of sight
