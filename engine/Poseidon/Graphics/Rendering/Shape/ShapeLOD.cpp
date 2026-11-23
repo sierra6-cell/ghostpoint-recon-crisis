@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 #include <cmath>
 #include <utility>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
@@ -2071,6 +2072,11 @@ void FixReversedNormals(LODShape* lShape, const char* what)
 {
     if (!lShape)
         return;
+    // One decision for the whole model (every graphic LOD turned the same
+    // way), so a soldier does not swap the lit side as its LOD changes.
+    // Long thin models (weapons): the direction to a vertex is taken across
+    // the long axis only, or the barrel's normals look sideways to the test.
+    int outward = 0, counted = 0;
     for (int l = 0; l < lShape->NLevels(); l++)
     {
         if (lShape->Resolution(l) >= 900.0f) // graphic LODs only (not shadow, geometry, memory...)
@@ -2080,32 +2086,63 @@ void FixReversedNormals(LODShape* lShape, const char* what)
             continue;
         const int n = shape->NPos();
         Vector3 c(0, 0, 0);
-        for (int i = 0; i < n; i++)
-            c += shape->Pos(i);
-        c = c * (1.0f / n);
-        int outward = 0, counted = 0;
+        Vector3 lo = shape->Pos(0), hi = shape->Pos(0);
         for (int i = 0; i < n; i++)
         {
-            const Vector3 d = shape->Pos(i) - c;
+            Vector3Val p = shape->Pos(i);
+            c += p;
+            lo = Vector3(std::min(lo.X(), p.X()), std::min(lo.Y(), p.Y()), std::min(lo.Z(), p.Z()));
+            hi = Vector3(std::max(hi.X(), p.X()), std::max(hi.Y(), p.Y()), std::max(hi.Z(), p.Z()));
+        }
+        c = c * (1.0f / n);
+        const float ext[3] = {hi.X() - lo.X(), hi.Y() - lo.Y(), hi.Z() - lo.Z()};
+        int longAxis = 0;
+        for (int a = 1; a < 3; a++)
+            if (ext[a] > ext[longAxis])
+                longAxis = a;
+        float second = 0;
+        for (int a = 0; a < 3; a++)
+            if (a != longAxis)
+                second = std::max(second, ext[a]);
+        const bool thin = ext[longAxis] > 2.0f * second;
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 d = shape->Pos(i) - c;
+            if (thin)
+                d = Vector3(longAxis == 0 ? 0.0f : d.X(), longAxis == 1 ? 0.0f : d.Y(), longAxis == 2 ? 0.0f : d.Z());
             const float k = d.DotProduct(shape->Norm(i));
-            if (k > 1e-4f)
+            if (k > 1e-5f)
                 outward++, counted++;
-            else if (k < -1e-4f)
+            else if (k < -1e-5f)
                 counted++;
         }
-        if (counted < 8 || outward * 10 < counted * 7) // flip only when clearly reversed (70%+)
+    }
+    if (counted < 8)
+        return;
+    const int pct = outward * 100 / counted;
+    if (pct < 60) // correct models sit far below; the reversed ones seen were 65-85%
+    {
+        LOG_DEBUG(Graphics, "{} model '{}': normals {}% outward, kept", what, (const char*)lShape->GetName(), pct);
+        return;
+    }
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        if (lShape->Resolution(l) >= 900.0f)
+            continue;
+        Shape* shape = lShape->Level(l);
+        if (!shape)
             continue;
         if (shape->OriginalPosValid())
         {
             shape->RestoreOriginalPos();
             shape->ClearOriginalPos();
         }
-        for (int i = 0; i < n; i++)
+        for (int i = 0; i < shape->NPos(); i++)
             shape->SetNorm(i) = -shape->Norm(i);
         shape->InvalidateBuffer();
-        LOG_INFO(Graphics, "{} model '{}' LOD {}: normals reversed ({}% outward), turned round", what,
-                 (const char*)lShape->GetName(), l, outward * 100 / counted);
     }
+    LOG_INFO(Graphics, "{} model '{}': normals reversed ({}% outward), turned round in every graphic LOD", what,
+             (const char*)lShape->GetName(), pct);
 }
 
 } // namespace Poseidon

@@ -2513,7 +2513,7 @@ void EngineGL33::ApplySceneGrade()
     glActiveTexture(GL_TEXTURE0);
     glBindVertexArray(0);
     glBindSampler(0, _samplerObjects[0]);
-    glBindSampler(1, _samplerObjects[1]);
+    glBindSampler(1, _samplerObjects[0]); // unit 1 keeps linear-repeat (CreateSamplerStates), not clamp-U
     glUseProgram(0);
     _pixelShaderSel = PSNone;
     GL33Bind::Invalidate();
