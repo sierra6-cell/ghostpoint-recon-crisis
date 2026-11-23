@@ -698,7 +698,10 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
                     tex->_bumpMap = GlobLoadTexture(RStringB(mapName.c_str()));
                 }
             }
-            tex->_bump = tex->_bumpMap ? Poseidon::TextureBump::kHeightMapStrength
+            tex->_bump = tex->_bumpMap ? Poseidon::TextureBump::kHeightMapStrength *
+                                             (Poseidon::TextureBump::IsGroundTexture(full)
+                                                  ? Poseidon::TextureBump::kGroundHeightMapBoost
+                                                  : 1.0f)
                                        : Poseidon::TextureBump::StrengthForTexture(full, tex->IsAlpha());
             // (one line per texture, for tuning which ones get relief)
             LOG_INFO(Graphics, "Bump: texture '{}' relief {:.1f}{}", full, tex->_bump,

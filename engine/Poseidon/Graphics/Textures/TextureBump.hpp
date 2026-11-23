@@ -18,4 +18,12 @@ float StrengthForTexture(std::string_view textureName, bool hasAlpha);
 // its name says. One texel's full 0..1 step tilts the surface 8:1.
 inline constexpr float kHeightMapStrength = 8.0f;
 
+// Ground (terrain) textures: their height maps are read this much stronger,
+// so the relief shows at the low, grazing angles the ground is seen at.
+inline constexpr float kGroundHeightMapBoost = 1.75f;
+
+// Whether the texture is ground (corner-coded terrain, grass, field, forest
+// floor, dirt, sand, rock).
+bool IsGroundTexture(std::string_view textureName);
+
 } // namespace Poseidon::TextureBump

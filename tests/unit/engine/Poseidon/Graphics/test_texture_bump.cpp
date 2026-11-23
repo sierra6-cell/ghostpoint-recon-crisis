@@ -39,3 +39,15 @@ TEST_CASE("Paint, faces, sky and see-through stay flat", "[Graphics][TextureBump
     CHECK(StrengthForTexture("#pip", false) == 0);
     CHECK(StrengthForTexture("", false) == 0);
 }
+
+TEST_CASE("Ground textures are told apart for a stronger height map", "[Graphics][TextureBump]")
+{
+    using namespace Poseidon::TextureBump;
+    CHECK(IsGroundTexture("data\\trava.paa"));
+    CHECK(IsGroundTexture("eden\\tn.paa"));
+    CHECK(IsGroundTexture("eden\\skala_piskovec2.paa"));
+    CHECK_FALSE(IsGroundTexture("data\\t72_body.paa"));
+    CHECK_FALSE(IsGroundTexture("data\\hospoda.paa"));
+    CHECK_FALSE(IsGroundTexture(""));
+    CHECK(kHeightMapStrength * kGroundHeightMapBoost > kHeightMapStrength);
+}

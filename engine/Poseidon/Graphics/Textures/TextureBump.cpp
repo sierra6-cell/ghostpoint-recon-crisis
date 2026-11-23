@@ -100,4 +100,26 @@ float StrengthForTexture(std::string_view textureName, bool hasAlpha)
     return 2.5f;
 }
 
+bool IsGroundTexture(std::string_view textureName)
+{
+    std::string name(textureName);
+    for (char& c : name)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    const size_t slash = name.find_last_of("\\/");
+    if (slash != std::string::npos)
+    {
+        name = name.substr(slash + 1);
+    }
+    const size_t dot = name.find_last_of('.');
+    if (dot != std::string::npos)
+    {
+        name = name.substr(0, dot);
+    }
+    return !name.empty() && (CornerCodedGround(name) || HasAny(name, {"trava", "grass", "pole", "field", "les", "forest",
+                                                                     "hlina", "dirt", "pisek", "sand", "skal", "rock",
+                                                                     "kamen", "stone"}));
+}
+
 } // namespace Poseidon::TextureBump
