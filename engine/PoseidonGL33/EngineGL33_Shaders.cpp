@@ -435,7 +435,7 @@ void main() {
     // metal on guns: a sun glint and a sheen of the sky at grazing angles,
     // only where the texture is dark and grey (blued or parkerised steel,
     // black finish), not wood, paint or cloth; glass glints all over
-    if (bumpCtl.z > 0.0 && dot(vSunCol, vSunCol) > 0.0 && thermal.y < 0.5) { // (not seen through the FLIR)
+    if (bumpCtl.z > 0.0 && dot(vWorldRel, vWorldRel) > 0.0 && thermal.y < 0.5) { // (not seen through the FLIR)
         vec3 tc = texture(tex0, vUV0).rgb;
         float mx = max(tc.r, max(tc.g, tc.b));
         float sat = (mx - min(tc.r, min(tc.g, tc.b))) / max(mx, 1e-3);
@@ -445,7 +445,9 @@ void main() {
         if (bumpCtl.z > 1.5) {
             // glass (bumpCtl.z = 2): all of it, a small hard glint, the sky at grazing angles
             float glint = pow(nh, 90.0) * 4.0 + pow(nh, 16.0) * 0.5; // wide enough to catch in play
-            vec3 refl = vSunCol * (sunVis * glint) + vColor.rgb * (0.08 + fres * 0.6);
+            // (glass materials often have no diffuse: the daylight comes from the sky's level then)
+            vec3 glassSun = max(vSunCol, vec3(clamp(dot(vColor.rgb, vec3(0.333)) * 2.5, 0.0, 1.0)));
+            vec3 refl = glassSun * (sunVis * glint) + vColor.rgb * (0.08 + fres * 0.6);
             r0.rgb += refl;
             r0.a = clamp(r0.a + dot(refl, vec3(0.33)), 0.0, 1.0); // seen on clear glass too
         } else {
@@ -2296,7 +2298,7 @@ void EngineGL33::ApplyGammaPass()
 // night vision and the FLIR (they have their own look).
 
 // how strong the sun shafts are (x sun colour, x how well the sun is placed)
-static constexpr float kSunShaftStrength = 0.6f;
+static constexpr float kSunShaftStrength = 1.0f;
 
 static const char* s_psGradeBrightGLSL = R"(#version 330 core
 in vec2 vUV;
@@ -2593,7 +2595,7 @@ void EngineGL33::ApplySceneGrade()
     {
         LightSun* sun = GScene->MainLight();
         const Camera* cam = GScene->GetCamera();
-        const Vector3 toSun = -sun->SunDirection();
+        const Vector3 toSun = sun->SunDirection(); // (points at the sun; the flare's -lightDir is the light's travel)
         const float z = toSun.DotProduct(cam->Direction());
         if (z > 0.05f && toSun.Y() > -0.03f)
         {
