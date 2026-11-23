@@ -2060,4 +2060,52 @@ void LODShape::ChangeShape(int level, Shape* shape)
     }
 }
 
+// Some converted models (all the Ghost Recon soldiers and weapons) come with
+// their normals reversed against the engine's convention (which points them
+// into the body; the renderer turns them out), so the sun lit the side facing
+// away from it. Each graphic LOD is checked: if most normals point away from
+// the LOD's centre the model is reversed and they are turned round. Idempotent
+// (a model shared by several types is flipped once) and leaves correct models
+// alone.
+void FixReversedNormals(LODShape* lShape, const char* what)
+{
+    if (!lShape)
+        return;
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        if (lShape->Resolution(l) >= 900.0f) // graphic LODs only (not shadow, geometry, memory...)
+            continue;
+        Shape* shape = lShape->Level(l);
+        if (!shape || shape->NPos() < 8)
+            continue;
+        const int n = shape->NPos();
+        Vector3 c(0, 0, 0);
+        for (int i = 0; i < n; i++)
+            c += shape->Pos(i);
+        c = c * (1.0f / n);
+        int outward = 0, counted = 0;
+        for (int i = 0; i < n; i++)
+        {
+            const Vector3 d = shape->Pos(i) - c;
+            const float k = d.DotProduct(shape->Norm(i));
+            if (k > 1e-4f)
+                outward++, counted++;
+            else if (k < -1e-4f)
+                counted++;
+        }
+        if (counted < 8 || outward * 10 < counted * 7) // flip only when clearly reversed (70%+)
+            continue;
+        if (shape->OriginalPosValid())
+        {
+            shape->RestoreOriginalPos();
+            shape->ClearOriginalPos();
+        }
+        for (int i = 0; i < n; i++)
+            shape->SetNorm(i) = -shape->Norm(i);
+        shape->InvalidateBuffer();
+        LOG_INFO(Graphics, "{} model '{}' LOD {}: normals reversed ({}% outward), turned round", what,
+                 (const char*)lShape->GetName(), l, outward * 100 / counted);
+    }
+}
+
 } // namespace Poseidon

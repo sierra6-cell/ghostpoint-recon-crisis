@@ -1074,4 +1074,8 @@ class ShapeBank
 };
 
 extern ShapeBank Shapes;
+
+/// Turns round a model's normals when its graphic LODs have them reversed
+/// (70%+ pointing away from the centre); `what` names it in the log.
+void FixReversedNormals(LODShape* lShape, const char* what);
 } // namespace Poseidon
