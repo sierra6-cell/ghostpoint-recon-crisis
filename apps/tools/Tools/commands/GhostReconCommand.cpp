@@ -11983,16 +11983,54 @@ void ApplyRecut(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, co
             vs >> a[0] >> a[1] >> a[2] >> a[3] >> a[4];
             // (the export's x, z, y: the model's x, y, z; its v flipped)
             const std::array<float, 5> m{a[0], a[2], a[1], a[3], 1 - a[4]};
+            // (a corner twice over, one after the other: once; Yev 11-22, an
+            // n-gon of five corners, two of them the same)
+            if (!face.corners.empty() && std::fabs(face.corners.back()[0] - m[0]) + std::fabs(face.corners.back()[1] - m[1]) +
+                                                 std::fabs(face.corners.back()[2] - m[2]) < 0.001f)
+            {
+                continue;
+            }
             face.corners.push_back(m);
             const int p = findPoint(m[0], m[1], m[2]);
             face.matched = face.matched && p >= 0;
             face.points.push_back(p);
         }
-        if (face.matched)
+        if (face.corners.size() > 1 && std::fabs(face.corners.back()[0] - face.corners[0][0]) +
+                                               std::fabs(face.corners.back()[1] - face.corners[0][1]) +
+                                               std::fabs(face.corners.back()[2] - face.corners[0][2]) < 0.001f)
         {
-            inEdit.insert(keyOf(face.points));
+            face.corners.pop_back();
+            face.points.pop_back();
         }
-        edited.push_back(std::move(face));
+        // (more than four corners: a fan of triangles)
+        std::vector<EditedFace> pieces;
+        if (face.corners.size() > 4)
+        {
+            for (size_t k = 1; k + 1 < face.corners.size(); k++)
+            {
+                EditedFace t;
+                t.texture = face.texture;
+                for (const size_t c : {size_t(0), k, k + 1})
+                {
+                    t.corners.push_back(face.corners[c]);
+                    t.points.push_back(face.points[c]);
+                    t.matched = t.matched && face.points[c] >= 0;
+                }
+                pieces.push_back(std::move(t));
+            }
+        }
+        else
+        {
+            pieces.push_back(std::move(face));
+        }
+        for (auto& piece : pieces)
+        {
+            if (piece.matched)
+            {
+                inEdit.insert(keyOf(piece.points));
+            }
+            edited.push_back(std::move(piece));
+        }
     }
     if (std::getenv("GPDBG_RECUT"))
     {
