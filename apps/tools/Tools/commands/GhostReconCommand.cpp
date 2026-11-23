@@ -25697,15 +25697,21 @@ void SetupMod(CLI::App& gr)
                     // about 50 m, its burst big enough to blaze up into fire and smoke
                     // (GBigBlast); out to 22 km, flights to two minutes
                     // (Yev 11-22: bigger, thrown up more, harder on armour)
+                    // (Yev 11-22, later: a smaller flash, but a lot of dust round it and a
+                    // column of it high into the air)
                     stock << "\tclass GR_M795HE: GR_M821HE\n\t{\n\t\thit=480;\n\t\tindirectHit=320;\n"
-                             "\t\tindirectHitRange=30;\n\t\tminRange=400;\n\t\texplosionScale=4.5;\n"
+                             "\t\tindirectHitRange=30;\n\t\tminRange=400;\n\t\texplosionScale=2.2;\n"
+                             "\t\tburstDust=\"GR_ArtyColumn\";\n\t\tburstDustRing=\"GR_ArtyRing\";\n"
+                             "\t\tburstDustRingCount=10;\n\t\tburstDustRingRadius=9;\n"
                              "\t\tmidRange=10000;\n\t\tmaxRange=22000;\n\t\ttimeToLive=130;\n\t\tcost=1500;\n"
                              "\t\tsoundHit[]={\"Explosions\\expl4\",316,1};\n\t};\n"
                              "\tclass GR_M795HEPX: GR_M795HE\n\t{\n\t\tproximityFuze=5;\n\t};\n"
                              // (the D-30's OF-462, 3.6 kg of TNT: a man in the open killed
                              // out to about 40 m; out to 15.4 km)
                              "\tclass GR_OF462HE: GR_O832HE\n\t{\n\t\thit=340;\n\t\tindirectHit=230;\n"
-                             "\t\tindirectHitRange=24;\n\t\tminRange=300;\n\t\texplosionScale=3.7;\n"
+                             "\t\tindirectHitRange=24;\n\t\tminRange=300;\n\t\texplosionScale=1.9;\n"
+                             "\t\tburstDust=\"GR_ArtyColumn\";\n\t\tburstDustRing=\"GR_ArtyRing\";\n"
+                             "\t\tburstDustRingCount=8;\n\t\tburstDustRingRadius=7;\n"
                              "\t\tmidRange=8000;\n\t\tmaxRange=15400;\n\t\ttimeToLive=100;\n\t\tcost=900;\n"
                              "\t\tsoundHit[]={\"Explosions\\expl4\",250,1};\n\t};\n";
                     // the helicopters' decoy flares (Helicopter::DropFlares): thrown clear,
@@ -25796,6 +25802,27 @@ void SetupMod(CLI::App& gr)
                              "\t\t\tout=0;\n"
                              "\t\t};\n"
                              "\t};\n";
+                    // (the artillery's: a small flash, a column of dust thrown high into
+                    // the air from where it burst, GR_ArtyColumn, and the ground round
+                    // it kicked up, GR_ArtyRing puffs in a ring; Yev 11-22)
+                    auto artyDust = [&](const char* name, float smokeTime, float interval, float duration, float size,
+                                        float growUp, float fadeOut, float accY, float minY, float maxY)
+                    {
+                        stock << "\tclass " << name << ": SmokeShell\n\t{\n\t\tmodel=\"empty\";\n\t\tsmokeTime=" << smokeTime
+                              << ";\n\t\thit=0;\n\t\tindirectHit=0;\n\t\tsmokeColor[]={0.44,0.40,0.33,0};\n"
+                              << "\t\tclass Smoke\n\t\t{\n\t\t\tinterval=" << interval << ";\n\t\t\tcloudletDuration=" << duration
+                              << ";\n\t\t\tcloudletAnimPeriod=1;\n\t\t\tcloudletSize=" << size
+                              << ";\n\t\t\tcloudletAlpha=0.85;\n\t\t\tcloudletGrowUp=" << growUp
+                              << ";\n\t\t\tcloudletFadeIn=0;\n\t\t\tcloudletFadeOut=" << fadeOut << ";\n\t\t\tcloudletAccY=" << accY
+                              << ";\n\t\t\tcloudletMinYSpeed=" << minY << ";\n\t\t\tcloudletMaxYSpeed=" << maxY
+                              << ";\n\t\t\tcloudletShape=\"cl_basic\";\n\t\t\tcloudletColor[]={0.44,0.40,0.33,0};\n"
+                              << "\t\t\tinitT=0;\n\t\t\tdeltaT=0;\n\t\t\tclass Table\n\t\t\t{\n\t\t\t\tclass T1\n\t\t\t\t{\n"
+                              << "\t\t\t\t\tmaxT=0;\n\t\t\t\t\tcolor[]={0.44,0.40,0.33,1};\n\t\t\t\t};\n\t\t\t};\n"
+                              << "\t\t\tdensity=1;\n\t\t\tsize=4;\n\t\t\tinitYSpeed=7;\n\t\t\ttimeToLive=1.0;\n"
+                              << "\t\t\tin=0;\n\t\t\tout=0;\n\t\t};\n\t};\n";
+                    };
+                    artyDust("GR_ArtyColumn", 1.6f, 0.01f, 7.0f, 3.5f, 3.0f, 9.0f, -0.35f, 12.0f, 38.0f);
+                    artyDust("GR_ArtyRing", 2.0f, 0.03f, 8.0f, 4.0f, 3.2f, 9.0f, -0.05f, 0.0f, 4.0f);
                     for (const char* smoke : {"GR_M819Smoke", "GR_D832Smoke"})
                     {
                         stock << "\tclass " << smoke << ": SmokeShell\n\t{\n\t\tmodel=\"mortarShell\";\n"

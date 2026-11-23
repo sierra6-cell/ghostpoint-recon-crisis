@@ -379,6 +379,34 @@ static void SpawnBurstDust(EntityAI* parent, const AmmoType* type, Vector3Par po
     puff->SetTransform(at);
     puff->SetSpeed(VZero);
     GLOB_WORLD->AddFastVehicle(puff);
+    // (a shell's burst kicking dust up all round it, not at its middle alone:
+    // burstDustRing, its count and radius; Yev 11-22, the artillery's)
+    const ParamEntry& par = type->GetParamEntry();
+    const ParamEntry* ring = par.FindEntry("burstDustRing");
+    if (!ring)
+    {
+        return;
+    }
+    Ref<VehicleNonAIType> rt = VehicleTypes.New(RStringB(*ring));
+    const AmmoType* ringCloud = dynamic_cast<AmmoType*>(rt.GetRef());
+    const int count = par.FindEntry("burstDustRingCount") ? static_cast<int>(par >> "burstDustRingCount") : 8;
+    const float radius = par.FindEntry("burstDustRingRadius") ? static_cast<float>(par >> "burstDustRingRadius") : 6.0f;
+    for (int i = 0; ringCloud && i < count; i++)
+    {
+        const float a = 6.2831853f * (i + GRandGen.RandomValue() * 0.6f) / count;
+        const float r = radius * (0.6f + 0.5f * GRandGen.RandomValue());
+        const float x = pos.X() + std::cos(a) * r, z = pos.Z() + std::sin(a) * r;
+        Shot* side = NewShot(parent, ringCloud, nullptr);
+        if (!side)
+        {
+            continue;
+        }
+        Matrix4 where(MIdentity);
+        where.SetPosition(Vector3(x, GLandscape->SurfaceYAboveWater(x, z) + 0.2f, z));
+        side->SetTransform(where);
+        side->SetSpeed(VZero);
+        GLOB_WORLD->AddFastVehicle(side);
+    }
 }
 const float MaxExplosion = 1;
 
