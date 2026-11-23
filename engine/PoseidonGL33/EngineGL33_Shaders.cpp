@@ -2178,7 +2178,7 @@ void EngineGL33::ApplyGammaPass()
 // night vision and the FLIR (they have their own look).
 
 // how strong the sun shafts are (x sun colour, x how well the sun is placed)
-static constexpr float kSunShaftStrength = 1.5f;
+static constexpr float kSunShaftStrength = 1.1f;
 
 static const char* s_psGradeBrightGLSL = R"(#version 330 core
 in vec2 vUV;
@@ -2475,7 +2475,7 @@ void EngineGL33::ApplySceneGrade()
     {
         LightSun* sun = GScene->MainLight();
         const Camera* cam = GScene->GetCamera();
-        const Vector3 toSun = sun->SunDirection(); // (points at the sun; the flare's -lightDir is the light's travel)
+        const Vector3 toSun = -sun->SunDirection(); // (SunDirection is the light's travel, away from the sun; measured on the PC)
         const float z = toSun.DotProduct(cam->Direction());
         if (z > 0.05f && toSun.Y() > -0.03f)
         {
@@ -2491,7 +2491,7 @@ void EngineGL33::ApplySceneGrade()
     }
     // strength, brightness threshold, decay per step; GHOSTPOINT_SHAFTS="s,t,d"
     // overrides them for tuning (read once)
-    static float shaftTune[3] = {kSunShaftStrength, 0.35f, 0.97f};
+    static float shaftTune[3] = {kSunShaftStrength, 0.35f, 0.96f};
     static const bool shaftTuneRead = [] {
         if (const char* e = std::getenv("GHOSTPOINT_SHAFTS"))
             std::sscanf(e, "%f,%f,%f", &shaftTune[0], &shaftTune[1], &shaftTune[2]);
