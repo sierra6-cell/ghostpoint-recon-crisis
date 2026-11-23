@@ -3531,7 +3531,7 @@ bool Transport::PredictRocketImpact(int weapon, Vector3& impact, float atRange, 
     }
     const AmmoType& ammo = *mode->_ammo;
     const bool rocket = ammo._simulation == AmmoShotMissile;
-    Vector3 dir = rocket ? Direction() : GetWeaponDirection(weapon);
+    Vector3 dir = GetWeaponDirection(weapon); // (a rocket: its pods' angle, rocketPitch)
     if (dir.SquareSize() < 0.5f)
     {
         dir = Direction();
@@ -4158,7 +4158,14 @@ bool Transport::SeekerDirection(Vector3& dir) const
     const float az = std::atan2(m.X(), m.Z()), el = std::atan2(m.Y(), std::hypot(m.X(), m.Z()));
     float restHeading = 0, restDive = 0, restFov = 0;
     InitVirtual(CamInternal, restHeading, restDive, restFov);
-    const float laz = az - restHeading, lel = el + restDive;
+    // (its rest some degrees under the aircraft's axis, where a dive puts the
+    // target: pilotSightLockDown, 6 by default; Yev 11-22, it looked too high)
+    float down = 6;
+    if (const ParamEntry* entry = Type()->_par->FindEntry("pilotSightLockDown"))
+    {
+        down = *entry;
+    }
+    const float laz = az - restHeading, lel = el + restDive - down * (H_PI / 180);
     dir = DirectionModelToWorld(Vector3(std::sin(laz) * std::cos(lel), std::sin(lel), std::cos(laz) * std::cos(lel)));
     return true;
 }
@@ -4509,6 +4516,27 @@ void Transport::DrawAH1Hud(const Camera& cam, float w, float h, float mil, ToScr
             }
         }
     }
+    // the target locked (the gunner's sight held on it): a diamond over it,
+    // stopped at the glass's edge under the X (Yev 11-22)
+    const Target* fireTarget = GetFireTarget();
+    if (_sightTrack || (towMode && fireTarget && fireTarget->idExact))
+    {
+        const Vector3 at = _sightTrack ? (_sightTarget ? _sightTarget->AimingPosition() : _sightTrackPoint)
+                                       : fireTarget->idExact->AimingPosition();
+        float tx, ty;
+        if (toScreen(at, tx, ty))
+        {
+            const bool stopped = pin(tx, ty);
+            line(tx, ty, 0, -14, 14, 0);
+            line(tx, ty, 14, 0, 0, 14);
+            line(tx, ty, 0, 14, -14, 0);
+            line(tx, ty, -14, 0, 0, -14);
+            if (stopped)
+            {
+                cross(tx, ty);
+            }
+        }
+    }
 }
 
 // The Mi-24's pilot's gunsight (pilotSight), drawn while he looks out of the
@@ -4772,9 +4800,7 @@ void Transport::DrawPilotSight()
         {
             rockets = -1;
         }
-        // (the missile's mark also while the gunner has a target for it, his
-        // weapon what it may: the missiles are his, Yev 11-22)
-        if (missiles != selected && !(_gunner && GetFireTarget()))
+        if (missiles != selected)
         {
             missiles = -1;
         }
@@ -4820,7 +4846,17 @@ void Transport::DrawPilotSight()
         // else his target, else where his sight (the turret's gun) looks
         Vector3 aim, from, sight;
         const Target* target = GetFireTarget();
-        if (MissileSight(from, sight))
+        // (first the target locked: the cross on it, not on the nose; Yev 11-22,
+        // it stayed in the middle when the pilot flew the missile)
+        if (_sightTrack)
+        {
+            aim = _sightTarget ? _sightTarget->AimingPosition() : _sightTrackPoint;
+        }
+        else if (target && target->idExact && !(Gunner() && Gunner()->QIsManual()))
+        {
+            aim = target->idExact->AimingPosition();
+        }
+        else if (MissileSight(from, sight))
         {
             aim = from + sight * 2000;
         }
@@ -5381,22 +5417,70 @@ void Transport::DrawIhadss()
         const AmmoType* ammo = mode ? mode->_ammo : nullptr;
         const Magazine* magazine = slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
         const char* weapon = "PGUN";
-        if (ammo && ammo->_simulation == AmmoShotRocket)
+        // (rockets load as unguided missiles: Yev 11-22, the Hydras showed no pip)
+        const bool guided = ammo && (ammo->manualControl || ammo->irLock || ammo->laserLock || ammo->maxControlRange > 0);
+        const bool rockets = ammo && (ammo->_simulation == AmmoShotRocket || (ammo->_simulation == AmmoShotMissile && !guided));
+        // (a pip: a small circle with a dot, where the round will come down)
+        auto pip = [&](float x, float y, float r)
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                const float a0 = 6.2831853f * i / 12, a1 = 6.2831853f * (i + 1) / 12;
+                line(x + std::cos(a0) * r, y + std::sin(a0) * r, x + std::cos(a1) * r, y + std::sin(a1) * r);
+            }
+            line(x - 1, y, x + 1, y);
+        };
+        if (rockets)
         {
             weapon = "PRKT";
             float nx, ny;
-            if (project(cam.Position() + Direction() * 1000.0f, nx, ny))
+            if (project(cam.Position() + GetWeaponDirection(slot) * 1000.0f, nx, ny))
             {
                 const float half = 16 * u;
                 line(nx, ny - half, nx, ny + half);
                 line(nx - 6 * u, ny - half, nx + 6 * u, ny - half);
                 line(nx - 6 * u, ny + half, nx + 6 * u, ny + half);
             }
+            // (where they would come down now)
+            Vector3 impact;
+            if (PredictRocketImpact(slot, impact) && project(impact, nx, ny))
+            {
+                pip(nx, ny, 7 * u);
+            }
+        }
+        else if (ammo && ammo->_simulation != AmmoShotMissile)
+        {
+            // the gun's pip: where its rounds come down (the ground along the
+            // gun), else 1000 m along it
+            Vector3 impact;
+            float gx, gy;
+            const bool down = PredictRocketImpact(slot, impact) && impact.Distance(Position()) < 4000;
+            if (project(down ? impact : PositionModelToWorld(GetWeaponPoint(slot)) + GetWeaponDirection(slot) * 1000.0f, gx, gy))
+            {
+                pip(gx, gy, 5 * u);
+                line(gx - 10 * u, gy, gx - 6 * u, gy);
+                line(gx + 6 * u, gy, gx + 10 * u, gy);
+            }
         }
         else if (ammo && ammo->_simulation == AmmoShotMissile)
         {
             weapon = "PMSL";
-            const bool locked = _sightTrack;
+            // (locked: the sight held on it, or the missile's own lock, the
+            // Longbow's radar Hellfire's: a diamond over the target)
+            const Target* locked0 = GetFireTarget();
+            const bool locked = _sightTrack || (locked0 && locked0->idExact);
+            if (!_sightTrack && locked0 && locked0->idExact)
+            {
+                float lx, ly;
+                if (project(locked0->idExact->AimingPosition(), lx, ly))
+                {
+                    const float d = 12 * u;
+                    line(lx, ly - d, lx + d, ly);
+                    line(lx + d, ly, lx, ly + d);
+                    line(lx, ly + d, lx - d, ly);
+                    line(lx - d, ly, lx, ly - d);
+                }
+            }
             const Vector3 look = DirectionWorldToModel(cam.Direction()).Normalized();
             const bool inside = std::fabs(std::atan2(look.X(), look.Z())) < 20.0f * (H_PI / 180.0f);
             const float bw2 = (locked ? 40 : 22) * u, bh2 = (locked ? 30 : 16) * u;

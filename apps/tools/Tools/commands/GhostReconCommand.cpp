@@ -26179,8 +26179,8 @@ void SetupMod(CLI::App& gr)
                         {
                             final << "\tclass GR_AH64D_LB: GR_AH64D\n\t{\n\t\tdisplayName=\"AH-64D Longbow\";\n"
                                      "\t\tmodel=\"gr_ah64d_lb\";\n\t\tfcr=8000;\n\t\tcost=4000000;\n"
-                                     "\t\tweapons[]={\"MachineGun30\",\"GR_HellfireLLauncher\",\"ZuniLauncher38\"};\n"
-                                     "\t\tmagazines[]={\"MachineGun30\",\"GR_HellfireLLauncher\",\"ZuniLauncher38\"};\n\t};\n";
+                                     "\t\tweapons[]={\"MachineGun30\",\"GR_HellfireLLauncher\"};\n"
+                                     "\t\tmagazines[]={\"MachineGun30\",\"GR_HellfireLLauncher\"};\n\t};\n";
                         }
                         // the Mi-24's pilot's gunsight: its fixed reticle, the rockets' moving
                         // one, the gunner's missile's, a tone once laid on it (pilotSight:
@@ -26243,8 +26243,9 @@ void SetupMod(CLI::App& gr)
                         // Transport::DrawAH1Hud), on the HUD's glass in its cockpit
                         final << "\tclass Cobra: Helicopter\n\t{\n\t\tpilotSight=3;\n"
                                  // (its gunner's TSU: drawn (fireControl 13), 2x and 13x, the
-                                 // AH-1F's laser)
-                                 "\t\tfireControl=13;\n\t\tlaserRangeMax=8000;\n"
+                                 // AH-1F's laser; its rockets' pods angled 3 degrees down,
+                                 // Yev 11-22: they came down above its HUD)
+                                 "\t\tfireControl=13;\n\t\tlaserRangeMax=8000;\n\t\trocketPitch=3;\n"
                                  "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.35;\n\t\t\tminFov=0.054;\n\t\t\tmaxFov=0.35;\n\t\t\tdiscreteZoom=1;\n\t\t};\n"
                                  "\t\tpilotSightGlass=\"data\\cobra_kokpit_huds.paa\";\n\t};\n";
                         // the OH-58's: a thermal sight too, and the gunner's screen in the
@@ -26554,10 +26555,10 @@ void SetupMod(CLI::App& gr)
                                  "\t\tinitSpeed=80;\n\t\tmagazineReloadTime=20;\n"
                                  "\t\treloadTime=0.5;\n\t\tdisplayName=\"TOW\";\n\t\tdisplayNameMagazine=\"TOW\";\n"
                                  "\t\tshortNameMagazine=\"TOW\";\n\t\tcost=20000;\n\t};\n"
-                                 // (the Longbow's: eight AGM-114L, locked on, fired and forgotten)
+                                 // (the Longbow's: sixteen AGM-114L (its rocket pods off, Yev 11-22), locked on, fired and forgotten)
                                  "\tclass GR_HellfireLLauncher: HellfireLauncher\n\t{\n\t\tammo=\"GR_HellfireL\";\n"
                                  "\t\tdisplayName=\"AGM-114L Hellfire\";\n\t\tdisplayNameMagazine=\"AGM-114L\";\n"
-                                 "\t\tshortNameMagazine=\"Hellfire L\";\n\t\tcount=8;\n\t\tcanLock=2;\n\t};\n"
+                                 "\t\tshortNameMagazine=\"Hellfire L\";\n\t\tcount=16;\n\t\tcanLock=2;\n\t};\n"
                                  // (the T-55's D-10T2S and its 43 rounds, each its own
                                  // flight: the 3BM8 APDS fast and flat, about 1,300 m/s at
                                  // 1 km; the 3BK5M HEAT and the OF-412 at 900, slowing more,

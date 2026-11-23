@@ -1089,6 +1089,29 @@ void World::UpdateMapScreen(EntityAI* vehicle, bool show)
                 marks.insert(marks.end(), {mu, mv, static_cast<float>(m.kind), static_cast<float>(m.side)});
             }
         }
+        // (the target locked, the Longbow's radar Hellfire's or the sight held
+        // on it: a box round it, Yev 11-22)
+        {
+            const EntityAI* locked = vehicle->SightTarget();
+            if (!locked)
+            {
+                const Target* t = vehicle->GetFireTarget();
+                locked = t ? t->idExact.GetLink() : nullptr;
+            }
+            if (locked && _mapArea[2] > _mapArea[0] && _mapArea[3] > _mapArea[1])
+            {
+                const float mu = (locked->Position().X() - _mapArea[0]) / (_mapArea[2] - _mapArea[0]);
+                const float mv = (locked->Position().Z() - _mapArea[1]) / (_mapArea[3] - _mapArea[1]);
+                if (mu >= 0 && mv >= 0 && mu <= 1 && mv <= 1)
+                {
+                    if (marks.size() >= 4 * 32)
+                    {
+                        marks.resize(4 * 31);
+                    }
+                    marks.insert(marks.end(), {mu, mv, 0.0f, 2.0f});
+                }
+            }
+        }
         GEngine->SetMapMarks(marks.data(), static_cast<int>(marks.size() / 4));
     }
     const Vector3 pos = vehicle->Position();

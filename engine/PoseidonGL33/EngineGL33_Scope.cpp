@@ -630,6 +630,17 @@ out vec4 fragColor;
 // artillery a dot); vec4(colour, coverage)
 vec4 natoSymbol(vec2 q, float px, float kind, float side)
 {
+    // (the target locked, the Longbow's Hellfire's: a yellow box round it, a cross in it;
+    // side 2, Yev 11-22)
+    if (side > 1.5)
+    {
+        float box = max(abs(q.x), abs(q.y)) / 1.8;
+        if (box > 1.0 + px)
+            return vec4(0.0);
+        if (box > 0.86 || (min(abs(q.x), abs(q.y)) < 0.1 + px && max(abs(q.x), abs(q.y)) < 0.6))
+            return vec4(1.0, 0.85, 0.1, 1.0);
+        return vec4(0.0);
+    }
     bool enemy = side > 0.5;
     float inside = enemy ? (abs(q.x) / 1.4 + abs(q.y) / 1.4) : max(abs(q.x) / 1.5, abs(q.y));
     float edge = enemy ? 0.14 : 0.12;

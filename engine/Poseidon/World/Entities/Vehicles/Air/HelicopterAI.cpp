@@ -169,6 +169,15 @@ Vector3 HelicopterAuto::GetWeaponDirection(int weapon) const
     }
     if (mode->_ammo->_simulation == AmmoShotMissile)
     {
+        // (unguided rockets: their pods angled down, config rocketPitch, degrees;
+        // the AH-1's, Yev 11-22: they came down above its HUD)
+        const AmmoType& ammo = *mode->_ammo;
+        const bool guided = ammo.manualControl || ammo.irLock || ammo.laserLock || ammo.maxControlRange > 0;
+        if (const ParamEntry* pitch = Type()->_par->FindEntry("rocketPitch"); pitch && !guided)
+        {
+            const float a = static_cast<float>(*pitch) * (H_PI / 180);
+            return (Direction() * std::cos(a) - DirectionUp() * std::sin(a)).Normalized();
+        }
         return Direction();
     }
     else if (mode->_ammo->_simulation == AmmoShotRocket)
@@ -979,7 +988,7 @@ bool HelicopterAuto::FireWeapon(int weapon, TargetType* target)
         {
             _rocketLRToggle = !_rocketLRToggle;
             Vector3Val pos = (_rocketLRToggle ? Type()->_rocketLPos : Type()->_rocketRPos);
-            fired = FireMissile(weapon, pos, VForward, Vector3(0, 0, aInfo->_initSpeed), target);
+            fired = FireMissile(weapon, pos, DirectionWorldToModel(GetWeaponDirection(weapon)), DirectionWorldToModel(GetWeaponDirection(weapon)) * aInfo->_initSpeed, target);
         }
         break;
         case AmmoShotMissile:
@@ -1000,7 +1009,7 @@ bool HelicopterAuto::FireWeapon(int weapon, TargetType* target)
             {
                 for (int i = 0; i < Type()->_rocketPods.Size(); i++)
                 {
-                    fired = FireMissile(weapon, Type()->_rocketPods[i], VForward, Vector3(0, 0, aInfo->_initSpeed), target) ||
+                    fired = FireMissile(weapon, Type()->_rocketPods[i], DirectionWorldToModel(GetWeaponDirection(weapon)), DirectionWorldToModel(GetWeaponDirection(weapon)) * aInfo->_initSpeed, target) ||
                             fired;
                 }
                 break;
@@ -1014,7 +1023,7 @@ bool HelicopterAuto::FireWeapon(int weapon, TargetType* target)
             {
                 pos = (_missileLRToggle ? Type()->_missileLPos : Type()->_missileRPos);
             }
-            fired = FireMissile(weapon, pos, VForward, Vector3(0, 0, aInfo->_initSpeed), target);
+            fired = FireMissile(weapon, pos, DirectionWorldToModel(GetWeaponDirection(weapon)), DirectionWorldToModel(GetWeaponDirection(weapon)) * aInfo->_initSpeed, target);
         }
         break;
         case AmmoShotBullet:
