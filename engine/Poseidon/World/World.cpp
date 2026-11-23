@@ -1150,7 +1150,9 @@ void World::ShakeFromShot(const EntityAI* shooter, const AmmoType* ammo)
     // strong as one round's, not piling up shot on shot: the Vulcan's)
     if (ammo->_simulation == AmmoShotBullet)
     {
-        _shake = std::max(_shake, amount * 0.2f);
+        // (a heavy machine gun, 12.7 mm and up, mounted: shaking his view
+        // as it hammers, Yev 11-22: the HMMWV M2's did not)
+        _shake = std::max(_shake, amount * (ammo->hit >= 12 ? 0.8f : 0.2f));
         return;
     }
     AddShake(amount);

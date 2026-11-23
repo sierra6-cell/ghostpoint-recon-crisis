@@ -26461,6 +26461,14 @@ void SetupMod(CLI::App& gr)
                                      // sights, as the static M2's does: Yev 11-22)
                                      "\t\tgunnerOpticsModel=\"\\gr\\w\\m2hb_sight\";\n\t\tgunnerOpticsWide=1;\n"
                                      "\t\tgunnerOpticsColor[]={1,1,1,1};\n"
+                                     // (its sight raised and lowered as the gun elevates; the
+                                     // static M2's 100-round boxes, their belt running out
+                                     // into the gun: Yev 11-22)
+                                     "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-5;\n\t\t\tmaxAngleX=40;\n"
+                                     "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-150;\n\t\t\tmaxAngleY=150;\n\t\t\tinitFov=0.5;\n"
+                                     "\t\t\tminFov=0.3;\n\t\t\tmaxFov=0.6;\n\t\t};\n"
+                                     "\t\tweapons[]={\"GR_M2HB\"};\n"
+                                     "\t\tmagazines[]={\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\"};\n"
                                   << HmmwvViewGunner << "\t};\n";
                         }
                         if (GHmmwvTowBuilt)

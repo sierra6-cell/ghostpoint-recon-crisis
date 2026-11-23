@@ -844,8 +844,21 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
         {
             Matrix4Val gunTransform = GunTurretTransform();
             Matrix4Val toWorld = Transform() * gunTransform;
-            Vector3Val dir = toWorld.Direction();
+            Vector3 dir = toWorld.Direction();
             Vector3 gunPos(VFastTransform, toWorld, Type()->_turret._pos);
+            // (at the muzzle as the gun turns and elevates, its own memory point
+            // animated: the HMMWV M2's smoke had stayed put, Yev 11-22)
+            if (HasTurret())
+            {
+                const int memory = GetShape()->FindMemoryLevel();
+                const Shape* mem = memory >= 0 ? GetShape()->Level(memory) : nullptr;
+                const int sel = mem ? mem->FindNamedSel("usti hlavne") : -1;
+                if (const int pos = sel >= 0 && mem->NamedSel(sel).Size() > 0 ? mem->NamedSel(sel)[0] : -1; pos >= 0)
+                {
+                    gunPos = PositionModelToWorld(AnimatePoint(memory, pos));
+                    dir = GetWeaponDirection(std::max(SelectedWeapon(), 0));
+                }
+            }
             _mGunClouds.Simulate(gunPos, Speed() * 0.7f + dir * 5.0f, 0.35f, deltaT);
             _mGunFire.Simulate(gunPos, deltaT);
             CancelStop();
