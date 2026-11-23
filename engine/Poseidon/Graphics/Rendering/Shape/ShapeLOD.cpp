@@ -2061,6 +2061,50 @@ void LODShape::ChangeShape(int level, Shape* shape)
     }
 }
 
+namespace
+{
+void TurnGraphicNormalsRound(LODShape* lShape)
+{
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        if (lShape->Resolution(l) >= 900.0f)
+            continue;
+        Shape* shape = lShape->Level(l);
+        if (!shape)
+            continue;
+        if (shape->OriginalPosValid())
+        {
+            shape->RestoreOriginalPos();
+            shape->ClearOriginalPos();
+        }
+        for (int i = 0; i < shape->NPos(); i++)
+            shape->SetNorm(i) = -shape->Norm(i);
+        shape->InvalidateBuffer();
+    }
+}
+} // namespace
+
+// Models known to have reversed normals that the outward test cannot tell
+// (tree crowns of leaf cards measure 26-53% either way): the Nogova
+// conifers, lit on the side away from the sun. Checked by name on load.
+void FixKnownReversedNormals(LODShape* lShape)
+{
+    if (!lShape)
+        return;
+    const char* name = lShape->GetName();
+    if (!name)
+        return;
+    for (const char* family : {"o\\tree\\smrk_", "o\\tree\\les_nw_jehl_", "o\\tree\\dd_borovice"})
+    {
+        if (strstr(name, family))
+        {
+            TurnGraphicNormalsRound(lShape);
+            LOG_INFO(Graphics, "Tree model '{}': known reversed normals, turned round", name);
+            return;
+        }
+    }
+}
+
 // Some converted models (all the Ghost Recon soldiers and weapons) come with
 // their normals reversed against the engine's convention (which points them
 // into the body; the renderer turns them out), so the sun lit the side facing
@@ -2125,22 +2169,7 @@ void FixReversedNormals(LODShape* lShape, const char* what)
         LOG_DEBUG(Graphics, "{} model '{}': normals {}% outward, kept", what, (const char*)lShape->GetName(), pct);
         return;
     }
-    for (int l = 0; l < lShape->NLevels(); l++)
-    {
-        if (lShape->Resolution(l) >= 900.0f)
-            continue;
-        Shape* shape = lShape->Level(l);
-        if (!shape)
-            continue;
-        if (shape->OriginalPosValid())
-        {
-            shape->RestoreOriginalPos();
-            shape->ClearOriginalPos();
-        }
-        for (int i = 0; i < shape->NPos(); i++)
-            shape->SetNorm(i) = -shape->Norm(i);
-        shape->InvalidateBuffer();
-    }
+    TurnGraphicNormalsRound(lShape);
     LOG_INFO(Graphics, "{} model '{}': normals reversed ({}% outward), turned round in every graphic LOD", what,
              (const char*)lShape->GetName(), pct);
 }

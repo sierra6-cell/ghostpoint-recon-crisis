@@ -167,6 +167,13 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
     {
         return 1.0f;
     }
+    // guns without a tell-tale prefix or folder (GR M4/M16, SR-25, Barrett,
+    // 9A-91, PSG-1, DP; stock Carl Gustaf, Dragunov, Strela, Stinger, Shmel)
+    if (HasAny(name, {"m4a1_m16a3_", "other_accessories", "barrett_", "w_9a91", "w_psg", "degtyarev", "cg84mm_",
+                      "dragunov_", "sam_", "stinger_", "shmel_", "_nozka"}))
+    {
+        return 1.0f;
+    }
     for (const char* gun : {"ak4", "ak7", "akm", "aks", "ak_", "m16", "m4_", "m4a", "m60", "m21", "m24", "m240", "m249",
                             "m9", "svd", "pkm", "pk_", "rpk", "rpg", "law_", "m72", "carl", "bizon", "mp5", "g36", "sa80",
                             "glock", "beretta", "tokarev", "uzi", "nsv", "m2_", "dshk", "kord", "m203", "gp25", "xm177",

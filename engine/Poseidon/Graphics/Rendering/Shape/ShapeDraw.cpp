@@ -259,6 +259,7 @@ LODShapeWithShadow* ShapeBank::New(const char* name, bool reversed, bool shadow)
     }
     if (!shape)
         shape = new LODShapeWithShadow();
+    FixKnownReversedNormals(shape);
 
     shape->SetRemarks(shape->Remarks() | remNeeded);
     if (!shadow)
