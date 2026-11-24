@@ -272,6 +272,13 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
     float dist = max(length(worldRel), 0.01);
     vec2 p = worldRel.xz + skyWorld.xy;
     float t = skyWorld.z;
+    // the waterline wanders: the shore is pulled seawards by a smooth,
+    // irregular 0-0.6 m of depth (and laps in and out a little), so the
+    // edge curves instead of following the ground's straight grid lines
+    float wob = 0.5 + 0.3 * sin(dot(p, vec2(0.21, 0.13)) + 1.7 * sin(dot(p, vec2(-0.07, 0.11))))
+                    + 0.2 * sin(dot(p, vec2(-0.37, 0.29)) + 1.2 * sin(p.x * 0.05 + p.y * 0.03));
+    float lap = 0.08 * sin(t * 0.7 + dot(p, vec2(0.05, 0.04)));
+    shallow = clamp(shallow - (0.6 * wob + lap) / 4.0, 0.0, 1.0);
     vec2 slope = vec2(0.0);
     const vec2 dirs[5] = vec2[5](vec2(0.80, 0.60), vec2(0.30, 0.95), vec2(0.97, -0.24), vec2(-0.45, 0.89), vec2(0.62, -0.78));
     const float lens[5] = float[5](23.0, 9.0, 5.3, 2.9, 1.7);
