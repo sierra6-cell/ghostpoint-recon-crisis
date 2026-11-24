@@ -2092,6 +2092,10 @@ bool KnownReversed(const char* name)
     // guns, built from his blends, every face's normal against its winding;
     // box-shaped, the outward test reads them 50-63%, and vehicles aren't
     // tested at all. The handheld M60 and the GR sniper read under 60% too)
+    // (GPDBG_NO_NAME_FLIP: none turned by name, to compare)
+    static const bool off = std::getenv("GPDBG_NO_NAME_FLIP") != nullptr;
+    if (off)
+        return false;
     for (const char* family :
          {"o\\tree\\smrk_", "o\\tree\\les_nw_jehl_", "o\\tree\\dd_borovice", "gr\\w\\law_ext", "gr\\w\\law_col",
           "gr\\w\\carlgustaf84", "gr\\w\\cg_rounds", "\\gr_m1a1", "\\gr_m1a2", "\\gr_m6", "\\gr_t80", "\\gr_brm1",

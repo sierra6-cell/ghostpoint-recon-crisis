@@ -20130,8 +20130,10 @@ std::string M2MediumConfig(bool built, const std::string& optics = "")
             cfg << "\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n";
             // (zoomed as a rifle's iron sights are, a little, not the tank's
             // 0.07 it had inherited: Yev 11-23)
-            cfg << "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.5;\n\t\t\tminFov=0.3;\n"
-                   "\t\t\tmaxFov=0.5;\n\t\t};\n";
+            // (written out whole: ViewOpticsBase is not in scope in gr's config)
+            cfg << "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+                   "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.5;\n"
+                   "\t\t\tminFov=0.3;\n\t\t\tmaxFov=0.5;\n\t\t};\n";
         }
     }
     cfg << "\t};\n";
