@@ -18816,7 +18816,10 @@ const char* ArmourPenetrationAmmo =
     // (the Longbow's AGM-114L: its own radar seeker, fire and forget, locked on
     // before launch, out to 8 km)
     "\tclass GR_HellfireL: Hellfire\n\t{\n\t\tirLock=1;\n\t\tlaserLock=0;\n\t\tmaxControlRange=9000;\n"
-    "\t\ttimeToLive=45;\n\t\tarmourPenetration=800;\n\t};\n"
+    "\t\ttimeToLive=45;\n\t\tarmourPenetration=800;\n"
+    // (its missiles on the launchers, as the stock Apache's: the base Hellfire
+    // has no model to hang there, so the Longbow's rails stood empty; Yev 11-24)
+    "\t\tproxyShape=\"\\Apac\\Hellfire_proxy\";\n\t};\n"
     "\tclass Maverick: Hellfire\n\t{\n\t\tarmourPenetration=900;\n\t};\n"
     "\tclass Ch29T: Maverick\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=150;\n\t\tblastPenetration=40;\n\t};\n"
     // the grenades and mortar bombs: high explosive (the 40 mm's, the hand
@@ -26820,7 +26823,10 @@ void SetupMod(CLI::App& gr)
                                  // locked, else the sight held on the ground there, as the A-10's)
                                  // (its missile guided by the sight: off its target once the lock
                                  // is let go; V locks too; Yev 11-24)
-                                 "\t\tpilotSightLock=1;\n\t\tmissileNeedsLock=1;\n\t\tpilotSightLockOnOptics=1;\n\t};\n"
+                                 "\t\tpilotSightLock=1;\n\t\tmissileNeedsLock=1;\n\t\tpilotSightLockOnOptics=1;\n"
+                                 // (its roll gentler: the addon's, on a faster jet than the
+                                 // A-10, overshot and rocked back; Yev 11-24)
+                                 "\t\taileronSensitivity=0.7;\n\t};\n"
                                  // (its pilot's IHADSS on the optics key: 1 the A's analogue)
                                  "\tclass AH64: Helicopter\n\t{\n\t\tpilotIhadss=1;\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
                                  // (no stock head-up display: it fell on its screen, doubling the
