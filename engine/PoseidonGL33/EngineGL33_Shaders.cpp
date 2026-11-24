@@ -298,7 +298,8 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
         float wf = k * 0.3;
         vec2 q = p + lens[i] * 0.5 * vec2(sin(dot(p, vec2(0.83, 0.56) * wf) + float(i) * 1.3 + 0.05 * t),
                                           sin(dot(p, vec2(-0.47, 0.88) * wf) + float(i) * 2.1 - 0.04 * t));
-        float crest = 0.6 + 0.4 * sin(dot(vec2(-dirs[i].y, dirs[i].x), q) * k * 0.35 + float(i) * 0.9);
+        float crest = sin(dot(vec2(-dirs[i].y, dirs[i].x), q) * k * 0.35 + float(i) * 0.9);
+        crest = 0.15 + 0.85 * smoothstep(-0.3, 0.6, crest * (0.7 + 0.3 * sin(dot(q, dirs[i]) * k * 0.13 + float(i)))); // (crests in separate stretches)
         float ph = dot(dirs[i], q) * k - w * t + 1.3 * sin(dot(p, vec2(0.021, -0.017)) + float(i));
         slope += dirs[i] * (amps[i] * keep * crest * (0.55 + 0.45 * patchy) * cos(ph));
     }
@@ -359,8 +360,13 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
     {
         float d = 4.0 * (1.0 - shallow);
         float zone = smoothstep(0.15, 0.5, d) * (1.0 - smoothstep(2.8, 3.8, d)) * (1.0 - smoothstep(150.0, 400.0, dist));
-        float roll = d * (6.2831853 / 0.8) + t * 0.9 + 0.8 * sin(dot(p, vec2(0.09, 0.07)));
-        float line = pow(max(sin(roll), 0.0), 6.0);
+        // (broken into separate stretches, 5-20 m long, each arriving in
+        // its own time, rather than unbroken lines along the whole shore)
+        float roll = d * (6.2831853 / 0.8) + t * 0.9 + 0.8 * sin(dot(p, vec2(0.09, 0.07)))
+                   + 2.6 * sin(dot(p, vec2(0.061, -0.047)) + 1.9 * sin(dot(p, vec2(0.033, 0.052))));
+        float seg = sin(dot(p, vec2(0.23, 0.17)) + 0.25 * t) * sin(dot(p, vec2(-0.13, 0.29)) + 1.3)
+                  + 0.5 * sin(dot(p, vec2(0.41, -0.33)) - 0.2 * t);
+        float line = pow(max(sin(roll), 0.0), 6.0) * smoothstep(-0.05, 0.35, seg);
         float broken = hasMaps > 0.5 ? smoothstep(0.25, 0.65, texture(waterFoam, p / 13.0 + vec2(-0.01, 0.011) * t).r)
                                      : 0.5 + 0.5 * sin(p.x * 0.9 + t * 0.3) * sin(p.y * 1.1 - t * 0.2);
         foam = max(foam, line * broken * zone * 0.8);
