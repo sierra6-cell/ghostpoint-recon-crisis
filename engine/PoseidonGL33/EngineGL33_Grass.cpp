@@ -390,7 +390,7 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
     glUniform4fv(s_grass.locSunDir, 1, _frameState.sunDir);
     // (the blades took the full sun per pixel and came out lighter than the
     // CPU-lit ground they grow on; GHOSTPOINT_GRASS_LIGHT="sun,ambient" to tune)
-    static float grassLight[2] = {0.72f, 0.92f};
+    static float grassLight[2] = {0.5f, 0.8f};
     static const bool grassLightRead = [] {
         if (const char* e = std::getenv("GHOSTPOINT_GRASS_LIGHT"))
             std::sscanf(e, "%f,%f", &grassLight[0], &grassLight[1]);

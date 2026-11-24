@@ -228,6 +228,7 @@ layout(std140) uniform SkyConstants {
     vec4 skyToSun;  // towards the sun; w: day 0..1
     vec4 skySunCol; // the sun's light; w: overcast 0..1
     vec4 skyCam;    // camera height (m), fog height falloff (1/m), on, 0
+    vec4 skyWorld;  // camera x, z (m), time (s), 0
 };
 vec3 GpSkyColor(vec3 dir, vec3 horizon) {
     float ov = skySunCol.w, day = skyToSun.w;
@@ -258,6 +259,38 @@ vec3 GpFog(vec3 col, float fogTC, vec3 worldRel, vec3 horizon) {
     float fh = mix(clamp(f * factor, 0.0, 1.0), f, smoothstep(0.55, 1.0, f));
     vec3 dir = normalize(vec3(worldRel.x, max(worldRel.y, 0.0) * 0.25, worldRel.z));
     return mix(GpSkyColor(dir, horizon), col, 1.0 - fh);
+}
+// The sea (bumpCtl.z = 5 on its texture): waves from a few wind-driven
+// swells of different lengths (moving at their real speeds), calmer with
+// distance; the sky reflected by Fresnel (see-through looking down, a mirror
+// at grazing angles) and the sun's glint path.
+vec4 GpWater(vec4 col, vec3 worldRel, float sunVis) {
+    float dist = max(length(worldRel), 0.01);
+    vec2 p = worldRel.xz + skyWorld.xy;
+    float t = skyWorld.z;
+    vec2 slope = vec2(0.0);
+    const vec2 dirs[5] = vec2[5](vec2(0.80, 0.60), vec2(0.30, 0.95), vec2(0.97, -0.24), vec2(-0.45, 0.89), vec2(0.62, -0.78));
+    const float lens[5] = float[5](23.0, 9.0, 5.3, 2.9, 1.7);
+    const float amps[5] = float[5](0.10, 0.09, 0.08, 0.06, 0.05);
+    for (int i = 0; i < 5; i++) {
+        float k = 6.2831853 / lens[i];
+        float w = sqrt(9.81 * k);
+        // the short ones fade first with distance (they would only shimmer)
+        float keep = 1.0 - smoothstep(lens[i] * 25.0, lens[i] * 90.0, dist);
+        slope += dirs[i] * (amps[i] * keep * cos(dot(dirs[i], p) * k - w * t));
+    }
+    vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
+    vec3 view = -worldRel / dist;
+    float cosV = max(dot(n, view), 0.0);
+    float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+    vec3 rdir = reflect(-view, n);
+    rdir.y = max(rdir.y, 0.02);
+    vec3 refl = GpSkyColor(normalize(rdir), fogColor.rgb);
+    vec3 body = col.rgb * vec3(0.55, 0.78, 0.82);
+    vec3 hv = normalize(skyToSun.xyz + view);
+    float nh = max(dot(n, hv), 0.0);
+    float glint = (pow(nh, 400.0) * 5.0 + pow(nh, 60.0) * 0.3) * skyToSun.w * (1.0 - 0.9 * skySunCol.w) * sunVis;
+    return vec4(mix(body, refl, fres) + skySunCol.rgb * glint, mix(col.a, 1.0, fres));
 }
 )"
 
@@ -480,7 +513,11 @@ void main() {
     // metal on guns: a sun glint and a sheen of the sky at grazing angles,
     // only where the texture is dark and grey (blued or parkerised steel,
     // black finish), not wood, paint or cloth; glass glints all over
+<<<<<<< ours
     if (bumpCtl.z > 0.0 && dot(vWorldRel, vWorldRel) > 0.0 && thermal.y < 0.5) { // (not seen through the FLIR)
+=======
+    if (bumpCtl.z > 0.0 && bumpCtl.z < 4.5 && dot(vWorldRel, vWorldRel) > 0.0) {
+>>>>>>> theirs
         vec3 tc = texture(tex0, vUV0).rgb;
         float mx = max(tc.r, max(tc.g, tc.b));
         // (over a floor: near-black texels read as grey, not as strongly coloured)
@@ -506,7 +543,11 @@ void main() {
     }
     // glass drawn through the pre-transformed queue (no world position or
     // normal there, so no true glint): a cool sheen that follows the sky level
+<<<<<<< ours
     else if (bumpCtl.z > 2.5 && thermal.y < 0.5) {
+=======
+    else if (bumpCtl.z > 2.5 && bumpCtl.z < 4.5) {
+>>>>>>> theirs
         float sky = clamp(dot(vColor.rgb, vec3(0.333)) * 1.6, 0.0, 1.0);
         vec3 sheen = vec3(0.85, 0.92, 1.0) * sky * 0.14;
         r0.rgb += sheen;
@@ -763,7 +804,13 @@ void main() {
     vec4 r0 = lc * t0;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     r0.rgb *= t1.a * 2.0;
+<<<<<<< ours
     r0.rgb += vSpecColor.rgb * sunVis; // (its alpha: the FLIR's hot spots)
+=======
+    r0 += vec4(vSpecColor.rgb * sunVis, vSpecColor.a);
+    if (bumpCtl.z > 4.5 && skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
+        r0 = GpWater(r0, vWorldRel, sunVis);
+>>>>>>> theirs
 
 
     if (alphaRef.z > 0.5) {
@@ -1374,7 +1421,7 @@ void EngineGL33::InitVertexShaders()
 
     // the sky's constants (binding 3): all zero = the plain distance fog
     {
-        const float zero[12] = {};
+        const float zero[16] = {};
         glGenBuffers(1, &s_skyUBO);
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
@@ -2623,6 +2670,7 @@ void main()
 
 static const char s_psSkyGLSL[] = R"(#version 330 core
 uniform vec3 uHorizon;
+#define fogColor vec4(uHorizon, 1.0)
 uniform vec4 uCloud; // drift x, z (m), coverage add, 0
 in vec3 vRay;
 out vec4 fragColor;
@@ -2699,10 +2747,12 @@ bool EngineGL33::DrawSkyBackground()
         const Color accom = GetAccomodateEye();
         const Color dif = sun->Diffuse();
         const float overcast = GLandscape ? std::clamp(1.0f - GLandscape->SkyThrough(), 0.0f, 1.0f) : 0.0f;
-        const float sky[12] = {toSun.X(), toSun.Y(), toSun.Z(), day * day * (3 - 2 * day),
+        const float sky[16] = {toSun.X(), toSun.Y(), toSun.Z(), day * day * (3 - 2 * day),
                                std::min(dif.R() * accom.R(), 1.5f), std::min(dif.G() * accom.G(), 1.5f),
                                std::min(dif.B() * accom.B(), 1.5f), overcast,
-                               static_cast<float>(cam->Position().Y()), 1.0f / 300.0f, stockSky ? 0.0f : 1.0f, 0.0f};
+                               static_cast<float>(cam->Position().Y()), 1.0f / 300.0f, stockSky ? 0.0f : 1.0f, 0.0f,
+                               static_cast<float>(cam->Position().X()), static_cast<float>(cam->Position().Z()),
+                               std::fmod(Glob.time.toFloat(), 3600.0f), 0.0f};
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(sky), sky);
     }

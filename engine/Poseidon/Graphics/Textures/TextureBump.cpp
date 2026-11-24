@@ -141,6 +141,11 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
     {
         name = name.substr(slash + 1);
     }
+    // the sea (more_anim.*): waves, the sky's reflection, the sun's glint
+    if (name.rfind("more", 0) == 0)
+    {
+        return kWater;
+    }
     // glass (windscreens, canopies, windows): a sharp sun glint and the sky
     // reflected at grazing angles over the whole surface
     if (HasAny(name, {"sklo", "glass", "okno", "okna", "window", "canopy", "ah-1_kabina_"}) && name.rfind("iv_", 0) != 0)
