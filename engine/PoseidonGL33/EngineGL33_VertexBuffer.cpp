@@ -347,6 +347,8 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
         // the sea (TextureBump::kWater) is drawn blended: the shader fades its
         // edge out over the beach, and keeps the rest opaque
         waterBlend = bump != _bumpByHandle.end() && bump->second.metal > 4.5f && !glIsEnabled(GL_BLEND);
+        if (_waterRefrPending && bump != _bumpByHandle.end() && bump->second.metal > 4.5f)
+            CopyWaterRefraction();
     }
     if (waterBlend)
         Poseidon::render::blend::AlphaBlend();

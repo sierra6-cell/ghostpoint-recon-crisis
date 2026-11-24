@@ -231,9 +231,12 @@ layout(std140) uniform SkyConstants {
     vec4 skySunCol; // the sun's light; w: overcast 0..1
     vec4 skyCam;    // camera height (m), fog height falloff (1/m), on, sea level (m)
     vec4 skyWorld;  // camera x, z (m), time (s), 1 when the sea's maps are loaded
+    vec4 skyScreen; // 1/width, 1/height, viewport x, y (for the sea's refraction)
+    vec4 skyRefr;   // 1 when the scene under the sea was copied this frame, 0, 0, 0
 };
 uniform sampler2D waterNrm;  // the sea's small-wave normal map (unit 5)
 uniform sampler2D waterFoam; // the shore's foam (unit 6)
+uniform sampler2D waterRefr; // the scene drawn before the sea, i.e. the sea floor (unit 8)
 vec3 GpSkyColor(vec3 dir, vec3 horizon) {
     float ov = skySunCol.w, day = skyToSun.w;
     float h = clamp(dir.y, 0.0, 1.0);
@@ -273,12 +276,13 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     vec2 p = worldRel.xz + skyWorld.xy;
     float t = skyWorld.z;
     // the waterline wanders: the shore is pulled seawards by a smooth,
-    // irregular 0-0.6 m of depth (and laps in and out a little), so the
+    // irregular 0-1.3 m of depth (and laps in and out a little), so the
     // edge curves instead of following the ground's straight grid lines
-    float wob = 0.5 + 0.3 * sin(dot(p, vec2(0.21, 0.13)) + 1.7 * sin(dot(p, vec2(-0.07, 0.11))))
-                    + 0.2 * sin(dot(p, vec2(-0.37, 0.29)) + 1.2 * sin(p.x * 0.05 + p.y * 0.03));
+    float wob = 0.45 + 0.25 * sin(dot(p, vec2(0.21, 0.13)) + 1.7 * sin(dot(p, vec2(-0.07, 0.11))))
+                     + 0.18 * sin(dot(p, vec2(-0.37, 0.29)) + 1.2 * sin(p.x * 0.05 + p.y * 0.03))
+                     + 0.12 * sin(dot(p, vec2(0.043, -0.061)) + 2.0 * sin(dot(p, vec2(0.017, 0.023))));
     float lap = 0.08 * sin(t * 0.7 + dot(p, vec2(0.05, 0.04)));
-    shallow = clamp(shallow - (0.6 * wob + lap) / 4.0, 0.0, 1.0);
+    shallow = clamp(shallow - (1.3 * wob + lap) / 4.0, 0.0, 1.0);
     vec2 slope = vec2(0.0);
     const vec2 dirs[5] = vec2[5](vec2(0.80, 0.60), vec2(0.30, 0.95), vec2(0.97, -0.24), vec2(-0.45, 0.89), vec2(0.62, -0.78));
     const float lens[5] = float[5](23.0, 9.0, 5.3, 2.9, 1.7);
@@ -341,6 +345,15 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     // the shore: lighter, greener shallows and a band of moving foam along
     // the waterline (where the water meets the beach)
     body = mix(body, light * vec3(0.27, 0.45, 0.42), shallow * shallow);
+    // refraction: in the shallows the sea floor shows through, bent by the
+    // waves and fading with depth (red goes first, so it turns teal)
+    if (skyRefr.x > 0.5) {
+        float d = 4.0 * (1.0 - shallow);
+        vec2 suv = (gl_FragCoord.xy - skyScreen.zw) * skyScreen.xy + n.xz * 0.035 * clamp(d, 0.0, 1.0) * (1.0 - far);
+        vec3 refr = texture(waterRefr, suv).rgb;
+        vec3 trans = exp(-d * vec3(0.55, 0.17, 0.13)) * (1.0 - smoothstep(2.4, 3.9, d));
+        body = mix(body, refr * vec3(0.86, 1.0, 0.97), trans);
+    }
     vec3 c = mix(body, refl, fres * (1.0 - 0.4 * shallow)) + skySunCol.rgb * glint;
     float surge = 0.5 + 0.5 * sin(dot(p, vec2(0.35, 0.27)) - t * 1.4);
     float foam;
@@ -376,11 +389,11 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     }
     vec3 foamCol = fogColor.rgb * 0.75 + skySunCol.rgb * 0.55 * skyToSun.w * (0.4 + 0.6 * sunVis);
     c = mix(c, foamCol, foam * 0.85);
-    // the edge: the water fades out over its last 0.3 m of depth, so the
+    // the edge: the water fades out over its last 1.2 m of depth, so the
     // beach under it shows through instead of a hard line (the sea is
     // otherwise opaque)
     float depth = 4.0 * (1.0 - shallow);
-    return vec4(c, smoothstep(0.0, 0.3, depth));
+    return vec4(c, smoothstep(0.0, 1.2, depth));
 }
 )"
 
@@ -1434,6 +1447,9 @@ static void BindWaterSamplers(GLuint prog)
     const GLint foam = glGetUniformLocation(prog, "waterFoam");
     if (foam >= 0)
         glUniform1i(foam, 6);
+    const GLint refr = glGetUniformLocation(prog, "waterRefr");
+    if (refr >= 0)
+        glUniform1i(refr, 8);
 }
 
 // Grass (EngineGL33_Grass.cpp): its own vertex shader with the lit pixel
@@ -1516,7 +1532,7 @@ void EngineGL33::InitVertexShaders()
 
     // the sky's constants (binding 3): all zero = the plain distance fog
     {
-        const float zero[16] = {};
+        const float zero[24] = {};
         glGenBuffers(1, &s_skyUBO);
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
@@ -2884,6 +2900,84 @@ bool BindWaterMaps(void* context)
 }
 } // namespace
 
+namespace
+{
+GLuint s_refrTex = 0, s_refrFbo = 0;
+int s_refrW = 0, s_refrH = 0;
+void* s_refrContext = nullptr;
+bool s_refrFailed = false;
+} // namespace
+
+// Before the first sea draw of a frame: copy what is drawn so far (the sea
+// floor, the beach, the sky) into a texture on unit 8, for the sea's
+// refraction. A framebuffer blit, so it also resolves a multisampled target.
+void EngineGL33::CopyWaterRefraction()
+{
+    _waterRefrPending = false;
+    if (!s_skyUBO)
+        return;
+    if (s_refrContext != _glContext)
+    {
+        s_refrContext = _glContext;
+        s_refrTex = s_refrFbo = 0;
+        s_refrW = s_refrH = 0;
+        s_refrFailed = false;
+    }
+    if (s_refrFailed)
+        return;
+    GLint vp[4] = {};
+    glGetIntegerv(GL_VIEWPORT, vp);
+    if (vp[2] <= 0 || vp[3] <= 0)
+        return;
+    GLint drawFbo = 0, readFbo = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+
+    GL33Bind::ActiveUnit(0);
+    if (!s_refrTex || s_refrW != vp[2] || s_refrH != vp[3])
+    {
+        if (!s_refrTex)
+            glGenTextures(1, &s_refrTex);
+        if (!s_refrFbo)
+            glGenFramebuffers(1, &s_refrFbo);
+        s_refrW = vp[2];
+        s_refrH = vp[3];
+        glActiveTexture(GL_TEXTURE8);
+        glBindTexture(GL_TEXTURE_2D, s_refrTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, s_refrW, s_refrH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glActiveTexture(GL_TEXTURE0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_refrFbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_refrTex, 0);
+        if (glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE)
+        {
+            LOG_ERROR(Graphics, "GL33: sea refraction target incomplete; no refraction");
+            s_refrFailed = true;
+            glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+            return;
+        }
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_refrFbo);
+    glBlitFramebuffer(vp[0], vp[1], vp[0] + vp[2], vp[1] + vp[3], 0, 0, s_refrW, s_refrH, GL_COLOR_BUFFER_BIT,
+                      GL_NEAREST);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
+
+    // on unit 8 (outside the bind cache's units; the active unit is put back)
+    glActiveTexture(GL_TEXTURE8);
+    glBindTexture(GL_TEXTURE_2D, s_refrTex);
+    glActiveTexture(GL_TEXTURE0);
+
+    const float screen[8] = {1.0f / static_cast<float>(vp[2]), 1.0f / static_cast<float>(vp[3]),
+                             static_cast<float>(vp[0]), static_cast<float>(vp[1]), 1.0f, 0, 0, 0};
+    glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+    glBufferSubData(GL_UNIFORM_BUFFER, 16 * sizeof(float), sizeof(screen), screen);
+}
+
 bool EngineGL33::DrawSkyBackground()
 {
     static const bool stockSkyEnv = std::getenv("GHOSTPOINT_STOCK_SKY") != nullptr;
@@ -2912,6 +3006,10 @@ bool EngineGL33::DrawSkyBackground()
                                std::fmod(Glob.time.toFloat(), 3600.0f), waterMaps ? 1.0f : 0.0f};
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(sky), sky);
+        // (no copy of the sea floor yet this frame: the first sea draw makes it)
+        const float noRefr[4] = {0, 0, 0, 0};
+        glBufferSubData(GL_UNIFORM_BUFFER, 20 * sizeof(float), sizeof(noRefr), noRefr);
+        _waterRefrPending = !stockSky;
     }
     if (stockSky)
         return false;

@@ -462,6 +462,9 @@ class EngineGL33 : public Engine
     // (EngineGL33_Shaders.cpp). Env GHOSTPOINT_NO_GRADE turns it off.
     void ApplySceneGrade() override;
     bool DrawSkyBackground() override;
+    // the sea's refraction: the scene under the sea, copied before its first draw each frame
+    void CopyWaterRefraction();
+    bool _waterRefrPending = false;
     bool BuildSceneGradePrograms();
     bool EnsureSceneGradeTargets(int w, int h);
     void DestroySceneGradeTargets();
