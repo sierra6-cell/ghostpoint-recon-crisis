@@ -112,6 +112,18 @@ def cmd_enlarge(args) -> int:
         for line in seated.high_doors[:20]:
             print("  door high above the ground:", line)
         keep = foundation.keep_list(big, _classifier(args), opt.catalogue)
+    from . import ground as groundlib
+
+    sea = groundlib.sea_floor(big)
+    painted = set()
+    if args.edits:
+        for key in edits.load(args.edits).get("ground", {}):
+            i, j = (int(v) for v in key.split(","))
+            painted.add(j * big.grid + i)
+    overridden = sorted(painted.intersection(sea))
+    print(f"Sea floor: {len(sea)} cells more than {-groundlib.SEABED_BELOW} m under the sea given the sea floor texture"
+          + (f"; {len(overridden)} of them hand-painted: " + ", ".join(f"{i % big.grid},{i // big.grid}" for i in overridden)
+             if overridden else "; no hand-painted squares among them"))
     renumbered = big.unique_ids()
     if renumbered:
         print(f"Object ids used twice (as on stock Everon): {renumbered} given new ids")
