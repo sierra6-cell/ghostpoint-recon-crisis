@@ -3,8 +3,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
+#include <vector>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/Array.hpp>
 #include <Poseidon/Foundation/Containers/BoolArray.hpp>
@@ -2058,6 +2061,200 @@ void LODShape::ChangeShape(int level, Shape* shape)
     {
         shape->SetLevel(level);
     }
+}
+
+namespace
+{
+void TurnGraphicNormalsRound(LODShape* lShape)
+{
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        if (lShape->Resolution(l) >= 900.0f)
+            continue;
+        Shape* shape = lShape->Level(l);
+        if (!shape)
+            continue;
+        if (shape->OriginalPosValid())
+        {
+            shape->RestoreOriginalPos();
+            shape->ClearOriginalPos();
+        }
+        for (int i = 0; i < shape->NPos(); i++)
+            shape->SetNorm(i) = -shape->Norm(i);
+        shape->InvalidateBuffer();
+    }
+}
+// by name: the Nogova conifers; Yev's LAW and Carl Gustaf exports (thin
+// tubes the outward test reads as correct)
+bool KnownReversed(const char* name)
+{
+    // (and the campaign's: Yev's vehicles, their wrecks' pieces and the crew-served
+    // guns, built from his blends, every face's normal against its winding;
+    // box-shaped, the outward test reads them 50-63%, and vehicles aren't
+    // tested at all. The handheld M60 and the GR sniper read under 60% too)
+    for (const char* family :
+         {"o\\tree\\smrk_", "o\\tree\\les_nw_jehl_", "o\\tree\\dd_borovice", "gr\\w\\law_ext", "gr\\w\\law_col",
+          "gr\\w\\carlgustaf84", "gr\\w\\cg_rounds", "\\gr_m1a1", "\\gr_m1a2", "\\gr_m6", "\\gr_t80", "\\gr_brm1",
+          "\\gr_brdm2", "\\gr_hmmwv_", "\\gr_m577", "\\gr_ural_cmd", "\\gr_truck5t_cmd", "\\gr_ah64d_lb", "\\gr_sandbags",
+          "\\gr_camo_mg", "\\nvg_proxy", "gr\\w\\m198", "gr\\w\\d30", "gr\\w\\podnos", "gr\\w\\m252", "gr\\w\\m2_tripod",
+          "gr\\w\\m2_receiver", "gr\\w\\m2_barrelbag", "gr\\w\\m2_medium", "gr\\w\\tow", "gr\\w\\nsv", "gr\\w\\ags17",
+          "gr\\w\\m60.", "gr\\rw_sniper"})
+    {
+        if (strstr(name, family))
+            return true;
+    }
+    return false;
+}
+// Ghost Recon parts fitted onto stock models (the GR T-72 turret on the stock
+// hull): only the faces with these textures are reversed, the rest is right
+bool ReversedPartTexture(const char* textureName)
+{
+    if (!textureName)
+        return false;
+    std::string name(textureName);
+    for (char& c : name)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const char* part : {"gr\\v\\iv_tank_t72"})
+    {
+        if (name.find(part) != std::string::npos)
+            return true;
+    }
+    return false;
+}
+
+// turns round the normals of the vertices of faces textured with a reversed part
+int TurnReversedPartsRound(LODShape* lShape)
+{
+    int turned = 0;
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        if (lShape->Resolution(l) >= 900.0f)
+            continue;
+        Shape* shape = lShape->Level(l);
+        if (!shape || shape->NPos() == 0)
+            continue;
+        std::vector<char> flip(shape->NPos(), 0);
+        bool any = false;
+        for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
+        {
+            const Poly& face = shape->Face(o);
+            Texture* tex = face.GetTexture();
+            if (!tex || !ReversedPartTexture(tex->GetName()))
+                continue;
+            for (int i = 0; i < face.N(); i++)
+            {
+                const int v = face.GetVertex(i);
+                if (v >= 0 && v < shape->NPos())
+                    flip[v] = 1, any = true;
+            }
+        }
+        if (!any)
+            continue;
+        if (shape->OriginalPosValid())
+        {
+            shape->RestoreOriginalPos();
+            shape->ClearOriginalPos();
+        }
+        for (int i = 0; i < shape->NPos(); i++)
+        {
+            if (flip[i])
+                shape->SetNorm(i) = -shape->Norm(i), turned++;
+        }
+        shape->InvalidateBuffer();
+    }
+    return turned;
+}
+} // namespace
+
+// Models known to have reversed normals that the outward test cannot tell
+// (tree crowns of leaf cards measure 26-53% either way; thin tubes):
+// see KnownReversed. Checked by name on load.
+void FixKnownReversedNormals(LODShape* lShape)
+{
+    if (!lShape)
+        return;
+    const char* name = lShape->GetName();
+    if (!name)
+        return;
+    if (KnownReversed(name))
+    {
+        TurnGraphicNormalsRound(lShape);
+        LOG_INFO(Graphics, "Model '{}': known reversed normals, turned round", name);
+        return;
+    }
+    if (const int turned = TurnReversedPartsRound(lShape))
+        LOG_INFO(Graphics, "Model '{}': {} normals of reversed Ghost Recon parts turned round", name, turned);
+}
+
+// Some converted models (all the Ghost Recon soldiers and weapons) come with
+// their normals reversed against the engine's convention (which points them
+// into the body; the renderer turns them out), so the sun lit the side facing
+// away from it. Each graphic LOD is checked: if most normals point away from
+// the LOD's centre the model is reversed and they are turned round. Idempotent
+// (a model shared by several types is flipped once) and leaves correct models
+// alone.
+void FixReversedNormals(LODShape* lShape, const char* what)
+{
+    if (!lShape)
+        return;
+    if (lShape->GetName() && KnownReversed(lShape->GetName()))
+        return; // turned round by name already (ShapeBank::New)
+    // One decision for the whole model (every graphic LOD turned the same
+    // way), so a soldier does not swap the lit side as its LOD changes.
+    // Long thin models (weapons): the direction to a vertex is taken across
+    // the long axis only, or the barrel's normals look sideways to the test.
+    int outward = 0, counted = 0;
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        if (lShape->Resolution(l) >= 900.0f) // graphic LODs only (not shadow, geometry, memory...)
+            continue;
+        Shape* shape = lShape->Level(l);
+        if (!shape || shape->NPos() < 8)
+            continue;
+        const int n = shape->NPos();
+        Vector3 c(0, 0, 0);
+        Vector3 lo = shape->Pos(0), hi = shape->Pos(0);
+        for (int i = 0; i < n; i++)
+        {
+            Vector3Val p = shape->Pos(i);
+            c += p;
+            lo = Vector3(std::min(lo.X(), p.X()), std::min(lo.Y(), p.Y()), std::min(lo.Z(), p.Z()));
+            hi = Vector3(std::max(hi.X(), p.X()), std::max(hi.Y(), p.Y()), std::max(hi.Z(), p.Z()));
+        }
+        c = c * (1.0f / n);
+        const float ext[3] = {hi.X() - lo.X(), hi.Y() - lo.Y(), hi.Z() - lo.Z()};
+        int longAxis = 0;
+        for (int a = 1; a < 3; a++)
+            if (ext[a] > ext[longAxis])
+                longAxis = a;
+        float second = 0;
+        for (int a = 0; a < 3; a++)
+            if (a != longAxis)
+                second = std::max(second, ext[a]);
+        const bool thin = ext[longAxis] > 2.0f * second;
+        for (int i = 0; i < n; i++)
+        {
+            Vector3 d = shape->Pos(i) - c;
+            if (thin)
+                d = Vector3(longAxis == 0 ? 0.0f : d.X(), longAxis == 1 ? 0.0f : d.Y(), longAxis == 2 ? 0.0f : d.Z());
+            const float k = d.DotProduct(shape->Norm(i));
+            if (k > 1e-5f)
+                outward++, counted++;
+            else if (k < -1e-5f)
+                counted++;
+        }
+    }
+    if (counted < 8)
+        return;
+    const int pct = outward * 100 / counted;
+    if (pct < 60) // correct models sit far below; the reversed ones seen were 65-85%
+    {
+        LOG_DEBUG(Graphics, "{} model '{}': normals {}% outward, kept", what, (const char*)lShape->GetName(), pct);
+        return;
+    }
+    TurnGraphicNormalsRound(lShape);
+    LOG_INFO(Graphics, "{} model '{}': normals reversed ({}% outward), turned round in every graphic LOD", what,
+             (const char*)lShape->GetName(), pct);
 }
 
 } // namespace Poseidon

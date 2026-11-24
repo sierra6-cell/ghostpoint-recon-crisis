@@ -8934,6 +8934,38 @@ Poseidon::Asset::Formats::MLOD::WriterLod::Point Mi8LodShift(const Poseidon::Ass
     return shift;
 }
 
+// A face put onto a stock model from a blend: its normals turned to agree with
+// its winding, as the stock's faces' do (Blender's y and z swapped into the
+// file's leave them reversed, the face lit from inside; Yev 11-23, the Mi-24V's
+// outer rocket pods). Each corner has a normal of its own.
+void AlignNormalsToWinding(Poseidon::Asset::Formats::MLOD::WriterLod& lod,
+                           const Poseidon::Asset::Formats::MLOD::WriterFace& face)
+{
+    if (face.vertices.size() < 3)
+    {
+        return;
+    }
+    const auto& a = lod.points[face.vertices[0].point];
+    const auto& b = lod.points[face.vertices[1].point];
+    const auto& d = lod.points[face.vertices[2].point];
+    const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+    const float wx = d.x - a.x, wy = d.y - a.y, wz = d.z - a.z;
+    const float gx = uy * wz - uz * wy, gy = uz * wx - ux * wz, gz = ux * wy - uy * wx;
+    float nx = 0, ny = 0, nz = 0;
+    for (const auto& v : face.vertices)
+    {
+        nx += lod.normals[v.normal].x, ny += lod.normals[v.normal].y, nz += lod.normals[v.normal].z;
+    }
+    if (gx * nx + gy * ny + gz * nz < 0)
+    {
+        for (const auto& v : face.vertices)
+        {
+            auto& n = lod.normals[v.normal];
+            n.x = -n.x, n.y = -n.y, n.z = -n.z;
+        }
+    }
+}
+
 bool BuildMi8(const fs::path& data3d, const fs::path& staging)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
@@ -9389,6 +9421,7 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                     lod.normals.push_back({c.n[0], c.n[2], c.n[1]});
                     face.vertices.push_back(v);
                 }
+                AlignNormalsToWinding(lod, face);
                 lod.faces.push_back(face);
                 added++;
                 for (auto& s : lod.selections)
@@ -10308,6 +10341,7 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
                     lod.normals.push_back({c.n[0], c.n[2], c.n[1]});
                     face.vertices.push_back(v);
                 }
+                AlignNormalsToWinding(lod, face);
                 lod.faces.push_back(face);
                 putOn++;
                 for (auto& s : lod.selections)
