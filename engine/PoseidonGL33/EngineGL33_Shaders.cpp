@@ -235,7 +235,12 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis) {
         float w = sqrt(9.81 * k);
         // the short ones fade first with distance (they would only shimmer)
         float keep = 1.0 - smoothstep(lens[i] * 25.0, lens[i] * 90.0, dist);
-        slope += dirs[i] * (amps[i] * keep * cos(dot(dirs[i], p) * k - w * t));
+        // (each swell comes and goes over the sea in slow patches, so the
+        // crests cross and break up instead of running in parallel stripes)
+        float patchy = 0.45 + 0.55 * sin(dot(p, vec2(0.0131, 0.0097) * float(i + 1)) + float(i) * 1.7 + t * 0.03)
+                                  * sin(dot(p, vec2(-0.0083, 0.0117)) * (1.0 + 0.3 * float(i)) + float(i) * 2.9);
+        float ph = dot(dirs[i], p) * k - w * t + 1.3 * sin(dot(p, vec2(0.021, -0.017)) + float(i));
+        slope += dirs[i] * (amps[i] * keep * (0.55 + 0.45 * patchy) * cos(ph));
     }
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 view = -worldRel / dist;
