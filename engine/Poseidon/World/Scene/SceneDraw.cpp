@@ -1718,6 +1718,10 @@ void Scene::DrawObjectsAndShadowsPass2()
             // because the darkness factor is 0).
             float sunFactor = 1.0f - _mainLight->NightEffect();
             sunFactor = floatMax(0.0f, floatMin(1.0f, sunFactor));
+            if (std::getenv("GPDBG_NOSHADOWMAP")) // (tests: the shadow maps' darkness off)
+            {
+                sunFactor = 0;
+            }
             GEngine->SetShadowMapSunFactor(sunFactor);
             if (sunFactor > 0.01f)
             {
@@ -1894,6 +1898,11 @@ void Scene::DrawVolumeLight(LODShapeWithShadow* shape, PackedColor color, const 
 
 void Scene::DrawExShadow(SortObject* oi)
 {
+    static const bool noShadow = std::getenv("GPDBG_NOSHADOW") != nullptr; // (tests: no shadows)
+    if (noShadow)
+    {
+        return;
+    }
     // calculate position of the shadow of the object top
     Object* obj = oi->object;
     if (!obj)

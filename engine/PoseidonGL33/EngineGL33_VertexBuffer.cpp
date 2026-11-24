@@ -298,6 +298,7 @@ void EngineGL33::DrawSectionTL(const Shape& sMesh, int beg, int end)
 // Bails on a zero VAO or zero indexCount so a misformed Draw can't
 // crash the GL driver — the I-22 runtime check fires the warning,
 // this path just stays defensive.
+namespace Poseidon { extern int GPDebugWaterSeg; }
 void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
 {
     if (!_glContext)
@@ -328,6 +329,16 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
     // `ApplyPipeline` path.
     UploadVSWorldMatrix(reinterpret_cast<const float*>(&d.world));
     FlushPSConstants();
+    if (Poseidon::GPDebugWaterSeg)
+    {
+        GLint live0 = 0, live1 = 0;
+        GL33Bind::ActiveUnit(1);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &live1);
+        GL33Bind::ActiveUnit(0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &live0);
+        LOG_INFO(Graphics, "GPDBG water draw tex0 {} tex1 {} live0 {} live1 {} idx {}", d.textures[0].id, d.textures[1].id,
+                 live0, live1, d.indexCount);
+    }
 
     const std::intptr_t offsetBytes = Poseidon::render::frame::ComputeIndexByteOffset(d.indexBegin, sizeof(VertexIndex));
     if (_instCount > 1)

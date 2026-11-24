@@ -1518,7 +1518,11 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
         GEngine->EnableNightEye(nightEye);
 
         GroundLayerInfo opaqueLayer;
-        DrawGround(bigRect, scene, opaqueLayer);
+        static const bool noGround = std::getenv("GPDBG_NOGROUND") != nullptr; // (tests: the ground left out)
+        if (!noGround)
+        {
+            DrawGround(bigRect, scene, opaqueLayer);
+        }
     }
 #endif
 
