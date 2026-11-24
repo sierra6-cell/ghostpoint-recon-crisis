@@ -1020,10 +1020,35 @@ out vec4 fragColor;
 void main() {
     vec4 t0 = texture(tex0, vUV0);
     vec4 t1 = texture(tex1, vUV1);
-    vec3 bumpNormal = -(t1.xyz * 2.0 - 1.0);
-    float spec = clamp(dot(lightDir.xyz, bumpNormal), 0.0, 1.0);
     vec4 r0 = vColor * t0;
-    r0.rgb += spec;
+    if (skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0) {
+        // two wave layers moving differently (the wave map along its own
+        // scroll, and again larger along the base texture's), the sky
+        // reflected by Fresnel (see-through looking down, a mirror at grazing
+        // angles), a sun glint path; calmer far off, where the map would shimmer
+        vec3 w1 = texture(tex1, vUV1).xyz * 2.0 - 1.0;
+        vec3 w2 = texture(tex1, vUV0 * 0.37 + vec2(0.31, 0.17)).xyz * 2.0 - 1.0;
+        float dist = length(vWorldRel);
+        float calm = mix(0.55, 0.12, clamp(dist / 1500.0, 0.0, 1.0));
+        vec2 slope = (w1.xy + w2.xy * 0.7) * calm;
+        vec3 n = normalize(vec3(slope.x, 1.0, slope.y));
+        vec3 view = -vWorldRel / dist;
+        float cosV = max(dot(n, view), 0.0);
+        float fres = 0.02 + 0.98 * pow(1.0 - cosV, 5.0);
+        vec3 rdir = reflect(-view, n);
+        rdir.y = max(rdir.y, 0.02);
+        vec3 refl = GpSkyColor(normalize(rdir), fogColor.rgb);
+        vec3 body = r0.rgb * vec3(0.55, 0.78, 0.82);
+        vec3 hv = normalize(skyToSun.xyz + view);
+        float nh = max(dot(n, hv), 0.0);
+        float glint = (pow(nh, 400.0) * 5.0 + pow(nh, 60.0) * 0.35) * skyToSun.w * (1.0 - 0.9 * skySunCol.w);
+        r0.rgb = mix(body, refl, fres) + skySunCol.rgb * glint;
+        r0.a = mix(r0.a, 1.0, fres);
+    } else {
+        vec3 bumpNormal = -(t1.xyz * 2.0 - 1.0);
+        float spec = clamp(dot(lightDir.xyz, bumpNormal), 0.0, 1.0);
+        r0.rgb += spec;
+    }
     r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
     fragColor = alphaRef.w > 0.5 ? vec4(1.0, 0.0, 0.0, 1.0) : r0;
 }
