@@ -222,7 +222,7 @@ vec3 GpFog(vec3 col, float fogTC, vec3 worldRel, vec3 horizon) {
 // swells of different lengths (moving at their real speeds), calmer with
 // distance; the sky reflected by Fresnel (see-through looking down, a mirror
 // at grazing angles) and the sun's glint path.
-vec4 GpWater(vec4 col, vec3 worldRel, float sunVis) {
+vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
     float dist = max(length(worldRel), 0.01);
     vec2 p = worldRel.xz + skyWorld.xy;
     float t = skyWorld.z;
@@ -242,6 +242,7 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis) {
         float ph = dot(dirs[i], p) * k - w * t + 1.3 * sin(dot(p, vec2(0.021, -0.017)) + float(i));
         slope += dirs[i] * (amps[i] * keep * (0.55 + 0.45 * patchy) * cos(ph));
     }
+    slope *= 1.0 - 0.5 * shallow; // (calmer in the shallows)
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 view = -worldRel / dist;
     float cosV = max(dot(n, view), 0.0);
@@ -256,7 +257,17 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis) {
     float far = clamp(dist / 600.0, 0.0, 1.0);
     float e = mix(400.0, 50.0, far);
     float glint = (pow(nh, e) * mix(5.0, 3.0, far) + pow(nh, e * 0.15) * 0.3) * skyToSun.w * (1.0 - 0.9 * skySunCol.w) * sunVis;
-    return vec4(mix(body, refl, fres) + skySunCol.rgb * glint, mix(col.a, 1.0, fres));
+    // the shore: lighter, greener shallows and a band of moving foam along
+    // the waterline (where the water meets the beach)
+    body = mix(body, col.rgb * vec3(0.95, 1.08, 0.98) * 1.15, shallow * shallow);
+    vec3 c = mix(body, refl, fres * (1.0 - 0.4 * shallow)) + skySunCol.rgb * glint;
+    float ripple = 0.5 + 0.5 * sin(p.x * 1.3 + t * 1.1) * sin(p.y * 1.7 - t * 0.9);
+    float surge = 0.5 + 0.5 * sin(dot(p, vec2(0.35, 0.27)) - t * 1.4);
+    float foam = smoothstep(0.72, 0.97, shallow) * smoothstep(0.35, 0.85, ripple * 0.6 + surge * 0.6);
+    foam = max(foam, smoothstep(0.93, 1.0, shallow) * 0.85);
+    vec3 foamCol = fogColor.rgb * 0.75 + skySunCol.rgb * 0.55 * skyToSun.w * (0.4 + 0.6 * sunVis);
+    c = mix(c, foamCol, foam * 0.85);
+    return vec4(c, mix(col.a, 1.0, fres));
 }
 )"
 
@@ -744,7 +755,7 @@ void main() {
     r0.rgb *= t1.a * 2.0;
     r0 += vec4(vSpecColor.rgb * sunVis, vSpecColor.a);
     if (bumpCtl.z > 4.5 && skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
-        r0 = GpWater(r0, vWorldRel, sunVis);
+        r0 = GpWater(r0, vWorldRel, sunVis, clamp(abs(vNormal.x) / max(abs(vNormal.y), 1e-4) / 0.06, 0.0, 1.0));
 
 
     if (alphaRef.z > 0.5) {
