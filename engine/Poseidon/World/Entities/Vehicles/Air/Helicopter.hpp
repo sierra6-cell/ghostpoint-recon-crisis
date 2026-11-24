@@ -218,6 +218,10 @@ class Helicopter: public Transport
 	void SurviveCrash(float impact);
 	// (struck the ground hard and lived: blades or rotor, then other parts, off; Yev 11-24)
 	void ShedOnImpact(float impact, float rotorTurning);
+	// (a pod or pylon shot away: the missiles on it, or its share of the rockets, gone with it)
+	void LoseStoresOf(size_t piece);
+	unsigned long long _lostMissileProxies = 0;
+	unsigned long long LostMissileProxies() const override { return _lostMissileProxies; }
 	bool _crashLanded = false;
 	// where the last hit came from
 	Vector3 _lastAttacker = VZero;

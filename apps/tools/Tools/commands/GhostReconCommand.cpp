@@ -26790,9 +26790,13 @@ void SetupMod(CLI::App& gr)
                                  "\t\tpilotSightLock=1;\n"
                                  "\t\tpilotSightLockView=1;\n"
                                  "\t\tseekerLockToFire=1;\n"
+                                 // (the Maverick its own sensor, no pod: the sight let go as it
+                                 // leaves; V locks too, no sight to look through; Yev 11-24)
+                                 "\t\tseekerUnlockOnLaunch=1;\n\t\tpilotSightLockOnOptics=1;\n"
                                  "\t\tsightLimits[]={60,10,60};\n"
                                  "\t\tpipScreen=\"data\\a10_panel_r.paa\";\n"
-                                 "\t\tpipScreenUV[]={0.36,0.15,0.63,0.44};\n"
+                                 // (its picture a little smaller in the panel: Yev 11-24)
+                                 "\t\tpipScreenUV[]={0.38,0.172,0.61,0.418};\n"
                                  "\t\tpipFov=0.06;\n"
                                  "\t\tpipMono=1;\n"
                                  "\t\tpipScanlines[]={48,0.35};\n"
@@ -26814,7 +26818,9 @@ void SetupMod(CLI::App& gr)
                                  "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n"
                                  // (L: what lies within a couple of degrees of the boresight
                                  // locked, else the sight held on the ground there, as the A-10's)
-                                 "\t\tpilotSightLock=1;\n\t};\n"
+                                 // (its missile guided by the sight: off its target once the lock
+                                 // is let go; V locks too; Yev 11-24)
+                                 "\t\tpilotSightLock=1;\n\t\tmissileNeedsLock=1;\n\t\tpilotSightLockOnOptics=1;\n\t};\n"
                                  // (its pilot's IHADSS on the optics key: 1 the A's analogue)
                                  "\tclass AH64: Helicopter\n\t{\n\t\tpilotIhadss=1;\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
                                  // (no stock head-up display: it fell on its screen, doubling the

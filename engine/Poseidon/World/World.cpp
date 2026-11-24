@@ -1591,6 +1591,18 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 _camTypeMain = _cameraExternal ? CamExternal : CamInternal;
                 _showMap = false;
             }
+            // (a jet's pilot, no sight to look through: the optics key locks, as
+            // the lights key does; config pilotSightLockOnOptics, the A-10's and
+            // Su-25's; Yev 11-24)
+            else if (const ParamEntry* lockKey = flown ? flown->GetType()->_par->FindEntry("pilotSightLockOnOptics") : nullptr;
+                     lockKey && static_cast<int>(*lockKey) && flown->PilotUnit() == FocusOn() &&
+                     input.GetActionToDo(UAOptics))
+            {
+                if (Transport* jet = dynamic_cast<Transport*>(const_cast<EntityAI*>(flown)))
+                {
+                    jet->PilotSightLock();
+                }
+            }
             else if (input.GetActionToDo(UAOptics))
             {
                 if (_camTypeMain == CamGunner && !_showMap)

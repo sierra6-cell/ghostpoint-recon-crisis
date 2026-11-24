@@ -2740,7 +2740,19 @@ void Transport::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& trans
         }
         if (!strcmp(type->_simName, "maverickweapon"))
         {
-            if (proxy.id > nMissiles)
+            // (those on a pod shot away gone with it, the rest counted past
+            // them; Helicopter::LoseStoresOf)
+            const unsigned long long lost = LostMissileProxies();
+            if (proxy.id >= 1 && proxy.id <= 64 && (lost & (1ull << (proxy.id - 1))))
+            {
+                continue;
+            }
+            int rank = proxy.id;
+            for (int k = 1; k < proxy.id && k <= 64; k++)
+            {
+                rank -= (lost & (1ull << (k - 1))) ? 1 : 0;
+            }
+            if (rank > nMissiles)
             {
                 continue;
             }

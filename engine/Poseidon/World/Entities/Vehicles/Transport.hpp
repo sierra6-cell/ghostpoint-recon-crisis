@@ -1231,6 +1231,8 @@ protected:
 	                const float (*glass)[2], int glassN);
 	// the engine's torque for a cockpit's display, percent (-1: none)
 	virtual float DisplayTorque() const { return -1; }
+	// (its missile proxies lost with a pod shot away, by id - 1: not drawn, not counted)
+	virtual unsigned long long LostMissileProxies() const { return 0; }
 	bool PredictRocketImpact(int weapon, Vector3 &impact, float atRange = -1, Vector3* at = nullptr) const;
 	Ref<IWave> _sightTone; // (the pilot's: the missile can be launched)
 	bool _fcRadar = false; // (the Vulcan's ranging radar on)

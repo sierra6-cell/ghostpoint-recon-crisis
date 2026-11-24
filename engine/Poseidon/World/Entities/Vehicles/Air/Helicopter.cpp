@@ -1366,6 +1366,117 @@ void Helicopter::WatchForMissiles()
     }
 }
 
+// A pod or pylon shot away (a piece "wpn_pod", "pod_", "wpn_hardpoint",
+// "weapon_pilon"): the missiles hung on it (its missile proxies, inside its box)
+// gone with it, as many as were still loaded; a rocket pod (no missile on it)
+// its share of the rockets, the pods' rockets split between them. Yev 11-24: the
+// Mi-24's Shturm rail took one missile with it, not its two; the AH-1's and
+// AH-64's launchers carry four.
+void Helicopter::LoseStoresOf(size_t piece)
+{
+    const auto& parts = Type()->_wreckRotors;
+    Shape* first = _shape->LevelOpaque(0);
+    if (piece >= parts.size() || !first || !parts[piece].piece)
+    {
+        return;
+    }
+    auto isStore = [](const char* n)
+    { return strstr(n, "wpn_pod") || strstr(n, "pod_") || strstr(n, "wpn_hardpoint") || strstr(n, "weapon_pilon"); };
+    if (!isStore(static_cast<const char*>(parts[piece].selection)))
+    {
+        return;
+    }
+    // the missile proxies on a piece (by id), loaded or not
+    auto onPiece = [&](size_t k)
+    {
+        std::vector<int> ids;
+        const float m = 0.3f;
+        for (int p = 0; p < first->NProxies(); p++)
+        {
+            const ProxyObject& proxy = first->Proxy(p);
+            const EntityType* type = proxy.obj ? proxy.obj->GetVehicleType() : nullptr;
+            if (!type || strcmp(type->_simName, "maverickweapon") || proxy.id < 1 || proxy.id > 64)
+            {
+                continue;
+            }
+            const Vector3 at = proxy.obj->Position();
+            const auto& r = parts[k];
+            if (at.X() >= r.lo.X() - m && at.X() <= r.hi.X() + m && at.Y() >= r.lo.Y() - m && at.Y() <= r.hi.Y() + m &&
+                at.Z() >= r.lo.Z() - m && at.Z() <= r.hi.Z() + m)
+            {
+                ids.push_back(proxy.id);
+            }
+        }
+        return ids;
+    };
+    const std::vector<int> ids = onPiece(piece);
+    if (!ids.empty())
+    {
+        // (as drawn: the first nMissiles ids not lost already are the loaded ones)
+        const int loaded = CountMissiles();
+        int lose = 0;
+        for (const int id : ids)
+        {
+            if (_lostMissileProxies & (1ull << (id - 1)))
+            {
+                continue;
+            }
+            int rank = id;
+            for (int k = 1; k < id; k++)
+            {
+                rank -= (_lostMissileProxies & (1ull << (k - 1))) ? 1 : 0;
+            }
+            lose += rank <= loaded ? 1 : 0;
+        }
+        for (const int id : ids)
+        {
+            _lostMissileProxies |= 1ull << (id - 1);
+        }
+        for (int i = 0; i < NMagazines() && lose > 0; i++)
+        {
+            Magazine* mag = GetMagazine(i);
+            const AmmoType* ammo = mag && mag->_type && mag->_type->_modes.Size() > 0 ? mag->_type->_modes[0]->_ammo : nullptr;
+            if (!ammo || ammo->_simulation != AmmoShotMissile || ammo->maxControlRange < 10)
+            {
+                continue;
+            }
+            const int take = std::min(lose, static_cast<int>(mag->_ammo));
+            mag->_ammo -= take;
+            lose -= take;
+        }
+        LOG_INFO(AI, "{}: {} lost with its {} missiles", (const char*)GetDebugName(),
+                 (const char*)parts[piece].selection, static_cast<int>(ids.size()));
+        return;
+    }
+    if (!strstr(static_cast<const char*>(parts[piece].selection), "pod"))
+    {
+        return; // (a bare pylon)
+    }
+    // a rocket pod: its share of the rockets
+    int pods = 0;
+    for (size_t k = 0; k < parts.size() && k < 32; k++)
+    {
+        if (parts[k].piece && strstr(static_cast<const char*>(parts[k].selection), "pod") && onPiece(k).empty())
+        {
+            pods++;
+        }
+    }
+    for (int i = 0; i < NMagazines() && pods > 0; i++)
+    {
+        Magazine* mag = GetMagazine(i);
+        const AmmoType* ammo = mag && mag->_type && mag->_type->_modes.Size() > 0 ? mag->_type->_modes[0]->_ammo : nullptr;
+        if (!ammo || ammo->_simulation != AmmoShotMissile || ammo->maxControlRange >= 10 || ammo->irLock || ammo->laserLock)
+        {
+            continue;
+        }
+        const int share = (mag->_type->_maxAmmo + pods - 1) / pods;
+        mag->_ammo = std::max(0, static_cast<int>(mag->_ammo) - share);
+        LOG_INFO(AI, "{}: {} lost with {} rockets", (const char*)GetDebugName(), (const char*)parts[piece].selection,
+                 share);
+        break;
+    }
+}
+
 // Struck the ground hard and lived: the turning rotor's blades broken off on it
 // (or the whole rotor torn away, the harder the likelier), and its other parts,
 // skids by the fall, pods, pylons and the tail by the blow, off as it struck.
@@ -2124,6 +2235,10 @@ bool Helicopter::ShedPart(size_t i)
     }
     GWorld->AddAnimal(thing);
     LOG_INFO(AI, "{}: its wreck sheds {}", (const char*)GetDebugName(), (const char*)rotors[i].thing);
+    if (!_isDead)
+    {
+        LoseStoresOf(i);
+    }
     return true;
 }
 

@@ -2579,6 +2579,15 @@ void Transport::ReleaseSight(const char* why)
 {
     _sightTrack = false;
     _sightTarget = nullptr;
+    // (a missile the aircraft's sight guides, the Su-25's: its target lost with
+    // the lock, flying on unguided; config missileNeedsLock, Yev 11-24)
+    if (const ParamEntry* needs = Type()->_par->FindEntry("missileNeedsLock"); needs && static_cast<int>(*needs))
+    {
+        if (Missile* missile = dyn_cast<Missile>(_guidedShot.GetLink()))
+        {
+            missile->LoseTarget();
+        }
+    }
     if (why)
     {
         GlobalShowMessage(2000, why);
@@ -3512,6 +3521,15 @@ void Transport::NoteShot(Object* shot, const AmmoType* ammo)
     if (ammo && ammo->_simulation == AmmoShotMissile)
     {
         _seekerRefSet = false; // (a launch: the seeker back to its rest)
+        // (the missile its own seeker, the A-10A's Maverick: the sight let go at
+        // once, the missile left to guide itself; config seekerUnlockOnLaunch,
+        // Yev 11-24)
+        if (const ParamEntry* unlock = Type()->_par->FindEntry("seekerUnlockOnLaunch");
+            unlock && static_cast<int>(*unlock) && _sightTrack && (ammo->irLock || ammo->laserLock))
+        {
+            _sightTrack = false;
+            _sightTarget = nullptr;
+        }
     }
     if (ammo && ammo->_simulation == AmmoShotMissile &&
         (ammo->manualControl || ammo->irLock || ammo->laserLock || ammo->maxControlRange > 0))
@@ -4869,10 +4887,10 @@ void Transport::DrawPilotSight()
             if (toScreen(aim, ax, ay))
             {
                 pin(ax, ay);
-                line(ax, ay, -30, 0, -6, 0);
-                line(ax, ay, 6, 0, 30, 0);
-                line(ax, ay, 0, -30, 0, -6);
-                line(ax, ay, 0, 6, 0, 30);
+                line(ax, ay, -40, 0, -8, 0);
+                line(ax, ay, 8, 0, 40, 0);
+                line(ax, ay, 0, -40, 0, -8);
+                line(ax, ay, 0, 8, 0, 40);
             }
         }
     }
