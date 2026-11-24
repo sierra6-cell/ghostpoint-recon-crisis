@@ -292,8 +292,15 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
         // crests cross and break up instead of running in parallel stripes)
         float patchy = 0.45 + 0.55 * sin(dot(p, vec2(0.0131, 0.0097) * float(i + 1)) + float(i) * 1.7 + t * 0.03)
                                   * sin(dot(p, vec2(-0.0083, 0.0117)) * (1.0 + 0.3 * float(i)) + float(i) * 2.9);
-        float ph = dot(dirs[i], p) * k - w * t + 1.3 * sin(dot(p, vec2(0.021, -0.017)) + float(i));
-        slope += dirs[i] * (amps[i] * keep * (0.55 + 0.45 * patchy) * cos(ph));
+        // the crests bend: each swell runs over a gently warped sea (by up to
+        // half its length, over a few lengths), and is short-crested (it
+        // rises and falls along its own crest), so no long straight lines
+        float wf = k * 0.3;
+        vec2 q = p + lens[i] * 0.5 * vec2(sin(dot(p, vec2(0.83, 0.56) * wf) + float(i) * 1.3 + 0.05 * t),
+                                          sin(dot(p, vec2(-0.47, 0.88) * wf) + float(i) * 2.1 - 0.04 * t));
+        float crest = 0.6 + 0.4 * sin(dot(vec2(-dirs[i].y, dirs[i].x), q) * k * 0.35 + float(i) * 0.9);
+        float ph = dot(dirs[i], q) * k - w * t + 1.3 * sin(dot(p, vec2(0.021, -0.017)) + float(i));
+        slope += dirs[i] * (amps[i] * keep * crest * (0.55 + 0.45 * patchy) * cos(ph));
     }
     // the small waves: the normal map twice, at two sizes, drifting in
     // opposite directions so the ripples never just slide along
@@ -306,6 +313,11 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
         vec2 nB = texture(waterNrm, uvB).rg * 2.0 - 1.0;
         nB = mat2(0.6, 0.8, -0.8, 0.6) * nB; // (back into the world's axes)
         slope += (nA * 0.16 + nB * 0.12) * smallKeep;
+        // and once much larger, slowly, out to the middle distance, to break
+        // up the swells' regular pattern
+        vec2 uvC = mat2(0.8, 0.6, -0.6, 0.8) * p / 31.0 + vec2(0.007, -0.005) * t;
+        vec2 nC = mat2(0.8, -0.6, 0.6, 0.8) * (texture(waterNrm, uvC).rg * 2.0 - 1.0);
+        slope += nC * 0.10 * (1.0 - smoothstep(250.0, 650.0, dist));
     }
     slope *= 1.0 - 0.5 * shallow; // (calmer in the shallows)
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
