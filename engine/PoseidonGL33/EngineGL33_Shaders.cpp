@@ -187,7 +187,7 @@ void main() {
 layout(std140) uniform SkyConstants {
     vec4 skyToSun;  // towards the sun; w: day 0..1
     vec4 skySunCol; // the sun's light; w: overcast 0..1
-    vec4 skyCam;    // camera height (m), fog height falloff (1/m), on, 0
+    vec4 skyCam;    // camera height (m), fog height falloff (1/m), on, sea level (m)
     vec4 skyWorld;  // camera x, z (m), time (s), 1 when the sea's maps are loaded
 };
 uniform sampler2D waterNrm;  // the sea's small-wave normal map (unit 5)
@@ -286,12 +286,12 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
         float fa = texture(waterFoam, p / 7.0 + vec2(0.012, -0.008) * t).r;
         float fb = texture(waterFoam, p / 4.3 - vec2(0.009, 0.014) * t).r;
         float ft = fa * 0.6 + fb * 0.4;
-        float band = smoothstep(0.55, 1.0, shallow) * (0.65 + 0.35 * surge);
+        float band = smoothstep(0.86, 1.0, shallow) * (0.65 + 0.35 * surge); // (the last half metre of depth)
         foam = smoothstep(1.0 - band, 1.0 - band + 0.18, ft + 0.25 * band);
     } else {
         float ripple = 0.5 + 0.5 * sin(p.x * 1.3 + t * 1.1) * sin(p.y * 1.7 - t * 0.9);
-        foam = smoothstep(0.72, 0.97, shallow) * smoothstep(0.35, 0.85, ripple * 0.6 + surge * 0.6);
-        foam = max(foam, smoothstep(0.93, 1.0, shallow) * 0.85);
+        foam = smoothstep(0.88, 0.99, shallow) * smoothstep(0.35, 0.85, ripple * 0.6 + surge * 0.6);
+        foam = max(foam, smoothstep(0.975, 1.0, shallow) * 0.85);
     }
     vec3 foamCol = fogColor.rgb * 0.75 + skySunCol.rgb * 0.55 * skyToSun.w * (0.4 + 0.6 * sunVis);
     c = mix(c, foamCol, foam * 0.85);
@@ -783,7 +783,7 @@ void main() {
     r0.rgb *= t1.a * 2.0;
     r0 += vec4(vSpecColor.rgb * sunVis, vSpecColor.a);
     if (bumpCtl.z > 4.5 && skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
-        r0 = GpWater(r0, vWorldRel, sunVis, clamp(abs(vNormal.x) / max(abs(vNormal.y), 1e-4) / 0.06, 0.0, 1.0));
+        r0 = GpWater(r0, vWorldRel, sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
 
 
     if (alphaRef.z > 0.5) {
@@ -2735,7 +2735,8 @@ bool EngineGL33::DrawSkyBackground()
         const float sky[16] = {toSun.X(), toSun.Y(), toSun.Z(), day * day * (3 - 2 * day),
                                std::min(dif.R() * accom.R(), 1.5f), std::min(dif.G() * accom.G(), 1.5f),
                                std::min(dif.B() * accom.B(), 1.5f), overcast,
-                               static_cast<float>(cam->Position().Y()), 1.0f / 300.0f, stockSky ? 0.0f : 1.0f, 0.0f,
+                               static_cast<float>(cam->Position().Y()), 1.0f / 300.0f, stockSky ? 0.0f : 1.0f,
+                               GLandscape ? GLandscape->GetSeaLevel() : 0.0f,
                                static_cast<float>(cam->Position().X()), static_cast<float>(cam->Position().Z()),
                                std::fmod(Glob.time.toFloat(), 3600.0f), waterMaps ? 1.0f : 0.0f};
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);

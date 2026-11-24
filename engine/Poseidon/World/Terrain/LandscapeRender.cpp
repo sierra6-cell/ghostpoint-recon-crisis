@@ -318,15 +318,16 @@ __forceinline float Bilint(float y00, float y01, float y10, float y11, float xf,
 }
 
 static Vector3 WaterNormal(0, -1, 0);
-// How shallow the sea is at a water vertex, for the shader's shore (foam,
-// lighter shallows): carried in the normal's x (0 at 4 m deep or more, up
-// to kShoreCode at the waterline; a tilt of under 4 degrees, which the
-// water's own shading ignores). See GpWater.
-static constexpr float kShoreCode = 0.06f;
+// The ground's height under a water vertex, for the shader's shore (foam,
+// lighter shallows): carried in the normal's x as height * kShoreCode
+// (clamped to -8..16 m, a tilt of under 5 degrees, which the water's own
+// shading ignores). Signed, so between a land and a sea corner it crosses
+// the sea level exactly at the visible waterline; the shader compares it
+// with the current sea level (tide). See GpWater.
+static constexpr float kShoreCode = 0.005f;
 static Vector3 ShoreWaterNormal(float terrainY)
 {
-    const float shallow = std::clamp(1.0f + terrainY / 4.0f, 0.0f, 1.0f);
-    return Vector3(shallow * kShoreCode, -1, 0);
+    return Vector3(std::clamp(terrainY, -8.0f, 16.0f) * kShoreCode, -1, 0);
 }
 
 // const int WaterFlags = IsWater|SpecularTexture;
