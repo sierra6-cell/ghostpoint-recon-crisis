@@ -268,4 +268,28 @@ ITextureSource* TextureSourceJPEGFactory::Create(const char* name, PacLevelMem* 
 
 static TextureSourceJPEGFactory STextureSourceJPEGFactory;
 TextureSourceJPEGFactory* GTextureSourceJPEGFactory = &STextureSourceJPEGFactory;
+bool LoadImageFileRGBA(const char* path, int size, std::vector<uint8_t>& out)
+{
+    out.clear();
+    if (!path || !*path || size <= 0)
+        return false;
+    std::ifstream in(path, std::ios::binary);
+    if (!in)
+        return false;
+    std::vector<uint8_t> data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    int w = 0, h = 0, channels = 0;
+    stbi_uc* pixels = data.empty() ? nullptr
+                                   : stbi_load_from_memory(data.data(), static_cast<int>(data.size()), &w, &h,
+                                                           &channels, 4 /*force RGBA*/);
+    if (!pixels)
+        return false;
+    out.resize(static_cast<size_t>(size) * static_cast<size_t>(size) * 4);
+    if (w == size && h == size)
+        std::copy(pixels, pixels + out.size(), out.begin());
+    else
+        stbir_resize_uint8_linear(pixels, w, h, w * 4, out.data(), size, size, size * 4, STBIR_RGBA);
+    stbi_image_free(pixels);
+    return true;
+}
+
 } // namespace Poseidon
