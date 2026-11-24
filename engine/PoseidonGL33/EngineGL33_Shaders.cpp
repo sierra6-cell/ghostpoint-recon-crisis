@@ -254,7 +254,8 @@ vec3 GpFog(vec3 col, float fogTC, vec3 worldRel, vec3 horizon) {
     float kd = k * dy;
     float avg = exp(-k * y0) * (abs(kd) > 1e-3 ? (1.0 - exp(-kd)) / kd : 1.0 - 0.5 * kd);
     float factor = clamp(avg / exp(-k * 40.0), 0.35, 1.6);
-    float fh = max(clamp(f * factor, 0.0, 1.0), smoothstep(0.88, 1.0, f));
+    // (eased back to the plain amount towards the far end: no seam where they meet)
+    float fh = mix(clamp(f * factor, 0.0, 1.0), f, smoothstep(0.55, 1.0, f));
     vec3 dir = normalize(vec3(worldRel.x, max(worldRel.y, 0.0) * 0.25, worldRel.z));
     return mix(GpSkyColor(dir, horizon), col, 1.0 - fh);
 }
