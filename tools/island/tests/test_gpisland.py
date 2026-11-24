@@ -1067,3 +1067,21 @@ class FoundationTests(unittest.TestCase):
         self.assertEqual((round(stair.x, 3), round(stair.z, 3)), (495.0, 500.0))  # at the west wall
         self.assertEqual((stair.matrix[6], stair.matrix[8]), (-1.0, 0.0))  # facing west, away from the house
         self.assertAlmostEqual(stair.y, isl.objects[0].y - b.centre_y, places=3)  # its top at the floor
+
+
+class SeaFloorTests(unittest.TestCase):
+    def test_deep_ground_becomes_sea_floor_with_a_shore_band(self):
+        corners = [("tn", "ps")[k >> b & 1] for k in range(16) for b in range(4)]
+        names = ["eden\\" + "".join(corners[k * 4:k * 4 + 4]) + ".pac" for k in range(16)]
+        isl = wrp.Island.flat(16, -10.0)
+        isl.textures = names
+        for j in range(isl.grid):
+            for i in range(isl.grid):
+                isl.heights[j * isl.grid + i] = 5.0 - 2.0 * i  # land in the west, sea deepening east
+        changed = ground.sea_floor(isl)  # every cell was grass (tile 0: tntntntn)
+        tiles = ground.Tiles(isl.textures)
+        self.assertEqual(tiles.corners(isl.t(1, 5)), ("tn",) * 4)  # dry land stays
+        self.assertEqual(tiles.corners(isl.t(8, 5)), ("ps",) * 4)  # 11 m down: sea floor
+        self.assertEqual(tiles.corners(isl.t(3, 5)), ("tn", "ps", "tn", "ps"))  # the shore: a border tile
+        self.assertGreater(len(changed), 0)
+        self.assertEqual(ground.sea_floor(isl), [])

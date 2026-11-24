@@ -166,3 +166,54 @@ def stretched_vertices(old: list[str], n: int) -> list[str]:
                 t = pick([at(x, z), at(x + 1, z), at(x, z + 1), at(x + 1, z + 1)], common)
             new[j * (m + 1) + i] = t
     return new
+
+
+SEABED = "ps"  # Everon's sea floor (eden\ps.paa)
+SEABED_BELOW = -1.5  # metres: ground corners deeper than this are sea floor
+
+
+def sea_floor(island, depth: float = SEABED_BELOW) -> list[int]:
+    """Every ground corner more than `depth` under the sea becomes sea floor, and the
+    tiles round it are worked out again, so no land, beach sand or field shows through
+    the water away from the shore. A cell with a texture of its own (a field, paving)
+    goes too if all of it is that deep. Returns the cells changed."""
+    tiles = Tiles(island.textures)
+    floor = tiles.by_corners.get((SEABED,) * 4)
+    if floor is None:
+        return []
+    n = island.grid
+    side = n + 1
+    vertices = vertex_types(tiles, island.tex, n)
+    before = list(vertices)
+    for v in range(side * side):
+        z, x = divmod(v, side)
+        if island.h(x, z) < depth:
+            vertices[v] = SEABED
+    changed = []
+    keep = set()
+    for i in range(n * n):
+        if tiles.corners(island.tex[i]) is not None:
+            continue
+        z, x = divmod(i, n)
+        if max(island.h(x + dx, z + dz) for dx in (0, 1) for dz in (0, 1)) < depth and island.tex[i] != floor:
+            island.tex[i] = floor
+            changed.append(i)
+        elif island.tex[i] != floor:
+            keep.add(i)
+    relax(vertices, n, tiles, keep, Counter(vertices))
+    redo = set()
+    for v in range(side * side):
+        if vertices[v] != before[v]:
+            vz, vx = divmod(v, side)
+            for cz in (vz - 1, vz):
+                for cx in (vx - 1, vx):
+                    if 0 <= cx < n and 0 <= cz < n:
+                        redo.add(cz * n + cx)
+    for i in sorted(redo - keep):
+        z, x = divmod(i, n)
+        c = tuple(vertices[(z + dz) * side + x + dx] for dx, dz in ((0, 0), (1, 0), (0, 1), (1, 1)))
+        t = tiles.tile(c)
+        if t is not None and t != island.tex[i]:
+            island.tex[i] = t
+            changed.append(i)
+    return sorted(set(changed))
