@@ -32,6 +32,12 @@ FOLDER = "zaklady"  # under the mod's islands folder
 MOD_PATH = "ghostrecon\\islands\\" + FOLDER  # as island objects name the models
 
 
+# Models left where the game sets them: no levelling, block or steps (Yev 2026-11-24:
+# the wayside chapel is not a covered building)
+NO_FOUNDATION = {r"data3d\kaple.p3d"}
+# Levelled and given a block where needed, but no generated steps (not enterable)
+NO_STEPS = {r"data3d\garaz_s_tankem.p3d", r"data3d\garaz_bez_tanku.p3d"}
+
 STEP_RISE = 0.2  # metres, a step's height at most (the model's steps share the rise evenly)
 STEP_TREAD = 0.3  # metres deep
 STAIR_WIDTH = 1.6
@@ -51,6 +57,7 @@ class Seated:
     high_doors: list[str] = field(default_factory=list)
     stairs: int = 0
     hand_made: list[str] = field(default_factory=list)  # foundations taken from Yev's own models
+    below_underside: list[str] = field(default_factory=list)  # copies whose ground falls below the model's underside
     no_room_for_steps: list[str] = field(default_factory=list)  # doors whose steps would run onto a road
     models: set[str] = field(default_factory=set)
 
@@ -62,7 +69,9 @@ class Seated:
                 f"level fully; {len(self.high_doors)} with a door more than {DOOR_STEP} m above the ground"
                 + (f", {self.stairs} given concrete steps down to it" if self.stairs else "")
                 + (f", {len(self.no_room_for_steps)} left without: their steps would run onto a road" if self.no_room_for_steps else "")
-                + (f"; hand-made foundations used for {len(self.hand_made)} models" if self.hand_made else ""))
+                + (f"; hand-made foundations used for {len(self.hand_made)} models" if self.hand_made else "")
+                + (f"; {len(self.below_underside)} copies with hand-made parts where the ground falls below the model's own underside (a block goes there): "
+                   + ", ".join(self.below_underside[:10]) if self.below_underside else ""))
 
 
 def model_path(model: str) -> str:
@@ -253,7 +262,7 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
     for o in island.objects:
         name = o.name.lower()
         b = catalogue.get(name)
-        if cls.kind(o.name) != "building" or not _has_footprint(b):
+        if cls.kind(o.name) != "building" or not _has_footprint(b) or name in NO_FOUNDATION:
             continue
         out.buildings += 1
         pts = _ground_points(o, b, g)
@@ -278,19 +287,32 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
         has_hand = hand is not None and hand.is_file()
         add_on = has_hand and _hand_is_add_on(hand)
         hand_here = add_on  # a hand-made model stands at this copy (it brings its own steps)
+        # hand-made parts are drawn about the model's own ground point, which a height
+        # correction (HEIGHT_FIX) moves off the floor: they go where it is
+        hand_y = base + fix
         if add_on:  # hand-made steps (or other parts) that go with every copy, on the model's own base
             m = list(o.matrix)
-            m[10] = base
+            m[10] = hand_y
             added.append(WorldObject(next_id, path, m))
             next_id += 1
             written[path] = b
             path = f"{MOD_PATH}\\{file.rsplit('.', 1)[0]}_blok.p3d"
             has_hand = False  # the block under it, where one is needed, is a generated one
-        # the model's own walls reach its plinth depth below the floor: deeper ground needs a block
-        if base - min(ground) > max(MIN_GAP, b.plinth):
+        # the model's own walls reach its plinth depth below the floor: deeper ground needs a
+        # block. With hand-made add-on parts the model's whole underside counts (Yev: the
+        # apartment blocks have enough geometry underneath), and deeper ground is reported.
+        reach = b.plinth
+        if add_on and not math.isnan(b.bottom_y):
+            reach = max(reach, -(b.bottom_y + b.centre_y))
+            if base - min(ground) > reach:
+                out.below_underside.append(f"{name.rsplit(chr(92), 1)[-1]} at ({o.x:.0f}, {o.z:.0f}): "
+                                           f"{base - min(ground) - reach:.1f} m below its underside")
+        if has_hand:
+            reach = 0.0  # a full hand-made foundation goes wherever the ground falls at all: it is the design
+        if base - min(ground) > max(MIN_GAP, reach):
             written.setdefault(path, b)
             m = list(o.matrix)
-            m[10] = base  # the foundation's origin is its top
+            m[10] = hand_y if has_hand else base  # the foundation's origin is its top
             added.append(WorldObject(next_id, path, m))
             next_id += 1
             out.with_foundation += 1
@@ -302,7 +324,8 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
             step = base - island.surface_y(dx, dz, g)
             if step > DOOR_STEP:
                 out.high_doors.append(f"{name.rsplit(chr(92), 1)[-1]} at ({o.x:.0f}, {o.z:.0f}): {step:.1f} m")
-            stair = _door_stair(o, b, base, island, g) if steps and not hand_here else None  # a hand-made one has its own
+            # a hand-made foundation has its own steps; some models get none
+            stair = _door_stair(o, b, base, island, g) if steps and not hand_here and name not in NO_STEPS else None
             if stair is not None and roads is None:
                 roads = _road_index(island, cls)
             if stair is not None and _on_road(stair, roads):
@@ -337,6 +360,7 @@ def keep_list(island: Island, cls, catalogue: dict[str, Building]) -> list[str]:
     """Every model whose height the game should keep: the island's buildings and their
     foundations."""
     names = {o.name.lower() for o in island.objects
-             if (cls.kind(o.name) == "building" and _has_footprint(catalogue.get(o.name.lower())))
+             if (cls.kind(o.name) == "building" and _has_footprint(catalogue.get(o.name.lower()))
+                 and o.name.lower() not in NO_FOUNDATION)
              or o.name.lower().startswith(MOD_PATH)}
     return sorted(names)

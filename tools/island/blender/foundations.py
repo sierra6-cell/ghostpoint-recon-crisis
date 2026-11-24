@@ -379,8 +379,10 @@ def export(folder: str, repo: str) -> None:
         if ref:
             ws = [ref[0].matrix_world @ v.co for v in ref[0].data.vertices]
             area = (max(v.x for v in ws) - min(v.x for v in ws)) * (max(v.y for v in ws) - min(v.y for v in ws))
-            biggest = max(((b[1][0] - b[0][0]) * (b[1][2] - b[0][2]) for b in pieces), default=0.0)
-            block = biggest >= 0.5 * area
+            # the tops at the foundation's top level, together (several blocks under an L-shaped house)
+            top = max(b[1][1] for b in pieces)
+            covered = sum((b[1][0] - b[0][0]) * (b[1][2] - b[0][2]) for b in pieces if b[1][1] >= top - 0.5)
+            block = covered >= 0.5 * area
         with open(os.path.splitext(target)[0] + ".json", "w", encoding="utf-8") as fh:
             json.dump({"block": block, "pieces": len(pieces)}, fh)
         print(f"[foundations] {file} -> {os.path.basename(target)} ({len(visual.faces)} faces, {len(pieces)} solid boxes, "
