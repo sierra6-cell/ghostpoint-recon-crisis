@@ -97,6 +97,16 @@ def cmd_enlarge(args) -> int:
 
         print(finish.finish(big, _classifier(args), opt.catalogue, args.grid, random.Random(args.seed + 1),
                             touched, added).text())
+    keep = None
+    if args.catalogue and not args.no_foundations:
+        from . import foundation
+
+        kept_before = {m.lower() for m, fix in catalogue.HEIGHT_FIX.items() if fix > 0}
+        seated = foundation.seat(big, _classifier(args), opt.catalogue, args.grid, kept_before, Path(args.output))
+        print(seated.text())
+        for line in seated.high_doors[:20]:
+            print("  door high above the ground:", line)
+        keep = foundation.keep_list(big, _classifier(args), opt.catalogue)
     renumbered = big.unique_ids()
     if renumbered:
         print(f"Object ids used twice (as on stock Everon): {renumbered} given new ids")
@@ -110,7 +120,7 @@ def cmd_enlarge(args) -> int:
         city = report.settle.city if report.settle else None
         text, changed = world_config.new_world_class(
             world_cls, args.name, blocks, args.description or f"{world_cls.get('description') or args.world} XL", hamlets,
-            city, args.keep_capital if city else None,
+            city, args.keep_capital if city else None, keep,
         )
         cfg_path = out / f"{args.name.lower()}_cfgworlds.cpp"
         cfg_path.write_text(text, encoding="latin-1")
@@ -169,7 +179,7 @@ def cmd_centres(args) -> int:
         tmp.write_bytes(bytes(buf))
         m = p3d_lib.P3DModel(str(tmp))
         try:
-            return m.bounding_center()
+            return m.bounding_center(), m.get_vertices(0)
         finally:
             m.close()
 
@@ -287,6 +297,8 @@ def main(argv=None) -> int:
     s.add_argument("--keep-capital", help="a town (its Names name) that stays the campaign's capital over the new city")
     s.add_argument("--town-growth", action="append", help="one town's own growth, e.g. \"Saint Phillippe=1.2\" (repeatable)")
     s.add_argument("--edits", help="hand edits to apply last (gpisland blender-import, mission-import)")
+    s.add_argument("--no-foundations", action="store_true",
+                   help="leave buildings where the game drops them, without levelling them on foundations")
     s.add_argument("--seed", type=int, default=1)
     s.add_argument("--rules", help="classification rules file")
     s.add_argument("--preview", action="store_true", help="also draw a preview PNG")
