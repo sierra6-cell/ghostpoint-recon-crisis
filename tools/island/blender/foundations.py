@@ -210,6 +210,53 @@ def _game_texture(mat, paths: dict | None = None) -> str:
     return TEXTURE
 
 
+def _added_to_building(reader, model: str, tmp: str):
+    """What was added to the building's own mesh (a longer staircase drawn onto the house):
+    the faces that are not in the game's model, as a new object; None if nothing was."""
+    ref = next((o for o in bpy.data.objects if o.type == "MESH" and o.users_collection
+                and o.users_collection[0].name == "building (reference)"), None)
+    if ref is None or reader is None or not model:
+        return None
+    src = _read_vfs(reader, model, tmp)
+    if src is None:
+        return None
+    m = reader.P3DModel(src)
+    try:
+        pts = m.get_vertices(0)
+        faces = m.get_faces(0)
+    finally:
+        m.close()
+    bm = bmesh.new()
+    bm.from_mesh(ref.data)
+    bm.transform(ref.matrix_world)
+    if not pts or not bm.verts:
+        bm.free()
+        return None
+    # the blend has the model lifted so its ground point is at 0: measure the lift at the
+    # roof, which an added staircase does not change
+    lift = max(v.co.z for v in bm.verts) - max(p[1] for p in pts)
+    key = lambda co: (round(co[0], 1), round(co[1], 1), round(co[2], 1))
+    stock = {frozenset(key((pts[i][0], pts[i][2], pts[i][1] + lift)) for i in f) for f in faces}
+    bmesh.ops.triangulate(bm, faces=bm.faces[:])
+    # faces of the game's model, and anything wholly above the base (a roof vertex a hair
+    # off is not a foundation): what is left was added for the foundation
+    old = [f for f in bm.faces if frozenset(key(v.co) for v in f.verts) in stock or min(v.co.z for v in f.verts) > 0.3]
+    if len(old) == len(bm.faces):
+        bm.free()
+        return None
+    bmesh.ops.delete(bm, geom=old, context="FACES_ONLY")
+    bmesh.ops.delete(bm, geom=[v for v in bm.verts if not v.link_faces], context="VERTS")
+    mesh = bpy.data.meshes.new("added to the building")
+    bm.to_mesh(mesh)
+    bm.free()
+    for slot in ref.material_slots:
+        mesh.materials.append(slot.material)
+    obj = bpy.data.objects.new("added to the building", mesh)
+    bpy.context.scene.collection.objects.link(obj)
+    print(f"[foundations] {model}: {len(mesh.polygons)} faces added to the building itself are exported with it")
+    return obj
+
+
 def export(folder: str, repo: str) -> None:
     """Each <model>.blend's "foundation" collection as <model>.p3d next to it."""
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # gpisland
@@ -235,6 +282,13 @@ def export(folder: str, repo: str) -> None:
         bpy.ops.wm.open_mainfile(filepath=blend)
         col = bpy.data.collections.get("foundation")
         objs = [o for o in (col.all_objects if col else []) if o.type == "MESH"]
+        # meshes left outside the reference collections count too (e.g. in the Scene Collection)
+        reference = {"building (reference)", "generated foundation (reference)"}
+        objs += [o for o in bpy.context.scene.objects if o.type == "MESH" and o not in objs
+                 and not any(c.name in reference for c in o.users_collection)]
+        added_to_building = _added_to_building(reader, bpy.context.scene.get("gp_model", ""), tmp)
+        if added_to_building is not None:
+            objs.append(added_to_building)
         if not objs:
             continue
         paths = {}
@@ -301,6 +355,9 @@ def export(folder: str, repo: str) -> None:
                     road.faces.append((tex, [(rb + i, len(road.normals) - 1, 0.0, 0.0) for i in range(len(f.loops))]))
             bm.free()
             ev.to_mesh_clear()
+        if not pieces or not visual.faces:
+            print(f"[foundations] {file}: nothing solid in its foundation, skipped")
+            continue
         geometry = mlod.Lod(mlod.LOD_GEOMETRY, properties=[("autocenter", "0")])
         view = mlod.Lod(mlod.LOD_VIEW_GEOMETRY)
         fire = mlod.Lod(mlod.LOD_FIRE_GEOMETRY)
