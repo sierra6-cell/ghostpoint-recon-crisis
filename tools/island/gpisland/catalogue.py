@@ -87,6 +87,9 @@ class Building:
     skirt_x1: float = 0.0
     skirt_z0: float = 0.0
     skirt_z1: float = 0.0
+    # how far the model's own outside walls reach below its ground point on every side (a
+    # stone base or basement): ground falling less than this under it needs no foundation
+    plinth: float = 0.0
 
     @property
     def seat_offset(self) -> float:
@@ -260,7 +263,7 @@ def load(path: str | Path) -> dict[str, Building]:
             int(v["positions"]), v["class_property"], v["vehicle_class"], float(v["door_x"]), float(v["door_z"]),
             float(v.get("ground_offset", "nan")), float(v.get("centre_y", "nan")),
             *(float(v.get(k, "nan")) for k in ("foot_x0", "foot_x1", "foot_z0", "foot_z1", "centre_x", "centre_z", "bottom_y")),
-            *(float(v.get(k, "0")) for k in ("skirt_x0", "skirt_x1", "skirt_z0", "skirt_z1")),
+            *(float(v.get(k, "0")) for k in ("skirt_x0", "skirt_x1", "skirt_z0", "skirt_z1", "plinth")),
         )
     return out
 
@@ -299,10 +302,13 @@ def centres(items: dict[str, Building], read_model) -> int:
             b.foot_x0, b.foot_x1 = round(min(p[0] for p in floor), 3), round(max(p[0] for p in floor), 3)
             b.foot_z0, b.foot_z1 = round(min(p[1] for p in floor), 3), round(max(p[1] for p in floor), 3)
             # each outside wall's lowest point near the ground floor, above the ground point
+            bottoms = []
             for key, axis, edge in (("skirt_x0", 0, b.foot_x0), ("skirt_x1", 0, b.foot_x1),
                                     ("skirt_z0", 2, b.foot_z0), ("skirt_z1", 2, b.foot_z1)):
                 wall = [p[1] - ground for p in points if abs(p[axis] - edge) < 0.35 and p[1] < ground + 3.0]
                 setattr(b, key, round(max(0.0, min(wall)), 3) if wall else 0.0)
+                bottoms.append(min(wall) if wall else 0.0)
+            b.plinth = round(max(0.0, -max(bottoms)), 3)
         n += 1
     return n
 

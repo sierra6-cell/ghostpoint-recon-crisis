@@ -182,6 +182,20 @@ def _on_road(stair, roads) -> bool:
     return any(r.overlaps(q) for q in roads.get((int(cx // 25), int(cz // 25)), ()))
 
 
+def _hand_is_add_on(p3d: Path) -> bool:
+    """A hand-made foundation that has no block of its own (only steps and the like): its
+    export notes so next to it (<model>.json, "block": false)."""
+    import json
+
+    info = p3d.with_suffix(".json")
+    if not info.is_file():
+        return False
+    try:
+        return not json.loads(info.read_text(encoding="utf-8")).get("block", True)
+    except ValueError:
+        return False
+
+
 def _has_footprint(b: Building | None) -> bool:
     return b is not None and not any(math.isnan(v) for v in (b.centre_y, b.foot_x0, b.foot_x1, b.foot_z0, b.foot_z1))
 
@@ -258,22 +272,36 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
             out.capped += 1
         o.matrix[10] = base + fix + b.centre_y
         out.sinking_after += max(ground) - base > 0.2
-        if base - min(ground) > MIN_GAP:
-            path = model_path(name)
+        path = model_path(name)
+        file = path.rsplit("\\", 1)[-1]
+        hand = Path(hand_dir) / file if hand_dir else None
+        has_hand = hand is not None and hand.is_file()
+        add_on = has_hand and _hand_is_add_on(hand)
+        hand_here = add_on  # a hand-made model stands at this copy (it brings its own steps)
+        if add_on:  # hand-made steps (or other parts) that go with every copy, on the model's own base
+            m = list(o.matrix)
+            m[10] = base
+            added.append(WorldObject(next_id, path, m))
+            next_id += 1
             written[path] = b
+            path = f"{MOD_PATH}\\{file.rsplit('.', 1)[0]}_blok.p3d"
+            has_hand = False  # the block under it, where one is needed, is a generated one
+        # the model's own walls reach its plinth depth below the floor: deeper ground needs a block
+        if base - min(ground) > max(MIN_GAP, b.plinth):
+            written.setdefault(path, b)
             m = list(o.matrix)
             m[10] = base  # the foundation's origin is its top
             added.append(WorldObject(next_id, path, m))
             next_id += 1
             out.with_foundation += 1
+            hand_here = hand_here or has_hand
         if b.door_x or b.door_z:
             dx = o.x + b.door_x * o.matrix[0] + b.door_z * o.matrix[6]
             dz = o.z + b.door_x * o.matrix[2] + b.door_z * o.matrix[8]
             step = base - island.surface_y(dx, dz, g)
             if step > DOOR_STEP:
                 out.high_doors.append(f"{name.rsplit(chr(92), 1)[-1]} at ({o.x:.0f}, {o.z:.0f}): {step:.1f} m")
-            hand_made = hand_dir is not None and (Path(hand_dir) / model_path(name).rsplit("\\", 1)[-1]).is_file()
-            stair = _door_stair(o, b, base, island, g) if steps and not hand_made else None  # a hand-made one has its own
+            stair = _door_stair(o, b, base, island, g) if steps and not hand_here else None  # a hand-made one has its own
             if stair is not None and roads is None:
                 roads = _road_index(island, cls)
             if stair is not None and _on_road(stair, roads):
