@@ -190,7 +190,16 @@ def prepare(out_dir: str, repo: str, catalogue_path: str, generated: str | None,
     print(f"[foundations] wrote {done} blends to {out_dir}")
 
 
-def _game_texture(mat) -> str:
+def _game_texture(mat, paths: dict | None = None) -> str:
+    """The game texture for a material: one named after a texture of the building (as the
+    prepared blends name them, e.g. domek_zluty1.pac, also with Blender's .001 endings),
+    or the concrete."""
+    if mat is not None and paths:
+        name = mat.name.lower()
+        while name and name not in paths and "." in name[-4:]:
+            name = name.rsplit(".", 1)[0]
+        if name in paths:
+            return paths[name]
     if mat is None or not mat.use_nodes:
         return TEXTURE
     for n in mat.node_tree.nodes:
@@ -203,8 +212,17 @@ def _game_texture(mat) -> str:
 
 def export(folder: str, repo: str) -> None:
     """Each <model>.blend's "foundation" collection as <model>.p3d next to it."""
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # gpisland; no model reader needed
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # gpisland
+    import json
+
     from gpisland import mlod
+
+    reader = None
+    try:  # the model reader, for the building's own texture paths (optional)
+        reader = _setup(repo, os.path.join(repo, "packages", "CWA"))
+    except Exception as e:
+        print(f"[foundations] no model reader ({e}): parts textured like the building get the concrete")
+    tmp = tempfile.mkdtemp(prefix="gp_export_")
 
     done = 0
     for file in sorted(os.listdir(folder)):
@@ -219,9 +237,22 @@ def export(folder: str, repo: str) -> None:
         objs = [o for o in (col.all_objects if col else []) if o.type == "MESH"]
         if not objs:
             continue
+        paths = {}
+        model = bpy.context.scene.get("gp_model", "")
+        if reader is not None and model:
+            src = _read_vfs(reader, model, tmp)
+            if src:
+                m = reader.P3DModel(src)
+                try:
+                    for k in range(m.material_count(0)):
+                        t = m.material_texture(0, k)
+                        if t:
+                            paths[os.path.basename(t).lower()] = t
+                finally:
+                    m.close()
         visual = mlod.Lod(1.0, properties=[("autocenter", "0")])
         road = mlod.Lod(mlod.LOD_ROADWAY)
-        pieces = []  # each separate part's box: its collision, view and fire geometry
+        pieces = []  # boxes for collision, view and fire geometry
         depsgraph = bpy.context.evaluated_depsgraph_get()
         for o in objs:
             ev = o.evaluated_get(depsgraph)
@@ -237,26 +268,27 @@ def export(folder: str, repo: str) -> None:
             for v in bm.verts:
                 index[v.index] = len(visual.points)
                 visual.points.append((v.co.x, v.co.z, v.co.y))  # Blender (X, Y, Z) -> game (x, y, z)
-            seen = set()
-            for v in bm.verts:  # the mesh's separate parts (a block, each step...)
-                if v.index in seen:
-                    continue
-                part, todo = [], [v]
-                seen.add(v.index)
-                while todo:
-                    w = todo.pop()
-                    part.append(visual.points[index[w.index]])
-                    for e in w.link_edges:
-                        u = e.other_vert(w)
-                        if u.index not in seen:
-                            seen.add(u.index)
-                            todo.append(u)
-                pieces.append(([min(q[k] for q in part) for k in range(3)], [max(q[k] for q in part) for k in range(3)]))
+            # solid boxes: one under each walkable top (a step, the top of a block), down to
+            # the object's bottom; an object with no top gets its outline's box
+            bottom = min(p[1] for p in visual.points[base:]) if len(visual.points) > base else 0.0
+            tops = set()
+            for f in bm.faces:
+                if f.normal.z > 0.7:
+                    vs = [visual.points[index[v.index]] for v in f.verts]
+                    tops.add((round(min(q[0] for q in vs), 2), round(max(q[0] for q in vs), 2),
+                              round(min(q[2] for q in vs), 2), round(max(q[2] for q in vs), 2),
+                              round(max(q[1] for q in vs), 2)))
+            for x0, x1, z0, z1, top in sorted(tops):
+                if x1 - x0 > 0.05 and z1 - z0 > 0.05 and top - bottom > 0.05:
+                    pieces.append(([x0, bottom, z0], [x1, top, z1]))
+            if not tops and len(visual.points) > base:
+                pts = visual.points[base:]
+                pieces.append(([min(q[k] for q in pts) for k in range(3)], [max(q[k] for q in pts) for k in range(3)]))
             for f in bm.faces:
                 n = f.normal
                 visual.normals.append((-n.x, -n.z, -n.y))  # stored pointing in, as on stock models
                 ni = len(visual.normals) - 1
-                tex = _game_texture(o.material_slots[f.material_index].material if o.material_slots else None)
+                tex = _game_texture(o.material_slots[f.material_index].material if o.material_slots else None, paths)
                 verts = []
                 for loop in f.loops:
                     u, v = loop[uv].uv if uv else (0.0, 0.0)
@@ -282,7 +314,20 @@ def export(folder: str, repo: str) -> None:
         lods = [visual, geometry, view, fire] + ([road] if road.faces else [])
         with open(target, "wb") as fh:
             fh.write(mlod.write(lods))
-        print(f"[foundations] {file} -> {os.path.basename(target)} ({len(visual.faces)} faces, top {hi[1]:.2f} m, bottom {lo[1]:.2f} m)")
+        # does it have a block of its own (a top covering half the building), or is it only
+        # steps and the like, to go on the building's own base?
+        ref = [o for o in bpy.data.objects if o.type == "MESH" and o.users_collection
+               and o.users_collection[0].name == "building (reference)"]
+        block = True
+        if ref:
+            ws = [ref[0].matrix_world @ v.co for v in ref[0].data.vertices]
+            area = (max(v.x for v in ws) - min(v.x for v in ws)) * (max(v.y for v in ws) - min(v.y for v in ws))
+            biggest = max(((b[1][0] - b[0][0]) * (b[1][2] - b[0][2]) for b in pieces), default=0.0)
+            block = biggest >= 0.5 * area
+        with open(os.path.splitext(target)[0] + ".json", "w", encoding="utf-8") as fh:
+            json.dump({"block": block, "pieces": len(pieces)}, fh)
+        print(f"[foundations] {file} -> {os.path.basename(target)} ({len(visual.faces)} faces, {len(pieces)} solid boxes, "
+              f"top {hi[1]:.2f} m, bottom {lo[1]:.2f} m, {'with its own block' if block else 'no block: goes on the building'})")
         done += 1
     print(f"[foundations] exported {done}")
 
