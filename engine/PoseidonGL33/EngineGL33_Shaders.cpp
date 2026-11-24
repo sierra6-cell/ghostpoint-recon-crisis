@@ -229,7 +229,7 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis) {
     vec2 slope = vec2(0.0);
     const vec2 dirs[5] = vec2[5](vec2(0.80, 0.60), vec2(0.30, 0.95), vec2(0.97, -0.24), vec2(-0.45, 0.89), vec2(0.62, -0.78));
     const float lens[5] = float[5](23.0, 9.0, 5.3, 2.9, 1.7);
-    const float amps[5] = float[5](0.10, 0.09, 0.08, 0.06, 0.05);
+    const float amps[5] = float[5](0.15, 0.10, 0.06, 0.035, 0.02); // (long swell stronger, short chop calmer)
     for (int i = 0; i < 5; i++) {
         float k = 6.2831853 / lens[i];
         float w = sqrt(9.81 * k);
@@ -247,7 +247,10 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis) {
     vec3 body = col.rgb * vec3(0.55, 0.78, 0.82);
     vec3 hv = normalize(skyToSun.xyz + view);
     float nh = max(dot(n, hv), 0.0);
-    float glint = (pow(nh, 400.0) * 5.0 + pow(nh, 60.0) * 0.3) * skyToSun.w * (1.0 - 0.9 * skySunCol.w) * sunVis;
+    // the glint widens with distance into a path of sparkles towards the sun
+    float far = clamp(dist / 600.0, 0.0, 1.0);
+    float e = mix(400.0, 50.0, far);
+    float glint = (pow(nh, e) * mix(5.0, 3.0, far) + pow(nh, e * 0.15) * 0.3) * skyToSun.w * (1.0 - 0.9 * skySunCol.w) * sunVis;
     return vec4(mix(body, refl, fres) + skySunCol.rgb * glint, mix(col.a, 1.0, fres));
 }
 )"
