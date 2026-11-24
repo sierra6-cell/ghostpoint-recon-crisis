@@ -436,6 +436,8 @@ class Engine : public IGraphicsEngine
 
     /// The finished 3D picture graded (tone curve, soft glow) before the HUD.
     virtual void ApplySceneGrade() {}
+    /// Draws the sky behind everything (and sets the fog's sky colours); false = the stock sky dome.
+    virtual bool DrawSkyBackground() { return false; }
 
   private:
     Engine(const Engine& src); // no copy

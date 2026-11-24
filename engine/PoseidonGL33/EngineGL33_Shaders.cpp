@@ -218,6 +218,47 @@ void main() {
 }
 )";
 
+// The sky's colour, shared by the sky itself and the distant fog so the two
+// meet at the horizon: the scene's own horizon colour (sky texture, time of
+// day, weather, the goggles), a deeper blue overhead, a warm band round the
+// sun's side of the horizon when it is low, a glow round the sun.
+#define GP_SKY_GLSL R"(
+layout(std140) uniform SkyConstants {
+    vec4 skyToSun;  // towards the sun; w: day 0..1
+    vec4 skySunCol; // the sun's light; w: overcast 0..1
+    vec4 skyCam;    // camera height (m), fog height falloff (1/m), on, 0
+};
+vec3 GpSkyColor(vec3 dir, vec3 horizon) {
+    float ov = skySunCol.w, day = skyToSun.w;
+    float h = clamp(dir.y, 0.0, 1.0);
+    vec3 zen = horizon * mix(vec3(0.52, 0.70, 1.12), vec3(0.94), ov);
+    vec3 c = mix(horizon, zen, pow(h, 0.45));
+    float mu = max(dot(dir, skyToSun.xyz), 0.0);
+    float low = 1.0 - smoothstep(0.0, 0.35, skyToSun.y);
+    float band = clamp(low * (1.0 - 0.8 * ov) * pow(1.0 - h, 4.0) * (0.3 + 0.7 * pow(mu, 3.0)) * day, 0.0, 1.0);
+    c = mix(c, c * vec3(1.45, 0.95, 0.62) + skySunCol.rgb * 0.08, band);
+    c += skySunCol.rgb * (pow(mu, 12.0) * 0.16 + pow(mu, 220.0) * 0.45) * (1.0 - 0.85 * ov) * day;
+    return c;
+}
+// Fog: the distance fog's amount (fogTC, 1 = clear), thinner high up and
+// thicker in the low ground, coloured by the sky in that direction. The far
+// end stays fully fogged, so nothing pops in at the view distance.
+vec3 GpFog(vec3 col, float fogTC, vec3 worldRel, vec3 horizon) {
+    if (skyCam.z < 0.5 || dot(worldRel, worldRel) <= 0.0)
+        return mix(horizon, col, fogTC);
+    float f = 1.0 - fogTC;
+    float k = skyCam.y;
+    float dy = worldRel.y;
+    float y0 = max(skyCam.x, 0.0);
+    float kd = k * dy;
+    float avg = exp(-k * y0) * (abs(kd) > 1e-3 ? (1.0 - exp(-kd)) / kd : 1.0 - 0.5 * kd);
+    float factor = clamp(avg / exp(-k * 40.0), 0.35, 1.6);
+    float fh = max(clamp(f * factor, 0.0, 1.0), smoothstep(0.88, 1.0, f));
+    vec3 dir = normalize(vec3(worldRel.x, max(worldRel.y, 0.0) * 0.25, worldRel.z));
+    return mix(GpSkyColor(dir, horizon), col, 1.0 - fh);
+}
+)"
+
 // PSNormal — diffuse * texture + specular + fog + night vision
 static const char s_psNormalGLSL[] = R"(#version 330 core
 layout(std140) uniform PSConstants {
@@ -307,6 +348,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
 
 out vec4 fragColor;
 
+)" GP_SKY_GLSL R"(
 void main() {
     // how much of the sun reaches this pixel
     float sunVis = 1.0;
@@ -501,7 +543,7 @@ void main() {
     float nightBlend = clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
     r0.rgb = mix(vec3(luminance), r0.rgb, nightBlend);
 
-    r0.rgb = mix(fogColor.rgb, r0.rgb, vFogTC);
+    r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
     fragColor = alphaRef.w > 0.5 ? vec4(1.0, 0.0, 0.0, 1.0) : r0;
 }
 )";
@@ -596,6 +638,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
 
 out vec4 fragColor;
 
+)" GP_SKY_GLSL R"(
 void main() {
     // how much of the sun reaches this pixel
     float sunVis = 1.0;
@@ -751,7 +794,7 @@ void main() {
     float nightBlend = clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
     r0.rgb = mix(vec3(luminance), r0.rgb, nightBlend);
 
-    r0.rgb = mix(fogColor.rgb, r0.rgb, vFogTC);
+    r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
     fragColor = alphaRef.w > 0.5 ? vec4(1.0, 0.0, 0.0, 1.0) : r0;
 }
 )";
@@ -844,6 +887,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
 
 out vec4 fragColor;
 
+)" GP_SKY_GLSL R"(
 void main() {
     // how much of the sun reaches this pixel
     float sunVis = 1.0;
@@ -940,7 +984,7 @@ void main() {
         r0.a = cov;
     } else if (r0.a - alphaRef.x * alphaRef.y < 0.0) discard;
 
-    r0.rgb = mix(fogColor.rgb, r0.rgb, vFogTC);
+    r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
     fragColor = alphaRef.w > 0.5 ? vec4(1.0, 0.0, 0.0, 1.0) : r0;
 }
 )";
@@ -972,6 +1016,7 @@ in vec3 vWorldRel;
 
 out vec4 fragColor;
 
+)" GP_SKY_GLSL R"(
 void main() {
     vec4 t0 = texture(tex0, vUV0);
     vec4 t1 = texture(tex1, vUV1);
@@ -979,7 +1024,7 @@ void main() {
     float spec = clamp(dot(lightDir.xyz, bumpNormal), 0.0, 1.0);
     vec4 r0 = vColor * t0;
     r0.rgb += spec;
-    r0.rgb = mix(fogColor.rgb, r0.rgb, vFogTC);
+    r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
     fragColor = alphaRef.w > 0.5 ? vec4(1.0, 0.0, 0.0, 1.0) : r0;
 }
 )";
@@ -1183,6 +1228,7 @@ static float s_psShadow[116] = {}; // 28 vec4 slots — c8-c23 cascadeVP[4], c24
 static GLuint s_vsUBO = 0;
 static GLuint s_worldUBO = 0;
 static GLuint s_psUBO = 0;
+static GLuint s_skyUBO = 0; // SkyConstants (binding 3)
 
 void EngineGL33::FlushVSConstants()
 {
@@ -1242,6 +1288,9 @@ unsigned EngineGL33::LinkWithNormalPixelShader(const char* vsSource, const char*
     GLuint llBlock = glGetUniformBlockIndex(prog, "LocalLights");
     if (llBlock != GL_INVALID_INDEX)
         glUniformBlockBinding(prog, llBlock, 0);
+    GLuint skyBlock = glGetUniformBlockIndex(prog, "SkyConstants");
+    if (skyBlock != GL_INVALID_INDEX)
+        glUniformBlockBinding(prog, skyBlock, 3);
     GLint prev = 0;
     glGetIntegerv(GL_CURRENT_PROGRAM, &prev);
     glUseProgram(prog);
@@ -1295,6 +1344,15 @@ void EngineGL33::InitVertexShaders()
     glBindBuffer(GL_UNIFORM_BUFFER, s_worldUBO);
     glBufferData(GL_UNIFORM_BUFFER, 256 * 64, nullptr, GL_DYNAMIC_DRAW);
     glBindBufferBase(GL_UNIFORM_BUFFER, 2, s_worldUBO);
+
+    // the sky's constants (binding 3): all zero = the plain distance fog
+    {
+        const float zero[12] = {};
+        glGenBuffers(1, &s_skyUBO);
+        glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+        glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
+        glBindBufferBase(GL_UNIFORM_BUFFER, 3, s_skyUBO);
+    }
 
     _vertexShaderSel = VSNone;
 }
@@ -2090,6 +2148,9 @@ void EngineGL33::InitPixelShaders()
             glUniformBlockBinding(prog, llBlock, 0); // the VS constants' local lights, read per pixel
         if (psBlock != GL_INVALID_INDEX)
             glUniformBlockBinding(prog, psBlock, 1);
+        GLuint skyBlock = glGetUniformBlockIndex(prog, "SkyConstants");
+        if (skyBlock != GL_INVALID_INDEX)
+            glUniformBlockBinding(prog, skyBlock, 3);
         glUseProgram(prog);
         GLint loc0 = glGetUniformLocation(prog, "tex0");
         GLint loc1 = glGetUniformLocation(prog, "tex1");
@@ -2517,6 +2578,126 @@ bool EngineGL33::EnsureSceneGradeTargets(int w, int h)
     glBindTexture(GL_TEXTURE_2D, 0);
     _gradeW = w;
     _gradeH = h;
+    return true;
+}
+
+static const char* s_vsSkyGLSL = R"(#version 330 core
+uniform vec3 uDir;   // the camera's view direction
+uniform vec3 uAside; // its right, per unit of the screen's x
+uniform vec3 uUp;    // its up, per unit of the screen's y
+out vec3 vRay;
+void main()
+{
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0;
+    vRay = uDir + p.x * uAside + p.y * uUp;
+    gl_Position = vec4(p, 1.0, 1.0);
+}
+)";
+
+static const char s_psSkyGLSL[] = R"(#version 330 core
+uniform vec3 uHorizon;
+in vec3 vRay;
+out vec4 fragColor;
+)" GP_SKY_GLSL R"(
+void main()
+{
+    vec3 dir = normalize(vRay);
+    fragColor = vec4(GpSkyColor(dir, uHorizon), 1.0);
+}
+)";
+
+namespace
+{
+GLuint s_skyProg = 0, s_skyVao = 0;
+GLint s_skyLocDir = -1, s_skyLocAside = -1, s_skyLocUp = -1, s_skyLocHorizon = -1;
+bool s_skyFailed = false;
+void* s_skyContext = nullptr;
+} // namespace
+
+bool EngineGL33::DrawSkyBackground()
+{
+    static const bool stockSkyEnv = std::getenv("GHOSTPOINT_STOCK_SKY") != nullptr;
+    if (!_glContext || !GScene || !GScene->MainLight() || !GScene->GetCamera() || !s_skyUBO)
+        return false;
+    const Camera* cam = GScene->GetCamera();
+    LightSun* sun = GScene->MainLight();
+    // (through the FLIR: the stock sky and the plain grey fog, as the thermal picture expects)
+    const bool stockSky = stockSkyEnv || ThermalScene();
+
+    // the sky's constants, for the sky and for every lit shader's fog this frame
+    {
+        Vector3 toSun = -sun->SunDirection(); // (the light's travel, away from the sun)
+        toSun.Normalize();
+        const float day = std::clamp((toSun.Y() + 0.12f) / 0.2f, 0.0f, 1.0f);
+        const Color accom = GetAccomodateEye();
+        const Color dif = sun->Diffuse();
+        const float overcast = GLandscape ? std::clamp(1.0f - GLandscape->SkyThrough(), 0.0f, 1.0f) : 0.0f;
+        const float sky[12] = {toSun.X(), toSun.Y(), toSun.Z(), day * day * (3 - 2 * day),
+                               std::min(dif.R() * accom.R(), 1.5f), std::min(dif.G() * accom.G(), 1.5f),
+                               std::min(dif.B() * accom.B(), 1.5f), overcast,
+                               static_cast<float>(cam->Position().Y()), 1.0f / 300.0f, stockSky ? 0.0f : 1.0f, 0.0f};
+        glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+        glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(sky), sky);
+    }
+    if (stockSky)
+        return false;
+
+    if (s_skyContext != _glContext)
+    {
+        s_skyContext = _glContext;
+        s_skyProg = 0;
+        s_skyVao = 0;
+        s_skyFailed = false;
+    }
+    if (s_skyFailed)
+        return false;
+    if (!s_skyProg)
+    {
+        GLuint vs = CompileGLShader(GL_VERTEX_SHADER, s_vsSkyGLSL, "vsSky");
+        GLuint fs = CompileGLShader(GL_FRAGMENT_SHADER, s_psSkyGLSL, "psSky");
+        if (vs && fs)
+            s_skyProg = LinkGLProgram(vs, fs, "sky");
+        if (vs)
+            glDeleteShader(vs);
+        if (fs)
+            glDeleteShader(fs);
+        if (!s_skyProg)
+        {
+            LOG_ERROR(Graphics, "GL33: sky shader failed; the stock sky dome instead");
+            s_skyFailed = true;
+            return false;
+        }
+        const GLuint block = glGetUniformBlockIndex(s_skyProg, "SkyConstants");
+        if (block != GL_INVALID_INDEX)
+            glUniformBlockBinding(s_skyProg, block, 3);
+        s_skyLocDir = glGetUniformLocation(s_skyProg, "uDir");
+        s_skyLocAside = glGetUniformLocation(s_skyProg, "uAside");
+        s_skyLocUp = glGetUniformLocation(s_skyProg, "uUp");
+        s_skyLocHorizon = glGetUniformLocation(s_skyProg, "uHorizon");
+        glGenVertexArrays(1, &s_skyVao);
+        LOG_INFO(Graphics, "GL33: shader sky ready");
+    }
+
+    GLint prevProg = 0, prevVao = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVao);
+    // behind everything: drawn first, neither tested nor written in depth
+    Poseidon::render::depthstencil::Disabled(_hasStencilBuffer);
+    Poseidon::render::blend::Opaque();
+    Poseidon::render::cull::None();
+    glUseProgram(s_skyProg);
+    const Vector3 d = cam->Direction(), a = cam->DirectionAside(), u = cam->DirectionUp();
+    const float il = cam->InvLeft() != 0 ? 1.0f / cam->InvLeft() : 1.0f;
+    const float it = cam->InvTop() != 0 ? 1.0f / cam->InvTop() : 1.0f;
+    glUniform3f(s_skyLocDir, d.X(), d.Y(), d.Z());
+    glUniform3f(s_skyLocAside, a.X() * il, a.Y() * il, a.Z() * il);
+    glUniform3f(s_skyLocUp, u.X() * it, u.Y() * it, u.Z() * it);
+    glUniform3f(s_skyLocHorizon, _frameState.fogColor[0], _frameState.fogColor[1], _frameState.fogColor[2]);
+    GL33Bind::Vao(s_skyVao);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    GL33Bind::Vao(static_cast<GLuint>(prevVao));
+    glUseProgram(static_cast<GLuint>(prevProg));
+    InvalidatePipelineCache();
     return true;
 }
 

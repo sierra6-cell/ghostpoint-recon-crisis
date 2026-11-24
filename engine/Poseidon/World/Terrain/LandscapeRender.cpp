@@ -1681,7 +1681,9 @@ void Landscape::DrawSky(Scene& scene)
     float clipLevel = skyPosition.Y();
     scene.GetCamera()->SetUserClipPars(VUp, -clipLevel);
 
-    _skyObject->Draw(0, ClipAll & ~ClipBack | ClipUser0, *_skyObject);
+    // the shader sky when the renderer has one, else the stock dome
+    if (!GEngine->DrawSkyBackground())
+        _skyObject->Draw(0, ClipAll & ~ClipBack | ClipUser0, *_skyObject);
     float starsVisibility = (
         // see TLVertexMesh::DoStarLighting
         // overcast limitation
