@@ -120,6 +120,18 @@ class Island:
         b = self.h(x0, z0 + 1) * (1 - tx) + self.h(x0 + 1, z0 + 1) * tx
         return a * (1 - tz) + b * tz
 
+    def surface_y(self, wx: float, wz: float, land_grid: float) -> float:
+        """Ground height as the game draws it: each cell is two flat triangles split
+        from its (x+1, z) corner to its (x, z+1) corner (Landscape::SurfaceY)."""
+        fx, fz = wx / land_grid, wz / land_grid
+        x0, z0 = math.floor(fx), math.floor(fz)
+        tx, tz = fx - x0, fz - z0
+        y00, y01 = self.h(x0, z0), self.h(x0 + 1, z0)
+        y10, y11 = self.h(x0, z0 + 1), self.h(x0 + 1, z0 + 1)
+        if tx <= 1 - tz:
+            return y00 + (y10 - y00) * tz + (y01 - y00) * tx
+        return y10 + (y01 - y11) - (y10 - y11) * tx - (y01 - y11) * tz
+
     def max_object_id(self) -> int:
         return max((o.id for o in self.objects), default=-1)
 

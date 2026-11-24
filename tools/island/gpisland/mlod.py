@@ -80,9 +80,10 @@ BOX_QUADS = ((1, 3, 2, 0), (6, 7, 5, 4), (4, 5, 1, 0), (3, 7, 6, 2), (2, 6, 4, 0
 
 def box(lod: Lod, lo, hi, texture: str = "", component: str | None = None, mass: float = 0.0,
         sides=BOX_QUADS, uv_scale: float = 0.0, visual: bool = False) -> None:
-    """An axis-aligned box: 8 points, its quads, optionally one convex component. A
-    visual box's faces are wound the other way, as on stock models: the winding's cross
-    product points out, along the face normal."""
+    """An axis-aligned box: 8 points, its quads, optionally one convex component. Visual
+    faces are stored as on stock models: wound like the geometry planes, with their
+    normal along the winding's cross product, which points into the box (a stock roof's
+    top face has its stored normal pointing down). `visual` is kept for the callers."""
     base = len(lod.points)
     for i in range(8):
         lod.points.append((hi[0] if i & 1 else lo[0], hi[1] if i & 2 else lo[1], hi[2] if i & 4 else lo[2]))
@@ -90,7 +91,6 @@ def box(lod: Lod, lo, hi, texture: str = "", component: str | None = None, mass:
         lod.mass += [mass / 8] * 8
     first_face = len(lod.faces)
     for q in sides:
-        q = tuple(reversed(q)) if visual else q
         pts = [lod.points[base + c] for c in q]
         nrm = _normal(pts)
         lod.normals.append(nrm)
