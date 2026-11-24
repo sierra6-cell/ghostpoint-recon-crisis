@@ -513,11 +513,7 @@ void main() {
     // metal on guns: a sun glint and a sheen of the sky at grazing angles,
     // only where the texture is dark and grey (blued or parkerised steel,
     // black finish), not wood, paint or cloth; glass glints all over
-<<<<<<< ours
-    if (bumpCtl.z > 0.0 && dot(vWorldRel, vWorldRel) > 0.0 && thermal.y < 0.5) { // (not seen through the FLIR)
-=======
-    if (bumpCtl.z > 0.0 && bumpCtl.z < 4.5 && dot(vWorldRel, vWorldRel) > 0.0) {
->>>>>>> theirs
+    if (bumpCtl.z > 0.0 && bumpCtl.z < 4.5 && dot(vWorldRel, vWorldRel) > 0.0 && thermal.y < 0.5) { // (not seen through the FLIR)
         vec3 tc = texture(tex0, vUV0).rgb;
         float mx = max(tc.r, max(tc.g, tc.b));
         // (over a floor: near-black texels read as grey, not as strongly coloured)
@@ -543,11 +539,7 @@ void main() {
     }
     // glass drawn through the pre-transformed queue (no world position or
     // normal there, so no true glint): a cool sheen that follows the sky level
-<<<<<<< ours
-    else if (bumpCtl.z > 2.5 && thermal.y < 0.5) {
-=======
-    else if (bumpCtl.z > 2.5 && bumpCtl.z < 4.5) {
->>>>>>> theirs
+    else if (bumpCtl.z > 2.5 && bumpCtl.z < 4.5 && thermal.y < 0.5) {
         float sky = clamp(dot(vColor.rgb, vec3(0.333)) * 1.6, 0.0, 1.0);
         vec3 sheen = vec3(0.85, 0.92, 1.0) * sky * 0.14;
         r0.rgb += sheen;
@@ -804,13 +796,9 @@ void main() {
     vec4 r0 = lc * t0;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     r0.rgb *= t1.a * 2.0;
-<<<<<<< ours
     r0.rgb += vSpecColor.rgb * sunVis; // (its alpha: the FLIR's hot spots)
-=======
-    r0 += vec4(vSpecColor.rgb * sunVis, vSpecColor.a);
-    if (bumpCtl.z > 4.5 && skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
+    if (bumpCtl.z > 4.5 && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
         r0 = GpWater(r0, vWorldRel, sunVis);
->>>>>>> theirs
 
 
     if (alphaRef.z > 0.5) {
