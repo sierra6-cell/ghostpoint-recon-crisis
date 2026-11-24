@@ -12612,12 +12612,21 @@ void MatchStockWinding(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& l
                 const auto h = cross(ref->points[sf.vertices[0].point], ref->points[sf.vertices[1].point],
                                      ref->points[sf.vertices[2].point]);
                 const float d = g[0] * h[0] + g[1] * h[1] + g[2] * h[2];
-                if (std::fabs(d) > 1e-12f)
+                // (a stock face either way round: right; a two-sided pair in the
+                // stock keeps both its sides, neither turned onto the other)
+                if (d > 1e-12f)
                 {
-                    verdict[f] = d > 0 ? 1 : -1;
-                    (d > 0 ? right : wrong)++;
+                    verdict[f] = 1;
+                    break;
                 }
-                break;
+                if (d < -1e-12f)
+                {
+                    verdict[f] = -1;
+                }
+            }
+            if (verdict[f] != 0)
+            {
+                (verdict[f] > 0 ? right : wrong)++;
             }
         }
         const bool lodTurned = wrong > right;
