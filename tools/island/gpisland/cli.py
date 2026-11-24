@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import sys
 from collections import Counter
+import subprocess
 from pathlib import Path
 
 from . import catalogue, config, edits, heightmap, install, preview, settle, world_config, wrp
@@ -102,8 +103,11 @@ def cmd_enlarge(args) -> int:
         from . import foundation
 
         kept_before = {m.lower() for m, fix in catalogue.HEIGHT_FIX.items() if fix > 0}
+        hand = Path(args.hand_foundations) if args.hand_foundations else None
+        if hand is not None and hand.is_dir() and any(hand.glob("*.blend")):
+            _export_hand_foundations(hand, args)
         seated = foundation.seat(big, _classifier(args), opt.catalogue, args.grid, kept_before, Path(args.output),
-                                 steps=not args.no_door_steps)
+                                 steps=not args.no_door_steps, hand_dir=hand)
         print(seated.text())
         for line in seated.high_doors[:20]:
             print("  door high above the ground:", line)
@@ -143,6 +147,19 @@ def cmd_buildings(args) -> int:
     catalogue.save(items, args.output)
     print(f"Wrote {args.output}: {len(items)} models, {sum(b.enterable for b in items)} enterable")
     return 0
+
+
+def _export_hand_foundations(folder: Path, args) -> None:
+    """Yev's foundation blends -> p3d next to them (only those newer than their p3d)."""
+    script = Path(__file__).resolve().parent.parent / "blender" / "foundations.py"
+    repo = args.repo or str(Path(__file__).resolve().parents[3])
+    cmd = [args.blender, "-b", "--python", str(script), "--", "export", "--dir", str(folder), "--repo", repo]
+    done = subprocess.run(cmd, capture_output=True, text=True)
+    for line in (done.stdout or "").splitlines():
+        if line.startswith("[foundations]"):
+            print(line)
+    if done.returncode != 0:
+        print(f"Exporting the hand-made foundations failed ({done.returncode}): {(done.stderr or '')[-500:]}")
 
 
 def cmd_offsets(args) -> int:
@@ -298,6 +315,10 @@ def main(argv=None) -> int:
     s.add_argument("--keep-capital", help="a town (its Names name) that stays the campaign's capital over the new city")
     s.add_argument("--town-growth", action="append", help="one town's own growth, e.g. \"Saint Phillippe=1.2\" (repeatable)")
     s.add_argument("--edits", help="hand edits to apply last (gpisland blender-import, mission-import)")
+    s.add_argument("--hand-foundations", help="folder of hand-made foundation blends/p3d (<model>.blend, <model>.p3d)")
+    s.add_argument("--blender", default=r"C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe",
+                   help="Blender, to export hand-made foundation blends")
+    s.add_argument("--repo", default="", help="the repository (for the model reader); default: the one this tool is in")
     s.add_argument("--no-door-steps", action="store_true",
                    help="no concrete steps down from doors the foundations leave more than 0.6 m above the ground")
     s.add_argument("--no-foundations", action="store_true",
