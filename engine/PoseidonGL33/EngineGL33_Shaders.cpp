@@ -353,6 +353,20 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     float depth = 4.0 * (1.0 - shallow);
     return vec4(c, smoothstep(0.0, 1.2, depth));
 }
+// The ground at the shore (terrain textures only): under the sea it turns
+// into one even, lit sand-and-silt tone with depth, so the sea floor's
+// painted texture borders (straight along the terrain grid) don't show
+// through the shallows; just above the waterline it is darker and wet.
+vec3 GpShoreGround(vec3 c, vec3 light, vec3 worldRel) {
+    float d = skyCam.w - (skyCam.x + worldRel.y); // depth under the sea (m), < 0 above it
+    vec2 p = worldRel.xz + skyWorld.xy;
+    float var = 0.9 + 0.1 * sin(dot(p, vec2(0.13, 0.09)) + 1.5 * sin(dot(p, vec2(-0.05, 0.07))));
+    float under = smoothstep(-0.3, 1.2, d);
+    c = mix(c, light * vec3(0.58, 0.54, 0.43) * var, under * 0.9);
+    float wet = 1.0 - smoothstep(0.0, 1.6, -d + 0.3 * var);
+    c *= 1.0 - 0.32 * wet * (1.0 - under);
+    return c;
+}
 )"
 
 // PSNormal — diffuse * texture + specular + fog + night vision
@@ -569,6 +583,8 @@ void main() {
     // opaque-heavy scenes.
     vec4 r0 = lc * texture(tex0, vUV0);
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
+    if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
+        r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb, vWorldRel); // (ground textures: relief fades by 60 m)
     r0.rgb += vSpecColor.rgb * sunVis;
     // metal on guns: a sun glint and a sheen of the sky at grazing angles,
     // only where the texture is dark and grey (blued or parkerised steel,
@@ -837,6 +853,8 @@ void main() {
     vec4 r0 = lc * t0;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     r0.rgb *= t1.a * 2.0;
+    if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
+        r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel); // (ground textures: relief fades by 60 m)
     r0 += vec4(vSpecColor.rgb * sunVis, vSpecColor.a);
     if (bumpCtl.z > 4.5) {
         // (the sea is drawn blended, for its soft edge: opaque unless GpWater fades it)
