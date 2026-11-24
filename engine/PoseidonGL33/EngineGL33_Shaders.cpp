@@ -359,9 +359,9 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     // waves and fading with depth (red goes first, so it turns teal)
     if (skyRefr.x > 0.5) {
         float d = 4.0 * (1.0 - shallow);
-        vec2 suv = (gl_FragCoord.xy - skyScreen.zw) * skyScreen.xy + n.xz * 0.035 * clamp(d, 0.0, 1.0) * (1.0 - far);
+        vec2 suv = (gl_FragCoord.xy - skyScreen.zw) * skyScreen.xy + n.xz * 0.07 * clamp(d * 1.5, 0.0, 1.0) * (1.0 - far);
         vec3 refr = texture(waterRefr, suv).rgb;
-        vec3 trans = exp(-d * vec3(0.55, 0.17, 0.13)) * (1.0 - smoothstep(2.4, 3.9, d));
+        vec3 trans = exp(-d * vec3(0.85, 0.32, 0.26)) * (1.0 - smoothstep(1.3, 2.6, d));
         body = mix(body, refr * vec3(0.86, 1.0, 0.97), trans);
     }
     vec3 c = mix(body, refl, fres * (1.0 - 0.4 * shallow)) + skySunCol.rgb * glint;
@@ -399,11 +399,11 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     }
     vec3 foamCol = fogColor.rgb * 0.75 + skySunCol.rgb * 0.55 * skyToSun.w * (0.4 + 0.6 * sunVis);
     c = mix(c, foamCol, foam * 0.85);
-    // the edge: the water fades out over its last 1.2 m of depth, so the
+    // the edge: the water fades out over its last 0.7 m of depth, so the
     // beach under it shows through instead of a hard line (the sea is
     // otherwise opaque)
     float depth = 4.0 * (1.0 - shallow);
-    return vec4(c, smoothstep(0.0, 1.2, depth));
+    return vec4(c, smoothstep(0.0, 0.7, depth));
 }
 // The ground at the shore (terrain textures only): under the sea it turns
 // into one even, lit sand-and-silt tone with depth, so the sea floor's
