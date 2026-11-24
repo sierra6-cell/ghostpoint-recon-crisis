@@ -23,7 +23,7 @@ from .settle import object_rect
 from .wrp import Island, WorldObject
 
 TEXTURE = r"data\beton_universal.pac"  # the stock hospital's concrete
-DEPTH = 3.0  # metres from the top down: the engine keeps at most 2.5 m, the rest is buried
+DEPTH = 6.0  # metres from the top down: enough for the steepest footprints, the rest is buried
 INSET = 0.05  # metres inside the ground floor outline, so the walls stand on its edge
 MIN_GAP = 0.15  # a building whose ground falls less than this under it needs no foundation
 KEEP_RISE = 2.4  # the engine keeps a height up to 2.5 m above the ground point: stay under it
