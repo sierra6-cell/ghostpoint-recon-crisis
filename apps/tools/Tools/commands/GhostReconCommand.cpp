@@ -15317,7 +15317,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                                      "brm-1_radar_stowed"}, false, &Brm1Extras);
     GT80Built = BuildEditedVehicle(cwaDir, data3d, staging, "t80.blend", "", "t80", "gr_t80", "T-80BV", {}, false,
                                    &T80Extras);
-    GM60Built = BuildEditedVehicle(cwaDir, data3d, staging, "m60.blend", "", "m60", "gr_m60", "M60A3", {}, false,
+    GM60Built = BuildEditedVehicle(cwaDir, data3d, staging, "m60a3.blend", "", "m60", "gr_m60", "M60A3", {}, false,
                                    &M60Extras);
     GM1A1Built = BuildEditedVehicle(cwaDir, data3d, staging, "m1a1_abrams.blend", "", "m1_abrams", "gr_m1a1", "M1A1",
                                     {}, false, &M1A1Extras);
@@ -24989,7 +24989,7 @@ void SetupMod(CLI::App& gr)
                                         "brm-1_radar_stowed"}, false, &Brm1Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "t80.blend", "", "t80", "gr_t80", "T-80BV", {}, false,
                                        &T80Extras);
-                    BuildEditedVehicle(cwaDir, out, staging, "m60.blend", "", "m60", "gr_m60", "M60A3", {}, false,
+                    BuildEditedVehicle(cwaDir, out, staging, "m60a3.blend", "", "m60", "gr_m60", "M60A3", {}, false,
                                        &M60Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "m1a1_abrams.blend", "", "m1_abrams", "gr_m1a1", "M1A1",
                                        {}, false, &M1A1Extras);
