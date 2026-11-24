@@ -12,6 +12,8 @@
 #include <Poseidon/Graphics/Core/GLCullState.hpp>
 #include <Poseidon/Graphics/Core/GLPipelineState.hpp>
 #include <Poseidon/Foundation/Common/GamePaths.hpp>
+#include <Poseidon/Graphics/Textures/JpgImport.hpp>
+#include <Poseidon/IO/Streams/QBStream.hpp>
 
 #include <SDL3/SDL.h>
 
@@ -228,8 +230,10 @@ layout(std140) uniform SkyConstants {
     vec4 skyToSun;  // towards the sun; w: day 0..1
     vec4 skySunCol; // the sun's light; w: overcast 0..1
     vec4 skyCam;    // camera height (m), fog height falloff (1/m), on, 0
-    vec4 skyWorld;  // camera x, z (m), time (s), 0
+    vec4 skyWorld;  // camera x, z (m), time (s), 1 when the sea's maps are loaded
 };
+uniform sampler2D waterNrm;  // the sea's small-wave normal map (unit 5)
+uniform sampler2D waterFoam; // the shore's foam (unit 6)
 vec3 GpSkyColor(vec3 dir, vec3 horizon) {
     float ov = skySunCol.w, day = skyToSun.w;
     float h = clamp(dir.y, 0.0, 1.0);
@@ -284,6 +288,18 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
         float ph = dot(dirs[i], p) * k - w * t + 1.3 * sin(dot(p, vec2(0.021, -0.017)) + float(i));
         slope += dirs[i] * (amps[i] * keep * (0.55 + 0.45 * patchy) * cos(ph));
     }
+    // the small waves: the normal map twice, at two sizes, drifting in
+    // opposite directions so the ripples never just slide along
+    float hasMaps = skyWorld.w;
+    if (hasMaps > 0.5) {
+        float smallKeep = 1.0 - smoothstep(60.0, 260.0, dist);
+        vec2 uvA = p / 9.0 + vec2(0.021, 0.013) * t;
+        vec2 uvB = mat2(0.6, -0.8, 0.8, 0.6) * p / 5.5 - vec2(0.017, 0.026) * t;
+        vec2 nA = texture(waterNrm, uvA).rg * 2.0 - 1.0;
+        vec2 nB = texture(waterNrm, uvB).rg * 2.0 - 1.0;
+        nB = mat2(0.6, 0.8, -0.8, 0.6) * nB; // (back into the world's axes)
+        slope += (nA * 0.16 + nB * 0.12) * smallKeep;
+    }
     slope *= 1.0 - 0.5 * shallow; // (calmer in the shallows)
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
     vec3 view = -worldRel / dist;
@@ -303,10 +319,22 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
     // the waterline (where the water meets the beach)
     body = mix(body, col.rgb * vec3(0.95, 1.08, 0.98) * 1.15, shallow * shallow);
     vec3 c = mix(body, refl, fres * (1.0 - 0.4 * shallow)) + skySunCol.rgb * glint;
-    float ripple = 0.5 + 0.5 * sin(p.x * 1.3 + t * 1.1) * sin(p.y * 1.7 - t * 0.9);
     float surge = 0.5 + 0.5 * sin(dot(p, vec2(0.35, 0.27)) - t * 1.4);
-    float foam = smoothstep(0.72, 0.97, shallow) * smoothstep(0.35, 0.85, ripple * 0.6 + surge * 0.6);
-    foam = max(foam, smoothstep(0.93, 1.0, shallow) * 0.85);
+    float foam;
+    if (hasMaps > 0.5) {
+        // the foam texture shows through more of itself the nearer the
+        // waterline (and as each little surge comes in), so it thins out
+        // into broken patches towards open water
+        float fa = texture(waterFoam, p / 7.0 + vec2(0.012, -0.008) * t).r;
+        float fb = texture(waterFoam, p / 4.3 - vec2(0.009, 0.014) * t).r;
+        float ft = fa * 0.6 + fb * 0.4;
+        float band = smoothstep(0.55, 1.0, shallow) * (0.65 + 0.35 * surge);
+        foam = smoothstep(1.0 - band, 1.0 - band + 0.18, ft + 0.25 * band);
+    } else {
+        float ripple = 0.5 + 0.5 * sin(p.x * 1.3 + t * 1.1) * sin(p.y * 1.7 - t * 0.9);
+        foam = smoothstep(0.72, 0.97, shallow) * smoothstep(0.35, 0.85, ripple * 0.6 + surge * 0.6);
+        foam = max(foam, smoothstep(0.93, 1.0, shallow) * 0.85);
+    }
     vec3 foamCol = fogColor.rgb * 0.75 + skySunCol.rgb * 0.55 * skyToSun.w * (0.4 + 0.6 * sunVis);
     c = mix(c, foamCol, foam * 0.85);
     return vec4(c, mix(col.a, 1.0, fres));
@@ -1349,6 +1377,17 @@ void EngineGL33::UploadPSConstant(int reg, const float* data)
     FlushPSConstants();
 }
 
+// The sea's normal and foam maps sit on units 5 and 6 (see BindWaterMaps).
+static void BindWaterSamplers(GLuint prog)
+{
+    const GLint nrm = glGetUniformLocation(prog, "waterNrm");
+    if (nrm >= 0)
+        glUniform1i(nrm, 5);
+    const GLint foam = glGetUniformLocation(prog, "waterFoam");
+    if (foam >= 0)
+        glUniform1i(foam, 6);
+}
+
 // Grass (EngineGL33_Grass.cpp): its own vertex shader with the lit pixel
 // shader everything else uses, so fog, shadow maps, night eye and FLIR treat
 // it like the rest of the scene.
@@ -1384,6 +1423,7 @@ unsigned EngineGL33::LinkWithNormalPixelShader(const char* vsSource, const char*
     GLint locHeight = glGetUniformLocation(prog, "heightMap");
     if (locHeight >= 0)
         glUniform1i(locHeight, 4);
+    BindWaterSamplers(prog);
     glUseProgram(static_cast<GLuint>(prev));
     return prog;
 }
@@ -2245,6 +2285,7 @@ void EngineGL33::InitPixelShaders()
         GLint locHeight = glGetUniformLocation(prog, "heightMap");
         if (locHeight >= 0)
             glUniform1i(locHeight, 4); // relief height map (TextureBump) on unit 4
+        BindWaterSamplers(prog);
         glUseProgram(0);
     };
 
@@ -2734,6 +2775,65 @@ GLint s_skyLocDir = -1, s_skyLocAside = -1, s_skyLocUp = -1, s_skyLocHorizon = -
 float s_cloudX = 0, s_cloudZ = 0, s_cloudTime = -1;
 bool s_skyFailed = false;
 void* s_skyContext = nullptr;
+
+// The sea's small-wave normal map and the shore's foam, from the mod's
+// water\ folder (water_normal / water_foam, .jpg or .png); without them
+// the sea keeps its procedural waves and foam.
+GLuint s_waterNrmTex = 0, s_waterFoamTex = 0;
+void* s_waterContext = nullptr;
+bool s_waterTried = false;
+
+GLuint LoadWaterMap(const char* stem)
+{
+    for (const char* ext : {".jpg", ".png"})
+    {
+        const std::string rel = std::string("water\\") + stem + ext;
+        std::string path = Poseidon::ResolveModOverride(rel.c_str());
+        if (path.empty() && std::filesystem::exists(rel))
+            path = rel;
+        std::vector<uint8_t> rgba;
+        constexpr int kSize = 1024;
+        if (path.empty() || !Poseidon::LoadImageFileRGBA(path.c_str(), kSize, rgba))
+            continue;
+        GLuint tex = 0;
+        glGenTextures(1, &tex);
+        GL33Bind::Tex2D(5, tex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        LOG_INFO(Graphics, "GL33: sea map '{}' loaded", path);
+        return tex;
+    }
+    LOG_INFO(Graphics, "GL33: no sea map water\\{} (.jpg/.png) in the mod; procedural instead", stem);
+    return 0;
+}
+
+// Loads the maps once per GL context and keeps them on units 5 and 6.
+// True when both are there.
+bool BindWaterMaps(void* context)
+{
+    if (s_waterContext != context)
+    {
+        s_waterContext = context;
+        s_waterNrmTex = s_waterFoamTex = 0;
+        s_waterTried = false;
+    }
+    if (!s_waterTried)
+    {
+        s_waterTried = true;
+        s_waterNrmTex = LoadWaterMap("water_normal");
+        s_waterFoamTex = LoadWaterMap("water_foam");
+    }
+    if (!s_waterNrmTex || !s_waterFoamTex)
+        return false;
+    GL33Bind::Tex2D(5, s_waterNrmTex);
+    GL33Bind::Tex2D(6, s_waterFoamTex);
+    GL33Bind::ActiveUnit(0);
+    return true;
+}
 } // namespace
 
 bool EngineGL33::DrawSkyBackground()
@@ -2753,13 +2853,14 @@ bool EngineGL33::DrawSkyBackground()
         const float day = std::clamp((toSun.Y() + 0.12f) / 0.2f, 0.0f, 1.0f);
         const Color accom = GetAccomodateEye();
         const Color dif = sun->Diffuse();
+        const bool waterMaps = BindWaterMaps(_glContext);
         const float overcast = GLandscape ? std::clamp(1.0f - GLandscape->SkyThrough(), 0.0f, 1.0f) : 0.0f;
         const float sky[16] = {toSun.X(), toSun.Y(), toSun.Z(), day * day * (3 - 2 * day),
                                std::min(dif.R() * accom.R(), 1.5f), std::min(dif.G() * accom.G(), 1.5f),
                                std::min(dif.B() * accom.B(), 1.5f), overcast,
                                static_cast<float>(cam->Position().Y()), 1.0f / 300.0f, stockSky ? 0.0f : 1.0f, 0.0f,
                                static_cast<float>(cam->Position().X()), static_cast<float>(cam->Position().Z()),
-                               std::fmod(Glob.time.toFloat(), 3600.0f), 0.0f};
+                               std::fmod(Glob.time.toFloat(), 3600.0f), waterMaps ? 1.0f : 0.0f};
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferSubData(GL_UNIFORM_BUFFER, 0, sizeof(sky), sky);
     }
