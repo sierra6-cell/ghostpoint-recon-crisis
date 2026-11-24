@@ -13,6 +13,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
+#include <cstdlib>
+#include <cstdio>
 #include <vector>
 
 // Grass: clumps of blades grown on the GPU round the camera.
@@ -39,7 +41,7 @@ uniform vec4 uGrid;       // grid origin x, z (world), cell (m), size (texels)
 uniform vec4 uRing;       // cell spacing (m), inner radius, outer radius, clump footprint scale
 uniform vec4 uRing2;      // lattice side (cells), cross-fade band (m), draw range (m), 0
 uniform vec4 uSunDir;     // the sun's light direction (towards the ground)
-uniform vec4 uSunEn;      // x: sun lighting on
+uniform vec4 uSunEn;      // x: sun lighting on, y: sun scale, z: ambient scale (to sit with the ground)
 uniform vec4 uSunDif;
 uniform vec4 uAmb;
 uniform vec4 uFog;        // start, 1/range, enabled
@@ -189,9 +191,9 @@ void main() {
     vec3 col = mix(green, straw, clamp(gd.w + (a1 - 0.5) * 0.3, 0.0, 1.0)) * (0.85 + 0.3 * a4);
     col *= mix(0.45, 1.1, t); // darker in among the stems
     // ambient here, the sun per pixel (where the shadow maps say it reaches)
-    vColor = vec4(clamp(col * uAmb.rgb * uSunEn.x, 0.0, 1.0), 1.0);
+    vColor = vec4(clamp(col * uAmb.rgb * uSunEn.x * uSunEn.z, 0.0, 1.0), 1.0);
     vNormal = nrm;
-    vSunCol = col * uSunDif.rgb * uSunEn.x;
+    vSunCol = col * uSunDif.rgb * uSunEn.x * uSunEn.y;
     vToSun = toSun;
     vLocalTint = col; // lamps and headlights light the blades too
     vSpecColor = vec4(0.0);
@@ -386,7 +388,16 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
                 _swayScene[2]);
     glUniform4f(s_grass.locGrid, frame.originX, frame.originZ, frame.cell, static_cast<float>(frame.size));
     glUniform4fv(s_grass.locSunDir, 1, _frameState.sunDir);
-    glUniform4f(s_grass.locSunEn, _frameState.sunEnabled ? 1.0f : 0.0f, 0, 0, 0);
+    // (the blades took the full sun per pixel and came out lighter than the
+    // CPU-lit ground they grow on; GHOSTPOINT_GRASS_LIGHT="sun,ambient" to tune)
+    static float grassLight[2] = {0.72f, 0.92f};
+    static const bool grassLightRead = [] {
+        if (const char* e = std::getenv("GHOSTPOINT_GRASS_LIGHT"))
+            std::sscanf(e, "%f,%f", &grassLight[0], &grassLight[1]);
+        return true;
+    }();
+    (void)grassLightRead;
+    glUniform4f(s_grass.locSunEn, _frameState.sunEnabled ? 1.0f : 0.0f, grassLight[0], grassLight[1], 0);
     glUniform4f(s_grass.locSunDif, frame.sunDiffuse[0], frame.sunDiffuse[1], frame.sunDiffuse[2], 0);
     glUniform4f(s_grass.locAmb, frame.ambient[0], frame.ambient[1], frame.ambient[2], 0);
     glUniform4fv(s_grass.locFog, 1, _frameState.fogParams);
