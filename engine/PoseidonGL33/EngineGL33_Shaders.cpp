@@ -1,6 +1,7 @@
 #include <Poseidon/Core/Application.hpp>
 #include <PoseidonGL33/EngineGL33.hpp>
 #include <PoseidonGL33/GL33BindCache.hpp>
+#include <PoseidonGL33/TextureGL33.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
@@ -18,6 +19,7 @@
 #include <SDL3/SDL.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <cstdint>
@@ -276,19 +278,24 @@ vec3 GpCellBlend(vec3 c, vec2 p) {
     float inv = skyTerr.z;
     vec2 wob = vec2(sin(dot(p, vec2(0.031, 0.017)) + 1.3 * sin(dot(p, vec2(-0.011, 0.023)))) + 0.5 * sin(dot(p, vec2(0.09, -0.07))),
                     sin(dot(p, vec2(-0.019, 0.029)) + 1.1 * sin(dot(p, vec2(0.013, 0.008)))) + 0.5 * sin(dot(p, vec2(0.06, 0.11))));
-    vec2 q = p * inv + wob * 0.16;
+    vec2 q = p * inv + wob * 0.12;
     ivec2 own = ivec2(floor(p * inv));
     vec2 qc = q - 0.5;
     ivec2 i = ivec2(floor(qc));
     vec2 f = smoothstep(0.2, 0.8, fract(qc));
     int m = int(skyTerr.w) - 1;
-    vec3 a00 = texelFetch(terrCells, clamp(i, ivec2(0), ivec2(m)), 0).rgb;
-    vec3 a10 = texelFetch(terrCells, clamp(i + ivec2(1, 0), ivec2(0), ivec2(m)), 0).rgb;
-    vec3 a01 = texelFetch(terrCells, clamp(i + ivec2(0, 1), ivec2(0), ivec2(m)), 0).rgb;
-    vec3 a11 = texelFetch(terrCells, clamp(i + ivec2(1, 1), ivec2(0), ivec2(m)), 0).rgb;
-    vec3 blend = mix(mix(a00, a10, f.x), mix(a01, a11, f.x), f.y);
-    vec3 mine = texelFetch(terrCells, clamp(own, ivec2(0), ivec2(m)), 0).rgb;
-    vec3 ratio = clamp((blend + 0.02) / (mine + 0.02), vec3(0.35), vec3(2.8));
+    vec4 mine = texelFetch(terrCells, clamp(own, ivec2(0), ivec2(m)), 0);
+    if (mine.a < 0.5)
+        return c; // (its texture's colour isn't known yet)
+    vec4 a00 = texelFetch(terrCells, clamp(i, ivec2(0), ivec2(m)), 0);
+    vec4 a10 = texelFetch(terrCells, clamp(i + ivec2(1, 0), ivec2(0), ivec2(m)), 0);
+    vec4 a01 = texelFetch(terrCells, clamp(i + ivec2(0, 1), ivec2(0), ivec2(m)), 0);
+    vec4 a11 = texelFetch(terrCells, clamp(i + ivec2(1, 1), ivec2(0), ivec2(m)), 0);
+    // (cells whose colour isn't known count as this one's)
+    a00 = a00.a > 0.5 ? a00 : mine; a10 = a10.a > 0.5 ? a10 : mine;
+    a01 = a01.a > 0.5 ? a01 : mine; a11 = a11.a > 0.5 ? a11 : mine;
+    vec3 blend = mix(mix(a00.rgb, a10.rgb, f.x), mix(a01.rgb, a11.rgb, f.x), f.y);
+    vec3 ratio = clamp((blend + 0.03) / (mine.rgb + 0.03), vec3(0.5), vec3(2.0));
     return c * ratio;
 }
 vec3 GpSkyColor(vec3 dir, vec3 horizon) {
@@ -3061,6 +3068,82 @@ const void* s_terrLand = nullptr;
 uint64_t s_terrSum = 0;
 float s_terrParams[4] = {0, 0, 0, 0};
 
+int s_terrUnknown = 0, s_terrRetryFrame = 0;
+std::map<const Texture*, std::array<uint8_t, 4>> s_terrAvg; // (known averages, per ground texture)
+
+// A ground texture's average colour as the GPU draws it: the smallest mip
+// level of its GL texture, read back once. (The textures' stored averages
+// can't be trusted: many have none.) False while it isn't loaded.
+bool GroundTextureAverage(Texture* t, std::array<uint8_t, 4>& out)
+{
+    auto known = s_terrAvg.find(t);
+    if (known != s_terrAvg.end())
+    {
+        out = known->second;
+        return true;
+    }
+    auto* gl = dynamic_cast<TextureGL33*>(t);
+    const GLuint handle = gl ? gl->GetHandle() : 0;
+    if (!handle)
+        return false;
+    GL33Bind::ActiveUnit(0);
+    glActiveTexture(GL_TEXTURE11);
+    glBindTexture(GL_TEXTURE_2D, handle);
+    int level = 0, w = 0, h = 0;
+    for (int l = 0; l < 16; l++)
+    {
+        GLint lw = 0, lh = 0;
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, l, GL_TEXTURE_WIDTH, &lw);
+        glGetTexLevelParameteriv(GL_TEXTURE_2D, l, GL_TEXTURE_HEIGHT, &lh);
+        if (lw <= 0 || lh <= 0)
+            break;
+        level = l, w = lw, h = lh;
+        if (lw == 1 && lh == 1)
+            break;
+    }
+    bool ok = false;
+    if (w > 0 && h > 0 && w * h <= 512 * 512)
+    {
+        std::vector<uint8_t> px(size_t(w) * h * 4);
+        glPixelStorei(GL_PACK_ALIGNMENT, 4);
+        glGetTexImage(GL_TEXTURE_2D, level, GL_RGBA, GL_UNSIGNED_BYTE, px.data());
+        uint64_t sum[3] = {0, 0, 0};
+        for (size_t i = 0; i < size_t(w) * h; i++)
+            for (int c = 0; c < 3; c++)
+                sum[c] += px[i * 4 + c];
+        const uint64_t n = uint64_t(w) * h;
+        out = {uint8_t(sum[0] / n), uint8_t(sum[1] / n), uint8_t(sum[2] / n), 255};
+        ok = true;
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    if (ok)
+        s_terrAvg.emplace(t, out);
+    return ok;
+}
+
+// Each land cell's texture's average colour; alpha 0 where not known yet.
+// Returns how many cells are still unknown.
+int BuildCellColours(const Landscape& land, std::vector<uint8_t>& cells)
+{
+    const int ln = land.GetLandRange();
+    cells.assign(size_t(ln) * ln * 4, 0);
+    int unknown = 0;
+    for (int z = 0; z < ln; z++)
+        for (int x = 0; x < ln; x++)
+        {
+            Texture* t = land.ClippedTexture(z, x);
+            std::array<uint8_t, 4> c{};
+            if (!t || !GroundTextureAverage(t, c))
+            {
+                unknown++;
+                continue;
+            }
+            memcpy(&cells[(size_t(z) * ln + x) * 4], c.data(), 4);
+        }
+    return unknown;
+}
+
 uint64_t TerrainChecksum(const Landscape& land)
 {
     const int tn = land.GetTerrainRange(), ln = land.GetLandRange();
@@ -3092,6 +3175,7 @@ const float* UpdateTerrainMaps(void* context)
         s_terrContext = context;
         s_terrHeightTex = s_terrCellTex = 0;
         s_terrLand = nullptr;
+        s_terrAvg.clear();
     }
     static const bool off = std::getenv("GHOSTPOINT_NO_TERRAIN_MAPS") != nullptr;
     if (off || !GLandscape)
@@ -3115,26 +3199,9 @@ const float* UpdateTerrainMaps(void* context)
         for (int z = 0; z < tn; z++)
             for (int x = 0; x < tn; x++)
                 heights[size_t(z) * tn + x] = land.ClippedData(z, x);
-        std::vector<uint8_t> cells(size_t(ln) * ln * 4);
-        std::map<const Texture*, Color> avg;
-        for (int z = 0; z < ln; z++)
-            for (int x = 0; x < ln; x++)
-            {
-                Texture* t = land.ClippedTexture(z, x);
-                Color c(0.5f, 0.5f, 0.5f, 1);
-                if (t)
-                {
-                    auto it = avg.find(t);
-                    if (it == avg.end())
-                        it = avg.emplace(t, t->GetColor()).first;
-                    c = it->second;
-                }
-                uint8_t* o = &cells[(size_t(z) * ln + x) * 4];
-                o[0] = uint8_t(std::clamp(c.R(), 0.0f, 1.0f) * 255.0f + 0.5f);
-                o[1] = uint8_t(std::clamp(c.G(), 0.0f, 1.0f) * 255.0f + 0.5f);
-                o[2] = uint8_t(std::clamp(c.B(), 0.0f, 1.0f) * 255.0f + 0.5f);
-                o[3] = 255;
-            }
+        std::vector<uint8_t> cells;
+        s_terrUnknown = BuildCellColours(land, cells);
+        s_terrRetryFrame = 0;
         GL33Bind::ActiveUnit(0);
         if (!s_terrHeightTex)
             glGenTextures(1, &s_terrHeightTex);
@@ -3150,14 +3217,30 @@ const float* UpdateTerrainMaps(void* context)
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glActiveTexture(GL_TEXTURE10);
         glBindTexture(GL_TEXTURE_2D, s_terrCellTex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
         glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ln, ln, 0, GL_RGBA, GL_UNSIGNED_BYTE, cells.data());
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
         glActiveTexture(GL_TEXTURE0);
-        LOG_INFO(Graphics, "GL33: island maps for the sea and shore: {}x{} heights, {}x{} cells ({} textures)", tn, tn,
-                 ln, ln, avg.size());
+        LOG_INFO(Graphics, "GL33: island maps for the sea and shore: {}x{} heights, {}x{} cells ({} ground textures not loaded yet)",
+                 tn, tn, ln, ln, s_terrUnknown);
+    }
+    else if (s_terrUnknown > 0 && ++s_terrRetryFrame % 180 == 0 && s_terrRetryFrame <= 180 * 40)
+    {
+        // (ground textures load as they come into view: fill their colours in)
+        std::vector<uint8_t> cells;
+        const int unknown = BuildCellColours(land, cells);
+        if (unknown < s_terrUnknown)
+        {
+            s_terrUnknown = unknown;
+            glActiveTexture(GL_TEXTURE10);
+            glBindTexture(GL_TEXTURE_2D, s_terrCellTex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, ln, ln, GL_RGBA, GL_UNSIGNED_BYTE, cells.data());
+            glActiveTexture(GL_TEXTURE0);
+        }
     }
     // (kept bound on 9 and 10 every frame: nothing else uses those units)
     glActiveTexture(GL_TEXTURE9);
