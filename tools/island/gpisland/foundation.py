@@ -272,7 +272,8 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
             step = base - island.surface_y(dx, dz, g)
             if step > DOOR_STEP:
                 out.high_doors.append(f"{name.rsplit(chr(92), 1)[-1]} at ({o.x:.0f}, {o.z:.0f}): {step:.1f} m")
-            stair = _door_stair(o, b, base, island, g) if steps else None
+            hand_made = hand_dir is not None and (Path(hand_dir) / model_path(name).rsplit("\\", 1)[-1]).is_file()
+            stair = _door_stair(o, b, base, island, g) if steps and not hand_made else None  # a hand-made one has its own
             if stair is not None and roads is None:
                 roads = _road_index(island, cls)
             if stair is not None and _on_road(stair, roads):

@@ -170,8 +170,9 @@ def _export_hand_foundations(folder: Path, args) -> None:
     for line in (done.stdout or "").splitlines():
         if line.startswith("[foundations]"):
             print(line)
-    if done.returncode != 0:
-        print(f"Exporting the hand-made foundations failed ({done.returncode}): {(done.stderr or '')[-500:]}")
+    text = (done.stdout or "") + (done.stderr or "")
+    if done.returncode != 0 or "Traceback" in text:  # Blender exits 0 when its script fails
+        print(f"Exporting the hand-made foundations failed ({done.returncode}): {text[text.find('Traceback'):][:800]}")
 
 
 def cmd_offsets(args) -> int:

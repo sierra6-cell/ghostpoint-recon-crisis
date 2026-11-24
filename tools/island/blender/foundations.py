@@ -203,7 +203,7 @@ def _game_texture(mat) -> str:
 
 def export(folder: str, repo: str) -> None:
     """Each <model>.blend's "foundation" collection as <model>.p3d next to it."""
-    _setup(repo)
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # gpisland; no model reader needed
     from gpisland import mlod
 
     done = 0
@@ -221,7 +221,7 @@ def export(folder: str, repo: str) -> None:
             continue
         visual = mlod.Lod(1.0, properties=[("autocenter", "0")])
         road = mlod.Lod(mlod.LOD_ROADWAY)
-        lo, hi = [1e9] * 3, [-1e9] * 3
+        pieces = []  # each separate part's box: its collision, view and fire geometry
         depsgraph = bpy.context.evaluated_depsgraph_get()
         for o in objs:
             ev = o.evaluated_get(depsgraph)
@@ -236,10 +236,22 @@ def export(folder: str, repo: str) -> None:
             index = {}
             for v in bm.verts:
                 index[v.index] = len(visual.points)
-                p = (v.co.x, v.co.z, v.co.y)  # Blender (X, Y, Z) -> game (x, y, z)
-                visual.points.append(p)
-                for k in range(3):
-                    lo[k], hi[k] = min(lo[k], p[k]), max(hi[k], p[k])
+                visual.points.append((v.co.x, v.co.z, v.co.y))  # Blender (X, Y, Z) -> game (x, y, z)
+            seen = set()
+            for v in bm.verts:  # the mesh's separate parts (a block, each step...)
+                if v.index in seen:
+                    continue
+                part, todo = [], [v]
+                seen.add(v.index)
+                while todo:
+                    w = todo.pop()
+                    part.append(visual.points[index[w.index]])
+                    for e in w.link_edges:
+                        u = e.other_vert(w)
+                        if u.index not in seen:
+                            seen.add(u.index)
+                            todo.append(u)
+                pieces.append(([min(q[k] for q in part) for k in range(3)], [max(q[k] for q in part) for k in range(3)]))
             for f in bm.faces:
                 n = f.normal
                 visual.normals.append((-n.x, -n.z, -n.y))  # stored pointing in, as on stock models
@@ -258,17 +270,142 @@ def export(folder: str, repo: str) -> None:
             bm.free()
             ev.to_mesh_clear()
         geometry = mlod.Lod(mlod.LOD_GEOMETRY, properties=[("autocenter", "0")])
-        mlod.box(geometry, lo, hi, component="Component01", mass=20000.0)
         view = mlod.Lod(mlod.LOD_VIEW_GEOMETRY)
-        mlod.box(view, lo, hi, component="Component01")
         fire = mlod.Lod(mlod.LOD_FIRE_GEOMETRY)
-        mlod.box(fire, lo, hi, component="Component01")
+        for k, (lo, hi) in enumerate(pieces, 1):
+            comp = f"Component{k:02d}"
+            mlod.box(geometry, lo, hi, component=comp, mass=20000.0 / len(pieces))
+            mlod.box(view, lo, hi, component=comp)
+            mlod.box(fire, lo, hi, component=comp)
+        lo = [min(b[0][k] for b in pieces) for k in range(3)]
+        hi = [max(b[1][k] for b in pieces) for k in range(3)]
         lods = [visual, geometry, view, fire] + ([road] if road.faces else [])
         with open(target, "wb") as fh:
             fh.write(mlod.write(lods))
         print(f"[foundations] {file} -> {os.path.basename(target)} ({len(visual.faces)} faces, top {hi[1]:.2f} m, bottom {lo[1]:.2f} m)")
         done += 1
     print(f"[foundations] exported {done}")
+
+
+
+def _entrances(p3d_lib, model: str, b, tmp: str):
+    """The model's ways in (Paths LOD In1, In2...), grouped into doorways: points on the
+    same wall within 3 m of each other. Each: (wall point x, z, outward x, z)."""
+    path = _read_vfs(p3d_lib, model, tmp)
+    m = p3d_lib.P3DModel(path)
+    points = []
+    try:
+        for lod in range(m.lod_count):
+            if abs(m.lod_resolution(lod) - 4e15) / 4e15 >= 0.01:
+                continue
+            verts = m.get_vertices(lod)
+            for k in range(m.selection_count(lod)):
+                name = m.selection_name(lod, k)
+                if name.lower().startswith("in") and name[2:].isdigit():
+                    sel = m.get_selection_vertices(lod, k)
+                    if sel:
+                        i = sel[0][0] if isinstance(sel[0], (list, tuple)) else sel[0]
+                        points.append((verts[i][0], verts[i][2]))
+    finally:
+        m.close()
+    doors = []
+    for x, z in points:
+        walls = [(abs(x - b.foot_x0), "x0"), (abs(x - b.foot_x1), "x1"), (abs(z - b.foot_z0), "z0"), (abs(z - b.foot_z1), "z1")]
+        wall = min(walls)[1]
+        along = z if wall in ("x0", "x1") else x
+        for d in doors:
+            if d[0] == wall and abs(d[1] - along) < 3.0:
+                d[2].append(along)
+                break
+        else:
+            doors.append([wall, along, [along]])
+    out = []
+    for wall, _, alongs in doors:
+        c = sum(alongs) / len(alongs)
+        if wall == "x0":
+            out.append((b.foot_x0, c, -1.0, 0.0))
+        elif wall == "x1":
+            out.append((b.foot_x1, c, 1.0, 0.0))
+        elif wall == "z0":
+            out.append((c, b.foot_z0, 0.0, -1.0))
+        else:
+            out.append((c, b.foot_z1, 0.0, 1.0))
+    return out
+
+
+def adapt(folder: str, repo: str, catalogue_path: str, source: str, targets: list[str]) -> None:
+    """Fit the foundation drawn in <source>.blend to other models: its main block (the
+    object without "step" in its name) stretched from the source's ground floor to each
+    target's, its steps kept their size and set under each of the target's doorways,
+    facing out from the wall as they do on the source."""
+    p3d_lib = _setup(repo, os.path.join(repo, "packages", "CWA"))
+    from gpisland import catalogue
+
+    cat = catalogue.load(catalogue_path)
+    tmp = tempfile.mkdtemp(prefix="gp_adapt_")
+    by_stem = {os.path.splitext(os.path.basename(k))[0].replace(" ", "_"): k for k in cat}
+    src_model = by_stem[source]
+    sb = cat[src_model]
+    src_doors = _entrances(p3d_lib, src_model, sb, tmp)
+    if not src_doors:
+        raise SystemExit(f"{source} has no ways in to take the steps from")
+    sx, sz, sux, suz = src_doors[0]
+    src_blend = os.path.join(folder, source + ".blend")
+    for stem in targets:
+        model = by_stem[stem]
+        b = cat[model]
+        doors = _entrances(p3d_lib, model, b, tmp)
+        blend = os.path.join(folder, stem + ".blend")
+        bpy.ops.wm.open_mainfile(filepath=blend)
+        col = bpy.data.collections["foundation"]
+        for o in list(col.all_objects):
+            bpy.data.objects.remove(o)
+        with bpy.data.libraries.load(src_blend, link=False) as (data_from, data_to):
+            data_to.objects = [n for n in data_from.objects if n in ("Foundation", "Steps") or n.lower().startswith(("foundation", "step"))]
+        made = []
+        for o in data_to.objects:
+            if o is None or o.type != "MESH":
+                continue
+            o.data = o.data.copy()
+            mw = o.matrix_basis.copy()  # appended objects have no world matrix until they are in a scene
+            for v in o.data.vertices:
+                w = mw @ v.co
+                if "step" not in o.name.lower():
+                    # stretch from the source's ground floor to this one's (Blender X = x, Y = z)
+                    w.x = b.foot_x0 + (w.x - sb.foot_x0) / (sb.foot_x1 - sb.foot_x0) * (b.foot_x1 - b.foot_x0)
+                    w.y = b.foot_z0 + (w.y - sb.foot_z0) / (sb.foot_z1 - sb.foot_z0) * (b.foot_z1 - b.foot_z0)
+                v.co = w
+            o.matrix_basis.identity()
+            if "step" in o.name.lower():
+                template = [v.co.copy() for v in o.data.vertices]
+                o_mesh = o.data
+                o.data = o_mesh  # the first doorway uses this object, more get copies
+                for k, (dx, dz, ux, uz) in enumerate(doors):
+                    target = o if k == 0 else bpy.data.objects.new(o.name + f".{k}", o_mesh.copy())
+                    # turn the source's outward direction onto this doorway's
+                    a = math.atan2(uz, ux) - math.atan2(suz, sux)
+                    ca, sa = math.cos(a), math.sin(a)
+                    for v, t in zip(target.data.vertices, template):
+                        rx, rz = t.x - sx, t.y - sz
+                        v.co.x = dx + rx * ca - rz * sa
+                        v.co.y = dz + rx * sa + rz * ca
+                        v.co.z = t.z
+                    if k:
+                        col.objects.link(target)
+                        made.append(target)
+                if not doors:
+                    continue  # no way in: no steps
+            col.objects.link(o)
+            made.append(o)
+        for o in made:
+            o.data.update()
+        bpy.context.scene["gp_adapted_from"] = f"adapted from {source} by Claude"
+        note = bpy.data.texts.get("NOTE") or bpy.data.texts.new("NOTE")
+        note.clear()
+        note.write(f"Foundation adapted from {source} by Claude: its block stretched to this building's ground floor, "
+                   f"its steps under each way in ({len(doors)}). Adjust freely; delete this note when it is yours.\n")
+        bpy.ops.wm.save_mainfile()
+        print(f"[foundations] adapted {source} -> {stem}: {len(doors)} doorway(s) with steps")
 
 
 def _main(argv):
@@ -282,10 +419,19 @@ def _main(argv):
     a.add_argument("--catalogue", required=True)
     a.add_argument("--generated", default="")
     a.add_argument("--counts", default="")
+    d = sub.add_parser("adapt")
+    d.add_argument("--dir", required=True)
+    d.add_argument("--repo", required=True)
+    d.add_argument("--catalogue", required=True)
+    d.add_argument("--source", required=True)
+    d.add_argument("targets", nargs="+")
     e = sub.add_parser("export")
     e.add_argument("--dir", required=True)
     e.add_argument("--repo", required=True)
     args = p.parse_args(argv)
+    if args.cmd == "adapt":
+        adapt(args.dir, args.repo, args.catalogue, args.source, args.targets)
+        return
     if args.cmd == "prepare":
         prepare(args.out, args.repo, args.catalogue, args.generated or None, args.counts or None)
     else:
