@@ -712,6 +712,14 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
                 bump.strength = 0; // not loaded yet: flat rather than the wrong relief
         }
     }
+    else if (const char* texName = tex ? static_cast<const char*>(tex->GetName()) : nullptr)
+    {
+        // (still loading: no relief yet, but the sea must still be known as
+        // the sea, or its segments drawn meanwhile come out as plain squares)
+        const float metal = Poseidon::TextureBump::MetalForTexture(texName, false);
+        if (metal > Poseidon::TextureBump::kWater - 0.5f)
+            bump.metal = metal;
+    }
     if (bump.strength > 0 || bump.metal > 0)
         _bumpByHandle[handle] = bump;
     else if (!_bumpByHandle.empty())
