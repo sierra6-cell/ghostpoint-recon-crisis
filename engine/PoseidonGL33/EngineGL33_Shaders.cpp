@@ -295,7 +295,11 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
     }
     vec3 foamCol = fogColor.rgb * 0.75 + skySunCol.rgb * 0.55 * skyToSun.w * (0.4 + 0.6 * sunVis);
     c = mix(c, foamCol, foam * 0.85);
-    return vec4(c, mix(col.a, 1.0, fres));
+    // the edge: the water fades out over its last 0.3 m of depth, so the
+    // beach under it shows through instead of a hard line (the sea is
+    // otherwise opaque)
+    float depth = 4.0 * (1.0 - shallow);
+    return vec4(c, smoothstep(0.0, 0.3, depth));
 }
 )"
 
@@ -782,8 +786,13 @@ void main() {
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     r0.rgb *= t1.a * 2.0;
     r0 += vec4(vSpecColor.rgb * sunVis, vSpecColor.a);
-    if (bumpCtl.z > 4.5 && skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
-        r0 = GpWater(r0, vWorldRel, sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
+    if (bumpCtl.z > 4.5) {
+        // (the sea is drawn blended, for its soft edge: opaque unless GpWater fades it)
+        if (skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
+            r0 = GpWater(r0, vWorldRel, sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
+        else
+            r0.a = 1.0;
+    }
 
 
     if (alphaRef.z > 0.5) {

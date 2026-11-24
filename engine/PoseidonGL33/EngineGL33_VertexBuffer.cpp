@@ -3,6 +3,7 @@
 #include <PoseidonGL33/TextureGL33.hpp>
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
 #include <Poseidon/Graphics/Rendering/Primitives/Poly.hpp>
+#include <Poseidon/Graphics/Core/GLBlendState.hpp>
 #include <Poseidon/Graphics/Core/GLBufferMap.hpp>
 #include <Poseidon/Graphics/Core/GLClear.hpp>
 #include <Poseidon/Graphics/Core/GLIndexBuffer.hpp>
@@ -327,13 +328,19 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
     // sampler, texture-color routing) is bound by the descriptor /
     // `ApplyPipeline` path.
     UploadVSWorldMatrix(reinterpret_cast<const float*>(&d.world));
+    bool waterBlend = false;
     {
         // (draws that carry no texture id — the landscape's sea and ground
         // segments — keep the texture already bound: look that one up)
         const unsigned int tex0 = d.textures[0].id ? d.textures[0].id : GL33Bind::BoundTex2D(0);
         const auto bump = tex0 ? _bumpByHandle.find(tex0) : _bumpByHandle.end();
         BindBump(bump != _bumpByHandle.end() ? bump->second : BumpEntry{});
+        // the sea (TextureBump::kWater) is drawn blended: the shader fades its
+        // edge out over the beach, and keeps the rest opaque
+        waterBlend = bump != _bumpByHandle.end() && bump->second.metal > 4.5f && !glIsEnabled(GL_BLEND);
     }
+    if (waterBlend)
+        Poseidon::render::blend::AlphaBlend();
     FlushPSConstants();
 
     const std::intptr_t offsetBytes = Poseidon::render::frame::ComputeIndexByteOffset(d.indexBegin, sizeof(VertexIndex));
@@ -349,6 +356,8 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
     {
         glDrawElements(GL_TRIANGLES, d.indexCount, GL_UNSIGNED_SHORT, reinterpret_cast<void*>(offsetBytes));
     }
+    if (waterBlend)
+        Poseidon::render::blend::Opaque();
     ++Poseidon::gPerfDrawCalls;
 }
 
