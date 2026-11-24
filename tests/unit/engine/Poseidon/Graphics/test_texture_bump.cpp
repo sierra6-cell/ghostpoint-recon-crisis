@@ -72,6 +72,7 @@ TEST_CASE("Gun textures shine like metal, others do not", "[Graphics][TextureBum
     CHECK(MetalForTexture("data\\uh60_sklo.paa", true) == kGlass);
     CHECK(MetalForTexture("data\\okno_hospoda.paa", false) == kGlass);
     CHECK(MetalForTexture("data\\ah-1_kabina_predo.paa", true) == kGlass);
+    CHECK(MetalForTexture("data\\more_anim.01.paa", false) == kWater);
     // the stock M60 tank is not the M60 machine gun
     CHECK(MetalForTexture("data\\m60_t_bok.paa", false) == 0);
     CHECK(MetalForTexture("data\\m60hull.paa", false) == 0);

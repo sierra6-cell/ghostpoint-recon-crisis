@@ -31,6 +31,8 @@ bool IsGroundTexture(std::string_view textureName);
 // angles. 1 for weapon textures, else 0 (alpha textures stay 0).
 // Glass returns kGlass instead (whole surface, sharper glint, sky reflection).
 inline constexpr float kGlass = 3.0f;
+// the sea: its own shading in the detail shader (bumpCtl.z above 4.5)
+inline constexpr float kWater = 5.0f;
 // gun metal levels (MetalForTexture; below kGlass's 2.5 threshold in the shader)
 inline constexpr float kMetalWest = 0.6f;
 inline constexpr float kMetalM60 = 2.0f;
