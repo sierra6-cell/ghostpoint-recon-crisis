@@ -32,6 +32,13 @@ FOLDER = "zaklady"  # under the mod's islands folder
 MOD_PATH = "ghostrecon\\islands\\" + FOLDER  # as island objects name the models
 
 
+STEP_RISE = 0.2  # metres, a step's height at most (the model's steps share the rise evenly)
+STEP_TREAD = 0.3  # metres deep
+STAIR_WIDTH = 1.6
+LANDING = 0.8  # metres of level concrete in front of the door
+STAIR_BUCKET = 0.2  # one stair model per 0.2 m of rise
+
+
 @dataclass
 class Seated:
     buildings: int = 0
@@ -42,6 +49,7 @@ class Seated:
     sinking_after: int = 0
     floating_after: int = 0
     high_doors: list[str] = field(default_factory=list)
+    stairs: int = 0
     models: set[str] = field(default_factory=set)
 
     def text(self) -> str:
@@ -49,7 +57,8 @@ class Seated:
                 f"{self.with_foundation} on a concrete foundation ({len(self.models)} foundation models); "
                 f"before: {self.sinking_before} sank and {self.floating_before} floated more than 0.2 m at a corner; "
                 f"after: {self.sinking_after} sink, {self.floating_after} float; {self.capped} on ground too steep to "
-                f"level fully; {len(self.high_doors)} with a door more than {DOOR_STEP} m above the ground")
+                f"level fully; {len(self.high_doors)} with a door more than {DOOR_STEP} m above the ground"
+                + (f", {self.stairs} given concrete steps down to it" if self.stairs else ""))
 
 
 def model_path(model: str) -> str:
@@ -74,6 +83,66 @@ def foundation_mlod(b: Building) -> bytes:
     road = mlod.Lod(mlod.LOD_ROADWAY)  # the top can be walked on
     mlod.box(road, lo, hi, TEXTURE, sides=((3, 7, 6, 2),), visual=True)
     return mlod.write([visual, geometry, view, fire, road])
+
+
+def stair_path(rise: float) -> str:
+    return f"{MOD_PATH}\\schody_{int(round(rise * 10)):02d}.p3d"
+
+
+def stair_mlod(rise: float) -> bytes:
+    """Concrete steps from a door down a rise: a landing at the sill, then steps of
+    equal height outward (model z) to the ground. The origin is the landing's back edge
+    at the wall, at sill height; every block reaches 0.5 m into the ground."""
+    n = max(1, math.ceil(rise / STEP_RISE - 1e-6))
+    r = rise / n
+    half = STAIR_WIDTH / 2
+    bottom = -rise - 0.5
+    blocks = [((-half, bottom, 0.0), (half, 0.0, LANDING))]
+    for k in range(1, n):
+        z0 = LANDING + (k - 1) * STEP_TREAD
+        blocks.append(((-half, bottom, z0), (half, -k * r, z0 + STEP_TREAD)))
+    visual = mlod.Lod(1.0, properties=[("autocenter", "0")])
+    geometry = mlod.Lod(mlod.LOD_GEOMETRY, properties=[("autocenter", "0")])
+    view = mlod.Lod(mlod.LOD_VIEW_GEOMETRY)
+    fire = mlod.Lod(mlod.LOD_FIRE_GEOMETRY)
+    road = mlod.Lod(mlod.LOD_ROADWAY)
+    sides = tuple(q for q in mlod.BOX_QUADS if q != (4, 5, 1, 0))
+    for i, (lo, hi) in enumerate(blocks, 1):
+        comp = f"Component{i:02d}"
+        mlod.box(visual, lo, hi, TEXTURE, sides=sides, uv_scale=1.5, visual=True)
+        mlod.box(geometry, lo, hi, component=comp, mass=2000.0)
+        mlod.box(view, lo, hi, component=comp)
+        mlod.box(fire, lo, hi, component=comp)
+        mlod.box(road, lo, hi, TEXTURE, sides=((3, 7, 6, 2),), visual=True)
+    return mlod.write([visual, geometry, view, fire, road])
+
+
+def stair_length(rise: float) -> float:
+    n = max(1, math.ceil(rise / STEP_RISE - 1e-6))
+    return LANDING + (n - 1) * STEP_TREAD
+
+
+def _door_stair(o: WorldObject, b: Building, base: float, island: Island, g: float):
+    """Where steps from b's door go: the door's point on the nearest wall of its ground
+    floor, facing out. Returns (matrix, rise) or None if the door needs none."""
+    dx, dz = b.door_x, b.door_z
+    edges = [(abs(dx - b.foot_x0), (b.foot_x0, dz), (-1.0, 0.0)), (abs(dx - b.foot_x1), (b.foot_x1, dz), (1.0, 0.0)),
+             (abs(dz - b.foot_z0), (dx, b.foot_z0), (0.0, -1.0)), (abs(dz - b.foot_z1), (dx, b.foot_z1), (0.0, 1.0))]
+    _, (mx, mz), (ux, uz) = min(edges, key=lambda e: e[0])
+    ax, az, fx, fz = o.matrix[0], o.matrix[2], o.matrix[6], o.matrix[8]
+    wx, wz = o.x + mx * ax + mz * fx, o.z + mx * az + mz * fz
+    ox, oz = ux * ax + uz * fx, ux * az + uz * fz
+    norm = math.hypot(ox, oz) or 1.0
+    ox, oz = ox / norm, oz / norm
+    rise = base - island.height_at(wx, wz, g)
+    for _ in range(3):  # the foot of the steps is further out, where the ground may be lower
+        far = stair_length(math.ceil(rise / STAIR_BUCKET) * STAIR_BUCKET)
+        rise = max(rise, base - island.height_at(wx + ox * far, wz + oz * far, g))
+    if rise <= DOOR_STEP:
+        return None
+    rise = min(math.ceil(rise / STAIR_BUCKET - 1e-6) * STAIR_BUCKET, KEEP_RISE)
+    # model z along (ox, oz): direction = (ox, 0, oz), aside = (oz, 0, -ox)
+    return [oz, 0.0, -ox, 0.0, 1.0, 0.0, ox, 0.0, oz, wx, base, wz], round(rise, 1)
 
 
 def _has_footprint(b: Building | None) -> bool:
@@ -101,7 +170,8 @@ def _base(o: WorldObject, b: Building, island: Island, g: float, kept: bool) -> 
     return y - b.centre_y - fix
 
 
-def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_before: set[str], mod_dir: Path | None) -> Seated:
+def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_before: set[str], mod_dir: Path | None,
+         steps: bool = False) -> Seated:
     """Set every catalogued building level on the highest ground under it and put a
     foundation under those whose ground falls away; write the foundation models into
     mod_dir/islands/FOLDER (unless None)."""
@@ -109,6 +179,7 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
     added: list[WorldObject] = []
     next_id = island.max_object_id() + 1
     written: dict[str, Building] = {}
+    stair_models: dict[str, float] = {}
     for o in island.objects:
         name = o.name.lower()
         b = catalogue.get(name)
@@ -142,13 +213,23 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
             step = base - island.height_at(dx, dz, g)
             if step > DOOR_STEP:
                 out.high_doors.append(f"{name.rsplit(chr(92), 1)[-1]} at ({o.x:.0f}, {o.z:.0f}): {step:.1f} m")
+            stair = _door_stair(o, b, base, island, g) if steps else None
+            if stair is not None:
+                m, rise = stair
+                path = stair_path(rise)
+                stair_models[path] = rise
+                added.append(WorldObject(next_id, path, m))
+                next_id += 1
+                out.stairs += 1
     island.objects += added
-    out.models = set(written)
+    out.models = set(written) | set(stair_models)
     if mod_dir is not None:
         folder = Path(mod_dir) / "islands" / FOLDER
         folder.mkdir(parents=True, exist_ok=True)
         for path, b in written.items():
             (folder / path.rsplit("\\", 1)[-1]).write_bytes(foundation_mlod(b))
+        for path, rise in stair_models.items():
+            (folder / path.rsplit("\\", 1)[-1]).write_bytes(stair_mlod(rise))
     return out
 
 

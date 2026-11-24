@@ -102,7 +102,8 @@ def cmd_enlarge(args) -> int:
         from . import foundation
 
         kept_before = {m.lower() for m, fix in catalogue.HEIGHT_FIX.items() if fix > 0}
-        seated = foundation.seat(big, _classifier(args), opt.catalogue, args.grid, kept_before, Path(args.output))
+        seated = foundation.seat(big, _classifier(args), opt.catalogue, args.grid, kept_before, Path(args.output),
+                                 steps=args.door_steps)
         print(seated.text())
         for line in seated.high_doors[:20]:
             print("  door high above the ground:", line)
@@ -297,6 +298,8 @@ def main(argv=None) -> int:
     s.add_argument("--keep-capital", help="a town (its Names name) that stays the campaign's capital over the new city")
     s.add_argument("--town-growth", action="append", help="one town's own growth, e.g. \"Saint Phillippe=1.2\" (repeatable)")
     s.add_argument("--edits", help="hand edits to apply last (gpisland blender-import, mission-import)")
+    s.add_argument("--door-steps", action="store_true",
+                   help="concrete steps down from doors left more than 0.6 m above the ground by the foundations")
     s.add_argument("--no-foundations", action="store_true",
                    help="leave buildings where the game drops them, without levelling them on foundations")
     s.add_argument("--seed", type=int, default=1)
