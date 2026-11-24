@@ -2623,20 +2623,60 @@ void main()
 
 static const char s_psSkyGLSL[] = R"(#version 330 core
 uniform vec3 uHorizon;
+uniform vec4 uCloud; // drift x, z (m), coverage add, 0
 in vec3 vRay;
 out vec4 fragColor;
 )" GP_SKY_GLSL R"(
+float h21(vec2 p) {
+    p = fract(p * vec2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+float vnoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+float fbm(vec2 p) {
+    float a = 0.5, v = 0.0;
+    mat2 r = mat2(0.8, -0.6, 0.6, 0.8);
+    for (int i = 0; i < 5; i++) {
+        v += a * vnoise(p);
+        p = r * p * 2.03 + 17.1;
+        a *= 0.5;
+    }
+    return v;
+}
 void main()
 {
     vec3 dir = normalize(vRay);
-    fragColor = vec4(GpSkyColor(dir, uHorizon), 1.0);
+    vec3 c = GpSkyColor(dir, uHorizon);
+    // a layer of soft clouds 2.5 km up, more of them the more overcast;
+    // brighter on the sun's side, darker where thick, gone into the haze
+    // towards the horizon
+    if (dir.y > 0.01) {
+        float ov = skySunCol.w, day = skyToSun.w;
+        vec2 p = (dir.xz * (2500.0 / dir.y) + uCloud.xy) / 2200.0;
+        float n = fbm(p);
+        float n2 = fbm(p * 2.7 + vec2(5.2, 1.3));
+        float cover = clamp(0.30 + 0.55 * ov + uCloud.z, 0.0, 0.95);
+        float dens = smoothstep(1.0 - cover, 1.0 - cover + 0.28, n * 0.8 + n2 * 0.2);
+        float horizonFade = smoothstep(0.01, 0.18, dir.y);
+        float mu = max(dot(dir, skyToSun.xyz), 0.0);
+        vec3 base = uHorizon * mix(1.12, 0.72, dens * (0.4 + 0.6 * ov));
+        vec3 lit = skySunCol.rgb * (0.25 + 0.75 * pow(mu, 5.0)) * (1.0 - 0.7 * dens) * (1.0 - 0.75 * ov) * day;
+        vec3 cloud = base + lit * 0.55;
+        c = mix(c, cloud, dens * horizonFade * 0.92);
+    }
+    fragColor = vec4(c, 1.0);
 }
 )";
 
 namespace
 {
 GLuint s_skyProg = 0, s_skyVao = 0;
-GLint s_skyLocDir = -1, s_skyLocAside = -1, s_skyLocUp = -1, s_skyLocHorizon = -1;
+GLint s_skyLocDir = -1, s_skyLocAside = -1, s_skyLocUp = -1, s_skyLocHorizon = -1, s_skyLocCloud = -1;
+float s_cloudX = 0, s_cloudZ = 0, s_cloudTime = -1;
 bool s_skyFailed = false;
 void* s_skyContext = nullptr;
 } // namespace
@@ -2701,6 +2741,7 @@ bool EngineGL33::DrawSkyBackground()
         s_skyLocAside = glGetUniformLocation(s_skyProg, "uAside");
         s_skyLocUp = glGetUniformLocation(s_skyProg, "uUp");
         s_skyLocHorizon = glGetUniformLocation(s_skyProg, "uHorizon");
+        s_skyLocCloud = glGetUniformLocation(s_skyProg, "uCloud");
         glGenVertexArrays(1, &s_skyVao);
         LOG_INFO(Graphics, "GL33: shader sky ready");
     }
@@ -2720,6 +2761,20 @@ bool EngineGL33::DrawSkyBackground()
     glUniform3f(s_skyLocAside, a.X() * il, a.Y() * il, a.Z() * il);
     glUniform3f(s_skyLocUp, u.X() * it, u.Y() * it, u.Z() * it);
     glUniform3f(s_skyLocHorizon, _frameState.fogColor[0], _frameState.fogColor[1], _frameState.fogColor[2]);
+    {
+        // the clouds drift with the wind (faster up there), carried on from
+        // frame to frame so a change of wind does not jump them
+        const float now = Glob.time.toFloat();
+        const float dt = s_cloudTime < 0 ? 0.0f : std::clamp(now - s_cloudTime, 0.0f, 1.0f);
+        s_cloudTime = now;
+        if (GLandscape)
+        {
+            const Vector3 wind = GLandscape->GetWind();
+            s_cloudX = std::fmod(s_cloudX - wind.X() * 3.0f * dt, 2.2e6f);
+            s_cloudZ = std::fmod(s_cloudZ - wind.Z() * 3.0f * dt, 2.2e6f);
+        }
+        glUniform4f(s_skyLocCloud, s_cloudX, s_cloudZ, 0.0f, 0.0f);
+    }
     GL33Bind::Vao(s_skyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     GL33Bind::Vao(static_cast<GLuint>(prevVao));
