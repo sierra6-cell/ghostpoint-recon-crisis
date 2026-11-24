@@ -611,6 +611,15 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
                 torque += Vector3(std::sin(_rotorPosition * 0.5f), 0, std::cos(_rotorPosition * 0.37f)) *
                           (GetMass() * 3.0f * mainLoss * _rotorSpeed);
             }
+            // blades broken off: lift lost with them, more than their share (the
+            // rest out of balance, the disc no longer a disc), and the rotor
+            // flailing the airframe about; Yev 11-24
+            if (const float blades = BladeLoss(); blades > 0)
+            {
+                rotorSpeed *= std::max(0.0f, 1 - 1.4f * blades);
+                torque += Vector3(std::sin(_rotorPosition * 1.9f), 0, std::cos(_rotorPosition * 1.6f)) *
+                          (GetMass() * (6.0f + 14.0f * blades) * _rotorSpeed);
+            }
             float massCoef = GetMass() * (1.0 / 3000);
             saturate(massCoef, 1, 3);
             pForce =
@@ -1079,6 +1088,21 @@ float Helicopter::MainRotorLoss() const
     return GetHitCont(Type()->_rotorHHit);
 }
 
+float Helicopter::BladeLoss() const
+{
+    const auto& parts = Type()->_wreckRotors;
+    int blades = 0, lost = 0;
+    for (size_t i = 0; i < parts.size() && i < 32; i++)
+    {
+        if (parts[i].piece && strstr(static_cast<const char*>(parts[i].selection), "rotor_blade"))
+        {
+            blades++;
+            lost += (_wreckShed & (1u << i)) ? 1 : 0;
+        }
+    }
+    return blades > 0 ? static_cast<float>(lost) / blades : 0.0f;
+}
+
 float Helicopter::AvionicsLoss() const
 {
     return GetHitCont(Type()->_avionicsHit);
@@ -1520,8 +1544,11 @@ void Helicopter::SimulateTrails(float deltaT, SimulationImportance prec)
     // engine shakes the airframe while it turns, the worse the harder
     if (GWorld->CameraOn() == this && _rotorSpeed > 0.2f && !_isDead)
     {
+        // (a blade gone: violent, the more the worse; Yev 11-24)
+        const float blades = BladeLoss();
         const float vibration = (0.007f * MainRotorLoss() + 0.004f * TailRotorLoss() +
-                                 0.003f * GetHitCont(Type()->_engineHit)) * std::min(1.0f, _rotorSpeed);
+                                 0.003f * GetHitCont(Type()->_engineHit) + (blades > 0 ? 0.025f + 0.035f * blades : 0.0f)) *
+                                std::min(1.0f, _rotorSpeed);
         if (vibration > 0.0005f)
         {
             GWorld->HoldShake(vibration);

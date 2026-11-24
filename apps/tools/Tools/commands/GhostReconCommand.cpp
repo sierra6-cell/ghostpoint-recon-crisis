@@ -10341,6 +10341,13 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
                     lod.normals.push_back({c.n[0], c.n[2], c.n[1]});
                     face.vertices.push_back(v);
                 }
+                // (the Mi-24V's, from its first LOD's mesh as the importer faced
+                // it: wound the other way round from a blend's own parts, so
+                // turned; Yev 11-24, its outer rocket pods were seen from inside)
+                if (everywhere)
+                {
+                    std::reverse(face.vertices.begin(), face.vertices.end());
+                }
                 AlignNormalsToWinding(lod, face);
                 lod.faces.push_back(face);
                 putOn++;
@@ -12512,6 +12519,131 @@ void ApplyRecut(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, co
 
 // (the LODs the last edited vehicle wrote: the Longbow's outside ones, for BuildAh64d)
 std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> GLastEditedLods;
+
+// Blends imported from a stock model keep the importer's facing, the reverse of
+// a blend made in Blender (the Mi-17's body came out inside out, Yev 11-24):
+// for those, each visual LOD's faces that lie on the stock model's faces take
+// the stock's winding; the user's new parts (no stock face under them) keep
+// their own. Normals then follow the winding, as the stock's do.
+bool GMatchStockWinding = false;
+void MatchStockWinding(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
+                       const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& stock, const char* label)
+{
+    using Point = Poseidon::Asset::Formats::MLOD::WriterLod::Point;
+    auto key = [](const Point& p)
+    {
+        return std::make_tuple(static_cast<long long>(std::floor(p.x * 200)), static_cast<long long>(std::floor(p.y * 200)),
+                               static_cast<long long>(std::floor(p.z * 200)));
+    };
+    auto cross = [](const Point& a, const Point& b, const Point& c)
+    {
+        const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, wx = c.x - a.x, wy = c.y - a.y, wz = c.z - a.z;
+        return std::array<float, 3>{uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx};
+    };
+    for (auto& lod : lods)
+    {
+        if (lod.resolution >= 1000)
+        {
+            continue;
+        }
+        const Poseidon::Asset::Formats::MLOD::WriterLod* ref = nullptr;
+        for (const auto& s : stock)
+        {
+            ref = !ref && std::fabs(s.resolution - lod.resolution) < 0.01f ? &s : ref;
+        }
+        if (!ref)
+        {
+            continue;
+        }
+        // the stock's faces by their corners' cells (5 mm)
+        std::map<std::tuple<long long, long long, long long>, std::vector<size_t>> at;
+        for (size_t f = 0; f < ref->faces.size(); f++)
+        {
+            for (const auto& v : ref->faces[f].vertices)
+            {
+                const Point& p = ref->points[v.point];
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dz = -1; dz <= 1; dz++)
+                        {
+                            auto k = key(p);
+                            std::get<0>(k) += dx, std::get<1>(k) += dy, std::get<2>(k) += dz;
+                            at[k].push_back(f);
+                        }
+            }
+        }
+        auto onFace = [&](const Point& p, size_t f)
+        {
+            for (const auto& v : ref->faces[f].vertices)
+            {
+                const Point& q = ref->points[v.point];
+                if (std::fabs(p.x - q.x) < 0.005f && std::fabs(p.y - q.y) < 0.005f && std::fabs(p.z - q.z) < 0.005f)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        std::vector<int> verdict(lod.faces.size(), 0); // (+1 right, -1 turned round, 0 not the stock's)
+        int right = 0, wrong = 0;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            const auto& face = lod.faces[f];
+            if (face.vertices.size() < 3)
+            {
+                continue;
+            }
+            const Point& a = lod.points[face.vertices[0].point];
+            const Point& b = lod.points[face.vertices[1].point];
+            const Point& c = lod.points[face.vertices[2].point];
+            const auto it = at.find(key(a));
+            if (it == at.end())
+            {
+                continue;
+            }
+            for (const size_t s : it->second)
+            {
+                const auto& sf = ref->faces[s];
+                if (sf.vertices.size() < 3 || !onFace(a, s) || !onFace(b, s) || !onFace(c, s))
+                {
+                    continue;
+                }
+                const auto g = cross(a, b, c);
+                const auto h = cross(ref->points[sf.vertices[0].point], ref->points[sf.vertices[1].point],
+                                     ref->points[sf.vertices[2].point]);
+                const float d = g[0] * h[0] + g[1] * h[1] + g[2] * h[2];
+                if (std::fabs(d) > 1e-12f)
+                {
+                    verdict[f] = d > 0 ? 1 : -1;
+                    (d > 0 ? right : wrong)++;
+                }
+                break;
+            }
+        }
+        const bool lodTurned = wrong > right;
+        int turned = 0;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            auto& face = lod.faces[f];
+            if (verdict[f] < 0)
+            {
+                std::reverse(face.vertices.begin(), face.vertices.end());
+                turned++;
+            }
+            // (each corner its own normal, so turning one face's leaves its neighbours')
+            for (auto& v : face.vertices)
+            {
+                const auto n = lod.normals[v.normal];
+                v.normal = static_cast<int>(lod.normals.size());
+                lod.normals.push_back(n);
+            }
+            AlignNormalsToWinding(lod, face);
+        }
+        std::cout << "  " << label << ": LOD " << lod.resolution << ": " << right << " faces as the stock's, " << wrong
+                  << " turned round to match it" << (lodTurned ? " (the blend's facing the importer's)" : "")
+                  << std::endl;
+    }
+}
 bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* blendName,
                         const char* stockPbo, const char* stockName, const char* outName, const char* label,
                         const std::vector<std::string>& own, bool staticObject = false,
@@ -12554,6 +12686,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         return false;
     }
     std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stockFile.string());
+    const std::vector<MLOD::WriterLod> stockLodsAsShipped = GMatchStockWinding ? lods : std::vector<MLOD::WriterLod>{};
     int visualLods = 0;
     for (const auto& lod : lods)
     {
@@ -14363,7 +14496,52 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     {
         ApplyRecut(lods, "m577_deployed_as_in_game.blend", "m577_deployed", work); // (Yev 11-22: its rear recut)
     }
+    if (Lower(outName) == "gr_hmmwv_m2")
+    {
+        // (its breech straight behind its muzzle, on the barrel's line: the gun's
+        // middle, its handles and box to one side, had set the bore 5 degrees off
+        // the mount's, so the sight following the gun dragged it right; Yev 11-24)
+        for (auto& lod : lods)
+        {
+            if (std::fabs(lod.resolution - MLOD::LodMemory) > 1e13f)
+            {
+                continue;
+            }
+            auto pointOf = [&](const char* name) -> MLOD::WriterLod::Point*
+            {
+                for (const auto& s : lod.selections)
+                {
+                    if (Lower(s.name) != name)
+                    {
+                        continue;
+                    }
+                    for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+                    {
+                        if (s.pointWeights[p] > 0)
+                        {
+                            return &lod.points[p];
+                        }
+                    }
+                }
+                return nullptr;
+            };
+            MLOD::WriterLod::Point* muzzle = pointOf("usti hlavne");
+            MLOD::WriterLod::Point* breech = pointOf("konec hlavne");
+            if (muzzle && breech)
+            {
+                breech->x = muzzle->x, breech->y = muzzle->y;
+                std::cout << "  " << label << ": the breech put behind the muzzle, on the barrel's line" << std::endl;
+            }
+        }
+    }
     DropMakerLogo(lods);
+    if (GMatchStockWinding)
+    {
+        MatchStockWinding(lods, stockLodsAsShipped, label);
+        // (their mass under the main rotor, as the Mi-8's and Mi-24s': Yev 11-24,
+        // the helicopters split into pieces sat tail-heavy again)
+        CentreUnderRotor(lods, label);
+    }
     BuildWreckParts(outName, lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
@@ -14397,11 +14575,13 @@ const EditedExtras M6Extras{{{"m6_stinger_launcher", {"otocvez", "launcher"}}},
 // pylons, skids; Yev 11-22): the AH-1, the OH-58, the UH-60s, the Mi-17
 void BuildUserHelicopters(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
 {
+    GMatchStockWinding = true; // (their blends imported from the stock models: MatchStockWinding)
     GAh1Built = BuildEditedVehicle(cwaDir, data3d, staging, "ah1_cobra.blend", "", "ah1_cobra", "gr_ah1", "AH-1F", {}, false);
     GOh58Built = BuildEditedVehicle(cwaDir, data3d, staging, "kiowa.blend", "oh58.pbo", "kiowa", "gr_oh58", "OH-58", {}, false);
     GUh60Built = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60.blend", "", "uh-60", "gr_uh60", "UH-60", {}, false);
     GUh60MgBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60mg.blend", "", "uh-60mg", "gr_uh60mg", "UH-60 MG", {}, false);
     GMi17Built = BuildEditedVehicle(cwaDir, data3d, staging, "mi17_hip.blend", "", "mi17_hip", "gr_mi17", "Mi-17", {}, false);
+    GMatchStockWinding = false;
 }
 
 // The AH-64D Longbow (AH-64D_Longbow.blend: the stock Apache, Apac.pbo's
@@ -26520,6 +26700,11 @@ void SetupMod(CLI::App& gr)
                                  "\t\tweapons[]={\"MaverickLauncher\",\"GR_Mk82Launcher\",\"MachineGun30A10Burst\"};\n"
                                  "\t\tmagazines[]={\"MaverickLauncher\",\"GR_Mk82Launcher\",\"MachineGun30A10Burst\"};\n"
                                  "\t};\n"
+                                 // (the Su-25's pilot's sight, the Mi-24's: its fixed reticle,
+                                 // the rockets' and its own cannon's falling marks, the range
+                                 // arc; its glass the A-10's; Yev 11-24)
+                                 "\tclass Su25: Plane\n\t{\n\t\tpilotSight=2;\n"
+                                 "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n\t};\n"
                                  // (its pilot's IHADSS on the optics key: 1 the A's analogue)
                                  "\tclass AH64: Helicopter\n\t{\n\t\tpilotIhadss=1;\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
                                  // (no stock head-up display: it fell on its screen, doubling the
@@ -27147,10 +27332,13 @@ void SetupMod(CLI::App& gr)
                                     pieces += ",\"" + p + "\"";
                                 }
                             }
+                            // (the OH-58's front side windows not split off: their own
+                            // sections drawn ahead of the cockpit behind them, which
+                            // vanished through them; Yev 11-24)
+                            const bool glass = std::string(heli) != "gr_oh58";
                             final << "\tclass " << heli << ": Default\n\t{\n\t\tsections[]={\"velka vrtule staticka\","
-                                     "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\",\"zasleh\",\"l svetlo\",\"p svetlo\","
-                                     "\"sklo predni p\",\"sklo predni l\""
-                                  << pieces << "};\n\t};\n";
+                                     "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\",\"zasleh\",\"l svetlo\",\"p svetlo\""
+                                  << (glass ? ",\"sklo predni p\",\"sklo predni l\"" : "") << pieces << "};\n\t};\n";
                         }
                         final << "\tclass tow: Default\n\t{\n\t\tsections[]={\"lock_open\",\"lock_closed\",\"load_round\","
                                  "\"fired_round\"};\n\t};\n"

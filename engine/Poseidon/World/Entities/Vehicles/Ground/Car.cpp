@@ -2478,6 +2478,8 @@ Matrix4 Car::InsideCamera(CameraType camType) const
                 transf.SetDirectionAndUp(dir.Normalized(), VUp);
             }
         }
+        // (his eye up at the sights, over the receiver, not at the grips)
+        transf.SetPosition(transf.Position() + transf.DirectionUp() * 0.12f);
         return transf;
     }
     // (a gunner standing out in the open, the HMMWVs': his eye where the outside
@@ -2607,6 +2609,14 @@ void Car::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
 // its own vehicle (its roof's fittings, its guns) in the view
 bool Car::HidesSelfInOptics() const
 {
+    // (the standing gunner aiming down his gun's sights, the HMMWV M2's: the
+    // sights' picture all he sees of it, as the static M2s'; Yev 11-24, its
+    // receiver had filled the lower half of the view)
+    if (HasTurret() && GunnerViewOutside())
+    {
+        AIUnit* unit = GWorld->FocusOn();
+        return unit && unit->GetPerson() == Gunner();
+    }
     if (!HasTurret() || !HasFireControl())
     {
         return false;

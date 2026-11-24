@@ -206,6 +206,8 @@ class Helicopter: public Transport
 	// how far its tail rotor has failed, 0 .. 1 (a single main rotor only: nothing else holds it straight)
 	float TailRotorLoss() const;
 	float MainRotorLoss() const;
+	// (the share of its main rotor's blades broken off, 0 to 1: gpp_rotor_blade pieces shed)
+	float BladeLoss() const;
 	float AvionicsLoss() const;
 	bool EngineLost() const;
 	// a crash it rides out (HeliSurvivableImpact): wrecked, no explosion, its crew hurt
