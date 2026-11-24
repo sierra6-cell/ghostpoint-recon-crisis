@@ -294,7 +294,8 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
             added.append(WorldObject(next_id, path, m))
             next_id += 1
             out.with_foundation += 1
-            hand_here = hand_here or has_hand
+            # a generated block under hand-made add-on steps buries them: generated steps then
+            hand_here = has_hand
         if b.door_x or b.door_z:
             dx = o.x + b.door_x * o.matrix[0] + b.door_z * o.matrix[6]
             dz = o.z + b.door_x * o.matrix[2] + b.door_z * o.matrix[8]
