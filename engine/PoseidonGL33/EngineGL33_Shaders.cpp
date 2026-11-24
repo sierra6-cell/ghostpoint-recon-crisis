@@ -229,18 +229,28 @@ vec3 GpFog(vec3 col, float fogTC, vec3 worldRel, vec3 horizon) {
 // swells of different lengths (moving at their real speeds), calmer with
 // distance; the sky reflected by Fresnel (see-through looking down, a mirror
 // at grazing angles) and the sun's glint path.
+// How far (as depth, m) to pull the shoreline seawards here: a smooth,
+// irregular 0-9 m across the ground, turned into depth by the ground's own
+// slope (from the depth's change between neighbouring pixels), so the
+// waterline curves as much on a steep shore as on a flat beach instead of
+// following the ground's straight grid lines. Shared by the sea and the
+// shore ground so the foam, the fade and the wet sand line up.
+float GpShoreShift(vec2 p, float depth) {
+    float wob = 0.45 + 0.25 * sin(dot(p, vec2(0.21, 0.13)) + 1.7 * sin(dot(p, vec2(-0.07, 0.11))))
+                     + 0.18 * sin(dot(p, vec2(-0.37, 0.29)) + 1.2 * sin(p.x * 0.05 + p.y * 0.03))
+                     + 0.12 * sin(dot(p, vec2(0.043, -0.061)) + 2.0 * sin(dot(p, vec2(0.017, 0.023))));
+    float grad = length(vec2(dFdx(depth), dFdy(depth)));
+    float px = max(max(length(dFdx(p)), length(dFdy(p))), 1e-3);
+    float slope = clamp(grad / px, 0.03, 0.8); // (m of depth per m across)
+    return slope * 9.0 * wob;
+}
 vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     float dist = max(length(worldRel), 0.01);
     vec2 p = worldRel.xz + skyWorld.xy;
     float t = skyWorld.z;
-    // the waterline wanders: the shore is pulled seawards by a smooth,
-    // irregular 0-1.3 m of depth (and laps in and out a little), so the
-    // edge curves instead of following the ground's straight grid lines
-    float wob = 0.45 + 0.25 * sin(dot(p, vec2(0.21, 0.13)) + 1.7 * sin(dot(p, vec2(-0.07, 0.11))))
-                     + 0.18 * sin(dot(p, vec2(-0.37, 0.29)) + 1.2 * sin(p.x * 0.05 + p.y * 0.03))
-                     + 0.12 * sin(dot(p, vec2(0.043, -0.061)) + 2.0 * sin(dot(p, vec2(0.017, 0.023))));
+    // the waterline wanders (GpShoreShift) and laps in and out a little
     float lap = 0.08 * sin(t * 0.7 + dot(p, vec2(0.05, 0.04)));
-    shallow = clamp(shallow - (1.3 * wob + lap) / 4.0, 0.0, 1.0);
+    shallow = clamp(shallow - (GpShoreShift(p, 4.0 * (1.0 - shallow)) + lap) / 4.0, 0.0, 1.0);
     vec2 slope = vec2(0.0);
     const vec2 dirs[5] = vec2[5](vec2(0.80, 0.60), vec2(0.30, 0.95), vec2(0.97, -0.24), vec2(-0.45, 0.89), vec2(0.62, -0.78));
     const float lens[5] = float[5](23.0, 9.0, 5.3, 2.9, 1.7);
@@ -358,8 +368,9 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
 // painted texture borders (straight along the terrain grid) don't show
 // through the shallows; just above the waterline it is darker and wet.
 vec3 GpShoreGround(vec3 c, vec3 light, vec3 worldRel) {
-    float d = skyCam.w - (skyCam.x + worldRel.y); // depth under the sea (m), < 0 above it
     vec2 p = worldRel.xz + skyWorld.xy;
+    float d = skyCam.w - (skyCam.x + worldRel.y); // depth under the sea (m), < 0 above it
+    d -= GpShoreShift(p, d); // (the same wandering waterline as the sea's)
     float var = 0.9 + 0.1 * sin(dot(p, vec2(0.13, 0.09)) + 1.5 * sin(dot(p, vec2(-0.05, 0.07))));
     float under = smoothstep(-0.3, 1.2, d);
     c = mix(c, light * vec3(0.58, 0.54, 0.43) * var, under * 0.9);
