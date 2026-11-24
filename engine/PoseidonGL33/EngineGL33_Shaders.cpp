@@ -20,7 +20,9 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -233,10 +235,62 @@ layout(std140) uniform SkyConstants {
     vec4 skyWorld;  // camera x, z (m), time (s), 1 when the sea's maps are loaded
     vec4 skyScreen; // 1/width, 1/height, viewport x, y (for the sea's refraction)
     vec4 skyRefr;   // 1 when the scene under the sea was copied this frame, 0, 0, 0
+    vec4 skyTerr;   // 1/terrain grid (m), terrain size, 1/land cell (m), cells; 0 = no island maps
 };
 uniform sampler2D waterNrm;  // the sea's small-wave normal map (unit 5)
 uniform sampler2D waterFoam; // the shore's foam (unit 6)
 uniform sampler2D waterRefr; // the scene drawn before the sea, i.e. the sea floor (unit 8)
+uniform sampler2D terrHeight; // the island's heights, one texel per terrain vertex (unit 9)
+uniform sampler2D terrCells;  // each land cell's texture's average colour (unit 10)
+// The sea's depth (m) at world p from the island's heights, smooth (a cubic
+// B-spline over the terrain grid), the same however coarse the mesh drawn
+// there is; off the map it is deep. < 0 = not available.
+float GpSeaDepth(vec2 p) {
+    if (skyTerr.y < 0.5)
+        return -1.0;
+    float n = skyTerr.y;
+    vec2 g = p * skyTerr.x;                 // (in terrain vertices)
+    vec2 i = floor(g), f = g - i;
+    // B-spline weights from 4 bilinear taps
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    vec2 w3 = f * f * f / 6.0;
+    vec2 w2 = 1.0 - w0 - w1 - w3;
+    vec2 s0 = w0 + w1, s1 = w2 + w3;
+    vec2 t0 = (i - 1.0 + w1 / max(s0, 1e-5) + 0.5) / n;
+    vec2 t1 = (i + 1.0 + w3 / max(s1, 1e-5) + 0.5) / n;
+    float h = s0.y * (s0.x * texture(terrHeight, vec2(t0.x, t0.y)).r + s1.x * texture(terrHeight, vec2(t1.x, t0.y)).r)
+            + s1.y * (s0.x * texture(terrHeight, vec2(t0.x, t1.y)).r + s1.x * texture(terrHeight, vec2(t1.x, t1.y)).r);
+    float depth = skyCam.w - h;
+    vec2 out2 = max(-g, g - (n - 1.0));
+    float off = smoothstep(0.0, 2.0, max(out2.x, out2.y));
+    return mix(depth, max(depth, 8.0), off);
+}
+// The ground's colour faded across the land cells' texture borders: near a
+// border (within ~15 m, along a wandering line) the texture is recoloured
+// towards the neighbouring cell's average, so a painted beach turns into the
+// ground inland gradually instead of along the grid's straight lines.
+vec3 GpCellBlend(vec3 c, vec2 p) {
+    if (skyTerr.w < 0.5)
+        return c;
+    float inv = skyTerr.z;
+    vec2 wob = vec2(sin(dot(p, vec2(0.031, 0.017)) + 1.3 * sin(dot(p, vec2(-0.011, 0.023)))) + 0.5 * sin(dot(p, vec2(0.09, -0.07))),
+                    sin(dot(p, vec2(-0.019, 0.029)) + 1.1 * sin(dot(p, vec2(0.013, 0.008)))) + 0.5 * sin(dot(p, vec2(0.06, 0.11))));
+    vec2 q = p * inv + wob * 0.16;
+    ivec2 own = ivec2(floor(p * inv));
+    vec2 qc = q - 0.5;
+    ivec2 i = ivec2(floor(qc));
+    vec2 f = smoothstep(0.2, 0.8, fract(qc));
+    int m = int(skyTerr.w) - 1;
+    vec3 a00 = texelFetch(terrCells, clamp(i, ivec2(0), ivec2(m)), 0).rgb;
+    vec3 a10 = texelFetch(terrCells, clamp(i + ivec2(1, 0), ivec2(0), ivec2(m)), 0).rgb;
+    vec3 a01 = texelFetch(terrCells, clamp(i + ivec2(0, 1), ivec2(0), ivec2(m)), 0).rgb;
+    vec3 a11 = texelFetch(terrCells, clamp(i + ivec2(1, 1), ivec2(0), ivec2(m)), 0).rgb;
+    vec3 blend = mix(mix(a00, a10, f.x), mix(a01, a11, f.x), f.y);
+    vec3 mine = texelFetch(terrCells, clamp(own, ivec2(0), ivec2(m)), 0).rgb;
+    vec3 ratio = clamp((blend + 0.02) / (mine + 0.02), vec3(0.35), vec3(2.8));
+    return c * ratio;
+}
 vec3 GpSkyColor(vec3 dir, vec3 horizon) {
     float ov = skySunCol.w, day = skyToSun.w;
     float h = clamp(dir.y, 0.0, 1.0);
@@ -292,7 +346,15 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     float t = skyWorld.z;
     // the waterline wanders (GpShoreShift) and laps in and out a little
     float lap = 0.08 * sin(t * 0.7 + dot(p, vec2(0.05, 0.04)));
+    // (the mesh's depth reaches 0 exactly where the sea meets the drawn
+    // ground, so the edge's fade keeps it; the colours use the island's
+    // smooth depth, free of the far meshes' straight steps)
+    float meshDepth = 4.0 * (1.0 - shallow);
+    float mapDepth = GpSeaDepth(p);
+    if (mapDepth > -0.5)
+        shallow = clamp(1.0 - max(mapDepth, 0.0) / 4.0, 0.0, 1.0);
     shallow = clamp(shallow - (GpShoreShift(p, 4.0 * (1.0 - shallow)) + lap) / 4.0, 0.0, 1.0);
+    float edgeShallow = clamp(1.0 - meshDepth / 4.0 - (GpShoreShift(p, meshDepth) + lap) / 4.0, 0.0, 1.0);
     vec2 slope = vec2(0.0);
     const vec2 dirs[5] = vec2[5](vec2(0.80, 0.60), vec2(0.30, 0.95), vec2(0.97, -0.24), vec2(-0.45, 0.89), vec2(0.62, -0.78));
     const float lens[5] = float[5](23.0, 9.0, 5.3, 2.9, 1.7);
@@ -402,7 +464,7 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     // the edge: the water fades out over its last 0.7 m of depth, so the
     // beach under it shows through instead of a hard line (the sea is
     // otherwise opaque)
-    float depth = 4.0 * (1.0 - shallow);
+    float depth = 4.0 * (1.0 - max(shallow, edgeShallow));
     return vec4(c, smoothstep(0.0, 0.7, depth));
 }
 // The ground at the shore (terrain textures only): under the sea it turns
@@ -417,8 +479,13 @@ bool GpOffSeaLevel(vec3 worldRel) {
 vec3 GpShoreGround(vec3 c, vec3 light, vec3 worldRel) {
     vec2 p = worldRel.xz + skyWorld.xy;
     float d = skyCam.w - (skyCam.x + worldRel.y); // depth under the sea (m), < 0 above it
-    if (d < -2.6)
+    if (d < -30.0)
         return c; // (well above the sea: nothing to do)
+    // the beach and the ground behind it fade into each other across the
+    // cells' texture borders (fully up to 15 m above the sea, gone by 30 m)
+    c = mix(c, GpCellBlend(c, p), 1.0 - smoothstep(15.0, 30.0, -d));
+    if (d < -2.6)
+        return c;
     d -= GpShoreShift(p, d); // (the same wandering waterline as the sea's)
     float var = 0.9 + 0.1 * sin(dot(p, vec2(0.13, 0.09)) + 1.5 * sin(dot(p, vec2(-0.05, 0.07))));
     float under = smoothstep(-0.3, 1.2, d);
@@ -1516,6 +1583,12 @@ static void BindWaterSamplers(GLuint prog)
     const GLint refr = glGetUniformLocation(prog, "waterRefr");
     if (refr >= 0)
         glUniform1i(refr, 8);
+    const GLint terrH = glGetUniformLocation(prog, "terrHeight");
+    if (terrH >= 0)
+        glUniform1i(terrH, 9);
+    const GLint terrC = glGetUniformLocation(prog, "terrCells");
+    if (terrC >= 0)
+        glUniform1i(terrC, 10);
 }
 
 // Grass (EngineGL33_Grass.cpp): its own vertex shader with the lit pixel
@@ -1598,7 +1671,7 @@ void EngineGL33::InitVertexShaders()
 
     // the sky's constants (binding 3): all zero = the plain distance fog
     {
-        const float zero[24] = {};
+        const float zero[28] = {};
         glGenBuffers(1, &s_skyUBO);
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
@@ -2973,6 +3046,132 @@ bool BindWaterMaps(void* context)
 
 namespace
 {
+// The island for the sea and shore shaders, kept on units 9 and 10 (outside
+// the bind cache's units):
+// - its heights (R32F, one texel per terrain vertex), so the sea's depth is
+//   smooth everywhere instead of following each landscape segment's mesh
+//   (whose coarser far LODs left straight steps in the shallows' colour);
+// - each land cell's texture's average colour (RGBA8), so the shore ground
+//   can fade between neighbouring cells' textures instead of changing along
+//   the grid's straight lines.
+// Rebuilt when the island changes (a cheap sampled checksum each frame).
+GLuint s_terrHeightTex = 0, s_terrCellTex = 0;
+void* s_terrContext = nullptr;
+const void* s_terrLand = nullptr;
+uint64_t s_terrSum = 0;
+float s_terrParams[4] = {0, 0, 0, 0};
+
+uint64_t TerrainChecksum(const Landscape& land)
+{
+    const int tn = land.GetTerrainRange(), ln = land.GetLandRange();
+    uint64_t h = 1469598103934665603ull ^ (uint64_t(tn) << 20) ^ uint64_t(ln);
+    auto mix = [&h](uint64_t v) { h = (h ^ v) * 1099511628211ull; };
+    for (int i = 0; i < 1024; i++)
+    {
+        const int x = (i * 37) % std::max(tn, 1), z = (i * 101 + i / 7) % std::max(tn, 1);
+        float v = land.ClippedData(z, x);
+        uint32_t bits = 0;
+        memcpy(&bits, &v, 4);
+        mix(bits);
+    }
+    for (int i = 0; i < 256; i++)
+    {
+        const int x = (i * 13) % std::max(ln, 1), z = (i * 29 + i / 5) % std::max(ln, 1);
+        mix(uint64_t(uint32_t(land.ClippedTextureIndex(z, x))));
+    }
+    return h;
+}
+
+// Builds the maps when needed, binds them, and returns the shaders'
+// skyTerr constants (1/terrain grid, terrain size, 1/cell size, cell count;
+// all 0 = no maps).
+const float* UpdateTerrainMaps(void* context)
+{
+    if (s_terrContext != context)
+    {
+        s_terrContext = context;
+        s_terrHeightTex = s_terrCellTex = 0;
+        s_terrLand = nullptr;
+    }
+    static const bool off = std::getenv("GHOSTPOINT_NO_TERRAIN_MAPS") != nullptr;
+    if (off || !GLandscape)
+    {
+        s_terrParams[0] = s_terrParams[1] = s_terrParams[2] = s_terrParams[3] = 0;
+        return s_terrParams;
+    }
+    const Landscape& land = *GLandscape;
+    const int tn = land.GetTerrainRange(), ln = land.GetLandRange();
+    if (tn <= 0 || ln <= 0 || tn > 8192 || ln > 8192)
+    {
+        s_terrParams[0] = s_terrParams[1] = s_terrParams[2] = s_terrParams[3] = 0;
+        return s_terrParams;
+    }
+    const uint64_t sum = TerrainChecksum(land);
+    if (s_terrLand != &land || s_terrSum != sum || !s_terrHeightTex)
+    {
+        s_terrLand = &land;
+        s_terrSum = sum;
+        std::vector<float> heights(size_t(tn) * tn);
+        for (int z = 0; z < tn; z++)
+            for (int x = 0; x < tn; x++)
+                heights[size_t(z) * tn + x] = land.ClippedData(z, x);
+        std::vector<uint8_t> cells(size_t(ln) * ln * 4);
+        std::map<const Texture*, Color> avg;
+        for (int z = 0; z < ln; z++)
+            for (int x = 0; x < ln; x++)
+            {
+                Texture* t = land.ClippedTexture(z, x);
+                Color c(0.5f, 0.5f, 0.5f, 1);
+                if (t)
+                {
+                    auto it = avg.find(t);
+                    if (it == avg.end())
+                        it = avg.emplace(t, t->GetColor()).first;
+                    c = it->second;
+                }
+                uint8_t* o = &cells[(size_t(z) * ln + x) * 4];
+                o[0] = uint8_t(std::clamp(c.R(), 0.0f, 1.0f) * 255.0f + 0.5f);
+                o[1] = uint8_t(std::clamp(c.G(), 0.0f, 1.0f) * 255.0f + 0.5f);
+                o[2] = uint8_t(std::clamp(c.B(), 0.0f, 1.0f) * 255.0f + 0.5f);
+                o[3] = 255;
+            }
+        GL33Bind::ActiveUnit(0);
+        if (!s_terrHeightTex)
+            glGenTextures(1, &s_terrHeightTex);
+        if (!s_terrCellTex)
+            glGenTextures(1, &s_terrCellTex);
+        glActiveTexture(GL_TEXTURE9);
+        glBindTexture(GL_TEXTURE_2D, s_terrHeightTex);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_R32F, tn, tn, 0, GL_RED, GL_FLOAT, heights.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glActiveTexture(GL_TEXTURE10);
+        glBindTexture(GL_TEXTURE_2D, s_terrCellTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, ln, ln, 0, GL_RGBA, GL_UNSIGNED_BYTE, cells.data());
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glActiveTexture(GL_TEXTURE0);
+        LOG_INFO(Graphics, "GL33: island maps for the sea and shore: {}x{} heights, {}x{} cells ({} textures)", tn, tn,
+                 ln, ln, avg.size());
+    }
+    // (kept bound on 9 and 10 every frame: nothing else uses those units)
+    glActiveTexture(GL_TEXTURE9);
+    glBindTexture(GL_TEXTURE_2D, s_terrHeightTex);
+    glActiveTexture(GL_TEXTURE10);
+    glBindTexture(GL_TEXTURE_2D, s_terrCellTex);
+    glActiveTexture(GL_TEXTURE0);
+    s_terrParams[0] = 1.0f / land.GetTerrainGrid();
+    s_terrParams[1] = static_cast<float>(tn);
+    s_terrParams[2] = 1.0f / land.GetLandGrid();
+    s_terrParams[3] = static_cast<float>(ln);
+    return s_terrParams;
+}
+
 GLuint s_refrTex = 0, s_refrFbo = 0;
 int s_refrW = 0, s_refrH = 0;
 void* s_refrContext = nullptr;
@@ -3086,6 +3285,10 @@ bool EngineGL33::DrawSkyBackground()
         // (no copy of the sea floor yet this frame: the first sea draw makes it)
         const float noRefr[4] = {0, 0, 0, 0};
         glBufferSubData(GL_UNIFORM_BUFFER, 20 * sizeof(float), sizeof(noRefr), noRefr);
+        // (the island's maps for the sea's depth and the shore's texture blend)
+        const float* terr = UpdateTerrainMaps(_glContext);
+        glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+        glBufferSubData(GL_UNIFORM_BUFFER, 24 * sizeof(float), 4 * sizeof(float), terr);
         _waterRefrPending = false;
         _waterRefrAllowed = !stockSky;
     }
