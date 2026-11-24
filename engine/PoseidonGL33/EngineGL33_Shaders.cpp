@@ -302,24 +302,24 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
         // the foam texture shows through more of itself the nearer the
         // waterline (and as each little surge comes in), so it thins out
         // into broken patches towards open water
-        float fa = texture(waterFoam, p / 7.0 + vec2(0.012, -0.008) * t).r;
-        float fb = texture(waterFoam, p / 4.3 - vec2(0.009, 0.014) * t).r;
+        float fa = texture(waterFoam, p / 17.0 + vec2(0.012, -0.008) * t).r;
+        float fb = texture(waterFoam, p / 11.0 - vec2(0.009, 0.014) * t).r;
         float ft = fa * 0.6 + fb * 0.4;
-        float band = smoothstep(0.86, 1.0, shallow) * (0.65 + 0.35 * surge); // (the last half metre of depth)
+        float band = smoothstep(0.62, 1.0, shallow) * (0.65 + 0.35 * surge); // (the last 1.5 m of depth)
         foam = smoothstep(1.0 - band, 1.0 - band + 0.18, ft + 0.25 * band);
     } else {
         float ripple = 0.5 + 0.5 * sin(p.x * 1.3 + t * 1.1) * sin(p.y * 1.7 - t * 0.9);
-        foam = smoothstep(0.88, 0.99, shallow) * smoothstep(0.35, 0.85, ripple * 0.6 + surge * 0.6);
+        foam = smoothstep(0.65, 0.99, shallow) * smoothstep(0.35, 0.85, ripple * 0.6 + surge * 0.6);
         foam = max(foam, smoothstep(0.975, 1.0, shallow) * 0.85);
     }
     // foam waves: broken lines of surf rolling in towards the beach over
-    // the shallows (one every 0.7 m of depth, from ~2.5 m deep inwards)
+    // the shallows (one every 0.8 m of depth, from ~3.8 m deep inwards)
     {
         float d = 4.0 * (1.0 - shallow);
-        float zone = smoothstep(0.15, 0.5, d) * (1.0 - smoothstep(1.6, 2.6, d)) * (1.0 - smoothstep(150.0, 400.0, dist));
-        float roll = d * (6.2831853 / 0.7) + t * 0.9 + 0.8 * sin(dot(p, vec2(0.09, 0.07)));
+        float zone = smoothstep(0.15, 0.5, d) * (1.0 - smoothstep(2.8, 3.8, d)) * (1.0 - smoothstep(150.0, 400.0, dist));
+        float roll = d * (6.2831853 / 0.8) + t * 0.9 + 0.8 * sin(dot(p, vec2(0.09, 0.07)));
         float line = pow(max(sin(roll), 0.0), 6.0);
-        float broken = hasMaps > 0.5 ? smoothstep(0.25, 0.65, texture(waterFoam, p / 5.0 + vec2(-0.01, 0.011) * t).r)
+        float broken = hasMaps > 0.5 ? smoothstep(0.25, 0.65, texture(waterFoam, p / 13.0 + vec2(-0.01, 0.011) * t).r)
                                      : 0.5 + 0.5 * sin(p.x * 0.9 + t * 0.3) * sin(p.y * 1.1 - t * 0.2);
         foam = max(foam, line * broken * zone * 0.8);
     }
