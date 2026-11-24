@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import mlod
 from .catalogue import HEIGHT_FIX, Building
-from .settle import object_rect
+from .settle import Rect, object_rect, road_rect
 from .wrp import Island, WorldObject
 
 TEXTURE = r"data\beton_universal.pac"  # the stock hospital's concrete
@@ -50,6 +50,7 @@ class Seated:
     floating_after: int = 0
     high_doors: list[str] = field(default_factory=list)
     stairs: int = 0
+    no_room_for_steps: list[str] = field(default_factory=list)  # doors whose steps would run onto a road
     models: set[str] = field(default_factory=set)
 
     def text(self) -> str:
@@ -58,7 +59,8 @@ class Seated:
                 f"before: {self.sinking_before} sank and {self.floating_before} floated more than 0.2 m at a corner; "
                 f"after: {self.sinking_after} sink, {self.floating_after} float; {self.capped} on ground too steep to "
                 f"level fully; {len(self.high_doors)} with a door more than {DOOR_STEP} m above the ground"
-                + (f", {self.stairs} given concrete steps down to it" if self.stairs else ""))
+                + (f", {self.stairs} given concrete steps down to it" if self.stairs else "")
+                + (f", {len(self.no_room_for_steps)} left without: their steps would run onto a road" if self.no_room_for_steps else ""))
 
 
 def model_path(model: str) -> str:
@@ -145,6 +147,27 @@ def _door_stair(o: WorldObject, b: Building, base: float, island: Island, g: flo
     return [oz, 0.0, -ox, 0.0, 1.0, 0.0, ox, 0.0, oz, wx, base, wz], round(rise, 1)
 
 
+def _road_index(island: Island, cls) -> dict[tuple[int, int], list[Rect]]:
+    cells: dict[tuple[int, int], list[Rect]] = {}
+    for o in island.objects:
+        if cls.kind(o.name) == "road":
+            r = road_rect(o, cls)
+            for i in range(int((r.x - r.radius) // 25), int((r.x + r.radius) // 25) + 1):
+                for j in range(int((r.z - r.radius) // 25), int((r.z + r.radius) // 25) + 1):
+                    cells.setdefault((i, j), []).append(r)
+    return cells
+
+
+def _on_road(stair, roads) -> bool:
+    """Whether a flight of steps (its matrix and rise) would cover part of a road."""
+    m, rise = stair
+    length = stair_length(rise)
+    ox, oz = m[6], m[8]
+    cx, cz = m[9] + ox * length / 2, m[11] + oz * length / 2
+    r = Rect(cx, cz, STAIR_WIDTH / 2, length / 2, oz, ox)  # local z along (ox, oz)
+    return any(r.overlaps(q) for q in roads.get((int(cx // 25), int(cz // 25)), ()))
+
+
 def _has_footprint(b: Building | None) -> bool:
     return b is not None and not any(math.isnan(v) for v in (b.centre_y, b.foot_x0, b.foot_x1, b.foot_z0, b.foot_z1))
 
@@ -180,6 +203,7 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
     next_id = island.max_object_id() + 1
     written: dict[str, Building] = {}
     stair_models: dict[str, float] = {}
+    roads = None
     for o in island.objects:
         name = o.name.lower()
         b = catalogue.get(name)
@@ -214,6 +238,11 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
             if step > DOOR_STEP:
                 out.high_doors.append(f"{name.rsplit(chr(92), 1)[-1]} at ({o.x:.0f}, {o.z:.0f}): {step:.1f} m")
             stair = _door_stair(o, b, base, island, g) if steps else None
+            if stair is not None and roads is None:
+                roads = _road_index(island, cls)
+            if stair is not None and _on_road(stair, roads):
+                out.no_room_for_steps.append(f"{name.rsplit(chr(92), 1)[-1]} at ({o.x:.0f}, {o.z:.0f})")
+                stair = None
             if stair is not None:
                 m, rise = stair
                 path = stair_path(rise)
