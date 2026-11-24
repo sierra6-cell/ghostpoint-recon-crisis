@@ -116,6 +116,10 @@ class HelicopterType: public TransportType
 class Helicopter: public Transport
 {
 	typedef Transport base;
+	public:
+	// (charred half as dark as a ground vehicle at worst; Yev 11-24)
+	float CharBrightness(float dammage) const override { return 1 - (1 - base::CharBrightness(dammage)) * 0.5f; }
+
 
 	protected:
 	Ref<Shape> _cargoCockpit;
@@ -212,6 +216,8 @@ class Helicopter: public Transport
 	bool EngineLost() const;
 	// a crash it rides out (HeliSurvivableImpact): wrecked, no explosion, its crew hurt
 	void SurviveCrash(float impact);
+	// (struck the ground hard and lived: blades or rotor, then other parts, off; Yev 11-24)
+	void ShedOnImpact(float impact, float rotorTurning);
 	bool _crashLanded = false;
 	// where the last hit came from
 	Vector3 _lastAttacker = VZero;

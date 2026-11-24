@@ -448,18 +448,16 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
     // its tail torn off when shot to pieces (its tail rotor wrecked), still
     // flying: no tail rotor any more, spinning harder (Yev 11-22: tails off
     // before it is destroyed)
+    // (Yev 11-24: the tail rotor alone, not the whole tail: that takes hits on
+    // the tail itself, HeliTailOffDamage)
     if (!_isDead && TailRotorLoss() >= EffectTuning::HeliTailOffLoss && GRandGen.RandomValue() < deltaT * 0.6f)
     {
         const auto& parts = Type()->_wreckRotors;
         for (size_t i = 0; i < parts.size() && i < 32; i++)
         {
-            if (parts[i].piece && strstr(static_cast<const char*>(parts[i].selection), "tail") && ShedPart(i))
+            if (!parts[i].piece && !parts[i].main && ShedPart(i))
             {
-                if (Type()->_rotorVHit.GetIndex() >= 0)
-                {
-                    ChangeHit(Type()->_rotorVHit.GetIndex(), 1.0f);
-                }
-                LOG_INFO(AI, "{}: its tail torn off in flight", static_cast<const char*>(GetDebugName()));
+                LOG_INFO(AI, "{}: its tail rotor torn off in flight", static_cast<const char*>(GetDebugName()));
                 break;
             }
         }
@@ -614,6 +612,14 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
             // blades broken off: lift lost with them, more than their share (the
             // rest out of balance, the disc no longer a disc), and the rotor
             // flailing the airframe about; Yev 11-24
+            // the tail rotor gone (shot off, or the tail with it): the main rotor's
+            // power going into the spin, not the lift; short of a hover, down in a
+            // slow spiral, a crash the crew may live through (Yev 11-24: they had
+            // hung in the air spinning for good)
+            if (TailRotorLoss() >= 0.99f)
+            {
+                rotorSpeed *= EffectTuning::HeliTailLostLift;
+            }
             if (const float blades = BladeLoss(); blades > 0)
             {
                 rotorSpeed *= std::max(0.0f, 1 - 1.4f * blades);
@@ -942,6 +948,12 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
                     }
                     if (IsLocal() && !_isDead && impact < EffectTuning::HeliSurvivableImpact)
                     {
+                        // (its blades or whole rotor, then its other parts, off
+                        // as it strikes, by how hard; Yev 11-24)
+                        if (impact > 6)
+                        {
+                            ShedOnImpact(impact, _rotorSpeed);
+                        }
                         if (impact > 9 && !_crashLanded)
                         {
                             SurviveCrash(impact);
@@ -1186,7 +1198,10 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
                 continue;
             }
             _pieceHurt[i] += val * scale;
-            if (_pieceHurt[i] >= HeliPieceOffDamage && ShedPart(i))
+            // (the tail a good deal more than a pod or a blade: not off to a few
+            // 12.7 mm rounds; Yev 11-24)
+            const bool tail = strstr(static_cast<const char*>(r.selection), "tail") != nullptr;
+            if (_pieceHurt[i] >= (tail ? HeliTailOffDamage : HeliPieceOffDamage) && ShedPart(i))
             {
                 if (strstr(static_cast<const char*>(r.selection), "tail") && Type()->_rotorVHit.GetIndex() >= 0)
                 {
@@ -1348,6 +1363,59 @@ void Helicopter::WatchForMissiles()
             DropFlares();
             return;
         }
+    }
+}
+
+// Struck the ground hard and lived: the turning rotor's blades broken off on it
+// (or the whole rotor torn away, the harder the likelier), and its other parts,
+// skids by the fall, pods, pylons and the tail by the blow, off as it struck.
+void Helicopter::ShedOnImpact(float impact, float rotorTurning)
+{
+    const auto& parts = Type()->_wreckRotors;
+    const float fall = std::max(-Speed().Y(), 0.0f);
+    const float blow = std::clamp((impact - 6) / 10.0f, 0.0f, 1.0f);
+    int shed = 0;
+    if (rotorTurning > 0.3f)
+    {
+        bool rotorOff = false;
+        for (size_t i = 0; i < parts.size() && i < 32; i++)
+        {
+            if (parts[i].main && !parts[i].piece && GRandGen.RandomValue() < 0.15f + 0.6f * blow && ShedPart(i))
+            {
+                rotorOff = true, shed++;
+            }
+        }
+        for (size_t i = 0; !rotorOff && i < parts.size() && i < 32; i++)
+        {
+            if (parts[i].piece && strstr(static_cast<const char*>(parts[i].selection), "rotor_blade") &&
+                GRandGen.RandomValue() < 0.35f + 0.5f * blow && ShedPart(i))
+            {
+                shed++;
+            }
+        }
+    }
+    for (size_t i = 0; i < parts.size() && i < 32; i++)
+    {
+        if (!parts[i].piece)
+        {
+            continue;
+        }
+        const char* n = static_cast<const char*>(parts[i].selection);
+        if (strstr(n, "rotor_blade"))
+        {
+            continue;
+        }
+        const float p = strstr(n, "skid") ? 0.6f * std::clamp((fall - 5) / 8.0f, 0.0f, 1.0f)
+                        : strstr(n, "tail") ? 0.35f * std::clamp((impact - 10) / 8.0f, 0.0f, 1.0f)
+                                            : 0.5f * blow;
+        if (p > 0 && GRandGen.RandomValue() < p && ShedPart(i))
+        {
+            shed++;
+        }
+    }
+    if (shed > 0)
+    {
+        LOG_INFO(AI, "{}: {} parts off as it struck at {:.1f} m/s", (const char*)GetDebugName(), shed, impact);
     }
 }
 

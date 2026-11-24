@@ -183,6 +183,11 @@ constexpr float HeliTailOffLoss = 0.95f;
 // (a part of a helicopter broken away in flight once the hits on it add up to
 // this much of the aircraft's armour)
 constexpr float HeliPieceOffDamage = 0.3f;
+// (its tail: hits on the tail adding up to this much; Yev 11-24, off too easily at 0.3)
+constexpr float HeliTailOffDamage = 1.0f;
+// (its tail rotor gone: the main rotor's lift kept, its power spent on the spin;
+// below a hover, a spiral down the crew may live through)
+constexpr float HeliTailLostLift = 0.86f;
 constexpr float HeliAAStructural = 0.25f;  // a direct hit: about half its health
 // (and, whatever its armour, at least HeliAAMinStructural of its health by a
 // close burst, less the further out it burst: four never ridden out; a solid

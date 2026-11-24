@@ -6330,6 +6330,29 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
         std::cout << "  " << blend.filename().string() << ": " << kind << " at " << middle.x << " " << middle.y << " "
                   << middle.z << std::endl;
     }
+    // (the turret's reactive armour, ERA_Vis_Turret: on the turret as well, in the
+    // vertex groups too; Yev 11-24, the T-72B's had stayed with the hull)
+    if (hasGroups)
+    {
+        int turned = 0;
+        for (const auto& face : faces)
+        {
+            if (face.sight != "era_turret")
+            {
+                continue;
+            }
+            for (const auto& c : face.corners)
+            {
+                vertexGroups[c.vertex]["otocvez"] = 1;
+            }
+            turned++;
+        }
+        if (turned > 0)
+        {
+            std::cout << "  " << blend.filename().string() << ": " << turned << " faces of the turret's reactive armour on the turret"
+                      << std::endl;
+        }
+    }
     auto dist2 = [&](const MLOD::WriterLod::Point& a, int p)
     {
         const auto& q = lod.points[p];
@@ -10294,7 +10317,11 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
                         nearest = d, nearestGone = wasGone;
                     }
                 }
-                drop[f] = nearestGone && nearest < (first ? 0.3f : 0.6f);
+                // (a face the stock keeps whole that the blend's stock has in two,
+                // its middle 35 cm from either half's: the Mi-24V's old Shturm
+                // rails, left under its outer pods; Yev 11-24. A face kept has a
+                // stock face of its own right on it, nearer than any gone one.)
+                drop[f] = nearestGone && nearest < (first ? 0.55f : 0.6f);
             }
             std::vector<MLOD::WriterFace> kept;
             for (size_t f = 0; f < lod.faces.size(); f++)
@@ -11800,6 +11827,9 @@ for ob, level in jobs:
     m = ob.matrix_world
     nm = m.to_3x3().inverted().transposed()
     flip = m.determinant() < 0
+    if level == 0 and ob.name.lower().startswith("humvee_cupola"):
+        # (its origin, as an empty's: the cupola's turning axis, Yev 11-24)
+        lines.append("E %s_origin %r %r %r" % (ob.name.replace(" ", "_"), m.translation.x, m.translation.y, m.translation.z))
     lines.append("O %r %s" % (lod, ob.name.replace(" ", "_")))
     for v in me.vertices:
         p = m @ v.co
@@ -12524,8 +12554,64 @@ std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> GLastEditedLods;
 // a blend made in Blender (the Mi-17's body came out inside out, Yev 11-24):
 // for those, each visual LOD's faces that lie on the stock model's faces take
 // the stock's winding; the user's new parts (no stock face under them) keep
-// their own. Normals then follow the winding, as the stock's do.
+// their own, or are turned with the rest when most of the model was. Normals
+// then follow the winding, as the stock's do.
 bool GMatchStockWinding = false;
+
+// Each visual LOD's glass faces (textures named "sklo"/"glass") drawn last, after
+// what lies behind them: the blend's order had the OH-58's front side windows
+// ahead of its cockpit, which then showed through them as if see-through
+// (Yev 11-24). The faces' selections follow them.
+void GlassLast(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label)
+{
+    for (auto& lod : lods)
+    {
+        if (lod.resolution >= 2000)
+        {
+            continue;
+        }
+        std::vector<size_t> order;
+        std::vector<size_t> glass;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            const std::string t = Lower(lod.faces[f].texture);
+            (t.find("sklo") != std::string::npos || t.find("glass") != std::string::npos ? glass : order).push_back(f);
+        }
+        if (glass.empty())
+        {
+            continue;
+        }
+        bool already = true;
+        for (size_t k = 0; k < glass.size(); k++)
+        {
+            already = already && glass[k] == lod.faces.size() - glass.size() + k;
+        }
+        if (already)
+        {
+            continue;
+        }
+        order.insert(order.end(), glass.begin(), glass.end());
+        std::vector<Poseidon::Asset::Formats::MLOD::WriterFace> faces;
+        faces.reserve(order.size());
+        for (const size_t f : order)
+        {
+            faces.push_back(lod.faces[f]);
+        }
+        lod.faces = std::move(faces);
+        for (auto& s : lod.selections)
+        {
+            std::vector<bool> sel(order.size(), false);
+            for (size_t k = 0; k < order.size(); k++)
+            {
+                sel[k] = order[k] < s.faces.size() && s.faces[order[k]];
+            }
+            s.faces = std::move(sel);
+        }
+        std::cout << "  " << label << ": LOD " << lod.resolution << ": its " << glass.size() << " glass faces drawn last"
+                  << std::endl;
+    }
+}
+
 void MatchStockWinding(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
                        const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& stock, const char* label)
 {
@@ -12540,6 +12626,10 @@ void MatchStockWinding(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& l
         const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, wx = c.x - a.x, wy = c.y - a.y, wz = c.z - a.z;
         return std::array<float, 3>{uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx};
     };
+    // (first counted over the whole model: a blend faced as the importer faced it
+    // has its new parts turned too, the Mi-17's tail and pods; Yev 11-24)
+    int allRight = 0, allWrong = 0;
+    for (int pass = 0; pass < 2; pass++)
     for (auto& lod : lods)
     {
         if (lod.resolution >= 1000)
@@ -12629,12 +12719,17 @@ void MatchStockWinding(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& l
                 (verdict[f] > 0 ? right : wrong)++;
             }
         }
-        const bool lodTurned = wrong > right;
+        if (pass == 0)
+        {
+            allRight += right, allWrong += wrong;
+            continue;
+        }
+        const bool lodTurned = allWrong > allRight;
         int turned = 0;
         for (size_t f = 0; f < lod.faces.size(); f++)
         {
             auto& face = lod.faces[f];
-            if (verdict[f] < 0)
+            if (verdict[f] < 0 || (verdict[f] == 0 && lodTurned))
             {
                 std::reverse(face.vertices.begin(), face.vertices.end());
                 turned++;
@@ -12649,7 +12744,7 @@ void MatchStockWinding(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& l
             AlignNormalsToWinding(lod, face);
         }
         std::cout << "  " << label << ": LOD " << lod.resolution << ": " << right << " faces as the stock's, " << wrong
-                  << " turned round to match it" << (lodTurned ? " (the blend's facing the importer's)" : "")
+                  << " turned round to match it" << (lodTurned ? " (the blend's facing the importer's: its new parts turned too)" : "")
                   << std::endl;
     }
 }
@@ -14547,6 +14642,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     if (GMatchStockWinding)
     {
         MatchStockWinding(lods, stockLodsAsShipped, label);
+        GlassLast(lods, label);
         // (their mass under the main rotor, as the Mi-8's and Mi-24s': Yev 11-24,
         // the helicopters split into pieces sat tail-heavy again)
         CentreUnderRotor(lods, label);
@@ -14621,7 +14717,9 @@ const EditedExtras HmmwvM2Extras{{{"humvee_cupola", {"otocvez"}},
                                   {"ammobox", {"otocvez", "otochlaven"}},
                                   {"m2_mg", {"otocvez", "otochlaven"}},
                                   {"round", {"otocvez", "otochlaven"}}},
-                                 {{"gripleft", "gunnerview", {"otocvez", "otochlaven"}}},
+                                 {{"gripleft", "gunnerview", {"otocvez", "otochlaven"}},
+                                  // (the turning axis the cupola's own origin, Yev 11-24)
+                                  {"humvee_cupola_origin", "osaveze", {}}},
                                  "",
                                  {},
                                  "",
@@ -14629,7 +14727,7 @@ const EditedExtras HmmwvM2Extras{{{"humvee_cupola", {"otocvez"}},
                                  "",
                                  {},
                                  {},
-                                 {{"humvee_cupola", "osaveze", {}},
+                                 {
                                   {"cradle", "osahlavne", {"otocvez"}},
                                   {"barrel", "usti hlavne", {"otocvez", "otochlaven"}},
                                   {"gun", "konec hlavne", {"otocvez", "otochlaven"}}},
@@ -26713,7 +26811,10 @@ void SetupMod(CLI::App& gr)
                                  // the rockets' and its own cannon's falling marks, the range
                                  // arc; its glass the A-10's; Yev 11-24)
                                  "\tclass Su25: Plane\n\t{\n\t\tpilotSight=2;\n"
-                                 "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n\t};\n"
+                                 "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n"
+                                 // (L: what lies within a couple of degrees of the boresight
+                                 // locked, else the sight held on the ground there, as the A-10's)
+                                 "\t\tpilotSightLock=1;\n\t};\n"
                                  // (its pilot's IHADSS on the optics key: 1 the A's analogue)
                                  "\tclass AH64: Helicopter\n\t{\n\t\tpilotIhadss=1;\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
                                  // (no stock head-up display: it fell on its screen, doubling the

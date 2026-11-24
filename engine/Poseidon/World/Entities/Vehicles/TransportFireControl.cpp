@@ -4853,6 +4853,29 @@ void Transport::DrawPilotSight()
             line(mx, my, std::sin(a) * 45, -std::cos(a) * 45, std::sin(a) * 55, -std::cos(a) * 55);
         }
     }
+    // (no gunner, a seeker's missile chosen, the Su-25's: the cross on the
+    // target locked, its sight held on a point the cross there; Yev 11-24)
+    if (!_gunner && missiles < 0)
+    {
+        const int selected = SelectedWeapon();
+        const WeaponModeType* mode = selected >= 0 && selected < NMagazineSlots() ? GetWeaponMode(selected) : nullptr;
+        const Target* target = GetFireTarget();
+        if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile &&
+            (mode->_ammo->irLock || mode->_ammo->laserLock) && (_sightTrack || (target && target->idExact)))
+        {
+            Vector3 aim = _sightTrack ? (_sightTarget ? _sightTarget->AimingPosition() : _sightTrackPoint)
+                                      : target->idExact->AimingPosition();
+            float ax, ay;
+            if (toScreen(aim, ax, ay))
+            {
+                pin(ax, ay);
+                line(ax, ay, -30, 0, -6, 0);
+                line(ax, ay, 6, 0, 30, 0);
+                line(ax, ay, 0, -30, 0, -6);
+                line(ax, ay, 0, 6, 0, 30);
+            }
+        }
+    }
     // the missile's reticle: where the gunner aims it; a tone once the fixed
     // reticle is on it
     bool onIt = false;

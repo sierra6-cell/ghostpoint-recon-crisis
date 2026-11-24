@@ -74,6 +74,10 @@ class AirplaneType: public TransportType
 class Airplane: public Transport
 {
 	typedef Transport base;
+	public:
+	// (charred half as dark as a ground vehicle at worst; Yev 11-24)
+	float CharBrightness(float dammage) const override { return 1 - (1 - base::CharBrightness(dammage)) * 0.5f; }
+
 
 	protected:
 	Ref<IWave> _servoSound;
