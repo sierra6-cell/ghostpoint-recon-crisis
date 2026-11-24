@@ -332,7 +332,16 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
     {
         // (draws that carry no texture id — the landscape's sea and ground
         // segments — keep the texture already bound: look that one up)
-        const unsigned int tex0 = d.textures[0].id ? d.textures[0].id : GL33Bind::BoundTex2D(0);
+        unsigned int tex0 = d.textures[0].id ? d.textures[0].id : GL33Bind::BoundTex2D(0);
+        if (!tex0)
+        {
+            // (the cache lost track, e.g. after a pipeline reset: ask GL,
+            // or the sea segments drawn now miss their water shading)
+            GL33Bind::ActiveUnit(0);
+            GLint live = 0;
+            glGetIntegerv(GL_TEXTURE_BINDING_2D, &live);
+            tex0 = static_cast<unsigned int>(live);
+        }
         const auto bump = tex0 ? _bumpByHandle.find(tex0) : _bumpByHandle.end();
         BindBump(bump != _bumpByHandle.end() ? bump->second : BumpEntry{});
         // the sea (TextureBump::kWater) is drawn blended: the shader fades its
