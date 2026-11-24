@@ -1141,6 +1141,7 @@ void AnimatorBrightness::GetMaterial(TLMaterial& mat, int index) const
 
 static AnimatorDefault GAnimatorDefault;
 static AnimatorDefault GAnimatorWater(Color(0.8, 0.8, 0.8));
+int GPDebugWaterSeg = 0; // (tests: GPDBG_WATERSEG, set while a sea segment draws)
 
 void Landscape::DrawWater(const LandBegEnd& bigRect, Scene& scene)
 {
@@ -1198,7 +1199,14 @@ void Landscape::DrawWater(const LandBegEnd& bigRect, Scene& scene)
                         shape->PrepareTextures(z2, 0);
                         LightList work(true);
                         const LightList& lights = scene.SelectLights(bCenter, bRadius, work);
+                        static const bool dbgWater = std::getenv("GPDBG_WATERSEG") != nullptr;
+                        if (dbgWater)
+                        {
+                            GPDebugWaterSeg = 1;
+                            LOG_INFO(Graphics, "GPDBG waterseg x {} z {} land {} faces {} verts {} z2 {:.0f} lights {} sect {} spec {:x}", seg->Offset().X(), seg->Offset().Z(), seg->_table.NFaces(), shape->NFaces(), shape->NPos(), z2, lights.Size(), shape->NSections(), static_cast<unsigned>(sec.properties.Special()));
+                        }
                         shape->Draw(&GAnimatorWater, lights, ClipAll, 0, trans, iTrans);
+                        GPDebugWaterSeg = 0;
                     }
                 }
                 else

@@ -154,8 +154,11 @@ void EngineGL33::SetAlphaTest(bool enable, DWORD ref, bool alphaToCoverage)
 // Cull mode + front face come from `d.cull` / `d.frontFace` so
 // mirrored / shadow / double-sided draws bind the right winding
 // without a force-bind defensive symptom-fix.
+namespace Poseidon { extern int GPDebugWaterSeg; }
 void EngineGL33::ApplyPipeline(const Poseidon::render::RenderPassDescriptor& d)
 {
+    if (Poseidon::GPDebugWaterSeg)
+        LOG_INFO(Graphics, "GPDBG water pipe shader {} blend {} texGen {} fog {} alpha {}", static_cast<int>(d.shader), static_cast<int>(d.blend), static_cast<int>(d.texGen), static_cast<int>(d.fog), static_cast<int>(d.alpha));
     if (!_glContext)
         return;
 
