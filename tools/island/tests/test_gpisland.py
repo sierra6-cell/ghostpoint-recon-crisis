@@ -1050,3 +1050,20 @@ class FoundationTests(unittest.TestCase):
         self.assertEqual(struct.unpack("<I", data[8:12])[0], 5)
         self.assertEqual(data.count(b"SP3X"), 5)
         self.assertTrue(data.endswith(struct.pack("<f", mlod.LOD_ROADWAY)))
+
+    def test_a_high_door_gets_steps_down_to_the_ground(self):
+        from gpisland import foundation
+
+        isl = wrp.Island.flat(64, 10.0)
+        for i in range(isl.grid):
+            for j in range(isl.grid):
+                isl.heights[j * isl.grid + i] = 10.0 + 8.0 * i  # rises 8 m per 50 m east
+        b = self._house()
+        b.door_x, b.door_z = -5.0, 0.0  # on the west (downhill) wall
+        isl.objects = [wrp.WorldObject(1, b.model, ident(500.0, 0.0, 500.0))]
+        out = foundation.seat(isl, Classifier(), {b.model.lower(): b}, G, set(), None, steps=True)
+        self.assertEqual(out.stairs, 1)
+        stair = next(o for o in isl.objects if "schody" in o.name)
+        self.assertEqual((round(stair.x, 3), round(stair.z, 3)), (495.0, 500.0))  # at the west wall
+        self.assertEqual((stair.matrix[6], stair.matrix[8]), (-1.0, 0.0))  # facing west, away from the house
+        self.assertAlmostEqual(stair.y, isl.objects[0].y - b.centre_y, places=3)  # its top at the floor
