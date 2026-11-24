@@ -336,7 +336,8 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &live1);
         GL33Bind::ActiveUnit(0);
         glGetIntegerv(GL_TEXTURE_BINDING_2D, &live0);
-        LOG_INFO(Graphics, "GPDBG water draw tex0 {} tex1 {} live0 {} live1 {} idx {}", d.textures[0].id, d.textures[1].id,
+        const float* w = reinterpret_cast<const float*>(&d.world);
+        LOG_INFO(Graphics, "GPDBG water draw inst {} w {:.1f} {:.1f} {:.1f} / {:.1f} {:.1f} {:.1f} tex0 {} tex1 {} live0 {} live1 {} idx {}", _instCount, w[3], w[7], w[11], w[12], w[13], w[14], d.textures[0].id, d.textures[1].id,
                  live0, live1, d.indexCount);
     }
 
