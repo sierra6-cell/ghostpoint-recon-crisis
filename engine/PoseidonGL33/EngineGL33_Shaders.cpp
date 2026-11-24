@@ -268,7 +268,7 @@ vec3 GpFog(vec3 col, float fogTC, vec3 worldRel, vec3 horizon) {
 // swells of different lengths (moving at their real speeds), calmer with
 // distance; the sky reflected by Fresnel (see-through looking down, a mirror
 // at grazing angles) and the sun's glint path.
-vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
+vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     float dist = max(length(worldRel), 0.01);
     vec2 p = worldRel.xz + skyWorld.xy;
     float t = skyWorld.z;
@@ -328,7 +328,10 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
     vec3 rdir = reflect(-view, n);
     rdir.y = max(rdir.y, 0.02);
     vec3 refl = GpSkyColor(normalize(rdir), fogColor.rgb);
-    vec3 body = col.rgb * vec3(0.55, 0.78, 0.82);
+    // (the water's own colour, lit like the ground: no stock texture; a
+    // little slow variation so the open sea isn't one flat tint)
+    float tintVar = 0.92 + 0.08 * sin(dot(p, vec2(0.011, 0.007)) + 0.6 * sin(dot(p, vec2(-0.004, 0.009))));
+    vec3 body = light * vec3(0.12, 0.28, 0.33) * tintVar;
     vec3 hv = normalize(skyToSun.xyz + view);
     float nh = max(dot(n, hv), 0.0);
     // the glint widens with distance into a path of sparkles towards the sun
@@ -337,7 +340,7 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
     float glint = (pow(nh, e) * mix(5.0, 3.0, far) + pow(nh, e * 0.15) * 0.3) * skyToSun.w * (1.0 - 0.9 * skySunCol.w) * sunVis;
     // the shore: lighter, greener shallows and a band of moving foam along
     // the waterline (where the water meets the beach)
-    body = mix(body, col.rgb * vec3(0.95, 1.08, 0.98) * 1.15, shallow * shallow);
+    body = mix(body, light * vec3(0.27, 0.45, 0.42), shallow * shallow);
     vec3 c = mix(body, refl, fres * (1.0 - 0.4 * shallow)) + skySunCol.rgb * glint;
     float surge = 0.5 + 0.5 * sin(dot(p, vec2(0.35, 0.27)) - t * 1.4);
     float foam;
@@ -887,7 +890,7 @@ void main() {
     if (bumpCtl.z > 4.5) {
         // (the sea is drawn blended, for its soft edge: opaque unless GpWater fades it)
         if (skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
-            r0 = GpWater(r0, vWorldRel, sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
+            r0 = GpWater(r0, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
         else
             r0.a = 1.0;
     }
