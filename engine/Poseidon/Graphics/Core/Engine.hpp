@@ -385,6 +385,8 @@ class Engine : public IGraphicsEngine
     virtual void ApplySceneGrade() {}
     /// Draws the sky behind everything (and sets the fog's sky colours); false = the stock sky dome.
     virtual bool DrawSkyBackground() { return false; }
+    // the landscape is about to draw the sea, with all the ground already drawn
+    virtual void BeginWaterDraws() {}
 
   private:
     Engine(const Engine& src); // no copy

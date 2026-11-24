@@ -1541,6 +1541,11 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
 #endif
         if (!ENGINE_CONFIG.noLandscape)
         {
+            // (the ground first, all of it, then the sea: the sea's refraction
+            // copies the ground drawn under it, and the sea floor shares the
+            // sea's texture, so reordered queues would mix the two)
+            GEngine->FlushQueues();
+            GEngine->BeginWaterDraws();
             GEngine->EnableReorderQueues(true);
             DrawWater(bigRect, scene);
 

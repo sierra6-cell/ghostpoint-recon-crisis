@@ -367,9 +367,16 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
 // into one even, lit sand-and-silt tone with depth, so the sea floor's
 // painted texture borders (straight along the terrain grid) don't show
 // through the shallows; just above the waterline it is darker and wet.
+// (the sea floor painted with the sea's own texture shares its water code:
+// it is the ground wherever it isn't at sea level)
+bool GpOffSeaLevel(vec3 worldRel) {
+    return abs(skyCam.x + worldRel.y - skyCam.w) > 0.12;
+}
 vec3 GpShoreGround(vec3 c, vec3 light, vec3 worldRel) {
     vec2 p = worldRel.xz + skyWorld.xy;
     float d = skyCam.w - (skyCam.x + worldRel.y); // depth under the sea (m), < 0 above it
+    if (d < -2.6)
+        return c; // (well above the sea: nothing to do)
     d -= GpShoreShift(p, d); // (the same wandering waterline as the sea's)
     float var = 0.9 + 0.1 * sin(dot(p, vec2(0.13, 0.09)) + 1.5 * sin(dot(p, vec2(-0.05, 0.07))));
     float under = smoothstep(-0.3, 1.2, d);
@@ -594,8 +601,8 @@ void main() {
     // opaque-heavy scenes.
     vec4 r0 = lc * texture(tex0, vUV0);
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
-    if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
-        r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb, vWorldRel); // (ground textures: relief fades by 60 m)
+    if (((bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0) || (bumpCtl.z > 4.5 && GpOffSeaLevel(vWorldRel))) && skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
+        r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb, vWorldRel); // (ground textures: relief fades by 60 m; or the sea floor)
     r0.rgb += vSpecColor.rgb * sunVis;
     // metal on guns: a sun glint and a sheen of the sky at grazing angles,
     // only where the texture is dark and grey (blued or parkerised steel,
@@ -869,7 +876,10 @@ void main() {
     r0 += vec4(vSpecColor.rgb * sunVis, vSpecColor.a);
     if (bumpCtl.z > 4.5) {
         // (the sea is drawn blended, for its soft edge: opaque unless GpWater fades it)
-        if (skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
+        if (skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && GpOffSeaLevel(vWorldRel)) {
+            r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel); // (the sea floor)
+            r0.a = 1.0;
+        } else if (skyCam.z > 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
             r0 = GpWater(r0, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
         else
             r0.a = 1.0;
@@ -2886,6 +2896,12 @@ void EngineGL33::CopyWaterRefraction()
     glBufferSubData(GL_UNIFORM_BUFFER, 16 * sizeof(float), sizeof(screen), screen);
 }
 
+void EngineGL33::BeginWaterDraws()
+{
+    // (all the ground is drawn by now: the first sea draw copies it)
+    _waterRefrPending = _waterRefrAllowed;
+}
+
 bool EngineGL33::DrawSkyBackground()
 {
     static const bool stockSky = std::getenv("GHOSTPOINT_STOCK_SKY") != nullptr;
@@ -2915,7 +2931,8 @@ bool EngineGL33::DrawSkyBackground()
         // (no copy of the sea floor yet this frame: the first sea draw makes it)
         const float noRefr[4] = {0, 0, 0, 0};
         glBufferSubData(GL_UNIFORM_BUFFER, 20 * sizeof(float), sizeof(noRefr), noRefr);
-        _waterRefrPending = !stockSky;
+        _waterRefrPending = false;
+        _waterRefrAllowed = !stockSky;
     }
     if (stockSky)
         return false;

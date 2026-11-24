@@ -463,6 +463,8 @@ class EngineGL33 : public Engine
     // the sea's refraction: the scene under the sea, copied before its first draw each frame
     void CopyWaterRefraction();
     bool _waterRefrPending = false;
+    bool _waterRefrAllowed = false;
+    void BeginWaterDraws() override;
     bool BuildSceneGradePrograms();
     bool EnsureSceneGradeTargets(int w, int h);
     void DestroySceneGradeTargets();
