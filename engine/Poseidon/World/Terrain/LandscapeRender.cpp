@@ -1161,7 +1161,8 @@ void Landscape::DrawWater(const LandBegEnd& bigRect, Scene& scene)
             }
 
             // draw all water segments
-            if (seg->_someWater)
+            static const bool noSea = std::getenv("GPDBG_NOSEA") != nullptr; // (tests: the sea left out)
+            if (seg->_someWater && !noSea)
             {
                 // after drawing landscape draw water
 
