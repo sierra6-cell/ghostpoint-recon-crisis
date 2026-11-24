@@ -1,6 +1,9 @@
 
+#include <map>
+#include <string>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
+#include <Poseidon/Graphics/Rendering/Effects/Downwash.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/World.hpp>
@@ -49,11 +52,175 @@ static VehicleNonAIType* SmokeType()
 Smoke::Smoke(LODShapeWithShadow* shape, VehicleNonAIType* type, float duration, float loopedDuration)
     : Vehicle(shape, type, -1), _animation(0), _animationSpeed(1 / duration), _invisible(false), _firstLoop(true),
       _timeToLive(loopedDuration ? loopedDuration : 0), _alpha(1.0), _fadeValue(0), _fadeIn(0), _fadeInTime(0),
-      _fadeInInv(1000), _fadeOut(0), _fadeOutTime(0), _fadeOutInv(1000)
+      _fadeInInv(1000), _fadeOut(0), _fadeOutTime(0), _fadeOutInv(1000), _born(Glob.time.toFloat()), _life0(loopedDuration ? loopedDuration : 0)
 {
     Object::_type = TypeTempVehicle;
     _constantColor = PackedColorRGB(_constantColor, 0);
     SetSimulationPrecision(1.0 / 5);
+}
+
+Color GroundDustColor(Vector3Par pos)
+{
+    const Color earth(0.51f, 0.46f, 0.33f);
+    Texture* texture = nullptr;
+    if (GLandscape)
+    {
+        GLandscape->RoadSurfaceY(pos.X(), pos.Z(), nullptr, nullptr, &texture);
+    }
+    if (!texture)
+    {
+        return earth;
+    }
+    const Color ground = texture->GetColor();
+    if (std::getenv("GPDBG_DUST"))
+    {
+        static int logged = 0;
+        if (logged++ < 5)
+        {
+            LOG_INFO(Graphics, "GPDBG dust ground {:.2f} {:.2f} {:.2f} at {:.0f} {:.0f}", ground.R(), ground.G(), ground.B(), pos.X(), pos.Z());
+        }
+    }
+    const float lum = std::clamp(ground.R() * 0.3f + ground.G() * 0.59f + ground.B() * 0.11f, 0.15f, 0.9f);
+    // (dust is lighter than what it rose from, grass or not: dry earth's, a
+    // third of its hue the ground's own; a little lighter over bright
+    // ground, sand, than over dark)
+    const float k = 0.45f / lum, bright = 1.05f + 0.5f * (lum - 0.3f);
+    auto mix = [&](float g, float e) { return std::clamp((0.3f * g * k + 0.7f * e) * bright, 0.0f, 1.0f); };
+    return Color(mix(ground.R(), earth.R()), mix(ground.G(), earth.G()), mix(ground.B(), earth.B()));
+}
+
+// (set while a big blast drops its puffs: a vehicle blowing up, a heavy shell's
+// burst; its flash then turns into fire and smoke, KeepPuff)
+bool GBigBlast = false;
+// (a shell's burst big enough: above a grenade's and an autocannon round's)
+bool BigBlast(float exSize)
+{
+    static const float big = std::getenv("GP_EXPL_BIG") ? static_cast<float>(std::atof(std::getenv("GP_EXPL_BIG"))) : 0.8f;
+    if (std::getenv("GPDBG_EXPL"))
+    {
+        LOG_INFO(Graphics, "GPDBG expl blast size {:.2f}", exSize);
+    }
+    return exSize >= big;
+}
+
+bool KeepPuff(Entity* object)
+{
+    Cloudlet* puff = dynamic_cast<Cloudlet*>(object);
+    if (puff && puff->Exact())
+    {
+        return true; // (put exactly: kept as it is)
+    }
+    if (!puff || !GLOB_SCENE || !Pars.FindEntry("CfgGRParticles"))
+    {
+        return true;
+    }
+    // (a share kept, evenly: so many a second of each kind, each so much larger)
+    struct Thin
+    {
+        float keep, grow, due;
+    };
+    static Thin smoke{0.45f, 1.5f, 0}, flame{0.35f, 1.7f, 0}, fireball{0.2f, 1.8f, 0};
+    const LODShapeWithShadow* shape = puff->GetShape();
+    Thin* thin = shape == GLOB_SCENE->Preloaded(CloudletBasic)   ? &smoke
+                 : shape == GLOB_SCENE->Preloaded(CloudletFire)  ? &flame
+                 : shape == GRParticleShape("cloudletFired")      ? &fireball
+                                                                  : nullptr;
+    if (!thin)
+    {
+        return true;
+    }
+    thin->due += thin->keep;
+    if (thin->due < 1)
+    {
+        return false;
+    }
+    thin->due -= 1;
+    // a flame stands where it burns (a wreck's, a deck's, burning ground's, a
+    // burning vehicle's): no speed of its own, no climbing, no wander; only
+    // the smoke above it rises and drifts
+    if (thin == &flame)
+    {
+        puff->SetSpeed(VZero);
+        puff->SetClimbRate(0, 0, 0);
+        puff->SetSideSpeed(0, 0, 0, 0);
+    }
+    puff->ScaleSize(thin->grow);
+    // an explosion: a moment's flash; a big one's turning into fire and smoke
+    // (a fireball sheet's puff followed where it is by the explosion sheet's,
+    // fading in as the flash goes), a small one's (a grenade, an autocannon's
+    // HE) only the flash, its own smoke lingering after
+    if (thin == &fireball)
+    {
+        if (std::getenv("GPDBG_EXPL"))
+        {
+            LOG_INFO(Graphics, "GPDBG expl puff size {:.2f}", puff->Size());
+        }
+        puff->SetFades(0.02f, 0.3f);
+        puff->SetTimeToLive(0.12f);
+        if (LODShapeWithShadow* sheet = GRParticleShape("cloudletExpl"); sheet && GBigBlast)
+        {
+            static Ref<CloudletTTable> white;
+            if (!white)
+            {
+                white = new CloudletTTable();
+                white->Add(10000, HWhite);
+            }
+            Cloudlet* after = new Cloudlet(sheet, 1.0f, 0.5f);
+            after->SetFades(0.18f, 1.2f);
+            after->SetGrowUp(0.3f, puff->Size() * 1.2f);
+            after->SetGrowFrom(0.6f);
+            after->SetAlpha(1.0f);
+            // (thrown up: the burst's fire and smoke climbing in a column,
+            // slowing as it goes)
+            after->SetSpeed(puff->ObjectSpeed() * 0.6f + VUp * (4.0f + 5.0f * GRandGen.RandomValue()));
+            after->SetClimbRate(-2.5f, 0.0f, 12.0f);
+            after->SetColor(Color(1, 1, 1, 0));
+            after->SetTemperature(0, 0, white);
+            after->SetPosition(puff->Position());
+            GLOB_WORLD->AddCloudlet(after);
+        }
+    }
+    return true;
+}
+
+LODShapeWithShadow* GRParticleShape(const char* key)
+{
+    // (never freed: a shape must not outlive the renderer at exit)
+    static auto& loaded = *new std::map<std::string, Ref<LODShapeWithShadow>>();
+    if (const auto it = loaded.find(key); it != loaded.end())
+    {
+        return it->second;
+    }
+    Ref<LODShapeWithShadow> shape;
+    if (const ParamEntry* mod = Pars.FindEntry("CfgGRParticles"))
+    {
+        if (const ParamEntry* model = mod->FindEntry(key))
+        {
+            RStringB name = *model;
+            shape = Shapes.New(name, false, false);
+            if (shape && shape->NLevels() > 0)
+            {
+                shape->OrSpecial(ClampU | ClampV | NoZWrite | IsAlpha | IsAlphaFog | NoShadow | IsColored);
+            }
+            else
+            {
+                shape = nullptr;
+            }
+        }
+    }
+    loaded.emplace(key, shape);
+    return shape;
+}
+
+// (its whole life: faded in, lived, faded out; a looped one by its loop)
+float Smoke::FlipbookPhase() const
+{
+    const float life = _fadeIn + _life0 + _fadeOut;
+    if (life <= 0.01f)
+    {
+        return _animation;
+    }
+    return std::clamp((Glob.time.toFloat() - _born) / life, 0.0f, 1.0f);
 }
 
 Smoke::~Smoke() = default;
@@ -110,9 +277,9 @@ bool SmokeSource::Simulate(Vector3Par pos, Vector3Par speed, float deltaT, Simul
             _nextTime += _interval * _generalize * _generalize * ParticleCrowding();
             float size05 = 0.5 * _sourceSize;
             Vector3Val windSpeed = GLandscape->GetWind() * 0.5;
-            Vector3 speed(GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05) + _speed[0],
-                          GRandGen.RandomValue() - 0.5 + _speed[1],
-                          GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05) + _speed[2]);
+            Vector3 speed((GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread + _speed[0],
+                          (GRandGen.RandomValue() - 0.5) * _spread + _speed[1],
+                          (GRandGen.RandomValue() * (1 + _sourceSize) - (0.5 + size05)) * _spread + _speed[2]);
             Vector3 offset((GRandGen.RandomValue() * 2 - 1) * _sourceSize,
                            (GRandGen.RandomValue() * 2 - 1) * _sourceSize,
                            (GRandGen.RandomValue() * 2 - 1) * _sourceSize);
@@ -218,7 +385,7 @@ SmokeSourceVehicle::SmokeSourceVehicle(LODShapeWithShadow* shape, float density,
     _embers.SetInterval(EffectTuning::EmberInterval);
     _embers.SetTimes(0.5f, 0.5f);
     _embers.SetFades(0.2f, 0.05f, 0.4f);
-    _embers.SetClimbRate(0.5f, 0.0f, 3.0f);
+    _embers.SetClimbRate(0.0f, 0.0f, 0.0f); // (standing where they burn, not drifting up)
 }
 
 void SmokeSourceVehicle::Sound(bool inside, float deltaT) {}
@@ -412,7 +579,9 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
     }
     if (_fire.Active() || _darkFire.Active())
     {
+        GBigBlast = true;
         _fire.Simulate(Position(), Speed(), 0.8, deltaT);
+        GBigBlast = false;
         _darkFire.Simulate(Position(), Speed(), 0.8, deltaT);
     }
     else if (_exploded)
@@ -922,6 +1091,11 @@ void Cloudlet::Simulate(float deltaT, SimulationImportance prec)
     Friction(_speed[0], _xFriction, 0, deltaT);
     Friction(_speed[2], _zFriction, 0, deltaT);
     Limit(_speed[1], _minYSpeed, _maxYSpeed);
+    // (in a rotor's downwash: carried with the air it drives)
+    if (const Vector3 air = Downwash::Velocity(Position(), Glob.time.toFloat()); air.SquareSize() > 0.01f)
+    {
+        _speed += (air - _speed) * std::min(deltaT * 2.5f, 1.0f);
+    }
     SetOrientScaleOnly(_growSize * _size);
     SetPosition(Position() + _speed * deltaT);
 
@@ -1031,6 +1205,32 @@ void CloudletSource::Load(const ParamEntry& cls)
         _cloudletTTable->Set(i).color = ::GetColor(item >> "color");
     }
     _cloudletShape = Shapes.New(GetShapeName(cls >> "cloudletShape"), false, false);
+    // (the stock puff and flame, cl_basic and cl_fire, as the scene draws its own:
+    // a mod's flipbooks, CfgGRParticles)
+    if (_cloudletShape && GLOB_SCENE)
+    {
+        std::string name = static_cast<const char*>(_cloudletShape->Name());
+        for (char& c : name)
+        {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        if (name.find("cl_basic") != std::string::npos && GLOB_SCENE->Preloaded(CloudletBasic))
+        {
+            _cloudletShape = GLOB_SCENE->Preloaded(CloudletBasic);
+        }
+        else if (name.find("cl_fire.") != std::string::npos && GLOB_SCENE->Preloaded(CloudletFire))
+        {
+            _cloudletShape = GLOB_SCENE->Preloaded(CloudletFire);
+        }
+        else if (name.find("missilesmoke") != std::string::npos && GLOB_SCENE->Preloaded(CloudletBasic))
+        {
+            _cloudletShape = GLOB_SCENE->Preloaded(CloudletBasic); // (a missile's, a rocket's trail)
+        }
+        else if (name.find("cl_fired") != std::string::npos && GRParticleShape("cloudletFired"))
+        {
+            _cloudletShape = GRParticleShape("cloudletFired");
+        }
+    }
     ApplyCloudletShapeSpecials(_cloudletShape);
 }
 
@@ -2063,7 +2263,9 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
             _fire.SetColor(EffectTuning::BlastCoreTint);
             Cloudlet* core = _fire.Drop(pos, Speed());
             core->SetGrowUp(growUp, coreSize);
+            GBigBlast = _big;
             GLOB_WORLD->AddCloudlet(core);
+            GBigBlast = false;
             _fire.SetTimes(duration, animPeriod);
             _fire.SetFades(growUp, fadeIn, fadeOut);
             _fire.SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
@@ -2079,7 +2281,9 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
     {
         if (_fire.Active())
         {
+            GBigBlast = _big;
             _fire.Simulate(Position(), Speed(), _exSize * 0.7, deltaT);
+            GBigBlast = false;
         }
         if (!_fire.Active() && _minLightTime <= 0)
         {

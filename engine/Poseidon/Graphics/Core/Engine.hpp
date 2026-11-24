@@ -394,7 +394,15 @@ class Engine : public IGraphicsEngine
     void AddVegetationBlast(float x, float y, float z, float reach, float throwTop, float time)
     {
         _blasts[_nextBlast] = {x, y, z, reach, throwTop, time};
-        _nextBlast = (_nextBlast + 1) % VegetationBlasts;
+        _nextBlast = (_nextBlast + 1) % (VegetationBlasts - 1); // (the last slot the downwash's)
+    }
+    // a rotor's downwash over the trees and bushes (the nearest the camera's,
+    // in the blasts' last slot): the ground under it, how far it reaches, how
+    // far it pushes a top out (m), when (noted each frame it blows)
+    VegetationBlast _downwash;
+    void SetDownwash(float x, float y, float z, float reach, float push, float time)
+    {
+        _downwash = {x, y, z, reach, push, time};
     }
     // Everything drawn meanwhile this warm.
     void OverrideHeat(bool on, float heat = 0) { _heatOverridden = on; _heatOverride = heat; }
@@ -653,6 +661,16 @@ class Engine : public IGraphicsEngine
     }
     void DrawDecal(Vector3Par pos, float rhw, float sizeX, float sizeY, PackedColor col, const MipInfo& mip,
                    int specFlags) override = 0; // 3D rectangle
+    // a puff of smoke: the decal turned `angle` (radians) about its middle, its
+    // colour from `top` at the screen's top to `bottom` (lit from above)
+    virtual void DrawSprite(Vector3Par pos, float rhw, float sizeX, float sizeY, float angle, PackedColor top,
+                            PackedColor bottom, const MipInfo& mip, int specFlags, const float* uv = nullptr)
+    {
+        (void)angle;
+        (void)uv;
+        (void)bottom;
+        DrawDecal(pos, rhw, sizeX, sizeY, top, mip, specFlags);
+    }
     void Draw2D(const Draw2DPars& pars, const Rect2DAbs& rect,
                 const Rect2DAbs& clip = Rect2DClipAbs) override = 0; // 2D rectangle
     virtual void Draw2D(const Draw2DPars& pars, const Rect2DPixel& rect, const Rect2DPixel& clip = Rect2DClipPixel)
@@ -992,6 +1010,9 @@ class Engine : public IGraphicsEngine
     // (the screen's picture dark: its power off)
     virtual void BlankPip() {}
     virtual void SetPipScreen(const Texture* screen) {}
+    // (the inside of the vehicle the camera is in, lit evenly at night: added to
+    // every face's own light while it is drawn; 0 0 0 off)
+    virtual void SetInteriorGlow(float r, float g, float b) {}
     /// A cockpit's map box (the Mi-24's moving map, config mapScreen): the
     /// map's picture (rows north first), kept until replaced.
     virtual void SetMapScreenImage(int w, int h, const unsigned char* rgba) {}
@@ -1004,6 +1025,13 @@ class Engine : public IGraphicsEngine
                                   bool headingUp = false, bool blank = false)
     {
     }
+    // the blue force tracker's symbols on the map box: (u, v of the map, kind 0
+    // infantry 1 armour 2 aircraft 3 artillery, side 0 ours 1 enemy) each
+    void SetMapMarks(const float* marks, int n)
+    {
+        _mapMarks.assign(marks, marks + std::max(n, 0) * 4);
+    }
+    std::vector<float> _mapMarks;
     // where on the screen's texture the picture goes (u0, v0, u1, v1; the rest dark)
     void SetPipScreenRect(float u0, float v0, float u1, float v1)
     {

@@ -435,7 +435,10 @@ bool Transport::EjectIfAlive(Person* man)
     {
         return false;
     }
-    if (man->IsNetworkPlayer())
+    // (another machine's player, his own to get out; the player here out with
+    // the rest of the survivors once it is a wreck, left in it he could do
+    // nothing at all; only immobilized, his own choice)
+    if (man->IsRemotePlayer() || (man->IsNetworkPlayer() && !_isDead))
     {
         return false;
     }
@@ -522,6 +525,13 @@ void Transport::ReactToDammage()
         EngineOff();
     }
 
+    // a wreck: its survivors out in a few seconds, whatever destroyed it (a
+    // helicopter killed in the air was still "able to move" when DammageCrew
+    // ran, a fire or a script's setDammage never passes its timer at all)
+    if (_isDead && _getOutAfterDammage > Glob.time + 15)
+    {
+        _getOutAfterDammage = Glob.time + GRandGen.Gauss(1.5, 3, 7);
+    }
     if (Glob.time > _getOutAfterDammage && !StaysAboard())
     {
         for (int i = _manCargo.Size(); --i >= 0;)
@@ -779,10 +789,16 @@ void Transport::AICommander(AIUnit* unit, float deltaT)
         }
     }
 
+    // (the player flying it and the commander, his gunner the AI: the weapon the
+    // pilot chose stays chosen, the gunner's choice for a target not put in its
+    // place; Yev 11-23, the Mi-24's missiles were put away once a target was
+    // locked, so no tone)
+    const bool pilotChooses = Type()->DriverIsCommander() && Driver() && Driver()->QIsManual() && Gunner() &&
+                              !Gunner()->QIsManual() && Driver() != Gunner();
     if (unit == GunnerUnit())
     {
         SelectFireWeapon();
-        if (_fire._fireMode >= 0)
+        if (_fire._fireMode >= 0 && !pilotChooses)
         {
             SelectWeapon(_fire._fireMode);
         }
@@ -1222,6 +1238,19 @@ Matrix4 Transport::InsideCamera(CameraType camType) const
     Matrix4 transf;
     if (camType == CamGunner && GetOpticsCamera(transf, camType))
     {
+        // (the sight boresighted to the gun, its line the gun's exactly: the
+        // M60's sight had looked a little off its bore, so the aim, taken from
+        // the view, crept up as he moved it; gunnerOpticsAlongGun, Yev 11-22)
+        if (const ParamEntry* along = Type()->_par->FindEntry("gunnerOpticsAlongGun");
+            along && static_cast<int>(*along) != 0 && NMagazineSlots() > 0 && GWorld->FocusOn() &&
+            GWorld->FocusOn()->GetPerson() == Gunner())
+        {
+            const Vector3 dir = DirectionWorldToModel(GetWeaponDirection(std::max(SelectedWeapon(), 0)));
+            if (dir.SquareSize() > 0.5f)
+            {
+                transf.SetDirectionAndUp(dir.Normalized(), VUp);
+            }
+        }
         return transf;
     }
     if (GetProxyCamera(transf, camType))
@@ -1267,6 +1296,14 @@ int Transport::InsideLOD(CameraType camType) const
         {
             if (player == Gunner())
             {
+                // (a gunner standing out in the open, the HMMWVs': he sees the
+                // vehicle as it is outside, not its cab's inside: gunnerViewOutside;
+                // Yev 11-22)
+                if (const ParamEntry* outside = Type()->_par->FindEntry("gunnerViewOutside");
+                    outside && static_cast<int>(*outside) != 0)
+                {
+                    return 0;
+                }
                 int index = GetShape()->FindSpecLevel(VIEW_GUNNER);
                 if (index < 0)
                 {
@@ -1453,7 +1490,10 @@ bool Transport::CommanderGunFromInside() const
 
 bool Transport::AtCommanderGun(const AIUnit* unit) const
 {
-    return unit && unit == CommanderUnit() && CommanderGunSlot() >= 0 && (!IsCommanderHidden() || CommanderGunFromInside());
+    // (the man in the commander's own seat: not the gunner standing in as
+    // commander with the seat empty, the station's switch left over)
+    return unit && unit == CommanderUnit() && unit->GetPerson() == Commander() && CommanderGunSlot() >= 0 &&
+           (!IsCommanderHidden() || CommanderGunFromInside());
 }
 
 void Transport::LimitVirtual(CameraType camType, float& heading, float& dive, float& fov) const
@@ -2026,6 +2066,14 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
 
     bool zSpace = (_shape->IsSpecLevel(level, VIEW_CARGO) || _shape->IsSpecLevel(level, VIEW_GUNNER) ||
                    _shape->IsSpecLevel(level, VIEW_COMMANDER) || _shape->IsSpecLevel(level, VIEW_PILOT));
+    if (std::getenv("GPDBG_GLOW") && this == GWorld->CameraOn())
+    {
+        static int m = 0;
+        if (m++ % 120 == 0)
+        {
+            LOG_INFO(Graphics, "GPDBG glow draw level {} zSpace {} resolution {}", level, zSpace, _shape->Resolution(level));
+        }
+    }
     float oldCNear = 0;
     float oldCFar = 0;
     if (zSpace)
@@ -2036,6 +2084,31 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
         cam->SetClipRange(0.01, 50);
         GEngine->UpdateProjection();
         GEngine->Clear(true, false);
+        // (its inside lit evenly at night, the panels and the screens and the
+        // walls alike: a tank's or an APC's in red, an aircraft's cockpit in a
+        // dim white; Yev 11-22: half a panel lit, the rest dark)
+        if (GScene->MainLight() && this == GWorld->CameraOn())
+        {
+            const float night = std::clamp(GScene->MainLight()->NightEffect() * 1.3f, 0.0f, 1.0f);
+            if (std::getenv("GPDBG_GLOW"))
+            {
+                static int n = 0;
+                if (n++ % 120 == 0)
+                {
+                    LOG_INFO(Graphics, "GPDBG glow level {} night {:.2f}", level, night);
+                }
+            }
+            static const EntityType* air = VehicleTypes.New("Air");
+            const bool aircraft = air && GetType()->IsKindOf(air);
+            if (aircraft)
+            {
+                GEngine->SetInteriorGlow(0.12f * night, 0.12f * night, 0.11f * night);
+            }
+            else
+            {
+                GEngine->SetInteriorGlow(0.30f * night, 0.06f * night, 0.04f * night);
+            }
+        }
     }
 
     if (!(GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this && HidesSelfInOptics()))
@@ -2056,7 +2129,15 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                 // a gun's iron sights (gunnerOpticsWide) across the whole screen
                 const bool wide = person == _gunner && Type()->_gunnerOpticsWide;
                 const bool preserve4x3 = !wide && AspectRatio::ArePillarboxBarsEnabled();
-                Draw2D(oShape, 0, GetOpticsColor(person), /*preserveAspect4x3*/ preserve4x3);
+                // (iron sights zoomed in: their picture, painted for the widest
+                // field, as much larger, as a rifle's; the HMMWV's and the
+                // medium-mount M2's, Yev 11-23)
+                float pictureScale = 1;
+                if (wide && GWorld->GetOpticsFov() > 0.01f)
+                {
+                    pictureScale = std::max(Type()->_viewOptics._maxFov / GWorld->GetOpticsFov(), 1.0f);
+                }
+                Draw2D(oShape, 0, GetOpticsColor(person), /*preserveAspect4x3*/ preserve4x3, false, pictureScale);
                 if (!wide)
                 {
                     Object::DrawWidescreenPillarbox();
@@ -2066,6 +2147,9 @@ void Transport::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
     }
     if (zSpace)
     {
+        // (its faces drawn with the glow before it goes off: queued ones too)
+        GEngine->FlushQueues();
+        GEngine->SetInteriorGlow(0, 0, 0);
         Camera* cam = GScene->GetCamera();
         cam->SetClipRange(oldCNear, oldCFar);
         GEngine->UpdateProjection();
@@ -2903,19 +2987,29 @@ bool Transport::GetOpticsCamera(Matrix4& transf, CameraType camType) const
     return true;
 }
 
-void Transport::HitSights(Vector3Par worldPos, Vector3Par dir, float hit)
+void Transport::DrawAfterShape(int level, const Matrix4& transform, const Matrix4& invTransform, float z2,
+                               const LightList& lights)
+{
+    if (!_hitMarks.Empty())
+    {
+        _hitMarks.Draw(*this, level, transform, invTransform, z2, lights, false);
+    }
+}
+
+bool Transport::HitSights(Vector3Par worldPos, Vector3Par dir, float hit)
 {
     const TransportType* type = Type();
     Shape* memory = _shape->MemoryLevel();
     if (!memory)
     {
-        return;
+        return false;
     }
     // (a sight's glass and head stand a rifle's rounds: worn by 12.7 mm and up)
     if (hit < EffectTuning::SightMinHit)
     {
-        return;
+        return false;
     }
+    bool struck = false;
     HitParts(worldPos, dir, hit);
     const int optics[3] = {type->_gunnerSightPos, type->_commanderSightPos, type->_citvSightPos};
     for (int i = 0; i < 3; i++)
@@ -2936,8 +3030,10 @@ void Transport::HitSights(Vector3Par worldPos, Vector3Par dir, float hit)
         if ((rel - dir * along).SquareSize() <= Square(EffectTuning::SightHitRadius))
         {
             _sightHit[i] = floatMin(_sightHit[i] + hit / EffectTuning::SightArmor, 1.0f);
+            struck = true;
         }
     }
+    return struck;
 }
 
 bool Transport::SightDestroyed(const Person* man) const
@@ -2986,8 +3082,16 @@ float Transport::SightRangeFor(const WeaponType* weapon) const
     // M1's none: unranged until it is lased, its rounds down the gun)
     if (weapon && HasFireControl())
     {
-        // (a mortar's: its tube laid high by its range, not zeroed flat)
+        // (a mortar's: its tube laid high by its range, not zeroed flat; a
+        // howitzer's through its direct-fire telescope: by the range on its scale)
         if (Type()->_fireControl == 10)
+        {
+            return _fcDirect && HasDirectTelescope() ? _fcDirectRange : 0.0f;
+        }
+        // (the T-55's TSh2B-32P: the gun on the sight's axis, the reticle
+        // lowered by the range set instead, DrawTSh2Sight; laid on the
+        // lowered chevron the gun is raised by the drop)
+        if (Type()->_fireControl == 14)
         {
             return 0.0f;
         }
@@ -3046,6 +3150,13 @@ void Transport::StepSightRange(int step)
     if (HasFireControl())
     {
         // (the T-72B's range down to 0: dumped, the coax laid by its ladder)
+        // (a howitzer's direct-fire telescope: its own range scale, 100 m a step
+        // to 4 km)
+        if (Type()->_fireControl == 10 && _fcDirect && HasDirectTelescope())
+        {
+            _fcDirectRange = std::clamp(_fcDirectRange + step * 100.0f, 0.0f, 4000.0f);
+            return;
+        }
         if (Type()->_fireControl == 10)
         {
             _fcRange = std::clamp((_fcRange > 0 ? _fcRange : 500.0f) + step * 50.0f, 50.0f, Type()->_laserRangeMax);

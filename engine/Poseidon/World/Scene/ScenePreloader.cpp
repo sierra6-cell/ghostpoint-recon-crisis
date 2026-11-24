@@ -6,6 +6,8 @@
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
 #include <Poseidon/IO/ParamFile/ParamFile.hpp>
+#include <Poseidon/IO/ParamFileExt.hpp>
+#include <utility>
 
 #include <cstdlib>
 #include <stdio.h>
@@ -99,6 +101,31 @@ void ScenePreloader::Initialize(Scene& scene)
 
     for (const auto& def : kSimpleSlots)
         scene.SetPreloaded(def.slot, LoadShape(sp, def.className, def.reversed, def.animated));
+
+    // a mod's own smoke, fire and spray (CfgGRParticles: its flipbooks, every
+    // engine-made puff drawn with them)
+    if (const ParamEntry* mod = Pars.FindEntry("CfgGRParticles"))
+    {
+        for (const auto& [key, slot] : {std::pair<const char*, PreloadedShape>{"cloudletBasic", CloudletBasic},
+                                        {"cloudletFire", CloudletFire},
+                                        {"cloudletWater", CloudletWater}})
+        {
+            if (const ParamEntry* model = mod->FindEntry(key))
+            {
+                RStringB name = *model;
+                if (Ref<LODShapeWithShadow> shape = Shapes.New(name, false, false); shape && shape->NLevels() > 0)
+                {
+                    scene.SetPreloaded(slot, shape);
+                    LOG_INFO(Graphics, "ScenePreloader: {} from {}", key, static_cast<const char*>(name));
+                }
+                else
+                {
+                    LOG_ERROR(Graphics, "ScenePreloader: CfgGRParticles.{}='{}' failed to load", key,
+                              static_cast<const char*>(name));
+                }
+            }
+        }
+    }
 
     // Cloud billboards — 4 rotated layers with per-vertex clip flags and
     // animation enabled.

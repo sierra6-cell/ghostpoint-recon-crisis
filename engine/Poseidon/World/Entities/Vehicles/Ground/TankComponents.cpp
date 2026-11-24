@@ -68,6 +68,7 @@ bool Outside(Kind kind)
         case Kind::Composite:
         case Kind::Skirt:
         case Kind::SightCitv:
+        case Kind::IrLight:
             return true;
         default:
             return false;
@@ -100,10 +101,8 @@ CloudletSource& Sparks()
         sparks = new CloudletSource();
         sparks->Load(Pars >> "CfgCloudlets" >> "Explosion");
         EffectTuning::SetupSparks(*sparks);
-        // (small, burning the flames' colour)
-        sparks->SetTemperatures(EffectTuning::FireInitT, EffectTuning::FireDeltaT);
-        sparks->SetColor(EffectTuning::FireTint);
-        sparks->SetSize(EffectTuning::SparkSize * 0.45f);
+        // (the streaks' own cooling, white-yellow to red: a little smaller)
+        sparks->SetSize(EffectTuning::SparkSize * 1.95f);
     }
     return *sparks;
 }
@@ -113,7 +112,82 @@ void Flame(Vector3Par pos, Vector3Par vel, float size)
     CloudletSource& flames = Flames();
     flames.SetSize(EffectTuning::CookOffSize * size * (0.6f + 0.8f * GRandGen.RandomValue()));
     Cloudlet* flame = flames.Drop(pos, vel);
-    flame->SetSideSpeed(0, 0, 2, 2);
+    flame->SetSideSpeed(0, 0, 0, 0); // (no wander)
+    GLOB_WORLD->AddCloudlet(flame);
+}
+
+// A flame burning where it is (a fire on the hull, a wreck's): the flame sheet
+// standing on the spot, not drifting up; its own flicker its only motion
+void SteadyFlame(Vector3Par pos, Vector3Par vel, float size)
+{
+    static CloudletSource* flames = nullptr;
+    if (!flames)
+    {
+        flames = new CloudletSource(GLOB_SCENE->Preloaded(CloudletFire)); // (never freed, as the others)
+        flames->ResetTemperatureTable();
+        flames->SetColor(EffectTuning::EmberColor);
+        flames->SetAlpha(EffectTuning::EmberAlpha);
+        flames->SetTimes(0.7f, 0.7f);
+        flames->SetFades(0.15f, 0.1f, 0.4f);
+        flames->SetClimbRate(0.0f, 0.0f, 0.0f);
+    }
+    flames->SetSize(EffectTuning::EmberSize * size * (0.8f + 0.4f * GRandGen.RandomValue()));
+    Cloudlet* flame = flames->Drop(pos, vel);
+    flame->SetSideSpeed(0, 0, 0, 0); // (no wander: it stays where it is put)
+    GLOB_WORLD->AddCloudlet(flame);
+}
+
+// A tongue of flame out of an opening (a cooking-off tank's hatches, its
+// muzzle): the upright flame sheet, `size` m, its base at `pos`, standing
+// still where it is put (no speed, no climb, no wander, never thinned or
+// enlarged), leaning along `lean` (none: standing up), its frames played fast
+void JetFlame(Vector3Par pos, Vector3Par lean, float size)
+{
+    static CloudletSource* jets = nullptr;
+    if (!jets)
+    {
+        jets = new CloudletSource(GLOB_SCENE->Preloaded(CloudletFire)); // (never freed, as the others)
+        jets->ResetTemperatureTable();
+        jets->SetColor(EffectTuning::EmberColor);
+        jets->SetAlpha(EffectTuning::EmberAlpha);
+        jets->SetTimes(0.25f, 0.25f);
+        jets->SetFades(0.03f, 0.03f, 0.15f);
+        jets->SetClimbRate(0.0f, 0.0f, 0.0f);
+    }
+    const float s = size * (0.85f + 0.3f * GRandGen.RandomValue());
+    jets->SetSize(s);
+    const Vector3 up = lean.SquareSize() > 1e-6f ? lean.Normalized() : VUp;
+    // (its base, not its middle, at `pos`: the sheet drawn `s` either side
+    // of where it is, the jet reaching out from the opening)
+    Cloudlet* flame = jets->Drop(pos + up * s, VZero);
+    flame->SetSideSpeed(0, 0, 0, 0);
+    flame->SetClimbRate(0, 0, 0);
+    flame->SetSpeed(VZero);
+    flame->SetExact(true);
+    // (tests: GPDBG_JET: one jet's size, and where it is when born and a
+    // moment later)
+    static Ref<Cloudlet> watched;
+    static float watchedAt = -1;
+    static Vector3 bornAt = VZero;
+    if (std::getenv("GPDBG_JET"))
+    {
+        if (watched && Glob.time.toFloat() - watchedAt > 0.2f)
+        {
+            LOG_INFO(AI, "GPDBG jet size {:.2f} m, moved {:.3f} m in {:.2f} s", watched->Size(), (watched->Position() - bornAt).Size(), Glob.time.toFloat() - watchedAt);
+            watched = nullptr;
+        }
+        if (!watched)
+        {
+            watched = flame;
+            watchedAt = Glob.time.toFloat();
+            bornAt = flame->Position();
+            LOG_INFO(AI, "GPDBG jet born at {:.2f} {:.2f} {:.2f}", flame->Position().X(), flame->Position().Y(), flame->Position().Z());
+        }
+    }
+    if (lean.SquareSize() > 1e-6f)
+    {
+        flame->SetLean(up);
+    }
     GLOB_WORLD->AddCloudlet(flame);
 }
 
@@ -219,45 +293,13 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
     {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
-    bool shaped = ammo->_simulation == AmmoShotMissile || ammo->_simulation == AmmoShotRocket ||
-                  name.find("heat") != std::string::npos;
-    if (const ParamEntry* entry = par.FindEntry("shapedCharge"))
-    {
-        shaped = static_cast<int>(*entry) != 0;
-    }
+    const bool shaped = IsShapedCharge(ammo);
     const bool bullet = ammo->_simulation == AmmoShotBullet;
-    const ShotShell* shell = dyn_cast<ShotShell>(shot);
-    // (rifles, machine guns, the 12.7 mm: what they go through, as they are slowed)
-    const float smallPen = shell && shell->Penetration() > 0 ? shell->Penetration()
-                           : par.FindEntry("penetration")     ? static_cast<float>(par >> "penetration")
-                                                              : 0.0f;
-    // (a cannon's explosive rounds, the 20-30 mm, inherit a rifle's penetration: not small arms)
-    const bool smallArms = bullet && smallPen > 0 && !ammo->explosive;
-    float pen;
-    if (smallArms)
-    {
-        pen = smallPen;
-    }
-    else if (const ParamEntry* entry = par.FindEntry("armourPenetration"))
-    {
-        pen = *entry;
-    }
-    else if (shaped)
-    {
-        pen = ammo->hit * 0.75f;
-    }
-    else if (bullet)
-    {
-        pen = ammo->hit; // (a cannon's 20-30 mm)
-    }
-    else if (ammo->_simulation == AmmoShotShell && ammo->hit >= 100)
-    {
-        pen = ammo->hit * 2.5f; // (a gun's sabot: Shell125's 450 mm)
-    }
-    else
-    {
-        pen = ammo->hit * 0.1f; // (high explosive: a grenade's, a mortar bomb's)
-    }
+    // (rifles, machine guns, the 12.7 and 14.5 mm; an autocannon's solid
+    // rounds, the 25-30 mm, with a cannon's)
+    const bool smallArms = bullet && !ammo->explosive && ammo->hit < 50;
+    // (what it goes through where it strikes, mm of rolled steel: RoundPenetration)
+    float pen = RoundPenetration(shot, ammo);
     const bool heavy = shaped || (!bullet && ammo->hit >= 100); // (sabot or HEAT)
     const bool cannon = !smallArms;                              // (20 mm and up)
 
@@ -371,13 +413,17 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
             }
             else if (!smallArms && !grenade)
             {
-                return hit; // (an autocannon's round on it, not yet setting it off)
+                return 0; // (an autocannon's round on it, not yet setting it off: the block takes it)
             }
         }
     }
+    // (no part in its way: the armour alone)
     if (crossed.empty())
     {
-        return hit;
+        const float armour = VehicleFaceArmor(this, dir, shaped);
+        LOG_INFO(AI, "{}: {} ({:.0f} mm) on {:.0f} mm, no part in its way: {}", static_cast<const char*>(GetDebugName()), name, pen,
+                 armour, pen <= armour ? "stopped" : "through");
+        return pen <= armour ? 0.0f : hit * OvermatchFactor(pen, armour);
     }
     if (owner)
     {
@@ -398,7 +444,18 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
     {
         _fireLeft = inside ? 60.0f : GRandGen.Gauss(25.0f, 40.0f, 60.0f);
         _fireHurt = inside ? 1.0f / 50 : 0; // (inside it spreads: the tank lost in under a minute)
-        _fireAt = (c.min + c.max) * 0.5f;
+        // (burning on top of it, where the flames show; the hull round it charred)
+        // (on the hull's top over it, the engine deck's grilles: the flames
+        // spread across its footprint; the engine's a little forward of its
+        // box's middle, its front +z)
+        _fireAt = Vector3((c.min.X() + c.max.X()) * 0.5f, c.deck, (c.min.Z() + c.max.Z()) * 0.5f + (c.kind == Kind::Engine ? 0.35f : 0.0f));
+        _fireSpread = Vector3((c.max.X() - c.min.X()) * 0.4f, 0, (c.max.Z() - c.min.Z()) * 0.4f);
+        for (int i = 0; i < 6; i++)
+        {
+            const Vector3 at(c.min.X() + (c.max.X() - c.min.X()) * (-0.15f + 1.3f * GRandGen.RandomValue()), c.deck + 0.8f,
+                             c.min.Z() + (c.max.Z() - c.min.Z()) * (-0.15f + 1.3f * GRandGen.RandomValue()));
+            AddHitMark(at, Vector3(0, -1, 0), 5); // (HitDecals::Scorch)
+        }
         if (SmokeSourceVehicle* smoke = new SmokeSourceOnVehicle(GLOB_SCENE->Preloaded(CloudletBasic), 1, 1.5f,
                                                                  nullptr, this, _fireAt))
         {
@@ -422,7 +479,7 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
             inside = std::min(inside, x.in);
         }
     }
-    bool fuelOnly = false, struckOutside = false;
+    bool struckOutside = false;
     for (const Crossing& x : crossed)
     {
         const auto& c = parts[x.index];
@@ -468,7 +525,6 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                         fuelFire(c, false);
                     }
                     note(c, fire ? "fuel lost, on fire" : "fuel lost");
-                    fuelOnly = !struckOutside;
                     struckOutside = true;
                 }
                 break;
@@ -500,6 +556,15 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                     struckOutside = true;
                 }
                 break;
+            case Kind::IrLight:
+                // (a lamp: its glass and reflector broken by anything heavier than a splinter)
+                if (pen >= 2)
+                {
+                    _irHit[1] = 1;
+                    note(c, "smashed, the gunner's night sight unlit");
+                    struckOutside = true;
+                }
+                break;
             case Kind::Composite:
                 // (its armour faces ahead: a round from within 60 degrees of the
                 // front, the turret's of its own front)
@@ -515,7 +580,7 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                     _soakLeft[x.index]--;
                     LOG_INFO(AI, "{}: {} stops {} ({} more)", me, static_cast<const char*>(c.name), name,
                              _soakLeft[x.index]);
-                    return hit * 0.3f; // (stopped in the armour)
+                    return 0; // (stopped in the armour: only what it struck outside hurt)
                 }
                 break;
             default:
@@ -523,12 +588,16 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
         }
     }
     // the armour: through it, or not
-    const float armour = VehicleFaceArmor(this, dir);
+    const float armour = VehicleFaceArmor(this, dir, shaped);
     if (pen <= armour)
     {
-        // (a round on the outside fuel tanks alone: the tank itself unhurt)
-        return fuelOnly ? hit * 0.05f : hit;
+        LOG_INFO(AI, "{}: {} ({:.0f} mm) stopped by {:.0f} mm", me, name, pen, armour);
+        return 0;
     }
+    // (through: the harder the further it beat the armour, its spall and
+    // what is left of it the more; just through, little)
+    const float through = OvermatchFactor(pen, armour);
+    LOG_INFO(AI, "{}: {} through {:.0f} mm with {:.0f} mm ({:.0%} inside)", me, name, armour, pen, through);
     pen -= armour;
     // (inside: the crew and parts in its way, as long as it still goes)
     for (const Crossing& x : crossed)
@@ -544,7 +613,11 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
         {
             continue;
         }
-        switch (c.kind)
+        // (a rack with no blowout panels, the M60's: its rounds go up as any)
+        const Kind kind = !type->_blowoutPanels && (c.kind == Kind::ReadyRack || c.kind == Kind::SpareRack)
+                              ? Kind::AmmoInternal
+                              : c.kind;
+        switch (kind)
         {
             case Kind::CrewDriver:
             case Kind::CrewGunner:
@@ -553,8 +626,11 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                 Person* man = c.kind == Kind::CrewDriver ? Driver() : c.kind == Kind::CrewGunner ? Gunner() : Commander();
                 if (man && !man->IsDammageDestroyed())
                 {
-                    man->DirectDammage(shot, owner, man->Position(), floatMax(hit, 500.0f));
-                    note(c, "killed");
+                    // (killed outright by a round well through; by one just
+                    // through, often only wounded by its spall)
+                    const bool killed = GRandGen.RandomValue() < 0.3f + 0.7f * through;
+                    man->DirectDammage(shot, owner, man->Position(), killed ? floatMax(hit, 500.0f) : 2.0f);
+                    note(c, killed ? "killed" : "wounded");
                 }
                 pen -= 5;
                 break;
@@ -589,13 +665,18 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                     }
                     note(c, "the autoloader jammed");
                 }
-                else
+                else if (GRandGen.RandomValue() < 0.4f + 0.6f * through)
                 {
                     const bool open = _commanderHidden < 0.5f || _gunnerHidden < 0.5f;
                     // (hatches open: the fire vents through them, the turret
                     // often staying on; shut: it goes, after a few seconds)
                     StartCookOff(GRandGen.Gauss(1.5f, 3.5f, 7.0f), open ? GRandGen.RandomValue() < 0.35f : true);
                     note(c, open ? "the ammunition on fire, the hatches open" : "the ammunition cooking off");
+                }
+                else
+                {
+                    // (a spent fragment: the rounds scorched, not set off)
+                    note(c, "struck, the rounds did not go up");
                 }
                 pen = 0;
                 break;
@@ -670,7 +751,17 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                 break;
             case Kind::Engine:
                 ChangeHit(type->_engineHit.GetIndex(), 1.0f);
-                note(c, "destroyed");
+                // (its fuel and oil alight more often than not: burning on the deck
+                // for a while, the tank not lost to it)
+                if (_fireLeft <= 0 && GRandGen.RandomValue() < 0.6f)
+                {
+                    fuelFire(c, false);
+                    note(c, "destroyed, on fire");
+                }
+                else
+                {
+                    note(c, "destroyed");
+                }
                 pen = 0; // (it stops the round)
                 break;
             case Kind::Transmission:
@@ -690,7 +781,7 @@ float Tank::ComponentHit(Shot* shot, EntityAI* owner, const AmmoType* ammo, Vect
                 break;
         }
     }
-    return hit;
+    return hit * through;
 }
 
 void Tank::StartCookOff(float delay, bool toss)
@@ -780,6 +871,29 @@ void Tank::SimulateComponents(float deltaT)
             }
             break;
         }
+    }
+    // the parts it threw that burn where they came down, a while each
+    // (TankOrCar::ShedWreckParts), dying down over their last few seconds;
+    // the wreck's own fires or not
+    for (size_t i = 0; i < _debrisFires.size();)
+    {
+        DebrisFire& f = _debrisFires[i];
+        const float at = Glob.time.toFloat();
+        if (!f.thing || at >= f.end)
+        {
+            _debrisFires.erase(_debrisFires.begin() + i);
+            continue;
+        }
+        if (at >= f.start)
+        {
+            const float strength = floatMin(1.0f, (f.end - at) / 5.0f);
+            for (f.next -= deltaT; f.next <= 0; f.next += 0.22f)
+            {
+                SteadyFlame(f.thing->Position() + VUp * (0.2f + 0.3f * f.size) + Jitter(0.25f * f.size), VZero,
+                            f.size * (0.4f + 0.6f * strength));
+            }
+        }
+        i++;
     }
     if (_isDead)
     {
@@ -879,18 +993,23 @@ void Tank::SimulateComponents(float deltaT)
         const float strength = floatMin(1.0f, _ventLeft / 4.0f);
         for (_ventNext -= deltaT; _ventNext <= 0; _ventNext += 0.035f)
         {
-            Flame(at + Jitter(0.5f), Speed() + VUp * (6 + 8 * GRandGen.RandomValue()) * (0.4f + 0.6f * strength) + Jitter(1.5f),
-                  0.6f + 0.6f * strength);
+            // (a jet standing on the panels, as the hatches' do: along them,
+            // not flung)
+            Vector3 across = Jitter(0.4f);
+            across[1] = 0;
+            JetFlame(at + across, VZero, 1.2f + 0.6f * strength);
         }
     }
     // burning fuel: flames where it burns; inside, the fire spreading
     if (_fireLeft > 0)
     {
         _fireLeft -= deltaT;
-        const Vector3 at = PositionModelToWorld(_fireAt);
-        for (_fireNext -= deltaT; _fireNext <= 0; _fireNext += 0.07f)
+        for (_fireNext -= deltaT; _fireNext <= 0; _fireNext += 0.09f)
         {
-            Flame(at + Jitter(0.8f), Speed() + VUp * (1.5f + 2 * GRandGen.RandomValue()), 0.6f);
+            // (somewhere over its footprint, standing on the deck)
+            const Vector3 spot = _fireAt + Vector3(_fireSpread.X() * (GRandGen.RandomValue() * 2 - 1), 0.3f,
+                                                   _fireSpread.Z() * (GRandGen.RandomValue() * 2 - 1));
+            SteadyFlame(PositionModelToWorld(spot), Speed(), 1.0f);
         }
         if (_fireHurt > 0)
         {
@@ -899,6 +1018,45 @@ void Tank::SimulateComponents(float deltaT)
             if (now >= 1 && _cookOffLeft < 0)
             {
                 StartCookOff(0.5f, true); // (the fire reaching the ammunition)
+            }
+        }
+    }
+    // a wreck burning on, the flames standing where they burn: its turret
+    // gone, a big fire in the turret ring; still on, flames out of its hatches
+    if (IsDammageDestroyed() && _wreckFireLeft < 0)
+    {
+        _wreckFireLeft = GRandGen.Gauss(60.0f, 120.0f, 180.0f);
+    }
+    if (_wreckFireLeft > 0 && (_cookOffLeft < 0 || _cookOffAge > _cookOffStart[2] + 2))
+    {
+        _wreckFireLeft -= deltaT;
+        const float strength = floatMin(1.0f, _wreckFireLeft / 40.0f); // (dying down over its last 40 s)
+        const TankType* type = Type();
+        for (_wreckFireNext -= deltaT; _wreckFireNext <= 0; _wreckFireNext += 0.18f + 0.3f * (1 - strength))
+        {
+            if (TurretGone())
+            {
+                Vector3 ring = type->_mainTurret._yAxis;
+                for (const auto& c : type->_components)
+                {
+                    if (c.kind == Kind::TurretRing)
+                    {
+                        ring = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y(), (c.min.Z() + c.max.Z()) * 0.5f);
+                    }
+                }
+                SteadyFlame(PositionModelToWorld(ring) + Jitter(0.7f), Speed(), 2.4f * (0.4f + 0.6f * strength));
+            }
+            else
+            {
+                const Matrix4 turret = TurretTransform();
+                for (const char* point : {"osa_poklop_commander", "osa_poklop_gunner"})
+                {
+                    if (Shape* mem = _shape->MemoryLevel(); mem && mem->PointIndex(point) >= 0)
+                    {
+                        SteadyFlame(PositionModelToWorld(turret.FastTransform(_shape->MemoryPoint(point))) + Jitter(0.15f),
+                                    Speed(), 1.0f * (0.4f + 0.6f * strength));
+                    }
+                }
             }
         }
     }
@@ -927,11 +1085,15 @@ void Tank::SimulateComponents(float deltaT)
     const Matrix4 turret = TurretTransform(), gun = GunTurretTransform();
     const bool open = _commanderHidden < 0.5f || _gunnerHidden < 0.5f;
     Vector3 ring = type->_mainTurret._yAxis;
+    float ringR = 1.1f;
     for (const auto& c : type->_components)
     {
         if (c.kind == Kind::TurretRing)
         {
-            ring = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y(), (c.min.Z() + c.max.Z()) * 0.5f);
+            // (just above the deck, out at the turret's skirt: the gap the
+            // sparks spray out of, not under the turret's overhang)
+            ring = Vector3((c.min.X() + c.max.X()) * 0.5f, c.max.Y() + 0.08f, (c.min.Z() + c.max.Z()) * 0.5f);
+            ringR = floatMax(c.max.X() - c.min.X(), c.max.Z() - c.min.Z()) * 0.5f + 0.15f;
         }
     }
     const Vector3 muzzle = PositionModelToWorld(gun.FastTransform(type->_mainTurret._pos));
@@ -945,10 +1107,14 @@ void Tank::SimulateComponents(float deltaT)
             hatches[nHatches++] = PositionModelToWorld(turret.FastTransform(_shape->MemoryPoint(point)));
         }
     }
-    // (the gun's flame)
-    for (_cookOffNext -= deltaT; _cookOffAge >= _cookOffStart[1] && _cookOffNext <= 0; _cookOffNext += 0.05f)
+    // (the gun's flame: a jet out of the muzzle, about 50 degrees off the
+    // vertical, forward along the barrel)
+    Vector3 ahead = bore - VUp * bore.DotProduct(VUp);
+    ahead = ahead.SquareSize() > 1e-4f ? ahead.Normalized() : bore;
+    const Vector3 muzzleJet = VUp * 0.643f + ahead * 0.766f;
+    for (_cookOffNext -= deltaT; _cookOffAge >= _cookOffStart[1] && _cookOffNext <= 0; _cookOffNext += 0.025f)
     {
-        Flame(muzzle + bore * 0.3f, Speed() + bore * (4 + 5 * GRandGen.RandomValue()) + Jitter(1.5f), 0.5f);
+        JetFlame(muzzle, muzzleJet, 1.35f);
     }
     // (the hatches': open, columns out of them; shut, small tongues out of
     // a seam at one edge, licking off to that side)
@@ -958,27 +1124,24 @@ void Tank::SimulateComponents(float deltaT)
         {
             if (open)
             {
-                Flame(hatches[h] + Jitter(0.3f), Speed() + VUp * (6 + 8 * GRandGen.RandomValue()) + Jitter(3), 1.0f);
+                JetFlame(hatches[h], VZero, 1.5f);
             }
             else
             {
                 const Vector3 edge = DirectionModelToWorld(
                     turret.Rotate(Vector3(std::cos(_hatchEdge[h]), 0, std::sin(_hatchEdge[h]))));
-                Flame(hatches[h] + edge * 0.3f + Jitter(0.08f),
-                      Speed() + VUp * (0.8f + 1.2f * GRandGen.RandomValue()) + edge * (1.0f + 1.0f * GRandGen.RandomValue()) +
-                          Jitter(0.4f),
-                      0.18f);
+                JetFlame(hatches[h] + edge * 0.3f, VUp + edge * 0.8f, 0.9f);
             }
         }
     }
     if (_cookOffToss && _cookOffAge >= _cookOffStart[0])
     {
-        for (_cookOffSpark -= deltaT; _cookOffSpark <= 0; _cookOffSpark += 0.006f) // (from its start: set by the check above)
+        for (_cookOffSpark -= deltaT; _cookOffSpark <= 0; _cookOffSpark += 0.003f) // (from its start: set by the check above)
         {
             const float a = GRandGen.RandomValue() * 2 * H_PI;
             const Vector3 out = turret.Rotate(Vector3(std::cos(a), 0, std::sin(a)));
-            const Vector3 at = PositionModelToWorld(turret.FastTransform(ring) + out * 1.1f);
-            Spark(at, Speed() + DirectionModelToWorld(out) * (2 + 3 * GRandGen.RandomValue()) + VUp * (GRandGen.RandomValue() * 0.75f));
+            const Vector3 at = PositionModelToWorld(turret.FastTransform(ring) + out * ringR);
+            Spark(at, Speed() + DirectionModelToWorld(out) * (5 + 6 * GRandGen.RandomValue()) + VUp * (1 + 2.5f * GRandGen.RandomValue()));
         }
     }
     if (_cookOffLeft < 0)

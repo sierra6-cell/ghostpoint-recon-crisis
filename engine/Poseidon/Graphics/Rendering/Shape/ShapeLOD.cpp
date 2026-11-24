@@ -2088,8 +2088,21 @@ void TurnGraphicNormalsRound(LODShape* lShape)
 // tubes the outward test reads as correct)
 bool KnownReversed(const char* name)
 {
-    for (const char* family : {"o\\tree\\smrk_", "o\\tree\\les_nw_jehl_", "o\\tree\\dd_borovice", "gr\\w\\law_ext",
-                               "gr\\w\\law_col", "gr\\w\\carlgustaf84", "gr\\w\\cg_rounds"})
+    // (and the campaign's: Yev's vehicles, their wrecks' pieces and the crew-served
+    // guns, built from his blends, every face's normal against its winding;
+    // box-shaped, the outward test reads them 50-63%, and vehicles aren't
+    // tested at all. The handheld M60 and the GR sniper read under 60% too)
+    // (GPDBG_NO_NAME_FLIP: none turned by name, to compare)
+    static const bool off = std::getenv("GPDBG_NO_NAME_FLIP") != nullptr;
+    if (off)
+        return false;
+    for (const char* family :
+         {"o\\tree\\smrk_", "o\\tree\\les_nw_jehl_", "o\\tree\\dd_borovice", "gr\\w\\law_ext", "gr\\w\\law_col",
+          "gr\\w\\carlgustaf84", "gr\\w\\cg_rounds", "\\gr_m1a1", "\\gr_m1a2", "\\gr_m6", "\\gr_t80", "\\gr_brm1",
+          "\\gr_brdm2", "\\gr_hmmwv_", "\\gr_m577", "\\gr_ural_cmd", "\\gr_truck5t_cmd", "\\gr_ah64d_lb", "\\gr_sandbags",
+          "\\gr_camo_mg", "\\nvg_proxy", "gr\\w\\m198", "gr\\w\\d30", "gr\\w\\podnos", "gr\\w\\m252", "gr\\w\\m2_tripod",
+          "gr\\w\\m2_receiver", "gr\\w\\m2_barrelbag", "gr\\w\\m2_medium", "gr\\w\\tow", "gr\\w\\nsv", "gr\\w\\ags17",
+          "gr\\w\\m60.", "gr\\rw_sniper"})
     {
         if (strstr(name, family))
             return true;

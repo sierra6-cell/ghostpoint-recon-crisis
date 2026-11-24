@@ -166,7 +166,23 @@ constexpr float HeliFarVolume = 1.6f;
 // times HeliHeavyScale. A Stinger or Strela (HeliAAAmmo) does HeliAAStructural
 // of its damage to the whole and wrecks the nearest parts instead.
 constexpr float HeliRifleHit = 10.5f, HeliMediumHit = 16.0f, HeliHeavyHit = 60.0f;
-constexpr float HeliRifleScale = 0.8f, HeliMediumScale = 1.4f, HeliHeavyScale = 2.5f;
+// (aircraft armour a class of its own, Yev 11-22: anything goes through it;
+// below 12.7 mm much less, an explosive cannon round, the Shilka's or the
+// Vulcan's, most: HeliCannonScale; helicopters and aeroplanes alike)
+constexpr float HeliRifleScale = 0.35f, HeliMediumScale = 0.55f, HeliHeavyScale = 2.5f, HeliCannonScale = 3.5f;
+// A round through an aircraft's skin (DirectHitArmour): the share of its damage
+// its structure takes (its total), its hit points (engine, rotor, tail, fuel)
+// all of it: a solid round a hole and little more unless it strikes one; a
+// burst tears it
+constexpr float AirAPStructural = 0.3f, AirHEStructural = 1.2f;
+// (cold smoke and dust in a thermal sight: this share of their opacity by eye,
+// Yev 11-22: a little opaque, not invisible)
+constexpr float ThermalSmokeOpacity = 0.3f;
+// (a helicopter's tail torn off in flight once its tail rotor is wrecked this far)
+constexpr float HeliTailOffLoss = 0.95f;
+// (a part of a helicopter broken away in flight once the hits on it add up to
+// this much of the aircraft's armour)
+constexpr float HeliPieceOffDamage = 0.3f;
 constexpr float HeliAAStructural = 0.25f;  // a direct hit: about half its health
 // (and, whatever its armour, at least HeliAAMinStructural of its health by a
 // close burst, less the further out it burst: four never ridden out; a solid
@@ -598,6 +614,25 @@ inline void SetupSparks(CloudletSource& sparks)
     sparks.SetTimes(SparkTime, 0.2f);
     sparks.SetFades(0.0f, 0.0f, 0.3f);
     sparks.SetClimbRate(-9.8f, -25.0f, 30.0f);
+    // a mod's streak for them (drawn along their flight, glowing), cooling
+    // as they fly: white-yellow, orange, red, a dull red going out
+    if (LODShapeWithShadow* streak = GRParticleShape("spark"))
+    {
+        sparks.SetShape(streak);
+        static Ref<CloudletTTable> cooling;
+        if (!cooling)
+        {
+            cooling = new CloudletTTable();
+            cooling->Add(500, Color(0.35f, 0.04f, 0.0f));
+            cooling->Add(1000, Color(0.9f, 0.18f, 0.03f));
+            cooling->Add(1500, Color(1.0f, 0.45f, 0.1f));
+            cooling->Add(2100, Color(1.0f, 0.78f, 0.38f));
+            cooling->Add(2600, Color(1.0f, 0.96f, 0.82f));
+        }
+        sparks.SetTemperatureTable(cooling);
+        sparks.SetColor(HWhite);
+        sparks.SetTemperatures(2500.0f, -1700.0f);
+    }
 }
 
 inline void TuneBlastSmoke(SmokeSource& smoke, float craterSize)

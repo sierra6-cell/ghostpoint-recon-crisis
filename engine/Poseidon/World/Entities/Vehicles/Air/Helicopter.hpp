@@ -37,6 +37,13 @@ class HelicopterType: public TransportType
 	AutoArray<AnimationSection> _beltRounds;
 	AutoArray<int> _beltRoundNumber;
 	AnimationSection _ammoBox;
+	// (the user's engine boxes, memory "gpc_engine..." (the blend's HitPoints
+	// collection: Engine_L, Engine_R): where a hit engine burns, model space)
+	struct EngineBox
+	{
+		Vector3 min, max;
+	};
+	std::vector<EngineBox> _engineBoxes;
 	TurretType _turret;
 
 	AnimationRotation _rotorV; // animate geometry
@@ -97,6 +104,11 @@ class HelicopterType: public TransportType
 		RStringB thing;
 		Animation section; // (shed: its vertices shrunk away to the middle)
 		bool main;
+		// (a part the user split off, "gpp_<object>": a tail, a rotor blade, a
+		// pod, a pylon, a skid; GR_Wreck_<model>_P_<object>; not a rotor)
+		bool piece = false;
+		// (its box in the first LOD: a hit in it hurts the part; Helicopter::DoDammage)
+		Vector3 lo = VZero, hi = VZero;
 	};
 	std::vector<WreckRotor> _wreckRotors;
 };
@@ -114,6 +126,10 @@ class Helicopter: public Transport
 	float _rndFrequency; // volume control - low down hero sound
 	float _rotorSpeed,_rotorSpeedWanted; // turning motor on/off
 	float _rotorPosition;
+	// (a damaged engine burning: the next flame, s; which engine box)
+	float _engineFireNext = 0;
+	int _engineFireBox = -1;
+	void SimulateEngineFire(float deltaT);
 
 	// pilot can directly coordinate these parameters
 	float _backRotor,_backRotorWanted;
@@ -165,7 +181,11 @@ class Helicopter: public Transport
 	void Deanimate( int level ) override;
 	// destroyed: its rotors thrown off, pieces of it with them
 	void Destroy(EntityAI *killer, float overkill, float minExp, float maxExp) override;
+	// (one of its parts broken away: Destroy's, and its tail when shot to pieces in flight)
+	bool ShedPart(size_t i);
 	unsigned _wreckShed = 0;
+	// (each part's hurt so far, while it flies: enough and it breaks away)
+	float _pieceHurt[32] = {};
 
 	Vector3 AnimatePoint( int level, int index ) const override;
 	void AnimateMatrix(Matrix4 &mat, int level, int selection) const override;
@@ -186,6 +206,8 @@ class Helicopter: public Transport
 	// how far its tail rotor has failed, 0 .. 1 (a single main rotor only: nothing else holds it straight)
 	float TailRotorLoss() const;
 	float MainRotorLoss() const;
+	// (the share of its main rotor's blades broken off, 0 to 1: gpp_rotor_blade pieces shed)
+	float BladeLoss() const;
 	float AvionicsLoss() const;
 	bool EngineLost() const;
 	// a crash it rides out (HeliSurvivableImpact): wrecked, no explosion, its crew hurt
@@ -207,6 +229,15 @@ class Helicopter: public Transport
 	SmokeSource _leakSmoke, _damageSmoke;
 	bool _trailsReady = false;
 	void SimulateTrails(float deltaT, SimulationImportance prec);
+	// its main rotor's downwash: the air driven down (Downwash), the trees and
+	// bushes under it bent away, a little dust thrown up off the ground
+	void SimulateDownwash(float deltaT);
+	// the Longbow's fire control radar (config fcr): a sweep every few seconds,
+	// the enemy's vehicles in its reach and line of sight found and known by type
+	// to its group (onto the map screen's tracker)
+	void SimulateFcr(float deltaT);
+	float _fcrSweep = 0;
+	float _dustDue = 0;
 	// flares (EffectTuning::HeliFlares)
 	int _flaresLeft = -1;
 	float _flareReady = 0, _decoysUntil = 0, _missileCheck = 0;

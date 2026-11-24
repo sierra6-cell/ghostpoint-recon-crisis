@@ -844,8 +844,21 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
         {
             Matrix4Val gunTransform = GunTurretTransform();
             Matrix4Val toWorld = Transform() * gunTransform;
-            Vector3Val dir = toWorld.Direction();
+            Vector3 dir = toWorld.Direction();
             Vector3 gunPos(VFastTransform, toWorld, Type()->_turret._pos);
+            // (at the muzzle as the gun turns and elevates, its own memory point
+            // animated: the HMMWV M2's smoke had stayed put, Yev 11-22)
+            if (HasTurret())
+            {
+                const int memory = GetShape()->FindMemoryLevel();
+                const Shape* mem = memory >= 0 ? GetShape()->Level(memory) : nullptr;
+                const int sel = mem ? mem->FindNamedSel("usti hlavne") : -1;
+                if (const int pos = sel >= 0 && mem->NamedSel(sel).Size() > 0 ? mem->NamedSel(sel)[0] : -1; pos >= 0)
+                {
+                    gunPos = PositionModelToWorld(AnimatePoint(memory, pos));
+                    dir = GetWeaponDirection(std::max(SelectedWeapon(), 0));
+                }
+            }
             _mGunClouds.Simulate(gunPos, Speed() * 0.7f + dir * 5.0f, 0.35f, deltaT);
             _mGunFire.Simulate(gunPos, deltaT);
             CancelStop();
@@ -1561,7 +1574,7 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                 saturate(density, 0, 1.0);
                 float dustColor = dSoft * 8;
                 saturate(dustColor, 0, 1);
-                Color color = Color(0.51f, 0.46f, 0.33f) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
+                Color color = GroundDustColor(lPos) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
                 // color.SetA(0.3);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
@@ -2452,6 +2465,33 @@ Matrix4 Car::InsideCamera(CameraType camType) const
     {
         return transf;
     }
+    // (the standing gunner aiming down his gun's sights, the HMMWV M2's: the
+    // view the gun's, up and down as well as round, not his seat's, which
+    // only turns; Yev 11-23, its aim had stayed level)
+    if (camType == CamGunner && gunnerViewing && GunnerViewOutside() && GetOpticsCamera(transf, CamGunner))
+    {
+        if (NMagazineSlots() > 0)
+        {
+            const Vector3 dir = DirectionWorldToModel(GetWeaponDirection(std::max(SelectedWeapon(), 0)));
+            if (dir.SquareSize() > 0.5f)
+            {
+                transf.SetDirectionAndUp(dir.Normalized(), VUp);
+            }
+        }
+        // (his eye up at the sights, over the receiver, not at the grips)
+        transf.SetPosition(transf.Position() + transf.DirectionUp() * 0.12f);
+        return transf;
+    }
+    // (a gunner standing out in the open, the HMMWVs': his eye where the outside
+    // model has it, behind his gun: gunnerViewOutside; Yev 11-22)
+    if (camType != CamGunner && gunnerViewing && GunnerViewOutside() && GetOpticsCamera(transf, CamGunner))
+    {
+        // (his eye a little over and behind the grips: his head as the standing
+        // gunner holds it)
+        const Vector3 at = transf.Position() + transf.DirectionUp() * 0.3f - transf.Direction() * 0.45f;
+        transf.SetPosition(at);
+        return transf;
+    }
     if (!GetProxyCamera(transf, camType))
     {
         Vector3 pos = Type()->_pilotPos;
@@ -2481,6 +2521,12 @@ Matrix4 Car::InsideCamera(CameraType camType) const
     return transf;
 }
 
+bool Car::GunnerViewOutside() const
+{
+    const ParamEntry* outside = Type()->_par->FindEntry("gunnerViewOutside");
+    return outside && static_cast<int>(*outside) != 0;
+}
+
 Vector3 Car::ExternalCameraPosition(CameraType camType) const
 {
     return Type()->_extCameraPosition;
@@ -2492,6 +2538,10 @@ int Car::InsideLOD(CameraType camType) const
     // a turret's sight with a fire control (the BRDM-2's 1PZ-2): not the
     // hull's inside (the outside model, left out: HidesSelfInOptics)
     if (HidesSelfInOptics())
+    {
+        return 0;
+    }
+    if (GunnerViewOutside() && GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == Gunner())
     {
         return 0;
     }
@@ -2559,6 +2609,14 @@ void Car::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
 // its own vehicle (its roof's fittings, its guns) in the view
 bool Car::HidesSelfInOptics() const
 {
+    // (the standing gunner aiming down his gun's sights, the HMMWV M2's: the
+    // sights' picture all he sees of it, as the static M2s'; Yev 11-24, its
+    // receiver had filled the lower half of the view)
+    if (HasTurret() && GunnerViewOutside())
+    {
+        AIUnit* unit = GWorld->FocusOn();
+        return unit && unit->GetPerson() == Gunner();
+    }
     if (!HasTurret() || !HasFireControl())
     {
         return false;

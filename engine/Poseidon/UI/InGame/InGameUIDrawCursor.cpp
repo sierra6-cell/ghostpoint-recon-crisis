@@ -1,9 +1,12 @@
 
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/World/World.hpp>
+#include <Poseidon/World/Entities/Vehicles/Transport.hpp>
+#include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/UI/InGame/InGameUIImpl.hpp>
+#include <Poseidon/UI/DisplayUI.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/AI/UnderFire.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
@@ -1158,6 +1161,175 @@ void InGameUI::DrawHUD(const Camera& camera, EntityAI* vehicle, CameraType cam)
             const float w = GEngine->GetTextWidth(size, _font24, text);
             GEngine->DrawText(Point2DFloat(0.5f - 0.5f * w, 0.92f), size, _font24, PackedColor(Color(0.85f, 0.95f, 0.85f, 0.9f)),
                               text);
+        }
+    }
+
+    // the keys for what he can do now, at the bottom right: on foot his
+    // sights, their zoom, reloading, his weapons; in a vehicle its sight, its
+    // weapons, its night channel, the action menu (each the first key bound)
+    if (!isMap && !GWorld->GetPlayerSuspended() && unit->GetPerson())
+    {
+        const bool onFoot = vehicle == unit->GetPerson();
+        struct Hint
+        {
+            UserAction action;
+            const char* what;
+            const char* key = nullptr; // (its keys written out, several actions': "WASD")
+        };
+        Hint hints[12];
+        int n = 0;
+        auto add = [&](UserAction action, const char* what, const char* key = nullptr)
+        {
+            if (n < 12)
+            {
+                hints[n++] = {action, what, key};
+            }
+        };
+        // only what is particular to where he is and what he holds (Yev 11-22):
+        // on foot nothing but his weapon's IR laser; in a vehicle that seat's,
+        // that sight's, that aircraft's own keys
+        if (onFoot)
+        {
+            const int slot = vehicle->SelectedWeapon();
+            const WeaponType* weapon =
+                slot >= 0 && slot < vehicle->NMagazineSlots() ? vehicle->GetMagazineSlot(slot)._weapon : nullptr;
+            if (weapon && weapon->_laser)
+            {
+                add(UAHeadlights, "IR laser");
+            }
+            // (in his sights their zoom; his pistol, if he has one; leading a
+            // squad, its teams' orders: Yev 11-22)
+            if (cam == CamGunner)
+            {
+                add(UALockTarget, "Zoom (hold)");
+            }
+            if (vehicle->IsHandGunSelected())
+            {
+                add(UAHandgun, "Rifle");
+            }
+            else if (vehicle->FindWeaponType(MaskSlotHandGun) >= 0)
+            {
+                add(UAHandgun, "Pistol");
+            }
+            if (AIGroup* group = unit->GetGroup(); group && group->Leader() == unit && group->NUnits() > 1)
+            {
+                add(UATeamAlpha, "Team Alpha");
+                add(UATeamBravo, "Team Bravo");
+                add(UATeamHold, "Hold");
+                add(UATeamAdvance, "Advance");
+                add(UATeamBound, "Bound");
+                add(UATeamRegroup, "Regroup");
+                add(UATeamRules, "Rules of engagement");
+            }
+        }
+        else
+        {
+            Transport* seat = dyn_cast<Transport>(vehicle);
+            const ParamEntry* par = vehicle->GetType()->_par;
+            const bool gunner = unit == vehicle->GunnerUnit();
+            const bool pilot = unit == vehicle->PilotUnit();
+            const bool commander = unit == vehicle->CommanderUnit() && !gunner;
+            const bool sight = cam == CamGunner;
+            const bool ihadss = pilot && par && par->FindEntry("pilotIhadss");
+            add(UAOptics, ihadss && !sight ? "IHADSS" : sight ? "Leave sight" : "Sight");
+            if (sight && gunner)
+            {
+                // (a static weapon: its aim nudged finely)
+                if (vehicle->GetType()->GetMaxSpeed() < 2)
+                {
+                    add(UAMoveForward, "Fine aim", "WASD");
+                }
+                if (vehicle->HasDirectTelescope())
+                {
+                    add(UAHeadlights, "Direct / indirect sight");
+                }
+                else if (vehicle->HeliGunnerSight())
+                {
+                    add(UAHeadlights, "Lase, hold on target");
+                }
+                else if (vehicle->CanLase())
+                {
+                    add(UAHeadlights, "Lase range");
+                }
+                if (vehicle->HasFireControl())
+                {
+                    add(UASightRangeUp, "Range", "Wheel");
+                }
+            }
+            if (pilot && par && par->FindEntry("pilotSightLock"))
+            {
+                add(UAHeadlights, par->FindEntry("pilotSightLockView") ? "Lock seeker / release" : "Lock sight / release");
+            }
+            if (pilot && dyn_cast<Helicopter>(vehicle))
+            {
+                add(UASlow, "Flares");
+            }
+            if (ihadss)
+            {
+                add(UANightVision, "PNVS");
+            }
+            else if (GWorld->ThermalAvailable() || GWorld->NightSightAvailable())
+            {
+                add(UANightVision, GWorld->ThermalAvailable() ? "Thermal" : "Night channel");
+            }
+            if (commander && seat && seat->CommanderGunSlot() >= 0)
+            {
+                if (seat->CommanderGunTurnedIn())
+                {
+                    add(UASlow, seat->AtCommanderGun(unit) ? "Back to commanding" : "To the machine gun");
+                }
+                if (seat->AtCommanderGun(unit))
+                {
+                    add(UAToggleWeapons, "Rate of fire");
+                }
+            }
+            if (sight && (gunner || commander))
+            {
+                add(UAZoomIn, "Zoom");
+            }
+            add(UAAction, "Action menu");
+        }
+        const float size = 0.026f, lineH = 0.03f;
+        const PackedColor keyColor(Color(1.0f, 0.85f, 0.45f, 0.85f)), textColor(Color(0.85f, 0.9f, 0.85f, 0.7f));
+        float y = 0.97f - lineH * n;
+        for (int i = 0; i < n; i++, y += lineH)
+        {
+            // (its first key or button in the profile for where he is: on foot
+            // the infantry's, in a vehicle the first of the vehicles' that has one)
+            int code = -1;
+            static const InputContext onFootContexts[] = {InputContext::Infantry};
+            static const InputContext vehicleContexts[] = {InputContext::TankGunner, InputContext::Gunner,
+                                                           InputContext::HeliPilot,  InputContext::TankDriver,
+                                                           InputContext::CarDriver,  InputContext::PlanePilot,
+                                                           InputContext::Infantry};
+            const InputContext* contexts = onFoot ? onFootContexts : vehicleContexts;
+            const int nContexts = onFoot ? 1 : 7;
+            for (int c = 0; c < nContexts && code < 0 && !hints[i].key; c++)
+            {
+                for (const InputCode& bound : InputSubsystem::Instance().GetProfile(contexts[c]).GetBindings(hints[i].action))
+                {
+                    if (bound.device() == InputDevice::Keyboard || bound.device() == InputDevice::Mouse)
+                    {
+                        code = bound.toLegacy();
+                        break;
+                    }
+                }
+            }
+            if (code < 0 && !hints[i].key)
+            {
+                const AutoArray<int>& keys = InputSubsystem::Instance().GetUserKeys(hints[i].action);
+                if (keys.Size() == 0)
+                {
+                    continue;
+                }
+                code = keys[0];
+            }
+            const RString key = RString("[") + (hints[i].key ? RString(hints[i].key) : GetKeyName(code)) + RString("]");
+            const float wText = GEngine->GetTextWidth(size, _font24, hints[i].what);
+            const float wKey = GEngine->GetTextWidth(size, _font24, key);
+            const float right = 0.985f;
+            GEngine->DrawText(Point2DFloat(right - wText, y), size, _font24, textColor, hints[i].what);
+            GEngine->DrawText(Point2DFloat(right - wText - wKey - 0.008f, y), size, _font24, keyColor, key);
         }
     }
 

@@ -379,6 +379,39 @@ static void SpawnBurstDust(EntityAI* parent, const AmmoType* type, Vector3Par po
     puff->SetTransform(at);
     puff->SetSpeed(VZero);
     GLOB_WORLD->AddFastVehicle(puff);
+    // (a shell's burst kicking dust up all round it, not at its middle alone:
+    // burstDustRing, its count and radius; Yev 11-22, the artillery's)
+    const ParamEntry& par = type->GetParamEntry();
+    const ParamEntry* ring = par.FindEntry("burstDustRing");
+    if (!ring)
+    {
+        return;
+    }
+    Ref<VehicleNonAIType> rt = VehicleTypes.New(RStringB(*ring));
+    const AmmoType* ringCloud = dynamic_cast<AmmoType*>(rt.GetRef());
+    const int count = par.FindEntry("burstDustRingCount") ? static_cast<int>(par >> "burstDustRingCount") : 8;
+    const float radius = par.FindEntry("burstDustRingRadius") ? static_cast<float>(par >> "burstDustRingRadius") : 6.0f;
+    if (std::getenv("GPDBG_SHOT"))
+    {
+        LOG_INFO(AI, "GPDBG burst dust ring {} x{} r{:.0f} ({})", static_cast<const char*>(RStringB(*ring)), count, radius,
+                 ringCloud ? "made" : "failed");
+    }
+    for (int i = 0; ringCloud && i < count; i++)
+    {
+        const float a = 6.2831853f * (i + GRandGen.RandomValue() * 0.6f) / count;
+        const float r = radius * (0.6f + 0.5f * GRandGen.RandomValue());
+        const float x = pos.X() + std::cos(a) * r, z = pos.Z() + std::sin(a) * r;
+        Shot* side = NewShot(parent, ringCloud, nullptr);
+        if (!side)
+        {
+            continue;
+        }
+        Matrix4 where(MIdentity);
+        where.SetPosition(Vector3(x, GLandscape->SurfaceYAboveWater(x, z) + 0.2f, z));
+        side->SetTransform(where);
+        side->SetSpeed(VZero);
+        GLOB_WORLD->AddFastVehicle(side);
+    }
 }
 const float MaxExplosion = 1;
 
@@ -729,6 +762,11 @@ void SparkBurst(Vector3Par pos, Vector3Par travel, float count)
         EffectTuning::SetupSparks(*sparks);
         sparks->SetSize(EffectTuning::HitSparkSize);
         sparks->SetTimes(EffectTuning::HitSparkTime, 0.1f);
+        // (a hit's sparks cool fast: yellow to red in their third of a second)
+        if (GRParticleShape("spark"))
+        {
+            sparks->SetTemperatures(2500.0f, -5000.0f);
+        }
     }
     const Vector3 back = travel.SquareSize() > 1e-6f ? -travel.Normalized() : VUp;
     const int n = toInt(EffectTuning::HitSparkCount * count);
@@ -745,8 +783,10 @@ void SparkBurst(Vector3Par pos, Vector3Par travel, float count)
 
 // A vehicle's armour where a round travelling `modelDir` (model space) strikes
 // it, in mm of steel: CfgGRArmor >> <its class, or the nearest base listed> >>
-// armor[] = {front, sides, rear, top}; else its config armour / 10.
-float FaceArmor(const EntityAI* vehicle, Vector3Par modelDir)
+// armor[] = {front, sides, rear, top}; else its config armour / 10. Against a
+// shaped charge (`heat`) its armorHeat[] where it has one (composite armour
+// stops a jet better than a rod).
+float FaceArmor(const EntityAI* vehicle, Vector3Par modelDir, bool heat = false)
 {
     const ParamEntry* table = Pars.FindEntry("CfgGRArmor");
     const ParamEntry* faces = nullptr;
@@ -757,6 +797,10 @@ float FaceArmor(const EntityAI* vehicle, Vector3Par modelDir)
         if (const ParamEntry* entry = table->FindEntry(cls->GetName()); entry && entry->FindEntry("armor"))
         {
             faces = entry->FindEntry("armor");
+            if (const ParamEntry* jet = entry->FindEntry("armorHeat"); heat && jet && jet->GetSize() >= 4)
+            {
+                faces = jet;
+            }
         }
         const char* base = cls->GetBaseName();
         cls = base && vehicles ? vehicles->GetClass(base) : nullptr;
@@ -947,9 +991,178 @@ bool TraceInside(Transport* vehicle, Vector3Par entry, Vector3Par dir, float dep
 }
 } // namespace
 
-float Poseidon::VehicleFaceArmor(const EntityAI* vehicle, Vector3Par modelDir)
+float Poseidon::VehicleFaceArmor(const EntityAI* vehicle, Vector3Par modelDir, bool heat)
 {
-    return FaceArmor(vehicle, modelDir);
+    return FaceArmor(vehicle, modelDir, heat);
+}
+
+bool Poseidon::IsShapedCharge(const AmmoType* ammo)
+{
+    if (!ammo)
+    {
+        return false;
+    }
+    const ParamEntry& par = ammo->GetParamEntry();
+    if (const ParamEntry* entry = par.FindEntry("shapedCharge"))
+    {
+        return static_cast<int>(*entry) != 0;
+    }
+    std::string name = static_cast<const char*>(ammo->GetName());
+    for (char& c : name)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return ammo->_simulation == AmmoShotMissile || ammo->_simulation == AmmoShotRocket ||
+           name.find("heat") != std::string::npos;
+}
+
+float Poseidon::RoundPenetration(const Shot* shot, const AmmoType* ammo)
+{
+    if (!ammo)
+    {
+        return 0;
+    }
+    const ParamEntry& par = ammo->GetParamEntry();
+    const ShotShell* shell = dyn_cast<const ShotShell>(shot);
+    // armourPenetration: mm of rolled steel at armourPenetrationRange metres;
+    // a rod's or a solid shot's falling off by armourPenetrationLoss of it a
+    // kilometre (the real round's drag, not the game's shells': theirs slow
+    // far faster), never under a fifth of it; a shaped charge's the same at
+    // any range, a high explosive's its burst's on contact
+    if (const ParamEntry* entry = par.FindEntry("armourPenetration"))
+    {
+        const float pen = *entry;
+        if (!shell || IsShapedCharge(ammo))
+        {
+            return pen;
+        }
+        const float range = par.FindEntry("armourPenetrationRange") ? static_cast<float>(par >> "armourPenetrationRange") : 0.0f;
+        const float loss = par.FindEntry("armourPenetrationLoss") ? static_cast<float>(par >> "armourPenetrationLoss") : 0.06f;
+        return pen * std::max(1 - loss * (shell->Travelled() - range) / 1000, 0.2f);
+    }
+    // (none given: as the components reckoned before)
+    const bool bullet = ammo->_simulation == AmmoShotBullet;
+    if (bullet && !ammo->explosive)
+    {
+        if (shell && shell->Penetration() > 0)
+        {
+            return shell->Penetration();
+        }
+        return par.FindEntry("penetration") ? static_cast<float>(par >> "penetration") : 0.0f;
+    }
+    if (IsShapedCharge(ammo))
+    {
+        return ammo->hit * 0.75f;
+    }
+    if (bullet)
+    {
+        return ammo->hit; // (a cannon's 20-30 mm)
+    }
+    if (ammo->_simulation == AmmoShotShell && ammo->hit >= 100)
+    {
+        return ammo->hit * 2.5f; // (a gun's sabot)
+    }
+    return ammo->hit * 0.1f; // (high explosive)
+}
+
+float Poseidon::OvermatchFactor(float pen, float armour)
+{
+    // (just through: a little spall; through twice the plate or more: all of it)
+    return std::clamp((pen - armour) / std::max(armour, 20.0f), 0.15f, 1.0f);
+}
+
+namespace
+{
+// (what weighs its round against armour: not a mine, a satchel or a bomb laid
+// against it, which do as ever)
+bool ArmourCounts(const AmmoType* ammo)
+{
+    return ammo && ammo->_simulation != AmmoShotMine && ammo->_simulation != AmmoShotTimeBomb &&
+           ammo->_simulation != AmmoShotPipeBomb;
+}
+
+bool IsAircraft(const EntityAI* vehicle)
+{
+    static const EntityType* air = VehicleTypes.New("Air");
+    return air && vehicle->GetType()->IsKindOf(air);
+}
+} // namespace
+
+Poseidon::ArmourGate Poseidon::DirectHitArmour(const EntityAI* vehicle, const Shot* shot, const AmmoType* ammo,
+                                               Vector3Par travel)
+{
+    ArmourGate gate;
+    if (!vehicle || dyn_cast<const Man>(vehicle) || !ArmourCounts(ammo) || travel.SquareSize() < 1e-6f)
+    {
+        return gate;
+    }
+    // (an aircraft's skin stops nothing: its armour a class of its own, every
+    // round through it, its damage by calibre, AircraftHitScale; Yev 11-22)
+    if (IsAircraft(vehicle))
+    {
+        gate.scale = 1;
+        gate.structural = ammo->explosive ? EffectTuning::AirHEStructural : EffectTuning::AirAPStructural;
+        return gate;
+    }
+    const float pen = RoundPenetration(shot, ammo);
+    const float armour = FaceArmor(vehicle, vehicle->DirectionWorldToModel(travel.Normalized()), IsShapedCharge(ammo));
+    if (pen <= armour)
+    {
+        gate.outsideOnly = true;
+        gate.scale = 1;
+    }
+    else
+    {
+        gate.scale = OvermatchFactor(pen, armour);
+        // an aircraft: a solid round makes a hole and little more unless it
+        // strikes something that matters (its hit points take it all); a
+        // burst tears it
+        if (IsAircraft(vehicle))
+        {
+            gate.scale = 1;
+            gate.structural = ammo->explosive ? EffectTuning::AirHEStructural : EffectTuning::AirAPStructural;
+        }
+    }
+    if (std::getenv("GPDBG_ARMOUR"))
+    {
+        LOG_INFO(AI, "GPDBG armour {}: {} {:.0f} mm against {:.0f} mm: {}", static_cast<const char*>(vehicle->GetDebugName()),
+                 static_cast<const char*>(ammo->GetName()), pen, armour,
+                 gate.outsideOnly ? "stopped" : "through");
+    }
+    return gate;
+}
+
+Poseidon::ArmourGate Poseidon::BlastArmour(const EntityAI* vehicle, const AmmoType* ammo, Vector3Par burst)
+{
+    ArmourGate gate;
+    if (!vehicle || dyn_cast<const Man>(vehicle) || !ArmourCounts(ammo) || !ammo->explosive || IsAircraft(vehicle))
+    {
+        return gate;
+    }
+    // its burst's reach: a high explosive's (blastPenetration, else a tenth of
+    // its indirect hit; falling off past its indirectHitRange as the square), a
+    // shaped charge's fragments little
+    float pen;
+    if (IsShapedCharge(ammo))
+    {
+        pen = ammo->indirectHit * 0.02f;
+    }
+    else
+    {
+        const ParamEntry& par = ammo->GetParamEntry();
+        pen = par.FindEntry("blastPenetration") ? static_cast<float>(par >> "blastPenetration") : ammo->indirectHit * 0.1f;
+    }
+    const float range = std::max(ammo->indirectHitRange, 0.1f);
+    const float d = std::max(vehicle->Position().Distance(burst) - vehicle->GetRadius() * 0.5f, 0.0f);
+    if (d > range)
+    {
+        pen *= Square(range / d);
+    }
+    Vector3 dir = vehicle->Position() - burst;
+    dir = dir.SquareSize() > 1e-6f ? dir.Normalized() : -VUp;
+    const float armour = FaceArmor(vehicle, vehicle->DirectionWorldToModel(dir));
+    gate.outsideOnly = pen <= armour;
+    return gate;
 }
 
 float ShotShell::EnergyFactor() const
@@ -1005,7 +1218,7 @@ bool ShotShell::WillPierce(Object* object) const
         return false;
     }
     // its face's armour against what it can go through now (as PassThrough)
-    return FaceArmor(ai, ai->DirectionWorldToModel(_speed.Normalized())) <= _penetration * EnergyFactor();
+    return FaceArmor(ai, ai->DirectionWorldToModel(_speed.Normalized())) <= RoundPenetration(this, Type());
 }
 
 bool ShotShell::PassThrough(Object* object, Vector3Par pos)
@@ -1025,7 +1238,7 @@ bool ShotShell::PassThrough(Object* object, Vector3Par pos)
     Vector3 dir = _speed.Normalized();
     const float armour = man ? EffectTuning::ManPenetration : FaceArmor(ai, ai->DirectionWorldToModel(dir));
     // what it can go through now: less as it slows (the air, what it went through)
-    float can = _penetration * EnergyFactor();
+    float can = man ? _penetration * EnergyFactor() : RoundPenetration(this, Type());
     if (armour > can)
     {
         return false;
@@ -1177,6 +1390,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                             size = EffectTuning::CannonFlashSize;
                         }
                         Explosion* explosion = new Explosion(nullptr, _parent, size);
+                        explosion->SetBig(BigBlast()); // (a heavy shell's: fire and smoke)
                         explosion->SetPosition(ePos);
                         GLOB_WORLD->AddAnimal(explosion);
                         GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
@@ -1200,10 +1414,23 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                     _piercing = dyn_cast<ShotBullet>(this) && WillPierce(struck);
                     NotePlayerImpact(_parent, pos);
                     GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type(), DamageFactor());
-                    // a hit on a tank's sight from outside
+                    // a hit on a tank's sight from outside; the mark the round
+                    // leaves where it struck, by its kind and weight, charred
+                    // where it struck a sight
                     if (Transport* vehicle = dyn_cast<Transport>(struck))
                     {
-                        vehicle->HitSights(pos, (position - Position()).Normalized(), Type()->hit * DamageFactor());
+                        const Vector3 travel = (position - Position()).Normalized();
+                        const bool sight = vehicle->HitSights(pos, travel, Type()->hit * DamageFactor());
+                        const Vector3 modelDir = vehicle->DirectionWorldToModel(travel);
+                        const float hit = Type()->hit;
+                        const int kind = dyn_cast<ShotBullet>(this) && hit < 15 ? HitDecals::Scuff
+                                         : hit < 100                             ? HitDecals::Gouge
+                                                                                 : HitDecals::Scorch;
+                        vehicle->AddHitMark(info.pos, modelDir, kind);
+                        if (sight)
+                        {
+                            vehicle->AddHitMark(info.pos, modelDir, HitDecals::Soot);
+                        }
                     }
                     if (dyn_cast<ShotBullet>(this))
                     {
@@ -1254,6 +1481,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                             size = EffectTuning::CannonFlashSize;
                         }
                         Explosion* explosion = new Explosion(nullptr, _parent, size);
+                        explosion->SetBig(BigBlast()); // (a heavy shell's: fire and smoke)
                         explosion->SetPosition(exploPos);
                         GLOB_WORLD->AddAnimal(explosion);
                         GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
@@ -1295,6 +1523,7 @@ void ShotShell::Simulate(float deltaT, SimulationImportance prec)
                            Type()->explosionScale;
                 }
                 Explosion* explosion = new Explosion(nullptr, _parent, size);
+                explosion->SetBig(BigBlast()); // (a heavy shell's: fire and smoke)
                 explosion->SetPosition(burst);
                 GLOB_WORLD->AddAnimal(explosion);
                 GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
@@ -1994,7 +2223,7 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
     // not yet up to speed: under 30 m/s the steering is off): held up on its
     // line, as the launch motor and the gunner's first corrections hold a
     // real one, rather than dropping first and climbing back after
-    if (!freeFall && _lock == Locked && speed[2] < 30)
+    if (!freeFall && (_lock == Locked || Type()->manualControl) && speed[2] < 30)
     {
         force += Vector3(0, 9.81f * mass, 0);
     }
@@ -2050,6 +2279,11 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                 GLOB_WORLD->AddAnimal(explosion);
                 GetNetworkManager().CreateVehicle(explosion, VLTAnimal, "", -1);
                 GLandscape->ExplosionDammage(_parent, this, info.object, pos, info.dirOut, Type());
+                // (its burst's scorch where it struck a vehicle)
+                if (Transport* vehicle = dyn_cast<Transport>(info.object.GetRef()))
+                {
+                    vehicle->AddHitMark(info.pos, vehicle->DirectionWorldToModel(Direction()), HitDecals::Scorch);
+                }
                 _delete = true;
 #if _ENABLE_CHEATS
                 if (this == GWorld->CameraOn() && _parent)
@@ -2172,7 +2406,9 @@ void Missile::Simulate(float deltaT, SimulationImportance prec)
                         _wobblePhase[0] = GRandGen.RandomValue() * 2 * H_PI;
                         _wobblePhase[1] = GRandGen.RandomValue() * 2 * H_PI;
                     }
-                    const float grow = std::min(1.0f, _flown);
+                    // (none off the rail: it grows in over its second second, the
+                    // gunner's first corrections made)
+                    const float grow = std::clamp(_flown - 1.0f, 0.0f, 1.0f);
                     const float across = 0.65f * std::sin(_flown * 0.7f * 2 * H_PI + _wobblePhase[0]) +
                                          0.35f * std::sin(_flown * 1.9f * 2 * H_PI + _wobblePhase[1]);
                     const float vertical = 0.3f * std::sin(_flown * 1.3f * 2 * H_PI + _wobblePhase[1]);
@@ -2243,7 +2479,14 @@ IlluminatingShell::IlluminatingShell(EntityAI* parent, const AmmoType* type)
         _timeToLive = _illumDelay + _burnTime;
     }
     _brightness = cls.FindEntry("lightBrightness") ? static_cast<float>(cls >> "lightBrightness") : 2.0f;
-    _litFriction = cls.FindEntry("litFriction") ? static_cast<float>(cls >> "litFriction") : -0.2f;
+    _litFriction = cls.FindEntry("litFriction") ? static_cast<float>(cls >> "litFriction") : -1.1f; // (about 3 m/s)
+    // (some of them spiral as they come down: a few metres across, a turn in 6 to 12 s)
+    if (GRandGen.RandomValue() < 0.45f)
+    {
+        _spiral = 1.0f + 2.5f * GRandGen.RandomValue();
+        _spiralTurn = (GRandGen.RandomValue() < 0.5f ? 1.0f : -1.0f) * 2 * H_PI / (6.0f + 6.0f * GRandGen.RandomValue());
+        _spiralAt = GRandGen.RandomValue() * 2 * H_PI;
+    }
     if (const ParamEntry* trail = cls.FindEntry("Smoke"))
     {
         _trail.Load(*trail);
@@ -2296,6 +2539,21 @@ void IlluminatingShell::Simulate(float deltaT, SimulationImportance prec)
             GWorld->AddScript(script);
             GWorld->SimulateScripts();
         }
+    }
+    // under its parachute (a parachute's slow fall, not a decoy's): drifting
+    // with the wind, and some of them swinging round as they come down
+    if (_light && _litFriction < -0.5f)
+    {
+        Vector3 horizontal = GLandscape ? GLandscape->GetWind() : VZero;
+        horizontal[1] = 0;
+        if (_spiral > 0)
+        {
+            _spiralAt += _spiralTurn * deltaT;
+            horizontal += Vector3(-std::sin(_spiralAt), 0, std::cos(_spiralAt)) * (_spiral * std::fabs(_spiralTurn));
+        }
+        const float k = std::min(deltaT * 1.5f, 1.0f);
+        _speed[0] += (horizontal[0] - _speed[0]) * k;
+        _speed[2] += (horizontal[2] - _speed[2]) * k;
     }
     float fade = GRandGen.PlusMinus(0.8, 0.2);
     if (_light)
@@ -2639,3 +2897,34 @@ void Poseidon::HitSparks(Vector3Par pos, Vector3Par travel, float count)
 {
     SparkBurst(pos, travel, count);
 }
+
+namespace Poseidon
+{
+// A heavy shell's burst (fire and smoke after the flash, not the flash alone):
+// artillery the campaign fires, or a mortar's or a howitzer's round (its class
+// or a base of it named for the mortar, the M198's M795); not a tank gun's HE
+bool Shot::BigBlast() const
+{
+    if (_bigBlast)
+    {
+        return true;
+    }
+    const ParamClass* ammo = (Pars >> "CfgAmmo").GetClassInterface();
+    const ParamClass* cls = Type()->GetParamEntry().GetClassInterface();
+    for (int guard = 0; cls && guard < 16; guard++)
+    {
+        std::string name = static_cast<const char*>(cls->GetName());
+        for (char& c : name)
+        {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        if (name.find("mortar") != std::string::npos || name.rfind("gr_m795", 0) == 0)
+        {
+            return true;
+        }
+        const char* base = cls->GetBaseName();
+        cls = base && ammo ? ammo->GetClass(base) : nullptr;
+    }
+    return false;
+}
+} // namespace Poseidon

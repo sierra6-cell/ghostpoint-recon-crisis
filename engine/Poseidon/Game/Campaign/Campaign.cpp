@@ -5629,8 +5629,7 @@ constexpr float FlareFirst = 4;     // s after we are seen
 constexpr float FlareCallIn = 30;   // s after we are seen
 constexpr int FlareCallsMax = 6;
 constexpr float FlareRange = 350;   // m a grenadier fires one at
-constexpr float FlareHeight = 130;  // m it bursts at
-constexpr float FlareFuse = 2;      // s to burst (IlluminatingShell: ILL_EXPL)
+constexpr float FlareHeight = 200;  // m it bursts at (the M583A1's: lit at the top of its arc)
 
 bool HasGrenadeLauncher(const EntityAI* ai)
 {
@@ -5657,9 +5656,9 @@ void LaunchFlare(EntityAI* owner, Vector3Par from, Pos over)
         LOG_WARN(Mission, "Campaign: no flare ammunition");
         return;
     }
-    // over them, FlareHeight up, as its fuse runs out
-    const Vector3 speed((over.x - from.X()) / FlareFuse, FlareHeight / FlareFuse + 9.8f * FlareFuse * 0.5f,
-                        (over.z - from.Z()) / FlareFuse);
+    // over them, FlareHeight up at the top of its arc (where it lights)
+    const float up = std::sqrt(2 * 9.8f * FlareHeight), rise = up / 9.8f;
+    const Vector3 speed((over.x - from.X()) / rise, up, (over.z - from.Z()) / rise);
     const Vector3 dir = speed.Normalized();
     Entity* shot = NewShot(owner, ammo, nullptr);
     shot->SetOrient(dir, std::fabs(dir.Y()) > 0.95f ? VForward : VUp);
@@ -7060,7 +7059,7 @@ void FireRound(Pos at, Round round, bool mortar)
         return;
     }
     const float ground = GLandscape->SurfaceYAboveWater(at.x, at.z);
-    const float height = round == Round::Illumination ? 250.f : round == Round::Smoke ? 40.f : 300.f;
+    const float height = round == Round::Illumination ? 650.f : round == Round::Smoke ? 40.f : 300.f;
     const Vector3 speed = round == Round::Illumination ? Vector3(0, 2, 0)
                           : round == Round::Smoke      ? Vector3(0, -40, 0)
                                                        : Vector3(4, -260, 0);
@@ -7069,6 +7068,17 @@ void FireRound(Pos at, Round round, bool mortar)
     shot->SetOrient(dir, std::fabs(dir.Y()) > 0.95f ? VForward : VUp);
     shot->SetSpeed(speed);
     shot->SetPosition(Vector3(at.x, ground + height, at.z));
+    // (an illumination round's candle: a 155 mm's, burning nearly two minutes,
+    // bright)
+    if (IlluminatingShell* candle = dynamic_cast<IlluminatingShell*>(shot); candle && round == Round::Illumination)
+    {
+        candle->SetCandle(110.0f, 3.5f);
+    }
+    // (the artillery's and the mortars' HE: a heavy shell's burst, fire and smoke)
+    if (Shot* fired = dynamic_cast<Shot*>(shot); fired && round == Round::HE)
+    {
+        fired->SetBigBlast(true);
+    }
     GLOB_WORLD->AddFastVehicle(shot);
 }
 

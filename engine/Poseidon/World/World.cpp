@@ -332,7 +332,7 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     camera.Adjust(GEngine);
 }
 
-void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
+void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs)
 {
     const ParamEntry& par = *vehicle->GetType()->_par;
     Camera& camera = *_scene.GetCamera();
@@ -418,11 +418,56 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     {
         dir = vehicle->Direction();
     }
+    // (the pilot's PNVS: on the nose, where its turret is slewed now)
+    if (pnvs)
+    {
+        const float cy = std::cos(_pnvsYaw), sy = std::sin(_pnvsYaw), cp = std::cos(_pnvsPitch), sp = std::sin(_pnvsPitch);
+        dir = vehicle->DirectionModelToWorld(Vector3(sy * cp, sp, cy * cp));
+        // (on top of the nose's sensor turret, as the real one sits on the
+        // TADS's, clear of the cockpit's frame: the outside model's highest
+        // point within 0.8 m of its nose, near its middle; Yev 11-22)
+        static const LODShape* lastShape = nullptr;
+        static Vector3 sensor;
+        const LODShape* lodShape = vehicle->GetShape();
+        if (lodShape != lastShape)
+        {
+            lastShape = lodShape;
+            sensor = Vector3(0, 0.3f, 0.5f * lodShape->Max().Z());
+            if (const Shape* outside = lodShape->NLevels() > 0 ? lodShape->Level(0) : nullptr)
+            {
+                float front = -FLT_MAX;
+                for (int i = 0; i < outside->NPos(); i++)
+                {
+                    front = std::max(front, outside->Pos(i).Z());
+                }
+                float top = -FLT_MAX, topZ = front;
+                for (int i = 0; i < outside->NPos(); i++)
+                {
+                    const Vector3& p = outside->Pos(i);
+                    if (p.Z() > front - 0.8f && std::fabs(p.X()) < 0.3f && p.Y() > top)
+                    {
+                        top = p.Y(), topZ = p.Z();
+                    }
+                }
+                if (top > -FLT_MAX)
+                {
+                    const Vector3 old = sensor;
+                    sensor = Vector3(0, top + 0.08f, std::min(topZ, front - 0.15f));
+                    LOG_INFO(AI, "PNVS: camera on the nose turret at {:.2f} {:.2f} {:.2f} (model), {:.2f} m from the old place",
+                             sensor.X(), sensor.Y(), sensor.Z(), (sensor - old).Size());
+                }
+            }
+        }
+        eye = vehicle->PositionModelToWorld(sensor);
+    }
     dir.Normalize();
     if (std::getenv("GPDBG_PIPEYE"))
     {
         LOG_INFO(AI, "GPDBG pip camera at {:.1f} {:.1f} {:.1f} looking {:.3f} {:.3f} {:.3f} (vehicle at {:.1f} {:.1f} {:.1f})", eye.X(),
                  eye.Y(), eye.Z(), dir.X(), dir.Y(), dir.Z(), vehicle->Position().X(), vehicle->Position().Y(), vehicle->Position().Z());
+        LOG_INFO(AI, "GPDBG main camera looking {:.3f} {:.3f} {:.3f}, vehicle {:.3f} {:.3f} {:.3f}, pnvs {:.3f} {:.3f}",
+                 camera.Direction().X(), camera.Direction().Y(), camera.Direction().Z(), vehicle->Direction().X(),
+                 vehicle->Direction().Y(), vehicle->Direction().Z(), _pnvsYaw, _pnvsPitch);
     }
     if (const ParamEntry* rect = par.FindEntry("pipScreenUV"); rect && rect->GetSize() >= 4)
     {
@@ -471,13 +516,18 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     }
     Matrix4 sight;
     sight.SetPosition(eye + dir * 1.5f);
-    sight.SetDirectionAndUp(dir, VUp);
+    // (the PNVS on the airframe: its picture rolls with it, as his view does)
+    sight.SetDirectionAndUp(dir, pnvs ? vehicle->DirectionUp() : VUp);
     float fov = 0.15f;
     if (const ParamEntry* entry = par.FindEntry("pipFov"))
     {
         fov = *entry;
     }
     fov /= vehicle->PipZoom();
+    if (pnvs)
+    {
+        fov = 0.364f; // (the PNVS: 40 by 30 degrees)
+    }
     // (how far its picture is drawn: pipDrawDistance, the A-10's Maverick 5 km)
     const float PipDrawDistance = par.FindEntry("pipDrawDistance") ? static_cast<float>(par >> "pipDrawDistance") : 2500.0f;
     const float savedObjectsZ = ENGINE_CONFIG.objectsZ;
@@ -490,6 +540,17 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
     // the thermal sight's picture, in its last mode
     const ParamEntry* optics = par.FindEntry("thermalOptics");
     int thermal = optics && static_cast<int>(*optics) ? _thermalMode : 0;
+    // (its gunner not the player, at night: his thermal sight on, white hot, as
+    // any gunner would have it; Yev 11-22, the AH-64s' gunners never used it)
+    if (optics && static_cast<int>(*optics) && !thermal && vehicle->GunnerUnit() && vehicle->GunnerUnit() != FocusOn() &&
+        _scene.MainLight() && _scene.MainLight()->NightEffect() > 0.3f)
+    {
+        thermal = 1;
+    }
+    if (pnvs)
+    {
+        thermal = 1; // (the PNVS: a FLIR alone, white hot)
+    }
     // (a sight of its own always thermal, in that mode: pipThermal, the CITV's)
     if (const ParamEntry* own = par.FindEntry("pipThermal"); own && static_cast<int>(*own) != 0)
     {
@@ -506,13 +567,21 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         // else the sight's)
         Color screen(1, 1, 1);
         const ParamEntry* color = par.FindEntry("pipThermalColor");
-        if (!color)
+        if (pnvs)
+        {
+            color = nullptr; // (the PNVS: green on the IHADSS, set below)
+        }
+        if (!color && !pnvs)
         {
             color = par.FindEntry("thermalColor");
         }
         if (color && color->GetSize() >= 3)
         {
             screen = Color((*color)[0], (*color)[1], (*color)[2]);
+        }
+        if (pnvs)
+        {
+            screen = Color(0.45f, 1.0f, 0.5f); // (green, as the IHADSS shows it)
         }
         GEngine->SetThermalScreen(screen);
         GEngine->SetThermal(thermal);
@@ -537,7 +606,10 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle)
         _scene.MainLightChanged();
     }
     // (the gunner's reticle on it, as his own sight shows it)
-    vehicle->DrawPipReticle();
+    if (!pnvs)
+    {
+        vehicle->DrawPipReticle();
+    }
     GEngine->FlushQueues();
     GEngine->CapturePip();
     _scopeSurroundingsPass = false;
@@ -938,6 +1010,117 @@ void World::UpdateMapScreen(EntityAI* vehicle, bool show)
     {
         std::swap(rect[0], rect[2]);
     }
+    // a US screen's blue force tracker: NATO symbols for our own (one for each
+    // gathering of a kind within 200 m: infantry, armour, aircraft,
+    // artillery) and the enemy our side knows of (its intel), the same way
+    {
+        std::vector<float> marks;
+        AICenter* ours = vehicle->GetTargetSide() == TWest ? GetWestCenter() : nullptr;
+        if (ours)
+        {
+            static const EntityType* air = VehicleTypes.New("Air");
+            static const EntityType* tank = VehicleTypes.New("Tank");
+            auto kindOf = [&](const EntityType* type) -> int
+            {
+                if (!type)
+                {
+                    return 0;
+                }
+                std::string name = static_cast<const char*>(type->GetName());
+                for (char& c : name)
+                {
+                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+                }
+                if (name.find("mortar") != std::string::npos || name.find("m252") != std::string::npos ||
+                    name.find("podnos") != std::string::npos || name.find("howitzer") != std::string::npos ||
+                    name.find("m198") != std::string::npos || name.find("d30") != std::string::npos)
+                {
+                    return 3;
+                }
+                if (air && type->IsKindOf(air))
+                {
+                    return 2;
+                }
+                return tank && type->IsKindOf(tank) ? 1 : 0;
+            };
+            struct Mark
+            {
+                float x, z;
+                int kind, side;
+            };
+            std::vector<Mark> found;
+            auto add = [&](float x, float z, int kind, int side)
+            {
+                for (const Mark& m : found)
+                {
+                    if (m.kind == kind && m.side == side && Square(m.x - x) + Square(m.z - z) < Square(200.0f))
+                    {
+                        return;
+                    }
+                }
+                found.push_back({x, z, kind, side});
+            };
+            std::vector<const EntityAI*> seen;
+            for (int g = 0; g < ours->NGroups(); g++)
+            {
+                const AIGroup* group = ours->GetGroup(g);
+                for (int i = 1; group && i <= MAX_UNITS_PER_GROUP; i++)
+                {
+                    const AIUnit* unit = group->UnitWithID(i);
+                    const EntityAI* in = unit ? unit->GetVehicle() : nullptr;
+                    if (!in || in == vehicle || in->IsDammageDestroyed() || std::find(seen.begin(), seen.end(), in) != seen.end())
+                    {
+                        continue;
+                    }
+                    seen.push_back(in);
+                    add(in->Position().X(), in->Position().Z(), kindOf(in->GetType()), 0);
+                }
+            }
+            for (int t = 0; t < ours->NTargets(); t++)
+            {
+                const AITargetInfo& info = ours->GetTarget(t);
+                if (info._destroyed || info._vanished || !ours->IsEnemy(info._side))
+                {
+                    continue;
+                }
+                add(info._pos.X(), info._pos.Z(), kindOf(info._type), 1);
+            }
+            for (const Mark& m : found)
+            {
+                const float mu = (m.x - _mapArea[0]) / (_mapArea[2] - _mapArea[0]);
+                const float mv = (m.z - _mapArea[1]) / (_mapArea[3] - _mapArea[1]);
+                if (mu < 0 || mv < 0 || mu > 1 || mv > 1 || marks.size() >= 4 * 32)
+                {
+                    continue;
+                }
+                marks.insert(marks.end(), {mu, mv, static_cast<float>(m.kind), static_cast<float>(m.side)});
+            }
+        }
+        // (the target locked, the Longbow's radar Hellfire's or the sight held
+        // on it: a box round it, Yev 11-22)
+        {
+            const EntityAI* locked = vehicle->SightTarget();
+            if (!locked)
+            {
+                const Target* t = vehicle->GetFireTarget();
+                locked = t ? t->idExact.GetLink() : nullptr;
+            }
+            if (locked && _mapArea[2] > _mapArea[0] && _mapArea[3] > _mapArea[1])
+            {
+                const float mu = (locked->Position().X() - _mapArea[0]) / (_mapArea[2] - _mapArea[0]);
+                const float mv = (locked->Position().Z() - _mapArea[1]) / (_mapArea[3] - _mapArea[1]);
+                if (mu >= 0 && mv >= 0 && mu <= 1 && mv <= 1)
+                {
+                    if (marks.size() >= 4 * 32)
+                    {
+                        marks.resize(4 * 31);
+                    }
+                    marks.insert(marks.end(), {mu, mv, 0.0f, 2.0f});
+                }
+            }
+        }
+        GEngine->SetMapMarks(marks.data(), static_cast<int>(marks.size() / 4));
+    }
     const Vector3 pos = vehicle->Position();
     const float u = std::clamp((pos.X() - _mapArea[0]) / (_mapArea[2] - _mapArea[0]), 0.0f, 1.0f);
     const float v = std::clamp((pos.Z() - _mapArea[1]) / (_mapArea[3] - _mapArea[1]), 0.0f, 1.0f);
@@ -974,7 +1157,9 @@ void World::ShakeFromShot(const EntityAI* shooter, const AmmoType* ammo)
     // strong as one round's, not piling up shot on shot: the Vulcan's)
     if (ammo->_simulation == AmmoShotBullet)
     {
-        _shake = std::max(_shake, amount * 0.2f);
+        // (a heavy machine gun, 12.7 mm and up, mounted: shaking his view
+        // as it hammers, Yev 11-22: the HMMWV M2's did not)
+        _shake = std::max(_shake, amount * (ammo->hit >= 12 ? 0.8f : 0.2f));
         return;
     }
     AddShake(amount);
@@ -1389,7 +1574,24 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 }
                 _showMap = false;
             }
-            if (input.GetActionToDo(UAOptics))
+            // (the AH-64's pilot: the optics key his helmet sight's symbology,
+            // over his own view, not a sight to look through: config pilotIhadss)
+            const EntityAI* flown = FocusOn() ? FocusOn()->GetVehicle() : nullptr;
+            const ParamEntry* ihadss = flown ? flown->GetType()->_par->FindEntry("pilotIhadss") : nullptr;
+            const bool ihadssPilot = ihadss && static_cast<int>(*ihadss) > 0 && flown->PilotUnit() == FocusOn();
+            _ihadssPilot = ihadssPilot;
+            if (!ihadssPilot)
+            {
+                _ihadss = false;
+                _pnvs = false;
+            }
+            if (ihadssPilot && input.GetActionToDo(UAOptics))
+            {
+                _ihadss = !_ihadss;
+                _camTypeMain = _cameraExternal ? CamExternal : CamInternal;
+                _showMap = false;
+            }
+            else if (input.GetActionToDo(UAOptics))
             {
                 if (_camTypeMain == CamGunner && !_showMap)
                 {
@@ -1621,6 +1823,13 @@ void World::Simulate(float deltaT, bool& enableDraw)
             {
                 _thermalAvailable = false;
                 _camFOV[CamGunner] = _camFOVWanted[CamGunner] = EffectTuning::AuxSightFov;
+            }
+            // (the commander's sight no FLIR of its own: commanderThermal=0, the M1A1's
+            // binoculars, which he can put the goggles to)
+            if (gasOf && person && person == gasOf->Commander() && par)
+            {
+                if (const ParamEntry* own = par->FindEntry("commanderThermal"); own && !static_cast<int>(*own))
+                    _thermalAvailable = false;
             }
             if (const char* forced = std::getenv("GP_TEST_THERMAL"))
             {
@@ -2200,7 +2409,22 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 const EntityAI* sightOwner = _camType == CamGunner ? dyn_cast<EntityAI, Object>(cameraVehicle.GetLink()) : nullptr;
                 const ParamEntry* optics = sightOwner ? sightOwner->GetType()->_par->FindEntry("ViewOptics") : nullptr;
                 const ParamEntry* discrete = optics ? optics->FindEntry("discreteZoom") : nullptr;
-                if (discrete && static_cast<int>(*discrete) != 0 && cameraVehicle->IsContinuous(_camType))
+                // a soldier on an unmagnified sight (iron sights, a red dot): its
+                // own field, closer with the right mouse button held, as far as
+                // ArmA's go (WeaponHandling::IronSightZoomCap)
+                const Man* sighting = _camType == CamGunner ? dyn_cast<const Man, Object>(cameraVehicle.GetLink()) : nullptr;
+                const int sightWeapon = sighting ? sighting->SelectedWeapon() : -1;
+                const MuzzleType* sightMuzzle = sightWeapon >= 0 && sightWeapon < sighting->NMagazineSlots()
+                                                    ? sighting->GetMagazineSlot(sightWeapon)._muzzle
+                                                    : nullptr;
+                if (sightMuzzle && sightMuzzle->_opticsZoomMin > WeaponHandling::ScopeZoomMax && !sighting->BinocularSelected())
+                {
+                    _camFOVWanted[_camType] = input.GetAction(UALockTarget) > 0 ? WeaponHandling::IronSightZoomCap
+                                                                                 : sightMuzzle->_opticsZoomMax;
+                    cameraVehicle->LimitVirtual(_camType, _camHeadingWanted[_camType], _camDiveWanted[_camType],
+                                                _camFOVWanted[_camType]);
+                }
+                else if (discrete && static_cast<int>(*discrete) != 0 && cameraVehicle->IsContinuous(_camType))
                 {
                     const bool in = input.GetActionToDo(UAZoomIn), out = input.GetActionToDo(UAZoomOut);
                     // (a fixed day sight with a night channel, the T-72B's: its field
@@ -2537,14 +2761,34 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     rate = std::max(1.0f, static_cast<float>(*entry));
                 }
                 const float now = Glob.uiTime.toFloat();
+                // the pilot's PNVS turret slewed after where he looks, 120
+                // degrees a second, as far as it turns (90 degrees either
+                // side, 20 up, 45 down)
+                const bool pnvs = PnvsOn();
+                if (pnvs)
+                {
+                    const float dt = _pnvsLast >= 0 && now > _pnvsLast ? std::min(now - _pnvsLast, 0.1f) : 0.0f;
+                    _pnvsLast = now;
+                    const Vector3 look = vehicle->DirectionWorldToModel(_scene.GetCamera()->Direction());
+                    const float wantYaw = std::clamp(std::atan2(look.X(), look.Z()), -0.5f * H_PI, 0.5f * H_PI);
+                    const float wantPitch = std::clamp(std::asin(std::clamp(look.Y(), -1.0f, 1.0f)), -45.0f * H_PI / 180,
+                                                       20.0f * H_PI / 180);
+                    const float step = 120.0f * H_PI / 180 * dt;
+                    _pnvsYaw += std::clamp(wantYaw - _pnvsYaw, -step, step);
+                    _pnvsPitch += std::clamp(wantPitch - _pnvsPitch, -step, step);
+                }
+                else
+                {
+                    _pnvsLast = -1;
+                }
                 if (!vehicle->ScreensPowered() || !vehicle->PipSightWorks())
                 {
                     GEngine->BlankPip(); // (dark till its power is on; its sight shot away)
                 }
-                else if (now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
+                else if (pnvs || now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
                 {
                     _pipLastDrawn = now;
-                    DrawPipScreen(camInsideVehicle, vehicle);
+                    DrawPipScreen(camInsideVehicle, vehicle, pnvs);
                 }
             }
             GEngine->SetPipScreen(show ? _pipScreenTexture.GetRef() : nullptr);

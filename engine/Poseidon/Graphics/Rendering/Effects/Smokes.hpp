@@ -25,6 +25,8 @@ class Smoke: public Vehicle
 	float _fadeValue;
 	float _fadeIn,_fadeInTime,_fadeInInv;
 	float _fadeOut,_fadeOutTime,_fadeOutInv;
+	float _born = 0; // (Glob.time it was made: its flipbook's frame by its age)
+	float _life0 = 0; // (its time to live as it was made)
 
 	public:
 	Smoke( LODShapeWithShadow *shape, VehicleNonAIType *type, float duration, float loopedDuration=0 );
@@ -47,7 +49,8 @@ class Smoke: public Vehicle
 	}
 	void SetAlpha( float alpha ) {_alpha=alpha;}
 	void SetSpeed( Vector3Par speed ){_speed=speed;}
-	void SetTimeToLive( float time ){_timeToLive=time;}
+	void SetTimeToLive( float time ){_timeToLive=time;_life0=time;}
+	float FlipbookPhase() const override;
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 
 	bool IsAnimated( int level ) const override; // appearence changed with Animate
@@ -106,6 +109,8 @@ class Cloudlet: public Smoke
 	Cloudlet( LODShapeWithShadow *shape, float duration, float loopedDuration=0 );
 
 	void SetGrowFrom( float fraction ) {_growFrom=fraction;}
+	void ScaleSize( float k ) {_size*=k;}
+	float Size() const {return _size;}
 	void SetClipCoef( float coef ) {_clipCoef=coef;}
 	void SetGrowUp( float growUp, float size )
 	{
@@ -126,7 +131,16 @@ class Cloudlet: public Smoke
 		_xFriction=xF,_zFriction=zF; // deceleration until speed0
 	}
 	void SetColor(ColorVal color) {_cloudletColor = color;}
+	// (a flame put exactly where it is wanted: never thinned or enlarged, KeepPuff;
+	// its sheet leaning along `lean`, world space, not standing up)
+	bool _exact = false;
+	Vector3 _lean = VZero;
+	void SetExact(bool exact) {_exact = exact;}
+	bool Exact() const {return _exact;}
+	void SetLean(Vector3Par lean) {_lean = lean;}
+	bool FlameLean(Vector3& lean) const override { lean = _lean; return _lean.SquareSize() > 1e-6f; }
 	void SetTemperature(float t, float dt, CloudletTTable *table);
+	bool DrawsAsPuff() const override {return true;}
 	// FLIR: as hot as its temperature (a flame fresh 1, smoke none), a fire's
 	// flames always hot
 	float ThermalHeat() const override;
@@ -152,6 +166,13 @@ class Cloudlet: public Smoke
 	// basic element from which smoke trails are built
 	USE_FAST_ALLOCATOR;
 };
+
+// A mod's own particle model (CfgGRParticles >> key: "spark"), loaded once; none
+// when the mod has none
+LODShapeWithShadow *GRParticleShape( const char *key );
+// The colour of the dust a wheel, a track or a rotor raises at `pos`: the ground's
+// own (its texture's), dulled toward dry earth (grass gives a brownish, not a green, cloud)
+Color GroundDustColor( Vector3Par pos );
 
 class CloudletSource: public SerializeClass
 {
@@ -227,6 +248,8 @@ class CloudletSource: public SerializeClass
 	float GetMaxYSpeed() const {return _cloudletMaxYSpeed;}
 	// cloudlets keep the colour set by SetColor all their life
 	void ResetTemperatureTable();
+	// (a table of its own: the colour by temperature, a spark's cooling)
+	void SetTemperatureTable( CloudletTTable *table ) {_cloudletTTable=table;}
 	// the temperature (on the loaded table) cloudlets are born at, and its change per second
 	void SetTemperatures( float initT, float deltaT ) {_cloudletInitT=initT; _cloudletDeltaT=deltaT;}
 
@@ -342,6 +365,11 @@ class SmokeSource: public CloudletSource
 		Vector3Par pos, Vector3Par speed, float deltaT, SimulationImportance prec
 	);
 
+	// (its puffs' own rise, m/s, and how far their sideways scatter goes, 1
+	// as it was: a wreck's smoke rising slowly in one column, its puffs
+	// overlapping rather than flying apart into clumps)
+	void SetRise(float up, float spread) {_speed[1] = up; _spread = spread;}
+	float _spread = 1;
 	void SetSourceSize(float sourceSize)
 	{
 		_sourceSize = sourceSize;
@@ -453,6 +481,10 @@ class Explosion: public Vehicle
 	typedef Vehicle base;
 
 	float _exSize;
+	bool _big = false; // (a heavy shell's: its flash turning into fire and smoke)
+	public:
+	void SetBig( bool big ) {_big=big;}
+	private:
 	WeaponCloudsSource _fire;
 	bool _coreDone = false; // the flash's core drawn (and the flash lifted off the ground)
 	bool _soundDone;

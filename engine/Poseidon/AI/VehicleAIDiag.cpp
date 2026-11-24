@@ -805,7 +805,7 @@ void EntityAI::GetMaterial(TLMaterial& mat, int index) const
             {
                 // dammaged material
                 float dammage = GetHitCont(*hits[i]);
-                float brightFactor = 1 - dammage * 0.85;
+                float brightFactor = CharBrightness(dammage);
                 Color color(brightFactor, brightFactor, brightFactor);
 
 #if _ENABLE_CHEATS

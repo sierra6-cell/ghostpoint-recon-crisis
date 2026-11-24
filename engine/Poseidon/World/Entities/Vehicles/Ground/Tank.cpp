@@ -244,7 +244,7 @@ void Tank::LimitCursorHard(CameraType camType, Vector3& dir) const
                 saturate(relDir[1], minY, maxY);
                 dir = DirectionModelToWorld(relDir);
             }
-            else if (person == _gunner && Type()->_highAngle)
+            else if (person == _gunner && LaidByRange())
             {
                 // (a mortar: his sight looks level, the tube laid by the range)
                 Vector3 relDir = DirectionWorldToModel(dir);
@@ -290,7 +290,7 @@ void Tank::LimitCursorHard(CameraType camType, Vector3& dir) const
 
 float Tank::MortarSplashIn() const
 {
-    return Type()->_highAngle && _splashAt >= 0 ? _splashAt - Glob.time.toFloat() : -1000;
+    return LaidByRange() && _splashAt >= 0 ? _splashAt - Glob.time.toFloat() : -1000;
 }
 
 // (the M1s' cupola sight, turned in: under its M2's line, out of the gun's way)
@@ -336,7 +336,7 @@ Matrix4 Tank::InsideCamera(CameraType camType) const
     }
     Matrix4 transf = base::InsideCamera(camType);
     // (a mortar's sight: on the tube, but kept level as it elevates)
-    if (camType == CamGunner && Type()->_highAngle)
+    if (camType == CamGunner && LaidByRange())
     {
         Vector3 dir = transf.Direction();
         dir[1] = 0;
@@ -894,6 +894,18 @@ bool Tank::CommanderHasTurret() const
     return GunnerLoading() && Commander() && !Commander()->IsDammageDestroyed();
 }
 
+float Tank::OpticsSight() const
+{
+    float sight = base::OpticsSight();
+    if (Type()->_irGunner && _irHit[1] >= 1 && GScene && GScene->MainLight())
+    {
+        // (an active-IR channel unlit: about half as far and half as sure by
+        // full night)
+        sight *= 1.0f - 0.55f * std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
+    }
+    return sight;
+}
+
 float Tank::EyeSight() const
 {
     // (the commander at the gun, his gunner loading: less time to look about)
@@ -1271,9 +1283,10 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
         _rpmWanted = 0;
     }
 
-    if (
-        // tank is going to explode
-        GetHit(Type()->_engineHit) >= 0.9f || GetHit(Type()->_hullHit) >= 0.9f)
+    // tank is going to explode (one with its own components, the T-72's: not
+    // for its engine alone, wrecked and maybe burning on the deck, the tank
+    // stopped but not lost; its ammunition or fuel inside decide that)
+    if ((Type()->_components.empty() && GetHit(Type()->_engineHit) >= 0.9f) || GetHit(Type()->_hullHit) >= 0.9f)
     {
         if (IsLocal() && _explosionTime > Glob.time + 60)
         {
@@ -1877,7 +1890,7 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
                 saturateMin(rDensity, 1);
                 float dustColor = dSoft * 8;
                 saturate(dustColor, 0, 1);
-                Color color = Color(0.51f, 0.46f, 0.33f) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
+                Color color = GroundDustColor(lPos) * dustColor + Color(0.5f, 0.5f, 0.5f) * (1 - dustColor);
                 _leftDust.SetColor(color);
                 _rightDust.SetColor(color);
                 if (lDensity > 0.2f)
@@ -2128,6 +2141,58 @@ void Tank::Animate(int level)
             type->_barrelRecoil.TransformOver(_shape, Matrix4(MTranslation, bore * (-back * type->_barrelRecoilDistance)),
                                               level);
         }
+    }
+    // a howitzer's breech: back with the barrel, held there after the barrel
+    // has run out again, then forward
+    if (drawnLevel && type->_hasBreech && type->_breech.GetSelection(level) >= 0)
+    {
+        const float T = type->_barrelRecoilTime, since = Glob.uiTime - _barrelRecoilStart;
+        const float hold = 0.25f * T + type->_breechHold;
+        float back = 0;
+        if (since >= 0 && since < 0.25f * T)
+        {
+            back = since / (0.25f * T);
+        }
+        else if (since >= 0.25f * T && since < hold)
+        {
+            back = 1;
+        }
+        else if (since >= hold && since < hold + type->_breechReturn)
+        {
+            back = 1 - (since - hold) / type->_breechReturn;
+        }
+        if (back > 0)
+        {
+            const Vector3 bore = GunTurretTransform().Rotate(type->_gunDir);
+            shape->SaveOriginalPos();
+            type->_breech.TransformOver(_shape, Matrix4(MTranslation, bore * (-back * type->_barrelRecoilDistance)), level);
+        }
+    }
+    // its pistons, each turned about its own end to lie on the line between
+    // them (the inner, on the gun's frame, already elevated with it)
+    if (drawnLevel && type->_hasPistons && type->_pistonInner.GetSelection(level) >= 0)
+    {
+        const Matrix4 turret = TurretTransform(), gun = GunTurretTransform();
+        const Matrix4 toTurret = turret.InverseScaled();
+        const Vector3 inner = type->_pistonInnerAxis, outer = type->_pistonOuterAxis;
+        const Vector3 innerNow = toTurret.FastTransform(gun.FastTransform(inner)); // (turret space)
+        const Vector3 rest = outer - inner, now = outer - innerNow;
+        // (the inner's own direction now: the rest line turned with the gun)
+        const Vector3 innerDir = toTurret.Rotate(gun.Rotate(rest));
+        auto turnFor = [&](Vector3Par from, Vector3Par to)
+        {
+            // (the turn about the turret's x axis taking `from` onto `to`)
+            const float a = std::atan2(to.Y(), to.Z()) - std::atan2(from.Y(), from.Z());
+            return (Matrix3(MRotationX, -a) * from).Distance2(to) < (Matrix3(MRotationX, a) * from).Distance2(to)
+                       ? -a
+                       : a;
+        };
+        const float outerTurn = turnFor(rest, now), innerTurn = turnFor(innerDir, now);
+        auto about = [&](Vector3Par p, float angle)
+        { return turret * Matrix4(MTranslation, p) * Matrix4(MRotationX, angle) * Matrix4(MTranslation, -p) * toTurret; };
+        shape->SaveOriginalPos();
+        type->_pistonOuter.TransformOver(_shape, about(outer, outerTurn), level);
+        type->_pistonInner.TransformOver(_shape, about(innerNow, innerTurn), level);
     }
     // the commander's machine gun's barrel back and forward with each shot (the M2's)
     if (drawnLevel && type->_comBarrelDistance > 0 && type->_comBarrel.GetSelection(level) >= 0)

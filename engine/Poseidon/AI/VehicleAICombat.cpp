@@ -128,7 +128,7 @@ float EntityAI::LocalHit(Vector3Par pos, float val, float valRange)
     Shape* hitShape = _shape->HitpointsLevel();
     if (!hitShape)
     {
-        return 1;
+        return GDammageScope.outsideOnly ? 0.0f : GDammageScope.structural;
     }
 
     Animate(_shape->FindHitpoints());
@@ -148,6 +148,11 @@ float EntityAI::LocalHit(Vector3Par pos, float val, float valRange)
     {
         const HitPoint& hit = *hitpoints[i];
         int index = hit.GetSelection();
+        // (a round stopped by the armour: only what is on the outside)
+        if (GDammageScope.outsideOnly && !OutsideHitPoint(i))
+        {
+            continue;
+        }
         if (index >= 0)
         {
             const NamedSelection& sel = hitShape->NamedSel(index);
@@ -166,7 +171,8 @@ float EntityAI::LocalHit(Vector3Par pos, float val, float valRange)
         }
     }
     Deanimate(_shape->FindHitpoints());
-    return GetType()->GetStructuralDammageCoef();
+    // (its structure's share: none of a round its armour stopped)
+    return GDammageScope.outsideOnly ? 0.0f : GetType()->GetStructuralDammageCoef() * GDammageScope.structural;
 }
 
 static bool FindCeaseFireInRadio(RadioChannel& radio, AIUnit* to)
@@ -972,6 +978,13 @@ void EntityAI::SimulateWeaponActivity(float deltaT, SimulationImportance prec)
         {
             LaseRange();
         }
+    }
+    // a howitzer's gunner in his sight: the lights key to his direct-fire
+    // telescope and back to his panoramic sight
+    if (unit && unit == GunnerUnit() && GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this &&
+        !GWorld->GetCameraEffect() && HasDirectTelescope() && InputSubsystem::Instance().GetActionToDo(UAHeadlights))
+    {
+        ToggleDirectTelescope();
     }
     if (unit && unit == CommanderUnit() && !unit->IsInCargo() && !GWorld->GetCameraEffect())
     {
@@ -2147,7 +2160,15 @@ bool EntityAI::FireShell(int weapon, Vector3Par offset, Vector3Par direction, Ta
         {
             const Camera& cam = *GScene->GetCamera();
             const Vector3 muzzle = PositionModelToWorld(offset);
-            const Vector3 eye = cam.Position(), sight = cam.Direction();
+            const Vector3 eye = cam.Position();
+            Vector3 sight = cam.Direction();
+            // (a lowered reticle's aiming mark, the T-55's: its line below the axis)
+            float plateRange = 0, plateDrop = 0;
+            const bool plate = PlateSight(plateRange, plateDrop);
+            if (plate)
+            {
+                sight = (sight * std::cos(plateDrop) - cam.DirectionUp() * std::sin(plateDrop)).Normalized();
+            }
             const float m[3] = {muzzle.X(), muzzle.Y(), muzzle.Z()};
             const float e[3] = {eye.X(), eye.Y(), eye.Z()};
             const float s[3] = {sight.X(), sight.Y(), sight.Z()};
@@ -2297,13 +2318,21 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
     // A gun with sights set for range (its gunner's view: a static gun's leaf
     // sight, Transport::SightRangeFor) likewise.
     if (QIsManual() && GWorld->CameraOn() == this && GWorld->GetCameraType() == CamGunner && slot._weapon &&
-        (slot._weapon->_handheld || SightRangeFor(slot._weapon) > 0) && GScene && GScene->GetCamera())
+        (slot._weapon->_handheld || SightRangeFor(slot._weapon) > 0 || [&] { float r, a; return PlateSight(r, a); }()) && GScene && GScene->GetCamera())
     {
         if (const ShotShell* round = dyn_cast<ShotShell>(shell))
         {
             const Camera& cam = *GScene->GetCamera();
             const Vector3 muzzle = PositionModelToWorld(offset);
-            const Vector3 eye = cam.Position(), sight = cam.Direction();
+            const Vector3 eye = cam.Position();
+            Vector3 sight = cam.Direction();
+            // (a lowered reticle's aiming mark, the T-55's: its line below the axis)
+            float plateRange = 0, plateDrop = 0;
+            const bool plate = PlateSight(plateRange, plateDrop);
+            if (plate)
+            {
+                sight = (sight * std::cos(plateDrop) - cam.DirectionUp() * std::sin(plateDrop)).Normalized();
+            }
             const float m[3] = {muzzle.X(), muzzle.Y(), muzzle.Z()};
             const float e[3] = {eye.X(), eye.Y(), eye.Z()};
             const float s[3] = {sight.X(), sight.Y(), sight.Z()};
@@ -2315,6 +2344,10 @@ bool EntityAI::FireMGun(int weapon, Vector3Par offset, Vector3Par direction, Tar
             if (const float set = SightRangeFor(slot._weapon); set > 0)
             {
                 range = set;
+            }
+            if (plate)
+            {
+                range = plateRange;
             }
             // (a magazine of other rounds, subsonic ones, with the sights still
             // set for the weapon's regular rounds: zeroAs; theirs fall short)

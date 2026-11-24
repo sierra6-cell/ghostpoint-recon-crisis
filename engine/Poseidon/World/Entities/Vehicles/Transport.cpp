@@ -2273,6 +2273,97 @@ void TransportType::InitShape()
         }
     }
 
+    // a cockpit's map box (mapScreen: the OH-58's, the AH-64D's): the marks
+    // modelled lying on it (the aircraft's, the others), faces of its texture
+    // smaller than the screen's own, lifted 1 mm off it toward the eye; on
+    // its plane they flickered through the map
+    auto Lower = [](std::string text)
+    {
+        for (char& c : text)
+        {
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        }
+        return text;
+    };
+    if (const ParamEntry* screen = _par->FindEntry("mapScreen"))
+    {
+        std::string name = Lower(static_cast<const char*>(RString(*screen)));
+        for (int level = 0; level < _shape->NLevels(); level++)
+        {
+            Shape* s = _shape->Level(level);
+            if (!s)
+            {
+                continue;
+            }
+            auto onScreen = [&](const Poly& face)
+            {
+                const Texture* t = face.GetTexture();
+                if (!t || face.N() < 3)
+                {
+                    return false;
+                }
+                const std::string tn = Lower(static_cast<const char*>(t->Name()));
+                return tn.size() >= name.size() && tn.compare(tn.size() - name.size(), name.size(), name) == 0;
+            };
+            auto area = [&](const Poly& face)
+            {
+                float a = 0;
+                for (int k = 1; k + 1 < face.N(); k++)
+                {
+                    a += (s->Pos(face.GetVertex(k)) - s->Pos(face.GetVertex(0)))
+                             .CrossProduct(s->Pos(face.GetVertex(k + 1)) - s->Pos(face.GetVertex(0)))
+                             .Size() *
+                         0.5f;
+                }
+                return a;
+            };
+            float biggest = 0;
+            for (Offset o = s->BeginFaces(); o < s->EndFaces(); s->NextFace(o))
+            {
+                if (onScreen(s->Face(o)))
+                {
+                    biggest = std::max(biggest, area(s->Face(o)));
+                }
+            }
+            std::vector<bool> lifted(s->NPos(), false);
+            const bool smooth = s->NNorm() == s->NPos();
+            int marks = 0;
+            for (Offset o = s->BeginFaces(); o < s->EndFaces(); s->NextFace(o))
+            {
+                const Poly& face = s->Face(o);
+                if (!onScreen(face) || area(face) >= 0.5f * biggest)
+                {
+                    continue;
+                }
+                Vector3 n = (s->Pos(face.GetVertex(1)) - s->Pos(face.GetVertex(0)))
+                                .CrossProduct(s->Pos(face.GetVertex(2)) - s->Pos(face.GetVertex(0)));
+                if (smooth && n * s->Norm(face.GetVertex(0)) < 0)
+                {
+                    n = -n; // (the side it is seen from: its vertices' normals')
+                }
+                if (n.SquareSize() < 1e-12f)
+                {
+                    continue;
+                }
+                n.Normalize();
+                for (int k = 0; k < face.N(); k++)
+                {
+                    const int v = face.GetVertex(k);
+                    if (!lifted[v])
+                    {
+                        lifted[v] = true;
+                        s->SetPos(v) = s->Pos(v) + n * 0.001f;
+                    }
+                }
+                marks++;
+            }
+            if (marks > 0)
+            {
+                LOG_INFO(AI, "{}: {} marks on its map screen lifted (LOD {})", static_cast<const char*>(GetName()), marks, level);
+            }
+        }
+    }
+
     Shape* memory = _shape->MemoryLevel();
     if (memory)
     {

@@ -1672,7 +1672,8 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                 }
                 if (nearest)
                 {
-                    SetCursorDirection((nearest->Position() + VUp * 1.2f - eye).Normalized());
+                    const EntityAI* aimed = dyn_cast<const EntityAI>(nearest);
+                    SetCursorDirection(((aimed ? aimed->AimingPosition() : nearest->Position() + VUp * 1.2f) - eye).Normalized());
                     if (std::getenv("GPDBG_SHELLPATH"))
                     {
                         LOG_INFO(AI, "GPDBG target {:.3f} at {:.2f} {:.2f} {:.2f}", Glob.time.toFloat(),
@@ -1694,10 +1695,24 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
             if (transport && transport->SightTracking() && GScene && GScene->GetCamera())
             {
                 Vector3 held = GetCursorDirection();
+                // (a pilot's own seeker locked, the A-10's Maverick: his aircraft
+                // left to him, not turned after it; the seeker held on the
+                // target within its gimbals, beyond them it loses it and is
+                // back on the boresight)
+                const bool seekerOnly = unit == vehicle->PilotUnit() && transport->SeekerGimbal() > 0;
+                const Vector3 before = held;
                 if (transport->TrackSight(GScene->GetCamera()->Position(), held))
                 {
-                    SetCursorDirection(held);
+                    if (!seekerOnly)
+                    {
+                        SetCursorDirection(held);
+                    }
+                    else if (held.DotProduct(transport->Direction()) < std::cos(transport->SeekerGimbal()))
+                    {
+                        transport->ReleaseSight("Lock lost");
+                    }
                 }
+                (void)before;
             }
             Vector3 weaponDir = GetCursorDirection();
             // (held on a point: a gun laid above it by its rounds' drop there, as
@@ -1776,8 +1791,13 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
     if (input.GetActionToDo(UANightVision))
     {
         Person* person = unit->GetPerson();
+        // (the AH-64's pilot: his PNVS's picture, in its box over his view)
+        if (GWorld->IhadssPilot() && GWorld->GetCameraType() != CamGunner)
+        {
+            GWorld->TogglePnvs();
+        }
         // (through a thermal sight: off, white hot, black hot)
-        if (GWorld->ThermalAvailable())
+        else if (GWorld->ThermalAvailable())
         {
             GWorld->CycleThermal();
         }

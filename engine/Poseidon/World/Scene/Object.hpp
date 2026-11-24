@@ -227,6 +227,30 @@ class ObjectShapeType: public RefCountWithLinks
 	void ReleaseLoadRef();
 };
 
+// The damage being done now to an armoured vehicle (Landscape::ExplosionDammage,
+// round its DirectDammage / IndirectDammage): the share of it its structure
+// (its total damage) takes, and whether a round that did not go through its
+// armour reaches only the parts on its outside (EntityAI::OutsideHitPoint)
+struct DammageScope
+{
+	float structural = 1;
+	bool outsideOnly = false;
+};
+extern DammageScope GDammageScope;
+// (set for one damage, restored after)
+class DammageScopeGuard
+{
+	DammageScope _saved;
+
+	public:
+	DammageScopeGuard(float structural, bool outsideOnly): _saved(GDammageScope)
+	{
+		GDammageScope.structural = structural;
+		GDammageScope.outsideOnly = outsideOnly;
+	}
+	~DammageScopeGuard() {GDammageScope = _saved;}
+};
+
 // Object is the interface and default implementation of any object present in Landscape.
 class Object: public NetworkObject, public FrameBase, public IAnimator
 {
@@ -405,6 +429,13 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 
 	// Draw object as billboard (particle)
 	void DrawDecal( int level, ClipFlags clipFlags, const FrameBase &pos );
+	// (a puff of smoke, dust or flame: its billboard turned its own way and lit
+	// from above, faded as the camera comes into it)
+	virtual bool DrawsAsPuff() const {return false;}
+	// (how far through its life it is, 0 to 1: a flipbook's frame; a negative none)
+	virtual float FlipbookPhase() const {return 0;}
+	// (a flame sheet leaning its way, world space; false: standing up)
+	virtual bool FlameLean(Vector3& lean) const {return false;}
 	// Draw object as 2D layer. Only simple rectangles are allowed in 2D layers.
 	void Draw2D( int level );
 	// Draw given shape as 2D layer. Only simple rectangles are allowed in 2D layers.
@@ -413,7 +444,9 @@ class Object: public NetworkObject, public FrameBase, public IAnimator
 	// viewports) instead of being stretched to fill the full width. Used by the optic
 	// overlays (binocular / scope / gunsight); the lateral strips it leaves are filled
 	// by DrawWidescreenPillarbox. Default false keeps the full-width fill (cinema border).
-	static void Draw2D( LODShape *lShape, int lod, PackedColor cColor, bool preserveAspect4x3 = false, bool selfLit = false );
+	// (`scale`: the picture larger about the screen's middle, a sight zoomed past the
+	// field it was painted for)
+	static void Draw2D( LODShape *lShape, int lod, PackedColor cColor, bool preserveAspect4x3 = false, bool selfLit = false, float scale = 1 );
 
 	// Paint solid-black pillarbox bars outside the central 4:3 area for
 	// 4:3-authored overlays. By default this is gated to gameplay so menu

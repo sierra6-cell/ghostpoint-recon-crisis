@@ -13,6 +13,7 @@
 // centre (where the round goes, zeroed at the range: EntityAI::FireWeapon) is
 // ahead of it.
 
+#include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/World/Entities/Vehicles/Transport.hpp>
 #include <Poseidon/AI/AI.hpp>
@@ -45,7 +46,7 @@ constexpr float FireControlMaxLead = 0.02f;    // rad
 constexpr float T72LaserCooldown = 3.0f;       // s between the T-72B's lasings (the 1A40-1's shortened)
 // the laser's red mark (and so where it ranges): a little below and right of
 // the aiming chevron's point, Soviet mils (+ right, + down)
-constexpr float T72LaserMark[2] = {1.5f, 2.5f};
+constexpr float T72LaserMark[2] = {0.0f, -4.0f}; // (the rangefinder's small circle above the chevron)
 constexpr float MilsToRad = 6.2831853f / 6400; // NATO mils
 
 // the round's time of flight to `range` (drag as the engine's: speed loses
@@ -60,9 +61,78 @@ float FlightTime(float range, float speed, float drag)
     return (std::exp(drag * range) - 1) / (drag * speed);
 }
 
+// (the Soviet sights' engraved figures: round, as their reticles' are, not a
+// display's segments; set while one of those sights draws, Yev 11-22)
+bool GRoundDigits = false;
+
+// a round figure (0-9, '-'): strokes and arcs in its box, `w` wide, `h` high,
+// its top left at (x, y)
+bool DrawRoundDigit(float x, float y, float w, float h, char c, PackedColor color)
+{
+    std::vector<std::pair<float, float>> pts;
+    auto flush = [&]()
+    {
+        for (size_t i = 1; i < pts.size(); i++)
+        {
+            const float x0 = x + pts[i - 1].first * w, y0 = y + pts[i - 1].second * h;
+            const float x1 = x + pts[i].first * w, y1 = y + pts[i].second * h;
+            GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), color, color);
+            GEngine->DrawLine(Line2DPixel(x0 + 1, y0, x1 + 1, y1), color, color);
+        }
+        pts.clear();
+    };
+    // (an arc about (cx, cy), radii rx, ry, from a0 to a1 degrees, 90 the top)
+    auto arc = [&](float cx, float cy, float rx, float ry, float a0, float a1)
+    {
+        const int n = std::max(3, static_cast<int>(std::fabs(a1 - a0) / 20.0f));
+        for (int i = 0; i <= n; i++)
+        {
+            const float a = (a0 + (a1 - a0) * i / n) * (H_PI / 180.0f);
+            pts.emplace_back(cx + rx * std::cos(a), cy - ry * std::sin(a));
+        }
+    };
+    auto to = [&](float px, float py) { pts.emplace_back(px, py); };
+    switch (c)
+    {
+        case '0': arc(0.5f, 0.5f, 0.48f, 0.5f, 90, 450); break;
+        case '1': to(0.22f, 0.22f), to(0.58f, 0), to(0.58f, 1); break;
+        case '2': arc(0.5f, 0.28f, 0.46f, 0.28f, 165, -25), to(0, 1), to(1, 1); break;
+        case '3':
+            arc(0.48f, 0.26f, 0.42f, 0.26f, 150, -90);
+            arc(0.48f, 0.74f, 0.48f, 0.26f, 90, -150);
+            break;
+        case '4': to(0.78f, 1), to(0.78f, 0), to(0, 0.7f), to(1, 0.7f); break;
+        case '5': to(0.92f, 0), to(0.16f, 0), to(0.1f, 0.46f), arc(0.5f, 0.68f, 0.47f, 0.32f, 140, -150); break;
+        case '6':
+            arc(0.5f, 0.68f, 0.47f, 0.32f, 0, 360);
+            flush();
+            to(0.85f, 0.06f), to(0.55f, 0), to(0.2f, 0.16f), to(0.05f, 0.5f), to(0.03f, 0.68f);
+            break;
+        case '7': to(0, 0), to(1, 0), to(0.38f, 1); break;
+        case '8':
+            arc(0.5f, 0.25f, 0.4f, 0.25f, 0, 360);
+            flush();
+            arc(0.5f, 0.73f, 0.48f, 0.27f, 0, 360);
+            break;
+        case '9':
+            arc(0.5f, 0.32f, 0.47f, 0.32f, 0, 360);
+            flush();
+            to(0.97f, 0.32f), to(0.95f, 0.5f), to(0.8f, 0.84f), to(0.45f, 1), to(0.15f, 0.94f);
+            break;
+        case '-': to(0.15f, 0.5f), to(0.85f, 0.5f); break;
+        default: return false;
+    }
+    flush();
+    return true;
+}
+
 // a seven-segment digit (or '-'), `w` wide, `h` high, its top left at (x, y)
 void DrawSegments(float x, float y, float w, float h, char c, PackedColor color)
 {
+    if (GRoundDigits && DrawRoundDigit(x, y, w, h, c, color))
+    {
+        return;
+    }
     // segments: a top, b top right, c bottom right, d bottom, e bottom left, f top left, g middle
     static const char* const digits[] = {"abcdef", "bc", "abdeg", "abcdg", "bcfg", "acdfg", "acdefg", "abc", "abcdefg", "abcdfg"};
     const char* on = c == '-' ? "g" : (c >= '0' && c <= '9') ? digits[c - '0'] : "";
@@ -313,7 +383,14 @@ void Transport::DrawBradleySight(float w, float h, float mil)
             DrawLabel(lx, cy + (y - 0.7f) * mil - lh, lw, lh, m.label, gunColor);
         }
     }
-    if (!thermal || tow)
+    // (only with TOWs aboard: not the M6's, Stingers in their place)
+    bool hasTow = false;
+    for (int i = 0; i < NMagazineSlots() && !hasTow; i++)
+    {
+        const WeaponModeType* m = GetWeaponMode(i);
+        hasTow = m && m->_ammo && m->_ammo->_simulation == AmmoShotMissile && !m->_ammo->airLock;
+    }
+    if ((!thermal && hasTow) || tow)
     {
         // the TOW's crosshair across the whole sight, heavy past 10.5 mils out
         // (but below)
@@ -817,17 +894,8 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
             GEngine->Draw2D(mip, black, Rect2DAbs(0, y, cx - half, band));
             GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
         }
-        // (the day sight's dark band across the top of its field)
-        if (!night)
-        {
-            const PackedColor dark(Color(0.02f, 0.025f, 0.02f, 1));
-            for (float y = cy - R; y < cy - R * 0.72f; y += band)
-            {
-                const float dy = std::fabs(y + band * 0.5f - cy);
-                const float half = std::sqrt(std::max(R * R - dy * dy, 0.0f));
-                GEngine->Draw2D(mip, dark, Rect2DAbs(cx - half, y, half * 2, band));
-            }
-        }
+        // (the day sight's top, above the scale: clear glass; lit red when the
+        // laser is ready, below, Yev 11-22)
     }
     // (by day black, etched; in the dark its lamp lights it, a dull orange)
     const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
@@ -968,7 +1036,9 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
             for (int r = 3; r <= 18; r++)
             {
                 const float y = cy + superelevation(coax, r * 100.0f) * perRad;
-                chevron(cx, y, 0.7f * sm, 0.7f * sm, ink);
+                // (each a little left of the line, the upper ones curving in to it)
+                const float off = (0.4f + 1.1f * (r - 3) / 15.0f) * sm;
+                chevron(cx - off, y, 0.7f * sm, 0.7f * sm, ink);
                 if (r == 6)
                 {
                     lineTop = y;
@@ -978,7 +1048,7 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
                 {
                     char text[4];
                     snprintf(text, sizeof(text), "%d", r);
-                    label(cx - 3.8f * sm, y - 0.55f * sm, text, ink, 1.1f);
+                    label(cx - off - 3.4f * sm, y - 0.55f * sm, text, ink, 1.1f);
                 }
             }
             line(cx, lineTop, cx, lineBottom + 3.0f * sm, ink);
@@ -1002,63 +1072,135 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
         }
         // the stadia: a 2.7 m target's height at 4,000 to 500 m, on a baseline
         {
+            // (an inverted T for each range: its foot on the line, its stem
+            // the target's height there)
             const float base = cy + 20.0f * sm, x0 = cx + 10.0f * sm;
-            line(x0 - sm, base, x0 + 22.0f * sm, base, ink);
             int i = 0;
             for (int r = 40; r >= 5; r -= 5, i++)
             {
                 const float x = x0 + i * 3.0f * sm;
                 const float tall = 2.7f / (r * 100.0f) * (6000.0f / 6.2831853f) * sm;
                 line(x, base, x, base - tall, ink);
-                line(x - 0.5f * sm, base - tall, x + 0.5f * sm, base - tall, ink);
+                line(x - 0.8f * sm, base, x + 0.8f * sm, base, ink);
                 char text[4];
                 snprintf(text, sizeof(text), "%d", r);
                 label(x, base + 0.8f * sm, text, ink, 1.2f);
             }
         }
-        // the laser's mark: red, under the chevron; out until it can fire again
-        if (_fcLasedAt < 0 || now - _fcLasedAt >= T72LaserCooldown)
+        // the rangefinder's small circle above the chevron (the laser lases
+        // there): lit red while the laser is ready, gone while it is not
+        const bool laserReady = _fcLasedAt < 0 || now - _fcLasedAt >= T72LaserCooldown;
+        if (laserReady)
         {
             const PackedColor red(Color(1.0f, 0.12f, 0.08f, 1));
-            const float mx = cx + T72LaserMark[0] * sm, my = cy + T72LaserMark[1] * sm, r = 1.0f * sm;
+            const float mx = cx + T72LaserMark[0] * sm, my = cy + T72LaserMark[1] * sm, r = 0.8f * sm;
             const int n = 16;
             for (int i = 0; i < n; i++)
             {
                 const float a0 = 6.2831853f * i / n, a1 = 6.2831853f * (i + 1) / n;
-                GEngine->DrawLine(Line2DPixel(mx + std::cos(a0) * r, my + std::sin(a0) * r, mx + std::cos(a1) * r,
-                                              my + std::sin(a1) * r),
-                                  red, red);
+                line(mx + std::cos(a0) * r, my + std::sin(a0) * r, mx + std::cos(a1) * r, my + std::sin(a1) * r, red);
             }
         }
-        // the top band: the range drum, the READY lamp, the lead
+        // the top: the range scale on a circle larger than the field, centred
+        // above it, only its lower edge in view, and the curved index on it;
+        // inside it, concentric, the laser's red ready ring (out after each
+        // lasing until the laser can fire again); the READY lamp, the lead
         {
-            const PackedColor lit(Color(0.78f, 0.95f, 0.8f, 1));
+            // (etched black on clear glass, as the rest of the reticle, Yev
+            // 11-22: no longer light on a dark band)
+            const PackedColor lit = ink;
             const float bandY = cy - R * 0.80f, spacing = 6.0f * sm;
             const float range = _fcRange;
             const float halfWidth = R * 0.38f;
-            for (int k = static_cast<int>(range / 100) - 4; k <= static_cast<int>(range / 100) + 4; k++)
+            const float ringR = 2.2f * R, ringY = bandY - ringR; // (its centre, above the field)
+            // (the laser ready: the glass above its red ring lit red, half see-through)
+            if (laserReady)
+            {
+                const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+                const PackedColor glow(Color(1.0f, 0.1f, 0.06f, 0.33f));
+                const float rr = ringR - 1.6f * sm;
+                for (float y = cy - R; y < cy; y += 2)
+                {
+                    const float yy = y + 1 - ringY, fy = y + 1 - cy;
+                    if (yy >= rr)
+                    {
+                        break;
+                    }
+                    const float half = std::min(std::sqrt(std::max(rr * rr - yy * yy, 0.0f)),
+                                                std::sqrt(std::max(R * R - fy * fy, 0.0f)));
+                    if (half > 0)
+                    {
+                        GEngine->Draw2D(mip, glow, Rect2DAbs(cx - half, y, half * 2, 2));
+                    }
+                }
+            }
+            auto onRing = [&](float radius, float x, float& px, float& py)
+            {
+                // (the point at arc length x - cx along the circle of `radius`)
+                const float a = (x - cx) / radius;
+                px = cx + radius * std::sin(a), py = ringY + radius * std::cos(a);
+            };
+            for (int k = static_cast<int>(range / 100) - 5; k <= static_cast<int>(range / 100) + 5; k++)
             {
                 if (k < 0 || k > 40)
                 {
                     continue;
                 }
                 const float x = cx + (k * 100.0f - range) / 100.0f * spacing;
-                if (std::fabs(x - cx) > halfWidth)
+                if (std::fabs(x - cx) > halfWidth * 1.3f)
                 {
                     continue;
                 }
-                line(x, bandY, x, bandY + 1.2f * sm, lit);
+                float ax, ay, bx, by;
+                onRing(ringR, x, ax, ay);
+                onRing(ringR + 1.2f * sm, x, bx, by);
+                line(ax, ay, bx, by, lit);
                 const float xm = x + spacing * 0.5f;
-                if (std::fabs(xm - cx) < halfWidth && k < 40)
+                if (k < 40 && std::fabs(xm - cx) < halfWidth * 1.3f)
                 {
-                    GEngine->DrawLine(Line2DPixel(xm, bandY, xm, bandY + 0.6f * sm), lit, lit);
+                    onRing(ringR, xm, ax, ay);
+                    onRing(ringR + 0.6f * sm, xm, bx, by);
+                    line(ax, ay, bx, by, lit);
                 }
                 char text[4];
                 snprintf(text, sizeof(text), "%d", k);
-                label(x, bandY + 1.6f * sm, text, lit, 1.6f);
+                onRing(ringR + 2.8f * sm, x, ax, ay);
+                label(ax, ay - 0.8f * sm, text, lit, 1.6f);
             }
-            // (the fixed index)
-            line(cx, bandY - 1.2f * sm, cx, bandY + 0.6f * sm, lit);
+            // (the scale's own circle, and the index: a short arc on it at the middle)
+            for (float x = cx - halfWidth * 1.3f; x < cx + halfWidth * 1.3f; x += 0.5f * sm)
+            {
+                float ax, ay, bx, by;
+                onRing(ringR, x, ax, ay);
+                onRing(ringR, x + 0.5f * sm, bx, by);
+                line(ax, ay, bx, by, lit);
+            }
+            for (float x = cx - 1.5f * sm; x < cx + 1.5f * sm; x += 0.25f * sm)
+            {
+                float ax, ay, bx, by;
+                onRing(ringR - 0.6f * sm, x, ax, ay);
+                onRing(ringR - 0.6f * sm, x + 0.25f * sm, bx, by);
+                line(ax, ay, bx, by, lit);
+            }
+            {
+                float ax, ay, bx, by;
+                onRing(ringR - 0.6f * sm, cx, ax, ay);
+                onRing(ringR + 0.6f * sm, cx, bx, by);
+                line(ax, ay, bx, by, lit);
+            }
+            // (the laser ready: a red ring just inside the scale's)
+            if (_fcLasedAt < 0 || now - _fcLasedAt >= T72LaserCooldown)
+            {
+                const PackedColor red(Color(1.0f, 0.12f, 0.08f, 1));
+                for (float x = cx - halfWidth * 1.5f; x < cx + halfWidth * 1.5f; x += 0.5f * sm)
+                {
+                    float ax, ay, bx, by;
+                    onRing(ringR - 1.6f * sm, x, ax, ay);
+                    onRing(ringR - 1.6f * sm, x + 0.5f * sm, bx, by);
+                    GEngine->DrawLine(Line2DPixel(ax, ay, bx, by), red, red);
+                    GEngine->DrawLine(Line2DPixel(ax, ay + 1, bx, by + 1), red, red);
+                }
+            }
             // READY: the gun loaded
             bool ready = false;
             if (selected < NMagazineSlots())
@@ -1077,7 +1219,8 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
             {
                 char text[12];
                 snprintf(text, sizeof(text), "%s%.1f", _fcLeadMils >= 0 ? "" : "-", std::fabs(_fcLeadMils));
-                label(cx + halfWidth + 6.0f * sm, bandY + 0.4f * sm, text, lit, 2.0f);
+                // (in the field's bottom right corner, clear of the scale's numbers: Yev 11-22)
+                label(cx + R * 0.6f, cy + R * 0.62f, text, ink, 2.0f);
             }
             // (the round: its letter on the left)
             const char letter[2] = {kind, 0};
@@ -1146,6 +1289,298 @@ void Transport::DrawTPDK1Sight(float w, float h, float perRad)
 // left (a 2.7 m target, 600 to 2,000 m). Black by day, its lamp's dull orange
 // in the dark; the night channel (the night vision key) green, its reticle the
 // centre only (its narrow field shows no scales).
+
+// The T-55's sight's aiming mark (fire control 14, DrawTSh2Sight): the plate
+// lowered by the loaded round's drop at the range set; the round fired so as
+// to come down where the lowered chevron looks at that range (Yev 11-22: it
+// struck off the mark)
+bool Transport::PlateSight(float& range, float& drop) const
+{
+    if (Type()->_fireControl != 14 || _fcRange <= 0)
+    {
+        return false;
+    }
+    const int slot = SelectedWeapon();
+    const Magazine* magazine = slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+    if (!magazine || !magazine->_type)
+    {
+        return false;
+    }
+    const float speed = magazine->_type->_initSpeed;
+    float drag = 0.0005f;
+    if (const ParamEntry* friction = magazine->_type->_parClass->FindEntry("bulletAirFriction"))
+    {
+        drag = -static_cast<float>(*friction);
+    }
+    auto superelevation = [&](float r)
+    {
+        const float t = FlightTime(r, speed, drag);
+        return std::atan2(0.5f * G_CONST * t * t, std::max(r, 1.0f));
+    };
+    range = _fcRange;
+    drop = superelevation(range) - superelevation(1.0f);
+    return true;
+}
+
+// The T-55's TSh2B-32P (fireControl 14), after the reference Yev gave: black
+// lines on the light field. A horizontal line across the field just above
+// the middle, and standing on it four range scales, each its rounds' (БР the
+// AP, БК the HEAT, ОФ the HE, ПТ the coaxial gun), hundreds of metres numbered
+// either side alternately, short ticks between, closer toward the bottom as
+// the drop grows: the range set on the dial (Page Up, Page Down) is where each
+// crosses the line, the scales moving with it. Under the line the lead scale's
+// small chevrons, the aiming chevron in the middle with a long line rising to
+// it from below, and at the lower right the stadia for a 2.7 m target (ПВ).
+void Transport::DrawTSh2Sight(float w, float h, float perRad)
+{
+    const float sm = perRad * 6.2831853f / 6000.0f;
+    const float cx = w * 0.5f, cy = h * 0.5f, R = h * 0.47f;
+    GEngine->ApplySightLens(cx / h, 0.5f, R / h, 0.04f, 0.0015f, -1.0f);
+    {
+        const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+        const PackedColor black(Color(0, 0, 0, 1));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, 0, w, cy - R));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, cy + R, w, h - cy - R));
+        const float band = 3;
+        for (float y = cy - R; y < cy + R; y += band)
+        {
+            const float dy = std::fabs(y + band * 0.5f - cy);
+            const float half = std::sqrt(std::max(R * R - dy * dy, 0.0f));
+            GEngine->Draw2D(mip, black, Rect2DAbs(0, y, cx - half, band));
+            GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
+        }
+    }
+    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
+    const PackedColor ink(dusk ? Color(0.95f, 0.5f, 0.2f, 1) : Color(0.03f, 0.03f, 0.03f, 1));
+    auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
+    auto label = [&](float x, float y, const char* text, float size)
+    {
+        const float lh = size * sm, lw = lh * 0.55f;
+        const float width = static_cast<float>(strlen(text)) * lw * 1.45f - lw * 0.45f;
+        DrawLabel(x - width * 0.5f, y, lw, lh, text, ink);
+    };
+    auto chevron = [&](float x, float y, float half, float drop)
+    {
+        line(x - half, y + drop, x, y);
+        line(x, y, x + half, y + drop);
+    };
+    auto superelevation = [&](int slot, float range)
+    {
+        float speed = 900, drag = 0.0005f;
+        // (1000 and up: a magazine carried, by its index, loaded or not)
+        const Magazine* magazine = slot >= 1000 && slot - 1000 < NMagazines() ? GetMagazine(slot - 1000)
+                                   : slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef()
+                                                                          : nullptr;
+        if (magazine && magazine->_type)
+        {
+            speed = magazine->_type->_initSpeed;
+            if (const ParamEntry* friction = magazine->_type->_parClass->FindEntry("bulletAirFriction"))
+            {
+                drag = -static_cast<float>(*friction);
+            }
+        }
+        const float t = FlightTime(range, speed, drag);
+        return std::atan2(0.5f * G_CONST * t * t, std::max(range, 1.0f));
+    };
+    // its rounds: the AP, the HEAT, the HE (the gun's magazines carried, each
+    // its scale whichever is loaded), the coaxial gun
+    int ap = -1, heat = -1, he = -1, coax = -1;
+    for (int i = 0; i < NMagazines(); i++)
+    {
+        const Magazine* m = GetMagazine(i);
+        const AmmoType* a = m && m->_type && m->_type->_modes.Size() > 0 ? m->_type->_modes[0]->_ammo : nullptr;
+        if (!a || a->_simulation != AmmoShotShell)
+        {
+            continue;
+        }
+        int& kind = Poseidon::IsShapedCharge(a) ? heat : a->hit < 100 ? he : ap;
+        kind = kind < 0 ? 1000 + i : kind;
+    }
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const WeaponModeType* mode = GetWeaponMode(i);
+        if (!mode || !mode->_ammo)
+        {
+            continue;
+        }
+        const AmmoType* a = mode->_ammo;
+        if (a->_simulation == AmmoShotBullet)
+        {
+            coax = coax < 0 ? i : coax;
+        }
+        else if (Poseidon::IsShapedCharge(a))
+        {
+            heat = heat < 0 ? i : heat;
+        }
+        else if (a->hit < 100) // (the tank guns' stock solid shot, ShellNN, hit 100 and up)
+        {
+            he = he < 0 ? i : he;
+        }
+        else
+        {
+            ap = ap < 0 ? i : ap;
+        }
+    }
+    // The TSh2B-32P as it works (btvt.narod.ru, Yev 11-22): the horizontal
+    // line across the field the only fixed thing in it; the whole reticle
+    // plate (the range scales, the aiming chevron and its lead row, the
+    // stadia) one piece, moved down as the range is set, until the range on
+    // the loaded round's scale stands on the line. The gun stays on the sight's
+    // axis (SightRangeFor: none for fire control 14): laying the lowered
+    // chevron on the target raises the gun by the round's drop. The scales'
+    // marks spaced by each round's true drop, so their ranges on the line
+    // differ as their rounds fly.
+    // (the chevron, at the range set to 0, on the sight's axis, the screen's middle:
+    // it had stood 0.12 R above it, the rounds striking under it; Yev 11-22)
+    const float lineY = cy - 0.1f * R;
+    {
+        const float half = std::sqrt(std::max(R * R - Square(0.1f * R), 0.0f));
+        line(cx - half, lineY, cx + half, lineY);
+    }
+    struct Scale
+    {
+        int slot;
+        float x;
+        const char* name;
+        int maxHundreds;
+        int leftFrom, leftStep, rightFrom, rightStep;
+    };
+    const Scale scales[] = {
+        {ap, cx - 0.39f * R, "bP", 40, 8, 8, 4, 8},
+        {heat, cx - 0.13f * R, "bK", 30, 4, 4, 2, 4},
+        {he, cx + 0.16f * R, "Of", 40, 4, 4, 2, 4},
+        {coax, cx + 0.39f * R, "pT", 20, 1, 2, 2, 2},
+    };
+    const float set = std::max(_fcRange, 0.0f);
+    // (the loaded round: the plate lowered by its drop at the range set)
+    const int loaded = SelectedWeapon();
+    int laid = -1;
+    for (const Scale& s : scales)
+    {
+        laid = laid < 0 && s.slot == loaded ? loaded : laid;
+    }
+    laid = laid >= 0 ? laid : (ap >= 0 ? ap : heat >= 0 ? heat : he);
+    auto drop = [&](int slot, float range) // (rad above the bore line at the range set)
+    { return range <= 1.0f ? 0.0f : superelevation(slot, range) - superelevation(slot, 1.0f); };
+    const float lowered = laid >= 0 ? drop(laid, set) * perRad : 0.0f;
+    // (inside the field only)
+    auto inField = [&](float x, float y) { return Square(x - cx) + Square(y - cy) < Square(R * 0.985f); };
+    auto clipped = [&](float x0, float y0, float x1, float y1)
+    {
+        if (inField(x0, y0) && inField(x1, y1))
+        {
+            line(x0, y0, x1, y1);
+        }
+    };
+    auto text = [&](float x, float y, float lh, const char* s, bool right)
+    {
+        const float lw = lh * 0.55f, width = static_cast<float>(strlen(s)) * lw * 1.45f - lw * 0.45f;
+        const float x0 = right ? x : x - width;
+        if (inField(x0, y) && inField(x0 + width, y + lh))
+        {
+            DrawLabel(x0, y, lw, lh, s, ink);
+        }
+    };
+    // the range scales, each its round's: its zero on the line with the range
+    // set at 0; the marks above it, each as much higher as its round drops
+    // there; lowered with the plate, marks below the line staying in sight
+    for (const Scale& s : scales)
+    {
+        if (s.slot < 0)
+        {
+            continue;
+        }
+        auto at = [&](int hundreds) { return lineY + lowered - drop(s.slot, hundreds * 100.0f) * perRad; };
+        const float tick = 0.035f * R, lh = 0.032f * R;
+        float last = at(0);
+        for (int r = 0; r <= s.maxHundreds; r++)
+        {
+            const float y = at(r);
+            if (r > 0)
+            {
+                clipped(s.x, last, s.x, y);
+            }
+            last = y;
+            const bool left = r >= s.leftFrom && (r - s.leftFrom) % s.leftStep == 0;
+            const bool right = r >= s.rightFrom && (r - s.rightFrom) % s.rightStep == 0;
+            char num[4];
+            snprintf(num, sizeof(num), "%d", r);
+            if (left)
+            {
+                clipped(s.x - tick, y, s.x, y);
+                text(s.x - tick - 0.01f * R, y - lh * 0.5f, lh, num, false);
+            }
+            else if (right)
+            {
+                clipped(s.x, y, s.x + tick, y);
+                text(s.x + tick + 0.01f * R, y - lh * 0.5f, lh, num, true);
+            }
+            else if (r > 0)
+            {
+                clipped(s.x - 0.4f * tick, y, s.x + 0.4f * tick, y);
+            }
+        }
+        // (its name under its zero)
+        const float zero = at(0), nh = 0.042f * R;
+        const float lw = nh * 0.55f, width = static_cast<float>(strlen(s.name)) * lw * 1.45f - lw * 0.45f;
+        text(s.x + width * 0.5f, zero + 0.02f * R, nh, s.name, false);
+    }
+    // the aiming chevron (at the range set to 0 just under the line, on the
+    // sight's axis there) and the lead row through it: a chevron every 0.17 R,
+    // between each two a short tick, a longer one, a short one; lowered with
+    // the plate
+    const float aimY = cy + lowered;
+    {
+        const float step = 0.17f * R, chev = 0.035f * R;
+        for (int i = -3; i <= 3; i++)
+        {
+            const float x = cx + i * step;
+            clipped(x - chev, aimY + chev, x, aimY);
+            clipped(x, aimY, x + chev, aimY + chev);
+            if (i < 3)
+            {
+                for (int t = 1; t <= 3; t++)
+                {
+                    const float tx = x + step * t / 4;
+                    clipped(tx, aimY, tx, aimY + (t == 2 ? 0.035f : 0.02f) * R);
+                }
+            }
+        }
+        // (the aiming chevron's shaft rising from below)
+        clipped(cx, aimY + 0.02f * R, cx, aimY + 0.25f * R);
+    }
+    // the stadia under the lead row, right of the shaft (ПВ, a 2.7 m target):
+    // a curve, its height over the base the target's at each range, 10 to 30
+    // hundred metres along it; lowered with the plate
+    {
+        const float x0 = cx + 0.20f * R, base = aimY + 0.20f * R, dx = 0.035f * R;
+        float px = 0, py = 0;
+        for (int r = 10; r <= 30; r++)
+        {
+            const float x = x0 + (r - 10) * dx * 0.5f;
+            const float y = base - 2.7f / (r * 100.0f) * perRad;
+            if (r > 10)
+            {
+                clipped(px, py, x, y);
+            }
+            px = x, py = y;
+            if (r % 2 == 0)
+            {
+                clipped(x, base, x, base - 0.012f * R);
+            }
+            if (r % 4 == 2)
+            {
+                char num[4];
+                snprintf(num, sizeof(num), "%d", r);
+                text(x + 0.016f * R, y - 0.05f * R, 0.03f * R, num, false);
+            }
+        }
+        clipped(x0, base, x0 + 10 * dx, base);
+        text(x0 + 10 * dx + 0.02f * R, base - 0.06f * R, 0.035f * R, "pB", true);
+        text(x0 + 10 * dx + 0.02f * R, base + 0.01f * R, 0.035f * R, "2.7", true);
+    }
+}
+
 void Transport::DrawBPKSight(float w, float h, float perRad)
 {
     const bool night = GEngine->GetNightVision();
@@ -1381,16 +1816,19 @@ void Transport::Draw1G42Sight(float w, float h, float perRad)
     };
     auto superelevation = [&](int slot, float range)
     {
-        if (slot < 0 || slot >= NMagazineSlots())
+        // (1000 and up: a magazine carried, by its index, loaded or not)
+        const Magazine* magazine = slot >= 1000 && slot - 1000 < NMagazines() ? GetMagazine(slot - 1000)
+                                   : slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef()
+                                                                          : nullptr;
+        if (!magazine)
         {
             return 0.0f;
         }
-        const MagazineSlot& s = GetMagazineSlot(slot);
         float speed = 900, drag = 0.0005f;
-        if (s._magazine && s._magazine->_type)
+        if (magazine->_type)
         {
-            speed = s._magazine->_type->_initSpeed;
-            if (const ParamEntry* friction = s._magazine->_type->_parClass->FindEntry("bulletAirFriction"))
+            speed = magazine->_type->_initSpeed;
+            if (const ParamEntry* friction = magazine->_type->_parClass->FindEntry("bulletAirFriction"))
             {
                 drag = -static_cast<float>(*friction);
             }
@@ -1470,6 +1908,90 @@ void Transport::Draw1G42Sight(float w, float h, float perRad)
             label(x, base + 0.8f * sm, text, ink, 1.0f);
         }
         label(x0 + 7.0f * sm, base + 2.6f * sm, "2.7", ink, 1.0f);
+    }
+    // the upper half, after the manual's drawing of the 1G42's field (Tankograd's
+    // T-80 article): the fixed horizontal line across it, for laying by hand,
+    // and against it the hand-set scales, moving with the range set (the HE's
+    // О and the HEAT's К upright right of centre, the APFSDS's Б a dashed
+    // line slanting up to the left), hundreds of metres numbered
+    {
+        // (its marks in mils as the reticle has them at 9x, the field 8.4 degrees:
+        // the drawing's circle some 70 mils across its radius)
+        const float Rm = 70.0f * sm;
+        const float lineY = h * 0.5f - 0.40f * Rm, mx = w * 0.5f;
+        const float half = std::sqrt(std::max(R * R - Square(0.40f * Rm), 0.0f));
+        line(mx - half, lineY, mx + half, lineY, ink);
+        // (every round the gun has carried, loaded or not: its magazines, 1000 + index)
+        int apRound = -1, heatRound = -1, heRound = -1;
+        for (int i = 0; i < NMagazines(); i++)
+        {
+            const Magazine* m = GetMagazine(i);
+            const AmmoType* a = m && m->_type && m->_type->_modes.Size() > 0 ? m->_type->_modes[0]->_ammo : nullptr;
+            if (!a || a->_simulation != AmmoShotShell)
+            {
+                continue;
+            }
+            int& slot = Poseidon::IsShapedCharge(a) ? heatRound : a->hit < 100 ? heRound : apRound;
+            slot = slot < 0 ? 1000 + i : slot;
+        }
+        const float set = std::max(_fcRange, 1.0f);
+        const float top = std::max(h * 0.5f - 0.92f * Rm, h * 0.5f - 0.95f * R);
+        auto upright = [&](int slot, float x, int maxHundreds, const char* letter)
+        {
+            if (slot < 0)
+            {
+                return;
+            }
+            const float zero = superelevation(slot, set);
+            auto at = [&](int hundreds) { return lineY - (superelevation(slot, hundreds * 100.0f) - zero) * perRad; };
+            line(x, std::max(at(maxHundreds), top), x, std::min(at(0), h * 0.5f - 0.15f * Rm), ink);
+            for (int r = 0; r <= maxHundreds; r += 2)
+            {
+                const float y = at(r);
+                if (y < top || y > h * 0.5f - 0.15f * Rm)
+                {
+                    continue;
+                }
+                const bool numbered = r % 4 == 0;
+                line(x - (numbered ? 1.2f : 0.6f) * sm, y, x + (numbered ? 1.2f : 0.6f) * sm, y, ink);
+                if (numbered)
+                {
+                    char text[4];
+                    snprintf(text, sizeof(text), "%d", r);
+                    const bool left = r % 8 == 0;
+                    label(x + (left ? -3.2f : 3.2f) * sm, y - 0.6f * sm, text, ink, 1.1f);
+                }
+            }
+            label(x, h * 0.5f - 0.12f * Rm, letter, ink, 1.6f);
+        };
+        upright(heRound, mx + 0.19f * Rm, 40, "O");
+        upright(heatRound, mx + 0.41f * Rm, 28, "K");
+        // (the APFSDS's: dashes along a slant, 0 at the left)
+        if (apRound >= 0)
+        {
+            // (a straight slant, as the manual draws it: rising 0.07 of its radius over its
+            // 3,000 m, moved up and down so the range set crosses the line)
+            const float setF = std::clamp(set / 3000.0f, 0.0f, 1.0f);
+            const float x0 = mx - 0.71f * Rm, x1 = mx - 0.19f * Rm;
+            for (int r = 0; r <= 30; r += 2)
+            {
+                const float f = r / 30.0f;
+                const float x = x0 + (x1 - x0) * f;
+                const float y = lineY - 0.07f * Rm * (f - setF);
+                if (y < top || y > h * 0.5f - 0.15f * Rm)
+                {
+                    continue;
+                }
+                line(x, y, x + (x1 - x0) / 30.0f, y - 0.07f * Rm / 15.0f, ink);
+                if (r % 4 == 0 || r == 6 || r == 10)
+                {
+                    char text[4];
+                    snprintf(text, sizeof(text), "%d", r);
+                    label(x, y - 2.0f * sm, text, ink, 1.0f);
+                }
+            }
+            label(x0, h * 0.5f - 0.12f * Rm, "b", ink, 1.6f);
+        }
     }
     // the window at the bottom: the round's letter, the range, the returns;
     // the lamps either side
@@ -1843,6 +2365,63 @@ void Transport::DrawMortarSight(float w, float h, float perRad)
     }
 }
 
+// A howitzer's direct-fire telescope (the M198's M138, the D-30's OP4M-45):
+// looking along the tube, its crosshair laid on the target; the deflection
+// marks every 5 mils either way for the lead, the range set on its scale
+// (the tube raised by it, the full charge) and the round loaded.
+void Transport::DrawHowitzerTelescope(float w, float h, float perRad)
+{
+    const float sm = perRad * 6.2831853f / 6400.0f;
+    const float cx = w * 0.5f, cy = h * 0.5f, R = h * 0.42f;
+    {
+        const MipInfo mip = GEngine->TextBank()->UseMipmap(nullptr, 0, 0);
+        const PackedColor black(Color(0, 0, 0, 1));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, 0, w, cy - R));
+        GEngine->Draw2D(mip, black, Rect2DAbs(0, cy + R, w, h - cy - R));
+        const float band = 3;
+        for (float y = cy - R; y < cy + R; y += band)
+        {
+            const float dy = std::fabs(y + band * 0.5f - cy);
+            const float half = std::sqrt(std::max(R * R - dy * dy, 0.0f));
+            GEngine->Draw2D(mip, black, Rect2DAbs(0, y, cx - half, band));
+            GEngine->Draw2D(mip, black, Rect2DAbs(cx + half, y, w - cx - half, band));
+        }
+    }
+    const bool dusk = GScene && GScene->MainLight() && GScene->MainLight()->NightEffect() > 0.3f;
+    const PackedColor ink(dusk ? Color(0.95f, 0.5f, 0.2f, 1) : Color(0.03f, 0.03f, 0.03f, 1));
+    auto line = [&](float x0, float y0, float x1, float y1) { GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink); };
+    // the crosshair: the horizontal hair whole, the vertical one up from below
+    // to the aiming point and down from above to a gap over it
+    line(cx - R, cy, cx + R, cy);
+    line(cx, cy, cx, cy + R);
+    line(cx, cy - R, cx, cy - 12 * sm);
+    for (int m = -50; m <= 50; m += 5)
+    {
+        if (m == 0)
+        {
+            continue;
+        }
+        const float tall = (m % 10 == 0 ? 2.0f : 1.0f) * sm;
+        line(cx + m * sm, cy - tall, cx + m * sm, cy);
+    }
+    // the settings
+    const int slot = SelectedWeapon();
+    const Magazine* magazine =
+        slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+    char text[96];
+    snprintf(text, sizeof(text), "DIRECT FIRE   RANGE %4.0f M", _fcDirectRange);
+    const float lh = 1.8f * sm, lw = lh * 0.55f;
+    float width = static_cast<float>(strlen(text)) * lw * 1.45f;
+    DrawLabel(cx - width * 0.5f, cy + R * 0.72f, lw, lh, text, ink);
+    if (magazine && magazine->_type)
+    {
+        snprintf(text, sizeof(text), "%s  %d", static_cast<const char*>(magazine->_type->GetDisplayName()),
+                 magazine->_ammo);
+        width = static_cast<float>(strlen(text)) * lw * 1.45f;
+        DrawLabel(cx - width * 0.5f, cy + R * 0.72f + lh * 1.8f, lw, lh, text, ink);
+    }
+}
+
 // The commander's machine gun's collimator (the NSVT's K10-T): an orange dot
 // and the rings a crossing aircraft is led by (the inner for a slow one, the
 // outer a fast), seen against the sky.
@@ -2093,6 +2672,7 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
         _sightTrack = true;
         _sightTrackPoint = best->AimingPosition();
         _sightTrackDir = VZero;
+        _seekerRefSet = false; // (the seeker back to its rest, the same spot each time)
         GlobalShowMessage(2000, "Target tracked");
         return true;
     }
@@ -2106,6 +2686,7 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
     _sightTrack = true;
     _sightTrackPoint = at;
     _sightTrackDir = VZero;
+    _seekerRefSet = false; // (the seeker back to its rest, the same spot each time)
     GlobalShowMessage(2000, "Sight stabilized on the ground");
     return true;
 }
@@ -2219,6 +2800,7 @@ bool Transport::StartSightTrack(bool quiet)
     _sightTrack = true;
     _sightTrackPoint = at;
     _sightTrackDir = VZero;
+    _seekerRefSet = false; // (the seeker back to its rest, the same spot each time)
     if (!quiet)
     {
         GlobalShowMessage(2000, "Sight stabilized on the ground");
@@ -2811,6 +3393,10 @@ void Transport::SimulateMuzzleVents(Vector3Par at, Vector3Par dir, float deltaT)
     }
     Vector3 side = dir.CrossProduct(VUp);
     side = side.SquareSize() > 1e-6f ? side.Normalized() : VAside;
+    // (a big gun's brake: its puffs as big as config muzzleVentSize says, thrown harder)
+    static const RStringB sizeName("muzzleVentSize");
+    const ParamEntry* sized = Type()->_par ? Type()->_par->FindEntry(sizeName) : nullptr;
+    const float size = sized ? static_cast<float>(*sized) : 0.35f, push = size / 0.35f;
     for (int v = 0; v < 2; v++)
     {
         if (!_ventClouds[v].Active())
@@ -2818,8 +3404,9 @@ void Transport::SimulateMuzzleVents(Vector3Par at, Vector3Par dir, float deltaT)
             continue;
         }
         const Vector3 out = v ? side : -side;
-        _ventClouds[v].Simulate(at + out * 0.06f, Speed() * 0.7f + out * EffectTuning::VentSmokeSpeed + dir * 1.0f,
-                                0.35f, deltaT);
+        _ventClouds[v].Simulate(at + out * 0.06f * push,
+                                Speed() * 0.7f + out * EffectTuning::VentSmokeSpeed * std::sqrt(push) + dir * 1.0f * std::sqrt(push),
+                                size, deltaT);
     }
 }
 
@@ -2922,6 +3509,10 @@ bool Transport::CanLase() const
 // a shot this vehicle fired: a guided missile's kept (its wire, as long as it flies)
 void Transport::NoteShot(Object* shot, const AmmoType* ammo)
 {
+    if (ammo && ammo->_simulation == AmmoShotMissile)
+    {
+        _seekerRefSet = false; // (a launch: the seeker back to its rest)
+    }
     if (ammo && ammo->_simulation == AmmoShotMissile &&
         (ammo->manualControl || ammo->irLock || ammo->laserLock || ammo->maxControlRange > 0))
     {
@@ -2947,7 +3538,7 @@ bool Transport::PredictRocketImpact(int weapon, Vector3& impact, float atRange, 
     }
     const AmmoType& ammo = *mode->_ammo;
     const bool rocket = ammo._simulation == AmmoShotMissile;
-    Vector3 dir = rocket ? Direction() : GetWeaponDirection(weapon);
+    Vector3 dir = GetWeaponDirection(weapon); // (a rocket: its pods' angle, rocketPitch)
     if (dir.SquareSize() < 0.5f)
     {
         dir = Direction();
@@ -3572,9 +4163,22 @@ bool Transport::SeekerDirection(Vector3& dir) const
     }
     const Vector3 m = DirectionWorldToModel(GScene->GetCamera()->Direction());
     const float az = std::atan2(m.X(), m.Z()), el = std::atan2(m.Y(), std::hypot(m.X(), m.Z()));
-    float restHeading = 0, restDive = 0, restFov = 0;
-    InitVirtual(CamInternal, restHeading, restDive, restFov);
-    const float laz = az - restHeading, lel = el + restDive;
+    // (turned as far as his head has turned since it last rested, after a lock
+    // let go or a launch: from where his head was then, so it always starts
+    // from the same spot; Yev 11-22, after a launch it had been far off)
+    if (!_seekerRefSet)
+    {
+        _seekerRefAz = az, _seekerRefEl = el;
+        _seekerRefSet = true;
+    }
+    // (its rest some degrees under the aircraft's axis, where a dive puts the
+    // target: pilotSightLockDown, 6 by default; Yev 11-22, it looked too high)
+    float down = 6;
+    if (const ParamEntry* entry = Type()->_par->FindEntry("pilotSightLockDown"))
+    {
+        down = *entry;
+    }
+    const float laz = az - _seekerRefAz, lel = el - _seekerRefEl - down * (H_PI / 180);
     dir = DirectionModelToWorld(Vector3(std::sin(laz) * std::cos(lel), std::sin(lel), std::cos(laz) * std::cos(lel)));
     return true;
 }
@@ -3925,6 +4529,27 @@ void Transport::DrawAH1Hud(const Camera& cam, float w, float h, float mil, ToScr
             }
         }
     }
+    // the target locked (the gunner's sight held on it): a diamond over it,
+    // stopped at the glass's edge under the X (Yev 11-22)
+    const Target* fireTarget = GetFireTarget();
+    if (_sightTrack || (towMode && fireTarget && fireTarget->idExact))
+    {
+        const Vector3 at = _sightTrack ? (_sightTarget ? _sightTarget->AimingPosition() : _sightTrackPoint)
+                                       : fireTarget->idExact->AimingPosition();
+        float tx, ty;
+        if (toScreen(at, tx, ty))
+        {
+            const bool stopped = pin(tx, ty);
+            line(tx, ty, 0, -14, 14, 0);
+            line(tx, ty, 14, 0, 0, 14);
+            line(tx, ty, 0, 14, -14, 0);
+            line(tx, ty, -14, 0, 0, -14);
+            if (stopped)
+            {
+                cross(tx, ty);
+            }
+        }
+    }
 }
 
 // The Mi-24's pilot's gunsight (pilotSight), drawn while he looks out of the
@@ -4164,7 +4789,10 @@ void Transport::DrawPilotSight()
         {
             rockets = i;
         }
-        if (mode->_ammo->_simulation == AmmoShotMissile && mode->_ammo->manualControl && missiles < 0)
+        // (the gunner's guided missile: wire or radio beam, the Shturm's (maxControlRange, not
+        // manualControl: Yev 11-22, no tone), not a seeker's)
+        if (mode->_ammo->_simulation == AmmoShotMissile && !mode->_ammo->irLock &&
+            (mode->_ammo->manualControl || mode->_ammo->maxControlRange > 0) && missiles < 0)
         {
             missiles = i;
         }
@@ -4234,7 +4862,17 @@ void Transport::DrawPilotSight()
         // else his target, else where his sight (the turret's gun) looks
         Vector3 aim, from, sight;
         const Target* target = GetFireTarget();
-        if (MissileSight(from, sight))
+        // (first the target locked: the cross on it, not on the nose; Yev 11-22,
+        // it stayed in the middle when the pilot flew the missile)
+        if (_sightTrack)
+        {
+            aim = _sightTarget ? _sightTarget->AimingPosition() : _sightTrackPoint;
+        }
+        else if (target && target->idExact && !(Gunner() && Gunner()->QIsManual()))
+        {
+            aim = target->idExact->AimingPosition();
+        }
+        else if (MissileSight(from, sight))
         {
             aim = from + sight * 2000;
         }
@@ -4267,6 +4905,15 @@ void Transport::DrawPilotSight()
             onIt = std::hypot(ax - fx, ay - fy) < 18 * mil;
         }
     }
+    if (std::getenv("GPDBG_TONE"))
+    {
+        static int k = 0;
+        if (k++ % 60 == 0)
+        {
+            LOG_INFO(AI, "GPDBG tone missiles {} selected {} gunner {} onIt {} tone {}", missiles, SelectedWeapon(),
+                     _gunner ? 1 : 0, onIt, _sightTone ? 1 : 0);
+        }
+    }
     if (onIt && !_sightTone && GSoundScene)
     {
         const ParamEntry* config = Pars.FindEntry("CfgGRBullets");
@@ -4274,6 +4921,10 @@ void Transport::DrawPilotSight()
         if (entry)
         {
             _sightTone = GSoundScene->OpenAndPlay2D(GetSoundName(RString(*entry)), EffectTuning::SeekerToneVolume, 1);
+            if (std::getenv("GPDBG_TONE"))
+            {
+                LOG_INFO(AI, "GPDBG tone opened");
+            }
         }
     }
     else if (!onIt)
@@ -4491,8 +5142,431 @@ bool Transport::LaseRange()
     return true;
 }
 
+// The AH-64's IHADSS, its pilot's flight symbology in his right eye, green:
+// the heading tape across the top (every 10 degrees, numbered every 30), the
+// airspeed (knots) at the left and the radar altitude (feet) at the right,
+// with its bar below 200 ft, the horizon line (gapped round the middle) as
+// the aircraft pitches and rolls, the torque (%) at the lower left, and his
+// line of sight's cross in the middle. The AH-64A's a little blurred, as its
+// analogue display; the D's crisper.
+void Transport::DrawIhadss()
+{
+    const float w = static_cast<float>(GEngine->Width()), h = static_cast<float>(GEngine->Height());
+    const ParamEntry* kind = Type()->_par->FindEntry("pilotIhadss");
+    const bool analogue = !kind || static_cast<int>(*kind) == 1;
+    const PackedColor ink(Color(0.35f, 1.0f, 0.45f, analogue ? 0.75f : 0.9f));
+    const PackedColor glow(Color(0.35f, 1.0f, 0.45f, 0.25f));
+    auto line = [&](float x0, float y0, float x1, float y1)
+    {
+        GEngine->DrawLine(Line2DPixel(x0, y0, x1, y1), ink, ink);
+        if (analogue)
+        {
+            GEngine->DrawLine(Line2DPixel(x0 + 1, y0 + 1, x1 + 1, y1 + 1), glow, glow);
+        }
+    };
+    static Ref<Font> font;
+    if (!font)
+    {
+        font = GEngine->LoadFont(GetFontID("tahomaB48"));
+    }
+    const float size = 0.024f;
+    auto text = [&](float x, float y, const char* s, int align) // (align: -1 left, 0 centre, 1 right)
+    {
+        if (!font)
+        {
+            return;
+        }
+        const float tw = GEngine->GetTextWidth(size, font, s);
+        const float tx = align < 0 ? x / w : align > 0 ? x / w - tw : x / w - 0.5f * tw;
+        GEngine->DrawText(Point2DFloat(tx, y / h - 0.5f * size), size, font, ink, s);
+    };
+    char s[32];
+    const float cx = 0.5f * w, cy = 0.5f * h, u = h / 600.0f; // (u: a pixel at 600 lines)
+
+    // the helmet display's field (its sight's, the PNVS's: 40 by 30 degrees): its
+    // symbology kept in it, as the real IHADSS's is (Yev 11-22)
+    Poseidon::AspectSettings aspect;
+    GEngine->GetAspectSettings(aspect);
+    const float capture = std::min(w, h * 4.0f / 3.0f) / w;
+    const float seen = 0.364f * aspect.leftFOV * capture; // (the captured picture's half-width tangent)
+    const float bw = floatMin(w * seen / floatMax(GScene->GetCamera()->Left(), 0.05f), w), bh = bw * 3 / 4;
+    const float top = cy - 0.5f * bh;
+
+    // the PNVS's picture (World::DrawPipScreen's, slewed after his head): a
+    // box over his view, see-through, its corners rounded; the A's analogue
+    // 4:3, the D's 640x480 stretched to 16:9
+    if (Texture* picture = GWorld->PnvsOn() ? GWorld->PipTexture() : nullptr)
+    {
+        // (as wide on his screen as the PNVS sees, 40 degrees across, so the
+        // picture lies over the ground it shows: the capture the frame's
+        // middle 4:3, World::DrawPipScreen's field over the frame's width)
+        // (its frame's half-width tangent 0.364 times the screen's aspect
+        // factor, Camera::SetPerspectiveForView; the capture its middle 4:3;
+        // the box as wide on his screen as that much of his own field)
+        (void)analogue;
+        const float x0 = cx - 0.5f * bw, y0 = cy - 0.5f * bh;
+        float uv[4] = {0, 0, 1, 1};
+        if (const ParamEntry* rect = Type()->_par->FindEntry("pipScreenUV"); rect && rect->GetSize() >= 4)
+        {
+            for (int i = 0; i < 4; i++)
+            {
+                uv[i] = (*rect)[i];
+            }
+        }
+        if (const ParamEntry* mirror = Type()->_par->FindEntry("pipMirror"); mirror && static_cast<int>(*mirror) != 0)
+        {
+            std::swap(uv[0], uv[2]);
+        }
+        Draw2DPars pars;
+        pars.mip = GEngine->TextBank()->UseMipmap(picture, 0, 0);
+        pars.spec = NoZBuf | IsAlpha | IsAlphaFog | ClampU | ClampV;
+        pars.SetColor(PackedColor(Color(1, 1, 1, std::getenv("GPDBG_PNVS_OPAQUE") ? 1.0f : analogue ? 0.55f : 0.65f)));
+        // (in strips, each as wide as the rounded corners leave it)
+        const float radius = 0.09f * bh;
+        const int corner = 8;
+        auto strip = [&](float ya, float yb)
+        {
+            const float mid = 0.5f * (ya + yb) - y0;
+            const float fromEdge = std::min(mid, bh - mid);
+            float inset = 0;
+            if (fromEdge < radius)
+            {
+                const float d = radius - fromEdge;
+                inset = radius - std::sqrt(std::max(radius * radius - d * d, 0.0f));
+            }
+            const float xa = x0 + inset, xb = x0 + bw - inset;
+            const float ua = uv[0] + (uv[2] - uv[0]) * (inset / bw), ub = uv[2] - (uv[2] - uv[0]) * (inset / bw);
+            const float va = uv[1] + (uv[3] - uv[1]) * ((ya - y0) / bh), vb = uv[1] + (uv[3] - uv[1]) * ((yb - y0) / bh);
+            pars.uTL = picture->UToLogical(ua), pars.vTL = picture->VToLogical(va);
+            pars.uTR = picture->UToLogical(ub), pars.vTR = picture->VToLogical(va);
+            pars.uBL = picture->UToLogical(ua), pars.vBL = picture->VToLogical(vb);
+            pars.uBR = picture->UToLogical(ub), pars.vBR = picture->VToLogical(vb);
+            Rect2DAbs rect;
+            rect.x = xa, rect.y = ya, rect.w = xb - xa, rect.h = yb - ya;
+            GEngine->Draw2D(pars, rect);
+        };
+        for (int i = 0; i < corner; i++)
+        {
+            strip(y0 + radius * i / corner, y0 + radius * (i + 1) / corner);
+        }
+        strip(y0 + radius, y0 + bh - radius);
+        for (int i = 0; i < corner; i++)
+        {
+            strip(y0 + bh - radius + radius * i / corner, y0 + bh - radius + radius * (i + 1) / corner);
+        }
+    }
+    // (the symbology over the PNVS's picture too)
+    if (!GWorld->IhadssOn() && !GWorld->PnvsOn())
+    {
+        return;
+    }
+
+    // the heading tape
+    const Vector3 fwd = Direction();
+    const float heading = std::fmod(std::atan2(fwd.X(), fwd.Z()) * (180.0f / H_PI) + 360.0f, 360.0f);
+    const float tapeY = top + 0.08f * bh, perDeg = 0.42f * bw / 30.0f;
+    for (int d = static_cast<int>(heading) - 30; d <= static_cast<int>(heading) + 30; d++)
+    {
+        if (d % 10 != 0)
+        {
+            continue;
+        }
+        const float x = cx + (d - heading) * perDeg;
+        const int deg = (d % 360 + 360) % 360;
+        line(x, tapeY, x, tapeY + (deg % 30 == 0 ? 10 : 6) * u);
+        if (deg % 30 == 0)
+        {
+            const char* named = deg == 0 ? "N" : deg == 90 ? "E" : deg == 180 ? "S" : deg == 270 ? "W" : nullptr;
+            snprintf(s, sizeof(s), "%s", named ? named : std::to_string(deg / 10).c_str());
+            text(x, tapeY - 12 * u, s, 0);
+        }
+    }
+    line(cx, tapeY + 13 * u, cx - 5 * u, tapeY + 20 * u);
+    line(cx, tapeY + 13 * u, cx + 5 * u, tapeY + 20 * u);
+
+    // airspeed and radar altitude
+    const float knots = Speed().Size() * 1.9438f;
+    const float ground = GLandscape->SurfaceYAboveWater(Position().X(), Position().Z());
+    const float feet = std::max(Position().Y() - ground + (GetShape() ? GetShape()->Min().Y() : 0), 0.0f) * 3.2808f;
+    snprintf(s, sizeof(s), "%d", static_cast<int>(knots + 0.5f));
+    text(cx - 0.4f * bw, cy, s, 1);
+    snprintf(s, sizeof(s), "%d", feet < 50 ? static_cast<int>(feet + 0.5f) : static_cast<int>(feet / 10 + 0.5f) * 10);
+    text(cx + 0.4f * bw, cy, s, -1);
+    if (feet < 200)
+    {
+        // (its bar: 0 at the bottom, 200 ft at the top)
+        const float bx = cx + 0.36f * bw, barTop = cy - 60 * u, bottom = cy + 60 * u;
+        line(bx, barTop, bx, bottom);
+        const float level = bottom - (bottom - barTop) * std::clamp(feet / 200.0f, 0.0f, 1.0f);
+        line(bx - 4 * u, level, bx - 4 * u, bottom);
+        line(bx - 2 * u, level, bx - 2 * u, bottom);
+    }
+    // torque
+    snprintf(s, sizeof(s), "%d%%", static_cast<int>(std::clamp(DisplayTorque(), 0.0f, 130.0f) + 0.5f));
+    text(cx - 0.4f * bw, cy + 0.3f * bh, s, 1);
+
+    // the horizon: pitched and rolled with the aircraft, gapped round the middle
+    const Camera& cam = *GScene->GetCamera();
+    const float perRad = 0.5f * w * cam.InvLeft();
+    const Vector3 up = DirectionUp();
+    const float pitch = std::asin(std::clamp(fwd.Y(), -1.0f, 1.0f));
+    const Vector3 aside = DirectionAside();
+    const float roll = std::atan2(aside.Y(), up.Y());
+    const float hy = cy + pitch * perRad;
+    const float ca = std::cos(roll), sa = std::sin(roll);
+    for (int side : {-1, 1})
+    {
+        const float a = 40 * u * side, b = 140 * u * side;
+        line(cx + a * ca, hy + a * sa, cx + b * ca, hy + b * sa);
+    }
+    // (more of the real IHADSS's, TM 1-1520-238-10 table 4-1, Yev 11-22)
+    const float perRadY = 0.5f * h * cam.InvTop();
+    const Matrix4 toCam = cam.GetInvTransform();
+    auto project = [&](Vector3Par world, float& sx, float& sy)
+    {
+        const Vector3 l = toCam.FastTransform(world);
+        if (l.Z() < 0.5f)
+        {
+            return false;
+        }
+        sx = cx + l.X() / l.Z() * perRad, sy = cy - l.Y() / l.Z() * perRadY;
+        // (only what is in the display's field)
+        return std::fabs(sx - cx) < 0.5f * bw && std::fabs(sy - cy) < 0.5f * bh;
+    };
+    auto dashed = [&](float x0, float y0, float x1, float y1)
+    {
+        for (int i = 0; i < 6; i += 2)
+        {
+            line(x0 + (x1 - x0) * i / 6, y0 + (y1 - y0) * i / 6, x0 + (x1 - x0) * (i + 1) / 6, y0 + (y1 - y0) * (i + 1) / 6);
+        }
+    };
+    // "FLIR" over the torque with the PNVS on
+    if (GWorld->PnvsOn())
+    {
+        text(cx - 0.4f * bw, cy + 0.22f * bh, "FLIR", 1);
+    }
+    // the vertical speed: a pointer on the radar altitude's scale's left, a
+    // thousand feet a minute either way
+    {
+        const float fpm = std::clamp(Speed().Y() * 196.85f, -1000.0f, 1000.0f);
+        const float bx = cx + 0.36f * bw - 10 * u, y = cy - fpm / 1000.0f * 60 * u;
+        line(bx, y, bx - 6 * u, y - 4 * u);
+        line(bx, y, bx - 6 * u, y + 4 * u);
+        line(bx - 6 * u, y - 4 * u, bx - 6 * u, y + 4 * u);
+        for (int t : {-1000, -500, 500, 1000})
+        {
+            const float ty = cy - t / 1000.0f * 60 * u;
+            line(bx + 2 * u, ty, bx + 5 * u, ty);
+        }
+    }
+    // the velocity vector: from his reticle, the ground speed over the nose
+    // (forward up, right right), 60 knots its full length; the acceleration
+    // cue a small circle at its tip
+    {
+        const Vector3 v = DirectionWorldToModel(Speed());
+        const float full = 60.0f / 1.9438f, len = 90 * u;
+        float tx = std::clamp(v.X() / full, -1.0f, 1.0f) * len, ty = -std::clamp(v.Z() / full, -1.0f, 1.0f) * len;
+        if (std::fabs(tx) + std::fabs(ty) > 2 * u)
+        {
+            line(cx, cy, cx + tx, cy + ty);
+        }
+        const int n = 10;
+        for (int i = 0; i < n; i++)
+        {
+            const float a0 = 6.2831853f * i / n, a1 = 6.2831853f * (i + 1) / n;
+            line(cx + tx + std::cos(a0) * 3 * u, cy + ty + std::sin(a0) * 3 * u, cx + tx + std::cos(a1) * 3 * u,
+                 cy + ty + std::sin(a1) * 3 * u);
+        }
+    }
+    // the skid ball between its two lines, low in the middle: out to the side
+    // as the aircraft slips
+    {
+        const Vector3 v = DirectionWorldToModel(Speed());
+        const float slip = v.Size() > 2 ? std::clamp(v.X() / v.Size() * 3, -1.0f, 1.0f) : 0.0f;
+        const float by = cy + 0.2f * bh;
+        line(cx - 8 * u, by - 5 * u, cx - 8 * u, by + 5 * u);
+        line(cx + 8 * u, by - 5 * u, cx + 8 * u, by + 5 * u);
+        const float bx = cx + slip * 24 * u;
+        for (int i = 0; i < 8; i++)
+        {
+            const float a0 = 6.2831853f * i / 8, a1 = 6.2831853f * (i + 1) / 8;
+            line(bx + std::cos(a0) * 4 * u, by + std::sin(a0) * 4 * u, bx + std::cos(a1) * 4 * u, by + std::sin(a1) * 4 * u);
+        }
+    }
+    // the field of regard: the sensor's limits a box low in the middle (120
+    // degrees either way, 30 up, 60 down), in it where he looks, a small box
+    // (the head tracker), and where the lock is, a dot
+    {
+        const float fx = cx, fy = cy + 0.33f * bh, hw = 0.09f * bw, hh = hw * 90.0f / 240.0f;
+        const float top = fy - hh * (30.0f / 45.0f), bottom = fy + hh * (60.0f / 45.0f);
+        line(fx - hw, top, fx + hw, top);
+        line(fx - hw, bottom, fx + hw, bottom);
+        line(fx - hw, top, fx - hw, bottom);
+        line(fx + hw, top, fx + hw, bottom);
+        auto inBox = [&](Vector3Par world, float& bx, float& by)
+        {
+            const Vector3 d = DirectionWorldToModel(world).Normalized();
+            const float az = std::atan2(d.X(), d.Z()) * (180.0f / H_PI), el = std::asin(std::clamp(d.Y(), -1.0f, 1.0f)) * (180.0f / H_PI);
+            bx = fx + std::clamp(az / 120.0f, -1.0f, 1.0f) * hw;
+            by = fy - std::clamp(el, -60.0f, 30.0f) / 45.0f * hh;
+        };
+        float hx, hy2;
+        inBox(cam.Direction(), hx, hy2);
+        line(hx - 3 * u, hy2 - 2 * u, hx + 3 * u, hy2 - 2 * u);
+        line(hx - 3 * u, hy2 + 2 * u, hx + 3 * u, hy2 + 2 * u);
+        line(hx - 3 * u, hy2 - 2 * u, hx - 3 * u, hy2 + 2 * u);
+        line(hx + 3 * u, hy2 - 2 * u, hx + 3 * u, hy2 + 2 * u);
+        Vector3 at;
+        const bool locked = _sightTrack;
+        if (locked)
+        {
+            at = _sightTarget ? _sightTarget->AimingPosition() : _sightTrackPoint;
+            float lx, ly;
+            inBox(at - cam.Position(), lx, ly);
+            line(lx - 1, ly, lx + 1, ly);
+            line(lx, ly - 1, lx, ly + 1);
+            // (and the cued line of sight: a dashed cross on it where it is in view)
+            float sx, sy;
+            if (project(at, sx, sy))
+            {
+                dashed(sx - 18 * u, sy, sx - 5 * u, sy);
+                dashed(sx + 5 * u, sy, sx + 18 * u, sy);
+                dashed(sx, sy - 18 * u, sx, sy - 5 * u);
+                dashed(sx, sy + 5 * u, sx, sy + 18 * u);
+            }
+        }
+    }
+    // the weapon in hand: rockets' steering cursor, an I-beam where the nose
+    // points (the rockets go that way: turned till it is on his reticle);
+    // missiles' constraints box round his reticle, solid inside their limits,
+    // dashed outside, large when locked; and the high action display's line
+    {
+        const int slot = SelectedWeapon();
+        const WeaponModeType* mode = slot >= 0 && slot < NMagazineSlots() ? GetWeaponMode(slot) : nullptr;
+        const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+        const Magazine* magazine = slot >= 0 && slot < NMagazineSlots() ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+        const char* weapon = "PGUN";
+        // (rockets load as unguided missiles: Yev 11-22, the Hydras showed no pip)
+        const bool guided = ammo && (ammo->manualControl || ammo->irLock || ammo->laserLock || ammo->maxControlRange > 0);
+        const bool rockets = ammo && (ammo->_simulation == AmmoShotRocket || (ammo->_simulation == AmmoShotMissile && !guided));
+        // (a pip: a small circle with a dot, where the round will come down)
+        auto pip = [&](float x, float y, float r)
+        {
+            for (int i = 0; i < 12; i++)
+            {
+                const float a0 = 6.2831853f * i / 12, a1 = 6.2831853f * (i + 1) / 12;
+                line(x + std::cos(a0) * r, y + std::sin(a0) * r, x + std::cos(a1) * r, y + std::sin(a1) * r);
+            }
+            line(x - 1, y, x + 1, y);
+        };
+        if (rockets)
+        {
+            weapon = "PRKT";
+            float nx, ny;
+            if (project(cam.Position() + GetWeaponDirection(slot) * 1000.0f, nx, ny))
+            {
+                const float half = 16 * u;
+                line(nx, ny - half, nx, ny + half);
+                line(nx - 6 * u, ny - half, nx + 6 * u, ny - half);
+                line(nx - 6 * u, ny + half, nx + 6 * u, ny + half);
+            }
+            // (where they would come down now)
+            Vector3 impact;
+            if (PredictRocketImpact(slot, impact) && project(impact, nx, ny))
+            {
+                pip(nx, ny, 7 * u);
+            }
+        }
+        else if (ammo && ammo->_simulation != AmmoShotMissile)
+        {
+            // the gun's pip: where its rounds come down (the ground along the
+            // gun), else 1000 m along it
+            Vector3 impact;
+            float gx, gy;
+            const bool down = PredictRocketImpact(slot, impact) && impact.Distance(Position()) < 4000;
+            if (project(down ? impact : PositionModelToWorld(GetWeaponPoint(slot)) + GetWeaponDirection(slot) * 1000.0f, gx, gy))
+            {
+                pip(gx, gy, 5 * u);
+                line(gx - 10 * u, gy, gx - 6 * u, gy);
+                line(gx + 6 * u, gy, gx + 10 * u, gy);
+            }
+        }
+        else if (ammo && ammo->_simulation == AmmoShotMissile)
+        {
+            weapon = "PMSL";
+            // (locked: the sight held on it, or the missile's own lock, the
+            // Longbow's radar Hellfire's: a diamond over the target)
+            const Target* locked0 = GetFireTarget();
+            const bool locked = _sightTrack || (locked0 && locked0->idExact);
+            if (!_sightTrack && locked0 && locked0->idExact)
+            {
+                float lx, ly;
+                if (project(locked0->idExact->AimingPosition(), lx, ly))
+                {
+                    const float d = 12 * u;
+                    line(lx, ly - d, lx + d, ly);
+                    line(lx + d, ly, lx, ly + d);
+                    line(lx, ly + d, lx - d, ly);
+                    line(lx - d, ly, lx, ly - d);
+                }
+            }
+            const Vector3 look = DirectionWorldToModel(cam.Direction()).Normalized();
+            const bool inside = std::fabs(std::atan2(look.X(), look.Z())) < 20.0f * (H_PI / 180.0f);
+            const float bw2 = (locked ? 40 : 22) * u, bh2 = (locked ? 30 : 16) * u;
+            auto edge = [&](float x0, float y0, float x1, float y1) { inside ? line(x0, y0, x1, y1) : dashed(x0, y0, x1, y1); };
+            edge(cx - bw2, cy - bh2, cx + bw2, cy - bh2);
+            edge(cx - bw2, cy + bh2, cx + bw2, cy + bh2);
+            edge(cx - bw2, cy - bh2, cx - bw2, cy + bh2);
+            edge(cx + bw2, cy - bh2, cx + bw2, cy + bh2);
+        }
+        // the high action display: sight, range (its source), weapon, rounds
+        const float hadY = cy + 0.45f * bh;
+        text(cx - 0.4f * bw, hadY, GWorld->PnvsOn() ? "P-NVS" : "P-HMD", -1);
+        if (_fcRange > 0)
+        {
+            snprintf(s, sizeof(s), "%s%d", _fcNoReturn ? "M" : "*", static_cast<int>(_fcRange));
+        }
+        else
+        {
+            snprintf(s, sizeof(s), "%s", "M----");
+        }
+        text(cx - 0.12f * bw, hadY, s, 0);
+        text(cx + 0.12f * bw, hadY, weapon, 0);
+        if (magazine)
+        {
+            snprintf(s, sizeof(s), "%d", static_cast<int>(magazine->_ammo));
+            text(cx + 0.4f * bw, hadY, s, 1);
+        }
+        if (_sightTrack)
+        {
+            text(cx - 0.4f * bw, hadY - 0.07f * bh, _sightTarget ? "TARGET LOCKED" : "TARGET STORED", -1);
+        }
+    }
+    // his line of sight
+    line(cx - 14 * u, cy, cx - 4 * u, cy);
+    line(cx + 4 * u, cy, cx + 14 * u, cy);
+    line(cx, cy - 14 * u, cx, cy - 4 * u);
+    line(cx, cy + 4 * u, cx, cy + 14 * u);
+}
+
 void Transport::DrawFireControl()
 {
+    // (a Soviet sight's figures round: the BRDM's, the T-72B's, the BMPs', the
+    // T-80B's, the T-55's, the Mi-24's)
+    struct RoundDigits
+    {
+        explicit RoundDigits(int fc)
+        {
+            GRoundDigits = fc == 5 || fc == 7 || fc == 8 || fc == 9 || fc == 12 || fc == 14;
+        }
+        ~RoundDigits() { GRoundDigits = false; }
+    } roundDigits(Type()->_fireControl);
+    // the AH-64's pilot's helmet sight on (the optics key: World::IhadssOn)
+    if ((GWorld->IhadssOn() || GWorld->PnvsOn()) && GWorld->GetCameraType() == CamInternal && GWorld->CameraOn() == this && GScene &&
+        GScene->GetCamera() && GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _driver)
+    {
+        DrawIhadss();
+    }
     // the pilot's gunsight, looking out of the cockpit (the gunner's own sight
     // below: the Mi-24's, the AH-1's)
     if (Type()->_pilotSight && GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() != _gunner)
@@ -4592,7 +5666,8 @@ void Transport::DrawFireControl()
     // (through a thermal sight: the sight's black surround, drawn before the
     // FLIR picture is made and coloured by it, black again over it, its rim
     // soft as the eyepiece's)
-    if (GEngine->GetThermal() && !BackupSight(_gunner))
+    // (not the AH-64's TADS, fire control 11: its picture square, as by day)
+    if (GEngine->GetThermal() && !BackupSight(_gunner) && Type()->_fireControl != 11)
     {
         DrawThermalSurround(w, h);
     }
@@ -4638,7 +5713,12 @@ void Transport::DrawFireControl()
     }
     // (the T-55's TSh2B-32P, fireControl 14: the same kind of picture, its
     // rounds' scales against their indices, the range set on the dial)
-    if (Type()->_fireControl == 8 || Type()->_fireControl == 14)
+    if (Type()->_fireControl == 14)
+    {
+        DrawTSh2Sight(w, h, perRad);
+        return;
+    }
+    if (Type()->_fireControl == 8)
     {
         DrawBPKSight(w, h, perRad);
         return;
@@ -4650,6 +5730,11 @@ void Transport::DrawFireControl()
     }
     if (Type()->_fireControl == 10)
     {
+        if (_fcDirect && HasDirectTelescope())
+        {
+            DrawHowitzerTelescope(w, h, perRad);
+            return;
+        }
         DrawMortarSight(w, h, perRad);
         return;
     }
@@ -4668,10 +5753,12 @@ void Transport::DrawFireControl()
 namespace Poseidon
 {
 // The player gunner in the TOW's ITAS (fireControl 6): looking at its display,
-// none of the launcher (its eye inside the sight's housing) in the picture
+// none of the launcher (its eye inside the sight's housing) in the picture;
+// a howitzer's gunner at his sights likewise, the cradle and shield beside
+// his eye not across his view
 bool Transport::HidesSelfInOptics() const
 {
-    if (Type()->_fireControl != 6)
+    if (Type()->_fireControl != 6 && !HasDirectTelescope())
     {
         return false;
     }
@@ -4748,4 +5835,21 @@ void Transport::DrawM32Reticle(float w, float h, float mil, float perRad)
     GEngine->DrawLine(Line2DPixel(sx, sy + sq, sx, sy), color, color);
 }
 
+} // namespace Poseidon
+
+namespace Poseidon
+{
+float Transport::SeekerGimbal() const
+{
+    if (!Type()->_par || !Type()->_par->FindEntry("pilotSightLockView"))
+    {
+        return 0;
+    }
+    float degrees = 30;
+    if (const ParamEntry* g = Type()->_par->FindEntry("pilotSightGimbal"))
+    {
+        degrees = *g;
+    }
+    return degrees * (H_PI / 180.0f);
+}
 } // namespace Poseidon

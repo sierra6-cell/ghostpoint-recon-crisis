@@ -916,6 +916,9 @@ class EntityAI: public Entity
 	// the range a weapon's sights are set to (iron sights and plain scopes the
 	// player adjusts: Man), 0 where they are not
 	virtual float SightRangeFor(const WeaponType *weapon) const {return 0;}
+	// a sight whose reticle is lowered by the range set (the T-55's): that range and
+	// the angle its aiming mark is below the sight's axis (rad)
+	virtual bool PlateSight(float &range, float &drop) const {return false;}
 	// (the speed a shell leaves at: its magazine's, but a mortar's by its charge)
 	virtual float ShellInitSpeed(int weapon, float speed) const {return speed;}
 	// how much wider an AI gunner's rounds spread, the vehicle moving (an
@@ -930,6 +933,13 @@ class EntityAI: public Entity
 	// (the lights key lases in the gunner's sight: a fire control's, an AH-1F's)
 	virtual bool CanLase() const {return HasFireControl();}
 	virtual bool LaseRange() {return false;}
+	// (a howitzer's gunner: the lights key to his direct-fire telescope and back, Transport)
+	virtual bool HasDirectTelescope() const {return false;}
+	// (a part's colour by its damage, 1 as new: charred darker the worse; a
+	// tank with its own components', Tank: faint on a live one, a wreck
+	// lightly all over and its worst parts darker)
+	virtual float CharBrightness(float dammage) const {return 1 - dammage * 0.85f;}
+	virtual void ToggleDirectTelescope() {}
 	virtual void DrawFireControl() {}
 	// (an attack helicopter's gunner's sight: lase and hold it on the ground)
 	virtual bool HeliGunnerSight() const {return false;}
@@ -953,6 +963,12 @@ class EntityAI: public Entity
 	// damage left for the rest of it (`hit` as it was: none)
 	virtual float ComponentHit(Shot *shot, EntityAI *owner, const AmmoType *ammo, Vector3Par worldPos,
 		Vector3Par travel, float hit) {return hit;}
+	// (whether ComponentHit weighs the round against its armour itself: a
+	// tank with component boxes; else Landscape::ExplosionDammage does)
+	virtual bool WeighsArmour() const {return false;}
+	// (a hit point on its outside, struck by a round that does not go through
+	// its armour: a track, a wheel, a window)
+	virtual bool OutsideHitPoint(int index) const {return false;}
 	// (a magazine's time between shots as its weapon is now: a jammed autoloader's longer)
 	virtual float ReloadFactor(const Magazine *magazine) const {return 1;}
 	// (a fire control's lead for a round of this weapon, radians to the right of

@@ -366,7 +366,7 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
     std::memcpy(ps + PSConstants::SlotConstColor * 4, white, 16);
     // shadowed like the ground under it, whatever pass drew last
     ps[2 * 4] = _shadowReceive ? 1.0f : 0.0f;
-    ps[28 * 4] = 0; // blades: no relief
+    ps[31 * 4] = 0; // blades: no relief
     ps[PSConstants::SlotThermal * 4 + 0] = 0;
     ps[PSConstants::SlotThermal * 4 + 1] = ThermalScene() ? 1.0f : 0.0f;
     ps[PSConstants::SlotThermal * 4 + 3] = 1;

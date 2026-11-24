@@ -85,7 +85,11 @@ struct alignas(16) PSConstants
         SlotGrassCoef1 = 5,
         SlotGrassCoef2 = 6,
         SlotRgbEyeCoef = 7,
-        SlotThermal = 27 // FLIR: {heat of what is drawn, on, 0, 0}
+        SlotThermal = 27, // FLIR: {heat of what is drawn, on, 0, 0}
+        SlotScreenRectA = 28, // a cockpit screen's part of the texture bound
+        SlotScreenRectB = 29,
+        SlotScreenLit = 30, // {on, brightness}
+        SlotBump = 31 // relief/metal/water code (bumpCtl, see BindBump)
     };
 
     float fogColor[4] = {0, 0, 0, 1};
@@ -250,6 +254,8 @@ class EngineGL33 : public Engine
 
     void DrawDecal(Vector3Par screen, float rhw, float sizeX, float sizeY, PackedColor color,
                    const Poseidon::MipInfo& mip, int specFlags) override;
+    void DrawSprite(Vector3Par screen, float rhw, float sizeX, float sizeY, float angle, PackedColor top,
+                    PackedColor bottom, const Poseidon::MipInfo& mip, int specFlags, const float* uv = nullptr) override;
     void DrawPolygon(const VertexIndex* ii, int n) override;
     void DrawSection(const FaceArray& face, Offset beg, Offset end) override;
     void DrawPoints(const TLVertex* vs, int nVertex);
@@ -511,6 +517,16 @@ class EngineGL33 : public Engine
     // (the screen's own texture into the screen picture's target, round where the picture goes)
     void DrawPipBack();
     void SetPipScreen(const Texture* screen) override { _pipScreen = screen; }
+    void SetInteriorGlow(float r, float g, float b) override
+    {
+        if (r == _interiorGlow[0] && g == _interiorGlow[1] && b == _interiorGlow[2])
+        {
+            return;
+        }
+        _interiorGlow[0] = r, _interiorGlow[1] = g, _interiorGlow[2] = b;
+        UploadVSMaterialConstants(_materialSet, _sunEnabled);
+    }
+    float _interiorGlow[3] = {0, 0, 0};
     const Texture* _pipScreen = nullptr;
     unsigned int _pipTex = 0;
     unsigned int _pipFbo = 0;
@@ -524,6 +540,7 @@ class EngineGL33 : public Engine
     void ComposeMapScreen(const Texture* screen, const float rect[4], float u, float v, float heading = 0,
                           bool headingUp = false, bool blank = false) override;
     const Texture* _mapScreen = nullptr;
+    float _mapRect[4] = {2, 2, 2, 2}; // (its part of the texture: ComposeMapScreen's rect)
     unsigned int _mapImageTex = 0, _mapOutTex = 0, _mapOutFbo = 0, _mapProgram = 0;
     bool _mapUnavailable = false;
     int _pipRawW = 0, _pipRawH = 0;
@@ -1035,7 +1052,7 @@ class EngineGL33 : public Engine
     void UploadVSSway(const float draw[4], const float scene[28]);
     // grass: a program of its own vertex shader with the lit pixel shader, and
     // the pixel shader's constants kept round its draws
-    static constexpr int kPSConstantFloats = 116;
+    static constexpr int kPSConstantFloats = 128;
     unsigned LinkWithNormalPixelShader(const char* vsSource, const char* name);
     void SavePSConstants(float out[kPSConstantFloats]) const;
     void LoadPSConstants(const float in[kPSConstantFloats]);

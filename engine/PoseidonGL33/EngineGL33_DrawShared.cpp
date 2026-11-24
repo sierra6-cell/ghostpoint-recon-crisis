@@ -1,6 +1,8 @@
 #include <PoseidonGL33/EngineGL33.hpp>
 #include <Poseidon/Graphics/Rendering/Shape/Shape.hpp>
 #include <Poseidon/Graphics/Rendering/Primitives/Poly.hpp>
+#include <algorithm>
+#include <cmath>
 
 inline int FracAlpha(float a)
 {
@@ -106,6 +108,62 @@ void EngineGL33::DrawDecal(Vector3Par screen, float rhw, float sizeX, float size
         v[i].pos[2] = z;
         v[i].color = v[0].color;
         v[i].specular = v[0].specular;
+    }
+
+    SwitchRenderMode(RMTris);
+    BeginScreenPass();
+
+    AddVertices(v, 4);
+
+    QueuePrepareTriangle(mip, specFlags);
+    static const VertexIndex indices[4] = {0, 1, 2, 3};
+    QueueFan(indices, 4);
+}
+
+// A puff of smoke: its square turned about its middle (each its own way, so the
+// puffs of a plume are not one texture stamped over and over), shaded from its
+// top to its bottom as the sky lights it. Not clipped by hand: the corners go
+// off the screen as they may and the GPU clips them.
+void EngineGL33::DrawSprite(Vector3Par screen, float rhw, float sizeX, float sizeY, float angle, PackedColor top,
+                            PackedColor bottom, const MipInfo& mip, int specFlags, const float* uv)
+{
+    const float cx = screen.X(), cy = screen.Y(), z = screen.Z();
+    const float c = std::cos(angle), s = std::sin(angle);
+    const float reach = std::max(std::max(std::fabs(sizeX), std::fabs(sizeY)) * 1.4142f, 1e-3f);
+    static const float whole[4] = {0, 0, 1, 1};
+    const float* r = uv ? uv : whole; // (u0, v0, u1, v1: a flipbook's frame)
+    if (cx + reach < 0 || cx - reach > _w || cy + reach < 0 || cy - reach > _h)
+    {
+        return;
+    }
+    auto mix = [](PackedColor a, PackedColor b, float t)
+    {
+        auto ch = [t](int x, int y) { return std::clamp(static_cast<int>(x + (y - x) * t + 0.5f), 0, 255); };
+        return PackedColor(ch(a.R8(), b.R8()), ch(a.G8(), b.G8()), ch(a.B8(), b.B8()), ch(a.A8(), b.A8()));
+    };
+    static const float corners[4][2] = {{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
+    TLVertex v[4];
+    for (int i = 0; i < 4; i++)
+    {
+        const float ux = corners[i][0], uy = corners[i][1];
+        const float dx = (c * ux - s * uy) * sizeX, dy = (s * ux + c * uy) * std::fabs(sizeY);
+        v[i].pos[0] = cx + dx;
+        v[i].pos[1] = cy + dy;
+        v[i].pos[2] = z;
+        v[i].rhw = rhw;
+        v[i].t0.u = ux > 0 ? r[2] : r[0];
+        v[i].t0.v = uy > 0 ? r[3] : r[1];
+        const PackedColor color = mix(top, bottom, std::clamp(0.5f + 0.5f * dy / reach, 0.0f, 1.0f));
+        if (specFlags & IsAlphaFog)
+        {
+            v[i].color = color;
+            v[i].specular = PackedColor(0xff000000);
+        }
+        else
+        {
+            v[i].specular = PackedColor(0xff000000 - (color & 0xff000000));
+            v[i].color = PackedColor(color | 0xff000000);
+        }
     }
 
     SwitchRenderMode(RMTris);

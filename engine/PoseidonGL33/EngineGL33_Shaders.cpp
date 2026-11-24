@@ -75,7 +75,7 @@ void main() {
     gl_Position.z = aPos.z * w;
     gl_Position.w = w;
     vColor = aColor;
-    vSpecColor = aSpecular;
+    vSpecColor = vec4(aSpecular.rgb, 0.0); // (its alpha the fog's, vFogTC: never FLIR heat, which turned black overlays white)
     vUV0 = aUV0;
     vUV1 = aUV1;
     vFogTC = aSpecular.a;
@@ -445,7 +445,10 @@ layout(std140) uniform PSConstants {
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
     vec4 thermal;      // c27: FLIR {heat, on, 0, 0}
-    vec4 bumpCtl;      // c28: {relief strength (0 = flat), height map bound, metal, relief fade-out distance (m)}
+    vec4 screenRectA;  // c28: a cockpit screen's part of the texture bound (u0 v0 u1 v1)
+    vec4 screenRectB;  // c29: its second screen's
+    vec4 screenLit;    // c30: {on, brightness}: those parts lit from within, as by day
+    vec4 bumpCtl;      // c31: {relief strength (0 = flat), height map bound, metal, relief fade-out distance (m)}
 };
 
 uniform sampler2D tex0;
@@ -693,6 +696,15 @@ void main() {
         r0.a = cov;
     } else if (r0.a - alphaRef.x * alphaRef.y < 0.0) discard;
 
+    // (a cockpit screen's picture: lit from within, as bright as by day, not
+    // by the cockpit's light; Yev 11-22)
+    bool screenPx = false;
+    if (screenLit.x > 0.5) {
+        vec4 ra = screenRectA, rb = screenRectB;
+        screenPx = (vUV0.x >= ra.x && vUV0.x <= ra.z && vUV0.y >= ra.y && vUV0.y <= ra.w) ||
+                   (vUV0.x >= rb.x && vUV0.x <= rb.z && vUV0.y >= rb.y && vUV0.y <= rb.w);
+        if (screenPx) r0.rgb = texture(tex0, vUV0).rgb * screenLit.y;
+    }
     if (thermal.y > 0.5) {
         // FLIR: brightness only; something warm glows whatever lights it, its
         // texture showing through a little
@@ -712,7 +724,7 @@ void main() {
         r0.rgb = vec3(l);
     }
     float luminance= clamp(dot(r0.rgb, rgbEyeCoef.rgb), 0.0, 1.0);
-    float nightBlend = clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
+    float nightBlend = screenPx ? 1.0 : clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
     r0.rgb = mix(vec3(luminance), r0.rgb, nightBlend);
 
     r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
@@ -736,7 +748,10 @@ layout(std140) uniform PSConstants {
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
     vec4 thermal;      // c27: FLIR {heat, on, 0, 0}
-    vec4 bumpCtl;      // c28: {relief strength (0 = flat), height map bound, metal, relief fade-out distance (m)}
+    vec4 screenRectA;  // c28: a cockpit screen's part of the texture bound (u0 v0 u1 v1)
+    vec4 screenRectB;  // c29: its second screen's
+    vec4 screenLit;    // c30: {on, brightness}: those parts lit from within, as by day
+    vec4 bumpCtl;      // c31: {relief strength (0 = flat), height map bound, metal, relief fade-out distance (m)}
 };
 
 uniform sampler2D tex0;
@@ -957,6 +972,15 @@ void main() {
         r0.a = cov;
     } else if (r0.a - alphaRef.x * alphaRef.y < 0.0) discard;
 
+    // (a cockpit screen's picture: lit from within, as bright as by day, not
+    // by the cockpit's light; Yev 11-22)
+    bool screenPx = false;
+    if (screenLit.x > 0.5) {
+        vec4 ra = screenRectA, rb = screenRectB;
+        screenPx = (vUV0.x >= ra.x && vUV0.x <= ra.z && vUV0.y >= ra.y && vUV0.y <= ra.w) ||
+                   (vUV0.x >= rb.x && vUV0.x <= rb.z && vUV0.y >= rb.y && vUV0.y <= rb.w);
+        if (screenPx) r0.rgb = texture(tex0, vUV0).rgb * screenLit.y;
+    }
     if (thermal.y > 0.5) {
         // FLIR (as PSNormal)
         float l = dot(r0.rgb, vec3(0.30, 0.59, 0.11));
@@ -975,7 +999,7 @@ void main() {
         r0.rgb = vec3(l);
     }
     float luminance = clamp(dot(r0.rgb, rgbEyeCoef.rgb), 0.0, 1.0);
-    float nightBlend = clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
+    float nightBlend = screenPx ? 1.0 : clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
     r0.rgb = mix(vec3(luminance), r0.rgb, nightBlend);
 
     r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
@@ -999,6 +1023,9 @@ layout(std140) uniform PSConstants {
     vec4 cascadeCtl;   // c25: {count, fadeRange, biasBase, omniCount}
     vec4 camFwd;       // c26: camera forward (eye-depth = dot(vWorldRel, camFwd))
     vec4 thermal;      // c27: FLIR {heat, on, 0, 0}
+    vec4 screenRectA;  // c28: a cockpit screen's part of the texture bound (u0 v0 u1 v1)
+    vec4 screenRectB;  // c29: its second screen's
+    vec4 screenLit;    // c30: {on, brightness}: those parts lit from within, as by day
 };
 
 uniform sampler2D tex0;
@@ -1432,7 +1459,7 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
 }
 
 static float s_vsShadow[332] = {}; // 83 vec4 slots — through SlotLightVP (c66-c69), the sway's (c70-c76), the hot spots' (c77-c82)
-static float s_psShadow[116] = {}; // 28 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal
+static float s_psShadow[128] = {}; // 32 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal, c28-c30 the cockpit screens, c31 relief/metal (bumpCtl)
 
 static GLuint s_vsUBO = 0;
 static GLuint s_worldUBO = 0;
@@ -1916,7 +1943,12 @@ void EngineGL33::UploadVSMaterialConstants(const TLMaterial& mat, bool sunEnable
 
     float ambient[4] = {amb.R(), amb.G(), amb.B(), amb.A()};
     float diffuse[4] = {dif.R(), dif.G(), dif.B(), dif.A()};
-    float emissive[4] = {mat.emmisive.R(), mat.emmisive.G(), mat.emmisive.B(), mat.emmisive.A()};
+    // (the inside the camera is in, lit evenly at night: SetInteriorGlow)
+    // (its own glow, a shining face's, put out: the interior lit by the glow
+    // alone, evenly; Yev 11-22, parts of the M1s' insides stayed lit white)
+    const bool glowOn = _interiorGlow[0] + _interiorGlow[1] + _interiorGlow[2] > 0;
+    float emissive[4] = {glowOn ? _interiorGlow[0] : mat.emmisive.R(), glowOn ? _interiorGlow[1] : mat.emmisive.G(),
+                         glowOn ? _interiorGlow[2] : mat.emmisive.B(), mat.emmisive.A()};
 
     memcpy(s_vsShadow + VSConst::SlotAmbient * 4, ambient, 16);
     memcpy(s_vsShadow + VSConst::SlotDiffuse * 4, diffuse, 16);
@@ -2065,29 +2097,29 @@ void EngineGL33::BindBump(const BumpEntry& bump)
     const float fromMap = bump.heightMap ? 1.0f : 0.0f;
     GL33Bind::Tex2D(4, bump.heightMap ? bump.heightMap : _fallbackWhiteTex);
     GL33Bind::ActiveUnit(0);
-    if (s_psShadow[28 * 4 + 1] != fromMap)
+    if (s_psShadow[31 * 4 + 1] != fromMap)
     {
-        s_psShadow[28 * 4 + 1] = fromMap;
-        s_psShadow[28 * 4] = -1; // forces the flush below
+        s_psShadow[31 * 4 + 1] = fromMap;
+        s_psShadow[31 * 4] = -1; // forces the flush below
     }
-    if (s_psShadow[28 * 4 + 2] != bump.metal)
+    if (s_psShadow[31 * 4 + 2] != bump.metal)
     {
-        s_psShadow[28 * 4 + 2] = bump.metal;
-        s_psShadow[28 * 4] = -1; // forces the flush below
+        s_psShadow[31 * 4 + 2] = bump.metal;
+        s_psShadow[31 * 4] = -1; // forces the flush below
     }
-    if (s_psShadow[28 * 4 + 3] != bump.fadeEnd)
+    if (s_psShadow[31 * 4 + 3] != bump.fadeEnd)
     {
-        s_psShadow[28 * 4 + 3] = bump.fadeEnd;
-        s_psShadow[28 * 4] = -1; // forces the flush below
+        s_psShadow[31 * 4 + 3] = bump.fadeEnd;
+        s_psShadow[31 * 4] = -1; // forces the flush below
     }
     SetBumpStrength(bump.strength);
 }
 
 void EngineGL33::SetBumpStrength(float strength)
 {
-    if (s_psShadow[28 * 4] != strength)
+    if (s_psShadow[31 * 4] != strength)
     {
-        s_psShadow[28 * 4] = strength;
+        s_psShadow[31 * 4] = strength;
         FlushPSConstants();
     }
 }

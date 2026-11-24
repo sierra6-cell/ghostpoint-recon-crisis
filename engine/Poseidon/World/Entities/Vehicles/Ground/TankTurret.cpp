@@ -256,6 +256,26 @@ void TankType::InitShape()
             _barrelRecoilTime = std::max(0.01f, static_cast<float>(*t));
         }
     }
+    // (a howitzer's breech and pistons: by their selections and points, if the model has them)
+    _breech.Init(_shape, "breech", nullptr);
+    _hasBreech = _barrelRecoilDistance > 0 && _shape->MemoryLevel() && _breech.GetSelection(0) >= 0;
+    if (const ParamEntry* h = par.FindEntry("breechHold"))
+    {
+        _breechHold = std::max(0.0f, static_cast<float>(*h));
+    }
+    if (const ParamEntry* r = par.FindEntry("breechReturn"))
+    {
+        _breechReturn = std::max(0.05f, static_cast<float>(*r));
+    }
+    _pistonInner.Init(_shape, "piston_inner", nullptr);
+    _pistonOuter.Init(_shape, "piston_outer", nullptr);
+    _hasPistons = _shape->MemoryPointExists("piston_inner_axis") && _shape->MemoryPointExists("piston_outer_axis") &&
+                  _pistonInner.GetSelection(0) >= 0 && _pistonOuter.GetSelection(0) >= 0;
+    if (_hasPistons)
+    {
+        _pistonInnerAxis = _shape->MemoryPoint("piston_inner_axis");
+        _pistonOuterAxis = _shape->MemoryPoint("piston_outer_axis");
+    }
 
     // weapon directions and positions
     Point3 beg, end;
@@ -297,6 +317,7 @@ void TankType::InitShape()
     _spareRack = par.FindEntry("spareRack") ? static_cast<int>(par >> "spareRack") : 0;
     _rackRefill = par.FindEntry("rackRefill") ? static_cast<float>(par >> "rackRefill") : 180.0f;
     _fuelToss = par.FindEntry("fuelToss") && static_cast<int>(par >> "fuelToss") != 0;
+    _blowoutPanels = !par.FindEntry("blowoutPanels") || static_cast<int>(par >> "blowoutPanels") != 0;
     if (Shape* mem = _shape->MemoryLevel())
     {
         static const std::pair<const char*, ComponentKind> kinds[] = {
@@ -324,7 +345,9 @@ void TankType::InitShape()
             {"bustle_spare", ComponentKind::SpareRack},
             {"crew_loader", ComponentKind::CrewLoader},
             {"skirt", ComponentKind::Skirt},
-            {"sight_citv", ComponentKind::SightCitv}};
+            {"sight_citv", ComponentKind::SightCitv},
+            // (the Luna IR searchlight)
+            {"luna_ir_light", ComponentKind::IrLight}};
         int soakGlacis = 2, soakTurret = 3;
         if (const ParamEntry* soak = par.FindEntry("compositeHits"); soak && soak->IsArray() && soak->GetSize() >= 2)
         {
@@ -379,6 +402,36 @@ void TankType::InitShape()
             c.soak = c.kind != ComponentKind::Composite                            ? 0
                      : strstr(name, "glacis") || strncmp(name, "hull", 4) == 0 ? soakGlacis
                                                                                : soakTurret;
+            // (the hull's top over it: the first LOD's highest point within its
+            // footprint, the turret's left out; none, its own top)
+            c.deck = c.max.Y();
+            const bool burns = c.kind == ComponentKind::Engine || c.kind == ComponentKind::FuelExternal || c.kind == ComponentKind::FuelInternal;
+            if (const Shape* first = burns && _shape->NLevels() > 0 ? _shape->Level(0) : nullptr)
+            {
+                float top = -1e9f;
+                const float mx = (c.max.X() - c.min.X()) * 0.1f, mz = (c.max.Z() - c.min.Z()) * 0.1f;
+                for (int k = 0; k < first->NPos(); k++)
+                {
+                    const Vector3 p = first->Pos(k);
+                    if (p.X() < c.min.X() + mx || p.X() > c.max.X() - mx || p.Z() < c.min.Z() + mz ||
+                        p.Z() > c.max.Z() - mz || p.Y() < c.min.Y())
+                    {
+                        continue;
+                    }
+                    // (the turret's bustle over it higher: the deck within a hand's
+                    // breadth or so of the box's top; the turret's selection lists
+                    // hull points too)
+                    if (p.Y() > c.max.Y() + 0.35f)
+                    {
+                        continue;
+                    }
+                    top = floatMax(top, p.Y());
+                }
+                if (top > -1e8f && top < c.max.Y() + 1.5f)
+                {
+                    c.deck = floatMax(c.deck, top);
+                }
+            }
             _components.push_back(c);
         }
     }

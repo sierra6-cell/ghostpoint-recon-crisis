@@ -99,6 +99,17 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
             scene[11 + i * 4] = b.reach;
             scene[24 + i] = age >= 0 && age < 4 ? b.throwTop * std::exp(-age * 1.3f) * std::cos(age * 6.0f) : 0.0f;
         }
+        // (the last slot: a rotor's downwash, held out while it blows, buffeting)
+        if (const VegetationBlast& d = _downwash; _swayScene[2] - d.time < 0.3f && d.throwTop > 0)
+        {
+            const int i = VegetationBlasts - 1;
+            const float t = _swayScene[2];
+            scene[8 + i * 4] = d.x - frame.cameraPos[0];
+            scene[9 + i * 4] = d.y - frame.cameraPos[1];
+            scene[10 + i * 4] = d.z - frame.cameraPos[2];
+            scene[11 + i * 4] = d.reach;
+            scene[24 + i] = d.throwTop * (0.8f + 0.12f * std::sin(t * 11.0f) + 0.08f * std::sin(t * 23.0f + 1.3f));
+        }
         UploadVSSway(_drawSway, scene);
     }
     // its hot spots (FLIR): camera-relative, a's then b's

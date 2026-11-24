@@ -1160,15 +1160,48 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
     if (directHit)
     {
         float hitVal = (type->hit - type->indirectHit) * hitScale;
+        // the vehicle's armour where the round struck: stopped, only its
+        // outside parts hurt; through, as hard as it beat the armour
+        ArmourGate gate;
         // (a shaped charge on explosive reactive armour: its jet broken up)
         if (EntityAI* armoured = dyn_cast<EntityAI>(directHit); armoured && shot)
         {
             hitVal *= armoured->ReactiveArmour(pos, shot->Speed(), type);
-            // (and its parts struck along the round's way: a tank's components)
+            // (and its parts struck along the round's way: a tank's components,
+            // weighed against its armour there)
+            const bool weighed = armoured->WeighsArmour();
             hitVal = armoured->ComponentHit(shot, owner, type, pos, shot->Speed(), hitVal);
+            if (!weighed)
+            {
+                gate = DirectHitArmour(armoured, shot, type, shot->Speed());
+                hitVal *= gate.scale;
+            }
         }
 
-        directHit->DirectDammage(shot, owner, pos, hitVal);
+        {
+            DammageScopeGuard scope(gate.structural, gate.outsideOnly);
+            directHit->DirectDammage(shot, owner, pos, hitVal);
+        }
+        // a heavy anti-tank missile (a Hellfire, a TOW, a Shturm: a shaped
+        // charge of hit 500 and up) through a light armoured vehicle's armour
+        // (a BMP, a BRDM, an M113, a Bradley: armor 260 and under): destroyed,
+        // its crew with it, as the real ones are (Yev 11-22: a Hellfire left a
+        // BMP standing)
+        if (EntityAI* light = dyn_cast<EntityAI>(directHit); light && shot && !gate.outsideOnly &&
+            type->_simulation == AmmoShotMissile && IsShapedCharge(type) && type->hit >= 500 && light->GetArmor() <= 260 &&
+            light->GetArmor() > 30 && !dyn_cast<Man>(light) && !light->IsDammageDestroyed())
+        {
+            static const EntityType* air = VehicleTypes.New("Air");
+            if (!(air && light->GetType()->IsKindOf(air)))
+            {
+                if (std::getenv("GPDBG_ARMOUR"))
+                {
+                    LOG_INFO(AI, "GPDBG armour {}: {} through light armour, destroyed",
+                             static_cast<const char*>(light->GetDebugName()), static_cast<const char*>(type->GetName()));
+                }
+                light->DirectDammage(shot, owner, pos, light->GetArmor() * 3);
+            }
+        }
         // if directHit is vehicle, add force impulse
         Vehicle* veh = dyn_cast<Vehicle>(directHit);
         if (veh && shot)
@@ -1236,7 +1269,14 @@ void Landscape::ExplosionDammage(EntityAI* owner, Shot* shot, Object* directHit,
                 }
                 float unshieldedHit = hit * unshielded;
 
-                obj->IndirectDammage(shot, owner, pos, unshieldedHit, type->indirectHitRange);
+                // (an armoured vehicle: the burst through its armour, or only
+                // its outside hurt)
+                {
+                    const EntityAI* near = dyn_cast<EntityAI>(obj);
+                    const ArmourGate blast = near ? BlastArmour(near, type, pos) : ArmourGate();
+                    DammageScopeGuard scope(blast.structural, blast.outsideOnly);
+                    obj->IndirectDammage(shot, owner, pos, unshieldedHit, type->indirectHitRange);
+                }
                 // a blast reaching a soldier: a burn on the side facing it and
                 // shrapnel wounds, by how hard it hit him (the indirect hit's falloff)
                 if (type->explosive && unshielded > 0)

@@ -3,6 +3,7 @@
 #include <Poseidon/AI/VehicleAI.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 #include <Poseidon/World/Entities/Infantry/PilotHead.hpp>
+#include <Poseidon/World/Entities/Infantry/HitDecals.hpp>
 #include <Poseidon/Audio/Speaker.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
 
@@ -1007,11 +1008,19 @@ protected:
 	float _raduRange = -1; // (the Raduga's range along its line, -1 none)
 	Ref<IWave> _gunnerTone;
 	bool SightTracking() const {return _sightTrack;}
+	// (a pilot's own locking seeker, the A-10's Maverick (config pilotSightLockView):
+	// its gimbals' half-angle, rad (pilotSightGimbal, degrees, 30 by default);
+	// 0 none)
+	float SeekerGimbal() const;
 	Vector3 SightPoint() const {return _sightTrackPoint;}
 	bool TrackSight(Vector3Par eye, Vector3& dir);
 	bool _sightTrack = false;
 	Vector3 _sightTrackPoint = VZero;
 	Vector3 _sightTrackDir = VZero;
+	// (the Maverick's seeker unlocked: the head's turn it starts from, taken when it
+	// rests again, after a lock let go or a launch; SeekerDirection)
+	mutable bool _seekerRefSet = false;
+	mutable float _seekerRefAz = 0, _seekerRefEl = 0;
 	bool CommanderAtGunStation() const {return _commanderGunStation;}
 	void ToggleCommanderGunStation() {_commanderGunStation = !_commanderGunStation;}
 	bool CommanderGunTurnedIn() const;
@@ -1112,7 +1121,13 @@ protected:
 	// worn by `hit` (a bullet's damage, by its energy) / SightArmor; a sight
 	// worn through is destroyed: its optics blacked out, its AI aiming or
 	// spotting badly.
-	void HitSights(Vector3Par worldPos, Vector3Par dir, float hit);
+	// (true: one of its sights struck)
+	bool HitSights(Vector3Par worldPos, Vector3Par dir, float hit);
+	// the marks rounds left where they struck it (HitDecals::VehicleMark)
+	HitDecals _hitMarks;
+	void AddHitMark(Vector3Par modelPos, Vector3Par modelDir, int kind) {_hitMarks.AddMark(*this, modelPos, modelDir, kind);}
+	void DrawAfterShape(int level, const Matrix4& transform, const Matrix4& invTransform, float z2,
+	                    const LightList& lights) override;
 	// (a round struck near something on the outside a tank keeps there: its
 	// commander's machine gun, its infrared lights (Tank))
 	virtual void HitParts(Vector3Par worldPos, Vector3Par dir, float hit) {}
@@ -1133,6 +1148,7 @@ protected:
 	// the range its gunner has set a weapon's sights to (CfgWeapons
 	// sightRangeMax: the static guns' leaf sights), as a soldier's (Man)
 	float SightRangeFor(const WeaponType *weapon) const override;
+	bool PlateSight(float &range, float &drop) const override;
 	void StepSightRange(int step) override;
 	AutoArray<const WeaponType *> _sightRangeWeapon;
 	AutoArray<float> _sightRange;
@@ -1179,13 +1195,35 @@ protected:
 	void DrawITASSight(float w, float h);
 	void DrawTPDK1Sight(float w, float h, float perRad);
 	void DrawBPKSight(float w, float h, float perRad);
+	// the T-55's TSh2B-32P (fireControl 14)
+	void DrawTSh2Sight(float w, float h, float perRad);
 	void Draw1G42Sight(float w, float h, float perRad);
 	void DrawMortarSight(float w, float h, float perRad);
 	// (a mortar's charge for its lay, 0 the least; -1 none)
 	virtual int MortarCharge() const { return -1; }
 	virtual float MortarFlightTime() const { return -1; }
 	virtual float MortarSplashIn() const { return -1000; }
+	// a howitzer's direct-fire telescope (fire control 10 at low angle: the
+	// M198's M138, the D-30's OP4M-45), the lights key in its gunner's sight
+	// changing to it and back: the gun laid on what the crosshair is on, raised
+	// by the range set on the telescope's scale, the full charge
+	bool HasDirectTelescope() const override { return false; }
+	// (a vehicle's parts charred by their damage, its hitpoints' materials:
+	// faintly while it lives; a wreck lightly all over, about 63% bright, and
+	// darker the worse each part was hurt or burnt, down to about 28%)
+	float CharBrightness(float dammage) const override
+	{
+		return IsDammageDestroyed() ? 0.63f - 0.35f * dammage : 1 - 0.35f * dammage;
+	}
+	void ToggleDirectTelescope() override { _fcDirect = HasDirectTelescope() && !_fcDirect; }
+	bool _fcDirect = false;
+	float _fcDirectRange = 0;
+	void DrawHowitzerTelescope(float w, float h, float perRad);
 	void DrawPilotSight();
+	// The AH-64's pilot's IHADSS (config pilotIhadss: 1 the A's, 2 the D's), its
+	// symbology over his view (World::IhadssOn, the optics key): heading,
+	// airspeed, radar altitude, the horizon, his line of sight
+	void DrawIhadss();
 	// the AH-1F's head-up display (pilotSight 3), drawn with DrawPilotSight's
 	// projection and its lines clipped to the glass
 	template <class ToScreen, class Seg, class Line, class Arc>

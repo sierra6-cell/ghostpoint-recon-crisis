@@ -198,6 +198,61 @@ bool Tank::FireWeapon(int weapon, TargetType* target)
     return false;
 }
 
+namespace
+{
+// A big gun's blast raising dust off the ground under and round its muzzle: a
+// ring of the ground's own dust thrown out from beneath it (forward most), as
+// much as the gun's calibre (its shell's hit: a tank gun's 1, a 155 mm's half
+// again) and the muzzle's nearness to the ground (a metre or less: all of it;
+// four metres up: none)
+void MuzzleBlastDust(Vector3Par muzzle, Vector3Par bore, float calibre)
+{
+    if (!GLandscape || !GLOB_SCENE)
+    {
+        return;
+    }
+    const float ground = GLandscape->SurfaceYAboveWater(muzzle.X(), muzzle.Z());
+    const float height = muzzle.Y() - ground;
+    const float strength = calibre * std::clamp(1.0f - (height - 1.0f) / 3.0f, 0.0f, 1.0f);
+    if (strength < 0.05f)
+    {
+        return;
+    }
+    static CloudletSource* dust = nullptr;
+    if (!dust)
+    {
+        dust = new CloudletSource(GLOB_SCENE->Preloaded(CloudletBasic)); // (never freed, as the other effects')
+        dust->ResetTemperatureTable();
+        dust->SetTimes(3.0f, 1.0f);
+        dust->SetFades(0.3f, 0.05f, 2.5f);
+        dust->SetClimbRate(-0.6f, -0.5f, 1.2f);
+    }
+    Vector3 flat(bore.X(), 0, bore.Z());
+    flat = flat.SquareSize() > 1e-4f ? flat.Normalized() : VForward;
+    const Vector3 below(muzzle.X(), ground + 0.4f, muzzle.Z());
+    const Color color = GroundDustColor(below);
+    const int n = static_cast<int>(6 + 10 * strength);
+    for (int i = 0; i < n; i++)
+    {
+        const float a = 2 * H_PI * (i + GRandGen.RandomValue() * 0.5f) / n;
+        Vector3 out(std::cos(a), 0, std::sin(a));
+        if (out.DotProduct(flat) < -0.35f)
+        {
+            continue; // (none thrown back under the gun)
+        }
+        // (the blast's thrown forward and to the sides more than back)
+        const float ahead = std::max(0.0f, out.DotProduct(flat));
+        const float push = (3.0f + 5.0f * GRandGen.RandomValue()) * (0.6f + 0.8f * ahead) * strength;
+        dust->SetColor(color);
+        dust->SetAlpha(std::min(0.75f, 0.4f + 0.35f * strength));
+        dust->SetSize((2.4f + 2.0f * GRandGen.RandomValue()) * (0.6f + 0.6f * strength));
+        Cloudlet* puff = dust->Drop(below + out * (0.5f + 1.0f * ahead), out * push + VUp * (0.3f + 0.6f * GRandGen.RandomValue()));
+        puff->SetSideSpeed(0, 0, 1.2f, 1.2f);
+        GLOB_WORLD->AddCloudlet(puff);
+    }
+}
+} // namespace
+
 void Tank::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* target)
 {
     const MagazineSlot& slot = GetMagazineSlot(weapon);
@@ -229,6 +284,7 @@ void Tank::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* tar
                 // gunFireTime, gunFireDust, gunCloudsSpeed: a grenade launcher's light gun,
                 // the AGS-17, a puff of smoke and next to no flash)
                 float cloudsTime = 1.5f, fireTime = 0.1f, dustTime = 1;
+                float muzzleDust = 1;
                 _gunCloudsSpeed = 5;
                 if (const ParamEntry* cls =
                         slot._weapon ? static_cast<const ParamEntry*>(slot._weapon->_parClass) : nullptr)
@@ -249,16 +305,26 @@ void Tank::FireWeaponEffects(int weapon, const Magazine* magazine, EntityAI* tar
                     {
                         dustTime = *e;
                     }
+                    if (const ParamEntry* e = cls->FindEntry("muzzleDust"))
+                    {
+                        muzzleDust = *e; // (a gun's blast dust: a tank gun's 1, a howitzer's more)
+                    }
                 }
+                _barrelRecoilStart = Glob.uiTime; // (a howitzer's barrel: barrelRecoilSelection)
+                StartMuzzleVents(weapon); // (a howitzer's muzzle brake: config muzzleVents)
                 _gunClouds.Start(cloudsTime);
                 if (fireTime > 0)
                 {
                     _gunFire.Start(fireTime, 1, false);
                 }
+                // (the blast's dust off the ground round the muzzle, a big gun's by its
+                // calibre; a grenade launcher's light gun, gunFireDust 0, none)
                 if (dustTime > 0)
                 {
-                    _fireDustTimeLeft = dustTime;
-                    _invFireDustTimeTotal = 1 / dustTime;
+                    const Matrix4 gun = GunTurretTransform();
+                    MuzzleBlastDust(PositionModelToWorld(gun.FastTransform(Type()->_mainTurret._pos)),
+                                    DirectionModelToWorld(gun.Rotate(Type()->_mainTurret._dir)),
+                                    muzzleDust);
                 }
             }
             break;
@@ -336,6 +402,39 @@ float Tank::HighAngleElevation(int weapon, float range, float dy) const
     // the least charge reaching it; on the high-angle branch, where the reach
     // falls as the tube rises above its most
     const int n = std::max(Type()->_charges.Size(), 1);
+    // (a howitzer's on the low-angle branch, where the reach grows as the tube
+    // rises to 45 degrees)
+    if (!Type()->_highAngle)
+    {
+        for (int c = 0; c < n; c++)
+        {
+            const float v0 = full * (Type()->_charges.Size() > 0 ? Type()->_charges[c] : 1.0f);
+            float lo = -0.1f, hi = 0.25f * H_PI;
+            if (reach(v0, hi) < range)
+            {
+                continue;
+            }
+            if (weapon == SelectedWeapon())
+            {
+                _charge = c;
+                _chargeSpeed = v0;
+            }
+            if (reach(v0, lo) > range)
+            {
+                _flightTime = weapon == SelectedWeapon() ? flight : _flightTime;
+                return lo;
+            }
+            for (int i = 0; i < 24; i++)
+            {
+                const float mid = 0.5f * (lo + hi);
+                (reach(v0, mid) < range ? lo : hi) = mid;
+            }
+            reach(v0, 0.5f * (lo + hi));
+            _flightTime = weapon == SelectedWeapon() ? flight : _flightTime;
+            return 0.5f * (lo + hi);
+        }
+        return -1;
+    }
     for (int c = 0; c < n; c++)
     {
         const float v0 = full * (Type()->_charges.Size() > 0 ? Type()->_charges[c] : 1.0f);
@@ -368,7 +467,7 @@ float Tank::HighAngleElevation(int weapon, float range, float dy) const
 
 float Tank::ShellInitSpeed(int weapon, float speed) const
 {
-    return Type()->_highAngle && Type()->_charges.Size() > 0 && _chargeSpeed > 0 ? _chargeSpeed : speed;
+    return LaidByRange() && Type()->_charges.Size() > 0 && _chargeSpeed > 0 ? _chargeSpeed : speed;
 }
 
 bool Tank::AimWeapon(int weapon, Vector3Par directionIn)
@@ -399,14 +498,14 @@ bool Tank::AimWeapon(int weapon, Vector3Par directionIn)
     const bool mclos = guided && guided->Type()->mclos;
     // move turret/gun accordingly to direction
     Vector3 relDir(VMultiply, DirWorldToModel(), direction);
-    // (a mortar's player gunner: turned where he looks, the tube laid by the
+    // (a mortar's player gunner, a howitzer's at its panoramic sight: turned where he looks, the tube laid by the
     // range set on its sight, as on level ground)
-    if (Type()->_highAngle && Gunner() && Gunner()->QIsManual())
+    if (LaidByRange() && Gunner() && Gunner()->QIsManual())
     {
         const float range = _fcRange > 0 ? _fcRange : 500.0f;
         const float e = HighAngleElevation(weapon, range, 0);
         const float sizeXZ = relDir.SizeXZ();
-        if (e > 0 && sizeXZ > 1e-4f)
+        if (e > -0.5f && sizeXZ > 1e-4f)
         {
             relDir = Vector3(relDir.X() / sizeXZ * std::cos(e), std::sin(e), relDir.Z() / sizeXZ * std::cos(e));
         }
@@ -544,12 +643,12 @@ bool Tank::CalculateAimWeapon(int weapon, Vector3& dir, Target* target)
     }
     dir = tgtPos - myPos;
     // a mortar: lobbed high at it (the fall the flat aim allowed for taken back)
-    if (Type()->_highAngle)
+    if (LaidByRange())
     {
         dir[1] -= fall;
         const float sizeXZ = dir.SizeXZ();
         const float e = HighAngleElevation(weapon, sizeXZ, dir.Y());
-        if (e <= 0 || sizeXZ < 1)
+        if (e <= -0.5f || sizeXZ < 1)
         {
             return false;
         }
@@ -846,7 +945,9 @@ Vector3 Tank::GetEyeDirection() const
     {
         return GetCitvDirection();
     }
-    return Transform().Rotate(ObsGunTurretTransform().Direction());
+    // (along the gun as it rests pitched: a gun modelled pointing a little down
+    // no longer creeps up, the cursor following it, the M60A1's M85)
+    return Transform().Rotate(ObsGunTurretTransform().Rotate(ComRestDirection()));
 }
 
 int Tank::CommanderGunSlot() const
@@ -986,9 +1087,25 @@ void Tank::CommanderGunThink(AIUnit* unit, float deltaT)
     const Vector3 muzzle = PositionModelToWorld(obs.FastTransform(Type()->_comGunPos));
     const float speed = magazine && magazine->_type ? std::max(magazine->_type->_initSpeed, 300.0f) : 850.0f;
     const Vector3 at = target->AimingPosition();
-    const float time = at.Distance(muzzle) / speed;
-    Vector3 lead = at + target->Speed() * time;
-    lead[1] += 0.5f * G_CONST * time * time;
+    const float dist = at.Distance(muzzle);
+    const float time = dist / speed;
+    // (a man behind an open-sighted machine gun: his lead judged by eye, off
+    // by a good part of it, the range guessed; his aim wandering, the more
+    // the farther and the faster the target crosses; changing every burst or
+    // so, the same through one)
+    const int period = toIntFloor(now / 1.2f);
+    uint32_t seed = static_cast<uint32_t>(period) * 2654435761u ^ static_cast<uint32_t>(reinterpret_cast<uintptr_t>(this) >> 4);
+    auto next = [&seed]()
+    {
+        seed = seed * 1664525u + 1013904223u;
+        return static_cast<float>(seed >> 8) / static_cast<float>(1 << 24) * 2 - 1;
+    };
+    const float leadJudged = 1.0f + 0.45f * next();
+    const float rangeJudged = 1.0f + 0.25f * next();
+    Vector3 lead = at + target->Speed() * (time * leadJudged);
+    lead[1] += 0.5f * G_CONST * time * time * rangeJudged * rangeJudged;
+    const float wander = dist * (0.006f + 0.004f * target->Speed().Size() / 50.0f);
+    lead += Vector3(next() * wander, next() * wander * 0.7f, next() * wander);
     const Vector3 dir = (lead - muzzle).Normalized();
     AimObserver(dir);
     if (IsCommanderHidden() || !magazine || magazine->_ammo <= 0)
@@ -1136,9 +1253,9 @@ Vector3 Tank::GetEyeDirectionWanted() const
     }
     if (Type()->_comTurretOnMainTurret)
     {
-        return Transform().Rotate(_mainTurret.GetAimWanted() * _comTurret.GetAimWanted().Direction());
+        return Transform().Rotate(_mainTurret.GetAimWanted() * (_comTurret.GetAimWanted() * ComRestDirection()));
     }
-    return Transform().Rotate(_comTurret.GetAimWanted().Direction());
+    return Transform().Rotate(_comTurret.GetAimWanted() * ComRestDirection());
 }
 
 // get absolute 3D-direction of turret

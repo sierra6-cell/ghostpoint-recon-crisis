@@ -182,6 +182,7 @@ class Car: public TankOrCar
 	Matrix4 InsideCamera( CameraType camType ) const override;
 	Vector3 ExternalCameraPosition( CameraType camType ) const override;
 	int InsideLOD( CameraType camType ) const override;
+	bool GunnerViewOutside() const; // (config gunnerViewOutside: the HMMWVs' gunners)
 	bool IsGunner( CameraType camType ) const override;
 	bool IsContinuous( CameraType camType ) const override;
 	bool HasFlares( CameraType camType ) const override;

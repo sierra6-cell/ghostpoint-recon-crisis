@@ -28,6 +28,11 @@ class Shot: public Vehicle
 	{
 		return static_cast<const AmmoType *>(GetNonAIType());
 	}
+	// (a heavy shell's burst, fire and smoke: artillery fired by the campaign,
+	// and by its ammunition, a mortar's or a howitzer's: BigBlastAmmo)
+	bool _bigBlast = false;
+	void SetBigBlast( bool big ) {_bigBlast=big;}
+	bool BigBlast() const;
 
 	bool OcclusionFire() const override {return false;}
 	bool OcclusionView() const override {return false;}
@@ -166,6 +171,8 @@ public:
 	// its damage as it slows (ShotShell::DamageFactor): the speed it has left
 	float DamageFactor() const;
 	float AirFriction() const {return _airFriction;}
+	float MuzzleSpeed() const {return _muzzleSpeed;}
+	float Travelled() const {return _travelled;}
 	void SetAirFriction(float airFriction) {_airFriction = airFriction;}
 	float CoefGravity() const {return _coefGravity;}
 	void Simulate( float deltaT, SimulationImportance prec ) override;
@@ -332,7 +339,10 @@ protected:
 	float _burnTime = 15;
 	// (a decoy flare's: lit illumDelay s out, as bright as lightBrightness,
 	// falling as litFriction lets it, trailing its Smoke class)
-	float _illumDelay = 2, _brightness = 2, _litFriction = -0.2f, _age = 0;
+	// (under its parachute: about 3 m/s, litFriction -1.1; some spiralling as
+	// they come down, a few metres across, slowly, all drifting with the wind)
+	float _illumDelay = 2, _brightness = 2, _litFriction = -1.1f, _age = 0;
+	float _spiral = 0, _spiralTurn = 0, _spiralAt = 0;
 	bool _hasTrail = false;
 	SmokeSource _trail;
 
@@ -341,6 +351,8 @@ public:
 	void Simulate( float deltaT, SimulationImportance prec ) override;
 
 	void SetLight( ColorVal color );
+	// (a candle of its own: the campaign's illumination missions, an artillery round's)
+	void SetCandle( float burnTime, float brightness ) {_burnTime=burnTime; _brightness=brightness;}
 
 	NetworkMessageType GetNMType(NetworkMessageClass cls) const override;
 
@@ -378,8 +390,31 @@ void HitSparks(Vector3Par pos, Vector3Par travel, float count);
 // (Glob.time): what he is firing at, for the campaign's fire teams.
 void NotePlayerImpact(const EntityAI* shooter, Vector3Par pos);
 // A vehicle's armour where a round travelling `modelDir` (model space)
-// strikes it, in mm of steel (CfgGRArmor: ShotShell::PassThrough's)
-float VehicleFaceArmor(const EntityAI* vehicle, Vector3Par modelDir);
+// strikes it, in mm of steel (CfgGRArmor: ShotShell::PassThrough's); against
+// a shaped charge (`heat`) its armorHeat[] where it has one
+float VehicleFaceArmor(const EntityAI* vehicle, Vector3Par modelDir, bool heat = false);
+// whether a round is a shaped charge (HEAT, a missile's, a rocket's; config shapedCharge)
+bool IsShapedCharge(const AmmoType* ammo);
+// What a round goes through where it strikes now, mm of rolled steel: its
+// ammunition's armourPenetration (at armourPenetrationRange m; a rod's or a
+// bullet's falling off as it slows), else reckoned from its hit
+float RoundPenetration(const Shot* shot, const AmmoType* ammo);
+// How much of a round that went through armour reaches inside: by how far its
+// penetration beat the armour (0.15 just through .. 1 through twice it)
+float OvermatchFactor(float pen, float armour);
+// A round's damage to a vehicle's whole, weighed against its armour: `scale`
+// the damage it does, `structural` the share of it the structure takes,
+// `outsideOnly` stopped by the armour (only tracks, sights and the like hurt)
+struct ArmourGate
+{
+	float scale = 1;
+	float structural = 1;
+	bool outsideOnly = false;
+};
+// (a round striking it square, travelling `travel`)
+ArmourGate DirectHitArmour(const EntityAI* vehicle, const Shot* shot, const AmmoType* ammo, Vector3Par travel);
+// (a burst at `burst` near it)
+ArmourGate BlastArmour(const EntityAI* vehicle, const AmmoType* ammo, Vector3Par burst);
 bool LastPlayerImpact(Vector3& pos, float& time);
 
 }  // namespace Poseidon

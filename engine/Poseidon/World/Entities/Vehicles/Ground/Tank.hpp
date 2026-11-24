@@ -63,6 +63,18 @@ class TankType: public TankOrCarType
 	float _launcherStowed = 0;
 	AutoArray<Vector3> _missileStations;
 	float _barrelRecoilTime = 0.1f;
+	// A howitzer's breech (the M198's): the selection "breech" back with the
+	// barrel (barrelRecoil), held back breechHold s after the barrel returns,
+	// then forward over breechReturn s
+	Animation _breech;
+	bool _hasBreech = false;
+	float _breechHold = 0.6f, _breechReturn = 0.5f;
+	// Its pistons (equilibrators): "piston_inner" on the gun's frame, "piston_outer"
+	// on the traverse, each turning about its own end (memory points
+	// "piston_inner_axis", "piston_outer_axis") to stay on the line between them
+	Animation _pistonInner, _pistonOuter;
+	bool _hasPistons = false;
+	Vector3 _pistonInnerAxis = VZero, _pistonOuterAxis = VZero;
 	// (the commander's machine gun's barrel, reciprocating with each shot: config
 	// commanderBarrelRecoil (metres), commanderBarrelRecoilTime, the selection "barrel")
 	Animation _comBarrel;
@@ -160,7 +172,9 @@ class TankType: public TankOrCarType
 		Composite, SightGunner, SightCommander, TrackL, TrackR, CrewDriver, CrewGunner, CrewCommander,
 		// (the M1's: its bustle's ready and spare racks behind blast doors, the
 		// loader, the side skirts, the CITV)
-		ReadyRack, SpareRack, CrewLoader, Skirt, SightCitv
+		ReadyRack, SpareRack, CrewLoader, Skirt, SightCitv,
+		// (the gunner's IR searchlight, the T-72's and T-80's Luna)
+		IrLight
 	};
 	struct Component
 	{
@@ -169,6 +183,9 @@ class TankType: public TankOrCarType
 		Vector3 min, max;
 		bool turret;
 		int soak; // (a composite's hits it stops)
+		// (the top of the hull over it, model space: where its fire burns, on
+		// the engine deck's grilles, not inside the box)
+		float deck = 0;
 	};
 	std::vector<Component> _components;
 	// (a sabot head on through a turret cheek's composite now and then, its
@@ -182,6 +199,9 @@ class TankType: public TankOrCarType
 	int _readyRack = 0, _spareRack = 0;
 	float _rackRefill = 180;
 	bool _fuelToss = false;
+	// (its racks behind blast doors venting through blowout panels, the M1s': config
+	// blowoutPanels, default on; off, a rack struck cooks off as any ammunition, the M60's)
+	bool _blowoutPanels = true;
 	// Its reactive armour's blocks (Tank::ComponentHit): boxes in the memory
 	// LOD "gpe_<name>" (the user's ERA_Glacis.001...), each blown off its
 	// hull (its faces in the visual LODs, the same selection) when it goes
@@ -345,11 +365,16 @@ class Tank: public TankOrCar
 	Matrix4 InsideCamera(CameraType camType) const override;
 	// (a mortar: the high-angle elevation, radians, for a point `range` m off
 	// and `dy` m above its muzzle, by its round's speed and drag; < 0: out of
-	// its reach)
+	// its reach; a howitzer's on the low-angle branch, below 45 degrees)
 	float HighAngleElevation(int weapon, float range, float dy) const;
 	float ShellInitSpeed(int weapon, float speed) const override;
-	int MortarCharge() const override { return Type()->_highAngle ? _charge : -1; }
-	float MortarFlightTime() const override { return Type()->_highAngle ? _flightTime : -1; }
+	// (a howitzer: fire control 10 at low angle, its direct-fire telescope)
+	bool HasDirectTelescope() const override { return Type()->_fireControl == 10 && !Type()->_highAngle; }
+	// (laid by the range set, the sight kept level: a mortar; a howitzer but
+	// through its direct-fire telescope)
+	bool LaidByRange() const { return Type()->_highAngle || (HasDirectTelescope() && !_fcDirect); }
+	int MortarCharge() const override { return LaidByRange() ? _charge : -1; }
+	float MortarFlightTime() const override { return LaidByRange() ? _flightTime : -1; }
 	float MortarSplashIn() const override;
 
 	float OutsideCameraDistance( CameraType camType ) const override {return 25;}
@@ -416,6 +441,9 @@ class Tank: public TankOrCar
 	bool CommanderHasTurret() const override;
 	bool GunnerLoading() const override;
 	float EyeSight() const override;
+	// (the gunner's sight at night with his IR searchlight broken: his night
+	// channel on starlight alone, much shorter)
+	float OpticsSight() const override;
 	bool GetOpticsCamera(Matrix4 &transf, CameraType camType) const override;
 	LODShapeWithShadow *GetOpticsModel(Person *person) override;
 	void CommanderLayGun();
@@ -445,6 +473,18 @@ class Tank: public TankOrCar
 	float ComponentHit(Shot *shot, EntityAI *owner, const AmmoType *ammo, Vector3Par worldPos, Vector3Par travel,
 		float hit) override;
 	float ReloadFactor(const Magazine *magazine) const override;
+	bool WeighsArmour() const override {return !Type()->_components.empty() && !_isDead;}
+	// (the commander's gun at rest, as pitched in the model: where its eye looks
+	// before it is turned or elevated)
+	Vector3 ComRestDirection() const
+	{
+		const TurretType& t = Type()->_comTurret;
+		return Matrix3(MRotationY, t._neutralYRot) * Vector3(0, sinf(t._neutralXRot), cosf(t._neutralXRot));
+	}
+	bool OutsideHitPoint(int index) const override
+	{
+		return index == Type()->_trackLHit.GetIndex() || index == Type()->_trackRHit.GetIndex();
+	}
 	void SimulateComponents(float deltaT);
 	// (an ammunition fire: the turret tossed after `delay` s, or not: fire
 	// through the open hatches)
@@ -474,8 +514,14 @@ class Tank: public TankOrCar
 	float _mantleError = 0; // (rad up: the gun's lay off, its mantle struck)
 	int _fuelHits = 0;      // (the inside tanks')
 	float _fireLeft = 0;    // (s: fuel burning)
+	// (a wreck still burning after: out of its hatches, or where its turret
+	// stood; s left, -1 not yet lit)
+	float _wreckFireLeft = -1, _wreckFireNext = 0;
+	// (the parts that burn charred: once each)
+	bool _charredFire = false;
 	float _fireHurt = 0;    // (the hull's damage a second from it: inside, it spreads)
 	Vector3 _fireAt = VZero; // (model space)
+	Vector3 _fireSpread = VZero; // (half its footprint across, x and z: the flames spread over it)
 	float _fireNext = 0;
 	float _cookOffLeft = -1; // (s till the turret goes; < 0 none)
 	bool _cookOffToss = false;

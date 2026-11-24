@@ -204,6 +204,10 @@ VLTVehicle, VLTAnimal, VLTBuilding, VLTCloudlet, VLTFast, VLTOut,
 
 DECL_ENUM(AICenterMode)
 
+// Whether a new puff is kept (Smokes.cpp): a mod's flipbook smoke, flame or
+// fireball thinned out, the ones kept made larger to fill in
+bool KeepPuff(Entity* object);
+
 class World
 {
   protected:
@@ -528,7 +532,19 @@ class World
 
     Entity* GetCloudlet(int i) const { return _cloudlets[i]; }
     int NCloudlets() const { return _cloudlets.Size(); }
-    void AddCloudlet(Entity* object) { _cloudlets.Add(object); }
+    // (a puff of a mod's flipbook smoke, flame or fireball: fewer of them, each
+    // larger, KeepPuff; one not kept freed here)
+    void AddCloudlet(Entity* object)
+    {
+        if (KeepPuff(object))
+        {
+            _cloudlets.Add(object);
+        }
+        else
+        {
+            Ref<Entity> gone = object;
+        }
+    }
     void RemoveCloudlet(Entity* object) { _cloudlets.Delete(object); }
 
     void PerformSound(VehiclesDistributed& list, Entity* inside, float deltaT);
@@ -555,7 +571,7 @@ class World
     // A cockpit screen (config pipScreen, its face's texture: the OH-58's
     // gunner screen) showing what the gunner's sight sees, day or thermal (the
     // thermal sight's last mode): drawn first, kept by the engine (CapturePip).
-    void DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle);
+    void DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs = false);
     Ref<Texture> _pipScreenTexture;
     RString _pipScreenName;
     float _pipLastDrawn = -1;
@@ -584,6 +600,23 @@ class World
     float _mapImageAspect = 0;
     float _mapArea[4] = {0, 0, 1, 1}; // (x west, z north, x east, z south)
     bool IsScopePictureInPicture() const { return _scopePip; }
+    // (the AH-64 pilot's helmet sight on: its symbology over his view, the
+    // optics key toggling it, config pilotIhadss)
+    bool IhadssOn() const { return _ihadss; }
+    bool _ihadss = false;
+    // (his PNVS: its picture in a box over his view, the night vision key; the
+    // turret slewed after his head at 120 degrees a second, within its limits)
+    bool _ihadssPilot = false, _pnvs = false;
+    float _pnvsYaw = 0, _pnvsPitch = 0, _pnvsLast = -1;
+    bool IhadssPilot() const { return _ihadssPilot; }
+    void TogglePnvs()
+    {
+        // (the symbology on with it: Yev 11-22)
+        _pnvs = !_pnvs;
+        _ihadss = _ihadss || _pnvs;
+    }
+    bool PnvsOn() const { return _pnvs && _ihadssPilot; }
+    Texture* PipTexture() const { return _pipScreenTexture.GetRef(); }
     bool IsNightVisionPictureInPicture() const { return _nvPip; }
     bool ThermalAvailable() const { return _thermalAvailable; }
     void CycleThermal() { _thermalMode = (_thermalMode + 1) % 3; }
@@ -672,6 +705,8 @@ class World
     bool HasMap() const { return (_showMap || _forceMap) && _map != nullptr; }
     // (the gunner's optics' field set: a helicopter sight's lock zooming in)
     void SetOpticsFov(float fov) { _camFOV[CamGunner] = _camFOVWanted[CamGunner] = fov; }
+    // (the sight's field now: its picture scaled to it, an iron sight zoomed)
+    float GetOpticsFov() const { return _camFOV[CamGunner]; }
     bool HasCompass() const;
     bool HasWatch() const;
     void ForceMap(bool force = true) { _forceMap = force; }

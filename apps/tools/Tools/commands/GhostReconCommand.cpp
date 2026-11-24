@@ -1120,6 +1120,7 @@ bool GMi8Built = false; // (BuildMi8 made the Mi-8: its config written)
 bool GMi24Built = false, GMi24PBuilt = false; // (BuildMi24 made gr_mi24v, gr_mi24p)
 bool GBrdm2Built = false; // (BuildBrdm2 made gr_brdm2)
 bool GAh64dBuilt = false; // (BuildAh64d made gr_ah64d)
+bool GAh64dLbBuilt = false; // (BuildAh64dLongbow made gr_ah64d_lb)
 bool GTankSightBuilt = false; // (BuildTankSightOverlay: the M1's and M60's sight without its reticle)
 // the static NSV's seated gunner (his proxy's origin) from the gun's pivot, the
 // gun pointing -z: the Mi-8's door gunner sits the same way at his gun
@@ -4687,9 +4688,9 @@ const WeaponPlan WeaponPlans[] = {
     // with a 100-round belt and the 7.62x54R's muzzle velocity
     {"RPK74.GUN", "GR_PKM", "PK", "PKM", true, GR::SightKind::AK, "pkm.qob", nullptr,
      "\t\thandling=\"machineGun\";\n", 100, 825},
-    {"m9.gun", "GR_M9", PistolBase, "M9", true, GR::SightKind::M9},
-    {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, GR::SightKind::M9},
-    {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, GR::SightKind::M1911},
+    {"m9.gun", "GR_M9", PistolBase, "M9", true, std::nullopt},
+    {"m9SD.gun", "GR_M9SD", PistolBase, "M9 SD", true, std::nullopt},
+    {"m1911.gun", "GR_M1911", PistolBase, "M1911", true, std::nullopt},
     // the AT4 (M136): single-shot like the LAW, its unguided HEAT rocket (M136Round),
     // its rear sight set for range (50 m steps to 500 m, the rocket fired up to it)
     {"at4.gun", "GR_AT4", "LAWLauncher", "AT4 (M136)", true, GR::SightKind::AT4, nullptr, nullptr,
@@ -4716,8 +4717,8 @@ const WeaponPlan WeaponPlans[] = {
     {"vz58.gun", "GR_VZ58", "AK47", "vz. 58", true, GR::SightKind::AK},
     {"sa25.gun", "GR_SA25", "HK", "Sa 25", true, GR::SightKind::AK},
     {"z84.gun", "GR_Z84", "HK", "Z-84", true, GR::SightKind::M16},
-    {"hk4.gun", "GR_HK4", PistolBase, "HK4", true, GR::SightKind::M1911},
-    {"makarov.gun", "GR_Makarov", PistolBase, "Makarov PM", true, GR::SightKind::M1911},
+    {"hk4.gun", "GR_HK4", PistolBase, "HK4", true, std::nullopt},
+    {"makarov.gun", "GR_Makarov", PistolBase, "Makarov PM", true, std::nullopt},
     // the MM-1, a 12-shot 40 mm revolver launcher, as a rifle of its own
     {"mm1.gun", "GR_MM1", "GrenadeLauncher", "MM-1", true, std::nullopt, nullptr, nullptr,
      "\t\tweaponType=1;\n\t\toptics=1;\n\t\topticsZoomMin=0.35;\n\t\topticsZoomMax=0.35;\n"
@@ -4738,8 +4739,8 @@ const WeaponPlan WeaponPlans[] = {
      810},
     {"Dragunov.GUN", "GR_PSG1", "SVDDragunov", "PSG-1", true, std::nullopt, "w_psg1.qob", nullptr, nullptr, 20, 868},
     {"m24.GUN", "GR_M98", "M21", "Barrett M98", true, std::nullopt, "w_barrettm98.qob", nullptr, nullptr, 10, 905},
-    {"m9.gun", "GR_M92FS", PistolBase, "Beretta 92FS", true, GR::SightKind::M9, "iw_pistol_barretta92fs.qob"},
-    {"m9SD.gun", "GR_M92FSSD", PistolBase, "Beretta 92FS SD", true, GR::SightKind::M9,
+    {"m9.gun", "GR_M92FS", PistolBase, "Beretta 92FS", true, std::nullopt, "iw_pistol_barretta92fs.qob"},
+    {"m9SD.gun", "GR_M92FSSD", PistolBase, "Beretta 92FS SD", true, std::nullopt,
      "iw_pistol_barretta92fs_sil.qob"},
 };
 
@@ -4809,6 +4810,9 @@ const ExtraSoldier ExtraSoldiers[] = {
     {"Mods/Origmiss/Character/Specialists/henry_ramirez.chr", "bo_ramirez", "sp_"},
     {"Mods/Origmiss/Character/Specialists/buzz_gordon.chr", "bo_gordon", "sp_"},
     {"Mods/Origmiss/Character/Specialists/will_jacobs.chr", "bo_jacobs", "sp_"},
+    // the Resistance's sniper and hunter: Ghost Recon's Georgian and Israeli specialists
+    {"Mods/Origmiss/Character/Specialists/guram_osadze.chr", "res_osadze", "sp_"},
+    {"Mods/Origmiss/Character/Specialists/astra_galinsky.chr", "res_galinsky", "sp_"},
     // the Spetsnaz (saboteurs): Ghost Recon's winter Russians
     {"Mods/Origmiss/Character/RS_winter/rs_winter_ak74.chr", "rw_rifleman", "rw_"},
     {"Mods/Origmiss/Character/RS_winter/rs_winter_aks.chr", "rw_aks", "rw_"},
@@ -4955,10 +4959,10 @@ const SoldierModels SoldierModelPools[] = {
     {"SoldierWPilot", {"us_pilot1", "us_pilot2", "us_pilot3"}},
     {"GR_SoldierWJetPilot", {"us_pilot1", "us_pilot2", "us_pilot3"}},
     {"SoldierWLAWSniper", {"us_sniper", "us_sniper_it"}},
-    // the Black Ops: any of Ghost Recon's US (male) specialists
-    {"SoldierWSaboteur", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
-    {"SoldierWSaboteurPipe", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
-    {"SoldierWSaboteurDay", {"bo_stone", "bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
+    // the Black Ops: Ghost Recon's US (male) specialists, Jack Stone kept out for now (Yev)
+    {"SoldierWSaboteur", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
+    {"SoldierWSaboteurPipe", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
+    {"SoldierWSaboteurDay", {"bo_ibrahim", "bo_ramirez", "bo_gordon", "bo_jacobs"}},
     // the Spetsnaz: one of these winter Russians (their subclasses too, the
     // engine's InheritedVariant)
     {"SoldierESaboteur",
@@ -5068,7 +5072,7 @@ const EastSoldier WestSoldiers[] = {
      R"("GR_M9","GR_M9","GR_M9","GR_M9")"},
     // the Black Ops: Ghost Recon specialists with suppressed MP5s (the user's,
     // GR_MP5_s; any combination theirs to pick, the IR laser too) and M9s
-    {"SoldierWSaboteur", "SoldierWB", "bo_stone", R"("GR_MP5_s","GR_M9SD","Throw","Put")",
+    {"SoldierWSaboteur", "SoldierWB", "bo_ibrahim", R"("GR_MP5_s","GR_M9SD","Throw","Put")",
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","TimeBomb","TimeBomb","TimeBomb")"},
     {"SoldierWSaboteurPipe", "SoldierWSaboteur", "bo_ibrahim", R"("GR_MP5_s","GR_M9SD","NVGoggles","Throw","Put")",
      R"("GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_MP5SD","GR_M9SD","GR_M9SD","PipeBomb","PipeBomb","PipeBomb")"},
@@ -5338,6 +5342,60 @@ const char* const AkmSubsonic = "GR_AK47SD";
 // set for the regular rounds, which these fall short of)
 const char* const AkmSubsonicLines = "\t\tinitSpeed=310;\n\t\tbulletAirFriction=-0.0006;\n\t\tbulletPenetration=3;\n"
                                      "\t\tcyclesSuppressedOnly=1;\n\t\tzeroAs=\"GR_AK47\";\n";
+
+// A magazine's name as a soldier would call it: "30-Rnd 5.56 Mag", "100-Rnd
+// 7.62 Belt", "10-Rnd .50 BMG Mag" (its weapon class, its rounds; the kind of
+// feed: belts for the machine guns, the DP's pan, the Bizon's helical).
+std::string MagazineLabel(const std::string& weapon, const std::string& rounds)
+{
+    struct Feed
+    {
+        const char* calibre;
+        std::vector<const char*> weapons;
+    };
+    static const std::vector<Feed> calibres = {
+        {"5.56", {"GR_M16", "GR_M4", "GR_M4CCO", "GR_SA80", "GR_OICW", "GR_M249"}},
+        {"5.45", {"GR_AK74", "GR_AKS74U", "GR_RPK74", "GR_AN94"}},
+        {"7.62x39", {"GR_AK47", "GR_VZ58"}},
+        {"7.62", {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "GR_M24", "GR_M21", "GR_SR25", "GR_PSG1",
+                  "GR_L96", "GR_M98"}},
+        {"7.62x54R", {"GR_PKM", "GR_DP", "GR_RP46", "GR_SVD", "GR_SVDS"}},
+        {"9x39", {"GR_9A91", "GR_Groza"}},
+        {".50 BMG", {"GR_M82"}},
+        {"9mm", {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_Z84", "GR_SA25"}},
+        {"9x18", {"GR_Makarov", "GR_Bizon"}},
+        {".380", {"GR_HK4"}},
+        {".45", {"GR_M1911"}},
+    };
+    static const std::vector<std::pair<const char*, const char*>> feeds = {
+        {"GR_M249", "Belt"}, {"GR_M240", "Belt"}, {"GR_M240NV", "Belt"}, {"GR_MG3", "Belt"}, {"GR_M60", "Belt"},
+        {"GR_PKM", "Belt"},  {"GR_RP46", "Belt"}, {"GR_DP", "Pan"},       {"GR_Bizon", "Helical Mag"},
+    };
+    const char* calibre = nullptr;
+    for (const Feed& f : calibres)
+    {
+        for (const char* w : f.weapons)
+        {
+            if (weapon == w)
+            {
+                calibre = f.calibre;
+            }
+        }
+    }
+    if (!calibre || rounds.empty())
+    {
+        return "";
+    }
+    const char* feed = "Mag";
+    for (const auto& [w, kind] : feeds)
+    {
+        if (weapon == w)
+        {
+            feed = kind;
+        }
+    }
+    return "\"" + rounds + "-Rnd " + calibre + " " + feed + "\"";
+}
 
 // Magazines shown in the weapon by their own parts (partMagazines[]: part,
 // magazine class; WeaponType::ShowParts): the one loaded shows
@@ -7050,7 +7108,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                     "engine", "transmission", "ammo_carousel", "ammo_internal", "fuel_internal", "fuel_external",
                     "turret_ring", "gun_mantle", "composite_glacis", "composite_turret_l", "composite_turret_r",
                     "sight_gunner", "sight_commander", "track_l", "track_r", "crew_driver", "crew_gunner",
-                    "crew_commander"};
+                    "crew_commander", "luna_ir_light"};
                 // (a reactive armour block's box: ERA_Front.001, ERA_Turret.003...,
                 // each by its own full name; not the blocks the user modelled, ERA_Vis)
                 std::string full = Lower(object.name);
@@ -7076,6 +7134,7 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                     // sights, the gunner and the commander in its basket)
                     box.turret = name.rfind("composite_turret", 0) == 0 || name == "gun_mantle" ||
                                  name.rfind("sight_", 0) == 0 || name == "crew_gunner" || name == "crew_commander" ||
+                                 name == "luna_ir_light" ||
                                  full.rfind("era_turret", 0) == 0;
                     hitBoxes.push_back(box);
                     continue;
@@ -7588,9 +7647,19 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
             {
                 const bool moving = sel.name.rfind("otoc", 0) == 0 || sel.name.rfind("proxy:", 0) == 0 ||
                                     sel.name.rfind("poklop", 0) == 0;
+                // (a face the selection lists that its points truly belong to,
+                // weighted: the blend's turret group lists hull faces too, the
+                // glacis among them, its weights there nought)
                 for (size_t f = 0; moving && f < sel.faces.size() && f < turret.size(); f++)
                 {
-                    turret[f] |= sel.faces[f] ? 1 : 0;
+                    bool weighted = sel.faces[f];
+                    for (const auto& v : outside.faces[f].vertices)
+                    {
+                        weighted = weighted && (sel.pointWeights.empty() ||
+                                                (v.point < static_cast<int>(sel.pointWeights.size()) &&
+                                                 sel.pointWeights[v.point] > 0.0f));
+                    }
+                    turret[f] |= weighted ? 1 : 0;
                 }
             }
             std::map<int, int> pointMap;
@@ -7624,6 +7693,58 @@ void BuildT72(const fs::path& grDir, const fs::path& cwaDir, const fs::path& dat
                 sel.faces.resize(view.faces.size(), false);
             }
             std::cout << "  T-72: the hull outside in the driver's view (" << faces << " faces)" << std::endl;
+            // the glacis through his periscope: his eye, turned in, is below the
+            // glacis' plane (it rises back towards him), which drew it facing
+            // away and the ground through the gap between the fenders; a copy
+            // of it laid just under his line of sight and half a metre on, in
+            // the lower part of his periscope's window (Yev's choice over the
+            // hull lowered as from the periscope's head, which left it below)
+            {
+                auto onGlacis = [](const MLOD::WriterLod::Point& p)
+                { return p.x >= -0.95f && p.x <= 1.38f && p.y >= -1.05f && p.y <= -0.45f && p.z >= -2.2f && p.z <= -0.6f; };
+                std::map<int, int> plateMap;
+                const size_t count = view.faces.size();
+                int plate = 0;
+                for (size_t f = count - faces; f < count; f++)
+                {
+                    const std::string tex = Lower(view.faces[f].texture);
+                    if (tex != "data\\t72_top.pac" && tex != "data\\t72_front.pac")
+                    {
+                        continue;
+                    }
+                    bool all = !view.faces[f].vertices.empty();
+                    for (const auto& v : view.faces[f].vertices)
+                    {
+                        all = all && onGlacis(view.points[v.point]);
+                    }
+                    if (!all)
+                    {
+                        continue;
+                    }
+                    MLOD::WriterFace copy = view.faces[f];
+                    for (auto& v : copy.vertices)
+                    {
+                        auto it = plateMap.find(v.point);
+                        if (it == plateMap.end())
+                        {
+                            MLOD::WriterLod::Point p = view.points[v.point];
+                            p.y = -0.80f - (-0.56f - p.y) * 0.3f; // (just under his eye, flatter)
+                            p.z -= 0.30f;                         // (the file's front is -z; Yev 11-22: nearer him)
+                            view.points.push_back(p);
+                            it = plateMap.emplace(v.point, static_cast<int>(view.points.size()) - 1).first;
+                        }
+                        v.point = it->second;
+                    }
+                    view.faces.push_back(copy);
+                    plate++;
+                }
+                for (auto& sel : view.selections)
+                {
+                    sel.pointWeights.resize(view.points.size(), 0.0f);
+                    sel.faces.resize(view.faces.size(), false);
+                }
+                std::cout << "  T-72: the glacis under the driver's periscope (" << plate << " faces)" << std::endl;
+            }
         }
     }
     // the NSV in every outside view (on the turret, turning with the cupola, the
@@ -8099,9 +8220,15 @@ for ob in bpy.data.objects:
         continue
     m = ob.matrix_world
     name = ob.name
-    if name.startswith("mi17_hip_LOD0"):
+    low0 = name.lower().split(".")[0]
+    # (the first LOD's pieces the user split off it, its tail, its blades: in
+    # its collection, Yev 11-22: the Mi-8's tail was gone)
+    split = (not name.startswith("mi17_hip_LOD") and any(c.name == "1m" for c in ob.users_collection) and
+             not (low0 in ("nsv", "gunmount", "ammobox") or low0.startswith("round")))
+    if name.startswith("mi17_hip_LOD0") or split:
         vs = [m @ v.co for v in ob.data.vertices]
-        lines.append("B %r %r %r %r %r %r" % tuple([min(v[i] for v in vs) for i in range(3)] + [max(v[i] for v in vs) for i in range(3)]))
+        if not split:
+            lines.append("B %r %r %r %r %r %r" % tuple([min(v[i] for v in vs) for i in range(3)] + [max(v[i] for v in vs) for i in range(3)]))
         # (its faces: each one's texture and middle, for what the user took off)
         for p in ob.data.polygons:
             mat = ob.material_slots[p.material_index].material if p.material_index < len(ob.material_slots) else None
@@ -8115,7 +8242,7 @@ for ob in bpy.data.objects:
             # its texture, however the faces were split)
             for i in p.vertices:
                 c = m @ ob.data.vertices[i].co
-                lines.append("C %s %r %r %r" % (tex or "-", c.x, c.y, c.z))
+                lines.append("C %s %r %r %r %s" % (tex or "-", c.x, c.y, c.z, name.replace(" ", "_") if split else "-"))
         continue
     low = name.lower().split(".")[0]
     if not (low in ("nsv", "gunmount", "ammobox") or low.startswith("round")):
@@ -8534,6 +8661,114 @@ bool BuildBmpMalyutka(const fs::path& data3d)
     return true;
 }
 
+// A helicopter's tail boom as a part to break away ("gpp_tail", for
+// Helicopter::Destroy and BuildWreckParts), when the user split none off:
+// in each outside LOD the faces wholly behind a point 45 % of the way from
+// the main rotor's axis to the tail's end (the side its tail rotor is on).
+// Yev 11-22: "haven't seen any aircraft lose any parts".
+void AutoTailPiece(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    const MLOD::WriterLod* memory = nullptr;
+    for (const auto& lod : lods)
+    {
+        if (std::fabs(lod.resolution - MLOD::LodMemory) < 1e13f)
+        {
+            memory = &lod;
+        }
+        if (lod.resolution < 900)
+        {
+            for (const auto& s : lod.selections)
+            {
+                if (Lower(s.name).rfind("gpp_", 0) == 0)
+                {
+                    return; // (the user's own)
+                }
+            }
+        }
+    }
+    if (!memory)
+    {
+        return;
+    }
+    auto middleZ = [](const MLOD::WriterLod& lod, const char* name, float& z)
+    {
+        int n = 0;
+        z = 0;
+        for (const auto& s : lod.selections)
+        {
+            if (Lower(s.name) != name)
+            {
+                continue;
+            }
+            for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+            {
+                if (s.pointWeights[p] > 0)
+                {
+                    z += lod.points[p].z, n++;
+                }
+            }
+        }
+        z /= std::max(n, 1);
+        return n > 0;
+    };
+    float axisZ = 0, tailRotorZ = 0;
+    if (!middleZ(*memory, "velka osa", axisZ) ||
+        !(middleZ(*memory, "mala osa", tailRotorZ) || middleZ(lods.front(), "mala vrtule", tailRotorZ)))
+    {
+        return;
+    }
+    const float side = tailRotorZ > axisZ ? 1.0f : -1.0f;
+    int made = 0;
+    size_t faces = 0;
+    for (auto& lod : lods)
+    {
+        if (lod.resolution >= 900 || lod.points.empty())
+        {
+            continue;
+        }
+        float end = axisZ;
+        for (const auto& p : lod.points)
+        {
+            end = side > 0 ? std::max(end, p.z) : std::min(end, p.z);
+        }
+        const float cut = axisZ + 0.45f * (end - axisZ);
+        MLOD::WriterSelection sel;
+        sel.name = "gpp_tail";
+        sel.pointWeights.assign(lod.points.size(), 0.0f);
+        sel.faces.assign(lod.faces.size(), false);
+        size_t here = 0;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            bool behind = !lod.faces[f].vertices.empty();
+            for (const auto& v : lod.faces[f].vertices)
+            {
+                behind = behind && (lod.points[v.point].z - cut) * side > 0;
+            }
+            if (behind)
+            {
+                sel.faces[f] = true;
+                for (const auto& v : lod.faces[f].vertices)
+                {
+                    sel.pointWeights[v.point] = 1.0f;
+                }
+                here++;
+            }
+        }
+        if (here > 0)
+        {
+            lod.selections.push_back(std::move(sel));
+            made++;
+            faces += here;
+        }
+    }
+    if (made > 0)
+    {
+        std::cout << label << ": its tail boom a part to break away (" << faces << " faces in " << made << " LODs)"
+                  << std::endl;
+    }
+}
+
 // A helicopter's centre of mass put under its main rotor (the memory's "velka
 // osa", its axis): the geometry LOD's masses tilted along the hull (each
 // point's times e^(a x + b z), the whole weight kept) until their middle is
@@ -8541,6 +8776,7 @@ bool BuildBmpMalyutka(const fs::path& data3d)
 // off; a door gun on) had moved it back. Its weight, its height kept.
 void CentreUnderRotor(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label)
 {
+    AutoTailPiece(lods, label);
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
     MLOD::WriterLod* geometry = nullptr;
     const MLOD::WriterLod* memory = nullptr;
@@ -8698,6 +8934,38 @@ Poseidon::Asset::Formats::MLOD::WriterLod::Point Mi8LodShift(const Poseidon::Ass
     return shift;
 }
 
+// A face put onto a stock model from a blend: its normals turned to agree with
+// its winding, as the stock's faces' do (Blender's y and z swapped into the
+// file's leave them reversed, the face lit from inside; Yev 11-23, the Mi-24V's
+// outer rocket pods). Each corner has a normal of its own.
+void AlignNormalsToWinding(Poseidon::Asset::Formats::MLOD::WriterLod& lod,
+                           const Poseidon::Asset::Formats::MLOD::WriterFace& face)
+{
+    if (face.vertices.size() < 3)
+    {
+        return;
+    }
+    const auto& a = lod.points[face.vertices[0].point];
+    const auto& b = lod.points[face.vertices[1].point];
+    const auto& d = lod.points[face.vertices[2].point];
+    const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z;
+    const float wx = d.x - a.x, wy = d.y - a.y, wz = d.z - a.z;
+    const float gx = uy * wz - uz * wy, gy = uz * wx - ux * wz, gz = ux * wy - uy * wx;
+    float nx = 0, ny = 0, nz = 0;
+    for (const auto& v : face.vertices)
+    {
+        nx += lod.normals[v.normal].x, ny += lod.normals[v.normal].y, nz += lod.normals[v.normal].z;
+    }
+    if (gx * nx + gy * ny + gz * nz < 0)
+    {
+        for (const auto& v : face.vertices)
+        {
+            auto& n = lod.normals[v.normal];
+            n.x = -n.x, n.y = -n.y, n.z = -n.z;
+        }
+    }
+}
+
 bool BuildMi8(const fs::path& data3d, const fs::path& staging)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
@@ -8733,6 +9001,9 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
     bool hasBox = false;
     // (the user's first LOD's faces: texture, middle in Blender's frame)
     std::vector<std::pair<std::string, std::array<float, 3>>> kept0;
+    // (the corners of the pieces the user split off the first LOD, by piece: its
+    // tail, its blades; Yev 11-22, to break away)
+    std::map<std::string, std::vector<std::pair<std::string, std::array<float, 3>>>> splitCorners;
     {
         std::ifstream in(dump);
         std::string line;
@@ -8751,6 +9022,11 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                 std::array<float, 3> c{};
                 s >> tex >> c[0] >> c[1] >> c[2];
                 kept0.push_back({tex, c});
+                std::string piece;
+                if (s >> piece && piece != "-")
+                {
+                    splitCorners[piece].push_back({tex, c});
+                }
             }
             else if (kind == 'T')
             {
@@ -9145,6 +9421,7 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
                     lod.normals.push_back({c.n[0], c.n[2], c.n[1]});
                     face.vertices.push_back(v);
                 }
+                AlignNormalsToWinding(lod, face);
                 lod.faces.push_back(face);
                 added++;
                 for (auto& s : lod.selections)
@@ -9348,6 +9625,69 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
         addPoint("konec nsv", pivot, {"otocnsv", "otochlavennsv"});
         addPoint("gunnerview", eye, {"otocnsv", "otochlavennsv"});
     }
+    // the pieces the user split off the first LOD (its tail, its blades): each a
+    // selection of its own, "gpp_<object>", its faces those whose every corner
+    // is one of the piece's; Helicopter's to break away (Yev 11-22)
+    if (!splitCorners.empty() && !lods.empty())
+    {
+        auto& first = lods.front();
+        for (const auto& [object, corners] : splitCorners)
+        {
+            std::string low = Lower(object);
+            bool breakable = false;
+            for (const char* prefix : {"tail", "rotor_blade", "wpn_pod", "wpn_hardpoint", "weapon_pilon", "pod_", "skid_"})
+            {
+                breakable = breakable || low.rfind(prefix, 0) == 0;
+            }
+            if (!breakable)
+            {
+                continue;
+            }
+            std::replace(low.begin(), low.end(), '.', '_');
+            std::vector<MLOD::WriterLod::Point> at;
+            for (const auto& [tex, c] : corners)
+            {
+                at.push_back(toFile(c.data()));
+            }
+            MLOD::WriterSelection sel;
+            sel.name = "gpp_" + low;
+            sel.pointWeights.assign(first.points.size(), 0.0f);
+            sel.faces.assign(first.faces.size(), false);
+            int count = 0;
+            for (size_t f = 0; f < first.faces.size(); f++)
+            {
+                bool all = !first.faces[f].vertices.empty();
+                for (const auto& v : first.faces[f].vertices)
+                {
+                    const auto& q = first.points[v.point];
+                    bool found = false;
+                    for (const auto& p : at)
+                    {
+                        if (std::hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.03f)
+                        {
+                            found = true;
+                            break;
+                        }
+                    }
+                    all = all && found;
+                }
+                if (all)
+                {
+                    sel.faces[f] = true;
+                    for (const auto& v : first.faces[f].vertices)
+                    {
+                        sel.pointWeights[v.point] = 1.0f;
+                    }
+                    count++;
+                }
+            }
+            if (count > 0)
+            {
+                first.selections.push_back(std::move(sel));
+                std::cout << "Mi-8: " << object << " a part to break away (" << count << " faces)" << std::endl;
+            }
+        }
+    }
     CentreUnderRotor(lods, "Mi-8");
     DropMakerLogo(lods);
     BuildWreckParts("gr_mi8", lods, data3d);
@@ -9448,6 +9788,14 @@ def dump_tris(ob, only_new):
             parts += [v.x, v.y, v.z, u, w, n.x, n.y, n.z]
         lines.append("A %s %s" % (ob.name.split(".")[0], " ".join(repr(x) for x in parts)))
 dump_tris(lod0, True)
+# the parts the user split off to break away (Yev 11-22): each face's middle, by part
+_pp = re.compile(r"^(tail|rotor_blade|wpn_pod|wpn_hardpoint|weapon_pilon|pod_|skid_)", re.I)
+for ob in bpy.data.objects:
+    if ob.type == "MESH" and _pp.match(ob.name):
+        mw = ob.matrix_world
+        for v in ob.data.vertices:
+            c = mw @ v.co
+            lines.append("Q %s %r %r %r" % (ob.name.replace(" ", "_"), c.x, c.y, c.z))
 for ob in bpy.data.objects:
     if ob.type == 'MESH' and ob.name.lower().startswith("30mmbarrel"):
         dump_tris(ob, False)
@@ -9489,6 +9837,13 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
         stockBlend = GModelFolder / "mi24_hind.blend";
     }
     const fs::path blendV = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_V.blend";
+    // (the stock the V's edits were made on: mi24_V_stock.blend, when the
+    // P's stock is newer than it; Yev 11-22: the V had every face put on twice)
+    fs::path stockBlendV = GModelFolder.empty() ? fs::path() : GModelFolder / "mi24_V_stock.blend";
+    if (stockBlendV.empty() || !fs::exists(stockBlendV))
+    {
+        stockBlendV = stockBlend;
+    }
     if (!fs::exists(stock) || blend.empty() || !fs::exists(blend) || !fs::exists(stockBlend))
     {
         std::cout << "Mi-24: no mi24_P.blend and mi24_hind.blend in the models folder, the stock Hind kept" << std::endl;
@@ -9530,6 +9885,8 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
         Corner c[3];
     };
     std::vector<Removed> removed;
+    // (the parts the user split off, each face's middle in Blender's frame: Q)
+    std::map<std::string, std::vector<std::array<float, 3>>> pieceMiddles;
     std::vector<Tri> added;
     std::map<int, std::string> stems;
     std::vector<std::array<float, 6>> barrels, moves;
@@ -9561,6 +9918,14 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
                     s >> r.texture >> r.p[0] >> r.p[1] >> r.p[2] >> flag;
                     r.gone = flag != 0;
                     removed.push_back(r);
+                    break;
+                }
+                case 'Q':
+                {
+                    std::string object;
+                    std::array<float, 3> m{};
+                    s >> object >> m[0] >> m[1] >> m[2];
+                    pieceMiddles[object].push_back(m);
                     break;
                 }
                 case 'T':
@@ -9621,7 +9986,7 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
         const fs::path dumpV = work / "mi24v.txt";
         fs::remove(dumpV);
         const std::string commandV = "\"\"" + blender.string() + "\" -b \"" + blendV.string() + "\" --python \"" +
-                                     script.string() + "\" -- \"" + stockBlend.string() + "\" \"" + dumpV.string() +
+                                     script.string() + "\" -- \"" + stockBlendV.string() + "\" \"" + dumpV.string() +
                                      "\" > \"" + (work / "blenderv.log").string() + "\" 2>&1\"";
         if (std::system(commandV.c_str()) == 0 && fs::exists(dumpV))
         {
@@ -9787,6 +10152,65 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
     };
     auto write = [&](std::vector<MLOD::WriterLod> lods, const char* name)
     {
+        // (the parts the user split off: their faces, by middle, a selection each,
+        // "gpp_<object>", to break away; Yev 11-22)
+        if (!lods.empty())
+        {
+            auto& first = lods.front();
+            for (const auto& [object, middles] : pieceMiddles)
+            {
+                std::vector<MLOD::WriterLod::Point> at;
+                for (const auto& m : middles)
+                {
+                    at.push_back(toFile(m.data()));
+                }
+                std::string low = Lower(object);
+                std::replace(low.begin(), low.end(), '.', '_');
+                MLOD::WriterSelection sel;
+                sel.name = "gpp_" + low;
+                sel.pointWeights.assign(first.points.size(), 0.0f);
+                sel.faces.assign(first.faces.size(), false);
+                int count = 0;
+                for (size_t f = 0; f < first.faces.size(); f++)
+                {
+                    const auto& face = first.faces[f];
+                    if (face.vertices.empty())
+                    {
+                        continue;
+                    }
+                    // (every one of its corners one of the part's)
+                    bool all = true;
+                    for (const auto& v : face.vertices)
+                    {
+                        const auto& q = first.points[v.point];
+                        bool found = false;
+                        for (const auto& p : at)
+                        {
+                            if (std::hypot(p.x - q.x, p.y - q.y, p.z - q.z) < 0.02f)
+                            {
+                                found = true;
+                                break;
+                            }
+                        }
+                        all = all && found;
+                    }
+                    if (all)
+                    {
+                        sel.faces[f] = true;
+                        for (const auto& v : face.vertices)
+                        {
+                            sel.pointWeights[v.point] = 1.0f;
+                        }
+                        count++;
+                    }
+                }
+                if (count > 0)
+                {
+                    first.selections.push_back(std::move(sel));
+                    std::cout << name << ": " << object << " a part to break away (" << count << " faces)" << std::endl;
+                }
+            }
+        }
         CentreUnderRotor(lods, name);
         DropMakerLogo(lods);
         BuildWreckParts(fs::path(name).stem().string(), lods, data3d);
@@ -9917,6 +10341,14 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
                     lod.normals.push_back({c.n[0], c.n[2], c.n[1]});
                     face.vertices.push_back(v);
                 }
+                // (the Mi-24V's, from its first LOD's mesh as the importer faced
+                // it: wound the other way round from a blend's own parts, so
+                // turned; Yev 11-24, its outer rocket pods were seen from inside)
+                if (everywhere)
+                {
+                    std::reverse(face.vertices.begin(), face.vertices.end());
+                }
+                AlignNormalsToWinding(lod, face);
                 lod.faces.push_back(face);
                 putOn++;
                 for (auto& s : lod.selections)
@@ -10119,7 +10551,8 @@ with open(out, "w", encoding="utf-8") as f:
 // place, the left MFD's glass a face of its own (its own copy of the
 // texture, gr\ah64d\mfd_l.paa) for the gunner's sight's picture (pipScreen),
 // the right MFD the moving map (mapScreen, on apach_kokpit2). True if made.
-bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* outName = "gr_ah64d",
+                const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>* outside = nullptr)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
     const fs::path addon = cwaDir / "AddOns" / "Apac.pbo";
@@ -10370,13 +10803,35 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     }
     fs::create_directories(staging / "ah64d");
     fs::copy_file(mfd, staging / "ah64d" / "mfd_l.paa", fs::copy_options::overwrite_existing);
+    // (the Longbow: its outside LODs the edited ones, the FCR's dome on them;
+    // its views, the D's cockpit, these)
+    if (outside)
+    {
+        std::vector<MLOD::WriterLod> merged;
+        for (const auto& lod : *outside)
+        {
+            if (lod.resolution < 1000)
+            {
+                merged.push_back(lod);
+            }
+        }
+        for (auto& lod : lods)
+        {
+            if (lod.resolution >= 1000)
+            {
+                merged.push_back(std::move(lod));
+            }
+        }
+        lods = std::move(merged);
+    }
     CentreUnderRotor(lods, "AH-64D");
     DropMakerLogo(lods);
-    BuildWreckParts("gr_ah64d", lods, data3d);
+    BuildWreckParts(outName, lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);
-    std::ofstream(data3d / "gr_ah64d.p3d", std::ios::binary | std::ios::trunc)
+    std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    std::cout << "AH-64D: gr_ah64d.p3d (the A's panel's " << taken << " faces off, the Longbow's MFDs on)" << std::endl;
+    std::cout << "AH-64D: " << outName << ".p3d (the A's panel's " << taken << " faces off, the Longbow's MFDs on)"
+              << std::endl;
     return true;
 }
 
@@ -11561,6 +12016,8 @@ struct EditedExtras
     {
         std::string object;
         bool islands = false;
+        // (`walls`: a tent's, its sides and roof alone, thin, its ends open: walked into)
+        bool walls = false;
     };
     std::vector<Collider> colliders = {};
     std::string collidersIn = {};
@@ -11576,6 +12033,617 @@ struct EditedExtras
 // case, to its texture's name (gr\v\<model>_<n>.paa): the M1A2's screens' for its config)
 std::map<std::string, std::string> GEditedTextures;
 
+// A model's faces as Yev recut them in Blender (Yev 11-22: the M577's rear):
+// one selection's faces of the built model's finest LOD exported as the game
+// has them (x, z, y), edited, and saved in the models folder. The build keeps
+// the faces that are in it; a face of that selection not in it goes; a face
+// new in it is added (its texture and UVs its own; its flags, normal and
+// selections those of the nearest face it replaces).
+const char* RecutDumpScript = R"PY(
+import bpy, sys
+out = sys.argv[sys.argv.index('--') + 1]
+with open(out, 'w') as f:
+    for o in bpy.data.objects:
+        if o.type != 'MESH':
+            continue
+        m = o.matrix_world
+        uv = o.data.uv_layers.active
+        for p in o.data.polygons:
+            slot = o.material_slots[p.material_index] if p.material_index < len(o.material_slots) else None
+            mat = slot.material.name if slot and slot.material else 'none'
+            f.write('F\t' + mat)
+            for li in p.loop_indices:
+                c = m @ o.data.vertices[o.data.loops[li].vertex_index].co
+                u = uv.data[li].uv if uv else (0, 0)
+                f.write('\t%.6f %.6f %.6f %.6f %.6f' % (c.x, c.y, c.z, u[0], u[1]))
+            f.write('\n')
+)PY";
+
+void ApplyRecut(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* blendName,
+                const char* selectionName, const fs::path& work)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == Lower(blendName))
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty() || lods.empty())
+    {
+        return;
+    }
+    MLOD::WriterLod& lod = lods[0];
+    int selIndex = -1;
+    for (size_t s = 0; s < lod.selections.size(); s++)
+    {
+        if (Lower(lod.selections[s].name) == Lower(selectionName))
+        {
+            selIndex = static_cast<int>(s);
+        }
+    }
+    if (selIndex < 0)
+    {
+        return;
+    }
+    const fs::path dump = work / "recut.txt";
+    RunBlender(blend, RecutDumpScript, "recut_dump.py", {dump.string()}, work);
+    // (its points found by place, within 2 mm)
+    std::map<std::tuple<int, int, int>, std::vector<int>> grid;
+    auto cell = [](float v) { return static_cast<int>(std::floor(v / 0.01f)); };
+    for (size_t p = 0; p < lod.points.size(); p++)
+    {
+        grid[{cell(lod.points[p].x), cell(lod.points[p].y), cell(lod.points[p].z)}].push_back(static_cast<int>(p));
+    }
+    auto findPoint = [&](float x, float y, float z)
+    {
+        int best = -1;
+        float bestD = 0.002f * 0.002f;
+        for (int dx = -1; dx <= 1; dx++)
+        {
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    const auto it = grid.find({cell(x) + dx, cell(y) + dy, cell(z) + dz});
+                    if (it == grid.end())
+                    {
+                        continue;
+                    }
+                    for (int p : it->second)
+                    {
+                        const auto& q = lod.points[p];
+                        const float d = (q.x - x) * (q.x - x) + (q.y - y) * (q.y - y) + (q.z - z) * (q.z - z);
+                        // (the first of the points there: a model has some twice)
+                        if (d < bestD && (best < 0 || p < best))
+                        {
+                            best = p;
+                        }
+                    }
+                }
+            }
+        }
+        return best;
+    };
+    auto keyOf = [](std::vector<int> pts)
+    {
+        std::sort(pts.begin(), pts.end());
+        return pts;
+    };
+    struct EditedFace
+    {
+        std::string texture;
+        std::vector<std::array<float, 5>> corners; // model x y z, u v
+        std::vector<int> points;                   // -1: a point not in the model
+        bool matched = true;
+    };
+    std::vector<EditedFace> edited;
+    std::set<std::vector<int>> inEdit;
+    std::ifstream in(dump);
+    std::string line;
+    while (std::getline(in, line))
+    {
+        std::vector<std::string> cols;
+        std::stringstream ss(line);
+        std::string c;
+        while (std::getline(ss, c, '\t'))
+        {
+            cols.push_back(c);
+        }
+        if (cols.size() < 5 || cols[0] != "F")
+        {
+            continue;
+        }
+        EditedFace face;
+        face.texture = cols[1] == "none" ? "" : cols[1];
+        // (Blender's own copies of a name: ".001")
+        if (face.texture.size() > 4 && face.texture[face.texture.size() - 4] == '.' &&
+            std::all_of(face.texture.end() - 3, face.texture.end(), [](char ch) { return std::isdigit(static_cast<unsigned char>(ch)); }))
+        {
+            face.texture.resize(face.texture.size() - 4);
+        }
+        for (size_t k = 2; k < cols.size(); k++)
+        {
+            std::array<float, 5> a{};
+            std::stringstream vs(cols[k]);
+            vs >> a[0] >> a[1] >> a[2] >> a[3] >> a[4];
+            // (the export's x, z, y: the model's x, y, z; its v flipped)
+            const std::array<float, 5> m{a[0], a[2], a[1], a[3], 1 - a[4]};
+            // (a corner twice over, one after the other: once; Yev 11-22, an
+            // n-gon of five corners, two of them the same)
+            if (!face.corners.empty() && std::fabs(face.corners.back()[0] - m[0]) + std::fabs(face.corners.back()[1] - m[1]) +
+                                                 std::fabs(face.corners.back()[2] - m[2]) < 0.001f)
+            {
+                continue;
+            }
+            face.corners.push_back(m);
+            const int p = findPoint(m[0], m[1], m[2]);
+            face.matched = face.matched && p >= 0;
+            face.points.push_back(p);
+        }
+        if (face.corners.size() > 1 && std::fabs(face.corners.back()[0] - face.corners[0][0]) +
+                                               std::fabs(face.corners.back()[1] - face.corners[0][1]) +
+                                               std::fabs(face.corners.back()[2] - face.corners[0][2]) < 0.001f)
+        {
+            face.corners.pop_back();
+            face.points.pop_back();
+        }
+        // (more than four corners: a fan of triangles)
+        std::vector<EditedFace> pieces;
+        if (face.corners.size() > 4)
+        {
+            for (size_t k = 1; k + 1 < face.corners.size(); k++)
+            {
+                EditedFace t;
+                t.texture = face.texture;
+                for (const size_t c : {size_t(0), k, k + 1})
+                {
+                    t.corners.push_back(face.corners[c]);
+                    t.points.push_back(face.points[c]);
+                    t.matched = t.matched && face.points[c] >= 0;
+                }
+                pieces.push_back(std::move(t));
+            }
+        }
+        else
+        {
+            pieces.push_back(std::move(face));
+        }
+        for (auto& piece : pieces)
+        {
+            if (piece.matched)
+            {
+                inEdit.insert(keyOf(piece.points));
+            }
+            edited.push_back(std::move(piece));
+        }
+    }
+    if (std::getenv("GPDBG_RECUT"))
+    {
+        size_t matched = 0;
+        for (const auto& e : edited)
+        {
+            matched += e.matched ? 1 : 0;
+        }
+        std::cout << "Recut debug: " << edited.size() << " edited faces, " << matched << " matched; LOD resolution " << lod.resolution << ", " << lod.points.size() << " points" << std::endl;
+        for (size_t k = 0; k < 3 && k < edited.size(); k++)
+        {
+            const auto& c = edited[k].corners[0];
+            float best = 1e9f;
+            int bp = -1;
+            for (size_t p = 0; p < lod.points.size(); p++)
+            {
+                const auto& q = lod.points[p];
+                const float d = std::sqrt((q.x - c[0]) * (q.x - c[0]) + (q.y - c[1]) * (q.y - c[1]) + (q.z - c[2]) * (q.z - c[2]));
+                if (d < best)
+                {
+                    best = d, bp = static_cast<int>(p);
+                }
+            }
+            std::cout << "  corner " << c[0] << " " << c[1] << " " << c[2] << " nearest " << best << " at " << (bp >= 0 ? lod.points[bp].x : 0) << " " << (bp >= 0 ? lod.points[bp].y : 0) << " " << (bp >= 0 ? lod.points[bp].z : 0) << std::endl;
+        }
+    }
+    if (inEdit.empty())
+    {
+        std::cout << "Recut " << blendName << ": no faces matched the model, left as built" << std::endl;
+        return;
+    }
+    // the faces that go
+    std::set<std::vector<int>> existing;
+    std::vector<int> dropped;
+    {
+        const MLOD::WriterSelection& sel = lod.selections[selIndex];
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            std::vector<int> pts;
+            for (const auto& v : lod.faces[f].vertices)
+            {
+                const auto& q = lod.points[v.point];
+                pts.push_back(findPoint(q.x, q.y, q.z));
+            }
+            const auto key = keyOf(pts);
+            existing.insert(key);
+            if (f < sel.faces.size() && sel.faces[f] && !inEdit.count(key))
+            {
+                dropped.push_back(static_cast<int>(f));
+            }
+        }
+    }
+    auto normalOf = [](const std::vector<std::array<float, 3>>& p)
+    {
+        std::array<float, 3> n{0, 0, 0};
+        for (size_t i = 0; i < p.size(); i++)
+        {
+            const auto& a = p[i];
+            const auto& b = p[(i + 1) % p.size()];
+            n[0] += (a[1] - b[1]) * (a[2] + b[2]);
+            n[1] += (a[2] - b[2]) * (a[0] + b[0]);
+            n[2] += (a[0] - b[0]) * (a[1] + b[1]);
+        }
+        return n;
+    };
+    // (a face kept, but turned the other way in his file: turned here too, its
+    // corners reversed, its normals the other way; Yev 11-22, faces he had
+    // flipped stayed invisible)
+    {
+        // (by their corners' places, each face of his file used once: a face
+        // drawn both ways, two faces on the same corners, keeps both)
+        std::map<std::vector<int>, std::vector<std::array<float, 3>>> editedOf;
+        for (const EditedFace& ef : edited)
+        {
+            if (ef.matched && ef.corners.size() >= 3)
+            {
+                std::vector<std::array<float, 3>> there;
+                for (const auto& c : ef.corners)
+                {
+                    there.push_back({c[0], c[1], c[2]});
+                }
+                editedOf[keyOf(ef.points)].push_back(normalOf(there));
+            }
+        }
+        auto dot = [](const std::array<float, 3>& a, const std::array<float, 3>& b)
+        { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; };
+        const MLOD::WriterSelection& sel = lod.selections[selIndex];
+        int turned = 0;
+        std::vector<size_t> unmatched;
+        std::vector<std::array<float, 3>> unmatchedNormal;
+        std::vector<std::vector<int>> unmatchedKey;
+        for (size_t f = 0; f < lod.faces.size() && f < sel.faces.size(); f++)
+        {
+            if (!sel.faces[f])
+            {
+                continue;
+            }
+            std::vector<int> pts;
+            std::vector<std::array<float, 3>> here;
+            for (const auto& v : lod.faces[f].vertices)
+            {
+                const auto& q = lod.points[v.point];
+                pts.push_back(findPoint(q.x, q.y, q.z));
+                here.push_back({q.x, q.y, q.z});
+            }
+            const auto key = keyOf(pts);
+            const auto it = editedOf.find(key);
+            if (it == editedOf.end())
+            {
+                continue;
+            }
+            const auto a = normalOf(here);
+            auto& pool = it->second;
+            const auto same = std::find_if(pool.begin(), pool.end(), [&](const auto& b) { return dot(a, b) >= 0; });
+            if (same != pool.end())
+            {
+                pool.erase(same); // (as it is in his file)
+                continue;
+            }
+            unmatched.push_back(f), unmatchedNormal.push_back(a), unmatchedKey.push_back(key);
+        }
+        for (size_t u = 0; u < unmatched.size(); u++)
+        {
+            auto& pool = editedOf[unmatchedKey[u]];
+            const auto other =
+                std::find_if(pool.begin(), pool.end(), [&](const auto& b) { return dot(unmatchedNormal[u], b) < 0; });
+            if (other == pool.end())
+            {
+                continue;
+            }
+            pool.erase(other);
+            const size_t f = unmatched[u];
+            {
+                auto& face = lod.faces[f];
+                std::reverse(face.vertices.begin(), face.vertices.end());
+                for (auto& v : face.vertices)
+                {
+                    if (v.normal >= 0 && v.normal < static_cast<int>(lod.normals.size()))
+                    {
+                        const auto n = lod.normals[v.normal];
+                        lod.normals.push_back({-n.x, -n.y, -n.z});
+                        v.normal = static_cast<int>(lod.normals.size() - 1);
+                    }
+                }
+                turned++;
+            }
+        }
+        if (turned > 0)
+        {
+            std::cout << "Recut " << blendName << ": " << turned << " faces turned as in the file" << std::endl;
+        }
+    }
+    auto positions = [&](const MLOD::WriterFace& f)
+    {
+        std::vector<std::array<float, 3>> p;
+        for (const auto& v : f.vertices)
+        {
+            p.push_back({lod.points[v.point].x, lod.points[v.point].y, lod.points[v.point].z});
+        }
+        return p;
+    };
+    // the faces new in it
+    const size_t firstNew = lod.faces.size();
+    std::vector<int> refOf;
+    for (const EditedFace& ef : edited)
+    {
+        if ((ef.matched && existing.count(keyOf(ef.points))) || ef.corners.size() < 3 || ef.corners.size() > 4 ||
+            dropped.empty())
+        {
+            continue;
+        }
+        std::vector<std::array<float, 3>> pos;
+        std::array<float, 3> c{0, 0, 0};
+        for (const auto& k : ef.corners)
+        {
+            pos.push_back({k[0], k[1], k[2]});
+            for (int i = 0; i < 3; i++)
+            {
+                c[i] += k[i] / ef.corners.size();
+            }
+        }
+        int ref = dropped[0];
+        float bestD = FLT_MAX;
+        for (int f : dropped)
+        {
+            std::array<float, 3> fc{0, 0, 0};
+            const auto fp = positions(lod.faces[f]);
+            for (const auto& p : fp)
+            {
+                for (int i = 0; i < 3; i++)
+                {
+                    fc[i] += p[i] / fp.size();
+                }
+            }
+            const float d = (fc[0] - c[0]) * (fc[0] - c[0]) + (fc[1] - c[1]) * (fc[1] - c[1]) + (fc[2] - c[2]) * (fc[2] - c[2]);
+            if (d < bestD)
+            {
+                bestD = d, ref = f;
+            }
+        }
+        const MLOD::WriterFace rf = lod.faces[ref];
+        const auto n0 = normalOf(pos), n1 = normalOf(positions(rf));
+        // (turned as in his file, not to match the face it replaces: he turns
+        // them himself; its normal the replaced face's, the other way if need be)
+        const bool facesAway = n0[0] * n1[0] + n0[1] * n1[1] + n0[2] * n1[2] < 0;
+        const bool flip = false;
+        int normal = rf.vertices[0].normal;
+        if (facesAway && normal >= 0 && normal < static_cast<int>(lod.normals.size()))
+        {
+            const auto nn = lod.normals[normal];
+            lod.normals.push_back({-nn.x, -nn.y, -nn.z});
+            normal = static_cast<int>(lod.normals.size() - 1);
+        }
+        MLOD::WriterFace face;
+        face.texture = ef.texture.empty() ? rf.texture : ef.texture;
+        face.flags = rf.flags;
+        const size_t n = ef.corners.size();
+        for (size_t k = 0; k < n; k++)
+        {
+            const size_t i = flip ? n - 1 - k : k;
+            const auto& corner = ef.corners[i];
+            MLOD::WriterVertex v;
+            v.point = findPoint(corner[0], corner[1], corner[2]);
+            if (v.point < 0)
+            {
+                // (a new point: its selections' weights its reference face's first point's)
+                const int from = rf.vertices[0].point;
+                MLOD::WriterLod::Point p;
+                p.x = corner[0], p.y = corner[1], p.z = corner[2];
+                p.flags = lod.points[from].flags;
+                lod.points.push_back(p);
+                v.point = static_cast<int>(lod.points.size() - 1);
+                grid[{cell(p.x), cell(p.y), cell(p.z)}].push_back(v.point);
+                for (auto& s : lod.selections)
+                {
+                    if (!s.pointWeights.empty())
+                    {
+                        const float w = from < static_cast<int>(s.pointWeights.size()) ? s.pointWeights[from] : 0.0f;
+                        s.pointWeights.resize(lod.points.size() - 1, 0);
+                        s.pointWeights.push_back(w);
+                    }
+                }
+                if (!lod.mass.empty())
+                {
+                    lod.mass.resize(lod.points.size(), 0);
+                }
+            }
+            v.normal = normal;
+            v.u = corner[3], v.v = corner[4];
+            face.vertices.push_back(v);
+        }
+        lod.faces.push_back(std::move(face));
+        refOf.push_back(ref);
+    }
+    for (auto& s : lod.selections)
+    {
+        s.faces.resize(firstNew, false);
+        for (int ref : refOf)
+        {
+            s.faces.push_back(s.faces[ref]);
+        }
+        if (!s.pointWeights.empty())
+        {
+            s.pointWeights.resize(lod.points.size(), 0);
+        }
+    }
+    std::vector<char> keepFace(lod.faces.size(), 1);
+    for (int f : dropped)
+    {
+        keepFace[f] = 0;
+    }
+    std::vector<MLOD::WriterFace> faces;
+    for (size_t f = 0; f < lod.faces.size(); f++)
+    {
+        if (keepFace[f])
+        {
+            faces.push_back(lod.faces[f]);
+        }
+    }
+    for (auto& s : lod.selections)
+    {
+        std::vector<bool> kept;
+        for (size_t f = 0; f < s.faces.size(); f++)
+        {
+            if (keepFace[f])
+            {
+                kept.push_back(s.faces[f]);
+            }
+        }
+        kept.resize(faces.size(), false);
+        s.faces = std::move(kept);
+    }
+    lod.faces = std::move(faces);
+    std::cout << "Recut " << blendName << ": " << dropped.size() << " faces dropped, " << refOf.size() << " added"
+              << std::endl;
+}
+
+// (the LODs the last edited vehicle wrote: the Longbow's outside ones, for BuildAh64d)
+std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> GLastEditedLods;
+
+// Blends imported from a stock model keep the importer's facing, the reverse of
+// a blend made in Blender (the Mi-17's body came out inside out, Yev 11-24):
+// for those, each visual LOD's faces that lie on the stock model's faces take
+// the stock's winding; the user's new parts (no stock face under them) keep
+// their own. Normals then follow the winding, as the stock's do.
+bool GMatchStockWinding = false;
+void MatchStockWinding(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
+                       const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& stock, const char* label)
+{
+    using Point = Poseidon::Asset::Formats::MLOD::WriterLod::Point;
+    auto key = [](const Point& p)
+    {
+        return std::make_tuple(static_cast<long long>(std::floor(p.x * 200)), static_cast<long long>(std::floor(p.y * 200)),
+                               static_cast<long long>(std::floor(p.z * 200)));
+    };
+    auto cross = [](const Point& a, const Point& b, const Point& c)
+    {
+        const float ux = b.x - a.x, uy = b.y - a.y, uz = b.z - a.z, wx = c.x - a.x, wy = c.y - a.y, wz = c.z - a.z;
+        return std::array<float, 3>{uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx};
+    };
+    for (auto& lod : lods)
+    {
+        if (lod.resolution >= 1000)
+        {
+            continue;
+        }
+        const Poseidon::Asset::Formats::MLOD::WriterLod* ref = nullptr;
+        for (const auto& s : stock)
+        {
+            ref = !ref && std::fabs(s.resolution - lod.resolution) < 0.01f ? &s : ref;
+        }
+        if (!ref)
+        {
+            continue;
+        }
+        // the stock's faces by their corners' cells (5 mm)
+        std::map<std::tuple<long long, long long, long long>, std::vector<size_t>> at;
+        for (size_t f = 0; f < ref->faces.size(); f++)
+        {
+            for (const auto& v : ref->faces[f].vertices)
+            {
+                const Point& p = ref->points[v.point];
+                for (int dx = -1; dx <= 1; dx++)
+                    for (int dy = -1; dy <= 1; dy++)
+                        for (int dz = -1; dz <= 1; dz++)
+                        {
+                            auto k = key(p);
+                            std::get<0>(k) += dx, std::get<1>(k) += dy, std::get<2>(k) += dz;
+                            at[k].push_back(f);
+                        }
+            }
+        }
+        auto onFace = [&](const Point& p, size_t f)
+        {
+            for (const auto& v : ref->faces[f].vertices)
+            {
+                const Point& q = ref->points[v.point];
+                if (std::fabs(p.x - q.x) < 0.005f && std::fabs(p.y - q.y) < 0.005f && std::fabs(p.z - q.z) < 0.005f)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+        std::vector<int> verdict(lod.faces.size(), 0); // (+1 right, -1 turned round, 0 not the stock's)
+        int right = 0, wrong = 0;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            const auto& face = lod.faces[f];
+            if (face.vertices.size() < 3)
+            {
+                continue;
+            }
+            const Point& a = lod.points[face.vertices[0].point];
+            const Point& b = lod.points[face.vertices[1].point];
+            const Point& c = lod.points[face.vertices[2].point];
+            const auto it = at.find(key(a));
+            if (it == at.end())
+            {
+                continue;
+            }
+            for (const size_t s : it->second)
+            {
+                const auto& sf = ref->faces[s];
+                if (sf.vertices.size() < 3 || !onFace(a, s) || !onFace(b, s) || !onFace(c, s))
+                {
+                    continue;
+                }
+                const auto g = cross(a, b, c);
+                const auto h = cross(ref->points[sf.vertices[0].point], ref->points[sf.vertices[1].point],
+                                     ref->points[sf.vertices[2].point]);
+                const float d = g[0] * h[0] + g[1] * h[1] + g[2] * h[2];
+                if (std::fabs(d) > 1e-12f)
+                {
+                    verdict[f] = d > 0 ? 1 : -1;
+                    (d > 0 ? right : wrong)++;
+                }
+                break;
+            }
+        }
+        const bool lodTurned = wrong > right;
+        int turned = 0;
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            auto& face = lod.faces[f];
+            if (verdict[f] < 0)
+            {
+                std::reverse(face.vertices.begin(), face.vertices.end());
+                turned++;
+            }
+            // (each corner its own normal, so turning one face's leaves its neighbours')
+            for (auto& v : face.vertices)
+            {
+                const auto n = lod.normals[v.normal];
+                v.normal = static_cast<int>(lod.normals.size());
+                lod.normals.push_back(n);
+            }
+            AlignNormalsToWinding(lod, face);
+        }
+        std::cout << "  " << label << ": LOD " << lod.resolution << ": " << right << " faces as the stock's, " << wrong
+                  << " turned round to match it" << (lodTurned ? " (the blend's facing the importer's)" : "")
+                  << std::endl;
+    }
+}
 bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* blendName,
                         const char* stockPbo, const char* stockName, const char* outName, const char* label,
                         const std::vector<std::string>& own, bool staticObject = false,
@@ -11618,6 +12686,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         return false;
     }
     std::vector<MLOD::WriterLod> lods = MLOD::OdolToMlod(stockFile.string());
+    const std::vector<MLOD::WriterLod> stockLodsAsShipped = GMatchStockWinding ? lods : std::vector<MLOD::WriterLod>{};
     int visualLods = 0;
     for (const auto& lod : lods)
     {
@@ -12031,6 +13100,21 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                     added = &extras->adds[k].second;
                 }
             }
+            // (an aircraft's parts the user split off to break away, each its own
+            // selection "gpp_<object>": its tail, a rotor blade, a pod, a pylon,
+            // a skid; Helicopter::Destroy sheds some, Yev 11-22; not a whole main rotor:
+            // the rotor itself breaks away as ever)
+            std::string breakable;
+            for (const char* prefix : {"tail", "rotor_blade", "wpn_pod", "wpn_hardpoint", "weapon_pilon",
+                                       "pod_", "skid_"})
+            {
+                if (objectName.rfind(prefix, 0) == 0)
+                {
+                    breakable = "gpp_" + objectName;
+                    std::replace(breakable.begin(), breakable.end(), '.', '_');
+                    std::replace(breakable.begin(), breakable.end(), ' ', '_');
+                }
+            }
             std::vector<std::vector<MLOD::WriterLod::Point>*> centreOf;
             for (size_t k = 0; extras && rank == 0 && k < extras->centres.size(); k++)
             {
@@ -12069,6 +13153,10 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                 for (size_t k = 0; added && k < added->size(); k++)
                 {
                     weights.back()[selection((*added)[k])] = 1.0f;
+                }
+                if (!breakable.empty())
+                {
+                    weights.back()[selection(breakable)] = 1.0f;
                 }
                 for (size_t k = 0; partSelections && k < partSelections->size(); k++)
                 {
@@ -12122,6 +13210,30 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                 }
                 out.faces.push_back(std::move(face));
             }
+        }
+        // proxies added to the outside LODs (addProxies of resolution 0, in the
+        // blend's coordinates), turning with the turret: the HMMWVs' standing gunner
+        for (size_t k0 = 0; extras && k0 < extras->addProxies.size(); k0++)
+        {
+            const BlendProxy& p = extras->addProxies[k0];
+            if (p.resolution != 0)
+            {
+                continue;
+            }
+            char name[256];
+            std::snprintf(name, sizeof(name), "proxy:%s.%02d", p.path.c_str(), static_cast<int>(k0) + 1);
+            const int first = static_cast<int>(out.points.size());
+            MLOD::WriterFace face;
+            for (int k = 0; k < 3; k++)
+            {
+                out.points.push_back({p.corners[k].x + centre.x, p.corners[k].z + centre.y, p.corners[k].y + centre.z, 0});
+                weights.emplace_back();
+                weights.back()[selection(name)] = 1.0f;
+                weights.back()[selection("otocvez")] = 1.0f;
+                out.normals.push_back({0, 1, 0});
+                face.vertices.push_back({first + k, static_cast<int>(out.normals.size()) - 1, 0, 0});
+            }
+            out.faces.push_back(std::move(face));
         }
         // the stock proxies (the crew, the flag)
         for (const auto& sel : lod.selections)
@@ -12270,6 +13382,16 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
                 {
                     pieceFaces[collider->islands ? find(o.faces[fi].c[0].vertex) : 0].push_back(static_cast<int>(fi));
                 }
+            }
+            // (a tent: its two sides and its roof, its ends left open)
+            if (collider->walls && !pieces.empty())
+            {
+                const auto [lo, hi] = pieces.begin()->second;
+                const float t = 0.08f;
+                pieces.clear();
+                pieces[0] = {lo, {lo.x + t, hi.y, hi.z}};
+                pieces[1] = {{hi.x - t, lo.y, lo.z}, hi};
+                pieces[2] = {{lo.x, hi.y - t, lo.z}, hi};
             }
             for (auto [r, box] : pieces)
             {
@@ -13136,30 +14258,67 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
     }
     if (extras && memory && replaced > 0)
     {
+        // (the turning parts' selections the point turns with: made in the memory
+        // LOD where the stock had none, a stock car's; Yev 11-22, the HMMWVs'
+        // gunner's sight and muzzle had stood still as the gun turned)
+        auto turnWith = [&](size_t index, const std::vector<std::string>& with)
+        {
+            for (const std::string& w : with)
+            {
+                bool found = false;
+                for (auto& sel : memory->selections)
+                {
+                    if (Lower(sel.name) == w)
+                    {
+                        sel.pointWeights.resize(memory->points.size(), 0.0f);
+                        sel.pointWeights[index] = 1;
+                        found = true;
+                    }
+                }
+                if (!found)
+                {
+                    MLOD::WriterSelection made;
+                    made.name = w;
+                    made.pointWeights.assign(memory->points.size(), 0.0f);
+                    made.pointWeights[index] = 1;
+                    made.faces.assign(memory->faces.size(), false);
+                    memory->selections.push_back(made);
+                }
+            }
+        };
         auto put = [&](const std::string& name, const MLOD::WriterLod::Point& at, const std::vector<std::string>& with)
         {
+            std::vector<size_t> moved;
             for (auto& sel : memory->selections)
             {
                 if (Lower(sel.name) != name)
                 {
                     continue;
                 }
-                bool moved = false;
                 for (size_t p = 0; p < sel.pointWeights.size() && p < memory->points.size(); p++)
                 {
                     if (sel.pointWeights[p] > 0)
                     {
                         memory->points[p] = at;
-                        moved = true;
+                        moved.push_back(p);
                     }
                 }
-                if (moved)
+                if (!moved.empty())
                 {
-                    return;
+                    break;
                 }
+            }
+            if (!moved.empty())
+            {
+                for (const size_t p : moved)
+                {
+                    turnWith(p, with);
+                }
+                return;
             }
             const size_t index = memory->points.size();
             memory->points.push_back(at);
+            turnWith(index, with);
             for (auto& sel : memory->selections)
             {
                 sel.pointWeights.resize(index + 1, 0.0f);
@@ -13260,7 +14419,8 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             const bool turret = name.rfind("composite_turret", 0) == 0 || name == "gun_mantle" ||
                                 name.rfind("sight_", 0) == 0 || name == "crew_gunner" || name == "crew_commander" ||
                                 name.rfind("era_turret", 0) == 0 || name.rfind("cheek_composite", 0) == 0 ||
-                                name == "gunmantlet" || name.rfind("bustle_", 0) == 0 || name == "crew_loader";
+                                name == "gunmantlet" || name.rfind("bustle_", 0) == 0 || name == "crew_loader" ||
+                                name == "luna_ir_light";
             const MLOD::WriterLod::Point lo{box.lo.x + usedCentre.x, box.lo.z + usedCentre.y, box.lo.y + usedCentre.z, 0};
             const MLOD::WriterLod::Point hi{box.hi.x + usedCentre.x, box.hi.z + usedCentre.y, box.hi.y + usedCentre.z, 0};
             const size_t first = memory->points.size();
@@ -13331,7 +14491,57 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         std::cout << "  " << label << ": " << components << " hit boxes, " << blocks << " reactive armour blocks"
                   << std::endl;
     }
+    GLastEditedLods = lods;
+    if (Lower(outName) == "gr_m577")
+    {
+        ApplyRecut(lods, "m577_deployed_as_in_game.blend", "m577_deployed", work); // (Yev 11-22: its rear recut)
+    }
+    if (Lower(outName) == "gr_hmmwv_m2")
+    {
+        // (its breech straight behind its muzzle, on the barrel's line: the gun's
+        // middle, its handles and box to one side, had set the bore 5 degrees off
+        // the mount's, so the sight following the gun dragged it right; Yev 11-24)
+        for (auto& lod : lods)
+        {
+            if (std::fabs(lod.resolution - MLOD::LodMemory) > 1e13f)
+            {
+                continue;
+            }
+            auto pointOf = [&](const char* name) -> MLOD::WriterLod::Point*
+            {
+                for (const auto& s : lod.selections)
+                {
+                    if (Lower(s.name) != name)
+                    {
+                        continue;
+                    }
+                    for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+                    {
+                        if (s.pointWeights[p] > 0)
+                        {
+                            return &lod.points[p];
+                        }
+                    }
+                }
+                return nullptr;
+            };
+            MLOD::WriterLod::Point* muzzle = pointOf("usti hlavne");
+            MLOD::WriterLod::Point* breech = pointOf("konec hlavne");
+            if (muzzle && breech)
+            {
+                breech->x = muzzle->x, breech->y = muzzle->y;
+                std::cout << "  " << label << ": the breech put behind the muzzle, on the barrel's line" << std::endl;
+            }
+        }
+    }
     DropMakerLogo(lods);
+    if (GMatchStockWinding)
+    {
+        MatchStockWinding(lods, stockLodsAsShipped, label);
+        // (their mass under the main rotor, as the Mi-8's and Mi-24s': Yev 11-24,
+        // the helicopters split into pieces sat tail-heavy again)
+        CentreUnderRotor(lods, label);
+    }
     BuildWreckParts(outName, lods, data3d);
     const auto bytes = MLOD::WriteMlod(lods);
     std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
@@ -13342,7 +14552,8 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
 }
 bool GUralCmdBuilt = false, GTruck5tCmdBuilt = false, GBrm1Built = false, GSandbagsBuilt = false,
      GCamoMgBuilt = false, GT80Built = false, GM60Built = false, GM1A1Built = false, GM1A2Built = false,
-     GM577Built = false, GM6Built = false;
+     GM577Built = false, GM6Built = false, GHmmwvM2Built = false, GHmmwvTowBuilt = false,
+     GAh1Built = false, GOh58Built = false, GUh60Built = false, GUh60MgBuilt = false, GMi17Built = false;
 
 // The M6 Linebacker (m6_linebacker.blend, from the stock M2A2): its Stinger
 // pod (m6_Stinger_Launcher) on the turret, elevating on its own about the empty
@@ -13357,6 +14568,91 @@ const EditedExtras M6Extras{{{"m6_stinger_launcher", {"otocvez", "launcher"}}},
                             "",
                             {},
                             ""};
+
+
+// The user's helicopters from their own blends (the stock ones imported, his
+// hit points and their parts split off to break away: tails, blades, pods,
+// pylons, skids; Yev 11-22): the AH-1, the OH-58, the UH-60s, the Mi-17
+void BuildUserHelicopters(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+{
+    GMatchStockWinding = true; // (their blends imported from the stock models: MatchStockWinding)
+    GAh1Built = BuildEditedVehicle(cwaDir, data3d, staging, "ah1_cobra.blend", "", "ah1_cobra", "gr_ah1", "AH-1F", {}, false);
+    GOh58Built = BuildEditedVehicle(cwaDir, data3d, staging, "kiowa.blend", "oh58.pbo", "kiowa", "gr_oh58", "OH-58", {}, false);
+    GUh60Built = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60.blend", "", "uh-60", "gr_uh60", "UH-60", {}, false);
+    GUh60MgBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60mg.blend", "", "uh-60mg", "gr_uh60mg", "UH-60 MG", {}, false);
+    GMi17Built = BuildEditedVehicle(cwaDir, data3d, staging, "mi17_hip.blend", "", "mi17_hip", "gr_mi17", "Mi-17", {}, false);
+    GMatchStockWinding = false;
+}
+
+// The AH-64D Longbow (AH-64D_Longbow.blend: the stock Apache, Apac.pbo's
+// apac.p3d, with the FCR's dome on its mast): its outside LODs the blend's
+// (the stock Apache's, edited, the dome on them), its cockpit the AH-64D's
+// (BuildAh64d: the Longbow's panels, the PNVS/TADS screen, the map). True if made.
+bool BuildAh64dLongbow(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+{
+    if (!BuildEditedVehicle(cwaDir, data3d, staging, "AH-64D_Longbow.blend", "Apac.pbo", "apac", "gr_ah64d_lb",
+                            "AH-64D Longbow", {}, false))
+    {
+        return false;
+    }
+    const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> outside = GLastEditedLods;
+    return BuildAh64d(cwaDir, data3d, staging, "gr_ah64d_lb", &outside);
+}
+// The user's HMMWVs (hmmwv_M2.blend, hmmwv_TOW.blend: the stock HMMWV, Humr.pbo,
+// with a gunner's cupola on its roof): the cupola turning (OtocVez) about its
+// box's middle, the weapon on it elevating (OtocHlaven) about its cradle's or
+// traverse's; the M2's bore from its gun's box to its barrel's, the gunner's
+// eye at its grips; the TOW's from its insertion point to its muzzle, the
+// gunner's eye at its day sight.
+const EditedExtras HmmwvM2Extras{{{"humvee_cupola", {"otocvez"}},
+                                  {"tripod", {"otocvez"}},
+                                  {"gun", {"otocvez", "otochlaven"}},
+                                  {"barrel", {"otocvez", "otochlaven"}},
+                                  {"cradle", {"otocvez", "otochlaven"}},
+                                  {"ammobox", {"otocvez", "otochlaven"}},
+                                  {"m2_mg", {"otocvez", "otochlaven"}},
+                                  {"round", {"otocvez", "otochlaven"}}},
+                                 {{"gripleft", "gunnerview", {"otocvez", "otochlaven"}}},
+                                 "",
+                                 {},
+                                 "",
+                                 {},
+                                 "",
+                                 {},
+                                 {},
+                                 {{"humvee_cupola", "osaveze", {}},
+                                  {"cradle", "osahlavne", {"otocvez"}},
+                                  {"barrel", "usti hlavne", {"otocvez", "otochlaven"}},
+                                  {"gun", "konec hlavne", {"otocvez", "otochlaven"}}},
+                                 {},
+                                 false,
+                                 // (its gunner standing in the cupola behind the gun's grips)
+                                 {{0.0f, "jeepgunner", {{-0.016f, 0.1f, 0.55f}, {-0.016f, 0.1f, -1.45f}, {-0.016f, 1.1f, -1.45f}}}}};
+const EditedExtras HmmwvTowExtras{{{"humvee_cupola", {"otocvez"}},
+                                   {"tow_tripod", {"otocvez"}},
+                                   {"tow_traverse", {"otocvez", "otochlaven"}},
+                                   {"tow_launch_tube", {"otocvez", "otochlaven"}},
+                                   {"tow_missile", {"otocvez", "otochlaven"}},
+                                   {"daysighttracker", {"otocvez", "otochlaven"}},
+                                   {"nightsight", {"otocvez", "otochlaven"}},
+                                   {"lock_", {"otocvez", "otochlaven"}},
+                                   {"control_grips", {"otocvez", "otochlaven"}}},
+                                  {{"tow_muzzle", "usti hlavne", {"otocvez", "otochlaven"}},
+                                   {"tow_insertion", "konec hlavne", {"otocvez", "otochlaven"}},
+                                   {"tow_daysight_view", "gunnerview", {"otocvez", "otochlaven"}}},
+                                  "",
+                                  {},
+                                  "",
+                                  {},
+                                  "",
+                                  {},
+                                  {},
+                                  {{"humvee_cupola", "osaveze", {}}, {"tow_traverse", "osahlavne", {"otocvez"}}},
+                                  {},
+                                  false,
+                                  // (its gunner standing in the cupola at the launcher's controls)
+                                  // (Yev 11-22: placed as the M2's gunner, square in the cupola's middle, as high)
+                                  {{0.0f, "jeepgunner", {{-0.016f, 0.1f, 0.55f}, {-0.016f, 0.1f, -1.45f}, {-0.016f, 1.1f, -1.45f}}}}};
 
 // The M60A1 with the user's M85 in its commander's cupola (m60.blend:
 // M85_HMG): turning with the cupola, elevating on its gun axis; its muzzle and
@@ -13431,6 +14727,9 @@ const EditedExtras M1A2Extras{{{"gun", {"otocvez", "otocvelitele", "otochlavenve
 // on the left bench, the stock M113's bench seats (cargo) as they sit against
 // its interior in the blend
 const EditedExtras M577Extras{{{"antenna_deployed", {"m577_deployed"}},
+                               {"tent_deployed", {"m577_deployed"}},
+                               {"tent_stowed", {"m577_stowed"}},
+                               {"antenna_stowed", {"m577_stowed"}},
                                {"netdeployed", {"m577_deployed"}},
                                {"mutt_vysilacka", {"m577_deployed"}},
                                {"stulsuplikmapa", {"m577_deployed"}},
@@ -13450,7 +14749,7 @@ const EditedExtras M577Extras{{{"antenna_deployed", {"m577_deployed"}},
                                {1200.0f, "cargo", {{0.6784f, 0.8400f, 0.1384f}, {0.6086f, 0.8400f, -1.8604f}, {1.5643f, 0.5477f, -1.8938f}}},
                                {1200.0f, "cargo", {{0.5850f, 1.4187f, 0.1157f}, {1.6536f, 1.4536f, -1.8482f}, {0.6548f, 1.4187f, -1.8830f}}}},
                               {},
-                              {{"stulsuplikmapa", false}, {"zidla", false}, {"netdeployed", true}},
+                              {{"stulsuplikmapa", false}, {"zidla", false}, {"netdeployed", true}, {"tent_deployed", false, true}},
                               "m577_deployed"};
 
 // The BRM-1K's radar (stowed and up) and the antenna on its turret turning
@@ -13898,6 +15197,7 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     GMi24Built = BuildMi24(data3d, staging, GMi24PBuilt);
     GBrdm2Built = BuildBrdm2(cwaDir, data3d, staging);
     GAh64dBuilt = BuildAh64d(cwaDir, data3d, staging);
+    GAh64dLbBuilt = GAh64dBuilt && BuildAh64dLongbow(cwaDir, data3d, staging);
     // the command vehicles and the BRM-1 (the user's, from the stock ones)
     GUralCmdBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "ural43203Command.blend", "", "uralrepair",
                                        "gr_ural_cmd", "Ural command post",
@@ -13920,6 +15220,11 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
                                     "M577", {}, false, &M577Extras);
     GM6Built = BuildEditedVehicle(cwaDir, data3d, staging, "m6_linebacker.blend", "M2A2.pbo", "m2a2", "gr_m6",
                                   "M6 Linebacker", {}, false, &M6Extras);
+    GHmmwvM2Built = BuildEditedVehicle(cwaDir, data3d, staging, "hmmwv_M2.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_m2",
+                                       "HMMWV M2", {}, false, &HmmwvM2Extras);
+    GHmmwvTowBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "hmmwv_TOW.blend", "Humr.pbo", "hmmwv",
+                                        "gr_hmmwv_tow", "HMMWV TOW", {}, false, &HmmwvTowExtras);
+    BuildUserHelicopters(cwaDir, data3d, staging);
     // the stock tanks' and fighting vehicles' wreck parts
     BuildStockWreckParts(cwaDir, data3d, staging.parent_path() / "wreckparts");
     // the sandbag wall and the camouflaged MG position (the stock small shed's,
@@ -15071,21 +16376,42 @@ std::vector<MLODW::WriterLod> ReadStockModel(const fs::path& cwaDir, const fs::p
 // with a box for its geometry of a mass by its size; their thing classes
 // (GR_Wreck_<model>_<part>) gathered for CfgVehicles.
 std::string GWreckThings;
+// (each model's parts to break away, gpp_<object>: their sections, so the
+// engine can hide them when they go; CfgModels)
+std::map<std::string, std::vector<std::string>> GPieceSelections;
 void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLod>& lods, const fs::path& data3d)
 {
     struct Part
     {
-        std::vector<const char*> selections; // (the first the model has)
-        const char* name;
+        std::vector<std::string> selections; // (the first the model has)
+        std::string name;
         float density, minMass, maxMass; // kg per m3 of its box
     };
-    static const Part parts[] = {{{"otocvez"}, "Turret", 300, 1000, 13000},
-                                 {{"kolol2", "kolol1", "kolop2"}, "Wheel", 500, 40, 400},
-                                 {{"pasoffsetl"}, "TrackL", 700, 200, 2500},
-                                 {{"pasoffsetp"}, "TrackR", 700, 200, 2500},
-                                 // (a helicopter's: its main rotor, its tail rotor)
-                                 {{"velka vrtule"}, "Rotor", 40, 100, 900},
-                                 {{"mala vrtule"}, "TailRotor", 40, 20, 150}};
+    std::vector<Part> parts = {{{"otocvez"}, "Turret", 300, 1000, 13000},
+                               {{"kolol2", "kolol1", "kolop2"}, "Wheel", 500, 40, 400},
+                               {{"pasoffsetl"}, "TrackL", 700, 200, 2500},
+                               {{"pasoffsetp"}, "TrackR", 700, 200, 2500},
+                               // (a helicopter's: its main rotor, its tail rotor)
+                               {{"velka vrtule"}, "Rotor", 40, 100, 900},
+                               {{"mala vrtule"}, "TailRotor", 40, 20, 150}};
+    // (an aircraft's parts the user split off to break away: "gpp_<object>",
+    // each a thing of its own for Helicopter::Destroy to shed, Yev 11-22)
+    if (!lods.empty())
+    {
+        for (const auto& s : lods.front().selections)
+        {
+            const std::string n = Lower(s.name);
+            if (n.rfind("gpp_", 0) == 0)
+            {
+                parts.push_back({{n}, "P_" + n.substr(4), 120, 15, 600});
+                auto& known = GPieceSelections[Lower(model)];
+                if (std::find(known.begin(), known.end(), n) == known.end())
+                {
+                    known.push_back(n);
+                }
+            }
+        }
+    }
     for (const Part& part : parts)
     {
         std::vector<MLODW::WriterLod> out;
@@ -15097,7 +16423,7 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
                 continue;
             }
             const MLODW::WriterSelection* sel = nullptr;
-            for (const char* name : part.selections)
+            for (const std::string& name : part.selections)
             {
                 for (const auto& s : lod.selections)
                 {
@@ -15114,9 +16440,24 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
             MLODW::WriterLod mine;
             mine.resolution = lod.resolution;
             std::map<int, int> pointOf, normalOf;
+            // (a rotor thrown off solid, its blur left out; a tail with its tail
+            // rotor on it, its blades solid: Yev 11-22)
+            auto inSel = [&](const char* name, size_t f)
+            {
+                for (const auto& s : lod.selections)
+                {
+                    if (Lower(s.name) == name)
+                    {
+                        return f < s.faces.size() && s.faces[f];
+                    }
+                }
+                return false;
+            };
+            const bool tail = part.name.rfind("P_", 0) == 0 && Lower(part.name).find("tail") != std::string::npos;
             for (size_t f = 0; f < lod.faces.size() && f < sel->faces.size(); f++)
             {
-                if (!sel->faces[f])
+                const bool tailRotor = tail && inSel("mala vrtule staticka", f);
+                if ((!sel->faces[f] && !tailRotor) || inSel("velka vrtule blur", f) || inSel("mala vrtule blur", f))
                 {
                     continue;
                 }
@@ -15129,7 +16470,24 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
                         p = pointOf.emplace(v.point, static_cast<int>(mine.points.size())).first;
                         mine.points.push_back(lod.points[v.point]);
                         const auto& q = lod.points[v.point];
-                        if (out.empty())
+                        // (a turret's box its shell's alone: not its gun, the cupola's
+                        // machine gun, aerials, which made it taller and longer than
+                        // the turret, so that thrown on its roof it stood on them and
+                        // floated; Yev 11-22)
+                        bool fitting = false;
+                        if (std::string(part.name) == "Turret")
+                        {
+                            for (const auto& s : lod.selections)
+                            {
+                                const std::string n = Lower(s.name);
+                                const bool extra = n == "otochlaven" || n == "otocvelitele" || n == "otochlavenvelitele" ||
+                                                   n.rfind("nsv", 0) == 0 || n.rfind("proxy:", 0) == 0 ||
+                                                   n.rfind("antena", 0) == 0;
+                                fitting = fitting || (extra && v.point < static_cast<int>(s.pointWeights.size()) &&
+                                                      s.pointWeights[v.point] > 0);
+                            }
+                        }
+                        if (out.empty() && !fitting)
                         {
                             lo = {std::min(lo.x, q.x), std::min(lo.y, q.y), std::min(lo.z, q.z)};
                             hi = {std::max(hi.x, q.x), std::max(hi.y, q.y), std::max(hi.z, q.z)};
@@ -15205,8 +16563,14 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
             .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         // (reversed as the vehicles are (All's 1): Thing's own 0 turned the part
         // about, the turret thrown off facing back from where it stood)
-        GWreckThings += "\tclass GR_Wreck_" + model + "_" + part.name + ": Thing\n\t{\n\t\tscope=1;\n\t\treversed=1;\n\t\tmodel=\"" + file +
-                        "\";\n\t\tdisplayName=\"Wreck\";\n\t\ttimeToLive=1800;\n\t\tcharred=1;\n\t};\n";
+        // (a model built twice, the Longbow's edit and then its finished
+        // model: its parts' files written again, their classes once)
+        const std::string thing = "\tclass GR_Wreck_" + model + "_" + part.name + ": Thing\n";
+        if (GWreckThings.find(thing) == std::string::npos)
+        {
+            GWreckThings += thing + "\t{\n\t\tscope=1;\n\t\treversed=1;\n\t\tmodel=\"" + file +
+                            "\";\n\t\tdisplayName=\"Wreck\";\n\t\ttimeToLive=1800;\n\t\tcharred=1;\n\t};\n";
+        }
         std::cout << "  " << model << ": its wreck's " << Lower(part.name) << " (" << out.front().faces.size()
                   << " faces, " << static_cast<int>(mass) << " kg)" << std::endl;
     }
@@ -15907,6 +17271,252 @@ std::string BuildWounds(const fs::path& staging)
     }
     cfg << "};\n";
     std::cout << "Wounds: " << written << std::endl;
+    return cfg.str();
+}
+
+// The marks rounds leave on a vehicle (CfgGRVehicleHits, the engine's HitDecals
+// on a Transport): a rifle bullet's scuff, the paint knocked off to bright
+// metal round a small dent; a heavy machine gun's or a cannon's gouge, a dark
+// crater with a ragged bright rim and a spray of chips; a shell's or a
+// missile's scorch, a sooty black splash with a burnt-brown fringe; a struck
+// sight's soot, a softer charring. Each its own painting, `seed` varying it.
+Picture PaintScuff(uint32_t seed)
+{
+    const int size = 64;
+    Picture p;
+    p.width = p.height = size;
+    p.rgba.assign(size_t(size) * size * 4, 0);
+    const ValueNoise rag(seed * 7 + 3, {4, 11});
+    const ValueNoise grain(seed * 13 + 1, {16, 32});
+    for (int y = 0; y < size; y++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            const float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            const float r = std::sqrt((u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f));
+            const float n = rag(u, v), g = grain(u, v);
+            const float outer = 0.34f + 0.12f * (n - 0.5f);
+            const float pit = std::clamp((0.1f - r) / 0.04f, 0.0f, 1.0f);
+            const float metal = std::clamp((outer - r) / 0.06f, 0.0f, 1.0f);
+            if (metal <= 0)
+            {
+                continue;
+            }
+            const float shine = 150 + 70 * g;
+            uint8_t* q = &p.rgba[(size_t(y) * size + x) * 4];
+            q[0] = uint8_t(shine + (35 - shine) * pit);
+            q[1] = uint8_t(shine + (33 - shine) * pit);
+            q[2] = uint8_t(shine * 0.97f + (30 - shine * 0.97f) * pit);
+            q[3] = uint8_t(std::clamp(metal * (0.75f + 0.25f * g), 0.0f, 1.0f) * 255);
+        }
+    }
+    return p;
+}
+
+Picture PaintGouge(uint32_t seed)
+{
+    const int size = 128;
+    Picture p;
+    p.width = p.height = size;
+    p.rgba.assign(size_t(size) * size * 4, 0);
+    const ValueNoise rag(seed * 5 + 2, {5, 13, 27});
+    const ValueNoise grain(seed * 17 + 9, {24, 48});
+    uint32_t state = seed * 2654435761u + 7;
+    auto random = [&]() { state = state * 1664525u + 1013904223u; return (state >> 8) / 16777216.0f; };
+    struct Chip
+    {
+        float x, y, r;
+    };
+    std::vector<Chip> chips;
+    for (int k = 0; k < 14; k++)
+    {
+        const float a = random() * 6.2832f, d = 0.24f + 0.2f * random();
+        chips.push_back({0.5f + std::cos(a) * d, 0.5f + std::sin(a) * d, 0.006f + 0.012f * random()});
+    }
+    for (int y = 0; y < size; y++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            const float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            const float r = std::sqrt((u - 0.5f) * (u - 0.5f) + (v - 0.5f) * (v - 0.5f));
+            const float n = rag(u, v), g = grain(u, v);
+            const float crater = 0.16f + 0.06f * (n - 0.5f), rim = crater + 0.06f + 0.04f * n;
+            float red = 0, green = 0, blue = 0, alpha = 0;
+            if (r < rim)
+            {
+                const float inside = std::clamp((crater - r) / 0.03f, 0.0f, 1.0f);
+                const float bright = 140 + 80 * g;
+                red = bright + (24 - bright) * inside, green = bright + (22 - bright) * inside,
+                blue = bright * 0.95f + (20 - bright * 0.95f) * inside;
+                alpha = std::clamp((rim - r) / 0.03f, 0.0f, 1.0f) * (0.8f + 0.2f * g);
+            }
+            for (const Chip& c : chips)
+            {
+                const float d = std::sqrt((u - c.x) * (u - c.x) + (v - c.y) * (v - c.y));
+                const float chip = std::clamp((c.r - d) / 0.004f, 0.0f, 1.0f);
+                if (chip > alpha)
+                {
+                    red = green = 175 + 40 * g, blue = 170 + 40 * g, alpha = chip * 0.85f;
+                }
+            }
+            if (alpha <= 0)
+            {
+                continue;
+            }
+            uint8_t* q = &p.rgba[(size_t(y) * size + x) * 4];
+            q[0] = uint8_t(std::clamp(red, 0.0f, 255.0f));
+            q[1] = uint8_t(std::clamp(green, 0.0f, 255.0f));
+            q[2] = uint8_t(std::clamp(blue, 0.0f, 255.0f));
+            q[3] = uint8_t(std::clamp(alpha, 0.0f, 1.0f) * 255);
+        }
+    }
+    return p;
+}
+
+// (a splash of soot: `brown` the burnt fringe's share, `dark` its core's blackness)
+Picture PaintSootSplash(uint32_t seed, float brown, float dark)
+{
+    const int size = 256;
+    Picture p;
+    p.width = p.height = size;
+    p.rgba.assign(size_t(size) * size * 4, 0);
+    const ValueNoise shape(seed * 3 + 11, {3, 7, 15});
+    const ValueNoise grain(seed * 19 + 4, {32, 64});
+    uint32_t state = seed * 2246822519u + 99;
+    auto random = [&]() { state = state * 1664525u + 1013904223u; return (state >> 8) / 16777216.0f; };
+    struct Ray
+    {
+        float a, w, len;
+    };
+    std::vector<Ray> rays;
+    const int nRays = 7 + int(random() * 6);
+    for (int k = 0; k < nRays; k++)
+    {
+        rays.push_back({random() * 6.2832f, 0.08f + 0.12f * random(), 0.3f + 0.17f * random()});
+    }
+    for (int y = 0; y < size; y++)
+    {
+        for (int x = 0; x < size; x++)
+        {
+            const float u = (x + 0.5f) / size, v = (y + 0.5f) / size;
+            const float cu = u - 0.5f, cv = v - 0.5f;
+            const float r = std::sqrt(cu * cu + cv * cv), a = std::atan2(cv, cu);
+            float reach = 0.22f + 0.1f * (shape(u, v) - 0.5f);
+            for (const Ray& ray : rays)
+            {
+                float d = std::fabs(std::remainder(a - ray.a, 6.2832f));
+                reach = std::max(reach, ray.len * std::clamp(1 - d / ray.w, 0.0f, 1.0f));
+            }
+            reach = std::min(reach, 0.48f);
+            const float inside = reach - r;
+            if (inside <= -0.01f)
+            {
+                continue;
+            }
+            const float g = grain(u, v);
+            const float edge = std::clamp((inside + 0.01f) / 0.05f, 0.0f, 1.0f);
+            const float core = std::clamp(1 - r / 0.2f, 0.0f, 1.0f);
+            // the core black, the fringe a burnt brown
+            const float fringe = std::clamp(1 - inside / 0.12f, 0.0f, 1.0f) * brown;
+            float red = 18 + 40 * fringe, green = 16 + 24 * fringe, blue = 14 + 10 * fringe;
+            red *= 0.8f + 0.4f * g, green *= 0.8f + 0.4f * g, blue *= 0.8f + 0.4f * g;
+            const float alpha = edge * (0.45f + 0.45f * dark * core + 0.15f * g);
+            uint8_t* q = &p.rgba[(size_t(y) * size + x) * 4];
+            q[0] = uint8_t(std::clamp(red, 0.0f, 255.0f));
+            q[1] = uint8_t(std::clamp(green, 0.0f, 255.0f));
+            q[2] = uint8_t(std::clamp(blue, 0.0f, 255.0f));
+            q[3] = uint8_t(std::clamp(alpha, 0.0f, 1.0f) * 255);
+        }
+    }
+    return p;
+}
+Picture PaintScorch(uint32_t seed) { return PaintSootSplash(seed, 1.0f, 1.0f); }
+Picture PaintSoot(uint32_t seed) { return PaintSootSplash(seed + 40, 0.4f, 0.6f); }
+
+std::string BuildVehicleHits(const fs::path& staging)
+{
+    fs::create_directories(staging / "fx");
+    std::ostringstream cfg;
+    cfg << "class CfgGRVehicleHits\n{\n";
+    struct Kind
+    {
+        const char* name;
+        int variants;
+        float sizeMin, sizeMax;
+        Picture (*paint)(uint32_t);
+    };
+    const Kind kinds[] = {
+        {"scuff", 3, 0.05f, 0.08f, PaintScuff},
+        {"gouge", 3, 0.12f, 0.2f, PaintGouge},
+        {"scorch", 2, 0.5f, 0.8f, PaintScorch},
+        {"soot", 2, 0.28f, 0.36f, PaintSoot},
+    };
+    int written = 0;
+    for (const Kind& kind : kinds)
+    {
+        std::ostringstream models;
+        for (int n = 0; n < kind.variants; n++)
+        {
+            const std::string raw = std::string("hit_") + kind.name + std::to_string(n);
+            Picture picture = kind.paint(n + 1);
+            if (!GTextureFolder.empty())
+            {
+                const fs::path exposed = GTextureFolder / "default" / "fx" / (raw + ".png");
+                fs::create_directories(exposed.parent_path());
+                Poseidon::Image::FromRGBA(picture.width, picture.height, picture.rgba).Save(exposed.string());
+            }
+            if (const fs::path mine = TextureOverride(raw, ""); !mine.empty())
+            {
+                const Poseidon::Image img = Poseidon::Image::FromFile(mine.string()).ToRGBA();
+                if (img.valid())
+                {
+                    picture.width = img.width(), picture.height = img.height(), picture.rgba = img.data();
+                    std::cout << "  " << raw << ": using " << mine.filename().string() << std::endl;
+                }
+            }
+            if (!Poseidon::PAAEncoder::WritePAA((staging / "fx" / (raw + ".paa")).string(),
+                                                Poseidon::Image::FromRGBA(picture.width, picture.height, picture.rgba),
+                                                Poseidon::PixelFormat::ARGB4444))
+            {
+                throw std::runtime_error("cannot write " + raw + ".paa");
+            }
+            MLODW::WriterLod lod;
+            lod.resolution = 1;
+            const float c[4][2] = {{-0.5f, -0.5f}, {0.5f, -0.5f}, {0.5f, 0.5f}, {-0.5f, 0.5f}};
+            for (const auto& xy : c)
+            {
+                lod.points.push_back({xy[0], xy[1], 0, 0});
+            }
+            lod.normals.push_back({0, 0, 1});
+            lod.normals.push_back({0, 0, -1});
+            const std::string texture = "gr\\fx\\" + raw + ".paa";
+            for (int side = 0; side < 2; side++)
+            {
+                MLODW::WriterFace face;
+                face.texture = texture;
+                for (int k = 0; k < 4; k++)
+                {
+                    const int i = side == 0 ? k : 3 - k;
+                    MLODW::WriterVertex v;
+                    v.point = i;
+                    v.normal = side;
+                    v.u = c[i][0] + 0.5f, v.v = 0.5f - c[i][1];
+                    face.vertices.push_back(v);
+                }
+                lod.faces.push_back(face);
+            }
+            lod.properties.push_back({"autocenter", "0"});
+            const auto data = MLODW::WriteMlod({lod});
+            std::ofstream(staging / "fx" / (raw + ".p3d"), std::ios::binary)
+                .write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
+            models << (n ? "," : "") << "\"\\gr\\fx\\" << raw << "\"";
+            written++;
+        }
+        cfg << "\t" << kind.name << "Models[]={" << models.str() << "};\n\t" << kind.name << "SizeMin=" << kind.sizeMin
+            << ";\n\t" << kind.name << "SizeMax=" << kind.sizeMax << ";\n";
+    }
+    cfg << "};\n";
+    std::cout << "Vehicle hit marks: " << written << std::endl;
     return cfg.str();
 }
 
@@ -17026,7 +18636,107 @@ const char* MasterKeyConfig =
     "\t\trecoil=\"riffleSingle\";\n\t\tmuzzlePos=\"usti masterkey\";\n\t\tmuzzleEnd=\"konec masterkey\";\n"
     "\t\taiRateOfFire=2;\n\t\taiRateOfFireDistance=40;\n\t\tminRange=1;\n\t\tminRangeProbab=0.8;\n"
     "\t\tmidRange=15;\n\t\tmidRangeProbab=0.6;\n\t\tmaxRange=50;\n\t\tmaxRangeProbab=0.05;\n\t};\n";
-const char* BuckshotConfig = "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass BulletSingle: Default\n\t{\n\t};\n"
+
+// Every round's penetration in mm of rolled homogeneous armour (the engine's
+// RoundPenetration, against CfgGRArmor): armourPenetration (a rod's or a solid
+// shot's at armourPenetrationRange m, falling off by armourPenetrationLoss a
+// km; a shaped charge's at any range; a high explosive's on contact),
+// blastPenetration (a burst's close by), shapedCharge where the name does not
+// tell. Classes of config-final's CfgAmmo, after the ones it already declares
+// (Default, BulletSingle, Bullet7_6, Bullet12_7, AT3, Hellfire, Zuni,
+// Rocket57, AT6, LaserGuidedBomb): the stock addons' (the M2A2's, the BMP-2's,
+// the Vulcan's) too. The rifles' and machine guns' keep their penetration.
+const char* ArmourPenetrationAmmo =
+    "\tclass ExplosiveBullet: BulletSingle\n\t{\n\t};\n"
+    // the M2A2's 25 mm: M792 HEI-T (3 mm), M791 APDS-T (67 mm at 1 km), M919
+    // APFSDS-T (88 mm at 1 km; no Bradley here carries it yet)
+    "\tclass Cannon25HE: ExplosiveBullet\n\t{\n\t\tarmourPenetration=3;\n\t\tblastPenetration=2;\n\t};\n"
+    "\tclass GP_M791: Cannon25HE\n\t{\n\t\texplosive=0;\n\t\thit=60;\n\t\tindirectHit=2;\n\t\tindirectHitRange=0.1;\n"
+    "\t\thitSparks=1;\n\t\tarmourPenetration=67;\n\t\tarmourPenetrationRange=1000;\n\t\tarmourPenetrationLoss=0.13;\n\t};\n"
+    "\tclass GP_M919: GP_M791\n\t{\n\t\thit=65;\n\t\tarmourPenetration=88;\n\t\tarmourPenetrationLoss=0.07;\n\t};\n"
+    // the BMP-2's 30 mm: 3UOF8 HE-I, 3UBR6 AP-T (about 35 mm at 1 km)
+    "\tclass Cannon30HE: ExplosiveBullet\n\t{\n\t\tarmourPenetration=4;\n\t\tblastPenetration=2;\n\t};\n"
+    "\tclass Cannon30AP: BulletSingle\n\t{\n\t\thitSparks=1;\n\t\tarmourPenetration=35;\n\t\tarmourPenetrationRange=1000;\n"
+    "\t\tarmourPenetrationLoss=0.15;\n\t};\n"
+    // the 30 mm others: the AH-64's M789 HEDP (a shaped charge, 25 mm), the
+    // A-10's PGU-14 API (69 mm at 500 m), the YakB's 12.7 (Bullet30E)
+    "\tclass Bullet30: ExplosiveBullet\n\t{\n\t\tshapedCharge=1;\n\t\tarmourPenetration=25;\n\t};\n"
+    "\tclass Bullet30W: Bullet30\n\t{\n\t};\n"
+    "\tclass Bullet30A10: Bullet30W\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=69;\n\t\tarmourPenetrationRange=500;\n"
+    "\t\tarmourPenetrationLoss=0.1;\n\t};\n"
+    "\tclass Bullet30E: Bullet30\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=20;\n\t\tarmourPenetrationRange=100;\n"
+    "\t\tarmourPenetrationLoss=0.15;\n\t};\n"
+    // the Vulcan's 20 mm M56 HEI, the Shilka's 23 mm (its API's 25 mm at 500 m)
+    "\tclass Bullet4x20: ExplosiveBullet\n\t{\n\t\tarmourPenetration=4;\n\t};\n"
+    "\tclass Bullet4x23: ExplosiveBullet\n\t{\n\t\tarmourPenetration=20;\n\t};\n"
+    // the tank guns: the BMP-1's 73 mm OG-15V (high explosive) and PG-15V
+    // (335 mm); the M60's 105 mm M833 (420 mm at 2 km) and M456 (400); the
+    // M1's 120 mm M829A1 (620 at 2 km) and M830 (480); the T-72's and T-80's
+    // 125 mm 3BM-42 (500 at 2 km) and 3BK-29 (550)
+    "\tclass Shell: Default\n\t{\n\t};\n"
+    "\tclass Shell73: Shell\n\t{\n\t\tarmourPenetration=10;\n\t\tblastPenetration=6;\n\t};\n"
+    "\tclass Shell105: Shell73\n\t{\n\t\tarmourPenetration=420;\n\t\tarmourPenetrationRange=2000;\n"
+    "\t\tarmourPenetrationLoss=0.06;\n\t\tblastPenetration=4;\n\t};\n"
+    "\tclass Shell120: Shell105\n\t{\n\t\tarmourPenetration=620;\n\t};\n"
+    "\tclass Shell125: Shell120\n\t{\n\t\tarmourPenetration=500;\n\t};\n"
+    "\tclass Heat: Shell\n\t{\n\t};\n"
+    "\tclass Heat73: Heat\n\t{\n\t\tarmourPenetration=335;\n\t};\n"
+    "\tclass Heat105: Heat73\n\t{\n\t\tarmourPenetration=400;\n\t};\n"
+    "\tclass Heat120: Heat105\n\t{\n\t\tarmourPenetration=480;\n\t};\n"
+    "\tclass Heat125: Heat120\n\t{\n\t\tarmourPenetration=550;\n\t};\n"
+    // the T-55's 100 mm D-10T2S rounds (its own magazines, GR_D10T): the 3BM8
+    // APDS (290 mm at 2 km), the 3BK5M HEAT (380), the OF-412 high explosive
+    // fragmentation (hit under 100: the sight's OF scale, the AI's HE)
+    "\tclass GR_3BM8: Shell105\n\t{\n\t\thit=160;\n\t\tindirectHit=10;\n\t\tindirectHitRange=1;\n"
+    "\t\tarmourPenetration=290;\n\t\tarmourPenetrationRange=2000;\n\t\tarmourPenetrationLoss=0.05;\n\t};\n"
+    "\tclass GR_3BK5M: Heat105\n\t{\n\t\tshapedCharge=1;\n\t\tarmourPenetration=380;\n\t};\n"
+    "\tclass GR_OF412: Shell73\n\t{\n\t\thit=90;\n\t\tindirectHit=140;\n\t\tindirectHitRange=12;\n"
+    "\t\tarmourPenetration=12;\n\t\tblastPenetration=8;\n\t};\n"
+    // the rockets and missiles: the M72 LAW (300), the RPG-7's PG-7V (300), the
+    // Carl Gustav's FFV551 (400), the AT4 (420), the Stinger's and Strela's
+    // fragmentation heads; the TOW-2 (900), the Svir's 9M119 (750), the
+    // Maverick (900), the Kh-29T (high explosive, 150)
+    "\tclass LAW: AT3\n\t{\n\t\tarmourPenetration=300;\n\t};\n"
+    "\tclass RPG: LAW\n\t{\n\t\tarmourPenetration=300;\n\t};\n"
+    "\tclass CarlGustav: AT3\n\t{\n\t\tarmourPenetration=400;\n\t};\n"
+    "\tclass AT4: CarlGustav\n\t{\n\t\tarmourPenetration=420;\n\t};\n"
+    "\tclass GR_M136: CarlGustav\n\t{\n\t\tarmourPenetration=420;\n\t};\n"
+    "\tclass AA: CarlGustav\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=10;\n\t\tblastPenetration=4;\n\t};\n"
+    // (the TOW-2's 5.9 kg warhead: hit harder than the stock Hellfire's, Yev 11-22)
+    "\tclass GR_TOWAmmo: Hellfire\n\t{\n\t\tarmourPenetration=900;\n\t\thit=1300;\n\t\tindirectHit=700;\n"
+    "\t\tindirectHitRange=3;\n\t};\n"
+    "\tclass GR_SvirAmmo: Hellfire\n\t{\n\t\tarmourPenetration=750;\n\t};\n"
+    // (the Longbow's AGM-114L: its own radar seeker, fire and forget, locked on
+    // before launch, out to 8 km)
+    "\tclass GR_HellfireL: Hellfire\n\t{\n\t\tirLock=1;\n\t\tlaserLock=0;\n\t\tmaxControlRange=9000;\n"
+    "\t\ttimeToLive=45;\n\t\tarmourPenetration=800;\n\t};\n"
+    "\tclass Maverick: Hellfire\n\t{\n\t\tarmourPenetration=900;\n\t};\n"
+    "\tclass Ch29T: Maverick\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=150;\n\t\tblastPenetration=40;\n\t};\n"
+    // the grenades and mortar bombs: high explosive (the 40 mm's, the hand
+    // grenade's fragments through little; a mortar bomb's through a
+    // BMP's roof close by)
+    "\tclass Grenade: Default\n\t{\n\t\tarmourPenetration=5;\n\t\tblastPenetration=2;\n\t};\n"
+    "\tclass MortarShell: Grenade\n\t{\n\t\tarmourPenetration=12;\n\t\tblastPenetration=7;\n\t};\n"
+    // the smoke grenades' smoke: a cloud, not a heap of cotton (the stock's 100
+    // small, opaque white puffs a second): 12 a second, each a metre across to
+    // start, half see-through, swelling over 4 s and thinning out over 9,
+    // rising slowly, grey rather than white
+    "\tclass GrenadeHand: Grenade\n\t{\n\t};\n"
+    // (the 40 mm parachute flares, the M583A1's: lit at the top of their arc, about
+    // 200 m up, burning 40 s; the campaign's illumination rounds too, their
+    // candles their own: IlluminatingShell::SetCandle)
+    "\tclass Flare: Grenade\n\t{\n\t\tillumAtApex=1;\n\t\tillumTime=40;\n\t};\n"
+    "\tclass SmokeShell: GrenadeHand\n\t{\n\t\tclass Smoke\n\t\t{\n\t\t\tinterval=0.08;\n\t\t\tcloudletDuration=7;\n"
+    "\t\t\tcloudletAnimPeriod=1;\n\t\t\tcloudletSize=1;\n\t\t\tcloudletAlpha=0.45;\n\t\t\tcloudletGrowUp=4;\n"
+    "\t\t\tcloudletFadeIn=0.4;\n\t\t\tcloudletFadeOut=9;\n\t\t\tcloudletAccY=-0.12;\n\t\t\tcloudletMinYSpeed=0;\n"
+    "\t\t\tcloudletMaxYSpeed=2.5;\n\t\t\tcloudletShape=\"cl_basic\";\n\t\t\tcloudletColor[]={1,1,1,0};\n"
+    "\t\t\tinitT=1000;\n\t\t\tdeltaT=-300;\n\t\t\tclass Table\n\t\t\t{\n"
+    "\t\t\t\tclass T1\n\t\t\t\t{\n\t\t\t\t\tmaxT=0;\n\t\t\t\t\tcolor[]={0.85,0.85,0.83,1};\n\t\t\t\t};\n"
+    "\t\t\t\tclass T2\n\t\t\t\t{\n\t\t\t\t\tmaxT=1000;\n\t\t\t\t\tcolor[]={0.72,0.72,0.7,1};\n\t\t\t\t};\n"
+    "\t\t\t};\n\t\t\tdensity=1;\n\t\t\tsize=1.5;\n\t\t\tinitYSpeed=0.6;\n\t\t\ttimeToLive=1e20;\n"
+    "\t\t\tin=3;\n\t\t\tout=0;\n\t\t};\n\t};\n";
+
+const char* BuckshotConfig ="class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass BulletSingle: Default\n\t{\n\t};\n"
                              "\tclass BulletSingleW: BulletSingle\n\t{\n\t};\n"
                              "\tclass GR_Buckshot: BulletSingleW\n\t{\n\t\thit=4;\n\t\tindirectHit=0;\n"
                              "\t\tpellets=9;\n\t\tpelletSpread=0.03;\n\t\ttracerColor[]={0,0,0,0};\n"
@@ -17535,7 +19245,9 @@ def own_part(ob):
     n = ob.name.lower()
     return "lock_open" if n == "lock_open" else "lock_closed" if n == "lock_closed" else \
         "load_round" if n == "tow_missile" else "fired_round" if n == "tow_missile_fired" else \
-        n if n.startswith("drop_") else ""
+        n if n.startswith("drop_") else \
+        "recoil" if n == "barrel" else "breech" if n == "breech" else \
+        "piston_inner" if n.startswith("piston_inner") else "piston_outer" if n.startswith("piston_outer") else ""
 top = max([(ob.matrix_world @ v.co).z for ob in bpy.context.scene.objects if ob.type == 'MESH' and is_tripod(ob) for v in ob.data.vertices] or [1.0])
 def turn(x, y):
     return (y, -x) if axis == "+X" else (-x, -y)
@@ -17647,9 +19359,10 @@ for level, ratio, smallest in levels:
             # rounds (Round4, Round5...) also a selection each, pulled along when
             # the gun fires (Tank's beltRounds)
             if is_traverse(ob):
-                lines.append("G otocvez")
+                part = own_part(ob)
+                lines.append("G otocvez" + ("\t" + part if part else ""))
                 for v in me.vertices:
-                    lines.append("W %d 0 1.0" % v.index)
+                    lines.append("W %d 0 1.0" % v.index + (" 1 1.0" if part else ""))
             elif not is_fixed(ob):
                 rnd = belt_round(ob) or own_part(ob)
                 lines.append("G otocvez\totochlaven" + ("\t" + rnd if rnd else ""))
@@ -18376,6 +20089,94 @@ void AddMesh(MLODW::WriterLod& lod, const M2Mesh& mesh, const std::function<std:
 
 // Copies the faces of `from` in its selection `selection` (with their points and
 // those points' other selections) into `to`, moved by `shift`.
+// A copy of a proxy (`selection`'s triangle in `from`) as another, `name`, its
+// first point at `at`: a gun's loaders standing where the gunner's proxy says a
+// man stands, moved to the breech (proxy:cargo.01, .02: cargo seats)
+void CopyProxyAs(MLODW::WriterLod& to, const MLODW::WriterLod& from, const std::string& selection,
+                 const std::string& name, const GR::Vec3& at)
+{
+    const MLODW::WriterSelection* sel = nullptr;
+    for (const auto& s : from.selections)
+    {
+        sel = Lower(s.name) == selection ? &s : sel;
+    }
+    if (!sel)
+    {
+        return;
+    }
+    std::vector<int> pts;
+    for (size_t p = 0; p < sel->pointWeights.size(); p++)
+    {
+        if (sel->pointWeights[p] > 0)
+        {
+            pts.push_back(static_cast<int>(p));
+        }
+    }
+    if (pts.size() < 3)
+    {
+        return;
+    }
+    // (the triangle's own first point: the face's first vertex)
+    int first = pts[0];
+    for (const auto& f : from.faces)
+    {
+        if (!f.vertices.empty() && std::find(pts.begin(), pts.end(), f.vertices[0].point) != pts.end())
+        {
+            first = f.vertices[0].point;
+            break;
+        }
+    }
+    const GR::Vec3 shift{at.x - from.points[first].x, at.y - from.points[first].y, at.z - from.points[first].z};
+    std::vector<size_t> copied;
+    std::map<int, int> map;
+    for (int p : pts)
+    {
+        map[p] = static_cast<int>(to.points.size());
+        auto q = from.points[p];
+        q.x += shift.x;
+        q.y += shift.y;
+        q.z += shift.z;
+        to.points.push_back(q);
+    }
+    for (const auto& f : from.faces)
+    {
+        bool all = !f.vertices.empty();
+        for (const auto& v : f.vertices)
+        {
+            all = all && map.count(v.point);
+        }
+        if (!all)
+        {
+            continue;
+        }
+        MLODW::WriterFace face = f;
+        for (auto& v : face.vertices)
+        {
+            v.point = map[v.point];
+            v.normal = static_cast<int>(to.normals.size());
+            to.normals.push_back({0, 1, 0});
+        }
+        copied.push_back(to.faces.size());
+        to.faces.push_back(face);
+    }
+    for (auto& s : to.selections)
+    {
+        s.pointWeights.resize(to.points.size(), 0.0f);
+        s.faces.resize(to.faces.size(), false);
+    }
+    MLODW::WriterSelection mine{name, std::vector<float>(to.points.size(), 0.0f), std::vector<bool>(to.faces.size(), false)};
+    for (const auto& [src, dst] : map)
+    {
+        mine.pointWeights[dst] = 1.0f;
+    }
+    // (the proxy face its selection's own: the game finds a proxy by its one face)
+    for (size_t c : copied)
+    {
+        mine.faces[c] = true;
+    }
+    to.selections.push_back(std::move(mine));
+}
+
 void CopySelected(MLODW::WriterLod& to, const MLODW::WriterLod& from, const std::string& selection,
                   const GR::Vec3& shift)
 {
@@ -18507,6 +20308,12 @@ std::string M2MediumConfig(bool built, const std::string& optics = "")
             cfg << "\t\tgunnerOpticsModel=\"" << optics << "\";\n";
             // (as a weapon's iron sights: full width, not the tank's red vignette)
             cfg << "\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n";
+            // (zoomed as a rifle's iron sights are, a little, not the tank's
+            // 0.07 it had inherited: Yev 11-23)
+            // (written out whole: ViewOpticsBase is not in scope in gr's config)
+            cfg << "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+                   "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.5;\n"
+                   "\t\t\tminFov=0.3;\n\t\t\tmaxFov=0.5;\n\t\t};\n";
         }
     }
     cfg << "\t};\n";
@@ -18516,6 +20323,21 @@ std::string M2MediumConfig(bool built, const std::string& optics = "")
 // Writes a static gun's model (\gr\w\<file>.p3d) from `plan`: the user's mesh in
 // every visual LOD and the gunner's view, hulls for geometry and fire geometry,
 // the stock M2's memory points, muzzle flash and gunner proxy moved to it.
+// A user's picture for a gun: DXT1, or DXT5 when it has see-through parts
+// (the howitzers' nets, decals: their alpha kept, not dropped)
+Poseidon::PixelFormat GunPictureFormat(const Poseidon::Image& rgba)
+{
+    const auto& d = rgba.data();
+    for (size_t p = 3; p < d.size(); p += 4)
+    {
+        if (d[p] < 250)
+        {
+            return Poseidon::PixelFormat::DXT5;
+        }
+    }
+    return Poseidon::PixelFormat::DXT1;
+}
+
 void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std::string& file,
                    const std::string& label)
 {
@@ -18571,7 +20393,7 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                     name = name.substr(0, 31 - std::string("gr\\w\\.paa").size());
                     const Poseidon::Image img = Poseidon::Image::FromFile(png.string()).ToRGBA();
                     if (Poseidon::PAAEncoder::WritePAA((staging / "w" / (name + ".paa")).string(), img,
-                                                       Poseidon::PixelFormat::DXT1))
+                                                       GunPictureFormat(img)))
                     {
                         result = "gr\\w\\" + name + ".paa";
                     }
@@ -18623,6 +20445,15 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                 CopySelected(lod, stock, "zasleh", plan.gunShift);
             }
             CopySelected(lod, stock, "proxy:m2gunner.01", plan.seatShift);
+            // (a howitzer's loaders: standing at its breech, the empties Loader1,
+            // Loader2; cargo seats)
+            for (int n = 1; n <= 2; n++)
+            {
+                if (auto e = plan.mine.empties.find("loader" + std::to_string(n)); e != plan.mine.empties.end())
+                {
+                    CopyProxyAs(lod, stock, "proxy:m2gunner.01", "proxy:medic.0" + std::to_string(n), e->second.first);
+                }
+            }
         }
         else if (isGeometry || isFire)
         {
@@ -18727,6 +20558,15 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                     {
                         pt.x += plan.seatShift.x;
                         pt.z += plan.seatShift.z;
+                        // (a howitzer's: out beside its first loader, clear of the
+                        // carriage, where the crew can walk up to it; at the
+                        // gunner's seat it was inside the gun's geometry)
+                        if (auto e = plan.mine.empties.find("loader1"); e != plan.mine.empties.end())
+                        {
+                            const GR::Vec3 at = e->second.first;
+                            pt.x = at.x + (at.x >= 0 ? 1.4f : -1.4f);
+                            pt.z = at.z;
+                        }
                     }
                 }
                 // a gun modelled on its own: its breech point just behind the muzzle
@@ -18802,6 +20642,39 @@ void WriteGunModel(const M2MediumPlan& plan, const fs::path& staging, const std:
                         }
                     }
                 }
+                // (a howitzer's: the traverse turning about its own pivot, not the
+                // barrel's; its pistons' ends, each a point of its own: Tank's
+                // piston_inner_axis, piston_outer_axis)
+                if (auto tp = plan.mine.empties.find("traverse_pivot"); tp != plan.mine.empties.end())
+                {
+                    for (size_t p = 0; p < lod.points.size(); p++)
+                    {
+                        if (inSel(p, "osaveze"))
+                        {
+                            lod.points[p].x = tp->second.first.x;
+                            lod.points[p].z = tp->second.first.z;
+                        }
+                    }
+                }
+                for (const char* name : {"piston_inner_axis", "piston_outer_axis"})
+                {
+                    auto e = plan.mine.empties.find(name);
+                    if (e == plan.mine.empties.end())
+                    {
+                        continue;
+                    }
+                    lod.points.push_back({e->second.first.x, e->second.first.y, e->second.first.z, 0});
+                    lod.normals.push_back({0, 1, 0});
+                    MLODW::WriterSelection sel;
+                    sel.name = name;
+                    lod.selections.push_back(sel);
+                    for (auto& s : lod.selections)
+                    {
+                        s.pointWeights.resize(lod.points.size(), 0.0f);
+                        s.faces.resize(lod.faces.size(), false);
+                    }
+                    lod.selections.back().pointWeights.back() = 1.0f;
+                }
             }
         }
         lods.push_back(std::move(lod));
@@ -18841,7 +20714,205 @@ std::string BuildM2Medium(const fs::path& staging)
 // back of the gun's sides).
 constexpr float NsvLift = 0.30f;
 constexpr float AgsLift = 0.15f;
-std::optional<M2MediumPlan> GNsv, GAgs, GTow, GM252, GPodnos;
+std::optional<M2MediumPlan> GNsv, GAgs, GTow, GM252, GPodnos, GM198, GD30;
+// The D-30 122 mm howitzer (GR_D30, static, always deployed, the East's): the
+// user's <mod>\models\D-30.blend (its barrel elevated, the muzzle +Y, Arty.png)
+// made ready by PrepareD30: scaled so the barrel is the real 5.4 m, laid level
+// about Elevation_Pivot (the "Pivot"), the traverse turning all round about
+// Traverse_Pivot on its base, the three trails fixed; its gunner kneeling at its
+// left by the handwheels.
+constexpr const char* D30GunnerState = "GR_D30Gunner";
+constexpr const char* D30GunnerRtm = "v_d30.rtm";
+std::string GD30Blend;
+const char* D30PrepScript = R"PY(
+import bpy, mathutils, sys, math, os
+args = sys.argv[sys.argv.index("--") + 1:]
+out, length = args[0], float(args[1])
+O = bpy.data.objects
+src = os.path.dirname(bpy.data.filepath)
+for im in bpy.data.images:
+    if im.filepath and not os.path.exists(bpy.path.abspath(im.filepath)):
+        im.filepath = os.path.join(src, os.path.basename(bpy.path.abspath(im.filepath)))
+for ob in list(O):
+    if ob.type in ('CAMERA', 'LIGHT'):
+        bpy.data.objects.remove(ob, do_unlink=True)
+bpy.context.view_layer.update()
+def T(v):
+    return mathutils.Matrix.Translation(v)
+piv = O["Elevation_Pivot"].matrix_world.translation.copy()
+tilt = O["Barrel"].matrix_world.to_euler().x
+O["Barrel"].matrix_world = T(piv) @ mathutils.Matrix.Rotation(-tilt, 4, 'X') @ T(-piv) @ O["Barrel"].matrix_world
+bpy.context.view_layer.update()
+pts = [O["Barrel"].matrix_world @ v.co for v in O["Barrel"].data.vertices]
+scale = length / (max(p.y for p in pts) - min(p.y for p in pts))
+for old, new in {"Base": "Base_Tripod", "Legs": "Legs_Tripod", "Elevation_Pivot": "Pivot"}.items():
+    if old in O:
+        O[old].name = new
+tp = O["Traverse_Pivot"].matrix_world.translation.copy()
+ground = min((ob.matrix_world @ v.co).z for ob in O if ob.type == 'MESH' and "tripod" in ob.name.lower()
+             for v in ob.data.vertices)
+M = mathutils.Matrix.Scale(scale, 4) @ T((-tp.x, -tp.y, -ground))
+for ob in list(O):
+    if ob.type == 'MESH':
+        me = ob.data.copy()
+        me.transform(M @ ob.matrix_world)
+        ob.data = me
+        ob.matrix_world = mathutils.Matrix.Identity(4)
+    else:
+        ob.matrix_world = M @ ob.matrix_world
+def empty(name, at):
+    e = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(e)
+    e.matrix_world = T(at)
+empty("SightOcular", mathutils.Vector((-0.75, 0.1, 0.8)))
+empty("GripLeft", mathutils.Vector((-0.65, 0.3, 0.6)))
+empty("GripRight", mathutils.Vector((-0.45, 0.3, 0.6)))
+empty("Loader1", mathutils.Vector((-0.85, -1.4, 0.0)))
+empty("Loader2", mathutils.Vector((0.85, -1.4, 0.0)))
+print("D30 scale", scale)
+bpy.ops.file.make_paths_absolute()
+bpy.ops.wm.save_as_mainfile(filepath=out)
+)PY";
+
+std::string PrepareD30(const fs::path& work)
+{
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == "d-30.blend")
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty() || FindBlender().empty())
+    {
+        return "";
+    }
+    const fs::path out = work / "d30_ready.blend";
+    fs::remove(out);
+    try
+    {
+        RunBlender(blend, D30PrepScript, "d30_prep.py", {out.string(), "5.4"}, work);
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "  warning: " << e.what() << std::endl;
+        return "";
+    }
+    return fs::exists(out) ? out.string() : "";
+}
+// The M198 155 mm howitzer (GR_M198, static, always deployed): the user's
+// <mod>\models\M198.blend (made at about half size, the barrel elevated, the
+// muzzle +Y; Arty.png beside it) made ready by PrepareM198: scaled to the real
+// gun, the barrel laid level about Barrel_Vertical_Pivot (the "Pivot"), the
+// traverse turning about Traverse_Pivot, the trails, wheels and base fixed;
+// its barrel recoiling ("recoil"), its breech held back after ("breech"), its
+// pistons turning to follow ("piston_inner", "piston_outer", their ends'
+// points); the gunner kneeling at its left by the traverse's handwheels.
+constexpr const char* M198GunnerState = "GR_M198Gunner";
+constexpr const char* M198GunnerRtm = "v_m198.rtm";
+std::string GM198Blend;
+const char* M198PrepScript = R"PY(
+import bpy, mathutils, sys, math, os
+args = sys.argv[sys.argv.index("--") + 1:]
+out, scale = args[0], float(args[1])
+O = bpy.data.objects
+src = os.path.dirname(bpy.data.filepath)
+for im in bpy.data.images:
+    if im.filepath and not os.path.exists(bpy.path.abspath(im.filepath)):
+        im.filepath = os.path.join(src, os.path.basename(bpy.path.abspath(im.filepath)))
+for ob in list(O):
+    if ob.type in ('CAMERA', 'LIGHT'):
+        bpy.data.objects.remove(ob, do_unlink=True)
+bpy.context.view_layer.update()
+def T(v):
+    return mathutils.Matrix.Translation(v)
+def RX(a):
+    return mathutils.Matrix.Rotation(a, 4, 'X')
+# the barrel laid level: the barrel assembly turned down about its pivot by
+# the frame's own tilt
+piv = O["Barrel_Vertical_Pivot"].matrix_world.translation.copy()
+tilt = O["Barrel_Frame"].matrix_world.to_euler().x
+pi0 = O["Piston_Inner"].matrix_world.translation.copy()
+R = T(piv) @ RX(-tilt) @ T(-piv)
+for n in ("Barrel", "Breech", "Barrel_Frame", "Piston_Inner"):
+    O[n].matrix_world = R @ O[n].matrix_world
+bpy.context.view_layer.update()
+pi = O["Piston_Inner"].matrix_world.translation.copy()
+po = O["Piston_Outer"].matrix_world.translation.copy()
+l0, l1 = po - pi0, po - pi
+a = math.atan2(l1.z, l1.y) - math.atan2(l0.z, l0.y)
+O["Piston_Outer"].matrix_world = T(po) @ RX(a) @ T(-po) @ O["Piston_Outer"].matrix_world
+O["Piston_Inner"].matrix_world = T(pi) @ RX(a + tilt) @ T(-pi) @ O["Piston_Inner"].matrix_world
+bpy.context.view_layer.update()
+def empty(name, at):
+    e = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(e)
+    e.matrix_world = T(at)
+    return e
+empty("piston_inner_axis", pi)
+empty("piston_outer_axis", po)
+names = {"Base": "Base_Tripod", "LegL": "LegL_Tripod", "LegR": "LegR_Tripod", "Wheel_L": "WheelL_Tripod",
+         "Wheel_R": "WheelR_Tripod", "Cube.026": "FiringBase_Tripod", "Elevation": "Elevation_Traverse",
+         "Piston_Outer": "Piston_Outer_Traverse", "Barrel_Vertical_Pivot": "Pivot"}
+for old, new in names.items():
+    if old in O:
+        O[old].name = new
+# scaled to the real gun, the traverse's pivot over the origin, on the ground
+tp = O["Traverse_Pivot"].matrix_world.translation.copy()
+ground = min((ob.matrix_world @ v.co).z for ob in O if ob.type == 'MESH' and "tripod" in ob.name.lower()
+             for v in ob.data.vertices)
+M = mathutils.Matrix.Scale(scale, 4) @ T((-tp.x, -tp.y, -ground))
+for ob in list(O):
+    if ob.type == 'MESH':
+        me = ob.data.copy()
+        me.transform(M @ ob.matrix_world)
+        ob.data = me
+        ob.matrix_world = mathutils.Matrix.Identity(4)
+    else:
+        ob.matrix_world = M @ ob.matrix_world
+# the gunner kneeling at the left of the carriage, by the handwheels
+empty("SightOcular", mathutils.Vector((-0.95, -0.25, 0.85)))
+empty("GripLeft", mathutils.Vector((-0.85, 0.0, 0.62)))
+empty("GripRight", mathutils.Vector((-0.62, 0.0, 0.62)))
+# (its loaders standing either side of the breech, on the ground)
+empty("Loader1", mathutils.Vector((-1.1, -2.6, 0.0)))
+empty("Loader2", mathutils.Vector((1.1, -2.6, 0.0)))
+bpy.ops.file.make_paths_absolute()
+bpy.ops.wm.save_as_mainfile(filepath=out)
+)PY";
+
+std::string PrepareM198(const fs::path& work)
+{
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == "m198.blend")
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty() || FindBlender().empty())
+    {
+        return "";
+    }
+    const fs::path out = work / "m198_ready.blend";
+    fs::remove(out);
+    try
+    {
+        // (the user's gun at about half size: its 3.7 m barrel and breech to the
+        // real 6.1 m tube and its recoil mechanism, 1.9 times)
+        RunBlender(blend, M198PrepScript, "m198_prep.py", {out.string(), "1.9"}, work);
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "  warning: " << e.what() << std::endl;
+        return "";
+    }
+    return fs::exists(out) ? out.string() : "";
+}
 constexpr const char* NsvGunnerState = "GR_NSVGunner";
 constexpr const char* NsvGunnerRtm = "v_nsv.rtm";
 constexpr const char* AgsGunnerState = "GR_AGSGunner";
@@ -19333,7 +21404,7 @@ std::string BuildTowCase(const M2MediumPlan& plan, const fs::path& staging)
 // 29-round belts).
 std::string BuildEastGuns(const fs::path& staging)
 {
-    if (!GNsv && !GAgs && !GTow && !GM252 && !GPodnos)
+    if (!GNsv && !GAgs && !GTow && !GM252 && !GPodnos && !GM198 && !GD30)
     {
         return "";
     }
@@ -19413,7 +21484,76 @@ std::string BuildEastGuns(const fs::path& staging)
         mortar(GPodnos, "podnos", "GR_Podnos", "2B14 Podnos (82 mm)", "GR_PodnosMortar", PodnosGunnerState,
                "GRPodnosGunner", "M2StaticMGE", {{"GR_Podnos_HE", 8}, {"GR_Podnos_PX", 4}, {"GR_Podnos_SMK", 4}, {"GR_Podnos_ILL", 4}},
                3920);
-    return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" + mortars +
+    // the M198: laid by the range set (fire control 10, low angle), its seven
+    // charges; elevating -5 to 72 degrees, 22.5 either way on its spread trails;
+    // its barrel running back 1.2 m with each shot and out again, the breech
+    // held back a moment longer, then forward
+    std::string howitzer;
+    if (GM198)
+    {
+        const std::string extra =
+            "\t\thighAngle=0;\n\t\tmortarCharges[]={0.3,0.4,0.5,0.62,0.75,0.88,1};\n\t\tfireControl=10;\n"
+            "\t\tlaserRangeMax=22000;\n\t\tbarrelRecoilSelection=\"recoil\";\n\t\tbarrelRecoil=1.2;\n"
+            "\t\tbarrelRecoilTime=1.4;\n\t\tbreechHold=1.2;\n\t\tbreechReturn=0.7;\n"
+            // (its double-baffle muzzle brake: the smoke thrown out to either side
+            // as well as ahead, as the AK-74's, the puffs a howitzer's size)
+            "\t\tmuzzleVents[]={\"GR_M198Gun\"};\n\t\tmuzzleVentSize=2.5;\n"
+            "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tgunnerOpticsWide=0;\n"
+            "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+            "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
+            "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.175;\n\t\t\tmaxFov=0.175;\n\t\t};\n"
+            "\t\tclass Turret\n\t\t{\n\t\t\tgunAxis=\"OsaHlavne\";\n\t\t\tturretAxis=\"OsaVeze\";\n"
+            "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n\t\t\tsoundServo[]={};\n"
+            "\t\t\tminElev=-5;\n\t\t\tmaxElev=72;\n\t\t\tminTurn=-22.5;\n\t\t\tmaxTurn=22.5;\n"
+            "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n\t\t};\n";
+        howitzer = BuildStaticGun(GM198, staging, "m198", "GR_M198", "M198 (155 mm)", "GR_M198Gun", 0, M198GunnerState,
+                                  "GRM198Gunner", nullptr, extra.c_str(), "M2StaticMG");
+        const std::string magazines = "\t\tmagazines[]={\"GR_M198_HE\",\"GR_M198_HE\",\"GR_M198_HE\",\"GR_M198_HE\","
+                                      "\"GR_M198_HE\",\"GR_M198_HE\",\"GR_M198_HE\",\"GR_M198_HE\",\"GR_M198_PX\","
+                                      "\"GR_M198_PX\",\"GR_M198_PX\",\"GR_M198_PX\"};\n";
+        if (const size_t at = howitzer.find("\t\tmagazines[]={};\n"); at != std::string::npos)
+        {
+            howitzer.replace(at, std::strlen("\t\tmagazines[]={};\n"), magazines);
+        }
+    }
+    // the D-30: laid as the M198, its charges; all round on its three trails,
+    // -7 to 70 degrees; its muzzle brake venting to the sides too
+    if (GD30)
+    {
+        const std::string extra =
+            "\t\thighAngle=0;\n\t\tmortarCharges[]={0.35,0.5,0.62,0.75,0.88,1};\n\t\tfireControl=10;\n"
+            "\t\tlaserRangeMax=15400;\n\t\tmuzzleVents[]={\"GR_D30Gun\"};\n\t\tmuzzleVentSize=2.0;\n"
+            "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tgunnerOpticsWide=0;\n"
+            "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+            "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
+            "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.175;\n\t\t\tmaxFov=0.175;\n\t\t};\n"
+            "\t\tclass Turret\n\t\t{\n\t\t\tgunAxis=\"OsaHlavne\";\n\t\t\tturretAxis=\"OsaVeze\";\n"
+            "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n\t\t\tsoundServo[]={};\n"
+            "\t\t\tminElev=-7;\n\t\t\tmaxElev=70;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
+            "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n\t\t};\n";
+        std::string d30 = BuildStaticGun(GD30, staging, "d30", "GR_D30", "D-30 (122 mm)", "GR_D30Gun", 0, D30GunnerState,
+                                         "GRD30Gunner", nullptr, extra.c_str(), "M2StaticMGE");
+        if (const size_t at = d30.find("\t\tmagazines[]={};\n"); at != std::string::npos)
+        {
+            std::string magazines = "\t\tmagazines[]={";
+            for (int i = 0; i < 12; i++)
+            {
+                magazines += std::string(i ? "," : "") + "\"GR_D30_HE\"";
+            }
+            d30.replace(at, std::strlen("\t\tmagazines[]={};\n"), magazines + "};\n");
+        }
+        howitzer += d30;
+    }
+    // (their loaders: two cargo seats standing at the breech, proxy:medic.01, .02, a stock cargo proxy; their rifles hidden)
+    for (const char* cls : {"\tclass GR_M198: M2StaticMG\n\t{\n", "\tclass GR_D30: M2StaticMGE\n\t{\n"})
+    {
+        if (const size_t at = howitzer.find(cls); at != std::string::npos)
+        {
+            howitzer.insert(at + std::strlen(cls), "\t\ttransportSoldier=2;\n\t\tcargoAction[]={\"ManActJeepGunner\","
+                                                   "\"ManActJeepGunner\"};\n\t\thideWeaponsCargo=1;\n");
+        }
+    }
+    return "\tclass M2StaticMGE: M2StaticMG\n\t{\n\t};\n" + mortars + howitzer +
            BuildStaticGun(GNsv, staging, "nsv", "GR_NSV", "NSV (12.7 mm)", "GR_NSVMG", 6, NsvGunnerState,
                           "GRNSVGunner", "\\gr\\w\\pkm_sight", "") +
            BuildStaticGun(GAgs, staging, "ags17", "GR_AGS17", "AGS-17 (30 mm)", "GR_AGS17GL", 4, AgsGunnerState,
@@ -19689,7 +21829,7 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
                     {
                         const Poseidon::Image img = Poseidon::Image::FromFile(picture.string()).ToRGBA();
                         if (Poseidon::PAAEncoder::WritePAA((staging / "w" / (name + ".paa")).string(), img,
-                                                           Poseidon::PixelFormat::DXT1))
+                                                           GunPictureFormat(img)))
                         {
                             result = "gr\\w\\" + name + ".paa";
                         }
@@ -20215,7 +22355,8 @@ std::string BuildCrewServedParts()
             const char* shortName;
         };
         auto tube = [&](const char* weapon, const char* name, float speed, float drag,
-                        const std::vector<Round>& rounds)
+                        const std::vector<Round>& rounds, const char* sound = "\"Weapons\\grenade_launch\",3.16,0.6",
+                        float reload = 1.5f, float dust = 0.35f)
         {
             cfg << "\tclass " << weapon << ": GrenadeLauncher\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=0;\n"
                 << "\t\tdisplayName=\"" << name << "\";\n\t\tmagazines[]={";
@@ -20223,10 +22364,12 @@ std::string BuildCrewServedParts()
             {
                 cfg << (i ? "," : "") << "\"" << rounds[i].magazine << "\"";
             }
-            cfg << "};\n\t\tcount=1;\n\t\treloadTime=1;\n\t\tmagazineReloadTime=1.5;\n\t\tautoReload=1;\n"
+            cfg << "};\n\t\tcount=1;\n\t\treloadTime=1;\n\t\tmagazineReloadTime=" << reload << ";\n\t\tautoReload=1;\n"
                 << "\t\tinitSpeed=" << speed << ";\n\t\tdispersion=0.004;\n\t\tautoFire=0;\n"
                 << "\t\taiRateOfFire=5;\n\t\taiRateOfFireDistance=5000;\n\t\tmuzzlePos=\"usti hlavne\";\n"
-                << "\t\tmuzzleEnd=\"konec hlavne\";\n\t\tsound[]={\"Weapons\\grenade_launch\",3.16,0.6};\n\t};\n";
+                << "\t\tmuzzleEnd=\"konec hlavne\";\n\t\tsound[]={" << sound << "};\n"
+                // (its blast's dust off the ground round the muzzle: Tank::FireWeaponEffects)
+                << "\t\tmuzzleDust=" << dust << ";\n\t};\n";
             for (const Round& r : rounds)
             {
                 cfg << "\tclass " << r.magazine << ": " << weapon << "\n\t{\n\t\tscopeMagazine=2;\n\t\tammo=\""
@@ -20241,6 +22384,15 @@ std::string BuildCrewServedParts()
               {"GR_M252_SMK", "GR_M819Smoke", "M819 smoke", "SMK"},
               {"GR_M252_ILL", "GR_M853Illum", "M853A1 illumination", "ILL"},
               {"GR_M252_IR", "GR_M816IR", "M816 IR illumination", "IR"}});
+        // (the M198's M795 at charge 8: 684 m/s, a heavy shell slowing little;
+        // loaded and rammed in about 15 s)
+        tube("GR_M198Gun", "M198 155 mm", 684, -1.0e-05f,
+             {{"GR_M198_HE", "GR_M795HE", "M795 HE", "HE"},
+              {"GR_M198_PX", "GR_M795HEPX", "M795 HE, M732 fuze on proximity", "HE PRX"}},
+             "\"Weapons\\gun120\",31.6,0.8", 15.0f, 1.5f);
+        // (the D-30's OF-462 at full charge: 690 m/s; loaded in about 8 s)
+        tube("GR_D30Gun", "D-30 122 mm", 690, -1.4e-05f, {{"GR_D30_HE", "GR_OF462HE", "OF-462 HE", "HE"}},
+             "\"Weapons\\gun120\",25.1,0.9", 8.0f, 1.2f);
         tube("GR_PodnosMortar", "2B14 Podnos", 211, -4.688e-05f,
              {{"GR_Podnos_HE", "GR_O832HE", "O-832DU HE", "HE"},
               {"GR_Podnos_PX", "GR_O832HEPX", "O-832DU HE, proximity fuze", "HE PRX"},
@@ -20960,6 +23112,25 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             float z = sightZoom > 0 ? sightZoom : zoom.empty() ? UnmagnifiedSightZoom : std::strtof(zoom.c_str(), nullptr);
             optics = WriteSight(staging, *plan.sight, z, file + "_sight");
         }
+        else if (std::string(plan.base) == PistolBase)
+        {
+            // a pistol: the default ADS view, the picture its own model makes
+            // from the eye (nothing near the eye on a pistol)
+            GR::SightPictureOptions sight;
+            sight.tanHalfFov = std::strtof(zoom.c_str(), nullptr);
+            sight.clearance = 0.1f;
+            auto rgba = GR::RenderSightPicture(model, images, sight);
+            auto img = Poseidon::Image::FromRGBA(sight.width, sight.height, rgba);
+            const std::string paa = (staging / "w" / (file + "_sight.paa")).string();
+            if (!Poseidon::PAAEncoder::WritePAA(paa, img, Poseidon::PixelFormat::ARGB4444))
+            {
+                throw std::runtime_error("cannot write " + paa);
+            }
+            auto overlay = Poseidon::Asset::Formats::MLOD::WriteMlod(SightOverlayLods("gr\\w\\" + file + "_sight.paa"));
+            std::ofstream(staging / "w" / (file + "_sight.p3d"), std::ios::binary)
+                .write(reinterpret_cast<const char*>(overlay.data()), static_cast<std::streamsize>(overlay.size()));
+            optics = "\\gr\\w\\" + file + "_sight";
+        }
 
         const std::string name = std::string("\"") + plan.displayName + "\"";
         cfg << "\tclass " << plan.className << ": " << plan.base << "\n\t{\n"
@@ -21048,7 +23219,18 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         const bool rpk = std::string(plan.className) == "GR_RPK74";
         if (plan.ownMagazine)
         {
-            const std::string magazineName = rpk ? "\"RPK-74 45-round\"" : name;
+            std::string capacity = root.ChildText("MagazineCapacity");
+            std::string velocity = root.ChildText("VelocityCoefficient0");
+            if (plan.capacity > 0)
+            {
+                capacity = std::to_string(plan.capacity);
+            }
+            // ("30-Rnd 5.56 Mag"; a weapon not listed, its own name)
+            std::string magazineName = MagazineLabel(plan.className, rpk ? "45" : capacity);
+            if (magazineName.empty())
+            {
+                magazineName = name;
+            }
             cfg << "\t\tscopeMagazine=2;\n"
                 << "\t\tdisplayNameMagazine=" << magazineName << ";\n"
                 << "\t\tshortNameMagazine=" << magazineName << ";\n"
@@ -21056,12 +23238,6 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
             if (rpk)
             {
                 cfg << "\t\tloadoutCount=" << RpkMagazines << ";\n";
-            }
-            std::string capacity = root.ChildText("MagazineCapacity");
-            std::string velocity = root.ChildText("VelocityCoefficient0");
-            if (plan.capacity > 0)
-            {
-                capacity = std::to_string(plan.capacity);
             }
             if (plan.velocity > 0)
             {
@@ -21290,13 +23466,15 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         if (rpk)
         {
             cfg << "\tclass " << RpkDrum << ": " << plan.className << "\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
-                << "\t\tdisplayNameMagazine=\"RPK-74 drum\";\n\t\tshortNameMagazine=\"RPK-74 drum\";\n"
+                << "\t\tdisplayNameMagazine=\"" << RpkDrumRounds << "-Rnd 5.45 Drum\";\n\t\tshortNameMagazine=\""
+                << RpkDrumRounds << "-Rnd 5.45 Drum\";\n"
                 << "\t\tcount=" << RpkDrumRounds << ";\n\t\tloadoutCount=" << RpkDrums << ";\n\t};\n";
         }
         if (std::string(plan.className) == "GR_AK47")
         {
             cfg << "\tclass " << AkmSubsonic << ": " << plan.className << "\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
-                << "\t\tdisplayNameMagazine=\"AKM subsonic\";\n\t\tshortNameMagazine=\"AKM subsonic\";\n"
+                << "\t\tdisplayNameMagazine=\"30-Rnd 7.62x39 Subsonic Mag\";\n"
+                   "\t\tshortNameMagazine=\"30-Rnd 7.62x39 Subsonic Mag\";\n"
                 << AkmSubsonicLines << "\t};\n";
         }
         converted++;
@@ -21360,11 +23538,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         cfg << ",\"round" << n << "\"";
     }
     cfg << "};\n\t};\n";
-    // (the T-72B with Kontakt-1: the T-72's sections)
-    if (GT72KBuilt)
-    {
-        cfg << "\tclass gr_t72k: t72\n\t{\n\t};\n";
-    }
+    // (the T-72B with Kontakt-1: the T-72's sections, its lights, gun flash and
+    // NSVT hidden as the T-72's are; always written: this config is made before
+    // the Kontakt is built, it was left out, and all of those showed)
+    cfg << "\tclass gr_t72k: t72\n\t{\n\t};\n";
     // the parts of the weapons with attachments: hidden by sections of their own
     for (const auto& [weapon, parts] : GBlendParts)
     {
@@ -22638,6 +24815,12 @@ void SetupCamo(CLI::App& gr)
         });
 }
 
+// The HMMWVs' gunner's own view: he turns with his gun all round, as the
+// static guns' gunners do (Yev 11-22: he could not turn in first person)
+const char* HmmwvViewGunner = "\t\tgunnerViewOutside=1;\n\t\tclass ViewGunner\n\t\t{\n\t\t\tinitAngleX=5;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+                              "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-150;\n\t\t\tmaxAngleY=150;\n\t\t\tinitFov=0.7;\n"
+                              "\t\t\tminFov=0.42;\n\t\t\tmaxFov=0.85;\n\t\t};\n";
+
 void SetupMod(CLI::App& gr)
 {
     auto* cmd =
@@ -22681,6 +24864,9 @@ void SetupMod(CLI::App& gr)
                 {
                     const fs::path out = vehicleTest;
                     fs::create_directories(out);
+                    // (the vehicles' hit marks: their models and pictures into <out>\fx, their config
+                    // into <out>\vehiclehits.cpp)
+                    std::ofstream(out / "vehiclehits.cpp") << BuildVehicleHits(out);
                     // (the guns' generated sounds too, into <out>\s)
                     if (WriteYakbBurst(cwaDir, out / "stocksounds", out / "s"))
                     {
@@ -22706,6 +24892,25 @@ void SetupMod(CLI::App& gr)
                                        "M577", {}, false, &M577Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "m6_linebacker.blend", "M2A2.pbo", "m2a2", "gr_m6",
                                        "M6 Linebacker", {}, false, &M6Extras);
+                    if (BuildAh64d(cwaDir, out, staging))
+                    {
+                        BuildAh64dLongbow(cwaDir, out, staging);
+                    }
+                    BuildEditedVehicle(cwaDir, out, staging, "hmmwv_M2.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_m2",
+                                       "HMMWV M2", {}, false, &HmmwvM2Extras);
+                    BuildEditedVehicle(cwaDir, out, staging, "hmmwv_TOW.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_tow",
+                                       "HMMWV TOW", {}, false, &HmmwvTowExtras);
+                    BuildUserHelicopters(cwaDir, out, staging);
+                    // (the Mi-8 and the Mi-24s, from the stock ones put there first)
+                    for (const char* stockHeli : {"mi17_hip.p3d", "mi24_hind.p3d"})
+                    {
+                        PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), out.string(), stockHeli);
+                    }
+                    BuildMi8(out, staging);
+                    {
+                        bool builtP = false;
+                        BuildMi24(out, staging, builtP);
+                    }
                     // (the T-72, from the stock one put there first)
                     PboCommand::Extract((fs::path(cwaDir) / "DTA" / "Data3D.pbo").string(), out.string(), "t72.p3d");
                     if (fs::exists(GModelFolder / "t72b_kontakt.blend"))
@@ -23171,16 +25376,22 @@ void SetupMod(CLI::App& gr)
                             {&GAgs, "ags-17.blend", AgsLift, "+X", "AGS-17", AgsGunnerState, AgsGunnerRtm},
                             {&GTow, "tow.blend", 0.0f, "+Y", "TOW", TowGunnerState, TowGunnerRtm},
                             {&GM252, nullptr, 0.0f, "+Y", "M252", M252GunnerState, M252GunnerRtm},
-                            {&GPodnos, nullptr, 0.0f, "+Y", "Podnos", PodnosGunnerState, PodnosGunnerRtm}};
+                            {&GPodnos, nullptr, 0.0f, "+Y", "Podnos", PodnosGunnerState, PodnosGunnerRtm},
+                            {&GM198, nullptr, 0.0f, "+Y", "M198", M198GunnerState, M198GunnerRtm},
+                            {&GD30, nullptr, 0.0f, "+Y", "D-30", D30GunnerState, D30GunnerRtm}};
                         // (the mortars' models made ready first: PrepareMortar; their
                         // tubes forward, +X, as the user made them)
                         GM252Blend = PrepareMortar("m252_mortar.blend", "m252", 1.27f, stagingRoot / "m252prep");
                         GPodnosBlend = PrepareMortar("podnos_mortar.blend", "podnos", 1.21f, stagingRoot / "podnosprep");
+                        GM198Blend = PrepareM198(stagingRoot / "m198prep");
+                        GD30Blend = PrepareD30(stagingRoot / "d30prep");
                         for (const EastGun& eg : eastGuns)
                         {
                             std::optional<M2MediumPlan>& plan = *eg.plan;
                             const char* file = eg.file ? eg.file
                                                : eg.plan == &GM252 ? GM252Blend.c_str()
+                                               : eg.plan == &GM198 ? GM198Blend.c_str()
+                                               : eg.plan == &GD30 ? GD30Blend.c_str()
                                                                     : GPodnosBlend.c_str();
                             if (!*file)
                             {
@@ -23188,7 +25399,7 @@ void SetupMod(CLI::App& gr)
                             }
                             // (the mortars' forward +X as made)
                             plan = ReadStaticGun(cwaDir, stagingRoot / Lower(eg.label), file, eg.lift,
-                                                 eg.file ? eg.axis : "+X", eg.label);
+                                                 eg.file || eg.plan == &GM198 || eg.plan == &GD30 ? eg.axis : "+X", eg.label);
                             if (plan && !eg.file)
                             {
                                 plan->noFlash = true;
@@ -23290,6 +25501,14 @@ void SetupMod(CLI::App& gr)
                                     drop, reached);
                             }
                             plan->seatShift = Sub(seat, seat0);
+                            // (the M198's gunner: out of its carriage, to the side and back,
+                            // his hands short of its handwheels: Yev 11-22, "almost fully
+                            // immersed into the gun")
+                            if (eg.plan == &GM198)
+                            {
+                                plan->seatShift.x += plan->seatShift.x >= 0 ? 0.35f : -0.35f;
+                                plan->seatShift.z += 0.25f;
+                            }
                             if (eg.plan == &GNsv && plan->hasPivot)
                             {
                                 GNsvSeatFromPivot = Sub(seat, plan->pivot);
@@ -23510,6 +25729,7 @@ void SetupMod(CLI::App& gr)
                 // Weapons.
                 const std::string weapons = BuildWeapons(grDir, cwaDir, staging, lines);
                 const std::string wounds = BuildWounds(staging);
+                const std::string vehicleHits = BuildVehicleHits(staging);
                 const std::string voices = BuildVoices(grDir, staging);
                 const std::string music = BuildMusic(grDir, staging);
                 BuildFoliage(grDir, cwaDir, stagingRoot, staging, mod);
@@ -23535,6 +25755,7 @@ void SetupMod(CLI::App& gr)
                     cfg << "};\n\t\trequiredVersion=1.0;\n\t};\n};\n";
                     cfg << weapons;
                     cfg << wounds;
+                    cfg << vehicleHits;
                     cfg << DeathConfig();
                     cfg << voices;
                     cfg << music;
@@ -23576,6 +25797,14 @@ void SetupMod(CLI::App& gr)
                         if (GM2MediumMoves.find(PodnosGunnerState) != std::string::npos)
                         {
                             cfg << "\tGRPodnosGunner=\"" << PodnosGunnerState << "\";\n";
+                        }
+                        if (GM2MediumMoves.find(M198GunnerState) != std::string::npos)
+                        {
+                            cfg << "\tGRM198Gunner=\"" << M198GunnerState << "\";\n";
+                        }
+                        if (GM2MediumMoves.find(D30GunnerState) != std::string::npos)
+                        {
+                            cfg << "\tGRD30Gunner=\"" << D30GunnerState << "\";\n";
                         }
                         cfg << "};\n";
                     }
@@ -23754,6 +25983,21 @@ void SetupMod(CLI::App& gr)
                         }
                         stock << "\t};\n";
                     }
+                    // the Resistance's sniper (Guram Osadze, the SVD) and hunter (Astra
+                    // Galinsky, the stock scoped hunting rifle, Kozlice.pbo): new classes
+                    stock << "\tclass GR_SoldierGSniper: SoldierGB\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"Sniper\";\n"
+                             "\t\tgrKitClass=\"Sniper\";\n\t\tmodel=\"\\gr\\res_osadze\";\n\t\tmoves=\"CfgMovesGR\";\n"
+                          << GRCameraOffset
+                          << "\t\tweapons[]={\"GR_SVD\",\"CZ75\",\"Throw\",\"Put\"};\n"
+                             "\t\tmagazines[]={\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"GR_SVD\",\"CZ75Mag\","
+                             "\"CZ75Mag\",\"HandGrenade\",\"SmokeShell\"};\n\t\tcost=60000;\n\t};\n"
+                             "\tclass GR_SoldierGHunter: SoldierGB\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"Hunter\";\n"
+                             "\t\tmodel=\"\\gr\\res_galinsky\";\n\t\tmoves=\"CfgMovesGR\";\n"
+                          << GRCameraOffset
+                          << "\t\tweapons[]={\"Kozlice\",\"CZ75\",\"Throw\",\"Put\"};\n"
+                             "\t\tmagazines[]={\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\","
+                             "\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\",\"KozliceBall\","
+                             "\"KozliceBall\",\"CZ75Mag\",\"CZ75Mag\"};\n\t\tcost=40000;\n\t};\n";
                     // The West spy in Soviet uniform wears the Soviet model, now a
                     // Ghost Recon one, so he needs its moves too.
                     stock << "\tclass SoldierWFakeE: SoldierEB\n\t{\n\t\tmoves=\"CfgMovesGR\";\n\t};\n";
@@ -23986,6 +26230,27 @@ void SetupMod(CLI::App& gr)
                         // M734's PRX setting, 1 to 4 m)
                         stock << "\tclass " << he << "PX: " << he << "\n\t{\n\t\tproximityFuze=3;\n\t};\n";
                     }
+                    // the M198's M795 (10.8 kg of TNT): a man in the open killed out to
+                    // about 50 m, its burst big enough to blaze up into fire and smoke
+                    // (GBigBlast); out to 22 km, flights to two minutes
+                    // (Yev 11-22: bigger, thrown up more, harder on armour)
+                    // (Yev 11-22, later: a smaller flash, but a lot of dust round it and a
+                    // column of it high into the air)
+                    stock << "\tclass GR_M795HE: GR_M821HE\n\t{\n\t\thit=480;\n\t\tindirectHit=320;\n"
+                             "\t\tindirectHitRange=30;\n\t\tminRange=400;\n\t\texplosionScale=1.3;\n"
+                             "\t\tburstDust=\"GR_ArtyColumn\";\n\t\tburstDustRing=\"GR_ArtyRing\";\n"
+                             "\t\tburstDustRingCount=10;\n\t\tburstDustRingRadius=9;\n"
+                             "\t\tmidRange=10000;\n\t\tmaxRange=22000;\n\t\ttimeToLive=130;\n\t\tcost=1500;\n"
+                             "\t\tsoundHit[]={\"Explosions\\expl4\",316,1};\n\t};\n"
+                             "\tclass GR_M795HEPX: GR_M795HE\n\t{\n\t\tproximityFuze=5;\n\t};\n"
+                             // (the D-30's OF-462, 3.6 kg of TNT: a man in the open killed
+                             // out to about 40 m; out to 15.4 km)
+                             "\tclass GR_OF462HE: GR_O832HE\n\t{\n\t\thit=340;\n\t\tindirectHit=230;\n"
+                             "\t\tindirectHitRange=24;\n\t\tminRange=300;\n\t\texplosionScale=1.2;\n"
+                             "\t\tburstDust=\"GR_ArtyColumn\";\n\t\tburstDustRing=\"GR_ArtyRing\";\n"
+                             "\t\tburstDustRingCount=8;\n\t\tburstDustRingRadius=7;\n"
+                             "\t\tmidRange=8000;\n\t\tmaxRange=15400;\n\t\ttimeToLive=100;\n\t\tcost=900;\n"
+                             "\t\tsoundHit[]={\"Explosions\\expl4\",250,1};\n\t};\n";
                     // the helicopters' decoy flares (Helicopter::DropFlares): thrown clear,
                     // burning bright for 6 s, falling slowly, a thin white trail
                     stock << "\tclass GR_HeliFlare: Flare\n"
@@ -24074,6 +26339,27 @@ void SetupMod(CLI::App& gr)
                              "\t\t\tout=0;\n"
                              "\t\t};\n"
                              "\t};\n";
+                    // (the artillery's: a small flash, a column of dust thrown high into
+                    // the air from where it burst, GR_ArtyColumn, and the ground round
+                    // it kicked up, GR_ArtyRing puffs in a ring; Yev 11-22)
+                    auto artyDust = [&](const char* name, float smokeTime, float interval, float duration, float size,
+                                        float growUp, float fadeOut, float accY, float minY, float maxY)
+                    {
+                        stock << "\tclass " << name << ": SmokeShell\n\t{\n\t\tmodel=\"empty\";\n\t\tsmokeTime=" << smokeTime
+                              << ";\n\t\thit=0;\n\t\tindirectHit=0;\n\t\tsmokeColor[]={0.44,0.40,0.33,0};\n"
+                              << "\t\tclass Smoke\n\t\t{\n\t\t\tinterval=" << interval << ";\n\t\t\tcloudletDuration=" << duration
+                              << ";\n\t\t\tcloudletAnimPeriod=1;\n\t\t\tcloudletSize=" << size
+                              << ";\n\t\t\tcloudletAlpha=0.85;\n\t\t\tcloudletGrowUp=" << growUp
+                              << ";\n\t\t\tcloudletFadeIn=0;\n\t\t\tcloudletFadeOut=" << fadeOut << ";\n\t\t\tcloudletAccY=" << accY
+                              << ";\n\t\t\tcloudletMinYSpeed=" << minY << ";\n\t\t\tcloudletMaxYSpeed=" << maxY
+                              << ";\n\t\t\tcloudletShape=\"cl_basic\";\n\t\t\tcloudletColor[]={0.44,0.40,0.33,0};\n"
+                              << "\t\t\tinitT=0;\n\t\t\tdeltaT=0;\n\t\t\tclass Table\n\t\t\t{\n\t\t\t\tclass T1\n\t\t\t\t{\n"
+                              << "\t\t\t\t\tmaxT=0;\n\t\t\t\t\tcolor[]={0.44,0.40,0.33,1};\n\t\t\t\t};\n\t\t\t};\n"
+                              << "\t\t\tdensity=1;\n\t\t\tsize=4;\n\t\t\tinitYSpeed=7;\n\t\t\ttimeToLive=1.0;\n"
+                              << "\t\t\tin=0;\n\t\t\tout=0;\n\t\t};\n\t};\n";
+                    };
+                    artyDust("GR_ArtyColumn", 2.5f, 0.035f, 7.0f, 4.0f, 3.0f, 9.0f, -0.2f, 1.0f, 38.0f);
+                    artyDust("GR_ArtyRing", 2.0f, 0.09f, 12.0f, 5.0f, 3.2f, 9.0f, -0.15f, 0.0f, 2.0f);
                     for (const char* smoke : {"GR_M819Smoke", "GR_D832Smoke"})
                     {
                         stock << "\tclass " << smoke << ": SmokeShell\n\t{\n\t\tmodel=\"mortarShell\";\n"
@@ -24154,24 +26440,46 @@ void SetupMod(CLI::App& gr)
                     // class (or the nearest base listed). A 12.7 mm (22) goes through
                     // a BRDM or M113 anywhere, a BMP's sides, rear and top, no tank;
                     // a 7.62 mm (9) through cars, trucks, aircraft, a BRDM's sides.
+                    // The tanks' as rolled steel against a rod (armor[]) and against
+                    // a shaped charge (armorHeat[], their front's composite or
+                    // spaced armour stopping a jet better; a reactive block's own
+                    // share apart: Tank::ComponentHit): the T-72B's and T-80BV's
+                    // turret fronts about 500 mm, the M1A1 (HA)'s 600 (1,300 against
+                    // HEAT), the M1A2's 650; a round that does not beat it hurts
+                    // only what is outside (RoundPenetration, DirectHitArmour).
                     struct Armour
                     {
                         const char* vehicle;
                         int front, side, rear, top;
+                        int heatFront = 0; // (0: as against a rod)
                     };
                     const Armour armours[] = {
                         {"Car", 2, 2, 2, 2},       {"Motorcycle", 1, 1, 1, 1}, {"Air", 4, 4, 4, 4},
                         {"Ship", 3, 3, 3, 3},      {"Tank", 250, 80, 40, 30},  {"APC", 15, 13, 13, 10},
                         {"M113", 15, 13, 13, 13},  {"Vulcan", 15, 13, 13, 13}, {"M2StaticMG", 3, 3, 3, 3},
                         {"BMP", 33, 16, 16, 6},    {"BMP2", 33, 16, 16, 6},    {"BRDM", 10, 7, 7, 7},
-                        {"BRDM2", 10, 7, 7, 7},    {"M2A2", 30, 25, 25, 15},   {"Bradley", 30, 25, 25, 15},
+                        {"BRDM2", 10, 7, 7, 7},
+                        // (the M2A2's appliqué steel: a 30 mm's AP stopped in front)
+                        {"M2A2", 60, 30, 25, 15},  {"Bradley", 60, 30, 25, 15},
                         {"ZSU", 12, 10, 10, 8},
+                        {"T55G", 200, 90, 50, 20},
+                        {"M60", 250, 75, 40, 30, 290},
+                        {"T72", 500, 90, 40, 30, 900},
+                        {"T80", 500, 90, 45, 35, 650},
+                        {"M1Abrams", 600, 80, 40, 30, 1300},
+                        {"GR_M1A2", 650, 80, 40, 30, 1300},
                     };
                     stock << "class CfgGRArmor\n{\n";
                     for (const Armour& a : armours)
                     {
                         stock << "\tclass " << a.vehicle << "\n\t{\n\t\tarmor[]={" << a.front << "," << a.side << ","
-                              << a.rear << "," << a.top << "};\n\t};\n";
+                              << a.rear << "," << a.top << "};\n";
+                        if (a.heatFront > 0)
+                        {
+                            stock << "\t\tarmorHeat[]={" << a.heatFront << "," << a.side << "," << a.rear << "," << a.top
+                                  << "};\n";
+                        }
+                        stock << "\t};\n";
                     }
                     stock << "};\n";
                     // what a soldier may carry (InventoryRules): magazines for his
@@ -24392,7 +26700,13 @@ void SetupMod(CLI::App& gr)
                                  "\t\tweapons[]={\"MaverickLauncher\",\"GR_Mk82Launcher\",\"MachineGun30A10Burst\"};\n"
                                  "\t\tmagazines[]={\"MaverickLauncher\",\"GR_Mk82Launcher\",\"MachineGun30A10Burst\"};\n"
                                  "\t};\n"
-                                 "\tclass AH64: Helicopter\n\t{\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
+                                 // (the Su-25's pilot's sight, the Mi-24's: its fixed reticle,
+                                 // the rockets' and its own cannon's falling marks, the range
+                                 // arc; its glass the A-10's; Yev 11-24)
+                                 "\tclass Su25: Plane\n\t{\n\t\tpilotSight=2;\n"
+                                 "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n\t};\n"
+                                 // (its pilot's IHADSS on the optics key: 1 the A's analogue)
+                                 "\tclass AH64: Helicopter\n\t{\n\t\tpilotIhadss=1;\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
                                  // (no stock head-up display: it fell on its screen, doubling the
                                  // gunner's picture; the gunner's reticle is on that picture)
                                  "\t\tnoHud=1;\n"
@@ -24419,7 +26733,10 @@ void SetupMod(CLI::App& gr)
                         // (FLIR white hot, as the D's), the right one the moving map
                         if (GAh64dBuilt)
                         {
-                            final << "\tclass GR_AH64D: AH64\n\t{\n\t\tdisplayName=\"AH-64D Apache\";\n"
+                            // (pipMirror=0: its own left MFD face is laid out as he sees it, not
+                            // mirrored as the A's stock one)
+                            final << "\tclass GR_AH64D: AH64\n\t{\n\t\tdisplayName=\"AH-64D Apache\";\n\t\tpilotIhadss=2;\n"
+                                     "\t\tpipMirror=0;\n"
                                      "\t\tmodel=\"gr_ah64d\";\n"
                                      "\t\tpipScreen=\"gr\\ah64d\\mfd_l.paa\";\n"
                                      "\t\tpipScreenUV[]={0.555,0.426,0.879,0.793};\n\t\tpipFov=0.1;\n"
@@ -24429,6 +26746,16 @@ void SetupMod(CLI::App& gr)
                                      // (its TSD: heading up, the aircraft fixed low on it; its TV
                                      // by day black and white, its FLIR grey)
                                      "\t\tmapScreenHeadingUp=1;\n\t\tpipMono=1;\n\t};\n";
+                        }
+                        // the AH-64D Longbow (Yev's blend: the FCR's dome on its mast): the
+                        // D's, its fire control radar finding the enemy's vehicles out to
+                        // 8 km (fcr, onto the map's tracker), its Hellfires the AGM-114L's
+                        if (GAh64dBuilt && GAh64dLbBuilt)
+                        {
+                            final << "\tclass GR_AH64D_LB: GR_AH64D\n\t{\n\t\tdisplayName=\"AH-64D Longbow\";\n"
+                                     "\t\tmodel=\"gr_ah64d_lb\";\n\t\tfcr=8000;\n\t\tcost=4000000;\n"
+                                     "\t\tweapons[]={\"MachineGun30\",\"GR_HellfireLLauncher\"};\n"
+                                     "\t\tmagazines[]={\"MachineGun30\",\"GR_HellfireLLauncher\"};\n\t};\n";
                         }
                         // the Mi-24's pilot's gunsight: its fixed reticle, the rockets' moving
                         // one, the gunner's missile's, a tone once laid on it (pilotSight:
@@ -24475,7 +26802,9 @@ void SetupMod(CLI::App& gr)
                                  "\t\tpilotSightGlass=\"data\\a10_hudn.paa\";\n\t\tnoHud=1;\n"
                                  "\t\tsightLimits[]={35,15,80};\n"
                                  "\t\tmapScreen=\"o\\vehl\\v-80_pb_mapa.pac\";\n"
-                                 "\t\tmapScreenUV[]={0,0,1,1};\n\t\tmapScreenAspect=1;\n"
+                                 // (the screen's face v 0.165 to 0.996; its texture's top strip
+                                 // the panel under the Shkval's screen: Yev 11-22, map there)
+                                 "\t\tmapScreenUV[]={0,0.165,1,0.996};\n\t\tmapScreenAspect=1;\n"
                                  "\t\tmapScreenHeadingUp=1;\n\t};\n";
                         // the Mi-24P (mi24_P.blend: BuildMi24): no chin turret, the GSh-30K
                         // fixed on its right side, the pilot's (fixedGun; pilotSight 2, his
@@ -24490,9 +26819,11 @@ void SetupMod(CLI::App& gr)
                         // the AH-1's pilot's head-up display, an AH-1F's (pilotSight 3:
                         // Transport::DrawAH1Hud), on the HUD's glass in its cockpit
                         final << "\tclass Cobra: Helicopter\n\t{\n\t\tpilotSight=3;\n"
+                              << (GAh1Built ? "\t\tmodel=\"gr_ah1\";\n" : "")
                                  // (its gunner's TSU: drawn (fireControl 13), 2x and 13x, the
-                                 // AH-1F's laser)
-                                 "\t\tfireControl=13;\n\t\tlaserRangeMax=8000;\n"
+                                 // AH-1F's laser; its rockets' pods angled 3 degrees down,
+                                 // Yev 11-22: they came down above its HUD)
+                              << "\t\tfireControl=13;\n\t\tlaserRangeMax=8000;\n\t\trocketPitch=3;\n"
                                  "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.35;\n\t\t\tminFov=0.054;\n\t\t\tmaxFov=0.35;\n\t\t\tdiscreteZoom=1;\n\t\t};\n"
                                  "\t\tpilotSightGlass=\"data\\cobra_kokpit_huds.paa\";\n\t};\n";
                         // the OH-58's: a thermal sight too, and the gunner's screen in the
@@ -24505,7 +26836,23 @@ void SetupMod(CLI::App& gr)
                                  // stock ADI; stretched 4:3 there): the moving map, heading up, the AH-64D's)
                                  "\t\tmapScreen=\"oh58\\kiowa_mfd1.paa\";\n"
                                  "\t\tmapScreenUV[]={0.502,0.002,0.998,0.501};\n\t\tmapScreenAspect=1.33;\n"
-                                 "\t\tmapScreenHeadingUp=1;\n\t};\n";
+                                 "\t\tmapScreenHeadingUp=1;\n"
+                              << (GOh58Built ? "\t\tmodel=\"gr_oh58\";\n" : "") << "\t};\n";
+                        // the user's helicopters from their blends: the UH-60s, the Mi-17
+                        // (Yev 11-22: their parts breaking away)
+                        if (GUh60Built || GUh60MgBuilt)
+                        {
+                            final << "\tclass UH60: Helicopter\n\t{\n" << (GUh60Built ? "\t\tmodel=\"gr_uh60\";\n" : "")
+                                  << "\t};\n";
+                            if (GUh60MgBuilt)
+                            {
+                                final << "\tclass UH60MG: UH60\n\t{\n\t\tmodel=\"gr_uh60mg\";\n\t};\n";
+                            }
+                        }
+                        if (GMi17Built)
+                        {
+                            final << "\tclass Mi17: Helicopter\n\t{\n\t\tmodel=\"gr_mi17\";\n\t};\n";
+                        }
                         // the M1's and the M60's fire control (TransportFireControl.cpp): the
                         // laser rangefinder on the gunner's lights key, the M32 reticle drawn by
                         // the engine (red; green through the thermal sight), the lead (the M1's
@@ -24538,6 +26885,9 @@ void SetupMod(CLI::App& gr)
                                 "\t\t\tminElev=-10;\n\t\t\tmaxElev=65;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
                                 "\t\t\tbody=\"OtocVelitele\";\n\t\t\tgun=\"OtocHlavenVelitele\";\n\t\t};\n";
                             final << "\tclass M1Abrams: Tank\n\t{\n\t\tfireControl=1;\n\t\tlaserRangeMax=7990;\n"
+                                     // (the M1A1's commander: no thermal sight of his own, his
+                                     // view a binocular's, night vision with it; Yev 11-22)
+                                     "\t\tcommanderThermal=0;\n\t\tcommanderOpticsModel=\"optika_dalekohled\";\n"
                                      // (its components (the user's hit boxes): its composite twice
                                      // the T-72's cheeks; 18 rounds in the ready rack, 18 in the
                                      // spare; a second HEAT round into its fuel tosses the turret)
@@ -24564,6 +26914,8 @@ void SetupMod(CLI::App& gr)
                                       << "\t\tleadInGun=1;\n\t\tcompositeHits[]={5,7};\n"
                                       // (the gun laid and fired from the CITV)
                                       << "\t\tcommanderOverride=2;\n"
+                                      // (his CITV thermal, not the M1A1's binoculars)
+                                      << "\t\tcommanderThermal=1;\n\t\tcommanderOpticsModel=\"optika_tank_driver\";\n"
                                       // (turned in seated at his station, his head level with its
                                       // screens, not up in the cupola)
                                       << "\t\tcommanderInAction=\"ManActM1A1Gunner\";\n"
@@ -24587,7 +26939,11 @@ void SetupMod(CLI::App& gr)
                                 final << "\t};\n";
                             }
                             final << ""
-                                  << "\tclass M60: Tank\n\t{\n\t\tdisplayName=\"M60A3\";\n\t\tfireControl=2;\n\t\tlaserRangeMax=5000;\n"
+                                  // (its hit boxes the user's, m60.blend: its racks with no
+                                  // blowout panels, their rounds going up as any)
+                                  << "\tclass M60: Tank\n\t{\n\t\tdisplayName=\"M60A3\";\n\t\tblowoutPanels=0;\n\t\tfireControl=2;\n\t\tlaserRangeMax=5000;\n"
+                                  // (its sight boresighted to its gun: the aim had crept up, Yev 11-22)
+                                  << "\t\tgunnerOpticsAlongGun=1;\n"
                                      "\t\tthermalOptics=1;\n\t\tthermalColor[]={0.35,1,0.3};\n\t\tgunnerOpticsModel=\""
                                   << sight << "\";\n" << tankView
                                   // (the user's M60A1, m60.blend: its commander's M85 in the
@@ -24610,7 +26966,11 @@ void SetupMod(CLI::App& gr)
                                                   "\t\t\tbody=\"OtocVelitele\";\n\t\t\tgun=\"OtocHlavenVelitele\";\n\t\t};\n"
                                                 : "")
                                   << "\t};\n"
-                                  << "\tclass Bradley: M113\n\t{\n\t\tstabilization=2;\n\t\tfireControl=3;\n\t\tlaserRangeMax=3990;\n"
+                                  // (its M242 fed both: M791 APDS-T and M792 HEI-T, GP_Cannon25)
+                                  << "\tclass Bradley: M113\n\t{\n\t\tweapons[]={\"GP_Cannon25\",\"MachineGun7_6\",\"HellfireLauncherM2A2\"};\n"
+                                     "\t\tmagazines[]={\"GP_Cannon25AP\",\"Cannon25HE\",\"MachineGun7_6\",\"HellfireLauncherM2A2\","
+                                     "\"HellfireLauncherM2A2\",\"HellfireLauncherM2A2\",\"HellfireLauncherM2A2\"};\n"
+                                     "\t\tstabilization=2;\n\t\tfireControl=3;\n\t\tlaserRangeMax=3990;\n"
                                      "\t\tmissileSightOffset[]={-2.9,2.84};\n\t\tthermalOptics=1;\n"
                                      "\t\tthermalColor[]={1,0.3,0.25};\n\t\tgunnerOpticsModel=\""
                                   << sight
@@ -24635,6 +26995,8 @@ void SetupMod(CLI::App& gr)
                                      // (the T-55's TSh2B-32P, fireControl=14: 3.5x and 7x, no
                                      // rangefinder, the range set on the dial; drawn as the BPK's)
                                      "\tclass T55G: Tank\n\t{\n\t\tstabilization=1;\n\t\tfireControl=14;\n"
+                                     "\t\tweapons[]={\"GR_D10T\",\"MachineGun7_6\"};\n"
+                                     "\t\tmagazines[]={\"GR_3BM8\",\"GR_3BK5M\",\"GR_OF412\",\"MachineGun7_6\"};\n"
                                      "\t\tlaserRangeMax=4000;\n\t\tgunnerOpticsModel=\"optika_empty\";\n"
                                      "\t\tclass ViewOptics: ViewOpticsBase\n\t\t{\n\t\t\tinitFov=0.2;\n\t\t\tminFov=0.1;\n"
                                      "\t\t\tmaxFov=0.2;\n\t\t\tdiscreteZoom=1;\n\t\t};\n\t};\n"
@@ -24674,8 +27036,49 @@ void SetupMod(CLI::App& gr)
                                      "\t\tmodel=\"gr_m6\";\n\t\tcost=600000;\n\t\ttransportSoldier=1;\n"
                                      "\t\tmissileSightOffset[]={0,0};\n\t\tlauncherStowed=0;\n"
                                      "\t\tthreat[]={0.5,0.5,1};\n"
-                                     "\t\tweapons[]={\"Cannon25HE\",\"MachineGun7_6\",\"GR_StingerM6\"};\n"
-                                     "\t\tmagazines[]={\"Cannon25HE\",\"MachineGun7_6\",\"GR_StingerM6\",\"GR_StingerM6\"};\n\t};\n";
+                                     "\t\tweapons[]={\"GP_Cannon25\",\"MachineGun7_6\",\"GR_StingerM6\"};\n"
+                                     "\t\tmagazines[]={\"GP_Cannon25AP\",\"Cannon25HE\",\"MachineGun7_6\",\"GR_StingerM6\","
+                                     "\"GR_StingerM6\"};\n\t};\n";
+                        }
+                        // (the user's HMMWVs: the M151's gunner and M2 on the HMMWV with its
+                        // cupola; the TOW's its launcher and its missiles)
+                        if (GHmmwvM2Built || GHmmwvTowBuilt)
+                        {
+                            final << "\tclass Jeep: Car\n\t{\n\t};\n\tclass JeepMG: Jeep\n\t{\n\t};\n";
+                        }
+                        if (GHmmwvM2Built)
+                        {
+                            final << "\tclass GR_HMMWV_M2: JeepMG\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"HMMWV M2\";\n"
+                                     "\t\tmodel=\"gr_hmmwv_m2\";\n\t\tarmor=80;\n\t\tcost=150000;\n\t\ttransportSoldier=2;\n"
+                                     // (its gunner looking round and aiming down the M2's
+                                     // sights, as the static M2's does: Yev 11-22)
+                                     "\t\tgunnerOpticsModel=\"\\gr\\w\\m2hb_sight\";\n\t\tgunnerOpticsWide=1;\n"
+                                     "\t\tgunnerOpticsColor[]={1,1,1,1};\n"
+                                     // (its sight raised and lowered as the gun elevates; the
+                                     // static M2's 100-round boxes, their belt running out
+                                     // into the gun: Yev 11-22)
+                                     "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-5;\n\t\t\tmaxAngleX=40;\n"
+                                     "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-150;\n\t\t\tmaxAngleY=150;\n\t\t\tinitFov=0.5;\n"
+                                     // (no wider than the sight's picture, which grows as it zooms)
+                                     "\t\t\tminFov=0.3;\n\t\t\tmaxFov=0.5;\n\t\t};\n"
+                                     "\t\tweapons[]={\"GR_M2HB\"};\n"
+                                     "\t\tmagazines[]={\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\",\"GR_M2HB\"};\n"
+                                  << HmmwvViewGunner << "\t};\n";
+                        }
+                        if (GHmmwvTowBuilt)
+                        {
+                            final << "\tclass GR_HMMWV_TOW: JeepMG\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"HMMWV TOW\";\n"
+                                     "\t\tmodel=\"gr_hmmwv_tow\";\n\t\tarmor=80;\n\t\tcost=250000;\n\t\ttransportSoldier=2;\n"
+                                     "\t\tthreat[]={1,1,0.3};\n\t\tweapons[]={\"GR_TOWLauncher\"};\n"
+                                     "\t\tmagazines[]={\"GR_TOWLauncher\",\"GR_TOWLauncher\",\"GR_TOWLauncher\"};\n"
+                                     // (its gunner's sight the static TOW's, as he
+                                     // stands as the M2's gunner: Yev 11-22)
+                                     "\t\tfireControl=6;\n\t\tlaserRangeMax=3750;\n\t\tthermalOptics=1;\n"
+                                     "\t\tthermalColor[]={0.92,0.92,0.92};\n\t\tgunnerOpticsColor[]={1,1,1,1};\n"
+                                     "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n"
+                                     "\t\t\tmaxAngleX=30;\n\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
+                                     "\t\t\tinitFov=0.175;\n\t\t\tminFov=0.058;\n\t\t\tmaxFov=0.175;\n\t\t\tdiscreteZoom=1;\n\t\t};\n"
+                                  << HmmwvViewGunner << "\t};\n";
                         }
                         // XMS -> the M4 with an Aimpoint (the soldiers keep their M4 magazines)
                         final << "\tclass SoldierWXMS: SoldierWB\n\t{\n\t\tweapons[]={\"GR_M4CCO\",\"NVGoggles\",\"Throw\","
@@ -24767,6 +27170,47 @@ void SetupMod(CLI::App& gr)
                                  // (the TOW, with its two side jets, from the M2A2 and the
                                  // AH-1 too: the M2A2's launcher fired the AT-3's ammunition)
                                  "\tclass HellfireLauncherM2A2: AT3Launcher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t};\n"
+                                 // (the Humvee's TOW: the mod's own, as the M2A2's is, so a
+                                 // mission with the Humvee needs no Bradley addon to start)
+                                 // (one round in the tube, a reload after each, out at 80 m/s:
+                                 // the static launcher's and the Humvee's alike; Yev 11-22)
+                                 "\tclass GR_TOWLauncher: AT3Launcher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t\tcount=1;\n"
+                                 "\t\tinitSpeed=80;\n\t\tmagazineReloadTime=20;\n"
+                                 "\t\treloadTime=0.5;\n\t\tdisplayName=\"TOW\";\n\t\tdisplayNameMagazine=\"TOW\";\n"
+                                 "\t\tshortNameMagazine=\"TOW\";\n\t\tcost=20000;\n\t};\n"
+                                 // (the Longbow's: sixteen AGM-114L (its rocket pods off, Yev 11-22), locked on, fired and forgotten)
+                                 "\tclass GR_HellfireLLauncher: HellfireLauncher\n\t{\n\t\tammo=\"GR_HellfireL\";\n"
+                                 "\t\tdisplayName=\"AGM-114L Hellfire\";\n\t\tdisplayNameMagazine=\"AGM-114L\";\n"
+                                 "\t\tshortNameMagazine=\"Hellfire L\";\n\t\tcount=16;\n\t\tcanLock=2;\n\t};\n"
+                                 // (the T-55's D-10T2S and its 43 rounds, each its own
+                                 // flight: the 3BM8 APDS fast and flat, about 1,300 m/s at
+                                 // 1 km; the 3BK5M HEAT and the OF-412 at 900, slowing more,
+                                 // the fin-stabilised HEAT most: what the TSh2B-32P's BR, BK
+                                 // and OF scales are spaced by)
+                                 "\tclass Shell73: Default\n\t{\n\t};\n\tclass Shell105: Shell73\n\t{\n\t};\n"
+                                 "\tclass Gun73: Default\n\t{\n\t};\n\tclass Gun105: Gun73\n\t{\n\t};\n"
+                                 "\tclass GR_D10T: Gun105\n\t{\n\t\tdisplayName=\"100mm D-10T2S\";\n"
+                                 "\t\tmagazines[]={\"GR_3BM8\",\"GR_3BK5M\",\"GR_OF412\"};\n\t};\n"
+                                 "\tclass GR_3BM8: Shell105\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n\t\tammo=\"GR_3BM8\";\n"
+                                 "\t\tcount=10;\n\t\tinitSpeed=1415;\n\t\tbulletAirFriction=-0.00008;\n"
+                                 "\t\tdisplayName=\"100mm 3BM8 APDS\";\n\t\tdisplayNameMagazine=\"3BM8 APDS\";\n"
+                                 "\t\tshortNameMagazine=\"APDS\";\n\t};\n"
+                                 "\tclass GR_3BK5M: GR_3BM8\n\t{\n\t\tammo=\"GR_3BK5M\";\n\t\tinitSpeed=900;\n"
+                                 "\t\tbulletAirFriction=-0.00018;\n\t\tdisplayName=\"100mm 3BK5M HEAT\";\n"
+                                 "\t\tdisplayNameMagazine=\"3BK5M HEAT\";\n\t\tshortNameMagazine=\"HEAT\";\n\t};\n"
+                                 "\tclass GR_OF412: GR_3BM8\n\t{\n\t\tammo=\"GR_OF412\";\n\t\tcount=23;\n\t\tinitSpeed=900;\n"
+                                 "\t\tbulletAirFriction=-0.00015;\n\t\tdisplayName=\"100mm OF-412 HE\";\n"
+                                 "\t\tdisplayNameMagazine=\"OF-412 HE\";\n\t\tshortNameMagazine=\"HE\";\n\t};\n"
+                                 // (the M2A2's M242, fed both its belts: 70 M791 APDS-T ready
+                                 // and 230 M792 HEI-T, chosen as the BMP-2's are)
+                                 "\tclass Cannon25HE: Default\n\t{\n\t\tcount=230;\n\t\tdisplayName=\"25mm M792 HEI-T\";\n"
+                                 "\t\tdisplayNameMagazine=\"M792 HEI-T\";\n\t\tshortNameMagazine=\"HEI\";\n\t};\n"
+                                 "\tclass GP_Cannon25AP: Cannon25HE\n\t{\n\t\tammo=\"GP_M791\";\n\t\tcount=70;\n\t\tinitSpeed=1345;\n"
+                                 "\t\tdisplayName=\"25mm M791 APDS-T\";\n\t\tdisplayNameMagazine=\"M791 APDS-T\";\n"
+                                 "\t\tshortNameMagazine=\"APDS\";\n\t\tnameSound=\"heat\";\n\t};\n"
+                                 "\tclass GP_Cannon25: Cannon25HE\n\t{\n\t\tscopeWeapon=2;\n\t\tscopeMagazine=0;\n"
+                                 "\t\tdisplayName=\"25mm M242\";\n\t\tmagazines[]={\"GP_Cannon25AP\",\"Cannon25HE\"};\n"
+                                 "\t\tbackgroundReload=1;\n\t};\n"
                                  "\tclass HellfireLauncherCobra: HellfireLauncher\n\t{\n\t\tammo=\"GR_TOWAmmo\";\n\t};\n"
                                  "\tclass HellfireLauncherHind: HellfireLauncher\n\t{\n\t};\n"
                                  "\tclass GP_ShturmV: HellfireLauncherHind\n\t{\n\t\tcount=4;\n\t};\n"
@@ -24807,12 +27251,20 @@ void SetupMod(CLI::App& gr)
                         final << "class CfgAmmo\n{\n\tclass Default\n\t{\n\t};\n\tclass BulletSingle: Default\n\t{\n\t};\n"
                                  "\tclass Bullet7_6: BulletSingle\n\t{\n\t};\n\tclass Bullet12_7: Bullet7_6\n\t{\n\t};\n"
                                  "\tclass GP_Bullet14_5: Bullet12_7\n\t{\n\t\thit=30;\n\t\tindirectHit=6;\n"
-                                 "\t\tindirectHitRange=0.3;\n\t\tmaxRange=1500;\n\t\tcost=10;\n\t};\n"
-                                 "\tclass AT3: Default\n\t{\n\t};\n\tclass Hellfire: AT3\n\t{\n\t};\n"
+                                 "\t\tindirectHitRange=0.3;\n\t\tmaxRange=1500;\n\t\tcost=10;\n"
+                                 // (its B-32 API: 32 mm at 500 m)
+                                 "\t\tarmourPenetration=32;\n\t\tarmourPenetrationRange=500;\n\t\tarmourPenetrationLoss=0.1;\n\t};\n"
+                                 // (armourPenetration, mm of rolled steel: the Malyutka's
+                                 // 9M14M, the Hellfire's AGM-114K)
+                                 "\tclass AT3: Default\n\t{\n\t\tarmourPenetration=460;\n\t};\n"
+                                 "\tclass Hellfire: AT3\n\t{\n\t\tarmourPenetration=800;\n\t};\n"
                                  // the Mk 82: a 500 lb free-fall bomb (no guidance: no lock, no
                                  // control), blast to 18 m; the AI leaves it alone (the A-10's CAS)
+                                 // (bombs: high explosive, not shaped; their blast through
+                                 // light armour close by)
                                  "\tclass LaserGuidedBomb: Default\n"
                                  "\t{\n"
+                                 "\t\tshapedCharge=0;\n\t\tarmourPenetration=200;\n\t\tblastPenetration=60;\n"
                                  "\t};\n"
                                  "\tclass GR_Mk82: LaserGuidedBomb\n"
                                  "\t{\n"
@@ -24835,31 +27287,58 @@ void SetupMod(CLI::App& gr)
                                  // out, 10.5 km at best elevation (Missile::Simulate's drag
                                  // fitted: 1 km in 1.9 s, 3 km in 5.3, 5 km in 10.0); the CCIP
                                  // (PredictRocketPath) flies the same numbers
+                                 // (its M151 warhead: high explosive, little against armour)
                                  "\tclass Zuni: Hellfire\n\t{\n\t\tthrust=790;\n\t\tthrustTime=1.07;\n\t\tinitTime=0.05;\n"
-                                 "\t\tsideAirFriction=0.082;\n\t\tmaxSpeed=750;\n\t\ttimeToLive=40;\n\t};\n"
+                                 "\t\tsideAirFriction=0.082;\n\t\tmaxSpeed=750;\n\t\ttimeToLive=40;\n"
+                                 "\t\tshapedCharge=0;\n\t\tarmourPenetration=10;\n\t\tblastPenetration=5;\n\t};\n"
                                  // (the Hind's S-5: ~600 m/s at burnout after 1.1 s, about 7 km
                                  // at best: 1 km in 2.2 s, 3 km in 7.1)
                                  "\tclass Rocket57: Zuni\n\t{\n\t\tthrust=620;\n\t\tthrustTime=1.1;\n"
-                                 "\t\tsideAirFriction=0.12;\n\t\tmaxSpeed=620;\n\t\ttimeToLive=30;\n\t};\n"
-                                 "\tclass GP_S5M: Rocket57\n\t{\n\t\thit=120;\n\t\tindirectHit=220;\n\t\tindirectHitRange=5;\n\t};\n"
+                                 // (the S-5K: a shaped charge, 130 mm; the S-5M high explosive)
+                                 "\t\tsideAirFriction=0.12;\n\t\tmaxSpeed=620;\n\t\ttimeToLive=30;\n"
+                                 "\t\tshapedCharge=1;\n\t\tarmourPenetration=130;\n\t};\n"
+                                 "\tclass GP_S5M: Rocket57\n\t{\n\t\thit=120;\n\t\tindirectHit=220;\n\t\tindirectHitRange=5;\n"
+                                 "\t\tshapedCharge=0;\n\t\tarmourPenetration=8;\n\t\tblastPenetration=4;\n\t};\n"
                                  // the V-80's Vikhr: laser beam riding (flown on the sight
                                  // line as the Shturm is), fast (6 km in about 14 s, 10 km
                                  // in 28), two side nozzles, spinning and corkscrewing
-                                 "\tclass AT6: Hellfire\n\t{\n\t};\n"
+                                 // (the Shturm's 9M114: 560 mm; the Vikhr's tandem: 900)
+                                 "\tclass AT6: Hellfire\n\t{\n\t\tarmourPenetration=560;\n\t};\n"
                                  "\tclass GR_VikhrAmmo: AT6\n\t{\n\t\thit=900;\n\t\tthrust=296;\n\t\tthrustTime=2;\n"
                                  "\t\tsideAirFriction=0.0426;\n\t\ttimeToLive=35;\n\t\tmaxControlRange=10000;\n"
-                                 "\t\tflightSpin=5;\n\t\tcorkscrew=0.15;\n\t\tcorkscrewSpin=1.5;\n"
-                              << (GTowJets.empty() ? std::string() : "\t\tmodel=\"tow2\";\n" + GTowJets) << "\t};\n};\n";
+                                 "\t\tflightSpin=5;\n\t\tcorkscrew=0.15;\n\t\tcorkscrewSpin=1.5;\n\t\tarmourPenetration=900;\n"
+                              << (GTowJets.empty() ? std::string() : "\t\tmodel=\"tow2\";\n" + GTowJets) << "\t};\n"
+                              << ArmourPenetrationAmmo << "};\n";
                         // the selections the engine shows and hides on their own in the
                         // models the mod writes (MLODs: their sections split along them
                         // as they load, ShapeAdapter): the helicopters' still and blurred
                         // rotors (the Mi-24P's cannon barrels share the blades'
                         // texture), the TOW's clamp and rounds
+                        // an explosion's puffs, each now a whole fireball's sheet
+                        // (grfx.pbo: Unity Labs' Explosion01): long enough to burn
+                        // and darken, not to hang about as a field of little ones
+                        final << "class CfgCloudlets\n{\n\tclass Explosion\n\t{\n\t\tcloudletDuration=0.25;\n"
+                                 "\t\tcloudletFadeOut=0.55;\n\t};\n};\n";
                         final << "class CfgModels\n{\n\tclass Default\n\t{\n\t};\n";
-                        for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64d"})
+                        for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64d", "gr_ah64d_lb", "gr_ah1",
+                                                 "gr_oh58", "gr_uh60", "gr_uh60mg", "gr_mi17"})
                         {
+                            // (and its parts to break away: hidden as they go, Yev 11-22)
+                            std::string pieces;
+                            if (auto it = GPieceSelections.find(heli); it != GPieceSelections.end())
+                            {
+                                for (const std::string& p : it->second)
+                                {
+                                    pieces += ",\"" + p + "\"";
+                                }
+                            }
+                            // (the OH-58's front side windows not split off: their own
+                            // sections drawn ahead of the cockpit behind them, which
+                            // vanished through them; Yev 11-24)
+                            const bool glass = std::string(heli) != "gr_oh58";
                             final << "\tclass " << heli << ": Default\n\t{\n\t\tsections[]={\"velka vrtule staticka\","
-                                     "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\",\"zasleh\",\"l svetlo\",\"p svetlo\"};\n\t};\n";
+                                     "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\",\"zasleh\",\"l svetlo\",\"p svetlo\""
+                                  << (glass ? ",\"sklo predni p\",\"sklo predni l\"" : "") << pieces << "};\n\t};\n";
                         }
                         final << "\tclass tow: Default\n\t{\n\t\tsections[]={\"lock_open\",\"lock_closed\",\"load_round\","
                                  "\"fired_round\"};\n\t};\n"
@@ -24889,6 +27368,14 @@ void SetupMod(CLI::App& gr)
                             if (std::string(m1) == "gr_m1a1" ? GM1A1Built : GM1A2Built)
                             {
                                 final << "\tclass " << m1 << ": Default\n\t{\n\t\tsections[]={\"cislo\",\"grupa\",\"side\",\"sektor\",\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\",\"pruh\",\"ammobox\",\"round1\",\"round2\",\"round3\",\"round4\",\"round5\",\"round6\",\"round7\",\"round8\",\"round9\",\"round10\",\"round11\",\"round12\",\"round13\",\"round14\",\"round15\",\"round16\"};\n\t};\n";
+                            }
+                        }
+                        for (const char* hmmwv : {GHmmwvM2Built ? "gr_hmmwv_m2" : "", GHmmwvTowBuilt ? "gr_hmmwv_tow" : ""})
+                        {
+                            if (*hmmwv)
+                            {
+                                final << "\tclass " << hmmwv << ": Default\n\t{\n\t\tsections[]={\"clan\",\"l svetlo\","
+                                         "\"p svetlo\",\"zasleh\",\"zadni svetlo\",\"brzdove svetlo\"};\n\t};\n";
                             }
                         }
                         if (GM6Built)

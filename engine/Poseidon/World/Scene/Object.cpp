@@ -46,6 +46,10 @@
 #include <Poseidon/World/MapTypes.hpp>
 #include <Poseidon/World/Scene/ObjLine.hpp>
 #include <Poseidon/World/Terrain/Occlusion.hpp>
+#include <cstdio>
+#include <string>
+#include <unordered_map>
+#include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 
 namespace Poseidon
 {
@@ -1011,6 +1015,94 @@ int Object::GetComplexity(int level, const FrameBase& pos) const
     return nFaces;
 }
 
+namespace
+{
+// A sprite sheet of a puff's life (its texture named *_<columns>x<rows>.paa,
+// *_<columns>x<rows>_up.paa for a flame that stands up): its frames left to
+// right, top to bottom; a frame's height to its width
+struct Flipbook
+{
+    int cols = 1, rows = 1, frames = 1;
+    float aspect = 1;
+    bool upright = false;
+    bool streak = false; // (*_streak.paa: a spark, drawn along its flight)
+    bool own = false;    // (*_own.paa: in its own colours, a fireball's fire and smoke)
+    bool add = false;    // (*_add.paa: in its own colours, added to what is behind it: a fireball, a flash)
+    void Frame(int i, float uv[4]) const
+    {
+        const int c = i % cols, r = i / cols;
+        uv[0] = static_cast<float>(c) / cols;
+        uv[1] = static_cast<float>(r) / rows;
+        uv[2] = static_cast<float>(c + 1) / cols;
+        uv[3] = static_cast<float>(r + 1) / rows;
+    }
+};
+
+Flipbook FlipbookOf(Texture* texture)
+{
+    static std::unordered_map<const Texture*, Flipbook> known;
+    Flipbook book;
+    if (!texture)
+    {
+        return book;
+    }
+    if (const auto it = known.find(texture); it != known.end())
+    {
+        return it->second;
+    }
+    std::string name = texture->Name() ? texture->Name() : "";
+    for (char& ch : name)
+    {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    if (const size_t dot = name.rfind('.'); dot != std::string::npos)
+    {
+        name.resize(dot);
+    }
+    if (name.size() > 7 && name.compare(name.size() - 7, 7, "_streak") == 0)
+    {
+        book.streak = true;
+        known.emplace(texture, book);
+        return book;
+    }
+    if (name.size() > 4 && name.compare(name.size() - 4, 4, "_add") == 0)
+    {
+        book.add = true;
+        name.resize(name.size() - 4);
+    }
+    if (name.size() > 4 && name.compare(name.size() - 4, 4, "_own") == 0)
+    {
+        book.own = true;
+        name.resize(name.size() - 4);
+    }
+    if (name.size() > 3 && name.compare(name.size() - 3, 3, "_up") == 0)
+    {
+        book.upright = true;
+        name.resize(name.size() - 3);
+    }
+    int cols = 0, rows = 0;
+    const size_t us = name.rfind('_');
+    if (us != std::string::npos && std::sscanf(name.c_str() + us + 1, "%dx%d", &cols, &rows) == 2 && cols > 0 &&
+        rows > 0 && cols * rows > 1)
+    {
+        book.cols = cols;
+        book.rows = rows;
+        book.frames = cols * rows;
+        const int w = texture->AWidth(), h = texture->AHeight();
+        if (w > 0 && h > 0)
+        {
+            book.aspect = (static_cast<float>(h) / rows) / (static_cast<float>(w) / cols);
+        }
+    }
+    else
+    {
+        book.upright = false;
+    }
+    known.emplace(texture, book);
+    return book;
+}
+} // namespace
+
 void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
 {
     if (forceLOD == LOD_INVISIBLE)
@@ -1046,6 +1138,7 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
     }
 
     float size = Scale();
+    const float depth = posp.Z();
 
     Animate(forceLOD);
 
@@ -1129,11 +1222,24 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
         {
             colorI.SetA(1 - (1 - fog) * colorI.A());
         }
-        // FLIR: a sprite as bright as it is hot (flames white, smoke dark)
+        // FLIR: a sprite as bright as it is hot. Smoke and dust let the long
+        // waves through, but not all: a third as thick as by eye (Yev 11-22:
+        // they had all but vanished); a flame is opaque, white, flaring round it
+        bool flare = false;
         if (GEngine->ThermalScene())
         {
-            const float k = 0.3f + 0.7f * GEngine->HeatOf(ThermalHeat());
-            colorI = Color(k, k, k, colorI.A());
+            const float heat = GEngine->HeatOf(ThermalHeat());
+            const bool alphaFog = render::Has(specT.backend, render::Backend::IsAlphaFog);
+            if (heat < 0.5f)
+            {
+                const float k = 0.3f + 0.7f * heat;
+                colorI = Color(k, k, k, alphaFog ? colorI.A() * EffectTuning::ThermalSmokeOpacity : 1 - (1 - colorI.A()) * EffectTuning::ThermalSmokeOpacity);
+            }
+            else
+            {
+                colorI = Color(1, 1, 1, alphaFog ? std::min(colorI.A() * 2.5f + 0.3f, 1.0f) : colorI.A());
+                flare = alphaFog;
+            }
         }
         PackedColor color(colorI);
         // setup drawing
@@ -1143,7 +1249,153 @@ void Object::DrawDecal(int forceLOD, ClipFlags clipFlags, const FrameBase& pos)
         {
             return;
         }
-        GEngine->DrawDecal(posp, rhw, sizeX, sizeY, color, mip, special);
+        // (the flame's flare: a wide soft glow behind it, the sight's own
+        // bloom off the hot spot)
+        // (not a flipbook's: its whole sheet drawn large was a white square)
+        if (flare && !(DrawsAsPuff() && FlipbookOf(texture).frames > 1))
+        {
+            GEngine->DrawDecal(posp, rhw, sizeX * 2.8f, sizeY * 2.8f, PackedColor(Color(1, 1, 1, 0.22f)), mip, special);
+        }
+        static const bool flatPuffs = std::getenv("GP_FLAT_PUFFS") != nullptr; // (tests: as they were drawn before)
+        // (in a thermal sight too: its frame, not the whole sheet, a square)
+        if (DrawsAsPuff() && !flatPuffs)
+        {
+            // a flipbook (its texture named *_<columns>x<rows>[_up].paa: the
+            // Unity Labs and Kenney sheets): the frame for how far through its
+            // life the puff is, faded into the next so it billows, not steps
+            const Flipbook book = FlipbookOf(texture);
+            const float phase = std::clamp(FlipbookPhase(), 0.0f, 0.9999f);
+            // a spark: a thin streak from where it was a moment ago to where it
+            // is, glowing (added to what is behind it), its colour its heat
+            if (book.streak)
+            {
+                const Vector3 back =
+                    GScene->ScaledInvTransform() * (pos.Position() - ObjectSpeed() * 0.045f);
+                if (back.Z() > nearest)
+                {
+                    const float bx = project(0, 2) + project(0, 0) * back.X() / back.Z();
+                    const float by = project(1, 2) + project(1, 1) * back.Y() / back.Z();
+                    const float dx = (posp.X() - bx) * 0.5f, dy = (posp.Y() - by) * 0.5f;
+                    const float len = std::sqrt(dx * dx + dy * dy);
+                    Vector3 mid = posp;
+                    mid[0] = posp.X() - dx;
+                    mid[1] = posp.Y() - dy;
+                    const float halfLen = std::max(len + std::fabs(sizeY) * 0.5f, std::fabs(sizeY));
+                    const float angle = len > 0.01f ? std::atan2(-dx, dy) : 0.0f;
+                    Color c = colorI;
+                    c = Color(std::min(c.R() * 1.6f, 1.0f), std::min(c.G() * 1.6f, 1.0f), std::min(c.B() * 1.6f, 1.0f),
+                              c.A());
+                    GEngine->DrawSprite(mid, rhw, std::fabs(sizeX) * 0.45f, halfLen, angle, PackedColor(c),
+                                        PackedColor(c), mip, special | IsLight);
+                }
+                Deanimate(forceLOD);
+                return;
+            }
+            // a puff: turned its own way (by where it is kept, the same every
+            // frame), slowly turning as it drifts, one way or the other (a
+            // flame stands up)
+            const auto id = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(this) >> 4);
+            const float turn = static_cast<float>((id * 2654435761u) % 6283u) * 0.001f;
+            const float spin = (id & 1 ? 0.12f : -0.12f) * (0.5f + static_cast<float>((id >> 3) % 7u) * 0.1f);
+            float angle = book.upright ? 0.0f : turn + spin * Glob.time.toFloat();
+            // (a flame leaning its way, a muzzle's jet: turned on the screen as
+            // its lean shows from here)
+            if (Vector3 lean; book.upright && FlameLean(lean))
+            {
+                const Vector3 tip = GScene->ScaledInvTransform() * (pos.Position() + lean);
+                if (tip.Z() > nearest)
+                {
+                    const float tx = project(0, 2) + project(0, 0) * tip.X() / tip.Z();
+                    const float ty = project(1, 2) + project(1, 1) * tip.Y() / tip.Z();
+                    const float dx = tx - posp.X(), dy = ty - posp.Y();
+                    if (dx * dx + dy * dy > 1e-6f)
+                    {
+                        angle = std::atan2(dx, -dy);
+                    }
+                }
+            }
+            // (smoke swelling as it spreads, a puff half again its size by its end)
+            const float swell = book.frames > 1 && !book.upright && !book.own && !book.add ? 0.7f + 0.8f * phase : 1.0f;
+            sizeX *= swell;
+            const float halfY = sizeY * swell * book.aspect;
+            // (a flame's sheet added to what is behind it, a glow, not painted over it)
+            const int puffSpecial = book.upright || book.add ? (special | IsLight) : special;
+            // (a flame's sheet, a fireball's, in its own colours, as bright as the eye takes it)
+            // (not in a thermal sight: there its heat's colour, set above)
+            if ((book.upright || book.own || book.add) && !GEngine->ThermalScene())
+            {
+                const Color eye = GEngine->GetAccomodateEye();
+                colorI = Color(eye.R(), eye.G(), eye.B(), colorI.A());
+                if (book.add)
+                {
+                    // (a fireball, a flash: bright, but not blinding, a little see-through)
+                    const float left = std::max(1.0f - phase, 0.0f);
+                    colorI = Color(eye.R(), eye.G(), eye.B(), colorI.A() * 0.8f * left * std::sqrt(left)); // (gone as it burns out, no pale ghost)
+                }
+            }
+            // lit from above: its top as the sky lights it, its underside in its
+            // own shade (a flame as bright all over); less so at night, and less
+            // on a sheet already lit. Young smoke darker, greyer as it rises
+            // and thins; a hot puff glowing from below (the fire under it)
+            Color top = colorI, bottom = colorI;
+            if (mat != MSShining && !book.own && !book.add && !GEngine->ThermalScene())
+            {
+                const float day = 1.0f - std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
+                const float shade = book.frames > 1 ? 0.4f : 1.0f;
+                const float age = book.frames > 1 ? 0.82f + 0.18f * phase : 1.0f;
+                const float up = (1.0f + 0.14f * day * shade) * age, under = (1.0f - 0.34f * day * shade) * age;
+                top = Color(colorI.R() * up, colorI.G() * up, colorI.B() * up, colorI.A());
+                bottom = Color(colorI.R() * under, colorI.G() * under, colorI.B() * under, colorI.A());
+                const float glow = std::clamp(ThermalHeat(), 0.0f, 1.0f) * (0.5f + 0.5f * (1.0f - day));
+                if (glow > 0.01f)
+                {
+                    bottom = Color(bottom.R() + 0.9f * glow, bottom.G() + 0.38f * glow, bottom.B() + 0.1f * glow,
+                                   bottom.A());
+                    top = Color(top.R() + 0.35f * glow, top.G() + 0.15f * glow, top.B() + 0.04f * glow, top.A());
+                }
+            }
+            // and thinner as the camera comes into it, not a wall in its face
+            const bool alphaFog = render::Has(specT.backend, render::Backend::IsAlphaFog);
+            if (alphaFog)
+            {
+                const float closeFade = std::clamp((depth - nearest) / std::max(size * 1.5f, 0.1f), 0.0f, 1.0f);
+                top.SetA(top.A() * closeFade);
+                bottom.SetA(bottom.A() * closeFade);
+            }
+            if (book.frames <= 1)
+            {
+                GEngine->DrawSprite(posp, rhw, sizeX, halfY, angle, PackedColor(top), PackedColor(bottom), mip, puffSpecial);
+            }
+            else
+            {
+                const float f = phase * static_cast<float>(book.frames - 1);
+                const int i = std::min(static_cast<int>(f), book.frames - 1), j = std::min(i + 1, book.frames - 1);
+                const float blend = alphaFog ? f - static_cast<float>(i) : 0.0f;
+                float uvA[4], uvB[4];
+                book.Frame(i, uvA);
+                book.Frame(j, uvB);
+                // (the two frames' opacities adding up to the puff's: the
+                // first's share under, the next's over it)
+                Color topA = top, bottomA = bottom;
+                topA.SetA(top.A() * (1 - blend));
+                bottomA.SetA(bottom.A() * (1 - blend));
+                GEngine->DrawSprite(posp, rhw, sizeX, halfY, angle, PackedColor(topA), PackedColor(bottomA), mip, puffSpecial,
+                                    uvA);
+                if (blend > 0.02f)
+                {
+                    auto over = [blend](float a) { return std::min(a * blend / std::max(1 - a * (1 - blend), 0.05f), 1.0f); };
+                    Color topB = top, bottomB = bottom;
+                    topB.SetA(over(top.A()));
+                    bottomB.SetA(over(bottom.A()));
+                    GEngine->DrawSprite(posp, rhw, sizeX, halfY, angle, PackedColor(topB), PackedColor(bottomB), mip,
+                                        puffSpecial, uvB);
+                }
+            }
+        }
+        else
+        {
+            GEngine->DrawDecal(posp, rhw, sizeX, sizeY, color, mip, special);
+        }
     }
     Deanimate(forceLOD);
 }
@@ -1155,7 +1407,7 @@ struct OverlayNotWarm
     ~OverlayNotWarm() { GEngine->OverrideHeat(false); }
 };
 
-void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserveAspect4x3, bool selfLit)
+void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserveAspect4x3, bool selfLit, float scale)
 {
     const OverlayNotWarm notWarm;
     GEngine->ThermalNotWarm();
@@ -1210,7 +1462,7 @@ void Object::Draw2D(LODShape* lShape, int lod, PackedColor cColor, bool preserve
     // leave some out reserve
     float xCoef = Inv(xMax - xMin);
     float yCoef = (3.0 / 4) * Inv(yMax - yMin);
-    float coef = floatMax(xCoef, yCoef) * 1.02;
+    float coef = floatMax(xCoef, yCoef) * 1.02f * scale;
     float xAvg = (xMax + xMin) * 0.5;
     float yAvg = (yMax + yMin) * 0.5;
 
