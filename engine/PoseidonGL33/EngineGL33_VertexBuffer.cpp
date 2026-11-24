@@ -328,7 +328,10 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
     // `ApplyPipeline` path.
     UploadVSWorldMatrix(reinterpret_cast<const float*>(&d.world));
     {
-        const auto bump = d.textures[0].id ? _bumpByHandle.find(d.textures[0].id) : _bumpByHandle.end();
+        // (draws that carry no texture id — the landscape's sea and ground
+        // segments — keep the texture already bound: look that one up)
+        const unsigned int tex0 = d.textures[0].id ? d.textures[0].id : GL33Bind::BoundTex2D(0);
+        const auto bump = tex0 ? _bumpByHandle.find(tex0) : _bumpByHandle.end();
         BindBump(bump != _bumpByHandle.end() ? bump->second : BumpEntry{});
     }
     FlushPSConstants();
