@@ -317,7 +317,6 @@ __forceinline float Bilint(float y00, float y01, float y10, float y11, float xf,
     return y0z * (1 - xf) + y1z * xf;
 }
 
-static Vector3 WaterNormal(0, -1, 0);
 // The ground's height under a water vertex, for the shader's shore (foam,
 // lighter shallows): carried in the normal's x as height * kShoreCode
 // (clamped to -8..16 m, a tilt of under 5 degrees, which the water's own
@@ -329,6 +328,8 @@ static Vector3 ShoreWaterNormal(float terrainY)
 {
     return Vector3(std::clamp(terrainY, -8.0f, 16.0f) * kShoreCode, -1, 0);
 }
+// (open sea, segments with no land: as deep as the code goes)
+static const Vector3 DeepWaterNormal(-8.0f * kShoreCode, -1, 0);
 
 // const int WaterFlags = IsWater|SpecularTexture;
 
@@ -980,25 +981,25 @@ void Landscape::GenerateSegmentInto(LandSegment* seg, const LandBegEnd& rect, bo
                 }
 
                 bool reused;
-                int v10 = seg->_wTable.AddVertex(wPos[vo10], WaterNormal, ClipAll, zu0, xv0, wCandidates[vo10].Data(),
+                int v10 = seg->_wTable.AddVertex(wPos[vo10], DeepWaterNormal, ClipAll, zu0, xv0, wCandidates[vo10].Data(),
                                                  wCandidates[vo10].Size(), reused);
                 if (!reused)
                 {
                     wCandidates[vo10].AddUnique(v10);
                 }
-                int v00 = seg->_wTable.AddVertex(wPos[vo00], WaterNormal, ClipAll, zu0, xv1, wCandidates[vo00].Data(),
+                int v00 = seg->_wTable.AddVertex(wPos[vo00], DeepWaterNormal, ClipAll, zu0, xv1, wCandidates[vo00].Data(),
                                                  wCandidates[vo00].Size(), reused);
                 if (!reused)
                 {
                     wCandidates[vo00].AddUnique(v00);
                 }
-                int v01 = seg->_wTable.AddVertex(wPos[vo01], WaterNormal, ClipAll, zu1, xv0, wCandidates[vo01].Data(),
+                int v01 = seg->_wTable.AddVertex(wPos[vo01], DeepWaterNormal, ClipAll, zu1, xv0, wCandidates[vo01].Data(),
                                                  wCandidates[vo01].Size(), reused);
                 if (!reused)
                 {
                     wCandidates[vo01].AddUnique(v01);
                 }
-                int v11 = seg->_wTable.AddVertex(wPos[vo11], WaterNormal, ClipAll, zu1, xv1, wCandidates[vo11].Data(),
+                int v11 = seg->_wTable.AddVertex(wPos[vo11], DeepWaterNormal, ClipAll, zu1, xv1, wCandidates[vo11].Data(),
                                                  wCandidates[vo11].Size(), reused);
                 if (!reused)
                 {
