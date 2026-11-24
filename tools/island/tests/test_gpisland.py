@@ -1001,3 +1001,52 @@ class FinishTests(unittest.TestCase):
         slab = {(5, 5), (6, 5)}
         for o in isl.objects:
             self.assertNotIn((int(o.x // G), int(o.z // G)), slab)
+
+
+class FoundationTests(unittest.TestCase):
+    def _house(self):
+        from gpisland import catalogue as c
+
+        b = c.Building(r"data3d\dum01.p3d", "small house", 10.0, 8.0, 6.0, 1, 2, "house", "HouseX")
+        b.centre_y, b.foot_x0, b.foot_x1, b.foot_z0, b.foot_z1 = 3.0, -5.0, 5.0, -4.0, 4.0
+        return b
+
+    def test_building_on_a_slope_stands_on_its_highest_ground_with_a_foundation(self):
+        from gpisland import foundation
+
+        isl = wrp.Island.flat(64, 10.0)
+        for i in range(isl.grid):
+            for j in range(isl.grid):
+                isl.heights[j * isl.grid + i] = 10.0 + i  # rises 1 m per 50 m east
+        b = self._house()
+        o = wrp.WorldObject(1, b.model, ident(500.0, 0.0, 500.0))
+        o.matrix[10] = isl.height_at(500.0, 500.0, G) + b.centre_y  # where the game would drop it
+        isl.objects = [o]
+        out = foundation.seat(isl, Classifier(), {b.model.lower(): b}, G, set(), None)
+        top = isl.height_at(505.0, 500.0, G)  # its east (uphill) wall
+        self.assertAlmostEqual(o.y, top + 0.02 + b.centre_y, places=3)
+        self.assertEqual((out.buildings, out.with_foundation, out.sinking_after), (1, 1, 0))
+        base = next(f for f in isl.objects if f.name.startswith(foundation.MOD_PATH))
+        self.assertAlmostEqual(base.y, top + 0.02, places=3)
+        self.assertEqual((base.x, base.z), (o.x, o.z))
+        self.assertIn(base.name, foundation.keep_list(isl, Classifier(), {b.model.lower(): b}))
+
+    def test_flat_ground_needs_no_foundation(self):
+        from gpisland import foundation
+
+        isl = wrp.Island.flat(64, 10.0)
+        b = self._house()
+        isl.objects = [wrp.WorldObject(1, b.model, ident(500.0, 13.0, 500.0))]
+        out = foundation.seat(isl, Classifier(), {b.model.lower(): b}, G, set(), None)
+        self.assertEqual((out.with_foundation, len(isl.objects)), (0, 1))
+
+    def test_foundation_model_is_an_mlod_with_its_special_lods(self):
+        import struct
+
+        from gpisland import foundation, mlod
+
+        data = foundation.foundation_mlod(self._house())
+        self.assertEqual(data[:4], b"MLOD")
+        self.assertEqual(struct.unpack("<I", data[8:12])[0], 5)
+        self.assertEqual(data.count(b"SP3X"), 5)
+        self.assertTrue(data.endswith(struct.pack("<f", mlod.LOD_ROADWAY)))

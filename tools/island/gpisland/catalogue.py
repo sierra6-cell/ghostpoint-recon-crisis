@@ -70,6 +70,12 @@ class Building:
     # the model's bounding centre height: the game sets the model's own origin on the
     # ground, so this is how high a placed object's position is above it (nan: unknown)
     centre_y: float = float("nan")
+    # the ground floor's outline (model space, about the model's centre): its walls at the
+    # model's ground point, for a foundation under it (nan: unknown)
+    foot_x0: float = float("nan")
+    foot_x1: float = float("nan")
+    foot_z0: float = float("nan")
+    foot_z1: float = float("nan")
 
     @property
     def seat_offset(self) -> float:
@@ -242,6 +248,7 @@ def load(path: str | Path) -> dict[str, Building]:
             v["model"], v["role"], float(v["width"]), float(v["depth"]), float(v["height"]), int(v["entries"]),
             int(v["positions"]), v["class_property"], v["vehicle_class"], float(v["door_x"]), float(v["door_z"]),
             float(v.get("ground_offset", "nan")), float(v.get("centre_y", "nan")),
+            *(float(v.get(k, "nan")) for k in ("foot_x0", "foot_x1", "foot_z0", "foot_z1")),
         )
     return out
 
@@ -258,15 +265,26 @@ HEIGHT_FIX = {
 }
 
 
+FOOT_BELOW, FOOT_ABOVE = 0.6, 1.2  # the slice of a model taken as its ground floor
+
+
 def centres(items: dict[str, Building], read_model) -> int:
-    """Each model's bounding centre height, from `read_model(model) -> (x, y, z) | None`
-    (the game's own model reader). Returns models measured."""
+    """Each model's bounding centre height and ground floor outline, from
+    `read_model(model) -> ((x, y, z) centre, [(x, y, z), ...] first LOD points) | None`
+    (the game's own model reader; points about the centre). Returns models measured."""
     n = 0
     for name, b in items.items():
-        c = read_model(name)
-        if c is not None:
-            b.centre_y = round(float(c[1]), 3)
-            n += 1
+        got = read_model(name)
+        if got is None:
+            continue
+        c, points = got
+        b.centre_y = round(float(c[1]), 3)
+        ground = -b.centre_y  # the model's own ground point, about its centre
+        floor = [(x, z) for x, y, z in points if ground - FOOT_BELOW <= y <= ground + FOOT_ABOVE] or [(x, z) for x, _, z in points]
+        if floor:
+            b.foot_x0, b.foot_x1 = round(min(p[0] for p in floor), 3), round(max(p[0] for p in floor), 3)
+            b.foot_z0, b.foot_z1 = round(min(p[1] for p in floor), 3), round(max(p[1] for p in floor), 3)
+        n += 1
     return n
 
 

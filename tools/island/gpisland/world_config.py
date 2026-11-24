@@ -129,7 +129,7 @@ def _move_positions(cls: config.ConfigClass, blocks, changed: list[str], path: s
 
 
 def new_world_class(world_cls: config.ConfigClass, new_name: str, blocks, description: str, hamlets=(),
-                    city=None, capital: str | None = None) -> tuple[str, list[str]]:
+                    city=None, capital: str | None = None, keep: list[str] | None = None) -> tuple[str, list[str]]:
     """CfgWorlds text for the enlarged island: derives from the stock island and
     overrides its file name and whatever moved (every *Position entry, including
     Names, and the airfield taxi paths). A CfgWorldList entry puts it in the game's
@@ -168,7 +168,7 @@ def new_world_class(world_cls: config.ConfigClass, new_name: str, blocks, descri
     # catalogue.HEIGHT_FIX; the engine keeps their height only when they are listed)
     from .catalogue import HEIGHT_FIX
 
-    moved.entries["keepBuildingHeights"] = sorted(m for m, fix in HEIGHT_FIX.items() if fix > 0)
+    moved.entries["keepBuildingHeights"] = keep if keep is not None else sorted(m for m, fix in HEIGHT_FIX.items() if fix > 0)
     moved.entries["worldName"] = f"{new_name.lower()}.wrp"  # otherwise inherited: the stock island would load
     moved.entries["description"] = description
     root = config.ConfigClass("CfgWorlds")

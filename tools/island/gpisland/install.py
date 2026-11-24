@@ -28,6 +28,13 @@ def add_world(wrp: Path, mod: Path, name: str) -> Path:
     folder.mkdir(exist_ok=True)
     target = folder / f"{name}.wrp"
     shutil.copyfile(wrp, target)
+    # the foundation models the island names (gpisland/foundation.py), built next to it
+    models = wrp.parent / "islands" / "zaklady"
+    if models.is_dir():
+        dest = folder / "zaklady"
+        if dest.is_dir():
+            shutil.rmtree(dest)
+        shutil.copytree(models, dest)
     return target
 
 
