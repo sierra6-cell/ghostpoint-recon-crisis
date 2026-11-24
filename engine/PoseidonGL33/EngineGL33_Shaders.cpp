@@ -312,6 +312,17 @@ vec4 GpWater(vec4 col, vec3 worldRel, float sunVis, float shallow) {
         foam = smoothstep(0.88, 0.99, shallow) * smoothstep(0.35, 0.85, ripple * 0.6 + surge * 0.6);
         foam = max(foam, smoothstep(0.975, 1.0, shallow) * 0.85);
     }
+    // foam waves: broken lines of surf rolling in towards the beach over
+    // the shallows (one every 0.7 m of depth, from ~2.5 m deep inwards)
+    {
+        float d = 4.0 * (1.0 - shallow);
+        float zone = smoothstep(0.15, 0.5, d) * (1.0 - smoothstep(1.6, 2.6, d)) * (1.0 - smoothstep(150.0, 400.0, dist));
+        float roll = d * (6.2831853 / 0.7) + t * 0.9 + 0.8 * sin(dot(p, vec2(0.09, 0.07)));
+        float line = pow(max(sin(roll), 0.0), 6.0);
+        float broken = hasMaps > 0.5 ? smoothstep(0.25, 0.65, texture(waterFoam, p / 5.0 + vec2(-0.01, 0.011) * t).r)
+                                     : 0.5 + 0.5 * sin(p.x * 0.9 + t * 0.3) * sin(p.y * 1.1 - t * 0.2);
+        foam = max(foam, line * broken * zone * 0.8);
+    }
     vec3 foamCol = fogColor.rgb * 0.75 + skySunCol.rgb * 0.55 * skyToSun.w * (0.4 + 0.6 * sunVis);
     c = mix(c, foamCol, foam * 0.85);
     // the edge: the water fades out over its last 0.3 m of depth, so the
