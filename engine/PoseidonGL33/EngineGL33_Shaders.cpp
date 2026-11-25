@@ -21,12 +21,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <cstdio>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <future>
 #include <sstream>
 #include <map>
 #include <vector>
@@ -238,7 +240,10 @@ layout(std140) uniform SkyConstants {
     vec4 skyScreen; // 1/width, 1/height, viewport x, y (for the sea's refraction)
     vec4 skyRefr;   // 1 when the scene under the sea was copied this frame, 0, 0, 0
     vec4 skyTerr;   // 1/terrain grid (m), terrain size, 1/land cell (m), cells; 0 = no island maps
+    vec4 skyOcean;  // 1 when the ocean waves are on, whitecaps 0..1, significant wave height (m), 0
+    vec4 skyOceanL; // 1/size (m) of its three tiles, 0
 };
+uniform sampler2DArray oceanTex; // the sea's waves: slope x, z, whitecap, height per tile (unit 12)
 uniform sampler2D waterNrm;  // the sea's small-wave normal map (unit 5)
 uniform sampler2D waterFoam; // the shore's foam (unit 6)
 uniform sampler2D waterRefr; // the scene drawn before the sea, i.e. the sea floor (unit 8)
@@ -365,28 +370,45 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     shallow = clamp(shallow - (GpShoreShift(p, 4.0 * (1.0 - shallow)) + lap) / 4.0, 0.0, 1.0);
     float edgeShallow = clamp(1.0 - meshDepth / 4.0 - (GpShoreShift(p, meshDepth) + lap) / 4.0, 0.0, 1.0);
     vec2 slope = vec2(0.0);
-    const vec2 dirs[5] = vec2[5](vec2(0.80, 0.60), vec2(0.30, 0.95), vec2(0.97, -0.24), vec2(-0.45, 0.89), vec2(0.62, -0.78));
-    const float lens[5] = float[5](23.0, 9.0, 5.3, 2.9, 1.7);
-    const float amps[5] = float[5](0.15, 0.10, 0.06, 0.035, 0.02); // (long swell stronger, short chop calmer)
-    for (int i = 0; i < 5; i++) {
-        float k = 6.2831853 / lens[i];
-        float w = sqrt(9.81 * k);
-        // the short ones fade first with distance (they would only shimmer)
-        float keep = 1.0 - smoothstep(lens[i] * 25.0, lens[i] * 90.0, dist);
-        // (each swell comes and goes over the sea in slow patches, so the
-        // crests cross and break up instead of running in parallel stripes)
-        float patchy = 0.45 + 0.55 * sin(dot(p, vec2(0.0131, 0.0097) * float(i + 1)) + float(i) * 1.7 + t * 0.03)
-                                  * sin(dot(p, vec2(-0.0083, 0.0117)) * (1.0 + 0.3 * float(i)) + float(i) * 2.9);
-        // the crests bend: each swell runs over a gently warped sea (by up to
-        // half its length, over a few lengths), and is short-crested (it
-        // rises and falls along its own crest), so no long straight lines
-        float wf = k * 0.3;
-        vec2 q = p + lens[i] * 0.5 * vec2(sin(dot(p, vec2(0.83, 0.56) * wf) + float(i) * 1.3 + 0.05 * t),
-                                          sin(dot(p, vec2(-0.47, 0.88) * wf) + float(i) * 2.1 - 0.04 * t));
-        float crest = sin(dot(vec2(-dirs[i].y, dirs[i].x), q) * k * 0.35 + float(i) * 0.9);
-        crest = 0.15 + 0.85 * smoothstep(-0.3, 0.6, crest * (0.7 + 0.3 * sin(dot(q, dirs[i]) * k * 0.13 + float(i)))); // (crests in separate stretches)
-        float ph = dot(dirs[i], q) * k - w * t + 1.3 * sin(dot(p, vec2(0.021, -0.017)) + float(i));
-        slope += dirs[i] * (amps[i] * keep * crest * (0.55 + 0.45 * patchy) * cos(ph));
+    float whitecap = 0.0, crest = 0.0;
+    if (skyOcean.x > 0.5) {
+        // the simulated sea (UpdateOcean): three tiles, turned against each
+        // other so their repeats never line up; the smaller ones fade out
+        // with distance before they would only shimmer
+        const mat2 rot[3] = mat2[3](mat2(1.0, 0.0, 0.0, 1.0), mat2(0.866, 0.5, -0.5, 0.866), mat2(0.391, -0.921, 0.921, 0.391));
+        const vec2 fade[3] = vec2[3](vec2(4000.0, 9000.0), vec2(500.0, 1400.0), vec2(90.0, 300.0));
+        for (int i = 0; i < 3; i++) {
+            float keep = 1.0 - smoothstep(fade[i].x, fade[i].y, dist);
+            if (keep <= 0.0) continue;
+            vec4 o = texture(oceanTex, vec3(rot[i] * p * skyOceanL[i], float(i)));
+            slope += (transpose(rot[i]) * o.rg) * keep; // (back into the world's axes)
+            whitecap = max(whitecap, o.b * keep);
+            crest += o.a * keep;
+        }
+    } else {
+        const vec2 dirs[5] = vec2[5](vec2(0.80, 0.60), vec2(0.30, 0.95), vec2(0.97, -0.24), vec2(-0.45, 0.89), vec2(0.62, -0.78));
+        const float lens[5] = float[5](23.0, 9.0, 5.3, 2.9, 1.7);
+        const float amps[5] = float[5](0.15, 0.10, 0.06, 0.035, 0.02); // (long swell stronger, short chop calmer)
+        for (int i = 0; i < 5; i++) {
+            float k = 6.2831853 / lens[i];
+            float w = sqrt(9.81 * k);
+            // the short ones fade first with distance (they would only shimmer)
+            float keep = 1.0 - smoothstep(lens[i] * 25.0, lens[i] * 90.0, dist);
+            // (each swell comes and goes over the sea in slow patches, so the
+            // crests cross and break up instead of running in parallel stripes)
+            float patchy = 0.45 + 0.55 * sin(dot(p, vec2(0.0131, 0.0097) * float(i + 1)) + float(i) * 1.7 + t * 0.03)
+                                      * sin(dot(p, vec2(-0.0083, 0.0117)) * (1.0 + 0.3 * float(i)) + float(i) * 2.9);
+            // the crests bend: each swell runs over a gently warped sea (by up to
+            // half its length, over a few lengths), and is short-crested (it
+            // rises and falls along its own crest), so no long straight lines
+            float wf = k * 0.3;
+            vec2 q = p + lens[i] * 0.5 * vec2(sin(dot(p, vec2(0.83, 0.56) * wf) + float(i) * 1.3 + 0.05 * t),
+                                              sin(dot(p, vec2(-0.47, 0.88) * wf) + float(i) * 2.1 - 0.04 * t));
+            float crest = sin(dot(vec2(-dirs[i].y, dirs[i].x), q) * k * 0.35 + float(i) * 0.9);
+            crest = 0.15 + 0.85 * smoothstep(-0.3, 0.6, crest * (0.7 + 0.3 * sin(dot(q, dirs[i]) * k * 0.13 + float(i)))); // (crests in separate stretches)
+            float ph = dot(dirs[i], q) * k - w * t + 1.3 * sin(dot(p, vec2(0.021, -0.017)) + float(i));
+            slope += dirs[i] * (amps[i] * keep * crest * (0.55 + 0.45 * patchy) * cos(ph));
+        }
     }
     // the small waves: the normal map twice, at two sizes, drifting in
     // opposite directions so the ripples never just slide along
@@ -398,12 +420,13 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
         vec2 nA = texture(waterNrm, uvA).rg * 2.0 - 1.0;
         vec2 nB = texture(waterNrm, uvB).rg * 2.0 - 1.0;
         nB = mat2(0.6, 0.8, -0.8, 0.6) * nB; // (back into the world's axes)
-        slope += (nA * 0.16 + nB * 0.12) * smallKeep;
+        // (with the simulated sea it only adds the finest ripples)
+        slope += (nA * 0.16 + nB * 0.12) * smallKeep * (skyOcean.x > 0.5 ? 0.45 : 1.0);
         // and once much larger, slowly, out to the middle distance, to break
         // up the swells' regular pattern
         vec2 uvC = mat2(0.8, 0.6, -0.6, 0.8) * p / 31.0 + vec2(0.007, -0.005) * t;
         vec2 nC = mat2(0.8, -0.6, 0.6, 0.8) * (texture(waterNrm, uvC).rg * 2.0 - 1.0);
-        slope += nC * 0.10 * (1.0 - smoothstep(250.0, 650.0, dist));
+        slope += nC * 0.10 * (1.0 - smoothstep(250.0, 650.0, dist)) * (1.0 - skyOcean.x);
     }
     slope *= 1.0 - 0.5 * shallow; // (calmer in the shallows)
     vec3 n = normalize(vec3(-slope.x, 1.0, -slope.y));
@@ -425,6 +448,8 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     float glint = (pow(nh, e) * mix(5.0, 3.0, far) + pow(nh, e * 0.15) * 0.3) * skyToSun.w * (1.0 - 0.9 * skySunCol.w) * sunVis;
     // the shore: lighter, greener shallows and a band of moving foam along
     // the waterline (where the water meets the beach)
+    // light through the thin tops of the waves: the crests greener
+    body += light * vec3(0.015, 0.075, 0.065) * smoothstep(0.0, skyOcean.z * 0.5, crest) * skyOcean.x * (1.0 - far);
     body = mix(body, light * vec3(0.27, 0.45, 0.42), shallow * shallow);
     // refraction: in the shallows the sea floor shows through, bent by the
     // waves and fading with depth (red goes first, so it turns teal)
@@ -467,6 +492,12 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
         float broken = hasMaps > 0.5 ? smoothstep(0.25, 0.65, texture(waterFoam, p / 13.0 + vec2(-0.01, 0.011) * t).r)
                                      : 0.5 + 0.5 * sin(p.x * 0.9 + t * 0.3) * sin(p.y * 1.1 - t * 0.2);
         foam = max(foam, line * broken * zone * 0.8);
+    }
+    // whitecaps: the crests breaking out at sea, in a stronger wind (torn
+    // into streaks by the foam texture where it is loaded)
+    if (skyOcean.y > 0.0) {
+        float tear = hasMaps > 0.5 ? smoothstep(0.2, 0.7, texture(waterFoam, p / 6.0 + vec2(0.013, -0.009) * t).r) : 0.8;
+        foam = max(foam, smoothstep(0.1, 0.8, whitecap) * skyOcean.y * tear * (1.0 - 0.6 * shallow));
     }
     vec3 foamCol = fogColor.rgb * 0.75 + skySunCol.rgb * 0.55 * skyToSun.w * (0.4 + 0.6 * sunVis);
     c = mix(c, foamCol, foam * 0.85);
@@ -1599,6 +1630,9 @@ static void BindWaterSamplers(GLuint prog)
     const GLint terrC = glGetUniformLocation(prog, "terrCells");
     if (terrC >= 0)
         glUniform1i(terrC, 10);
+    const GLint ocean = glGetUniformLocation(prog, "oceanTex");
+    if (ocean >= 0)
+        glUniform1i(ocean, 12);
 }
 
 // Grass (EngineGL33_Grass.cpp): its own vertex shader with the lit pixel
@@ -1681,7 +1715,7 @@ void EngineGL33::InitVertexShaders()
 
     // the sky's constants (binding 3): all zero = the plain distance fog
     {
-        const float zero[28] = {};
+        const float zero[36] = {};
         glGenBuffers(1, &s_skyUBO);
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
@@ -3353,6 +3387,345 @@ void EngineGL33::BeginWaterDraws()
     _waterRefrPending = _waterRefrAllowed;
 }
 
+// The open sea's waves: an ocean simulated from a wind-sea spectrum
+// (Tessendorf's method), on the CPU, every frame. Three tiles of different
+// sizes (211, 47 and 9.3 m, each holding its own band of wave lengths, turned
+// against each other so their repeats never line up), each 64x64: the
+// surface's slope, whitecaps where the crests are steep enough to break
+// (where the choppy surface folds) and the height, into a texture array on
+// unit 12. The sea state follows the wind (and the weather): its strength
+// sets the waves' size and length, its direction the way they run. Waves
+// move at their real speeds (deep water). GHOSTPOINT_NO_OCEAN: the old waves.
+namespace
+{
+constexpr int kOceanN = 64;
+constexpr int kOceanCascades = 3;
+constexpr float kOceanL[kOceanCascades] = {211.0f, 47.0f, 9.3f};
+// each tile's band of wave numbers (rad/m): no wave is in two tiles
+constexpr float kOceanBand[kOceanCascades + 1] = {0.0f, 0.6f, 3.5f, 1e9f};
+
+using Cpx = std::complex<float>;
+
+void Fft64(Cpx* a, int stride)
+{
+    // in place, inverse (e^{+i}), unnormalised; radix 2 (plain float maths:
+    // std::complex multiplies call a slow NaN-checking routine)
+    static float tw[kOceanN][2];
+    static int rev[kOceanN];
+    static const bool init = [] {
+        for (int i = 0; i < kOceanN; i++)
+        {
+            tw[i][0] = std::cos(6.2831853f * i / kOceanN), tw[i][1] = std::sin(6.2831853f * i / kOceanN);
+            int r = 0;
+            for (int b = 1, v = i; b < kOceanN; b <<= 1, v >>= 1)
+                r = (r << 1) | (v & 1);
+            rev[i] = r;
+        }
+        return true;
+    }();
+    (void)init;
+    float re[kOceanN], im[kOceanN];
+    for (int i = 0; i < kOceanN; i++)
+    {
+        const Cpx& z = a[rev[i] * stride];
+        re[i] = z.real(), im[i] = z.imag();
+    }
+    for (int len = 2, step = kOceanN / 2; len <= kOceanN; len <<= 1, step >>= 1)
+    {
+        const int half = len / 2;
+        for (int i = 0; i < kOceanN; i += len)
+            for (int j = 0; j < half; j++)
+            {
+                const float wr = tw[j * step][0], wi = tw[j * step][1];
+                const int p = i + j, q = p + half;
+                const float tr = re[q] * wr - im[q] * wi, ti = re[q] * wi + im[q] * wr;
+                re[q] = re[p] - tr, im[q] = im[p] - ti;
+                re[p] += tr, im[p] += ti;
+            }
+    }
+    for (int i = 0; i < kOceanN; i++)
+        a[i * stride] = Cpx(re[i], im[i]);
+}
+
+void Fft2D(Cpx* a)
+{
+    for (int r = 0; r < kOceanN; r++)
+        Fft64(a + r * kOceanN, 1);
+    for (int c = 0; c < kOceanN; c++)
+        Fft64(a + c, kOceanN);
+}
+
+struct OceanState
+{
+    void* context = nullptr;
+    GLuint tex = 0;
+    bool failed = false;
+    // per tile: the fixed random pairs, the spectrum's amplitudes for the
+    // present wind (h0(k) and conj(h0(-k)))
+    std::vector<Cpx> gauss[kOceanCascades];
+    std::vector<Cpx> h0[kOceanCascades], h0mc[kOceanCascades];
+    float builtWind = -1.0f, builtDirX = 0.0f, builtDirZ = 0.0f;
+    float hs = 0.5f; // significant wave height (m)
+    std::vector<uint16_t> texels;
+    std::future<void> job; // the next frame's sea, being worked out
+    float ubo[8] = {};
+};
+OceanState s_ocean;
+
+// wave number of FFT index n (natural FFT order: 0..N/2-1, then the negative ones)
+inline float OceanK(int n, float L)
+{
+    return 6.2831853f * static_cast<float>(n < kOceanN / 2 ? n : n - kOceanN) / L;
+}
+
+void OceanBuildSpectrum(float wind, float dirX, float dirZ)
+{
+    const float g = 9.81f;
+    const float Lw = wind * wind / g; // the largest waves this wind raises
+    double slopeVar = 0.0, heightVar = 0.0;
+    for (int c = 0; c < kOceanCascades; c++)
+    {
+        const float L = kOceanL[c];
+        const float dk = 6.2831853f / L;
+        auto& gs = s_ocean.gauss[c];
+        if (gs.empty())
+        {
+            // fixed per run: the same sea, only its state changes with the wind
+            uint32_t seed = 0x9E3779B9u * static_cast<uint32_t>(c + 1);
+            auto rnd = [&seed] {
+                seed = seed * 1664525u + 1013904223u;
+                return (static_cast<float>(seed >> 8) + 0.5f) / 16777216.0f;
+            };
+            gs.resize(kOceanN * kOceanN);
+            for (Cpx& z : gs)
+            {
+                const float r = std::sqrt(-2.0f * std::log(rnd())), a = 6.2831853f * rnd();
+                z = Cpx(r * std::cos(a), r * std::sin(a)) * 0.70710678f;
+            }
+        }
+        auto amp = [&](float kx, float kz) {
+            const float k = std::sqrt(kx * kx + kz * kz);
+            if (k < 1e-6f || k < kOceanBand[c] || k >= kOceanBand[c + 1])
+                return 0.0f;
+            // Phillips spectrum: k^-4 with the long cut-off this wind sets,
+            // small ripples left to the normal map; most of it downwind, a
+            // little across and against it (so crests stay short and broken)
+            const float c2 = (kx * dirX + kz * dirZ) / k;
+            const float spread = 0.75f * std::pow(std::max(c2, 0.0f), 4.0f) + 0.2f * c2 * c2 + 0.05f;
+            const float P = std::exp(-1.0f / (k * k * Lw * Lw)) / (k * k * k * k) * spread *
+                            std::exp(-k * k * 0.0004f);
+            return std::sqrt(P * 0.5f) * dk; // (relative; scaled to the wind below)
+        };
+        auto& h = s_ocean.h0[c];
+        auto& hm = s_ocean.h0mc[c];
+        h.resize(kOceanN * kOceanN);
+        hm.resize(kOceanN * kOceanN);
+        for (int z = 0; z < kOceanN; z++)
+            for (int x = 0; x < kOceanN; x++)
+            {
+                const float kx = OceanK(x, L), kz = OceanK(z, L);
+                const int i = z * kOceanN + x;
+                const int mx = (kOceanN - x) % kOceanN, mz = (kOceanN - z) % kOceanN;
+                h[i] = gs[i] * amp(kx, kz);
+                hm[i] = std::conj(gs[mz * kOceanN + mx] * amp(-kx, -kz));
+                const double a2 = std::norm(h[i]) + std::norm(hm[i]);
+                slopeVar += a2 * (kx * kx + kz * kz);
+                heightVar += a2;
+            }
+    }
+    // scaled so the slopes match the sea's measured roughness for this wind
+    // (Cox and Munk: mean square slope 0.003 + 0.00512 x wind, of which the
+    // smallest ripples, in the normal map, take a third)
+    const double target = (0.003 + 0.00512 * wind) * 0.67;
+    const float scale = slopeVar > 0 ? static_cast<float>(std::sqrt(target / slopeVar)) : 0.0f;
+    for (int c = 0; c < kOceanCascades; c++)
+    {
+        for (Cpx& z : s_ocean.h0[c])
+            z *= scale;
+        for (Cpx& z : s_ocean.h0mc[c])
+            z *= scale;
+    }
+    s_ocean.hs = 4.0f * static_cast<float>(std::sqrt(heightVar)) * scale;
+    s_ocean.builtWind = wind, s_ocean.builtDirX = dirX, s_ocean.builtDirZ = dirZ;
+}
+
+uint16_t ToHalf(float f)
+{
+    uint32_t x;
+    std::memcpy(&x, &f, 4);
+    const uint32_t sign = (x >> 16) & 0x8000u;
+    int e = static_cast<int>((x >> 23) & 0xff) - 127 + 15;
+    uint32_t m = x & 0x7fffffu;
+    if (e <= 0)
+        return static_cast<uint16_t>(sign);
+    if (e >= 31)
+        return static_cast<uint16_t>(sign | 0x7bffu);
+    return static_cast<uint16_t>(sign | (static_cast<uint32_t>(e) << 10) | (m >> 13));
+}
+
+// The sea at time t into s_ocean.texels (on a worker thread, see UpdateOcean)
+void OceanSimulate(float wind, float dirX, float dirZ, float t)
+{
+    if (std::fabs(wind - s_ocean.builtWind) > 0.02f * wind || dirX * s_ocean.builtDirX + dirZ * s_ocean.builtDirZ < 0.999f)
+        OceanBuildSpectrum(wind, dirX, dirZ);
+
+    // the sea at time t: three fields per tile (slopes, choppy derivatives, height)
+    static std::vector<Cpx> fs, fd, fh;
+    fs.resize(kOceanN * kOceanN), fd.resize(kOceanN * kOceanN), fh.resize(kOceanN * kOceanN);
+    auto& tx = s_ocean.texels;
+    tx.resize(static_cast<size_t>(kOceanN) * kOceanN * 4 * kOceanCascades);
+    const float chop = 1.0f;
+    for (int c = 0; c < kOceanCascades; c++)
+    {
+        const float L = kOceanL[c];
+        const auto& h0 = s_ocean.h0[c];
+        const auto& hm = s_ocean.h0mc[c];
+        for (int z = 0; z < kOceanN; z++)
+            for (int x = 0; x < kOceanN; x++)
+            {
+                const int i = z * kOceanN + x;
+                const float kx = OceanK(x, L), kz = OceanK(z, L);
+                const float k = std::sqrt(kx * kx + kz * kz);
+                if (h0[i] == Cpx(0.0f, 0.0f) && hm[i] == Cpx(0.0f, 0.0f))
+                {
+                    fs[i] = fd[i] = fh[i] = Cpx(0.0f, 0.0f); // (outside this tile's band)
+                    continue;
+                }
+                const float w = std::sqrt(9.81f * k) * t;
+                // (e^{-iwt} on h0: its waves run along k, i.e. downwind)
+                const float cw = std::cos(w), sw = std::sin(w);
+                const float hr = h0[i].real() * cw + h0[i].imag() * sw + hm[i].real() * cw - hm[i].imag() * sw;
+                const float hi = h0[i].imag() * cw - h0[i].real() * sw + hm[i].imag() * cw + hm[i].real() * sw;
+                const float ik = k > 1e-6f ? 1.0f / k : 0.0f;
+                // slope x + i slope z = i kx h - kz h
+                fs[i] = Cpx(-kx * hi - kz * hr, kx * hr - kz * hi);
+                // Dxx + i Dzz
+                const float a = kx * kx * ik, b = kz * kz * ik;
+                fd[i] = Cpx(a * hr - b * hi, a * hi + b * hr);
+                // Dxz + i height
+                const float d = kx * kz * ik;
+                fh[i] = Cpx(d * hr - hi, d * hi + hr);
+            }
+        Fft2D(fs.data());
+        Fft2D(fd.data());
+        Fft2D(fh.data());
+        uint16_t* out = tx.data() + static_cast<size_t>(c) * kOceanN * kOceanN * 4;
+        // where the choppy surface folds over most (its Jacobian lowest) the
+        // crests break: as much of the sea as is seen white at this wind
+        // (Monahan: 3.84e-6 x wind^3.41, doubled to read from a distance)
+        static float J[kOceanN * kOceanN];
+        double sum = 0.0, sum2 = 0.0;
+        for (int i = 0; i < kOceanN * kOceanN; i++)
+        {
+            const float dxx = fd[i].real(), dzz = fd[i].imag(), dxz = fh[i].real();
+            J[i] = (1.0f - chop * dxx) * (1.0f - chop * dzz) - chop * chop * dxz * dxz;
+            sum += J[i], sum2 += J[i] * J[i];
+        }
+        const float mean = static_cast<float>(sum / (kOceanN * kOceanN));
+        const float sigma = std::sqrt(std::max(static_cast<float>(sum2 / (kOceanN * kOceanN)) - mean * mean, 1e-8f));
+        const float cover = std::clamp(2.0f * 3.84e-6f * std::pow(wind, 3.41f), 1e-5f, 0.1f);
+        const float tq = std::sqrt(-2.0f * std::log(cover)); // (normal quantile, Abramowitz and Stegun)
+        const float zq = tq - (2.515517f + 0.802853f * tq + 0.010328f * tq * tq) /
+                                  (1.0f + 1.432788f * tq + 0.189269f * tq * tq + 0.001308f * tq * tq * tq);
+        const float jt = mean - zq * sigma, jw = 0.6f * sigma;
+        for (int i = 0; i < kOceanN * kOceanN; i++)
+        {
+            const float foam = std::clamp((jt + jw - J[i]) / (2.0f * jw), 0.0f, 1.0f);
+            out[i * 4 + 0] = ToHalf(fs[i].real());
+            out[i * 4 + 1] = ToHalf(fs[i].imag());
+            out[i * 4 + 2] = ToHalf(foam);
+            out[i * 4 + 3] = ToHalf(fh[i].imag());
+        }
+    }
+
+}
+
+// Advances the sea to time t and uploads it; returns the shaders' skyOcean
+// constants (on, whitecaps, significant height, 0; 1/tile sizes, 0), all 0 = off.
+const float* UpdateOcean(void* context, float windX, float windZ, float overcast, float t)
+{
+    static const bool envOff = std::getenv("GHOSTPOINT_NO_OCEAN") != nullptr;
+    static float windOverride = -1.0f;
+    static const bool windRead = [] {
+        if (const char* e = std::getenv("GHOSTPOINT_SEA_WIND"))
+            windOverride = static_cast<float>(std::atof(e));
+        return true;
+    }();
+    (void)windRead;
+    static const float zero[8] = {};
+    if (s_ocean.context != context)
+    {
+        if (s_ocean.job.valid())
+            s_ocean.job.wait();
+        s_ocean.context = context;
+        s_ocean.tex = 0;
+        s_ocean.failed = false;
+    }
+    if (envOff || s_ocean.failed)
+        return zero;
+    // (worked out on another thread during the frame before, for this frame's
+    // time; the first frame waits for it)
+    static float lastT = -1.0f;
+    auto& job = s_ocean.job;
+
+    // the wind at the sea: the game's (m/s), never quite calm, rougher under heavy cloud
+    float speed = std::sqrt(windX * windX + windZ * windZ);
+    float dirX = speed > 0.05f ? windX / speed : 0.8f, dirZ = speed > 0.05f ? windZ / speed : 0.6f;
+    float wind = std::clamp(speed + 4.0f * overcast * overcast, 2.0f, 14.0f);
+    if (windOverride >= 0.0f)
+        wind = std::clamp(windOverride, 0.5f, 25.0f);
+    if (!job.valid())
+        job = std::async(std::launch::async, OceanSimulate, wind, dirX, dirZ, t);
+    job.wait();
+    job.get();
+    const float simWind = wind;
+    const auto& tx = s_ocean.texels;
+    GL33Bind::ActiveUnit(0);
+    glActiveTexture(GL_TEXTURE12);
+    if (!s_ocean.tex)
+    {
+        glGenTextures(1, &s_ocean.tex);
+        glBindTexture(GL_TEXTURE_2D_ARRAY, s_ocean.tex);
+        glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA16F, kOceanN, kOceanN, kOceanCascades, 0, GL_RGBA, GL_HALF_FLOAT,
+                     tx.data());
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        if (glGetError() != GL_NO_ERROR)
+        {
+            LOG_ERROR(Graphics, "GL33: ocean wave texture failed; the old waves");
+            s_ocean.failed = true;
+            glActiveTexture(GL_TEXTURE0);
+            return zero;
+        }
+        LOG_INFO(Graphics, "GL33: ocean waves on (wind {:.1f} m/s, significant height {:.2f} m)", simWind, s_ocean.hs);
+    }
+    else
+    {
+        glBindTexture(GL_TEXTURE_2D_ARRAY, s_ocean.tex);
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, 0, kOceanN, kOceanN, kOceanCascades, GL_RGBA, GL_HALF_FLOAT,
+                        tx.data());
+    }
+    glGenerateMipmap(GL_TEXTURE_2D_ARRAY);
+    glActiveTexture(GL_TEXTURE0);
+    // and the next frame's, meanwhile
+    const float dt = lastT < 0.0f ? 1.0f / 60.0f : std::clamp(t - lastT, 0.0f, 0.1f);
+    lastT = t;
+    job = std::async(std::launch::async, OceanSimulate, wind, dirX, dirZ, t + dt);
+
+    float* u = s_ocean.ubo;
+    u[0] = 1.0f;
+    u[1] = std::clamp((wind - 3.0f) / 3.0f, 0.0f, 1.0f); // whitecaps from a gentle breeze (Beaufort 3) up
+    u[2] = std::max(s_ocean.hs, 0.05f);
+    u[3] = 0.0f;
+    for (int c = 0; c < kOceanCascades; c++)
+        u[4 + c] = 1.0f / kOceanL[c];
+    u[7] = 0.0f;
+    return u;
+}
+} // namespace
+
 bool EngineGL33::DrawSkyBackground()
 {
     static const bool stockSkyEnv = std::getenv("GHOSTPOINT_STOCK_SKY") != nullptr;
@@ -3388,6 +3761,13 @@ bool EngineGL33::DrawSkyBackground()
         const float* terr = UpdateTerrainMaps(_glContext);
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferSubData(GL_UNIFORM_BUFFER, 24 * sizeof(float), 4 * sizeof(float), terr);
+        // (the open sea's waves for this moment, from the wind)
+        {
+            const Vector3 wind = GLandscape ? GLandscape->GetWind() : Vector3(0, 0, 0);
+            const float* ocean = UpdateOcean(_glContext, wind.X(), wind.Z(), overcast, Glob.time.toFloat());
+            glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+            glBufferSubData(GL_UNIFORM_BUFFER, 28 * sizeof(float), 8 * sizeof(float), ocean);
+        }
         _waterRefrPending = false;
         _waterRefrAllowed = !stockSky;
     }
