@@ -402,6 +402,20 @@ void Scene::DrawRain()
             near.Add(l);
         }
         f.lights = &near;
+        static const bool dbgRain = std::getenv("GPDBG_RAIN") != nullptr;
+        static float dbgNext = 0;
+        if (dbgRain && Glob.time.toFloat() >= dbgNext)
+        {
+            dbgNext = Glob.time.toFloat() + 2.0f;
+            for (int i = 0; i < near.Size() && i < 10; i++)
+            {
+                LightDescription d;
+                near[i]->GetDescription(d);
+                LOG_INFO(Graphics, "GPDBG rain light {}: type {} at {:.1f} m, start {:.1f}, diffuse {:.2f} {:.2f} {:.2f}, day {:.2f}",
+                         i, static_cast<int>(d.type), std::sqrt(near[i]->SquareDistance(camPos)), d.startAtten,
+                         d.diffuse.R(), d.diffuse.G(), d.diffuse.B(), near[i]->DayStrength());
+            }
+        }
         GEngine->FlushQueues();
         if (GEngine->DrawRain(f))
         {
@@ -432,9 +446,11 @@ void Scene::DrawRain()
 void Scene::ObjectsDrawn()
 {
     // release all references
-    DrawRain();
-
+    // (rain after the smoke and other see-through things: drops in front of
+    // a burning wreck's smoke were hidden behind it)
     DrawObjectsAndShadowsPass3();
+
+    DrawRain();
 
     // clear working list
     _drawMergers.Resize(0);
