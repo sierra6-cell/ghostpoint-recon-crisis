@@ -196,13 +196,14 @@ void main() {
     if (uWashK.x > 0.0) {
         vec2 away = p.xz - uWash.xz;
         float d = length(away);
-        float reach = uWash.w;
-        if (d < reach * 1.3) {
-            float nearW = (1.0 - smoothstep(reach * 0.25, reach * 1.3, d)) * min(uWashK.x, 1.5);
-            float ring = 0.55 + 0.45 * sin(d * 0.9 - time * 7.0 + 1.3 * sin(phase));
-            offset += (away / max(d, 0.3)) * (nearW * ring * bh * 0.9 * bend);
-            offset += across * (nearW * bh * 0.12 * sin(time * 23.0 + phase * 3.0) * bend);
-            press = max(press, nearW * 0.5 * (1.0 - smoothstep(0.0, reach * 0.5, d)));
+        // (grass feels it out to about two rotor diameters, further than the trees)
+        float reach = uWash.w * 2.0;
+        if (d < reach) {
+            float nearW = (1.0 - smoothstep(reach * 0.2, reach, d)) * min(uWashK.x * 1.2, 1.5);
+            float ring = 0.5 + 0.5 * sin(d * 0.9 - time * 7.0 + 1.3 * sin(phase));
+            offset += (away / max(d, 0.3)) * (nearW * (0.45 + 0.55 * ring) * bh * 1.1 * bend);
+            offset += across * (nearW * bh * 0.15 * sin(time * 23.0 + phase * 3.0) * bend);
+            press = max(press, nearW * 0.7 * (1.0 - smoothstep(0.0, reach * 0.6, d)));
         }
     }
     float sideW = halfW * pow(1.0 - t, 0.8);
@@ -536,6 +537,16 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
         glUniform4f(s_grass.locWash, d.x - _frameState.cameraPos[0], d.y - _frameState.cameraPos[1],
                     d.z - _frameState.cameraPos[2], std::max(d.reach, 1.0f));
         glUniform4f(s_grass.locWashK, blowing ? d.throwTop : 0.0f, 0, 0, 0);
+        static const bool dbgWash = std::getenv("GPDBG_WASH") != nullptr;
+        static float dbgNext = 0;
+        if (dbgWash && _swayScene[2] >= dbgNext)
+        {
+            dbgNext = _swayScene[2] + 1.0f;
+            LOG_INFO(Graphics, "GPDBG wash: blowing {} push {:.2f} reach {:.1f} at {:.1f} m from camera, age {:.2f}",
+                     blowing, d.throwTop, d.reach,
+                     std::sqrt(Square(d.x - _frameState.cameraPos[0]) + Square(d.z - _frameState.cameraPos[2])),
+                     _swayScene[2] - d.time);
+        }
     }
 
     // opaque, both faces, depth-tested and written
