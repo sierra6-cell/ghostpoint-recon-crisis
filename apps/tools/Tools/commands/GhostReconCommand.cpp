@@ -25954,6 +25954,21 @@ void SetupMod(CLI::App& gr)
                                                         ReadStockAnimation(stockDir / "klek.rtm"), rig, free);
                                 legs = &kneel;
                             }
+                            // (the Fagot's gunner lies prone behind the launcher, Yev
+                            // 11-25: the whole body the stock prone idle's, leh.rtm, his
+                            // arms brought to the launcher's handles; its sight's eyepiece
+                            // low, the 9Sh119 a periscope)
+                            const GR::RtmAnimation* upperBody = &gun->second;
+                            GR::RtmAnimation prone;
+                            if (eg.plan == &GFagot && ocular && fs::exists(stockDir / "leh.rtm"))
+                            {
+                                GR::WeaponPlacement free;
+                                free.rifleInHands = false;
+                                prone = GR::RetargetRtm(skeleton, GR::CharacterScale,
+                                                        ReadStockAnimation(stockDir / "leh.rtm"), rig, free);
+                                legs = &prone;
+                                upperBody = &prone;
+                            }
                             if (const auto r = emptyAt("tow_gripright"), l = emptyAt("tow_gripleft"); r && l)
                             {
                                 right = Add(*r, GR::Vec3{0, 0.02f, 0.08f});
@@ -25978,19 +25993,19 @@ void SetupMod(CLI::App& gr)
                             GR::Vec3 drop, reached;
                             std::array<GR::Vec3, 2> wrists{};
                             SeatedM2Gunner(
-                                skeleton, gun->second, *legs, [](bool, const GR::Vec3&) { return GR::Vec3{}; },
+                                skeleton, *upperBody, *legs, [](bool, const GR::Vec3&) { return GR::Vec3{}; },
                                 drop, reached, &wrists);
                             GR::Vec3 seat{seat0.x - drop.x, seat0.y, 0};
                             // (the TOW's: his upper body, and his eye, beside the launcher at
                             // the ocular)
-                            if (legs == &kneel)
+                            if (legs == &kneel || legs == &prone)
                             {
                                 seat.x = ocular->x - drop.x;
                             }
                             // (neither hand more than 0.12 m further forward than he holds it)
                             seat.z = std::min(right->z - wrists[0].z, left->z - wrists[1].z) + 0.12f;
                             auto pose = SeatedM2Gunner(
-                                skeleton, gun->second, *legs,
+                                skeleton, *upperBody, *legs,
                                 [&](bool r, const GR::Vec3&)
                                 { return Sub(r ? *right : *left, Add(seat, wrists[r ? 0 : 1])); },
                                 drop, reached);
@@ -26003,7 +26018,7 @@ void SetupMod(CLI::App& gr)
                                 seat.x += by.x;
                                 seat.z += by.z;
                                 pose = SeatedM2Gunner(
-                                    skeleton, gun->second, *legs,
+                                    skeleton, *upperBody, *legs,
                                     [&](bool r, const GR::Vec3&)
                                     { return Sub(r ? *right : *left, Add(seat, wrists[r ? 0 : 1])); },
                                     drop, reached);
