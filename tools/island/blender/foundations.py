@@ -232,15 +232,23 @@ def _added_to_building(reader, model: str, tmp: str):
     if not pts or not bm.verts:
         bm.free()
         return None
-    # the blend has the model lifted so its ground point is at 0: measure the lift at the
-    # roof, which an added staircase does not change
-    lift = max(v.co.z for v in bm.verts) - max(p[1] for p in pts)
-    key = lambda co: (round(co[0], 1), round(co[1], 1), round(co[2], 1))
-    stock = {frozenset(key((pts[i][0], pts[i][2], pts[i][1] + lift)) for i in f) for f in faces}
-    bmesh.ops.triangulate(bm, faces=bm.faces[:])
-    # faces of the game's model, and anything wholly above the base (a roof vertex a hair
-    # off is not a foundation): what is left was added for the foundation
-    old = [f for f in bm.faces if frozenset(key(v.co) for v in f.verts) in stock or min(v.co.z for v in f.verts) > 0.3]
+    # The prepared blend holds the game model's vertices in the model's own order (vertex i
+    # is model vertex i, lifted so the ground point is at 0) and its faces likewise. A face
+    # is the model's own if its vertex numbers make one of the model's faces and none of
+    # those vertices moved; anything else was added or changed by hand. Vertices added in
+    # Blender come after the model's.
+    import statistics
+
+    bm.verts.ensure_lookup_table()
+    n = min(len(pts), len(bm.verts))
+    lift = statistics.median(bm.verts[i].co.z - pts[i][1] for i in range(n))
+    moved = {i for i in range(n)
+             if abs(bm.verts[i].co.x - pts[i][0]) > 0.001 or abs(bm.verts[i].co.y - pts[i][2]) > 0.001
+             or abs(bm.verts[i].co.z - pts[i][1] - lift) > 0.001}
+    stock = {frozenset(f) for f in faces}
+    bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
+    old = [f for f in bm.faces
+           if frozenset(v.index for v in f.verts) in stock and not any(v.index in moved for v in f.verts)]
     if len(old) == len(bm.faces):
         bm.free()
         return None
@@ -348,6 +356,11 @@ def export(folder: str, repo: str) -> None:
                     u, v = loop[uv].uv if uv else (0.0, 0.0)
                     verts.append((index[loop.vert.index], ni, u, 1.0 - v))
                 visual.faces.append((tex, verts))
+                # and its back: hand-made faces may be wound either way (copied from a house,
+                # extruded, flipped), and a face seen from its back is not drawn at all
+                visual.normals.append((n.x, n.z, n.y))
+                bi = len(visual.normals) - 1
+                visual.faces.append((tex, [(p, bi, u, w) for p, _, u, w in reversed(verts)]))
                 if n.z > 0.7:  # walkable
                     road.points += [visual.points[index[l.vert.index]] for l in f.loops]
                     road.normals.append((0.0, -1.0, 0.0))
