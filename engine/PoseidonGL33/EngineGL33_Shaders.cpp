@@ -3438,6 +3438,10 @@ void EngineGL33::BeginWaterDraws()
 {
     // (all the ground is drawn by now: the first sea draw copies it)
     _waterRefrPending = _waterRefrAllowed;
+    // (and the near sea's grid goes in with the first of them: not with the
+    // sea floor's ground draws before, which share the sea's texture)
+    _seaGridPending = _seaGridArmed;
+    _seaGridArmed = false;
 }
 
 // The open sea's waves: an ocean simulated from a wind-sea spectrum
@@ -3939,7 +3943,8 @@ bool EngineGL33::DrawSkyBackground()
             const bool grid = !stockSky && ocean[0] > 0.5f && terr[1] > 0.5f && gridR > 0.0f;
             const float skyGrid[4] = {gridR, grid ? 1.0f : 0.0f, 0.0f, 0.0f};
             glBufferSubData(GL_UNIFORM_BUFFER, 36 * sizeof(float), 4 * sizeof(float), skyGrid);
-            _seaGridPending = grid;
+            _seaGridArmed = grid;
+            _seaGridPending = false; // (from the sea's own draws on: BeginWaterDraws)
         }
         _waterRefrPending = false;
         _waterRefrAllowed = !stockSky;
