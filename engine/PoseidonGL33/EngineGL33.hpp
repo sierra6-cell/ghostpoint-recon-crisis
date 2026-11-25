@@ -467,6 +467,7 @@ class EngineGL33 : public Engine
     // Scene grade: tone curve + soft glow on the 3D picture before the HUD
     // (EngineGL33_Shaders.cpp). Env GHOSTPOINT_NO_GRADE turns it off.
     void ApplySceneGrade() override;
+    void ApplyAmbientOcclusion() override;
     bool DrawSkyBackground() override;
     // the sea's refraction: the scene under the sea, copied before its first draw each frame
     void CopyWaterRefraction();

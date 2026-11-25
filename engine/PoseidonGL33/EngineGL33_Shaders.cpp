@@ -3629,6 +3629,292 @@ void EngineGL33::ApplySceneGrade()
     }
 }
 
+// ---------------------------------------------------------------------------
+// Ambient occlusion: once the opaque world and the grass are drawn (before the
+// alpha objects, smoke and the sea's surface effects), corners, the ground
+// under vehicles, where walls meet the ground and the foot of the grass are
+// darkened from the depth buffer. Half-size pass, then a depth-aware blur that
+// multiplies the picture. GHOSTPOINT_NO_AO turns it off; GHOSTPOINT_AO=
+// "radius,strength,fadeEnd" tunes it (metres, 0..1, metres).
+namespace
+{
+static const char* s_psAoGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D depthTex;
+uniform mat4 proj;
+uniform vec4 ao;     // radius (m), strength, fade start (m), fade end (m)
+uniform vec4 texel;  // 1/full width, 1/full height
+out vec4 fragColor;
+vec3 ViewPos(vec2 uv) {
+    float d = textureLod(depthTex, uv, 0.0).r;
+    float A = proj[2][2], B = proj[3][2], W2 = proj[2][3], W3 = proj[3][3];
+    float z = (B - d * W3) / (d * W2 - A);
+    float w = W2 * z + W3;
+    vec2 ndc = uv * 2.0 - 1.0;
+    return vec3((ndc.x * w - proj[2][0] * z) / proj[0][0], (ndc.y * w - proj[2][1] * z) / proj[1][1], z);
+}
+void main() {
+    float d = textureLod(depthTex, vUV, 0.0).r;
+    if (d >= 0.99999) { fragColor = vec4(1.0); return; } // sky
+    vec3 p = ViewPos(vUV);
+    float z = abs(p.z);
+    float fade = (1.0 - smoothstep(ao.z, ao.w, z)) * smoothstep(0.3, 1.2, z); // none on the weapon in hand
+    if (fade <= 0.0) { fragColor = vec4(1.0); return; }
+    // the surface's normal from the neighbours on the nearer side (no halo at edges)
+    vec3 px1 = ViewPos(vUV + vec2(texel.x, 0.0)), px0 = ViewPos(vUV - vec2(texel.x, 0.0));
+    vec3 py1 = ViewPos(vUV + vec2(0.0, texel.y)), py0 = ViewPos(vUV - vec2(0.0, texel.y));
+    vec3 dx = abs(px1.z - p.z) < abs(p.z - px0.z) ? px1 - p : p - px0;
+    vec3 dy = abs(py1.z - p.z) < abs(p.z - py0.z) ? py1 - p : p - py0;
+    vec3 n = normalize(cross(dx, dy));
+    if (dot(n, p) > 0.0) n = -n;
+    // a spiral of taps in a disc of the radius as seen at this depth, turned per pixel
+    float R = ao.x;
+    vec2 screenR = R * 0.5 * abs(vec2(proj[0][0], proj[1][1])) / z;
+    screenR *= min(1.0, 0.12 / screenR.x);
+    float ign = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    const int N = 12;
+    float occ = 0.0;
+    for (int i = 0; i < N; i++) {
+        float t = (float(i) + 0.5) / float(N);
+        float a = (float(i) * 2.39996 + ign * 6.28318);
+        vec2 off = vec2(cos(a), sin(a)) * screenR * sqrt(t);
+        vec3 v = ViewPos(vUV + off) - p;
+        float vv = dot(v, v);
+        float c = clamp(dot(v, n) * inversesqrt(vv + 1e-4) - 0.12, 0.0, 1.0);
+        occ += c * clamp(1.0 - vv / (R * R * 2.0), 0.0, 1.0);
+    }
+    float aoV = 1.0 - ao.y * fade * occ / float(N) * 1.6;
+    fragColor = vec4(clamp(aoV, 0.0, 1.0), z, 0.0, 1.0);
+}
+)";
+
+static const char* s_psAoApplyGLSL = R"(#version 330 core
+in vec2 vUV;
+uniform sampler2D aoTex;    // half size: r = occlusion, g = distance
+uniform sampler2D depthTex; // full size
+uniform mat4 proj;
+uniform vec4 texel;         // 1/half width, 1/half height
+out vec4 fragColor;
+void main() {
+    float d = textureLod(depthTex, vUV, 0.0).r;
+    if (d >= 0.99999) { fragColor = vec4(1.0); return; }
+    float A = proj[2][2], B = proj[3][2], W2 = proj[2][3], W3 = proj[3][3];
+    float z = abs((B - d * W3) / (d * W2 - A));
+    // 4x4 blur, only across what lies at about the same distance
+    float sum = 0.0, wsum = 0.0;
+    for (int y = -2; y < 2; y++)
+        for (int x = -2; x < 2; x++) {
+            vec2 s = textureLod(aoTex, vUV + (vec2(x, y) + 0.5) * texel.xy, 0.0).rg;
+            float w = 1.0 / (1e-3 + abs(s.g - z) / max(z, 0.5) * 40.0);
+            sum += s.r * w;
+            wsum += w;
+        }
+    float a = wsum > 0.0 ? sum / wsum : 1.0;
+    fragColor = vec4(vec3(a), 1.0);
+}
+)";
+
+GLuint s_aoProg[2] = {};
+GLint s_aoLoc[6] = {}; // ao: proj, ao, texel; apply: proj, texel
+GLuint s_aoVao = 0;
+GLuint s_aoDepthTex = 0, s_aoDepthFbo = 0, s_aoTex = 0, s_aoFbo = 0;
+int s_aoW = 0, s_aoH = 0;
+void* s_aoContext = nullptr;
+bool s_aoFailed = false;
+} // namespace
+
+void EngineGL33::ApplyAmbientOcclusion()
+{
+    static const bool envOff = std::getenv("GHOSTPOINT_NO_AO") != nullptr;
+    static float tune[3] = {0.9f, 0.85f, 90.0f};
+    static const bool tuneRead = [] {
+        if (const char* e = std::getenv("GHOSTPOINT_AO"))
+            std::sscanf(e, "%f,%f,%f", &tune[0], &tune[1], &tune[2]);
+        return true;
+    }();
+    (void)tuneRead;
+    if (!_glContext || envOff || GetThermal() != 0)
+        return;
+    if (s_aoContext != _glContext)
+    {
+        // a new context: the old names are gone with it
+        s_aoContext = _glContext;
+        for (GLuint& p : s_aoProg)
+            p = 0;
+        s_aoVao = s_aoDepthTex = s_aoDepthFbo = s_aoTex = s_aoFbo = 0;
+        s_aoW = s_aoH = 0;
+        s_aoFailed = false;
+    }
+    if (s_aoFailed)
+        return;
+
+    GLint vp[4] = {};
+    glGetIntegerv(GL_VIEWPORT, vp);
+    int rw = 0, rh = 0;
+    RenderTargetSize(rw, rh);
+    // only the main view (not the sights' and screens' pictures)
+    if (vp[2] < 16 || vp[3] < 16 || vp[2] != rw || vp[3] != rh)
+        return;
+    const int w = vp[2], h = vp[3], hw = std::max(1, w / 2), hh = std::max(1, h / 2);
+
+    if (!s_aoProg[0])
+    {
+        const char* ps[2] = {s_psAoGLSL, s_psAoApplyGLSL};
+        const char* names[2] = {"ambientOcclusion", "ambientOcclusionApply"};
+        for (int i = 0; i < 2; i++)
+        {
+            GLuint vs = CompileGLShader(GL_VERTEX_SHADER, s_vsGammaGLSL, "vsAO");
+            GLuint fs = CompileGLShader(GL_FRAGMENT_SHADER, ps[i], names[i]);
+            if (vs && fs)
+                s_aoProg[i] = LinkGLProgram(vs, fs, names[i]);
+            if (vs)
+                glDeleteShader(vs);
+            if (fs)
+                glDeleteShader(fs);
+            if (!s_aoProg[i])
+            {
+                LOG_ERROR(Graphics, "GL33: ambient occlusion shaders failed; off");
+                s_aoFailed = true;
+                return;
+            }
+        }
+        glUseProgram(s_aoProg[0]);
+        glUniform1i(glGetUniformLocation(s_aoProg[0], "depthTex"), 0);
+        s_aoLoc[0] = glGetUniformLocation(s_aoProg[0], "proj");
+        s_aoLoc[1] = glGetUniformLocation(s_aoProg[0], "ao");
+        s_aoLoc[2] = glGetUniformLocation(s_aoProg[0], "texel");
+        glUseProgram(s_aoProg[1]);
+        glUniform1i(glGetUniformLocation(s_aoProg[1], "aoTex"), 0);
+        glUniform1i(glGetUniformLocation(s_aoProg[1], "depthTex"), 1);
+        s_aoLoc[3] = glGetUniformLocation(s_aoProg[1], "proj");
+        s_aoLoc[4] = glGetUniformLocation(s_aoProg[1], "texel");
+        glGenVertexArrays(1, &s_aoVao);
+    }
+
+    GLint drawFbo = 0, readFbo = 0, prevProg = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+
+    GL33Bind::ActiveUnit(0);
+    glActiveTexture(GL_TEXTURE0);
+    if (s_aoW != w || s_aoH != h)
+    {
+        if (!s_aoDepthTex)
+            glGenTextures(1, &s_aoDepthTex), glGenTextures(1, &s_aoTex);
+        if (!s_aoDepthFbo)
+            glGenFramebuffers(1, &s_aoDepthFbo), glGenFramebuffers(1, &s_aoFbo);
+        glBindTexture(GL_TEXTURE_2D, s_aoDepthTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, w, h, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+        glBindTexture(GL_TEXTURE_2D, s_aoTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RG16F, hw, hh, 0, GL_RG, GL_FLOAT, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindTexture(GL_TEXTURE_2D, 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, s_aoDepthFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, s_aoDepthTex, 0);
+        glDrawBuffer(GL_NONE);
+        glReadBuffer(GL_NONE);
+        const bool depthOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_FRAMEBUFFER, s_aoFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_aoTex, 0);
+        const bool aoOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
+        if (!depthOk || !aoOk)
+        {
+            LOG_ERROR(Graphics, "GL33: ambient occlusion targets incomplete; off");
+            s_aoFailed = true;
+            return;
+        }
+        s_aoW = w, s_aoH = h;
+    }
+
+    // this frame's depth so far (a blit also resolves a multisampled one)
+    while (glGetError() != GL_NO_ERROR)
+    {
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_aoDepthFbo);
+    glBlitFramebuffer(vp[0], vp[1], vp[0] + w, vp[1] + h, 0, 0, w, h, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    if (glGetError() != GL_NO_ERROR)
+    {
+        // the window's depth is in another format than ours
+        LOG_ERROR(Graphics, "GL33: could not copy the depth buffer; ambient occlusion off");
+        s_aoFailed = true;
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+        glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
+        return;
+    }
+
+    float night = 0.0f;
+    if (GScene && GScene->MainLight())
+        night = std::clamp(GScene->MainLight()->NightEffect(), 0.0f, 1.0f);
+    const float strength = tune[1] * (1.0f - 0.4f * night);
+    const float* proj = reinterpret_cast<const float*>(&_frameState.projection);
+
+    Poseidon::render::depthstencil::Disabled(/*hasStencil*/ false);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glDisable(GL_SCISSOR_TEST);
+    glBindVertexArray(s_aoVao);
+    glBindSampler(0, 0);
+    glBindSampler(1, 0);
+
+    // the occlusion, half size
+    glBindFramebuffer(GL_FRAMEBUFFER, s_aoFbo);
+    glViewport(0, 0, hw, hh);
+    glUseProgram(s_aoProg[0]);
+    glUniformMatrix4fv(s_aoLoc[0], 1, GL_FALSE, proj);
+    glUniform4f(s_aoLoc[1], tune[0], strength, tune[2] * 0.45f, tune[2]);
+    glUniform4f(s_aoLoc[2], 1.0f / w, 1.0f / h, 0.0f, 0.0f);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, s_aoDepthTex);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+
+    // blurred and multiplied into the picture (alpha kept)
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
+    glViewport(vp[0], vp[1], w, h);
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_DST_COLOR, GL_ZERO, GL_ZERO, GL_ONE);
+    glBlendEquation(GL_FUNC_ADD);
+    glUseProgram(s_aoProg[1]);
+    glUniformMatrix4fv(s_aoLoc[3], 1, GL_FALSE, proj);
+    glUniform4f(s_aoLoc[4], 1.0f / hw, 1.0f / hh, 0.0f, 0.0f);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, s_aoDepthTex);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, s_aoTex);
+    glDrawArrays(GL_TRIANGLES, 0, 3);
+    glDisable(GL_BLEND);
+
+    // handed back as the 3D passes expect it
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindVertexArray(0);
+    glBindSampler(0, _samplerObjects[0]);
+    glBindSampler(1, _samplerObjects[0]);
+    glUseProgram(static_cast<GLuint>(prevProg));
+    _pixelShaderSel = PSNone;
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+    BindFrameRenderTarget();
+    Poseidon::render::cull::Back();
+    Poseidon::render::cull::FrontFaceCW();
+    Poseidon::render::pipeline::EnableDepthTest();
+    ApplyWorldViewport();
+}
+
 void EngineGL33::DeinitPixelShaders()
 {
     glUseProgram(0);

@@ -1608,6 +1608,9 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
     {
         GroundClutter::DrawForScene(*this, scene);
     }
+    GEngine->FlushQueues();
+    // corners and contact darkened, before the alpha objects and smoke
+    GEngine->ApplyAmbientOcclusion();
 
     // draw alpha objects and shadows
     scene.DrawObjectsAndShadowsPass2();

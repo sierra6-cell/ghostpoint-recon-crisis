@@ -444,6 +444,8 @@ class Engine : public IGraphicsEngine
 
     /// The finished 3D picture graded (tone curve, soft glow) before the HUD.
     virtual void ApplySceneGrade() {}
+    // after the opaque world: darken corners and contact (GL33 only)
+    virtual void ApplyAmbientOcclusion() {}
     /// Draws the sky behind everything (and sets the fog's sky colours); false = the stock sky dome.
     virtual bool DrawSkyBackground() { return false; }
     // the landscape is about to draw the sea, with all the ground already drawn
