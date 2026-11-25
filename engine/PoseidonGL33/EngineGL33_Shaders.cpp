@@ -1033,7 +1033,8 @@ void main() {
             r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (the sea floor)
             r0.a = 1.0;
         } else if (skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
-            r0 = GpWater(r0, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
+            r0 = GpWater(r0, lc.rgb * constColor.rgb, vWorldRel, // (not the ground's fine detail texture: on the sea it tiled into a grid and, further off, curved moire bands)
+                          sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
         else
             r0.a = 1.0;
     }
