@@ -276,10 +276,41 @@ void World::DrawWeaponLasers()
         }
         GEngine->SetLine3DWidth(EffectTuning::LaserWidth * pixelsPerMetre, EffectTuning::LaserMinPixels,
                                 EffectTuning::LaserMaxPixels);
-        GEngine->DrawLine3D(from, to, beam, spec, true);
-        // the dot: a short, wide stroke across the view where the beam lands
-        GEngine->SetLine3DWidth(EffectTuning::LaserDotSize * pixelsPerMetre, 2, 24);
+        // grainy: the air's dust and damp catch it unevenly, a speck brighter
+        // here, fainter there, flickering (short pieces, each its own
+        // brightness, about the same size on the screen whatever the range)
+        {
+            const Vector3 run = to - from;
+            const float length = run.Size();
+            const float flicker = std::floor(Glob.time.toFloat() * 24.0f);
+            float t = 0;
+            int piece = 0;
+            while (t < length && piece < 400)
+            {
+                const Vector3 a = from + run * (t / length);
+                const float range = a.Distance(cam.Position());
+                const float step = std::max(0.2f, range * 0.012f);
+                const float t1 = std::min(length, t + step);
+                // (hashed from where along the beam it is and the moment)
+                uint32_t h = static_cast<uint32_t>(piece) * 0x9e3779b9u ^ static_cast<uint32_t>(flicker) * 0x85ebca6bu ^
+                             static_cast<uint32_t>(i) * 0xc2b2ae35u;
+                h ^= h >> 15, h *= 0x2c1b3c6du, h ^= h >> 12;
+                const float grain = static_cast<float>(h & 0xffff) / 65535.0f;
+                const float k = 0.35f + 1.3f * grain * grain;
+                const PackedColor bit(Color(1, 1, 1, std::min(EffectTuning::LaserAlpha * k, 1.0f)));
+                GEngine->DrawLine3D(a, from + run * (t1 / length), bit, spec, true);
+                t = t1;
+                piece++;
+            }
+        }
+        // the dot: bright and hard where the beam lands, drawn over itself
+        // for strength, a softer spot round it (the goggles' halo adds its glow)
         const Vector3 side = cam.DirectionAside() * (EffectTuning::LaserDotSize * 0.5f);
+        GEngine->SetLine3DWidth(EffectTuning::LaserDotSize * 2.2f * pixelsPerMetre, 4, 40);
+        const Vector3 wide = side * 2.2f;
+        GEngine->DrawLine3D(to - wide, to + wide, PackedColor(Color(1, 1, 1, 0.35f)), spec, true);
+        GEngine->SetLine3DWidth(EffectTuning::LaserDotSize * pixelsPerMetre, 3, 24);
+        GEngine->DrawLine3D(to - side, to + side, dot, spec, true);
         GEngine->DrawLine3D(to - side, to + side, dot, spec, true);
     }
     GEngine->ResetLine3DWidth();
