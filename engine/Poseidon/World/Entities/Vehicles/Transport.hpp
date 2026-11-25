@@ -1191,6 +1191,9 @@ protected:
 	void FireControlRound(float &speed, float &drag) const;
 	void DrawBradleySight(float w, float h, float mil);
 	void DrawStingerMarks(float w, float h, float mil, PackedColor color);
+	// the 9P31's (BRDM-2 Strela-1, fireControl 15): its optical sight's cross and
+	// the seeker's marks (DrawStingerMarks)
+	void DrawStrelaSight(float w, float h, float mil);
 	void DrawVulcanSight(float w, float h, float mil, float perRad);
 	void DrawPZ2Sight(float w, float h, float mil, float perRad);
 	void DrawITASSight(float w, float h);

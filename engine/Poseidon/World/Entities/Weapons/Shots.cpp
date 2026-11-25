@@ -1736,7 +1736,7 @@ Missile::Missile(EntityAI* parent, const AmmoType* type, Object* target)
         jet->SetAlpha(0.35f);
         _jets.push_back(std::move(jet));
     }
-    if (type->exhaustPos.Size() > 0)
+    if (type->exhaustPos.Size() > 0 || type->launchSmoke)
     {
         _launchCloud = std::make_unique<CloudletSource>();
         _launchCloud->Load(Pars >> "CfgCloudlets" >> "CloudletsMissileManual");

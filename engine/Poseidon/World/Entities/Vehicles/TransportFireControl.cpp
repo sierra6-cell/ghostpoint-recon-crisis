@@ -508,6 +508,28 @@ void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color)
     DrawLabel(cx - std::strlen(text) * lw * 0.72f, cy - h * 0.36f, lw, lh, text, color);
 }
 
+// The 9P31's sight (BRDM-2 Strela-1, fireControl 15; Yev 11-25): an optical
+// sight's fine cross across the field, broken at the middle, a ring of the
+// seeker's field (the dashed circle, DrawStingerMarks) with its mark on the
+// aircraft it tracks, the lock box, and the state and the missiles ready
+// above; the tone by the seeker (InGameUI::SeekerLock)
+void Transport::DrawStrelaSight(float w, float h, float mil)
+{
+    const float cx = w * 0.5f, cy = h * 0.5f;
+    const PackedColor ink(Color(0.05f, 0.05f, 0.05f, 1));
+    auto line = [&](float x0, float y0, float x1, float y1)
+    {
+        GEngine->DrawLine(Line2DPixel(cx + x0 * mil, cy + y0 * mil, cx + x1 * mil, cy + y1 * mil), ink, ink);
+    };
+    line(-60, 0, -4, 0);
+    line(4, 0, 60, 0);
+    line(0, -60, 0, -4);
+    line(0, 4, 0, 60);
+    line(-1, 0, 1, 0);
+    line(0, -1, 0, 1);
+    DrawStingerMarks(w, h, mil, ink);
+}
+
 // The TOW's ITAS (fireControl=6; TC 3-22.32): the display's picture, 4:3, the
 // day sight's or the thermal's (white hot), wide (4x) or narrow (12x). The
 // crosshair: in the wide view across its middle third (the narrow view's
@@ -5746,6 +5768,11 @@ void Transport::DrawFireControl()
     if (Type()->_fireControl == 6)
     {
         DrawITASSight(w, h);
+        return;
+    }
+    if (Type()->_fireControl == 15)
+    {
+        DrawStrelaSight(w, h, mil);
         return;
     }
     if (Type()->_fireControl == 7)

@@ -2102,7 +2102,7 @@ bool KnownReversed(const char* name)
           "\\gr_brdm2", "\\gr_hmmwv_", "\\gr_m577", "\\gr_ural_cmd", "\\gr_truck5t_cmd", "\\gr_ah64d_lb", "\\gr_sandbags",
           "\\gr_camo_mg", "\\nvg_proxy", "gr\\w\\m198", "gr\\w\\d30", "gr\\w\\podnos", "gr\\w\\m252", "gr\\w\\m2_tripod",
           "gr\\w\\m2_receiver", "gr\\w\\m2_barrelbag", "gr\\w\\m2_medium", "gr\\w\\tow", "gr\\w\\nsv", "gr\\w\\ags17",
-          "gr\\w\\m60.", "gr\\rw_sniper"})
+          "gr\\w\\m60.", "gr\\rw_sniper", "gr\\w\\fagot", "\\gr_brdm_strela", "\\gr_ah64a"})
     {
         if (strstr(name, family))
             return true;

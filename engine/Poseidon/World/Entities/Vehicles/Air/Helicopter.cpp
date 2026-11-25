@@ -1291,6 +1291,33 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
             }
         }
     }
+    // (a sight split off as a part of its own, the AH-64A's TADS and PNVS
+    // "gpp_sight_gunner", "gpp_sight_pilot": broken off once shot away; and
+    // shot off, shot away; Yev 11-25)
+    if (!IsDammageDestroyed())
+    {
+        const auto& parts = Type()->_wreckRotors;
+        for (size_t i = 0; i < parts.size() && i < 32; i++)
+        {
+            const char* name = static_cast<const char*>(parts[i].selection);
+            const int which = !parts[i].piece             ? -1
+                              : strstr(name, "sight_gunner") ? 0
+                              : strstr(name, "sight_pilot")  ? 3
+                                                             : -1;
+            if (which < 0)
+            {
+                continue;
+            }
+            if (_wreckShed & (1u << i))
+            {
+                _sightHit[which] = 1;
+            }
+            else if (_sightHit[which] >= 1 && ShedPart(i))
+            {
+                LOG_INFO(AI, "{}: its {} broken off", static_cast<const char*>(GetDebugName()), name);
+            }
+        }
+    }
     // a missile against aircraft: never shrugged off (its burst's strength: a
     // direct hit 1, its indirect hit at the burst's distance less)
     const float strength = aa ? std::clamp(val * GetArmor() / 150.0f, 0.0f, 1.0f) : 0.0f;
@@ -1465,11 +1492,21 @@ void Helicopter::LoseStoresOf(size_t piece)
     {
         return;
     }
-    // the missile proxies on a piece (by id), loaded or not
+    // the missile proxies on a piece (by id), loaded or not: each its nearest
+    // store's (a pod's, a pylon's, a winglet's), within 1.5 m of its box (the
+    // missiles hang under their rails, outside the rails' own box: the
+    // Longbow's outer launchers, the AH-1's TOW tubes; Yev 11-25)
+    auto boxDistance = [&](size_t k, Vector3Par at)
+    {
+        const auto& r = parts[k];
+        const float dx = std::max({r.lo.X() - at.X(), 0.0f, at.X() - r.hi.X()});
+        const float dy = std::max({r.lo.Y() - at.Y(), 0.0f, at.Y() - r.hi.Y()});
+        const float dz = std::max({r.lo.Z() - at.Z(), 0.0f, at.Z() - r.hi.Z()});
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    };
     auto onPiece = [&](size_t k)
     {
         std::vector<int> ids;
-        const float m = 0.3f;
         for (int p = 0; p < first->NProxies(); p++)
         {
             const ProxyObject& proxy = first->Proxy(p);
@@ -1479,9 +1516,29 @@ void Helicopter::LoseStoresOf(size_t piece)
                 continue;
             }
             const Vector3 at = proxy.obj->Position();
-            const auto& r = parts[k];
-            if (at.X() >= r.lo.X() - m && at.X() <= r.hi.X() + m && at.Y() >= r.lo.Y() - m && at.Y() <= r.hi.Y() + m &&
-                at.Z() >= r.lo.Z() - m && at.Z() <= r.hi.Z() + m)
+            size_t nearest = parts.size();
+            float best = 1.5f;
+            for (size_t q = 0; q < parts.size() && q < 32; q++)
+            {
+                if (!parts[q].piece || !isStore(static_cast<const char*>(parts[q].selection)))
+                {
+                    continue;
+                }
+                const float d = boxDistance(q, at);
+                if (d < best)
+                {
+                    best = d;
+                    nearest = q;
+                }
+            }
+            // (or a store on this one: a pod on the winglet shot away with it)
+            bool carried = nearest == k;
+            if (!carried && nearest < parts.size())
+            {
+                const Vector3 mid = (parts[nearest].lo + parts[nearest].hi) * 0.5f;
+                carried = boxDistance(k, mid) < 0.3f;
+            }
+            if (carried)
             {
                 ids.push_back(proxy.id);
             }
@@ -1531,11 +1588,14 @@ void Helicopter::LoseStoresOf(size_t piece)
     {
         return; // (a bare pylon)
     }
-    // a rocket pod: its share of the rockets
+    // a rocket pod: its share of the rockets left (the pods fired from in turn,
+    // each holding as many as the others still on: those left over the pods
+    // still on, this one with them; Yev 11-25)
     int pods = 0;
     for (size_t k = 0; k < parts.size() && k < 32; k++)
     {
-        if (parts[k].piece && strstr(static_cast<const char*>(parts[k].selection), "pod") && onPiece(k).empty())
+        if (parts[k].piece && strstr(static_cast<const char*>(parts[k].selection), "pod") && onPiece(k).empty() &&
+            (k == piece || !(_wreckShed & (1u << k))))
         {
             pods++;
         }
@@ -1548,7 +1608,7 @@ void Helicopter::LoseStoresOf(size_t piece)
         {
             continue;
         }
-        const int share = (mag->_type->_maxAmmo + pods - 1) / pods;
+        const int share = (static_cast<int>(mag->_ammo) + pods - 1) / pods;
         mag->_ammo = std::max(0, static_cast<int>(mag->_ammo) - share);
         LOG_INFO(AI, "{}: {} lost with {} rockets", (const char*)GetDebugName(), (const char*)parts[piece].selection,
                  share);

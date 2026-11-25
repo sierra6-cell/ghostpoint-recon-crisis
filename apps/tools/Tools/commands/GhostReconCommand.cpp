@@ -1122,6 +1122,7 @@ bool GBrdm2Built = false; // (BuildBrdm2 made gr_brdm2)
 bool GBrdmStrelaBuilt = false; // (BuildBrdm made gr_brdm_strela: the 9P31)
 bool GAh64dBuilt = false; // (BuildAh64d made gr_ah64d)
 bool GAh64dLbBuilt = false; // (BuildAh64dLongbow made gr_ah64d_lb)
+bool GAh64aBuilt = false; // (BuildAh64d made gr_ah64a: the stock A with the hit boxes)
 bool GTankSightBuilt = false; // (BuildTankSightOverlay: the M1's and M60's sight without its reticle)
 // the static NSV's seated gunner (his proxy's origin) from the gun's pivot, the
 // gun pointing -z: the Mi-8's door gunner sits the same way at his gun
@@ -10612,7 +10613,7 @@ with open(out, "w", encoding="utf-8") as f:
 // (the Longbow's hit boxes, memory "gpc_<name>": its points, for the D too)
 std::vector<std::pair<std::string, std::vector<Poseidon::Asset::Formats::MLOD::WriterLod::Point>>> GAh64HitBoxes;
 bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* outName = "gr_ah64d",
-                const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>* outside = nullptr)
+                const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>* outside = nullptr, bool dPanel = true)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
     const fs::path addon = cwaDir / "AddOns" / "Apac.pbo";
@@ -10668,7 +10669,8 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     const char* panelTextures[] = {"apach_podsvit", "cobra_palubka_rucky", "cobra_kokpit_pristr", "apach_kokp3",
                                    "apach_kokp4", "apach_pal_pil", "blck_sum"};
     int taken = 0, put = 0;
-    for (auto& lod : lods)
+    std::vector<MLOD::WriterLod> noPanel; // (the A's: its own panel kept)
+    for (auto& lod : dPanel ? lods : noPanel)
     {
         if (std::fabs(lod.resolution - MLOD::LodViewPilot) > 1)
         {
@@ -10856,7 +10858,7 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
             s.faces.resize(lod.faces.size(), false);
         }
     }
-    if (taken == 0 || put == 0)
+    if (dPanel && (taken == 0 || put == 0))
     {
         std::cerr << "  warning: the AH-64's pilot's panel not found, the AH-64D is left out" << std::endl;
         return false;
@@ -10976,6 +10978,9 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
 // The sight's eye (gunnerview) at the empty Sight_View, moving with the guns
 // (the 1PZ's mirror is linked to them). True if made.
 Poseidon::PixelFormat GunPictureFormat(const Poseidon::Image& rgba);
+// (a visual LOD's see-through faces drawn last: GlassLast; `isGlass` which, else glass textures)
+void GlassLast(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label,
+               const std::function<bool(const Poseidon::Asset::Formats::MLOD::WriterFace&)>& isGlass = nullptr);
 // (the BRDM-2's, or, `strela`, the 9P31's: Yev's BRDM_9K31_Strela.blend, the
 // BRDM-2's hull and turret, its four 9M31 missiles on two launcher arms
 // (Launchers, Missile1..4: OtocHlaven) elevating about the empty
@@ -11119,6 +11124,7 @@ bool BuildBrdm(const fs::path& cwaDir, const fs::path& data3d, const fs::path& s
             }
         }
     }
+    std::map<std::string, Poseidon::Image> pictureOf; // (the Strela's own pictures, by face texture)
     auto gameTexture = [&](int index) -> std::string
     {
         if (!images.count(index))
@@ -11148,6 +11154,10 @@ bool BuildBrdm(const fs::path& cwaDir, const fs::path& data3d, const fs::path& s
         Poseidon::PAAEncoder::WritePAA((staging / "v" / (shortName + ".paa")).string(), img,
                                        strela ? GunPictureFormat(img) : Poseidon::PixelFormat::DXT1);
         textureOf[stem] = std::string(R"(gr\v\)") + shortName + ".paa";
+        if (strela)
+        {
+            pictureOf[textureOf[stem]] = img; // (its see-through parts: the faces on them drawn last)
+        }
         return textureOf[stem];
     };
     // (the Strela's fired rails: each the nearest missile's, by their boxes' middles)
@@ -11423,6 +11433,43 @@ bool BuildBrdm(const fs::path& cwaDir, const fs::path& data3d, const fs::path& s
     // for the turret; the memory with the turret's points
     std::vector<MLOD::WriterLod> out;
     out.push_back(outside);
+    // (the Strela's faces on its picture's see-through parts drawn after the
+    // rest: drawn first, the launch tubes behind them vanished through them;
+    // Yev 11-25)
+    if (strela)
+    {
+        auto clearAt = [&](const MLOD::WriterFace& face)
+        {
+            const auto it = pictureOf.find(face.texture);
+            if (it == pictureOf.end() || face.vertices.empty())
+            {
+                return false;
+            }
+            const Poseidon::Image& img = it->second;
+            const auto& px = img.data();
+            const int iw = img.width(), ih = img.height();
+            auto alpha = [&](float u, float v)
+            {
+                u -= std::floor(u);
+                v -= std::floor(v);
+                const int x = std::clamp(static_cast<int>(u * iw), 0, iw - 1);
+                const int y = std::clamp(static_cast<int>(v * ih), 0, ih - 1);
+                return px[(static_cast<size_t>(y) * iw + x) * 4 + 3];
+            };
+            float cu = 0, cv = 0;
+            for (const auto& v : face.vertices)
+            {
+                if (alpha(v.u, v.v) < 250)
+                {
+                    return true;
+                }
+                cu += v.u / face.vertices.size();
+                cv += v.v / face.vertices.size();
+            }
+            return alpha(cu, cv) < 250;
+        };
+        GlassLast(out, "Strela", clearAt);
+    }
     MLOD::WriterFace gunnerProxy;
     std::string gunnerProxyName;
     std::vector<MLOD::WriterLod::Point> gunnerProxyPoints;
@@ -12763,7 +12810,8 @@ bool GMatchStockWinding = false;
 // what lies behind them: the blend's order had the OH-58's front side windows
 // ahead of its cockpit, which then showed through them as if see-through
 // (Yev 11-24). The faces' selections follow them.
-void GlassLast(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label)
+void GlassLast(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const char* label,
+               const std::function<bool(const Poseidon::Asset::Formats::MLOD::WriterFace&)>& isGlass)
 {
     for (auto& lod : lods)
     {
@@ -12776,7 +12824,9 @@ void GlassLast(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, con
         for (size_t f = 0; f < lod.faces.size(); f++)
         {
             const std::string t = Lower(lod.faces[f].texture);
-            (t.find("sklo") != std::string::npos || t.find("glass") != std::string::npos ? glass : order).push_back(f);
+            const bool see = isGlass ? isGlass(lod.faces[f])
+                                     : t.find("sklo") != std::string::npos || t.find("glass") != std::string::npos;
+            (see ? glass : order).push_back(f);
         }
         if (glass.empty())
         {
@@ -13411,7 +13461,7 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
             // the rotor itself breaks away as ever)
             std::string breakable;
             for (const char* prefix : {"tail", "rotor_blade", "wpn_pod", "wpn_hardpoint", "weapon_pilon",
-                                       "pod_", "skid_"})
+                                       "pod_", "skid_", "sight_"}) // (sight_: the AH-64A's TADS and PNVS, off when shot away)
             {
                 if (objectName.rfind(prefix, 0) == 0)
                 {
@@ -14904,6 +14954,21 @@ bool BuildAh64dLongbow(const fs::path& cwaDir, const fs::path& data3d, const fs:
     const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> outside = GLastEditedLods;
     return BuildAh64d(cwaDir, data3d, staging, "gr_ah64d_lb", &outside);
 }
+// The AH-64A (gr_ah64a; Yev 11-25): the user's apac.blend (the stock Apache, its
+// TADS and PNVS split off, Sight_Gunner and Sight_Pilot: gpp_ parts that break
+// away when shot away, and its hit boxes) as the Longbow is made, but its own
+// cockpit (no D's panel); else the stock Apache with the Longbow's TADS and PNVS
+// hit boxes. True if made.
+bool BuildAh64a(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+{
+    if (!GModelFolder.empty() && fs::exists(GModelFolder / "apac.blend") &&
+        BuildEditedVehicle(cwaDir, data3d, staging, "apac.blend", "Apac.pbo", "apac", "gr_ah64a", "AH-64A", {}, false))
+    {
+        const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> outside = GLastEditedLods;
+        return BuildAh64d(cwaDir, data3d, staging, "gr_ah64a", &outside, false);
+    }
+    return BuildAh64d(cwaDir, data3d, staging, "gr_ah64a", nullptr, false);
+}
 // The user's HMMWVs (hmmwv_M2.blend, hmmwv_TOW.blend: the stock HMMWV, Humr.pbo,
 // with a gunner's cupola on its roof): the cupola turning (OtocVez) about its
 // box's middle, the weapon on it elevating (OtocHlaven) about its cradle's or
@@ -15509,6 +15574,8 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     const bool longbow = BuildAh64dLongbow(cwaDir, data3d, staging);
     GAh64dBuilt = BuildAh64d(cwaDir, data3d, staging);
     GAh64dLbBuilt = GAh64dBuilt && longbow;
+    // (the A: the stock Apache with the Longbow's TADS and PNVS boxes; Yev 11-25)
+    GAh64aBuilt = BuildAh64a(cwaDir, data3d, staging);
     // the command vehicles and the BRM-1 (the user's, from the stock ones)
     GUralCmdBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "ural43203Command.blend", "", "uralrepair",
                                        "gr_ural_cmd", "Ural command post",
@@ -20026,6 +20093,7 @@ GR::Affine TurnAbout(const GR::Affine& a, const std::array<float, 9>& r, const G
 // (how far each hand, right and left, stayed short of its target: the arm too short)
 float GSeatedShort[2] = {0, 0};
 GR::Vec3 GSeatedShortBy[2] = {}; // (and which way: from the hand to its target)
+GR::Vec3 GSeatedHead{}; // (his head, in the pose's frame: the last pose's)
 GR::RtmAnimation SeatedM2Gunner(const GR::Model& skeleton, const GR::RtmAnimation& gun, const GR::RtmAnimation& sit,
                                 const std::function<GR::Vec3(bool, const GR::Vec3&)>& reachOf, GR::Vec3& drop,
                                 GR::Vec3& reached, std::array<GR::Vec3, 2>* wrists = nullptr)
@@ -20167,6 +20235,12 @@ GR::RtmAnimation SeatedM2Gunner(const GR::Model& skeleton, const GR::RtmAnimatio
         reached = Add(reached, Scale(Sub(Apply(bone(hand), joint[hand]), W), 0.5f));
         GSeatedShort[right ? 0 : 1] = Length(Sub(target, Apply(bone(hand), joint[hand])));
         GSeatedShortBy[right ? 0 : 1] = Sub(target, Apply(bone(hand), joint[hand]));
+    }
+    // (where his head is: the prone Fagot gunner's laid under its sight)
+    if (const std::string head = GR::EngineBoneName("Head");
+        joint.count(head) && std::find(pose.bones.begin(), pose.bones.end(), head) != pose.bones.end())
+    {
+        GSeatedHead = Apply(bone(head), joint[head]);
     }
     return pose;
 }
@@ -25398,6 +25472,7 @@ void SetupMod(CLI::App& gr)
                     // (the Longbow first: its hit boxes the D's too)
                     BuildAh64dLongbow(cwaDir, out, staging);
                     BuildAh64d(cwaDir, out, staging);
+                    BuildAh64a(cwaDir, out, staging);
                     BuildEditedVehicle(cwaDir, out, staging, "hmmwv_M2.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_m2",
                                        "HMMWV M2", {}, false, &HmmwvM2Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "hmmwv_TOW.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_tow",
@@ -26022,6 +26097,27 @@ void SetupMod(CLI::App& gr)
                                     [&](bool r, const GR::Vec3&)
                                     { return Sub(r ? *right : *left, Add(seat, wrists[r ? 0 : 1])); },
                                     drop, reached);
+                            }
+                            // (the prone Fagot gunner: his head under its sight, at the
+                            // left of the launcher, a hand's breadth behind the eyepiece,
+                            // his hands brought to the handles from there; Yev 11-25)
+                            if (legs == &prone)
+                            {
+                                for (int pass = 0; pass < 2; pass++)
+                                {
+                                    seat.x += ocular->x - (seat.x + GSeatedHead.x);
+                                    seat.z += ocular->z + 0.15f - (seat.z + GSeatedHead.z);
+                                    pose = SeatedM2Gunner(
+                                        skeleton, *upperBody, *legs,
+                                        [&](bool r, const GR::Vec3&)
+                                        { return Sub(r ? *right : *left, Add(seat, wrists[r ? 0 : 1])); },
+                                        drop, reached);
+                                }
+                                std::cout << "  " << eg.label << " gunner prone, his head at "
+                                          << seat.x + GSeatedHead.x << " " << seat.y + GSeatedHead.y << " "
+                                          << seat.z + GSeatedHead.z << " (the eyepiece " << ocular->x << " "
+                                          << ocular->y << " " << ocular->z << "), his hands short by "
+                                          << GSeatedShort[0] << " " << GSeatedShort[1] << std::endl;
                             }
                             plan->seatShift = Sub(seat, seat0);
                             // (the M198's gunner: out of its carriage, to the side and back,
@@ -26940,7 +27036,7 @@ void SetupMod(CLI::App& gr)
                              "\t\ttimeToLive=15;\n\t};\n"
                              // (the 9P31's 9M31 Strela-1: bigger, out to 4.2 km)
                              "\tclass GR_9M31: 9K32\n\t{\n\t\tmaxControlRange=4200;\n\t\tthrustTime=8;\n"
-                             "\t\ttimeToLive=18;\n\t};\n";
+                             "\t\ttimeToLive=18;\n\t\tlaunchSmoke=1;\n\t};\n";
                     stock << "\tclass AT4: CarlGustav\n\t{\n\t\tthrustTime=1.5;\n\t\tthrust=300;\n\t\tmaxSpeed=200;\n"
                              "\t\tsideAirFriction=1;\n\t\tirLock=1;\n\t\tmanualControl=1;\n\t\tmaxControlRange=200;\n"
                              "\t\tmaneuvrability=1;\n\t};\n";
@@ -27157,7 +27253,9 @@ void SetupMod(CLI::App& gr)
                                      "\t\ttransportSoldier=0;\n\t\tthreat[]={0.1,0.1,1};\n\t\tcost=400000;\n"
                                      "\t\tweapons[]={\"GR_Strela9M31\",\"CarHorn\"};\n"
                                      "\t\tmagazines[]={\"GR_Strela9M31\",\"GR_Strela9M31\"};\n"
-                                     "\t\tgunnerOpticsModel=\"optika_empty\";\n"
+                                     // (its sight's cross and the seeker's marks: fire control 15,
+                                     // Transport::DrawStrelaSight; Yev 11-25)
+                                     "\t\tgunnerOpticsModel=\"optika_empty\";\n\t\tfireControl=15;\n"
                                      "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
                                      "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
                                      "\t\t\tinitFov=0.3;\n\t\t\tminFov=0.3;\n\t\t\tmaxFov=0.3;\n\t\t};\n"
@@ -27279,6 +27377,9 @@ void SetupMod(CLI::App& gr)
                                  "\t\taileronSensitivity=0.7;\n\t};\n"
                                  // (its pilot's IHADSS on the optics key: 1 the A's analogue)
                                  "\tclass AH64: Helicopter\n\t{\n\t\tpilotIhadss=1;\n\t\tthermalOptics=1;\n\t\tthermalColor[]={1,1,1};\n\t\tmuzzleVents[]={\"MachineGun30\"};\n\t\tpipTint[]={0.45,1,0.5};\n"
+                              // (the A: the stock Apache with the Longbow's TADS and PNVS hit
+                              // boxes, gr_ah64a; Yev 11-25)
+                              << (GAh64aBuilt ? "\t\tmodel=\"gr_ah64a\";\n" : "") <<
                                  // (no stock head-up display: it fell on its screen, doubling the
                                  // gunner's picture; the gunner's reticle is on that picture)
                                  "\t\tnoHud=1;\n"
@@ -27905,7 +28006,7 @@ void SetupMod(CLI::App& gr)
                         final << "class CfgCloudlets\n{\n\tclass Explosion\n\t{\n\t\tcloudletDuration=0.25;\n"
                                  "\t\tcloudletFadeOut=0.55;\n\t};\n};\n";
                         final << "class CfgModels\n{\n\tclass Default\n\t{\n\t};\n";
-                        for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64d", "gr_ah64d_lb", "gr_ah1",
+                        for (const char* heli : {"gr_mi8", "gr_mi24v", "gr_mi24p", "gr_ah64a", "gr_ah64d", "gr_ah64d_lb", "gr_ah1",
                                                  "gr_oh58", "gr_uh60", "gr_uh60mg", "gr_mi17"})
                         {
                             // (and its parts to break away: hidden as they go, Yev 11-22)

@@ -70,6 +70,9 @@ class AmmoType: public VehicleNonAIType
 	// frame (the TOW's and Shturm's two side nozzles, canted out), each its own
 	// smoke and flame; none: one jet straight back from its tail
 	AutoArray<Vector3> exhaustPos, exhaustDir;
+	// (config launchSmoke: a cloud left where it was launched, thrown back behind
+	// the launcher, as a two-jet missile's: the 9M31's off the BRDM's rails)
+	bool launchSmoke = false;
 	// its spin in flight (flightSpin, turns a second) and the spiral it flies
 	// round its line (corkscrew m, corkscrewSpin turns a second): the Shturm's
 	float flightSpin = 0, corkscrew = 0, corkscrewSpin = 0;
