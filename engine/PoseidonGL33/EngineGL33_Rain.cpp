@@ -159,6 +159,7 @@ void main() {
     // point, not dimmed away like the unlit ones)
     col += Lamps(rel, e) * (uLocal.x / max(cover, 0.3));
     vCol = min(col, vec3(5.0));
+    if (uLocal.y > 0.5 && uCentre.w > 0.5) vCol = vec3(1.0, 0.0, 1.0) / max(cover, 0.3); // (GPDBG_RAIN: a lamp's box, magenta)
     float fog = clamp(1.0 - (dist - uFog.x) * uFog.y, 0.0, 1.0);
     vA = uLayer.y * fade * cover * (uFog.z > 0.5 ? fog : 1.0);
     vUV = aCorner;
@@ -340,7 +341,8 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
     glUniform4f(s_rain.locSunDif, frame.sunDiffuse[0], frame.sunDiffuse[1], frame.sunDiffuse[2], 0);
     glUniform4f(s_rain.locAmb, frame.ambient[0], frame.ambient[1], frame.ambient[2], 0);
     glUniform4fv(s_rain.locFog, 1, _frameState.fogParams);
-    glUniform4f(s_rain.locLocal, 18.0f * tune[2], 0, 0, 0);
+    static const bool dbgBoxes = std::getenv("GPDBG_RAIN") != nullptr;
+    glUniform4f(s_rain.locLocal, 18.0f * tune[2], dbgBoxes ? 1.0f : 0.0f, 0, 0);
     // metres a pixel covers 1 m away (vertical field of view over the viewport's height)
     const float* proj = reinterpret_cast<const float*>(&_frameState.projection);
     const float vpH = _frameState.viewport[3] > 1 ? _frameState.viewport[3] : static_cast<float>(Height());
