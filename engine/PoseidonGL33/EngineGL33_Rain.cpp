@@ -376,6 +376,13 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
     {
         const float night = GScene->MainLight()->NightEffect();
         int done = 0;
+        static float dbgNext = 0;
+        const bool logBoxes = dbgBoxes && frame.time >= dbgNext;
+        if (logBoxes)
+        {
+            dbgNext = frame.time + 2.0f;
+            LOG_INFO(Graphics, "GPDBG rain: {} lights, night {:.2f}", frame.lights->Size(), night);
+        }
         for (int i = 0; i < frame.lights->Size() && done < 8; i++)
         {
             Light* light = (*frame.lights)[i];
@@ -405,6 +412,11 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
             const float d = std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
             if (d > 220.0f)
                 continue; // (too far to show)
+            if (logBoxes)
+            {
+                LOG_INFO(Graphics, "GPDBG rain box {}: centre {:.1f} {:.1f} {:.1f} (camera-relative), {:.0f} m, side {:.0f}, share {:.2f}, prog {}",
+                         i, c[0], c[1], c[2], d, side, share, s_rain.prog);
+            }
             glUniform4f(s_rain.locCentre, c[0], c[1], c[2], 1);
             glUniform4f(s_rain.locBox, side, height, 0.0f, share);
             glUniform4f(s_rain.locLayer, static_cast<float>(101 + i * 13), 0.35f * tune[1] * std::min(extra, 2.0f),
