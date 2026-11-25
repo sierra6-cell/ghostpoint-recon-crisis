@@ -111,7 +111,7 @@ layout(std140) uniform VSConstants {
     vec4 sunEn;         // c20: {enabled, 0, 0, 0}
     vec4 vpScale;       // c21: {2/width, 2/height, 0, 0} — VSScreen only, declared here for layout parity
     vec4 sway;          // c22: vegetation: {model foot y, 1/height, top's sway (m, 0: none), Hz}
-    vec4 _pad23;
+    vec4 seaGrid;       // c23: the near sea's grid (DrawSeaGrid): {1 = this draw, radius (m), 0, 0}
     mat4 texMat0;       // c24-c27
     mat4 texMat1;       // c28-c31
     vec4 texCtrl;       // c32: {genTex0, genTex1, 0, 0}
@@ -136,6 +136,23 @@ layout(std140) uniform WorldInstances {
     mat4 worldArr[256];
 };
 
+// (the sky's constants, as the lit pixel shaders have them: the near sea's
+// grid takes the sea level, the island's heights and the waves from them)
+layout(std140) uniform SkyConstants {
+    vec4 skyToSun;
+    vec4 skySunCol;
+    vec4 skyCam;
+    vec4 skyWorld;
+    vec4 skyScreen;
+    vec4 skyRefr;
+    vec4 skyTerr;
+    vec4 skyOcean;
+    vec4 skyOceanL;
+    vec4 skyGrid;
+};
+uniform sampler2D terrHeight;    // unit 9
+uniform sampler2DArray oceanTex; // unit 12
+
 layout(location = 0) in vec3 pos;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec2 uv;
@@ -154,6 +171,23 @@ out vec3 vLocalTint; // what local lights tint (the material; 0 = not lit by the
 void main() {
     vec4 worldPos    = worldArr[gl_InstanceID] * vec4(pos, 1.0);
     vec3 worldNormal = normalize(mat3(worldArr[gl_InstanceID]) * normal);
+    // the near sea's grid (round the camera, flat in pos.xz): at sea level,
+    // raised and lowered by the simulated waves, calmer in the shallows and
+    // flat by its edge, where the stock sea takes over
+    float gridGround = 0.0;
+    if (seaGrid.x > 0.5) {
+        vec2 p = pos.xz + skyWorld.xy;
+        float r = length(pos.xz);
+        float n = max(skyTerr.y, 1.0);
+        gridGround = skyTerr.y > 0.5 ? textureLod(terrHeight, (p * skyTerr.x + 0.5) / n, 0.0).r : -50.0;
+        float depth = skyCam.w - gridGround;
+        float calm = smoothstep(0.3, 3.0, depth) * (1.0 - smoothstep(seaGrid.y * 0.6, seaGrid.y * 0.97, r));
+        const mat2 rot0 = mat2(1.0, 0.0, 0.0, 1.0), rot1 = mat2(0.866, 0.5, -0.5, 0.866);
+        float h = textureLod(oceanTex, vec3(rot0 * p * skyOceanL.x, 0.0), 0.0).a
+                + textureLod(oceanTex, vec3(rot1 * p * skyOceanL.y, 1.0), 0.0).a * (1.0 - smoothstep(30.0, 80.0, r));
+        worldPos = vec4(pos.x, skyCam.w - skyCam.x + h * calm * skyOcean.x, pos.z, 1.0);
+        worldNormal = vec3(0.0, 1.0, 0.0);
+    }
     // vegetation: bent over with the wind and back, its top the most (the
     // bend the square of the height up it), each tree out of step with the
     // next (its place), a flutter across; thrown back by the last blasts
@@ -190,6 +224,10 @@ void main() {
     // the sun's diffuse is added per pixel (normal, shadow), the rest here
     litColor.rgb = emissive.rgb + ambient.rgb * sunEn.x;
     vNormal = worldNormal;
+    // (the sea carries its ground's height in the normal's x, see GpWater;
+    // z = 1 marks the near grid's own pixels)
+    if (seaGrid.x > 0.5)
+        vNormal = vec3(-gridGround * 0.005, 1.0, 1.0);
     vSunCol = diffuse.rgb * sunEn.x;
     vToSun = -sunDir.xyz;
     litColor.a   = emissive.a   + ambient.a   * sunEn.x + diffuse.a   * NdotL * sunEn.x;
@@ -242,6 +280,7 @@ layout(std140) uniform SkyConstants {
     vec4 skyTerr;   // 1/terrain grid (m), terrain size, 1/land cell (m), cells; 0 = no island maps
     vec4 skyOcean;  // 1 when the ocean waves are on, whitecaps 0..1, significant wave height (m), wind x
     vec4 skyOceanL; // 1/size (m) of its three tiles, wind z
+    vec4 skyGrid;   // the near sea's grid: radius (m), 1 = drawn (the stock sea is left out inside it)
 };
 uniform sampler2DArray oceanTex; // the sea's waves: slope x, z, whitecap, height per tile (unit 12)
 uniform sampler2D waterNrm;  // the sea's small-wave normal map (unit 5)
@@ -1065,8 +1104,12 @@ void main() {
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m)
     r0.rgb += vSpecColor.rgb * sunVis; // (its alpha: the FLIR's hot spots)
     if (bumpCtl.z > 4.5) {
+        // (near the camera the waves' own grid draws the sea: the stock sea's surface is left out there)
+        bool grid = vNormal.z > 0.5;
+        if (!grid && skyGrid.y > 0.5 && dot(vWorldRel.xz, vWorldRel.xz) < skyGrid.x * skyGrid.x * 0.985 && !GpOffSeaLevel(vWorldRel))
+            discard;
         // (the sea is drawn blended, for its soft edge: opaque unless GpWater fades it)
-        if (skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && GpOffSeaLevel(vWorldRel)) {
+        if (skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && !grid && GpOffSeaLevel(vWorldRel)) {
             r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (the sea floor)
             r0.a = 1.0;
         } else if (skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
@@ -1721,7 +1764,7 @@ void EngineGL33::InitVertexShaders()
 
     // the sky's constants (binding 3): all zero = the plain distance fog
     {
-        const float zero[36] = {};
+        const float zero[40] = {};
         glGenBuffers(1, &s_skyUBO);
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
@@ -3737,6 +3780,115 @@ const float* UpdateOcean(void* context, float windX, float windZ, float overcast
 }
 } // namespace
 
+float SeaGridRadius();
+
+// The near sea: a round grid about the camera (fine near it, coarser out to
+// its edge), drawn with the sea's own shader and state just after the first
+// stock sea draw of each scene (EmitDraw), and raised and lowered there by
+// the simulated waves (the vertex shader's seaGrid branch). Inside it the
+// stock sea's surface is left out. GHOSTPOINT_SEA_GRID=metres sets its
+// radius, 0 turns it off.
+namespace
+{
+constexpr int kGridRings = 160, kGridSpokes = 256;
+GLuint s_gridVao = 0, s_gridVbo = 0, s_gridIbo = 0;
+GLsizei s_gridIndices = 0;
+void* s_gridContext = nullptr;
+float s_gridBuiltR = 0.0f;
+} // namespace
+
+float SeaGridRadius()
+{
+    static const float r = [] {
+        if (const char* e = std::getenv("GHOSTPOINT_SEA_GRID"))
+            return std::clamp(static_cast<float>(std::atof(e)), 0.0f, 2000.0f);
+        return 600.0f;
+    }();
+    return r;
+}
+
+void EngineGL33::DrawSeaGrid()
+{
+    _seaGridPending = false;
+    const float R = SeaGridRadius();
+    if (s_gridContext != _glContext)
+    {
+        s_gridContext = _glContext;
+        s_gridVao = s_gridVbo = s_gridIbo = 0;
+        s_gridBuiltR = 0.0f;
+    }
+    if (!s_gridVao || s_gridBuiltR != R)
+    {
+        // pos (xz round the camera), normal, uv: the stock meshes' layout
+        std::vector<float> v;
+        v.reserve(static_cast<size_t>(kGridRings + 1) * kGridSpokes * 8);
+        for (int j = 0; j <= kGridRings; j++)
+        {
+            const float f = static_cast<float>(j) / kGridRings;
+            const float r = R * std::pow(f, 1.7f); // (0.07 m apart at the middle, ~6 m at the edge)
+            for (int a = 0; a < kGridSpokes; a++)
+            {
+                const float ang = 6.2831853f * static_cast<float>(a) / kGridSpokes;
+                const float x = r * std::cos(ang), z = r * std::sin(ang);
+                const float vert[8] = {x, 0.0f, z, 0.0f, 1.0f, 0.0f, x / 20.0f, z / 20.0f};
+                v.insert(v.end(), vert, vert + 8);
+            }
+        }
+        std::vector<uint16_t> idx;
+        idx.reserve(static_cast<size_t>(kGridRings) * kGridSpokes * 6);
+        for (int j = 0; j < kGridRings; j++)
+            for (int a = 0; a < kGridSpokes; a++)
+            {
+                const int b = (a + 1) % kGridSpokes;
+                const uint16_t i00 = static_cast<uint16_t>(j * kGridSpokes + a), i01 = static_cast<uint16_t>(j * kGridSpokes + b);
+                const uint16_t i10 = static_cast<uint16_t>((j + 1) * kGridSpokes + a), i11 = static_cast<uint16_t>((j + 1) * kGridSpokes + b);
+                // (wound as the stock meshes are, clockwise seen from above)
+                const uint16_t tri[6] = {i00, i01, i10, i01, i11, i10};
+                idx.insert(idx.end(), tri, tri + 6);
+            }
+        if (!s_gridVao)
+        {
+            glGenVertexArrays(1, &s_gridVao);
+            glGenBuffers(1, &s_gridVbo);
+            glGenBuffers(1, &s_gridIbo);
+        }
+        GL33Bind::Vao(s_gridVao);
+        glBindBuffer(GL_ARRAY_BUFFER, s_gridVbo);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(v.size() * sizeof(float)), v.data(), GL_STATIC_DRAW);
+        glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, s_gridIbo);
+        glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(idx.size() * sizeof(uint16_t)), idx.data(),
+                     GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 32, reinterpret_cast<void*>(0));
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 32, reinterpret_cast<void*>(12));
+        glEnableVertexAttribArray(2);
+        glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, 32, reinterpret_cast<void*>(24));
+        s_gridIndices = static_cast<GLsizei>(idx.size());
+        s_gridBuiltR = R;
+        LOG_INFO(Graphics, "GL33: near sea grid {} m ({} triangles)", R, s_gridIndices / 3);
+    }
+    // the sea's state stays as its draw left it; only the grid's own world
+    // (none: it is laid out round the camera already) and its flag
+    static const float identity[16] = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+    const int prevInst = _instCount;
+    _instCount = 1;
+    float on[4] = {1.0f, R, 0.0f, 0.0f};
+    memcpy(s_vsShadow + 23 * 4, on, 16);
+    UploadVSWorldMatrix(identity);
+    GL33Bind::Vao(s_gridVao);
+    const bool cull = glIsEnabled(GL_CULL_FACE);
+    glDisable(GL_CULL_FACE); // (seen from above only, whichever way it winds)
+    glDrawElements(GL_TRIANGLES, s_gridIndices, GL_UNSIGNED_SHORT, nullptr);
+    if (cull)
+        glEnable(GL_CULL_FACE);
+    ++Poseidon::gPerfDrawCalls;
+    const float off[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+    memcpy(s_vsShadow + 23 * 4, off, 16);
+    FlushVSConstants();
+    _instCount = prevInst;
+}
+
 bool EngineGL33::DrawSkyBackground()
 {
     static const bool stockSkyEnv = std::getenv("GHOSTPOINT_STOCK_SKY") != nullptr;
@@ -3778,6 +3930,12 @@ bool EngineGL33::DrawSkyBackground()
             const float* ocean = UpdateOcean(_glContext, wind.X(), wind.Z(), overcast, Glob.time.toFloat());
             glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
             glBufferSubData(GL_UNIFORM_BUFFER, 28 * sizeof(float), 8 * sizeof(float), ocean);
+            // (and the near sea's grid, when the waves and the island's heights are there to raise it)
+            const float gridR = SeaGridRadius();
+            const bool grid = !stockSky && ocean[0] > 0.5f && terr[1] > 0.5f && gridR > 0.0f;
+            const float skyGrid[4] = {gridR, grid ? 1.0f : 0.0f, 0.0f, 0.0f};
+            glBufferSubData(GL_UNIFORM_BUFFER, 36 * sizeof(float), 4 * sizeof(float), skyGrid);
+            _seaGridPending = grid;
         }
         _waterRefrPending = false;
         _waterRefrAllowed = !stockSky;

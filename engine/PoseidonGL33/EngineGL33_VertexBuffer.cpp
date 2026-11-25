@@ -328,7 +328,7 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
     // sampler, texture-color routing) is bound by the descriptor /
     // `ApplyPipeline` path.
     UploadVSWorldMatrix(reinterpret_cast<const float*>(&d.world));
-    bool waterBlend = false;
+    bool waterBlend = false, isWater = false;
     {
         // (draws that carry no texture id — the landscape's sea and ground
         // segments — keep the texture already bound: look that one up)
@@ -347,6 +347,7 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
         // the sea (TextureBump::kWater) is drawn blended: the shader fades its
         // edge out over the beach, and keeps the rest opaque
         waterBlend = bump != _bumpByHandle.end() && bump->second.metal > 4.5f && !glIsEnabled(GL_BLEND);
+        isWater = bump != _bumpByHandle.end() && bump->second.metal > 4.5f;
         if (_waterRefrPending && bump != _bumpByHandle.end() && bump->second.metal > 4.5f)
             CopyWaterRefraction();
     }
@@ -367,6 +368,9 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
     {
         glDrawElements(GL_TRIANGLES, d.indexCount, GL_UNSIGNED_SHORT, reinterpret_cast<void*>(offsetBytes));
     }
+    // the near sea's waves, once a scene, in the sea's own state
+    if (isWater && _seaGridPending)
+        DrawSeaGrid();
     if (waterBlend)
         Poseidon::render::blend::Opaque();
     ++Poseidon::gPerfDrawCalls;
