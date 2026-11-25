@@ -149,6 +149,8 @@ layout(std140) uniform SkyConstants {
     vec4 skyOcean;
     vec4 skyOceanL;
     vec4 skyGrid;
+    vec4 skyTherm;  // (as the pixel shaders': the block must match between stages)
+    vec4 skyTherm2;
 };
 uniform sampler2D terrHeight;    // unit 9
 uniform sampler2DArray oceanTex; // unit 12

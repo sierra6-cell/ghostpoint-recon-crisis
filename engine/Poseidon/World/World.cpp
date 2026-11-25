@@ -2758,7 +2758,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             // frame's cost in a town. GHOSTPOINT_NV_SURROUND_EVERY=n, 1 = every frame)
             static const int every = [] {
                 const char* e = std::getenv("GHOSTPOINT_NV_SURROUND_EVERY");
-                return e ? std::max(1, std::atoi(e)) : 1; // (2 showed flat blocks on far land: off until found)
+                return e ? std::max(1, std::atoi(e)) : 2;
             }();
             static uint32_t lastFrame = 0, drawnFrame = 0;
             const uint32_t frame = GEngine->GetFrameCounter();
