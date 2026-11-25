@@ -294,7 +294,7 @@ vec3 GpCellBlend(vec3 c, vec2 p, vec3 ownAvg) {
     a00 = a00.a > 0.5 ? a00 : mine; a10 = a10.a > 0.5 ? a10 : mine;
     a01 = a01.a > 0.5 ? a01 : mine; a11 = a11.a > 0.5 ? a11 : mine;
     vec3 blend = mix(mix(a00.rgb, a10.rgb, f.x), mix(a01.rgb, a11.rgb, f.x), f.y);
-    vec3 ratio = clamp((blend + 0.03) / (mine.rgb + 0.03), vec3(0.5), vec3(2.0));
+    vec3 ratio = clamp((blend + 0.06) / (mine.rgb + 0.06), vec3(0.65), vec3(1.5));
     return c * ratio;
 }
 vec3 GpSkyColor(vec3 dir, vec3 horizon) {
