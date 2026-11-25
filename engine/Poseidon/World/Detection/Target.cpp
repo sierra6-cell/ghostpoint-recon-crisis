@@ -753,7 +753,7 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
     float night = sun->NightEffect();
     if (night > 0)
     {
-        float dark = 1.02 - sun->Ambient().Brightness() - sun->Diffuse().Brightness();
+        float dark = 1.02 - sun->AmbientNoMoon().Brightness() - sun->DiffuseNoMoon().Brightness(); // (moonlight: AI night sight unchanged)
         saturateMin(night, dark);
 
         Person* person = unit->GetPerson();

@@ -590,7 +590,7 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     if (thermal)
     {
         const LightSun* sun = _scene.MainLight();
-        const Color light = sun ? sun->Diffuse() + sun->Ambient() : Color(1, 1, 1);
+        const Color light = sun ? sun->DiffuseNoMoon() + sun->AmbientNoMoon() : Color(1, 1, 1); // (FLIR: moonlight changes nothing)
         const float level = 0.3f * light.R() + 0.59f * light.G() + 0.11f * light.B();
         const float gain = std::clamp(0.55f / std::max(level, 0.01f), 0.3f, 20.0f);
         GEngine->SetThermalGain(Color(gain, gain, gain));
@@ -1826,7 +1826,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
         if (lookedThrough)
         {
             const LightSun* sun = _scene.MainLight();
-            const Color light = sun ? sun->Diffuse() + sun->Ambient() : Color(1, 1, 1);
+            // Moonlight: the tube's gain follows only half of it, so a moonlit night shows
+            // brighter and clearer than a moonless one (lit ground stands out of its shadows).
+            const Color light = sun ? (sun->DiffuseNoMoon() + sun->AmbientNoMoon()) * 0.5f + (sun->Diffuse() + sun->Ambient()) * 0.5f : Color(1, 1, 1);
             const float level = 0.3f * light.R() + 0.59f * light.G() + 0.11f * light.B();
             // Unlit ground comes to about NightVisionHeadroom of full: lighting is capped
             // at 1, so more gain would leave what a flare, headlight or street lamp
@@ -1871,7 +1873,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
             {
                 wantNV = false;
                 const LightSun* sun = _scene.MainLight();
-                const Color light = sun ? sun->Diffuse() + sun->Ambient() : Color(1, 1, 1);
+                const Color light = sun ? sun->DiffuseNoMoon() + sun->AmbientNoMoon() : Color(1, 1, 1); // (FLIR: moonlight changes nothing)
                 const float level = 0.3f * light.R() + 0.59f * light.G() + 0.11f * light.B();
                 const float gain = std::clamp(0.55f / std::max(level, 0.01f), 0.3f, 20.0f);
                 GEngine->SetThermalGain(Color(gain, gain, gain));

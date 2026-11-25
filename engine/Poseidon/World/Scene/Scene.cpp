@@ -499,9 +499,7 @@ void Scene::MainLightChanged()
 {
     if (GetLandscape())
     {
-        Color sunColor = _mainLight->GetColorFull() * (GetLandscape()->SkyThrough() * 0.8f + 0.2f);
-        sunColor.SaturateMinMax();
-        _mainLight->SetDiffuse(sunColor);
+        _mainLight->ApplySkyThrough(GetLandscape()->SkyThrough());
     }
     // recalculate background color
     // calculate fog color from sky texture

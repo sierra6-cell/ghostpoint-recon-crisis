@@ -1781,6 +1781,8 @@ void Scene::DrawObjectsAndShadowsPass2()
             // it is fully dark (nothing would be visible, and a stale map is hidden
             // because the darkness factor is 0).
             float sunFactor = 1.0f - _mainLight->NightEffect();
+            // a clear moonlit night casts moon shadows (the main light is then the moon)
+            sunFactor = floatMax(sunFactor, _mainLight->MoonLevel() * 0.85f);
             sunFactor = floatMax(0.0f, floatMin(1.0f, sunFactor));
             GEngine->SetShadowMapSunFactor(sunFactor);
             if (sunFactor > 0.01f)

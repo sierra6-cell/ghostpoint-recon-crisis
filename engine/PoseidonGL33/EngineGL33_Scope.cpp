@@ -16,6 +16,8 @@
 #include <Poseidon/Graphics/Core/GLClear.hpp>
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
+#include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
 
 #include <algorithm>
 #include <cstring>
@@ -475,7 +477,15 @@ void EngineGL33::WarpFrame(float centreX, float centreY, float outerRadius, floa
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "warp"), lensWarp >= 0 ? lensWarp * LensWarpGain : LensWarp);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "blur"), edgeBlur * h);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "mono"), _warpMono);
-            glUniform1f(glGetUniformLocation(_scopeWarpProgram, "noise"), tubeNoise);
+            {
+                // a moonlit night gives the tube more light: less grain (down to half)
+                float grain = tubeNoise;
+                if (grain > 0 && GetNightVision() && GScene && GScene->MainLight())
+                {
+                    grain *= 1.0f - 0.5f * std::clamp(GScene->MainLight()->MoonLevel(), 0.0f, 1.0f);
+                }
+                glUniform1f(glGetUniformLocation(_scopeWarpProgram, "noise"), grain);
+            }
             const Color screen = GetNightVision() ? GetNightVisionScreen() : Color(0, 0, 0);
             glUniform3f(glGetUniformLocation(_scopeWarpProgram, "phosphor"), screen.R(), screen.G(), screen.B());
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "tubeGain"), 1.0f / NightVisionHeadroom);
