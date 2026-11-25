@@ -953,6 +953,20 @@ class Engine : public IGraphicsEngine
         int pusherCount = 0;
     };
     virtual void DrawGrass(const GrassFrame& /*frame*/) {}
+    /// Rain as falling drops round the camera, lit by the sun, the sky and the
+    /// lamps, headlights and fires near it (they glint in it, brightest with
+    /// the light beyond them). False: not drawn here (the old screen overlay then).
+    struct RainFrame
+    {
+        float density = 0;                   // 0..1, the weather's
+        float wind[3] = {0, 0, 0};           // m/s, world
+        float cameraVelocity[3] = {0, 0, 0}; // m/s, world
+        float sunDiffuse[3] = {0, 0, 0};
+        float ambient[3] = {0, 0, 0};
+        float time = 0; // s
+        const LightList* lights = nullptr; // nearest the camera first
+    };
+    virtual bool DrawRain(const RainFrame& /*frame*/) { return false; }
     /// How far grass is drawn (m; 0 none) — from the Terrain Detail tier.
     void SetGrassRange(float metres) { _grassRange = metres; }
     float GetGrassRange() const { return _grassRange; }

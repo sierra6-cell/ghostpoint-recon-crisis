@@ -778,6 +778,7 @@ class EngineGL33 : public Engine
     void SetShadowMapSunFactor(float f) override { _shadowSunFactor = f < 0.0f ? 0.0f : (f > 1.0f ? 1.0f : f); }
     static constexpr int kShadowCascades = 4;
     void DrawGrass(const GrassFrame& frame) override;
+    bool DrawRain(const RainFrame& frame) override;
     void RenderShadowDepthScene(const float* lightVPs, const float* splitViewDist, const float* camFwd3,
                                 int numCascades, int omniCount, int res, const ShadowCasterSet& casters) override;
     bool DumpShadowMap(const char* path) override;

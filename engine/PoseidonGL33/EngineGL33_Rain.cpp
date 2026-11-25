@@ -1,0 +1,366 @@
+#include <PoseidonGL33/EngineGL33.hpp>
+#include <PoseidonGL33/GL33BindCache.hpp>
+
+#include <glad/gl.h>
+
+#include <Poseidon/Foundation/Framework/Log.hpp>
+#include <Poseidon/Graphics/Core/GLCullState.hpp>
+#include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
+#include <Poseidon/World/Scene/Scene.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+
+// Rain: falling drops round the camera instead of a picture scrolled over the
+// screen.
+//
+// Each drop is a thin streak (as the eye sees a falling drop) drawn instanced
+// from a hash of its number: a box of drops anchored in the world, wrapped
+// round the camera, falling with the wind, so the rain stays put as the camera
+// moves through it and streaks the right way when it drives or flies. Three
+// boxes, near to far, of fewer and fainter drops. Drops are lit as they are
+// in life: faintly by the sky, more when looking towards the sun, and the
+// lamps, headlights, flashes and fires near the camera light them up, most
+// where the light is beyond them (a drop throws light forwards): the rain
+// glitters in a headlight beam and round a street lamp or a burning wreck.
+
+namespace
+{
+
+const char* kRainVS = R"(#version 330 core
+layout(location = 0) in vec2 aCorner; // x: -1 / +1 across the streak, y: 0 head .. 1 tail
+uniform mat4 uProj;
+uniform mat4 uView;     // rotation only: positions are camera-relative
+uniform vec4 uCam;      // camera (world xyz), time (s)
+uniform vec4 uBox;      // box side (m), box height (m), inner radius (m: the nearer box's), share of drops drawn
+uniform vec4 uLayer;    // seed, alpha, metres a pixel at 1 m, streak exposure (s)
+uniform vec4 uFall;     // the drops' velocity (m/s, world)
+uniform vec4 uCamVel;   // the camera's (m/s)
+uniform vec4 uSunDir;   // the sun's light direction (towards the ground), w: sun on
+uniform vec4 uSunDif;
+uniform vec4 uAmb;
+uniform vec4 uFog;      // start, 1/range, enabled
+uniform vec4 uLocal;    // x: local lights' scale
+layout(std140) uniform LocalLights {
+    vec4 _llPad[33];
+    vec4 lightCount;
+    vec4 lightPos[8];       // xyz camera-relative, w = startAtten
+    vec4 lightDiffuse[8];
+    vec4 lightAmbient[8];
+    vec4 localLightDir[8];  // xyz beam dir, w: 1 spot, 2 street lamp
+} ll;
+out vec2 vUV;
+out vec3 vCol;
+out float vA;
+
+uint hash2(uint x, uint y) {
+    uint h = x * 0x8da6b343u ^ y * 0xd8163841u;
+    h ^= h >> 13; h *= 0x5bd1e995u; h ^= h >> 15;
+    h ^= h >> 16; h *= 0x7feb352du; h ^= h >> 15;
+    return h;
+}
+float u16(uint h) { return float(h & 0xffffu) / 65536.0; }
+float u16hi(uint h) { return float(h >> 16u) / 65536.0; }
+
+void hide() {
+    vUV = vec2(0.0); vCol = vec3(0.0); vA = 0.0;
+    gl_Position = vec4(0.0, 0.0, 2.0, 1.0);
+}
+
+// what the lamps near the camera throw on a drop at p, seen along e
+vec3 Lamps(vec3 p, vec3 e) {
+    const float MIN_INSIDE2 = 0.95677279; // (cos 12deg)^2
+    const float MAX_INSIDE2 = 0.98063081; // (cos 8deg)^2
+    vec3 sum = vec3(0.0);
+    int n = int(ll.lightCount.x);
+    for (int i = 0; i < 8; i++) {
+        if (i >= n) break;
+        vec3 toLight = ll.lightPos[i].xyz - p;
+        float size2 = dot(toLight, toLight);
+        float start2 = ll.lightPos[i].w * ll.lightPos[i].w;
+        if (size2 >= start2 * 25.0) continue;
+        float w = ll.localLightDir[i].w;
+        float cone = 1.0;
+        if (w > 0.5 && w < 1.5) {
+            float inside = -dot(toLight, ll.localLightDir[i].xyz);
+            if (inside <= 0.0) continue;
+            float cos2 = inside * inside / size2;
+            if (cos2 < MIN_INSIDE2) continue;
+            cone = clamp((cos2 - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            cone = cone * cone * (3.0 - 2.0 * cone);
+        }
+        if (w > 1.5) {
+            float down = dot(-toLight, ll.localLightDir[i].xyz) * inversesqrt(max(size2, 1e-6));
+            float c = clamp((down - 0.035) / (0.5 - 0.035), 0.0, 1.0);
+            cone = 0.15 + 0.85 * c * c * (3.0 - 2.0 * c);
+        }
+        float atten = size2 >= start2 ? start2 / size2 : 1.0;
+        atten *= clamp(1.0 - size2 / (start2 * 25.0), 0.0, 1.0);
+        // a drop throws most of the light on forwards: brightest with the
+        // light beyond it, a glint still from the side
+        float fwd = max(dot(e, toLight * inversesqrt(max(size2, 1e-6))), 0.0);
+        float scatter = 0.45 + 2.8 * pow(fwd, 5.0);
+        sum += (ll.lightDiffuse[i].rgb + ll.lightAmbient[i].rgb * 0.5) * (atten * cone * scatter);
+    }
+    return sum;
+}
+
+void main() {
+    uint id = uint(gl_InstanceID);
+    uint seed = uint(uLayer.x);
+    uint h1 = hash2(id, seed * 0x9e3779b9u + 0x68e31da4u);
+    uint h2 = hash2(h1, 0x1b873593u);
+    uint h3 = hash2(h2, 0xcc9e2d51u);
+    if (u16(h3) >= uBox.w) { hide(); return; }
+
+    vec3 box = vec3(uBox.x, uBox.y, uBox.x);
+    vec3 vel = uFall.xyz * (0.85 + 0.3 * u16hi(h2));
+    // where it is: anchored in the world, falling, wrapped round the camera
+    vec3 w = vec3(u16(h1), u16hi(h1), u16(h2)) * box + vel * uCam.w;
+    vec3 rel = mod(w - uCam.xyz + box * 0.5, box) - box * 0.5;
+    float dist = length(rel);
+    float horiz = length(rel.xz);
+    // (round, not a box; the nearer box's drops are its own)
+    float fade = (1.0 - smoothstep(uBox.x * 0.36, uBox.x * 0.5, horiz)) *
+                 (1.0 - smoothstep(uBox.y * 0.38, uBox.y * 0.5, abs(rel.y)));
+    fade *= uBox.z > 0.0 ? smoothstep(uBox.z * 0.8, uBox.z, dist) : smoothstep(0.35, 1.4, dist);
+    if (fade <= 0.001) { hide(); return; }
+
+    // a streak along its motion as the eye sees it (against the camera's)
+    vec3 v = vel - uCamVel.xyz;
+    float sp = length(v);
+    vec3 axis = sp > 0.01 ? v / sp : vec3(0.0, -1.0, 0.0);
+    float len = clamp(sp * uLayer.w, 0.1, 1.6);
+    vec3 e = rel / max(dist, 1e-3);
+    vec3 side = cross(axis, e);
+    float sl = length(side);
+    side = sl > 1e-3 ? side / sl : normalize(cross(vec3(0.0, 0.0, 1.0), e) + vec3(1e-4, 0.0, 0.0));
+    // a millimetre or two wide, or a pixel, when it is fainter for it
+    float width = max(0.0016, uLayer.z * dist * 1.1);
+    float cover = clamp(0.0032 / width, 0.22, 1.0);
+    vec3 p = rel - axis * (len * aCorner.y) + side * (width * 0.5 * aCorner.x);
+
+    // the sky's light, the sun's (bright looking into it), the lamps'
+    vec3 toSun = -uSunDir.xyz;
+    float intoSun = pow(max(dot(e, toSun), 0.0), 6.0);
+    vec3 col = uAmb.rgb * 0.75 + uSunDif.rgb * uSunDir.w * (0.12 + 1.4 * intoSun);
+    col += Lamps(rel, e) * uLocal.x;
+    vCol = min(col, vec3(2.0));
+    float fog = clamp(1.0 - (dist - uFog.x) * uFog.y, 0.0, 1.0);
+    vA = uLayer.y * fade * cover * (uFog.z > 0.5 ? fog : 1.0);
+    vUV = aCorner;
+    gl_Position = uProj * (uView * vec4(p, 1.0));
+}
+)";
+
+const char* kRainPS = R"(#version 330 core
+in vec2 vUV;
+in vec3 vCol;
+in float vA;
+out vec4 fragColor;
+void main() {
+    float across = 1.0 - vUV.x * vUV.x;
+    float along = smoothstep(0.0, 0.18, vUV.y) * (1.0 - smoothstep(0.5, 1.0, vUV.y));
+    float a = vA * across * along;
+    if (a < 0.002) discard;
+    // light it adds, a little of what is behind it hidden
+    fragColor = vec4(vCol * a, a * 0.3);
+}
+)";
+
+struct RainGL
+{
+    void* context = nullptr;
+    GLuint prog = 0, vao = 0, vbo = 0;
+    bool failed = false;
+    GLint locProj = -1, locView = -1, locCam = -1, locBox = -1, locLayer = -1, locFall = -1, locCamVel = -1,
+          locSunDir = -1, locSunDif = -1, locAmb = -1, locFog = -1, locLocal = -1;
+};
+RainGL s_rain;
+
+GLuint CompileRain(GLenum type, const char* src, const char* name)
+{
+    GLuint sh = glCreateShader(type);
+    glShaderSource(sh, 1, &src, nullptr);
+    glCompileShader(sh);
+    GLint ok = 0;
+    glGetShaderiv(sh, GL_COMPILE_STATUS, &ok);
+    if (!ok)
+    {
+        char log[1024];
+        glGetShaderInfoLog(sh, sizeof(log), nullptr, log);
+        LOG_ERROR(Graphics, "GL33: {} compile error: {}", name, log);
+        glDeleteShader(sh);
+        return 0;
+    }
+    return sh;
+}
+
+// the boxes, near to far: side, height (m), drops at full rain, alpha
+struct RainLayer
+{
+    float side, height;
+    int drops;
+    float alpha;
+};
+constexpr RainLayer kLayers[3] = {{9.0f, 9.0f, 2600, 0.55f}, {24.0f, 16.0f, 5000, 0.42f}, {56.0f, 28.0f, 7000, 0.3f}};
+
+} // namespace
+
+bool EngineGL33::DrawRain(const RainFrame& frame)
+{
+    if (!IsIn3DPass())
+    {
+        return false;
+    }
+    if (ThermalScene())
+    {
+        return true; // (a FLIR barely sees rain)
+    }
+    if (s_rain.context != _glContext)
+    {
+        s_rain = RainGL{};
+        s_rain.context = _glContext;
+    }
+    if (s_rain.failed)
+    {
+        return false;
+    }
+
+    GLint prevProg = 0, prevVAO = 0, prevArrayBuf = 0;
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVAO);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prevArrayBuf);
+
+    if (!s_rain.prog)
+    {
+        GLuint vs = CompileRain(GL_VERTEX_SHADER, kRainVS, "vsRain");
+        GLuint fs = CompileRain(GL_FRAGMENT_SHADER, kRainPS, "psRain");
+        GLuint p = 0;
+        if (vs && fs)
+        {
+            p = glCreateProgram();
+            glAttachShader(p, vs);
+            glAttachShader(p, fs);
+            glLinkProgram(p);
+            GLint ok = 0;
+            glGetProgramiv(p, GL_LINK_STATUS, &ok);
+            if (!ok)
+            {
+                char log[1024];
+                glGetProgramInfoLog(p, sizeof(log), nullptr, log);
+                LOG_ERROR(Graphics, "GL33: rain link error: {}", log);
+                glDeleteProgram(p);
+                p = 0;
+            }
+        }
+        if (vs)
+            glDeleteShader(vs);
+        if (fs)
+            glDeleteShader(fs);
+        if (!p)
+        {
+            LOG_ERROR(Graphics, "GL33: rain shader failed; the old rain overlay instead");
+            s_rain.failed = true;
+            return false;
+        }
+        s_rain.prog = p;
+        const GLuint ll = glGetUniformBlockIndex(p, "LocalLights");
+        if (ll != GL_INVALID_INDEX)
+            glUniformBlockBinding(p, ll, 0);
+        s_rain.locProj = glGetUniformLocation(p, "uProj");
+        s_rain.locView = glGetUniformLocation(p, "uView");
+        s_rain.locCam = glGetUniformLocation(p, "uCam");
+        s_rain.locBox = glGetUniformLocation(p, "uBox");
+        s_rain.locLayer = glGetUniformLocation(p, "uLayer");
+        s_rain.locFall = glGetUniformLocation(p, "uFall");
+        s_rain.locCamVel = glGetUniformLocation(p, "uCamVel");
+        s_rain.locSunDir = glGetUniformLocation(p, "uSunDir");
+        s_rain.locSunDif = glGetUniformLocation(p, "uSunDif");
+        s_rain.locAmb = glGetUniformLocation(p, "uAmb");
+        s_rain.locFog = glGetUniformLocation(p, "uFog");
+        s_rain.locLocal = glGetUniformLocation(p, "uLocal");
+
+        const float corners[8] = {-1, 0, 1, 0, -1, 1, 1, 1};
+        glGenVertexArrays(1, &s_rain.vao);
+        GL33Bind::Vao(s_rain.vao);
+        glGenBuffers(1, &s_rain.vbo);
+        glBindBuffer(GL_ARRAY_BUFFER, s_rain.vbo);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(corners), corners, GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
+        LOG_INFO(Graphics, "GL33: rain ready");
+    }
+
+    // the lamps near the camera, at their full strength (the drops' own scale below)
+    if (frame.lights && GScene && GScene->MainLight())
+    {
+        TLMaterial white{};
+        white.emmisive = HBlack;
+        white.diffuse = HWhite;
+        white.ambient = HWhite;
+        UploadVSLights(*frame.lights, white, GScene->MainLight()->NightEffect());
+    }
+
+    // GHOSTPOINT_RAIN="drops,brightness,lamps" scales them (1 = as tuned)
+    static float tune[3] = {1, 1, 1};
+    static const bool tuneRead = [] {
+        if (const char* e = std::getenv("GHOSTPOINT_RAIN"))
+            std::sscanf(e, "%f,%f,%f", &tune[0], &tune[1], &tune[2]);
+        LOG_INFO(Graphics, "GL33: rain drops x{:.2f}, brightness x{:.2f}, lamps x{:.2f}", tune[0], tune[1], tune[2]);
+        return true;
+    }();
+    (void)tuneRead;
+
+    glUseProgram(s_rain.prog);
+    glUniformMatrix4fv(s_rain.locProj, 1, GL_FALSE, reinterpret_cast<const float*>(&_frameState.projection));
+    glUniformMatrix4fv(s_rain.locView, 1, GL_FALSE, reinterpret_cast<const float*>(&_frameState.view));
+    // (time wrapped so the drops' positions keep their precision)
+    glUniform4f(s_rain.locCam, _frameState.cameraPos[0], _frameState.cameraPos[1], _frameState.cameraPos[2],
+                std::fmod(frame.time, 900.0f));
+    // drops fall at ~8 m/s and drift with most of the wind
+    glUniform4f(s_rain.locFall, frame.wind[0] * 0.85f, -8.0f + frame.wind[1] * 0.5f, frame.wind[2] * 0.85f, 0);
+    glUniform4f(s_rain.locCamVel, frame.cameraVelocity[0], frame.cameraVelocity[1], frame.cameraVelocity[2], 0);
+    glUniform4f(s_rain.locSunDir, _frameState.sunDir[0], _frameState.sunDir[1], _frameState.sunDir[2],
+                _frameState.sunEnabled ? 1.0f : 0.0f);
+    glUniform4f(s_rain.locSunDif, frame.sunDiffuse[0], frame.sunDiffuse[1], frame.sunDiffuse[2], 0);
+    glUniform4f(s_rain.locAmb, frame.ambient[0], frame.ambient[1], frame.ambient[2], 0);
+    glUniform4fv(s_rain.locFog, 1, _frameState.fogParams);
+    glUniform4f(s_rain.locLocal, 1.6f * tune[2], 0, 0, 0);
+    // metres a pixel covers 1 m away (vertical field of view over the viewport's height)
+    const float* proj = reinterpret_cast<const float*>(&_frameState.projection);
+    const float vpH = _frameState.viewport[3] > 1 ? _frameState.viewport[3] : static_cast<float>(Height());
+    const float mPerPx = 2.0f / (std::max(std::fabs(proj[5]), 1e-3f) * std::max(vpH, 1.0f));
+
+    // blended over the scene, depth-tested, not written; both faces
+    const GLboolean a2c = glIsEnabled(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    glDisable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    render::depthstencil::ReadOnly(_hasStencilBuffer);
+    glEnable(GL_BLEND);
+    glBlendFuncSeparate(GL_ONE, GL_ONE_MINUS_SRC_ALPHA, GL_ZERO, GL_ONE);
+    render::cull::None();
+    GL33Bind::Vao(s_rain.vao);
+
+    const float share = std::clamp(frame.density * tune[0], 0.0f, 1.0f);
+    const float extra = std::max(frame.density * tune[0], 1.0f); // past full: brighter, not more
+    for (int i = 0; i < 3; i++)
+    {
+        const RainLayer& L = kLayers[i];
+        const float inner = i > 0 ? kLayers[i - 1].side * 0.36f : 0.0f;
+        glUniform4f(s_rain.locBox, L.side, L.height, inner, share);
+        glUniform4f(s_rain.locLayer, static_cast<float>(17 + i * 31), L.alpha * tune[1] * std::min(extra, 2.0f),
+                    mPerPx, 0.03f);
+        glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, L.drops);
+    }
+
+    // back as it was
+    if (a2c)
+        glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    glUseProgram(static_cast<GLuint>(prevProg));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prevArrayBuf));
+    GL33Bind::Vao(static_cast<GLuint>(prevVAO));
+    InvalidatePipelineCache();
+    return true;
+}

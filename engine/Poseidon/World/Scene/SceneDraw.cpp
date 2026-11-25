@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <cmath>
+#include <cstdlib>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/BankArray.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
@@ -360,6 +361,47 @@ void Scene::DrawRain()
         return;
     }
     float density = GetLandscape()->GetRainDensity();
+    // falling drops, lit (GHOSTPOINT_NO_RAIN3D: the old screen overlay)
+    static const bool rain3D = std::getenv("GHOSTPOINT_NO_RAIN3D") == nullptr;
+    if (rain3D && density > 0.02f && GetCamera())
+    {
+        Engine::RainFrame f;
+        f.density = std::min(density, 1.0f);
+        const Vector3 wind = GetLandscape()->GetWind();
+        f.wind[0] = wind.X(), f.wind[1] = wind.Y(), f.wind[2] = wind.Z();
+        const Vector3 cv = GetCamera()->Speed();
+        f.cameraVelocity[0] = cv.X(), f.cameraVelocity[1] = cv.Y(), f.cameraVelocity[2] = cv.Z();
+        if (const LightSun* sun = MainLight())
+        {
+            const Color dif = sun->Diffuse(), amb = sun->Ambient();
+            const Color accom = GEngine->GetAccomodateEye();
+            f.sunDiffuse[0] = dif.R() * accom.R(), f.sunDiffuse[1] = dif.G() * accom.G(), f.sunDiffuse[2] = dif.B() * accom.B();
+            f.ambient[0] = amb.R() * accom.R(), f.ambient[1] = amb.G() * accom.G(), f.ambient[2] = amb.B() * accom.B();
+        }
+        f.time = Glob.time.toFloat();
+        // the lamps, headlights and fires round the camera, nearest first
+        const Vector3 camPos = GetCamera()->Position();
+        LightList work, near;
+        const LightList& found = SelectLights(camPos, 45.0f, work);
+        std::vector<Light*> sorted;
+        for (int i = 0; i < found.Size(); i++)
+        {
+            if (found[i])
+                sorted.push_back(found[i]);
+        }
+        std::sort(sorted.begin(), sorted.end(), [&](const Light* a, const Light* b)
+                  { return a->SquareDistance(camPos) < b->SquareDistance(camPos); });
+        for (Light* l : sorted)
+        {
+            near.Add(l);
+        }
+        f.lights = &near;
+        GEngine->FlushQueues();
+        if (GEngine->DrawRain(f))
+        {
+            return;
+        }
+    }
     if (density >= 0.1)
     {
         Vector3Val dir = GetCamera()->Direction();
