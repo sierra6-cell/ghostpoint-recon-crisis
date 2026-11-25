@@ -327,7 +327,8 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     Camera& camera = *_scene.GetCamera();
     const float savedObjectsZ = ENGINE_CONFIG.objectsZ;
     _scopeSurroundingsPass = true;
-    const float drawDistance = floatMin(_scene.GetFogMaxRange(), WideDrawDistance);
+    // (round night-vision goggles: the naked eye sees little of the night past a few hundred metres)
+    const float drawDistance = floatMin(_scene.GetFogMaxRange(), nightVision ? 300.0f : WideDrawDistance);
     ENGINE_CONFIG.objectsZ = floatMin(savedObjectsZ, drawDistance);
     _scene.SetFogMaxRangeOverride(drawDistance);
     camera.SetPerspectiveForView(GEngine, 0.1f, drawDistance, nightVision ? _drawFov : WideFov);
@@ -2753,7 +2754,22 @@ void World::Simulate(float deltaT, bool& enableDraw)
         }
         if (_nvPip)
         {
-            DrawScopeSurroundings(camInsideVehicle, true);
+            // (the night round the goggles is dark, small and blurred: drawn
+            // every other frame, the last one's kept between; it was half the
+            // frame's cost in a town. GHOSTPOINT_NV_SURROUND_EVERY=n, 1 = every frame)
+            static const int every = [] {
+                const char* e = std::getenv("GHOSTPOINT_NV_SURROUND_EVERY");
+                return e ? std::max(1, std::atoi(e)) : 2;
+            }();
+            static uint32_t lastFrame = 0, drawnFrame = 0;
+            const uint32_t frame = GEngine->GetFrameCounter();
+            const bool fresh = frame != lastFrame + 1; // (just put on: draw it now)
+            lastFrame = frame;
+            if (fresh || every <= 1 || frame - drawnFrame >= static_cast<uint32_t>(every))
+            {
+                DrawScopeSurroundings(camInsideVehicle, true);
+                drawnFrame = frame;
+            }
         }
         // a cockpit screen showing the gunner's sight (config pipScreen), seen
         // from inside the cockpit
