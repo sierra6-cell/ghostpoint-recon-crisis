@@ -85,7 +85,7 @@ vec3 Lamps(vec3 p, vec3 e) {
         // lights the drops under it, not a whole yard 30 m off); a headlight's
         // beam reaches on
         float start = ll.lightPos[i].w;
-        if (!(w > 0.5 && w < 1.5)) start = min(start, 6.0);
+        if (!(w > 0.5 && w < 1.5)) start = min(start, w > 1.5 ? 6.0 : 3.0); // (fires and flashes: closer still)
         float start2 = start * start;
         float reach2 = start2 * ((w > 0.5 && w < 1.5) ? 25.0 : 9.0);
         if (size2 >= reach2) continue;
@@ -408,6 +408,11 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
             else if (light->Downward())
             {
                 c[1] -= 3.0f; // (the street under it)
+            }
+            else
+            {
+                side = 13.0f, height = 10.0f; // a fire, a flash: lights the rain close round it
+                c[1] += 2.0f;
             }
             const float d = std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
             if (d > 220.0f)
