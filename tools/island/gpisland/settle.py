@@ -900,7 +900,7 @@ def grow_towns(world: World, blocks) -> None:
         if len(houses) + placed >= LARGE_TOWN:
             radio_mast(world, cx, cz, ring)
             reach = ring + 450.0
-            for o in [h for h in houses] + world.new:
+            for o in ([h for h in houses] + world.new) if TOWN_PAVING else ():
                 b = world.catalogue.get(o.name.lower())
                 if (b and b.role in HOUSE_ROLES and b.role != "barn" and id(o) not in world.gone
                         and math.hypot(o.x - cx, o.z - cz) <= reach):
@@ -908,6 +908,9 @@ def grow_towns(world: World, blocks) -> None:
 
 
 LARGE_TOWN = 30  # houses, counting the new ones
+# Yev 2026-11-24: no generated paving round town houses: it showed as hard-edged 50 m
+# squares; the cells keep their natural ground (stock Morton and hand-painted cells stay)
+TOWN_PAVING = False
 MAST = "vysilac_fm"
 
 
