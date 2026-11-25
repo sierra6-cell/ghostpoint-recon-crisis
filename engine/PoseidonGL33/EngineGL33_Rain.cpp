@@ -79,9 +79,15 @@ vec3 Lamps(vec3 p, vec3 e) {
         if (i >= n) break;
         vec3 toLight = ll.lightPos[i].xyz - p;
         float size2 = dot(toLight, toLight);
-        float start2 = ll.lightPos[i].w * ll.lightPos[i].w;
-        if (size2 >= start2 * 25.0) continue;
         float w = ll.localLightDir[i].w;
+        // lamps and fires light the rain only close round them (a street lamp
+        // lights the drops under it, not a whole yard 30 m off); a headlight's
+        // beam reaches on
+        float start = ll.lightPos[i].w;
+        if (!(w > 0.5 && w < 1.5)) start = min(start, 6.0);
+        float start2 = start * start;
+        float reach2 = start2 * ((w > 0.5 && w < 1.5) ? 25.0 : 9.0);
+        if (size2 >= reach2) continue;
         float cone = 1.0;
         if (w > 0.5 && w < 1.5) {
             float inside = -dot(toLight, ll.localLightDir[i].xyz);
@@ -97,7 +103,7 @@ vec3 Lamps(vec3 p, vec3 e) {
             cone = 0.15 + 0.85 * c * c * (3.0 - 2.0 * c);
         }
         float atten = size2 >= start2 ? start2 / size2 : 1.0;
-        atten *= clamp(1.0 - size2 / (start2 * 25.0), 0.0, 1.0);
+        atten *= clamp(1.0 - size2 / reach2, 0.0, 1.0);
         // a drop throws most of the light on forwards: brightest with the
         // light beyond it, a glint still from the side
         float fwd = max(dot(e, toLight * inversesqrt(max(size2, 1e-6))), 0.0);
@@ -330,7 +336,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
     glUniform4f(s_rain.locSunDif, frame.sunDiffuse[0], frame.sunDiffuse[1], frame.sunDiffuse[2], 0);
     glUniform4f(s_rain.locAmb, frame.ambient[0], frame.ambient[1], frame.ambient[2], 0);
     glUniform4fv(s_rain.locFog, 1, _frameState.fogParams);
-    glUniform4f(s_rain.locLocal, 6.0f * tune[2], 0, 0, 0);
+    glUniform4f(s_rain.locLocal, 18.0f * tune[2], 0, 0, 0);
     // metres a pixel covers 1 m away (vertical field of view over the viewport's height)
     const float* proj = reinterpret_cast<const float*>(&_frameState.projection);
     const float vpH = _frameState.viewport[3] > 1 ? _frameState.viewport[3] : static_cast<float>(Height());
