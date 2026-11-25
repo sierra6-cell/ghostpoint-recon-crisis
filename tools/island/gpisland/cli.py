@@ -103,6 +103,8 @@ def cmd_enlarge(args) -> int:
         from . import foundation
 
         kept_before = {m.lower() for m, fix in catalogue.HEIGHT_FIX.items() if fix > 0}
+        for line in foundation.level_ground(big, opt.catalogue, args.grid):
+            print("Level ground:", line)
         hand = Path(args.hand_foundations) if args.hand_foundations else None
         if hand is not None and hand.is_dir() and any(hand.glob("*.blend")):
             _export_hand_foundations(hand, args)
