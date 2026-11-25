@@ -272,21 +272,20 @@ float GpSeaDepth(vec2 p) {
 // border (within ~15 m, along a wandering line) the texture is recoloured
 // towards the neighbouring cell's average, so a painted beach turns into the
 // ground inland gradually instead of along the grid's straight lines.
-vec3 GpCellBlend(vec3 c, vec2 p) {
+vec3 GpCellBlend(vec3 c, vec2 p, vec3 ownAvg) {
     if (skyTerr.w < 0.5)
         return c;
     float inv = skyTerr.z;
     vec2 wob = vec2(sin(dot(p, vec2(0.031, 0.017)) + 1.3 * sin(dot(p, vec2(-0.011, 0.023)))) + 0.5 * sin(dot(p, vec2(0.09, -0.07))),
                     sin(dot(p, vec2(-0.019, 0.029)) + 1.1 * sin(dot(p, vec2(0.013, 0.008)))) + 0.5 * sin(dot(p, vec2(0.06, 0.11))));
     vec2 q = p * inv + wob * 0.12;
-    ivec2 own = ivec2(floor(p * inv));
     vec2 qc = q - 0.5;
     ivec2 i = ivec2(floor(qc));
     vec2 f = smoothstep(0.2, 0.8, fract(qc));
     int m = int(skyTerr.w) - 1;
-    vec4 mine = texelFetch(terrCells, clamp(own, ivec2(0), ivec2(m)), 0);
-    if (mine.a < 0.5)
-        return c; // (its texture's colour isn't known yet)
+    // (this cell's own: its texture's smallest mip, as drawn, so a cell
+    // among others of the same texture is left exactly as it is)
+    vec4 mine = vec4(ownAvg, 1.0);
     vec4 a00 = texelFetch(terrCells, clamp(i, ivec2(0), ivec2(m)), 0);
     vec4 a10 = texelFetch(terrCells, clamp(i + ivec2(1, 0), ivec2(0), ivec2(m)), 0);
     vec4 a01 = texelFetch(terrCells, clamp(i + ivec2(0, 1), ivec2(0), ivec2(m)), 0);
@@ -486,14 +485,14 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
 bool GpOffSeaLevel(vec3 worldRel) {
     return abs(skyCam.x + worldRel.y - skyCam.w) > 0.12;
 }
-vec3 GpShoreGround(vec3 c, vec3 light, vec3 worldRel) {
+vec3 GpShoreGround(vec3 c, vec3 light, vec3 worldRel, vec3 ownAvg) {
     vec2 p = worldRel.xz + skyWorld.xy;
     float d = skyCam.w - (skyCam.x + worldRel.y); // depth under the sea (m), < 0 above it
     if (d < -30.0)
         return c; // (well above the sea: nothing to do)
     // the beach and the ground behind it fade into each other across the
     // cells' texture borders (fully up to 15 m above the sea, gone by 30 m)
-    c = mix(c, GpCellBlend(c, p), 1.0 - smoothstep(15.0, 30.0, -d));
+    c = mix(c, GpCellBlend(c, p, ownAvg), 1.0 - smoothstep(15.0, 30.0, -d));
     if (d < -2.6)
         return c;
     d -= GpShoreShift(p, d); // (the same wandering waterline as the sea's)
@@ -725,7 +724,7 @@ void main() {
     vec4 r0 = lc * texture(tex0, vUV0);
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     if (((bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0) || (bumpCtl.z > 4.5 && GpOffSeaLevel(vWorldRel))) && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
-        r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb, vWorldRel); // (ground textures: relief fades by 60 m; or the sea floor)
+        r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m; or the sea floor)
     r0.rgb += vSpecColor.rgb * sunVis;
     // metal on guns: a sun glint and a sheen of the sky at grazing angles,
     // only where the texture is dark and grey (blued or parkerised steel,
@@ -1026,12 +1025,12 @@ void main() {
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     r0.rgb *= t1.a * 2.0;
     if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
-        r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel); // (ground textures: relief fades by 60 m)
+        r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m)
     r0.rgb += vSpecColor.rgb * sunVis; // (its alpha: the FLIR's hot spots)
     if (bumpCtl.z > 4.5) {
         // (the sea is drawn blended, for its soft edge: opaque unless GpWater fades it)
         if (skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && GpOffSeaLevel(vWorldRel)) {
-            r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel); // (the sea floor)
+            r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (the sea floor)
             r0.a = 1.0;
         } else if (skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
             r0 = GpWater(r0, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
@@ -3085,18 +3084,6 @@ bool GroundTextureAverage(Texture* t, std::array<uint8_t, 4>& out)
         out = known->second;
         return true;
     }
-    {
-        // (its stored average, when it has one)
-        const Color c = t->GetColor();
-        if (c.A() > 0.5f && c.R() + c.G() + c.B() > 0.01f)
-        {
-            out = {uint8_t(std::clamp(c.R(), 0.0f, 1.0f) * 255.0f + 0.5f),
-                   uint8_t(std::clamp(c.G(), 0.0f, 1.0f) * 255.0f + 0.5f),
-                   uint8_t(std::clamp(c.B(), 0.0f, 1.0f) * 255.0f + 0.5f), 255};
-            s_terrAvg.emplace(t, out);
-            return true;
-        }
-    }
     auto* gl = dynamic_cast<TextureGL33*>(t);
     const GLuint handle = gl ? gl->GetHandle() : 0;
     if (!handle)
@@ -3144,6 +3131,7 @@ int BuildCellColours(const Landscape& land, std::vector<uint8_t>& cells)
     const int ln = land.GetLandRange();
     cells.assign(size_t(ln) * ln * 4, 0);
     int unknown = 0;
+    std::map<const Texture*, int> missing; // (0 not a GL texture, 1 not loaded)
     for (int z = 0; z < ln; z++)
         for (int x = 0; x < ln; x++)
         {
@@ -3152,10 +3140,17 @@ int BuildCellColours(const Landscape& land, std::vector<uint8_t>& cells)
             if (!t || !GroundTextureAverage(t, c))
             {
                 unknown++;
+                if (t)
+                    missing[t] = dynamic_cast<TextureGL33*>(t) ? 1 : 0;
                 continue;
             }
             memcpy(&cells[(size_t(z) * ln + x) * 4], c.data(), 4);
         }
+    int notGL = 0;
+    for (const auto& m : missing)
+        notGL += m.second == 0;
+    LOG_INFO(Graphics, "GL33: island cell colours: {} textures known, {} not loaded yet, {} not GL textures; {} cells unknown",
+             s_terrAvg.size(), missing.size() - notGL, notGL, unknown);
     return unknown;
 }
 
