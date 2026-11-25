@@ -3884,6 +3884,7 @@ void EngineGL33::DrawSeaGrid()
     float on[4] = {1.0f, R, 0.0f, 0.0f};
     memcpy(s_vsShadow + 23 * 4, on, 16);
     UploadVSWorldMatrix(identity);
+    FlushVSConstants(); // (the world upload alone does not send the flag)
     GL33Bind::Vao(s_gridVao);
     const bool cull = glIsEnabled(GL_CULL_FACE);
     glDisable(GL_CULL_FACE); // (seen from above only, whichever way it winds)
