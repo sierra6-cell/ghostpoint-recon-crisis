@@ -46,6 +46,18 @@ static float MoonStrength()
     return k;
 }
 
+// GHOSTPOINT_MOON_FLIP=1: moonlight from the opposite side (a check of which way it lights)
+static bool MoonFlip()
+{
+    static int f = -1;
+    if (f < 0)
+    {
+        const char* e = getenv("GHOSTPOINT_MOON_FLIP");
+        f = e && atoi(e) != 0 ? 1 : 0;
+    }
+    return f != 0;
+}
+
 static float Luma(ColorVal c)
 {
     return c.R() * 0.3f + c.G() * 0.59f + c.B() * 0.11f;
@@ -194,6 +206,11 @@ void LightSun::Recalculate(World* world)
     _moonPhase = 0.5 + acos(cosMoonPhase) / (2 * H_PI); // D moon
 
     const Vector3 trueSunDirection = _direction; // (_direction may become the moon's below)
+    Vector3 moonLightDir = _moonDirection;
+    if (MoonFlip())
+    {
+        moonLightDir = Vector3(-moonLightDir.X(), moonLightDir.Y(), -moonLightDir.Z());
+    }
     float sinSun = -_direction.Y();
     float absSinSun = fabs(sinSun);
 
@@ -221,7 +238,7 @@ void LightSun::Recalculate(World* world)
             skyLight = moonLight * 0.4f;
             if (moonK > 0)
             {
-                _direction = _moonDirection;
+                _direction = moonLightDir;
                 _moonShare = 1;
             }
         }
@@ -242,8 +259,8 @@ void LightSun::Recalculate(World* world)
                 float f = lm / (lm + ls);
                 _moonShare = f;
                 f = f * f * (3 - 2 * f);
-                Vector3 d = _direction * (1 - f) + _moonDirection * f;
-                _direction = d.SquareSize() > 0.01f ? d.Normalized() : _moonDirection;
+                Vector3 d = _direction * (1 - f) + moonLightDir * f;
+                _direction = d.SquareSize() > 0.01f ? d.Normalized() : moonLightDir;
             }
         }
         if (absSinSun > sinEndSunset)

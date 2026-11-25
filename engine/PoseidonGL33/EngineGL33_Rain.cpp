@@ -134,6 +134,13 @@ void main() {
     float fade = (1.0 - smoothstep(uBox.x * 0.36, uBox.x * 0.5, horiz)) *
                  (1.0 - smoothstep(uBox.y * 0.38, uBox.y * 0.5, abs(inBox.y)));
     fade *= uBox.z > 0.0 ? smoothstep(uBox.z * 0.8, uBox.z, dist) : smoothstep(0.35, 1.4, dist);
+    // a lamp's or fire's box: its lit rain is a soft round cloud, thinning from
+    // the middle out, so no box edges or flat top show
+    if (uCentre.w > 0.5) {
+        float q = length(inBox / (box * 0.5));
+        float r = 1.0 - smoothstep(0.2, 0.92, q);
+        fade *= r * r;
+    }
     if (fade <= 0.001) { hide(); return; }
 
     // a streak along its motion as the eye sees it (against the camera's)
