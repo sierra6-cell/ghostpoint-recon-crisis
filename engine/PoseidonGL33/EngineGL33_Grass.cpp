@@ -48,9 +48,9 @@ uniform vec4 uFog;        // start, 1/range, enabled
 uniform vec4 uWind;       // wind x, z (m/s)
 uniform vec4 uBlastPos[4];// camera-relative xyz, reach (m)
 uniform vec4 uBlastThrow; // how far each throws a top just now (m)
-uniform vec4 uPush[16];   // soldiers and vehicles in the grass: camera-relative xyz (the ground), radius (m)
-uniform float uPushFlat[16]; // how flat each lays the blades (0 bent aside .. 1 flat)
-uniform int uPushN;
+uniform sampler2D pushMap; // soldiers and vehicles in the grass (unit 13): rg the way and how far the
+                           // blades are pushed aside (0.5 = not), b how flat they are pressed
+uniform vec4 uPushMap;     // its origin x, z (world), 1/its size (m), 1 = any
 uniform vec4 uWash;       // a rotor's downwash: camera-relative ground under the hub, reach (m)
 uniform vec4 uWashK;      // its push (m, 0 = none), 0, 0, 0
 uniform sampler2D grid;
@@ -181,16 +181,15 @@ void main() {
         offset += (away / max(d, 0.5)) * (uBlastThrow[i] * nearB * bend * 0.15);
     }
     // parted round the soldiers and pressed down under the vehicles
+    // (one look-up in a map of them drawn each frame, not a loop over them)
     float press = 0.0;
-    for (int i = 0; i < 16; i++) {
-        if (i >= uPushN) break;
-        vec2 away = p.xz - uPush[i].xz;
-        float d = length(away);
-        float R = uPush[i].w;
-        if (d > R * 1.8 || abs(p.y - uPush[i].y) > 2.5) continue;
-        float inf = 1.0 - smoothstep(R * 0.6, R * 1.8, d);
-        offset += (away / max(d, 0.05)) * (inf * bh * 0.8 * bend);
-        press = max(press, inf * uPushFlat[i]);
+    if (uPushMap.w > 0.5) {
+        vec2 mp = (rootW - uPushMap.xy) * uPushMap.z;
+        if (all(greaterThan(mp, vec2(0.0))) && all(lessThan(mp, vec2(1.0)))) {
+            vec3 m = textureLod(pushMap, mp, 0.0).rgb;
+            offset += (m.rg * 2.0 - 1.0) * (bh * 0.8 * bend);
+            press = m.b;
+        }
     }
     // a rotor's downwash: blown flat out from under the hub, in gusting
     // rings running outwards, the blades shivering
@@ -256,7 +255,8 @@ struct GrassGL
     bool failed = false;
     GLint locProj = -1, locView = -1, locCam = -1, locGrid = -1, locRing = -1, locRing2 = -1, locSunDir = -1,
           locSunEn = -1, locSunDif = -1, locAmb = -1, locFog = -1, locWind = -1, locBlastPos = -1, locBlastThrow = -1,
-          locGridTex = -1, locPush = -1, locPushFlat = -1, locPushN = -1, locWash = -1, locWashK = -1;
+          locGridTex = -1, locPushMap = -1, locWash = -1, locWashK = -1;
+    GLuint pushTex = 0;
 };
 GrassGL s_grass;
 
@@ -335,9 +335,12 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
         s_grass.locWind = glGetUniformLocation(p, "uWind");
         s_grass.locBlastPos = glGetUniformLocation(p, "uBlastPos");
         s_grass.locBlastThrow = glGetUniformLocation(p, "uBlastThrow");
-        s_grass.locPush = glGetUniformLocation(p, "uPush");
-        s_grass.locPushFlat = glGetUniformLocation(p, "uPushFlat");
-        s_grass.locPushN = glGetUniformLocation(p, "uPushN");
+        s_grass.locPushMap = glGetUniformLocation(p, "uPushMap");
+        if (const GLint pm = glGetUniformLocation(p, "pushMap"); pm >= 0)
+        {
+            glUseProgram(p);
+            glUniform1i(pm, 13);
+        }
         s_grass.locWash = glGetUniformLocation(p, "uWash");
         s_grass.locWashK = glGetUniformLocation(p, "uWashK");
         s_grass.locGridTex = glGetUniformLocation(p, "grid");
@@ -455,19 +458,79 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
     }
     {
         // the soldiers and vehicles in it, and a rotor's downwash
-        float push[16 * 4] = {}, flat[16] = {};
-        const int n = std::min(frame.pusherCount, 16);
-        for (int i = 0; i < n; i++)
+        // drawn into a 256 x 256 map, 0.4 m a texel, round the camera
+        constexpr int N = 256;
+        constexpr float cell = 0.4f;
+        static std::vector<float> acc(N * N * 3);
+        static std::vector<unsigned char> texels(N * N * 4);
+        const float ox = std::floor(_frameState.cameraPos[0] / cell) * cell - N * cell * 0.5f;
+        const float oz = std::floor(_frameState.cameraPos[2] / cell) * cell - N * cell * 0.5f;
+        const int n = std::min(frame.pusherCount, Engine::GrassFrame::MaxPushers);
+        static bool wasEmpty = false;
+        if (n > 0 || !wasEmpty)
         {
-            push[i * 4 + 0] = frame.pushers[i][0] - _frameState.cameraPos[0];
-            push[i * 4 + 1] = frame.pushers[i][1] - _frameState.cameraPos[1];
-            push[i * 4 + 2] = frame.pushers[i][2] - _frameState.cameraPos[2];
-            push[i * 4 + 3] = frame.pushers[i][3];
-            flat[i] = frame.pushers[i][4];
+            std::fill(acc.begin(), acc.end(), 0.0f);
+            for (int i = 0; i < n; i++)
+            {
+                const float* q = frame.pushers[i];
+                const float R = q[3], reach = R * 1.8f;
+                const int x0 = std::max(0, static_cast<int>((q[0] - reach - ox) / cell)),
+                          x1 = std::min(N - 1, static_cast<int>((q[0] + reach - ox) / cell) + 1);
+                const int z0 = std::max(0, static_cast<int>((q[2] - reach - oz) / cell)),
+                          z1 = std::min(N - 1, static_cast<int>((q[2] + reach - oz) / cell) + 1);
+                for (int z = z0; z <= z1; z++)
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        const float dx = ox + (x + 0.5f) * cell - q[0], dz = oz + (z + 0.5f) * cell - q[2];
+                        const float d = std::sqrt(dx * dx + dz * dz);
+                        if (d > reach)
+                            continue;
+                        float s = std::clamp((d - R * 0.6f) / (reach - R * 0.6f), 0.0f, 1.0f);
+                        const float inf = 1.0f - s * s * (3.0f - 2.0f * s);
+                        float* a = &acc[(z * N + x) * 3];
+                        const float id = 1.0f / std::max(d, 0.05f);
+                        a[0] += dx * id * inf, a[1] += dz * id * inf;
+                        a[2] = std::max(a[2], inf * q[4]);
+                    }
+            }
+            for (int i = 0; i < N * N; i++)
+            {
+                float vx = acc[i * 3], vz = acc[i * 3 + 1];
+                const float l = std::sqrt(vx * vx + vz * vz);
+                if (l > 1.0f)
+                    vx /= l, vz /= l;
+                texels[i * 4 + 0] = static_cast<unsigned char>(std::lround((vx * 0.5f + 0.5f) * 255.0f));
+                texels[i * 4 + 1] = static_cast<unsigned char>(std::lround((vz * 0.5f + 0.5f) * 255.0f));
+                texels[i * 4 + 2] = static_cast<unsigned char>(std::lround(acc[i * 3 + 2] * 255.0f));
+                texels[i * 4 + 3] = 255;
+            }
+            GL33Bind::ActiveUnit(0);
+            glActiveTexture(GL_TEXTURE13);
+            if (!s_grass.pushTex)
+            {
+                glGenTextures(1, &s_grass.pushTex);
+                glBindTexture(GL_TEXTURE_2D, s_grass.pushTex);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, N, N, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            }
+            glBindTexture(GL_TEXTURE_2D, s_grass.pushTex);
+            glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, N, N, GL_RGBA, GL_UNSIGNED_BYTE, texels.data());
+            glActiveTexture(GL_TEXTURE0);
+            wasEmpty = n == 0;
         }
-        glUniform4fv(s_grass.locPush, 16, push);
-        glUniform1fv(s_grass.locPushFlat, 16, flat);
-        glUniform1i(s_grass.locPushN, n);
+        // (texel centres at ox + (i + 0.5) cell)
+        glUniform4f(s_grass.locPushMap, ox, oz, 1.0f / (N * cell), n > 0 && s_grass.pushTex ? 1.0f : 0.0f);
+        if (s_grass.pushTex)
+        {
+            GL33Bind::ActiveUnit(0);
+            glActiveTexture(GL_TEXTURE13);
+            glBindTexture(GL_TEXTURE_2D, s_grass.pushTex);
+            glActiveTexture(GL_TEXTURE0);
+        }
         const VegetationBlast& d = _downwash;
         const bool blowing = _swayScene[2] - d.time < 0.3f && d.throwTop > 0;
         glUniform4f(s_grass.locWash, d.x - _frameState.cameraPos[0], d.y - _frameState.cameraPos[1],
