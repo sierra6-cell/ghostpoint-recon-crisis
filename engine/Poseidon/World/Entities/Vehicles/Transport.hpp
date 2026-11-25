@@ -1134,6 +1134,7 @@ protected:
 	// (the commander's optics from a sight of his own, the M1A2's CITV (Tank))
 	virtual bool CommanderOpticsCamera(Matrix4& transf) const {return false;}
 	bool CitvBroken() const {return _sightHit[2] >= 1;}
+	bool PilotSightBroken() const {return _sightHit[3] >= 1;}
 	bool SightDestroyed(const Person *man) const;
 	// The gunner's backup with his day sight shot away: 0 none (blind); 1 his
 	// night channel (config nightOptics: the T-72's and T-80's), the image
@@ -1237,7 +1238,7 @@ protected:
 	Ref<IWave> _sightTone; // (the pilot's: the missile can be launched)
 	bool _fcRadar = false; // (the Vulcan's ranging radar on)
 	// (gunner, commander)
-	float _sightHit[3] = {0, 0, 0}; // (the gunner's, the commander's, the CITV)
+	float _sightHit[4] = {0, 0, 0, 0}; // (the gunner's, the commander's, the CITV, a helicopter pilot's: the PNVS)
 	bool GetProxyCamera(Matrix4 &transf, CameraType camType) const;
 
 	void PerformFF( FFEffects &effects ) override;

@@ -186,6 +186,25 @@ const std::vector<DeployedWeapon>& DeployedWeapons()
          0.6f,
          4.0f,
          true},
+        // The 9K111 Fagot on its tripod (the mod's GR_Fagot, the East's,
+        // its gunner kneeling at the sight): the launcher with its sight (the
+        // gunner's), the tripod, the guidance unit, all three to set it up; the
+        // gunner brings a missile, the fourth man three more. Set up in under a
+        // minute (Yev 11-25).
+        {"Fagot",
+         "9K111 Fagot",
+         "GR_Fagot",
+         {"GR_FagotSight", "GR_FagotTripod", "GR_FagotGuidance", "GR_FagotMissiles"},
+         3,
+         "GR_FagotMissiles",
+         3,
+         1,
+         25.0f,
+         45.0f,
+         30.0f,
+         0.6f,
+         4.0f,
+         true},
         // The mortars (the mod's GR_M252, GR_Podnos, the gunner kneeling at the
         // sight): the tube (the gunner's), the bipod with the sight, the base
         // plate (with the first ammunition bearer's two packs), all three

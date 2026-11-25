@@ -95,6 +95,13 @@ class TankType: public TankOrCarType
 	// (the TOW's fired missile's tube, in the launcher from the shot till it is
 	// thrown out at the change: "fired_round")
 	AnimationSection _loadFired;
+	// (the Fagot's: the new round as it is carried, its front closed,
+	// "load_round_closed": shown sliding in instead of "load_round", which
+	// shows once it is seated)
+	AnimationSection _loadRoundClosed;
+	// the spent case thrown to the side (config loadCasingSide: 1 the right,
+	// -1 the left; 0 back over the tripod, the TOW's)
+	int _loadCasingSide = 0;
 	float _loadRoundLength = 0;
 	Vector3 _loadRoundCentre = VZero;
 	// a mortar (config dropFireDelay, s): fired, a round dropped down the tube

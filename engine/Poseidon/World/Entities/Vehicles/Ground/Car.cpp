@@ -234,6 +234,28 @@ void CarType::InitShape()
             _beltWeapon[b] = (*belts)[b];
         }
     }
+    // (the Strela's missiles on their rails: their stations, each one's missile
+    // and its fired rail)
+    _missileStations.Clear();
+    _stationMissiles.Clear();
+    _stationFired.Clear();
+    if (Shape* mem = _shape->MemoryLevel())
+    {
+        for (int i = 1; i <= 16; i++)
+        {
+            const std::string name = "stinger" + std::to_string(i);
+            if (mem->PointIndex(name.c_str()) < 0)
+            {
+                break;
+            }
+            _missileStations.Add(_shape->MemoryPoint(name.c_str()));
+            AnimationSection missile, fired;
+            missile.Init(_shape, ("missile" + std::to_string(i)).c_str(), nullptr);
+            fired.Init(_shape, ("missile_fired" + std::to_string(i)).c_str(), nullptr);
+            _stationMissiles.Add(missile);
+            _stationFired.Add(fired);
+        }
+    }
 
     RString scudLaunch = par >> "scudLaunch";
     RString scudStart = par >> "scudStart";
@@ -525,6 +547,27 @@ void Car::Animate(int level)
         {
             changing || left < type->_beltRoundNumber[b][i] ? type->_beltRounds[b][i].Hide(_shape, level)
                                                              : type->_beltRounds[b][i].Unhide(_shape, level);
+        }
+    }
+    // the missiles on their rails, fired in turn from the first: each gone once
+    // fired, its fired rail shown in its place; all back once reloaded
+    if (const CarType* type = Type(); type->_stationMissiles.Size() > 0)
+    {
+        const int slot = MissileSlot();
+        const Magazine* magazine = slot >= 0 ? GetMagazineSlot(slot)._magazine.GetRef() : nullptr;
+        const int n = type->_stationMissiles.Size();
+        const int left = magazine && magazine->_reloadMagazine <= 0 ? static_cast<int>(magazine->_ammo) : 0;
+        for (int i = 0; i < n; i++)
+        {
+            const bool there = left >= n - i;
+            if (type->_stationMissiles[i].GetSelection(level) >= 0)
+            {
+                there ? type->_stationMissiles[i].Unhide(_shape, level) : type->_stationMissiles[i].Hide(_shape, level);
+            }
+            if (type->_stationFired[i].GetSelection(level) >= 0)
+            {
+                there ? type->_stationFired[i].Hide(_shape, level) : type->_stationFired[i].Unhide(_shape, level);
+            }
         }
     }
 
@@ -2055,6 +2098,19 @@ void Car::FillPathCost(Path& path) const
     base::FillPathCost(path);
 }
 
+int Car::MissileSlot() const
+{
+    for (int i = 0; i < NMagazineSlots(); i++)
+    {
+        const WeaponModeType* mode = GetWeaponMode(i);
+        if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile)
+        {
+            return i;
+        }
+    }
+    return -1;
+}
+
 bool Car::FireWeapon(int weapon, TargetType* target)
 {
     if (GetNetworkManager().IsControlsPaused())
@@ -2098,6 +2154,22 @@ bool Car::FireWeapon(int weapon, TargetType* target)
                     fired = FireMGun(weapon, shootTrans.FastTransform(Type()->_turret._pos),
                                      shootTrans.Rotate(Type()->_turret._dir), target);
                 }
+            }
+            break;
+            // (a missile: the HMMWV TOW's from its tube's muzzle; the Strela's from
+            // its rails' stations in turn)
+            case AmmoShotMissile:
+            {
+                Matrix4Val shootTrans = GunTurretTransform();
+                Vector3 at = Type()->_turret._pos;
+                if (const int n = Type()->_missileStations.Size(); n > 0)
+                {
+                    const Magazine* magazine = GetMagazineSlot(weapon)._magazine;
+                    const int left = magazine ? static_cast<int>(magazine->_ammo) : n;
+                    at = Type()->_missileStations[((n - left) % n + n) % n];
+                }
+                fired = FireMissile(weapon, shootTrans.FastTransform(at), shootTrans.Rotate(Type()->_turret._dir),
+                                    shootTrans.Rotate(Vector3(0, 1, 20)), target);
             }
             break;
             case AmmoNone:

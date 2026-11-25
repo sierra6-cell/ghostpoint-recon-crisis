@@ -1585,6 +1585,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 _ihadss = false;
                 _pnvs = false;
             }
+            // (its PNVS turret shot away: no picture to put on; Yev 11-25)
+            if (const Transport* pnvsOf = dynamic_cast<const Transport*>(flown); pnvsOf && pnvsOf->PilotSightBroken())
+            {
+                _pnvs = false;
+            }
             if (ihadssPilot && input.GetActionToDo(UAOptics))
             {
                 _ihadss = !_ihadss;
@@ -1842,6 +1847,12 @@ void World::Simulate(float deltaT, bool& enableDraw)
             {
                 if (const ParamEntry* own = par->FindEntry("commanderThermal"); own && !static_cast<int>(*own))
                     _thermalAvailable = false;
+            }
+            // (his sight shot away, the OH-58's mast sight, the AH-64's TADS: no
+            // thermal picture either; Yev 11-25)
+            if (gasOf && person && gasOf->SightDestroyed(person))
+            {
+                _thermalAvailable = false;
             }
             if (const char* forced = std::getenv("GP_TEST_THERMAL"))
             {

@@ -339,6 +339,39 @@ void HelicopterType::InitShape()
             _engineBoxes.push_back(box);
         }
     }
+    // (its sights' boxes: memory "gpc_sight_gunner" (the OH-58's mast sight),
+    // "gpc_hitpoint_sight_gunner", "..._sight_pilot" (the AH-64's TADS, PNVS))
+    _sightBoxes.clear();
+    if (Shape* mem = _shape->MemoryLevel())
+    {
+        for (int i = 0; i < mem->NNamedSel(); i++)
+        {
+            const NamedSelection& sel = mem->NamedSel(i);
+            std::string name = sel.Name();
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+            if (name.rfind("gpc_", 0) != 0 || sel.Size() == 0)
+            {
+                continue;
+            }
+            const int which = name.find("sight_gunner") != std::string::npos  ? 0
+                              : name.find("sight_pilot") != std::string::npos ? 3
+                                                                               : -1;
+            if (which < 0)
+            {
+                continue;
+            }
+            SightBox box;
+            box.which = which;
+            box.min = box.max = mem->Pos(sel[0]);
+            for (int k = 1; k < sel.Size(); k++)
+            {
+                const Vector3 p = mem->Pos(sel[k]);
+                box.min = Vector3(floatMin(box.min.X(), p.X()), floatMin(box.min.Y(), p.Y()), floatMin(box.min.Z(), p.Z()));
+                box.max = Vector3(floatMax(box.max.X(), p.X()), floatMax(box.max.Y(), p.Y()), floatMax(box.max.Z(), p.Z()));
+            }
+            _sightBoxes.push_back(box);
+        }
+    }
 
     DEF_HIT(_shape, _hullHit, "trup", nullptr, GetArmor() * (float)(par >> "armorHull"));
     DEF_HIT(_shape, _engineHit, "motor", nullptr, GetArmor() * (float)(par >> "armorEngine"));
@@ -432,6 +465,22 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
             DoDammage(nullptr, VZero, 0.05f, 0, "Bullet12_7");
             ChangeHit(Type()->_rotorHHit.GetIndex(), 0.6f);
             LOG_INFO(AI, "GP test: hit, main rotor {:.2f}", MainRotorLoss());
+        }
+    }
+    // (tests: its sights' boxes each struck in their middles after
+    // GP_TEST_HELISIGHT seconds)
+    if (const char* at = std::getenv("GP_TEST_HELISIGHT"); at && GWorld->CameraOn() == this && Glob.time.toFloat() > std::atof(at))
+    {
+        static bool done = false;
+        if (!done)
+        {
+            done = true;
+            for (const auto& box : Type()->_sightBoxes)
+            {
+                DoDammage(nullptr, (box.min + box.max) * 0.5f, 0.1f, 0, "Bullet12_7");
+            }
+            LOG_INFO(AI, "GP test: {} sight boxes struck: gunner's {:.2f}, pilot's {:.2f}", Type()->_sightBoxes.size(),
+                     _sightHit[0], _sightHit[3]);
         }
     }
 
@@ -1115,6 +1164,11 @@ float Helicopter::BladeLoss() const
     return blades > 0 ? static_cast<float>(lost) / blades : 0.0f;
 }
 
+bool Helicopter::PipSightWorks() const
+{
+    return GWorld->PnvsOn() ? !PilotSightBroken() : _sightHit[0] < 1;
+}
+
 float Helicopter::AvionicsLoss() const
 {
     return GetHitCont(Type()->_avionicsHit);
@@ -1209,6 +1263,28 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
                 }
                 LOG_INFO(AI, "{}: {} broken away in flight", static_cast<const char*>(GetDebugName()),
                          static_cast<const char*>(r.selection));
+            }
+        }
+    }
+    // a sight struck (the OH-58's mast sight, the AH-64's TADS or PNVS): worn by
+    // the hit, broken (Transport::SightDestroyed: its view dark, no thermal, its
+    // screen blank) at HeliSightOffDamage; Yev 11-25
+    if (pos.SquareSize() > 1e-4f && val > 0)
+    {
+        for (const auto& box : Type()->_sightBoxes)
+        {
+            const float m = 0.1f;
+            if (pos.X() < box.min.X() - m || pos.X() > box.max.X() + m || pos.Y() < box.min.Y() - m ||
+                pos.Y() > box.max.Y() + m || pos.Z() < box.min.Z() - m || pos.Z() > box.max.Z() + m)
+            {
+                continue;
+            }
+            const bool was = _sightHit[box.which] >= 1;
+            _sightHit[box.which] = floatMin(_sightHit[box.which] + val * scale / EffectTuning::HeliSightOffDamage, 1.0f);
+            if (!was && _sightHit[box.which] >= 1)
+            {
+                LOG_INFO(AI, "{}: the {} sight shot away", static_cast<const char*>(GetDebugName()),
+                         box.which == 0 ? "gunner's" : "pilot's");
             }
         }
     }

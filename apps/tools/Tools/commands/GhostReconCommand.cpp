@@ -1119,6 +1119,7 @@ fs::path GModelFolder;
 bool GMi8Built = false; // (BuildMi8 made the Mi-8: its config written)
 bool GMi24Built = false, GMi24PBuilt = false; // (BuildMi24 made gr_mi24v, gr_mi24p)
 bool GBrdm2Built = false; // (BuildBrdm2 made gr_brdm2)
+bool GBrdmStrelaBuilt = false; // (BuildBrdm made gr_brdm_strela: the 9P31)
 bool GAh64dBuilt = false; // (BuildAh64d made gr_ah64d)
 bool GAh64dLbBuilt = false; // (BuildAh64dLongbow made gr_ah64d_lb)
 bool GTankSightBuilt = false; // (BuildTankSightOverlay: the M1's and M60's sight without its reticle)
@@ -10578,6 +10579,8 @@ with open(out, "w", encoding="utf-8") as f:
 // place, the left MFD's glass a face of its own (its own copy of the
 // texture, gr\ah64d\mfd_l.paa) for the gunner's sight's picture (pipScreen),
 // the right MFD the moving map (mapScreen, on apach_kokpit2). True if made.
+// (the Longbow's hit boxes, memory "gpc_<name>": its points, for the D too)
+std::vector<std::pair<std::string, std::vector<Poseidon::Asset::Formats::MLOD::WriterLod::Point>>> GAh64HitBoxes;
 bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* outName = "gr_ah64d",
                 const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>* outside = nullptr)
 {
@@ -10850,6 +10853,76 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
             }
         }
         lods = std::move(merged);
+        // (the user's hit boxes, the edited memory's "gpc_<name>": the TADS's,
+        // the PNVS's, the FCR's (Helicopter's sight boxes), kept for the stock
+        // memory, the D's too; Yev 11-25)
+        GAh64HitBoxes.clear();
+        for (const auto& lod : *outside)
+        {
+            if (std::fabs(lod.resolution - 1e15f) >= 1e13f)
+            {
+                continue;
+            }
+            for (const auto& s : lod.selections)
+            {
+                if (Lower(s.name).rfind("gpc_", 0) != 0)
+                {
+                    continue;
+                }
+                std::vector<MLOD::WriterLod::Point> points;
+                for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+                {
+                    if (s.pointWeights[p] > 0)
+                    {
+                        points.push_back(lod.points[p]);
+                    }
+                }
+                GAh64HitBoxes.emplace_back(s.name, points);
+            }
+        }
+    }
+    // the user's hit boxes (the Longbow's, BuildAh64dLongbow's, built first) in
+    // the stock memory: the Longbow all of them, the D the same but the FCR's
+    // (it has no mast radar; Yev 11-25)
+    for (auto& lod : lods)
+    {
+        if (std::fabs(lod.resolution - 1e15f) >= 1e13f)
+        {
+            continue;
+        }
+        int boxes = 0;
+        for (const auto& [name, points] : GAh64HitBoxes)
+        {
+            if (!outside && Lower(name).find("fcr") != std::string::npos)
+            {
+                continue;
+            }
+            const size_t first = lod.points.size();
+            for (const auto& p : points)
+            {
+                lod.points.push_back(p);
+                lod.normals.push_back({0, 1, 0});
+            }
+            for (auto& other : lod.selections)
+            {
+                other.pointWeights.resize(lod.points.size(), 0.0f);
+            }
+            if (!lod.mass.empty())
+            {
+                lod.mass.resize(lod.points.size(), 0.0f);
+            }
+            MLOD::WriterSelection sel;
+            sel.name = name;
+            sel.pointWeights.assign(lod.points.size(), 0.0f);
+            for (size_t p = first; p < lod.points.size(); p++)
+            {
+                sel.pointWeights[p] = 1;
+            }
+            sel.faces.assign(lod.faces.size(), false);
+            lod.selections.push_back(sel);
+            boxes++;
+        }
+        std::cout << "AH-64D: " << outName << ", " << boxes << " of the user's hit boxes in its memory" << std::endl;
     }
     CentreUnderRotor(lods, "AH-64D");
     DropMakerLogo(lods);
@@ -10872,14 +10945,24 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
 // round<n>; Round<n>.001: the KPVT's, round<n>_2) go as the belts run out.
 // The sight's eye (gunnerview) at the empty Sight_View, moving with the guns
 // (the 1PZ's mirror is linked to them). True if made.
-bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+Poseidon::PixelFormat GunPictureFormat(const Poseidon::Image& rgba);
+// (the BRDM-2's, or, `strela`, the 9P31's: Yev's BRDM_9K31_Strela.blend, the
+// BRDM-2's hull and turret, its four 9M31 missiles on two launcher arms
+// (Launchers, Missile1..4: OtocHlaven) elevating about the empty
+// Launcher_Missile_Pivot, each fired from its MissileN_Direction (the memory's
+// stinger<n>: CarType's stations), gone once fired ("missile<n>"), its fired
+// rail (Missile_Fired.*: "missile_fired<n>", the nearest missile's) shown
+// then; its pictures' transparency kept (GunPictureFormat); Yev 11-25)
+bool BuildBrdm(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* blendName,
+               const char* outName, bool strela)
 {
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
-    const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "brdm2.blend";
+    const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / blendName;
     const fs::path addon = cwaDir / "AddOns" / "Brmd.pbo";
     if (blend.empty() || !fs::exists(blend) || !fs::exists(addon))
     {
-        std::cout << "BRDM-2: no brdm2.blend in the models folder (or no Brmd.pbo), left out" << std::endl;
+        std::cout << outName << ": no " << blendName << " in the models folder (or no Brmd.pbo), left out"
+                  << std::endl;
         return false;
     }
     const fs::path blender = FindBlender();
@@ -10888,7 +10971,7 @@ bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
         std::cerr << "  warning: Blender not found, the BRDM-2 is left out" << std::endl;
         return false;
     }
-    const fs::path work = staging.parent_path() / "brdm2parts";
+    const fs::path work = staging.parent_path() / (std::string(outName) + "parts");
     fs::create_directories(work);
     PboCommand::Extract(addon.string(), work.string(), "brmd.p3d");
     fs::path stock = work / "brmd.p3d";
@@ -11031,23 +11114,78 @@ bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
         }
         fs::create_directories(staging / "v");
         // (a face's texture name: 31 characters at most; gr\v\b2_<stem>.paa)
-        const std::string shortName = "b2_" + stem.substr(0, 31 - 12);
-        Poseidon::PAAEncoder::WritePAA((staging / "v" / (shortName + ".paa")).string(), img, Poseidon::PixelFormat::DXT1);
+        const std::string shortName = (strela ? "bs_" : "b2_") + stem.substr(0, 31 - 12);
+        Poseidon::PAAEncoder::WritePAA((staging / "v" / (shortName + ".paa")).string(), img,
+                                       strela ? GunPictureFormat(img) : Poseidon::PixelFormat::DXT1);
         textureOf[stem] = std::string(R"(gr\v\)") + shortName + ".paa";
         return textureOf[stem];
     };
+    // (the Strela's fired rails: each the nearest missile's, by their boxes' middles)
+    std::map<std::string, std::string> firedOf;
+    if (strela)
+    {
+        auto middle = [&](const Part& p)
+        {
+            float lo[3] = {1e9f, 1e9f, 1e9f}, hi[3] = {-1e9f, -1e9f, -1e9f};
+            for (const auto& t : p.tris)
+            {
+                for (const auto& c : t.c)
+                {
+                    for (int k = 0; k < 3; k++)
+                    {
+                        lo[k] = std::min(lo[k], c.p[k]), hi[k] = std::max(hi[k], c.p[k]);
+                    }
+                }
+            }
+            return std::array<float, 3>{(lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2};
+        };
+        for (const auto& f : parts)
+        {
+            const std::string fn = Lower(f.name);
+            if (fn.rfind("missile_fired", 0) != 0 || f.tris.empty())
+            {
+                continue;
+            }
+            const auto a = middle(f);
+            float best = 1e9f;
+            for (const auto& m : parts)
+            {
+                const std::string mn = Lower(m.name);
+                if (mn.rfind("missile", 0) != 0 || mn.rfind("missile_fired", 0) == 0 || m.tris.empty())
+                {
+                    continue;
+                }
+                const auto b = middle(m);
+                const float d = std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+                if (d < best)
+                {
+                    best = d;
+                    firedOf[fn] = "missile_fired" + mn.substr(7);
+                }
+            }
+        }
+    }
     // which part is what: the turret and all on it turn; the cradle, the guns,
     // their boxes and rounds elevate too
     auto lowerName = [](std::string n) { return Lower(n); };
     auto onTurret = [&](const std::string& name)
     {
         const std::string n = lowerName(name);
-        return n == "turret" || n == "cradle" || n == "kpvt" || n == "pkt" || n.rfind("ammobox", 0) == 0 || n.rfind("round", 0) == 0;
+        return n == "turret" || n == "cradle" || n == "kpvt" || n == "pkt" || n.rfind("ammobox", 0) == 0 || n.rfind("round", 0) == 0 ||
+               (strela && (n == "launchers" || n.rfind("missile", 0) == 0));
     };
     auto onCradle = [&](const std::string& name) { return onTurret(name) && lowerName(name) != "turret"; };
     auto ownSelection = [&](const std::string& name) -> std::string
     {
         const std::string n = lowerName(name);
+        if (strela && n.rfind("missile_fired", 0) == 0)
+        {
+            return firedOf.count(n) ? firedOf[n] : std::string();
+        }
+        if (strela && n.rfind("missile", 0) == 0)
+        {
+            return n; // (missile1..4)
+        }
         if (n == "ammoboxpkt")
         {
             return "ammobox";
@@ -11579,6 +11717,35 @@ bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
                     cradleAt = toFile(part.origin);
                 }
             }
+            // (the Strela's: its launcher arms about Launcher_Missile_Pivot, its
+            // missiles fired from their MissileN_Direction empties, forward -z)
+            if (strela)
+            {
+                if (empties.count("Launcher_Missile_Pivot"))
+                {
+                    cradleAt = toFileV(empties["Launcher_Missile_Pivot"]);
+                }
+                MLOD::WriterLod::Point mean{0, 0, 0, 0};
+                int k = 0;
+                for (int i = 1; i <= 4; i++)
+                {
+                    const std::string name = "Missile" + std::to_string(i) + "_Direction";
+                    if (!empties.count(name))
+                    {
+                        continue;
+                    }
+                    const auto at = toFileV(empties[name]);
+                    addPoint(("stinger" + std::to_string(i)).c_str(), at, {"OtocVez", "OtocHlaven"});
+                    mean.x += at.x, mean.y += at.y, mean.z += at.z;
+                    k++;
+                }
+                if (k > 0)
+                {
+                    haveGun = true;
+                    muzzleAt = {mean.x / k, mean.y / k, mean.z / k, 0};
+                    breechAt = {muzzleAt.x, muzzleAt.y, muzzleAt.z + 1, 0};
+                }
+            }
             addPoint("OsaVeze", turretAt, {});
             addPoint("OsaVeze", {turretAt.x, turretAt.y + 1, turretAt.z, 0}, {});
             addPoint("OsaHlavne", {cradleAt.x - 0.3f, cradleAt.y, cradleAt.z, 0}, {"OtocVez"});
@@ -11701,10 +11868,14 @@ bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     }
     DropMakerLogo(out);
     const auto bytes = MLOD::WriteMlod(out);
-    std::ofstream(data3d / "gr_brdm2.p3d", std::ios::binary | std::ios::trunc)
+    std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    std::cout << "BRDM-2: " << outside.faces.size() << " faces outside, " << wheels.size() << " wheels" << std::endl;
+    std::cout << outName << ": " << outside.faces.size() << " faces outside, " << wheels.size() << " wheels" << std::endl;
     return true;
+}
+bool BuildBrdm2(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
+{
+    return BuildBrdm(cwaDir, data3d, staging, "brdm2.blend", "gr_brdm2", false);
 }
 
 // The M1's and the M60's gunner sight without its printed reticle: the stock
@@ -15303,8 +15474,11 @@ void BuildFoliage(const fs::path& grDir, const fs::path& cwaDir, const fs::path&
     BuildTowJets(data3d);
     GMi24Built = BuildMi24(data3d, staging, GMi24PBuilt);
     GBrdm2Built = BuildBrdm2(cwaDir, data3d, staging);
+    GBrdmStrelaBuilt = BuildBrdm(cwaDir, data3d, staging, "brdm_9k31_strela.blend", "gr_brdm_strela", true);
+    // (the Longbow first: its hit boxes, its TADS's and PNVS's, the D's too)
+    const bool longbow = BuildAh64dLongbow(cwaDir, data3d, staging);
     GAh64dBuilt = BuildAh64d(cwaDir, data3d, staging);
-    GAh64dLbBuilt = GAh64dBuilt && BuildAh64dLongbow(cwaDir, data3d, staging);
+    GAh64dLbBuilt = GAh64dBuilt && longbow;
     // the command vehicles and the BRM-1 (the user's, from the stock ones)
     GUralCmdBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "ural43203Command.blend", "", "uralrepair",
                                        "gr_ural_cmd", "Ural command post",
@@ -19354,7 +19528,9 @@ def is_traverse(ob):
 def own_part(ob):
     n = ob.name.lower()
     return "lock_open" if n == "lock_open" else "lock_closed" if n == "lock_closed" else \
-        "load_round" if n == "tow_missile" else "fired_round" if n == "tow_missile_fired" else \
+        "load_round" if n in ("tow_missile", "fagot_missile") else \
+        "fired_round" if n in ("tow_missile_fired", "fagot_missile_fired") else \
+        "load_round_closed" if n == "fagot_missile_loading" else \
         n if n.startswith("drop_") else \
         "recoil" if n == "barrel" else "breech" if n == "breech" else \
         "piston_inner" if n.startswith("piston_inner") else "piston_outer" if n.startswith("piston_outer") else ""
@@ -20824,7 +21000,7 @@ std::string BuildM2Medium(const fs::path& staging)
 // back of the gun's sides).
 constexpr float NsvLift = 0.30f;
 constexpr float AgsLift = 0.15f;
-std::optional<M2MediumPlan> GNsv, GAgs, GTow, GM252, GPodnos, GM198, GD30;
+std::optional<M2MediumPlan> GNsv, GAgs, GTow, GFagot, GM252, GPodnos, GM198, GD30;
 // The D-30 122 mm howitzer (GR_D30, static, always deployed, the East's): the
 // user's <mod>\models\D-30.blend (its barrel elevated, the muzzle +Y, Arty.png)
 // made ready by PrepareD30: scaled so the barrel is the real 5.4 m, laid level
@@ -20883,6 +21059,136 @@ print("D30 scale", scale)
 bpy.ops.file.make_paths_absolute()
 bpy.ops.wm.save_as_mainfile(filepath=out)
 )PY";
+
+// The 9K111 Fagot (AT-4 Spigot: GR_Fagot, the East's TOW): the user's
+// <mod>\models\AT4_9K111_Fagot.blend (made at about 3.3 times the real size,
+// its missile +Y) made ready by PrepareFagot for the static guns' build (the
+// TOW's: ReadStaticGun's names): scaled to the real launcher (its container
+// 1.2 m), its traverse's pivot at the origin, the ground at 0; the base
+// fixed ("<..>_Tripod"), the traverse turning ("<..>_Traverse"), the launcher,
+// its sight and the missile elevating about Launcher_Elevation ("Pivot"); the
+// missile loaded ("Fagot_Missile": load_round), its fired container
+// ("Fagot_Missile_Fired": fired_round), the closed one carried, set in the
+// launcher while a round slides in ("Fagot_Missile_Loading":
+// load_round_closed); the muzzle and bore Missile_Direction ("Mortar_Muzzle");
+// the gunner's eye behind Sight_View ("SightOcular"), his hands under the
+// launcher's rear; the carried parts "<..>_Carry". Yev 11-25.
+constexpr const char* FagotGunnerState = "GR_FagotGunner";
+constexpr const char* FagotGunnerRtm = "v_fagot.rtm";
+std::string GFagotBlend;
+const char* FagotPrepScript = R"PY(
+import bpy, mathutils, sys, os
+args = sys.argv[sys.argv.index("--") + 1:]
+out, scale = args[0], float(args[1])
+O = bpy.data.objects
+src = os.path.dirname(bpy.data.filepath)
+for im in bpy.data.images:
+    if im.filepath and not os.path.exists(bpy.path.abspath(im.filepath)):
+        im.filepath = os.path.join(src, os.path.basename(bpy.path.abspath(im.filepath)))
+for ob in list(O):
+    if ob.type in ('CAMERA', 'LIGHT'):
+        bpy.data.objects.remove(ob, do_unlink=True)
+bpy.context.view_layer.update()
+def T(v):
+    return mathutils.Matrix.Translation(v)
+def box(ob):
+    ps = [ob.matrix_world @ v.co for v in ob.data.vertices]
+    lo = mathutils.Vector([min(p[i] for p in ps) for i in range(3)])
+    hi = mathutils.Vector([max(p[i] for p in ps) for i in range(3)])
+    return lo, hi
+# the carried container set in the launcher as the loaded one is: stood on
+# end when carried, laid along the bore (+Y), its middle on the loaded one's
+if "Missile_Carried" in O and "Missile" in O:
+    c = O["Missile_Carried"]
+    load = c.copy()
+    load.data = c.data.copy()
+    bpy.context.scene.collection.objects.link(load)
+    load.data.transform(c.matrix_world)
+    load.matrix_world = mathutils.Matrix.Identity(4)
+    lo, hi = box(load)
+    mid = (lo + hi) * 0.5
+    load.data.transform(mathutils.Matrix.Rotation(-1.5707963, 4, 'X') @ T(-mid))
+    # (its rear end's middle on the loaded one's: the missile's box takes its
+    # handle in too)
+    def rear(ob):
+        ps = [ob.matrix_world @ v.co for v in ob.data.vertices]
+        y0 = min(p.y for p in ps)
+        end = [p for p in ps if p.y < y0 + 0.03]
+        xs, zs = [p.x for p in end], [p.z for p in end]
+        return mathutils.Vector(((min(xs) + max(xs)) * 0.5, y0, (min(zs) + max(zs)) * 0.5))
+    load.data.transform(T(rear(O["Missile"]) - rear(load)))
+    load.name = "Fagot_Missile_Loading"
+for old, new in {"Base": "Fagot_Tripod", "Traverse": "Fagot_Traverse", "Launcher": "Fagot_Launcher",
+                 "Missile": "Fagot_Missile", "Missile_Fired": "Fagot_Missile_Fired",
+                 "Launcher_Elevation": "Pivot", "Missile_Direction": "Mortar_Muzzle"}.items():
+    if old in O:
+        O[old].name = new
+for ob in list(O):
+    if ob.name.lower().endswith("_carried"):
+        ob.name = ob.name[:-len("_carried")] + "_Carry"
+tp = O["Traverse_Pivot"].matrix_world.translation.copy()
+ground = min((ob.matrix_world @ v.co).z for ob in O if ob.type == 'MESH' and "tripod" in ob.name.lower()
+             for v in ob.data.vertices)
+M = mathutils.Matrix.Scale(scale, 4) @ T((-tp.x, -tp.y, -ground))
+for ob in list(O):
+    if ob.type == 'MESH':
+        me = ob.data.copy()
+        me.transform(M @ ob.matrix_world)
+        ob.data = me
+        ob.matrix_world = mathutils.Matrix.Identity(4)
+    else:
+        rot = ob.matrix_world.to_3x3()
+        at = M @ ob.matrix_world.translation
+        ob.matrix_world = T(at) @ rot.to_4x4()
+def empty(name, at):
+    e = bpy.data.objects.new(name, None)
+    bpy.context.scene.collection.objects.link(e)
+    e.matrix_world = T(at)
+# his eye a hand's breadth behind the sight's view, his hands under the
+# launcher's rear either side
+sv = O["Sight_View"].matrix_world.translation.copy()
+empty("SightOcular", sv + mathutils.Vector((0.0, -0.12, 0.0)))
+launch = [O[n] for n in ("Fagot_Launcher",) if n in O]
+if launch:
+    lo, hi = box(launch[0])
+    z = lo.z + 0.25 * (hi.z - lo.z)
+    # (facing +Y, his right +X)
+    empty("GripLeft", mathutils.Vector((lo.x - 0.04, lo.y + 0.1, z)))
+    empty("GripRight", mathutils.Vector((hi.x + 0.04, lo.y + 0.1, z)))
+print("Fagot scale", scale)
+bpy.ops.file.make_paths_absolute()
+bpy.ops.wm.save_as_mainfile(filepath=out)
+)PY";
+
+std::string PrepareFagot(const fs::path& work)
+{
+    fs::path blend;
+    std::error_code ec;
+    for (const auto& entry : fs::directory_iterator(GModelFolder, ec))
+    {
+        if (Lower(entry.path().filename().string()) == "at4_9k111_fagot.blend")
+        {
+            blend = entry.path();
+        }
+    }
+    if (blend.empty() || FindBlender().empty())
+    {
+        return "";
+    }
+    fs::create_directories(work);
+    const fs::path out = work / "fagot_ready.blend";
+    fs::remove(out);
+    try
+    {
+        RunBlender(blend, FagotPrepScript, "fagot_prep.py", {out.string(), "0.3"}, work);
+    }
+    catch (const std::exception& e)
+    {
+        std::cerr << "  warning: " << e.what() << std::endl;
+        return "";
+    }
+    return fs::exists(out) ? out.string() : "";
+}
 
 std::string PrepareD30(const fs::path& work)
 {
@@ -21209,7 +21515,7 @@ std::optional<M2MediumPlan> ReadStaticGun(const fs::path& cwaDir, const fs::path
     // (parts shown and hidden on their own, the TOW's clamp, open and closed, and
     // its loaded missile: each its own copy of its texture, as the engine hides a
     // selection by its faces' sections, one a texture)
-    for (const char* part : {"lock_open", "lock_closed", "load_round", "fired_round", "drop_he", "drop_smk",
+    for (const char* part : {"lock_open", "lock_closed", "load_round", "load_round_closed", "fired_round", "drop_he", "drop_smk",
                              "drop_ill", "drop_ir"})
     {
         std::map<int, int> copyOf;
@@ -21416,7 +21722,8 @@ std::string BuildStaticGun(const std::optional<M2MediumPlan>& plan, const fs::pa
 // origin, the way the missile flies its +Z. The config's classes ("" when the
 // gun has no round of its own).
 std::string GTowCasing;
-std::string BuildTowCase(const M2MediumPlan& plan, const fs::path& staging)
+std::string BuildTowCase(const M2MediumPlan& plan, const fs::path& staging, const char* file = "tow_case",
+                         const char* cls = "GR_TOWCase", const char* label = "TOW")
 {
     if (!plan.mine.levels.count(0))
     {
@@ -21502,29 +21809,48 @@ std::string BuildTowCase(const M2MediumPlan& plan, const fs::path& staging)
     // (an empty case: about 5 kg)
     geometry.mass.assign(geometry.points.size(), 5.0f / std::max<size_t>(1, geometry.points.size()));
     const auto bytes = MLODW::WriteMlod({visual, geometry});
-    std::ofstream(staging / "w" / "tow_case.p3d", std::ios::binary)
+    std::ofstream(staging / "w" / (std::string(file) + ".p3d"), std::ios::binary)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    std::cout << "  TOW: its spent case \\gr\\w\\tow_case.p3d (" << round.tris.size() << " triangles, "
-              << (hi.z - lo.z) << " m long)" << std::endl;
-    return "\tclass GR_TOWCase: FxCartridge\n\t{\n\t\tmodel=\"\\gr\\w\\tow_case\";\n\t\tdisplayName=\"TOW case\";\n"
-           "\t\ttimeToLive=60;\n\t\tdisappearAtContact=0;\n\t};\n";
+    std::cout << "  " << label << ": its spent case \\gr\\w\\" << file << ".p3d (" << round.tris.size()
+              << " triangles, " << (hi.z - lo.z) << " m long)" << std::endl;
+    return std::string("\tclass ") + cls + ": FxCartridge\n\t{\n\t\tmodel=\"\\gr\\w\\" + file +
+           "\";\n\t\tdisplayName=\"" + label + " case\";\n\t\ttimeToLive=60;\n\t\tdisappearAtContact=0;\n\t};\n";
 }
 
 // The East's static guns: the NSV (six 50-round boxes) and the AGS-17 (four
 // 29-round belts).
 std::string BuildEastGuns(const fs::path& staging)
 {
-    if (!GNsv && !GAgs && !GTow && !GM252 && !GPodnos && !GM198 && !GD30)
+    if (!GNsv && !GAgs && !GTow && !GFagot && !GM252 && !GPodnos && !GM198 && !GD30)
     {
         return "";
+    }
+    // (the Fagot's: as the TOW's, its spent container thrown out to its right
+    // (loadCasingSide), the carried one shown sliding in (load_round_closed);
+    // its 9Sh119 sight 10x)
+    std::string fagotExtra;
+    if (GFagot)
+    {
+        WriteGunModel(*GFagot, staging, "fagot", "9K111 Fagot");
+        const std::string casing = BuildTowCase(*GFagot, staging, "fagot_case", "GR_FagotCase", "Fagot");
+        if (!casing.empty())
+        {
+            GTowCasing += casing;
+            fagotExtra = "\t\tloadCasing=\"GR_FagotCase\";\n\t\tloadCasingSide=1;\n";
+        }
+        fagotExtra += "\t\tgunnerOpticsModel=\"\\gr\\w\\sight_fagot\";\n\t\tgunnerOpticsWide=0;\n"
+                      "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+                      "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.07;\n"
+                      "\t\t\tminFov=0.07;\n\t\t\tmaxFov=0.07;\n\t\t};\n";
     }
     // (the TOW's model first: its case takes the textures it writes)
     std::string towExtra;
     if (GTow)
     {
         WriteGunModel(*GTow, staging, "tow", "M220 TOW");
-        GTowCasing = BuildTowCase(*GTow, staging);
-        if (!GTowCasing.empty())
+        const std::string towCase = BuildTowCase(*GTow, staging);
+        GTowCasing += towCase;
+        if (!towCase.empty())
         {
             towExtra = "\t\tloadCasing=\"GR_TOWCase\";\n";
         }
@@ -21670,7 +21996,10 @@ std::string BuildEastGuns(const fs::path& staging)
                           "GRAGSGunner", nullptr, AgsFireEffects) +
            // (the West's: Delta's TOW, four missiles)
            BuildStaticGun(GTow, staging, "tow", "GR_TOW", "M220 TOW", "GR_TOWLauncher", 4, TowGunnerState,
-                          "GRTOWGunner", nullptr, towExtra.c_str(), "M2StaticMG");
+                          "GRTOWGunner", nullptr, towExtra.c_str(), "M2StaticMG") +
+           // (the East's: the 9K111 Fagot, four missiles; Yev 11-25)
+           BuildStaticGun(GFagot, staging, "fagot", "GR_Fagot", "9K111 Fagot", "GR_FagotLauncher", 4,
+                          FagotGunnerState, "GRFagotGunner", nullptr, fagotExtra.c_str(), "M2StaticMGE");
 }
 
 // The crew-served weapons' carried parts (<mod>\models: m2_receiver.blend,
@@ -21832,9 +22161,17 @@ std::map<std::string, std::string> BuildM2Parts(const fs::path& cwaDir, const fs
                  {"carry:podnos", "GR_PodnosTube", "podnos_tube", "Tube_Carry"},
                  {"carry:podnos", "GR_PodnosMount", "podnos_mount", "Mount_Carry,Sight_Carry"},
                  {"carry:podnos", "GR_PodnosBasePlate", "podnos_plate", "BasePlate_Carry,AmmoCase_Carry,AmmoCase2_Carry"},
-                 {"carry:podnos", "GR_PodnosAmmo", "podnos_ammo", "AmmoCase_Carry,AmmoCase2_Carry"}};
+                 {"carry:podnos", "GR_PodnosAmmo", "podnos_ammo", "AmmoCase_Carry,AmmoCase2_Carry"},
+                 // the Fagot's (its team of four, as the user packed it: Yev 11-25):
+                 // the launcher with its sight (the gunner's), the tripod, the
+                 // guidance unit, the missiles (PrepareFagot's real size)
+                 {"carry:fagot", "GR_FagotSight", "fagot_sight", "Sight_And_Rail_Carry"},
+                 {"carry:fagot", "GR_FagotTripod", "fagot_tripod", "Base_Carry"},
+                 {"carry:fagot", "GR_FagotGuidance", "fagot_guidance", "Guidance_System_Carry"},
+                 {"carry:fagot", "GR_FagotMissiles", "fagot_missiles", "Missile_Carry"}};
     std::error_code ec;
     const std::map<std::string, std::string> carried = {
+        {"carry:fagot", PrepareFagot(work / "fagotcarry")},
         {"carry:m252", PrepareMortarCarry("m252_mortar.blend", "m252", 1.27f, work / "m252carry")},
         {"carry:podnos", PrepareMortarCarry("podnos_mortar.blend", "podnos", 1.21f, work / "podnoscarry")}};
     for (const auto& part : parts)
@@ -22402,6 +22739,23 @@ std::string BuildCrewServedParts()
         cfg << "\tclass GR_TOWMissiles: GR_M2Receiver\n\t{\n" << model("GR_TOWMissiles")
             << "\t\tdisplayName=\"TOW missiles (2)\";\n\t\tcrewNote=\"TOW team: two missiles in their tubes\";\n\t};\n";
     }
+    // the Fagot's (the East's, its team of four): the launcher with its sight (the
+    // gunner's, a missile with it), the tripod, the guidance unit, three missiles
+    if (GM2PartModels.count("GR_FagotSight"))
+    {
+        cfg << "\tclass GR_FagotSight: GR_M2Receiver\n\t{\n" << model("GR_FagotSight")
+            << "\t\tdisplayName=\"9K111 Fagot launcher and sight\";\n"
+            << "\t\tcrewNote=\"Fagot team: with the tripod's and the guidance unit's carriers near, take it in your "
+               "hands to set up the Fagot (you are its gunner)\";\n\t};\n";
+        cfg << "\tclass GR_FagotTripod: GR_M2Receiver\n\t{\n" << model("GR_FagotTripod")
+            << "\t\tdisplayName=\"9K111 Fagot tripod\";\n\t\tcrewNote=\"Fagot team: the launcher's tripod\";\n\t};\n";
+        cfg << "\tclass GR_FagotGuidance: GR_M2Receiver\n\t{\n" << model("GR_FagotGuidance")
+            << "\t\tdisplayName=\"9K111 Fagot guidance unit\";\n"
+            << "\t\tcrewNote=\"Fagot team: the guidance unit that steers the missile\";\n\t};\n";
+        cfg << "\tclass GR_FagotMissiles: GR_M2Receiver\n\t{\n" << model("GR_FagotMissiles")
+            << "\t\tdisplayName=\"9M111 missiles (3)\";\n\t\tcrewNote=\"Fagot team: three missiles in their "
+               "containers\";\n\t};\n";
+    }
     // the mortars' (their teams of four): the tube (the gunner's), the bipod with
     // the sight; two ammunition bearers, two three-round packs each, the first
     // with the base plate (packRounds[]: their rounds, each its own magazine)
@@ -22452,6 +22806,11 @@ std::string BuildCrewServedParts()
         << "\t\tammo=\"GR_TOWAmmo\";\n\t\tcount=1;\n\t\tinitSpeed=80;\n\t\tmagazineReloadTime=20;\n"
         << "\t\treloadTime=0.5;\n\t};\n"; // (one missile a magazine: the 20 s its reload)
     cfg << GuidedWeaponsConfig;
+    // (the East's 9K111 Fagot on its tripod: one 9M111 at a time; Yev 11-25)
+    cfg << "\tclass GR_FagotLauncher: HellfireLauncher\n\t{\n"
+        << "\t\tdisplayName=\"9K111 Fagot\";\n\t\tdisplayNameMagazine=\"9M111\";\n\t\tshortNameMagazine=\"9M111\";\n"
+        << "\t\tammo=\"GR_SpigotAmmo\";\n\t\tcount=1;\n\t\tinitSpeed=60;\n\t\tmagazineReloadTime=15;\n"
+        << "\t\treloadTime=0.5;\n\t};\n";
     // the mortars' (GR_M252, GR_Podnos): the tube and its rounds, one a
     // magazine (the next handed up as one goes; another kind by its action);
     // their speeds the full charge's (M252 250 m/s, 5.65 km; 2B14 211 m/s,
@@ -25002,10 +25361,9 @@ void SetupMod(CLI::App& gr)
                                        "M577", {}, false, &M577Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "m6_linebacker.blend", "M2A2.pbo", "m2a2", "gr_m6",
                                        "M6 Linebacker", {}, false, &M6Extras);
-                    if (BuildAh64d(cwaDir, out, staging))
-                    {
-                        BuildAh64dLongbow(cwaDir, out, staging);
-                    }
+                    // (the Longbow first: its hit boxes the D's too)
+                    BuildAh64dLongbow(cwaDir, out, staging);
+                    BuildAh64d(cwaDir, out, staging);
                     BuildEditedVehicle(cwaDir, out, staging, "hmmwv_M2.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_m2",
                                        "HMMWV M2", {}, false, &HmmwvM2Extras);
                     BuildEditedVehicle(cwaDir, out, staging, "hmmwv_TOW.blend", "Humr.pbo", "hmmwv", "gr_hmmwv_tow",
@@ -25485,6 +25843,7 @@ void SetupMod(CLI::App& gr)
                             {&GNsv, "nsv_mg.blend", NsvLift, "+Y", "NSV", NsvGunnerState, NsvGunnerRtm},
                             {&GAgs, "ags-17.blend", AgsLift, "+X", "AGS-17", AgsGunnerState, AgsGunnerRtm},
                             {&GTow, "tow.blend", 0.0f, "+Y", "TOW", TowGunnerState, TowGunnerRtm},
+                            {&GFagot, nullptr, 0.0f, "+Y", "Fagot", FagotGunnerState, FagotGunnerRtm},
                             {&GM252, nullptr, 0.0f, "+Y", "M252", M252GunnerState, M252GunnerRtm},
                             {&GPodnos, nullptr, 0.0f, "+Y", "Podnos", PodnosGunnerState, PodnosGunnerRtm},
                             {&GM198, nullptr, 0.0f, "+Y", "M198", M198GunnerState, M198GunnerRtm},
@@ -25495,10 +25854,12 @@ void SetupMod(CLI::App& gr)
                         GPodnosBlend = PrepareMortar("podnos_mortar.blend", "podnos", 1.21f, stagingRoot / "podnosprep");
                         GM198Blend = PrepareM198(stagingRoot / "m198prep");
                         GD30Blend = PrepareD30(stagingRoot / "d30prep");
+                        GFagotBlend = PrepareFagot(stagingRoot / "fagotprep");
                         for (const EastGun& eg : eastGuns)
                         {
                             std::optional<M2MediumPlan>& plan = *eg.plan;
                             const char* file = eg.file ? eg.file
+                                               : eg.plan == &GFagot ? GFagotBlend.c_str()
                                                : eg.plan == &GM252 ? GM252Blend.c_str()
                                                : eg.plan == &GM198 ? GM198Blend.c_str()
                                                : eg.plan == &GD30 ? GD30Blend.c_str()
@@ -25509,7 +25870,10 @@ void SetupMod(CLI::App& gr)
                             }
                             // (the mortars' forward +X as made)
                             plan = ReadStaticGun(cwaDir, stagingRoot / Lower(eg.label), file, eg.lift,
-                                                 eg.file || eg.plan == &GM198 || eg.plan == &GD30 ? eg.axis : "+X", eg.label);
+                                                 eg.file || eg.plan == &GM198 || eg.plan == &GD30 || eg.plan == &GFagot
+                                                     ? eg.axis
+                                                     : "+X",
+                                                 eg.label);
                             if (plan && !eg.file)
                             {
                                 plan->noFlash = true;
@@ -25899,6 +26263,10 @@ void SetupMod(CLI::App& gr)
                         if (GM2MediumMoves.find(TowGunnerState) != std::string::npos)
                         {
                             cfg << "\tGRTOWGunner=\"" << TowGunnerState << "\";\n";
+                        }
+                        if (GM2MediumMoves.find(FagotGunnerState) != std::string::npos)
+                        {
+                            cfg << "\tGRFagotGunner=\"" << FagotGunnerState << "\";\n";
                         }
                         if (GM2MediumMoves.find(M252GunnerState) != std::string::npos)
                         {
@@ -26520,7 +26888,10 @@ void SetupMod(CLI::App& gr)
                     stock << "\tclass AA: CarlGustav\n\t{\n\t\tmaxControlRange=3000;\n\t\tthrust=469;\n\t\tthrustTime=2.5;\n"
                              "\t\tsideAirFriction=0.1056;\n\t\ttimeToLive=17;\n\t};\n"
                              "\tclass 9K32: AA\n\t{\n\t\tthrust=319;\n\t\tthrustTime=7;\n\t\tsideAirFriction=0.647;\n"
-                             "\t\ttimeToLive=15;\n\t};\n";
+                             "\t\ttimeToLive=15;\n\t};\n"
+                             // (the 9P31's 9M31 Strela-1: bigger, out to 4.2 km)
+                             "\tclass GR_9M31: 9K32\n\t{\n\t\tmaxControlRange=4200;\n\t\tthrustTime=8;\n"
+                             "\t\ttimeToLive=18;\n\t};\n";
                     stock << "\tclass AT4: CarlGustav\n\t{\n\t\tthrustTime=1.5;\n\t\tthrust=300;\n\t\tmaxSpeed=200;\n"
                              "\t\tsideAirFriction=1;\n\t\tirLock=1;\n\t\tmanualControl=1;\n\t\tmaxControlRange=200;\n"
                              "\t\tmaneuvrability=1;\n\t};\n";
@@ -26715,6 +27086,33 @@ void SetupMod(CLI::App& gr)
                                      "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n"
                                      "\t\t\tsoundServo[]={\"Vehicles\\gun_elevate\",0.01,1};\n"
                                      "\t\t\tminElev=-5;\n\t\t\tmaxElev=30;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
+                                     "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n\t\t};\n\t};\n";
+                        }
+                        // the 9P31 (the BRDM-2 with the 9K31 Strela-1, BuildBrdm): missiles
+                        // only, four on the rails (gone as fired, Car's stations) and four
+                        // more inside; the launcher arms elevating to 80 degrees
+                        if (GBrdmStrelaBuilt)
+                        {
+                            if (!GBrdm2Built)
+                            {
+                                final << "\tclass BRDM: LandVehicle\n\t{\n\t};\n";
+                            }
+                            final << "\tclass GR_BRDM_Strela: BRDM\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"9K31 Strela-1 (BRDM-2)\";\n"
+                                     "\t\tmodel=\"gr_brdm_strela\";\n"
+                                     "\t\thasGunner=1;\n\t\tgunnerAction=\"ManActZSUGunner\";\n"
+                                     "\t\tgunnerInAction=\"ManActZSUGunner\";\n\t\tforceHideGunner=1;\n"
+                                     "\t\tunitInfoType=\"UnitInfoTank\";\n"
+                                     "\t\ttransportSoldier=0;\n\t\tthreat[]={0.1,0.1,1};\n\t\tcost=400000;\n"
+                                     "\t\tweapons[]={\"GR_Strela9M31\",\"CarHorn\"};\n"
+                                     "\t\tmagazines[]={\"GR_Strela9M31\",\"GR_Strela9M31\"};\n"
+                                     "\t\tgunnerOpticsModel=\"optika_empty\";\n"
+                                     "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
+                                     "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n"
+                                     "\t\t\tinitFov=0.3;\n\t\t\tminFov=0.3;\n\t\t\tmaxFov=0.3;\n\t\t};\n"
+                                     "\t\tclass Turret\n\t\t{\n\t\t\tgunAxis=\"OsaHlavne\";\n\t\t\tturretAxis=\"OsaVeze\";\n"
+                                     "\t\t\tgunBeg=\"usti hlavne\";\n\t\t\tgunEnd=\"konec hlavne\";\n"
+                                     "\t\t\tsoundServo[]={\"Vehicles\\gun_elevate\",0.01,1};\n"
+                                     "\t\t\tminElev=-5;\n\t\t\tmaxElev=80;\n\t\t\tminTurn=-360;\n\t\t\tmaxTurn=360;\n"
                                      "\t\t\tbody=\"OtocVez\";\n\t\t\tgun=\"OtocHlaven\";\n\t\t};\n\t};\n";
                         }
                         // the command vehicles (BuildEditedVehicle): set up where they stand
@@ -27300,6 +27698,12 @@ void SetupMod(CLI::App& gr)
                                  "\t\tinitSpeed=80;\n\t\tmagazineReloadTime=20;\n"
                                  "\t\treloadTime=0.5;\n\t\tdisplayName=\"TOW\";\n\t\tdisplayNameMagazine=\"TOW\";\n"
                                  "\t\tshortNameMagazine=\"TOW\";\n\t\tcost=20000;\n\t};\n"
+                                 // (the 9K111 Fagot on its tripod, the East's: one 9M111 in the
+                                 // launcher, a reload after each; Yev 11-25)
+                                 "\tclass GR_FagotLauncher: AT3Launcher\n\t{\n\t\tammo=\"GR_SpigotAmmo\";\n\t\tcount=1;\n"
+                                 "\t\tinitSpeed=60;\n\t\tmagazineReloadTime=15;\n"
+                                 "\t\treloadTime=0.5;\n\t\tdisplayName=\"9K111 Fagot\";\n\t\tdisplayNameMagazine=\"9M111\";\n"
+                                 "\t\tshortNameMagazine=\"9M111\";\n\t\tcost=15000;\n\t};\n"
                                  // (the Longbow's: sixteen AGM-114L (its rocket pods off, Yev 11-22), locked on, fired and forgotten)
                                  "\tclass GR_HellfireLLauncher: HellfireLauncher\n\t{\n\t\tammo=\"GR_HellfireL\";\n"
                                  "\t\tdisplayName=\"AGM-114L Hellfire\";\n\t\tdisplayNameMagazine=\"AGM-114L\";\n"
@@ -27366,7 +27770,14 @@ void SetupMod(CLI::App& gr)
                                  "\t\tshortNameMagazine=\"Stinger\";\n\t\tcount=4;\n\t\treloadTime=1.5;\n"
                                  "\t\tcanLock=2;\n\t\tinitSpeed=30;\n\t\tmaxLeadSpeed=600;\n"
                                  "\t\tsound[]={\"Weapons\\Missile\",0.0316228,1};\n"
-                                 "\t\taiRateOfFire=5;\n\t\taiRateOfFireDistance=4000;\n\t};\n";
+                                 "\t\taiRateOfFire=5;\n\t\taiRateOfFireDistance=4000;\n\t};\n"
+                                 // (the 9P31's: four 9M31s on the rails, locking on)
+                                 "\tclass GR_Strela9M31: HellfireLauncher\n\t{\n\t\tammo=\"GR_9M31\";\n"
+                                 "\t\tdisplayName=\"9K31 Strela-1\";\n\t\tdisplayNameMagazine=\"9M31\";\n"
+                                 "\t\tshortNameMagazine=\"9M31\";\n\t\tcount=4;\n\t\treloadTime=2;\n"
+                                 "\t\tmagazineReloadTime=60;\n\t\tcanLock=2;\n\t\tinitSpeed=30;\n\t\tmaxLeadSpeed=600;\n"
+                                 "\t\tsound[]={\"Weapons\\Missile\",0.0316228,1};\n"
+                                 "\t\taiRateOfFire=5;\n\t\taiRateOfFireDistance=5000;\n\t};\n";
                         final << "};\n";
                         // (the KPVT's round: a 14.5 mm, three times a 12.7's blow; the S-5M:
                         // high explosive, its blast wider, little against armour)
@@ -27464,6 +27875,12 @@ void SetupMod(CLI::App& gr)
                         }
                         final << "\tclass tow: Default\n\t{\n\t\tsections[]={\"lock_open\",\"lock_closed\",\"load_round\","
                                  "\"fired_round\"};\n\t};\n"
+                                 "\tclass fagot: Default\n\t{\n\t\tsections[]={\"load_round\",\"load_round_closed\","
+                                 "\"fired_round\"};\n\t};\n"
+                                 // (the 9P31's missiles, each gone as fired, its fired rail shown)
+                                 "\tclass gr_brdm_strela: Default\n\t{\n\t\tsections[]={\"missile1\",\"missile2\","
+                                 "\"missile3\",\"missile4\",\"missile_fired1\",\"missile_fired2\",\"missile_fired3\","
+                                 "\"missile_fired4\",\"zasleh\"};\n\t};\n"
                                  // (the mortars' rounds, each shown only as it drops)
                                  "\tclass m252: Default\n\t{\n\t\tsections[]={\"drop_he\",\"drop_smk\",\"drop_ill\","
                                  "\"drop_ir\"};\n\t};\n"

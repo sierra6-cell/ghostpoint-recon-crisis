@@ -44,6 +44,15 @@ class HelicopterType: public TransportType
 		Vector3 min, max;
 	};
 	std::vector<EngineBox> _engineBoxes;
+	// (its sights' boxes, memory "gpc_..sight_gunner", "gpc_..sight_pilot" (the
+	// OH-58's mast sight, the AH-64's TADS and PNVS): a hit in one wears that
+	// sight, Transport::_sightHit 0 and 3; Yev 11-25)
+	struct SightBox
+	{
+		int which;
+		Vector3 min, max;
+	};
+	std::vector<SightBox> _sightBoxes;
 	TurretType _turret;
 
 	AnimationRotation _rotorV; // animate geometry
@@ -257,6 +266,8 @@ class Helicopter: public Transport
 	protected:
 	void WatchForMissiles();
 	void DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo) override;
+	// (its gunner's screen dark with his sight shot away, the PNVS's with the pilot's)
+	bool PipSightWorks() const override;
 	float MissileLaunchCone() const override;
 	float MissileGuidanceCone() const override;
 	Ref<IWave> _distantRotor;

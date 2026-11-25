@@ -158,6 +158,8 @@ void TankType::InitShape()
     _loadLockClosed.Init(_shape, "lock_closed", nullptr);
     _loadRound.Init(_shape, "load_round", nullptr);
     _loadFired.Init(_shape, "fired_round", nullptr);
+    _loadRoundClosed.Init(_shape, "load_round_closed", nullptr);
+    _loadCasingSide = par.FindEntry("loadCasingSide") ? static_cast<int>(par >> "loadCasingSide") : 0;
     _loadRoundLength = 0;
     if (_shape->NLevels() > 0 && _loadRound.GetSelection(0) >= 0)
     {

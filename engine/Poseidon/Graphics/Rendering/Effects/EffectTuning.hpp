@@ -186,6 +186,9 @@ constexpr float HeliPieceOffDamage = 0.3f;
 // (its tail: hits on the tail adding up to this much; Yev 11-24, off too easily
 // at 0.3, the Mi-8's hardly at all at 1)
 constexpr float HeliTailOffDamage = 0.6f;
+// (a helicopter's sight (the OH-58's mast sight, the AH-64's TADS, PNVS): its
+// box's share of the damage that breaks it)
+constexpr float HeliSightOffDamage = 0.25f;
 // (its tail rotor gone: the main rotor's lift kept, its power spent on the spin;
 // below a hover, a spiral down the crew may live through)
 constexpr float HeliTailLostLift = 0.86f;
