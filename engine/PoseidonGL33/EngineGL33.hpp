@@ -556,6 +556,12 @@ class EngineGL33 : public Engine
     unsigned int _scopeWarpProgram = 0;
     unsigned int _scopeFrameTex = 0; // full-size copy of the frame, for the lens warp
     unsigned int _scopeFrameFbo = 0;
+    // night vision halos: the frame's bright points at a quarter size (max of
+    // each 4x4), mipmapped for the tube's auto gain
+    unsigned int _haloProgram = 0;
+    unsigned int _haloTex = 0;
+    unsigned int _haloFbo = 0;
+    int _haloW = 0, _haloH = 0;
     int _scopeFrameW = 0;
     int _scopeFrameH = 0;
     int _scopeW = 0;

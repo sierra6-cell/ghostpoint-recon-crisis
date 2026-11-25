@@ -11,6 +11,8 @@
 #include <PoseidonGL33/GL33BindCache.hpp>
 #include <PoseidonGL33/TextureGL33.hpp>
 #include <glad/gl.h>
+#include <cstdio>
+#include <cstdlib>
 #include <Poseidon/Graphics/Core/GLClear.hpp>
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
@@ -71,6 +73,29 @@ void main()
 }
 )";
 
+// Night vision halos, step one: the frame's bright points at a quarter size,
+// each texel the brightest of its 4 x 4 (a star a pixel wide is kept).
+const char* s_psHaloGLSL = R"(#version 330 core
+uniform sampler2D image;
+uniform vec2 size; // the frame's, pixels
+out vec4 fragColor;
+void main()
+{
+    ivec2 base = ivec2(gl_FragCoord.xy) * 4;
+    ivec2 hi = ivec2(size) - 1;
+    float m = 0.0;
+    for (int y = 0; y < 4; y++)
+        for (int x = 0; x < 4; x++)
+        {
+            vec3 c = texelFetch(image, min(base + ivec2(x, y), hi), 0).rgb;
+            m = max(m, dot(c, vec3(0.30, 0.59, 0.11)));
+        }
+    // (the frame is drawn at NightVisionHeadroom: past ~0.38 the tube is near full)
+    float b = smoothstep(0.36, 0.95, m);
+    fragColor = vec4(b, b, b, 1.0);
+}
+)";
+
 // Looking through a lens: towards the rim the image bends (barrel distortion,
 // the edge shows a little more than it should) and the colours part slightly.
 // Redraws the circle from a copy of the frame; outside it is left alone.
@@ -86,6 +111,8 @@ uniform vec3 phosphor; // night vision: drawn monochrome in this colour (zero: n
 uniform float tubeGain; // night vision: the tube's gain on the picture (NightVisionHeadroom)
 uniform float blur;     // softness, pixels at the rim (a few percent of it at the centre)
 uniform float mono;     // a TV's black and white (1), or colour (0)
+uniform sampler2D halo; // night vision: the bright points (unit 1), quarter size
+uniform vec4 haloK;      // on, size (pixels at the smallest ring), strength, auto gain
 out vec4 fragColor;
 float Hash(vec2 p)
 {
@@ -119,6 +146,38 @@ void main()
     {
         // an image intensifier: brightness only, on the phosphor's green
         float l = dot(c, vec3(0.30, 0.59, 0.11)) * tubeGain;
+        if (haloK.x > 0.5)
+        {
+            // the tube's halo round anything bright: a soft round glow, wider
+            // for brighter (its bright area is bigger), a faint cross of flare
+            vec2 p = centre + d * (1.0 + k);
+            float h = 0.0;
+            const float radii[4] = float[](1.0, 2.6, 5.5, 10.0);
+            const float weights[4] = float[](0.55, 0.32, 0.17, 0.08);
+            for (int ring = 0; ring < 4; ring++)
+            {
+                float rr = haloK.y * radii[ring];
+                float s = 0.0;
+                for (int i = 0; i < 8; i++)
+                {
+                    float a = (float(i) + 0.5 * float(ring)) * 0.7853982;
+                    s += texture(halo, (p + rr * vec2(cos(a), sin(a))) / size).r;
+                }
+                h += weights[ring] * s / 8.0;
+            }
+            float flare = 0.0;
+            for (int i = 1; i <= 4; i++)
+            {
+                float rr = haloK.y * 3.0 * float(i);
+                flare += (texture(halo, (p + vec2(rr, 0.0)) / size).r + texture(halo, (p - vec2(rr, 0.0)) / size).r +
+                          texture(halo, (p + vec2(0.0, rr)) / size).r + texture(halo, (p - vec2(0.0, rr)) / size).r) /
+                         float(i);
+            }
+            h += flare * 0.03;
+            // the tube's auto gain: a bright light in view dims the rest
+            float mean = textureLod(halo, vec2(0.5), 20.0).r;
+            l = l / (1.0 + mean * haloK.w) + h * haloK.z;
+        }
         c = phosphor * min(l, 1.0);
     }
     c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))), mono);
@@ -209,6 +268,7 @@ bool EngineGL33::PrepareScopeTargets(int w, int h)
         _scopeBlurProgram = Build(s_psScopeBlurGLSL, "scopeBlur");
         _scopeCompositeProgram = Build(s_psScopeCompositeGLSL, "scopeComposite");
         _scopeWarpProgram = Build(s_psScopeWarpGLSL, "scopeWarp"); // optional
+        _haloProgram = Build(s_psHaloGLSL, "nvHalo"); // optional
         if (!_scopeBlurProgram || !_scopeCompositeProgram)
         {
             _scopeUnavailable = true;
@@ -347,10 +407,68 @@ void EngineGL33::WarpFrame(float centreX, float centreY, float outerRadius, floa
             glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _scopeFrameFbo);
             glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
 
+            // night vision: the bright points for the halos
+            static const bool noHalo = std::getenv("GHOSTPOINT_NO_NV_HALO") != nullptr;
+            const bool halos = GetNightVision() && _haloProgram && !noHalo;
+            if (halos)
+            {
+                const int hw = std::max(1, (w + 3) / 4), hh = std::max(1, (h + 3) / 4);
+                if (!_haloTex)
+                {
+                    glGenTextures(1, &_haloTex);
+                    glGenFramebuffers(1, &_haloFbo);
+                }
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, _haloTex);
+                if (_haloW != hw || _haloH != hh)
+                {
+                    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, hw, hh, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                    glGenerateMipmap(GL_TEXTURE_2D);
+                    glBindFramebuffer(GL_FRAMEBUFFER, _haloFbo);
+                    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _haloTex, 0);
+                    _haloW = hw, _haloH = hh;
+                }
+                glBindTexture(GL_TEXTURE_2D, 0);
+                glBindFramebuffer(GL_FRAMEBUFFER, _haloFbo);
+                glViewport(0, 0, hw, hh);
+                glDisable(GL_BLEND);
+                glUseProgram(_haloProgram);
+                glUniform2f(glGetUniformLocation(_haloProgram, "size"), static_cast<float>(w), static_cast<float>(h));
+                glActiveTexture(GL_TEXTURE0);
+                glBindTexture(GL_TEXTURE_2D, _scopeFrameTex);
+                glBindSampler(0, 0);
+                glBindVertexArray(_scopeVao);
+                glDrawArrays(GL_TRIANGLES, 0, 3);
+                glActiveTexture(GL_TEXTURE1);
+                glBindTexture(GL_TEXTURE_2D, _haloTex);
+                glBindSampler(1, 0);
+                glGenerateMipmap(GL_TEXTURE_2D);
+                glActiveTexture(GL_TEXTURE0);
+            }
+
             glBindFramebuffer(GL_FRAMEBUFFER, frame);
             glViewport(0, 0, w, h);
             glDisable(GL_BLEND);
             glUseProgram(_scopeWarpProgram);
+            {
+                // halos a little bigger and softer in the older (second
+                // generation) tubes: their grain is heavier
+                static float haloTune[2] = {1, 1};
+                static const bool haloRead = [] {
+                    if (const char* e = std::getenv("GHOSTPOINT_NV_HALO"))
+                        std::sscanf(e, "%f,%f", &haloTune[0], &haloTune[1]);
+                    return true;
+                }();
+                (void)haloRead;
+                const float older = std::clamp((tubeNoise - 0.12f) / 0.33f, 0.0f, 1.0f);
+                glUniform1i(glGetUniformLocation(_scopeWarpProgram, "halo"), 1);
+                glUniform4f(glGetUniformLocation(_scopeWarpProgram, "haloK"), halos ? 1.0f : 0.0f,
+                            h * 0.0045f * (1.0f + 0.45f * older) * haloTune[0], 0.9f * haloTune[1], 2.5f);
+            }
             glUniform2f(glGetUniformLocation(_scopeWarpProgram, "centre"), centreX * h, (1.0f - centreY) * h);
             glUniform1f(glGetUniformLocation(_scopeWarpProgram, "radius"), outerRadius * h);
             glUniform2f(glGetUniformLocation(_scopeWarpProgram, "size"), static_cast<float>(w), static_cast<float>(h));
