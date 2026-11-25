@@ -467,7 +467,7 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
             LOG_INFO(AI, "GP test: hit, main rotor {:.2f}", MainRotorLoss());
         }
     }
-    // (tests: its sights' boxes each struck in their middles after
+    // (tests: its sights' boxes each struck in their middles till broken after
     // GP_TEST_HELISIGHT seconds)
     if (const char* at = std::getenv("GP_TEST_HELISIGHT"); at && GWorld->CameraOn() == this && Glob.time.toFloat() > std::atof(at))
     {
@@ -477,7 +477,10 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
             done = true;
             for (const auto& box : Type()->_sightBoxes)
             {
-                DoDammage(nullptr, (box.min + box.max) * 0.5f, 0.1f, 0, "Bullet12_7");
+                for (int k = 0; k < 8 && _sightHit[box.which] < 1; k++)
+                {
+                    DoDammage(nullptr, (box.min + box.max) * 0.5f, 0.1f, 0, "Bullet12_7");
+                }
             }
             LOG_INFO(AI, "GP test: {} sight boxes struck: gunner's {:.2f}, pilot's {:.2f}", Type()->_sightBoxes.size(),
                      _sightHit[0], _sightHit[3]);
@@ -1273,7 +1276,7 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
     {
         for (const auto& box : Type()->_sightBoxes)
         {
-            const float m = 0.1f;
+            const float m = 0.03f; // (the AH-64's TADS and PNVS boxes 0.1 m apart)
             if (pos.X() < box.min.X() - m || pos.X() > box.max.X() + m || pos.Y() < box.min.Y() - m ||
                 pos.Y() > box.max.Y() + m || pos.Z() < box.min.Z() - m || pos.Z() > box.max.Z() + m)
             {

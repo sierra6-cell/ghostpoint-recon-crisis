@@ -1202,7 +1202,8 @@ Poseidon::Image GlowingReticle(const Poseidon::Image& rgba)
     return Poseidon::Image::FromRGBA(w, h, std::move(px));
 }
 
-std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file)
+std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, const std::string& file,
+                       bool opaqueSurround = false)
 {
     // sights over the whole screen 2048 pixels, about the screen's own (crisp at
     // 1080p and up); scopes, drawn in the engine's picture-in-picture, 1024
@@ -1232,6 +1233,35 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     if (kind == GR::SightKind::PN58 || kind == GR::SightKind::PVS4)
     {
         img = GlowingReticle(img.ToRGBA());
+    }
+    // (a vehicle's sight, `opaqueSurround`: the engine draws no picture round
+    // it, so what lies outside the housing (clear, reached from the corners)
+    // black, not the world; the static Fagot's, Yev 11-25)
+    if (opaqueSurround)
+    {
+        img = img.ToRGBA();
+        std::vector<uint8_t> px = img.data();
+        const int iw = img.width(), ih = img.height();
+        std::vector<char> seen(static_cast<size_t>(iw) * ih, 0);
+        std::vector<int> todo = {0, iw - 1, (ih - 1) * iw, ih * iw - 1};
+        while (!todo.empty())
+        {
+            const int i = todo.back();
+            todo.pop_back();
+            if (seen[i] || px[i * 4 + 3] >= 200)
+            {
+                continue;
+            }
+            seen[i] = 1;
+            px[i * 4] = px[i * 4 + 1] = px[i * 4 + 2] = 0;
+            px[i * 4 + 3] = 255;
+            const int x = i % iw, y = i / iw;
+            if (x > 0) todo.push_back(i - 1);
+            if (x < iw - 1) todo.push_back(i + 1);
+            if (y > 0) todo.push_back(i - iw);
+            if (y < ih - 1) todo.push_back(i + iw);
+        }
+        img = Poseidon::Image::FromRGBA(iw, ih, px);
     }
     if (!GSightFolder.empty())
     {
@@ -21838,7 +21868,11 @@ std::string BuildEastGuns(const fs::path& staging)
             GTowCasing += casing;
             fagotExtra = "\t\tloadCasing=\"GR_FagotCase\";\n\t\tloadCasingSide=1;\n";
         }
-        fagotExtra += "\t\tgunnerOpticsModel=\"\\gr\\w\\sight_fagot\";\n\t\tgunnerOpticsWide=0;\n"
+        // (the 9Sh119's picture, black round its housing: no world showing
+        // outside it, as the soldier's scope picture has)
+        const std::string fagotSight = WriteSight(staging, GR::SightKind::Fagot, Sight(GR::SightKind::Fagot).zoom,
+                                                  "sight_fagot_v", true);
+        fagotExtra += "\t\tgunnerOpticsModel=\"" + fagotSight + "\";\n\t\tgunnerOpticsWide=0;\n"
                       "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
                       "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.07;\n"
                       "\t\t\tminFov=0.07;\n\t\t\tmaxFov=0.07;\n\t\t};\n";
@@ -27097,7 +27131,10 @@ void SetupMod(CLI::App& gr)
                             {
                                 final << "\tclass BRDM: LandVehicle\n\t{\n\t};\n";
                             }
-                            final << "\tclass GR_BRDM_Strela: BRDM\n\t{\n\t\tscope=2;\n\t\tdisplayName=\"9K31 Strela-1 (BRDM-2)\";\n"
+                            // (its weapon clouds its own: the BRDM above has none, and a
+                            // missing MGunClouds stopped any mission with it from starting)
+                            final << "\tclass GR_BRDM_Strela: BRDM\n\t{\n\t\tclass MGunClouds: WeaponCloudsMGun\n\t\t{\n"
+                                     "\t\t};\n\t\tscope=2;\n\t\tdisplayName=\"9K31 Strela-1 (BRDM-2)\";\n"
                                      "\t\tmodel=\"gr_brdm_strela\";\n"
                                      "\t\thasGunner=1;\n\t\tgunnerAction=\"ManActZSUGunner\";\n"
                                      "\t\tgunnerInAction=\"ManActZSUGunner\";\n\t\tforceHideGunner=1;\n"

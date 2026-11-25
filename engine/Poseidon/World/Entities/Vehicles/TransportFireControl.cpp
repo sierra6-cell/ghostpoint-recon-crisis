@@ -5707,8 +5707,9 @@ void Transport::DrawFireControl()
     // (through a thermal sight: the sight's black surround, drawn before the
     // FLIR picture is made and coloured by it, black again over it, its rim
     // soft as the eyepiece's)
-    // (not the AH-64's TADS, fire control 11: its picture square, as by day)
-    if (GEngine->GetThermal() && !BackupSight(_gunner) && Type()->_fireControl != 11)
+    // (not the AH-64's TADS, fire control 11, nor the TOW's ITAS, 6: their
+    // pictures square, as by day; Yev 11-25)
+    if (GEngine->GetThermal() && !BackupSight(_gunner) && Type()->_fireControl != 11 && Type()->_fireControl != 6)
     {
         DrawThermalSurround(w, h);
     }
