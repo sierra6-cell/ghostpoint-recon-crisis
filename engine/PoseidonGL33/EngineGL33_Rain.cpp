@@ -153,7 +153,8 @@ void main() {
     // the sky's light, the sun's (bright looking into it), the lamps'
     vec3 toSun = -uSunDir.xyz;
     float intoSun = pow(max(dot(e, toSun), 0.0), 6.0);
-    vec3 col = uAmb.rgb * 0.75 + uSunDif.rgb * uSunDir.w * (0.12 + 1.4 * intoSun);
+    // (a lamp's own box: only its light, the sky's rain is the camera's boxes')
+    vec3 col = uCentre.w > 0.5 ? vec3(0.0) : uAmb.rgb * 0.75 + uSunDif.rgb * uSunDir.w * (0.12 + 1.4 * intoSun);
     // (a lamp-lit drop still glints when it is under a pixel wide: a bright
     // point, not dimmed away like the unlit ones)
     col += Lamps(rel, e) * (uLocal.x / max(cover, 0.3));
@@ -372,7 +373,6 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
     if (frame.lights && GScene && GScene->MainLight())
     {
         const float night = GScene->MainLight()->NightEffect();
-        const float farInner = kLayers[2].side * 0.36f;
         int done = 0;
         for (int i = 0; i < frame.lights->Size() && done < 8; i++)
         {
@@ -401,10 +401,10 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
                 c[1] -= 3.0f; // (the street under it)
             }
             const float d = std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
-            if (d < farInner * 0.6f || d > 220.0f)
-                continue; // (in the camera's boxes, or too far to show)
+            if (d > 220.0f)
+                continue; // (too far to show)
             glUniform4f(s_rain.locCentre, c[0], c[1], c[2], 1);
-            glUniform4f(s_rain.locBox, side, height, farInner, share);
+            glUniform4f(s_rain.locBox, side, height, 0.0f, share);
             glUniform4f(s_rain.locLayer, static_cast<float>(101 + i * 13), 0.35f * tune[1] * std::min(extra, 2.0f),
                         mPerPx, 0.055f);
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 3000);
