@@ -281,7 +281,55 @@ layout(std140) uniform SkyConstants {
     vec4 skyOcean;  // 1 when the ocean waves are on, whitecaps 0..1, significant wave height (m), wind x
     vec4 skyOceanL; // 1/size (m) of its three tiles, wind z
     vec4 skyGrid;   // the near sea's grid: radius (m), 1 = drawn (the stock sea is left out inside it)
+    vec4 skyTherm;  // the FLIR's day: sun on the ground now, heat stored since noon, clear night's chill, wet
+    vec4 skyTherm2; // the air's temperature, the sun's (lagged: thick things), contrast, 1 = on
 };
+// How warm a surface looks through the FLIR (0..1, white hot) with no heat
+// of its own: from what it is made of (its texture's ThermalClass; the
+// terrain told apart by its colour), how much sun falls on it, the time of
+// day (roads stay warm into the night, bare earth cools fast, grass and
+// leaves sit near the air's temperature; at dawn and dusk everything passes
+// it and the picture goes flat) and the weather (rain evens it all out).
+float GpThermal(int cls, vec3 tc, vec3 tcLow, float lit, float metal) {
+    float air = skyTherm2.x, sunN = skyTherm.x, sunL = skyTherm2.y, stored = skyTherm.y, cold = skyTherm.z;
+    float dry = 1.0 - 0.7 * skyTherm.w;
+    float rGrass = air + (0.06 * sunN * lit - 0.05 * cold) * dry;
+    float rSoil = air + (0.24 * sunN * lit + 0.03 * stored - 0.07 * cold) * dry;
+    float rStone = air + (0.16 * sunL * (0.4 + 0.6 * lit) + 0.07 * stored - 0.03 * cold) * dry;
+    float rAsph = air + (0.26 * sunL * (0.5 + 0.5 * lit) + 0.12 * stored - 0.02 * cold) * dry;
+    float rFol = air + (0.025 * sunN * lit - 0.03 * cold) * dry;
+    float rWood = air + (0.09 * sunN * lit + 0.03 * stored - 0.04 * cold) * dry;
+    float rSheet = air + (0.30 * sunN * lit - 0.12 * cold) * dry;
+    float rDef = air + (0.12 * sunN * lit + 0.06 * stored - 0.03 * cold) * dry;
+    float T = rDef;
+    if (cls == 8) {
+        // terrain: grass green, earth and sand brown, rock grey, the forest floor dark green
+        float mx = max(tcLow.r, max(tcLow.g, tcLow.b)), mn = min(tcLow.r, min(tcLow.g, tcLow.b));
+        float sat = (mx - mn) / max(mx, 0.05);
+        float green = clamp((tcLow.g - max(tcLow.r, tcLow.b)) * 10.0 + 0.35, 0.0, 1.0);
+        float grey = 1.0 - smoothstep(0.1, 0.28, sat);
+        float wStone = grey * (1.0 - green);
+        float wGreen = green * (1.0 - grey);
+        float wSoil = max(1.0 - wStone - wGreen, 0.0);
+        float dark = 1.0 - smoothstep(0.16, 0.34, mx);
+        T = wGreen * mix(rGrass, rFol, dark) + wSoil * rSoil + wStone * rStone;
+    }
+    else if (cls == 1) T = rAsph;
+    else if (cls == 2) T = rStone;
+    else if (cls == 3) T = rSoil;
+    else if (cls == 4) T = rGrass;
+    else if (cls == 5 || cls == 9) T = rFol;
+    else if (cls == 6) T = rWood;
+    else if (cls == 7) T = rSheet;
+    // glass shows the cold sky; the sea is cooler than the land by day, warmer by night
+    float skyT = air - 0.22 * (1.0 - 0.7 * skySunCol.w);
+    if (metal > 2.5 && metal < 4.5) T = mix(T, skyT, 0.7);
+    if (metal > 4.5) T = 0.5 - 0.03 * sunN + 0.05 * (1.0 - skyToSun.w);
+    // a little of the texture (what it is painted or made of)
+    float lum = dot(tc, vec3(0.30, 0.59, 0.11));
+    T += (lum - 0.45) * ((cls == 4 || cls == 5) ? 0.02 : 0.06);
+    return clamp(0.34 + (T - 0.5) * 2.0 * skyTherm2.z, 0.03, 0.9);
+}
 uniform sampler2DArray oceanTex; // the sea's waves: slope x, z, whitecap, height per tile (unit 12)
 uniform sampler2D waterNrm;  // the sea's small-wave normal map (unit 5)
 uniform sampler2D waterFoam; // the shore's foam (unit 6)
@@ -764,7 +812,7 @@ void main() {
         const vec3 W = vec3(0.30, 0.59, 0.11);
         // a made-ahead height map (same layout as tex0), else tex0's brightness
         float h0, hu, hv;
-        if (bumpCtl.y > 0.5) {
+        if (mod(bumpCtl.y, 2.0) > 0.5) {
             h0 = textureGrad(heightMap, vUV0, bumpDx, bumpDy).r;
             hu = textureGrad(heightMap, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).r;
             hv = textureGrad(heightMap, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).r;
@@ -861,6 +909,9 @@ void main() {
         // FLIR: brightness only; something warm glows whatever lights it, its
         // texture showing through a little
         float l = dot(r0.rgb, vec3(0.30, 0.59, 0.11));
+        if (skyTherm2.w > 0.5)
+            l = GpThermal(int(floor(bumpCtl.y * 0.5 + 0.01)), texture(tex0, vUV0).rgb, textureLod(tex0, vUV0, 4.0).rgb,
+                          max(0.0, dot(nrm, normalize(vToSun))) * sunVis * skyToSun.w, bumpCtl.z);
         if (thermal.x > 0.0 || vSpecColor.a > 0.0) {
             // (warmer where the sun falls on it; a section's own warmth, a
             // track's cooler; its hot spots warmer still)
@@ -1070,7 +1121,7 @@ void main() {
         const vec3 W = vec3(0.30, 0.59, 0.11);
         // a made-ahead height map (same layout as tex0), else tex0's brightness
         float h0, hu, hv;
-        if (bumpCtl.y > 0.5) {
+        if (mod(bumpCtl.y, 2.0) > 0.5) {
             h0 = textureGrad(heightMap, vUV0, bumpDx, bumpDy).r;
             hu = textureGrad(heightMap, vUV0 + vec2(stepUV.x, 0.0), bumpDx, bumpDy).r;
             hv = textureGrad(heightMap, vUV0 + vec2(0.0, stepUV.y), bumpDx, bumpDy).r;
@@ -1143,6 +1194,9 @@ void main() {
     if (thermal.y > 0.5) {
         // FLIR (as PSNormal)
         float l = dot(r0.rgb, vec3(0.30, 0.59, 0.11));
+        if (skyTherm2.w > 0.5)
+            l = GpThermal(int(floor(bumpCtl.y * 0.5 + 0.01)), texture(tex0, vUV0).rgb, textureLod(tex0, vUV0, 4.0).rgb,
+                          max(0.0, dot(nrm, normalize(vToSun))) * sunVis * skyToSun.w, bumpCtl.z);
         if (thermal.x > 0.0 || vSpecColor.a > 0.0) {
             // (warmer where the sun falls on it; a section's own warmth, a
             // track's cooler; its hot spots warmer still)
@@ -1768,7 +1822,7 @@ void EngineGL33::InitVertexShaders()
 
     // the sky's constants (binding 3): all zero = the plain distance fog
     {
-        const float zero[40] = {};
+        const float zero[48] = {};
         glGenBuffers(1, &s_skyUBO);
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
@@ -2268,7 +2322,8 @@ void EngineGL33::SetShadowReceive(bool receive)
 void EngineGL33::BindBump(const BumpEntry& bump)
 {
     // the height map on unit 4 (white when the texture's own brightness is used)
-    const float fromMap = bump.heightMap ? 1.0f : 0.0f;
+    // (y: the height map bound, plus twice the texture's thermal class)
+    const float fromMap = (bump.heightMap ? 1.0f : 0.0f) + 2.0f * static_cast<float>(bump.thermal);
     GL33Bind::Tex2D(4, bump.heightMap ? bump.heightMap : _fallbackWhiteTex);
     GL33Bind::ActiveUnit(0);
     if (s_psShadow[31 * 4 + 1] != fromMap)
@@ -3946,6 +4001,26 @@ bool EngineGL33::DrawSkyBackground()
             glBufferSubData(GL_UNIFORM_BUFFER, 36 * sizeof(float), 4 * sizeof(float), skyGrid);
             _seaGridArmed = grid;
             _seaGridPending = false; // (from the sea's own draws on: BeginWaterDraws)
+        }
+        // (the FLIR's day: see GpThermal; GHOSTPOINT_STOCK_THERMAL the old grey picture)
+        {
+            static const bool stockThermal = std::getenv("GHOSTPOINT_STOCK_THERMAL") != nullptr;
+            static float contrast = [] {
+                const char* e = std::getenv("GHOSTPOINT_THERMAL_CONTRAST");
+                return e ? static_cast<float>(std::atof(e)) : 1.0f;
+            }();
+            const float hour = 24.0f * Glob.clock.GetTimeOfDay();
+            const float pi = 3.14159265f;
+            const float clouds = 1.0f - 0.7f * overcast;
+            const float sunNow = std::max(0.0f, std::sin(pi * (hour - 6.0f) / 12.0f)) * clouds;
+            const float sunLag = std::max(0.0f, std::sin(pi * (hour - 7.5f) / 13.0f)) * clouds;
+            const float stored = (0.5f + 0.5f * std::cos(2 * pi * (hour - 15.5f) / 24.0f)) * (1.0f - 0.5f * overcast);
+            const float clearNight = (1.0f - overcast) * (1.0f - day);
+            const float wet = GLandscape ? std::clamp(GLandscape->GetRainDensity(), 0.0f, 1.0f) : 0.0f;
+            const float air = 0.5f + 0.06f * std::cos(2 * pi * (hour - 15.0f) / 24.0f) * (1.0f - 0.6f * overcast);
+            const float therm[8] = {sunNow, stored, clearNight, wet, air, sunLag, contrast, stockThermal ? 0.0f : 1.0f};
+            glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+            glBufferSubData(GL_UNIFORM_BUFFER, 40 * sizeof(float), sizeof(therm), therm);
         }
         _waterRefrPending = false;
         _waterRefrAllowed = !stockSky;

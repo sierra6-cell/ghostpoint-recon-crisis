@@ -9,6 +9,7 @@
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
 #include <Poseidon/Graphics/Core/GLIndexBuffer.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/Graphics/Textures/TextureBump.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -407,6 +408,7 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
     // shadowed like the ground under it, whatever pass drew last
     ps[2 * 4] = _shadowReceive ? 1.0f : 0.0f;
     ps[31 * 4] = 0; // blades: no relief
+    ps[31 * 4 + 1] = 2.0f * Poseidon::TextureBump::kThermalGrass; // (the FLIR: grass)
     ps[PSConstants::SlotThermal * 4 + 0] = 0;
     ps[PSConstants::SlotThermal * 4 + 1] = ThermalScene() ? 1.0f : 0.0f;
     ps[PSConstants::SlotThermal * 4 + 3] = 1;

@@ -38,4 +38,21 @@ inline constexpr float kMetalWest = 0.6f;
 inline constexpr float kMetalM60 = 2.0f;
 float MetalForTexture(std::string_view textureName, bool hasAlpha);
 
+// What the thermal sight sees a texture as (how it heats and cools over the
+// day), 0 = not known (walls, painted things: masonry-like).
+enum ThermalClass : int
+{
+    kThermalDefault = 0,
+    kThermalAsphalt = 1,  // roads, runways: soak up heat, warm all night
+    kThermalStone = 2,    // concrete, rock, brick, stone walls
+    kThermalSoil = 3,     // bare earth, sand, dirt tracks: hot by day, cool fast
+    kThermalGrass = 4,    // grass, crops: near the air's temperature
+    kThermalFoliage = 5,  // leaves, needles, bushes: near the air's, even
+    kThermalWood = 6,     // planks, trunks, bark
+    kThermalSheet = 7,    // tin and sheet-metal roofs: hot in sun, very cold at night
+    kThermalGround = 8,   // terrain: told apart by its colour in the shader
+    kThermalCloth = 9,    // tents, nets, canvas: near the air's
+};
+int ThermalClassForTexture(std::string_view textureName, bool hasAlpha);
+
 } // namespace Poseidon::TextureBump

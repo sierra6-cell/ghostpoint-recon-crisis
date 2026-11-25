@@ -198,4 +198,73 @@ float MetalForTexture(std::string_view textureName, bool hasAlpha)
     return 1.0f;
 }
 
+int ThermalClassForTexture(std::string_view textureName, bool hasAlpha)
+{
+    if (textureName.empty())
+    {
+        return kThermalDefault;
+    }
+    std::string path(textureName);
+    for (char& c : path)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    std::string name = path;
+    const size_t slash = name.find_last_of("\\/");
+    if (slash != std::string::npos)
+    {
+        name = name.substr(slash + 1);
+    }
+    const size_t dot = name.find_last_of('.');
+    if (dot != std::string::npos)
+    {
+        name = name.substr(0, dot);
+    }
+    // (Czech words first: the stock textures are named in Czech)
+    if (HasAny(name, {"krovi", "strom", "listy", "list_", "jehlic", "vetev", "tree", "bush", "leaf", "kytk", "smrk",
+                      "borov", "dub", "buk", "briz", "lipa", "jedl", "ker_", "hedge", "palm"}))
+    {
+        return kThermalFoliage;
+    }
+    if (HasAny(name, {"kmen", "kura", "bark", "trunk", "drev", "wood", "prkn", "plank", "tram", "fosn", "deck",
+                      "plot", "fence"}) &&
+        !HasAny(name, {"woodland", "wood_l"}))
+    {
+        return kThermalWood;
+    }
+    if (HasAny(name, {"silnic", "asfalt", "asphalt", "road", "runway", "draha", "dalnic", "tarmac", "highway", "letist"}))
+    {
+        return kThermalAsphalt;
+    }
+    if (HasAny(name, {"cest", "path", "polni", "blato", "mud", "hlina", "dirt", "pisek", "sand", "prach", "dust"}) &&
+        !HasAny(name, {"track_mark"}))
+    {
+        return kThermalSoil;
+    }
+    if (HasAny(name, {"plech", "tin_", "_tin", "sheet", "vlnit", "corrug", "zinc"}))
+    {
+        return kThermalSheet;
+    }
+    if (HasAny(name, {"beton", "concrete", "kamen", "stone", "skal", "rock", "cihl", "brick", "zed", "wall", "omit",
+                      "plaster", "dlazb", "pave", "chodnik", "curb", "obrubn", "most", "bridge", "tasky", "taska",
+                      "tile", "strech", "roof"}))
+    {
+        return kThermalStone;
+    }
+    if (name.rfind("stan", 0) == 0 || HasAny(name, {"tent", "plach", "canvas", "camonet", "maskovac"}))
+    {
+        return kThermalCloth;
+    }
+    if (HasAny(name, {"trava", "grass", "pole", "field", "obili", "crop", "louka", "meadow"}))
+    {
+        return kThermalGrass;
+    }
+    if (CornerCodedGround(name) || HasAny(name, {"les", "forest"}))
+    {
+        return kThermalGround;
+    }
+    (void)hasAlpha;
+    return kThermalDefault;
+}
+
 } // namespace Poseidon::TextureBump

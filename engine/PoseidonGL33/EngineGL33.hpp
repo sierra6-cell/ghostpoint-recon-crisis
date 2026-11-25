@@ -817,6 +817,7 @@ class EngineGL33 : public Engine
         unsigned heightMap = 0; // a <name>_bump.paa height map's GL handle (0 = the texture's own brightness)
         float metal = 0;        // metal glint/sheen on dark grey parts (guns)
         float fadeEnd = 150;    // m: relief gone by here (ground sooner: blotchy far off)
+        int thermal = 0;        // TextureBump::ThermalClass (how the FLIR sees it)
     };
     std::unordered_map<unsigned, BumpEntry> _bumpByHandle;
     void BindBump(const BumpEntry& bump);

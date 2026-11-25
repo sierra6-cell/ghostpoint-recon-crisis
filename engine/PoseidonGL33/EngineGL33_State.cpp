@@ -726,12 +726,14 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
                                        : Poseidon::TextureBump::StrengthForTexture(full, tex->IsAlpha());
             tex->_metal = Poseidon::TextureBump::MetalForTexture(full, tex->IsAlpha());
             tex->_ground = Poseidon::TextureBump::IsGroundTexture(full);
+            tex->_thermal = Poseidon::TextureBump::ThermalClassForTexture(full, tex->IsAlpha());
             // (one line per texture, for tuning which ones get relief)
             LOG_INFO(Graphics, "Bump: texture '{}' relief {:.1f}{}{}", full, tex->_bump,
                      tex->_bumpMap ? " (height map)" : "", tex->_metal > 0 ? " metal" : "");
         }
         bump.strength = tex->_bump;
         bump.metal = tex->_metal;
+        bump.thermal = tex->_thermal;
         bump.fadeEnd = tex->_ground ? 60.0f : 150.0f;
         if (tex->_bumpMap)
         {
@@ -751,7 +753,7 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
         if (metal > Poseidon::TextureBump::kWater - 0.5f)
             bump.metal = metal;
     }
-    if (bump.strength > 0 || bump.metal > 0)
+    if (bump.strength > 0 || bump.metal > 0 || bump.thermal > 0)
         _bumpByHandle[handle] = bump;
     else if (!_bumpByHandle.empty())
         _bumpByHandle.erase(handle);
