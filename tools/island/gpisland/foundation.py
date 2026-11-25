@@ -34,7 +34,11 @@ MOD_PATH = "ghostrecon\\islands\\" + FOLDER  # as island objects name the models
 
 # Models left where the game sets them: no levelling, block or steps (Yev 2026-11-24:
 # the wayside chapel is not a covered building)
-NO_FOUNDATION = {r"data3d\kaple.p3d"}
+NO_FOUNDATION = {r"data3d\kaple.p3d",
+                 # Yev 2026-11-25: fuel stations stand on level ground, untouched; the rest need nothing
+                 r"data3d\fuelstation.p3d", r"data3d\fuelstation_new.p3d", r"data3d\repair_center.p3d",
+                 r"data3d\hlaska.p3d", r"data3d\majak.p3d", r"data3d\garaz.p3d", r"data3d\helfenburk.p3d",
+                 r"data3d\helfenburk_brana.p3d", r"data3d\helfenburk_budova2.p3d"}
 # Levelled and given a block where needed, but no generated steps (not enterable)
 NO_STEPS = {r"data3d\garaz_s_tankem.p3d", r"data3d\garaz_bez_tanku.p3d"}
 
