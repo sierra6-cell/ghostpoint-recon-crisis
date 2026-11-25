@@ -122,6 +122,17 @@ def cmd_enlarge(args) -> int:
         for key in edits.load(args.edits).get("ground", {}):
             i, j = (int(v) for v in key.split(","))
             painted.add(j * big.grid + i)
+    if args.catalogue and (args.paving_gravel or args.tidy_fields):
+        from . import tidy
+
+        # towns whose stock ground had paving of their own keep it
+        n0 = isl.grid
+        stock_paving = [((i % n0 + 0.5) * args.grid, (i // n0 + 0.5) * args.grid)
+                        for i, t in enumerate(isl.tex) if groundlib.stem(isl.textures[t]) == tidy.PAVING]
+        keep_near = [(b.new_x, b.new_z, b.radius or 0.0) for b in blocks
+                     if any((x - b.x) ** 2 + (z - b.z) ** 2 <= (b.radius or 0.0) ** 2 for x, z in stock_paving)]
+        print(tidy.tidy(big, _classifier(args), opt.catalogue, args.grid, painted, keep_near,
+                        args.paving_gravel, args.tidy_fields).text())
     overridden = sorted(painted.intersection(sea))
     print(f"Sea floor: {len(sea)} cells more than {-groundlib.SEABED_BELOW} m under the sea given the sea floor texture"
           + (f"; {len(overridden)} of them hand-painted: " + ", ".join(f"{i % big.grid},{i // big.grid}" for i in overridden)
@@ -334,6 +345,10 @@ def main(argv=None) -> int:
     s.add_argument("--blender", default=r"C:\Program Files (x86)\Steam\steamapps\common\Blender\blender.exe",
                    help="Blender, to export hand-made foundation blends")
     s.add_argument("--repo", default="", help="the repository (for the model reader); default: the one this tool is in")
+    s.add_argument("--paving-gravel", action="store_true",
+                   help="generated town paving becomes gravel, which blends into grass (stock towns keep theirs)")
+    s.add_argument("--tidy-fields", action="store_true",
+                   help="fields as fewer, larger blocks round each farm, none under a road")
     s.add_argument("--no-door-steps", action="store_true",
                    help="no concrete steps down from doors the foundations leave more than 0.6 m above the ground")
     s.add_argument("--no-foundations", action="store_true",
