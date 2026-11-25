@@ -84,6 +84,9 @@ def cmd_enlarge(args) -> int:
             growth=args.growth, seed=args.seed, city=args.city, farms=args.farms, keep_capital=args.keep_capital,
             town_growth=town_growth,
         )
+    stock_models: dict[int, list[str]] = {}  # each stock object's model before any swap (ids repeat)
+    for o in isl.objects:
+        stock_models.setdefault(o.id, []).append(o.name)
     big, blocks, report = enlarge(isl, anchors, opt, _classifier(args))
     touched, added = set(), set()
     if args.edits:
@@ -98,6 +101,11 @@ def cmd_enlarge(args) -> int:
 
         print(finish.finish(big, _classifier(args), opt.catalogue, args.grid, random.Random(args.seed + 1),
                             touched, added).text())
+        if not args.no_military:
+            from . import military
+
+            print(military.militarise(big, _classifier(args), opt.catalogue, stock_models, touched | added,
+                                      opt.settle, args.grid).text())
     keep = None
     if args.catalogue and not args.no_foundations:
         from . import foundation
@@ -350,6 +358,8 @@ def main(argv=None) -> int:
     s.add_argument("--repo", default="", help="the repository (for the model reader); default: the one this tool is in")
     s.add_argument("--paving-gravel", action="store_true",
                    help="generated town paving becomes gravel, which blends into grass (stock towns keep theirs)")
+    s.add_argument("--no-military", action="store_true",
+                   help="leave military buildings and fences where the builders put them (no bases built out)")
     s.add_argument("--tidy-fields", action="store_true",
                    help="fields as fewer, larger blocks round each farm, none under a road")
     s.add_argument("--no-door-steps", action="store_true",

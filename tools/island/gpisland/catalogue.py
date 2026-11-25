@@ -277,6 +277,7 @@ HEIGHT_FIX = {
     r"o\hous\domek_hospoda.p3d": 0.3,  # village pub
     r"o\hous\tovarna1.p3d": 1.0,  # factory: its ground floor doors were half buried
     r"data3d\garaz.p3d": -0.3,  # fire station garage row
+    r"data3d\budova4_in.p3d": 0.3,  # barracks (Yev 2026-11-25: a bit too low)
 }
 
 

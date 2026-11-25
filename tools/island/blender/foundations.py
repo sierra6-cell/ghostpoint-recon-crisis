@@ -210,6 +210,86 @@ def _game_texture(mat, paths: dict | None = None) -> str:
     return TEXTURE
 
 
+_OWN_FACES: list = []  # the building's unchanged faces (triangles, Blender world space), set per file
+ON_FACE = 0.003  # metres: a hand-made face this close to the plane of one of the model's own lies on it
+DUPLICATE = 0.01  # metres: two hand-made faces this close in one plane, overlapping, fight
+LIFT = 0.005  # metres: a face partly over another is moved this far off it, along its normal
+
+
+class _OwnFaces:
+    """The building's own triangles, bucketed by 2 m squares, to find hand-made faces that
+    lie on them."""
+
+    def __init__(self, tris, tolerance: float | None = None):
+        self.cells = {}
+        self.tolerance = tolerance
+        for t in tris:
+            self.add(t)
+
+    def add(self, t) -> None:
+        n = _normal(t)
+        if n is None:
+            return
+        x0, x1 = min(p[0] for p in t), max(p[0] for p in t)
+        y0, y1 = min(p[1] for p in t), max(p[1] for p in t)
+        for i in range(int(x0 // 2), int(x1 // 2) + 1):
+            for j in range(int(y0 // 2), int(y1 // 2) + 1):
+                self.cells.setdefault((i, j), []).append((t, n))
+
+    def touches(self, pts) -> bool:
+        """Partly over one of the faces: its middle or one of its corners lies on one."""
+        n = _normal(pts)
+        if n is None:
+            return False
+        tolerance = ON_FACE if self.tolerance is None else self.tolerance
+        c = tuple(sum(p[k] for p in pts) / len(pts) for k in range(3))
+        for q in [c] + list(pts):
+            for t, m in self.cells.get((int(q[0] // 2), int(q[1] // 2)), ()):
+                if (abs(n[0] * m[0] + n[1] * m[1] + n[2] * m[2]) >= 0.999
+                        and abs(sum(m[k] * (c[k] - t[0][k]) for k in range(3))) <= tolerance and _inside(q, t, m, -0.01)):
+                    return True
+        return False
+
+    def covers(self, pts) -> bool:
+        tolerance = ON_FACE if self.tolerance is None else self.tolerance
+        n = _normal(pts)
+        if n is None:
+            return False
+        c = tuple(sum(p[k] for p in pts) / len(pts) for k in range(3))
+        for t, m in self.cells.get((int(c[0] // 2), int(c[1] // 2)), ()):
+            if abs(n[0] * m[0] + n[1] * m[1] + n[2] * m[2]) < 0.999:
+                continue
+            if abs(sum(m[k] * (c[k] - t[0][k]) for k in range(3))) > tolerance:
+                continue
+            # wholly on it: a face only partly over another keeps its own part (no hole)
+            if all(_inside(p, t, m) for p in pts):
+                return True
+        return False
+
+
+def _normal(pts):
+    a, b, c = pts[0], pts[1], pts[2]
+    u = [b[k] - a[k] for k in range(3)]
+    v = [c[k] - a[k] for k in range(3)]
+    n = (u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0])
+    s = (n[0] ** 2 + n[1] ** 2 + n[2] ** 2) ** 0.5
+    return None if s < 1e-9 else (n[0] / s, n[1] / s, n[2] / s)
+
+
+def _inside(p, t, n, margin: float = 0.01) -> bool:
+    """Whether p (on t's plane) is inside the convex face t, up to margin metres outside
+    (a negative margin: that far inside, so a shared edge does not count)."""
+    for i in range(len(t)):
+        a, b = t[i], t[(i + 1) % len(t)]
+        e = [b[k] - a[k] for k in range(3)]
+        w = [p[k] - a[k] for k in range(3)]
+        cr = (e[1] * w[2] - e[2] * w[1], e[2] * w[0] - e[0] * w[2], e[0] * w[1] - e[1] * w[0])
+        length = sum(x * x for x in e) ** 0.5 or 1.0
+        if (cr[0] * n[0] + cr[1] * n[1] + cr[2] * n[2]) / length < -margin:
+            return False
+    return True
+
+
 def _added_to_building(reader, model: str, tmp: str):
     """What was added to the building's own mesh (a longer staircase drawn onto the house):
     the faces that are not in the game's model, as a new object; None if nothing was."""
@@ -249,6 +329,9 @@ def _added_to_building(reader, model: str, tmp: str):
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 3])
     old = [f for f in bm.faces
            if frozenset(v.index for v in f.verts) in stock and not any(v.index in moved for v in f.verts)]
+    # the model's own faces, where they are: a hand-made face lying on one of them is a
+    # copy of the house's surface and only fights with it (z-fighting)
+    _OWN_FACES[:] = [[tuple(v.co) for v in f.verts] for f in old]
     if len(old) == len(bm.faces):
         bm.free()
         return None
@@ -294,9 +377,15 @@ def export(folder: str, repo: str) -> None:
         reference = {"building (reference)", "generated foundation (reference)"}
         objs += [o for o in bpy.context.scene.objects if o.type == "MESH" and o not in objs
                  and not any(c.name in reference for c in o.users_collection)]
+        _OWN_FACES.clear()
         added_to_building = _added_to_building(reader, bpy.context.scene.get("gp_model", ""), tmp)
         if added_to_building is not None:
             objs.append(added_to_building)
+        own = _OwnFaces(_OWN_FACES)
+        on_own = 0
+        drawn = _OwnFaces([], DUPLICATE)  # faces already exported: two hand-made pieces overlapping (Yev's
+        twice = 0  # stodola2 steps) would fight too, so the first one is kept
+        lifted = 0
         if not objs:
             continue
         paths = {}
@@ -347,14 +436,31 @@ def export(folder: str, repo: str) -> None:
                 pts = visual.points[base:]
                 pieces.append(([min(q[k] for q in pts) for k in range(3)], [max(q[k] for q in pts) for k in range(3)]))
             for f in bm.faces:
+                corners = [tuple(v.co) for v in f.verts]
+                if own.cells and own.covers(corners):
+                    on_own += 1  # a copy of the house's own surface: the house draws it already
+                    continue
+                if drawn.covers(corners):
+                    twice += 1
+                    continue
                 n = f.normal
+                # partly over another hand-made face: lifted off it a little, on points of its own
+                lift = (own.cells and own.touches(corners)) or drawn.touches(corners)
+                drawn.add(corners)
+                if lift:
+                    lifted += 1
                 visual.normals.append((-n.x, -n.z, -n.y))  # stored pointing in, as on stock models
                 ni = len(visual.normals) - 1
                 tex = _game_texture(o.material_slots[f.material_index].material if o.material_slots else None, paths)
                 verts = []
                 for loop in f.loops:
                     u, v = loop[uv].uv if uv else (0.0, 0.0)
-                    verts.append((index[loop.vert.index], ni, u, 1.0 - v))
+                    p = index[loop.vert.index]
+                    if lift:
+                        q = visual.points[p]
+                        visual.points.append((q[0] + n.x * LIFT, q[1] + n.z * LIFT, q[2] + n.y * LIFT))
+                        p = len(visual.points) - 1
+                    verts.append((p, ni, u, 1.0 - v))
                 visual.faces.append((tex, verts))
                 # and its back: hand-made faces may be wound either way (copied from a house,
                 # extruded, flipped), and a face seen from its back is not drawn at all
@@ -399,7 +505,9 @@ def export(folder: str, repo: str) -> None:
         with open(os.path.splitext(target)[0] + ".json", "w", encoding="utf-8") as fh:
             json.dump({"block": block, "pieces": len(pieces)}, fh)
         print(f"[foundations] {file} -> {os.path.basename(target)} ({len(visual.faces)} faces, {len(pieces)} solid boxes, "
-              f"top {hi[1]:.2f} m, bottom {lo[1]:.2f} m, {'with its own block' if block else 'no block: goes on the building'})")
+              f"top {hi[1]:.2f} m, bottom {lo[1]:.2f} m, {'with its own block' if block else 'no block: goes on the building'}; "
+              f"{on_own} faces left out lying on the house's own, {twice} lying on another hand-made face, "
+              f"{lifted} lifted {LIFT * 1000:.0f} mm off one they partly cover)")
         done += 1
     print(f"[foundations] exported {done}")
 
