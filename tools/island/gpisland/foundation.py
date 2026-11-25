@@ -252,6 +252,48 @@ def _base(o: WorldObject, b: Building, island: Island, g: float, kept: bool) -> 
     return y - b.centre_y - fix
 
 
+# Models that must stand on level ground (Yev 2026-11-25): the ground under them is levelled
+LEVEL_GROUND = {r"data3d\fuelstation.p3d", r"data3d\fuelstation_new.p3d"}
+
+
+def level_ground(island: Island, catalogue: dict[str, Building], g: float, models=LEVEL_GROUND) -> list[str]:
+    """Level the land under these models: the grid points of every cell under a copy go
+    to their mean, the ring of points round them halfway, and everything on the changed
+    cells keeps its height above the ground. Returns a line per copy."""
+    n = island.grid
+    lines = []
+    for o in [x for x in island.objects if x.name.lower() in models]:
+        b = catalogue.get(o.name.lower())
+        if not _has_footprint(b):
+            continue
+        pts = _ground_points(o, b, g)
+        before_fall = max(island.surface_y(x, z, g) for x, z in pts) - min(island.surface_y(x, z, g) for x, z in pts)
+        if before_fall < 0.1:
+            lines.append(f"{o.name.rsplit(chr(92), 1)[-1]} at ({o.x:.0f}, {o.z:.0f}): already level ({before_fall:.2f} m), left alone")
+            continue
+        cells = {(int(x // g), int(z // g)) for x, z in pts}
+        inner = {(cx + dx, cz + dz) for cx, cz in cells for dx in (0, 1) for dz in (0, 1)}
+        ring = {(i + dx, j + dz) for i, j in inner for dx in (-1, 0, 1) for dz in (-1, 0, 1)} - inner
+        target = sum(island.h(i, j) for i, j in inner) / len(inner)
+        new = {p: target for p in inner}
+        new.update({(i, j): (island.h(i, j) + target) / 2 for i, j in ring})
+        new = {p: h for p, h in new.items() if 0 <= p[0] < n and 0 <= p[1] < n}
+        # everything on a cell with a changed corner keeps its height above the ground
+        touched = {(i - dx, j - dz) for i, j in new for dx in (0, 1) for dz in (0, 1)}
+        near = [x for x in island.objects if (int(x.x // g), int(x.z // g)) in touched]
+        was = [island.surface_y(x.x, x.z, g) for x in near]
+        most = max(abs(h - island.h(*p)) for p, h in new.items())
+        for (i, j), h in new.items():
+            island.heights[j * n + i] = h
+        for x, s in zip(near, was):
+            x.matrix[10] += island.surface_y(x.x, x.z, g) - s
+        after = max(island.surface_y(x, z, g) for x, z in pts) - min(island.surface_y(x, z, g) for x, z in pts)
+        lines.append(f"{o.name.rsplit(chr(92), 1)[-1]} at ({o.x:.0f}, {o.z:.0f}): ground fell {before_fall:.2f} m under it, "
+                     f"now {after:.2f} m; {len(new)} grid points moved (by up to {most:.2f} m), "
+                     f"{len(near) - 1} other objects carried with the ground")
+    return lines
+
+
 def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_before: set[str], mod_dir: Path | None,
          steps: bool = False, hand_dir: Path | None = None) -> Seated:
     """Set every catalogued building level on the highest ground under it and put a
