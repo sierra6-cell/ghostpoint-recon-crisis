@@ -412,8 +412,12 @@ Color LightPoint::Apply(Vector3Par point, Vector3Par normal)
     // calculate distance from pointlight
     Vector3Val relPos = point - _modelPos;
     // calculate surface lighting factor
-    float startAtten = Square(_startAtten);
-    float endAtten = startAtten * 100;
+    // (a street lamp as the GPU lights it, UploadVSLights / LocalLighting:
+    // full to 14 m, gone by 5x that. Its legacy 50 m, reaching 10x, lit the
+    // guns and whatever else is lit here from half a kilometre away.)
+    const float start = _downward ? floatMin(_startAtten, 14.0f) : _startAtten;
+    float startAtten = Square(start);
+    float endAtten = startAtten * (_downward ? 25 : 100);
     float size2 = relPos.SquareSize();
     if (size2 >= endAtten)
     {
@@ -424,6 +428,10 @@ Color LightPoint::Apply(Vector3Par point, Vector3Par normal)
     if (size2 >= startAtten)
     {
         atten = startAtten * invSize * invSize;
+    }
+    if (_downward)
+    {
+        atten *= 1 - size2 / endAtten; // (fading out, not a ring)
     }
     // not cosFi is actualy cosFi*size
     float cosFi = relPos * normal;
