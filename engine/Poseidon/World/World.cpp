@@ -327,8 +327,7 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     Camera& camera = *_scene.GetCamera();
     const float savedObjectsZ = ENGINE_CONFIG.objectsZ;
     _scopeSurroundingsPass = true;
-    // (round night-vision goggles: the naked eye sees little of the night past a few hundred metres)
-    const float drawDistance = floatMin(_scene.GetFogMaxRange(), nightVision ? 300.0f : WideDrawDistance);
+    const float drawDistance = floatMin(_scene.GetFogMaxRange(), WideDrawDistance);
     ENGINE_CONFIG.objectsZ = floatMin(savedObjectsZ, drawDistance);
     _scene.SetFogMaxRangeOverride(drawDistance);
     camera.SetPerspectiveForView(GEngine, 0.1f, drawDistance, nightVision ? _drawFov : WideFov);
