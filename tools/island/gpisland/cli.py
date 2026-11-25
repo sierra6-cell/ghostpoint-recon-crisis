@@ -113,6 +113,9 @@ def cmd_enlarge(args) -> int:
         print(seated.text())
         for line in seated.high_doors[:20]:
             print("  door high above the ground:", line)
+        # the whole list, for checking in game (the log keeps the first 20)
+        (Path(args.output) / "high_doors.txt").write_text("".join(f"{line}\n" for line in seated.high_doors),
+                                                         encoding="utf-8")
         keep = foundation.keep_list(big, _classifier(args), opt.catalogue)
     from . import ground as groundlib
 
