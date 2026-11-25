@@ -48,6 +48,11 @@ uniform vec4 uFog;        // start, 1/range, enabled
 uniform vec4 uWind;       // wind x, z (m/s)
 uniform vec4 uBlastPos[4];// camera-relative xyz, reach (m)
 uniform vec4 uBlastThrow; // how far each throws a top just now (m)
+uniform vec4 uPush[16];   // soldiers and vehicles in the grass: camera-relative xyz (the ground), radius (m)
+uniform float uPushFlat[16]; // how flat each lays the blades (0 bent aside .. 1 flat)
+uniform int uPushN;
+uniform vec4 uWash;       // a rotor's downwash: camera-relative ground under the hub, reach (m)
+uniform vec4 uWashK;      // its push (m, 0 = none), 0, 0, 0
 uniform sampler2D grid;
 
 out vec4 vColor;
@@ -175,11 +180,37 @@ void main() {
         float nearB = 1.0 / (1.0 + (d * d) / (reach * reach));
         offset += (away / max(d, 0.5)) * (uBlastThrow[i] * nearB * bend * 0.15);
     }
+    // parted round the soldiers and pressed down under the vehicles
+    float press = 0.0;
+    for (int i = 0; i < 16; i++) {
+        if (i >= uPushN) break;
+        vec2 away = p.xz - uPush[i].xz;
+        float d = length(away);
+        float R = uPush[i].w;
+        if (d > R * 1.8 || abs(p.y - uPush[i].y) > 2.5) continue;
+        float inf = 1.0 - smoothstep(R * 0.6, R * 1.8, d);
+        offset += (away / max(d, 0.05)) * (inf * bh * 0.8 * bend);
+        press = max(press, inf * uPushFlat[i]);
+    }
+    // a rotor's downwash: blown flat out from under the hub, in gusting
+    // rings running outwards, the blades shivering
+    if (uWashK.x > 0.0) {
+        vec2 away = p.xz - uWash.xz;
+        float d = length(away);
+        float reach = uWash.w;
+        if (d < reach * 1.3) {
+            float nearW = (1.0 - smoothstep(reach * 0.25, reach * 1.3, d)) * min(uWashK.x, 1.5);
+            float ring = 0.55 + 0.45 * sin(d * 0.9 - time * 7.0 + 1.3 * sin(phase));
+            offset += (away / max(d, 0.3)) * (nearW * ring * bh * 0.9 * bend);
+            offset += across * (nearW * bh * 0.12 * sin(time * 23.0 + phase * 3.0) * bend);
+            press = max(press, nearW * 0.5 * (1.0 - smoothstep(0.0, reach * 0.5, d)));
+        }
+    }
     float sideW = halfW * pow(1.0 - t, 0.8);
     p.xz += offset + across * sideW * aBlade.z;
     // a bent blade reaches less high
     float lowered = clamp(length(offset) / max(bh, 0.01), 0.0, 0.9);
-    p.y += bh * t * (1.0 - 0.45 * lowered * t);
+    p.y += bh * t * (1.0 - 0.45 * lowered * t) * (1.0 - 0.8 * press);
 
     // lit like the ground it grows on, the face turned to the sun
     vec3 side = normalize(vec3(-across.y, 0.0, across.x));
@@ -225,7 +256,7 @@ struct GrassGL
     bool failed = false;
     GLint locProj = -1, locView = -1, locCam = -1, locGrid = -1, locRing = -1, locRing2 = -1, locSunDir = -1,
           locSunEn = -1, locSunDif = -1, locAmb = -1, locFog = -1, locWind = -1, locBlastPos = -1, locBlastThrow = -1,
-          locGridTex = -1;
+          locGridTex = -1, locPush = -1, locPushFlat = -1, locPushN = -1, locWash = -1, locWashK = -1;
 };
 GrassGL s_grass;
 
@@ -304,6 +335,11 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
         s_grass.locWind = glGetUniformLocation(p, "uWind");
         s_grass.locBlastPos = glGetUniformLocation(p, "uBlastPos");
         s_grass.locBlastThrow = glGetUniformLocation(p, "uBlastThrow");
+        s_grass.locPush = glGetUniformLocation(p, "uPush");
+        s_grass.locPushFlat = glGetUniformLocation(p, "uPushFlat");
+        s_grass.locPushN = glGetUniformLocation(p, "uPushN");
+        s_grass.locWash = glGetUniformLocation(p, "uWash");
+        s_grass.locWashK = glGetUniformLocation(p, "uWashK");
         s_grass.locGridTex = glGetUniformLocation(p, "grid");
         glUseProgram(p);
         if (s_grass.locGridTex >= 0)
@@ -416,6 +452,27 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
         }
         glUniform4fv(s_grass.locBlastPos, 4, pos);
         glUniform4fv(s_grass.locBlastThrow, 1, thrown);
+    }
+    {
+        // the soldiers and vehicles in it, and a rotor's downwash
+        float push[16 * 4] = {}, flat[16] = {};
+        const int n = std::min(frame.pusherCount, 16);
+        for (int i = 0; i < n; i++)
+        {
+            push[i * 4 + 0] = frame.pushers[i][0] - _frameState.cameraPos[0];
+            push[i * 4 + 1] = frame.pushers[i][1] - _frameState.cameraPos[1];
+            push[i * 4 + 2] = frame.pushers[i][2] - _frameState.cameraPos[2];
+            push[i * 4 + 3] = frame.pushers[i][3];
+            flat[i] = frame.pushers[i][4];
+        }
+        glUniform4fv(s_grass.locPush, 16, push);
+        glUniform1fv(s_grass.locPushFlat, 16, flat);
+        glUniform1i(s_grass.locPushN, n);
+        const VegetationBlast& d = _downwash;
+        const bool blowing = _swayScene[2] - d.time < 0.3f && d.throwTop > 0;
+        glUniform4f(s_grass.locWash, d.x - _frameState.cameraPos[0], d.y - _frameState.cameraPos[1],
+                    d.z - _frameState.cameraPos[2], std::max(d.reach, 1.0f));
+        glUniform4f(s_grass.locWashK, blowing ? d.throwTop : 0.0f, 0, 0, 0);
     }
 
     // opaque, both faces, depth-tested and written

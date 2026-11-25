@@ -215,6 +215,12 @@ class Scene
     mutable int _lastComplexity[NStoreComplexities]; // complexity history
 
     mutable SortObjectList _drawObjects;
+
+  public:
+    // what is drawn this frame (for the grass parting round soldiers and vehicles)
+    const SortObjectList& DrawObjects() const { return _drawObjects; }
+
+  private:
     mutable SortObjectList _drawMergers;
 
     mutable ShadowCache _shadowCache;

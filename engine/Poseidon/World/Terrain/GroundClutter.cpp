@@ -265,6 +265,43 @@ void DrawForScene(const Landscape& land, Scene& scene)
         }
     }
     f.lights = &near;
+    // the soldiers and vehicles in the grass: of what is drawn this frame
+    // (on the ground, not flying), the nearest the camera
+    {
+        struct P
+        {
+            float d2, x, y, z, r, flat;
+        };
+        std::vector<P> found;
+        const auto& objs = scene.DrawObjects();
+        for (int i = 0; i < objs.Size(); i++)
+        {
+            const SortObject* so = objs[i];
+            const Object* o = so ? so->object.GetRef() : nullptr;
+            const EntityAI* e = o ? dyn_cast<const EntityAI>(o) : nullptr;
+            if (!e || e->Airborne() || !o->GetShape())
+                continue;
+            const Vector3 pos = o->Position();
+            const float d2 = pos.Distance2(camPos);
+            if (d2 > Square(f.range + 10.0f))
+                continue;
+            const float bs = o->GetShape()->BoundingSphere();
+            const float ground = GLandscape ? GLandscape->SurfaceY(pos.X(), pos.Z()) : pos.Y();
+            if (pos.Y() - ground > bs + 1.5f)
+                continue; // (up on something, or in the air)
+            const bool soldier = bs < 1.6f;
+            // a vehicle's sphere reaches its ends: the blades part across its width
+            found.push_back({d2, pos.X(), ground, pos.Z(), soldier ? 0.45f : bs * 0.55f, soldier ? 0.25f : 0.9f});
+        }
+        std::sort(found.begin(), found.end(), [](const P& a, const P& b) { return a.d2 < b.d2; });
+        for (const P& p : found)
+        {
+            if (f.pusherCount >= Engine::GrassFrame::MaxPushers)
+                break;
+            float* q = f.pushers[f.pusherCount++];
+            q[0] = p.x, q[1] = p.y, q[2] = p.z, q[3] = p.r, q[4] = p.flat;
+        }
+    }
     GEngine->FlushQueues();
     GEngine->DrawGrass(f);
 }

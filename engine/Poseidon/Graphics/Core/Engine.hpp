@@ -945,6 +945,12 @@ class Engine : public IGraphicsEngine
         float sunDiffuse[3] = {0, 0, 0};
         float ambient[3] = {0, 0, 0};
         const LightList* lights = nullptr; // the lamps, headlights and flashes near the camera
+        // what stands or drives in the grass (soldiers, vehicles), nearest the
+        // camera first: where (world), how far it parts the blades (m), how
+        // flat it lays them (0 bent aside .. 1 flat, under tracks and wheels)
+        static constexpr int MaxPushers = 16;
+        float pushers[MaxPushers][5] = {};
+        int pusherCount = 0;
     };
     virtual void DrawGrass(const GrassFrame& /*frame*/) {}
     /// How far grass is drawn (m; 0 none) — from the Terrain Detail tier.
