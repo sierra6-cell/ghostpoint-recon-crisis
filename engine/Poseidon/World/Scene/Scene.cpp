@@ -334,11 +334,17 @@ static int CmpALight(const ActiveLightPointer* l0, const ActiveLightPointer* l1)
 const LightList& Scene::SelectLights(Vector3Par pos, float radius, LightList& work)
 {
     // select only the nearest lights to make lighting faster
+    // (by day only the flashes and fires that still show then)
+    const bool day = MainLight()->NightEffect() < 0.01;
     int i;
     for (i = 0; i < _aLights.Size(); i++)
     {
         // select only light which can add something to object lighting
         Light* light = _aLights[i];
+        if (day && light->DayStrength() <= 0)
+        {
+            continue;
+        }
         float dist2 = light->SquareDistance(pos);
         if (Square(radius) > dist2 * Square(0.1))
         {
@@ -385,7 +391,7 @@ const LightList& Scene::SelectLights(Matrix4Par objPos, const Object* object, in
         return _aLights;
     }
 
-    if (!sunDisabled && MainLight()->NightEffect() < 0.01)
+    if (!sunDisabled && MainLight()->NightEffect() < 0.01 && !_anyDayLights)
     {
         return work;
     }
@@ -437,11 +443,13 @@ LightList::LightList(const LightList& src)
 void Scene::SetActiveLights(const LightList& lights)
 {
     _aLights.Resize(0);
+    _anyDayLights = false;
     // copy all lights from the list
     for (int i = 0; i < lights.Size(); i++)
     {
         Light* light = lights[i];
         _aLights.Add(light);
+        _anyDayLights = _anyDayLights || (light && light->DayStrength() > 0);
     }
 }
 
@@ -471,6 +479,11 @@ void Scene::SelectActiveLights(Object* dimmed)
             light->ToDraw(ClipAll, invisible);
             _aLights.Add(light);
         }
+    }
+    _anyDayLights = false;
+    for (int i = 0; i < _aLights.Size(); i++)
+    {
+        _anyDayLights = _anyDayLights || _aLights[i]->DayStrength() > 0;
     }
 
     // we need to know the strongest light source

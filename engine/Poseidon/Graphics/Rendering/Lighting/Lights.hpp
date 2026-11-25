@@ -35,6 +35,7 @@ class Light: public RefCountWithLinks, virtual public Poseidon::Frame
 protected:
 	bool _on;
 	bool _downward = false; // shines down only (street lamps), not all round
+	float _dayStrength = 0; // how much of it still shows in full daylight (flashes, fires); 0 = night only
 
 	public:
 	virtual float FlareIntensity( Vector3Par camPos, Vector3Par camDir ) const {return 0;}
@@ -57,6 +58,8 @@ protected:
 	bool IsOn() const {return _on;}
 	void SetDownward(bool downward) {_downward = downward;}
 	bool Downward() const {return _downward;}
+	void SetDayStrength(float strength) {_dayStrength = strength;}
+	float DayStrength() const {return _dayStrength;}
 	void Switch(bool on = true) {_on = on;}
 
 	float SquareDistance( Vector3Par from ) const

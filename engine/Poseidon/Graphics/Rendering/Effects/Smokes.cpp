@@ -432,11 +432,6 @@ LSError SmokeSourceVehicle::Serialize(ParamArchive& ar)
     return LSOK;
 }
 
-static const Color ExploColor(1, 1, 1);
-static const Color ExploAmbient(0.2, 0.2, 0.2);
-
-static const Color FireColor(1, 0.8, 0);
-static const Color FireAmbient(0.2, 0.2, 0.2);
 
 void SmokeSourceVehicle::SimulateExplosion()
 {
@@ -592,28 +587,44 @@ void SmokeSourceVehicle::Simulate(float deltaT, SimulationImportance prec)
         }
     }
 
-    if (_fire.Active() && prec <= SimulateInvisibleNear && (ENGINE_CONFIG.lights & LIGHT_EXPLO))
+    if ((_fire.Active() || _burning) && prec <= SimulateInvisibleNear && (ENGINE_CONFIG.lights & LIGHT_EXPLO))
     {
         if (!_light)
         {
             _light = new LightPoint(HBlack, HBlack);
             GLOB_SCENE->AddLight(_light);
+            if (!_fire.Active())
+            {
+                _lightTime = 2.0f; // come upon still burning: no fireball
+            }
         }
     }
     if (_light)
     {
+        // the fireball's light, then flickering with the ammunition cooking
+        // off, then the flames at the wreck's foot for as long as they burn
         _lightTime += deltaT * 1.0;
-        float intensity = (1 - fabs(_lightTime - 1)) * _size;
-        if (_cookOffDelay <= 0 && _cookOffTime > 0)
+        const float blast = floatMax(1 - fabs(_lightTime - 1), 0);
+        const bool cookingOff = _cookOffDelay <= 0 && _cookOffTime > 0;
+        const float k = floatMin(EffectTuning::FireLightFlicker * deltaT, 1.0f);
+        _lightFlicker += ((0.55f + 0.45f * GRandGen.RandomValue()) - _lightFlicker) * k;
+        float level = blast * 1.3f, radius = EffectTuning::WreckBlastLightRadius;
+        if (cookingOff && _lightFlicker > level)
         {
-            // flickering with the flames cooking off
-            saturateMax(intensity, (0.4f + 0.6f * GRandGen.RandomValue()) * _size);
+            level = _lightFlicker, radius = EffectTuning::CookOffLightRadius;
         }
-        saturateMax(intensity, 0);
-        _light->SetPosition(Position());
-        _light->SetDiffuse(ExploColor * intensity);
-        _light->SetAmbient(ExploAmbient * intensity);
-        if (_lightTime >= 2.0 && _cookOffTime <= 0)
+        if (_burning && EffectTuning::WreckFireLightLevel * _lightFlicker > level)
+        {
+            level = EffectTuning::WreckFireLightLevel * _lightFlicker, radius = EffectTuning::WreckFireLightRadius;
+        }
+        const float* c = level > blast * 1.3f ? EffectTuning::FireLightColor : EffectTuning::FlashLightColor;
+        const Color col(c[0], c[1], c[2]);
+        _light->SetPosition(Position() + VUp * 1.0f);
+        _light->SetDiffuse(col * level);
+        _light->SetAmbient(col * (level * 0.2f));
+        _light->SetBrightness(radius * (1.0f / 50)); // LightPoint: 50 m per unit
+        _light->SetDayStrength(blast > 0 ? EffectTuning::BlastLightDay : EffectTuning::FireLightDay);
+        if (_lightTime >= 2.0 && _cookOffTime <= 0 && !_burning)
         {
             _light.Free();
         }
@@ -1540,25 +1551,33 @@ void WeaponLightSource::Simulate(Vector3Par pos, float deltaT)
         {
             if (!_light)
             {
-                _light = new LightPoint(FireColor, FireAmbient);
+                const float* c = EffectTuning::FlashLightColor;
+                _light = new LightPoint(Color(c[0], c[1], c[2]), Color(c[0], c[1], c[2]) * 0.15f);
+                _light->SetDayStrength(EffectTuning::MuzzleLightDay);
                 GLOB_SCENE->AddLight(_light);
             }
             if (_light)
             {
+                // the light's reach in metres: a short flick round the muzzle,
+                // a tank gun's flash lighting the ground round it
                 float animation = _timeToLight * _invTotalTimeToLight;
-                float intensity = _lightIntensity;
+                float radius;
                 if (_lightMGun)
                 {
-                    intensity *= GRandGen.PlusMinus(0.8, 0.2);
+                    // the stock gives soldiers 0.004 and vehicles 0.4
+                    radius = _lightIntensity < 0.05f ? EffectTuning::MuzzleLightRadius
+                                                     : EffectTuning::VehicleMGunLightRadius;
+                    radius *= GRandGen.PlusMinus(0.8, 0.2) * floatMin(animation * 1.5f, 1.0f);
                 }
                 else
                 {
-                    intensity *= (0.5 - fabs(animation - 0.5)) * 2.0 * _lightIntensity;
+                    radius = EffectTuning::CannonLightRadius * (0.5 - fabs(animation - 0.5)) * 2.0 *
+                             floatMin(_lightIntensity, 1.0f);
                 }
 
-                saturateMax(intensity, 0);
+                saturateMax(radius, 0);
                 _light->SetPosition(pos);
-                _light->SetBrightness(intensity);
+                _light->SetBrightness(radius * (1.0f / 50)); // LightPoint: 50 m per unit
             }
         }
     }
@@ -2308,12 +2327,16 @@ void Explosion::Simulate(float deltaT, SimulationImportance prec)
         }
         if (_light)
         {
-            float intensity = 1.0;
-            saturateMax(intensity, 0);
-            _light->SetPosition(Position());
-            _light->SetDiffuse(ExploColor * intensity);
-            _light->SetAmbient(ExploAmbient * intensity);
-            _light->SetBrightness(EffectTuning::BlastFlashBrightness * _exSize);
+            const float* c = EffectTuning::FlashLightColor;
+            const Color col(c[0], c[1], c[2]);
+            _light->SetPosition(Position() + VUp * 0.5f);
+            _light->SetDiffuse(col * 1.4f);
+            _light->SetAmbient(col * 0.25f);
+            // its reach in metres, growing with the explosion (stock: 800 m x its size)
+            const float radius = floatMin(EffectTuning::BlastLightRadiusMin + EffectTuning::BlastLightRadiusPerSize * _exSize,
+                                          EffectTuning::BlastLightRadiusMax);
+            _light->SetBrightness(radius * (1.0f / 50));
+            _light->SetDayStrength(EffectTuning::BlastLightDay);
         }
     }
     else

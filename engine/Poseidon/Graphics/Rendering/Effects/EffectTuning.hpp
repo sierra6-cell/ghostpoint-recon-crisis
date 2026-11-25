@@ -411,7 +411,6 @@ constexpr float BlastFlashInterval = 3.0f;   // x stock (fewer, separate puffs)
 constexpr float BlastFlashDuration = 0.07f;  // seconds each puff lasts (stock 0.2)
 constexpr float BlastFlashFadeOut = 0.1f;    // (stock 0.2)
 constexpr float BlastFlashLight = 0.12f;     // seconds of light (stock 0.2)
-constexpr float BlastFlashBrightness = 16.0f; // x the explosion's size (stock 10)
 // the core: one puff right at the blast point, this many times the stock puff
 // size at the largest explosion (half as large at the smallest), white hot
 // cooling to orange
@@ -662,4 +661,23 @@ inline void TuneBlastDust(DustSource& dust, float craterSize)
     dust.SetClimbRate(VehicleDustAccY, -VehicleDustMaxFall, VehicleDustMaxRise);
     dust.SetInterval(0.08f);
 }
+// Light thrown by flashes and fires onto the ground, soldiers and vehicles
+// (per pixel). Radius = full strength out to it, then falling off to nothing
+// at 5x. Day = the share still showing in full daylight (on the shaded side).
+constexpr float MuzzleLightRadius = 1.4f;      // m, rifles and MGs carried by soldiers (stock 0.2: none)
+constexpr float VehicleMGunLightRadius = 2.2f; // m, vehicle and aircraft MGs (stock 20: lit 100 m round)
+constexpr float CannonLightRadius = 6.0f;      // m, tank guns at the flash's peak (stock 50)
+constexpr float MuzzleLightDay = 0.35f;
+constexpr float BlastLightRadiusMin = 4.0f;    // m, the smallest explosion (stock 800 m x its size)
+constexpr float BlastLightRadiusPerSize = 8.0f;
+constexpr float BlastLightRadiusMax = 14.0f;
+constexpr float BlastLightDay = 0.5f;
+constexpr float WreckBlastLightRadius = 12.0f; // m, a vehicle blowing up (stock 50)
+constexpr float CookOffLightRadius = 7.0f;     // m, flickering with the ammunition cooking off
+constexpr float WreckFireLightRadius = 4.0f;   // m, the flames at a burning wreck's foot
+constexpr float WreckFireLightLevel = 0.55f;   // their brightness, flickering below it
+constexpr float FireLightDay = 0.3f;
+constexpr float FireLightFlicker = 10.0f;      // how fast the flicker follows the flames (1/s)
+constexpr float FireLightColor[3] = {1.0f, 0.62f, 0.28f};  // flames
+constexpr float FlashLightColor[3] = {1.0f, 0.78f, 0.45f}; // muzzle flashes and blasts, whiter
 } // namespace Poseidon::EffectTuning

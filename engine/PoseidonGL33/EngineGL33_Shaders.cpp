@@ -2054,18 +2054,22 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
 {
     const float* camPos = _frameState.cameraPos;
     int n = 0;
-    if (nightEffect > 0.0f)
     {
         // Match the legacy ConvertLight: diffuse/ambient are scaled by NightEffect
         // and modulated by the material, so the per-vertex contribution lands in
         // the same space as the sun term (which also folds in mat.diffuse).
-        Color matDif = mat.diffuse * nightEffect;
-        Color matAmb = mat.ambient * nightEffect;
+        // Muzzle flashes, blasts and fires keep part of their light by day
+        // (their DayStrength): an orange flick on the shaded side.
         for (int i = 0; i < lights.Size() && n < VSConst::MaxLocalLights; i++)
         {
             Light* light = lights[i];
             if (!light)
                 continue;
+            const float strength = std::max(nightEffect, light->DayStrength());
+            if (strength <= 0.0f)
+                continue;
+            Color matDif = mat.diffuse * strength;
+            Color matAmb = mat.ambient * strength;
             LightDescription desc;
             light->GetDescription(desc);
             bool isSpot = desc.type == LTSpotLight;

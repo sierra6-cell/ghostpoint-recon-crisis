@@ -182,6 +182,7 @@ class Scene
 
     FindArray<Link<Light>> _lights;
     LightList _aLights;
+    bool _anyDayLights = false; // some active light shows in daylight too (flashes, fires)
 
     Ref<Object> _collisionStar;
 

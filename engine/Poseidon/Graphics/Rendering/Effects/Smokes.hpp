@@ -411,6 +411,7 @@ class SmokeSourceVehicle: public Entity,public SmokeSource
 	protected:
 	Ref<LightPoint> _light;
 	float _lightTime;
+	float _lightFlicker = 0.8f; // the flames' flicker, smoothed (EffectTuning::FireLightFlicker)
 	OLink<EntityAI> _owner;
 	WeaponCloudsSource _fire,_darkFire;
 	// the ammunition cooking off after the fireball, and the flames at the
