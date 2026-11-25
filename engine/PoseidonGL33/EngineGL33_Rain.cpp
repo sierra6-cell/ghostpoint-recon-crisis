@@ -35,6 +35,7 @@ uniform mat4 uProj;
 uniform mat4 uView;     // rotation only: positions are camera-relative
 uniform vec4 uCam;      // camera (world xyz), time (s)
 uniform vec4 uBox;      // box side (m), box height (m), inner radius (m: the nearer box's), share of drops drawn
+uniform vec4 uCentre;   // where the box is (camera-relative): round a lamp, or (0) round the camera
 uniform vec4 uLayer;    // seed, alpha, metres a pixel at 1 m, streak exposure (s)
 uniform vec4 uFall;     // the drops' velocity (m/s, world)
 uniform vec4 uCamVel;   // the camera's (m/s)
@@ -125,12 +126,13 @@ void main() {
     vec3 vel = uFall.xyz * (0.85 + 0.3 * u16hi(h2));
     // where it is: anchored in the world, falling, wrapped round the camera
     vec3 w = vec3(u16(h1), u16hi(h1), u16(h2)) * box + vel * uCam.w;
-    vec3 rel = mod(w - uCam.xyz + box * 0.5, box) - box * 0.5;
+    vec3 inBox = mod(w - uCam.xyz - uCentre.xyz + box * 0.5, box) - box * 0.5;
+    vec3 rel = inBox + uCentre.xyz;
     float dist = length(rel);
-    float horiz = length(rel.xz);
+    float horiz = length(inBox.xz);
     // (round, not a box; the nearer box's drops are its own)
     float fade = (1.0 - smoothstep(uBox.x * 0.36, uBox.x * 0.5, horiz)) *
-                 (1.0 - smoothstep(uBox.y * 0.38, uBox.y * 0.5, abs(rel.y)));
+                 (1.0 - smoothstep(uBox.y * 0.38, uBox.y * 0.5, abs(inBox.y)));
     fade *= uBox.z > 0.0 ? smoothstep(uBox.z * 0.8, uBox.z, dist) : smoothstep(0.35, 1.4, dist);
     if (fade <= 0.001) { hide(); return; }
 
@@ -183,7 +185,7 @@ struct RainGL
     void* context = nullptr;
     GLuint prog = 0, vao = 0, vbo = 0;
     bool failed = false;
-    GLint locProj = -1, locView = -1, locCam = -1, locBox = -1, locLayer = -1, locFall = -1, locCamVel = -1,
+    GLint locProj = -1, locView = -1, locCam = -1, locBox = -1, locCentre = -1, locLayer = -1, locFall = -1, locCamVel = -1,
           locSunDir = -1, locSunDif = -1, locAmb = -1, locFog = -1, locLocal = -1;
 };
 RainGL s_rain;
@@ -282,6 +284,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
         s_rain.locView = glGetUniformLocation(p, "uView");
         s_rain.locCam = glGetUniformLocation(p, "uCam");
         s_rain.locBox = glGetUniformLocation(p, "uBox");
+        s_rain.locCentre = glGetUniformLocation(p, "uCentre");
         s_rain.locLayer = glGetUniformLocation(p, "uLayer");
         s_rain.locFall = glGetUniformLocation(p, "uFall");
         s_rain.locCamVel = glGetUniformLocation(p, "uCamVel");
@@ -357,10 +360,56 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
     {
         const RainLayer& L = kLayers[i];
         const float inner = i > 0 ? kLayers[i - 1].side * 0.36f : 0.0f;
+        glUniform4f(s_rain.locCentre, 0, 0, 0, 0);
         glUniform4f(s_rain.locBox, L.side, L.height, inner, share);
         glUniform4f(s_rain.locLayer, static_cast<float>(17 + i * 31), L.alpha * tune[1] * std::min(extra, 2.0f),
                     mPerPx, 0.03f);
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, L.drops);
+    }
+    // the rain round each lamp, headlight and fire further off: a box of
+    // drops round it (round the camera's boxes, there are none out there),
+    // seen as a lit haze of streaks or glints at any distance
+    if (frame.lights && GScene && GScene->MainLight())
+    {
+        const float night = GScene->MainLight()->NightEffect();
+        const float farInner = kLayers[2].side * 0.36f;
+        int done = 0;
+        for (int i = 0; i < frame.lights->Size() && done < 8; i++)
+        {
+            Light* light = (*frame.lights)[i];
+            if (!light || std::max(night, light->DayStrength()) <= 0.0f)
+                continue;
+            LightDescription desc;
+            light->GetDescription(desc);
+            const bool spot = desc.type == LTSpotLight;
+            if (desc.type != LTPoint && !spot)
+                continue;
+            done++;
+            float c[3] = {desc.pos.X() - _frameState.cameraPos[0], desc.pos.Y() - _frameState.cameraPos[1],
+                          desc.pos.Z() - _frameState.cameraPos[2]};
+            float side = 22.0f, height = 16.0f;
+            if (spot)
+            {
+                // down the beam
+                Vector3 beam = desc.dir;
+                beam.Normalize();
+                c[0] += beam.X() * 12.0f, c[1] += beam.Y() * 12.0f, c[2] += beam.Z() * 12.0f;
+                side = 26.0f, height = 10.0f;
+            }
+            else if (light->Downward())
+            {
+                c[1] -= 3.0f; // (the street under it)
+            }
+            const float d = std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
+            if (d < farInner * 0.6f || d > 220.0f)
+                continue; // (in the camera's boxes, or too far to show)
+            glUniform4f(s_rain.locCentre, c[0], c[1], c[2], 1);
+            glUniform4f(s_rain.locBox, side, height, farInner, share);
+            glUniform4f(s_rain.locLayer, static_cast<float>(101 + i * 13), 0.35f * tune[1] * std::min(extra, 2.0f),
+                        mPerPx, 0.03f);
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 3000);
+        }
+        glUniform4f(s_rain.locCentre, 0, 0, 0, 0);
     }
 
     // back as it was

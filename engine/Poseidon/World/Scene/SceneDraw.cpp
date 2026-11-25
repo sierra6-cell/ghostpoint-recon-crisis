@@ -382,7 +382,7 @@ void Scene::DrawRain()
         // the lamps, headlights and fires round the camera, nearest first
         const Vector3 camPos = GetCamera()->Position();
         LightList work, near;
-        const LightList& found = SelectLights(camPos, 45.0f, work);
+        const LightList& found = SelectLights(camPos, 200.0f, work);
         std::vector<Light*> sorted;
         for (int i = 0; i < found.Size(); i++)
         {
