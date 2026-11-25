@@ -327,7 +327,7 @@ def export(folder: str, repo: str) -> None:
             bottom = min(p[1] for p in visual.points[base:]) if len(visual.points) > base else 0.0
             tops = set()
             for f in bm.faces:
-                if f.normal.z > 0.7:
+                if f.normal.z > 0.99:  # level tops only: a ramp is walked on (roadway), not a block
                     vs = [visual.points[index[v.index]] for v in f.verts]
                     tops.add((round(min(q[0] for q in vs), 2), round(max(q[0] for q in vs), 2),
                               round(min(q[2] for q in vs), 2), round(max(q[2] for q in vs), 2),
