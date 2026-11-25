@@ -397,6 +397,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
             float c[3] = {desc.pos.X() - _frameState.cameraPos[0], desc.pos.Y() - _frameState.cameraPos[1],
                           desc.pos.Z() - _frameState.cameraPos[2]};
             float side = 22.0f, height = 16.0f;
+            int drops = 3000;
             if (spot)
             {
                 // down the beam
@@ -411,7 +412,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
             }
             else
             {
-                side = 13.0f, height = 10.0f; // a fire, a flash: lights the rain close round it
+                side = 13.0f, height = 10.0f, drops = 700; // a fire, a flash: lights the rain close round it
                 c[1] += 2.0f;
             }
             const float d = std::sqrt(c[0] * c[0] + c[1] * c[1] + c[2] * c[2]);
@@ -426,7 +427,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
             glUniform4f(s_rain.locBox, side, height, 0.0f, share);
             glUniform4f(s_rain.locLayer, static_cast<float>(101 + i * 13), 0.35f * tune[1] * std::min(extra, 2.0f),
                         mPerPx, 0.055f);
-            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 3000);
+            glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, drops);
         }
         glUniform4f(s_rain.locCentre, 0, 0, 0, 0);
     }
