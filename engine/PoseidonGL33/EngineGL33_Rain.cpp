@@ -101,7 +101,7 @@ vec3 Lamps(vec3 p, vec3 e) {
         // a drop throws most of the light on forwards: brightest with the
         // light beyond it, a glint still from the side
         float fwd = max(dot(e, toLight * inversesqrt(max(size2, 1e-6))), 0.0);
-        float scatter = 0.45 + 2.8 * pow(fwd, 5.0);
+        float scatter = 0.6 + 4.0 * pow(fwd, 4.0);
         sum += (ll.lightDiffuse[i].rgb + ll.lightAmbient[i].rgb * 0.5) * (atten * cone * scatter);
     }
     return sum;
@@ -146,8 +146,10 @@ void main() {
     vec3 toSun = -uSunDir.xyz;
     float intoSun = pow(max(dot(e, toSun), 0.0), 6.0);
     vec3 col = uAmb.rgb * 0.75 + uSunDif.rgb * uSunDir.w * (0.12 + 1.4 * intoSun);
-    col += Lamps(rel, e) * uLocal.x;
-    vCol = min(col, vec3(2.0));
+    // (a lamp-lit drop still glints when it is under a pixel wide: a bright
+    // point, not dimmed away like the unlit ones)
+    col += Lamps(rel, e) * (uLocal.x / max(cover, 0.3));
+    vCol = min(col, vec3(5.0));
     float fog = clamp(1.0 - (dist - uFog.x) * uFog.y, 0.0, 1.0);
     vA = uLayer.y * fade * cover * (uFog.z > 0.5 ? fog : 1.0);
     vUV = aCorner;
@@ -205,7 +207,7 @@ struct RainLayer
     int drops;
     float alpha;
 };
-constexpr RainLayer kLayers[3] = {{9.0f, 9.0f, 2600, 0.55f}, {24.0f, 16.0f, 5000, 0.42f}, {56.0f, 28.0f, 7000, 0.3f}};
+constexpr RainLayer kLayers[3] = {{9.0f, 9.0f, 4400, 0.55f}, {24.0f, 16.0f, 8500, 0.42f}, {56.0f, 28.0f, 12000, 0.3f}};
 
 } // namespace
 
@@ -328,7 +330,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
     glUniform4f(s_rain.locSunDif, frame.sunDiffuse[0], frame.sunDiffuse[1], frame.sunDiffuse[2], 0);
     glUniform4f(s_rain.locAmb, frame.ambient[0], frame.ambient[1], frame.ambient[2], 0);
     glUniform4fv(s_rain.locFog, 1, _frameState.fogParams);
-    glUniform4f(s_rain.locLocal, 1.6f * tune[2], 0, 0, 0);
+    glUniform4f(s_rain.locLocal, 6.0f * tune[2], 0, 0, 0);
     // metres a pixel covers 1 m away (vertical field of view over the viewport's height)
     const float* proj = reinterpret_cast<const float*>(&_frameState.projection);
     const float vpH = _frameState.viewport[3] > 1 ? _frameState.viewport[3] : static_cast<float>(Height());
