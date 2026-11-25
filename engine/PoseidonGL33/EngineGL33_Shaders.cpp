@@ -356,10 +356,13 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     // (the mesh's depth reaches 0 exactly where the sea meets the drawn
     // ground, so the edge's fade keeps it; the colours use the island's
     // smooth depth, free of the far meshes' straight steps)
+    // (from ~1.5 m deep out; nearer the shore the mesh's own depth, which
+    // matches the drawn ground, so the beach under the sea's thin edge keeps
+    // one even colour)
     float meshDepth = 4.0 * (1.0 - shallow);
     float mapDepth = GpSeaDepth(p);
     if (mapDepth > -0.5)
-        shallow = clamp(1.0 - max(mapDepth, 0.0) / 4.0, 0.0, 1.0);
+        shallow = clamp(1.0 - mix(meshDepth, max(mapDepth, 0.0), smoothstep(0.6, 1.6, meshDepth)) / 4.0, 0.0, 1.0);
     shallow = clamp(shallow - (GpShoreShift(p, 4.0 * (1.0 - shallow)) + lap) / 4.0, 0.0, 1.0);
     float edgeShallow = clamp(1.0 - meshDepth / 4.0 - (GpShoreShift(p, meshDepth) + lap) / 4.0, 0.0, 1.0);
     vec2 slope = vec2(0.0);
@@ -3082,6 +3085,18 @@ bool GroundTextureAverage(Texture* t, std::array<uint8_t, 4>& out)
         out = known->second;
         return true;
     }
+    {
+        // (its stored average, when it has one)
+        const Color c = t->GetColor();
+        if (c.A() > 0.5f && c.R() + c.G() + c.B() > 0.01f)
+        {
+            out = {uint8_t(std::clamp(c.R(), 0.0f, 1.0f) * 255.0f + 0.5f),
+                   uint8_t(std::clamp(c.G(), 0.0f, 1.0f) * 255.0f + 0.5f),
+                   uint8_t(std::clamp(c.B(), 0.0f, 1.0f) * 255.0f + 0.5f), 255};
+            s_terrAvg.emplace(t, out);
+            return true;
+        }
+    }
     auto* gl = dynamic_cast<TextureGL33*>(t);
     const GLuint handle = gl ? gl->GetHandle() : 0;
     if (!handle)
@@ -3234,6 +3249,7 @@ const float* UpdateTerrainMaps(void* context)
         const int unknown = BuildCellColours(land, cells);
         if (unknown < s_terrUnknown)
         {
+            LOG_INFO(Graphics, "GL33: island cell colours: {} of {} cells still unknown", unknown, ln * ln);
             s_terrUnknown = unknown;
             glActiveTexture(GL_TEXTURE10);
             glBindTexture(GL_TEXTURE_2D, s_terrCellTex);
