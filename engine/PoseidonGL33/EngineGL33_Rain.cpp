@@ -223,10 +223,10 @@ constexpr RainLayer kLayers[3] = {{9.0f, 9.0f, 4400, 0.55f}, {24.0f, 16.0f, 8500
 
 bool EngineGL33::DrawRain(const RainFrame& frame)
 {
-    if (!IsIn3DPass())
-    {
-        return false;
-    }
+    // (not IsIn3DPass(): a 2D draw earlier in the frame, such as a blast's
+    // flash, leaves the pass marked as screen space, and the rain round a
+    // burning wreck then fell back to the old overlay. The camera and
+    // projection are the frame's own, whatever the pass.)
     if (ThermalScene())
     {
         return true; // (a FLIR barely sees rain)
