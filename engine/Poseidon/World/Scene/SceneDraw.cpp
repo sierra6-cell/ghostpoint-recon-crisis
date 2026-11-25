@@ -446,11 +446,11 @@ void Scene::DrawRain()
 void Scene::ObjectsDrawn()
 {
     // release all references
-    // (rain after the smoke and other see-through things: drops in front of
-    // a burning wreck's smoke were hidden behind it)
-    DrawObjectsAndShadowsPass3();
-
+    // (rain before the see-through pass: drawn after it, it came over the
+    // inside of the cab seen from a driver's seat)
     DrawRain();
+
+    DrawObjectsAndShadowsPass3();
 
     // clear working list
     _drawMergers.Resize(0);
