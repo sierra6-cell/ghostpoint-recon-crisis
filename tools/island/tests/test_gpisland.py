@@ -1085,3 +1085,34 @@ class SeaFloorTests(unittest.TestCase):
         self.assertEqual(tiles.corners(isl.t(3, 5)), ("tn", "ps", "tn", "ps"))  # the shore: a border tile
         self.assertGreater(len(changed), 0)
         self.assertEqual(ground.sea_floor(isl), [])
+
+
+class MilitaryTests(unittest.TestCase):
+    def test_stock_ids_repeat(self):
+        from gpisland import military
+
+        stock = {42: [r"data3d\budova1.p3d", r"data3d\les ctverec pruchozi_t2.p3d"]}
+        barracks = wrp.WorldObject(42, r"data3d\budova4_in.p3d", [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])
+        forest = wrp.WorldObject(42, r"data3d\les ctverec pruchozi_t2.p3d", [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0])
+        self.assertEqual(military.stock_of(barracks, stock), r"data3d\budova1.p3d")  # swapped: what it was
+        self.assertEqual(military.stock_of(forest, stock), r"data3d\les ctverec pruchozi_t2.p3d")
+
+    def test_fence_runs(self):
+        from gpisland import military
+
+        def panel(x, z, a):
+            ca, sa = math.cos(a), math.sin(a)
+            return wrp.WorldObject(1, r"data3d\pletivo.p3d", [ca, 0, -sa, 0, 1, 0, sa, 0, ca, x, 0, z])
+
+        line = [panel(6.0 * i, 0.0, 0.0) for i in range(4)]  # end to end along x
+        side = [panel(30.0, 3.0 + 6.0 * i, math.pi / 2) for i in range(2)]  # a run at right angles
+        apart = [panel(100.0, 0.0, 0.0)]  # same line, far off: a run of its own
+        runs = military._runs(line + side + apart, 6.05)
+        self.assertEqual(sorted(len(r) for r in runs), [1, 2, 4])
+
+    def test_quarter_turn(self):
+        from gpisland import military
+
+        m = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 5.0, 0.0, 5.0]
+        military._turn(m)
+        self.assertEqual((m[0], m[2], m[6], m[8]), (0.0, 1.0, -1.0, -0.0))

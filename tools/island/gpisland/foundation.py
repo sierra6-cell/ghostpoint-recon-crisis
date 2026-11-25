@@ -41,6 +41,14 @@ NO_FOUNDATION = {r"data3d\kaple.p3d",
                  r"data3d\helfenburk_brana.p3d", r"data3d\helfenburk_budova2.p3d"}
 # Levelled and given a block where needed, but no generated steps (not enterable)
 NO_STEPS = {r"data3d\garaz_s_tankem.p3d", r"data3d\garaz_bez_tanku.p3d"}
+# Hand-made add-on parts only, never a generated block under them (Yev 2026-11-25: the
+# town hall's own design is enough even where the ground falls below its underside)
+NO_BLOCK = {r"o\hous\domek_radnice.p3d"}
+# Generated steps moved for a model: (metres in towards the house, metres down), Yev
+# 2026-11-25 after seeing domek_zluty's steps at La Garenne
+STAIR_FIX = {r"o\hous\domek_zluty.p3d": (0.3, 0.5)}
+# A generated block under a model moved this far down the slope (domek_zluty at La Garenne)
+BLOCK_DOWNSLOPE = {r"o\hous\domek_zluty.p3d": 0.2}
 
 STEP_RISE = 0.2  # metres, a step's height at most (the model's steps share the rise evenly)
 STEP_TREAD = 0.3  # metres deep
@@ -355,10 +363,16 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
                                            f"{base - min(ground) - reach:.1f} m below its underside")
         if has_hand:
             reach = 0.0  # a full hand-made foundation goes wherever the ground falls at all: it is the design
-        if base - min(ground) > max(MIN_GAP, reach):
+        if base - min(ground) > max(MIN_GAP, reach) and not (add_on and name in NO_BLOCK):
             written.setdefault(path, b)
             m = list(o.matrix)
             m[10] = hand_y if has_hand else base  # the foundation's origin is its top
+            shift = BLOCK_DOWNSLOPE.get(name, 0.0)
+            if shift and not has_hand:
+                (hx, hz), (lx, lz) = (pts[ground.index(max(ground))], pts[ground.index(min(ground))])
+                d = math.hypot(lx - hx, lz - hz) or 1.0
+                m[9] += (lx - hx) / d * shift
+                m[11] += (lz - hz) / d * shift
             added.append(WorldObject(next_id, path, m))
             next_id += 1
             out.with_foundation += 1
@@ -379,6 +393,10 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
                 stair = None
             if stair is not None:
                 m, rise = stair
+                inward, down = STAIR_FIX.get(name, (0.0, 0.0))
+                m[9] -= m[6] * inward  # m[6], m[8]: the steps' outward direction
+                m[11] -= m[8] * inward
+                m[10] -= down
                 path = stair_path(rise)
                 stair_models[path] = rise
                 added.append(WorldObject(next_id, path, m))
