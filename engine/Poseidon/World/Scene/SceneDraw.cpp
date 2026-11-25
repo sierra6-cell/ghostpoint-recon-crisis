@@ -389,8 +389,14 @@ void Scene::DrawRain()
             if (found[i])
                 sorted.push_back(found[i]);
         }
+        // (fires and flashes first, then the nearest)
         std::sort(sorted.begin(), sorted.end(), [&](const Light* a, const Light* b)
-                  { return a->SquareDistance(camPos) < b->SquareDistance(camPos); });
+                  {
+                      const bool fa = a->DayStrength() > 0, fb = b->DayStrength() > 0;
+                      if (fa != fb)
+                          return fa;
+                      return a->SquareDistance(camPos) < b->SquareDistance(camPos);
+                  });
         for (Light* l : sorted)
         {
             near.Add(l);

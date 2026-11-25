@@ -363,7 +363,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
         glUniform4f(s_rain.locCentre, 0, 0, 0, 0);
         glUniform4f(s_rain.locBox, L.side, L.height, inner, share);
         glUniform4f(s_rain.locLayer, static_cast<float>(17 + i * 31), L.alpha * tune[1] * std::min(extra, 2.0f),
-                    mPerPx, 0.03f);
+                    mPerPx, 0.055f);
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, L.drops);
     }
     // the rain round each lamp, headlight and fire further off: a box of
@@ -406,7 +406,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
             glUniform4f(s_rain.locCentre, c[0], c[1], c[2], 1);
             glUniform4f(s_rain.locBox, side, height, farInner, share);
             glUniform4f(s_rain.locLayer, static_cast<float>(101 + i * 13), 0.35f * tune[1] * std::min(extra, 2.0f),
-                        mPerPx, 0.03f);
+                        mPerPx, 0.055f);
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, 3000);
         }
         glUniform4f(s_rain.locCentre, 0, 0, 0, 0);
