@@ -877,6 +877,8 @@ void main() {
     }
     float luminance= clamp(dot(r0.rgb, rgbEyeCoef.rgb), 0.0, 1.0);
     float nightBlend = screenPx ? 1.0 : clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
+    // (what lamps, flashes and fires light keeps its colour: the eye sees colour in their light)
+    nightBlend = max(nightBlend, clamp(max(local.r, max(local.g, local.b)) * 2.5, 0.0, 1.0));
     r0.rgb = mix(vec3(luminance), r0.rgb, nightBlend);
 
     r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
@@ -1157,6 +1159,8 @@ void main() {
     }
     float luminance = clamp(dot(r0.rgb, rgbEyeCoef.rgb), 0.0, 1.0);
     float nightBlend = screenPx ? 1.0 : clamp(luminance + rgbEyeCoef.a, 0.0, 1.0);
+    // (what lamps, flashes and fires light keeps its colour: the eye sees colour in their light)
+    nightBlend = max(nightBlend, clamp(max(local.r, max(local.g, local.b)) * 2.5, 0.0, 1.0));
     r0.rgb = mix(vec3(luminance), r0.rgb, nightBlend);
 
     r0.rgb = GpFog(r0.rgb, vFogTC, vWorldRel, fogColor.rgb);
