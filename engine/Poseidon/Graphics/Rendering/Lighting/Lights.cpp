@@ -328,7 +328,9 @@ int Light::Compare(const Light& with) const
 
 float Light::SortBrightness() const
 {
-    return Brightness();
+    // flashes and fires first: brief, and right where the fighting is, they
+    // would otherwise lose their place to the street lamps all round
+    return Brightness() * (_dayStrength > 0 ? 400.0f : 1.0f);
 }
 
 bool Light::Visible(const Object* obj) const
@@ -602,7 +604,7 @@ float LightPoint::SortBrightness() const
 {
     // point lights have bigger chance of affecting result
     // increase their brightness for sorting purposes
-    return Brightness() * 5;
+    return Brightness() * 5 * (_dayStrength > 0 ? 400.0f : 1.0f); // (flashes and fires first, as above)
 }
 
 Color LightPoint::GetObjectColor() const

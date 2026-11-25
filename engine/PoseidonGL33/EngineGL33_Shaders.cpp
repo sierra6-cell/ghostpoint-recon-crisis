@@ -240,8 +240,8 @@ layout(std140) uniform SkyConstants {
     vec4 skyScreen; // 1/width, 1/height, viewport x, y (for the sea's refraction)
     vec4 skyRefr;   // 1 when the scene under the sea was copied this frame, 0, 0, 0
     vec4 skyTerr;   // 1/terrain grid (m), terrain size, 1/land cell (m), cells; 0 = no island maps
-    vec4 skyOcean;  // 1 when the ocean waves are on, whitecaps 0..1, significant wave height (m), 0
-    vec4 skyOceanL; // 1/size (m) of its three tiles, 0
+    vec4 skyOcean;  // 1 when the ocean waves are on, whitecaps 0..1, significant wave height (m), wind x
+    vec4 skyOceanL; // 1/size (m) of its three tiles, wind z
 };
 uniform sampler2DArray oceanTex; // the sea's waves: slope x, z, whitecap, height per tile (unit 12)
 uniform sampler2D waterNrm;  // the sea's small-wave normal map (unit 5)
@@ -381,7 +381,9 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
             float keep = 1.0 - smoothstep(fade[i].x, fade[i].y, dist);
             if (keep <= 0.0) continue;
             vec4 o = texture(oceanTex, vec3(rot[i] * p * skyOceanL[i], float(i)));
-            slope += (transpose(rot[i]) * o.rg) * keep; // (back into the world's axes)
+            // (far out, where a pixel spans several waves, gentler: no bands at the horizon)
+            float farCalm = i == 0 ? 1.0 - 0.5 * smoothstep(1200.0, 4000.0, dist) : 1.0;
+            slope += (transpose(rot[i]) * o.rg) * keep * farCalm; // (back into the world's axes)
             whitecap = max(whitecap, o.b * keep);
             crest += o.a * keep;
         }
@@ -496,7 +498,11 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     // whitecaps: the crests breaking out at sea, in a stronger wind (torn
     // into streaks by the foam texture where it is loaded)
     if (skyOcean.y > 0.0) {
-        float tear = hasMaps > 0.5 ? smoothstep(0.2, 0.7, texture(waterFoam, p / 6.0 + vec2(0.013, -0.009) * t).r) : 0.8;
+        // (streaked out along the wind: the foam texture stretched downwind)
+        vec2 wd = normalize(vec2(skyOcean.w, skyOceanL.w) + vec2(1e-4, 0.0));
+        vec2 sp = vec2(dot(p, wd) / 14.0, dot(p, vec2(-wd.y, wd.x)) / 2.5);
+        float tear = hasMaps > 0.5 ? smoothstep(0.25, 0.75, texture(waterFoam, sp + vec2(0.004, 0.0) * t).r)
+                                   : 0.5 + 0.5 * sin(sp.y * 6.0 + 2.0 * sin(sp.x * 3.0));
         foam = max(foam, smoothstep(0.1, 0.8, whitecap) * skyOcean.y * tear * (1.0 - 0.6 * shallow));
     }
     vec3 foamCol = fogColor.rgb * 0.75 + skySunCol.rgb * 0.55 * skyToSun.w * (0.4 + 0.6 * sunVis);
@@ -3668,10 +3674,11 @@ const float* UpdateOcean(void* context, float windX, float windZ, float overcast
     static float lastT = -1.0f;
     auto& job = s_ocean.job;
 
-    // the wind at the sea: the game's (m/s), never quite calm, rougher under heavy cloud
+    // the wind at the sea: the game's (m/s), but at least a fresh breeze's
+    // worth of waves (the open sea is seldom glassy; the clear-weather wind is 2), rougher under heavy cloud
     float speed = std::sqrt(windX * windX + windZ * windZ);
     float dirX = speed > 0.05f ? windX / speed : 0.8f, dirZ = speed > 0.05f ? windZ / speed : 0.6f;
-    float wind = std::clamp(speed + 4.0f * overcast * overcast, 2.0f, 14.0f);
+    float wind = std::clamp(std::max(speed, 5.5f) + 4.0f * overcast * overcast, 5.5f, 14.0f);
     if (windOverride >= 0.0f)
         wind = std::clamp(windOverride, 0.5f, 25.0f);
     if (!job.valid())
@@ -3692,6 +3699,10 @@ const float* UpdateOcean(void* context, float windX, float windZ, float overcast
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_REPEAT);
         glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        // (seen at a slant out to the horizon: anisotropic, or it blurs into bands)
+        float maxAniso = 1.0f;
+        glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT, &maxAniso);
+        glTexParameterf(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAX_ANISOTROPY_EXT, std::min(maxAniso, 16.0f));
         if (glGetError() != GL_NO_ERROR)
         {
             LOG_ERROR(Graphics, "GL33: ocean wave texture failed; the old waves");
@@ -3718,10 +3729,10 @@ const float* UpdateOcean(void* context, float windX, float windZ, float overcast
     u[0] = 1.0f;
     u[1] = std::clamp((wind - 3.0f) / 3.0f, 0.0f, 1.0f); // whitecaps from a gentle breeze (Beaufort 3) up
     u[2] = std::max(s_ocean.hs, 0.05f);
-    u[3] = 0.0f;
+    u[3] = dirX; // the wind's direction, for the whitecaps' streaks
     for (int c = 0; c < kOceanCascades; c++)
         u[4 + c] = 1.0f / kOceanL[c];
-    u[7] = 0.0f;
+    u[7] = dirZ;
     return u;
 }
 } // namespace
@@ -4106,7 +4117,7 @@ bool s_aoFailed = false;
 void EngineGL33::ApplyAmbientOcclusion()
 {
     static const bool envOff = std::getenv("GHOSTPOINT_NO_AO") != nullptr;
-    static float tune[3] = {0.9f, 0.85f, 90.0f};
+    static float tune[3] = {0.9f, 0.7f, 90.0f};
     static const bool tuneRead = [] {
         if (const char* e = std::getenv("GHOSTPOINT_AO"))
             std::sscanf(e, "%f,%f,%f", &tune[0], &tune[1], &tune[2]);
