@@ -157,8 +157,11 @@ void main() {
     vec3 col = uCentre.w > 0.5 ? vec3(0.0) : uAmb.rgb * 0.75 + uSunDif.rgb * uSunDir.w * (0.12 + 1.4 * intoSun);
     // (a lamp-lit drop still glints when it is under a pixel wide: a bright
     // point, not dimmed away like the unlit ones)
-    col += Lamps(rel, e) * (uLocal.x / max(cover, 0.3));
-    vCol = min(col, vec3(5.0));
+    // (dimmer close to the eye: a lit drop a few metres off is a big bright
+    // streak already, it was a shower of sparks round a fire)
+    float nearDim = mix(0.2, 1.0, smoothstep(1.5, 10.0, dist));
+    col += Lamps(rel, e) * (uLocal.x * nearDim / max(cover, 0.3));
+    vCol = min(col, vec3(dist < 10.0 ? 1.5 : 5.0));
     if (uLocal.y > 0.5 && uCentre.w > 0.5) vCol = vec3(1.0, 0.0, 1.0) / max(cover, 0.3); // (GPDBG_RAIN: a lamp's box, magenta)
     float fog = clamp(1.0 - (dist - uFog.x) * uFog.y, 0.0, 1.0);
     vA = uLayer.y * fade * cover * (uFog.z > 0.5 ? fog : 1.0);
