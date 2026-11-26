@@ -513,7 +513,9 @@ void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color,
                                 : (_seekerState == 2 ? "LOCK" : _seekerState == 1 ? "TRK" : "SRCH");
     snprintf(text, sizeof(text), "%s %d", state, ready);
     const float lh = h * 0.026f, lw = lh * 0.55f;
-    DrawLabel(cx - std::strlen(text) * lw * 0.72f, cy - h * 0.36f, lw, lh, text, color);
+    // (the Strela's under the seeker's circle, on the ground's lighter ground, not
+    // up among the trees and sky its black was lost against)
+    DrawLabel(cx - std::strlen(text) * lw * 0.72f, russian ? cy + h * 0.2f : cy - h * 0.36f, lw, lh, text, color);
 }
 
 // The 9P31's sight (BRDM-2 Strela-1, fireControl 15; Yev 11-25): an optical
