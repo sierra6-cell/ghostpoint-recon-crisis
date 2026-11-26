@@ -193,6 +193,9 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
     static const Stroke V[] = {{0, 0, 0.5f, 1}, {0.5f, 1, 1, 0}};
     static const Stroke X[] = {{0, 0, 1, 1}, {1, 0, 0, 1}};
     static const Stroke F[] = {{0, 0, 0, 1}, {0, 0, 1, 0}, {0, 0.5f, 0.8f, 0.5f}};
+    // (the Strela's: И (i), З (z))
+    static const Stroke Ii[] = {{0, 0, 0, 1}, {0, 1, 1, 0}, {1, 0, 1, 1}};
+    static const Stroke Ze[] = {{0, 0, 1, 0}, {1, 0, 1, 1}, {0.3f, 0.5f, 1, 0.5f}, {1, 1, 0, 1}};
     const Stroke* strokes = nullptr;
     int n = 0;
     switch (c)
@@ -224,6 +227,8 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
         case 'K': strokes = K, n = 3; break;
         case 'p': strokes = Pe, n = 3; break;
         case 'f': strokes = Ef, n = 5; break;
+        case 'i': strokes = Ii, n = 3; break;
+        case 'z': strokes = Ze, n = 4; break;
         default:
             DrawSegments(x, y, w, h, c, color);
             return;
@@ -451,7 +456,7 @@ void Transport::DrawBradleySight(float w, float h, float mil)
 // mark where it looks, a small diamond on the aircraft it tracks, a box round
 // it once locked; at the top the state (SRCH, TRK, LOCK) and the missiles
 // ready in the pod.
-void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color)
+void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color, bool russian)
 {
     const float cx = w * 0.5f, cy = h * 0.5f;
     const float perRad = mil / MilsToRad;
@@ -503,7 +508,10 @@ void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color)
         }
     }
     char text[16];
-    snprintf(text, sizeof(text), "%s %d", _seekerState == 2 ? "LOCK" : _seekerState == 1 ? "TRK" : "SRCH", ready);
+    // (the Strela's in Russian: ЗАХВАТ, СОПР, ПОИСК; the stroke letters' codes)
+    const char* state = russian ? (_seekerState == 2 ? "zAXBAT" : _seekerState == 1 ? "COpP" : "pOiCK")
+                                : (_seekerState == 2 ? "LOCK" : _seekerState == 1 ? "TRK" : "SRCH");
+    snprintf(text, sizeof(text), "%s %d", state, ready);
     const float lh = h * 0.026f, lw = lh * 0.55f;
     DrawLabel(cx - std::strlen(text) * lw * 0.72f, cy - h * 0.36f, lw, lh, text, color);
 }
@@ -527,7 +535,7 @@ void Transport::DrawStrelaSight(float w, float h, float mil)
     line(0, 4, 0, 60);
     line(-1, 0, 1, 0);
     line(0, -1, 0, 1);
-    DrawStingerMarks(w, h, mil, ink);
+    DrawStingerMarks(w, h, mil, ink, true);
 }
 
 // The TOW's ITAS (fireControl=6; TC 3-22.32): the display's picture, 4:3, the
@@ -2256,7 +2264,9 @@ void Transport::DrawVulcanSight(float w, float h, float mil, float perRad)
         float yawRate = 0, pitchRate = 0, speed, drag;
         FireControlRound(speed, drag);
         const int selected = std::max(SelectedWeapon(), 0);
-        if (best && selected < NMagazineSlots() && FireControlRate(FireControlRateTime, yawRate, pitchRate))
+        // (locked and tracked, the Shilka's: the gun led by the tracker itself, the
+        // reticle on the target)
+        if (best && !_sightTrack && selected < NMagazineSlots() && FireControlRate(FireControlRateTime, yawRate, pitchRate))
         {
             const float tof = FlightTime(SightRangeFor(GetMagazineSlot(selected)._weapon), speed, drag);
             _fcLeadX = std::clamp(yawRate * tof, -0.06f, 0.06f);
@@ -2632,6 +2642,14 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
     // (the Ka-50's Shkval, laid by the whole aircraft: a wider box)
     const float cone = Type()->_par->FindEntry("pilotSightLock") ? 2.5f : EffectTuning::SightLockCone;
     float bestCos = std::cos(cone * 0.0174533f);
+    // (the gun selected: men too, tracked as they move, not the ground where
+    // they stood; Yev 11-26, the AH-64's gun lock on infantry was off them)
+    bool gun = false;
+    if (const int w = SelectedWeapon(); w >= 0 && w < NMagazineSlots())
+    {
+        const WeaponModeType* mode = GetWeaponMode(w);
+        gun = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet;
+    }
     if (group)
     {
         const TargetList& targets = group->GetTargetList();
@@ -2639,7 +2657,7 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
         {
             const Target* t = targets[i];
             EntityAI* it = t && t->idExact ? t->idExact.GetLink() : nullptr;
-            if (!it || it == this || t->destroyed || it->IsDammageDestroyed() || dyn_cast<Person>(it))
+            if (!it || it == this || t->destroyed || it->IsDammageDestroyed() || (dyn_cast<Person>(it) && !gun))
             {
                 continue;
             }
@@ -4218,7 +4236,11 @@ bool Transport::SeekerDirection(Vector3& dir) const
     {
         down = *entry;
     }
-    const float laz = az - _seekerRefAz, lel = el - _seekerRefEl - down * (H_PI / 180);
+    // (boresighted: fixed on the head-up display, the aircraft pointed at the
+    // target, not the pilot's head; Yev 11-26, it wandered over the HUD as he
+    // looked about)
+    (void)az, (void)el;
+    const float laz = 0, lel = -down * (H_PI / 180);
     dir = DirectionModelToWorld(Vector3(std::sin(laz) * std::cos(lel), std::sin(lel), std::cos(laz) * std::cos(lel)));
     return true;
 }
@@ -5114,6 +5136,55 @@ bool Transport::LaseRange()
     // the Vulcan's radar: on (ranging what is in the sight, all the time) or off
     if (Type()->_fireControl == 4)
     {
+        // (the Shilka's, radarTrack: locked on what is in the sight's circle and
+        // tracking it, the turret laid after it, ranged and led all the time;
+        // again, let go; Yev 11-26)
+        if (Type()->_par->FindEntry("radarTrack"))
+        {
+            if (_sightTrack)
+            {
+                ReleaseSight("Radar: lock released");
+                _fcRadar = false;
+                _fcLeadX = _fcLeadY = 0;
+                return true;
+            }
+            const Camera& cam = *GScene->GetCamera();
+            const Vector3 eye = cam.Position(), sight = cam.Direction().Normalized();
+            EntityAI* best = nullptr;
+            float bestAngle = 30 * MilsToRad;
+            for (int i = 0; i < GWorld->NVehicles(); i++)
+            {
+                EntityAI* ai = dyn_cast<EntityAI>(GWorld->GetVehicle(i));
+                if (!ai || ai == this || ai->IsDammageDestroyed() || dyn_cast<Person>(ai))
+                {
+                    continue;
+                }
+                const Vector3 to = ai->AimingPosition() - eye;
+                const float range = to.Size();
+                if (range < 50 || range > 5000)
+                {
+                    continue;
+                }
+                const float angle = std::acos(std::clamp((to * sight) / range, -1.0f, 1.0f));
+                if (angle < bestAngle)
+                {
+                    best = ai;
+                    bestAngle = angle;
+                }
+            }
+            if (!best)
+            {
+                GlobalShowMessage(2000, "Radar: nothing in the circle to lock on");
+                return false;
+            }
+            _fcRadar = true;
+            _sightTarget = best;
+            _sightTrack = true;
+            _sightTrackPoint = best->AimingPosition();
+            _sightTrackDir = VZero;
+            GlobalShowMessage(2000, "Radar: target locked and tracked");
+            return true;
+        }
         _fcRadar = !_fcRadar;
         _fcLeadX = _fcLeadY = 0;
         return true;

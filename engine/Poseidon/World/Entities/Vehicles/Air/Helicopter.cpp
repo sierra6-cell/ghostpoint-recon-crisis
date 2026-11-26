@@ -712,7 +712,16 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
             // hung in the air spinning for good)
             if (TailRotorLoss() >= 0.99f)
             {
-                rotorSpeed *= EffectTuning::HeliTailLostLift;
+                // (the whole tail torn off, its weight gone from behind too: down
+                // faster still; Yev 11-26, they took too long to come down)
+                bool tailOff = false;
+                const auto& parts = Type()->_wreckRotors;
+                for (size_t i = 0; i < parts.size() && i < 32 && !tailOff; i++)
+                {
+                    tailOff = parts[i].piece && (_wreckShed & (1u << i)) &&
+                              strstr(static_cast<const char*>(parts[i].selection), "tail");
+                }
+                rotorSpeed *= tailOff ? EffectTuning::HeliTailOffLift : EffectTuning::HeliTailLostLift;
             }
             if (const float blades = BladeLoss(); blades > 0)
             {

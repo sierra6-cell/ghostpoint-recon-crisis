@@ -191,7 +191,9 @@ constexpr float HeliTailOffDamage = 0.6f;
 constexpr float HeliSightOffDamage = 0.25f;
 // (its tail rotor gone: the main rotor's lift kept, its power spent on the spin;
 // below a hover, a spiral down the crew may live through)
-constexpr float HeliTailLostLift = 0.86f;
+constexpr float HeliTailLostLift = 0.78f; // (Yev 11-26: 0.86 came down too slowly)
+// (its whole tail torn off)
+constexpr float HeliTailOffLift = 0.62f;
 constexpr float HeliAAStructural = 0.25f;  // a direct hit: about half its health
 // (and, whatever its armour, at least HeliAAMinStructural of its health by a
 // close burst, less the further out it burst: four never ridden out; a solid

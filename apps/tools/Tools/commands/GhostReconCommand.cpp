@@ -15060,8 +15060,13 @@ bool BuildAh64dLongbow(const fs::path& cwaDir, const fs::path& data3d, const fs:
 // hit boxes. True if made.
 bool BuildAh64a(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging)
 {
-    if (!GModelFolder.empty() && fs::exists(GModelFolder / "apac.blend") &&
-        BuildEditedVehicle(cwaDir, data3d, staging, "apac.blend", "Apac.pbo", "apac", "gr_ah64a", "AH-64A", {}, false))
+    // (its faces made to match the stock Apache's winding, normals with them:
+    // turned round by name it came out mostly inside out; Yev 11-26)
+    GMatchStockWinding = true;
+    const bool edited = !GModelFolder.empty() && fs::exists(GModelFolder / "apac.blend") &&
+                        BuildEditedVehicle(cwaDir, data3d, staging, "apac.blend", "Apac.pbo", "apac", "gr_ah64a", "AH-64A", {}, false);
+    GMatchStockWinding = false;
+    if (edited)
     {
         const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> outside = GLastEditedLods;
         return BuildAh64d(cwaDir, data3d, staging, "gr_ah64a", &outside, false);
@@ -19127,13 +19132,21 @@ const char* ArmourPenetrationAmmo =
     "\tclass ExplosiveBullet: BulletSingle\n\t{\n\t};\n"
     // the M2A2's 25 mm: M792 HEI-T (3 mm), M791 APDS-T (67 mm at 1 km), M919
     // APFSDS-T (88 mm at 1 km; no Bradley here carries it yet)
-    "\tclass Cannon25HE: ExplosiveBullet\n\t{\n\t\tarmourPenetration=3;\n\t\tblastPenetration=2;\n\t};\n"
+    // (the AI's reach for the cannons, against aircraft above all: the stock's
+    // 1 km or less left the M2A2 and BMP-2 watching helicopters go by; Yev 11-26)
+    "\tclass Cannon25HE: ExplosiveBullet\n\t{\n\t\tarmourPenetration=3;\n\t\tblastPenetration=2;\n"
+    "\t\tminRange=20;\n\t\tminRangeProbab=0.5;\n\t\tmidRange=600;\n\t\tmidRangeProbab=0.6;\n\t\tmaxRange=2200;\n"
+    "\t\tmaxRangeProbab=0.1;\n\t};\n"
     "\tclass GP_M791: Cannon25HE\n\t{\n\t\texplosive=0;\n\t\thit=60;\n\t\tindirectHit=2;\n\t\tindirectHitRange=0.1;\n"
     "\t\thitSparks=1;\n\t\tarmourPenetration=67;\n\t\tarmourPenetrationRange=1000;\n\t\tarmourPenetrationLoss=0.13;\n\t};\n"
     "\tclass GP_M919: GP_M791\n\t{\n\t\thit=65;\n\t\tarmourPenetration=88;\n\t\tarmourPenetrationLoss=0.07;\n\t};\n"
     // the BMP-2's 30 mm: 3UOF8 HE-I, 3UBR6 AP-T (about 35 mm at 1 km)
-    "\tclass Cannon30HE: ExplosiveBullet\n\t{\n\t\tarmourPenetration=4;\n\t\tblastPenetration=2;\n\t};\n"
-    "\tclass Cannon30AP: BulletSingle\n\t{\n\t\thitSparks=1;\n\t\tarmourPenetration=35;\n\t\tarmourPenetrationRange=1000;\n"
+    "\tclass Cannon30HE: ExplosiveBullet\n\t{\n\t\tarmourPenetration=4;\n\t\tblastPenetration=2;\n"
+    "\t\tminRange=20;\n\t\tminRangeProbab=0.5;\n\t\tmidRange=600;\n\t\tmidRangeProbab=0.6;\n\t\tmaxRange=2200;\n"
+    "\t\tmaxRangeProbab=0.1;\n\t};\n"
+    "\tclass Cannon30AP: BulletSingle\n\t{\n\t\tairLock=1;\n\t\tminRange=20;\n\t\tminRangeProbab=0.5;\n\t\tmidRange=600;\n"
+    "\t\tmidRangeProbab=0.6;\n\t\tmaxRange=2200;\n\t\tmaxRangeProbab=0.1;\n"
+    "\t\thitSparks=1;\n\t\tarmourPenetration=35;\n\t\tarmourPenetrationRange=1000;\n"
     "\t\tarmourPenetrationLoss=0.15;\n\t};\n"
     // the 30 mm others: the AH-64's M789 HEDP (a shaped charge, 25 mm), the
     // A-10's PGU-14 API (69 mm at 500 m), the YakB's 12.7 (Bullet30E)
@@ -19144,8 +19157,9 @@ const char* ArmourPenetrationAmmo =
     "\tclass Bullet30E: Bullet30\n\t{\n\t\tshapedCharge=0;\n\t\tarmourPenetration=20;\n\t\tarmourPenetrationRange=100;\n"
     "\t\tarmourPenetrationLoss=0.15;\n\t};\n"
     // the Vulcan's 20 mm M56 HEI, the Shilka's 23 mm (its API's 25 mm at 500 m)
-    "\tclass Bullet4x20: ExplosiveBullet\n\t{\n\t\tarmourPenetration=4;\n\t};\n"
-    "\tclass Bullet4x23: ExplosiveBullet\n\t{\n\t\tarmourPenetration=20;\n\t};\n"
+    // (every round of theirs a tracer: allTracers; Yev 11-26)
+    "\tclass Bullet4x20: ExplosiveBullet\n\t{\n\t\tarmourPenetration=4;\n\t\tallTracers=1;\n\t};\n"
+    "\tclass Bullet4x23: ExplosiveBullet\n\t{\n\t\tarmourPenetration=20;\n\t\tallTracers=1;\n\t};\n"
     // the tank guns: the BMP-1's 73 mm OG-15V (high explosive) and PG-15V
     // (335 mm); the M60's 105 mm M833 (420 mm at 2 km) and M456 (400); the
     // M1's 120 mm M829A1 (620 at 2 km) and M830 (480); the T-72's and T-80's
@@ -22045,10 +22059,13 @@ std::string BuildEastGuns(const fs::path& staging)
         // outside it, as the soldier's scope picture has)
         const std::string fagotSight = WriteSight(staging, GR::SightKind::Fagot, Sight(GR::SightKind::Fagot).zoom,
                                                   "sight_fagot_v", true);
+        // (its field the picture's own, the 10x's: wider, the range marks came out
+        // half the size they mark; Yev 11-26)
+        const std::string fagotFov = std::to_string(Sight(GR::SightKind::Fagot).zoom);
         fagotExtra += "\t\tgunnerOpticsModel=\"" + fagotSight + "\";\n\t\tgunnerOpticsWide=0;\n"
                       "\t\tclass ViewOptics\n\t\t{\n\t\t\tinitAngleX=0;\n\t\t\tminAngleX=-30;\n\t\t\tmaxAngleX=30;\n"
-                      "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=0.07;\n"
-                      "\t\t\tminFov=0.07;\n\t\t\tmaxFov=0.07;\n\t\t};\n";
+                      "\t\t\tinitAngleY=0;\n\t\t\tminAngleY=-100;\n\t\t\tmaxAngleY=100;\n\t\t\tinitFov=" + fagotFov +
+                      ";\n\t\t\tminFov=" + fagotFov + ";\n\t\t\tmaxFov=" + fagotFov + ";\n\t\t};\n";
     }
     // (the TOW's model first: its case takes the textures it writes)
     std::string towExtra;
@@ -26198,14 +26215,15 @@ void SetupMod(CLI::App& gr)
                                     drop, reached);
                             }
                             // (the prone Fagot gunner: his head under its sight, at the
-                            // left of the launcher, a hand's breadth behind the eyepiece,
+                            // left of the launcher, behind and left of the eyepiece (0.4 m,
+                            // 0.15 m: Yev 11-26),
                             // his hands brought to the handles from there; Yev 11-25)
                             if (legs == &prone)
                             {
                                 for (int pass = 0; pass < 2; pass++)
                                 {
-                                    seat.x += ocular->x - (seat.x + GSeatedHead.x);
-                                    seat.z += ocular->z + 0.15f - (seat.z + GSeatedHead.z);
+                                    seat.x += ocular->x + 0.15f - (seat.x + GSeatedHead.x);
+                                    seat.z += ocular->z + 0.4f - (seat.z + GSeatedHead.z);
                                     pose = SeatedM2Gunner(
                                         skeleton, *upperBody, *legs,
                                         [&](bool r, const GR::Vec3&)
@@ -27135,7 +27153,12 @@ void SetupMod(CLI::App& gr)
                              "\t\ttimeToLive=15;\n\t};\n"
                              // (the 9P31's 9M31 Strela-1: bigger, out to 4.2 km)
                              "\tclass GR_9M31: 9K32\n\t{\n\t\tmaxControlRange=4200;\n\t\tthrustTime=8;\n"
-                             "\t\ttimeToLive=18;\n\t\tlaunchSmoke=1;\n\t};\n";
+                             "\t\ttimeToLive=18;\n\t\tlaunchSmoke=1;\n"
+                             // (the AI's reach, as the real one's 4.2 km: the shouldered
+                             // missiles' 1.2 km kept the BRDM's crew from firing beyond
+                             // it; Yev 11-26)
+                             "\t\tminRange=500;\n\t\tminRangeProbab=0.5;\n\t\tmidRange=2500;\n\t\tmidRangeProbab=0.9;\n"
+                             "\t\tmaxRange=4200;\n\t\tmaxRangeProbab=0.4;\n\t};\n";
                     stock << "\tclass AT4: CarlGustav\n\t{\n\t\tthrustTime=1.5;\n\t\tthrust=300;\n\t\tmaxSpeed=200;\n"
                              "\t\tsideAirFriction=1;\n\t\tirLock=1;\n\t\tmanualControl=1;\n\t\tmaxControlRange=200;\n"
                              "\t\tmaneuvrability=1;\n\t};\n";
@@ -27150,7 +27173,10 @@ void SetupMod(CLI::App& gr)
                     // every 12.7 mm, the M2's and NSV's too, wounds as the M82's)
                     stock << "\tclass BulletSingle: Default\n\t{\n\t\tpenetration=4.5;\n\t};\n"
                              "\tclass Bullet7_6: BulletSingle\n\t{\n\t\tpenetration=9;\n\t};\n"
-                             "\tclass Bullet12_7: Bullet7_6\n\t{\n\t\tpenetration=22;\n\t\thitSparks=1;\n\t\tblastWound=1;\n\t};\n"
+                             // (and the AI's reach with it, 1.5 km: the stock's 500 m left
+                             // the heavy machine guns watching aircraft go by; Yev 11-26)
+                             "\tclass Bullet12_7: Bullet7_6\n\t{\n\t\tpenetration=22;\n\t\thitSparks=1;\n\t\tblastWound=1;\n"
+                             "\t\tmidRange=400;\n\t\tmidRangeProbab=0.5;\n\t\tmaxRange=1500;\n\t\tmaxRangeProbab=0.1;\n\t};\n"
                              "\tclass ExplosiveBullet: BulletSingle\n\t{\n\t\thitSparks=1;\n\t};\n"
                              "\tclass GR_Bullet50: Bullet12_7\n\t{\n\t\thit=45;\n\t\tindirectHit=6;\n"
                              "\t\tindirectHitRange=0.3;\n\t\tknockback=60;\n\t\tblastWound=1;\n\t\timpactDust=1.25;\n\t};\n"
@@ -27754,6 +27780,11 @@ void SetupMod(CLI::App& gr)
                             // the T-72's and T-80's commander lays the gun (commanderOverride)
                             final << "\tclass Vulcan: M113\n\t{\n\t\tfireControl=4;\n\t\tgunnerOpticsModel=\"" << sight
                                   << "\";\n\t};\n"
+                                     // (the Shilka's: the same lead-computing sight, its RPK-2 radar
+                                     // locking on and tracking what is in its circle, the turret
+                                     // laid after it: the lights key, radarTrack; Yev 11-26)
+                                     "\tclass ZSU: Tank\n\t{\n\t\tfireControl=4;\n\t\tradarTrack=1;\n\t\tgunnerOpticsModel=\""
+                                  << sight << "\";\n\t};\n"
                                      // (the BMPs' gunner sights, fireControl=8: the BMP-1's 1PN22M1
                                      // and the BMP-2's BPK-2-42, ranges set on the dial, their night
                                      // channels)

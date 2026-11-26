@@ -1013,6 +1013,8 @@ protected:
 	// 0 none)
 	float SeekerGimbal() const;
 	Vector3 SightPoint() const {return _sightTrackPoint;}
+	// (the thing the sight tracks: none when held on the ground)
+	EntityAI* SightTargetEntity() const {return _sightTarget.GetLink();}
 	bool TrackSight(Vector3Par eye, Vector3& dir);
 	bool _sightTrack = false;
 	Vector3 _sightTrackPoint = VZero;
@@ -1190,7 +1192,7 @@ protected:
 	bool FireControlRate(float over, float &yawRate, float &pitchRate) const;
 	void FireControlRound(float &speed, float &drag) const;
 	void DrawBradleySight(float w, float h, float mil);
-	void DrawStingerMarks(float w, float h, float mil, PackedColor color);
+	void DrawStingerMarks(float w, float h, float mil, PackedColor color, bool russian = false);
 	// the 9P31's (BRDM-2 Strela-1, fireControl 15): its optical sight's cross and
 	// the seeker's marks (DrawStingerMarks)
 	void DrawStrelaSight(float w, float h, float mil);

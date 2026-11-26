@@ -1726,7 +1726,16 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                 {
                     const float dist = GScene->GetCamera()->Position().Distance(transport->SightPoint());
                     const float t = dist * slot._magazine->_type->_invInitSpeed;
-                    weaponDir = (weaponDir * dist + VUp * (0.5f * G_CONST * t * t)).Normalized();
+                    // (a target tracked, not a point on the ground: laid where it
+                    // will be when the rounds get there, its own speed times their
+                    // time of flight; the Shilka's radar lock, an attack
+                    // helicopter's gun on a moving vehicle or man; Yev 11-26)
+                    Vector3 lead = VZero;
+                    if (const EntityAI* tracked = transport->SightTargetEntity())
+                    {
+                        lead = tracked->Speed() * (t * 1.1f) - vehicle->Speed() * t;
+                    }
+                    weaponDir = (weaponDir * dist + lead + VUp * (0.5f * G_CONST * t * t)).Normalized();
                 }
             }
             if (weaponDir.Distance2(vehicle->GetWeaponDirectionWanted(weapon)) > threshold2)

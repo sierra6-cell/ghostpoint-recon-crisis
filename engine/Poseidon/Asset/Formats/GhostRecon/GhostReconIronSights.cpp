@@ -709,7 +709,8 @@ void Fagot(Picture& p, const IronSightOptions& o)
         r.push_back(Line(x - 0.6f, -h, x + 0.6f, -h, t));
         r.push_back(Text(Hundreds(range), x - 1.0f, -h - 2.4f, 1.8f, 0.22f));
     }
-    p.Add(Union(r), Ink);
+    // (lit, amber: Yev 11-26)
+    p.Add(Union(r), Tritium);
     ScopeField(p, o);
 }
 
