@@ -2065,11 +2065,19 @@ void LODShape::ChangeShape(int level, Shape* shape)
 
 namespace
 {
-void TurnGraphicNormalsRound(LODShape* lShape)
+// A first-person view LOD (gunner 1000, pilot 1100, cargo 1200, commander...):
+// drawn in place of the graphic LODs when looking through the man's own eyes.
+static bool IsFirstPersonViewLOD(float resolution)
+{
+    return resolution >= 999.0f && resolution < 1500.0f;
+}
+
+void TurnGraphicNormalsRound(LODShape* lShape, bool alsoViewLODs)
 {
     for (int l = 0; l < lShape->NLevels(); l++)
     {
-        if (lShape->Resolution(l) >= 900.0f)
+        const float res = lShape->Resolution(l);
+        if (res >= 900.0f && !(alsoViewLODs && IsFirstPersonViewLOD(res)))
             continue;
         Shape* shape = lShape->Level(l);
         if (!shape)
@@ -2182,7 +2190,7 @@ void FixKnownReversedNormals(LODShape* lShape)
         return;
     if (KnownReversed(name))
     {
-        TurnGraphicNormalsRound(lShape);
+        TurnGraphicNormalsRound(lShape, false);
         LOG_INFO(Graphics, "Model '{}': known reversed normals, turned round", name);
         return;
     }
@@ -2256,7 +2264,10 @@ void FixReversedNormals(LODShape* lShape, const char* what)
         LOG_DEBUG(Graphics, "{} model '{}': normals {}% outward, kept", what, (const char*)lShape->GetName(), pct);
         return;
     }
-    TurnGraphicNormalsRound(lShape);
+    // (soldiers and weapons: their first-person view LODs come from the same
+    // reversed export, so they are turned round too, or the moon and sun light
+    // the player's own arms and gun from the far side)
+    TurnGraphicNormalsRound(lShape, true);
     LOG_INFO(Graphics, "{} model '{}': normals reversed ({}% outward), turned round in every graphic LOD", what,
              (const char*)lShape->GetName(), pct);
 }

@@ -498,6 +498,8 @@ class EngineGL33 : public Engine
 
     // Scope picture-in-picture (EngineGL33_Scope.cpp).
     void CaptureScopeBackground() override;
+    void CaptureNightBackgroundFromFrame(float scale) override;
+    void CaptureScopeCopy(bool clearAfter, float scale);
     void DrawScopeBackground(float centreX, float centreY, float innerRadius, float outerRadius,
                              float tubeNoise = -1, float lensWarp = -1, float edgeBlur = 0) override;
     bool PrepareScopeTargets(int w, int h);

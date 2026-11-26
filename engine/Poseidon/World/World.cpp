@@ -316,6 +316,15 @@ void World::DrawWeaponLasers()
     GEngine->ResetLine3DWidth();
 }
 
+bool World::NightVisionSurroundFromFrame()
+{
+    static const bool fromFrame = [] {
+        const char* e = std::getenv("GHOSTPOINT_NV_SURROUND_PASS");
+        return !(e && std::atoi(e) != 0);
+    }();
+    return fromFrame;
+}
+
 void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bool noGain)
 {
     // What the other eye sees around the scope: the unmagnified view, the same
@@ -2753,14 +2762,13 @@ void World::Simulate(float deltaT, bool& enableDraw)
                      looker->IsNVWanted() && looker->IsNVEnabled() && (_camType == CamInternal || _camType == CamGunner) &&
                      !_showMap && IsDisplayEnabled() && _scene.GetLandscape() && !_cameraEffect;
         }
-        if (_nvPip)
+        if (_nvPip && !NightVisionSurroundFromFrame())
         {
-            // (the night round the goggles is dark, small and blurred: drawn
-            // every other frame, the last one's kept between; it was half the
-            // frame's cost in a town. GHOSTPOINT_NV_SURROUND_EVERY=n, 1 = every frame)
+            // (the old way: a second, wide pass of the scene without the tube's
+            // gain. GHOSTPOINT_NV_SURROUND_EVERY=n draws it every n frames)
             static const int every = [] {
                 const char* e = std::getenv("GHOSTPOINT_NV_SURROUND_EVERY");
-                return e ? std::max(1, std::atoi(e)) : 2;
+                return e ? std::max(1, std::atoi(e)) : 1;
             }();
             static uint32_t lastFrame = 0, drawnFrame = 0;
             const uint32_t frame = GEngine->GetFrameCounter();

@@ -44,15 +44,33 @@ const char* s_psScopeBlurGLSL = R"(#version 330 core
 in vec2 vUV;
 uniform sampler2D image;
 uniform vec2 step;
+// the naked eye's night from the goggles' frame (w > 0.5, first pass only):
+// x the light's scale (1 / tube gain), y how far the colour goes (night sight
+// sees little colour), z what is left of a light the tube showed at full
+uniform vec4 tone;
 out vec4 fragColor;
+vec3 Tap(vec2 uv)
+{
+    vec3 c = texture(image, uv).rgb;
+    if (tone.w > 0.5)
+    {
+        float l = dot(c, vec3(0.30, 0.59, 0.11));
+        // (a lamp or fire the tube clipped at full stays a bright patch)
+        float hot = smoothstep(0.8, 1.0, l) * tone.z;
+        c = c * tone.x;
+        float lc = dot(c, vec3(0.30, 0.59, 0.11));
+        c = mix(c, vec3(lc) * vec3(0.85, 0.95, 1.15), tone.y) + vec3(hot) * vec3(1.0, 0.85, 0.6);
+    }
+    return c;
+}
 void main()
 {
     const float w[5] = float[](0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);
-    vec3 c = texture(image, vUV).rgb * w[0];
+    vec3 c = Tap(vUV) * w[0];
     for (int i = 1; i < 5; i++)
     {
-        c += texture(image, vUV + step * float(i)).rgb * w[i];
-        c += texture(image, vUV - step * float(i)).rgb * w[i];
+        c += Tap(vUV + step * float(i)) * w[i];
+        c += Tap(vUV - step * float(i)) * w[i];
     }
     fragColor = vec4(c, 1.0);
 }
@@ -308,6 +326,16 @@ bool EngineGL33::PrepareScopeTargets(int w, int h)
 
 void EngineGL33::CaptureScopeBackground()
 {
+    CaptureScopeCopy(true, 0);
+}
+
+void EngineGL33::CaptureNightBackgroundFromFrame(float scale)
+{
+    CaptureScopeCopy(false, scale);
+}
+
+void EngineGL33::CaptureScopeCopy(bool clearAfter, float scale)
+{
     if (!_glContext)
         return;
     BeginScreenPass(); // flush the wide pass's queues
@@ -337,15 +365,21 @@ void EngineGL33::CaptureScopeBackground()
         glViewport(0, 0, sw, sh);
         glUseProgram(_scopeBlurProgram);
         const GLint stepLoc = glGetUniformLocation(_scopeBlurProgram, "step");
+        const GLint toneLoc = glGetUniformLocation(_scopeBlurProgram, "tone");
         glActiveTexture(GL_TEXTURE0);
         glBindSampler(0, 0);
         glBindVertexArray(_scopeVao);
         for (int pass = 0; pass < ScopeBlurPasses; pass++)
         {
+            if (scale > 0 && pass == 0)
+                glUniform4f(toneLoc, scale, 0.75f, 0.35f, 1.0f);
+            else
+                glUniform4f(toneLoc, 1.0f, 0.0f, 0.0f, 0.0f);
             glBindFramebuffer(GL_FRAMEBUFFER, _scopeFbo[1]);
             glBindTexture(GL_TEXTURE_2D, _scopeTex[0]);
             glUniform2f(stepLoc, 1.0f / sw, 0.0f);
             glDrawArrays(GL_TRIANGLES, 0, 3);
+            glUniform4f(toneLoc, 1.0f, 0.0f, 0.0f, 0.0f);
             glBindFramebuffer(GL_FRAMEBUFFER, _scopeFbo[0]);
             glBindTexture(GL_TEXTURE_2D, _scopeTex[1]);
             glUniform2f(stepLoc, 0.0f, 1.0f / sh);
@@ -353,9 +387,12 @@ void EngineGL33::CaptureScopeBackground()
         }
     }
 
-    // back to the frame, cleared for the zoomed pass (same clear colour as the frame)
+    // back to the frame, cleared for the zoomed pass (same clear colour as the
+    // frame); the goggles' own frame is kept
     BindFrameRenderTarget();
-    Poseidon::render::clear::WithMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
+    glViewport(0, 0, w, h);
+    if (clearAfter)
+        Poseidon::render::clear::WithMask(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT | GL_STENCIL_BUFFER_BIT);
     _pixelShaderSel = PSNone;
     GL33Bind::Invalidate();
     InvalidatePipelineCache();

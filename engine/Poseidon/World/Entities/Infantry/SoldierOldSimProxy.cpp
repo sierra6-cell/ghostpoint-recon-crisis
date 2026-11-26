@@ -729,6 +729,13 @@ void Man::DrawNVOptics()
                 // the stock overlay, whose clear area is oval), with the naked-eye
                 // night view around it (World::DrawScopeSurroundings).
                 const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
+                if (World::NightVisionSurroundFromFrame())
+                {
+                    // the night round the tube from this same frame: its light
+                    // without the tube's gain (every frame, no second scene pass)
+                    const float gain = std::max(GEngine->GetNightVisionTint().G(), 0.01f);
+                    GEngine->CaptureNightBackgroundFromFrame(1.0f / gain);
+                }
                 GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, ScopeApertureRadius,
                                              ScopeApertureRadius + ScopeApertureFade, gen3 ? 0.12f : 0.45f);
                 return;

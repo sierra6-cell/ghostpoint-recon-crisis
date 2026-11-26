@@ -357,6 +357,7 @@ class Engine : public IGraphicsEngine
     bool GetNightVision() const { return _nightVision; }
     // The colour night vision multiplies light by (the tube's gain and phosphor).
     void SetNightVisionTint(ColorVal tint) { _nightVisionTint = tint; }
+    ColorVal GetNightVisionTint() const { return _nightVisionTint; }
     void SetNightVisionScreen(ColorVal screen) { _nightVisionScreen = screen; }
     ColorVal GetNightVisionScreen() const { return _nightVisionScreen; }
     void SetThermal(int mode) { _thermal = mode; }
@@ -1025,6 +1026,12 @@ class Engine : public IGraphicsEngine
     /// outside a circle (centre and radii in fractions of the screen height,
     /// fading in between the two radii), around the scope.
     virtual void CaptureScopeBackground() {}
+    /// Night vision goggles: the naked-eye night round the tube made from the
+    /// goggles' own frame (no second scene pass): the frame drawn so far, its
+    /// light scaled by `scale` (1 / the tube's gain), desaturated and blurred
+    /// into the copy DrawScopeBackground draws outside the circle. The frame
+    /// itself is left as it is.
+    virtual void CaptureNightBackgroundFromFrame(float /*scale*/) {}
     /// A cockpit screen's picture (the OH-58's gunner screen): the frame drawn
     /// so far (the gunner's sight) kept as a texture and the frame cleared; the
     /// faces textured `screen` draw it instead of their own texture this frame.
