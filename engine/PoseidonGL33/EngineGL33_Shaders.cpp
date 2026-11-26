@@ -1830,6 +1830,31 @@ static GLuint LinkGLProgram(GLuint vs, GLuint fs, const char* name)
 static float s_vsShadow[332] = {}; // 83 vec4 slots — through SlotLightVP (c66-c69), the sway's (c70-c76), the hot spots' (c77-c82)
 static float s_psShadow[128] = {}; // 32 vec4 slots — c8-c23 cascadeVP[4], c24 splits, c25 ctl, c26 camFwd, c27 thermal, c28-c30 the cockpit screens, c31 relief/metal (bumpCtl)
 
+// The draw about to go out is glass (its texture's MetalForTexture class 3, in
+// bumpCtl.z): its pixels get stencil 0x40 in the cockpit pass, where the
+// rain on the glass is drawn (ApplyScreenRain). Only over the normal stencil
+// (ALWAYS, REPLACE 0) so the shadow accumulator's own use is left alone.
+bool EngineGL33::BeginGlassMark()
+{
+    const float metal = s_psShadow[31 * 4 + 2];
+    if (!_hasStencilBuffer || metal < 2.5f || metal > 4.5f || !glIsEnabled(GL_STENCIL_TEST))
+        return false;
+    GLint func = 0, ref = 0, pass = 0;
+    glGetIntegerv(GL_STENCIL_FUNC, &func);
+    glGetIntegerv(GL_STENCIL_REF, &ref);
+    glGetIntegerv(GL_STENCIL_PASS_DEPTH_PASS, &pass);
+    if (func != GL_ALWAYS || ref != 0 || pass != GL_REPLACE)
+        return false;
+    glStencilFunc(GL_ALWAYS, 0x40, 0xFF);
+    return true;
+}
+
+void EngineGL33::EndGlassMark(bool marked)
+{
+    if (marked)
+        glStencilFunc(GL_ALWAYS, 0, 0xFF);
+}
+
 static GLuint s_vsUBO = 0;
 static GLuint s_worldUBO = 0;
 static GLuint s_psUBO = 0;

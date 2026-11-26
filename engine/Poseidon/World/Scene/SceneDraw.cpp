@@ -1879,6 +1879,12 @@ void Scene::DrawObjectsAndShadowsPass3()
 #if DRAW_OBJS
     int i, nDraw = _drawMergers.Size();
     // pass 3 - draw cockpits after all external alpha effects
+    // (their glass marked for the rain on it: EngineGL33::ApplyScreenRain)
+    GEngine->SetCockpitPass(true);
+    struct CockpitPassEnd
+    {
+        ~CockpitPassEnd() { GEngine->SetCockpitPass(false); }
+    } cockpitPassEnd;
     for (i = 0; i < nDraw; i++)
     {
         SortObject* oi = _drawMergers[i];

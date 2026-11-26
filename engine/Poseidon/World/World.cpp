@@ -316,6 +316,68 @@ void World::DrawWeaponLasers()
     GEngine->ResetLine3DWidth();
 }
 
+// Rain on the glass the player looks through, or in his own eyes on foot
+// (EngineGL33::ApplyScreenRain). Glass: as wet as the rain, drying over a
+// minute or two after it, the drops running down, back and sideways as the
+// vehicle moves. On foot: drops gather looking up into the rain, are blinked
+// and shaken off looking down, and stay few.
+void World::DrawScreenRain(Object* camInsideVehicle)
+{
+    static float glassWet = 0, eyeWet = 0, lastTime = -1;
+    const float now = Glob.time.toFloat();
+    float dt = lastTime < 0 ? 0.0f : now - lastTime;
+    lastTime = now;
+    if (dt < 0 || dt > 5)
+        dt = 0;
+    const float rain = GLandscape ? std::clamp(GLandscape->GetRainDensity(), 0.0f, 1.0f) : 0.0f;
+    const Camera* cam = _scene.GetCamera();
+    const bool firstPerson = cam && camInsideVehicle && (_camType == CamInternal || _camType == CamGunner) &&
+                             !_showMap && !_cameraEffect;
+    const bool onFoot = firstPerson && dyn_cast<Man>(camInsideVehicle) != nullptr;
+    const bool inVehicle = firstPerson && !onFoot;
+    Engine::ScreenRainFrame f;
+    f.time = now;
+    float speed = 0, fwd = 0, side = 0;
+    if (inVehicle)
+    {
+        const Vector3 v = camInsideVehicle->ObjectSpeed();
+        speed = v.Size();
+        fwd = v.DotProduct(cam->Direction());
+        side = v.DotProduct(cam->DirectionAside());
+    }
+    // the glass: wets with the rain (faster driving into it), dries slowly
+    if (rain > 0.02f)
+        glassWet = std::min(rain, glassWet + dt * (0.15f + 0.02f * std::max(fwd, 0.0f)) * (0.3f + rain));
+    else
+        glassWet = std::max(0.0f, glassWet - dt * (1.0f + speed * 0.05f) / 90.0f);
+    // the eye: looking up into it gathers drops, looking down sheds them
+    const float pitch = cam ? cam->Direction().Y() : 0.0f;
+    if (onFoot && rain > 0.02f && pitch > -0.15f)
+        eyeWet = std::min(0.75f * rain + 0.1f, eyeWet + dt * rain * (0.02f + 0.3f * (pitch + 0.15f)));
+    else if (onFoot && pitch < -0.35f)
+        eyeWet = std::max(0.0f, eyeWet - dt / 2.5f);
+    else
+        eyeWet = std::max(0.0f, eyeWet - dt / 25.0f);
+    if (inVehicle)
+    {
+        f.glass = glassWet;
+        // (down under its own weight; pushed up the screen at speed, and aside)
+        f.flow[0] = std::clamp(-side * 0.02f, -0.8f, 0.8f);
+        f.flow[1] = std::clamp(-0.22f + std::max(fwd, 0.0f) * 0.03f, -0.4f, 1.5f);
+        f.speed = speed;
+        f.coverHeight = 5.0f; // (above the vehicle's own roof)
+    }
+    else if (onFoot)
+    {
+        f.eye = eyeWet;
+        f.flow[0] = 0;
+        f.flow[1] = -0.15f;
+        f.coverHeight = 0.4f;
+    }
+    if (f.glass > 0.01f || f.eye > 0.01f)
+        GEngine->ApplyScreenRain(f);
+}
+
 bool World::NightVisionSurroundFromFrame()
 {
     static const bool fromFrame = [] {
@@ -2905,6 +2967,7 @@ void World::Simulate(float deltaT, bool& enableDraw)
 
                 _scene.ObjectsDrawn();
                 GEngine->FlushQueues();
+                DrawScreenRain(camInsideVehicle);
                 GEngine->ApplySceneGrade();
 
                 // Frame validation ??? ExtractSceneInputs ??? BuildFrame ???

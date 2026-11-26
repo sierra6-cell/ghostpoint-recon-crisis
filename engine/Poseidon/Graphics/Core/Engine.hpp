@@ -445,6 +445,21 @@ class Engine : public IGraphicsEngine
 
     /// The finished 3D picture graded (tone curve, soft glow) before the HUD.
     virtual void ApplySceneGrade() {}
+    /// Rain on the glass the player looks through (a vehicle's windows, marked
+    /// as the cockpit pass draws them) or in his own view (on foot: a few
+    /// drops, more looking up), drawn over the finished 3D picture.
+    struct ScreenRainFrame
+    {
+        float eye = 0;           // drops in the soldier's own view, 0..1
+        float glass = 0;         // drops on the vehicle's glass, 0..1
+        float flow[2] = {0, -1}; // which way they run on the screen (screen heights a second)
+        float speed = 0;         // how fast the glass moves (m/s): drops streak
+        float time = 0;          // (s)
+        float coverHeight = 0.5; // above the camera, where the rain must reach for new drops (m)
+    };
+    virtual void ApplyScreenRain(const ScreenRainFrame& /*frame*/) {}
+    /// The cockpit pass (Scene pass 3): its glass is marked for ApplyScreenRain.
+    virtual void SetCockpitPass(bool /*on*/) {}
     // after the opaque world: darken corners and contact (GL33 only)
     virtual void ApplyAmbientOcclusion() {}
     /// Draws the sky behind everything (and sets the fog's sky colours); false = the stock sky dome.

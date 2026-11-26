@@ -356,6 +356,7 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
     FlushPSConstants();
 
     const std::intptr_t offsetBytes = Poseidon::render::frame::ComputeIndexByteOffset(d.indexBegin, sizeof(VertexIndex));
+    const bool glassMark = _cockpitPass && BeginGlassMark();
     if (_instCount > 1)
     {
         // Instanced run: the WorldInstances UBO already holds the matrices;
@@ -368,6 +369,8 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
     {
         glDrawElements(GL_TRIANGLES, d.indexCount, GL_UNSIGNED_SHORT, reinterpret_cast<void*>(offsetBytes));
     }
+    if (glassMark)
+        EndGlassMark(true);
     // the near sea's waves, once a scene, in the sea's own state
     if (isWater && _seaGridPending)
         DrawSeaGrid();

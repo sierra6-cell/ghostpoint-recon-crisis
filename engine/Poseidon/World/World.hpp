@@ -621,6 +621,7 @@ class World
     // the naked-eye night round the goggles made from the goggles' own frame
     // (no second scene pass); GHOSTPOINT_NV_SURROUND_PASS=1 draws it as before
     static bool NightVisionSurroundFromFrame();
+    void DrawScreenRain(Object* camInsideVehicle);
     bool ThermalAvailable() const { return _thermalAvailable; }
     void CycleThermal() { _thermalMode = (_thermalMode + 1) % 3; }
     bool NightSightAvailable() const { return _nightSightAvailable; }

@@ -128,7 +128,10 @@ void EngineGL33::FlushQueue(QueueGL33& queue, int index)
         FlushVSConstants();
         FlushPSConstants();
 
+        const bool glassMark = _cockpitPass && BeginGlassMark();
         glDrawElements(GL_TRIANGLES, n, GL_UNSIGNED_SHORT, (void*)(intptr_t)(indexOffset * sizeof(WORD)));
+        if (glassMark)
+            EndGlassMark(true);
         ++Poseidon::gPerfDrawCalls;
 
         // Record DrawItem
