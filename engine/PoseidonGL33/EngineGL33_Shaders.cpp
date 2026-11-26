@@ -308,17 +308,11 @@ float GpRainExposure(vec3 p, bool soft, out float occ) {
     if (!soft) {
         e = c.z - skyRain2.x > d0 ? 0.0 : 4.0;
     } else {
-        // (the rain's shadow blurs with how far up the cover is: wind and splashes
-        // wet the edge of a house's dry strip, a roof right overhead stays sharp)
-        float rad = clamp(1.5 + occ * 1.2, 1.5, 12.0) * ts;
-        // (a fixed spiral of 8, turned per pixel: one sin and cos)
-        const vec2 SPIRAL[8] = vec2[8](vec2(0.25, 0.0), vec2(-0.32, 0.29), vec2(0.04, -0.56), vec2(0.46, 0.45),
-                                       vec2(-0.75, -0.07), vec2(0.66, -0.50), vec2(-0.12, 0.88), vec2(-0.62, -0.75));
-        float a0 = gpHash(floor(gl_FragCoord.xy)) * 6.2832;
-        float ca = cos(a0), sa = sin(a0);
-        mat2 rot = mat2(ca, sa, -sa, ca) * rad;
-        for (int i = 0; i < 8; i++)
-            e += c.z - skyRain2.x > texture(rainCover, uv + rot * SPIRAL[i]).r ? 0.0 : 0.5;
+        // (4 taps round it: a soft edge; the lee's partial wetting does the rest)
+        for (int i = 0; i < 4; i++) {
+            vec2 o = vec2(float(i & 1), float(i >> 1)) - 0.5;
+            e += c.z - skyRain2.x > texture(rainCover, uv + o * ts * 2.0).r ? 0.0 : 1.0;
+        }
     }
     // (towards the map's edge: as in the open)
     return mix(1.0, e * 0.25, clamp(min(edge.x, edge.y) * 25.0, 0.0, 1.0));
@@ -435,7 +429,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     // puddles: flat ground and roads, in its hollows (a soft noise), filling with the rain
     float puddle = 0.0;
     if ((ground || cls == 1 || cls == 3 || cls == 8) && up > 0.94 && skyRain.y > 0.0) {
-        float m = gpNoise(wp.xz * 0.21) * 0.65 + (dist < 150.0 ? gpNoise(wp.xz * 1.3 + 3.7) * 0.35 : 0.175);
+        float m = gpNoise(wp.xz * 0.21) * 0.65 + (dist < 60.0 ? gpNoise(wp.xz * 1.3 + 3.7) * 0.35 : 0.175);
         float th = 1.0 - skyRain.y * 0.5;
         puddle = smoothstep(th, th + 0.05, m) * expo * smoothstep(0.94, 0.985, up);
     }
