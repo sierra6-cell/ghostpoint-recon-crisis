@@ -515,7 +515,15 @@ void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color,
     const float lh = h * 0.026f, lw = lh * 0.55f;
     // (the Strela's under the seeker's circle, on the ground's lighter ground, not
     // up among the trees and sky its black was lost against)
-    DrawLabel(cx - std::strlen(text) * lw * 0.72f, russian ? cy + h * 0.2f : cy - h * 0.36f, lw, lh, text, color);
+    const float lx = cx - std::strlen(text) * lw * 0.72f, ly = russian ? cy + h * 0.2f : cy - h * 0.36f;
+    // (the Strela's lit amber: a dark edge under it, read against light sky
+    // and dark trees alike; Yev 11-26)
+    if (russian)
+    {
+        const PackedColor shadow(Color(0, 0, 0, 0.75f));
+        DrawLabel(lx + 1.5f, ly + 1.5f, lw, lh, text, shadow);
+    }
+    DrawLabel(lx, ly, lw, lh, text, color);
 }
 
 // The 9P31's sight (BRDM-2 Strela-1, fireControl 15; Yev 11-25): an optical
@@ -526,7 +534,8 @@ void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color,
 void Transport::DrawStrelaSight(float w, float h, float mil)
 {
     const float cx = w * 0.5f, cy = h * 0.5f;
-    const PackedColor ink(Color(0.05f, 0.05f, 0.05f, 1));
+    // (lit, amber, as the Fagot's 9Sh119; Yev 11-26)
+    const PackedColor ink(Color(1.0f, 0.42f, 0.08f, 1));
     auto line = [&](float x0, float y0, float x1, float y1)
     {
         GEngine->DrawLine(Line2DPixel(cx + x0 * mil, cy + y0 * mil, cx + x1 * mil, cy + y1 * mil), ink, ink);
