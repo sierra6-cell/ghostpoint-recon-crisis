@@ -426,7 +426,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     }
     // the surface's normal under the water: rings where drops land (while it rains, near)
     vec3 v = normalize(-p);
-    vec3 nW = normalize(mix(nrm, nGeo, 0.5 * wet));
+    vec3 nW = normalize(mix(nrm, nGeo, min(0.85 * wet + puddle, 1.0)));
     float rip = skyRain.z * expo * clamp(1.0 - dist / 40.0, 0.0, 1.0);
     if (near && rip > 0.0 && up > 0.6) {
         vec2 g = GpRipples(wp.xz, skyWorld.z) * rip;
@@ -443,8 +443,9 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     vec3 r = reflect(-v, nP);
     vec3 sky = (dist < 120.0 ? GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb) : fogColor.rgb) * (0.35 + 0.65 * smoothstep(0.0, 0.35, r.y));
     fres = mix(fres, min(fres, 0.12), wall);
-    vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006
-              + (dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0));
+    vec3 lamps = dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0);
+    vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006 + lamps;
+    if (skyRain2.y > 0.5) return lamps * gloss * 4.0 + vec3(0.0, ll.lightCount.x / 8.0 * 0.25, 0.0);
     vec3 dark = c * (1.0 - darkK * wet) * (1.0 - 0.35 * puddle);
     return dark + (sky * fres + spec) * gloss;
 }
@@ -2001,7 +2002,10 @@ void GpSetRainCover(const float* vp16, float bias, bool on)
         glBufferSubData(GL_UNIFORM_BUFFER, 48 * sizeof(float), 16 * sizeof(float), vp16);
     const float flag = on ? 1.0f : 0.0f;
     glBufferSubData(GL_UNIFORM_BUFFER, 67 * sizeof(float), sizeof(float), &flag);
-    const float ctl2[4] = {bias, 0, 0, 0};
+    // GPDBG_WETLAMP: wet surfaces show only the lamps' reflections (white) over how
+    // many lamps their draw was given (green, 8 = full)
+    static const float dbgLamp = std::getenv("GPDBG_WETLAMP") ? 1.0f : 0.0f;
+    const float ctl2[4] = {bias, dbgLamp, 0, 0};
     glBufferSubData(GL_UNIFORM_BUFFER, 68 * sizeof(float), sizeof(ctl2), ctl2);
 }
 
