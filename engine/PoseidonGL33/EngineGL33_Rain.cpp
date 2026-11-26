@@ -168,7 +168,7 @@ void main() {
     float sl = length(side);
     side = sl > 1e-3 ? side / sl : normalize(cross(vec3(0.0, 0.0, 1.0), e) + vec3(1e-4, 0.0, 0.0));
     // a millimetre or two wide, or a pixel, when it is fainter for it
-    float width = max(0.0016, uLayer.z * dist * 1.1);
+    float width = max(0.0012, uLayer.z * dist * 1.1);
     float cover = clamp(0.0032 / width, 0.22, 1.0);
     vec3 p = rel - axis * (len * aCorner.y) + side * (width * 0.5 * aCorner.x);
 
@@ -182,7 +182,13 @@ void main() {
     // (dimmer close to the eye: a lit drop a few metres off is a big bright
     // streak already, it was a shower of sparks round a fire)
     float nearDim = mix(0.2, 1.0, smoothstep(1.5, 10.0, dist));
-    col += Lamps(rel, e) * (uLocal.x * nearDim / max(cover, 0.3));
+    // (a drop is a tumbling lens: it flashes now and then as it catches a
+    // light just so, it doesn't glow evenly)
+    float tw = 0.5 + 0.5 * sin(uCam.w * (8.0 + 7.0 * u16(h1)) + 6.2832 * u16hi(h3));
+    float sparkle = 0.55 + 2.2 * pow(tw, 10.0);
+    col += Lamps(rel, e) * (uLocal.x * nearDim * sparkle / max(cover, 0.3));
+    // (and a wet bead near the eye shows the sky's light bent through it)
+    col += uAmb.rgb * (0.3 * (1.0 - smoothstep(1.5, 7.0, dist)));
     vCol = min(col, vec3(dist < 10.0 ? 1.5 : 5.0));
     if (uLocal.y > 0.5 && uCentre.w > 0.5) vCol = vec3(1.0, 0.0, 1.0) / max(cover, 0.3); // (GPDBG_RAIN: a lamp's box, magenta)
     float fog = clamp(1.0 - (dist - uFog.x) * uFog.y, 0.0, 1.0);
@@ -242,7 +248,12 @@ struct RainLayer
     int drops;
     float alpha;
 };
-constexpr RainLayer kLayers[3] = {{9.0f, 9.0f, 4400, 0.55f}, {24.0f, 16.0f, 8500, 0.42f}, {56.0f, 28.0f, 12000, 0.3f}};
+// (heavier rain: more drops further out, fainter each; the near box carries the streaks)
+constexpr int kLayerCount = 4;
+constexpr RainLayer kLayers[kLayerCount] = {{9.0f, 9.0f, 5000, 0.5f},
+                                            {24.0f, 16.0f, 11000, 0.38f},
+                                            {56.0f, 28.0f, 20000, 0.26f},
+                                            {110.0f, 40.0f, 26000, 0.17f}};
 
 } // namespace
 
@@ -395,7 +406,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
 
     const float share = std::clamp(frame.density * tune[0], 0.0f, 1.0f);
     const float extra = std::max(frame.density * tune[0], 1.0f); // past full: brighter, not more
-    for (int i = 0; i < 3; i++)
+    for (int i = 0; i < kLayerCount; i++)
     {
         const RainLayer& L = kLayers[i];
         const float inner = i > 0 ? kLayers[i - 1].side * 0.36f : 0.0f;
