@@ -558,6 +558,7 @@ namespace
 {
 GLuint s_rainFbo = 0;
 GLuint s_rainTex = 0;
+GLuint s_rainCmpSampler = 0;
 int s_rainRes = 0;
 void* s_rainContext = nullptr;
 
@@ -567,6 +568,7 @@ bool EnsureRainTarget(void* context, int res)
     {
         // (a new GL context: the old names went with the old one)
         s_rainFbo = s_rainTex = 0;
+        s_rainCmpSampler = 0;
         s_rainRes = 0;
         s_rainContext = context;
     }
@@ -587,6 +589,18 @@ bool EnsureRainTarget(void* context, int res)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
     glActiveTexture(GL_TEXTURE0);
     GL33Bind::Invalidate();
+    // (the lit shaders read it filtered and compared too, on unit 15: smooth
+    // edges to the rain's shadow for one fetch)
+    if (!s_rainCmpSampler)
+    {
+        glGenSamplers(1, &s_rainCmpSampler);
+        glSamplerParameteri(s_rainCmpSampler, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glSamplerParameteri(s_rainCmpSampler, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glSamplerParameteri(s_rainCmpSampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glSamplerParameteri(s_rainCmpSampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glSamplerParameteri(s_rainCmpSampler, GL_TEXTURE_COMPARE_MODE, GL_COMPARE_REF_TO_TEXTURE);
+        glSamplerParameteri(s_rainCmpSampler, GL_TEXTURE_COMPARE_FUNC, GL_LEQUAL);
+    }
     glGenFramebuffers(1, &s_rainFbo);
     glBindFramebuffer(GL_FRAMEBUFFER, s_rainFbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, s_rainTex, 0);
@@ -750,6 +764,9 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters)
     // (kept on unit 14 for the lit shaders and the rain)
     glActiveTexture(GL_TEXTURE14);
     glBindTexture(GL_TEXTURE_2D, s_rainTex);
+    glActiveTexture(GL_TEXTURE15);
+    glBindTexture(GL_TEXTURE_2D, s_rainTex);
+    glBindSampler(15, s_rainCmpSampler);
     glActiveTexture(GL_TEXTURE0);
     GL33Bind::Invalidate();
     InvalidatePipelineCache();

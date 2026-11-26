@@ -232,12 +232,25 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
         walkShape(s, *obj, cacheSolid, cacheAlpha);
     };
     const float camX = camPos.X(), camY = camPos.Y(), camZ = camPos.Z();
-    auto emitCachedEntry = [&](const StaticCasterCache& e)
+    // The rain's cover map has casters of its own: only what stands still (a
+    // soldier or a vehicle passing over wet ground doesn't dry it)
+    static std::vector<float> s_rainVerts, s_rainAlphaVerts;
+    static std::vector<Engine::ShadowCasterBatch> s_rainBatches;
+    static std::unordered_map<Texture*, std::vector<float>> s_rainAlphaByTex;
+    s_rainVerts.clear();
+    s_rainAlphaVerts.clear();
+    s_rainBatches.clear();
+    for (auto& kv : s_rainAlphaByTex)
     {
-        const size_t base = smVerts.size();
-        smVerts.resize(base + e.solidWorld.size());
+        kv.second.clear();
+    }
+    auto emitCachedEntryTo = [&](const StaticCasterCache& e, std::vector<float>& solidOut,
+                                 std::unordered_map<Texture*, std::vector<float>>& alphaOut)
+    {
+        const size_t base = solidOut.size();
+        solidOut.resize(base + e.solidWorld.size());
         const float* src = e.solidWorld.data();
-        float* dst = smVerts.data() + base;
+        float* dst = solidOut.data() + base;
         for (size_t i = 0; i < e.solidWorld.size(); i += 3)
         {
             dst[i] = src[i] - camX;
@@ -246,7 +259,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
         }
         for (const StaticCasterCache::AlphaChunk& chunk : e.alphaChunks)
         {
-            std::vector<float>& buf = s_alphaByTex[chunk.tex];
+            std::vector<float>& buf = alphaOut[chunk.tex];
             const size_t b2 = buf.size();
             buf.resize(b2 + static_cast<size_t>(chunk.count) * 5);
             const float* asrc = e.alphaWorld.data() + static_cast<size_t>(chunk.first) * 5;
@@ -262,6 +275,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
         }
     };
 
+    auto emitCachedEntry = [&](const StaticCasterCache& e) { emitCachedEntryTo(e, smVerts, s_alphaByTex); };
     for (int i = 0; i < nDraw; i++)
     {
         SortObject* oi = _drawMergers[i];
@@ -333,6 +347,10 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
                 censusCached++;
             }
             emitCachedEntry(e);
+            if (rainCover)
+            {
+                emitCachedEntryTo(e, s_rainVerts, s_rainAlphaByTex);
+            }
         }
         else
         {
@@ -426,7 +444,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
                     {
                         buildStaticEntry(e, obj, lod, cs);
                     }
-                    emitCachedEntry(e);
+                    emitCachedEntryTo(e, s_rainVerts, s_rainAlphaByTex);
                     rainExtraCasters++;
                 }
             }
@@ -514,7 +532,27 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
     // the same casters from the sky: what the rain can't reach (dry under roofs)
     if (rainCover)
     {
-        GEngine->RenderRainCover(casterSet);
+        for (auto& kv : s_rainAlphaByTex)
+        {
+            if (kv.second.empty())
+            {
+                continue;
+            }
+            Engine::ShadowCasterBatch batch;
+            batch.texture = kv.first;
+            batch.firstVertex = static_cast<int>(s_rainAlphaVerts.size() / 5);
+            batch.vertexCount = static_cast<int>(kv.second.size() / 5);
+            s_rainAlphaVerts.insert(s_rainAlphaVerts.end(), kv.second.begin(), kv.second.end());
+            s_rainBatches.push_back(batch);
+        }
+        Engine::ShadowCasterSet rainSet;
+        rainSet.solidXYZ = s_rainVerts.data();
+        rainSet.solidVertexCount = static_cast<int>(s_rainVerts.size() / 3);
+        rainSet.alphaXYZUV = s_rainAlphaVerts.data();
+        rainSet.alphaVertexCount = static_cast<int>(s_rainAlphaVerts.size() / 5);
+        rainSet.alphaBatches = s_rainBatches.data();
+        rainSet.alphaBatchCount = static_cast<int>(s_rainBatches.size());
+        GEngine->RenderRainCover(rainSet);
     }
 }
 

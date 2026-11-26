@@ -101,40 +101,50 @@ vec3 Runs(vec2 q, float t, float amount, vec2 flow) {
     vec2 n = (head > trail ? he / r : vec2(hd.x / 0.0035, 0.0)) * m;
     return vec3(dx * n.x + dy * n.y, m);
 }
-// drops on the eye or goggles: small and uneven, they sit a moment and then run
-// down, faster as they go, stretching and leaving a thin wet trail
+// drops on the eye or goggles: uneven beads that sit a moment and then run down,
+// faster as they go, getting smaller as they leave water behind, wandering
+// from side to side, with a thin wet trail along the path they took
+float EyeWander(float s, float h) {
+    return 0.16 * sin(s * 7.0 + h * 20.0) + 0.07 * sin(s * 17.0 + h * 7.0);
+}
 vec3 EyeDrops(vec2 q, float t, float amount, vec2 flow) {
     float speed = max(length(flow), 0.02);
     vec2 dy = flow / speed;
     vec2 dx = vec2(-dy.y, dy.x);
     vec2 p = vec2(dot(q, dx), dot(q, dy));
-    const vec2 CELL = vec2(15.0, 4.0);
+    const vec2 CELL = vec2(10.0, 3.2);
     vec2 g = p * CELL;
     vec2 id = floor(g);
     float h = h1(id);
     if (h > amount) return vec3(0.0);
-    float period = 1.4 + 2.2 * h1(id + 1.7);
+    float period = 1.6 + 2.4 * h1(id + 1.7);
     float life = fract(t / period + h * 7.0);
     float tl = life * period;
-    float hold = 0.08 + 0.3 * h1(id + 2.9);
+    float hold = 0.15 + 0.4 * h1(id + 2.9);
     float run = max(tl - hold, 0.0);
-    float travel = (0.9 + 0.8 * h1(id + 5.3)) * run * run + 0.2 * run;
-    vec2 c = vec2((h1(id + 3.1) - 0.5) * 0.5, -0.38 + travel);
+    float travel = (0.7 + 0.7 * h1(id + 5.3)) * run * run + 0.15 * run;
+    float x0 = (h1(id + 3.1) - 0.5) * 0.2;
+    vec2 c = vec2(x0 + EyeWander(travel, h) - EyeWander(0.0, h), -0.4 + travel);
     vec2 f = fract(g) - 0.5;
     // (in screen heights)
     vec2 dd = (f - c) / CELL;
-    float r = mix(0.0035, 0.008, h1(id + 11.3));
-    float stretch = 1.0 + min(run * 2.5, 1.2);
+    float r0 = mix(0.007, 0.014, h1(id + 11.3));
+    // (smaller the further it has run)
+    float r = r0 * mix(1.0, 0.5, smoothstep(0.0, 0.6, travel));
+    float stretch = 1.0 + min(run * 2.0, 0.9);
     vec2 de = vec2(dd.x, (dd.y < 0.0 ? dd.y / stretch : dd.y * 1.15));
     float ang = atan(de.y, de.x);
-    float l = length(de) * (1.0 + 0.22 * sin(ang * 3.0 + h * 20.0) + 0.12 * sin(ang * 5.0 + h * 37.0));
-    float fade = smoothstep(0.0, 0.04, life) * (1.0 - smoothstep(0.25, 0.45, c.y));
+    float l = length(de) * (1.0 + 0.2 * sin(ang * 3.0 + h * 20.0) + 0.1 * sin(ang * 5.0 + h * 37.0));
+    float fade = smoothstep(0.0, 0.04, life) * (1.0 - smoothstep(0.3, 0.46, c.y));
     float head = smoothstep(r, r * 0.5, l) * fade;
-    // the trail from where it formed down to it
-    float onTrail = step(-0.38, f.y) * step(f.y, c.y) * step(0.001, run);
-    float trail = smoothstep(r * 0.3, 0.0, abs(dd.x)) * onTrail * fade * 0.45;
+    // the trail: along the path it wandered, thin
+    float sAt = f.y + 0.4;
+    float tx = x0 + EyeWander(sAt, h) - EyeWander(0.0, h);
+    float onTrail = step(0.0, sAt) * step(f.y, c.y - r * CELL.y * 0.5) * step(0.001, run);
+    float tw = r0 * 0.22;
+    float trail = smoothstep(tw, 0.0, abs((f.x - tx) / CELL.x)) * onTrail * fade * 0.4;
     float m = max(head, trail);
-    vec2 n = head >= trail ? de / max(r, 1e-4) * head : vec2(dd.x / max(r * 0.3, 1e-4), 0.0) * trail;
+    vec2 n = head >= trail ? de / max(r, 1e-4) * head : vec2((f.x - tx) / CELL.x / max(tw, 1e-4), 0.0) * trail;
     return vec3(dx * n.x + dy * n.y, m);
 }
 void main() {

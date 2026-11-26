@@ -277,6 +277,7 @@ void main() {
 // rain reaches (the cover map seen from the sky, unit 14).
 #define GP_WET_GLSL R"(
 uniform sampler2D rainCover; // unit 14
+uniform sampler2DShadow rainCoverCmp; // unit 15: the same, filtered and compared
 // (an integer hash of the float's bits: a fract() hash loses all its precision
 // at world coordinates in the tens of thousands, and every cell gets one value)
 float gpHash(vec2 p) {
@@ -305,14 +306,18 @@ float GpRainExposure(vec3 p, bool soft, out float occ) {
     float e = 0.0;
     float d0 = texture(rainCover, uv).r;
     occ = max(c.z - d0, 0.0) * 400.0;
+    float ref = c.z - skyRain2.x;
     if (!soft) {
-        e = c.z - skyRain2.x > d0 ? 0.0 : 4.0;
+        e = texture(rainCoverCmp, vec3(uv, ref)) * 4.0;
     } else {
-        // (4 taps round it: a soft edge; the lee's partial wetting does the rest)
-        for (int i = 0; i < 4; i++) {
-            vec2 o = vec2(float(i & 1), float(i >> 1)) - 0.5;
-            e += c.z - skyRain2.x > texture(rainCover, uv + o * ts * 2.0).r ? 0.0 : 1.0;
-        }
+        // (filtered taps round it, spread wider the higher the cover: soft edges,
+        // a roof right overhead still fairly sharp, a house's lee very soft)
+        float rad = clamp(1.5 + occ * 0.9, 1.5, 14.0) * ts;
+        e = texture(rainCoverCmp, vec3(uv, ref)) * 0.8;
+        e += texture(rainCoverCmp, vec3(uv + vec2(0.81, 0.31) * rad, ref)) * 0.8;
+        e += texture(rainCoverCmp, vec3(uv + vec2(-0.31, 0.81) * rad, ref)) * 0.8;
+        e += texture(rainCoverCmp, vec3(uv + vec2(-0.81, -0.31) * rad, ref)) * 0.8;
+        e += texture(rainCoverCmp, vec3(uv + vec2(0.31, -0.81) * rad, ref)) * 0.8;
     }
     // (towards the map's edge: as in the open)
     return mix(1.0, e * 0.25, clamp(min(edge.x, edge.y) * 25.0, 0.0, 1.0));
@@ -376,7 +381,42 @@ vec3 GpLocalSpecular(vec3 p, vec3 n, vec3 v, float pm) {
 }
 // c: the lit colour so far; p camera-relative; nGeo the surface's own normal,
 // nrm with its relief; cls its ThermalClass; ground: terrain or a road
-vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool ground) {
+// the face's own normal (camera-relative world), from the screen-space change in
+// position; taken in uniform flow, before any branch. Zero when it can't tell.
+vec3 GpFaceNormal(vec3 p) {
+    vec3 n = cross(dFdx(p), dFdy(p));
+    float l = dot(n, n);
+    return l > 1e-12 ? n * inversesqrt(l) : vec3(0.0);
+}
+// the splash where a drop hits: a small crown of water that throws the sky back
+// at its outer rim and bends the ground darker inside it for a moment.
+// xy: its slope, z: outer rim 0..1, w: inner 0..1
+vec4 GpImpacts(vec2 w, float t, float rate) {
+    vec4 o = vec4(0.0);
+    for (int layer = 0; layer < 2; layer++) {
+        vec2 q = w * 3.6 + float(layer) * vec2(0.53, 0.29);
+        vec2 cell = floor(q);
+        float h = gpHash(cell + float(layer) * 31.0);
+        float period = 0.45 + 0.6 * gpHash(cell + 4.7);
+        float tt = t / period + h * 9.0;
+        // (not every cell every time: lighter rain, fewer)
+        if (gpHash(cell + floor(tt) * 1.37) > rate) continue;
+        float a = fract(tt) * period / 0.2;
+        if (a >= 1.0) continue;
+        vec2 c = cell + 0.25 + 0.5 * vec2(gpHash(cell + floor(tt) + 2.3), gpHash(cell + floor(tt) + 8.1));
+        vec2 d = (q - c) / 3.6;
+        float dist = length(d);
+        float r = 0.008 + a * 0.05;
+        float k = 1.0 - a;
+        float rim = smoothstep(0.006, 0.0, abs(dist - r)) * k * k;
+        float inner = smoothstep(r, r * 0.4, dist) * k * (0.6 + 0.4 * smoothstep(0.3, 0.0, a));
+        o.xy += d / max(dist, 1e-4) * rim * 0.8;
+        o.z = max(o.z, rim);
+        o.w = max(o.w, inner);
+    }
+    return o;
+}
+vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cls, bool ground) {
     if (skyRain.x <= 0.002 && skyRain.y <= 0.002) return c;
     float dist = length(p);
     if (dist > 900.0) return c;
@@ -400,20 +440,33 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     // water runs down walls in dark streaks that crawl slowly down
     // (walls take the rain too: a soaked wall darkens all over, the streaks darker still)
     float facing = max(smoothstep(-0.3, 0.6, up), 0.5 * (1.0 - smoothstep(0.6, 0.9, abs(up))));
-    float streak = 0.0;
-    if (up < 0.6 && up > -0.5 && dist < 120.0) {
-        vec2 side = normalize(vec2(-nGeo.z, nGeo.x) + vec2(1e-4, 0.0));
+    float streak = 0.0, rivulet = 0.0;
+    // (the face's own normal from the screen: the vertex normal is smoothed round
+    // corners and may lean, which made streaks slant and their widths swell)
+    vec3 nF = dot(nFace, nFace) > 0.5 ? nFace : nGeo;
+    if (abs(nF.y) < 0.3 && dist < 120.0) {
+        vec2 side = normalize(vec2(-nF.z, nF.x) + vec2(1e-4, 0.0));
         float u = dot(wp.xz, side);
-        // (fade each band out before a pixel spans one of its stripes: no moire, no
-        // false diagonals or arcs on walls seen at a slant)
-        // (a pixel's width on the wall, about 1/1080 of a 70 degree view; worked out, not fwidth: this runs in a branch)
-        float fw = dist * 0.0013 / max(abs(dot(nGeo, p / max(dist, 1e-3))), 0.08);
-        float k1 = 1.0 - smoothstep(0.04, 0.12, fw * 5.0);
-        float k2 = 1.0 - smoothstep(0.04, 0.12, fw * 15.0);
-        float cols = mix(0.5, gpNoise(vec2(u * 5.0, 3.1)), k1) * 0.65 + mix(0.5, gpHash(vec2(floor(u * 15.0), 9.7)), k2) * 0.35;
-        float run = mix(0.5, gpNoise(vec2(u * 5.0 + 11.0, wp.y * 0.35 + skyWorld.z * 0.05)), k1);
-        streak = mix(0.35, smoothstep(0.42, 0.75, cols * 0.7 + run * 0.3), k1) * (0.6 + 0.4 * skyRain.x)
-               * (1.0 - smoothstep(80.0, 120.0, dist));
+        // (a pixel's width on the wall, about 1/1080 of a 70 degree view)
+        float fw = dist * 0.0013 / max(abs(dot(nF, p / max(dist, 1e-3))), 0.08);
+        // rivulets: columns 18 cm apart, about half of them running, 2-8 cm wide,
+        // broken along their length, crawling down
+        const float CW = 0.18;
+        float col = floor(u / CW);
+        float fu = fract(u / CW) - 0.5;
+        float hc = gpHash(vec2(col, 5.1));
+        float hw = mix(0.06, 0.22, gpHash(vec2(col, 2.3)));
+        float off = (gpHash(vec2(col, 7.9)) - 0.5) * (0.9 - 2.0 * hw);
+        float along = gpNoise(vec2(col * 1.7 + 3.0, wp.y * 0.45 + skyWorld.z * 0.06 + hc * 20.0));
+        float on = step(hc, 0.5 + 0.2 * skyRain.x) * smoothstep(0.35, 0.55, along);
+        float line = 1.0 - smoothstep(hw * 0.55, hw, abs(fu - off));
+        // (a pixel wider than the rivulet: its average instead, no shimmer)
+        float aa = smoothstep(hw * CW * 0.7, hw * CW * 2.0, fw);
+        rivulet = mix(line, hw * 1.6, aa) * on * (1.0 - smoothstep(60.0, 120.0, dist));
+        // and broad damp runs under ledges and sills
+        float broad = gpNoise(vec2(u * 1.2, wp.y * 0.25 + 1.7));
+        streak = smoothstep(0.45, 0.8, broad) * (1.0 - smoothstep(80.0, 120.0, dist));
+        streak = max(streak, rivulet) * (0.6 + 0.4 * skyRain.x);
     }
     float wet = skyRain.x * expo * max(facing, streak * 0.9);
     // what it is made of: how dark and how glossy wetting makes it
@@ -455,8 +508,16 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     vec3 lamps = dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0);
     vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006 + lamps;
     if (skyRain2.y > 0.5) return lamps * gloss * 4.0 + vec3(0.0, ll.lightCount.x / 8.0 * 0.25, 0.0);
-    vec3 dark = c * (1.0 - darkK * wet) * (1.0 - 0.35 * puddle);
-    return dark + (sky * fres + spec) * gloss;
+    vec3 dark = c * (1.0 - darkK * wet) * (1.0 - 0.35 * puddle) * (1.0 - 0.3 * rivulet * expo);
+    vec3 col = dark + (sky * fres + spec) * gloss;
+    // drops landing (near, on what faces up, while it rains): the rim throws the
+    // sky back, inside it the ground shows darker and bent
+    if (dist < 22.0 && up > 0.7 && skyRain.z > 0.05) {
+        vec4 im = GpImpacts(wp.xz, skyWorld.z, 0.35 + 0.6 * skyRain.z) * expo * (1.0 - smoothstep(12.0, 22.0, dist));
+        vec3 skyUp = GpSkyColor(normalize(vec3(im.x, 1.0, im.y)), fogColor.rgb);
+        col = col * (1.0 - 0.3 * im.w) + skyUp * (0.25 * im.z + 0.08 * im.w) + spec * im.z * 0.5;
+    }
+    return col;
 }
 )"
 
@@ -1049,8 +1110,9 @@ void main() {
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m; or the sea floor)
     r0.rgb += vSpecColor.rgb * sunVis;
     // rain: wet where it falls (not the sea, glass, the FLIR, the pre-transformed queue)
+    vec3 faceN = GpFaceNormal(vWorldRel);
     if (thermal.y < 0.5 && bumpCtl.z < 2.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0)
-        r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)),
+        r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), faceN, nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)),
                        bumpCtl.w > 0.0 && bumpCtl.w < 100.0);
     // metal on guns: a sun glint and a sheen of the sky at grazing angles,
     // only where the texture is dark and grey (blued or parkerised steel,
@@ -1359,8 +1421,9 @@ void main() {
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m)
     r0.rgb += vSpecColor.rgb * sunVis; // (its alpha: the FLIR's hot spots)
     // rain: wet ground where it falls (not the sea)
+    vec3 faceN = GpFaceNormal(vWorldRel);
     if (thermal.y < 0.5 && bumpCtl.z < 2.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0)
-        r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)), true);
+        r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), faceN, nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)), true);
     if (bumpCtl.z > 4.5) {
         // (near the camera the waves' own grid draws the sea: the stock sea's surface is left out there)
         bool grid = vNormal.z > 0.5;
@@ -2088,6 +2151,9 @@ static void BindWaterSamplers(GLuint prog)
     const GLint cover = glGetUniformLocation(prog, "rainCover");
     if (cover >= 0)
         glUniform1i(cover, 14);
+    const GLint coverCmp = glGetUniformLocation(prog, "rainCoverCmp");
+    if (coverCmp >= 0)
+        glUniform1i(coverCmp, 15);
 }
 
 // Grass (EngineGL33_Grass.cpp): its own vertex shader with the lit pixel
