@@ -459,7 +459,20 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     if (cls == 4 || cls == 5 || (dist > 160.0 && !ground && cls != 1)) {
         float w0 = skyRain.x * expo * max(smoothstep(-0.3, 0.6, up), 0.5);
         float fr = 0.03 + 0.97 * pow(1.0 - abs(dot(nGeo, normalize(-p))), 5.0);
-        return c * (1.0 - 0.3 * w0) + fogColor.rgb * fr * 0.08 * w0;
+        vec3 g0 = c * (1.0 - 0.3 * w0) + fogColor.rgb * fr * 0.08 * w0;
+        // wet grass and leaves near by: water beads on the blades catch the sun
+        // and the lamps in small broken glints
+        if ((cls == 4 || cls == 5) && dist < 40.0) {
+            vec3 cellP = floor(wp * 28.0);
+            float hb = gpHash(cellP.xz + cellP.y * 0.37);
+            float bead = smoothstep(0.78, 0.95, hb);
+            vec3 v0 = normalize(-p);
+            vec3 nb = normalize(nrm + vec3(gpHash(cellP.xz + 3.1) - 0.5, 0.2, gpHash(cellP.xz + 7.7) - 0.5) * 1.2);
+            float sp = pow(max(dot(nb, normalize(normalize(vToSun) + v0)), 0.0), 40.0) * sunVis;
+            vec3 lampG = ll.lightCount.x > 0.5 && dist < 30.0 ? GpLocalSpecular(p, nb, v0, 0.0) : vec3(0.0);
+            g0 += (vSunCol * sp * 1.5 + lampG * 0.7 + fogColor.rgb * 0.06) * bead * w0 * (1.0 - smoothstep(25.0, 40.0, dist));
+        }
+        return g0;
     }
     // water runs down walls in dark streaks that crawl slowly down
     // (walls take the rain too: a soaked wall darkens all over, the streaks darker still)
@@ -501,7 +514,9 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     }
     // the surface's normal under the water: rings where drops land (while it rains, near)
     vec3 v = normalize(-p);
-    vec3 nW = normalize(mix(nrm, nGeo, min(0.85 * wet + puddle, 1.0)));
+    // (a thin film keeps the ground's relief, so wet stones and ruts catch the light
+    // unevenly; only standing water lies flat)
+    vec3 nW = normalize(mix(nrm, nGeo, min(0.15 * wet + 0.95 * puddle, 1.0)));
     float rip = skyRain.z * expo * clamp(1.0 - dist / 40.0, 0.0, 1.0);
     if (near && rip > 0.0 && up > 0.6) {
         vec2 g = GpRipples(wp.xz, skyWorld.z) * rip;

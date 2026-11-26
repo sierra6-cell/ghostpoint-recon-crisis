@@ -409,6 +409,8 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
     ps[2 * 4] = _shadowReceive ? 1.0f : 0.0f;
     ps[31 * 4] = 0; // blades: no relief
     ps[31 * 4 + 1] = 2.0f * Poseidon::TextureBump::kThermalGrass; // (the FLIR: grass)
+    ps[31 * 4 + 2] = 0; // (not metal or glass: the rain wets it, whatever drew last)
+    ps[31 * 4 + 3] = 0;
     ps[PSConstants::SlotThermal * 4 + 0] = 0;
     ps[PSConstants::SlotThermal * 4 + 1] = ThermalScene() ? 1.0f : 0.0f;
     ps[PSConstants::SlotThermal * 4 + 3] = 1;
