@@ -10610,6 +10610,8 @@ with open(out, "w", encoding="utf-8") as f:
 // place, the left MFD's glass a face of its own (its own copy of the
 // texture, gr\ah64d\mfd_l.paa) for the gunner's sight's picture (pipScreen),
 // the right MFD the moving map (mapScreen, on apach_kokpit2). True if made.
+void MatchStockWinding(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods,
+                       const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& stock, const char* label);
 // (the Longbow's hit boxes, memory "gpc_<name>": its points, for the D too)
 std::vector<std::pair<std::string, std::vector<Poseidon::Asset::Formats::MLOD::WriterLod::Point>>> GAh64HitBoxes;
 bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* outName = "gr_ah64d",
@@ -10876,6 +10878,13 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
             {
                 merged.push_back(lod);
             }
+        }
+        // (the A's, from a blend imported from the stock model: its faces turned
+        // to the stock's winding and their normals with it, here, on the LODs it
+        // is built from; Yev 11-26, it was still inside out)
+        if (!dPanel)
+        {
+            MatchStockWinding(merged, lods, outName);
         }
         for (auto& lod : lods)
         {
@@ -15062,10 +15071,8 @@ bool BuildAh64a(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
 {
     // (its faces made to match the stock Apache's winding, normals with them:
     // turned round by name it came out mostly inside out; Yev 11-26)
-    GMatchStockWinding = true;
     const bool edited = !GModelFolder.empty() && fs::exists(GModelFolder / "apac.blend") &&
                         BuildEditedVehicle(cwaDir, data3d, staging, "apac.blend", "Apac.pbo", "apac", "gr_ah64a", "AH-64A", {}, false);
-    GMatchStockWinding = false;
     if (edited)
     {
         const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod> outside = GLastEditedLods;
