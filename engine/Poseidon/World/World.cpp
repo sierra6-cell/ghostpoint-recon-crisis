@@ -362,12 +362,36 @@ void World::DrawScreenRain(Object* camInsideVehicle)
         eyeWet = std::max(0.0f, eyeWet - dt / 2.5f);
     else
         eyeWet = std::max(0.0f, eyeWet - dt / 25.0f);
+    static float travelFront = 0, travelSide = 0;
     if (inVehicle)
     {
         f.glass = glassWet;
-        // (down under its own weight; pushed up the screen at speed, and aside)
-        f.flow[0] = std::clamp(-side * 0.02f, -0.8f, 0.8f);
-        f.flow[1] = std::clamp(-0.22f + std::max(fwd, 0.0f) * 0.03f, -0.4f, 1.5f);
+        // (the drops sit on the vehicle's glass: where the camera looks in the
+        // vehicle's own frame, so turning the head doesn't move them)
+        const Vector3 vx = camInsideVehicle->DirectionAside(), vy = camInsideVehicle->DirectionUp(),
+                      vz = camInsideVehicle->Direction();
+        const Vector3 v = camInsideVehicle->ObjectSpeed();
+        const float vFwd = v.DotProduct(vz), vSide = v.DotProduct(vx);
+        auto toVehicle = [&](Vector3Par w, float out[3])
+        {
+            out[0] = w.DotProduct(vx);
+            out[1] = w.DotProduct(vy);
+            out[2] = w.DotProduct(vz);
+        };
+        toVehicle(cam->DirectionAside(), f.camAside);
+        toVehicle(cam->DirectionUp(), f.camUp);
+        toVehicle(cam->Direction(), f.camFwd);
+        f.tanX = cam->Left();
+        f.tanY = cam->Top();
+        f.vehicleFrame = f.tanX > 0.01f && f.tanY > 0.01f;
+        // (on the windscreen: down under its own weight, pushed up at speed, and
+        // aside; on the side and back windows just down)
+        f.flow[0] = std::clamp(-vSide * 0.02f, -0.8f, 0.8f);
+        f.flow[1] = std::clamp(-0.22f + std::max(vFwd, 0.0f) * 0.03f, -0.4f, 1.5f);
+        travelFront = std::fmod(travelFront + dt * std::hypot(f.flow[0], f.flow[1]), 1000.0f);
+        travelSide = std::fmod(travelSide + dt * 0.22f, 1000.0f);
+        f.travelFront = travelFront;
+        f.travelSide = travelSide;
         f.speed = speed;
         f.coverHeight = 5.0f; // (above the vehicle's own roof)
     }

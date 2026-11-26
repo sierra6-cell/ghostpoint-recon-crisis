@@ -44,6 +44,9 @@ uniform vec4 uCover;  // 1 = on, depth bias, height above the camera to test (m)
 uniform vec4 uRain;   // amount 0..1, time (s), aspect, mode (0 the eye, 1 glass)
 uniform vec4 uFlow;   // the way the drops run (screen heights a second), streak 0..1
 uniform vec2 uTexel;
+uniform mat3 uCamToVeh; // the camera's aside, up, forward in the vehicle's frame
+uniform vec4 uView;     // the view's half-width and half-height (tangents), 0, 1 = drops sit on the vehicle
+uniform vec4 uTravel;   // how far the runs have gone: on the windscreen, on the other windows
 out vec4 fragColor;
 
 float h1(vec2 p) {
@@ -70,7 +73,7 @@ vec3 Beads(vec2 q, float t, float amount, float scale, float rMin, float rMax) {
 }
 // drops running down (or back at speed): an oval head and a thin wet trail of
 // small beads behind it
-vec3 Runs(vec2 q, float t, float amount, vec2 flow) {
+vec3 Runs(vec2 q, float travel, float amount, vec2 flow) {
     float speed = max(length(flow), 0.02);
     vec2 dy = flow / speed;
     vec2 dx = vec2(-dy.y, dy.x);
@@ -80,7 +83,7 @@ vec3 Runs(vec2 q, float t, float amount, vec2 flow) {
     float col = floor(g.x);
     float hc = h1(vec2(col, 5.0));
     if (hc > amount * 0.75) return vec3(0.0);
-    float yy = g.y - t * speed * (0.5 + hc) * 1.4 / stretch;
+    float yy = g.y - travel * (0.5 + hc) * 1.4 / stretch;
     float cid = floor(yy);
     float hr = h1(vec2(col, cid));
     if (hr > 0.55) return vec3(0.0);
@@ -164,8 +167,25 @@ void main() {
     vec3 b, rn = vec3(0.0);
     float bend;
     if (glass) {
-        b = Beads(q, t, a, 26.0, 0.08, 0.26) + Beads(q * 1.9 + 3.3, t + 5.0, a * 0.9, 26.0, 0.1, 0.3) * 0.8;
-        rn = Runs(q, t, a, uFlow.xy);
+        // (on the vehicle's glass: laid out by where the view looks in the
+        // vehicle's frame, its heading and pitch, so they stay put on the glass
+        // as the head turns; the windscreen's run up at speed, the side and back
+        // windows' only down)
+        vec2 qg = q;
+        float front = 1.0;
+        vec2 trv = vec2(t * max(length(uFlow.xy), 0.02), t * 0.22);
+        if (uView.w > 0.5) {
+            vec2 ndc = vUV * 2.0 - 1.0;
+            vec3 rv = normalize(uCamToVeh * vec3(ndc.x * uView.x, ndc.y * uView.y, 1.0));
+            float yaw = atan(rv.x, rv.z);
+            qg = vec2(yaw, asin(clamp(rv.y, -1.0, 1.0)));
+            front = 1.0 - smoothstep(0.7, 1.0, abs(yaw));
+            trv = uTravel.xy;
+        }
+        b = Beads(qg, t, a, 26.0, 0.08, 0.26) + Beads(qg * 1.9 + 3.3, t + 5.0, a * 0.9, 26.0, 0.1, 0.3) * 0.8;
+        vec3 rf = front > 0.0 ? Runs(qg, trv.x, a, uFlow.xy) : vec3(0.0);
+        vec3 rs = front < 1.0 ? Runs(qg + vec2(7.3, 0.0), trv.y, a, vec2(0.0, -0.22)) : vec3(0.0);
+        rn = rf * front + rs * (1.0 - front);
         bend = 0.010;
     } else {
         // the eye: small uneven drops that soon run down, out of focus, towards the edges
@@ -205,7 +225,8 @@ struct ScreenRainGL
     GLuint fbo = 0, tex = 0;
     int w = 0, h = 0;
     bool failed = false;
-    GLint locCoverVP = -1, locCover = -1, locRain = -1, locFlow = -1, locTexel = -1;
+    GLint locCoverVP = -1, locCover = -1, locRain = -1, locFlow = -1, locTexel = -1, locCamToVeh = -1, locView = -1,
+          locTravel = -1;
 } s_screenRain;
 
 GLuint CompileScreenRain(GLenum type, const char* src, const char* name)
@@ -274,6 +295,9 @@ bool EnsureScreenRain(void* context, int w, int h)
         s.locRain = glGetUniformLocation(p, "uRain");
         s.locFlow = glGetUniformLocation(p, "uFlow");
         s.locTexel = glGetUniformLocation(p, "uTexel");
+        s.locCamToVeh = glGetUniformLocation(p, "uCamToVeh");
+        s.locView = glGetUniformLocation(p, "uView");
+        s.locTravel = glGetUniformLocation(p, "uTravel");
         glGenVertexArrays(1, &s.vao);
     }
     if (!s.fbo || s.w != w || s.h != h)
@@ -361,6 +385,11 @@ void EngineGL33::ApplyScreenRain(const ScreenRainFrame& frame)
                 static_cast<float>(w) / static_cast<float>(h), glass ? 1.0f : 0.0f);
     glUniform4f(s.locFlow, frame.flow[0], frame.flow[1], std::clamp(frame.speed / 30.0f, 0.0f, 1.0f), 0);
     glUniform2f(s.locTexel, 1.0f / w, 1.0f / h);
+    const float camToVeh[9] = {frame.camAside[0], frame.camAside[1], frame.camAside[2], frame.camUp[0], frame.camUp[1],
+                               frame.camUp[2],    frame.camFwd[0],   frame.camFwd[1],   frame.camFwd[2]};
+    glUniformMatrix3fv(s.locCamToVeh, 1, GL_FALSE, camToVeh);
+    glUniform4f(s.locView, frame.tanX, frame.tanY, 0, glass && frame.vehicleFrame ? 1.0f : 0.0f);
+    glUniform4f(s.locTravel, frame.travelFront, frame.travelSide, 0, 0);
     glActiveTexture(GL_TEXTURE0);
     glBindSampler(0, 0);
     glBindTexture(GL_TEXTURE_2D, s.tex);

@@ -237,6 +237,10 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
     static std::vector<float> s_rainVerts, s_rainAlphaVerts;
     static std::vector<Engine::ShadowCasterBatch> s_rainBatches;
     static std::unordered_map<Texture*, std::vector<float>> s_rainAlphaByTex;
+    // (and soldiers and vehicles on their own: they keep the falling drops off,
+    // out of a cab and from under a truck, but don't dry the ground)
+    static std::vector<float> s_rainMovingVerts;
+    s_rainMovingVerts.clear();
     s_rainVerts.clear();
     s_rainAlphaVerts.clear();
     s_rainBatches.clear();
@@ -354,7 +358,13 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
         }
         else
         {
+            const size_t before = smVerts.size();
             collectShape(s, fb);
+            if (rainCover && oi->object->Position().DistanceXZ2(camPos) < Square(92.0f))
+            {
+                s_rainMovingVerts.insert(s_rainMovingVerts.end(), smVerts.begin() + static_cast<std::ptrdiff_t>(before),
+                                         smVerts.end());
+            }
         }
 
         // Proxies (the soldier's weapon, vehicle crew, ...) cast from their
@@ -552,7 +562,10 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
         rainSet.alphaVertexCount = static_cast<int>(s_rainAlphaVerts.size() / 5);
         rainSet.alphaBatches = s_rainBatches.data();
         rainSet.alphaBatchCount = static_cast<int>(s_rainBatches.size());
-        GEngine->RenderRainCover(rainSet);
+        Engine::ShadowCasterSet movingSet;
+        movingSet.solidXYZ = s_rainMovingVerts.data();
+        movingSet.solidVertexCount = static_cast<int>(s_rainMovingVerts.size() / 3);
+        GEngine->RenderRainCover(rainSet, movingSet);
     }
 }
 

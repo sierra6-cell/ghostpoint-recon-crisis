@@ -675,7 +675,8 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
         const bool pip = tex && _pipScreen && tex == _pipScreen && _pipTex;
         const bool map = tex && _mapScreen && tex == _mapScreen && _mapOutTex;
         const float none[4] = {2, 2, 2, 2};
-        const float lit[4] = {pip || map ? 1.0f : 0.0f, 1.0f, 0, 0};
+        // (z: the cockpit pass, whose glass has ApplyScreenRain's drops, not the window's own)
+        const float lit[4] = {pip || map ? 1.0f : 0.0f, 1.0f, _cockpitPass ? 1.0f : 0.0f, 0};
         auto ordered = [](const float* r, float* out)
         {
             out[0] = std::min(r[0], r[2]), out[2] = std::max(r[0], r[2]);

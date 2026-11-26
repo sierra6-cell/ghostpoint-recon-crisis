@@ -3,6 +3,7 @@
 
 #include <glad/gl.h>
 
+#include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Graphics/Core/GLClear.hpp>
 #include <Poseidon/Graphics/Core/GLCullState.hpp>
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
@@ -552,6 +553,9 @@ namespace Poseidon
 bool GpRainWanted();
 void GpRainFallDirection(float out3[3]);
 void GpSetRainCover(const float* vp16, float bias, bool on);
+bool GpUpdateWetMap(void* context, GLuint coverTex, GLuint coverCmpSampler, const float* coverVP, float bias,
+                    const float* cam3, float rainNow, float gameTime);
+float GpRainNow();
 } // namespace Poseidon
 
 namespace
@@ -626,7 +630,7 @@ bool EngineGL33::WantRainCover() const
     return !off && _glContext && Poseidon::GpRainWanted();
 }
 
-void EngineGL33::RenderRainCover(const ShadowCasterSet& casters)
+void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCasterSet& moving)
 {
     // 128 m square round the camera, 1024 texels (12.5 cm), 200 m above and below
     constexpr int kRes = 1024;
@@ -714,6 +718,25 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters)
             glDrawArrays(GL_TRIANGLES, src.firstVertex, src.vertexCount);
         }
     }
+    // what stands still is in: the wet map from it (how wet the ground has got),
+    // then soldiers and vehicles over it, for the drops alone
+    const float bias = 0.25f / kDepth;
+    Poseidon::GpUpdateWetMap(_glContext, s_rainTex, s_rainCmpSampler, vp, bias, _frameState.cameraPos,
+                             Poseidon::GpRainNow(), Glob.time.toFloat());
+    if (moving.solidXYZ && moving.solidVertexCount >= 3)
+    {
+        glBindFramebuffer(GL_FRAMEBUFFER, s_rainFbo);
+        glViewport(0, 0, kRes, kRes);
+        Poseidon::render::depthstencil::Normal(/*hasStencil*/ false);
+        Poseidon::render::cull::None();
+        glUseProgram(s_prog);
+        glUniformMatrix4fv(s_locVP, 1, GL_FALSE, vp);
+        GL33Bind::Vao(s_vao);
+        glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(moving.solidVertexCount) * 3 * sizeof(float),
+                     moving.solidXYZ, GL_DYNAMIC_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, moving.solidVertexCount);
+    }
     // GPDBG_RAINCOVER: once every 2 s or so, what lies above the camera in the map
     // (depth 0..1, the camera itself at 0.5; under 0.5 - bias = under cover)
     static const bool dbgCover = std::getenv("GPDBG_RAINCOVER") != nullptr;
@@ -752,8 +775,9 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters)
                 }
             ::PNGWriter::WritePNG(png, kRes, kRes, 1, gray.data());
         }
-        LOG_INFO(Graphics, "GPDBG raincover: solid {} verts, alpha {} verts in {} batches; above camera {:.4f} (min {:.4f}, {:.1f} m up), {}/25 texels covered; fall {:.2f} {:.2f} {:.2f}",
-                 haveSolid ? casters.solidVertexCount : 0, haveAlpha ? casters.alphaVertexCount : 0,
+        LOG_INFO(Graphics, "GPDBG raincover: solid {} verts (+{} moving), alpha {} verts in {} batches; above camera {:.4f} (min {:.4f}, {:.1f} m up), {}/25 texels covered; fall {:.2f} {:.2f} {:.2f}",
+                 haveSolid ? casters.solidVertexCount : 0, moving.solidXYZ ? moving.solidVertexCount : 0,
+                 haveAlpha ? casters.alphaVertexCount : 0,
                  haveAlpha ? casters.alphaBatchCount : 0, d[12], lo, (0.5f - lo) * kDepth, covered, f[0], f[1], f[2]);
     }
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFBO));
@@ -771,5 +795,5 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters)
     GL33Bind::Invalidate();
     InvalidatePipelineCache();
     // (a surface counts as under cover 25 cm below what is above it)
-    Poseidon::GpSetRainCover(vp, 0.25f / kDepth, true);
+    Poseidon::GpSetRainCover(vp, bias, true);
 }

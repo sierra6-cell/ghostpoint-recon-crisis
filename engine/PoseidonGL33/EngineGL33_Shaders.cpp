@@ -278,6 +278,7 @@ void main() {
 #define GP_WET_GLSL R"(
 uniform sampler2D rainCover; // unit 14
 uniform sampler2DShadow rainCoverCmp; // unit 15: the same, filtered and compared
+uniform sampler2D rainWetMap; // unit 7: how wet the ground has got so far (EngineGL33_WetMap.cpp)
 // (an integer hash of the float's bits: a fract() hash loses all its precision
 // at world coordinates in the tens of thousands, and every cell gets one value)
 float gpHash(vec2 p) {
@@ -321,6 +322,25 @@ float GpRainExposure(vec3 p, bool soft, out float occ) {
     }
     // (towards the map's edge: as in the open)
     return mix(1.0, e * 0.25, clamp(min(edge.x, edge.y) * 25.0, 0.0, 1.0));
+}
+// How wet the rain has made what lies low by now (0..1), from the wet map
+// round the camera (where the rain reached over the last minutes, only what
+// stands still keeping it off), rather than where it falls this moment: as
+// the wind turns, a dry patch fills in slowly and doesn't swing round with
+// it. Higher up (roofs, walls, a vehicle's top) by the rain now. p camera-
+// relative, wp world, q where to look (a little out from a wall).
+float GpWetHistory(vec3 p, vec3 wp, vec2 q, bool ground, float expoNow) {
+    if (skyRain2.w < 0.5) return expoNow;
+    vec2 a = abs(p.xz);
+    float inMap = 1.0 - smoothstep(52.0, 60.0, max(a.x, a.y));
+    if (inMap <= 0.0) return expoNow;
+    float low = 1.0;
+    if (!ground && skyTerr.y > 0.5) {
+        float hT = textureLod(terrHeight, (wp.xz * skyTerr.x + 0.5) / skyTerr.y, 0.0).r;
+        low = 1.0 - smoothstep(0.4, 1.5, wp.y - hT);
+    }
+    float m = texture(rainWetMap, q / 128.0).r;
+    return mix(expoNow, m, low * inMap);
 }
 // the rings the drops make on standing water: their slope (xz)
 vec2 GpRipples(vec2 w, float t) {
@@ -440,6 +460,44 @@ vec4 GpImpacts(vec2 w, float t, float rate) {
     }
     return o;
 }
+// Rain on a window seen from outside (the cockpit's own glass from inside has
+// ApplyScreenRain's): beads sitting on it and a few running down with a thin
+// wet trail. q: metres on the glass; down: which way is down in q; fw: a
+// pixel's size there (m). xy how a drop tilts the glass's normal (in the
+// down frame: across, down), z how much it covers.
+vec3 GpGlassDrops(vec2 q, vec2 down, float t, float amount, float fw) {
+    vec2 dy = down, dx = vec2(-dy.y, dy.x);
+    vec2 p = vec2(dot(q, dx), dot(q, dy)) / 0.03; // (3 cm cells)
+    vec3 o = vec3(0.0);
+    vec2 id = floor(p), f = fract(p) - 0.5;
+    float h = gpHash(id + 0.5);
+    if (h < amount) {
+        vec2 c = (vec2(gpHash(id + 3.1), gpHash(id + 7.7)) - 0.5) * 0.5;
+        float r = mix(0.12, 0.3, gpHash(id + 11.3));
+        vec2 d = f - c;
+        float m = smoothstep(r, r * 0.55, length(d));
+        o = vec3(d / r * m, m);
+    }
+    float col = floor(p.x * 0.5);
+    float hc = gpHash(vec2(col, 5.0));
+    if (hc < amount * 0.5) {
+        float yy = p.y * 0.12 - t * (0.25 + 0.5 * hc);
+        float cid = floor(yy), fy = fract(yy) - 0.5;
+        if (gpHash(vec2(col, cid)) < 0.5) {
+            float fx = (fract(p.x * 0.5) - 0.5 - (gpHash(vec2(col, cid + 0.3)) - 0.5) * 0.5 + 0.1 * sin(yy * 9.0 + hc * 6.0)) * 2.0;
+            vec2 hd = vec2(fx, (fy - 0.3) / 0.12);
+            float head = smoothstep(0.3, 0.18, length(hd * vec2(1.0, 0.8)));
+            float trail = smoothstep(0.07, 0.0, abs(fx)) * step(fy, 0.3) * smoothstep(-0.5, 0.3, fy) * 0.5;
+            float m = max(head, trail);
+            if (m > o.z) o = vec3((head >= trail ? hd / 0.3 : vec2(fx / 0.07, 0.0)) * m, m);
+        }
+    }
+    // (far: too small to see one by one, a fine wet sheen instead)
+    float keep = 1.0 - smoothstep(0.15, 0.4, fw / 0.03);
+    o.xy *= keep;
+    o.z = mix(amount * 0.15, o.z, keep);
+    return o;
+}
 vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cls, bool ground) {
     if (skyRain.x <= 0.002 && skyRain.y <= 0.002) return c;
     float dist = length(p);
@@ -450,8 +508,11 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     // (near: soft edges, streaks, ripples, lamps; further out only the cheap part)
     bool near = dist < 45.0;
     float occ;
-    float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05), dist < 25.0, occ);
+    // (grass and leaves, most of the overdraw: one filtered tap, and low down as the ground)
+    bool foliage = cls == 4 || cls == 5;
+    float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05), dist < 25.0 && !foliage, occ);
     float expoRain = expo; // (where drops really land)
+    expo = GpWetHistory(p, wp, wp.xz + (abs(up) < 0.6 ? nGeo.xz * 0.35 : vec2(0.0)), ground || cls == 4, expo);
     // (open ground in a house's lee still takes some wind-blown rain: drier, not dry)
     if (ground) expo = max(expo, 0.4 * smoothstep(2.0, 6.0, occ));
     if (expo <= 0.0) return c;
@@ -463,10 +524,9 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
         vec3 g0 = c * (1.0 - 0.3 * w0) + fogColor.rgb * fr * 0.08 * w0;
         // wet grass and leaves near by: water beads on the blades catch the sun
         // and the lamps in small broken glints
-        if ((cls == 4 || cls == 5) && dist < 40.0) {
-            vec3 cellP = floor(wp * 28.0);
-            float hb = gpHash(cellP.xz + cellP.y * 0.37);
-            float bead = smoothstep(0.78, 0.95, hb);
+        vec3 cellP = floor(wp * 28.0);
+        float bead = dist < 40.0 ? smoothstep(0.78, 0.95, gpHash(cellP.xz + cellP.y * 0.37)) : 0.0;
+        if (bead > 0.0) {
             vec3 v0 = normalize(-p);
             vec3 nb = normalize(nrm + vec3(gpHash(cellP.xz + 3.1) - 0.5, 0.2, gpHash(cellP.xz + 7.7) - 0.5) * 1.2);
             float sp = pow(max(dot(nb, normalize(normalize(vToSun) + v0)), 0.0), 40.0) * sunVis;
@@ -521,7 +581,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     // (a thin film keeps the ground's relief, so wet stones and ruts catch the light
     // unevenly; only standing water lies flat)
     vec3 nW = normalize(mix(nrm, nGeo, min(0.15 * wet + 0.95 * puddle, 1.0)));
-    float rip = skyRain.z * expo * clamp(1.0 - dist / 40.0, 0.0, 1.0);
+    float rip = skyRain.z * expoRain * clamp(1.0 - dist / 40.0, 0.0, 1.0);
     if (near && rip > 0.0 && up > 0.6) {
         vec2 g = GpRipples(wp.xz, skyWorld.z) * rip;
         nW = normalize(nW + vec3(g.x, 0.0, g.y) * (0.15 + 0.35 * puddle));
@@ -574,7 +634,7 @@ layout(std140) uniform SkyConstants {
     vec4 skyTherm2; // the air's temperature, the sun's (lagged: thick things), contrast, 1 = on
     mat4 skyRainVP; // the rain's cover map (unit 14): camera-relative world to its depth
     vec4 skyRain;   // how wet the world is 0..1, how full its puddles 0..1, rain falling now 0..1, 1 = cover map on
-    vec4 skyRain2;  // cover map depth bias (under cover past it), GPDBG_WETLAMP, walls' wetness (dries slower), 0
+    vec4 skyRain2;  // cover map depth bias (under cover past it), GPDBG_WETLAMP, walls' wetness (dries slower), 1 = wet map on (unit 7)
 };
 // How warm a surface looks through the FLIR (0..1, white hot) with no heat
 // of its own: from what it is made of (its texture's ThermalClass; the
@@ -1166,6 +1226,42 @@ void main() {
             vec3 refl = glassSun * (sunVis * glint) + vColor.rgb * (0.08 + fres * 0.6);
             r0.rgb += refl;
             r0.a = clamp(r0.a + dot(refl, vec3(0.33)), 0.0, 1.0); // seen on clear glass too
+            // rain on it (seen from outside; from the cockpit ApplyScreenRain's
+            // drops are on it): laid out in metres on the glass by its texture's
+            // own mapping, so they sit on it however the vehicle moves
+            float gDist = length(vWorldRel);
+            float gAmt = clamp(max(skyRain.z, skyRain.x * 0.6), 0.0, 1.0);
+            vec3 gdp = dFdx(vWorldRel), gdq = dFdy(vWorldRel);
+            vec2 gux = dFdx(vUV0), guy = dFdy(vUV0);
+            if (gAmt > 0.02 && screenLit.z < 0.5 && gDist < 70.0) {
+                float det = gux.x * guy.y - gux.y * guy.x;
+                if (abs(det) > 1e-12) {
+                    vec3 dPdu = (gdp * guy.y - gdq * gux.y) / det;
+                    vec3 dPdv = (gdq * gux.x - gdp * guy.x) / det;
+                    float su = length(dPdu), sv = length(dPdv);
+                    vec3 eu = dPdu / max(su, 1e-6), ev = dPdv / max(sv, 1e-6);
+                    vec2 dn = vec2(-eu.y, -ev.y);
+                    float occG;
+                    float gExpo = GpRainExposure(vWorldRel + nrm * 0.35, false, occG);
+                    if (length(dn) > 0.2 && gExpo > 0.02) {
+                        dn = normalize(dn);
+                        vec2 gq = vec2(vUV0.x * su, vUV0.y * sv);
+                        vec3 gd = GpGlassDrops(gq, dn, skyWorld.z, gAmt * gExpo, gDist * 0.0013);
+                        vec2 gx = vec2(-dn.y, dn.x);
+                        vec3 wdx = gx.x * eu + gx.y * ev, wdy = dn.x * eu + dn.y * ev;
+                        vec3 nD = normalize(nrm + (gd.x * wdx + gd.y * wdy) * 0.9);
+                        vec3 rD = reflect(-viewDir, nD);
+                        vec3 skyD = GpSkyColor(normalize(vec3(rD.x, max(rD.y, 0.03), rD.z)), fogColor.rgb);
+                        float frD = 0.04 + 0.96 * pow(1.0 - max(dot(nD, viewDir), 0.0), 5.0);
+                        float glD = pow(max(dot(nD, normalize(normalize(vToSun) + viewDir)), 0.0), 120.0) * 3.0;
+                        float rimD = smoothstep(0.5, 1.0, length(gd.xy));
+                        vec3 dropC = r0.rgb * (0.8 - 0.3 * rimD) + skyD * (0.2 + frD * 0.6) + glassSun * (sunVis * glD);
+                        float mD = gd.z * (1.0 - smoothstep(45.0, 70.0, gDist));
+                        r0.rgb = mix(r0.rgb, dropC, mD);
+                        r0.a = clamp(r0.a + mD * 0.35, 0.0, 1.0);
+                    }
+                }
+            }
         } else {
             float metal = bumpCtl.z * (1.0 - smoothstep(0.12, 0.35, sat)) * (1.0 - smoothstep(0.45, 0.8, mx));
             // (above 1, a broader sheen too: the M60 MG)
@@ -2114,11 +2210,31 @@ void GpSetRainCover(const float* vp16, float bias, bool on)
         glBufferSubData(GL_UNIFORM_BUFFER, 48 * sizeof(float), 16 * sizeof(float), vp16);
     const float flag = on ? 1.0f : 0.0f;
     glBufferSubData(GL_UNIFORM_BUFFER, 67 * sizeof(float), sizeof(float), &flag);
+    if (!on)
+    {
+        const float zero = 0.0f; // (no cover map: no wet map either)
+        glBufferSubData(GL_UNIFORM_BUFFER, 71 * sizeof(float), sizeof(float), &zero);
+    }
     // GPDBG_WETLAMP: wet surfaces show only the lamps' reflections (white) over how
     // many lamps their draw was given (green, 8 = full)
     static const float dbgLamp = std::getenv("GPDBG_WETLAMP") ? 1.0f : 0.0f;
     const float ctl2[2] = {bias, dbgLamp};
     glBufferSubData(GL_UNIFORM_BUFFER, 68 * sizeof(float), sizeof(ctl2), ctl2);
+}
+
+// the wet map (EngineGL33_WetMap.cpp) is there this frame, on unit 7
+void GpSetWetMapOn(bool on)
+{
+    if (!s_skyUBO)
+        return;
+    const float flag = on ? 1.0f : 0.0f;
+    glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+    glBufferSubData(GL_UNIFORM_BUFFER, 71 * sizeof(float), sizeof(float), &flag);
+}
+
+float GpRainNow()
+{
+    return s_gpRain.rainNow;
 }
 
 // for the rain's drops (EngineGL33_Rain.cpp): the cover map and how to read it
@@ -2194,6 +2310,9 @@ static void BindWaterSamplers(GLuint prog)
     const GLint coverCmp = glGetUniformLocation(prog, "rainCoverCmp");
     if (coverCmp >= 0)
         glUniform1i(coverCmp, 15);
+    const GLint wetMap = glGetUniformLocation(prog, "rainWetMap");
+    if (wetMap >= 0)
+        glUniform1i(wetMap, 7);
 }
 
 // Grass (EngineGL33_Grass.cpp): its own vertex shader with the lit pixel
@@ -3872,6 +3991,16 @@ int s_refrW = 0, s_refrH = 0;
 void* s_refrContext = nullptr;
 bool s_refrFailed = false;
 } // namespace
+
+namespace Poseidon
+{
+// the island's heights (unit 9) and the shaders' skyTerr constants, for the wet map
+GLuint GpTerrainHeights(const float*& params)
+{
+    params = s_terrParams;
+    return s_terrParams[1] > 0.5f ? s_terrHeightTex : 0;
+}
+} // namespace Poseidon
 
 // Before the first sea draw of a frame: copy what is drawn so far (the sea
 // floor, the beach, the sky) into a texture on unit 8, for the sea's

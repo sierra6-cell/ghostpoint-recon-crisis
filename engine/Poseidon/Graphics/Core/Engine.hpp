@@ -459,6 +459,15 @@ class Engine : public IGraphicsEngine
         float speed = 0;         // how fast the glass moves (m/s): drops streak
         float time = 0;          // (s)
         float coverHeight = 0.5; // above the camera, where the rain must reach for new drops (m)
+        // the glass's drops sit on the vehicle, not the screen: the camera's
+        // aside, up and forward in the vehicle's own frame, and the view's
+        // half-width and half-height (tangents); flow is then in the vehicle's
+        // frame too (the windscreen's), and how far the runs have gone so far
+        // on the windscreen and on the other windows (screen heights)
+        bool vehicleFrame = false;
+        float camAside[3] = {1, 0, 0}, camUp[3] = {0, 1, 0}, camFwd[3] = {0, 0, 1};
+        float tanX = 1, tanY = 0.75f;
+        float travelFront = 0, travelSide = 0;
     };
     virtual void ApplyScreenRain(const ScreenRainFrame& /*frame*/) {}
     /// The cockpit pass (Scene pass 3): its glass is marked for ApplyScreenRain.
@@ -1035,9 +1044,12 @@ class Engine : public IGraphicsEngine
     /// depth map round the camera, so what lies under a roof, a tree or a
     /// vehicle stays dry and no rain falls through roofs. WantRainCover: it is
     /// raining or the world is still wet (the caster pass runs for it even at
-    /// night without shadows).
+    /// night without shadows). `still`: what stands still (it also decides how
+    /// wet the ground has got); `moving`: soldiers and vehicles (solid only),
+    /// which keep the falling drops off (out of a cab, no splashes under a
+    /// truck) but don't dry the ground they pass over.
     virtual bool WantRainCover() const { return false; }
-    virtual void RenderRainCover(const ShadowCasterSet& /*casters*/) {}
+    virtual void RenderRainCover(const ShadowCasterSet& /*still*/, const ShadowCasterSet& /*moving*/) {}
     virtual void RenderShadowDepthScene(const float* /*lightVPs*/, const float* /*splitViewDist*/,
                                         const float* /*camFwd3*/, int /*numCascades*/, int /*omniCount*/, int /*res*/,
                                         const ShadowCasterSet& /*casters*/)

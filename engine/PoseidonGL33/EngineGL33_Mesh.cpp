@@ -152,8 +152,10 @@ void EngineGL33::PrepareMeshTLImpl(const FrameState& frame, const Matrix4& model
     }
     // FLIR: what is drawn, its heat
     const bool thermalOn = ThermalScene();
-    // (z: it stands still, so the rain may streak down it)
-    const float thermal[4] = {thermalOn ? _drawHeat : 0.0f, thermalOn ? 1.0f : 0.0f, _drawStatic ? 1.0f : 0.0f, 1.0f};
+    // (z: it stands still, so the rain may streak down it; not through the FLIR,
+    // where z = 1 means a sight's overlay drawn inverted)
+    const float thermal[4] = {thermalOn ? _drawHeat : 0.0f, thermalOn ? 1.0f : 0.0f,
+                              !thermalOn && _drawStatic ? 1.0f : 0.0f, 1.0f};
     if (memcmp(thermal, _psConstants.thermal, sizeof(thermal)) != 0)
     {
         memcpy(_psConstants.thermal, thermal, sizeof(thermal));
