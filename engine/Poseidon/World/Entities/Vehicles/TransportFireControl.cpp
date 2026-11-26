@@ -3526,14 +3526,14 @@ bool Transport::CanLase() const
 {
     // (the 1PZ-2 has no rangefinder: its range set by hand)
     // (nor have the BMPs' BPKs: their ranges set by hand on the dial)
-    // (nor has a mortar's: fire control 10)
+    // (nor has a mortar's: fire control 10; nor the 9P31's optical sight, 15)
     // (nor with the gunner's day sight shot away: the laser was in it)
     if (_sightHit[0] >= 1 && HasFireControl())
     {
         return false;
     }
     return (HasFireControl() && Type()->_fireControl != 5 && Type()->_fireControl != 8 && Type()->_fireControl != 14 &&
-            Type()->_fireControl != 10 && Type()->_fireControl != 12) ||
+            Type()->_fireControl != 10 && Type()->_fireControl != 12 && Type()->_fireControl != 15) ||
            Type()->_pilotSight == 3;
 }
 

@@ -10956,6 +10956,105 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
         }
         std::cout << "AH-64D: " << outName << ", " << boxes << " of the user's hit boxes in its memory" << std::endl;
     }
+    // (the Longbow: its sixteen Hellfires on four launchers, the outer ones the
+    // inner ones' copies 0.875 m further out (the blend's): the stock's eight
+    // proxies copied out there too, "hellfire_proxy.09"..".16", each drawn,
+    // fired and lost with its winglet on its own; the stock's eight drew only
+    // the inner launchers'; Yev 11-25)
+    if (outside && std::string(outName) == "gr_ah64d_lb")
+    {
+        int copied = 0;
+        for (auto& lod : lods)
+        {
+            if (lod.resolution >= 1000)
+            {
+                continue;
+            }
+            const std::vector<MLOD::WriterSelection> before = lod.selections;
+            // (the aircraft's middle: the eight proxies' middle across)
+            float sumX = 0;
+            int nX = 0;
+            for (const auto& s : before)
+            {
+                if (Lower(s.name).find("hellfire_proxy.") == std::string::npos)
+                {
+                    continue;
+                }
+                for (size_t p = 0; p < s.pointWeights.size() && p < lod.points.size(); p++)
+                {
+                    if (s.pointWeights[p] > 0)
+                    {
+                        sumX += lod.points[p].x;
+                        nX++;
+                    }
+                }
+            }
+            const float OuterLauncherMiddle = nX ? sumX / nX : 0.0f;
+            for (const auto& s : before)
+            {
+                const std::string low = Lower(s.name);
+                const size_t at = low.find("hellfire_proxy.");
+                if (low.rfind("proxy:", 0) != 0 || at == std::string::npos)
+                {
+                    continue;
+                }
+                const int n = std::atoi(low.c_str() + at + 15);
+                if (n < 1 || n > 8)
+                {
+                    continue;
+                }
+                for (size_t f = 0; f < s.faces.size() && f < lod.faces.size(); f++)
+                {
+                    if (!s.faces[f])
+                    {
+                        continue;
+                    }
+                    MLOD::WriterFace face = lod.faces[f];
+                    float cx = 0;
+                    for (const auto& v : face.vertices)
+                    {
+                        cx += lod.points[v.point].x / face.vertices.size();
+                    }
+                    const float out = cx < OuterLauncherMiddle ? -0.875f : 0.875f;
+                    const size_t first = lod.points.size();
+                    for (auto& v : face.vertices)
+                    {
+                        auto p = lod.points[v.point];
+                        p.x += out;
+                        v.point = static_cast<int>(lod.points.size());
+                        lod.points.push_back(p);
+                        v.normal = static_cast<int>(lod.normals.size());
+                        lod.normals.push_back({0, 1, 0});
+                    }
+                    lod.faces.push_back(face);
+                    char name[128];
+                    std::snprintf(name, sizeof(name), "%s%02d", s.name.substr(0, s.name.size() - (low.size() - at - 15)).c_str(),
+                                  n + 8);
+                    MLOD::WriterSelection copy;
+                    copy.name = name;
+                    lod.selections.push_back(copy);
+                    for (auto& other : lod.selections)
+                    {
+                        other.pointWeights.resize(lod.points.size(), 0.0f);
+                        other.faces.resize(lod.faces.size(), false);
+                    }
+                    if (!lod.mass.empty())
+                    {
+                        lod.mass.resize(lod.points.size(), 0.0f);
+                    }
+                    auto& mine = lod.selections.back();
+                    mine.faces.back() = true;
+                    for (size_t p = first; p < lod.points.size(); p++)
+                    {
+                        mine.pointWeights[p] = 1;
+                    }
+                    copied++;
+                    break;
+                }
+            }
+        }
+        std::cout << "AH-64D Longbow: " << copied << " Hellfire proxies copied onto the outer launchers" << std::endl;
+    }
     CentreUnderRotor(lods, "AH-64D");
     DropMakerLogo(lods);
     BuildWreckParts(outName, lods, data3d);

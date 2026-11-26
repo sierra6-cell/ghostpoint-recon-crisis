@@ -486,6 +486,48 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
                      _sightHit[0], _sightHit[3]);
         }
     }
+    // (tests: after GP_TEST_SHEDSTORE seconds, its stores shot off one a second,
+    // the missiles and rockets left logged each time)
+    if (const char* at = std::getenv("GP_TEST_SHEDSTORE"); at && GWorld->CameraOn() == this && Glob.time.toFloat() > std::atof(at))
+    {
+        static float next = 0;
+        if (Glob.time.toFloat() >= next)
+        {
+            next = Glob.time.toFloat() + 1;
+            const auto& parts = Type()->_wreckRotors;
+            for (size_t i = 0; i < parts.size() && i < 32; i++)
+            {
+                const char* n = static_cast<const char*>(parts[i].selection);
+                const bool store = parts[i].piece && (strstr(n, "wpn_pod") || strstr(n, "pod_") || strstr(n, "wpn_hardpoint") ||
+                                                      strstr(n, "weapon_pilon"));
+                if (!store || (_wreckShed & (1u << i)))
+                {
+                    continue;
+                }
+                std::string before;
+                for (int m = 0; m < NMagazines(); m++)
+                {
+                    if (const Magazine* mag = GetMagazine(m); mag && mag->_type)
+                    {
+                        before += std::string(" ") + static_cast<const char*>(mag->_type->GetName()) + "=" +
+                                  std::to_string(static_cast<int>(mag->_ammo));
+                    }
+                }
+                ShedPart(i);
+                std::string after;
+                for (int m = 0; m < NMagazines(); m++)
+                {
+                    if (const Magazine* mag = GetMagazine(m); mag && mag->_type)
+                    {
+                        after += std::string(" ") + static_cast<const char*>(mag->_type->GetName()) + "=" +
+                                 std::to_string(static_cast<int>(mag->_ammo));
+                    }
+                }
+                LOG_INFO(AI, "GP test: shed {}: before{} | after{}", n, before, after);
+                break;
+            }
+        }
+    }
 
     if (_rotorSpeed > 0)
     {
@@ -1545,6 +1587,29 @@ void Helicopter::LoseStoresOf(size_t piece)
         }
         return ids;
     };
+    // (tests: every proxy, where it is, and the parts' boxes)
+    if (std::getenv("GP_TEST_SHEDSTORE"))
+    {
+        static bool listed = false;
+        if (!listed)
+        {
+            listed = true;
+            for (int p = 0; p < first->NProxies(); p++)
+            {
+                const ProxyObject& proxy = first->Proxy(p);
+                const EntityType* type = proxy.obj ? proxy.obj->GetVehicleType() : nullptr;
+                const Vector3 at = proxy.obj ? proxy.obj->Position() : VZero;
+                LOG_INFO(AI, "GP test: proxy id {} sim {} at {:.2f} {:.2f} {:.2f}", proxy.id,
+                         type ? static_cast<const char*>(type->_simName) : "-", at.X(), at.Y(), at.Z());
+            }
+            for (size_t q = 0; q < parts.size() && q < 32; q++)
+            {
+                LOG_INFO(AI, "GP test: part {} piece {} box {:.2f} {:.2f} {:.2f} - {:.2f} {:.2f} {:.2f}",
+                         static_cast<const char*>(parts[q].selection), parts[q].piece, parts[q].lo.X(), parts[q].lo.Y(),
+                         parts[q].lo.Z(), parts[q].hi.X(), parts[q].hi.Y(), parts[q].hi.Z());
+            }
+        }
+    }
     const std::vector<int> ids = onPiece(piece);
     if (!ids.empty())
     {
@@ -1582,20 +1647,98 @@ void Helicopter::LoseStoresOf(size_t piece)
         }
         LOG_INFO(AI, "{}: {} lost with its {} missiles", (const char*)GetDebugName(),
                  (const char*)parts[piece].selection, static_cast<int>(ids.size()));
+    }
+    // the rockets: a rocket pod's (a pod with no missile on it) share of those
+    // left, or, on an aircraft whose pods are not parts of their own (the
+    // AH-64A's, hung under its winglets), a winglet's or pylon's share (the pods
+    // fired from in turn, each holding as many as the others still on: those
+    // left over the stores still on, this one with them; Yev 11-25)
+    // (missiles not drawn one by one, the Mi-24's and the AH-1's, theirs part of
+    // their launchers: those on the outermost pair of stores, the wingtip rails,
+    // the AH-1's outer TOW launchers; each its share of the missiles left over
+    // the launchers still on; Yev 11-25)
+    bool missileProxies = false;
+    for (int p = 0; p < first->NProxies() && !missileProxies; p++)
+    {
+        const EntityType* type = first->Proxy(p).obj ? first->Proxy(p).obj->GetVehicleType() : nullptr;
+        missileProxies = type && !strcmp(type->_simName, "maverickweapon");
+    }
+    auto isStorePiece = [&](size_t k) { return parts[k].piece && isStore(static_cast<const char*>(parts[k].selection)); };
+    float middle = 0, outer = 0;
+    int stores = 0;
+    for (size_t k = 0; k < parts.size() && k < 32; k++)
+    {
+        if (isStorePiece(k))
+        {
+            middle += (parts[k].lo.X() + parts[k].hi.X()) * 0.5f;
+            stores++;
+        }
+    }
+    middle = stores ? middle / stores : 0.0f;
+    for (size_t k = 0; k < parts.size() && k < 32; k++)
+    {
+        if (isStorePiece(k))
+        {
+            outer = std::max(outer, std::fabs((parts[k].lo.X() + parts[k].hi.X()) * 0.5f - middle));
+        }
+    }
+    auto isLauncher = [&](size_t k)
+    {
+        return !missileProxies && stores > 2 && isStorePiece(k) &&
+               std::fabs((parts[k].lo.X() + parts[k].hi.X()) * 0.5f - middle) > outer - 0.45f;
+    };
+    if (isLauncher(piece))
+    {
+        int launchers = 0;
+        for (size_t k = 0; k < parts.size() && k < 32; k++)
+        {
+            launchers += isLauncher(k) && (k == piece || !(_wreckShed & (1u << k))) ? 1 : 0;
+        }
+        for (int i = 0; i < NMagazines() && launchers > 0; i++)
+        {
+            Magazine* mag = GetMagazine(i);
+            const AmmoType* ammo =
+                mag && mag->_type && mag->_type->_modes.Size() > 0 ? mag->_type->_modes[0]->_ammo : nullptr;
+            if (!ammo || ammo->_simulation != AmmoShotMissile ||
+                !(ammo->maxControlRange >= 10 || ammo->irLock || ammo->laserLock))
+            {
+                continue;
+            }
+            const int share = (static_cast<int>(mag->_ammo) + launchers - 1) / launchers;
+            mag->_ammo = std::max(0, static_cast<int>(mag->_ammo) - share);
+            LOG_INFO(AI, "{}: {} lost with its {} missiles", (const char*)GetDebugName(),
+                     (const char*)parts[piece].selection, share);
+            break;
+        }
         return;
     }
-    if (!strstr(static_cast<const char*>(parts[piece].selection), "pod"))
+    auto isPod = [&](size_t k)
     {
-        return; // (a bare pylon)
+        return parts[k].piece && strstr(static_cast<const char*>(parts[k].selection), "pod") && onPiece(k).empty() &&
+               !isLauncher(k);
+    };
+    bool podParts = false;
+    for (size_t k = 0; k < parts.size() && k < 32; k++)
+    {
+        podParts = podParts || isPod(k);
     }
-    // a rocket pod: its share of the rockets left (the pods fired from in turn,
-    // each holding as many as the others still on: those left over the pods
-    // still on, this one with them; Yev 11-25)
+    auto carriesRockets = [&](size_t k)
+    {
+        if (!parts[k].piece)
+        {
+            return false;
+        }
+        const char* n = static_cast<const char*>(parts[k].selection);
+        return podParts ? isPod(k) : (strstr(n, "weapon_pilon") || strstr(n, "wpn_hardpoint"));
+    };
+    if (!carriesRockets(piece))
+    {
+        return;
+    }
     int pods = 0;
     for (size_t k = 0; k < parts.size() && k < 32; k++)
     {
-        if (parts[k].piece && strstr(static_cast<const char*>(parts[k].selection), "pod") && onPiece(k).empty() &&
-            (k == piece || !(_wreckShed & (1u << k))))
+        if (carriesRockets(k) && (k == piece || !(_wreckShed & (1u << k))))
         {
             pods++;
         }
