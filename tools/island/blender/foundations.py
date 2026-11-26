@@ -211,9 +211,10 @@ def _game_texture(mat, paths: dict | None = None) -> str:
 
 
 _OWN_FACES: list = []  # the building's unchanged faces (triangles, Blender world space), set per file
-ON_FACE = 0.003  # metres: a hand-made face this close to the plane of one of the model's own lies on it
-DUPLICATE = 0.01  # metres: two hand-made faces this close in one plane, overlapping, fight
-LIFT = 0.005  # metres: a face partly over another is moved this far off it, along its normal
+ON_FACE = 0.03  # metres: a hand-made face this close to the plane of one of the model's own lies on it
+# (Yev 2026-11-26: faces 1-3 cm apart still flicker at a distance, at the barns' and houses' bases)
+DUPLICATE = 0.03  # metres: two hand-made faces this close in one plane, overlapping, fight
+LIFT = 0.04  # metres: a face partly over another is moved this far off it, along its normal
 
 
 class _OwnFaces:

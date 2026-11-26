@@ -24,7 +24,8 @@ from .wrp import Island, WorldObject
 
 TEXTURE = r"data\beton_universal.pac"  # the stock hospital's concrete
 DEPTH = 6.0  # metres from the top down: enough for the steepest footprints, the rest is buried
-INSET = 0.05  # metres inside the ground floor outline, so the walls stand on its edge
+INSET = 0.12  # metres inside the ground floor outline, so the walls stand on it and its sides stay behind them
+TOP_DROP = 0.03  # metres: a generated block's top under the floor, never in the same plane as it
 MIN_GAP = 0.15  # a building whose ground falls less than this under it needs no foundation
 KEEP_RISE = 2.4  # the engine keeps a height up to 2.5 m above the ground point: stay under it
 DOOR_STEP = 0.6  # a door higher than this above the ground outside it is worth reporting
@@ -47,6 +48,10 @@ NO_BLOCK = {r"o\hous\domek_radnice.p3d"}
 # Generated steps moved for a model: (metres in towards the house, metres down), Yev
 # 2026-11-25 after seeing domek_zluty's steps at La Garenne
 STAIR_FIX = {r"o\hous\domek_zluty.p3d": (0.3, 0.5)}
+# A model that stands higher in game than its own centre says, by this much: moved down,
+# its hand-made foundation not (Yev 2026-11-26: dum_mesto_in floats a little above its
+# foundation, and above the ground where it has none)
+BUILDING_SHIFT = {r"data3d\dum_mesto_in.p3d": -0.15}
 # A generated block under a model moved this far down the slope (domek_zluty at La Garenne)
 BLOCK_DOWNSLOPE = {r"o\hous\domek_zluty.p3d": 0.2}
 
@@ -333,7 +338,7 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
         if base > limit:
             base = limit
             out.capped += 1
-        o.matrix[10] = base + fix + b.centre_y
+        o.matrix[10] = base + fix + b.centre_y + BUILDING_SHIFT.get(name, 0.0)
         out.sinking_after += max(ground) - base > 0.2
         path = model_path(name)
         file = path.rsplit("\\", 1)[-1]
@@ -363,10 +368,12 @@ def seat(island: Island, cls, catalogue: dict[str, Building], g: float, kept_bef
                                            f"{base - min(ground) - reach:.1f} m below its underside")
         if has_hand:
             reach = 0.0  # a full hand-made foundation goes wherever the ground falls at all: it is the design
-        if base - min(ground) > max(MIN_GAP, reach) and not (add_on and name in NO_BLOCK):
+        # a raised model (HEIGHT_FIX) stands that much higher off the ground: it needs its foundation
+        # on flat ground too (Yev 2026-11-26: the church by Bellerive's square had none)
+        if base - min(ground) + max(fix, 0.0) > max(MIN_GAP, reach) and not (add_on and name in NO_BLOCK):
             written.setdefault(path, b)
             m = list(o.matrix)
-            m[10] = hand_y if has_hand else base  # the foundation's origin is its top
+            m[10] = hand_y if has_hand else base - TOP_DROP  # the foundation's origin is its top
             shift = BLOCK_DOWNSLOPE.get(name, 0.0)
             if shift and not has_hand:
                 (hx, hz), (lx, lz) = (pts[ground.index(max(ground))], pts[ground.index(min(ground))])
