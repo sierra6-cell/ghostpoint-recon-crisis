@@ -381,6 +381,27 @@ vec3 GpLocalSpecular(vec3 p, vec3 n, vec3 v, float pm) {
 }
 // c: the lit colour so far; p camera-relative; nGeo the surface's own normal,
 // nrm with its relief; cls its ThermalClass; ground: terrain or a road
+// one family of rivulets along a world axis u: columns 18 cm apart, about half
+// of them running, 2-8 cm wide, broken along their length (tY), crawling down;
+// fw the pixel's width in u. When a rivulet is under ~3 pixels wide it fades to
+// its own average, so far walls get an even darkening and no shimmer.
+float GpRivulet(float u, float tY, float fw, float seed) {
+    const float CW = 0.18;
+    float col = floor(u / CW);
+    float fu = fract(u / CW) - 0.5;
+    float hc = gpHash(vec2(col, 5.1 + seed));
+    float hw = mix(0.06, 0.22, gpHash(vec2(col, 2.3 + seed)));
+    float off = (gpHash(vec2(col, 7.9 + seed)) - 0.5) * (0.9 - 2.0 * hw);
+    float along = gpNoise(vec2(col * 1.7 + 3.0 + seed, tY + hc * 20.0));
+    float on = step(hc, 0.5 + 0.2 * skyRain.x) * smoothstep(0.35, 0.55, along);
+    float line = 1.0 - smoothstep(hw * 0.55, hw, abs(fu - off));
+    float wPix = 2.0 * hw * CW / max(fw, 1e-5);
+    float aa = 1.0 - smoothstep(1.5, 4.0, wPix);
+    // (and the columns themselves under ~2 pixels: the whole family's average)
+    float avg = 0.6 * 2.0 * 0.14 * 0.55;
+    float lineAA = mix(line * on, hw * 1.6 * on, aa);
+    return mix(lineAA, avg, smoothstep(1.0, 0.4, CW / max(fw, 1e-5) * 0.25));
+}
 // the face's own normal (camera-relative world), from the screen-space change in
 // position; taken in uniform flow, before any branch. Zero when it can't tell.
 vec3 GpFaceNormal(vec3 p) {
@@ -411,7 +432,7 @@ vec4 GpImpacts(vec2 w, float t, float rate) {
         // (a crown of droplets, not a drawn circle: broken, uneven, soft)
         float ang = atan(d.y, d.x);
         float broken = smoothstep(-0.2, 0.6, sin(ang * 5.0 + h * 30.0) + 0.6 * sin(ang * 11.0 + h * 13.0));
-        float rim = smoothstep(0.014, 0.0, abs(dist - r * (0.9 + 0.2 * broken))) * k * k * (0.3 + 0.7 * broken);
+        float rim = smoothstep(0.013, 0.0, abs(dist - r * (0.9 + 0.2 * broken))) * k * k * (0.55 + 0.45 * broken);
         float inner = smoothstep(r, r * 0.4, dist) * k * (0.6 + 0.4 * smoothstep(0.3, 0.0, a));
         o.xy += d / max(dist, 1e-4) * rim * 0.8;
         o.z = max(o.z, rim);
@@ -444,33 +465,19 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     // (walls take the rain too: a soaked wall darkens all over, the streaks darker still)
     float facing = max(smoothstep(-0.3, 0.6, up), 0.5 * (1.0 - smoothstep(0.6, 0.9, abs(up))));
     float streak = 0.0, rivulet = 0.0;
-    // (the face's own normal from the screen: the vertex normal is smoothed round
-    // corners and may lean, which made streaks slant and their widths swell)
-    // (where the two disagree the screen's one straddles an edge: take the smooth one)
-    vec3 nF = dot(nFace, nFace) > 0.5 && abs(dot(nFace, nGeo)) > 0.8 ? nFace : nGeo;
-    if (abs(nF.y) < 0.3 && abs(nGeo.y) < 0.6 && dist < 120.0) {
-        vec2 side = normalize(vec2(-nF.z, nF.x) + vec2(1e-4, 0.0));
-        float u = dot(wp.xz, side);
+    if (abs(nGeo.y) < 0.35 && dist < 120.0) {
+        // (along the wall in the world's own x and z, weighted by which way the
+        // wall runs: the columns never depend on a per-pixel normal, so they
+        // stay straight down and steady; the smooth normal only weighs them)
+        vec2 side = normalize(vec2(-nGeo.z, nGeo.x) + vec2(1e-4, 0.0));
+        vec2 wgt = side * side;
         // (a pixel's width on the wall, about 1/1080 of a 70 degree view)
-        float fw = dist * 0.0013 / max(abs(dot(nF, p / max(dist, 1e-3))), 0.08);
-        // rivulets: columns 18 cm apart, about half of them running, 2-8 cm wide,
-        // broken along their length, crawling down
-        const float CW = 0.18;
-        float col = floor(u / CW);
-        float fu = fract(u / CW) - 0.5;
-        float hc = gpHash(vec2(col, 5.1));
-        float hw = mix(0.06, 0.22, gpHash(vec2(col, 2.3)));
-        float off = (gpHash(vec2(col, 7.9)) - 0.5) * (0.9 - 2.0 * hw);
-        float along = gpNoise(vec2(col * 1.7 + 3.0, wp.y * 0.45 + skyWorld.z * 0.06 + hc * 20.0));
-        float on = step(hc, 0.5 + 0.2 * skyRain.x) * smoothstep(0.35, 0.55, along);
-        float line = 1.0 - smoothstep(hw * 0.55, hw, abs(fu - off));
-        // (a pixel wider than the rivulet: its average instead, no shimmer)
-        float aa = smoothstep(hw * CW * 0.7, hw * CW * 2.0, fw);
-        // (thin lines are gone into the wall's average by 20 m; the face normal
-        // from the screen is noisy far off, so it isn't used there)
-        rivulet = mix(line, hw * 1.6, max(aa, smoothstep(18.0, 28.0, dist))) * on * (1.0 - smoothstep(22.0, 32.0, dist));
+        float fw = dist * 0.0013 / max(abs(dot(nGeo, p / max(dist, 1e-3))), 0.08);
+        float tY = wp.y * 0.45 + skyWorld.z * 0.06;
+        rivulet = wgt.x * GpRivulet(wp.x, tY, fw * abs(side.x), 0.0) + wgt.y * GpRivulet(wp.z, tY, fw * abs(side.y), 17.0);
+        rivulet *= 1.0 - smoothstep(40.0, 60.0, dist);
         // and broad damp runs under ledges and sills, long and straight down
-        float broad = gpNoise(vec2(u * 1.2, wp.y * 0.12 + 1.7));
+        float broad = wgt.x * gpNoise(vec2(wp.x * 1.2, wp.y * 0.12 + 1.7)) + wgt.y * gpNoise(vec2(wp.z * 1.2 + 5.0, wp.y * 0.12 + 1.7));
         streak = smoothstep(0.45, 0.8, broad) * (1.0 - smoothstep(80.0, 120.0, dist));
         streak = max(streak, rivulet) * (0.6 + 0.4 * skyRain.x);
     }
@@ -521,8 +528,8 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     if (dist < 22.0 && up > 0.7 && skyRain.z > 0.05) {
         vec4 im = GpImpacts(wp.xz, skyWorld.z, 0.35 + 0.6 * skyRain.z) * expo * (1.0 - smoothstep(12.0, 22.0, dist));
         vec3 skyUp = GpSkyColor(normalize(vec3(im.x, 1.0, im.y)), fogColor.rgb);
-        float onGrass = cls == 4 || cls == 8 ? 0.55 : 1.0; // (lost among the blades)
-        col = col * (1.0 - 0.4 * im.w * onGrass) + skyUp * (0.65 * im.z + 0.1 * im.w) * onGrass + spec * im.z * 0.6;
+        float onGrass = cls == 4 || cls == 8 ? 0.75 : 1.0; // (lost among the blades)
+        col = col * (1.0 - 0.45 * im.w * onGrass) + skyUp * (0.85 * im.z + 0.12 * im.w) * onGrass + spec * im.z * 0.7;
     }
     return col;
 }
@@ -1117,7 +1124,7 @@ void main() {
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m; or the sea floor)
     r0.rgb += vSpecColor.rgb * sunVis;
     // rain: wet where it falls (not the sea, glass, the FLIR, the pre-transformed queue)
-    vec3 faceN = GpFaceNormal(vWorldRel);
+    vec3 faceN = vec3(0.0);
     if (thermal.y < 0.5 && bumpCtl.z < 2.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0)
         r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), faceN, nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)),
                        bumpCtl.w > 0.0 && bumpCtl.w < 100.0);
@@ -1428,7 +1435,7 @@ void main() {
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m)
     r0.rgb += vSpecColor.rgb * sunVis; // (its alpha: the FLIR's hot spots)
     // rain: wet ground where it falls (not the sea)
-    vec3 faceN = GpFaceNormal(vWorldRel);
+    vec3 faceN = vec3(0.0);
     if (thermal.y < 0.5 && bumpCtl.z < 2.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0)
         r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), faceN, nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)), true);
     if (bumpCtl.z > 4.5) {
