@@ -104,8 +104,20 @@ def cmd_enlarge(args) -> int:
         if not args.no_military:
             from . import military
 
+            places = []  # the named places the campaign makes sites of, where they end up
+            if world_cls is not None and world_cls.get("Names") is not None:
+                from .enlarge import transform_point
+
+                for c in world_cls.get("Names").entries.values():
+                    pos = c.get("position") if isinstance(c, config.ConfigClass) else None
+                    if pos and len(pos) >= 2:
+                        places.append(transform_point(blocks, float(pos[0]), float(pos[1])))
+            if report.settle:
+                places += [(h.x, h.z) for h in report.settle.hamlets]
+                if report.settle.city is not None:
+                    places.append((report.settle.city.x, report.settle.city.z))
             print(military.militarise(big, _classifier(args), opt.catalogue, stock_models, touched | added,
-                                      opt.settle, args.grid).text())
+                                      opt.settle, args.grid, places).text())
     keep = None
     if args.catalogue and not args.no_foundations:
         from . import foundation

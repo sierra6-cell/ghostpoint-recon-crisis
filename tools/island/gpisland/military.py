@@ -50,6 +50,10 @@ BASE_REACH = 30.0  # metres round a base's buildings and towers that still count
 YARD_GAP = 3.0  # metres between garages in a row
 GATE_WIDTH = 10.0
 ACCESS = 120.0  # metres: a vehicle yard's gate this close to a road at most
+REPAIR = r"data3d\repair_center.p3d"
+OWN_SITE = 320.0  # metres: the campaign joins a repair shop within 300 m to a town or other site
+OTHER_POINTS = {"molo_beton", "helfenburk", "hospital"}  # the campaign's port, castle, hospital (and fuel stations)
+SHOP_FLAT = 0.6  # metres: the most the ground may fall under a repair shop (it gets no foundation)
 ROAD_HALF = 6.0  # metres: about half a road piece's width, where the way in meets it
 
 
@@ -330,8 +334,13 @@ def _yard(world: World, base: Base, roads: list[tuple[float, float]], garages: l
 
 
 def build_bases(island: Island, cls: Classifier, catalogue: dict[str, Building], bases: list[Base],
-                opt: SettleOptions, g: float, out: Militarised) -> None:
+                opt: SettleOptions, g: float, out: Militarised, places=()) -> None:
     world = World(island, catalogue, cls, g, opt)
+    repairs = [(o.x, o.z) for o in island.objects if o.name.lower() == REPAIR]
+    # the campaign's other strategic points join a site within 300 m too: keep shops off them
+    points = [(o.x, o.z) for o in island.objects if _base_name(o.name) in OTHER_POINTS
+              or _base_name(o.name).startswith("fuelstation")]
+    places = list(places)
     fence, tower, flats = catalogue.get(YARD_FENCE), catalogue.get(TOWER), catalogue.get(QUARTERS)
     with_tank, empty = (catalogue.get(m) for m in GARAGES)
     all_roads = [(o.x, o.z) for o in island.objects if cls.kind(o.name) == "road"]
@@ -361,15 +370,61 @@ def build_bases(island: Island, cls: Classifier, catalogue: dict[str, Building],
                     break
             line += (f"; officers' quarters (panelak) at {grid(done.x, done.z)} ({done.x:.0f}, {done.z:.0f})"
                      if done is not None else "; no room for officers' quarters")
+        shop = _repair_shop(world, base, roads, catalogue.get(REPAIR), places + points, repairs)
+        if shop is None:  # no room apart from the port or hospital beside it: one site with both
+            shop = _repair_shop(world, base, roads, catalogue.get(REPAIR), places, repairs)
+            shop = (shop + ", within 300 m of a port, hospital or fuel station: the campaign makes them one site"
+                    if shop else "no flat room for a repair shop")
+        line += "; " + shop
         out.built.append(line)
     island.objects[:] = [o for o in island.objects if id(o) not in world.gone] + world.new
 
 
+def _repair_shop(world: World, base: Base, roads, shop: Building | None, places, repairs: list) -> str | None:
+    """The base's repair shop: the campaign makes a military base of each (Campaign.cpp
+    AddStrategicPoints). On flat ground (it gets no foundation), with a clear way to the
+    road, and far enough from every named place and other shop that the campaign keeps
+    it a site of its own. `repairs` holds the island's shops and gets the new one."""
+    have = next(((x, z) for x, z in repairs if base.holds(x, z, 60.0)), None)
+    if have is not None:
+        return f"repair shop (stock) at {grid(*have)}"
+    if shop is None:
+        return "no repair shop model"
+    for d in (25.0, 40.0, 55.0, 70.0, 90.0, 110.0, 130.0, 150.0):
+        for step in range(24):
+            a = step * math.pi / 12
+            px, pz = base.x + d * math.sin(a), base.z + d * math.cos(a)
+            if any(math.hypot(px - x, pz - z) < OWN_SITE for x, z in list(places) + repairs):
+                continue
+            road = min(roads, key=lambda r: math.hypot(r[0] - px, r[1] - pz))
+            fx, fz = road[0] - px, road[1] - pz
+            n = math.hypot(fx, fz)
+            if n > ACCESS or n < shop.depth:
+                continue
+            heading = math.atan2(fx, fz)
+            ca, sa = math.cos(heading), math.sin(heading)
+            r = Rect(px, pz, shop.width / 2, shop.depth / 2, ca, sa)
+            hs = [world.island.surface_y(x, z, world.g) for x, z in r.corners() + [(px, pz)]]
+            if max(hs) - min(hs) > SHOP_FLAT:
+                continue
+            way = n - shop.depth / 2 - ROAD_HALF
+            if way > 1.0:
+                mx, mz = px + fx / n * (shop.depth / 2 + way / 2), pz + fz / n * (shop.depth / 2 + way / 2)
+                if world.hits(Rect(mx, mz, 2.5, way / 2, fz / n, fx / n)):
+                    continue
+            o = world.building(shop, px, pz, heading, margin=3.0)
+            if o is not None:
+                repairs.append((o.x, o.z))
+                return f"repair shop (campaign military base) at {grid(o.x, o.z)} ({o.x:.0f}, {o.z:.0f})"
+    return None
+
+
 def militarise(island: Island, cls: Classifier, catalogue: dict[str, Building], stock: dict[int, list[str]],
-               protect: set[int], opt: SettleOptions, g: float) -> Militarised:
+               protect: set[int], opt: SettleOptions, g: float, places=()) -> Militarised:
+    """places: the island's named places (x, z), which the campaign makes sites of."""
     out = Militarised()
     out.bases = find_bases(island, stock)
     demilitarise(island, cls, catalogue, out.bases, protect, out)
     relay_fences(island, cls, catalogue, out.bases, stock, protect, opt, g, out)
-    build_bases(island, cls, catalogue, out.bases, opt, g, out)
+    build_bases(island, cls, catalogue, out.bases, opt, g, out, places)
     return out
