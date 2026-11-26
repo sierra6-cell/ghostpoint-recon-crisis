@@ -302,11 +302,20 @@ float GpRainExposure(vec3 p, bool soft) {
     if (min(edge.x, edge.y) <= 0.0) return 1.0;
     float ts = 1.0 / float(textureSize(rainCover, 0).x);
     float e = 0.0;
+    float d0 = texture(rainCover, uv).r;
     if (!soft) {
-        e = c.z - skyRain2.x > texture(rainCover, uv).r ? 0.0 : 4.0;
-    } else for (int i = 0; i < 4; i++) {
-        vec2 o = vec2(float(i & 1), float(i >> 1)) - 0.5;
-        e += c.z - skyRain2.x > texture(rainCover, uv + o * ts * 1.5).r ? 0.0 : 1.0;
+        e = c.z - skyRain2.x > d0 ? 0.0 : 4.0;
+    } else {
+        // (the rain's shadow blurs with how far up the cover is: wind and splashes
+        // wet the edge of a house's dry strip, a roof right overhead stays sharp)
+        float occ = max(c.z - d0, 0.0) * 400.0;
+        float rad = clamp(1.5 + occ * 1.2, 1.5, 12.0) * ts;
+        float a0 = gpHash(floor(gl_FragCoord.xy)) * 6.2832;
+        for (int i = 0; i < 8; i++) {
+            float a = a0 + float(i) * 2.39996;
+            vec2 o = vec2(cos(a), sin(a)) * sqrt((float(i) + 0.5) / 8.0);
+            e += c.z - skyRain2.x > texture(rainCover, uv + o * rad).r ? 0.0 : 0.5;
+        }
     }
     // (towards the map's edge: as in the open)
     return mix(1.0, e * 0.25, clamp(min(edge.x, edge.y) * 25.0, 0.0, 1.0));
@@ -364,7 +373,7 @@ vec3 GpLocalSpecular(vec3 p, vec3 n, vec3 v, float pm) {
         float b = length(dl - side * a);
         float sh = mix(0.07, 0.02, pm), sv = mix(0.55, 0.15, pm);
         float lobe = exp(-(a * a) / (sh * sh) - (b * b) / (sv * sv));
-        sum += ll.lightDiffuse[i].rgb * (lobe * mix(0.9, 1.6, pm) * atten * cone);
+        sum += ll.lightDiffuse[i].rgb * (lobe * mix(3.0, 4.5, pm) * atten * cone);
     }
     return sum;
 }

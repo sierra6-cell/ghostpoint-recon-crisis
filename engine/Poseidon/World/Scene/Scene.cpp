@@ -336,6 +336,9 @@ const LightList& Scene::SelectLights(Vector3Par pos, float radius, LightList& wo
     // select only the nearest lights to make lighting faster
     // (by day only the flashes and fires that still show then)
     const bool day = MainLight()->NightEffect() < 0.01;
+    // (a wet world shows a lamp in the road far beyond its pool of light: reach
+    // further then, so the road pieces between it and the eye get it too)
+    const float k = !day && GEngine && GEngine->WantRainCover() ? 0.006f : 0.02f;
     int i;
     for (i = 0; i < _aLights.Size(); i++)
     {
@@ -350,14 +353,14 @@ const LightList& Scene::SelectLights(Vector3Par pos, float radius, LightList& wo
         {
             float dist = dist2 * InvSqrt(dist2) - radius;
             saturateMax(dist, 0);
-            if (light->Brightness() > 0.02 * Square(dist))
+            if (light->Brightness() > k * Square(dist))
             {
                 work.Add(light);
             }
         }
         else
         {
-            if (light->Brightness() > 0.02 * dist2)
+            if (light->Brightness() > k * dist2)
             {
                 work.Add(light);
             }
