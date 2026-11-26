@@ -1755,14 +1755,23 @@ bool EntityAI::WhatShootResult(FireResult& result, const Target& target, int wea
 
     float targetInvArmor = target.type->GetInvArmor();
     float relStrength = aInfo->hit * targetInvArmor;
-    if (relStrength < 0.1)
+    // An aircraft: a heavy machine gun's or a cannon's hit anywhere on it tells
+    // (its rotor, tail, engines and crew take hits of their own), so it is fired
+    // at as if only a few metres across, and a weaker round counts. Sized by its
+    // whole geometry sphere (rotor disc and all), a 12.7 mm round (hit 13) came
+    // out as no damage at all against a helicopter of armor 50-100, and the
+    // static MGs and the M113 never even turned to one (Yev 11-26). (Rifles and
+    // light machine guns, hit under 12, as before.)
+    const bool aircraft = target.type->GetKind() == VAir && aInfo->hit >= 12;
+    if (relStrength < (aircraft ? 0.05f : 0.1f))
     {
 #if DIAG_SHOOT_RESULT
         LOG_DEBUG(AI, "    x: armor strength {:.4f}", relStrength);
 #endif
         return false;
     }
-    float changeDammage = Square(aInfo->hit) * targetInvArmor * Square(0.27f / tgtRadius);
+    const float hitRadius = aircraft ? floatMin(tgtRadius, 3.0f) : tgtRadius;
+    float changeDammage = Square(aInfo->hit) * targetInvArmor * Square(0.27f / hitRadius);
 
     if (changeDammage < 0.004)
     {
