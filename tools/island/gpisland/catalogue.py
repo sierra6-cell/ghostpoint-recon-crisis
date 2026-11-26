@@ -273,11 +273,15 @@ def load(path: str | Path) -> dict[str, Building]:
 HEIGHT_FIX = {
     r"o\hous\domek_radnice.p3d": -0.5,  # town hall
     r"o\hous\kostelin.p3d": 1.0,  # church
-    r"data3d\hospoda_mesto.p3d": 0.5,  # town hotel / bar
+    r"data3d\hospoda_mesto.p3d": 0.8,  # town hotel / bar (Yev 2026-11-26: still a bit low at 0.5)
     r"o\hous\domek_hospoda.p3d": 0.3,  # village pub
     r"o\hous\tovarna1.p3d": 1.0,  # factory: its ground floor doors were half buried
     r"data3d\garaz.p3d": -0.3,  # fire station garage row
     r"data3d\budova4_in.p3d": 0.3,  # barracks (Yev 2026-11-25: a bit too low)
+    # Yev 2026-11-26: a bit too low in game; raised rather than let the ground reach the door
+    r"o\hous\domek05.p3d": 0.3,
+    r"data3d\hospital.p3d": 0.3,
+    r"data3d\dum_mesto2.p3d": 0.3,
 }
 
 

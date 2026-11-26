@@ -56,7 +56,8 @@ OTHER_POINTS = {"molo_beton", "helfenburk", "hospital"}  # the campaign's port, 
 # A repair shop outside the bases becomes this civilian workshop, a quarter turned to fit
 # its footprint (Yev 2026-11-26: the one he put in Bellerive's industrial area; the
 # campaign makes a military base of every repair_center)
-CIVIL_SHOP = r"o\hous\hasic_zbroj.p3d"
+CAMO_WALL = r"data3d\zed2.p3d"
+CIVIL_SHOP =r"o\hous\hasic_zbroj.p3d"
 SHOP_FLAT = 0.6  # metres: the most the ground may fall under a repair shop (it gets no foundation)
 ROAD_HALF = 6.0  # metres: about half a road piece's width, where the way in meets it
 
@@ -89,6 +90,7 @@ class Militarised:
     fences_relaid: int = 0
     fence_panels: tuple[int, int] = (0, 0)  # military panels taken out, civilian ones laid
     gates_removed: list[str] = field(default_factory=list)
+    walls_turned: int = 0
     built: list[str] = field(default_factory=list)
     civil_shops: list[str] = field(default_factory=list)
 
@@ -99,6 +101,7 @@ class Militarised:
                  + (f", {sum(self.removed.values())} with nothing to fit their place taken out" if self.removed else "")
                  + f"; {self.fences_relaid} military fence runs re-laid as civilian ({self.fence_panels[0]} panels -> "
                  f"{self.fence_panels[1]}); {len(self.gates_removed)} lone farm gates taken out"]
+        lines[0] += f"; {self.walls_turned} camouflaged wall panels turned to face out of their base"
         if self.civil_shops:
             lines[0] += f"; repair shops outside the bases made a civilian workshop: {', '.join(self.civil_shops)}"
         lines += [f"  base {line}" for line in self.built]
@@ -439,4 +442,23 @@ def militarise(island: Island, cls: Classifier, catalogue: dict[str, Building], 
     demilitarise(island, cls, catalogue, out.bases, protect, out)
     relay_fences(island, cls, catalogue, out.bases, stock, protect, opt, g, out)
     build_bases(island, cls, catalogue, out.bases, opt, g, out, places)
+    out.walls_turned = face_out(island, out.bases)
     return out
+
+
+def face_out(island: Island, bases: list[Base]) -> int:
+    """Turn a base's camouflaged walls so the camouflage faces out (Yev 2026-11-26). zed2
+    has it on its -z side (plot_beton_02_side; +z is plain concrete); the stock bases have
+    them either way round. A panel turned half round stays in its place."""
+    turned = 0
+    for o in island.objects:
+        if o.name.lower() != CAMO_WALL:
+            continue
+        base = next((b for b in bases if b.holds(o.x, o.z, 80.0)), None)
+        if base is None:
+            continue
+        if o.matrix[6] * (o.x - base.x) + o.matrix[8] * (o.z - base.z) > 0:  # +z (plain) faces out
+            for k in (0, 2, 6, 8):
+                o.matrix[k] = -o.matrix[k]
+            turned += 1
+    return turned

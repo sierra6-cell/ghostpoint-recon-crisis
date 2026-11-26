@@ -1027,7 +1027,7 @@ class FoundationTests(unittest.TestCase):
         self.assertAlmostEqual(o.y, top + 0.02 + b.centre_y, places=3)
         self.assertEqual((out.buildings, out.with_foundation, out.sinking_after), (1, 1, 0))
         base = next(f for f in isl.objects if f.name.startswith(foundation.MOD_PATH))
-        self.assertAlmostEqual(base.y, top + 0.02, places=3)
+        self.assertAlmostEqual(base.y, top + 0.02 - foundation.TOP_DROP, places=3)  # just under the floor
         self.assertEqual((base.x, base.z), (o.x, o.z))
         self.assertIn(base.name, foundation.keep_list(isl, Classifier(), {b.model.lower(): b}))
 
