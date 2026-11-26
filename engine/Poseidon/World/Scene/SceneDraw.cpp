@@ -1785,9 +1785,11 @@ void Scene::DrawObjectsAndShadowsPass2()
             sunFactor = floatMax(sunFactor, _mainLight->MoonLevel() * 0.85f);
             sunFactor = floatMax(0.0f, floatMin(1.0f, sunFactor));
             GEngine->SetShadowMapSunFactor(sunFactor);
-            if (sunFactor > 0.01f)
+            // (in rain, or while the world is still wet, the casters also make the rain's cover map)
+            const bool rainCover = GEngine->WantRainCover();
+            if (sunFactor > 0.01f || rainCover)
             {
-                RenderShadowMapDepthPass(nDraw);
+                RenderShadowMapDepthPass(nDraw, sunFactor > 0.01f, rainCover);
             }
         }
 

@@ -13,6 +13,11 @@
 #include <cstdio>
 #include <cstdlib>
 
+namespace Poseidon
+{
+const float* GpRainCover(float& bias); // (EngineGL33_Shaders.cpp)
+}
+
 // Rain: falling drops round the camera instead of a picture scrolled over the
 // screen.
 //
@@ -38,6 +43,9 @@ uniform vec4 uBox;      // box side (m), box height (m), inner radius (m: the ne
 uniform vec4 uCentre;   // where the box is (camera-relative): round a lamp, or (0) round the camera
 uniform vec4 uLayer;    // seed, alpha, metres a pixel at 1 m, streak exposure (s)
 uniform vec4 uFall;     // the drops' velocity (m/s, world)
+uniform mat4 uCoverVP;  // the rain's cover map seen from the sky (unit 14)
+uniform vec4 uCover;    // 1 = on, depth bias
+uniform sampler2D rainCover;
 uniform vec4 uCamVel;   // the camera's (m/s)
 uniform vec4 uSunDir;   // the sun's light direction (towards the ground), w: sun on
 uniform vec4 uSunDif;
@@ -142,6 +150,13 @@ void main() {
         fade *= r * r;
     }
     if (fade <= 0.001) { hide(); return; }
+    // (no rain under a roof: the drop is below something the sky's view saw)
+    if (uCover.x > 0.5) {
+        vec4 cc = uCoverVP * vec4(rel, 1.0);
+        vec2 cuv = cc.xy * 0.5 + 0.5;
+        if (all(greaterThan(cuv, vec2(0.0))) && all(lessThan(cuv, vec2(1.0))) &&
+            cc.z - uCover.y > textureLod(rainCover, cuv, 0.0).r) { hide(); return; }
+    }
 
     // a streak along its motion as the eye sees it (against the camera's)
     vec3 v = vel - uCamVel.xyz;
@@ -198,7 +213,7 @@ struct RainGL
     GLuint prog = 0, vao = 0, vbo = 0;
     bool failed = false;
     GLint locProj = -1, locView = -1, locCam = -1, locBox = -1, locCentre = -1, locLayer = -1, locFall = -1, locCamVel = -1,
-          locSunDir = -1, locSunDif = -1, locAmb = -1, locFog = -1, locLocal = -1;
+          locSunDir = -1, locSunDif = -1, locAmb = -1, locFog = -1, locLocal = -1, locCoverVP = -1, locCover = -1;
 };
 RainGL s_rain;
 
@@ -299,6 +314,10 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
         s_rain.locCentre = glGetUniformLocation(p, "uCentre");
         s_rain.locLayer = glGetUniformLocation(p, "uLayer");
         s_rain.locFall = glGetUniformLocation(p, "uFall");
+        s_rain.locCoverVP = glGetUniformLocation(p, "uCoverVP");
+        s_rain.locCover = glGetUniformLocation(p, "uCover");
+        glUseProgram(p);
+        glUniform1i(glGetUniformLocation(p, "rainCover"), 14);
         s_rain.locCamVel = glGetUniformLocation(p, "uCamVel");
         s_rain.locSunDir = glGetUniformLocation(p, "uSunDir");
         s_rain.locSunDif = glGetUniformLocation(p, "uSunDif");
@@ -345,6 +364,13 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
                 std::fmod(frame.time, 900.0f));
     // drops fall at ~8 m/s and drift with most of the wind
     glUniform4f(s_rain.locFall, frame.wind[0] * 0.85f, -8.0f + frame.wind[1] * 0.5f, frame.wind[2] * 0.85f, 0);
+    {
+        float bias = 0;
+        const float* cover = Poseidon::GpRainCover(bias);
+        if (cover)
+            glUniformMatrix4fv(s_rain.locCoverVP, 1, GL_FALSE, cover);
+        glUniform4f(s_rain.locCover, cover ? 1.0f : 0.0f, bias, 0, 0);
+    }
     glUniform4f(s_rain.locCamVel, frame.cameraVelocity[0], frame.cameraVelocity[1], frame.cameraVelocity[2], 0);
     glUniform4f(s_rain.locSunDir, _frameState.sunDir[0], _frameState.sunDir[1], _frameState.sunDir[2],
                 _frameState.sunEnabled ? 1.0f : 0.0f);

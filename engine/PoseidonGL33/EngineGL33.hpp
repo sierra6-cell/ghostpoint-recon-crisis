@@ -790,6 +790,8 @@ class EngineGL33 : public Engine
     void RenderShadowDepthScene(const float* lightVPs, const float* splitViewDist, const float* camFwd3,
                                 int numCascades, int omniCount, int res, const ShadowCasterSet& casters) override;
     bool DumpShadowMap(const char* path) override;
+    bool WantRainCover() const override;
+    void RenderRainCover(const ShadowCasterSet& casters) override;
     bool ShadowMapCacheSelfTest() override;
     // Per-pass: bind the cascade depth-map array to unit 2 and upload the per-
     // cascade light-VPs + the shadow control vec4 so the lit shaders darken

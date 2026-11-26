@@ -1013,6 +1013,13 @@ class Engine : public IGraphicsEngine
     /// 3D-distance radius for the first `omniCount` omni tiers, a far eye-depth for
     /// the frustum tiers), and the camera forward (`camFwd3`, eye-depth select) —
     /// and keep the array + splits + forward + omniCount for the lit pass.
+    /// Rain: the same casters seen from the sky along the rain's fall, into a
+    /// depth map round the camera, so what lies under a roof, a tree or a
+    /// vehicle stays dry and no rain falls through roofs. WantRainCover: it is
+    /// raining or the world is still wet (the caster pass runs for it even at
+    /// night without shadows).
+    virtual bool WantRainCover() const { return false; }
+    virtual void RenderRainCover(const ShadowCasterSet& /*casters*/) {}
     virtual void RenderShadowDepthScene(const float* /*lightVPs*/, const float* /*splitViewDist*/,
                                         const float* /*camFwd3*/, int /*numCascades*/, int /*omniCount*/, int /*res*/,
                                         const ShadowCasterSet& /*casters*/)

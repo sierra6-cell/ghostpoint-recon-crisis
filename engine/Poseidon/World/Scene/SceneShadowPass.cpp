@@ -72,7 +72,7 @@ constexpr size_t kStaticCasterCacheCap = 1024;
 // Scene.cpp stays under the file-size limit.  Collects the visible casters
 // (solid + alpha-cutout per texture, camera-relative) plus their proxies, builds
 // the tiered omni+frustum cascades, and renders them.  Off by default.
-void Scene::RenderShadowMapDepthPass(int nDraw)
+void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
 {
     namespace sm = Poseidon::shadow;
     extern bool gPerfDumpShadowsOnce;
@@ -442,7 +442,15 @@ void Scene::RenderShadowMapDepthPass(int nDraw)
     casterSet.alphaVertexCount = static_cast<int>(smAlphaVerts.size() / 5);
     casterSet.alphaBatches = smAlphaBatches.data();
     casterSet.alphaBatchCount = static_cast<int>(smAlphaBatches.size());
-    GEngine->RenderShadowDepthScene(vps, cs.splitViewDist, camFwd, cs.count, cs.omniCount, smRes, casterSet);
+    if (sunShadows)
+    {
+        GEngine->RenderShadowDepthScene(vps, cs.splitViewDist, camFwd, cs.count, cs.omniCount, smRes, casterSet);
+    }
+    // the same casters from the sky: what the rain can't reach (dry under roofs)
+    if (rainCover)
+    {
+        GEngine->RenderRainCover(casterSet);
+    }
 }
 
 } // namespace Poseidon

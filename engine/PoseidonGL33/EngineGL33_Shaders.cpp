@@ -151,6 +151,9 @@ layout(std140) uniform SkyConstants {
     vec4 skyGrid;
     vec4 skyTherm;  // (as the pixel shaders': the block must match between stages)
     vec4 skyTherm2;
+    mat4 skyRainVP;
+    vec4 skyRain;
+    vec4 skyRain2;
 };
 uniform sampler2D terrHeight;    // unit 9
 uniform sampler2DArray oceanTex; // unit 12
@@ -267,6 +270,145 @@ void main() {
 }
 )";
 
+// Rain on the world (the lit object and ground shaders, after the sky's block
+// and their LocalLighting): wet surfaces darker and glossy, mirroring the sky,
+// the sun and the lamps; water running down walls in streaks; puddles on flat
+// ground and roads with rings where the drops land; all of it only where the
+// rain reaches (the cover map seen from the sky, unit 14).
+#define GP_WET_GLSL R"(
+uniform sampler2D rainCover; // unit 14
+float gpHash(vec2 p) {
+    p = fract(p * vec2(234.34, 435.345));
+    p += dot(p, p + 34.23);
+    return fract(p.x * p.y);
+}
+float gpNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(gpHash(i), gpHash(i + vec2(1.0, 0.0)), f.x),
+               mix(gpHash(i + vec2(0.0, 1.0)), gpHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// how much rain reaches p (camera-relative): 1 in the open, 0 under a roof
+float GpRainExposure(vec3 p) {
+    if (skyRain.w < 0.5) return 1.0;
+    vec4 c = skyRainVP * vec4(p, 1.0);
+    vec2 uv = c.xy * 0.5 + 0.5;
+    vec2 edge = min(uv, 1.0 - uv);
+    if (min(edge.x, edge.y) <= 0.0) return 1.0;
+    float ts = 1.0 / float(textureSize(rainCover, 0).x);
+    float e = 0.0;
+    for (int i = 0; i < 4; i++) {
+        vec2 o = vec2(float(i & 1), float(i >> 1)) - 0.5;
+        e += c.z - skyRain2.x > texture(rainCover, uv + o * ts * 1.5).r ? 0.0 : 1.0;
+    }
+    // (towards the map's edge: as in the open)
+    return mix(1.0, e * 0.25, clamp(min(edge.x, edge.y) * 25.0, 0.0, 1.0));
+}
+// the rings the drops make on standing water: their slope (xz)
+vec2 GpRipples(vec2 w, float t) {
+    vec2 g = vec2(0.0);
+    for (int layer = 0; layer < 2; layer++) {
+        vec2 q = w * 4.0 + float(layer) * vec2(0.37, 0.71);
+        vec2 cell = floor(q);
+        float h = gpHash(cell + float(layer) * 17.0);
+        vec2 c = cell + 0.3 + 0.4 * vec2(h, gpHash(cell + 7.31));
+        float age = fract(t * 0.9 + h * 7.0);
+        vec2 d = q - c;
+        float dist = length(d);
+        float r = age * 0.3;
+        float ring = sin((dist - r) * 40.0) * smoothstep(0.08, 0.0, abs(dist - r)) * (1.0 - age) * (1.0 - age);
+        g += d / max(dist, 1e-3) * ring;
+    }
+    return g;
+}
+// the lamps' highlights on a wet surface (seen far along a wet road, where the lamp would show in it)
+vec3 GpLocalSpecular(vec3 p, vec3 n, vec3 v, float e) {
+    const float MIN_INSIDE2 = 0.95677279;
+    const float MAX_INSIDE2 = 0.98063081;
+    vec3 sum = vec3(0.0);
+    int nLights = int(ll.lightCount.x);
+    for (int i = 0; i < 8; i++) {
+        if (i >= nLights) break;
+        vec3 toLight = ll.lightPos[i].xyz - p;
+        float size2 = dot(toLight, toLight);
+        float start2 = ll.lightPos[i].w * ll.lightPos[i].w;
+        float reach2 = start2 * 100.0;
+        if (size2 >= reach2) continue;
+        vec3 l = toLight * inversesqrt(max(size2, 1e-6));
+        float cone = 1.0;
+        float w = ll.localLightDir[i].w;
+        if (w > 0.5 && w < 1.5) {
+            float inside = -dot(l, ll.localLightDir[i].xyz);
+            if (inside <= 0.0) continue;
+            float c = clamp((inside * inside - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
+            cone = c * c * (3.0 - 2.0 * c);
+        }
+        float atten = sqrt(start2 / max(size2, start2)) * clamp(1.0 - size2 / reach2, 0.0, 1.0);
+        float nh = max(dot(n, normalize(l + v)), 0.0);
+        sum += ll.lightDiffuse[i].rgb * (pow(nh, e) * (e + 8.0) * 0.004 * atten * cone);
+    }
+    return sum;
+}
+// c: the lit colour so far; p camera-relative; nGeo the surface's own normal,
+// nrm with its relief; cls its ThermalClass; ground: terrain or a road
+vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool ground) {
+    if (skyRain.x <= 0.002 && skyRain.y <= 0.002) return c;
+    float dist = length(p);
+    if (dist > 900.0) return c;
+    vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
+    float up = nGeo.y;
+    // walls: sample the cover a little out from them, so an eave keeps the wall under it dry
+    float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05));
+    if (expo <= 0.0) return c;
+    // water runs down walls in dark streaks that crawl slowly down
+    float facing = smoothstep(-0.3, 0.6, up);
+    float streak = 0.0;
+    if (up < 0.6 && up > -0.5) {
+        vec2 side = normalize(vec2(-nGeo.z, nGeo.x) + vec2(1e-4, 0.0));
+        float u = dot(wp.xz, side);
+        float cols = gpNoise(vec2(u * 7.0, 3.1)) * 0.65 + gpNoise(vec2(u * 23.0, 9.7)) * 0.35;
+        float run = gpNoise(vec2(u * 7.0 + 11.0, wp.y * 0.9 + skyWorld.z * 0.05));
+        streak = smoothstep(0.42, 0.75, cols * 0.7 + run * 0.3) * (0.6 + 0.4 * skyRain.x);
+    }
+    float wet = skyRain.x * expo * max(facing, streak * 0.9);
+    // what it is made of: how dark and how glossy wetting makes it
+    float darkK = 0.45, glossK = 0.55;
+    if (cls == 1) { darkK = 0.55; glossK = 0.8; }          // asphalt
+    else if (cls == 2) { darkK = 0.4; glossK = 0.6; }      // stone
+    else if (cls == 3 || cls == 8) { darkK = 0.5; glossK = 0.45; } // soil, ground
+    else if (cls == 4) { darkK = 0.3; glossK = 0.3; }      // grass
+    else if (cls == 5) { darkK = 0.25; glossK = 0.35; }    // leaves
+    else if (cls == 6) { darkK = 0.45; glossK = 0.4; }     // wood
+    else if (cls == 7) { darkK = 0.1; glossK = 0.85; }     // sheet metal
+    else if (cls == 9) { darkK = 0.5; glossK = 0.15; }     // cloth
+    // puddles: flat ground and roads, in its hollows (a soft noise), filling with the rain
+    float puddle = 0.0;
+    if ((ground || cls == 1 || cls == 3 || cls == 8) && up > 0.94 && skyRain.y > 0.0) {
+        float m = gpNoise(wp.xz * 0.21) * 0.6 + gpNoise(wp.xz * 0.9 + 3.7) * 0.3 + gpNoise(wp.xz * 3.1) * 0.1;
+        float th = 1.0 - skyRain.y * 0.5;
+        puddle = smoothstep(th, th + 0.05, m) * expo * smoothstep(0.94, 0.985, up);
+    }
+    // the surface's normal under the water: rings where drops land (while it rains, near)
+    vec3 v = normalize(-p);
+    vec3 nW = normalize(mix(nrm, nGeo, 0.5 * wet));
+    float rip = skyRain.z * expo * clamp(1.0 - dist / 40.0, 0.0, 1.0);
+    if (rip > 0.0 && up > 0.6) {
+        vec2 g = GpRipples(wp.xz, skyWorld.z) * rip;
+        nW = normalize(nW + vec3(g.x, 0.0, g.y) * (0.15 + 0.35 * puddle));
+    }
+    vec3 nP = normalize(mix(nW, vec3(nW.x, 1.0, nW.z), puddle));
+    float gloss = max(wet * glossK, puddle);
+    float e = mix(60.0, 900.0, puddle);
+    float fres = 0.03 + 0.97 * pow(1.0 - max(dot(nP, v), 0.0), 5.0);
+    vec3 r = reflect(-v, nP);
+    vec3 sky = GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb);
+    vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006
+              + GpLocalSpecular(p, nP, v, e);
+    vec3 dark = c * (1.0 - darkK * wet) * (1.0 - 0.35 * puddle);
+    return dark + (sky * fres + spec) * gloss;
+}
+)"
+
 // The sky's colour, shared by the sky itself and the distant fog so the two
 // meet at the horizon: the scene's own horizon colour (sky texture, time of
 // day, weather, the goggles), a deeper blue overhead, a warm band round the
@@ -285,6 +427,9 @@ layout(std140) uniform SkyConstants {
     vec4 skyGrid;   // the near sea's grid: radius (m), 1 = drawn (the stock sea is left out inside it)
     vec4 skyTherm;  // the FLIR's day: sun on the ground now, heat stored since noon, clear night's chill, wet
     vec4 skyTherm2; // the air's temperature, the sun's (lagged: thick things), contrast, 1 = on
+    mat4 skyRainVP; // the rain's cover map (unit 14): camera-relative world to its depth
+    vec4 skyRain;   // how wet the world is 0..1, how full its puddles 0..1, rain falling now 0..1, 1 = cover map on
+    vec4 skyRain2;  // cover map depth bias (under cover past it), 0, 0, 0
 };
 // How warm a surface looks through the FLIR (0..1, white hot) with no heat
 // of its own: from what it is made of (its texture's ThermalClass; the
@@ -723,7 +868,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
 
 out vec4 fragColor;
 
-)" GP_SKY_GLSL R"(
+)" GP_SKY_GLSL GP_WET_GLSL R"(
 void main() {
     // how much of the sun reaches this pixel
     float sunVis = 1.0;
@@ -852,6 +997,10 @@ void main() {
     if (((bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0) || (bumpCtl.z > 4.5 && GpOffSeaLevel(vWorldRel))) && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m; or the sea floor)
     r0.rgb += vSpecColor.rgb * sunVis;
+    // rain: wet where it falls (not the sea, glass, the FLIR, the pre-transformed queue)
+    if (thermal.y < 0.5 && bumpCtl.z < 2.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0)
+        r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)),
+                       bumpCtl.w > 0.0 && bumpCtl.w < 100.0);
     // metal on guns: a sun glint and a sheen of the sky at grazing angles,
     // only where the texture is dark and grey (blued or parkerised steel,
     // black finish), not wood, paint or cloth; glass glints all over
@@ -1032,7 +1181,7 @@ vec3 LocalLighting(vec3 p, vec3 n) {
 
 out vec4 fragColor;
 
-)" GP_SKY_GLSL R"(
+)" GP_SKY_GLSL GP_WET_GLSL R"(
 void main() {
     // how much of the sun reaches this pixel
     float sunVis = 1.0;
@@ -1158,6 +1307,9 @@ void main() {
     if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m)
     r0.rgb += vSpecColor.rgb * sunVis; // (its alpha: the FLIR's hot spots)
+    // rain: wet ground where it falls (not the sea)
+    if (thermal.y < 0.5 && bumpCtl.z < 2.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0)
+        r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)), true);
     if (bumpCtl.z > 4.5) {
         // (near the camera the waves' own grid draws the sea: the stock sea's surface is left out there)
         bool grid = vNormal.z > 0.5;
@@ -1683,6 +1835,118 @@ static GLuint s_worldUBO = 0;
 static GLuint s_psUBO = 0;
 static GLuint s_skyUBO = 0; // SkyConstants (binding 3)
 
+// The world's wetness (skyRain): wets up over a minute or two of rain, dries
+// over ten minutes after it (faster in sunshine); puddles fill over a few
+// minutes of heavy rain and take much longer to dry. Game time, so paused
+// games and skipped time behave. GHOSTPOINT_WET=wet,puddles forces them,
+// GHOSTPOINT_NO_WET turns it all off.
+namespace
+{
+struct GpRainState
+{
+    float wet = 0, puddles = 0, rainNow = 0;
+    float lastTime = -1;
+    uint32_t coverFrame = 0;
+    bool coverOn = false;
+    float coverVP[16] = {};
+    float coverBias = 0;
+} s_gpRain;
+
+void GpUpdateWetness(float rain, float sunNow, float gameTime)
+{
+    static const bool off = std::getenv("GHOSTPOINT_NO_WET") != nullptr;
+    static float forceWet = -1, forcePuddles = -1;
+    static const bool forced = [] {
+        const char* e = std::getenv("GHOSTPOINT_WET");
+        if (!e)
+            return false;
+        float w = -1, p = -1;
+        if (std::sscanf(e, "%f,%f", &w, &p) < 1)
+            return false;
+        forceWet = std::clamp(w, 0.0f, 1.0f);
+        forcePuddles = p >= 0 ? std::clamp(p, 0.0f, 1.0f) : forceWet;
+        return true;
+    }();
+    GpRainState& g = s_gpRain;
+    g.rainNow = off ? 0.0f : std::clamp(rain, 0.0f, 1.0f);
+    if (off)
+    {
+        g.wet = g.puddles = 0;
+        return;
+    }
+    if (forced)
+    {
+        g.wet = forceWet;
+        g.puddles = forcePuddles;
+        return;
+    }
+    float dt = g.lastTime < 0 ? -1.0f : gameTime - g.lastTime;
+    g.lastTime = gameTime;
+    if (dt < 0 || dt > 600)
+    {
+        // (a mission starting, or time skipped: as wet as the rain has made it by now)
+        g.wet = g.rainNow > 0.15f ? std::min(1.0f, g.rainNow * 1.5f) : 0.0f;
+        g.puddles = g.rainNow > 0.4f ? g.rainNow : 0.0f;
+        return;
+    }
+    const float wetTarget = std::min(1.0f, g.rainNow * 1.6f);
+    if (g.rainNow > 0.05f && g.wet < wetTarget)
+        g.wet = std::min(wetTarget, g.wet + dt * (0.3f + g.rainNow) / 120.0f);
+    else if (g.rainNow < 0.05f)
+        g.wet = std::max(0.0f, g.wet - dt * (1.0f + 2.0f * sunNow) / 600.0f);
+    const float puddleTarget = std::clamp((g.rainNow - 0.25f) * 1.4f, 0.0f, 1.0f);
+    if (g.puddles < puddleTarget)
+        g.puddles = std::min(puddleTarget, g.puddles + dt * g.rainNow / 300.0f);
+    else if (g.rainNow < 0.2f)
+        g.puddles = std::max(0.0f, g.puddles - dt * (1.0f + sunNow) / 1800.0f);
+}
+} // namespace
+
+namespace Poseidon
+{
+bool GpRainWanted()
+{
+    return s_gpRain.wet > 0.001f || s_gpRain.puddles > 0.001f || s_gpRain.rainNow > 0.001f;
+}
+
+void GpRainFallDirection(float out3[3])
+{
+    // (the drops' own fall: EngineGL33_Rain's uFall)
+    const Vector3 wind = GLandscape ? GLandscape->GetWind() : Vector3(0, 0, 0);
+    float f[3] = {wind.X() * 0.85f, -8.0f + wind.Y() * 0.5f, wind.Z() * 0.85f};
+    const float l = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);
+    for (int i = 0; i < 3; i++)
+        out3[i] = f[i] / l;
+}
+
+void GpSetRainCover(const float* vp16, float bias, bool on)
+{
+    if (!s_skyUBO)
+        return;
+    s_gpRain.coverOn = on;
+    s_gpRain.coverFrame = GEngine ? GEngine->GetFrameCounter() : 0;
+    if (on && vp16)
+    {
+        std::memcpy(s_gpRain.coverVP, vp16, sizeof(s_gpRain.coverVP));
+        s_gpRain.coverBias = bias;
+    }
+    glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+    if (on && vp16)
+        glBufferSubData(GL_UNIFORM_BUFFER, 48 * sizeof(float), 16 * sizeof(float), vp16);
+    const float flag = on ? 1.0f : 0.0f;
+    glBufferSubData(GL_UNIFORM_BUFFER, 67 * sizeof(float), sizeof(float), &flag);
+    const float ctl2[4] = {bias, 0, 0, 0};
+    glBufferSubData(GL_UNIFORM_BUFFER, 68 * sizeof(float), sizeof(ctl2), ctl2);
+}
+
+// for the rain's drops (EngineGL33_Rain.cpp): the cover map and how to read it
+const float* GpRainCover(float& bias)
+{
+    bias = s_gpRain.coverBias;
+    return s_gpRain.coverOn ? s_gpRain.coverVP : nullptr;
+}
+} // namespace Poseidon
+
 void EngineGL33::FlushVSConstants()
 {
     if (!s_vsUBO)
@@ -1742,6 +2006,9 @@ static void BindWaterSamplers(GLuint prog)
     const GLint ocean = glGetUniformLocation(prog, "oceanTex");
     if (ocean >= 0)
         glUniform1i(ocean, 12);
+    const GLint cover = glGetUniformLocation(prog, "rainCover");
+    if (cover >= 0)
+        glUniform1i(cover, 14);
 }
 
 // Grass (EngineGL33_Grass.cpp): its own vertex shader with the lit pixel
@@ -1824,7 +2091,7 @@ void EngineGL33::InitVertexShaders()
 
     // the sky's constants (binding 3): all zero = the plain distance fog
     {
-        const float zero[48] = {};
+        const float zero[72] = {};
         glGenBuffers(1, &s_skyUBO);
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
@@ -4023,6 +4290,14 @@ bool EngineGL33::DrawSkyBackground()
             const float therm[8] = {sunNow, stored, clearNight, wet, air, sunLag, contrast, stockThermal ? 0.0f : 1.0f};
             glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
             glBufferSubData(GL_UNIFORM_BUFFER, 40 * sizeof(float), sizeof(therm), therm);
+            // (rain: how wet the world is; the cover map's flag goes off when it was not drawn lately)
+            GpUpdateWetness(wet, sunNow, Glob.time.toFloat());
+            const uint32_t frameNow = GetFrameCounter();
+            if (s_gpRain.coverOn && frameNow - s_gpRain.coverFrame > 2)
+                Poseidon::GpSetRainCover(nullptr, 0, false);
+            const float rainCtl[3] = {s_gpRain.wet, s_gpRain.puddles, s_gpRain.rainNow};
+            glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+            glBufferSubData(GL_UNIFORM_BUFFER, 64 * sizeof(float), sizeof(rainCtl), rainCtl);
         }
         _waterRefrPending = false;
         _waterRefrAllowed = !stockSky;

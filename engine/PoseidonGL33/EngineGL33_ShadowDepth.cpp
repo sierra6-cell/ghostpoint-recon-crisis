@@ -9,7 +9,9 @@
 #include <Poseidon/Graphics/Shared/PNGWriter.hpp>
 #include <PoseidonGL33/TextureGL33.hpp>
 
+#include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <vector>
 
 // Self-contained offscreen depth render used to validate the GL shadow-depth
@@ -535,4 +537,178 @@ bool EngineGL33::ShadowMapCacheSelfTest()
     const bool invalidated = !_lastApplied.valid;
     _shadowMapActive = savedActive;
     return invalidated;
+}
+
+// ---------------------------------------------------------------------------
+// Rain cover: the shadow casters seen from the sky along the rain's fall, a
+// depth map round the camera (unit 14). The lit shaders keep what lies under
+// something dry; the rain's own drops are hidden under it (no rain indoors).
+// ---------------------------------------------------------------------------
+namespace Poseidon
+{
+// (EngineGL33_Shaders.cpp: the world's wetness, and the sky block's rain part)
+bool GpRainWanted();
+void GpRainFallDirection(float out3[3]);
+void GpSetRainCover(const float* vp16, float bias, bool on);
+} // namespace Poseidon
+
+namespace
+{
+GLuint s_rainFbo = 0;
+GLuint s_rainTex = 0;
+int s_rainRes = 0;
+void* s_rainContext = nullptr;
+
+bool EnsureRainTarget(void* context, int res)
+{
+    if (s_rainContext != context)
+    {
+        // (a new GL context: the old names went with the old one)
+        s_rainFbo = s_rainTex = 0;
+        s_rainRes = 0;
+        s_rainContext = context;
+    }
+    if (s_rainFbo && s_rainRes == res)
+        return true;
+    if (s_rainTex)
+        glDeleteTextures(1, &s_rainTex);
+    if (s_rainFbo)
+        glDeleteFramebuffers(1, &s_rainFbo);
+    glGenTextures(1, &s_rainTex);
+    glActiveTexture(GL_TEXTURE14);
+    glBindTexture(GL_TEXTURE_2D, s_rainTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, res, res, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+    glActiveTexture(GL_TEXTURE0);
+    GL33Bind::Invalidate();
+    glGenFramebuffers(1, &s_rainFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, s_rainFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, s_rainTex, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    const GLenum status = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        LOG_ERROR(Graphics, "GL33 rain cover FBO incomplete: {}", static_cast<unsigned>(status));
+        glDeleteFramebuffers(1, &s_rainFbo);
+        s_rainFbo = 0;
+        return false;
+    }
+    s_rainRes = res;
+    return true;
+}
+} // namespace
+
+bool EngineGL33::WantRainCover() const
+{
+    static const bool off = std::getenv("GHOSTPOINT_NO_RAIN_COVER") != nullptr;
+    return !off && _glContext && Poseidon::GpRainWanted();
+}
+
+void EngineGL33::RenderRainCover(const ShadowCasterSet& casters)
+{
+    // 128 m square round the camera, 1024 texels (12.5 cm), 200 m above and below
+    constexpr int kRes = 1024;
+    constexpr float kHalf = 64.0f;
+    constexpr float kDepth = 400.0f;
+    const bool haveSolid = casters.solidXYZ && casters.solidVertexCount >= 3;
+    const bool haveAlpha = casters.alphaXYZUV && casters.alphaVertexCount >= 3 && casters.alphaBatches &&
+                           casters.alphaBatchCount > 0;
+    if (!WantRainCover() || (!haveSolid && !haveAlpha) || !EnsureProgram() || !EnsureMesh() ||
+        (haveAlpha && (!EnsureAlphaProgram() || !EnsureAlphaMesh())) || !EnsureRainTarget(_glContext, kRes))
+    {
+        Poseidon::GpSetRainCover(nullptr, 0, false);
+        return;
+    }
+
+    // the view down the rain's fall (f), across it (r, u); a world-anchored
+    // grid (the centre snapped to whole texels) so the edges don't crawl
+    float f[3];
+    Poseidon::GpRainFallDirection(f);
+    float up[3] = {0, 0, 1};
+    if (std::fabs(f[2]) > 0.9f)
+        up[0] = 1, up[2] = 0;
+    float r[3] = {up[1] * f[2] - up[2] * f[1], up[2] * f[0] - up[0] * f[2], up[0] * f[1] - up[1] * f[0]};
+    float rl = std::sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2]);
+    for (float& v : r)
+        v /= rl;
+    float u[3] = {f[1] * r[2] - f[2] * r[1], f[2] * r[0] - f[0] * r[2], f[0] * r[1] - f[1] * r[0]};
+    const float* cam = _frameState.cameraPos;
+    const float texel = 2 * kHalf / kRes;
+    const float cr = cam[0] * r[0] + cam[1] * r[1] + cam[2] * r[2];
+    const float cu = cam[0] * u[0] + cam[1] * u[1] + cam[2] * u[2];
+    const float offR = cr - std::floor(cr / texel) * texel;
+    const float offU = cu - std::floor(cu / texel) * texel;
+    // column-major: x = (p.r + offR) / half, y = (p.u + offU) / half, z = (p.f + depth/2) / depth
+    const float vp[16] = {r[0] / kHalf, u[0] / kHalf, f[0] / kDepth, 0,
+                          r[1] / kHalf, u[1] / kHalf, f[1] / kDepth, 0,
+                          r[2] / kHalf, u[2] / kHalf, f[2] / kDepth, 0,
+                          offR / kHalf, offU / kHalf, 0.5f,          1};
+
+    GLint prevFBO = 0, prevProg = 0, prevVAO = 0, prevArrayBuf = 0;
+    GLint prevVP[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &prevFBO);
+    glGetIntegerv(GL_CURRENT_PROGRAM, &prevProg);
+    glGetIntegerv(GL_VERTEX_ARRAY_BINDING, &prevVAO);
+    glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prevArrayBuf);
+    glGetIntegerv(GL_VIEWPORT, prevVP);
+
+    glBindFramebuffer(GL_FRAMEBUFFER, s_rainFbo);
+    glViewport(0, 0, kRes, kRes);
+    Poseidon::render::depthstencil::Normal(/*hasStencil*/ false);
+    Poseidon::render::cull::None(); // (a roof keeps the rain off from either side)
+    glDisable(GL_POLYGON_OFFSET_FILL);
+    glClearDepth(1.0);
+    Poseidon::render::clear::WithMask(GL_DEPTH_BUFFER_BIT);
+    if (haveSolid)
+    {
+        glUseProgram(s_prog);
+        glUniformMatrix4fv(s_locVP, 1, GL_FALSE, vp);
+        GL33Bind::Vao(s_vao);
+        glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(casters.solidVertexCount) * 3 * sizeof(float),
+                     casters.solidXYZ, GL_DYNAMIC_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, casters.solidVertexCount);
+    }
+    if (haveAlpha)
+    {
+        glUseProgram(s_alphaProg);
+        glUniformMatrix4fv(s_alphaLocVP, 1, GL_FALSE, vp);
+        glUniform1i(s_alphaLocTex, 0);
+        GL33Bind::Vao(s_alphaVao);
+        glBindBuffer(GL_ARRAY_BUFFER, s_alphaVbo);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(casters.alphaVertexCount) * 5 * sizeof(float),
+                     casters.alphaXYZUV, GL_DYNAMIC_DRAW);
+        GL33Bind::ActiveUnit(0);
+        for (int b = 0; b < casters.alphaBatchCount; b++)
+        {
+            const ShadowCasterBatch& src = casters.alphaBatches[b];
+            if (src.vertexCount < 3)
+                continue;
+            TextureGL33* t33 = static_cast<TextureGL33*>(src.texture);
+            if (_textBank && t33)
+                _textBank->UseMipmap(t33, 0, 0);
+            GLuint handle = t33 ? t33->GetHandle() : _fallbackWhiteTex;
+            GL33Bind::Tex2D(0, handle ? handle : _fallbackWhiteTex);
+            glDrawArrays(GL_TRIANGLES, src.firstVertex, src.vertexCount);
+        }
+    }
+    glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFBO));
+    glViewport(prevVP[0], prevVP[1], prevVP[2], prevVP[3]);
+    glUseProgram(static_cast<GLuint>(prevProg));
+    glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prevArrayBuf));
+    GL33Bind::Vao(static_cast<GLuint>(prevVAO));
+    // (kept on unit 14 for the lit shaders and the rain)
+    glActiveTexture(GL_TEXTURE14);
+    glBindTexture(GL_TEXTURE_2D, s_rainTex);
+    glActiveTexture(GL_TEXTURE0);
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+    // (a surface counts as under cover 25 cm below what is above it)
+    Poseidon::GpSetRainCover(vp, 0.25f / kDepth, true);
 }
