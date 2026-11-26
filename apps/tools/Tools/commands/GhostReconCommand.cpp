@@ -15534,7 +15534,7 @@ bool BuildGoggles(const fs::path& data3d, const fs::path& staging)
         std::vector<std::string> paths;
         for (const auto& [stem, path] : images)
         {
-            const std::string engine = "gr\nvg_" + Lower(stem) + ".paa";
+            const std::string engine = "gr\\nvg_" + Lower(stem) + ".paa";
             if (engine.size() > 31)
             {
                 throw std::runtime_error("texture path longer than 31 characters: " + engine);

@@ -1597,6 +1597,14 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 _ihadss = false;
                 _pnvs = false;
             }
+            // (test: GP_TEST_PNVS=<seconds>, the PNVS switched on then, once)
+            static bool pnvsTested = false;
+            if (const char* at = std::getenv("GP_TEST_PNVS");
+                at && ihadssPilot && !pnvsTested && Glob.time.toFloat() > std::atof(at))
+            {
+                pnvsTested = true;
+                TogglePnvs();
+            }
             // (its PNVS turret shot away: no picture to put on; Yev 11-25)
             if (const Transport* pnvsOf = dynamic_cast<const Transport*>(flown); pnvsOf && pnvsOf->PilotSightBroken())
             {
