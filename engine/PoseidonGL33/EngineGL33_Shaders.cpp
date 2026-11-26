@@ -327,7 +327,9 @@ vec2 GpRipples(vec2 w, float t) {
     return g;
 }
 // the lamps' highlights on a wet surface (seen far along a wet road, where the lamp would show in it)
-vec3 GpLocalSpecular(vec3 p, vec3 n, vec3 v, float e) {
+// (a wet road smears a lamp into a long streak towards the eye: the lobe is
+// narrow sideways and long up and down; pm 0 wet, 1 standing water)
+vec3 GpLocalSpecular(vec3 p, vec3 n, vec3 v, float pm) {
     const float MIN_INSIDE2 = 0.95677279;
     const float MAX_INSIDE2 = 0.98063081;
     vec3 sum = vec3(0.0);
@@ -349,8 +351,15 @@ vec3 GpLocalSpecular(vec3 p, vec3 n, vec3 v, float e) {
             cone = c * c * (3.0 - 2.0 * c);
         }
         float atten = sqrt(start2 / max(size2, start2)) * clamp(1.0 - size2 / reach2, 0.0, 1.0);
-        float nh = max(dot(n, normalize(l + v)), 0.0);
-        sum += ll.lightDiffuse[i].rgb * (pow(nh, e) * (e + 8.0) * 0.004 * atten * cone);
+        vec3 rr = reflect(-v, n);
+        vec3 side = cross(rr, vec3(0.0, 1.0, 0.0));
+        side *= inversesqrt(max(dot(side, side), 1e-6));
+        vec3 dl = l - rr;
+        float a = dot(dl, side);
+        float b = length(dl - side * a);
+        float sh = mix(0.07, 0.02, pm), sv = mix(0.55, 0.15, pm);
+        float lobe = exp(-(a * a) / (sh * sh) - (b * b) / (sv * sv));
+        sum += ll.lightDiffuse[i].rgb * (lobe * mix(0.9, 1.6, pm) * atten * cone);
     }
     return sum;
 }
@@ -372,7 +381,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
         vec2 side = normalize(vec2(-nGeo.z, nGeo.x) + vec2(1e-4, 0.0));
         float u = dot(wp.xz, side);
         float cols = gpNoise(vec2(u * 7.0, 3.1)) * 0.65 + gpNoise(vec2(u * 23.0, 9.7)) * 0.35;
-        float run = gpNoise(vec2(u * 7.0 + 11.0, wp.y * 0.9 + skyWorld.z * 0.05));
+        float run = gpNoise(vec2(u * 7.0 + 11.0, wp.y * 0.35 + skyWorld.z * 0.05));
         streak = smoothstep(0.42, 0.75, cols * 0.7 + run * 0.3) * (0.6 + 0.4 * skyRain.x);
     }
     float wet = skyRain.x * expo * max(facing, streak * 0.9);
@@ -402,13 +411,18 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
         nW = normalize(nW + vec3(g.x, 0.0, g.y) * (0.15 + 0.35 * puddle));
     }
     vec3 nP = normalize(mix(nW, vec3(nW.x, 1.0, nW.z), puddle));
-    float gloss = max(wet * glossK, puddle);
+    // (a wet wall is rough: it darkens but hardly mirrors; low reflections are of
+    // other walls and trees more often than of sky)
+    float wall = 1.0 - smoothstep(0.5, 0.9, up);
+    float gloss = max(wet * glossK * (1.0 - 0.75 * wall), puddle);
+    darkK = min(darkK * (1.0 + 0.4 * wall), 0.7);
     float e = mix(60.0, 900.0, puddle);
     float fres = 0.03 + 0.97 * pow(1.0 - max(dot(nP, v), 0.0), 5.0);
     vec3 r = reflect(-v, nP);
-    vec3 sky = GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb);
+    vec3 sky = GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb) * (0.35 + 0.65 * smoothstep(0.0, 0.35, r.y));
+    fres = mix(fres, min(fres, 0.12), wall);
     vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006
-              + GpLocalSpecular(p, nP, v, e);
+              + GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up));
     vec3 dark = c * (1.0 - darkK * wet) * (1.0 - 0.35 * puddle);
     return dark + (sky * fres + spec) * gloss;
 }
