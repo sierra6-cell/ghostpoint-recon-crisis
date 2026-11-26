@@ -717,6 +717,27 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters)
             covered += v < 0.5f - 0.25f / kDepth ? 1 : 0;
             lo = std::min(lo, v);
         }
+        // GPDBG_RAINCOVER_PNG=path: the whole map as a picture (mid grey = the
+        // camera's height along the fall, darker = above it, 4 steps a metre,
+        // white = nothing; the camera's texel black)
+        if (const char* png = std::getenv("GPDBG_RAINCOVER_PNG"))
+        {
+            std::vector<float> all(static_cast<size_t>(kRes) * kRes);
+            glReadPixels(0, 0, kRes, kRes, GL_DEPTH_COMPONENT, GL_FLOAT, all.data());
+            std::vector<uint8_t> gray(all.size());
+            for (size_t i = 0; i < all.size(); i++)
+            {
+                const float v = all[i];
+                gray[i] = v >= 0.9999f ? 255 : static_cast<uint8_t>(std::clamp(128.0f + (v - 0.5f) * kDepth * 4.0f, 0.0f, 254.0f));
+            }
+            for (int dy = -2; dy <= 2; dy++)
+                for (int dx = -2; dx <= 2; dx++)
+                {
+                    const int x = std::clamp(cx + dx, 0, kRes - 1), y = std::clamp(cy + dy, 0, kRes - 1);
+                    gray[static_cast<size_t>(y) * kRes + x] = 0;
+                }
+            ::PNGWriter::WritePNG(png, kRes, kRes, 1, gray.data());
+        }
         LOG_INFO(Graphics, "GPDBG raincover: solid {} verts, alpha {} verts in {} batches; above camera {:.4f} (min {:.4f}, {:.1f} m up), {}/25 texels covered; fall {:.2f} {:.2f} {:.2f}",
                  haveSolid ? casters.solidVertexCount : 0, haveAlpha ? casters.alphaVertexCount : 0,
                  haveAlpha ? casters.alphaBatchCount : 0, d[12], lo, (0.5f - lo) * kDepth, covered, f[0], f[1], f[2]);

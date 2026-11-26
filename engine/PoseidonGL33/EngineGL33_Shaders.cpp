@@ -294,7 +294,8 @@ float gpNoise(vec2 p) {
                mix(gpHash(i + vec2(0.0, 1.0)), gpHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 // how much rain reaches p (camera-relative): 1 in the open, 0 under a roof
-float GpRainExposure(vec3 p, bool soft) {
+float GpRainExposure(vec3 p, bool soft, out float occ) {
+    occ = 0.0;
     if (skyRain.w < 0.5) return 1.0;
     vec4 c = skyRainVP * vec4(p, 1.0);
     vec2 uv = c.xy * 0.5 + 0.5;
@@ -303,12 +304,12 @@ float GpRainExposure(vec3 p, bool soft) {
     float ts = 1.0 / float(textureSize(rainCover, 0).x);
     float e = 0.0;
     float d0 = texture(rainCover, uv).r;
+    occ = max(c.z - d0, 0.0) * 400.0;
     if (!soft) {
         e = c.z - skyRain2.x > d0 ? 0.0 : 4.0;
     } else {
         // (the rain's shadow blurs with how far up the cover is: wind and splashes
         // wet the edge of a house's dry strip, a roof right overhead stays sharp)
-        float occ = max(c.z - d0, 0.0) * 400.0;
         float rad = clamp(1.5 + occ * 1.2, 1.5, 12.0) * ts;
         float a0 = gpHash(floor(gl_FragCoord.xy)) * 6.2832;
         for (int i = 0; i < 8; i++) {
@@ -388,7 +389,10 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     // walls: sample the cover a little out from them, so an eave keeps the wall under it dry
     // (near: soft edges, streaks, ripples, lamps; further out only the cheap part)
     bool near = dist < 45.0;
-    float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05), near);
+    float occ;
+    float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05), near, occ);
+    // (open ground in a house's lee still takes some wind-blown rain: drier, not dry)
+    if (ground) expo = max(expo, 0.4 * smoothstep(2.0, 6.0, occ));
     if (expo <= 0.0) return c;
     // leaves and grass, and anything far that isn't ground: darker and a touch of
     // sheen, no more (they are most of the overdraw)
