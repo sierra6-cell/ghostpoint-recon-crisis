@@ -53,6 +53,10 @@ ACCESS = 120.0  # metres: a vehicle yard's gate this close to a road at most
 REPAIR = r"data3d\repair_center.p3d"
 OWN_SITE = 320.0  # metres: the campaign joins a repair shop within 300 m to a town or other site
 OTHER_POINTS = {"molo_beton", "helfenburk", "hospital"}  # the campaign's port, castle, hospital (and fuel stations)
+# A repair shop outside the bases becomes this civilian workshop, a quarter turned to fit
+# its footprint (Yev 2026-11-26: the one he put in Bellerive's industrial area; the
+# campaign makes a military base of every repair_center)
+CIVIL_SHOP = r"o\hous\hasic_zbroj.p3d"
 SHOP_FLAT = 0.6  # metres: the most the ground may fall under a repair shop (it gets no foundation)
 ROAD_HALF = 6.0  # metres: about half a road piece's width, where the way in meets it
 
@@ -86,6 +90,7 @@ class Militarised:
     fence_panels: tuple[int, int] = (0, 0)  # military panels taken out, civilian ones laid
     gates_removed: list[str] = field(default_factory=list)
     built: list[str] = field(default_factory=list)
+    civil_shops: list[str] = field(default_factory=list)
 
     def text(self) -> str:
         lines = [f"Military: {len(self.bases)} bases ({', '.join(b.grid for b in self.bases)}); "
@@ -94,6 +99,8 @@ class Militarised:
                  + (f", {sum(self.removed.values())} with nothing to fit their place taken out" if self.removed else "")
                  + f"; {self.fences_relaid} military fence runs re-laid as civilian ({self.fence_panels[0]} panels -> "
                  f"{self.fence_panels[1]}); {len(self.gates_removed)} lone farm gates taken out"]
+        if self.civil_shops:
+            lines[0] += f"; repair shops outside the bases made a civilian workshop: {', '.join(self.civil_shops)}"
         lines += [f"  base {line}" for line in self.built]
         return "\n".join(lines)
 
@@ -424,6 +431,11 @@ def militarise(island: Island, cls: Classifier, catalogue: dict[str, Building], 
     """places: the island's named places (x, z), which the campaign makes sites of."""
     out = Militarised()
     out.bases = find_bases(island, stock)
+    for o in island.objects:
+        if o.name.lower() == REPAIR and not any(b.holds(o.x, o.z, 60.0) for b in out.bases):
+            o.name = CIVIL_SHOP  # hand-placed ones too: the edit's place and heading stay
+            _turn(o.matrix)
+            out.civil_shops.append(f"{grid(o.x, o.z)} ({o.x:.0f}, {o.z:.0f})")
     demilitarise(island, cls, catalogue, out.bases, protect, out)
     relay_fences(island, cls, catalogue, out.bases, stock, protect, opt, g, out)
     build_bases(island, cls, catalogue, out.bases, opt, g, out, places)
