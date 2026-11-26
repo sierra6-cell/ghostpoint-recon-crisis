@@ -408,7 +408,10 @@ vec4 GpImpacts(vec2 w, float t, float rate) {
         float dist = length(d);
         float r = 0.01 + a * 0.07;
         float k = 1.0 - a;
-        float rim = smoothstep(0.011, 0.0, abs(dist - r)) * k * k;
+        // (a crown of droplets, not a drawn circle: broken, uneven, soft)
+        float ang = atan(d.y, d.x);
+        float broken = smoothstep(-0.2, 0.6, sin(ang * 5.0 + h * 30.0) + 0.6 * sin(ang * 11.0 + h * 13.0));
+        float rim = smoothstep(0.014, 0.0, abs(dist - r * (0.9 + 0.2 * broken))) * k * k * (0.3 + 0.7 * broken);
         float inner = smoothstep(r, r * 0.4, dist) * k * (0.6 + 0.4 * smoothstep(0.3, 0.0, a));
         o.xy += d / max(dist, 1e-4) * rim * 0.8;
         o.z = max(o.z, rim);
@@ -443,7 +446,8 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     float streak = 0.0, rivulet = 0.0;
     // (the face's own normal from the screen: the vertex normal is smoothed round
     // corners and may lean, which made streaks slant and their widths swell)
-    vec3 nF = dot(nFace, nFace) > 0.5 ? nFace : nGeo;
+    // (where the two disagree the screen's one straddles an edge: take the smooth one)
+    vec3 nF = dot(nFace, nFace) > 0.5 && abs(dot(nFace, nGeo)) > 0.8 ? nFace : nGeo;
     if (abs(nF.y) < 0.3 && abs(nGeo.y) < 0.6 && dist < 120.0) {
         vec2 side = normalize(vec2(-nF.z, nF.x) + vec2(1e-4, 0.0));
         float u = dot(wp.xz, side);
@@ -464,10 +468,9 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
         float aa = smoothstep(hw * CW * 0.7, hw * CW * 2.0, fw);
         // (thin lines are gone into the wall's average by 20 m; the face normal
         // from the screen is noisy far off, so it isn't used there)
-        rivulet = mix(line, hw * 1.6, max(aa, smoothstep(10.0, 20.0, dist))) * on * (1.0 - smoothstep(14.0, 24.0, dist));
-        // and broad damp runs under ledges and sills (along the smooth normal: steady far off)
-        vec2 sideG = normalize(vec2(-nGeo.z, nGeo.x) + vec2(1e-4, 0.0));
-        float broad = gpNoise(vec2(dot(wp.xz, sideG) * 1.2, wp.y * 0.25 + 1.7));
+        rivulet = mix(line, hw * 1.6, max(aa, smoothstep(18.0, 28.0, dist))) * on * (1.0 - smoothstep(22.0, 32.0, dist));
+        // and broad damp runs under ledges and sills, long and straight down
+        float broad = gpNoise(vec2(u * 1.2, wp.y * 0.12 + 1.7));
         streak = smoothstep(0.45, 0.8, broad) * (1.0 - smoothstep(80.0, 120.0, dist));
         streak = max(streak, rivulet) * (0.6 + 0.4 * skyRain.x);
     }
@@ -518,7 +521,8 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     if (dist < 22.0 && up > 0.7 && skyRain.z > 0.05) {
         vec4 im = GpImpacts(wp.xz, skyWorld.z, 0.35 + 0.6 * skyRain.z) * expo * (1.0 - smoothstep(12.0, 22.0, dist));
         vec3 skyUp = GpSkyColor(normalize(vec3(im.x, 1.0, im.y)), fogColor.rgb);
-        col = col * (1.0 - 0.45 * im.w) + skyUp * (0.9 * im.z + 0.12 * im.w) + spec * im.z * 0.8;
+        float onGrass = cls == 4 || cls == 8 ? 0.55 : 1.0; // (lost among the blades)
+        col = col * (1.0 - 0.4 * im.w * onGrass) + skyUp * (0.65 * im.z + 0.1 * im.w) * onGrass + spec * im.z * 0.6;
     }
     return col;
 }
