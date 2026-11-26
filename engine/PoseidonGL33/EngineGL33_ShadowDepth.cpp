@@ -8,7 +8,9 @@
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
 #include <Poseidon/Graphics/Shared/PNGWriter.hpp>
 #include <PoseidonGL33/TextureGL33.hpp>
+#include <Poseidon/Foundation/Framework/Log.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
@@ -697,6 +699,27 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters)
             GL33Bind::Tex2D(0, handle ? handle : _fallbackWhiteTex);
             glDrawArrays(GL_TRIANGLES, src.firstVertex, src.vertexCount);
         }
+    }
+    // GPDBG_RAINCOVER: once every 2 s or so, what lies above the camera in the map
+    // (depth 0..1, the camera itself at 0.5; under 0.5 - bias = under cover)
+    static const bool dbgCover = std::getenv("GPDBG_RAINCOVER") != nullptr;
+    static int dbgFrame = 0;
+    if (dbgCover && (dbgFrame++ % 120) == 0)
+    {
+        const int cx = static_cast<int>((offR / kHalf * 0.5f + 0.5f) * kRes);
+        const int cy = static_cast<int>((offU / kHalf * 0.5f + 0.5f) * kRes);
+        float d[25] = {};
+        glReadPixels(std::clamp(cx - 2, 0, kRes - 5), std::clamp(cy - 2, 0, kRes - 5), 5, 5, GL_DEPTH_COMPONENT, GL_FLOAT, d);
+        int covered = 0;
+        float lo = 1.0f;
+        for (float v : d)
+        {
+            covered += v < 0.5f - 0.25f / kDepth ? 1 : 0;
+            lo = std::min(lo, v);
+        }
+        LOG_INFO(Graphics, "GPDBG raincover: solid {} verts, alpha {} verts in {} batches; above camera {:.4f} (min {:.4f}, {:.1f} m up), {}/25 texels covered; fall {:.2f} {:.2f} {:.2f}",
+                 haveSolid ? casters.solidVertexCount : 0, haveAlpha ? casters.alphaVertexCount : 0,
+                 haveAlpha ? casters.alphaBatchCount : 0, d[12], lo, (0.5f - lo) * kDepth, covered, f[0], f[1], f[2]);
     }
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(prevFBO));
     glViewport(prevVP[0], prevVP[1], prevVP[2], prevVP[3]);

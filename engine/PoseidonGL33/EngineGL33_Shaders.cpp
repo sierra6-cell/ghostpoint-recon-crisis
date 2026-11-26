@@ -294,7 +294,7 @@ float gpNoise(vec2 p) {
                mix(gpHash(i + vec2(0.0, 1.0)), gpHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 // how much rain reaches p (camera-relative): 1 in the open, 0 under a roof
-float GpRainExposure(vec3 p) {
+float GpRainExposure(vec3 p, bool soft) {
     if (skyRain.w < 0.5) return 1.0;
     vec4 c = skyRainVP * vec4(p, 1.0);
     vec2 uv = c.xy * 0.5 + 0.5;
@@ -302,7 +302,9 @@ float GpRainExposure(vec3 p) {
     if (min(edge.x, edge.y) <= 0.0) return 1.0;
     float ts = 1.0 / float(textureSize(rainCover, 0).x);
     float e = 0.0;
-    for (int i = 0; i < 4; i++) {
+    if (!soft) {
+        e = c.z - skyRain2.x > texture(rainCover, uv).r ? 0.0 : 4.0;
+    } else for (int i = 0; i < 4; i++) {
         vec2 o = vec2(float(i & 1), float(i >> 1)) - 0.5;
         e += c.z - skyRain2.x > texture(rainCover, uv + o * ts * 1.5).r ? 0.0 : 1.0;
     }
@@ -372,17 +374,27 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
     float up = nGeo.y;
     // walls: sample the cover a little out from them, so an eave keeps the wall under it dry
-    float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05));
+    // (near: soft edges, streaks, ripples, lamps; further out only the cheap part)
+    bool near = dist < 45.0;
+    float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05), near);
     if (expo <= 0.0) return c;
     // water runs down walls in dark streaks that crawl slowly down
-    float facing = smoothstep(-0.3, 0.6, up);
+    // (walls take the rain too: a soaked wall darkens all over, the streaks darker still)
+    float facing = max(smoothstep(-0.3, 0.6, up), 0.5 * (1.0 - smoothstep(0.6, 0.9, abs(up))));
     float streak = 0.0;
-    if (up < 0.6 && up > -0.5) {
+    if (up < 0.6 && up > -0.5 && dist < 120.0) {
         vec2 side = normalize(vec2(-nGeo.z, nGeo.x) + vec2(1e-4, 0.0));
         float u = dot(wp.xz, side);
-        float cols = gpNoise(vec2(u * 7.0, 3.1)) * 0.65 + gpNoise(vec2(u * 23.0, 9.7)) * 0.35;
-        float run = gpNoise(vec2(u * 7.0 + 11.0, wp.y * 0.35 + skyWorld.z * 0.05));
-        streak = smoothstep(0.42, 0.75, cols * 0.7 + run * 0.3) * (0.6 + 0.4 * skyRain.x);
+        // (fade each band out before a pixel spans one of its stripes: no moire, no
+        // false diagonals or arcs on walls seen at a slant)
+        // (a pixel's width on the wall, about 1/1080 of a 70 degree view; worked out, not fwidth: this runs in a branch)
+        float fw = dist * 0.0013 / max(abs(dot(nGeo, p / max(dist, 1e-3))), 0.08);
+        float k1 = 1.0 - smoothstep(0.04, 0.12, fw * 5.0);
+        float k2 = 1.0 - smoothstep(0.04, 0.12, fw * 15.0);
+        float cols = mix(0.5, gpNoise(vec2(u * 5.0, 3.1)), k1) * 0.65 + mix(0.5, gpNoise(vec2(u * 15.0, 9.7)), k2) * 0.35;
+        float run = mix(0.5, gpNoise(vec2(u * 5.0 + 11.0, wp.y * 0.35 + skyWorld.z * 0.05)), k1);
+        streak = mix(0.35, smoothstep(0.42, 0.75, cols * 0.7 + run * 0.3), k1) * (0.6 + 0.4 * skyRain.x)
+               * (1.0 - smoothstep(80.0, 120.0, dist));
     }
     float wet = skyRain.x * expo * max(facing, streak * 0.9);
     // what it is made of: how dark and how glossy wetting makes it
@@ -398,7 +410,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     // puddles: flat ground and roads, in its hollows (a soft noise), filling with the rain
     float puddle = 0.0;
     if ((ground || cls == 1 || cls == 3 || cls == 8) && up > 0.94 && skyRain.y > 0.0) {
-        float m = gpNoise(wp.xz * 0.21) * 0.6 + gpNoise(wp.xz * 0.9 + 3.7) * 0.3 + gpNoise(wp.xz * 3.1) * 0.1;
+        float m = gpNoise(wp.xz * 0.21) * 0.6 + (dist < 150.0 ? gpNoise(wp.xz * 0.9 + 3.7) * 0.3 + gpNoise(wp.xz * 3.1) * 0.1 : 0.2);
         float th = 1.0 - skyRain.y * 0.5;
         puddle = smoothstep(th, th + 0.05, m) * expo * smoothstep(0.94, 0.985, up);
     }
@@ -406,7 +418,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     vec3 v = normalize(-p);
     vec3 nW = normalize(mix(nrm, nGeo, 0.5 * wet));
     float rip = skyRain.z * expo * clamp(1.0 - dist / 40.0, 0.0, 1.0);
-    if (rip > 0.0 && up > 0.6) {
+    if (near && rip > 0.0 && up > 0.6) {
         vec2 g = GpRipples(wp.xz, skyWorld.z) * rip;
         nW = normalize(nW + vec3(g.x, 0.0, g.y) * (0.15 + 0.35 * puddle));
     }
@@ -422,7 +434,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     vec3 sky = GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb) * (0.35 + 0.65 * smoothstep(0.0, 0.35, r.y));
     fres = mix(fres, min(fres, 0.12), wall);
     vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006
-              + GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up));
+              + (dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0));
     vec3 dark = c * (1.0 - darkK * wet) * (1.0 - 0.35 * puddle);
     return dark + (sky * fres + spec) * gloss;
 }
