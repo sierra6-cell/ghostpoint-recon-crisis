@@ -431,7 +431,7 @@ vec4 GpImpacts(vec2 w, float t, float rate) {
         float k = 1.0 - a;
         // (a crown of droplets, not a drawn circle: broken, uneven, soft)
         float ang = atan(d.y, d.x);
-        float broken = smoothstep(-0.2, 0.6, sin(ang * 5.0 + h * 30.0) + 0.6 * sin(ang * 11.0 + h * 13.0));
+        float broken = smoothstep(0.3, 0.65, gpNoise(vec2(ang * 1.3 + h * 50.0, h * 30.0 + float(layer) * 7.0)));
         float rim = smoothstep(0.013, 0.0, abs(dist - r * (0.9 + 0.2 * broken))) * k * k * (0.55 + 0.45 * broken);
         float inner = smoothstep(r, r * 0.4, dist) * k * (0.6 + 0.4 * smoothstep(0.3, 0.0, a));
         o.xy += d / max(dist, 1e-4) * rim * 0.8;
@@ -478,7 +478,8 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     // (walls take the rain too: a soaked wall darkens all over, the streaks darker still)
     float facing = max(smoothstep(-0.3, 0.6, up), 0.5 * (1.0 - smoothstep(0.6, 0.9, abs(up))));
     float streak = 0.0, rivulet = 0.0;
-    if (abs(nGeo.y) < 0.35 && dist < 120.0) {
+    // (a gable's smooth normal leans into the roof's: still a wall)
+    if (abs(nGeo.y) < 0.7 && dist < 120.0) {
         // (along the wall in the world's own x and z, weighted by which way the
         // wall runs: the columns never depend on a per-pixel normal, so they
         // stay straight down and steady; the smooth normal only weighs them)
@@ -488,7 +489,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
         float fw = dist * 0.0013 / max(abs(dot(nGeo, p / max(dist, 1e-3))), 0.08);
         float tY = wp.y * 0.45 + skyWorld.z * 0.06;
         rivulet = wgt.x * GpRivulet(wp.x, tY, fw * abs(side.x), 0.0) + wgt.y * GpRivulet(wp.z, tY, fw * abs(side.y), 17.0);
-        rivulet *= 1.0 - smoothstep(40.0, 60.0, dist);
+        rivulet *= (1.0 - smoothstep(40.0, 60.0, dist)) * (1.0 - smoothstep(0.5, 0.7, abs(nGeo.y)));
         // and broad damp runs under ledges and sills, long and straight down
         float broad = wgt.x * gpNoise(vec2(wp.x * 1.2, wp.y * 0.12 + 1.7)) + wgt.y * gpNoise(vec2(wp.z * 1.2 + 5.0, wp.y * 0.12 + 1.7));
         streak = smoothstep(0.45, 0.8, broad) * (1.0 - smoothstep(80.0, 120.0, dist));
@@ -544,7 +545,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
         vec4 im = GpImpacts(wp.xz, skyWorld.z, 0.35 + 0.6 * skyRain.z) * expo * (1.0 - smoothstep(12.0, 22.0, dist));
         vec3 skyUp = GpSkyColor(normalize(vec3(im.x, 1.0, im.y)), fogColor.rgb);
         float onGrass = cls == 4 || cls == 8 ? 0.75 : 1.0; // (lost among the blades)
-        col = col * (1.0 - 0.45 * im.w * onGrass) + skyUp * (0.85 * im.z + 0.12 * im.w) * onGrass + spec * im.z * 0.7;
+        col = col * (1.0 - 0.45 * im.w * onGrass) + skyUp * (1.0 * im.z + 0.12 * im.w) * onGrass + spec * im.z * 0.7;
     }
     return col;
 }
