@@ -56,7 +56,10 @@ vec3 Tap(vec2 uv)
     {
         float l = dot(c, vec3(0.30, 0.59, 0.11));
         // (a lamp or fire the tube clipped at full stays a bright patch)
-        float hot = smoothstep(0.8, 1.0, l) * tone.z;
+        // (and a lamp-lit wall the tube shows bright stays visible, its light
+        // lost to the tube's clipping put back in part)
+        float hot = smoothstep(0.45, 1.0, l);
+        hot = hot * hot * tone.z;
         c = c * tone.x;
         float lc = dot(c, vec3(0.30, 0.59, 0.11));
         c = mix(c, vec3(lc) * vec3(0.85, 0.95, 1.15), tone.y) + vec3(hot) * vec3(1.0, 0.85, 0.6);
@@ -372,7 +375,7 @@ void EngineGL33::CaptureScopeCopy(bool clearAfter, float scale)
         for (int pass = 0; pass < ScopeBlurPasses; pass++)
         {
             if (scale > 0 && pass == 0)
-                glUniform4f(toneLoc, scale, 0.75f, 0.35f, 1.0f);
+                glUniform4f(toneLoc, scale, 0.75f, 0.45f, 1.0f);
             else
                 glUniform4f(toneLoc, 1.0f, 0.0f, 0.0f, 0.0f);
             glBindFramebuffer(GL_FRAMEBUFFER, _scopeFbo[1]);
