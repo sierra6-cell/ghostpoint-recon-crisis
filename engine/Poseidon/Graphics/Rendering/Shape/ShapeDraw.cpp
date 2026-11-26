@@ -124,6 +124,10 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
         if (BeginFaces() < EndFaces() && NSections() > 0)
         {
             engine->SetDrawHeat(engine->ThermalScene() ? engine->HeatOf(matSource->ThermalHeat()) : 0.0f);
+            {
+                const Object* so = dynamic_cast<const Object*>(matSource);
+                engine->SetDrawStatic(so && so->Static());
+            }
             // trees, bushes and forests sway (their tops the most), the bigger the
             // slower; a little even in a calm, more with the wind
             {

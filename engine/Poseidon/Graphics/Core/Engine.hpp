@@ -309,6 +309,7 @@ class Engine : public IGraphicsEngine
     Color _thermalScreen = Color(1, 1, 1);
     Color _thermalGain = Color(1, 1, 1);
     float _drawHeat = 0;
+    bool _drawStatic = false;
     bool _heatOverridden = false; // (a sight's overlay: not warm, whatever it is drawn with)
     float _heatOverride = 0;
     bool _thermalApplied = false; // the frame's FLIR picture made: what follows is not seen through it
@@ -366,6 +367,8 @@ class Engine : public IGraphicsEngine
     ColorVal GetThermalScreen() const { return _thermalScreen; }
     void SetThermalGain(ColorVal gain) { _thermalGain = gain; }
     void SetDrawHeat(float heat) { _drawHeat = heat; }
+    /// what is drawn stands still (buildings, walls, trees): the rain runs down it in streaks
+    void SetDrawStatic(bool s) { _drawStatic = s; }
     float GetDrawHeat() const { return _drawHeat; }
     // what is drawn, its hot spots (IAnimator::ThermalHotspots; warmth 0: none)
     float _drawHot[24] = {};
