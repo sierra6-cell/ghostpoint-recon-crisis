@@ -187,7 +187,13 @@ void main() {
                 texture(scene, vUV - off + vec2(0.0, s.y)).rgb + texture(scene, vUV - off - vec2(0.0, s.y)).rgb) * 0.25;
     }
     float rim = smoothstep(0.45, 1.0, length(b.xy + rn.xy));
-    vec3 drop = refr * (1.06 - 0.3 * rim) + vec3(0.015) * (1.0 - rim);
+    vec3 drop = refr * (1.06 - (glass ? 0.3 : 0.5) * rim) + vec3(0.015) * (1.0 - rim);
+    // (on the eye: a small bright glint high in each bead, so they show against a grey sky)
+    if (!glass) {
+        vec2 nb = b.xy + rn.xy;
+        float gl = smoothstep(0.55, 0.85, dot(nb, normalize(vec2(-0.45, 0.9)))) * m;
+        drop += vec3(0.25) * gl;
+    }
     fragColor = vec4(mix(base, drop, m * (glass ? 1.0 : 0.85)), 1.0);
 }
 )";

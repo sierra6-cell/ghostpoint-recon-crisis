@@ -394,21 +394,21 @@ vec3 GpFaceNormal(vec3 p) {
 vec4 GpImpacts(vec2 w, float t, float rate) {
     vec4 o = vec4(0.0);
     for (int layer = 0; layer < 2; layer++) {
-        vec2 q = w * 3.6 + float(layer) * vec2(0.53, 0.29);
+        vec2 q = w * 5.0 + float(layer) * vec2(0.53, 0.29);
         vec2 cell = floor(q);
         float h = gpHash(cell + float(layer) * 31.0);
         float period = 0.45 + 0.6 * gpHash(cell + 4.7);
         float tt = t / period + h * 9.0;
         // (not every cell every time: lighter rain, fewer)
         if (gpHash(cell + floor(tt) * 1.37) > rate) continue;
-        float a = fract(tt) * period / 0.2;
+        float a = fract(tt) * period / 0.28;
         if (a >= 1.0) continue;
         vec2 c = cell + 0.25 + 0.5 * vec2(gpHash(cell + floor(tt) + 2.3), gpHash(cell + floor(tt) + 8.1));
-        vec2 d = (q - c) / 3.6;
+        vec2 d = (q - c) / 5.0;
         float dist = length(d);
-        float r = 0.008 + a * 0.05;
+        float r = 0.01 + a * 0.07;
         float k = 1.0 - a;
-        float rim = smoothstep(0.006, 0.0, abs(dist - r)) * k * k;
+        float rim = smoothstep(0.011, 0.0, abs(dist - r)) * k * k;
         float inner = smoothstep(r, r * 0.4, dist) * k * (0.6 + 0.4 * smoothstep(0.3, 0.0, a));
         o.xy += d / max(dist, 1e-4) * rim * 0.8;
         o.z = max(o.z, rim);
@@ -444,7 +444,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     // (the face's own normal from the screen: the vertex normal is smoothed round
     // corners and may lean, which made streaks slant and their widths swell)
     vec3 nF = dot(nFace, nFace) > 0.5 ? nFace : nGeo;
-    if (abs(nF.y) < 0.3 && dist < 120.0) {
+    if (abs(nF.y) < 0.3 && abs(nGeo.y) < 0.6 && dist < 120.0) {
         vec2 side = normalize(vec2(-nF.z, nF.x) + vec2(1e-4, 0.0));
         float u = dot(wp.xz, side);
         // (a pixel's width on the wall, about 1/1080 of a 70 degree view)
@@ -462,9 +462,12 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
         float line = 1.0 - smoothstep(hw * 0.55, hw, abs(fu - off));
         // (a pixel wider than the rivulet: its average instead, no shimmer)
         float aa = smoothstep(hw * CW * 0.7, hw * CW * 2.0, fw);
-        rivulet = mix(line, hw * 1.6, aa) * on * (1.0 - smoothstep(60.0, 120.0, dist));
-        // and broad damp runs under ledges and sills
-        float broad = gpNoise(vec2(u * 1.2, wp.y * 0.25 + 1.7));
+        // (thin lines are gone into the wall's average by 20 m; the face normal
+        // from the screen is noisy far off, so it isn't used there)
+        rivulet = mix(line, hw * 1.6, max(aa, smoothstep(10.0, 20.0, dist))) * on * (1.0 - smoothstep(14.0, 24.0, dist));
+        // and broad damp runs under ledges and sills (along the smooth normal: steady far off)
+        vec2 sideG = normalize(vec2(-nGeo.z, nGeo.x) + vec2(1e-4, 0.0));
+        float broad = gpNoise(vec2(dot(wp.xz, sideG) * 1.2, wp.y * 0.25 + 1.7));
         streak = smoothstep(0.45, 0.8, broad) * (1.0 - smoothstep(80.0, 120.0, dist));
         streak = max(streak, rivulet) * (0.6 + 0.4 * skyRain.x);
     }
@@ -515,7 +518,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     if (dist < 22.0 && up > 0.7 && skyRain.z > 0.05) {
         vec4 im = GpImpacts(wp.xz, skyWorld.z, 0.35 + 0.6 * skyRain.z) * expo * (1.0 - smoothstep(12.0, 22.0, dist));
         vec3 skyUp = GpSkyColor(normalize(vec3(im.x, 1.0, im.y)), fogColor.rgb);
-        col = col * (1.0 - 0.3 * im.w) + skyUp * (0.25 * im.z + 0.08 * im.w) + spec * im.z * 0.5;
+        col = col * (1.0 - 0.45 * im.w) + skyUp * (0.9 * im.z + 0.12 * im.w) + spec * im.z * 0.8;
     }
     return col;
 }
