@@ -1,6 +1,7 @@
 #include <Poseidon/Core/Global.hpp>
 
 #include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
+#include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/AI/AI.hpp>
@@ -2139,6 +2140,16 @@ void Helicopter::InitVirtual(CameraType camType, float& heading, float& dive, fl
 void Helicopter::LimitVirtual(CameraType camType, float& heading, float& dive, float& fov) const
 {
     base::LimitVirtual(camType, heading, dive, fov);
+    // (the cockpit's view held centred, on its screens and head-up display, the
+    // head not swung about by the flying; looking about only with the free-look
+    // key (Alt) held, back to the middle once it is let go; Yev 11-26)
+    if (camType == CamInternal && !InputSubsystem::Instance().IsLookAroundEnabled())
+    {
+        float h, d, f;
+        InitVirtual(camType, h, d, f);
+        heading = h;
+        dive = d;
+    }
     /*
         switch( camType )
         {

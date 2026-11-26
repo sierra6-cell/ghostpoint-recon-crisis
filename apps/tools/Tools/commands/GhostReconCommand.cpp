@@ -27480,6 +27480,8 @@ void SetupMod(CLI::App& gr)
                                  "\t\tpipScreen=\"data\\a10_panel_r.paa\";\n"
                                  // (its picture a little smaller in the panel: Yev 11-24)
                                  "\t\tpipScreenUV[]={0.38,0.172,0.61,0.418};\n"
+                                 // (dark unless its Mavericks are selected and some left; Yev 11-26)
+                                 "\t\tpipScreenMissilesOnly=1;\n"
                                  "\t\tpipFov=0.06;\n"
                                  "\t\tpipMono=1;\n"
                                  "\t\tpipScanlines[]={48,0.35};\n"

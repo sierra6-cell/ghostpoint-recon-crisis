@@ -2804,7 +2804,20 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 {
                     _pnvsLast = -1;
                 }
-                if (!vehicle->ScreensPowered() || !vehicle->PipSightWorks())
+                // (the A-10's Maverick screen, pipScreenMissilesOnly: on only with its
+                // Mavericks selected and some left; Yev 11-26)
+                bool missileScreen = true;
+                if (const ParamEntry* only = vehicle->GetType()->_par->FindEntry("pipScreenMissilesOnly");
+                    only && static_cast<int>(*only))
+                {
+                    const int w = vehicle->SelectedWeapon();
+                    const WeaponModeType* mode = w >= 0 && w < vehicle->NMagazineSlots() ? vehicle->GetWeaponMode(w) : nullptr;
+                    const Magazine* mag = w >= 0 && w < vehicle->NMagazineSlots() ? vehicle->GetMagazineSlot(w)._magazine.GetRef()
+                                                                                   : nullptr;
+                    missileScreen = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile &&
+                                    mode->_ammo->maxControlRange >= 10 && mag && mag->_ammo > 0;
+                }
+                if (!vehicle->ScreensPowered() || !vehicle->PipSightWorks() || !missileScreen)
                 {
                     GEngine->BlankPip(); // (dark till its power is on; its sight shot away)
                 }
