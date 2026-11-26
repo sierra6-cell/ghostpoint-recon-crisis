@@ -1858,7 +1858,11 @@ void World::Simulate(float deltaT, bool& enableDraw)
             {
                 _thermalMode = std::atoi(forced); // (tests: the mode, not the key)
             }
-            const int thermal = _thermalAvailable ? _thermalMode : 0;
+            // (the AH-64's pilot with his PNVS on: his own view its thermal picture,
+            // white hot, in its screen's green, the cockpit screen left on the
+            // gunner's TADS; Yev 11-26)
+            const bool pnvsView = PnvsOn() && _camType == CamInternal && par && !_showMap && !_cameraEffect;
+            const int thermal = pnvsView ? 1 : _thermalAvailable ? _thermalMode : 0;
             if (thermal)
             {
                 wantNV = false;
@@ -1868,7 +1872,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 const float gain = std::clamp(0.55f / std::max(level, 0.01f), 0.3f, 20.0f);
                 GEngine->SetThermalGain(Color(gain, gain, gain));
                 Color screen(1, 1, 1);
-                if (const ParamEntry* color = par->FindEntry("thermalColor"); color && color->GetSize() >= 3)
+                if (const ParamEntry* color = par->FindEntry(pnvsView ? "pipThermalColor" : "thermalColor");
+                    color && color->GetSize() >= 3)
                 {
                     screen = Color((*color)[0], (*color)[1], (*color)[2]);
                 }
@@ -2824,7 +2829,9 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 else if (pnvs || now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
                 {
                     _pipLastDrawn = now;
-                    DrawPipScreen(camInsideVehicle, vehicle, pnvs);
+                    // (the screen always the gunner's TADS: the PNVS the pilot's own view, its
+                    // thermal picture; Yev 11-26)
+                    DrawPipScreen(camInsideVehicle, vehicle, false);
                 }
             }
             GEngine->SetPipScreen(show ? _pipScreenTexture.GetRef() : nullptr);

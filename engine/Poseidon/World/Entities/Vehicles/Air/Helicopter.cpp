@@ -1221,7 +1221,7 @@ float Helicopter::BladeLoss() const
 
 bool Helicopter::PipSightWorks() const
 {
-    return GWorld->PnvsOn() ? !PilotSightBroken() : _sightHit[0] < 1;
+    return _sightHit[0] < 1; // (the screen the TADS's, the PNVS on or not)
 }
 
 float Helicopter::AvionicsLoss() const
@@ -1318,6 +1318,33 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
                 }
                 LOG_INFO(AI, "{}: {} broken away in flight", static_cast<const char*>(GetDebugName()),
                          static_cast<const char*>(r.selection));
+            }
+        }
+    }
+    // (an explosive round, a shell's, a rocket's, a 20-30 mm high explosive's,
+    // striking at or near an engine (its box, 1.5 m about): a chance of setting
+    // it alight; Yev 11-26)
+    if (!_engineFireStarted && pos.SquareSize() > 1e-4f && val > 0 && ammo.GetLength() > 0)
+    {
+        const ParamEntry* cls = (Pars >> "CfgAmmo").FindEntry(ammo);
+        const ParamEntry* indirect = cls ? cls->FindEntry("indirectHit") : nullptr;
+        if (indirect && static_cast<float>(*indirect) > 0)
+        {
+            for (const auto& box : Type()->_engineBoxes)
+            {
+                const float m = 1.5f;
+                if (pos.X() < box.min.X() - m || pos.X() > box.max.X() + m || pos.Y() < box.min.Y() - m ||
+                    pos.Y() > box.max.Y() + m || pos.Z() < box.min.Z() - m || pos.Z() > box.max.Z() + m)
+                {
+                    continue;
+                }
+                if (GRandGen.RandomValue() < EffectTuning::HeliEngineFireChance)
+                {
+                    _engineFireStarted = true;
+                    LOG_INFO(AI, "{}: an engine set alight by {}", static_cast<const char*>(GetDebugName()),
+                             static_cast<const char*>(ammo));
+                }
+                break;
             }
         }
     }
@@ -3117,7 +3144,7 @@ namespace Poseidon
 void Helicopter::SimulateEngineFire(float deltaT)
 {
     const HelicopterType* type = Type();
-    if (type->_engineBoxes.empty() || GetHit(type->_engineHit) < 0.6f)
+    if (type->_engineBoxes.empty() || (GetHit(type->_engineHit) < 0.6f && !_engineFireStarted))
     {
         _engineFireBox = -1;
         return;
@@ -3156,5 +3183,14 @@ void Helicopter::SimulateEngineFire(float deltaT)
         flame->SetLean(lean);
         GLOB_WORLD->AddCloudlet(flame);
     }
+}
+} // namespace Poseidon
+
+namespace Poseidon
+{
+// (the zoom keys setting the cockpit view's field, kept when let go; Yev 11-26)
+bool Helicopter::IsContinuous(CameraType camType) const
+{
+    return camType == CamInternal || camType == CamGunner;
 }
 } // namespace Poseidon

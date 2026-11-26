@@ -127,7 +127,7 @@ class Helicopter: public Transport
 	typedef Transport base;
 	public:
 	// (charred half as dark as a ground vehicle at worst; Yev 11-24)
-	float CharBrightness(float dammage) const override { return 1 - (1 - base::CharBrightness(dammage)) * 0.5f; }
+	float CharBrightness(float dammage) const override { return 1; } // (no charring on aircraft for now: Yev 11-26)
 
 
 	protected:
@@ -142,6 +142,9 @@ class Helicopter: public Transport
 	// (a damaged engine burning: the next flame, s; which engine box)
 	float _engineFireNext = 0;
 	int _engineFireBox = -1;
+	// (an explosive round at or near an engine set it alight, its damage aside;
+	// Yev 11-26)
+	bool _engineFireStarted = false;
 	void SimulateEngineFire(float deltaT);
 
 	// pilot can directly coordinate these parameters
@@ -285,6 +288,8 @@ class Helicopter: public Transport
 	int InsideLOD( CameraType camType ) const override;
 	void InitVirtual( CameraType camType, float &heading, float &dive, float &fov ) const override;
 	void LimitVirtual( CameraType camType, float &heading, float &dive, float &fov ) const override;
+	// (the zoom keys setting the cockpit view's field, kept when let go; Yev 11-26)
+	bool IsContinuous( CameraType camType ) const override;
 	float TrackingSpeed() const override {return 100;}
 
 	float GetCombatHeight() const override {return 30;}

@@ -27331,8 +27331,11 @@ void SetupMod(CLI::App& gr)
                                      "\t\t\tbody=\"OtocVelitele\";\n\t\t\tgun=\"OtocHlavenVelitele\";\n\t\t};\n";
                         }
                         final << "\t};\n"
-                                 "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t\tstabilization=0;\n\t};\n"
-                                 "\tclass M2StaticMG: M113\n\t{\n\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n\t};\n";
+                                 // (the M113's M2 and the static machine guns raised to 60 degrees,
+                                 // turretMaxElev: their 20 kept them off helicopters; Yev 11-26)
+                                 "\tclass APC: Tank\n\t{\n\t};\n\tclass M113: APC\n\t{\n\t\tstabilization=0;\n\t\tturretMaxElev=60;\n\t};\n"
+                                 "\tclass M2StaticMG: M113\n\t{\n\t\tgunnerOpticsWide=1;\n\t\tgunnerOpticsColor[]={1,1,1,1};\n"
+                                 "\t\tturretMaxElev=60;\n\t};\n";
                         // the BRDM-2 with its BPU turret (brdm2.blend: BuildBrdm2): the KPVT
                         // and the coaxial PKT, the 1PZ-2 sight (fireControl 5: its range set
                         // by hand, Page Up and Down), the guns' belts going as they run out

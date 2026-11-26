@@ -1200,7 +1200,8 @@ Vector3 Airplane::GetEyeDirection() const
 
 bool Airplane::IsContinuous(CameraType camType) const
 {
-    return false; // input.IsLookAroundEnabled();
+    // (the zoom keys setting the cockpit view's field, kept when let go; Yev 11-26)
+    return camType == CamInternal || camType == CamGunner;
 }
 
 bool Airplane::Airborne() const

@@ -54,6 +54,10 @@ void CarType::Load(const ParamEntry& par)
     if (_hasTurret)
     {
         _turret.Load(par >> "Turret");
+        if (const ParamEntry* elev = par.FindEntry("turretMaxElev")) // (as a tank's: TankType::Load)
+        {
+            _turret._maxElev = std::max(_turret._maxElev, static_cast<float>(*elev) * (H_PI / 180));
+        }
     }
 
     _wheelCircumference = par >> "wheelCircumference";
@@ -2793,7 +2797,9 @@ void Car::GetActions(UIActions& actions, AIUnit* unit, bool now)
 
 bool Car::IsContinuous(CameraType camType) const
 {
-    return false;
+    // (a turret's sight, the BRDMs': the zoom keys setting its field, kept when
+    // let go; Yev 11-26)
+    return camType == CamGunner && HasTurret() && HasFireControl();
 }
 
 bool Car::IsGunner(CameraType camType) const

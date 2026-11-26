@@ -5340,7 +5340,9 @@ void Transport::DrawIhadss()
     // the PNVS's picture (World::DrawPipScreen's, slewed after his head): a
     // box over his view, see-through, its corners rounded; the A's analogue
     // 4:3, the D's 640x480 stretched to 16:9
-    if (Texture* picture = GWorld->PnvsOn() ? GWorld->PipTexture() : nullptr)
+    // (no more: the PNVS's picture is now his whole view's, World's thermal pass,
+    // the screen's texture the TADS's; Yev 11-26)
+    if (Texture* picture = nullptr)
     {
         // (as wide on his screen as the PNVS sees, 40 degrees across, so the
         // picture lies over the ground it shows: the capture the frame's
