@@ -123,6 +123,15 @@ bool Man::CastProxyShadow(int level, int index) const
     return true;
 }
 
+LODShapeWithShadow* Man::GogglesShape(const ProxyObject& proxy) const
+{
+    if (LODShapeWithShadow* own = Type()->_nvgShape)
+    {
+        return own;
+    }
+    return proxy.obj ? proxy.obj->GetShape() : nullptr;
+}
+
 bool Man::ShowGoggles(LODShapeWithShadow* shape) const
 {
     const ManType* type = Type();
@@ -168,7 +177,7 @@ Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform,
     if (Type()->_nvGogglesProxyIndex[level] == i)
     {
         // night vision: the goggles, if they show
-        if (!ShowGoggles(sShape->Proxy(i).obj ? sShape->Proxy(i).obj->GetShape() : nullptr))
+        if (!ShowGoggles(GogglesShape(sShape->Proxy(i))))
         {
             return nullptr;
         }
@@ -329,7 +338,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         if (Type()->_nvGogglesProxyIndex[level] == i)
         {
             // night vision: the goggles, if they show (not in his own first-person view)
-            if (!_showHead || !ShowGoggles(sShape->Proxy(i).obj ? sShape->Proxy(i).obj->GetShape() : nullptr))
+            if (!_showHead || !ShowGoggles(GogglesShape(sShape->Proxy(i))))
             {
                 continue;
             }
@@ -459,7 +468,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         }
         else if (Type()->_nvGogglesProxyIndex[level] == i)
         {
-            pshape = proxy.obj->GetShape();
+            pshape = GogglesShape(proxy);
         }
 
         if (!pshape)
@@ -2053,6 +2062,18 @@ void ManType::InitShape()
         }
     }
 
+    // the goggles the class wears in place of the proxy's (nvgModel)
+    _nvgShape = nullptr;
+    _gogglesShape = nullptr;
+    if (const ParamEntry* nvg = par.FindEntry("nvgModel"))
+    {
+        const RStringB name = *nvg;
+        if (name.GetLength() > 0)
+        {
+            _nvgShape = Shapes.New(::GetShapeName(name), false, false);
+        }
+    }
+
     Shape* mem = _shape->MemoryLevel();
     PoseidonAssert(mem);
 
@@ -2220,6 +2241,8 @@ void ManType::DeinitShape()
     _rArmWound.Unload();
     _lLegWound.Unload();
     _rLegWound.Unload();
+    _nvgShape = nullptr;
+    _gogglesShape = nullptr;
 
     MotionType::Unload();
     _moveType = nullptr;

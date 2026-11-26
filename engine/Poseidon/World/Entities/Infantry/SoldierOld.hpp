@@ -439,6 +439,10 @@ class ManType : public EntityAIType, public MotionType
     mutable AnimationSection _gogglesRaised, _gogglesDeployed;
     mutable const LODShape* _gogglesShape = nullptr;
     mutable bool _gogglesTwoWay = false;
+    // the goggles this class wears in place of its model's nvg_proxy (config
+    // nvgModel: the Russians' PNV-10T, PNV-57E and ONV-1, the US pilots' and
+    // special forces' AVS-6), or null for the proxy's own
+    Ref<LODShapeWithShadow> _nvgShape;
 
     int _aimPoint;
     Vector3 _aimPoint0;
@@ -781,6 +785,8 @@ class Man : public Person
     // deployed (ManType::_gogglesRaised): carried, or only while on for a
     // goggles model that has no raised state
     bool ShowGoggles(LODShapeWithShadow* shape) const;
+    // the goggles drawn on the nvg_proxy: his class's (nvgModel), or the proxy's own
+    LODShapeWithShadow* GogglesShape(const ProxyObject& proxy) const;
 
     void AddDefaultWeapons() override;
     void MinimalWeapons() override;

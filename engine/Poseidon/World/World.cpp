@@ -337,6 +337,10 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     const ParamEntry& par = *vehicle->GetType()->_par;
     Camera& camera = *_scene.GetCamera();
     const Matrix4 saved = camera.Transform();
+    // (the main view's own thermal picture, the PNVS's, kept over the screen's
+    // pass: it had been switched off after it; Yev 11-26)
+    const int mainThermal = GEngine->GetThermal();
+    const Color mainScreen = GEngine->GetThermalScreen(), mainGain = GEngine->GetThermalGain();
     // the gunner's sight: its eye (the gunner's optics point, else the pilot's
     // view), along the gunner's weapon
     Shape* memory = vehicle->GetShape()->MemoryLevel();
@@ -618,6 +622,14 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     camera.SetTransform(saved);
     camera.SetPerspectiveForView(GEngine, _drawNear, _scene.GetFogMaxRange(), _drawFov);
     camera.Adjust(GEngine);
+    if (mainThermal && GEngine->GetThermal() != mainThermal)
+    {
+        GEngine->SetThermalGain(mainGain);
+        GEngine->SetThermalScreen(mainScreen);
+        GEngine->SetThermal(mainThermal);
+        GEngine->UpdateEyeAccommodation();
+        _scene.MainLightChanged();
+    }
 }
 
 // A sheet of the island's map, as a period paper map: the sea pale blue,

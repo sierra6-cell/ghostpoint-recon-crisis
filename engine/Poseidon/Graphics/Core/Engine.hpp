@@ -362,6 +362,7 @@ class Engine : public IGraphicsEngine
     void SetThermalScreen(ColorVal screen) { _thermalScreen = screen; }
     ColorVal GetThermalScreen() const { return _thermalScreen; }
     void SetThermalGain(ColorVal gain) { _thermalGain = gain; }
+    ColorVal GetThermalGain() const { return _thermalGain; }
     void SetDrawHeat(float heat) { _drawHeat = heat; }
     float GetDrawHeat() const { return _drawHeat; }
     // what is drawn, its hot spots (IAnimator::ThermalHotspots; warmth 0: none)

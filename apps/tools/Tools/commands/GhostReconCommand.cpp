@@ -1340,6 +1340,11 @@ void WriteCharacterObj(const std::string& input, const std::string& output, cons
     for (size_t v = 0; v < lod.points.size(); v++)
     {
         const float in[3] = {lod.points[v].x, lod.points[v].y + lift, lod.points[v].z};
+        if (std::getenv("GR_OBJ_BIND")) // (debug: the bind pose, lifted, for fitting things to a posed export)
+        {
+            posed[v] = GR::Vec3{in[0], in[1], in[2]};
+            continue;
+        }
         float out[3] = {0, 0, 0}, total = 0;
         for (size_t b = 0; b < lod.selections.size() && b < phase.matrices.size(); b++)
         {
@@ -15456,58 +15461,115 @@ bool BuildStanceIcons(const fs::path& staging)
     return true;
 }
 
-// The night vision goggles every soldier wears on his nvg_proxy (data3d's
-// nvg_proxy.p3d) from the user's PVS-7 (<mod>\models\pvs7.blend, built in that
-// proxy's frame, Blender's (x, y, z) the file's (x, z, y)): its two states as
-// selections, "pvs-7raised" on the helmet and "pvs-7deployed" over the eyes,
-// shown by the engine as they are carried or on (Man::ShowGoggles; CfgModels
-// nvg_proxy). Its textures go to the gr addon (`staging`). False when there
-// is no PVS-7 (the stock goggles stay).
+// The night vision goggles soldiers wear on their nvg_proxy, each from the
+// user's model of them in <mod>\models (built in that proxy's frame, Blender's
+// (x, y, z) the file's (x, z, y)): its two states as selections, "pvs-7raised"
+// on the helmet and "pvs-7deployed" over the eyes, shown by the engine as they
+// are carried or on (Man::ShowGoggles; CfgModels). The PVS-7 is data3d's
+// nvg_proxy.p3d itself (what every soldier wears unless his class says
+// otherwise); the others are data3d's nvg_<name>.p3d, worn by the classes
+// whose nvgModel names them (NvgModelOf). Their textures go to the gr addon
+// (`staging`).
+struct GogglesModel
+{
+    const char* blend; // in <mod>\models
+    const char* p3d;   // in data3d
+};
+const GogglesModel GogglesModels[] = {
+    {"pvs7.blend", "nvg_proxy"},    // US: the AN/PVS-7 (tank crews, the rest)
+    {"avs6.blend", "nvg_avs6"},     // US pilots and special forces: the AN/AVS-6
+    {"pnv10t.blend", "nvg_pnv10t"}, // Russian infantry: the PNV-10T
+    {"pnv57e.blend", "nvg_pnv57e"}, // Russian tank crews: the PNV-57E
+    {"onv1.blend", "nvg_onv1"},     // Russian pilots: the ONV-1
+};
+
+// The goggles a soldier class wears (CfgVehicles nvgModel, inherited), or null
+// for the PVS-7 its model's own nvg_proxy shows.
+const char* NvgModelOf(const std::string& className)
+{
+    static const std::pair<const char*, const char*> classes[] = {
+        {"SoldierEB", "nvg_pnv10t"},       {"SoldierECrew", "nvg_pnv57e"},
+        {"SoldierEPilot", "nvg_onv1"},     {"SoldierWPilot", "nvg_avs6"},
+        {"SoldierWSaboteur", "nvg_avs6"},
+    };
+    for (const auto& [name, model] : classes)
+    {
+        if (className == name)
+        {
+            return model;
+        }
+    }
+    return nullptr;
+}
+
+// The goggles BuildGoggles builds: those whose model is in <mod>\models (the
+// PVS-7's nvg_proxy always listed, stock or not), for CfgModels and the
+// classes' nvgModel, which are written before the goggles are built.
+std::vector<std::string> AvailableGoggles()
+{
+    std::vector<std::string> out;
+    for (const GogglesModel& goggles : GogglesModels)
+    {
+        if (std::string(goggles.p3d) == "nvg_proxy" ||
+            (!GModelFolder.empty() && fs::exists(GModelFolder / goggles.blend)))
+        {
+            out.push_back(goggles.p3d);
+        }
+    }
+    return out;
+}
+
 bool BuildGoggles(const fs::path& data3d, const fs::path& staging)
 {
-    const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / "pvs7.blend";
-    if (blend.empty() || !fs::exists(blend))
+    bool built = false;
+    for (const GogglesModel& goggles : GogglesModels)
     {
-        return false;
-    }
-    std::vector<std::pair<std::string, std::string>> images;
-    const GR::Model model = ReadBlend(blend, staging.parent_path() / "blend", images);
-    std::vector<std::string> paths;
-    for (const auto& [stem, path] : images)
-    {
-        const std::string engine = "gr\\nvg_" + Lower(stem) + ".paa";
-        if (engine.size() > 31)
+        const fs::path blend = GModelFolder.empty() ? fs::path() : GModelFolder / goggles.blend;
+        if (blend.empty() || !fs::exists(blend))
         {
-            throw std::runtime_error("texture path longer than 31 characters: " + engine);
+            continue;
         }
-        const Poseidon::Image img = Poseidon::Image::FromFile(path).ToRGBA();
-        if (!img.valid())
+        std::vector<std::pair<std::string, std::string>> images;
+        const GR::Model model = ReadBlend(blend, staging.parent_path() / "blend", images);
+        std::vector<std::string> paths;
+        for (const auto& [stem, path] : images)
         {
-            throw std::runtime_error("cannot read " + path + " (" + blend.string() + ")");
-        }
-        Poseidon::PAAEncoder::WritePAA((staging / ("nvg_" + Lower(stem) + ".paa")).string(), img,
-                                       Poseidon::PixelFormat::DXT1);
-        paths.push_back(engine);
-    }
-    GR::ConvertOptions options;
-    options.objectSelections = true;
-    options.texturePath = [&](const std::string& name)
-    {
-        for (size_t t = 0; t < model.textures.size(); t++)
-        {
-            if (model.textures[t].name == name)
+            const std::string engine = "gr\nvg_" + Lower(stem) + ".paa";
+            if (engine.size() > 31)
             {
-                return paths[t];
+                throw std::runtime_error("texture path longer than 31 characters: " + engine);
             }
+            const Poseidon::Image img = Poseidon::Image::FromFile(path).ToRGBA();
+            if (!img.valid())
+            {
+                throw std::runtime_error("cannot read " + path + " (" + blend.string() + ")");
+            }
+            Poseidon::PAAEncoder::WritePAA((staging / ("nvg_" + Lower(stem) + ".paa")).string(), img,
+                                           Poseidon::PixelFormat::DXT1);
+            paths.push_back(engine);
         }
-        return std::string();
-    };
-    options.textureHasAlpha.assign(model.textures.size(), false);
-    const auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod({GR::ToVisualLod(model, options)});
-    std::ofstream(data3d / "nvg_proxy.p3d", std::ios::binary | std::ios::trunc)
-        .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
-    std::cout << "Goggles: " << blend.filename().string() << " (" << model.objects.size() << " parts)" << std::endl;
-    return true;
+        GR::ConvertOptions options;
+        options.objectSelections = true;
+        options.texturePath = [&](const std::string& name)
+        {
+            for (size_t t = 0; t < model.textures.size(); t++)
+            {
+                if (model.textures[t].name == name)
+                {
+                    return paths[t];
+                }
+            }
+            return std::string();
+        };
+        options.textureHasAlpha.assign(model.textures.size(), false);
+        const auto bytes = Poseidon::Asset::Formats::MLOD::WriteMlod({GR::ToVisualLod(model, options)});
+        std::ofstream(data3d / (std::string(goggles.p3d) + ".p3d"), std::ios::binary | std::ios::trunc)
+            .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+        built = true;
+        std::cout << "Goggles: " << blend.filename().string() << " -> " << goggles.p3d << ".p3d ("
+                  << model.objects.size() << " parts)" << std::endl;
+    }
+    return built;
 }
 
 // Builds <mod>\Dta\data3d.pbo; foliage textures go to the gr addon's \f\.
@@ -17058,7 +17120,19 @@ void BuildWreckParts(const std::string& model, const std::vector<MLODW::WriterLo
         if (GWreckThings.find(thing) == std::string::npos)
         {
             GWreckThings += thing + "\t{\n\t\tscope=1;\n\t\treversed=1;\n\t\tmodel=\"" + file +
-                            "\";\n\t\tdisplayName=\"Wreck\";\n\t\ttimeToLive=1800;\n\t\tcharred=1;\n\t};\n";
+                            "\";\n\t\tdisplayName=\"Wreck\";\n\t\ttimeToLive=1800;\n\t\tcharred=" +
+                            // (an aircraft's parts not charred for now: a helicopter's, its
+                            // main rotor's; Yev 11-26)
+                            std::string(std::any_of(lods.begin(), lods.end(),
+                                                    [](const MLODW::WriterLod& l)
+                                                    {
+                                                        return std::any_of(l.selections.begin(), l.selections.end(),
+                                                                           [](const MLODW::WriterSelection& s)
+                                                                           { return Lower(s.name) == "velka vrtule"; });
+                                                    })
+                                            ? "0"
+                                            : "1") +
+                            ";\n\t};\n";
         }
         std::cout << "  " << model << ": its wreck's " << Lower(part.name) << " (" << out.front().faces.size()
                   << " faces, " << static_cast<int>(mass) << " kg)" << std::endl;
@@ -24198,7 +24272,10 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         cfg << "\tclass " << Lower(std::string(plan.className).substr(3)) << "s: Weapon\n\t{\n\t};\n";
     }
     // the goggles' two states, hidden by turns (BuildGoggles)
-    cfg << "\tclass nvg_proxy: Default\n\t{\n\t\tsections[]={\"pvs-7raised\",\"pvs-7deployed\"};\n\t};\n";
+    for (const std::string& goggles : AvailableGoggles())
+    {
+        cfg << "\tclass " << goggles << ": Default\n\t{\n\t\tsections[]={\"pvs-7raised\",\"pvs-7deployed\"};\n\t};\n";
+    }
     // the Carl Gustav's parts, shown by turns as it is reloaded (BuildCarlGustaf)
     if (!GCarlGustafParts.empty())
     {
@@ -26654,6 +26731,14 @@ void SetupMod(CLI::App& gr)
                         if (soldier.magazines)
                         {
                             stock << "\t\tmagazines[]={" << soldier.magazines << "};\n";
+                        }
+                        // the goggles this class wears (BuildGoggles; subclasses inherit them)
+                        if (const char* nvg = NvgModelOf(soldier.className))
+                        {
+                            if (const auto built = AvailableGoggles(); std::find(built.begin(), built.end(), nvg) != built.end())
+                            {
+                                stock << "\t\tnvgModel=\"" << nvg << "\";\n";
+                            }
                         }
                         // a model pool: the class lists its variants, subclasses differing
                         // only in the model, and one is created at random in its place
