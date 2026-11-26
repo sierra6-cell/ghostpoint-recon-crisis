@@ -329,8 +329,12 @@ void World::DrawScreenRain(Object* camInsideVehicle)
     lastTime = now;
     if (dt < 0 || dt > 5)
         dt = 0;
-    const float rain = GLandscape ? std::clamp(GLandscape->GetRainDensity(), 0.0f, 1.0f) : 0.0f;
     const Camera* cam = _scene.GetCamera();
+    // (under the sea: none, and the water washes the glass and goggles clean)
+    const bool underSea = cam && GLandscape && cam->Position().Y() < GLandscape->GetSeaLevel() - 0.2f;
+    if (underSea)
+        glassWet = eyeWet = 0;
+    const float rain = GLandscape && !underSea ? std::clamp(GLandscape->GetRainDensity(), 0.0f, 1.0f) : 0.0f;
     const bool firstPerson = cam && camInsideVehicle && (_camType == CamInternal || _camType == CamGunner) &&
                              !_showMap && !_cameraEffect;
     const bool onFoot = firstPerson && dyn_cast<Man>(camInsideVehicle) != nullptr;

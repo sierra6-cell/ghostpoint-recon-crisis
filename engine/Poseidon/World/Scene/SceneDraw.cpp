@@ -361,6 +361,11 @@ void Scene::DrawRain()
         return;
     }
     float density = GetLandscape()->GetRainDensity();
+    // (no rain under the sea)
+    if (GetCamera() && GetCamera()->Position().Y() < GetLandscape()->GetSeaLevel() - 0.2f)
+    {
+        return;
+    }
     // falling drops, lit (GHOSTPOINT_NO_RAIN3D: the old screen overlay)
     static const bool rain3D = std::getenv("GHOSTPOINT_NO_RAIN3D") == nullptr;
     if (rain3D && density > 0.02f && GetCamera())

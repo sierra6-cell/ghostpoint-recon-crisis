@@ -13,6 +13,9 @@
 #include <chrono>
 #include <cstring>
 #include <unordered_map>
+#include <unordered_set>
+#include <algorithm>
+#include <Poseidon/World/Terrain/Landscape.hpp>
 #include <vector>
 #include <array>
 #include <utility>
@@ -79,6 +82,8 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
     extern int gSmDepthCachedCasters;
     const auto depthT0 = std::chrono::steady_clock::now();
     int censusCasters = 0, censusRebuilds = 0, censusCached = 0;
+    [[maybe_unused]] int rainExtraCasters = 0;
+    static std::unordered_set<Object*> s_castThisFrame; // (what the rain's cover still needs)
     // Solid casters (opaque) → xyz; alpha-cutout casters (foliage) → xyz+uv
     // grouped per texture so the depth pass can alpha-discard on the caster
     // texture and cast a leaf silhouette instead of a solid quad blob.
@@ -310,6 +315,10 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
             continue;
         }
         censusCasters++;
+        if (rainCover)
+        {
+            s_castThisFrame.insert(oi->object);
+        }
         if (oi->object->Static())
         {
             StaticCasterCache& e = s_staticCasterCache[oi->object];
@@ -368,6 +377,62 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
         }
         g_lastShadowProxyVerts += static_cast<int>((smVerts.size() - solidBeforeProxy) / 3);
     }
+    // The rain's cover map also wants what is round and above the camera that the
+    // view didn't draw (a camera inside a house leaves its roof out of the list;
+    // a roof behind the camera still keeps the rain off what's in view), and what
+    // casts no sun shadow by choice still keeps the rain off. Static map objects
+    // within the map's reach; cast solid or cut-out as for the sun.
+    if (rainCover && GLandscape)
+    {
+        constexpr float kCoverReach = 92.0f; // (the 128 m map's corners)
+        int xMin, xMax, zMin, zMax;
+        ObjRadiusRectangle(xMin, xMax, zMin, zMax, camPos, camPos, kCoverReach);
+        for (int x = xMin; x <= xMax; x++)
+        {
+            for (int z = zMin; z <= zMax; z++)
+            {
+                const ObjectList& list = GLandscape->GetObjects(z, x);
+                for (int i = 0; i < list.Size(); i++)
+                {
+                    Object* obj = list[i];
+                    if (!obj || !obj->Static() || s_castThisFrame.count(obj))
+                    {
+                        continue;
+                    }
+                    LODShapeWithShadow* shp = obj->GetShape();
+                    if (!shp || shp->NLevels() <= 0)
+                    {
+                        continue;
+                    }
+                    const float d2 = obj->Position().DistanceXZ2(camPos);
+                    if (d2 > Square(kCoverReach + shp->BoundingSphere()))
+                    {
+                        continue;
+                    }
+                    int lod = LevelFromDistance2(shp, d2 * Square(std::max(smCap.casterLodBias, 1.0f)), obj->Scale(),
+                                                 obj->Direction(), GetCamera()->Direction());
+                    if (lod == LOD_INVISIBLE)
+                    {
+                        continue;
+                    }
+                    Shape* cs = shp->LevelOpaque(lod);
+                    if (!cs || cs->NPos() <= 0)
+                    {
+                        continue;
+                    }
+                    StaticCasterCache& e = s_staticCasterCache[obj];
+                    if (e.obj != obj || e.geomLOD != lod || (e.pos - obj->Position()).SquareSize() != 0 ||
+                        (e.dir - obj->Direction()).SquareSize() != 0)
+                    {
+                        buildStaticEntry(e, obj, lod, cs);
+                    }
+                    emitCachedEntry(e);
+                    rainExtraCasters++;
+                }
+            }
+        }
+    }
+    s_castThisFrame.clear();
     gSmDepthCachedCasters = censusCached;
     // Flatten the per-texture alpha buckets into one buffer + batch ranges.
     for (auto& kv : s_alphaByTex)

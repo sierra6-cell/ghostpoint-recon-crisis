@@ -341,18 +341,21 @@ vec3 GpLocalSpecular(vec3 p, vec3 n, vec3 v, float pm) {
         vec3 toLight = ll.lightPos[i].xyz - p;
         float size2 = dot(toLight, toLight);
         float start2 = ll.lightPos[i].w * ll.lightPos[i].w;
-        float reach2 = start2 * 100.0;
+        // (seen in a wet road a lamp shows far from its pool of light: the reflection
+        // follows the lamp's brightness, not the light falling on that bit of road)
+        float reach2 = max(start2 * 100.0, 3600.0);
         if (size2 >= reach2) continue;
         vec3 l = toLight * inversesqrt(max(size2, 1e-6));
         float cone = 1.0;
         float w = ll.localLightDir[i].w;
         if (w > 0.5 && w < 1.5) {
+            // (a street lamp's cone: its bulb is still seen from outside it, dimmer)
             float inside = -dot(l, ll.localLightDir[i].xyz);
             if (inside <= 0.0) continue;
             float c = clamp((inside * inside - MIN_INSIDE2) / (MAX_INSIDE2 - MIN_INSIDE2), 0.0, 1.0);
-            cone = c * c * (3.0 - 2.0 * c);
+            cone = 0.35 + 0.65 * c * c * (3.0 - 2.0 * c);
         }
-        float atten = sqrt(start2 / max(size2, start2)) * clamp(1.0 - size2 / reach2, 0.0, 1.0);
+        float atten = clamp(start2 * 6.0 / max(size2, 1e-3), 0.0, 1.0) * clamp(1.0 - size2 / reach2, 0.0, 1.0);
         vec3 rr = reflect(-v, n);
         vec3 side = cross(rr, vec3(0.0, 1.0, 0.0));
         side *= inversesqrt(max(dot(side, side), 1e-6));
@@ -378,6 +381,13 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     bool near = dist < 45.0;
     float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05), near);
     if (expo <= 0.0) return c;
+    // leaves and grass, and anything far that isn't ground: darker and a touch of
+    // sheen, no more (they are most of the overdraw)
+    if (cls == 4 || cls == 5 || (dist > 160.0 && !ground && cls != 1)) {
+        float w0 = skyRain.x * expo * max(smoothstep(-0.3, 0.6, up), 0.5);
+        float fr = 0.03 + 0.97 * pow(1.0 - abs(dot(nGeo, normalize(-p))), 5.0);
+        return c * (1.0 - 0.3 * w0) + fogColor.rgb * fr * 0.08 * w0;
+    }
     // water runs down walls in dark streaks that crawl slowly down
     // (walls take the rain too: a soaked wall darkens all over, the streaks darker still)
     float facing = max(smoothstep(-0.3, 0.6, up), 0.5 * (1.0 - smoothstep(0.6, 0.9, abs(up))));
@@ -431,7 +441,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nrm, float sunVis, int cls, bool grou
     float e = mix(60.0, 900.0, puddle);
     float fres = 0.03 + 0.97 * pow(1.0 - max(dot(nP, v), 0.0), 5.0);
     vec3 r = reflect(-v, nP);
-    vec3 sky = GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb) * (0.35 + 0.65 * smoothstep(0.0, 0.35, r.y));
+    vec3 sky = (dist < 120.0 ? GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb) : fogColor.rgb) * (0.35 + 0.65 * smoothstep(0.0, 0.35, r.y));
     fres = mix(fres, min(fres, 0.12), wall);
     vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006
               + (dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0));
