@@ -362,7 +362,7 @@ void Scene::DrawRain()
     }
     float density = GetLandscape()->GetRainDensity();
     // (no rain under the sea)
-    if (GetCamera() && GetCamera()->Position().Y() < GetLandscape()->GetSeaLevel() - 0.2f)
+    if (GetCamera() && GetCamera()->Position().Y() < GetLandscape()->GetSeaLevel())
     {
         return;
     }

@@ -7,6 +7,7 @@
 #include <Poseidon/Graphics/Core/GLCullState.hpp>
 #include <Poseidon/Graphics/Core/GLDepthStencilState.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
+#include <Poseidon/World/Terrain/Landscape.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -44,7 +45,7 @@ uniform vec4 uCentre;   // where the box is (camera-relative): round a lamp, or 
 uniform vec4 uLayer;    // seed, alpha, metres a pixel at 1 m, streak exposure (s)
 uniform vec4 uFall;     // the drops' velocity (m/s, world)
 uniform mat4 uCoverVP;  // the rain's cover map seen from the sky (unit 14)
-uniform vec4 uCover;    // 1 = on, depth bias
+uniform vec4 uCover;    // 1 = on, depth bias, sea level (m), 1 = the sea is there
 uniform sampler2D rainCover;
 uniform vec4 uCamVel;   // the camera's (m/s)
 uniform vec4 uSunDir;   // the sun's light direction (towards the ground), w: sun on
@@ -150,6 +151,8 @@ void main() {
         fade *= r * r;
     }
     if (fade <= 0.001) { hide(); return; }
+    // (none under the sea)
+    if (uCover.w > 0.5 && rel.y + uCam.y < uCover.z) { hide(); return; }
     // (no rain under a roof: the drop is below something the sky's view saw)
     if (uCover.x > 0.5) {
         vec4 cc = uCoverVP * vec4(rel, 1.0);
@@ -380,7 +383,8 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
         const float* cover = Poseidon::GpRainCover(bias);
         if (cover)
             glUniformMatrix4fv(s_rain.locCoverVP, 1, GL_FALSE, cover);
-        glUniform4f(s_rain.locCover, cover ? 1.0f : 0.0f, bias, 0, 0);
+        glUniform4f(s_rain.locCover, cover ? 1.0f : 0.0f, bias, GLandscape ? GLandscape->GetSeaLevel() : 0.0f,
+                    GLandscape ? 1.0f : 0.0f);
     }
     glUniform4f(s_rain.locCamVel, frame.cameraVelocity[0], frame.cameraVelocity[1], frame.cameraVelocity[2], 0);
     glUniform4f(s_rain.locSunDir, _frameState.sunDir[0], _frameState.sunDir[1], _frameState.sunDir[2],

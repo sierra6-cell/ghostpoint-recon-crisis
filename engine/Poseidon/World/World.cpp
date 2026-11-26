@@ -331,7 +331,7 @@ void World::DrawScreenRain(Object* camInsideVehicle)
         dt = 0;
     const Camera* cam = _scene.GetCamera();
     // (under the sea: none, and the water washes the glass and goggles clean)
-    const bool underSea = cam && GLandscape && cam->Position().Y() < GLandscape->GetSeaLevel() - 0.2f;
+    const bool underSea = cam && GLandscape && cam->Position().Y() < GLandscape->GetSeaLevel();
     if (underSea)
         glassWet = eyeWet = 0;
     const float rain = GLandscape && !underSea ? std::clamp(GLandscape->GetRainDensity(), 0.0f, 1.0f) : 0.0f;

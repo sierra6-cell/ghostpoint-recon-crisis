@@ -410,10 +410,13 @@ float GpRivulet(float u, float tY, float fw, float seed) {
     float col = floor(u / CW);
     float fu = fract(u / CW) - 0.5;
     float hc = gpHash(vec2(col, 5.1 + seed));
-    float hw = mix(0.06, 0.22, gpHash(vec2(col, 2.3 + seed)));
-    float off = (gpHash(vec2(col, 7.9 + seed)) - 0.5) * (0.9 - 2.0 * hw);
+    // (uneven: some columns empty, the rest wide or thin, thinning and swelling
+    // as they go and wandering a little from side to side, so no even stripes)
+    float hw = mix(0.05, 0.22, gpHash(vec2(col, 2.3 + seed))) * mix(0.55, 1.25, gpNoise(vec2(col * 5.3 + seed, tY * 1.6)));
+    float off = (gpHash(vec2(col, 7.9 + seed)) - 0.5) * (0.9 - 2.0 * hw) +
+                0.18 * (gpNoise(vec2(col * 3.1 + 11.0 + seed, tY * 2.3)) - 0.5);
     float along = gpNoise(vec2(col * 1.7 + 3.0 + seed, tY + hc * 20.0));
-    float on = step(hc, 0.5 + 0.2 * max(skyRain.x, skyRain2.z)) * smoothstep(0.35, 0.55, along);
+    float on = step(hc, 0.3 + 0.25 * max(skyRain.x, skyRain2.z)) * smoothstep(0.35, 0.55, along);
     float line = 1.0 - smoothstep(hw * 0.55, hw, abs(fu - off));
     float wPix = 2.0 * hw * CW / max(fw, 1e-5);
     float aa = 1.0 - smoothstep(1.5, 4.0, wPix);
@@ -503,6 +506,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     float dist = length(p);
     if (dist > 900.0) return c;
     vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
+    if (wp.y < skyCam.w - 0.05) return c; // (under the sea)
     float up = nGeo.y;
     // walls: sample the cover a little out from them, so an eave keeps the wall under it dry
     // (near: soft edges, streaks, ripples, lamps; further out only the cheap part)
@@ -605,7 +609,10 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     // drops landing (near, on what faces up, while it rains): the rim throws the
     // sky back, inside it the ground shows darker and bent
     if (dist < 22.0 && up > 0.7 && skyRain.z > 0.05 && expoRain > 0.02) {
-        vec4 im = GpImpacts(wp.xz, skyWorld.z, 0.35 + 0.6 * skyRain.z) * expoRain * (1.0 - smoothstep(12.0, 22.0, dist));
+        // (on a vehicle's or soldier's top: tiny quick splashes, not the ground's rings)
+        bool still = ground || thermal.z > 0.5;
+        vec4 im = GpImpacts(wp.xz * (still ? 1.0 : 3.5), skyWorld.z * (still ? 1.0 : 1.6), 0.35 + 0.6 * skyRain.z) *
+                  expoRain * (1.0 - smoothstep(12.0, 22.0, dist)) * (still ? 1.0 : 0.6);
         vec3 skyUp = GpSkyColor(normalize(vec3(im.x, 1.0, im.y)), fogColor.rgb);
         float onGrass = cls == 4 || cls == 8 ? 0.75 : 1.0; // (lost among the blades)
         col = col * (1.0 - 0.45 * im.w * onGrass) + skyUp * (1.0 * im.z + 0.12 * im.w) * onGrass + spec * im.z * 0.7;
