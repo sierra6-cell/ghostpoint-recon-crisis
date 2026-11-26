@@ -277,10 +277,15 @@ void main() {
 // rain reaches (the cover map seen from the sky, unit 14).
 #define GP_WET_GLSL R"(
 uniform sampler2D rainCover; // unit 14
+// (an integer hash of the float's bits: a fract() hash loses all its precision
+// at world coordinates in the tens of thousands, and every cell gets one value)
 float gpHash(vec2 p) {
-    p = fract(p * vec2(234.34, 435.345));
-    p += dot(p, p + 34.23);
-    return fract(p.x * p.y);
+    uvec2 u = floatBitsToUint(p);
+    uint h = u.x * 0x9e3779b9u ^ (u.y + 0x7f4a7c15u) * 0x85ebca6bu;
+    h ^= h >> 16; h *= 0x7feb352du;
+    h ^= h >> 15; h *= 0x846ca68bu;
+    h ^= h >> 16;
+    return float(h >> 8) * (1.0 / 16777216.0);
 }
 float gpNoise(vec2 p) {
     vec2 i = floor(p), f = fract(p);
