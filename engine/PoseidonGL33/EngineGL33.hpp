@@ -483,6 +483,11 @@ class EngineGL33 : public Engine
     // the cockpit screen's picture (EngineGL33_Scope.cpp: CapturePip)
     void CapturePip() override;
     void BlankPip() override;
+    void KeepPip() override;
+    void ShowKeptPip(bool show) override { _pipShowKept = show; }
+    unsigned int _pipKeptTex = 0, _pipKeptFbo = 0;
+    int _pipKeptW = 0, _pipKeptH = 0;
+    bool _pipShowKept = false;
     // (the screen's own texture into the screen picture's target, round where the picture goes)
     void DrawPipBack();
     void SetPipScreen(const Texture* screen) override { _pipScreen = screen; }

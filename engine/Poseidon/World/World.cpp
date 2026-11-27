@@ -1883,11 +1883,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
             {
                 _thermalMode = std::atoi(forced); // (tests: the mode, not the key)
             }
-            // (the AH-64's pilot with his PNVS on: his own view its thermal picture,
-            // white hot, in its screen's green, the cockpit screen left on the
-            // gunner's TADS; Yev 11-26)
-            const bool pnvsView = PnvsOn() && _camType == CamInternal && par && !_showMap && !_cameraEffect;
-            const int thermal = pnvsView ? 1 : _thermalAvailable ? _thermalMode : 0;
+            // (the AH-64's pilot's PNVS: its picture in its box on his helmet's sight
+            // only, not his whole view; Yev 11-27)
+            const bool pnvsView = false;
+            const int thermal = _thermalAvailable ? _thermalMode : 0;
             if (thermal)
             {
                 wantNV = false;
@@ -2847,6 +2846,14 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     missileScreen = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile &&
                                     mode->_ammo->maxControlRange >= 10 && mag && mag->_ammo > 0;
                 }
+                // (the PNVS's picture first, kept apart for the box on his helmet's
+                // sight, Transport::DrawIhadss; the screen then the gunner's TADS:
+                // Yev 11-26 and 11-27, not his whole view thermal)
+                if (pnvs && vehicle->ScreensPowered())
+                {
+                    DrawPipScreen(camInsideVehicle, vehicle, true);
+                    GEngine->KeepPip();
+                }
                 if (!vehicle->ScreensPowered() || !vehicle->PipSightWorks() || !missileScreen)
                 {
                     GEngine->BlankPip(); // (dark till its power is on; its sight shot away)
@@ -2854,8 +2861,6 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 else if (pnvs || now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
                 {
                     _pipLastDrawn = now;
-                    // (the screen always the gunner's TADS: the PNVS the pilot's own view, its
-                    // thermal picture; Yev 11-26)
                     DrawPipScreen(camInsideVehicle, vehicle, false);
                 }
             }

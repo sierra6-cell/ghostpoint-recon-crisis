@@ -860,6 +860,43 @@ void EngineGL33::ComposeMapScreen(const Texture* screen, const float rect[4], fl
 // with (SetTexture), then the frame cleared for the cockpit's view.
 // The screen's picture dark (its power off): the texture the screen is drawn
 // with cleared (made the first time by a capture)
+void EngineGL33::KeepPip()
+{
+    if (!_glContext || _pipUnavailable || !_pipTex || !_pipFbo)
+        return;
+    if (_pipKeptTex && (_pipKeptW != _pipW || _pipKeptH != _pipH))
+    {
+        glDeleteTextures(1, &_pipKeptTex);
+        glDeleteFramebuffers(1, &_pipKeptFbo);
+        _pipKeptTex = _pipKeptFbo = 0;
+    }
+    if (!_pipKeptTex)
+    {
+        glGenTextures(1, &_pipKeptTex);
+        glGenFramebuffers(1, &_pipKeptFbo);
+        glActiveTexture(GL_TEXTURE0);
+        glBindTexture(GL_TEXTURE_2D, _pipKeptTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, _pipW, _pipH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glBindFramebuffer(GL_FRAMEBUFFER, _pipKeptFbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, _pipKeptTex, 0);
+        _pipKeptW = _pipW;
+        _pipKeptH = _pipH;
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, _pipFbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, _pipKeptFbo);
+    glBlitFramebuffer(0, 0, _pipW, _pipH, 0, 0, _pipW, _pipH, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, _pipKeptTex);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    BindFrameRenderTarget();
+    GL33Bind::Invalidate();
+    InvalidatePipelineCache();
+}
+
 void EngineGL33::BlankPip()
 {
     if (!_glContext || _pipUnavailable)

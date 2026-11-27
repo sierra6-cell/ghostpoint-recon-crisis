@@ -1022,6 +1022,19 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     {
                         opticsColor = PackedColor(GEngine->GetNightVisionScreen());
                     }
+                    // A red dot aimed through the goggles (opticsGoggles: the OKP-7, the
+                    // Aimpoint, the reflex): its dot is a light, bright in the tube, not
+                    // lit by the night. Drawn as its own light, but the picture's red
+                    // kept and its green and blue cut, so that the tube (which sees
+                    // brightness only) shows the dot bright and the housing about as
+                    // dark as the night made it (Yev 11-27: the OKP-7's far too dark).
+                    const ParamEntry* gogglesSight = nightSight ? nightSight->_parClass->FindEntry("opticsGoggles") : nullptr;
+                    const bool dotInTube = !glowing && gogglesSight && static_cast<int>(*gogglesSight) &&
+                                           GEngine->GetNightVision() && GWorld->IsNightVisionPictureInPicture();
+                    if (dotInTube)
+                    {
+                        opticsColor = PackedColor(Color(1.0f, 0.3f, 0.3f, opticsColor.A8() / 255.0f));
+                    }
                     if (isBinocular)
                     {
                         const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
@@ -1034,7 +1047,7 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     {
                         pictureScale = std::max(muzzle->_opticsZoomMax / GWorld->GetOpticsFov(), 1.0f);
                     }
-                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing, pictureScale);
+                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing || dotInTube, pictureScale);
                     if (pip)
                     {
                         const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());

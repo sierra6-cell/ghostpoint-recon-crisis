@@ -5340,9 +5340,15 @@ void Transport::DrawIhadss()
     // the PNVS's picture (World::DrawPipScreen's, slewed after his head): a
     // box over his view, see-through, its corners rounded; the A's analogue
     // 4:3, the D's 640x480 stretched to 16:9
-    // (no more: the PNVS's picture is now his whole view's, World's thermal pass,
-    // the screen's texture the TADS's; Yev 11-26)
-    if (Texture* picture = nullptr)
+    // (the PNVS's picture kept apart, the screen's texture drawing it here only:
+    // the cockpit screen meanwhile the TADS's; Yev 11-26, 11-27)
+    Texture* picture = GWorld->PnvsOn() ? GWorld->PipTexture() : nullptr;
+    if (picture)
+    {
+        GEngine->FlushQueues();
+        GEngine->ShowKeptPip(true);
+    }
+    if (picture)
     {
         // (as wide on his screen as the PNVS sees, 40 degrees across, so the
         // picture lies over the ground it shows: the capture the frame's
@@ -5401,6 +5407,8 @@ void Transport::DrawIhadss()
         {
             strip(y0 + bh - radius + radius * i / corner, y0 + bh - radius + radius * (i + 1) / corner);
         }
+        GEngine->FlushQueues();
+        GEngine->ShowKeptPip(false);
     }
     // (the symbology over the PNVS's picture too)
     if (!GWorld->IhadssOn() && !GWorld->PnvsOn())

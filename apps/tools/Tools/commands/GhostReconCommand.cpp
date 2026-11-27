@@ -5098,12 +5098,12 @@ const EastSoldier WestSoldiers[] = {
     {"OfficerWNight", "SoldierWB", "us_gordon", R"("GR_M4","Binocular","NVGoggles","Throw","Put")",
      R"("GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","GR_M4","HandGrenade","HandGrenade","SmokeShell","SmokeShell")"},
     // (crews: the MP5 with its collapsible stock, unsuppressed)
-    {"SoldierWCrew", "SoldierWB", "us_tanker", R"("GR_MP5_x","Throw","Put")",
+    {"SoldierWCrew", "SoldierWB", "us_tanker", R"("GR_MP5_x","NVGoggles","Throw","Put")",
      R"("GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5")"},
     // (pilots: Ghost Recon's, with the stock pilot's helmet)
     // (helicopter pilots: the crews' MP5 with its collapsible stock, unsuppressed;
     // the A-10's pilot, his own class: a pistol only)
-    {"SoldierWPilot", "SoldierWB", "us_pilot1", R"("GR_MP5_x","Throw","Put")",
+    {"SoldierWPilot", "SoldierWB", "us_pilot1", R"("GR_MP5_x","NVGoggles","Throw","Put")",
      R"("GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5")"},
     {"GR_SoldierWJetPilot", "SoldierWPilot", "us_pilot1", R"("GR_M9","Throw","Put")",
      R"("GR_M9","GR_M9","GR_M9","GR_M9")"},
@@ -28242,8 +28242,8 @@ void SetupMod(CLI::App& gr)
                                  "\tclass nvg_proxy\n\t{\n\t\taperture=0.47;\n\t\tnoise=0.12;\n\t\twarp=0.06;\n"
                                  "\t\tblur=0.004;\n\t\tgain=18;\n\t\tscreen[]={0.55,1,0.42};\n\t};\n"
                                  // the AN/AVS-6 (ANVIS): aviators' third generation, the sharpest,
-                                 // two tubes a little wider
-                                 "\tclass nvg_avs6\n\t{\n\t\taperture=0.5;\n\t\tnoise=0.08;\n\t\twarp=0.04;\n"
+                                 // binocular: a wide field like the PNV-57E's, sharp to its edge (Yev 11-27)
+                                 "\tclass nvg_avs6\n\t{\n\t\taperture=0.58;\n\t\tnoise=0.08;\n\t\twarp=0.04;\n"
                                  "\t\tblur=0.002;\n\t\tgain=20;\n\t\tscreen[]={0.55,1,0.45};\n\t};\n"
                                  // the PNV-10T: second generation, grainier, softer at the rim
                                  "\tclass nvg_pnv10t\n\t{\n\t\taperture=0.46;\n\t\tnoise=0.38;\n\t\twarp=0.12;\n"
@@ -28253,8 +28253,8 @@ void SetupMod(CLI::App& gr)
                                  "\tclass nvg_pnv57e\n\t{\n\t\taperture=0.6;\n\t\tnoise=0.55;\n\t\twarp=0.3;\n"
                                  "\t\tblur=0.022;\n\t\tgain=9;\n\t\tscreen[]={0.35,1,0.22};\n\t};\n"
                                  // the ONV-1: the Russian aviators' second generation plus,
-                                 // between the PNV-10T and the American sets
-                                 "\tclass nvg_onv1\n\t{\n\t\taperture=0.49;\n\t\tnoise=0.25;\n\t\twarp=0.08;\n"
+                                 // binocular (a wide field), between the PNV-10T and the American sets
+                                 "\tclass nvg_onv1\n\t{\n\t\taperture=0.58;\n\t\tnoise=0.25;\n\t\twarp=0.08;\n"
                                  "\t\tblur=0.005;\n\t\tgain=14;\n\t\tscreen[]={0.4,1,0.28};\n\t};\n};\n";
                         final << "class CfgCloudlets\n{\n\tclass Explosion\n\t{\n\t\tcloudletDuration=0.25;\n"
                                  "\t\tcloudletFadeOut=0.55;\n\t};\n};\n";

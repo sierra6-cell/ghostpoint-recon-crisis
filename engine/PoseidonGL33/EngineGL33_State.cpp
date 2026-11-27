@@ -657,7 +657,8 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
     // (a cockpit screen showing the gunner's sight: CapturePip's picture)
     if (tex && _pipScreen && tex == _pipScreen && _pipTex)
     {
-        handle = _pipTex;
+        // (or the kept one: the PNVS's, in the IHADSS's box; KeepPip)
+        handle = _pipShowKept && _pipKeptTex ? _pipKeptTex : _pipTex;
     }
     // (a cockpit's map box: ComposeMapScreen's picture)
     if (tex && _mapScreen && tex == _mapScreen && _mapOutTex)

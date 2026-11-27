@@ -2802,7 +2802,10 @@ void Transport::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& trans
         LODShapeWithShadow* bomb = bombs ? bombs->_type->_modes[0]->_ammo->_proxyShape.GetRef() : nullptr;
         for (int k = 0; bomb && holder && k < bombs->_ammo && BombStation(k, station); k++)
         {
+            // (the bomb's model, loaded as a proxy's, unreversed: its nose along -z,
+            // so turned about to face forward; Yev 11-27, the Mk 82s faced aft)
             Matrix4 at(MIdentity);
+            at.SetDirectionAndUp(Vector3(0, 0, -1), VUp);
             at.SetPosition(station);
             Matrix4Val pTransform = transform * at;
             const int bombLevel = GScene->LevelFromDistance2(bomb, dist2, pTransform.Scale(), pTransform.Direction(),
