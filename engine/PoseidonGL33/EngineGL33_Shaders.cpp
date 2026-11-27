@@ -918,6 +918,11 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     // light through the thin tops of the waves: the crests greener
     body += light * vec3(0.015, 0.075, 0.065) * smoothstep(0.0, skyOcean.z * 0.5, crest) * skyOcean.x * (1.0 - far);
     body = mix(body, light * vec3(0.27, 0.45, 0.42), shallow * shallow);
+    // under an overcast or rainy sky the sea goes grey: no blue sky to give it
+    // colour, only the grey above it
+    float gloom = clamp(max(skySunCol.w, skyRain.z * 1.5), 0.0, 1.0);
+    float bodyL = dot(body, vec3(0.30, 0.59, 0.11));
+    body = mix(body, vec3(bodyL) * vec3(0.95, 1.0, 1.02) * 0.9, gloom * 0.8);
     // refraction: in the shallows the sea floor shows through, bent by the
     // waves and fading with depth (red goes first, so it turns teal)
     if (skyRefr.x > 0.5) {
@@ -1181,7 +1186,7 @@ void main() {
     // fades out by 150 m (ground 60 m): far off it only streaks and blotches
     float bumpFade = bumpCtl.w > 1.0 ? bumpCtl.w : 150.0; // (ground 60 m, else 150 m)
     float bumpK = bumpCtl.x * clamp((bumpFade - length(vWorldRel)) / (bumpFade * 0.667), 0.0, 1.0);
-    if (bumpK > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
+    if (bumpK > 0.0 && (dot(vSunCol, vSunCol) > 0.0 || skyRain.x > 0.02)) { // (wet ground shows its relief under a grey sky too)
         vec2 tsz = vec2(textureSize(tex0, 0));
         vec2 dxT = bumpDx * tsz, dyT = bumpDy * tsz;
         float lod = max(0.0, 0.5 * log2(max(max(dot(dxT, dxT), dot(dyT, dyT)), 1e-8)));
@@ -1536,7 +1541,7 @@ void main() {
     // fades out by 150 m (ground 60 m): far off it only streaks and blotches
     float bumpFade = bumpCtl.w > 1.0 ? bumpCtl.w : 150.0; // (ground 60 m, else 150 m)
     float bumpK = bumpCtl.x * clamp((bumpFade - length(vWorldRel)) / (bumpFade * 0.667), 0.0, 1.0);
-    if (bumpK > 0.0 && dot(vSunCol, vSunCol) > 0.0) {
+    if (bumpK > 0.0 && (dot(vSunCol, vSunCol) > 0.0 || skyRain.x > 0.02)) { // (wet ground shows its relief under a grey sky too)
         vec2 tsz = vec2(textureSize(tex0, 0));
         vec2 dxT = bumpDx * tsz, dyT = bumpDy * tsz;
         float lod = max(0.0, 0.5 * log2(max(max(dot(dxT, dxT), dot(dyT, dyT)), 1e-8)));
@@ -1564,6 +1569,31 @@ void main() {
         if (abs(det) > 1e-12) {
             vec3 grad = sign(det) * (dBs * r1 + dBt * r2);
             nrm = normalize(abs(det) * nrm - grad);
+        }
+    }
+    // the ground's fine relief from its detail texture too (tex1: its alpha is
+    // the grain, pebbles and ruts laid over the coarse ground texture), near
+    // by: it is what catches the light on wet ground
+    vec2 detDx = dFdx(vUV1), detDy = dFdy(vUV1);
+    if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && (dot(vSunCol, vSunCol) > 0.0 || skyRain.x > 0.02)) {
+        float kd = bumpCtl.x * 0.7 * (1.0 - smoothstep(18.0, 40.0, length(vWorldRel)));
+        if (kd > 0.0) {
+            vec2 tsz1 = vec2(textureSize(tex1, 0));
+            vec2 dxT1 = detDx * tsz1, dyT1 = detDy * tsz1;
+            float lod1 = max(0.0, 0.5 * log2(max(max(dot(dxT1, dxT1), dot(dyT1, dyT1)), 1e-8)));
+            float mip1 = exp2(lod1);
+            vec2 st1 = mip1 / tsz1;
+            float d0 = textureGrad(tex1, vUV1, detDx, detDy).a;
+            float du = textureGrad(tex1, vUV1 + vec2(st1.x, 0.0), detDx, detDy).a;
+            float dv = textureGrad(tex1, vUV1 + vec2(0.0, st1.y), detDx, detDy).a;
+            vec2 g1 = vec2(du - d0, dv - d0);
+            vec2 dxM1 = dxT1 / mip1, dyM1 = dyT1 / mip1;
+            float k1 = kd * length(bumpSx) / max(length(dxM1), 1e-4);
+            float b1s = dot(g1, dxM1) * k1, b1t = dot(g1, dyM1) * k1;
+            vec3 q1 = cross(bumpSy, nrm), q2 = cross(nrm, bumpSx);
+            float det1 = dot(bumpSx, q1);
+            if (abs(det1) > 1e-12)
+                nrm = normalize(abs(det1) * nrm - sign(det1) * (b1s * q1 + b1t * q2));
         }
     }
     // the sky's light comes from above: relief tilted up catches more of it,
