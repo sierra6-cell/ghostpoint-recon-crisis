@@ -416,11 +416,11 @@ float GpRivulet(float u, float tY, float fw, float seed) {
     float hc = gpHash(vec2(col, 5.1 + seed));
     // (uneven: some columns empty, the rest wide or thin, thinning and swelling
     // as they go and wandering a little from side to side, so no even stripes)
-    float hw = mix(0.05, 0.22, gpHash(vec2(col, 2.3 + seed))) * mix(0.55, 1.25, gpNoise(vec2(col * 5.3 + seed, tY * 1.6)));
+    float hw = mix(0.04, 0.14, gpHash(vec2(col, 2.3 + seed))) * mix(0.5, 1.2, gpNoise(vec2(col * 5.3 + seed, tY * 1.6)));
     float off = (gpHash(vec2(col, 7.9 + seed)) - 0.5) * (0.9 - 2.0 * hw) +
                 0.18 * (gpNoise(vec2(col * 3.1 + 11.0 + seed, tY * 2.3)) - 0.5);
     float along = gpNoise(vec2(col * 1.7 + 3.0 + seed, tY + hc * 20.0));
-    float on = step(hc, 0.3 + 0.25 * max(skyRain.x, skyRain2.z)) * smoothstep(0.35, 0.55, along);
+    float on = step(hc, 0.22 + 0.2 * max(skyRain.x, skyRain2.z)) * smoothstep(0.45, 0.65, along);
     float line = 1.0 - smoothstep(hw * 0.55, hw, abs(fu - off));
     float wPix = 2.0 * hw * CW / max(fw, 1e-5);
     float aa = 1.0 - smoothstep(1.5, 4.0, wPix);
@@ -580,7 +580,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
         float broad = wgt.x * gpNoise(vec2(wp.x * 1.2, wp.y * 0.12 + 1.7)) + wgt.y * gpNoise(vec2(wp.z * 1.2 + 5.0, wp.y * 0.12 + 1.7));
         float patchy = wgt.x * gpNoise(vec2(wp.x * 0.6 + 9.0, wp.y * 0.6)) + wgt.y * gpNoise(vec2(wp.z * 0.6 + 13.0, wp.y * 0.6));
         streak = smoothstep(0.5, 0.85, broad) * smoothstep(0.3, 0.7, patchy) * 0.55 * (1.0 - smoothstep(80.0, 120.0, dist));
-        streak = max(streak, rivulet) * (0.6 + 0.4 * wallWet);
+        streak = max(streak, rivulet * 0.65) * (0.6 + 0.4 * wallWet);
     }
     // (walls hold their water longer than open ground)
     float wet = expo * max(skyRain.x * facing, mix(skyRain.x, wallWet, step(0.5, thermal.z)) * streak * 0.9);
@@ -625,7 +625,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     vec3 lamps = (WC & 32) == 0 && dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0);
     vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006 + lamps;
     if (skyRain2.y > 0.5) return lamps * gloss * 4.0 + vec3(0.0, ll.lightCount.x / 8.0 * 0.25, 0.0);
-    vec3 dark = c * (1.0 - darkK * wet) * (1.0 - 0.35 * puddle) * (1.0 - 0.3 * rivulet * expo);
+    vec3 dark = c * (1.0 - darkK * wet) * (1.0 - 0.35 * puddle) * (1.0 - 0.18 * rivulet * expo);
     vec3 col = dark + (sky * fres + spec) * gloss;
     // drops landing (near, on what faces up, while it rains): the rim throws the
     // sky back, inside it the ground shows darker and bent
