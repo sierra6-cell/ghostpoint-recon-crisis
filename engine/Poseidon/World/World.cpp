@@ -1838,14 +1838,19 @@ void World::Simulate(float deltaT, bool& enableDraw)
             // at 1, so more gain would leave what a flare, headlight or street lamp
             // lights no brighter than the rest. The goggles' shader brings the picture
             // back up by the same factor (ScopeWarp's tube gain).
-            const float gain = std::clamp(0.95f / std::max(level, 0.01f), 0.75f, gen3 ? 18.0f : 12.0f) * NightVisionHeadroom;
+            // (his own set's most gain and phosphor, through the goggles: CfgNVGoggles)
+            const Man* wearer = _nvSightOnly ? nullptr : dynamic_cast<const Man*>(person.GetLink());
+            const ManType::NvgLook* look = wearer && wearer->Type()->_nvgLook.valid ? &wearer->Type()->_nvgLook : nullptr;
+            const float maxGain = look ? look->gain : gen3 ? 18.0f : 12.0f;
+            const float gain = std::clamp(0.95f / std::max(level, 0.01f), 0.75f, maxGain) * NightVisionHeadroom;
             GEngine->SetNightVisionTint(Color(gain, gain, gain));
+            GEngine->SetNightVisionScreen(look ? look->screen : gen3 ? Color(0.55f, 1.0f, 0.42f) : Color(0.3f, 1.0f, 0.18f));
         }
         else
         {
             GEngine->SetNightVisionTint(gen3 ? Color(1.3f, 13.0f, 2.4f) : Color(0, 8.0f, 0));
+            GEngine->SetNightVisionScreen(gen3 ? Color(0.55f, 1.0f, 0.42f) : Color(0.3f, 1.0f, 0.18f));
         }
-        GEngine->SetNightVisionScreen(gen3 ? Color(0.55f, 1.0f, 0.42f) : Color(0.3f, 1.0f, 0.18f));
         // FLIR: through a vehicle's thermal sight (config thermalOptics, its
         // screen thermalColor[]), the night vision key going off, white hot,
         // black hot. Lit the same day or night (the gain), drawn in grey.

@@ -738,6 +738,14 @@ void Man::DrawNVOptics()
                 // the stock overlay, whose clear area is oval), with the naked-eye
                 // night view around it (World::DrawScopeSurroundings).
                 const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
+                // (each set its own: CfgNVGoggles, ManType::NvgLook)
+                const ManType::NvgLook& look = Type()->_nvgLook;
+                if (look.valid)
+                {
+                    GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, look.aperture, look.aperture + ScopeApertureFade,
+                                                 look.noise, look.warp, look.blur);
+                    return;
+                }
                 GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, ScopeApertureRadius,
                                              ScopeApertureRadius + ScopeApertureFade, gen3 ? 0.12f : 0.45f);
                 return;
@@ -2071,6 +2079,39 @@ void ManType::InitShape()
         if (name.GetLength() > 0)
         {
             _nvgShape = Shapes.New(::GetShapeName(name), false, false);
+        }
+    }
+    // and how they show the night (CfgNVGoggles, by the goggles' model name)
+    _nvgLook = NvgLook();
+    {
+        const ParamEntry* nvg = par.FindEntry("nvgModel");
+        const RStringB name = nvg ? RStringB(*nvg) : RStringB();
+        const ParamEntry* looks = Pars.FindEntry("CfgNVGoggles");
+        // (no set of its own: the West's PVS-7; the Resistance's and anyone
+        // else's the older tubes, as before)
+        const bool own = name.GetLength() > 0;
+        const ParamEntry* look = looks && (own || GetTypicalSide() == TWest)
+                                     ? looks->FindEntry(own ? name : RStringB("nvg_proxy"))
+                                     : nullptr;
+        if (look && look->IsClass())
+        {
+            auto get = [&](const char* key, float& value)
+            {
+                if (const ParamEntry* e = look->FindEntry(key))
+                {
+                    value = static_cast<float>(*e);
+                }
+            };
+            _nvgLook.valid = true;
+            get("aperture", _nvgLook.aperture);
+            get("noise", _nvgLook.noise);
+            get("warp", _nvgLook.warp);
+            get("blur", _nvgLook.blur);
+            get("gain", _nvgLook.gain);
+            if (const ParamEntry* s = look->FindEntry("screen"); s && s->GetSize() == 3)
+            {
+                _nvgLook.screen = Color((*s)[0], (*s)[1], (*s)[2]);
+            }
         }
     }
 

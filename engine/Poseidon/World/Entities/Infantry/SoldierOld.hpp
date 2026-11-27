@@ -444,6 +444,22 @@ class ManType : public EntityAIType, public MotionType
     // special forces' AVS-6), or null for the proxy's own
     Ref<LODShapeWithShadow> _nvgShape;
 
+  public:
+    // How his goggles show the night (CfgNVGoggles >> his nvgModel, else
+    // >> nvg_proxy): the round view's radius (a fraction of the screen height;
+    // a binocular set's wider field), the tube's grain, the lens's bend and
+    // softness towards the rim, the most gain, the phosphor's colour. `valid`
+    // false: no such class (the side's look, as before).
+    struct NvgLook
+    {
+        bool valid = false;
+        float aperture = 0.47f, noise = 0.12f, warp = -1, blur = 0, gain = 18;
+        Color screen = Color(0.55f, 1.0f, 0.42f);
+    };
+    NvgLook _nvgLook;
+
+  protected:
+
     int _aimPoint;
     Vector3 _aimPoint0;
     Ref<MovesType> _moveType;

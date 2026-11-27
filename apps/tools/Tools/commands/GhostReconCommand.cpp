@@ -24939,7 +24939,9 @@ bool AddPilotHelmet(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::s
     {
         return false;
     }
-    const float scale = ((gr[1] - gr[0]) / (st[1] - st[0]) + (gr[3] - gr[2]) / (st[3] - st[2])) * 0.5f * 1.07f;
+    // (a shade under the cranium's size times the stock helmet's: at 1.07 it
+    // sat too big on the Ghost Recon pilots, Yev 11-27)
+    const float scale = ((gr[1] - gr[0]) / (st[1] - st[0]) + (gr[3] - gr[2]) / (st[3] - st[2])) * 0.5f * 0.95f;
     const float gx = (gr[0] + gr[1]) / 2, gz = (gr[2] + gr[3]) / 2, sx = (st[0] + st[1]) / 2, sz = (st[2] + st[3]) / 2;
     (void)mid;
     (void)smid;
@@ -28230,6 +28232,30 @@ void SetupMod(CLI::App& gr)
                         // an explosion's puffs, each now a whole fireball's sheet
                         // (grfx.pbo: Unity Labs' Explosion01): long enough to burn
                         // and darken, not to hang about as a field of little ones
+                        // how each set of goggles shows the night (ManType::NvgLook, by
+                        // the goggles' model: BuildGoggles), Yev 11-27: aperture the round
+                        // view's radius (screen heights; a binocular set's wider field),
+                        // noise the tube's grain, warp and blur the lens's bend and
+                        // softness towards the rim, gain the most gain, screen the phosphor
+                        final << "class CfgNVGoggles\n{\n"
+                                 // the AN/PVS-7B: third generation, clean, a whiter green
+                                 "\tclass nvg_proxy\n\t{\n\t\taperture=0.47;\n\t\tnoise=0.12;\n\t\twarp=0.06;\n"
+                                 "\t\tblur=0.004;\n\t\tgain=18;\n\t\tscreen[]={0.55,1,0.42};\n\t};\n"
+                                 // the AN/AVS-6 (ANVIS): aviators' third generation, the sharpest,
+                                 // two tubes a little wider
+                                 "\tclass nvg_avs6\n\t{\n\t\taperture=0.5;\n\t\tnoise=0.08;\n\t\twarp=0.04;\n"
+                                 "\t\tblur=0.002;\n\t\tgain=20;\n\t\tscreen[]={0.55,1,0.45};\n\t};\n"
+                                 // the PNV-10T: second generation, grainier, softer at the rim
+                                 "\tclass nvg_pnv10t\n\t{\n\t\taperture=0.46;\n\t\tnoise=0.38;\n\t\twarp=0.12;\n"
+                                 "\t\tblur=0.008;\n\t\tgain=12;\n\t\tscreen[]={0.3,1,0.18};\n\t};\n"
+                                 // the PNV-57E: an old binocular set, a wide field but much
+                                 // bent and blurred towards its edge, the grainiest and dimmest
+                                 "\tclass nvg_pnv57e\n\t{\n\t\taperture=0.6;\n\t\tnoise=0.55;\n\t\twarp=0.3;\n"
+                                 "\t\tblur=0.022;\n\t\tgain=9;\n\t\tscreen[]={0.35,1,0.22};\n\t};\n"
+                                 // the ONV-1: the Russian aviators' second generation plus,
+                                 // between the PNV-10T and the American sets
+                                 "\tclass nvg_onv1\n\t{\n\t\taperture=0.49;\n\t\tnoise=0.25;\n\t\twarp=0.08;\n"
+                                 "\t\tblur=0.005;\n\t\tgain=14;\n\t\tscreen[]={0.4,1,0.28};\n\t};\n};\n";
                         final << "class CfgCloudlets\n{\n\tclass Explosion\n\t{\n\t\tcloudletDuration=0.25;\n"
                                  "\t\tcloudletFadeOut=0.55;\n\t};\n};\n";
                         final << "class CfgModels\n{\n\tclass Default\n\t{\n\t};\n";
