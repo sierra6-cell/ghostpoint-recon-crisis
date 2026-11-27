@@ -507,6 +507,12 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     if (dist > 900.0) return c;
     vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
     if (wp.y < skyCam.w - 0.05) return c; // (under the sea)
+    // (grass and leaves past 20 m, most of the overdraw: darker as they wet, no
+    // cover test, no glints; out in the rain anyway, and dripping under trees)
+    if ((cls == 4 || cls == 5) && dist > 20.0) {
+        float w1 = skyRain.x * max(smoothstep(-0.3, 0.6, nGeo.y), 0.5);
+        return c * (1.0 - 0.3 * w1) + fogColor.rgb * 0.004 * w1;
+    }
     float up = nGeo.y;
     // walls: sample the cover a little out from them, so an eave keeps the wall under it dry
     // (near: soft edges, streaks, ripples, lamps; further out only the cheap part)
@@ -530,7 +536,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
         // and the lamps in small broken glints
         vec3 cellP = floor(wp * 28.0);
         float bead = dist < 40.0 ? smoothstep(0.78, 0.95, gpHash(cellP.xz + cellP.y * 0.37)) : 0.0;
-        if (bead > 0.0) {
+        if (bead > 0.0 && dist < 20.0) {
             vec3 v0 = normalize(-p);
             vec3 nb = normalize(nrm + vec3(gpHash(cellP.xz + 3.1) - 0.5, 0.2, gpHash(cellP.xz + 7.7) - 0.5) * 1.2);
             float sp = pow(max(dot(nb, normalize(normalize(vToSun) + v0)), 0.0), 40.0) * sunVis;
@@ -599,7 +605,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     float e = mix(60.0, 900.0, puddle);
     float fres = 0.03 + 0.97 * pow(1.0 - max(dot(nP, v), 0.0), 5.0);
     vec3 r = reflect(-v, nP);
-    vec3 sky = (dist < 120.0 ? GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb) : fogColor.rgb) * (0.35 + 0.65 * smoothstep(0.0, 0.35, r.y));
+    vec3 sky = (dist < 60.0 ? GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb) : fogColor.rgb) * (0.35 + 0.65 * smoothstep(0.0, 0.35, r.y));
     fres = mix(fres, min(fres, 0.12), wall);
     vec3 lamps = dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0);
     vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006 + lamps;
@@ -1264,8 +1270,13 @@ void main() {
                         float rimD = smoothstep(0.5, 1.0, length(gd.xy));
                         vec3 dropC = r0.rgb * (0.8 - 0.3 * rimD) + skyD * (0.2 + frD * 0.6) + glassSun * (sunVis * glD);
                         float mD = gd.z * (1.0 - smoothstep(45.0, 70.0, gDist));
-                        r0.rgb = mix(r0.rgb, dropC, mD);
-                        r0.a = clamp(r0.a + mD * 0.35, 0.0, 1.0);
+                        // (a texture mapping too stretched or squashed to lay drops on: none)
+                        bool sane = su > 0.02 && su < 30.0 && sv > 0.02 && sv < 30.0 &&
+                                    !any(isnan(dropC)) && !any(isinf(dropC)) && !isnan(mD);
+                        if (sane) {
+                            r0.rgb = mix(r0.rgb, min(dropC, vec3(1.5)), clamp(mD, 0.0, 1.0));
+                            r0.a = clamp(r0.a + clamp(mD, 0.0, 1.0) * 0.35, 0.0, 1.0);
+                        }
                     }
                 }
             }
