@@ -476,13 +476,17 @@ vec3 GpGlassDrops(vec2 q, vec2 down, float t, float amount, float fw) {
     vec2 dy = down, dx = vec2(-dy.y, dy.x);
     vec2 p = vec2(dot(q, dx), dot(q, dy)) / 0.03; // (3 cm cells)
     vec3 o = vec3(0.0);
-    vec2 id = floor(p), f = fract(p) - 0.5;
+    // (the beads' cells turned and warped off the window's lines, each bead
+    // anywhere in its cell: no rows)
+    vec2 pb = vec2(p.x * 0.86 - p.y * 0.51, p.x * 0.51 + p.y * 0.86);
+    pb += 0.45 * vec2(sin(pb.y * 0.37 + 1.3), sin(pb.x * 0.41 + 4.1));
+    vec2 id = floor(pb), f = fract(pb) - 0.5;
     float h = gpHash(id + 0.5);
     if (h < amount * 0.8) {
         // (uneven: mostly small, a few big, sagging a little under their weight)
-        vec2 c = (vec2(gpHash(id + 3.1), gpHash(id + 7.7)) - 0.5) * 0.5;
         float hr = gpHash(id + 11.3);
         float r = mix(0.06, 0.34, hr * hr);
+        vec2 c = (vec2(gpHash(id + 3.1), gpHash(id + 7.7)) - 0.5) * max(1.0 - 2.0 * r, 0.0);
         vec2 d = (f - c) * vec2(1.0, mix(1.0, 0.8, hr));
         float ang = atan(d.y, d.x);
         float m = smoothstep(r, r * 0.5, length(d) * (1.0 + 0.15 * sin(ang * 3.0 + h * 40.0)));
@@ -510,6 +514,7 @@ vec3 GpGlassDrops(vec2 q, vec2 down, float t, float amount, float fw) {
 }
 vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cls, bool ground) {
     if (skyRain.x <= 0.002 && skyRain.y <= 0.002) return c;
+    if ((WC & 512) != 0) return c * 0.8;
     float dist = length(p);
     if (dist > 900.0) return c;
     vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
@@ -529,6 +534,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     bool foliage = cls == 4 || cls == 5;
     float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05), dist < 25.0 && !foliage && (WC & 1) == 0, occ);
     float expoRain = expo; // (where drops really land)
+    if ((WC & 1024) != 0) return c * (1.0 - 0.4 * expo * skyRain.x);
     if ((WC & 1) == 0) expo = GpWetHistory(p, wp, wp.xz + (abs(up) < 0.6 ? nGeo.xz * 0.35 : vec2(0.0)), ground || cls == 4, expo);
     // (open ground in a house's lee still takes some wind-blown rain: drier, not dry)
     if (ground) expo = max(expo, 0.4 * smoothstep(2.0, 6.0, occ));
@@ -1253,7 +1259,7 @@ void main() {
             float gAmt = clamp(max(skyRain.z, skyRain.x * 0.6), 0.0, 1.0);
             vec3 gdp = dFdx(vWorldRel), gdq = dFdy(vWorldRel);
             vec2 gux = dFdx(vUV0), guy = dFdy(vUV0);
-            if (gAmt > 0.02 && screenLit.z < 0.5 && gDist < 70.0) {
+            if ((WC & 256) == 0 && gAmt > 0.02 && screenLit.z < 0.5 && gDist < 70.0) {
                 float det = gux.x * guy.y - gux.y * guy.x;
                 if (abs(det) > 1e-12) {
                     vec3 dPdu = (gdp * guy.y - gdq * gux.y) / det;
@@ -2068,6 +2074,7 @@ static GLuint CompileGLShader(GLenum type, const char* source, const char* name)
             cutSource = src.substr(0, eol + 1) + "#define GP_WETCUT " + std::to_string(std::atoi(cut)) + "\n" +
                         src.substr(eol + 1);
             source = cutSource.c_str();
+            LOG_INFO(Graphics, "GL33: {} built with GP_WETCUT {}", name, std::atoi(cut));
         }
     }
     GLuint shader = glCreateShader(type);

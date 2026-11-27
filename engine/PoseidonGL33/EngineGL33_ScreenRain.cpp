@@ -56,13 +56,17 @@ float h1(vec2 p) {
 }
 // beads sitting on the glass: xy how they bend the view, z how much they cover
 vec3 Beads(vec2 q, float t, float amount, float scale, float rMin, float rMax) {
+    // (the cells' grid turned and warped, and each bead anywhere in its cell,
+    // so they never line up in rows)
     vec2 g = q * scale;
+    g = vec2(g.x * 0.86 - g.y * 0.51, g.x * 0.51 + g.y * 0.86);
+    g += 0.45 * vec2(sin(g.y * 0.37 + 1.3), sin(g.x * 0.41 + 4.1));
     vec2 id = floor(g);
     vec2 f = fract(g) - 0.5;
     float h = h1(id);
     if (h > amount) return vec3(0.0);
-    vec2 c = (vec2(h1(id + 3.1), h1(id + 7.7)) - 0.5) * 0.5;
     float r = mix(rMin, rMax, h1(id + 11.3));
+    vec2 c = (vec2(h1(id + 3.1), h1(id + 7.7)) - 0.5) * max(1.0 - 2.0 * r, 0.0);
     // (each one dries away in time, and another forms)
     float life = fract(t * 0.035 + h * 13.0);
     r *= smoothstep(0.0, 0.06, life) * (1.0 - smoothstep(0.88, 1.0, life));
@@ -182,7 +186,8 @@ void main() {
             front = 1.0 - smoothstep(0.7, 1.0, abs(yaw));
             trv = uTravel.xy;
         }
-        b = Beads(qg, t, a, 26.0, 0.08, 0.26) + Beads(qg * 1.9 + 3.3, t + 5.0, a * 0.9, 26.0, 0.1, 0.3) * 0.8;
+        b = Beads(qg, t, a, 26.0, 0.08, 0.26) +
+            Beads(vec2(qg.x * 0.6 + qg.y * 0.8, qg.y * 0.6 - qg.x * 0.8) * 1.9 + 3.3, t + 5.0, a * 0.9, 26.0, 0.1, 0.3) * 0.8;
         vec3 rf = front > 0.0 ? Runs(qg, trv.x, a, uFlow.xy) : vec3(0.0);
         vec3 rs = front < 1.0 ? Runs(qg + vec2(7.3, 0.0), trv.y, a, vec2(0.0, -0.22)) : vec3(0.0);
         rn = rf * front + rs * (1.0 - front);

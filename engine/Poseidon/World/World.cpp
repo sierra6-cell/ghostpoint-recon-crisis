@@ -337,7 +337,13 @@ void World::DrawScreenRain(Object* camInsideVehicle)
     const float rain = GLandscape && !underSea ? std::clamp(GLandscape->GetRainDensity(), 0.0f, 1.0f) : 0.0f;
     const bool firstPerson = cam && camInsideVehicle && (_camType == CamInternal || _camType == CamGunner) &&
                              !_showMap && !_cameraEffect;
-    const bool onFoot = firstPerson && dyn_cast<Man>(camInsideVehicle) != nullptr;
+    // (a soldier sitting in a vehicle, in its cargo or an open seat: no drops on
+    // his face; the vehicle's glass has them)
+    Man* camMan = firstPerson ? dyn_cast<Man>(camInsideVehicle) : nullptr;
+    Object* seatIn = camMan && camMan->Brain() ? camMan->Brain()->GetVehicleIn() : nullptr;
+    if (seatIn)
+        camInsideVehicle = seatIn;
+    const bool onFoot = camMan != nullptr && !seatIn;
     const bool inVehicle = firstPerson && !onFoot;
     Engine::ScreenRainFrame f;
     f.time = now;
