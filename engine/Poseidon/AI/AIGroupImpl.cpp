@@ -496,6 +496,14 @@ bool AIGroup::CreateTargetList(bool initialize, bool report)
     for (int i = 0; i < n; i++)
     {
         Target* vtar = _targetList[i];
+        // (test: GPDBG_AIRFIRE=1, what a group knows of an aircraft)
+        if (std::getenv("GPDBG_AIRFIRE") && vtar->idExact && vtar->idExact->Airborne())
+        {
+            LOG_INFO(AI, "GPDBG airknown kind {} {} -> {} ({}): known {} spot {:.2f} acc {:.2f} side {} seen ago {:.1f}",
+                     static_cast<int>(vtar->idExact->GetType()->GetKind()), (const char*)GetDebugName(), (const char*)vtar->idExact->GetType()->GetName(),
+                     vtar->type ? (const char*)vtar->type->GetName() : "-", vtar->isKnown, vtar->spotability,
+                     vtar->accuracy, static_cast<int>(vtar->side), static_cast<float>(Glob.time - vtar->lastSeen));
+        }
         // any target that is vanished or destroyed should be updated
         // and no more processing is required
         if (vtar->vanished || vtar->destroyed)

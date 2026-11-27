@@ -27,6 +27,18 @@
 #define DIAG_RESULT 0
 #define DIAG_SHOOT_RESULT 0
 #define DIAG_ATTACK 0
+#endif
+// (test: GPDBG_AIRFIRE=1 logs why a gunner holds fire at an aircraft)
+#define GP_AIR_REJECT(why, val)                                                                                        \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (std::getenv("GPDBG_AIRFIRE") && target.type && target.type->GetKind() == VAir)                             \
+        {                                                                                                              \
+            LOG_INFO(AI, "GPDBG airfire {} -> {}: {} {:.4f}", (const char*)GetDebugName(),                             \
+                     (const char*)target.type->GetName(), why, static_cast<float>(val));                               \
+        }                                                                                                              \
+    } while (0)
+#if _ENABLE_CHEATS
 
 #define DIAG_TARGET 0
 
@@ -1295,6 +1307,7 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, float ti
 bool EntityAI::WhatFireResult(FireResult& result, const Target& target, int weapon, float timeToShoot) const
 {
     result.weapon = weapon;
+    GP_AIR_REJECT("considered, weapon", weapon);
     if (CommandersWeapon(weapon))
     {
         return false; // (the commander's own: not the gunner's to fire)
@@ -1349,6 +1362,7 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, int weap
 #if DIAG_RESULT
         LOG_DEBUG(AI, "  visibility low ({:.3f})", visibility);
 #endif
+        GP_AIR_REJECT("fire: visibility", visibility);
         return false;
     }
 
@@ -1377,11 +1391,13 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, int weap
 
     if (target.posError.SquareSize() > Square(covering ? unit->CoveringFireTolerance() : ammo->indirectHitRange * 2))
     {
+        GP_AIR_REJECT("fire: position error", target.posError.Size());
         return false;
     }
 
     if (target.lastSeen < Glob.time - unit->FireMemory(10))
     {
+        GP_AIR_REJECT("fire: last seen ago", (Glob.time - target.lastSeen));
         return false;
     }
 
@@ -1389,6 +1405,10 @@ bool EntityAI::WhatFireResult(FireResult& result, const Target& target, int weap
     timeToAim = floatMax(timeToReload, timeToAim);
     float distance = target.position.Distance(Position());
     FireResult tResult;
+    if (!(timeToReload <= timeToShoot && inRange > 1e-6))
+    {
+        GP_AIR_REJECT("fire: in range", inRange);
+    }
 #if DIAG_RESULT
     LOG_DEBUG(AI, " times: live {:.3f}, aim {:.3f}", timeToShoot, timeToAim);
 #endif
@@ -1840,6 +1860,13 @@ void EntityAI::SelectFireWeapon(FireDecision& fire)
         {
             FireResult tResult;
             Target* tgtI = list[i];
+            if (std::getenv("GPDBG_AIRFIRE") && tgtI->type && tgtI->type->GetKind() == VAir)
+            {
+                LOG_INFO(AI, "GPDBG airlist {} -> {}: known {} destroyed {} vanished {} enemy {} state {} cost {:.0f} min {:.0f} seen ago {:.1f}",
+                         (const char*)GetDebugName(), (const char*)tgtI->type->GetName(), tgtI->IsKnownBy(unit), tgtI->destroyed,
+                         tgtI->vanished, center->IsEnemy(tgtI->side), static_cast<int>(tgtI->State(unit)), tgtI->subjectiveCost,
+                         targetMinSubjCost, static_cast<float>(Glob.time - tgtI->lastSeen));
+            }
             if (!tgtI->IsKnownBy(unit))
             {
                 continue;

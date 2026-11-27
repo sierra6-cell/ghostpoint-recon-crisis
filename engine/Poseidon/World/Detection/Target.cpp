@@ -37,6 +37,18 @@ using namespace Foundation;
 #define DIAG_RESULT 0
 #define DIAG_SHOOT_RESULT 0
 #define DIAG_ATTACK 0
+#endif
+// (test: GPDBG_AIRFIRE=1 logs why a gunner holds fire at an aircraft)
+#define GP_AIR_REJECT(why, val)                                                                                        \
+    do                                                                                                                 \
+    {                                                                                                                  \
+        if (std::getenv("GPDBG_AIRFIRE") && target.type && target.type->GetKind() == VAir)                             \
+        {                                                                                                              \
+            LOG_INFO(AI, "GPDBG airfire {} -> {}: {} {:.4f}", (const char*)GetDebugName(),                             \
+                     (const char*)target.type->GetName(), why, static_cast<float>(val));                               \
+        }                                                                                                              \
+    } while (0)
+#if _ENABLE_CHEATS
 
 #define DIAG_TARGET 0 // SelectFireWeapon function (0..3)
 
@@ -1638,6 +1650,7 @@ bool EntityAI::WhatShootResult(FireResult& result, const Target& target, int wea
 #if DIAG_SHOOT_RESULT
         LOG_DEBUG(AI, "    x: no ammo.");
 #endif
+    GP_AIR_REJECT("no ammo", 0);
         return false;
     }
 
@@ -1651,6 +1664,7 @@ bool EntityAI::WhatShootResult(FireResult& result, const Target& target, int wea
 #if DIAG_SHOOT_RESULT
         LOG_DEBUG(AI, "    x: distance ({:.1f} <> {:.1f}..{:.1f})", dist, aInfo->minRange, aInfo->maxRange);
 #endif
+        GP_AIR_REJECT("distance", dist);
         return false;
     }
     EntityAI* ai = tgt;
@@ -1660,6 +1674,7 @@ bool EntityAI::WhatShootResult(FireResult& result, const Target& target, int wea
 #if DIAG_SHOOT_RESULT
         LOG_DEBUG(AI, "    x: cannot lock.");
 #endif
+        GP_AIR_REJECT("cannot lock", 0);
         return false;
     }
     float myCost = GetType()->_cost;
@@ -1675,6 +1690,7 @@ bool EntityAI::WhatShootResult(FireResult& result, const Target& target, int wea
 #if DIAG_SHOOT_RESULT
         LOG_DEBUG(AI, "    x: visibility {:.3f}", visible);
 #endif
+        GP_AIR_REJECT("visibility", visible);
         return false;
     }
     else
@@ -1686,6 +1702,7 @@ bool EntityAI::WhatShootResult(FireResult& result, const Target& target, int wea
 #if DIAG_SHOOT_RESULT
         LOG_DEBUG(AI, "    x: hit probability {:.3f}", hitProbab);
 #endif
+        GP_AIR_REJECT("hit probability", hitProbab);
         return false;
     }
 
@@ -1713,6 +1730,7 @@ bool EntityAI::WhatShootResult(FireResult& result, const Target& target, int wea
 #if DIAG_SHOOT_RESULT
                 LOG_DEBUG(AI, "    x: lead {:.3f}", considerLead);
 #endif
+                GP_AIR_REJECT("lead", considerLead);
                 return false;
             }
             hitProbab *= considerLead;
@@ -1768,6 +1786,7 @@ bool EntityAI::WhatShootResult(FireResult& result, const Target& target, int wea
 #if DIAG_SHOOT_RESULT
         LOG_DEBUG(AI, "    x: armor strength {:.4f}", relStrength);
 #endif
+        GP_AIR_REJECT("armor strength", relStrength);
         return false;
     }
     const float hitRadius = aircraft ? floatMin(tgtRadius, 3.0f) : tgtRadius;
@@ -1778,6 +1797,7 @@ bool EntityAI::WhatShootResult(FireResult& result, const Target& target, int wea
 #if DIAG_SHOOT_RESULT
         LOG_DEBUG(AI, "    x: dammage change {:.4f}", changeDammage);
 #endif
+        GP_AIR_REJECT("dammage change", changeDammage);
         return false;
     }
     saturateMin(changeDammage, 4);
