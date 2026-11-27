@@ -576,8 +576,10 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
         rivulet = wgt.x * GpRivulet(wp.x, tY, fw * abs(side.x), 0.0) + wgt.y * GpRivulet(wp.z, tY, fw * abs(side.y), 17.0);
         rivulet *= (1.0 - smoothstep(40.0, 60.0, dist)) * (1.0 - smoothstep(0.5, 0.7, abs(nGeo.y)));
         // and broad damp runs under ledges and sills, long and straight down
+        // (patchy: broken up along their length too, and lighter than the thin runs)
         float broad = wgt.x * gpNoise(vec2(wp.x * 1.2, wp.y * 0.12 + 1.7)) + wgt.y * gpNoise(vec2(wp.z * 1.2 + 5.0, wp.y * 0.12 + 1.7));
-        streak = smoothstep(0.45, 0.8, broad) * (1.0 - smoothstep(80.0, 120.0, dist));
+        float patchy = wgt.x * gpNoise(vec2(wp.x * 0.6 + 9.0, wp.y * 0.6)) + wgt.y * gpNoise(vec2(wp.z * 0.6 + 13.0, wp.y * 0.6));
+        streak = smoothstep(0.5, 0.85, broad) * smoothstep(0.3, 0.7, patchy) * 0.55 * (1.0 - smoothstep(80.0, 120.0, dist));
         streak = max(streak, rivulet) * (0.6 + 0.4 * wallWet);
     }
     // (walls hold their water longer than open ground)
@@ -1575,7 +1577,8 @@ void main() {
     // the grain, pebbles and ruts laid over the coarse ground texture), near
     // by: it is what catches the light on wet ground
     vec2 detDx = dFdx(vUV1), detDy = dFdy(vUV1);
-    if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && (dot(vSunCol, vSunCol) > 0.0 || skyRain.x > 0.02)) {
+    if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && (dot(vSunCol, vSunCol) > 0.0 || skyRain.x > 0.02) &&
+        vWorldRel.y + skyCam.x > skyCam.w) { // (not on the sea floor)
         float kd = bumpCtl.x * 0.7 * (1.0 - smoothstep(18.0, 40.0, length(vWorldRel)));
         if (kd > 0.0) {
             vec2 tsz1 = vec2(textureSize(tex1, 0));
