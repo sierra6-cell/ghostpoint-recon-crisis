@@ -195,7 +195,9 @@ void main() {
     } else {
         // the eye: small uneven drops that soon run down, out of focus, towards the edges
         float edge = smoothstep(0.15, 0.55, length(q));
-        b = EyeDrops(q, t, a * edge, uFlow.xy) + EyeDrops(q * 1.37 + 2.1, t + 3.0, a * edge * 0.8, uFlow.xy) * 0.9;
+        if (edge * a < 0.02) discard; // (the middle of the view stays clear: no work there)
+        b = EyeDrops(q, t, a * edge, uFlow.xy);
+        if (b.z < 0.01) b = EyeDrops(q * 1.37 + 2.1, t + 3.0, a * edge * 0.8, uFlow.xy) * 0.9;
         bend = 0.02;
     }
     vec2 off = (b.xy + rn.xy) * bend;
