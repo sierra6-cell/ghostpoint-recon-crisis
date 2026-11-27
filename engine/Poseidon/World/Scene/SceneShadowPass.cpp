@@ -239,6 +239,8 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
     static std::unordered_map<Texture*, std::vector<float>> s_rainAlphaByTex;
     // (and soldiers and vehicles on their own: they keep the falling drops off,
     // out of a cab and from under a truck, but don't dry the ground)
+    // (what stands still only when the engine wants it redrawn: it keeps its map)
+    const bool rainStatic = rainCover && GEngine->WantRainCoverStatic();
     static std::vector<float> s_rainMovingVerts;
     s_rainMovingVerts.clear();
     s_rainVerts.clear();
@@ -333,7 +335,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
             continue;
         }
         censusCasters++;
-        if (rainCover)
+        if (rainStatic)
         {
             s_castThisFrame.insert(oi->object);
         }
@@ -351,7 +353,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
                 censusCached++;
             }
             emitCachedEntry(e);
-            if (rainCover)
+            if (rainStatic)
             {
                 emitCachedEntryTo(e, s_rainVerts, s_rainAlphaByTex);
             }
@@ -410,7 +412,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
     // a roof behind the camera still keeps the rain off what's in view), and what
     // casts no sun shadow by choice still keeps the rain off. Static map objects
     // within the map's reach; cast solid or cut-out as for the sun.
-    if (rainCover && GLandscape)
+    if (rainStatic && GLandscape)
     {
         constexpr float kCoverReach = 92.0f; // (the 128 m map's corners)
         int xMin, xMax, zMin, zMax;

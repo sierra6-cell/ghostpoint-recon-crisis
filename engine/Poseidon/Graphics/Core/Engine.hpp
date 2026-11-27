@@ -1049,6 +1049,9 @@ class Engine : public IGraphicsEngine
     /// which keep the falling drops off (out of a cab, no splashes under a
     /// truck) but don't dry the ground they pass over.
     virtual bool WantRainCover() const { return false; }
+    /// The `still` casters are wanted this frame (drawn now and then and kept;
+    /// otherwise pass none and the kept ones are used).
+    virtual bool WantRainCoverStatic() const { return true; }
     virtual void RenderRainCover(const ShadowCasterSet& /*still*/, const ShadowCasterSet& /*moving*/) {}
     virtual void RenderShadowDepthScene(const float* /*lightVPs*/, const float* /*splitViewDist*/,
                                         const float* /*camFwd3*/, int /*numCascades*/, int /*omniCount*/, int /*res*/,

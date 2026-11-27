@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <vector>
 
 // Self-contained offscreen depth render used to validate the GL shadow-depth
@@ -562,6 +563,15 @@ namespace
 {
 GLuint s_rainFbo = 0;
 GLuint s_rainTex = 0;
+// (what stands still, drawn now and then and kept: the map each frame starts
+// as a copy of it, the moving things drawn over)
+GLuint s_rainStaticFbo = 0;
+GLuint s_rainStaticTex = 0;
+bool s_rainStaticHave = false;
+float s_rainStaticCam[3] = {0, 0, 0};
+float s_rainStaticFall[3] = {0, 0, 0};
+float s_rainStaticVP[16] = {};
+float s_rainStaticTime = -1;
 GLuint s_rainCmpSampler = 0;
 int s_rainRes = 0;
 void* s_rainContext = nullptr;
@@ -572,6 +582,8 @@ bool EnsureRainTarget(void* context, int res)
     {
         // (a new GL context: the old names went with the old one)
         s_rainFbo = s_rainTex = 0;
+        s_rainStaticFbo = s_rainStaticTex = 0;
+        s_rainStaticHave = false;
         s_rainCmpSampler = 0;
         s_rainRes = 0;
         s_rainContext = context;
@@ -582,6 +594,33 @@ bool EnsureRainTarget(void* context, int res)
         glDeleteTextures(1, &s_rainTex);
     if (s_rainFbo)
         glDeleteFramebuffers(1, &s_rainFbo);
+    if (s_rainStaticTex)
+        glDeleteTextures(1, &s_rainStaticTex);
+    if (s_rainStaticFbo)
+        glDeleteFramebuffers(1, &s_rainStaticFbo);
+    s_rainStaticHave = false;
+    glGenTextures(1, &s_rainStaticTex);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, s_rainStaticTex);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, res, res, 0, GL_DEPTH_COMPONENT, GL_FLOAT, nullptr);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glGenFramebuffers(1, &s_rainStaticFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, s_rainStaticFbo);
+    glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, s_rainStaticTex, 0);
+    glDrawBuffer(GL_NONE);
+    glReadBuffer(GL_NONE);
+    const bool staticOk = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+    glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (!staticOk)
+    {
+        LOG_ERROR(Graphics, "GL33 rain cover static FBO incomplete");
+        glDeleteFramebuffers(1, &s_rainStaticFbo);
+        s_rainStaticFbo = 0;
+        return false;
+    }
     glGenTextures(1, &s_rainTex);
     glActiveTexture(GL_TEXTURE14);
     glBindTexture(GL_TEXTURE_2D, s_rainTex);
@@ -630,6 +669,25 @@ bool EngineGL33::WantRainCover() const
     return !off && _glContext && Poseidon::GpRainWanted();
 }
 
+// What stands still is drawn into the cover only now and then: when there is
+// none yet, the camera has gone 4 m from where it was drawn, the rain's fall
+// has turned, or every 3 s (a house blown down). The Scene then collects it.
+bool EngineGL33::WantRainCoverStatic() const
+{
+    if (!s_rainStaticHave)
+        return true;
+    const float* cam = _frameState.cameraPos;
+    const float dx = cam[0] - s_rainStaticCam[0], dz = cam[2] - s_rainStaticCam[2], dy = cam[1] - s_rainStaticCam[1];
+    if (dx * dx + dz * dz > 16.0f || std::fabs(dy) > 20.0f)
+        return true;
+    float f[3];
+    Poseidon::GpRainFallDirection(f);
+    if (f[0] * s_rainStaticFall[0] + f[1] * s_rainStaticFall[1] + f[2] * s_rainStaticFall[2] < 0.9995f)
+        return true;
+    const float now = Glob.time.toFloat();
+    return now < s_rainStaticTime || now - s_rainStaticTime > 3.0f;
+}
+
 void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCasterSet& moving)
 {
     // 128 m square round the camera, 1024 texels (12.5 cm), 200 m above and below
@@ -639,8 +697,15 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
     const bool haveSolid = casters.solidXYZ && casters.solidVertexCount >= 3;
     const bool haveAlpha = casters.alphaXYZUV && casters.alphaVertexCount >= 3 && casters.alphaBatches &&
                            casters.alphaBatchCount > 0;
-    if (!WantRainCover() || (!haveSolid && !haveAlpha) || !EnsureProgram() || !EnsureMesh() ||
+    if (!WantRainCover() || !EnsureProgram() || !EnsureMesh() ||
         (haveAlpha && (!EnsureAlphaProgram() || !EnsureAlphaMesh())) || !EnsureRainTarget(_glContext, kRes))
+    {
+        Poseidon::GpSetRainCover(nullptr, 0, false);
+        return;
+    }
+    // (new static casters this frame: draw them; none: the kept ones)
+    const bool redraw = haveSolid || haveAlpha;
+    if (!redraw && !s_rainStaticHave)
     {
         Poseidon::GpSetRainCover(nullptr, 0, false);
         return;
@@ -665,10 +730,29 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
     const float offR = cr - std::floor(cr / texel) * texel;
     const float offU = cu - std::floor(cu / texel) * texel;
     // column-major: x = (p.r + offR) / half, y = (p.u + offU) / half, z = (p.f + depth/2) / depth
-    const float vp[16] = {r[0] / kHalf, u[0] / kHalf, f[0] / kDepth, 0,
-                          r[1] / kHalf, u[1] / kHalf, f[1] / kDepth, 0,
-                          r[2] / kHalf, u[2] / kHalf, f[2] / kDepth, 0,
-                          offR / kHalf, offU / kHalf, 0.5f,          1};
+    const float vpFresh[16] = {r[0] / kHalf, u[0] / kHalf, f[0] / kDepth, 0,
+                               r[1] / kHalf, u[1] / kHalf, f[1] / kDepth, 0,
+                               r[2] / kHalf, u[2] / kHalf, f[2] / kDepth, 0,
+                               offR / kHalf, offU / kHalf, 0.5f,          1};
+    if (redraw)
+    {
+        std::memcpy(s_rainStaticVP, vpFresh, sizeof(vpFresh));
+        for (int i = 0; i < 3; i++)
+        {
+            s_rainStaticCam[i] = cam[i];
+            s_rainStaticFall[i] = f[i];
+        }
+        s_rainStaticTime = Glob.time.toFloat();
+    }
+    // the kept map, for the camera now (its casters are camera-relative to
+    // where it was then): moved by how far the camera has gone since
+    float vp[16];
+    std::memcpy(vp, s_rainStaticVP, sizeof(vp));
+    {
+        const float d[3] = {cam[0] - s_rainStaticCam[0], cam[1] - s_rainStaticCam[1], cam[2] - s_rainStaticCam[2]};
+        for (int row = 0; row < 3; row++)
+            vp[12 + row] += vp[row] * d[0] + vp[4 + row] * d[1] + vp[8 + row] * d[2];
+    }
 
     GLint prevFBO = 0, prevProg = 0, prevVAO = 0, prevArrayBuf = 0;
     GLint prevVP[4] = {0, 0, 0, 0};
@@ -678,17 +762,21 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &prevArrayBuf);
     glGetIntegerv(GL_VIEWPORT, prevVP);
 
-    glBindFramebuffer(GL_FRAMEBUFFER, s_rainFbo);
+    glBindFramebuffer(GL_FRAMEBUFFER, s_rainStaticFbo);
     glViewport(0, 0, kRes, kRes);
     Poseidon::render::depthstencil::Normal(/*hasStencil*/ false);
     Poseidon::render::cull::None(); // (a roof keeps the rain off from either side)
     glDisable(GL_POLYGON_OFFSET_FILL);
-    glClearDepth(1.0);
-    Poseidon::render::clear::WithMask(GL_DEPTH_BUFFER_BIT);
+    if (redraw)
+    {
+        glClearDepth(1.0);
+        Poseidon::render::clear::WithMask(GL_DEPTH_BUFFER_BIT);
+        s_rainStaticHave = true;
+    }
     if (haveSolid)
     {
         glUseProgram(s_prog);
-        glUniformMatrix4fv(s_locVP, 1, GL_FALSE, vp);
+        glUniformMatrix4fv(s_locVP, 1, GL_FALSE, vpFresh);
         GL33Bind::Vao(s_vao);
         glBindBuffer(GL_ARRAY_BUFFER, s_vbo);
         glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(casters.solidVertexCount) * 3 * sizeof(float),
@@ -698,7 +786,7 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
     if (haveAlpha)
     {
         glUseProgram(s_alphaProg);
-        glUniformMatrix4fv(s_alphaLocVP, 1, GL_FALSE, vp);
+        glUniformMatrix4fv(s_alphaLocVP, 1, GL_FALSE, vpFresh);
         glUniform1i(s_alphaLocTex, 0);
         GL33Bind::Vao(s_alphaVao);
         glBindBuffer(GL_ARRAY_BUFFER, s_alphaVbo);
@@ -721,8 +809,13 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
     // what stands still is in: the wet map from it (how wet the ground has got),
     // then soldiers and vehicles over it, for the drops alone
     const float bias = 0.25f / kDepth;
-    Poseidon::GpUpdateWetMap(_glContext, s_rainTex, s_rainCmpSampler, vp, bias, _frameState.cameraPos,
+    Poseidon::GpUpdateWetMap(_glContext, s_rainStaticTex, s_rainCmpSampler, vp, bias, _frameState.cameraPos,
                              Poseidon::GpRainNow(), Glob.time.toFloat());
+    // this frame's map: the kept one, then the moving things over it
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, s_rainStaticFbo);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_rainFbo);
+    glBlitFramebuffer(0, 0, kRes, kRes, 0, 0, kRes, kRes, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    glBindFramebuffer(GL_FRAMEBUFFER, s_rainFbo);
     if (moving.solidXYZ && moving.solidVertexCount >= 3)
     {
         glBindFramebuffer(GL_FRAMEBUFFER, s_rainFbo);
@@ -743,8 +836,8 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
     static int dbgFrame = 0;
     if (dbgCover && (dbgFrame++ % 120) == 0)
     {
-        const int cx = static_cast<int>((offR / kHalf * 0.5f + 0.5f) * kRes);
-        const int cy = static_cast<int>((offU / kHalf * 0.5f + 0.5f) * kRes);
+        const int cx = static_cast<int>((vp[12] * 0.5f + 0.5f) * kRes);
+        const int cy = static_cast<int>((vp[13] * 0.5f + 0.5f) * kRes);
         float d[25] = {};
         glReadPixels(std::clamp(cx - 2, 0, kRes - 5), std::clamp(cy - 2, 0, kRes - 5), 5, 5, GL_DEPTH_COMPONENT, GL_FLOAT, d);
         int covered = 0;

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 
 // How wet the ground has got so far: a map round the camera, laid on the
@@ -206,9 +207,16 @@ bool GpUpdateWetMap(void* context, GLuint coverTex, GLuint coverCmpSampler, cons
     }
     WetMapGL& s = s_wet;
     float dt = s.lastTime < 0 ? -1.0f : gameTime - s.lastTime;
-    s.lastTime = gameTime;
     // (a new map, or time skipped: as the rain falls there now)
     const bool fresh = !s.have || dt < 0 || dt > 600;
+    // (every third frame is plenty: it changes over a minute)
+    static uint32_t frame = 0;
+    if (!fresh && (++frame % 3) != 0)
+    {
+        GpSetWetMapOn(true);
+        return true;
+    }
+    s.lastTime = gameTime;
     if (dt < 0)
         dt = 0;
     const float orgX = std::floor(cam3[0] / kWetTexel) - kWetRes / 2;
