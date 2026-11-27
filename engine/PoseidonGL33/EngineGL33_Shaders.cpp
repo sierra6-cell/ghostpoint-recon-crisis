@@ -276,6 +276,10 @@ void main() {
 // ground and roads with rings where the drops land; all of it only where the
 // rain reaches (the cover map seen from the sky, unit 14).
 #define GP_WET_GLSL R"(
+#ifndef GP_WETCUT
+#define GP_WETCUT 0
+#endif
+const int WC = GP_WETCUT; // (GPDBG_WETCUT bits: what of the wet shading to leave out, to find its cost)
 uniform sampler2D rainCover; // unit 14
 uniform sampler2DShadow rainCoverCmp; // unit 15: the same, filtered and compared
 uniform sampler2D rainWetMap; // unit 7: how wet the ground has got so far (EngineGL33_WetMap.cpp)
@@ -474,16 +478,19 @@ vec3 GpGlassDrops(vec2 q, vec2 down, float t, float amount, float fw) {
     vec3 o = vec3(0.0);
     vec2 id = floor(p), f = fract(p) - 0.5;
     float h = gpHash(id + 0.5);
-    if (h < amount) {
+    if (h < amount * 0.8) {
+        // (uneven: mostly small, a few big, sagging a little under their weight)
         vec2 c = (vec2(gpHash(id + 3.1), gpHash(id + 7.7)) - 0.5) * 0.5;
-        float r = mix(0.12, 0.3, gpHash(id + 11.3));
-        vec2 d = f - c;
-        float m = smoothstep(r, r * 0.55, length(d));
+        float hr = gpHash(id + 11.3);
+        float r = mix(0.06, 0.34, hr * hr);
+        vec2 d = (f - c) * vec2(1.0, mix(1.0, 0.8, hr));
+        float ang = atan(d.y, d.x);
+        float m = smoothstep(r, r * 0.5, length(d) * (1.0 + 0.15 * sin(ang * 3.0 + h * 40.0)));
         o = vec3(d / r * m, m);
     }
     float col = floor(p.x * 0.5);
     float hc = gpHash(vec2(col, 5.0));
-    if (hc < amount * 0.5) {
+    if (hc < amount * 0.8) {
         float yy = p.y * 0.12 - t * (0.25 + 0.5 * hc);
         float cid = floor(yy), fy = fract(yy) - 0.5;
         if (gpHash(vec2(col, cid)) < 0.5) {
@@ -520,9 +527,9 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     float occ;
     // (grass and leaves, most of the overdraw: one filtered tap, and low down as the ground)
     bool foliage = cls == 4 || cls == 5;
-    float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05), dist < 25.0 && !foliage, occ);
+    float expo = GpRainExposure(p + nGeo * (abs(up) < 0.6 ? 0.35 : 0.05), dist < 25.0 && !foliage && (WC & 1) == 0, occ);
     float expoRain = expo; // (where drops really land)
-    expo = GpWetHistory(p, wp, wp.xz + (abs(up) < 0.6 ? nGeo.xz * 0.35 : vec2(0.0)), ground || cls == 4, expo);
+    if ((WC & 1) == 0) expo = GpWetHistory(p, wp, wp.xz + (abs(up) < 0.6 ? nGeo.xz * 0.35 : vec2(0.0)), ground || cls == 4, expo);
     // (open ground in a house's lee still takes some wind-blown rain: drier, not dry)
     if (ground) expo = max(expo, 0.4 * smoothstep(2.0, 6.0, occ));
     if (expo <= 0.0) return c;
@@ -551,7 +558,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     float streak = 0.0, rivulet = 0.0;
     // (a gable's smooth normal leans into the roof's: still a wall)
     float wallWet = max(skyRain.x, skyRain2.z);
-    if (abs(nGeo.y) < 0.7 && dist < 120.0 && thermal.z > 0.5) {
+    if ((WC & 128) == 0 && abs(nGeo.y) < 0.7 && dist < 120.0 && thermal.z > 0.5) {
         // (along the wall in the world's own x and z, weighted by which way the
         // wall runs: the columns never depend on a per-pixel normal, so they
         // stay straight down and steady; the smooth normal only weighs them)
@@ -581,7 +588,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     else if (cls == 9) { darkK = 0.5; glossK = 0.15; }     // cloth
     // puddles: flat ground and roads, in its hollows (a soft noise), filling with the rain
     float puddle = 0.0;
-    if ((ground || cls == 1 || cls == 3 || cls == 8) && up > 0.94 && skyRain.y > 0.0) {
+    if ((WC & 2) == 0 && (ground || cls == 1 || cls == 3 || cls == 8) && up > 0.94 && skyRain.y > 0.0) {
         float m = gpNoise(wp.xz * 0.21) * 0.65 + (dist < 60.0 ? gpNoise(wp.xz * 1.3 + 3.7) * 0.35 : 0.175);
         float th = 1.0 - skyRain.y * 0.5;
         puddle = smoothstep(th, th + 0.05, m) * expo * smoothstep(0.94, 0.985, up);
@@ -592,7 +599,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     // unevenly; only standing water lies flat)
     vec3 nW = normalize(mix(nrm, nGeo, min(0.15 * wet + 0.95 * puddle, 1.0)));
     float rip = skyRain.z * expoRain * clamp(1.0 - dist / 40.0, 0.0, 1.0);
-    if (near && rip > 0.0 && up > 0.6) {
+    if ((WC & 4) == 0 && near && rip > 0.0 && up > 0.6) {
         vec2 g = GpRipples(wp.xz, skyWorld.z) * rip;
         nW = normalize(nW + vec3(g.x, 0.0, g.y) * (0.15 + 0.35 * puddle));
     }
@@ -605,16 +612,16 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     float e = mix(60.0, 900.0, puddle);
     float fres = 0.03 + 0.97 * pow(1.0 - max(dot(nP, v), 0.0), 5.0);
     vec3 r = reflect(-v, nP);
-    vec3 sky = (dist < 60.0 ? GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb) : fogColor.rgb) * (0.35 + 0.65 * smoothstep(0.0, 0.35, r.y));
+    vec3 sky = (dist < 60.0 && (WC & 16) == 0 ? GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb) : fogColor.rgb) * (0.35 + 0.65 * smoothstep(0.0, 0.35, r.y));
     fres = mix(fres, min(fres, 0.12), wall);
-    vec3 lamps = dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0);
+    vec3 lamps = (WC & 32) == 0 && dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0);
     vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006 + lamps;
     if (skyRain2.y > 0.5) return lamps * gloss * 4.0 + vec3(0.0, ll.lightCount.x / 8.0 * 0.25, 0.0);
     vec3 dark = c * (1.0 - darkK * wet) * (1.0 - 0.35 * puddle) * (1.0 - 0.3 * rivulet * expo);
     vec3 col = dark + (sky * fres + spec) * gloss;
     // drops landing (near, on what faces up, while it rains): the rim throws the
     // sky back, inside it the ground shows darker and bent
-    if (dist < 22.0 && up > 0.7 && skyRain.z > 0.05 && expoRain > 0.02) {
+    if ((WC & 8) == 0 && dist < 22.0 && up > 0.7 && skyRain.z > 0.05 && expoRain > 0.02) {
         // (on a vehicle's or soldier's top: tiny quick splashes, not the ground's rings)
         bool still = ground || thermal.z > 0.5;
         vec4 im = GpImpacts(wp.xz * (still ? 1.0 : 3.5), skyWorld.z * (still ? 1.0 : 1.6), 0.35 + 0.6 * skyRain.z) *
@@ -1268,7 +1275,7 @@ void main() {
                         float frD = 0.04 + 0.96 * pow(1.0 - max(dot(nD, viewDir), 0.0), 5.0);
                         float glD = pow(max(dot(nD, normalize(normalize(vToSun) + viewDir)), 0.0), 120.0) * 3.0;
                         float rimD = smoothstep(0.5, 1.0, length(gd.xy));
-                        vec3 dropC = r0.rgb * (0.8 - 0.3 * rimD) + skyD * (0.2 + frD * 0.6) + glassSun * (sunVis * glD);
+                        vec3 dropC = r0.rgb * (0.85 - 0.35 * rimD) + skyD * (0.08 + frD * 0.45) + glassSun * (sunVis * glD);
                         float mD = gd.z * (1.0 - smoothstep(45.0, 70.0, gDist));
                         // (a texture mapping too stretched or squashed to lay drops on: none)
                         bool sane = su > 0.02 && su < 30.0 && sv > 0.02 && sv < 30.0 &&
@@ -2050,6 +2057,19 @@ static GLuint CompileGLShader(GLenum type, const char* source, const char* name)
     if (TryLoadShaderOverride(name, overrideSource))
         source = overrideSource.c_str();
 
+    // GPDBG_WETCUT=n: the wet shading built without some of its parts (GP_WET_GLSL's WC bits)
+    std::string cutSource;
+    if (const char* cut = std::getenv("GPDBG_WETCUT"))
+    {
+        const std::string src(source);
+        const size_t eol = src.find('\n');
+        if (src.find("GP_WETCUT") != std::string::npos && eol != std::string::npos)
+        {
+            cutSource = src.substr(0, eol + 1) + "#define GP_WETCUT " + std::to_string(std::atoi(cut)) + "\n" +
+                        src.substr(eol + 1);
+            source = cutSource.c_str();
+        }
+    }
     GLuint shader = glCreateShader(type);
     glShaderSource(shader, 1, &source, nullptr);
     glCompileShader(shader);
