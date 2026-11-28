@@ -11523,9 +11523,12 @@ _bz = gpcutz
 _c = "camera" camCreate [gpcutc1x, gpcutc1z, gpcutc1h]
 _c cameraEffect ["internal", "back"]
 _c camSetFOV 0.7
+gpcutcam = _c
+gpcuttrack = objNull
 )";
 const char* const CutsceneClose = R"(titleCut ["", "BLACK OUT", 1.5]
 ~1.6
+gpcuttrack = objNull
 {deleteVehicle _x} forEach _o
 player cameraEffect ["terminate", "back"]
 camDestroy _c
@@ -11563,6 +11566,7 @@ _h1 doMove [_bx - 50, _bz, 0]
 _h2 doMove [_bx + 50, _bz + 20, 0]
 _c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
 _c camSetTarget _h1
+gpcuttrack = _h1
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText [format ["%1. The landing force comes ashore.", gpcuttext], "PLAIN DOWN"]
@@ -11592,6 +11596,7 @@ _b3 = "Truck5tReammo" createVehicle [_bx + 30, _bz - 15, 0]
 _o = _o + [_b1, _b2, _b3]
 _c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
 _c camSetTarget [_bx - 10, _bz - 5, 2]
+gpcuttrack = objNull
 _c camCommit 0
 titleCut ["", "BLACK IN", 1]
 titleText ["Hour 2. Troops and stores come off the Chinooks.", "PLAIN DOWN"]
@@ -11615,6 +11620,7 @@ _v2 = "Truck5t" createVehicle [_bx - 25, _bz - 30, 0]
 _o = _o + [_m, _f1, _f2, _v1, _v2]
 _c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
 _c camSetTarget [_bx, _bz, 0]
+gpcuttrack = objNull
 _c camCommit 0
 titleCut ["", "BLACK IN", 1]
 titleText [format ["Hour 12. Our base of operations at %1.", gpcuttext], "PLAIN DOWN"]
@@ -11638,6 +11644,7 @@ _o = _o + [_w2]
 #noscud
 _c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
 _c camSetTarget [_bx, _bz, 1]
+gpcuttrack = objNull
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText [gpcuttext, "PLAIN DOWN"]
@@ -11673,6 +11680,7 @@ _i = _i + 1
 ?_i < 3: goto "vehicle"
 _c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
 _c camSetTarget _lead
+gpcuttrack = _lead
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText [gpcuttext, "PLAIN DOWN"]
@@ -11707,11 +11715,13 @@ _i = _i + 1
 ?_i < gpcutn: goto "crew"
 _c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
 _c camSetTarget [_bx, _bz, 0]
+gpcuttrack = objNull
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText [gpcuttext, "PLAIN DOWN"]
 ~6
 _c camSetTarget _lead
+gpcuttrack = _lead
 ?gpcutg13: _c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
 _c camCommit 10
 ~11
@@ -11742,6 +11752,7 @@ gpcutb doMove [_bx + 5, _bz + 14, 0]
 _o = _o + [gpcuta, gpcutb]
 _c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
 _c camSetTarget _lead
+gpcuttrack = _lead
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText [gpcuttext, "PLAIN DOWN"]
@@ -11766,6 +11777,7 @@ _o = _o + [gpcutm]
 _i = _i + 1
 ?(_i < gpcutn) and (_i < 12): goto "man"
 _c camSetTarget [_bx, _bz, 1]
+gpcuttrack = objNull
 _c camSetFOV 0.12
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
@@ -11797,6 +11809,7 @@ _o = _o + [gpcutm]
 _i = _i + 1
 ?_i < _n: goto "man"
 _c camSetTarget [_bx, _bz, 5]
+gpcuttrack = objNull
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText [gpcuttext, "PLAIN DOWN"]
@@ -11825,6 +11838,7 @@ gpcutg doMove [_bx + 22 * gpcutvz, _bz - 22 * gpcutvx, 0]
 gpcuta doMove [_bx + 20 * gpcutvz, _bz - 20 * gpcutvx, 0]
 gpcutb doMove [_bx + 24 * gpcutvz, _bz - 24 * gpcutvx, 0]
 _c camSetTarget gpcutg
+gpcuttrack = gpcutg
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText ["General Guba, taken alive, is flown out under guard.", "PLAIN DOWN"]
@@ -11837,6 +11851,7 @@ gpcutg setDammage 1
 gpcuta setUnitPos "MIDDLE"
 _c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
 _c camSetTarget [_bx, _bz, 0]
+gpcuttrack = objNull
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText ["General Guba is dead. The East has lost its commander.", "PLAIN DOWN"]
@@ -11866,6 +11881,7 @@ _v = "M2A2" createVehicle [_bx - 25, _bz - 20, 0]
 _o = _o + [_v]
 _c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
 _c camSetTarget [_bx, _bz, 4]
+gpcuttrack = objNull
 _c camCommit 0
 titleCut ["", "BLACK IN", 3]
 titleText [gpcuttext, "PLAIN DOWN"]
@@ -11885,6 +11901,7 @@ _o = _o + [gpcutp1]
 _h engineOn true
 _c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
 _c camSetTarget _h
+gpcuttrack = _h
 _c camCommit 0
 titleCut ["", "BLACK IN", 3]
 titleText [gpcuttext, "PLAIN DOWN"]
@@ -11906,7 +11923,7 @@ titleText [gpcutepilogue, "PLAIN DOWN"]
 // would be inside it), and it sees `target` (2 m up) over the ground and
 // over every object between (but those right by the target, part of what is
 // filmed).
-bool CameraClear(Pos p, float camY, Pos target)
+bool CameraClear(Pos p, float camY, Pos target, float targetUp = 2)
 {
     if (!GLandscape)
     {
@@ -11916,7 +11933,7 @@ bool CameraClear(Pos p, float camY, Pos target)
     {
         return false; // (in the ground)
     }
-    const float targetY = GLandscape->SurfaceY(target.x, target.z) + 2;
+    const float targetY = GLandscape->SurfaceY(target.x, target.z) + targetUp;
     for (int i = 1; i < 16; i++)
     {
         const float t = i / 16.f;
@@ -11970,7 +11987,7 @@ bool CameraClear(Pos p, float camY, Pos target)
 // A camera's place looking at `target`: from `bearing` (degrees), `dist` m
 // out and `height` m up, clear (CameraClear); else the next bearings round,
 // 20 degrees at a time, either way; else from well above.
-Pos CameraSpot(Pos target, float bearing, float dist, float height, float& outHeight)
+Pos CameraSpot(Pos target, float bearing, float dist, float height, float& outHeight, float targetUp = 2)
 {
     outHeight = height;
     if (!GLandscape)
@@ -11983,7 +12000,7 @@ Pos CameraSpot(Pos target, float bearing, float dist, float height, float& outHe
         {
             const float b = (bearing + (k % 2 ? 1.f : -1.f) * 20.f * float((k + 1) / 2)) / 57.29578f;
             const Pos p{target.x + dist * std::sin(b), target.z + dist * std::cos(b)};
-            if (CameraClear(p, GLandscape->SurfaceY(p.x, p.z) + up, target))
+            if (CameraClear(p, GLandscape->SurfaceY(p.x, p.z) + up, target, targetUp))
             {
                 outHeight = up;
                 return p;
@@ -12174,7 +12191,7 @@ void StartCutscene(const Cutscene& c)
         }
         return q + "\"";
     };
-    Exec("gpcutdone = false; gpcutx = " + Num(c.pos.x) + "; gpcutz = " + Num(c.pos.z) + "; gpcutfx = " + Num(from.x) +
+    Exec("gpcutdone = false; gpcuttrack = objNull; gpcutcam = objNull; gpcutx = " + Num(c.pos.x) + "; gpcutz = " + Num(c.pos.z) + "; gpcutfx = " + Num(from.x) +
          "; gpcutfz = " + Num(from.z) + "; gpcutvx = " + Num(-vx) + "; gpcutvz = " + Num(-vz) +
          "; gpcutn = " +
          std::to_string(c.kind == CutsceneKind::Ending || c.kind == CutsceneKind::Guba ? c.detail : std::max(1, c.detail)) +
@@ -12215,7 +12232,32 @@ void UpdateCutscene()
             LOG_WARN(Mission, "Campaign: a cutscene ran too long; given up on");
         }
         NextCutsceneOrScreen();
+        return;
     }
+    // a shot following something moving (gpcuttrack: the Chinook flying in,
+    // Guba walked out): four times a second, the line from the camera to it
+    // as it is now checked (CameraClear); blocked, the camera cuts to a clear
+    // place round it, or higher (Yev 11-28: what is filmed never blocked)
+    static float nextLook = 0;
+    if (s_clock < nextLook || !GLandscape || !EvalBool("!isNull gpcuttrack && !isNull gpcutcam"))
+    {
+        return;
+    }
+    nextLook = s_clock + 0.25f;
+    const Pos cam{EvalFloat("getPos gpcutcam select 0"), EvalFloat("getPos gpcutcam select 1")};
+    const float camH = EvalFloat("getPos gpcutcam select 2");
+    const Pos subject{EvalFloat("getPos gpcuttrack select 0"), EvalFloat("getPos gpcuttrack select 1")};
+    const float subjectUp = std::max(1.5f, EvalFloat("getPos gpcuttrack select 2") + 1.5f);
+    if (CameraClear(cam, GLandscape->SurfaceY(cam.x, cam.z) + camH, subject, subjectUp))
+    {
+        return;
+    }
+    const float bearing = std::atan2(cam.x - subject.x, cam.z - subject.z) * 57.29578f;
+    const float dist = std::clamp(Distance(cam, subject), 25.f, 150.f);
+    float h = 0;
+    const Pos spot = CameraSpot(subject, bearing + 20, dist, std::max(camH, 8.f), h, subjectUp);
+    Exec("gpcutcam camSetPos [" + Num(spot.x) + ", " + Num(spot.z) + ", " + Num(h) + "]; gpcutcam camCommit 0");
+    LOG_INFO(Mission, "Campaign: cutscene view of its subject blocked: cut to {:.0f} {:.0f}, {:.0f} m up", spot.x, spot.z, h);
 }
 
 // The picked mission goes in: built and watched from now.
