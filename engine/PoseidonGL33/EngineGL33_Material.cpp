@@ -103,6 +103,14 @@ void EngineGL33::SetMaterial(const TLMaterial& mat, const LightList& lights, con
     DoSetMaterial(mat, lights, spec);
 }
 
+// Forget what SetMaterial last uploaded, so the next call uploads again (after
+// a pass wrote the material or light constants behind its back).
+void EngineGL33::InvalidateMaterialCache()
+{
+    _materialSetSpec = -1;
+    _materialSetLightsSig = ~0ull;
+}
+
 void EngineGL33::EnableSunLight(bool enable)
 {
     if (_sunEnabled == enable)

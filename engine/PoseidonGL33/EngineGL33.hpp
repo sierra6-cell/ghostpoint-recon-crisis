@@ -1090,6 +1090,7 @@ class EngineGL33 : public Engine
     void SetSectionHeat(float factor) override;
     void UploadVSMaterialConstants(const Poseidon::TLMaterial& mat, bool sunEnabled);
     void UploadVSLights(const LightList& lights, const Poseidon::TLMaterial& mat, float nightEffect);
+    void InvalidateMaterialCache();
     void UploadVSTexGenConstants(TexGenMode mode);
     void SetShaderFogEnabled(bool enabled);
 

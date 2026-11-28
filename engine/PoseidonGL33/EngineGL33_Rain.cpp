@@ -358,6 +358,11 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
         white.diffuse = HWhite;
         white.ambient = HWhite;
         UploadVSLights(*frame.lights, white, GScene->MainLight()->NightEffect());
+        // (that overwrote the lights SetMaterial believes are up: without this
+        // the next object with the same material and lights as the one drawn
+        // before skipped its upload and was lit by these instead, so a lamp's
+        // sheen on a wet road could vanish for a frame as the draw order changed)
+        InvalidateMaterialCache();
     }
 
     // GHOSTPOINT_RAIN="drops,brightness,lamps" scales them (1 = as tuned)

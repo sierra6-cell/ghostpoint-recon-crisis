@@ -1035,7 +1035,18 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     // the glint widens with distance into a path of sparkles towards the sun
     float far = clamp(dist / 600.0, 0.0, 1.0);
     float e = mix(400.0, 50.0, far);
-    float glint = (pow(nh, e) * mix(5.0, 3.0, far) + pow(nh, e * 0.15) * 0.3) * skyToSun.w * (1.0 - 0.9 * skySunCol.w) * sunVis;
+    // (a lobe sharper than the spread of the normals inside one pixel only
+    // aliases: on the calm shallows it drew fine fingerprint rings and arcs.
+    // Widen it by that spread and lower its peak to match, so a pixel shows
+    // the average of its glints; GPDBG_WETCUT 131072 the old sharp glint)
+    float peak = mix(5.0, 3.0, far);
+    if ((GP_WETCUT & 131072) == 0) {
+        vec3 dn = fwidth(n);
+        float eAA = e / (1.0 + e * dot(dn, dn) * 0.5);
+        peak *= (eAA + 2.0) / (e + 2.0);
+        e = eAA;
+    }
+    float glint = (pow(nh, e) * peak + pow(nh, e * 0.15) * 0.3) * skyToSun.w * (1.0 - 0.9 * skySunCol.w) * sunVis;
     // the shore: lighter, greener shallows and a band of moving foam along
     // the waterline (where the water meets the beach)
     // light through the thin tops of the waves: the crests greener
