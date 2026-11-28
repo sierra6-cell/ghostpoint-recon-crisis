@@ -380,6 +380,7 @@ struct MissionResult
     bool enemyHqHit = false;       // his HQ's command post vehicle destroyed
     bool enemyReconHit = false;    // his HQ's BRM-1K destroyed
     bool enemyScudHit = false;     // his Scud launcher destroyed
+    int commander = 0;             // General Guba: 1 taken alive, 2 killed
     std::vector<std::pair<int, int>> enemyVehicles; // a counterattack's vehicles: (EnemyVehicle, VehicleFate)
 };
 
@@ -601,6 +602,10 @@ struct CampaignState
     // war scored after HardModeOperations operations); the outcome once
     // decided (CampaignResult) and why
     bool hardMode = false;
+    int operations = 0; // the operations so far, recons not counted (an older save: its turns)
+    // General Guba, the enemy commander (AssetKind::Commander): 0 at large, 1
+    // taken alive, 2 killed; either way the war is won (CampaignOutcome)
+    int gubaFate = 0;
     int outcome = 0;
     std::string outcomeWhy;
 
@@ -816,8 +821,9 @@ enum class AssetKind
     Officer,
     Convoy, // a supply convoy's route (ConvoyRoutes): siteId its far end, `from` its near one
     Scud,   // his Scud launcher (EnemyAssets only)
+    Commander, // General Guba, the enemy commander, at his HQ (EnemyAssets only; to capture or kill)
 };
-constexpr int AssetKindCount = 10;
+constexpr int AssetKindCount = 11;
 struct Asset
 {
     int id = 0; // site * 16 + kind
@@ -864,6 +870,13 @@ std::vector<std::string> SpetsnazOps(CampaignState& state);
 // that is over.
 constexpr int RadioDownTurns = 3, ReinforceSlowTurns = 4;
 constexpr int EnemyHqReward = 80, EnemyReconReward = 40;
+// General Guba, the enemy commander: with his HQ (its command post's site), seen
+// there only by a recon of it in the last GubaFreshTurns turns (he moves
+// about: older intel is no use); then a raid can take him alive (he gives up
+// once his guards are down and the team is on him) or kill him. Either ends
+// the war (CampaignOutcome); taken alive is worth more.
+constexpr int GubaFreshTurns = 2;
+constexpr int GubaCaptureReward = 300, GubaKillReward = 150;
 // His Scud launcher (a strategic asset too, at his rearmost garrison): in
 // play only while we have the means to hunt it (our helicopters, or the
 // player's rank for Delta's special teams); then, once he is on guard, it

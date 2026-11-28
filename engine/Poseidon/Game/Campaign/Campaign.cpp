@@ -382,6 +382,10 @@ bool s_hasDocuments = false, s_documentsTaken = false;
 // his HQ's strategic assets in the objective (an assault on his headquarters):
 // the command post Ural set up, the BRM-1K with its radar up
 OLink<EntityAI> s_hqPost, s_hqRecon, s_hqScud;
+// General Guba (AssetKind::Commander) at his HQ, his bodyguards, and whether he gave himself up
+OLink<EntityAI> s_guba;
+std::vector<OLink<EntityAI>> s_gubaGuards;
+bool s_gubaTaken = false, s_gubaSpawned = false;
 float s_raidStarted = -1;
 // the last defenders shown on the map once the team has been round the
 // objective a while without finding them
@@ -4013,6 +4017,26 @@ void SpawnObjectiveGarrison(int& budget, bool night)
                 s_hqScud = dyn_cast<EntityAI>(scud);
             }
         }
+        else if (a.kind == AssetKind::Commander)
+        {
+            // General Guba and his bodyguards, holding by his HQ
+            const Unit* garrison = s_state.GarrisonOf(s_mission.siteId);
+            static const std::vector<const char*> party = {"GeneralE", "SoldierEB", "SoldierEB", "SoldierEMG"};
+            Spawned guards = SpawnGroup(TEast, garrison ? garrison->id : 0, int(party.size()), p, 6, 0.8f, 0, nullptr,
+                                        &party);
+            guards.atObjective = true;
+            if (!guards.soldiers.empty())
+            {
+                s_guba = guards.soldiers.front();
+                s_gubaSpawned = true;
+                s_gubaGuards.assign(guards.soldiers.begin() + 1, guards.soldiers.end());
+            }
+            if (AIGroup* g = guards.group)
+            {
+                Waypoints(g, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"RED\"");
+            }
+            s_spawned.push_back(std::move(guards));
+        }
         else
         {
             AIGroup* crew = nullptr;
@@ -4027,7 +4051,9 @@ void SpawnObjectiveGarrison(int& budget, bool night)
         }
         if (s_mission.type == MissionType::Raid && a.id == s_mission.raidAsset)
         {
-            Marker("gpc_raid", p, "Destroy", "ColorRed", std::string("Raid target: ") + EnemyAssetName(a.kind));
+            Marker("gpc_raid", p, a.kind == AssetKind::Commander ? "Destroy" : "Destroy", "ColorRed",
+                   a.kind == AssetKind::Commander ? std::string("General Guba: take him alive or kill him")
+                                                  : std::string("Raid target: ") + EnemyAssetName(a.kind));
         }
         LOG_INFO(Mission, "Campaign: his {} placed ({})", EnemyAssetName(a.kind), (s_hqPost || s_hqRecon) ? "ok" : "failed");
     }
@@ -4181,6 +4207,9 @@ void BuildMission()
     s_hqPost = nullptr;
     s_hqRecon = nullptr;
     s_hqScud = nullptr;
+    s_guba = nullptr;
+    s_gubaGuards.clear();
+    s_gubaTaken = s_gubaSpawned = false;
     s_nearObjectiveSince = -1;
     s_lastDefendersShown = false;
     s_walkers.clear();
@@ -6699,6 +6728,7 @@ void Finish(bool won)
     r.enemyHqHit = s_hqPost && s_hqPost->IsDammageDestroyed();
     r.enemyReconHit = s_hqRecon && s_hqRecon->IsDammageDestroyed();
     r.enemyScudHit = s_hqScud && s_hqScud->IsDammageDestroyed();
+    r.commander = s_gubaTaken ? 1 : s_gubaSpawned && !Alive(s_guba) ? 2 : 0; // (General Guba)
     r.alerted = s_alerted;
     r.secondaryDone = s_secondaryDone;
     r.report = s_report;
@@ -9809,14 +9839,59 @@ void UpdateRunning()
             hit = false;
         }
         EntityAI* target = nullptr;
+        bool commander = false;
         for (const Asset& a : EnemyAssets(s_state))
         {
             if (a.id == s_mission.raidAsset)
             {
+                commander = a.kind == AssetKind::Commander;
                 target = a.kind == AssetKind::CommandPost ? s_hqPost.GetLink()
                          : a.kind == AssetKind::Scud      ? s_hqScud.GetLink()
+                         : commander                      ? s_guba.GetLink()
                                                           : s_hqRecon.GetLink();
             }
+        }
+        // General Guba: he gives himself up once his guards near him are down
+        // and one of the team is on him (then stays put, a prisoner); or dead
+        if (commander && s_gubaSpawned)
+        {
+            if (!hit && !s_gubaTaken && Alive(s_guba))
+            {
+                const Pos g = ToPos(s_guba->Position());
+                bool guarded = false;
+                for (const auto& guard : s_gubaGuards)
+                {
+                    guarded = guarded || (Alive(guard) && Distance(ToPos(guard->Position()), g) < 40);
+                }
+                bool onHim = false;
+                for (const auto& man : s_team)
+                {
+                    onHim = onHim || (Alive(man) && Distance(ToPos(man->Position()), g) < 8);
+                }
+                if (!guarded && onHim)
+                {
+                    s_gubaTaken = true;
+                    GWorld->GetGameState()->VarSet("gpcampguba", GameValueExt(s_guba.GetLink()));
+                    Exec("[gpcampguba] join grpNull; gpcampguba setCaptive true; removeAllWeapons gpcampguba; "
+                         "gpcampguba disableAI \"MOVE\"; gpcampguba setUnitPos \"UP\"");
+                    hit = true;
+                    ObjectiveStatus(0, "DONE");
+                    Hint("General Guba has given himself up. Get back to the insertion point.");
+                    RadioHq("GP_HqGreatWork");
+                }
+            }
+            else if (!hit && !s_gubaTaken && !Alive(s_guba))
+            {
+                hit = true;
+                ObjectiveStatus(0, "DONE");
+                Hint("General Guba is dead. Get back to the insertion point.");
+                RadioHq("GP_HqGreatWork");
+            }
+            else if (hit && Distance(at, s_mission.insertion) < 75)
+            {
+                Finish(true);
+            }
+            return;
         }
         if (!hit && (!target || target->IsDammageDestroyed()))
         {
@@ -11938,7 +12013,7 @@ void Draw()
             ImGui::PushTextWrapPos();
             ImGui::TextColored(ImColor(Text), "%s", s_state.outcomeWhy.c_str());
             ImGui::TextColored(ImColor(Dim), "The campaign is over after %d operations. Start a new one below.",
-                               s_state.turn);
+                               s_state.operations);
             ImGui::PopTextWrapPos();
             ImGui::Spacing();
         }
@@ -11956,8 +12031,8 @@ void Draw()
         }
         else if (s_state.hardMode)
         {
-            ImGui::TextColored(ImColor(Dim), "Hard mode: %d operations left.",
-                               std::max(0, HardModeOperations - s_state.turn));
+            ImGui::TextColored(ImColor(Dim), "Hard mode: %d operations left (recons not counted).",
+                               std::max(0, HardModeOperations - s_state.operations));
             ImGui::Spacing();
         }
         ImGui::TextColored(ImColor(Accent), "MISSIONS");
