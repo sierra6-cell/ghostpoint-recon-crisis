@@ -332,6 +332,66 @@ void World::DrawScopeSurroundings(Object* camInsideVehicle, bool nightVision, bo
     camera.Adjust(GEngine);
 }
 
+// The goggles put on or taken off: dark over 0.15 s, switched at 0.2 s (the
+// eye's gain settling in the dark), light again by 0.45 s.
+constexpr float NvFadeOut = 0.15f, NvSwitch = 0.2f, NvFadeInFrom = 0.25f, NvFadeIn = 0.2f;
+
+void World::StartNvSwitch(Person* who, bool on)
+{
+    if (!who)
+    {
+        return;
+    }
+    if (_nvSwitchAt >= 0 && _nvSwitchWho == who && !_nvSwitchMade)
+    {
+        _nvSwitchTo = on; // (pressed again before the switch: the last press counts)
+        return;
+    }
+    _nvSwitchWho = who;
+    _nvSwitchTo = on;
+    _nvSwitchMade = false;
+    _nvSwitchAt = Glob.uiTime.toFloat();
+}
+
+void World::UpdateNvSwitch()
+{
+    if (_nvSwitchAt < 0)
+    {
+        return;
+    }
+    const float t = Glob.uiTime.toFloat() - _nvSwitchAt;
+    if (!_nvSwitchMade && (t >= NvSwitch || t < 0))
+    {
+        _nvSwitchMade = true;
+        if (Person* who = _nvSwitchWho)
+        {
+            who->SetNVWanted(_nvSwitchTo);
+        }
+    }
+    if (t >= NvFadeInFrom + NvFadeIn || t < 0)
+    {
+        _nvSwitchAt = -1;
+    }
+}
+
+float World::NvSwitchDarkness() const
+{
+    if (_nvSwitchAt < 0)
+    {
+        return 0;
+    }
+    const float t = Glob.uiTime.toFloat() - _nvSwitchAt;
+    if (t < NvFadeOut)
+    {
+        return std::clamp(t / NvFadeOut, 0.0f, 1.0f);
+    }
+    if (t < NvFadeInFrom)
+    {
+        return 1;
+    }
+    return std::clamp(1 - (t - NvFadeInFrom) / NvFadeIn, 0.0f, 1.0f);
+}
+
 void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs)
 {
     const ParamEntry& par = *vehicle->GetType()->_par;
@@ -1590,7 +1650,10 @@ void World::Simulate(float deltaT, bool& enableDraw)
             // over his own view, not a sight to look through: config pilotIhadss)
             const EntityAI* flown = FocusOn() ? FocusOn()->GetVehicle() : nullptr;
             const ParamEntry* ihadss = flown ? flown->GetType()->_par->FindEntry("pilotIhadss") : nullptr;
-            const bool ihadssPilot = ihadss && static_cast<int>(*ihadss) > 0 && flown->PilotUnit() == FocusOn();
+            // (and its gunner, his own helmet sight and its thermal picture in its box,
+            // looking out of his cockpit, not through the TADS; Yev 11-28)
+            const bool ihadssPilot = ihadss && static_cast<int>(*ihadss) > 0 &&
+                                     (flown->PilotUnit() == FocusOn() || flown->GunnerUnit() == FocusOn());
             _ihadssPilot = ihadssPilot;
             if (!ihadssPilot)
             {
@@ -1610,7 +1673,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
             {
                 _pnvs = false;
             }
-            if (ihadssPilot && input.GetActionToDo(UAOptics))
+            // (the gunner's optics key his TADS sight still: his helmet sight on with his PNVS)
+            if (ihadssPilot && flown->PilotUnit() == FocusOn() && input.GetActionToDo(UAOptics))
             {
                 _ihadss = !_ihadss;
                 _camTypeMain = _cameraExternal ? CamExternal : CamInternal;
@@ -3016,6 +3080,18 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 if (person && person->IsNVWanted() && GEngine->GetNightVision() && !_nvSightOnly)
                 {
                     person->DrawNVOptics();
+                }
+                // (the goggles going on or off: the view dark meanwhile)
+                UpdateNvSwitch();
+                if (const float dark = NvSwitchDarkness(); dark > 0)
+                {
+                    Draw2DPars pars;
+                    pars.mip = GEngine->TextBank()->UseMipmap(GPreloadedTextures.New(TextureWhite), 0, 0);
+                    pars.spec = NoZBuf | IsAlpha | IsAlphaFog | ClampU | ClampV;
+                    pars.SetColor(PackedColor(Color(0, 0, 0, dark)));
+                    Rect2DAbs all;
+                    all.x = 0, all.y = 0, all.w = static_cast<float>(GEngine->Width()), all.h = static_cast<float>(GEngine->Height());
+                    GEngine->Draw2D(pars, all);
                 }
 
                 _ui->DrawHUD(*_scene.GetCamera(), camAI, _camType);

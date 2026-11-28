@@ -716,7 +716,8 @@ void UIAction::Process(AIUnit* unit) const
         case ATNVGoggles:
         {
             Person* person = unit->GetPerson();
-            person->SetNVWanted(!person->IsNVWanted());
+            // (behind a fade to black and back: World::StartNvSwitch)
+            GWorld->StartNvSwitch(person, !person->IsNVWanted());
         }
         break;
         default:
