@@ -488,6 +488,37 @@ struct RoadLink
     float length = 0;
 };
 
+// The campaign's cutscenes (Yev 11-28): what happened between missions that
+// is worth seeing, queued as it happens (CampaignState::cutscenes) and played
+// before the next campaign screen opens, each with its music and radio:
+// - Beachhead: the landing's site taken: a time-lapse of Chinooks bringing in
+//   troops and stores, and the camp going up (pos: the base).
+// - Sabotage: an asset of ours destroyed by his saboteurs or a Scud: the
+//   devastation (pos: where; text: what).
+// - Vehicles: armour or aircraft coming to a side (an airfield taken or
+//   retaken; our squad vehicles at the rank that brings them): them being
+//   brought in (side; detail 0 armour, 1 helicopters; pos: where).
+// - CrashSite: an aircraft down with its crew alive, before the rescue or the
+//   hunt: the wreck, the crew running (side: whose; pos: where; text: what).
+// - Prisoners: enemy taken (an aircrew, saboteurs, General Guba): brought
+//   into our camp (pos: the base; detail: how many; text: who).
+enum class CutsceneKind
+{
+    Beachhead,
+    Sabotage,
+    Vehicles,
+    CrashSite,
+    Prisoners,
+};
+struct Cutscene
+{
+    CutsceneKind kind = CutsceneKind::Beachhead;
+    Side side = Side::West;
+    Pos pos;
+    int detail = 0;
+    std::string text;
+};
+
 struct CampaignState
 {
     int version = 1;
@@ -606,6 +637,8 @@ struct CampaignState
     // General Guba, the enemy commander (AssetKind::Commander): 0 at large, 1
     // taken alive, 2 killed; either way the war is won (CampaignOutcome)
     int gubaFate = 0;
+    // the cutscenes queued since the last campaign screen (played, then cleared)
+    std::vector<Cutscene> cutscenes;
     int outcome = 0;
     std::string outcomeWhy;
 
