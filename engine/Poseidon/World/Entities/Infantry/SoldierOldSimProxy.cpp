@@ -1050,7 +1050,9 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     LODShapeWithShadow* nightReticle = nullptr;
                     if (dotInTube && oShape)
                     {
-                        static std::map<const LODShape*, Ref<LODShapeWithShadow>> nightOf;
+                        // (kept for the whole run, never destroyed: freeing the shapes at exit,
+                        // after the graphics are gone, crashed)
+                        static auto& nightOf = *new std::map<const LODShape*, Ref<LODShapeWithShadow>>();
                         auto found = nightOf.find(oShape);
                         if (found == nightOf.end())
                         {

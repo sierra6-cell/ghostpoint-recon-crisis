@@ -23509,7 +23509,18 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                     }
                     if (engine.empty())
                     {
-                        engine = "gr\\" + file + "_" + lower + ".paa";
+                        // (a name too long for the engine's 31 characters, Yev's
+                        // M4_M16_Accessories_Redone.png: cut, with a short hash of
+                        // the whole name to keep it apart from others)
+                        std::string stemName = file + "_" + lower;
+                        if (("gr\\" + stemName + ".paa").size() > 31)
+                        {
+                            const size_t hash = std::hash<std::string>{}(stemName);
+                            char tail[8];
+                            std::snprintf(tail, sizeof(tail), "_%04x", static_cast<unsigned>(hash & 0xffff));
+                            stemName = stemName.substr(0, 31 - 3 - 4 - 5) + tail;
+                        }
+                        engine = "gr\\" + stemName + ".paa";
                         const Poseidon::Image img = Poseidon::Image::FromFile(picture).ToRGBA();
                         if (!img.valid())
                         {
@@ -23535,7 +23546,7 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                             }
                             solid = Poseidon::Image::FromRGBA(img.width(), img.height(), px);
                         }
-                        Poseidon::PAAEncoder::WritePAA((staging / (file + "_" + lower + ".paa")).string(), solid,
+                        Poseidon::PAAEncoder::WritePAA((staging / (stemName + ".paa")).string(), solid,
                                                        alpha ? Poseidon::PixelFormat::DXT5
                                                              : Poseidon::PixelFormat::DXT1);
                     }
