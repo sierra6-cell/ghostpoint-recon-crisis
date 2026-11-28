@@ -87,7 +87,23 @@ edits file the area was made for), or, with the add-on below, press **Save edits
 Saving again from the same session replaces that session's additions, so it is safe to
 save as often as you like.
 
-**3. Rebuild** the island with `--edits` and install it (`gpisland install`).
+**3. Rebuild** the island with `--edits` and install it (`gpisland install`, below).
+
+### Installing Everon XL
+
+`gpisland install` puts the island in a mod (never the game folder): `islands\edenxl.wrp`,
+`islands\EdenXL.cpp` and `islands\zaklady\` (the foundation models), merges the config
+into the mod's `bin\config.bin` and writes the campaign mission. The campaign and graphics
+mods load the island from their own `packages\GhostRecon\islands` too: name each with
+`--also` and it gets the same three files, its config untouched (its own `gr mod` merges
+`islands\*.cpp`). The install refuses to run while any `PoseidonTools gr mod` rebuild is
+running.
+
+```
+python -m gpisland install <out>\edenxl.wrp --config <out>\edenxl_cfgworlds.cpp ^
+  --mod <weapons checkout>\packages\GhostRecon --tools <weapons checkout>\dist\x64-win-rwdi\PoseidonTools.exe ^
+  --also <campaign worktree>\packages\GhostRecon --also <graphics worktree>\packages\GhostRecon
+```
 
 **The add-on** (buttons instead of commands): in Blender, Edit > Preferences > Add-ons >
 Install from Disk, pick `tools\island\blender\gpisland_edit.py` and tick it. The sidebar
