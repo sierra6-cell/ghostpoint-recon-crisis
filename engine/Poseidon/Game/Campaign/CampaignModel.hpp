@@ -509,6 +509,10 @@ enum class CutsceneKind
     Vehicles,
     CrashSite,
     Prisoners,
+    Counterattack, // his first counterattack massing, seen from our site (pos: where it forms up; at: our site; detail: men)
+    SiteFalls,     // a strategic point or the capital taken by either side (side: the taker; detail 1: the capital)
+    Guba,          // General Guba taken (detail 1) or killed (2), at his HQ (pos)
+    Ending,        // the war over (detail: CampaignResult), an epilogue (pos: the capital or the base)
 };
 struct Cutscene
 {
@@ -517,6 +521,7 @@ struct Cutscene
     Pos pos;
     int detail = 0;
     std::string text;
+    Pos at; // a second place: (Counterattack) our site it is seen from
 };
 
 struct CampaignState

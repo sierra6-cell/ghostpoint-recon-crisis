@@ -2746,6 +2746,11 @@ void TakeSite(CampaignState& state, Site& site, std::vector<std::string>& lines)
     }
     site.owner = Side::West;
     lines.push_back(site.name + " is in our hands.");
+    // (a strategic point or the capital: the flag going up, our men in the square)
+    if (state.landed && (site.features != 0 || site.kind == SiteKind::Capital))
+    {
+        state.cutscenes.push_back({CutsceneKind::SiteFalls, Side::West, site.pos, site.kind == SiteKind::Capital ? 1 : 0, site.name});
+    }
     if (site.features & FeatureAirfield)
     {
         state.cutscenes.push_back({CutsceneKind::Vehicles, Side::West, site.pos, 1, site.name}); // (our helicopters come in)
@@ -2834,6 +2839,10 @@ void Occupy(CampaignState& state, Unit& attack, Site& site)
     attack.pos = attack.route = site.pos;
     site.owner = Side::East;
     Report(state, attack, std::max(1, attack.strength - 2), attack.strength + 2, 0.7f);
+    if (site.features != 0 || site.kind == SiteKind::Capital)
+    {
+        state.cutscenes.push_back({CutsceneKind::SiteFalls, Side::East, site.pos, site.kind == SiteKind::Capital ? 1 : 0, site.name});
+    }
     if (site.features & FeatureAirfield)
     {
         state.cutscenes.push_back({CutsceneKind::Vehicles, Side::East, site.pos, 1, site.name}); // (his helicopters come back)
@@ -3352,6 +3361,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     if (result.commander != 0 && state.gubaFate == 0)
     {
         state.gubaFate = result.commander == 1 ? 1 : 2;
+        state.cutscenes.push_back({CutsceneKind::Guba, Side::West, offer.objective, state.gubaFate, siteName});
         const int reward = state.gubaFate == 1 ? GubaCaptureReward : GubaKillReward;
         state.requisition += reward;
         lines.push_back(std::string("Papa Bear: General Guba ") +
@@ -3875,7 +3885,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                             (offer.type == MissionType::Hunt || offer.type == MissionType::Intercept ||
                              offer.type == MissionType::Saboteurs);
         const Site* base = state.FindSite(state.baseSiteId);
-        if ((caught || result.commander == 1) && base)
+        if (caught && base) // (General Guba: his own cutscene)
         {
             const std::string who = result.commander == 1                 ? "General Guba"
                                     : offer.type == MissionType::Hunt      ? "an enemy aircrew"
@@ -4230,6 +4240,7 @@ std::vector<EnemyMove> EnemyMoves(CampaignState& state, const std::vector<int>& 
 std::vector<std::string> EnemyTurn(CampaignState& state)
 {
     std::vector<std::string> lines;
+    const int countersBefore = state.armour.counterattacks; // (his first: a cutscene)
     if (!state.landed)
     {
         return lines;
@@ -4501,6 +4512,21 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     for (const std::string& line : lines)
     {
         state.log.push_back(stamp + ": " + line);
+    }
+    // his first counterattack: it massing, seen from the site of ours it is after (a cutscene)
+    if (countersBefore == 0 && state.armour.counterattacks > 0)
+    {
+        for (const Unit& u : state.units)
+        {
+            const Site* target = u.kind == UnitKind::Counterattack && u.strength > 0 ? state.FindSite(u.guards) : nullptr;
+            if (target)
+            {
+                Cutscene c{CutsceneKind::Counterattack, Side::East, u.pos, u.strength, target->name};
+                c.at = target->pos;
+                state.cutscenes.push_back(c);
+                break;
+            }
+        }
     }
     return lines;
 }
@@ -6116,6 +6142,12 @@ int CampaignOutcome(CampaignState& state, std::vector<std::string>& lines)
     {
         state.outcome = outcome;
         state.outcomeWhy = why;
+        // (its epilogue: won, at the capital, else the base)
+        const Site* where = outcome != CampaignLost && capital ? capital : base ? base : capital;
+        if (where)
+        {
+            state.cutscenes.push_back({CutsceneKind::Ending, Side::West, where->pos, outcome, where->name});
+        }
         lines.push_back(std::string(CampaignResultTitle(outcome)) + ": " + why);
         state.log.push_back(why);
     };
@@ -6205,7 +6237,7 @@ std::string Save(const CampaignState& s)
     for (const Cutscene& c : s.cutscenes)
     {
         o << "cutscene " << int(c.kind) << " " << int(c.side) << " " << c.pos.x << " " << c.pos.z << " " << c.detail << " "
-          << c.text << "\n";
+          << c.at.x << " " << c.at.z << " " << c.text << "\n";
     }
     if (s.outcome != CampaignGoesOn)
     {
@@ -6560,8 +6592,8 @@ bool Load(const std::string& text, CampaignState& out)
         {
             Cutscene c;
             int side = 0;
-            ls >> a >> side >> c.pos.x >> c.pos.z >> c.detail;
-            c.kind = CutsceneKind(std::clamp(a, 0, int(CutsceneKind::Prisoners)));
+            ls >> a >> side >> c.pos.x >> c.pos.z >> c.detail >> c.at.x >> c.at.z;
+            c.kind = CutsceneKind(std::clamp(a, 0, int(CutsceneKind::Ending)));
             c.side = Side(std::clamp(side, 0, int(Side::None)));
             c.text = rest(ls);
             s.cutscenes.push_back(c);
