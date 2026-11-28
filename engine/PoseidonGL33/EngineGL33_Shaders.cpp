@@ -741,16 +741,25 @@ float GpSeaDepth(vec2 p) {
     float n = skyTerr.y;
     vec2 g = p * skyTerr.x;                 // (in terrain vertices)
     vec2 i = floor(g), f = g - i;
-    // B-spline weights from 4 bilinear taps
+    // a cubic B-spline over the 4x4 vertices round it, read one by one: the
+    // usual trick of 4 filtered taps leans on the card's filtering, whose
+    // weights have only 8 bits, and the depth came out in fine steps that
+    // showed in the shallows as a grid of dots and dashes and arcs in the glint
     vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
     vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
     vec2 w3 = f * f * f / 6.0;
     vec2 w2 = 1.0 - w0 - w1 - w3;
-    vec2 s0 = w0 + w1, s1 = w2 + w3;
-    vec2 t0 = (i - 1.0 + w1 / max(s0, 1e-5) + 0.5) / n;
-    vec2 t1 = (i + 1.0 + w3 / max(s1, 1e-5) + 0.5) / n;
-    float h = s0.y * (s0.x * texture(terrHeight, vec2(t0.x, t0.y)).r + s1.x * texture(terrHeight, vec2(t1.x, t0.y)).r)
-            + s1.y * (s0.x * texture(terrHeight, vec2(t0.x, t1.y)).r + s1.x * texture(terrHeight, vec2(t1.x, t1.y)).r);
+    vec4 wx = vec4(w0.x, w1.x, w2.x, w3.x), wy = vec4(w0.y, w1.y, w2.y, w3.y);
+    ivec2 base = ivec2(i) - 1;
+    int last = int(n) - 1;
+    float h = 0.0;
+    for (int y = 0; y < 4; y++) {
+        int ty = clamp(base.y + y, 0, last);
+        float row = 0.0;
+        for (int x = 0; x < 4; x++)
+            row += wx[x] * texelFetch(terrHeight, ivec2(clamp(base.x + x, 0, last), ty), 0).r;
+        h += wy[y] * row;
+    }
     float depth = skyCam.w - h;
     vec2 out2 = max(-g, g - (n - 1.0));
     float off = smoothstep(0.0, 2.0, max(out2.x, out2.y));
