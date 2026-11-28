@@ -400,7 +400,10 @@ vec3 GpLocalSpecular(vec3 p, vec3 n, vec3 v, float pm) {
         vec3 dl = l - rr;
         float a = dot(dl, side);
         float b = length(dl - side * a);
-        float sh = mix(0.07, 0.02, pm), sv = mix(0.55, 0.15, pm);
+        // (wider further off: a lobe narrower than a pixel's spread of normals
+        // sparkles and flickers as the eye moves)
+        float spread = 1.0 + length(p) / 35.0;
+        float sh = mix(0.07, 0.02, pm) * spread, sv = mix(0.55, 0.15, pm) * sqrt(spread);
         float lobe = exp(-(a * a) / (sh * sh) - (b * b) / (sv * sv));
         sum += ll.lightDiffuse[i].rgb * (lobe * mix(3.0, 4.5, pm) * atten * cone);
     }
@@ -632,7 +635,10 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
         sky = mix(sky, hit, conf * smoothstep(0.05, 0.4, puddle) * (1.0 - smoothstep(40.0, 60.0, dist)));
     }
     fres = mix(fres, min(fres, 0.12), wall);
-    vec3 lamps = (WC & 32) == 0 && dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0);
+    // (the lamps' highlights take the relief only near by: further off a
+    // pixel spans many bumps and a sharp highlight on them flickers as you move)
+    vec3 nLamp = normalize(mix(nP, mix(nGeo, vec3(nP.x, max(nP.y, 0.0), nP.z), puddle), smoothstep(6.0, 25.0, dist)));
+    vec3 lamps = (WC & 32) == 0 && dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nLamp, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0);
     vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006 + lamps;
     if (skyRain2.y > 0.5) return lamps * gloss * 4.0 + vec3(0.0, ll.lightCount.x / 8.0 * 0.25, 0.0);
     vec3 dark = c * (1.0 - darkK * wet) * (1.0 - 0.35 * puddle) * (1.0 - 0.18 * rivulet * expo);
