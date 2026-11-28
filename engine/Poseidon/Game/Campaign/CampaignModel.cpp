@@ -6001,6 +6001,92 @@ void ProngAfterMission(CampaignState& state, const MissionOffer& offer, const Mi
     }
 }
 
+// --- how the war ends -------------------------------------------------------
+
+const char* CampaignResultTitle(int outcome)
+{
+    switch (outcome)
+    {
+        case CampaignWon:
+            return "CAMPAIGN WON";
+        case CampaignPartialWin:
+            return "PARTIAL VICTORY";
+        case CampaignLost:
+            return "RELIEVED OF COMMAND";
+        default:
+            return "";
+    }
+}
+
+int CampaignOutcome(CampaignState& state, std::vector<std::string>& lines)
+{
+    if (state.outcome != CampaignGoesOn || !state.landed)
+    {
+        return state.outcome;
+    }
+    int ours = 0, theirs = 0;
+    for (const Site& site : state.sites)
+    {
+        ours += site.owner == Side::West ? 1 : 0;
+        theirs += site.owner == Side::East ? 1 : 0;
+    }
+    const Site* capital = Capital(state);
+    const Site* base = state.FindSite(state.baseSiteId);
+    // (a rifleman: the cheapest recruit, what a team could be started again with)
+    const int cheapest = RecruitCost("Rifleman");
+    const bool noTeam = state.roster.empty() && (state.manpower <= 0 || state.requisition < cheapest);
+    auto decide = [&](int outcome, const std::string& why)
+    {
+        state.outcome = outcome;
+        state.outcomeWhy = why;
+        lines.push_back(std::string(CampaignResultTitle(outcome)) + ": " + why);
+        state.log.push_back(why);
+    };
+    if (capital && capital->owner == Side::West)
+    {
+        decide(CampaignWon, capital->name + " is ours. The East's hold on the island is broken: the campaign is won.");
+    }
+    else if (theirs == 0 && !state.sites.empty())
+    {
+        decide(CampaignWon, "Not a site on the island is left to the East: the campaign is won.");
+    }
+    else if (base && base->owner == Side::East)
+    {
+        decide(CampaignLost, "The East has retaken " + base->name +
+                                 ", our landing's base. The task force is withdrawn and you are relieved of command.");
+    }
+    else if (noTeam)
+    {
+        decide(CampaignLost, "No team is left to field, and nothing to raise another with. The task force is withdrawn "
+                             "and you are relieved of command.");
+    }
+    else if (state.hardMode && state.turn >= HardModeOperations)
+    {
+        const float share = state.sites.empty() ? 0.0f : float(ours) / float(state.sites.size());
+        const std::string held = std::to_string(ours) + " of " + std::to_string(state.sites.size()) + " sites held (" +
+                                 std::to_string(int(share * 100 + 0.5f)) + "%) after " +
+                                 std::to_string(HardModeOperations) + " operations";
+        if (share >= HardModeDecisive)
+        {
+            decide(CampaignWon, held + ": a decisive victory.");
+        }
+        else if (share >= HardModePartial)
+        {
+            decide(CampaignPartialWin, held + ": the island is divided; a partial victory.");
+        }
+        else
+        {
+            decide(CampaignLost, held + ": too little. You are relieved of command.");
+        }
+    }
+    else if (state.hardMode)
+    {
+        lines.push_back(std::to_string(HardModeOperations - state.turn) + " operations left (hard mode); " +
+                        std::to_string(ours) + " of " + std::to_string(state.sites.size()) + " sites held.");
+    }
+    return state.outcome;
+}
+
 // --- save format ------------------------------------------------------------
 
 std::string Save(const CampaignState& s)
@@ -6028,6 +6114,12 @@ std::string Save(const CampaignState& s)
     o << "scud " << s.eastScudDownUntil << " " << s.eastScudLost << " " << s.lastScudTurn << "\n";
     o << "air " << s.westAir << " " << s.eastAir << " " << s.eastAlertUntil << "\n";
     o << "rank " << s.rank << " " << s.rankPoints << " " << s.promotedTo << "\n";
+    // (how the war ends: hard mode, and the outcome once decided; older saves have neither)
+    o << "hardmode " << (s.hardMode ? 1 : 0) << "\n";
+    if (s.outcome != CampaignGoesOn)
+    {
+        o << "outcome " << s.outcome << " " << s.outcomeWhy << "\n";
+    }
     o << "offensive " << s.offensive.target << " " << s.offensive.plannedTurn << " " << s.offensive.reserveId << " "
       << s.offensive.nextTurn << " " << s.offensive.recentLosses << " " << s.offensive.counterFrom << " "
       << s.offensive.stages.size();
@@ -6357,6 +6449,16 @@ bool Load(const std::string& text, CampaignState& out)
         else if (key == "casgrounded")
         {
             ls >> s.casGrounded[0] >> s.casGrounded[1] >> s.casGrounded[2] >> s.casGrounded[3];
+        }
+        else if (key == "hardmode")
+        {
+            ls >> a;
+            s.hardMode = a != 0;
+        }
+        else if (key == "outcome")
+        {
+            ls >> s.outcome;
+            s.outcomeWhy = rest(ls);
         }
         else if (key == "rank")
         {

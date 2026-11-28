@@ -597,6 +597,12 @@ struct CampaignState
     int rank = 0;
     int rankPoints = 0;
     int promotedTo = -1;
+    // how the war ends (CampaignOutcome): hard mode (chosen at the start: the
+    // war scored after HardModeOperations operations); the outcome once
+    // decided (CampaignResult) and why
+    bool hardMode = false;
+    int outcome = 0;
+    std::string outcomeWhy;
 
     const Site* FindSite(int id) const;
     Site* FindSite(int id);
@@ -1005,6 +1011,27 @@ constexpr int Rearguard = 2;
 constexpr int DefendReward = 100;            // requisition for holding a site
 const Unit* PendingCounterattack(const CampaignState& state);
 std::vector<std::string> EnemyTurn(CampaignState& state);
+
+// How the war ends (Yev 11-28). Won: the capital taken, or no site left to
+// the East. Lost: the landing's base retaken, or no team left to field (the
+// roster empty, and no manpower or requisition to recruit one). Hard mode
+// (chosen at the start): after HardModeOperations operations, scored by the
+// share of the sites held (decisive at HardModeDecisive, partial at
+// HardModePartial, else a defeat). Not before the landing.
+enum CampaignResult
+{
+    CampaignGoesOn = 0,
+    CampaignWon = 1,         // a decisive victory
+    CampaignPartialWin = 2,  // hard mode: part of the island held
+    CampaignLost = -1,       // relieved of command
+};
+constexpr int HardModeOperations = 30;
+constexpr float HardModeDecisive = 2.0f / 3.0f, HardModePartial = 1.0f / 3.0f;
+// Decides it, once (state.outcome, outcomeWhy), its lines for the debriefing
+// added; returns the outcome (CampaignGoesOn while the war goes on).
+int CampaignOutcome(CampaignState& state, std::vector<std::string>& lines);
+// "CAMPAIGN WON", "PARTIAL VICTORY", "RELIEVED OF COMMAND"
+const char* CampaignResultTitle(int outcome);
 
 // Text save format (one record per line); Load returns false on a bad file.
 std::string Save(const CampaignState& state);

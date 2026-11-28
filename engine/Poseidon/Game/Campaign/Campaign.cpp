@@ -6816,6 +6816,16 @@ void Finish(bool won)
         const std::vector<std::string> moves = EnemyTurn(s_state);
         s_debrief.insert(s_debrief.end(), moves.begin(), moves.end());
     }
+    // and whether the war is over (the capital taken, the base lost, no team
+    // left; hard mode's last operation)
+    {
+        std::vector<std::string> end;
+        if (CampaignOutcome(s_state, end) != CampaignGoesOn)
+        {
+            LOG_INFO(Mission, "Campaign: over, {}: {}", CampaignResultTitle(s_state.outcome), s_state.outcomeWhy);
+        }
+        s_debrief.insert(s_debrief.end(), end.begin(), end.end());
+    }
     s_debriefWon = won;
     RemoveBriefing(); // the next start opens on the campaign screen
     ObjectiveStatus(0, won || s_reconSeen ? "DONE" : "FAILED");
@@ -11458,6 +11468,11 @@ void OpenScreen()
         }
     }
     s_offers = Offers(s_state);
+    // (the war over: no more missions; CampaignOutcome)
+    if (s_state.outcome != CampaignGoesOn)
+    {
+        s_offers.clear();
+    }
     // never an insertion in the sea, a forest or a village; on the base's
     // side of the objective; a recon's off the roads, by woods
     PlaceInsertions(s_offers, InsertionCost);
@@ -11834,6 +11849,18 @@ void Draw()
     ImGui::BeginChild("side", ImVec2(0, view.size), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     if (s_phase == Phase::Debrief)
     {
+        // the war over (CampaignOutcome): its verdict above the mission's
+        if (s_state.outcome != CampaignGoesOn)
+        {
+            ImGui::SetWindowFontScale(1.8f);
+            ImGui::TextColored(ImColor(s_state.outcome == CampaignLost ? Hostile : Friendly), "%s",
+                               CampaignResultTitle(s_state.outcome));
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::PushTextWrapPos();
+            ImGui::TextColored(ImColor(Text), "%s", s_state.outcomeWhy.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::Separator();
+        }
         ImGui::SetWindowFontScale(1.3f);
         ImGui::TextColored(ImColor(s_debriefWon ? Friendly : Hostile), "%s",
                            s_debriefWon ? "MISSION ACCOMPLISHED" : "MISSION FAILED");
@@ -11852,7 +11879,8 @@ void Draw()
         const float bw = ImGui::GetContentRegionAvail().x;
         // straight on to planning the next mission (the campaign mission
         // started again), or out to the main menu
-        if (ImGui::Button("Next mission", ImVec2(bw * 0.6f, 0)))
+        // (the war over: on to the campaign's end, a new one begun from there)
+        if (ImGui::Button(s_state.outcome != CampaignGoesOn ? "Campaign summary" : "Next mission", ImVec2(bw * 0.6f, 0)))
         {
             CloseScreen();
             s_phase = Phase::Idle;
@@ -11899,6 +11927,38 @@ void Draw()
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
+        }
+        // the war over: its verdict, no more missions (a new campaign below)
+        if (s_state.outcome != CampaignGoesOn)
+        {
+            ImGui::SetWindowFontScale(1.8f);
+            ImGui::TextColored(ImColor(s_state.outcome == CampaignLost ? Hostile : Friendly), "%s",
+                               CampaignResultTitle(s_state.outcome));
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::PushTextWrapPos();
+            ImGui::TextColored(ImColor(Text), "%s", s_state.outcomeWhy.c_str());
+            ImGui::TextColored(ImColor(Dim), "The campaign is over after %d operations. Start a new one below.",
+                               s_state.turn);
+            ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+        }
+        // hard mode: chosen before the landing (HardModeOperations operations,
+        // then the war scored by the island held)
+        else if (!s_state.landed && s_state.turn == 0)
+        {
+            bool hard = s_state.hardMode;
+            if (ImGui::Checkbox("Hard mode: the war scored after 30 operations", &hard))
+            {
+                s_state.hardMode = hard;
+                WriteSave();
+            }
+            ImGui::Spacing();
+        }
+        else if (s_state.hardMode)
+        {
+            ImGui::TextColored(ImColor(Dim), "Hard mode: %d operations left.",
+                               std::max(0, HardModeOperations - s_state.turn));
+            ImGui::Spacing();
         }
         ImGui::TextColored(ImColor(Accent), "MISSIONS");
         ImGui::Spacing();
