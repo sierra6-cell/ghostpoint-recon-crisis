@@ -474,6 +474,8 @@ class EngineGL33 : public Engine
     bool BeginGlassMark();
     void EndGlassMark(bool marked);
     void ApplyAmbientOcclusion() override;
+    void CaptureReflections() override;
+    void UploadReflectionConstants(bool allowed);
     bool DrawSkyBackground() override;
     // the sea's refraction: the scene under the sea, copied before its first draw each frame
     void CopyWaterRefraction();

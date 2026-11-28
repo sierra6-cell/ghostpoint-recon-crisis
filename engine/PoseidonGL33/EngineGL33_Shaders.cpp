@@ -154,6 +154,9 @@ layout(std140) uniform SkyConstants {
     mat4 skyRainVP;
     vec4 skyRain;
     vec4 skyRain2;
+    mat4 skySsrVP;
+    vec4 skySsr;
+    vec4 skySsrZ;
 };
 uniform sampler2D terrHeight;    // unit 9
 uniform sampler2DArray oceanTex; // unit 12
@@ -621,6 +624,13 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     float fres = 0.03 + 0.97 * pow(1.0 - max(dot(nP, v), 0.0), 5.0);
     vec3 r = reflect(-v, nP);
     vec3 sky = (dist < 60.0 && (WC & 16) == 0 ? GpSkyColor(normalize(vec3(r.x, max(r.y, 0.03), r.z)), fogColor.rgb) : fogColor.rgb) * (0.35 + 0.65 * smoothstep(0.0, 0.35, r.y));
+    // standing water mirrors what stands round it (screen-space; the sky where
+    // the ray finds nothing on screen)
+    if (skySsr.y > 0.5 && puddle > 0.05 && dist < 60.0 && r.y > 0.0) {
+        float conf;
+        vec3 hit = GpSsr(p + nGeo * 0.03, r, 0.1 + dist * 0.004, 30.0 + dist * 0.5, 16, conf);
+        sky = mix(sky, hit, conf * smoothstep(0.05, 0.4, puddle) * (1.0 - smoothstep(40.0, 60.0, dist)));
+    }
     fres = mix(fres, min(fres, 0.12), wall);
     vec3 lamps = (WC & 32) == 0 && dist < 250.0 && ll.lightCount.x > 0.5 ? GpLocalSpecular(p, nP, v, puddle) * (0.35 + 0.65 * smoothstep(0.6, 0.95, up)) : vec3(0.0);
     vec3 spec = vSunCol * sunVis * pow(max(dot(nP, normalize(normalize(vToSun) + v)), 0.0), e) * (e + 8.0) * 0.006 + lamps;
@@ -663,6 +673,9 @@ layout(std140) uniform SkyConstants {
     mat4 skyRainVP; // the rain's cover map (unit 14): camera-relative world to its depth
     vec4 skyRain;   // how wet the world is 0..1, how full its puddles 0..1, rain falling now 0..1, 1 = cover map on
     vec4 skyRain2;  // cover map depth bias (under cover past it), GPDBG_WETLAMP, walls' wetness (dries slower), 1 = wet map on (unit 7)
+    mat4 skySsrVP;  // reflections: camera-relative world (now) to last frame's clip space
+    vec4 skySsr;    // 1 = the sea's reflections on, 1 = puddles' on, 0, 0
+    vec4 skySsrZ;   // last frame's projection: A, B, W2, W3 (depth back to view distance)
 };
 // How warm a surface looks through the FLIR (0..1, white hot) with no heat
 // of its own: from what it is made of (its texture's ThermalClass; the
@@ -799,6 +812,61 @@ vec3 GpFog(vec3 col, float fogTC, vec3 worldRel, vec3 horizon) {
     vec3 dir = normalize(vec3(worldRel.x, max(worldRel.y, 0.0) * 0.25, worldRel.z));
     return mix(GpSkyColor(dir, horizon), col, 1.0 - fh);
 }
+// Screen-space reflections, from last frame's picture of the opaque scene
+// and its depth (CaptureReflections, units 16 and 17), so houses, trees,
+// hills and vehicles show in the sea and in puddles; whatever the ray can't
+// find on screen keeps the sky's reflection. p camera-relative, r the
+// reflected direction, len how far to look (m), n steps. conf 0..1: how much
+// to trust the colour returned (none off screen, fading towards its edges
+// and the end of the ray).
+uniform sampler2D ssrColor; // unit 16
+uniform sampler2D ssrDepth; // unit 17
+vec2 GpSsrProject(vec3 q, out float d, out float w) {
+    vec4 c = skySsrVP * vec4(q, 1.0);
+    w = c.w;
+    d = c.z / max(abs(c.w), 1e-4);
+    return c.xy / max(abs(c.w), 1e-4) * 0.5 + 0.5;
+}
+float GpSsrViewW(float d) {
+    float z = (skySsrZ.y - d * skySsrZ.w) / (d * skySsrZ.z - skySsrZ.x);
+    return skySsrZ.z * z + skySsrZ.w;
+}
+vec3 GpSsr(vec3 p, vec3 r, float t0, float len, int n, out float conf) {
+    conf = 0.0;
+    // (a different start per pixel, so the steps' bands turn into fine noise)
+    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float tPrev = t0;
+    for (int i = 0; i < 32; i++) {
+        if (i >= n) break;
+        // (closer together near the start: near things need the finer steps)
+        float s = (float(i) + jit) / float(n);
+        float t = t0 + len * s * s;
+        float d, w;
+        vec2 uv = GpSsrProject(p + r * t, d, w);
+        if (w < 0.2 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);
+        float ds = textureLod(ssrDepth, uv, 0.0).r;
+        if (d > ds && ds < 0.99999) {
+            float thick = max(0.4, (t - tPrev) * 1.5) + 0.02 * w;
+            if (w - GpSsrViewW(ds) < thick) {
+                // (narrowed down to where the ray meets what it hit)
+                float a = tPrev, b = t;
+                for (int k = 0; k < 5; k++) {
+                    float m = 0.5 * (a + b);
+                    float dm, wm;
+                    vec2 um = GpSsrProject(p + r * m, dm, wm);
+                    if (dm > textureLod(ssrDepth, um, 0.0).r) b = m; else a = m;
+                }
+                uv = GpSsrProject(p + r * b, d, w);
+                vec2 e = min(uv, 1.0 - uv);
+                conf = smoothstep(0.0, 0.07, min(e.x, e.y)) * (1.0 - smoothstep(0.7, 1.0, (b - t0) / len));
+                return textureLod(ssrColor, uv, 0.0).rgb;
+            }
+            // (passed behind something thin, a pole or a tree: on past it)
+        }
+        tPrev = t;
+    }
+    return vec3(0.0);
+}
 // The sea (bumpCtl.z = 5 on its texture): waves from a few wind-driven
 // swells of different lengths (moving at their real speeds), calmer with
 // distance; the sky reflected by Fresnel (see-through looking down, a mirror
@@ -905,6 +973,17 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     vec3 rdir = reflect(-view, n);
     rdir.y = max(rdir.y, 0.02);
     vec3 refl = GpSkyColor(normalize(rdir), fogColor.rgb);
+    // what stands round the sea shows in it (screen-space; where the ray finds
+    // nothing on screen, the sky as before). Only where the reflection shows
+    // at all, and not so far out that a pixel spans whole waves.
+    if (skySsr.x > 0.5 && dist < 2500.0 && fres * (1.0 - 0.4 * shallow) > 0.03) {
+        // (the waves bend it less than they do the sky: a calmer normal, or it shatters)
+        vec3 rS = normalize(reflect(-view, normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.55))));
+        rS.y = max(rS.y, 0.01);
+        float conf;
+        vec3 hit = GpSsr(worldRel + vec3(0.0, 0.15, 0.0), rS, 0.5 + dist * 0.01, min(150.0 + dist * 1.5, 1200.0), 24, conf);
+        refl = mix(refl, hit, conf * (1.0 - smoothstep(1500.0, 2500.0, dist)));
+    }
     // (the water's own colour, lit like the ground: no stock texture; a
     // little slow variation so the open sea isn't one flat tint)
     float tintVar = 0.92 + 0.08 * sin(dot(p, vec2(0.011, 0.007)) + 0.6 * sin(dot(p, vec2(-0.004, 0.009))));
@@ -2181,6 +2260,37 @@ static GLuint s_worldUBO = 0;
 static GLuint s_psUBO = 0;
 static GLuint s_skyUBO = 0; // SkyConstants (binding 3)
 
+// Screen-space reflections (GpSsr): last frame's picture of the opaque scene
+// and its depth, on units 16 and 17, and how that frame saw the world.
+struct GpSsrState
+{
+    GLuint colTex = 0, depTex = 0, fbo = 0;
+    int w = 0, h = 0;
+    void* context = nullptr;
+    bool failed = false;
+    uint32_t frame = 0;     // the frame it was taken in (0: none yet)
+    uint32_t seaFrame = 0;  // the last frame with the sea drawn
+    float pv[16] = {};      // that frame's projection x view (camera-relative)
+    float z[4] = {};        // its projection's A, B, W2, W3
+    double cam[3] = {};     // its camera
+};
+static GpSsrState s_ssr;
+static int s_ssrUnits = -1;
+
+// the reflections need texture units 16 and 17 in the pixel shaders
+static bool GpSsrUnitsOk()
+{
+    if (s_ssrUnits < 0)
+    {
+        GLint n = 0;
+        glGetIntegerv(GL_MAX_TEXTURE_IMAGE_UNITS, &n);
+        s_ssrUnits = n;
+        if (n < 18)
+            LOG_WARN(Graphics, "GL33: only {} texture units; no screen-space reflections", n);
+    }
+    return s_ssrUnits >= 18;
+}
+
 // The world's wetness (skyRain): wets up over a minute or two of rain, dries
 // over ten minutes after it (faster in sunshine); puddles fill over a few
 // minutes of heavy rain and take much longer to dry. Game time, so paused
@@ -2391,6 +2501,17 @@ static void BindWaterSamplers(GLuint prog)
     const GLint wetMap = glGetUniformLocation(prog, "rainWetMap");
     if (wetMap >= 0)
         glUniform1i(wetMap, 7);
+    // (the reflections' picture and depth: past the 16 units GL 3.3 promises,
+    // so only where the card has them; otherwise they stay off)
+    if (GpSsrUnitsOk())
+    {
+        const GLint ssrC = glGetUniformLocation(prog, "ssrColor");
+        if (ssrC >= 0)
+            glUniform1i(ssrC, 16);
+        const GLint ssrD = glGetUniformLocation(prog, "ssrDepth");
+        if (ssrD >= 0)
+            glUniform1i(ssrD, 17);
+    }
 }
 
 // Grass (EngineGL33_Grass.cpp): its own vertex shader with the lit pixel
@@ -2473,7 +2594,7 @@ void EngineGL33::InitVertexShaders()
 
     // the sky's constants (binding 3): all zero = the plain distance fog
     {
-        const float zero[72] = {};
+        const float zero[96] = {};
         glGenBuffers(1, &s_skyUBO);
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
@@ -4086,6 +4207,7 @@ GLuint GpTerrainHeights(const float*& params)
 void EngineGL33::CopyWaterRefraction()
 {
     _waterRefrPending = false;
+    s_ssr.seaFrame = GetFrameCounter(); // (the sea is on screen: worth its reflections)
     if (!s_skyUBO)
         return;
     if (s_refrContext != _glContext)
@@ -4694,6 +4816,7 @@ bool EngineGL33::DrawSkyBackground()
         }
         _waterRefrPending = false;
         _waterRefrAllowed = !stockSky;
+        UploadReflectionConstants(!stockSky);
     }
     if (stockSky)
         return false;
@@ -5217,6 +5340,158 @@ void EngineGL33::ApplyAmbientOcclusion()
     Poseidon::render::cull::FrontFaceCW();
     Poseidon::render::pipeline::EnableDepthTest();
     ApplyWorldViewport();
+}
+
+// For the screen-space reflections (GpSsr) next frame: a copy of the opaque
+// scene as drawn so far (after the ambient occlusion, before the see-through
+// things, the smoke and the cockpit) and its depth, with how this frame saw
+// the world. Only when the sea was drawn lately or there are puddles.
+// GHOSTPOINT_NO_SSR: none.
+void EngineGL33::CaptureReflections()
+{
+    static const bool envOff = std::getenv("GHOSTPOINT_NO_SSR") != nullptr;
+    if (!_glContext || envOff || GetThermal() != 0 || !GScene || !GScene->GetCamera() || !s_skyUBO)
+        return;
+    if (s_ssr.context != _glContext)
+    {
+        s_ssr = GpSsrState{};
+        s_ssr.context = _glContext;
+    }
+    if (s_ssr.failed || !GpSsrUnitsOk())
+        return;
+    const uint32_t frameNow = GetFrameCounter();
+    const bool seaLately = s_ssr.seaFrame != 0 && frameNow - s_ssr.seaFrame < 30;
+    if (!seaLately && s_gpRain.puddles <= 0.02f)
+    {
+        s_ssr.frame = 0;
+        return;
+    }
+
+    GLint vp[4] = {};
+    glGetIntegerv(GL_VIEWPORT, vp);
+    int rw = 0, rh = 0;
+    RenderTargetSize(rw, rh);
+    // only the main view (not the sights' and screens' pictures)
+    if (vp[2] < 16 || vp[3] < 16 || vp[2] != rw || vp[3] != rh)
+        return;
+    const int w = vp[2], h = vp[3];
+
+    GLint drawFbo = 0, readFbo = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFbo);
+    GL33Bind::ActiveUnit(0);
+    if (s_ssr.w != w || s_ssr.h != h)
+    {
+        if (!s_ssr.colTex)
+            glGenTextures(1, &s_ssr.colTex), glGenTextures(1, &s_ssr.depTex);
+        if (!s_ssr.fbo)
+            glGenFramebuffers(1, &s_ssr.fbo);
+        glActiveTexture(GL_TEXTURE16);
+        glBindTexture(GL_TEXTURE_2D, s_ssr.colTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glActiveTexture(GL_TEXTURE17);
+        glBindTexture(GL_TEXTURE_2D, s_ssr.depTex);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH24_STENCIL8, w, h, 0, GL_DEPTH_STENCIL, GL_UNSIGNED_INT_24_8, nullptr);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_COMPARE_MODE, GL_NONE);
+        glActiveTexture(GL_TEXTURE0);
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_ssr.fbo);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_ssr.colTex, 0);
+        glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_DEPTH_STENCIL_ATTACHMENT, GL_TEXTURE_2D, s_ssr.depTex, 0);
+        const bool ok = glCheckFramebufferStatus(GL_DRAW_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
+        glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+        if (!ok)
+        {
+            LOG_ERROR(Graphics, "GL33: reflection targets incomplete; no screen-space reflections");
+            s_ssr.failed = true;
+            return;
+        }
+        s_ssr.w = w, s_ssr.h = h;
+    }
+
+    // (a blit also resolves a multisampled picture; the scissor would clip it)
+    const GLboolean scissor = glIsEnabled(GL_SCISSOR_TEST);
+    glDisable(GL_SCISSOR_TEST);
+    while (glGetError() != GL_NO_ERROR)
+    {
+    }
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, s_ssr.fbo);
+    glBlitFramebuffer(vp[0], vp[1], vp[0] + w, vp[1] + h, 0, 0, w, h, GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT,
+                      GL_NEAREST);
+    const bool blitOk = glGetError() == GL_NO_ERROR;
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, static_cast<GLuint>(drawFbo));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, static_cast<GLuint>(readFbo));
+    if (scissor)
+        glEnable(GL_SCISSOR_TEST);
+    if (!blitOk)
+    {
+        // the window's picture or depth is in another format than ours
+        LOG_ERROR(Graphics, "GL33: could not copy the picture for reflections; no screen-space reflections");
+        s_ssr.failed = true;
+        s_ssr.frame = 0;
+        return;
+    }
+
+    // how this frame saw the world (camera-relative), for next frame's rays
+    const float* P = reinterpret_cast<const float*>(&_frameState.projection);
+    const float* V = reinterpret_cast<const float*>(&_frameState.view);
+    for (int c = 0; c < 4; c++)
+        for (int r = 0; r < 4; r++)
+        {
+            float sum = 0;
+            for (int k = 0; k < 4; k++)
+                sum += P[k * 4 + r] * V[c * 4 + k];
+            s_ssr.pv[c * 4 + r] = sum;
+        }
+    s_ssr.z[0] = P[10], s_ssr.z[1] = P[14], s_ssr.z[2] = P[11], s_ssr.z[3] = P[15];
+    const Camera* cam = GScene->GetCamera();
+    s_ssr.cam[0] = cam->Position().X(), s_ssr.cam[1] = cam->Position().Y(), s_ssr.cam[2] = cam->Position().Z();
+    s_ssr.frame = frameNow;
+
+    // on units 16 and 17 (outside the bind cache's units; the active unit is put back)
+    glActiveTexture(GL_TEXTURE16);
+    glBindTexture(GL_TEXTURE_2D, s_ssr.colTex);
+    glActiveTexture(GL_TEXTURE17);
+    glBindTexture(GL_TEXTURE_2D, s_ssr.depTex);
+    glActiveTexture(GL_TEXTURE0);
+}
+
+// The reflections' constants for this frame (SkyConstants 72-95): from where
+// the camera is now into last frame's picture. Off with no picture from the
+// last two frames. GHOSTPOINT_NO_SSR_SEA / GHOSTPOINT_NO_SSR_PUDDLES: one of
+// them off.
+void EngineGL33::UploadReflectionConstants(bool allowed)
+{
+    static const bool noSea = std::getenv("GHOSTPOINT_NO_SSR_SEA") != nullptr;
+    static const bool noPuddles = std::getenv("GHOSTPOINT_NO_SSR_PUDDLES") != nullptr;
+    float c[24] = {};
+    const uint32_t frameNow = GetFrameCounter();
+    const bool valid = allowed && s_ssr.frame != 0 && s_ssr.context == _glContext && !s_ssr.failed &&
+                       frameNow - s_ssr.frame <= 2 && GScene && GScene->GetCamera();
+    if (valid)
+    {
+        const Camera* cam = GScene->GetCamera();
+        const float d[3] = {static_cast<float>(cam->Position().X() - s_ssr.cam[0]),
+                            static_cast<float>(cam->Position().Y() - s_ssr.cam[1]),
+                            static_cast<float>(cam->Position().Z() - s_ssr.cam[2])};
+        // (last frame's projection x view, after a move by the camera's travel since)
+        std::memcpy(c, s_ssr.pv, sizeof(s_ssr.pv));
+        for (int r = 0; r < 4; r++)
+            c[12 + r] = s_ssr.pv[r] * d[0] + s_ssr.pv[4 + r] * d[1] + s_ssr.pv[8 + r] * d[2] + s_ssr.pv[12 + r];
+        c[16] = noSea ? 0.0f : 1.0f;
+        c[17] = noPuddles ? 0.0f : 1.0f;
+        std::memcpy(c + 20, s_ssr.z, sizeof(s_ssr.z));
+    }
+    glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+    glBufferSubData(GL_UNIFORM_BUFFER, 72 * sizeof(float), sizeof(c), c);
 }
 
 void EngineGL33::DeinitPixelShaders()

@@ -474,6 +474,8 @@ class Engine : public IGraphicsEngine
     virtual void SetCockpitPass(bool /*on*/) {}
     // after the opaque world: darken corners and contact (GL33 only)
     virtual void ApplyAmbientOcclusion() {}
+    // a copy of the opaque scene for next frame's screen-space reflections
+    virtual void CaptureReflections() {}
     /// Draws the sky behind everything (and sets the fog's sky colours); false = the stock sky dome.
     virtual bool DrawSkyBackground() { return false; }
     // the landscape is about to draw the sea, with all the ground already drawn
