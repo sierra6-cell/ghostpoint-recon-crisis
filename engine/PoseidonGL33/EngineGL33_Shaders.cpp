@@ -962,7 +962,7 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     // the small waves: the normal map twice, at two sizes, drifting in
     // opposite directions so the ripples never just slide along
     float hasMaps = skyWorld.w;
-    if (hasMaps > 0.5) {
+    if (hasMaps > 0.5 && (GP_WETCUT & 262144) == 0) {
         float smallKeep = 1.0 - smoothstep(60.0, 260.0, dist);
         vec2 uvA = p / 9.0 + vec2(0.021, 0.013) * t;
         vec2 uvB = mat2(0.6, -0.8, 0.8, 0.6) * p / 5.5 - vec2(0.017, 0.026) * t;
