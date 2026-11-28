@@ -268,7 +268,7 @@ def cmd_swaps(args) -> int:
 
 
 def cmd_install(args) -> int:
-    for line in install.install(args.wrp, args.config, args.mod, args.tools, args.name):
+    for line in install.install(args.wrp, args.config, args.mod, args.tools, args.name, also=args.also):
         print(line)
     return 0
 
@@ -415,6 +415,10 @@ def main(argv=None) -> int:
     s.add_argument("--mod", required=True, help="the mod folder")
     s.add_argument("--tools", required=True, help="path of PoseidonTools.exe")
     s.add_argument("--name", default="EdenXL")
+    s.add_argument("--also", action="append", default=[], metavar="MOD",
+                   help="another mod folder that loads the island from its own islands folder (the campaign "
+                        "and graphics mods): the .wrp, <World>.cpp and zaklady are copied, its config is not "
+                        "touched (its own gr mod merges the .cpp); repeat for each")
     s.set_defaults(func=cmd_install)
 
     s = sub.add_parser("blender-export", help="write a .blend of an area of the island to edit")
