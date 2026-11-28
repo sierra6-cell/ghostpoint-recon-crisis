@@ -1708,8 +1708,19 @@ void main() {
     vec4 r0 = lc * t0;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     r0.rgb *= t1.a * 2.0;
-    if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
-        r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m)
+    // (under the sea the floor is lit flat, without the relief or the fine
+    // detail texture: seen through the water their regular tiling showed as a
+    // grid of dots and dashes; GPDBG_WETCUT 131072 the old look)
+    vec3 lcFlat = clamp(vColor.rgb + vSunCol * (max(0.0, normalize(vToSun).y) * sunVis) + local, 0.0, 1.0); // (as if level: the sea's normal carries its depth)
+    bool seaFloorFlat = (GP_WETCUT & 131072) == 0 && skyCam.x + vWorldRel.y < skyCam.w + 0.3;
+    if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0) {
+        vec3 avg0 = textureLod(tex0, vUV0, 16.0).rgb;
+        if (seaFloorFlat)
+            r0.rgb = GpShoreGround(mix(r0.rgb, lcFlat * constColor.rgb * avg0, smoothstep(skyCam.w + 0.3, skyCam.w - 0.5, skyCam.x + vWorldRel.y)),
+                                   lcFlat * constColor.rgb, vWorldRel, avg0);
+        else
+            r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, avg0); // (ground textures: relief fades by 60 m)
+    }
     r0.rgb += vSpecColor.rgb * sunVis; // (its alpha: the FLIR's hot spots)
     // rain: wet ground where it falls (not the sea)
     vec3 faceN = vec3(0.0);
@@ -1722,10 +1733,14 @@ void main() {
             discard;
         // (the sea is drawn blended, for its soft edge: opaque unless GpWater fades it)
         if (skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && !grid && GpOffSeaLevel(vWorldRel)) {
-            r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (the sea floor)
+            vec3 avgS = textureLod(tex0, vUV0, 16.0).rgb;
+            if (seaFloorFlat)
+                r0.rgb = GpShoreGround(lcFlat * constColor.rgb * avgS, lcFlat * constColor.rgb, vWorldRel, avgS); // (the sea floor)
+            else
+                r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, avgS); // (the sea floor)
             r0.a = 1.0;
         } else if (skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
-            r0 = GpWater(r0, lc.rgb * constColor.rgb, vWorldRel, // (not the ground's fine detail texture: on the sea it tiled into a grid and, further off, curved moire bands)
+            r0 = GpWater(r0, ((GP_WETCUT & 131072) == 0 ? lcFlat : lc.rgb) * constColor.rgb, vWorldRel, // (not the ground's fine detail texture: on the sea it tiled into a grid and, further off, curved moire bands)
                           sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
         else
             r0.a = 1.0;
