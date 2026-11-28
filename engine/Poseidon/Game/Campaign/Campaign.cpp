@@ -11927,6 +11927,42 @@ Pos CameraSpot(Pos target, float bearing, float dist, float height, float& outHe
             const float x = p.x + (target.x - p.x) * t, z = p.z + (target.z - p.z) * t;
             seen = GLandscape->SurfaceY(x, z) + 1.5f < camY + (targetY - camY) * t;
         }
+        // nor a building or a tree standing in the line of sight: any object
+        // (but those right by the target, part of what is filmed) whose top
+        // reaches the line where it passes over it
+        if (seen)
+        {
+            const float lineLen = std::max(1.f, Distance(p, target));
+            const float grid = LandGrid;
+            const float x0 = std::min(p.x, target.x) - 15, x1 = std::max(p.x, target.x) + 15;
+            const float z0 = std::min(p.z, target.z) - 15, z1 = std::max(p.z, target.z) + 15;
+            for (int cz = std::max(0, int(z0 / grid)); seen && cz <= std::min(LandRange - 1, int(z1 / grid)); cz++)
+            {
+                for (int cx = std::max(0, int(x0 / grid)); seen && cx <= std::min(LandRange - 1, int(x1 / grid)); cx++)
+                {
+                    const ObjectList& list = GLandscape->GetObjects(cz, cx);
+                    for (int o = 0; seen && o < list.Size(); o++)
+                    {
+                        const Object* obj = list[o];
+                        if (!obj || obj->GetType() != Primary || !obj->GetShape())
+                        {
+                            continue;
+                        }
+                        const Pos q = ToPos(obj->Position());
+                        // (where along the line it is, and how far off it)
+                        const float t = ((q.x - p.x) * (target.x - p.x) + (q.z - p.z) * (target.z - p.z)) / (lineLen * lineLen);
+                        if (t <= 0 || t >= 1 || Distance(q, target) < 12)
+                        {
+                            continue;
+                        }
+                        const Pos on{p.x + (target.x - p.x) * t, p.z + (target.z - p.z) * t};
+                        const float radius = obj->GetShape()->BoundingSphere();
+                        const float top = obj->Position().Y() + obj->GetShape()->Max().Y();
+                        seen = !(Distance(q, on) < radius && top > camY + (targetY - camY) * t);
+                    }
+                }
+            }
+        }
         if (seen)
         {
             return p;
