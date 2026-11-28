@@ -642,6 +642,9 @@ struct CampaignState
     // General Guba, the enemy commander (AssetKind::Commander): 0 at large, 1
     // taken alive, 2 killed; either way the war is won (CampaignOutcome)
     int gubaFate = 0;
+    // his command without Guba: no counterattacks, multi-prong attacks,
+    // saboteurs or Scud strikes before this turn (EastLeaderless)
+    int eastLeaderlessUntil = -1;
     // the cutscenes queued since the last campaign screen (played, then cleared)
     std::vector<Cutscene> cutscenes;
     int outcome = 0;
@@ -911,10 +914,17 @@ constexpr int EnemyHqReward = 80, EnemyReconReward = 40;
 // General Guba, the enemy commander: with his HQ (its command post's site), seen
 // there only by a recon of it in the last GubaFreshTurns turns (he moves
 // about: older intel is no use); then a raid can take him alive (he gives up
-// once his guards are down and the team is on him) or kill him. Either ends
-// the war (CampaignOutcome); taken alive is worth more.
+// once his guards are down and the team is on him) or kill him; taken alive
+// is worth more. Either is a heavy blow to the East (Yev 11-28), not the
+// war won: for GubaLeaderlessTurns no counterattacks, no multi-prong attack,
+// no saboteurs or Scud strikes (those forming up go home, his reserves are
+// cut by GubaReserveCut, and new ones too meanwhile); his reinforcements
+// half-size for GubaReinforceSlowTurns.
 constexpr int GubaFreshTurns = 2;
 constexpr int GubaCaptureReward = 300, GubaKillReward = 150;
+constexpr int GubaLeaderlessTurns = 4, GubaReinforceSlowTurns = 6;
+constexpr float GubaReserveCut = 0.5f;
+bool EastLeaderless(const CampaignState& state);
 // His Scud launcher (a strategic asset too, at his rearmost garrison): in
 // play only while we have the means to hunt it (our helicopters, or the
 // player's rank for Delta's special teams); then, once he is on guard, it
