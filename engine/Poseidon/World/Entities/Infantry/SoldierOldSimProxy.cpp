@@ -1024,17 +1024,13 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     }
                     // A red dot aimed through the goggles (opticsGoggles: the OKP-7, the
                     // Aimpoint, the reflex): its dot is a light, bright in the tube, not
-                    // lit by the night. Drawn as its own light, but the picture's red
-                    // kept and its green and blue cut, so that the tube (which sees
-                    // brightness only) shows the dot bright and the housing about as
-                    // dark as the night made it (Yev 11-27: the OKP-7's far too dark).
+                    // lit by the night. The sight's picture drawn as the night lights it,
+                    // then the dot over it as a light of its own, with a little bloom
+                    // (Yev 11-27: the OKP-7's far too dark, the others dim; 11-28 the
+                    // whole picture drawn self-lit made the OKP-7's window rim glow).
                     const ParamEntry* gogglesSight = nightSight ? nightSight->_parClass->FindEntry("opticsGoggles") : nullptr;
                     const bool dotInTube = !glowing && gogglesSight && static_cast<int>(*gogglesSight) &&
                                            GEngine->GetNightVision() && GWorld->IsNightVisionPictureInPicture();
-                    if (dotInTube)
-                    {
-                        opticsColor = PackedColor(Color(1.0f, 0.3f, 0.3f, opticsColor.A8() / 255.0f));
-                    }
                     if (isBinocular)
                     {
                         const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
@@ -1047,7 +1043,31 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     {
                         pictureScale = std::max(muzzle->_opticsZoomMax / GWorld->GetOpticsFov(), 1.0f);
                     }
-                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing || dotInTube, pictureScale);
+                    Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing, pictureScale);
+                    if (dotInTube)
+                    {
+                        // (the dot at the picture's middle, the point of aim: a bright
+                        // core and a fainter, wider bloom, each a rounded cross of two
+                        // rectangles; white, the tube seeing its brightness only)
+                        Texture* white = GPreloadedTextures.New(TextureWhite);
+                        Draw2DPars pars;
+                        pars.mip = GEngine->TextBank()->UseMipmap(white, 0, 0);
+                        pars.spec = NoZBuf | IsAlpha | IsAlphaFog | ClampU | ClampV;
+                        const float cx = 0.5f * GEngine->Width(), cy = 0.5f * GEngine->Height();
+                        const float core = std::max(2.0f, 0.0045f * GEngine->Height() * pictureScale);
+                        auto blob = [&](float d, float alpha)
+                        {
+                            pars.SetColor(PackedColor(Color(1, 1, 1, alpha)));
+                            Rect2DAbs a, b;
+                            a.x = cx - 0.5f * d, a.y = cy - 0.3f * d, a.w = d, a.h = 0.6f * d;
+                            b.x = cx - 0.3f * d, b.y = cy - 0.5f * d, b.w = 0.6f * d, b.h = d;
+                            GEngine->Draw2D(pars, a);
+                            GEngine->Draw2D(pars, b);
+                        };
+                        blob(core * 3.0f, 0.18f);
+                        blob(core * 1.8f, 0.35f);
+                        blob(core, 1.0f);
+                    }
                     if (pip)
                     {
                         const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());

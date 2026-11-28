@@ -118,7 +118,8 @@ void main()
     if (phosphor != vec3(0.0))
     {
         // an image intensifier: brightness only, on the phosphor's green
-        float l = dot(c, vec3(0.30, 0.59, 0.11)) * tubeGain;
+        // (the tube more sensitive to red than the eye: red lights, the red dots, bright)
+        float l = dot(c, vec3(0.42, 0.48, 0.10)) * tubeGain;
         c = phosphor * min(l, 1.0);
     }
     c = mix(c, vec3(dot(c, vec3(0.30, 0.59, 0.11))), mono);
