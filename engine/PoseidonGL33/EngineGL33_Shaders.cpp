@@ -657,6 +657,9 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
 // day, weather, the goggles), a deeper blue overhead, a warm band round the
 // sun's side of the horizon when it is low, a glow round the sun.
 #define GP_SKY_GLSL R"(
+#ifndef GP_WETCUT
+#define GP_WETCUT 0
+#endif
 layout(std140) uniform SkyConstants {
     vec4 skyToSun;  // towards the sun; w: day 0..1
     vec4 skySunCol; // the sun's light; w: overcast 0..1
@@ -1026,15 +1029,20 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     vec3 c = mix(body, refl, fres * (1.0 - 0.4 * shallow)) + skySunCol.rgb * glint;
     float surge = 0.5 + 0.5 * sin(dot(p, vec2(0.35, 0.27)) - t * 1.4);
     float foam;
-    if (hasMaps > 0.5) {
+    if (hasMaps > 0.5 && (GP_WETCUT & 4096) == 0) {
         // the foam texture shows through more of itself the nearer the
         // waterline (and as each little surge comes in), so it thins out
         // into broken patches towards open water
-        float fa = texture(waterFoam, p / 17.0 + vec2(0.012, -0.008) * t).r;
-        float fb = texture(waterFoam, p / 11.0 - vec2(0.009, 0.014) * t).r;
+        // (a little blurred, a coarser mip: the foam picture is a JPEG, and the
+        // sharp threshold below turned its 8-pixel blocks into a regular grid
+        // of dots and dashes; GPDBG_WETCUT 65536 the old sharp look-up)
+        float fBias = (GP_WETCUT & 65536) != 0 ? 0.0 : 1.5;
+        float fa = texture(waterFoam, p / 17.0 + vec2(0.012, -0.008) * t, fBias).r;
+        float fb = texture(waterFoam, mat2(0.8, 0.6, -0.6, 0.8) * p / 11.0 - vec2(0.009, 0.014) * t, fBias).r;
         float ft = fa * 0.6 + fb * 0.4;
         float band = smoothstep(0.62, 1.0, shallow) * (0.65 + 0.35 * surge); // (the last 1.5 m of depth)
-        foam = smoothstep(1.0 - band, 1.0 - band + 0.18, ft + 0.25 * band);
+        float soft = (GP_WETCUT & 65536) != 0 ? 0.18 : 0.3;
+        foam = smoothstep(1.0 - band, 1.0 - band + soft, ft + 0.25 * band);
     } else {
         float ripple = 0.5 + 0.5 * sin(p.x * 1.3 + t * 1.1) * sin(p.y * 1.7 - t * 0.9);
         foam = smoothstep(0.65, 0.99, shallow) * smoothstep(0.35, 0.85, ripple * 0.6 + surge * 0.6);
@@ -1052,21 +1060,22 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
         float seg = sin(dot(p, vec2(0.23, 0.17)) + 0.25 * t) * sin(dot(p, vec2(-0.13, 0.29)) + 1.3)
                   + 0.5 * sin(dot(p, vec2(0.41, -0.33)) - 0.2 * t);
         float line = pow(max(sin(roll), 0.0), 6.0) * smoothstep(-0.05, 0.35, seg);
-        float broken = hasMaps > 0.5 ? smoothstep(0.25, 0.65, texture(waterFoam, p / 13.0 + vec2(-0.01, 0.011) * t).r)
+        float broken = hasMaps > 0.5 ? smoothstep(0.25, 0.65, texture(waterFoam, p / 13.0 + vec2(-0.01, 0.011) * t, (GP_WETCUT & 65536) != 0 ? 0.0 : 1.5).r)
                                      : 0.5 + 0.5 * sin(p.x * 0.9 + t * 0.3) * sin(p.y * 1.1 - t * 0.2);
-        foam = max(foam, line * broken * zone * 0.8);
+        if ((GP_WETCUT & 8192) == 0) foam = max(foam, line * broken * zone * 0.8);
     }
     // whitecaps: the crests breaking out at sea, in a stronger wind (torn
     // into streaks by the foam texture where it is loaded)
-    if (skyOcean.y > 0.0) {
+    if (skyOcean.y > 0.0 && (GP_WETCUT & 16384) == 0) {
         // (streaked out along the wind: the foam texture stretched downwind)
         vec2 wd = normalize(vec2(skyOcean.w, skyOceanL.w) + vec2(1e-4, 0.0));
         vec2 sp = vec2(dot(p, wd) / 14.0, dot(p, vec2(-wd.y, wd.x)) / 2.5);
-        float tear = hasMaps > 0.5 ? smoothstep(0.25, 0.75, texture(waterFoam, sp + vec2(0.004, 0.0) * t).r)
+        float tear = hasMaps > 0.5 ? smoothstep(0.25, 0.75, texture(waterFoam, sp + vec2(0.004, 0.0) * t, (GP_WETCUT & 65536) != 0 ? 0.0 : 1.0).r)
                                    : 0.5 + 0.5 * sin(sp.y * 6.0 + 2.0 * sin(sp.x * 3.0));
         foam = max(foam, smoothstep(0.1, 0.8, whitecap) * skyOcean.y * tear * (1.0 - 0.6 * shallow));
     }
     vec3 foamCol = fogColor.rgb * 0.75 + skySunCol.rgb * 0.55 * skyToSun.w * (0.4 + 0.6 * sunVis);
+    if ((GP_WETCUT & 32768) != 0) foam = 0.0;
     c = mix(c, foamCol, foam * 0.85);
     // the edge: the water fades out over its last 0.7 m of depth, so the
     // beach under it shows through instead of a hard line (the sea is
