@@ -952,6 +952,29 @@ class InstallTests(unittest.TestCase):
             self.assertEqual((mod / "bin" / "config.bin").read_bytes(), b"new config+world edenxl.wrp")
             self.assertEqual((mod / "bin" / "config.bin.before-edenxl").read_bytes(), b"new config")
 
+    def test_install_also_copies_the_island_into_other_mods(self):
+        with tempfile.TemporaryDirectory() as d:
+            game, mod, w, cfg = self._folders(d)
+            (w.parent / "islands" / "zaklady").mkdir(parents=True)
+            (w.parent / "islands" / "zaklady" / "kostel.p3d").write_bytes(b"foundation")
+            other = Path(d) / "campaign" / "GhostRecon"
+            (other / "bin").mkdir(parents=True)
+            (other / "bin" / "config.bin").write_bytes(b"its config")
+            install.install(str(w), str(cfg), str(mod), "tools", run=self._fake_merge, also=[str(other)],
+                            check_running=lambda: False)
+            self.assertEqual((other / "islands" / "edenxl.wrp").read_bytes(), b"island")
+            self.assertEqual((other / "islands" / "zaklady" / "kostel.p3d").read_bytes(), b"foundation")
+            self.assertIn('worldName="\\GhostRecon\\islands\\edenxl.wrp"', (other / "islands" / "EdenXL.cpp").read_text())
+            self.assertEqual((other / "bin" / "config.bin").read_bytes(), b"its config")  # its own gr mod merges it
+            self.assertFalse((other / "missions").exists())
+
+    def test_install_waits_for_a_gr_mod_rebuild(self):
+        with tempfile.TemporaryDirectory() as d:
+            game, mod, w, cfg = self._folders(d)
+            with self.assertRaises(RuntimeError):
+                install.install(str(w), str(cfg), str(mod), "tools", run=self._fake_merge, check_running=lambda: True)
+            self.assertFalse((mod / "islands").exists())
+
 
 class HeightmapTests(unittest.TestCase):
     def test_png_round_trip_moves_objects_with_ground(self):

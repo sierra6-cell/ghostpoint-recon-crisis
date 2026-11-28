@@ -87,9 +87,42 @@ def merge_config(tools: str, cfg: Path, mod: Path, world: str, run=subprocess.ru
     return f"merged {cfg.name} into {target} (old file kept as {backup.name})"
 
 
-def install(wrp: str, cfg: str, mod: str, tools: str, world: str = "EdenXL", run=subprocess.run) -> list[str]:
+def gr_mod_running() -> bool:
+    """Whether a `PoseidonTools gr mod` rebuild is running anywhere on this machine (it
+    rewrites a mod's islands and config while it runs)."""
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-Command",
+                              "Get-CimInstance Win32_Process -Filter \"Name='PoseidonTools.exe'\" | "
+                              "ForEach-Object { $_.CommandLine }"],
+                             capture_output=True, text=True, timeout=60).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return any(" gr mod" in line for line in (out or "").splitlines())
+
+
+def copy_island(wrp: str, cfg: str, mod: str, world: str = "EdenXL") -> list[str]:
+    """The island's three files in another mod's islands folder (its .wrp, its <World>.cpp,
+    zaklady\\ with the foundation models), for a mod that loads the island from there and
+    merges islands\\*.cpp in its own `gr mod` (the campaign and graphics mods). Its config
+    is not touched: its next `gr mod` merges the .cpp."""
     mod_dir = Path(mod)
     name = world.lower()
     target = add_world(Path(wrp), mod_dir, name)
     config_text = island_config(Path(cfg), mod_dir, name, world)
-    return [f"copied {target}", merge_config(tools, config_text, mod_dir, world, run), add_mission(mod_dir, world)]
+    return [f"copied {target}, {config_text.name} and zaklady\\ (its config left for its own gr mod)"]
+
+
+def install(wrp: str, cfg: str, mod: str, tools: str, world: str = "EdenXL", run=subprocess.run,
+            also: list[str] | None = None, check_running=gr_mod_running) -> list[str]:
+    """The island into `mod` (copied, config merged, campaign mission written), and its
+    files into each mod of `also` (copied only). Refused while a `gr mod` rebuild runs."""
+    if check_running():
+        raise RuntimeError("a `gr mod` rebuild is running: install again when it has finished")
+    mod_dir = Path(mod)
+    name = world.lower()
+    target = add_world(Path(wrp), mod_dir, name)
+    config_text = island_config(Path(cfg), mod_dir, name, world)
+    lines = [f"copied {target}", merge_config(tools, config_text, mod_dir, world, run), add_mission(mod_dir, world)]
+    for other in also or []:
+        lines += copy_island(wrp, cfg, other, world)
+    return lines
