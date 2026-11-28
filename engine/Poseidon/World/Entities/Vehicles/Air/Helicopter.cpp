@@ -1,6 +1,7 @@
 #include <Poseidon/Core/Global.hpp>
 
 #include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
+#include <Poseidon/Input/InputSubsystem.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Config/UserConfig.hpp>
 #include <Poseidon/AI/AI.hpp>
@@ -339,6 +340,39 @@ void HelicopterType::InitShape()
             _engineBoxes.push_back(box);
         }
     }
+    // (its sights' boxes: memory "gpc_sight_gunner" (the OH-58's mast sight),
+    // "gpc_hitpoint_sight_gunner", "..._sight_pilot" (the AH-64's TADS, PNVS))
+    _sightBoxes.clear();
+    if (Shape* mem = _shape->MemoryLevel())
+    {
+        for (int i = 0; i < mem->NNamedSel(); i++)
+        {
+            const NamedSelection& sel = mem->NamedSel(i);
+            std::string name = sel.Name();
+            std::transform(name.begin(), name.end(), name.begin(), [](unsigned char c) { return std::tolower(c); });
+            if (name.rfind("gpc_", 0) != 0 || sel.Size() == 0)
+            {
+                continue;
+            }
+            const int which = name.find("sight_gunner") != std::string::npos  ? 0
+                              : name.find("sight_pilot") != std::string::npos ? 3
+                                                                               : -1;
+            if (which < 0)
+            {
+                continue;
+            }
+            SightBox box;
+            box.which = which;
+            box.min = box.max = mem->Pos(sel[0]);
+            for (int k = 1; k < sel.Size(); k++)
+            {
+                const Vector3 p = mem->Pos(sel[k]);
+                box.min = Vector3(floatMin(box.min.X(), p.X()), floatMin(box.min.Y(), p.Y()), floatMin(box.min.Z(), p.Z()));
+                box.max = Vector3(floatMax(box.max.X(), p.X()), floatMax(box.max.Y(), p.Y()), floatMax(box.max.Z(), p.Z()));
+            }
+            _sightBoxes.push_back(box);
+        }
+    }
 
     DEF_HIT(_shape, _hullHit, "trup", nullptr, GetArmor() * (float)(par >> "armorHull"));
     DEF_HIT(_shape, _engineHit, "motor", nullptr, GetArmor() * (float)(par >> "armorEngine"));
@@ -434,6 +468,67 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
             LOG_INFO(AI, "GP test: hit, main rotor {:.2f}", MainRotorLoss());
         }
     }
+    // (tests: its sights' boxes each struck in their middles till broken after
+    // GP_TEST_HELISIGHT seconds)
+    if (const char* at = std::getenv("GP_TEST_HELISIGHT"); at && GWorld->CameraOn() == this && Glob.time.toFloat() > std::atof(at))
+    {
+        static bool done = false;
+        if (!done)
+        {
+            done = true;
+            for (const auto& box : Type()->_sightBoxes)
+            {
+                for (int k = 0; k < 8 && _sightHit[box.which] < 1; k++)
+                {
+                    DoDammage(nullptr, (box.min + box.max) * 0.5f, 0.1f, 0, "Bullet12_7");
+                }
+            }
+            LOG_INFO(AI, "GP test: {} sight boxes struck: gunner's {:.2f}, pilot's {:.2f}", Type()->_sightBoxes.size(),
+                     _sightHit[0], _sightHit[3]);
+        }
+    }
+    // (tests: after GP_TEST_SHEDSTORE seconds, its stores shot off one a second,
+    // the missiles and rockets left logged each time)
+    if (const char* at = std::getenv("GP_TEST_SHEDSTORE"); at && GWorld->CameraOn() == this && Glob.time.toFloat() > std::atof(at))
+    {
+        static float next = 0;
+        if (Glob.time.toFloat() >= next)
+        {
+            next = Glob.time.toFloat() + 1;
+            const auto& parts = Type()->_wreckRotors;
+            for (size_t i = 0; i < parts.size() && i < 32; i++)
+            {
+                const char* n = static_cast<const char*>(parts[i].selection);
+                const bool store = parts[i].piece && (strstr(n, "wpn_pod") || strstr(n, "pod_") || strstr(n, "wpn_hardpoint") ||
+                                                      strstr(n, "weapon_pilon"));
+                if (!store || (_wreckShed & (1u << i)))
+                {
+                    continue;
+                }
+                std::string before;
+                for (int m = 0; m < NMagazines(); m++)
+                {
+                    if (const Magazine* mag = GetMagazine(m); mag && mag->_type)
+                    {
+                        before += std::string(" ") + static_cast<const char*>(mag->_type->GetName()) + "=" +
+                                  std::to_string(static_cast<int>(mag->_ammo));
+                    }
+                }
+                ShedPart(i);
+                std::string after;
+                for (int m = 0; m < NMagazines(); m++)
+                {
+                    if (const Magazine* mag = GetMagazine(m); mag && mag->_type)
+                    {
+                        after += std::string(" ") + static_cast<const char*>(mag->_type->GetName()) + "=" +
+                                 std::to_string(static_cast<int>(mag->_ammo));
+                    }
+                }
+                LOG_INFO(AI, "GP test: shed {}: before{} | after{}", n, before, after);
+                break;
+            }
+        }
+    }
 
     if (_rotorSpeed > 0)
     {
@@ -448,18 +543,16 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
     // its tail torn off when shot to pieces (its tail rotor wrecked), still
     // flying: no tail rotor any more, spinning harder (Yev 11-22: tails off
     // before it is destroyed)
+    // (Yev 11-24: the tail rotor alone, not the whole tail: that takes hits on
+    // the tail itself, HeliTailOffDamage)
     if (!_isDead && TailRotorLoss() >= EffectTuning::HeliTailOffLoss && GRandGen.RandomValue() < deltaT * 0.6f)
     {
         const auto& parts = Type()->_wreckRotors;
         for (size_t i = 0; i < parts.size() && i < 32; i++)
         {
-            if (parts[i].piece && strstr(static_cast<const char*>(parts[i].selection), "tail") && ShedPart(i))
+            if (!parts[i].piece && !parts[i].main && ShedPart(i))
             {
-                if (Type()->_rotorVHit.GetIndex() >= 0)
-                {
-                    ChangeHit(Type()->_rotorVHit.GetIndex(), 1.0f);
-                }
-                LOG_INFO(AI, "{}: its tail torn off in flight", static_cast<const char*>(GetDebugName()));
+                LOG_INFO(AI, "{}: its tail rotor torn off in flight", static_cast<const char*>(GetDebugName()));
                 break;
             }
         }
@@ -614,6 +707,23 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
             // blades broken off: lift lost with them, more than their share (the
             // rest out of balance, the disc no longer a disc), and the rotor
             // flailing the airframe about; Yev 11-24
+            // the tail rotor gone (shot off, or the tail with it): the main rotor's
+            // power going into the spin, not the lift; short of a hover, down in a
+            // slow spiral, a crash the crew may live through (Yev 11-24: they had
+            // hung in the air spinning for good)
+            if (TailRotorLoss() >= 0.99f)
+            {
+                // (the whole tail torn off, its weight gone from behind too: down
+                // faster still; Yev 11-26, they took too long to come down)
+                bool tailOff = false;
+                const auto& parts = Type()->_wreckRotors;
+                for (size_t i = 0; i < parts.size() && i < 32 && !tailOff; i++)
+                {
+                    tailOff = parts[i].piece && (_wreckShed & (1u << i)) &&
+                              strstr(static_cast<const char*>(parts[i].selection), "tail");
+                }
+                rotorSpeed *= tailOff ? EffectTuning::HeliTailOffLift : EffectTuning::HeliTailLostLift;
+            }
             if (const float blades = BladeLoss(); blades > 0)
             {
                 rotorSpeed *= std::max(0.0f, 1 - 1.4f * blades);
@@ -942,6 +1052,12 @@ void Helicopter::Simulate(float deltaT, SimulationImportance prec)
                     }
                     if (IsLocal() && !_isDead && impact < EffectTuning::HeliSurvivableImpact)
                     {
+                        // (its blades or whole rotor, then its other parts, off
+                        // as it strikes, by how hard; Yev 11-24)
+                        if (impact > 6)
+                        {
+                            ShedOnImpact(impact, _rotorSpeed);
+                        }
                         if (impact > 9 && !_crashLanded)
                         {
                             SurviveCrash(impact);
@@ -1103,6 +1219,11 @@ float Helicopter::BladeLoss() const
     return blades > 0 ? static_cast<float>(lost) / blades : 0.0f;
 }
 
+bool Helicopter::PipSightWorks() const
+{
+    return _sightHit[0] < 1; // (the screen the TADS's, the PNVS on or not)
+}
+
 float Helicopter::AvionicsLoss() const
 {
     return GetHitCont(Type()->_avionicsHit);
@@ -1186,7 +1307,10 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
                 continue;
             }
             _pieceHurt[i] += val * scale;
-            if (_pieceHurt[i] >= HeliPieceOffDamage && ShedPart(i))
+            // (the tail a good deal more than a pod or a blade: not off to a few
+            // 12.7 mm rounds; Yev 11-24)
+            const bool tail = strstr(static_cast<const char*>(r.selection), "tail") != nullptr;
+            if (_pieceHurt[i] >= (tail ? HeliTailOffDamage : HeliPieceOffDamage) && ShedPart(i))
             {
                 if (strstr(static_cast<const char*>(r.selection), "tail") && Type()->_rotorVHit.GetIndex() >= 0)
                 {
@@ -1194,6 +1318,82 @@ void Helicopter::DoDammage(EntityAI* owner, Vector3Par pos, float val, float val
                 }
                 LOG_INFO(AI, "{}: {} broken away in flight", static_cast<const char*>(GetDebugName()),
                          static_cast<const char*>(r.selection));
+            }
+        }
+    }
+    // (an explosive round, a shell's, a rocket's, a 20-30 mm high explosive's,
+    // striking at or near an engine (its box, 1.5 m about): a chance of setting
+    // it alight; Yev 11-26)
+    if (!_engineFireStarted && pos.SquareSize() > 1e-4f && val > 0 && ammo.GetLength() > 0)
+    {
+        const ParamEntry* cls = (Pars >> "CfgAmmo").FindEntry(ammo);
+        const ParamEntry* indirect = cls ? cls->FindEntry("indirectHit") : nullptr;
+        if (indirect && static_cast<float>(*indirect) > 0)
+        {
+            for (const auto& box : Type()->_engineBoxes)
+            {
+                const float m = 1.5f;
+                if (pos.X() < box.min.X() - m || pos.X() > box.max.X() + m || pos.Y() < box.min.Y() - m ||
+                    pos.Y() > box.max.Y() + m || pos.Z() < box.min.Z() - m || pos.Z() > box.max.Z() + m)
+                {
+                    continue;
+                }
+                if (GRandGen.RandomValue() < EffectTuning::HeliEngineFireChance)
+                {
+                    _engineFireStarted = true;
+                    LOG_INFO(AI, "{}: an engine set alight by {}", static_cast<const char*>(GetDebugName()),
+                             static_cast<const char*>(ammo));
+                }
+                break;
+            }
+        }
+    }
+    // a sight struck (the OH-58's mast sight, the AH-64's TADS or PNVS): worn by
+    // the hit, broken (Transport::SightDestroyed: its view dark, no thermal, its
+    // screen blank) at HeliSightOffDamage; Yev 11-25
+    if (pos.SquareSize() > 1e-4f && val > 0)
+    {
+        for (const auto& box : Type()->_sightBoxes)
+        {
+            const float m = 0.03f; // (the AH-64's TADS and PNVS boxes 0.1 m apart)
+            if (pos.X() < box.min.X() - m || pos.X() > box.max.X() + m || pos.Y() < box.min.Y() - m ||
+                pos.Y() > box.max.Y() + m || pos.Z() < box.min.Z() - m || pos.Z() > box.max.Z() + m)
+            {
+                continue;
+            }
+            const bool was = _sightHit[box.which] >= 1;
+            _sightHit[box.which] = floatMin(_sightHit[box.which] + val * scale / EffectTuning::HeliSightOffDamage, 1.0f);
+            if (!was && _sightHit[box.which] >= 1)
+            {
+                LOG_INFO(AI, "{}: the {} sight shot away", static_cast<const char*>(GetDebugName()),
+                         box.which == 0 ? "gunner's" : "pilot's");
+            }
+        }
+    }
+    // (a sight split off as a part of its own, the AH-64A's TADS and PNVS
+    // "gpp_sight_gunner", "gpp_sight_pilot": broken off once shot away; and
+    // shot off, shot away; Yev 11-25)
+    if (!IsDammageDestroyed())
+    {
+        const auto& parts = Type()->_wreckRotors;
+        for (size_t i = 0; i < parts.size() && i < 32; i++)
+        {
+            const char* name = static_cast<const char*>(parts[i].selection);
+            const int which = !parts[i].piece             ? -1
+                              : strstr(name, "sight_gunner") ? 0
+                              : strstr(name, "sight_pilot")  ? 3
+                                                             : -1;
+            if (which < 0)
+            {
+                continue;
+            }
+            if (_wreckShed & (1u << i))
+            {
+                _sightHit[which] = 1;
+            }
+            else if (_sightHit[which] >= 1 && ShedPart(i))
+            {
+                LOG_INFO(AI, "{}: its {} broken off", static_cast<const char*>(GetDebugName()), name);
             }
         }
     }
@@ -1348,6 +1548,304 @@ void Helicopter::WatchForMissiles()
             DropFlares();
             return;
         }
+    }
+}
+
+// A pod or pylon shot away (a piece "wpn_pod", "pod_", "wpn_hardpoint",
+// "weapon_pilon"): the missiles hung on it (its missile proxies, inside its box)
+// gone with it, as many as were still loaded; a rocket pod (no missile on it)
+// its share of the rockets, the pods' rockets split between them. Yev 11-24: the
+// Mi-24's Shturm rail took one missile with it, not its two; the AH-1's and
+// AH-64's launchers carry four.
+void Helicopter::LoseStoresOf(size_t piece)
+{
+    const auto& parts = Type()->_wreckRotors;
+    Shape* first = _shape->LevelOpaque(0);
+    if (piece >= parts.size() || !first || !parts[piece].piece)
+    {
+        return;
+    }
+    auto isStore = [](const char* n)
+    { return strstr(n, "wpn_pod") || strstr(n, "pod_") || strstr(n, "wpn_hardpoint") || strstr(n, "weapon_pilon"); };
+    if (!isStore(static_cast<const char*>(parts[piece].selection)))
+    {
+        return;
+    }
+    // the missile proxies on a piece (by id), loaded or not: each its nearest
+    // store's (a pod's, a pylon's, a winglet's), within 1.5 m of its box (the
+    // missiles hang under their rails, outside the rails' own box: the
+    // Longbow's outer launchers, the AH-1's TOW tubes; Yev 11-25)
+    auto boxDistance = [&](size_t k, Vector3Par at)
+    {
+        const auto& r = parts[k];
+        const float dx = std::max({r.lo.X() - at.X(), 0.0f, at.X() - r.hi.X()});
+        const float dy = std::max({r.lo.Y() - at.Y(), 0.0f, at.Y() - r.hi.Y()});
+        const float dz = std::max({r.lo.Z() - at.Z(), 0.0f, at.Z() - r.hi.Z()});
+        return std::sqrt(dx * dx + dy * dy + dz * dz);
+    };
+    auto onPiece = [&](size_t k)
+    {
+        std::vector<int> ids;
+        for (int p = 0; p < first->NProxies(); p++)
+        {
+            const ProxyObject& proxy = first->Proxy(p);
+            const EntityType* type = proxy.obj ? proxy.obj->GetVehicleType() : nullptr;
+            if (!type || strcmp(type->_simName, "maverickweapon") || proxy.id < 1 || proxy.id > 64)
+            {
+                continue;
+            }
+            const Vector3 at = proxy.obj->Position();
+            size_t nearest = parts.size();
+            float best = 1.5f;
+            for (size_t q = 0; q < parts.size() && q < 32; q++)
+            {
+                if (!parts[q].piece || !isStore(static_cast<const char*>(parts[q].selection)))
+                {
+                    continue;
+                }
+                const float d = boxDistance(q, at);
+                if (d < best)
+                {
+                    best = d;
+                    nearest = q;
+                }
+            }
+            // (or a store on this one: a pod on the winglet shot away with it)
+            bool carried = nearest == k;
+            if (!carried && nearest < parts.size())
+            {
+                const Vector3 mid = (parts[nearest].lo + parts[nearest].hi) * 0.5f;
+                carried = boxDistance(k, mid) < 0.3f;
+            }
+            if (carried)
+            {
+                ids.push_back(proxy.id);
+            }
+        }
+        return ids;
+    };
+    // (tests: every proxy, where it is, and the parts' boxes)
+    if (std::getenv("GP_TEST_SHEDSTORE"))
+    {
+        static bool listed = false;
+        if (!listed)
+        {
+            listed = true;
+            for (int p = 0; p < first->NProxies(); p++)
+            {
+                const ProxyObject& proxy = first->Proxy(p);
+                const EntityType* type = proxy.obj ? proxy.obj->GetVehicleType() : nullptr;
+                const Vector3 at = proxy.obj ? proxy.obj->Position() : VZero;
+                LOG_INFO(AI, "GP test: proxy id {} sim {} at {:.2f} {:.2f} {:.2f}", proxy.id,
+                         type ? static_cast<const char*>(type->_simName) : "-", at.X(), at.Y(), at.Z());
+            }
+            for (size_t q = 0; q < parts.size() && q < 32; q++)
+            {
+                LOG_INFO(AI, "GP test: part {} piece {} box {:.2f} {:.2f} {:.2f} - {:.2f} {:.2f} {:.2f}",
+                         static_cast<const char*>(parts[q].selection), parts[q].piece, parts[q].lo.X(), parts[q].lo.Y(),
+                         parts[q].lo.Z(), parts[q].hi.X(), parts[q].hi.Y(), parts[q].hi.Z());
+            }
+        }
+    }
+    const std::vector<int> ids = onPiece(piece);
+    if (!ids.empty())
+    {
+        // (as drawn: the first nMissiles ids not lost already are the loaded ones)
+        const int loaded = CountMissiles();
+        int lose = 0;
+        for (const int id : ids)
+        {
+            if (_lostMissileProxies & (1ull << (id - 1)))
+            {
+                continue;
+            }
+            int rank = id;
+            for (int k = 1; k < id; k++)
+            {
+                rank -= (_lostMissileProxies & (1ull << (k - 1))) ? 1 : 0;
+            }
+            lose += rank <= loaded ? 1 : 0;
+        }
+        for (const int id : ids)
+        {
+            _lostMissileProxies |= 1ull << (id - 1);
+        }
+        for (int i = 0; i < NMagazines() && lose > 0; i++)
+        {
+            Magazine* mag = GetMagazine(i);
+            const AmmoType* ammo = mag && mag->_type && mag->_type->_modes.Size() > 0 ? mag->_type->_modes[0]->_ammo : nullptr;
+            if (!ammo || ammo->_simulation != AmmoShotMissile || ammo->maxControlRange < 10)
+            {
+                continue;
+            }
+            const int take = std::min(lose, static_cast<int>(mag->_ammo));
+            mag->_ammo -= take;
+            lose -= take;
+        }
+        LOG_INFO(AI, "{}: {} lost with its {} missiles", (const char*)GetDebugName(),
+                 (const char*)parts[piece].selection, static_cast<int>(ids.size()));
+    }
+    // the rockets: a rocket pod's (a pod with no missile on it) share of those
+    // left, or, on an aircraft whose pods are not parts of their own (the
+    // AH-64A's, hung under its winglets), a winglet's or pylon's share (the pods
+    // fired from in turn, each holding as many as the others still on: those
+    // left over the stores still on, this one with them; Yev 11-25)
+    // (missiles not drawn one by one, the Mi-24's and the AH-1's, theirs part of
+    // their launchers: those on the outermost pair of stores, the wingtip rails,
+    // the AH-1's outer TOW launchers; each its share of the missiles left over
+    // the launchers still on; Yev 11-25)
+    bool missileProxies = false;
+    for (int p = 0; p < first->NProxies() && !missileProxies; p++)
+    {
+        const EntityType* type = first->Proxy(p).obj ? first->Proxy(p).obj->GetVehicleType() : nullptr;
+        missileProxies = type && !strcmp(type->_simName, "maverickweapon");
+    }
+    auto isStorePiece = [&](size_t k) { return parts[k].piece && isStore(static_cast<const char*>(parts[k].selection)); };
+    float middle = 0, outer = 0;
+    int stores = 0;
+    for (size_t k = 0; k < parts.size() && k < 32; k++)
+    {
+        if (isStorePiece(k))
+        {
+            middle += (parts[k].lo.X() + parts[k].hi.X()) * 0.5f;
+            stores++;
+        }
+    }
+    middle = stores ? middle / stores : 0.0f;
+    for (size_t k = 0; k < parts.size() && k < 32; k++)
+    {
+        if (isStorePiece(k))
+        {
+            outer = std::max(outer, std::fabs((parts[k].lo.X() + parts[k].hi.X()) * 0.5f - middle));
+        }
+    }
+    auto isLauncher = [&](size_t k)
+    {
+        return !missileProxies && stores > 2 && isStorePiece(k) &&
+               std::fabs((parts[k].lo.X() + parts[k].hi.X()) * 0.5f - middle) > outer - 0.45f;
+    };
+    if (isLauncher(piece))
+    {
+        int launchers = 0;
+        for (size_t k = 0; k < parts.size() && k < 32; k++)
+        {
+            launchers += isLauncher(k) && (k == piece || !(_wreckShed & (1u << k))) ? 1 : 0;
+        }
+        for (int i = 0; i < NMagazines() && launchers > 0; i++)
+        {
+            Magazine* mag = GetMagazine(i);
+            const AmmoType* ammo =
+                mag && mag->_type && mag->_type->_modes.Size() > 0 ? mag->_type->_modes[0]->_ammo : nullptr;
+            if (!ammo || ammo->_simulation != AmmoShotMissile ||
+                !(ammo->maxControlRange >= 10 || ammo->irLock || ammo->laserLock))
+            {
+                continue;
+            }
+            const int share = (static_cast<int>(mag->_ammo) + launchers - 1) / launchers;
+            mag->_ammo = std::max(0, static_cast<int>(mag->_ammo) - share);
+            LOG_INFO(AI, "{}: {} lost with its {} missiles", (const char*)GetDebugName(),
+                     (const char*)parts[piece].selection, share);
+            break;
+        }
+        return;
+    }
+    auto isPod = [&](size_t k)
+    {
+        return parts[k].piece && strstr(static_cast<const char*>(parts[k].selection), "pod") && onPiece(k).empty() &&
+               !isLauncher(k);
+    };
+    bool podParts = false;
+    for (size_t k = 0; k < parts.size() && k < 32; k++)
+    {
+        podParts = podParts || isPod(k);
+    }
+    auto carriesRockets = [&](size_t k)
+    {
+        if (!parts[k].piece)
+        {
+            return false;
+        }
+        const char* n = static_cast<const char*>(parts[k].selection);
+        return podParts ? isPod(k) : (strstr(n, "weapon_pilon") || strstr(n, "wpn_hardpoint"));
+    };
+    if (!carriesRockets(piece))
+    {
+        return;
+    }
+    int pods = 0;
+    for (size_t k = 0; k < parts.size() && k < 32; k++)
+    {
+        if (carriesRockets(k) && (k == piece || !(_wreckShed & (1u << k))))
+        {
+            pods++;
+        }
+    }
+    for (int i = 0; i < NMagazines() && pods > 0; i++)
+    {
+        Magazine* mag = GetMagazine(i);
+        const AmmoType* ammo = mag && mag->_type && mag->_type->_modes.Size() > 0 ? mag->_type->_modes[0]->_ammo : nullptr;
+        if (!ammo || ammo->_simulation != AmmoShotMissile || ammo->maxControlRange >= 10 || ammo->irLock || ammo->laserLock)
+        {
+            continue;
+        }
+        const int share = (static_cast<int>(mag->_ammo) + pods - 1) / pods;
+        mag->_ammo = std::max(0, static_cast<int>(mag->_ammo) - share);
+        LOG_INFO(AI, "{}: {} lost with {} rockets", (const char*)GetDebugName(), (const char*)parts[piece].selection,
+                 share);
+        break;
+    }
+}
+
+// Struck the ground hard and lived: the turning rotor's blades broken off on it
+// (or the whole rotor torn away, the harder the likelier), and its other parts,
+// skids by the fall, pods, pylons and the tail by the blow, off as it struck.
+void Helicopter::ShedOnImpact(float impact, float rotorTurning)
+{
+    const auto& parts = Type()->_wreckRotors;
+    const float fall = std::max(-Speed().Y(), 0.0f);
+    const float blow = std::clamp((impact - 6) / 10.0f, 0.0f, 1.0f);
+    int shed = 0;
+    if (rotorTurning > 0.3f)
+    {
+        bool rotorOff = false;
+        for (size_t i = 0; i < parts.size() && i < 32; i++)
+        {
+            if (parts[i].main && !parts[i].piece && GRandGen.RandomValue() < 0.15f + 0.6f * blow && ShedPart(i))
+            {
+                rotorOff = true, shed++;
+            }
+        }
+        for (size_t i = 0; !rotorOff && i < parts.size() && i < 32; i++)
+        {
+            if (parts[i].piece && strstr(static_cast<const char*>(parts[i].selection), "rotor_blade") &&
+                GRandGen.RandomValue() < 0.35f + 0.5f * blow && ShedPart(i))
+            {
+                shed++;
+            }
+        }
+    }
+    for (size_t i = 0; i < parts.size() && i < 32; i++)
+    {
+        if (!parts[i].piece)
+        {
+            continue;
+        }
+        const char* n = static_cast<const char*>(parts[i].selection);
+        if (strstr(n, "rotor_blade"))
+        {
+            continue;
+        }
+        const float p = strstr(n, "skid") ? 0.6f * std::clamp((fall - 5) / 8.0f, 0.0f, 1.0f)
+                        : strstr(n, "tail") ? 0.35f * std::clamp((impact - 10) / 8.0f, 0.0f, 1.0f)
+                                            : 0.5f * blow;
+        if (p > 0 && GRandGen.RandomValue() < p && ShedPart(i))
+        {
+            shed++;
+        }
+    }
+    if (shed > 0)
+    {
+        LOG_INFO(AI, "{}: {} parts off as it struck at {:.1f} m/s", (const char*)GetDebugName(), shed, impact);
     }
 }
 
@@ -1669,6 +2167,16 @@ void Helicopter::InitVirtual(CameraType camType, float& heading, float& dive, fl
 void Helicopter::LimitVirtual(CameraType camType, float& heading, float& dive, float& fov) const
 {
     base::LimitVirtual(camType, heading, dive, fov);
+    // (the cockpit's view held centred, on its screens and head-up display, the
+    // head not swung about by the flying; looking about only with the free-look
+    // key (Alt) held, back to the middle once it is let go; Yev 11-26)
+    if (camType == CamInternal && !InputSubsystem::Instance().IsLookAroundEnabled())
+    {
+        float h, d, f;
+        InitVirtual(camType, h, d, f);
+        heading = h;
+        dive = d;
+    }
     /*
         switch( camType )
         {
@@ -2056,6 +2564,10 @@ bool Helicopter::ShedPart(size_t i)
     }
     GWorld->AddAnimal(thing);
     LOG_INFO(AI, "{}: its wreck sheds {}", (const char*)GetDebugName(), (const char*)rotors[i].thing);
+    if (!_isDead)
+    {
+        LoseStoresOf(i);
+    }
     return true;
 }
 
@@ -2632,7 +3144,7 @@ namespace Poseidon
 void Helicopter::SimulateEngineFire(float deltaT)
 {
     const HelicopterType* type = Type();
-    if (type->_engineBoxes.empty() || GetHit(type->_engineHit) < 0.6f)
+    if (type->_engineBoxes.empty() || (GetHit(type->_engineHit) < 0.6f && !_engineFireStarted))
     {
         _engineFireBox = -1;
         return;
@@ -2671,5 +3183,14 @@ void Helicopter::SimulateEngineFire(float deltaT)
         flame->SetLean(lean);
         GLOB_WORLD->AddCloudlet(flame);
     }
+}
+} // namespace Poseidon
+
+namespace Poseidon
+{
+// (the zoom keys setting the cockpit view's field, kept when let go; Yev 11-26)
+bool Helicopter::IsContinuous(CameraType camType) const
+{
+    return camType == CamInternal || camType == CamGunner;
 }
 } // namespace Poseidon

@@ -2108,9 +2108,9 @@ bool KnownReversed(const char* name)
          {"o\\tree\\smrk_", "o\\tree\\les_nw_jehl_", "o\\tree\\dd_borovice", "gr\\w\\law_ext", "gr\\w\\law_col",
           "gr\\w\\carlgustaf84", "gr\\w\\cg_rounds", "\\gr_m1a1", "\\gr_m1a2", "\\gr_m6", "\\gr_t80", "\\gr_brm1",
           "\\gr_brdm2", "\\gr_hmmwv_", "\\gr_m577", "\\gr_ural_cmd", "\\gr_truck5t_cmd", "\\gr_ah64d_lb", "\\gr_sandbags",
-          "\\gr_camo_mg", "\\nvg_proxy", "gr\\w\\m198", "gr\\w\\d30", "gr\\w\\podnos", "gr\\w\\m252", "gr\\w\\m2_tripod",
+          "\\gr_camo_mg", "\\nvg_","gr\\w\\m198", "gr\\w\\d30", "gr\\w\\podnos", "gr\\w\\m252", "gr\\w\\m2_tripod",
           "gr\\w\\m2_receiver", "gr\\w\\m2_barrelbag", "gr\\w\\m2_medium", "gr\\w\\tow", "gr\\w\\nsv", "gr\\w\\ags17",
-          "gr\\w\\m60.", "gr\\rw_sniper"})
+          "gr\\w\\m60.", "gr\\rw_sniper", "gr\\w\\fagot", "\\gr_brdm_strela"})
     {
         if (strstr(name, family))
             return true;

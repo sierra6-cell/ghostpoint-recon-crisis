@@ -439,6 +439,26 @@ class ManType : public EntityAIType, public MotionType
     mutable AnimationSection _gogglesRaised, _gogglesDeployed;
     mutable const LODShape* _gogglesShape = nullptr;
     mutable bool _gogglesTwoWay = false;
+    // the goggles this class wears in place of its model's nvg_proxy (config
+    // nvgModel: the Russians' PNV-10T, PNV-57E and ONV-1, the US pilots' and
+    // special forces' AVS-6), or null for the proxy's own
+    Ref<LODShapeWithShadow> _nvgShape;
+
+  public:
+    // How his goggles show the night (CfgNVGoggles >> his nvgModel, else
+    // >> nvg_proxy): the round view's radius (a fraction of the screen height;
+    // a binocular set's wider field), the tube's grain, the lens's bend and
+    // softness towards the rim, the most gain, the phosphor's colour. `valid`
+    // false: no such class (the side's look, as before).
+    struct NvgLook
+    {
+        bool valid = false;
+        float aperture = 0.47f, noise = 0.12f, warp = -1, blur = 0, gain = 18;
+        Color screen = Color(0.55f, 1.0f, 0.42f);
+    };
+    NvgLook _nvgLook;
+
+  protected:
 
     int _aimPoint;
     Vector3 _aimPoint0;
@@ -781,6 +801,8 @@ class Man : public Person
     // deployed (ManType::_gogglesRaised): carried, or only while on for a
     // goggles model that has no raised state
     bool ShowGoggles(LODShapeWithShadow* shape) const;
+    // the goggles drawn on the nvg_proxy: his class's (nvgModel), or the proxy's own
+    LODShapeWithShadow* GogglesShape(const ProxyObject& proxy) const;
 
     void AddDefaultWeapons() override;
     void MinimalWeapons() override;

@@ -287,6 +287,8 @@ private:
 	float _decoyChecked = 0; // the flares it has been tested against, until then
 	public:
 	Object* Target() const {return _target;}
+	// (its guidance gone: the launcher's lock let go, the Su-25's; on unguided)
+	void LoseTarget() {_target = nullptr;}
 	bool HeatSeeking() const;
 	protected:
 

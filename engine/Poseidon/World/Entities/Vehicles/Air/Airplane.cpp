@@ -1200,7 +1200,8 @@ Vector3 Airplane::GetEyeDirection() const
 
 bool Airplane::IsContinuous(CameraType camType) const
 {
-    return false; // input.IsLookAroundEnabled();
+    // (the zoom keys setting the cockpit view's field, kept when let go; Yev 11-26)
+    return camType == CamInternal || camType == CamGunner;
 }
 
 bool Airplane::Airborne() const
@@ -1284,6 +1285,16 @@ void Airplane::InitVirtual(CameraType camType, float& heading, float& dive, floa
 void Airplane::LimitVirtual(CameraType camType, float& heading, float& dive, float& fov) const
 {
     base::LimitVirtual(camType, heading, dive, fov);
+    // (the cockpit's view held centred, on its screens and head-up display, the
+    // head not swung about by the flying; looking about only with the free-look
+    // key (Alt) held, back to the middle once it is let go; Yev 11-26)
+    if (camType == CamInternal && !InputSubsystem::Instance().IsLookAroundEnabled())
+    {
+        float h, d, f;
+        InitVirtual(camType, h, d, f);
+        heading = h;
+        dive = d;
+    }
 }
 
 bool Airplane::IsAnimated(int level) const

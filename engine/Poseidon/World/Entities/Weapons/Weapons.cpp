@@ -122,6 +122,7 @@ void AmmoType::Load(const ParamEntry& par)
         }
     }
     wobble = par.FindEntry("wobble") ? static_cast<float>(par >> "wobble") : 0.0f;
+    launchSmoke = par.FindEntry("launchSmoke") && static_cast<int>(par >> "launchSmoke") != 0;
     for (const char* name : {"flightSpin", "corkscrew", "corkscrewSpin"})
     {
         if (const ParamEntry* e = par.FindEntry(name))

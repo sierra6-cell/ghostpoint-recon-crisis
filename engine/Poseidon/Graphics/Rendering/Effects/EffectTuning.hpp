@@ -183,6 +183,19 @@ constexpr float HeliTailOffLoss = 0.95f;
 // (a part of a helicopter broken away in flight once the hits on it add up to
 // this much of the aircraft's armour)
 constexpr float HeliPieceOffDamage = 0.3f;
+// (its tail: hits on the tail adding up to this much; Yev 11-24, off too easily
+// at 0.3, the Mi-8's hardly at all at 1)
+constexpr float HeliTailOffDamage = 0.9f; // (Yev 11-26: a few more hits than 0.6; the tail rotor's own as before)
+// (an explosive round at or near an engine: its chance of setting it alight)
+constexpr float HeliEngineFireChance = 0.3f;
+// (a helicopter's sight (the OH-58's mast sight, the AH-64's TADS, PNVS): its
+// box's share of the damage that breaks it)
+constexpr float HeliSightOffDamage = 0.25f;
+// (its tail rotor gone: the main rotor's lift kept, its power spent on the spin;
+// below a hover, a spiral down the crew may live through)
+constexpr float HeliTailLostLift = 0.78f; // (Yev 11-26: 0.86 came down too slowly)
+// (its whole tail torn off)
+constexpr float HeliTailOffLift = 0.62f;
 constexpr float HeliAAStructural = 0.25f;  // a direct hit: about half its health
 // (and, whatever its armour, at least HeliAAMinStructural of its health by a
 // close burst, less the further out it burst: four never ridden out; a solid

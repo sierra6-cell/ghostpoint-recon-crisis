@@ -1013,6 +1013,8 @@ protected:
 	// 0 none)
 	float SeekerGimbal() const;
 	Vector3 SightPoint() const {return _sightTrackPoint;}
+	// (the thing the sight tracks: none when held on the ground)
+	EntityAI* SightTargetEntity() const {return _sightTarget.GetLink();}
 	bool TrackSight(Vector3Par eye, Vector3& dir);
 	bool _sightTrack = false;
 	Vector3 _sightTrackPoint = VZero;
@@ -1134,6 +1136,7 @@ protected:
 	// (the commander's optics from a sight of his own, the M1A2's CITV (Tank))
 	virtual bool CommanderOpticsCamera(Matrix4& transf) const {return false;}
 	bool CitvBroken() const {return _sightHit[2] >= 1;}
+	bool PilotSightBroken() const {return _sightHit[3] >= 1;}
 	bool SightDestroyed(const Person *man) const;
 	// The gunner's backup with his day sight shot away: 0 none (blind); 1 his
 	// night channel (config nightOptics: the T-72's and T-80's), the image
@@ -1189,7 +1192,10 @@ protected:
 	bool FireControlRate(float over, float &yawRate, float &pitchRate) const;
 	void FireControlRound(float &speed, float &drag) const;
 	void DrawBradleySight(float w, float h, float mil);
-	void DrawStingerMarks(float w, float h, float mil, PackedColor color);
+	void DrawStingerMarks(float w, float h, float mil, PackedColor color, bool russian = false);
+	// the 9P31's (BRDM-2 Strela-1, fireControl 15): its optical sight's cross and
+	// the seeker's marks (DrawStingerMarks)
+	void DrawStrelaSight(float w, float h, float mil);
 	void DrawVulcanSight(float w, float h, float mil, float perRad);
 	void DrawPZ2Sight(float w, float h, float mil, float perRad);
 	void DrawITASSight(float w, float h);
@@ -1231,11 +1237,13 @@ protected:
 	                const float (*glass)[2], int glassN);
 	// the engine's torque for a cockpit's display, percent (-1: none)
 	virtual float DisplayTorque() const { return -1; }
+	// (its missile proxies lost with a pod shot away, by id - 1: not drawn, not counted)
+	virtual unsigned long long LostMissileProxies() const { return 0; }
 	bool PredictRocketImpact(int weapon, Vector3 &impact, float atRange = -1, Vector3* at = nullptr) const;
 	Ref<IWave> _sightTone; // (the pilot's: the missile can be launched)
 	bool _fcRadar = false; // (the Vulcan's ranging radar on)
 	// (gunner, commander)
-	float _sightHit[3] = {0, 0, 0}; // (the gunner's, the commander's, the CITV)
+	float _sightHit[4] = {0, 0, 0, 0}; // (the gunner's, the commander's, the CITV, a helicopter pilot's: the PNVS)
 	bool GetProxyCamera(Matrix4 &transf, CameraType camType) const;
 
 	void PerformFF( FFEffects &effects ) override;

@@ -180,6 +180,10 @@ OLink<AIGroup> GSquad;
 int GSlot = 0;
 bool GDying = false;
 Foundation::Time GDiedAt;
+// (his death camera held back while the squad fought on: NoteDeathUnseen)
+bool GDeathUnseen = false;
+OLink<Person> GUnseenDead;
+OLink<EntityAI> GUnseenKiller;
 } // namespace
 
 void NotePlayerAlive(AIUnit* player)
@@ -187,6 +191,14 @@ void NotePlayerAlive(AIUnit* player)
     GSquad = player->GetGroup();
     GSlot = player->ID();
     GDying = false;
+    GDeathUnseen = false;
+}
+
+void NoteDeathUnseen(Person* dead, EntityAI* killer)
+{
+    GDeathUnseen = true;
+    GUnseenDead = dead;
+    GUnseenKiller = killer;
 }
 
 namespace
@@ -224,7 +236,13 @@ bool ContinueAfterDeath()
     AIUnit* next = NextInSquad();
     if (!next)
     {
-        return false; // the whole squad is down
+        // the whole squad is down; killed with him, his death not yet seen
+        if (GDeathUnseen)
+        {
+            GDeathUnseen = false;
+            PlayPlayerKilled(GUnseenDead, GUnseenKiller);
+        }
+        return false;
     }
     if (!GDying)
     {

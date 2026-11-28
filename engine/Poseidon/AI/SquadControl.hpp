@@ -17,6 +17,8 @@
 namespace Poseidon
 {
 class AIUnit;
+class Person;
+class EntityAI;
 
 namespace Squad
 {
@@ -47,6 +49,13 @@ void NotePlayerAlive(AIUnit* player);
 bool ContinueAfterDeath();
 // Whether a soldier of the player's squad other than him still lives.
 bool FightsOn();
+// The player killed while his squad fought on: his death camera script
+// (onPlayerKilled.sqs, which brings up the end of the mission) held back.
+// Should the squad then fall before he goes on in another soldier (all of
+// them killed at once), ContinueAfterDeath plays it after all, or the mission
+// would never end (Yev 11-27). PlayPlayerKilled starts it (Man::KilledBy's).
+void NoteDeathUnseen(Person* dead, EntityAI* killer);
+void PlayPlayerKilled(Person* dead, EntityAI* killer);
 
 // Switches to the next (+1) or previous (-1) living soldier of the player's
 // group, in slot order, wrapping round.

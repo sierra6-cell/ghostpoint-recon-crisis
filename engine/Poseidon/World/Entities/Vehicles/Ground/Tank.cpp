@@ -1198,7 +1198,11 @@ void Tank::ThrowLoadCase()
     Matrix4 at;
     at.SetDirectionAndUp(bore, VUp);
     at.SetPosition(gun.FastTransform(type->_loadRoundCentre));
-    const Vector3 vel = Speed() + Transform().Rotate(bore * -1.2f + VUp * 1.5f);
+    // (the Fagot's: pushed off to the side, loadCasingSide)
+    const Vector3 push = type->_loadCasingSide != 0
+                             ? bore * -0.3f + at.DirectionAside() * (1.6f * type->_loadCasingSide) + VUp * 1.0f
+                             : bore * -1.2f + VUp * 1.5f;
+    const Vector3 vel = Speed() + Transform().Rotate(push);
     if (VehicleType* casing = dynamic_cast<VehicleType*>(VehicleTypes.New(type->_loadCasing)))
     {
         CreateThing(casing, Transform() * at, vel);
@@ -2319,14 +2323,23 @@ void Tank::Animate(int level)
             spent = spent || shot || (p >= 0 && p < LoadRoundIn);
             fired ? type->_loadFired.Unhide(_shape, level) : type->_loadFired.Hide(_shape, level);
         }
-        const bool gone = spent || (p >= LoadCaseOut && p < LoadRoundIn);
+        const bool sliding = p >= LoadRoundIn && p < LoadRoundSeated;
+        // (the Fagot's: the carried round, its front closed, sliding in; the
+        // loaded one, its front open, once it is seated)
+        const bool closed = type->_loadRoundClosed.GetSelection(level) >= 0;
+        const bool gone = spent || (p >= LoadCaseOut && p < LoadRoundIn) || (closed && sliding);
         gone ? type->_loadRound.Hide(_shape, level) : type->_loadRound.Unhide(_shape, level);
-        if (p >= LoadRoundIn && p < LoadRoundSeated)
+        if (closed)
+        {
+            sliding ? type->_loadRoundClosed.Unhide(_shape, level) : type->_loadRoundClosed.Hide(_shape, level);
+        }
+        if (sliding)
         {
             const float back = 1 - (p - LoadRoundIn) / (LoadRoundSeated - LoadRoundIn);
             const Vector3 bore = GunTurretTransform().Rotate(type->_gunDir);
             shape->SaveOriginalPos();
-            type->_loadRound.TransformOver(_shape, Matrix4(MTranslation, bore * (-back * type->_loadRoundLength)), level);
+            const AnimationSection& in = closed ? type->_loadRoundClosed : type->_loadRound;
+            in.TransformOver(_shape, Matrix4(MTranslation, bore * (-back * type->_loadRoundLength)), level);
         }
     }
 
@@ -2518,6 +2531,10 @@ void Tank::Deanimate(int level)
         type->_comBarrel.Restore(_shape, level);
     }
     type->_loadRound.Restore(_shape, level);
+    if (type->_loadRoundClosed.GetSelection(level) >= 0)
+    {
+        type->_loadRoundClosed.Restore(_shape, level);
+    }
     for (int i = 0; i < type->_dropRounds.Size(); i++)
     {
         type->_dropRounds[i].Restore(_shape, level);

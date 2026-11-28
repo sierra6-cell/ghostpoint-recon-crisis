@@ -193,6 +193,9 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
     static const Stroke V[] = {{0, 0, 0.5f, 1}, {0.5f, 1, 1, 0}};
     static const Stroke X[] = {{0, 0, 1, 1}, {1, 0, 0, 1}};
     static const Stroke F[] = {{0, 0, 0, 1}, {0, 0, 1, 0}, {0, 0.5f, 0.8f, 0.5f}};
+    // (the Strela's: И (i), З (z))
+    static const Stroke Ii[] = {{0, 0, 0, 1}, {0, 1, 1, 0}, {1, 0, 1, 1}};
+    static const Stroke Ze[] = {{0, 0, 1, 0}, {1, 0, 1, 1}, {0.3f, 0.5f, 1, 0.5f}, {1, 1, 0, 1}};
     const Stroke* strokes = nullptr;
     int n = 0;
     switch (c)
@@ -224,6 +227,8 @@ void DrawLetter(float x, float y, float w, float h, char c, PackedColor color)
         case 'K': strokes = K, n = 3; break;
         case 'p': strokes = Pe, n = 3; break;
         case 'f': strokes = Ef, n = 5; break;
+        case 'i': strokes = Ii, n = 3; break;
+        case 'z': strokes = Ze, n = 4; break;
         default:
             DrawSegments(x, y, w, h, c, color);
             return;
@@ -451,7 +456,7 @@ void Transport::DrawBradleySight(float w, float h, float mil)
 // mark where it looks, a small diamond on the aircraft it tracks, a box round
 // it once locked; at the top the state (SRCH, TRK, LOCK) and the missiles
 // ready in the pod.
-void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color)
+void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color, bool russian)
 {
     const float cx = w * 0.5f, cy = h * 0.5f;
     const float perRad = mil / MilsToRad;
@@ -503,9 +508,45 @@ void Transport::DrawStingerMarks(float w, float h, float mil, PackedColor color)
         }
     }
     char text[16];
-    snprintf(text, sizeof(text), "%s %d", _seekerState == 2 ? "LOCK" : _seekerState == 1 ? "TRK" : "SRCH", ready);
+    // (the Strela's in Russian: ЗАХВАТ, СОПР, ПОИСК; the stroke letters' codes)
+    const char* state = russian ? (_seekerState == 2 ? "zAXBAT" : _seekerState == 1 ? "COpP" : "pOiCK")
+                                : (_seekerState == 2 ? "LOCK" : _seekerState == 1 ? "TRK" : "SRCH");
+    snprintf(text, sizeof(text), "%s %d", state, ready);
     const float lh = h * 0.026f, lw = lh * 0.55f;
-    DrawLabel(cx - std::strlen(text) * lw * 0.72f, cy - h * 0.36f, lw, lh, text, color);
+    // (the Strela's under the seeker's circle, on the ground's lighter ground, not
+    // up among the trees and sky its black was lost against)
+    const float lx = cx - std::strlen(text) * lw * 0.72f, ly = russian ? cy + h * 0.2f : cy - h * 0.36f;
+    // (the Strela's lit amber: a dark edge under it, read against light sky
+    // and dark trees alike; Yev 11-26)
+    if (russian)
+    {
+        const PackedColor shadow(Color(0, 0, 0, 0.75f));
+        DrawLabel(lx + 1.5f, ly + 1.5f, lw, lh, text, shadow);
+    }
+    DrawLabel(lx, ly, lw, lh, text, color);
+}
+
+// The 9P31's sight (BRDM-2 Strela-1, fireControl 15; Yev 11-25): an optical
+// sight's fine cross across the field, broken at the middle, a ring of the
+// seeker's field (the dashed circle, DrawStingerMarks) with its mark on the
+// aircraft it tracks, the lock box, and the state and the missiles ready
+// above; the tone by the seeker (InGameUI::SeekerLock)
+void Transport::DrawStrelaSight(float w, float h, float mil)
+{
+    const float cx = w * 0.5f, cy = h * 0.5f;
+    // (lit, amber, as the Fagot's 9Sh119; Yev 11-26)
+    const PackedColor ink(Color(1.0f, 0.42f, 0.08f, 1));
+    auto line = [&](float x0, float y0, float x1, float y1)
+    {
+        GEngine->DrawLine(Line2DPixel(cx + x0 * mil, cy + y0 * mil, cx + x1 * mil, cy + y1 * mil), ink, ink);
+    };
+    line(-60, 0, -4, 0);
+    line(4, 0, 60, 0);
+    line(0, -60, 0, -4);
+    line(0, 4, 0, 60);
+    line(-1, 0, 1, 0);
+    line(0, -1, 0, 1);
+    DrawStingerMarks(w, h, mil, ink, true);
 }
 
 // The TOW's ITAS (fireControl=6; TC 3-22.32): the display's picture, 4:3, the
@@ -2234,7 +2275,9 @@ void Transport::DrawVulcanSight(float w, float h, float mil, float perRad)
         float yawRate = 0, pitchRate = 0, speed, drag;
         FireControlRound(speed, drag);
         const int selected = std::max(SelectedWeapon(), 0);
-        if (best && selected < NMagazineSlots() && FireControlRate(FireControlRateTime, yawRate, pitchRate))
+        // (locked and tracked, the Shilka's: the gun led by the tracker itself, the
+        // reticle on the target)
+        if (best && !_sightTrack && selected < NMagazineSlots() && FireControlRate(FireControlRateTime, yawRate, pitchRate))
         {
             const float tof = FlightTime(SightRangeFor(GetMagazineSlot(selected)._weapon), speed, drag);
             _fcLeadX = std::clamp(yawRate * tof, -0.06f, 0.06f);
@@ -2579,6 +2622,15 @@ void Transport::ReleaseSight(const char* why)
 {
     _sightTrack = false;
     _sightTarget = nullptr;
+    // (a missile the aircraft's sight guides, the Su-25's: its target lost with
+    // the lock, flying on unguided; config missileNeedsLock, Yev 11-24)
+    if (const ParamEntry* needs = Type()->_par->FindEntry("missileNeedsLock"); needs && static_cast<int>(*needs))
+    {
+        if (Missile* missile = dyn_cast<Missile>(_guidedShot.GetLink()))
+        {
+            missile->LoseTarget();
+        }
+    }
     if (why)
     {
         GlobalShowMessage(2000, why);
@@ -2601,6 +2653,14 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
     // (the Ka-50's Shkval, laid by the whole aircraft: a wider box)
     const float cone = Type()->_par->FindEntry("pilotSightLock") ? 2.5f : EffectTuning::SightLockCone;
     float bestCos = std::cos(cone * 0.0174533f);
+    // (the gun selected: men too, tracked as they move, not the ground where
+    // they stood; Yev 11-26, the AH-64's gun lock on infantry was off them)
+    bool gun = false;
+    if (const int w = SelectedWeapon(); w >= 0 && w < NMagazineSlots())
+    {
+        const WeaponModeType* mode = GetWeaponMode(w);
+        gun = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotBullet;
+    }
     if (group)
     {
         const TargetList& targets = group->GetTargetList();
@@ -2608,7 +2668,7 @@ bool Transport::SightLockAt(Vector3Par eye, Vector3Par dir)
         {
             const Target* t = targets[i];
             EntityAI* it = t && t->idExact ? t->idExact.GetLink() : nullptr;
-            if (!it || it == this || t->destroyed || it->IsDammageDestroyed() || dyn_cast<Person>(it))
+            if (!it || it == this || t->destroyed || it->IsDammageDestroyed() || (dyn_cast<Person>(it) && !gun))
             {
                 continue;
             }
@@ -3495,14 +3555,14 @@ bool Transport::CanLase() const
 {
     // (the 1PZ-2 has no rangefinder: its range set by hand)
     // (nor have the BMPs' BPKs: their ranges set by hand on the dial)
-    // (nor has a mortar's: fire control 10)
+    // (nor has a mortar's: fire control 10; nor the 9P31's optical sight, 15)
     // (nor with the gunner's day sight shot away: the laser was in it)
     if (_sightHit[0] >= 1 && HasFireControl())
     {
         return false;
     }
     return (HasFireControl() && Type()->_fireControl != 5 && Type()->_fireControl != 8 && Type()->_fireControl != 14 &&
-            Type()->_fireControl != 10 && Type()->_fireControl != 12) ||
+            Type()->_fireControl != 10 && Type()->_fireControl != 12 && Type()->_fireControl != 15) ||
            Type()->_pilotSight == 3;
 }
 
@@ -3512,6 +3572,15 @@ void Transport::NoteShot(Object* shot, const AmmoType* ammo)
     if (ammo && ammo->_simulation == AmmoShotMissile)
     {
         _seekerRefSet = false; // (a launch: the seeker back to its rest)
+        // (the missile its own seeker, the A-10A's Maverick: the sight let go at
+        // once, the missile left to guide itself; config seekerUnlockOnLaunch,
+        // Yev 11-24)
+        if (const ParamEntry* unlock = Type()->_par->FindEntry("seekerUnlockOnLaunch");
+            unlock && static_cast<int>(*unlock) && _sightTrack && (ammo->irLock || ammo->laserLock))
+        {
+            _sightTrack = false;
+            _sightTarget = nullptr;
+        }
     }
     if (ammo && ammo->_simulation == AmmoShotMissile &&
         (ammo->manualControl || ammo->irLock || ammo->laserLock || ammo->maxControlRange > 0))
@@ -4178,7 +4247,11 @@ bool Transport::SeekerDirection(Vector3& dir) const
     {
         down = *entry;
     }
-    const float laz = az - _seekerRefAz, lel = el - _seekerRefEl - down * (H_PI / 180);
+    // (boresighted: fixed on the head-up display, the aircraft pointed at the
+    // target, not the pilot's head; Yev 11-26, it wandered over the HUD as he
+    // looked about)
+    (void)az, (void)el;
+    const float laz = 0, lel = -down * (H_PI / 180);
     dir = DirectionModelToWorld(Vector3(std::sin(laz) * std::cos(lel), std::sin(lel), std::cos(laz) * std::cos(lel)));
     return true;
 }
@@ -4853,6 +4926,29 @@ void Transport::DrawPilotSight()
             line(mx, my, std::sin(a) * 45, -std::cos(a) * 45, std::sin(a) * 55, -std::cos(a) * 55);
         }
     }
+    // (no gunner, a seeker's missile chosen, the Su-25's: the cross on the
+    // target locked, its sight held on a point the cross there; Yev 11-24)
+    if (!_gunner && missiles < 0)
+    {
+        const int selected = SelectedWeapon();
+        const WeaponModeType* mode = selected >= 0 && selected < NMagazineSlots() ? GetWeaponMode(selected) : nullptr;
+        const Target* target = GetFireTarget();
+        if (mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile &&
+            (mode->_ammo->irLock || mode->_ammo->laserLock) && (_sightTrack || (target && target->idExact)))
+        {
+            Vector3 aim = _sightTrack ? (_sightTarget ? _sightTarget->AimingPosition() : _sightTrackPoint)
+                                      : target->idExact->AimingPosition();
+            float ax, ay;
+            if (toScreen(aim, ax, ay))
+            {
+                pin(ax, ay);
+                line(ax, ay, -40, 0, -8, 0);
+                line(ax, ay, 8, 0, 40, 0);
+                line(ax, ay, 0, -40, 0, -8);
+                line(ax, ay, 0, 8, 0, 40);
+            }
+        }
+    }
     // the missile's reticle: where the gunner aims it; a tone once the fixed
     // reticle is on it
     bool onIt = false;
@@ -5051,6 +5147,55 @@ bool Transport::LaseRange()
     // the Vulcan's radar: on (ranging what is in the sight, all the time) or off
     if (Type()->_fireControl == 4)
     {
+        // (the Shilka's, radarTrack: locked on what is in the sight's circle and
+        // tracking it, the turret laid after it, ranged and led all the time;
+        // again, let go; Yev 11-26)
+        if (Type()->_par->FindEntry("radarTrack"))
+        {
+            if (_sightTrack)
+            {
+                ReleaseSight("Radar: lock released");
+                _fcRadar = false;
+                _fcLeadX = _fcLeadY = 0;
+                return true;
+            }
+            const Camera& cam = *GScene->GetCamera();
+            const Vector3 eye = cam.Position(), sight = cam.Direction().Normalized();
+            EntityAI* best = nullptr;
+            float bestAngle = 30 * MilsToRad;
+            for (int i = 0; i < GWorld->NVehicles(); i++)
+            {
+                EntityAI* ai = dyn_cast<EntityAI>(GWorld->GetVehicle(i));
+                if (!ai || ai == this || ai->IsDammageDestroyed() || dyn_cast<Person>(ai))
+                {
+                    continue;
+                }
+                const Vector3 to = ai->AimingPosition() - eye;
+                const float range = to.Size();
+                if (range < 50 || range > 5000)
+                {
+                    continue;
+                }
+                const float angle = std::acos(std::clamp((to * sight) / range, -1.0f, 1.0f));
+                if (angle < bestAngle)
+                {
+                    best = ai;
+                    bestAngle = angle;
+                }
+            }
+            if (!best)
+            {
+                GlobalShowMessage(2000, "Radar: nothing in the circle to lock on");
+                return false;
+            }
+            _fcRadar = true;
+            _sightTarget = best;
+            _sightTrack = true;
+            _sightTrackPoint = best->AimingPosition();
+            _sightTrackDir = VZero;
+            GlobalShowMessage(2000, "Radar: target locked and tracked");
+            return true;
+        }
         _fcRadar = !_fcRadar;
         _fcLeadX = _fcLeadY = 0;
         return true;
@@ -5195,7 +5340,15 @@ void Transport::DrawIhadss()
     // the PNVS's picture (World::DrawPipScreen's, slewed after his head): a
     // box over his view, see-through, its corners rounded; the A's analogue
     // 4:3, the D's 640x480 stretched to 16:9
-    if (Texture* picture = GWorld->PnvsOn() ? GWorld->PipTexture() : nullptr)
+    // (the PNVS's picture kept apart, the screen's texture drawing it here only:
+    // the cockpit screen meanwhile the TADS's; Yev 11-26, 11-27)
+    Texture* picture = GWorld->PnvsOn() ? GWorld->PipTexture() : nullptr;
+    if (picture)
+    {
+        GEngine->FlushQueues();
+        GEngine->ShowKeptPip(true);
+    }
+    if (picture)
     {
         // (as wide on his screen as the PNVS sees, 40 degrees across, so the
         // picture lies over the ground it shows: the capture the frame's
@@ -5254,6 +5407,8 @@ void Transport::DrawIhadss()
         {
             strip(y0 + bh - radius + radius * i / corner, y0 + bh - radius + radius * (i + 1) / corner);
         }
+        GEngine->FlushQueues();
+        GEngine->ShowKeptPip(false);
     }
     // (the symbology over the PNVS's picture too)
     if (!GWorld->IhadssOn() && !GWorld->PnvsOn())
@@ -5666,8 +5821,9 @@ void Transport::DrawFireControl()
     // (through a thermal sight: the sight's black surround, drawn before the
     // FLIR picture is made and coloured by it, black again over it, its rim
     // soft as the eyepiece's)
-    // (not the AH-64's TADS, fire control 11: its picture square, as by day)
-    if (GEngine->GetThermal() && !BackupSight(_gunner) && Type()->_fireControl != 11)
+    // (not the AH-64's TADS, fire control 11, nor the TOW's ITAS, 6: their
+    // pictures square, as by day; Yev 11-25)
+    if (GEngine->GetThermal() && !BackupSight(_gunner) && Type()->_fireControl != 11 && Type()->_fireControl != 6)
     {
         DrawThermalSurround(w, h);
     }
@@ -5704,6 +5860,11 @@ void Transport::DrawFireControl()
     if (Type()->_fireControl == 6)
     {
         DrawITASSight(w, h);
+        return;
+    }
+    if (Type()->_fireControl == 15)
+    {
+        DrawStrelaSight(w, h, mil);
         return;
     }
     if (Type()->_fireControl == 7)

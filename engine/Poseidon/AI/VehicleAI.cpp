@@ -580,7 +580,29 @@ void EntityAIType::Load(const ParamEntry& par)
 
     // cargo
 
-    _kind = (VehicleKind)(par >> "type").GetInt();
+    // (an addon's class may give it by name, its #define not seen when it was
+    // binarized: the AH-64 addon's type="VAir" read as 0, soft, so nothing
+    // took it for an aircraft; Yev 11-27, the NSVs never aimed at an Apache)
+    {
+        const ParamEntry& type = par >> "type";
+        _kind = (VehicleKind)type.GetInt();
+        if (type.IsTextValue())
+        {
+            const RStringB name = type.GetValue();
+            if (!strcmpi(name, "VAir"))
+            {
+                _kind = VAir;
+            }
+            else if (!strcmpi(name, "VArmor"))
+            {
+                _kind = VArmor;
+            }
+            else if (!strcmpi(name, "VSoft"))
+            {
+                _kind = VSoft;
+            }
+        }
+    }
 
     const ParamEntry* entry = par.FindEntry("forceSupply");
     if (entry)

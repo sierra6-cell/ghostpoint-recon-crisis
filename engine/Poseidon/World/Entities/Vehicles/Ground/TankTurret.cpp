@@ -49,6 +49,12 @@ void TankType::Load(const ParamEntry& par)
     base::Load(par);
 
     _mainTurret.Load(par >> "Turret");
+    // (its gun's elevation raised for aircraft, turretMaxElev (degrees): the
+    // static M2s' and the M113's 20 kept them off helicopters; Yev 11-26)
+    if (const ParamEntry* elev = par.FindEntry("turretMaxElev"))
+    {
+        _mainTurret._maxElev = std::max(_mainTurret._maxElev, static_cast<float>(*elev) * (H_PI / 180)); // (never lowered: the mortars')
+    }
     _comTurret.Load(par >> "ComTurret");
     if (const ParamEntry* era = par.FindEntry("reactiveArmour"); era && era->GetSize() >= 3)
     {
@@ -158,6 +164,8 @@ void TankType::InitShape()
     _loadLockClosed.Init(_shape, "lock_closed", nullptr);
     _loadRound.Init(_shape, "load_round", nullptr);
     _loadFired.Init(_shape, "fired_round", nullptr);
+    _loadRoundClosed.Init(_shape, "load_round_closed", nullptr);
+    _loadCasingSide = par.FindEntry("loadCasingSide") ? static_cast<int>(par >> "loadCasingSide") : 0;
     _loadRoundLength = 0;
     if (_shape->NLevels() > 0 && _loadRound.GetSelection(0) >= 0)
     {

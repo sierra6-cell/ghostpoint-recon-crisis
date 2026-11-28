@@ -158,8 +158,11 @@ void EngineGL33::SetAlphaTest(bool enable, DWORD ref, bool alphaToCoverage)
 // Cull mode + front face come from `d.cull` / `d.frontFace` so
 // mirrored / shadow / double-sided draws bind the right winding
 // without a force-bind defensive symptom-fix.
+namespace Poseidon { extern int GPDebugWaterSeg; }
 void EngineGL33::ApplyPipeline(const Poseidon::render::RenderPassDescriptor& d)
 {
+    if (Poseidon::GPDebugWaterSeg)
+        LOG_INFO(Graphics, "GPDBG water pipe shader {} blend {} texGen {} fog {} alpha {}", static_cast<int>(d.shader), static_cast<int>(d.blend), static_cast<int>(d.texGen), static_cast<int>(d.fog), static_cast<int>(d.alpha));
     if (!_glContext)
         return;
 
@@ -662,7 +665,8 @@ void EngineGL33::SetTexture(const TextureGL33* tex, const Poseidon::render::Lega
     // (a cockpit screen showing the gunner's sight: CapturePip's picture)
     if (tex && _pipScreen && tex == _pipScreen && _pipTex)
     {
-        handle = _pipTex;
+        // (or the kept one: the PNVS's, in the IHADSS's box; KeepPip)
+        handle = _pipShowKept && _pipKeptTex ? _pipKeptTex : _pipTex;
     }
     // (a cockpit's map box: ComposeMapScreen's picture)
     if (tex && _mapScreen && tex == _mapScreen && _mapOutTex)

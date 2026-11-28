@@ -366,6 +366,7 @@ class Engine : public IGraphicsEngine
     void SetThermalScreen(ColorVal screen) { _thermalScreen = screen; }
     ColorVal GetThermalScreen() const { return _thermalScreen; }
     void SetThermalGain(ColorVal gain) { _thermalGain = gain; }
+    ColorVal GetThermalGain() const { return _thermalGain; }
     void SetDrawHeat(float heat) { _drawHeat = heat; }
     /// what is drawn stands still (buildings, walls, trees): the rain runs down it in streaks
     void SetDrawStatic(bool s) { _drawStatic = s; }
@@ -1080,6 +1081,11 @@ class Engine : public IGraphicsEngine
     virtual void CapturePip() {}
     // (the screen's picture dark: its power off)
     virtual void BlankPip() {}
+    /// A second picture: the one just captured kept apart (the AH-64 pilot's
+    /// PNVS, his helmet's box), the next capture the screen's (the TADS); with
+    /// ShowKeptPip on, the screen's texture draws the kept one instead.
+    virtual void KeepPip() {}
+    virtual void ShowKeptPip(bool show) {}
     virtual void SetPipScreen(const Texture* screen) {}
     // (the inside of the vehicle the camera is in, lit evenly at night: added to
     // every face's own light while it is drawn; 0 0 0 off)

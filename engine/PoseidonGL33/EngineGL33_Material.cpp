@@ -82,8 +82,11 @@ void EngineGL33::DoSetMaterial(const TLMaterial& mat, const LightList& lights, c
 
 // Set material and lights with caching — high-level path used by callers,
 // avoids redundant DoSetMaterial calls when the active state already matches.
+namespace Poseidon { extern int GPDebugWaterSeg; }
 void EngineGL33::SetMaterial(const TLMaterial& mat, const LightList& lights, const Poseidon::render::LegacySpec& spec)
 {
+    if (Poseidon::GPDebugWaterSeg)
+        LOG_INFO(Graphics, "GPDBG water mat specPow {} spec {:.2f} {:.2f} {:.2f} dif {:.2f} {:.2f} {:.2f} {:.2f} amb {:.2f} emi {:.2f} cached {} specSel {}", mat.specularPower, mat.specular.R(), mat.specular.G(), mat.specular.B(), mat.diffuse.R(), mat.diffuse.G(), mat.diffuse.B(), mat.diffuse.A(), mat.ambient.R(), mat.emmisive.R(), mat == _materialSet ? 1 : 0, static_cast<int>(_pixelShaderSpecularSel));
     const int narrowedKey = static_cast<int>(static_cast<std::uint32_t>(spec.material & Poseidon::render::Material::DisableSun));
     if (mat == _materialSet && _materialSetSpec == narrowedKey && LightsSignature(lights) == _materialSetLightsSig)
     {

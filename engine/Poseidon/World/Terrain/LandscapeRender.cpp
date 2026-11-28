@@ -1156,6 +1156,7 @@ void AnimatorBrightness::GetMaterial(TLMaterial& mat, int index) const
 
 static AnimatorDefault GAnimatorDefault;
 static AnimatorDefault GAnimatorWater(Color(0.8, 0.8, 0.8));
+int GPDebugWaterSeg = 0; // (tests: GPDBG_WATERSEG, set while a sea segment draws)
 
 void Landscape::DrawWater(const LandBegEnd& bigRect, Scene& scene)
 {
@@ -1176,7 +1177,8 @@ void Landscape::DrawWater(const LandBegEnd& bigRect, Scene& scene)
             }
 
             // draw all water segments
-            if (seg->_someWater)
+            static const bool noSea = std::getenv("GPDBG_NOSEA") != nullptr; // (tests: the sea left out)
+            if (seg->_someWater && !noSea)
             {
                 // after drawing landscape draw water
 
@@ -1210,9 +1212,30 @@ void Landscape::DrawWater(const LandBegEnd& bigRect, Scene& scene)
                         sec.properties.AnimateTexture(texPhase);
 
                         shape->PrepareTextures(z2, 0);
+                        // A sea segment without its vertex buffer is drawn by the old
+                        // software path (lit on the CPU, queued, drawn later), which
+                        // leaves a dark, hard-edged block of sea with no glare among
+                        // the hardware-drawn ones. Make sure it has one.
+                        if (!shape->GetVertexBuffer())
+                        {
+                            static int missing = 0;
+                            if (++missing <= 20 || missing % 500 == 0)
+                                LOG_INFO(Graphics, "Sea segment at x {} z {} had no vertex buffer (#{}): created", seg->Offset().X(), seg->Offset().Z(), missing);
+                            shape->ConvertToVBuffer(VBBigDiscardable);
+                            Ref<TexMaterial> mat = GTexMaterialBank.New("#Water");
+                            for (int i = 0; i < shape->NSections(); i++)
+                                shape->GetSection(i).surfMat = mat;
+                        }
                         LightList work(true);
                         const LightList& lights = scene.SelectLights(bCenter, bRadius, work);
+                        static const bool dbgWater = std::getenv("GPDBG_WATERSEG") != nullptr;
+                        if (dbgWater)
+                        {
+                            GPDebugWaterSeg = 1;
+                            LOG_INFO(Graphics, "GPDBG waterseg x {} z {} land {} faces {} verts {} z2 {:.0f} lights {} sect {} spec {:x}", seg->Offset().X(), seg->Offset().Z(), seg->_table.NFaces(), shape->NFaces(), shape->NPos(), z2, lights.Size(), shape->NSections(), static_cast<unsigned>(sec.properties.Special()));
+                        }
                         shape->Draw(&GAnimatorWater, lights, ClipAll, 0, trans, iTrans);
+                        GPDebugWaterSeg = 0;
                     }
                 }
                 else
@@ -1524,7 +1547,11 @@ void Landscape::DrawRect(Scene& scene, const LandBegEnd& bigRect)
         GEngine->EnableNightEye(nightEye);
 
         GroundLayerInfo opaqueLayer;
-        DrawGround(bigRect, scene, opaqueLayer);
+        static const bool noGround = std::getenv("GPDBG_NOGROUND") != nullptr; // (tests: the ground left out)
+        if (!noGround)
+        {
+            DrawGround(bigRect, scene, opaqueLayer);
+        }
     }
 #endif
 

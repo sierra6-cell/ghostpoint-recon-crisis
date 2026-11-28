@@ -2740,7 +2740,19 @@ void Transport::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& trans
         }
         if (!strcmp(type->_simName, "maverickweapon"))
         {
-            if (proxy.id > nMissiles)
+            // (those on a pod shot away gone with it, the rest counted past
+            // them; Helicopter::LoseStoresOf)
+            const unsigned long long lost = LostMissileProxies();
+            if (proxy.id >= 1 && proxy.id <= 64 && (lost & (1ull << (proxy.id - 1))))
+            {
+                continue;
+            }
+            int rank = proxy.id;
+            for (int k = 1; k < proxy.id && k <= 64; k++)
+            {
+                rank -= (lost & (1ull << (k - 1))) ? 1 : 0;
+            }
+            if (rank > nMissiles)
             {
                 continue;
             }
@@ -2790,7 +2802,10 @@ void Transport::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& trans
         LODShapeWithShadow* bomb = bombs ? bombs->_type->_modes[0]->_ammo->_proxyShape.GetRef() : nullptr;
         for (int k = 0; bomb && holder && k < bombs->_ammo && BombStation(k, station); k++)
         {
+            // (the bomb's model, loaded as a proxy's, unreversed: its nose along -z,
+            // so turned about to face forward; Yev 11-27, the Mk 82s faced aft)
             Matrix4 at(MIdentity);
+            at.SetDirectionAndUp(Vector3(0, 0, -1), VUp);
             at.SetPosition(station);
             Matrix4Val pTransform = transform * at;
             const int bombLevel = GScene->LevelFromDistance2(bomb, dist2, pTransform.Scale(), pTransform.Direction(),

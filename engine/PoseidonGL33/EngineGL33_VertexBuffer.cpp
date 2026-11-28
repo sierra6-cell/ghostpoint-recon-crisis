@@ -299,6 +299,7 @@ void EngineGL33::DrawSectionTL(const Shape& sMesh, int beg, int end)
 // Bails on a zero VAO or zero indexCount so a misformed Draw can't
 // crash the GL driver — the I-22 runtime check fires the warning,
 // this path just stays defensive.
+namespace Poseidon { extern int GPDebugWaterSeg; }
 void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
 {
     if (!_glContext)
@@ -354,6 +355,17 @@ void EngineGL33::EmitDraw(const Poseidon::render::frame::Draw& d)
     if (waterBlend)
         Poseidon::render::blend::AlphaBlend();
     FlushPSConstants();
+    if (Poseidon::GPDebugWaterSeg)
+    {
+        GLint live0 = 0, live1 = 0;
+        GL33Bind::ActiveUnit(1);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &live1);
+        GL33Bind::ActiveUnit(0);
+        glGetIntegerv(GL_TEXTURE_BINDING_2D, &live0);
+        const float* w = reinterpret_cast<const float*>(&d.world);
+        LOG_INFO(Graphics, "GPDBG water draw inst {} w {:.1f} {:.1f} {:.1f} / {:.1f} {:.1f} {:.1f} tex0 {} tex1 {} live0 {} live1 {} idx {}", _instCount, w[3], w[7], w[11], w[12], w[13], w[14], d.textures[0].id, d.textures[1].id,
+                 live0, live1, d.indexCount);
+    }
 
     const std::intptr_t offsetBytes = Poseidon::render::frame::ComputeIndexByteOffset(d.indexBegin, sizeof(VertexIndex));
     const bool glassMark = _cockpitPass && BeginGlassMark();

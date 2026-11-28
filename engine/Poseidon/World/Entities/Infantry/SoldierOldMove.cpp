@@ -1053,6 +1053,24 @@ void ProcessSeagullRespawn(Person* person, EntityAI* killer)
 namespace Poseidon
 {
 
+// The player's death camera (scripts\onPlayerKilled.sqs: it brings up the
+// mission's end); with no such script, the end at once.
+void Squad::PlayPlayerKilled(Person* dead, EntityAI* killer)
+{
+    const RString name = "onPlayerKilled.sqs";
+    if (!QIFStreamB::FileExist(RString("scripts\\") + name))
+    {
+        GWorld->EnableEndDialog(true);
+        return;
+    }
+    GWorld->EnableEndDialog(false);
+    GameArrayType arguments;
+    arguments.Add(GameValueExt(dead));
+    arguments.Add(GameValueExt(killer));
+    Script* script = new Script(name, GameValue(arguments));
+    GWorld->StartCameraScript(script);
+}
+
 void Man::KilledBy(EntityAI* owner)
 {
     PoseidonAssert(_brain);
@@ -1116,18 +1134,17 @@ void Man::KilledBy(EntityAI* owner)
                 {
                     GChatList.Clear();
                 }
-                RString name = "onPlayerKilled.sqs";
                 // (no death camera while the squad fights on: the player goes on
-                // in the next soldier, Squad::ContinueAfterDeath)
+                // in the next soldier, Squad::ContinueAfterDeath; it plays after
+                // all should the squad fall before he does)
                 const bool squadFightsOn = GWorld->GetMode() == GModeArcade && Squad::FightsOn();
-                if (!squadFightsOn && QIFStreamB::FileExist(RString("scripts\\") + name))
+                if (squadFightsOn)
                 {
-                    GWorld->EnableEndDialog(false);
-                    GameArrayType arguments;
-                    arguments.Add(GameValueExt(this));
-                    arguments.Add(GameValueExt(owner));
-                    Script* script = new Script(name, GameValue(arguments));
-                    GWorld->StartCameraScript(script);
+                    Squad::NoteDeathUnseen(this, owner);
+                }
+                else
+                {
+                    Squad::PlayPlayerKilled(this, owner);
                 }
             }
             break;

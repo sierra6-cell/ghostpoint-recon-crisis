@@ -123,6 +123,15 @@ bool Man::CastProxyShadow(int level, int index) const
     return true;
 }
 
+LODShapeWithShadow* Man::GogglesShape(const ProxyObject& proxy) const
+{
+    if (LODShapeWithShadow* own = Type()->_nvgShape)
+    {
+        return own;
+    }
+    return proxy.obj ? proxy.obj->GetShape() : nullptr;
+}
+
 bool Man::ShowGoggles(LODShapeWithShadow* shape) const
 {
     const ManType* type = Type();
@@ -168,7 +177,7 @@ Object* Man::GetProxy(LODShapeWithShadow*& shape, int level, Matrix4& transform,
     if (Type()->_nvGogglesProxyIndex[level] == i)
     {
         // night vision: the goggles, if they show
-        if (!ShowGoggles(sShape->Proxy(i).obj ? sShape->Proxy(i).obj->GetShape() : nullptr))
+        if (!ShowGoggles(GogglesShape(sShape->Proxy(i))))
         {
             return nullptr;
         }
@@ -329,7 +338,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         if (Type()->_nvGogglesProxyIndex[level] == i)
         {
             // night vision: the goggles, if they show (not in his own first-person view)
-            if (!_showHead || !ShowGoggles(sShape->Proxy(i).obj ? sShape->Proxy(i).obj->GetShape() : nullptr))
+            if (!_showHead || !ShowGoggles(GogglesShape(sShape->Proxy(i))))
             {
                 continue;
             }
@@ -459,7 +468,7 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
         }
         else if (Type()->_nvGogglesProxyIndex[level] == i)
         {
-            pshape = proxy.obj->GetShape();
+            pshape = GogglesShape(proxy);
         }
 
         if (!pshape)
@@ -735,6 +744,14 @@ void Man::DrawNVOptics()
                     // without the tube's gain (every frame, no second scene pass)
                     const float gain = std::max(GEngine->GetNightVisionTint().G(), 0.01f);
                     GEngine->CaptureNightBackgroundFromFrame(1.0f / gain);
+                }
+                // (each set its own: CfgNVGoggles, ManType::NvgLook)
+                const ManType::NvgLook& look = Type()->_nvgLook;
+                if (look.valid)
+                {
+                    GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, look.aperture, look.aperture + ScopeApertureFade,
+                                                 look.noise, look.warp, look.blur);
+                    return;
                 }
                 GEngine->DrawScopeBackground(0.5f * aspect, 0.5f, ScopeApertureRadius,
                                              ScopeApertureRadius + ScopeApertureFade, gen3 ? 0.12f : 0.45f);
@@ -1012,6 +1029,15 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                     {
                         opticsColor = PackedColor(GEngine->GetNightVisionScreen());
                     }
+                    // A red dot aimed through the goggles (opticsGoggles: the OKP-7, the
+                    // Aimpoint, the reflex): its dot is a light, bright in the tube, not
+                    // lit by the night. The sight's picture drawn as the night lights it,
+                    // then the dot over it as a light of its own, with a little bloom
+                    // (Yev 11-27: the OKP-7's far too dark, the others dim; 11-28 the
+                    // whole picture drawn self-lit made the OKP-7's window rim glow).
+                    const ParamEntry* gogglesSight = nightSight ? nightSight->_parClass->FindEntry("opticsGoggles") : nullptr;
+                    const bool dotInTube = !glowing && gogglesSight && static_cast<int>(*gogglesSight) &&
+                                           GEngine->GetNightVision() && GWorld->IsNightVisionPictureInPicture();
                     if (isBinocular)
                     {
                         const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
@@ -1025,6 +1051,66 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         pictureScale = std::max(muzzle->_opticsZoomMax / GWorld->GetOpticsFov(), 1.0f);
                     }
                     Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing, pictureScale);
+                    // (its own reticle as it shows through the goggles, the gr tool's
+                    // <picture>_nv: the OKP-7's chevron and bars, the Aimpoint's dot;
+                    // found by the picture's name, once)
+                    LODShapeWithShadow* nightReticle = nullptr;
+                    if (dotInTube && oShape)
+                    {
+                        // (kept for the whole run, never destroyed: freeing the shapes at exit,
+                        // after the graphics are gone, crashed)
+                        static auto& nightOf = *new std::map<const LODShape*, Ref<LODShapeWithShadow>>();
+                        auto found = nightOf.find(oShape);
+                        if (found == nightOf.end())
+                        {
+                            Ref<LODShapeWithShadow> night;
+                            std::string name = oShape->Name() ? std::string(oShape->Name()) : std::string();
+                            const size_t dot = name.rfind('.');
+                            if (dot != std::string::npos)
+                            {
+                                name = name.substr(0, dot) + "_nv" + name.substr(dot);
+                                if (QIFStreamB::FileExist(name.c_str()))
+                                {
+                                    night = Shapes.New(name.c_str(), true, false);
+                                    if (night && night->NLevels() > 0)
+                                    {
+                                        night->LevelOpaque(0)->MakeCockpit();
+                                        night->OrSpecial(BestMipmap | NoDropdown);
+                                    }
+                                }
+                            }
+                            found = nightOf.emplace(oShape, night).first;
+                        }
+                        nightReticle = found->second;
+                    }
+                    if (nightReticle)
+                    {
+                        Draw2D(nightReticle, 0, PackedWhite, /*preserveAspect4x3*/ preserve4x3, true, pictureScale);
+                    }
+                    else if (dotInTube)
+                    {
+                        // (the dot at the picture's middle, the point of aim: a bright
+                        // core and a fainter, wider bloom, each a rounded cross of two
+                        // rectangles; white, the tube seeing its brightness only)
+                        Texture* white = GPreloadedTextures.New(TextureWhite);
+                        Draw2DPars pars;
+                        pars.mip = GEngine->TextBank()->UseMipmap(white, 0, 0);
+                        pars.spec = NoZBuf | IsAlpha | IsAlphaFog | ClampU | ClampV;
+                        const float cx = 0.5f * GEngine->Width(), cy = 0.5f * GEngine->Height();
+                        const float core = std::max(2.0f, 0.0045f * GEngine->Height() * pictureScale);
+                        auto blob = [&](float d, float alpha)
+                        {
+                            pars.SetColor(PackedColor(Color(1, 1, 1, alpha)));
+                            Rect2DAbs a, b;
+                            a.x = cx - 0.5f * d, a.y = cy - 0.3f * d, a.w = d, a.h = 0.6f * d;
+                            b.x = cx - 0.3f * d, b.y = cy - 0.5f * d, b.w = 0.6f * d, b.h = d;
+                            GEngine->Draw2D(pars, a);
+                            GEngine->Draw2D(pars, b);
+                        };
+                        blob(core * 3.0f, 0.18f);
+                        blob(core * 1.8f, 0.35f);
+                        blob(core, 1.0f);
+                    }
                     if (pip)
                     {
                         const float aspect = GEngine->Width() / static_cast<float>(GEngine->Height());
@@ -2060,6 +2146,51 @@ void ManType::InitShape()
         }
     }
 
+    // the goggles the class wears in place of the proxy's (nvgModel)
+    _nvgShape = nullptr;
+    _gogglesShape = nullptr;
+    if (const ParamEntry* nvg = par.FindEntry("nvgModel"))
+    {
+        const RStringB name = *nvg;
+        if (name.GetLength() > 0)
+        {
+            _nvgShape = Shapes.New(::GetShapeName(name), false, false);
+        }
+    }
+    // and how they show the night (CfgNVGoggles, by the goggles' model name)
+    _nvgLook = NvgLook();
+    {
+        const ParamEntry* nvg = par.FindEntry("nvgModel");
+        const RStringB name = nvg ? RStringB(*nvg) : RStringB();
+        const ParamEntry* looks = Pars.FindEntry("CfgNVGoggles");
+        // (no set of its own: the West's PVS-7; the Resistance's and anyone
+        // else's the older tubes, as before)
+        const bool own = name.GetLength() > 0;
+        const ParamEntry* look = looks && (own || GetTypicalSide() == TWest)
+                                     ? looks->FindEntry(own ? name : RStringB("nvg_proxy"))
+                                     : nullptr;
+        if (look && look->IsClass())
+        {
+            auto get = [&](const char* key, float& value)
+            {
+                if (const ParamEntry* e = look->FindEntry(key))
+                {
+                    value = static_cast<float>(*e);
+                }
+            };
+            _nvgLook.valid = true;
+            get("aperture", _nvgLook.aperture);
+            get("noise", _nvgLook.noise);
+            get("warp", _nvgLook.warp);
+            get("blur", _nvgLook.blur);
+            get("gain", _nvgLook.gain);
+            if (const ParamEntry* s = look->FindEntry("screen"); s && s->GetSize() == 3)
+            {
+                _nvgLook.screen = Color((*s)[0], (*s)[1], (*s)[2]);
+            }
+        }
+    }
+
     Shape* mem = _shape->MemoryLevel();
     PoseidonAssert(mem);
 
@@ -2227,6 +2358,8 @@ void ManType::DeinitShape()
     _rArmWound.Unload();
     _lLegWound.Unload();
     _rLegWound.Unload();
+    _nvgShape = nullptr;
+    _gogglesShape = nullptr;
 
     MotionType::Unload();
     _moveType = nullptr;

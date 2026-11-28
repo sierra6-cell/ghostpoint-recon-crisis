@@ -44,6 +44,15 @@ class HelicopterType: public TransportType
 		Vector3 min, max;
 	};
 	std::vector<EngineBox> _engineBoxes;
+	// (its sights' boxes, memory "gpc_..sight_gunner", "gpc_..sight_pilot" (the
+	// OH-58's mast sight, the AH-64's TADS and PNVS): a hit in one wears that
+	// sight, Transport::_sightHit 0 and 3; Yev 11-25)
+	struct SightBox
+	{
+		int which;
+		Vector3 min, max;
+	};
+	std::vector<SightBox> _sightBoxes;
 	TurretType _turret;
 
 	AnimationRotation _rotorV; // animate geometry
@@ -116,6 +125,10 @@ class HelicopterType: public TransportType
 class Helicopter: public Transport
 {
 	typedef Transport base;
+	public:
+	// (charred half as dark as a ground vehicle at worst; Yev 11-24)
+	float CharBrightness(float dammage) const override { return 1; } // (no charring on aircraft for now: Yev 11-26)
+
 
 	protected:
 	Ref<Shape> _cargoCockpit;
@@ -129,6 +142,9 @@ class Helicopter: public Transport
 	// (a damaged engine burning: the next flame, s; which engine box)
 	float _engineFireNext = 0;
 	int _engineFireBox = -1;
+	// (an explosive round at or near an engine set it alight, its damage aside;
+	// Yev 11-26)
+	bool _engineFireStarted = false;
 	void SimulateEngineFire(float deltaT);
 
 	// pilot can directly coordinate these parameters
@@ -212,6 +228,12 @@ class Helicopter: public Transport
 	bool EngineLost() const;
 	// a crash it rides out (HeliSurvivableImpact): wrecked, no explosion, its crew hurt
 	void SurviveCrash(float impact);
+	// (struck the ground hard and lived: blades or rotor, then other parts, off; Yev 11-24)
+	void ShedOnImpact(float impact, float rotorTurning);
+	// (a pod or pylon shot away: the missiles on it, or its share of the rockets, gone with it)
+	void LoseStoresOf(size_t piece);
+	unsigned long long _lostMissileProxies = 0;
+	unsigned long long LostMissileProxies() const override { return _lostMissileProxies; }
 	bool _crashLanded = false;
 	// where the last hit came from
 	Vector3 _lastAttacker = VZero;
@@ -247,6 +269,8 @@ class Helicopter: public Transport
 	protected:
 	void WatchForMissiles();
 	void DoDammage(EntityAI* owner, Vector3Par pos, float val, float valRange, RString ammo) override;
+	// (its gunner's screen dark with his sight shot away, the PNVS's with the pilot's)
+	bool PipSightWorks() const override;
 	float MissileLaunchCone() const override;
 	float MissileGuidanceCone() const override;
 	Ref<IWave> _distantRotor;
@@ -264,6 +288,8 @@ class Helicopter: public Transport
 	int InsideLOD( CameraType camType ) const override;
 	void InitVirtual( CameraType camType, float &heading, float &dive, float &fov ) const override;
 	void LimitVirtual( CameraType camType, float &heading, float &dive, float &fov ) const override;
+	// (the zoom keys setting the cockpit view's field, kept when let go; Yev 11-26)
+	bool IsContinuous( CameraType camType ) const override;
 	float TrackingSpeed() const override {return 100;}
 
 	float GetCombatHeight() const override {return 30;}

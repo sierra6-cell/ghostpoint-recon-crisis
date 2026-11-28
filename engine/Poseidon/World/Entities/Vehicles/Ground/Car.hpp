@@ -64,6 +64,12 @@ class CarType: public TankOrCarType
 	AutoArray<int> _beltRoundNumber[2];
 	AnimationSection _beltBox[2];
 	RString _beltWeapon[2];
+	// missiles on rails (the BRDM's 9K31 Strela; Yev 11-25): fired from the
+	// memory's stations "stinger<n>" in turn (none: the gun's muzzle), each its
+	// own selection "missile<n>", gone once fired, its fired rail
+	// "missile_fired<n>" shown then; all back once reloaded
+	AutoArray<Vector3> _missileStations;
+	AutoArray<AnimationSection> _stationMissiles, _stationFired;
 	TurretType _turret;
 	bool _hasTurret;
 
@@ -254,6 +260,8 @@ class Car: public TankOrCar
 	float GetCostTurn( int difDir ) const override;
 
 	bool FireWeapon( int weapon, TargetType *target ) override;
+	// (the slot of its missiles: -1 none)
+	int MissileSlot() const;
 	void FireWeaponEffects(int weapon, const Magazine *magazine,EntityAI *target) override;
 
 	Vector3 GetCameraDirection( CameraType camType ) const override;

@@ -473,6 +473,10 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     const ParamEntry& par = *vehicle->GetType()->_par;
     Camera& camera = *_scene.GetCamera();
     const Matrix4 saved = camera.Transform();
+    // (the main view's own thermal picture, the PNVS's, kept over the screen's
+    // pass: it had been switched off after it; Yev 11-26)
+    const int mainThermal = GEngine->GetThermal();
+    const Color mainScreen = GEngine->GetThermalScreen(), mainGain = GEngine->GetThermalGain();
     // the gunner's sight: its eye (the gunner's optics point, else the pilot's
     // view), along the gunner's weapon
     Shape* memory = vehicle->GetShape()->MemoryLevel();
@@ -754,6 +758,14 @@ void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs
     camera.SetTransform(saved);
     camera.SetPerspectiveForView(GEngine, _drawNear, _scene.GetFogMaxRange(), _drawFov);
     camera.Adjust(GEngine);
+    if (mainThermal && GEngine->GetThermal() != mainThermal)
+    {
+        GEngine->SetThermalGain(mainGain);
+        GEngine->SetThermalScreen(mainScreen);
+        GEngine->SetThermal(mainThermal);
+        GEngine->UpdateEyeAccommodation();
+        _scene.MainLightChanged();
+    }
 }
 
 // A sheet of the island's map, as a period paper map: the sea pale blue,
@@ -1721,11 +1733,36 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 _ihadss = false;
                 _pnvs = false;
             }
+            // (test: GP_TEST_PNVS=<seconds>, the PNVS switched on then, once)
+            static bool pnvsTested = false;
+            if (const char* at = std::getenv("GP_TEST_PNVS");
+                at && ihadssPilot && !pnvsTested && Glob.time.toFloat() > std::atof(at))
+            {
+                pnvsTested = true;
+                TogglePnvs();
+            }
+            // (its PNVS turret shot away: no picture to put on; Yev 11-25)
+            if (const Transport* pnvsOf = dynamic_cast<const Transport*>(flown); pnvsOf && pnvsOf->PilotSightBroken())
+            {
+                _pnvs = false;
+            }
             if (ihadssPilot && input.GetActionToDo(UAOptics))
             {
                 _ihadss = !_ihadss;
                 _camTypeMain = _cameraExternal ? CamExternal : CamInternal;
                 _showMap = false;
+            }
+            // (a jet's pilot, no sight to look through: the optics key locks, as
+            // the lights key does; config pilotSightLockOnOptics, the A-10's and
+            // Su-25's; Yev 11-24)
+            else if (const ParamEntry* lockKey = flown ? flown->GetType()->_par->FindEntry("pilotSightLockOnOptics") : nullptr;
+                     lockKey && static_cast<int>(*lockKey) && flown->PilotUnit() == FocusOn() &&
+                     input.GetActionToDo(UAOptics))
+            {
+                if (Transport* jet = dynamic_cast<Transport*>(const_cast<EntityAI*>(flown)))
+                {
+                    jet->PilotSightLock();
+                }
             }
             else if (input.GetActionToDo(UAOptics))
             {
@@ -1939,14 +1976,19 @@ void World::Simulate(float deltaT, bool& enableDraw)
             // at 1, so more gain would leave what a flare, headlight or street lamp
             // lights no brighter than the rest. The goggles' shader brings the picture
             // back up by the same factor (ScopeWarp's tube gain).
-            const float gain = std::clamp(0.95f / std::max(level, 0.01f), 0.75f, gen3 ? 18.0f : 12.0f) * NightVisionHeadroom;
+            // (his own set's most gain and phosphor, through the goggles: CfgNVGoggles)
+            const Man* wearer = _nvSightOnly ? nullptr : dynamic_cast<const Man*>(person.GetLink());
+            const ManType::NvgLook* look = wearer && wearer->Type()->_nvgLook.valid ? &wearer->Type()->_nvgLook : nullptr;
+            const float maxGain = look ? look->gain : gen3 ? 18.0f : 12.0f;
+            const float gain = std::clamp(0.95f / std::max(level, 0.01f), 0.75f, maxGain) * NightVisionHeadroom;
             GEngine->SetNightVisionTint(Color(gain, gain, gain));
+            GEngine->SetNightVisionScreen(look ? look->screen : gen3 ? Color(0.55f, 1.0f, 0.42f) : Color(0.3f, 1.0f, 0.18f));
         }
         else
         {
             GEngine->SetNightVisionTint(gen3 ? Color(1.3f, 13.0f, 2.4f) : Color(0, 8.0f, 0));
+            GEngine->SetNightVisionScreen(gen3 ? Color(0.55f, 1.0f, 0.42f) : Color(0.3f, 1.0f, 0.18f));
         }
-        GEngine->SetNightVisionScreen(gen3 ? Color(0.55f, 1.0f, 0.42f) : Color(0.3f, 1.0f, 0.18f));
         // FLIR: through a vehicle's thermal sight (config thermalOptics, its
         // screen thermalColor[]), the night vision key going off, white hot,
         // black hot. Lit the same day or night (the gain), drawn in grey.
@@ -1969,10 +2011,19 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 if (const ParamEntry* own = par->FindEntry("commanderThermal"); own && !static_cast<int>(*own))
                     _thermalAvailable = false;
             }
+            // (his sight shot away, the OH-58's mast sight, the AH-64's TADS: no
+            // thermal picture either; Yev 11-25)
+            if (gasOf && person && gasOf->SightDestroyed(person))
+            {
+                _thermalAvailable = false;
+            }
             if (const char* forced = std::getenv("GP_TEST_THERMAL"))
             {
                 _thermalMode = std::atoi(forced); // (tests: the mode, not the key)
             }
+            // (the AH-64's pilot's PNVS: its picture in its box on his helmet's sight
+            // only, not his whole view; Yev 11-27)
+            const bool pnvsView = false;
             const int thermal = _thermalAvailable ? _thermalMode : 0;
             if (thermal)
             {
@@ -1983,7 +2034,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 const float gain = std::clamp(0.55f / std::max(level, 0.01f), 0.3f, 20.0f);
                 GEngine->SetThermalGain(Color(gain, gain, gain));
                 Color screen(1, 1, 1);
-                if (const ParamEntry* color = par->FindEntry("thermalColor"); color && color->GetSize() >= 3)
+                if (const ParamEntry* color = par->FindEntry(pnvsView ? "pipThermalColor" : "thermalColor");
+                    color && color->GetSize() >= 3)
                 {
                     screen = Color((*color)[0], (*color)[1], (*color)[2]);
                 }
@@ -2933,14 +2985,35 @@ void World::Simulate(float deltaT, bool& enableDraw)
                 {
                     _pnvsLast = -1;
                 }
-                if (!vehicle->ScreensPowered() || !vehicle->PipSightWorks())
+                // (the A-10's Maverick screen, pipScreenMissilesOnly: on only with its
+                // Mavericks selected and some left; Yev 11-26)
+                bool missileScreen = true;
+                if (const ParamEntry* only = vehicle->GetType()->_par->FindEntry("pipScreenMissilesOnly");
+                    only && static_cast<int>(*only))
+                {
+                    const int w = vehicle->SelectedWeapon();
+                    const WeaponModeType* mode = w >= 0 && w < vehicle->NMagazineSlots() ? vehicle->GetWeaponMode(w) : nullptr;
+                    const Magazine* mag = w >= 0 && w < vehicle->NMagazineSlots() ? vehicle->GetMagazineSlot(w)._magazine.GetRef()
+                                                                                   : nullptr;
+                    missileScreen = mode && mode->_ammo && mode->_ammo->_simulation == AmmoShotMissile &&
+                                    mode->_ammo->maxControlRange >= 10 && mag && mag->_ammo > 0;
+                }
+                // (the PNVS's picture first, kept apart for the box on his helmet's
+                // sight, Transport::DrawIhadss; the screen then the gunner's TADS:
+                // Yev 11-26 and 11-27, not his whole view thermal)
+                if (pnvs && vehicle->ScreensPowered())
+                {
+                    DrawPipScreen(camInsideVehicle, vehicle, true);
+                    GEngine->KeepPip();
+                }
+                if (!vehicle->ScreensPowered() || !vehicle->PipSightWorks() || !missileScreen)
                 {
                     GEngine->BlankPip(); // (dark till its power is on; its sight shot away)
                 }
                 else if (pnvs || now - _pipLastDrawn >= 1.0f / rate - 0.002f || now < _pipLastDrawn)
                 {
                     _pipLastDrawn = now;
-                    DrawPipScreen(camInsideVehicle, vehicle, pnvs);
+                    DrawPipScreen(camInsideVehicle, vehicle, false);
                 }
             }
             GEngine->SetPipScreen(show ? _pipScreenTexture.GetRef() : nullptr);

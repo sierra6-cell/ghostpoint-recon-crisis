@@ -1789,6 +1789,10 @@ void Scene::DrawObjectsAndShadowsPass2()
             // a clear moonlit night casts moon shadows (the main light is then the moon)
             sunFactor = floatMax(sunFactor, _mainLight->MoonLevel() * 0.85f);
             sunFactor = floatMax(0.0f, floatMin(1.0f, sunFactor));
+            if (std::getenv("GPDBG_NOSHADOWMAP")) // (tests: the shadow maps' darkness off)
+            {
+                sunFactor = 0;
+            }
             GEngine->SetShadowMapSunFactor(sunFactor);
             // (in rain, or while the world is still wet, the casters also make the rain's cover map)
             const bool rainCover = GEngine->WantRainCover();
@@ -1973,6 +1977,11 @@ void Scene::DrawVolumeLight(LODShapeWithShadow* shape, PackedColor color, const 
 
 void Scene::DrawExShadow(SortObject* oi)
 {
+    static const bool noShadow = std::getenv("GPDBG_NOSHADOW") != nullptr; // (tests: no shadows)
+    if (noShadow)
+    {
+        return;
+    }
     // calculate position of the shadow of the object top
     Object* obj = oi->object;
     if (!obj)

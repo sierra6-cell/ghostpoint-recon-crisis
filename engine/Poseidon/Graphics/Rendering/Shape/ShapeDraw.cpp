@@ -108,6 +108,7 @@ static float SectionHeatOf(const Texture* texture)
     return f;
 }
 
+extern int GPDebugWaterSeg; // (LandscapeRender.cpp, tests)
 void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags clip, int spec,
                  const Matrix4& transform, const Matrix4& invTransform)
 {
@@ -118,6 +119,19 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
     Engine* engine = GEngine;
 
     bool tlAble = ((spec & OnSurface) == 0 || engine->GetTLOnSurface()) && (clip & ClipUser0) == 0;
+    if (GPDebugWaterSeg)
+    {
+        // (tests: how a sea segment is drawn: which path, which pass, its sections' alpha class)
+        for (int i = 0; i < NSections(); i++)
+        {
+            const ShapeSection& sec = GetSection(i);
+            Texture* tex = sec.properties.GetTexture();
+            LOG_INFO(Graphics, "GPDBG waterdraw tl {} buf {} filter {} sect {} tex {} alpha {} special {:x}",
+                     engine->GetTL() && EnableHWTLState && tlAble, _buffer ? 1 : 0, static_cast<int>(GSectionFilter), i,
+                     tex ? static_cast<const char*>(tex->GetName()) : "-", tex ? static_cast<int>(tex->GetAlphaClass()) : -1,
+                     static_cast<unsigned>(sec.properties.Special()));
+        }
+    }
 
     if (engine->GetTL() && EnableHWTLState && tlAble && _buffer)
     {

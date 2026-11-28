@@ -693,18 +693,24 @@ void CarlGustav(Picture& p, const IronSightOptions& o)
 
 void Fagot(Picture& p, const IronSightOptions& o)
 {
-    // 9Sh119 10x: a guidance cross with a mil scale; the missile flies to where
-    // the cross is held.
+    // 9Sh119(M1) 10x, its 5 degree field: a fine crosshair across the field, the
+    // aiming mark a small cross in a circle at its middle (held on the target's
+    // middle till the missile strikes), and the range finder's marks below it on
+    // the right: a tank 2.3 m tall between the line and the mark at 500, 1000,
+    // 1500, 2000 m (as published: no drawing of the real one; Yev 11-25)
     const float t = 0.08f;
-    std::vector<Sdf> r = {Line(-60, 0, -1, 0, t), Line(1, 0, 60, 0, t), Line(0, -60, 0, -1, t), Line(0, 1, 0, 8, t)};
-    for (int i = 1; i <= 8; i++)
+    std::vector<Sdf> r = {Line(-60, 0, -3.2f, 0, t), Line(3.2f, 0, 60, 0, t), Line(0, -60, 0, -3.2f, t),
+                          Line(0, 3.2f, 0, 60, t),   Ring(0, 0, 2.6f, 0.12f),   Line(-1.2f, 0, 1.2f, 0, t),
+                          Line(0, -1.2f, 0, 1.2f, t)};
+    for (const float range : {500.0f, 1000.0f, 1500.0f, 2000.0f})
     {
-        float x = i * 2.5f, h = i % 2 ? 0.35f : 0.7f;
-        r.push_back(Line(-x, -h, -x, h, t));
-        r.push_back(Line(x, -h, x, h, t));
-        r.push_back(Line(-h, -x, h, -x, t));
+        const float h = 2300.0f / range, x = 7.5f + range / 500.0f * 3.0f; // (mils)
+        r.push_back(Line(x, 0, x, -h, t));
+        r.push_back(Line(x - 0.6f, -h, x + 0.6f, -h, t));
+        r.push_back(Text(Hundreds(range), x - 1.0f, -h - 2.4f, 1.8f, 0.22f));
     }
-    p.Add(Union(r), Ink);
+    // (lit, amber: Yev 11-26)
+    p.Add(Union(r), Tritium);
     ScopeField(p, o);
 }
 
