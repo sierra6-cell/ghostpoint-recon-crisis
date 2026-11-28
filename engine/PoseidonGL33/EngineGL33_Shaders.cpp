@@ -1044,7 +1044,7 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     // waves and fading with depth (red goes first, so it turns teal)
     if (skyRefr.x > 0.5) {
         float d = 4.0 * (1.0 - shallow);
-        vec2 suv = (gl_FragCoord.xy - skyScreen.zw) * skyScreen.xy + n.xz * 0.07 * clamp(d * 1.5, 0.0, 1.0) * (1.0 - far);
+        vec2 suv = (gl_FragCoord.xy - skyScreen.zw) * skyScreen.xy + n.xz * ((GP_WETCUT & 4194304) != 0 ? 0.0 : 0.07) * clamp(d * 1.5, 0.0, 1.0) * (1.0 - far);
         vec3 refr = texture(waterRefr, suv).rgb;
         vec3 trans = exp(-d * vec3(0.85, 0.32, 0.26)) * (1.0 - smoothstep(1.3, 2.6, d));
         body = mix(body, refr * vec3(0.86, 1.0, 0.97), trans);
@@ -1664,6 +1664,8 @@ void main() {
     // fades out by 150 m (ground 60 m): far off it only streaks and blotches
     float bumpFade = bumpCtl.w > 1.0 ? bumpCtl.w : 150.0; // (ground 60 m, else 150 m)
     float bumpK = bumpCtl.x * clamp((bumpFade - length(vWorldRel)) / (bumpFade * 0.667), 0.0, 1.0);
+    bool underSea = vWorldRel.y + skyCam.x < skyCam.w - 0.05;
+    if ((GP_WETCUT & 1048576) != 0 && underSea) bumpK = 0.0; // (test: no relief on the sea floor)
     if (bumpK > 0.0 && (dot(vSunCol, vSunCol) > 0.0 || skyRain.x > 0.02)) { // (wet ground shows its relief under a grey sky too)
         vec2 tsz = vec2(textureSize(tex0, 0));
         vec2 dxT = bumpDx * tsz, dyT = bumpDy * tsz;
@@ -1730,7 +1732,7 @@ void main() {
     vec4 t1 = texture(tex1, vUV1);
     vec4 r0 = lc * t0;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
-    r0.rgb *= t1.a * 2.0;
+    r0.rgb *= ((GP_WETCUT & 2097152) != 0 && underSea) ? 1.0 : t1.a * 2.0; // (test: no detail texture on the sea floor)
     if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m)
     r0.rgb += vSpecColor.rgb * sunVis; // (its alpha: the FLIR's hot spots)
@@ -2382,12 +2384,22 @@ void GpUpdateWetness(float rain, float sunNow, float gameTime)
     }
     float dt = g.lastTime < 0 ? -1.0f : gameTime - g.lastTime;
     g.lastTime = gameTime;
+    static float startTime = -1;
     if (dt < 0 || dt > 600)
+        startTime = gameTime;
+    // (a mission starting, or time skipped: as wet as the rain has made it by
+    // now, with its puddles already full. The weather only reaches its rain
+    // over the first seconds, so for the first two minutes the ground keeps
+    // up with whatever rain has arrived, rather than starting to wet from dry)
+    if (startTime >= 0 && gameTime - startTime < 120.0f)
     {
-        // (a mission starting, or time skipped: as wet as the rain has made it by now)
-        g.wet = g.rainNow > 0.15f ? std::min(1.0f, g.rainNow * 1.5f) : 0.0f;
-        g.puddles = g.rainNow > 0.4f ? g.rainNow : 0.0f;
-        g.walls = g.wet;
+        const float wetNow = g.rainNow > 0.1f ? std::min(1.0f, g.rainNow * 1.6f) : 0.0f;
+        const float puddlesNow = std::clamp((g.rainNow - 0.2f) * 1.4f, 0.0f, 1.0f);
+        if (dt < 0 || dt > 600)
+            g.wet = g.puddles = 0;
+        g.wet = std::max(g.wet, wetNow);
+        g.puddles = std::max(g.puddles, puddlesNow);
+        g.walls = std::max(g.walls, g.wet);
         return;
     }
     const float wetTarget = std::min(1.0f, g.rainNow * 1.6f);
