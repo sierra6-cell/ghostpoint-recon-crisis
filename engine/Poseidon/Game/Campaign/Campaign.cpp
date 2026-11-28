@@ -11567,7 +11567,7 @@ _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText [format ["%1. The landing force comes ashore.", gpcuttext], "PLAIN DOWN"]
 ~12
-_c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
 _c camCommit 8
 ~8
 titleCut ["", "BLACK OUT", 1]
@@ -11618,7 +11618,7 @@ _c camSetTarget [_bx, _bz, 0]
 _c camCommit 0
 titleCut ["", "BLACK IN", 1]
 titleText [format ["Hour 12. Our base of operations at %1.", gpcuttext], "PLAIN DOWN"]
-_c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
 _c camCommit 14
 ~14
 )" << CutsceneClose;
@@ -11641,7 +11641,7 @@ _c camSetTarget [_bx, _bz, 1]
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText [gpcuttext, "PLAIN DOWN"]
-_c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
 _c camCommit 14
 ~14
 )" << CutsceneClose;
@@ -11677,7 +11677,7 @@ _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText [gpcuttext, "PLAIN DOWN"]
 ~10
-_c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
+?gpcutg13: _c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
 _c camCommit 10
 ~10
 ?gpcutn == 1: _lead land "LAND"
@@ -11712,7 +11712,7 @@ titleCut ["", "BLACK IN", 2]
 titleText [gpcuttext, "PLAIN DOWN"]
 ~6
 _c camSetTarget _lead
-_c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
+?gpcutg13: _c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
 _c camCommit 10
 ~11
 )" << CutsceneClose;
@@ -11800,7 +11800,7 @@ _c camSetTarget [_bx, _bz, 5]
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText [gpcuttext, "PLAIN DOWN"]
-_c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
 _c camCommit 14
 ~14
 )" << CutsceneClose;
@@ -11828,7 +11828,7 @@ _c camSetTarget gpcutg
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText ["General Guba, taken alive, is flown out under guard.", "PLAIN DOWN"]
-_c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
 _c camCommit 14
 ~14
 goto "end"
@@ -11840,7 +11840,7 @@ _c camSetTarget [_bx, _bz, 0]
 _c camCommit 0
 titleCut ["", "BLACK IN", 2]
 titleText ["General Guba is dead. The East has lost its commander.", "PLAIN DOWN"]
-_c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+?gpcutg32: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
 _c camCommit 14
 ~14
 #end
@@ -11870,7 +11870,7 @@ _c camCommit 0
 titleCut ["", "BLACK IN", 3]
 titleText [gpcuttext, "PLAIN DOWN"]
 ~8
-_c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h + 60]
+?gpcutg31: _c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h + 60]
 _c camCommit 16
 ~8
 titleText [gpcutepilogue, "PLAIN DOWN"]
@@ -11898,11 +11898,78 @@ titleText [gpcutepilogue, "PLAIN DOWN"]
 )" << CutsceneClose;
 }
 
-// A cutscene camera's place looking at `target`: from `bearing` (degrees),
-// `dist` m out and `height` m up, clear of buildings and trees round it, and
-// seeing the target over the ground between (no hill in the way); else the
-// next bearings round, 20 degrees at a time, either way; else higher up
-// (Yev 11-28: the camera never clipping or blocked).
+// The cutscene cameras (Yev 11-28: the camera never clipping, what it films
+// never blocked).
+//
+// Whether a camera at `p`, `camY` (above sea level), is clear: no object
+// within 10 m of it whose top reaches its height (a building, a tree: it
+// would be inside it), and it sees `target` (2 m up) over the ground and
+// over every object between (but those right by the target, part of what is
+// filmed).
+bool CameraClear(Pos p, float camY, Pos target)
+{
+    if (!GLandscape)
+    {
+        return true;
+    }
+    if (camY < GLandscape->SurfaceY(p.x, p.z) + 1.5f)
+    {
+        return false; // (in the ground)
+    }
+    const float targetY = GLandscape->SurfaceY(target.x, target.z) + 2;
+    for (int i = 1; i < 16; i++)
+    {
+        const float t = i / 16.f;
+        const float x = p.x + (target.x - p.x) * t, z = p.z + (target.z - p.z) * t;
+        if (GLandscape->SurfaceY(x, z) + 1.5f >= camY + (targetY - camY) * t)
+        {
+            return false; // (a hill in the way)
+        }
+    }
+    const float lineLen = std::max(1.f, Distance(p, target));
+    const float grid = LandGrid;
+    const float x0 = std::min(p.x, target.x) - 15, x1 = std::max(p.x, target.x) + 15;
+    const float z0 = std::min(p.z, target.z) - 15, z1 = std::max(p.z, target.z) + 15;
+    for (int cz = std::max(0, int(z0 / grid)); cz <= std::min(LandRange - 1, int(z1 / grid)); cz++)
+    {
+        for (int cx = std::max(0, int(x0 / grid)); cx <= std::min(LandRange - 1, int(x1 / grid)); cx++)
+        {
+            const ObjectList& list = GLandscape->GetObjects(cz, cx);
+            for (int o = 0; o < list.Size(); o++)
+            {
+                const Object* obj = list[o];
+                if (!obj || obj->GetType() != Primary || !obj->GetShape())
+                {
+                    continue;
+                }
+                const Pos q = ToPos(obj->Position());
+                const float radius = obj->GetShape()->BoundingSphere();
+                const float top = obj->Position().Y() + obj->GetShape()->Max().Y();
+                // (round the camera: inside it)
+                if (Distance(q, p) < 10 + radius * 0.5f && top > camY - 2)
+                {
+                    return false;
+                }
+                // (on the line of sight)
+                const float t = ((q.x - p.x) * (target.x - p.x) + (q.z - p.z) * (target.z - p.z)) / (lineLen * lineLen);
+                if (t <= 0 || t >= 1 || Distance(q, target) < 12)
+                {
+                    continue;
+                }
+                const Pos on{p.x + (target.x - p.x) * t, p.z + (target.z - p.z) * t};
+                if (Distance(q, on) < radius && top > camY + (targetY - camY) * t)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// A camera's place looking at `target`: from `bearing` (degrees), `dist` m
+// out and `height` m up, clear (CameraClear); else the next bearings round,
+// 20 degrees at a time, either way; else from well above.
 Pos CameraSpot(Pos target, float bearing, float dist, float height, float& outHeight)
 {
     outHeight = height;
@@ -11910,66 +11977,44 @@ Pos CameraSpot(Pos target, float bearing, float dist, float height, float& outHe
     {
         return {target.x - dist, target.z - dist};
     }
-    const float targetY = GLandscape->SurfaceY(target.x, target.z) + 2;
-    for (int k = 0; k < 18; k++)
+    for (float up : {height, height + 15, height + 40})
     {
-        const float b = (bearing + (k % 2 ? 1.f : -1.f) * 20.f * float((k + 1) / 2)) / 57.29578f;
-        const Pos p{target.x + dist * std::sin(b), target.z + dist * std::cos(b)};
-        if (!ClearOfObjects(p, 10))
+        for (int k = 0; k < 18; k++)
         {
-            continue;
-        }
-        const float camY = GLandscape->SurfaceY(p.x, p.z) + height;
-        bool seen = true;
-        for (int i = 1; i < 16 && seen; i++)
-        {
-            const float t = i / 16.f;
-            const float x = p.x + (target.x - p.x) * t, z = p.z + (target.z - p.z) * t;
-            seen = GLandscape->SurfaceY(x, z) + 1.5f < camY + (targetY - camY) * t;
-        }
-        // nor a building or a tree standing in the line of sight: any object
-        // (but those right by the target, part of what is filmed) whose top
-        // reaches the line where it passes over it
-        if (seen)
-        {
-            const float lineLen = std::max(1.f, Distance(p, target));
-            const float grid = LandGrid;
-            const float x0 = std::min(p.x, target.x) - 15, x1 = std::max(p.x, target.x) + 15;
-            const float z0 = std::min(p.z, target.z) - 15, z1 = std::max(p.z, target.z) + 15;
-            for (int cz = std::max(0, int(z0 / grid)); seen && cz <= std::min(LandRange - 1, int(z1 / grid)); cz++)
+            const float b = (bearing + (k % 2 ? 1.f : -1.f) * 20.f * float((k + 1) / 2)) / 57.29578f;
+            const Pos p{target.x + dist * std::sin(b), target.z + dist * std::cos(b)};
+            if (CameraClear(p, GLandscape->SurfaceY(p.x, p.z) + up, target))
             {
-                for (int cx = std::max(0, int(x0 / grid)); seen && cx <= std::min(LandRange - 1, int(x1 / grid)); cx++)
-                {
-                    const ObjectList& list = GLandscape->GetObjects(cz, cx);
-                    for (int o = 0; seen && o < list.Size(); o++)
-                    {
-                        const Object* obj = list[o];
-                        if (!obj || obj->GetType() != Primary || !obj->GetShape())
-                        {
-                            continue;
-                        }
-                        const Pos q = ToPos(obj->Position());
-                        // (where along the line it is, and how far off it)
-                        const float t = ((q.x - p.x) * (target.x - p.x) + (q.z - p.z) * (target.z - p.z)) / (lineLen * lineLen);
-                        if (t <= 0 || t >= 1 || Distance(q, target) < 12)
-                        {
-                            continue;
-                        }
-                        const Pos on{p.x + (target.x - p.x) * t, p.z + (target.z - p.z) * t};
-                        const float radius = obj->GetShape()->BoundingSphere();
-                        const float top = obj->Position().Y() + obj->GetShape()->Max().Y();
-                        seen = !(Distance(q, on) < radius && top > camY + (targetY - camY) * t);
-                    }
-                }
+                outHeight = up;
+                return p;
             }
         }
-        if (seen)
+    }
+    outHeight = height + 80; // (nothing clear: from high above)
+    return {target.x + dist * std::sin(bearing / 57.29578f), target.z + dist * std::cos(bearing / 57.29578f)};
+}
+
+// Whether the camera can glide from `a` (`ha` m up) to `b` (`hb` m up)
+// looking at `target`: every point of the way (every 4 m, 6 at least) clear
+// (CameraClear). Not: the script holds the first shot still instead.
+bool CameraGlideClear(Pos a, float ha, Pos b, float hb, Pos target)
+{
+    if (!GLandscape)
+    {
+        return true;
+    }
+    const float ya = GLandscape->SurfaceY(a.x, a.z) + ha, yb = GLandscape->SurfaceY(b.x, b.z) + hb;
+    const int steps = std::max(6, int(Distance(a, b) / 4));
+    for (int i = 1; i < steps; i++)
+    {
+        const float t = float(i) / steps;
+        const Pos p{a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t};
+        if (!CameraClear(p, ya + (yb - ya) * t, target))
         {
-            return p;
+            return false;
         }
     }
-    outHeight = height + 40; // (nothing clear: from well above)
-    return {target.x + dist * std::sin(bearing / 57.29578f), target.z + dist * std::cos(bearing / 57.29578f)};
+    return true;
 }
 
 // One cutscene begun: its script's values, its music and radio call.
@@ -12106,6 +12151,10 @@ void StartCutscene(const Cutscene& c)
         c1 = CameraSpot(c.at, toward + 180, 12, 3, h1); // (just behind our men, looking out)
     }
     const float facing = std::atan2(c.at.x - c.pos.x, c.at.z - c.pos.z) * 57.29578f;
+    // (and whether each glide the scripts make between them stays clear all the
+    // way: else that shot is held still)
+    const bool g12 = CameraGlideClear(c1, h1, c2, h2, c.pos), g13 = CameraGlideClear(c1, h1, c3, h3, c.pos),
+               g32 = CameraGlideClear(c3, h3, c2, h2, c.pos), g31 = CameraGlideClear(c3, h3, c1, h1 + 60, c.pos);
     // an epilogue's line (the ending)
     std::string epilogue;
     if (c.kind == CutsceneKind::Ending)
@@ -12135,6 +12184,8 @@ void StartCutscene(const Cutscene& c)
          "; gpcutc1x = " + Num(c1.x) + "; gpcutc1z = " + Num(c1.z) + "; gpcutc1h = " + Num(h1) +
          "; gpcutc2x = " + Num(c2.x) + "; gpcutc2z = " + Num(c2.z) + "; gpcutc2h = " + Num(h2) +
          "; gpcutc3x = " + Num(c3.x) + "; gpcutc3z = " + Num(c3.z) + "; gpcutc3h = " + Num(h3) +
+         "; gpcutg12 = " + (g12 ? "true" : "false") + "; gpcutg13 = " + (g13 ? "true" : "false") +
+         "; gpcutg32 = " + (g32 ? "true" : "false") + "; gpcutg31 = " + (g31 ? "true" : "false") +
          "; [] exec \"" + script + "\"");
     RadioHq(radio);
     LOG_INFO(Mission, "Campaign: cutscene {} ({})", script, text);
