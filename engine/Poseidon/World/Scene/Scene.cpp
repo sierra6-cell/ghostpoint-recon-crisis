@@ -8,6 +8,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <cmath>
+#include <cstdlib>
 #include <Poseidon/Foundation/Common/FltOpts.hpp>
 #include <Poseidon/Foundation/Containers/BankArray.hpp>
 #include <Poseidon/Foundation/Containers/StaticArray.hpp>
@@ -490,12 +491,53 @@ void Scene::SelectActiveLights(Object* dimmed)
     }
 
     // we need to know the strongest light source
-    QSort(_aLights.Data(), _aLights.Size(), CmpALight);
-    if (_aLights.Size() > ENGINE_CONFIG.maxLights)
+    // (the strongest by brightness over distance squared; those used last
+    // frame count half as strong again, so two lamps near the cut don't trade
+    // places every frame as the head turns and bobs, each going out for a
+    // frame: its pool of light, its glints and its reflection in a wet road
+    // flickered. Pointers from last frame are only compared, never followed.)
+    static std::vector<const Light*> s_lastUsed;
+    const int maxLights = std::max(ENGINE_CONFIG.maxLights, 24);
+    if (_aLights.Size() > maxLights)
     {
+        std::vector<std::pair<float, Light*>> keyed;
+        keyed.reserve(_aLights.Size());
+        for (int i = 0; i < _aLights.Size(); i++)
+        {
+            Light* light = _aLights[i];
+            const float d2 = std::max(light->Position().Distance2(camPos), 1.0f);
+            const bool was = std::find(s_lastUsed.begin(), s_lastUsed.end(), light) != s_lastUsed.end();
+            keyed.emplace_back(light->SortBrightness() / d2 * (was ? 1.5f : 1.0f), light);
+        }
+        std::stable_sort(keyed.begin(), keyed.end(), [](const auto& a, const auto& b) { return a.first > b.first; });
+        for (int i = 0; i < _aLights.Size(); i++)
+            _aLights[i] = keyed[i].second;
         // use only strongest lights
-        _aLights.Resize(ENGINE_CONFIG.maxLights);
+        _aLights.Resize(maxLights);
     }
+    else
+    {
+        QSort(_aLights.Data(), _aLights.Size(), CmpALight);
+    }
+    // GPDBG_LIGHTS: log each frame a light was used last frame and not now
+    static const bool dbg = std::getenv("GPDBG_LIGHTS") != nullptr;
+    if (dbg)
+    {
+        int dropped = 0;
+        for (const Light* l : s_lastUsed)
+        {
+            bool still = false;
+            for (int i = 0; i < _aLights.Size() && !still; i++)
+                still = _aLights[i] == l;
+            dropped += still ? 0 : 1;
+        }
+        if (dropped > 0)
+            LOG_INFO(Graphics, "lights: {} dropped from the active set ({} active of {} on)", dropped, _aLights.Size(),
+                     _lights.Size());
+    }
+    s_lastUsed.clear();
+    for (int i = 0; i < _aLights.Size(); i++)
+        s_lastUsed.push_back(_aLights[i]);
 }
 
 void Scene::MainLightChanged()
