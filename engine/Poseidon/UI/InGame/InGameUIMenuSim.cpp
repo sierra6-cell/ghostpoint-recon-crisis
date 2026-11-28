@@ -1817,7 +1817,8 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
         }
         else if (person->IsNVEnabled())
         {
-            person->SetNVWanted(!person->IsNVWanted());
+            // (behind a fade to black and back: World::StartNvSwitch)
+            GWorld->StartNvSwitch(person, !person->IsNVWanted());
         }
     }
 }

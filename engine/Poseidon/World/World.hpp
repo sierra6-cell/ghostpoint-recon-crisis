@@ -616,6 +616,16 @@ class World
         _ihadss = _ihadss || _pnvs;
     }
     bool PnvsOn() const { return _pnvs && _ihadssPilot; }
+    // The goggles put on or taken off behind a short fade to black and back,
+    // the switch made in the dark (the picture flashed bright for a frame or
+    // two as the eye's gain changed; Yev 11-28): StartNvSwitch begins it,
+    // UpdateNvSwitch makes the switch, NvSwitchDarkness how dark it is now.
+    float _nvSwitchAt = -1;
+    bool _nvSwitchTo = false, _nvSwitchMade = false;
+    OLink<Person> _nvSwitchWho;
+    void StartNvSwitch(Person* who, bool on);
+    void UpdateNvSwitch();
+    float NvSwitchDarkness() const;
     Texture* PipTexture() const { return _pipScreenTexture.GetRef(); }
     bool IsNightVisionPictureInPicture() const { return _nvPip; }
     // the naked-eye night round the goggles made from the goggles' own frame

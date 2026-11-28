@@ -5718,7 +5718,7 @@ void Transport::DrawFireControl()
     } roundDigits(Type()->_fireControl);
     // the AH-64's pilot's helmet sight on (the optics key: World::IhadssOn)
     if ((GWorld->IhadssOn() || GWorld->PnvsOn()) && GWorld->GetCameraType() == CamInternal && GWorld->CameraOn() == this && GScene &&
-        GScene->GetCamera() && GWorld->FocusOn() && GWorld->FocusOn()->GetPerson() == _driver)
+        GScene->GetCamera() && GWorld->FocusOn() && (GWorld->FocusOn()->GetPerson() == _driver || GWorld->FocusOn()->GetPerson() == _gunner))
     {
         DrawIhadss();
     }

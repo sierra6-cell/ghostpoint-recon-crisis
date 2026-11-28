@@ -6051,6 +6051,77 @@ void ToneDownNogovaForests(const fs::path& addon, const fs::path& data3d, const 
     }
     std::cout << "Forest blocks: " << toned << " Nogova textures toned down to the stock forests' colour" << std::endl;
 }
+// A vehicle built from a blend without its lamps' selections (the BRDMs):
+// the lit lamps' faces, found by their textures (car_light_flare: the
+// headlights, left or right of the middle; a red light: the tail lights) put
+// in the engine's light selections ("l svetlo", "p svetlo", "zadni svetlo"),
+// hidden while the lights are off (CfgModels sections). Yev 11-28: they shone
+// with the lights off. Returns how many faces it took.
+int SelectLampsByTexture(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    int taken = 0;
+    for (auto& lod : lods)
+    {
+        const char* names[3] = {"l svetlo", "p svetlo", "zadni svetlo"};
+        std::vector<MLOD::WriterSelection> sels(3);
+        bool any = false;
+        for (int k = 0; k < 3; k++)
+        {
+            sels[k].name = names[k];
+            sels[k].pointWeights.assign(lod.points.size(), 0.0f);
+            sels[k].faces.assign(lod.faces.size(), false);
+        }
+        for (size_t f = 0; f < lod.faces.size(); f++)
+        {
+            const std::string tex = Lower(lod.faces[f].texture);
+            const bool head = tex.find("light_flare") != std::string::npos;
+            const bool tail = tex.find("redlight") != std::string::npos;
+            if ((!head && !tail) || lod.faces[f].vertices.empty())
+            {
+                continue;
+            }
+            float x = 0;
+            for (const auto& v : lod.faces[f].vertices)
+            {
+                x += lod.points[v.point].x;
+            }
+            const int k = tail ? 2 : x < 0 ? 0 : 1;
+            sels[k].faces[f] = true;
+            for (const auto& v : lod.faces[f].vertices)
+            {
+                sels[k].pointWeights[v.point] = 1;
+            }
+            any = true;
+            taken++;
+        }
+        if (!any)
+        {
+            continue;
+        }
+        for (auto& s : sels)
+        {
+            // (added to one of the same name, if the model has it)
+            auto same = std::find_if(lod.selections.begin(), lod.selections.end(),
+                                     [&](const MLOD::WriterSelection& e) { return Lower(e.name) == s.name; });
+            if (same == lod.selections.end())
+            {
+                lod.selections.push_back(s);
+                continue;
+            }
+            for (size_t f = 0; f < s.faces.size() && f < same->faces.size(); f++)
+            {
+                same->faces[f] = same->faces[f] || s.faces[f];
+            }
+            for (size_t p = 0; p < s.pointWeights.size() && p < same->pointWeights.size(); p++)
+            {
+                same->pointWeights[p] = std::max(same->pointWeights[p], s.pointWeights[p]);
+            }
+        }
+    }
+    return taken;
+}
+
 // The maker's logo (data\bis_klan) off a vehicle we built or edited: its faces
 // dropped, every LOD
 void DropMakerLogo(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods)
@@ -12100,6 +12171,7 @@ bool BuildBrdm(const fs::path& cwaDir, const fs::path& data3d, const fs::path& s
         lod.faces = kept;
     }
     DropMakerLogo(out);
+    std::cout << outName << ": " << SelectLampsByTexture(out) << " lamp faces in the light selections" << std::endl;
     const auto bytes = MLOD::WriteMlod(out);
     std::ofstream(data3d / (std::string(outName) + ".p3d"), std::ios::binary | std::ios::trunc)
         .write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
@@ -18194,7 +18266,7 @@ const std::vector<AttachmentSlot> RifleSlots = {
       {"g", "M203", {"att_ub_m203"}},
       // (special forces only)
       {"k", "MasterKey", {"att_ub_masterkey", "att_ob_heatshield"}, nullptr, "BlackOps"}}},
-    {"Rail", {{"", "None", {"att_leftbarrel_heatshield"}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
+    {"Rail", {{"", "None", {"att_leftbarrel_heatshield", "att_leftbarrel_shield"}}, {"l", "PEQ-2", {"att_leftbarrel_peq"}}}},
     {"Magazine", {{"", "Single", {"magazine_stanag"}}, {"d", "Double", {"magazine_doublemag"}}}}};
 // The scoped rifles and the M240 (the user's M24, SR-25, M82A1 and M240
 // .blends): their own sights or an ACOG or AN/PVS-4; the M24's and SR-25's
@@ -28340,19 +28412,29 @@ void SetupMod(CLI::App& gr)
                                  // (the 9P31's missiles, each gone as fired, its fired rail shown)
                                  "\tclass gr_brdm_strela: Default\n\t{\n\t\tsections[]={\"missile1\",\"missile2\","
                                  "\"missile3\",\"missile4\",\"missile_fired1\",\"missile_fired2\",\"missile_fired3\","
-                                 "\"missile_fired4\",\"zasleh\"};\n\t};\n"
+                                 "\"missile_fired4\",\"zasleh\",\"l svetlo\",\"p svetlo\",\"zadni svetlo\","
+                                 "\"brzdove svetlo\"};\n\t};\n"
+                                 // (the BRDM-2's lamps, hidden while off: SelectLampsByTexture;
+                                 // Yev 11-28, they shone with the lights off)
+                                 "\tclass gr_brdm2: Default\n\t{\n\t\tsections[]={\"zasleh\",\"l svetlo\",\"p svetlo\","
+                                 "\"zadni svetlo\",\"brzdove svetlo\",\"ammobox\",\"ammobox_2\"};\n\t};\n"
                                  // (the mortars' rounds, each shown only as it drops)
                                  "\tclass m252: Default\n\t{\n\t\tsections[]={\"drop_he\",\"drop_smk\",\"drop_ill\","
                                  "\"drop_ir\"};\n\t};\n"
                                  "\tclass podnos: Default\n\t{\n\t\tsections[]={\"drop_he\",\"drop_smk\",\"drop_ill\"};\n"
                                  "\t};\n"
-                                 // (the command vehicles' masts, net and radar, up or stowed)
+                                 // (the command vehicles' masts, net and radar, up or stowed;
+                                 // their lamps too, hidden while off: Yev 11-28)
                                  "\tclass gr_ural_cmd: Default\n\t{\n\t\tsections[]={\"antenna_collapsed\","
-                                 "\"antenna_deployed\",\"netdeployed\"};\n\t};\n"
+                                 "\"antenna_deployed\",\"netdeployed\",\"clan\",\"podsvit pristroju\",\"l svetlo\","
+                                 "\"p svetlo\",\"zadni svetlo\",\"brzdove svetlo\"};\n\t};\n"
                                  "\tclass gr_truck5t_cmd: Default\n\t{\n\t\tsections[]={\"truck5tcmd_collapsed\","
-                                 "\"truck5tcmd_deployed\"};\n\t};\n"
+                                 "\"truck5tcmd_deployed\",\"clan\",\"podsvit pristroju\",\"l svetlo\",\"p svetlo\","
+                                 "\"zadni svetlo\",\"brzdove svetlo\"};\n\t};\n"
                                  "\tclass gr_brm1: Default\n\t{\n\t\tsections[]={\"antenna_collapsed\",\"antenna_deployed\","
-                                 "\"brm-1_radar_deployed\",\"brm-1_radar_stowed\"};\n\t};\n";
+                                 "\"brm-1_radar_deployed\",\"brm-1_radar_stowed\",\"cislo\",\"grupa\",\"side\",\"sektor\","
+                                 "\"clan\",\"podsvit pristroju\",\"poskozeni\",\"l svetlo\",\"p svetlo\",\"zasleh\","
+                                 "\"zadni svetlo\",\"brzdove svetlo\",\"pruh\"};\n\t};\n";
                         // (the user's T-80B: a tank's sections, as the stock t80's)
                         if (GT80Built)
                         {
