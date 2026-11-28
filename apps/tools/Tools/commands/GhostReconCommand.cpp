@@ -5148,7 +5148,7 @@ const EastSoldier WestSoldiers[] = {
     // the A-10's pilot, his own class: a pistol only)
     {"SoldierWPilot", "SoldierWB", "us_pilot1", R"("GR_MP5_x","NVGoggles","Throw","Put")",
      R"("GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5","GR_MP5")"},
-    {"GR_SoldierWJetPilot", "SoldierWPilot", "us_pilot1", R"("GR_M9","Throw","Put")",
+    {"GR_SoldierWJetPilot", "SoldierWPilot", "us_pilot1", R"("GR_M9","NVGoggles","Throw","Put")",
      R"("GR_M9","GR_M9","GR_M9","GR_M9")"},
     // the Black Ops: Ghost Recon specialists with suppressed MP5s (the user's,
     // GR_MP5_s; any combination theirs to pick, the IR laser too) and M9s
