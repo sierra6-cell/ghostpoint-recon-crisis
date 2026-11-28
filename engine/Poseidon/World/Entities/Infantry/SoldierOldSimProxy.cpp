@@ -1044,7 +1044,41 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
                         pictureScale = std::max(muzzle->_opticsZoomMax / GWorld->GetOpticsFov(), 1.0f);
                     }
                     Draw2D(oShape, 0, opticsColor, /*preserveAspect4x3*/ preserve4x3, glowing, pictureScale);
-                    if (dotInTube)
+                    // (its own reticle as it shows through the goggles, the gr tool's
+                    // <picture>_nv: the OKP-7's chevron and bars, the Aimpoint's dot;
+                    // found by the picture's name, once)
+                    LODShapeWithShadow* nightReticle = nullptr;
+                    if (dotInTube && oShape)
+                    {
+                        static std::map<const LODShape*, Ref<LODShapeWithShadow>> nightOf;
+                        auto found = nightOf.find(oShape);
+                        if (found == nightOf.end())
+                        {
+                            Ref<LODShapeWithShadow> night;
+                            std::string name = oShape->Name() ? std::string(oShape->Name()) : std::string();
+                            const size_t dot = name.rfind('.');
+                            if (dot != std::string::npos)
+                            {
+                                name = name.substr(0, dot) + "_nv" + name.substr(dot);
+                                if (QIFStreamB::FileExist(name.c_str()))
+                                {
+                                    night = Shapes.New(name.c_str(), true, false);
+                                    if (night && night->NLevels() > 0)
+                                    {
+                                        night->LevelOpaque(0)->MakeCockpit();
+                                        night->OrSpecial(BestMipmap | NoDropdown);
+                                    }
+                                }
+                            }
+                            found = nightOf.emplace(oShape, night).first;
+                        }
+                        nightReticle = found->second;
+                    }
+                    if (nightReticle)
+                    {
+                        Draw2D(nightReticle, 0, PackedWhite, /*preserveAspect4x3*/ preserve4x3, true, pictureScale);
+                    }
+                    else if (dotInTube)
                     {
                         // (the dot at the picture's middle, the point of aim: a bright
                         // core and a fainter, wider bloom, each a rounded cross of two

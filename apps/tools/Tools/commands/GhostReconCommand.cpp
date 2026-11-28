@@ -1290,6 +1290,49 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
         }
         img = Poseidon::Image::FromRGBA(img.width(), img.height(), px);
     }
+    // A red dot's reticle seen through night vision goggles (the OKP-7, the
+    // Aimpoint, the reflex): its lines alone, white, with a soft glow, as
+    // <file>_nv, which the engine draws as a light over the picture while the
+    // goggles are on (MuzzleType::_opticsModelNight; Yev 11-28, the OKP-7's
+    // own reticle, not a plain dot). The reticle: what is near the middle and
+    // drawn there, the OKP-7's dark lines, the others' red or amber dot.
+    if (kind == GR::SightKind::OKP7 || kind == GR::SightKind::Aimpoint || kind == GR::SightKind::Reflex)
+    {
+        const Poseidon::Image rgba = img.ToRGBA();
+        std::vector<uint8_t> px = rgba.data();
+        const int iw = rgba.width(), ih = rgba.height();
+        const float reach = 0.06f * iw;
+        int lit = 0;
+        for (int y = 0; y < ih; y++)
+        {
+            for (int x = 0; x < iw; x++)
+            {
+                uint8_t* p = &px[(static_cast<size_t>(y) * iw + x) * 4];
+                const float dx = x - 0.5f * iw, dy = y - 0.5f * ih;
+                const bool near = dx * dx + dy * dy < reach * reach;
+                const bool dark = std::max({p[0], p[1], p[2]}) < 70 && p[3] >= 160;
+                const bool red = p[0] > 120 && p[0] > 1.5f * p[2] && p[3] >= 128;
+                const bool line = near && (kind == GR::SightKind::OKP7 ? dark : red);
+                const uint8_t a = line ? p[3] : 0;
+                p[0] = p[1] = p[2] = 255;
+                p[3] = a;
+                lit += line ? 1 : 0;
+            }
+        }
+        if (lit > 0)
+        {
+            Poseidon::Image night = GlowingReticle(Poseidon::Image::FromRGBA(iw, ih, std::move(px)));
+            const std::string nightPaa = (staging / "w" / (file + "_nv.paa")).string();
+            if (!Poseidon::PAAEncoder::WritePAA(nightPaa, night, Poseidon::PixelFormat::ARGB4444))
+            {
+                throw std::runtime_error("cannot write " + nightPaa);
+            }
+            auto nightOverlay = Poseidon::Asset::Formats::MLOD::WriteMlod(SightOverlayLods("gr\\w\\" + file + "_nv.paa"));
+            std::ofstream(staging / "w" / (file + "_nv.p3d"), std::ios::binary)
+                .write(reinterpret_cast<const char*>(nightOverlay.data()), static_cast<std::streamsize>(nightOverlay.size()));
+            std::cout << "  sight " << file << ": its reticle through goggles, " << lit << " pixels" << std::endl;
+        }
+    }
     std::string paa = (staging / "w" / (file + ".paa")).string();
     if (!Poseidon::PAAEncoder::WritePAA(paa, img, Poseidon::PixelFormat::ARGB4444))
     {
