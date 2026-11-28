@@ -907,6 +907,20 @@ float GpShoreShift(vec2 p, float depth) {
     float slope = clamp(grad / px, 0.03, 0.8); // (m of depth per m across)
     return slope * 9.0 * wob;
 }
+// How shallow the sea is here (0 deep .. 1 at the waterline) for GpWater.
+// The near sea's grid is round the camera, its long thin spokes fanning out
+// from under it: its ground height carried per corner and stretched across
+// those spokes showed as a fan of dark and light streaks in the shallows, so
+// on the grid it comes from the island's heights per pixel instead (the
+// stock sea's own meshes keep their corners', which match the ground drawn).
+float GpWaterShallow(vec3 worldRel, bool grid, float cornerShallow) {
+    if (grid && (GP_WETCUT & 524288) == 0) {
+        float d = GpSeaDepth(worldRel.xz + skyWorld.xy);
+        if (d > -0.5)
+            return clamp(1.0 - d / 4.0, 0.0, 1.0);
+    }
+    return cornerShallow;
+}
 vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     float dist = max(length(worldRel), 0.01);
     vec2 p = worldRel.xz + skyWorld.xy;
@@ -1735,7 +1749,7 @@ void main() {
             r0.a = 1.0;
         } else if (skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
             r0 = GpWater(r0, lc.rgb * constColor.rgb, vWorldRel, // (not the ground's fine detail texture: on the sea it tiled into a grid and, further off, curved moire bands)
-                          sunVis, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0));
+                          sunVis, GpWaterShallow(vWorldRel, grid, clamp(1.0 - (skyCam.w + vNormal.x / (abs(vNormal.y) > 1e-4 ? vNormal.y : -1e-4) / 0.005) / 4.0, 0.0, 1.0)));
         else
             r0.a = 1.0;
     }
