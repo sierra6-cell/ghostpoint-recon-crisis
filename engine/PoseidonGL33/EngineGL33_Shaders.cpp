@@ -628,7 +628,7 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     // the ray finds nothing on screen)
     if (skySsr.y > 0.5 && puddle > 0.05 && dist < 60.0 && r.y > 0.0) {
         float conf;
-        vec3 hit = GpSsr(p + nGeo * 0.03, r, 0.1 + dist * 0.004, 30.0 + dist * 0.5, 16, conf);
+        vec3 hit = GpSsr(p + nGeo * 0.03, r, 0.1 + dist * 0.004, 30.0 + dist * 0.5, 10, 0.0, conf);
         sky = mix(sky, hit, conf * smoothstep(0.05, 0.4, puddle) * (1.0 - smoothstep(40.0, 60.0, dist)));
     }
     fres = mix(fres, min(fres, 0.12), wall);
@@ -831,11 +831,12 @@ float GpSsrViewW(float d) {
     float z = (skySsrZ.y - d * skySsrZ.w) / (d * skySsrZ.z - skySsrZ.x);
     return skySsrZ.z * z + skySsrZ.w;
 }
-vec3 GpSsr(vec3 p, vec3 r, float t0, float len, int n, out float conf) {
+vec3 GpSsr(vec3 p, vec3 r, float t0, float len, int n, float rise, out float conf) {
     conf = 0.0;
     // (a different start per pixel, so the steps' bands turn into fine noise)
-    float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
-    float tPrev = t0;
+    // (half a step at most: more and it scatters into speckles and blocks)
+    float jit = 0.5 * fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    float tPrev = t0, wPrev = -1.0;
     for (int i = 0; i < 32; i++) {
         if (i >= n) break;
         // (closer together near the start: near things need the finer steps)
@@ -845,12 +846,15 @@ vec3 GpSsr(vec3 p, vec3 r, float t0, float len, int n, out float conf) {
         vec2 uv = GpSsrProject(p + r * t, d, w);
         if (w < 0.2 || uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) return vec3(0.0);
         float ds = textureLod(ssrDepth, uv, 0.0).r;
-        if (d > ds && ds < 0.99999) {
-            float thick = max(0.4, (t - tPrev) * 1.5) + 0.02 * w;
+        if (d > ds && ds < 0.9999) {
+            // (how far the step went away from the eye, not along the ray: a ray
+            // climbing towards the sky moves little in depth, and a loose
+            // allowance there makes it 'hit' near things it only passes over)
+            float thick = (wPrev > 0.0 ? abs(w - wPrev) * 1.3 : 0.5) + 0.15 + 0.004 * w;
             if (w - GpSsrViewW(ds) < thick) {
                 // (narrowed down to where the ray meets what it hit)
                 float a = tPrev, b = t;
-                for (int k = 0; k < 5; k++) {
+                for (int k = 0; k < 4; k++) {
                     float m = 0.5 * (a + b);
                     float dm, wm;
                     vec2 um = GpSsrProject(p + r * m, dm, wm);
@@ -859,11 +863,16 @@ vec3 GpSsr(vec3 p, vec3 r, float t0, float len, int n, out float conf) {
                 uv = GpSsrProject(p + r * b, d, w);
                 vec2 e = min(uv, 1.0 - uv);
                 conf = smoothstep(0.0, 0.07, min(e.x, e.y)) * (1.0 - smoothstep(0.7, 1.0, (b - t0) / len));
+                // (rise > 0: hits barely above where the ray set off are only the
+                // tops of a beach or foam seen from above, not their sides facing
+                // it: none)
+                if (rise > 0.0) conf *= smoothstep(rise * 0.2, rise, r.y * b);
                 return textureLod(ssrColor, uv, 0.0).rgb;
             }
             // (passed behind something thin, a pole or a tree: on past it)
         }
         tPrev = t;
+        wPrev = w;
     }
     return vec3(0.0);
 }
@@ -976,13 +985,14 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     // what stands round the sea shows in it (screen-space; where the ray finds
     // nothing on screen, the sky as before). Only where the reflection shows
     // at all, and not so far out that a pixel spans whole waves.
-    if (skySsr.x > 0.5 && dist < 2500.0 && fres * (1.0 - 0.4 * shallow) > 0.03) {
+    float ssrW = smoothstep(0.05, 0.12, fres * (1.0 - 0.4 * shallow)) * (1.0 - smoothstep(900.0, 1400.0, dist));
+    if (skySsr.x > 0.5 && ssrW > 0.0) {
         // (the waves bend it less than they do the sky: a calmer normal, or it shatters)
         vec3 rS = normalize(reflect(-view, normalize(mix(n, vec3(0.0, 1.0, 0.0), 0.55))));
         rS.y = max(rS.y, 0.01);
         float conf;
-        vec3 hit = GpSsr(worldRel + vec3(0.0, 0.15, 0.0), rS, 0.5 + dist * 0.01, min(150.0 + dist * 1.5, 1200.0), 24, conf);
-        refl = mix(refl, hit, conf * (1.0 - smoothstep(1500.0, 2500.0, dist)));
+        vec3 hit = GpSsr(worldRel + vec3(0.0, 0.15, 0.0), rS, 0.5 + dist * 0.01, min(150.0 + dist * 1.5, 1000.0), 14, 1.2, conf);
+        refl = mix(refl, hit, conf * ssrW);
     }
     // (the water's own colour, lit like the ground: no stock texture; a
     // little slow variation so the open sea isn't one flat tint)
