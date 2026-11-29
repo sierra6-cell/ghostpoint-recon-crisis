@@ -676,6 +676,10 @@ bool EngineGL33::WantRainCoverStatic() const
 {
     if (!s_rainStaticHave)
         return true;
+    // GPDBG_RAINCOVER_HOLD: never draw what stands still again after the first time (a test)
+    static const bool hold = std::getenv("GPDBG_RAINCOVER_HOLD") != nullptr;
+    if (hold)
+        return false;
     const float* cam = _frameState.cameraPos;
     const float dx = cam[0] - s_rainStaticCam[0], dz = cam[2] - s_rainStaticCam[2], dy = cam[1] - s_rainStaticCam[1];
     if (dx * dx + dz * dz > 16.0f || std::fabs(dy) > 20.0f)
@@ -767,6 +771,11 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
     Poseidon::render::depthstencil::Normal(/*hasStencil*/ false);
     Poseidon::render::cull::None(); // (a roof keeps the rain off from either side)
     glDisable(GL_POLYGON_OFFSET_FILL);
+    // GPDBG_RAINCOVER_REDRAWS: log each frame what stands still is drawn again
+    static const bool logRedraws = std::getenv("GPDBG_RAINCOVER_REDRAWS") != nullptr;
+    if (redraw && logRedraws)
+        LOG_INFO(Graphics, "GPDBG raincover redraw: frame {} time {:.2f} solid {} alpha {} verts", GetFrameCounter(),
+                 Glob.time.toFloat(), haveSolid ? casters.solidVertexCount : 0, haveAlpha ? casters.alphaVertexCount : 0);
     if (redraw)
     {
         glClearDepth(1.0);
@@ -783,7 +792,9 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
                      casters.solidXYZ, GL_DYNAMIC_DRAW);
         glDrawArrays(GL_TRIANGLES, 0, casters.solidVertexCount);
     }
-    if (haveAlpha)
+    // GPDBG_RAINCOVER_NOALPHA: no cut-out casters (leaves, fences) in it (a test)
+    static const bool noAlpha = std::getenv("GPDBG_RAINCOVER_NOALPHA") != nullptr;
+    if (haveAlpha && !noAlpha)
     {
         glUseProgram(s_alphaProg);
         glUniformMatrix4fv(s_alphaLocVP, 1, GL_FALSE, vpFresh);
