@@ -118,6 +118,24 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
         {
             return;
         }
+        // the rifle's barrel as it is drawn now (the ragdoll's first pose: its
+        // proxy's own forward), for the rifle the ragdoll lets fall
+        if (Type()->_priWeaponIndex >= 0 && _shape->MemoryLevel() &&
+            Type()->_priWeaponIndex < _shape->MemoryLevel()->NProxies())
+        {
+            const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_priWeaponIndex);
+            const Matrix4 m = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxy);
+            const Vector3 dir = DirectionModelToWorld(m.Rotate(VForward));
+            if (dir.SquareSize() > 1e-8f)
+            {
+                _ragdoll->SetRifleAxis(dir.Normalized());
+                if (log)
+                {
+                    LOG_INFO(Physics, "Ragdoll: rifle barrel [{:.2f},{:.2f},{:.2f}], he faced [{:.2f},{:.2f},{:.2f}]",
+                             dir.X(), dir.Y(), dir.Z(), Direction().X(), Direction().Y(), Direction().Z());
+                }
+            }
+        }
         if (Glob.time - _lastHitTime < 0.5f && _lastHitModelDir.SquareSize() > 0)
         {
             const Vector3 at = PositionModelToWorld(_lastHitModelPos);

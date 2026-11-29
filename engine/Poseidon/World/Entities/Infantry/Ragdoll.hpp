@@ -36,6 +36,8 @@ class Ragdoll
     // his bone matrices (model space) from the ragdoll; toModel his inverse transform now
     void Pose(Matrix4Array& matrix, const Matrix4& toModel) const;
 
+    // the rifle's barrel direction now (world), as it is drawn
+    void SetRifleAxis(Vector3Par dir);
     // no particle faster than this (m/s)
     void LimitSpeed(float maxSpeed);
     // why the last Create gave none (for the log)

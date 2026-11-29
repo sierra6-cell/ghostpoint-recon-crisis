@@ -668,9 +668,9 @@ void Ragdoll::SolveRifle()
     }
     // not through his body: out of the torso and the thighs
     static const int body[] = {JWaist, JChest, JNeck, JHipL, JHipR, JKnL, JKnR};
-    for (int k = 0; k < 3; k++)
+    for (int k = 0; k < 5; k++)
     {
-        const float t = k * 0.5f; // (grip, middle, muzzle)
+        const float t = k * 0.25f; // (grip to muzzle)
         if (_rifleHeld && k == 0)
         {
             continue;
@@ -678,7 +678,7 @@ void Ragdoll::SolveRifle()
         const Vector3 p = _rifleG + (_rifleM - _rifleG) * t;
         for (int j : body)
         {
-            const float r = (j == JKnL || j == JKnR ? 0.09f : 0.15f);
+            const float r = (j == JKnL || j == JKnR ? 0.1f : 0.17f);
             const Vector3 d = p - _x[j];
             const float l = d.Size();
             if (l < r && l > 1e-5f)
@@ -1008,6 +1008,18 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
 
 namespace Poseidon
 {
+void Ragdoll::SetRifleAxis(Vector3Par dir)
+{
+    if (!_rifle)
+    {
+        return;
+    }
+    const Vector3 v = _rifleM - _rifleMp;
+    _rifleU0 = dir;
+    _rifleM = _rifleG + dir * kRifleLength;
+    _rifleMp = _rifleM - v;
+}
+
 void Ragdoll::LimitSpeed(float maxSpeed)
 {
     const float maxStep = maxSpeed * _hPrev;
