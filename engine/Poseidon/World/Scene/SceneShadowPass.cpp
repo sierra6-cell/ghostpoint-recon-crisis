@@ -434,6 +434,13 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
                     {
                         continue;
                     }
+                    // (not what lies on the ground itself, roads and the like: a road
+                    // in the cover kept the rain off its own surface, in texel-sized
+                    // dry squares where the depths fought)
+                    if (shp->Special() & (OnSurface | IsOnSurface))
+                    {
+                        continue;
+                    }
                     const float d2 = obj->Position().DistanceXZ2(camPos);
                     if (d2 > Square(kCoverReach + shp->BoundingSphere()))
                     {
@@ -446,7 +453,7 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
                         continue;
                     }
                     Shape* cs = shp->LevelOpaque(lod);
-                    if (!cs || cs->NPos() <= 0)
+                    if (!cs || cs->NPos() <= 0 || (cs->Special() & (OnSurface | IsOnSurface)))
                     {
                         continue;
                     }

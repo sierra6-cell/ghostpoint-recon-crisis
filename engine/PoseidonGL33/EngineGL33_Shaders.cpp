@@ -329,6 +329,9 @@ int gpRelDbg = 0;          // (test tint: 1 its class left out, 2 too far or not
 vec3 gpRelDelta = vec3(0.0); // (test tint: how far it tilted the normal)
 vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
     if ((GP_WETCUT & 16777216) != 0) return nrm;
+    // (the face itself, not its smoothed normal: an object's sides can carry
+    // normals turned up for its lighting, a garden wall's faces among them)
+    vec3 fn = cross(dFdx(p), dFdy(p));
     bool asphalt = cls == 1;
     gpRelDbg = 1;
     // (stone, soil and ground only on the ground itself: not roofs or walls)
@@ -337,14 +340,14 @@ vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
     float dist = length(p);
     float far = 1.0 - (asphalt ? smoothstep(45.0, 70.0, dist) : smoothstep(30.0, 45.0, dist));
     gpRelDbg = 2;
-    if (far <= 0.0 || nrm.y < 0.5) return nrm;
+    if (far <= 0.0 || nrm.y < 0.5 || abs(fn.y) < 0.7 * length(fn)) return nrm;
     gpRelDbg = 3;
     vec2 w = p.xz + skyWorld.xy;
     // (sizes per m and heights in m: asphalt's stones, chips, patches, swells;
     // ground's grit, lumps, hummocks)
     // (asphalt's middle sizes strong, so the road still reads rough at 5-20 m)
     vec4 fq = asphalt ? vec4(90.0, 30.0, 13.0, 5.0) : vec4(36.0, 11.0, 3.2, 0.9);
-    vec4 hm = asphalt ? vec4(0.0035, 0.0065, 0.012, 0.014) : vec4(0.003, 0.007, 0.014, 0.03);
+    vec4 hm = asphalt ? vec4(0.0035, 0.0065, 0.014, 0.022) : vec4(0.003, 0.007, 0.014, 0.03);
     vec2 g = vec2(0.0);
     mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
     mat2 acc = mat2(1.0);
