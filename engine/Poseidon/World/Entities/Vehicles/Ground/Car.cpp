@@ -1291,7 +1291,7 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
             {
                 springs = false;
             }
-            const float sag = Interpolativ(GetMass(), 3000.0f, 12000.0f, 0.12f, 0.08f);
+            const float sag = Interpolativ(GetMass(), 3000.0f, 12000.0f, 0.13f, 0.10f);
             const float wShare = GetMass() * G_CONST / floatMax(nWheelPts, 1);
             const float kSpring = wShare / sag;
             const float cDamp = 2.0f * 0.35f * sqrtf(kSpring * wShare / G_CONST);
@@ -1456,7 +1456,7 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                             // (an anti-roll bar: pressed in more than the wheel across
                             // the axle, it pushes harder; that one less)
                             const int across = static_cast<int>(wheel) ^ 1;
-                            n += kSpring * 0.8f * (dampersUsed[wheel] - dampersUsed[across]);
+                            n += kSpring * 0.4f * (dampersUsed[wheel] - dampersUsed[across]);
                             // (the bump stop at the end of its travel)
                             if (comp > sag + 0.08f)
                             {
@@ -1515,7 +1515,7 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                             // dampers settle the roll and pitch)
                             const Vector3 up = moveTrans.DirectionUp();
                             const Vector3 yaw = up * up.DotProduct(_angMomentum);
-                            torqueFriction += yaw * (0.5f * contactCoef) + (_angMomentum - yaw) * (0.2f * contactCoef);
+                            torqueFriction += yaw * (0.5f * contactCoef) + (_angMomentum - yaw) * (0.1f * contactCoef);
                         }
                         else
                         {
@@ -1555,7 +1555,7 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                     {
                         aFlat = aFlat.Normalized() * aMax;
                     }
-                    const float h = 0.5f * floatMax(wCenter.Y() - GLOB_LAND->SurfaceY(wCenter.X(), wCenter.Z()), 0.3f);
+                    const float h = 0.8f * floatMax(wCenter.Y() - GLOB_LAND->SurfaceY(wCenter.X(), wCenter.Z()), 0.3f);
                     torque += (up * -h).CrossProduct(aFlat * GetMass());
                 }
                 for (int w = 0; w < MaxWheels; w++)
