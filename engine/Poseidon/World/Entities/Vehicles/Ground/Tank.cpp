@@ -1843,7 +1843,11 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
                 }
                 Shape* lc = GetShape()->LandContactLevel();
                 const float h = 0.8f * floatMax(GetCenterOfMass().Y() - (lc ? lc->Min().Y() : 0.0f), 0.5f);
-                torque += (up * -h).CrossProduct(aFlat * GetMass());
+                // (the tank one rides on stands on its many contact springs, about
+                // five times stiffer in pitch and roll than the simple simulation's
+                // one-point hold: leaned on as much harder, it moves as the tanks round it)
+                const float ride = UseSimpleSimulation(prec) ? 1.0f : 5.0f;
+                torque += (up * -h).CrossProduct(aFlat * (GetMass() * ride));
             }
             static const bool dbgSusp = std::getenv("GPDBG_SUSPENSION") != nullptr;
             if (dbgSusp && prec < SimulateVisibleFar)
