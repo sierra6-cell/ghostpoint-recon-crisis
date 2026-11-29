@@ -3482,6 +3482,13 @@ uint64_t HashShaderSources()
     add(s_psWaterGLSL);
     add(s_psFlatGLSL);
     add(s_psShadowGLSL);
+    // (the test switches change what is compiled: a cache built with one
+    // GPDBG_WETCUT must not be reused under another, or under none)
+    if (const char* cut = std::getenv("GPDBG_WETCUT"))
+    {
+        add("GP_WETCUT=");
+        add(std::to_string(std::atoi(cut)).c_str());
+    }
     return h;
 }
 
