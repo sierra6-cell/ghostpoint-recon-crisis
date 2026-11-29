@@ -93,8 +93,8 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
         static const bool log = std::getenv("GPDBG_RAGDOLL") != nullptr;
         if (log)
         {
-            LOG_INFO(Physics, "Ragdoll: {} at [{:.1f},{:.1f},{:.1f}] {}", (const char*)GetType()->GetName(),
-                     Position().X(), Position().Y(), Position().Z(), _ragdoll ? "made" : "NOT made (skeleton)");
+            LOG_INFO(Physics, "Ragdoll: {} at [{:.1f},{:.1f},{:.1f}] {} {}", (const char*)GetType()->GetName(),
+                     Position().X(), Position().Y(), Position().Z(), _ragdoll ? "made" : "NOT made:", _ragdoll ? "" : Ragdoll::LastFailure());
         }
         if (!_ragdoll)
         {

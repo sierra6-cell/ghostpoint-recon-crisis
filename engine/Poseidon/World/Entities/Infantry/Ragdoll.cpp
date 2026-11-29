@@ -6,6 +6,9 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <string>
+#include <cstdio>
+#include <cctype>
 
 namespace Poseidon
 {
@@ -66,6 +69,18 @@ const char* const kBoneNames[NBoneNames] = {"bricho",  "zebra",   "hrudnik", "kr
                                             "lruka",   "pbiceps", "ploket",  "pruka",     "lstehno", "lholen",  "lchodidlo",
                                             "pstehno", "pholen",  "pchodidlo", "lprsty", "pprsty"};
 
+bool SameName(const char* a, const char* b)
+{
+    for (; *a && *b; a++, b++)
+    {
+        if (std::tolower(static_cast<unsigned char>(*a)) != std::tolower(static_cast<unsigned char>(*b)))
+        {
+            return false;
+        }
+    }
+    return *a == *b;
+}
+
 Matrix3 Basis(Vector3Par dirIn, Vector3Par upHint)
 {
     const Vector3 dir = dirIn.Normalized();
@@ -96,6 +111,7 @@ Matrix3 Swing(Vector3Par u, Vector3Par v)
 struct Ragdoll::Joints
 {
     bool ok = false;
+    std::string why; // (what was missing, when not ok)
     int bone[NBoneNames];
     Vector3 pos[NJoints];
     int moves[NJoints]; // the bone index each joint moves with
@@ -104,6 +120,7 @@ struct Ragdoll::Joints
 namespace
 {
 std::map<const void*, Ragdoll::Joints> s_joints;
+std::string s_lastFailure;
 
 const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, const WeightInfo& weights)
 {
@@ -117,13 +134,53 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
     Shape* shape = lShape ? lShape->Level(0) : nullptr;
     if (!shape || shape->NPos() <= 0 || !skeleton)
     {
+        j.why = !skeleton ? "no skeleton" : "no LOD 0";
         return j;
     }
+    // (the stock names, or Ghost Recon's own)
+    static const char* const kAlt[NBoneNames][3] = {
+        {"SpineLow", "SpineRoot01", "Pelvis"}, {"SpineMid", "Spine1", ""}, {"SpineTop", "Spine2", "Chest"},
+        {"Neck", "Neck2", ""}, {"Head", "", ""}, {"LBicep", "LUpperArm", ""}, {"LForearm", "", ""},
+        {"LHand", "", ""}, {"RBicep", "RUpperArm", ""}, {"RForearm", "", ""}, {"RHand", "", ""},
+        {"LThigh", "", ""}, {"LCalf", "", ""}, {"LFoot", "", ""}, {"RThigh", "", ""}, {"RCalf", "", ""},
+        {"RFoot", "", ""}, {"LToe", "", ""}, {"RToe", "", ""}};
+    auto findBone = [&](const char* name)
+    {
+        int b = skeleton->FindBone(RStringB(name));
+        if (b >= 0)
+        {
+            return b;
+        }
+        // (by name whatever its case)
+        for (int i = 0; i < skeleton->NBones(); i++)
+        {
+            const char* bn = skeleton->GetBone(i);
+            if (bn && SameName(bn, name))
+            {
+                return i;
+            }
+        }
+        return -1;
+    };
     for (int b = 0; b < NBoneNames; b++)
     {
-        j.bone[b] = skeleton->FindBone(RStringB(kBoneNames[b]));
+        j.bone[b] = findBone(kBoneNames[b]);
+        for (int a = 0; a < 3 && j.bone[b] < 0; a++)
+        {
+            if (*kAlt[b][a])
+            {
+                j.bone[b] = findBone(kAlt[b][a]);
+            }
+        }
         if (j.bone[b] < 0 && b < BLPrsty)
         {
+            j.why = std::string("no bone '") + kBoneNames[b] + "' in skeleton '" +
+                    (const char*)skeleton->GetName() + "' (" + std::to_string(skeleton->NBones()) + " bones:";
+            for (int i = 0; i < skeleton->NBones() && i < 60; i++)
+            {
+                j.why += std::string(" ") + (const char*)skeleton->GetBone(i);
+            }
+            j.why += ")";
             return j;
         }
     }
@@ -150,15 +207,23 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
         {
             continue;
         }
-        for (int i = 0; i < n; i++)
+        for (float least : {0.5f, 0.2f, 0.01f})
         {
-            if (weightOf(i, j.bone[b]) >= 0.5f)
+            if (!pts[b].empty())
             {
-                pts[b].push_back(i);
+                break;
+            }
+            for (int i = 0; i < n; i++)
+            {
+                if (weightOf(i, j.bone[b]) >= least)
+                {
+                    pts[b].push_back(i);
+                }
             }
         }
         if (pts[b].empty() && b < BLPrsty)
         {
+            j.why = std::string("bone '") + kBoneNames[b] + "' moves no point of LOD 0 (" + std::to_string(n) + " points)";
             return j;
         }
     }
@@ -252,6 +317,13 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
     j.pos[JToR] = end(BPChodidlo, j.pos[JAnR], BPPrsty), j.moves[JToR] = j.bone[BPChodidlo];
     // (a sane body: the head above the hips, the hips apart)
     j.ok = j.pos[JHeadTop].Y() > j.pos[JHipL].Y() + 0.5f && j.pos[JHipL].Distance(j.pos[JHipR]) > 0.08f;
+    if (!j.ok)
+    {
+        char buf[200];
+        snprintf(buf, sizeof(buf), "joints odd: head top y %.2f, hips y %.2f, %.2f apart", j.pos[JHeadTop].Y(),
+                 j.pos[JHipL].Y(), j.pos[JHipL].Distance(j.pos[JHipR]));
+        j.why = buf;
+    }
     return j;
 }
 
@@ -265,8 +337,13 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
                                          const Matrix4Array& pose, const Matrix4& toWorld, Vector3Par speed)
 {
     const Joints& j = FindJoints(skeleton, shape, weights);
+    s_lastFailure = j.why;
     if (!j.ok || pose.Size() <= 0)
     {
+        if (j.ok)
+        {
+            s_lastFailure = "no pose";
+        }
         return nullptr;
     }
     for (int b = 0; b < NBoneNames; b++)
@@ -604,5 +681,13 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
         const Matrix4& d = done[b] >= 0 ? delta[done[b]] : chest;
         matrix[b] = toModel * d * _toWorld0 * _pose0[b];
     }
+}
+} // namespace Poseidon
+
+namespace Poseidon
+{
+const char* Ragdoll::LastFailure()
+{
+    return s_lastFailure.c_str();
 }
 } // namespace Poseidon

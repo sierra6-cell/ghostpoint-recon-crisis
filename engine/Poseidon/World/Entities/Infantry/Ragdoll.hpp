@@ -34,6 +34,9 @@ class Ragdoll
     // his bone matrices (model space) from the ragdoll; toModel his inverse transform now
     void Pose(Matrix4Array& matrix, const Matrix4& toModel) const;
 
+    // why the last Create gave none (for the log)
+    static const char* LastFailure();
+
     float Age() const { return _age; }
     bool Settled() const { return _settled; }
     // where the body lies (world), for whoever wants it
