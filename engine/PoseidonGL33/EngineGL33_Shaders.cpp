@@ -331,22 +331,25 @@ vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
     if ((GP_WETCUT & 16777216) != 0) return nrm;
     bool asphalt = cls == 1;
     gpRelDbg = 1;
-    if (!(asphalt || cls == 2 || cls == 3 || cls == 8)) return nrm;
+    // (stone, soil and ground only on the ground itself: not roofs or walls)
+    bool ground = bumpCtl.w > 0.0 && bumpCtl.w < 100.0;
+    if (!(asphalt || (ground && (cls == 2 || cls == 3 || cls == 8)))) return nrm;
     float dist = length(p);
-    float far = 1.0 - smoothstep(30.0, 45.0, dist);
+    float far = 1.0 - (asphalt ? smoothstep(45.0, 70.0, dist) : smoothstep(30.0, 45.0, dist));
     gpRelDbg = 2;
     if (far <= 0.0 || nrm.y < 0.5) return nrm;
     gpRelDbg = 3;
     vec2 w = p.xz + skyWorld.xy;
     // (sizes per m and heights in m: asphalt's stones, chips, patches, swells;
     // ground's grit, lumps, hummocks)
-    vec4 fq = asphalt ? vec4(90.0, 34.0, 12.0, 3.5) : vec4(36.0, 11.0, 3.2, 0.9);
-    vec4 hm = asphalt ? vec4(0.0035, 0.0055, 0.007, 0.008) : vec4(0.003, 0.007, 0.014, 0.03);
+    // (asphalt's middle sizes strong, so the road still reads rough at 5-20 m)
+    vec4 fq = asphalt ? vec4(90.0, 30.0, 13.0, 5.0) : vec4(36.0, 11.0, 3.2, 0.9);
+    vec4 hm = asphalt ? vec4(0.0035, 0.0065, 0.012, 0.014) : vec4(0.003, 0.007, 0.014, 0.03);
     vec2 g = vec2(0.0);
     mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
     mat2 acc = mat2(1.0);
     for (int o = 0; o < 4; o++) {
-        float keep = 1.0 - smoothstep(0.18, 0.33, px * fq[o]);
+        float keep = 1.0 - (asphalt ? smoothstep(0.22, 0.42, px * fq[o]) : smoothstep(0.18, 0.33, px * fq[o]));
         if (keep <= 0.0) { acc = rot * acc; continue; }
         vec2 q = acc * w * fq[o] + float(o) * 17.3;
         vec3 n = gpNoiseD(q);
