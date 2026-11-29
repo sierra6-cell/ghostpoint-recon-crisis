@@ -643,7 +643,10 @@ void Ragdoll::SolveRifle()
 {
     if (_rifleHeld)
     {
+        // (in the hand, with the hand's own speed, not the jump the hand made:
+        // that flung it off as a post standing by him when let go)
         _rifleG = _x[JHaR];
+        _rifleGp = _rifleG - (_x[JHaR] - _xp[JHaR]);
     }
     // its length
     {
@@ -706,6 +709,24 @@ void Ragdoll::SolveRifle()
     if (!_rifleHeld)
     {
         ground(_rifleG, _rifleGp, _rifleGroundG);
+        // (stood on an end, it topples: a nudge to the top, away from him)
+        const Vector3 d = _rifleM - _rifleG;
+        if (std::fabs(d.Y()) > 0.85f * kRifleLength)
+        {
+            const bool muzzleUp = d.Y() > 0;
+            Vector3& top = muzzleUp ? _rifleM : _rifleG;
+            const Vector3& bottom = muzzleUp ? _rifleG : _rifleM;
+            if (bottom.Y() < (muzzleUp ? _rifleGroundG : _rifleGroundM) + 0.05f)
+            {
+                Vector3 away = top - _x[JChest];
+                away[1] = 0;
+                if (away.SquareSize() < 1e-6f)
+                {
+                    away = Vector3(1, 0, 0);
+                }
+                top += away.Normalized() * 0.002f;
+            }
+        }
     }
 }
 
@@ -752,6 +773,16 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             (_x[JHaR].Y() < _ground[JHaR] + _radius[JHaR] + 0.06f || _age > 1.2f))
         {
             _rifleHeld = false;
+            // (dropped, not thrown)
+            const float maxStep = 2.0f * _hPrev;
+            for (auto [x, xp] : {std::pair<Vector3*, Vector3*>{&_rifleG, &_rifleGp}, {&_rifleM, &_rifleMp}})
+            {
+                const Vector3 d = *x - *xp;
+                if (d.SquareSize() > Square(maxStep))
+                {
+                    *xp = *x - d.Normalized() * maxStep;
+                }
+            }
         }
     }
     // powered: pulled along the death animation, less and less
