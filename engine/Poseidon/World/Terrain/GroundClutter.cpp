@@ -1,6 +1,7 @@
 #include <Poseidon/World/Terrain/GroundClutter.hpp>
 
 #include <Poseidon/AI/EntityAI.hpp>
+#include <Poseidon/World/Entities/Vehicles/House.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
@@ -279,7 +280,11 @@ void DrawForScene(const Landscape& land, Scene& scene)
             const SortObject* so = objs[i];
             const Object* o = so ? so->object.GetRef() : nullptr;
             const EntityAI* e = o ? dyn_cast<const EntityAI>(o) : nullptr;
-            if (!e || e->Airborne() || !o->GetShape())
+            // (not houses, sheds, walls and the like: those are EntityAI too,
+            // as supply points, and each flattened the grass round it as a
+            // vehicle would, a different handful of them as they came into
+            // and out of view, so grass blinked in and out near towns)
+            if (!e || e->Airborne() || !o->GetShape() || o->Static() || dyn_cast<const Building>(o))
                 continue;
             const Vector3 pos = o->Position();
             const float d2 = pos.Distance2(camPos);
