@@ -76,21 +76,24 @@ void Man::AddBlastWound(Vector3Par worldPos, float strength)
 void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
 {
     static const bool off = std::getenv("GHOSTPOINT_NO_RAGDOLL") != nullptr;
+    static const bool log = std::getenv("GPDBG_RAGDOLL") != nullptr;
+    (void)prec;
     if (off || !IsInLandscape())
     {
+        if (log && !_ragdollTried)
+        {
+            _ragdollTried = true;
+            LOG_INFO(Physics, "Ragdoll: {} none: {}", (const char*)GetType()->GetName(),
+                     off ? "switched off" : "not in the landscape (in a vehicle?)");
+        }
         return;
     }
     if (!_ragdoll && !_ragdollTried)
     {
         _ragdollTried = true;
-        if (prec > SimulateVisibleFar)
-        {
-            return; // (far off: the animation alone)
-        }
         MATRIX_4_ARRAY(pose, 128);
         PrepareMoveMatrices(pose);
         _ragdoll = Ragdoll::Create(Type()->GetSkeleton(), _shape, Type()->GetWeights(), pose, Transform(), Speed());
-        static const bool log = std::getenv("GPDBG_RAGDOLL") != nullptr;
         if (log)
         {
             LOG_INFO(Physics, "Ragdoll: {} at [{:.1f},{:.1f},{:.1f}] {} {}", (const char*)GetType()->GetName(),
@@ -121,7 +124,7 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
         return;
     }
     // (the animation's pose, to be pulled along it at first)
-    const float drive = 1 - _ragdoll->Age() / 0.5f;
+    const float drive = 1 - _ragdoll->Age() / 0.4f;
     MATRIX_4_ARRAY(target, 128);
     if (drive > 0)
     {
@@ -129,8 +132,14 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
         PrepareMoveMatrices(target);
         _ragdollBypass = false;
     }
+    const bool wasDriven = _ragdoll->Age() < 0.4f;
     _ragdoll->Step(deltaT, Transform(), drive > 0 ? &target : nullptr, floatMax(drive, 0.0f));
-    static const bool log = std::getenv("GPDBG_RAGDOLL") != nullptr;
+    // (let go of the animation: not flung on with all its speed, a thrown
+    // death's leap ends where it lands)
+    if (wasDriven && _ragdoll->Age() >= 0.4f)
+    {
+        _ragdoll->LimitSpeed(3.0f);
+    }
     if (log && _ragdoll->Settled())
     {
         const Vector3 c = _ragdoll->Centre();

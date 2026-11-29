@@ -628,7 +628,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         }
     }
     // settled: still for a while once the fall is over
-    if (moved < Square(0.0015f) && _age > 1.5f)
+    if (moved < Square(0.004f) && _age > 1.0f)
     {
         _stillFor += deltaT;
     }
@@ -636,7 +636,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
     {
         _stillFor = 0;
     }
-    if (_stillFor > 0.7f || _age > 12.0f)
+    if (_stillFor > 0.5f || _age > 12.0f)
     {
         _settled = true;
     }
@@ -686,6 +686,19 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
 
 namespace Poseidon
 {
+void Ragdoll::LimitSpeed(float maxSpeed)
+{
+    const float maxStep = maxSpeed * _hPrev;
+    for (size_t i = 0; i < _x.size(); i++)
+    {
+        const Vector3 d = _x[i] - _xp[i];
+        if (d.SquareSize() > Square(maxStep))
+        {
+            _xp[i] = _x[i] - d.Normalized() * maxStep;
+        }
+    }
+}
+
 const char* Ragdoll::LastFailure()
 {
     return s_lastFailure.c_str();
