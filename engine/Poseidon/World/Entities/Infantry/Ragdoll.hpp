@@ -80,6 +80,11 @@ class Ragdoll
     int _chestFrame = -1;
     int _handFrame = -1;          // the right hand's (the rifle goes with it)
     std::vector<int> _gunBones;   // the weapon's bone(s), skeleton index
+    // the rifle: grip and muzzle points (world), the step before; its grip and
+    // barrel direction when he died
+    bool _rifle = false, _rifleHeld = false;
+    Vector3 _rifleG, _rifleM, _rifleGp, _rifleMp, _rifleG0, _rifleU0;
+    float _rifleGroundG = -1e9f, _rifleGroundM = -1e9f;
     float _age = 0;
     float _hPrev = 1.0f / 90; // (the last step's length)
     float _stillFor = 0;
@@ -90,5 +95,6 @@ class Ragdoll
     Vector3 Mid(int a0) const;
     void Solve();
     void Collide(float h);
+    void SolveRifle();
 };
 } // namespace Poseidon

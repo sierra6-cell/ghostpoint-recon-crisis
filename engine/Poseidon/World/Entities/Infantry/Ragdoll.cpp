@@ -327,6 +327,8 @@ const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, co
     return j;
 }
 
+constexpr float kRifleLength = 0.7f; // (grip to muzzle, near enough)
+
 Vector3 Xform(const Matrix4& m, Vector3Par p)
 {
     return Vector3(VFastTransform, m, p);
@@ -483,6 +485,26 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
             r->_gunBones.push_back(b);
         }
     }
+    // the rifle itself: its grip in his hand, its barrel along the weapon
+    // bone's forward as he died; held as he falls, let go once he is down,
+    // then lying where it drops, not through him or the ground
+    if (!r->_gunBones.empty() && r->_handFrame >= 0)
+    {
+        const Matrix4 g = toWorld * pose[r->_gunBones[0]];
+        Vector3 u = Xform(g, Vector3(0, 0, 1)) - Xform(g, VZero);
+        if (u.SquareSize() > 1e-8f)
+        {
+            u = u.Normalized();
+            r->_rifle = true;
+            r->_rifleHeld = true;
+            r->_rifleG0 = r->_x0[JHaR];
+            r->_rifleU0 = u;
+            r->_rifleG = r->_rifleG0;
+            r->_rifleM = r->_rifleG0 + u * kRifleLength;
+            r->_rifleGp = r->_rifleG - speed * h0;
+            r->_rifleMp = r->_rifleM - speed * h0;
+        }
+    }
     const int fLS = swing(BLStehno, JHipL, JKnL, fPelvis);
     const int fLH = swing(BLHolen, JKnL, JAnL, fLS);
     swing(BLChodidlo, JAnL, JToL, fLH);
@@ -617,6 +639,76 @@ void Ragdoll::Solve()
     }
 }
 
+void Ragdoll::SolveRifle()
+{
+    if (_rifleHeld)
+    {
+        _rifleG = _x[JHaR];
+    }
+    // its length
+    {
+        const Vector3 d = _rifleM - _rifleG;
+        const float l = d.Size();
+        if (l > 1e-5f)
+        {
+            const Vector3 corr = d * ((l - kRifleLength) / l);
+            if (_rifleHeld)
+            {
+                _rifleM -= corr;
+            }
+            else
+            {
+                _rifleM -= corr * 0.5f;
+                _rifleG += corr * 0.5f;
+            }
+        }
+    }
+    // not through his body: out of the torso and the thighs
+    static const int body[] = {JWaist, JChest, JNeck, JHipL, JHipR, JKnL, JKnR};
+    for (int k = 0; k < 3; k++)
+    {
+        const float t = k * 0.5f; // (grip, middle, muzzle)
+        if (_rifleHeld && k == 0)
+        {
+            continue;
+        }
+        const Vector3 p = _rifleG + (_rifleM - _rifleG) * t;
+        for (int j : body)
+        {
+            const float r = (j == JKnL || j == JKnR ? 0.09f : 0.15f);
+            const Vector3 d = p - _x[j];
+            const float l = d.Size();
+            if (l < r && l > 1e-5f)
+            {
+                const Vector3 push = d * ((r - l) / l);
+                // (the rifle moves, the body hardly)
+                if (!_rifleHeld)
+                {
+                    _rifleG += push * (1 - t);
+                }
+                _rifleM += push * (_rifleHeld ? 1.0f : t);
+            }
+        }
+    }
+    // the ground, holding it as it holds him
+    auto ground = [](Vector3& x, Vector3& xp, float g)
+    {
+        g += 0.03f;
+        if (x.Y() < g)
+        {
+            x[1] = g;
+            xp[1] = g;
+            xp[0] = x.X() - (x.X() - xp.X()) * 0.3f;
+            xp[2] = x.Z() - (x.Z() - xp.Z()) * 0.3f;
+        }
+    };
+    ground(_rifleM, _rifleMp, _rifleGroundM);
+    if (!_rifleHeld)
+    {
+        ground(_rifleG, _rifleGp, _rifleGroundG);
+    }
+}
+
 void Ragdoll::Collide(float h)
 {
     (void)h;
@@ -650,6 +742,17 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
     {
         const Vector3 probe(_x[i].X(), _x[i].Y() + 0.6f, _x[i].Z());
         _ground[i] = GLandscape ? GLandscape->RoadSurfaceY(probe) : -1e9f;
+    }
+    if (_rifle)
+    {
+        _rifleGroundG = GLandscape ? GLandscape->RoadSurfaceY(_rifleG + Vector3(0, 0.6f, 0)) : -1e9f;
+        _rifleGroundM = GLandscape ? GLandscape->RoadSurfaceY(_rifleM + Vector3(0, 0.6f, 0)) : -1e9f;
+        // (let go: once he is down and the hand is at the ground, or soon after)
+        if (_rifleHeld && _age > 0.6f &&
+            (_x[JHaR].Y() < _ground[JHaR] + _radius[JHaR] + 0.06f || _age > 1.2f))
+        {
+            _rifleHeld = false;
+        }
     }
     // powered: pulled along the death animation, less and less
     if (target && target->Size() >= _nBones && (drive > 0 || tone > 0))
@@ -736,6 +839,14 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             _xp[i] = _x[i];
             _x[i] += v + Vector3(0, -9.81f * h * h, 0);
         }
+        if (_rifle)
+        {
+            const Vector3 vg = (_rifleG - _rifleGp) * scale, vm = (_rifleM - _rifleMp) * scale;
+            _rifleGp = _rifleG;
+            _rifleMp = _rifleM;
+            _rifleG += vg + Vector3(0, -9.81f * h * h, 0);
+            _rifleM += vm + Vector3(0, -9.81f * h * h, 0);
+        }
         _hPrev = h;
         // (the legs' joints damped: they swing with the hips, not freely about them)
         {
@@ -750,6 +861,10 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         {
             Solve();
             Collide(h);
+            if (_rifle)
+            {
+                SolveRifle();
+            }
         }
         for (int i = 0; i < NJoints; i++)
         {
@@ -829,8 +944,20 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
         }
     }
     const Matrix4 chest = _chestFrame >= 0 ? delta[_chestFrame] : Matrix4(MIdentity);
+    Matrix4 rifle(MIdentity);
+    bool haveRifle = false;
     if (_handFrame >= 0)
     {
+        if (_rifle)
+        {
+            // (turned as the hand turns it, then swung onto where the barrel lies)
+            const Matrix3& rh = rot[_handFrame];
+            const Vector3 v = _rifleM - _rifleG;
+            const Matrix3 rr = v.SquareSize() > 1e-8f ? Swing(rh * _rifleU0, v) * rh : rh;
+            rifle.SetOrientation(rr);
+            rifle.SetPosition(_rifleG - rr * _rifleG0);
+            haveRifle = true;
+        }
         for (int b : _gunBones)
         {
             if (done[b] < 0)
@@ -841,7 +968,8 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
     }
     for (int b = 0; b < _nBones; b++)
     {
-        const Matrix4& d = done[b] >= 0 ? delta[done[b]] : chest;
+        const bool gun = haveRifle && std::find(_gunBones.begin(), _gunBones.end(), b) != _gunBones.end();
+        const Matrix4& d = gun ? rifle : done[b] >= 0 ? delta[done[b]] : chest;
         matrix[b] = toModel * d * _toWorld0 * _pose0[b];
     }
 }
