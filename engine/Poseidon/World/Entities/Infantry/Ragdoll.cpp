@@ -633,13 +633,21 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             {
                 c[i] = VZero;
             }
+            // (the spine and the head held most; the legs little, and not at
+            // all once he is down: held, they stuck up stiff from a body on its
+            // back; the arms between)
+            const bool down = _x[JWaist].Y() < _ground[JWaist] + _radius[JWaist] + 0.12f ||
+                              Mid(-1).Y() < std::min(_ground[JHipL], _ground[JHipR]) + _radius[JHipL] + 0.12f;
+            const float legs = down ? 0.0f : 0.3f;
             for (int i : lowerBody)
             {
-                c[i] = (oR + pelvis * (t[i] - oT) - _x[i]) * k;
+                const float w = i == JChest ? 1.0f : legs;
+                c[i] = (oR + pelvis * (t[i] - oT) - _x[i]) * (k * w);
             }
             for (int i : upperBody)
             {
-                c[i] = (_x[JChest] + chest * (t[i] - t[JChest]) - _x[i]) * k;
+                const float w = i == JHead || i == JHeadTop ? 1.0f : 0.6f;
+                c[i] = (_x[JChest] + chest * (t[i] - t[JChest]) - _x[i]) * (k * w);
             }
             // (shape only: the whole body not moved by it, and no speed given
             // it, the step before shifted alike; pulled about its own frames it
@@ -710,7 +718,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             {
                 far = std::max(far, (_x[i] - _xs[i]).SquareSize());
             }
-            if (far < Square(0.02f))
+            if (far < Square(0.03f))
             {
                 _settled = true;
             }
