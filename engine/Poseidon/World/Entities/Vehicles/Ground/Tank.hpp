@@ -274,6 +274,7 @@ class Tank: public TankOrCar
 	WeaponCloudsSource _mGunClouds;
 
 	float _phaseL,_phaseR; // texture animation
+	float _dbgSuspT = 0; // (GPDBG_SUSPENSION log interval)
 	
 	TrackOptimized _track;
 

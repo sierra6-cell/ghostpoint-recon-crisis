@@ -1,3 +1,4 @@
+#include <cstdlib>
 #include <Poseidon/Graphics/Rendering/Effects/EffectTuning.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -1568,6 +1569,7 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
             float softFactor = floatMin(5000 * GetInvMass(), 1.0f);
 #define MAX_UNDER_FORCE 0.1f
 #define UNDER_OFFSET MAX_UNDER_FORCE
+            static const bool stockSuspension = std::getenv("GHOSTPOINT_STOCK_SUSPENSION") != nullptr;
 
             if (UseSimpleSimulation(prec))
             {
@@ -1652,13 +1654,20 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
             else
             {
                 GroundCollisionBuffer gCollision;
+                // Suspension (as for wheeled vehicles, Car.cpp): each land contact
+                // point a spring and a damper from the tank's weight, settling `kSag`
+                // at the height it stood before; GHOSTPOINT_STOCK_SUSPENSION the old
+                // stiff contacts
+                const bool springs = !stockSuspension && prec < SimulateVisibleNear && GetShape()->LandContactLevel();
+                const float kSag = 0.07f, kRestUnder = 0.027f;
+                const float extra = springs ? kSag - kRestUnder : 0.0f; // (looked for further)
                 if (prec >= SimulateVisibleNear)
                 {
                     GLandscape->GroundCollisionPlane(gCollision, this, moveTrans, UNDER_OFFSET, softFactor);
                 }
                 else
                 {
-                    GLandscape->GroundCollision(gCollision, this, moveTrans, UNDER_OFFSET, softFactor);
+                    GLandscape->GroundCollision(gCollision, this, moveTrans, UNDER_OFFSET + extra, softFactor);
                 }
                 _landContact = false;
                 _waterContact = false;
@@ -1673,14 +1682,28 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
                 saturateMax(lcPoints, gCollision.Size());
 
                 const float coefNPoints = 9.0f / lcPoints;
+                const float wShare = GetMass() * G_CONST / floatMax(lcLevel ? lcLevel->NPoints() : 6, 1);
+                const float kSpring = wShare / kSag;
+                const float cDamp = 2.0f * 0.3f * sqrtf(kSpring * wShare / G_CONST);
 
                 float maxUnder = 0;
                 for (int i = 0; i < gCollision.Size(); i++)
                 {
                     // info.pos is world space
                     UndergroundInfo& info = gCollision[i];
+                    const bool spring = springs && info.type != GroundWater && info.level == GetShape()->FindLandContactLevel();
+                    float comp = 0;
+                    if (springs)
+                    {
+                        comp = info.under;
+                        info.under -= extra; // (the old measure for everything else)
+                        if (!spring && info.under < 0)
+                        {
+                            continue;
+                        }
+                    }
                     // we consider two forces
-                    if (info.under < 0)
+                    if (info.under < 0 && !spring)
                     {
                         continue;
                     }
@@ -1734,13 +1757,27 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
                         {
                             maxUnder = info.under;
                         }
-                        float under = floatMin(info.under, MAX_UNDER_FORCE);
+                        float under = floatMin(floatMax(info.under, 0.0f), MAX_UNDER_FORCE);
 
                         // const float coefNPoints=1.5f;
                         //  one is ground "pushing" everything out - causing some momentum
                         Vector3 dirOut = Vector3(0, info.dZ, 1).CrossProduct(Vector3(1, info.dX, 0)).Normalized();
-                        pForce = dirOut * GetMass() * 40.0f * under * coefNPoints;
                         pCenter = info.pos - wCenter;
+                        if (spring)
+                        {
+                            const float vn = (_speed + _angVelocity.CrossProduct(pCenter)).DotProduct(dirOut);
+                            const float cNow = cDamp * (vn > 0 ? 1.6f : 0.8f) * (comp > kSag + 0.05f ? 2.0f : 1.0f);
+                            float n = kSpring * comp - cNow * vn;
+                            if (comp > kSag + 0.07f)
+                            {
+                                n += kSpring * 6.0f * (comp - kSag - 0.07f); // (the bump stop)
+                            }
+                            pForce = dirOut * floatMax(n, 0.0f);
+                        }
+                        else
+                        {
+                            pForce = dirOut * GetMass() * 40.0f * under * coefNPoints;
+                        }
                         torque += pCenter.CrossProduct(pForce);
                         // to do: analyze ground reaction force
                         totForce += pForce;
@@ -1793,6 +1830,35 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
                 }
             }
 
+            // weight transfer (see Car.cpp): the tracks push the hull round a turn
+            // and slow it at the ground, below the centre of mass, so it squats
+            // as it pulls away, dips its nose braking and leans out of a turn
+            if (!stockSuspension && _landContact && !_waterContact)
+            {
+                const Vector3 up = moveTrans.DirectionUp();
+                Vector3 aFlat = _acceleration - up * up.DotProduct(_acceleration);
+                if (aFlat.SquareSize() > Square(8.0f))
+                {
+                    aFlat = aFlat.Normalized() * 8.0f;
+                }
+                Shape* lc = GetShape()->LandContactLevel();
+                const float h = 0.8f * floatMax(GetCenterOfMass().Y() - (lc ? lc->Min().Y() : 0.0f), 0.5f);
+                torque += (up * -h).CrossProduct(aFlat * GetMass());
+            }
+            static const bool dbgSusp = std::getenv("GPDBG_SUSPENSION") != nullptr;
+            if (dbgSusp && prec < SimulateVisibleFar)
+            {
+                _dbgSuspT += deltaT;
+                if (_dbgSuspT >= 0.25f)
+                {
+                    _dbgSuspT = 0;
+                    const float pitch = asinf(floatMax(-1.0f, floatMin(moveTrans.Direction().Y(), 1.0f))) * (180.0f / H_PI);
+                    const float roll = asinf(floatMax(-1.0f, floatMin(moveTrans.DirectionAside().Y(), 1.0f))) * (180.0f / H_PI);
+                    LOG_INFO(Physics, "Suspension {} t {:.2f} v {:.1f} pitch {:.2f} roll {:.2f} simple {}",
+                             (const char*)GetType()->GetName(), Glob.time.toFloat(), _speed.Size(), pitch, roll,
+                             UseSimpleSimulation(prec) ? 1 : 0);
+                }
+            }
             force += totForce;
             float crashTreshold = 30 * GetMass(); // 3G
             float forceCrash = 0;
