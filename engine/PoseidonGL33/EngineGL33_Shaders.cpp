@@ -680,7 +680,8 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
         streak = max(streak, rivulet * 0.65) * (0.6 + 0.4 * wallWet);
     }
     // (walls hold their water longer than open ground)
-    float wet = expo * max(skyRain.x * facing, mix(skyRain.x, wallWet, step(0.5, thermal.z)) * streak * 0.9);
+    // (soon soaked: a road in steady rain reads wet all over, not half dry)
+    float wet = expo * max(pow(skyRain.x, 0.6) * facing, mix(skyRain.x, wallWet, step(0.5, thermal.z)) * streak * 0.9);
     // what it is made of: how dark and how glossy wetting makes it
     float darkK = 0.45, glossK = 0.55;
     if (cls == 1) { darkK = 0.55; glossK = 0.8; }          // asphalt
@@ -694,9 +695,17 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     // puddles: flat ground and roads, in its hollows (a soft noise), filling with the rain
     float puddle = 0.0;
     if ((WC & 2) == 0 && (ground || cls == 1 || cls == 3 || cls == 8) && up > 0.94 && skyRain.y > 0.0) {
-        float m = gpNoise(wp.xz * 0.21) * 0.65 + (dist < 60.0 ? gpNoise(wp.xz * 1.3 + 3.7) * 0.35 : 0.175);
+        // (gradient noise, round shapes: value noise's cells showed through the
+        // sharp edge as stair-stepped outlines a metre across; GPDBG_WETCUT
+        // 67108864 the old mask)
+        float m;
+        if ((GP_WETCUT & 67108864) != 0)
+            m = gpNoise(wp.xz * 0.21) * 0.65 + (dist < 60.0 ? gpNoise(wp.xz * 1.3 + 3.7) * 0.35 : 0.175);
+        else
+            m = (gpNoiseD(wp.xz * 0.21).x * 0.75 + 0.5) * 0.65 +
+                (dist < 60.0 ? (gpNoiseD(wp.xz * 1.3 + 3.7).x * 0.75 + 0.5) * 0.35 : 0.175);
         float th = 1.0 - skyRain.y * 0.5;
-        puddle = smoothstep(th, th + 0.05, m) * expo * smoothstep(0.94, 0.985, up);
+        puddle = smoothstep(th, th + 0.08, m) * expo * smoothstep(0.94, 0.985, up);
     }
     // the surface's normal under the water: rings where drops land (while it rains, near)
     vec3 v = normalize(-p);
