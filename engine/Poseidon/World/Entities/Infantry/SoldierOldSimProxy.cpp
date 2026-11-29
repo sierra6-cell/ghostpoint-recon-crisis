@@ -487,28 +487,35 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
             pTransform = pTransform * swapM;
         }
         pTransform = pTransform * HandForward(pshape);
-        // (GPDBG_RAGDOLL: where a dead body's rifle is drawn, every 0.5 s of the
-        // ragdoll's age, per draw level)
-        if (_ragdoll && matIndex == type->_gunMatIndex)
+        // (GPDBG_RAGDOLL: every weapon a dead body draws, once a second of game
+        // time per proxy: which bone carries it, where and which way it points)
+        if (_ragdoll && weapon)
         {
             static const bool logDraw = std::getenv("GPDBG_RAGDOLL") != nullptr;
             if (logDraw)
             {
-                const float age = _ragdoll->Age();
-                const int slot = int(age * 2);
-                if (slot != _ragdollDrawLogSlot || level != _ragdollDrawLogLevel)
+                const int slot = int((Glob.time - Time(0))) * 64 + i;
+                if (std::find(_ragdollDrawLogged.begin(), _ragdollDrawLogged.end(), slot) == _ragdollDrawLogged.end())
                 {
-                    _ragdollDrawLogSlot = slot;
-                    _ragdollDrawLogLevel = level;
+                    if (_ragdollDrawLogged.size() > 256)
+                    {
+                        _ragdollDrawLogged.clear();
+                    }
+                    _ragdollDrawLogged.push_back(slot);
                     const Vector3 at = pTransform.Position();
                     const Vector3 dir = pTransform.Rotate(VForward).Normalized();
-                    const Vector3 grip = PositionModelToWorld(animTransform.Position());
+                    const char* bone = matIndex == type->_gunMatIndex   ? "gun"
+                                       : matIndex == type->_rpgMatIndex ? "rpg(back)"
+                                       : matIndex == type->_handMatIndex ? "hand"
+                                       : matIndex == type->_rightHandMatIndex ? "righthand"
+                                                                              : "other";
                     LOG_INFO(Physics,
-                             "Ragdoll draw: age {:.2f} {} level {} (memory {}) settled {} rifle at [{:.2f},{:.2f},{:.2f}] "
-                             "barrel [{:.2f},{:.2f},{:.2f}] proxy-model-to-world [{:.2f},{:.2f},{:.2f}] shape {}",
-                             age, (const char*)GetType()->GetName(), level, _shape->FindMemoryLevel(),
-                             _ragdoll->Settled() ? 1 : 0, at.X(), at.Y(), at.Z(), dir.X(), dir.Y(), dir.Z(), grip.X(),
-                             grip.Y(), grip.Z(), (const char*)pshape->GetName());
+                             "Ragdoll draw: t {:.1f} age {:.2f} settled {} {} proxy {} bone {} ({}) level {} weapon {} at "
+                             "[{:.2f},{:.2f},{:.2f}] barrel [{:.2f},{:.2f},{:.2f}] showPri {} showSec {}",
+                             (Glob.time - Time(0)), _ragdoll->Age(), _ragdoll->Settled() ? 1 : 0,
+                             (const char*)GetType()->GetName(), i, bone, matIndex, level,
+                             (const char*)weapon->GetName(), at.X(), at.Y(), at.Z(), dir.X(), dir.Y(), dir.Z(),
+                             _showPrimaryWeapon ? 1 : 0, _showSecondaryWeapon ? 1 : 0);
                 }
             }
         }
