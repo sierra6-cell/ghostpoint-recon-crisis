@@ -16,6 +16,8 @@
 #include <unordered_set>
 #include <algorithm>
 #include <Poseidon/World/Terrain/Landscape.hpp>
+
+#include <cstdlib>
 #include <vector>
 #include <array>
 #include <utility>
@@ -551,6 +553,9 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
     // the same casters from the sky: what the rain can't reach (dry under roofs)
     if (rainCover)
     {
+        // (cut-outs lying on the ground, a road's or a verge's, keep no rain off
+        // anything: left out, or they dried their own surface in texel squares)
+        static const bool logCover = std::getenv("GPDBG_RAINCOVER_REDRAWS") != nullptr;
         for (auto& kv : s_rainAlphaByTex)
         {
             if (kv.second.empty())
@@ -560,9 +565,36 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
             Engine::ShadowCasterBatch batch;
             batch.texture = kv.first;
             batch.firstVertex = static_cast<int>(s_rainAlphaVerts.size() / 5);
-            batch.vertexCount = static_cast<int>(kv.second.size() / 5);
-            s_rainAlphaVerts.insert(s_rainAlphaVerts.end(), kv.second.begin(), kv.second.end());
-            s_rainBatches.push_back(batch);
+            int dropped = 0;
+            const std::vector<float>& v = kv.second;
+            for (size_t t = 0; t + 15 <= v.size(); t += 15)
+            {
+                bool low = GLandscape != nullptr;
+                for (int k = 0; k < 3 && low; k++)
+                {
+                    const float* q = v.data() + t + k * 5;
+                    const float wx = q[0] + camX, wy = q[1] + camY, wz = q[2] + camZ;
+                    low = wy - GLandscape->SurfaceY(wx, wz) < 0.5f;
+                }
+                if (low)
+                {
+                    dropped++;
+                    continue;
+                }
+                s_rainAlphaVerts.insert(s_rainAlphaVerts.end(), v.begin() + static_cast<std::ptrdiff_t>(t),
+                                        v.begin() + static_cast<std::ptrdiff_t>(t + 15));
+            }
+            batch.vertexCount = static_cast<int>(s_rainAlphaVerts.size() / 5) - batch.firstVertex;
+            if (rainStatic && logCover)
+            {
+                const char* tn = kv.first ? static_cast<const char*>(kv.first->GetName()) : "";
+                LOG_INFO(Graphics, "RainCover: cut-out '{}' {} triangles, {} on the ground left out", tn ? tn : "",
+                         v.size() / 15, dropped);
+            }
+            if (batch.vertexCount >= 3)
+            {
+                s_rainBatches.push_back(batch);
+            }
         }
         Engine::ShadowCasterSet rainSet;
         rainSet.solidXYZ = s_rainVerts.data();
