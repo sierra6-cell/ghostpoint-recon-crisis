@@ -558,6 +558,46 @@ void Ragdoll::Solve()
     // knees bend forwards only
     const Vector3 up = _x[JWaist] - Mid(-1);
     const Vector3 fwd = (_x[JHipR] - _x[JHipL]).CrossProduct(up);
+    // the hips: each thigh within a hip's reach about the pelvis: lifted
+    // forwards to a little past level (about 120 degrees from standing), back
+    // about 20, out about 40 and across about 20 (a knee to the chest, a leg
+    // folded over the body, the splits: none of those)
+    if (fwd.SquareSize() > 1e-8f && up.SquareSize() > 1e-8f)
+    {
+        const Vector3 f = fwd.Normalized();
+        const Vector3 side = (_x[JHipR] - _x[JHipL]).Normalized();
+        const Vector3 u = f.CrossProduct(side); // (up the body, square to the other two)
+        const int legs[2][2] = {{JHipL, JKnL}, {JHipR, JKnR}};
+        for (int leg = 0; leg < 2; leg++)
+        {
+            const int hip = legs[leg][0], knee = legs[leg][1];
+            const Vector3 d = _x[knee] - _x[hip];
+            const float L = d.Size();
+            if (L < 1e-4f)
+            {
+                continue;
+            }
+            float a = d.DotProduct(u) / L, b = d.DotProduct(f) / L, c = d.DotProduct(side) / L;
+            const float outward = leg == 0 ? -1.0f : 1.0f; // (left leg out is -side)
+            const float a0 = a, b0 = b, c0 = c;
+            a = std::min(a, 0.5f);
+            b = std::max(b, -0.34f);
+            c = outward > 0 ? std::clamp(c, -0.34f, 0.64f) : std::clamp(c, -0.64f, 0.34f);
+            if (a == a0 && b == b0 && c == c0)
+            {
+                continue;
+            }
+            Vector3 want = u * a + f * b + side * c;
+            if (want.SquareSize() < 1e-8f)
+            {
+                continue;
+            }
+            want = _x[hip] + want.Normalized() * L;
+            const Vector3 corr = want - _x[knee];
+            _x[knee] += corr * 0.8f;
+            _x[hip] -= corr * 0.2f;
+        }
+    }
     if (fwd.SquareSize() > 1e-8f)
     {
         const Vector3 f = fwd.Normalized();

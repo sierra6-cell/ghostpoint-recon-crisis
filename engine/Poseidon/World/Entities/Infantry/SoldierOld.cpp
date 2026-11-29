@@ -823,6 +823,12 @@ void Man::AnimateMatrix(Matrix4& mat, int level, int selection) const
     const AnimationRTWeight& wg = GetSelWeights(level, selection);
     AnimateMatrix(mat, wg);
     int matIndex = wg[0].GetSel();
+    // (limp: the ragdoll's pose alone, no aim or head turn laid on it; the
+    // aim's turn moved the rifle off the hand that held it)
+    if (RagdollActive())
+    {
+        return;
+    }
 
     if (!_gunTransIdent)
     {
