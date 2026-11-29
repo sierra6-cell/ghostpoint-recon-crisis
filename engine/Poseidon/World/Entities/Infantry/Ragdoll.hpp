@@ -79,6 +79,8 @@ class Ragdoll
     float _age = 0;
     float _hPrev = 1.0f / 90; // (the last step's length)
     float _stillFor = 0;
+    std::vector<Vector3> _xs;         // the joints half a second ago (settling)
+    float _snapAge = 0;
     bool _settled = false;
 
     Vector3 Mid(int a0) const;

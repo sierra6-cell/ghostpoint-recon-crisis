@@ -663,6 +663,8 @@ class Man : public Person
     mutable bool _ragdollBypass = false; // (the animation's own pose, to pull the ragdoll along)
     void SimulateRagdoll(float deltaT, SimulationImportance prec);
     bool RagdollActive() const { return _ragdoll != nullptr; }
+    // GP_TEST_SHOOT / GP_TEST_BLAST (ManTestShots.cpp), run from the player
+    void RunBodyTests();
     bool RagdollSettled() const;
     // His death move, fixed when he dies (-1: not yet).
     int _deathMove = -1;

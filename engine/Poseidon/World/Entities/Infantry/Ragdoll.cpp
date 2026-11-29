@@ -515,6 +515,7 @@ void Ragdoll::Kick(Vector3Par worldPoint, Vector3Par vel, float radius, float wh
     }
     _settled = false;
     _stillFor = 0;
+    _xs.clear();
 }
 
 void Ragdoll::Solve()
@@ -573,8 +574,11 @@ void Ragdoll::Collide(float h)
             _x[i][1] = g;
             // (no bounce; the ground holds most of the slide)
             _xp[i][1] = g;
-            _xp[i][0] = _x[i].X() - (_x[i].X() - _xp[i].X()) * 0.35f;
-            _xp[i][2] = _x[i].Z() - (_x[i].Z() - _xp[i].Z()) * 0.35f;
+            // (a slow slide stops: it holds, like a body on the ground does)
+            const float sx = _x[i].X() - _xp[i].X(), sz = _x[i].Z() - _xp[i].Z();
+            const float keep = sx * sx + sz * sz < Square(0.0015f) ? 0.0f : 0.35f;
+            _xp[i][0] = _x[i].X() - sx * keep;
+            _xp[i][2] = _x[i].Z() - sz * keep;
         }
     }
 }
@@ -635,6 +639,30 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
     else
     {
         _stillFor = 0;
+    }
+    // (or no joint more than 2 cm from where it was half a second ago: a body
+    // on a house's floor can tremble a little on it without ever going still)
+    if (_age > 1.0f)
+    {
+        if (_xs.empty())
+        {
+            _xs = _x;
+            _snapAge = _age;
+        }
+        else if (_age - _snapAge >= 0.5f)
+        {
+            float far = 0;
+            for (int i = 0; i < NJoints; i++)
+            {
+                far = std::max(far, (_x[i] - _xs[i]).SquareSize());
+            }
+            if (far < Square(0.02f))
+            {
+                _settled = true;
+            }
+            _xs = _x;
+            _snapAge = _age;
+        }
     }
     if (_stillFor > 0.5f || _age > 12.0f)
     {

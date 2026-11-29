@@ -480,6 +480,10 @@ void Man::ThrowLoadedCase()
 
 void Man::Simulate(float deltaT, SimulationImportance prec)
 {
+    if (this == GWorld->PlayerOn())
+    {
+        RunBodyTests();
+    }
     if (!_isDead && InventoryRules::Active())
     {
         KeepDisposableLaunchers(deltaT);
