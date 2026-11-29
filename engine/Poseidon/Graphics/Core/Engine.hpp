@@ -979,7 +979,7 @@ class Engine : public IGraphicsEngine
         // what stands or drives in the grass (soldiers, vehicles), nearest the
         // camera first: where (world), how far it parts the blades (m), how
         // flat it lays them (0 bent aside .. 1 flat, under tracks and wheels)
-        static constexpr int MaxPushers = 16;
+        static constexpr int MaxPushers = 40;
         float pushers[MaxPushers][5] = {};
         int pusherCount = 0;
     };

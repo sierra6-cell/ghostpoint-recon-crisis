@@ -11,6 +11,7 @@
 #include <Poseidon/World/Scene/Object.hpp>
 #include <Poseidon/World/Scene/Scene.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/World/World.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -274,11 +275,13 @@ void DrawForScene(const Landscape& land, Scene& scene)
             float d2, x, y, z, r, flat;
         };
         std::vector<P> found;
-        const auto& objs = scene.DrawObjects();
-        for (int i = 0; i < objs.Size(); i++)
+        // (all of them round the camera, not only those drawn this frame: one
+        // just out of view, or a handful more than fit, came and went as the
+        // view turned, and the grass with them)
+        const int nObjs = GWorld ? GWorld->NVehicles() : 0;
+        for (int i = 0; i < nObjs; i++)
         {
-            const SortObject* so = objs[i];
-            const Object* o = so ? so->object.GetRef() : nullptr;
+            const Object* o = GWorld->GetVehicle(i);
             const EntityAI* e = o ? dyn_cast<const EntityAI>(o) : nullptr;
             // (not houses, sheds, walls and the like: those are EntityAI too,
             // as supply points, and each flattened the grass round it as a
