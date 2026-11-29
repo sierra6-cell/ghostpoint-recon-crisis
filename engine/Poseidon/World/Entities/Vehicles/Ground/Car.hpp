@@ -150,6 +150,7 @@ class Car: public TankOrCar
 	
 	float _wheelPhase;
 	float _dampers[MaxWheels];
+	float _dbgSuspT = 0; // (GPDBG_SUSPENSION log interval)
 	
 	float _reverseTimeLeft; // force reverse state
 	float _forwardTimeLeft; // force forward state
