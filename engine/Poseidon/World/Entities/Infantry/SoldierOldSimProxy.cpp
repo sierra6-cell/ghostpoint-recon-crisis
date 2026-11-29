@@ -973,7 +973,9 @@ void Man::Draw(int level, ClipFlags clipFlags, const FrameBase& pos)
         }
     }
 #endif
-    if (GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this)
+    // (his own weapon's sight only on foot: aboard a vehicle its sight is the
+    // vehicle's, never his rifle's drawn over the cockpit)
+    if (GWorld->GetCameraType() == CamGunner && GWorld->CameraOn() == this && !(Brain() && Brain()->GetVehicleIn()))
     {
         if (GWorld->IsDrawingScopeSurroundings())
         {

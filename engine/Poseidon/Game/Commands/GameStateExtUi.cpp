@@ -1624,6 +1624,16 @@ GameValue ObjSwitchCamera(const GameState* state, GameValuePar oper1, GameValueP
         return NOTHING;
     }
 
+    // (a man aboard a vehicle: its camera, as getting in gives it; on the man
+    // himself, his gunner view drew his own rifle's sight over the cockpit
+    // instead of the vehicle's, the AH-64 gunner's TADS; 11-29)
+    if (Person* man = dyn_cast<Person>(obj))
+    {
+        if (AIUnit* brain = man->Brain(); brain && brain->GetVehicleIn())
+        {
+            obj = brain->GetVehicleIn();
+        }
+    }
     GameStringType str = oper2;
     CameraType type = CamInternal;
     const EnumName* names = GetEnumNames(type);
