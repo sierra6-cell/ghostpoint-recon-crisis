@@ -639,6 +639,13 @@ void Ragdoll::Solve()
     }
 }
 
+// (the rifle out of his hand and lying, not stood on an end: the body isn't
+// settled before it; frozen with him, it stood up out of him as a post)
+bool Ragdoll::RifleDown() const
+{
+    return !_rifle || (!_rifleHeld && std::fabs((_rifleM - _rifleG).Y()) < 0.4f * kRifleLength);
+}
+
 void Ragdoll::SolveRifle()
 {
     if (_rifleHeld)
@@ -737,7 +744,7 @@ void Ragdoll::SolveRifle()
                 {
                     away = Vector3(1, 0, 0);
                 }
-                top += away.Normalized() * 0.01f;
+                top += away.Normalized() * 0.02f;
             }
         }
     }
@@ -914,6 +921,10 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         {
             moved = std::max(moved, (_x[i] - _xp[i]).SquareSize());
         }
+        if (_rifle)
+        {
+            moved = std::max(moved, std::max((_rifleG - _rifleGp).SquareSize(), (_rifleM - _rifleMp).SquareSize()));
+        }
     }
     // settled: still for a while once the fall is over
     if (moved < Square(0.004f) && _age > 1.0f)
@@ -931,6 +942,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         if (_xs.empty())
         {
             _xs = _x;
+            _xsRifle[0] = _rifleG, _xsRifle[1] = _rifleM;
             _snapAge = _age;
         }
         else if (_age - _snapAge >= 0.5f)
@@ -940,15 +952,20 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             {
                 far = std::max(far, (_x[i] - _xs[i]).SquareSize());
             }
-            if (far < Square(0.03f))
+            if (_rifle)
+            {
+                far = std::max(far, std::max((_rifleG - _xsRifle[0]).SquareSize(), (_rifleM - _xsRifle[1]).SquareSize()));
+            }
+            if (far < Square(0.03f) && RifleDown())
             {
                 _settled = true;
             }
             _xs = _x;
+            _xsRifle[0] = _rifleG, _xsRifle[1] = _rifleM;
             _snapAge = _age;
         }
     }
-    if (_stillFor > 0.5f || _age > 12.0f)
+    if ((_stillFor > 0.5f && RifleDown()) || _age > 12.0f)
     {
         _settled = true;
     }

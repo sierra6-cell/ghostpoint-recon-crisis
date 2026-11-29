@@ -87,6 +87,7 @@ class Ragdoll
     bool _rifle = false, _rifleHeld = false;
     Vector3 _rifleG, _rifleM, _rifleGp, _rifleMp, _rifleG0, _rifleU0;
     float _rifleGroundG = -1e9f, _rifleGroundM = -1e9f;
+    Vector3 _xsRifle[2];
     float _age = 0;
     float _hPrev = 1.0f / 90; // (the last step's length)
     float _stillFor = 0;
@@ -98,5 +99,6 @@ class Ragdoll
     void Solve();
     void Collide(float h);
     void SolveRifle();
+    bool RifleDown() const;
 };
 } // namespace Poseidon
