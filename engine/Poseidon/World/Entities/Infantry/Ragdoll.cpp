@@ -582,7 +582,7 @@ void Ragdoll::Solve()
     const Vector3 fwd = (_x[JHipR] - _x[JHipL]).CrossProduct(up);
     // the hips: each thigh within a hip's reach about the pelvis: lifted
     // forwards to a little past level (about 120 degrees from standing), back
-    // about 20, out about 40 and across about 20 (a knee to the chest, a leg
+    // about 10, out about 40 and across about 20 (a knee to the chest, a leg
     // folded over the body, the splits: none of those)
     if (fwd.SquareSize() > 1e-8f && up.SquareSize() > 1e-8f)
     {
@@ -603,7 +603,7 @@ void Ragdoll::Solve()
             const float outward = leg == 0 ? -1.0f : 1.0f; // (left leg out is -side)
             const float a0 = a, b0 = b, c0 = c;
             a = std::min(a, 0.5f);
-            b = std::max(b, -0.34f);
+            b = std::max(b, -0.17f); // (back: about 10 degrees)
             c = outward > 0 ? std::clamp(c, -0.34f, 0.64f) : std::clamp(c, -0.64f, 0.34f);
             if (a == a0 && b == b0 && c == c0)
             {
@@ -620,20 +620,41 @@ void Ragdoll::Solve()
             _x[hip] -= corr * 0.2f;
         }
     }
-    if (fwd.SquareSize() > 1e-8f)
+    // knees and elbows: hinges, bending one way only. The hinge's axis is the
+    // body's across (the hips' for a knee, the shoulders' for an elbow); the
+    // joint is kept on its own side of the line from the end before it to the
+    // end after it: a knee in front of it, an elbow behind it, as a limb hanging
+    // down has them, and turning with the limb as it swings about the axis
     {
-        const Vector3 f = fwd.Normalized();
-        const int legs[2][3] = {{JHipL, JKnL, JAnL}, {JHipR, JKnR, JAnR}};
-        for (const auto& leg : legs)
+        const Vector3 hips = _x[JHipR] - _x[JHipL], shoulders = _x[JShR] - _x[JShL];
+        struct Hinge
         {
-            const Vector3 m = (_x[leg[0]] + _x[leg[2]]) * 0.5f;
-            const float d = (_x[leg[1]] - m).DotProduct(f);
-            if (d < 0.01f)
+            int a, b, c;
+            float sign;
+            bool leg;
+        };
+        static const Hinge hinges[] = {{JHipL, JKnL, JAnL, 1, true},
+                                       {JHipR, JKnR, JAnR, 1, true},
+                                       {JShL, JElL, JWrL, -1, false},
+                                       {JShR, JElR, JWrR, -1, false}};
+        for (const Hinge& hg : hinges)
+        {
+            const Vector3& axis = hg.leg ? hips : shoulders;
+            Vector3 k = (_x[hg.c] - _x[hg.a]).CrossProduct(axis) * hg.sign;
+            if (k.SquareSize() < 1e-8f)
             {
-                const Vector3 push = f * (0.01f - d);
-                _x[leg[1]] += push * 0.66f;
-                _x[leg[0]] -= push * 0.17f;
-                _x[leg[2]] -= push * 0.17f;
+                continue;
+            }
+            k = k.Normalized();
+            const Vector3 m = (_x[hg.a] + _x[hg.c]) * 0.5f;
+            const float d = (_x[hg.b] - m).DotProduct(k);
+            const float minBend = 0.01f;
+            if (d < minBend)
+            {
+                const Vector3 push = k * (minBend - d);
+                _x[hg.b] += push * 0.7f;
+                _x[hg.a] -= push * 0.1f;
+                _x[hg.c] -= push * 0.2f;
             }
         }
     }
@@ -703,7 +724,7 @@ void Ragdoll::SolveRifle()
                 {
                     flat = Vector3(1, 0, 0);
                 }
-                const Vector3 push = flat.Normalized() * (r - l);
+                const Vector3 push = flat.Normalized() * ((r - l) * 0.5f);
                 // (the rifle moves, the body hardly)
                 if (!_rifleHeld)
                 {
@@ -794,7 +815,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         {
             _rifleHeld = false;
             // (dropped, not thrown)
-            const float maxStep = 2.0f * _hPrev;
+            const float maxStep = 1.0f * _hPrev;
             for (auto [x, xp] : {std::pair<Vector3*, Vector3*>{&_rifleG, &_rifleGp}, {&_rifleM, &_rifleMp}})
             {
                 const Vector3 d = *x - *xp;
@@ -895,8 +916,9 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             const Vector3 vg = (_rifleG - _rifleGp) * scale, vm = (_rifleM - _rifleMp) * scale;
             _rifleGp = _rifleG;
             _rifleMp = _rifleM;
-            _rifleG += vg + Vector3(0, -9.81f * h * h, 0);
-            _rifleM += vm + Vector3(0, -9.81f * h * h, 0);
+            // (a heavy thing: it falls, it doesn't flutter; pushes barely turn it)
+            _rifleG += vg * 0.99f + Vector3(0, -9.81f * h * h, 0);
+            _rifleM += vm * 0.99f + Vector3(0, -9.81f * h * h, 0);
         }
         _hPrev = h;
         // (the legs' joints damped: they swing with the hips, not freely about them)

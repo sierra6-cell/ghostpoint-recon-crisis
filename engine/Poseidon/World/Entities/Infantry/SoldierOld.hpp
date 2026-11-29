@@ -659,6 +659,7 @@ class Man : public Person
     float _lastBlastStrength = 0;
     // His body once dead (Ragdoll.hpp), null while alive or without one.
     std::shared_ptr<class Ragdoll> _ragdoll;
+    mutable int _ragdollDrawLogSlot = -1, _ragdollDrawLogLevel = -1; // (GPDBG_RAGDOLL draw log)
     bool _ragdollTried = false;
     mutable bool _ragdollBypass = false; // (the animation's own pose, to pull the ragdoll along)
     void SimulateRagdoll(float deltaT, SimulationImportance prec);

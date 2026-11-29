@@ -487,6 +487,31 @@ void Man::DrawProxies(int level, ClipFlags clipFlags, const Matrix4& transform, 
             pTransform = pTransform * swapM;
         }
         pTransform = pTransform * HandForward(pshape);
+        // (GPDBG_RAGDOLL: where a dead body's rifle is drawn, every 0.5 s of the
+        // ragdoll's age, per draw level)
+        if (_ragdoll && matIndex == type->_gunMatIndex)
+        {
+            static const bool logDraw = std::getenv("GPDBG_RAGDOLL") != nullptr;
+            if (logDraw)
+            {
+                const float age = _ragdoll->Age();
+                const int slot = int(age * 2);
+                if (slot != _ragdollDrawLogSlot || level != _ragdollDrawLogLevel)
+                {
+                    _ragdollDrawLogSlot = slot;
+                    _ragdollDrawLogLevel = level;
+                    const Vector3 at = pTransform.Position();
+                    const Vector3 dir = pTransform.Rotate(VForward).Normalized();
+                    const Vector3 grip = PositionModelToWorld(animTransform.Position());
+                    LOG_INFO(Physics,
+                             "Ragdoll draw: age {:.2f} {} level {} (memory {}) settled {} rifle at [{:.2f},{:.2f},{:.2f}] "
+                             "barrel [{:.2f},{:.2f},{:.2f}] proxy-model-to-world [{:.2f},{:.2f},{:.2f}] shape {}",
+                             age, (const char*)GetType()->GetName(), level, _shape->FindMemoryLevel(),
+                             _ragdoll->Settled() ? 1 : 0, at.X(), at.Y(), at.Z(), dir.X(), dir.Y(), dir.Z(), grip.X(),
+                             grip.Y(), grip.Z(), (const char*)pshape->GetName());
+                }
+            }
+        }
         Matrix4Val invPTransform = pTransform.InverseScaled();
 
         int pLevel = -1;
