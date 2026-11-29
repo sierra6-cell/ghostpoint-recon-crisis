@@ -387,9 +387,13 @@ class EngineGL33 : public Engine
     // the same texture leaves GL bound to the just-uploaded handle while
     // the cache still claims the previous draw's binding — the next
     // `ApplyPassState` skips the rebind ("nothing changed") and the draw
-    // samples the wrong texture.  GL 3.3 guarantees ≥16 fragment image
-    // units; the engine uses 0 and 1, leaving 2..15 free.
-    static constexpr unsigned int kUploadUnit = 0x84C7; // GL_TEXTURE7
+    // samples the wrong texture.  (It was unit 7 while the engine used only
+    // 0 and 1; the lit shaders now sample units up to 17, unit 7 the rain's
+    // wet map, and every texture streaming in while the camera turned
+    // replaced the wet map for a frame or two: the wet ground and the lamps'
+    // reflections in it blinked out. Unit 31: no shader samples it; GL 3.3
+    // guarantees at least 48 combined units.)
+    static constexpr unsigned int kUploadUnit = 0x84DF; // GL_TEXTURE31
   protected:
     bool _lastClampU, _lastClampV;
     bool _pointSampling;
