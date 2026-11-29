@@ -411,15 +411,15 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
         {
             if (a != JWaist || b != JChest)
             {
-                rod(a, b, 0.95f, 1.04f, 0.7f);
+                rod(a, b, 0.96f, 1.03f, 0.8f);
             }
         }
     }
     rigid(JNeck, JHead);
     rigid(JHead, JHeadTop);
-    rod(JHeadTop, JChest, 0.9f, 1.06f, 0.7f); // (the neck bends so far)
-    rod(JHead, JShL, 0.8f, 1.15f, 0.5f);
-    rod(JHead, JShR, 0.8f, 1.15f, 0.5f);
+    rod(JHeadTop, JChest, 0.93f, 1.04f, 0.8f); // (the neck bends so far)
+    rod(JHead, JShL, 0.86f, 1.1f, 0.7f);
+    rod(JHead, JShR, 0.86f, 1.1f, 0.7f);
     // limbs: the bones rigid, a knee or an elbow bending from straight to folded
     auto limb = [&](int a, int b, int c, int d, float fold, float foldEnd)
     {
@@ -431,10 +431,10 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
         r->_rods.push_back({a, c, (l1 + l2) * fold, l1 + l2, 1});
         r->_rods.push_back({b, d, (l2 + l3) * foldEnd, l2 + l3, 1});
     };
-    limb(JShL, JElL, JWrL, JHaL, 0.3f, 0.6f);
-    limb(JShR, JElR, JWrR, JHaR, 0.3f, 0.6f);
-    limb(JHipL, JKnL, JAnL, JToL, 0.5f, 0.8f);
-    limb(JHipR, JKnR, JAnR, JToR, 0.5f, 0.8f);
+    limb(JShL, JElL, JWrL, JHaL, 0.34f, 0.86f);
+    limb(JShR, JElR, JWrR, JHaR, 0.34f, 0.86f);
+    limb(JHipL, JKnL, JAnL, JToL, 0.5f, 0.9f);
+    limb(JHipR, JKnR, JAnR, JToR, 0.5f, 0.9f);
     // (the legs don't fold up over the chest, nor pass through each other)
     auto bindDist = [&](int a, int b) { return j.pos[a].Distance(j.pos[b]); };
     // (the hips: the thigh lifted forwards to about the chest, hardly back
@@ -557,7 +557,7 @@ void Ragdoll::Kick(Vector3Par worldPoint, Vector3Par vel, float radius, float wh
 void Ragdoll::Solve()
 {
     static const float invMass[NJoints] = {
-        0.25f, 0.25f, 0.25f, 0.25f, 0.4f, 0.5f, 0.6f, 0.4f, 0.8f, 1, 1, 0.4f, 0.8f, 1, 1, 0.7f, 1, 1, 0.7f, 1, 1,
+        0.25f, 0.25f, 0.25f, 0.25f, 0.4f, 0.45f, 0.5f, 0.4f, 0.6f, 0.75f, 0.8f, 0.4f, 0.6f, 0.75f, 0.8f, 0.45f, 0.65f, 0.8f, 0.45f, 0.65f, 0.8f,
     };
     for (const Rod& r : _rods)
     {
@@ -618,6 +618,59 @@ void Ragdoll::Solve()
             const Vector3 corr = want - _x[knee];
             _x[knee] += corr * 0.8f;
             _x[hip] -= corr * 0.2f;
+        }
+    }
+    // the shoulders and the neck: each upper arm, and the head, within its
+    // reach about the chest. An arm goes up overhead or across the chest, but
+    // hardly back behind him; the head nods forwards, but tips back and sideways
+    // only so far
+    {
+        const Vector3 cu = _x[JNeck] - _x[JChest];
+        const Vector3 cs = _x[JShR] - _x[JShL];
+        const Vector3 cf = cs.CrossProduct(cu);
+        if (cf.SquareSize() > 1e-8f && cu.SquareSize() > 1e-8f && cs.SquareSize() > 1e-8f)
+        {
+            const Vector3 f = cf.Normalized(), side = cs.Normalized();
+            const Vector3 u = f.CrossProduct(side);
+            // (keep the direction from j0 to j1 with: up >= aMin, forwards >=
+            // bMin, outwards >= cMin; corrections shared wj1 : wj0)
+            auto cone = [&](int j0, int j1, int j2, float outward, float aMin, float bMin, float cMin, float w1)
+            {
+                const Vector3 d = _x[j1] - _x[j0];
+                const float L = d.Size();
+                if (L < 1e-4f)
+                {
+                    return;
+                }
+                float a = d.DotProduct(u) / L, b = d.DotProduct(f) / L, c = d.DotProduct(side) / L * outward;
+                const float a0 = a, b0 = b, c0 = c;
+                a = std::max(a, aMin);
+                b = std::max(b, bMin);
+                c = std::max(c, cMin);
+                if (a == a0 && b == b0 && c == c0)
+                {
+                    return;
+                }
+                Vector3 want = u * a + f * b + side * (c * outward);
+                if (want.SquareSize() < 1e-8f)
+                {
+                    return;
+                }
+                const Vector3 corr = _x[j0] + want.Normalized() * L - _x[j1];
+                _x[j1] += corr * w1;
+                if (j2 >= 0)
+                {
+                    _x[j2] += corr * w1; // (the next joint carried with it)
+                }
+                _x[j0] -= corr * (1 - w1) * 0.5f;
+            };
+            // (arms: about 30 degrees behind the body at most, across the chest
+            // to about 50 degrees)
+            cone(JShL, JElL, -1, -1, -1.0f, -0.5f, -0.75f, 0.8f);
+            cone(JShR, JElR, -1, 1, -1.0f, -0.5f, -0.75f, 0.8f);
+            // (the head: within about 55 degrees of the spine's line, and back
+            // about 25)
+            cone(JNeck, JHeadTop, JHead, 1, 0.57f, -0.42f, -1.0f, 0.7f);
         }
     }
     // knees and elbows: hinges, bending one way only. The hinge's axis is the
@@ -921,13 +974,25 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             _rifleM += vm * 0.99f + Vector3(0, -9.81f * h * h, 0);
         }
         _hPrev = h;
-        // (the legs' joints damped: they swing with the hips, not freely about them)
+        // (the limbs damped: they swing with the body, not freely about it; the
+        // legs with the hips, the arms and the head with the chest. A heavy
+        // limb, not a rope)
         {
+            static const float limbDamp = std::getenv("GHOSTPOINT_RAGDOLL_DAMP")
+                                              ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_DAMP")))
+                                              : 0.07f;
             const Vector3 hipV = ((_x[JHipL] - _xp[JHipL]) + (_x[JHipR] - _xp[JHipR])) * 0.5f;
+            const Vector3 chestV = ((_x[JShL] - _xp[JShL]) + (_x[JShR] - _xp[JShR]) + (_x[JChest] - _xp[JChest])) *
+                                   (1.0f / 3);
             for (int i : {JKnL, JAnL, JToL, JKnR, JAnR, JToR})
             {
                 const Vector3 rel = (_x[i] - _xp[i]) - hipV;
-                _x[i] -= rel * 0.03f;
+                _x[i] -= rel * limbDamp;
+            }
+            for (int i : {JElL, JWrL, JHaL, JElR, JWrR, JHaR, JHead, JHeadTop})
+            {
+                const Vector3 rel = (_x[i] - _xp[i]) - chestV;
+                _x[i] -= rel * limbDamp;
             }
         }
         for (int it = 0; it < 8; it++)
