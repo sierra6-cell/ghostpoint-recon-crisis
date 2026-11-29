@@ -84,18 +84,33 @@ void EngineGL33::DoSetMaterial(const TLMaterial& mat, const LightList& lights, c
 // Set material and lights with caching — high-level path used by callers,
 // avoids redundant DoSetMaterial calls when the active state already matches.
 namespace Poseidon { extern int GPDebugWaterSeg; }
+const float* GpVsLightBlock(int& count); // (EngineGL33_Shaders.cpp)
+void GpVsMatSlots(float out[20]);
 void EngineGL33::SetMaterial(const TLMaterial& mat, const LightList& lights, const Poseidon::render::LegacySpec& spec)
 {
     if (Poseidon::GPDebugWaterSeg)
         LOG_INFO(Graphics, "GPDBG water mat specPow {} spec {:.2f} {:.2f} {:.2f} dif {:.2f} {:.2f} {:.2f} {:.2f} amb {:.2f} emi {:.2f} cached {} specSel {}", mat.specularPower, mat.specular.R(), mat.specular.G(), mat.specular.B(), mat.diffuse.R(), mat.diffuse.G(), mat.diffuse.B(), mat.diffuse.A(), mat.ambient.R(), mat.emmisive.R(), mat == _materialSet ? 1 : 0, static_cast<int>(_pixelShaderSpecularSel));
     const int narrowedKey = static_cast<int>(static_cast<std::uint32_t>(spec.material & Poseidon::render::Material::DisableSun));
-    (void)narrowedKey;
-    // No early out on a cache hit any more: a pass that rewrote the lights
-    // behind the cache's back left a road piece drawn with no lamps for a
-    // frame (gone with the cache off). The upload now compares what it would
-    // send with what is up and sends only what changed, so going through it
-    // every draw costs little.
+    // A hit skips the upload only if the light slots still hold exactly what
+    // this material's upload left there and the camera hasn't moved (they are
+    // camera-relative): a pass that rewrote them behind the cache's back left
+    // a road piece drawn with no lamps for a frame. GPDBG_NOMATCACHE: no cache.
+    static const bool noCache = std::getenv("GPDBG_NOMATCACHE") != nullptr;
+    int nBlk = 0;
+    const float* blk = GpVsLightBlock(nBlk);
+    float matNow[20];
+    GpVsMatSlots(matNow);
+    if (!noCache && mat == _materialSet && _materialSetSpec == narrowedKey && LightsSignature(lights) == _materialSetLightsSig &&
+        std::memcmp(_materialSetCam, _frameState.cameraPos, sizeof(_materialSetCam)) == 0 &&
+        std::memcmp(_materialSetLightBlk, blk, sizeof(_materialSetLightBlk)) == 0 &&
+        std::memcmp(_materialSetMatSlots, matNow, sizeof(matNow)) == 0)
+    {
+        return;
+    }
     DoSetMaterial(mat, lights, spec);
+    std::memcpy(_materialSetCam, _frameState.cameraPos, sizeof(_materialSetCam));
+    std::memcpy(_materialSetLightBlk, GpVsLightBlock(nBlk), sizeof(_materialSetLightBlk));
+    GpVsMatSlots(_materialSetMatSlots);
 }
 
 // Forget what SetMaterial last uploaded, so the next call uploads again (after

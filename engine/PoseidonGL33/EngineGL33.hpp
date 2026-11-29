@@ -242,6 +242,9 @@ class EngineGL33 : public Engine
     // changes — otherwise a draw sharing a material with a prior lamp-less draw
     // reuses its empty light list and renders unlit (black road under a lamp).
     uint64_t _materialSetLightsSig = 0;
+    float _materialSetCam[3] = {};       // the camera the cached light upload was relative to
+    float _materialSetLightBlk[33 * 4] = {}; // the light slots as that upload left them
+    float _materialSetMatSlots[20] = {};     // and the material's
 #ifndef NDEBUG
     // Debug tripwire: signature of the frame-constant lighting inputs DoSetMaterial
     // folds in but leaves OUT of the per-draw cache key. Asserts on a cache hit

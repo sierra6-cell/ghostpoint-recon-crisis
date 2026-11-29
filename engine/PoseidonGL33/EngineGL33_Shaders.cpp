@@ -2551,6 +2551,21 @@ const float* GpRainCover(float& bias)
 }
 } // namespace Poseidon
 
+// the local-light slots as they are up now (SetMaterial's cache checks them)
+// the material's slots as they are up now
+void GpVsMatSlots(float out[20])
+{
+    const int slot[5] = {VSConst::SlotAmbient, VSConst::SlotDiffuse, VSConst::SlotEmissive, VSConst::SlotSpecular,
+                         VSConst::SlotSpecEn};
+    for (int k = 0; k < 5; k++)
+        std::memcpy(out + k * 4, s_vsShadow + slot[k] * 4, 16);
+}
+const float* GpVsLightBlock(int& count)
+{
+    count = (VSConst::SlotLightVP - VSConst::SlotLightCount) * 4;
+    return s_vsShadow + VSConst::SlotLightCount * 4;
+}
+
 void EngineGL33::FlushVSConstants()
 {
     if (!s_vsUBO)
