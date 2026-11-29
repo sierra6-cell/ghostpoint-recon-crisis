@@ -38,6 +38,12 @@ class Ragdoll
 
     // the rifle's barrel direction now (world), as it is drawn
     void SetRifleAxis(Vector3Par dir);
+    // the rifle's grip and muzzle (world), whether still in his hand; false: none
+    bool Rifle(Vector3& grip, Vector3& muzzle, bool& held) const
+    {
+        grip = _rifleG, muzzle = _rifleM, held = _rifleHeld;
+        return _rifle;
+    }
     // no particle faster than this (m/s)
     void LimitSpeed(float maxSpeed);
     // why the last Create gave none (for the log)

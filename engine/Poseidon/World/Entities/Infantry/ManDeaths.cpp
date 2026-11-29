@@ -183,6 +183,28 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
         const Vector3 c = _ragdoll->Centre();
         LOG_INFO(Physics, "Ragdoll: {} settled after {:.1f} s, body at [{:.1f},{:.1f},{:.1f}], {:.1f} m from him",
                  (const char*)GetType()->GetName(), _ragdoll->Age(), c.X(), c.Y(), c.Z(), c.Distance(Position()));
+        // (the rifle: where the ragdoll has it, and where its model is drawn)
+        Vector3 g, m;
+        bool held = false;
+        if (_ragdoll->Rifle(g, m, held))
+        {
+            LOG_INFO(Physics, "Ragdoll: rifle sim grip [{:.2f},{:.2f},{:.2f}] muzzle [{:.2f},{:.2f},{:.2f}] {}", g.X(), g.Y(),
+                     g.Z(), m.X(), m.Y(), m.Z(), held ? "held" : "loose");
+        }
+        else
+        {
+            LOG_INFO(Physics, "Ragdoll: no rifle body (gun bone or hand frame missing)");
+        }
+        if (Type()->_priWeaponIndex >= 0 && _shape->MemoryLevel() &&
+            Type()->_priWeaponIndex < _shape->MemoryLevel()->NProxies())
+        {
+            const ProxyObject& proxy = _shape->MemoryLevel()->Proxy(Type()->_priWeaponIndex);
+            const Matrix4 pm = AnimateProxyMatrix(_shape->FindMemoryLevel(), proxy);
+            const Vector3 at = PositionModelToWorld(pm.Position());
+            const Vector3 dir = DirectionModelToWorld(pm.Rotate(VForward));
+            LOG_INFO(Physics, "Ragdoll: rifle drawn at [{:.2f},{:.2f},{:.2f}] barrel [{:.2f},{:.2f},{:.2f}]", at.X(), at.Y(),
+                     at.Z(), dir.X(), dir.Y(), dir.Z());
+        }
     }
 }
 
