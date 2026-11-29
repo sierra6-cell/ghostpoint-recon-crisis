@@ -324,7 +324,7 @@ void AIStats::OnVehicleDestroyed(EntityAI* killed, EntityAI* killer)
         if (killer)
         {
             AICenter* center = GWorld->GetCenter(killer->Vehicle::GetTargetSide());
-            isEnemy = center && center->IsEnemy(killed->Vehicle::GetTargetSide());
+            isEnemy = center && center->IsEnemy(killed->KillSide());
         }
         else
         {

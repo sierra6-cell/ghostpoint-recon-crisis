@@ -223,27 +223,37 @@ constexpr float HeliMissileGuideCone = 60.0f;  // degrees
 // to soldiers.
 constexpr float RocketSpreadAI = 0.03f, RocketSpreadPlayer = 0.005f;
 constexpr float AircraftDamageToMen = 0.5f;
-// AI helicopters keep out of reach of real air defence they know of (air
-// threat at least AirDefenceStrong, within AirDefenceStrongRange), and leave
-// the fight (for HeliRetreatFor seconds) once a part is damaged: a rotor, the
-// engine or the avionics at HeliRetreatDamage or more.
+// AI helicopters against what can hurt them (Yev 11-29: not fleeing air
+// defence, nor flying up to armour):
+// - armour and gun vehicles (a tank, an IFV's cannon, an APC's heavy machine
+//   gun: HeliGunReachCannon, HeliGunReachHMG) fought from beyond their guns'
+//   reach while it has guided missiles; without them, from
+//   HeliNoMissileStandOff at most (its own guns' and rockets' range). Held at
+//   the edge: within HeliHoldBand outside that range down to HeliHoldInner of
+//   it, it hovers there nose-on; nearer, it backs out for HeliStandOffFor s.
+// - air defence is not fled. An AA gun's vehicle (reach HeliGunReachAAA) is
+//   outranged by its missiles like the armour; an AA soldier or a vehicle with
+//   AA missiles (within HeliSamEvadeRange), or an AA gun it cannot outrange,
+//   has it fly evasively while in reach (low, HeliEvadeHeight; fast; weaving
+//   HeliEvadeWeave radians each way every HeliEvadePeriod s; side-stepping
+//   while it holds), keeping on with its task. So too for HeliEvadeAfterMissile
+//   s after a missile comes at it, and HeliEvadeAfterHit s after it is shot up
+//   (HeliThreatenedDamage within HeliThreatenedWindow s: a short break away,
+//   HeliThreatenedFor s, then back).
+// It leaves the fight (for HeliRetreatFor s) once a part is damaged (a rotor,
+// the engine or the avionics at HeliRetreatDamage or more) or at
+// HeliRetreatTotal of damage. AirDefenceStrong: the air threat a man (an AA
+// launcher) needs to count.
 constexpr float AirDefenceStrong = 0.8f, AirDefenceStrongRange = 1000.0f;
 constexpr float HeliRetreatDamage = 0.3f, HeliRetreatFor = 600.0f;
-// Not the guns: an armoured vehicle's cannon or machine gun (a BMP-2's 30 mm, a
-// Bradley's 25 mm) kept beyond its reach (HeliGunReachCannon, HeliGunReachHMG,
-//) while the helicopter has guided missiles to fire
-// from out there, a short swing away (HeliStandOffFor) when it comes inside;
-// without them, kept at bay as air defence. Only real air defence (an AA
-// missile, an AA gun's vehicle, an AA soldier) drives it off on sight. Shot up
-// in the fight (HeliThreatenedDamage taken within HeliThreatenedWindow
-// seconds) it breaks away for HeliThreatenedFor seconds and comes back; at
-// HeliRetreatTotal of damage it leaves for good.
-constexpr float HeliGunReachCannon = 2000.0f, HeliGunReachHMG = 1500.0f;
+constexpr float HeliGunReachCannon = 2000.0f, HeliGunReachHMG = 1500.0f, HeliGunReachAAA = 2500.0f;
+constexpr float HeliNoMissileStandOff = 1000.0f;
 constexpr float HeliStandOffFor = 6.0f;
-// (held at the edge: within HeliHoldBand outside the guns' reach down to
-// HeliHoldInner of it it hovers there; nearer, it backs off)
 constexpr float HeliHoldBand = 500.0f, HeliHoldInner = 0.55f;
-constexpr float HeliThreatenedDamage = 0.12f, HeliThreatenedWindow = 4.0f, HeliThreatenedFor = 20.0f;
+constexpr float HeliSamEvadeRange = 3000.0f;
+constexpr float HeliEvadeHeight = 25.0f, HeliEvadeWeave = 0.35f, HeliEvadePeriod = 7.0f;
+constexpr float HeliEvadeAfterMissile = 8.0f, HeliEvadeAfterHit = 15.0f;
+constexpr float HeliThreatenedDamage = 0.12f, HeliThreatenedWindow = 4.0f, HeliThreatenedFor = 6.0f;
 constexpr float HeliRetreatTotal = 0.5f;
 // An enemy's IR laser (a PEQ-2 on) seen through night vision: by a man wearing
 // his goggles who can see the beam within LaserSeenRange m; his group goes on

@@ -247,6 +247,8 @@ class Helicopter: public Transport
 	// (holding off a gun vehicle it outranges: hovering there, its nose on it)
 	Vector3 _holdFacing = VZero;
 	float _holdUntil = 0;
+	// (flying evasively: air defence in reach, a missile at it, shot up)
+	float _evadeUntil = 0;
 	float _ammoHitSeen = 0; // its ammunition's damage already taken out of its magazines
 	SmokeSource _leakSmoke, _damageSmoke;
 	bool _trailsReady = false;

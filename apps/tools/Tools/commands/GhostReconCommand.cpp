@@ -11650,7 +11650,10 @@ bool BuildBrdm(const fs::path& cwaDir, const fs::path& data3d, const fs::path& s
     auto wheelOf = [&](const Tri& t) -> std::string
     {
         const std::string stem = images.count(t.texture) ? images[t.texture].first : std::string();
-        if (stem.rfind("brmdkolo", 0) != 0 || stem == "brmdkolokolo")
+        // (its tyre too, brmdkolokolo: left out, only part of the wheel turned;
+        // Yev 11-29. That texture is on the hull as well, so a face goes with
+        // a wheel only with every corner of it close to that wheel's middle)
+        if (stem.rfind("brmdkolo", 0) != 0)
         {
             return std::string();
         }
@@ -11668,6 +11671,18 @@ bool BuildBrdm(const fs::path& cwaDir, const fs::path& data3d, const fs::path& s
             if (d < bestD)
             {
                 bestD = d, best = name;
+            }
+        }
+        if (!best.empty())
+        {
+            const auto& w = wheels[best];
+            for (const auto& k : t.c)
+            {
+                const auto p = toFile(k.p);
+                if (std::hypot(p.x - w.x, p.y - w.y, p.z - w.z) > 0.85f)
+                {
+                    return std::string();
+                }
             }
         }
         return best;

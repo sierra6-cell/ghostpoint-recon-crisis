@@ -230,6 +230,7 @@ class EntityAI: public Entity
 	AutoArray<float> _hit; //!< Hitpoints (local dammage)
 
 	bool _isDead; //!< Entity dead and no longer usable
+	bool _killCounted = false; //!< its destruction already counted (a wreck shot again, blowing up later: not again)
 	bool _isStopped; //!< Entity is stable - no simulation required
 	bool _inFormation; //!< Pilot has reached destination
 	bool _showFlag; //!< Draw flag (Capture the flag support)
@@ -1336,6 +1337,9 @@ public:
 		return static_cast<const EntityAIType *>(_type.GetRef());
 	}
 	virtual TargetSide GetTargetSide() const;
+	//! The side its destruction counts against: its own, or its type's once it is civilian
+	//! only by being abandoned or wrecked (an empty enemy tank is no civilian; Yev 11-29)
+	TargetSide KillSide() const;
 
 	__forceinline RString GetDisplayName() const override {return GetType()->GetDisplayName();}
 	__forceinline RString GetNameSound() const override {return GetType()->GetNameSound();}
