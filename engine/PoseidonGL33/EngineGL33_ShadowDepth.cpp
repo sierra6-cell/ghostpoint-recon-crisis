@@ -812,6 +812,12 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
             TextureGL33* t33 = static_cast<TextureGL33*>(src.texture);
             if (_textBank && t33)
                 _textBank->UseMipmap(t33, 0, 0);
+            // (a texture still streaming in has only its small, blurred copy or
+            // nothing: its leaves cut out as big solid squares, dry patches on
+            // the road below that came and went as the camera turned; until its
+            // detail is in it keeps no rain off)
+            if (t33 && (!t33->GetBigHandle() || t33->_levelLoaded > 3))
+                continue;
             GLuint handle = t33 ? t33->GetHandle() : _fallbackWhiteTex;
             GL33Bind::Tex2D(0, handle ? handle : _fallbackWhiteTex);
             glDrawArrays(GL_TRIANGLES, src.firstVertex, src.vertexCount);
