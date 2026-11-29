@@ -1295,6 +1295,7 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
             const float wShare = GetMass() * G_CONST / floatMax(nWheelPts, 1);
             const float kSpring = wShare / sag;
             const float cDamp = 2.0f * 0.35f * sqrtf(kSpring * wShare / G_CONST);
+            int nSpringContacts = 0;
             float dampersUsed[MaxWheels];
             float wheelComp[MaxWheels];
             for (int w = 0; w < MaxWheels; w++)
@@ -1452,6 +1453,10 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                             const float comp = floatMax(uIn, 0.0f);
                             const Vector3 vPt = _speed + _angVelocity.CrossProduct(pCenter);
                             float n = kSpring * comp - cDamp * vPt.DotProduct(dirOut);
+                            // (an anti-roll bar: pressed in more than the wheel across
+                            // the axle, it pushes harder; that one less)
+                            const int across = static_cast<int>(wheel) ^ 1;
+                            n += kSpring * 0.8f * (dampersUsed[wheel] - dampersUsed[across]);
                             // (the bump stop at the end of its travel)
                             if (comp > sag + 0.08f)
                             {
@@ -1505,16 +1510,12 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                         friction += grip;
                         if (spring)
                         {
-                            // (the grip acts at the ground, below the centre of mass: it
-                            // rolls the body out of a turn and pitches it under braking;
-                            // not when nearly still, where its sign flickers)
-                            const float moving = Interpolativ(speedSize, 0.5f, 2.0f, 0.0f, 1.0f);
-                            torque -= pCenter.CrossProduct(grip) * moving;
+                            nSpringContacts++;
                             // (spin about the up axis damped as before; the springs'
                             // dampers settle the roll and pitch)
                             const Vector3 up = moveTrans.DirectionUp();
                             const Vector3 yaw = up * up.DotProduct(_angMomentum);
-                            torqueFriction += yaw * (0.5f * contactCoef) + (_angMomentum - yaw) * (0.05f * contactCoef);
+                            torqueFriction += yaw * (0.5f * contactCoef) + (_angMomentum - yaw) * (0.2f * contactCoef);
                         }
                         else
                         {
@@ -1538,6 +1539,25 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                     }
                 }
 
+                // weight transfer: the tyres push the body round a turn and slow it
+                // at the ground, below the centre of mass, so it rolls out of the
+                // turn and pitches forward under braking. From how the vehicle is
+                // actually accelerating (last step), sideways and lengthways only,
+                // at about half the centre of mass's height (the roll centre sits
+                // above the ground): grip acting at each wheel had fed back into the
+                // roll and tipped them over on a straight road
+                if (springs && nSpringContacts >= 2)
+                {
+                    const Vector3 up = moveTrans.DirectionUp();
+                    Vector3 aFlat = _acceleration - up * up.DotProduct(_acceleration);
+                    const float aMax = 8.0f;
+                    if (aFlat.SquareSize() > Square(aMax))
+                    {
+                        aFlat = aFlat.Normalized() * aMax;
+                    }
+                    const float h = 0.5f * floatMax(wCenter.Y() - GLOB_LAND->SurfaceY(wCenter.X(), wCenter.Z()), 0.3f);
+                    torque += (up * -h).CrossProduct(aFlat * GetMass());
+                }
                 for (int w = 0; w < MaxWheels; w++)
                 {
                     damperForces[w] += _dampers[w] * initDamper;
