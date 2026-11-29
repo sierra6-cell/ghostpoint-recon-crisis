@@ -191,12 +191,14 @@ void Man::RunBodyTests()
             for (int i = 0; i < body->NWeaponSystems() && !took; i++)
             {
                 const WeaponType* weapon = body->GetWeaponSystem(i);
-                if (weapon->_scope < 2)
+                if (weapon->_scope < 1)
                 {
                     continue;
                 }
+                // (scope < 2: the game offers no Take action for it)
                 took = body->Supply(this, ATTakeWeapon, 0, 0, weapon->GetName());
-                LOG_INFO(Physics, "Body test {}: take {}: {}", k + 1, (const char*)weapon->GetName(), took ? "taken" : "refused");
+                LOG_INFO(Physics, "Body test {}: take {} (scope {}{}): {}", k + 1, (const char*)weapon->GetName(), weapon->_scope,
+                         weapon->_scope < 2 ? ", no Take action offered in game" : "", took ? "taken" : "refused");
             }
             LOG_INFO(Physics, "Body test {}: after: player [{}], body [{}]", k + 1, list(this), list(body));
             continue;
