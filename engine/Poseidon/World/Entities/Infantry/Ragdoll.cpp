@@ -409,13 +409,13 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
         {
             if (a != JWaist || b != JChest)
             {
-                rod(a, b, 0.92f, 1.06f, 0.5f);
+                rod(a, b, 0.95f, 1.04f, 0.7f);
             }
         }
     }
     rigid(JNeck, JHead);
     rigid(JHead, JHeadTop);
-    rod(JHeadTop, JChest, 0.85f, 1.1f, 0.6f); // (the neck bends so far)
+    rod(JHeadTop, JChest, 0.9f, 1.06f, 0.7f); // (the neck bends so far)
     rod(JHead, JShL, 0.8f, 1.15f, 0.5f);
     rod(JHead, JShR, 0.8f, 1.15f, 0.5f);
     // limbs: the bones rigid, a knee or an elbow bending from straight to folded
@@ -583,7 +583,7 @@ void Ragdoll::Collide(float h)
     }
 }
 
-void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* target, float drive)
+void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* target, float drive, float tone)
 {
     if (_settled || deltaT <= 0)
     {
@@ -598,13 +598,46 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         _ground[i] = GLandscape ? GLandscape->RoadSurfaceY(probe) : -1e9f;
     }
     // powered: pulled along the death animation, less and less
-    if (target && drive > 0 && target->Size() >= _nBones)
+    if (target && target->Size() >= _nBones && (drive > 0 || tone > 0))
     {
-        const float k = 1 - expf(-deltaT * 18.0f * drive);
+        Vector3 t[NJoints];
         for (int i = 0; i < NJoints; i++)
         {
-            const Vector3 t = Xform(toWorld, Xform((*target)[_jointBone[i]], _bindJoint[i]));
-            _x[i] += (t - _x[i]) * k;
+            t[i] = Xform(toWorld, Xform((*target)[_jointBone[i]], _bindJoint[i]));
+        }
+        if (drive > 0)
+        {
+            const float k = 1 - expf(-deltaT * 18.0f * drive);
+            for (int i = 0; i < NJoints; i++)
+            {
+                _x[i] += (t[i] - _x[i]) * k;
+            }
+        }
+        // muscle tone: the animation's shape kept, wherever the body lies and
+        // however it is turned: the legs and the waist as the animation has
+        // them about the pelvis, the head and the arms about the chest. A body
+        // limp in every joint folds like cloth; this one stays a man's shape,
+        // bending only as far as a blow or the ground pushes it
+        if (tone > 0)
+        {
+            const float k = 1 - expf(-deltaT * 8.0f * tone);
+            const Vector3 oT = (t[JHipL] + t[JHipR]) * 0.5f, oR = Mid(-1);
+            const Matrix3 pelvis = Basis(_x[JWaist] - oR, _x[JHipR] - _x[JHipL]) *
+                                   Basis(t[JWaist] - oT, t[JHipR] - t[JHipL]).InverseRotation();
+            const Matrix3 chest = Basis(_x[JNeck] - _x[JChest], _x[JShR] - _x[JShL]) *
+                                  Basis(t[JNeck] - t[JChest], t[JShR] - t[JShL]).InverseRotation();
+            static const int lowerBody[] = {JKnL, JAnL, JToL, JKnR, JAnR, JToR, JChest};
+            static const int upperBody[] = {JHead, JHeadTop, JElL, JWrL, JHaL, JElR, JWrR, JHaR};
+            for (int i : lowerBody)
+            {
+                const Vector3 want = oR + pelvis * (t[i] - oT);
+                _x[i] += (want - _x[i]) * k;
+            }
+            for (int i : upperBody)
+            {
+                const Vector3 want = _x[JChest] + chest * (t[i] - t[JChest]);
+                _x[i] += (want - _x[i]) * k;
+            }
         }
     }
     const int n = std::max(1, std::min(4, int(ceilf(deltaT * 90.0f))));

@@ -1424,7 +1424,10 @@ void Man::GetActions(UIActions& actions, AIUnit* unit, bool now)
                 for (int i = 0; i < NWeaponSystems(); i++)
                 {
                     const WeaponType* weapon = GetWeaponSystem(i);
-                    if (weapon->_scope < 2)
+                    // (scope 1 too: the mod's attachment variants, a GR_AK74_ix
+                    // and the like, are kept out of lists with it, not out of
+                    // reach; a soldier can pick one up off a body)
+                    if (weapon->_scope < 1)
                     {
                         continue;
                     }

@@ -16,6 +16,7 @@
 #include <unordered_set>
 #include <algorithm>
 #include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 
 #include <cstdlib>
 #include <vector>
@@ -42,6 +43,12 @@ int LastShadowProxyVertCount()
 }
 namespace Poseidon
 {
+// (tests: GPDBG_SHADOW_UNPOSED: vehicles cast from their rest pose, as before)
+static bool GPDBG_SHADOW_UNPOSED()
+{
+    static const bool on = std::getenv("GPDBG_SHADOW_UNPOSED") != nullptr;
+    return on;
+}
 
 // World-space caster-vert cache for STATIC casters. Re-walking every visible
 // caster's faces and re-transforming ~450k verts to camera-relative each frame
@@ -363,7 +370,22 @@ void Scene::RenderShadowMapDepthPass(int nDraw, bool sunShadows, bool rainCover)
         else
         {
             const size_t before = smVerts.size();
+            // a vehicle's moving parts as drawn (its turret and gun turned, a
+            // helicopter's rotors spinning, the still blades or the blurred disc
+            // shown as its rotor's speed has it): its shape holds the rest pose
+            // between draws, so it is posed for its shadow too. (A soldier's
+            // pose reaches his shadow without it.)
+            Object* posed = oi->object;
+            const bool pose = !dyn_cast<Man>(posed) && !GPDBG_SHADOW_UNPOSED();
+            if (pose)
+            {
+                posed->Animate(geomLOD);
+            }
             collectShape(s, fb);
+            if (pose)
+            {
+                posed->Deanimate(geomLOD);
+            }
             if (rainCover && oi->object->Position().DistanceXZ2(camPos) < Square(92.0f))
             {
                 s_rainMovingVerts.insert(s_rainMovingVerts.end(), smVerts.begin() + static_cast<std::ptrdiff_t>(before),

@@ -29,8 +29,10 @@ class Ragdoll
     // fading with distance, and the whole body `whole` of it
     void Kick(Vector3Par worldPoint, Vector3Par vel, float radius, float whole);
     // one step: `target` the animation's pose now (model space) to be pulled
-    // along by `drive` (1 = follows it, 0 = limp); toWorld his transform now
-    void Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* target, float drive);
+    // along by `drive` (1 = follows it, 0 = limp); `tone` keeps the animation's
+    // shape about the pelvis and the chest wherever the body is (muscle tone,
+    // 0 = none); toWorld his transform now
+    void Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* target, float drive, float tone = 0);
     // his bone matrices (model space) from the ragdoll; toModel his inverse transform now
     void Pose(Matrix4Array& matrix, const Matrix4& toModel) const;
 

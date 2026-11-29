@@ -138,20 +138,22 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
     {
         return;
     }
-    // (the animation's pose, to be pulled along it at first)
-    const float drive = 1 - _ragdoll->Age() / 0.4f;
+    // (the animation's pose: followed at first, from 0.25 s letting go of
+    // where it puts him by 0.6 s, its shape kept throughout as muscle tone.
+    // GHOSTPOINT_RAGDOLL_TONE=0..2 scales the tone, 0 limp)
+    static const float toneScale = std::getenv("GHOSTPOINT_RAGDOLL_TONE") ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_TONE"))) : 1.0f;
+    const float age = _ragdoll->Age();
+    const float drive = age < 0.25f ? 1.0f : 1 - (age - 0.25f) / 0.35f;
+    const float tone = 0.7f * toneScale;
     MATRIX_4_ARRAY(target, 128);
-    if (drive > 0)
-    {
-        _ragdollBypass = true;
-        PrepareMoveMatrices(target);
-        _ragdollBypass = false;
-    }
-    const bool wasDriven = _ragdoll->Age() < 0.4f;
-    _ragdoll->Step(deltaT, Transform(), drive > 0 ? &target : nullptr, floatMax(drive, 0.0f));
+    _ragdollBypass = true;
+    PrepareMoveMatrices(target);
+    _ragdollBypass = false;
+    const bool wasDriven = age < 0.6f;
+    _ragdoll->Step(deltaT, Transform(), &target, floatMax(drive, 0.0f), tone);
     // (let go of the animation: not flung on with all its speed, a thrown
     // death's leap ends where it lands)
-    if (wasDriven && _ragdoll->Age() >= 0.4f)
+    if (wasDriven && _ragdoll->Age() >= 0.6f)
     {
         _ragdoll->LimitSpeed(3.0f);
     }
