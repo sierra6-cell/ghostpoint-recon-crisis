@@ -191,7 +191,8 @@ void Man::RunBodyTests()
             for (int i = 0; i < body->NWeaponSystems() && !took; i++)
             {
                 const WeaponType* weapon = body->GetWeaponSystem(i);
-                if (weapon->_scope < 1)
+                const std::string wname = (const char*)weapon->GetName();
+                if (weapon->_scope < 1 || wname == "Throw" || wname == "Put" || wname.rfind("Stroke", 0) == 0)
                 {
                     continue;
                 }

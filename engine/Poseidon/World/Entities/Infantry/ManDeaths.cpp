@@ -144,7 +144,10 @@ void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
     static const float toneScale = std::getenv("GHOSTPOINT_RAGDOLL_TONE") ? float(atof(std::getenv("GHOSTPOINT_RAGDOLL_TONE"))) : 1.0f;
     const float age = _ragdoll->Age();
     const float drive = age < 0.25f ? 1.0f : 1 - (age - 0.25f) / 0.35f;
-    const float tone = 0.7f * toneScale;
+    // (held through the fall, then let go between 1.0 and 1.6 s: kept on, it
+    // pulled a lying body on towards a shape the ground wouldn't allow, and it
+    // crept)
+    const float tone = 1.4f * toneScale * (age < 1.0f ? 1.0f : floatMax(0.0f, 1 - (age - 1.0f) / 0.6f));
     MATRIX_4_ARRAY(target, 128);
     _ragdollBypass = true;
     PrepareMoveMatrices(target);
