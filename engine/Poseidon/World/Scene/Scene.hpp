@@ -292,6 +292,7 @@ class Scene
 
     // Select light affecting given object
     const LightList& SelectLights(Matrix4Par objPos, const Object* object, int level, LightList& work);
+    const LightList& SelectLightsImpl(Matrix4Par objPos, const Object* object, int level, LightList& work, const char*& why);
 
     LightSun* MainLight() const { return _mainLight; }
     void SetMainLight(LightSun* light) { _mainLight = light; }

@@ -2870,7 +2870,13 @@ void EngineGL33::UpdateShadowMapLitState()
     float splits[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     float cascadeCtl[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     float camFwd[4] = {0.0f, 0.0f, 1.0f, 0.0f};
-    if (_shadowTuning.enabled && _shadowMapActive && _shadowMapTex && _shadowCascades > 0)
+    // GHOSTPOINT_NO_SHADOWS: no sun shadows (a test); GHOSTPOINT_SHADOW_BIAS=k scales their depth bias
+    static const bool noShadows = std::getenv("GHOSTPOINT_NO_SHADOWS") != nullptr;
+    static const float biasScale = [] {
+        const char* e = std::getenv("GHOSTPOINT_SHADOW_BIAS");
+        return e ? static_cast<float>(std::atof(e)) : 1.0f;
+    }();
+    if (!noShadows && _shadowTuning.enabled && _shadowMapActive && _shadowMapTex && _shadowCascades > 0)
     {
         ctl[0] = 1.0f; // enable the per-fragment shadow test
         // Lit-colour multiplier where shadowed, faded toward 1.0 (no shadow) as the
@@ -2880,7 +2886,7 @@ void EngineGL33::UpdateShadowMapLitState()
         ctl[3] = (_shadowMapRes > 0) ? (1.0f / static_cast<float>(_shadowMapRes)) : 0.0f; // PCF texel size
         cascadeCtl[0] = static_cast<float>(_shadowCascades);
         cascadeCtl[1] = _shadowTuning.fadeRange;
-        cascadeCtl[2] = _shadowTuning.biasBase;
+        cascadeCtl[2] = _shadowTuning.biasBase * biasScale;
         cascadeCtl[3] = static_cast<float>(_shadowOmniCount); // leading omni (distance-selected) tiers
         for (int i = 0; i < _shadowCascades && i < 4; i++)
         {

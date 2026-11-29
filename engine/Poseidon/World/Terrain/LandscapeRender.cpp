@@ -49,6 +49,18 @@ static std::mutex GSegTextureRegMutex;
 
 namespace Poseidon
 {
+void GpDbgLightsTrack(const void* key, int n, const char* what, int level, const char* why); // (Scene.cpp)
+// GPDBG_LIGHTS: a ground piece that lost its lamps since last frame
+static void GpDbgGroundLights(const void* key, int n, Vector3Par c, const char* what)
+{
+    static const bool dbg = std::getenv("GPDBG_LIGHTS") != nullptr;
+    if (!dbg)
+        return;
+    char name[96];
+    std::snprintf(name, sizeof(name), "%s at %.0f %.0f", what, c.X(), c.Z());
+    GpDbgLightsTrack(key, n, name, -1, "segment");
+}
+
 TerrainProfile GTerrainProfile = {};
 } // namespace Poseidon
 namespace Poseidon
@@ -82,6 +94,7 @@ void Landscape::DrawMesh(Scene& scene, TLVertexTable& table, const Shape& vMesh,
     // select lights on per-segment basis
     LightList work(true);
     const LightList& lights = scene.SelectLights(bCenter, bRadius, work);
+    GpDbgGroundLights(&vMesh, lights.Size(), bCenter, isWater ? "sea (CPU path)" : "ground (CPU path)");
 
     table.DoLightingColorized(lights, _colorizePalette, vMesh, 0);
 
@@ -1228,6 +1241,7 @@ void Landscape::DrawWater(const LandBegEnd& bigRect, Scene& scene)
                         }
                         LightList work(true);
                         const LightList& lights = scene.SelectLights(bCenter, bRadius, work);
+                        GpDbgGroundLights(shape, lights.Size(), bCenter, "sea");
                         static const bool dbgWater = std::getenv("GPDBG_WATERSEG") != nullptr;
                         if (dbgWater)
                         {
@@ -1353,6 +1367,7 @@ void Landscape::DrawGround(const LandBegEnd& bigRect, Scene& scene, const Ground
                         // select only most important light
                         LightList work(true);
                         const LightList& lights = scene.SelectLights(bCenter, bRadius, work);
+                        GpDbgGroundLights(shape, lights.Size(), bCenter, "ground");
                         float z = scene.GetCamera()->Position().Distance(bCenter) - bRadius;
                         float z2 = Square(floatMax(z, 0));
                         shape->PrepareTextures(z2, 0);

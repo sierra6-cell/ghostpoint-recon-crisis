@@ -384,7 +384,47 @@ const LightList& Scene::SelectLights(Vector3Par pos, float radius, LightList& wo
 
 #define DIAG_LIGHT_SELECT
 
+// GPDBG_LIGHTS: an object or ground piece that had local lights last frame and
+// has none (or under half as many) now, at night: which, and by what path
+void GpDbgLightsTrack(const void* key, int n, const char* what, int level, const char* why)
+{
+    static const bool dbg = std::getenv("GPDBG_LIGHTS") != nullptr;
+    if (!dbg || !GEngine || !GScene || !GScene->MainLight() || GScene->MainLight()->NightEffect() < 0.01)
+        return;
+    struct Seen
+    {
+        uint32_t frame;
+        int n;
+    };
+    static std::map<const void*, Seen> seen;
+    static int logged = 0;
+    const uint32_t frame = GEngine->GetFrameCounter();
+    auto it = seen.find(key);
+    if (it != seen.end() && it->second.frame + 1 == frame && it->second.n > 0 && n * 2 < it->second.n && logged < 400)
+    {
+        logged++;
+        LOG_INFO(Graphics, "lights: {} lost its lights ({} -> {}) frame {} level {} path {}", what ? what : "?",
+                 it->second.n, n, frame, level, why ? why : "?");
+    }
+    if (it != seen.end() && it->second.frame == frame)
+        it->second.n = std::max(it->second.n, n);
+    else
+        seen[key] = Seen{frame, n};
+    if (seen.size() > 20000)
+        seen.clear();
+}
+
 const LightList& Scene::SelectLights(Matrix4Par objPos, const Object* object, int level, LightList& work)
+{
+    const char* why = "nearest";
+    const LightList& r = SelectLightsImpl(objPos, object, level, work, why);
+    static const bool dbg = std::getenv("GPDBG_LIGHTS") != nullptr;
+    if (dbg && object)
+        GpDbgLightsTrack(object, r.Size(), object->GetDebugName().Data(), level, why);
+    return r;
+}
+
+const LightList& Scene::SelectLightsImpl(Matrix4Par objPos, const Object* object, int level, LightList& work, const char*& why)
 {
     work.Clear();
     // no lights used - full day light
@@ -392,11 +432,13 @@ const LightList& Scene::SelectLights(Matrix4Par objPos, const Object* object, in
     const bool sunDisabled = render::Has(render::SplitLegacy(spec).material, render::Material::DisableSun);
     if (sunDisabled)
     {
+        why = "sunDisabled";
         return _aLights;
     }
 
     if (!sunDisabled && MainLight()->NightEffect() < 0.01 && !_anyDayLights)
     {
+        why = "day";
         return work;
     }
     // may return work or something else
@@ -406,6 +448,7 @@ const LightList& Scene::SelectLights(Matrix4Par objPos, const Object* object, in
     // no light selection for sky, clouds ... etc.
     if (spec & IsShadow)
     {
+        why = "isShadow";
         return work;
     }
     ClipFlags globalLight = oShape->GetAndHints() & ClipLightMask;
@@ -418,6 +461,7 @@ const LightList& Scene::SelectLights(Matrix4Par objPos, const Object* object, in
         case ClipLightCloud:
         case ClipLightSky:
         case ClipLightStars:
+            why = "skyHints";
             return work;
     }
 
