@@ -1452,7 +1452,12 @@ void Car::Simulate(float deltaT, SimulationImportance prec)
                         {
                             const float comp = floatMax(uIn, 0.0f);
                             const Vector3 vPt = _speed + _angVelocity.CrossProduct(pCenter);
-                            float n = kSpring * comp - cDamp * vPt.DotProduct(dirOut);
+                            // (dampers take the rebound harder than the bump, and stiffen
+                            // near the end of their travel: a hard landing is soaked up
+                            // instead of throwing the vehicle back into the air)
+                            const float vn = vPt.DotProduct(dirOut);
+                            const float cNow = cDamp * (vn > 0 ? 1.6f : 0.8f) * (comp > sag + 0.05f ? 2.0f : 1.0f);
+                            float n = kSpring * comp - cNow * vn;
                             // (an anti-roll bar: pressed in more than the wheel across
                             // the axle, it pushes harder; that one less)
                             const int across = static_cast<int>(wheel) ^ 1;
