@@ -643,12 +643,18 @@ void Ragdoll::SolveRifle()
 {
     if (_rifleHeld)
     {
-        // (in the hand, with the hand's own speed, not the jump the hand made:
-        // that flung it off as a post standing by him when let go)
+        // (in the hand, gripped: turned as the hand turns, with the hand's own
+        // speed; held loosely it swung round the hand like a flail and flew)
         _rifleG = _x[JHaR];
         _rifleGp = _rifleG - (_x[JHaR] - _xp[JHaR]);
+        const Matrix3 b = Basis(_x[JHaR] - _x[JWrR], _x[JElR] - _x[JWrR]);
+        const Matrix3 b0 = Basis(_x0[JHaR] - _x0[JWrR], _x0[JElR] - _x0[JWrR]);
+        const Vector3 dir = (b * b0.InverseRotation()) * _rifleU0;
+        _rifleM = _rifleG + dir * kRifleLength;
+        _rifleMp = _rifleM - (_x[JHaR] - _xp[JHaR]);
     }
     // its length
+    if (!_rifleHeld)
     {
         const Vector3 d = _rifleM - _rifleG;
         const float l = d.Size();
@@ -681,9 +687,16 @@ void Ragdoll::SolveRifle()
             const float r = (j == JKnL || j == JKnR ? 0.1f : 0.17f);
             const Vector3 d = p - _x[j];
             const float l = d.Size();
-            if (l < r && l > 1e-5f)
+            if (l < r && l > 1e-5f && !_rifleHeld)
             {
-                const Vector3 push = d * ((r - l) / l);
+                // (out sideways along the ground, not up: under a body rolling
+                // onto it, it was stood up on end)
+                Vector3 flat(d.X(), 0, d.Z());
+                if (flat.SquareSize() < 1e-8f)
+                {
+                    flat = Vector3(1, 0, 0);
+                }
+                const Vector3 push = flat.Normalized() * (r - l);
                 // (the rifle moves, the body hardly)
                 if (!_rifleHeld)
                 {
@@ -724,7 +737,7 @@ void Ragdoll::SolveRifle()
                 {
                     away = Vector3(1, 0, 0);
                 }
-                top += away.Normalized() * 0.002f;
+                top += away.Normalized() * 0.01f;
             }
         }
     }
