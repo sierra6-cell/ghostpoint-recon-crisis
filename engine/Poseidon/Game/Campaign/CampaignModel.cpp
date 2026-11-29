@@ -1072,6 +1072,16 @@ std::vector<MissionOffer> Offers(const CampaignState& state)
                    : a.kind == AssetKind::Scud      ? "no more Scuds on our base for a while"
                                                     : "his reinforcements come up slowly without it") +
                   ". The garrison stays: this is a raid, not an assault.";
+        if (a.kind == AssetKind::Commander)
+        {
+            o.title = "Capture or kill General Guba at " + site->name;
+            o.brief = "Our recon has General Guba, the enemy commander, at his HQ at " + site->name + ", with his "
+                      "bodyguards and " +
+                      (known ? RangeText(known->low, known->high) : std::string("an unknown number of")) +
+                      " enemy round it. He will not stay long. Get in, take him alive if you can (once his guards are "
+                      "down and you are on him, he gives up) or kill him, and get back to the insertion point. With "
+                      "him gone the East's command is thrown into disarray for a while: a heavy blow.";
+        }
         offers.push_back(o);
     }
     // his saboteurs put down this turn: stop them
@@ -2736,6 +2746,15 @@ void TakeSite(CampaignState& state, Site& site, std::vector<std::string>& lines)
     }
     site.owner = Side::West;
     lines.push_back(site.name + " is in our hands.");
+    // (a strategic point or the capital: the flag going up, our men in the square)
+    if (state.landed && (site.features != 0 || site.kind == SiteKind::Capital))
+    {
+        state.cutscenes.push_back({CutsceneKind::SiteFalls, Side::West, site.pos, site.kind == SiteKind::Capital ? 1 : 0, site.name});
+    }
+    if (site.features & FeatureAirfield)
+    {
+        state.cutscenes.push_back({CutsceneKind::Vehicles, Side::West, site.pos, 1, site.name}); // (our helicopters come in)
+    }
 }
 
 // An offensive's end: the objectives taken ours; each one not taken costs
@@ -2820,6 +2839,14 @@ void Occupy(CampaignState& state, Unit& attack, Site& site)
     attack.pos = attack.route = site.pos;
     site.owner = Side::East;
     Report(state, attack, std::max(1, attack.strength - 2), attack.strength + 2, 0.7f);
+    if (site.features != 0 || site.kind == SiteKind::Capital)
+    {
+        state.cutscenes.push_back({CutsceneKind::SiteFalls, Side::East, site.pos, site.kind == SiteKind::Capital ? 1 : 0, site.name});
+    }
+    if (site.features & FeatureAirfield)
+    {
+        state.cutscenes.push_back({CutsceneKind::Vehicles, Side::East, site.pos, 1, site.name}); // (his helicopters come back)
+    }
 }
 } // namespace
 
@@ -3109,6 +3136,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
                 state.landed = true;
                 state.baseSiteId = site->id;
                 lines.push_back("The task force has a base of operations at " + siteName + ".");
+                state.cutscenes.push_back({CutsceneKind::Beachhead, Side::West, site->pos, 0, siteName});
             }
         }
         else if (offer.type == MissionType::Recon)
@@ -3328,6 +3356,54 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     {
         const std::vector<std::string> l = EnemyAssetDestroyed(state, AssetKind::Scud, "destroyed by the team");
         lines.insert(lines.end(), l.begin(), l.end());
+    }
+    // General Guba taken or killed: a heavy blow to the East (Yev 11-28)
+    if (result.commander != 0 && state.gubaFate == 0)
+    {
+        state.gubaFate = result.commander == 1 ? 1 : 2;
+        state.cutscenes.push_back({CutsceneKind::Guba, Side::West, offer.objective, state.gubaFate, siteName});
+        const int reward = state.gubaFate == 1 ? GubaCaptureReward : GubaKillReward;
+        state.requisition += reward;
+        lines.push_back(std::string("Papa Bear: General Guba ") +
+                        (state.gubaFate == 1 ? "is in our hands, alive. Outstanding work." : "is dead.") + " (+" +
+                        std::to_string(reward) + " requisition)");
+        // his command in disarray: no counterattacks, no attacks of his
+        // for a while (those forming up go home), his reserves cut, his
+        // reinforcements half-size for longer
+        state.eastLeaderlessUntil = state.turn + 1 + GubaLeaderlessTurns;
+        state.eastReinforceSlowUntil = std::max(state.eastReinforceSlowUntil, state.turn + 1 + GubaReinforceSlowTurns);
+        int sentHome = 0, reserveCut = 0;
+        for (Unit& u : state.units)
+        {
+            if (u.side != Side::East || u.strength <= 0)
+            {
+                continue;
+            }
+            if (u.kind == UnitKind::Counterattack)
+            {
+                if (Unit* refuge = NearestGarrison(state, u.pos, -1))
+                {
+                    refuge->strength += u.strength;
+                }
+                sentHome += u.strength;
+                u.strength = 0;
+            }
+            else if (u.kind == UnitKind::Reserve)
+            {
+                const int cut = int(float(u.strength) * GubaReserveCut);
+                u.strength -= cut;
+                reserveCut += cut;
+            }
+        }
+        state.eastProng.staging = -1;
+        state.eastProng.targets.clear();
+        state.eastProng.readyTurn = -1;
+        state.offensive.counterFrom = -1;
+        lines.push_back("Without their commander the East's forces are in disarray: no counterattacks or attacks of theirs "
+                        "for " + std::to_string(GubaLeaderlessTurns) + " turns" +
+                        (sentHome > 0 ? " (" + std::to_string(sentHome) + " men forming up to counterattack go home)" : "") +
+                        ", their reserves cut by " + std::to_string(reserveCut) + " men, and their reinforcements "
+                        "half-size for " + std::to_string(GubaReinforceSlowTurns) + " turns.");
     }
 
     // the command post's documents and radio logs: every garrison within 3 km
@@ -3699,6 +3775,7 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         if (a.crew > 0)
         {
             state.downed.push_back({state.nextId++, a.side, a.pos, a.crew, offer.start + result.minutes, a.aircraft});
+            state.cutscenes.push_back({CutsceneKind::CrashSite, a.side, a.pos, a.crew, a.aircraft});
         }
     }
     // prisoners freed with the site they were held at
@@ -3763,6 +3840,13 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
         {
             state.promotedTo = state.rank;
             lines.push_back(std::string("Promoted to ") + RankName(state.rank) + ".");
+            // (the rank that brings the squads their vehicles: them brought in)
+            if (before < SquadVehicleRank && state.rank >= SquadVehicleRank)
+            {
+                const Site* base = state.FindSite(state.baseSiteId);
+                state.cutscenes.push_back({CutsceneKind::Vehicles, Side::West, base ? base->pos : offer.objective, 0,
+                                           base ? base->name : std::string()});
+            }
         }
     }
 
@@ -3831,7 +3915,26 @@ std::vector<std::string> Apply(CampaignState& state, const MissionOffer& offer, 
     ProngAfterMission(state, offer, result, lines);
     OffensivePlan(state, lines);
     WestProngPlan(state, lines);
+    // enemy taken prisoner (an aircrew, his recon, saboteurs, General Guba):
+    // brought into our camp (a cutscene, Yev 11-28)
+    {
+        const bool caught = result.crewCaptured > 0 &&
+                            (offer.type == MissionType::Hunt || offer.type == MissionType::Intercept ||
+                             offer.type == MissionType::Saboteurs);
+        const Site* base = state.FindSite(state.baseSiteId);
+        if (caught && base) // (General Guba: his own cutscene)
+        {
+            const std::string who = result.commander == 1                 ? "General Guba"
+                                    : offer.type == MissionType::Hunt      ? "an enemy aircrew"
+                                    : offer.type == MissionType::Saboteurs ? "Spetsnaz saboteurs"
+                                                                           : "an enemy recon patrol";
+            state.cutscenes.push_back({CutsceneKind::Prisoners, Side::East, base->pos,
+                                       std::max(1, result.crewCaptured + (result.commander == 1 ? 1 : 0)), who});
+        }
+    }
     state.turn++;
+    // (an operation: what the hard mode counts; a recon is not one, Yev 11-28)
+    state.operations += offer.type == MissionType::Recon ? 0 : 1;
     // the clock: the mission itself, then rest before the next one is planned
     const int64_t before = state.minutes;
     const int64_t end = std::max(state.minutes, offer.start) + std::max(0, result.minutes);
@@ -4174,6 +4277,7 @@ std::vector<EnemyMove> EnemyMoves(CampaignState& state, const std::vector<int>& 
 std::vector<std::string> EnemyTurn(CampaignState& state)
 {
     std::vector<std::string> lines;
+    const int countersBefore = state.armour.counterattacks; // (his first: a cutscene)
     if (!state.landed)
     {
         return lines;
@@ -4291,7 +4395,7 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     {
         Unit* reserve = state.FindUnit(off.reserveId);
         Site* site = state.FindSite(off.counterFrom);
-        if (reserve && reserve->strength > 0 && site && site->owner == Side::West)
+        if (reserve && reserve->strength > 0 && site && site->owner == Side::West && !EastLeaderless(state))
         {
             reserve->kind = UnitKind::Counterattack;
             state.armour.counterattacks++;
@@ -4318,7 +4422,7 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     }
     // his multi-prong attack: planned, massed, launched
     {
-        const std::vector<std::string> prong = EastProngTurn(state);
+        const std::vector<std::string> prong = EastLeaderless(state) ? std::vector<std::string>() : EastProngTurn(state);
         lines.insert(lines.end(), prong.begin(), prong.end());
     }
     const int count = EnemyPosture(state) >= 1 ? 2 : 1;
@@ -4333,6 +4437,11 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
         const EnemyMove& move = moves.front();
         actedOn.push_back(move.site);
         Site* site = state.FindSite(move.site);
+        // (his command leaderless, General Guba gone: no counterattack)
+        if (move.kind == EnemyMove::Counterattack && EastLeaderless(state))
+        {
+            continue;
+        }
         if (move.kind == EnemyMove::Counterattack)
         {
             const int cap = std::min(CounterattackMax, 12 + 2 * std::max(SitesTaken(state), state.mostTaken));
@@ -4403,12 +4512,12 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     }
     // his saboteurs: a team not stopped strikes; a new one put down
     {
-        const std::vector<std::string> ops = SpetsnazOps(state);
+        const std::vector<std::string> ops = EastLeaderless(state) ? std::vector<std::string>() : SpetsnazOps(state);
         lines.insert(lines.end(), ops.begin(), ops.end());
     }
     // his Scud on our base
     {
-        const std::vector<std::string> scuds = ScudStrikes(state);
+        const std::vector<std::string> scuds = EastLeaderless(state) ? std::vector<std::string>() : ScudStrikes(state);
         lines.insert(lines.end(), scuds.begin(), scuds.end());
     }
     // our multi-prong attack broken up: we have his to answer, a
@@ -4445,6 +4554,21 @@ std::vector<std::string> EnemyTurn(CampaignState& state)
     for (const std::string& line : lines)
     {
         state.log.push_back(stamp + ": " + line);
+    }
+    // his first counterattack: it massing, seen from the site of ours it is after (a cutscene)
+    if (countersBefore == 0 && state.armour.counterattacks > 0)
+    {
+        for (const Unit& u : state.units)
+        {
+            const Site* target = u.kind == UnitKind::Counterattack && u.strength > 0 ? state.FindSite(u.guards) : nullptr;
+            if (target)
+            {
+                Cutscene c{CutsceneKind::Counterattack, Side::East, u.pos, u.strength, target->name};
+                c.at = target->pos;
+                state.cutscenes.push_back(c);
+                break;
+            }
+        }
     }
     return lines;
 }
@@ -4910,7 +5034,7 @@ const char* AssetName(AssetKind kind)
     static const char* const names[] = {"the ammunition truck", "the fuel truck", "the repair truck",
                                         "the ammunition crates", "the command post", "the command M113",
                                         "a helicopter on the ground", "the task force's officer", "a supply convoy",
-                                        "a Scud launcher"};
+                                        "a Scud launcher", "General Guba"};
     return names[std::clamp(int(kind), 0, AssetKindCount - 1)];
 }
 
@@ -4918,7 +5042,7 @@ const char* AssetClass(AssetKind kind)
 {
     static const char* const classes[] = {"Truck5tReammo", "Truck5tRefuel", "Truck5tRepair", "ReammoBoxWest",
                                           "GR_Truck5tCommand", "M113",          "UH60",          "OfficerW", "Truck5tOpen",
-                                          "Scud"};
+                                          "Scud",              "GeneralE"};
     return classes[std::clamp(int(kind), 0, AssetKindCount - 1)];
 }
 
@@ -5017,6 +5141,8 @@ bool AssetKnown(const CampaignState& state, const Asset& asset)
 
 std::vector<std::string> AssetDestroyed(CampaignState& state, const Asset& asset)
 {
+    // (seen afterwards: the devastation; Yev 11-28)
+    state.cutscenes.push_back({CutsceneKind::Sabotage, Side::East, asset.pos, 0, AssetLabel(state, asset)});
     std::string cost;
     switch (asset.kind)
     {
@@ -5101,12 +5227,16 @@ const char* EnemyAssetName(AssetKind kind)
 {
     return kind == AssetKind::CommandPost ? "the command post Ural"
            : kind == AssetKind::Scud      ? "the Scud launcher"
+           : kind == AssetKind::Commander ? "General Guba"
                                           : "the command BRM-1K";
 }
 
 const char* EnemyAssetClass(AssetKind kind)
 {
-    return kind == AssetKind::CommandPost ? "GR_UralCommand" : kind == AssetKind::Scud ? "Scud" : "GR_BRM1";
+    return kind == AssetKind::CommandPost ? "GR_UralCommand"
+           : kind == AssetKind::Scud      ? "Scud"
+           : kind == AssetKind::Commander ? "GeneralE"
+                                          : "GR_BRM1";
 }
 
 std::vector<Asset> EnemyAssets(const CampaignState& state)
@@ -5146,6 +5276,11 @@ std::vector<Asset> EnemyAssets(const CampaignState& state)
     {
         add(AssetKind::CommandPost, hqSite, 2.4f);
     }
+    // General Guba, with his HQ, while he is at large
+    if (state.gubaFate == 0)
+    {
+        add(AssetKind::Commander, hqSite, 0.6f);
+    }
     if (!EastReinforceSlow(state))
     {
         add(AssetKind::CommandTrack, base, 3.6f);
@@ -5184,6 +5319,11 @@ std::vector<Asset> EnemyAssetsAt(const CampaignState& state, int siteId)
 bool EnemyAssetKnown(const CampaignState& state, const Asset& asset)
 {
     const Site* site = state.FindSite(asset.siteId);
+    // (General Guba moves about: only a recent recon of his HQ puts him there)
+    if (asset.kind == AssetKind::Commander)
+    {
+        return site && site->scoutedTurn >= 0 && state.turn - site->scoutedTurn <= GubaFreshTurns;
+    }
     // (a recon of its site finds it: the garrison's strength alone tells nothing of it)
     return site && site->scoutedTurn >= 0;
 }
@@ -5232,6 +5372,10 @@ bool HqFireAvailable(const CampaignState& state, const Asset& asset, std::string
     if (!base || base->owner != Side::West)
     {
         return no("no base for the battery");
+    }
+    if (asset.kind == AssetKind::Commander)
+    {
+        return no("a raid's job: take him alive or kill him");
     }
     if (!EnemyAssetKnown(state, asset))
     {
@@ -5320,6 +5464,7 @@ std::vector<std::string> ScudStrikes(CampaignState& state)
     lines.push_back("Papa Bear: a Scud hit " + base->name + " (-" + std::to_string(ScudStrikeManpower) + " manpower, -" +
                     std::to_string(ScudStrikeRequisition) +
                     " requisition). Find the launcher: recon his rear, then raid it or call a fire mission.");
+    state.cutscenes.push_back({CutsceneKind::Sabotage, Side::East, base->pos, 1, "a Scud strike on " + base->name});
     return lines;
 }
 
@@ -5618,6 +5763,10 @@ void OffensivePlan(CampaignState& state, std::vector<std::string>& lines)
         state.FindUnit(id)->strength -= n;
     }
     men = std::max(men, OffensiveReserveMin);
+    if (EastLeaderless(state))
+    {
+        men = std::max(1, int(float(men) * (1 - GubaReserveCut))); // (General Guba gone: smaller)
+    }
     const std::string targetName = best->name;
     const Pos at = Towards(best->pos, bestFrom->pos, -900);
     Unit& reserve = AddUnit(state, Side::East, UnitKind::Reserve, men, at, -1);
@@ -6001,6 +6150,103 @@ void ProngAfterMission(CampaignState& state, const MissionOffer& offer, const Mi
     }
 }
 
+// --- how the war ends -------------------------------------------------------
+bool EastLeaderless(const CampaignState& state)
+{
+    return state.turn < state.eastLeaderlessUntil;
+}
+
+
+const char* CampaignResultTitle(int outcome)
+{
+    switch (outcome)
+    {
+        case CampaignWon:
+            return "CAMPAIGN WON";
+        case CampaignPartialWin:
+            return "PARTIAL VICTORY";
+        case CampaignLost:
+            return "RELIEVED OF COMMAND";
+        default:
+            return "";
+    }
+}
+
+int CampaignOutcome(CampaignState& state, std::vector<std::string>& lines)
+{
+    if (state.outcome != CampaignGoesOn || !state.landed)
+    {
+        return state.outcome;
+    }
+    int ours = 0, theirs = 0;
+    for (const Site& site : state.sites)
+    {
+        ours += site.owner == Side::West ? 1 : 0;
+        theirs += site.owner == Side::East ? 1 : 0;
+    }
+    const Site* capital = Capital(state);
+    const Site* base = state.FindSite(state.baseSiteId);
+    // (a rifleman: the cheapest recruit, what a team could be started again with)
+    const int cheapest = RecruitCost("Rifleman");
+    const bool noTeam = state.roster.empty() && (state.manpower <= 0 || state.requisition < cheapest);
+    auto decide = [&](int outcome, const std::string& why)
+    {
+        state.outcome = outcome;
+        state.outcomeWhy = why;
+        // (its epilogue: won, at the capital, else the base)
+        const Site* where = outcome != CampaignLost && capital ? capital : base ? base : capital;
+        if (where)
+        {
+            state.cutscenes.push_back({CutsceneKind::Ending, Side::West, where->pos, outcome, where->name});
+        }
+        lines.push_back(std::string(CampaignResultTitle(outcome)) + ": " + why);
+        state.log.push_back(why);
+    };
+    if (capital && capital->owner == Side::West)
+    {
+        decide(CampaignWon, capital->name + " is ours. The East's hold on the island is broken: the campaign is won.");
+    }
+    else if (theirs == 0 && !state.sites.empty())
+    {
+        decide(CampaignWon, "Not a site on the island is left to the East: the campaign is won.");
+    }
+    else if (base && base->owner == Side::East)
+    {
+        decide(CampaignLost, "The East has retaken " + base->name +
+                                 ", our landing's base. The task force is withdrawn and you are relieved of command.");
+    }
+    else if (noTeam)
+    {
+        decide(CampaignLost, "No team is left to field, and nothing to raise another with. The task force is withdrawn "
+                             "and you are relieved of command.");
+    }
+    else if (state.hardMode && state.operations >= HardModeOperations)
+    {
+        const float share = state.sites.empty() ? 0.0f : float(ours) / float(state.sites.size());
+        const std::string held = std::to_string(ours) + " of " + std::to_string(state.sites.size()) + " sites held (" +
+                                 std::to_string(int(share * 100 + 0.5f)) + "%) after " +
+                                 std::to_string(HardModeOperations) + " operations";
+        if (share >= HardModeDecisive)
+        {
+            decide(CampaignWon, held + ": a decisive victory.");
+        }
+        else if (share >= HardModePartial)
+        {
+            decide(CampaignPartialWin, held + ": the island is divided; a partial victory.");
+        }
+        else
+        {
+            decide(CampaignLost, held + ": too little. You are relieved of command.");
+        }
+    }
+    else if (state.hardMode)
+    {
+        lines.push_back(std::to_string(HardModeOperations - state.operations) + " operations left (hard mode, recons not counted); " +
+                        std::to_string(ours) + " of " + std::to_string(state.sites.size()) + " sites held.");
+    }
+    return state.outcome;
+}
+
 // --- save format ------------------------------------------------------------
 
 std::string Save(const CampaignState& s)
@@ -6028,6 +6274,19 @@ std::string Save(const CampaignState& s)
     o << "scud " << s.eastScudDownUntil << " " << s.eastScudLost << " " << s.lastScudTurn << "\n";
     o << "air " << s.westAir << " " << s.eastAir << " " << s.eastAlertUntil << "\n";
     o << "rank " << s.rank << " " << s.rankPoints << " " << s.promotedTo << "\n";
+    // (how the war ends: hard mode, and the outcome once decided; older saves have neither)
+    o << "hardmode " << (s.hardMode ? 1 : 0) << "\n";
+    o << "operations " << s.operations << "\n";
+    o << "guba " << s.gubaFate << " " << s.eastLeaderlessUntil << "\n";
+    for (const Cutscene& c : s.cutscenes)
+    {
+        o << "cutscene " << int(c.kind) << " " << int(c.side) << " " << c.pos.x << " " << c.pos.z << " " << c.detail << " "
+          << c.at.x << " " << c.at.z << " " << c.text << "\n";
+    }
+    if (s.outcome != CampaignGoesOn)
+    {
+        o << "outcome " << s.outcome << " " << s.outcomeWhy << "\n";
+    }
     o << "offensive " << s.offensive.target << " " << s.offensive.plannedTurn << " " << s.offensive.reserveId << " "
       << s.offensive.nextTurn << " " << s.offensive.recentLosses << " " << s.offensive.counterFrom << " "
       << s.offensive.stages.size();
@@ -6165,6 +6424,7 @@ bool Load(const std::string& text, CampaignState& out)
     std::istringstream in(text);
     std::string line;
     bool header = false;
+    bool operationsSaved = false; // (an older save: its turns count as the operations)
     auto rest = [](std::istringstream& ls)
     {
         std::string r;
@@ -6358,6 +6618,35 @@ bool Load(const std::string& text, CampaignState& out)
         {
             ls >> s.casGrounded[0] >> s.casGrounded[1] >> s.casGrounded[2] >> s.casGrounded[3];
         }
+        else if (key == "hardmode")
+        {
+            ls >> a;
+            s.hardMode = a != 0;
+        }
+        else if (key == "operations")
+        {
+            ls >> s.operations;
+            operationsSaved = true;
+        }
+        else if (key == "guba")
+        {
+            ls >> s.gubaFate >> s.eastLeaderlessUntil;
+        }
+        else if (key == "cutscene")
+        {
+            Cutscene c;
+            int side = 0;
+            ls >> a >> side >> c.pos.x >> c.pos.z >> c.detail >> c.at.x >> c.at.z;
+            c.kind = CutsceneKind(std::clamp(a, 0, int(CutsceneKind::Ending)));
+            c.side = Side(std::clamp(side, 0, int(Side::None)));
+            c.text = rest(ls);
+            s.cutscenes.push_back(c);
+        }
+        else if (key == "outcome")
+        {
+            ls >> s.outcome;
+            s.outcomeWhy = rest(ls);
+        }
         else if (key == "rank")
         {
             ls >> s.rank >> s.rankPoints >> s.promotedTo;
@@ -6546,6 +6835,10 @@ bool Load(const std::string& text, CampaignState& out)
     if (!s.roster.empty())
     {
         EnsureRoster(s); // (a campaign from before the roster)
+    }
+    if (!operationsSaved)
+    {
+        s.operations = s.turn;
     }
     out = std::move(s);
     return true;

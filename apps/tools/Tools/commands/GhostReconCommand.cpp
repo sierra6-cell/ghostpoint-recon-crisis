@@ -1750,7 +1750,10 @@ GR::Model ReadBlend(const fs::path& blend, const fs::path& work,
     fs::create_directories(work);
     const fs::path script = work / "blend_dump.py", dump = work / (blend.stem().string() + ".txt");
     std::ofstream(script) << BlendDumpScript;
-    { std::error_code rmEc; fs::remove(dump, rmEc); } // (a virus scanner may still hold it)
+    {
+        std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+        fs::remove(dump, removeEc);
+    }
     const std::string command = "\"\"" + blender.string() + "\" -b \"" + blend.string() + "\" --python \"" +
                                 script.string() + "\" -- \"" + dump.string() + "\" > \"" +
                                 (work / "blender.log").string() + "\" 2>&1\"";
@@ -2255,7 +2258,10 @@ std::map<std::string, GR::RtmAnimation> DumpAnimationBlend(const fs::path& blend
     std::map<std::string, GR::RtmAnimation> anims;
     {
         const fs::path dump = work / (blend.stem().string() + "_" + tag + ".txt");
-        { std::error_code rmEc; fs::remove(dump, rmEc); } // (a virus scanner may still hold it)
+        {
+            std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+            fs::remove(dump, removeEc);
+        }
         RunBlender(blend, AnimDumpScript, "anim_dump.py", {dump.string()}, work);
         std::ifstream in(dump);
         std::string line;
@@ -6263,7 +6269,10 @@ void ApplyEditedLod(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const fs::pa
     namespace MLOD = Poseidon::Asset::Formats::MLOD;
     fs::create_directories(work);
     const fs::path dump = work / (blend.stem().string() + ".txt");
-    { std::error_code rmEc; fs::remove(dump, rmEc); } // (a virus scanner may still hold it)
+    {
+        std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+        fs::remove(dump, removeEc);
+    }
     RunBlender(blend, BlendDumpScript, "blend_dump.py", {dump.string()}, work);
     // the original's textures by name (the OBJ's object names), faces and points by texture
     std::map<std::string, std::string> textureOf;
@@ -9160,7 +9169,10 @@ bool BuildMi8(const fs::path& data3d, const fs::path& staging)
     fs::create_directories(work);
     const fs::path script = work / "mi8_dump.py", dump = work / "mi8.txt";
     std::ofstream(script) << Mi8::DumpScript;
-    { std::error_code rmEc; fs::remove(dump, rmEc); } // (a virus scanner may still hold it)
+    {
+        std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+        fs::remove(dump, removeEc);
+    }
     const std::string command = "\"\"" + blender.string() + "\" -b \"" + blend.string() + "\" --python \"" + script.string() +
                                 "\" -- \"" + dump.string() + "\" > \"" + (work / "blender.log").string() + "\" 2>&1\"";
     if (std::system(command.c_str()) != 0 || !fs::exists(dump))
@@ -10033,7 +10045,10 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
     fs::create_directories(work);
     const fs::path script = work / "mi24_dump.py", dump = work / "mi24.txt";
     std::ofstream(script) << Mi24::DumpScript;
-    { std::error_code rmEc; fs::remove(dump, rmEc); } // (a virus scanner may still hold it)
+    {
+        std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+        fs::remove(dump, removeEc);
+    }
     const std::string command = "\"\"" + blender.string() + "\" -b \"" + blend.string() + "\" --python \"" + script.string() +
                                 "\" -- \"" + stockBlend.string() + "\" \"" + dump.string() + "\" > \"" +
                                 (work / "blender.log").string() + "\" 2>&1\"";
@@ -10158,7 +10173,10 @@ bool BuildMi24(const fs::path& data3d, const fs::path& staging, bool& builtP)
     if (!blendV.empty() && fs::exists(blendV))
     {
         const fs::path dumpV = work / "mi24v.txt";
-        { std::error_code rmEc; fs::remove(dumpV, rmEc); } // (a virus scanner may still hold it)
+        {
+            std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+            fs::remove(dumpV, removeEc);
+        }
         const std::string commandV = "\"\"" + blender.string() + "\" -b \"" + blendV.string() + "\" --python \"" +
                                      script.string() + "\" -- \"" + stockBlendV.string() + "\" \"" + dumpV.string() +
                                      "\" > \"" + (work / "blenderv.log").string() + "\" 2>&1\"";
@@ -11254,7 +11272,10 @@ bool BuildBrdm(const fs::path& cwaDir, const fs::path& data3d, const fs::path& s
     }
     const fs::path script = work / "brdm2_dump.py", dump = work / "brdm2.txt";
     std::ofstream(script) << Brdm2::DumpScript;
-    { std::error_code rmEc; fs::remove(dump, rmEc); } // (a virus scanner may still hold it)
+    {
+        std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+        fs::remove(dump, removeEc);
+    }
     const std::string command = "\"\"" + blender.string() + "\" -b \"" + blend.string() + "\" --python \"" + script.string() +
                                 "\" -- \"" + dump.string() + "\" > \"" + (work / "blender.log").string() + "\" 2>&1\"";
     if (std::system(command.c_str()) != 0 || !fs::exists(dump))
@@ -13276,7 +13297,10 @@ bool BuildEditedVehicle(const fs::path& cwaDir, const fs::path& data3d, const fs
         visualLods += lod.resolution < 1000 ? 1 : 0;
     }
     const fs::path dump = work / "dump.txt";
-    { std::error_code rmEc; fs::remove(dump, rmEc); } // (a virus scanner may still hold it)
+    {
+        std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+        fs::remove(dump, removeEc);
+    }
     try
     {
         // (the user's first LOD; the others made from it)
@@ -20208,7 +20232,10 @@ M2Dump ReadM2Dump(const fs::path& blend, const std::string& mode, const fs::path
                   float lift = 0, const std::string& axis = "+Y")
 {
     const fs::path dump = work / (blend.stem().string() + "_" + mode + ".txt");
-    { std::error_code rmEc; fs::remove(dump, rmEc); } // (a virus scanner may still hold it)
+    {
+        std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+        fs::remove(dump, removeEc);
+    }
     RunBlender(blend, M2DumpScript, "m2_dump.py", {dump.string(), mode, std::to_string(lift), axis}, work);
     M2Dump out;
     auto toEngine = [&](float bx, float by, float bz)
@@ -21590,7 +21617,10 @@ std::string PrepareFagot(const fs::path& work)
     }
     fs::create_directories(work);
     const fs::path out = work / "fagot_ready.blend";
-    { std::error_code rmEc; fs::remove(out, rmEc); } // (a virus scanner may still hold it)
+    {
+        std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+        fs::remove(out, removeEc);
+    }
     try
     {
         RunBlender(blend, FagotPrepScript, "fagot_prep.py", {out.string(), "0.3"}, work);
@@ -21619,7 +21649,10 @@ std::string PrepareD30(const fs::path& work)
         return "";
     }
     const fs::path out = work / "d30_ready.blend";
-    { std::error_code rmEc; fs::remove(out, rmEc); } // (a virus scanner may still hold it)
+    {
+        std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+        fs::remove(out, removeEc);
+    }
     try
     {
         RunBlender(blend, D30PrepScript, "d30_prep.py", {out.string(), "5.4"}, work);
@@ -21728,7 +21761,10 @@ std::string PrepareM198(const fs::path& work)
         return "";
     }
     const fs::path out = work / "m198_ready.blend";
-    { std::error_code rmEc; fs::remove(out, rmEc); } // (a virus scanner may still hold it)
+    {
+        std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+        fs::remove(out, removeEc);
+    }
     try
     {
         // (the user's gun at about half size: its 3.7 m barrel and breech to the
@@ -21869,7 +21905,10 @@ std::string PrepareMortar(const char* source, const char* kind, float length, co
         return "";
     }
     const fs::path out = work / (std::string(kind) + "_mortar.blend");
-    { std::error_code rmEc; fs::remove(out, rmEc); } // (a virus scanner may still hold it)
+    {
+        std::error_code removeEc; // (best effort: a virus scanner may still hold a file just written)
+        fs::remove(out, removeEc);
+    }
     try
     {
         RunBlender(blend, MortarPrepScript, std::string(kind) + "_prep.py", {out.string(), kind, std::to_string(length)},
@@ -25563,11 +25602,11 @@ void WriteSquadMission(const fs::path& folder)
 // 4-man team (two riflemen, a gunner, demolitions); init.sqs starts the
 // campaign (gpCampaign), which moves the team to the chosen mission's
 // insertion point and spawns the enemy from the campaign save.
-void WriteCampaignMission(const fs::path& folder, double scale = 1.0)
+void WriteCampaignMission(const fs::path& folder)
 {
     fs::create_directories(folder);
     std::ofstream m(folder / "mission.sqm");
-    const double x = 10880.7 * scale, z = 8705.3 * scale;
+    const double x = 10880.7, z = 8705.3;
     const char* types[] = {"GR_US_Rifleman", "GR_US_Rifleman", "GR_US_Gunner", "GR_US_Demolitions"};
     const int count = 4;
     m << "version=11;\nclass Mission\n{\n\taddOns[]={\"GhostRecon\"};\n\taddOnsAuto[]={\"GhostRecon\"};\n"
@@ -28487,25 +28526,6 @@ void SetupMod(CLI::App& gr)
                 WriteTestMission(mod / "missions" / "gr_test.Eden");
                 WriteSquadMission(mod / "missions" / "gr_squad.Eden");
                 WriteCampaignMission(mod / "missions" / "gp_campaign.Eden");
-                // islands built with tools/island (gpisland install): each <World>.cpp in the
-                // mod's islands folder goes back into the config this rebuild just wrote
-                std::error_code noIslands;
-                for (const auto& island : fs::directory_iterator(mod / "islands", noIslands))
-                {
-                    if (island.path().extension() != ".cpp")
-                    {
-                        continue;
-                    }
-                    const std::string config = (mod / "bin" / "config.bin").string();
-                    if (ConfigCommand::Merge(config, island.path().string(), config, false) != 0)
-                    {
-                        throw std::runtime_error("cannot add the island " + island.path().stem().string() +
-                                                 " to the mod's bin\\config.bin");
-                    }
-                    // the enlarged islands are twice as wide: the same start, at twice the position
-                    WriteCampaignMission(mod / "missions" / ("gp_campaign." + island.path().stem().string()), 2.0);
-                    std::cout << "Island added: " << island.path().stem().string() << std::endl;
-                }
                 std::cout << "Mod ready: " << mod.string() << std::endl;
             }
             catch (const CLI::RuntimeError&)

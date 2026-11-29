@@ -380,6 +380,7 @@ struct MissionResult
     bool enemyHqHit = false;       // his HQ's command post vehicle destroyed
     bool enemyReconHit = false;    // his HQ's BRM-1K destroyed
     bool enemyScudHit = false;     // his Scud launcher destroyed
+    int commander = 0;             // General Guba: 1 taken alive, 2 killed
     std::vector<std::pair<int, int>> enemyVehicles; // a counterattack's vehicles: (EnemyVehicle, VehicleFate)
 };
 
@@ -485,6 +486,42 @@ struct RoadLink
 {
     int a = -1, b = -1;
     float length = 0;
+};
+
+// The campaign's cutscenes (Yev 11-28): what happened between missions that
+// is worth seeing, queued as it happens (CampaignState::cutscenes) and played
+// before the next campaign screen opens, each with its music and radio:
+// - Beachhead: the landing's site taken: a time-lapse of Chinooks bringing in
+//   troops and stores, and the camp going up (pos: the base).
+// - Sabotage: an asset of ours destroyed by his saboteurs or a Scud: the
+//   devastation (pos: where; text: what).
+// - Vehicles: armour or aircraft coming to a side (an airfield taken or
+//   retaken; our squad vehicles at the rank that brings them): them being
+//   brought in (side; detail 0 armour, 1 helicopters; pos: where).
+// - CrashSite: an aircraft down with its crew alive, before the rescue or the
+//   hunt: the wreck, the crew running (side: whose; pos: where; text: what).
+// - Prisoners: enemy taken (an aircrew, saboteurs, General Guba): brought
+//   into our camp (pos: the base; detail: how many; text: who).
+enum class CutsceneKind
+{
+    Beachhead,
+    Sabotage,
+    Vehicles,
+    CrashSite,
+    Prisoners,
+    Counterattack, // his first counterattack massing, seen from our site (pos: where it forms up; at: our site; detail: men)
+    SiteFalls,     // a strategic point or the capital taken by either side (side: the taker; detail 1: the capital)
+    Guba,          // General Guba taken (detail 1) or killed (2), at his HQ (pos)
+    Ending,        // the war over (detail: CampaignResult), an epilogue (pos: the capital or the base)
+};
+struct Cutscene
+{
+    CutsceneKind kind = CutsceneKind::Beachhead;
+    Side side = Side::West;
+    Pos pos;
+    int detail = 0;
+    std::string text;
+    Pos at; // a second place: (Counterattack) our site it is seen from
 };
 
 struct CampaignState
@@ -597,6 +634,21 @@ struct CampaignState
     int rank = 0;
     int rankPoints = 0;
     int promotedTo = -1;
+    // how the war ends (CampaignOutcome): hard mode (chosen at the start: the
+    // war scored after HardModeOperations operations); the outcome once
+    // decided (CampaignResult) and why
+    bool hardMode = false;
+    int operations = 0; // the operations so far, recons not counted (an older save: its turns)
+    // General Guba, the enemy commander (AssetKind::Commander): 0 at large, 1
+    // taken alive, 2 killed; either way the war is won (CampaignOutcome)
+    int gubaFate = 0;
+    // his command without Guba: no counterattacks, multi-prong attacks,
+    // saboteurs or Scud strikes before this turn (EastLeaderless)
+    int eastLeaderlessUntil = -1;
+    // the cutscenes queued since the last campaign screen (played, then cleared)
+    std::vector<Cutscene> cutscenes;
+    int outcome = 0;
+    std::string outcomeWhy;
 
     const Site* FindSite(int id) const;
     Site* FindSite(int id);
@@ -810,8 +862,9 @@ enum class AssetKind
     Officer,
     Convoy, // a supply convoy's route (ConvoyRoutes): siteId its far end, `from` its near one
     Scud,   // his Scud launcher (EnemyAssets only)
+    Commander, // General Guba, the enemy commander, at his HQ (EnemyAssets only; to capture or kill)
 };
-constexpr int AssetKindCount = 10;
+constexpr int AssetKindCount = 11;
 struct Asset
 {
     int id = 0; // site * 16 + kind
@@ -858,6 +911,20 @@ std::vector<std::string> SpetsnazOps(CampaignState& state);
 // that is over.
 constexpr int RadioDownTurns = 3, ReinforceSlowTurns = 4;
 constexpr int EnemyHqReward = 80, EnemyReconReward = 40;
+// General Guba, the enemy commander: with his HQ (its command post's site), seen
+// there only by a recon of it in the last GubaFreshTurns turns (he moves
+// about: older intel is no use); then a raid can take him alive (he gives up
+// once his guards are down and the team is on him) or kill him; taken alive
+// is worth more. Either is a heavy blow to the East (Yev 11-28), not the
+// war won: for GubaLeaderlessTurns no counterattacks, no multi-prong attack,
+// no saboteurs or Scud strikes (those forming up go home, his reserves are
+// cut by GubaReserveCut, and new ones too meanwhile); his reinforcements
+// half-size for GubaReinforceSlowTurns.
+constexpr int GubaFreshTurns = 2;
+constexpr int GubaCaptureReward = 300, GubaKillReward = 150;
+constexpr int GubaLeaderlessTurns = 4, GubaReinforceSlowTurns = 6;
+constexpr float GubaReserveCut = 0.5f;
+bool EastLeaderless(const CampaignState& state);
 // His Scud launcher (a strategic asset too, at his rearmost garrison): in
 // play only while we have the means to hunt it (our helicopters, or the
 // player's rank for Delta's special teams); then, once he is on guard, it
@@ -1005,6 +1072,27 @@ constexpr int Rearguard = 2;
 constexpr int DefendReward = 100;            // requisition for holding a site
 const Unit* PendingCounterattack(const CampaignState& state);
 std::vector<std::string> EnemyTurn(CampaignState& state);
+
+// How the war ends (Yev 11-28). Won: the capital taken, or no site left to
+// the East. Lost: the landing's base retaken, or no team left to field (the
+// roster empty, and no manpower or requisition to recruit one). Hard mode
+// (chosen at the start): after HardModeOperations operations, scored by the
+// share of the sites held (decisive at HardModeDecisive, partial at
+// HardModePartial, else a defeat). Not before the landing.
+enum CampaignResult
+{
+    CampaignGoesOn = 0,
+    CampaignWon = 1,         // a decisive victory
+    CampaignPartialWin = 2,  // hard mode: part of the island held
+    CampaignLost = -1,       // relieved of command
+};
+constexpr int HardModeOperations = 30;
+constexpr float HardModeDecisive = 2.0f / 3.0f, HardModePartial = 1.0f / 3.0f;
+// Decides it, once (state.outcome, outcomeWhy), its lines for the debriefing
+// added; returns the outcome (CampaignGoesOn while the war goes on).
+int CampaignOutcome(CampaignState& state, std::vector<std::string>& lines);
+// "CAMPAIGN WON", "PARTIAL VICTORY", "RELIEVED OF COMMAND"
+const char* CampaignResultTitle(int outcome);
 
 // Text save format (one record per line); Load returns false on a bad file.
 std::string Save(const CampaignState& state);

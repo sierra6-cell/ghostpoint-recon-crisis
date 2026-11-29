@@ -81,6 +81,7 @@ enum class Phase
     Gear,     // the gear screen for the picked mission; built once it closes
     Running,  // the mission is being played
     Outro,    // done: a few seconds of the camera round the objective
+    Cutscene, // between missions, before the campaign screen: what happened (CampaignState::cutscenes)
     Debrief,  // the result is shown; ending the mission next
 };
 
@@ -382,6 +383,10 @@ bool s_hasDocuments = false, s_documentsTaken = false;
 // his HQ's strategic assets in the objective (an assault on his headquarters):
 // the command post Ural set up, the BRM-1K with its radar up
 OLink<EntityAI> s_hqPost, s_hqRecon, s_hqScud;
+// General Guba (AssetKind::Commander) at his HQ, his bodyguards, and whether he gave himself up
+OLink<EntityAI> s_guba;
+std::vector<OLink<EntityAI>> s_gubaGuards;
+bool s_gubaTaken = false, s_gubaSpawned = false;
 float s_raidStarted = -1;
 // the last defenders shown on the map once the team has been round the
 // objective a while without finding them
@@ -4013,6 +4018,26 @@ void SpawnObjectiveGarrison(int& budget, bool night)
                 s_hqScud = dyn_cast<EntityAI>(scud);
             }
         }
+        else if (a.kind == AssetKind::Commander)
+        {
+            // General Guba and his bodyguards, holding by his HQ
+            const Unit* garrison = s_state.GarrisonOf(s_mission.siteId);
+            static const std::vector<const char*> party = {"GeneralE", "SoldierEB", "SoldierEB", "SoldierEMG"};
+            Spawned guards = SpawnGroup(TEast, garrison ? garrison->id : 0, int(party.size()), p, 6, 0.8f, 0, nullptr,
+                                        &party);
+            guards.atObjective = true;
+            if (!guards.soldiers.empty())
+            {
+                s_guba = guards.soldiers.front();
+                s_gubaSpawned = true;
+                s_gubaGuards.assign(guards.soldiers.begin() + 1, guards.soldiers.end());
+            }
+            if (AIGroup* g = guards.group)
+            {
+                Waypoints(g, "gpcampgroup setBehaviour \"AWARE\"; gpcampgroup setCombatMode \"RED\"");
+            }
+            s_spawned.push_back(std::move(guards));
+        }
         else
         {
             AIGroup* crew = nullptr;
@@ -4027,7 +4052,9 @@ void SpawnObjectiveGarrison(int& budget, bool night)
         }
         if (s_mission.type == MissionType::Raid && a.id == s_mission.raidAsset)
         {
-            Marker("gpc_raid", p, "Destroy", "ColorRed", std::string("Raid target: ") + EnemyAssetName(a.kind));
+            Marker("gpc_raid", p, a.kind == AssetKind::Commander ? "Destroy" : "Destroy", "ColorRed",
+                   a.kind == AssetKind::Commander ? std::string("General Guba: take him alive or kill him")
+                                                  : std::string("Raid target: ") + EnemyAssetName(a.kind));
         }
         LOG_INFO(Mission, "Campaign: his {} placed ({})", EnemyAssetName(a.kind), (s_hqPost || s_hqRecon) ? "ok" : "failed");
     }
@@ -4181,6 +4208,9 @@ void BuildMission()
     s_hqPost = nullptr;
     s_hqRecon = nullptr;
     s_hqScud = nullptr;
+    s_guba = nullptr;
+    s_gubaGuards.clear();
+    s_gubaTaken = s_gubaSpawned = false;
     s_nearObjectiveSince = -1;
     s_lastDefendersShown = false;
     s_walkers.clear();
@@ -6699,6 +6729,7 @@ void Finish(bool won)
     r.enemyHqHit = s_hqPost && s_hqPost->IsDammageDestroyed();
     r.enemyReconHit = s_hqRecon && s_hqRecon->IsDammageDestroyed();
     r.enemyScudHit = s_hqScud && s_hqScud->IsDammageDestroyed();
+    r.commander = s_gubaTaken ? 1 : s_gubaSpawned && !Alive(s_guba) ? 2 : 0; // (General Guba)
     r.alerted = s_alerted;
     r.secondaryDone = s_secondaryDone;
     r.report = s_report;
@@ -6815,6 +6846,16 @@ void Finish(bool won)
     {
         const std::vector<std::string> moves = EnemyTurn(s_state);
         s_debrief.insert(s_debrief.end(), moves.begin(), moves.end());
+    }
+    // and whether the war is over (the capital taken, the base lost, no team
+    // left; hard mode's last operation)
+    {
+        std::vector<std::string> end;
+        if (CampaignOutcome(s_state, end) != CampaignGoesOn)
+        {
+            LOG_INFO(Mission, "Campaign: over, {}: {}", CampaignResultTitle(s_state.outcome), s_state.outcomeWhy);
+        }
+        s_debrief.insert(s_debrief.end(), end.begin(), end.end());
     }
     s_debriefWon = won;
     RemoveBriefing(); // the next start opens on the campaign screen
@@ -9799,14 +9840,59 @@ void UpdateRunning()
             hit = false;
         }
         EntityAI* target = nullptr;
+        bool commander = false;
         for (const Asset& a : EnemyAssets(s_state))
         {
             if (a.id == s_mission.raidAsset)
             {
+                commander = a.kind == AssetKind::Commander;
                 target = a.kind == AssetKind::CommandPost ? s_hqPost.GetLink()
                          : a.kind == AssetKind::Scud      ? s_hqScud.GetLink()
+                         : commander                      ? s_guba.GetLink()
                                                           : s_hqRecon.GetLink();
             }
+        }
+        // General Guba: he gives himself up once his guards near him are down
+        // and one of the team is on him (then stays put, a prisoner); or dead
+        if (commander && s_gubaSpawned)
+        {
+            if (!hit && !s_gubaTaken && Alive(s_guba))
+            {
+                const Pos g = ToPos(s_guba->Position());
+                bool guarded = false;
+                for (const auto& guard : s_gubaGuards)
+                {
+                    guarded = guarded || (Alive(guard) && Distance(ToPos(guard->Position()), g) < 40);
+                }
+                bool onHim = false;
+                for (const auto& man : s_team)
+                {
+                    onHim = onHim || (Alive(man) && Distance(ToPos(man->Position()), g) < 8);
+                }
+                if (!guarded && onHim)
+                {
+                    s_gubaTaken = true;
+                    GWorld->GetGameState()->VarSet("gpcampguba", GameValueExt(s_guba.GetLink()));
+                    Exec("[gpcampguba] join grpNull; gpcampguba setCaptive true; removeAllWeapons gpcampguba; "
+                         "gpcampguba disableAI \"MOVE\"; gpcampguba setUnitPos \"UP\"");
+                    hit = true;
+                    ObjectiveStatus(0, "DONE");
+                    Hint("General Guba has given himself up. Get back to the insertion point.");
+                    RadioHq("GP_HqGreatWork");
+                }
+            }
+            else if (!hit && !s_gubaTaken && !Alive(s_guba))
+            {
+                hit = true;
+                ObjectiveStatus(0, "DONE");
+                Hint("General Guba is dead. Get back to the insertion point.");
+                RadioHq("GP_HqGreatWork");
+            }
+            else if (hit && Distance(at, s_mission.insertion) < 75)
+            {
+                Finish(true);
+            }
+            return;
         }
         if (!hit && (!target || target->IsDammageDestroyed()))
         {
@@ -11414,6 +11500,766 @@ void DrawReport()
     GreenTheme::Pop();
 }
 
+// --- the campaign's cutscenes -------------------------------------------------
+//
+// What happened between missions, worth seeing (CampaignState::cutscenes,
+// queued by the model as it happens: CutsceneKind), played one after another
+// before the campaign screen opens. Each a script (gpcut_<kind>.sqs, written
+// to the mission's folder when played): it builds what it shows, moves its
+// camera, captions it, takes it all away again and sets gpcutdone; its music
+// and an HQ radio call from here. (Scripts: the campaign's own update does
+// not run while a camera effect is on; Draw watches for gpcutdone.)
+float s_cutStart = 0;
+void OpenScreen(); // (below)
+constexpr float CutsceneTimeout = 75; // s: a script that never ends is given up on
+
+// Shared by every cutscene: the black fade in and out, the camera made and
+// taken away, what was made deleted (_o), gpcutdone set.
+const char* const CutsceneOpen = R"(titleCut ["", "BLACK FADED", 0]
+showCinemaBorder true
+_o = []
+_bx = gpcutx
+_bz = gpcutz
+_c = "camera" camCreate [gpcutc1x, gpcutc1z, gpcutc1h]
+_c cameraEffect ["internal", "back"]
+_c camSetFOV 0.7
+gpcutcam = _c
+gpcuttrack = objNull
+)";
+const char* const CutsceneClose = R"(titleCut ["", "BLACK OUT", 1.5]
+~1.6
+gpcuttrack = objNull
+{deleteVehicle _x} forEach _o
+player cameraEffect ["terminate", "back"]
+camDestroy _c
+showCinemaBorder false
+titleCut ["", "BLACK IN", 1]
+gpcutdone = true
+)";
+
+void WriteCutsceneScripts()
+{
+    const std::filesystem::path folder = std::filesystem::path((const char*)GetMissionDirectory());
+    // The beachhead: Chinooks come in from the sea, set down; troops and stores
+    // come off them; then the camp stands (a time-lapse: three shots, captions
+    // for the hours gone by).
+    std::ofstream(folder / "gpcut_beachhead.sqs", std::ios::binary)
+        << CutsceneOpen
+        << R"(_g = createGroup west
+_h1 = "Ch47D" createVehicle [gpcutfx, gpcutfz, 0]
+_h1 setPos [gpcutfx, gpcutfz, 90]
+_h2 = "Ch47D" createVehicle [gpcutfx + 60, gpcutfz + 40, 0]
+_h2 setPos [gpcutfx + 60, gpcutfz + 40, 100]
+_o = _o + [_h1, _h2]
+"SoldierWPilot" createUnit [[gpcutfx, gpcutfz, 0], _g, "gpcutp1 = this", 0.7, "LIEUTENANT"]
+"SoldierWPilot" createUnit [[gpcutfx, gpcutfz, 0], _g, "gpcutp2 = this", 0.7, "SERGEANT"]
+gpcutp1 moveInDriver _h1
+gpcutp2 moveInDriver _h2
+_o = _o + [gpcutp1, gpcutp2]
+_h1 engineOn true
+_h2 engineOn true
+_h1 flyInHeight 60
+_h2 flyInHeight 60
+_h1 setVelocity [gpcutvx * 50, gpcutvz * 50, 0]
+_h2 setVelocity [gpcutvx * 50, gpcutvz * 50, 0]
+_h1 doMove [_bx - 50, _bz, 0]
+_h2 doMove [_bx + 50, _bz + 20, 0]
+_c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
+_c camSetTarget _h1
+gpcuttrack = _h1
+_c camCommit 0
+titleCut ["", "BLACK IN", 2]
+titleText [format ["%1. The landing force comes ashore.", gpcuttext], "PLAIN DOWN"]
+~12
+?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+_c camCommit 8
+~8
+titleCut ["", "BLACK OUT", 1]
+~1.1
+_h1 setPos [_bx - 50, _bz, 0]
+_h2 setPos [_bx + 50, _bz + 20, 0]
+_h1 setVelocity [0, 0, 0]
+_h2 setVelocity [0, 0, 0]
+_h1 land "LAND"
+_h2 land "LAND"
+_t = createGroup west
+_i = 0
+#troops
+"SoldierWB" createUnit [[_bx - 30 + _i * 3, _bz - 10, 0], _t, "gpcutm = this", 0.5, "PRIVATE"]
+_o = _o + [gpcutm]
+_i = _i + 1
+?_i < 8: goto "troops"
+{_x doMove [gpcutx - 20 + random 40, gpcutz - 50 + random 20, 0]} forEach units _t
+_b1 = "ReammoBoxWest" createVehicle [_bx - 40, _bz - 15, 0]
+_b2 = "ReammoBoxWest" createVehicle [_bx - 36, _bz - 16, 0]
+_b3 = "Truck5tReammo" createVehicle [_bx + 30, _bz - 15, 0]
+_o = _o + [_b1, _b2, _b3]
+_c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
+_c camSetTarget [_bx - 10, _bz - 5, 2]
+gpcuttrack = objNull
+_c camCommit 0
+titleCut ["", "BLACK IN", 1]
+titleText ["Hour 2. Troops and stores come off the Chinooks.", "PLAIN DOWN"]
+~9
+titleCut ["", "BLACK OUT", 1]
+~1.1
+{deleteVehicle _x} forEach [gpcutp1, gpcutp2, _h1, _h2]
+_k = 0
+#camp
+_a = _k * 72
+_tent = "Camp" createVehicle [_bx + 35 * (sin _a), _bz + 35 * (cos _a), 0]
+_tent setDir _a
+_o = _o + [_tent]
+_k = _k + 1
+?_k < 5: goto "camp"
+_m = "MASH" createVehicle [_bx - 15, _bz + 20, 0]
+_f1 = "Fortress1" createVehicle [_bx + 55, _bz - 40, 0]
+_f2 = "Fortress2" createVehicle [_bx - 55, _bz - 40, 0]
+_v1 = "M113" createVehicle [_bx + 10, _bz - 30, 0]
+_v2 = "Truck5t" createVehicle [_bx - 25, _bz - 30, 0]
+_o = _o + [_m, _f1, _f2, _v1, _v2]
+_c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
+_c camSetTarget [_bx, _bz, 0]
+gpcuttrack = objNull
+_c camCommit 0
+titleCut ["", "BLACK IN", 1]
+titleText [format ["Hour 12. Our base of operations at %1.", gpcuttext], "PLAIN DOWN"]
+?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+_c camCommit 14
+~14
+)" << CutsceneClose;
+    // Sabotage: what his saboteurs (or a Scud) left of an asset of ours, the
+    // wreck burning, the camera going slowly round it.
+    std::ofstream(folder / "gpcut_sabotage.sqs", std::ios::binary)
+        << CutsceneOpen
+        << R"(_w = gpcutcls createVehicle [_bx, _bz, 0]
+_w setDammage 1
+_j = "JeepWreck1" createVehicle [_bx + 12, _bz - 8, 0]
+_f = "Fire" createVehicle [_bx - 6, _bz + 5, 0]
+_o = _o + [_w, _j, _f]
+?gpcutn != 1: goto "noscud"
+_w2 = "Truck5t" createVehicle [_bx - 15, _bz + 12, 0]
+_w2 setDammage 1
+_o = _o + [_w2]
+#noscud
+_c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
+_c camSetTarget [_bx, _bz, 1]
+gpcuttrack = objNull
+_c camCommit 0
+titleCut ["", "BLACK IN", 2]
+titleText [gpcuttext, "PLAIN DOWN"]
+?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+_c camCommit 14
+~14
+)" << CutsceneClose;
+    // Vehicles brought in: armour driving up to the base in a column, or
+    // helicopters flying in and setting down (gpcutn 0 armour, 1 aircraft;
+    // gpcutcls/gpcutcls2 the vehicles, gpcutcrew their crews' class,
+    // gpcutwest whose).
+    std::ofstream(folder / "gpcut_vehicles.sqs", std::ios::binary)
+        << CutsceneOpen
+        << R"(?gpcutwest: _g = createGroup west
+?!gpcutwest: _g = createGroup east
+_i = 0
+#vehicle
+_cls = gpcutcls
+?_i == 1: _cls = gpcutcls2
+_px = gpcutfx + _i * 25 * gpcutvz
+_pz = gpcutfz - _i * 25 * gpcutvx
+_v = _cls createVehicle [_px, _pz, 0]
+?gpcutn == 1: _v setPos [_px, _pz, 70]
+gpcutcrew createUnit [[_px, _pz, 0], _g, "gpcutm = this", 0.7, "SERGEANT"]
+gpcutm moveInDriver _v
+_v engineOn true
+?gpcutn == 1: _v flyInHeight 50
+?gpcutn == 1: _v setVelocity [gpcutvx * 40, gpcutvz * 40, 0]
+_v doMove [_bx + (_i - 1) * 20, _bz, 0]
+_o = _o + [_v, gpcutm]
+?_i == 0: _lead = _v
+_i = _i + 1
+?_i < 3: goto "vehicle"
+_c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
+_c camSetTarget _lead
+gpcuttrack = _lead
+_c camCommit 0
+titleCut ["", "BLACK IN", 2]
+titleText [gpcuttext, "PLAIN DOWN"]
+~10
+?gpcutg13: _c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
+_c camCommit 10
+~10
+?gpcutn == 1: _lead land "LAND"
+~4
+)" << CutsceneClose;
+    // An aircraft down: the wreck burning in the crash site, its crew running
+    // from it (gpcutcls the aircraft, gpcutcrew its crew, gpcutn how many,
+    // gpcutwest whose).
+    std::ofstream(folder / "gpcut_crash.sqs", std::ios::binary)
+        << CutsceneOpen
+        << R"(_w = gpcutcls createVehicle [_bx, _bz, 0]
+_w setDammage 1
+_f = "Fire" createVehicle [_bx + 4, _bz + 3, 0]
+_o = _o + [_w, _f]
+?gpcutwest: _g = createGroup west
+?!gpcutwest: _g = createGroup east
+_i = 0
+#crew
+gpcutcrew createUnit [[_bx + 10 + _i * 2, _bz + 8, 0], _g, "gpcutm = this", 0.6, "LIEUTENANT"]
+gpcutm setBehaviour "CARELESS"
+gpcutm setSpeedMode "FULL"
+gpcutm setCaptive true
+gpcutm doMove [_bx + 160 * gpcutvz + random 30, _bz - 160 * gpcutvx + random 30, 0]
+_o = _o + [gpcutm]
+?_i == 0: _lead = gpcutm
+_i = _i + 1
+?_i < gpcutn: goto "crew"
+_c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
+_c camSetTarget [_bx, _bz, 0]
+gpcuttrack = objNull
+_c camCommit 0
+titleCut ["", "BLACK IN", 2]
+titleText [gpcuttext, "PLAIN DOWN"]
+~6
+_c camSetTarget _lead
+gpcuttrack = _lead
+?gpcutg13: _c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
+_c camCommit 10
+~11
+)" << CutsceneClose;
+    // Prisoners brought into our camp: under guard, walking in to the MASH
+    // tent (gpcutcls their class, gpcutn how many, gpcuttext who).
+    std::ofstream(folder / "gpcut_prisoners.sqs", std::ios::binary)
+        << CutsceneOpen
+        << R"(_t = "Camp" createVehicle [_bx, _bz + 25, 0]
+_o = _o + [_t]
+_p = createGroup east
+_e = createGroup west
+_i = 0
+#pow
+gpcutcls createUnit [[_bx - 40 + _i * 2, _bz - 30, 0], _p, "gpcutm = this", 0.5, "PRIVATE"]
+removeAllWeapons gpcutm
+gpcutm setCaptive true
+gpcutm setBehaviour "CARELESS"
+gpcutm doMove [_bx + _i * 2, _bz + 18, 0]
+_o = _o + [gpcutm]
+?_i == 0: _lead = gpcutm
+_i = _i + 1
+?(_i < gpcutn) and (_i < 4): goto "pow"
+"SoldierWB" createUnit [[_bx - 44, _bz - 32, 0], _e, "gpcuta = this", 0.6, "SERGEANT"]
+"SoldierWB" createUnit [[_bx - 38, _bz - 34, 0], _e, "gpcutb = this", 0.6, "PRIVATE"]
+gpcuta doMove [_bx - 3, _bz + 14, 0]
+gpcutb doMove [_bx + 5, _bz + 14, 0]
+_o = _o + [gpcuta, gpcutb]
+_c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
+_c camSetTarget _lead
+gpcuttrack = _lead
+_c camCommit 0
+titleCut ["", "BLACK IN", 2]
+titleText [gpcuttext, "PLAIN DOWN"]
+~16
+)" << CutsceneClose;
+    // His first counterattack massing, as our men at the site it is after see
+    // it: through binoculars from our side (gpcutc1, by gpcutax/gpcutaz), its
+    // men (gpcutn, up to 12) gathering where it forms up (gpcutx/gpcutz).
+    std::ofstream(folder / "gpcut_counter.sqs", std::ios::binary)
+        << CutsceneOpen
+        << R"(_g = createGroup east
+_i = 0
+#man
+_cls = "SoldierEB"
+?_i == 2: _cls = "SoldierEMG"
+?_i == 5: _cls = "SoldierELAW"
+?_i == 8: _cls = "SoldierEMG"
+_cls createUnit [[_bx - 15 + random 30, _bz - 15 + random 30, 0], _g, "gpcutm = this", 0.6, "PRIVATE"]
+gpcutm setUnitPos "MIDDLE"
+gpcutm setDir gpcutfacing
+_o = _o + [gpcutm]
+_i = _i + 1
+?(_i < gpcutn) and (_i < 12): goto "man"
+_c camSetTarget [_bx, _bz, 1]
+gpcuttrack = objNull
+_c camSetFOV 0.12
+_c camCommit 0
+titleCut ["", "BLACK IN", 2]
+titleText [gpcuttext, "PLAIN DOWN"]
+~10
+_c camSetFOV 0.3
+_c camCommit 6
+~7
+)" << CutsceneClose;
+    // A strategic point or the capital taken: the taker's flag going up in it,
+    // his men round it (gpcutwest the taker, gpcutcrew his soldiers' class,
+    // gpcutn 1: the capital, more of them).
+    std::ofstream(folder / "gpcut_site.sqs", std::ios::binary)
+        << CutsceneOpen
+        << R"(_f = "FlagCarrier" createVehicle [_bx, _bz, 0]
+?gpcutwest: _f setFlagTexture "usa_vlajka.pac"
+?!gpcutwest: _f setFlagTexture "rus_vlajka.pac"
+_o = _o + [_f]
+?gpcutwest: _g = createGroup west
+?!gpcutwest: _g = createGroup east
+_n = 6
+?gpcutn == 1: _n = 12
+_i = 0
+#man
+_a = _i * 360 / _n
+gpcutcrew createUnit [[_bx + 9 * (sin _a), _bz + 9 * (cos _a), 0], _g, "gpcutm = this", 0.6, "PRIVATE"]
+gpcutm setDir _a
+_o = _o + [gpcutm]
+_i = _i + 1
+?_i < _n: goto "man"
+_c camSetTarget [_bx, _bz, 5]
+gpcuttrack = objNull
+_c camCommit 0
+titleCut ["", "BLACK IN", 2]
+titleText [gpcuttext, "PLAIN DOWN"]
+?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+_c camCommit 14
+~14
+)" << CutsceneClose;
+    // General Guba: taken (gpcutn 1), led under guard to the helicopter that
+    // takes him out; or dead (2), our men standing over him.
+    std::ofstream(folder / "gpcut_guba.sqs", std::ios::binary)
+        << CutsceneOpen
+        << R"(_e = createGroup west
+_p = createGroup east
+"GeneralE" createUnit [[_bx, _bz, 0], _p, "gpcutg = this", 0.5, "COLONEL"]
+removeAllWeapons gpcutg
+gpcutg setCaptive true
+_o = _o + [gpcutg]
+"SoldierWB" createUnit [[_bx - 2, _bz - 2, 0], _e, "gpcuta = this", 0.6, "SERGEANT"]
+"SoldierWB" createUnit [[_bx + 2, _bz - 2, 0], _e, "gpcutb = this", 0.6, "PRIVATE"]
+_o = _o + [gpcuta, gpcutb]
+?gpcutn == 2: goto "dead"
+_h = "UH60" createVehicle [_bx + 25 * gpcutvz, _bz - 25 * gpcutvx, 0]
+_o = _o + [_h]
+gpcutg setBehaviour "CARELESS"
+gpcutg doMove [_bx + 22 * gpcutvz, _bz - 22 * gpcutvx, 0]
+gpcuta doMove [_bx + 20 * gpcutvz, _bz - 20 * gpcutvx, 0]
+gpcutb doMove [_bx + 24 * gpcutvz, _bz - 24 * gpcutvx, 0]
+_c camSetTarget gpcutg
+gpcuttrack = gpcutg
+_c camCommit 0
+titleCut ["", "BLACK IN", 2]
+titleText ["General Guba, taken alive, is flown out under guard.", "PLAIN DOWN"]
+?gpcutg12: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+_c camCommit 14
+~14
+goto "end"
+#dead
+gpcutg setDammage 1
+gpcuta setUnitPos "MIDDLE"
+_c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
+_c camSetTarget [_bx, _bz, 0]
+gpcuttrack = objNull
+_c camCommit 0
+titleCut ["", "BLACK IN", 2]
+titleText ["General Guba is dead. The East has lost its commander.", "PLAIN DOWN"]
+?gpcutg32: _c camSetPos [gpcutc2x, gpcutc2z, gpcutc2h]
+_c camCommit 14
+~14
+#end
+)" << CutsceneClose;
+    // The war over (gpcutn: the outcome): won, our men and flag at the
+    // capital (or the base), the camera rising over it; lost, the last of the
+    // task force lifted out from the base by Chinook. An epilogue's lines.
+    std::ofstream(folder / "gpcut_ending.sqs", std::ios::binary)
+        << CutsceneOpen
+        << R"(_g = createGroup west
+?gpcutn == -1: goto "lost"
+_f = "FlagCarrier" createVehicle [_bx, _bz, 0]
+_f setFlagTexture "usa_vlajka.pac"
+_o = _o + [_f]
+_i = 0
+#man
+"SoldierWB" createUnit [[_bx + 12 * (sin (_i * 30)), _bz + 12 * (cos (_i * 30)), 0], _g, "gpcutm = this", 0.6, "PRIVATE"]
+gpcutm setDir (_i * 30)
+_o = _o + [gpcutm]
+_i = _i + 1
+?_i < 12: goto "man"
+_v = "M2A2" createVehicle [_bx - 25, _bz - 20, 0]
+_o = _o + [_v]
+_c camSetPos [gpcutc3x, gpcutc3z, gpcutc3h]
+_c camSetTarget [_bx, _bz, 4]
+gpcuttrack = objNull
+_c camCommit 0
+titleCut ["", "BLACK IN", 3]
+titleText [gpcuttext, "PLAIN DOWN"]
+~8
+?gpcutg31: _c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h + 60]
+_c camCommit 16
+~8
+titleText [gpcutepilogue, "PLAIN DOWN"]
+~9
+goto "end"
+#lost
+_h = "Ch47D" createVehicle [_bx, _bz, 0]
+_o = _o + [_h]
+"SoldierWPilot" createUnit [[_bx, _bz, 0], _g, "gpcutp1 = this", 0.7, "LIEUTENANT"]
+gpcutp1 moveInDriver _h
+_o = _o + [gpcutp1]
+_h engineOn true
+_c camSetPos [gpcutc1x, gpcutc1z, gpcutc1h]
+_c camSetTarget _h
+gpcuttrack = _h
+_c camCommit 0
+titleCut ["", "BLACK IN", 3]
+titleText [gpcuttext, "PLAIN DOWN"]
+~6
+_h flyInHeight 80
+_h doMove [gpcutfx, gpcutfz, 0]
+~8
+titleText [gpcutepilogue, "PLAIN DOWN"]
+~9
+#end
+)" << CutsceneClose;
+}
+
+// The cutscene cameras (Yev 11-28: the camera never clipping, what it films
+// never blocked).
+//
+// Whether a camera at `p`, `camY` (above sea level), is clear: no object
+// within 10 m of it whose top reaches its height (a building, a tree: it
+// would be inside it), and it sees `target` (2 m up) over the ground and
+// over every object between (but those right by the target, part of what is
+// filmed).
+bool CameraClear(Pos p, float camY, Pos target, float targetUp = 2)
+{
+    if (!GLandscape)
+    {
+        return true;
+    }
+    if (camY < GLandscape->SurfaceY(p.x, p.z) + 1.5f)
+    {
+        return false; // (in the ground)
+    }
+    const float targetY = GLandscape->SurfaceY(target.x, target.z) + targetUp;
+    for (int i = 1; i < 16; i++)
+    {
+        const float t = i / 16.f;
+        const float x = p.x + (target.x - p.x) * t, z = p.z + (target.z - p.z) * t;
+        if (GLandscape->SurfaceY(x, z) + 1.5f >= camY + (targetY - camY) * t)
+        {
+            return false; // (a hill in the way)
+        }
+    }
+    const float lineLen = std::max(1.f, Distance(p, target));
+    const float grid = LandGrid;
+    const float x0 = std::min(p.x, target.x) - 15, x1 = std::max(p.x, target.x) + 15;
+    const float z0 = std::min(p.z, target.z) - 15, z1 = std::max(p.z, target.z) + 15;
+    for (int cz = std::max(0, int(z0 / grid)); cz <= std::min(LandRange - 1, int(z1 / grid)); cz++)
+    {
+        for (int cx = std::max(0, int(x0 / grid)); cx <= std::min(LandRange - 1, int(x1 / grid)); cx++)
+        {
+            const ObjectList& list = GLandscape->GetObjects(cz, cx);
+            for (int o = 0; o < list.Size(); o++)
+            {
+                const Object* obj = list[o];
+                if (!obj || obj->GetType() != Primary || !obj->GetShape())
+                {
+                    continue;
+                }
+                const Pos q = ToPos(obj->Position());
+                const float radius = obj->GetShape()->BoundingSphere();
+                const float top = obj->Position().Y() + obj->GetShape()->Max().Y();
+                // (round the camera: inside it)
+                if (Distance(q, p) < 10 + radius * 0.5f && top > camY - 2)
+                {
+                    return false;
+                }
+                // (on the line of sight)
+                const float t = ((q.x - p.x) * (target.x - p.x) + (q.z - p.z) * (target.z - p.z)) / (lineLen * lineLen);
+                if (t <= 0 || t >= 1 || Distance(q, target) < 12)
+                {
+                    continue;
+                }
+                const Pos on{p.x + (target.x - p.x) * t, p.z + (target.z - p.z) * t};
+                if (Distance(q, on) < radius && top > camY + (targetY - camY) * t)
+                {
+                    return false;
+                }
+            }
+        }
+    }
+    return true;
+}
+
+// A camera's place looking at `target`: from `bearing` (degrees), `dist` m
+// out and `height` m up, clear (CameraClear); else the next bearings round,
+// 20 degrees at a time, either way; else from well above.
+Pos CameraSpot(Pos target, float bearing, float dist, float height, float& outHeight, float targetUp = 2)
+{
+    outHeight = height;
+    if (!GLandscape)
+    {
+        return {target.x - dist, target.z - dist};
+    }
+    for (float up : {height, height + 15, height + 40})
+    {
+        for (int k = 0; k < 18; k++)
+        {
+            const float b = (bearing + (k % 2 ? 1.f : -1.f) * 20.f * float((k + 1) / 2)) / 57.29578f;
+            const Pos p{target.x + dist * std::sin(b), target.z + dist * std::cos(b)};
+            if (CameraClear(p, GLandscape->SurfaceY(p.x, p.z) + up, target, targetUp))
+            {
+                outHeight = up;
+                return p;
+            }
+        }
+    }
+    outHeight = height + 80; // (nothing clear: from high above)
+    return {target.x + dist * std::sin(bearing / 57.29578f), target.z + dist * std::cos(bearing / 57.29578f)};
+}
+
+// Whether the camera can glide from `a` (`ha` m up) to `b` (`hb` m up)
+// looking at `target`: every point of the way (every 4 m, 6 at least) clear
+// (CameraClear). Not: the script holds the first shot still instead.
+bool CameraGlideClear(Pos a, float ha, Pos b, float hb, Pos target)
+{
+    if (!GLandscape)
+    {
+        return true;
+    }
+    const float ya = GLandscape->SurfaceY(a.x, a.z) + ha, yb = GLandscape->SurfaceY(b.x, b.z) + hb;
+    const int steps = std::max(6, int(Distance(a, b) / 4));
+    for (int i = 1; i < steps; i++)
+    {
+        const float t = float(i) / steps;
+        const Pos p{a.x + (b.x - a.x) * t, a.z + (b.z - a.z) * t};
+        if (!CameraClear(p, ya + (yb - ya) * t, target))
+        {
+            return false;
+        }
+    }
+    return true;
+}
+
+// One cutscene begun: its script's values, its music and radio call.
+void StartCutscene(const Cutscene& c)
+{
+    WriteCutsceneScripts();
+    s_phase = Phase::Cutscene;
+    s_cutStart = s_clock;
+    // (from where: out from the middle of the island past the place, the
+    // way in from the sea; and that way, as a direction)
+    const float half = GLandscape ? float(LandSize) * 0.5f : 6400.f;
+    float vx = c.pos.x - half, vz = c.pos.z - half;
+    const float len = std::max(1.f, std::sqrt(vx * vx + vz * vz));
+    vx /= len, vz /= len;
+    const Pos from = {c.pos.x + vx * 1500, c.pos.z + vz * 1500};
+    const bool west = c.side == Side::West;
+    std::string script, cls = "Truck5t", cls2 = "Truck5t", crew = west ? "SoldierWB" : "SoldierEB", text = c.text;
+    const char* radio = "GP_HqStatus";
+    switch (c.kind)
+    {
+        case CutsceneKind::Beachhead:
+            script = "gpcut_beachhead.sqs";
+            PlayMusic(MusicLanding, 7);
+            radio = "GP_HqGreatWork";
+            break;
+        case CutsceneKind::Sabotage:
+            script = "gpcut_sabotage.sqs";
+            cls = c.detail == 1 ? "Truck5t" : "Truck5tReammo";
+            if (c.detail != 1)
+            {
+                // (what was destroyed: its class, by its name)
+                for (int k = 0; k < AssetKindCount; k++)
+                {
+                    if (c.text.find(AssetName(AssetKind(k))) != std::string::npos ||
+                        c.text.find(std::string(AssetName(AssetKind(k))).substr(4)) != std::string::npos)
+                    {
+                        cls = AssetClass(AssetKind(k));
+                    }
+                }
+                if (cls == "OfficerW" || cls == "ReammoBoxWest")
+                {
+                    cls = "Truck5tReammo"; // (a wreck to show)
+                }
+            }
+            text = c.detail == 1 ? "Papa Bear: " + c.text + ". The damage is heavy."
+                                 : "Papa Bear: enemy saboteurs destroyed " + c.text + ".";
+            PlayMusic(MusicDefeat, 3);
+            radio = "GP_HqBeCareful";
+            break;
+        case CutsceneKind::Vehicles:
+            script = "gpcut_vehicles.sqs";
+            if (c.detail == 1)
+            {
+                cls = west ? "UH60" : "Mi17";
+                cls2 = west ? "Cobra" : "Mi17";
+                crew = west ? "SoldierWPilot" : "SoldierEPilot";
+                text = west ? "Papa Bear: with " + c.text + "'s airfield ours, our helicopters move up to it."
+                            : "The East has retaken " + c.text + "'s airfield: its helicopters are back.";
+            }
+            else
+            {
+                cls = west ? "M2A2" : "BMP";
+                cls2 = west ? "M1Abrams" : "T72";
+                crew = west ? "SoldierWCrew" : "SoldierECrew";
+                text = west ? "Papa Bear: armour has come ashore for the squads, and is moving up to " + c.text + "."
+                            : "His armour is moving up.";
+            }
+            PlayMusic(west ? MusicVictory : MusicDefeat, 5);
+            radio = west ? "GP_HqGreatWork" : "GP_HqBeCareful";
+            break;
+        case CutsceneKind::CrashSite:
+            script = "gpcut_crash.sqs";
+            cls = west ? (c.text.find("Black Hawk") != std::string::npos ? "UH60" : "Cobra")
+                       : (c.text.find("Hip") != std::string::npos ? "Mi17" : "Mi24");
+            crew = west ? "SoldierWPilot" : "SoldierEPilot";
+            text = west ? "Papa Bear: our " + c.text + " is down near " + GridText(c.pos) + ". The crew is alive and on the run."
+                        : "An enemy " + c.text + " is down near " + GridText(c.pos) + ". Its crew is making for their lines.";
+            PlayMusic(MusicAssaultStart, 11);
+            radio = west ? "GP_HqHurry" : "GP_HqStatus";
+            break;
+        case CutsceneKind::Prisoners:
+            script = "gpcut_prisoners.sqs";
+            cls = c.text == "General Guba"                ? "GeneralE"
+                  : c.text.find("aircrew") != std::string::npos ? "SoldierEPilot"
+                  : c.text.find("Spetsnaz") != std::string::npos ? "SoldierESaboteur"
+                                                                 : "SoldierEB";
+            text = c.text == "General Guba" ? "General Guba is brought into our camp."
+                                            : "Prisoners brought in: " + c.text + ".";
+            PlayMusic(MusicReconDone, 13);
+            radio = "GP_HqGreatWork";
+            break;
+        case CutsceneKind::Counterattack:
+            script = "gpcut_counter.sqs";
+            text = "From " + c.text + ": enemy massing " + std::to_string(int(std::lround(Distance(c.at, c.pos) / 100.f) * 100)) + " m" + " out, " +
+                   std::to_string(c.detail) + " men or so. A counterattack is coming.";
+            PlayMusic(MusicAssaultStart, 17);
+            radio = "GP_HqBeCareful";
+            break;
+        case CutsceneKind::SiteFalls:
+            script = "gpcut_site.sqs";
+            crew = west ? "SoldierWB" : "SoldierEB";
+            text = west ? (c.detail == 1 ? c.text + ", the capital, is ours." : c.text + " is ours.")
+                        : (c.detail == 1 ? "The East has retaken " + c.text + ", the capital."
+                                         : "The East has retaken " + c.text + ".");
+            PlayMusic(west ? MusicVictory : MusicDefeat, 19);
+            radio = west ? "GP_HqGreatWork" : "GP_HqBeCareful";
+            break;
+        case CutsceneKind::Guba:
+            script = "gpcut_guba.sqs";
+            text = c.text;
+            PlayMusic(MusicVictory, 23);
+            radio = "GP_HqGreatWork";
+            break;
+        case CutsceneKind::Ending:
+            script = "gpcut_ending.sqs";
+            text = c.detail == CampaignLost ? "The task force is withdrawn from " + c.text + "."
+                                            : std::string(CampaignResultTitle(c.detail)) + ". " + c.text + ".";
+            PlayMusic(c.detail == CampaignLost ? MusicDefeat : MusicVictory, 29);
+            radio = c.detail == CampaignLost ? "GP_HqStatus" : "GP_HqGreatWork";
+            break;
+    }
+    // the cameras (CameraSpot: never clipping, never blocked): two wide, from
+    // either side, and one close; for his counterattack, from our site
+    // looking at where it masses (through binoculars: the script's long lens)
+    float h1 = 0, h2 = 0, h3 = 0;
+    const bool wide = c.kind == CutsceneKind::Beachhead || c.kind == CutsceneKind::Ending ||
+                      c.kind == CutsceneKind::Vehicles || c.kind == CutsceneKind::CrashSite;
+    Pos c1 = CameraSpot(c.pos, 225, wide ? 110.f : 45.f, wide ? 30.f : 12.f, h1);
+    const Pos c2 = CameraSpot(c.pos, 135, wide ? 110.f : 45.f, wide ? 30.f : 12.f, h2);
+    const Pos c3 = CameraSpot(c.pos, 200, wide ? 45.f : 18.f, wide ? 8.f : 3.f, h3);
+    if (c.kind == CutsceneKind::Counterattack)
+    {
+        const float toward = std::atan2(c.pos.x - c.at.x, c.pos.z - c.at.z) * 57.29578f;
+        c1 = CameraSpot(c.at, toward + 180, 12, 3, h1); // (just behind our men, looking out)
+    }
+    const float facing = std::atan2(c.at.x - c.pos.x, c.at.z - c.pos.z) * 57.29578f;
+    // (and whether each glide the scripts make between them stays clear all the
+    // way: else that shot is held still)
+    const bool g12 = CameraGlideClear(c1, h1, c2, h2, c.pos), g13 = CameraGlideClear(c1, h1, c3, h3, c.pos),
+               g32 = CameraGlideClear(c3, h3, c2, h2, c.pos), g31 = CameraGlideClear(c3, h3, c1, h1 + 60, c.pos);
+    // an epilogue's line (the ending)
+    std::string epilogue;
+    if (c.kind == CutsceneKind::Ending)
+    {
+        epilogue = c.detail == CampaignLost
+                       ? "Command passes to another officer. The island stays in the East's hands, for now."
+                   : c.detail == CampaignPartialWin
+                       ? "A ceasefire is signed. The island is divided, the line where the fighting stopped."
+                       : "The East's forces lay down their arms. The island is free, and the Ghosts go home.";
+    }
+    auto quoted = [](const std::string& s)
+    {
+        std::string q = "\"";
+        for (char ch : s)
+        {
+            q += ch == '"' ? std::string("\"\"") : std::string(1, ch);
+        }
+        return q + "\"";
+    };
+    Exec("gpcutdone = false; gpcuttrack = objNull; gpcutcam = objNull; gpcutx = " + Num(c.pos.x) + "; gpcutz = " + Num(c.pos.z) + "; gpcutfx = " + Num(from.x) +
+         "; gpcutfz = " + Num(from.z) + "; gpcutvx = " + Num(-vx) + "; gpcutvz = " + Num(-vz) +
+         "; gpcutn = " +
+         std::to_string(c.kind == CutsceneKind::Ending || c.kind == CutsceneKind::Guba ? c.detail : std::max(1, c.detail)) +
+         "; gpcutwest = " + (west ? "true" : "false") + "; gpcutcls = " + quoted(cls) + "; gpcutcls2 = " + quoted(cls2) +
+         "; gpcutcrew = " + quoted(crew) + "; gpcuttext = " + quoted(text) + "; gpcutepilogue = " + quoted(epilogue) +
+         "; gpcutax = " + Num(c.at.x) + "; gpcutaz = " + Num(c.at.z) + "; gpcutfacing = " + Num(facing) +
+         "; gpcutc1x = " + Num(c1.x) + "; gpcutc1z = " + Num(c1.z) + "; gpcutc1h = " + Num(h1) +
+         "; gpcutc2x = " + Num(c2.x) + "; gpcutc2z = " + Num(c2.z) + "; gpcutc2h = " + Num(h2) +
+         "; gpcutc3x = " + Num(c3.x) + "; gpcutc3z = " + Num(c3.z) + "; gpcutc3h = " + Num(h3) +
+         "; gpcutg12 = " + (g12 ? "true" : "false") + "; gpcutg13 = " + (g13 ? "true" : "false") +
+         "; gpcutg32 = " + (g32 ? "true" : "false") + "; gpcutg31 = " + (g31 ? "true" : "false") +
+         "; [] exec \"" + script + "\"");
+    RadioHq(radio);
+    LOG_INFO(Mission, "Campaign: cutscene {} ({})", script, text);
+}
+
+// The queued cutscenes, one after another, then the campaign screen.
+void NextCutsceneOrScreen()
+{
+    if (!s_state.cutscenes.empty())
+    {
+        const Cutscene c = s_state.cutscenes.front();
+        s_state.cutscenes.erase(s_state.cutscenes.begin());
+        WriteSave(); // (each seen once, whatever happens next)
+        StartCutscene(c);
+        return;
+    }
+    OpenScreen();
+}
+
+void UpdateCutscene()
+{
+    if (EvalBool("gpcutdone") || s_clock - s_cutStart > CutsceneTimeout)
+    {
+        if (!EvalBool("gpcutdone"))
+        {
+            Exec("player cameraEffect [\"terminate\", \"back\"]; showCinemaBorder false; titleCut [\"\", \"BLACK IN\", 1]");
+            LOG_WARN(Mission, "Campaign: a cutscene ran too long; given up on");
+        }
+        NextCutsceneOrScreen();
+        return;
+    }
+    // a shot following something moving (gpcuttrack: the Chinook flying in,
+    // Guba walked out): four times a second, the line from the camera to it
+    // as it is now checked (CameraClear); blocked, the camera cuts to a clear
+    // place round it, or higher (Yev 11-28: what is filmed never blocked)
+    static float nextLook = 0;
+    if (s_clock < nextLook || !GLandscape || !EvalBool("!isNull gpcuttrack && !isNull gpcutcam"))
+    {
+        return;
+    }
+    nextLook = s_clock + 0.25f;
+    const Pos cam{EvalFloat("getPos gpcutcam select 0"), EvalFloat("getPos gpcutcam select 1")};
+    const float camH = EvalFloat("getPos gpcutcam select 2");
+    const Pos subject{EvalFloat("getPos gpcuttrack select 0"), EvalFloat("getPos gpcuttrack select 1")};
+    const float subjectUp = std::max(1.5f, EvalFloat("getPos gpcuttrack select 2") + 1.5f);
+    if (CameraClear(cam, GLandscape->SurfaceY(cam.x, cam.z) + camH, subject, subjectUp))
+    {
+        return;
+    }
+    const float bearing = std::atan2(cam.x - subject.x, cam.z - subject.z) * 57.29578f;
+    const float dist = std::clamp(Distance(cam, subject), 25.f, 150.f);
+    float h = 0;
+    const Pos spot = CameraSpot(subject, bearing + 20, dist, std::max(camH, 8.f), h, subjectUp);
+    Exec("gpcutcam camSetPos [" + Num(spot.x) + ", " + Num(spot.z) + ", " + Num(h) + "]; gpcutcam camCommit 0");
+    LOG_INFO(Mission, "Campaign: cutscene view of its subject blocked: cut to {:.0f} {:.0f}, {:.0f} m up", spot.x, spot.z, h);
+}
+
 // The picked mission goes in: built and watched from now.
 void StartRunning()
 {
@@ -11458,6 +12304,11 @@ void OpenScreen()
         }
     }
     s_offers = Offers(s_state);
+    // (the war over: no more missions; CampaignOutcome)
+    if (s_state.outcome != CampaignGoesOn)
+    {
+        s_offers.clear();
+    }
     // never an insertion in the sea, a forest or a village; on the base's
     // side of the objective; a recon's off the roads, by woods
     PlaceInsertions(s_offers, InsertionCost);
@@ -11610,7 +12461,8 @@ void Update()
     if (s_phase == Phase::Pending)
     {
         RemoveBriefing();
-        OpenScreen();
+        // (what happened since the last mission first: the queued cutscenes)
+        NextCutsceneOrScreen();
         return;
     }
     // the gear picked: now the mission is built
@@ -11627,6 +12479,10 @@ void Update()
     else if (s_phase == Phase::Outro)
     {
         UpdateOutro();
+    }
+    else if (s_phase == Phase::Cutscene)
+    {
+        UpdateCutscene();
     }
 }
 
@@ -11775,6 +12631,12 @@ void Draw()
         s_clock = Now();
         UpdateOutro();
     }
+    // (a cutscene likewise: its camera on, Update does not run)
+    if (s_phase == Phase::Cutscene)
+    {
+        s_clock = Now();
+        UpdateCutscene();
+    }
     if (s_reportOpen)
     {
         DrawReport();
@@ -11834,6 +12696,18 @@ void Draw()
     ImGui::BeginChild("side", ImVec2(0, view.size), ImGuiChildFlags_None, ImGuiWindowFlags_NoBackground);
     if (s_phase == Phase::Debrief)
     {
+        // the war over (CampaignOutcome): its verdict above the mission's
+        if (s_state.outcome != CampaignGoesOn)
+        {
+            ImGui::SetWindowFontScale(1.8f);
+            ImGui::TextColored(ImColor(s_state.outcome == CampaignLost ? Hostile : Friendly), "%s",
+                               CampaignResultTitle(s_state.outcome));
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::PushTextWrapPos();
+            ImGui::TextColored(ImColor(Text), "%s", s_state.outcomeWhy.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::Separator();
+        }
         ImGui::SetWindowFontScale(1.3f);
         ImGui::TextColored(ImColor(s_debriefWon ? Friendly : Hostile), "%s",
                            s_debriefWon ? "MISSION ACCOMPLISHED" : "MISSION FAILED");
@@ -11852,7 +12726,8 @@ void Draw()
         const float bw = ImGui::GetContentRegionAvail().x;
         // straight on to planning the next mission (the campaign mission
         // started again), or out to the main menu
-        if (ImGui::Button("Next mission", ImVec2(bw * 0.6f, 0)))
+        // (the war over: on to the campaign's end, a new one begun from there)
+        if (ImGui::Button(s_state.outcome != CampaignGoesOn ? "Campaign summary" : "Next mission", ImVec2(bw * 0.6f, 0)))
         {
             CloseScreen();
             s_phase = Phase::Idle;
@@ -11899,6 +12774,38 @@ void Draw()
                 ImGui::CloseCurrentPopup();
             }
             ImGui::EndPopup();
+        }
+        // the war over: its verdict, no more missions (a new campaign below)
+        if (s_state.outcome != CampaignGoesOn)
+        {
+            ImGui::SetWindowFontScale(1.8f);
+            ImGui::TextColored(ImColor(s_state.outcome == CampaignLost ? Hostile : Friendly), "%s",
+                               CampaignResultTitle(s_state.outcome));
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::PushTextWrapPos();
+            ImGui::TextColored(ImColor(Text), "%s", s_state.outcomeWhy.c_str());
+            ImGui::TextColored(ImColor(Dim), "The campaign is over after %d operations. Start a new one below.",
+                               s_state.operations);
+            ImGui::PopTextWrapPos();
+            ImGui::Spacing();
+        }
+        // hard mode: chosen before the landing (HardModeOperations operations,
+        // then the war scored by the island held)
+        else if (!s_state.landed && s_state.turn == 0)
+        {
+            bool hard = s_state.hardMode;
+            if (ImGui::Checkbox("Hard mode: the war scored after 30 operations", &hard))
+            {
+                s_state.hardMode = hard;
+                WriteSave();
+            }
+            ImGui::Spacing();
+        }
+        else if (s_state.hardMode)
+        {
+            ImGui::TextColored(ImColor(Dim), "Hard mode: %d operations left (recons not counted).",
+                               std::max(0, HardModeOperations - s_state.operations));
+            ImGui::Spacing();
         }
         ImGui::TextColored(ImColor(Accent), "MISSIONS");
         ImGui::Spacing();
