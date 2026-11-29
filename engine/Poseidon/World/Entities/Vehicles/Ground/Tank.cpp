@@ -1835,19 +1835,27 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
             // as it pulls away, dips its nose braking and leans out of a turn
             if (!stockSuspension && _landContact && !_waterContact)
             {
+                // (from what the tracks do, not the hull's own motion, which fed
+                // back: the change of forward speed, and the turn's pull round,
+                // smoothed over a quarter second and kept within 0.6 g)
                 const Vector3 up = moveTrans.DirectionUp();
-                Vector3 aFlat = _acceleration - up * up.DotProduct(_acceleration);
-                if (aFlat.SquareSize() > Square(8.0f))
+                const Vector3 fwd = moveTrans.Direction();
+                const float vz = ModelSpeed().Z();
+                const float aLong = deltaT > 0 ? (vz - _wtPrevVz) / deltaT : 0.0f;
+                _wtPrevVz = vz;
+                const Vector3 aTurn = (up * up.DotProduct(_angVelocity)).CrossProduct(fwd * vz);
+                Vector3 aNow = fwd * aLong + aTurn;
+                if (aNow.SquareSize() > Square(6.0f))
                 {
-                    aFlat = aFlat.Normalized() * 8.0f;
+                    aNow = aNow.Normalized() * 6.0f;
                 }
+                _wtAccel += (aNow - _wtAccel) * floatMin(1.0f, deltaT * 4.0f);
                 Shape* lc = GetShape()->LandContactLevel();
                 const float h = 0.8f * floatMax(GetCenterOfMass().Y() - (lc ? lc->Min().Y() : 0.0f), 0.5f);
-                // (the tank one rides on stands on its many contact springs, about
-                // five times stiffer in pitch and roll than the simple simulation's
-                // one-point hold: leaned on as much harder, it moves as the tanks round it)
-                const float ride = UseSimpleSimulation(prec) ? 1.0f : 5.0f;
-                torque += (up * -h).CrossProduct(aFlat * (GetMass() * ride));
+                // (the tank one rides on stands on its many contact springs, stiffer
+                // in pitch and roll than the simple simulation's one-point hold)
+                const float ride = UseSimpleSimulation(prec) ? 1.0f : 3.0f;
+                torque += (up * -h).CrossProduct(_wtAccel * (GetMass() * ride));
             }
             static const bool dbgSusp = std::getenv("GPDBG_SUSPENSION") != nullptr;
             if (dbgSusp && prec < SimulateVisibleFar)

@@ -275,6 +275,8 @@ class Tank: public TankOrCar
 
 	float _phaseL,_phaseR; // texture animation
 	float _dbgSuspT = 0; // (GPDBG_SUSPENSION log interval)
+	float _wtPrevVz = 0; // (weight transfer: last forward speed)
+	Vector3 _wtAccel = VZero; // (and the smoothed acceleration)
 	
 	TrackOptimized _track;
 
