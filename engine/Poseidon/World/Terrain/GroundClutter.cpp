@@ -114,6 +114,12 @@ void ClearUnderObjects(const Landscape& land)
             for (int i = 0; i < list.Size(); i++)
             {
                 Object* obj = list[i];
+                // (only what stays put: a truck's or a tank's deck left a bare
+                // square where it had stood until the grid was next made)
+                if (obj && !obj->Static())
+                {
+                    continue;
+                }
                 LODShape* lShape = obj ? obj->GetShape() : nullptr;
                 Shape* roadway = lShape ? lShape->RoadwayLevel() : nullptr;
                 if (!roadway)

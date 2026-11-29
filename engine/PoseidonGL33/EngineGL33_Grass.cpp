@@ -292,7 +292,11 @@ void AppendClump(std::vector<float>& verts, std::vector<unsigned>& idx, int blad
 
 void EngineGL33::DrawGrass(const GrassFrame& frame)
 {
-    if (!frame.texels || frame.size < 2 || frame.range <= 1 || !IsIn3DPass())
+    // (not IsIn3DPass(): a 2D draw earlier in the frame, such as a muzzle
+    // flash or a blast's, leaves the pass marked as screen space, and all the
+    // grass was gone for as long as the flashes went on; as with the rain, the
+    // camera and projection are the frame's own, whatever the pass)
+    if (!frame.texels || frame.size < 2 || frame.range <= 1)
     {
         return;
     }
