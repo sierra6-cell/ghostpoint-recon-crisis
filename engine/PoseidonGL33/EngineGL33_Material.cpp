@@ -89,20 +89,12 @@ void EngineGL33::SetMaterial(const TLMaterial& mat, const LightList& lights, con
     if (Poseidon::GPDebugWaterSeg)
         LOG_INFO(Graphics, "GPDBG water mat specPow {} spec {:.2f} {:.2f} {:.2f} dif {:.2f} {:.2f} {:.2f} {:.2f} amb {:.2f} emi {:.2f} cached {} specSel {}", mat.specularPower, mat.specular.R(), mat.specular.G(), mat.specular.B(), mat.diffuse.R(), mat.diffuse.G(), mat.diffuse.B(), mat.diffuse.A(), mat.ambient.R(), mat.emmisive.R(), mat == _materialSet ? 1 : 0, static_cast<int>(_pixelShaderSpecularSel));
     const int narrowedKey = static_cast<int>(static_cast<std::uint32_t>(spec.material & Poseidon::render::Material::DisableSun));
-    // GPDBG_NOMATCACHE: upload every time (a test: is a stale cached upload what a draw got?)
-    static const bool noCache = std::getenv("GPDBG_NOMATCACHE") != nullptr;
-    if (!noCache && mat == _materialSet && _materialSetSpec == narrowedKey && LightsSignature(lights) == _materialSetLightsSig)
-    {
-#ifndef NDEBUG
-        // The cache key matched, so re-uploading is skipped. Assert that the
-        // frame-constant lighting inputs the upload also reads (but the key
-        // omits) are likewise unchanged — i.e. the cache has not outlived its
-        // frame. If this fires, a frame-constant input is going stale and either
-        // belongs in the key or the per-frame cache reset has regressed.
-        PoseidonAssert(MaterialFrameInputsSig(spec, _sunEnabled) == _materialFrameInputsSig);
-#endif
-        return;
-    }
+    (void)narrowedKey;
+    // No early out on a cache hit any more: a pass that rewrote the lights
+    // behind the cache's back left a road piece drawn with no lamps for a
+    // frame (gone with the cache off). The upload now compares what it would
+    // send with what is up and sends only what changed, so going through it
+    // every draw costs little.
     DoSetMaterial(mat, lights, spec);
 }
 

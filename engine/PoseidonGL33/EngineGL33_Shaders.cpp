@@ -904,14 +904,58 @@ vec3 GpSsr(vec3 p, vec3 r, float t0, float len, int n, float rise, out float con
 // waterline curves as much on a steep shore as on a flat beach instead of
 // following the ground's straight grid lines. Shared by the sea and the
 // shore ground so the foam, the fade and the wet sand line up.
-float GpShoreShift(vec2 p, float depth) {
+// How steeply the island's ground rises here (m per m), from the same B-spline
+// as GpSeaDepth (its derivative); -1 where the map isn't there
+float GpSeaSlope(vec2 p) {
+    if (skyTerr.y < 0.5)
+        return -1.0;
+    float n = skyTerr.y;
+    vec2 g = p * skyTerr.x;
+    vec2 i = floor(g), f = g - i;
+    vec2 w0 = (1.0 - f) * (1.0 - f) * (1.0 - f) / 6.0;
+    vec2 w1 = (4.0 - 6.0 * f * f + 3.0 * f * f * f) / 6.0;
+    vec2 w3 = f * f * f / 6.0;
+    vec2 w2 = 1.0 - w0 - w1 - w3;
+    vec2 d0 = -0.5 * (1.0 - f) * (1.0 - f);
+    vec2 d1 = -2.0 * f + 1.5 * f * f;
+    vec2 d3 = 0.5 * f * f;
+    vec2 d2 = -(d0 + d1 + d3);
+    vec4 wx = vec4(w0.x, w1.x, w2.x, w3.x), wy = vec4(w0.y, w1.y, w2.y, w3.y);
+    vec4 dx = vec4(d0.x, d1.x, d2.x, d3.x), dy = vec4(d0.y, d1.y, d2.y, d3.y);
+    ivec2 base = ivec2(i) - 1;
+    int last = int(n) - 1;
+    vec2 grad = vec2(0.0);
+    for (int y = 0; y < 4; y++) {
+        int ty = clamp(base.y + y, 0, last);
+        float rowW = 0.0, rowD = 0.0;
+        for (int x = 0; x < 4; x++) {
+            float h = texelFetch(terrHeight, ivec2(clamp(base.x + x, 0, last), ty), 0).r;
+            rowW += wx[x] * h;
+            rowD += dx[x] * h;
+        }
+        grad += vec2(wy[y] * rowD, dy[y] * rowW);
+    }
+    return length(grad) * skyTerr.x;
+}
+// how far the waterline wanders in (m of depth) for a slope (m per m)
+float GpShoreShiftS(vec2 p, float slope) {
     float wob = 0.45 + 0.25 * sin(dot(p, vec2(0.21, 0.13)) + 1.7 * sin(dot(p, vec2(-0.07, 0.11))))
                      + 0.18 * sin(dot(p, vec2(-0.37, 0.29)) + 1.2 * sin(p.x * 0.05 + p.y * 0.03))
                      + 0.12 * sin(dot(p, vec2(0.043, -0.061)) + 2.0 * sin(dot(p, vec2(0.017, 0.023))));
-    float grad = length(vec2(dFdx(depth), dFdy(depth)));
-    float px = max(max(length(dFdx(p)), length(dFdy(p))), 1e-3);
-    float slope = clamp(grad / px, 0.03, 0.8); // (m of depth per m across)
-    return slope * 9.0 * wob;
+    return clamp(slope, 0.03, 0.8) * 9.0 * wob;
+}
+// (the slope from the island's heights where they are loaded: taken from the
+// screen's pixel-to-pixel differences it was noisy, by 2x2 pixel blocks, and
+// with up to 7 m of shift per unit of slope that noise drew fine rings and
+// arcs over the shallows; GPDBG_WETCUT 8388608 the old screen-difference slope)
+float GpShoreShift(vec2 p, float depth) {
+    float sl = (GP_WETCUT & 8388608) != 0 ? -1.0 : GpSeaSlope(p);
+    if (sl < 0.0) {
+        float grad = length(vec2(dFdx(depth), dFdy(depth)));
+        float px = max(max(length(dFdx(p)), length(dFdy(p))), 1e-3);
+        sl = grad / px;
+    }
+    return GpShoreShiftS(p, sl);
 }
 // How shallow the sea is here (0 deep .. 1 at the waterline) for GpWater.
 // The near sea's grid is round the camera, its long thin spokes fanning out
@@ -943,8 +987,11 @@ vec4 GpWater(vec4 col, vec3 light, vec3 worldRel, float sunVis, float shallow) {
     float mapDepth = GpSeaDepth(p);
     if (mapDepth > -0.5)
         shallow = clamp(1.0 - mix(meshDepth, max(mapDepth, 0.0), smoothstep(0.6, 1.6, meshDepth)) / 4.0, 0.0, 1.0);
-    shallow = clamp(shallow - (GpShoreShift(p, 4.0 * (1.0 - shallow)) + lap) / 4.0, 0.0, 1.0);
-    float edgeShallow = clamp(1.0 - meshDepth / 4.0 - (GpShoreShift(p, meshDepth) + lap) / 4.0, 0.0, 1.0);
+    float shoreSl = (GP_WETCUT & 8388608) != 0 ? -1.0 : GpSeaSlope(p);
+    float shiftS = shoreSl >= 0.0 ? GpShoreShiftS(p, shoreSl) : GpShoreShift(p, 4.0 * (1.0 - shallow));
+    float shiftE = shoreSl >= 0.0 ? shiftS : GpShoreShift(p, meshDepth);
+    shallow = clamp(shallow - (shiftS + lap) / 4.0, 0.0, 1.0);
+    float edgeShallow = clamp(1.0 - meshDepth / 4.0 - (shiftE + lap) / 4.0, 0.0, 1.0);
     vec2 slope = vec2(0.0);
     float whitecap = 0.0, crest = 0.0;
     if (skyOcean.x > 0.5) {
@@ -3023,17 +3070,25 @@ void EngineGL33::UploadVSMaterialConstants(const TLMaterial& mat, bool sunEnable
     float emissive[4] = {glowOn ? _interiorGlow[0] : mat.emmisive.R(), glowOn ? _interiorGlow[1] : mat.emmisive.G(),
                          glowOn ? _interiorGlow[2] : mat.emmisive.B(), mat.emmisive.A()};
 
-    memcpy(s_vsShadow + VSConst::SlotAmbient * 4, ambient, 16);
-    memcpy(s_vsShadow + VSConst::SlotDiffuse * 4, diffuse, 16);
-    memcpy(s_vsShadow + VSConst::SlotEmissive * 4, emissive, 16);
-
     Color specCol = sun->Diffuse() * mat.specular;
     float spec[4] = {specCol.R(), specCol.G(), specCol.B(), static_cast<float>(mat.specularPower)};
     float specEn[4] = {mat.specularPower > 0 ? 1.0f : 0.0f, 0, 0, 0};
 
-    memcpy(s_vsShadow + VSConst::SlotSpecular * 4, spec, 16);
-    memcpy(s_vsShadow + VSConst::SlotSpecEn * 4, specEn, 16);
-    FlushVSConstants();
+    // (sent only when they differ from what is up: see UploadVSLights)
+    const int slot[5] = {VSConst::SlotAmbient, VSConst::SlotDiffuse, VSConst::SlotEmissive, VSConst::SlotSpecular,
+                         VSConst::SlotSpecEn};
+    const float* val[5] = {ambient, diffuse, emissive, spec, specEn};
+    bool changed = false;
+    for (int k = 0; k < 5; k++)
+    {
+        if (std::memcmp(s_vsShadow + slot[k] * 4, val[k], 16) != 0)
+        {
+            std::memcpy(s_vsShadow + slot[k] * 4, val[k], 16);
+            changed = true;
+        }
+    }
+    if (changed)
+        FlushVSConstants();
 }
 
 // Upload the active local (point) lights for per-vertex night illumination.
@@ -3043,6 +3098,14 @@ void EngineGL33::UploadVSMaterialConstants(const TLMaterial& mat, bool sunEnable
 void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, float nightEffect)
 {
     const float* camPos = _frameState.cameraPos;
+    // (built into a copy of the light slots and sent only when it differs from
+    // what is up: SetMaterial no longer trusts a cache of what was sent last,
+    // which some pass invalidated behind its back, a road piece then drawn
+    // for a frame with no lamps at all)
+    constexpr int kFirst = VSConst::SlotLightCount * 4, kEnd = VSConst::SlotLightVP * 4;
+    float blk[kEnd - kFirst];
+    std::memcpy(blk, s_vsShadow + kFirst, sizeof(blk));
+    float* const base = blk - kFirst; // (indexed like s_vsShadow)
     int n = 0;
     {
         // Match the legacy ConvertLight: diffuse/ambient are scaled by NightEffect
@@ -3066,13 +3129,13 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
             if (desc.type != LTPoint && !isSpot)
                 continue; // point + spot lights; directional (sun) handled separately
 
-            float* p = s_vsShadow + (VSConst::SlotLightPos + n) * 4;
+            float* p = base + (VSConst::SlotLightPos + n) * 4;
             p[0] = desc.pos.X() - camPos[0];
             p[1] = desc.pos.Y() - camPos[1];
             p[2] = desc.pos.Z() - camPos[2];
             p[3] = desc.startAtten;
 
-            float* dir = s_vsShadow + (VSConst::SlotLightDir + n) * 4;
+            float* dir = base + (VSConst::SlotLightDir + n) * 4;
             Vector3 beam = desc.dir;
             beam.Normalize();
             dir[0] = beam.X();
@@ -3091,14 +3154,14 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
             }
 
             Color dif = desc.diffuse * matDif;
-            float* df = s_vsShadow + (VSConst::SlotLightDiffuse + n) * 4;
+            float* df = base + (VSConst::SlotLightDiffuse + n) * 4;
             df[0] = dif.R();
             df[1] = dif.G();
             df[2] = dif.B();
             df[3] = 0.0f;
 
             Color amb = desc.ambient * matAmb;
-            float* am = s_vsShadow + (VSConst::SlotLightAmbient + n) * 4;
+            float* am = base + (VSConst::SlotLightAmbient + n) * 4;
             am[0] = amb.R();
             am[1] = amb.G();
             am[2] = amb.B();
@@ -3107,7 +3170,10 @@ void EngineGL33::UploadVSLights(const LightList& lights, const TLMaterial& mat, 
             n++;
         }
     }
-    s_vsShadow[VSConst::SlotLightCount * 4] = static_cast<float>(n);
+    base[VSConst::SlotLightCount * 4] = static_cast<float>(n);
+    if (std::memcmp(blk, s_vsShadow + kFirst, sizeof(blk)) == 0)
+        return;
+    std::memcpy(s_vsShadow + kFirst, blk, sizeof(blk));
     FlushVSConstants();
 }
 
