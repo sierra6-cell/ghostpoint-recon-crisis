@@ -302,6 +302,60 @@ float gpNoise(vec2 p) {
     return mix(mix(gpHash(i), gpHash(i + vec2(1.0, 0.0)), f.x),
                mix(gpHash(i + vec2(0.0, 1.0)), gpHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// value noise with its gradient (quintic fade): x the value, yz d/dp
+vec3 gpNoiseD(vec2 p) {
+    vec2 i = floor(p), f = p - i;
+    vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+    vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+    float a = gpHash(i), b = gpHash(i + vec2(1.0, 0.0)), c = gpHash(i + vec2(0.0, 1.0)), d = gpHash(i + vec2(1.0, 1.0));
+    float k = a - b - c + d;
+    return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y,
+                du * vec2(b - a + k * u.y, c - a + k * u.x));
+}
+// Fine relief made up in the world, not from the texture: asphalt's grain of
+// stones and its cracks, the grit and lumps of bare ground, laid on what faces
+// up near by. Each size fades before it is under ~3 pixels (no shimmer).
+// p camera-relative, px a pixel's size there (m), cls the ThermalClass.
+// GPDBG_WETCUT 16777216: off.
+vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
+    if ((GP_WETCUT & 16777216) != 0) return nrm;
+    bool asphalt = cls == 1;
+    if (!(asphalt || cls == 2 || cls == 3 || cls == 8)) return nrm;
+    float dist = length(p);
+    float far = 1.0 - smoothstep(30.0, 45.0, dist);
+    if (far <= 0.0 || nrm.y < 0.5) return nrm;
+    vec2 w = p.xz + skyWorld.xy;
+    // (sizes per m and heights in m: asphalt's stones, chips, patches, swells;
+    // ground's grit, lumps, hummocks)
+    vec4 fq = asphalt ? vec4(80.0, 26.0, 7.0, 1.6) : vec4(36.0, 11.0, 3.2, 0.9);
+    vec4 hm = asphalt ? vec4(0.0011, 0.0022, 0.004, 0.012) : vec4(0.0018, 0.005, 0.012, 0.03);
+    vec2 g = vec2(0.0);
+    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
+    mat2 acc = mat2(1.0);
+    for (int o = 0; o < 4; o++) {
+        float keep = 1.0 - smoothstep(0.18, 0.33, px * fq[o]);
+        if (keep <= 0.0) { acc = rot * acc; continue; }
+        vec2 q = acc * w * fq[o] + float(o) * 17.3;
+        vec3 n = gpNoiseD(q);
+        // (asphalt's stones: sharper tops, the grain of rolled aggregate)
+        vec2 gq = n.yz;
+        if (asphalt && o < 2) gq *= 2.0 * (n.x - 0.5) * 2.0 + 1.0;
+        g += (transpose(acc) * gq) * fq[o] * hm[o] * keep;
+        acc = rot * acc;
+    }
+    if (asphalt && px * 3.0 < 1.0) {
+        // cracks: thin dark lines where a slow noise crosses its middle
+        vec3 c1 = gpNoiseD(w * 0.9 + 3.7);
+        float lineW = 0.025;
+        float t = (c1.x - 0.5) / lineW;
+        float keep = 1.0 - smoothstep(0.12, 0.3, px / (lineW / max(length(c1.yz) * 0.9, 1e-3)));
+        // height -0.004 * exp(-t^2): its slope across the crack
+        g += -0.004 * exp(-t * t) * (-2.0 * t / lineW) * c1.yz * 0.9 * keep;
+    }
+    g *= far * (asphalt ? 1.4 : 1.0);
+    vec3 G = vec3(g.x, 0.0, g.y);
+    return normalize(nrm - (G - nrm * dot(nrm, G)));
+}
 // how much rain reaches p (camera-relative): 1 in the open, 0 under a roof
 float GpRainExposure(vec3 p, bool soft, out float occ) {
     occ = 0.0;
@@ -1403,6 +1457,9 @@ void main() {
             nrm = normalize(abs(det) * nrm - grad);
         }
     }
+    // made-up fine relief for asphalt and bare ground (near by, facing up)
+    if (thermal.y < 0.5 && (dot(vSunCol, vSunCol) > 0.0 || skyRain.x > 0.02 || ll.lightCount.x > 0.5))
+        nrm = GpMicroRelief(nrm, vWorldRel, max(length(bumpSx), length(bumpSy)), int(floor(bumpCtl.y * 0.5 + 0.01)));
     // the sky's light comes from above: relief tilted up catches more of it,
     // so it shows in shade and under head-on sun too (flat surfaces: x1)
     float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
@@ -1786,6 +1843,9 @@ void main() {
                 nrm = normalize(abs(det1) * nrm - sign(det1) * (b1s * q1 + b1t * q2));
         }
     }
+    // made-up fine relief for asphalt and bare ground (near by, facing up)
+    if (thermal.y < 0.5 && (dot(vSunCol, vSunCol) > 0.0 || skyRain.x > 0.02 || ll.lightCount.x > 0.5))
+        nrm = GpMicroRelief(nrm, vWorldRel, max(length(bumpSx), length(bumpSy)), int(floor(bumpCtl.y * 0.5 + 0.01)));
     // the sky's light comes from above: relief tilted up catches more of it,
     // so it shows in shade and under head-on sun too (flat surfaces: x1)
     float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
