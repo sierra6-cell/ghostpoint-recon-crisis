@@ -1,0 +1,608 @@
+#include <Poseidon/World/Entities/Infantry/Ragdoll.hpp>
+
+#include <Poseidon/World/Terrain/Landscape.hpp>
+#include <Poseidon/Core/Global.hpp>
+
+#include <algorithm>
+#include <cmath>
+#include <map>
+
+namespace Poseidon
+{
+namespace
+{
+// the joints, in the order of the particles
+enum
+{
+    JHipL,
+    JHipR,
+    JWaist,
+    JChest,
+    JNeck,
+    JHead,
+    JHeadTop,
+    JShL,
+    JElL,
+    JWrL,
+    JHaL,
+    JShR,
+    JElR,
+    JWrR,
+    JHaR,
+    JKnL,
+    JAnL,
+    JToL,
+    JKnR,
+    JAnR,
+    JToR,
+    NJoints
+};
+
+// the stock skeleton's bones it needs (Ghost Recon's are mapped onto them)
+enum
+{
+    BBricho,
+    BZebra,
+    BHrudnik,
+    BKrk,
+    BHlava,
+    BLBiceps,
+    BLLoket,
+    BLRuka,
+    BPBiceps,
+    BPLoket,
+    BPRuka,
+    BLStehno,
+    BLHolen,
+    BLChodidlo,
+    BPStehno,
+    BPHolen,
+    BPChodidlo,
+    BLPrsty,
+    BPPrsty,
+    NBoneNames
+};
+const char* const kBoneNames[NBoneNames] = {"bricho",  "zebra",   "hrudnik", "krk",       "hlava",   "lbiceps", "lloket",
+                                            "lruka",   "pbiceps", "ploket",  "pruka",     "lstehno", "lholen",  "lchodidlo",
+                                            "pstehno", "pholen",  "pchodidlo", "lprsty", "pprsty"};
+
+Matrix3 Basis(Vector3Par dirIn, Vector3Par upHint)
+{
+    const Vector3 dir = dirIn.Normalized();
+    Vector3 up = upHint - dir * dir.DotProduct(upHint);
+    if (up.SquareSize() < 1e-8f)
+    {
+        up = fabs(dir.Y()) < 0.9f ? Vector3(0, 1, 0) : Vector3(1, 0, 0);
+        up = up - dir * dir.DotProduct(up);
+    }
+    return Matrix3(MDirection, dir, up.Normalized());
+}
+
+// the turn about the axis across u and v that brings u onto v
+Matrix3 Swing(Vector3Par u, Vector3Par v)
+{
+    const Vector3 w = u.CrossProduct(v);
+    if (w.SquareSize() < 1e-10f)
+    {
+        return M3Identity;
+    }
+    const Vector3 q = w.Normalized();
+    const Matrix3 U(MDirection, u.Normalized(), q);
+    const Matrix3 V(MDirection, v.Normalized(), q);
+    return V * U.InverseRotation();
+}
+} // namespace
+
+struct Ragdoll::Joints
+{
+    bool ok = false;
+    int bone[NBoneNames];
+    Vector3 pos[NJoints];
+    int moves[NJoints]; // the bone index each joint moves with
+};
+
+namespace
+{
+std::map<const void*, Ragdoll::Joints> s_joints;
+
+const Ragdoll::Joints& FindJoints(const Skeleton* skeleton, LODShape* lShape, const WeightInfo& weights)
+{
+    const void* key = lShape;
+    auto it = s_joints.find(key);
+    if (it != s_joints.end())
+    {
+        return it->second;
+    }
+    Ragdoll::Joints& j = s_joints[key];
+    Shape* shape = lShape ? lShape->Level(0) : nullptr;
+    if (!shape || shape->NPos() <= 0 || !skeleton)
+    {
+        return j;
+    }
+    for (int b = 0; b < NBoneNames; b++)
+    {
+        j.bone[b] = skeleton->FindBone(RStringB(kBoneNames[b]));
+        if (j.bone[b] < 0 && b < BLPrsty)
+        {
+            return j;
+        }
+    }
+    shape->SaveOriginalPos();
+    const AnimationRTWeights& w = weights[0];
+    const int n = shape->NPos();
+    // each bone's points (those it moves by half or more), and its weight per point
+    auto weightOf = [&](int i, int bone)
+    {
+        const AnimationRTWeight& wg = w[i];
+        for (int k = 0; k < wg.Size(); k++)
+        {
+            if (wg[k].GetSel() == bone)
+            {
+                return wg[k].GetWeight();
+            }
+        }
+        return 0.0f;
+    };
+    std::vector<std::vector<int>> pts(NBoneNames);
+    for (int b = 0; b < NBoneNames; b++)
+    {
+        if (j.bone[b] < 0)
+        {
+            continue;
+        }
+        for (int i = 0; i < n; i++)
+        {
+            if (weightOf(i, j.bone[b]) >= 0.5f)
+            {
+                pts[b].push_back(i);
+            }
+        }
+        if (pts[b].empty() && b < BLPrsty)
+        {
+            return j;
+        }
+    }
+    auto centroid = [&](const std::vector<int>& idx)
+    {
+        Vector3 s(VZero);
+        for (int i : idx)
+        {
+            s += shape->OrigPos(i);
+        }
+        return idx.empty() ? s : s / float(idx.size());
+    };
+    // where two bones meet: the points both move, else the child's points
+    // touching the parent's, else the child's nearest to them
+    auto joint = [&](int parent, int child)
+    {
+        std::vector<int> both;
+        for (int i = 0; i < n; i++)
+        {
+            if (weightOf(i, j.bone[parent]) > 0.1f && weightOf(i, j.bone[child]) > 0.1f)
+            {
+                both.push_back(i);
+            }
+        }
+        if (both.size() >= 3)
+        {
+            return centroid(both);
+        }
+        std::vector<std::pair<float, int>> near;
+        for (int c : pts[child])
+        {
+            float best = 1e9f;
+            for (int p : pts[parent])
+            {
+                best = std::min(best, shape->OrigPos(c).Distance2(shape->OrigPos(p)));
+            }
+            near.push_back({best, c});
+        }
+        std::sort(near.begin(), near.end());
+        std::vector<int> pick;
+        for (size_t k = 0; k < near.size(); k++)
+        {
+            if (near[k].first < Square(0.03f) || pick.size() < std::max<size_t>(3, near.size() / 8))
+            {
+                pick.push_back(near[k].second);
+            }
+        }
+        return centroid(pick);
+    };
+    // a bone's far end: its points furthest from where it starts
+    auto end = [&](int b, Vector3Par from, int b2)
+    {
+        std::vector<int> all = pts[b];
+        if (b2 >= 0 && j.bone[b2] >= 0)
+        {
+            all.insert(all.end(), pts[b2].begin(), pts[b2].end());
+        }
+        std::vector<std::pair<float, int>> far;
+        for (int i : all)
+        {
+            far.push_back({-shape->OrigPos(i).Distance2(from), i});
+        }
+        std::sort(far.begin(), far.end());
+        std::vector<int> pick;
+        for (size_t k = 0; k < far.size() && k < std::max<size_t>(3, far.size() / 10); k++)
+        {
+            pick.push_back(far[k].second);
+        }
+        return centroid(pick);
+    };
+    j.pos[JHipL] = joint(BBricho, BLStehno), j.moves[JHipL] = j.bone[BLStehno];
+    j.pos[JHipR] = joint(BBricho, BPStehno), j.moves[JHipR] = j.bone[BPStehno];
+    j.pos[JWaist] = joint(BBricho, BZebra), j.moves[JWaist] = j.bone[BZebra];
+    j.pos[JChest] = joint(BZebra, BHrudnik), j.moves[JChest] = j.bone[BHrudnik];
+    j.pos[JNeck] = joint(BHrudnik, BKrk), j.moves[JNeck] = j.bone[BKrk];
+    j.pos[JHead] = joint(BKrk, BHlava), j.moves[JHead] = j.bone[BHlava];
+    j.pos[JHeadTop] = end(BHlava, j.pos[JHead], -1), j.moves[JHeadTop] = j.bone[BHlava];
+    j.pos[JShL] = joint(BHrudnik, BLBiceps), j.moves[JShL] = j.bone[BLBiceps];
+    j.pos[JElL] = joint(BLBiceps, BLLoket), j.moves[JElL] = j.bone[BLLoket];
+    j.pos[JWrL] = joint(BLLoket, BLRuka), j.moves[JWrL] = j.bone[BLRuka];
+    j.pos[JHaL] = end(BLRuka, j.pos[JWrL], -1), j.moves[JHaL] = j.bone[BLRuka];
+    j.pos[JShR] = joint(BHrudnik, BPBiceps), j.moves[JShR] = j.bone[BPBiceps];
+    j.pos[JElR] = joint(BPBiceps, BPLoket), j.moves[JElR] = j.bone[BPLoket];
+    j.pos[JWrR] = joint(BPLoket, BPRuka), j.moves[JWrR] = j.bone[BPRuka];
+    j.pos[JHaR] = end(BPRuka, j.pos[JWrR], -1), j.moves[JHaR] = j.bone[BPRuka];
+    j.pos[JKnL] = joint(BLStehno, BLHolen), j.moves[JKnL] = j.bone[BLHolen];
+    j.pos[JAnL] = joint(BLHolen, BLChodidlo), j.moves[JAnL] = j.bone[BLChodidlo];
+    j.pos[JToL] = end(BLChodidlo, j.pos[JAnL], BLPrsty), j.moves[JToL] = j.bone[BLChodidlo];
+    j.pos[JKnR] = joint(BPStehno, BPHolen), j.moves[JKnR] = j.bone[BPHolen];
+    j.pos[JAnR] = joint(BPHolen, BPChodidlo), j.moves[JAnR] = j.bone[BPChodidlo];
+    j.pos[JToR] = end(BPChodidlo, j.pos[JAnR], BPPrsty), j.moves[JToR] = j.bone[BPChodidlo];
+    // (a sane body: the head above the hips, the hips apart)
+    j.ok = j.pos[JHeadTop].Y() > j.pos[JHipL].Y() + 0.5f && j.pos[JHipL].Distance(j.pos[JHipR]) > 0.08f;
+    return j;
+}
+
+Vector3 Xform(const Matrix4& m, Vector3Par p)
+{
+    return Vector3(VFastTransform, m, p);
+}
+} // namespace
+
+std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* shape, const WeightInfo& weights,
+                                         const Matrix4Array& pose, const Matrix4& toWorld, Vector3Par speed)
+{
+    const Joints& j = FindJoints(skeleton, shape, weights);
+    if (!j.ok || pose.Size() <= 0)
+    {
+        return nullptr;
+    }
+    for (int b = 0; b < NBoneNames; b++)
+    {
+        if (j.bone[b] >= pose.Size())
+        {
+            return nullptr;
+        }
+    }
+    auto r = std::make_shared<Ragdoll>();
+    r->_nBones = pose.Size();
+    r->_toWorld0 = toWorld;
+    r->_pose0.resize(pose.Size());
+    for (int i = 0; i < pose.Size(); i++)
+    {
+        r->_pose0[i] = pose[i];
+    }
+    r->_x.resize(NJoints);
+    r->_xp.resize(NJoints);
+    r->_x0.resize(NJoints);
+    r->_bindJoint.assign(j.pos, j.pos + NJoints);
+    r->_jointBone.assign(j.moves, j.moves + NJoints);
+    r->_ground.assign(NJoints, -1e9f);
+    r->_radius.resize(NJoints);
+    const float h0 = 1.0f / 90;
+    r->_hPrev = h0;
+    for (int i = 0; i < NJoints; i++)
+    {
+        r->_x[i] = r->_x0[i] = Xform(toWorld, Xform(pose[j.moves[i]], j.pos[i]));
+        r->_xp[i] = r->_x[i] - speed * h0;
+        const bool torso = i <= JNeck || i == JShL || i == JShR;
+        const bool tip = i == JHaL || i == JHaR || i == JToL || i == JToR;
+        r->_radius[i] = torso ? 0.11f : i == JHead || i == JHeadTop ? 0.09f : tip ? 0.04f : 0.06f;
+    }
+    // rods: the bones themselves, rigid
+    auto rod = [&](int a, int b, float lo, float hi, float stiff)
+    {
+        const float l = r->_x0[a].Distance(r->_x0[b]);
+        r->_rods.push_back({a, b, l * lo, l * hi, stiff});
+    };
+    auto rigid = [&](int a, int b) { rod(a, b, 1, 1, 1); };
+    const int lower[] = {JHipL, JHipR, JWaist};
+    const int upper[] = {JChest, JNeck, JShL, JShR};
+    for (int a = 0; a < 3; a++)
+    {
+        for (int b = a + 1; b < 3; b++)
+        {
+            rigid(lower[a], lower[b]);
+        }
+    }
+    for (int a = 0; a < 4; a++)
+    {
+        for (int b = a + 1; b < 4; b++)
+        {
+            rigid(upper[a], upper[b]);
+        }
+    }
+    rigid(JWaist, JChest);
+    // (the spine bends a little between the hips and the chest)
+    for (int a : lower)
+    {
+        for (int b : upper)
+        {
+            if (a != JWaist || b != JChest)
+            {
+                rod(a, b, 0.92f, 1.06f, 0.5f);
+            }
+        }
+    }
+    rigid(JNeck, JHead);
+    rigid(JHead, JHeadTop);
+    rod(JHeadTop, JChest, 0.85f, 1.1f, 0.6f); // (the neck bends so far)
+    rod(JHead, JShL, 0.8f, 1.15f, 0.5f);
+    rod(JHead, JShR, 0.8f, 1.15f, 0.5f);
+    // limbs: the bones rigid, a knee or an elbow bending from straight to folded
+    auto limb = [&](int a, int b, int c, int d, float fold, float foldEnd)
+    {
+        rigid(a, b);
+        rigid(b, c);
+        rigid(c, d);
+        const float l1 = r->_x0[a].Distance(r->_x0[b]), l2 = r->_x0[b].Distance(r->_x0[c]);
+        const float l3 = r->_x0[c].Distance(r->_x0[d]);
+        r->_rods.push_back({a, c, (l1 + l2) * fold, l1 + l2, 1});
+        r->_rods.push_back({b, d, (l2 + l3) * foldEnd, l2 + l3, 1});
+    };
+    limb(JShL, JElL, JWrL, JHaL, 0.3f, 0.6f);
+    limb(JShR, JElR, JWrR, JHaR, 0.3f, 0.6f);
+    limb(JHipL, JKnL, JAnL, JToL, 0.4f, 0.75f);
+    limb(JHipR, JKnR, JAnR, JToR, 0.4f, 0.75f);
+    // (the legs don't fold up over the chest, nor pass through each other)
+    auto bindDist = [&](int a, int b) { return j.pos[a].Distance(j.pos[b]); };
+    r->_rods.push_back({JKnL, JNeck, bindDist(JKnL, JNeck) * 0.55f, bindDist(JKnL, JNeck) * 1.05f, 0.7f});
+    r->_rods.push_back({JKnR, JNeck, bindDist(JKnR, JNeck) * 0.55f, bindDist(JKnR, JNeck) * 1.05f, 0.7f});
+    r->_rods.push_back({JKnL, JKnR, 0.1f, 2.0f, 0.5f});
+    r->_rods.push_back({JAnL, JAnR, 0.1f, 2.0f, 0.5f});
+    r->_rods.push_back({JElL, JHipR, 0.12f, 3.0f, 0.5f});
+    r->_rods.push_back({JElR, JHipL, 0.12f, 3.0f, 0.5f});
+
+    // the bones' frames (parents first)
+    auto torso = [&](int bone, int origin, int a0, int a1, int s0, int s1)
+    {
+        r->_frames.push_back({j.bone[bone], 0, origin, a0, a1, s0, s1, -1});
+        return int(r->_frames.size()) - 1;
+    };
+    auto swing = [&](int bone, int origin, int a1, int parent)
+    {
+        if (j.bone[bone] < 0)
+        {
+            return -1;
+        }
+        r->_frames.push_back({j.bone[bone], 1, origin, origin, a1, 0, 0, parent});
+        return int(r->_frames.size()) - 1;
+    };
+    const int fPelvis = torso(BBricho, JWaist, -1, JWaist, JHipL, JHipR);
+    torso(BZebra, JChest, JWaist, JChest, JShL, JShR);
+    const int fChest = torso(BHrudnik, JNeck, JChest, JNeck, JShL, JShR);
+    r->_chestFrame = fChest;
+    const int fNeck = swing(BKrk, JNeck, JHead, fChest);
+    swing(BHlava, JHead, JHeadTop, fNeck);
+    const int fLB = swing(BLBiceps, JShL, JElL, fChest);
+    const int fLL = swing(BLLoket, JElL, JWrL, fLB);
+    swing(BLRuka, JWrL, JHaL, fLL);
+    const int fPB = swing(BPBiceps, JShR, JElR, fChest);
+    const int fPL = swing(BPLoket, JElR, JWrR, fPB);
+    swing(BPRuka, JWrR, JHaR, fPL);
+    const int fLS = swing(BLStehno, JHipL, JKnL, fPelvis);
+    const int fLH = swing(BLHolen, JKnL, JAnL, fLS);
+    swing(BLChodidlo, JAnL, JToL, fLH);
+    swing(BLPrsty, JAnL, JToL, fLH);
+    const int fPS = swing(BPStehno, JHipR, JKnR, fPelvis);
+    const int fPH = swing(BPHolen, JKnR, JAnR, fPS);
+    swing(BPChodidlo, JAnR, JToR, fPH);
+    swing(BPPrsty, JAnR, JToR, fPH);
+    r->_basis0.resize(r->_frames.size());
+    for (size_t f = 0; f < r->_frames.size(); f++)
+    {
+        const BoneFrame& bf = r->_frames[f];
+        if (bf.kind == 0)
+        {
+            const Vector3 a0 = bf.a0 < 0 ? (r->_x0[JHipL] + r->_x0[JHipR]) * 0.5f : r->_x0[bf.a0];
+            r->_basis0[f] = Basis(r->_x0[bf.a1] - a0, r->_x0[bf.s1] - r->_x0[bf.s0]);
+        }
+        else
+        {
+            r->_basis0[f] = Basis(r->_x0[bf.a1] - r->_x0[bf.a0], Vector3(0, 1, 0));
+        }
+    }
+    return r;
+}
+
+Vector3 Ragdoll::Mid(int a0) const
+{
+    return a0 < 0 ? (_x[JHipL] + _x[JHipR]) * 0.5f : _x[a0];
+}
+
+Vector3 Ragdoll::Centre() const
+{
+    return (_x[JWaist] + _x[JChest]) * 0.5f;
+}
+
+void Ragdoll::Kick(Vector3Par worldPoint, Vector3Par vel, float radius, float whole)
+{
+    const float h = _hPrev;
+    for (int i = 0; i < NJoints; i++)
+    {
+        const float d = _x[i].Distance(worldPoint);
+        const float near = radius > 0 ? std::max(0.0f, 1 - d / radius) : 0.0f;
+        _xp[i] -= vel * ((whole + (1 - whole) * near) * h);
+    }
+    _settled = false;
+    _stillFor = 0;
+}
+
+void Ragdoll::Solve()
+{
+    static const float invMass[NJoints] = {
+        0.25f, 0.25f, 0.25f, 0.25f, 0.4f, 0.5f, 0.6f, 0.4f, 0.8f, 1, 1, 0.4f, 0.8f, 1, 1, 0.7f, 1, 1, 0.7f, 1, 1,
+    };
+    for (const Rod& r : _rods)
+    {
+        const Vector3 d = _x[r.b] - _x[r.a];
+        const float l = d.Size();
+        if (l < 1e-5f)
+        {
+            continue;
+        }
+        const float t = l < r.minL ? r.minL : l > r.maxL ? r.maxL : l;
+        if (t == l)
+        {
+            continue;
+        }
+        const float wa = invMass[r.a], wb = invMass[r.b];
+        const Vector3 corr = d * ((l - t) / l * r.stiff / (wa + wb));
+        _x[r.a] += corr * wa;
+        _x[r.b] -= corr * wb;
+    }
+    // knees bend forwards only
+    const Vector3 up = _x[JWaist] - Mid(-1);
+    const Vector3 fwd = (_x[JHipR] - _x[JHipL]).CrossProduct(up);
+    if (fwd.SquareSize() > 1e-8f)
+    {
+        const Vector3 f = fwd.Normalized();
+        const int legs[2][3] = {{JHipL, JKnL, JAnL}, {JHipR, JKnR, JAnR}};
+        for (const auto& leg : legs)
+        {
+            const Vector3 m = (_x[leg[0]] + _x[leg[2]]) * 0.5f;
+            const float d = (_x[leg[1]] - m).DotProduct(f);
+            if (d < 0.01f)
+            {
+                const Vector3 push = f * (0.01f - d);
+                _x[leg[1]] += push * 0.66f;
+                _x[leg[0]] -= push * 0.17f;
+                _x[leg[2]] -= push * 0.17f;
+            }
+        }
+    }
+}
+
+void Ragdoll::Collide(float h)
+{
+    (void)h;
+    for (int i = 0; i < NJoints; i++)
+    {
+        const float g = _ground[i] + _radius[i];
+        if (_x[i].Y() < g)
+        {
+            _x[i][1] = g;
+            // (no bounce; the ground holds most of the slide)
+            _xp[i][1] = g;
+            _xp[i][0] = _x[i].X() - (_x[i].X() - _xp[i].X()) * 0.35f;
+            _xp[i][2] = _x[i].Z() - (_x[i].Z() - _xp[i].Z()) * 0.35f;
+        }
+    }
+}
+
+void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* target, float drive)
+{
+    if (_settled || deltaT <= 0)
+    {
+        return;
+    }
+    deltaT = std::min(deltaT, 0.05f);
+    _age += deltaT;
+    // the floor under each (the ground, or a house's floor, a bridge)
+    for (int i = 0; i < NJoints; i++)
+    {
+        const Vector3 probe(_x[i].X(), _x[i].Y() + 0.6f, _x[i].Z());
+        _ground[i] = GLandscape ? GLandscape->RoadSurfaceY(probe) : -1e9f;
+    }
+    // powered: pulled along the death animation, less and less
+    if (target && drive > 0 && target->Size() >= _nBones)
+    {
+        const float k = 1 - expf(-deltaT * 18.0f * drive);
+        for (int i = 0; i < NJoints; i++)
+        {
+            const Vector3 t = Xform(toWorld, Xform((*target)[_jointBone[i]], _bindJoint[i]));
+            _x[i] += (t - _x[i]) * k;
+        }
+    }
+    const int n = std::max(1, std::min(4, int(ceilf(deltaT * 90.0f))));
+    const float h = deltaT / n;
+    float moved = 0;
+    for (int s = 0; s < n; s++)
+    {
+        // (Verlet: the travel of the step before, rescaled to this step's length)
+        const float scale = h / _hPrev * 0.995f;
+        for (int i = 0; i < NJoints; i++)
+        {
+            const Vector3 v = (_x[i] - _xp[i]) * scale;
+            _xp[i] = _x[i];
+            _x[i] += v + Vector3(0, -9.81f * h * h, 0);
+        }
+        _hPrev = h;
+        for (int it = 0; it < 8; it++)
+        {
+            Solve();
+            Collide(h);
+        }
+        for (int i = 0; i < NJoints; i++)
+        {
+            moved = std::max(moved, (_x[i] - _xp[i]).SquareSize());
+        }
+    }
+    // settled: still for a while once the fall is over
+    if (moved < Square(0.0015f) && _age > 1.5f)
+    {
+        _stillFor += deltaT;
+    }
+    else
+    {
+        _stillFor = 0;
+    }
+    if (_stillFor > 0.7f || _age > 12.0f)
+    {
+        _settled = true;
+    }
+}
+
+void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
+{
+    if (matrix.Size() < _nBones)
+    {
+        matrix.Resize(_nBones);
+    }
+    std::vector<Matrix3> rot(_frames.size(), M3Identity);
+    std::vector<Matrix4> delta(_frames.size(), Matrix4(MIdentity));
+    std::vector<int> done(_nBones, -1);
+    for (size_t f = 0; f < _frames.size(); f++)
+    {
+        const BoneFrame& bf = _frames[f];
+        if (bf.kind == 0)
+        {
+            const Matrix3 b = Basis(_x[bf.a1] - Mid(bf.a0), _x[bf.s1] - _x[bf.s0]);
+            rot[f] = b * _basis0[f].InverseRotation();
+        }
+        else
+        {
+            const Matrix3& rp = rot[bf.parent];
+            const Vector3 u = rp * (_x0[bf.a1] - _x0[bf.a0]);
+            const Vector3 v = _x[bf.a1] - _x[bf.a0];
+            rot[f] = Swing(u, v) * rp;
+        }
+        Matrix4 d(MIdentity);
+        d.SetOrientation(rot[f]);
+        d.SetPosition(_x[bf.origin] - rot[f] * _x0[bf.origin]);
+        delta[f] = d;
+        if (bf.bone >= 0 && bf.bone < _nBones)
+        {
+            done[bf.bone] = int(f);
+        }
+    }
+    const Matrix4 chest = _chestFrame >= 0 ? delta[_chestFrame] : Matrix4(MIdentity);
+    for (int b = 0; b < _nBones; b++)
+    {
+        const Matrix4& d = done[b] >= 0 ? delta[done[b]] : chest;
+        matrix[b] = toModel * d * _toWorld0 * _pose0[b];
+    }
+}
+} // namespace Poseidon

@@ -252,10 +252,13 @@ void Man::BasicSimulationCore(float deltaT, SimulationImportance prec)
             _externalMove = MotionPathItem((MoveId)MoveIdNone);
         }
         _head.SetMimicMode("dead");
+        SimulateRagdoll(deltaT, prec);
     }
     else
     {
         _deathMove = -1; // (brought back to life)
+        _ragdoll.reset();
+        _ragdollTried = false;
         if (_queueMove.Size() == 0 && _primaryFactor >= 0.99f)
         {
             _settledUpDegree = GetActUpDegree();
@@ -511,6 +514,12 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
     }
 
     BasicSimulationCore(deltaT, prec);
+    // (a body still falling limp keeps being simulated and redrawn)
+    if (RagdollActive() && !RagdollSettled())
+    {
+        change = true;
+        IsMoved();
+    }
 
     // if object is frozen, do not simulate it
     if (!CheckPredictionFrozen())

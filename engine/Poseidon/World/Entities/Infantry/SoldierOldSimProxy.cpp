@@ -1,3 +1,4 @@
+#include <Poseidon/World/Entities/Infantry/Ragdoll.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/Core/Application.hpp>
@@ -1502,6 +1503,13 @@ void Man::Animate(int level)
     if (matrix.Size() > 0)
     {
         int memory = _shape->FindMemoryLevel();
+        if (RagdollActive())
+        {
+            // (the ragdoll's pose as it is: no head turn, aim or leg pose on it)
+            AnimationRT::ApplyMatrices(type->GetWeights(), _shape, level, matrix);
+            BasicAnimation(level);
+            return;
+        }
         if (type->_headAxisPoint >= 0 && !_headTransIdent)
         {
             BLEND_ANIM(head);
@@ -1773,6 +1781,12 @@ void Man::SimulateGesture(float deltaT)
 
 void Man::PrepareMoveMatrices(Matrix4Array& matrix) const
 {
+    // dead and limp: the ragdoll's pose
+    if (_ragdoll && !_ragdollBypass)
+    {
+        _ragdoll->Pose(matrix, InvTransform());
+        return;
+    }
     const ManType* type = Type();
     if (_primaryFactor > 0.01f)
     {

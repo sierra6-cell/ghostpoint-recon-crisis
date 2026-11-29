@@ -1,6 +1,7 @@
 #pragma once
 
 #include <Poseidon/World/Entities/Infantry/Person.hpp>
+#include <memory>
 #include <Poseidon/World/Simulation/Animation/Animation.hpp>
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/World/Entities/Infantry/Head.hpp>
@@ -653,6 +654,16 @@ class Man : public Person
     char _lastBlastFrom = 'f';
     Foundation::Time _lastBlastTime;
     bool _blasted = false;
+    Vector3 _lastHitModelPos = VZero, _lastHitModelDir = VZero; // (for the ragdoll's push)
+    Vector3 _lastBlastWorld = VZero;
+    float _lastBlastStrength = 0;
+    // His body once dead (Ragdoll.hpp), null while alive or without one.
+    std::shared_ptr<class Ragdoll> _ragdoll;
+    bool _ragdollTried = false;
+    mutable bool _ragdollBypass = false; // (the animation's own pose, to pull the ragdoll along)
+    void SimulateRagdoll(float deltaT, SimulationImportance prec);
+    bool RagdollActive() const { return _ragdoll != nullptr; }
+    bool RagdollSettled() const;
     // His death move, fixed when he dies (-1: not yet).
     int _deathMove = -1;
     // the stance he last stood settled in (a change of stance under way: from this)

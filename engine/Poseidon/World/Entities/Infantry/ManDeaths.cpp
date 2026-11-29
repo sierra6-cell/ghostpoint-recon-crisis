@@ -3,6 +3,8 @@
 // Recon's deaths for each (CfgGRDeaths); without it, the stock deaths.
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
 #include <Random/randomGen.hpp>
+#include <Poseidon/World/Entities/Infantry/Ragdoll.hpp>
+#include <cstdlib>
 
 #include <cmath>
 #include <cstring>
@@ -41,6 +43,8 @@ void Man::NoteBulletHit(int component, Vector3Par modelPos, Vector3Par modelDir)
     const float fz = -modelDir.Z(), fx = -modelDir.X();
     _lastHitFrom = std::fabs(fz) >= std::fabs(fx) ? (fz >= 0 ? 'f' : 'b') : (fx >= 0 ? 'r' : 'l');
     _lastHitTime = Glob.time;
+    _lastHitModelPos = modelPos;
+    _lastHitModelDir = modelDir;
 }
 
 void Man::AddBlastWound(Vector3Par worldPos, float strength)
@@ -52,6 +56,92 @@ void Man::AddBlastWound(Vector3Par worldPos, float strength)
     _lastBlastFrom = std::fabs(fz) >= std::fabs(fx) ? (fz >= 0 ? 'f' : 'b') : (fx >= 0 ? 'r' : 'l');
     _lastBlastTime = Glob.time;
     _blasted = true;
+    _lastBlastWorld = worldPos;
+    _lastBlastStrength = strength;
+    // (already lying limp: the blast throws the body)
+    if (_ragdoll)
+    {
+        const Vector3 c = _ragdoll->Centre();
+        Vector3 away = c - worldPos + Vector3(0, 0.6f, 0);
+        if (away.SquareSize() > 1e-6f)
+        {
+            _ragdoll->Kick(c, away.Normalized() * floatMin(strength * 4.0f, 7.0f), 0, 1);
+        }
+    }
+}
+
+// His body once he is dead: the ragdoll made from the pose he died in, pushed
+// by the bullet that killed him or the blast, pulled along his death animation
+// for its first half second, then limp till it settles.
+void Man::SimulateRagdoll(float deltaT, SimulationImportance prec)
+{
+    static const bool off = std::getenv("GHOSTPOINT_NO_RAGDOLL") != nullptr;
+    if (off || !IsInLandscape())
+    {
+        return;
+    }
+    if (!_ragdoll && !_ragdollTried)
+    {
+        _ragdollTried = true;
+        if (prec > SimulateVisibleFar)
+        {
+            return; // (far off: the animation alone)
+        }
+        MATRIX_4_ARRAY(pose, 128);
+        PrepareMoveMatrices(pose);
+        _ragdoll = Ragdoll::Create(Type()->GetSkeleton(), _shape, Type()->GetWeights(), pose, Transform(), Speed());
+        static const bool log = std::getenv("GPDBG_RAGDOLL") != nullptr;
+        if (log)
+        {
+            LOG_INFO(Physics, "Ragdoll: {} at [{:.1f},{:.1f},{:.1f}] {}", (const char*)GetType()->GetName(),
+                     Position().X(), Position().Y(), Position().Z(), _ragdoll ? "made" : "NOT made (skeleton)");
+        }
+        if (!_ragdoll)
+        {
+            return;
+        }
+        if (Glob.time - _lastHitTime < 0.5f && _lastHitModelDir.SquareSize() > 0)
+        {
+            const Vector3 at = PositionModelToWorld(_lastHitModelPos);
+            const Vector3 dir = DirectionModelToWorld(_lastHitModelDir);
+            _ragdoll->Kick(at, dir * 2.2f, 0.45f, 0.25f);
+        }
+        if (_blasted && Glob.time - _lastBlastTime < 0.5f)
+        {
+            const Vector3 c = _ragdoll->Centre();
+            Vector3 away = c - _lastBlastWorld + Vector3(0, 0.6f, 0);
+            if (away.SquareSize() > 1e-6f)
+            {
+                _ragdoll->Kick(c, away.Normalized() * floatMin(_lastBlastStrength * 4.0f, 7.0f), 0, 1);
+            }
+        }
+    }
+    if (!_ragdoll || _ragdoll->Settled())
+    {
+        return;
+    }
+    // (the animation's pose, to be pulled along it at first)
+    const float drive = 1 - _ragdoll->Age() / 0.5f;
+    MATRIX_4_ARRAY(target, 128);
+    if (drive > 0)
+    {
+        _ragdollBypass = true;
+        PrepareMoveMatrices(target);
+        _ragdollBypass = false;
+    }
+    _ragdoll->Step(deltaT, Transform(), drive > 0 ? &target : nullptr, floatMax(drive, 0.0f));
+    static const bool log = std::getenv("GPDBG_RAGDOLL") != nullptr;
+    if (log && _ragdoll->Settled())
+    {
+        const Vector3 c = _ragdoll->Centre();
+        LOG_INFO(Physics, "Ragdoll: {} settled after {:.1f} s, body at [{:.1f},{:.1f},{:.1f}], {:.1f} m from him",
+                 (const char*)GetType()->GetName(), _ragdoll->Age(), c.X(), c.Y(), c.Z(), c.Distance(Position()));
+    }
+}
+
+bool Man::RagdollSettled() const
+{
+    return !_ragdoll || _ragdoll->Settled();
 }
 
 Vector3 Man::RestingBodyPosition()

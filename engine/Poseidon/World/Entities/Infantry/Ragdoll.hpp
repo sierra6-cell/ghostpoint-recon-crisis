@@ -1,0 +1,83 @@
+#pragma once
+
+// A soldier's body once he is dead: a ragdoll of point masses at his joints,
+// held together by rods (his bones) and looser limits (how far a knee, an
+// elbow, the spine and the neck can bend), falling under gravity onto the
+// ground and the floors under him. For its first moments it is pulled along
+// his death animation (powered), so the fall starts as the animation has it,
+// then it goes limp and settles where the ground lets it. His bone matrices
+// are made from it, so every LOD, his shadow, his gear and hit points follow.
+// GHOSTPOINT_NO_RAGDOLL: the death animations alone, as before.
+
+#include <Poseidon/World/Simulation/Animation/RtAnimation.hpp>
+
+#include <memory>
+#include <vector>
+
+namespace Poseidon
+{
+class Ragdoll
+{
+  public:
+    // From the skeleton and his pose now (bone matrices, model space); null when
+    // his skeleton lacks a bone it needs (he then falls by the animation alone).
+    // toWorld: his model-to-world transform now; speed: his world velocity.
+    static std::shared_ptr<Ragdoll> Create(const Skeleton* skeleton, LODShape* shape, const WeightInfo& weights,
+                                           const Matrix4Array& pose, const Matrix4& toWorld, Vector3Par speed);
+
+    // a push: the particles within `radius` of a world point get velocity `vel`,
+    // fading with distance, and the whole body `whole` of it
+    void Kick(Vector3Par worldPoint, Vector3Par vel, float radius, float whole);
+    // one step: `target` the animation's pose now (model space) to be pulled
+    // along by `drive` (1 = follows it, 0 = limp); toWorld his transform now
+    void Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* target, float drive);
+    // his bone matrices (model space) from the ragdoll; toModel his inverse transform now
+    void Pose(Matrix4Array& matrix, const Matrix4& toModel) const;
+
+    float Age() const { return _age; }
+    bool Settled() const { return _settled; }
+    // where the body lies (world), for whoever wants it
+    Vector3 Centre() const;
+
+    struct Joints; // the joints' bind positions, per model
+
+  private:
+    struct Rod
+    {
+        int a, b;
+        float minL, maxL;
+        float stiff;
+    };
+    struct BoneFrame
+    {
+        int bone;        // skeleton index
+        int kind;        // 0 torso (axis and side), 1 swing from its parent
+        int origin;      // particle moving with it
+        int a0, a1;      // axis from a0 to a1 (a0 < 0: between the hips)
+        int s0, s1;      // side (torso kind)
+        int parent;      // frame index (swing kind)
+    };
+
+    std::vector<Vector3> _x, _xp;     // world positions, the step before
+    std::vector<float> _radius;
+    std::vector<float> _ground;       // the surface under each, found once a frame
+    std::vector<Vector3> _bindJoint;  // model space, bind pose
+    std::vector<int> _jointBone;      // the bone each joint moves with
+    std::vector<Rod> _rods;
+    std::vector<BoneFrame> _frames;
+    std::vector<Vector3> _x0;         // world positions when he died
+    std::vector<Matrix3> _basis0;     // each frame's basis when he died (world)
+    std::vector<Matrix4> _pose0;      // his bone matrices when he died
+    Matrix4 _toWorld0;
+    int _nBones = 0;
+    int _chestFrame = -1;
+    float _age = 0;
+    float _hPrev = 1.0f / 90; // (the last step's length)
+    float _stillFor = 0;
+    bool _settled = false;
+
+    Vector3 Mid(int a0) const;
+    void Solve();
+    void Collide(float h);
+};
+} // namespace Poseidon
