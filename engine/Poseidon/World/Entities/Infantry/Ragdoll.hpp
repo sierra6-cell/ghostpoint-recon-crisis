@@ -78,6 +78,8 @@ class Ragdoll
     Matrix4 _toWorld0;
     int _nBones = 0;
     int _chestFrame = -1;
+    int _handFrame = -1;          // the right hand's (the rifle goes with it)
+    std::vector<int> _gunBones;   // the weapon's bone(s), skeleton index
     float _age = 0;
     float _hPrev = 1.0f / 90; // (the last step's length)
     float _stillFor = 0;

@@ -431,12 +431,16 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
     };
     limb(JShL, JElL, JWrL, JHaL, 0.3f, 0.6f);
     limb(JShR, JElR, JWrR, JHaR, 0.3f, 0.6f);
-    limb(JHipL, JKnL, JAnL, JToL, 0.4f, 0.75f);
-    limb(JHipR, JKnR, JAnR, JToR, 0.4f, 0.75f);
+    limb(JHipL, JKnL, JAnL, JToL, 0.5f, 0.8f);
+    limb(JHipR, JKnR, JAnR, JToR, 0.5f, 0.8f);
     // (the legs don't fold up over the chest, nor pass through each other)
     auto bindDist = [&](int a, int b) { return j.pos[a].Distance(j.pos[b]); };
-    r->_rods.push_back({JKnL, JNeck, bindDist(JKnL, JNeck) * 0.55f, bindDist(JKnL, JNeck) * 1.05f, 0.7f});
-    r->_rods.push_back({JKnR, JNeck, bindDist(JKnR, JNeck) * 0.55f, bindDist(JKnR, JNeck) * 1.05f, 0.7f});
+    // (the hips: the thigh lifted forwards to about the chest, hardly back
+    // past straight, and out to the side or across only so far)
+    r->_rods.push_back({JKnL, JNeck, bindDist(JKnL, JNeck) * 0.62f, bindDist(JKnL, JNeck) * 1.02f, 0.9f});
+    r->_rods.push_back({JKnR, JNeck, bindDist(JKnR, JNeck) * 0.62f, bindDist(JKnR, JNeck) * 1.02f, 0.9f});
+    r->_rods.push_back({JKnL, JHipR, bindDist(JKnL, JHipR) * 0.8f, bindDist(JKnL, JHipR) * 1.22f, 0.8f});
+    r->_rods.push_back({JKnR, JHipL, bindDist(JKnR, JHipL) * 0.8f, bindDist(JKnR, JHipL) * 1.22f, 0.8f});
     r->_rods.push_back({JKnL, JKnR, 0.1f, 2.0f, 0.5f});
     r->_rods.push_back({JAnL, JAnR, 0.1f, 2.0f, 0.5f});
     r->_rods.push_back({JElL, JHipR, 0.12f, 3.0f, 0.5f});
@@ -468,7 +472,17 @@ std::shared_ptr<Ragdoll> Ragdoll::Create(const Skeleton* skeleton, LODShape* sha
     swing(BLRuka, JWrL, JHaL, fLL);
     const int fPB = swing(BPBiceps, JShR, JElR, fChest);
     const int fPL = swing(BPLoket, JElR, JWrR, fPB);
-    swing(BPRuka, JWrR, JHaR, fPL);
+    r->_handFrame = swing(BPRuka, JWrR, JHaR, fPL);
+    // the rifle (and what else rides on the weapon's bone) held in his right
+    // hand as he falls, not carried along by his chest
+    for (const char* gun : {"zbran", "Weapon", "weapon"})
+    {
+        const int b = skeleton ? skeleton->FindBone(RStringB(gun)) : -1;
+        if (b >= 0 && b < r->_nBones)
+        {
+            r->_gunBones.push_back(b);
+        }
+    }
     const int fLS = swing(BLStehno, JHipL, JKnL, fPelvis);
     const int fLH = swing(BLHolen, JKnL, JAnL, fLS);
     swing(BLChodidlo, JAnL, JToL, fLH);
@@ -683,6 +697,15 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
             _x[i] += v + Vector3(0, -9.81f * h * h, 0);
         }
         _hPrev = h;
+        // (the legs' joints damped: they swing with the hips, not freely about them)
+        {
+            const Vector3 hipV = ((_x[JHipL] - _xp[JHipL]) + (_x[JHipR] - _xp[JHipR])) * 0.5f;
+            for (int i : {JKnL, JAnL, JToL, JKnR, JAnR, JToR})
+            {
+                const Vector3 rel = (_x[i] - _xp[i]) - hipV;
+                _x[i] -= rel * 0.03f;
+            }
+        }
         for (int it = 0; it < 8; it++)
         {
             Solve();
@@ -766,6 +789,16 @@ void Ragdoll::Pose(Matrix4Array& matrix, const Matrix4& toModel) const
         }
     }
     const Matrix4 chest = _chestFrame >= 0 ? delta[_chestFrame] : Matrix4(MIdentity);
+    if (_handFrame >= 0)
+    {
+        for (int b : _gunBones)
+        {
+            if (done[b] < 0)
+            {
+                done[b] = _handFrame;
+            }
+        }
+    }
     for (int b = 0; b < _nBones; b++)
     {
         const Matrix4& d = done[b] >= 0 ? delta[done[b]] : chest;
