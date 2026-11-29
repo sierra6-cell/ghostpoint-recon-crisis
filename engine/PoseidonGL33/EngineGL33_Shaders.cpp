@@ -324,14 +324,19 @@ vec3 gpNoiseD(vec2 p) {
 // stones and its cracks, the grit and lumps of bare ground, laid on what faces
 // up near by. Each size fades before it is under ~3 pixels (no shimmer).
 // p camera-relative, px a pixel's size there (m), cls the ThermalClass.
-// GPDBG_WETCUT 16777216: off.
+// GPDBG_WETCUT 16777216: off; 33554432 tints what it reaches (GpReliefDbg).
+int gpRelDbg = 0;          // (test tint: 1 its class left out, 2 too far or not facing up, 3 laid on)
+vec3 gpRelDelta = vec3(0.0); // (test tint: how far it tilted the normal)
 vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
     if ((GP_WETCUT & 16777216) != 0) return nrm;
     bool asphalt = cls == 1;
+    gpRelDbg = 1;
     if (!(asphalt || cls == 2 || cls == 3 || cls == 8)) return nrm;
     float dist = length(p);
     float far = 1.0 - smoothstep(30.0, 45.0, dist);
+    gpRelDbg = 2;
     if (far <= 0.0 || nrm.y < 0.5) return nrm;
+    gpRelDbg = 3;
     vec2 w = p.xz + skyWorld.xy;
     // (sizes per m and heights in m: asphalt's stones, chips, patches, swells;
     // ground's grit, lumps, hummocks)
@@ -362,7 +367,25 @@ vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
     }
     g *= far;
     vec3 G = vec3(g.x, 0.0, g.y);
-    return normalize(nrm - (G - nrm * dot(nrm, G)));
+    vec3 r = normalize(nrm - (G - nrm * dot(nrm, G)));
+    gpRelDelta = r - nrm;
+    return r;
+}
+// test tint (GPDBG_WETCUT 33554432): the colour says the surface's class (red
+// asphalt, blue stone, yellow soil, green ground, grey other), its brightness
+// whether the relief was laid on (full, with the relief shading it), left out
+// as too far or not facing up (dim), its class left out (dimmer), or the
+// relief never asked for (near black: FLIR, or no sun, rain or lamps);
+// detail-textured ground striped. Anything left in its own colours is drawn
+// by another shader.
+vec3 GpReliefDbg(vec3 c, int cls, bool detail) {
+    if ((GP_WETCUT & 33554432) == 0) return c;
+    vec3 cc = cls == 1 ? vec3(1.0, 0.15, 0.1) : cls == 2 ? vec3(0.2, 0.4, 1.0) : cls == 3 ? vec3(1.0, 0.9, 0.1)
+            : cls == 8 ? vec3(0.15, 1.0, 0.2) : vec3(0.6);
+    float k = gpRelDbg == 3 ? clamp(0.75 + 6.0 * (gpRelDelta.x + gpRelDelta.z), 0.3, 1.3)
+            : gpRelDbg == 2 ? 0.4 : gpRelDbg == 1 ? 0.18 : 0.05;
+    if (detail && fract((gl_FragCoord.x + gl_FragCoord.y) / 24.0) < 0.2) k *= 0.5;
+    return cc * k;
 }
 // how much rain reaches p (camera-relative): 1 in the open, 0 under a roof
 float GpRainExposure(vec3 p, bool soft, out float occ) {
@@ -1490,6 +1513,8 @@ void main() {
     if (thermal.y < 0.5 && bumpCtl.z < 2.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0)
         r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), faceN, nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)),
                        bumpCtl.w > 0.0 && bumpCtl.w < 100.0);
+    if ((GP_WETCUT & 33554432) != 0 && thermal.y < 0.5 && bumpCtl.z < 2.5)
+        r0.rgb = GpReliefDbg(r0.rgb, int(floor(bumpCtl.y * 0.5 + 0.01)), false);
     // metal on guns: a sun glint and a sheen of the sky at grazing angles,
     // only where the texture is dark and grey (blued or parkerised steel,
     // black finish), not wood, paint or cloth; glass glints all over
@@ -1872,6 +1897,8 @@ void main() {
     vec3 faceN = vec3(0.0);
     if (thermal.y < 0.5 && bumpCtl.z < 2.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0)
         r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), faceN, nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)), true);
+    if ((GP_WETCUT & 33554432) != 0 && thermal.y < 0.5 && bumpCtl.z < 2.5)
+        r0.rgb = GpReliefDbg(r0.rgb, int(floor(bumpCtl.y * 0.5 + 0.01)), true);
     if (bumpCtl.z > 4.5) {
         // (near the camera the waves' own grid draws the sea: the stock sea's surface is left out there)
         bool grid = vNormal.z > 0.5;
