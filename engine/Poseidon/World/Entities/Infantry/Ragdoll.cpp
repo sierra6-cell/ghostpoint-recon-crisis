@@ -628,15 +628,33 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
                                   Basis(t[JNeck] - t[JChest], t[JShR] - t[JShL]).InverseRotation();
             static const int lowerBody[] = {JKnL, JAnL, JToL, JKnR, JAnR, JToR, JChest};
             static const int upperBody[] = {JHead, JHeadTop, JElL, JWrL, JHaL, JElR, JWrR, JHaR};
+            Vector3 c[NJoints];
+            for (int i = 0; i < NJoints; i++)
+            {
+                c[i] = VZero;
+            }
             for (int i : lowerBody)
             {
-                const Vector3 want = oR + pelvis * (t[i] - oT);
-                _x[i] += (want - _x[i]) * k;
+                c[i] = (oR + pelvis * (t[i] - oT) - _x[i]) * k;
             }
             for (int i : upperBody)
             {
-                const Vector3 want = _x[JChest] + chest * (t[i] - t[JChest]);
-                _x[i] += (want - _x[i]) * k;
+                c[i] = (_x[JChest] + chest * (t[i] - t[JChest]) - _x[i]) * k;
+            }
+            // (shape only: the whole body not moved by it, and no speed given
+            // it, the step before shifted alike; pulled about its own frames it
+            // otherwise rolled away like a log)
+            Vector3 mean = VZero;
+            for (int i = 0; i < NJoints; i++)
+            {
+                mean += c[i];
+            }
+            mean = mean / float(NJoints);
+            for (int i = 0; i < NJoints; i++)
+            {
+                const Vector3 d = c[i] - mean;
+                _x[i] += d;
+                _xp[i] += d;
             }
         }
     }
@@ -648,7 +666,7 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
         // (Verlet: the travel of the step before, rescaled to this step's length)
         // (once it has fallen, more and more drag: the small rolls a body
         // makes on the ground die out within a second or two)
-        const float drag = _age < 1.2f ? 0.995f : _age < 2.5f ? 0.985f : 0.97f;
+        const float drag = _age < 0.8f ? 0.995f : _age < 2.5f ? 0.985f : 0.97f;
         const float scale = h / _hPrev * drag;
         for (int i = 0; i < NJoints; i++)
         {
