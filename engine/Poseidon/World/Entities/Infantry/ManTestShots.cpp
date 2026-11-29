@@ -7,9 +7,16 @@
 //   GP_TEST_BLAST=<n>:<at s>:<offset m>:<from deg>[:<ammo>][;...]
 //     an explosion on the ground <offset> m from the n-th nearest soldier on
 //     that bearing. Default ammo: the first of GrenadeHand, Grenade, Shell73.
+//   <n> as d<n> (GP_TEST_SHOOT=d1:...): the n-th nearest dead body instead,
+//     the round coming down onto his middle from 3 m out, 2.5 m up (height
+//     unused); GPDBG_RAGDOLL logs the hit on the body.
+//   GP_TEST_TAKEWEAPON=<at s>[;...]: the player takes the nearest body's
+//     first weapon he can carry, wherever it lies; logs both men's weapons
+//     before and after.
 // Each line logs what it did and to whom.
 
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
+#include <Poseidon/World/Entities/Infantry/Ragdoll.hpp>
 #include <Poseidon/World/Entities/Weapons/Shots.hpp>
 #include <Poseidon/World/Terrain/Landscape.hpp>
 #include <Poseidon/Graphics/Rendering/Effects/Smokes.hpp>
@@ -29,6 +36,8 @@ namespace
 struct TestEvent
 {
     bool blast = false;
+    bool dead = false;
+    bool take = false;
     int n = 1;
     float at = 0;
     float a = 0, b = 0; // shoot: from, height; blast: offset, from
@@ -71,7 +80,8 @@ void ParseEvents(const char* env, bool blast, std::vector<TestEvent>& out)
         }
         TestEvent ev;
         ev.blast = blast;
-        ev.n = std::max(1, atoi(f[0].c_str()));
+        ev.dead = !f[0].empty() && (f[0][0] == 'd' || f[0][0] == 'D');
+        ev.n = std::max(1, atoi(f[0].c_str() + (ev.dead ? 1 : 0)));
         ev.at = float(atof(f[1].c_str()));
         ev.a = float(atof(f[2].c_str()));
         ev.b = float(atof(f[3].c_str()));
@@ -99,13 +109,13 @@ const AmmoType* FindAmmo(const std::string& wanted, const char* const* fallback)
     return nullptr;
 }
 
-Man* NthNearest(Man* player, int n)
+Man* NthNearest(Man* player, int n, bool dead = false)
 {
     std::vector<std::pair<float, Man*>> men;
     for (int i = 0; i < GWorld->NVehicles(); i++)
     {
         Man* m = dyn_cast<Man>(GWorld->GetVehicle(i));
-        if (!m || m == player || m->IsDead() || m->IsDammageDestroyed() || !m->IsInLandscape())
+        if (!m || m == player || !m->IsInLandscape() || (m->IsDead() || m->IsDammageDestroyed()) != dead)
         {
             continue;
         }
@@ -131,6 +141,20 @@ void Man::RunBodyTests()
         parsed = true;
         ParseEvents(std::getenv("GP_TEST_SHOOT"), false, events);
         ParseEvents(std::getenv("GP_TEST_BLAST"), true, events);
+        if (const char* take = std::getenv("GP_TEST_TAKEWEAPON"))
+        {
+            std::string all(take);
+            for (size_t s = 0; s < all.size();)
+            {
+                size_t e = all.find(';', s);
+                e = e == std::string::npos ? all.size() : e;
+                TestEvent ev;
+                ev.take = true;
+                ev.at = float(atof(all.substr(s, e - s).c_str()));
+                events.push_back(ev);
+                s = e + 1;
+            }
+        }
     }
     if (events.empty())
     {
@@ -145,10 +169,42 @@ void Man::RunBodyTests()
             continue;
         }
         ev.done = true;
-        Man* target = NthNearest(this, ev.n);
+        if (ev.take)
+        {
+            Man* body = NthNearest(this, 1, true);
+            if (!body)
+            {
+                LOG_INFO(Physics, "Body test {}: no body to take a weapon from", k + 1);
+                continue;
+            }
+            auto list = [](Man* m) {
+                std::string w;
+                for (int i = 0; i < m->NWeaponSystems(); i++)
+                {
+                    w += std::string(i ? ", " : "") + (const char*)m->GetWeaponSystem(i)->GetName();
+                }
+                return w.empty() ? std::string("none") : w;
+            };
+            LOG_INFO(Physics, "Body test {}: before: player [{}], body {:.1f} m off [{}]", k + 1, list(this),
+                     body->Position().Distance(Position()), list(body));
+            bool took = false;
+            for (int i = 0; i < body->NWeaponSystems() && !took; i++)
+            {
+                const WeaponType* weapon = body->GetWeaponSystem(i);
+                if (weapon->_scope < 2)
+                {
+                    continue;
+                }
+                took = body->Supply(this, ATTakeWeapon, 0, 0, weapon->GetName());
+                LOG_INFO(Physics, "Body test {}: take {}: {}", k + 1, (const char*)weapon->GetName(), took ? "taken" : "refused");
+            }
+            LOG_INFO(Physics, "Body test {}: after: player [{}], body [{}]", k + 1, list(this), list(body));
+            continue;
+        }
+        Man* target = NthNearest(this, ev.n, ev.dead);
         if (!target)
         {
-            LOG_INFO(Physics, "Body test {}: no living soldier number {} near the player", k + 1, ev.n);
+            LOG_INFO(Physics, "Body test {}: no {} soldier number {} near the player", k + 1, ev.dead ? "dead" : "living", ev.n);
             continue;
         }
         const Vector3 feet = target->Position();
@@ -162,9 +218,9 @@ void Man::RunBodyTests()
                 continue;
             }
             const Vector3 from = Bearing(ev.a);
-            const Vector3 aim = feet + Vector3(0, ev.b, 0);
-            const Vector3 start = aim + from * 4.0f;
-            const Vector3 dir = -from;
+            const Vector3 aim = ev.dead && target->_ragdoll ? target->_ragdoll->Centre() : feet + Vector3(0, ev.dead ? 0.2f : ev.b, 0);
+            const Vector3 start = ev.dead ? aim + from * 3.0f + Vector3(0, 2.5f, 0) : aim + from * 4.0f;
+            const Vector3 dir = (aim - start).Normalized();
             Shot* shot = NewShot(this, ammo, nullptr);
             if (!shot)
             {

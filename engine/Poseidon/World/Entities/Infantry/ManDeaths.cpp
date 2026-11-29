@@ -45,6 +45,21 @@ void Man::NoteBulletHit(int component, Vector3Par modelPos, Vector3Par modelDir)
     _lastHitTime = Glob.time;
     _lastHitModelPos = modelPos;
     _lastHitModelDir = modelDir;
+    // a body shot where it lies: the round finds it, and nudges it
+    if (_isDead)
+    {
+        static const bool log = std::getenv("GPDBG_RAGDOLL") != nullptr;
+        if (log)
+        {
+            const Vector3 at = PositionModelToWorld(modelPos);
+            LOG_INFO(Physics, "Ragdoll: {} body hit, component {}, zone {}, at [{:.2f},{:.2f},{:.2f}]",
+                     (const char*)GetType()->GetName(), component, zone, at.X(), at.Y(), at.Z());
+        }
+        if (_ragdoll)
+        {
+            _ragdoll->Kick(PositionModelToWorld(modelPos), DirectionModelToWorld(modelDir) * 1.2f, 0.4f, 0.1f);
+        }
+    }
 }
 
 void Man::AddBlastWound(Vector3Par worldPos, float strength)

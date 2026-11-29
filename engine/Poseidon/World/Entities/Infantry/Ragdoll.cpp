@@ -613,7 +613,10 @@ void Ragdoll::Step(float deltaT, const Matrix4& toWorld, const Matrix4Array* tar
     for (int s = 0; s < n; s++)
     {
         // (Verlet: the travel of the step before, rescaled to this step's length)
-        const float scale = h / _hPrev * 0.995f;
+        // (once it has fallen, more and more drag: the small rolls a body
+        // makes on the ground die out within a second or two)
+        const float drag = _age < 1.2f ? 0.995f : _age < 2.5f ? 0.985f : 0.97f;
+        const float scale = h / _hPrev * drag;
         for (int i = 0; i < NJoints; i++)
         {
             const Vector3 v = (_x[i] - _xp[i]) * scale;
