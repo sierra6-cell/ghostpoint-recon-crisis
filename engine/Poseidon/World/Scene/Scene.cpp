@@ -63,6 +63,7 @@ RString GetUserParams();
 
 namespace Poseidon
 {
+void GpDbgLightsTrack(const void* key, int n, const char* what, int level, const char* why); // (GPDBG_LIGHTS)
 Scene* GScene;
 } // namespace Poseidon
 
@@ -386,7 +387,7 @@ const LightList& Scene::SelectLights(Vector3Par pos, float radius, LightList& wo
 
 // GPDBG_LIGHTS: an object or ground piece that had local lights last frame and
 // has none (or under half as many) now, at night: which, and by what path
-void GpDbgLightsTrack(const void* key, int n, const char* what, int level, const char* why)
+void Poseidon::GpDbgLightsTrack(const void* key, int n, const char* what, int level, const char* why)
 {
     static const bool dbg = std::getenv("GPDBG_LIGHTS") != nullptr;
     if (!dbg || !GEngine || !GScene || !GScene->MainLight() || GScene->MainLight()->NightEffect() < 0.01)
