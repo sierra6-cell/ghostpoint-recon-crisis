@@ -302,15 +302,23 @@ float gpNoise(vec2 p) {
     return mix(mix(gpHash(i), gpHash(i + vec2(1.0, 0.0)), f.x),
                mix(gpHash(i + vec2(0.0, 1.0)), gpHash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-// value noise with its gradient (quintic fade): x the value, yz d/dp
+// gradient noise with its gradient (quintic fade): x the value (about -0.7..0.7),
+// yz d/dp (value noise's gradient was blocky: its cells showed in the sheen
+// as flat rectangles)
 vec3 gpNoiseD(vec2 p) {
     vec2 i = floor(p), f = p - i;
     vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
     vec2 du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
-    float a = gpHash(i), b = gpHash(i + vec2(1.0, 0.0)), c = gpHash(i + vec2(0.0, 1.0)), d = gpHash(i + vec2(1.0, 1.0));
-    float k = a - b - c + d;
-    return vec3(a + (b - a) * u.x + (c - a) * u.y + k * u.x * u.y,
-                du * vec2(b - a + k * u.y, c - a + k * u.x));
+    vec2 ga = vec2(gpHash(i), gpHash(i + vec2(31.7, 11.3))) * 2.0 - 1.0;
+    vec2 gb = vec2(gpHash(i + vec2(1.0, 0.0)), gpHash(i + vec2(32.7, 11.3))) * 2.0 - 1.0;
+    vec2 gc = vec2(gpHash(i + vec2(0.0, 1.0)), gpHash(i + vec2(31.7, 12.3))) * 2.0 - 1.0;
+    vec2 gd = vec2(gpHash(i + vec2(1.0, 1.0)), gpHash(i + vec2(32.7, 12.3))) * 2.0 - 1.0;
+    float va = dot(ga, f), vb = dot(gb, f - vec2(1.0, 0.0));
+    float vc = dot(gc, f - vec2(0.0, 1.0)), vd = dot(gd, f - vec2(1.0, 1.0));
+    float k = va - vb - vc + vd;
+    return vec3(va + u.x * (vb - va) + u.y * (vc - va) + u.x * u.y * k,
+                ga + u.x * (gb - ga) + u.y * (gc - ga) + u.x * u.y * (ga - gb - gc + gd) +
+                    du * (u.yx * k + vec2(vb, vc) - va));
 }
 // Fine relief made up in the world, not from the texture: asphalt's grain of
 // stones and its cracks, the grit and lumps of bare ground, laid on what faces
@@ -327,8 +335,8 @@ vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
     vec2 w = p.xz + skyWorld.xy;
     // (sizes per m and heights in m: asphalt's stones, chips, patches, swells;
     // ground's grit, lumps, hummocks)
-    vec4 fq = asphalt ? vec4(80.0, 26.0, 7.0, 1.6) : vec4(36.0, 11.0, 3.2, 0.9);
-    vec4 hm = asphalt ? vec4(0.0011, 0.0022, 0.004, 0.012) : vec4(0.0018, 0.005, 0.012, 0.03);
+    vec4 fq = asphalt ? vec4(90.0, 34.0, 12.0, 3.5) : vec4(36.0, 11.0, 3.2, 0.9);
+    vec4 hm = asphalt ? vec4(0.0035, 0.0055, 0.007, 0.008) : vec4(0.003, 0.007, 0.014, 0.03);
     vec2 g = vec2(0.0);
     mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
     mat2 acc = mat2(1.0);
@@ -338,8 +346,8 @@ vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
         vec2 q = acc * w * fq[o] + float(o) * 17.3;
         vec3 n = gpNoiseD(q);
         // (asphalt's stones: sharper tops, the grain of rolled aggregate)
-        vec2 gq = n.yz;
-        if (asphalt && o < 2) gq *= 2.0 * (n.x - 0.5) * 2.0 + 1.0;
+        // (asphalt's stones: the finest two as rounded tops, |n|, the rolled aggregate)
+        vec2 gq = asphalt && o < 2 ? n.yz * sign(n.x) * 1.6 : n.yz * 1.4;
         g += (transpose(acc) * gq) * fq[o] * hm[o] * keep;
         acc = rot * acc;
     }
@@ -347,12 +355,12 @@ vec3 GpMicroRelief(vec3 nrm, vec3 p, float px, int cls) {
         // cracks: thin dark lines where a slow noise crosses its middle
         vec3 c1 = gpNoiseD(w * 0.9 + 3.7);
         float lineW = 0.025;
-        float t = (c1.x - 0.5) / lineW;
+        float t = c1.x / lineW;
         float keep = 1.0 - smoothstep(0.12, 0.3, px / (lineW / max(length(c1.yz) * 0.9, 1e-3)));
         // height -0.004 * exp(-t^2): its slope across the crack
-        g += -0.004 * exp(-t * t) * (-2.0 * t / lineW) * c1.yz * 0.9 * keep;
+        g += -0.005 * exp(-t * t) * (-2.0 * t / lineW) * c1.yz * 0.9 * keep;
     }
-    g *= far * (asphalt ? 1.4 : 1.0);
+    g *= far;
     vec3 G = vec3(g.x, 0.0, g.y);
     return normalize(nrm - (G - nrm * dot(nrm, G)));
 }
