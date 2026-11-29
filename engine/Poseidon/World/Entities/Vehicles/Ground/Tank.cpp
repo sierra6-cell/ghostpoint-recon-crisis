@@ -1845,17 +1845,26 @@ void Tank::Simulate(float deltaT, SimulationImportance prec)
                 _wtPrevVz = vz;
                 const Vector3 aTurn = (up * up.DotProduct(_angVelocity)).CrossProduct(fwd * vz);
                 Vector3 aNow = fwd * aLong + aTurn;
-                if (aNow.SquareSize() > Square(6.0f))
+                // (kept within 0.35 g: a tank leans and dips, it doesn't tip;
+                // a bump that stops the tracks dead was read as a hard brake)
+                if (aNow.SquareSize() > Square(3.5f))
                 {
-                    aNow = aNow.Normalized() * 6.0f;
+                    aNow = aNow.Normalized() * 3.5f;
                 }
                 _wtAccel += (aNow - _wtAccel) * floatMin(1.0f, deltaT * 4.0f);
                 Shape* lc = GetShape()->LandContactLevel();
-                const float h = 0.8f * floatMax(GetCenterOfMass().Y() - (lc ? lc->Min().Y() : 0.0f), 0.5f);
+                const float h = 0.5f * floatMax(GetCenterOfMass().Y() - (lc ? lc->Min().Y() : 0.0f), 0.5f);
                 // (the tank one rides on stands on its many contact springs, stiffer
                 // in pitch and roll than the simple simulation's one-point hold)
-                const float ride = UseSimpleSimulation(prec) ? 1.0f : 3.0f;
-                torque += (up * -h).CrossProduct(_wtAccel * (GetMass() * ride));
+                const float ride = UseSimpleSimulation(prec) ? 1.0f : 1.5f;
+                // (none once it leans far: fading out from 12 to 22 degrees of
+                // tilt, it can't lever a tank already on a slope or a bank over.
+                // GHOSTPOINT_TANK_WT scales it, 0 none)
+                static const float wtScale =
+                    std::getenv("GHOSTPOINT_TANK_WT") ? float(atof(std::getenv("GHOSTPOINT_TANK_WT"))) : 1.0f;
+                const float tiltCos = up.Y();
+                const float upright = floatMin(1.0f, floatMax(0.0f, (tiltCos - 0.927f) / (0.978f - 0.927f)));
+                torque += (up * -h).CrossProduct(_wtAccel * (GetMass() * ride * upright * wtScale));
             }
             static const bool dbgSusp = std::getenv("GPDBG_SUSPENSION") != nullptr;
             if (dbgSusp && prec < SimulateVisibleFar)
