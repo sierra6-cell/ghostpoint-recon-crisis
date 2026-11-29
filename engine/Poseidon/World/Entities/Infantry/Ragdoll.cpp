@@ -721,8 +721,8 @@ void Ragdoll::SolveRifle()
         {
             x[1] = g;
             xp[1] = g;
-            xp[0] = x.X() - (x.X() - xp.X()) * 0.3f;
-            xp[2] = x.Z() - (x.Z() - xp.Z()) * 0.3f;
+            xp[0] = x.X() - (x.X() - xp.X()) * 0.15f;
+            xp[2] = x.Z() - (x.Z() - xp.Z()) * 0.15f;
         }
     };
     ground(_rifleM, _rifleMp, _rifleGroundM);
