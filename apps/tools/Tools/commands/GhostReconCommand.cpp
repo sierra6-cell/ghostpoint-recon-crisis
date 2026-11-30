@@ -1300,6 +1300,9 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
     {
         const Poseidon::Image rgba = img.ToRGBA();
         std::vector<uint8_t> px = rgba.data();
+        // (and by day the OKP-7's reticle lit red, as the real one is: the
+        // picture draws it black; Yev 11-30)
+        std::vector<uint8_t> day = px;
         const int iw = rgba.width(), ih = rgba.height();
         const float reach = 0.06f * iw;
         int lit = 0;
@@ -1313,6 +1316,11 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
                 const bool dark = std::max({p[0], p[1], p[2]}) < 70 && p[3] >= 160;
                 const bool red = p[0] > 120 && p[0] > 1.5f * p[2] && p[3] >= 128;
                 const bool line = near && (kind == GR::SightKind::OKP7 ? dark : red);
+                if (line && kind == GR::SightKind::OKP7)
+                {
+                    uint8_t* d = &day[(static_cast<size_t>(y) * iw + x) * 4];
+                    d[0] = 255, d[1] = 34, d[2] = 17; // (4 bits a channel: 15, 2, 1)
+                }
                 const uint8_t a = line ? p[3] : 0;
                 p[0] = p[1] = p[2] = 255;
                 p[3] = a;
@@ -1331,6 +1339,10 @@ std::string WriteSight(const fs::path& staging, GR::SightKind kind, float zoom, 
             std::ofstream(staging / "w" / (file + "_nv.p3d"), std::ios::binary)
                 .write(reinterpret_cast<const char*>(nightOverlay.data()), static_cast<std::streamsize>(nightOverlay.size()));
             std::cout << "  sight " << file << ": its reticle through goggles, " << lit << " pixels" << std::endl;
+        }
+        if (kind == GR::SightKind::OKP7 && lit > 0)
+        {
+            img = Poseidon::Image::FromRGBA(iw, ih, std::move(day));
         }
     }
     std::string paa = (staging / "w" / (file + ".paa")).string();
