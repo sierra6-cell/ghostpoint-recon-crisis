@@ -2221,6 +2221,18 @@ bool SnowWheelName(const char* name)
             return true;
     return n.rfind("kol", 0) == 0;
 }
+bool SnowRotorName(const char* name)
+{
+    if (!name)
+        return false;
+    std::string n(name);
+    for (char& c : n)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const char* w : {"vrtule", "rotor", "blade", "propeller"})
+        if (n.find(w) != std::string::npos)
+            return true;
+    return false;
+}
 } // namespace
 
 void ComputeSnowInside(LODShape* lShape)
@@ -2245,15 +2257,16 @@ void ComputeSnowInside(LODShape* lShape)
         if (!shape || shape->NPos() < 8 || !shape->_snowInside.empty())
             continue;
         const int n = shape->NPos();
-        std::vector<char> wheel(n, 0);
+        std::vector<char> wheel(n, 0), rotor(n, 0);
         for (int i = 0; i < shape->NNamedSel(); i++)
         {
             const NamedSelection& sel = shape->NamedSel(i);
-            if (!SnowWheelName(sel.Name()))
+            const bool w = SnowWheelName(sel.Name()), r = SnowRotorName(sel.Name());
+            if (!w && !r)
                 continue;
             for (int j = 0; j < sel.Size(); j++)
                 if (sel[j] < n)
-                    wheel[sel[j]] = 1;
+                    (w ? wheel : rotor)[sel[j]] = 1;
         }
         // (the faces as triangles)
         std::vector<int> tris;
@@ -2266,7 +2279,11 @@ void ComputeSnowInside(LODShape* lShape)
                 if (wheelTex && face.GetVertex(i) < n)
                     wheel[face.GetVertex(i)] = 1;
             }
-            for (int i = 2; i < face.N(); i++)
+            // (rotor blades turn: they shelter nothing)
+            bool blade = false;
+            for (int i = 0; i < face.N(); i++)
+                blade = blade || (face.GetVertex(i) < n && rotor[face.GetVertex(i)]);
+            for (int i = 2; i < face.N() && !blade; i++)
             {
                 tris.push_back(face.GetVertex(0));
                 tris.push_back(face.GetVertex(i - 1));
@@ -2276,6 +2293,7 @@ void ComputeSnowInside(LODShape* lShape)
         if (tris.empty())
             continue;
         std::vector<float> seen(n, 0.0f), faced(n, 0.0f);
+        std::vector<char> roofed(n, 0); // (straight up, its own body above it)
         for (int k = 0; k < kDirs; k++)
         {
             const Vector3 d = dirs[k];
@@ -2345,12 +2363,16 @@ void ComputeSnowInside(LODShape* lShape)
                 const int y = std::clamp(static_cast<int>((pw[i] - w0) / cell), 0, nw - 1);
                 if (ph[i] >= top[static_cast<size_t>(y) * nu + x] - (0.06f + cell * 1.5f))
                     seen[i] += weight;
+                else if (k == 0)
+                    roofed[i] = 1;
             }
         }
         shape->_snowInside.assign(n, 0);
         for (int i = 0; i < n; i++)
         {
-            if (!wheel[i] && faced[i] > 0 && seen[i] < 0.45f * faced[i])
+            // (under its own roof: inside unless it sees nearly all the rest of
+            // the sky, a dashboard's top under a cab's roof with open windows)
+            if (!wheel[i] && faced[i] > 0 && seen[i] < (roofed[i] ? 0.8f : 0.45f) * faced[i])
                 shape->_snowInside[i] = 1, marked++;
         }
         total += n;
