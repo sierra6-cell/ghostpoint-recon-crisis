@@ -848,10 +848,15 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     float slope = smoothstep(thr - 0.05, thr + 0.07, up + (nz - 0.5) * 0.14);
     // (what moves: its lowest part caked whatever way it faces (wheels, tracks,
     // the hull's skirts; a man's boots), seasonObj.y its bottom's height)
-    if (moving && nGeo.y > -0.6) {
+    // (a wheel turns: all of it caked, whichever way its faces point now, in a
+    // pattern that goes round with it (its texture's), up to above the wheels'
+    // tops, then thinning up the hull; Yev 11-30)
+    if (moving) {
         bool man = seasonObj.x < -0.5;
-        float low = 1.0 - smoothstep(man ? 0.08 : 0.35, man ? 0.3 : 1.1, wp.y - seasonObj.y);
-        slope = max(slope, low * smoothstep(0.25, 0.6, nz + S * 0.3));
+        float low = 1.0 - smoothstep(man ? 0.08 : 1.2, man ? 0.3 : 1.6, wp.y - seasonObj.y);
+        float caked = low * smoothstep(0.2, 0.55, nz + S * 0.35);
+        slope = mix(slope, caked, low); // (by the wheel's own pattern only: nothing by which way it faces)
+        lum = min(lum, mix(lum, 0.4, low)); // (dark rubber or bright paint alike)
     }
     // (thin: in patches, the texture's dark hollows first; deep: all over)
     float depth = smoothstep(0.0, 0.3, S * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
