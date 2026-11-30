@@ -838,12 +838,14 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum) 
         float clump = smoothstep(0.35, 0.75, gpNoise(wp.xz * 6.0 + wp.y * 3.0));
         return smoothstep(0.1, 0.6, nGeo.y) * clump * smoothstep(0.05, 0.5, S) * 0.85 * seasonObj.z;
     }
-    float thr = mix(0.94, 0.48, S);
+    float thr = mix(0.80, 0.42, S); // (thin snow: to about 35 degrees; deep: about 65)
     float slope = smoothstep(thr - 0.05, thr + 0.07, up + (nz - 0.5) * 0.14);
     // (thin: in patches, the texture's dark hollows first; deep: all over)
     float depth = smoothstep(0.0, 0.3, S * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
     float cov = slope * depth;
     if (cov <= 0.0) return 0.0;
+    // (roads: driven and walked on, the snow packed down and broken by tracks)
+    if (cls == 1) cov *= 0.45 + 0.35 * smoothstep(0.3, 0.7, gpNoise(wp.xz * vec2(0.6, 0.6) + 7.0));
     // (under a roof none; under a tree's crown, thinner)
     float occ;
     float expo = GpRainExposure(p + nGeo * 0.05, dist < 25.0, occ);

@@ -76,7 +76,8 @@ int SeasonKindOf(const Poseidon::LODShape* lod)
     const bool vegName = has({"str_", "strom", "tree", "krovi", "bush", "les_", "forest", "jehl"});
     if (tree || type == MapBush || vegName)
     {
-        if (has({"smrk", "jedl", "borov", "jehl", "pine", "spruce", "fir_", "conif", "kosodrev"}))
+        // (conifers, and the evergreen box: green all winter)
+        if (has({"smrk", "smrc", "jedl", "borov", "jehl", "pine", "spruce", "fir_", "conif", "kosodrev", "buxus"}))
         {
             kind = 1;
         }
@@ -261,7 +262,8 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                     const float h = std::sin(pos.X() * 12.9898f + pos.Z() * 78.233f) * 43758.5453f;
                     own = h - std::floor(h);
                 }
-                engine->SetDrawSeason(static_cast<float>(kind), own, obj && obj->Static() ? 1.0f : 0.0f);
+                // (the ground's own meshes have no object: they take the snow too)
+                engine->SetDrawSeason(static_cast<float>(kind), own, !obj || obj->Static() ? 1.0f : 0.0f);
             }
             {
                 float hot[24] = {};
