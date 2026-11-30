@@ -1181,7 +1181,12 @@ float ShotShell::DamageFactor() const
     {
         return 1;
     }
-    return std::clamp(_speed.Size() / _muzzleSpeed, EffectTuning::MinBulletDamage, 1.0f);
+    const float share = std::clamp(_speed.Size() / _muzzleSpeed, 0.0f, 1.0f);
+    // (a slow, heavy round whose hit falls off faster than its speed, the
+    // VSS's 9x39: the hit times share^hitFalloff; Yev 11-30)
+    const ParamEntry* falloff = Type()->GetParamEntry().FindEntry("hitFalloff");
+    const float power = falloff ? static_cast<float>(*falloff) : 1.0f;
+    return std::clamp(power == 1.0f ? share : std::pow(share, power), EffectTuning::MinBulletDamage, 1.0f);
 }
 
 void ShotShell::BulletStrikes(Object* struck, Vector3Par pos, Vector3Par travel)

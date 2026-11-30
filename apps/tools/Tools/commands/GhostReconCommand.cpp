@@ -4819,6 +4819,13 @@ const WeaponPlan WeaponPlans[] = {
     {"AKS74U.GUN", "GR_9A91", "AK74SU", "9A-91", true, GR::SightKind::AK, "w_9a91.qob", nullptr, nullptr, 20, 270},
     {"AKS74U.GUN", "GR_Groza", "AK74SU", "OTs-14 Groza", true, GR::SightKind::AK, "w_groza.qob", nullptr, nullptr,
      20, 300},
+    // the VSS Vintorez / AS Val (the user's vss.blend, Yev 11-30; its
+    // attachments the AttachmentFamily's): on the 9A-91's model for its points,
+    // with its own integral suppressor's subsonic 9x39 SP-6 rounds (VssAmmo),
+    // single shots and full auto (VssRate), its PSO-1 (WeaponScopes); the
+    // Spetsnaz's alone
+    {"AKS74U.GUN", "GR_VSS", "AK74SU", "VSS Vintorez", true, std::nullopt, "w_9a91.qob", nullptr,
+     "\t\tsuppressed=1;\n\t\tbipod=0;\n", 20, 290},
     {"mp5.GUN", "GR_Bizon", "HK", "PP-19 Bizon", true, GR::SightKind::AK, "w_bizon9mm.qob", nullptr, nullptr, 64,
      330},
     {"ak47.gun", "GR_FAL", "AK47", "FN FAL Para", true, GR::SightKind::MP5, "w_fn_fal_para.qob", nullptr, nullptr, 20,
@@ -5284,8 +5291,9 @@ const WeaponPool WeaponPools[] = {
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     {"East", "Sniper", R"("GR_SVD","GR_SVDS","GR_AK74")", GR_EAST_PISTOLS, ""},
     // (the AKM theirs as the AKMS, its folding stock: GR_AK47_ix; every
-    // attachment theirs, AttachmentOption::forWho)
-    {"East", "Spetsnaz", R"("GR_AKS74U","GR_AK47_ix","GR_AK74","GR_AN94","GR_9A91","GR_Groza","GR_Bizon")",
+    // attachment theirs, AttachmentOption::forWho; the VSS / AS Val theirs alone)
+    {"East", "Spetsnaz",
+     R"("GR_AKS74U","GR_AK47_ix","GR_AK74","GR_AN94","GR_9A91","GR_Groza","GR_Bizon","GR_VSS")",
      GR_EAST_PISTOLS, GR_EAST_LAUNCHERS},
     // (the AKM in place of the vz. 58)
     {"Resistance", "Rifleman", R"("GR_AK47","GR_AK74","GR_AKS74U","GR_FAL","GR_M16","GR_SA25","GR_Z84")",
@@ -5310,6 +5318,7 @@ const std::vector<std::vector<const char*>> MagazineFamilies = {
     {"GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD"},          // 9 mm pistol (Beretta 92 magazines)
     {"GR_DP", "GR_RP46"},                                    // 7.62x54R pans
     {"GR_9A91", "GR_Groza"},                                 // 9x39 mm
+    {"GR_VSS", "GR_VSS10"},                                  // 9x39 mm, the VSS / AS Val's
     {"GR_SVD", "GR_SVDS", "SVDDragunov"},                    // 7.62x54R, SVD box
 };
 
@@ -5345,6 +5354,9 @@ const std::vector<Calibre> Calibres = {
     {-0.00078f, {"GR_SVD", "GR_SVDS", "SVDDragunov"}, 9.0f},
     // 9x39 SP-5: 290 m/s, 245 m/s at 300 m
     {-0.00056f, {"GR_9A91", "GR_Groza"}, 4.0f},
+    // 9x39 SP-6 armour-piercing (the VSS / AS Val): the same flight, a
+    // hardened core (8 mm of steel at 100 m)
+    {-0.00056f, {"GR_VSS", "GR_VSS10"}, 8.5f},
     // 12.7x99 M33: 890 m/s, 690 m/s
     {-0.00051f, {"GR_M82"}, 20.0f},
     // 9x19: 400 m/s, 335 m/s at 100 m
@@ -5378,7 +5390,7 @@ std::string BulletDragLine(const std::string& magazine)
 
 // Weapons zeroed at 100 m (the reticle's centre; ZeroRange otherwise): those
 // whose telescopes mark the drop beyond it (the PSO-1, the AN/PVS-4).
-const char* const ZeroedAt100[] = {"GR_SVD", "GR_SVDS", "GR_M240NV"};
+const char* const ZeroedAt100[] = {"GR_SVD", "GR_SVDS", "GR_M240NV", "GR_VSS"};
 
 // The magazines[] body for a weapon whose own magazine is `own`.
 std::string MagazineList(const std::string& own)
@@ -5429,6 +5441,32 @@ const char* const AkmSubsonic = "GR_AK47SD";
 const char* const AkmSubsonicLines = "\t\tinitSpeed=310;\n\t\tbulletAirFriction=-0.0006;\n\t\tbulletPenetration=3;\n"
                                      "\t\tcyclesSuppressedOnly=1;\n\t\tzeroAs=\"GR_AK47\";\n";
 
+// The VSS / AS Val (Yev 11-30): semi-automatic and fully automatic, about 850
+// rounds a minute (both are quoted at 700 to 900); its 10-round (the VSS's)
+// and 20-round (the AS Val's) magazines of 9x39 SP-6 armour-piercing, a 16 g
+// bullet at 290 m/s through the integral suppressor: quiet as the MP5SD to the
+// AI (the stock silenced bullets' audibleFire), a heavy hit close in (above
+// the 7.62 mm NATO's 8 and the sniper rifles' 10) that falls off fast as the
+// slow, heavy bullet sheds speed (hitFalloff: the hit times (v/v0)^hitFalloff,
+// about 10 at 100 m, 8 at 200 m, 6 at 350 m), and its own report
+// (WriteVssReport)
+constexpr float VssRate = 850;
+const char* const VssAmmoSingle = "GR_SP6";
+const char* const VssAmmoAuto = "GR_SP6Auto";
+const char* const VssMagazine10 = "GR_VSS10";
+const char* const VssAmmoConfig =
+    "\tclass BulletBurst: BulletSingle\n\t{\n\t};\n"
+    "\tclass BulletSilencedSingle: BulletSingle\n\t{\n\t};\n"
+    "\tclass BulletSilencedSingleE: BulletSilencedSingle\n\t{\n\t};\n"
+    "\tclass BulletSilencedBurst: BulletBurst\n\t{\n\t};\n"
+    "\tclass BulletSilencedBurstE: BulletSilencedBurst\n\t{\n\t};\n"
+    "\tclass GR_SP6: BulletSilencedSingleE\n\t{\n\t\thit=12;\n\t\tindirectHit=1;\n\t\thitFalloff=3.4;\n"
+    "\t\tminRange=1;\n\t\tminRangeProbab=0.7;\n\t\tmidRange=150;\n\t\tmidRangeProbab=0.7;\n\t\tmaxRange=400;\n"
+    "\t\tmaxRangeProbab=0.1;\n\t};\n"
+    "\tclass GR_SP6Auto: BulletSilencedBurstE\n\t{\n\t\thit=12;\n\t\tindirectHit=1;\n\t\thitFalloff=3.4;\n"
+    "\t\tminRange=1;\n\t\tminRangeProbab=0.8;\n\t\tmidRange=60;\n\t\tmidRangeProbab=0.6;\n\t\tmaxRange=200;\n"
+    "\t\tmaxRangeProbab=0.05;\n\t};\n";
+
 // A magazine's name as a soldier would call it: "30-Rnd 5.56 Mag", "100-Rnd
 // 7.62 Belt", "10-Rnd .50 BMG Mag" (its weapon class, its rounds; the kind of
 // feed: belts for the machine guns, the DP's pan, the Bizon's helical).
@@ -5446,7 +5484,7 @@ std::string MagazineLabel(const std::string& weapon, const std::string& rounds)
         {"7.62", {"GR_M240", "GR_M240NV", "GR_MG3", "GR_M60", "GR_FAL", "GR_M24", "GR_M21", "GR_SR25", "GR_PSG1",
                   "GR_L96", "GR_M98"}},
         {"7.62x54R", {"GR_PKM", "GR_DP", "GR_RP46", "GR_SVD", "GR_SVDS"}},
-        {"9x39", {"GR_9A91", "GR_Groza"}},
+        {"9x39", {"GR_9A91", "GR_Groza", "GR_VSS"}},
         {".50 BMG", {"GR_M82"}},
         {"9mm", {"GR_MP5", "GR_MP5SD", "GR_M9", "GR_M9SD", "GR_M92FS", "GR_M92FSSD", "GR_Z84", "GR_SA25"}},
         {"9x18", {"GR_Makarov", "GR_Bizon"}},
@@ -5494,6 +5532,7 @@ const std::map<std::string, std::vector<std::pair<const char*, const char*>>> Ma
       {"magazine30", "GR_AN94"},
       {"magazine30", "AK74"}}},
     {"GR_AK47", {{"magazine", "GR_AK47"}, {"magazine", "AK47"}, {"magazine_subsonic", AkmSubsonic}}},
+    {"GR_VSS", {{"mag_20_rnd", "GR_VSS"}, {"mag_10_rnd", VssMagazine10}}},
 };
 
 const char* const WeaponBases[][2] = {
@@ -5640,6 +5679,7 @@ const ScopeSpec WeaponScopes[] = {
     {"GR_M98", 10, nullptr, nullptr},
     {"GR_M21", 9, nullptr, nullptr},    // ART II, 3-9x at 9x
     {"GR_SVDS", 4, nullptr, nullptr},   // PSO-1, 4x
+    {"GR_VSS", 4, "optika_snpiere", nullptr}, // PSO-1-1, 4x (the SVD's picture)
 };
 
 const ScopeSpec* WeaponScope(const std::string& className)
@@ -5699,6 +5739,7 @@ float WeaponGroupMoa(const std::string& className)
         {"GR_AN94", 2.5f},   // AN-94
         {"GR_9A91", 5.0f},   // 9A-91, subsonic 9x39
         {"GR_Groza", 5.0f},  // OTs-14, subsonic 9x39
+        {"GR_VSS", 2.0f},    // VSS, SP-6 (a marksman's rifle: 1.5 to 2 MOA with SP-5)
         {"GR_Bizon", 5.0f},  // PP-19 Bizon
         {"GR_SA25", 5.0f},   // Sa 25
         {"GR_Z84", 5.0f},    // Star Z-84
@@ -18459,6 +18500,37 @@ const AttachmentFamily AttachmentFamilies[] = {
      "AK74GrenadeLauncher",
      "GrenadesMuzzle",
      {{"i", {GR::SightKind::AK, "svdiron"}}, {"p", {GR::SightKind::Kashtan, "1p78"}}, {"n", {GR::SightKind::PN58, "1pn58"}}}},
+    // The VSS Vintorez / AS Val (the user's vss.blend, Yev 11-30): the VSS's
+    // wooden stock or the AS Val's folding metal one; its PSO-1 (the rifle's own
+    // sight, set for 400 m), its iron sights (to 400 m), the OKP-7, 1P78 and
+    // 1PN58 on the side rail; a bipod (steadier resting, heavier offhand) or a
+    // foregrip; covers (cosmetic), the scope's only on the PSO-1. Its 10- and
+    // 20-round magazines show as loaded (MagazineParts).
+    {"GR_VSS",
+     "q",
+     "rifle",
+     {{"Optic",
+       {{"q", "PSO-1", {"pso-1"}, "\t\tsightRangeMax=0;\n"},
+        {"i", "Iron sights", {}, "\t\tsightRangeMax=400;\n"},
+        {"r", "OKP-7", {"sight_okp-7"}, NoSightRange},
+        {"p", "1P78", {"sight_1p78"}, NoSightRange},
+        {"n", "1PN58", {"sight_1pn58"}, NoSightRange}}},
+      {"Stock", {{"", "VSS (wood)", {"stock_wood"}}, {"x", "AS Val (metal)", {"stock_val"}}}},
+      {"Underbarrel",
+       {{"", "None", {}, "\t\tbipod=0;\n"},
+        {"b", "Bipod", {"bipod", "bipodopen"}, "\t\tbipod=1;\n\t\thandheldSwayCoef=1.15;\n\t\thandheldRecoilCoef=1.1;\n"},
+        {"f", "Foregrip", {"att_ub_foregrip"},
+         "\t\tbipod=0;\n\t\thandheldSwayCoef=0.9;\n\t\thandheldRecoilCoef=0.9;\n"}}},
+      Covers},
+     {},
+     {{"scopecover", "pso-1"}},
+     false,
+     "AK74GrenadeLauncher",
+     "GrenadesMuzzle",
+     {{"i", {GR::SightKind::AK, "vssiron"}},
+      {"r", {GR::SightKind::OKP7, "okp7"}},
+      {"p", {GR::SightKind::Kashtan, "1p78"}},
+      {"n", {GR::SightKind::PN58, "1pn58"}}}},
     // The MP5 (the user's MP-5.blend: the stock ArmA MP5SD6 with Ghost Recon's
     // fixed stock and barrel): the standard barrel or the integrated
     // suppressor (the MP5SD's report and subsonic magazines), the fixed or
@@ -19332,6 +19404,123 @@ bool WriteSuppressedReport(const fs::path& in, const fs::path& out)
     }
     std::ofstream(out, std::ios::binary).write(reinterpret_cast<const char*>(data.data()),
                                                static_cast<std::streamsize>(data.size()));
+    return true;
+}
+
+// The VSS / AS Val's report (Yev 11-30: as quiet as the MP5SD, but its own and
+// punchier) from the MP5SD's shot (16-bit PCM WAV): a heavier 9x39 round and a
+// rifle's gas through a bigger can, so the cough pitched down, a low thump
+// under it, and the bolt's sharp clack as the action cycles a few hundredths
+// of a second later (the loudest thing about a suppressed VSS), driven a
+// little into saturation. False when the file is not a WAV this reads.
+bool WriteVssReport(const fs::path& in, const fs::path& out)
+{
+    if (!fs::exists(in))
+    {
+        return false;
+    }
+    const std::vector<uint8_t> data = ReadFile(in);
+    auto u16 = [&](size_t at) { return static_cast<uint32_t>(data[at] | data[at + 1] << 8); };
+    auto u32 = [&](size_t at) { return u16(at) | u16(at + 2) << 16; };
+    if (data.size() < 44 || std::memcmp(data.data(), "RIFF", 4) != 0 || std::memcmp(data.data() + 8, "WAVE", 4) != 0)
+    {
+        return false;
+    }
+    int channels = 0, bits = 0, rate = 0;
+    size_t samples = 0, length = 0;
+    for (size_t at = 12; at + 8 <= data.size();)
+    {
+        const uint32_t size = u32(at + 4);
+        if (std::memcmp(data.data() + at, "fmt ", 4) == 0 && at + 24 <= data.size())
+        {
+            if (u16(at + 8) != 1)
+            {
+                return false; // not PCM
+            }
+            channels = static_cast<int>(u16(at + 10));
+            rate = static_cast<int>(u32(at + 12));
+            bits = static_cast<int>(u16(at + 22));
+        }
+        else if (std::memcmp(data.data() + at, "data", 4) == 0)
+        {
+            samples = at + 8;
+            length = std::min<size_t>(size, data.size() - samples);
+        }
+        at += 8 + size + (size & 1);
+    }
+    if (bits != 16 || channels < 1 || rate <= 0 || samples == 0)
+    {
+        return false;
+    }
+    std::vector<float> mono(length / (2 * channels));
+    for (size_t i = 0; i < mono.size(); i++)
+    {
+        float sum = 0;
+        for (int c = 0; c < channels; c++)
+        {
+            sum += static_cast<int16_t>(u16(samples + (i * channels + c) * 2)) / 32768.0f;
+        }
+        mono[i] = sum / channels;
+    }
+    if (mono.empty())
+    {
+        return false;
+    }
+    constexpr float Pitch = 0.82f;      // played this fast (lower)
+    constexpr float ThumpHz = 85.0f;    // the low thump: its pitch,
+    constexpr float ThumpLevel = 0.55f; // its share of the peak,
+    constexpr float ThumpFall = 0.028f; // and how fast it dies away
+    constexpr float ClackAt = 0.038f;   // the bolt's clack: when,
+    constexpr float ClackLevel = 0.4f;  // how loud,
+    constexpr float ClackFall = 0.005f; // how short
+    constexpr float Drive = 1.5f;       // into saturation
+    const int count = static_cast<int>(mono.size() / Pitch);
+    std::vector<float> s(count);
+    float peak = 1e-6f;
+    for (int i = 0; i < count; i++)
+    {
+        const float at = i * Pitch;
+        const int a = static_cast<int>(at);
+        const float f = at - a;
+        s[i] = mono[a] * (1 - f) + (a + 1 < static_cast<int>(mono.size()) ? mono[a + 1] : 0) * f;
+        peak = std::max(peak, std::fabs(s[i]));
+    }
+    uint32_t noise = 0x9e3779b9u;
+    float last = 0;
+    for (int i = 0; i < count; i++)
+    {
+        const float t = static_cast<float>(i) / rate;
+        const float attack = std::min(1.0f, t / 0.0015f); // (no click)
+        s[i] += peak * ThumpLevel * attack * std::exp(-t / ThumpFall) * std::sin(2 * 3.14159265f * ThumpHz * t);
+        if (t >= ClackAt)
+        {
+            noise = noise * 1664525u + 1013904223u;
+            const float white = static_cast<float>(noise >> 8) / 8388608.0f - 1.0f;
+            const float bright = white - last; // (high-passed: a metallic snap)
+            last = white;
+            s[i] += peak * ClackLevel * std::exp(-(t - ClackAt) / ClackFall) * bright;
+        }
+        s[i] = std::tanh(Drive * s[i] / peak);
+    }
+    float top = 1e-6f;
+    for (float x : s)
+    {
+        top = std::max(top, std::fabs(x));
+    }
+    fs::create_directories(out.parent_path());
+    std::ofstream o(out, std::ios::binary);
+    auto w32 = [&o](uint32_t x) { o.write(reinterpret_cast<const char*>(&x), 4); };
+    auto w16 = [&o](uint16_t x) { o.write(reinterpret_cast<const char*>(&x), 2); };
+    o.write("RIFF", 4);
+    w32(36 + count * 2);
+    o.write("WAVEfmt ", 8);
+    w32(16), w16(1), w16(1), w32(rate), w32(rate * 2), w16(2), w16(16);
+    o.write("data", 4);
+    w32(count * 2);
+    for (float x : s)
+    {
+        w16(static_cast<uint16_t>(static_cast<int16_t>(x / top * 30000)));
+    }
     return true;
 }
 
@@ -24249,8 +24438,25 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
         else if (baseHasModes && !fire.empty())
         {
             std::vector<std::string> names;
-            for (const auto& f : fire)
+            // the VSS / AS Val: single shots and full auto only, at its own
+            // rate, its SP-6 rounds and its own report (VssRate, WriteVssReport)
+            const bool vss = std::string(plan.className) == "GR_VSS";
+            const bool vssReport =
+                vss && WriteVssReport(staging / "s" / "w_smp5_ss.wav", staging / "s" / "vss_report.wav");
+            for (auto f : fire)
             {
+                if (vss)
+                {
+                    if (!f.fullAuto && f.rounds > 1)
+                    {
+                        continue; // (no burst)
+                    }
+                    f.rateOfFire = VssRate;
+                    if (vssReport)
+                    {
+                        f.sound = "{\"\\gr\\s\\vss_report.wav\",1,1}";
+                    }
+                }
                 std::string mode = f.fullAuto ? "FullAuto" : f.rounds > 1 ? "Burst" : "Single";
                 std::string label = plan.displayName;
                 label += f.fullAuto ? " (auto)" : f.rounds > 1 ? " (burst)" : "";
@@ -24271,6 +24477,18 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                 auto values = modeValues(f, label, true);
                 values.push_back({"burst", f.fullAuto ? "1" : std::to_string(f.rounds)});
                 values.push_back({"autoFire", f.fullAuto ? "1" : "0"});
+                if (vss)
+                {
+                    // (a shot's report each round, at its rate: not looped)
+                    for (auto& [key, value] : values)
+                    {
+                        if (key == "soundContinuous")
+                        {
+                            value = "0";
+                        }
+                    }
+                    values.push_back({"ammo", std::string("\"") + (f.fullAuto ? VssAmmoAuto : VssAmmoSingle) + "\""});
+                }
                 cfg << "\t\tclass " << cls << "\n\t\t{\n";
                 WriteBody(cfg, body, values, "\t\t\t");
                 cfg << "\t\t};\n";
@@ -24431,6 +24649,13 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
                    "\t\tshortNameMagazine=\"30-Rnd 7.62x39 Subsonic Mag\";\n"
                 << AkmSubsonicLines << "\t};\n";
         }
+        if (std::string(plan.className) == "GR_VSS")
+        {
+            // the VSS's own 10-round magazine (the AS Val's 20 the weapon's)
+            cfg << "\tclass " << VssMagazine10 << ": " << plan.className << "\n\t{\n\t\tscopeWeapon=0;\n\t\tscopeMagazine=2;\n"
+                << "\t\tdisplayNameMagazine=\"10-Rnd 9x39 Mag\";\n\t\tshortNameMagazine=\"10-Rnd 9x39 Mag\";\n"
+                << "\t\tcount=10;\n\t};\n";
+        }
         converted++;
         std::cout << "  " << plan.gun << " -> " << plan.className << " (" << qob.filename().string() << ")"
                   << std::endl;
@@ -24525,6 +24750,19 @@ std::string BuildWeapons(const fs::path& grDir, const fs::path& cwaDir, const fs
     else
     {
         attachmentMenu += ammoHead + arming + "};\n";
+    }
+    // the VSS's SP-6 rounds (VssAmmoConfig), after BulletSingle (declared with
+    // the MasterKey's buckshot, or here)
+    {
+        const std::string single = "\tclass BulletSingle: Default\n\t{\n\t};\n";
+        if (const size_t at = attachmentMenu.find(single); at != std::string::npos)
+        {
+            attachmentMenu.insert(at + single.size(), VssAmmoConfig);
+        }
+        else if (const size_t head = attachmentMenu.find(ammoHead); head != std::string::npos)
+        {
+            attachmentMenu.insert(head + ammoHead.size(), single + VssAmmoConfig);
+        }
     }
     cfg << attachmentMenu;
     cfg << "class CfgGRBullets\n{\n\tcrack[]={" << QuotedList(WriteCrackSounds(staging / "s")) << "};\n"
