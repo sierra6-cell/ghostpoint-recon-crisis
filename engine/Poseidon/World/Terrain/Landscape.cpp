@@ -1,6 +1,7 @@
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
+#include <Poseidon/World/Season.hpp>
 #include <Poseidon/World/Scene/Camera/Camera.hpp>
 #include <Poseidon/Graphics/Core/TLVertex.hpp>
 #include <Poseidon/World/World.hpp>
@@ -575,7 +576,8 @@ void Weather::MoveClouds(float deltaT)
         _rainDensity += delta;
         saturate(_rainDensity, 0, 1);
         const float thold = 0.4;
-        if (maxRain >= thold)
+        // (winter: snow, and a snowstorm brings no thunder)
+        if (maxRain >= thold && !Poseidon::Season().snowPrecip)
         {
             // there is a chance of thunderbolt
             float thunderBoltDensity = (maxRain - thold) * (1 / (1 - thold));
@@ -653,11 +655,15 @@ void Weather::MoveClouds(float deltaT)
 
     {
         // night and weather visibility
-        float rainVisibility = (1 - _rainDensity) * TACTICAL_VISIBILITY + 350 * _rainDensity;
+        // (snow hides more than rain: a heavy snowstorm down to about 150 m; the
+        // season's own fog, fall mornings and the snowstorm's, on top of the set fog)
+        const Poseidon::SeasonState& season = Poseidon::Season();
+        const float precipFar = season.snowPrecip ? 150.0f : 350.0f;
+        float rainVisibility = (1 - _rainDensity) * TACTICAL_VISIBILITY + precipFar * _rainDensity;
         // night: very limited visibility
         const LightSun* sun = GLOB_SCENE->MainLight();
         float nightVisibility = sun->GetDiffuse().R() * 4;
-        float fogVisibility = 1.0f - _fogSet * 0.95f;
+        float fogVisibility = 1.0f - floatMax(_fogSet, season.fogBoost) * 0.95f;
         saturate(nightVisibility, 0.75f, 1);
 
         float noFogVisibility = rainVisibility * nightVisibility;
@@ -688,6 +694,12 @@ void Weather::MoveClouds(float deltaT)
         _windSpeed[0] += GRandGen.PlusMinus(0, 1);
         _windSpeed[2] += GRandGen.PlusMinus(0, 1);
         float maxWind = _overcastSetClouds * 4 + 1;
+        // (a snowstorm: a strong wind driving the snow)
+        const Poseidon::SeasonState& season = Poseidon::Season();
+        if (season.snowPrecip && _rainDensity > 0.5f)
+        {
+            maxWind *= 1 + 1.6f * (_rainDensity - 0.5f) * 2;
+        }
         saturate(_windSpeed[0], -maxWind, +maxWind);
         saturate(_windSpeed[2], -maxWind, +maxWind);
 

@@ -1,3 +1,4 @@
+#include <Poseidon/World/Season.hpp>
 #include <SDL3/SDL_scancode.h>
 
 #include <Poseidon/Core/Application.hpp>
@@ -334,7 +335,10 @@ void World::DrawScreenRain(Object* camInsideVehicle)
     const bool underSea = cam && GLandscape && cam->Position().Y() < GLandscape->GetSeaLevel();
     if (underSea)
         glassWet = eyeWet = 0;
-    const float rain = GLandscape && !underSea ? std::clamp(GLandscape->GetRainDensity(), 0.0f, 1.0f) : 0.0f;
+    // (snow: no drops on the glass or the goggles)
+    const float rain = GLandscape && !underSea && !Poseidon::Season().snowPrecip
+                           ? std::clamp(GLandscape->GetRainDensity(), 0.0f, 1.0f)
+                           : 0.0f;
     const bool firstPerson = cam && camInsideVehicle && (_camType == CamInternal || _camType == CamGunner) &&
                              !_showMap && !_cameraEffect;
     // (a soldier sitting in a vehicle, in its cargo or an open seat: no drops on

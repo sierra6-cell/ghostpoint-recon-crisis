@@ -1095,6 +1095,10 @@ class EngineGL33 : public Engine
     void LoadPSConstants(const float in[kPSConstantFloats]);
     void UploadVSHot(const float hot[24]);
     void SetSectionHeat(float factor) override;
+    // the season's per-object constant (PS c6, the grass shader's grassCoef2 slot):
+    // {kind of tree, its own number, snow it takes, 1}; uploaded when it changes
+    float _seasonObjSent[4] = {-1, -1, -1, -1};
+    void UploadSeasonObject(const float v[4]);
     void UploadVSMaterialConstants(const Poseidon::TLMaterial& mat, bool sunEnabled);
     void UploadVSLights(const LightList& lights, const Poseidon::TLMaterial& mat, float nightEffect);
     void InvalidateMaterialCache();

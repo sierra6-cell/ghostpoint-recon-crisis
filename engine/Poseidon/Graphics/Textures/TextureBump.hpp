@@ -52,6 +52,7 @@ enum ThermalClass : int
     kThermalSheet = 7,    // tin and sheet-metal roofs: hot in sun, very cold at night
     kThermalGround = 8,   // terrain: told apart by its colour in the shader
     kThermalCloth = 9,    // tents, nets, canvas: near the air's
+    kNeedles = 16,        // added to foliage: a conifer's needles (green all winter; the shaders' GpNeedles)
 };
 int ThermalClassForTexture(std::string_view textureName, bool hasAlpha);
 

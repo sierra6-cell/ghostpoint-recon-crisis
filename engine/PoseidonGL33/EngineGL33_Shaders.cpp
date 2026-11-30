@@ -18,6 +18,7 @@
 
 #include <SDL3/SDL.h>
 
+#include <Poseidon/World/Season.hpp>
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -157,6 +158,8 @@ layout(std140) uniform SkyConstants {
     mat4 skySsrVP;
     vec4 skySsr;
     vec4 skySsrZ;
+    vec4 skySeason;
+    vec4 skySeason2;
 };
 uniform sampler2D terrHeight;    // unit 9
 uniform sampler2DArray oceanTex; // unit 12
@@ -756,6 +759,105 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     }
     return col;
 }
+// The surface's class (its texture's thermal class, TextureBump.hpp), and
+// whether it is a conifer's needles (16 added for those)
+int GpClsRaw() { return int(floor(bumpCtl.y * 0.5 + 0.01)); }
+int GpCls() { int c = GpClsRaw(); return c >= 16 ? c - 16 : c; }
+bool GpNeedles() { return GpClsRaw() >= 16; }
+// Seasons (Season.hpp: skySeason, skySeason2; what is drawn: seasonObj).
+// A colour of the same brightness as c, of the hue of t
+vec3 GpRetint(vec3 c, vec3 t) {
+    const vec3 W = vec3(0.30, 0.59, 0.11);
+    return t * (dot(c, W) / max(dot(t, W), 0.02));
+}
+// how green a texel is (leaves and grass against twigs, bark and soil)
+float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.b)); }
+// Leaves through the year: fresh in spring, turning in the fall (by the kind of
+// tree, and each tree at its own pace), then falling leaf by leaf (twigs and
+// branches stay). False: this texel's leaf has fallen.
+bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
+    if (skySeason2.w < 0.5 || thermal.y > 0.5 || cls != 5) return true;
+    int kind = int(seasonObj.x + 0.5);
+    if (GpNeedles() || kind == 1) return true;
+    if (kind == 0) kind = 5;
+    float own = seasonObj.y;
+    float leafy = GpGreenness(c);
+    if (leafy <= 0.0) return true;
+    // (each leaf a cell of the texture, its own number)
+    vec2 cell = floor(uv * 48.0);
+    float v = gpHash(cell + 0.37);
+    // falling: the trees bare at their own pace, each leaf in turn
+    float loss = clamp(skySeason.y * 1.2 - 0.1 + (own - 0.5) * 0.3, 0.0, 1.0);
+    if (leafy > 0.35 && v < loss * 1.02) return false;
+    // turning
+    float a = clamp(skySeason.x * 1.35 - own * 0.35, 0.0, 1.0);
+    if (a > 0.0) {
+        vec3 yellow = vec3(0.80, 0.66, 0.16), golden = vec3(0.86, 0.55, 0.12), orange = vec3(0.84, 0.38, 0.08);
+        vec3 red = vec3(0.64, 0.15, 0.07), brown = vec3(0.45, 0.30, 0.14), russet = vec3(0.56, 0.33, 0.12);
+        float w = gpHash(cell + 5.1);
+        vec3 t;
+        if (kind == 2) t = mix(yellow, golden, w);
+        else if (kind == 3) t = mix(brown, russet, w);
+        else if (kind == 4) t = mix(orange, red, w * 0.7);
+        else if (kind == 6) t = mix(red, brown, w);
+        else t = own < 0.4 ? mix(yellow, golden, w) : own < 0.75 ? mix(orange, brown, w) : mix(red, orange, w);
+        // (some leaves turn before the rest; the last ones on the tree are brown)
+        float aLeaf = clamp(a * 1.4 - (1.0 - w) * 0.4, 0.0, 1.0);
+        t = mix(t, brown, skySeason.y * 0.6);
+        c = mix(c, GpRetint(c, t) * 1.08, aLeaf * leafy);
+    }
+    // spring: fresh, light green
+    if (skySeason2.x > 0.0)
+        c = mix(c, GpRetint(c, vec3(0.42, 0.78, 0.22)) * 1.1, skySeason2.x * leafy * 0.6);
+    return true;
+}
+// grass and green ground through the year: browning in the fall, fresh in spring
+vec3 GpSeasonGrass(vec3 c, int cls) {
+    if (skySeason2.w < 0.5 || thermal.y > 0.5 || (cls != 4 && cls != 8 && cls != 0)) return c;
+    float g = GpGreenness(c);
+    if (g <= 0.0) return c;
+    float k = cls == 4 ? 0.6 : cls == 8 ? 0.45 : 0.25;
+    c = mix(c, GpRetint(c, vec3(0.64, 0.56, 0.32)), skySeason2.y * k * g);
+    if (skySeason2.x > 0.0) c = mix(c, GpRetint(c, vec3(0.42, 0.74, 0.24)), skySeason2.x * 0.35 * g);
+    return c;
+}
+// How much snow lies here 0..1: on what faces up, the more snow the steeper
+// the slope it holds on (thin snow only on the flat, deep snow to about 60
+// degrees); patchy while it is thin; not under roofs (the rain's cover map),
+// thinner under trees; not on men or vehicles (seasonObj.z), nor glass or sea
+float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum) {
+    float S = skySeason.z;
+    if (skySeason2.w < 0.5 || S <= 0.002 || thermal.y > 0.5 || bumpCtl.z > 2.5 || seasonObj.z <= 0.0) return 0.0;
+    vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
+    if (wp.y < skyCam.w + 0.15) return 0.0; // (the sea and the wet sand)
+    float dist = length(p);
+    float nz = gpNoise(wp.xz * 0.35) * 0.6 + gpNoise(wp.xz * 2.7 + 3.0) * 0.4; // 0..1
+    float up = mix(nGeo.y, nrm.y, 0.4);
+    // (needles and leaves: clumps on the branches' tops)
+    if (cls == 5) {
+        float clump = smoothstep(0.35, 0.75, gpNoise(wp.xz * 6.0 + wp.y * 3.0));
+        return smoothstep(0.1, 0.6, nGeo.y) * clump * smoothstep(0.05, 0.5, S) * 0.85 * seasonObj.z;
+    }
+    float thr = mix(0.94, 0.48, S);
+    float slope = smoothstep(thr - 0.05, thr + 0.07, up + (nz - 0.5) * 0.14);
+    // (thin: in patches, the texture's dark hollows first; deep: all over)
+    float depth = smoothstep(0.0, 0.3, S * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
+    float cov = slope * depth;
+    if (cov <= 0.0) return 0.0;
+    // (under a roof none; under a tree's crown, thinner)
+    float occ;
+    float expo = GpRainExposure(p + nGeo * 0.05, dist < 25.0, occ);
+    cov *= ground || cls == 8 || cls == 4 ? mix(0.3, 1.0, expo) : expo;
+    // (melting: greyer, broken up, the dark ground coming through)
+    if (skySeason2.z > 0.0) cov *= 1.0 - skySeason2.z * smoothstep(0.55, 0.85, nz + 0.3 * (1.0 - S));
+    return clamp(cov * seasonObj.z, 0.0, 1.0);
+}
+// the snow's own colour (a cold white; greyer and wetter as it melts), with the
+// texture's grain faintly through it
+vec3 GpSnowColour(vec3 tex, vec3 p) {
+    vec3 sn = vec3(0.90, 0.92, 0.96) * (0.93 + 0.14 * dot(tex, vec3(0.30, 0.59, 0.11)));
+    return mix(sn, sn * vec3(0.78, 0.79, 0.80), skySeason2.z * 0.6);
+}
 )"
 
 // The sky's colour, shared by the sky itself and the distant fog so the two
@@ -785,6 +887,8 @@ layout(std140) uniform SkyConstants {
     mat4 skySsrVP;  // reflections: camera-relative world (now) to last frame's clip space
     vec4 skySsr;    // 1 = the sea's reflections on, 1 = puddles' on, 0, 0
     vec4 skySsrZ;   // last frame's projection: A, B, W2, W3 (depth back to view distance)
+    vec4 skySeason; // the season (Season.hpp): leaves turned, leaves fallen, snow lying, snow falling now
+    vec4 skySeason2;// fresh spring green, grass browned, the snow melting, 1 = seasons on
 };
 // How warm a surface looks through the FLIR (0..1, white hot) with no heat
 // of its own: from what it is made of (its texture's ThermalClass; the
@@ -1308,7 +1412,7 @@ layout(std140) uniform PSConstants {
     vec4 constColor; // c3: per-object IsColored tint (white = no-op)
     vec4 _pad4;
     vec4 _pad5;
-    vec4 _pad6;
+    vec4 seasonObj;   // c6: the season: kind of tree, its own number, snow it takes, 1 (grassCoef2 in PSGrass)
     vec4 rgbEyeCoef;  // c7
     mat4 cascadeVP[4]; // c8-c23: per-cascade light view-projection
     vec4 cascadeSplits;// c24: per-tier select distance (omni: radius; frustum: far eye-depth)
@@ -1505,7 +1609,18 @@ void main() {
     }
     // made-up fine relief for asphalt and bare ground (near by, facing up)
     if (thermal.y < 0.5 && (dot(vSunCol, vSunCol) > 0.0 || skyRain.x > 0.02 || ll.lightCount.x > 0.5))
-        nrm = GpMicroRelief(nrm, vWorldRel, max(length(bumpSx), length(bumpSy)), int(floor(bumpCtl.y * 0.5 + 0.01)));
+        nrm = GpMicroRelief(nrm, vWorldRel, max(length(bumpSx), length(bumpSy)), GpCls());
+    // the season: the leaves' colour or their fall, the grass browning; snow
+    // lying on what faces up (smoothing the relief under it)
+    vec4 t0s = texture(tex0, vUV0);
+    float snowCov = 0.0;
+    if (skySeason2.w > 0.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0) {
+        if (!GpSeasonFoliage(t0s.rgb, vUV0, GpCls())) discard;
+        t0s.rgb = GpSeasonGrass(t0s.rgb, GpCls());
+        snowCov = GpSnowCover(vWorldRel, normalize(vNormal), nrm, GpCls(), bumpCtl.w > 0.0 && bumpCtl.w < 100.0,
+                              dot(t0s.rgb, vec3(0.30, 0.59, 0.11)));
+        if (snowCov > 0.0) nrm = normalize(mix(nrm, normalize(vNormal), snowCov * 0.75));
+    }
     // the sky's light comes from above: relief tilted up catches more of it,
     // so it shows in shade and under head-on sun too (flat surfaces: x1)
     float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
@@ -1518,18 +1633,21 @@ void main() {
     // accumulator pass) is idempotent.  Removing the late-test forcing
     // lets early-Z and hierarchical-Z work — meaningful perf win on
     // opaque-heavy scenes.
-    vec4 r0 = lc * texture(tex0, vUV0);
+    vec4 r0 = lc * t0s;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     if (((bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0) || (bumpCtl.z > 4.5 && GpOffSeaLevel(vWorldRel))) && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m; or the sea floor)
+    if (snowCov > 0.0) r0.rgb = mix(r0.rgb, lc.rgb * constColor.rgb * GpSnowColour(t0s.rgb, vWorldRel), snowCov);
     r0.rgb += vSpecColor.rgb * sunVis;
     // rain: wet where it falls (not the sea, glass, the FLIR, the pre-transformed queue)
     vec3 faceN = vec3(0.0);
+    vec3 preWet = r0.rgb;
     if (thermal.y < 0.5 && bumpCtl.z < 2.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0)
-        r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), faceN, nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)),
+        r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), faceN, nrm, sunVis, GpCls(),
                        bumpCtl.w > 0.0 && bumpCtl.w < 100.0);
+    if (snowCov > 0.0) r0.rgb = mix(r0.rgb, preWet, snowCov * 0.85); // (snow isn't wet and glossy)
     if ((GP_WETCUT & 33554432) != 0 && thermal.y < 0.5 && bumpCtl.z < 2.5)
-        r0.rgb = GpReliefDbg(r0.rgb, int(floor(bumpCtl.y * 0.5 + 0.01)), false);
+        r0.rgb = GpReliefDbg(r0.rgb, GpCls(), false);
     // metal on guns: a sun glint and a sheen of the sky at grazing angles,
     // only where the texture is dark and grey (blued or parkerised steel,
     // black finish), not wood, paint or cloth; glass glints all over
@@ -1631,7 +1749,7 @@ void main() {
         // texture showing through a little
         float l = dot(r0.rgb, vec3(0.30, 0.59, 0.11));
         if (skyTherm2.w > 0.5)
-            l = GpThermal(int(floor(bumpCtl.y * 0.5 + 0.01)), texture(tex0, vUV0).rgb, textureLod(tex0, vUV0, 4.0).rgb,
+            l = GpThermal(GpCls(), texture(tex0, vUV0).rgb, textureLod(tex0, vUV0, 4.0).rgb,
                           max(0.0, dot(nrm, normalize(vToSun))) * sunVis * skyToSun.w, bumpCtl.z);
         if (thermal.x > 0.0 || vSpecColor.a > 0.0) {
             // (warmer where the sun falls on it; a section's own warmth, a
@@ -1667,7 +1785,7 @@ layout(std140) uniform PSConstants {
     vec4 constColor; // c3: per-object IsColored tint (white = no-op)
     vec4 _pad4;
     vec4 _pad5;
-    vec4 _pad6;
+    vec4 seasonObj;   // c6: the season (see PSNormal)
     vec4 rgbEyeCoef;
     mat4 cascadeVP[4]; // c8-c23: per-cascade light view-projection
     vec4 cascadeSplits;// c24: per-tier select distance (omni: radius; frustum: far eye-depth)
@@ -1893,27 +2011,39 @@ void main() {
     }
     // made-up fine relief for asphalt and bare ground (near by, facing up)
     if (thermal.y < 0.5 && (dot(vSunCol, vSunCol) > 0.0 || skyRain.x > 0.02 || ll.lightCount.x > 0.5))
-        nrm = GpMicroRelief(nrm, vWorldRel, max(length(bumpSx), length(bumpSy)), int(floor(bumpCtl.y * 0.5 + 0.01)));
+        nrm = GpMicroRelief(nrm, vWorldRel, max(length(bumpSx), length(bumpSy)), GpCls());
+    // the season (as PSNormal): the ground's grass browning, snow lying
+    vec4 t0 = texture(tex0, vUV0);
+    float snowCov = 0.0;
+    if (skySeason2.w > 0.5 && !underSea && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0 && bumpCtl.z < 4.5) {
+        if (!GpSeasonFoliage(t0.rgb, vUV0, GpCls())) discard;
+        t0.rgb = GpSeasonGrass(t0.rgb, GpCls() == 0 ? 8 : GpCls());
+        snowCov = GpSnowCover(vWorldRel, normalize(vNormal), nrm, GpCls(), true, dot(t0.rgb, vec3(0.30, 0.59, 0.11)));
+        if (snowCov > 0.0) nrm = normalize(mix(nrm, normalize(vNormal), snowCov * 0.75));
+    }
     // the sky's light comes from above: relief tilted up catches more of it,
     // so it shows in shade and under head-on sun too (flat surfaces: x1)
     float skyTilt = (0.7 + 0.3 * nrm.y) / max(0.7 + 0.3 * normalize(vNormal).y, 0.1);
     vec3 local = dot(vLocalTint, vLocalTint) > 0.0 ? LocalLighting(vWorldRel, nrm) * vLocalTint : vec3(0.0);
     vec4 lc = vec4(clamp(vColor.rgb * skyTilt + vSunCol * (max(0.0, dot(nrm, normalize(vToSun))) * sunVis) + local, 0.0, 1.0), vColor.a);
     // No gl_FragDepth — see PSNormal.
-    vec4 t0 = texture(tex0, vUV0);
     vec4 t1 = texture(tex1, vUV1);
     vec4 r0 = lc * t0;
     r0 *= constColor; // per-object IsColored tint (opacity + fade); white = no-op
     r0.rgb *= ((GP_WETCUT & 2097152) != 0 && underSea) ? 1.0 : t1.a * 2.0; // (test: no detail texture on the sea floor)
     if (bumpCtl.z < 0.5 && bumpCtl.w > 0.0 && bumpCtl.w < 100.0 && skyCam.z > 0.5 && thermal.y < 0.5 && dot(vWorldRel, vWorldRel) > 0.0)
         r0.rgb = GpShoreGround(r0.rgb, lc.rgb * constColor.rgb * t1.a * 2.0, vWorldRel, textureLod(tex0, vUV0, 16.0).rgb); // (ground textures: relief fades by 60 m)
+    if (snowCov > 0.0)
+        r0.rgb = mix(r0.rgb, lc.rgb * constColor.rgb * GpSnowColour(t0.rgb, vWorldRel) * mix(1.0, t1.a * 2.0, 0.25), snowCov);
     r0.rgb += vSpecColor.rgb * sunVis; // (its alpha: the FLIR's hot spots)
     // rain: wet ground where it falls (not the sea)
     vec3 faceN = vec3(0.0);
+    vec3 preWet = r0.rgb;
     if (thermal.y < 0.5 && bumpCtl.z < 2.5 && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0)
-        r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), faceN, nrm, sunVis, int(floor(bumpCtl.y * 0.5 + 0.01)), true);
+        r0.rgb = GpWet(r0.rgb, vWorldRel, normalize(vNormal), faceN, nrm, sunVis, GpCls(), true);
+    if (snowCov > 0.0) r0.rgb = mix(r0.rgb, preWet, snowCov * 0.85); // (snow isn't wet and glossy)
     if ((GP_WETCUT & 33554432) != 0 && thermal.y < 0.5 && bumpCtl.z < 2.5)
-        r0.rgb = GpReliefDbg(r0.rgb, int(floor(bumpCtl.y * 0.5 + 0.01)), true);
+        r0.rgb = GpReliefDbg(r0.rgb, GpCls(), true);
     if (bumpCtl.z > 4.5) {
         // (near the camera the waves' own grid draws the sea: the stock sea's surface is left out there)
         bool grid = vNormal.z > 0.5;
@@ -1953,7 +2083,7 @@ void main() {
         // FLIR (as PSNormal)
         float l = dot(r0.rgb, vec3(0.30, 0.59, 0.11));
         if (skyTherm2.w > 0.5)
-            l = GpThermal(int(floor(bumpCtl.y * 0.5 + 0.01)), texture(tex0, vUV0).rgb, textureLod(tex0, vUV0, 4.0).rgb,
+            l = GpThermal(GpCls(), texture(tex0, vUV0).rgb, textureLod(tex0, vUV0, 4.0).rgb,
                           max(0.0, dot(nrm, normalize(vToSun))) * sunVis * skyToSun.w, bumpCtl.z);
         if (thermal.x > 0.0 || vSpecColor.a > 0.0) {
             // (warmer where the sun falls on it; a section's own warmth, a
@@ -2529,6 +2659,10 @@ struct GpRainState
 
 void GpUpdateWetness(float rain, float sunNow, float gameTime)
 {
+    const Poseidon::SeasonState& season = Poseidon::Season();
+    // (the season's wet spells keep the puddles; melting snow fills them)
+    const float hold = 1.0f - 0.97f * season.persistPuddles;
+    const float meltWater = season.melt * std::min(1.0f, season.snow * 2.0f + 0.3f);
     static const bool off = std::getenv("GHOSTPOINT_NO_WET") != nullptr;
     static float forceWet = -1, forcePuddles = -1;
     static const bool forced = [] {
@@ -2567,8 +2701,10 @@ void GpUpdateWetness(float rain, float sunNow, float gameTime)
     // up with whatever rain has arrived, rather than starting to wet from dry)
     if (startTime >= 0 && gameTime - startTime < 120.0f)
     {
-        const float wetNow = g.rainNow > 0.1f ? std::min(1.0f, g.rainNow * 1.6f) : 0.0f;
-        const float puddlesNow = std::clamp((g.rainNow - 0.2f) * 1.4f, 0.0f, 1.0f);
+        // (a wet spell's puddles, or melting snow's, already standing)
+        const float wetNow = std::max(g.rainNow > 0.1f ? std::min(1.0f, g.rainNow * 1.6f) : 0.0f, meltWater);
+        const float puddlesNow = std::max(std::clamp((g.rainNow - 0.2f) * 1.4f, 0.0f, 1.0f),
+                                          std::max(meltWater * 0.9f, season.persistPuddles * 0.6f));
         if (dt < 0 || dt > 600)
             g.wet = g.puddles = 0;
         g.wet = std::max(g.wet, wetNow);
@@ -2576,16 +2712,18 @@ void GpUpdateWetness(float rain, float sunNow, float gameTime)
         g.walls = std::max(g.walls, g.wet);
         return;
     }
-    const float wetTarget = std::min(1.0f, g.rainNow * 1.6f);
+    const float wetTarget = std::min(1.0f, std::max(g.rainNow * 1.6f, meltWater * 1.2f));
     if (g.rainNow > 0.05f && g.wet < wetTarget)
         g.wet = std::min(wetTarget, g.wet + dt * (0.3f + g.rainNow) / 120.0f);
-    else if (g.rainNow < 0.05f)
-        g.wet = std::max(0.0f, g.wet - dt * (1.0f + 2.0f * sunNow) / 600.0f);
-    const float puddleTarget = std::clamp((g.rainNow - 0.25f) * 1.4f, 0.0f, 1.0f);
+    else if (meltWater > 0.05f && g.wet < wetTarget)
+        g.wet = std::min(wetTarget, g.wet + dt * meltWater / 300.0f);
+    else if (g.rainNow < 0.05f && g.wet > wetTarget)
+        g.wet = std::max(wetTarget, g.wet - dt * (1.0f + 2.0f * sunNow) * std::max(hold, 0.25f) / 600.0f);
+    const float puddleTarget = std::max(std::clamp((g.rainNow - 0.25f) * 1.4f, 0.0f, 1.0f), meltWater * 0.9f);
     if (g.puddles < puddleTarget)
-        g.puddles = std::min(puddleTarget, g.puddles + dt * g.rainNow / 300.0f);
+        g.puddles = std::min(puddleTarget, g.puddles + dt * std::max(g.rainNow, meltWater * 0.5f) / 300.0f);
     else if (g.rainNow < 0.2f)
-        g.puddles = std::max(0.0f, g.puddles - dt * (1.0f + sunNow) / 1800.0f);
+        g.puddles = std::max(puddleTarget, g.puddles - dt * (1.0f + sunNow) * hold / 1800.0f);
     if (g.wet >= g.walls)
         g.walls = g.wet;
     else
@@ -2597,7 +2735,8 @@ namespace Poseidon
 {
 bool GpRainWanted()
 {
-    return s_gpRain.wet > 0.001f || s_gpRain.puddles > 0.001f || s_gpRain.rainNow > 0.001f;
+    return s_gpRain.wet > 0.001f || s_gpRain.puddles > 0.001f || s_gpRain.rainNow > 0.001f ||
+           Poseidon::Season().snow > 0.001f || Poseidon::Season().snowing > 0.001f;
 }
 
 void GpRainFallDirection(float out3[3])
@@ -2837,7 +2976,7 @@ void EngineGL33::InitVertexShaders()
 
     // the sky's constants (binding 3): all zero = the plain distance fog
     {
-        const float zero[96] = {};
+        const float zero[104] = {};
         glGenBuffers(1, &s_skyUBO);
         glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
         glBufferData(GL_UNIFORM_BUFFER, sizeof(zero), zero, GL_DYNAMIC_DRAW);
@@ -5080,7 +5219,16 @@ bool EngineGL33::DrawSkyBackground()
             glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
             glBufferSubData(GL_UNIFORM_BUFFER, 40 * sizeof(float), sizeof(therm), therm);
             // (rain: how wet the world is; the cover map's flag goes off when it was not drawn lately)
-            GpUpdateWetness(wet, sunNow, Glob.time.toFloat());
+            Poseidon::UpdateSeason(wet, sunNow, overcast, Glob.time.toFloat());
+            const Poseidon::SeasonState& season = Poseidon::Season();
+            // (snow falling: no rain wetting; the season's state for the shaders)
+            GpUpdateWetness(season.snowPrecip ? 0.0f : wet, sunNow, Glob.time.toFloat());
+            {
+                const float seasonUbo[8] = {season.autumn, season.leafLoss, season.snow, season.snowing,
+                                            season.springGreen, season.grassDry, season.melt, season.on ? 1.0f : 0.0f};
+                glBindBuffer(GL_UNIFORM_BUFFER, s_skyUBO);
+                glBufferSubData(GL_UNIFORM_BUFFER, 96 * sizeof(float), sizeof(seasonUbo), seasonUbo);
+            }
             const uint32_t frameNow = GetFrameCounter();
             if (s_gpRain.coverOn && frameNow - s_gpRain.coverFrame > 2)
                 Poseidon::GpSetRainCover(nullptr, 0, false);

@@ -53,6 +53,7 @@ uniform vec4 uSunDif;
 uniform vec4 uAmb;
 uniform vec4 uFog;      // start, 1/range, enabled
 uniform vec4 uLocal;    // x: local lights' scale
+uniform vec4 uSnow;     // x: 1 = snow (flakes drifting, not drops), y: their flutter (m)
 layout(std140) uniform LocalLights {
     vec4 _llPad[33];
     vec4 lightCount;
@@ -135,6 +136,13 @@ void main() {
     vec3 vel = uFall.xyz * (0.85 + 0.3 * u16hi(h2));
     // where it is: anchored in the world, falling, wrapped round the camera
     vec3 w = vec3(u16(h1), u16hi(h1), u16(h2)) * box + vel * uCam.w;
+    // (a snowflake flutters: round and round as it drifts down)
+    if (uSnow.x > 0.5) {
+        float ph = 6.2832 * u16(h3 >> 3u), f = 0.6 + 0.9 * u16hi(h3);
+        vec3 fl = vec3(sin(uCam.w * f + ph), 0.3 * sin(uCam.w * f * 1.7 + ph), cos(uCam.w * f * 0.8 + ph)) * uSnow.y;
+        w += fl;
+        vel += vec3(cos(uCam.w * f + ph), 0.0, -sin(uCam.w * f * 0.8 + ph)) * uSnow.y * f;
+    }
     vec3 inBox = mod(w - uCam.xyz - uCentre.xyz + box * 0.5, box) - box * 0.5;
     vec3 rel = inBox + uCentre.xyz;
     float dist = length(rel);
@@ -165,14 +173,14 @@ void main() {
     vec3 v = vel - uCamVel.xyz;
     float sp = length(v);
     vec3 axis = sp > 0.01 ? v / sp : vec3(0.0, -1.0, 0.0);
-    float len = clamp(sp * uLayer.w, 0.1, 1.6);
+    float len = uSnow.x > 0.5 ? clamp(sp * uLayer.w, 0.012, 0.6) : clamp(sp * uLayer.w, 0.1, 1.6);
     vec3 e = rel / max(dist, 1e-3);
     vec3 side = cross(axis, e);
     float sl = length(side);
     side = sl > 1e-3 ? side / sl : normalize(cross(vec3(0.0, 0.0, 1.0), e) + vec3(1e-4, 0.0, 0.0));
     // a millimetre or two wide, or a pixel, when it is fainter for it
-    float width = max(0.0012, uLayer.z * dist * 1.1);
-    float cover = clamp(0.0032 / width, 0.22, 1.0);
+    float width = max(uSnow.x > 0.5 ? 0.008 + 0.006 * u16(h2 >> 5u) : 0.0012, uLayer.z * dist * 1.1);
+    float cover = clamp((uSnow.x > 0.5 ? 0.012 : 0.0032) / width, 0.22, 1.0);
     vec3 p = rel - axis * (len * aCorner.y) + side * (width * 0.5 * aCorner.x);
 
     // the sky's light, the sun's (bright looking into it), the lamps'
@@ -180,6 +188,8 @@ void main() {
     float intoSun = pow(max(dot(e, toSun), 0.0), 6.0);
     // (a lamp's own box: only its light, the sky's rain is the camera's boxes')
     vec3 col = uCentre.w > 0.5 ? vec3(0.0) : uAmb.rgb * 0.75 + uSunDif.rgb * uSunDir.w * (0.12 + 1.4 * intoSun);
+    // (snow: white, lit all round by the sky and the sun, no lens glints)
+    if (uSnow.x > 0.5 && uCentre.w < 0.5) col = uAmb.rgb * 1.15 + uSunDif.rgb * uSunDir.w * 0.75;
     // (a lamp-lit drop still glints when it is under a pixel wide: a bright
     // point, not dimmed away like the unlit ones)
     // (dimmer close to the eye: a lit drop a few metres off is a big bright
@@ -188,15 +198,15 @@ void main() {
     // (a drop is a tumbling lens: it flashes now and then as it catches a
     // light just so, it doesn't glow evenly)
     float tw = 0.5 + 0.5 * sin(uCam.w * (8.0 + 7.0 * u16(h1)) + 6.2832 * u16hi(h3));
-    float sparkle = 0.55 + 2.2 * pow(tw, 10.0);
+    float sparkle = uSnow.x > 0.5 ? 1.0 : 0.55 + 2.2 * pow(tw, 10.0);
     col += Lamps(rel, e) * (uLocal.x * nearDim * sparkle / max(cover, 0.3));
     // (and a wet bead near the eye shows the sky's light bent through it)
-    col += uAmb.rgb * (0.3 * (1.0 - smoothstep(1.5, 7.0, dist)));
+    if (uSnow.x < 0.5) col += uAmb.rgb * (0.3 * (1.0 - smoothstep(1.5, 7.0, dist)));
     vCol = min(col, vec3(dist < 10.0 ? 1.5 : 5.0));
     if (uLocal.y > 0.5 && uCentre.w > 0.5) vCol = vec3(1.0, 0.0, 1.0) / max(cover, 0.3); // (GPDBG_RAIN: a lamp's box, magenta)
     float fog = clamp(1.0 - (dist - uFog.x) * uFog.y, 0.0, 1.0);
-    vA = uLayer.y * fade * cover * (uFog.z > 0.5 ? fog : 1.0);
-    vUV = aCorner;
+    vA = uLayer.y * fade * cover * (uFog.z > 0.5 ? fog : 1.0) * (uSnow.x > 0.5 ? 1.8 : 1.0);
+    vUV = vec2(aCorner.x, uSnow.x > 0.5 ? aCorner.y + 2.0 : aCorner.y); // (y past 1: a flake, round)
     gl_Position = uProj * (uView * vec4(p, 1.0));
 }
 )";
@@ -207,6 +217,16 @@ in vec3 vCol;
 in float vA;
 out vec4 fragColor;
 void main() {
+    if (vUV.y > 1.5) {
+        // a snowflake: a soft white dot (or a short smear, driven by the wind),
+        // hiding what is behind it
+        float y = (vUV.y - 2.0) * 2.0 - 1.0;
+        float a = vA * max(1.0 - (vUV.x * vUV.x + y * y * 0.6), 0.0);
+        if (a < 0.002) discard;
+        a = min(a, 1.0);
+        fragColor = vec4(vCol * a, a * 0.85);
+        return;
+    }
     float across = 1.0 - vUV.x * vUV.x;
     float along = smoothstep(0.0, 0.18, vUV.y) * (1.0 - smoothstep(0.5, 1.0, vUV.y));
     float a = vA * across * along;
@@ -222,7 +242,8 @@ struct RainGL
     GLuint prog = 0, vao = 0, vbo = 0;
     bool failed = false;
     GLint locProj = -1, locView = -1, locCam = -1, locBox = -1, locCentre = -1, locLayer = -1, locFall = -1, locCamVel = -1,
-          locSunDir = -1, locSunDif = -1, locAmb = -1, locFog = -1, locLocal = -1, locCoverVP = -1, locCover = -1;
+          locSunDir = -1, locSunDif = -1, locAmb = -1, locFog = -1, locLocal = -1, locCoverVP = -1, locCover = -1,
+          locSnow = -1;
 };
 RainGL s_rain;
 
@@ -338,6 +359,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
         s_rain.locAmb = glGetUniformLocation(p, "uAmb");
         s_rain.locFog = glGetUniformLocation(p, "uFog");
         s_rain.locLocal = glGetUniformLocation(p, "uLocal");
+        s_rain.locSnow = glGetUniformLocation(p, "uSnow");
 
         const float corners[8] = {-1, 0, 1, 0, -1, 1, 1, 1};
         glGenVertexArrays(1, &s_rain.vao);
@@ -381,8 +403,13 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
     // (time wrapped so the drops' positions keep their precision)
     glUniform4f(s_rain.locCam, _frameState.cameraPos[0], _frameState.cameraPos[1], _frameState.cameraPos[2],
                 std::fmod(frame.time, 900.0f));
-    // drops fall at ~8 m/s and drift with most of the wind
-    glUniform4f(s_rain.locFall, frame.wind[0] * 0.85f, -8.0f + frame.wind[1] * 0.5f, frame.wind[2] * 0.85f, 0);
+    // drops fall at ~8 m/s and drift with most of the wind; snowflakes at about
+    // 1.2 m/s, going where the wind takes them (a snowstorm drives them along)
+    if (frame.snow)
+        glUniform4f(s_rain.locFall, frame.wind[0], -1.2f + frame.wind[1] * 0.5f, frame.wind[2], 0);
+    else
+        glUniform4f(s_rain.locFall, frame.wind[0] * 0.85f, -8.0f + frame.wind[1] * 0.5f, frame.wind[2] * 0.85f, 0);
+    glUniform4f(s_rain.locSnow, frame.snow ? 1.0f : 0.0f, 0.25f, 0, 0);
     {
         float bias = 0;
         const float* cover = Poseidon::GpRainCover(bias);
@@ -422,7 +449,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
         glUniform4f(s_rain.locCentre, 0, 0, 0, 0);
         glUniform4f(s_rain.locBox, L.side, L.height, inner, share);
         glUniform4f(s_rain.locLayer, static_cast<float>(17 + i * 31), L.alpha * tune[1] * std::min(extra, 2.0f),
-                    mPerPx, 0.055f);
+                    mPerPx, frame.snow ? 0.02f : 0.055f);
         glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, L.drops);
     }
     // the rain round each lamp, headlight and fire further off: a box of
@@ -482,7 +509,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
             glUniform4f(s_rain.locCentre, c[0], c[1], c[2], 1);
             glUniform4f(s_rain.locBox, side, height, 0.0f, share);
             glUniform4f(s_rain.locLayer, static_cast<float>(101 + i * 13), 0.35f * tune[1] * std::min(extra, 2.0f),
-                        mPerPx, 0.055f);
+                        mPerPx, frame.snow ? 0.02f : 0.055f);
             glDrawArraysInstanced(GL_TRIANGLE_STRIP, 0, 4, drops);
         }
         glUniform4f(s_rain.locCentre, 0, 0, 0, 0);

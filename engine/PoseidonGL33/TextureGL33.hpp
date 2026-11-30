@@ -117,6 +117,7 @@ class TextureGL33 : public Texture
     }
 
   public:
+    int ThermalClass() const { return _thermal; } // (TextureBump: 0 until its first lit draw sets it)
     TextureGL33();
     ~TextureGL33() override;
 

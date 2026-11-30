@@ -1,3 +1,4 @@
+#include <Poseidon/World/Season.hpp>
 #include <Poseidon/World/Terrain/GroundClutter.hpp>
 
 #include <Poseidon/AI/EntityAI.hpp>
@@ -208,6 +209,11 @@ void DrawForScene(const Landscape& land, Scene& scene)
     }
     const float range = GEngine->GetGrassRange();
     if (range <= 0)
+    {
+        return;
+    }
+    // (winter, or snow lying: no grass)
+    if (Poseidon::Season().on && Poseidon::Season().grass < 0.02f)
     {
         return;
     }

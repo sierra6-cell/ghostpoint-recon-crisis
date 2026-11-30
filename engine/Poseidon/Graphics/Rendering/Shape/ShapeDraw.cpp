@@ -38,6 +38,92 @@
 #include <Poseidon/Foundation/Types/Pointers.hpp>
 #include <Poseidon/Foundation/Types/RemoveLinks.hpp>
 #include <Poseidon/Foundation/platform.hpp>
+#include <unordered_map>
+#include <cctype>
+#include <cstdlib>
+namespace
+{
+// a tree's or bush's kind for the season (Engine::SetDrawSeason), from its
+// model's name (Czech names first: the stock models are named in Czech), cached
+int SeasonKindOf(const Poseidon::LODShape* lod)
+{
+    using namespace Poseidon;
+    static std::unordered_map<const LODShape*, int> cache;
+    if (auto it = cache.find(lod); it != cache.end())
+    {
+        return it->second;
+    }
+    const MapType type = lod->GetMapType();
+    const bool tree = type == MapTree || type == MapSmallTree || type == MapForestBorder || type == MapForestTriangle ||
+                      type == MapForestSquare;
+    int kind = 0;
+    std::string name = lod->Name() ? lod->Name() : "";
+    for (char& c : name)
+    {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    auto has = [&](std::initializer_list<const char*> words)
+    {
+        for (const char* w : words)
+        {
+            if (name.find(w) != std::string::npos)
+            {
+                return true;
+            }
+        }
+        return false;
+    };
+    const bool vegName = has({"str_", "strom", "tree", "krovi", "bush", "les_", "forest", "jehl"});
+    if (tree || type == MapBush || vegName)
+    {
+        if (has({"smrk", "jedl", "borov", "jehl", "pine", "spruce", "fir_", "conif", "kosodrev"}))
+        {
+            kind = 1;
+        }
+        else if (has({"briz", "birch", "topol", "poplar", "lip", "linden", "vrb", "willow", "jasan", "ash_", "habr",
+                      "modrin", "larch", "akat"}))
+        {
+            kind = 2;
+        }
+        else if (has({"dub", "oak", "olse", "alder"}))
+        {
+            kind = 3;
+        }
+        else if (has({"buk", "beech", "javor", "maple", "kastan", "chestnut", "tresn", "cherry", "jablon", "apple",
+                      "hrus", "pear", "ovoc", "fruit"}))
+        {
+            kind = 4;
+        }
+        else if (type == MapBush || has({"ker_", "bush", "krovi", "hedge"}))
+        {
+            kind = 6;
+        }
+        else if (tree || vegName)
+        {
+            kind = 5;
+        }
+    }
+    cache[lod] = kind;
+    static const bool log = std::getenv("GPDBG_SEASON") != nullptr;
+    if (log && (kind > 0 || tree || type == MapBush))
+    {
+        std::string textures;
+        if (lod->NLevels() > 0 && lod->Level(0))
+        {
+            const Shape* s0 = lod->Level(0);
+            for (int i = 0; i < s0->NSections() && i < 6; i++)
+            {
+                const Texture* t = s0->GetSection(i).properties.GetTexture();
+                textures += t ? static_cast<const char*>(t->GetName()) : "-";
+                textures += " ";
+            }
+        }
+        LOG_INFO(Graphics, "Season: model {} map type {} kind {} textures {}", name, static_cast<int>(type), kind, textures);
+    }
+    return kind;
+}
+} // namespace
+
 
 extern bool DisableTextures;
 
@@ -163,6 +249,20 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                     engine->SetDrawSway(0, 0, 0, 0);
                 }
             }
+            // the season: which kind of tree, how far along it is, the snow it takes
+            {
+                const Object* obj = dynamic_cast<const Object*>(matSource);
+                const LODShape* lod = obj ? obj->GetShape() : nullptr;
+                const int kind = lod ? SeasonKindOf(lod) : 0;
+                float own = 0;
+                if (obj && kind > 0)
+                {
+                    const Vector3 pos = obj->Position();
+                    const float h = std::sin(pos.X() * 12.9898f + pos.Z() * 78.233f) * 43758.5453f;
+                    own = h - std::floor(h);
+                }
+                engine->SetDrawSeason(static_cast<float>(kind), own, obj && obj->Static() ? 1.0f : 0.0f);
+            }
             {
                 float hot[24] = {};
                 if (engine->ThermalScene())
@@ -174,6 +274,7 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
             GEngine->PrepareMeshTL(lights, transform, render::SplitLegacy(spec));
             // (uploaded: nothing drawn another way after it sways or is hot)
             engine->SetDrawSway(0, 0, 0, 0);
+            engine->SetDrawSeason(0, 0, 1);
             {
                 const float none[24] = {};
                 engine->SetDrawHotspots(none);

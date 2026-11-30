@@ -80,6 +80,11 @@ void EngineGL33::FlushQueue(QueueGL33& queue, int index)
 
         ApplyPassState(triq._texture, triq._level, Poseidon::render::SplitLegacy(triq._special), triq._passId,
                        PipelineVertexInput::Screen);
+        // (the queued draws, the ground among them: no tree, takes the snow)
+        {
+            static const float ground[4] = {0, 0, 1, 1};
+            UploadSeasonObject(ground);
+        }
 
         if (!_vaoScreen || !_vbo || !_ibo)
         {

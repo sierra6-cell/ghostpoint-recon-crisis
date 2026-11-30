@@ -1,3 +1,4 @@
+#include <Poseidon/World/Season.hpp>
 #include <Poseidon/Core/Application.hpp>
 #include <Poseidon/Core/Config/EngineConfig.hpp>
 #include <Poseidon/Core/Global.hpp>
@@ -384,6 +385,7 @@ void Scene::DrawRain()
             f.ambient[0] = amb.R() * accom.R(), f.ambient[1] = amb.G() * accom.G(), f.ambient[2] = amb.B() * accom.B();
         }
         f.time = Glob.time.toFloat();
+        f.snow = Poseidon::Season().snowPrecip;
         // the lamps, headlights and fires round the camera, nearest first
         const Vector3 camPos = GetCamera()->Position();
         LightList work, near;

@@ -224,6 +224,11 @@ int ThermalClassForTexture(std::string_view textureName, bool hasAlpha)
     if (HasAny(name, {"krovi", "strom", "listy", "list_", "jehlic", "vetev", "tree", "bush", "leaf", "kytk", "smrk",
                       "borov", "dub", "buk", "briz", "lipa", "jedl", "ker_", "hedge", "palm"}))
     {
+        // (a conifer's needles: green through the winter; kNeedles added)
+        if (HasAny(name, {"jehl", "smrk", "borov", "jedl", "pine", "spruce", "conif", "needle", "kosodrev"}))
+        {
+            return kThermalFoliage + kNeedles;
+        }
         return kThermalFoliage;
     }
     if (HasAny(name, {"kmen", "kura", "bark", "trunk", "drev", "wood", "prkn", "plank", "tram", "fosn", "deck",

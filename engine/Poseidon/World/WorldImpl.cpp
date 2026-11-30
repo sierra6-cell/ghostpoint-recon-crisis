@@ -1,3 +1,4 @@
+#include <Poseidon/World/Season.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Input/CheatCode.hpp>
@@ -1005,7 +1006,8 @@ void World::PerformSound(Entity* inside, float deltaT)
     s[4] = -1;
     v[4] = 0;
     const float thold = 0.1;
-    float rain = _scene.GetLandscape()->GetRainDensity() - thold;
+    // (snow falls silently)
+    float rain = Poseidon::Season().snowPrecip ? -1.0f : _scene.GetLandscape()->GetRainDensity() - thold;
     if (rain >= 0)
     {
         float coef = rain * (1 / (1 - thold));

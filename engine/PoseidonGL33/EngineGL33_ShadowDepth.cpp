@@ -1,3 +1,5 @@
+#include <Poseidon/Graphics/Textures/TextureBump.hpp>
+#include <Poseidon/World/Season.hpp>
 #include <PoseidonGL33/EngineGL33.hpp>
 #include <PoseidonGL33/GL33BindCache.hpp>
 
@@ -54,7 +56,18 @@ struct ResolvedAlphaBatch
     GLuint handle;
     int firstVertex;
     int vertexCount;
+    float leafLoss = 0; // (the season: a broadleaf's fallen leaves cast no shadow)
 };
+GLint s_alphaLocLeaf = -1;
+
+// how many of a cut-out texture's leaves have fallen (0: not a broadleaf's, or summer)
+float LeafLossFor(const TextureGL33* t33)
+{
+    const Poseidon::SeasonState& season = Poseidon::Season();
+    if (!t33 || !season.on || season.leafLoss <= 0.0f || t33->ThermalClass() != Poseidon::TextureBump::kThermalFoliage)
+        return 0.0f;
+    return std::clamp(season.leafLoss * 1.2f - 0.1f, 0.0f, 1.0f);
+}
 
 const char* kVS = R"(#version 330 core
 layout(location = 0) in vec3 pos;
@@ -217,7 +230,23 @@ void main() { vUV = uv; gl_Position = uLightVP * vec4(pos, 1.0); }
 const char* kAlphaFS = R"(#version 330 core
 in vec2 vUV;
 uniform sampler2D uTex;
-void main() { if (texture(uTex, vUV).a < 0.5) discard; }
+uniform float uLeaf; // the season: share of a broadleaf's leaves fallen (as GpSeasonFoliage)
+float gpHash(vec2 p) { // (as the lit shaders' gpHash: the same leaves fall)
+    uvec2 u = floatBitsToUint(p);
+    uint h = u.x * 0x9e3779b9u ^ (u.y + 0x7f4a7c15u) * 0x85ebca6bu;
+    h ^= h >> 16; h *= 0x7feb352du;
+    h ^= h >> 15; h *= 0x846ca68bu;
+    h ^= h >> 16;
+    return float(h >> 8) * (1.0 / 16777216.0);
+}
+void main() {
+    vec4 t = texture(uTex, vUV);
+    if (t.a < 0.5) discard;
+    if (uLeaf > 0.0) {
+        float leafy = smoothstep(0.012, 0.07, t.g - 0.5 * (t.r + t.b));
+        if (leafy > 0.35 && gpHash(floor(vUV * 48.0) + 0.37) < uLeaf * 1.02) discard;
+    }
+}
 )";
 
 bool EnsureAlphaProgram()
@@ -244,6 +273,7 @@ bool EnsureAlphaProgram()
     s_alphaProg = prog;
     s_alphaLocVP = glGetUniformLocation(prog, "uLightVP");
     s_alphaLocTex = glGetUniformLocation(prog, "uTex");
+    s_alphaLocLeaf = glGetUniformLocation(prog, "uLeaf");
     return true;
 }
 
@@ -399,6 +429,7 @@ bool RenderCascadeArray(void* glContext, const float* lightVPs, int numCascades,
                 if (batches[b].vertexCount < 3)
                     continue;
                 GL33Bind::Tex2D(0, batches[b].handle);
+                glUniform1f(s_alphaLocLeaf, batches[b].leafLoss);
                 glDrawArrays(GL_TRIANGLES, batches[b].firstVertex, batches[b].vertexCount);
             }
         }
@@ -443,7 +474,7 @@ void EngineGL33::RenderShadowDepthScene(const float* lightVPs, const float* spli
         GLuint handle = t33 ? t33->GetHandle() : _fallbackWhiteTex;
         if (handle == 0)
             handle = _fallbackWhiteTex;
-        resolved.push_back({handle, src.firstVertex, src.vertexCount});
+        resolved.push_back({handle, src.firstVertex, src.vertexCount, LeafLossFor(t33)});
     }
 
     const bool rendered = numCascades >= 1 &&
@@ -820,6 +851,7 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
                 continue;
             GLuint handle = t33 ? t33->GetHandle() : _fallbackWhiteTex;
             GL33Bind::Tex2D(0, handle ? handle : _fallbackWhiteTex);
+            glUniform1f(s_alphaLocLeaf, LeafLossFor(t33));
             glDrawArrays(GL_TRIANGLES, src.firstVertex, src.vertexCount);
         }
     }

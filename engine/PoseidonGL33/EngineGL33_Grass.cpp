@@ -1,4 +1,5 @@
 #include <PoseidonGL33/EngineGL33.hpp>
+#include <Poseidon/World/Season.hpp>
 #include <PoseidonGL33/GL33BindCache.hpp>
 
 #include <glad/gl.h>
@@ -53,7 +54,7 @@ uniform sampler2D pushMap; // soldiers and vehicles in the grass (unit 13): rg t
                            // blades are pushed aside (0.5 = not), b how flat they are pressed
 uniform vec4 uPushMap;     // its origin x, z (world), 1/its size (m), 1 = any
 uniform vec4 uWash;       // a rotor's downwash: camera-relative ground under the hub, reach (m)
-uniform vec4 uWashK;      // its push (m, 0 = none), 0, 0, 0
+uniform vec4 uWashK;      // its push (m, 0 = none); the season: grass browned 0..1, grass standing 0..1, 1 = season on
 uniform sampler2D grid;
 
 out vec4 vColor;
@@ -140,10 +141,13 @@ void main() {
     // thinning out gradually towards the far edge rather than stopping at a line
     float thin = 1.0 - 0.85 * smoothstep(range * 0.45, range, dist);
     float cover = gd.y * (0.65 + 0.55 * noise) * thin;
+    // (the season: thinner and shorter in the fall, none in winter)
+    float seasonGrass = uWashK.w > 0.5 ? uWashK.z : 1.0;
+    cover *= seasonGrass;
     if (u16hi(hk) >= cover) { hide(); return; }
     // grown out of the ground towards the far edge, not popped in
     float grow = 1.0 - smoothstep(range * 0.85, range, dist);
-    float height = gd.z * (0.75 + 0.5 * noise) * grow;
+    float height = gd.z * (0.75 + 0.5 * noise) * grow * (0.55 + 0.45 * seasonGrass);
     if (height < 0.02) { hide(); return; }
 
     // this blade
@@ -220,7 +224,7 @@ void main() {
     vec3 nrm = normalize(side * 0.45 + vec3(0.0, 1.0, 0.0));
     vec3 green = vec3(0.30, 0.37, 0.15);
     vec3 straw = vec3(0.52, 0.47, 0.27);
-    vec3 col = mix(green, straw, clamp(gd.w + (a1 - 0.5) * 0.3, 0.0, 1.0)) * (0.85 + 0.3 * a4);
+    vec3 col = mix(green, straw, clamp(gd.w + (a1 - 0.5) * 0.3 + (uWashK.w > 0.5 ? uWashK.y * 0.75 : 0.0), 0.0, 1.0)) * (0.85 + 0.3 * a4);
     col *= mix(0.45, 1.1, t); // darker in among the stems
     // ambient here, the sun per pixel (where the shadow maps say it reaches)
     vColor = vec4(clamp(col * uAmb.rgb * uSunEn.x * uSunEn.z, 0.0, 1.0), 1.0);
@@ -418,6 +422,9 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
     ps[PSConstants::SlotThermal * 4 + 0] = 0;
     ps[PSConstants::SlotThermal * 4 + 1] = ThermalScene() ? 1.0f : 0.0f;
     ps[PSConstants::SlotThermal * 4 + 3] = 1;
+    // (the season's per-object constant: the blades take no snow; GpSeasonGrass
+    // leaves their white texture be, the vertex shader browns them)
+    ps[6 * 4 + 0] = 0, ps[6 * 4 + 1] = 0, ps[6 * 4 + 2] = 0, ps[6 * 4 + 3] = 1;
     LoadPSConstants(ps);
     // the lamps near the camera, not whichever object was drawn last
     if (frame.lights && GScene && GScene->MainLight())
@@ -549,7 +556,8 @@ void EngineGL33::DrawGrass(const GrassFrame& frame)
         const bool blowing = _swayScene[2] - d.time < 0.3f && d.throwTop > 0;
         glUniform4f(s_grass.locWash, d.x - _frameState.cameraPos[0], d.y - _frameState.cameraPos[1],
                     d.z - _frameState.cameraPos[2], std::max(d.reach, 1.0f));
-        glUniform4f(s_grass.locWashK, blowing ? d.throwTop : 0.0f, 0, 0, 0);
+        const Poseidon::SeasonState& season = Poseidon::Season();
+        glUniform4f(s_grass.locWashK, blowing ? d.throwTop : 0.0f, season.grassDry, season.grass, season.on ? 1.0f : 0.0f);
         static const bool dbgWash = std::getenv("GPDBG_WASH") != nullptr;
         static float dbgNext = 0;
         if (dbgWash && _swayScene[2] >= dbgNext)

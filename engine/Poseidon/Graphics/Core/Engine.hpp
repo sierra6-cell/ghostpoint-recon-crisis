@@ -384,6 +384,15 @@ class Engine : public IGraphicsEngine
     {
         _drawSway[0] = baseY, _drawSway[1] = invHeight, _drawSway[2] = amplitude, _drawSway[3] = frequency;
     }
+    // Seasons (Season.hpp): what is drawn, its kind of tree (0 not one, 1 conifer,
+    // 2 turning yellow, 3 brown, 4 orange-red, 5 mixed, 6 bush), a number of its
+    // own 0..1 (trees turn and lose their leaves at their own pace), how much
+    // snow it takes on (1 the ground and what stands still, 0 men and vehicles)
+    float _drawSeason[4] = {0, 0, 1, 1};
+    void SetDrawSeason(float kind, float own, float snow)
+    {
+        _drawSeason[0] = kind, _drawSeason[1] = own, _drawSeason[2] = snow, _drawSeason[3] = 1;
+    }
     // the scene's: the wind (x, z m/s) and the game time (s)
     float _swayScene[4] = {0, 0, 0, 0};
     void SetSwayScene(float windX, float windZ, float time) { _swayScene[0] = windX, _swayScene[1] = windZ, _swayScene[2] = time; }
@@ -996,6 +1005,7 @@ class Engine : public IGraphicsEngine
         float ambient[3] = {0, 0, 0};
         float time = 0; // s
         const LightList* lights = nullptr; // nearest the camera first
+        bool snow = false; // winter (Season.hpp): flakes, drifting, not drops
     };
     virtual bool DrawRain(const RainFrame& /*frame*/) { return false; }
     /// How far grass is drawn (m; 0 none) — from the Terrain Detail tier.
