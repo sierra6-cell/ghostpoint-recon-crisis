@@ -1542,11 +1542,15 @@ void Helicopter::WatchForMissiles()
     for (int i = 0; i < GWorld->NFastVehicles(); i++)
     {
         const Missile* missile = dyn_cast<Missile>(GWorld->GetFastVehicle(i));
-        if (missile && missile->Target() == this && missile->HeatSeeking() &&
-            missile->Position().Distance2(Position()) < Square(HeliFlareWarnRange))
+        if (missile && missile->Target() == this && missile->Position().Distance2(Position()) < Square(HeliFlareWarnRange))
         {
-            DropFlares();
-            return;
+            // (and flown evasively: low, fast, weaving)
+            _evadeUntil = std::max(_evadeUntil, now + HeliEvadeAfterMissile);
+            if (missile->HeatSeeking())
+            {
+                DropFlares();
+                return;
+            }
         }
     }
 }

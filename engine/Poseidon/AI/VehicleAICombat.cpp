@@ -370,6 +370,10 @@ void EntityAI::Repair(float ammount)
         }
     }
     base::Repair(ammount);
+    if (!IsDammageDestroyed())
+    {
+        _killCounted = false; // (mended: its next destruction counts)
+    }
 }
 
 void EntityAI::SetDammage(float dammage)
@@ -391,24 +395,47 @@ void EntityAI::SetDammage(float dammage)
     }
     _isDead = false;
     _isDead = IsDammageDestroyed();
+    if (!_isDead)
+    {
+        _killCounted = false; // (mended: its next destruction counts)
+    }
 }
 
 void EntityAI::ReactToDammage() {}
 
+TargetSide EntityAI::KillSide() const
+{
+    // use Entity member to get original target side
+    // all dead bodies are considered civilian; so is an abandoned vehicle (its
+    // crew bailed out): a military type counts as its own side's then
+    const TargetSide side = Entity::GetTargetSide();
+    const TargetSide typical = GetType()->GetTypicalSide();
+    if (side == TCivilian && typical != TCivilian && !dyn_cast<const Person>(this))
+    {
+        return typical;
+    }
+    return side;
+}
+
 void EntityAI::Destroy(EntityAI* killer, float overkill, float minExp, float maxExp)
 {
+    // (counted once: a wreck shot again, or blowing up after it was knocked
+    // out, is no fresh kill, least of all a civilian's; Yev 11-29)
+    const bool counted = _killCounted;
+    _killCounted = true;
     if (IsLocal())
     {
         OnEvent(EEKilled, killer);
-        GStats.OnVehicleDestroyed(this, killer);
+        if (!counted)
+        {
+            GStats.OnVehicleDestroyed(this, killer);
+        }
         GetNetworkManager().OnVehicleDestroyed(this, killer);
     }
     base::Destroy(killer, overkill, minExp, maxExp);
-    if (killer)
+    if (killer && !counted)
     {
-        // use Entity member to get original target side
-        // all dead bodies are considered civilian
-        TargetSide origSide = Entity::GetTargetSide();
+        TargetSide origSide = KillSide();
 
         // increase killer's experience
         AIUnit* kBrain = killer->CommanderUnit();

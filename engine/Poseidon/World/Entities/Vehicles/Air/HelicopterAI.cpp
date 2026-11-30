@@ -1521,9 +1521,10 @@ namespace
 // How far an enemy's guns reach a helicopter (its cannon, its heavy machine
 // gun; its missiles not counted: an ATGM's no match for a moving gunship), 0
 // none; and whether it is real air defence (an AA missile, an AA gun's vehicle)
-float GunReach(const EntityAI* who, bool& airDefence)
+float GunReach(const EntityAI* who, bool& airDefence, bool& aaGun)
 {
     airDefence = false;
+    aaGun = false;
     float reach = 0;
     const char* name = who->GetType()->GetName();
     std::string lower = name ? name : "";
@@ -1534,7 +1535,7 @@ float GunReach(const EntityAI* who, bool& airDefence)
     if (lower.rfind("zsu", 0) == 0 || lower.rfind("vulcan", 0) == 0 || lower.find("shilka") != std::string::npos ||
         lower.find("tunguska") != std::string::npos)
     {
-        airDefence = true;
+        aaGun = true; // (its guns reach further: HeliGunReachAAA)
     }
     for (int i = 0; i < who->NMagazineSlots(); i++)
     {
@@ -1556,6 +1557,10 @@ float GunReach(const EntityAI* who, bool& airDefence)
                                                       : 0.0f);
         }
     }
+    if (aaGun && reach > 0)
+    {
+        reach = std::max(reach, EffectTuning::HeliGunReachAAA);
+    }
     return reach;
 }
 
@@ -1569,6 +1574,29 @@ bool HasGuidedMissiles(const EntityAI* self)
         const AmmoType* ammo = mode ? mode->_ammo : nullptr;
         if (ammo && magazine && magazine->_ammo > 0 && ammo->_simulation == AmmoShotMissile &&
             (ammo->manualControl || ammo->irLock || ammo->laserLock) && !ammo->airLock)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// Whether it has weapons to fight armour with at all (missiles, rockets, a
+// heavy gun; a transport's door guns not): only then does it hold off armour
+// to fight it, a transport just flying past it evasively
+bool HasAttackWeapons(const EntityAI* self)
+{
+    for (int i = 0; i < self->NMagazineSlots(); i++)
+    {
+        const Magazine* magazine = self->GetMagazineSlot(i)._magazine;
+        const WeaponModeType* mode = self->GetWeaponMode(i);
+        const AmmoType* ammo = mode ? mode->_ammo : nullptr;
+        if (!ammo || !magazine || magazine->_ammo <= 0)
+        {
+            continue;
+        }
+        if ((ammo->_simulation == AmmoShotMissile && !ammo->airLock) ||
+            ((ammo->_simulation == AmmoShotBullet || ammo->_simulation == AmmoShotShell) && ammo->hit >= 12))
         {
             return true;
         }
@@ -1596,7 +1624,8 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
         {
             _breakOffAway = Position() - _lastAttacker;
             _breakOffUntil = now + HeliThreatenedFor;
-            LOG_INFO(AI, "{}: under fire ({:.2f} in {:.0f} s), breaks away", (const char*)GetDebugName(),
+            _evadeUntil = std::max(_evadeUntil, now + HeliEvadeAfterHit);
+            LOG_INFO(AI, "{}: under fire ({:.2f} in {:.0f} s), breaks away and comes back evading", (const char*)GetDebugName(),
                      GetTotalDammage() - _damageMark, HeliThreatenedWindow);
         }
         _damageMark = GetTotalDammage();
@@ -1612,17 +1641,43 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
         _breakOffUntil = now + HeliRetreatFor;
         LOG_INFO(AI, "{}: damaged, leaves the fight", (const char*)GetDebugName());
     }
-    // air defence it knows of: not that close
+    // what it knows of that can hurt it: armour fought from beyond its guns'
+    // reach, air defence flown past evasively rather than fled (Yev 11-29)
     if (now >= _breakOffUntil && now >= _airDefenceCheck && unit->GetGroup() && unit->GetGroup()->GetCenter())
     {
         _airDefenceCheck = now + 1;
         AICenter* center = unit->GetGroup()->GetCenter();
         const TargetList& targets = unit->GetGroup()->GetTargetList();
+        const bool missiles = HasGuidedMissiles(this);
+        const bool attack = missiles || HasAttackWeapons(this);
+        const Target* holdOn = nullptr;   // (the nearest it holds off from)
+        const Target* backFrom = nullptr; // (the one it is well inside the reach of)
+        float holdRange = 0, backDepth = 1;
+        float edge = 1e9f; // (how far it is from the nearest edge it holds at)
+        const Target* evadeFrom = nullptr;
         for (int i = 0; i < targets.Size(); i++)
         {
             const Target* t = targets[i];
             EntityAI* who = t && t->idExact ? t->idExact.GetLink() : nullptr;
-            if (!who || t->destroyed || !t->IsKnown() || !center->IsEnemy(t->side) || Glob.time - t->lastSeen > 60)
+            static const bool diag = std::getenv("GPDBG_HELITHREAT") != nullptr;
+            if (diag && who)
+            {
+                LOG_INFO(AI, "{}: threat? {} known {} side {} enemy {} seen {:.0f} s ago, {:.0f} m",
+                         (const char*)GetDebugName(), (const char*)who->GetType()->GetName(), t->IsKnown(),
+                         static_cast<int>(t->side), center->IsEnemy(t->side), (Glob.time - t->lastSeen),
+                         t->AimingPosition().DistanceXZ(Position()));
+            }
+            // (seen within the minute: still there, though no longer made out from out here)
+            if (!who || t->destroyed || who->IsDammageDestroyed() || Glob.time - t->lastSeen > 60 || Glob.time < t->lastSeen)
+            {
+                continue;
+            }
+            // (a vehicle seen but not yet made out, its side unknown: an enemy's
+            // all the same; the crews spot armour well before they can tell whose,
+            // only then were the gunships already inside an AA gun's reach)
+            const bool isMan = who->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan));
+            if (!center->IsEnemy(t->side) &&
+                (isMan || t->side != TSideUnknown || !center->IsEnemy(who->GetType()->GetTypicalSide())))
             {
                 continue;
             }
@@ -1633,57 +1688,140 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
             const bool emplaced = kind->IsKindOf(VehicleTypes.New("M2StaticMG"));
             const bool man = kind->IsKindOf(GWorld->Preloaded(VTypeMan));
             const bool launcher = kind->IsKindOf(VehicleTypes.New("SoldierEAA")) || kind->IsKindOf(VehicleTypes.New("SoldierWAA"));
-            if (emplaced || (man && !launcher) || air < AirDefenceStrong)
+            if (emplaced || (man && (!launcher || air < AirDefenceStrong)))
             {
                 continue;
             }
-            // real air defence: kept well away; a gun vehicle (an IFV's cannon):
-            // beyond its reach while there are missiles to outrange it with
-            bool sam = launcher;
-            const float reach = GunReach(who, sam);
+            bool sam = false, aaGun = false;
+            const float reach = GunReach(who, sam, aaGun);
+            sam = sam || launcher;
             const float dist = t->AimingPosition().DistanceXZ(Position());
-            float range = AirDefenceStrongRange;
-            float hold = 15;
-            if (!sam)
+            // AA missiles: not to be outranged; flown past low, fast and weaving
+            if (sam)
             {
-                if (reach <= 0)
+                if (dist < std::max(HeliSamEvadeRange, reach))
                 {
-                    continue;
+                    evadeFrom = evadeFrom ? evadeFrom : t;
                 }
-                range = reach;
-                hold = HasGuidedMissiles(this) ? HeliStandOffFor : 15.0f;
+                continue;
             }
-            else
+            if (reach <= 0)
             {
-                range = std::max(AirDefenceStrongRange, reach);
+                continue;
             }
-            // (its guns' reach, with missiles to outrange them: no nearer, hovering
-            // with its nose on it while the gunner fires; well inside it, back out)
-            if (!sam && hold == HeliStandOffFor && dist < range + HeliHoldBand && dist > range * HeliHoldInner)
+            // guns (a tank's, an IFV's, an AA gun's): fought from beyond their
+            // reach with missiles, from the gunship's own range without; a
+            // transport, or a gunship that cannot outrange an AA gun, evading
+            // (_standOffScale: crept in while its crew cannot make the vehicle out from out there)
+            const float range = (missiles ? reach : std::min(reach, HeliNoMissileStandOff)) * _standOffScale;
+            if (dist < reach && (!attack || aaGun))
             {
-                if (now >= _holdUntil)
+                evadeFrom = evadeFrom ? evadeFrom : t;
+            }
+            // (an AA gun it cannot outrange: no holding off it, only evading)
+            if (!attack || (aaGun && !missiles))
+            {
+                continue;
+            }
+            // (coming up on it: slowing down so as to stop at the edge, not
+            // be carried past it into its reach)
+            edge = std::min(edge, dist - range - HeliHoldBand * 0.5f);
+            // (an AA gun outranged by its missiles: backed out of its reach altogether)
+            if (dist < range * (aaGun && missiles ? 1.0f : HeliHoldInner))
+            {
+                if (dist / range < backDepth)
                 {
-                    LOG_INFO(AI, "{}: holds off {} at {:.0f} m (its guns {:.0f} m), its missiles to fire",
-                             (const char*)GetDebugName(), (const char*)who->GetType()->GetName(), dist, range);
+                    backDepth = dist / range, backFrom = t;
                 }
-                _holdFacing = t->AimingPosition() - Position();
-                _holdUntil = now + 2;
-                break;
             }
-            if (dist < range)
+            else if (dist < range + HeliHoldBand && (!holdOn || dist < holdOn->AimingPosition().DistanceXZ(Position())))
             {
-                _breakOffAway = Position() - t->AimingPosition();
-                _breakOffUntil = now + hold;
-                LOG_INFO(AI, "{}: keeps out of {} reach, {:.0f} m off ({}, {:.0f} m)", (const char*)GetDebugName(),
-                         sam ? "air defence's" : "its guns'", dist, (const char*)who->GetType()->GetName(), range);
-                break;
+                holdOn = t, holdRange = range;
             }
+        }
+        // (coming up on a gun vehicle's edge: braking in time to stop there)
+        _approachCap = edge < HeliBrakeFrom ? std::max(HeliBrakeSlowest, HeliBrakeSlowest + edge * HeliBrakePerMetre) : -1;
+        // holding off with nothing for its gunner to fire at (haze, dusk: its
+        // crew cannot make the vehicle out from out there): creeping in, a
+        // step at a time, no nearer than HeliCreepFloor of the reach; its
+        // gunner on something, it holds there; nothing about, back out to the
+        // full stand-off once it has met none for HeliCreepForget s
+        if (holdOn || backFrom)
+        {
+            _standOffSeen = now;
+            const Target* aim = GetFireTarget();
+            if (aim && aim->idExact && !aim->idExact->IsDammageDestroyed())
+            {
+                _standOffCreep = now;
+            }
+            else if (now - _standOffCreep > HeliCreepEvery)
+            {
+                _standOffCreep = now;
+                if (_standOffScale > HeliCreepFloor)
+                {
+                    _standOffScale = std::max(HeliCreepFloor, _standOffScale - HeliCreepStep);
+                    LOG_INFO(AI, "{}: cannot make it out, creeps in (stand-off {:.0f} %)", (const char*)GetDebugName(),
+                             _standOffScale * 100);
+                }
+            }
+        }
+        else if (edge > HeliBrakeFrom && now - _standOffSeen > HeliCreepForget)
+        {
+            _standOffScale = 1;
+            _standOffCreep = now;
+        }
+        if (evadeFrom)
+        {
+            if (now >= _evadeUntil)
+            {
+                LOG_INFO(AI, "{}: in reach of {} {:.0f} m off, flies evasively", (const char*)GetDebugName(),
+                         (const char*)evadeFrom->idExact->GetType()->GetName(),
+                         evadeFrom->AimingPosition().DistanceXZ(Position()));
+            }
+            _evadeUntil = std::max(_evadeUntil, now + 2);
+        }
+        if (backFrom)
+        {
+            // inside its guns' reach: backing out, its nose still on it (the
+            // gunner can fire on the way), checked again each second; no dash
+            // away to lose sight of it and come back in again
+            if (!_holdBack || now >= _holdUntil)
+            {
+                LOG_INFO(AI, "{}: too near {} ({:.0f} m), backs out facing it", (const char*)GetDebugName(),
+                         (const char*)backFrom->idExact->GetType()->GetName(), backFrom->AimingPosition().DistanceXZ(Position()));
+            }
+            _holdFacing = backFrom->AimingPosition() - Position();
+            _holdUntil = now + 1.5f;
+            _holdBack = true;
+        }
+        else if (holdOn)
+        {
+            // (its guns' reach: no nearer, hovering with its nose on it while the gunner fires)
+            if (_holdBack || now >= _holdUntil)
+            {
+                const Target* aim = GetFireTarget();
+                LOG_INFO(AI, "{}: holds off {} at {:.0f} m (stand-off {:.0f} m{}; gunner on {})", (const char*)GetDebugName(),
+                         (const char*)holdOn->idExact->GetType()->GetName(), holdOn->AimingPosition().DistanceXZ(Position()),
+                         holdRange, missiles ? ", its missiles to fire" : "",
+                         aim && aim->idExact ? (const char*)aim->idExact->GetType()->GetName() : "nothing");
+            }
+            _holdFacing = holdOn->AimingPosition() - Position();
+            _holdUntil = now + 2;
+            _holdBack = false;
         }
     }
     if (now >= _breakOffUntil && now < _holdUntil)
     {
-        // hovering where it is, turned to face it (the gunner's missiles on their way)
+        // hovering where it is, turned to face it (the gunner's missiles on
+        // their way); air defence about, side-stepping left and right lower down.
+        // (the nose on what its gunner is engaging, if anything: turning to
+        // each threat in turn, a tank and an AA gun side by side, his aim never
+        // settled and he fired nothing)
         Vector3 facing = _holdFacing;
+        if (const Target* aim = GetFireTarget(); aim && aim->idExact && !aim->idExact->IsDammageDestroyed())
+        {
+            facing = aim->AimingPosition() - Position();
+        }
         facing[1] = 0;
         if (facing.SquareSize() > 1)
         {
@@ -1694,6 +1832,16 @@ bool HelicopterAuto::StandOff(AIUnit* unit)
         _pilotHeightHelper = true;
         _pilotSpeed = VZero;
         _pilotHeight = 60;
+        if (now < _evadeUntil)
+        {
+            const float side = std::sin(now * (2 * H_PI / HeliEvadePeriod)) >= 0 ? 1.0f : -1.0f;
+            _pilotSpeed = Vector3(side * 12, 0, 0);
+            _pilotHeight = 40;
+        }
+        if (_holdBack)
+        {
+            _pilotSpeed[2] = -HeliBackOutSpeed; // (backing out, nose on it)
+        }
         return true;
     }
     if (now >= _breakOffUntil)
@@ -1792,13 +1940,15 @@ void HelicopterAuto::AIPilot(AIUnit* unit, float deltaT)
         }
     }
 
+    // (the gun run's dive let go first: left set, it held the nose down
+    // through a stand-off, the helicopter carried on into the guns' reach)
+    _forceDive = 1;
+    _forceBank = 1;
     if (StandOff(unit))
     {
         return;
     }
 
-    _forceDive = 1;
-    _forceBank = 1;
 
     UpdateStopMode(unit);
 
@@ -2080,9 +2230,36 @@ void HelicopterAuto::AIPilot(AIUnit* unit, float deltaT)
         {
             saturateMin(speedWanted, _strikeSpeed);
         }
+        // a gunship on the lookout (aware or in combat): no faster than it can
+        // stop in once it makes out armour (about 2 km off), or it is carried
+        // into the guns' reach before it can hold off
+        if (unit->GetCombatMode() >= CMAware && HasAttackWeapons(this))
+        {
+            saturateMin(speedWanted, EffectTuning::HeliCombatCruise);
+        }
     }
 
     PoseidonAssert(unit);
+
+    // flying evasively (air defence in reach, a missile at it, shot up): low,
+    // fast, weaving about its course, keeping on with what it is doing (not on
+    // the ground, nor in a gun run's firing pass); each its own weave
+    if (!autopilot && Glob.time.toFloat() < _evadeUntil && !_landContact &&
+        !(_sweepTarget && _sweepState == SweepFire))
+    {
+        using namespace EffectTuning;
+        const float now = Glob.time.toFloat();
+        const float phase = static_cast<float>((reinterpret_cast<uintptr_t>(this) >> 6) & 15);
+        saturateMax(speedWanted, Type()->GetMaxSpeedMs() * 0.6f);
+        headChange += HeliEvadeWeave * std::sin(now * (2 * H_PI / HeliEvadePeriod) + phase);
+        saturateMin(_pilotHeight, HeliEvadeHeight);
+    }
+    // coming up on the edge it will hold a gun vehicle off at: slowing down
+    // to stop there (at full tilt it was carried well inside its reach)
+    if (!autopilot && _approachCap > 0 && Glob.time.toFloat() < _airDefenceCheck + 1)
+    {
+        saturateMin(speedWanted, _approachCap);
+    }
 
     AvoidCollision(deltaT, speedWanted, headChange);
 

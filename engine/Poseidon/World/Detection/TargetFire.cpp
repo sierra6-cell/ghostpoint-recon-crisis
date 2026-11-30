@@ -32,7 +32,8 @@
 #define GP_AIR_REJECT(why, val)                                                                                        \
     do                                                                                                                 \
     {                                                                                                                  \
-        if (std::getenv("GPDBG_AIRFIRE") && target.type && target.type->GetKind() == VAir)                             \
+        if (target.type && ((std::getenv("GPDBG_AIRFIRE") && target.type->GetKind() == VAir) ||                       \
+                            std::getenv("GPDBG_FIRELIST")))                                                            \
         {                                                                                                              \
             LOG_INFO(AI, "GPDBG airfire {} -> {}: {} {:.4f}", (const char*)GetDebugName(),                             \
                      (const char*)target.type->GetName(), why, static_cast<float>(val));                               \
@@ -1860,7 +1861,7 @@ void EntityAI::SelectFireWeapon(FireDecision& fire)
         {
             FireResult tResult;
             Target* tgtI = list[i];
-            if (std::getenv("GPDBG_AIRFIRE") && tgtI->type && tgtI->type->GetKind() == VAir)
+            if (tgtI->type && ((std::getenv("GPDBG_AIRFIRE") && tgtI->type->GetKind() == VAir) || (std::getenv("GPDBG_FIRELIST") && tgtI->type->GetKind() != VAir && tgtI->idExact && !tgtI->idExact->Static())))
             {
                 LOG_INFO(AI, "GPDBG airlist {} -> {}: known {} destroyed {} vanished {} enemy {} state {} cost {:.0f} min {:.0f} seen ago {:.1f}",
                          (const char*)GetDebugName(), (const char*)tgtI->type->GetName(), tgtI->IsKnownBy(unit), tgtI->destroyed,
