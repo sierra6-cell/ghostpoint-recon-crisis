@@ -716,13 +716,17 @@ vec3 GpWet(vec3 c, vec3 p, vec3 nGeo, vec3 nFace, vec3 nrm, float sunVis, int cl
     vec3 v = normalize(-p);
     // (a thin film keeps the ground's relief, so wet stones and ruts catch the light
     // unevenly; only standing water lies flat)
-    vec3 nW = normalize(mix(nrm, nGeo, min(0.15 * wet + 0.95 * puddle, 1.0)));
+    // (standing water lies level, whatever the slope under it: straight up, only
+    // its ripples on it; Yev 11-30)
+    float level = smoothstep(0.0, 0.35, puddle);
+    vec3 nW = normalize(mix(nrm, normalize(mix(nGeo, vec3(0.0, 1.0, 0.0), level)), min(0.15 * wet + 0.95 * puddle, 1.0)));
+    vec2 rg = vec2(0.0);
     float rip = skyRain.z * expoRain * clamp(1.0 - dist / 40.0, 0.0, 1.0);
     if ((WC & 4) == 0 && near && rip > 0.0 && up > 0.6) {
-        vec2 g = GpRipples(wp.xz, skyWorld.z) * rip;
-        nW = normalize(nW + vec3(g.x, 0.0, g.y) * (0.15 + 0.35 * puddle));
+        rg = GpRipples(wp.xz, skyWorld.z) * rip;
+        nW = normalize(nW + vec3(rg.x, 0.0, rg.y) * (0.15 + 0.35 * puddle));
     }
-    vec3 nP = normalize(mix(nW, vec3(nW.x, 1.0, nW.z), puddle));
+    vec3 nP = normalize(mix(nW, vec3(rg.x * 0.5, 1.0, rg.y * 0.5), level));
     // (a wet wall is rough: it darkens but hardly mirrors; low reflections are of
     // other walls and trees more often than of sky)
     float wall = 1.0 - smoothstep(0.5, 0.9, up);
