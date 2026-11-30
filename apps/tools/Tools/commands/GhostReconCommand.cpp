@@ -10805,6 +10805,9 @@ void MatchStockWinding(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& l
                        const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& stock, const char* label);
 // (the Longbow's hit boxes, memory "gpc_<name>": its points, for the D too)
 std::vector<std::pair<std::string, std::vector<Poseidon::Asset::Formats::MLOD::WriterLod::Point>>> GAh64HitBoxes;
+// (the D's and Longbow's gunner's view: the user's AH-64D_NewGunner.blend; below)
+bool ApplyAh64dGunnerCockpit(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const fs::path& cwaDir,
+                             const fs::path& data3d, const fs::path& staging);
 bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& staging, const char* outName = "gr_ah64d",
                 const std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>* outside = nullptr, bool dPanel = true)
 {
@@ -11058,6 +11061,12 @@ bool BuildAh64d(const fs::path& cwaDir, const fs::path& data3d, const fs::path& 
     }
     fs::create_directories(staging / "ah64d");
     fs::copy_file(mfd, staging / "ah64d" / "mfd_l.paa", fs::copy_options::overwrite_existing);
+    // (the D's and the Longbow's gunner: the user's new front cockpit, its
+    // three screens live; Yev 11-30)
+    if (dPanel)
+    {
+        ApplyAh64dGunnerCockpit(lods, cwaDir, data3d, staging);
+    }
     // (the Longbow: its outside LODs the edited ones, the FCR's dome on them;
     // its views, the D's cockpit, these)
     if (outside)
@@ -15259,6 +15268,259 @@ void BuildUserHelicopters(const fs::path& cwaDir, const fs::path& data3d, const 
     GUh60MgBuilt = BuildEditedVehicle(cwaDir, data3d, staging, "uh-60mg.blend", "", "uh-60mg", "gr_uh60mg", "UH-60 MG", {}, false);
     GMi17Built = BuildEditedVehicle(cwaDir, data3d, staging, "mi17_hip.blend", "", "mi17_hip", "gr_mi17", "Mi-17", {}, false);
     GMatchStockWinding = false;
+}
+
+// The AH-64D's and Longbow's gunner's cockpit (Yev 11-30: the user's
+// AH-64D_NewGunner.blend, a file of its own so the working cockpit is safe):
+// its gunner's view LOD in place of the stock one, and over its three MFDs'
+// glass (the faces textured with ApacD_CPG's two MFD pictures) faces of their
+// own: the centre one the gunner's sight (the pilot's left MFD's picture,
+// pipScreen gr\ah64d\mfd_l.paa), the right one the moving map (mapScreen,
+// apach_kokpit2), the left one the engine page, its four versions on
+// ApacD_CPG's lower left quarter one on top of the other (gp_engpage_ok: both
+// running, _off: both out, _l: the left one, _r: the right one; Helicopter
+// shows the one for its engines). True if made.
+namespace Ah64dGunner
+{
+struct Rect
+{
+    float u0, u1, v0, v1; // (pixels of a 1024 picture / 1024)
+};
+constexpr Rect CentreImage{0.0f, 0.262f, 0.0f, 0.232f}, SideImage{0.262f, 0.49f, 0.0f, 0.222f};
+constexpr Rect CentreGlass{43 / 1024.0f, 221 / 1024.0f, 31 / 1024.0f, 194 / 1024.0f};
+constexpr Rect SideGlass{299 / 1024.0f, 468 / 1024.0f, 31 / 1024.0f, 188 / 1024.0f};
+constexpr Rect Pip{0.555f, 0.879f, 0.426f, 0.793f}, Map{0.074f, 0.398f, 0.426f, 0.793f};
+const std::pair<const char*, Rect> Pages[] = {{"gp_engpage_ok", {10 / 1024.0f, 272 / 1024.0f, 509 / 1024.0f, 763 / 1024.0f}},
+                                              {"gp_engpage_off", {277 / 1024.0f, 539 / 1024.0f, 509 / 1024.0f, 763 / 1024.0f}},
+                                              {"gp_engpage_l", {10 / 1024.0f, 272 / 1024.0f, 767 / 1024.0f, 1021 / 1024.0f}},
+                                              {"gp_engpage_r", {277 / 1024.0f, 539 / 1024.0f, 767 / 1024.0f, 1021 / 1024.0f}}};
+
+// Over one screen's faces (`faces`, all on one plane, textured `glass`'s
+// picture): a face of its own on its glass (`glass`, in its texture's u v),
+// `ahead` metres off it toward the eye, textured `texture` at `to` (both
+// sides), in the selection `selection` if any.
+bool Overlay(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::vector<size_t>& faces, Rect glass, bool flipV,
+             const std::string& texture, Rect to, float ahead, const char* selection)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    if (faces.empty())
+    {
+        return false;
+    }
+    const MLOD::WriterFace& f = lod.faces[faces.front()];
+    if (f.vertices.size() < 3)
+    {
+        return false;
+    }
+    // the face's points as u and v go (a plane: p = p0 + a (u - u0) + b (v - v0))
+    auto pos = [&](int k) { return lod.points[f.vertices[k].point]; };
+    auto vOf = [&](float v) { return flipV ? 1 - v : v; };
+    const float u0 = f.vertices[0].u, v0 = vOf(f.vertices[0].v);
+    const float du1 = f.vertices[1].u - u0, dv1 = vOf(f.vertices[1].v) - v0;
+    const float du2 = f.vertices[2].u - u0, dv2 = vOf(f.vertices[2].v) - v0;
+    const float det = du1 * dv2 - du2 * dv1;
+    if (std::fabs(det) < 1e-9f)
+    {
+        return false;
+    }
+    const auto p0 = pos(0), p1 = pos(1), p2 = pos(2);
+    float a[3], b[3];
+    const float e1[3] = {p1.x - p0.x, p1.y - p0.y, p1.z - p0.z}, e2[3] = {p2.x - p0.x, p2.y - p0.y, p2.z - p0.z};
+    for (int c = 0; c < 3; c++)
+    {
+        a[c] = (e1[c] * dv2 - e2[c] * dv1) / det;
+        b[c] = (e2[c] * du1 - e1[c] * du2) / det;
+    }
+    // toward the eye: the face's own normal
+    float n[3] = {0, 0, 0};
+    for (const auto& v : f.vertices)
+    {
+        if (v.normal >= 0 && v.normal < static_cast<int>(lod.normals.size()))
+        {
+            n[0] += lod.normals[v.normal].x, n[1] += lod.normals[v.normal].y, n[2] += lod.normals[v.normal].z;
+        }
+    }
+    const float nl = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (nl < 1e-6f)
+    {
+        return false;
+    }
+    for (float& c : n)
+    {
+        c /= nl;
+    }
+    const float us[4] = {glass.u0, glass.u1, glass.u1, glass.u0}, vs[4] = {glass.v0, glass.v0, glass.v1, glass.v1};
+    const float tus[4] = {to.u0, to.u1, to.u1, to.u0}, tvs[4] = {to.v0, to.v0, to.v1, to.v1};
+    const size_t firstFace = lod.faces.size();
+    for (int side = 0; side < 2; side++)
+    {
+        MLOD::WriterFace face;
+        face.texture = texture;
+        for (int k = 0; k < 4; k++)
+        {
+            const int i = side ? 3 - k : k;
+            const float s = side ? -1.0f : 1.0f;
+            MLOD::WriterVertex v;
+            v.point = static_cast<int>(lod.points.size());
+            v.normal = static_cast<int>(lod.normals.size());
+            v.u = tus[i];
+            v.v = tvs[i];
+            const float du = us[i] - u0, dv = vs[i] - v0;
+            lod.points.push_back({p0.x + a[0] * du + b[0] * dv + n[0] * ahead, p0.y + a[1] * du + b[1] * dv + n[1] * ahead,
+                                  p0.z + a[2] * du + b[2] * dv + n[2] * ahead, 0});
+            lod.normals.push_back({s * n[0], s * n[1], s * n[2]});
+            face.vertices.push_back(v);
+        }
+        lod.faces.push_back(face); // (the second side wound the other way round: i)
+    }
+    for (auto& s : lod.selections)
+    {
+        s.pointWeights.resize(lod.points.size(), 0.0f);
+        s.faces.resize(lod.faces.size(), false);
+    }
+    if (selection)
+    {
+        MLOD::WriterSelection sel;
+        sel.name = selection;
+        sel.pointWeights.assign(lod.points.size(), 0.0f);
+        sel.faces.assign(lod.faces.size(), false);
+        for (size_t k = firstFace; k < lod.faces.size(); k++)
+        {
+            sel.faces[k] = true;
+            for (const auto& v : lod.faces[k].vertices)
+            {
+                sel.pointWeights[v.point] = 1;
+            }
+        }
+        lod.selections.push_back(std::move(sel));
+    }
+    return true;
+}
+} // namespace Ah64dGunner
+
+bool ApplyAh64dGunnerCockpit(std::vector<Poseidon::Asset::Formats::MLOD::WriterLod>& lods, const fs::path& cwaDir,
+                             const fs::path& data3d, const fs::path& staging)
+{
+    namespace MLOD = Poseidon::Asset::Formats::MLOD;
+    using namespace Ah64dGunner;
+    constexpr float ViewGunner = 1000;
+    static bool tried = false, made = false;
+    static MLOD::WriterLod view;
+    if (!tried)
+    {
+        tried = true;
+        if (GModelFolder.empty() || !fs::exists(GModelFolder / "AH-64D_NewGunner.blend"))
+        {
+            std::cout << "AH-64D gunner's cockpit: no AH-64D_NewGunner.blend, the stock one" << std::endl;
+        }
+        else if (static EditedExtras gunnerView = []
+                 {
+                     EditedExtras e;
+                     e.views = {{"ViewGunner", 1000.0f}}; // (the blend's ViewGunner collection, whole)
+                     return e;
+                 }();
+                 BuildEditedVehicle(cwaDir, data3d, staging, "AH-64D_NewGunner.blend", "Apac.pbo", "apac",
+                                    "gr_ah64d_cpg", "AH-64D gunner's cockpit", {}, false, &gunnerView))
+        {
+            for (const auto& lod : GLastEditedLods)
+            {
+                if (std::fabs(lod.resolution - ViewGunner) < 1)
+                {
+                    view = lod;
+                    made = true;
+                }
+            }
+        }
+        if (made)
+        {
+            // its MFDs' faces: the centre one's picture, the side ones' (two
+            // screens: the left one the larger x, the model's left)
+            std::string cpg;
+            bool flipV = false;
+            std::vector<size_t> centre, sides;
+            for (int pass = 0; pass < 2 && centre.empty(); pass++)
+            {
+                flipV = pass == 1;
+                sides.clear();
+                for (size_t f = 0; f < view.faces.size(); f++)
+                {
+                    const auto& face = view.faces[f];
+                    if (Lower(face.texture).find("cpg") == std::string::npos || face.vertices.empty())
+                    {
+                        continue;
+                    }
+                    float u = 0, v = 0, uLo = 1e9f, uHi = -1e9f;
+                    for (const auto& vx : face.vertices)
+                    {
+                        u += vx.u / face.vertices.size();
+                        v += (flipV ? 1 - vx.v : vx.v) / face.vertices.size();
+                        uLo = std::min(uLo, vx.u), uHi = std::max(uHi, vx.u);
+                    }
+                    // (a screen's face spans its picture: the bezel's edges and
+                    // the like, on the same part of the texture, do not)
+                    auto in = [&](const Rect& r)
+                    { return u >= r.u0 && u <= r.u1 && v >= r.v0 && v <= r.v1 && uHi - uLo >= 0.8f * (r.u1 - r.u0); };
+                    if (in(CentreImage))
+                    {
+                        centre.push_back(f);
+                        cpg = face.texture;
+                    }
+                    else if (in(SideImage))
+                    {
+                        sides.push_back(f);
+                    }
+                }
+            }
+            auto xOf = [&](size_t f)
+            {
+                float x = 0;
+                for (const auto& vx : view.faces[f].vertices)
+                {
+                    x += view.points[vx.point].x / view.faces[f].vertices.size();
+                }
+                return x;
+            };
+            float mid = 0;
+            for (size_t f : sides)
+            {
+                mid += xOf(f) / std::max<size_t>(1, sides.size());
+            }
+            std::vector<size_t> left, right;
+            for (size_t f : sides)
+            {
+                (xOf(f) > mid ? left : right).push_back(f);
+            }
+            int screens = 0;
+            screens += Overlay(view, centre, CentreGlass, flipV, "gr\\ah64d\\mfd_l.paa", Pip, 0.0015f, nullptr);
+            screens += Overlay(view, right, SideGlass, flipV, "apac\\apach_kokpit2.paa", Map, 0.0015f, nullptr);
+            for (int p = 0; p < 4; p++)
+            {
+                Rect page = Pages[p].second;
+                if (flipV)
+                {
+                    page = {page.u0, page.u1, 1 - page.v0, 1 - page.v1};
+                }
+                screens += Overlay(view, left, SideGlass, flipV, cpg, page, 0.0015f + 0.0005f * p, Pages[p].first);
+            }
+            std::cout << "AH-64D gunner's cockpit: AH-64D_NewGunner.blend, " << centre.size() << "+" << left.size() << "+"
+                      << right.size() << " MFD faces, " << screens << " screen faces made"
+                      << (flipV ? " (v flipped)" : "") << std::endl;
+        }
+    }
+    if (!made)
+    {
+        return false;
+    }
+    for (auto& lod : lods)
+    {
+        if (std::fabs(lod.resolution - ViewGunner) < 1)
+        {
+            lod = view;
+            return true;
+        }
+    }
+    lods.push_back(view);
+    return true;
 }
 
 // The AH-64D Longbow (AH-64D_Longbow.blend: the stock Apache, Apac.pbo's

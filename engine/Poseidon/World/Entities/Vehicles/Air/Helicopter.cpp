@@ -48,6 +48,14 @@
 #define ARROWS 0
 #endif
 
+namespace
+{
+// the AH-64D gunner's engine page (Yev 11-30): one engine shown out from
+// this hit of the engines on (which one: Helicopter::_failedEngineBox), both
+// from EnginePageBoth (or the engine lost)
+constexpr float EnginePageFailed = 0.5f, EnginePageBoth = 0.9f;
+} // namespace
+
 namespace Poseidon
 {
 Helicopter::Helicopter(VehicleType* name, Person* pilot)
@@ -316,6 +324,13 @@ void HelicopterType::InitShape()
         }
     }
     _ammoBox.Init(_shape, "ammobox", nullptr);
+    {
+        const char* pages[4] = {"gp_engpage_ok", "gp_engpage_off", "gp_engpage_l", "gp_engpage_r"};
+        for (int i = 0; i < 4; i++)
+        {
+            _engPages[i].Init(_shape, pages[i], nullptr);
+        }
+    }
     // the user's engine boxes (memory "gpc_engine...", its hit boxes'
     // Engine_L, Engine_R): where its engine burns when hit
     _engineBoxes.clear();
@@ -331,6 +346,10 @@ void HelicopterType::InitShape()
             }
             EngineBox box;
             box.min = box.max = mem->Pos(sel[0]);
+            {
+                const size_t len = strlen(name);
+                box.left = len >= 2 && (name[len - 1] == 'l' || name[len - 1] == 'L') && name[len - 2] == '_';
+            }
             for (int k = 1; k < sel.Size(); k++)
             {
                 const Vector3 p = mem->Pos(sel[k]);
@@ -2464,6 +2483,31 @@ void Helicopter::Animate(int level)
             }
         }
     }
+    // the AH-64D gunner's engine page: the version for its engines (both
+    // running, both out, the left or the right one out), the others hidden
+    {
+        const HelicopterType* type = Type();
+        if (type->_engPages[0].GetSelection(level) >= 0)
+        {
+            const float hit = GetHit(type->_engineHit);
+            int page = 0;
+            if (hit >= EnginePageBoth || EngineLost())
+            {
+                page = 1;
+            }
+            else if (hit >= EnginePageFailed)
+            {
+                const bool left = _failedEngineBox >= 0 && _failedEngineBox < static_cast<int>(type->_engineBoxes.size())
+                                      ? type->_engineBoxes[_failedEngineBox].left
+                                      : true;
+                page = left ? 2 : 3;
+            }
+            for (int i = 0; i < 4; i++)
+            {
+                i == page ? type->_engPages[i].Unhide(_shape, level) : type->_engPages[i].Hide(_shape, level);
+            }
+        }
+    }
     // set gun and turret to correct position
     // calculate animation transformation
     // turret transformation
@@ -2693,6 +2737,10 @@ void Helicopter::Deanimate(int level)
         Type()->_beltRounds[i].Restore(_shape, level);
     }
     Type()->_ammoBox.Restore(_shape, level);
+    for (const auto& page : Type()->_engPages)
+    {
+        page.Restore(_shape, level);
+    }
 }
 
 void Helicopter::DoTransform(TLVertexTable& dst, const Shape& src, const Matrix4& posView, int from, int to) const
@@ -3148,6 +3196,17 @@ namespace Poseidon
 void Helicopter::SimulateEngineFire(float deltaT)
 {
     const HelicopterType* type = Type();
+    // (the engine out, hit hard: one of the two, the same the fire burns at and
+    // the gunner's engine page shows; mended, none)
+    const int boxes = static_cast<int>(type->_engineBoxes.size());
+    if (boxes > 0 && GetHit(type->_engineHit) >= EnginePageFailed && (_failedEngineBox < 0 || _failedEngineBox >= boxes))
+    {
+        _failedEngineBox = toIntFloor(GRandGen.RandomValue() * boxes) % boxes;
+    }
+    else if (GetHit(type->_engineHit) < EnginePageFailed && !_engineFireStarted)
+    {
+        _failedEngineBox = -1;
+    }
     if (type->_engineBoxes.empty() || (GetHit(type->_engineHit) < 0.6f && !_engineFireStarted))
     {
         _engineFireBox = -1;
@@ -3155,7 +3214,8 @@ void Helicopter::SimulateEngineFire(float deltaT)
     }
     if (_engineFireBox < 0 || _engineFireBox >= static_cast<int>(type->_engineBoxes.size()))
     {
-        _engineFireBox = toIntFloor(GRandGen.RandomValue() * type->_engineBoxes.size()) % static_cast<int>(type->_engineBoxes.size());
+        _engineFireBox = _failedEngineBox >= 0 ? _failedEngineBox
+                                               : toIntFloor(GRandGen.RandomValue() * boxes) % boxes;
     }
     static CloudletSource* jets = nullptr;
     if (!jets)
