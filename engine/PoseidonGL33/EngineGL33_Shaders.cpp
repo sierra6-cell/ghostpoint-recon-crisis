@@ -863,6 +863,10 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         float low = 1.0 - smoothstep(top, top + (man ? 0.22 : 0.35), wp.y - seasonObj.y);
         float fine = gpNoise(uv * 41.0 + 5.0);
         float caked = low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + S * 0.15 + rubber * 0.3) * mix(0.35, 0.8, rubber);
+        // (what faces up higher on it: not under its own roof, a cab's or a
+        // hull's insides: the rain's cover map has it)
+        float occM;
+        slope *= GpRainExposure(p + nGeo * 0.05, true, occM);
         slope = mix(slope, caked, low); // (by the wheel's own pattern only: nothing by which way it faces)
     }
     // (thin: in patches, the texture's dark hollows first; deep: all over)

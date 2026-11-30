@@ -24,6 +24,7 @@
 #include <Poseidon/Core/Data3D.h>
 
 #include <Poseidon/World/MapTypes.hpp>
+#include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <stdio.h>
 #include <cmath>
@@ -282,6 +283,13 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                             view = lod->Resolution(l) >= 900.0f;
                             break;
                         }
+                    }
+                    // (nor the vehicle he sits in, looked at from inside it: its
+                    // cab, floor and seats are its insides; Yev 11-30)
+                    if (GWorld && obj == GWorld->CameraOn() &&
+                        (GWorld->GetCameraType() == CamInternal || GWorld->GetCameraType() == CamGunner))
+                    {
+                        view = true;
                     }
                     const bool man = dynamic_cast<const Man*>(obj) != nullptr;
                     const float bottom = obj->Position().Y() + lod->Min().Y();
