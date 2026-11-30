@@ -1427,7 +1427,9 @@ void Man::GetActions(UIActions& actions, AIUnit* unit, bool now)
                     // (scope 1 too: the mod's attachment variants, a GR_AK74_ix
                     // and the like, are kept out of lists with it, not out of
                     // reach; a soldier can pick one up off a body)
-                    if (weapon->_scope < 1)
+                    // (nor what fills no slot: Throw, Put, the fists, also of
+                    // scope 1; "Take StrokeFist" was offered)
+                    if (weapon->_scope < 1 || weapon->_weaponType == 0)
                     {
                         continue;
                     }

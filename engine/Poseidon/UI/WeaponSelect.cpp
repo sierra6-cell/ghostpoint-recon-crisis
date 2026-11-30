@@ -79,6 +79,7 @@ struct Entry
 };
 
 bool s_open = false;
+bool s_crate = false; // (open on an ammo crate: OpenCrate)
 OLink<AIGroup> s_group;
 std::string s_side;
 std::vector<Entry> s_entries;
@@ -694,6 +695,7 @@ void Close(bool apply)
     }
     s_fromBriefing = false;
     s_open = false;
+    s_crate = false;
     s_allowed = nullptr;
     s_options = nullptr;
     s_kits = nullptr;
@@ -1317,6 +1319,7 @@ bool OpenCrate(EntityAI* player, EntityAI* crate)
     s_kits = nullptr;
     s_crateSpecial = gear.special;
     s_options = CrateOption;
+    s_crate = true;
     s_open = true;
     s_fromBriefing = false;
     if (GEngine)
@@ -1484,9 +1487,10 @@ void Draw()
                  ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings |
                      ImGuiWindowFlags_NoBringToFrontOnFocus);
     ImGui::SetWindowFontScale(1.6f);
-    ImGui::TextColored(ImColor(Accent), "WEAPON SELECT");
+    ImGui::TextColored(ImColor(Accent), s_crate ? "AMMO CRATE" : "WEAPON SELECT");
     ImGui::SetWindowFontScale(1.0f);
-    ImGui::TextColored(ImColor(Dim), "Pick each soldier's weapons. The mission waits until you are ready.");
+    ImGui::TextColored(ImColor(Dim), s_crate ? "Take what you need from the crate. The mission waits until you are done."
+                                             : "Pick each soldier's weapons. The mission waits until you are ready.");
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
@@ -2260,7 +2264,7 @@ void Draw()
     ImGui::PushStyleColor(ImGuiCol_Button, GreenTheme::ButtonOn);
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, GreenTheme::ButtonOnHover);
     // from the briefing: back to it (the picks kept, or not); at the start: on to the mission
-    bool start = ImGui::Button(s_fromBriefing ? "Back to briefing" : "Start mission",
+    bool start = ImGui::Button(s_crate ? "Take" : s_fromBriefing ? "Back to briefing" : "Start mission",
                                ImVec2(220, ImGui::GetFrameHeight() * 1.3f));
     ImGui::PopStyleColor(2);
     // (Enter starts it, but not from the attachment menu)
@@ -2273,7 +2277,7 @@ void Draw()
         start = start || ++shown > atoi(frames);
     }
     ImGui::SameLine();
-    const bool keep = ImGui::Button(s_fromBriefing ? "Back without changes" : "Keep the mission's weapons",
+    const bool keep = ImGui::Button(s_crate ? "Close the crate" : s_fromBriefing ? "Back without changes" : "Keep the mission's weapons",
                                     ImVec2(260, ImGui::GetFrameHeight() * 1.3f));
     ImGui::End();
     ImGui::PopStyleVar(2);
