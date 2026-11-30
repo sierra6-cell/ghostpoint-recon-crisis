@@ -16,6 +16,11 @@
 
 namespace Poseidon
 {
+void GpBindRainCover(bool drops);
+}
+
+namespace Poseidon
+{
 const float* GpRainCover(float& bias); // (EngineGL33_Shaders.cpp)
 }
 
@@ -397,6 +402,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
     }();
     (void)tuneRead;
 
+    Poseidon::GpBindRainCover(true); // (the men and vehicles in it: nothing falls in a cab)
     glUseProgram(s_rain.prog);
     glUniformMatrix4fv(s_rain.locProj, 1, GL_FALSE, reinterpret_cast<const float*>(&_frameState.projection));
     glUniformMatrix4fv(s_rain.locView, 1, GL_FALSE, reinterpret_cast<const float*>(&_frameState.view));
@@ -518,6 +524,7 @@ bool EngineGL33::DrawRain(const RainFrame& frame)
     // back as it was
     if (a2c)
         glEnable(GL_SAMPLE_ALPHA_TO_COVERAGE);
+    Poseidon::GpBindRainCover(false);
     glUseProgram(static_cast<GLuint>(prevProg));
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prevArrayBuf));
     GL33Bind::Vao(static_cast<GLuint>(prevVAO));

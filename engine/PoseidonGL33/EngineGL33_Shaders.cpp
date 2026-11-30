@@ -828,8 +828,15 @@ vec3 GpSeasonGrass(vec3 c, int cls) {
 // degrees); patchy while it is thin; not under roofs (the rain's cover map),
 // thinner under trees; not on men or vehicles (seasonObj.z), nor glass or sea
 float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, vec2 uv) {
-    float S = skySeason.z;
-    if (skySeason2.w < 0.5 || S <= 0.002 || thermal.y > 0.5 || bumpCtl.z > 2.5 || seasonObj.z <= 0.0) return 0.0;
+    // (men and vehicles (seasonObj.w < 0.5): the snow they had at the mission's
+    // start (seasonObj.z), not the weather's now; what has settled on them since
+    // while they stood still in falling snow (seasonObj.w / 0.45) on top only;
+    // Yev 11-30)
+    bool moving = seasonObj.w < 0.5;
+    float S = moving ? seasonObj.z : skySeason.z;
+    float accum = moving ? seasonObj.w / 0.45 : 0.0;
+    float snowK = moving ? (seasonObj.x < -0.5 ? mix(0.35, 1.0, accum) : 1.0) : seasonObj.z;
+    if (skySeason2.w < 0.5 || S + accum <= 0.002 || thermal.y > 0.5 || bumpCtl.z > 2.5 || snowK <= 0.0) return 0.0;
     // (a vehicle's insides, marked by a short normal: none, from outside or a seat)
     float inside = 1.0 - smoothstep(0.55, 0.68, length(vNormal));
     if (inside > 0.99) return 0.0;
@@ -838,8 +845,7 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     float dist = length(p);
     // (a tree or bush sways: its pattern goes by its texture and its own number,
     // which move with it, not by where it is in the world)
-    // (and men and vehicles (seasonObj.w 0) by their texture as they move)
-    bool moving = seasonObj.w < 0.5;
+    // (and men and vehicles by their texture as they move)
     bool plant = seasonObj.x > 0.5 && !moving;
     vec2 q = plant ? uv * 9.0 + seasonObj.y * 37.0 : moving ? uv * 9.0 : wp.xz;
     float nz = gpNoise(q * 0.35) * 0.6 + gpNoise(q * 2.7 + 3.0) * 0.4; // 0..1
@@ -847,9 +853,10 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // (needles and leaves: clumps on the branches' tops)
     if (cls == 5) {
         float clump = smoothstep(0.35, 0.75, gpNoise(plant ? q * 0.7 : wp.xz * 6.0 + wp.y * 3.0));
-        return smoothstep(0.1, 0.6, nGeo.y) * clump * smoothstep(0.05, 0.5, S) * 0.85 * seasonObj.z;
+        return smoothstep(0.1, 0.6, nGeo.y) * clump * smoothstep(0.05, 0.5, S + accum) * 0.85 * snowK * (1.0 - inside);
     }
-    float thr = mix(0.80, 0.42, S); // (thin snow: to about 35 degrees; deep: about 65)
+    float Sup = min(1.0, S + accum); // (what faces up: the settled snow too)
+    float thr = mix(0.80, 0.42, Sup); // (thin snow: to about 35 degrees; deep: about 65)
     float slope = smoothstep(thr - 0.05, thr + 0.07, up + (nz - 0.5) * 0.14);
     // (what moves: its lowest part caked whatever way it faces (wheels, tracks,
     // the hull's skirts; a man's boots), seasonObj.y its bottom's height)
@@ -868,14 +875,10 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         float low = 1.0 - smoothstep(top, top + (man ? 0.22 : 0.35), wp.y - seasonObj.y);
         float fine = gpNoise(uv * 41.0 + 5.0);
         float caked = low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + S * 0.15 + rubber * 0.3) * mix(0.35, 0.8, rubber);
-        // (what faces up higher on it: not under its own roof, a cab's or a
-        // hull's insides: the rain's cover map has it)
-        float occM;
-        slope *= GpRainExposure(p + nGeo * 0.05, true, occM);
         slope = mix(slope, caked, low); // (by the wheel's own pattern only: nothing by which way it faces)
     }
     // (thin: in patches, the texture's dark hollows first; deep: all over)
-    float depth = smoothstep(0.0, 0.3, S * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
+    float depth = smoothstep(0.0, 0.3, Sup * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
     float cov = slope * depth;
     if (cov <= 0.0) return 0.0;
     // (roads: driven and walked on, the snow packed down and broken by tracks)
@@ -888,14 +891,14 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         cov *= ground || cls == 8 || cls == 4 ? mix(0.3, 1.0, expo) : expo;
     }
     // (melting: greyer, broken up, the dark ground coming through)
-    if (skySeason2.z > 0.0) cov *= 1.0 - skySeason2.z * smoothstep(0.55, 0.85, nz + 0.3 * (1.0 - S));
-    return clamp(cov * seasonObj.z * (1.0 - inside), 0.0, 1.0);
+    if (skySeason2.z > 0.0 && !moving) cov *= 1.0 - skySeason2.z * smoothstep(0.55, 0.85, nz + 0.3 * (1.0 - S));
+    return clamp(cov * snowK * (1.0 - inside), 0.0, 1.0);
 }
 // the snow's own colour (a cold white; greyer and wetter as it melts), with the
 // texture's grain faintly through it
 vec3 GpSnowColour(vec3 tex, vec3 p) {
     vec3 sn = vec3(0.90, 0.92, 0.96) * (0.93 + 0.14 * dot(tex, vec3(0.30, 0.59, 0.11)));
-    return mix(sn, sn * vec3(0.78, 0.79, 0.80), skySeason2.z * 0.6);
+    return mix(sn, sn * vec3(0.78, 0.79, 0.80), seasonObj.w < 0.5 ? 0.0 : skySeason2.z * 0.6);
 }
 )"
 
@@ -1711,6 +1714,8 @@ void main() {
             // own mapping, so they sit on it however the vehicle moves
             float gDist = length(vWorldRel);
             float gAmt = clamp(max(skyRain.z, skyRain.x * 0.6), 0.0, 1.0);
+            // (none while it snows, nor while snow lies and no rain falls; Yev 11-30)
+            if (skySeason2.w > 0.5 && (skySeason.w > 0.01 || (skySeason.z > 0.05 && skyRain.z < 0.02))) gAmt = 0.0;
             vec3 gdp = dFdx(vWorldRel), gdq = dFdy(vWorldRel);
             vec2 gux = dFdx(vUV0), guy = dFdy(vUV0);
             if ((WC & 256) == 0 && gAmt > 0.02 && screenLit.z < 0.5 && gDist < 70.0) {
@@ -2778,9 +2783,26 @@ bool GpRainWanted()
            Poseidon::Season().snow > 0.001f || Poseidon::Season().snowing > 0.001f;
 }
 
+// while snow lies and no rain falls: the cover map is the snow's shelter, fixed
+// (straight down, what stands still only: no snow-free patch going about under
+// men and vehicles)
+float GpRainNow();
+bool SnowCoverFixed()
+{
+    const Poseidon::SeasonState& season = Poseidon::Season();
+    return season.on && season.snow > 0.01f && (season.snowPrecip || GpRainNow() < 0.02f);
+}
+
 void GpRainFallDirection(float out3[3])
 {
     // (the drops' own fall: EngineGL33_Rain's uFall)
+    // (while snow lies, straight down: the shelter it leaves under roofs and
+    // trees stays put as the wind turns, set for the mission; Yev 11-30)
+    if (SnowCoverFixed())
+    {
+        out3[0] = 0, out3[1] = -1, out3[2] = 0;
+        return;
+    }
     const Vector3 wind = GLandscape ? GLandscape->GetWind() : Vector3(0, 0, 0);
     float f[3] = {wind.X() * 0.85f, -8.0f + wind.Y() * 0.5f, wind.Z() * 0.85f};
     const float l = std::sqrt(f[0] * f[0] + f[1] * f[1] + f[2] * f[2]);

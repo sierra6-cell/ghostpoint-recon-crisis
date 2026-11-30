@@ -24,6 +24,7 @@
 #include <Poseidon/Core/Data3D.h>
 
 #include <Poseidon/World/MapTypes.hpp>
+#include <Poseidon/World/Season.hpp>
 #include <Poseidon/World/World.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <stdio.h>
@@ -45,6 +46,44 @@
 #include <cstdlib>
 namespace
 {
+// Snow settling on a man or vehicle standing still (20 s and more) while it
+// snows: ten minutes of heavy snow, deep (as on the ground); kept when it moves
+// on. By object, its place and time last seen; started afresh each mission.
+float SnowSettledOn(const Poseidon::Object* obj, const Poseidon::SeasonState& season)
+{
+    struct Settle
+    {
+        float x = 0, z = 0, y = 0, still = 0, last = 0, amount = 0;
+    };
+    static std::unordered_map<const Poseidon::Object*, Settle> settle;
+    static float mission = -2;
+    if (season.missionStart != mission)
+    {
+        settle.clear();
+        mission = season.missionStart;
+    }
+    const float now = Glob.time.toFloat();
+    const Vector3 pos = obj->Position();
+    auto [it, fresh] = settle.try_emplace(obj);
+    Settle& st = it->second;
+    if (fresh)
+    {
+        st.x = pos.X(), st.y = pos.Y(), st.z = pos.Z(), st.still = now, st.last = now;
+        return 0;
+    }
+    const float dt = std::clamp(now - st.last, 0.0f, 1.0f);
+    st.last = now;
+    if (Square(pos.X() - st.x) + Square(pos.Z() - st.z) + Square(pos.Y() - st.y) > 0.09f)
+    {
+        st.x = pos.X(), st.y = pos.Y(), st.z = pos.Z(), st.still = now;
+    }
+    else if (season.snowing > 0.02f && now - st.still > 20.0f)
+    {
+        st.amount = std::min(1.0f - season.snowStart, st.amount + dt * season.snowing / 600.0f);
+    }
+    return std::max(0.0f, st.amount);
+}
+
 // a tree's or bush's kind for the season (Engine::SetDrawSeason), from its
 // model's name (Czech names first: the stock models are named in Czech), cached
 int SeasonKindOf(const Poseidon::LODShape* lod)
@@ -277,7 +316,12 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                 {
                     const bool man = dynamic_cast<const Man*>(obj) != nullptr;
                     const float bottom = obj->Position().Y() + lod->Min().Y();
-                    engine->SetDrawSeason(man ? -1.0f : 0.0f, bottom, man ? 0.35f : 1.0f, 0.0f);
+                    // (the snow it had at the mission's start, for the whole
+                    // mission; more settling on its top only while it stands
+                    // still in falling snow; Yev 11-30)
+                    const SeasonState& season = Season();
+                    const float settled = SnowSettledOn(obj, season);
+                    engine->SetDrawSeason(man ? -1.0f : 0.0f, bottom, season.snowStart, 0.45f * settled);
                 }
             }
             {

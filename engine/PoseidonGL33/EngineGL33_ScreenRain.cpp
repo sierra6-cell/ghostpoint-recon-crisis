@@ -21,6 +21,11 @@
 
 namespace Poseidon
 {
+void GpBindRainCover(bool drops);
+}
+
+namespace Poseidon
+{
 const float* GpRainCover(float& bias); // (EngineGL33_Shaders.cpp)
 }
 
@@ -382,6 +387,7 @@ void EngineGL33::ApplyScreenRain(const ScreenRainFrame& frame)
     {
         glDisable(GL_STENCIL_TEST);
     }
+    Poseidon::GpBindRainCover(true); // (the men and vehicles in it: nothing falls in a cab)
     glUseProgram(s.prog);
     float bias = 0;
     const float* cover = Poseidon::GpRainCover(bias);
@@ -409,6 +415,7 @@ void EngineGL33::ApplyScreenRain(const ScreenRainFrame& frame)
         glStencilFunc(GL_ALWAYS, 0, 0xFF);
         glStencilOp(GL_KEEP, GL_KEEP, GL_REPLACE);
     }
+    Poseidon::GpBindRainCover(false);
     _pixelShaderSel = PSNone;
     GL33Bind::Invalidate();
     InvalidatePipelineCache();

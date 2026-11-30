@@ -23,6 +23,8 @@ struct SeasonState
     float grass = 1;          // ground grass standing 0..1 (none in winter or under snow)
     float airTemp = 15;       // the air now (C)
     float snow = 0;           // snow lying 0..1 (how deep: how steep a slope still holds it)
+    float snowStart = 0;      // the snow lying when the mission began (men and vehicles keep it)
+    float missionStart = -1;  // the game time it began (s)
     float snowing = 0;        // snow falling now 0..1
     bool snowPrecip = false;  // it is cold enough that what falls is snow
     float melt = 0;           // the snow melting now 0..1 (slush, water running)

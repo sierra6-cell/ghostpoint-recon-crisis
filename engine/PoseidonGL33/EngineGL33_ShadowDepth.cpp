@@ -584,6 +584,8 @@ namespace Poseidon
 // (EngineGL33_Shaders.cpp: the world's wetness, and the sky block's rain part)
 bool GpRainWanted();
 void GpRainFallDirection(float out3[3]);
+bool SnowCoverFixed();
+void GpBindRainCover(bool drops);
 void GpSetRainCover(const float* vp16, float bias, bool on);
 bool GpUpdateWetMap(void* context, GLuint coverTex, GLuint coverCmpSampler, const float* coverVP, float bias,
                     const float* cam3, float rainNow, float gameTime);
@@ -693,6 +695,27 @@ bool EnsureRainTarget(void* context, int res)
     return true;
 }
 } // namespace
+
+namespace Poseidon
+{
+// The cover map on units 14 and 15: for the drops and flakes, with the men and
+// vehicles in it (none falls inside a cab); for the lit shaders while snow lies,
+// what stands still only, so the snow's shelter doesn't go about under them
+// (Yev 11-30). The rain and screen rain bind it for the drops, then back.
+void GpBindRainCover(bool drops)
+{
+    if (!s_rainTex)
+        return;
+    const GLuint tex = !drops && s_rainStaticTex && SnowCoverFixed() ? s_rainStaticTex : s_rainTex;
+    glActiveTexture(GL_TEXTURE14);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glActiveTexture(GL_TEXTURE15);
+    glBindTexture(GL_TEXTURE_2D, tex);
+    glBindSampler(15, s_rainCmpSampler);
+    glActiveTexture(GL_TEXTURE0);
+    GL33Bind::Invalidate();
+}
+} // namespace Poseidon
 
 bool EngineGL33::WantRainCover() const
 {
@@ -928,13 +951,7 @@ void EngineGL33::RenderRainCover(const ShadowCasterSet& casters, const ShadowCas
     glBindBuffer(GL_ARRAY_BUFFER, static_cast<GLuint>(prevArrayBuf));
     GL33Bind::Vao(static_cast<GLuint>(prevVAO));
     // (kept on unit 14 for the lit shaders and the rain)
-    glActiveTexture(GL_TEXTURE14);
-    glBindTexture(GL_TEXTURE_2D, s_rainTex);
-    glActiveTexture(GL_TEXTURE15);
-    glBindTexture(GL_TEXTURE_2D, s_rainTex);
-    glBindSampler(15, s_rainCmpSampler);
-    glActiveTexture(GL_TEXTURE0);
-    GL33Bind::Invalidate();
+    Poseidon::GpBindRainCover(false);
     InvalidatePipelineCache();
     // (a surface counts as under cover 25 cm below what is above it)
     Poseidon::GpSetRainCover(vp, bias, true);

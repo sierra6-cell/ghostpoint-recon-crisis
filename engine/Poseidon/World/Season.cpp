@@ -137,6 +137,12 @@ void UpdateSeason(float precipitation, float sunNow, float overcast, float gameT
     {
         s.snow = std::clamp(forcedSnow, 0.0f, 1.0f);
     }
+    // (what men and vehicles carry: the snow at the start, for the whole mission)
+    if (dt < 0 || dt > 600)
+    {
+        s.snowStart = s.snow;
+        s.missionStart = gameTime;
+    }
     s.melt = s.snow > 0.01f ? std::clamp((s.airTemp - 0.5f) / 5.0f, 0.0f, 1.0f) * std::min(1.0f, s.snow * 3) : 0.0f;
     // no grass in winter, nor through snow
     s.grass = (1 - dormant) * std::clamp(1 - s.snow * 3, 0.0f, 1.0f);
