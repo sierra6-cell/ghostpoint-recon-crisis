@@ -623,6 +623,7 @@ class World
     float _nvSwitchAt = -1;
     bool _nvSwitchTo = false, _nvSwitchMade = false;
     OLink<Person> _nvSwitchWho;
+    float _nvCutAt = -1; // (night vision switched by a sight: dark from then, light again)
     void StartNvSwitch(Person* who, bool on);
     void UpdateNvSwitch();
     float NvSwitchDarkness() const;
