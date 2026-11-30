@@ -853,8 +853,11 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // tops, then thinning up the hull; Yev 11-30)
     if (moving) {
         bool man = seasonObj.x < -0.5;
-        float low = 1.0 - smoothstep(man ? 0.08 : 1.2, man ? 0.3 : 1.6, wp.y - seasonObj.y);
-        float caked = low * smoothstep(0.2, 0.55, nz + S * 0.35);
+        // (patchy, the paint and rubber through it: splashes, not a skirt;
+        // Yev 11-30: up to the door handles was too much)
+        float low = 1.0 - smoothstep(man ? 0.08 : 0.45, man ? 0.3 : 0.8, wp.y - seasonObj.y);
+        float fine = gpNoise(uv * 41.0 + 5.0);
+        float caked = low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + S * 0.15) * 0.75;
         slope = mix(slope, caked, low); // (by the wheel's own pattern only: nothing by which way it faces)
         lum = min(lum, mix(lum, 0.4, low)); // (dark rubber or bright paint alike)
     }

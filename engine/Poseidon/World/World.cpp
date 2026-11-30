@@ -516,6 +516,12 @@ void World::UpdateNvSwitch()
 
 float World::NvSwitchDarkness() const
 {
+    // (the sight just lowered: the view already the eye's, the night vision
+    // still on until the next frame's switch; that frame flashed bright)
+    if (_nvSightOnly && _camType != CamGunner)
+    {
+        return 1;
+    }
     float cut = 0;
     if (_nvCutAt >= 0)
     {
