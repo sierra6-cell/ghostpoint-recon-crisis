@@ -230,9 +230,11 @@ constexpr float AircraftDamageToMen = 0.5f;
 //   reach while it has guided missiles; without them, from
 //   HeliNoMissileStandOff at most (its own guns' and rockets' range). Held at
 //   the edge: within HeliHoldBand outside that range down to HeliHoldInner of
-//   it, it hovers there nose-on; nearer, it backs out for HeliStandOffFor s.
-// - air defence is not fled. An AA gun's vehicle (reach HeliGunReachAAA) is
-//   outranged by its missiles like the armour; an AA soldier or a vehicle with
+//   it, it hovers there nose-on; nearer, it backs out facing it
+//   (HeliBackOutSpeed, checked each second) till it is back at the edge.
+// - air defence is not fled. An AA gun's vehicle (reach HeliGunReachAAA:
+//   about as far as a gunship's crew can make it out and hit it) is
+//   outranged by its missiles, backed out of its reach altogether; an AA soldier or a vehicle with
 //   AA missiles (within HeliSamEvadeRange), or an AA gun it cannot outrange,
 //   has it fly evasively while in reach (low, HeliEvadeHeight; fast; weaving
 //   HeliEvadeWeave radians each way every HeliEvadePeriod s; side-stepping
@@ -245,10 +247,25 @@ constexpr float AircraftDamageToMen = 0.5f;
 // HeliRetreatTotal of damage. AirDefenceStrong: the air threat a man (an AA
 // launcher) needs to count.
 constexpr float AirDefenceStrong = 0.8f, AirDefenceStrongRange = 1000.0f;
-constexpr float HeliRetreatDamage = 0.3f, HeliRetreatFor = 600.0f;
-constexpr float HeliGunReachCannon = 2000.0f, HeliGunReachHMG = 1500.0f, HeliGunReachAAA = 2500.0f;
+constexpr float HeliRetreatDamage = 0.6f, HeliRetreatFor = 600.0f; // (0.3 sent them home for good on a light hit; Yev 11-29)
+constexpr float HeliGunReachCannon = 2000.0f, HeliGunReachHMG = 1500.0f, HeliGunReachAAA = 1800.0f;
 constexpr float HeliNoMissileStandOff = 1000.0f;
-constexpr float HeliStandOffFor = 6.0f;
+constexpr float HeliBackOutSpeed = 15.0f; // m/s
+// (and slowing as it comes up on that edge, within HeliBrakeFrom m of it: to
+// HeliBrakeSlowest m/s plus HeliBrakePerMetre m/s for each metre still to go)
+constexpr float HeliBrakeFrom = 1500.0f, HeliBrakeSlowest = 12.0f, HeliBrakePerMetre = 0.045f;
+// (an armed helicopter aware or in combat cruises no faster than
+// HeliCombatCruise m/s: its crew make out armour only about 2 km off, and at
+// full speed it was carried a few hundred metres into the guns' reach before
+// it could stop)
+constexpr float HeliCombatCruise = 50.0f;
+// (an aircraft's crew see a vehicle on the ground HeliSightSpotting times as
+// well as the stock reckoning has it: their stabilised, magnifying sights tell
+// whose it is from about where they hold off and fire their missiles)
+constexpr float HeliSightSpotting = 2.5f;
+// (holding off with nothing for its gunner to fire at, every HeliCreepEvery s
+// its stand-off shrinks by HeliCreepStep of the reach, down to HeliCreepFloor)
+constexpr float HeliCreepEvery = 6.0f, HeliCreepStep = 0.08f, HeliCreepFloor = 0.6f, HeliCreepForget = 120.0f;
 constexpr float HeliHoldBand = 500.0f, HeliHoldInner = 0.55f;
 constexpr float HeliSamEvadeRange = 3000.0f;
 constexpr float HeliEvadeHeight = 25.0f, HeliEvadeWeave = 0.35f, HeliEvadePeriod = 7.0f;

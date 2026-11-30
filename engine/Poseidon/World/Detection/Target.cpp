@@ -918,6 +918,17 @@ void EntityAI::TrackTargets(TargetList& res, AIUnit* unit, int canSee, bool init
         // and his eyes drawn the way fire comes from (UnderFire::AttentionCoef)
         const float attend = UnderFire::AttentionCoef(CommanderUnit(), ai->Position());
         visibleAccuracy *= alertSpot * attend;
+        // an aircraft's crew on a vehicle on the ground: their stabilised,
+        // magnifying sights (the AH-64's TADS, the Mi-24's Raduga, the A-10's
+        // Maverick screen) make it out
+        // and tell whose it is from as far as they fire their missiles (Yev
+        // 11-29: holding off armour at its guns' reach, they saw only "a
+        // vehicle" out there and never fired)
+        if (GetType()->GetKind() == VAir && ai->GetType()->GetKind() != VAir &&
+            !ai->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)))
+        {
+            visibleAccuracy *= EffectTuning::HeliSightSpotting;
+        }
         float visibleSideAccuracy = floatMin(visibleAccuracy * 0.15f, 4);
 
         saturateMin(visibleAccuracy, 4);
