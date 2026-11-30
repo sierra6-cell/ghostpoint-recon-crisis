@@ -14,6 +14,9 @@
 namespace Poseidon
 {
 class AIGroup;
+class EntityAI;
+class WeaponType;
+class MagazineType;
 
 namespace WeaponSelect
 {
@@ -97,6 +100,23 @@ void LoadoutsChanged();
 // its mission is picked).
 void SkipStart();
 bool IsOpen();
+
+// Ammo crates (Yev 11-30): an ammo crate's guns (and the rounds for them) are
+// taken through "Open crate", this screen for the player alone, offering the
+// mod's weapons its contents stand for (a stock M4 the M4, a stock M60 the
+// M249, M240 and M60, a GR weapon its own family), with their attachments
+// but the AN/PVS-4, and only in a special forces crate (one named so, or
+// holding suppressed weapons) suppressors and night sights. Whether `crate`
+// is such a crate (not a dropped weapon), whether it holds anything the
+// screen would offer, whether the screen offers `weapon` (its Take action
+// left out), and whether a magazine is still taken one by one (grenades,
+// explosives: no weapon of the screen's fires it).
+bool IsGearCrate(const EntityAI* crate);
+bool CrateHasGear(const EntityAI* crate);
+bool CrateOffers(const WeaponType* weapon);
+bool CrateTakesOneByOne(const MagazineType* magazine);
+// Opens the screen on `crate` for `player`; false when there is nothing to offer or it is open.
+bool OpenCrate(EntityAI* player, EntityAI* crate);
 // Draws the screen (ImGui, between NewFrame and Render) while it is open.
 void Draw();
 

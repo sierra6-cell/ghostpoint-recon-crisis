@@ -2,6 +2,8 @@
 
 #include <Poseidon/AI/AI.hpp>
 #include <Poseidon/AI/InventoryRules.hpp>
+#include <Poseidon/AI/VehicleAI.hpp>
+#include <Poseidon/World/Entities/Vehicles/Vehicle.hpp>
 #include <Poseidon/Core/Global.hpp>
 #include <Poseidon/Foundation/Logging/Logging.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
@@ -706,8 +708,21 @@ void Close(bool apply)
 // Fills a slot from the pool `list` (may be null) and his weapon `own`; with
 // `fromPool` (a new class for him), his own weapon when it is not in the pool
 // stays a choice but the pool's first (or none) is picked, with `magazines`.
+void FillSlotFrom(Slot& slot, const std::vector<std::string>& names, const EntityAI* ai, const WeaponType* own,
+                  bool optional, bool fromPool = false, int magazines = 0);
 void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const WeaponType* own, bool optional,
               bool fromPool = false, int magazines = 0)
+{
+    std::vector<std::string> names;
+    for (int i = 0; list && list->IsArray() && i < list->GetSize(); i++)
+    {
+        names.push_back((const char*)(RStringB)(*list)[i]);
+    }
+    FillSlotFrom(slot, names, ai, own, optional, fromPool, magazines);
+}
+// (the pool as names: a crate's, OpenCrate)
+void FillSlotFrom(Slot& slot, const std::vector<std::string>& names, const EntityAI* ai, const WeaponType* own,
+                  bool optional, bool fromPool, int magazines)
 {
     slot.current = own ? (const char*)own->GetName() : "";
     slot.currentCounts = CountsOf(ai, own);
@@ -721,9 +736,9 @@ void FillSlot(Slot& slot, const ParamEntry* list, const EntityAI* ai, const Weap
     // his own version of it if he has one
     const std::string hisFamily = slot.current.empty() ? "" : Lower(FamilyBase(slot.current));
     std::set<std::string> families;
-    for (int i = 0; list && list->IsArray() && i < list->GetSize(); i++)
+    for (const std::string& nameText : names)
     {
-        const RStringB name = (*list)[i];
+        const RStringB name = nameText.c_str();
         if (!WeaponTypes.New(name))
         {
             continue;
@@ -1045,6 +1060,274 @@ bool Open(AIGroup* group, bool fromBriefing)
 bool IsOpen()
 {
     return s_open;
+}
+
+namespace
+{
+// An ammo crate's stock contents as the mod's weapons (Yev 11-30): a class
+// (or one it derives from, nearest first) and what it stands for. A Ghost
+// Recon weapon stands for its own family. A magazine stands for what fires it
+// (the stock magazines are named after their weapons).
+struct CrateMapping
+{
+    const char* stock; // lower case
+    std::vector<const char*> weapons;
+};
+const CrateMapping CrateMappings[] = {
+    {"m4", {"GR_M4"}},                       // a short US rifle: the M4
+    {"m16grenadelauncher", {"GR_M16"}},      // (its M203 an attachment)
+    {"m16", {"GR_M16"}},
+    {"m60", {"GR_M249", "GR_M240", "GR_M60"}}, // a US machine gun
+    {"m21", {"GR_M24", "GR_M21", "GR_SR25"}},  // a US sniper rifle
+    {"hk", {"GR_MP5"}},                        // the MP5SD
+    {"mm1", {"GR_MM1"}},
+    {"ak74su", {"GR_AKS74U"}},
+    {"ak74grenadelauncher", {"GR_AK74"}}, // (its GP-25 an attachment)
+    {"ak74", {"GR_AK74", "GR_AN94"}},
+    {"ak47", {"GR_AK47"}},
+    {"svddragunov", {"GR_SVD", "GR_SVDS"}},
+    {"pk", {"GR_PKM", "GR_RPK74"}}, // a Russian machine gun
+    {"bizon", {"GR_Bizon"}},
+    {"lawlauncher", {"LAWLauncher", "GR_AT4"}},
+    {"carlgustavlauncher", {"CarlGustavLauncher"}},
+    {"aalauncher", {"AALauncher"}},
+    {"rpglauncher", {"RPGLauncher", "GR_RPG29"}},
+    {"at4launcher", {"AT4Launcher"}},
+    {"9k32launcher", {"9K32Launcher"}},
+};
+
+// `name` and the CfgWeapons classes it derives from, lower case, nearest first.
+std::vector<std::string> ClassChain(const std::string& name)
+{
+    std::vector<std::string> chain;
+    const ParamEntry* weapons = Pars.FindEntry("CfgWeapons");
+    std::string at = name;
+    for (int depth = 0; depth < 16 && !at.empty(); depth++)
+    {
+        chain.push_back(Lower(at));
+        const ParamEntry* entry = weapons ? weapons->FindEntry(at.c_str()) : nullptr;
+        const ParamClass* cls = entry ? entry->GetClassInterface() : nullptr;
+        const char* base = cls ? cls->GetBaseName() : nullptr;
+        at = base ? base : "";
+    }
+    return chain;
+}
+
+// What a crate's weapon or magazine class stands for (none: nothing the screen offers).
+std::vector<std::string> CrateWeaponsFor(const std::string& name)
+{
+    std::vector<std::string> out;
+    if (name.size() > 3 && stricmp(name.substr(0, 3).c_str(), "GR_") == 0)
+    {
+        const std::string base = FamilyBase(name);
+        out.push_back(base.empty() ? name : base);
+        return out;
+    }
+    for (const std::string& cls : ClassChain(name))
+    {
+        for (const CrateMapping& m : CrateMappings)
+        {
+            if (cls == m.stock)
+            {
+                for (const char* w : m.weapons)
+                {
+                    if (Pars.FindEntry("CfgWeapons") && (Pars >> "CfgWeapons").FindEntry(w))
+                    {
+                        out.push_back(w);
+                    }
+                }
+                return out;
+            }
+        }
+    }
+    return out;
+}
+
+// A special forces crate: named so, or holding a suppressed weapon (the MP5SD,
+// a GR "SD", the VSS) or its rounds
+bool SpecialCrateName(const std::string& lower)
+{
+    for (const char* key : {"special", "specop", "blackop", "_sf", "sf_", "spetsnaz", "delta"})
+    {
+        if (lower.find(key) != std::string::npos)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+bool SuppressedClass(const std::string& name)
+{
+    for (const std::string& cls : ClassChain(name))
+    {
+        if (cls == "hk" || cls == "gr_vss" || cls.find("silenc") != std::string::npos ||
+            (cls.rfind("gr_", 0) == 0 && cls.size() > 2 && cls.compare(cls.size() - 2, 2, "sd") == 0))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+struct CrateGear
+{
+    std::vector<std::string> lists[KindCount]; // weapon, sidearm, launcher (by slot)
+    bool special = false;
+};
+CrateGear GearOf(const EntityAI* crate)
+{
+    CrateGear gear;
+    const VehicleSupply* supply = dyn_cast<const VehicleSupply>(crate);
+    if (!supply)
+    {
+        return gear;
+    }
+    std::vector<std::string> names;
+    for (int i = 0; i < supply->GetWeaponCargoSize(); i++)
+    {
+        if (const WeaponType* w = supply->GetWeaponCargo(i))
+        {
+            names.push_back((const char*)w->GetName());
+        }
+    }
+    for (int i = 0; i < supply->GetMagazineCargoSize(); i++)
+    {
+        const Magazine* m = supply->GetMagazineCargo(i);
+        if (m && m->_type && m->_ammo > 0)
+        {
+            names.push_back((const char*)m->_type->GetName());
+        }
+    }
+    gear.special = SpecialCrateName(Lower((const char*)crate->GetType()->GetName()));
+    std::set<std::string> seen;
+    for (const std::string& name : names)
+    {
+        gear.special = gear.special || SuppressedClass(name);
+        for (const std::string& w : CrateWeaponsFor(name))
+        {
+            if (!seen.insert(Lower(w)).second)
+            {
+                continue;
+            }
+            const WeaponType* type = WeaponTypes.New(w.c_str());
+            if (!type)
+            {
+                continue;
+            }
+            const int slots = type->_weaponType;
+            const int k = (slots & MaskSlotPrimary) ? 0 : (slots & MaskSlotHandGun) ? 1 : (slots & MaskSlotSecondary) ? 2 : -1;
+            if (k >= 0)
+            {
+                gear.lists[k].push_back(w);
+            }
+        }
+    }
+    return gear;
+}
+
+// The crate's attachment options: never the AN/PVS-4; suppressors and night
+// sights only in a special forces crate (Yev 11-30)
+bool s_crateSpecial = false;
+bool CrateOption(const char* /*kit*/, const char* label)
+{
+    const std::string l = Lower(label ? label : "");
+    if (l == "an/pvs-4")
+    {
+        return false;
+    }
+    if (!s_crateSpecial && (l == "1pn58" || l == "suppressor" || l == "pbs-1" || l == "suppressed" || l == "subsonic"))
+    {
+        return false;
+    }
+    return true;
+}
+} // namespace
+
+bool IsGearCrate(const EntityAI* crate)
+{
+    if (!crate || !Pars.FindEntry("CfgGRWeaponPools") || !dyn_cast<const VehicleSupply>(crate))
+    {
+        return false;
+    }
+    const EntityAIType* type = crate->GetType();
+    if (type->IsKindOf(VehicleTypes.New("WeaponHolder")))
+    {
+        return false; // a dropped weapon
+    }
+    for (const char* kind : {"ReammoBox", "HeavyReammoBox", "MachineGunBox"})
+    {
+        if (type->IsKindOf(VehicleTypes.New(kind)))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool CrateHasGear(const EntityAI* crate)
+{
+    const CrateGear gear = GearOf(crate);
+    return !gear.lists[0].empty() || !gear.lists[1].empty() || !gear.lists[2].empty();
+}
+
+bool CrateOffers(const WeaponType* weapon)
+{
+    return weapon && !CrateWeaponsFor((const char*)weapon->GetName()).empty();
+}
+
+bool CrateTakesOneByOne(const MagazineType* magazine)
+{
+    return !magazine || CrateWeaponsFor((const char*)magazine->GetName()).empty();
+}
+
+bool OpenCrate(EntityAI* player, EntityAI* crate)
+{
+    Person* person = dyn_cast<Person>(player);
+    AIUnit* unit = person ? person->Brain() : nullptr;
+    AIGroup* group = unit ? unit->GetGroup() : nullptr;
+    if (s_open || !group || !crate || !GWorld || GWorld->GetMode() == GModeNetware)
+    {
+        return false;
+    }
+    const CrateGear gear = GearOf(crate);
+    Entry entry;
+    entry.id = unit->ID();
+    entry.name = (const char*)person->GetInfo()._name;
+    const ParamEntry* kit = person->GetType()->GetParamEntry().FindEntry("grKitClass");
+    entry.kit = kit ? (const char*)(RStringB)*kit : "Rifleman";
+    entry.ownKit = entry.kit;
+    bool any = false;
+    for (int k = 0; k < KindCount; k++)
+    {
+        FillSlotFrom(entry.slots[k], gear.lists[k], person, WeaponIn(person, Kinds[k].mask), Kinds[k].optional);
+        any = any || !gear.lists[k].empty();
+    }
+    if (!any)
+    {
+        return false;
+    }
+    const AICenter* center = group->GetCenter();
+    const char* side = center ? SideName(center->GetSide()) : nullptr;
+    s_entries.clear();
+    s_entries.push_back(std::move(entry));
+    s_group = group;
+    s_side = side ? side : "";
+    s_sidePools = nullptr;
+    s_allowed = nullptr;
+    s_kits = nullptr;
+    s_crateSpecial = gear.special;
+    s_options = CrateOption;
+    s_open = true;
+    s_fromBriefing = false;
+    if (GEngine)
+    {
+        s_savedGrab = GEngine->IsMouseGrabbed();
+        GEngine->SetMouseGrab(false);
+    }
+    LOG_INFO(AI, "Weapon select: crate {} ({} weapons, {} sidearms, {} launchers{})",
+             (const char*)crate->GetType()->GetName(), gear.lists[0].size(), gear.lists[1].size(), gear.lists[2].size(),
+             gear.special ? ", special forces" : "");
+    return true;
 }
 
 namespace

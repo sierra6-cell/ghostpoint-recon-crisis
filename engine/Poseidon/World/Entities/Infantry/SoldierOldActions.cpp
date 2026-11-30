@@ -1432,7 +1432,16 @@ void Man::GetActions(UIActions& actions, AIUnit* unit, bool now)
                         continue;
                     }
                     AUTO_STATIC_ARRAY(Ref<const WeaponType>, conflict, 16);
-                    if (!veh->CheckWeapon(weapon, conflict))
+                    const bool fits = veh->CheckWeapon(weapon, conflict);
+                    // (tests: GPDBG_TAKE=1 logs what a body offers and why not)
+                    static const bool diag = getenv("GPDBG_TAKE") != nullptr;
+                    if (diag && now)
+                    {
+                        LOG_INFO(AI, "GPDBG take {} from {}: scope {} slots {} fits {} (conflicts {})",
+                                 (const char*)weapon->GetName(), (const char*)GetDebugName(), weapon->_scope,
+                                 weapon->_weaponType, fits, conflict.Size());
+                    }
+                    if (!fits)
                     {
                         continue;
                     }

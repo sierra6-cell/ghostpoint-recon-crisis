@@ -1,3 +1,4 @@
+#include <Poseidon/UI/WeaponSelect.hpp>
 #include <Poseidon/AI/SquadControl.hpp>
 #include <Poseidon/AI/CrewServed.hpp>
 #include <Poseidon/World/Entities/Infantry/SoldierOldCommon.hpp>
@@ -514,6 +515,15 @@ void Man::StartActionProcessing(const UIAction& action, AIUnit* unit)
 {
     switch (action.type)
     {
+        case ATOpenCrate:
+        {
+            // the crate's gear on the loadout screen (the player's; nobody else opens one)
+            if (GWorld && GWorld->PlayerOn() == this)
+            {
+                WeaponSelect::OpenCrate(this, action.target);
+            }
+            break;
+        }
         case ATHeal:
         {
             Heal(this, action);

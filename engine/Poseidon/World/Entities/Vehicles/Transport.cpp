@@ -21,6 +21,7 @@
 #include <Poseidon/World/Simulation/FrameInv.hpp>
 
 #include <Poseidon/World/Entities/Infantry/MoveActions.hpp>
+#include <Poseidon/UI/WeaponSelect.hpp>
 #include <Poseidon/World/Entities/Infantry/ManActs.hpp>
 #include <Poseidon/Graphics/Rendering/Draw/SpecLods.hpp>
 
@@ -338,6 +339,7 @@ const EnumName* Foundation::GetEnumNames(UIActionType dummy)
                                              EnumName(ATPackWeapon, "PACK WEAPON"),
                                              EnumName(ATDeployVehicle, "DEPLOY VEHICLE"),
                                              EnumName(ATStowVehicle, "STOW VEHICLE"),
+                                             EnumName(ATOpenCrate, "OPEN CRATE"),
 
                                              EnumName()};
     return UIActionNames;
@@ -1052,6 +1054,16 @@ void ResourceSupply::GetActions(UIActions& actions, AIUnit* unit, bool now)
     {
         veh = unit->GetPerson();
 
+        // an ammo crate (Yev 11-30): its guns and their rounds through "Open
+        // crate" (the loadout screen, the crate's contents as Ghost Recon's
+        // weapons); taken one by one only what that has no place for (hand
+        // grenades, explosives, binoculars)
+        const bool crate = !inCargo && WeaponSelect::IsGearCrate(_parent);
+        if (crate && WeaponSelect::CrateHasGear(_parent))
+        {
+            actions.Add(ATOpenCrate, _parent, 0.54f, 0, true, true);
+        }
+
         AUTO_STATIC_ARRAY(bool, checked, 32);
         // weapons
         int n = _weaponCargo.Size();
@@ -1070,7 +1082,7 @@ void ResourceSupply::GetActions(UIActions& actions, AIUnit* unit, bool now)
             const WeaponType* weapon = _weaponCargo[i];
             PoseidonAssert(weapon->_scope == 2);
             AUTO_STATIC_ARRAY(Ref<const WeaponType>, conflict, 16);
-            if (!veh->CheckWeapon(weapon, conflict))
+            if (!veh->CheckWeapon(weapon, conflict) || (crate && WeaponSelect::CrateOffers(weapon)))
             {
                 continue;
             }
@@ -1103,7 +1115,7 @@ void ResourceSupply::GetActions(UIActions& actions, AIUnit* unit, bool now)
             {
                 continue;
             }
-            if (!veh->IsMagazineUsable(magazine->_type))
+            if (!veh->IsMagazineUsable(magazine->_type) || (crate && !WeaponSelect::CrateTakesOneByOne(magazine->_type)))
             {
                 continue;
             }
