@@ -68,6 +68,7 @@ namespace Poseidon
 #include <Poseidon/Foundation/Common/Filenames.hpp>
 
 #include <Poseidon/Core/Data3D.h>
+#include <cctype>
 
 #include <Poseidon/World/MapTypes.hpp>
 
@@ -2196,6 +2197,166 @@ void FixKnownReversedNormals(LODShape* lShape)
     }
     if (const int turned = TurnReversedPartsRound(lShape))
         LOG_INFO(Graphics, "Model '{}': {} normals of reversed Ghost Recon parts turned round", name, turned);
+}
+
+// The snow's inside test: from each vertex, can the sky be seen straight up
+// and at 30 degrees all round, past the model's own faces? Each direction a
+// depth map of the model looked at from that side (the highest face along it
+// in each 4 cm cell); a vertex sees that way when nothing in its cell stands
+// above it. Inside: it sees less than ~45% of the sky it faces (a seat with
+// doors and a windscreen round it; a cab's floor under its roof). Wheels and
+// tracks (by their selections' and textures' names) are always outside: their
+// own fenders over them would hide them, and their snow goes round with them.
+namespace
+{
+bool SnowWheelName(const char* name)
+{
+    if (!name)
+        return false;
+    std::string n(name);
+    for (char& c : n)
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    for (const char* w : {"kolo", "kola", "koles", "wheel", "track", "pas_", "pasy", "tire", "tyre", "podkol"})
+        if (n.find(w) != std::string::npos)
+            return true;
+    return n.rfind("kol", 0) == 0;
+}
+} // namespace
+
+void ComputeSnowInside(LODShape* lShape)
+{
+    if (!lShape)
+        return;
+    constexpr int kDirs = 9;
+    Vector3 dirs[kDirs];
+    dirs[0] = Vector3(0, 1, 0);
+    for (int k = 0; k < 8; k++)
+    {
+        const float a = k * 0.785398f;
+        dirs[k + 1] = Vector3(0.866f * std::cos(a), 0.5f, 0.866f * std::sin(a));
+    }
+    int marked = 0, total = 0;
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        const float res = lShape->Resolution(l);
+        if (res >= 1300.0f || (res >= 900.0f && res < 1000.0f))
+            continue; // (graphic LODs and the seats' views only)
+        Shape* shape = lShape->Level(l);
+        if (!shape || shape->NPos() < 8 || !shape->_snowInside.empty())
+            continue;
+        const int n = shape->NPos();
+        std::vector<char> wheel(n, 0);
+        for (int i = 0; i < shape->NNamedSel(); i++)
+        {
+            const NamedSelection& sel = shape->NamedSel(i);
+            if (!SnowWheelName(sel.Name()))
+                continue;
+            for (int j = 0; j < sel.Size(); j++)
+                if (sel[j] < n)
+                    wheel[sel[j]] = 1;
+        }
+        // (the faces as triangles)
+        std::vector<int> tris;
+        for (Offset o = shape->BeginFaces(); o < shape->EndFaces(); shape->NextFace(o))
+        {
+            const Poly& face = shape->Face(o);
+            const bool wheelTex = face.GetTexture() && SnowWheelName(face.GetTexture()->GetName());
+            for (int i = 0; i < face.N(); i++)
+            {
+                if (wheelTex && face.GetVertex(i) < n)
+                    wheel[face.GetVertex(i)] = 1;
+            }
+            for (int i = 2; i < face.N(); i++)
+            {
+                tris.push_back(face.GetVertex(0));
+                tris.push_back(face.GetVertex(i - 1));
+                tris.push_back(face.GetVertex(i));
+            }
+        }
+        if (tris.empty())
+            continue;
+        std::vector<float> seen(n, 0.0f), faced(n, 0.0f);
+        for (int k = 0; k < kDirs; k++)
+        {
+            const Vector3 d = dirs[k];
+            const Vector3 u = k == 0 ? Vector3(1, 0, 0) : Vector3(-d.Z(), 0, d.X()).Normalized();
+            const Vector3 w = d.CrossProduct(u);
+            float u0 = 1e9f, u1 = -1e9f, w0 = 1e9f, w1 = -1e9f;
+            std::vector<float> pu(n), pw(n), ph(n);
+            for (int i = 0; i < n; i++)
+            {
+                Vector3Val p = shape->Pos(i);
+                pu[i] = p.DotProduct(u), pw[i] = p.DotProduct(w), ph[i] = p.DotProduct(d);
+                u0 = std::min(u0, pu[i]), u1 = std::max(u1, pu[i]);
+                w0 = std::min(w0, pw[i]), w1 = std::max(w1, pw[i]);
+            }
+            const float cell = std::max(0.04f, std::max(u1 - u0, w1 - w0) / 320.0f);
+            const int nu = static_cast<int>((u1 - u0) / cell) + 2, nw = static_cast<int>((w1 - w0) / cell) + 2;
+            std::vector<float> top(static_cast<size_t>(nu) * nw, -1e9f);
+            for (size_t t = 0; t + 2 < tris.size(); t += 3)
+            {
+                const int a = tris[t], b = tris[t + 1], c = tris[t + 2];
+                if (a >= n || b >= n || c >= n)
+                    continue;
+                const float ax = (pu[a] - u0) / cell, ay = (pw[a] - w0) / cell;
+                const float bx = (pu[b] - u0) / cell, by = (pw[b] - w0) / cell;
+                const float cx = (pu[c] - u0) / cell, cy = (pw[c] - w0) / cell;
+                const float area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
+                const int x0 = std::max(0, static_cast<int>(std::floor(std::min({ax, bx, cx}))));
+                const int x1 = std::min(nu - 1, static_cast<int>(std::ceil(std::max({ax, bx, cx}))));
+                const int y0 = std::max(0, static_cast<int>(std::floor(std::min({ay, by, cy}))));
+                const int y1 = std::min(nw - 1, static_cast<int>(std::ceil(std::max({ay, by, cy}))));
+                if (std::fabs(area) < 1e-6f)
+                {
+                    // (edge-on: its highest point in its cells)
+                    const float h = std::max({ph[a], ph[b], ph[c]});
+                    for (int y = y0; y <= y1; y++)
+                        for (int x = x0; x <= x1; x++)
+                            top[static_cast<size_t>(y) * nu + x] = std::max(top[static_cast<size_t>(y) * nu + x], h);
+                    continue;
+                }
+                for (int y = y0; y <= y1; y++)
+                {
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        const float px = x + 0.5f, py = y + 0.5f;
+                        float l1 = ((bx - px) * (cy - py) - (cx - px) * (by - py)) / area;
+                        float l2 = ((cx - px) * (ay - py) - (ax - px) * (cy - py)) / area;
+                        float l3 = 1 - l1 - l2;
+                        const float m = -0.5f / std::max(1.0f, std::sqrt(std::fabs(area))); // (a half cell's slack)
+                        if (l1 < m || l2 < m || l3 < m)
+                            continue;
+                        l1 = std::clamp(l1, 0.0f, 1.0f), l2 = std::clamp(l2, 0.0f, 1.0f), l3 = std::clamp(l3, 0.0f, 1.0f);
+                        const float h = (l1 * ph[a] + l2 * ph[b] + l3 * ph[c]) / std::max(l1 + l2 + l3, 1e-6f);
+                        float& tp = top[static_cast<size_t>(y) * nu + x];
+                        tp = std::max(tp, h);
+                    }
+                }
+            }
+            const float weight = k == 0 ? 2.0f : 1.0f;
+            for (int i = 0; i < n; i++)
+            {
+                // (the sky on the side it faces; the engine's normals point in)
+                const Vector3 out = -shape->Norm(i);
+                if (out.DotProduct(d) < -0.25f)
+                    continue;
+                faced[i] += weight;
+                const int x = std::clamp(static_cast<int>((pu[i] - u0) / cell), 0, nu - 1);
+                const int y = std::clamp(static_cast<int>((pw[i] - w0) / cell), 0, nw - 1);
+                if (ph[i] >= top[static_cast<size_t>(y) * nu + x] - (0.06f + cell * 1.5f))
+                    seen[i] += weight;
+            }
+        }
+        shape->_snowInside.assign(n, 0);
+        for (int i = 0; i < n; i++)
+        {
+            if (!wheel[i] && faced[i] > 0 && seen[i] < 0.45f * faced[i])
+                shape->_snowInside[i] = 1, marked++;
+        }
+        total += n;
+    }
+    LOG_INFO(Graphics, "Snow: '{}' {} of {} vertices inside", lShape->GetName() ? (const char*)lShape->GetName() : "-", marked,
+             total);
 }
 
 // Some converted models (all the Ghost Recon soldiers and weapons) come with

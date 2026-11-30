@@ -267,33 +267,17 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                 // (the ground's own meshes have no object: they take the snow too;
                 // what moves (vehicles, men) takes it too, men a little, by its
                 // texture's pattern, its lowest part caked (wheels, tracks, boots),
-                // the height of its bottom passed in place of a tree's number; not
-                // a vehicle's insides, seen from a seat)
+                // the height of its bottom passed in place of a tree's number; a
+                // vehicle's insides are marked on its vertices: ComputeSnowInside)
                 if (!obj || obj->Static())
                 {
                     engine->SetDrawSeason(static_cast<float>(kind), own, 1.0f);
                 }
                 else
                 {
-                    bool view = false;
-                    for (int l = 0; l < lod->NLevels(); l++)
-                    {
-                        if (lod->Level(l) == this)
-                        {
-                            view = lod->Resolution(l) >= 900.0f;
-                            break;
-                        }
-                    }
-                    // (nor the vehicle he sits in, looked at from inside it: its
-                    // cab, floor and seats are its insides; Yev 11-30)
-                    if (GWorld && obj == GWorld->CameraOn() &&
-                        (GWorld->GetCameraType() == CamInternal || GWorld->GetCameraType() == CamGunner))
-                    {
-                        view = true;
-                    }
                     const bool man = dynamic_cast<const Man*>(obj) != nullptr;
                     const float bottom = obj->Position().Y() + lod->Min().Y();
-                    engine->SetDrawSeason(man ? -1.0f : 0.0f, bottom, view ? 0.0f : man ? 0.35f : 1.0f, 0.0f);
+                    engine->SetDrawSeason(man ? -1.0f : 0.0f, bottom, man ? 0.35f : 1.0f, 0.0f);
                 }
             }
             {

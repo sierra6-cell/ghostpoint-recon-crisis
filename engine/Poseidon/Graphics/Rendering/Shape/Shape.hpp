@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vector>
 #include <Poseidon/Foundation/Containers/BoolArray.hpp>
 
 #include <Poseidon/Foundation/Math/Math3D.hpp>
@@ -351,6 +352,10 @@ class Shape: public Poseidon::VertexTable
 	ProxyObject &Proxy(int i) {return *_proxy[i];}
 	const ProxyObject &Proxy(int i) const {return *_proxy[i];}
 	
+	// per vertex: 1 inside a vehicle (its seats, floor, dashboard), which the
+	// snow doesn't reach (ComputeSnowInside; the renderer marks its normal)
+	std::vector<unsigned char> _snowInside;
+
 	int NFaces() const {return _face.Size();}
 	int FacesRawSize() const {return _face.RawSize();}
 
@@ -1078,6 +1083,10 @@ extern ShapeBank Shapes;
 /// Turns round a model's normals when its graphic LODs have them reversed
 /// (70%+ pointing away from the centre); `what` names it in the log.
 void FixReversedNormals(LODShape* lShape, const char* what);
+/// Marks which vertices of a vehicle's graphic and view LODs are inside it
+/// (seen by little of the sky through its own body), so the snow keeps off
+/// them from outside and from a seat alike; wheels and tracks are outside.
+void ComputeSnowInside(LODShape* lShape);
 /// Turns round the normals of models known by name to be reversed (Nogova conifers).
 void FixKnownReversedNormals(LODShape* lShape);
 } // namespace Poseidon

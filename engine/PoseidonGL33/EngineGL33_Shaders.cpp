@@ -234,7 +234,9 @@ void main() {
     vec4 litColor;
     // the sun's diffuse is added per pixel (normal, shadow), the rest here
     litColor.rgb = emissive.rgb + ambient.rgb * sunEn.x;
-    vNormal = worldNormal;
+    // (a vehicle's insides: a half-length normal from the buffer, passed on
+    // half-length for the snow; GpSnowCover)
+    vNormal = worldNormal * (dot(normal, normal) < 0.5 ? 0.5 : 1.0);
     // (the sea carries its ground's height in the normal's x, see GpWater;
     // z = 1 marks the near grid's own pixels)
     if (seaGrid.x > 0.5)
@@ -828,6 +830,9 @@ vec3 GpSeasonGrass(vec3 c, int cls) {
 float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, vec2 uv) {
     float S = skySeason.z;
     if (skySeason2.w < 0.5 || S <= 0.002 || thermal.y > 0.5 || bumpCtl.z > 2.5 || seasonObj.z <= 0.0) return 0.0;
+    // (a vehicle's insides, marked by a short normal: none, from outside or a seat)
+    float inside = 1.0 - smoothstep(0.55, 0.68, length(vNormal));
+    if (inside > 0.99) return 0.0;
     vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
     if (wp.y < skyCam.w + 0.15) return 0.0; // (the sea and the wet sand)
     float dist = length(p);
@@ -884,7 +889,7 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     }
     // (melting: greyer, broken up, the dark ground coming through)
     if (skySeason2.z > 0.0) cov *= 1.0 - skySeason2.z * smoothstep(0.55, 0.85, nz + 0.3 * (1.0 - S));
-    return clamp(cov * seasonObj.z, 0.0, 1.0);
+    return clamp(cov * seasonObj.z * (1.0 - inside), 0.0, 1.0);
 }
 // the snow's own colour (a cold white; greyer and wetter as it melts), with the
 // texture's grain faintly through it

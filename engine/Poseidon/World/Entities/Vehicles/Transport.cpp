@@ -2118,6 +2118,8 @@ static bool NameInList(const ParamEntry& cfg, const char* name)
 void TransportType::InitShape()
 {
     base::InitShape();
+    // (which of its vertices are inside it: no snow on them; Yev 11-30)
+    ComputeSnowInside(_shape);
 
     _deployShow.Clear();
     _deployHide.Clear();

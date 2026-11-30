@@ -94,11 +94,15 @@ void VertexBufferGL33::CopyVertices(const Shape& src)
     const UVPair* uv = &src.UV(0);
     const Vector3* pos = &src.Pos(0);
     const Vector3* norm = &src.Norm(0);
+    // (inside a vehicle, where the snow doesn't reach: a half-length normal, which
+    // the vertex shader reads before it normalises it; Shape::_snowInside)
+    const unsigned char* inside = src._snowInside.size() >= static_cast<size_t>(src.NVertex()) ? src._snowInside.data() : nullptr;
     for (int i = src.NVertex(); --i >= 0;)
     {
         sData->pos = Vector3P(pos->X(), pos->Y(), pos->Z());
         // Normals are negated (matches D3D11 convention)
-        sData->norm = Vector3P(-norm->X(), -norm->Y(), -norm->Z());
+        const float k = inside && *inside++ ? -0.5f : -1.0f;
+        sData->norm = Vector3P(k * norm->X(), k * norm->Y(), k * norm->Z());
         pos++;
         norm++;
         sData->t0 = *uv;
