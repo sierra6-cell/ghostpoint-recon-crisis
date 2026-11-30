@@ -499,10 +499,17 @@ void World::UpdateNvSwitch()
     {
         return;
     }
-    const float t = Glob.uiTime.toFloat() - _nvSwitchAt;
+    float t = Glob.uiTime.toFloat() - _nvSwitchAt;
     if (!_nvSwitchMade && (t >= NvSwitch || t < 0))
     {
         _nvSwitchMade = true;
+        // (a long frame passed the dark: the switch made now, in the dark again,
+        // or the frame after it would show the new view undimmed)
+        if (t > NvSwitch + 0.02f || t < 0)
+        {
+            _nvSwitchAt = Glob.uiTime.toFloat() - NvSwitch;
+            t = NvSwitch;
+        }
         if (Person* who = _nvSwitchWho)
         {
             who->SetNVWanted(_nvSwitchTo);
