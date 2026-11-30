@@ -1427,12 +1427,23 @@ void Man::GetActions(UIActions& actions, AIUnit* unit, bool now)
                     // (scope 1 too: the mod's attachment variants, a GR_AK74_ix
                     // and the like, are kept out of lists with it, not out of
                     // reach; a soldier can pick one up off a body)
-                    if (weapon->_scope < 1)
+                    // (nor what fills no slot: Throw, Put, the fists, also of
+                    // scope 1; "Take StrokeFist" was offered)
+                    if (weapon->_scope < 1 || weapon->_weaponType == 0)
                     {
                         continue;
                     }
                     AUTO_STATIC_ARRAY(Ref<const WeaponType>, conflict, 16);
-                    if (!veh->CheckWeapon(weapon, conflict))
+                    const bool fits = veh->CheckWeapon(weapon, conflict);
+                    // (tests: GPDBG_TAKE=1 logs what a body offers and why not)
+                    static const bool diag = getenv("GPDBG_TAKE") != nullptr;
+                    if (diag && now)
+                    {
+                        LOG_INFO(AI, "GPDBG take {} from {}: scope {} slots {} fits {} (conflicts {})",
+                                 (const char*)weapon->GetName(), (const char*)GetDebugName(), weapon->_scope,
+                                 weapon->_weaponType, fits, conflict.Size());
+                    }
+                    if (!fits)
                     {
                         continue;
                     }

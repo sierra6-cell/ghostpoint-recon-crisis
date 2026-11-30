@@ -992,6 +992,10 @@ RString EntityAI::GetActionName(const UIAction& action)
     {
         return RString("Pack up for the road");
     }
+    if (action.type == ATOpenCrate)
+    {
+        return RString("Open crate");
+    }
     return RString("Unknown action") + Foundation::FindEnumName(action.type);
 }
 

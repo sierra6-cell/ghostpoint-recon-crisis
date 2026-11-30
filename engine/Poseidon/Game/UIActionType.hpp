@@ -75,4 +75,5 @@ DEFINE_ENUM_BEG(UIActionType)
 	ATPackWeapon,   // pack it up again
 	ATDeployVehicle, // a command vehicle set up where it stands (antennas up)
 	ATStowVehicle,   // packed up for the road again
+	ATOpenCrate,     // an ammo crate's gear (WeaponSelect::OpenCrate)
 DEFINE_ENUM_END(UIActionType)

@@ -4837,7 +4837,8 @@ const WeaponPlan WeaponPlans[] = {
     // single shots and full auto (VssRate), its PSO-1 (WeaponScopes); the
     // Spetsnaz's alone
     {"AKS74U.GUN", "GR_VSS", "AK74SU", "VSS Vintorez", true, std::nullopt, "w_9a91.qob", nullptr,
-     "\t\tsuppressed=1;\n\t\tbipod=0;\n", 20, 290},
+     // (bipod=0 from its attachment family's base combination: once only)
+     "\t\tsuppressed=1;\n", 20, 290},
     {"mp5.GUN", "GR_Bizon", "HK", "PP-19 Bizon", true, GR::SightKind::AK, "w_bizon9mm.qob", nullptr, nullptr, 64,
      330},
     {"ak47.gun", "GR_FAL", "AK47", "FN FAL Para", true, GR::SightKind::MP5, "w_fn_fal_para.qob", nullptr, nullptr, 20,

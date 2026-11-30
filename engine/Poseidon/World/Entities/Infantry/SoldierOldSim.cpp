@@ -484,6 +484,39 @@ void Man::Simulate(float deltaT, SimulationImportance prec)
     {
         RunBodyTests();
     }
+    // (tests: GP_TEST_TAKE=<s>: then the player takes, one at a time a second
+    // apart, each weapon of the dead men within 5 m, the result logged)
+    if (static const char* at = getenv("GP_TEST_TAKE"); at && !_isDead && GWorld && GWorld->PlayerOn() == this)
+    {
+        static float next = static_cast<float>(atof(at));
+        if (Glob.time.toFloat() > next)
+        {
+            next = Glob.time.toFloat() + 1;
+            bool tried = false;
+            for (int v = 0; v < GWorld->NVehicles() && !tried; v++)
+            {
+                Man* body = dyn_cast<Man>(GWorld->GetVehicle(v));
+                if (!body || !body->IsDammageDestroyed() || body->Position().Distance2(Position()) > Square(5))
+                {
+                    continue;
+                }
+                for (int i = 0; i < body->NWeaponSystems() && !tried; i++)
+                {
+                    const WeaponType* weapon = body->GetWeaponSystem(i);
+                    if (!weapon || FindWeapon(weapon))
+                    {
+                        continue;
+                    }
+                    AUTO_STATIC_ARRAY(Ref<const WeaponType>, conflict, 16);
+                    const bool fits = CheckWeapon(weapon, conflict);
+                    const bool took = body->Supply(this, ATTakeWeapon, 0, 0, weapon->GetName());
+                    LOG_INFO(AI, "GPDBG test take {} (scope {} slots {}, fits {}): {}", (const char*)weapon->GetName(),
+                             weapon->_scope, weapon->_weaponType, fits, took ? "taken" : "refused");
+                    tried = true;
+                }
+            }
+        }
+    }
     if (!_isDead && InventoryRules::Active())
     {
         KeepDisposableLaunchers(deltaT);
