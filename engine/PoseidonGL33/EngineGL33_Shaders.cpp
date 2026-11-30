@@ -831,7 +831,7 @@ vec3 GpSeasonGrass(vec3 c, int cls) {
 // the slope it holds on (thin snow only on the flat, deep snow to about 60
 // degrees); patchy while it is thin; not under roofs (the rain's cover map),
 // thinner under trees; not on men or vehicles (seasonObj.z), nor glass or sea
-float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, vec2 uv) {
+float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, vec2 uv, vec3 nFace) {
     // (men and vehicles (seasonObj.w < 0.5): the snow they had at the mission's
     // start (seasonObj.z), not the weather's now; what has settled on them since
     // while they stood still in falling snow (seasonObj.w / 0.45) on top only;
@@ -846,6 +846,9 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     if (inside > 0.99) return 0.0;
     vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
     if (wp.y < skyCam.w + 0.15) return 0.0; // (the sea and the wet sand)
+    // (a model whose normals point in, a canvas roof's: turned to face the way the
+    // face seen does, so it takes the snow its top should)
+    if (dot(nFace, nFace) > 0.5 && dot(nGeo, nFace) < -0.2) { nGeo = -nGeo; nrm = -nrm; }
     float dist = length(p);
     // (a tree or bush sways: its pattern goes by its texture and its own number,
     // which move with it, not by where it is in the world)
@@ -1543,6 +1546,10 @@ out vec4 fragColor;
 
 )" GP_SKY_GLSL GP_WET_GLSL R"(
 void main() {
+    // (the face as seen, for the snow: which way it really faces, whatever its
+    // normals say; taken here, in uniform flow)
+    vec3 gpSnowFace = GpFaceNormal(vWorldRel);
+    if (dot(gpSnowFace, vWorldRel) > 0.0) gpSnowFace = -gpSnowFace;
     // how much of the sun reaches this pixel
     float sunVis = 1.0;
     if (shadowCtl.x > 0.5) {
@@ -1664,7 +1671,7 @@ void main() {
         if (!GpSeasonFoliage(t0s.rgb, vUV0, GpCls())) discard;
         t0s.rgb = GpSeasonGrass(t0s.rgb, GpCls());
         snowCov = GpSnowCover(vWorldRel, normalize(vNormal), nrm, GpCls(), bumpCtl.w > 0.0 && bumpCtl.w < 100.0,
-                              dot(t0s.rgb, vec3(0.30, 0.59, 0.11)), vUV0);
+                              dot(t0s.rgb, vec3(0.30, 0.59, 0.11)), vUV0, gpSnowFace);
         if (snowCov > 0.0) nrm = normalize(mix(nrm, normalize(vNormal), snowCov * 0.75));
     }
     // the sky's light comes from above: relief tilted up catches more of it,
@@ -1919,6 +1926,10 @@ out vec4 fragColor;
 
 )" GP_SKY_GLSL GP_WET_GLSL R"(
 void main() {
+    // (the face as seen, for the snow: which way it really faces, whatever its
+    // normals say; taken here, in uniform flow)
+    vec3 gpSnowFace = GpFaceNormal(vWorldRel);
+    if (dot(gpSnowFace, vWorldRel) > 0.0) gpSnowFace = -gpSnowFace;
     // how much of the sun reaches this pixel
     float sunVis = 1.0;
     if (shadowCtl.x > 0.5) {
@@ -2066,7 +2077,7 @@ void main() {
     if (skySeason2.w > 0.5 && !underSea && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0 && bumpCtl.z < 4.5) {
         if (!GpSeasonFoliage(t0.rgb, vUV0, GpCls())) discard;
         t0.rgb = GpSeasonGrass(t0.rgb, GpCls() == 0 ? 8 : GpCls());
-        snowCov = GpSnowCover(vWorldRel, normalize(vNormal), nrm, GpCls(), true, dot(t0.rgb, vec3(0.30, 0.59, 0.11)), vUV0);
+        snowCov = GpSnowCover(vWorldRel, normalize(vNormal), nrm, GpCls(), true, dot(t0.rgb, vec3(0.30, 0.59, 0.11)), vUV0, gpSnowFace);
         if (snowCov > 0.0) nrm = normalize(mix(nrm, normalize(vNormal), snowCov * 0.75));
     }
     // the sky's light comes from above: relief tilted up catches more of it,
