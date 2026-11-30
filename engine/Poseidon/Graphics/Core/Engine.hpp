@@ -387,11 +387,13 @@ class Engine : public IGraphicsEngine
     // Seasons (Season.hpp): what is drawn, its kind of tree (0 not one, 1 conifer,
     // 2 turning yellow, 3 brown, 4 orange-red, 5 mixed, 6 bush), a number of its
     // own 0..1 (trees turn and lose their leaves at their own pace), how much
-    // snow it takes on (1 the ground and what stands still, 0 men and vehicles)
+    // snow it takes on (1 the ground and what stands still and vehicles, 0.35 men,
+    // 0 a vehicle's insides), 1 when it stands still (0: men (kind -1) and
+    // vehicles, their own number then the height of their bottom)
     float _drawSeason[4] = {0, 0, 1, 1};
-    void SetDrawSeason(float kind, float own, float snow)
+    void SetDrawSeason(float kind, float own, float snow, float still = 1)
     {
-        _drawSeason[0] = kind, _drawSeason[1] = own, _drawSeason[2] = snow, _drawSeason[3] = 1;
+        _drawSeason[0] = kind, _drawSeason[1] = own, _drawSeason[2] = snow, _drawSeason[3] = still;
     }
     // the scene's: the wind (x, z m/s) and the game time (s)
     float _swayScene[4] = {0, 0, 0, 0};

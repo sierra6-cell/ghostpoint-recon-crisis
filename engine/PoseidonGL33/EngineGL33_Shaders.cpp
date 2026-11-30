@@ -776,7 +776,7 @@ float GpGreenness(vec3 c) { return smoothstep(0.012, 0.07, c.g - 0.5 * (c.r + c.
 // tree, and each tree at its own pace), then falling leaf by leaf (twigs and
 // branches stay). False: this texel's leaf has fallen.
 bool GpSeasonFoliage(inout vec3 c, vec2 uv, int cls) {
-    if (skySeason2.w < 0.5 || thermal.y > 0.5 || cls != 5) return true;
+    if (skySeason2.w < 0.5 || thermal.y > 0.5 || cls != 5 || seasonObj.w < 0.5) return true; // (not what moves: camo nets)
     int kind = int(seasonObj.x + 0.5);
     if (GpNeedles() || kind == 1) return true;
     if (kind == 0) kind = 5;
@@ -825,31 +825,47 @@ vec3 GpSeasonGrass(vec3 c, int cls) {
 // the slope it holds on (thin snow only on the flat, deep snow to about 60
 // degrees); patchy while it is thin; not under roofs (the rain's cover map),
 // thinner under trees; not on men or vehicles (seasonObj.z), nor glass or sea
-float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum) {
+float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, vec2 uv) {
     float S = skySeason.z;
     if (skySeason2.w < 0.5 || S <= 0.002 || thermal.y > 0.5 || bumpCtl.z > 2.5 || seasonObj.z <= 0.0) return 0.0;
     vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
     if (wp.y < skyCam.w + 0.15) return 0.0; // (the sea and the wet sand)
     float dist = length(p);
-    float nz = gpNoise(wp.xz * 0.35) * 0.6 + gpNoise(wp.xz * 2.7 + 3.0) * 0.4; // 0..1
+    // (a tree or bush sways: its pattern goes by its texture and its own number,
+    // which move with it, not by where it is in the world)
+    // (and men and vehicles (seasonObj.w 0) by their texture as they move)
+    bool moving = seasonObj.w < 0.5;
+    bool plant = seasonObj.x > 0.5 && !moving;
+    vec2 q = plant ? uv * 9.0 + seasonObj.y * 37.0 : moving ? uv * 9.0 : wp.xz;
+    float nz = gpNoise(q * 0.35) * 0.6 + gpNoise(q * 2.7 + 3.0) * 0.4; // 0..1
     float up = mix(nGeo.y, nrm.y, 0.4);
     // (needles and leaves: clumps on the branches' tops)
     if (cls == 5) {
-        float clump = smoothstep(0.35, 0.75, gpNoise(wp.xz * 6.0 + wp.y * 3.0));
+        float clump = smoothstep(0.35, 0.75, gpNoise(plant ? q * 0.7 : wp.xz * 6.0 + wp.y * 3.0));
         return smoothstep(0.1, 0.6, nGeo.y) * clump * smoothstep(0.05, 0.5, S) * 0.85 * seasonObj.z;
     }
     float thr = mix(0.80, 0.42, S); // (thin snow: to about 35 degrees; deep: about 65)
     float slope = smoothstep(thr - 0.05, thr + 0.07, up + (nz - 0.5) * 0.14);
+    // (what moves: its lowest part caked whatever way it faces (wheels, tracks,
+    // the hull's skirts; a man's boots), seasonObj.y its bottom's height)
+    if (moving && nGeo.y > -0.6) {
+        bool man = seasonObj.x < -0.5;
+        float low = 1.0 - smoothstep(man ? 0.08 : 0.35, man ? 0.3 : 1.1, wp.y - seasonObj.y);
+        slope = max(slope, low * smoothstep(0.25, 0.6, nz + S * 0.3));
+    }
     // (thin: in patches, the texture's dark hollows first; deep: all over)
     float depth = smoothstep(0.0, 0.3, S * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
     float cov = slope * depth;
     if (cov <= 0.0) return 0.0;
     // (roads: driven and walked on, the snow packed down and broken by tracks)
     if (cls == 1) cov *= 0.45 + 0.35 * smoothstep(0.3, 0.7, gpNoise(wp.xz * vec2(0.6, 0.6) + 7.0));
-    // (under a roof none; under a tree's crown, thinner)
-    float occ;
-    float expo = GpRainExposure(p + nGeo * 0.05, dist < 25.0, occ);
-    cov *= ground || cls == 8 || cls == 4 ? mix(0.3, 1.0, expo) : expo;
+    // (under a roof none; under a tree's crown, thinner; a tree's own crown is
+    // in that cover map, and as it sways it would flicker in and out: not trees)
+    if (!plant && !moving) {
+        float occ;
+        float expo = GpRainExposure(p + nGeo * 0.05, dist < 25.0, occ);
+        cov *= ground || cls == 8 || cls == 4 ? mix(0.3, 1.0, expo) : expo;
+    }
     // (melting: greyer, broken up, the dark ground coming through)
     if (skySeason2.z > 0.0) cov *= 1.0 - skySeason2.z * smoothstep(0.55, 0.85, nz + 0.3 * (1.0 - S));
     return clamp(cov * seasonObj.z, 0.0, 1.0);
@@ -1620,7 +1636,7 @@ void main() {
         if (!GpSeasonFoliage(t0s.rgb, vUV0, GpCls())) discard;
         t0s.rgb = GpSeasonGrass(t0s.rgb, GpCls());
         snowCov = GpSnowCover(vWorldRel, normalize(vNormal), nrm, GpCls(), bumpCtl.w > 0.0 && bumpCtl.w < 100.0,
-                              dot(t0s.rgb, vec3(0.30, 0.59, 0.11)));
+                              dot(t0s.rgb, vec3(0.30, 0.59, 0.11)), vUV0);
         if (snowCov > 0.0) nrm = normalize(mix(nrm, normalize(vNormal), snowCov * 0.75));
     }
     // the sky's light comes from above: relief tilted up catches more of it,
@@ -2020,7 +2036,7 @@ void main() {
     if (skySeason2.w > 0.5 && !underSea && dot(vWorldRel, vWorldRel) > 0.0 && dot(vNormal, vNormal) > 0.0 && bumpCtl.z < 4.5) {
         if (!GpSeasonFoliage(t0.rgb, vUV0, GpCls())) discard;
         t0.rgb = GpSeasonGrass(t0.rgb, GpCls() == 0 ? 8 : GpCls());
-        snowCov = GpSnowCover(vWorldRel, normalize(vNormal), nrm, GpCls(), true, dot(t0.rgb, vec3(0.30, 0.59, 0.11)));
+        snowCov = GpSnowCover(vWorldRel, normalize(vNormal), nrm, GpCls(), true, dot(t0.rgb, vec3(0.30, 0.59, 0.11)), vUV0);
         if (snowCov > 0.0) nrm = normalize(mix(nrm, normalize(vNormal), snowCov * 0.75));
     }
     // the sky's light comes from above: relief tilted up catches more of it,
@@ -5452,7 +5468,17 @@ void EngineGL33::ApplySceneGrade()
     glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(targetFbo));
     glViewport(0, 0, w, h);
     glUseProgram(_gradeProg[2]);
-    glUniform4f(_gradeLocGrade, 0.20f, 1.06f, glow, 0.0f);
+    // (saturation: a touch up in dull light, down a little in bright sun, where
+    // the sunlit greens and the tone curve already read strong; Yev 11-30)
+    float sunny = 0.0f;
+    if (GScene && GScene->MainLight() && GLandscape)
+    {
+        const float up = std::clamp(-GScene->MainLight()->SunDirection().Y() * 4.0f, 0.0f, 1.0f);
+        sunny = (1.0f - night) * up * std::clamp(GLandscape->SkyThrough(), 0.0f, 1.0f);
+    }
+    static const float satTune = std::getenv("GHOSTPOINT_SATURATION") ? static_cast<float>(std::atof(std::getenv("GHOSTPOINT_SATURATION"))) : -1.0f;
+    const float sat = satTune >= 0 ? satTune : 1.06f - 0.16f * sunny;
+    glUniform4f(_gradeLocGrade, 0.20f, sat, glow, 0.0f);
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, _gradeTex[1]);
     glActiveTexture(GL_TEXTURE0);

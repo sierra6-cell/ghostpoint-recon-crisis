@@ -3,6 +3,7 @@
 
 #include <Poseidon/AI/EntityAI.hpp>
 #include <Poseidon/World/Entities/Vehicles/House.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <Poseidon/Foundation/Framework/Log.hpp>
 #include <Poseidon/Graphics/Core/Engine.hpp>
 #include <Poseidon/Graphics/Rendering/Lighting/Lights.hpp>
@@ -310,8 +311,18 @@ void DrawForScene(const Landscape& land, Scene& scene)
             if (pos.Y() - ground > bs + 1.5f)
                 continue; // (up on something, or in the air)
             const bool soldier = bs < 1.6f;
+            // a man parts the blades round his feet standing, a little wider
+            // crouching, his whole body's width lying (Yev 11-30: smaller standing)
+            float manR = 0.45f;
+            if (const Man* m = soldier ? dyn_cast<const Man>(o) : nullptr)
+            {
+                const int pos = m->StanceUpDegree();
+                manR = pos == ManPosCrouch || pos == ManPosHandGunCrouch ? 0.32f
+                       : pos >= ManPosCombat                             ? 0.22f
+                                                                         : 0.45f;
+            }
             // a vehicle's sphere reaches its ends: the blades part across its width
-            found.push_back({d2, pos.X(), ground, pos.Z(), soldier ? 0.45f : bs * 0.55f, soldier ? 0.25f : 0.9f});
+            found.push_back({d2, pos.X(), ground, pos.Z(), soldier ? manR : bs * 0.55f, soldier ? 0.25f : 0.9f});
         }
         std::sort(found.begin(), found.end(), [](const P& a, const P& b) { return a.d2 < b.d2; });
         for (const P& p : found)

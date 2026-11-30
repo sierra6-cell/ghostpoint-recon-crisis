@@ -516,20 +516,27 @@ void World::UpdateNvSwitch()
 
 float World::NvSwitchDarkness() const
 {
+    float cut = 0;
+    if (_nvCutAt >= 0)
+    {
+        const float t = Glob.uiTime.toFloat() - _nvCutAt;
+        // (dark for 0.1 s, the gain settled meanwhile, light again over 0.25 s)
+        cut = t < 0 || t >= 0.35f ? 0.0f : t < 0.1f ? 1.0f : std::clamp(1 - (t - 0.1f) / 0.25f, 0.0f, 1.0f);
+    }
     if (_nvSwitchAt < 0)
     {
-        return 0;
+        return cut;
     }
     const float t = Glob.uiTime.toFloat() - _nvSwitchAt;
     if (t < NvFadeOut)
     {
-        return std::clamp(t / NvFadeOut, 0.0f, 1.0f);
+        return std::max(cut, std::clamp(t / NvFadeOut, 0.0f, 1.0f));
     }
     if (t < NvFadeInFrom)
     {
         return 1;
     }
-    return std::clamp(1 - (t - NvFadeInFrom) / NvFadeIn, 0.0f, 1.0f);
+    return std::max(cut, std::clamp(1 - (t - NvFadeInFrom) / NvFadeIn, 0.0f, 1.0f));
 }
 
 void World::DrawPipScreen(Object* camInsideVehicle, EntityAI* vehicle, bool pnvs)
@@ -2151,6 +2158,14 @@ void World::Simulate(float deltaT, bool& enableDraw)
         {
             GEngine->SetNightVision(wantNV);
             _scene.MainLightChanged();
+            // (switched another way than the goggles' own fade: a night sight
+            // raised or lowered, a sight's night channel; the eye's gain caught
+            // up a frame or two late and the sky flashed bright: dark at once,
+            // light again as on the goggles; Yev 11-30)
+            if (_nvSwitchAt < 0)
+            {
+                _nvCutAt = Glob.uiTime.toFloat();
+            }
         }
     }
 

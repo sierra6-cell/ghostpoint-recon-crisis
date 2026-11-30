@@ -24,6 +24,7 @@
 #include <Poseidon/Core/Data3D.h>
 
 #include <Poseidon/World/MapTypes.hpp>
+#include <Poseidon/World/Entities/Infantry/SoldierOld.hpp>
 #include <stdio.h>
 #include <cmath>
 #include <memory>
@@ -262,8 +263,30 @@ void Shape::Draw(class IAnimator* matSource, const LightList& lights, ClipFlags 
                     const float h = std::sin(pos.X() * 12.9898f + pos.Z() * 78.233f) * 43758.5453f;
                     own = h - std::floor(h);
                 }
-                // (the ground's own meshes have no object: they take the snow too)
-                engine->SetDrawSeason(static_cast<float>(kind), own, !obj || obj->Static() ? 1.0f : 0.0f);
+                // (the ground's own meshes have no object: they take the snow too;
+                // what moves (vehicles, men) takes it too, men a little, by its
+                // texture's pattern, its lowest part caked (wheels, tracks, boots),
+                // the height of its bottom passed in place of a tree's number; not
+                // a vehicle's insides, seen from a seat)
+                if (!obj || obj->Static())
+                {
+                    engine->SetDrawSeason(static_cast<float>(kind), own, 1.0f);
+                }
+                else
+                {
+                    bool view = false;
+                    for (int l = 0; l < lod->NLevels(); l++)
+                    {
+                        if (lod->Level(l) == this)
+                        {
+                            view = lod->Resolution(l) >= 900.0f;
+                            break;
+                        }
+                    }
+                    const bool man = dynamic_cast<const Man*>(obj) != nullptr;
+                    const float bottom = obj->Position().Y() + lod->Min().Y();
+                    engine->SetDrawSeason(man ? -1.0f : 0.0f, bottom, view ? 0.0f : man ? 0.35f : 1.0f, 0.0f);
+                }
             }
             {
                 float hot[24] = {};
