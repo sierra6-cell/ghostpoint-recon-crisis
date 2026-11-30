@@ -34,6 +34,7 @@ class VertexBufferGL33 : public VertexBuffer
     GLuint _vao = 0;
     GLuint _vbo = 0;
     GLuint _ibo = 0;
+    GLuint _vboSnow = 0; // (the snow's data from the model as made: attribute 3)
     bool _dynamic = false;
     int _vertexCount = 0;
     int _indexCount = 0;
@@ -60,6 +61,8 @@ VertexBufferGL33::~VertexBufferGL33()
         glDeleteBuffers(1, &_vbo);
     if (_ibo)
         glDeleteBuffers(1, &_ibo);
+    if (_vboSnow)
+        glDeleteBuffers(1, &_vboSnow);
 }
 
 void VertexBufferGL33::SetupVertexAttribs()
@@ -94,15 +97,11 @@ void VertexBufferGL33::CopyVertices(const Shape& src)
     const UVPair* uv = &src.UV(0);
     const Vector3* pos = &src.Pos(0);
     const Vector3* norm = &src.Norm(0);
-    // (inside a vehicle, where the snow doesn't reach: a half-length normal, which
-    // the vertex shader reads before it normalises it; Shape::_snowInside)
-    const unsigned char* inside = src._snowInside.size() >= static_cast<size_t>(src.NVertex()) ? src._snowInside.data() : nullptr;
     for (int i = src.NVertex(); --i >= 0;)
     {
         sData->pos = Vector3P(pos->X(), pos->Y(), pos->Z());
         // Normals are negated (matches D3D11 convention)
-        const float k = inside && *inside++ ? -0.5f : -1.0f;
-        sData->norm = Vector3P(k * norm->X(), k * norm->Y(), k * norm->Z());
+        sData->norm = Vector3P(-norm->X(), -norm->Y(), -norm->Z());
         pos++;
         norm++;
         sData->t0 = *uv;
@@ -136,6 +135,19 @@ bool VertexBufferGL33::Init(const Shape& src, VBType type)
     glBindBuffer(GL_ARRAY_BUFFER, _vbo);
     glBufferData(GL_ARRAY_BUFFER, _vertexCount * sizeof(SVertex), nullptr, vbUsage);
     CopyVertices(src);
+    // the snow's data from the model as made, when it has it (men and
+    // vehicles): its own buffer, never changed; without it attribute 3 reads
+    // (0, 0, 0, 1) and the snow goes by the normal as drawn
+    if (src._snowRest.size() >= static_cast<size_t>(_vertexCount) * 4)
+    {
+        glGenBuffers(1, &_vboSnow);
+        glBindBuffer(GL_ARRAY_BUFFER, _vboSnow);
+        glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(_vertexCount) * 4 * sizeof(float), src._snowRest.data(),
+                     GL_STATIC_DRAW);
+        glEnableVertexAttribArray(3);
+        glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, 4 * sizeof(float), nullptr);
+        glBindBuffer(GL_ARRAY_BUFFER, _vbo);
+    }
 
     // Count total indices (fan triangulation: N-gon → N-2 triangles)
     int indices = 0;

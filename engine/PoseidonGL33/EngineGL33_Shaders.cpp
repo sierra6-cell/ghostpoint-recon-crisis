@@ -167,7 +167,9 @@ uniform sampler2DArray oceanTex; // unit 12
 layout(location = 0) in vec3 pos;
 layout(location = 1) in vec3 normal;
 layout(location = 2) in vec2 uv;
+layout(location = 3) in vec4 snowRest; // (men and vehicles: the snow's data from the model as made)
 
+out vec4 vSnowRest;
 out vec4 vColor;
 out vec4 vSpecColor;
 out vec2 vUV0;
@@ -234,9 +236,8 @@ void main() {
     vec4 litColor;
     // the sun's diffuse is added per pixel (normal, shadow), the rest here
     litColor.rgb = emissive.rgb + ambient.rgb * sunEn.x;
-    // (a vehicle's insides: a half-length normal from the buffer, passed on
-    // half-length for the snow; GpSnowCover)
-    vNormal = worldNormal * (dot(normal, normal) < 0.5 ? 0.5 : 1.0);
+    vNormal = worldNormal;
+    vSnowRest = snowRest;
     // (the sea carries its ground's height in the normal's x, see GpWater;
     // z = 1 marks the near grid's own pixels)
     if (seaGrid.x > 0.5)
@@ -841,14 +842,18 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     float accum = moving ? seasonObj.w / 0.45 : 0.0;
     float snowK = moving ? (seasonObj.x < -0.5 ? mix(0.35, 1.0, accum) : 1.0) : seasonObj.z;
     if (skySeason2.w < 0.5 || S + accum <= 0.002 || thermal.y > 0.5 || bumpCtl.z > 2.5 || snowK <= 0.0) return 0.0;
-    // (a vehicle's insides, marked by a short normal: none, from outside or a seat)
-    float inside = 1.0 - smoothstep(0.55, 0.68, length(vNormal));
+    // (men and vehicles: the snow's data from the model as made (vSnowRest: 1,
+    // facing up, height above its bottom, inside), so it stays on the same
+    // parts however it is posed or tilts; Yev 11-30)
+    bool rest = vSnowRest.x > 0.5;
+    float inside = rest ? clamp(vSnowRest.w, 0.0, 1.0) : 0.0;
     if (inside > 0.99) return 0.0;
     vec3 wp = p + vec3(skyWorld.x, skyCam.x, skyWorld.y);
     if (wp.y < skyCam.w + 0.15) return 0.0; // (the sea and the wet sand)
     // (a model whose normals point in, a canvas roof's: turned to face the way the
     // face seen does, so it takes the snow its top should)
-    if (dot(nFace, nFace) > 0.5 && dot(nGeo, nFace) < -0.2) { nGeo = -nGeo; nrm = -nrm; }
+    float restUp = vSnowRest.y;
+    if (dot(nFace, nFace) > 0.5 && dot(nGeo, nFace) < -0.2) { nGeo = -nGeo; nrm = -nrm; restUp = -restUp; }
     float dist = length(p);
     // (a tree or bush sways: its pattern goes by its texture and its own number,
     // which move with it, not by where it is in the world)
@@ -860,11 +865,22 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     // (needles and leaves: clumps on the branches' tops)
     if (cls == 5) {
         float clump = smoothstep(0.35, 0.75, gpNoise(plant ? q * 0.7 : wp.xz * 6.0 + wp.y * 3.0));
-        return smoothstep(0.1, 0.6, nGeo.y) * clump * smoothstep(0.05, 0.5, S + accum) * 0.85 * snowK * (1.0 - inside);
+        return smoothstep(0.1, 0.6, moving && rest ? restUp : nGeo.y) * clump * smoothstep(0.05, 0.5, S + accum) * 0.85 * snowK * (1.0 - inside);
     }
     float Sup = min(1.0, S + accum); // (what faces up: the settled snow too)
     float thr = mix(0.80, 0.42, Sup); // (thin snow: to about 35 degrees; deep: about 65)
     float slope = smoothstep(thr - 0.05, thr + 0.07, up + (nz - 0.5) * 0.14);
+    // (a man or vehicle with the model's data: the start's snow on what faces up
+    // on the model as made, wherever that points now; what settled since it
+    // stood still on what faces up now)
+    if (moving && rest) {
+        float thrS = mix(0.80, 0.42, S);
+        slope = smoothstep(thrS - 0.05, thrS + 0.07, restUp + (nz - 0.5) * 0.14);
+        if (accum > 0.0) {
+            float thrA = mix(0.80, 0.42, min(1.0, accum * 1.5));
+            slope = max(slope, smoothstep(thrA - 0.05, thrA + 0.07, up + (nz - 0.5) * 0.14) * smoothstep(0.0, 0.15, accum));
+        }
+    }
     // (what moves: its lowest part caked whatever way it faces (wheels, tracks,
     // the hull's skirts; a man's boots), seasonObj.y its bottom's height)
     // (a wheel turns: all of it caked, whichever way its faces point now, in a
@@ -879,7 +895,8 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         // band reaching over a big wheel's top, so none of it slides as it turns)
         float rubber = 1.0 - smoothstep(0.12, 0.35, lum);
         float top = man ? 0.08 : mix(0.45, 1.15, rubber);
-        float low = 1.0 - smoothstep(top, top + (man ? 0.22 : 0.35), wp.y - seasonObj.y);
+        float above = rest ? vSnowRest.z : wp.y - seasonObj.y; // (on the model as made: a man lying down keeps it on his boots)
+        float low = 1.0 - smoothstep(top, top + (man ? 0.22 : 0.35), above);
         float fine = gpNoise(uv * 41.0 + 5.0);
         float caked = low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + S * 0.15 + rubber * 0.3) * mix(0.35, 0.8, rubber);
         slope = mix(slope, caked, low); // (by the wheel's own pattern only: nothing by which way it faces)
@@ -1485,6 +1502,7 @@ in float vFogTC;
 uniform sampler2D heightMap;     // unit 4 — relief height map (bumpCtl.y > 0.5)
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
+in vec4 vSnowRest;
 in vec3 vNormal;
 in vec3 vSunCol;
 in vec3 vToSun;
@@ -1865,6 +1883,7 @@ in float vFogTC;
 uniform sampler2D heightMap;     // unit 4 — relief height map (bumpCtl.y > 0.5)
 uniform sampler2DArray shadowMap; // unit 2 — cascade depth-map array (unused unless shadowCtl.x>0.5)
 in vec3 vWorldRel;
+in vec4 vSnowRest;
 in vec3 vNormal;
 in vec3 vSunCol;
 in vec3 vToSun;

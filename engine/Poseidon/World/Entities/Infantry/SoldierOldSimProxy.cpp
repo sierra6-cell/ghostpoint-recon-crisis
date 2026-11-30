@@ -2167,6 +2167,7 @@ void ManType::InitShape()
 
     base::InitShape();
     FixReversedNormals(_shape, "Man");
+    ComputeSnowRest(_shape); // (the snow on him stays on the same parts as he moves)
 
     const ParamEntry& par = *_par;
 

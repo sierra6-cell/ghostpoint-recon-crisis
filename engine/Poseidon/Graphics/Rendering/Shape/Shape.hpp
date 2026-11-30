@@ -355,6 +355,10 @@ class Shape: public Poseidon::VertexTable
 	// per vertex: 1 inside a vehicle (its seats, floor, dashboard), which the
 	// snow doesn't reach (ComputeSnowInside; the renderer marks its normal)
 	std::vector<unsigned char> _snowInside;
+	// per vertex, 4 floats, for the snow on men and vehicles, from the model as
+	// made (not as it stands or is posed now): 1, how much it faces up, its
+	// height above the model's bottom (m), 1 inside (ComputeSnowRest)
+	std::vector<float> _snowRest;
 
 	int NFaces() const {return _face.Size();}
 	int FacesRawSize() const {return _face.RawSize();}
@@ -1087,6 +1091,10 @@ void FixReversedNormals(LODShape* lShape, const char* what);
 /// (seen by little of the sky through its own body), so the snow keeps off
 /// them from outside and from a seat alike; wheels and tracks are outside.
 void ComputeSnowInside(LODShape* lShape);
+/// The snow's per-vertex data from the model as made (Shape::_snowRest), so the
+/// snow on a man or vehicle stays on the same parts however it is posed or
+/// tilts; ComputeSnowInside calls it for vehicles, a Man's model directly.
+void ComputeSnowRest(LODShape* lShape, bool held = false);
 /// Turns round the normals of models known by name to be reversed (Nogova conifers).
 void FixKnownReversedNormals(LODShape* lShape);
 } // namespace Poseidon

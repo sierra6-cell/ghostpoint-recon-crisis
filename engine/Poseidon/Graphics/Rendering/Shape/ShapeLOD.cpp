@@ -2379,6 +2379,36 @@ void ComputeSnowInside(LODShape* lShape)
     }
     LOG_INFO(Graphics, "Snow: '{}' {} of {} vertices inside", lShape->GetName() ? (const char*)lShape->GetName() : "-", marked,
              total);
+    ComputeSnowRest(lShape);
+}
+
+void ComputeSnowRest(LODShape* lShape, bool held)
+{
+    if (!lShape)
+        return;
+    for (int l = 0; l < lShape->NLevels(); l++)
+    {
+        const float res = lShape->Resolution(l);
+        if (res >= 1300.0f || (res >= 900.0f && res < 1000.0f))
+            continue;
+        Shape* shape = lShape->Level(l);
+        if (!shape || shape->NPos() == 0 || !shape->_snowRest.empty())
+            continue;
+        const int n = shape->NPos();
+        float bottom = shape->Pos(0).Y();
+        for (int i = 1; i < n; i++)
+            bottom = std::min(bottom, shape->Pos(i).Y());
+        const bool inside = shape->_snowInside.size() >= static_cast<size_t>(n);
+        shape->_snowRest.resize(static_cast<size_t>(n) * 4);
+        for (int i = 0; i < n; i++)
+        {
+            float* r = &shape->_snowRest[static_cast<size_t>(i) * 4];
+            r[0] = 1;
+            r[1] = -shape->Norm(i).Y(); // (the engine's normals point in)
+            r[2] = held ? 10.0f : shape->Pos(i).Y() - bottom; // (what is held: never down at the boots)
+            r[3] = inside && shape->_snowInside[i] ? 1.0f : 0.0f;
+        }
+    }
 }
 
 // Some converted models (all the Ghost Recon soldiers and weapons) come with

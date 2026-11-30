@@ -306,6 +306,7 @@ void MagazineType::InitShape() const
     {
         _model = Shapes.New(GetShapeName(wModelName), false, false);
         FixReversedNormals(_model, "Weapon");
+        ComputeSnowRest(_model, true); // (its snow stays on the same parts as it is held; never caked like boots)
         if (_model)
         {
             _animFire.Init(_model, "zasleh", nullptr);
@@ -352,6 +353,7 @@ void MagazineType::InitMagazineShape() const
     {
         _modelMagazine = Shapes.New(GetShapeName(wModelName), false, false);
         FixReversedNormals(_modelMagazine, "Magazine");
+        ComputeSnowRest(_modelMagazine, true); // (its snow stays on the same parts as it is held; never caked like boots)
     }
     else
     {
@@ -733,6 +735,7 @@ void WeaponType::InitShape() const
         bool shadow = true;
         _model = Shapes.New(GetShapeName(wModelName), false, shadow);
         FixReversedNormals(_model, "Weapon");
+        ComputeSnowRest(_model, true); // (its snow stays on the same parts as it is held; never caked like boots)
         // (modelCollapsedFor: classes deriving from this one, with models of their own, have no collapsed form)
         const ParamEntry* collapsed = _parClass->FindEntry("modelCollapsed");
         const ParamEntry* collapsedFor = _parClass->FindEntry("modelCollapsedFor");
@@ -740,6 +743,7 @@ void WeaponType::InitShape() const
         {
             _modelCollapsed = Shapes.New(GetShapeName(static_cast<RStringB>(*collapsed)), false, shadow);
             FixReversedNormals(_modelCollapsed, "Weapon");
+            ComputeSnowRest(_modelCollapsed, true);
             if (_modelCollapsed)
             {
                 _modelCollapsed->SetAutoCenter(false);
