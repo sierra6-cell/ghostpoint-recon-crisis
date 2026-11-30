@@ -855,11 +855,15 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
         bool man = seasonObj.x < -0.5;
         // (patchy, the paint and rubber through it: splashes, not a skirt;
         // Yev 11-30: up to the door handles was too much)
-        float low = 1.0 - smoothstep(man ? 0.08 : 0.45, man ? 0.3 : 0.8, wp.y - seasonObj.y);
+        // (more on the dark rubber of tyres and tracks, what meets the snow;
+        // little on a wheel's lighter hub and the paint; Yev 11-30; the rubber's
+        // band reaching over a big wheel's top, so none of it slides as it turns)
+        float rubber = 1.0 - smoothstep(0.12, 0.35, lum);
+        float top = man ? 0.08 : mix(0.45, 1.15, rubber);
+        float low = 1.0 - smoothstep(top, top + (man ? 0.22 : 0.35), wp.y - seasonObj.y);
         float fine = gpNoise(uv * 41.0 + 5.0);
-        float caked = low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + S * 0.15) * 0.75;
+        float caked = low * smoothstep(0.5, 0.8, nz * 0.6 + fine * 0.4 + S * 0.15 + rubber * 0.3) * mix(0.35, 0.8, rubber);
         slope = mix(slope, caked, low); // (by the wheel's own pattern only: nothing by which way it faces)
-        lum = min(lum, mix(lum, 0.4, low)); // (dark rubber or bright paint alike)
     }
     // (thin: in patches, the texture's dark hollows first; deep: all over)
     float depth = smoothstep(0.0, 0.3, S * 1.25 + (nz - 0.5) * 0.5 - (lum - 0.4) * 0.25);
