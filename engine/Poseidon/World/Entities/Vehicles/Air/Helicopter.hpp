@@ -37,11 +37,15 @@ class HelicopterType: public TransportType
 	AutoArray<AnimationSection> _beltRounds;
 	AutoArray<int> _beltRoundNumber;
 	AnimationSection _ammoBox;
+	// (the AH-64D gunner's engine page, its four versions: both running, both
+	// out, the left one, the right one; Yev 11-30)
+	AnimationSection _engPages[4];
 	// (the user's engine boxes, memory "gpc_engine..." (the blend's HitPoints
 	// collection: Engine_L, Engine_R): where a hit engine burns, model space)
 	struct EngineBox
 	{
 		Vector3 min, max;
+		bool left = false; // (Engine_L)
 	};
 	std::vector<EngineBox> _engineBoxes;
 	// (its sights' boxes, memory "gpc_..sight_gunner", "gpc_..sight_pilot" (the
@@ -142,6 +146,8 @@ class Helicopter: public Transport
 	// (a damaged engine burning: the next flame, s; which engine box)
 	float _engineFireNext = 0;
 	int _engineFireBox = -1;
+	// (the engine out of the two once hit hard: its box, for the fire and the gunner's engine page)
+	int _failedEngineBox = -1;
 	// (an explosive round at or near an engine set it alight, its damage aside;
 	// Yev 11-26)
 	bool _engineFireStarted = false;
