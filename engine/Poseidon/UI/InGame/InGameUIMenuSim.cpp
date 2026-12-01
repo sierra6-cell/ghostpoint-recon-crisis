@@ -1636,6 +1636,24 @@ void InGameUI::SimulateHUD(const Camera& camera, EntityAI* vehicle, CameraType c
                          pitch(GScene->GetCamera()->Direction()), pitch(vehicle->GetWeaponDirection(weapon)),
                          guided ? pitch(line) : -999.0f, static_cast<int>(GWorld->GetCameraType()));
             }
+            // (debug: the gunner's aim in the world, twice a second: GPDBG_AIMW)
+            if (std::getenv("GPDBG_AIMW") && GScene && GScene->GetCamera())
+            {
+                static float loggedW = -10;
+                if (Glob.time.toFloat() - loggedW > 0.5f)
+                {
+                    loggedW = Glob.time.toFloat();
+                    auto yp = [](Vector3Par d) {
+                        return std::pair(std::atan2(d.X(), d.Z()) * 57.3f, std::atan2(d.Y(), std::hypot(d.X(), d.Z())) * 57.3f);
+                    };
+                    const auto c = yp(GetCursorDirection()), e = yp(GScene->GetCamera()->Direction()),
+                               w = yp(vehicle->GetWeaponDirection(weapon)), ww = yp(vehicle->GetWeaponDirectionWanted(weapon)),
+                               n = yp(vehicle->Direction());
+                    LOG_INFO(AI, "GPDBG aimw t {:.1f} weapon {} cursor {:.2f} {:.2f} camera {:.2f} {:.2f} gun {:.2f} {:.2f} wanted {:.2f} {:.2f} nose {:.2f} {:.2f} worldmode {} track {}",
+                             Glob.time.toFloat(), weapon, c.first, c.second, e.first, e.second, w.first, w.second,
+                             ww.first, ww.second, n.first, n.second, GetCursorMode(), transport && transport->SightTracking());
+                }
+            }
             // (tests: the gunner's aim set, degrees right and up of the vehicle's
             // nose: GP_TEST_GUNNERAIM=yaw,pitch)
             if (const char* aim = std::getenv("GP_TEST_GUNNERAIM"); aim && (std::getenv("GP_TEST_KEEPAIM") || !std::getenv("GP_TEST_GUNNERFIRE") || Glob.time.toFloat() <= std::atof(std::getenv("GP_TEST_GUNNERFIRE")) + 0.5f))

@@ -41,6 +41,60 @@ namespace Poseidon
 using namespace Foundation;
 using Foundation::EnumName;
 
+namespace
+{
+// the direction to lay the gun (a round: a bullet or a shell, not a rocket or a
+// missile) on a target at `at` moving at `velocity`: its rounds flown as the
+// engine flies them, their drag (the magazine's bulletAirFriction, else a
+// shell's default) slowing them and adding to their drop, and the aircraft's
+// own velocity carried by them; the gunners' old lead took neither, so at a
+// kilometre its rounds fell metres short and a helicopter flying across the
+// target threw them its own speed times their flight to the side (Yev 12-01)
+bool RoundLead(const HelicopterAuto& heli, int weapon, Vector3Par at, Vector3Par velocity, Vector3& dir, float* time = nullptr)
+{
+    if (weapon < 0 || weapon >= heli.NMagazineSlots())
+    {
+        return false;
+    }
+    const Magazine* magazine = heli.GetMagazineSlot(weapon)._magazine;
+    const MagazineType* type = magazine ? magazine->_type.GetRef() : nullptr;
+    const WeaponModeType* mode = heli.GetWeaponMode(weapon);
+    if (!type || !mode || !mode->_ammo || type->_initSpeed <= 0)
+    {
+        return false;
+    }
+    const int sim = mode->_ammo->_simulation;
+    if (sim == AmmoShotMissile || sim == AmmoShotRocket || sim == AmmoShotLaser)
+    {
+        return false;
+    }
+    float drag = -0.0005f; // (ShotShell's own)
+    if (const ParamEntry* entry = type->_parClass ? type->_parClass->FindEntry("bulletAirFriction") : nullptr)
+    {
+        drag = *entry;
+    }
+    float gravity = 1;
+    if (const ParamEntry* entry = mode->_ammo->GetParamEntry().FindEntry("coefGravity"))
+    {
+        gravity = *entry;
+    }
+    const Vector3 muzzle = heli.PositionModelToWorld(heli.GetWeaponPoint(weapon));
+    const Vector3 own = heli.Speed();
+    const float m[3] = {muzzle.X(), muzzle.Y(), muzzle.Z()};
+    const float t[3] = {at.X(), at.Y(), at.Z()};
+    const float tv[3] = {velocity.X(), velocity.Y(), velocity.Z()};
+    const float sv[3] = {own.X(), own.Y(), own.Z()};
+    float out[3];
+    const float tof = WeaponHandling::LeadDirection(m, t, tv, sv, type->_initSpeed, drag, gravity, out);
+    dir = Vector3(out[0], out[1], out[2]);
+    if (time)
+    {
+        *time = tof;
+    }
+    return true;
+}
+} // namespace
+
 bool HelicopterAuto::AimObserver(Vector3Par direction)
 {
     return true;
@@ -133,6 +187,26 @@ bool HelicopterAuto::AimWeapon(int weapon, Target* target)
     _fire.SetTarget(CommanderUnit(), target);
     Vector3 tgtPos = target->AimingPosition();
     Vector3 weaponPos = Type()->_gunPos;
+
+    // (the gun: laid by its rounds' own flight)
+    if (Vector3 lead; RoundLead(*this, weapon, tgtPos, target->speed, lead))
+    {
+        if (std::getenv("GPDBG_GUNLEAD"))
+        {
+            static float logged = -10;
+            if (Glob.time.toFloat() - logged > 1)
+            {
+                logged = Glob.time.toFloat();
+                const Vector3 naive = (tgtPos - PositionModelToWorld(weaponPos)).Normalized();
+                LOG_INFO(AI, "GPDBG gunlead {} at {:.0f} m: lead {:.2f} deg off the line, gun {:.2f} deg off the lead, own speed {:.0f}",
+                         (const char*)GetType()->GetName(), tgtPos.Distance(Position()),
+                         std::acos(std::clamp(lead.CosAngle(naive), -1.f, 1.f)) * 57.29578f,
+                         std::acos(std::clamp(GetWeaponDirection(weapon).CosAngle(lead), -1.f, 1.f)) * 57.29578f,
+                         Speed().Size());
+            }
+        }
+        return AimWeapon(weapon, lead);
+    }
 
     const Magazine* magazine = GetMagazineSlot(weapon)._magazine;
     const MagazineType* aInfo = magazine ? magazine->_type : nullptr;
@@ -368,6 +442,18 @@ float HelicopterAuto::GetAimed(int weapon, Target* target) const
         const MagazineType* aInfo = magazine ? magazine->_type : nullptr;
         Vector3 ap = target->AimingPosition();
         float dist = ap.Distance(Position());
+        // (the gun: how far it is off its rounds' own lead, at the target's range)
+        if (Vector3 lead; mode->_ammo->_simulation == AmmoShotBullet && RoundLead(*this, weapon, ap, target->speed, lead))
+        {
+            const float off = std::acos(std::clamp(GetWeaponDirection(weapon).CosAngle(lead), -1.f, 1.f));
+            const float tgtSize = target->idExact->GetShape()->GeometrySphere();
+            const float maxError = tgtSize * 0.7f + mode->_ammo->indirectHitRange * 0.3f + dist * mode->_dispersion;
+            return (off * dist < maxError) * visible;
+        }
+        if (!aInfo)
+        {
+            return 0;
+        }
         float time = dist * aInfo->_invInitSpeed;
         Vector3 estPos = ap + target->speed * time;
         Vector3 wDir = GetWeaponDirection(weapon);
@@ -1219,7 +1305,11 @@ bool HelicopterAuto::StrikeFire()
     Vector3 dir = at - from;
     const Magazine* magazine = GetMagazineSlot(best)._magazine;
     const WeaponModeType* mode = GetWeaponMode(best);
-    if (mode->_ammo->_simulation != AmmoShotMissile && magazine->_type)
+    if (Vector3 lead; RoundLead(*this, best, at, t->Speed(), lead))
+    {
+        dir = lead;
+    }
+    else if (mode->_ammo->_simulation != AmmoShotMissile && magazine->_type)
     {
         const float time = dist * magazine->_type->_invInitSpeed;
         dir[1] += 0.5f * G_CONST * time * time;

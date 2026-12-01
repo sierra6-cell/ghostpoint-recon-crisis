@@ -730,4 +730,90 @@ void ZeroedDirection(const float muzzle[3], const float eye[3], const float sigh
     }
     out[0] = dir[0], out[1] = dir[1], out[2] = dir[2];
 }
+
+float LeadDirection(const float muzzle[3], const float target[3], const float targetVelocity[3],
+                    const float shooterVelocity[3], float muzzleVelocity, float airFriction, float coefGravity,
+                    float out[3])
+{
+    constexpr float G = 9.81f;
+    // where the round is aimed (from the muzzle), and its time of flight
+    float aim[3] = {target[0] - muzzle[0], target[1] - muzzle[1], target[2] - muzzle[2]};
+    const float length = std::sqrt(aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]);
+    if (length < 1e-3f || muzzleVelocity <= 0)
+    {
+        out[0] = 0, out[1] = 0, out[2] = 1;
+        if (length >= 1e-3f)
+        {
+            out[0] = aim[0] / length, out[1] = aim[1] / length, out[2] = aim[2] / length;
+        }
+        return 0;
+    }
+    float time = length / muzzleVelocity;
+    // fly the round, then aim off by where it passed the target (where the
+    // target will be by then), a few times
+    for (int pass = 0; pass < 5; pass++)
+    {
+        const float meet[3] = {target[0] + targetVelocity[0] * time - muzzle[0],
+                               target[1] + targetVelocity[1] * time - muzzle[1],
+                               target[2] + targetVelocity[2] * time - muzzle[2]};
+        const float meetLength = std::sqrt(meet[0] * meet[0] + meet[1] * meet[1] + meet[2] * meet[2]);
+        if (meetLength < 1e-3f)
+        {
+            break;
+        }
+        const float line[3] = {meet[0] / meetLength, meet[1] / meetLength, meet[2] / meetLength};
+        const float n = std::sqrt(aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]);
+        float p[3] = {0, 0, 0};
+        float v[3];
+        for (int k = 0; k < 3; k++)
+        {
+            v[k] = shooterVelocity[k] + aim[k] / n * muzzleVelocity;
+        }
+        constexpr float dt = 0.005f;
+        float t = 0, along = 0;
+        bool reached = false;
+        for (int step = 0; step < 2000; step++)
+        {
+            const float speed = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            const float next[3] = {p[0] + v[0] * dt, p[1] + v[1] * dt, p[2] + v[2] * dt};
+            const float nextAlong = next[0] * line[0] + next[1] * line[1] + next[2] * line[2];
+            if (nextAlong >= meetLength)
+            {
+                // (the last step cut where it reaches the target's distance)
+                const float f = nextAlong > along ? (meetLength - along) / (nextAlong - along) : 0;
+                for (int k = 0; k < 3; k++)
+                {
+                    p[k] += v[k] * dt * f;
+                }
+                t += dt * f;
+                reached = true;
+                break;
+            }
+            for (int k = 0; k < 3; k++)
+            {
+                float a = v[k] * speed * airFriction;
+                if (k == 1)
+                {
+                    a -= coefGravity * G;
+                }
+                p[k] = next[k];
+                v[k] += a * dt;
+            }
+            t += dt;
+            along = nextAlong;
+        }
+        if (!reached)
+        {
+            break; // (out of its reach: aimed as it was)
+        }
+        for (int k = 0; k < 3; k++)
+        {
+            aim[k] += meet[k] - p[k];
+        }
+        time = t;
+    }
+    const float n = std::sqrt(aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]);
+    out[0] = aim[0] / n, out[1] = aim[1] / n, out[2] = aim[2] / n;
+    return time;
+}
 } // namespace Poseidon::WeaponHandling
