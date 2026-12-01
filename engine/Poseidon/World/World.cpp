@@ -91,6 +91,17 @@ using Poseidon::Foundation::IsOutOfMemory;
 namespace Poseidon
 {
 extern int gPerfDrawCalls;
+
+// The AH-64's gunner looking out of his cockpit (a helmet sight's, pilotIhadss:
+// `ihadss`): his head follows his gun (Yev 12-01), his cursor fixed in the
+// world (the gun chasing it, his view the gun), not on his view, which would
+// carry it, the gun after it, round and round
+static bool GunnerHeadFollowsAim(bool ihadss, const Object* cameraVehicle, const AIUnit* focus, CameraType camType)
+{
+    const EntityAI* manned = dyn_cast<const EntityAI>(cameraVehicle);
+    return ihadss && camType == CamInternal && manned && focus && manned->GunnerUnit() == focus &&
+           manned->PilotUnit() != focus;
+}
 }
 
 // Time acceleration limits (PageUp/PageDown in-game)
@@ -2312,7 +2323,8 @@ void World::Simulate(float deltaT, bool& enableDraw)
                     // if( !isGunner || camAI->GetType()->IsKindOf(GWorld->Preloaded(VTypeMan)) )
                     if (_ui && !_showMap)
                     {
-                        _ui->SetCursorMode(cameraVehicle->GetCursorRelMode(_camType) == CMouseAbs);
+                        _ui->SetCursorMode(cameraVehicle->GetCursorRelMode(_camType) == CMouseAbs ||
+                                           GunnerHeadFollowsAim(_ihadssPilot, cameraVehicle, FocusOn(), _camType));
                         Vector3 cursorDir = _ui->GetCursorDirection();
                         float scale = _camFOV[_camType];
                         float moveX = input.ConsumeCursorDeltaX() * scale;
@@ -2648,6 +2660,23 @@ void World::Simulate(float deltaT, bool& enableDraw)
                         transform = cameraVehicle->Transform() * cameraVehicle->InsideCamera(_camType);
                         camInsideVehicle = dyn_cast<Entity, Object>(cameraVehicle);
                         transform.SetOrientation(transform.Orientation() * camChange);
+                        // the AH-64's gunner (a helmet sight's, pilotIhadss): his head
+                        // follows his gun, its aim kept in the middle of his view, as
+                        // the TADS's picture and his monocle's show it (Yev 12-01)
+                        const EntityAI* manned = dyn_cast<const EntityAI>(cameraVehicle.GetLink());
+                        if (manned && GunnerHeadFollowsAim(_ihadssPilot, cameraVehicle, FocusOn(), _camType))
+                        {
+                            const int weapon = std::max(manned->SelectedWeapon(), 0);
+                            if (weapon < manned->NMagazineSlots())
+                            {
+                                Vector3 aim = manned->GetWeaponDirection(weapon);
+                                if (aim.SquareSize() > 0.5f)
+                                {
+                                    aim.Normalize();
+                                    transform.SetDirectionAndUp(aim, cameraVehicle->DirectionUp());
+                                }
+                            }
+                        }
                     }
                     break;
                     case CamExternal:
