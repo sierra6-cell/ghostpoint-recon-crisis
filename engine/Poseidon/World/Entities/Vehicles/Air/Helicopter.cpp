@@ -1,3 +1,4 @@
+#include <set>
 #include <Poseidon/Core/Global.hpp>
 
 #include <Poseidon/World/Entities/Vehicles/Air/Helicopter.hpp>
@@ -2487,9 +2488,22 @@ void Helicopter::Animate(int level)
     // running, both out, the left or the right one out), the others hidden
     {
         const HelicopterType* type = Type();
-        if (type->_engPages[0].GetSelection(level) >= 0)
+        // (tests: GPDBG_ENGPAGE=1 logs, once a level, what the page finds there)
+        if (static const bool diag = getenv("GPDBG_ENGPAGE") != nullptr; diag)
         {
-            const float hit = GetHit(type->_engineHit);
+            static std::set<std::pair<const void*, int>> logged;
+            if (logged.insert({_shape, level}).second)
+            {
+                const Shape* shape = _shape->Level(level);
+                LOG_INFO(AI, "GPDBG engpage {} level {} (resolution {}): faces {}, page selection {}",
+                         (const char*)GetDebugName(), level, _shape->Resolution(level), shape ? shape->NFaces() : -1,
+                         type->_engPages[0].GetSelection(level));
+            }
+        }
+        static const bool noHide = getenv("GPDBG_ENGPAGE_NOHIDE") != nullptr; // (tests)
+        if (type->_engPages[0].GetSelection(level) >= 0 && !noHide)
+        {
+            const float hit = GetHitCont(type->_engineHit); // (GetHit: 0 or 1)
             int page = 0;
             if (hit >= EnginePageBoth || EngineLost())
             {
@@ -3199,11 +3213,11 @@ void Helicopter::SimulateEngineFire(float deltaT)
     // (the engine out, hit hard: one of the two, the same the fire burns at and
     // the gunner's engine page shows; mended, none)
     const int boxes = static_cast<int>(type->_engineBoxes.size());
-    if (boxes > 0 && GetHit(type->_engineHit) >= EnginePageFailed && (_failedEngineBox < 0 || _failedEngineBox >= boxes))
+    if (boxes > 0 && GetHitCont(type->_engineHit) >= EnginePageFailed && (_failedEngineBox < 0 || _failedEngineBox >= boxes))
     {
         _failedEngineBox = toIntFloor(GRandGen.RandomValue() * boxes) % boxes;
     }
-    else if (GetHit(type->_engineHit) < EnginePageFailed && !_engineFireStarted)
+    else if (GetHitCont(type->_engineHit) < EnginePageFailed && !_engineFireStarted)
     {
         _failedEngineBox = -1;
     }

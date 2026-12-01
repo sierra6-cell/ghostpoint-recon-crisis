@@ -15290,6 +15290,9 @@ constexpr Rect CentreImage{0.0f, 0.262f, 0.0f, 0.232f}, SideImage{0.262f, 0.49f,
 constexpr Rect CentreGlass{43 / 1024.0f, 221 / 1024.0f, 31 / 1024.0f, 194 / 1024.0f};
 constexpr Rect SideGlass{299 / 1024.0f, 468 / 1024.0f, 31 / 1024.0f, 188 / 1024.0f};
 constexpr Rect Pip{0.555f, 0.879f, 0.426f, 0.793f}, Map{0.074f, 0.398f, 0.426f, 0.793f};
+// (the screens' faces this far off the glass toward the eye: at 1.5 mm the
+// panel's glass was drawn over them; the engine pages all at it, one shown)
+constexpr float ScreenAhead = 0.004f;
 const std::pair<const char*, Rect> Pages[] = {{"gp_engpage_ok", {10 / 1024.0f, 272 / 1024.0f, 509 / 1024.0f, 763 / 1024.0f}},
                                               {"gp_engpage_off", {277 / 1024.0f, 539 / 1024.0f, 509 / 1024.0f, 763 / 1024.0f}},
                                               {"gp_engpage_l", {10 / 1024.0f, 272 / 1024.0f, 767 / 1024.0f, 1021 / 1024.0f}},
@@ -15307,7 +15310,27 @@ bool Overlay(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::vector<s
     {
         return false;
     }
-    const MLOD::WriterFace& f = lod.faces[faces.front()];
+    // (its plane from the face of the screen with the most of the picture on
+    // it: a thin strip along an edge gives a plane far out; a copy, faces are
+    // added below)
+    size_t best = faces.front();
+    float bestArea = -1;
+    for (size_t k : faces)
+    {
+        const auto& vs = lod.faces[k].vertices;
+        float area = 0;
+        for (size_t i = 0; i < vs.size(); i++)
+        {
+            const auto& a0 = vs[i];
+            const auto& a1 = vs[(i + 1) % vs.size()];
+            area += a0.u * a1.v - a1.u * a0.v;
+        }
+        if (std::fabs(area) > bestArea)
+        {
+            bestArea = std::fabs(area), best = k;
+        }
+    }
+    const MLOD::WriterFace f = lod.faces[best];
     if (f.vertices.size() < 3)
     {
         return false;
@@ -15349,6 +15372,39 @@ bool Overlay(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::vector<s
     {
         c /= nl;
     }
+    // (the plane's own normal, not the faces' stored ones (the centre one's
+    // pointed down and sideways), turned to the crew's side, +z: the view's
+    // eye is that side of the panel, the faces set -z went behind the glass)
+    n[0] = a[1] * b[2] - a[2] * b[1];
+    n[1] = a[2] * b[0] - a[0] * b[2];
+    n[2] = a[0] * b[1] - a[1] * b[0];
+    if (const float l = std::sqrt(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]); l > 1e-9f)
+    {
+        for (float& c : n)
+        {
+            c /= l;
+        }
+    }
+    if (n[2] < 0)
+    {
+        for (float& c : n)
+        {
+            c = -c;
+        }
+    }
+    // (tests: GR_DEBUG_AH64_DUPLICATE: a copy of the screen's own face, its
+    // texture and u v, `ahead` toward the eye)
+    if (std::getenv("GR_DEBUG_AH64_DUPLICATE"))
+    {
+        MLOD::WriterFace copy = f;
+        for (auto& vx : copy.vertices)
+        {
+            const auto p = lod.points[vx.point];
+            vx.point = static_cast<int>(lod.points.size());
+            lod.points.push_back({p.x + n[0] * ahead, p.y + n[1] * ahead, p.z + n[2] * ahead, p.flags});
+        }
+        lod.faces.push_back(copy);
+    }
     const float us[4] = {glass.u0, glass.u1, glass.u1, glass.u0}, vs[4] = {glass.v0, glass.v0, glass.v1, glass.v1};
     const float tus[4] = {to.u0, to.u1, to.u1, to.u0}, tvs[4] = {to.v0, to.v0, to.v1, to.v1};
     const size_t firstFace = lod.faces.size();
@@ -15372,6 +15428,22 @@ bool Overlay(Poseidon::Asset::Formats::MLOD::WriterLod& lod, const std::vector<s
             face.vertices.push_back(v);
         }
         lod.faces.push_back(face); // (the second side wound the other way round: i)
+        if (side == 0 && std::getenv("GR_DEBUG_AH64_SCREENS"))
+        {
+            std::cout << "    screen " << texture << ": face ";
+            for (const auto& vx : f.vertices)
+            {
+                const auto& p = lod.points[vx.point];
+                std::cout << "(" << p.x << " " << p.y << " " << p.z << " uv " << vx.u << " " << vx.v << ") ";
+            }
+            std::cout << " normal " << n[0] << " " << n[1] << " " << n[2] << "; overlay ";
+            for (const auto& vx : face.vertices)
+            {
+                const auto& p = lod.points[vx.point];
+                std::cout << "(" << p.x << " " << p.y << " " << p.z << ") ";
+            }
+            std::cout << std::endl;
+        }
     }
     for (auto& s : lod.selections)
     {
@@ -15449,17 +15521,22 @@ bool ApplyAh64dGunnerCockpit(std::vector<Poseidon::Asset::Formats::MLOD::WriterL
                     {
                         continue;
                     }
-                    float u = 0, v = 0, uLo = 1e9f, uHi = -1e9f;
+                    float u = 0, v = 0, uLo = 1e9f, uHi = -1e9f, vLo = 1e9f, vHi = -1e9f;
                     for (const auto& vx : face.vertices)
                     {
+                        const float vv = flipV ? 1 - vx.v : vx.v;
                         u += vx.u / face.vertices.size();
-                        v += (flipV ? 1 - vx.v : vx.v) / face.vertices.size();
+                        v += vv / face.vertices.size();
                         uLo = std::min(uLo, vx.u), uHi = std::max(uHi, vx.u);
+                        vLo = std::min(vLo, vv), vHi = std::max(vHi, vv);
                     }
-                    // (a screen's face spans its picture: the bezel's edges and
-                    // the like, on the same part of the texture, do not)
+                    // (a screen's face spans its picture both ways: the bezel's
+                    // edges, thin strips on the same part of the texture, do not)
                     auto in = [&](const Rect& r)
-                    { return u >= r.u0 && u <= r.u1 && v >= r.v0 && v <= r.v1 && uHi - uLo >= 0.8f * (r.u1 - r.u0); };
+                    {
+                        return u >= r.u0 && u <= r.u1 && v >= r.v0 && v <= r.v1 && uHi - uLo >= 0.8f * (r.u1 - r.u0) &&
+                               vHi - vLo >= 0.6f * (r.v1 - r.v0);
+                    };
                     if (in(CentreImage))
                     {
                         centre.push_back(f);
@@ -15491,8 +15568,8 @@ bool ApplyAh64dGunnerCockpit(std::vector<Poseidon::Asset::Formats::MLOD::WriterL
                 (xOf(f) > mid ? left : right).push_back(f);
             }
             int screens = 0;
-            screens += Overlay(view, centre, CentreGlass, flipV, "gr\\ah64d\\mfd_l.paa", Pip, 0.0015f, nullptr);
-            screens += Overlay(view, right, SideGlass, flipV, "apac\\apach_kokpit2.paa", Map, 0.0015f, nullptr);
+            screens += Overlay(view, centre, CentreGlass, flipV, "gr\\ah64d\\mfd_l.paa", Pip, ScreenAhead, nullptr);
+            screens += Overlay(view, right, SideGlass, flipV, "apac\\apach_kokpit2.paa", Map, ScreenAhead, nullptr);
             for (int p = 0; p < 4; p++)
             {
                 Rect page = Pages[p].second;
@@ -15500,7 +15577,7 @@ bool ApplyAh64dGunnerCockpit(std::vector<Poseidon::Asset::Formats::MLOD::WriterL
                 {
                     page = {page.u0, page.u1, 1 - page.v0, 1 - page.v1};
                 }
-                screens += Overlay(view, left, SideGlass, flipV, cpg, page, 0.0015f + 0.0005f * p, Pages[p].first);
+                screens += Overlay(view, left, SideGlass, flipV, cpg, page, ScreenAhead, Pages[p].first);
             }
             std::cout << "AH-64D gunner's cockpit: AH-64D_NewGunner.blend, " << centre.size() << "+" << left.size() << "+"
                       << right.size() << " MFD faces, " << screens << " screen faces made"
@@ -28968,6 +29045,12 @@ void SetupMod(CLI::App& gr)
                             // sections drawn ahead of the cockpit behind them, which
                             // vanished through them; Yev 11-24)
                             const bool glass = std::string(heli) != "gr_oh58";
+                            // (the D's and Longbow's gunner's engine page, its four
+                            // versions sections of their own: hidden in turn, one shown)
+                            if (std::string(heli) == "gr_ah64d" || std::string(heli) == "gr_ah64d_lb")
+                            {
+                                pieces += ",\"gp_engpage_ok\",\"gp_engpage_off\",\"gp_engpage_l\",\"gp_engpage_r\"";
+                            }
                             final << "\tclass " << heli << ": Default\n\t{\n\t\tsections[]={\"velka vrtule staticka\","
                                      "\"velka vrtule blur\",\"mala vrtule staticka\",\"mala vrtule blur\",\"zasleh\",\"l svetlo\",\"p svetlo\""
                                   << (glass ? ",\"sklo predni p\",\"sklo predni l\"" : "") << pieces << "};\n\t};\n";
