@@ -68,6 +68,7 @@ namespace Poseidon
 #include <Poseidon/Foundation/Common/Filenames.hpp>
 
 #include <Poseidon/Core/Data3D.h>
+#include <cstdlib>
 #include <cctype>
 
 #include <Poseidon/World/MapTypes.hpp>
@@ -2407,6 +2408,20 @@ void ComputeSnowRest(LODShape* lShape, bool held)
             r[1] = -shape->Norm(i).Y(); // (the engine's normals point in)
             r[2] = held ? 10.0f : shape->Pos(i).Y() - bottom; // (what is held: never down at the boots)
             r[3] = inside && shape->_snowInside[i] ? 1.0f : 0.0f;
+        }
+        // GPDBG_SEASON: what the snow has to go by, per LOD
+        static const bool dbg = std::getenv("GPDBG_SEASON") != nullptr;
+        if (dbg)
+        {
+            int upCount = 0, lowCount = 0;
+            for (int i = 0; i < n; i++)
+            {
+                upCount += shape->_snowRest[static_cast<size_t>(i) * 4 + 1] > 0.6f ? 1 : 0;
+                lowCount += shape->_snowRest[static_cast<size_t>(i) * 4 + 2] < 0.3f ? 1 : 0;
+            }
+            LOG_INFO(Graphics, "Snow rest: '{}' lod {} res {}: {} vertices, {} facing up, {} low, height {:.2f}",
+                     lShape->GetName() ? (const char*)lShape->GetName() : "-", l, res, n, upCount, lowCount,
+                     lShape->Level(l)->Max().Y() - bottom);
         }
     }
 }

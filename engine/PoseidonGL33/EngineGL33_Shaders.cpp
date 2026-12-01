@@ -840,7 +840,7 @@ float GpSnowCover(vec3 p, vec3 nGeo, vec3 nrm, int cls, bool ground, float lum, 
     bool moving = seasonObj.w < 0.5;
     float S = moving ? seasonObj.z : skySeason.z;
     float accum = moving ? seasonObj.w / 0.45 : 0.0;
-    float snowK = moving ? (seasonObj.x < -0.5 ? mix(0.35, 1.0, accum) : 1.0) : seasonObj.z;
+    float snowK = moving ? (seasonObj.x < -0.5 ? mix(0.6, 1.0, accum) : 1.0) : seasonObj.z;
     if (skySeason2.w < 0.5 || S + accum <= 0.002 || thermal.y > 0.5 || bumpCtl.z > 2.5 || snowK <= 0.0) return 0.0;
     // (men and vehicles: the snow's data from the model as made (vSnowRest: 1,
     // facing up, height above its bottom, inside), so it stays on the same
