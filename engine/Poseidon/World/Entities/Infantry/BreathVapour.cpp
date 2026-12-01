@@ -37,7 +37,7 @@ float AirTemperature()
     const float pi = 3.14159265f;
     const float d = std::clamp(Glob.clock.GetTimeInYear() * 365.0f, 0.0f, 364.99f);
     const float hour = 24.0f * Glob.clock.GetTimeOfDay();
-    const float overcast = GLandscape ? std::clamp(GLandscape->GetOvercast(), 0.0f, 1.0f) : 0.5f;
+    const float overcast = GLandscape ? std::clamp(1.0f - GLandscape->SkyThrough(), 0.0f, 1.0f) : 0.5f;
     const float mean = 9.5f - 11.5f * std::cos(2 * pi * (d - 20) / 365.0f);
     return mean + 4.0f * (1 - 0.6f * overcast) * std::cos(2 * pi * (hour - 15) / 24.0f);
 }
